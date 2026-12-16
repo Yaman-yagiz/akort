@@ -5,9 +5,9 @@
 Akort, küçük ve orta ölçekli bir modelin bütün yaşamını tek yerden yöneten, kendi
 sunucunuza kurduğunuz bir web platformudur: veri setleri, etiketleme, eğitim,
 hiperparametre taramaları, değerlendirme, model kaydı, dışa aktarım, deneme çıkarım
-oturumları ve RAG değerlendirmesi. Tek hızlandırıcılı tek bir makinede çalışır (NVIDIA
-iş istasyonu, NVIDIA DGX Spark ya da Apple Silicon Mac) ve birkaç kişi aynı anda
-tarayıcıdan kullanabilir.
+oturumları ve RAG değerlendirmesi. Tek bir makinede çalışır (bir ya da birden fazla
+NVIDIA GPU'lu bir Linux sunucu veya iş istasyonu, NVIDIA DGX Spark ya da Apple Silicon Mac)
+ve birkaç kişi aynı anda tarayıcıdan kullanabilir.
 
 *Akort*, bir çalgıyı doğru sese ayarlamaktır. Bir modele ince ayar yapmak da aynı zanaat.
 
@@ -18,8 +18,8 @@ tarayıcıdan kullanabilir.
 ## Neden Akort
 
 - **Tek makine, birçok kişi.** Hesaplar, proje bazında roller, denetim kaydı, MFA ve API
-  token'ları. Küçük bir ekip tek bir GPU sunucusunu parola paylaşmadan, birbirinin
-  işine basmadan kullanır.
+  token'ları. Bir ekip tek bir GPU makinesini parola paylaşmadan, birbirinin işine
+  basmadan kullanır.
 - **Yalnızca gerçek eğitim.** Her metrik gerçek bir eğitimden gelir. Hiçbir şey
   simüle edilmez, tahmin ölçülmüş gibi gösterilmez. GPU yoksa açıkça "demo" diye
   işaretlenmiş bir kip kayıtlı bir eğitimi oynatır.
@@ -81,25 +81,34 @@ eğitim imajlarının derlenmesi, macOS'ta host worker'ları, TLS, yedekler ve g
 
 ## Donanım
 
-Akort'un sabit bir hedef kartı yoktur: çalıştığı makineyi ölçer ve her işi ona göre
-boyutlandırır. Uçtan uca şu makinelerde çalıştırıldı:
+Akort belirli bir kart için yapılmadı: çalıştığı makineyi (CPU, RAM, disk ve her NVIDIA
+GPU) ölçer ve her işi ona göre boyutlandırır.
 
 | Makine | Profil | Eğitim nerede koşar |
 |---|---|---|
-| NVIDIA DGX Spark (GB10, 128 GB birleşik bellek) | `spark` | Konteynerlerde, bellek bütçesi içinde yan yana en fazla 6 iş |
-| x86_64 Linux + NVIDIA RTX 4060 (8 GB) | `nvidia` | Konteynerlerde, sırayla tek iş |
+| Bir ya da birden fazla NVIDIA GPU'lu Linux (x86_64), Ampere ya da daha yeni (RTX 30xx, 40xx, 50xx ve veri merkezi kartları) | `nvidia` | Konteynerlerde. Her iş tek kart kullanır; birden fazla kartta iş, sığdığı en boş karta gider |
+| NVIDIA DGX Spark (arm64, birleşik bellek) | `spark` | Tek bellek havuzunu paylaşan konteynerlerde, bellek bütçesi içinde yan yana birden fazla iş |
 | Apple Silicon Mac (M serisi) | `mac` | MPS ile host süreçlerinde. 4-bit QLoRA yok: bitsandbytes CUDA ister |
 | GPU'suz herhangi bir makine | `demo` | Eğitim yok: kayıtlı bir koşu oynatılır |
 
-8 GB'lık bir karta sığanlar: 0,5–3B modellerde rahatça QLoRA, kısa dizi uzunluğunda
-7–8B; ayrıca sınıflandırıcılar, NER, yeniden sıralayıcılar, Whisper small/medium ve
-ViT-Base. Ön kontrol, işi kuyruğa almadan önce yeşil, sarı ya da kırmızı gösterir.
+Hangi boyutta modelin eğitilebileceği GPU belleğine bağlıdır. İş kuyruğa alınmadan önce
+bellek ön kontrolü bu makine için yeşil, sarı ya da kırmızı gösterir; kapasite hesaplayıcı
+aynı soruyu başka donanımlar için de yanıtlar. Bir ölçü vermek gerekirse 8 GB'lık bir
+karta 0,5–3B modellerde rahatça QLoRA, kısa dizi uzunluğunda 7–8B; ayrıca
+sınıflandırıcılar, NER, yeniden sıralayıcılar, Whisper small/medium ve ViT-Base sığar.
+Daha büyük kartlar ve birleşik bellek daha büyük modelleri ve daha uzun dizileri taşır. Tek
+bir iş birden fazla karta bölünemez; çok GPU'lu ya da çok makineli eğitim için
+[Ne zaman başka bir araç](#ne-zaman-başka-bir-araç) bölümüne bakın.
+
+Yayın öncesinde test paketi ve canlı uçtan uca testler RTX 4060 (8 GB) takılı bir x86_64
+Linux makinede, bir NVIDIA DGX Spark'ta ve bir Apple Silicon Mac'te çalıştırıldı. GPU
+nesline göre sürücü ve CUDA taban imajı seçimi [kurulum kılavuzunda](docs/install.tr.md).
 
 ## Mimari
 
 ```
  Tarayıcı ──► nginx ──► FastAPI (API) ──► PostgreSQL + pgvector
-                           │                    Redis (iş kuyrukları)
+                           │                    Valkey (iş kuyrukları)
                            │                    MinIO (S3: veri setleri, checkpoint'ler, export'lar)
                            ▼
                   arq worker'ları (GPU kuyruğu, CPU kuyruğu)

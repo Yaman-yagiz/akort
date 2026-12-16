@@ -4,8 +4,8 @@
 
 Akort is a self-hosted web platform for the whole life of a small or mid-sized model:
 datasets, labeling, training, hyperparameter sweeps, evaluation, a model registry,
-exports, test inference sessions and retrieval (RAG) evaluation. It runs on a single
-machine with one accelerator — an NVIDIA workstation, an NVIDIA DGX Spark or an Apple
+exports, test inference sessions and retrieval (RAG) evaluation. It runs on one machine —
+a Linux server or workstation with one or more NVIDIA GPUs, an NVIDIA DGX Spark or an Apple
 Silicon Mac — and several people can use it at once from their browsers.
 
 *Akort* is Turkish for tuning an instrument. Fine-tuning a model is the same craft.
@@ -16,9 +16,9 @@ Silicon Mac — and several people can use it at once from their browsers.
 
 ## Why Akort
 
-- **One box, many people.** Accounts, roles per project, an audit log, MFA and API
-  tokens. A small team shares one GPU server without sharing passwords or stepping on
-  each other's jobs.
+- **One machine, many people.** Accounts, roles per project, an audit log, MFA and API
+  tokens. A team shares one GPU machine without sharing passwords or stepping on each
+  other's jobs.
 - **Real training only.** Every metric comes from a real training run. Nothing is
   simulated or estimated and shown as measured. Without a GPU, a clearly labelled demo
   mode replays a recorded run.
@@ -79,25 +79,33 @@ training images, host workers on macOS, TLS, backups and upgrades.
 
 ## Hardware
 
-Akort has no fixed target card. It measures the machine it runs on and sizes every job
-for it. It has been run end to end on:
+Akort is not built for one particular card. It measures the machine it runs on (CPU, RAM,
+disk and every NVIDIA GPU) and sizes each job for it.
 
 | Machine | Profile | Training runs in |
 |---|---|---|
-| NVIDIA DGX Spark (GB10, 128 GB unified memory) | `spark` | Containers, up to 6 jobs side by side within a memory budget |
-| x86_64 Linux + NVIDIA RTX 4060 (8 GB) | `nvidia` | Containers, one job at a time |
+| Linux (x86_64) with one or more NVIDIA GPUs, Ampere or newer (RTX 30xx, 40xx, 50xx and data-center cards) | `nvidia` | Containers. Each job uses one card; with several cards a job goes to the emptiest card it fits on |
+| NVIDIA DGX Spark (arm64, unified memory) | `spark` | Containers sharing one memory pool, several jobs side by side within a memory budget |
 | Apple Silicon Mac (M-series) | `mac` | Host processes with MPS. No 4-bit QLoRA: bitsandbytes needs CUDA |
 | Any machine without a GPU | `demo` | Nothing: a recorded run is replayed |
 
-What fits on an 8 GB card: QLoRA for 0.5–3B models comfortably, 7–8B at short sequence
-lengths, plus classifiers, NER, rerankers, Whisper small/medium and ViT-Base. The
-preflight shows green, yellow or red before you queue a job.
+How large a model you can train depends on GPU memory. Before a job is queued, the memory
+preflight shows green, yellow or red for this machine, and the capacity calculator answers
+the question for other hardware too. As a reference point, an 8 GB card fits QLoRA for
+0.5–3B models comfortably and 7–8B at short sequence lengths, plus classifiers, NER,
+rerankers, Whisper small/medium and ViT-Base; larger cards and unified memory take larger
+models and longer sequences. One job cannot be split across several cards; for multi-GPU
+or multi-node training see [When to use something else](#when-to-use-something-else).
+
+Before release, the test suite and live end-to-end tests ran on an x86_64 Linux machine with
+an RTX 4060 (8 GB), an NVIDIA DGX Spark and an Apple Silicon Mac. Driver and CUDA base
+image choices per GPU generation are in the [install guide](docs/install.md).
 
 ## Architecture
 
 ```
  Browser ──► nginx ──► FastAPI (API) ──► PostgreSQL + pgvector
-                          │                    Redis (job queues)
+                          │                    Valkey (job queues)
                           │                    MinIO (S3: datasets, checkpoints, exports)
                           ▼
                  arq workers (GPU queue, CPU queue)
