@@ -16,7 +16,7 @@ Tarama, bu belirsizliği deneyerek gidermektir: birkaç aday değer seçer, her 
 
 Sonuçları:
 
-- **Denemeler GPU kuyruğunun yuvaları el verdikçe koşar;** taramanın kendi paralellik ayarı yoktur. Arch iş istasyonunda (NVIDIA profili) ve Mac'te GPU işçisinin tek yuvası vardır (`GPU_WORKER_MAX_JOBS=1`): denemeler sırayla koşar ve 8 denemelik bir tarama en az 8 eğitimin arka arkaya süresi kadar sürer. DGX Spark profilinde en fazla 6 yuva vardır (`GPU_WORKER_MAX_JOBS=6`) ve **bellek defteri** her denemeyi tahmini belleği bütçeye sığıyorsa kabul eder; sığan denemeler yan yana koşar, gerisi bellek boşalınca başlar. Kuyrukta başka işler varsa onlar da aynı yuvaları ve bütçeyi paylaşır.
+- **Denemeler GPU kuyruğunun yuvaları el verdikçe koşar;** taramanın kendi paralellik ayarı yoktur. NVIDIA ve Mac profillerinde GPU işçisinin varsayılan olarak tek yuvası vardır (`GPU_WORKER_MAX_JOBS=1`): denemeler sırayla koşar ve 8 denemelik bir tarama en az 8 eğitimin arka arkaya süresi kadar sürer. DGX Spark profilinde en fazla 6 yuva vardır (`GPU_WORKER_MAX_JOBS=6`) ve **bellek defteri** her denemeyi tahmini belleği bütçeye sığıyorsa kabul eder; sığan denemeler yan yana koşar, gerisi bellek boşalınca başlar. Kuyrukta başka işler varsa onlar da aynı yuvaları ve bütçeyi paylaşır.
 - Denemeler **Eğitimler** sayfasında da görünür: adları `<tarama adı> #1`, `#2`… biçimindedir ve `sweep` etiketi taşırlar.
 - Başarıyla biten her deneme, **Üretilecek model adı** altında (boşsa tarama adıyla) taslak bir model versiyonu oluşturur. Kazananın versiyonu tarama biter bitmez hazırdır.
 - Taramanın sıralamada kullandığı değer, denemenin o metrik için **en son raporladığı** değerdir. Bu, eğitim sonundaki doğrulama ölçümüdür. Erken durdurma en iyi checkpoint'i geri yüklediyse, geri yüklenen modelin ölçümüdür.
@@ -99,7 +99,7 @@ Arama uzayı **tıklama anında** doğrulanır ve sorun değerin kendisindeyse t
 | **En fazla deneme** (rastgele) | varsayılan 8, 1–50 | Çapraz çarpımdan bu kadar birleşim seçilir |
 | Alan başına değer | en fazla 10 | Üç alan × 5 değer = 125 birleşim; çarpım hızla büyür |
 | Aralıkta **Adet** | 2–10 | — |
-| Eşzamanlı deneme | Arch ve Mac'te 1; Spark'ta en fazla 6 | Taramanın ayrı bir sınırı yoktur; GPU kuyruğunun yuva sayısı (`GPU_WORKER_MAX_JOBS`) ve Spark'ta bellek defterinin bütçesi belirler |
+| Eşzamanlı deneme | NVIDIA ve Mac profillerinde varsayılan 1; Spark'ta en fazla 6 | Taramanın ayrı bir sınırı yoktur; GPU kuyruğunun yuva sayısı (`GPU_WORKER_MAX_JOBS`) ve Spark'ta bellek defterinin bütçesi belirler |
 | Disk eşiği | %85 (varsayılan yapılandırma) | Aşılmışsa tarama oluşturulmaz (`disk_threshold_exceeded`) |
 | Proje kotası (tanımlıysa) | Aylık GPU-saat ve depolama | Aşılmışsa tarama oluşturulmaz |
 

@@ -172,7 +172,7 @@ LLM şablonlarında onay, sunucunun ürettiği önizlemenin parmak iziyle doğru
 | `bitsandbytes_unavailable` | Sette açıkça 4-bit/8-bit seçili, makinede bitsandbytes yok | Yeni bir set kurup `quantization` değerini `none` yapın |
 | `version_without_checkpoint` | Versiyonun ağırlıkları yok (checkpoint silinmiş) | Koşuyu yeniden çalıştırın ya da başka bir versiyon seçin |
 | `task_type_not_evaluable` | Görev tipi değerlendirme hattında yok (ör. `embedding`) | Gömme ve yeniden sıralama Retrieval sayfasında ölçülür |
-| İş **Kuyrukta** bekliyor | Değerlendirmeler de GPU kuyruğundan geçer: tek yuvada (Arch, Mac) sırayla, DGX Spark'ta bellek defterine sığdıkça yan yana koşar | Önündeki işin bitmesini bekleyin; önde takılmış bir değerlendirme varsa rapor sayfasından iptal edin |
+| İş **Kuyrukta** bekliyor | Değerlendirmeler de GPU kuyruğundan geçer: tek yuvalı kurulumda (NVIDIA ve Mac profillerinin varsayılanı) sırayla, DGX Spark'ta bellek defterine sığdıkça yan yana koşar | Önündeki işin bitmesini bekleyin; önde takılmış bir değerlendirme varsa rapor sayfasından iptal edin |
 
 Bkz. [Değerlendirme](/app/docs/degerlendirme).
 

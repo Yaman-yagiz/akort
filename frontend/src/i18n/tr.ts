@@ -3210,7 +3210,7 @@ export const tr: TranslationSchema = {
       trustworthy: 'Güvenilir ölçüm',
       untrustworthy: 'Güvenilir olmayan ölçüm',
       containerWarning:
-        'Bu değerler konteyner içinden okundu. macOS ve Windows’ta bu, sizin makineniz değil Docker VM’idir; gerçek değerler için host ajanını başlatın: make agent. Linux sunucuda (Arch, DGX Spark) değerler çoğunlukla makinenin kendisidir; doğrulanmış ölçüm için .env’e AKORT_HOST_METRICS=1 ekleyip platformu yeniden başlatın ya da host ajanını çalıştırın.',
+        'Bu değerler konteyner içinden okundu. macOS ve Windows’ta bu, sizin makineniz değil Docker VM’idir; gerçek değerler için host ajanını başlatın: make agent. Linux sunucuda (DGX Spark dahil) değerler çoğunlukla makinenin kendisidir; doğrulanmış ölçüm için .env’e AKORT_HOST_METRICS=1 ekleyip platformu yeniden başlatın ya da host ajanını çalıştırın.',
       useDetected: 'Ölçülen makineyi kullan',
       detectedNone: 'Henüz güvenilir bir ölçüm yok.',
       cpuModel: 'CPU',

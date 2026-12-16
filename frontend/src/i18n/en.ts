@@ -3235,7 +3235,7 @@ export const en = {
       trustworthy: 'Trusted measurement',
       untrustworthy: 'Not a trusted measurement',
       containerWarning:
-        'These values were read inside the container. On macOS and Windows that is the Docker VM, not your machine; start the host agent for real numbers: make agent. On a Linux server (Arch, DGX Spark) the values are usually the machine itself; for a verified measurement add AKORT_HOST_METRICS=1 to .env and restart the platform, or run the host agent.',
+        'These values were read inside the container. On macOS and Windows that is the Docker VM, not your machine; start the host agent for real numbers: make agent. On a Linux server (including DGX Spark) the values are usually the machine itself; for a verified measurement add AKORT_HOST_METRICS=1 to .env and restart the platform, or run the host agent.',
       useDetected: 'Use the measured machine',
       detectedNone: 'No trusted measurement available yet.',
       cpuModel: 'CPU',
