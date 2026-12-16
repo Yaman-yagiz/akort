@@ -1,0 +1,48 @@
+# Docker derleme baglami depo kokudur (compose `context: ..`, Makefile `.`).
+# Bu dosya yokken her derleme volumes/ (bir gelistirme makinesinde 21 GB),
+# sanal ortamlar ve node_modules'u daemon'a gonderiyordu (BUG-DEPLOY-14).
+# `frontend/.dockerignore` baglam kok oldugu icin devrede DEGILDI: host'un
+# node_modules'u `COPY frontend/ ./` ile imajdakinin ustune yaziliyordu.
+# Dockerfile'lar yalnizca acikca adlandirdiklari yollari kopyalar; asagidakilerin
+# hicbiri bir imaja girmemeli.
+.git
+.github
+.claude/
+volumes/
+backups/
+/data/
+.env
+.env.*
+!.env.example
+
+# Sanal ortamlar ve bagimlilik dizinleri (imaj icinde yeniden kurulur)
+**/.venv
+**/venv
+**/node_modules
+
+# Derleme / test artiklari
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov
+frontend/dist
+frontend/.vite
+frontend/coverage
+**/*.tsbuildinfo
+
+# Model agirliklari ve buyuk ikili dosyalar (depoya da girmez, bkz. .gitignore)
+**/*.gguf
+**/*.safetensors
+**/*.bin
+# `*.gguf` kalibi export Dockerfile'ini da yakalar.
+!training/export/Dockerfile.gguf
+
+# API belge dosyalari imajda indirilir ve dogrulanir (scripts/fetch_docs_assets.sh).
+# Gelistirmede `make docs-assets` ile inen kopyalar `COPY backend/app` ile
+# imajdakilerin ustune yazilmasin (yamasiz eski kopya, 2026-10-17).
+backend/app/static/docs/swagger-ui-bundle.js
+backend/app/static/docs/swagger-ui.css
+backend/app/static/docs/redoc.standalone.js

@@ -1,0 +1,458 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import QRCode from 'qrcode'
+import i18n from '@/i18n'
+import { apiError, page, stubApi } from '@/components/domain/lifecycle.testing'
+import { useToastStore } from '@/components/ui/feedback'
+import { renderWithProviders } from '@/test/utils'
+import { tokenStorage } from '@/lib/api'
+import { useAuthStore } from '@/store/auth'
+import type { MfaStatus, User } from '@/lib/types'
+import SettingsPage from '@/pages/SettingsPage'
+import { MfaPanel, MfaSecretView } from './Mfa'
+
+vi.mock('qrcode', () => ({
+  default: { toDataURL: vi.fn(async () => 'data:image/png;base64,QR') },
+}))
+
+const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
+
+const ME: User = {
+  id: 'u-me',
+  email: 'ben@example.com',
+  display_name: 'Ben',
+  is_active: true,
+  last_login_at: null,
+  roles: ['researcher'],
+  auth_provider: 'local',
+  mfa_enabled: false,
+}
+
+const status = (overrides: Partial<MfaStatus> = {}): MfaStatus => ({
+  enabled: false,
+  enabled_at: null,
+  required: false,
+  managed_by_idp: false,
+  recovery_codes_remaining: 0,
+  ...overrides,
+})
+
+function signIn(user: User) {
+  useAuthStore.setState({ user, isReady: true })
+  tokenStorage.set({ access_token: 'eski-erisim', refresh_token: 'eski-yenileme' })
+}
+
+describe('Ayarlar: iki adimli dogrulama paneli', () => {
+  beforeEach(() => signIn(ME))
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    tokenStorage.clear()
+  })
+
+  it('acma: parola, QR ve kod, kurtarma kodlari; bu oturum yeni belirtecle surer', async () => {
+    let enabled = false
+    const { calls } = stubApi({
+      '/v1/auth/mfa': () =>
+        enabled
+          ? status({
+              enabled: true,
+              enabled_at: '2026-10-02T08:00:00Z',
+              recovery_codes_remaining: 10,
+            })
+          : status(),
+      'POST /v1/auth/mfa/setup': {
+        secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+        otpauth_uri: 'otpauth://totp/Akort:ben@example.com?secret=JBSWY3DPEHPK3PXP',
+        issuer: 'Akort',
+        account: ME.email,
+      },
+      'POST /v1/auth/mfa/enable': () => {
+        enabled = true
+        return {
+          access_token: 'yeni-erisim',
+          refresh_token: 'yeni-yenileme',
+          token_type: 'bearer',
+          expires_in: 1800,
+          user: { ...ME, mfa_enabled: true },
+          recovery_codes: ['abcde-fghjk', 'mnpqr-stuvw'],
+        }
+      },
+    })
+    renderWithProviders(<MfaPanel />)
+    expect(await screen.findByTestId('mfa-state')).toHaveTextContent(t('settings.mfa.off'))
+    await userEvent.click(screen.getByRole('button', { name: t('settings.mfa.enable') }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(
+      within(dialog).getByLabelText(new RegExp(t('auth.password'))),
+      'gizli-parola-1',
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.next') }))
+    expect(await within(dialog).findByTestId('mfa-qr')).toBeInTheDocument()
+    await userEvent.type(within(dialog).getByLabelText(new RegExp(t('auth.mfa.code'))), '123456')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.confirm') }))
+    expect(await within(dialog).findByTestId('recovery-codes')).toHaveTextContent('mnpqr-stuvw')
+    // Diger oturumlar kapandi; bu sekme yeni belirteci kullanir.
+    expect(tokenStorage.access).toBe('yeni-erisim')
+    await userEvent.click(within(dialog).getByLabelText(t('auth.mfa.saved')))
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.continue') }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByTestId('mfa-state')).toHaveTextContent(t('settings.mfa.on'))
+    expect(calls.find((c) => c.path === '/v1/auth/mfa/setup')?.body).toEqual({
+      password: 'gizli-parola-1',
+    })
+    expect(calls.find((c) => c.path === '/v1/auth/mfa/enable')?.body).toEqual({ code: '123456' })
+    // Sir ve kodlar tarayici deposuna yazilmaz.
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('JBSWY3DP')
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('abcde-fghjk')
+  })
+
+  it('kapatma parola ve kod ister; kurtarma koduyla da olur', async () => {
+    const { calls } = stubApi({
+      '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 8 }),
+      'POST /v1/auth/mfa/disable': status(),
+    })
+    renderWithProviders(<MfaPanel />)
+    await userEvent.click(await screen.findByRole('button', { name: t('settings.mfa.disable') }))
+    const dialog = await screen.findByRole('dialog')
+    const confirm = within(dialog).getByRole('button', { name: t('settings.mfa.disable') })
+    expect(confirm).toBeDisabled()
+    await userEvent.type(
+      within(dialog).getByLabelText(new RegExp(t('auth.password'))),
+      'gizli-parola-1',
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.useRecovery') }))
+    await userEvent.type(
+      within(dialog).getByLabelText(new RegExp(t('auth.mfa.recoveryCode'))),
+      'abcde-fghjk',
+    )
+    await userEvent.click(confirm)
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/v1/auth/mfa/disable')?.body).toEqual({
+        password: 'gizli-parola-1',
+        code: 'abcde-fghjk',
+      }),
+    )
+  })
+
+  it('yeni kurtarma kodlari kodla uretilir ve bir kez gosterilir', async () => {
+    const { calls } = stubApi({
+      '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 2 }),
+      'POST /v1/auth/mfa/recovery-codes': { recovery_codes: ['yeni2-kod23', 'yeni3-kod34'] },
+    })
+    renderWithProviders(<MfaPanel />)
+    // Az kod kaldi uyarisi.
+    expect(await screen.findByText(new RegExp(t('settings.mfa.remainingLow')))).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t('settings.mfa.regenerate') }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText(new RegExp(t('auth.mfa.code'))), '654321')
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: t('settings.mfa.regenerate') }),
+    )
+    expect(await within(dialog).findByTestId('recovery-codes')).toHaveTextContent('yeni2-kod23')
+    expect(calls.find((c) => c.path === '/v1/auth/mfa/recovery-codes')?.body).toEqual({
+      code: '654321',
+    })
+  })
+
+  it('zorunlu rolde kapatma yok; SSO hesabinda islem yok, aciklama var', async () => {
+    stubApi({
+      '/v1/auth/mfa': status({ enabled: true, required: true, recovery_codes_remaining: 10 }),
+    })
+    const first = renderWithProviders(<MfaPanel />)
+    expect(await screen.findByText(t('settings.mfa.required'))).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('settings.mfa.disable') })).toBeNull()
+    first.unmount()
+    vi.unstubAllGlobals()
+
+    stubApi({ '/v1/auth/mfa': status({ managed_by_idp: true }) })
+    renderWithProviders(<MfaPanel />)
+    expect(await screen.findByText(t('settings.mfa.sso'))).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('settings.mfa.enable') })).toBeNull()
+  })
+})
+
+const SETUP = {
+  secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+  otpauth_uri: 'otpauth://totp/Akort:ben@example.com?secret=JBSWY3DPEHPK3PXP',
+  issuer: 'Akort',
+  account: ME.email,
+}
+
+const ENABLED = {
+  access_token: 'yeni-erisim',
+  refresh_token: 'yeni-yenileme',
+  token_type: 'bearer',
+  expires_in: 1800,
+  user: { ...ME, mfa_enabled: true },
+  recovery_codes: ['abcde-fghjk', 'mnpqr-stuvw'],
+}
+
+/** Acma akisini kurtarma kodlarina kadar yurutur. */
+async function enableUntilCodes() {
+  await userEvent.click(await screen.findByRole('button', { name: t('settings.mfa.enable') }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.type(within(dialog).getByLabelText(new RegExp(t('auth.password'))), 'parola-123')
+  await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.next') }))
+  await userEvent.type(
+    await within(dialog).findByLabelText(new RegExp(t('auth.mfa.code'))),
+    '123456',
+  )
+  await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.confirm') }))
+  await within(dialog).findByTestId('recovery-codes')
+  return dialog
+}
+
+describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
+  beforeEach(() => {
+    signIn(ME)
+    useToastStore.setState({ toasts: [] })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    tokenStorage.clear()
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+  })
+
+  it('kurulum parolasi reddedilirse neden pencerede; vazgecip yeniden acinca alanlar bos', async () => {
+    stubApi({
+      '/v1/auth/mfa': status(),
+      'POST /v1/auth/mfa/setup': apiError(400, 'invalid_password_for_test', 'Parola yanlis.'),
+    })
+    renderWithProviders(<MfaPanel />)
+    await userEvent.click(await screen.findByRole('button', { name: t('settings.mfa.enable') }))
+    const dialog = await screen.findByRole('dialog')
+    const password = within(dialog).getByLabelText(new RegExp(t('auth.password')))
+    await userEvent.type(password, 'yanlis-parola')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.next') }))
+    expect(await within(dialog).findByText('Parola yanlis.')).toBeInTheDocument()
+    expect(password).toHaveValue('yanlis-parola')
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: t('settings.mfa.enable') }))
+    const again = await screen.findByRole('dialog')
+    expect(within(again).queryByText('Parola yanlis.')).toBeNull()
+    expect(within(again).getByLabelText(new RegExp(t('auth.password')))).toHaveValue('')
+  })
+
+  it('kurtarma kodlari gosterilirken pencere kapanmaz; kaydettim onayi olmadan gecilmez', async () => {
+    stubApi({
+      '/v1/auth/mfa': status(),
+      'POST /v1/auth/mfa/setup': SETUP,
+      'POST /v1/auth/mfa/enable': ENABLED,
+    })
+    renderWithProviders(<MfaPanel />)
+    const dialog = await enableUntilCodes()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.close') }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    const done = within(dialog).getByRole('button', { name: t('auth.mfa.continue') })
+    expect(done).toBeDisabled()
+    await userEvent.click(within(dialog).getByRole('switch', { name: t('auth.mfa.saved') }))
+    await userEvent.click(done)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      tone: 'ok',
+      title: t('settings.mfa.enabledToast'),
+    })
+  })
+
+  it('anahtar ve kurtarma kodlari kopyalanir; kopyalanamazsa uyari cikar', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { calls } = stubApi({
+      '/v1/auth/mfa': status(),
+      'POST /v1/auth/mfa/setup': SETUP,
+      'POST /v1/auth/mfa/enable': ENABLED,
+    })
+    renderWithProviders(<MfaPanel />)
+    await userEvent.click(await screen.findByRole('button', { name: t('settings.mfa.enable') }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(
+      within(dialog).getByLabelText(new RegExp(t('auth.password'))),
+      'parola-123',
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.next') }))
+    // Anahtar dortlu gruplarla gosterilir, bosluksuz kopyalanir.
+    expect(await within(dialog).findByTestId('mfa-secret')).toHaveTextContent('JBSW Y3DP')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.copySecret') }))
+    expect(writeText).toHaveBeenLastCalledWith(SETUP.secret)
+    // Kopyalama dugmesi kod formunu gondermez (eskiden bos kodla etkinlestirme isteniyordu).
+    expect(calls.some((call) => call.path === '/v1/auth/mfa/enable')).toBe(false)
+    expect(within(dialog).getByTestId('mfa-secret')).toBeInTheDocument()
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      tone: 'ok',
+      title: t('auth.mfa.copied'),
+    })
+
+    // HTTP'de pano yok: "kopyalandi" denmez.
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.copySecret') }))
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+        tone: 'warn',
+        title: t('app.copyFailed'),
+      }),
+    )
+
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await userEvent.type(within(dialog).getByLabelText(new RegExp(t('auth.mfa.code'))), '123456')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.confirm') }))
+    await within(dialog).findByTestId('recovery-codes')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.copyCodes') }))
+    expect(writeText).toHaveBeenLastCalledWith('abcde-fghjk\nmnpqr-stuvw')
+  })
+
+  it('kurtarma kodlari baslikli bir metin dosyasi olarak indirilir', async () => {
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+    const blobs: Blob[] = []
+    const downloads: string[] = []
+    URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {
+      blobs.push(blob as Blob)
+      return 'blob:kodlar'
+    })
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download)
+    })
+    try {
+      stubApi({
+        '/v1/auth/mfa': status(),
+        'POST /v1/auth/mfa/setup': SETUP,
+        'POST /v1/auth/mfa/enable': ENABLED,
+      })
+      renderWithProviders(<MfaPanel />)
+      const dialog = await enableUntilCodes()
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: t('auth.mfa.downloadCodes') }),
+      )
+      expect(downloads).toEqual(['akort-recovery-codes.txt'])
+      const text = await new Promise<string>((resolve) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.readAsText(blobs[0]!)
+      })
+      expect(text).toContain(t('auth.mfa.codesFileHeader', { account: ME.email }))
+      expect(text).toContain('abcde-fghjk\nmnpqr-stuvw')
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:kodlar')
+    } finally {
+      click.mockRestore()
+      URL.createObjectURL = original.create
+      URL.revokeObjectURL = original.revoke
+    }
+  })
+
+  it('kapatma reddi pencerede gosterilir; uygulama koduna geri donunce kod alani bosalir', async () => {
+    stubApi({
+      '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 8 }),
+      'POST /v1/auth/mfa/disable': apiError(400, 'mfa_invalid_for_test', 'Kod gecersiz.'),
+    })
+    renderWithProviders(<MfaPanel />)
+    await userEvent.click(await screen.findByRole('button', { name: t('settings.mfa.disable') }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(
+      within(dialog).getByLabelText(new RegExp(t('auth.password'))),
+      'gizli-parola-1',
+    )
+    await userEvent.type(within(dialog).getByLabelText(new RegExp(t('auth.mfa.code'))), '000000')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('settings.mfa.disable') }))
+    expect(await within(dialog).findByText('Kod gecersiz.')).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.useRecovery') }))
+    expect(within(dialog).getByLabelText(new RegExp(t('auth.mfa.recoveryCode')))).toHaveValue('')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.useApp') }))
+    expect(within(dialog).getByLabelText(new RegExp(t('auth.mfa.code')))).toHaveValue('')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('yeni kodlar gosterilirken pencere kapanmaz; tamamlaninca durum yeniden istenir', async () => {
+    const { calls } = stubApi({
+      '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 2 }),
+      'POST /v1/auth/mfa/recovery-codes': { recovery_codes: ['yeni2-kod23', 'yeni3-kod34'] },
+    })
+    renderWithProviders(<MfaPanel />)
+    await userEvent.click(await screen.findByRole('button', { name: t('settings.mfa.regenerate') }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText(new RegExp(t('auth.mfa.code'))), '654321')
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: t('settings.mfa.regenerate') }),
+    )
+    await within(dialog).findByTestId('recovery-codes')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    const before = calls.filter((call) => call.path === '/v1/auth/mfa').length
+    await userEvent.click(within(dialog).getByRole('switch', { name: t('auth.mfa.saved') }))
+    await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.continue') }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() =>
+      expect(calls.filter((call) => call.path === '/v1/auth/mfa').length).toBeGreaterThan(before),
+    )
+  })
+
+  it('QR uretilemezse yer tutucu gorunur, elle girilecek anahtar yine gosterilir', async () => {
+    vi.mocked(QRCode.toDataURL).mockRejectedValueOnce(new Error('qr yok') as never)
+    renderWithProviders(<MfaSecretView setup={SETUP} />)
+    expect(await screen.findByTestId('mfa-secret')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByTestId('mfa-qr')).toBeNull()
+  })
+})
+
+describe('Ayarlar: yonetici MFA sifirlamasi', () => {
+  const ADMIN: User = {
+    ...ME,
+    id: 'u-admin',
+    email: 'admin@example.com',
+    roles: ['admin'],
+    mfa_enabled: true,
+  }
+  const LOST: User = { ...ME, id: 'u-lost', email: 'kayip@example.com', mfa_enabled: true }
+  const PLAIN: User = { ...ME, id: 'u-plain', email: 'duz@example.com', mfa_enabled: false }
+  const SSO: User = {
+    ...ME,
+    id: 'u-sso',
+    email: 'sso@ofis.com',
+    auth_provider: 'oidc',
+    mfa_enabled: false,
+  }
+
+  beforeEach(() => signIn(ADMIN))
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    tokenStorage.clear()
+  })
+
+  it('MFA durumu listede; sifirlama yalnizca acik olan baska kullaniciya, e-posta onayiyla', async () => {
+    const { calls } = stubApi({
+      '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 10 }),
+      '/v1/users': page([ADMIN, LOST, PLAIN, SSO]),
+      [`POST /v1/users/${LOST.id}/mfa/reset`]: { ...LOST, mfa_enabled: false },
+      '/v1/credentials': [],
+      '/v1/api-tokens': [],
+      '/v1/webhooks': [],
+    })
+    renderWithProviders(<SettingsPage />)
+    const resets = await screen.findAllByRole('button', { name: t('settings.mfa.adminReset') })
+    // Kendisi (yonetici) ve MFA'si kapali/SSO kullanicilar icin dugme yok.
+    expect(resets).toHaveLength(1)
+    expect(screen.getAllByText(t('settings.mfa.ssoBadge')).length).toBeGreaterThan(0)
+
+    await userEvent.click(resets[0])
+    const dialog = await screen.findByRole('dialog')
+    const confirm = within(dialog).getByRole('button', { name: t('app.confirm') })
+    expect(confirm).toBeDisabled()
+    await userEvent.type(within(dialog).getAllByRole('textbox')[0], LOST.email)
+    await userEvent.click(confirm)
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === `/v1/users/${LOST.id}/mfa/reset`)?.body).toEqual({
+        confirm_name: LOST.email,
+      }),
+    )
+  })
+})

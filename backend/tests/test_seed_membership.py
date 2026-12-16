@@ -1,0 +1,88 @@
+"""Seed, demo projesine yalnizca seed hesaplarini uye yapar.
+
+Eskiden her acilista (`RUN_SEED`) o an var olan BUTUN kullanicilar demo
+projesine arastirmaci olarak ekleniyordu: yoneticinin olusturdugu gercek bir
+hesap sessizce demo projesinin verisini goruyor, projeden cikarilan biri bir
+sonraki acilista geri geliyordu.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+
+from .conftest import requires_docker
+
+pytestmark = [pytest.mark.integration, requires_docker]
+
+
+async def _members(project_id: uuid.UUID) -> set[str]:
+    from app.db.session import session_scope
+    from app.models.identity import ProjectMember, User
+    from sqlalchemy import select
+
+    async with session_scope() as session:
+        rows = await session.execute(
+            select(User.email)
+            .join(ProjectMember, ProjectMember.user_id == User.id)
+            .where(ProjectMember.project_id == project_id)
+        )
+        return set(rows.scalars())
+
+
+async def _reseed() -> None:
+    from app.db.session import session_scope
+    from app.seed.core import seed_organization, seed_project, seed_roles, seed_users
+
+    async with session_scope() as session:
+        roles = await seed_roles(session)
+        org = await seed_organization(session)
+        admin = await seed_users(session, roles)
+        await seed_project(session, org, admin)
+
+
+async def test_reseeding_leaves_real_accounts_and_removals_alone(
+    client: Any, admin_headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    from app.db.session import session_scope
+    from app.models.identity import ProjectMember, User
+    from sqlalchemy import delete, select
+
+    project_id = seeded["project_id"]
+    email = f"gercek-{uuid.uuid4().hex[:6]}@ofis.lab"
+    created = await client.post(
+        "/api/v1/users",
+        json={
+            "email": email,
+            "password": "gercek-parola-123",
+            "display_name": "Gercek Kisi",
+            "roles": ["researcher"],
+        },
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    before = await _members(project_id)
+    assert "researcher@example.com" in before
+
+    # Yonetici seed arastirmacisini demo projesinden cikardi.
+    async with session_scope() as session:
+        researcher_id = (
+            await session.execute(select(User.id).where(User.email == "researcher@example.com"))
+        ).scalar_one()
+        await session.execute(
+            delete(ProjectMember).where(
+                ProjectMember.project_id == project_id, ProjectMember.user_id == researcher_id
+            )
+        )
+
+    await _reseed()
+
+    after = await _members(project_id)
+    assert email not in after  # gercek hesap demo projesine eklenmez
+    assert "researcher@example.com" not in after  # cikarilan uye geri gelmez
+
+    # Testin geri kalani icin uyeligi eski haline getir.
+    async with session_scope() as session:
+        session.add(ProjectMember(project_id=project_id, user_id=researcher_id, role="researcher"))

@@ -1,0 +1,95 @@
+# NVIDIA DGX Spark overlay'i (GB10 Grace Blackwell, aarch64, 128 GB birlesik bellek).
+#
+# gpu overlay'inin USTUNE eklenir (NVIDIA runtime ve local-docker oradan gelir):
+#   docker compose --env-file .env -f infra/docker-compose.yml \
+#     -f infra/docker-compose.gpu.yml -f infra/docker-compose.spark.yml up -d
+#   (make up-spark; veri host dizinlerinde: make up-spark DATADIR=1)
+#
+# Onkosul: egitim/export imajlari NGC arm64 tabaniyla derlenmis olmali
+# (make build-training-spark). Ayrinti ve dogrulama listesi:
+# docs/hardware/dgx-spark.tr.md.
+#
+# Bu dosya "pilot: her sey tek Spark'ta" duzenidir. Kurumsal kullanimda
+# kontrol duzlemi (Postgres/Redis/S3/MLflow/API/Web) ayri bir x86 sunucuda,
+# Spark yalnizca GPU worker'i olarak onerilir (docs/hardware/dgx-spark.tr.md).
+#
+# BIRLESIK BELLEK UYARISI: GB10'da GPU ve CPU ayni ~119.7 GiB'i paylasir.
+# CUDA tahsisi cgroup'a (`docker --memory`) SAYILMAZ; bellegi tasiran bir is
+# Python OOM'u yerine HOST KILITLENMESI (SSH dahil, guc dongusu gerekir)
+# olarak gelebilir. Asagidaki sinirlar bunu Python OOM'una (exit 2) cevirir
+# ve ikinci bir bellek-agir isin baslamasini bekletir; host tarafinda ayrica
+# earlyoom onerilir. Degerler Spark'ta OLCULEREK ayarlanmalidir - burada
+# yazanlar ilk guvenli varsayimdir. .env'de ayni adla verilen deger kazanir.
+
+x-spark-env: &spark-env
+  # Kapasite profili: olcum yoksa GB10 profili (bos .env degeri ezilir).
+  DEFAULT_HARDWARE_PROFILE: ${DEFAULT_HARDWARE_PROFILE:-dgx-spark-gb10-128gb}
+  # Planlama butcesi (MB; `max_vram_mb` varsayilani, mock dugum). GB10
+  # profilinin kullanilabilir bellegi: 124542 MiB x 0.75 (DGX OS 7.6). On-ucus kapasitesi
+  # yine worker'in OLCTUGU bellekten hesaplanir (MemTotal x 0.75).
+  GPU_VRAM_TOTAL_MB: ${SPARK_GPU_VRAM_TOTAL_MB:-93406}
+  # Surec basina CUDA tavani (torch.cuda.set_per_process_memory_fraction).
+  # 0.75 x ~119.7 GiB ~= 90 GiB; kalan pay isletim sistemi, kontrol duzlemi
+  # ve sayfa onbellegi icindir. Asim -> OutOfMemoryError -> exit 2 (oom).
+  TRAINING_CUDA_MEMORY_FRACTION: ${TRAINING_CUDA_MEMORY_FRACTION:-0.75}
+  # vLLM dogrulamasinin UST siniri. Konteyner ayrica o anki bos bellekten
+  # (MemAvailable - pay) / MemTotal hesaplar ve kucugunu kullanir.
+  VLLM_GPU_MEMORY_UTILIZATION: ${VLLM_GPU_MEMORY_UTILIZATION:-0.5}
+  TRAINING_HOST_MEMORY_RESERVE_MB: ${TRAINING_HOST_MEMORY_RESERVE_MB:-12288}
+  # Konteyner baslatma kapisi: host'ta bu kadar bos bellek yoksa is
+  # baslatilmaz, en fazla TRAINING_MEMORY_WAIT_SECONDS beklenir.
+  TRAINING_MIN_MEM_AVAILABLE_MB: ${TRAINING_MIN_MEM_AVAILABLE_MB:-16384}
+  TRAINING_MEMORY_WAIT_SECONDS: ${TRAINING_MEMORY_WAIT_SECONDS:-900}
+  # GPU istemeyen isler (GGUF donusumu tam modeli CPU belleginde fp16 yukler,
+  # RAG gommeleri) egitimle AYNI havuzu kullanir. cgroup CPU bellegini
+  # gercekten sinirlar: asimda konteyner OOMKilled olur, host kilitlenmez.
+  TRAINING_CPU_JOB_MEMORY_LIMIT_MB: ${TRAINING_CPU_JOB_MEMORY_LIMIT_MB:-49152}
+  # CPU kuyrugunda ayni anda tek is: iki GGUF donusumu ayni havuzu tuketmesin.
+  CPU_WORKER_MAX_JOBS: ${CPU_WORKER_MAX_JOBS:-1}
+  # Konteyner baslatan HER is (egitim, degerlendirme, disa aktarim, RAG) tek
+  # seritte (GPU kuyrugu): hepsi ayni bellek defterinden gecer, CPU kuyrugu
+  # defterin disinda havuzu tuketemez.
+  UNIFIED_MEMORY_SINGLE_LANE: ${UNIFIED_MEMORY_SINGLE_LANE:-true}
+  # O seritte ayni anda en fazla bu kadar is. Kac isin GERCEKTEN yan yana
+  # kostugunu bellek defteri belirler (services/admission.py): her is tahmini
+  # kadar bellek ayirir, butce (bellek - isletim sistemi payi - platform
+  # tabani) dolunca yenisi bekler; her isin CUDA tavani kendi ayirmasina gore
+  # konur. Yuva sayisi defterin ustunde tutulur: bellek bekleyen isler ve
+  # oturum baslatmalari yuva tutar.
+  GPU_WORKER_MAX_JOBS: ${GPU_WORKER_MAX_JOBS:-6}
+
+# `platform:` cekilen imaj arm64 degilse sessizce emulasyonla kosmak yerine
+# acikca hata verdirir.
+services:
+  postgres:
+    platform: linux/arm64
+  redis:
+    platform: linux/arm64
+  minio:
+    platform: linux/arm64
+  mlflow:
+    platform: linux/arm64
+  web:
+    platform: linux/arm64
+
+  api:
+    platform: linux/arm64
+    environment:
+      <<: *spark-env
+
+  worker-gpu:
+    platform: linux/arm64
+    environment:
+      <<: *spark-env
+
+  worker-cpu:
+    platform: linux/arm64
+    environment:
+      <<: *spark-env
+
+  prometheus:
+    platform: linux/arm64
+  alertmanager:
+    platform: linux/arm64
+  grafana:
+    platform: linux/arm64

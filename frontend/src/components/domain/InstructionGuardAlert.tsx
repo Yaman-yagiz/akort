@@ -1,0 +1,67 @@
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
+import { type ChartSeries } from '@/components/charts/MetricChart'
+import { Alert } from '@/components/ui/feedback'
+import {
+  GUARD_DROP_FIELD,
+  GUARD_FIELD,
+  GUARD_GUIDE,
+  GUARD_METRIC,
+  PROBE_COUNT,
+  guardSignal,
+} from '@/lib/instructionGuard'
+
+/**
+ * Talimat izleme korumasinin sonucu: koruma egitimi durdurduysa hangi adimda
+ * ve hangi checkpoint'in geri yuklendigi; yalnizca olcuyorsa dususun kendisi.
+ * Kosu surerken de gosterilir: kullanici erken mudahale edebilsin.
+ */
+export function InstructionGuardAlert({
+  series,
+  config,
+}: {
+  series: ChartSeries[]
+  config: Record<string, unknown> | null | undefined
+}) {
+  const { t } = useTranslation()
+  const mode = typeof config?.[GUARD_FIELD] === 'string' ? String(config[GUARD_FIELD]) : 'off'
+  const maxDrop = Number(config?.[GUARD_DROP_FIELD] ?? 2)
+  const signal = useMemo(
+    () =>
+      guardSignal(series.find((item) => item.key === GUARD_METRIC)?.points ?? [], mode, maxDrop),
+    [series, mode, maxDrop],
+  )
+  if (!signal) return null
+  const values = {
+    latest: signal.latest,
+    baseline: signal.baseline,
+    total: PROBE_COUNT,
+    step: signal.latestStep,
+    floor: signal.floor,
+  }
+  return (
+    <Alert
+      tone="warn"
+      title={
+        signal.stoppedAt !== null
+          ? t('training.instructionGuard.stoppedTitle')
+          : t('training.instructionGuard.droppedTitle')
+      }
+      actions={
+        <Link to={GUARD_GUIDE} className="text-xs font-medium text-signal hover:underline">
+          {t('training.instructionGuard.guide')}
+        </Link>
+      }
+    >
+      <p>{t('training.instructionGuard.body', values)}</p>
+      <p>
+        {signal.stoppedAt !== null
+          ? signal.restoredStep !== null
+            ? t('training.instructionGuard.restored', { step: signal.restoredStep })
+            : t('training.instructionGuard.noGoodCheckpoint')
+          : t('training.instructionGuard.advice')}
+      </p>
+    </Alert>
+  )
+}

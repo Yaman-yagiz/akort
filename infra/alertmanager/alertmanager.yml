@@ -1,0 +1,24 @@
+# Alertmanager (izleme profili): Prometheus kurallarinin alarmlarini platformun
+# ic ucuna iletir; platform onlari abone webhook'lara `alert.firing` /
+# `alert.resolved` olayi olarak dagitir (Ayarlar -> Webhooklar). Ayrica e-posta
+# ya da sohbet entegrasyonu gerekmez; webhook alicisi Slack/Teams olabilir.
+#
+# Token `ALERT_WEBHOOK_TOKEN`'dan gelir: konteyner acilista dosyaya yazar
+# (Alertmanager yapilandirmasi ortam degiskeni okumaz). API ayni degeri bekler.
+route:
+  receiver: akort
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: akort
+    webhook_configs:
+      - url: http://api:8000/internal/alerts
+        send_resolved: true
+        max_alerts: 50
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /tmp/alert-token

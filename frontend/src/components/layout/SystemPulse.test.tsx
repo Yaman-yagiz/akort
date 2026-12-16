@@ -1,0 +1,116 @@
+import { act, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useUiStore } from '@/store/ui'
+import { renderWithProviders } from '@/test/utils'
+import { SystemPulse } from './SystemPulse'
+
+/**
+ * Gercek hata (BUG-ui-13): kenar cubugu nabzi her sayfada 10 saniyede bir
+ * tam altyapi ozetini (`/v1/infrastructure`, medyan 478 ms, en kotu 4.4 s)
+ * cekiyordu; sekme arka plandayken de. Nabiz artik hafif
+ * `/v1/dashboard/pulse` ucunu 15-30 sn aralikla yoklar ve sekme gizliyken
+ * yoklamaz.
+ */
+
+const PULSE = {
+  running_jobs: 0,
+  queued_jobs: 0,
+  pending_approvals: 0,
+  queue_length: 2,
+  disk: { used_percent: 81.6, threshold_percent: 85, over_threshold: false },
+  vram: { used_mb: 1330, total_mb: 49152 },
+}
+
+let urls: string[] = []
+
+function setVisibility(state: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+const pulseCalls = () => urls.filter((url) => url.includes('/v1/dashboard/pulse')).length
+
+beforeEach(() => {
+  urls = []
+  vi.useFakeTimers()
+  useUiStore.setState({ activeProjectId: 'p1' })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      urls.push(url)
+      return new Response(JSON.stringify(PULSE), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }),
+  )
+})
+
+afterEach(() => {
+  setVisibility('visible')
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('SystemPulse', () => {
+  it('hafif pulse ucunu kullanir; altyapi ozetini cekmez', async () => {
+    renderWithProviders(<SystemPulse />, { route: '/app' })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(pulseCalls()).toBe(1)
+    expect(urls[0]).toContain('project_id=p1')
+    expect(urls.some((url) => url.includes('/v1/infrastructure'))).toBe(false)
+  })
+
+  it('aralik 15-30 sn arasindadir', async () => {
+    renderWithProviders(<SystemPulse />, { route: '/app' })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(pulseCalls()).toBe(1)
+
+    // 15 sn'den sik yoklamaz...
+    await act(() => vi.advanceTimersByTimeAsync(14_900))
+    expect(pulseCalls()).toBe(1)
+    // ...ama 30 sn'yi de gecirmez.
+    await act(() => vi.advanceTimersByTimeAsync(15_100))
+    expect(pulseCalls()).toBe(2)
+  })
+
+  it('sekme gizliyken yoklamaz, gorunur olunca devam eder', async () => {
+    renderWithProviders(<SystemPulse />, { route: '/app' })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(pulseCalls()).toBe(1)
+
+    act(() => setVisibility('hidden'))
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(pulseCalls()).toBe(1)
+
+    act(() => setVisibility('visible'))
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(pulseCalls()).toBeGreaterThan(1)
+  })
+})
+
+describe('SystemPulse: eski olcum', () => {
+  it('isten kalan eski VRAM olcumunu "simdi" gibi gostermez', async () => {
+    const stale = {
+      ...PULSE,
+      vram: { used_mb: 4004, total_mb: 8188, ts: new Date(Date.now() - 30 * 60_000).toISOString() },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify(stale), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+      ),
+    )
+    renderWithProviders(<SystemPulse />, { route: '/app' })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.queryByText('3,91 GiB')).not.toBeInTheDocument()
+    expect(screen.getByText('—')).toBeInTheDocument()
+  })
+})

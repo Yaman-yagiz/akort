@@ -1,0 +1,55 @@
+# Uretim web sunucusu: statik SPA + API vekili; TLS acikken HTTPS ve S3 vekili.
+#
+# Resmi nginx imajinin sablon mekanizmasi: /etc/nginx/templates/*.template
+# acilista envsubst ile /etc/nginx/conf.d/ altina yazilir (yalnizca AKORT_*
+# degiskenleri; NGINX_ENVSUBST_FILTER). Alt dizindeki dosyalar (akort/*)
+# kendiliginden yuklenmez; buradan acikca dahil edilir. Kip (HTTP ya da
+# HTTPS + yonlendirme) /docker-entrypoint.d/30-akort-mode.sh'de secilir.
+#
+# Erisim kaydinda sir yok: sorgu dizesinde token/bilet tasiyan isteklerde
+# (eski SSE istemcisi `?token=<JWT>`, yeni `?ticket=`) sorgu dizesi kayda
+# YAZILMAZ; yalnizca yol ve "[redacted]" yazilir. Varsayilan `main` bicimi
+# `$request`'i (sorgu dahil) yaziyordu ve 30 dakikalik JWT `docker logs`
+# ciktisinda gorunuyordu.
+map $request_uri $mtp_log_uri {
+    default $request_uri;
+    "~*^(?<mtp_log_path>[^?]*)\?(?:.*&)?(?:token|ticket|access_token|refresh_token|sso|code)=" "${mtp_log_path}?[redacted]";
+}
+
+log_format mtp_redacted '$remote_addr - $remote_user [$time_local] '
+                        '"$request_method $mtp_log_uri $server_protocol" '
+                        '$status $body_bytes_sent "$http_referer" '
+                        '"$http_user_agent" "$http_x_forwarded_for"';
+
+# HSTS (yalnizca TLS kipinde eklenir; 30-akort-mode.sh). Bos deger basligi
+# hic gondermez: localhost'ta HSTS tarayiciyi o ada ait BUTUN portlarda HTTPS'e
+# zorlar (MLflow, MinIO konsolu gibi yerel HTTP araclari acilmaz olur). IP
+# adresleri icin tarayicilar HSTS'i zaten yok sayar.
+map $host $akort_hsts {
+    default "max-age=15768000";
+    localhost "";
+    ~^127\. "";
+}
+
+# Surum numarasi hata sayfalarinda ve Server basliginda yazilmaz.
+server_tokens off;
+
+# Docker'in ic DNS'i. Vekiller hedef adini (api, minio) degiskenle verir ve ad
+# istek aninda cozulur: yalnizca API yeniden olusturulup yeni IP alinca nginx
+# eski adrese gidip 502 donuyordu (2026-10-17, Spark'ta goruldu).
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+# Giris ucu icin ag katmaninda ikinci bir sinir (uygulamanin kendi hiz siniri
+# asil denetimdir; bu, kaba kuvveti uygulamaya ulasmadan yavaslatir).
+limit_req_zone $binary_remote_addr zone=akort_login:10m rate=30r/m;
+
+# TLS acikken bu sunucu yalnizca HTTPS'e yonlendirir; kapaliyken uygulamayi sunar.
+server {
+    listen 80;
+    server_name _;
+    access_log /var/log/nginx/access.log mtp_redacted;
+    include /etc/nginx/conf.d/akort/http-mode.conf;
+}
+
+# TLS kapaliyken bos bir dosyadir.
+include /etc/nginx/conf.d/akort/tls-servers.conf;

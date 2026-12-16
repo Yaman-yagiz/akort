@@ -1,0 +1,37 @@
+# Unsloth'un (2026.10.2) ve unsloth_zoo'nun (2026.10.2) calisma zamani
+# bagimliliklari - torch ailesi, triton, xformers ve platformun ortak
+# sabitleri (transformers, peft, trl, datasets, bitsandbytes, accelerate)
+# HARIC. Ortak sabitler sablon imajindan gelir; burada tekrar yazilmaz ki iki
+# arka uc ayni surumle kossun.
+#
+# trl: SFT ve devam egitimi imajlarinda yoktur ama `import unsloth` onu yukler.
+# Tercih imajindakiyle (requirements-preference.txt) AYNI surum (Unsloth
+# 2026.10 en cok 1.13.0 kabul eder).
+trl==1.13.0
+# Bilincli TEK sapma: Unsloth 2026.10 datasets<5 ister; tabanda 5.1.0
+# (PYSEC-2026-3716 duzeltmesi). datasets adaptor bicimini etkilemez; Unsloth
+# adaptoru degerlendirme ve export imajlarinda aynen yuklenir. Dockerfile.unsloth
+# tabanin kisitindan datasets satirini cikarir; acik bu imajlarda kabul edilir
+# (security.yml).
+datasets==4.8.5
+tyro==1.0.16
+hf_transfer==0.1.9
+# diffusers 0.40.0: hub>=1.23,<2.0 ve safetensors>=0.8; ortak sabitlerle (hub
+# 1.33, safetensors 0.8) uyumlu. 0.37.1'deki uc acik (PYSEC-2026-40/41/2446)
+# 0.38'de kapandi. Eskiden 0.40 transformers 4.57 ile uyusmuyor ve pip
+# transformers'i sessizce yukseltiyordu (Arch'ta verify_unsloth yakaladi);
+# yukseltmeden once verify_unsloth ile denetleyin.
+diffusers==0.40.0
+typer==0.27.2
+nest-asyncio==1.6.0
+structlog==26.1.0
+click==8.5.0
+rich==15.0.0
+msgspec==0.21.1
+pydantic==2.11.7
+# unsloth_zoo `packaging>=24.1`, ikisi de `wheel>=0.42.0` ister; tabanlarinki eski olabilir.
+packaging==24.2
+wheel==0.46.3
+# Saf Python tekerlekler; torch surumunu degistirmez (PIP_CONSTRAINT korur).
+torchao==0.13.0
+cut-cross-entropy==25.1.1

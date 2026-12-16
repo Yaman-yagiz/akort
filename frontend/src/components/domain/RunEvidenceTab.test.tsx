@@ -1,0 +1,196 @@
+import { screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { RunEvidenceTab } from './RunEvidenceTab'
+import i18n from '@/i18n'
+import { formatPercent, formatVram } from '@/lib/format'
+import { mockApi, renderWithProviders } from '@/test/utils'
+
+const RUN_ID = '11111111-1111-1111-1111-111111111111'
+
+function evidence(overrides: Record<string, unknown> = {}) {
+  return {
+    run_id: RUN_ID,
+    git: { commit: 'a'.repeat(40), dirty: false, branch: 'main' },
+    library_versions: { torch: '2.14.0', peft: '0.14.0' },
+    dataset: { split_hash: 'e'.repeat(64), content_hash: 'd'.repeat(64) },
+    environment: {
+      image: {
+        ref: 'akort/training-text-classification:1',
+        resolved: true,
+        image_id: 'sha256:' + 'b'.repeat(64),
+        repo_digest: null,
+      },
+      accelerator: {
+        declared: null,
+        measured: 'Apple Metal',
+        kind: 'mps',
+        cuda: null,
+        cudnn: null,
+        agreement: 'measured_only',
+        effective: 'Apple Metal',
+      },
+      model_ref: 'distilbert-base-uncased',
+      reproducibility: { verdict: 'reproducible', blockers: [], caveats: [] },
+    },
+    vram_calibration: {
+      estimated_mb: 4000,
+      measured_peak_mb: 4200,
+      capacity_mb: 8192,
+      method: 'analytic',
+      predicted_zone: 'green',
+      conditions: { quantization: '4bit-nf4', seq_len: 1024, batch_size: 2 },
+      measured: true,
+      error_ratio: 0.05,
+      error_mb: 200,
+      within_tolerance: true,
+      direction: 'under',
+      measured_zone: 'green',
+      zone_shifted: false,
+      note: 'Tahmin olculen tepe degerle uyumlu.',
+    },
+    ...overrides,
+  }
+}
+
+function renderTab(payload: Record<string, unknown>) {
+  vi.stubGlobal('fetch', mockApi({ [`/v1/runs/${RUN_ID}/evidence`]: payload }))
+  return renderWithProviders(<RunEvidenceTab runId={RUN_ID} />)
+}
+
+describe('RunEvidenceTab', () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('temiz bir kosuyu tekrarlanabilir olarak damgalar', async () => {
+    renderTab(evidence())
+    expect(await screen.findByText(i18n.t('evidence.verdict.reproducible'))).toBeInTheDocument()
+  })
+
+  it('kirli calisma agacinda hukmu dusurur ve NEDENINI yazar', async () => {
+    // Canli olculdu: `git.dirty: true` kaydediliyor ve hicbir yerde bir
+    // sey soylemiyordu.
+    const payload = evidence({
+      git: { commit: 'a'.repeat(40), dirty: true, branch: 'main' },
+      environment: {
+        ...(evidence().environment as Record<string, unknown>),
+        reproducibility: {
+          verdict: 'not_reproducible',
+          blockers: ['Calisma agaci kirliydi (islenmemis degisiklikler vardi).'],
+          caveats: [],
+        },
+      },
+    })
+    renderTab(payload)
+    expect(await screen.findByText(i18n.t('evidence.verdict.not_reproducible'))).toBeInTheDocument()
+    expect(screen.getByText(/Calisma agaci kirliydi/)).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('evidence.dirty'))).toBeInTheDocument()
+  })
+
+  it('yalnizca etiket tasiyan bir imaji isaretler', async () => {
+    const env = evidence().environment as Record<string, unknown>
+    renderTab(
+      evidence({
+        environment: {
+          ...env,
+          image: { ref: 'akort/x:1', resolved: false, reason: 'imaj bulunamadi' },
+          reproducibility: {
+            verdict: 'best_effort',
+            blockers: [],
+            caveats: ['Imajin degismez kimligi cozulemedi.'],
+          },
+        },
+      }),
+    )
+    expect(await screen.findByText(i18n.t('evidence.verdict.best_effort'))).toBeInTheDocument()
+    expect(screen.getByText(new RegExp(i18n.t('evidence.tagOnly')))).toBeInTheDocument()
+  })
+
+  it('tahmin ile olculen tepe degeri KOSULLARIYLA birlikte gosterir', async () => {
+    // Farkli seq uzunlugunda farkli sapma normaldir; kosullar olmadan
+    // sapmanin buyuklugu tek basina bir sey soylemez.
+    renderTab(evidence())
+    await waitFor(() => expect(screen.getByText('4bit-nf4')).toBeInTheDocument())
+    expect(screen.getByText('1024')).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('evidence.estimated'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('evidence.measuredPeak'))).toBeInTheDocument()
+  })
+
+  it('tepe deger olculemediyse sifir sapma UYDURMAZ', async () => {
+    renderTab(
+      evidence({
+        vram_calibration: {
+          estimated_mb: 4000,
+          measured_peak_mb: null,
+          capacity_mb: 8192,
+          method: 'analytic',
+          predicted_zone: 'green',
+          conditions: {},
+          measured: false,
+          reason: 'Tepe VRAM olculemedi; bu host GPU bellegini raporlamiyor olabilir.',
+        },
+      }),
+    )
+    // Sunucunun cumlesi ASCII Turkce'dir; neden yapisal alanlardan (tahmin
+    // var, tepe yok) arayuz dilinde kurulur.
+    expect(await screen.findByText(i18n.t('vramCalibration.peak_unmeasured'))).toBeInTheDocument()
+    expect(screen.queryByText(/Tepe VRAM olculemedi/)).not.toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('evidence.deviation'))).not.toBeInTheDocument()
+  })
+
+  it('bolge kaymasini ayrica soyler cunku verilen guvence yanlisti', async () => {
+    renderTab(
+      evidence({
+        vram_calibration: {
+          ...(evidence().vram_calibration as Record<string, unknown>),
+          measured_peak_mb: 7500,
+          error_mb: 3500,
+          error_ratio: 0.875,
+          within_tolerance: false,
+          measured_zone: 'yellow',
+          zone_shifted: true,
+          note: 'Tahmin OLCULENDEN DUSUKTU.',
+        },
+      }),
+    )
+    expect(
+      await screen.findByText(
+        i18n.t('evidence.zoneShifted', { predicted: 'green', measured: 'yellow' }),
+      ),
+    ).toBeInTheDocument()
+    // Tahmin olculenden dusuk (`direction: under`): not arayuz dilinde.
+    expect(screen.getByText(i18n.t('vramCalibration.under'))).toBeInTheDocument()
+    expect(screen.queryByText('Tahmin OLCULENDEN DUSUKTU.')).not.toBeInTheDocument()
+  })
+
+  it('host RAM tahmini ile isin olculen tepesi yan yana durur', async () => {
+    renderTab(
+      evidence({
+        vram_calibration: {
+          ...(evidence().vram_calibration as Record<string, unknown>),
+          host_ram: {
+            estimated_mb: 3000,
+            measured_peak_mb: 3300,
+            calibrated_from: null,
+            error_ratio: 0.1,
+            error_mb: 300,
+          },
+        },
+      }),
+    )
+    const row = await screen.findByTestId('host-ram-calibration')
+    expect(screen.getByText(i18n.t('evidence.hostRam'))).toBeInTheDocument()
+    expect(row.textContent).toBe(
+      `${i18n.t('evidence.hostRamValues', {
+        estimated: formatVram(3000),
+        measured: formatVram(3300),
+      })} · ${i18n.t('evidence.hostRamDeviation', { deviation: formatPercent(0.1) })}`,
+    )
+  })
+
+  it('host RAM olcumu de tahmini de yoksa satir gosterilmez', async () => {
+    renderTab(evidence())
+    await waitFor(() => expect(screen.getByText('4bit-nf4')).toBeInTheDocument())
+    expect(screen.queryByTestId('host-ram-calibration')).not.toBeInTheDocument()
+  })
+})

@@ -1,0 +1,65 @@
+import { screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import i18n from '@/i18n'
+import { renderWithProviders } from '@/test/utils'
+import { findRawKeys } from '@/test/rawKeys'
+import { GUARD_GUIDE, GUARD_METRIC, PROBE_COUNT } from '@/lib/instructionGuard'
+import { InstructionGuardAlert } from './InstructionGuardAlert'
+
+const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
+const series = (...passed: Array<[number, number]>) => [
+  {
+    key: GUARD_METRIC,
+    label: GUARD_METRIC,
+    points: passed.map(([step, value]) => ({ step, value: value / PROBE_COUNT })),
+  },
+]
+
+describe('Talimat izleme korumasi uyarisi', () => {
+  it('koruma durdurduysa adimi ve geri yuklenen checkpointi soyler', () => {
+    renderWithProviders(
+      <InstructionGuardAlert
+        series={series([0, 5], [500, 4], [1000, 2])}
+        config={{ instruction_guard: 'stop', instruction_guard_max_drop: 2 }}
+      />,
+    )
+    expect(screen.getByText(t('training.instructionGuard.stoppedTitle'))).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        t('training.instructionGuard.body', {
+          step: 1000,
+          latest: 2,
+          baseline: 5,
+          total: 12,
+          floor: 3,
+        }),
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(t('training.instructionGuard.restored', { step: 500 })),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link')).toHaveAttribute('href', GUARD_GUIDE)
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('yalnizca olcuyorsa dususu ve onlemi soyler', () => {
+    renderWithProviders(
+      <InstructionGuardAlert
+        series={series([0, 5], [500, 0])}
+        config={{ instruction_guard: 'measure' }}
+      />,
+    )
+    expect(screen.getByText(t('training.instructionGuard.droppedTitle'))).toBeInTheDocument()
+    expect(screen.getByText(t('training.instructionGuard.advice'))).toBeInTheDocument()
+  })
+
+  it('koruma kapaliysa ya da dusus yoksa gorunmez', () => {
+    const { container } = renderWithProviders(
+      <InstructionGuardAlert
+        series={series([0, 5], [500, 5])}
+        config={{ instruction_guard: 'stop' }}
+      />,
+    )
+    expect(container).toBeEmptyDOMElement()
+  })
+})

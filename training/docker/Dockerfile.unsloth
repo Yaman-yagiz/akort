@@ -1,0 +1,52 @@
+# akort/training-<sablon>-unsloth:1 — ayni egitim betigi, Unsloth arka ucu.
+#
+# Taban, sablonun KENDI imajidir (BASE_IMAGE=akort/training-llm-sft-lora:1,
+# ...-llm-orpo-lora:1, ...-llm-continued-pretrain:1; `make build-training-unsloth`).
+# Betik, ortak kutuphane ve Hugging Face bagimliliklari aynen gelir; uzerine
+# yalnizca Unsloth eklenir. transformers, peft, trl, bitsandbytes ve torch
+# ailesi DEGISMEZ (PIP_CONSTRAINT, ortak sabitler `-c` ile kisit,
+# verify_unsloth.py; datasets tek istisna, asagida): iki arka uc
+# ayni kutuphane surumleriyle kosar ve Unsloth'un kaydettigi adaptor
+# degerlendirme/export imajlarinda aynen yuklenir.
+#
+# Hangi arka ucun kosacagi config.json'daki `training_backend` alanindan okunur
+# (common/backend_bootstrap.py); bu imaj `hf` isini de kosabilir.
+#
+# Lisans: unsloth paketi Unsloth Studio'yu (`studio/`) ve CLI'yi (`unsloth_cli/`)
+# da tasir; ikisi AGPL-3.0'dir ve egitimde KULLANILMAZ - imajdan silinir
+# (`verify_unsloth.py --prune-extras`). Cekirdek pakette de AGPL-3.0-only
+# dosyalar vardir (or. models/_custom_dtype.py); kurumsal kullanim hukuk
+# onayina baglidir. Bu yuzden imaj `build-training-all`a dahil degildir.
+ARG BASE_IMAGE=akort/training-llm-sft-lora:1
+FROM ${BASE_IMAGE}
+
+# x86 + pytorch tabaninda (torch 2.6.0) eslesen xformers; NGC tabaninda bos.
+ARG UNSLOTH_XFORMERS=""
+
+USER root
+COPY training/requirements-unsloth.txt training/requirements-unsloth-deps.txt /app/
+COPY training/docker/verify_unsloth.py /app/verify_unsloth.py
+# `-c`: ortak sabitler (tabanin requirements-train.txt'i) kisittir; bir bagimlilik
+# onlari degistirmek isterse pip sessizce yukseltmek yerine burada durur.
+# Tek bilincli istisna datasets: Unsloth 2026.10 datasets<5 ister, tabanda 5.1
+# var; surumu requirements-unsloth-deps.txt belirler (adaptor bicimini etkilemez).
+RUN grep -v '^datasets==' /app/requirements-train.txt > /app/constraints-unsloth.txt \
+    && python3 -m pip install --no-cache-dir -c /app/constraints-unsloth.txt \
+        -r /app/requirements-unsloth-deps.txt \
+    && python3 -m pip install --no-cache-dir --no-deps -r /app/requirements-unsloth.txt \
+    && if [ -n "${UNSLOTH_XFORMERS}" ]; then \
+         python3 -m pip install --no-cache-dir --no-deps "${UNSLOTH_XFORMERS}"; \
+       fi \
+    && python3 /app/verify_unsloth.py --prune-extras \
+    && UNSLOTH_XFORMERS="${UNSLOTH_XFORMERS}" python3 /app/verify_unsloth.py
+
+LABEL org.akort.training-backend="unsloth" \
+      org.akort.unsloth-xformers="${UNSLOTH_XFORMERS}"
+
+USER trainer
+
+# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+ARG GIT_REVISION=unknown
+LABEL org.opencontainers.image.revision="${GIT_REVISION}"
+
+CMD ["python", "-u", "/app/train.py"]

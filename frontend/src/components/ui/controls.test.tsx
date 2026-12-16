@@ -1,0 +1,321 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { NumberField, SegmentedControl, Select, Switch } from './controls'
+
+/**
+ * Bu bilesenler elle yazildi (hazir bir kutuphane kullanilmadi), bu yuzden
+ * erisilebilirlik ve klavye davranisinin testle sabitlenmesi gerekir:
+ * yerel `<select>`'in bedava verdigi her seyi burada biz sagliyoruz.
+ */
+
+function ControlledSelect({ onChange }: { onChange?: (value: string) => void }) {
+  const [value, setValue] = useState('b')
+  return (
+    <Select
+      aria-label="Harf"
+      value={value}
+      onChange={(event) => {
+        setValue(event.target.value)
+        onChange?.(event.target.value)
+      }}
+    >
+      <option value="a">Alfa</option>
+      <option value="b">Beta</option>
+      <option value="c">Gama</option>
+    </Select>
+  )
+}
+
+describe('Select', () => {
+  it('yerel select API si korunur: option cocuklari okunur', async () => {
+    render(<ControlledSelect />)
+    const trigger = screen.getByRole('button', { name: /Harf/ })
+    expect(trigger).toHaveTextContent('Beta')
+  })
+
+  it('acilinca listbox rolu ve secili oge bildirilir', async () => {
+    render(<ControlledSelect />)
+    await userEvent.click(screen.getByRole('button', { name: /Harf/ }))
+    const listbox = screen.getByRole('listbox')
+    const options = within(listbox).getAllByRole('option')
+    expect(options).toHaveLength(3)
+    expect(options[1]).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('secim yapilinca onChange event.target.value ile cagirilir', async () => {
+    const onChange = vi.fn()
+    render(<ControlledSelect onChange={onChange} />)
+    await userEvent.click(screen.getByRole('button', { name: /Harf/ }))
+    await userEvent.click(screen.getByRole('option', { name: /Gama/ }))
+    expect(onChange).toHaveBeenCalledWith('c')
+    expect(screen.getByRole('button', { name: /Harf/ })).toHaveTextContent('Gama')
+  })
+
+  it('klavyeyle gezinilir ve Enter ile secilir', async () => {
+    const onChange = vi.fn()
+    render(<ControlledSelect onChange={onChange} />)
+    const trigger = screen.getByRole('button', { name: /Harf/ })
+    trigger.focus()
+    await userEvent.keyboard('{ArrowDown}') // acar, aktif = secili (Beta)
+    await userEvent.keyboard('{ArrowDown}') // Gama
+    await userEvent.keyboard('{Enter}')
+    expect(onChange).toHaveBeenCalledWith('c')
+  })
+
+  it('Escape ile kapanir ve odak tetikleyiciye doner', async () => {
+    render(<ControlledSelect />)
+    const trigger = screen.getByRole('button', { name: /Harf/ })
+    await userEvent.click(trigger)
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  it('uzun listelerde arama kutusu cikar ve filtreler', async () => {
+    const items = Array.from({ length: 12 }, (_, index) => ({
+      value: `v${index}`,
+      label: `Secenek ${index}`,
+      text: `Secenek ${index}`,
+    }))
+    render(<Select aria-label="Uzun" value="v0" items={items} onChange={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: /Uzun/ }))
+
+    const search = screen.getByLabelText('Filter options')
+    await userEvent.type(search, 'Secenek 11')
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1)
+  })
+
+  it('kisa listede arama kutusu gosterilmez', async () => {
+    render(<ControlledSelect />)
+    await userEvent.click(screen.getByRole('button', { name: /Harf/ }))
+    expect(screen.queryByLabelText('Filter options')).toBeNull()
+  })
+
+  it('devre disi secenek secilemez', async () => {
+    const onChange = vi.fn()
+    render(
+      <Select
+        aria-label="Kisitli"
+        value="a"
+        onChange={(event) => onChange(event.target.value)}
+        items={[
+          { value: 'a', label: 'Acik', text: 'Acik' },
+          { value: 'b', label: 'Kapali', text: 'Kapali', disabled: true },
+        ]}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Kisitli/ }))
+    await userEvent.click(screen.getByRole('option', { name: /Kapali/ }))
+    expect(onChange).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Gercek sikayet: "Start export" modal'inda select acilinca liste
+ * GORUNMUYORDU. Neden: liste `absolute` konumlaniyordu ve Dialog govdesi
+ * `max-h-[70vh] overflow-y-auto` ile bir kirpma baglami kuruyordu. Ayni
+ * sorun `PageBody` icindeki her select icin de gecerliydi.
+ *
+ * Cozum: liste `document.body` altina portal ile cizilir. Asagidaki test
+ * bunu sabitler - liste, kirpan kapsayicinin DISINDA olmali.
+ */
+describe('Select: kirpan kapsayicilar', () => {
+  it('acilan liste kaydirilabilir kapsayicinin disina cizilir', async () => {
+    const user = userEvent.setup()
+    render(
+      <div data-testid="kirpan" style={{ maxHeight: 80, overflowY: 'auto' }}>
+        <ControlledSelect />
+      </div>,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Harf/ }))
+    const listbox = screen.getByRole('listbox')
+    const clipper = screen.getByTestId('kirpan')
+
+    // Kirpan kutu listeyi ICERMEMELI; icerseydi tasan kismi gorunmezdi.
+    expect(clipper.contains(listbox)).toBe(false)
+    expect(document.body.contains(listbox)).toBe(true)
+  })
+
+  it('liste ekrana gore sabit konumlanir', async () => {
+    const user = userEvent.setup()
+    render(<ControlledSelect />)
+
+    await user.click(screen.getByRole('button', { name: /Harf/ }))
+    const box = screen.getByRole('listbox').parentElement as HTMLElement
+
+    // `fixed` olmazsa kapsayicinin kaydirmasiyla birlikte kayardi.
+    expect(box.style.position).toBe('fixed')
+  })
+
+  it('kapsayici disina cizilse de disari tiklayinca kapanir', async () => {
+    const user = userEvent.setup()
+    render(
+      <div>
+        <ControlledSelect />
+        <button type="button">baska</button>
+      </div>,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Harf/ }))
+    expect(screen.getByRole('listbox')).toBeTruthy()
+
+    // Liste artik `rootRef` icinde degil; disari tiklama denetimi hem koku
+    // hem listeyi gozetmezse ilk tiklamada kapanirdi.
+    await user.click(screen.getByRole('button', { name: 'baska' }))
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('liste icine tiklamak listeyi kapatmaz, secim yapar', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<ControlledSelect onChange={onChange} />)
+
+    await user.click(screen.getByRole('button', { name: /Harf/ }))
+    await user.click(screen.getByRole('option', { name: /Gama/ }))
+
+    expect(onChange).toHaveBeenCalledWith('c')
+  })
+})
+
+describe('Switch', () => {
+  it('switch rolu ve aria-checked tasir', () => {
+    render(<Switch label="Etkin" checked onChange={() => {}} />)
+    const control = screen.getByRole('switch', { name: /Etkin/ })
+    expect(control).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('tiklaninca tersine cevrilmis checked degeri gonderir', async () => {
+    const onChange = vi.fn()
+    render(<Switch label="Etkin" checked={false} onChange={onChange} />)
+    await userEvent.click(screen.getByRole('switch', { name: /Etkin/ }))
+    expect(onChange.mock.calls[0][0].target.checked).toBe(true)
+  })
+
+  it('devre disiyken degismez', async () => {
+    const onChange = vi.fn()
+    render(<Switch label="Kilitli" checked={false} disabled onChange={onChange} />)
+    await userEvent.click(screen.getByRole('switch', { name: /Kilitli/ }))
+    expect(onChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('SegmentedControl', () => {
+  it('radiogroup olarak sunulur ve secim degistirir', async () => {
+    const onValueChange = vi.fn()
+    render(
+      <SegmentedControl
+        aria-label="Gorunum"
+        value="liste"
+        onValueChange={onValueChange}
+        options={[
+          { value: 'liste', label: 'Liste' },
+          { value: 'kart', label: 'Kart' },
+        ]}
+      />,
+    )
+    const group = screen.getByRole('radiogroup', { name: /Gorunum/ })
+    expect(within(group).getByRole('radio', { name: 'Liste' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    await userEvent.click(within(group).getByRole('radio', { name: 'Kart' }))
+    expect(onValueChange).toHaveBeenCalledWith('kart')
+  })
+})
+
+describe('NumberField', () => {
+  it('artir dugmesi adim kadar artirir', async () => {
+    const onValueChange = vi.fn()
+    render(<NumberField aria-label="Sayi" value={4} step={2} onValueChange={onValueChange} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Increase' }))
+    expect(onValueChange).toHaveBeenCalledWith(6)
+  })
+
+  it('sinirlarda dugmeler kapanir', () => {
+    const { rerender } = render(
+      <NumberField aria-label="Sayi" value={10} min={1} max={10} onValueChange={() => {}} />,
+    )
+    expect(screen.getByRole('button', { name: 'Increase' })).toBeDisabled()
+    rerender(<NumberField aria-label="Sayi" value={1} min={1} max={10} onValueChange={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Decrease' })).toBeDisabled()
+  })
+
+  it('ondalik adim kayan nokta gurultusu birakmaz', async () => {
+    // 0.35 + 0.05 eskiden 0.39999999999999997 yaziyordu.
+    const onValueChange = vi.fn()
+    const { rerender } = render(
+      <NumberField aria-label="Oran" value={0.35} step={0.05} onValueChange={onValueChange} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Increase' }))
+    expect(onValueChange).toHaveBeenLastCalledWith(0.4)
+    rerender(<NumberField aria-label="Oran" value={0.1} step={0.2} onValueChange={onValueChange} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Increase' }))
+    expect(onValueChange).toHaveBeenLastCalledWith(0.3)
+    rerender(
+      <NumberField aria-label="Oran" value={0.00003} step={1e-5} onValueChange={onValueChange} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Decrease' }))
+    expect(onValueChange).toHaveBeenLastCalledWith(0.00002)
+  })
+
+  it('odak kaybinda deger araliga kirpilir', async () => {
+    const seen: number[] = []
+    function Controlled() {
+      const [value, setValue] = useState(5)
+      return (
+        <NumberField
+          aria-label="Sayi"
+          value={value}
+          min={1}
+          max={8}
+          onValueChange={(next) => {
+            seen.push(next)
+            setValue(next)
+          }}
+        />
+      )
+    }
+    render(<Controlled />)
+    const input = screen.getByLabelText('Sayi')
+    await userEvent.clear(input)
+    await userEvent.type(input, '99')
+    await userEvent.tab()
+    // Yazarken serbest, odak kaybinda ust sinira kirpilir.
+    expect(seen.at(-1)).toBe(8)
+  })
+})
+
+describe('Select erisilebilirlik', () => {
+  it('Field etiketi dugmeye erisilebilir ad verir', async () => {
+    // Sayfalarin kullandigi sarmalayici: Field baglamindaki id'yi aktarir.
+    const { Field, Select: FieldSelect } = await import('./primitives')
+    render(
+      <Field label="Taban model">
+        <FieldSelect
+          value="a"
+          onChange={() => {}}
+          items={[{ value: 'a', label: 'Qwen 1.5B', text: 'Qwen 1.5B' }]}
+        />
+      </Field>,
+    )
+    // `<label for>` tek basina bir dugmeye her yerde baglanmaz; bilesen
+    // `aria-labelledby` ile bagi acikca kurar.
+    expect(screen.getByRole('button', { name: /Taban model/ })).toBeInTheDocument()
+  })
+
+  it('acik aria-label verilirse Field etiketinin onune gecer', () => {
+    render(
+      <Select
+        aria-label="Ozel ad"
+        value="a"
+        onChange={() => {}}
+        items={[{ value: 'a', label: 'A', text: 'A' }]}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Ozel ad' })).toBeInTheDocument()
+  })
+})

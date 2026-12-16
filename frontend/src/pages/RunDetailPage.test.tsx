@@ -1,0 +1,948 @@
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import RunDetailPage from './RunDetailPage'
+import { CommandPalette } from '@/components/layout/CommandPalette'
+import { useToastStore } from '@/components/ui/feedback'
+import i18n from '@/i18n'
+import { formatVram } from '@/lib/format'
+import { renderWithProviders } from '@/test/utils'
+import {
+  CHECKPOINTS,
+  JOB_ID,
+  RUN_ID,
+  apiError,
+  makeJob,
+  makeVersion,
+  page,
+  signInAsResearcher,
+  stubApi,
+} from '@/components/domain/lifecycle.testing'
+import type { JobDetail } from '@/lib/types'
+import { useAuthStore } from '@/store/auth'
+
+const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
+
+const series = (key: string, values: number[]) => ({
+  key,
+  points: values.map((value, step) => ({ step: step * 10, epoch: null, value, ts: '' })),
+})
+
+const METRICS = [
+  series('eval/f1_macro', [0.5, 0.7, 0.81]),
+  series('eval/accuracy', [0.6, 0.7, 0.8]),
+  series('eval/loss', [1.2, 0.8, 0.4]),
+  series('train/loss', [1.4, 0.9, 0.5]),
+  series('train/learning_rate', [0.0005, 0.0003, 0.0001]),
+  series('train/total_flos', [1e12, 2e12, 3e12]),
+  series('eval/runtime', [0.5, 0.5, 0.49]),
+]
+
+const ERROR_LINES = [
+  {
+    ts: '2026-09-26T00:40:15Z',
+    level: 'ERROR',
+    seq: 25,
+    message: "KeyError: 'eval_f1_micro'",
+  },
+]
+
+function mount(
+  job: JobDetail | (() => JobDetail),
+  versions: unknown[] | (() => unknown[]) = [],
+  metrics: unknown[] = METRICS,
+  logs: unknown[] = [],
+) {
+  const api = stubApi({
+    [`/v1/training/jobs/${JOB_ID}`]: typeof job === 'function' ? () => job() : job,
+    [`/v1/runs/${RUN_ID}/metrics`]: metrics,
+    [`/v1/runs/${RUN_ID}/logs`]: (call: { query: URLSearchParams }) =>
+      call.query.get('level') === 'ERROR' ? ERROR_LINES : logs,
+    [`/v1/runs/${RUN_ID}/checkpoints`]: CHECKPOINTS,
+    [`/v1/runs/${RUN_ID}/samples`]: { run_id: RUN_ID, steps: [], samples: [] },
+    '/v1/model-versions': typeof versions === 'function' ? () => page(versions()) : page(versions),
+    '/v1/templates': [
+      { key: 'text-classification', task_type: 'text-classification', modality: 'text' },
+    ],
+    '/v1/models': page([]),
+    '/v1/evaluation-suites': [],
+    // SSE kimligi tek kullanimlik biletle tasinir (URL'de token yok).
+    '/v1/stream-tickets': { ticket: 'test-bileti', expires_in: 60 },
+  })
+  renderWithProviders(
+    <Routes>
+      <Route path="/app/runs/:jobId" element={<RunDetailPage />} />
+    </Routes>,
+    { route: `/app/runs/${JOB_ID}` },
+  )
+  return api
+}
+
+describe('Kosu detayi: yasam dongusu', () => {
+  beforeEach(() => signInAsResearcher())
+
+  it('tamamlanmis kosu: sonraki adim seridi, versiyon yoksa "Versiyon olustur" birincil', async () => {
+    const { calls } = mount(makeJob())
+    const strip = await screen.findByTestId('next-steps')
+    const create = await within(strip).findByRole('button', { name: t('models.createVersion') })
+    expect(create.className).toContain('bg-signal')
+    expect(
+      within(strip).getByRole('button', { name: t('flows.nextSteps.evaluate') }),
+    ).toBeInTheDocument()
+    expect(within(strip).getByRole('link', { name: t('training.compare') })).toHaveAttribute(
+      'href',
+      `/app/runs/compare?jobs=${JOB_ID}`,
+    )
+    // Versiyon, kosunun kimligiyle sunucuda suzulur.
+    const lookup = calls.find((call) => call.path === '/v1/model-versions')
+    expect(lookup?.query.get('source_run_id')).toBe(RUN_ID)
+
+    await userEvent.click(create)
+    expect(
+      await screen.findByRole('dialog', { name: t('models.createVersion') }),
+    ).toBeInTheDocument()
+  })
+
+  it('versiyon varsa seritte ona baglanti ve disa aktarim; "Degerlendir" birincil', async () => {
+    mount(makeJob(), [makeVersion()])
+    const strip = await screen.findByTestId('next-steps')
+    const link = await within(strip).findByRole('link', { name: /log-siniflandirici v2/ })
+    expect(link).toHaveAttribute('href', '/app/models/versions/ver-1')
+    expect(within(strip).getByRole('link', { name: t('exports.create') })).toHaveAttribute(
+      'href',
+      '/app/models/versions/ver-1?action=export',
+    )
+    const evaluate = within(strip).getByRole('button', { name: t('flows.nextSteps.evaluate') })
+    expect(evaluate.className).toContain('bg-signal')
+    await userEvent.click(evaluate)
+    const dialog = await screen.findByRole('dialog', { name: t('evaluations.run') })
+    expect(within(dialog).getByText('log-siniflandirici v2')).toBeInTheDocument()
+  })
+
+  it('bitmis kosuda kalan sure yerine toplam sure ve birincil metrik', async () => {
+    mount(makeJob())
+    expect(await screen.findByText(t('flows.stats.totalDuration'))).toBeInTheDocument()
+    expect(screen.getByText(t('flows.stats.primaryMetric'))).toBeInTheDocument()
+    expect(screen.getByText('0.81')).toBeInTheDocument()
+    expect(screen.queryByText(t('training.eta'))).toBeNull()
+  })
+
+  it('erken durdurulan kosu nedenini ve kaydedilen modelin adimini soyler', async () => {
+    // "4 / 30" yaziyor, neden bittigini ve ozetin hangi checkpoint'ten
+    // geldigini soylemiyordu.
+    const job = makeJob({ config_json: { early_stopping_patience: 2 } })
+    job.run = { ...job.run!, total_steps: 300, current_step: 150 }
+    mount(job)
+    expect(await screen.findByTestId('stopped-early')).toHaveTextContent(
+      t('runDetail.stoppedEarly', { patience: 2 }),
+    )
+    // En iyi checkpoint (adim 100, 0.81) ozetle ayni; son adim 150.
+    expect(screen.getByTestId('saved-model-step')).toHaveTextContent(
+      t('runDetail.savedModelStep', { step: '100' }),
+    )
+  })
+
+  it('isin host RAM tepesi olculduyse VRAM tepesinin yaninda durur', async () => {
+    const job = makeJob()
+    job.run = { ...job.run!, peak_host_ram_mb: 2900 }
+    mount(job)
+    expect(await screen.findByTestId('peak-host-ram')).toHaveTextContent(
+      t('training.peakHostRam', { value: formatVram(2900) }),
+    )
+  })
+
+  it('host RAM tepesi olculmediyse uydurulmaz', async () => {
+    mount(makeJob())
+    expect(await screen.findByText(t('training.peakVram'))).toBeInTheDocument()
+    expect(screen.queryByTestId('peak-host-ram')).toBeNull()
+  })
+
+  it('Unsloth ile kosan isin rozeti arka ucu soyler', async () => {
+    mount(makeJob({ training_backend: 'unsloth' }))
+    expect(await screen.findByTestId('run-training-backend')).toHaveTextContent('Unsloth')
+  })
+
+  it('erken durdurma kapaliyken ne erken bitti ne en iyi checkpoint iddiasi', async () => {
+    mount(makeJob())
+    expect(await screen.findByText(t('flows.stats.primaryMetric'))).toBeInTheDocument()
+    expect(screen.queryByTestId('stopped-early')).toBeNull()
+    expect(screen.queryByTestId('saved-model-step')).toBeNull()
+  })
+
+  it('asama rayi backend sirasiyla; tamamlanmis kosuda hepsi tamam', async () => {
+    mount(makeJob())
+    const rail = await screen.findByTestId('stage-rail')
+    const steps = within(rail)
+      .getAllByRole('listitem')
+      .filter((item) => item.getAttribute('data-state'))
+    expect(steps.map((item) => item.getAttribute('data-state'))).toEqual(Array(7).fill('complete'))
+    expect(steps[0]).toHaveTextContent(t('training.stages.queued'))
+    expect(steps[6]).toHaveTextContent(t('training.stages.done'))
+  })
+
+  it('calisan kosuda etkin asama isaretli ve kalan sure gosterilir', async () => {
+    mount(makeJob({ status: 'running', stage: 'tokenizing' }))
+    const rail = await screen.findByTestId('stage-rail')
+    const current = rail.querySelector('[aria-current="step"]')
+    expect(current).toHaveTextContent(t('training.stages.tokenizing'))
+    expect(screen.getByText(t('training.eta'))).toBeInTheDocument()
+    expect(screen.queryByTestId('next-steps')).toBeNull()
+  })
+
+  it('basarisiz kosu: neden/cozum karti, hata satiri ve klon baglantisi; serit yok', async () => {
+    mount(
+      makeJob({
+        status: 'failed',
+        stage: 'training',
+        error_code: 'runtime',
+        error_message: 'Egitim calisma zamani hatasiyla sonlandi.',
+      }),
+    )
+    const card = await screen.findByTestId('run-failure')
+    expect(within(card).getByText(t('flows.failure.guide.runtime.cause'))).toBeInTheDocument()
+    expect(await within(card).findByText("KeyError: 'eval_f1_micro'")).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: t('flows.failure.clone') })).toHaveAttribute(
+      'href',
+      `/app/runs/new?from=${JOB_ID}`,
+    )
+    expect(screen.queryByTestId('next-steps')).toBeNull()
+    const rail = screen.getByTestId('stage-rail')
+    expect(rail.querySelector('[data-state="failed"]')).toHaveTextContent(
+      t('training.stages.training'),
+    )
+  })
+
+  it('disk dolunca durdurulan kosu: neden karti ve checkpointten devam dugmesi', async () => {
+    signInAsResearcher()
+    mount(
+      makeJob({
+        status: 'failed',
+        stage: 'training',
+        error_code: 'disk_full',
+        error_message:
+          "Disk dolulugu %96 ile kosu sirasindaki durdurma esigini (%95, DISK_RUNTIME_STOP_PERCENT) asti; egitim checkpoint yazilarak durduruldu. Yer acip son checkpoint'ten devam edebilirsiniz.",
+      }),
+    )
+    const card = await screen.findByTestId('run-failure')
+    expect(within(card).getByText(t('flows.failure.guide.disk_full.fix'))).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: t('training.resume') }).length).toBeGreaterThan(0)
+  })
+
+  it('devam edilemeyen hatada devam dugmesi yok', async () => {
+    signInAsResearcher()
+    mount(
+      makeJob({
+        status: 'failed',
+        stage: 'training',
+        error_code: 'data_error',
+        error_message: 'Egitim bolumu bos.',
+      }),
+    )
+    await screen.findByTestId('run-failure')
+    expect(screen.queryByRole('button', { name: t('training.resume') })).toBeNull()
+  })
+
+  it('metrikler gruplu: birincil basta, sistem grubu kapali ve lr orada', async () => {
+    mount(makeJob())
+    const primary = await screen.findByTestId('primary-metric-panel')
+    expect(primary).toHaveTextContent(t('flows.metrics.primary', { key: 'f1_macro' }))
+
+    const system = await screen.findByTestId('metric-group-system')
+    const systemPanel = system.closest('details')!
+    expect(systemPanel).not.toHaveAttribute('open')
+    expect(system).toHaveTextContent('train/learning_rate')
+    expect(system).toHaveTextContent('train/total_flos')
+
+    const evaluation = screen.getByTestId('metric-group-evaluation')
+    expect(evaluation.closest('details')).toHaveAttribute('open')
+    expect(evaluation).toHaveTextContent('eval/accuracy')
+    expect(evaluation).not.toHaveTextContent('train/total_flos')
+  })
+
+  it('metrikler seyreltilmis istenir (max_points)', async () => {
+    const { calls } = mount(makeJob())
+    await screen.findByTestId('next-steps')
+    const metricCall = calls.find((call) => call.path === `/v1/runs/${RUN_ID}/metrics`)
+    expect(Number(metricCall?.query.get('max_points'))).toBeGreaterThan(0)
+  })
+
+  it("checkpoint satirindan versiyon ve degerlendirme; en iyi checkpoint'le acilir", async () => {
+    mount(makeJob())
+    await userEvent.click(
+      await screen.findByRole('button', { name: new RegExp(`^${t('runDetail.more')}`) }),
+    )
+    await userEvent.click(screen.getByRole('tab', { name: t('training.checkpoints') }))
+    const create = await screen.findByRole('button', {
+      name: `${t('models.createVersion')} · step-100`,
+    })
+    expect(
+      screen.getByRole('button', { name: `${t('evaluations.run')} · step-150` }),
+    ).toBeInTheDocument()
+    await userEvent.click(create)
+    expect(
+      await screen.findByRole('dialog', { name: t('models.createVersion') }),
+    ).toBeInTheDocument()
+  })
+})
+
+/**
+ * Kontrol edilebilir EventSource: baglantiyi acip kapatir ve olay yayar.
+ * (Kurulumdaki varsayilan sahte hic baglanmaz.)
+ */
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  listeners: Record<string, Array<(event: MessageEvent) => void>> = {}
+  onopen: (() => void) | null = null
+  onerror: ((event: Event) => void) | null = null
+  closed = false
+
+  constructor(public url: string) {
+    FakeEventSource.instances.push(this)
+  }
+
+  addEventListener(type: string, listener: (event: MessageEvent) => void): void {
+    this.listeners[type] ??= []
+    this.listeners[type].push(listener)
+  }
+
+  close(): void {
+    this.closed = true
+  }
+
+  emit(type: string, data: unknown): void {
+    for (const listener of this.listeners[type] ?? []) {
+      // Gercek MessageEvent: akis istemcisi baglanti hatasini (duz Event)
+      // sunucu olayindan bu tiple ayirir.
+      listener(new MessageEvent(type, { data: JSON.stringify(data) }))
+    }
+  }
+}
+
+describe('Kosu detayi: asiri ogrenme uyarisi', () => {
+  beforeEach(() => signInAsResearcher())
+
+  const overfitting = [
+    // Dogrulama 0.4'te dip yapip art arda kotulesiyor; egitim kaybi dusuyor.
+    series('eval/loss', [1.2, 0.8, 0.4, 0.45, 0.52]),
+    series('train/loss', [1.4, 0.9, 0.5, 0.3, 0.2]),
+  ]
+
+  it('dogrulama art arda kotulesirken egitim kaybi duserse uyarir ve kilavuza baglar', async () => {
+    mount(makeJob(), [], overfitting)
+    const alert = (await screen.findByText(t('training.overfit.title'))).closest('[role="alert"]')
+    expect(alert).not.toBeNull()
+    expect(alert).toHaveTextContent('0.4000')
+    expect(alert).toHaveTextContent(t('training.overfit.advice', { bestStep: 20 }))
+    expect(within(alert as HTMLElement).getByRole('link')).toHaveAttribute(
+      'href',
+      '/app/docs/egitim-parametreleri#dogrulama-kaybi-yukseliyor-asiri-ogrenme',
+    )
+  })
+
+  it('saglikli egrilerde uyari yok', async () => {
+    mount(makeJob())
+    await screen.findByTestId('next-steps')
+    expect(screen.queryByText(t('training.overfit.title'))).toBeNull()
+  })
+})
+
+describe('Kosu detayi: canli akis ve yoklama', () => {
+  // Kurulumdaki sahte (ResizeObserver vb. ile birlikte) geri yuklenir;
+  // `unstubAllGlobals` onlari da silerdi.
+  const setupEventSource = globalThis.EventSource
+
+  beforeEach(() => {
+    signInAsResearcher()
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    // Yalnizca react-query'nin yoklama zamanlayicisi sahte; RTL'nin
+    // beklemeleri gercek setTimeout ile calisir.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.stubGlobal('EventSource', setupEventSource)
+  })
+
+  const jobPath = `/v1/training/jobs/${JOB_ID}`
+  const openStream = () => FakeEventSource.instances.find((source) => !source.closed)
+
+  it('SSE acikken is yoklanmaz; olay isi tazeler; baglanti koparsa yoklama geri gelir', async () => {
+    const { calls } = mount(makeJob({ status: 'running', stage: 'training' }))
+    const jobFetches = () => calls.filter((call) => call.path === jobPath).length
+    await screen.findByTestId('stage-rail')
+    await waitFor(() => expect(openStream()).toBeDefined())
+
+    // Baglanti yokken sayfa 5 sn'de bir yoklar.
+    const initial = jobFetches()
+    act(() => vi.advanceTimersByTime(5000))
+    await waitFor(() => expect(jobFetches()).toBe(initial + 1))
+
+    // Baglanti acildi: kacan olaylar icin BIR kez tazelenir, sonra yoklama durur.
+    act(() => openStream()!.onopen?.())
+    await waitFor(() => expect(jobFetches()).toBe(initial + 2))
+    const connected = jobFetches()
+    act(() => vi.advanceTimersByTime(30_000))
+    await act(async () => {})
+    expect(jobFetches()).toBe(connected)
+
+    // Durum olayi isi TEK istekle tazeler.
+    act(() => openStream()!.emit('status', { type: 'status', status: 'running' }))
+    await waitFor(() => expect(jobFetches()).toBe(connected + 1))
+
+    // Baglanti koptu: yoklama geri gelir.
+    act(() => openStream()!.onerror?.(new Event('error')))
+    await act(async () => {})
+    const dropped = jobFetches()
+    act(() => vi.advanceTimersByTime(5000))
+    await waitFor(() => expect(jobFetches()).toBeGreaterThan(dropped))
+  })
+
+  it('kosan egitime donulunce gecmis loglar gorunur; canli satir yinelenmeden eklenir (#2)', async () => {
+    // Sanallastirilmis liste boyutu offsetWidth/offsetHeight ile olcer; jsdom 0 doner.
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(520)
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    try {
+      const history = [1, 2, 3].map((seq) => ({
+        ts: `2026-10-25T10:00:0${seq}Z`,
+        level: 'INFO',
+        seq,
+        message: `gecmis satir ${seq}`,
+      }))
+      const { calls } = mount(
+        makeJob({ status: 'running', stage: 'training' }),
+        [],
+        METRICS,
+        history,
+      )
+      const logsPath = `/v1/runs/${RUN_ID}/logs`
+      const historyFetches = () =>
+        calls.filter((call) => call.path === logsPath && !call.query.get('level')).length
+      // Log sekmesi ikincil grupta ("Daha fazla").
+      await userEvent.click(
+        await screen.findByRole('button', { name: new RegExp(t('runDetail.more')) }),
+      )
+      await userEvent.click(screen.getByRole('tab', { name: t('training.logs') }))
+
+      // Sayfa acildiginda (sekmeye donus) onceki satirlar oradadir.
+      expect(await screen.findByText('gecmis satir 1')).toBeInTheDocument()
+      expect(screen.getByText('gecmis satir 3')).toBeInTheDocument()
+
+      // Baglanti acilinca kopuk surede yazilanlar icin gecmis bir kez tazelenir.
+      await waitFor(() => expect(openStream()).toBeDefined())
+      const before = historyFetches()
+      act(() => openStream()!.onopen?.())
+      await waitFor(() => expect(historyFetches()).toBe(before + 1))
+
+      // Gecmisle ortusen satir (3) bir kez; yeni satir (4) sonda.
+      act(() => {
+        openStream()!.emit('log', { type: 'log', level: 'INFO', message: 'gecmis satir 3', seq: 3 })
+        openStream()!.emit('log', { type: 'log', level: 'INFO', message: 'canli satir 4', seq: 4 })
+      })
+      expect(await screen.findByText('canli satir 4')).toBeInTheDocument()
+      expect(screen.getAllByText('gecmis satir 3')).toHaveLength(1)
+    } finally {
+      height.mockRestore()
+      width.mockRestore()
+    }
+  })
+
+  it("SSE acikken checkpoint'ler yoklanmaz; checkpoint olayi listeyi tazeler", async () => {
+    const { calls } = mount(makeJob({ status: 'running', stage: 'training' }))
+    const checkpointPath = `/v1/runs/${RUN_ID}/checkpoints`
+    const checkpointFetches = () => calls.filter((call) => call.path === checkpointPath).length
+    await screen.findByTestId('stage-rail')
+    await waitFor(() => expect(openStream()).toBeDefined())
+    act(() => openStream()!.onopen?.())
+    await act(async () => {})
+
+    const before = checkpointFetches()
+    act(() => vi.advanceTimersByTime(60_000))
+    await act(async () => {})
+    expect(checkpointFetches()).toBe(before)
+
+    act(() => openStream()!.emit('checkpoint', { type: 'checkpoint', step: 200 }))
+    await waitFor(() => expect(checkpointFetches()).toBe(before + 1))
+  })
+
+  it('egitim bitip son-islem surerken versiyon "hazirlaniyor"; isaret gelince versiyon gorunur', async () => {
+    // Hukum son-islemden ONCE gelir; model versiyonu birkac saniye sonra yazilir.
+    // Eskiden sayfa bu arada "Versiyon olustur" sunuyor ve hic tazelenmiyordu.
+    const finishedAt = new Date().toISOString()
+    let postProcessed = false
+    const job = () => {
+      const base = makeJob({ finished_at: finishedAt })
+      return {
+        ...base,
+        run: { ...base.run!, post_processed_at: postProcessed ? finishedAt : null },
+      }
+    }
+    const { calls } = mount(job, () => (postProcessed ? [makeVersion()] : []))
+    const strip = await screen.findByTestId('next-steps')
+    expect(await within(strip).findByText(t('flows.nextSteps.postProcessing'))).toBeVisible()
+    expect(within(strip).queryByRole('button', { name: t('models.createVersion') })).toBeNull()
+
+    // Is bitmis olsa da akis son-islem icin acik kalir.
+    await waitFor(() => expect(openStream()).toBeDefined())
+    const versionFetches = () => calls.filter((call) => call.path === '/v1/model-versions').length
+    const before = versionFetches()
+    postProcessed = true
+    act(() =>
+      openStream()!.emit('post_processed', {
+        type: 'post_processed',
+        status: 'completed',
+        failures: [],
+      }),
+    )
+    await waitFor(() => expect(versionFetches()).toBe(before + 1))
+    expect(await within(strip).findByRole('link', { name: /log-siniflandirici v2/ })).toBeVisible()
+    expect(within(strip).queryByText(t('flows.nextSteps.postProcessing'))).toBeNull()
+    // Bekleme bitti: akis kapanir.
+    await waitFor(() => expect(openStream()).toBeUndefined())
+  })
+
+  it('son-islemi coktan bitmis kosu akis acmaz', async () => {
+    const base = makeJob()
+    mount({ ...base, run: { ...base.run!, post_processed_at: base.finished_at } })
+    const strip = await screen.findByTestId('next-steps')
+    expect(
+      await within(strip).findByRole('button', { name: t('models.createVersion') }),
+    ).toBeVisible()
+    expect(FakeEventSource.instances).toHaveLength(0)
+  })
+})
+
+describe('Kosu detayi: egitimi silme', () => {
+  function signInAsAdmin() {
+    useAuthStore.setState({
+      user: {
+        id: 'u-admin',
+        email: 'admin@example.com',
+        display_name: 'Admin',
+        is_active: true,
+        last_login_at: null,
+        roles: ['admin'],
+      },
+      isReady: true,
+    })
+  }
+
+  it('yonetici bitmis egitimi adini yazarak siler; kosan egitimde dugme yok', async () => {
+    signInAsAdmin()
+    const api = mount(makeJob({ status: 'cancelled', stage: 'done' }))
+    const remove = await screen.findByRole('button', { name: t('training.deleteRun') })
+    await userEvent.click(remove)
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(t('training.deleteRunWarning'))).toBeInTheDocument()
+    await userEvent.type(within(dialog).getByRole('textbox'), 'log-siniflandirici')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.confirm') }))
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.path === `/v1/training/jobs/${JOB_ID}/delete`)).toBe(true),
+    )
+    const call = api.calls.find((c) => c.path === `/v1/training/jobs/${JOB_ID}/delete`)
+    expect(call?.body).toMatchObject({ confirm_name: 'log-siniflandirici' })
+  })
+
+  it('arastirmaci silemez; kosan egitimde yonetici de silemez', async () => {
+    signInAsResearcher()
+    mount(makeJob({ status: 'cancelled', stage: 'done' }))
+    await screen.findAllByRole('heading')
+    expect(screen.queryByRole('button', { name: t('training.deleteRun') })).toBeNull()
+  })
+
+  it('silme penceresinden vazgecilir; sunucu reddi bildirilir ve sayfada kalinir', async () => {
+    signInAsAdmin()
+    useToastStore.setState({ toasts: [] })
+    mountRun(makeJob({ status: 'cancelled', stage: 'done' }), {
+      [`POST /v1/training/jobs/${JOB_ID}/delete`]: apiError(409, 'conflict', 'Versiyonu var'),
+    })
+    const remove = await screen.findByRole('button', { name: t('training.deleteRun') })
+    await userEvent.click(remove)
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: t('app.cancel') }),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await userEvent.click(remove)
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByRole('textbox'), 'log-siniflandirici')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.confirm') }))
+    await waitFor(() =>
+      expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Versiyonu var' }),
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByText('kosu listesi')).toBeNull()
+  })
+})
+
+/* ------------------- Eylemler: palet, iptal, devam, paket, sekmeler ------------------- */
+
+const lastToast = () => useToastStore.getState().toasts.at(-1)
+
+/** Komut paleti ve hedef rotalarla birlikte kosu sayfasi; `extra` yollari ezer. */
+function mountRun(job: JobDetail, extra: Record<string, unknown> = {}, palette = false) {
+  const api = stubApi({
+    [`/v1/training/jobs/${JOB_ID}`]: job,
+    [`/v1/runs/${RUN_ID}/metrics`]: [],
+    [`/v1/runs/${RUN_ID}/logs`]: [],
+    [`/v1/runs/${RUN_ID}/checkpoints`]: CHECKPOINTS,
+    [`/v1/runs/${RUN_ID}/samples`]: { run_id: RUN_ID, steps: [], samples: [] },
+    '/v1/model-versions': page([]),
+    '/v1/templates': [
+      { key: 'text-classification', task_type: 'text-classification', modality: 'text' },
+    ],
+    '/v1/models': page([]),
+    '/v1/evaluation-suites': [],
+    '/v1/stream-tickets': { ticket: 'test-bileti', expires_in: 60 },
+    ...extra,
+  })
+  renderWithProviders(
+    <>
+      {palette && <CommandPalette />}
+      <Routes>
+        <Route path="/app/runs/:jobId" element={<RunDetailPage />} />
+        <Route path="/app/runs/compare" element={<p>karsilastirma sayfasi</p>} />
+        <Route path="/app/runs" element={<p>kosu listesi</p>} />
+      </Routes>
+    </>,
+    { route: `/app/runs/${JOB_ID}` },
+  )
+  return api
+}
+
+/** Cmd+K ile paleti acar ve bu sayfanin komutunu (etiketiyle baslayan) secer. */
+async function runPaletteCommand(label: string) {
+  await userEvent.keyboard('{Meta>}k{/Meta}')
+  await userEvent.click(
+    await screen.findByRole('option', { name: (name) => name.startsWith(label) }),
+  )
+}
+
+async function openSecondaryTab(label: string) {
+  await userEvent.click(
+    await screen.findByRole('button', { name: new RegExp(`^${t('runDetail.more')}`) }),
+  )
+  await userEvent.click(screen.getByRole('tab', { name: label }))
+}
+
+describe('Kosu detayi: eylemler', () => {
+  beforeEach(() => {
+    signInAsResearcher()
+    useToastStore.setState({ toasts: [] })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('palet komutlari sekme acar, pencereleri acar ve karsilastirmaya gider', async () => {
+    mountRun(
+      makeJob(),
+      {
+        [`/v1/runs/${RUN_ID}/report`]: {
+          run_id: RUN_ID,
+          generated_at: '2026-09-25T10:20:00Z',
+          markdown: '# Kosu raporu',
+        },
+      },
+      true,
+    )
+    await screen.findByTestId('next-steps')
+
+    await runPaletteCommand(t('evidence.tab'))
+    expect(screen.getByRole('tab', { name: t('evidence.tab') })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+
+    await runPaletteCommand(t('training.report'))
+    expect(screen.getByRole('tab', { name: t('training.report') })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(await screen.findByText('# Kosu raporu')).toBeInTheDocument()
+
+    await runPaletteCommand(t('models.createVersion'))
+    let dialog = await screen.findByRole('dialog', { name: t('models.createVersion') })
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
+    expect(screen.queryByRole('dialog', { name: t('models.createVersion') })).toBeNull()
+
+    await runPaletteCommand(t('evaluations.run'))
+    dialog = await screen.findByRole('dialog', { name: t('evaluations.run') })
+    expect(within(dialog).getByText('log-siniflandirici · step-100')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
+    expect(screen.queryByRole('dialog', { name: t('evaluations.run') })).toBeNull()
+
+    await runPaletteCommand(t('palette.compareThisRun'))
+    expect(await screen.findByText('karsilastirma sayfasi')).toBeInTheDocument()
+  })
+
+  it('palet "degerlendir" sonradan gelen versiyonu hedefler (sayfadaki dugmeyle ayni)', async () => {
+    // Versiyon checkpoint'lerden SONRA gelir: palet komutu ilk kaydin
+    // kapanisiyla checkpoint'i hedefliyordu, sayfadaki dugme versiyonu.
+    let release!: () => void
+    const versionsArrive = new Promise<void>((resolve) => (release = resolve))
+    mountRun(
+      makeJob(),
+      { '/v1/model-versions': () => versionsArrive.then(() => page([makeVersion()])) },
+      true,
+    )
+    const strip = await screen.findByTestId('next-steps')
+    await within(strip).findByRole('button', { name: t('flows.nextSteps.evaluate') })
+    release()
+    await within(strip).findByRole('link', { name: /log-siniflandirici v2/ })
+
+    await runPaletteCommand(t('evaluations.run'))
+    const dialog = await screen.findByRole('dialog', { name: t('evaluations.run') })
+    expect(within(dialog).getByText('log-siniflandirici v2')).toBeInTheDocument()
+  })
+
+  it('kosan egitim iptal edilir; ret pencerede bildirilir, yazilan gerekce korunur', async () => {
+    let cancels = 0
+    const { calls } = mountRun(
+      makeJob({ status: 'running', stage: 'training' }),
+      {
+        [`POST /v1/training/jobs/${JOB_ID}/cancel`]: () =>
+          ++cancels === 1 ? apiError(409, 'conflict', 'Is zaten bitiyor') : makeJob(),
+      },
+      true,
+    )
+    const cancel = await screen.findByRole('button', { name: t('training.cancel') })
+    await userEvent.click(cancel)
+    let dialog = await screen.findByRole('dialog', { name: t('training.cancel') })
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // Paletteki "Kosuyu iptal et" ayni pencereyi acar.
+    await runPaletteCommand(t('training.cancel'))
+    dialog = await screen.findByRole('dialog', { name: t('training.cancel') })
+    const [name, reason] = within(dialog).getAllByRole('textbox')
+    await userEvent.type(name!, 'log-siniflandirici')
+    await userEvent.type(reason!, 'yanlis veri seti')
+    const confirm = within(dialog).getByRole('button', { name: t('app.confirm') })
+    await userEvent.click(confirm)
+    await waitFor(() =>
+      expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Is zaten bitiyor' }),
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(reason).toHaveValue('yanlis veri seti')
+
+    await userEvent.click(confirm)
+    await waitFor(() => expect(lastToast()?.title).toBe(t('training.cancelled')))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(
+      calls.filter((call) => call.path === `/v1/training/jobs/${JOB_ID}/cancel`).map((c) => c.body),
+    ).toEqual([{ reason: 'yanlis veri seti' }, { reason: 'yanlis veri seti' }])
+  })
+
+  it('iptal edilen kosu son ya da secilen checkpointten devam eder; ret bildirilir', async () => {
+    let resumes = 0
+    const { calls } = mountRun(makeJob({ status: 'cancelled', stage: 'training' }), {
+      [`POST /v1/training/jobs/${JOB_ID}/resume`]: () =>
+        ++resumes === 1
+          ? apiError(409, 'conflict', 'Checkpoint bulunamadi')
+          : makeJob({ id: 'job-2', status: 'queued' }),
+    })
+    const resume = await screen.findByRole('button', { name: t('training.resume') })
+    await userEvent.click(resume)
+    await waitFor(() =>
+      expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Checkpoint bulunamadi' }),
+    )
+    await userEvent.click(resume)
+    await waitFor(() =>
+      expect(lastToast()).toMatchObject({ tone: 'ok', title: t('training.resumed') }),
+    )
+
+    await openSecondaryTab(t('training.checkpoints'))
+    await userEvent.click(
+      await screen.findByRole('button', { name: `${t('training.resume')} · step-50` }),
+    )
+    await waitFor(() => expect(resumes).toBe(3))
+    expect(
+      calls.filter((call) => call.path === `/v1/training/jobs/${JOB_ID}/resume`).map((c) => c.body),
+    ).toEqual([{}, {}, { checkpoint_id: 'ckpt-50' }])
+  })
+
+  it('yeniden uretim paketi yeni sekmede acilir; adres alinamazsa neden bildirilir', async () => {
+    let requests = 0
+    mountRun(makeJob(), {
+      [`/v1/runs/${RUN_ID}/repro-url`]: () =>
+        ++requests === 1
+          ? apiError(403, 'forbidden', 'Paket indirme yetkiniz yok')
+          : { url: 'https://minio.lab/repro.zip?sig=1' },
+    })
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const repro = await screen.findByRole('button', { name: t('training.repro') })
+    await userEvent.click(repro)
+    await waitFor(() =>
+      expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Paket indirme yetkiniz yok' }),
+    )
+    expect(open).not.toHaveBeenCalled()
+    await userEvent.click(repro)
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith('https://minio.lab/repro.zip?sig=1', '_blank', 'noopener'),
+    )
+  })
+
+  it('basarisiz kosuda "tum loglar" log sekmesini acar', async () => {
+    mountRun(
+      makeJob({
+        status: 'failed',
+        stage: 'training',
+        error_code: 'runtime',
+        error_message: 'Egitim calisma zamani hatasiyla sonlandi.',
+      }),
+    )
+    await screen.findByTestId('run-failure')
+    await userEvent.click(screen.getByRole('button', { name: t('flows.failure.allLogs') }))
+    expect(screen.getByRole('tab', { name: t('training.logs') })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  it('ornekler adim sirasiyla gruplanir', async () => {
+    mountRun(makeJob(), {
+      [`/v1/runs/${RUN_ID}/samples`]: {
+        run_id: RUN_ID,
+        steps: [10, 20],
+        samples: [
+          { step: 20, prompt: 'soru yirmi a', output: 'cevap yirmi a' },
+          { step: 10, prompt: 'soru on', output: 'cevap on' },
+          { step: 20, prompt: 'soru yirmi b', output: 'cevap yirmi b' },
+        ],
+      },
+    })
+    await openSecondaryTab(t('training.samples'))
+    const headings = await screen.findAllByText(new RegExp(`^${t('training.step')} \\d+$`))
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      `${t('training.step')} 10`,
+      `${t('training.step')} 20`,
+    ])
+    // Adim 20'nin iki ornegi kendi basliginin altinda, gelis sirasiyla.
+    const text = document.body.textContent ?? ''
+    const order = ['soru on', `${t('training.step')} 20`, 'soru yirmi a', 'cevap yirmi b']
+    const positions = order.map((part) => text.indexOf(part))
+    expect(positions.every((position) => position >= 0)).toBe(true)
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+  })
+
+  it('rapor sekmesi kaynak ozetini gosterir ve Markdown olarak indirilir', async () => {
+    const job = makeJob()
+    job.run = {
+      ...job.run!,
+      resource_usage: {
+        duration_seconds: 725,
+        gpu_hours: 0.2014,
+        peak_vram_mb: 536,
+        tokens_per_second: null,
+        total_tokens: 12000,
+        total_tokens_is_estimate: false,
+        total_flops: 3e12,
+        energy_wh: null,
+        energy_kwh: null,
+        energy: {
+          measured: false,
+          reason: 'partial_coverage',
+          wh: null,
+          kwh: null,
+          power_sample_count: 3,
+          telemetry_sample_count: 10,
+          covered_seconds: 290,
+          coverage_ratio: 0.4,
+          carbon: null,
+        },
+      } as never,
+    }
+    mountRun(job, {
+      [`/v1/runs/${RUN_ID}/report`]: {
+        run_id: RUN_ID,
+        generated_at: '2026-09-25T10:20:00Z',
+        markdown: '# Kosu raporu\n\nf1: 0.81',
+      },
+    })
+    const blobs: Blob[] = []
+    const downloads: string[] = []
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+    URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {
+      blobs.push(blob as Blob)
+      return 'blob:rapor'
+    })
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download)
+    })
+    try {
+      await userEvent.click(await screen.findByRole('tab', { name: t('training.report') }))
+      expect(await screen.findByText(t('training.gpuHours'))).toBeInTheDocument()
+      expect(screen.getByText('3.0 TFLOP')).toBeInTheDocument()
+      expect(
+        screen.getByText(t('training.energyPartialCoverage', { percent: 40 })),
+      ).toBeInTheDocument()
+      const download = screen.getByRole('button', { name: t('training.reportDownload') })
+      await waitFor(() => expect(download).toBeEnabled())
+      await userEvent.click(download)
+      expect(downloads).toEqual(['kosu-run-1.md'])
+      expect(blobs[0]?.type).toBe('text/markdown;charset=utf-8')
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:rapor')
+    } finally {
+      URL.createObjectURL = original.create
+      URL.revokeObjectURL = original.revoke
+    }
+  })
+
+  it('cok GPUlu makinede yapilandirma kosunun kartini ya da bekledigi karti soyler', async () => {
+    const devices = {
+      node: 'spark',
+      multi_gpu: true,
+      devices: [
+        { index: 0, name: 'RTX 4060' },
+        { index: 1, name: 'RTX 3060' },
+      ],
+    }
+    const placed = makeJob({ requested_device_index: null })
+    placed.run = { ...placed.run!, device_index: 1 }
+    mountRun(placed, { '/v1/infrastructure/devices': devices })
+    await openSecondaryTab(t('training.config'))
+    expect(
+      await screen.findByText(
+        `${t('gpuDevices.card', { index: 1 })} · RTX 3060 (${t('gpuDevices.autoShort')})`,
+      ),
+    ).toBeInTheDocument()
+    cleanup()
+
+    // Karta yerlesmemis is: secilen kart ve "bekliyor".
+    mountRun(makeJob({ requested_device_index: 0 }), { '/v1/infrastructure/devices': devices })
+    await openSecondaryTab(t('training.config'))
+    expect(
+      await screen.findByText(
+        `${t('gpuDevices.card', { index: 0 })} · RTX 4060 (${t('gpuDevices.waiting')})`,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('rapor alinamazsa "bos" denmez; neden ve tekrar dene gosterilir', async () => {
+    let reads = 0
+    mountRun(makeJob(), {
+      [`/v1/runs/${RUN_ID}/report`]: () =>
+        ++reads === 1
+          ? apiError(500, 'internal_error', 'x')
+          : { run_id: RUN_ID, generated_at: '2026-09-25T10:20:00Z', markdown: '# Rapor geldi' },
+    })
+    await userEvent.click(await screen.findByRole('tab', { name: t('training.report') }))
+    await userEvent.click(await screen.findByRole('button', { name: t('app.retry') }))
+    expect(await screen.findByText('# Rapor geldi')).toBeInTheDocument()
+    expect(reads).toBe(2)
+  })
+
+  it('kosu yuklenemezse hata gosterilir ve "tekrar dene" yeniden ister', async () => {
+    let reads = 0
+    mountRun(makeJob(), {
+      [`/v1/training/jobs/${JOB_ID}`]: () =>
+        ++reads === 1 ? apiError(500, 'internal_error', 'patladi') : makeJob(),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: t('app.retry') }))
+    expect(await screen.findByRole('heading', { name: 'log-siniflandirici' })).toBeInTheDocument()
+    expect(reads).toBe(2)
+  })
+})

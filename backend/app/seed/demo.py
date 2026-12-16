@@ -1,0 +1,602 @@
+"""Demo veri setleri, ornek mock run ve degerlendirme seti (Bolum 16).
+
+Demo verisi `scripts/generate_demo_datasets.py` ile uretilir; ornek run
+`training/fixtures/llm-sft-lora.jsonl` icindeki GERCEK olay akisindan
+olusturulur ve `is_mock=true` olarak isaretlenir.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.logging import get_logger
+from app.core.paths import demo_data_dir, fixture_dir
+from app.db.base import utcnow
+from app.models.dataset import Dataset, DatasetVersion
+from app.models.enums import (
+    DataClassification,
+    DatasetFileRole,
+    DatasetFormat,
+    JobStatus,
+    Modality,
+    ModelVersionStatus,
+    TaskType,
+    TrainingStage,
+)
+from app.models.evaluation import EvaluationSuite
+from app.models.identity import Project, User
+from app.models.model import BaseModelCatalog, FineTunedModel, ModelVersion
+from app.models.outputs import Artifact, Checkpoint
+from app.models.training import JobEvent, TrainingJob, TrainingLog, TrainingMetric, TrainingRun
+from app.schemas.dataset import DatasetCreate
+from app.services import storage
+from app.services.dataset_pipeline import process_version
+from app.services.datasets import create_dataset, upload_single_file
+
+log = get_logger(__name__)
+
+DEMO_DATA_DIR = demo_data_dir()
+FIXTURE_DIR = fixture_dir()
+
+DEMO_DATASETS: list[dict[str, Any]] = [
+    {
+        "name": "Siber Guvenlik Log Siniflandirma",
+        "file": "cyber_logs_classification.jsonl",
+        "task_type": TaskType.TEXT_CLASSIFICATION,
+        "dataset_format": DatasetFormat.TEXT_CLASSIFICATION,
+        "description": (
+            "Web sunucu ve SSH loglarindan uretilmis, saldiri turune gore "
+            "etiketlenmis ornek veri seti. Sinif dagilimi bilincli olarak "
+            "dengesizdir."
+        ),
+        "stratify_by": "label",
+    },
+    {
+        "name": "Siber Guvenlik SFT (instruction)",
+        "file": "cyber_sft_instruction.jsonl",
+        "task_type": TaskType.LLM_SFT,
+        "dataset_format": DatasetFormat.INSTRUCTION,
+        "description": "SOC analisti asistani icin talimat/yanit ciftleri.",
+        "stratify_by": None,
+    },
+    {
+        "name": "Siber Guvenlik Embedding Ucluleri",
+        "file": "cyber_embedding_triplets.jsonl",
+        "task_type": TaskType.EMBEDDING,
+        "dataset_format": DatasetFormat.EMBEDDING_TRIPLET,
+        "description": "Ayni saldiri turundeki loglari yakinlastiran uclu ornekler.",
+        "stratify_by": None,
+    },
+    {
+        "name": "SOC Tercih Verisi (ORPO/DPO)",
+        "file": "soc_preference.jsonl",
+        "task_type": TaskType.LLM_PREFERENCE,
+        "dataset_format": DatasetFormat.PREFERENCE,
+        "modality": Modality.TEXT,
+        "description": (
+            "Ayni olaya verilen dogru ve yaniltici yanit ciftleri. Uzunluk "
+            "yanliligi bilincli olarak dengelendi: fark icerikte, uzunlukta degil."
+        ),
+        "stratify_by": None,
+    },
+    {
+        "name": "Guvenlik Korpusu (devam egitimi)",
+        "file": "security_corpus_raw_text.jsonl",
+        "task_type": TaskType.LLM_PRETRAIN,
+        "dataset_format": DatasetFormat.RAW_TEXT,
+        "modality": Modality.TEXT,
+        "description": (
+            "Zafiyet duyurulari ve sertlestirme notlarindan olusan ~509 bin "
+            "karakterlik alan korpusu. Talimat verisi degildir; tum token'lar "
+            "loss'a girer."
+        ),
+        "stratify_by": None,
+    },
+    {
+        "name": "Guvenlik Varlik Tanima (NER)",
+        "file": "security_ner.jsonl",
+        "task_type": TaskType.TOKEN_CLASSIFICATION,
+        "dataset_format": DatasetFormat.TOKEN_CLASSIFICATION,
+        "modality": Modality.TEXT,
+        "description": (
+            "IP, CVE, HOST, USER, FILE, PORT ve MALWARE varliklari BIO semasiyla "
+            "etiketlenmis. Cok kelimeli varliklar (ornegin 'Cobalt Strike') "
+            "B-/I- zincirini icerir."
+        ),
+        "stratify_by": None,
+    },
+    {
+        "name": "Guvenlik Bilgi Bankasi (yeniden siralama)",
+        "file": "security_kb_rerank.jsonl",
+        "task_type": TaskType.RERANKING,
+        "dataset_format": DatasetFormat.RERANK_PAIR,
+        "modality": Modality.TEXT,
+        "description": (
+            "15 sorgu, sorgu basina 2 ilgili ve 4 ilgisiz belge. Dereceli "
+            "etiketler (1.0 / 0.6 / 0.0) nDCG hesabini anlamli kilar."
+        ),
+        "stratify_by": None,
+    },
+    {
+        "name": "Arayuz Ekran Goruntusu Siniflandirma",
+        "file": "ui_screenshots.jsonl",
+        "task_type": TaskType.IMAGE_CLASSIFICATION,
+        "dataset_format": DatasetFormat.IMAGE_CLASSIFICATION,
+        "modality": Modality.IMAGE,
+        "description": (
+            "Dort sinifa ayrilmis 240 sentetik 64x64 ekran goruntusu. Desenler "
+            "yapisal olarak ayrilabilir; amaci gorsel hattin uctan uca "
+            "calistigini gostermektir."
+        ),
+        "stratify_by": "label",
+        "assets": "screenshots",
+    },
+    {
+        "name": "SOC Triyaj Diyaloglari (messages)",
+        "file": "soc_triage_messages.jsonl",
+        "task_type": TaskType.LLM_SFT,
+        "dataset_format": DatasetFormat.MESSAGES,
+        "modality": Modality.TEXT,
+        "description": (
+            "150 cok donuslu SOC triyaj diyalogu. `instruction` formati tek "
+            "soru-tek cevaptir; `messages` formatinin varlik sebebi COK "
+            "DONUStur ve veri de oyle uretildi (4-7 mesaj). Satirlarin ucte "
+            "ikisinde sistem mesaji var, ucte birinde yok."
+        ),
+        "stratify_by": None,
+    },
+    {
+        "name": "Olay Mudahale Adimlari (sharegpt)",
+        "file": "incident_response_sharegpt.jsonl",
+        "task_type": TaskType.LLM_SFT,
+        "dataset_format": DatasetFormat.SHAREGPT,
+        "modality": Modality.TEXT,
+        "description": (
+            "120 mudahale diyalogu, ShareGPT seklinde (`conversations`, "
+            "`from`/`value`). Icerik triyaj veri setinden bilincli olarak "
+            "FARKLIDIR: iki veri seti de tek basina anlamli olsun ve format "
+            "donusumu ezber uzerinden gecmesin."
+        ),
+        "stratify_by": None,
+    },
+    {
+        "name": "Guvenlik Sesli Rapor (ASR)",
+        "file": "security_asr_manifest.jsonl",
+        "task_type": TaskType.ASR,
+        "dataset_format": DatasetFormat.ASR_MANIFEST,
+        "modality": Modality.AUDIO,
+        "description": (
+            "15 Turkce SOC raporlama cumlesi, uc farkli konusma hizinda "
+            "seslendirilmis: 45 kayit, toplam 123 saniye. Ses GERCEKTIR "
+            "(macOS `say`, Yelda sesi); `text` alani sesin gercekten ne "
+            "soyledigini tasir. Tek konusmaci vardir ve korpus kucuktur - "
+            "amaci ASR hattinin uctan uca calistigini gostermektir."
+        ),
+        "stratify_by": None,
+        "assets": "audio",
+    },
+    {
+        "name": "Guvenlik Sesli Uyari Siniflandirma",
+        "file": "security_alert_audio.jsonl",
+        "task_type": TaskType.AUDIO_CLASSIFICATION,
+        "dataset_format": DatasetFormat.AUDIO_CLASSIFICATION,
+        "modality": Modality.AUDIO,
+        "description": (
+            "Dort uyari siddeti (kritik / uyari / bilgi / cozuldu), sinif "
+            "basina 12 kayit. Her sinifta DORT FARKLI cumle uc hizda "
+            "seslendirilmistir; tek cumle tekrarlansaydi model ezberlemekten "
+            "baska bir sey ogrenemezdi."
+        ),
+        "stratify_by": "label",
+        "assets": "audio",
+    },
+    {
+        "name": "Ag Akisi Saldiri Tespiti (tablo)",
+        "file": "network_flows_tabular.jsonl",
+        "task_type": TaskType.TABULAR_CLASSIFICATION,
+        "dataset_format": DatasetFormat.TABULAR,
+        "modality": Modality.TABULAR,
+        "description": (
+            "900 ag akisi kaydi: 11 ozellik, 4 sinif. Sinif dagilimi gercekci "
+            "olarak dengesizdir (benign %73, exfiltration %4) ve eksik degerler "
+            "icerir."
+        ),
+        "stratify_by": "label",
+    },
+]
+
+
+async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User) -> None:
+    if DEMO_DATA_DIR is None or not DEMO_DATA_DIR.exists():
+        log.warning("seed.demo_data_missing", path=str(DEMO_DATA_DIR))
+        return
+
+    versions: dict[str, DatasetVersion] = {}
+    for spec in DEMO_DATASETS:
+        source = DEMO_DATA_DIR / str(spec["file"])
+        if not source.exists():
+            log.warning("seed.demo_file_missing", file=str(source))
+            continue
+
+        existing = (
+            await session.execute(
+                select(Dataset).where(
+                    Dataset.project_id == project.id, Dataset.name == spec["name"]
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            latest = (
+                await session.execute(
+                    select(DatasetVersion)
+                    .where(DatasetVersion.dataset_id == existing.id)
+                    .order_by(DatasetVersion.version_no.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if latest is not None:
+                versions[str(spec["task_type"])] = latest
+            continue
+
+        dataset, version = await create_dataset(
+            session,
+            DatasetCreate(
+                project_id=project.id,
+                name=str(spec["name"]),
+                description=str(spec["description"]),
+                modality=spec.get("modality", Modality.TEXT),
+                task_type=spec["task_type"],
+                dataset_format=spec["dataset_format"],
+                license="CC-BY-4.0 (sentetik demo verisi)",
+                tags=["demo", "siber-guvenlik"],
+                classification=DataClassification.INTERNAL,
+                retention_note="Sentetik demo verisi; gercek kayit icermez.",
+                deidentified=True,
+            ),
+            user_id=admin.id,
+        )
+        await upload_single_file(
+            session,
+            dataset,
+            version,
+            filename=str(spec["file"]),
+            role=DatasetFileRole.RAW,
+            content=source.read_bytes(),
+        )
+        # Gorsel/ses veri setlerinde medya dosyalari da yuklenir. Platform
+        # bunlari /workspace/data altina DUZ kopyalar; bu yuzden JSONL
+        # icindeki `image_path` degerleri de duz dosya adidir.
+        asset_dir = spec.get("assets")
+        if asset_dir:
+            assets = sorted((DEMO_DATA_DIR / str(asset_dir)).glob("*"))
+            for asset in assets:
+                if asset.is_file():
+                    await upload_single_file(
+                        session,
+                        dataset,
+                        version,
+                        filename=asset.name,
+                        role=DatasetFileRole.ASSET,
+                        content=asset.read_bytes(),
+                    )
+            log.info("seed.assets_uploaded", dataset=spec["name"], count=len(assets))
+
+        version.split_config_json = {
+            "train_ratio": 0.8,
+            "validation_ratio": 0.1,
+            "test_ratio": 0.1,
+            "seed": 42,
+            "stratify_by": spec["stratify_by"],
+            "group_by": None,
+            "leakage_threshold": 0.8,
+        }
+        version.status = "validating"
+        await session.flush()
+        await session.commit()
+
+        result = await process_version(version.id)
+        log.info("seed.dataset_processed", name=spec["name"], **{"status": result.get("status")})
+        await session.refresh(version)
+        versions[str(spec["task_type"])] = version
+
+    sft_version = versions.get(str(TaskType.LLM_SFT))
+    classification_version = versions.get(str(TaskType.TEXT_CLASSIFICATION))
+
+    if classification_version is not None:
+        await _seed_evaluation_suite(session, project, classification_version, admin)
+    if sft_version is not None:
+        await _seed_mock_run(session, project, sft_version, admin)
+
+
+async def _seed_evaluation_suite(
+    session: AsyncSession, project: Project, version: DatasetVersion, admin: User
+) -> None:
+    existing = (
+        await session.execute(
+            select(EvaluationSuite).where(
+                EvaluationSuite.project_id == project.id,
+                EvaluationSuite.name == "Gold set - log siniflandirma",
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return
+    # Projede baska bir gold set varsa bu set gold olmaz (proje basina tek
+    # gold; veritabani da zorlar). Seed bir daha ikinci gold yaratmaz.
+    has_gold = (
+        await session.execute(
+            select(EvaluationSuite.id).where(
+                EvaluationSuite.project_id == project.id, EvaluationSuite.is_gold.is_(True)
+            )
+        )
+    ).first() is not None
+    session.add(
+        EvaluationSuite(
+            project_id=project.id,
+            name="Gold set - log siniflandirma",
+            description=(
+                "Promote kapisinda kullanilan referans set. Siber guvenlik alaninda "
+                "PR-AUC ve sabit TPR'de FPR birincil gostergelerdir."
+            ),
+            modality=str(Modality.TEXT),
+            task_type=str(TaskType.TEXT_CLASSIFICATION),
+            dataset_version_id=version.id,
+            metric_config_json={
+                "primary_metric": "f1_macro",
+                "split": "test",
+                "baseline": "majority",
+                "tpr_operating_points": [0.90, 0.95, 0.99],
+                "error_analysis_top_n": 50,
+            },
+            is_gold=not has_gold,
+            created_by_id=admin.id,
+        )
+    )
+    await session.flush()
+
+
+async def _seed_mock_run(
+    session: AsyncSession, project: Project, version: DatasetVersion, admin: User
+) -> None:
+    """Fixture'daki gercek olay akisindan tamamlanmis bir DEMO run olusturur."""
+    fixture = (FIXTURE_DIR / "llm-sft-lora.jsonl") if FIXTURE_DIR else None
+    if fixture is None or not fixture.exists():
+        log.warning("seed.fixture_missing", path=str(fixture))
+        return
+
+    existing = (
+        await session.execute(
+            select(TrainingJob).where(
+                TrainingJob.project_id == project.id,
+                TrainingJob.name == "DEMO - QLoRA ornek run",
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return
+
+    base_model = (
+        await session.execute(
+            select(BaseModelCatalog).where(BaseModelCatalog.key == "qwen2.5-1.5b-instruct")
+        )
+    ).scalar_one_or_none()
+
+    model = FineTunedModel(
+        project_id=project.id,
+        name="SOC Asistani (DEMO)",
+        description="Mock saglayiciyla uretilmis ornek model. Promote edilemez.",
+        base_model_id=base_model.id if base_model else None,
+        task_type=str(TaskType.LLM_SFT),
+        modality=str(Modality.TEXT),
+        created_by_id=admin.id,
+    )
+    session.add(model)
+    await session.flush()
+
+    events = [
+        json.loads(line)
+        for line in fixture.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    duration = int(events[-1].get("_t", 0)) if events else 0
+    started = utcnow() - timedelta(seconds=duration + 120)
+
+    config = {
+        "dataset_format": "instruction",
+        "max_seq_length": 1024,
+        "chat_template_source": "base_model",
+        "train_on_completions_only": True,
+        "padding_side": "right",
+        "num_epochs": 3.0,
+        "learning_rate": 0.0002,
+        "lr_scheduler": "cosine",
+        "warmup_ratio": 0.03,
+        "per_device_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "gradient_checkpointing": True,
+        "bf16": True,
+        "quantization": "4bit-nf4",
+        "optim": "paged_adamw_8bit",
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.05,
+        "target_modules_preset": "attention+mlp",
+        "seed": 42,
+        "eval_every_n_steps": 40,
+        "save_every_n_steps": 60,
+        "sample_every_n_steps": 60,
+        "retention": {"keep_best_n": 1, "keep_last_n": 2},
+        "max_vram_mb": settings.gpu_vram_total_mb,
+    }
+
+    job = TrainingJob(
+        project_id=project.id,
+        name="DEMO - QLoRA ornek run",
+        template_key="llm-sft-lora",
+        template_version="1",
+        config_json=config,
+        dataset_version_id=version.id,
+        base_model_id=base_model.id if base_model else None,
+        fine_tuned_model_id=model.id,
+        status=str(JobStatus.COMPLETED),
+        stage=str(TrainingStage.DONE),
+        queued_at=started - timedelta(seconds=30),
+        started_at=started,
+        finished_at=started + timedelta(seconds=duration),
+        estimated_vram_mb=3974,
+        vram_estimate_json={
+            "total_mb": 3974,
+            "capacity_mb": settings.gpu_vram_total_mb,
+            "zone": "green",
+            "method": "calibrated",
+        },
+        provider_kind="mock",
+        is_mock=True,
+        tags=["demo"],
+        created_by_id=admin.id,
+    )
+    session.add(job)
+    await session.flush()
+
+    run = TrainingRun(
+        job_id=job.id,
+        project_id=project.id,
+        mlflow_run_id=None,
+        seed=42,
+        is_mock=True,
+        duration_seconds=duration,
+        last_heartbeat_at=started + timedelta(seconds=duration),
+        peak_vram_mb=4032,
+        avg_gpu_utilization=91.4,
+    )
+    session.add(run)
+    await session.flush()
+
+    metrics: dict[str, float] = {}
+    total_steps = 0
+    sequence = 0
+    checkpoints: list[Checkpoint] = []
+
+    for event in events:
+        offset = timedelta(seconds=float(event.get("_t", 0)))
+        timestamp = started + offset
+        event_type = event.get("type")
+
+        if event_type == "metric":
+            session.add(
+                TrainingMetric(
+                    run_id=run.id,
+                    step=int(event.get("step", 0)),
+                    key=str(event["key"]),
+                    value=float(event["value"]),
+                    ts=timestamp,
+                )
+            )
+            metrics[str(event["key"])] = float(event["value"])
+        elif event_type == "progress":
+            total_steps = int(event.get("total_steps") or total_steps)
+            run.current_step = int(event.get("step", run.current_step))
+            run.current_epoch = float(event.get("epoch", run.current_epoch))
+            run.throughput_json = event.get("throughput") or {}
+        elif event_type == "log":
+            sequence += 1
+            session.add(
+                TrainingLog(
+                    run_id=run.id,
+                    ts=timestamp,
+                    level=str(event.get("level", "INFO")),
+                    message=str(event.get("message", "")),
+                    seq=sequence,
+                )
+            )
+        elif event_type == "checkpoint":
+            step = int(event.get("step", 0))
+            prefix = f"runs/{run.id}/checkpoints/step-{step}"
+            await storage.put_bytes(
+                settings.s3_bucket_artifacts,
+                f"{prefix}/manifest.json",
+                json.dumps(
+                    {"step": step, "is_mock": True, "note": "DEMO checkpoint"},
+                    ensure_ascii=False,
+                ).encode(),
+                content_type="application/json",
+            )
+            checkpoint = Checkpoint(
+                run_id=run.id,
+                step=step,
+                s3_prefix=prefix,
+                size_bytes=int(event.get("size_bytes", 0)),
+                metric_key=event.get("metric_key"),
+                metric_value=event.get("metric_value"),
+                manifest_json={"is_mock": True},
+            )
+            session.add(checkpoint)
+            checkpoints.append(checkpoint)
+        elif event_type == "sample_generation":
+            step = int(event.get("step", 0))
+            samples = event.get("samples") or []
+            key = f"runs/{run.id}/samples/step-{step}.jsonl"
+            await storage.put_bytes(
+                settings.s3_bucket_artifacts,
+                key,
+                (
+                    "\n".join(
+                        json.dumps({"step": step, **sample}, ensure_ascii=False)
+                        for sample in samples
+                    )
+                    + "\n"
+                ).encode(),
+                content_type="application/x-ndjson",
+            )
+            session.add(
+                Artifact(
+                    run_id=run.id,
+                    type="samples",
+                    name=f"step-{step} uretim ornekleri",
+                    s3_key=key,
+                    bucket=settings.s3_bucket_artifacts,
+                    size_bytes=0,
+                    metadata_json={"step": step, "count": len(samples)},
+                )
+            )
+        if event_type in {"checkpoint", "stage", "error", "warning"}:
+            session.add(
+                JobEvent(
+                    job_id=job.id,
+                    run_id=run.id,
+                    ts=timestamp,
+                    type=str(event_type),
+                    payload_json={k: v for k, v in event.items() if not k.startswith("_")},
+                )
+            )
+
+    await session.flush()
+
+    if checkpoints:
+        best = min(checkpoints, key=lambda c: float(c.metric_value or 1e9))
+        best.is_best = True
+        run.best_checkpoint_id = best.id
+    run.total_steps = total_steps
+    run.final_metrics_json = metrics
+    await session.flush()
+
+    session.add(
+        ModelVersion(
+            fine_tuned_model_id=model.id,
+            version_no=1,
+            source_run_id=run.id,
+            source_checkpoint_id=run.best_checkpoint_id,
+            status=str(ModelVersionStatus.DRAFT),
+            metrics_snapshot_json=metrics,
+            is_mock=True,
+            notes="Mock run'dan turetilmistir; registry'ye promote edilemez.",
+        )
+    )
+    await session.flush()
+    log.info("seed.mock_run_created", run_id=str(run.id), events=len(events))

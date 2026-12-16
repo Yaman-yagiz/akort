@@ -1,0 +1,32 @@
+# Ollama model deposu (GitHub #4): `manifests/` + `blobs/`; GGUF blob'lari
+# katalogga eklenir, dosyalara dokunulmaz (her yerde salt okunur).
+#
+# compose.sh bu katmani .env'de OLLAMA_MODELS_DIR doluysa ekler; dizin host'taki
+# AYNI mutlak yolla baglanir (bkz. docker-compose.localmodels.yml).
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${OLLAMA_MODELS_DIR}
+        target: ${OLLAMA_MODELS_DIR}
+        read_only: true
+        bind:
+          create_host_path: false
+
+  worker-gpu:
+    volumes:
+      - type: bind
+        source: ${OLLAMA_MODELS_DIR}
+        target: ${OLLAMA_MODELS_DIR}
+        read_only: true
+        bind:
+          create_host_path: false
+
+  worker-cpu:
+    volumes:
+      - type: bind
+        source: ${OLLAMA_MODELS_DIR}
+        target: ${OLLAMA_MODELS_DIR}
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,2292 @@
+{
+ "source": "https://endoflife.date",
+ "fetched": "2026-12-16",
+ "products": {
+  "debian": [
+   {
+    "cycle": "13",
+    "releaseDate": "2025-08-09",
+    "eol": "2030-06-30",
+    "support": "2028-08-09",
+    "lts": false,
+    "latest": "13.8",
+    "extendedSupport": "2035-06-30"
+   },
+   {
+    "cycle": "12",
+    "releaseDate": "2023-06-10",
+    "eol": "2028-06-30",
+    "support": "2026-07-11",
+    "lts": false,
+    "latest": "12.15",
+    "extendedSupport": "2033-06-30"
+   },
+   {
+    "cycle": "11",
+    "releaseDate": "2021-08-14",
+    "eol": "2026-08-31",
+    "support": "2024-08-14",
+    "lts": false,
+    "latest": "11.11",
+    "extendedSupport": "2031-06-30"
+   },
+   {
+    "cycle": "10",
+    "releaseDate": "2019-07-06",
+    "eol": "2024-06-30",
+    "support": "2022-09-10",
+    "lts": false,
+    "latest": "10.13",
+    "extendedSupport": "2029-06-30"
+   },
+   {
+    "cycle": "9",
+    "releaseDate": "2017-06-17",
+    "eol": "2022-07-01",
+    "support": "2020-07-18",
+    "lts": false,
+    "latest": "9.13",
+    "extendedSupport": "2027-06-30"
+   },
+   {
+    "cycle": "8",
+    "releaseDate": "2015-04-25",
+    "eol": "2020-06-30",
+    "support": "2018-06-17",
+    "lts": false,
+    "latest": "8.11",
+    "extendedSupport": "2025-06-30"
+   },
+   {
+    "cycle": "7",
+    "releaseDate": "2013-05-04",
+    "eol": "2018-05-31",
+    "support": "2016-04-25",
+    "lts": false,
+    "latest": "7.11",
+    "extendedSupport": "2020-06-30"
+   },
+   {
+    "cycle": "6",
+    "releaseDate": "2011-02-06",
+    "eol": "2016-02-29",
+    "support": "2014-05-31",
+    "lts": false,
+    "latest": "6.0.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "5",
+    "releaseDate": "2009-02-14",
+    "eol": "2012-02-06",
+    "support": "2012-02-06",
+    "lts": false,
+    "latest": "5.0.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "4",
+    "releaseDate": "2007-04-08",
+    "eol": "2010-02-15",
+    "support": "2010-02-15",
+    "lts": false,
+    "latest": "4.0r9",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "3.1",
+    "releaseDate": "2005-06-06",
+    "eol": "2008-03-31",
+    "support": "2008-03-31",
+    "lts": false,
+    "latest": "3.1r8",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "3.0",
+    "releaseDate": "2002-07-19",
+    "eol": "2006-06-30",
+    "support": "2006-06-30",
+    "lts": false,
+    "latest": "3.0r6",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "2.2",
+    "releaseDate": "2000-08-15",
+    "eol": "2003-06-30",
+    "support": "2003-06-30",
+    "lts": false,
+    "latest": "2.2r7",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "2.1",
+    "releaseDate": "1999-03-09",
+    "eol": "2000-10-30",
+    "support": "2000-09-30",
+    "lts": false,
+    "latest": "2.1r5",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "2.0",
+    "releaseDate": "1998-07-24",
+    "eol": "1999-02-15",
+    "support": "1999-02-15",
+    "lts": false,
+    "latest": "2.0r5",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "1.3",
+    "releaseDate": "1997-07-02",
+    "eol": "1998-12-08",
+    "support": "1998-12-08",
+    "lts": false,
+    "latest": "1.3.1 r.6",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "1.2",
+    "releaseDate": "1996-12-12",
+    "eol": "1997-10-23",
+    "support": "1997-10-23",
+    "lts": false,
+    "latest": "1.2",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "1.1",
+    "releaseDate": "1996-06-17",
+    "eol": "1996-12-12",
+    "support": "1996-12-12",
+    "lts": false,
+    "latest": "1.1",
+    "extendedSupport": false
+   }
+  ],
+  "grafana": [
+   {
+    "cycle": "13.4",
+    "releaseDate": "2026-12-08",
+    "eol": "2028-03-08",
+    "support": true,
+    "lts": false,
+    "latest": "13.4.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "13.3",
+    "releaseDate": "2026-10-20",
+    "eol": "2027-07-20",
+    "support": "2026-12-08",
+    "lts": false,
+    "latest": "13.3.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "13.2",
+    "releaseDate": "2026-08-18",
+    "eol": "2027-05-18",
+    "support": "2026-10-20",
+    "lts": false,
+    "latest": "13.2.8",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "13.1",
+    "releaseDate": "2026-06-23",
+    "eol": "2027-03-20",
+    "support": "2026-08-18",
+    "lts": false,
+    "latest": "13.1.12",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "13.0",
+    "releaseDate": "2026-04-14",
+    "eol": "2027-01-09",
+    "support": "2026-06-22",
+    "lts": false,
+    "latest": "13.0.15",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "12.4",
+    "releaseDate": "2026-02-24",
+    "eol": "2027-05-24",
+    "support": "2026-04-17",
+    "lts": false,
+    "latest": "12.4.17",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "12.3",
+    "releaseDate": "2025-11-19",
+    "eol": "2026-08-19",
+    "support": "2026-02-24",
+    "lts": false,
+    "latest": "12.3.11",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "12.2",
+    "releaseDate": "2025-09-23",
+    "eol": "2026-06-23",
+    "support": "2025-11-19",
+    "lts": false,
+    "latest": "12.2.10",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "12.1",
+    "releaseDate": "2025-07-22",
+    "eol": "2026-04-22",
+    "support": "2025-09-23",
+    "lts": false,
+    "latest": "12.1.10+security-01",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "12.0",
+    "releaseDate": "2025-05-05",
+    "eol": "2026-02-05",
+    "support": "2025-07-22",
+    "lts": false,
+    "latest": "12.0.10",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "11.6",
+    "releaseDate": "2025-03-25",
+    "eol": "2026-06-25",
+    "support": "2025-05-05",
+    "lts": false,
+    "latest": "11.6.16",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "11.5",
+    "releaseDate": "2025-01-28",
+    "eol": "2025-10-28",
+    "support": "2025-03-25",
+    "lts": false,
+    "latest": "11.5.10",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "11.4",
+    "releaseDate": "2024-12-05",
+    "eol": "2025-09-05",
+    "support": "2025-01-28",
+    "lts": false,
+    "latest": "11.4.8",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "11.3",
+    "releaseDate": "2024-10-22",
+    "eol": "2025-07-22",
+    "support": "2024-12-05",
+    "lts": false,
+    "latest": "11.3.9",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "11.2",
+    "releaseDate": "2024-08-27",
+    "eol": "2025-05-27",
+    "support": "2024-10-22",
+    "lts": false,
+    "latest": "11.2.10+security-01",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "11.1",
+    "releaseDate": "2024-06-25",
+    "eol": "2025-04-23",
+    "support": "2024-08-27",
+    "lts": false,
+    "latest": "11.1.13",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "11.0",
+    "releaseDate": "2024-05-14",
+    "eol": "2025-02-14",
+    "support": "2024-06-21",
+    "lts": false,
+    "latest": "11.0.11",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "10.4",
+    "releaseDate": "2024-03-05",
+    "eol": "2025-06-05",
+    "support": "2024-05-13",
+    "lts": false,
+    "latest": "10.4.19+security-01",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "10.3",
+    "releaseDate": "2024-01-23",
+    "eol": "2024-10-23",
+    "support": "2024-03-06",
+    "lts": false,
+    "latest": "10.3.12",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "10.2",
+    "releaseDate": "2023-10-24",
+    "eol": "2024-07-24",
+    "support": "2024-01-23",
+    "lts": false,
+    "latest": "10.2.9",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "10.1",
+    "releaseDate": "2023-08-23",
+    "eol": "2024-01-23",
+    "support": "2023-10-24",
+    "lts": false,
+    "latest": "10.1.10",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "10.0",
+    "releaseDate": "2023-06-09",
+    "eol": "2023-10-24",
+    "support": "2023-08-23",
+    "lts": false,
+    "latest": "10.0.13",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.5",
+    "releaseDate": "2023-04-06",
+    "eol": "2024-05-14",
+    "support": "2023-06-09",
+    "lts": false,
+    "latest": "9.5.21",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.4",
+    "releaseDate": "2023-02-27",
+    "eol": "2023-06-09",
+    "support": "2023-04-06",
+    "lts": false,
+    "latest": "9.4.17",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.3",
+    "releaseDate": "2022-11-29",
+    "eol": "2023-04-06",
+    "support": "2023-02-27",
+    "lts": false,
+    "latest": "9.3.16",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.2",
+    "releaseDate": "2022-10-11",
+    "eol": "2023-02-27",
+    "support": "2022-11-29",
+    "lts": false,
+    "latest": "9.2.20",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.1",
+    "releaseDate": "2022-08-16",
+    "eol": "2022-11-29",
+    "support": "2022-10-11",
+    "lts": false,
+    "latest": "9.1.8",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.0",
+    "releaseDate": "2022-06-13",
+    "eol": "2022-10-11",
+    "support": "2022-08-16",
+    "lts": false,
+    "latest": "9.0.9",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "8",
+    "releaseDate": "2021-06-08",
+    "eol": "2023-06-09",
+    "support": "2022-06-13",
+    "lts": false,
+    "latest": "8.5.27",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "7",
+    "releaseDate": "2020-05-15",
+    "eol": "2022-06-14",
+    "support": "2021-06-08",
+    "lts": false,
+    "latest": "7.5.17",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "6",
+    "releaseDate": "2019-02-25",
+    "eol": "2021-06-08",
+    "support": "2020-05-15",
+    "lts": false,
+    "latest": "6.7.6",
+    "extendedSupport": null
+   }
+  ],
+  "nginx": [
+   {
+    "cycle": "1.31",
+    "releaseDate": "2026-05-13",
+    "eol": false,
+    "support": null,
+    "lts": false,
+    "latest": "1.31.11",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.30",
+    "releaseDate": "2026-04-14",
+    "eol": false,
+    "support": null,
+    "lts": false,
+    "latest": "1.30.9",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.29",
+    "releaseDate": "2025-06-24",
+    "eol": "2026-05-13",
+    "support": null,
+    "lts": false,
+    "latest": "1.29.8",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.28",
+    "releaseDate": "2025-04-23",
+    "eol": "2026-04-14",
+    "support": null,
+    "lts": false,
+    "latest": "1.28.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.27",
+    "releaseDate": "2024-05-28",
+    "eol": "2025-06-24",
+    "support": null,
+    "lts": false,
+    "latest": "1.27.5",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.26",
+    "releaseDate": "2024-04-23",
+    "eol": "2025-04-23",
+    "support": null,
+    "lts": false,
+    "latest": "1.26.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.25",
+    "releaseDate": "2023-05-23",
+    "eol": "2024-05-29",
+    "support": null,
+    "lts": false,
+    "latest": "1.25.5",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.24",
+    "releaseDate": "2023-04-11",
+    "eol": "2024-04-23",
+    "support": null,
+    "lts": false,
+    "latest": "1.24.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.23",
+    "releaseDate": "2022-06-21",
+    "eol": "2023-05-23",
+    "support": null,
+    "lts": false,
+    "latest": "1.23.4",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.22",
+    "releaseDate": "2022-05-24",
+    "eol": "2023-04-11",
+    "support": null,
+    "lts": false,
+    "latest": "1.22.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.21",
+    "releaseDate": "2021-05-25",
+    "eol": "2022-06-21",
+    "support": null,
+    "lts": false,
+    "latest": "1.21.6",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.20",
+    "releaseDate": "2021-04-20",
+    "eol": "2022-05-24",
+    "support": null,
+    "lts": false,
+    "latest": "1.20.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.19",
+    "releaseDate": "2020-05-26",
+    "eol": "2021-05-25",
+    "support": null,
+    "lts": false,
+    "latest": "1.19.10",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.18",
+    "releaseDate": "2020-04-21",
+    "eol": "2021-04-20",
+    "support": null,
+    "lts": false,
+    "latest": "1.18.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.17",
+    "releaseDate": "2019-05-21",
+    "eol": "2020-05-26",
+    "support": null,
+    "lts": false,
+    "latest": "1.17.10",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.16",
+    "releaseDate": "2019-04-23",
+    "eol": "2020-04-20",
+    "support": null,
+    "lts": false,
+    "latest": "1.16.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.15",
+    "releaseDate": "2018-06-05",
+    "eol": "2019-05-21",
+    "support": null,
+    "lts": false,
+    "latest": "1.15.12",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.14",
+    "releaseDate": "2018-04-17",
+    "eol": "2019-04-23",
+    "support": null,
+    "lts": false,
+    "latest": "1.14.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.13",
+    "releaseDate": "2017-04-25",
+    "eol": "2018-06-05",
+    "support": null,
+    "lts": false,
+    "latest": "1.13.12",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.12",
+    "releaseDate": "2017-04-12",
+    "eol": "2018-04-17",
+    "support": null,
+    "lts": false,
+    "latest": "1.12.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.11",
+    "releaseDate": "2016-05-24",
+    "eol": "2017-04-25",
+    "support": null,
+    "lts": false,
+    "latest": "1.11.13",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.10",
+    "releaseDate": "2016-04-26",
+    "eol": "2017-04-12",
+    "support": null,
+    "lts": false,
+    "latest": "1.10.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.9",
+    "releaseDate": "2015-04-28",
+    "eol": "2016-05-24",
+    "support": null,
+    "lts": false,
+    "latest": "1.9.15",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.8",
+    "releaseDate": "2015-04-21",
+    "eol": "2016-04-26",
+    "support": null,
+    "lts": false,
+    "latest": "1.8.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.7",
+    "releaseDate": "2014-04-24",
+    "eol": "2015-04-28",
+    "support": null,
+    "lts": false,
+    "latest": "1.7.12",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.6",
+    "releaseDate": "2014-04-24",
+    "eol": "2015-04-21",
+    "support": null,
+    "lts": false,
+    "latest": "1.6.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.5",
+    "releaseDate": "2013-05-07",
+    "eol": "2014-04-24",
+    "support": null,
+    "lts": false,
+    "latest": "1.5.13",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.4",
+    "releaseDate": "2013-04-24",
+    "eol": "2014-04-24",
+    "support": null,
+    "lts": false,
+    "latest": "1.4.7",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.3",
+    "releaseDate": "2012-05-15",
+    "eol": "2013-05-07",
+    "support": null,
+    "lts": false,
+    "latest": "1.3.16",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.2",
+    "releaseDate": "2012-04-23",
+    "eol": "2013-04-24",
+    "support": null,
+    "lts": false,
+    "latest": "1.2.9",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.1",
+    "releaseDate": "2011-08-01",
+    "eol": "2012-05-15",
+    "support": null,
+    "lts": false,
+    "latest": "1.1.19",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "1.0",
+    "releaseDate": "2011-04-12",
+    "eol": "2012-04-23",
+    "support": null,
+    "lts": false,
+    "latest": "1.0.15",
+    "extendedSupport": null
+   }
+  ],
+  "nodejs": [
+   {
+    "cycle": "26",
+    "releaseDate": "2026-05-05",
+    "eol": "2029-04-30",
+    "support": "2027-10-27",
+    "lts": "2026-10-28",
+    "latest": "26.15.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "25",
+    "releaseDate": "2025-10-15",
+    "eol": "2026-06-01",
+    "support": "2026-04-01",
+    "lts": false,
+    "latest": "25.9.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "24",
+    "releaseDate": "2025-05-06",
+    "eol": "2028-04-30",
+    "support": "2026-10-20",
+    "lts": "2025-10-28",
+    "latest": "24.24.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "23",
+    "releaseDate": "2024-10-16",
+    "eol": "2025-06-01",
+    "support": "2025-04-01",
+    "lts": false,
+    "latest": "23.11.1",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "22",
+    "releaseDate": "2024-04-24",
+    "eol": "2027-04-30",
+    "support": "2025-10-21",
+    "lts": "2024-10-29",
+    "latest": "22.24.0",
+    "extendedSupport": true
+   },
+   {
+    "cycle": "21",
+    "releaseDate": "2023-10-17",
+    "eol": "2024-06-01",
+    "support": "2024-04-01",
+    "lts": false,
+    "latest": "21.7.3",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "20",
+    "releaseDate": "2023-04-18",
+    "eol": "2026-04-30",
+    "support": "2024-10-22",
+    "lts": "2023-10-24",
+    "latest": "20.20.2",
+    "extendedSupport": true
+   },
+   {
+    "cycle": "19",
+    "releaseDate": "2022-10-18",
+    "eol": "2023-06-01",
+    "support": "2023-04-01",
+    "lts": false,
+    "latest": "19.9.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "18",
+    "releaseDate": "2022-04-19",
+    "eol": "2025-04-30",
+    "support": "2023-10-18",
+    "lts": "2022-10-25",
+    "latest": "18.20.8",
+    "extendedSupport": true
+   },
+   {
+    "cycle": "17",
+    "releaseDate": "2021-10-19",
+    "eol": "2022-06-01",
+    "support": "2022-04-01",
+    "lts": false,
+    "latest": "17.9.1",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "16",
+    "releaseDate": "2021-04-20",
+    "eol": "2023-09-11",
+    "support": "2022-10-18",
+    "lts": "2021-10-26",
+    "latest": "16.20.2",
+    "extendedSupport": true
+   },
+   {
+    "cycle": "15",
+    "releaseDate": "2020-10-20",
+    "eol": "2021-06-01",
+    "support": "2021-04-01",
+    "lts": false,
+    "latest": "15.14.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "14",
+    "releaseDate": "2020-04-21",
+    "eol": "2023-04-30",
+    "support": "2021-10-19",
+    "lts": "2020-10-27",
+    "latest": "14.21.3",
+    "extendedSupport": true
+   },
+   {
+    "cycle": "13",
+    "releaseDate": "2019-10-22",
+    "eol": "2020-06-01",
+    "support": "2020-04-01",
+    "lts": false,
+    "latest": "13.14.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "12",
+    "releaseDate": "2019-04-23",
+    "eol": "2022-04-30",
+    "support": "2020-10-20",
+    "lts": "2019-10-21",
+    "latest": "12.22.12",
+    "extendedSupport": true
+   },
+   {
+    "cycle": "11",
+    "releaseDate": "2018-10-23",
+    "eol": "2019-06-30",
+    "support": "2019-04-01",
+    "lts": false,
+    "latest": "11.15.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "10",
+    "releaseDate": "2018-04-24",
+    "eol": "2021-04-30",
+    "support": "2020-05-19",
+    "lts": "2018-10-30",
+    "latest": "10.24.1",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "9",
+    "releaseDate": "2017-10-31",
+    "eol": "2018-06-30",
+    "support": "2018-06-30",
+    "lts": false,
+    "latest": "9.11.2",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "8",
+    "releaseDate": "2017-05-30",
+    "eol": "2019-12-31",
+    "support": "2019-01-01",
+    "lts": "2017-10-31",
+    "latest": "8.17.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "7",
+    "releaseDate": "2016-10-25",
+    "eol": "2017-06-30",
+    "support": "2017-06-30",
+    "lts": false,
+    "latest": "7.10.1",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "6",
+    "releaseDate": "2016-04-26",
+    "eol": "2019-04-30",
+    "support": "2018-04-30",
+    "lts": "2016-10-18",
+    "latest": "6.17.1",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "5",
+    "releaseDate": "2015-10-30",
+    "eol": "2016-06-30",
+    "support": "2016-06-30",
+    "lts": false,
+    "latest": "5.12.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "4",
+    "releaseDate": "2015-09-09",
+    "eol": "2018-04-30",
+    "support": "2017-04-01",
+    "lts": "2015-10-01",
+    "latest": "4.9.1",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "3",
+    "releaseDate": "2015-08-04",
+    "eol": true,
+    "support": false,
+    "lts": false,
+    "latest": "3.3.1",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "2",
+    "releaseDate": "2015-05-04",
+    "eol": true,
+    "support": false,
+    "lts": false,
+    "latest": "2.5.0",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "1",
+    "releaseDate": "2015-01-20",
+    "eol": true,
+    "support": false,
+    "lts": false,
+    "latest": "1.8.4",
+    "extendedSupport": false
+   }
+  ],
+  "postgresql": [
+   {
+    "cycle": "19",
+    "releaseDate": "2026-11-19",
+    "eol": "2031-11-19",
+    "support": null,
+    "lts": false,
+    "latest": "19.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "18",
+    "releaseDate": "2025-09-25",
+    "eol": "2030-11-14",
+    "support": null,
+    "lts": false,
+    "latest": "18.7",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "17",
+    "releaseDate": "2024-09-26",
+    "eol": "2029-11-08",
+    "support": null,
+    "lts": false,
+    "latest": "17.12",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "16",
+    "releaseDate": "2023-09-14",
+    "eol": "2028-11-09",
+    "support": null,
+    "lts": false,
+    "latest": "16.16",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "15",
+    "releaseDate": "2022-10-13",
+    "eol": "2027-11-11",
+    "support": null,
+    "lts": false,
+    "latest": "15.20",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "14",
+    "releaseDate": "2021-09-30",
+    "eol": "2026-11-12",
+    "support": null,
+    "lts": false,
+    "latest": "14.25",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "13",
+    "releaseDate": "2020-09-24",
+    "eol": "2025-11-13",
+    "support": null,
+    "lts": false,
+    "latest": "13.23",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "12",
+    "releaseDate": "2019-10-03",
+    "eol": "2024-11-21",
+    "support": null,
+    "lts": false,
+    "latest": "12.22",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "11",
+    "releaseDate": "2018-10-18",
+    "eol": "2023-11-09",
+    "support": null,
+    "lts": false,
+    "latest": "11.22",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "10",
+    "releaseDate": "2017-10-05",
+    "eol": "2022-11-10",
+    "support": null,
+    "lts": false,
+    "latest": "10.23",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.6",
+    "releaseDate": "2016-09-29",
+    "eol": "2021-11-11",
+    "support": null,
+    "lts": false,
+    "latest": "9.6.24",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.5",
+    "releaseDate": "2016-01-07",
+    "eol": "2021-02-11",
+    "support": null,
+    "lts": false,
+    "latest": "9.5.25",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.4",
+    "releaseDate": "2014-12-18",
+    "eol": "2020-02-13",
+    "support": null,
+    "lts": false,
+    "latest": "9.4.26",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.3",
+    "releaseDate": "2013-09-09",
+    "eol": "2018-11-08",
+    "support": null,
+    "lts": false,
+    "latest": "9.3.25",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.2",
+    "releaseDate": "2012-09-10",
+    "eol": "2017-11-09",
+    "support": null,
+    "lts": false,
+    "latest": "9.2.24",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.1",
+    "releaseDate": "2011-09-12",
+    "eol": "2016-10-27",
+    "support": null,
+    "lts": false,
+    "latest": "9.1.24",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.0",
+    "releaseDate": "2010-09-20",
+    "eol": "2015-10-08",
+    "support": null,
+    "lts": false,
+    "latest": "9.0.23",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "8.4",
+    "releaseDate": "2009-07-01",
+    "eol": "2014-07-24",
+    "support": null,
+    "lts": false,
+    "latest": "8.4.22",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "8.3",
+    "releaseDate": "2008-02-04",
+    "eol": "2013-02-07",
+    "support": null,
+    "lts": false,
+    "latest": "8.3.23",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "8.2",
+    "releaseDate": "2006-12-05",
+    "eol": "2011-12-05",
+    "support": null,
+    "lts": false,
+    "latest": "8.2.23",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "8.1",
+    "releaseDate": "2005-11-08",
+    "eol": "2010-11-08",
+    "support": null,
+    "lts": false,
+    "latest": "8.1.23",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "8.0",
+    "releaseDate": "2005-01-19",
+    "eol": "2010-10-01",
+    "support": null,
+    "lts": false,
+    "latest": "8.0.26",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "7.4",
+    "releaseDate": "2003-11-17",
+    "eol": "2010-10-01",
+    "support": null,
+    "lts": false,
+    "latest": "7.4.30",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "7.3",
+    "releaseDate": "2002-11-27",
+    "eol": "2007-11-27",
+    "support": null,
+    "lts": false,
+    "latest": "7.3.21",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "7.2",
+    "releaseDate": "2002-02-04",
+    "eol": "2007-02-04",
+    "support": null,
+    "lts": false,
+    "latest": "7.2.8",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "7.1",
+    "releaseDate": "2001-04-13",
+    "eol": "2006-04-13",
+    "support": null,
+    "lts": false,
+    "latest": "7.1.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "7.0",
+    "releaseDate": "2000-05-08",
+    "eol": "2005-05-08",
+    "support": null,
+    "lts": false,
+    "latest": "7.0.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "6.5",
+    "releaseDate": "1999-06-09",
+    "eol": "2004-06-09",
+    "support": null,
+    "lts": false,
+    "latest": "6.5.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "6.4",
+    "releaseDate": "1998-10-30",
+    "eol": "2003-10-30",
+    "support": null,
+    "lts": false,
+    "latest": "6.4.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "6.3",
+    "releaseDate": "1998-03-01",
+    "eol": "2003-03-01",
+    "support": null,
+    "lts": false,
+    "latest": "6.3.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "6.2",
+    "releaseDate": "1997-10-02",
+    "eol": true,
+    "support": null,
+    "lts": false,
+    "latest": "6.2.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "6.1",
+    "releaseDate": "1997-06-08",
+    "eol": true,
+    "support": null,
+    "lts": false,
+    "latest": "6.1.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "6.0",
+    "releaseDate": "1997-01-29",
+    "eol": true,
+    "support": null,
+    "lts": false,
+    "latest": "6.0",
+    "extendedSupport": null
+   }
+  ],
+  "prometheus": [
+   {
+    "cycle": "3.17",
+    "releaseDate": "2026-12-11",
+    "eol": "2027-01-22",
+    "support": null,
+    "lts": false,
+    "latest": "3.17.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.16",
+    "releaseDate": "2026-11-04",
+    "eol": "2026-12-16",
+    "support": null,
+    "lts": false,
+    "latest": "3.16.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.15",
+    "releaseDate": "2026-09-24",
+    "eol": "2026-11-06",
+    "support": null,
+    "lts": false,
+    "latest": "3.15.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.14",
+    "releaseDate": "2026-08-17",
+    "eol": "2026-09-30",
+    "support": null,
+    "lts": false,
+    "latest": "3.14.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.13",
+    "releaseDate": "2026-07-01",
+    "eol": "2027-07-31",
+    "support": null,
+    "lts": true,
+    "latest": "3.13.7",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.12",
+    "releaseDate": "2026-05-28",
+    "eol": "2026-07-09",
+    "support": null,
+    "lts": false,
+    "latest": "3.12.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.11",
+    "releaseDate": "2026-04-02",
+    "eol": "2026-05-14",
+    "support": null,
+    "lts": false,
+    "latest": "3.11.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.10",
+    "releaseDate": "2026-02-25",
+    "eol": "2026-04-08",
+    "support": null,
+    "lts": false,
+    "latest": "3.10.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.9",
+    "releaseDate": "2026-01-06",
+    "eol": "2026-02-17",
+    "support": null,
+    "lts": false,
+    "latest": "3.9.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.8",
+    "releaseDate": "2025-11-28",
+    "eol": "2026-01-09",
+    "support": null,
+    "lts": false,
+    "latest": "3.8.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.7",
+    "releaseDate": "2025-10-15",
+    "eol": "2025-11-26",
+    "support": null,
+    "lts": false,
+    "latest": "3.7.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.6",
+    "releaseDate": "2025-09-17",
+    "eol": "2025-11-02",
+    "support": null,
+    "lts": false,
+    "latest": "3.6.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.5",
+    "releaseDate": "2025-07-14",
+    "eol": "2026-07-31",
+    "support": null,
+    "lts": true,
+    "latest": "3.5.5",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.4",
+    "releaseDate": "2025-05-17",
+    "eol": "2025-06-28",
+    "support": null,
+    "lts": false,
+    "latest": "3.4.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.3",
+    "releaseDate": "2025-04-15",
+    "eol": "2025-05-27",
+    "support": null,
+    "lts": false,
+    "latest": "3.3.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.2",
+    "releaseDate": "2025-02-17",
+    "eol": "2025-03-31",
+    "support": null,
+    "lts": false,
+    "latest": "3.2.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.1",
+    "releaseDate": "2025-01-02",
+    "eol": "2025-02-13",
+    "support": null,
+    "lts": false,
+    "latest": "3.1.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.0",
+    "releaseDate": "2024-11-14",
+    "eol": "2024-12-26",
+    "support": null,
+    "lts": false,
+    "latest": "3.0.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.55",
+    "releaseDate": "2024-10-22",
+    "eol": "2024-12-03",
+    "support": null,
+    "lts": false,
+    "latest": "2.55.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.54",
+    "releaseDate": "2024-08-09",
+    "eol": "2024-09-20",
+    "support": null,
+    "lts": false,
+    "latest": "2.54.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.53",
+    "releaseDate": "2024-06-16",
+    "eol": "2025-07-31",
+    "support": null,
+    "lts": true,
+    "latest": "2.53.5",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.52",
+    "releaseDate": "2024-05-08",
+    "eol": "2024-06-19",
+    "support": null,
+    "lts": false,
+    "latest": "2.52.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.51",
+    "releaseDate": "2024-03-19",
+    "eol": "2024-04-30",
+    "support": null,
+    "lts": false,
+    "latest": "2.51.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.50",
+    "releaseDate": "2024-02-22",
+    "eol": "2024-04-04",
+    "support": null,
+    "lts": false,
+    "latest": "2.50.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.49",
+    "releaseDate": "2024-01-15",
+    "eol": "2024-02-26",
+    "support": null,
+    "lts": false,
+    "latest": "2.49.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.48",
+    "releaseDate": "2023-11-15",
+    "eol": "2023-12-28",
+    "support": null,
+    "lts": false,
+    "latest": "2.48.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.47",
+    "releaseDate": "2023-09-06",
+    "eol": "2023-10-18",
+    "support": null,
+    "lts": false,
+    "latest": "2.47.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.46",
+    "releaseDate": "2023-07-25",
+    "eol": "2023-09-05",
+    "support": null,
+    "lts": false,
+    "latest": "2.46.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.45",
+    "releaseDate": "2023-06-23",
+    "eol": "2024-07-31",
+    "support": null,
+    "lts": true,
+    "latest": "2.45.6",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.44",
+    "releaseDate": "2023-05-14",
+    "eol": "2023-08-06",
+    "support": null,
+    "lts": false,
+    "latest": "2.44.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.43",
+    "releaseDate": "2023-03-21",
+    "eol": "2023-05-02",
+    "support": null,
+    "lts": false,
+    "latest": "2.43.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.42",
+    "releaseDate": "2023-01-31",
+    "eol": "2023-03-14",
+    "support": null,
+    "lts": false,
+    "latest": "2.42.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.41",
+    "releaseDate": "2022-12-20",
+    "eol": "2023-01-31",
+    "support": null,
+    "lts": false,
+    "latest": "2.41.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.40",
+    "releaseDate": "2022-11-07",
+    "eol": "2022-12-19",
+    "support": null,
+    "lts": false,
+    "latest": "2.40.7",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.39",
+    "releaseDate": "2022-10-05",
+    "eol": "2022-11-16",
+    "support": null,
+    "lts": false,
+    "latest": "2.39.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.38",
+    "releaseDate": "2022-08-16",
+    "eol": "2022-09-27",
+    "support": null,
+    "lts": false,
+    "latest": "2.38.0",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.37",
+    "releaseDate": "2022-07-14",
+    "eol": "2023-07-31",
+    "support": null,
+    "lts": true,
+    "latest": "2.37.9",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.36",
+    "releaseDate": "2022-05-30",
+    "eol": "2022-07-11",
+    "support": null,
+    "lts": false,
+    "latest": "2.36.2",
+    "extendedSupport": null
+   }
+  ],
+  "python": [
+   {
+    "cycle": "3.15",
+    "releaseDate": "2026-10-09",
+    "eol": "2031-10-31",
+    "support": "2028-10-09",
+    "lts": false,
+    "latest": "3.15.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.14",
+    "releaseDate": "2025-10-07",
+    "eol": "2030-10-31",
+    "support": "2027-10-01",
+    "lts": false,
+    "latest": "3.14.11",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.13",
+    "releaseDate": "2024-10-07",
+    "eol": "2029-10-31",
+    "support": "2026-10-01",
+    "lts": false,
+    "latest": "3.13.18",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.12",
+    "releaseDate": "2023-10-02",
+    "eol": "2028-10-31",
+    "support": "2025-04-02",
+    "lts": false,
+    "latest": "3.12.16",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.11",
+    "releaseDate": "2022-10-24",
+    "eol": "2027-10-31",
+    "support": "2024-04-01",
+    "lts": false,
+    "latest": "3.11.18",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.10",
+    "releaseDate": "2021-10-04",
+    "eol": "2026-10-01",
+    "support": "2023-04-05",
+    "lts": false,
+    "latest": "3.10.22",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.9",
+    "releaseDate": "2020-10-05",
+    "eol": "2025-10-31",
+    "support": "2022-05-17",
+    "lts": false,
+    "latest": "3.9.25",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.8",
+    "releaseDate": "2019-10-14",
+    "eol": "2024-10-07",
+    "support": "2021-05-03",
+    "lts": false,
+    "latest": "3.8.20",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.7",
+    "releaseDate": "2018-06-27",
+    "eol": "2023-06-27",
+    "support": "2020-06-27",
+    "lts": false,
+    "latest": "3.7.17",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.6",
+    "releaseDate": "2016-12-23",
+    "eol": "2021-12-23",
+    "support": "2018-12-24",
+    "lts": false,
+    "latest": "3.6.15",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.5",
+    "releaseDate": "2015-09-13",
+    "eol": "2020-09-30",
+    "support": false,
+    "lts": false,
+    "latest": "3.5.10",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.4",
+    "releaseDate": "2014-03-16",
+    "eol": "2019-03-18",
+    "support": false,
+    "lts": false,
+    "latest": "3.4.10",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.3",
+    "releaseDate": "2012-09-29",
+    "eol": "2017-09-29",
+    "support": false,
+    "lts": false,
+    "latest": "3.3.7",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.2",
+    "releaseDate": "2011-02-20",
+    "eol": "2016-02-20",
+    "support": false,
+    "lts": false,
+    "latest": "3.2.6",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.7",
+    "releaseDate": "2010-07-03",
+    "eol": "2020-01-01",
+    "support": false,
+    "lts": false,
+    "latest": "2.7.18",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.1",
+    "releaseDate": "2009-06-27",
+    "eol": "2012-04-09",
+    "support": false,
+    "lts": false,
+    "latest": "3.1.5",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "3.0",
+    "releaseDate": "2008-12-03",
+    "eol": "2009-06-27",
+    "support": false,
+    "lts": false,
+    "latest": "3.0.1",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.6",
+    "releaseDate": "2008-10-01",
+    "eol": "2013-10-29",
+    "support": false,
+    "lts": false,
+    "latest": "2.6.9",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.5",
+    "releaseDate": "2006-09-19",
+    "eol": "2011-05-26",
+    "support": false,
+    "lts": false,
+    "latest": "2.5.6",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.4",
+    "releaseDate": "2004-11-30",
+    "eol": "2008-12-19",
+    "support": false,
+    "lts": false,
+    "latest": "2.4.6",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.3",
+    "releaseDate": "2003-07-29",
+    "eol": "2008-03-11",
+    "support": false,
+    "lts": false,
+    "latest": "2.3.7",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.2",
+    "releaseDate": "2001-12-21",
+    "eol": "2003-05-30",
+    "support": false,
+    "lts": false,
+    "latest": "2.2.3",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "2.1",
+    "releaseDate": "2001-04-17",
+    "eol": "2002-04-09",
+    "support": false,
+    "lts": false,
+    "latest": "2.1.3",
+    "extendedSupport": null
+   }
+  ],
+  "ubuntu": [
+   {
+    "cycle": "26.10",
+    "releaseDate": "2026-10-15",
+    "eol": "2027-07-15",
+    "support": "2027-07-15",
+    "lts": false,
+    "latest": "26.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "26.04",
+    "releaseDate": "2026-04-23",
+    "eol": "2031-05-29",
+    "support": "2031-05-29",
+    "lts": true,
+    "latest": "26.04.1",
+    "extendedSupport": "2036-04-23"
+   },
+   {
+    "cycle": "25.10",
+    "releaseDate": "2025-10-09",
+    "eol": "2026-07-09",
+    "support": "2026-07-09",
+    "lts": false,
+    "latest": "25.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "25.04",
+    "releaseDate": "2025-04-17",
+    "eol": "2026-01-15",
+    "support": "2026-01-15",
+    "lts": false,
+    "latest": "25.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "24.10",
+    "releaseDate": "2024-10-10",
+    "eol": "2025-07-10",
+    "support": "2025-07-10",
+    "lts": false,
+    "latest": "24.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "24.04",
+    "releaseDate": "2024-04-25",
+    "eol": "2029-05-31",
+    "support": "2029-05-31",
+    "lts": true,
+    "latest": "24.04.5",
+    "extendedSupport": "2034-04-25"
+   },
+   {
+    "cycle": "23.10",
+    "releaseDate": "2023-10-12",
+    "eol": "2024-07-12",
+    "support": "2024-07-12",
+    "lts": false,
+    "latest": "23.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "23.04",
+    "releaseDate": "2023-04-20",
+    "eol": "2024-01-20",
+    "support": "2024-01-20",
+    "lts": false,
+    "latest": "23.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "22.10",
+    "releaseDate": "2022-10-20",
+    "eol": "2023-07-20",
+    "support": "2023-07-20",
+    "lts": false,
+    "latest": "22.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "22.04",
+    "releaseDate": "2022-04-21",
+    "eol": "2027-06-01",
+    "support": "2024-09-30",
+    "lts": true,
+    "latest": "22.04.5",
+    "extendedSupport": "2032-04-21"
+   },
+   {
+    "cycle": "21.10",
+    "releaseDate": "2021-10-14",
+    "eol": "2022-07-14",
+    "support": "2022-07-14",
+    "lts": false,
+    "latest": "21.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "21.04",
+    "releaseDate": "2021-04-22",
+    "eol": "2022-01-20",
+    "support": "2022-01-20",
+    "lts": false,
+    "latest": "21.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "20.10",
+    "releaseDate": "2020-10-22",
+    "eol": "2021-07-22",
+    "support": "2021-07-22",
+    "lts": false,
+    "latest": "20.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "20.04",
+    "releaseDate": "2020-04-23",
+    "eol": "2025-05-31",
+    "support": "2022-10-01",
+    "lts": true,
+    "latest": "20.04.6",
+    "extendedSupport": "2030-04-23"
+   },
+   {
+    "cycle": "19.10",
+    "releaseDate": "2019-10-17",
+    "eol": "2020-07-06",
+    "support": "2020-07-06",
+    "lts": false,
+    "latest": "19.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "19.04",
+    "releaseDate": "2019-04-18",
+    "eol": "2020-01-23",
+    "support": "2020-01-23",
+    "lts": false,
+    "latest": "19.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "18.10",
+    "releaseDate": "2018-10-18",
+    "eol": "2019-07-18",
+    "support": "2019-07-18",
+    "lts": false,
+    "latest": "18.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "18.04",
+    "releaseDate": "2018-04-26",
+    "eol": "2023-05-31",
+    "support": "2023-05-31",
+    "lts": true,
+    "latest": "18.04.6",
+    "extendedSupport": "2028-04-26"
+   },
+   {
+    "cycle": "17.10",
+    "releaseDate": "2017-10-19",
+    "eol": "2018-07-19",
+    "support": "2018-07-19",
+    "lts": false,
+    "latest": "17.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "17.04",
+    "releaseDate": "2017-04-13",
+    "eol": "2018-01-13",
+    "support": "2018-01-13",
+    "lts": false,
+    "latest": "17.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "16.10",
+    "releaseDate": "2016-10-13",
+    "eol": "2017-07-20",
+    "support": "2017-07-20",
+    "lts": false,
+    "latest": "16.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "16.04",
+    "releaseDate": "2016-04-21",
+    "eol": "2021-04-02",
+    "support": "2021-04-02",
+    "lts": true,
+    "latest": "16.04.7",
+    "extendedSupport": "2026-04-02"
+   },
+   {
+    "cycle": "15.10",
+    "releaseDate": "2015-10-22",
+    "eol": "2016-07-28",
+    "support": "2016-07-28",
+    "lts": false,
+    "latest": "15.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "15.04",
+    "releaseDate": "2015-04-23",
+    "eol": "2016-02-04",
+    "support": "2016-02-04",
+    "lts": false,
+    "latest": "15.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "14.10",
+    "releaseDate": "2014-10-23",
+    "eol": "2015-07-23",
+    "support": "2015-07-23",
+    "lts": false,
+    "latest": "14.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "14.04",
+    "releaseDate": "2014-04-17",
+    "eol": "2019-04-02",
+    "support": "2019-04-02",
+    "lts": true,
+    "latest": "14.04.6",
+    "extendedSupport": "2024-04-02"
+   },
+   {
+    "cycle": "13.10",
+    "releaseDate": "2013-10-17",
+    "eol": "2014-07-17",
+    "support": "2014-07-17",
+    "lts": false,
+    "latest": "13.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "13.04",
+    "releaseDate": "2013-04-25",
+    "eol": "2014-01-27",
+    "support": "2014-01-27",
+    "lts": false,
+    "latest": "13.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "12.10",
+    "releaseDate": "2012-10-18",
+    "eol": "2014-05-16",
+    "support": "2014-05-16",
+    "lts": false,
+    "latest": "12.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "12.04",
+    "releaseDate": "2012-04-26",
+    "eol": "2017-04-28",
+    "support": "2017-04-28",
+    "lts": true,
+    "latest": "12.04.5",
+    "extendedSupport": "2019-04-26"
+   },
+   {
+    "cycle": "11.10",
+    "releaseDate": "2011-10-13",
+    "eol": "2013-05-09",
+    "support": "2013-05-09",
+    "lts": false,
+    "latest": "11.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "11.04",
+    "releaseDate": "2011-04-28",
+    "eol": "2012-10-28",
+    "support": "2012-10-28",
+    "lts": false,
+    "latest": "11.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "10.10",
+    "releaseDate": "2010-10-10",
+    "eol": "2012-04-10",
+    "support": "2012-04-10",
+    "lts": false,
+    "latest": "10.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "10.04",
+    "releaseDate": "2010-04-29",
+    "eol": "2013-05-09",
+    "support": "2013-05-09",
+    "lts": true,
+    "latest": "10.04.4",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "9.10",
+    "releaseDate": "2009-10-29",
+    "eol": "2011-04-30",
+    "support": "2011-04-30",
+    "lts": false,
+    "latest": "9.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "9.04",
+    "releaseDate": "2009-04-23",
+    "eol": "2010-10-23",
+    "support": "2010-10-23",
+    "lts": false,
+    "latest": "9.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "8.10",
+    "releaseDate": "2008-10-30",
+    "eol": "2010-04-30",
+    "support": "2010-04-30",
+    "lts": false,
+    "latest": "8.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "8.04",
+    "releaseDate": "2008-04-24",
+    "eol": "2013-05-09",
+    "support": "2013-05-09",
+    "lts": true,
+    "latest": "8.04.4",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "7.10",
+    "releaseDate": "2007-10-18",
+    "eol": "2009-04-18",
+    "support": "2009-04-18",
+    "lts": false,
+    "latest": "7.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "7.04",
+    "releaseDate": "2007-04-19",
+    "eol": "2008-10-19",
+    "support": "2008-10-19",
+    "lts": false,
+    "latest": "7.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "6.10",
+    "releaseDate": "2006-10-26",
+    "eol": "2008-04-26",
+    "support": "2006-10-26",
+    "lts": false,
+    "latest": "6.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "6.06",
+    "releaseDate": "2006-06-01",
+    "eol": "2011-06-01",
+    "support": "2011-06-01",
+    "lts": true,
+    "latest": "6.06.2",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "5.10",
+    "releaseDate": "2005-10-12",
+    "eol": "2007-04-13",
+    "support": "2007-04-13",
+    "lts": false,
+    "latest": "5.10",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "5.04",
+    "releaseDate": "2005-04-08",
+    "eol": "2006-10-31",
+    "support": "2006-10-31",
+    "lts": false,
+    "latest": "5.04",
+    "extendedSupport": false
+   },
+   {
+    "cycle": "4.10",
+    "releaseDate": "2004-10-26",
+    "eol": "2006-04-30",
+    "support": "2004-10-26",
+    "lts": false,
+    "latest": "4.10",
+    "extendedSupport": false
+   }
+  ],
+  "valkey": [
+   {
+    "cycle": "9.2",
+    "releaseDate": "2026-11-19",
+    "eol": "2031-11-19",
+    "support": "2029-11-19",
+    "lts": false,
+    "latest": "9.2.2",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.1",
+    "releaseDate": "2026-05-19",
+    "eol": "2031-05-19",
+    "support": "2029-05-19",
+    "lts": false,
+    "latest": "9.1.5",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "9.0",
+    "releaseDate": "2025-10-21",
+    "eol": "2028-10-21",
+    "support": "2028-10-21",
+    "lts": false,
+    "latest": "9.0.9",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "8.1",
+    "releaseDate": "2025-03-31",
+    "eol": "2030-03-31",
+    "support": "2028-03-31",
+    "lts": false,
+    "latest": "8.1.13",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "8.0",
+    "releaseDate": "2024-09-15",
+    "eol": "2027-09-15",
+    "support": "2027-09-15",
+    "lts": false,
+    "latest": "8.0.14",
+    "extendedSupport": null
+   },
+   {
+    "cycle": "7.2",
+    "releaseDate": "2024-04-16",
+    "eol": "2029-04-16",
+    "support": "2027-04-16",
+    "lts": false,
+    "latest": "7.2.17",
+    "extendedSupport": null
+   }
+  ]
+ }
+}

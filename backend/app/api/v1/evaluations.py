@@ -1,0 +1,474 @@
+"""Degerlendirme setleri ve calistirmalari (Bolum 12)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Query, Request
+from sqlalchemy import select
+
+from app.api.deps import (
+    Allow,
+    CurrentUser,
+    DbSession,
+    assert_dataset_version_in_project,
+    assert_same_project,
+    checkpoint_project_id,
+    client_ip,
+    get_project_for_user,
+    model_version_project_id,
+    resolve_project_scope,
+)
+from app.core.errors import ValidationError
+from app.models.evaluation import EvaluationSuite
+from app.models.model import FineTunedModel, ModelVersion
+from app.schemas.common import DeleteConfirmation, MessageResponse, Page
+from app.schemas.evaluation import (
+    EvaluationRunCreate,
+    EvaluationRunDetail,
+    EvaluationRunOut,
+    PredictionDiff,
+    SuiteCreate,
+    SuiteDeleteResult,
+    SuiteOut,
+    SuiteTrend,
+)
+from app.services import eval_history, registry
+from app.services import evaluation as service
+from app.services.audit import AuditAction, record_audit
+from app.services.metric_semantics import primary_metric
+from app.services.queue import QUEUE_GPU, enqueue
+
+router = APIRouter(tags=["evaluations"])
+
+
+@router.post(
+    "/evaluation-suites",
+    response_model=SuiteOut,
+    status_code=201,
+    summary="Degerlendirme seti olustur",
+    dependencies=[Allow("evaluation:run")],
+)
+async def create_suite(payload: SuiteCreate, session: DbSession, user: CurrentUser) -> SuiteOut:
+    await get_project_for_user(session, payload.project_id, user)
+    # Setin veri seti bu projenin olmali: aksi halde baska projenin metinleri
+    # tahmin dosyasina (ve rapora) girerdi (BUG-evalexp-25).
+    await assert_dataset_version_in_project(
+        session, user, project_id=payload.project_id, version_id=payload.dataset_version_id
+    )
+    suite = await service.create_suite(
+        session,
+        project_id=payload.project_id,
+        name=payload.name,
+        description=payload.description,
+        task_type=payload.task_type,
+        modality=payload.modality,
+        dataset_version_id=payload.dataset_version_id,
+        metric_config=payload.metric_config,
+        is_gold=payload.is_gold,
+        user_id=user.id,
+    )
+    return SuiteOut.model_validate(suite)
+
+
+@router.get(
+    "/evaluation-suites",
+    response_model=list[SuiteOut],
+    summary="Setleri listele",
+    dependencies=[Allow("project:read")],
+)
+async def list_suites(
+    session: DbSession,
+    user: CurrentUser,
+    project_id: uuid.UUID = Query(),
+    # Setler her yeni veri seti versiyonu ve gorev icin birikir; liste
+    # sinirsizdi (BUG-perf-2). Varsayilan, arayuzun tek seferde gosterdigi
+    # sayidan buyuktur; yanit bicimi (dizi) degismez.
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> list[SuiteOut]:
+    await get_project_for_user(session, project_id, user)
+    rows = (
+        await session.execute(
+            select(EvaluationSuite)
+            .where(EvaluationSuite.project_id == project_id)
+            .order_by(EvaluationSuite.created_at.desc(), EvaluationSuite.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).scalars()
+    suites = list(rows)
+    counts = await service.suite_run_counts(session, [s.id for s in suites])
+    return [
+        SuiteOut.model_validate(s).model_copy(update={"run_count": counts.get(s.id, 0)})
+        for s in suites
+    ]
+
+
+@router.post(
+    "/evaluation-suites/{suite_id}/delete",
+    response_model=SuiteDeleteResult,
+    summary="Degerlendirme setini sil (kosulari ve sonuclariyla)",
+    dependencies=[Allow("evaluation:delete", archived_ok=True)],
+)
+async def delete_suite(
+    suite_id: uuid.UUID,
+    payload: DeleteConfirmation,
+    request: Request,
+    session: DbSession,
+    admin: CurrentUser,
+) -> SuiteDeleteResult:
+    """Onay icin setin adi birebir yazilir. Gold set ve calisan
+    degerlendirmesi olan set silinmez; setin veri seti silinmez."""
+    suite = await service.get_suite(session, suite_id)
+    await get_project_for_user(session, suite.project_id, admin)
+    if payload.confirm_name != suite.name:
+        raise ValidationError(
+            "Onay icin setin adini birebir yazmalisiniz.",
+            code="confirmation_mismatch",
+            detail={"expected": suite.name},
+        )
+    snapshot = {
+        "name": suite.name,
+        "project_id": str(suite.project_id),
+        "dataset_version_id": str(suite.dataset_version_id),
+        "task_type": suite.task_type,
+    }
+    result = await service.delete_suite(session, suite)
+    await record_audit(
+        session,
+        action=AuditAction.EVALUATION_SUITE_DELETE,
+        user_id=admin.id,
+        actor_email=admin.email,
+        object_type="evaluation_suite",
+        object_id=suite_id,
+        project_id=uuid.UUID(snapshot["project_id"]),
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        detail={**snapshot, **result, "reason": payload.reason},
+    )
+    return SuiteDeleteResult(message="Degerlendirme seti silindi.", **result)
+
+
+@router.post(
+    "/evaluation-suites/{suite_id}/gold",
+    response_model=SuiteOut,
+    summary="Gold set olarak isaretle / kaldir",
+    dependencies=[Allow("evaluation:run")],
+)
+async def set_gold(
+    suite_id: uuid.UUID,
+    session: DbSession,
+    user: CurrentUser,
+    is_gold: bool = Query(default=True),
+) -> SuiteOut:
+    suite = await service.get_suite(session, suite_id)
+    await get_project_for_user(session, suite.project_id, user)
+    updated = await registry.set_gold_suite(session, suite, is_gold=is_gold)
+    return SuiteOut.model_validate(updated)
+
+
+@router.post(
+    "/evaluation-runs",
+    response_model=EvaluationRunOut,
+    status_code=201,
+    summary="Degerlendirme baslat",
+    dependencies=[Allow("evaluation:run")],
+)
+async def create_run(
+    payload: EvaluationRunCreate,
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+) -> EvaluationRunOut:
+    # Kosu basina `config` kabul ediliyor ve SESSIZCE atiliyordu:
+    # kullanici "max_samples: 5" gonderip tum seti olculmus sanabilirdi.
+    # Olcumun tanimi SETTEDIR (suite_version parmak izi onu kapsar); kosu
+    # basina degisiklik ayni parmak izli iki sonucu karsilastirilamaz
+    # yapardi. Bu yuzden kullanilmaz ve REDDEDILIR.
+    if payload.config:
+        raise ValidationError(
+            "Kosu basina yapilandirma desteklenmiyor; gonderilen alanlar kullanilmazdi "
+            f"({', '.join(sorted(payload.config))}). Olcum ayarlarini degerlendirme "
+            "setinin metric_config alaninda yapin (yeni bir set olusturun).",
+            code="run_config_not_supported",
+            detail={"fields": sorted(payload.config)},
+        )
+    if payload.inference_session_id is not None and (
+        payload.model_version_id is not None or payload.checkpoint_id is not None
+    ):
+        raise ValidationError(
+            "Oturum hedefiyle birlikte model versiyonu ya da checkpoint verilemez.",
+            code="target_ambiguous",
+        )
+    suite = await service.get_suite(session, payload.suite_id)
+    await get_project_for_user(session, suite.project_id, user)
+    await _assert_target_in_project(session, user, payload, suite.project_id)
+    # Ag cikisi kapaliyken taban model onbellekte yoksa is kuyruga girmez.
+    from app.services import egress_gate
+
+    if payload.model_version_id is not None:
+        base = await egress_gate.base_model_of_version(session, payload.model_version_id)
+    elif payload.checkpoint_id is not None:
+        base = await egress_gate.base_model_of_checkpoint(session, payload.checkpoint_id)
+    else:
+        # Oturum hedefinde model zaten oturumda yuklu; indirilecek agirlik yok.
+        base = (None, None)
+    await egress_gate.assert_models_available_offline([base], purpose="evaluation")
+    run = await service.create_evaluation_run(
+        session,
+        suite=suite,
+        model_version_id=payload.model_version_id,
+        checkpoint_id=payload.checkpoint_id,
+        baseline_kind=payload.baseline,
+        user_id=user.id,
+        inference_session_id=payload.inference_session_id,
+        judge_session_id=payload.judge_session_id,
+    )
+    await record_audit(
+        session,
+        action=AuditAction.EVALUATION_CREATE,
+        user_id=user.id,
+        actor_email=user.email,
+        object_type="evaluation_run",
+        object_id=run.id,
+        project_id=suite.project_id,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        detail={
+            "suite": suite.name,
+            "baseline": payload.baseline,
+            "inference_session_id": (
+                str(payload.inference_session_id) if payload.inference_session_id else None
+            ),
+            "judge_session_id": (
+                str(payload.judge_session_id) if payload.judge_session_id else None
+            ),
+        },
+    )
+    await session.commit()
+    await enqueue("run_evaluation", str(run.id), queue=QUEUE_GPU)
+    return EvaluationRunOut.model_validate(run)
+
+
+async def _assert_target_in_project(
+    session: DbSession, user: Any, payload: EvaluationRunCreate, project_id: uuid.UUID
+) -> None:
+    """Degerlendirilen versiyon/checkpoint setin projesinde olmali.
+
+    Yetki yalnizca SETIN projesi uzerinden denetleniyordu; erisiminiz olan
+    bir setle baska bir projenin versiyonunu degerlendirip sonucunu
+    okuyabilirdiniz. Erisilemeyen projenin kaynagi 403 (BUG-evalexp-7),
+    erisilebilen ama farkli projenin kaynagi 422 doner.
+    """
+    if payload.model_version_id is not None:
+        await assert_same_project(
+            session,
+            user,
+            project_id=project_id,
+            ref_project_id=await model_version_project_id(session, payload.model_version_id),
+            code="target_project_mismatch",
+            message="Model versiyonu ile degerlendirme seti ayni projede olmali.",
+        )
+    if payload.checkpoint_id is not None:
+        await assert_same_project(
+            session,
+            user,
+            project_id=project_id,
+            ref_project_id=await checkpoint_project_id(session, payload.checkpoint_id),
+            code="target_project_mismatch",
+            message="Checkpoint ile degerlendirme seti ayni projede olmali.",
+        )
+
+
+def _headline(
+    results: dict[str, Any] | None, suite: EvaluationSuite | None
+) -> dict[str, Any] | None:
+    """Baslik metrigi: terfi kapisi ve trend ile ayni oncelik.
+
+    Once setin `primary_metric`'i, yoksa gorev tipinin dogal metrigi
+    (`metric_semantics`). Liste ile karar ekrani ayni sayiyi gostermeli.
+    """
+    if not results:
+        return None
+    config = (suite.metric_config_json or {}) if suite is not None else {}
+    preferred = config.get("primary_metric")
+    return primary_metric(
+        results,
+        template_key=suite.task_type if suite is not None else None,
+        preferred=str(preferred) if preferred else None,
+    )
+
+
+async def _version_names(session: DbSession, version_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """Versiyon kimligi -> "model vN"; tek sorgu (liste icin)."""
+    if not version_ids:
+        return {}
+    rows = await session.execute(
+        select(ModelVersion.id, ModelVersion.version_no, FineTunedModel.name)
+        .join(FineTunedModel, FineTunedModel.id == ModelVersion.fine_tuned_model_id)
+        .where(ModelVersion.id.in_(version_ids))
+    )
+    return {row[0]: f"{row[2]} v{row[1]}" for row in rows}
+
+
+@router.get(
+    "/evaluation-runs",
+    response_model=Page[EvaluationRunOut],
+    summary="Degerlendirme listesi",
+    dependencies=[Allow("project:read")],
+)
+async def list_runs(
+    session: DbSession,
+    user: CurrentUser,
+    project_id: uuid.UUID | None = Query(default=None),
+    suite_id: uuid.UUID | None = Query(default=None),
+    model_version_id: uuid.UUID | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> Page[EvaluationRunOut]:
+    scope = await resolve_project_scope(session, user, project_id)
+    rows, total = await service.list_runs(
+        session,
+        project_id=project_id,
+        suite_id=suite_id,
+        model_version_id=model_version_id,
+        limit=limit,
+        offset=offset,
+        project_ids=scope,
+    )
+    suite_ids = {r.suite_id for r in rows}
+    suites = (
+        {
+            s.id: s
+            for s in (
+                await session.execute(
+                    select(EvaluationSuite).where(EvaluationSuite.id.in_(suite_ids))
+                )
+            ).scalars()
+        }
+        if suite_ids
+        else {}
+    )
+    names = await _version_names(
+        session, {r.model_version_id for r in rows if r.model_version_id is not None}
+    )
+    items: list[EvaluationRunOut] = []
+    for row in rows:
+        item = EvaluationRunOut.model_validate(row)
+        if row.model_version_id is not None:
+            item.model_name = names.get(row.model_version_id)
+        elif row.inference_session_id is not None or row.target_json:
+            item.model_name = service.session_target_label(row)
+        item.headline_metric = _headline(row.results_json, suites.get(row.suite_id))
+        items.append(item)
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post(
+    "/evaluation-runs/{eval_run_id}/cancel",
+    response_model=MessageResponse,
+    summary="Degerlendirmeyi iptal et",
+    dependencies=[Allow("evaluation:run", archived_ok=True)],
+)
+async def cancel_run(
+    eval_run_id: uuid.UUID, request: Request, session: DbSession, user: CurrentUser
+) -> MessageResponse:
+    run = await service.get_run(session, eval_run_id)
+    await get_project_for_user(session, run.project_id, user)
+    running = service.request_cancel(run)
+    await session.flush()
+    await record_audit(
+        session,
+        action=AuditAction.EVALUATION_CANCEL,
+        user_id=user.id,
+        actor_email=user.email,
+        object_type="evaluation_run",
+        object_id=run.id,
+        project_id=run.project_id,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        detail={"was_running": running},
+    )
+    return MessageResponse(
+        message=(
+            "Iptal istegi alindi; calisan konteyner durduruluyor ve yarim tahminler silinecek."
+            if running
+            else "Kuyruktaki degerlendirme iptal edildi."
+        )
+    )
+
+
+@router.get(
+    "/evaluation-runs/{eval_run_id}",
+    response_model=EvaluationRunDetail,
+    summary="Degerlendirme raporu",
+    dependencies=[Allow("project:read")],
+)
+async def get_run(
+    eval_run_id: uuid.UUID, session: DbSession, user: CurrentUser
+) -> EvaluationRunDetail:
+    run = await service.get_run(session, eval_run_id)
+    await get_project_for_user(session, run.project_id, user)
+    suite = await service.get_suite(session, run.suite_id)
+    detail = EvaluationRunDetail.model_validate(run)
+    detail.suite_name = suite.name
+    detail.has_baseline = bool((run.baseline_comparison_json or {}).get("available"))
+    if run.model_version_id:
+        detail.model_name = await service.model_name_for_version(session, run.model_version_id)
+    else:
+        detail.model_name = service.session_target_label(run)
+    detail.headline_metric = _headline(run.results_json, suite)
+    return detail
+
+
+@router.get(
+    "/evaluation-suites/{suite_id}/trend",
+    response_model=SuiteTrend,
+    summary="Suite'in versiyonlar boyunca trendi",
+    dependencies=[Allow("project:read")],
+)
+async def suite_trend(
+    suite_id: uuid.UUID,
+    session: DbSession,
+    user: CurrentUser,
+    metric: str | None = Query(default=None, description="Bos birakilirsa birincil metrik"),
+    limit: int = Query(default=50, ge=2, le=200),
+) -> SuiteTrend:
+    """Tek bir sonuc bir egri degildir.
+
+    Iki degerlendirme karsilastirilabiliyordu ama "bu suite son on
+    versiyonda nasil gitti" sorusu yanitsizdi; regresyon ancak sirayla
+    bakilinca gorulur.
+    """
+    suite = await service.get_suite(session, suite_id)
+    await get_project_for_user(session, suite.project_id, user)
+    trend = await eval_history.suite_trend(session, suite_id=suite_id, metric=metric, limit=limit)
+    return SuiteTrend.model_validate(trend)
+
+
+@router.get(
+    "/evaluation-runs/{eval_run_id}/diff",
+    response_model=PredictionDiff,
+    summary="Iki degerlendirmenin ornek bazinda farki",
+    dependencies=[Allow("project:read")],
+)
+async def prediction_diff(
+    eval_run_id: uuid.UUID,
+    session: DbSession,
+    user: CurrentUser,
+    against: uuid.UUID = Query(description="Taban alinacak degerlendirme"),
+    top_n: int = Query(default=50, ge=1, le=200),
+) -> PredictionDiff:
+    """Hangi ORNEKLER kotulesti.
+
+    Toplam puanin dusmesi neyin bozuldugunu soylemez; ortalama ayni
+    kalirken yarisinin duzelip yarisinin bozulmasi da mumkundur.
+    """
+    run = await service.get_run(session, eval_run_id)
+    await get_project_for_user(session, run.project_id, user)
+    diff = await eval_history.prediction_diff(
+        session, base_run_id=against, candidate_run_id=eval_run_id, top_n=top_n
+    )
+    return PredictionDiff.model_validate(diff)

@@ -1,0 +1,68 @@
+name: Security scan
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/requirements*.txt'
+      - 'training/requirements*.txt'
+      - 'frontend/package-lock.json'
+      - 'scripts/eol_data.json'
+      - '.github/workflows/security.yml'
+
+# Read-only token: no job writes to the repository.
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # A known vulnerability FAILS the step. An accepted one is allowed only
+      # below, with its reason (docs/security.md, dependency security scan).
+      #
+      # transformers 5.17, datasets 5.1 and sentence-transformers 5.7 closed the
+      # earlier accept list (2026-10-08). The only exception is datasets 4.8.5 in
+      # the Unsloth image (PYSEC-2026-3716): Unsloth 2026.10 requires datasets<5.
+      # Exploiting it needs a malicious dataset repository; training containers
+      # are isolated (no outbound network, no privileges, not root) and the
+      # platform serves datasets from its own store. The Unsloth image is
+      # optional (make build-training-unsloth).
+      - name: pip-audit
+        run: |
+          pip install pip-audit
+          # API: the dependency tree is resolved (no torch).
+          pip-audit -r backend/requirements.txt --strict
+          pip-audit -r backend/requirements-extra.txt --strict
+          # Training images: the pinned versions are checked directly so torch is not
+          # downloaded (the vision list is left out because torchvision is unpinned).
+          for f in train tabular audio preference embedding unsloth; do
+            pip-audit -r "training/requirements-$f.txt" --no-deps --disable-pip
+          done
+          pip-audit -r training/requirements-unsloth-deps.txt --no-deps --disable-pip \
+            --ignore-vuln PYSEC-2026-3716
+
+      # The EOL data in the repository (scripts/eol_data.json) is refreshed and
+      # checked, so a newly announced end of life is caught without a push. Fails offline.
+      - name: End of life (endoflife.date, fresh data)
+        run: python3 scripts/check_eol.py --refresh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # High and above FAILS, development tools (vitest, tailwind, compilers)
+      # included: they never reach the browser but they run in builds and CI.
+      - name: npm audit
+        working-directory: frontend
+        run: npm audit --audit-level=high

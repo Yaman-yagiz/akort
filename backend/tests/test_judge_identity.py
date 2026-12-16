@@ -1,0 +1,151 @@
+"""Yargicin KIMLIGI puanlarla birlikte tasinmali.
+
+`judge.json` konteyner tarafindan nesne deposuna yaziliyordu ve HICBIR
+YER geri okumuyordu. Sonuc: arayuzde bir puan gorunuyor, onu neyin
+urettigi bilinmiyordu.
+
+Parmak izi tam da bunun icin var: model, rubrik, olcek veya istem
+degistiyse puanlar oncekilerle KARSILASTIRILAMAZ. Gosterilmeyen bir
+parmak izi, hic hesaplanmamis parmak izine yakindir.
+"""
+
+from __future__ import annotations
+
+import inspect
+import json
+import uuid
+from typing import Any
+
+import pytest
+from app.core.config import settings
+from app.services import evaluation as service
+from app.services import storage
+
+from .conftest import requires_docker
+
+pytestmark = [pytest.mark.integration, requires_docker]
+
+
+PAYLOAD: dict[str, Any] = {
+    "model_ref": "Qwen/Qwen2.5-0.5B-Instruct",
+    "fingerprint": "a1b2c3d4e5f60718",
+    "scale": [1, 5],
+    "criteria": ["aciklik", "dogruluk"],
+    "scored_count": 13,
+    "parse_failure_rate": 0.5357,
+    "reference_probe_count": 4,
+    "reference_mean": 3.75,
+}
+
+
+async def _write(eval_run_id: uuid.UUID, payload: Any) -> None:
+    await storage.put_bytes(
+        settings.s3_bucket_artifacts,
+        service.judge_metadata_key(eval_run_id),
+        json.dumps(payload).encode(),
+        content_type="application/json",
+    )
+
+
+async def test_the_identity_is_read_back() -> None:
+    run_id = uuid.uuid4()
+    await _write(run_id, PAYLOAD)
+    identity = await service.load_judge_metadata(run_id)
+    assert identity is not None
+    assert identity["fingerprint"] == "a1b2c3d4e5f60718"
+    assert identity["model_ref"] == "Qwen/Qwen2.5-0.5B-Instruct"
+    assert identity["criteria"] == ["aciklik", "dogruluk"]
+
+
+async def test_only_identity_fields_are_taken() -> None:
+    """Puanlar backend'de tahminlerden YENIDEN hesaplanir.
+
+    Konteynerin saydigi `scored_count` ve `parse_failure_rate` buradan
+    GECMEZ; aksi halde iki ayri hesap birbirini sessizce ezerdi ve
+    hangisinin gecerli oldugu belirsiz kalirdi.
+    """
+    run_id = uuid.uuid4()
+    await _write(run_id, PAYLOAD)
+    identity = await service.load_judge_metadata(run_id)
+    assert identity is not None
+    assert "scored_count" not in identity
+    assert "parse_failure_rate" not in identity
+
+
+async def test_a_missing_file_is_not_an_error() -> None:
+    """Yargic kapaliyken dosya hic olusmaz; bu bir hata degildir."""
+    assert await service.load_judge_metadata(uuid.uuid4()) is None
+
+
+async def test_an_unreadable_file_does_not_break_scoring() -> None:
+    """Bozuk metadata yuzunden TUM degerlendirme raporu kaybolmamali."""
+    run_id = uuid.uuid4()
+    await storage.put_bytes(
+        settings.s3_bucket_artifacts,
+        service.judge_metadata_key(run_id),
+        b"{ bozuk json",
+        content_type="application/json",
+    )
+    assert await service.load_judge_metadata(run_id) is None
+
+
+async def test_the_identity_never_overwrites_the_scores() -> None:
+    """Kimlik puanlarin YANINA konur, YERINE degil."""
+    source = inspect.getsource(service.score_evaluation_run)
+    assert '{**results["judge"], **judge_identity}' in source
+    # Birlestirme yalnizca `judge` bloku VARSA yapilir: yargic
+    # kapaliyken bos bir blok uretmek, kullanilmamis bir olcumu
+    # kullanilmis gibi gosterirdi.
+    assert 'isinstance(results.get("judge"), dict)' in source
+
+
+def test_both_container_outputs_have_the_same_fallback() -> None:
+    """`predictions.jsonl` ve `judge.json` ayni yedegi alir.
+
+    Kardes dosyalardan yalnizca birine yedek koymak, bu projede
+    defalarca gorulen sapmanin tam kendisi olurdu.
+    """
+    from app.workers import evaluation_runner
+
+    # Konteyner basladiktan sonraki adimlar gozetim altinda `_run_launched`'dadir.
+    source = inspect.getsource(evaluation_runner._run_launched)
+    assert "predictions.jsonl" in source
+    assert "judge.json" in source
+    assert "judge_metadata_key" in source
+
+
+def test_the_container_is_told_where_to_write_it() -> None:
+    """Iki taraf ayni yolu BAGIMSIZ hesaplamamali.
+
+    Konteyner yolu `predictions_key.replace(...)` ile turetiyordu;
+    backend ise `judge_metadata_key()` ile. Bugun ayni sonucu
+    veriyorlardi ama biri degisince digeri sessizce ayrisirdi - bu
+    projede defalarca gorulen hata sinifi.
+    """
+    from pathlib import Path
+
+    from app.workers import evaluation_runner
+
+    spec_source = inspect.getsource(evaluation_runner._build_spec)
+    assert '"judge_metadata_key": service.judge_metadata_key(' in spec_source
+
+    evaluator = (
+        Path(__file__).resolve().parents[2] / "training" / "evaluation" / "evaluate.py"
+    ).read_text(encoding="utf-8")
+    # Bosluga duyarli dize aramak bicimlendiriciye baglanirdi; AST ile
+    # cagrinin KENDISINE bakilir.
+    import ast
+
+    tree = ast.parse(evaluator)
+    keys = {
+        ast.literal_eval(node.args[0])
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and getattr(node.func.value, "id", "") == "spec"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    }
+    assert "judge_metadata_key" in keys, "konteyner anahtari platformdan OKUMUYOR"

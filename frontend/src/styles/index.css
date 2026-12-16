@@ -1,0 +1,279 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-canvas: hsl(var(--canvas));
+
+  --color-surface: hsl(var(--surface));
+  --color-surface-raised: hsl(var(--surface-raised));
+  --color-surface-sunken: hsl(var(--surface-sunken));
+
+  --color-line: hsl(var(--line));
+  --color-line-strong: hsl(var(--line-strong));
+
+  --color-ink: hsl(var(--ink));
+  --color-ink-muted: hsl(var(--ink-muted));
+  --color-ink-faint: hsl(var(--ink-faint));
+
+  --color-signal: hsl(var(--signal));
+  --color-signal-soft: hsl(var(--signal-soft));
+  --color-signal-ink: hsl(var(--signal-ink));
+
+  --color-data: hsl(var(--data));
+  --color-ok: hsl(var(--ok));
+  --color-warn: hsl(var(--warn));
+  --color-danger: hsl(var(--danger));
+  --color-danger-ink: hsl(var(--danger-ink));
+  --color-info: hsl(var(--info));
+
+  --font-sans: Inter var, Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+  --font-mono: JetBrains Mono, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-2xs--letter-spacing: 0.02em;
+
+  --radius-card: 0.625rem;
+  --radius-panel: 0.5rem;
+
+  --shadow-panel: 0 1px 2px hsl(var(--shadow) / 0.28), 0 8px 24px -12px hsl(var(--shadow) / 0.4);
+  --shadow-pop: 0 12px 40px -12px hsl(var(--shadow) / 0.6);
+
+  --background-image-grid:
+    linear-gradient(to right, hsl(var(--line) / 0.4) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--line) / 0.4) 1px, transparent 1px);
+
+  --background-size-grid: 32px 32px;
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-pulse-soft: pulse-soft 1.8s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.4s infinite;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(2px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pulse-soft {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+  @keyframes shimmer {
+    100% {
+      transform: translateX(100%);
+    }
+  }
+}
+
+/*
+ * Tailwind 3 varsayilanlari (v4'te degisti). Kenarlik rengi v4'te
+ * `currentcolor`; placeholder metnin kendi renginin yarisi; dugmeler varsayilan
+ * imlecle gelir. Arayuz v3 ile birebir gorunsun ve davransin diye eski
+ * degerler korunur. Kaldirmak icin kenarligi renksiz birakan her ogeye acik
+ * bir `border-*` rengi verilmelidir.
+ */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-gray-400);
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@utility panel {
+  @apply rounded-card border border-line bg-surface shadow-panel;
+}
+
+@utility panel-header {
+  @apply flex items-center justify-between gap-3 border-b border-line px-4 py-3;
+}
+
+@utility metric-value {
+  @apply font-mono text-2xl font-medium tabular-nums tracking-tight;
+}
+
+@utility label-caps {
+  @apply text-2xs font-medium uppercase tracking-[0.12em] text-ink-faint;
+}
+
+@utility skeleton {
+  @apply relative overflow-hidden rounded-sm bg-surface-raised;
+
+  &::after {
+    content: '';
+    @apply absolute inset-0 -translate-x-full animate-shimmer bg-linear-to-r from-transparent via-white/5 to-transparent;
+  }
+}
+
+@utility rule {
+  /* Ince ayrac cizgisi - "olcum aleti" gorsel dilinin temel ogesi */
+  @apply h-px w-full bg-line;
+}
+
+/*
+ * Renk sistemi CSS degiskenleriyle tanimlidir (Bolum 14.1).
+ * Koyu tema varsayilan; acik tema `html.light` ile secilir.
+ *
+ * Gorsel dil: "teknik olcum aleti" - grafit yuzeyler, 1px cizgiler,
+ * bakir renginde tek bir sinyal rengi, olcum degerleri icin mono tipografi.
+ */
+@layer base {
+  :root,
+  html.dark {
+    --canvas: 226 20% 6%;
+    --surface: 225 17% 9%;
+    --surface-raised: 224 15% 12%;
+    --surface-sunken: 228 22% 5%;
+    --line: 224 12% 19%;
+    --line-strong: 222 12% 28%;
+    --ink: 220 18% 93%;
+    --ink-muted: 220 9% 62%;
+    /* AA (4.5:1) her yuzeyde (en zoru surface-raised: 4.67). Eskiden %44'tu: 3.27-3.79,
+       kenar cubugu basliklari ve ikincil etiketler AA'nin altindaydi. */
+    --ink-faint: 220 8% 54%;
+    --signal: 26 92% 56%;
+    --signal-soft: 26 60% 18%;
+    --signal-ink: 24 30% 8%;
+    --data: 173 62% 46%;
+    --ok: 152 55% 44%;
+    --warn: 41 94% 56%;
+    /* Metin olarak her yuzeyde AA (en az 4.6); dolgu uzerinde koyu yazi (danger-ink,
+       5.13). Eskiden %57: metin 4.09-4.41, dolgudaki beyaz yazi 4.14 idi. */
+    --danger: 356 70% 61%;
+    --danger-ink: 356 40% 8%;
+    --info: 212 72% 58%;
+    --shadow: 228 40% 2%;
+    /* Seri kimligi (kategorik). Durum renkleri (ok/warn/danger) seri
+       kimligi olarak KULLANILMAZ: bir seri "hata" gibi okunmamali.
+       Palet dogrulandi: CVD dE >= 8.4, normal gorus dE >= 19.3. */
+    /* Sirali rampa (buyukluk): tek ton. Uclar yuzeye >= 2:1. */
+    --seq-low: 213 72% 39%;
+    --seq-high: 213 80% 79%;
+    --series-1: 213 77% 56%;
+    --series-2: 17 70% 50%;
+    --series-3: 159 73% 36%;
+    --series-4: 40 100% 39%;
+    --series-5: 338 61% 58%;
+    --series-6: 120 100% 26%;
+    --series-7: 247 69% 72%;
+    --series-8: 0 72% 65%;
+  }
+
+  html.light {
+    --canvas: 210 20% 97%;
+    --surface: 0 0% 100%;
+    --surface-raised: 210 22% 99%;
+    --surface-sunken: 210 18% 94%;
+    --line: 214 18% 87%;
+    --line-strong: 214 16% 74%;
+    --ink: 222 30% 14%;
+    --ink-muted: 220 10% 40%;
+    /* AA (4.5:1) her yuzeyde (en zoru surface-sunken: 4.55). Eskiden %55'ti: 3.07-3.52. */
+    --ink-faint: 220 9% 44%;
+    /* Durum ve sinyal tonlari metin olarak her yuzeyde AA (4.6+), uzerlerinde beyaz
+       yazi 5.3+. Eskiden sinyal 3.47 (baglantilar, birincil dugme 3.98), data 3.92,
+       ok 4.2, warn 3.15 (DEMO rozeti) idi. */
+    --signal: 24 86% 37%;
+    --signal-soft: 28 85% 94%;
+    --signal-ink: 0 0% 100%;
+    --data: 176 62% 29%;
+    --ok: 152 48% 32%;
+    --warn: 36 85% 32%;
+    --danger: 356 62% 46%;
+    --danger-ink: 0 0% 100%;
+    --info: 212 70% 44%;
+    --shadow: 220 30% 60%;
+    /* Seri kimligi (kategorik). Durum renkleri (ok/warn/danger) seri
+       kimligi olarak KULLANILMAZ: bir seri "hata" gibi okunmamali.
+       Palet dogrulandi: CVD dE >= 8.4, normal gorus dE >= 19.3. */
+    /* Sirali rampa (buyukluk): tek ton. Uclar yuzeye >= 2:1. */
+    --seq-low: 213 77% 73%;
+    --seq-high: 214 72% 34%;
+    --series-1: 213 68% 50%;
+    --series-2: 17 82% 56%;
+    --series-3: 159 73% 40%;
+    --series-4: 41 100% 46%;
+    --series-5: 337 70% 70%;
+    --series-6: 120 100% 26%;
+    --series-7: 249 48% 44%;
+    --series-8: 0 73% 59%;
+  }
+
+  * {
+    @apply border-line;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-canvas text-ink antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'ss01';
+  }
+
+  /* Yogun veri ekranlarinda okunabilirlik onceliklidir. */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: hsl(var(--signal) / 0.3);
+  }
+
+  /* Erisilebilirlik: klavye odagi her zaman gorunur (Bolum 8 - Faz 8). */
+  :focus-visible {
+    @apply outline-hidden ring-2 ring-signal ring-offset-2 ring-offset-canvas;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: hsl(var(--surface-sunken));
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--line-strong));
+    border-radius: 6px;
+    border: 2px solid hsl(var(--surface-sunken));
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--ink-faint));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "SSH icin parola kimlik dogrulamasini kapatip yalnizca acik anahtar kullanmak, kaba kuvvet denemelerini etkisiz kilar.", "label": 1.0}
+{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "fail2ban, belirli sayida basarisiz denemeden sonra kaynak adresi gecici olarak engelleyerek deneme hizini dusurur.", "label": 0.6}
+{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "TLS sertifikasi yenileme adimlari ve otomatik yenileme yapilandirmasi.", "label": 0.0}
+{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "PostgreSQL baglanti havuzu boyutunu ayarlama rehberi.", "label": 0.0}
+{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "Konteyner image boyutunu kucultmek icin cok asamali derleme.", "label": 0.0}
+{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Web sunucusu kullanicisinin yazma yetkisiyle olusturdugu betik dosyalari, yukleme dizinlerinde duzenli olarak taranmalidir.", "label": 1.0}
+{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Web sunucusu surecinden turemis kabuk surecleri, web kabugu calistirildiginin guclu gostergesidir.", "label": 0.6}
+{"query": "web kabugu (web shell) nasil tespit edilir", "document": "DNS kayit tiplerinin ozeti ve TTL secimi.", "label": 0.0}
+{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Yedekleme saklama suresinin maliyet analizi.", "label": 0.0}
+{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Kubernetes yatay olceklendirme metrigi secimi.", "label": 0.0}
+{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "Kisa surede tek bir dis hedefe giden buyuk hacimli cikis trafigi, veri sizintisinin klasik gostergesidir; aktarimi yapan surec belirlenmelidir.", "label": 1.0}
+{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "Ag akis kayitlarinda hedef adresin itibari ve baglantinin suresi, yedekleme trafigi ile sizintiyi ayirt etmeye yarar.", "label": 0.6}
+{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "SMTP kuyruk boyutu izleme esikleri.", "label": 0.0}
+{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "Disk G/C gecikmesini olcmek icin kullanilan araclar.", "label": 0.0}
+{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "Sertifika saydamligi (CT) loglarinin okunmasi.", "label": 0.0}
+{"query": "log4j zafiyeti azaltma adimlari", "document": "Log4j 2.x surumlerinde JNDI aramasini devre disi birakmak, yama uygulanana kadar istismari onler.", "label": 1.0}
+{"query": "log4j zafiyeti azaltma adimlari", "document": "Etkilenen surumu 2.17.1 veya uzerine yukseltmek kalici cozumdur; gecici azaltmalar tum saldiri yollarini kapatmaz.", "label": 0.6}
+{"query": "log4j zafiyeti azaltma adimlari", "document": "Redis kalicilik secenekleri arasindaki farklar.", "label": 0.0}
+{"query": "log4j zafiyeti azaltma adimlari", "document": "Git alt modullerinin surum sabitleme yontemleri.", "label": 0.0}
+{"query": "log4j zafiyeti azaltma adimlari", "document": "Prometheus kayit kurallari yazma rehberi.", "label": 0.0}
+{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "Fidye yazilimi tespitinde ilk adim yayilmayi durdurmaktir: etkilenen sistemleri agdan izole edin, kapatmayin; bellekteki anahtarlar kurtarma icin degerli olabilir.", "label": 1.0}
+{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "Yedeklerin bozulmadigini dogrulamadan geri yukleme baslatmayin; cogu fidye yazilimi once yedekleri hedefler.", "label": 0.6}
+{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "CI derleme suresini kisaltmak icin onbellek stratejileri.", "label": 0.0}
+{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "REST ve GraphQL arasindaki performans karsilastirmasi.", "label": 0.0}
+{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "Mobil uygulama magaza yayin surecinin adimlari.", "label": 0.0}
+{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "E-posta basliklarindaki Received zinciri, mesajin gercek kaynagini gosterir; goruntulenen gonderen adresi kolayca taklit edilebilir.", "label": 1.0}
+{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Baglantilari tiklamadan once URL'yi yalitilmis bir ortamda cozun; kisaltilmis adresler hedefi gizler.", "label": 0.6}
+{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Veritabani indeks secimi ve sorgu plani okuma.", "label": 0.0}
+{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Tasarim sisteminde renk kontrasti erisilebilirlik esikleri.", "label": 0.0}
+{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Nesne depolamada cok parcali yukleme sinirlari.", "label": 0.0}
+{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Konteynerleri kok olmayan kullaniciyla ve salt okunur kok dosya sistemiyle calistirmak, kacis zafiyetlerinin etkisini belirgin azaltir.", "label": 1.0}
+{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Docker soketinin konteynere baglanmasi, konteyneri ele geciren saldirgana host uzerinde tam yetki verir.", "label": 0.6}
+{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Kubernetes ingress yonlendirme kurallari yazimi.", "label": 0.0}
+{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Node.js bellek sizintisi profil cikarma araclari.", "label": 0.0}
+{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Terraform durum dosyasi kilitleme secenekleri.", "label": 0.0}
+{"query": "dns tunelleme tespiti", "document": "DNS tunellemede sorgu adlari olagandisi uzun olur ve ayni alan adina yuksek frekansli TXT sorgulari gonderilir.", "label": 1.0}
+{"query": "dns tunelleme tespiti", "document": "Tek bir istemciden gelen benzersiz alt alan adi sayisindaki ani artis, veri cikarma amacli tunellemenin guclu gostergesidir.", "label": 0.6}
+{"query": "dns tunelleme tespiti", "document": "SMTP DKIM anahtar dondurme periyodu.", "label": 0.0}
+{"query": "dns tunelleme tespiti", "document": "Grafana pano degiskenleri ve sablon kullanimi.", "label": 0.0}
+{"query": "dns tunelleme tespiti", "document": "Python paket surum sabitleme stratejileri.", "label": 0.0}
+{"query": "ayricalik yukseltme belirtileri linux", "document": "SUID bitli beklenmeyen ikili dosyalar ve yazilabilir sistem dizinleri, yerel yetki yukseltmenin en sik kullanilan yollaridir.", "label": 1.0}
+{"query": "ayricalik yukseltme belirtileri linux", "document": "sudoers dosyasindaki NOPASSWD girdileri ve calistirilabilir wildcard kurallari duzenli olarak denetlenmelidir.", "label": 0.6}
+{"query": "ayricalik yukseltme belirtileri linux", "document": "Nginx gzip sikistirma seviyesi secimi.", "label": 0.0}
+{"query": "ayricalik yukseltme belirtileri linux", "document": "Redis anahtar sona erme politikalari.", "label": 0.0}
+{"query": "ayricalik yukseltme belirtileri linux", "document": "Git rebase ve merge arasindaki farklar.", "label": 0.0}
+{"query": "guvenlik olay kaydi saklama suresi", "document": "Olay mudahalesinde kullanilacak loglarin saklama suresi, tipik tespit gecikmesinden uzun olmalidir; aksi halde olay fark edildiginde kanit silinmis olur.", "label": 1.0}
+{"query": "guvenlik olay kaydi saklama suresi", "document": "Saklama suresi yasal yukumluluk ve depolama maliyeti arasinda bir dengedir; kritik kaynaklarda daha uzun tutulmalidir.", "label": 0.6}
+{"query": "guvenlik olay kaydi saklama suresi", "document": "Frontend durum yonetimi kutuphaneleri karsilastirmasi.", "label": 0.0}
+{"query": "guvenlik olay kaydi saklama suresi", "document": "PostgreSQL vacuum ayarlarinin etkisi.", "label": 0.0}
+{"query": "guvenlik olay kaydi saklama suresi", "document": "Docker image katman sayisinin indirme suresine etkisi.", "label": 0.0}
+{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "Yama yokken savunma, saldiri yuzeyini daraltmaya ve tespiti guclendirmeye kayar: etkilenen bileseni devre disi birakin veya erisimi kisitlayin.", "label": 1.0}
+{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "Sifirinci gun bildirimlerinde once varlik envanterinden etkilenen sistemleri cikarin; hangi sistemlerin etkilendigini bilmeden onceliklendirme yapilamaz.", "label": 0.6}
+{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "Websocket baglanti havuzu boyutlandirma.", "label": 0.0}
+{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "CSS grid ve flexbox secim olcutleri.", "label": 0.0}
+{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "S3 cok bolgeli cogaltma gecikmesi.", "label": 0.0}
+{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Yanal hareket, kimlik dogrulama loglari ile ag akis kayitlarinin iliskilendirilmesiyle gorunur hale gelir; tek basina hicbiri yeterli degildir.", "label": 1.0}
+{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Windows ortaminda 4624 ve 4648 olaylari, servis hesaplarinin beklenmeyen makinelerde oturum acmasini ortaya cikarir.", "label": 0.6}
+{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Elasticsearch parca sayisi belirleme rehberi.", "label": 0.0}
+{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Go modul surum secimi ve minimal surum secimi.", "label": 0.0}
+{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Tailwind ozellestirme ve tema degiskenleri.", "label": 0.0}
+{"query": "tedarik zinciri saldirisi risk azaltma", "document": "Bagimlilik surumlerini hash ile sabitlemek ve imza dogrulamak, bozulmus bir paketin sessizce girmesini onler.", "label": 1.0}
+{"query": "tedarik zinciri saldirisi risk azaltma", "document": "Yazilim malzeme listesi (SBOM) uretmek, bir zafiyet duyuruldugunda etkilenip etkilenmediginizi dakikalar icinde yanitlamanizi saglar.", "label": 0.6}
+{"query": "tedarik zinciri saldirisi risk azaltma", "document": "Veri ambarinda yildiz sema tasarimi.", "label": 0.0}
+{"query": "tedarik zinciri saldirisi risk azaltma", "document": "Mobil itme bildirimi teslim orani olcumu.", "label": 0.0}
+{"query": "tedarik zinciri saldirisi risk azaltma", "document": "GPU bellek bant genisligi kiyaslama araclari.", "label": 0.0}
+{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.", "label": 1.0}
+{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "Oturum kaydi ve komut denetimi, ayricalikli erisimi geri izlenebilir kilar ve ic tehdit incelemesini mumkun kilar.", "label": 0.6}
+{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "Sunucusuz fonksiyon soguk baslama suresi olcumu.", "label": 0.0}
+{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "CDN onbellek gecersiz kilma stratejileri.", "label": 0.0}
+{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "Protobuf ve JSON serilestirme boyut karsilastirmasi.", "label": 0.0}
+{"query": "ayricalikli hesap izleme politikasi", "document": "Ayricalikli hesaplarin kullanimi, calisma saatleri ve kaynak adres bazinda ayri bir kuralla izlenmelidir.", "label": 1.0}
+{"query": "ayricalikli hesap izleme politikasi", "document": "Servis hesaplarinin etkilesimli oturum acmasi beklenmez; bu durum tek basina inceleme gerektirir.", "label": 0.6}
+{"query": "ayricalikli hesap izleme politikasi", "document": "Front-end paket boyutunu kucultme teknikleri.", "label": 0.0}
+{"query": "ayricalikli hesap izleme politikasi", "document": "S3 yasam dongusu kurallarinin maliyet etkisi.", "label": 0.0}
+{"query": "ayricalikli hesap izleme politikasi", "document": "Zaman serisi veritabani secimi karsilastirmasi.", "label": 0.0}
+{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "Konteynerleri kok olmayan kullaniciyla ve salt okunur kok dosya sistemiyle calistirmak, kacis zafiyetlerinin etkisini belirgin azaltir.", "label": 0.0}
+{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Fidye yazilimi tespitinde ilk adim yayilmayi durdurmaktir: etkilenen sistemleri agdan izole edin, kapatmayin; bellekteki anahtarlar kurtarma icin degerli olabilir.", "label": 0.0}
+{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "E-posta basliklarindaki Received zinciri, mesajin gercek kaynagini gosterir; goruntulenen gonderen adresi kolayca taklit edilebilir.", "label": 0.0}
+{"query": "log4j zafiyeti azaltma adimlari", "document": "Konteynerleri kok olmayan kullaniciyla ve salt okunur kok dosya sistemiyle calistirmak, kacis zafiyetlerinin etkisini belirgin azaltir.", "label": 0.0}
+{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.", "label": 0.0}
+{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Log4j 2.x surumlerinde JNDI aramasini devre disi birakmak, yama uygulanana kadar istismari onler.", "label": 0.0}
+{"query": "konteyner kacis zafiyetleri ve korunma", "document": "DNS tunellemede sorgu adlari olagandisi uzun olur ve ayni alan adina yuksek frekansli TXT sorgulari gonderilir.", "label": 0.0}
+{"query": "dns tunelleme tespiti", "document": "SUID bitli beklenmeyen ikili dosyalar ve yazilabilir sistem dizinleri, yerel yetki yukseltmenin en sik kullanilan yollaridir.", "label": 0.0}
+{"query": "ayricalik yukseltme belirtileri linux", "document": "Log4j 2.x surumlerinde JNDI aramasini devre disi birakmak, yama uygulanana kadar istismari onler.", "label": 0.0}
+{"query": "guvenlik olay kaydi saklama suresi", "document": "SSH icin parola kimlik dogrulamasini kapatip yalnizca acik anahtar kullanmak, kaba kuvvet denemelerini etkisiz kilar.", "label": 0.0}
+{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.", "label": 0.0}
+{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Yama yokken savunma, saldiri yuzeyini daraltmaya ve tespiti guclendirmeye kayar: etkilenen bileseni devre disi birakin veya erisimi kisitlayin.", "label": 0.0}
+{"query": "tedarik zinciri saldirisi risk azaltma", "document": "SSH icin parola kimlik dogrulamasini kapatip yalnizca acik anahtar kullanmak, kaba kuvvet denemelerini etkisiz kilar.", "label": 0.0}
+{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "SUID bitli beklenmeyen ikili dosyalar ve yazilabilir sistem dizinleri, yerel yetki yukseltmenin en sik kullanilan yollaridir.", "label": 0.0}
+{"query": "ayricalikli hesap izleme politikasi", "document": "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.", "label": 0.0}

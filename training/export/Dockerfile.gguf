@@ -1,0 +1,62 @@
+# akort/export-gguf:1 - llama.cpp ile GGUF donusumu ve quantization
+#
+# Bu dosya `.gitignore`daki `*.gguf` kalibina takildigi icin depoya hic
+# girmemisti; `make build-export` temiz bir klonda "Dockerfile.gguf yok"
+# ile duser, GGUF ve Ollama hedefleri allowlist'te olup imaji olmadan
+# kaliyordu. (`.gitignore` artik bu dosyayi acikca haric tutar.)
+#
+# Egitim tabanindan turetilir: her iki mimaride (x86_64, aarch64/DGX Spark)
+# ayni tabanla derlenir; `llama-quantize` CPU uzerinde, hedef mimaride
+# derlenir (GGML_NATIVE=OFF: derleyen makinenin CPU'suna ozgu komut
+# kullanilmaz).
+ARG BASE_IMAGE=akort/training-base:1
+FROM ${BASE_IMAGE}
+
+USER root
+# Surum sabittir: donusturucu ile quantize ikilisi ayni commit'ten gelmeli.
+# Cikarim motoru (training/inference/Dockerfile.llamacpp) ayni surumu kullanir:
+# burada uretilen GGUF orada acilir. b4453 (2025-01) Qwen3 ve Gemma 3'u
+# tanimiyordu; katalogdaki Qwen3/Gemma 3 modellerinin GGUF export'u dusuyordu.
+# b13263 ve sonrasi BILGE'nin on-tokenizer'ini (`bilge`) tanir.
+ARG LLAMA_CPP_REF=b13355
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake git \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git clone --depth 1 --branch ${LLAMA_CPP_REF} \
+        https://github.com/ggml-org/llama.cpp /opt/llama.cpp \
+    && cmake -S /opt/llama.cpp -B /opt/llama.cpp/build -DLLAMA_CURL=OFF -DGGML_NATIVE=OFF \
+    && cmake --build /opt/llama.cpp/build \
+        --target llama-quantize llama-imatrix llama-perplexity llama-simple -j"$(nproc)" \
+    && git config --system --add safe.directory /opt/llama.cpp
+# (safe.directory: `trainer` kullanicisi root sahipli depoda commit'i
+# okuyabilsin; artifact'e yazilan llama.cpp surumu "unknown" kalmasin.)
+# llama-simple: uretilen GGUF'un AYNI llama.cpp ile yuklenip yanit urettigi
+# bu imajla denetlenir (kabul kriteri; host'ta llama.cpp gerekmez).
+# llama-imatrix: dusuk bitli quantization icin onem matrisi (IQ1/IQ2 onsuz
+# uretilemez). llama-perplexity: her quantization'in BF16'ya gore sapmasi (KLD).
+
+# Donusturucunun gereksinim dosyasi KURULMAZ (BUG-DEPLOY-13): o dosya
+# `--extra-index-url .../whl/cpu`, `torch~=2.2.1` ve `protobuf<5` ister ve
+# tabandaki CUDA'li torch'u sessizce CPU surumuyle degistirirdi. Donusturucu
+# torch/transformers/sentencepiece/numpy'yi tabandan kullanir; eksik olan
+# yalnizca llama.cpp'nin kendi `gguf` paketidir. Tabanin kisit dosyasi
+# (PIP_CONSTRAINT) torch ailesini ayrica korur.
+RUN python3 -m pip install --no-cache-dir /opt/llama.cpp/gguf-py
+
+ENV LLAMA_CPP_DIR=/opt/llama.cpp \
+    LLAMA_QUANTIZE=/opt/llama.cpp/build/bin/llama-quantize \
+    LLAMA_IMATRIX=/opt/llama.cpp/build/bin/llama-imatrix \
+    LLAMA_PERPLEXITY=/opt/llama.cpp/build/bin/llama-perplexity \
+    LLAMA_SIMPLE=/opt/llama.cpp/build/bin/llama-simple
+
+COPY training/export /app/export
+RUN cp /app/export/export.py /app/export.py
+RUN chown -R trainer:trainer /app/export
+USER trainer
+
+# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+ARG GIT_REVISION=unknown
+LABEL org.opencontainers.image.revision="${GIT_REVISION}"
+
+CMD ["python", "-u", "/app/export.py"]

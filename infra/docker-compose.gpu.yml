@@ -1,0 +1,43 @@
+# NVIDIA runtime override (Linux + nvidia-container-toolkit).
+# Kullanim:
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.gpu.yml up -d
+#   (make up-gpu ya da ./run.sh --gpu)
+# DGX Spark icin ek olarak: -f infra/docker-compose.spark.yml (make up-spark)
+#
+# Onkosul (Arch; ayrinti docs/hardware/nvidia-linux.tr.md):
+#   sudo pacman -S nvidia-open nvidia-utils nvidia-container-toolkit docker docker-compose
+#   (Pascal ve alti kartlar icin AUR: nvidia-580xx-dkms)
+#   sudo nvidia-ctk runtime configure --runtime=docker
+#   sudo systemctl restart docker
+#   docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+#
+# Docker soketi: worker'lar uid 1000 ile calisir ve soketin grubuna
+# (DOCKER_GID) eklenir; `make env` ve ./run.sh Linux'ta degeri bulur.
+
+services:
+  worker-gpu:
+    environment:
+      COMPUTE_PROVIDER: local-docker
+      NVIDIA_VISIBLE_DEVICES: all
+      # utility: NVML (telemetri, dugum bilgisi). Egitim konteynerleri GPU'yu
+      # kendi device request'leriyle alir.
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # Export (adapter, GGUF, HF Hub, paket) ve RAG indeksleme `cpu` kuyrugunda
+  # kosar ve konteyner BASLATIR. Eskiden burada saglayici ayarlanmiyordu:
+  # .env'de COMPUTE_PROVIDER=mock kaldiysa GPU modunda bile bu isler gercek
+  # konteyner yerine mock saglayiciya (kayitli olay oynatma) gidiyordu.
+  worker-cpu:
+    environment:
+      COMPUTE_PROVIDER: local-docker
+
+  api:
+    environment:
+      COMPUTE_PROVIDER: local-docker

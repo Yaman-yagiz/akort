@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+# Alt sureclerin kapsama verisi; pytest-cov kosu sonunda birlestirir.
+.coverage.*
+htmlcov/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Env & secrets
+.env
+.env.local
+*.pem
+
+# Data & artifacts
+/data/
+/volumes/
+# make scan-images ciktisi (imajlarin SBOM'u; her taramada yeniden uretilir).
+/sbom/
+*.gguf
+# Kalip export Dockerfile'ini da yakaliyordu; dosya depoya hic girmemisti.
+!training/export/Dockerfile.gguf
+*.safetensors
+*.bin
+
+# OS
+.DS_Store
+.ruff_cache/
+
+# tsc -b artiklari (typecheck build modunda kosar)
+*.tsbuildinfo
+
+# Yedekler kullanici verisi icerir (veritabani dokumu); depoya girmez.
+backups/
+# Gecis betiginin .env yedekleri (sir icerir)
+.env.bak-*
+# Uc kapsama olcumu (make api-coverage)
+/.api-hits*.json
+# Claude Code ajan calisma kopyalari (git worktree); izlenmezse imaj revizyonu
+# "-dirty" etiketlenir (scripts/git_revision.sh).
+/.claude/worktrees/

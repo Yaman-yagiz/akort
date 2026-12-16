@@ -1,0 +1,498 @@
+"""`allow_egress=false` ag duzeyinde uygulanir (BUG-DEPLOY-17).
+
+Eskiden `allow_egress` yalnizca bir konteyner etiketiydi. Simdi:
+
+- local-docker: is `internal: true` bir agda kosar (compose `isolated`);
+  ag yoksa ya da internal degilse is baslatilmaz. HF cevrimdisi kip.
+- local-process: ag duzeyinde yalitim yapilamaz; HF cevrimdisi kip ve
+  on-ucus uyarisi.
+- On-ucus, ag cikisi kapaliyken paylasilan onbellekte olmayan modeli is
+  kuyruga girmeden soyler.
+
+Gercek Docker testi, compose'un tanimladigi agin gercekten `Internal=True`
+oldugunu ve o agdaki konteynerin disari cikamadigini dogrular.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from app.compute import egress, local_docker
+from app.core.config import settings
+
+from .conftest import _has_docker, requires_docker
+from .test_local_docker_paths import FakeDocker, _provider, _spec
+
+REPO = Path(__file__).resolve().parents[2]
+COMPOSE = REPO / "infra" / "docker-compose.yml"
+
+
+def _compose() -> dict[str, Any]:
+    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def bind_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    monkeypatch.setattr(settings, "host_workspace_root", str(tmp_path))
+    monkeypatch.setattr(settings, "training_workspace_volume", "")
+    monkeypatch.setattr(settings, "training_hf_cache_volume", "")
+    monkeypatch.setattr(settings, "training_min_mem_available_mb", 0)
+    monkeypatch.setattr(settings, "training_network", "akort_egress")
+    monkeypatch.setattr(settings, "training_isolated_network", "akort_isolated")
+    return tmp_path
+
+
+# --- compose ---------------------------------------------------------------
+
+
+def test_compose_declares_an_internal_network_with_only_what_jobs_need() -> None:
+    config = _compose()
+    isolated = config["networks"]["isolated"]
+    assert isolated["internal"] is True
+    assert isolated["name"] == settings.model_fields["training_isolated_network"].default
+    env = config["x-backend-env"]
+    assert env["TRAINING_ISOLATED_NETWORK"] == isolated["name"]
+    # Workerlar ayari compose'dan alir; .env'deki deger compose'a gecmeli.
+    assert env["ALLOW_TRAINING_EGRESS"].startswith("${ALLOW_TRAINING_EGRESS")
+    assert env["S3_CREDENTIAL_MODE"] == "${S3_CREDENTIAL_MODE:-scoped}"
+
+    attached = {
+        name
+        for name, service in config["services"].items()
+        if "isolated" in (service.get("networks") or [])
+    }
+    # MinIO (veri), MLflow (metrik; istege bagli `mlflow` profili), API (olay
+    # bildirimi) ve cikarim oturumuna istemci olarak ulasan worker'lar. Postgres,
+    # Redis ve arayuz bu agda OLMAMALI. Worker'lar hicbir port dinlemez (asagidaki
+    # test): is konteyneri onlara baglanamaz, Docker soketi agdan erisilemez.
+    assert attached == {"minio", "mlflow", "api", "worker-gpu", "worker-cpu"}
+    assert config["services"]["mlflow"]["profiles"] == ["mlflow"]
+
+
+def test_env_example_documents_the_new_settings() -> None:
+    example = (REPO / ".env.example").read_text(encoding="utf-8")
+    for line in (
+        "TRAINING_ISOLATED_NETWORK=akort_isolated",
+        "ALLOW_TRAINING_EGRESS=true",
+        "S3_CREDENTIAL_MODE=scoped",
+        "SCOPED_CREDENTIALS_TTL_HOURS=72",
+    ):
+        assert f"\n{line}\n" in example, line
+
+
+# --- local-docker: ag secimi (sahte istemci) ---------------------------------
+
+
+async def test_a_job_without_egress_runs_on_the_isolated_network(
+    bind_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = _spec(bind_workspace / "run", allow_egress=False)
+    client = FakeDocker(images={spec.image_ref})
+    await _provider(monkeypatch, client).launch(spec)
+
+    (created,) = client.created
+    assert created["network"] == "akort_isolated"
+    assert created["labels"]["akort.egress"] == "deny"
+    env = created["environment"]
+    assert env["HF_HUB_OFFLINE"] == "1"
+    assert env["TRANSFORMERS_OFFLINE"] == "1"
+
+
+async def test_a_job_with_egress_runs_on_the_egress_network(
+    bind_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = _spec(bind_workspace / "run", allow_egress=True)
+    # Yalitilmis ag hic yok: egress acik is ona bakmamali.
+    client = FakeDocker(
+        images={spec.image_ref}, networks={"akort_internal": False, "akort_egress": False}
+    )
+    await _provider(monkeypatch, client).launch(spec)
+
+    (created,) = client.created
+    assert created["network"] == "akort_egress"
+    assert created["labels"]["akort.egress"] == "allow"
+    assert not set(egress.OFFLINE_ENV) & set(created["environment"])
+
+
+@pytest.mark.parametrize("service", ["postgres", "redis"])
+async def test_an_egress_job_never_joins_the_database_or_queue_network(
+    bind_workspace: Path, monkeypatch: pytest.MonkeyPatch, service: str
+) -> None:
+    """Eski TRAINING_NETWORK=akort_internal: ag cikisi acik is Postgres'e ve
+    Redis'e (kuyruk) ulasabiliyordu. Is BASLATILMAZ."""
+    monkeypatch.setattr(settings, "training_network", "akort_internal")
+    spec = _spec(bind_workspace / "run", allow_egress=True)
+    client = FakeDocker(
+        images={spec.image_ref},
+        attached={"akort_internal": {service, "minio"}},
+    )
+    with pytest.raises(egress.IsolatedNetworkError, match=service):
+        await _provider(monkeypatch, client).launch(spec)
+    assert client.created == []
+
+
+async def test_an_egress_job_without_its_network_is_not_started(
+    bind_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = _spec(bind_workspace / "run", allow_egress=True)
+    client = FakeDocker(images={spec.image_ref}, networks={"akort_isolated": True})
+    with pytest.raises(egress.IsolatedNetworkError, match="TRAINING_NETWORK"):
+        await _provider(monkeypatch, client).launch(spec)
+    assert client.created == []
+
+
+def test_compose_keeps_the_database_and_queue_off_the_egress_network() -> None:
+    config = _compose()
+    assert config["networks"]["egress"]["name"] == settings.model_fields["training_network"].default
+    assert config["networks"]["egress"].get("internal") is not True  # model indirme
+    assert config["x-backend-env"]["TRAINING_NETWORK"] == config["networks"]["egress"]["name"]
+    attached = {
+        name
+        for name, service in config["services"].items()
+        if "egress" in (service.get("networks") or [])
+    }
+    assert attached == {"minio", "mlflow", "api", "worker-gpu", "worker-cpu"}
+
+
+def test_workers_on_job_networks_listen_on_nothing() -> None:
+    """Worker'lar is aglarinda yalnizca istemcidir: port yayinlamaz, acmaz.
+
+    Bir is konteyneri (trust_remote_code, pickle agirlik) worker'a ulasabilseydi
+    Docker soketine giden bir yol olurdu.
+    """
+    config = _compose()
+    for name in ("worker-gpu", "worker-cpu"):
+        service = config["services"][name]
+        assert not service.get("ports"), name
+        assert not service.get("expose"), name
+        assert service["command"][0] == "arq", name
+
+
+async def test_the_caller_cannot_switch_offline_mode_back_on(
+    bind_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = _spec(bind_workspace / "run", allow_egress=False)
+    spec.env = {"HF_HUB_OFFLINE": "0", "TRANSFORMERS_OFFLINE": "0"}
+    client = FakeDocker(images={spec.image_ref})
+    await _provider(monkeypatch, client).launch(spec)
+    env = client.created[0]["environment"]
+    assert env["HF_HUB_OFFLINE"] == env["TRANSFORMERS_OFFLINE"] == "1"
+
+
+@pytest.mark.parametrize(
+    ("networks", "match"),
+    [
+        ({"akort_internal": False}, "yalitilmis ag yok"),
+        ({"akort_internal": False, "akort_isolated": False}, "internal DEGIL"),
+    ],
+)
+async def test_without_a_real_internal_network_the_job_is_not_started(
+    bind_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    networks: dict[str, bool],
+    match: str,
+) -> None:
+    """Ag yoksa ya da internal degilse is internete acik agda KOSMAZ."""
+    spec = _spec(bind_workspace / "run", allow_egress=False)
+    client = FakeDocker(images={spec.image_ref}, networks=networks)
+    with pytest.raises(egress.IsolatedNetworkError, match=match):
+        await _provider(monkeypatch, client).launch(spec)
+    assert client.created == []
+
+
+async def test_the_network_is_checked_before_waiting_for_memory(
+    bind_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dakikalarca bellek bekleyip sonra agdan dusmek anlamsiz olurdu."""
+
+    async def never(**_: Any) -> None:  # pragma: no cover
+        raise AssertionError("ag hatasi bellek kapisindan once gelmeli")
+
+    monkeypatch.setattr(local_docker, "wait_for_memory_headroom", never)
+    spec = _spec(bind_workspace / "run", allow_egress=False)
+    client = FakeDocker(images={spec.image_ref}, networks={})
+    with pytest.raises(egress.IsolatedNetworkError):
+        await _provider(monkeypatch, client).launch(spec)
+
+
+# --- local-process ---------------------------------------------------------------
+
+
+async def _process_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, allow_egress: bool
+) -> dict[str, str]:
+    from app.compute import local_process
+
+    from .test_local_process import make_spec
+
+    monkeypatch.setattr(settings, "host_workspace_root", str(tmp_path))
+    captured: dict[str, str] = {}
+
+    async def fake_exec(*args: object, **kwargs: object) -> object:
+        captured.update(kwargs.get("env") or {})  # type: ignore[arg-type]
+        return type("P", (), {"pid": 4343})()
+
+    monkeypatch.setattr("app.compute.local_process._in_container", lambda: False)
+    monkeypatch.setattr("asyncio.create_subprocess_exec", fake_exec)
+    spec = make_spec("llm-sft-lora", "python -u /app/train.py")
+    spec.workspace_path = str(tmp_path / "run")
+    spec.allow_egress = allow_egress
+    await local_process.LocalProcessProvider().launch(spec)
+    return captured
+
+
+async def test_local_process_goes_offline_without_egress(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    env = await _process_env(monkeypatch, tmp_path, allow_egress=False)
+    assert env["HF_HUB_OFFLINE"] == "1"
+    assert env["TRANSFORMERS_OFFLINE"] == "1"
+    assert env["AWS_SESSION_TOKEN"], "host sureci de gecici kimlik alir"
+
+
+async def test_local_process_with_egress_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    env = await _process_env(monkeypatch, tmp_path, allow_egress=True)
+    assert not set(egress.OFFLINE_ENV) & set(env)
+
+
+# --- runner'lar ayari uygular ------------------------------------------------------
+
+
+def test_training_snapshot_follows_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.models.training import TrainingJob
+    from app.workers import runner
+
+    job = TrainingJob(
+        project_id=uuid.uuid4(),
+        name="x",
+        template_key="llm-sft-lora",
+        config_json={},
+        is_mock=False,
+    )
+    monkeypatch.setattr(settings, "allow_training_egress", False)
+    assert runner._snapshot(job)["allow_egress"] is False
+    monkeypatch.setattr(settings, "allow_training_egress", True)
+    assert runner._snapshot(job)["allow_egress"] is True
+
+
+def test_every_job_runner_uses_the_setting_not_a_constant() -> None:
+    """Degerlendirme, export ve RAG da ayari uygular; HF Hub yayini haric."""
+    import inspect
+
+    from app.workers import evaluation_runner, export_runner, rag_runner
+
+    for module in (evaluation_runner, export_runner, rag_runner):
+        source = inspect.getsource(module)
+        assert "allow_egress=True" not in source, module.__name__
+        assert "settings.allow_training_egress" in source, module.__name__
+    assert "target == ExportTarget.HF_HUB" in inspect.getsource(export_runner.run_export_job)
+
+
+# --- on-ucus ---------------------------------------------------------------------
+
+
+def _cache_with(tmp_path: Path, repo_id: str | None) -> Path:
+    home = tmp_path / "hf"
+    (home / "hub").mkdir(parents=True)
+    if repo_id:
+        snapshot = egress.hf_cache_model_dir(home, repo_id) / "snapshots" / "abc123"
+        snapshot.mkdir(parents=True)
+        (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    return home
+
+
+def _findings(**overrides: Any) -> list[egress.EgressFinding]:
+    arguments: dict[str, Any] = {
+        "provider": "local-docker",
+        "allow_egress": False,
+        "hf_home": "/yok",
+        "shared_cache": "akort_hf-cache",
+        "model_ref": "Qwen/Qwen2.5-0.5B-Instruct",
+    }
+    arguments.update(overrides)
+    return egress.preflight_findings(**arguments)
+
+
+def test_preflight_is_silent_when_egress_is_allowed() -> None:
+    assert _findings(allow_egress=True) == []
+    assert _findings(provider="local-process", allow_egress=True) == []
+    assert _findings(provider="mock") == []
+
+
+def test_preflight_says_early_that_an_uncached_model_cannot_be_fetched(tmp_path: Path) -> None:
+    home = _cache_with(tmp_path, "baska/model")
+    (finding,) = _findings(hf_home=str(home))
+    assert finding.code == "egress_model_not_cached"
+    assert finding.severity == "error"
+    assert "Qwen/Qwen2.5-0.5B-Instruct" in finding.message
+    assert "onbelleginde yok" in finding.message
+
+
+def test_preflight_passes_a_cached_model(tmp_path: Path) -> None:
+    home = _cache_with(tmp_path, "Qwen/Qwen2.5-0.5B-Instruct")
+    assert _findings(hf_home=str(home)) == []
+    # Yerel yoldaki model indirilmez; model istemeyen sablon da sorulmaz.
+    assert _findings(local_path="/models/qwen") == []
+    assert _findings(model_ref=None) == []
+
+
+def test_preflight_warns_when_the_cache_cannot_be_seen() -> None:
+    (finding,) = _findings(hf_home="/bu/surecte/yok")
+    assert finding.code == "egress_model_cache_unknown"
+    assert finding.severity == "warning"
+
+
+def test_preflight_errors_without_a_shared_cache(tmp_path: Path) -> None:
+    (finding,) = _findings(hf_home=str(_cache_with(tmp_path, None)), shared_cache="")
+    assert finding.code == "egress_model_cache_missing"
+    assert finding.severity == "error"
+
+
+def test_local_process_preflight_says_isolation_is_not_enforced() -> None:
+    (finding,) = _findings(provider="local-process", model_ref=None)
+    assert finding.code == "egress_not_enforced"
+    assert finding.severity == "warning"
+    assert finding.message.startswith(
+        "Bu saglayicida ag kisitlamasi ag duzeyinde uygulanamaz; yalnizca Hugging Face "
+        "cevrimdisi kipine alindi."
+    )
+
+
+@pytest.mark.integration
+@requires_docker
+async def test_training_preflight_carries_the_egress_warning(
+    client: Any,
+    researcher_headers: dict[str, str],
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Arayuz metni sunucu mesajiyla gelir (i18n anahtari: egress_not_enforced)."""
+    monkeypatch.setattr(settings, "allow_training_egress", False)
+    monkeypatch.setattr(settings, "compute_provider", "local-process")
+    response = await client.post(
+        "/api/v1/training/preflight",
+        json={
+            "project_id": str(seeded["project_id"]),
+            "template_key": "llm-sft-lora",
+            "config": {},
+            "base_model_id": str(seeded["base_model_id"]),
+        },
+        headers=researcher_headers,
+    )
+    assert response.status_code == 200, response.text
+    issues = {issue["code"]: issue for issue in response.json()["issues"]}
+    assert issues["egress_not_enforced"]["severity"] == "warning"
+
+    monkeypatch.setattr(settings, "allow_training_egress", True)
+    again = await client.post(
+        "/api/v1/training/preflight",
+        json={
+            "project_id": str(seeded["project_id"]),
+            "template_key": "llm-sft-lora",
+            "config": {},
+            "base_model_id": str(seeded["base_model_id"]),
+        },
+        headers=researcher_headers,
+    )
+    assert "egress_not_enforced" not in {i["code"] for i in again.json()["issues"]}
+
+
+# --- gercek Docker ---------------------------------------------------------------
+
+# testcontainers already pulls it; it has busybox tools and redis-cli.
+PROBE_IMAGE = "valkey/valkey:8.1-alpine"
+
+
+@pytest.mark.integration
+@requires_docker
+def test_a_real_docker_network_from_compose_is_internal_and_cuts_egress() -> None:
+    """Compose'un `isolated` tanimiyla olusan ag gercekten Internal=True.
+
+    Ayrica: o agdaki konteyner iki aga bagli bir servise ADIYLA ulasir
+    (MinIO/MLflow/API boyle baglanir) ama internete cikamaz. Olusturulan
+    her sey test sonunda silinir.
+    """
+    if not _has_docker():  # pragma: no cover - isaretleyici zaten atlar
+        pytest.skip("Docker yok")
+    import docker
+
+    client = docker.from_env()
+    definition = _compose()["networks"]["isolated"]
+    tag = uuid.uuid4().hex[:8]
+    created_networks: list[Any] = []
+    created_containers: list[Any] = []
+    try:
+        isolated = client.networks.create(
+            f"akort-test-isolated-{tag}",
+            driver=definition.get("driver", "bridge"),
+            internal=bool(definition.get("internal")),
+            labels={"akort.test": "egress"},
+        )
+        created_networks.append(isolated)
+        isolated.reload()
+        assert isolated.attrs["Internal"] is True
+        egress.require_isolated_network(client, isolated.name)
+
+        open_net = client.networks.create(
+            f"akort-test-open-{tag}", driver="bridge", labels={"akort.test": "egress"}
+        )
+        created_networks.append(open_net)
+        with pytest.raises(egress.IsolatedNetworkError, match="internal DEGIL"):
+            egress.require_isolated_network(client, open_net.name)
+
+        # Iki aga bagli "servis" (MinIO gibi): ic agda adiyla bulunur.
+        service = client.containers.run(
+            PROBE_IMAGE,
+            name=f"akort-test-svc-{tag}",
+            network=open_net.name,
+            detach=True,
+            labels={"akort.test": "egress"},
+        )
+        created_containers.append(service)
+        isolated.connect(service, aliases=["servis"])
+
+        probe = client.containers.run(
+            PROBE_IMAGE,
+            command=[
+                "sh",
+                "-c",
+                "for i in 1 2 3 4 5 6 7 8 9 10; do redis-cli -h servis ping && break; sleep 1; "
+                "done; wget -q -T 5 -O /dev/null http://1.1.1.1 "
+                "&& echo DISARI-ACIK || echo DISARI-KAPALI",
+            ],
+            name=f"akort-test-probe-{tag}",
+            network=isolated.name,
+            detach=True,
+            labels={"akort.test": "egress"},
+        )
+        created_containers.append(probe)
+        probe.wait(timeout=60)
+        output = probe.logs().decode("utf-8", errors="replace")
+        assert "PONG" in output, output
+        assert "DISARI-KAPALI" in output, output
+    finally:
+        # Temizlik testin sonucunu degistirmemeli; kalan kaynak etiketinden bulunur.
+        for resource in (*created_containers, *created_networks):
+            with contextlib.suppress(Exception):
+                if resource in created_containers:
+                    resource.remove(force=True)
+                else:
+                    resource.remove()
+        client.close()
+
+
+def test_the_isolated_network_check_runs_off_the_event_loop() -> None:
+    """Docker cagrisi bloklayicidir; launch onu is parcacigina alir."""
+    import inspect
+
+    source = inspect.getsource(local_docker.LocalDockerProvider.launch)
+    assert "self._run_sync(egress.require_isolated_network" in source
+    assert asyncio.iscoroutinefunction(local_docker.LocalDockerProvider.launch)

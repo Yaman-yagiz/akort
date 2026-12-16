@@ -1,0 +1,70 @@
+# akort/inference-llamacpp:1 - GGUF oturum motoru: llama.cpp `llama-server` (CUDA)
+#                                (training/inference/serve.py, `engine: llama.cpp`)
+#
+# Kataloga yerelden eklenen GGUF modelleri (GitHub #4) bu motorla sunulur: vLLM
+# ve TensorRT-LLM GGUF'u acmaz. Sunucu OpenAI uyumludur; sohbet, tamamlama,
+# kapasite olcumu, degerlendirme ve vekil vLLM oturumundaki yoldan gecer.
+#
+# Taban (Makefile LLAMACPP_BASE_IMAGE): CUDA 13 gelistirme imaji. Derleme ve
+# calisma ayni katmanlarda: DGX Spark'ta bu taban zaten vardir (ek indirme yok);
+# x86_64'te bir kez cekilir. CUDA mimarisi derlemede verilir (Makefile
+# `nvidia-smi` ile bulur): RTX 4060 = 89, DGX Spark GB10 = 121.
+#
+# Surum sabittir (LLAMA_CPP_REF): `qwen35` gibi yeni mimariler surume baglidir;
+# motorun neyi actigi imajin etiketiyle bilinsin.
+ARG LLAMACPP_BASE_IMAGE=nvcr.io/nvidia/cuda:13.0.1-devel-ubuntu24.04
+FROM ${LLAMACPP_BASE_IMAGE}
+
+ARG LLAMACPP_BASE_IMAGE
+# Export imajiyla (training/export/Dockerfile.gguf) ayni surum.
+ARG LLAMA_CPP_REF=b13355
+ARG CUDA_ARCHITECTURES=89
+# Derleme is sayisi; bos = cekirdek sayisi. nvcc is basina 1-2 GB RAM ister: bellegi
+# az makinede (8-16 GB masaustu) dusuk tutun (Makefile LLAMACPP_BUILD_JOBS).
+ARG BUILD_JOBS=
+ARG GIT_REVISION=unknown
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    LLAMA_SERVER_BIN=/usr/local/bin/llama-server
+
+# serve.py yalnizca standart kutuphane + boto3/requests (common.reporter) ister.
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends git cmake build-essential \
+        ca-certificates libssl-dev libgomp1 python3 python-is-python3 python3-boto3 \
+        python3-requests \
+    && rm -rf /var/lib/apt/lists/*
+
+# `--allow-shlib-undefined`: libcuda surucuyle calisirken gelir (derleme
+# makinesinde GPU yok); llama.cpp'nin kendi CUDA Dockerfile'i da boyle derler.
+RUN git clone --depth 1 --branch ${LLAMA_CPP_REF} https://github.com/ggml-org/llama.cpp /opt/llama.cpp \
+    && cmake -S /opt/llama.cpp -B /opt/llama.cpp/build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DGGML_CUDA=ON \
+        -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHITECTURES} \
+        -DGGML_NATIVE=OFF \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DLLAMA_BUILD_TESTS=OFF \
+        -DLLAMA_BUILD_EXAMPLES=OFF \
+        -DLLAMA_BUILD_UI=OFF \
+        -DLLAMA_USE_PREBUILT_UI=OFF \
+        -DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined \
+    && cmake --build /opt/llama.cpp/build --config Release --target llama-server \
+        -j"${BUILD_JOBS:-$(nproc)}" \
+    && install -m 0755 /opt/llama.cpp/build/bin/llama-server /usr/local/bin/llama-server \
+    && git -C /opt/llama.cpp rev-parse --short HEAD > /usr/local/share/llama-cpp-commit \
+    && rm -rf /opt/llama.cpp
+
+WORKDIR /app
+COPY training/docker/ensure_trainer_user.sh /usr/local/bin/
+COPY training/common /app/common
+COPY training/inference /app/inference
+RUN sh /usr/local/bin/ensure_trainer_user.sh
+
+LABEL org.opencontainers.image.revision="${GIT_REVISION}" \
+      org.akort.base-image="${LLAMACPP_BASE_IMAGE}" \
+      org.akort.llama-cpp="${LLAMA_CPP_REF}" \
+      org.akort.cuda-architectures="${CUDA_ARCHITECTURES}"
+
+USER 1000
+ENTRYPOINT ["python3", "/app/inference/serve.py"]

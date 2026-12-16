@@ -1,0 +1,10 @@
+# Gorsel siniflandirma sablonu.
+#
+# torchvision SABITLENMEZ: taban imajla birlikte gelir (pytorch/pytorch
+# 2.6.0 -> 0.21.0, NGC -> kendi derlemesi) ve Dockerfile.base'in yazdigi
+# kisit dosyasi (PIP_CONSTRAINT) tabandaki surumu korur. Sabit bir surum
+# yazmak NGC'de (aarch64) PyPI'daki CPU tekerlegini ve eski bir torch'u
+# cekmeye calisirdi.
+-r requirements-train.txt
+torchvision
+Pillow==11.0.0

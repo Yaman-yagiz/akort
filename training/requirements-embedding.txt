@@ -1,0 +1,2 @@
+-r requirements-train.txt
+sentence-transformers==5.7.0

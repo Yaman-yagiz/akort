@@ -1,0 +1,111 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { ConfirmActionDialog, ConfirmDeleteDialog } from './ConfirmDialog'
+import i18n from '@/i18n'
+import { renderWithProviders } from '@/test/utils'
+
+const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
+
+/** Kapatilip yeniden acilabilen sarmalayici: alanlarin temizlendigini gormek icin. */
+function DeleteHarness({ onConfirm }: { onConfirm: (name: string, reason: string) => void }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        yeniden ac
+      </button>
+      <ConfirmDeleteDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        onConfirm={onConfirm}
+        title="Kosuyu iptal et"
+        description="Bu islem geri alinamaz."
+        expectedName="log-siniflandirici"
+        requireReason
+      />
+    </>
+  )
+}
+
+describe('Ad yazdirarak onay diyalogu', () => {
+  it('ad ve gerekce yazilmadan onaylanamaz; ikisi de onaya iletilir', async () => {
+    const onConfirm = vi.fn()
+    renderWithProviders(<DeleteHarness onConfirm={onConfirm} />)
+    const dialog = screen.getByRole('dialog', { name: 'Kosuyu iptal et' })
+    const confirm = within(dialog).getByRole('button', { name: t('app.confirm') })
+    expect(confirm).toBeDisabled()
+
+    const [nameInput, reasonInput] = [
+      within(dialog).getByRole('textbox', { name: new RegExp(t('app.typeToConfirm')) }),
+      within(dialog).getByRole('textbox', { name: new RegExp(t('training.cancelReason')) }),
+    ]
+    await userEvent.type(nameInput, 'log-sinif')
+    // Yanlis ad: uyari gorunur, dugme kapali kalir.
+    expect(within(dialog).getByText(t('validation.nameMismatch'))).toBeInTheDocument()
+    expect(confirm).toBeDisabled()
+
+    await userEvent.type(nameInput, 'landirici')
+    expect(within(dialog).queryByText(t('validation.nameMismatch'))).toBeNull()
+    // Ad dogru ama gerekce bos (yalnizca bosluk da sayilmaz).
+    await userEvent.type(reasonInput, '   ')
+    expect(confirm).toBeDisabled()
+    await userEvent.type(reasonInput, 'yanlis veri seti')
+    expect(confirm).toBeEnabled()
+
+    await userEvent.click(confirm)
+    expect(onConfirm).toHaveBeenCalledWith('log-siniflandirici', '   yanlis veri seti')
+  })
+
+  it('vazgecip yeniden acinca alanlar bos gelir', async () => {
+    renderWithProviders(<DeleteHarness onConfirm={() => {}} />)
+    const dialog = screen.getByRole('dialog')
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: new RegExp(t('app.typeToConfirm')) }),
+      'log',
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'yeniden ac' }))
+    const reopened = screen.getByRole('dialog')
+    expect(
+      within(reopened).getByRole('textbox', { name: new RegExp(t('app.typeToConfirm')) }),
+    ).toHaveValue('')
+    expect(
+      within(reopened).getByRole('textbox', { name: new RegExp(t('training.cancelReason')) }),
+    ).toHaveValue('')
+  })
+})
+
+describe('Ad yazdirmadan onay diyalogu', () => {
+  it('sonucu anlatir; ozel onay etiketi ve vazgec ayri geri cagrilara gider', async () => {
+    const onConfirm = vi.fn()
+    const onClose = vi.fn()
+    renderWithProviders(
+      <ConfirmActionDialog
+        open
+        onClose={onClose}
+        onConfirm={onConfirm}
+        title="Herkese acik yayinla"
+        description="Model herkese acik olur."
+        consequence="Yayindan sonra geri cekmek Hub uzerinden yapilir."
+        confirmLabel="Yayinla"
+      />,
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Herkese acik yayinla' })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Model herkese acik olur.')
+    expect(
+      within(dialog).getByText('Yayindan sonra geri cekmek Hub uzerinden yapilir.'),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: t('app.confirm') })).toBeNull()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onConfirm).not.toHaveBeenCalled()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yayinla' }))
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+  })
+})

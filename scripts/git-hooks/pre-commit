@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# pre-commit: commit'e girecek (staged) icerikte hizli kontroller.
+#   Python   : ruff check + ruff format --check (make lint-backend ile ayni kapsam)
+#   Frontend : prettier (Node yoksa ATLANDI uyarisi verir, commit'i durdurmaz)
+#   Hepsi    : yeni eklenen buyuk dosya (>512 KB), cozulmemis birlesme catismasi
+# Calisma agacini degil, commit'e girecek surumu denetler (`git show :<dosya>`).
+# Tam kapi degildir: push oncesi `make ci`. Etkinlestirme: `make hooks`.
+# Atlamak (onerilmez): git commit --no-verify
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+# Makefile'daki RUFF_LINT_PATHS / RUFF_FORMAT_PATHS ile ayni
+# (backend/tests/test_quality_gates.py esitligi denetler).
+lint_paths=(backend training scripts agent)
+format_paths=(backend/app backend/tests backend/tests_live training scripts agent)
+
+in_scope() { # in_scope <dosya> <kok...>
+  local file=$1 prefix
+  shift
+  for prefix in "$@"; do
+    [[ $file == "$prefix"/* ]] && return 0
+  done
+  return 1
+}
+
+ruff=${AKORT_RUFF:-}
+if [[ -z $ruff ]]; then
+  if [[ -x backend/.venv/bin/ruff ]]; then
+    ruff=backend/.venv/bin/ruff
+  elif command -v ruff >/dev/null 2>&1; then
+    ruff=ruff
+  fi
+fi
+
+failed=0
+frontend_files=()
+max_kb=512
+
+# Commit'e girecek icerik gecici dosyaya yazilir, araclar oradan okur. Boru
+# (`git show | ruff`) kullanilmaz: ruff, ruff.toml'da haric tutulan bir dosyada
+# girdiyi okumadan cikar; `git show` kapanmis boruya yazinca SIGPIPE (141) alir
+# ve pipefail commit'i hicbir aciklama vermeden reddeder (macOS, 2026-11-22).
+# Dizin ilk ihtiyacta acilir: ruff yoksa kanca mktemp'e ulasmadan aciklamayla
+# durmali.
+tmp=""
+ensure_tmp() {
+  if [[ -z $tmp ]]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+  fi
+}
+
+# Yeni eklenen buyuk dosya: model, veri ve imaj depoya degil MinIO'ya gider.
+while IFS= read -r -d '' file; do
+  size=$(git cat-file -s ":$file")
+  if ((size > max_kb * 1024)); then
+    echo "pre-commit: buyuk dosya: $file ($((size / 1024)) KB > $max_kb KB)" >&2
+    failed=1
+  fi
+done < <(git diff --cached --name-only -z --diff-filter=A)
+
+# macOS'un bash 3.2'si: mapfile yok; bos dizi `set -u` altinda hata verir.
+while IFS= read -r -d '' file; do
+  # Cozulmemis birlesme catismasi (ikili dosyalar atlanir). `-q` degil: erken
+  # cikan grep buyuk dosyada `git show`a SIGPIPE verir, pipefail eslesmeyi yutar.
+  if git show ":$file" | grep -I -E '^(<<<<<<<|>>>>>>>) ' >/dev/null; then
+    echo "pre-commit: birlesme catismasi isareti: $file" >&2
+    failed=1
+  fi
+  case $file in
+    *.py)
+      in_scope "$file" "${lint_paths[@]}" || continue
+      if [[ -z $ruff ]]; then
+        echo "pre-commit: ruff bulunamadi (make setup-backend); Python kontrolu yapilamadi." >&2
+        exit 1
+      fi
+      ensure_tmp
+      git show ":$file" >"$tmp/staged.py"
+      if ! "$ruff" check --force-exclude --quiet --stdin-filename "$file" - <"$tmp/staged.py"; then
+        failed=1
+      fi
+      if in_scope "$file" "${format_paths[@]}" &&
+        ! "$ruff" format --check --force-exclude --quiet --stdin-filename "$file" - \
+          <"$tmp/staged.py" >/dev/null; then
+        echo "pre-commit: bicim farki: $file (make format)" >&2
+        failed=1
+      fi
+      ;;
+    frontend/src/*.ts | frontend/src/*.tsx | frontend/src/*.css)
+      frontend_files+=("$file")
+      ;;
+  esac
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+
+if ((${#frontend_files[@]})); then
+  prettier=frontend/node_modules/.bin/prettier
+  if [[ -x $prettier ]] && command -v node >/dev/null 2>&1; then
+    ensure_tmp
+    for file in "${frontend_files[@]}"; do
+      git show ":$file" >"$tmp/staged"
+      if ! "$prettier" --stdin-filepath "$file" <"$tmp/staged" >"$tmp/formatted" ||
+        ! cmp -s "$tmp/staged" "$tmp/formatted"; then
+        echo "pre-commit: bicim farki: $file (make format)" >&2
+        failed=1
+      fi
+    done
+  else
+    echo "pre-commit: UYARI: Node veya frontend/node_modules yok; prettier kontrolu ATLANDI" \
+      "(${#frontend_files[@]} dosya). Push oncesi: make lint-frontend" >&2
+  fi
+fi
+
+if ((failed)); then
+  echo "pre-commit: kontroller gecmedi; commit yapilmadi." >&2
+  exit 1
+fi

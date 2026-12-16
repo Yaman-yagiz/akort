@@ -1,0 +1,20 @@
+# API ve worker'in calisma zamaninda ihtiyac duydugu, requirements.txt'te
+# olmayan paketler. Hem Docker imaji hem de host uzerindeki sanal ortam
+# (make setup-backend) AYNI dosyadan kurar: host worker'i konteynerden
+# farkli bir transformers surumuyle calistirmak, tokenizasyon onizlemesinin
+# gercek kosudan sapmasina yol acardi.
+#
+# torch YOKTUR: burada yalnizca tokenizer/sablon katmani kullanilir.
+# Egitim bagimliliklari training/requirements-*.txt icindedir.
+transformers==5.17.0
+tokenizers==0.23.2
+huggingface_hub==1.33.0
+# SentencePiece tabanli tokenizer'lar (Mistral 7B v0.3, Llama 2 ailesi) hizli
+# surume cevrilirken ister; yoksa tokenizasyon onizlemesi "Cannot instantiate
+# this tokenizer from a slow version" ile duser ve egitim baslatilamaz (Arch,
+# 2026-10-07). Surum egitim imajlariyla ayni (training/requirements-train.txt).
+sentencepiece==0.2.1
+jinja2>=3.1.4
+soundfile==0.12.1
+pynvml==11.5.3
+sse-starlette==2.1.3

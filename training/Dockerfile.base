@@ -1,0 +1,99 @@
+# Ortak egitim temel image'i (akort/training-base:1).
+#
+# Taban build-arg ile secilir; Makefile makinenin mimarisine ve
+# TRAINING_BASE secimine gore doldurur (`make build-training-base`):
+#
+#   TRAINING_BASE=pytorch (x86_64 varsayilani):
+#     TORCH_BASE_IMAGE=pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+#     TRAIN_REQUIREMENTS=requirements-train.txt
+#     CUDA 12.4, torch 2.6.0. Ampere/Ada (sm_80-sm_89) NVIDIA GPU'lar.
+#     2.6 alt sinirdir: transformers torch < 2.6'da `.bin` agirliklari
+#     (torch.load, CVE-2025-32434) yuklemeyi reddeder. Yalnizca .bin ile
+#     dagitilan modeller (or. BAAI/bge-m3) 2.5.1'de acilmiyordu.
+#     YALNIZCA linux/amd64. RTX 50xx (Blackwell, sm_120) cekirdegi YOKTUR:
+#     "no kernel image is available" verir.
+#
+#   TRAINING_BASE=ngc (aarch64 varsayilani; x86_64'te RTX 50xx icin):
+#     TORCH_BASE_IMAGE=nvcr.io/nvidia/pytorch:25.11-py3   (amd64 + arm64)
+#     TRAIN_REQUIREMENTS=requirements-train-ngc.txt
+#     CUDA 13.0.2 (DGX Spark host'u ile ayni), PyTorch 2.10, Python 3.12.
+#     TORCH_CUDA_ARCH_LIST sm_120'yi (RTX 50xx) ve PTX ile sm_121'i (DGX Spark
+#     GB10) kapsar. NVIDIA'nin Spark "Fine-Tune with PyTorch" playbook'unun
+#     kullandigi etiket. Surucu >= 580.
+#     torch/numpy NGC'den gelir, sabitlenmez.
+#
+# Secilen gereksinim dosyasi imaja HER ZAMAN /app/requirements-train.txt
+# adiyla kopyalanir: turev imajlarin `-r requirements-train.txt` satirlari
+# boylece dogru ailedeki sabitleri kullanir.
+ARG TORCH_BASE_IMAGE=pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+FROM ${TORCH_BASE_IMAGE}
+
+ARG TORCH_BASE_IMAGE
+ARG TRAIN_REQUIREMENTS=requirements-train.txt
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HF_HOME=/workspace/cache/hf \
+    TOKENIZERS_PARALLELISM=false \
+    PIP_NO_CACHE_DIR=1
+
+# gcc + libc6-dev: Triton calisirken kucuk bir C modulu (cuda_utils) derler;
+# pytorch "runtime" tabaninda derleyici yoktur. Canli (Arch, 8 GB NVIDIA):
+# bitsandbytes ice aktarilirken "Failed to find C compiler" ile 4-bit QLoRA
+# egitimleri baslarken dusuyordu.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git curl ca-certificates gcc libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY training/docker/pin_base_torch.sh training/docker/ensure_trainer_user.sh /usr/local/bin/
+
+# torch ailesi tabanin parcasidir (CUDA ile derlenmis); hicbir sonraki
+# `pip install` onu degistiremez. NGC'nin kendi kisit dosyasi (varsa) korunur.
+RUN sh /usr/local/bin/pin_base_torch.sh /app/constraints-base.txt
+ENV PIP_CONSTRAINT="/app/constraints-base.txt ${PIP_CONSTRAINT}"
+
+COPY training/${TRAIN_REQUIREMENTS} /app/requirements-train.txt
+RUN python3 -m pip install --no-cache-dir -r /app/requirements-train.txt
+
+# NGC 25.11 tabani torchao 0.14'u kendi derlemesiyle getirir. peft 0.21.2,
+# torchao kurulu ama 0.16'dan eskiyse "yok" demek yerine ImportError atar;
+# adapter birlestirme/ayirma yolu (talimat korumasinin egitim ici uretimi)
+# duser (canli 2026-10-14, DGX Spark). Platform torchao kullanmaz
+# (transformers, accelerate ve peft onu yalnizca istege bagli nicemleme icin
+# denetler); eskiyse kaldirilir, yoksa ya da yeniyse dokunulmaz.
+RUN python3 - <<'PY'
+import importlib.metadata as metadata
+import subprocess
+import sys
+
+from packaging.version import Version
+
+try:
+    found = metadata.version("torchao")
+except metadata.PackageNotFoundError:
+    sys.exit(0)
+if Version(found) < Version("0.16.0"):
+    print(f"torchao {found} < 0.16.0 (peft alt siniri): kaldiriliyor")
+    subprocess.check_call([sys.executable, "-m", "pip", "uninstall", "-y", "torchao"])
+PY
+
+# Ortak sozlesme kutuphanesi
+COPY training/common /app/common
+# Metrik modulu tek dogruluk kaynagindan kopyalanir (scripts/sync_metrics.py)
+COPY backend/app/services/metrics_compute.py /app/common/metrics.py
+
+# Egitim konteyneri root olarak calismaz (uid 1000; NGC'de `ubuntu` kaldirilir).
+RUN sh /usr/local/bin/ensure_trainer_user.sh
+
+LABEL org.akort.torch-base="${TORCH_BASE_IMAGE}" \
+      org.akort.train-requirements="${TRAIN_REQUIREMENTS}"
+
+USER trainer
+
+WORKDIR /workspace
+
+# Commit etiketi (org.opencontainers.image.revision) BURADA YOK: taban hicbir
+# zaman kosmaz ve her commit'te degisen etiket tabanin kimligini degistirip
+# butun alt imajlarin pip katmanlarini yeniden kurdururdu. Etiketi kosan
+# imajlar tasir.

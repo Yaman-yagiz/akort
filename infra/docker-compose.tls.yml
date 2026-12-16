@@ -1,0 +1,20 @@
+# Ofis ici TLS katmani: AKORT_TLS=1 iken scripts/compose.sh ekler.
+#
+#   https://<sunucu>            arayuz ve API (80 -> 443 yonlendirilir)
+#   https://<sunucu>:9443       S3 API vekili (imzali indirme/yukleme adresleri)
+#
+# Sertifika: scripts/make_certs.sh (make certs) kurum ici bir CA ile uretir ya
+# da kurumun kendi sertifikasi ayni dizine konur (docs/install.md, "TLS").
+# Konteynere yalnizca sunucu sertifikasi ve anahtari baglanir; CA anahtari
+# baglanmaz.
+services:
+  web:
+    environment:
+      AKORT_TLS: "1"
+      # 80'deki yonlendirmenin hedef portu (443 degilse adrese eklenir).
+      AKORT_WEB_TLS_PORT: ${WEB_TLS_PORT:-443}
+    ports:
+      - "${AKORT_LAN_BIND:-127.0.0.1}:${WEB_TLS_PORT:-443}:443"
+      - "${AKORT_LAN_BIND:-127.0.0.1}:${S3_TLS_PORT:-9443}:9443"
+    volumes:
+      - ${AKORT_TLS_DIR:-../volumes/tls}/server:/etc/nginx/tls:ro

@@ -1,0 +1,145 @@
+"""Uc kapsama olcumu (scripts/api_coverage.py, tests/api_hits.py) dogru sayar mi.
+
+Olcum yanlis sayarsa "her uc test edildi" iddiasi bos kalir: kayit rota
+SABLONUNU tutmali, canli testin somut yolu dogru sablona eslenmeli ve yalnizca
+hata alan uc "basarili" sayilmamali.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.routing import APIRoute
+
+from . import api_hits
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _tool() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "_api_coverage", REPO / "scripts" / "api_coverage.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _app() -> FastAPI:
+    app = FastAPI()
+
+    @app.get("/api/v1/runs/{run_id}/logs", tags=["training"])
+    async def logs(run_id: str) -> list[str]:
+        return [run_id]
+
+    @app.delete("/api/v1/runs/{run_id}", tags=["training"])
+    async def remove(run_id: str) -> None:
+        raise HTTPException(status_code=409)
+
+    @app.post("/api/v1/never", tags=["misc"])
+    async def never() -> None:
+        return None
+
+    return app
+
+
+async def test_the_recorder_keeps_the_route_template_and_the_status() -> None:
+    # Oturumun olcumu saklanip geri konur. Eskiden yalnizca temizleniyordu:
+    # olcum kosusunda bu dosyadan ONCE kosan testlerin kayitlari (test_api_audit,
+    # test_api_auth, ...) siliniyor ve facets, change-password, /health gibi
+    # uclar "hic cagrilmadi" gorunuyordu.
+    saved = {key: set(codes) for key, codes in api_hits.HITS.items()}
+    api_hits.HITS.clear()
+    try:
+        app = _app()
+        app.add_middleware(api_hits.RouteRecorder)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            assert (await client.get("/api/v1/runs/a/logs")).status_code == 200
+            assert (await client.get("/api/v1/runs/b/logs")).status_code == 200
+            assert (await client.delete("/api/v1/runs/a")).status_code == 409
+
+        assert api_hits.HITS == {
+            ("GET", "/api/v1/runs/{run_id}/logs"): {200},
+            ("DELETE", "/api/v1/runs/{run_id}"): {409},
+        }
+    finally:
+        api_hits.HITS.clear()
+        api_hits.HITS.update(saved)
+
+
+async def test_the_recorder_test_keeps_what_the_session_measured_so_far() -> None:
+    api_hits.HITS[("GET", "/onceki/test")] = {200}
+    try:
+        await test_the_recorder_keeps_the_route_template_and_the_status()
+        assert api_hits.HITS[("GET", "/onceki/test")] == {200}
+        assert ("GET", "/api/v1/runs/{run_id}/logs") not in api_hits.HITS
+    finally:
+        api_hits.HITS.pop(("GET", "/onceki/test"), None)
+
+
+def test_the_report_maps_live_paths_and_flags_error_only_endpoints() -> None:
+    tool = _tool()
+    routes = [
+        {
+            "method": method,
+            "path": route.path,
+            "regex": route.path_regex,
+            "tag": route.tags[0],
+            "summary": route.name,
+        }
+        for route in _app().routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    ]
+    hits = {
+        "in_process": {"DELETE /api/v1/runs/{run_id}": [409]},
+        "live": {"GET /api/v1/runs/7f0c/logs": [200]},
+    }
+
+    rows = {(row["method"], row["path"]): row for row in tool.classify(routes, hits)}
+
+    logs = rows[("GET", "/api/v1/runs/{run_id}/logs")]
+    assert logs["live"] == [200] and logs["in_process"] == [] and logs["succeeded"]
+    remove = rows[("DELETE", "/api/v1/runs/{run_id}")]
+    assert remove["covered"] and not remove["succeeded"]
+    assert not rows[("POST", "/api/v1/never")]["covered"]
+    text = tool.report(list(rows.values()))
+    assert "POST   /api/v1/never" in text
+    assert "Yalnizca hata kodu alan uclar" in text and "[409]" in text
+
+
+def test_the_frontend_report_lists_handlers_that_never_ran() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "_frontend_untested", REPO / "scripts" / "frontend_untested.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    coverage = {
+        "/repo/frontend/src/pages/RunsPage.tsx": {
+            "fnMap": {
+                "0": {"name": "RunsPage", "loc": {"start": {"line": 10}}},
+                "1": {"name": "cancelRun", "loc": {"start": {"line": 42}}},
+            },
+            "f": {"0": 3, "1": 0},
+        },
+        "/repo/frontend/src/pages/RunsPage.test.tsx": {
+            "fnMap": {"0": {"name": "x", "loc": {"start": {"line": 1}}}},
+            "f": {"0": 0},
+        },
+        "/repo/frontend/src/lib/format.ts": {
+            "fnMap": {"0": {"name": "unused", "loc": {"start": {"line": 1}}}},
+            "f": {"0": 0},
+        },
+    }
+    assert module.untested(coverage) == {
+        "src/pages/RunsPage.tsx": [{"name": "cancelRun", "line": 42}]
+    }

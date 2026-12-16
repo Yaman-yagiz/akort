@@ -1,0 +1,227 @@
+{
+  "uid": "akort-overview",
+  "title": "Model Egitim Platformu - Genel Bakis",
+  "tags": [
+    "mtp"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "10s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "GPU VRAM kullanimi (MB)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decmbytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "akort_gpu_vram_used_mb",
+          "legendFormat": "kullanilan"
+        },
+        {
+          "expr": "akort_gpu_vram_total_mb",
+          "legendFormat": "toplam"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "GPU kullanimi (%) ve sicaklik (C)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "expr": "akort_gpu_utilization_percent",
+          "legendFormat": "kullanim %"
+        },
+        {
+          "expr": "akort_gpu_temperature_celsius",
+          "legendFormat": "sicaklik C"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Disk doluluk (%)",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "akort_disk_usage_percent"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Checkpoint alani",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "akort_checkpoint_bytes"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Kuyruk uzunlugu (gpu)",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "akort_queue_length{queue=\"gpu\"}"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Calisan run sayisi",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 8
+      },
+      "targets": [
+        {
+          "expr": "akort_active_runs"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP istek orani (durum koduna gore)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 13
+      },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(akort_http_requests_total[5m]))",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP gecikme p95 (sn)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 13
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, path) (rate(akort_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{path}}"
+        }
+      ]
+    },
+    {
+      "type": "barchart",
+      "title": "Job sonuclari (sablona gore)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 21
+      },
+      "targets": [
+        {
+          "expr": "sum by (template_key, status) (akort_jobs_by_outcome)",
+          "legendFormat": "{{template_key}} / {{status}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Job suresi p90 (sn)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 21
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "akort_job_duration_p90_seconds",
+          "legendFormat": "{{template_key}}"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,415 @@
+"""Iki adimli dogrulama: TOTP ve tek kullanimlik kurtarma kodlari.
+
+Akis:
+
+- Kurulum: sir uretilir, `mfa_pending_*`'e SIFRELI yazilir; kullanici
+  uygulamasindan okudugu kodla onaylayinca etkin olur ve 10 kurtarma kodu
+  BIR KEZ gosterilir (yalnizca ozetleri saklanir).
+- Giris: parola dogruysa oturum ACILMAZ; kisa omurlu bir ara belirtecle
+  (`create_mfa_token`) ikinci adim istenir. Kod ya da kurtarma kodu dogruysa
+  oturum acilir.
+- Zorunluluk (`MFA_REQUIRED_ROLES`): MFA'si olmayan zorunlu kullanici
+  parolayla girince oturum acilmadan kuruluma yonlendirilir; yenileme
+  belirteci de kurulum yapilana dek yenilenmez.
+
+Guvenlik kurallari: ayni TOTP adimi ikinci kez kabul edilmez; ardisik
+`mfa_max_failed_attempts` hatali denemeden sonra ikinci adim
+`mfa_lockout_minutes` kilitlenir (parola dogru olsa da); her hata ve kilit
+denetim kaydina yazilir. SSO kullanicilari kapsam disidir: MFA'yi kimlik
+saglayici yurutur.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import math
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any, Literal
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import totp
+from app.core.config import settings
+from app.core.crypto import decrypt_secret, derive_key, derive_keys, encrypt_secret
+from app.core.errors import ConflictError, RateLimitedError, ValidationError
+from app.db.base import utcnow
+from app.models.enums import AuditResult
+from app.models.identity import MfaRecoveryCode, User
+from app.services.audit import AuditAction, record_audit
+
+SECRET_PURPOSE = b"mtp.mfa-totp.v1"
+RECOVERY_PURPOSE = b"mtp.mfa-recovery.v1"
+RECOVERY_CODE_COUNT = 10
+# Karisan karakterler (i, l, o, 0, 1) yok: kagittan okunup yazilir.
+_RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+_RECOVERY_LENGTH = 10
+# Kurulum baslatilip bu sure icinde onaylanmazsa yeniden baslatilir.
+PENDING_TTL = timedelta(minutes=15)
+
+Method = Literal["totp", "recovery"]
+
+
+@dataclass(frozen=True, slots=True)
+class Context:
+    """Denetim kaydi icin istegin kaynagi."""
+
+    ip: str | None = None
+    user_agent: str | None = None
+
+
+# --- Politika ------------------------------------------------------------------
+
+
+def is_required(user: User) -> bool:
+    """Bu kullanici icin MFA zorunlu mu (`MFA_REQUIRED_ROLES`)."""
+    if user.auth_provider != "local":
+        return False
+    required = settings.mfa_required_role_set
+    if not required:
+        return False
+    return "*" in required or bool(required & set(user.role_names))
+
+
+def needs_setup(user: User) -> bool:
+    return is_required(user) and not user.mfa_enabled
+
+
+def _require_local(user: User) -> None:
+    if user.auth_provider != "local":
+        raise ConflictError(
+            "SSO ile giren kullanicinin iki adimli dogrulamasini kimlik saglayici yurutur.",
+            code="mfa_managed_by_idp",
+        )
+
+
+# --- Kurtarma kodlari ----------------------------------------------------------
+
+
+def new_recovery_codes(count: int = RECOVERY_CODE_COUNT) -> list[str]:
+    codes = []
+    for _ in range(count):
+        raw = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(_RECOVERY_LENGTH))
+        codes.append(f"{raw[:5]}-{raw[5:]}")
+    return codes
+
+
+def _normalize_recovery(code: str) -> str:
+    return code.strip().lower().replace("-", "").replace(" ", "")
+
+
+def recovery_hash(code: str) -> str:
+    """Anahtarli ozet: veritabani sizsa da kodlar cevrimdisi denenemez."""
+    return hmac.new(
+        derive_key(RECOVERY_PURPOSE), _normalize_recovery(code).encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+def recovery_hashes(code: str) -> list[str]:
+    """Kodun guncel ve onceki anahtarlarla ozetleri.
+
+    Ozet geri cevrilemez: anahtar dondurulunca kodlar yeniden sifrelenemez.
+    Eski anahtar dogrulamada kabul edildikce eski kodlar calisir; kullanici
+    kodlarini yeniledikce guncel anahtara gecer.
+    """
+    normalized = _normalize_recovery(code).encode("utf-8")
+    return [
+        hmac.new(key, normalized, hashlib.sha256).hexdigest()
+        for key in derive_keys(RECOVERY_PURPOSE)
+    ]
+
+
+def _looks_like_recovery(code: str) -> bool:
+    normalized = _normalize_recovery(code)
+    return len(normalized) == _RECOVERY_LENGTH and all(
+        character in _RECOVERY_ALPHABET for character in normalized
+    )
+
+
+async def _replace_recovery_codes(session: AsyncSession, user: User) -> list[str]:
+    await session.execute(delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id))
+    codes = new_recovery_codes()
+    session.add_all(MfaRecoveryCode(user_id=user.id, code_hash=recovery_hash(c)) for c in codes)
+    await session.flush()
+    return codes
+
+
+async def recovery_codes_remaining(session: AsyncSession, user_id: uuid.UUID) -> int:
+    return int(
+        (
+            await session.execute(
+                select(func.count(MfaRecoveryCode.id)).where(
+                    MfaRecoveryCode.user_id == user_id, MfaRecoveryCode.used_at.is_(None)
+                )
+            )
+        ).scalar_one()
+    )
+
+
+async def status(session: AsyncSession, user: User) -> dict[str, Any]:
+    return {
+        "enabled": user.mfa_enabled,
+        "enabled_at": user.mfa_enabled_at,
+        "required": is_required(user),
+        "managed_by_idp": user.auth_provider != "local",
+        "recovery_codes_remaining": (
+            await recovery_codes_remaining(session, user.id) if user.mfa_enabled else 0
+        ),
+    }
+
+
+# --- Hatali deneme ve kilit ----------------------------------------------------
+
+
+def _check_lock(user: User) -> None:
+    locked = user.mfa_locked_until
+    if locked is not None and locked > utcnow():
+        seconds = max(1, math.ceil((locked - utcnow()).total_seconds()))
+        raise RateLimitedError(
+            f"Cok fazla hatali kod. {seconds} saniye sonra tekrar deneyin.",
+            retry_after=seconds,
+            code="mfa_locked",
+        )
+
+
+async def _fail(session: AsyncSession, user: User, context: Context, *, stage: str) -> None:
+    """Hatayi sayar, gerekirse kilitler; kalici yazar ve hata firlatir.
+
+    Istek hatayla bittigi icin oturum geri alinir: sayac ve denetim kaydi
+    ONCE commit edilir (yoksa kaba kuvvet hic sayilmazdi).
+    """
+    user.mfa_failed_count = (user.mfa_failed_count or 0) + 1
+    locked = user.mfa_failed_count >= settings.mfa_max_failed_attempts
+    if locked:
+        user.mfa_locked_until = utcnow() + timedelta(minutes=settings.mfa_lockout_minutes)
+        user.mfa_failed_count = 0
+    await record_audit(
+        session,
+        action=AuditAction.MFA_LOCKED if locked else AuditAction.MFA_FAILED,
+        result=AuditResult.DENIED,
+        user_id=user.id,
+        actor_email=user.email,
+        object_type="user",
+        object_id=user.id,
+        ip=context.ip,
+        user_agent=context.user_agent,
+        detail={"stage": stage},
+    )
+    await session.commit()
+    if locked:
+        _check_lock(user)
+    raise ValidationError("Kod hatali ya da suresi gecmis.", code="mfa_code_invalid")
+
+
+def _succeeded(user: User) -> None:
+    user.mfa_failed_count = 0
+    user.mfa_locked_until = None
+
+
+# --- Kurulum -------------------------------------------------------------------
+
+
+async def begin_setup(session: AsyncSession, user: User) -> tuple[str, str]:
+    """(sir, otpauth adresi). Sir yalnizca bu yanitta doner."""
+    _require_local(user)
+    if user.mfa_enabled:
+        raise ConflictError("Iki adimli dogrulama zaten acik.", code="mfa_already_enabled")
+    secret = totp.new_secret()
+    user.mfa_pending_secret_enc = encrypt_secret(secret, purpose=SECRET_PURPOSE)
+    user.mfa_pending_at = utcnow()
+    await session.flush()
+    return secret, totp.provisioning_uri(secret, user.email, settings.mfa_issuer)
+
+
+async def confirm_setup(
+    session: AsyncSession, user: User, code: str, context: Context
+) -> list[str]:
+    """Bekleyen siri kodla onaylar, MFA'yi acar; kurtarma kodlarini dondurur."""
+    _require_local(user)
+    if user.mfa_enabled:
+        raise ConflictError("Iki adimli dogrulama zaten acik.", code="mfa_already_enabled")
+    pending = decrypt_secret(user.mfa_pending_secret_enc, purpose=SECRET_PURPOSE)
+    started = user.mfa_pending_at
+    if pending is None or started is None or utcnow() - started > PENDING_TTL:
+        raise ConflictError(
+            "Kurulum bulunamadi ya da suresi doldu; yeniden baslatin.",
+            code="mfa_setup_expired",
+        )
+    _check_lock(user)
+    matched = totp.match(pending, code)
+    if matched is None:
+        await _fail(session, user, context, stage="setup")
+    user.mfa_secret_enc = user.mfa_pending_secret_enc
+    user.mfa_enabled_at = utcnow()
+    user.mfa_last_step = matched
+    user.mfa_pending_secret_enc = None
+    user.mfa_pending_at = None
+    _succeeded(user)
+    codes = await _replace_recovery_codes(session, user)
+    await record_audit(
+        session,
+        action=AuditAction.MFA_ENABLE,
+        user_id=user.id,
+        actor_email=user.email,
+        object_type="user",
+        object_id=user.id,
+        ip=context.ip,
+        user_agent=context.user_agent,
+        detail={"method": "totp", "recovery_codes": len(codes)},
+    )
+    return codes
+
+
+# --- Dogrulama -----------------------------------------------------------------
+
+
+async def verify(
+    session: AsyncSession, user: User, code: str, context: Context, *, stage: str = "login"
+) -> Method:
+    """TOTP ya da kurtarma kodunu dogrular; hataliysa sayar ve firlatir."""
+    _check_lock(user)
+    secret = decrypt_secret(user.mfa_secret_enc, purpose=SECRET_PURPOSE)
+    if secret is None:
+        # SECRET_KEY degisti: sir cozulemez. Kullanici kendini kilitlemis
+        # sayilmaz; yonetici MFA'yi sifirlar.
+        raise ConflictError(
+            "Iki adimli dogrulama sirri okunamadi; yoneticiden MFA sifirlamasi isteyin.",
+            code="mfa_secret_unreadable",
+        )
+    candidate = totp.normalize(code)
+    if len(candidate) == totp.DIGITS and candidate.isdigit():
+        matched = totp.match(secret, candidate, after_step=user.mfa_last_step)
+        if matched is not None:
+            user.mfa_last_step = matched
+            _succeeded(user)
+            await session.flush()
+            return "totp"
+    elif _looks_like_recovery(code):
+        row = (
+            await session.execute(
+                select(MfaRecoveryCode)
+                .where(
+                    MfaRecoveryCode.user_id == user.id,
+                    MfaRecoveryCode.code_hash.in_(recovery_hashes(code)),
+                    MfaRecoveryCode.used_at.is_(None),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if row is not None:
+            row.used_at = utcnow()
+            _succeeded(user)
+            await session.flush()
+            return "recovery"
+    await _fail(session, user, context, stage=stage)
+    raise AssertionError("ulasilmaz")  # pragma: no cover - _fail her zaman firlatir
+
+
+# --- Kapatma, yeni kodlar, sifirlama -------------------------------------------
+
+
+async def _clear(session: AsyncSession, user: User) -> None:
+    user.mfa_secret_enc = None
+    user.mfa_enabled_at = None
+    user.mfa_pending_secret_enc = None
+    user.mfa_pending_at = None
+    user.mfa_last_step = None
+    _succeeded(user)
+    await session.execute(delete(MfaRecoveryCode).where(MfaRecoveryCode.user_id == user.id))
+    await session.flush()
+
+
+async def disable(
+    session: AsyncSession, user: User, *, password: str, code: str, context: Context
+) -> None:
+    """Kullanici kendi MFA'sini kapatir: parola VE gecerli kod gerekir."""
+    _require_local(user)
+    if not user.mfa_enabled:
+        raise ConflictError("Iki adimli dogrulama zaten kapali.", code="mfa_not_enabled")
+    if is_required(user):
+        raise ConflictError(
+            "Rolunuz icin iki adimli dogrulama zorunlu; kapatilamaz.",
+            code="mfa_required_by_policy",
+        )
+    from app.services.auth import verify_current_password
+
+    await verify_current_password(
+        session,
+        user,
+        password,
+        purpose="mfa_disable",
+        ip=context.ip,
+        user_agent=context.user_agent,
+    )
+    await verify(session, user, code, context, stage="disable")
+    await _clear(session, user)
+    await record_audit(
+        session,
+        action=AuditAction.MFA_DISABLE,
+        user_id=user.id,
+        actor_email=user.email,
+        object_type="user",
+        object_id=user.id,
+        ip=context.ip,
+        user_agent=context.user_agent,
+        detail={"by": "self"},
+    )
+
+
+async def regenerate_recovery_codes(
+    session: AsyncSession, user: User, *, code: str, context: Context
+) -> list[str]:
+    _require_local(user)
+    if not user.mfa_enabled:
+        raise ConflictError("Iki adimli dogrulama kapali.", code="mfa_not_enabled")
+    await verify(session, user, code, context, stage="recovery_codes")
+    codes = await _replace_recovery_codes(session, user)
+    await record_audit(
+        session,
+        action=AuditAction.MFA_RECOVERY_CODES,
+        user_id=user.id,
+        actor_email=user.email,
+        object_type="user",
+        object_id=user.id,
+        ip=context.ip,
+        user_agent=context.user_agent,
+        detail={"recovery_codes": len(codes)},
+    )
+    return codes
+
+
+async def admin_reset(
+    session: AsyncSession, target: User, *, actor: User, context: Context
+) -> None:
+    """Cihazini kaybeden kullanicinin MFA'sini yonetici kaldirir.
+
+    Hedefin butun oturumlari kapanir; sonraki girisinde (zorunluysa) yeniden
+    kurar. Yonetici kendi MFA'sini bu yoldan kaldiramaz (kendi kapatma
+    akisi parola ve kod ister).
+    """
+    from app.services.auth import revoke_sessions
+
+    if target.id == actor.id:
+        raise ConflictError(
+            "Kendi iki adimli dogrulamanizi Ayarlar'dan kapatin (parola ve kod gerekir).",
+            code="mfa_reset_self",
+        )
+    if not target.mfa_enabled and target.mfa_pending_secret_enc is None:
+        raise ConflictError("Bu kullanicinin iki adimli dogrulamasi yok.", code="mfa_not_enabled")
+    await _clear(session, target)
+    await revoke_sessions(session, target.id)
+    await record_audit(
+        session,
+        action=AuditAction.MFA_RESET,
+        user_id=actor.id,
+        actor_email=actor.email,
+        object_type="user",
+        object_id=target.id,
+        ip=context.ip,
+        user_agent=context.user_agent,
+        detail={"target_email": target.email, "sessions_revoked": True},
+    )

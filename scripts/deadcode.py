@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Kullanilmayan Python kodu: fonksiyon, metot, sinif, ozellik, erisilemez kod.
+
+`make deadcode-backend` (make ci'de testlerden once). vulture butun kaynaklari
+tarar. Testler ve migration'lar KULLANIM kaynagidir: orada cagrilan kod
+kullanilmis sayilir, oradaki tanimlar raporlanmaz. Kullanilmayan import ve
+yerel degisken ruff'tadir (F401, F841). Sema alanlari (pydantic, ORM) cerceve
+tarafindan adla okundugu icin degisken ve oznitelik raporlanmaz.
+
+Yalnizca testlerde cagrilan urun kodu da hatadir: test, urunun calistirmadigi
+bir yolu sinar ve gercek davranis test edilmemis kalir (2026-10-21'de boyle
+uc durum cikti: bos icerik kontrolu, GPU-saniye kurali, cakisma olcumu).
+Bilerek urun kodunda duran test yardimcilari `TEST_ONLY_OK`'ta nedeniyle durur.
+
+Cikis 1: kullanilmayan ya da yalnizca testte cagrilan kod var, veya izin
+listelerinde artik gereksiz bir kayit var (listeler curumesin).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import sys
+from pathlib import Path
+
+import vulture
+from vulture.core import Item
+
+REPO = Path(__file__).resolve().parents[1]
+SOURCES = ("backend/app", "training", "scripts", "agent")
+# Kullanim kaynaklari: buradaki cagrilar sayilir, tanimlar raporlanmaz.
+MIGRATIONS = ("backend/alembic",)
+TESTS = ("backend/tests", "backend/tests_live")
+KINDS = {"function", "method", "class", "property", "unreachable_code"}
+# Kok dizinlerdeki yerel sanal ortamlar ve kurulu paketler kaynak degildir.
+# vulture dizini .gitignore'a bakmadan tarar: Mac'te host egitimi icin kurulan
+# training/.venv (16 bin dosya) da taraniyor, sympy'nin bir dosyasinda
+# RecursionError ile kapi dusuyordu (2026-11-22). CI'nin temiz kopyasinda yoktur.
+EXCLUDE = ["*/.venv/*", "*/venv/*", "*/site-packages/*", "*/node_modules/*"]
+
+# Fonksiyonu cerceveye KAYDEDEN dekoratorler: cagrisi kodda gorunmez.
+IGNORE_DECORATORS = [
+    "@router.*",  # FastAPI rotalari
+    "@app.*",  # FastAPI uygulama kancalari (exception_handler, get)
+    "@model_validator",  # pydantic
+    "@field_validator",
+    "@computed_field",
+]
+
+# Adla cagrilan kancalar: desen -> neden. Gereksiz kalan kayit kapiyi dusurur.
+IGNORE_NAMES = {
+    "do_GET": "http.server.BaseHTTPRequestHandler istek kancasi",
+    "do_POST": "http.server.BaseHTTPRequestHandler istek kancasi",
+    "log_message": "http.server.BaseHTTPRequestHandler gunluk kancasi",
+    "dispatch": "Starlette BaseHTTPMiddleware kancasi",
+    "on_*": "transformers TrainerCallback olay kancalari",
+    "act_*": "scripts/e2e/ui_walkthrough.py adimlari getattr ile cagirir",
+    "truncated_chunk_count": "RagIndex ozelligi; pydantic semasi (from_attributes) adla okur",
+    "truncated_ratio": "RagIndex ozelligi; pydantic semasi (from_attributes) adla okur",
+}
+
+
+# Uretimde cagrilmayan ama bilerek urun kodunda duran test yardimcilari:
+# "dosya:ad" -> neden. Gereksiz kalan kayit kapiyi dusurur.
+TEST_ONLY_OK = {
+    "backend/app/core/totp.py:code_at": (
+        "MFA testleri RFC 6238 kodunu uretir; dogrulama (`match`) ayni `hotp`u kullanir"
+    ),
+    "backend/app/services/host_metrics.py:reset_host_metrics_cache": "onbellek test kancasi",
+    "backend/app/services/nvml_telemetry.py:as_dict": (
+        "arka uc ile host ajaninin ayni donanimda ayni sonucu verdigi parite testi"
+    ),
+    "backend/app/services/training_jobs.py:preview_fingerprint_for_request": (
+        "testler isi API'nin bekledigi parmak iziyle acar; uretim "
+        "assert_preview_fingerprint ile dogrular, sapma testte yakalanir"
+    ),
+}
+
+
+def _relative(item: Item) -> Path:
+    return Path(item.filename).resolve().relative_to(REPO)
+
+
+def _in_sources(item: Item) -> bool:
+    return any(_relative(item).is_relative_to(root) for root in SOURCES)
+
+
+def scan(roots: tuple[str, ...]) -> list[Item]:
+    finder = vulture.Vulture(ignore_decorators=IGNORE_DECORATORS)
+    finder.scavenge([str(REPO / root) for root in roots], exclude=EXCLUDE)
+    return [i for i in finder.get_unused_code() if i.typ in KINDS and _in_sources(i)]
+
+
+def _hook(item: Item) -> bool:
+    return any(fnmatch.fnmatchcase(item.name, pattern) for pattern in IGNORE_NAMES)
+
+
+def _key(item: Item) -> str:
+    return f"{_relative(item)}:{item.name}"
+
+
+def _line(item: Item) -> str:
+    kind = "erisilemez kod" if item.typ == "unreachable_code" else item.typ
+    return f"{_relative(item)}:{item.first_lineno}: {kind} '{item.name}'"
+
+
+def main() -> int:
+    everywhere = scan(SOURCES + MIGRATIONS + TESTS)
+    product = scan(SOURCES + MIGRATIONS)
+    unused_keys = {_key(i) for i in everywhere}
+    tests_only = [i for i in product if _key(i) not in unused_keys and not _hook(i)]
+    unused = [i for i in everywhere if not _hook(i)]
+    test_only = [i for i in tests_only if _key(i) not in TEST_ONLY_OK]
+    stale = [
+        f"IGNORE_NAMES['{pattern}']"
+        for pattern in IGNORE_NAMES
+        if not any(fnmatch.fnmatchcase(i.name, pattern) for i in product)
+    ]
+    stale += [
+        f"TEST_ONLY_OK['{key}']" for key in TEST_ONLY_OK if key not in {_key(i) for i in tests_only}
+    ]
+
+    for item in unused:
+        print(f"UNUSED {_line(item)}")
+    for item in test_only:
+        print(f"TEST-ONLY {_line(item)}")
+    for entry in stale:
+        print(f"STALE ALLOWANCE scripts/deadcode.py {entry}: no matching definition left")
+    if unused or test_only or stale:
+        print(
+            f"deadcode: {len(unused)} unused, {len(test_only)} called only from tests, "
+            f"{len(stale)} stale allowances. Delete the code; tests should exercise the path "
+            "the product uses. If a framework calls it by name, add it to IGNORE_NAMES; if "
+            "it is a deliberate test helper, add it to TEST_ONLY_OK, with a reason."
+        )
+        return 1
+    print(f"deadcode: clean ({len(IGNORE_NAMES)} hook patterns, {len(TEST_ONLY_OK)} test helpers)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

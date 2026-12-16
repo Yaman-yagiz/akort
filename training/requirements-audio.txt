@@ -1,0 +1,5 @@
+-r requirements-train.txt
+librosa==0.10.2.post1
+soundfile==0.12.1
+audioread==3.0.1
+jiwer==3.0.5

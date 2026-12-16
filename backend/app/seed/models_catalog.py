@@ -1,0 +1,943 @@
+"""Taban model katalogu (Bolum 8.4).
+
+Katalogdaki dogrulama kayitlari bir OLCUMUN KOKENINI tasir:
+`verified_gpu_model`, o olcumun HANGI donanimda yapildigini soyler.
+Platformun sabit bir hedef karti yoktur; bu alan bir hedef degil, bir
+tarihtir.
+
+"Bu GPU'da dogrulandi" iddiasi kayitta SAKLANMAZ, okuma aninda
+HESAPLANIR: kaydin kokeni ile makinenin o anki hizlandiricisi
+karsilastirilir (bkz. `api/v1/base_models.py`). Boylece baska bir
+makinede calisan kullanici, baskasinin olcumunu kendi guvencesi
+sanmaz - olculmemis bir guven satmak, uydurma metrikle ayni siniftadir.
+
+`vram_profile_json` tahmin modelinin (Bolum 8.2) girdisidir; bir run
+tamamlandiginda olculen peak VRAM buraya geri yazilir.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.logging import get_logger
+from app.models.model import BaseModelCatalog
+
+log = get_logger(__name__)
+
+# Katalogdaki olcumlerin YAPILDIGI donanim. Bir hedef veya varsayilan
+# degil, kokenin kaydidir: baska bir makinede bu kayitlar "senin
+# GPU'nda dogrulandi" diye sunulmaz.
+#
+# Dogrulanmis yapilandirmalar 2026-10-07'de bu kartta (8 GB, Arch) platform
+# uzerinden gercek egitimle olculdu: 10 adim, metin modellerinde ornekler
+# `max_seq_length`'i doldurur; deger kosunun kartta tuttugu tepe bellektir
+# (NVML), masaustunun payi dusulmustur. Ilk surumden beri burada yazan
+# degerler olcum DEGILDI (platform o tarihte hicbir NVIDIA kartta
+# kosmamisti) ve kalibrasyona girdi; alembic 0029 onlari kurulumlardan
+# siler. Dil modellerinde iki arka uc ayri olculdu: Hugging Face ve Unsloth
+# (`auto`, Unsloth imaji varsa onu secer). Kapali (gated) Llama depolari bu
+# kurulumda indirilemedigi icin olculmedi ve dogrulanmamis gorunur.
+# Kalibrasyon olcumleri (`measured_peaks`) tohumda yoktur; yalnizca
+# kurulumun kendi kosularindan gelir.
+CATALOG_MEASUREMENT_GPU = "NVIDIA GeForce RTX 4060"
+
+# Nedensel dil modellerinin gorevleri. HF ithalatcisi (`hf_import`) ayni
+# ailedeki modellere bu uc gorevi veriyor; seed eskiden yalnizca SFT
+# diyordu ve arayuz goreve gore suzdugunde ORPO / devam egitimi icin en
+# kucuk (0.5B) model listede cikmiyordu.
+CAUSAL_LM_TASKS = ["llm-sft", "llm-preference", "llm-pretrain"]
+
+
+def _profile(
+    *,
+    bytes_per_param: dict[str, float] | None = None,
+    measured: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    return {
+        "bytes_per_param": bytes_per_param or {"4bit-nf4": 0.55, "8bit": 1.05, "none": 2.0},
+        "measured_peaks": measured or [],
+        "overhead_mb": 800,
+        "safety_factor": 1.15,
+    }
+
+
+CATALOG: list[dict[str, Any]] = [
+    {
+        "key": "qwen2.5-0.5b-instruct",
+        "display_name": "Qwen2.5 0.5B Instruct",
+        "hf_id": "Qwen/Qwen2.5-0.5B-Instruct",
+        "family": "qwen2",
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 494_000_000,
+        "context_length": 32768,
+        "hidden_size": 896,
+        "num_layers": 24,
+        "num_attention_heads": 14,
+        "num_key_value_heads": 2,
+        "vocab_size": 151936,
+        "tie_word_embeddings": True,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct",
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 3910,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 2048,
+                "batch_size": 1,
+                "peak_vram_mb": 6068,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "none",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 3704,
+                "note": "Hugging Face, tam uzunluk, 16-bit LoRA",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 1716,
+                "note": "Unsloth, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 2048,
+                "batch_size": 1,
+                "peak_vram_mb": 2896,
+                "note": "Unsloth, tam uzunluk",
+            },
+            {
+                "quantization": "none",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 2220,
+                "note": "Unsloth, tam uzunluk, 16-bit LoRA",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": "Hizli deneme dongusu icin ideal baslangic modeli.",
+    },
+    {
+        "key": "qwen2.5-1.5b-instruct",
+        "display_name": "Qwen2.5 1.5B Instruct",
+        "hf_id": "Qwen/Qwen2.5-1.5B-Instruct",
+        "family": "qwen2",
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 1_540_000_000,
+        "context_length": 32768,
+        "hidden_size": 1536,
+        "num_layers": 28,
+        "num_attention_heads": 12,
+        "num_key_value_heads": 2,
+        "vocab_size": 151936,
+        "tie_word_embeddings": True,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct",
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 5248,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 2876,
+                "note": "Unsloth, tam uzunluk",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": "QLoRA SFT icin varsayilan onerilen model.",
+    },
+    {
+        "key": "llama-3.2-1b-instruct",
+        "display_name": "Llama 3.2 1B Instruct",
+        "hf_id": "meta-llama/Llama-3.2-1B-Instruct",
+        "family": "llama",
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 1_240_000_000,
+        "context_length": 131072,
+        "hidden_size": 2048,
+        "num_layers": 16,
+        "num_attention_heads": 32,
+        "num_key_value_heads": 8,
+        "vocab_size": 128256,
+        "tie_word_embeddings": True,
+        "license": "Llama 3.2 Community License",
+        "license_url": "https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct",
+        "requires_hf_token": True,
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": None,
+        "verified_configs_json": [],
+        "vram_profile_json": _profile(),
+        "notes": "HF'te kapali depo: erisim onayi ve HF_TOKEN gerekir.",
+    },
+    {
+        "key": "llama-3.2-3b-instruct",
+        "display_name": "Llama 3.2 3B Instruct",
+        "hf_id": "meta-llama/Llama-3.2-3B-Instruct",
+        "family": "llama",
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 3_210_000_000,
+        "context_length": 131072,
+        "hidden_size": 3072,
+        "num_layers": 28,
+        "num_attention_heads": 24,
+        "num_key_value_heads": 8,
+        "vocab_size": 128256,
+        "tie_word_embeddings": True,
+        "license": "Llama 3.2 Community License",
+        "license_url": "https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct",
+        "requires_hf_token": True,
+        "supported_quantizations": ["4bit-nf4", "8bit"],
+        "verified_gpu_model": None,
+        "verified_configs_json": [],
+        "vram_profile_json": _profile(),
+        "notes": "8 GB'de 4-bit ile rahat-orta bolgede.",
+    },
+    {
+        "key": "mistral-7b-instruct-v0.3",
+        "display_name": "Mistral 7B Instruct v0.3",
+        "hf_id": "mistralai/Mistral-7B-Instruct-v0.3",
+        "family": "mistral",
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 7_250_000_000,
+        "context_length": 32768,
+        "hidden_size": 4096,
+        "num_layers": 32,
+        "num_attention_heads": 32,
+        "num_key_value_heads": 8,
+        "vocab_size": 32768,
+        "tie_word_embeddings": False,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3",
+        "supported_quantizations": ["4bit-nf4"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 512,
+                "batch_size": 1,
+                "peak_vram_mb": 6414,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 512,
+                "batch_size": 1,
+                "peak_vram_mb": 5484,
+                "note": "Unsloth, tam uzunluk",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": "8 GB'de sinirda calisir; 16-bit LoRA CALISMAZ.",
+    },
+    # 2026-10-08: RTX 4060 kapasite merdiveninde olculen, erisilebilir 1B-8B
+    # modeller (docs/hardware/nvidia-linux.tr.md 5.9). Unsloth satirlarinin bir kismi
+    # degerlendirmede logit tensoru olusan eski imajla olculdu (ust sinir).
+    {
+        "key": "gemma-3-1b-it",
+        "display_name": "Gemma 3 1B IT",
+        "hf_id": "google/gemma-3-1b-it",
+        "family": "gemma3_text",
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 999_885_952,
+        "context_length": 32768,
+        "hidden_size": 1152,
+        "num_layers": 26,
+        "num_attention_heads": 4,
+        "num_key_value_heads": 1,
+        "vocab_size": 262144,
+        "tie_word_embeddings": True,
+        "license": "Gemma Terms of Use",
+        "license_url": "https://huggingface.co/google/gemma-3-1b-it",
+        "requires_hf_token": True,
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 6522,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 3222,
+                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": (
+            "HF'te kapali depo: erisim onayi ve HF_TOKEN gerekir. 262k sozluk: HF "
+            "yolunda 1.024 tokende kalir."
+        ),
+    },
+    {
+        "key": "qwen3-1.7b",
+        "display_name": "Qwen3 1.7B",
+        "hf_id": "Qwen/Qwen3-1.7B",
+        "family": "qwen3",
+        "tokenizer_info_json": {"reasoning_parser": "qwen3"},
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 2_031_739_904,
+        "context_length": 40960,
+        "hidden_size": 2048,
+        "num_layers": 28,
+        "num_attention_heads": 16,
+        "num_key_value_heads": 8,
+        "vocab_size": 151936,
+        "tie_word_embeddings": True,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/Qwen/Qwen3-1.7B",
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 5634,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 2681,
+                "note": "Unsloth, tam uzunluk, lora_dropout 0.05",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 8192,
+                "batch_size": 1,
+                "peak_vram_mb": 3491,
+                "note": "Unsloth, tam uzunluk, lora_dropout 0.05",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": (
+            "Unsloth ile 8 GB kartta uzun baglam; HF yolunda 1.024 token. Uzun "
+            "baglamda sinir host RAM'dir."
+        ),
+    },
+    {
+        "key": "qwen2.5-3b-instruct",
+        "display_name": "Qwen2.5 3B Instruct",
+        "hf_id": "Qwen/Qwen2.5-3B-Instruct",
+        "family": "qwen2",
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 3_085_938_688,
+        "context_length": 32768,
+        "hidden_size": 2048,
+        "num_layers": 36,
+        "num_attention_heads": 16,
+        "num_key_value_heads": 2,
+        "vocab_size": 151936,
+        "tie_word_embeddings": True,
+        "license": "Qwen Research License",
+        "license_url": "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct",
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 6862,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 3924,
+                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 2048,
+                "batch_size": 1,
+                "peak_vram_mb": 4866,
+                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": (
+            "Qwen Research lisansi: ticari olmayan kullanim. HF yolunda 1.024 "
+            "token; Unsloth ile daha uzun."
+        ),
+    },
+    {
+        "key": "phi-3.5-mini-instruct",
+        "display_name": "Phi-3.5 mini Instruct",
+        "hf_id": "microsoft/Phi-3.5-mini-instruct",
+        "family": "phi3",
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 3_821_079_552,
+        "context_length": 131072,
+        "hidden_size": 3072,
+        "num_layers": 32,
+        "num_attention_heads": 32,
+        "num_key_value_heads": 32,
+        "vocab_size": 32064,
+        "tie_word_embeddings": False,
+        "license": "MIT",
+        "license_url": "https://huggingface.co/microsoft/Phi-3.5-mini-instruct",
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 4462,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 4096,
+                "batch_size": 1,
+                "peak_vram_mb": 7528,
+                "note": "Hugging Face, tam uzunluk",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 3492,
+                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+            },
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 4096,
+                "batch_size": 1,
+                "peak_vram_mb": 3916,
+                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": "32k sozluk: HF yolunda 4.096 token sigar.",
+    },
+    {
+        "key": "qwen3-4b-instruct-2507",
+        "display_name": "Qwen3 4B Instruct 2507",
+        "hf_id": "Qwen/Qwen3-4B-Instruct-2507",
+        "family": "qwen3",
+        "tokenizer_info_json": {},
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 4_022_468_096,
+        "context_length": 262144,
+        "hidden_size": 2560,
+        "num_layers": 36,
+        "num_attention_heads": 32,
+        "num_key_value_heads": 8,
+        "vocab_size": 151936,
+        "tie_word_embeddings": True,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 1024,
+                "batch_size": 1,
+                "peak_vram_mb": 4818,
+                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": "8 GB kartta Unsloth ile; HF yolunu on kontrol reddeder.",
+    },
+    {
+        "key": "qwen3-8b",
+        "display_name": "Qwen3 8B",
+        "hf_id": "Qwen/Qwen3-8B",
+        "family": "qwen3",
+        "tokenizer_info_json": {"reasoning_parser": "qwen3"},
+        "modality": "text",
+        "task_types": list(CAUSAL_LM_TASKS),
+        "param_count": 8_190_735_360,
+        "context_length": 40960,
+        "hidden_size": 4096,
+        "num_layers": 36,
+        "num_attention_heads": 32,
+        "num_key_value_heads": 8,
+        "vocab_size": 151936,
+        "tie_word_embeddings": False,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/Qwen/Qwen3-8B",
+        "supported_quantizations": ["4bit-nf4", "8bit", "none"],
+        "verified_gpu_model": None,
+        "verified_configs_json": [],
+        "vram_profile_json": _profile(),
+        "notes": (
+            "8 GB kartta sigmaz (4-bit, 512 token bile; ayri gomme ve cikis matrisi "
+            "~1,2 GB'lik). 16 GB ve ustu kart."
+        ),
+    },
+    {
+        "key": "bert-base-turkish-cased",
+        "display_name": "BERTurk Base (cased)",
+        "hf_id": "dbmdz/bert-base-turkish-cased",
+        "family": "bert",
+        "modality": "text",
+        "task_types": ["text-classification"],
+        "param_count": 110_000_000,
+        "context_length": 512,
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_attention_heads": 12,
+        "vocab_size": 32000,
+        "license": "MIT",
+        "license_url": "https://huggingface.co/dbmdz/bert-base-turkish-cased",
+        "supported_quantizations": ["none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "none",
+                "max_seq_length": 256,
+                "batch_size": 16,
+                "peak_vram_mb": 3796,
+                "note": "Tam uzunluk",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none": 2.0, "8bit": 1.05, "4bit-nf4": 0.55},
+        ),
+        "notes": "Turkce metin siniflandirma icin varsayilan.",
+    },
+    {
+        "key": "deberta-v3-base",
+        "display_name": "DeBERTa v3 Base",
+        "hf_id": "microsoft/deberta-v3-base",
+        "family": "deberta",
+        "modality": "text",
+        "task_types": ["text-classification"],
+        "param_count": 184_000_000,
+        "context_length": 512,
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_attention_heads": 12,
+        "vocab_size": 128100,
+        "license": "MIT",
+        "license_url": "https://huggingface.co/microsoft/deberta-v3-base",
+        "supported_quantizations": ["none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "none",
+                "max_seq_length": 256,
+                "batch_size": 8,
+                "peak_vram_mb": 5880,
+                "note": "Tam uzunluk; batch 16 kartin %95'ini tuttu",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none": 2.0, "8bit": 1.05, "4bit-nf4": 0.55},
+        ),
+    },
+    {
+        "key": "multilingual-e5-small",
+        "display_name": "Multilingual E5 Small",
+        "hf_id": "intfloat/multilingual-e5-small",
+        "family": "e5",
+        "modality": "text",
+        "task_types": ["embedding"],
+        "param_count": 118_000_000,
+        "context_length": 512,
+        "hidden_size": 384,
+        "num_layers": 12,
+        "num_attention_heads": 12,
+        "vocab_size": 250037,
+        "license": "MIT",
+        "license_url": "https://huggingface.co/intfloat/multilingual-e5-small",
+        "supported_quantizations": ["none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "none",
+                "max_seq_length": 256,
+                "batch_size": 16,
+                "peak_vram_mb": 5056,
+                "note": "Tam uzunluk; anchor, positive, negative",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none": 2.0, "8bit": 1.05, "4bit-nf4": 0.55},
+        ),
+    },
+    {
+        "key": "whisper-small",
+        "display_name": "Whisper Small",
+        "hf_id": "openai/whisper-small",
+        "family": "whisper",
+        "modality": "audio",
+        "task_types": ["asr"],
+        "param_count": 244_000_000,
+        "context_length": 448,
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_attention_heads": 12,
+        "num_key_value_heads": 12,
+        "vocab_size": 51865,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/openai/whisper-small",
+        "supported_quantizations": ["none", "8bit", "4bit-nf4"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 448,
+                "batch_size": 1,
+                "peak_vram_mb": 950,
+                "note": "Demo kayitlari 3-4 sn, kisa etiketler",
+            },
+            {
+                "quantization": "none",
+                "max_seq_length": 448,
+                "batch_size": 4,
+                "peak_vram_mb": 1408,
+                "note": "Demo kayitlari 3-4 sn, kisa etiketler",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none": 2.0, "8bit": 1.05, "4bit-nf4": 0.55},
+        ),
+        "notes": "Turkce ASR LoRA icin varsayilan.",
+    },
+    {
+        "key": "whisper-large-v3",
+        "display_name": "Whisper Large v3",
+        "hf_id": "openai/whisper-large-v3",
+        "family": "whisper",
+        "modality": "audio",
+        "task_types": ["asr"],
+        "param_count": 1_550_000_000,
+        "context_length": 448,
+        "hidden_size": 1280,
+        "num_layers": 32,
+        "num_attention_heads": 20,
+        "num_key_value_heads": 20,
+        "vocab_size": 51866,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/openai/whisper-large-v3",
+        "supported_quantizations": ["4bit-nf4"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "4bit-nf4",
+                "max_seq_length": 448,
+                "batch_size": 1,
+                "peak_vram_mb": 2446,
+                "note": "Demo kayitlari 3-4 sn, kisa etiketler",
+            },
+        ],
+        "vram_profile_json": _profile(),
+        "notes": "8 GB'de sinirda. Once whisper-small ile deneyin.",
+    },
+    {
+        "key": "vit-base-patch16-224",
+        "display_name": "ViT Base (patch16, 224px)",
+        "hf_id": "google/vit-base-patch16-224-in21k",
+        "family": "vit",
+        "modality": "image",
+        "task_types": ["image-classification"],
+        "param_count": 86_600_000,
+        "context_length": 197,
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_attention_heads": 12,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/google/vit-base-patch16-224-in21k",
+        "supported_quantizations": ["none-bf16", "none-fp16"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "none-bf16",
+                "max_seq_length": 197,
+                "batch_size": 32,
+                "peak_vram_mb": 4172,
+                "note": "224 piksel",
+            },
+            {
+                "quantization": "none-bf16",
+                "max_seq_length": 197,
+                "batch_size": 16,
+                "peak_vram_mb": 2994,
+                "note": "224 piksel",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none-bf16": 2.0, "none-fp16": 2.0, "none": 2.0}
+        ),
+        "notes": "Gorsel siniflandirma icin varsayilan.",
+    },
+    {
+        "key": "siglip-base-patch16-224",
+        "display_name": "SigLIP Base (patch16, 224px)",
+        "hf_id": "google/siglip-base-patch16-224",
+        "family": "siglip",
+        "modality": "image",
+        "task_types": ["image-classification"],
+        # Goruntu siniflandirma yalnizca goruntu kulesini yukler
+        # (SiglipForImageClassification: 92,9 milyon, olculdu). 203 milyon
+        # metin kulesiyle birlikteki sayidir; bellek tahminini 2 kat sisiriyordu.
+        "param_count": 93_000_000,
+        "context_length": 196,
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_attention_heads": 12,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/google/siglip-base-patch16-224",
+        "supported_quantizations": ["none-bf16", "none-fp16"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "none-bf16",
+                "max_seq_length": 196,
+                "batch_size": 16,
+                "peak_vram_mb": 3034,
+                "note": "224 piksel",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none-bf16": 2.0, "none-fp16": 2.0, "none": 2.0}
+        ),
+        "notes": "ViT'ten guclu gorsel-dil on egitimi; siniflandirmada iyi.",
+    },
+    {
+        "key": "convnext-tiny-224",
+        "display_name": "ConvNeXt Tiny (224px)",
+        "hf_id": "facebook/convnext-tiny-224",
+        "family": "convnext",
+        "modality": "image",
+        "task_types": ["image-classification"],
+        "param_count": 28_600_000,
+        "context_length": 0,
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_attention_heads": 1,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/facebook/convnext-tiny-224",
+        "supported_quantizations": ["none-bf16", "none-fp16"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "none-bf16",
+                "max_seq_length": 0,
+                "batch_size": 64,
+                "peak_vram_mb": 4950,
+                "note": "224 piksel",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none-bf16": 2.0, "none-fp16": 2.0, "none": 2.0}
+        ),
+        "notes": "Evrisimli mimari; kucuk veri setlerinde ViT'ten stabil.",
+    },
+    {
+        "key": "bert-base-turkish-ner",
+        "display_name": "BERTurk Base (NER icin)",
+        "hf_id": "dbmdz/bert-base-turkish-cased",
+        "family": "bert",
+        "modality": "text",
+        "task_types": ["token-classification", "reranking"],
+        "param_count": 110_000_000,
+        "context_length": 512,
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_attention_heads": 12,
+        "vocab_size": 32000,
+        "license": "MIT",
+        "license_url": "https://huggingface.co/dbmdz/bert-base-turkish-cased",
+        "supported_quantizations": ["none-bf16", "none-fp16"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "none-bf16",
+                "max_seq_length": 256,
+                "batch_size": 16,
+                "peak_vram_mb": 3812,
+                "note": "Tam uzunluk",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none-bf16": 2.0, "none-fp16": 2.0, "none": 2.0}
+        ),
+        "notes": "Turkce NER ve yeniden siralama icin.",
+    },
+    {
+        "key": "wav2vec2-base",
+        "display_name": "Wav2Vec2 Base",
+        "hf_id": "facebook/wav2vec2-base",
+        "family": "wav2vec2",
+        "modality": "audio",
+        "task_types": ["audio-classification"],
+        "param_count": 95_000_000,
+        "context_length": 0,
+        "hidden_size": 768,
+        "num_layers": 12,
+        "num_attention_heads": 12,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/facebook/wav2vec2-base",
+        "supported_quantizations": ["none"],
+        "verified_gpu_model": CATALOG_MEASUREMENT_GPU,
+        "verified_configs_json": [
+            {
+                "quantization": "none",
+                "max_seq_length": 0,
+                "batch_size": 4,
+                "peak_vram_mb": 3632,
+                "note": "Demo kayitlari 3-4 sn; 10 sn kayitta daha fazla",
+            },
+        ],
+        "vram_profile_json": _profile(
+            bytes_per_param={"none": 2.0, "8bit": 1.05, "4bit-nf4": 0.55}
+        ),
+    },
+    # --- DGX Spark devreye alma kilavuzunun modelleri ----------------------
+    # Cok dilli RAG yigini: gomme (bge-m3) ve yeniden siralama (bge-reranker-v2-m3).
+    # Bu katalogda OLCULMEDI: VRAM yalnizca parametre sayisindan tahmin edilir
+    # (`verified_gpu_model` bos), olculen ilk kosu profili gunceller.
+    {
+        "key": "bge-m3",
+        "display_name": "BGE-M3 (cok dilli gomme)",
+        "hf_id": "BAAI/bge-m3",
+        "family": "xlm-roberta",
+        "modality": "text",
+        "task_types": ["embedding"],
+        "param_count": 568_000_000,
+        "context_length": 8192,
+        "hidden_size": 1024,
+        "num_layers": 24,
+        "num_attention_heads": 16,
+        "vocab_size": 250002,
+        "license": "MIT",
+        "license_url": "https://huggingface.co/BAAI/bge-m3",
+        "supported_quantizations": ["none"],
+        "verified_gpu_model": None,
+        "verified_configs_json": [],
+        "vram_profile_json": _profile(bytes_per_param={"none": 2.0}),
+        "notes": (
+            "Cok dilli RAG korpuslari icin gomme modeli (DGX Spark kilavuzu). Turkce ve "
+            "Ingilizce. Bu katalogda olculmedi."
+        ),
+    },
+    {
+        "key": "bge-reranker-v2-m3",
+        "display_name": "BGE Reranker v2 M3",
+        "hf_id": "BAAI/bge-reranker-v2-m3",
+        "family": "xlm-roberta",
+        "modality": "text",
+        "task_types": ["reranking"],
+        "param_count": 568_000_000,
+        "context_length": 8192,
+        "hidden_size": 1024,
+        "num_layers": 24,
+        "num_attention_heads": 16,
+        "vocab_size": 250002,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/BAAI/bge-reranker-v2-m3",
+        "supported_quantizations": ["none"],
+        "verified_gpu_model": None,
+        "verified_configs_json": [],
+        "vram_profile_json": _profile(bytes_per_param={"none": 2.0}),
+        "notes": (
+            "Cok dilli RAG icin yeniden siralayici (DGX Spark kilavuzu). Kendi alan "
+            "metinlerinizle ince ayar icin cross-encoder-rerank sablonu. Bu katalogda olculmedi."
+        ),
+    },
+    # Yalnizca cikarim: NVFP4 nicemli MoE. Bu yiginda egitilemez (NVFP4 agirlik
+    # LoRA ile egitilmez; mimari daha yeni bir transformers ister). Oturumda
+    # vLLM ile sunulur: hazir ayar `spark-qwen36-nvfp4` (kilavuz, Faz 8).
+    {
+        "key": "qwen3.6-35b-a3b-nvfp4",
+        "display_name": "Qwen3.6 35B-A3B NVFP4 (yalnizca cikarim)",
+        "hf_id": "nvidia/Qwen3.6-35B-A3B-NVFP4",
+        "family": "qwen3.6-moe",
+        "tokenizer_info_json": {"reasoning_parser": "qwen3"},
+        "modality": "text",
+        "task_types": ["inference"],
+        "param_count": 35_000_000_000,
+        "context_length": 262144,
+        "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/nvidia/Qwen3.6-35B-A3B-NVFP4",
+        # Egitim nicemlemesi yok: bu model egitilmez (yalnizca cikarim).
+        "supported_quantizations": [],
+        "verified_gpu_model": None,
+        "verified_configs_json": [],
+        "vram_profile_json": _profile(bytes_per_param={"nvfp4": 0.6}),
+        "notes": (
+            "MoE (35B toplam / 3B aktif), metin + goruntu. NVFP4 agirlik ~21 GB. vLLM >= 0.28 "
+            "ve Blackwell (DGX Spark GB10) ister; Mac'te acilmaz. Cikarim oturumunda "
+            "'spark-qwen36-nvfp4' hazir ayariyla sunulur."
+        ),
+    },
+]
+
+
+def _catalog_row(entry: dict[str, Any]) -> dict[str, Any]:
+    """Seed kaydini tablo satirina cevirir.
+
+    `is_verified_on_this_gpu` sutunu adina ragmen "bu makinede" demez;
+    yalnizca bir olcum KAYDI oldugunu soyler ve kaydin kokeni
+    (`verified_gpu_model`) ile birlikte anlamlidir. Eskiden seed her
+    kayitta bu bayragi elle `True` yaziyordu; Apple Silicon bir makinede
+    API bunu oldugu gibi dondurunce RTX 4060 olcumu "bu GPU'da dogrulandi"
+    diye okunuyordu. Bayrak artik kokenden TURETILIR; "bu makinede mi"
+    sorusu okuma aninda `api/v1/base_models.py` icinde hesaplanir.
+    """
+    return {**entry, "is_verified_on_this_gpu": bool(entry.get("verified_gpu_model"))}
+
+
+async def seed_base_models(session: AsyncSession) -> None:
+    for raw_entry in CATALOG:
+        entry = _catalog_row(raw_entry)
+        row = (
+            await session.execute(
+                select(BaseModelCatalog).where(BaseModelCatalog.key == entry["key"])
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            session.add(BaseModelCatalog(**entry))
+            log.info("seed.base_model_created", key=entry["key"])
+        else:
+            # Olculmus VRAM profili run'lardan guncellenir; seed onu ezmez.
+            for field, value in entry.items():
+                if field in {"key", "vram_profile_json"}:
+                    continue
+                setattr(row, field, value)
+    await session.flush()

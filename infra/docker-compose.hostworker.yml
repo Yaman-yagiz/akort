@@ -1,0 +1,27 @@
+# Host uzerinde worker calistirmak icin (Apple Silicon / MPS).
+#
+# Docker macOS'ta Metal cihazini konteynere geciremez; bu yuzden egitim ve
+# indeksleme host uzerinde calisir (ADR-0008). Host'taki worker'in
+# veritabanina, kuyruga ve nesne depolamaya ulasabilmesi gerekir.
+#
+# Portlar YALNIZCA 127.0.0.1'e baglanir: varsayilan kurulumda bu servisler
+# disariya hic acilmaz, bu override onlari yalnizca yerel makineye acar.
+# Ag uzerindeki baska bir makine yine erisemez.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+
+  redis:
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+
+  # Host'taki worker'in konteyner icinde calisan bir worker ile ayni isi iki
+  # kez almasini onlemek icin konteyner worker'lari durdurulur.
+  worker-gpu:
+    deploy:
+      replicas: 0
+
+  worker-cpu:
+    deploy:
+      replicas: 0

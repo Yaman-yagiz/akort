@@ -1,0 +1,37 @@
+groups:
+  - name: mtp
+    rules:
+      - alert: DiskKullanimYuksek
+        expr: akort_disk_usage_percent > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk kullanimi %85 esigini asti"
+          description: "Yeni job'lar kuyruga alinmiyor. Checkpoint'leri temizleyin."
+
+      - alert: GpuSicaklikYuksek
+        expr: akort_gpu_temperature_celsius > 83
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GPU sicakligi yuksek ({{ $value }} C)"
+
+      - alert: KuyrukBirikiyor
+        expr: akort_queue_length{queue="gpu"} > 5
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "GPU kuyrugunda 5'ten fazla job bekliyor"
+
+      - alert: ApiHataOrani
+        expr: |
+          sum(rate(akort_http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(akort_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API 5xx orani %5'in uzerinde"

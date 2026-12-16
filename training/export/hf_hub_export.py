@@ -1,0 +1,316 @@
+"""Hugging Face Hub'a yayinlama (`huggingface-hub` hedefi).
+
+Bu konteyner **hicbir sey hesaplamaz**: platformun zaten urettigi
+agirliklari ve model card'i alir ve Hub'a yukler. Yeni bir agirlik uretmek
+merge/gguf export'larinin isidir.
+
+Guvenlik notlari:
+
+- Token ortam degiskeninden (`HF_TOKEN`) gelir; config.json'a YAZILMAZ ve
+  hicbir log satirina dusmez.
+- Depo kimligi platformda dogrulanmistir (`app.services.hub_publish`);
+  burada ikinci kez bicim kontrolu yapilir, cunku bu konteyner ag disina
+  cikan tek export hedefidir.
+- Yukleme oncesi dosya listesi yazdirilir. Kullanici neyin disariya
+  cikacagini islem bitmeden gorur.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, "/app")
+
+from common.reporter import OUTPUT_DIR, download_prefix
+
+from export.common import (
+    EXPORT_BUCKET,
+    PLATFORM_METADATA_NAMES,
+    TRAINING_STATE_NAMES,
+    fetch_checkpoint,
+    human_size,
+    log,
+    sha256_file,
+    tool_versions,
+    write_license_files,
+    write_result,
+)
+
+REPO_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+
+# Depoya YUKLENMEYECEK dosyalar. Liste export/common.py'de tek yerde
+# tanimlidir: adapter paketiyle HF deposunun ayni kurali uygulamasi gerekir.
+SKIP_NAMES = TRAINING_STATE_NAMES | PLATFORM_METADATA_NAMES
+SKIP_SUFFIXES = {".lock", ".tmp"}
+
+
+def _staging_from_source(spec: dict[str, Any]) -> Path:
+    """Yuklenecek dosyalari tek bir dizinde toplar."""
+    config = spec.get("config") or {}
+    source = str(config.get("source", "adapter"))
+    staging = OUTPUT_DIR / "hub"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True, exist_ok=True)
+
+    if source == "adapter":
+        # Adapter agirliklari dogrudan checkpoint'ten gelir.
+        adapter_dir = fetch_checkpoint(spec, OUTPUT_DIR / "checkpoint")
+        for path in sorted(adapter_dir.rglob("*")):
+            if not path.is_file():
+                continue
+            if path.name in SKIP_NAMES or path.suffix in SKIP_SUFFIXES:
+                continue
+            destination = staging / path.relative_to(adapter_dir)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, destination)
+        if not (staging / "adapter_config.json").exists():
+            raise RuntimeError(
+                "Checkpoint'te adapter_config.json yok; bu bir LoRA calistirmasi degil. "
+                "Tam model yayinlamak icin once 'merged-safetensors' export'unu calistirin."
+            )
+    else:
+        # merged / gguf: daha once tamamlanmis export'un ciktisi indirilir.
+        prefix = spec.get("source_prefix")
+        if not prefix:
+            raise RuntimeError(f"'{source}' kaynagi icin export onegi (source_prefix) verilmedi.")
+        count = download_prefix(prefix, staging, bucket=EXPORT_BUCKET)
+        if count == 0:
+            raise RuntimeError(f"Kaynak export bos: {prefix}")
+        for path in list(staging.rglob("*")):
+            if path.is_file() and (path.name in SKIP_NAMES or path.suffix in SKIP_SUFFIXES):
+                path.unlink()
+        log(f"Kaynak export indirildi: {count} dosya ({source})")
+
+    write_license_files(staging, spec)
+    return staging
+
+
+def _write_model_card(staging: Path, spec: dict[str, Any]) -> None:
+    card = spec.get("model_card")
+    if not card:
+        raise RuntimeError(
+            "Model card uretilemedi. Lisans ve kisitlarin agirliklarla birlikte "
+            "gitmesi zorunlu oldugu icin yayinlama durduruldu."
+        )
+    (staging / "README.md").write_text(card, encoding="utf-8")
+
+
+def _describe(staging: Path) -> list[dict[str, Any]]:
+    files = []
+    for path in sorted(staging.rglob("*")):
+        if not path.is_file():
+            continue
+        files.append(
+            {
+                "name": path.relative_to(staging).as_posix(),
+                "size_bytes": path.stat().st_size,
+                "sha256": sha256_file(path),
+            }
+        )
+    return files
+
+
+# Bu boyutun altindaki dosyalar commit'e bellekten girer (Hub onlari LFS'e koymaz;
+# icerik commit aninda okunur). Ustundekiler tek tek on-yuklenir ve diskten silinir.
+SMALL_FILE_BYTES = 10 * 1024 * 1024
+
+
+def _stream_publish(
+    api: Any,
+    spec: dict[str, Any],
+    *,
+    repo_id: str,
+    commit_message: str,
+    create_pr: bool,
+) -> tuple[Any, list[dict[str, Any]]]:
+    """Kaynak dosyalari tek tek indirir, Hub'a on-yukler ve siler; tek commit atar.
+
+    Taban modelden uretilen bir GGUF serisi (9B: ~70 GB) calisma alanina once
+    tamamen indirilseydi disk ikinci bir kopya kadar dolardi.
+    """
+    from common.reporter import s3_client
+    from huggingface_hub import CommitOperationAdd
+
+    staging = OUTPUT_DIR / "hub"
+    staging.mkdir(parents=True, exist_ok=True)
+    client = s3_client()
+    operations: list[Any] = []
+    files: list[dict[str, Any]] = []
+    for item in spec["source_files"]:
+        name = str(item["name"])
+        if name in SKIP_NAMES or Path(name).suffix in SKIP_SUFFIXES or "/" in name:
+            continue
+        local = staging / name
+        client.download_file(EXPORT_BUCKET, item["s3_key"], str(local))
+        size = local.stat().st_size
+        digest = sha256_file(local)
+        if item.get("sha256") and item["sha256"] != digest:
+            raise RuntimeError(f"Ozet uyusmuyor, yayin durdu: {name}")
+        if size < SMALL_FILE_BYTES:
+            operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=local.read_bytes())
+        else:
+            operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=str(local))
+            api.preupload_lfs_files(repo_id, additions=[operation], create_pr=create_pr)
+        local.unlink()
+        operations.append(operation)
+        files.append({"name": name, "size_bytes": size, "sha256": digest})
+        log(f"  yuklendi: {name} ({human_size(size)})")
+
+    card = spec.get("model_card")
+    if not card:
+        raise RuntimeError("Model karti yok; lisans ve kisitlar agirliklarla birlikte gitmeli.")
+    sums = "".join(f"{f['sha256']}  {f['name']}\n" for f in files)
+    for name, body in (("README.md", card), ("SHA256SUMS", sums)):
+        data = body.encode("utf-8")
+        operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=data))
+        files.append({"name": name, "size_bytes": len(data), "sha256": None})
+    commit = api.create_commit(
+        repo_id=repo_id,
+        repo_type="model",
+        operations=operations,
+        commit_message=commit_message,
+        create_pr=create_pr,
+    )
+    return commit, files
+
+
+def run(spec: dict[str, Any]) -> None:
+    config = spec.get("config") or {}
+    repo_id = str(config.get("repo_id", "")).strip()
+    if not REPO_ID_PATTERN.match(repo_id):
+        raise RuntimeError(f"Gecersiz depo kimligi: {repo_id!r}")
+
+    token = os.environ.get("HF_TOKEN")
+    if not token:
+        raise RuntimeError(
+            "HF_TOKEN tanimli degil. Ayarlar > Kimlik bilgileri bolumunden yazma "
+            "yetkili bir Hugging Face token'i girin."
+        )
+
+    private = bool(config.get("private", True))
+    create_pr = bool(config.get("create_pr", False))
+    commit_message = str(config.get("commit_message") or "Upload from Akort")
+
+    if spec.get("source_files"):
+        _run_streamed(spec, repo_id, token, private, create_pr, commit_message)
+        return
+
+    staging = _staging_from_source(spec)
+    _write_model_card(staging, spec)
+    files = _describe(staging)
+    total_bytes = sum(item["size_bytes"] for item in files)
+
+    log(f"Depo: {repo_id} ({'ozel' if private else 'HERKESE ACIK'})")
+    log(f"Yuklenecek {len(files)} dosya, toplam {human_size(total_bytes)}:")
+    for item in files:
+        log(f"  {item['name']}  ({human_size(item['size_bytes'])})")
+
+    from huggingface_hub import HfApi
+
+    api = HfApi(token=token)
+    started = time.time()
+
+    api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
+    log(f"Depo hazir: {repo_id}")
+
+    commit = api.upload_folder(
+        repo_id=repo_id,
+        repo_type="model",
+        folder_path=str(staging),
+        commit_message=commit_message,
+        create_pr=create_pr,
+    )
+    duration = round(time.time() - started, 2)
+
+    commit_url = getattr(commit, "commit_url", None) or str(commit)
+    pr_url = getattr(commit, "pr_url", None)
+    log(f"Yuklendi: {commit_url}")
+    if pr_url:
+        log(f"Pull request: {pr_url}")
+
+    artifact = {
+        "name": "huggingface-hub",
+        "type": "hub-publication",
+        # Hub'a yuklenen dosyalar MinIO'ya kopyalanmaz; artifact kaydi
+        # yayinin nereye gittigini belgeler.
+        "s3_key": None,
+        "bucket": None,
+        "size_bytes": total_bytes,
+        "sha256": None,
+        "duration_seconds": duration,
+        "file_count": len(files),
+        "repo_id": repo_id,
+        "repo_url": f"https://huggingface.co/{repo_id}",
+        "commit_url": commit_url,
+        "pr_url": pr_url,
+        "private": private,
+        "source": str(config.get("source", "adapter")),
+        "files": files,
+    }
+
+    import huggingface_hub
+
+    versions = tool_versions({"huggingface_hub": huggingface_hub.__version__})
+    write_result([artifact], versions, spec)
+
+
+def _run_streamed(
+    spec: dict[str, Any],
+    repo_id: str,
+    token: str,
+    private: bool,
+    create_pr: bool,
+    commit_message: str,
+) -> None:
+    """Taban modelden uretilen GGUF serisinin yayini (dosyalar tek tek akitilir)."""
+    config = spec.get("config") or {}
+    total = sum(int(item.get("size_bytes") or 0) for item in spec["source_files"])
+    log(f"Depo: {repo_id} ({'ozel' if private else 'HERKESE ACIK'})")
+    count = len(spec["source_files"])
+    log(f"Yuklenecek {count} dosya + README.md + SHA256SUMS, toplam ~{human_size(total)}")
+
+    from huggingface_hub import HfApi
+
+    api = HfApi(token=token)
+    started = time.time()
+    api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
+    commit, files = _stream_publish(
+        api, spec, repo_id=repo_id, commit_message=commit_message, create_pr=create_pr
+    )
+    gated = bool(config.get("gated")) and not private
+    if gated:
+        # Indiren, kosullari (model kartindaki lisans ve kisitlar) kabul eder.
+        api.update_repo_settings(repo_id=repo_id, gated="auto")
+    commit_url = getattr(commit, "commit_url", None) or str(commit)
+    pr_url = getattr(commit, "pr_url", None)
+    log(f"Yuklendi: {commit_url}")
+
+    artifact = {
+        "name": "huggingface-hub",
+        "type": "hub-publication",
+        "s3_key": None,
+        "bucket": None,
+        "size_bytes": sum(f["size_bytes"] for f in files),
+        "sha256": None,
+        "duration_seconds": round(time.time() - started, 2),
+        "file_count": len(files),
+        "repo_id": repo_id,
+        "repo_url": f"https://huggingface.co/{repo_id}",
+        "commit_url": commit_url,
+        "pr_url": pr_url,
+        "private": private,
+        "gated": gated,
+        "source": "gguf",
+        "files": files,
+    }
+
+    import huggingface_hub
+
+    write_result([artifact], tool_versions({"huggingface_hub": huggingface_hub.__version__}), spec)

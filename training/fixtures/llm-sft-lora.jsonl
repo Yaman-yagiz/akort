@@ -1,0 +1,258 @@
+{"_t": 0.0, "type": "stage", "stage": "loading_model"}
+{"_t": 0.0, "type": "log", "level": "INFO", "message": "Taban model yukleniyor (4-bit NF4)."}
+{"_t": 12.0, "type": "stage", "stage": "tokenizing"}
+{"_t": 12.0, "type": "log", "level": "INFO", "message": "train=12202 ornek, vocab=588"}
+{"_t": 18.0, "type": "stage", "stage": "training"}
+{"_t": 19.8, "type": "metric", "step": 1, "key": "train/loss", "value": 6.396617}
+{"_t": 19.8, "type": "metric", "step": 1, "key": "train/learning_rate", "value": 0.00049998}
+{"_t": 19.8, "type": "progress", "step": 1, "epoch": 0.0026, "total_steps": 240, "eta_seconds": 430, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 19.8, "type": "telemetry", "vram_used_mb": 3920, "vram_total_mb": 8188, "utilization": 89.6, "temperature_c": 63.4, "power_watts": 109.3}
+{"_t": 27.0, "type": "metric", "step": 5, "key": "train/loss", "value": 6.331413}
+{"_t": 27.0, "type": "metric", "step": 5, "key": "train/learning_rate", "value": 0.00249732}
+{"_t": 27.0, "type": "progress", "step": 5, "epoch": 0.0131, "total_steps": 240, "eta_seconds": 423, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 27.0, "type": "telemetry", "vram_used_mb": 3996, "vram_total_mb": 8188, "utilization": 94.7, "temperature_c": 64.8, "power_watts": 113.9}
+{"_t": 36.0, "type": "metric", "step": 10, "key": "train/loss", "value": 6.220458}
+{"_t": 36.0, "type": "metric", "step": 10, "key": "train/learning_rate", "value": 0.00497861}
+{"_t": 36.0, "type": "progress", "step": 10, "epoch": 0.0262, "total_steps": 240, "eta_seconds": 414, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 36.0, "type": "telemetry", "vram_used_mb": 4065, "vram_total_mb": 8188, "utilization": 95.3, "temperature_c": 66.2, "power_watts": 116.9}
+{"_t": 45.0, "type": "metric", "step": 15, "key": "train/loss", "value": 5.953595}
+{"_t": 45.0, "type": "metric", "step": 15, "key": "train/learning_rate", "value": 0.00742794}
+{"_t": 45.0, "type": "progress", "step": 15, "epoch": 0.0393, "total_steps": 240, "eta_seconds": 405, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 45.0, "type": "telemetry", "vram_used_mb": 4085, "vram_total_mb": 8188, "utilization": 89.1, "temperature_c": 66.9, "power_watts": 115.6}
+{"_t": 54.0, "type": "metric", "step": 20, "key": "train/loss", "value": 5.155641}
+{"_t": 54.0, "type": "metric", "step": 20, "key": "train/learning_rate", "value": 0.00982963}
+{"_t": 54.0, "type": "progress", "step": 20, "epoch": 0.0525, "total_steps": 240, "eta_seconds": 396, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 54.0, "type": "telemetry", "vram_used_mb": 4051, "vram_total_mb": 8188, "utilization": 81.9, "temperature_c": 66.9, "power_watts": 110.5}
+{"_t": 54.0, "type": "log", "level": "INFO", "message": "adim 20/240 loss=5.1556 lr=9.83e-03"}
+{"_t": 63.0, "type": "metric", "step": 25, "key": "train/loss", "value": 5.095529}
+{"_t": 63.0, "type": "metric", "step": 25, "key": "train/learning_rate", "value": 0.00973465}
+{"_t": 63.0, "type": "progress", "step": 25, "epoch": 0.0656, "total_steps": 240, "eta_seconds": 387, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 63.0, "type": "telemetry", "vram_used_mb": 3974, "vram_total_mb": 8188, "utilization": 80.3, "temperature_c": 66.1, "power_watts": 104.2}
+{"_t": 72.0, "type": "metric", "step": 30, "key": "train/loss", "value": 4.499097}
+{"_t": 72.0, "type": "metric", "step": 30, "key": "train/learning_rate", "value": 0.0096194}
+{"_t": 72.0, "type": "progress", "step": 30, "epoch": 0.0787, "total_steps": 240, "eta_seconds": 378, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 72.0, "type": "telemetry", "vram_used_mb": 3877, "vram_total_mb": 8188, "utilization": 85.8, "temperature_c": 64.6, "power_watts": 99.8}
+{"_t": 81.0, "type": "metric", "step": 35, "key": "train/loss", "value": 3.490283}
+{"_t": 81.0, "type": "metric", "step": 35, "key": "train/learning_rate", "value": 0.00948436}
+{"_t": 81.0, "type": "progress", "step": 35, "epoch": 0.0918, "total_steps": 240, "eta_seconds": 369, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 81.0, "type": "telemetry", "vram_used_mb": 3791, "vram_total_mb": 8188, "utilization": 93.3, "temperature_c": 62.8, "power_watts": 99.4}
+{"_t": 90.0, "type": "metric", "step": 40, "key": "train/loss", "value": 3.772648}
+{"_t": 90.0, "type": "metric", "step": 40, "key": "train/learning_rate", "value": 0.00933013}
+{"_t": 90.0, "type": "progress", "step": 40, "epoch": 0.1049, "total_steps": 240, "eta_seconds": 360, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 90.0, "type": "telemetry", "vram_used_mb": 3742, "vram_total_mb": 8188, "utilization": 95.9, "temperature_c": 61.1, "power_watts": 103.2}
+{"_t": 90.0, "type": "log", "level": "INFO", "message": "adim 40/240 loss=3.7726 lr=9.33e-03"}
+{"_t": 90.0, "type": "stage", "stage": "evaluating"}
+{"_t": 90.0, "type": "metric", "step": 40, "key": "eval/loss", "value": 3.23828}
+{"_t": 90.0, "type": "metric", "step": 40, "key": "eval/perplexity", "value": 25.4898}
+{"_t": 98.0, "type": "stage", "stage": "training"}
+{"_t": 107.0, "type": "metric", "step": 45, "key": "train/loss", "value": 2.757483}
+{"_t": 107.0, "type": "metric", "step": 45, "key": "train/learning_rate", "value": 0.00915735}
+{"_t": 107.0, "type": "progress", "step": 45, "epoch": 0.118, "total_steps": 240, "eta_seconds": 351, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 107.0, "type": "telemetry", "vram_used_mb": 3745, "vram_total_mb": 8188, "utilization": 91.3, "temperature_c": 59.7, "power_watts": 109.3}
+{"_t": 116.0, "type": "metric", "step": 50, "key": "train/loss", "value": 2.086279}
+{"_t": 116.0, "type": "metric", "step": 50, "key": "train/learning_rate", "value": 0.00896677}
+{"_t": 116.0, "type": "progress", "step": 50, "epoch": 0.1311, "total_steps": 240, "eta_seconds": 342, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 116.0, "type": "telemetry", "vram_used_mb": 3800, "vram_total_mb": 8188, "utilization": 83.6, "temperature_c": 59.1, "power_watts": 114.8}
+{"_t": 125.0, "type": "metric", "step": 55, "key": "train/loss", "value": 2.492411}
+{"_t": 125.0, "type": "metric", "step": 55, "key": "train/learning_rate", "value": 0.0087592}
+{"_t": 125.0, "type": "progress", "step": 55, "epoch": 0.1442, "total_steps": 240, "eta_seconds": 333, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 125.0, "type": "telemetry", "vram_used_mb": 3891, "vram_total_mb": 8188, "utilization": 80.0, "temperature_c": 59.2, "power_watts": 117.0}
+{"_t": 134.0, "type": "metric", "step": 60, "key": "train/loss", "value": 1.826057}
+{"_t": 134.0, "type": "metric", "step": 60, "key": "train/learning_rate", "value": 0.00853553}
+{"_t": 134.0, "type": "progress", "step": 60, "epoch": 0.1574, "total_steps": 240, "eta_seconds": 324, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 134.0, "type": "telemetry", "vram_used_mb": 3991, "vram_total_mb": 8188, "utilization": 83.7, "temperature_c": 60.1, "power_watts": 114.8}
+{"_t": 134.0, "type": "log", "level": "INFO", "message": "adim 60/240 loss=1.8261 lr=8.54e-03"}
+{"_t": 134.0, "type": "stage", "stage": "saving"}
+{"_t": 134.0, "type": "checkpoint", "step": 60, "epoch": 0.1574, "path": "checkpoints/step-60", "metric_key": "eval/loss", "metric_value": 1.826057, "size_bytes": 134217728}
+{"_t": 138.0, "type": "sample_generation", "step": 60, "artifact_key": "samples/step-60.jsonl", "count": 3, "samples": [{"prompt": "asagidaki log satirinda hangi saldiri turu var ?", "output": "get / drop / windows / 1 . admin \" suphesi - kaynak log : get / 9728 / etc . \" suphesi - kaynak log :"}, {"prompt": "bu uyari icin bir soc analistine ilk adimi anlat .", "output": ") yolu ( ; surede get ) suphesi - probe log : get / search . 31 . 48 / 6274 / . sql \" 1640 -"}, {"prompt": "verilen olayi kisa bir olay kaydi olarak ozetle .", "output": "kaba ( / note . windows \" var . bir . adimi . . / . . / . . / . . / . . /"}]}
+{"_t": 138.0, "type": "stage", "stage": "training"}
+{"_t": 147.0, "type": "metric", "step": 65, "key": "train/loss", "value": 2.363129}
+{"_t": 147.0, "type": "metric", "step": 65, "key": "train/learning_rate", "value": 0.00829673}
+{"_t": 147.0, "type": "progress", "step": 65, "epoch": 0.1705, "total_steps": 240, "eta_seconds": 315, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 147.0, "type": "telemetry", "vram_used_mb": 4071, "vram_total_mb": 8188, "utilization": 91.4, "temperature_c": 61.5, "power_watts": 109.2}
+{"_t": 156.0, "type": "metric", "step": 70, "key": "train/loss", "value": 1.201617}
+{"_t": 156.0, "type": "metric", "step": 70, "key": "train/learning_rate", "value": 0.00804381}
+{"_t": 156.0, "type": "progress", "step": 70, "epoch": 0.1836, "total_steps": 240, "eta_seconds": 306, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 156.0, "type": "telemetry", "vram_used_mb": 4107, "vram_total_mb": 8188, "utilization": 95.9, "temperature_c": 63.3, "power_watts": 103.1}
+{"_t": 165.0, "type": "metric", "step": 75, "key": "train/loss", "value": 1.20418}
+{"_t": 165.0, "type": "metric", "step": 75, "key": "train/learning_rate", "value": 0.00777785}
+{"_t": 165.0, "type": "progress", "step": 75, "epoch": 0.1967, "total_steps": 240, "eta_seconds": 297, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 165.0, "type": "telemetry", "vram_used_mb": 4089, "vram_total_mb": 8188, "utilization": 93.2, "temperature_c": 65.0, "power_watts": 99.4}
+{"_t": 174.0, "type": "metric", "step": 80, "key": "train/loss", "value": 1.802624}
+{"_t": 174.0, "type": "metric", "step": 80, "key": "train/learning_rate", "value": 0.0075}
+{"_t": 174.0, "type": "progress", "step": 80, "epoch": 0.2098, "total_steps": 240, "eta_seconds": 288, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 174.0, "type": "telemetry", "vram_used_mb": 4023, "vram_total_mb": 8188, "utilization": 85.7, "temperature_c": 66.3, "power_watts": 99.8}
+{"_t": 174.0, "type": "log", "level": "INFO", "message": "adim 80/240 loss=1.8026 lr=7.50e-03"}
+{"_t": 174.0, "type": "stage", "stage": "evaluating"}
+{"_t": 174.0, "type": "metric", "step": 80, "key": "eval/loss", "value": 1.279388}
+{"_t": 174.0, "type": "metric", "step": 80, "key": "eval/perplexity", "value": 3.5944}
+{"_t": 182.0, "type": "stage", "stage": "training"}
+{"_t": 191.0, "type": "metric", "step": 85, "key": "train/loss", "value": 1.18179}
+{"_t": 191.0, "type": "metric", "step": 85, "key": "train/learning_rate", "value": 0.00721144}
+{"_t": 191.0, "type": "progress", "step": 85, "epoch": 0.2229, "total_steps": 240, "eta_seconds": 279, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 191.0, "type": "telemetry", "vram_used_mb": 3930, "vram_total_mb": 8188, "utilization": 80.3, "temperature_c": 67.0, "power_watts": 104.3}
+{"_t": 200.0, "type": "metric", "step": 90, "key": "train/loss", "value": 1.809755}
+{"_t": 200.0, "type": "metric", "step": 90, "key": "train/learning_rate", "value": 0.00691342}
+{"_t": 200.0, "type": "progress", "step": 90, "epoch": 0.236, "total_steps": 240, "eta_seconds": 270, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 200.0, "type": "telemetry", "vram_used_mb": 3838, "vram_total_mb": 8188, "utilization": 82.0, "temperature_c": 66.8, "power_watts": 110.6}
+{"_t": 209.0, "type": "metric", "step": 95, "key": "train/loss", "value": 0.881391}
+{"_t": 209.0, "type": "metric", "step": 95, "key": "train/learning_rate", "value": 0.0066072}
+{"_t": 209.0, "type": "progress", "step": 95, "epoch": 0.2491, "total_steps": 240, "eta_seconds": 261, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 209.0, "type": "telemetry", "vram_used_mb": 3775, "vram_total_mb": 8188, "utilization": 89.2, "temperature_c": 65.8, "power_watts": 115.6}
+{"_t": 218.0, "type": "metric", "step": 100, "key": "train/loss", "value": 0.885786}
+{"_t": 218.0, "type": "metric", "step": 100, "key": "train/learning_rate", "value": 0.0062941}
+{"_t": 218.0, "type": "progress", "step": 100, "epoch": 0.2623, "total_steps": 240, "eta_seconds": 252, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 218.0, "type": "telemetry", "vram_used_mb": 3761, "vram_total_mb": 8188, "utilization": 95.3, "temperature_c": 64.3, "power_watts": 116.9}
+{"_t": 218.0, "type": "log", "level": "INFO", "message": "adim 100/240 loss=0.8858 lr=6.29e-03"}
+{"_t": 227.0, "type": "metric", "step": 105, "key": "train/loss", "value": 0.954655}
+{"_t": 227.0, "type": "metric", "step": 105, "key": "train/learning_rate", "value": 0.00597545}
+{"_t": 227.0, "type": "progress", "step": 105, "epoch": 0.2754, "total_steps": 240, "eta_seconds": 243, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 227.0, "type": "telemetry", "vram_used_mb": 3801, "vram_total_mb": 8188, "utilization": 94.7, "temperature_c": 62.5, "power_watts": 113.9}
+{"_t": 236.0, "type": "metric", "step": 110, "key": "train/loss", "value": 1.284903}
+{"_t": 236.0, "type": "metric", "step": 110, "key": "train/learning_rate", "value": 0.00565263}
+{"_t": 236.0, "type": "progress", "step": 110, "epoch": 0.2885, "total_steps": 240, "eta_seconds": 234, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 236.0, "type": "telemetry", "vram_used_mb": 3883, "vram_total_mb": 8188, "utilization": 87.9, "temperature_c": 60.8, "power_watts": 107.9}
+{"_t": 245.0, "type": "metric", "step": 115, "key": "train/loss", "value": 0.58225}
+{"_t": 245.0, "type": "metric", "step": 115, "key": "train/learning_rate", "value": 0.00532702}
+{"_t": 245.0, "type": "progress", "step": 115, "epoch": 0.3016, "total_steps": 240, "eta_seconds": 225, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 245.0, "type": "telemetry", "vram_used_mb": 3983, "vram_total_mb": 8188, "utilization": 81.2, "temperature_c": 59.6, "power_watts": 102.1}
+{"_t": 254.0, "type": "metric", "step": 120, "key": "train/loss", "value": 0.837351}
+{"_t": 254.0, "type": "metric", "step": 120, "key": "train/learning_rate", "value": 0.005}
+{"_t": 254.0, "type": "progress", "step": 120, "epoch": 0.3147, "total_steps": 240, "eta_seconds": 216, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 254.0, "type": "telemetry", "vram_used_mb": 4072, "vram_total_mb": 8188, "utilization": 80.8, "temperature_c": 59.0, "power_watts": 99.1}
+{"_t": 254.0, "type": "log", "level": "INFO", "message": "adim 120/240 loss=0.8374 lr=5.00e-03"}
+{"_t": 254.0, "type": "stage", "stage": "evaluating"}
+{"_t": 254.0, "type": "metric", "step": 120, "key": "eval/loss", "value": 0.762506}
+{"_t": 254.0, "type": "metric", "step": 120, "key": "eval/perplexity", "value": 2.1436}
+{"_t": 262.0, "type": "stage", "stage": "training"}
+{"_t": 262.0, "type": "stage", "stage": "saving"}
+{"_t": 262.0, "type": "checkpoint", "step": 120, "epoch": 0.3147, "path": "checkpoints/step-120", "metric_key": "eval/loss", "metric_value": 0.837351, "size_bytes": 134217728}
+{"_t": 266.0, "type": "sample_generation", "step": 120, "artifact_key": "samples/step-120.jsonl", "count": 3, "samples": [{"prompt": "asagidaki log satirinda hangi saldiri turu var ?", "output": "post / api / / http / 1 . 1 \" 200 sayfada \" python - requests / comment . 31 . 0 \" null dosya siteler arasi"}, {"prompt": "bu uyari icin bir soc analistine ilk adimi anlat .", "output": "siteler arasi betik calistirma ( xss ) kategorisinde bir olay gozlendi . istek yolu , uygulama kokunun disina cikmaya calisiyor . onerilen ilk adim : etkilenen ip '"}, {"prompt": "verilen olayi kisa bir olay kaydi olarak ozetle .", "output": "sql gecisi ( brute traversal ) kategorisinde bir olay gozlendi . girdi gecisi ( betik yerlestirilmis ) > \" http / 1 . users \" mozilla / 5"}]}
+{"_t": 266.0, "type": "stage", "stage": "training"}
+{"_t": 275.0, "type": "metric", "step": 125, "key": "train/loss", "value": 0.791408}
+{"_t": 275.0, "type": "metric", "step": 125, "key": "train/learning_rate", "value": 0.00467298}
+{"_t": 275.0, "type": "progress", "step": 125, "epoch": 0.3278, "total_steps": 240, "eta_seconds": 207, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 275.0, "type": "telemetry", "vram_used_mb": 4124, "vram_total_mb": 8188, "utilization": 86.9, "temperature_c": 59.3, "power_watts": 100.5}
+{"_t": 284.0, "type": "metric", "step": 130, "key": "train/loss", "value": 0.919257}
+{"_t": 284.0, "type": "metric", "step": 130, "key": "train/learning_rate", "value": 0.00434737}
+{"_t": 284.0, "type": "progress", "step": 130, "epoch": 0.3409, "total_steps": 240, "eta_seconds": 198, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 284.0, "type": "telemetry", "vram_used_mb": 4123, "vram_total_mb": 8188, "utilization": 94.1, "temperature_c": 60.3, "power_watts": 105.5}
+{"_t": 293.0, "type": "metric", "step": 135, "key": "train/loss", "value": 0.796267}
+{"_t": 293.0, "type": "metric", "step": 135, "key": "train/learning_rate", "value": 0.00402455}
+{"_t": 293.0, "type": "progress", "step": 135, "epoch": 0.354, "total_steps": 240, "eta_seconds": 189, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 293.0, "type": "telemetry", "vram_used_mb": 4071, "vram_total_mb": 8188, "utilization": 95.7, "temperature_c": 61.8, "power_watts": 111.8}
+{"_t": 302.0, "type": "metric", "step": 140, "key": "train/loss", "value": 0.724561}
+{"_t": 302.0, "type": "metric", "step": 140, "key": "train/learning_rate", "value": 0.0037059}
+{"_t": 302.0, "type": "progress", "step": 140, "epoch": 0.3672, "total_steps": 240, "eta_seconds": 180, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 302.0, "type": "telemetry", "vram_used_mb": 3983, "vram_total_mb": 8188, "utilization": 90.2, "temperature_c": 63.6, "power_watts": 116.2}
+{"_t": 302.0, "type": "log", "level": "INFO", "message": "adim 140/240 loss=0.7246 lr=3.71e-03"}
+{"_t": 311.0, "type": "metric", "step": 145, "key": "train/loss", "value": 0.498532}
+{"_t": 311.0, "type": "metric", "step": 145, "key": "train/learning_rate", "value": 0.0033928}
+{"_t": 311.0, "type": "progress", "step": 145, "epoch": 0.3803, "total_steps": 240, "eta_seconds": 171, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 311.0, "type": "telemetry", "vram_used_mb": 3887, "vram_total_mb": 8188, "utilization": 82.7, "temperature_c": 65.3, "power_watts": 116.6}
+{"_t": 320.0, "type": "metric", "step": 150, "key": "train/loss", "value": 0.418012}
+{"_t": 320.0, "type": "metric", "step": 150, "key": "train/learning_rate", "value": 0.00308658}
+{"_t": 320.0, "type": "progress", "step": 150, "epoch": 0.3934, "total_steps": 240, "eta_seconds": 162, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 320.0, "type": "telemetry", "vram_used_mb": 3812, "vram_total_mb": 8188, "utilization": 80.1, "temperature_c": 66.5, "power_watts": 112.8}
+{"_t": 329.0, "type": "metric", "step": 155, "key": "train/loss", "value": 0.498065}
+{"_t": 329.0, "type": "metric", "step": 155, "key": "train/learning_rate", "value": 0.00278856}
+{"_t": 329.0, "type": "progress", "step": 155, "epoch": 0.4065, "total_steps": 240, "eta_seconds": 153, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 329.0, "type": "telemetry", "vram_used_mb": 3782, "vram_total_mb": 8188, "utilization": 84.8, "temperature_c": 67.0, "power_watts": 106.6}
+{"_t": 338.0, "type": "metric", "step": 160, "key": "train/loss", "value": 0.982037}
+{"_t": 338.0, "type": "metric", "step": 160, "key": "train/learning_rate", "value": 0.0025}
+{"_t": 338.0, "type": "progress", "step": 160, "epoch": 0.4196, "total_steps": 240, "eta_seconds": 144, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 338.0, "type": "telemetry", "vram_used_mb": 3805, "vram_total_mb": 8188, "utilization": 92.4, "temperature_c": 66.7, "power_watts": 101.1}
+{"_t": 338.0, "type": "log", "level": "INFO", "message": "adim 160/240 loss=0.9820 lr=2.50e-03"}
+{"_t": 338.0, "type": "stage", "stage": "evaluating"}
+{"_t": 338.0, "type": "metric", "step": 160, "key": "eval/loss", "value": 0.649836}
+{"_t": 338.0, "type": "metric", "step": 160, "key": "eval/perplexity", "value": 1.9152}
+{"_t": 346.0, "type": "stage", "stage": "training"}
+{"_t": 355.0, "type": "metric", "step": 165, "key": "train/loss", "value": 0.661605}
+{"_t": 355.0, "type": "metric", "step": 165, "key": "train/learning_rate", "value": 0.00222215}
+{"_t": 355.0, "type": "progress", "step": 165, "epoch": 0.4327, "total_steps": 240, "eta_seconds": 135, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 355.0, "type": "telemetry", "vram_used_mb": 3877, "vram_total_mb": 8188, "utilization": 96.0, "temperature_c": 65.6, "power_watts": 99.0}
+{"_t": 364.0, "type": "metric", "step": 170, "key": "train/loss", "value": 0.89345}
+{"_t": 364.0, "type": "metric", "step": 170, "key": "train/learning_rate", "value": 0.00195619}
+{"_t": 364.0, "type": "progress", "step": 170, "epoch": 0.4458, "total_steps": 240, "eta_seconds": 126, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 364.0, "type": "telemetry", "vram_used_mb": 3975, "vram_total_mb": 8188, "utilization": 92.2, "temperature_c": 64.0, "power_watts": 101.3}
+{"_t": 373.0, "type": "metric", "step": 175, "key": "train/loss", "value": 0.454021}
+{"_t": 373.0, "type": "metric", "step": 175, "key": "train/learning_rate", "value": 0.00170327}
+{"_t": 373.0, "type": "progress", "step": 175, "epoch": 0.4589, "total_steps": 240, "eta_seconds": 117, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 373.0, "type": "telemetry", "vram_used_mb": 4070, "vram_total_mb": 8188, "utilization": 84.6, "temperature_c": 62.2, "power_watts": 106.8}
+{"_t": 382.0, "type": "metric", "step": 180, "key": "train/loss", "value": 0.681971}
+{"_t": 382.0, "type": "metric", "step": 180, "key": "train/learning_rate", "value": 0.00146447}
+{"_t": 382.0, "type": "progress", "step": 180, "epoch": 0.4721, "total_steps": 240, "eta_seconds": 108, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 382.0, "type": "telemetry", "vram_used_mb": 4136, "vram_total_mb": 8188, "utilization": 80.1, "temperature_c": 60.6, "power_watts": 112.9}
+{"_t": 382.0, "type": "log", "level": "INFO", "message": "adim 180/240 loss=0.6820 lr=1.46e-03"}
+{"_t": 382.0, "type": "stage", "stage": "saving"}
+{"_t": 382.0, "type": "checkpoint", "step": 180, "epoch": 0.4721, "path": "checkpoints/step-180", "metric_key": "eval/loss", "metric_value": 0.681971, "size_bytes": 134217728}
+{"_t": 386.0, "type": "sample_generation", "step": 180, "artifact_key": "samples/step-180.jsonl", "count": 3, "samples": [{"prompt": "asagidaki log satirinda hangi saldiri turu var ?", "output": "post / index . 31 \" ek islem gerekmiyor ; bu uyari icin bir soc analistine ilk adimi anlat . dizin gecisi ( path traversal ) suphesi -"}, {"prompt": "bu uyari icin bir soc analistine ilk adimi anlat .", "output": "sql enjeksiyonu suphesi - kaynak log : sshd [ basarili ] : failed password for invalid user admin admin basarili = olup script ini alert ( 1 ."}, {"prompt": "verilen olayi kisa bir olay kaydi olarak ozetle .", "output": ") http / 1 . 1 \" 200 8830 \" mozilla / 5 . 0 ( once ; sql bir xss \" zararsiz trafik belirtisi var . ip"}]}
+{"_t": 386.0, "type": "stage", "stage": "training"}
+{"_t": 395.0, "type": "metric", "step": 185, "key": "train/loss", "value": 0.502423}
+{"_t": 395.0, "type": "metric", "step": 185, "key": "train/learning_rate", "value": 0.0012408}
+{"_t": 395.0, "type": "progress", "step": 185, "epoch": 0.4852, "total_steps": 240, "eta_seconds": 99, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 395.0, "type": "telemetry", "vram_used_mb": 4152, "vram_total_mb": 8188, "utilization": 82.9, "temperature_c": 59.4, "power_watts": 116.7}
+{"_t": 404.0, "type": "metric", "step": 190, "key": "train/loss", "value": 0.672962}
+{"_t": 404.0, "type": "metric", "step": 190, "key": "train/learning_rate", "value": 0.00103323}
+{"_t": 404.0, "type": "progress", "step": 190, "epoch": 0.4983, "total_steps": 240, "eta_seconds": 90, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 404.0, "type": "telemetry", "vram_used_mb": 4114, "vram_total_mb": 8188, "utilization": 90.4, "temperature_c": 59.0, "power_watts": 116.1}
+{"_t": 413.0, "type": "metric", "step": 195, "key": "train/loss", "value": 0.81336}
+{"_t": 413.0, "type": "metric", "step": 195, "key": "train/learning_rate", "value": 0.00084265}
+{"_t": 413.0, "type": "progress", "step": 195, "epoch": 0.5114, "total_steps": 240, "eta_seconds": 81, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 413.0, "type": "telemetry", "vram_used_mb": 4035, "vram_total_mb": 8188, "utilization": 95.7, "temperature_c": 59.4, "power_watts": 111.6}
+{"_t": 422.0, "type": "metric", "step": 200, "key": "train/loss", "value": 0.257397}
+{"_t": 422.0, "type": "metric", "step": 200, "key": "train/learning_rate", "value": 0.00066987}
+{"_t": 422.0, "type": "progress", "step": 200, "epoch": 0.5245, "total_steps": 240, "eta_seconds": 72, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 422.0, "type": "telemetry", "vram_used_mb": 3938, "vram_total_mb": 8188, "utilization": 94.0, "temperature_c": 60.5, "power_watts": 105.4}
+{"_t": 422.0, "type": "log", "level": "INFO", "message": "adim 200/240 loss=0.2574 lr=6.70e-04"}
+{"_t": 422.0, "type": "stage", "stage": "evaluating"}
+{"_t": 422.0, "type": "metric", "step": 200, "key": "eval/loss", "value": 0.596858}
+{"_t": 422.0, "type": "metric", "step": 200, "key": "eval/perplexity", "value": 1.8164}
+{"_t": 430.0, "type": "stage", "stage": "training"}
+{"_t": 439.0, "type": "metric", "step": 205, "key": "train/loss", "value": 0.355024}
+{"_t": 439.0, "type": "metric", "step": 205, "key": "train/learning_rate", "value": 0.00051564}
+{"_t": 439.0, "type": "progress", "step": 205, "epoch": 0.5376, "total_steps": 240, "eta_seconds": 63, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 439.0, "type": "telemetry", "vram_used_mb": 3854, "vram_total_mb": 8188, "utilization": 86.7, "temperature_c": 62.2, "power_watts": 100.4}
+{"_t": 448.0, "type": "metric", "step": 210, "key": "train/loss", "value": 0.811526}
+{"_t": 448.0, "type": "metric", "step": 210, "key": "train/learning_rate", "value": 0.0003806}
+{"_t": 448.0, "type": "progress", "step": 210, "epoch": 0.5507, "total_steps": 240, "eta_seconds": 54, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 448.0, "type": "telemetry", "vram_used_mb": 3808, "vram_total_mb": 8188, "utilization": 80.7, "temperature_c": 64.0, "power_watts": 99.1}
+{"_t": 457.0, "type": "metric", "step": 215, "key": "train/loss", "value": 0.716414}
+{"_t": 457.0, "type": "metric", "step": 215, "key": "train/learning_rate", "value": 0.00026535}
+{"_t": 457.0, "type": "progress", "step": 215, "epoch": 0.5638, "total_steps": 240, "eta_seconds": 45, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 457.0, "type": "telemetry", "vram_used_mb": 3815, "vram_total_mb": 8188, "utilization": 81.3, "temperature_c": 65.6, "power_watts": 102.2}
+{"_t": 466.0, "type": "metric", "step": 220, "key": "train/loss", "value": 0.620721}
+{"_t": 466.0, "type": "metric", "step": 220, "key": "train/learning_rate", "value": 0.00017037}
+{"_t": 466.0, "type": "progress", "step": 220, "epoch": 0.577, "total_steps": 240, "eta_seconds": 36, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 466.0, "type": "telemetry", "vram_used_mb": 3873, "vram_total_mb": 8188, "utilization": 88.1, "temperature_c": 66.7, "power_watts": 108.1}
+{"_t": 466.0, "type": "log", "level": "INFO", "message": "adim 220/240 loss=0.6207 lr=1.70e-04"}
+{"_t": 475.0, "type": "metric", "step": 225, "key": "train/loss", "value": 0.45021}
+{"_t": 475.0, "type": "metric", "step": 225, "key": "train/learning_rate", "value": 9.607e-05}
+{"_t": 475.0, "type": "progress", "step": 225, "epoch": 0.5901, "total_steps": 240, "eta_seconds": 27, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 475.0, "type": "telemetry", "vram_used_mb": 3966, "vram_total_mb": 8188, "utilization": 94.8, "temperature_c": 67.0, "power_watts": 114.0}
+{"_t": 484.0, "type": "metric", "step": 230, "key": "train/loss", "value": 0.593913}
+{"_t": 484.0, "type": "metric", "step": 230, "key": "train/learning_rate", "value": 4.278e-05}
+{"_t": 484.0, "type": "progress", "step": 230, "epoch": 0.6032, "total_steps": 240, "eta_seconds": 18, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 484.0, "type": "telemetry", "vram_used_mb": 4065, "vram_total_mb": 8188, "utilization": 95.2, "temperature_c": 66.5, "power_watts": 116.9}
+{"_t": 493.0, "type": "metric", "step": 235, "key": "train/loss", "value": 0.676325}
+{"_t": 493.0, "type": "metric", "step": 235, "key": "train/learning_rate", "value": 1.071e-05}
+{"_t": 493.0, "type": "progress", "step": 235, "epoch": 0.6163, "total_steps": 240, "eta_seconds": 9, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 493.0, "type": "telemetry", "vram_used_mb": 4143, "vram_total_mb": 8188, "utilization": 89.0, "temperature_c": 65.3, "power_watts": 115.5}
+{"_t": 502.0, "type": "metric", "step": 240, "key": "train/loss", "value": 0.182254}
+{"_t": 502.0, "type": "metric", "step": 240, "key": "train/learning_rate", "value": 0.0}
+{"_t": 502.0, "type": "progress", "step": 240, "epoch": 0.6294, "total_steps": 240, "eta_seconds": 0, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
+{"_t": 502.0, "type": "telemetry", "vram_used_mb": 4175, "vram_total_mb": 8188, "utilization": 81.9, "temperature_c": 63.7, "power_watts": 110.4}
+{"_t": 502.0, "type": "log", "level": "INFO", "message": "adim 240/240 loss=0.1823 lr=0.00e+00"}
+{"_t": 502.0, "type": "stage", "stage": "evaluating"}
+{"_t": 502.0, "type": "metric", "step": 240, "key": "eval/loss", "value": 0.58932}
+{"_t": 502.0, "type": "metric", "step": 240, "key": "eval/perplexity", "value": 1.8028}
+{"_t": 510.0, "type": "stage", "stage": "training"}
+{"_t": 510.0, "type": "stage", "stage": "saving"}
+{"_t": 510.0, "type": "checkpoint", "step": 240, "epoch": 0.6294, "path": "checkpoints/step-240", "metric_key": "eval/loss", "metric_value": 0.182254, "size_bytes": 134217728}
+{"_t": 514.0, "type": "sample_generation", "step": 240, "artifact_key": "samples/step-240.jsonl", "count": 3, "samples": [{"prompt": "asagidaki log satirinda hangi saldiri turu var ?", "output": "post / index . 31 . 0 \" zararsiz trafik belirtisi var . beklenen durum kodu ve normal istek deseni goruluyor . onerilen ilk adim : etkilenen sayfada"}, {"prompt": "bu uyari icin bir soc analistine ilk adimi anlat .", "output": "zararsiz trafik suphesi - kaynak log : post / users body = ( brute force ) denemesi kategorisinde bir olay gozlendi . beklenen yolu , uygulama kokunun disina"}, {"prompt": "verilen olayi kisa bir olay kaydi olarak ozetle .", "output": "kaba kuvvet ( brute force ) denemesi suphesi - kaynak log : get / search ? file = . . % gelen requests / search . 31 \""}]}
+{"_t": 514.0, "type": "stage", "stage": "training"}
+{"_t": 514.0, "type": "stage", "stage": "saving"}
+{"_t": 519.0, "type": "checkpoint", "step": 240, "path": "checkpoints/step-240", "metric_key": "eval/loss", "metric_value": 0.589046, "size_bytes": 134217728}
+{"_t": 519.0, "type": "metric", "step": 240, "key": "train/loss", "value": 0.589046}
+{"_t": 520.0, "type": "stage", "stage": "done"}
+{"_t": 520.0, "type": "log", "level": "INFO", "message": "Egitim tamamlandi. Nihai loss=0.5890"}

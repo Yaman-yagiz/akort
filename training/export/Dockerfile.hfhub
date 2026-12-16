@@ -1,0 +1,23 @@
+# akort/export-hf-hub:1 — egitilmis modeli Hugging Face Hub'a yayinlar.
+#
+# Bu, ag disina cikan TEK export hedefidir. Bu yuzden CUDA temel image'i
+# yerine kucuk bir CPU image'i kullanilir: yukleme ag baglidir, GPU
+# gerektirmez ve saldiri yuzeyi kucuk kalir.
+ARG BASE_IMAGE=akort/training-base-cpu:1
+FROM ${BASE_IMAGE}
+
+USER root
+RUN pip install --no-cache-dir "huggingface_hub[hf_transfer]==0.36.2" boto3==1.35.36
+
+# Buyuk dosyalarda paralel yukleme.
+ENV HF_HUB_ENABLE_HF_TRANSFER=1
+
+COPY training/export /app/export
+RUN cp /app/export/export.py /app/export.py && chown -R trainer:trainer /app/export /app/export.py
+USER trainer
+
+# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+ARG GIT_REVISION=unknown
+LABEL org.opencontainers.image.revision="${GIT_REVISION}"
+
+CMD ["python", "-u", "/app/export.py"]

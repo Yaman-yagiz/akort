@@ -1,0 +1,149 @@
+{
+  "_doc": "Metrik yonu, turu ve birincil metrik secimi icin ortak vakalar. backend/app/services/metric_semantics.py ve frontend/src/lib/metrics.ts ayni vakalarla test edilir; biri degisip digeri degismezse testler duser.",
+  "lower_is_better": {
+    "eval/loss": true,
+    "train/loss": true,
+    "eval_loss": true,
+    "eval/nll_loss": true,
+    "eval/logloss": true,
+    "eval/perplexity": true,
+    "eval/wer_normalized": true,
+    "eval/cer_raw": true,
+    "brier": true,
+    "fpr_at_tpr_95": true,
+    "tpr_at_fpr_1": false,
+    "eval/f1_macro": false,
+    "eval/accuracy": false,
+    "recall@5": false,
+    "eval/mrr_at_10": false,
+    "eval/ndcg_at_10": false,
+    "answer_relevance": false,
+    "power_score": false,
+    "eval/rewards/accuracies": false,
+    "pr_auc": false,
+    "eval/rtf": true,
+    "expected_calibration_error": true,
+    "mean_absolute_error": true
+  },
+  "is_system_metric": {
+    "train/epoch": true,
+    "epoch": true,
+    "eval/runtime": true,
+    "eval/samples_per_second": true,
+    "train/train_steps_per_second": true,
+    "train/total_flos": true,
+    "train/learning_rate": true,
+    "train/grad_norm": true,
+    "eval/sample_count": true,
+    "eval/evaluated_queries": true,
+    "train/estimators_used": true,
+    "train/train_runtime": true,
+    "train/train_loss": true,
+    "eval/f1_macro": false,
+    "eval/loss": false,
+    "train/loss": false,
+    "eval/wer_normalized": false
+  },
+  "primary_metric": [
+    {
+      "template": "text-classification",
+      "metrics": {
+        "epoch": 3,
+        "eval/loss": 0.2,
+        "eval/f1_macro": 0.91,
+        "eval/accuracy": 0.93
+      },
+      "expected": "eval/f1_macro"
+    },
+    {
+      "template": "tabular-classification",
+      "metrics": {
+        "eval/accuracy": 0.9,
+        "eval/f1_macro": 0.8,
+        "eval/pr_auc": 0.7
+      },
+      "expected": "eval/pr_auc"
+    },
+    {
+      "template": "tabular-classification",
+      "preferred": "f1_macro",
+      "metrics": {
+        "eval/accuracy": 0.9,
+        "eval/f1_macro": 0.8,
+        "eval/pr_auc": 0.7
+      },
+      "expected": "eval/f1_macro"
+    },
+    {
+      "template": "asr-whisper-lora",
+      "metrics": {
+        "eval/loss": 1.2,
+        "eval/wer_normalized": 0.43,
+        "eval/wer_raw": 0.5
+      },
+      "expected": "eval/wer_normalized"
+    },
+    {
+      "template": "llm-sft-lora",
+      "metrics": {
+        "train/loss": 2.0,
+        "eval/loss": 1.8,
+        "eval/perplexity": 6.0
+      },
+      "expected": "eval/loss"
+    },
+    {
+      "template": "llm-sft-lora",
+      "preferred": "eval_loss",
+      "metrics": {
+        "eval/loss": 1.8
+      },
+      "expected": "eval/loss"
+    },
+    {
+      "template": "cross-encoder-rerank",
+      "metrics": {
+        "eval/mrr_at_10": 0.5,
+        "eval/ndcg_at_10": 0.6
+      },
+      "expected": "eval/ndcg_at_10"
+    },
+    {
+      "template": "llm-orpo-lora",
+      "metrics": {
+        "eval/loss": 1.0,
+        "eval/rewards/accuracies": 0.75
+      },
+      "expected": "eval/rewards/accuracies"
+    },
+    {
+      "template": null,
+      "metrics": {
+        "f1_macro": 0.8,
+        "accuracy": 0.9
+      },
+      "expected": "f1_macro"
+    },
+    {
+      "template": null,
+      "metrics": {
+        "recall@5": 0.7,
+        "mrr": 0.4
+      },
+      "expected": "mrr"
+    },
+    {
+      "template": null,
+      "metrics": {
+        "train/epoch": 1,
+        "train/learning_rate": 0.0001
+      },
+      "expected": null
+    },
+    {
+      "template": "text-classification",
+      "metrics": {},
+      "expected": null
+    }
+  ]
+}

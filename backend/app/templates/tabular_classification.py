@@ -1,0 +1,93 @@
+"""`tabular-classification` — tablo verisi siniflandirma (gradient boosting).
+
+GPU GEREKTIRMEZ: LightGBM / XGBoost CPU'da calisir ve bu boyuttaki
+problemlerde derin ogrenmeden hem hizli hem dogrudur. Siber guvenlikte
+akis/olay tablolari, saglikta laboratuvar sonuclari icin uygundur.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.models.enums import DatasetFormat, Modality, TaskType
+from app.templates.base import TemplateSpec, register
+from app.templates.common_config import RetentionConfig
+
+# "native" = "algoritma bu isi kendisi yapsin". LightGBM ve XGBoost hem
+# kategorik degiskeni hem eksik degeri yerel olarak isler; scikit-learn
+# tarafi (logistic_regression, random_forest) ISLEMEZ.
+#
+# Kategorik kodlama icin bu kural yazilmisti, eksik deger icin KARDESI
+# UNUTULMUSTU: logistic_regression + missing_strategy="native" on-ucusu
+# geciyor, sonra egitim ortasinda "ValueError: Input X contains NaN" ile
+# dusuyordu.
+NATIVE_CAPABLE_ALGORITHMS = frozenset({"lightgbm", "xgboost"})
+
+
+class TabularClassificationConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    algorithm: Literal["lightgbm", "xgboost", "random_forest", "logistic_regression"] = "lightgbm"
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
+    n_estimators: int = Field(default=400, ge=10, le=10_000)
+    learning_rate: float = Field(default=0.05, ge=0.0001, le=1.0)
+    max_depth: int = Field(default=-1, ge=-1, le=64)
+    num_leaves: int = Field(default=31, ge=2, le=4096)
+    min_child_samples: int = Field(default=20, ge=1, le=10_000)
+    subsample: float = Field(default=0.9, gt=0.0, le=1.0)
+    colsample_bytree: float = Field(default=0.9, gt=0.0, le=1.0)
+    reg_lambda: float = Field(default=0.0, ge=0.0, le=100.0)
+
+    early_stopping_rounds: int = Field(default=50, ge=0, le=1000)
+    # Siber guvenlik ve saglikta sinif dengesizligi tipiktir (Bolum 12.2).
+    class_weighting: Literal["none", "balanced"] = "balanced"
+    categorical_encoding: Literal["native", "ordinal", "one_hot"] = "native"
+    missing_strategy: Literal["native", "median", "zero"] = "native"
+    metric_for_best_model: Literal["f1_macro", "pr_auc", "roc_auc", "logloss"] = "pr_auc"
+
+    # Aciklanabilirlik: ozellik onemi her run'da uretilir.
+    compute_feature_importance: bool = True
+    compute_permutation_importance: bool = Field(
+        default=False,
+        description="Daha guvenilir ama pahali; buyuk veri setlerinde kapatin.",
+    )
+    retention: RetentionConfig = Field(default_factory=RetentionConfig)
+
+    @model_validator(mode="after")
+    def _check(self) -> TabularClassificationConfig:
+        if self.algorithm not in NATIVE_CAPABLE_ALGORITHMS:
+            if self.categorical_encoding == "native":
+                raise ValueError(
+                    f"'{self.algorithm}' kategorik degiskenleri yerel olarak isleyemez; "
+                    "'ordinal' veya 'one_hot' secin."
+                )
+            if self.missing_strategy == "native":
+                raise ValueError(
+                    f"'{self.algorithm}' eksik degerleri yerel olarak isleyemez "
+                    "(scikit-learn NaN kabul etmez); 'median' veya 'zero' secin."
+                )
+        return self
+
+
+SPEC = register(
+    TemplateSpec(
+        key="tabular-classification",
+        name="Tablo Siniflandirma (Gradient Boosting)",
+        description=(
+            "LightGBM / XGBoost ile tablo verisi siniflandirma. GPU "
+            "gerektirmez; konteyner GPU almaz, egitim kuyrugundan gecer."
+        ),
+        modality=Modality.TABULAR,
+        task_type=TaskType.TABULAR_CLASSIFICATION,
+        config_model=TabularClassificationConfig,
+        image_ref="akort/training-tabular-classification:1",
+        entrypoint="python -u /app/train.py",
+        accepted_formats=(DatasetFormat.TABULAR,),
+        requires_base_model=False,
+        requires_gpu=False,
+        supports_resume=False,
+        tags=("tablo", "gradient-boosting", "cpu"),
+    )
+)

@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""API uc kapsama raporu: uygulamanin her ucu hangi test katmaninda cagrildi.
+
+Kaynaklar (`AKORT_API_HITS=<dosya>` ile toplanir, backend/tests/api_hits.py):
+  in_process  backend/tests (ASGI istemcisi; rota sablonu kaydedilir)
+  live        backend/tests_live (calisan kuruluma HTTP; somut yol sablona eslenir)
+
+Her uc icin: hangi katmanda cagrildi, basarili (2xx/3xx) yanit aldi mi. Hic
+cagrilmayan ve yalnizca hata kodu alan uclar ayri listelenir.
+
+Kullanim:
+    cd backend && AKORT_API_HITS=/tmp/hits.json .venv/bin/python -m pytest -q
+    backend/.venv/bin/python scripts/api_coverage.py /tmp/hits.json [--json rapor.json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+IGNORED_METHODS = {"HEAD", "OPTIONS"}
+
+
+def app_routes() -> list[dict[str, Any]]:
+    sys.path.insert(0, str(REPO / "backend"))
+    from app.main import create_app
+    from fastapi.routing import APIRoute
+
+    routes = []
+    for route in create_app().routes:
+        if not isinstance(route, APIRoute):
+            continue
+        for method in sorted(route.methods - IGNORED_METHODS):
+            routes.append(
+                {
+                    "method": method,
+                    "path": route.path,
+                    "regex": route.path_regex,
+                    "tag": (route.tags or ["-"])[0],
+                    "summary": route.summary or route.name,
+                }
+            )
+    return routes
+
+
+def _ok(codes: list[int]) -> bool:
+    return any(200 <= code < 400 for code in codes)
+
+
+def classify(routes: list[dict[str, Any]], hits: dict[str, dict[str, list[int]]]) -> list[dict]:
+    in_process = hits.get("in_process", {})
+    live: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for key, codes in hits.get("live", {}).items():
+        method, _, concrete = key.partition(" ")
+        for route in routes:
+            if route["method"] == method and route["regex"].match(concrete):
+                live[(method, route["path"])].extend(codes)
+                break
+    rows = []
+    for route in routes:
+        key = (route["method"], route["path"])
+        unit = in_process.get(f"{route['method']} {route['path']}", [])
+        live_codes = live.get(key, [])
+        rows.append(
+            {
+                "method": route["method"],
+                "path": route["path"],
+                "tag": route["tag"],
+                "summary": route["summary"],
+                "in_process": sorted(set(unit)),
+                "live": sorted(set(live_codes)),
+                "covered": bool(unit or live_codes),
+                "succeeded": _ok(unit) or _ok(live_codes),
+            }
+        )
+    return rows
+
+
+def report(rows: list[dict[str, Any]]) -> str:
+    lines = []
+    by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        by_tag[row["tag"]].append(row)
+    total = len(rows)
+    covered = sum(row["covered"] for row in rows)
+    succeeded = sum(row["succeeded"] for row in rows)
+    lines.append(
+        f"Uclar: {total}  cagrilan: {covered} (%{100 * covered // max(1, total)})  "
+        f"basarili yanit alan: {succeeded}  cagrilmayan: {total - covered}"
+    )
+    lines.append("")
+    lines.append(f"{'etiket':<18} {'uc':>4} {'birim/entegr.':>13} {'canli':>6} {'yok':>4}")
+    for tag in sorted(by_tag):
+        items = by_tag[tag]
+        lines.append(
+            f"{tag:<18} {len(items):>4} {sum(bool(i['in_process']) for i in items):>13} "
+            f"{sum(bool(i['live']) for i in items):>6} {sum(not i['covered'] for i in items):>4}"
+        )
+    missing = [row for row in rows if not row["covered"]]
+    if missing:
+        lines.append("")
+        lines.append("Hic cagrilmayan uclar:")
+        for row in sorted(missing, key=lambda r: (r["tag"], r["path"], r["method"])):
+            lines.append(f"  {row['method']:<6} {row['path']}  ({row['summary']})")
+    failing = [row for row in rows if row["covered"] and not row["succeeded"]]
+    if failing:
+        lines.append("")
+        lines.append("Yalnizca hata kodu alan uclar (basarili yol denenmemis):")
+        for row in sorted(failing, key=lambda r: (r["tag"], r["path"])):
+            codes = sorted(set(row["in_process"]) | set(row["live"]))
+            lines.append(f"  {row['method']:<6} {row['path']}  {codes}")
+    return "\n".join(lines)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("hits", type=Path)
+    parser.add_argument("--json", type=Path, default=None)
+    args = parser.parse_args(argv)
+    hits = json.loads(args.hits.read_text(encoding="utf-8")) if args.hits.is_file() else {}
+    rows = classify(app_routes(), hits)
+    print(report(rows))
+    if args.json:
+        args.json.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

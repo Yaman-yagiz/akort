@@ -1,0 +1,5 @@
+# scripts/fetch_docs_assets.sh indirir (API imaji ya da `make docs-assets`).
+swagger-ui-bundle.js
+swagger-ui.css
+redoc.standalone.js
+*.tmp

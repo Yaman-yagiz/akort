@@ -1,0 +1,135 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import i18n from '@/i18n'
+import { stubApi } from '@/components/domain/lifecycle.testing'
+import { renderWithProviders } from '@/test/utils'
+import { BaseModelGgufDialog } from './BaseModelGgufDialog'
+
+const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Projenin Select'i bir dugme + liste kutusudur: ac, secenegi tikla. */
+async function choose(label: string, option: RegExp, index = 0) {
+  const triggers = screen.getAllByRole('button', { name: new RegExp(escape(label)) })
+  await userEvent.click(triggers[index])
+  await userEvent.click(await screen.findByRole('option', { name: option }))
+}
+
+async function optionsOf(label: string): Promise<string[]> {
+  await userEvent.click(screen.getByRole('button', { name: new RegExp(escape(label)) }))
+  const names = screen.getAllByRole('option').map((option) => option.textContent ?? '')
+  await userEvent.keyboard('{Escape}')
+  return names
+}
+
+const MODELS = {
+  items: [
+    {
+      id: 'bilge',
+      display_name: 'Bilge-9B-base',
+      hf_id: 'BILGEM-AI/Bilge-9B-base',
+      param_count: 9_030_000_000,
+      license: 'other',
+      weights_format: 'hf',
+    },
+    {
+      id: 'local-gguf',
+      display_name: 'Zaten GGUF',
+      hf_id: null,
+      param_count: 1_000_000_000,
+      license: null,
+      weights_format: 'gguf',
+    },
+  ],
+  total: 2,
+  limit: 200,
+  offset: 0,
+}
+
+const DATASETS = { items: [{ id: 'ds', name: 'turkce-vikipedi' }], total: 1, limit: 100, offset: 0 }
+const VERSIONS = [
+  { id: 'v-ready', version_no: 2, status: 'ready' },
+  { id: 'v-old', version_no: 1, status: 'invalid' },
+]
+
+function routes() {
+  return stubApi({
+    'GET /v1/base-models': MODELS,
+    'GET /v1/datasets': DATASETS,
+    'GET /v1/datasets/ds/versions': VERSIONS,
+    'POST /v1/exports': { id: 'job-1', status: 'queued', target: 'gguf' },
+  })
+}
+
+describe('Taban modelden GGUF penceresi', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('yalnizca HF agirlikli modelleri listeler ve proje yoksa uyarir', async () => {
+    routes()
+    renderWithProviders(
+      <BaseModelGgufDialog open onClose={() => {}} projectId={null} onCreated={() => {}} />,
+    )
+    expect(await screen.findByText(t('exports.baseGguf.noProject'))).toBeInTheDocument()
+    await waitFor(async () =>
+      expect((await optionsOf(t('exports.baseGguf.model'))).join(' ')).toMatch(/Bilge-9B-base/),
+    )
+    expect((await optionsOf(t('exports.baseGguf.model'))).join(' ')).not.toMatch(/Zaten GGUF/)
+  })
+
+  it('IQ2 turleri imatrix acilmadan baslatilamaz; acilinca dogru istek gider', async () => {
+    const { calls } = routes()
+    const created = vi.fn()
+    renderWithProviders(
+      <BaseModelGgufDialog open onClose={() => {}} projectId="p-1" onCreated={created} />,
+    )
+    await waitFor(async () =>
+      expect((await optionsOf(t('exports.baseGguf.model'))).join(' ')).toMatch(/Bilge-9B-base/),
+    )
+    await choose(t('exports.baseGguf.model'), /Bilge-9B-base/)
+    await userEvent.click(screen.getByRole('button', { name: t('exports.baseGguf.presets.full') }))
+
+    // Tam serideki IQ2_S imatrix ister (IQ2_M istemez; llama-quantize ile ayni liste).
+    expect(
+      screen.getByText(t('exports.baseGguf.needsImatrix', { types: 'IQ2_S' })),
+    ).toBeInTheDocument()
+    const start = screen.getByRole('button', {
+      name: t('exports.baseGguf.start', { count: 19 }),
+    })
+    expect(start).toBeDisabled()
+
+    await userEvent.click(screen.getByLabelText(t('exports.baseGguf.imatrix.enable')))
+    await choose(t('exports.baseGguf.dataset'), /turkce-vikipedi/)
+    await waitFor(async () =>
+      expect(await optionsOf(t('exports.baseGguf.version'))).toContain('v2'),
+    )
+    expect(await optionsOf(t('exports.baseGguf.version'))).not.toContain('v1')
+    await choose(t('exports.baseGguf.version'), /^v2$/)
+    await userEvent.type(screen.getByLabelText(t('exports.baseGguf.prefix')), 'Akort-Bilge-9B-base')
+
+    await waitFor(() => expect(start).toBeEnabled())
+    await userEvent.click(start)
+    await waitFor(() => expect(created).toHaveBeenCalled())
+    const post = calls.find((call) => call.method === 'POST' && call.path === '/v1/exports')
+    const body = post?.body as {
+      base_model_id: string
+      project_id: string
+      target: string
+      config: { quantizations: string[]; file_prefix: string; imatrix: Record<string, unknown> }
+    }
+    expect(body.base_model_id).toBe('bilge')
+    expect(body.project_id).toBe('p-1')
+    expect(body.target).toBe('gguf')
+    expect(body.config.quantizations[0]).toBe('BF16')
+    expect(body.config.quantizations).toContain('IQ2_S')
+    expect(body.config.file_prefix).toBe('Akort-Bilge-9B-base')
+    expect(body.config.imatrix).toEqual({
+      dataset_version_id: 'v-ready',
+      text_field: 'text',
+      split: null,
+      chunks: 200,
+      context: 512,
+    })
+    expect(body.config).not.toHaveProperty('evaluation')
+  })
+})

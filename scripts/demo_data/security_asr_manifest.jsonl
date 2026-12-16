@@ -1,0 +1,45 @@
+{"audio_path": "asr_000_150.wav", "text": "Guvenlik operasyon merkezine yeni bir uyari dustu.", "duration": 4.114, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_000_175.wav", "text": "Guvenlik operasyon merkezine yeni bir uyari dustu.", "duration": 3.461, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_000_200.wav", "text": "Guvenlik operasyon merkezine yeni bir uyari dustu.", "duration": 2.965, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_001_150.wav", "text": "Kaynak adres kara listede goruluyor.", "duration": 3.205, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_001_175.wav", "text": "Kaynak adres kara listede goruluyor.", "duration": 2.7, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_001_200.wav", "text": "Kaynak adres kara listede goruluyor.", "duration": 2.289, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_002_150.wav", "text": "Oturum acma denemesi bes kez basarisiz oldu.", "duration": 3.861, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_002_175.wav", "text": "Oturum acma denemesi bes kez basarisiz oldu.", "duration": 3.228, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_002_200.wav", "text": "Oturum acma denemesi bes kez basarisiz oldu.", "duration": 2.78, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_003_150.wav", "text": "Sunucuda yetkisiz bir surec baslatildi.", "duration": 3.548, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_003_175.wav", "text": "Sunucuda yetkisiz bir surec baslatildi.", "duration": 3.015, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_003_200.wav", "text": "Sunucuda yetkisiz bir surec baslatildi.", "duration": 2.604, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_004_150.wav", "text": "Guvenlik duvari kurali gece yarisi degistirildi.", "duration": 4.004, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_004_175.wav", "text": "Guvenlik duvari kurali gece yarisi degistirildi.", "duration": 3.339, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_004_200.wav", "text": "Guvenlik duvari kurali gece yarisi degistirildi.", "duration": 2.858, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_005_150.wav", "text": "Veri tabanina alisilmadik bir sorgu geldi.", "duration": 3.553, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_005_175.wav", "text": "Veri tabanina alisilmadik bir sorgu geldi.", "duration": 2.957, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_005_200.wav", "text": "Veri tabanina alisilmadik bir sorgu geldi.", "duration": 2.539, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_006_150.wav", "text": "Yedekleme isi zamaninda tamamlandi.", "duration": 2.986, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_006_175.wav", "text": "Yedekleme isi zamaninda tamamlandi.", "duration": 2.51, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_006_200.wav", "text": "Yedekleme isi zamaninda tamamlandi.", "duration": 2.18, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_007_150.wav", "text": "Zararli yazilim imzasi guncellendi.", "duration": 3.026, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_007_175.wav", "text": "Zararli yazilim imzasi guncellendi.", "duration": 2.531, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_007_200.wav", "text": "Zararli yazilim imzasi guncellendi.", "duration": 2.164, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_008_150.wav", "text": "Ag trafiginde ani bir artis var.", "duration": 2.902, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_008_175.wav", "text": "Ag trafiginde ani bir artis var.", "duration": 2.429, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_008_200.wav", "text": "Ag trafiginde ani bir artis var.", "duration": 2.09, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_009_150.wav", "text": "Kullanici hesabi gecici olarak kilitlendi.", "duration": 3.706, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_009_175.wav", "text": "Kullanici hesabi gecici olarak kilitlendi.", "duration": 3.101, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_009_200.wav", "text": "Kullanici hesabi gecici olarak kilitlendi.", "duration": 2.68, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_010_150.wav", "text": "Sertifika suresi iki gun icinde doluyor.", "duration": 3.552, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_010_175.wav", "text": "Sertifika suresi iki gun icinde doluyor.", "duration": 2.99, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_010_200.wav", "text": "Sertifika suresi iki gun icinde doluyor.", "duration": 2.571, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_011_150.wav", "text": "Uzak masaustu baglantisi reddedildi.", "duration": 3.255, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_011_175.wav", "text": "Uzak masaustu baglantisi reddedildi.", "duration": 2.714, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_011_200.wav", "text": "Uzak masaustu baglantisi reddedildi.", "duration": 2.355, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_012_150.wav", "text": "Yama yonetimi raporu hazirlandi.", "duration": 2.851, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_012_175.wav", "text": "Yama yonetimi raporu hazirlandi.", "duration": 2.388, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_012_200.wav", "text": "Yama yonetimi raporu hazirlandi.", "duration": 2.04, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_013_150.wav", "text": "Sifreleme anahtari basariyla dondurulda.", "duration": 3.42, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_013_175.wav", "text": "Sifreleme anahtari basariyla dondurulda.", "duration": 2.861, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_013_200.wav", "text": "Sifreleme anahtari basariyla dondurulda.", "duration": 2.462, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_014_150.wav", "text": "Olay mudahale ekibi bilgilendirildi.", "duration": 3.238, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_014_175.wav", "text": "Olay mudahale ekibi bilgilendirildi.", "duration": 2.694, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}
+{"audio_path": "asr_014_200.wav", "text": "Olay mudahale ekibi bilgilendirildi.", "duration": 2.325, "sample_rate": 16000, "language": "tr", "speaker_id": "espeak-ng-tr"}

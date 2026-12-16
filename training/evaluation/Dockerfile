@@ -1,0 +1,19 @@
+# akort/training-evaluation:1
+ARG BASE_IMAGE=akort/training-base:1
+FROM ${BASE_IMAGE}
+
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY training/requirements-audio.txt /app/requirements-audio.txt
+RUN pip install --no-cache-dir -r /app/requirements-audio.txt
+COPY training/evaluation/evaluate.py /app/evaluate.py
+RUN chown trainer:trainer /app/evaluate.py
+USER trainer
+
+# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+ARG GIT_REVISION=unknown
+LABEL org.opencontainers.image.revision="${GIT_REVISION}"
+
+CMD ["python", "-u", "/app/evaluate.py"]

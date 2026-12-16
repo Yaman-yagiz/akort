@@ -1,0 +1,31 @@
+# CPU-only egitim temel image'i (tablo sablonlari).
+# CUDA temel image'i ~8 GB'dir; GPU gerektirmeyen sablonlar icin bu israftir.
+FROM python:3.11-slim-bookworm
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HF_HOME=/workspace/cache/hf \
+    OMP_NUM_THREADS=8 \
+    PIP_NO_CACHE_DIR=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgomp1 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Ortak sozlesme kutuphanesi. `callbacks.py` transformers'a baglidir ve bu
+# image'da yoktur; CPU sablonlari Reporter'i dogrudan kullanir.
+COPY training/common /app/common
+COPY backend/app/services/metrics_compute.py /app/common/metrics.py
+
+RUN useradd --create-home --uid 1000 trainer && \
+    mkdir -p /workspace && chown -R trainer:trainer /workspace /app
+USER trainer
+
+WORKDIR /workspace
+
+# Commit etiketi (org.opencontainers.image.revision) BURADA YOK: taban hicbir
+# zaman kosmaz ve her commit'te degisen etiket tabanin kimligini degistirip
+# butun alt imajlarin pip katmanlarini yeniden kurdururdu. Etiketi kosan
+# imajlar tasir.

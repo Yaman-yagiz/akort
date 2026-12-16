@@ -1,0 +1,173 @@
+"""Veri setinin kolonlarindan RAG sorgu kumesi.
+
+Sorgu kumesi her sorgu icin ILGILI parca numaralarini ister. Elle hazirlamak
+RAG'in en zahmetli adimidir; oysa bircok soru-cevap veri seti sorunun
+uretildigi kaynak metni de tasir (hukuk veri seti: 13.954 soru, her biri
+240 kanun metninden birine bagli `context` kolonuyla). Bu modul ilgiyi o
+kolondan kurar: bir sorunun ilgili parcalari, kaynak metninin korpustaki
+parcalaridir (belge duzeyinde ilgi).
+
+Eslesme metinle yapilir: korpusun kaynak satiri ile sorunun kaynak kolonu
+bosluklar normalize edilerek AYNI olmalidir. Parca -> satir baglantisi
+`RagChunk.source_row`dur; satir sirasi korpus kurulurken kullanilan okuyucuyla
+ayni olmalidir. Bu varsayim her kurulumda dogrulanir (parca govdesi kaynak
+metnin icinde mi); tutmazsa sessizce yanlis etiket uretmek yerine durulur.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.core.errors import ValidationError
+
+# Sorgu kumesi semasinin siniri (schemas/rag.py: QuerySetCreate, QueryEntry).
+MAX_QUERIES = 2000
+MAX_QUERY_CHARS = 2000
+MAX_REFERENCE_CHARS = 8000
+MAX_RELEVANT = 200
+# Parca -> satir eslemesinin dogrulanmasi: bu orandan fazlasi tutmazsa durulur.
+MAX_MISMATCH_RATIO = 0.05
+
+
+def normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def field_value(row: dict[str, Any], name: str) -> Any:
+    """Alan once satirda, sonra dogrulayicinin ek alanlarinda (`__meta__`) aranir."""
+    if name in row:
+        return row[name]
+    meta = row.get("__meta__")
+    if isinstance(meta, dict):
+        return meta.get(name)
+    return None
+
+
+@dataclass(frozen=True)
+class CorpusChunkRef:
+    ordinal: int
+    source_row: int | None
+    text: str
+    context: str | None
+
+
+@dataclass
+class BuildStats:
+    rows: int = 0
+    matched: int = 0
+    unmatched: int = 0
+    empty: int = 0
+    used: int = 0
+    documents: int = 0
+    # Belgesi `MAX_RELEVANT`ten fazla parcaya bolunen sorular: etiket kesilirse
+    # metrik yanlis olur, bu yuzden atlanir ve sayilir.
+    oversized: int = 0
+    unmatched_examples: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rows": self.rows,
+            "matched": self.matched,
+            "unmatched": self.unmatched,
+            "empty": self.empty,
+            "used": self.used,
+            "documents": self.documents,
+            "oversized": self.oversized,
+            "unmatched_examples": self.unmatched_examples,
+        }
+
+
+def _chunk_body(chunk: CorpusChunkRef) -> str:
+    if chunk.context and chunk.text.startswith(f"{chunk.context}\n"):
+        return chunk.text[len(chunk.context) + 1 :]
+    return chunk.text
+
+
+def document_ordinals(
+    corpus_rows: list[dict[str, Any]],
+    chunks: Iterable[CorpusChunkRef],
+    *,
+    text_field: str,
+) -> dict[str, list[int]]:
+    """Normalize edilmis belge metni -> o belgenin parca numaralari.
+
+    Ayni metni tasiyan birden fazla satir varsa (tekrarlar ayiklanmamis)
+    parcalarin hepsi ilgilidir: hangisinin getirildigi fark etmez.
+    """
+    texts: dict[int, str] = {}
+    for index, row in enumerate(corpus_rows):
+        value = row.get(text_field)
+        if isinstance(value, str) and value.strip():
+            texts[index] = normalize(value)
+
+    by_document: dict[str, list[int]] = {}
+    checked = mismatched = 0
+    seen_rows: set[int] = set()
+    for chunk in chunks:
+        if chunk.source_row is None or chunk.source_row not in texts:
+            continue
+        document = texts[chunk.source_row]
+        if chunk.source_row not in seen_rows:
+            seen_rows.add(chunk.source_row)
+            checked += 1
+            if normalize(_chunk_body(chunk)) not in document:
+                mismatched += 1
+        by_document.setdefault(document, []).append(chunk.ordinal)
+    if checked and mismatched / checked > MAX_MISMATCH_RATIO:
+        raise ValidationError(
+            "Korpusun parcalari kaynak satirlariyla eslesmiyor "
+            f"({mismatched}/{checked} belge). Korpusun kaynak versiyonu degismis olabilir; "
+            "sorgu kumesi yanlis ilgi etiketleriyle kurulmaz.",
+            code="corpus_rows_mismatch",
+            detail={"checked": checked, "mismatched": mismatched},
+        )
+    return by_document
+
+
+def build_queries(
+    query_rows: list[dict[str, Any]],
+    documents: dict[str, list[int]],
+    *,
+    query_field: str,
+    source_field: str,
+    reference_field: str | None,
+    limit: int = MAX_QUERIES,
+    seed: int = 42,
+) -> tuple[list[dict[str, Any]], BuildStats]:
+    """Sorgular ve ilgi etiketleri. `limit`ten fazla eslesen satir varsa
+    `seed` ile KARARLI bir orneklem alinir (ayni girdi -> ayni sorgu kumesi)."""
+    stats = BuildStats(rows=len(query_rows), documents=len(documents))
+    matched: list[dict[str, Any]] = []
+    for row in query_rows:
+        query = field_value(row, query_field)
+        source = field_value(row, source_field)
+        if not isinstance(query, str) or not query.strip() or not isinstance(source, str):
+            stats.empty += 1
+            continue
+        relevant = documents.get(normalize(source))
+        if not relevant:
+            stats.unmatched += 1
+            if len(stats.unmatched_examples) < 3:
+                stats.unmatched_examples.append(normalize(source)[:120])
+            continue
+        if len(relevant) > MAX_RELEVANT:
+            stats.oversized += 1
+            continue
+        entry: dict[str, Any] = {
+            "query": normalize(query)[:MAX_QUERY_CHARS],
+            "relevant_chunk_ordinals": sorted(relevant),
+        }
+        if reference_field:
+            reference = field_value(row, reference_field)
+            if isinstance(reference, str) and reference.strip():
+                entry["reference_answer"] = reference.strip()[:MAX_REFERENCE_CHARS]
+        matched.append(entry)
+    stats.matched = len(matched)
+    if len(matched) > limit:
+        picked = sorted(random.Random(seed).sample(range(len(matched)), limit))
+        matched = [matched[index] for index in picked]
+    stats.used = len(matched)
+    return matched, stats

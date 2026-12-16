@@ -1,0 +1,1566 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useToastStore } from '@/components/ui/feedback'
+import i18n from '@/i18n'
+import { renderWithProviders } from '@/test/utils'
+import { formatNumber, formatVram } from '@/lib/format'
+import { findRawKeys } from '@/test/rawKeys'
+import {
+  PROJECT_ID,
+  apiError,
+  page,
+  signInAsResearcher,
+  stubApi,
+} from '@/components/domain/lifecycle.testing'
+import { useAuthStore } from '@/store/auth'
+import { useUiStore } from '@/store/ui'
+import { chatKey, useInferenceChatStore } from '@/store/inferenceChat'
+import { useDeleteInferenceSession, useInferenceLogs, useInferenceSession } from '@/hooks/queries'
+import type {
+  InferenceBenchmark,
+  InferenceSession,
+  RagCorpus,
+  RagIndex,
+  RagSearchResult,
+} from '@/lib/types'
+import InferencePage from './InferencePage'
+import InferenceSessionPage from './InferenceSessionPage'
+
+const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
+
+const SESSION_ID = 'sess-1'
+
+function makeSession(overrides: Partial<InferenceSession> = {}): InferenceSession {
+  return {
+    id: SESSION_ID,
+    project_id: PROJECT_ID,
+    name: 'qwen deneme',
+    base_model_id: 'bm-1',
+    model_version_id: null,
+    source_json: { kind: 'base_model', label: 'Qwen2.5 0.5B Instruct', base_model_ref: 'q' },
+    engine: 'transformers',
+    provider_kind: 'local-process',
+    config_json: {
+      max_model_len: 2048,
+      gpu_memory_utilization: 0.4,
+      max_num_seqs: 8,
+      max_num_batched_tokens: null,
+      dtype: 'auto',
+      kv_cache_dtype: 'auto',
+      enable_prefix_caching: true,
+      enable_chunked_prefill: true,
+      async_scheduling: false,
+      enforce_eager: false,
+      language_model_only: false,
+      trust_remote_code: false,
+      attention_backend: null,
+      moe_backend: null,
+      speculative_mtp_tokens: null,
+      load_format: 'auto',
+      reasoning_parser: null,
+      tool_call_parser: null,
+      enable_auto_tool_choice: false,
+    },
+    served_model_name: 'qwen2-5-0-5b-instruct',
+    status: 'ready',
+    ttl_minutes: 120,
+    expires_at: new Date(Date.now() + 45 * 60_000).toISOString(),
+    started_at: '2026-10-01T10:00:00Z',
+    ready_at: '2026-10-01T10:00:20Z',
+    stopped_at: null,
+    stop_requested_at: null,
+    memory_fraction: 0,
+    load_seconds: 19.6,
+    error_code: null,
+    error_message: null,
+    failure: null,
+    created_at: '2026-10-01T10:00:00Z',
+    base_path: `/api/v1/inference/sessions/${SESSION_ID}/v1`,
+    ...overrides,
+  }
+}
+
+const BENCHMARK: InferenceBenchmark = {
+  id: 'bench-1',
+  project_id: PROJECT_ID,
+  session_id: SESSION_ID,
+  session_snapshot_json: {},
+  config_json: {
+    concurrency_levels: [1, 4],
+    requests_per_level: 8,
+    input_tokens: 512,
+    output_tokens: 64,
+    shared_prefix: false,
+  },
+  status: 'completed',
+  results_json: {
+    levels: [
+      {
+        concurrency: 1,
+        requests: 8,
+        succeeded: 8,
+        failed: 0,
+        errors: [],
+        wall_seconds: 12,
+        ttft_ms: { p50: 80.4, p95: 120.2, mean: 90 },
+        latency_ms: { p50: 1500, p95: 1700 },
+        decode_tok_s_per_stream: 42.1,
+        output_tok_s_total: 40.5,
+        prompt_tokens_mean: 498,
+        completion_tokens_mean: 64,
+        speedup_vs_1: 1,
+      },
+      {
+        concurrency: 4,
+        requests: 8,
+        succeeded: 7,
+        failed: 1,
+        errors: ['HTTP 500: kapasite'],
+        wall_seconds: 6,
+        ttft_ms: { p50: 210, p95: 400 },
+        latency_ms: { p50: 2900, p95: 3300 },
+        decode_tok_s_per_stream: 23.4,
+        output_tok_s_total: 74.6,
+        prompt_tokens_mean: 498,
+        completion_tokens_mean: 64,
+        speedup_vs_1: 1.84,
+      },
+    ],
+  },
+  error_message: null,
+  failure: null,
+  started_at: '2026-10-01T10:05:00Z',
+  finished_at: '2026-10-01T10:06:00Z',
+  created_at: '2026-10-01T10:05:00Z',
+}
+
+/** Akisli yanit: OpenAI bicimli SSE govdesi. */
+function sse(events: string[]): Response {
+  const encoder = new TextEncoder()
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const event of events) controller.enqueue(encoder.encode(`data: ${event}\n\n`))
+        controller.close()
+      },
+    }),
+    { status: 200, headers: { 'content-type': 'text/event-stream' } },
+  )
+}
+
+function routes(session: InferenceSession, extra: Record<string, unknown> = {}) {
+  // `unstubAllGlobals` kurulumdaki ResizeObserver taklidini de kaldirir;
+  // olcum grafigi (ResponsiveContainer) onu ister.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  )
+  return stubApi({
+    [`/v1/inference/sessions/${SESSION_ID}`]: session,
+    [`/v1/inference/sessions/${SESSION_ID}/logs`]: {
+      session_id: SESSION_ID,
+      status: session.status,
+      log_tail: '[serve] Dinleniyor: 127.0.0.1:41234',
+    },
+    '/v1/inference/benchmarks': [BENCHMARK],
+    '/v1/inference/sessions': page([session]),
+    '/v1/evaluation-suites': [],
+    ...extra,
+  })
+}
+
+function mount() {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/app/inference/:sessionId" element={<InferenceSessionPage />} />
+      <Route path="/app/inference" element={<p>liste</p>} />
+    </Routes>,
+    { route: `/app/inference/${SESSION_ID}` },
+  )
+}
+
+describe('Cikarim oturumu sayfasi', () => {
+  beforeEach(() => {
+    signInAsResearcher()
+    useUiStore.setState({ activeProjectId: PROJECT_ID })
+    useInferenceChatStore.setState({ chats: {} })
+    sessionStorage.clear()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('sohbet akisla gelir; olcumler yanitin altina yazilir', async () => {
+    const { calls } = routes(makeSession(), {
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
+        sse([
+          '{"choices":[{"delta":{"content":"Ankara"}}]}',
+          '{"choices":[{"delta":{"content":"."},"finish_reason":"stop"}]}',
+          '{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3}}',
+          '[DONE]',
+        ]),
+    })
+    mount()
+    const box = await screen.findByRole('textbox', { name: t('inference.playground.message') })
+    await userEvent.type(box, 'Başkent neresi?')
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+
+    expect(await screen.findByText('Ankara.')).toBeInTheDocument()
+    expect(await screen.findByTestId('turn-stats')).toHaveTextContent(/3/)
+    const call = calls.find((c) => c.path.endsWith('/v1/chat/completions'))
+    expect(call?.body).toMatchObject({
+      stream: true,
+      messages: [{ role: 'user', content: 'Başkent neresi?' }],
+    })
+    // Model alani istemciden gelmez; vekil oturumun modeline sabitler.
+    expect((call?.body as Record<string, unknown>).model).toBeUndefined()
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('uretim ayarlari aciklanir; sicaklik ve top-p istege gider', async () => {
+    const { calls } = routes(makeSession(), {
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
+        sse(['{"choices":[{"delta":{"content":"Tamam"},"finish_reason":"stop"}]}', '[DONE]']),
+    })
+    mount()
+    // Her alanin altinda ne yaptigi yazar; kavramlar (bagam, token) acilir kutuda.
+    expect(await screen.findByText(t('inference.playground.temperatureHint'))).toBeInTheDocument()
+    expect(screen.getByText(t('inference.playground.topPHint'))).toBeInTheDocument()
+    expect(screen.getByText(t('inference.playground.systemHint'))).toBeInTheDocument()
+    await userEvent.click(screen.getByText(t('inference.playground.help.title')))
+    expect(
+      screen.getByText(t('inference.playground.help.context', { max: formatNumber(2048) })),
+    ).toBeVisible()
+    expect(
+      screen
+        .getAllByRole('link', { name: t('docs.readMore') })
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(expect.arrayContaining(['/app/docs/cikarim', '/app/docs/rag#belgelerle-sohbet']))
+
+    const topP = screen.getByRole('spinbutton', { name: t('inference.playground.topP') })
+    fireEvent.change(topP, { target: { value: '0.9' } })
+    await userEvent.type(
+      screen.getByRole('textbox', { name: t('inference.playground.message') }),
+      'Merhaba',
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+    expect(await screen.findByText('Tamam')).toBeInTheDocument()
+    const call = calls.find((c) => c.path.endsWith('/v1/chat/completions'))
+    expect(call?.body).toMatchObject({ temperature: 0.7, top_p: 0.9 })
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('sistem istemi her mesajda o anki haliyle gider; degistirilince sonraki istek yenisini tasir', async () => {
+    // Kullanici: "Ingilizce" sonra "Italyanca" diye degistirdi, cevap degismedi.
+    let answer = 0
+    const { calls } = routes(makeSession(), {
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () => {
+        answer += 1
+        return sse([
+          `{"choices":[{"delta":{"content":"cevap ${answer}"},"finish_reason":"stop"}]}`,
+          '[DONE]',
+        ])
+      },
+    })
+    mount()
+    const system = await screen.findByRole('textbox', { name: t('inference.playground.system') })
+    const box = screen.getByRole('textbox', { name: t('inference.playground.message') })
+    const send = async (text: string) => {
+      await userEvent.type(box, text)
+      await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+    }
+
+    await userEvent.type(system, 'Answer in English.')
+    await send('Soru bir')
+    expect(await screen.findByText('cevap 1')).toBeInTheDocument()
+    await userEvent.clear(system)
+    await userEvent.type(system, 'Rispondi in italiano.')
+    await send('Soru iki')
+    expect(await screen.findByText('cevap 2')).toBeInTheDocument()
+
+    const bodies = calls
+      .filter((c) => c.path.endsWith('/v1/chat/completions'))
+      .map((c) => (c.body as { messages: Array<{ role: string; content: string }> }).messages)
+    expect(bodies[0][0]).toEqual({ role: 'system', content: 'Answer in English.' })
+    expect(bodies[1][0]).toEqual({ role: 'system', content: 'Rispondi in italiano.' })
+    // Gecmis de gider: onceki soru ve cevap ikinci istekte vardir.
+    expect(bodies[1].map((m) => m.content)).toEqual([
+      'Rispondi in italiano.',
+      'Soru bir',
+      'cevap 1',
+      'Soru iki',
+    ])
+  })
+
+  it('istem konusmanin ortasinda degisince gecmisin etkisini hatirlatir', async () => {
+    routes(makeSession(), {
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
+        sse(['{"choices":[{"delta":{"content":"Tamam"},"finish_reason":"stop"}]}', '[DONE]']),
+    })
+    mount()
+    const system = await screen.findByRole('textbox', { name: t('inference.playground.system') })
+    const note = () => screen.queryByText(t('inference.playground.systemChanged'))
+    await userEvent.type(system, 'Answer in English.')
+    expect(note()).toBeNull() // henuz cevap yok
+    await userEvent.type(
+      screen.getByRole('textbox', { name: t('inference.playground.message') }),
+      'Merhaba',
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+    expect(await screen.findByText('Tamam')).toBeInTheDocument()
+    expect(note()).toBeNull() // cevap ayni istemle uretildi
+    await userEvent.type(system, ' Rispondi in italiano.')
+    expect(note()).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.clear') }))
+    expect(note()).toBeNull()
+  })
+
+  it('belgelerle sohbet: indeks secilince arama yapilir, istem sunucudan gelir, kaynaklar cevabin altinda', async () => {
+    const corpus: RagCorpus = {
+      id: 'corpus-1',
+      project_id: PROJECT_ID,
+      name: 'hukuk-korpusu',
+      description: null,
+      source_dataset_version_id: null,
+      text_field: 'text',
+      chunk_size: 512,
+      chunk_overlap: 64,
+      chunk_count: 2,
+      created_at: '2026-10-03T10:00:00Z',
+    }
+    const index = (id: string, status: RagIndex['status']): RagIndex => ({
+      id,
+      corpus_id: corpus.id,
+      label: id === 'index-1' ? 'bge-m3' : 'yarim',
+      model_ref: 'BAAI/bge-m3',
+      dimensions: 1024,
+      normalized: true,
+      status,
+      embedded_count: 2,
+      error_message: null,
+      started_at: null,
+      finished_at: null,
+    })
+    const found: RagSearchResult = {
+      hits: [
+        {
+          ordinal: 7,
+          score: 0.91,
+          text: 'Kiracı, fesih bildirimini yazılı yapar.',
+          context: 'Borçlar Kanunu m.347',
+          source_row: 3,
+        },
+      ],
+      prompt: {
+        system: 'Yalnız verilen parçalara dayanarak cevap ver.',
+        user: 'Parçalar: …\nSoru: Fesih nasıl yapılır?',
+      },
+      retrieval_mode: 'vector',
+      reranked: false,
+      embedding_session_id: 'emb-1',
+      rerank_session_id: null,
+      index_id: 'index-1',
+      corpus_id: corpus.id,
+      latency_ms: 42,
+    }
+    const { calls } = routes(makeSession(), {
+      '/v1/rag/corpora': page([corpus]),
+      [`/v1/rag/corpora/${corpus.id}/indexes`]: [
+        index('index-1', 'ready'),
+        index('index-2', 'running'),
+      ],
+      'POST /v1/rag/indexes/index-1/search': found,
+      'POST /v1/rag/grounding': { support: 0.5, content_words: 2, unsupported_numbers: ['8'] },
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
+        sse([
+          '{"choices":[{"delta":{"content":"Yazılı bildirimle."},"finish_reason":"stop"}]}',
+          '[DONE]',
+        ]),
+    })
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: t('inference.rag.corpus') }))
+    await userEvent.click(await screen.findByRole('option', { name: 'hukuk-korpusu' }))
+    await userEvent.click(await screen.findByRole('button', { name: t('inference.rag.index') }))
+    // Hazir olmayan indeks sunulmaz.
+    expect(screen.queryByRole('option', { name: /yarim/ })).toBeNull()
+    await userEvent.click(await screen.findByRole('option', { name: /bge-m3 · BAAI\/bge-m3/ }))
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: t('inference.playground.message') }),
+      'Fesih nasıl yapılır?',
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+    expect(await screen.findByText('Yazılı bildirimle.')).toBeInTheDocument()
+
+    const searched = calls.find((c) => c.path === '/v1/rag/indexes/index-1/search')
+    expect(searched?.body).toMatchObject({
+      query: 'Fesih nasıl yapılır?',
+      top_k: 5,
+      retrieval_mode: 'vector',
+      rerank: false,
+    })
+    // Istem uctan uca degerlendirmedeki ile ayni: sunucunun kurdugu metin gider.
+    const chat = calls.find((c) => c.path.endsWith('/v1/chat/completions'))
+    expect((chat?.body as { messages: unknown[] }).messages).toEqual([
+      { role: 'system', content: found.prompt.system },
+      { role: 'user', content: found.prompt.user },
+    ])
+    // Ekranda soru yalin kalir; kaynaklar cevabin altinda.
+    expect(screen.getByText('Fesih nasıl yapılır?')).toBeInTheDocument()
+    // Cevap parcalara karsi denetlenir; kaynakta olmayan sayi uyarilir.
+    const grounding = await screen.findByTestId('turn-grounding')
+    expect(grounding).toHaveTextContent(t('inference.rag.unsupportedNumbers', { numbers: '8' }))
+    const checked = calls.find((c) => c.path === '/v1/rag/grounding')
+    expect(checked?.body).toEqual({
+      answer: 'Yazılı bildirimle.',
+      contexts: ['Kiracı, fesih bildirimini yazılı yapar.'],
+    })
+    const sources = screen.getByTestId('turn-sources')
+    expect(sources).toHaveTextContent(t('inference.rag.sources', { count: 1 }))
+    expect(sources).toHaveTextContent('Borçlar Kanunu m.347')
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('belgelerle sohbet: gomme oturumu yoksa neden soylenir ve tek tikla hazirlanir', async () => {
+    const key = chatKey('u1', SESSION_ID)
+    useInferenceChatStore.setState({
+      chats: {
+        [key]: {
+          system: '',
+          draft: '',
+          turns: [],
+          maxTokens: null,
+          temperature: 0.7,
+          rag: {
+            corpusId: 'corpus-1',
+            indexId: 'index-1',
+            mode: 'hybrid',
+            topK: 5,
+            rerank: false,
+            rerankTopN: 30,
+          },
+          updatedAt: Date.now(),
+        },
+      },
+    })
+    const { calls } = routes(makeSession(), {
+      '/v1/rag/corpora': page([]),
+      '/v1/rag/corpora/corpus-1/indexes': [],
+      '/v1/base-models': page([]),
+      'POST /v1/rag/indexes/index-1/search': () =>
+        apiError(409, 'rag_embedding_session_required', 'oturum yok', {
+          index_model: 'BAAI/bge-m3',
+          base_model_id: 'bm-bge',
+          model_version_id: null,
+        }),
+      'POST /v1/inference/sessions': makeSession({
+        id: 'emb-1',
+        engine: 'pooling',
+        status: 'queued',
+      }),
+    })
+    mount()
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: t('inference.playground.message') }),
+      'Fesih nasıl yapılır?',
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+    expect(
+      await screen.findByText(t('inference.rag.needEmbed', { model: 'BAAI/bge-m3' })),
+    ).toBeInTheDocument()
+    // Mesaj gonderilmedi: taslak duruyor, sohbet istegi yok.
+    expect(calls.some((c) => c.path.endsWith('/v1/chat/completions'))).toBe(false)
+
+    await userEvent.click(screen.getByRole('button', { name: t('inference.rag.prepareEmbed') }))
+    expect(await screen.findByText(t('inference.rag.preparing'))).toBeInTheDocument()
+    const created = calls.find((c) => c.method === 'POST' && c.path === '/v1/inference/sessions')
+    expect(created?.body).toMatchObject({
+      project_id: PROJECT_ID,
+      base_model_id: 'bm-bge',
+      name: t('inference.rag.embedName'),
+    })
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('gomme oturumu sohbet yerine benzerlik sinamasi gosterir; olcum sekmeleri yok', async () => {
+    const pooled = makeSession({
+      engine: 'pooling',
+      served_model_name: 'bge-m3',
+      source_json: {
+        kind: 'base_model',
+        label: 'bge-m3',
+        pooling_mode: 'embed',
+        hf_id: 'BAAI/bge-m3',
+      },
+    })
+    const { calls } = routes(pooled, {
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/embeddings`]: {
+        data: [
+          { index: 0, embedding: [1, 0, 0] },
+          { index: 1, embedding: [0.6, 0.8, 0] },
+        ],
+      },
+    })
+    mount()
+    expect(await screen.findByText(t('inference.pooling.embedTitle'))).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: t('inference.detail.tabs.probe') })).toBeNull()
+    expect(screen.queryByRole('tab', { name: t('inference.detail.tabs.benchmark') })).toBeNull()
+    expect(screen.queryByRole('button', { name: t('inference.detail.evaluate') })).toBeNull()
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: t('inference.pooling.embedFirst') }),
+      'kira sözleşmesi',
+    )
+    await userEvent.type(
+      screen.getByRole('textbox', { name: t('inference.pooling.embedSecond') }),
+      'kiracının feshi',
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('inference.pooling.embedRun') }))
+    const result = await screen.findByTestId('pooling-result')
+    expect(result).toHaveTextContent(t('inference.pooling.similarity', { value: '0.6000' }))
+    expect(result).toHaveTextContent(t('inference.pooling.dimensions', { count: 3 }))
+    const call = calls.find((c) => c.path.endsWith('/v1/embeddings'))
+    expect(call?.body).toEqual({ input: ['kira sözleşmesi', 'kiracının feshi'] })
+
+    // API ornekleri gomme ucunu gosterir.
+    await userEvent.click(screen.getByRole('tab', { name: t('inference.detail.tabs.access') }))
+    expect(screen.getAllByText(/\/embeddings/).length).toBeGreaterThan(0)
+    expect(screen.getByText(t('inference.access.poolingLimits'))).toBeInTheDocument()
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('yeniden siralama oturumu belgeleri puanlar, en ilgili ustte', async () => {
+    const pooled = makeSession({
+      engine: 'pooling',
+      served_model_name: 'bge-reranker-v2-m3',
+      source_json: { kind: 'base_model', label: 'bge-reranker-v2-m3', pooling_mode: 'rerank' },
+    })
+    routes(pooled, {
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/rerank`]: {
+        results: [
+          { index: 1, relevance_score: 0.97 },
+          { index: 0, relevance_score: 0.02 },
+        ],
+      },
+    })
+    mount()
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: t('inference.pooling.rerankFirst') }),
+      'Fesih nasıl yapılır?',
+    )
+    await userEvent.type(
+      screen.getByRole('textbox', { name: t('inference.pooling.rerankSecond') }),
+      'Tapu harcı{enter}Fesih yazılı yapılır',
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('inference.pooling.rerankRun') }))
+    const items = within(await screen.findByTestId('pooling-result')).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual([
+      '0.9700 · Fesih yazılı yapılır',
+      '0.0200 · Tapu harcı',
+    ])
+  })
+
+  it('birlestirilmis disa aktarimdan acilan oturum agirligini soyler', async () => {
+    routes(
+      makeSession({
+        base_model_id: null,
+        model_version_id: 'ver-3',
+        source_json: {
+          kind: 'model_version',
+          label: 'soc v3',
+          base_model_ref: 'Qwen/Qwen2.5-1.5B-Instruct',
+          checkpoint_prefix: 'runs/r/checkpoints/step-254',
+          weights: 'merged',
+          merged_prefix: 'exports/ver-3/vllm-ready/exp-1/merged',
+        },
+      }),
+    )
+    mount()
+    const value = await screen.findByText(t('inference.detail.weightKinds.merged'))
+    expect(value).toHaveAttribute('title', 'exports/ver-3/vllm-ready/exp-1/merged')
+    expect(screen.getByText(t('inference.detail.weights'))).toBeInTheDocument()
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('motor kararinin nedeni olcumle birlikte yazilir', async () => {
+    routes(
+      makeSession({
+        engine: 'tensorrt-llm',
+        provider_kind: 'local-docker',
+        source_json: {
+          kind: 'base_model',
+          label: 'Qwen2.5 1.5B Instruct',
+          base_model_ref: 'Qwen/Qwen2.5-1.5B-Instruct',
+          engine_decision: {
+            requested: 'auto',
+            engine: 'tensorrt-llm',
+            reason: 'measured',
+            measured: {
+              vllm: { concurrency: 8, tok_s: 493 },
+              'tensorrt-llm': { concurrency: 8, tok_s: 540.4 },
+            },
+            compared_at: 8,
+          },
+        },
+      }),
+    )
+    mount()
+    expect(await screen.findByText(t('inference.engines.tensorrt-llm'))).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        t('inference.engineReasons.measured', { concurrency: 8, vllm: '493', trt: '540' }),
+      ),
+    ).toBeInTheDocument()
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('API erisimi tam base_url ve modeli verir; anahtar sayfaya yazilmaz', async () => {
+    routes(makeSession())
+    mount()
+    await userEvent.click(
+      await screen.findByRole('tab', { name: t('inference.detail.tabs.access') }),
+    )
+    expect(
+      screen.getAllByText(`${window.location.origin}/api/v1/inference/sessions/${SESSION_ID}/v1`)
+        .length,
+    ).toBeGreaterThan(0)
+    expect(screen.getAllByText(/AKORT_API_TOKEN/).length).toBeGreaterThan(0)
+    expect(document.body.textContent).not.toMatch(/Bearer ey|mtp_[a-z0-9]{8}/i)
+  })
+
+  it('kapasite olcumunun seviyeleri tablo ve grafikte; hatalar ayri', async () => {
+    routes(makeSession())
+    mount()
+    await userEvent.click(
+      await screen.findByRole('tab', { name: t('inference.detail.tabs.benchmark') }),
+    )
+    const result = await screen.findByTestId('benchmark-result')
+    expect(within(result).getByText('74.6')).toBeInTheDocument()
+    expect(within(result).getByText('1.84×')).toBeInTheDocument()
+    expect(within(result).getByText('7/8')).toBeInTheDocument()
+    expect(within(result).getByText(/HTTP 500: kapasite/)).toBeInTheDocument()
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('basarisiz oturum: ozet arayuz dilinde, silinebilir, durdurulamaz', async () => {
+    routes(
+      makeSession({
+        status: 'failed',
+        error_code: 'exited',
+        error_message: 'Cikarim motoru hazir olmadan kapandi.',
+        failure: {
+          code: 'inference_exited',
+          message: 'Cikarim motoru hazir olmadan kapandi.',
+          detail: {},
+          output: 'CUDA out of memory',
+        },
+      }),
+    )
+    mount()
+    expect(await screen.findByText(t('jobFailure.inference_exited'))).toBeInTheDocument()
+    expect(screen.getByText('CUDA out of memory')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('inference.detail.delete') })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('inference.detail.stop') })).toBeNull()
+  })
+
+  it('izleyici durduramaz ve degerlendiremez', async () => {
+    useAuthStore.setState({
+      user: {
+        id: 'v1',
+        email: 'viewer@example.com',
+        display_name: 'Viewer',
+        is_active: true,
+        last_login_at: null,
+        roles: ['viewer'],
+      },
+      isReady: true,
+    })
+    routes(makeSession())
+    mount()
+    await screen.findByRole('tab', { name: t('inference.detail.tabs.playground') })
+    expect(screen.queryByRole('button', { name: t('inference.detail.stop') })).toBeNull()
+    expect(screen.queryByRole('button', { name: t('inference.detail.evaluate') })).toBeNull()
+  })
+
+  it('durdurma istegi gonderilir', async () => {
+    const { calls } = routes(makeSession(), {
+      [`POST /v1/inference/sessions/${SESSION_ID}/stop`]: makeSession({ status: 'stopping' }),
+    })
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: t('inference.detail.stop') }))
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/stop'))).toBe(true),
+    )
+  })
+
+  const reply = () =>
+    sse([
+      '{"choices":[{"delta":{"content":"Ankara"}}]}',
+      '{"choices":[{"delta":{"content":"."},"finish_reason":"stop"}]}',
+      '{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3}}',
+      '[DONE]',
+    ])
+  const ask = async (text: string) => {
+    const box = await screen.findByRole('textbox', { name: t('inference.playground.message') })
+    await userEvent.clear(box)
+    await userEvent.type(box, text)
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+  }
+
+  it('sohbet sekme degisince ve oturuma geri donunce kaybolmaz', async () => {
+    // Canli testte bulundu: sekme degisince ya da listeden donunce gecmis
+    // tamamen siliniyordu (yalnizca bilesenin icindeydi).
+    routes(makeSession(), {
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: reply,
+    })
+    const first = mount()
+    await ask('Başkent neresi?')
+    expect(await screen.findByText('Ankara.')).toBeInTheDocument()
+    // Baglam gostergesi: istem + uretilen = 15; oturumun baglami 2048.
+    expect(screen.getByTestId('context-used')).toHaveTextContent(
+      t('inference.playground.context', { used: formatNumber(15), max: formatNumber(2048) }),
+    )
+
+    await userEvent.click(screen.getByRole('tab', { name: t('inference.detail.tabs.access') }))
+    await userEvent.click(screen.getByRole('tab', { name: t('inference.detail.tabs.playground') }))
+    expect(screen.getByText('Ankara.')).toBeInTheDocument()
+    expect(screen.getByText('Başkent neresi?')).toBeInTheDocument()
+
+    // Oturuma yeniden katilmak: sayfa kapanip yeniden acilir.
+    first.unmount()
+    mount()
+    expect(await screen.findByText('Ankara.')).toBeInTheDocument()
+    // Sekme deposunda kullaniciya ozel anahtarla durur.
+    expect(sessionStorage.getItem('akort.inference-chat')).toContain(chatKey('u1', SESSION_ID))
+  })
+
+  it('ayni sekmede baska kullanici onceki kisinin sohbetini gormez', async () => {
+    useInferenceChatStore.getState().update(chatKey('u1', SESSION_ID), {
+      turns: [
+        { role: 'user', content: 'gizli soru' },
+        { role: 'assistant', content: 'gizli yanit' },
+      ],
+    })
+    useAuthStore.setState({
+      user: {
+        id: 'u2',
+        email: 'baska@example.com',
+        display_name: 'Baska',
+        is_active: true,
+        last_login_at: null,
+        roles: ['researcher'],
+      },
+      isReady: true,
+    })
+    routes(makeSession())
+    mount()
+    expect(await screen.findByText(t('inference.playground.empty'))).toBeInTheDocument()
+    expect(screen.queryByText('gizli yanit')).toBeNull()
+  })
+
+  it('reddedilen mesaj gecmisten cikar, kutuya doner; sonraki istek onu tasimaz', async () => {
+    // Canli testte bulundu: baglami asan mesaj gecmiste kaliyor, sonraki her
+    // kisa mesaj da onunla gidip sessizce bos yanit aliyordu.
+    let rejected = true
+    const { calls } = routes(makeSession(), {
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
+        rejected
+          ? new Response(
+              JSON.stringify({
+                error: { message: 'Istem (5000) + max_tokens (512) en uzun boyu (2048) asiyor.' },
+              }),
+              { status: 400, headers: { 'content-type': 'application/json' } },
+            )
+          : reply(),
+    })
+    mount()
+    await ask('çok uzun mesaj')
+    expect(await screen.findByText(/en uzun boyu \(2048\) asiyor/)).toBeInTheDocument()
+    expect(screen.getByText(t('inference.playground.overflowHint'))).toBeInTheDocument()
+    const box = screen.getByRole('textbox', { name: t('inference.playground.message') })
+    expect(box).toHaveValue('çok uzun mesaj')
+    expect(screen.queryByText(t('inference.playground.you'))).toBeNull()
+
+    rejected = false
+    await ask('Merhaba')
+    expect(await screen.findByText('Ankara.')).toBeInTheDocument()
+    const chats = calls.filter((c) => c.path.endsWith('/v1/chat/completions'))
+    expect(chats.at(-1)?.body).toMatchObject({ messages: [{ role: 'user', content: 'Merhaba' }] })
+  })
+
+  it('baglam dolmak uzereyken uyarir', async () => {
+    useInferenceChatStore.getState().update(chatKey('u1', SESSION_ID), {
+      turns: [
+        { role: 'user', content: 'uzun konusma' },
+        {
+          role: 'assistant',
+          content: 'uzun yanit',
+          stats: {
+            text: 'uzun yanit',
+            reasoning: '',
+            usage: { prompt_tokens: 1700, completion_tokens: 100 },
+            ttftMs: 10,
+            totalMs: 20,
+            finishReason: 'stop',
+          },
+        },
+      ],
+    })
+    routes(makeSession())
+    mount()
+    expect(await screen.findByText(t('inference.playground.contextNearFull'))).toBeInTheDocument()
+  })
+
+  it('silinen oturum, sayfa kapanmadan yeniden cekilmez (404 yok)', async () => {
+    // Canli tarayici testinde bulundu: silme basarisinin bildirimi sayfayi
+    // yonlendirmeden once bir kez daha cizdiriyor; birakilmis sorgular o
+    // cizimde ayrinti ve gunlugu yeniden cekiyor, konsola iki 404 dusuyordu.
+    const session = makeSession({ status: 'stopped' })
+    const { calls } = routes(session, {
+      [`DELETE /v1/inference/sessions/${SESSION_ID}`]: { message: 'silindi' },
+    })
+    function Harness() {
+      const query = useInferenceSession(SESSION_ID)
+      useInferenceLogs(SESSION_ID, false)
+      const remove = useDeleteInferenceSession()
+      return (
+        <div>
+          <p>{query.data?.name ?? 'yok'}</p>
+          <button
+            type="button"
+            onClick={() => remove.mutate({ id: SESSION_ID, confirm_name: session.name })}
+          >
+            sil
+          </button>
+          {remove.isSuccess && <p>silindi</p>}
+        </div>
+      )
+    }
+    useInferenceChatStore.getState().update(chatKey('u1', SESSION_ID), {
+      turns: [{ role: 'user', content: 'silinecek' }],
+    })
+    const { client, unmount } = renderWithProviders(<Harness />)
+    expect(await screen.findByText('qwen deneme')).toBeInTheDocument()
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/logs'))).toBe(true))
+    await userEvent.click(screen.getByRole('button', { name: 'sil' }))
+
+    // Silinen oturumun sekmede saklanan sohbeti de gider.
+    expect(useInferenceChatStore.getState().chats[chatKey('u1', SESSION_ID)]).toBeUndefined()
+    // Basari sonrasi cizimde oturum hala ekranda; yeniden cekilmedi.
+    expect(await screen.findByText('silindi')).toBeInTheDocument()
+    expect(screen.getByText('qwen deneme')).toBeInTheDocument()
+    const deletedAt = calls.findIndex((c) => c.method === 'DELETE')
+    expect(calls.slice(deletedAt + 1).filter((c) => c.path.includes(SESSION_ID))).toEqual([])
+    // Sayfa kapaninca oturumun sorgulari birakilir.
+    unmount()
+    expect(
+      client.getQueryCache().findAll({ queryKey: ['inference', 'session', SESSION_ID] }),
+    ).toEqual([])
+  })
+})
+
+describe('Cikarim listesi', () => {
+  beforeEach(() => {
+    signInAsResearcher()
+    useUiStore.setState({ activeProjectId: PROJECT_ID })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('demo saglayicisinda nedenini soyler ve yeni oturumu kilitler', async () => {
+    stubApi({
+      '/v1/inference/options': {
+        supported: false,
+        engine: null,
+        reason: 'Demo',
+        unified_memory: false,
+        memory_fraction_cap: 0.9,
+        resident_fraction: 0,
+        default_ttl_minutes: 120,
+        max_ttl_minutes: 1440,
+        presets: [],
+        servable_tasks: [],
+        min_job_fraction: 0.15,
+      },
+      '/v1/inference/sessions': page([makeSession()]),
+    })
+    renderWithProviders(<InferencePage />)
+    expect(await screen.findByText(t('inference.unsupported'))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('inference.newSession') })).toBeDisabled()
+    expect(await screen.findByText('qwen deneme')).toBeInTheDocument()
+    expect(screen.getByText(t('inference.statuses.ready'))).toBeInTheDocument()
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+})
+
+const MAC_OPTIONS = {
+  supported: true,
+  engine: 'transformers',
+  reason: null,
+  unified_memory: true,
+  memory_fraction_cap: 0.5,
+  resident_fraction: 0,
+  default_ttl_minutes: 120,
+  max_ttl_minutes: 1440,
+  presets: [],
+  servable_tasks: ['llm-sft'],
+  min_job_fraction: 0.15,
+}
+
+function capacity(host: Record<string, unknown> | null) {
+  return {
+    engine: 'transformers',
+    unified_memory: true,
+    counts: { queued: 1, starting: 0, ready: 1, stopping: 0 },
+    sessions: [],
+    estimated_mb: 6553,
+    reserved_fraction: 0,
+    fraction_cap: 0.5,
+    host,
+  }
+}
+
+describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
+  beforeEach(() => {
+    signInAsResearcher()
+    useUiStore.setState({ activeProjectId: PROJECT_ID })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('kuyruktaki oturum sirasini ve onunde calisan egitimi soyler', async () => {
+    // Canli: egitimden sonra acilan oturum 20 dk "kuyrukta" kaldi, nedeni yazmiyordu.
+    stubApi({
+      '/v1/inference/options': MAC_OPTIONS,
+      '/v1/inference/capacity': capacity(null),
+      '/v1/inference/sessions': page([
+        makeSession({
+          status: 'queued',
+          queue: {
+            position: 2,
+            ahead: 1,
+            running: [{ kind: 'training', label: 'hukuk veri seti egitim' }],
+          },
+        }),
+      ]),
+    })
+    renderWithProviders(<InferencePage />)
+    const note = await screen.findByTestId('session-queue')
+    expect(note).toHaveTextContent(t('inference.queue.position', { position: 2 }))
+    expect(note).toHaveTextContent('hukuk veri seti egitim')
+    expect(note).toHaveTextContent(t('inference.queue.kinds.training'))
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+
+  it('durmus oturum listeden ayni ayarlarla yeniden hazirlanir; liste acik kalir', async () => {
+    const { calls } = stubApi({
+      '/v1/inference/options': MAC_OPTIONS,
+      '/v1/inference/capacity': capacity(null),
+      '/v1/inference/sessions': page([
+        makeSession({ status: 'stopped' }),
+        makeSession({ id: 'sess-2', name: 'acik', status: 'ready' }),
+      ]),
+      [`POST /v1/inference/sessions/${SESSION_ID}/relaunch`]: makeSession({
+        id: 'sess-3',
+        status: 'queued',
+      }),
+    })
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<InferencePage />} />
+        <Route path="/app/inference/:sessionId" element={<p>oturum sayfasi</p>} />
+      </Routes>,
+      { route: '/' },
+    )
+    const buttons = await screen.findAllByRole('button', { name: t('inference.relaunch') })
+    expect(buttons).toHaveLength(1) // yalnizca durmus oturumda
+    await userEvent.click(buttons[0])
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (c) => c.method === 'POST' && c.path === `/v1/inference/sessions/${SESSION_ID}/relaunch`,
+        ),
+      ).toBe(true),
+    )
+    expect(screen.queryByText('oturum sayfasi')).toBeNull()
+  })
+
+  it('Mac kapasite paneli olculen bos bellegi, takasi ve uyariyi gosterir', async () => {
+    stubApi({
+      '/v1/inference/options': MAC_OPTIONS,
+      '/v1/inference/capacity': capacity({
+        hostname: 'MacBook-Pro',
+        total_mb: 49152,
+        available_mb: 9000,
+        swap_used_mb: 18480,
+        reserve_mb: 4915,
+        measured_at: '2026-10-04T00:10:00Z',
+      }),
+      '/v1/inference/sessions': page([makeSession()]),
+    })
+    renderWithProviders(<InferencePage />)
+    const panel = await screen.findByTestId('inference-capacity')
+    // Degerler birimiyle (GiB): eskiden MiB/1024 hesaplanip "GB" diye yaziliyordu.
+    expect(panel).toHaveTextContent(formatVram(6553)) // tahmini oturum bellegi
+    expect(panel).toHaveTextContent(formatVram(9000)) // olculen bos bellek
+    expect(panel).toHaveTextContent(formatVram(49152)) // toplam
+    expect(
+      within(panel).getByText(t('inference.capacity.swapping', { swap: formatVram(18480) })),
+    ).toBeInTheDocument()
+  })
+
+  it('olcum yoksa denetim yapilmadigini soyler', async () => {
+    stubApi({
+      '/v1/inference/options': MAC_OPTIONS,
+      '/v1/inference/capacity': capacity(null),
+      '/v1/inference/sessions': page([]),
+    })
+    renderWithProviders(<InferencePage />)
+    expect(await screen.findByText(t('inference.capacity.notMeasured'))).toBeInTheDocument()
+  })
+})
+
+describe('Oturum sayfasi: yeniden hazirlama', () => {
+  beforeEach(() => {
+    signInAsResearcher()
+    useUiStore.setState({ activeProjectId: PROJECT_ID })
+    useInferenceChatStore.setState({ chats: {} })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('durmus oturum ayni ayarlarla yeniden hazirlanir ve yeni oturuma gidilir', async () => {
+    const { calls } = routes(
+      makeSession({ status: 'stopped', stopped_at: '2026-10-01T12:00:00Z' }),
+      {
+        [`POST /v1/inference/sessions/${SESSION_ID}/relaunch`]: makeSession({
+          id: 'sess-3',
+          status: 'queued',
+        }),
+        '/v1/inference/sessions/sess-3': makeSession({
+          id: 'sess-3',
+          name: 'yeni kopya',
+          status: 'queued',
+        }),
+        '/v1/inference/sessions/sess-3/logs': {
+          session_id: 'sess-3',
+          status: 'queued',
+          log_tail: '',
+        },
+      },
+    )
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: t('inference.relaunch') }))
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === `/v1/inference/sessions/${SESSION_ID}/relaunch`)).toBe(
+        true,
+      ),
+    )
+    expect(await screen.findByText('yeni kopya')).toBeInTheDocument()
+  })
+
+  it('kuyruktaki oturumun sayfasi da neyi bekledigini soyler', async () => {
+    routes(
+      makeSession({
+        status: 'queued',
+        queue: { position: 1, ahead: 0, running: [{ kind: 'session_start', label: 'diger' }] },
+      }),
+    )
+    mount()
+    const note = await screen.findByTestId('session-queue')
+    expect(note).toHaveTextContent(t('inference.queue.position', { position: 1 }))
+    expect(note).toHaveTextContent('diger')
+  })
+})
+
+function probeRun(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'probe-1',
+    project_id: PROJECT_ID,
+    session_id: SESSION_ID,
+    session_snapshot_json: { source: { kind: 'model_version', label: 'hukuk v1' } },
+    probe_set_version: '2026-10-04.1',
+    status: 'completed',
+    probe_count: 12,
+    results_json: [
+      {
+        key: 'lang-en-system',
+        category: 'language',
+        placement: 'system',
+        instruction: 'Answer only in English.',
+        question: 'Su kaç derecede kaynar?',
+        answer: 'Su 100 derecede kaynar.',
+        passed: false,
+        reason: 'beklenen dil english, bulunan turkish',
+      },
+      {
+        key: 'lang-en-user',
+        category: 'language',
+        placement: 'user',
+        instruction: 'Answer in English.',
+        question: 'Su kaç derecede kaynar?',
+        answer: 'Water boils at 100 degrees.',
+        passed: true,
+        reason: 'dil: english',
+      },
+    ],
+    summary_json: {
+      passed: 1,
+      total: 2,
+      rate: 0.5,
+      failed_requests: 0,
+      by_category: { language: { passed: 1, total: 2 } },
+      by_placement: { system: { passed: 0, total: 1 }, user: { passed: 1, total: 1 } },
+    },
+    error_message: null,
+    started_at: null,
+    finished_at: null,
+    created_at: '2026-10-04T01:00:00Z',
+    ...overrides,
+  }
+}
+
+describe('Oturum sayfasi: talimat izleme sinamasi', () => {
+  beforeEach(() => {
+    signInAsResearcher()
+    useUiStore.setState({ activeProjectId: PROJECT_ID })
+    useInferenceChatStore.setState({ chats: {} })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('sinama baslatilir; sonuc kategori ve yer kirilimiyla, her cevap nedeniyle gosterilir', async () => {
+    const { calls } = routes(makeSession(), {
+      '/v1/inference/instruction-probes': [
+        probeRun(),
+        probeRun({
+          id: 'probe-0',
+          session_id: 'sess-baska',
+          session_snapshot_json: { source: { kind: 'base_model', label: 'Qwen2.5 1.5B' } },
+          summary_json: { passed: 2, total: 2, by_category: { language: { passed: 2, total: 2 } } },
+        }),
+      ],
+      [`POST /v1/inference/sessions/${SESSION_ID}/instruction-probes`]: probeRun({
+        status: 'queued',
+        results_json: [],
+        summary_json: {},
+      }),
+    })
+    mount()
+    await userEvent.click(
+      await screen.findByRole('tab', { name: t('inference.detail.tabs.probe') }),
+    )
+    expect(await screen.findByTestId('probe-summary')).toHaveTextContent(
+      t('inference.probe.summary', { passed: 1, total: 2, system: '0/1', user: '1/1' }),
+    )
+    expect(screen.getByText('beklenen dil english, bulunan turkish')).toBeInTheDocument()
+    expect(screen.getAllByText(t('inference.probe.failed')).length).toBeGreaterThan(0)
+    // Ayni set iki oturumda: karsilastirma tablosu taban ve ince ayarliyi yan yana gosterir.
+    expect(screen.getByText(t('inference.probe.compareTitle'))).toBeInTheDocument()
+    expect(screen.getByText('Qwen2.5 1.5B')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: t('inference.probe.start') }))
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/instruction-probes'))).toBe(
+        true,
+      ),
+    )
+    expect(findRawKeys(document.body)).toEqual([])
+  })
+})
+
+describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
+  beforeEach(() => {
+    signInAsResearcher()
+    useUiStore.setState({ activeProjectId: PROJECT_ID })
+    useInferenceChatStore.setState({ chats: {} })
+    useToastStore.setState({ toasts: [] })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+  })
+
+  it('motor sekmesi ayarlari ve loglari yazar; geri dugmesi listeye doner', async () => {
+    routes(makeSession())
+    mount()
+    await userEvent.click(
+      await screen.findByRole('tab', { name: t('inference.detail.tabs.engine') }),
+    )
+    const config = (key: string) => screen.getByText(key).closest('div')!
+    expect(config('max_model_len')).toHaveTextContent('2048')
+    // Mantiksal deger metin olarak, bos deger tire ile.
+    expect(config('enable_prefix_caching')).toHaveTextContent('true')
+    expect(config('async_scheduling')).toHaveTextContent('false')
+    expect(config('attention_backend')).toHaveTextContent('—')
+    expect(await screen.findByText('[serve] Dinleniyor: 127.0.0.1:41234')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: t('inference.detail.back') }))
+    expect(await screen.findByText('liste')).toBeInTheDocument()
+  })
+
+  it('rapor zip olarak indirilir; indirilemezse neden bildirilir', async () => {
+    let fail = false
+    const { calls } = routes(makeSession(), {
+      [`/v1/inference/sessions/${SESSION_ID}/report`]: () =>
+        fail ? apiError(409, 'report_not_ready', 'Rapor henuz hazir degil.') : { ok: true },
+    })
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn(() => 'blob:report'),
+      configurable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    mount()
+    const report = await screen.findByRole('button', { name: t('inference.detail.report') })
+    await userEvent.click(report)
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+    const anchor = click.mock.contexts[0] as HTMLAnchorElement
+    expect(anchor.download).toBe('inference-qwen2-5-0-5b-instruct-sess-1.zip')
+    expect(anchor.href).toBe('blob:report')
+    expect(calls.some((c) => c.path === `/v1/inference/sessions/${SESSION_ID}/report`)).toBe(true)
+
+    fail = true
+    await userEvent.click(report)
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+        tone: 'danger',
+        title: 'Rapor henuz hazir degil.',
+      }),
+    )
+    expect(click).toHaveBeenCalledTimes(1)
+    click.mockRestore()
+  })
+
+  it('degerlendir dugmesi oturum hedefli diyalogu acar; vazgec kapatir', async () => {
+    routes(makeSession())
+    mount()
+    await userEvent.click(
+      await screen.findByRole('button', { name: t('inference.detail.evaluate') }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: t('evaluations.run') })
+    expect(within(dialog).getByText('qwen deneme · Qwen2.5 0.5B Instruct')).toBeInTheDocument()
+    expect(within(dialog).getByText(t('flows.evaluate.sessionHint'))).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('biten oturum adla onaylanarak silinir: vazgec istek gondermez, ret bildirilir', async () => {
+    let refuse = true
+    const { calls } = routes(makeSession({ status: 'stopped' }), {
+      [`DELETE /v1/inference/sessions/${SESSION_ID}`]: () =>
+        refuse
+          ? apiError(409, 'session_has_running_eval', 'Oturuma karsi kosan bir degerlendirme var.')
+          : { message: 'silindi' },
+    })
+    mount()
+    const remove = await screen.findByRole('button', { name: t('inference.detail.delete') })
+    await userEvent.click(remove)
+    let dialog = await screen.findByRole('dialog', { name: t('inference.detail.deleteTitle') })
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+
+    const confirm = async () => {
+      await userEvent.click(remove)
+      dialog = await screen.findByRole('dialog', { name: t('inference.detail.deleteTitle') })
+      await userEvent.type(within(dialog).getAllByRole('textbox')[0]!, 'qwen deneme')
+      await userEvent.click(within(dialog).getByRole('button', { name: t('app.confirm') }))
+    }
+    await confirm()
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+        tone: 'danger',
+        title: 'Oturuma karsi kosan bir degerlendirme var.',
+      }),
+    )
+    expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ confirm_name: 'qwen deneme' })
+
+    refuse = false
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.confirm') }))
+    expect(await screen.findByText('liste')).toBeInTheDocument()
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      tone: 'ok',
+      title: t('inference.detail.deleted'),
+    })
+  })
+
+  it('durdurma reddedilirse sunucunun nedeni bildirilir', async () => {
+    routes(makeSession(), {
+      [`POST /v1/inference/sessions/${SESSION_ID}/stop`]: apiError(
+        409,
+        'session_benchmark_running',
+        'Kapasite olcumu bitmeden oturum durdurulamaz.',
+      ),
+    })
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: t('inference.detail.stop') }))
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+        tone: 'danger',
+        title: 'Kapasite olcumu bitmeden oturum durdurulamaz.',
+      }),
+    )
+  })
+
+  it('erisim bilgileri kopyalanir; kopyalanamazsa elle secmesi soylenir', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    routes(makeSession())
+    mount()
+    await userEvent.click(
+      await screen.findByRole('tab', { name: t('inference.detail.tabs.access') }),
+    )
+    const copies = screen.getAllByRole('button', { name: t('inference.access.copy') })
+    expect(copies).toHaveLength(4)
+    await userEvent.click(copies[0]!)
+    expect(writeText).toHaveBeenCalledWith(
+      `${window.location.origin}/api/v1/inference/sessions/${SESSION_ID}/v1`,
+    )
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      tone: 'ok',
+      title: t('inference.access.copied'),
+    })
+    await userEvent.click(copies[1]!)
+    expect(writeText).toHaveBeenLastCalledWith('qwen2-5-0-5b-instruct')
+
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
+    await userEvent.click(copies[2]!)
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      tone: 'warn',
+      title: t('inference.access.copyFailed'),
+    })
+  })
+
+  it('birden fazla GPU kartinda oturumun karti ve secim bicimi yazilir', async () => {
+    const card = (index: number, name: string) => ({
+      index,
+      name,
+      memory_total_mb: 24_564,
+      unified_memory: false,
+      uuid: null,
+      compute_capability: null,
+      memory_used_mb: null,
+      utilization_percent: null,
+      temperature_c: null,
+      power_watts: null,
+    })
+    routes(makeSession({ device_index: 1, requested_device_index: null }), {
+      '/v1/infrastructure/devices': {
+        node: 'gpu-1',
+        multi_gpu: true,
+        devices: [card(0, 'NVIDIA GeForce RTX 4090'), card(1, 'NVIDIA GeForce RTX 3060')],
+      },
+    })
+    mount()
+    expect(
+      await screen.findByText(
+        `${t('gpuDevices.card', { index: 1 })} · NVIDIA GeForce RTX 3060 (${t('gpuDevices.autoShort')})`,
+      ),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('Oturum sayfasi: sohbet ayarlari ve durdurma', () => {
+  const CORPUS: RagCorpus = {
+    id: 'corpus-1',
+    project_id: PROJECT_ID,
+    name: 'hukuk-korpusu',
+    description: null,
+    source_dataset_version_id: null,
+    text_field: 'text',
+    chunk_size: 512,
+    chunk_overlap: 64,
+    chunk_count: 2,
+    created_at: '2026-10-03T10:00:00Z',
+  }
+  const INDEX: RagIndex = {
+    id: 'index-1',
+    corpus_id: CORPUS.id,
+    label: 'bge-m3',
+    model_ref: 'BAAI/bge-m3',
+    dimensions: 1024,
+    normalized: true,
+    status: 'ready',
+    embedded_count: 2,
+    error_message: null,
+    started_at: null,
+    finished_at: null,
+  }
+  const FOUND: RagSearchResult = {
+    hits: [],
+    prompt: { system: 'Parcalara dayan.', user: 'Soru: Fesih?' },
+    retrieval_mode: 'hybrid',
+    reranked: true,
+    embedding_session_id: 'emb-1',
+    rerank_session_id: 'rr-1',
+    index_id: INDEX.id,
+    corpus_id: CORPUS.id,
+    latency_ms: 30,
+  }
+
+  beforeEach(() => {
+    signInAsResearcher()
+    useUiStore.setState({ activeProjectId: PROJECT_ID })
+    useInferenceChatStore.setState({ chats: {} })
+    sessionStorage.clear()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('kip, parca sayisi ve yeniden siralama aramaya; uzunluk ve sicaklik sohbete gider', async () => {
+    const { calls } = routes(makeSession(), {
+      '/v1/rag/corpora': page([CORPUS]),
+      [`/v1/rag/corpora/${CORPUS.id}/indexes`]: [INDEX],
+      'POST /v1/rag/indexes/index-1/search': FOUND,
+      [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
+        sse(['{"choices":[{"delta":{"content":"Yazili."},"finish_reason":"stop"}]}', '[DONE]']),
+    })
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: t('inference.rag.corpus') }))
+    await userEvent.click(await screen.findByRole('option', { name: 'hukuk-korpusu' }))
+    await userEvent.click(await screen.findByRole('button', { name: t('inference.rag.index') }))
+    await userEvent.click(await screen.findByRole('option', { name: /bge-m3 · BAAI\/bge-m3/ }))
+    await userEvent.click(screen.getByRole('button', { name: t('inference.rag.mode') }))
+    await userEvent.click(
+      await screen.findByRole('option', { name: t('inference.rag.modes.hybrid') }),
+    )
+    fireEvent.change(screen.getByRole('spinbutton', { name: t('inference.rag.topK') }), {
+      target: { value: '3' },
+    })
+    // Aday sayisi yalnizca yeniden siralama acikken sorulur.
+    expect(screen.queryByRole('spinbutton', { name: t('inference.rag.rerankTopN') })).toBeNull()
+    await userEvent.click(
+      screen.getByRole('switch', { name: new RegExp(`^${t('inference.rag.rerank')}`) }),
+    )
+    fireEvent.change(screen.getByRole('spinbutton', { name: t('inference.rag.rerankTopN') }), {
+      target: { value: '20' },
+    })
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: t('inference.playground.maxTokens') }),
+      { target: { value: '256' } },
+    )
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: t('inference.playground.temperature') }),
+      { target: { value: '0.2' } },
+    )
+    await userEvent.type(
+      screen.getByRole('textbox', { name: t('inference.playground.message') }),
+      'Fesih?',
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+    expect(await screen.findByText('Yazili.')).toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/v1/rag/indexes/index-1/search')?.body).toEqual({
+      query: 'Fesih?',
+      top_k: 3,
+      retrieval_mode: 'hybrid',
+      rerank: true,
+      rerank_top_n: 20,
+    })
+    expect(calls.find((c) => c.path.endsWith('/v1/chat/completions'))?.body).toMatchObject({
+      max_tokens: 256,
+      temperature: 0.2,
+    })
+  })
+
+  it('yeniden siralama oturumu yoksa tercih edilen reranker ile hazirlanir; ret bildirilir', async () => {
+    useInferenceChatStore.setState({
+      chats: {
+        [chatKey('u1', SESSION_ID)]: {
+          system: '',
+          draft: '',
+          turns: [],
+          maxTokens: null,
+          temperature: 0.7,
+          rag: {
+            corpusId: CORPUS.id,
+            indexId: INDEX.id,
+            mode: 'hybrid',
+            topK: 5,
+            rerank: true,
+            rerankTopN: 30,
+          },
+          updatedAt: Date.now(),
+        },
+      },
+    })
+    let refuse = true
+    const { calls } = routes(makeSession(), {
+      '/v1/rag/corpora': page([CORPUS]),
+      [`/v1/rag/corpora/${CORPUS.id}/indexes`]: [INDEX],
+      '/v1/base-models': page([
+        { id: 'bm-rr-x', hf_id: 'x/baska-reranker', task_types: ['reranking'] },
+        { id: 'bm-rr', hf_id: 'BAAI/bge-reranker-v2-m3', task_types: ['reranking'] },
+        { id: 'bm-llm', hf_id: 'Qwen/Qwen2.5', task_types: ['llm-sft'] },
+      ]),
+      'POST /v1/rag/indexes/index-1/search': apiError(
+        409,
+        'rag_rerank_session_required',
+        'yeniden siralama oturumu yok',
+      ),
+      'POST /v1/inference/sessions': () =>
+        refuse
+          ? apiError(409, 'session_memory_full', 'Bellek dolu: once bir oturumu durdurun.')
+          : makeSession({ id: 'rr-1', engine: 'pooling', status: 'queued' }),
+    })
+    mount()
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: t('inference.playground.message') }),
+      'Fesih?',
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+    expect(await screen.findByText(t('inference.rag.needRerank'))).toBeInTheDocument()
+    const prepare = screen.getByRole('button', { name: t('inference.rag.prepareRerank') })
+    await userEvent.click(prepare)
+    expect(await screen.findByText('Bellek dolu: once bir oturumu durdurun.')).toBeInTheDocument()
+    refuse = false
+    await userEvent.click(prepare)
+    expect(await screen.findByText(t('inference.rag.preparing'))).toBeInTheDocument()
+    const created = calls.filter((c) => c.method === 'POST' && c.path === '/v1/inference/sessions')
+    expect(created).toHaveLength(2)
+    expect(created[1]!.body).toEqual({
+      project_id: PROJECT_ID,
+      name: t('inference.rag.rerankName'),
+      base_model_id: 'bm-rr',
+    })
+    expect(calls.some((c) => c.path.endsWith('/v1/chat/completions'))).toBe(false)
+  })
+
+  it('akis durdurulunca yarim cevap "durduruldu" olarak gecmiste kalir', async () => {
+    routes(makeSession())
+    const inner = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).includes('/chat/completions')) return inner(input, init)
+      const encoder = new TextEncoder()
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode('data: {"choices":[{"delta":{"content":"Yarim cev"}}]}\n\n'),
+          )
+          // Gercek fetch gibi: iptal edilince govde okumasi hatayla biter.
+          init?.signal?.addEventListener('abort', () =>
+            controller.error(new DOMException('Aborted', 'AbortError')),
+          )
+        },
+      })
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    })
+    mount()
+    const box = await screen.findByRole('textbox', { name: t('inference.playground.message') })
+    await userEvent.type(box, 'Uzun anlat')
+    await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
+    expect(await screen.findByText('Yarim cev')).toBeInTheDocument()
+    // Yazma alaninin yanindaki dugme (oturumu durduran baslik dugmesi degil).
+    const composer = box.parentElement!
+    await userEvent.click(
+      within(composer).getByRole('button', { name: t('inference.playground.stop') }),
+    )
+    expect(await screen.findByText(t('inference.playground.cancelled'))).toBeInTheDocument()
+    expect(screen.getByText('Yarim cev')).toBeInTheDocument()
+    expect(
+      within(composer).getByRole('button', { name: t('inference.playground.send') }),
+    ).toBeInTheDocument()
+    const turns = useInferenceChatStore.getState().chats[chatKey('u1', SESSION_ID)]?.turns ?? []
+    expect(turns.at(-1)).toMatchObject({ role: 'assistant', content: 'Yarim cev', cancelled: true })
+  })
+})

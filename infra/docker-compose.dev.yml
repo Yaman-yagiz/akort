@@ -1,0 +1,61 @@
+# Gelistirme override'i: hot reload + bind mount + Vite dev server.
+# Kullanim:
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.dev.yml up
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    environment:
+      LOG_FORMAT: console
+      ENVIRONMENT: dev
+      # Kod bind mount ile gelir: imajdaki commit kosan kodu gostermez.
+      AKORT_GIT_REVISION: ""
+    volumes:
+      - ../backend/app:/srv/app
+      - ../backend/alembic:/srv/alembic
+      - ../training/fixtures:/srv/training/fixtures
+      - ../scripts/demo_data:/srv/scripts/demo_data
+      - hf-cache:/cache/hf
+      - checkpoint-data:/data
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  worker-gpu:
+    environment:
+      LOG_FORMAT: console
+      AKORT_GIT_REVISION: ""
+    volumes:
+      - ../backend/app:/srv/app
+      - ../training/fixtures:/srv/training/fixtures
+      - workspaces:/workspaces
+      - hf-cache:/cache/hf
+      - checkpoint-data:/data
+    command: ["arq", "app.workers.gpu_worker.WorkerSettings", "--watch", "/srv/app"]
+
+  worker-cpu:
+    environment:
+      LOG_FORMAT: console
+      AKORT_GIT_REVISION: ""
+    volumes:
+      - ../backend/app:/srv/app
+      - ../scripts/demo_data:/srv/scripts/demo_data
+      - workspaces:/workspaces
+      - hf-cache:/cache/hf
+      - checkpoint-data:/data
+    command: ["arq", "app.workers.cpu_worker.WorkerSettings", "--watch", "/srv/app"]
+
+  web:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      target: dev
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ../frontend/src:/app/src
+      - ../frontend/public:/app/public
+      - ../frontend/index.html:/app/index.html
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]

@@ -1,0 +1,233 @@
+"""Hub'a yayinlanacak GGUF serisi icin model karti taslagi (README.md).
+
+Taslak, yayin penceresinde duzenlenir; yalnizca platformun bildigi seyleri yazar:
+kaynak model, dosya tablosu (boyut ve olculen kalite), olcum ve imatrix yontemi,
+kullanim ve kaynak bilgisi. Lisans yukumlulukleri (zorunlu bildirimler, adlandirma
+kurallari, kullanim kisitlari) modele ozgudur; taslakta yayinlayanin tamamlamasi
+icin acikca isaretlenir.
+
+Yapi, Hub'daki yerlesik GGUF depolarinin duzenini izler: YAML on bilgisi
+(`base_model_relation: quantized`), dosya tablosu, "hangi dosya" rehberi, kullanim.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import ConflictError
+from app.models.dataset import Dataset, DatasetVersion
+from app.models.enums import ExportStatus, ExportTarget
+from app.models.model import BaseModelCatalog
+from app.models.outputs import Artifact, ExportJob
+
+# Rehberdeki siralama: buyukten kucuge, aile adina gore kisa aciklama.
+GUIDE: dict[str, str] = {
+    "BF16": "Reference precision; for re-quantizing or the best possible quality.",
+    "F16": "Half precision reference.",
+    "Q8_0": "Near-lossless. Use it when it fits.",
+    "Q6_K": "Very high quality.",
+    "Q5_K_M": "High quality.",
+    "Q5_K_S": "High quality, slightly smaller.",
+    "Q4_K_M": "Good quality; the usual default.",
+    "Q4_K_S": "Slightly smaller than Q4_K_M.",
+    "Q4_0": "Fast on ARM and some CPUs (online repacking).",
+    "IQ4_NL": "4-bit non-linear; good on ARM.",
+    "IQ4_XS": "Similar to Q4_K_S, smaller.",
+    "Q3_K_L": "Lower quality; for limited memory.",
+    "Q3_K_M": "Lower quality; for limited memory.",
+    "Q3_K_S": "Low quality.",
+    "IQ3_M": "Low quality, usable; better than Q3_K_S at its size.",
+    "IQ3_S": "Low quality.",
+    "IQ3_XS": "Low quality.",
+    "IQ3_XXS": "Low quality.",
+    "Q2_K": "Very low quality; last resort.",
+    "IQ2_M": "Very low quality; surprisingly usable for its size.",
+    "IQ2_S": "Very low quality.",
+    "IQ2_XS": "Very low quality.",
+    "IQ2_XXS": "Very low quality.",
+    "IQ1_M": "Experimental.",
+    "IQ1_S": "Experimental.",
+}
+
+
+def _gb(size: int | None) -> str:
+    return f"{(size or 0) / 1e9:.2f} GB"
+
+
+def _num(value: Any, digits: int) -> str:
+    return "—" if value is None else f"{float(value):.{digits}f}"
+
+
+async def _dataset_label(session: AsyncSession, version_id: str | None) -> str:
+    if not version_id:
+        return "—"
+    row = (
+        await session.execute(
+            select(Dataset.name, DatasetVersion.version_no)
+            .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+            .where(DatasetVersion.id == uuid.UUID(version_id))
+        )
+    ).one_or_none()
+    return f'"{row[0]}" v{row[1]}' if row else version_id
+
+
+async def draft_card(session: AsyncSession, job: ExportJob, *, repo_id: str | None) -> str:
+    """Tamamlanmis, taban modelden (egitimsiz) GGUF export'u icin README.md taslagi."""
+    if (
+        job.base_model_id is None
+        or job.target != str(ExportTarget.GGUF)
+        or job.status != str(ExportStatus.COMPLETED)
+    ):
+        raise ConflictError(
+            "Model karti taslagi yalnizca tamamlanmis, taban modelden GGUF export'u icindir.",
+            code="hub_card_not_available",
+        )
+    base = await session.get(BaseModelCatalog, job.base_model_id)
+    assert base is not None
+    artifacts = (
+        (
+            await session.execute(
+                select(Artifact)
+                .where(Artifact.export_job_id == job.id)
+                .order_by(Artifact.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    config = job.config_json or {}
+    quality = job.quality_json or {}
+    rows: dict[str, dict[str, Any]] = quality.get("quantizations") or {}
+    prefix = str(config.get("file_prefix") or "model")
+    source = base.hf_id or base.display_name
+    repo = repo_id or f"<namespace>/{prefix}-GGUF"
+    title = repo.split("/", 1)[-1]
+    commit = str((job.tool_versions_json or {}).get("llama_cpp_commit") or "unknown")
+    revision = (quality.get("source") or {}).get("revision")
+    ggufs = [a for a in artifacts if a.type == "gguf"]
+    ggufs.sort(key=lambda a: -a.size_bytes)
+    names = {a.name for a in artifacts}
+    license_files = [a.name for a in artifacts if a.type == "license"]
+    imatrix = quality.get("imatrix")
+    evaluation = quality.get("evaluation")
+    reference = quality.get("reference") or {}
+
+    front = [
+        "---",
+        f"base_model: {source}",
+        "base_model_relation: quantized",
+        f"license: {base.license or 'other'}",
+    ]
+    if "LICENSE" in names:
+        front.append("license_link: LICENSE")
+    front += ["pipeline_tag: text-generation", "library_name: gguf", "tags:", "- gguf"]
+    front += ["- llama.cpp", "- quantized"] + (["- imatrix"] if imatrix else []) + ["---"]
+
+    lines = [*front, "", f"# {title}", ""]
+    lines += [
+        f"GGUF quantizations of [{source}](https://huggingface.co/{source}) for "
+        "[llama.cpp](https://github.com/ggml-org/llama.cpp) and compatible apps "
+        "(Ollama, LM Studio, llama-server).",
+        "",
+        f"- Converted and quantized with llama.cpp `{commit[:7]}`"
+        + (", using an importance matrix (imatrix)." if imatrix else "."),
+        "- Produced with [Akort](https://github.com/Yaman-yagiz/akort), an open-source "
+        "platform for training and exporting models.",
+        "- These files are a modified (quantized) version of the original model. The "
+        "original model's license and terms apply"
+        + (f"; see {', '.join(f'`{n}`' for n in license_files)}." if license_files else "."),
+        "",
+        "> **Before publishing:** complete this section with what the original license "
+        "requires (required notices and attribution, naming rules for derived models, use "
+        "restrictions to pass on). Remove this note.",
+        "",
+        "## Files",
+        "",
+        "| File | Type | Size | KLD (mean) ↓ | Same top token ↑ | Notes |",
+        "|---|---|---|---|---|---|",
+    ]
+    for artifact in ggufs:
+        quant = str(artifact.name.rsplit("-", 1)[-1].removesuffix(".gguf"))
+        row = rows.get(quant, {})
+        top = row.get("same_top_p")
+        lines.append(
+            f"| [{artifact.name}](./{artifact.name}) | {quant} | {_gb(artifact.size_bytes)} | "
+            f"{_num(row.get('kld_mean'), 4)} | {'—' if top is None else f'{top:.1f} %'} | "
+            f"{GUIDE.get(quant, '')} |"
+        )
+    extras = [n for n in (f"{prefix}.imatrix.gguf", f"{prefix}.quality.json") if n in names]
+    if extras:
+        lines += ["", "Also in the repository: " + ", ".join(f"`{n}`" for n in extras) + "."]
+
+    lines += [
+        "",
+        "## Which file should I use?",
+        "",
+        "Pick the largest file that fits in your GPU memory (or system RAM for CPU "
+        "inference) with 1–2 GB to spare for the context. `Q4_K_M` is the usual default; "
+        "`Q5_K_M` and `Q6_K` are closer to the original, `Q3`/`IQ3` and below trade "
+        "quality for memory. The table above measures that trade-off on the same text.",
+    ]
+    if evaluation:
+        lines += [
+            "",
+            "## How quality was measured",
+            "",
+            f"Every file was compared with the {reference.get('type', 'BF16')} reference on "
+            f"{evaluation.get('chunks')} chunks of {evaluation.get('context')} tokens of "
+            f"held-out text ({evaluation.get('rows')} documents from dataset "
+            f"{await _dataset_label(session, evaluation.get('dataset_version_id'))}, "
+            f"SHA-256 `{str(evaluation.get('sha256', ''))[:16]}…`) with "
+            "`llama-perplexity --kl-divergence`.",
+            "",
+            "- **KLD**: how far the file's next-token probabilities are from the reference "
+            "(Kullback–Leibler divergence). Lower is better.",
+            "- **Same top token**: how often the file and the reference pick the same most "
+            "likely next token.",
+            f"- Reference perplexity on this text: {_num(reference.get('ppl'), 3)}.",
+        ]
+    if imatrix:
+        lines += [
+            "",
+            "## Importance matrix",
+            "",
+            f"Computed with `llama-imatrix` on {imatrix.get('computed_on', 'Q8_0')} from "
+            f"{imatrix.get('chunks')} chunks of {imatrix.get('context')} tokens of calibration "
+            f"text ({imatrix.get('rows')} documents from dataset "
+            f"{await _dataset_label(session, imatrix.get('dataset_version_id'))}, SHA-256 "
+            f"`{str(imatrix.get('sha256', ''))[:16]}…`). The calibration text is separate "
+            "from the evaluation text.",
+        ]
+    q4 = next((a.name for a in ggufs if a.name.endswith("-Q4_K_M.gguf")), None)
+    example = q4 or (ggufs[len(ggufs) // 2].name if ggufs else f"{prefix}-Q4_K_M.gguf")
+    tag = example.rsplit("-", 1)[-1].removesuffix(".gguf")
+    lines += [
+        "",
+        "## Usage",
+        "",
+        "```bash",
+        "# llama.cpp",
+        f"llama-cli -hf {repo}:{tag}",
+        f"llama-server -hf {repo}:{tag}",
+        "",
+        "# Ollama",
+        f"ollama run hf.co/{repo}:{tag}",
+        "",
+        "# Download a single file",
+        f'hf download {repo} --include "{example}" --local-dir .',
+        "```",
+        "",
+        "## Provenance",
+        "",
+        f"- Original model: [{source}](https://huggingface.co/{source})"
+        + (f" (revision `{revision}`)" if revision else ""),
+        f"- llama.cpp: `{commit}`",
+        f"- Akort export job: `{job.id}`",
+        "- `SHA256SUMS` lists the checksum of every file.",
+        "",
+    ]
+    return "\n".join(lines)

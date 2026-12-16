@@ -1,0 +1,555 @@
+"""Gercek donanim olcumleri ve olcumun KAYNAGI.
+
+Konteyner icinden okunan degerler host'un gercek donanimini yansitmayabilir:
+macOS ve Windows'ta Docker ayri bir Linux VM'dir. Bu yuzden olcum su sirayla
+denenir ve her sonuc kaynagiyla birlikte dondurulur:
+
+1. `host-agent`  — host uzerinde calisan ajan (her isletim sisteminde dogru)
+2. `host-mount`  — Linux'ta read-only baglanmis /proc ve host koku
+3. `container`   — son care; degerler konteynere/VM'e aittir ve BOYLE etiketlenir
+
+UI her degerin yaninda kaynagi gosterir; "container" kaynagi acikca uyari
+uretir (Bolum 15.2 gozlemlenebilirlik ilkesi).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import os
+import shutil
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
+
+import httpx
+
+from app.core.config import settings
+from app.core.logging import get_logger
+
+log = get_logger(__name__)
+
+AGENT_TIMEOUT_SECONDS = 4.0
+_agent_failure_logged = False
+
+# Olcum onbellegi (surec ici). Arayuz /dashboard/pulse, /infrastructure,
+# /hardware/* ve /queue uclarini her acik sekmede 10-20 sn'de bir yokluyor;
+# her istek ajana gidiyordu ve ajan `cpu_percent(interval=0.2)` ile 200 ms
+# bekliyordu (/infrastructure ayni istekte IKI kez). Birkac saniyelik bir
+# olcum bu ekranlar icin yeterince tazedir; daha taze olcum isteyen cagiran
+# (or. temizlik oncesi/sonrasi disk) `max_age=0` verir.
+HOST_METRICS_TTL_SECONDS = 4.0
+# Bu yasa kadar olcum beklemeden dondurulur, tazeleme arka planda yapilir.
+HOST_METRICS_MAX_STALE_SECONDS = 60.0
+
+
+@dataclass(slots=True)
+class _Cache:
+    value: HostMetrics | None = None
+    measured_at: float = 0.0
+    inflight: asyncio.Task[HostMetrics] | None = None
+
+
+_cache = _Cache()
+
+
+class MetricsSource(StrEnum):
+    HOST_AGENT = "host-agent"
+    HOST_MOUNT = "host-mount"
+    CONTAINER = "container"
+    UNKNOWN = "unknown"
+
+
+SOURCE_TRUST = {
+    MetricsSource.HOST_AGENT: "Host uzerinde calisan ajandan olculdu.",
+    MetricsSource.HOST_MOUNT: "Konteynere baglanmis host dosya sisteminden okundu.",
+    MetricsSource.CONTAINER: (
+        "Konteyner icinden okundu. macOS/Windows'ta bu degerler Docker VM'ine "
+        "aittir, gercek makineye degil."
+    ),
+    MetricsSource.UNKNOWN: "Olcum yapilamadi.",
+}
+
+
+@dataclass(slots=True)
+class HostMetrics:
+    source: MetricsSource
+    hostname: str | None = None
+    platform: str | None = None
+    machine: str | None = None
+    cpu_logical: int | None = None
+    cpu_physical: int | None = None
+    cpu_usage_percent: float | None = None
+    cpu_model: str | None = None
+    load_average: list[float] | None = None
+    ram_total_mb: int | None = None
+    ram_used_mb: int | None = None
+    ram_used_percent: float | None = None
+    swap_used_mb: int | None = None
+    disks: list[dict[str, Any]] = field(default_factory=list)
+    gpus: list[dict[str, Any]] = field(default_factory=list)
+    memory_bandwidth_gbps: float | None = None
+    suggested_profile: dict[str, Any] | None = None
+    agent_version: str | None = None
+    # Olcumun yapildigi an (UTC). Onbellekten donen olcumde ne kadar eski
+    # oldugu buradan okunur.
+    measured_at: datetime | None = None
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def is_trustworthy(self) -> bool:
+        return self.source in {MetricsSource.HOST_AGENT, MetricsSource.HOST_MOUNT}
+
+    def primary_disk(self) -> dict[str, Any] | None:
+        if not self.disks:
+            return None
+        return max(self.disks, key=lambda d: d.get("total_bytes", 0))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source": str(self.source),
+            "source_description": SOURCE_TRUST[self.source],
+            "trustworthy": self.is_trustworthy,
+            "hostname": self.hostname,
+            "platform": self.platform,
+            "machine": self.machine,
+            "cpu": {
+                "logical_cores": self.cpu_logical,
+                "physical_cores": self.cpu_physical,
+                "usage_percent": self.cpu_usage_percent,
+                "model": self.cpu_model,
+                "load_average": self.load_average,
+            },
+            "memory": {
+                "total_mb": self.ram_total_mb,
+                "used_mb": self.ram_used_mb,
+                "used_percent": self.ram_used_percent,
+                "swap_used_mb": self.swap_used_mb,
+                "bandwidth_gbps": self.memory_bandwidth_gbps,
+            },
+            "disks": self.disks,
+            "gpus": self.gpus,
+            "suggested_profile": self.suggested_profile,
+            "agent_version": self.agent_version,
+            "measured_at": self.measured_at.isoformat() if self.measured_at else None,
+            "warnings": self.warnings,
+        }
+
+
+# --- 1) Host agent -----------------------------------------------------------
+
+
+async def _from_agent() -> HostMetrics | None:
+    global _agent_failure_logged
+    if not settings.host_agent_url:
+        return None
+    headers = {}
+    if settings.host_agent_token:
+        headers["Authorization"] = f"Bearer {settings.host_agent_token.get_secret_value()}"
+    try:
+        async with httpx.AsyncClient(timeout=AGENT_TIMEOUT_SECONDS) as client:
+            response = await client.get(
+                f"{settings.host_agent_url.rstrip('/')}/metrics", headers=headers
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except Exception as exc:
+        if not _agent_failure_logged:
+            log.warning("host_metrics.agent_unreachable", error=str(exc))
+            _agent_failure_logged = True
+        return None
+
+    _agent_failure_logged = False
+    cpu = payload.get("cpu") or {}
+    memory = payload.get("memory") or {}
+    host = payload.get("host") or {}
+    bandwidth = payload.get("memory_bandwidth") or {}
+    return HostMetrics(
+        source=MetricsSource.HOST_AGENT,
+        hostname=host.get("hostname"),
+        platform=host.get("platform"),
+        machine=host.get("machine"),
+        cpu_logical=cpu.get("logical_cores"),
+        cpu_physical=cpu.get("physical_cores"),
+        cpu_usage_percent=cpu.get("usage_percent"),
+        cpu_model=cpu.get("model"),
+        load_average=cpu.get("load_average"),
+        ram_total_mb=memory.get("total_mb"),
+        ram_used_mb=memory.get("used_mb"),
+        ram_used_percent=memory.get("used_percent"),
+        swap_used_mb=memory.get("swap_used_mb"),
+        disks=payload.get("disks") or [],
+        gpus=payload.get("gpus") or [],
+        memory_bandwidth_gbps=bandwidth.get("measured_gbps"),
+        suggested_profile=payload.get("suggested_profile"),
+        agent_version=payload.get("agent_version"),
+    )
+
+
+# --- 2) Host mount (Linux) ---------------------------------------------------
+
+
+def _host_mount_available() -> bool:
+    return bool(settings.host_proc_path) and os.path.isdir(settings.host_proc_path)
+
+
+def _from_host_mount() -> HostMetrics | None:
+    """Linux'ta read-only baglanmis /proc ve host kokunden okur."""
+    if not _host_mount_available():
+        return None
+    try:
+        import psutil
+
+        original = psutil.PROCFS_PATH
+        psutil.PROCFS_PATH = settings.host_proc_path
+        try:
+            memory = psutil.virtual_memory()
+            swap = psutil.swap_memory()
+            metrics = HostMetrics(
+                source=MetricsSource.HOST_MOUNT,
+                cpu_logical=psutil.cpu_count(logical=True),
+                cpu_physical=psutil.cpu_count(logical=False),
+                cpu_usage_percent=psutil.cpu_percent(interval=0.1),
+                ram_total_mb=int(memory.total / (1024 * 1024)),
+                ram_used_mb=int((memory.total - memory.available) / (1024 * 1024)),
+                ram_used_percent=round(memory.percent, 2),
+                swap_used_mb=int(swap.used / (1024 * 1024)),
+            )
+        finally:
+            psutil.PROCFS_PATH = original
+
+        root = settings.host_root_path or "/"
+        if os.path.isdir(root):
+            usage = shutil.disk_usage(root)
+            metrics.disks = [
+                {
+                    "path": "/",
+                    "total_bytes": usage.total,
+                    "used_bytes": usage.used,
+                    "free_bytes": usage.free,
+                    "used_percent": round(usage.used / usage.total * 100, 2)
+                    if usage.total
+                    else 0.0,
+                }
+            ]
+        metrics.hostname = _read_first_line(f"{settings.host_proc_path}/sys/kernel/hostname")
+        metrics.cpu_model = _read_cpu_model(f"{settings.host_proc_path}/cpuinfo")
+        return metrics
+    except Exception as exc:
+        log.warning("host_metrics.host_mount_failed", error=str(exc))
+        return None
+
+
+def _read_first_line(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.readline().strip() or None
+    except OSError:
+        return None
+
+
+# ARM cekirdek kimlikleri (`CPU part`, uretici 0x41). /proc/cpuinfo ARM'da
+# "model name" satiri tasimaz; eskiden model "aarch64" diye gorunuyordu.
+# Kaynak: Arm Ltd. MIDR degerleri (lscpu ile ayni tablo).
+ARM_CPU_PARTS = {
+    "0xd0c": "Neoverse-N1",
+    "0xd40": "Neoverse-V1",
+    "0xd49": "Neoverse-N2",
+    "0xd4f": "Neoverse-V2",
+    "0xd80": "Cortex-A520",
+    "0xd81": "Cortex-A720",
+    "0xd82": "Cortex-X4",
+    "0xd84": "Neoverse-V3",
+    "0xd85": "Cortex-X925",
+    "0xd87": "Cortex-A725",
+    "0xd8e": "Neoverse-N3",
+}
+
+
+def parse_cpu_model(text: str) -> str | None:
+    """/proc/cpuinfo icerigi -> islemci modeli; okunamazsa None.
+
+    x86: "model name". ARM: cekirdek turleri sayilarak ("10 x Cortex-X925 +
+    10 x Cortex-A725"; DGX Spark GB10).
+    """
+    parts: dict[str, int] = {}
+    implementer = None
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if key == "model name" and value:
+            return value
+        if key == "cpu implementer":
+            implementer = value
+        elif key == "cpu part" and value:
+            name = ARM_CPU_PARTS.get(value.lower()) if implementer == "0x41" else None
+            label = name or f"ARM {value}"
+            parts[label] = parts.get(label, 0) + 1
+    if not parts:
+        return None
+    ordered = sorted(parts.items(), key=lambda item: (-item[1], item[0]))
+    return " + ".join(f"{count} x {name}" for name, count in ordered)
+
+
+def _read_cpu_model(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return parse_cpu_model(handle.read())
+    except OSError:
+        return None
+
+
+# --- 3) Konteyner (son care) -------------------------------------------------
+
+
+def container_warning(system: str, release: str) -> str:
+    """Konteyner olcumunun uyarisi; isletim sistemine gore dogru yonlendirme.
+
+    Docker Desktop (macOS, Windows) ayri bir Linux VM'idir: cekirdek surumu
+    `linuxkit` ya da WSL tasir ve degerler o VM'e aittir. Yerel Linux'ta
+    (Arch, DGX Spark) konteynerin okudugu cekirdek, RAM ve disk makinenin
+    kendisidir; dogrulanmis kaynak icin host bagi acilir.
+    """
+    lowered = release.lower()
+    if system == "Linux" and "linuxkit" not in lowered and "microsoft" not in lowered:
+        return (
+            "Donanim degerleri konteyner icinden okundu (yerel Linux: cogunlukla makinenin "
+            "kendisi). Dogrulanmis olcum icin .env'e AKORT_HOST_METRICS=1 ekleyip "
+            "yeniden baslatin ya da host ajanini calistirin: make agent"
+        )
+    return (
+        "Donanim degerleri konteyner icinden okundu; gercek makineyle "
+        "ortusmeyebilir. Host ajanini calistirin: make agent"
+    )
+
+
+def _from_container() -> HostMetrics:
+    import platform as platform_module
+
+    import psutil
+
+    memory = psutil.virtual_memory()
+    swap = psutil.swap_memory()
+    metrics = HostMetrics(
+        source=MetricsSource.CONTAINER,
+        hostname=platform_module.node(),
+        platform=platform_module.platform(),
+        machine=platform_module.machine(),
+        cpu_logical=psutil.cpu_count(logical=True),
+        cpu_physical=psutil.cpu_count(logical=False),
+        cpu_usage_percent=psutil.cpu_percent(interval=0.1),
+        # /proc/cpuinfo konteynerde de host'undur (ad alani yok); mimari adi
+        # ("x86_64") model diye gosterilmez.
+        cpu_model=_read_cpu_model("/proc/cpuinfo") or platform_module.processor() or None,
+        ram_total_mb=int(memory.total / (1024 * 1024)),
+        ram_used_mb=int((memory.total - memory.available) / (1024 * 1024)),
+        ram_used_percent=round(memory.percent, 2),
+        swap_used_mb=int(swap.used / (1024 * 1024)),
+        warnings=[container_warning(platform_module.system(), platform_module.release())],
+    )
+    try:
+        usage = shutil.disk_usage(settings.checkpoint_root_path)
+        metrics.disks = [
+            {
+                "path": settings.checkpoint_root_path,
+                "total_bytes": usage.total,
+                "used_bytes": usage.used,
+                "free_bytes": usage.free,
+                "used_percent": round(usage.used / usage.total * 100, 2) if usage.total else 0.0,
+            }
+        ]
+    except OSError:
+        pass
+    return metrics
+
+
+# --- Toplayici ---------------------------------------------------------------
+
+
+async def _measure() -> HostMetrics:
+    """Olcumu en guvenilir kaynaktan alir (onbelleksiz)."""
+    metrics = await _from_agent()
+    if metrics is not None:
+        return metrics
+
+    metrics = _from_host_mount()
+    if metrics is not None:
+        if not settings.host_agent_url:
+            metrics.warnings.append("GPU telemetrisi icin host ajani onerilir: make agent")
+        return metrics
+
+    # `cpu_percent(interval=0.1)` 100 ms uyur; olay dongusunde calistiginda
+    # o sure boyunca API'nin geri kalani da bekliyordu.
+    return await asyncio.to_thread(_from_container)
+
+
+async def _measure_and_store() -> HostMetrics:
+    metrics = await _measure()
+    metrics.measured_at = datetime.now(UTC)
+    _cache.value = metrics
+    _cache.measured_at = time.monotonic()
+    return metrics
+
+
+def reset_host_metrics_cache() -> None:
+    """Onbellegi bosaltir (testler ve yapilandirma degisikligi icin)."""
+    _cache.value = None
+    _cache.measured_at = 0.0
+    _cache.inflight = None
+
+
+def _refresh_task() -> asyncio.Task[HostMetrics]:
+    """Suren tazeleme varsa onu, yoksa yenisini dondurur (tek ucus)."""
+    loop = asyncio.get_running_loop()
+    task = _cache.inflight
+    if task is None or task.done() or task.get_loop() is not loop:
+        task = loop.create_task(_measure_and_store())
+        _cache.inflight = task
+    return task
+
+
+async def collect_host_metrics(
+    *,
+    max_age: float = HOST_METRICS_TTL_SECONDS,
+    max_stale: float = HOST_METRICS_MAX_STALE_SECONDS,
+) -> HostMetrics:
+    """Olcumu en guvenilir kaynaktan alir; taze olcum yeniden kullanilir.
+
+    - Olcum `max_age` saniyeden yeniyse oldugu gibi doner.
+    - `max_stale` saniyeden yeniyse BEKLEMEDEN doner ve arka planda
+      tazelenir (bayat-iken-dondur). Arayuz 10-20 sn'de bir yokladigi icin
+      yalnizca kisa bir TTL tek kullanicida hic ise yaramazdi: her yoklama
+      yine ajani beklerdi. Olcumun zamani `measured_at` ile yanitta tasinir.
+    - Daha eskiyse (ya da hic yoksa) olcum beklenir.
+
+    Tek ucus: ayni anda gelen istekler TEK olcumu paylasir. Donen nesne
+    kopyadir; cagiranin degisikligi onbellege sizmaz. `max_age=0` her zaman
+    yeni olcum yapar ve baska cagiranin baslattigi olcume katilmaz.
+    """
+    if max_age <= 0:
+        return copy.deepcopy(await _measure_and_store())
+
+    cached = _cache.value
+    age = time.monotonic() - _cache.measured_at
+    if cached is not None and age <= max_age:
+        return copy.deepcopy(cached)
+
+    task = _refresh_task()
+    if cached is not None and age <= max(max_stale, max_age):
+        return copy.deepcopy(cached)
+    # shield: bekleyen bir istek iptal edilirse (istemci koptu) olcum
+    # digerleri icin surer.
+    return copy.deepcopy(await asyncio.shield(task))
+
+
+# Host olcumu guvenilir degilken (ajan yok) kullanilan kaynak.
+WORKER_MEASUREMENT_SOURCE = "worker"
+
+
+async def worker_gpus() -> list[dict[str, Any]]:
+    """GPU worker'inin NVML ile olctugu kart(lar); API konteyneri GPU goremez.
+
+    Olculen donanim sekmesi API konteynerinin okumasini gosterir ve orada GPU
+    yoktur: eskiden liste bos kaliyordu (Arch 4060, Spark GB10).
+    """
+    from app.core.config import settings
+
+    if settings.compute_provider == "mock":
+        return []
+    from app.db.session import session_scope
+    from app.services.nodes import current_node
+
+    try:
+        async with session_scope() as session:
+            node = await current_node(session)
+    except Exception as exc:
+        log.warning("host_metrics.worker_gpus_unavailable", error=str(exc)[:200])
+        return []
+    if node is None or not node.gpu_model or not node.gpu_count:
+        return []
+    meta = node.meta_json or {}
+    return [
+        {
+            "name": node.gpu_model,
+            "count": node.gpu_count,
+            "memory_total_mb": node.accelerator_memory_mb or node.vram_total_mb,
+            "unified_memory": bool(node.unified_memory),
+            "driver_version": node.driver_version,
+            "cuda_version": node.cuda_version,
+            "compute_capability": meta.get("compute_capability"),
+            "source": WORKER_MEASUREMENT_SOURCE,
+            "node": node.hostname,
+        }
+    ]
+
+
+async def worker_measured_profile() -> dict[str, Any] | None:
+    """GPU worker'inin olctugu hizlandirici; host ajani yokken kullanilir.
+
+    API konteynerinde GPU yoktur ve kendi okumasi (CPU, RAM) macOS'ta
+    Docker VM'inindir; bu yuzden guvenilmez sayilir. GPU worker'i ise
+    `--gpus all` ile kosar ve karti NVML ile okur: fiziksel kartin olcumudur.
+    Arch'ta (RTX 4060, 2026-10-07) ajan yokken Donanim sayfasi "Olculemeyen
+    donanim (varsayim: 8 GB)" diyordu; oysa egitim on kontrolu ayni dugumun
+    olcumuyle calisiyordu. Mock saglayicinin dugumu sayilmaz (uydurmadir).
+    """
+    from app.core.config import settings
+
+    if settings.compute_provider == "mock":
+        return None
+    from app.db.session import session_scope
+    from app.services.nodes import current_node
+
+    try:
+        async with session_scope() as session:
+            node = await current_node(session)
+    except Exception as exc:  # veritabani yoksa olcum de yoktur; sayfa dusmez
+        log.warning("host_metrics.worker_profile_unavailable", error=str(exc)[:200])
+        return None
+    if node is None or not node.gpu_model or not node.gpu_count:
+        return None
+    memory = node.accelerator_memory_mb or node.vram_total_mb
+    if not memory:
+        return None
+    meta = node.meta_json or {}
+    return {
+        "name": node.gpu_model,
+        "backend": node.backend or "cuda",
+        "accelerator_memory_mb": int(memory),
+        "unified_memory": bool(node.unified_memory),
+        "compute_capability": meta.get("compute_capability"),
+        "cpu_cores": node.cpu_cores,
+        "system_ram_mb": node.ram_total_mb,
+        "memory_bandwidth_gbps": None,
+        "source": WORKER_MEASUREMENT_SOURCE,
+    }
+
+
+async def detected_profile() -> dict[str, Any] | None:
+    """Olculen donanimdan turetilen kapasite profili.
+
+    Sira: host ajaninin onerisi -> (host olcumu guvenilmezse) GPU worker'inin
+    olcumu -> guvenilir host olcumu (yalnizca CPU).
+    """
+    metrics = await collect_host_metrics()
+    if metrics.suggested_profile:
+        return {
+            **metrics.suggested_profile,
+            "cpu_cores": metrics.cpu_logical,
+            "system_ram_mb": metrics.ram_total_mb,
+            "source": str(metrics.source),
+        }
+    if not metrics.is_trustworthy:
+        return await worker_measured_profile()
+    return {
+        "backend": "cpu",
+        "name": metrics.cpu_model or "Olculmus donanim",
+        "accelerator_memory_mb": metrics.ram_total_mb,
+        "unified_memory": False,
+        "cpu_cores": metrics.cpu_logical,
+        "system_ram_mb": metrics.ram_total_mb,
+        "memory_bandwidth_gbps": metrics.memory_bandwidth_gbps,
+        "source": str(metrics.source),
+    }

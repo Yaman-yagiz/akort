@@ -1,0 +1,3 @@
+# Tercih optimizasyonu (ORPO/DPO/KTO) sablonlari.
+-r requirements-train.txt
+trl==1.13.0

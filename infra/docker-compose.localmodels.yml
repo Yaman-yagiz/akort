@@ -1,0 +1,37 @@
+# Yerel model dizini (GitHub #4): HF klasorleri, .gguf dosyalari ve
+# tarayicidan yuklenen modeller (`uploads/`).
+#
+# compose.sh bu katmani .env'de LOCAL_MODELS_DIR doluysa ekler. Dizin host'taki
+# AYNI mutlak yolla baglanir (Docker-out-of-Docker yol esitligi, bkz.
+# docker-compose.datadir.yml): katalogdaki `local_path` API'de, worker'da ve
+# is konteynerinde (worker onu salt okunur baglar) ayni dosyayi gosterir.
+#
+# API dizine yazar (yukleme); dizin uid 1000'e (API ve is konteyneri
+# kullanicisi) ait olmali. `make up` (scripts/init_env.sh) dizini yaratir.
+# Var olmayan kaynak sessizce yaratilmaz: compose acik bir hatayla durur.
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${LOCAL_MODELS_DIR}
+        target: ${LOCAL_MODELS_DIR}
+        bind:
+          create_host_path: false
+
+  worker-gpu:
+    volumes:
+      - type: bind
+        source: ${LOCAL_MODELS_DIR}
+        target: ${LOCAL_MODELS_DIR}
+        read_only: true
+        bind:
+          create_host_path: false
+
+  worker-cpu:
+    volumes:
+      - type: bind
+        source: ${LOCAL_MODELS_DIR}
+        target: ${LOCAL_MODELS_DIR}
+        read_only: true
+        bind:
+          create_host_path: false

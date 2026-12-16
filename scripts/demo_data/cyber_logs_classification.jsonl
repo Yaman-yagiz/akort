@@ -1,0 +1,500 @@
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4680 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 9664 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1032 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 2399 attempt=18 user=admin src=172.224.192.4", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8351 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6376 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /api/v1/users/../../windows/win.ini HTTP/1.1\" 400 9352 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "path_traversal"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 7908 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1715 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[26685]: Failed password for root from 45.15.120.81 port 61316 ssh2", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8294 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4638 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[15486]: Accepted publickey for deploy from 192.69.141.18 port 47140 ssh2", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 6153 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /api/v1/users?file=../../../../etc/passwd HTTP/1.1\" 404 5334 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "GET /index.php?file=../../../../etc/passwd HTTP/1.1\" 404 7558 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "path_traversal"}
+{"text": "sshd[3088]: Accepted publickey for deploy from 10.196.10.203 port 38689 ssh2", "label": "benign"}
+{"text": "sshd[24625]: Accepted publickey for deploy from 192.24.171.245 port 12494 ssh2", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 4689 attempt=29 user=admin src=10.202.200.201", "label": "brute_force"}
+{"text": "GET /health HTTP/1.1\" 200 12 \"kube-probe/1.28\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 3596 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[29946]: Accepted publickey for deploy from 192.51.52.230 port 29206 ssh2", "label": "benign"}
+{"text": "sshd[40163]: Failed password for root from 203.131.131.76 port 4220 ssh2", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1316 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /wp-admin?file=../../../../etc/passwd HTTP/1.1\" 404 9324 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "sshd[53639]: Failed password for root from 45.213.43.34 port 39436 ssh2", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8643 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /login/../../windows/win.ini HTTP/1.1\" 400 2255 \"python-requests/2.31.0\"", "label": "path_traversal"}
+{"text": "GET /login HTTP/1.1\" 200 2832 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 8455 \"curl/8.4.0\"", "label": "xss"}
+{"text": "sshd[31224]: Accepted publickey for deploy from 88.91.143.81 port 13802 ssh2", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 1904 attempt=46 user=admin src=192.193.144.82", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 285 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /index.php body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 7915 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "sshd[25281]: Accepted publickey for deploy from 192.182.200.184 port 45567 ssh2", "label": "benign"}
+{"text": "sshd[20918]: Failed password for invalid user admin from 172.95.67.195 port 38113 ssh2", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 2518 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 309 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 6550 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 3879 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1688 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 7712", "label": "xss"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8035 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "POST /login body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 3127 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8933 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 283 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 6711 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[21023]: Accepted publickey for deploy from 88.107.91.226 port 31525 ssh2", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 9587 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[23245]: Accepted publickey for deploy from 192.160.228.162 port 27460 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7257 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /search?file=../../../../etc/passwd HTTP/1.1\" 404 1635 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "POST /login HTTP/1.1\" 401 5013 attempt=39 user=root src=88.237.19.27", "label": "brute_force"}
+{"text": "GET /admin?file=../../../../etc/passwd HTTP/1.1\" 404 7389 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "sshd[47762]: Failed password for invalid user admin from 172.62.71.68 port 51929 ssh2", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 3622 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 6424 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 1962 \"python-requests/2.31.0\"", "label": "xss"}
+{"text": "GET /api/v1/users/../../windows/win.ini HTTP/1.1\" 400 8083 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "POST /login HTTP/1.1\" 401 8781 attempt=31 user=root src=88.132.188.71", "label": "brute_force"}
+{"text": "POST /index.php body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 2864 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "POST /login HTTP/1.1\" 401 6918 attempt=5 user=root src=88.12.110.79", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1571 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[32709]: Failed password for root from 203.77.220.137 port 44123 ssh2", "label": "brute_force"}
+{"text": "GET /wp-admin?file=../../../../etc/passwd HTTP/1.1\" 404 4376 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 5722 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "xss"}
+{"text": "GET /search HTTP/1.1\" 200 6320 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[57578]: Accepted publickey for deploy from 10.32.215.129 port 34672 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 1729 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1812 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /search HTTP/1.1\" 200 5894 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /login?file=../../../../etc/passwd HTTP/1.1\" 404 6413 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 8393 \"sqlmap/1.7\"", "label": "xss"}
+{"text": "sshd[36631]: Failed password for invalid user admin from 10.97.65.138 port 48131 ssh2", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 4381 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6233 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 1475 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /index.php body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 4133 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "GET /admin?id=1 OR 1=1 -- HTTP/1.1\" 200 9527 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "sql_injection"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 8524", "label": "xss"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 4243 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 7596 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 3128 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /index.php?file=../../../../etc/passwd HTTP/1.1\" 404 7424 \"python-requests/2.31.0\"", "label": "path_traversal"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8204 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 4410 \"sqlmap/1.7\"", "label": "xss"}
+{"text": "GET /index.php?id=1 OR 1=1 -- HTTP/1.1\" 200 3959 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "GET /wp-admin?file=../../../../etc/passwd HTTP/1.1\" 404 8492 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1977 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 1685 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /login?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 4040 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "GET /index.php HTTP/1.1\" 200 6978 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4304 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "POST /admin body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 9443 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "GET /index.php?id=1 OR 1=1 -- HTTP/1.1\" 200 4990 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "GET /search?file=../../../../etc/passwd HTTP/1.1\" 404 9749 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "path_traversal"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 9551 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7461 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /search HTTP/1.1\" 200 296 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[54874]: Failed password for invalid user admin from 10.32.17.84 port 28902 ssh2", "label": "brute_force"}
+{"text": "sshd[29896]: Failed password for invalid user admin from 88.175.185.83 port 25023 ssh2", "label": "brute_force"}
+{"text": "GET /api/v1/users?file=../../../../etc/passwd HTTP/1.1\" 404 7577 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 2480 \"curl/8.4.0\"", "label": "benign"}
+{"text": "sshd[23944]: Accepted publickey for deploy from 192.75.228.117 port 2244 ssh2", "label": "benign"}
+{"text": "GET /search?id=1 OR 1=1 -- HTTP/1.1\" 200 6308 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 9355 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /index.php?id=1 OR 1=1 -- HTTP/1.1\" 200 869 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "GET /wp-admin?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 8661 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "sshd[47355]: Accepted publickey for deploy from 203.161.191.178 port 60830 ssh2", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 5818 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /login?id=1 OR 1=1 -- HTTP/1.1\" 200 2847 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 4714 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 5442 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "sshd[3887]: Accepted publickey for deploy from 88.127.105.79 port 34107 ssh2", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 5542 attempt=33 user=admin src=45.20.232.219", "label": "brute_force"}
+{"text": "sshd[28962]: Accepted publickey for deploy from 172.115.84.106 port 12764 ssh2", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 3644 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[13091]: Accepted publickey for deploy from 192.106.244.212 port 44871 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2770 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[34007]: Accepted publickey for deploy from 45.130.118.94 port 44990 ssh2", "label": "benign"}
+{"text": "GET /login?file=../../../../etc/passwd HTTP/1.1\" 404 4626 \"python-requests/2.31.0\"", "label": "path_traversal"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6438 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8116 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 3636 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 6945 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[44309]: Failed password for root from 172.50.143.61 port 34636 ssh2", "label": "brute_force"}
+{"text": "GET /login?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 1721 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 5584 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 3469 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /search?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 326 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 1194 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 2591 attempt=43 user=admin src=10.172.61.249", "label": "brute_force"}
+{"text": "GET /admin HTTP/1.1\" 200 3929 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /index.php HTTP/1.1\" 200 7482 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /search?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 6777 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "sql_injection"}
+{"text": "GET /download?name=..%2f..%2fetc%2fshadow HTTP/1.1\" 403 7737 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 4165 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 7462 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2585 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8928 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /login body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 2805 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "sshd[17395]: Failed password for root from 10.100.138.43 port 20204 ssh2", "label": "brute_force"}
+{"text": "GET /wp-admin?file=../../../../etc/passwd HTTP/1.1\" 404 4250 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "sshd[36616]: Failed password for invalid user admin from 10.164.91.47 port 5618 ssh2", "label": "brute_force"}
+{"text": "GET /admin?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 3230 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 7948 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /download?name=..%2f..%2fetc%2fshadow HTTP/1.1\" 403 1065 \"python-requests/2.31.0\"", "label": "path_traversal"}
+{"text": "sshd[23816]: Accepted publickey for deploy from 172.166.143.176 port 17377 ssh2", "label": "benign"}
+{"text": "sshd[2760]: Failed password for invalid user admin from 88.12.87.237 port 30172 ssh2", "label": "brute_force"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 5982", "label": "xss"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 7541", "label": "xss"}
+{"text": "GET /login/../../windows/win.ini HTTP/1.1\" 400 8630 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "sshd[52575]: Accepted publickey for deploy from 10.157.96.55 port 6081 ssh2", "label": "benign"}
+{"text": "GET /wp-admin?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 7289 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2384 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 8465 attempt=10 user=admin src=45.82.113.54", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 886 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[13582]: Accepted publickey for deploy from 172.201.58.150 port 54902 ssh2", "label": "benign"}
+{"text": "GET /index.php/../../windows/win.ini HTTP/1.1\" 400 3638 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "path_traversal"}
+{"text": "GET /login HTTP/1.1\" 200 2341 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /search HTTP/1.1\" 200 9739 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /index.php?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 577 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "POST /wp-admin body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 5847 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "sshd[9127]: Failed password for root from 88.76.174.247 port 45130 ssh2", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1574 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 8439 attempt=45 user=admin src=45.39.81.152", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4732 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /wp-admin?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 6192 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "sshd[2750]: Accepted publickey for deploy from 203.245.231.87 port 61994 ssh2", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 7805 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /login/../../windows/win.ini HTTP/1.1\" 400 4179 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "GET /login?file=../../../../etc/passwd HTTP/1.1\" 404 7929 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "POST /index.php body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 5696 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "GET /api/v1/users/../../windows/win.ini HTTP/1.1\" 400 6540 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "POST /login body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 8082 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "sql_injection"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 9035 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 2930", "label": "xss"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 5747 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 4174 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 8707 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 4786 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /index.php?id=1 OR 1=1 -- HTTP/1.1\" 200 6751 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "GET /login HTTP/1.1\" 200 3650 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 9423 attempt=9 user=root src=203.152.150.229", "label": "brute_force"}
+{"text": "sshd[46453]: Accepted publickey for deploy from 10.60.133.30 port 32206 ssh2", "label": "benign"}
+{"text": "sshd[6954]: Accepted publickey for deploy from 172.101.158.205 port 23167 ssh2", "label": "benign"}
+{"text": "GET /wp-admin?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 4937 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 5207 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[43942]: Failed password for root from 172.247.46.91 port 57466 ssh2", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 3131 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /profile?name=%3Csvg%2Fonload%3Dalert%281%29%3E HTTP/1.1\" 200 4468", "label": "xss"}
+{"text": "GET /admin?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 5947 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "sshd[59831]: Failed password for invalid user admin from 45.150.104.47 port 31750 ssh2", "label": "brute_force"}
+{"text": "POST /login HTTP/1.1\" 401 6718 attempt=37 user=root src=10.65.117.203", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2116 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[42868]: Failed password for invalid user admin from 203.177.205.98 port 13612 ssh2", "label": "brute_force"}
+{"text": "sshd[29410]: Failed password for root from 88.92.9.147 port 38678 ssh2", "label": "brute_force"}
+{"text": "sshd[45838]: Accepted publickey for deploy from 88.68.119.51 port 61294 ssh2", "label": "benign"}
+{"text": "sshd[7129]: Failed password for root from 10.250.190.103 port 13753 ssh2", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8007 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 4853 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "xss"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 5571 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8215 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /index.php?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 9358 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8370 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7816 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[38544]: Accepted publickey for deploy from 88.103.253.148 port 8106 ssh2", "label": "benign"}
+{"text": "GET /index.php?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 8072 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "POST /login HTTP/1.1\" 401 7993 attempt=11 user=admin src=45.255.33.233", "label": "brute_force"}
+{"text": "POST /login HTTP/1.1\" 401 5381 attempt=5 user=admin src=45.132.221.10", "label": "brute_force"}
+{"text": "GET /admin HTTP/1.1\" 200 7727 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8867 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 2213 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 282 \"curl/8.4.0\"", "label": "benign"}
+{"text": "sshd[15283]: Accepted publickey for deploy from 10.115.254.202 port 63415 ssh2", "label": "benign"}
+{"text": "GET /admin/../../windows/win.ini HTTP/1.1\" 400 7502 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "sshd[10034]: Accepted publickey for deploy from 172.54.215.209 port 38849 ssh2", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 5766 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /profile?name=%3Csvg%2Fonload%3Dalert%281%29%3E HTTP/1.1\" 200 6576", "label": "xss"}
+{"text": "POST /login HTTP/1.1\" 401 4746 attempt=38 user=root src=203.143.67.230", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 2849 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /admin?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 384 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 5521 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 9684 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "xss"}
+{"text": "sshd[57895]: Accepted publickey for deploy from 192.115.166.11 port 40626 ssh2", "label": "benign"}
+{"text": "POST /search body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 8728 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "GET /login?id=1 OR 1=1 -- HTTP/1.1\" 200 1140 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "sql_injection"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 5550 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /profile?name=%3Csvg%2Fonload%3Dalert%281%29%3E HTTP/1.1\" 200 2645", "label": "xss"}
+{"text": "sshd[23718]: Accepted publickey for deploy from 45.246.229.162 port 20618 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 3866 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /api/v1/users?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 4365 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 6080 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 2291 attempt=48 user=root src=192.15.69.67", "label": "brute_force"}
+{"text": "sshd[24788]: Failed password for root from 10.3.225.250 port 15248 ssh2", "label": "brute_force"}
+{"text": "GET /search?id=1 OR 1=1 -- HTTP/1.1\" 200 2327 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "GET /wp-admin/../../windows/win.ini HTTP/1.1\" 400 5798 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "path_traversal"}
+{"text": "GET /api/v1/users/../../windows/win.ini HTTP/1.1\" 400 3039 \"python-requests/2.31.0\"", "label": "path_traversal"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 1682 \"sqlmap/1.7\"", "label": "xss"}
+{"text": "POST /login HTTP/1.1\" 401 375 attempt=10 user=root src=172.180.65.35", "label": "brute_force"}
+{"text": "GET /admin?id=1 OR 1=1 -- HTTP/1.1\" 200 6176 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8383 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 4053 attempt=10 user=root src=203.196.73.126", "label": "brute_force"}
+{"text": "POST /login HTTP/1.1\" 401 1717 attempt=36 user=admin src=88.220.150.69", "label": "brute_force"}
+{"text": "POST /login HTTP/1.1\" 401 174 attempt=8 user=root src=192.109.31.37", "label": "brute_force"}
+{"text": "GET /login HTTP/1.1\" 200 2715 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 1924 attempt=38 user=root src=172.104.66.29", "label": "brute_force"}
+{"text": "GET /login/../../windows/win.ini HTTP/1.1\" 400 8858 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8981 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /search?file=../../../../etc/passwd HTTP/1.1\" 404 6052 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 9312 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4377 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[17805]: Accepted publickey for deploy from 203.129.79.162 port 29346 ssh2", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 9508 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[2787]: Accepted publickey for deploy from 88.108.236.105 port 41289 ssh2", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 946 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "sshd[27543]: Accepted publickey for deploy from 203.73.246.159 port 7391 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2338 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 6191 \"python-requests/2.31.0\"", "label": "xss"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 2101 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 8457 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 4334 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2401 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /index.php?id=1 OR 1=1 -- HTTP/1.1\" 200 3662 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "sshd[22465]: Accepted publickey for deploy from 88.223.185.94 port 50731 ssh2", "label": "benign"}
+{"text": "sshd[11989]: Accepted publickey for deploy from 45.148.34.169 port 15664 ssh2", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 1693 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 9347 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 5094 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[4028]: Accepted publickey for deploy from 10.129.213.130 port 24803 ssh2", "label": "benign"}
+{"text": "sshd[50606]: Failed password for root from 203.30.7.119 port 22157 ssh2", "label": "brute_force"}
+{"text": "GET /admin HTTP/1.1\" 200 159 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /admin/../../windows/win.ini HTTP/1.1\" 400 7373 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "sshd[7663]: Accepted publickey for deploy from 203.185.209.172 port 35612 ssh2", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 5304 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 5978 attempt=36 user=admin src=203.105.216.217", "label": "brute_force"}
+{"text": "POST /login HTTP/1.1\" 401 7315 attempt=25 user=admin src=10.72.54.169", "label": "brute_force"}
+{"text": "POST /wp-admin body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 5808 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "sshd[28163]: Failed password for invalid user admin from 203.164.85.35 port 38502 ssh2", "label": "brute_force"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 9531 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 5211 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 2897 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /wp-admin?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 4056 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "GET /admin HTTP/1.1\" 200 554 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 5365 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[5173]: Accepted publickey for deploy from 172.23.228.204 port 7278 ssh2", "label": "benign"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 2324", "label": "xss"}
+{"text": "sshd[17430]: Accepted publickey for deploy from 203.7.94.205 port 56450 ssh2", "label": "benign"}
+{"text": "sshd[3619]: Accepted publickey for deploy from 203.225.62.50 port 53867 ssh2", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 3113 attempt=23 user=admin src=192.176.245.73", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8519 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 2556 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 9369 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[59004]: Failed password for root from 88.156.251.168 port 9626 ssh2", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7584 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1132 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /download?name=..%2f..%2fetc%2fshadow HTTP/1.1\" 403 3937 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "path_traversal"}
+{"text": "POST /login HTTP/1.1\" 401 2420 attempt=46 user=root src=10.81.170.110", "label": "brute_force"}
+{"text": "GET /wp-admin?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 7803 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "sshd[24843]: Failed password for root from 192.4.142.220 port 35056 ssh2", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7553 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 767 \"curl/8.4.0\"", "label": "benign"}
+{"text": "sshd[50477]: Failed password for invalid user admin from 203.84.130.130 port 33952 ssh2", "label": "brute_force"}
+{"text": "GET /search/../../windows/win.ini HTTP/1.1\" 400 7163 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "sshd[10473]: Accepted publickey for deploy from 45.235.208.66 port 64970 ssh2", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 9266 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 3636 attempt=17 user=root src=10.133.84.235", "label": "brute_force"}
+{"text": "GET /profile?name=%3Csvg%2Fonload%3Dalert%281%29%3E HTTP/1.1\" 200 9135", "label": "xss"}
+{"text": "sshd[28753]: Failed password for invalid user admin from 88.84.237.166 port 60227 ssh2", "label": "brute_force"}
+{"text": "sshd[29189]: Failed password for invalid user admin from 88.50.118.109 port 55528 ssh2", "label": "brute_force"}
+{"text": "sshd[25338]: Accepted publickey for deploy from 172.26.17.48 port 20768 ssh2", "label": "benign"}
+{"text": "sshd[16594]: Accepted publickey for deploy from 88.135.131.25 port 29967 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 3256 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 2191 attempt=18 user=root src=88.56.177.204", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7150 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /wp-admin?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 8552 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 6534 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /search?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 537 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "POST /login HTTP/1.1\" 401 7764 attempt=44 user=root src=203.75.103.86", "label": "brute_force"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 1719 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 170 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[43384]: Accepted publickey for deploy from 203.128.8.114 port 56883 ssh2", "label": "benign"}
+{"text": "sshd[9077]: Failed password for root from 10.232.64.83 port 12191 ssh2", "label": "brute_force"}
+{"text": "sshd[41128]: Failed password for invalid user admin from 203.255.126.8 port 13580 ssh2", "label": "brute_force"}
+{"text": "GET /login HTTP/1.1\" 200 6375 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 6765 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "xss"}
+{"text": "sshd[25030]: Accepted publickey for deploy from 45.113.252.112 port 2333 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4698 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1963 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[36787]: Failed password for root from 192.64.21.2 port 23917 ssh2", "label": "brute_force"}
+{"text": "sshd[36758]: Accepted publickey for deploy from 192.202.2.229 port 50175 ssh2", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 3876 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "sshd[30151]: Failed password for root from 172.115.39.127 port 5207 ssh2", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8386 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[12285]: Accepted publickey for deploy from 45.78.13.46 port 5511 ssh2", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 2261 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /login?file=../../../../etc/passwd HTTP/1.1\" 404 1252 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "GET /download?name=..%2f..%2fetc%2fshadow HTTP/1.1\" 403 5571 \"python-requests/2.31.0\"", "label": "path_traversal"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 7575 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8967 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[4261]: Accepted publickey for deploy from 203.153.181.119 port 59723 ssh2", "label": "benign"}
+{"text": "sshd[54785]: Accepted publickey for deploy from 45.17.119.184 port 49171 ssh2", "label": "benign"}
+{"text": "GET /api/v1/users?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 291 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "POST /login HTTP/1.1\" 401 6398 attempt=6 user=admin src=45.12.64.70", "label": "brute_force"}
+{"text": "sshd[19048]: Accepted publickey for deploy from 45.5.30.47 port 8447 ssh2", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 8297 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /api/v1/users/../../windows/win.ini HTTP/1.1\" 400 1975 \"python-requests/2.31.0\"", "label": "path_traversal"}
+{"text": "POST /admin body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 1787 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8019 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "sshd[19655]: Accepted publickey for deploy from 192.148.95.124 port 8324 ssh2", "label": "benign"}
+{"text": "GET /admin?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 8935 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "sshd[39529]: Accepted publickey for deploy from 172.50.111.67 port 23851 ssh2", "label": "benign"}
+{"text": "sshd[1426]: Failed password for root from 45.43.132.213 port 18171 ssh2", "label": "brute_force"}
+{"text": "GET /login HTTP/1.1\" 200 3243 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 6830 \"curl/8.4.0\"", "label": "benign"}
+{"text": "sshd[55266]: Accepted publickey for deploy from 192.168.17.68 port 56371 ssh2", "label": "benign"}
+{"text": "sshd[8866]: Accepted publickey for deploy from 45.171.61.174 port 63049 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 1173 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /download?name=..%2f..%2fetc%2fshadow HTTP/1.1\" 403 6196 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "sshd[11504]: Accepted publickey for deploy from 10.182.104.123 port 27073 ssh2", "label": "benign"}
+{"text": "GET /index.php HTTP/1.1\" 200 1587 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 2030 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 2931 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 1878 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 2140", "label": "xss"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6505 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /download?name=..%2f..%2fetc%2fshadow HTTP/1.1\" 403 344 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "GET /login?id=1 OR 1=1 -- HTTP/1.1\" 200 3911 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 5560 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /index.php?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 6624 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "sshd[47980]: Accepted publickey for deploy from 10.247.80.113 port 24499 ssh2", "label": "benign"}
+{"text": "GET /search?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 5066 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1708 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 6114 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 1246 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /search?id=1 OR 1=1 -- HTTP/1.1\" 200 2718 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "GET /search/../../windows/win.ini HTTP/1.1\" 400 5172 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "path_traversal"}
+{"text": "sshd[39417]: Accepted publickey for deploy from 203.4.246.103 port 32242 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6864 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[9848]: Accepted publickey for deploy from 203.185.138.213 port 37371 ssh2", "label": "benign"}
+{"text": "GET /wp-admin?file=../../../../etc/passwd HTTP/1.1\" 404 5385 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "GET /search HTTP/1.1\" 200 1280 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1123 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4390 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /index.php?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 801 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 7905", "label": "xss"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 4537 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "xss"}
+{"text": "GET /index.php?id=1 OR 1=1 -- HTTP/1.1\" 200 8802 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "GET /index.php?file=../../../../etc/passwd HTTP/1.1\" 404 309 \"python-requests/2.31.0\"", "label": "path_traversal"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 1872 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6896 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 1634 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6116 \"curl/8.4.0\"", "label": "benign"}
+{"text": "sshd[17628]: Accepted publickey for deploy from 192.17.91.201 port 7319 ssh2", "label": "benign"}
+{"text": "POST /api/v1/users body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 9305 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "sql_injection"}
+{"text": "sshd[31069]: Accepted publickey for deploy from 10.60.25.88 port 63378 ssh2", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 3816 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[28295]: Failed password for invalid user admin from 10.211.50.157 port 55566 ssh2", "label": "brute_force"}
+{"text": "sshd[58065]: Failed password for invalid user admin from 172.213.161.187 port 1288 ssh2", "label": "brute_force"}
+{"text": "POST /api/v1/users body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 4090 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 3611 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 4636", "label": "xss"}
+{"text": "POST /index.php body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 609 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "sshd[20075]: Accepted publickey for deploy from 172.85.206.101 port 42699 ssh2", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 3731 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 8849 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7993 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 539 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /wp-admin?id=1 OR 1=1 -- HTTP/1.1\" 200 4423 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "GET /search?q=<script>alert(1)</script> HTTP/1.1\" 200 5888 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "xss"}
+{"text": "GET /index.php HTTP/1.1\" 200 6866 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /profile?name=%3Csvg%2Fonload%3Dalert%281%29%3E HTTP/1.1\" 200 8530", "label": "xss"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 4946 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /search HTTP/1.1\" 200 2282 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 9172 attempt=10 user=root src=172.103.23.230", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6248 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "sshd[12738]: Accepted publickey for deploy from 10.243.191.180 port 34453 ssh2", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 562 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 6387 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 5116 \"curl/8.4.0\"", "label": "benign"}
+{"text": "sshd[1348]: Accepted publickey for deploy from 88.55.115.150 port 47360 ssh2", "label": "benign"}
+{"text": "GET /search?id=1 OR 1=1 -- HTTP/1.1\" 200 3361 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "GET /wp-admin?file=../../../../etc/passwd HTTP/1.1\" 404 3055 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 9264 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /api/v1/users?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 4690 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "sql_injection"}
+{"text": "sshd[10062]: Failed password for invalid user admin from 192.218.0.162 port 54659 ssh2", "label": "brute_force"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 9393 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 1252 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2023 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /index.php/../../windows/win.ini HTTP/1.1\" 400 1290 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "sshd[9367]: Failed password for root from 10.15.182.148 port 19605 ssh2", "label": "brute_force"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 5648 \"curl/8.4.0\"", "label": "benign"}
+{"text": "sshd[3840]: Failed password for root from 45.32.168.241 port 19515 ssh2", "label": "brute_force"}
+{"text": "GET /profile?name=%3Csvg%2Fonload%3Dalert%281%29%3E HTTP/1.1\" 200 7109", "label": "xss"}
+{"text": "POST /login HTTP/1.1\" 401 2807 attempt=12 user=root src=88.167.48.86", "label": "brute_force"}
+{"text": "GET /index.php/../../windows/win.ini HTTP/1.1\" 400 2479 \"curl/8.4.0\"", "label": "path_traversal"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8929 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 753 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 9291 attempt=40 user=admin src=192.208.97.25", "label": "brute_force"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 3433 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 5373 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /login?id=1 OR 1=1 -- HTTP/1.1\" 200 2419 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "sshd[6349]: Accepted publickey for deploy from 45.111.131.32 port 47642 ssh2", "label": "benign"}
+{"text": "sshd[30869]: Failed password for invalid user admin from 172.219.58.229 port 32958 ssh2", "label": "brute_force"}
+{"text": "GET /login HTTP/1.1\" 200 194 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[6225]: Failed password for root from 10.195.170.18 port 36396 ssh2", "label": "brute_force"}
+{"text": "GET /wp-admin?file=../../../../etc/passwd HTTP/1.1\" 404 2316 \"sqlmap/1.7\"", "label": "path_traversal"}
+{"text": "GET /index.php?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 9501 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "GET /admin HTTP/1.1\" 200 2898 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /search HTTP/1.1\" 200 2196 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 9300 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "sshd[33009]: Accepted publickey for deploy from 10.71.142.211 port 18332 ssh2", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 4419 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 3927 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4364 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 3514 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7683 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /index.php HTTP/1.1\" 200 773 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 4947 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 9260 attempt=44 user=root src=203.245.30.217", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8999 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 9478 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 7352 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /static/app.css HTTP/1.1\" 304 6984 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /api/v1/users HTTP/1.1\" 200 8976 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 3831 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 2290 attempt=11 user=root src=45.0.176.116", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 428 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /search HTTP/1.1\" 200 3346 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 4944 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "GET /index.php HTTP/1.1\" 200 1340 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /index.php body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 5707 \"sqlmap/1.7\"", "label": "sql_injection"}
+{"text": "POST /login HTTP/1.1\" 401 258 attempt=41 user=root src=172.77.130.24", "label": "brute_force"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2333 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "GET /search HTTP/1.1\" 200 903 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /admin HTTP/1.1\" 200 7165 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "sshd[18824]: Accepted publickey for deploy from 10.98.92.86 port 53199 ssh2", "label": "benign"}
+{"text": "POST /login body=\"q=1;DROP TABLE users\" HTTP/1.1\" 403 811 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "sql_injection"}
+{"text": "POST /login HTTP/1.1\" 401 8472 attempt=28 user=admin src=172.142.168.174", "label": "brute_force"}
+{"text": "GET /login HTTP/1.1\" 200 3307 \"python-requests/2.31.0\"", "label": "benign"}
+{"text": "POST /comment body=\"<img src=x onerror=alert(document.cookie)>\" HTTP/1.1\" 200 6782", "label": "xss"}
+{"text": "POST /login HTTP/1.1\" 401 6514 attempt=20 user=root src=192.120.144.169", "label": "brute_force"}
+{"text": "GET /wp-admin?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 1093 \"python-requests/2.31.0\"", "label": "sql_injection"}
+{"text": "sshd[41040]: Accepted publickey for deploy from 172.248.252.149 port 58604 ssh2", "label": "benign"}
+{"text": "GET /login HTTP/1.1\" 200 7972 \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 9506 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 7225 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /login?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 5582 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8506 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "POST /login HTTP/1.1\" 401 9685 attempt=8 user=root src=203.103.31.126", "label": "brute_force"}
+{"text": "sshd[40953]: Failed password for root from 203.77.2.16 port 23610 ssh2", "label": "brute_force"}
+{"text": "GET /index.php HTTP/1.1\" 200 2544 \"sqlmap/1.7\"", "label": "benign"}
+{"text": "sshd[8289]: Accepted publickey for deploy from 88.91.59.196 port 10114 ssh2", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 1084 \"curl/8.4.0\"", "label": "benign"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 8268 \"Mozilla/5.0 (X11; Linux x86_64)\"", "label": "benign"}
+{"text": "GET /index.php?id=1' AND SLEEP(5)-- HTTP/1.1\" 200 3785 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "POST /api/v1/orders HTTP/1.1\" 201 2304 \"curl/8.4.0\"", "label": "benign"}
+{"text": "GET /wp-admin?user=admin' UNION SELECT NULL,NULL-- HTTP/1.1\" 500 7115 \"curl/8.4.0\"", "label": "sql_injection"}
+{"text": "sshd[27309]: Accepted publickey for deploy from 88.224.71.123 port 61087 ssh2", "label": "benign"}
+{"text": "GET /wp-admin HTTP/1.1\" 200 5986 \"curl/8.4.0\"", "label": "benign"}

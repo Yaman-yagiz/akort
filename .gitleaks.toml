@@ -1,0 +1,28 @@
+# gitleaks: varsayilan kurallar + bu depodaki bilinen yanlis alarmlar.
+# Gercek sir depoya girmez: kurulum sirlari .env'de (gitignore), HF token'lari
+# veritabaninda sifreli. Asagidaki izinler GEREKCELIDIR; yenisi eklenirken
+# gerekcesi de yazilir.
+title = "Akort gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Testlerdeki sahte kimlik bilgileri ve katalog anahtarlari"
+# Testler bilincli olarak sahte parola, token ve anahtar kullanir (giris,
+# MFA, webhook imzasi, HF token kapsami). Hicbiri gercek bir sisteme ait degil.
+paths = [
+  '''^backend/tests/''',
+  '''^backend/tests_live/''',
+  '''^frontend/src/.*\.test\.tsx?$''',
+  '''^frontend/src/test/''',
+]
+regexTarget = "match"
+regexes = [
+  # Model katalogu anahtarlari ("key": "qwen2.5-3b-instruct") sir degil, ad.
+  '''key"\s*:\s*"[a-z0-9][a-z0-9._-]*"''',
+  '''BaseModelCatalog\.key\s*==\s*"[a-z0-9][a-z0-9._-]*"''',
+  # Nesne deposu anahtari degiskeni (s3_key) ve aciklama metni.
+  '''s3_key,\s*[a-z_]+''',
+  '''token tahmini:\s*\S+''',
+]

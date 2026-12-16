@@ -1,0 +1,146 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { ComparisonVerdicts } from './ComparisonVerdicts'
+import i18n from '@/i18n'
+import type { RunComparison } from '@/lib/types'
+
+function comparison(cells: RunComparison['metrics'][number]['cells']): RunComparison {
+  return {
+    baseline_job_id: 'a',
+    suite_version: 'sv1-abc',
+    same_data: true,
+    same_split: true,
+    runs: [
+      {
+        job_id: 'a',
+        name: 'Kosu A',
+        run_id: 'ra',
+        content_hash: 'c',
+        split_hash: 's',
+        is_mock: false,
+        evaluation: null,
+      },
+      {
+        job_id: 'b',
+        name: 'Kosu B',
+        run_id: 'rb',
+        content_hash: 'c',
+        split_hash: 's',
+        is_mock: false,
+        evaluation: null,
+      },
+    ],
+    metrics: [{ metric: 'f1_macro', lower_is_better: false, cells }],
+    summary: {},
+  }
+}
+
+const baselineCell = {
+  job_id: 'a',
+  value: 0.84,
+  ci: [0.78, 0.89],
+  sample_count: 51,
+  verdict: 'baseline' as const,
+}
+
+describe('ComparisonVerdicts', () => {
+  it('ortusen araliklarda kazanan SOYLEMEZ', () => {
+    // Fazin kabul olcutu.
+    render(
+      <ComparisonVerdicts
+        data={comparison([
+          baselineCell,
+          {
+            job_id: 'b',
+            value: 0.86,
+            ci: [0.8, 0.91],
+            sample_count: 51,
+            verdict: 'indistinguishable',
+          },
+        ])}
+        names={{}}
+        onBaselineChange={() => {}}
+      />,
+    )
+    expect(screen.getByText(i18n.t('compare.verdict.indistinguishable'))).toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('compare.verdict.better'))).not.toBeInTheDocument()
+  })
+
+  it('ayirt edilebilir farkta yonu soyler', () => {
+    render(
+      <ComparisonVerdicts
+        data={comparison([
+          baselineCell,
+          {
+            job_id: 'b',
+            value: 0.95,
+            ci: [0.92, 0.97],
+            sample_count: 51,
+            verdict: 'distinguishable',
+            candidate_better: true,
+          },
+        ])}
+        names={{}}
+        onBaselineChange={() => {}}
+      />,
+    )
+    expect(screen.getByText(i18n.t('compare.verdict.better'))).toBeInTheDocument()
+  })
+
+  it('karsilastirilamaz hukmu gerekcesini tasir', () => {
+    render(
+      <ComparisonVerdicts
+        data={comparison([
+          baselineCell,
+          {
+            job_id: 'b',
+            value: 0.95,
+            ci: [0.92, 0.97],
+            sample_count: 51,
+            verdict: 'not_comparable',
+            reason: 'Farkli set surumu: iki sayi ayni sey uzerinde olculmedi.',
+          },
+        ])}
+        names={{}}
+        onBaselineChange={() => {}}
+      />,
+    )
+    const badge = screen.getByText(i18n.t('compare.verdict.not_comparable'))
+    expect(badge.getAttribute('title')).toContain('Farkli set surumu')
+  })
+
+  it('referansi degistirmek icin kosu secilebilir', async () => {
+    const onBaselineChange = vi.fn()
+    render(
+      <ComparisonVerdicts
+        data={comparison([
+          baselineCell,
+          {
+            job_id: 'b',
+            value: 0.86,
+            ci: [0.8, 0.91],
+            sample_count: 51,
+            verdict: 'indistinguishable',
+          },
+        ])}
+        names={{}}
+        onBaselineChange={onBaselineChange}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('compare.makeBaseline') }))
+    expect(onBaselineChange).toHaveBeenCalledWith('b')
+  })
+
+  it('farkli bolunmeyi rozetle gosterir', () => {
+    const data = comparison([baselineCell])
+    render(
+      <ComparisonVerdicts
+        data={{ ...data, same_split: false }}
+        names={{}}
+        onBaselineChange={() => {}}
+      />,
+    )
+    expect(screen.getByTestId('same-split')).toHaveTextContent(i18n.t('compare.differentSplit'))
+  })
+})

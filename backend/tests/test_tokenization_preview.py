@@ -1,0 +1,373 @@
+"""Tokenizasyon / label-mask onizlemesinin yanlis kurulumu yakalamasi.
+
+Gercek sikayet: IMDB (`text-classification`) veri seti LLM SFT sablonuyla
+secildi ve onizleme "basarili" gorundu - ama 500 satirin HEPSI ayni 31
+token'di ve mesaj icerikleri BOSTU. Sablon `instruction`/`output`
+alanlarini ariyor, IMDB'de ise `text`/`label` var.
+
+Uyarilar bunu yakalamiyordu: sohbet sablonu icerik olmasa da yapisal
+token'lar uretir (rol basliklari, `<|im_end|>`), yani `loss_tokens > 0`
+olur ve "hic loss token'i yok" kontrolu sessiz kalir.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from app.services.tokenization import build_messages, data_text, lengths_are_uniform
+
+# IMDB satiri: `text`/`label`. SFT sablonu `instruction`/`output` bekler.
+IMDB_ROW = {"text": "This movie was surprisingly good.", "label": "1"}
+SFT_ROW = {"instruction": "Bu yorum olumlu mu?", "output": "Evet, olumlu."}
+
+
+def test_mismatched_fields_render_empty_messages() -> None:
+    """Sorunun KOKU: alan adlari uyusmayinca icerik bos cikiyor."""
+    messages = build_messages(IMDB_ROW, "instruction", None)
+
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+    assert all(m["content"] == "" for m in messages)
+    assert data_text(messages) == ""
+
+
+def test_correct_fields_produce_content() -> None:
+    messages = build_messages(SFT_ROW, "instruction", None)
+
+    assert data_text(messages) == "Bu yorum olumlu mu? Evet, olumlu."
+    assert messages[0]["content"] == "Bu yorum olumlu mu?"
+    assert messages[1]["content"] == "Evet, olumlu."
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [{"role": "user", "content": ""}, {"role": "assistant", "content": ""}],
+        [{"role": "user", "content": "   "}],
+        [{"role": "user", "content": "\n\t"}],
+        [],
+    ],
+)
+def test_whitespace_only_content_counts_as_empty(messages: list[dict[str, str]]) -> None:
+    assert data_text(messages) == ""
+
+
+def test_system_prompt_alone_is_not_content() -> None:
+    """Sistem istemi sabittir; veri satirindan metin geldigini GOSTERMEZ."""
+    messages = build_messages(IMDB_ROW, "instruction", "Sen bir siniflandiricisin.")
+
+    assert messages[0] == {"role": "system", "content": "Sen bir siniflandiricisin."}
+    assert data_text(messages) == ""
+
+
+def test_uniform_lengths_are_flagged() -> None:
+    """Sikayetteki imza: 500 satirin hepsi 31 token."""
+    assert lengths_are_uniform([31] * 500) is True
+
+
+def test_varying_lengths_are_not_flagged() -> None:
+    assert lengths_are_uniform([31, 44, 102, 58, 77, 31]) is False
+
+
+def test_tiny_samples_are_not_flagged() -> None:
+    """Uc ornekte ayni uzunluk rastlanti olabilir; uyari gurultuye donmemeli."""
+    assert lengths_are_uniform([31, 31, 31]) is False
+
+
+async def test_preview_refuses_a_dataset_the_template_cannot_use(
+    client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    """Onizleme, uyumsuz formati SESSIZCE render etmek yerine reddeder.
+
+    On-ucus kontrolu bunu zaten yakaliyordu ama onizleme ondan ONCE
+    calisir ve kullanicinin gordugu ilk ekrandir. Reddetme olmadan
+    kullanici bos satirlardan olusan "basarili" bir onizleme goruyor,
+    onayliyor ve ancak kuyruga alirken duvara carpiyordu.
+    """
+    import json
+    import uuid
+
+    from app.services.dataset_pipeline import process_version
+
+    project_id = str(seeded["project_id"])
+    created = await client.post(
+        "/api/v1/datasets",
+        json={
+            "project_id": project_id,
+            "name": f"siniflandirma-{uuid.uuid4().hex[:6]}",
+            "modality": "text",
+            "task_type": "text-classification",
+            "dataset_format": "text-classification",
+            "classification": "internal",
+        },
+        headers=researcher_headers,
+    )
+    version_id = created.json()["latest_version"]["id"]
+    rows = [{"text": f"yorum {i}", "label": "pozitif" if i % 2 else "negatif"} for i in range(20)]
+    content = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+    await client.post(
+        f"/api/v1/dataset-versions/{version_id}/files",
+        files={"file": ("d.jsonl", content.encode(), "application/x-ndjson")},
+        data={"role": "raw"},
+        headers=researcher_headers,
+    )
+    result = await process_version(uuid.UUID(version_id))
+    assert result["status"] == "ready", result
+
+    response = await client.post(
+        "/api/v1/training/tokenization-preview",
+        json={
+            "project_id": project_id,
+            "template_key": "llm-sft-lora",
+            "config": {},
+            "dataset_version_id": version_id,
+            "base_model_id": str(seeded["base_model_id"]),
+            "sample_count": 3,
+        },
+        headers=researcher_headers,
+    )
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == "format_mismatch"
+    # Mesaj hangi formatlarin kabul edildigini SOYLEMELI.
+    assert "instruction" in body["message"]
+
+
+# --- Sohbet olmayan formatlar ------------------------------------------
+#
+# Gercek sikayet: `llm-continued-pretrain` ile onizleme istendiginde API
+# 500 donuyordu. `build_messages` raw-text'i tanimiyor, bos liste donuyor
+# ve `apply_chat_template([])` IndexError atiyordu. Ayni hata `preference`
+# (llm-orpo-lora) icin de gecerliydi. Onizleme onaylanmadan job kuyruga
+# giremedigi icin iki sablon da ucdan uca kullanilamiyordu.
+
+
+class StubTokenizer:
+    """Karakter basina bir token. Maskenin SINIRLARINI olcmeye yeter."""
+
+    eos_token = "<eos>"
+    eos_token_id = 0
+
+    def __call__(self, text: str, **_: Any) -> dict[str, list[int]]:
+        return {"input_ids": [ord(ch) for ch in text]}
+
+
+class ChatStubTokenizer(StubTokenizer):
+    """Sohbet sablonu olan karakter tokenizer'i: rol basliklarini da uretir."""
+
+    chat_template = "stub"
+
+    def apply_chat_template(
+        self, messages: list[dict[str, str]], *, add_generation_prompt: bool = False, **_: Any
+    ) -> str:
+        text = "".join(f"<|{m['role']}|>{m['content']}<|end|>" for m in messages)
+        return text + ("<|assistant|>" if add_generation_prompt else "")
+
+
+def test_a_mismatched_row_is_empty_even_with_a_system_prompt() -> None:
+    """Sistem istemi egitime girer ama satirdan metin geldigini gostermez.
+
+    Eskiden bos kontrolu sistem istemini de sayiyordu: istem ayarliyken
+    alanlari uyusmayan veri seti `empty_content` uyarisi almiyordu.
+    """
+    from app.services.tokenization import render_row
+
+    sample = render_row(
+        ChatStubTokenizer(),
+        IMDB_ROW,
+        dataset_format="instruction",
+        system_prompt="Sen bir siniflandiricisin.",
+        train_on_completions_only=True,
+        custom_template=None,
+        append_eos=False,
+    )
+
+    assert sample.text.startswith("<|system|>Sen bir siniflandiricisin.<|end|>")
+    assert sample.content == ""
+
+
+def test_an_empty_preference_row_is_empty_under_a_chat_template() -> None:
+    """Sablonlu istem rol basliklari tasir; bos satir yine de bos sayilir."""
+    from app.services.tokenization import render_row
+
+    sample = render_row(
+        ChatStubTokenizer(),
+        {"prompt": "", "chosen": "", "rejected": ""},
+        dataset_format="preference",
+        system_prompt="Kisa cevap ver.",
+        train_on_completions_only=True,
+        custom_template=None,
+        append_eos=False,
+    )
+
+    assert sample.text.startswith("<|system|>Kisa cevap ver.<|end|><|user|>")
+    assert sample.content == ""
+
+
+def test_raw_text_puts_every_token_in_loss() -> None:
+    """CPT'de collator `mlm=False`: maskeleme yoktur, tum token'lar loss'ta."""
+    from app.services.tokenization import render_row
+
+    sample = render_row(
+        StubTokenizer(),
+        {"text": "abc"},
+        dataset_format="raw-text",
+        system_prompt=None,
+        train_on_completions_only=True,  # raw-text'te GECERSIZ olmali
+        custom_template=None,
+        append_eos=False,
+    )
+
+    assert sample.text == "abc"
+    assert sample.mask == [True, True, True]
+    assert sample.messages == []
+
+
+def test_raw_text_appends_eos_when_asked() -> None:
+    """`append_eos` egitim betigindeki ile ayni davranmali."""
+    from app.services.tokenization import render_row
+
+    kwargs: dict[str, Any] = {
+        "dataset_format": "raw-text",
+        "system_prompt": None,
+        "train_on_completions_only": False,
+        "custom_template": None,
+    }
+    with_eos = render_row(StubTokenizer(), {"text": "ab"}, append_eos=True, **kwargs)
+    without = render_row(StubTokenizer(), {"text": "ab"}, append_eos=False, **kwargs)
+
+    assert with_eos.text == "ab<eos>"
+    assert without.text == "ab"
+    assert len(with_eos.token_ids) > len(without.token_ids)
+    # Eklenen eos de loss'a girer.
+    assert all(with_eos.mask)
+
+
+def test_preference_masks_the_prompt_and_scores_the_completion() -> None:
+    """ORPO: loss yalnizca tamamlama uzerinden; istem HER ZAMAN maskeli."""
+    from app.services.tokenization import render_row
+
+    sample = render_row(
+        StubTokenizer(),
+        {"prompt": "abc", "chosen": "de", "rejected": "xyz"},
+        dataset_format="preference",
+        system_prompt=None,
+        # Kullanici bunu kapatsa bile istem maskeli kalmali: bu ayar
+        # tercih optimizasyonunda kullanicinin secimi degildir.
+        train_on_completions_only=False,
+        custom_template=None,
+        append_eos=True,
+    )
+
+    assert sample.text == "abcde"
+    assert sample.mask == [False, False, False, True, True]
+
+
+def test_preference_prefixes_the_system_text_like_the_trainer() -> None:
+    """`training/llm_orpo_lora/train.py` sistem metnini iki satir sonuyla ekler."""
+    from app.services.tokenization import render_row
+
+    sample = render_row(
+        StubTokenizer(),
+        {"prompt": "soru", "chosen": "cevap", "rejected": "kotu"},
+        dataset_format="preference",
+        system_prompt="Sen bir SOC analistisin.",
+        train_on_completions_only=True,
+        custom_template=None,
+        append_eos=True,
+    )
+
+    assert sample.text.startswith("Sen bir SOC analistisin.\n\nsoru")
+    # Sistem metni istemin parcasidir, dolayisiyla maskelidir.
+    assert sample.mask[0] is False
+
+
+def test_preference_reports_the_rejected_side() -> None:
+    """Gosterilmeyen taraf sessizce kaybolmamali."""
+    from app.services.tokenization import render_row
+
+    sample = render_row(
+        StubTokenizer(),
+        {"prompt": "a", "chosen": "b", "rejected": "cccc"},
+        dataset_format="preference",
+        system_prompt=None,
+        train_on_completions_only=True,
+        custom_template=None,
+        append_eos=True,
+    )
+
+    codes = {w["code"] for w in sample.warnings}
+    assert "preference_pair_preview" in codes
+    warning = next(w for w in sample.warnings if w["code"] == "preference_pair_preview")
+    assert "4 token" in warning["message"]
+    # Arayuz uyariyi kendi dilinde bu sayiyla kurar.
+    assert warning["detail"] == {"rejected_tokens": 4}
+
+
+def test_missing_rejected_is_flagged() -> None:
+    from app.services.tokenization import render_row
+
+    sample = render_row(
+        StubTokenizer(),
+        {"prompt": "a", "chosen": "b", "rejected": ""},
+        dataset_format="preference",
+        system_prompt=None,
+        train_on_completions_only=True,
+        custom_template=None,
+        append_eos=True,
+    )
+
+    assert "missing_rejected" in {w["code"] for w in sample.warnings}
+
+
+def test_unclassified_format_is_refused_with_a_reason() -> None:
+    """Sessizce bos cikti yerine NEDENIYLE reddedilir."""
+    from app.core.errors import ValidationError
+    from app.services.tokenization import render_row
+
+    with pytest.raises(ValidationError) as exc:
+        render_row(
+            StubTokenizer(),
+            {"text": "x", "label": "1"},
+            dataset_format="text-classification",
+            system_prompt=None,
+            train_on_completions_only=True,
+            custom_template=None,
+            append_eos=True,
+        )
+
+    assert exc.value.code == "preview_format_unsupported"
+
+
+def test_tokenizer_download_lands_in_the_shared_hub_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """API'nin indirdigi tokenizer, is konteynerlerinin baktigi `HF_HOME/hub` altina iner.
+
+    Eskiden `cache_dir=HF_HOME` veriliyordu: dosyalar `HF_HOME/models--...`
+    altina iniyor, `model_cached` (egress kapisi) ve is konteynerleri onlari
+    goremiyordu (Arch, 2026-12-15).
+    """
+    import transformers
+    from app.compute.egress import hf_cache_model_dir
+    from app.core.config import settings
+    from app.services import tokenization
+
+    seen: dict[str, Any] = {}
+
+    def fake_from_pretrained(model_ref: str, **kwargs: Any) -> object:
+        seen.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(settings, "hf_home", str(tmp_path))
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", fake_from_pretrained)
+    tokenization._load_tokenizer.cache_clear()
+    try:
+        tokenization._load_tokenizer("Qwen/Qwen2.5-0.5B-Instruct")
+    finally:
+        tokenization._load_tokenizer.cache_clear()
+
+    assert seen["cache_dir"] == str(
+        hf_cache_model_dir(tmp_path, "Qwen/Qwen2.5-0.5B-Instruct").parent
+    )

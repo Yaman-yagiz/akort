@@ -1,0 +1,525 @@
+"""LLM SFT (QLoRA/LoRA) egitimi - urunun birincil sablonu (Bolum 7.3).
+
+8 GB VRAM gercekligine gore: 4-bit NF4, gradient checkpointing,
+paged_adamw_8bit, batch 1 + gradient accumulation.
+
+Label maskesi, platformdaki tokenizasyon onizlemesiyle AYNI mantigi kullanir:
+yalnizca assistant donuslerinin token'lari loss'a girer.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from typing import Any
+
+sys.path.insert(0, "/app")
+
+# Egitim arka ucu (hf | unsloth) surec basinda secilir: Unsloth,
+# transformers/peft/trl'den ONCE yuklenmelidir (common/training_backend.py).
+import common.backend_bootstrap  # noqa: F401
+
+# isort: split
+import torch
+from common import chunked_loss, early_stop, instruction_guard, training_backend
+from common.callbacks import PlatformCallback
+from common.data import load_dataset_rows, resolve_chat_format
+from common.device import device_map, dtype_kwarg, model_dtype
+from common.peft_init import build_peft_model
+from common.reporter import (
+    DATA_DIR,
+    EXIT_CANCELLED,
+    EXIT_ERROR,
+    EXIT_OOM,
+    EXIT_SUCCESS,
+    OUTPUT_DIR,
+    Reporter,
+    ReporterConfig,
+    is_oom_error,
+    load_config,
+    set_seed,
+    write_versions,
+)
+from common.resume import prepare_resume
+from common.sampling import build_sampler
+from common.sft import (
+    IGNORE_INDEX,
+    encode_example,
+    is_learnable,
+    mix_count,
+    mix_rows,
+    row_options,
+    unlearnable_failure,
+    unlearnable_message,
+)
+from torch.utils.data import Dataset as TorchDataset
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    BitsAndBytesConfig,
+    DataCollatorForSeq2Seq,
+    Trainer,
+    TrainingArguments,
+)
+
+PRESET_TARGET_MODULES = {
+    "attention": ["q_proj", "k_proj", "v_proj", "o_proj"],
+    "attention+mlp": [
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj",
+    ],
+    "all-linear": "all-linear",
+}
+
+
+class SftDataset(TorchDataset):
+    """Chat template uygular, label maskesini hesaplar; ogrenilemez ornekleri ayiklar.
+
+    Ogrenilemez ornek (cevabi `max_seq_length`te tamamen kesilen) veri kumesine
+    alinmaz; sayisi `unlearnable`da durur. Mantik `common.sft`te (torch'suz,
+    backend testleri dogrudan sinar).
+    """
+
+    def __init__(
+        self,
+        rows: list[dict[str, Any]],
+        tokenizer: Any,
+        *,
+        dataset_format: str,
+        max_seq_length: int,
+        system_prompt: str | None,
+        train_on_completions_only: bool,
+        chat_template: str | None,
+    ) -> None:
+        self.tokenizer = tokenizer
+        self.options: dict[str, Any] = {
+            "dataset_format": dataset_format,
+            "max_seq_length": max_seq_length,
+            "system_prompt": system_prompt,
+            "train_on_completions_only": train_on_completions_only,
+            "chat_template": chat_template,
+        }
+        self.source_count = len(rows)
+        self.rows = (
+            [row for row in rows if is_learnable(self._build(row))]
+            if train_on_completions_only
+            else list(rows)
+        )
+        self.unlearnable = self.source_count - len(self.rows)
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, index: int) -> dict[str, Any]:
+        return self._build(self.rows[index])
+
+    def _build(self, row: dict[str, Any]) -> dict[str, Any]:
+        return encode_example(self.tokenizer, row, **row_options(row, self.options))
+
+
+def check_learnable(
+    train: SftDataset, evaluation: SftDataset | None, max_seq_length: int, reporter: Any
+) -> str | None:
+    """Ogrenilemez ornekleri bildirir; egitim bolumunun cogunluguysa hata metni doner."""
+    for name, dataset in (("egitim", train), ("dogrulama", evaluation)):
+        if dataset is not None and dataset.unlearnable:
+            reporter.log(
+                unlearnable_message(
+                    name, dataset.unlearnable, dataset.source_count, max_seq_length
+                ),
+                level="WARNING",
+            )
+    return unlearnable_failure(train.unlearnable, train.source_count, max_seq_length)
+
+
+class PackedSftDataset(TorchDataset):
+    """Ornekleri tek akisa cevirip sabit uzunlukta bloklara boler.
+
+    `packing` alani konfigurasyon semasinda vardi, arayuzde acilip
+    kapatilabiliyordu ve betik onu HIC okumuyordu: acik da olsa kapali
+    da olsa ayni egitim kosuyordu. Kullanici verimlilik icin actigini
+    sanip sonuclari ona gore yorumluyordu.
+
+    Sablon, `packing` ile `train_on_completions_only`i birlikte
+    REDDEDER: paketlemede belge sinirlari kaybolur, "yalnizca yanit
+    token'lari" maskesi anlamsiz hale gelir. Bu yuzden burada label,
+    input ile ayni olur.
+    """
+
+    def __init__(self, source: SftDataset, block_size: int, eos_token_id: int | None) -> None:
+        stream: list[int] = []
+        for index in range(len(source)):
+            stream.extend(source[index]["input_ids"])
+            if eos_token_id is not None:
+                stream.append(eos_token_id)
+        usable = (len(stream) // block_size) * block_size
+        self.blocks = [stream[i : i + block_size] for i in range(0, usable, block_size)]
+
+    def __len__(self) -> int:
+        return len(self.blocks)
+
+    def __getitem__(self, index: int) -> dict[str, list[int]]:
+        block = self.blocks[index]
+        return {
+            "input_ids": block,
+            "attention_mask": [1] * len(block),
+            "labels": list(block),
+        }
+
+
+def build_quantization_config(config: dict[str, Any]) -> BitsAndBytesConfig | None:
+    quantization = config.get("quantization", "4bit-nf4")
+    compute_dtype = (
+        torch.bfloat16
+        if config.get("bnb_4bit_compute_dtype", "bfloat16") == "bfloat16"
+        else torch.float16
+    )
+    if quantization == "4bit-nf4":
+        return BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=compute_dtype,
+            bnb_4bit_use_double_quant=bool(config.get("bnb_4bit_use_double_quant", True)),
+        )
+    if quantization == "8bit":
+        return BitsAndBytesConfig(load_in_8bit=True)
+    return None
+
+
+def main() -> int:
+    spec = load_config()
+    config = spec["config"]
+    artifact_prefix = spec.get("artifact_prefix", f"runs/{spec['run_id']}")
+
+    reporter = Reporter(ReporterConfig(artifact_prefix=artifact_prefix))
+    reporter.stage("loading_model")
+    reporter.params({**config, "template": spec.get("template")})
+
+    try:
+        set_seed(int(config.get("seed", 42)), deterministic=bool(config.get("deterministic")))
+
+        base_model = spec["base_model"]
+        model_ref = base_model.get("local_path") or base_model.get("hf_id")
+        if not model_ref:
+            reporter.error("data_error", {"message": "Taban model referansi yok."})
+            return EXIT_ERROR
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            model_ref, token=os.environ.get("HF_TOKEN") or None, trust_remote_code=False
+        )
+        if config.get("pad_token"):
+            tokenizer.pad_token = config["pad_token"]
+        if tokenizer.pad_token is None:
+            tokenizer.pad_token = tokenizer.eos_token
+        if config.get("eos_token"):
+            tokenizer.eos_token = config["eos_token"]
+        tokenizer.padding_side = config.get("padding_side", "right")
+
+        chat_template = None
+        if config.get("chat_template_source") == "custom":
+            chat_template = config.get("custom_chat_template")
+            # Ozel sablon yalnizca veri render'inda kullaniliyordu (S6):
+            # uretim ornekleri ve kaydedilen tokenizer taban modelin
+            # sablonunu tasiyordu - olculen ornek egitilen bicimde degildi.
+            tokenizer.chat_template = chat_template
+
+        preset = config.get("target_modules_preset", "attention+mlp")
+        target_modules = (
+            list(config.get("target_modules") or [])
+            if preset == "custom"
+            else PRESET_TARGET_MODULES[preset]
+        )
+        if training_backend.active() == training_backend.UNSLOTH:
+            # Ayni tokenizer ve veri; model Unsloth'un cekirdekleriyle kurulur.
+            model = training_backend.load_lora_model(
+                spec,
+                config,
+                reporter,
+                model_ref=model_ref,
+                max_seq_length=int(config.get("max_seq_length", 1024)),
+                target_modules=target_modules,
+                dtype=model_dtype(config),
+                device_map=device_map(),
+                build_peft_model=build_peft_model,
+            )
+        else:
+            quantization_config = build_quantization_config(config)
+            model = AutoModelForCausalLM.from_pretrained(
+                model_ref,
+                quantization_config=quantization_config,
+                **dtype_kwarg(model_dtype(config)),
+                device_map=device_map(),
+                token=os.environ.get("HF_TOKEN") or None,
+                trust_remote_code=False,
+            )
+            model.config.use_cache = False
+
+            from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+
+            if quantization_config is not None:
+                model = prepare_model_for_kbit_training(
+                    model,
+                    use_gradient_checkpointing=bool(config.get("gradient_checkpointing", True)),
+                )
+
+            lora_config = LoraConfig(
+                r=int(config.get("lora_r", 16)),
+                lora_alpha=int(config.get("lora_alpha", 32)),
+                lora_dropout=training_backend.lora_dropout(config),
+                bias="none",
+                task_type="CAUSAL_LM",
+                target_modules=target_modules,
+                modules_to_save=list(config.get("modules_to_save") or []) or None,
+            )
+            model = build_peft_model(
+                model,
+                spec,
+                reporter,
+                lora_config=lora_config,
+                get_peft_model=get_peft_model,
+            )
+        # Unsloth kendi birlesik kaybini kullanir; HF yolunda lm_head yalnizca
+        # cevap token'larinda hesaplanir (common/chunked_loss.py).
+        loss_name = (
+            "unsloth"
+            if training_backend.active() == training_backend.UNSLOTH
+            else chunked_loss.apply(model, reporter)
+        )
+        trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        total = sum(p.numel() for p in model.parameters())
+        reporter.log(
+            f"LoRA parametreleri: {trainable:,} / {total:,} "
+            f"(%{trainable / max(1, total) * 100:.3f})"
+        )
+
+        reporter.stage("tokenizing")
+        splits = load_dataset_rows(spec)
+        # Satirlar veri setinin KAYITLI formatina gore okunur (BUG-22):
+        # `messages` bicimli veri, varsayilan `instruction` ayariyla bos
+        # istem/yanitlarla egitiliyordu.
+        dataset_format = resolve_chat_format(spec, config)
+        reporter.log(f"Veri formati: {dataset_format}")
+        max_seq_length = int(config.get("max_seq_length", 1024))
+        common_kwargs = {
+            "tokenizer": tokenizer,
+            "dataset_format": dataset_format,
+            "max_seq_length": max_seq_length,
+            "system_prompt": config.get("system_prompt"),
+            "train_on_completions_only": bool(config.get("train_on_completions_only", True)),
+            "chat_template": chat_template,
+        }
+        train_rows = splits["train"]
+        mix = spec.get("instruction_mix")
+        if mix:
+            # Talimat koruma: genel ornekler KENDI dizininde (data/mix/).
+            general = load_dataset_rows({"dataset": mix}, data_dir=DATA_DIR / str(mix["dir"]))[
+                "train"
+            ]
+            ratio = float(mix["ratio"])
+            train_rows, mixed = mix_rows(
+                train_rows,
+                general,
+                ratio=ratio,
+                seed=int(config.get("seed", 42)),
+                general_format=str(mix["format"]),
+            )
+            reporter.log(
+                f"Talimat koruma: {mixed} genel ornek karistirildi (hedef pay %{ratio * 100:.0f}, "
+                f"{len(general)} genel ornek mevcut); egitim kumesi {len(train_rows)} satir."
+            )
+            wanted = mix_count(len(splits["train"]), ratio, 10**9)
+            if mixed < wanted:
+                reporter.warning(
+                    "instruction_mix_small",
+                    {"requested": wanted, "mixed": mixed, "available": len(general)},
+                )
+        sft_train = SftDataset(train_rows, **common_kwargs)
+        sft_eval = (
+            SftDataset(splits["validation"], **common_kwargs) if splits.get("validation") else None
+        )
+        failure = check_learnable(sft_train, sft_eval, max_seq_length, reporter)
+        if failure:
+            reporter.error("data_error", {"message": failure})
+            return EXIT_ERROR
+        train_dataset: TorchDataset = sft_train
+        eval_dataset: TorchDataset | None = sft_eval if sft_eval and len(sft_eval) else None
+        if config.get("packing", False):
+            eos_token_id = tokenizer.eos_token_id
+            train_dataset = PackedSftDataset(train_dataset, max_seq_length, eos_token_id)
+            eval_dataset = (
+                PackedSftDataset(eval_dataset, max_seq_length, eos_token_id)
+                if eval_dataset is not None
+                else None
+            )
+            reporter.log(f"Paketleme acik: {len(train_dataset)} blok x {max_seq_length} token.")
+            if len(train_dataset) == 0:
+                reporter.error(
+                    "data_error",
+                    {
+                        "message": (
+                            f"Paketleme acikken tek blok bile dolmadi: toplam token "
+                            f"sayisi {max_seq_length} altinda. Paketlemeyi kapatin "
+                            "veya max_seq_length'i dusurun."
+                        )
+                    },
+                )
+                return EXIT_ERROR
+        reporter.log(
+            f"train={len(train_dataset)} validation={len(eval_dataset) if eval_dataset else 0} "
+            f"test={len(splits.get('test', []))}"
+        )
+        if len(train_dataset) == 0:
+            reporter.error("data_error", {"message": "Egitim bolumu bos."})
+            return EXIT_ERROR
+
+        resume_checkpoint = prepare_resume(spec, reporter)
+
+        checkpoints_dir = OUTPUT_DIR / "checkpoints"
+        checkpoints_dir.mkdir(parents=True, exist_ok=True)
+
+        effective_batch = int(config.get("per_device_batch_size", 1)) * int(
+            config.get("gradient_accumulation_steps", 8)
+        )
+        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
+        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
+        # durdurma karari farkli seylere bakardi.
+        early_stop_metric = "eval_loss"
+        if not early_stop_metric.startswith("eval_"):
+            early_stop_metric = f"eval_{early_stop_metric}"
+        early_stop.assert_available(config, has_eval_dataset=eval_dataset is not None)
+        arguments = TrainingArguments(
+            output_dir=str(checkpoints_dir),
+            per_device_train_batch_size=int(config.get("per_device_batch_size", 1)),
+            per_device_eval_batch_size=int(config.get("per_device_batch_size", 1)),
+            gradient_accumulation_steps=int(config.get("gradient_accumulation_steps", 8)),
+            num_train_epochs=float(config.get("num_epochs", 3)),
+            max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
+            learning_rate=float(config.get("learning_rate", 2e-4)),
+            lr_scheduler_type=config.get("lr_scheduler", "cosine"),
+            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            warmup_steps=float(config.get("warmup_ratio", 0.03)),
+            weight_decay=float(config.get("weight_decay", 0.0)),
+            max_grad_norm=float(config.get("max_grad_norm", 1.0)),
+            # Unsloth kendi gradient checkpointing'ini LoRA kurulumunda acar.
+            gradient_checkpointing=training_backend.trainer_gradient_checkpointing(config),
+            gradient_checkpointing_kwargs={"use_reentrant": False},
+            bf16=bool(config.get("bf16", True)) and torch.cuda.is_available(),
+            # 0 ise gurultu EKLENMEZ; transformers None bekler.
+            neftune_noise_alpha=float(config.get("neftune_noise_alpha") or 0.0) or None,
+            optim=config.get("optim", "paged_adamw_8bit"),
+            logging_steps=int(config.get("logging_every_n_steps", 5)),
+            save_steps=early_stop.aligned_save_steps(config),
+            save_total_limit=None,
+            **early_stop.evaluation_arguments(config, has_eval_dataset=eval_dataset is not None),
+            save_strategy="steps",
+            report_to=[],
+            seed=int(config.get("seed", 42)),
+            # Veri bellekte ve tokenize edilmis: worker sureci hiz kazandirmaz,
+            # ~200 MB host RAM tutar (40 adim: 2.117 -> 1.914 MB, sure ayni).
+            dataloader_num_workers=0,
+            remove_unused_columns=False,
+            **early_stop.training_argument_overrides(config, metric_key=early_stop_metric),
+        )
+
+        steps_per_epoch = max(1, len(train_dataset) // max(1, effective_batch))
+        total_steps = (
+            int(config["max_steps"])
+            if config.get("max_steps")
+            else int(steps_per_epoch * float(config.get("num_epochs", 3)))
+        )
+
+        callback = PlatformCallback(
+            reporter,
+            artifact_prefix=artifact_prefix,
+            total_steps=total_steps,
+            metric_key="eval_loss",
+            throughput_unit="tokens_per_sec",
+            tokens_per_step=effective_batch * max_seq_length,
+            sampler=build_sampler(reporter, config, artifact_prefix),
+            sample_every_n_steps=int(config.get("sample_every_n_steps", 0)),
+        )
+
+        # Talimat izleme korumasi: olcum adimlarinda oturumdaki sinamanin
+        # aynisi; 'stop' kipinde talimat izleme tabanin altina duserse durur.
+        guard, guard_callbacks = instruction_guard.setup(
+            reporter, config, platform_callback=callback, tokenizer=tokenizer
+        )
+
+        trainer = training_backend.loss_only_eval(Trainer)(
+            model=model,
+            args=arguments,
+            train_dataset=train_dataset,
+            eval_dataset=eval_dataset,
+            data_collator=DataCollatorForSeq2Seq(
+                tokenizer, padding=True, label_pad_token_id=IGNORE_INDEX
+            ),
+            # Trainer'a verilmezse callback'lere tokenizer ULASMAZ ve
+            # periyodik uretim ornekleme sessizce hic calismaz. Ayrica
+            # tokenizer her checkpoint'in yanina yazilir; checkpoint
+            # kendi basina yuklenebilir olur.
+            processing_class=tokenizer,
+            callbacks=[callback, *guard_callbacks, *early_stop.callbacks(config)],
+        )
+
+        write_versions(
+            {
+                "model_ref": model_ref,
+                "effective_batch_size": effective_batch,
+                "loss_implementation": loss_name,
+            }
+        )
+        started = time.time()
+        trainer.train(resume_from_checkpoint=resume_checkpoint)
+
+        reporter.stage("saving")
+        restored_step = instruction_guard.restore_last_good(trainer, guard, checkpoints_dir)
+        final_dir = OUTPUT_DIR / "final"
+        trainer.save_model(str(final_dir))
+        tokenizer.save_pretrained(str(final_dir))
+
+        # Son degerlendirme; metrikler `PlatformCallback.on_log` ile TEK yoldan
+        # yazilir, kayiptan turetilen perplexity ayrica eklenir.
+        metrics: dict[str, Any] = {}
+        if eval_dataset and not callback.cancelled:
+            metrics = early_stop.final_evaluation(trainer, restored_step=restored_step)
+            early_stop.report_perplexity(reporter, trainer, metrics, restored_step=restored_step)
+        if restored_step is not None:
+            # Bellekten geri yuklenen durumun da checkpoint'i olsun: versiyon
+            # ve oturum checkpoint'ten acilir.
+            instruction_guard.persist_restored(
+                guard,
+                callback,
+                checkpoints_dir,
+                trainer.model,
+                tokenizer,
+                step=restored_step,
+                metric_value=metrics.get("eval_loss"),
+            )
+        reporter.log(f"Egitim tamamlandi: {time.time() - started:.1f} sn")
+        reporter.stage("done")
+
+        if callback.cancelled:
+            return EXIT_CANCELLED
+        return EXIT_SUCCESS
+
+    except Exception as exc:
+        if is_oom_error(exc):
+            reporter.error("oom", {"message": str(exc)[:1000]})
+            return EXIT_OOM
+        reporter.error("runtime", {"message": f"{type(exc).__name__}: {exc}"[:1000]})
+        import traceback
+
+        reporter.log(traceback.format_exc(), level="ERROR")
+        return EXIT_ERROR
+    finally:
+        reporter.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
