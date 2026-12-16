@@ -56,7 +56,10 @@ jobs:
     name: Backend (lint, dead code, types, tests)
     needs: static
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # About 3300 tests against real Postgres, Valkey and MinIO. On a hosted runner
+    # this is several times slower than on a developer machine; 30 minutes was
+    # not enough once the suite passed 3000 tests.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 

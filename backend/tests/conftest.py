@@ -274,12 +274,16 @@ async def seeded(buckets: None) -> dict[str, Any]:
         }
 
 
-@pytest.fixture
-async def client(seeded: dict[str, Any]) -> AsyncIterator[Any]:
-    """HTTP istemcisi (ASGI transport; gercek ag kullanilmaz)."""
-    import httpx
+@pytest.fixture(scope="session")
+def asgi_app(seeded: dict[str, Any]) -> Any:
+    """Oturum boyunca tek uygulama nesnesi.
+
+    `create_app()` 500'u askin rotayi ve pydantic dogrulayicilarini kurar: yerelde
+    ~0,4 s, GitHub runner'inda ~2 s. Her testte yeniden kurmak backend CI'ini 30
+    dakikayi asirdi. Uygulamanin kendisi durumsuzdur (durum DB, Valkey ve modul
+    duzeyindedir); acilis/kapanis (lifespan) yine her testte ayrica calisir.
+    """
     from app.main import create_app
-    from asgi_lifespan import LifespanManager
 
     from . import api_hits
 
@@ -287,6 +291,16 @@ async def client(seeded: dict[str, Any]) -> AsyncIterator[Any]:
     # Uc kapsama olcumu (AKORT_API_HITS): istek basina rota sablonu kaydedilir.
     if api_hits.enabled():
         app.add_middleware(api_hits.RouteRecorder)
+    return app
+
+
+@pytest.fixture
+async def client(asgi_app: Any) -> AsyncIterator[Any]:
+    """HTTP istemcisi (ASGI transport; gercek ag kullanilmaz)."""
+    import httpx
+    from asgi_lifespan import LifespanManager
+
+    app = asgi_app
     async with LifespanManager(app, startup_timeout=60):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
