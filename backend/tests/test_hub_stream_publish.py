@@ -148,3 +148,71 @@ def test_a_private_repo_is_not_gated_and_a_bad_checksum_stops_the_publish(
     spec["source_files"][0]["sha256"] = "0" * 64
     with pytest.raises(RuntimeError, match="Ozet uyusmuyor"):
         worker.run(spec)
+
+
+class FlakyHub(FakeHub):
+    """On-yuklemede once verilen hatalari sirayla firlatir, sonra basarir."""
+
+    def __init__(self, staging: Path, failures: list[BaseException]) -> None:
+        super().__init__(staging)
+        self.failures = failures
+
+    def preupload_lfs_files(self, repo_id: str, additions: list[Any], **kwargs: Any) -> None:
+        if self.failures:
+            raise self.failures.pop(0)
+        super().preupload_lfs_files(repo_id, additions, **kwargs)
+
+
+class Forbidden(Exception):
+    def __init__(self) -> None:
+        super().__init__("403 Forbidden: token has no write access")
+        self.response = type("Response", (), {"status_code": 403})()
+
+
+def _flaky_run(
+    worker: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failures: list[BaseException],
+    waits: list[float] | None = None,
+) -> tuple[FlakyHub, list[float]]:
+    big = b"G" * (worker.SMALL_FILE_BYTES + 1)
+    objects = {"exports/base-models/b/gguf/j/Akort-Bilge-9B-base-Q4_K_M.gguf": big}
+    hub = FlakyHub(tmp_path / "output" / "hub", failures)
+    waits = [] if waits is None else waits
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr("common.reporter.s3_client", lambda: FakeS3(objects))
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token: hub)
+    monkeypatch.setattr(worker, "tool_versions", lambda extra: extra)
+    monkeypatch.setattr(worker.time, "sleep", waits.append)
+    worker.run(_spec(objects, private=False))
+    return hub, waits
+
+
+def test_a_dropped_connection_is_retried_and_the_publish_completes(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Canli 2026-12-17: Xet token yenilemesinde RemoteDisconnected butun yayini dusurdu."""
+    failures: list[BaseException] = [
+        ConnectionError("Network error: Token refresh failed: RemoteDisconnected"),
+        TimeoutError("timed out"),
+    ]
+    hub, waits = _flaky_run(worker, tmp_path, monkeypatch, failures)
+    assert waits == list(worker.RETRY_WAITS_SECONDS[:2])
+    assert hub.preuploaded == ["Akort-Bilge-9B-base-Q4_K_M.gguf"]
+    assert len(hub.commits) == 1
+
+
+def test_an_http_4xx_is_not_retried_and_a_lasting_outage_gives_up(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(Forbidden):
+        _flaky_run(worker, tmp_path, monkeypatch, [Forbidden()])
+
+    outage: list[BaseException] = [
+        ConnectionError("down") for _ in range(len(worker.RETRY_WAITS_SECONDS) + 1)
+    ]
+    waits: list[float] = []
+    with pytest.raises(ConnectionError):
+        _flaky_run(worker, tmp_path, monkeypatch, outage, waits)
+    assert waits == list(worker.RETRY_WAITS_SECONDS)

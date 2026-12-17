@@ -121,6 +121,41 @@ def _describe(staging: Path) -> list[dict[str, Any]]:
 # icerik commit aninda okunur). Ustundekiler tek tek on-yuklenir ve diskten silinir.
 SMALL_FILE_BYTES = 10 * 1024 * 1024
 
+# Uzun bir yayinda (9B serisi: ~70 GB, saatler) tek bir ag kopuklugu butun isi
+# dusuruyordu (canli 2026-12-17: Xet token yenilemesinde RemoteDisconnected).
+# On-yukleme ve commit beklenip yeniden denenir; Xet gonderilmis parcalari
+# atladigi icin yeniden deneme kaldigi yerden devam eder.
+RETRY_WAITS_SECONDS = (15, 30, 60, 120, 240)
+# 4xx yanitlari (yetki, kota, gecersiz istek) yeniden denemekle duzelmez.
+_RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
+# Programlama hatalari ag hatasi degildir.
+_NOT_RETRYABLE = (TypeError, ValueError, KeyError, AttributeError, NotImplementedError)
+
+
+def _retryable(exc: BaseException) -> bool:
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int):
+        return status in _RETRYABLE_STATUS
+    return not isinstance(exc, _NOT_RETRYABLE)
+
+
+def _with_retries(what: str, call: Any) -> Any:
+    """`call()` ag hatasinda RETRY_WAITS_SECONDS araliklariyla yeniden denenir."""
+    for attempt, wait in enumerate((*RETRY_WAITS_SECONDS, None), start=1):
+        try:
+            return call()
+        except Exception as exc:
+            if wait is None or not _retryable(exc):
+                raise
+            detail = str(exc).splitlines()[0][:160] if str(exc) else ""
+            log(
+                f"  ag hatasi ({what}): {type(exc).__name__}: {detail}; "
+                f"{wait} sn sonra yeniden denenecek ({attempt}/{len(RETRY_WAITS_SECONDS)})"
+            )
+            time.sleep(wait)
+    raise AssertionError("unreachable")
+
 
 def _stream_publish(
     api: Any,
@@ -157,7 +192,12 @@ def _stream_publish(
             operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=local.read_bytes())
         else:
             operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=str(local))
-            api.preupload_lfs_files(repo_id, additions=[operation], create_pr=create_pr)
+            _with_retries(
+                name,
+                lambda op=operation: api.preupload_lfs_files(
+                    repo_id, additions=[op], create_pr=create_pr
+                ),
+            )
         local.unlink()
         operations.append(operation)
         files.append({"name": name, "size_bytes": size, "sha256": digest})
@@ -171,12 +211,15 @@ def _stream_publish(
         data = body.encode("utf-8")
         operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=data))
         files.append({"name": name, "size_bytes": len(data), "sha256": None})
-    commit = api.create_commit(
-        repo_id=repo_id,
-        repo_type="model",
-        operations=operations,
-        commit_message=commit_message,
-        create_pr=create_pr,
+    commit = _with_retries(
+        "commit",
+        lambda: api.create_commit(
+            repo_id=repo_id,
+            repo_type="model",
+            operations=operations,
+            commit_message=commit_message,
+            create_pr=create_pr,
+        ),
     )
     return commit, files
 
