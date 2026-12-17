@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, type RenderOptions } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
@@ -47,4 +48,20 @@ export function mockApi(routes: Record<string, unknown | ((body: unknown) => unk
       headers: { 'content-type': 'application/json' },
     })
   })
+}
+
+/**
+ * jsdom her ogeye 0 boyut verir; sanallastirilmis liste (LogViewer) hic satir
+ * cizmez. @tanstack/react-virtual 3.14.34'ten beri gorunur alan
+ * clientWidth/clientHeight ile, satirlar offsetWidth/offsetHeight ile olculur;
+ * ikisi de sabitlenir. Donen islev sahteleri geri alir.
+ */
+export function stubElementSize(width: number, height: number): () => void {
+  const spies = [
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(width),
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height),
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width),
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(height),
+  ]
+  return () => spies.forEach((spy) => spy.mockRestore())
 }

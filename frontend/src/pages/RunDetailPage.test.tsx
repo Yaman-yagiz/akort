@@ -7,7 +7,7 @@ import { CommandPalette } from '@/components/layout/CommandPalette'
 import { useToastStore } from '@/components/ui/feedback'
 import i18n from '@/i18n'
 import { formatVram } from '@/lib/format'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, stubElementSize } from '@/test/utils'
 import {
   CHECKPOINTS,
   JOB_ID,
@@ -400,9 +400,8 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
   })
 
   it('kosan egitime donulunce gecmis loglar gorunur; canli satir yinelenmeden eklenir (#2)', async () => {
-    // Sanallastirilmis liste boyutu offsetWidth/offsetHeight ile olcer; jsdom 0 doner.
-    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(520)
-    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    // jsdom'da ogelerin boyutu 0'dir; sanallastirilmis liste icin sabitlenir.
+    const restoreSize = stubElementSize(800, 520)
     try {
       const history = [1, 2, 3].map((seq) => ({
         ts: `2026-10-25T10:00:0${seq}Z`,
@@ -443,8 +442,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
       expect(await screen.findByText('canli satir 4')).toBeInTheDocument()
       expect(screen.getAllByText('gecmis satir 3')).toHaveLength(1)
     } finally {
-      height.mockRestore()
-      width.mockRestore()
+      restoreSize()
     }
   })
 

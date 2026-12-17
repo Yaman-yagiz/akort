@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LogViewer } from './LogViewer'
 import i18n from '@/i18n'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, stubElementSize } from '@/test/utils'
 import type { LogLine } from '@/lib/types'
 
 const LINES: LogLine[] = [
@@ -13,12 +13,13 @@ const LINES: LogLine[] = [
 ]
 
 describe('LogViewer', () => {
-  // Sanallastirilmis liste boyutu offsetWidth/offsetHeight ile olcer; jsdom 0 doner.
+  // jsdom'da ogelerin boyutu 0'dir; sanallastirilmis liste icin sabitlenir.
+  let restoreSize: () => void
   beforeEach(() => {
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(420)
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    restoreSize = stubElementSize(800, 420)
   })
   afterEach(() => {
+    restoreSize()
     vi.restoreAllMocks()
   })
 
