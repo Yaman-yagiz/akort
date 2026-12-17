@@ -99,24 +99,31 @@ describe('Kilavuz sayfasi', () => {
     )
   })
 
+  // Sorgu tek seferde yapistirilir: harf harf yazmak her tusta 14 bolumu yeniden
+  // arar ve yavas CI makinesinde testi 5 saniyelik sinirin ustune tasiyordu.
+  async function typeQuery(input: HTMLElement, query: string) {
+    await userEvent.click(input)
+    await userEvent.paste(query)
+  }
+
   it('arama kutusu: temizle dugmesi ve Escape aramayi kapatir, Enter ilk sonuca gider', async () => {
     mountWithProbe('/app/docs/baslangic')
     await screen.findAllByRole('heading', { level: 2 })
     const search = screen.getByRole('textbox', { name: t('docs.searchLabel') })
 
-    await userEvent.type(search, 'LoRA')
+    await typeQuery(search, 'LoRA')
     expect(await screen.findAllByRole('button', { name: /LoRA|lora/i })).not.toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: t('app.close') }))
     expect(search).toHaveValue('')
     // Arama kapaninca bolum icerigi geri gelir.
     expect((await screen.findAllByRole('heading', { level: 2 })).length).toBeGreaterThan(0)
 
-    await userEvent.type(search, 'LoRA')
+    await typeQuery(search, 'LoRA')
     await screen.findAllByRole('button', { name: /LoRA|lora/i })
     await userEvent.keyboard('{Escape}')
     expect(search).toHaveValue('')
 
-    await userEvent.type(search, 'LoRA')
+    await typeQuery(search, 'LoRA')
     const [first] = await screen.findAllByRole('button', { name: /LoRA|lora/i })
     expect(first).toBeDefined()
     await userEvent.keyboard('{Enter}')

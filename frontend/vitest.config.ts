@@ -13,6 +13,9 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     include: ['src/**/*.test.{ts,tsx}'],
+    // CI'da testler kapsama olcumuyle ve daha yavas bir makinede kosar; varsayilan 5 sn
+    // sinirinda agir sayfa testleri ara sira dusuyordu (DocsPage aramasi, 5,3 sn).
+    testTimeout: 15_000,
     // `npm run test:coverage` (make test-frontend, CI) bu esiklerin altinda duser.
     coverage: {
       provider: 'v8',
