@@ -34,7 +34,7 @@ export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
               reference: quality.reference?.type ?? '—',
               ppl: dash(quality.reference?.ppl, 3),
               chunks: evaluation.chunks,
-              context: evaluation.context,
+              tokens: evaluation.context,
               rows: formatNumber(evaluation.rows),
               hash: shortId(evaluation.sha256, 12),
             })}
@@ -44,7 +44,7 @@ export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
           <p>
             {t('exports.quality.imatrix', {
               chunks: imatrix.chunks,
-              context: imatrix.context,
+              tokens: imatrix.context,
               rows: formatNumber(imatrix.rows),
               on: imatrix.computed_on,
               hash: shortId(imatrix.sha256, 12),

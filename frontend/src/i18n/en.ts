@@ -2343,9 +2343,9 @@ export const en = {
     quality: {
       title: 'Quality measurement',
       evaluation:
-        'Reference {{reference}} (PPL {{ppl}}); {{chunks}} chunks × {{context}} tokens, {{rows}} rows, text digest {{hash}}.',
+        'Reference {{reference}} (PPL {{ppl}}); {{chunks}} chunks × {{tokens}} tokens, {{rows}} rows, text digest {{hash}}.',
       imatrix:
-        'imatrix: {{chunks}} chunks × {{context}} tokens, {{rows}} rows, on {{on}}; text digest {{hash}}.',
+        'imatrix: {{chunks}} chunks × {{tokens}} tokens, {{rows}} rows, on {{on}}; text digest {{hash}}.',
       notMeasured: 'No quality measurement was requested; the table shows sizes only.',
       type: 'Type',
       kldMean: 'KLD (mean)',

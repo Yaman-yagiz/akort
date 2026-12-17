@@ -2328,9 +2328,9 @@ export const tr: TranslationSchema = {
     quality: {
       title: 'Kalite ölçümü',
       evaluation:
-        'Referans {{reference}} (PPL {{ppl}}); {{chunks}} parça × {{context}} token, {{rows}} satır, metin özeti {{hash}}.',
+        'Referans {{reference}} (PPL {{ppl}}); {{chunks}} parça × {{tokens}} token, {{rows}} satır, metin özeti {{hash}}.',
       imatrix:
-        'imatrix: {{chunks}} parça × {{context}} token, {{rows}} satır, {{on}} üzerinde; metin özeti {{hash}}.',
+        'imatrix: {{chunks}} parça × {{tokens}} token, {{rows}} satır, {{on}} üzerinde; metin özeti {{hash}}.',
       notMeasured: 'Kalite ölçümü istenmedi; tabloda yalnızca boyutlar var.',
       type: 'Tür',
       kldMean: 'KLD (ort.)',
