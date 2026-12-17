@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -45,9 +45,16 @@ jobs:
           pip-audit -r backend/requirements.txt --strict
           pip-audit -r backend/requirements-extra.txt --strict
           # Training images: the pinned versions are checked directly so torch is not
-          # downloaded (the vision list is left out because torchvision is unpinned).
+          # downloaded.
           for f in train tabular audio preference embedding unsloth; do
             pip-audit -r "training/requirements-$f.txt" --no-deps --disable-pip
+          done
+          # These lists also hold unpinned lines (torchvision comes with the base
+          # image; ranges such as protobuf>=), which cannot be checked without
+          # resolving. Their pins are checked; a pin used to slip through here.
+          for f in vision train-ngc; do
+            grep -E '^[A-Za-z0-9_.-]+==' "training/requirements-$f.txt" > "$RUNNER_TEMP/$f-pins.txt"
+            pip-audit -r "$RUNNER_TEMP/$f-pins.txt" --no-deps --disable-pip
           done
           pip-audit -r training/requirements-unsloth-deps.txt --no-deps --disable-pip \
             --ignore-vuln PYSEC-2026-3716
@@ -57,7 +64,7 @@ jobs:
       - name: End of life (endoflife.date, fresh data)
         run: python3 scripts/check_eol.py --refresh
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
 

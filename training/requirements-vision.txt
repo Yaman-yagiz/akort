@@ -7,4 +7,6 @@
 # cekmeye calisirdi.
 -r requirements-train.txt
 torchvision
-Pillow==11.0.0
+# 13.0.0: 56 known vulnerabilities in 11.0.0 (decoders, TIFF, PDF, EXIF) are
+# fixed. Requires Python 3.11+ (both base images qualify).
+Pillow==13.0.0

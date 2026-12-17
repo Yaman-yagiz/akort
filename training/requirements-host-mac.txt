@@ -32,7 +32,7 @@ huggingface_hub==1.33.0
 mlflow-skinny==2.19.0
 numpy>=1.26,<2.2
 scipy>=1.14
-Pillow>=11.0.0
+Pillow>=13.0.0
 
 # GGUF export'u: llama.cpp'nin `convert_hf_to_gguf.py` betigi bu paketi
 # ister. Donusturme ve quantization CPU isidir; Apple Silicon'da calisir.
