@@ -7,7 +7,6 @@ onlar kullanilir.
 
 from __future__ import annotations
 
-import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -98,13 +97,6 @@ def minio_test_image() -> str:
         if _image_present(candidate):
             return candidate
     return preferred
-
-
-@pytest.fixture(scope="session")
-def event_loop() -> Iterator[asyncio.AbstractEventLoop]:
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
 
 
 @pytest.fixture(scope="session")
