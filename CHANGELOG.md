@@ -1,0 +1,61 @@
+# Changelog
+
+All notable changes to Akort are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+To upgrade an install, pull the new version and run `./run.sh` again; see the
+[install guide](docs/install.md#upgrading).
+
+## [1.0.0] - 2026-12-17
+
+The first public release.
+
+### Platform
+
+- One machine, many users: accounts, project roles, an audit log, MFA, OIDC single sign-on
+  and scoped API tokens. Two-person approval for promoting and publishing models.
+- Install profiles for Linux with NVIDIA GPUs, NVIDIA DGX Spark and Apple Silicon, and a
+  GPU-free demo that replays a recorded run.
+- Encrypted secrets, jobs in containers with dropped capabilities and a read-only root file
+  system, and storage credentials scoped to a single job.
+- Backups with restore drills, Prometheus and Grafana, TLS for office networks.
+- The interface and the built-in guide in English and Turkish.
+
+### Data and labeling
+
+- Dataset upload and import from Hugging Face and Kaggle, validation, versioning, splits,
+  leakage checks, datasheets and a tokenization preview.
+- Labeling projects for text classification and transcript correction.
+
+### Training and evaluation
+
+- 11 training templates: LLM SFT (LoRA/QLoRA), preference tuning (ORPO/DPO/KTO), continued
+  pretraining, text classification, NER, embeddings, reranking, image classification,
+  speech recognition, audio classification and tabular models.
+- A memory preflight for every run, one automatic retry after an out-of-memory error, and
+  an optional Unsloth backend on NVIDIA.
+- Hyperparameter sweeps, gold sets, metrics with confidence intervals, an LLM judge
+  checked against human scores, and RAG evaluation with pgvector.
+- A capacity calculator with 23 hardware profiles, based on measured hardware.
+
+### Models and exports
+
+- A model registry with lineage, stages, a promotion checklist and model cards.
+- Exports: LoRA adapter, merged safetensors, GGUF, Ollama Modelfile, vLLM-ready and a
+  self-contained bundle; publishing to the Hugging Face Hub.
+- GGUF from open base models without training: importance matrix (imatrix), a quality
+  measurement of every file against the original weights (KL divergence, perplexity, same
+  top token), a draft model card and a single-commit publish to the Hub.
+- Time-limited inference sessions with vLLM, TensorRT-LLM or llama.cpp behind an
+  OpenAI-compatible endpoint.
+
+### Security
+
+- Pillow 13.0.0 in the image classification image, which fixes the known vulnerabilities
+  of 11.0.0. If you installed from `main` before this release, rebuild that image with
+  `make build-training-vision`.
+- i18next 26.7.2 in the web interface.
+- The dependency audit in CI now covers every pinned training requirement.
+
+[1.0.0]: https://github.com/Yaman-yagiz/akort/releases/tag/v1.0.0

@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Yaman-yagiz/akort/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/Yaman-yagiz/akort/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Yaman-yagiz/akort/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Yaman-yagiz/akort?label=release&color=f2892f"></a>
   <a href="LICENSE"><img alt="Lisans: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <img alt="Python 3.11" src="https://img.shields.io/badge/python-3.11-3776ab">
   <img alt="Docker Compose" src="https://img.shields.io/badge/runs%20on-Docker%20Compose-2496ed">
@@ -183,10 +184,11 @@ Unsloth'u bir eğitim arka ucu olarak kullanabilir.
 
 ## Proje durumu
 
-Akort 1.0 ilk herkese açık sürümdür. Açık kaynak yapılmadan önce gerçek iş yükleriyle
-geliştirildi ve kullanıldı; bazı arayüzler küçük sürümler arasında hâlâ değişebilir. Hata
-bildirimleri ve sorular [issue takipçisine](https://github.com/Yaman-yagiz/akort/issues)
-yazılabilir.
+Akort 1.0 ilk herkese açık sürümdür; her sürümde neyin geldiğini
+[değişiklik günlüğü](CHANGELOG.md) (İngilizce) listeler. Akort açık kaynak yapılmadan önce
+gerçek iş yükleriyle geliştirildi ve kullanıldı; bazı arayüzler küçük sürümler arasında
+hâlâ değişebilir. Hata bildirimleri ve sorular
+[issue takipçisine](https://github.com/Yaman-yagiz/akort/issues) yazılabilir.
 
 ## Katkı
 

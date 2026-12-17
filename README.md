@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Yaman-yagiz/akort/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/Yaman-yagiz/akort/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Yaman-yagiz/akort/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Yaman-yagiz/akort?label=release&color=f2892f"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <img alt="Python 3.11" src="https://img.shields.io/badge/python-3.11-3776ab">
   <img alt="Docker Compose" src="https://img.shields.io/badge/runs%20on-Docker%20Compose-2496ed">
@@ -182,9 +183,10 @@ training backend.
 
 ## Project status
 
-Akort 1.0 is the first public release. It was developed and used on real workloads before
-it was open-sourced; some interfaces may still change between minor versions. Bug reports
-and questions are welcome in the [issue tracker](https://github.com/Yaman-yagiz/akort/issues).
+Akort 1.0 is the first public release; the [changelog](CHANGELOG.md) lists what each
+version brings. Akort was developed and used on real workloads before it was open-sourced;
+some interfaces may still change between minor versions. Bug reports and questions are
+welcome in the [issue tracker](https://github.com/Yaman-yagiz/akort/issues).
 
 ## Contributing
 
