@@ -244,6 +244,7 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
         image_ref=export_service.EXPORT_IMAGES[target],
         entrypoint="python -u /app/export.py",
         config=spec_payload,
+        env=export_service.export_environment(target),
         workspace_path=str(workspace),
         job_token=create_job_token(str(export_uuid), str(export_uuid)),
         gpu_required=requires_gpu,

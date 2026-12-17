@@ -181,6 +181,20 @@ Steps: complete the dossier, run the merged or GGUF export if you need it, then 
 Hugging Face Hub** on the version (Maintainer or Owner), fill in the repository, and confirm.
 The export log lists every file and the total size before the upload starts.
 
+A large publish (for example a 9B GGUF series, about 70 GB) can take hours. Two things keep it
+going on a slow or unreliable line:
+
+- **A fixed number of connections.** The upload client splits files into parts and sends them
+  over several connections. Left alone it can open dozens; on a slow or shared uplink (office
+  Wi-Fi, a few MB/s) they time out and the upload nearly stops. A publish therefore opens
+  `HUB_UPLOAD_CONCURRENCY` connections at once (default **4**). On a fast line (gigabit, data
+  centre) the platform operator can raise it in `.env`; `0` lets the client decide. A new value
+  applies to the next publishes after the services restart with `./run.sh`.
+- **Retries after a network error.** If uploading a file or the final commit fails with a
+  network error, the job tries again after 15, 30, 60, 120 and 240 seconds; parts already sent
+  are not sent again. The log shows an `ag hatasi (...) ... yeniden denenecek` line. Client
+  errors such as a missing permission, a quota or an invalid request (4xx) are not retried.
+
 > **Warning:** Check the base model's licence before you publish derived weights. Some licences
 > (for example Gemma's or Llama's) add terms that must travel with the model.
 

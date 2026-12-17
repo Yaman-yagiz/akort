@@ -67,6 +67,8 @@ x-backend-env: &backend-env
   # false: egitim/degerlendirme/export/RAG konteyneri internete CIKAMAZ
   # (HF Hub yayini haric); model paylasilan HF onbelleginde olmalidir.
   ALLOW_TRAINING_EGRESS: ${ALLOW_TRAINING_EGRESS:-true}
+  # HF Hub yayininin ayni anda actigi yukleme baglantisi; 0 = hf_xet ayarlar.
+  HUB_UPLOAD_CONCURRENCY: ${HUB_UPLOAD_CONCURRENCY:-4}
   # GPU kuyrugundaki bir isin en uzun suresi (saat); is belirteci en az bu kadar yasar.
   TRAINING_JOB_TIMEOUT_HOURS: ${TRAINING_JOB_TIMEOUT_HOURS:-24}
   TRAINING_AUTO_RESUME_MAX: ${TRAINING_AUTO_RESUME_MAX:-3}

@@ -7,7 +7,10 @@ ARG BASE_IMAGE=akort/training-base-cpu:1
 FROM ${BASE_IMAGE}
 
 USER root
-RUN pip install --no-cache-dir "huggingface_hub[hf_transfer]==0.36.2" boto3==1.35.36
+# hf_xet sabit: platform yukleme baglantisi sayisini onun ortam degiskeniyle
+# (HF_XET_FIXED_UPLOAD_CONCURRENCY, HUB_UPLOAD_CONCURRENCY ayari) verir; bu
+# surumde canli denendi (2026-12-17).
+RUN pip install --no-cache-dir "huggingface_hub[hf_transfer]==0.36.2" hf_xet==1.8.2 boto3==1.35.36
 
 # Buyuk dosyalarda paralel yukleme.
 ENV HF_HUB_ENABLE_HF_TRANSFER=1

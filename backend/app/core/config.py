@@ -413,6 +413,12 @@ class Settings(BaseSettings):
     llama_quantize: str = ""
     hf_home: str = "/workspace/cache/hf"
     allow_training_egress: bool = True
+    # Hugging Face Hub yayininda ayni anda acilan yukleme baglantisi (Xet).
+    # 0 = hf_xet kendisi ayarlar. Canli 2026-12-17 (BILGE 9B, ~6 MB/s ofis
+    # WiFi'i): kendi ayarinda 56 baglantiya cikti, paketler zaman asimina
+    # ugrayip yeniden gonderildi ve etkin hiz 0,2 MB/s'ye dustu; 4 baglantiyla
+    # ayni hat ~5 MB/s verdi. Hizli hatta (gigabit, veri merkezi) yukseltilebilir.
+    hub_upload_concurrency: int = Field(default=4, ge=0, le=64)
 
     # --- Gelistirme amacli cikarim (oturum) ---------------------------------
     # Egitilen modeli denemek, olcmek ve kapasitesini olcmek icin gecici bir
@@ -524,6 +530,7 @@ class Settings(BaseSettings):
         "s3_credential_mode",
         "training_job_timeout_hours",
         "training_auto_resume_max",
+        "hub_upload_concurrency",
         # Compose `${METRICS_TOKEN:-}` bos gecirir: bos token "token yok"tur.
         "metrics_token",
         "api_docs_enabled",

@@ -69,6 +69,17 @@ EXPORT_IMAGES = {
 }
 
 
+def export_environment(target: ExportTarget) -> dict[str, str]:
+    """Hedefe ozel ortam degiskenleri; konteynere de host surecine de gider.
+
+    Hub yayini: Xet yukleme baglantisi sayisi sabitlenir (HUB_UPLOAD_CONCURRENCY,
+    0 = hf_xet kendisi ayarlar). Degisken adi hf_xet 1.6 ve 1.8'de aynidir.
+    """
+    if target == ExportTarget.HF_HUB and settings.hub_upload_concurrency > 0:
+        return {"HF_XET_FIXED_UPLOAD_CONCURRENCY": str(settings.hub_upload_concurrency)}
+    return {}
+
+
 def queue_for_target(target: ExportTarget) -> str:
     return QUEUE_GPU if target in GPU_TARGETS else container_queue(QUEUE_CPU)
 

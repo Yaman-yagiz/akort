@@ -9,6 +9,15 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Fixed
+
+- Publishing to the Hugging Face Hub no longer stalls on a slow or shared uplink. The upload
+  client could open dozens of connections that timed out on a few MB/s office line; a publish
+  now opens a fixed number, set by `HUB_UPLOAD_CONCURRENCY` (default 4, `0` lets the client
+  decide).
+- A Hub publish retries an upload or the final commit after a network error instead of
+  failing the whole job; parts already sent are not sent again.
+
 ### Changed
 
 - Backend dependencies: Starlette 1.10, Uvicorn 0.56, Pydantic 2.14, SQLAlchemy 2.0.59,

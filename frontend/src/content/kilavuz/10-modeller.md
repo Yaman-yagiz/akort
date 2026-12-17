@@ -421,6 +421,13 @@ Varsayılan **Özel**'dir; yanlışlıkla herkese açmak geri alınamayan tek ha
 
 Yayın kaydı (depo adresi, commit ve varsa pull request adresi, görünürlük, kaynak ve yüklenen her dosyanın sha256'sı) platformda saklanır ve silinemez: dışarı çıkmış ağırlıkların tek izidir. Depoyu kaldırmak gerekirse Hub üzerinden silin.
 
+### Yükleme hızı ve ağ kopmaları
+
+Büyük bir yayın (örneğin 9B'lik bir GGUF serisi, ~70 GB) saatler sürebilir. Yavaş ya da kopan bir bağlantıda da bitmesi için iki önlem vardır:
+
+- **Bağlantı sayısı sabit.** Yükleme istemcisi dosyaları parçalara bölüp birden çok bağlantıdan gönderir. Kendi haline bırakılırsa onlarca bağlantı açabilir; yavaş ya da paylaşılan bir hatta (ofis Wi-Fi'ı, birkaç MB/s) bu bağlantılar zaman aşımına uğrar ve yükleme neredeyse durur. Bu yüzden yayın aynı anda `HUB_UPLOAD_CONCURRENCY` kadar bağlantı açar (varsayılan **4**). Hızlı bir hatta (gigabit, veri merkezi) yayın yavaş geliyorsa platform operatörü değeri `.env`'de yükseltebilir; `0` sabitlemeyi kaldırır ve seçimi istemciye bırakır. Yeni değer `./run.sh` ile servisler yeniden başlatılınca, sonraki yayınlara uygulanır.
+- **Ağ kopmasında yeniden deneme.** Bir dosyanın yüklenmesi ya da son commit ağ hatasıyla düşerse iş 15, 30, 60, 120 ve 240 saniye arayla yeniden dener; önceden gönderilmiş parçalar tekrar gönderilmez. Logda `ag hatasi (...) ... yeniden denenecek` satırı olarak görünür. Yetki, kota ya da geçersiz istek gibi 4xx hataları yeniden denenmez.
+
 ## İndirme ve doğrulama
 
 ### Dosyaları indirme
