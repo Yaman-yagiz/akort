@@ -464,10 +464,9 @@ def asr_metrics(
     # uretilmez ve nedeni ayrica soylenir.
     undefined = [key for key, value in values.items() if value is None]
     if undefined:
-        result["undefined_metrics"] = {
-            key: "Referans metin bos; hata orani tanimsiz (0 = kusursuz DEGIL)."
-            for key in undefined
-        }
+        result["undefined_metrics"] = dict.fromkeys(
+            undefined, "Referans metin bos; hata orani tanimsiz (0 = kusursuz DEGIL)."
+        )
     if audio_seconds and processing_seconds:
         result["rtf"] = round(processing_seconds / audio_seconds, 6)
     return result

@@ -58,7 +58,7 @@ def test_an_existing_field_is_accepted(option: str, field: str) -> None:
 
 
 def test_no_field_at_all_still_works() -> None:
-    assignments, summary = assign_splits(ROWS, _config())
+    _assignments, summary = assign_splits(ROWS, _config())
     assert summary["total"] == len(ROWS)
 
 

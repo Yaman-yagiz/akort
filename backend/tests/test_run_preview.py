@@ -25,9 +25,9 @@ def test_real_runner_uses_the_same_payload_builder() -> None:
     from app.workers import runner
 
     source = inspect.getsource(runner._prepare_workspace)
-    assert (
-        "build_container_payload(" in source
-    ), "Runner ortak payload ureticisini kullanmiyor; onizleme gercekten sapabilir."
+    assert "build_container_payload(" in source, (
+        "Runner ortak payload ureticisini kullanmiyor; onizleme gercekten sapabilir."
+    )
 
 
 def test_payload_shape_is_the_container_contract() -> None:

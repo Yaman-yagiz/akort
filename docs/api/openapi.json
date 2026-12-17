@@ -19,6 +19,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "type": "object",
                   "title": "Response Health Health Get"
                 }
@@ -41,6 +42,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "type": "object",
                   "title": "Response Readiness Health Ready Get"
                 }
@@ -102,6 +104,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Post Event Internal Runs  Run Id  Events Post"
                 }
               }
@@ -172,6 +175,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Post Events Internal Runs  Run Id  Events Batch Post"
                 }
               }
@@ -233,6 +237,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Control Internal Runs  Run Id  Control Get"
                 }
               }
@@ -1010,6 +1015,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "type": "object",
                   "title": "Response Oidc Config Api V1 Auth Oidc Config Get"
                 }
@@ -2329,7 +2335,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response List Members Api V1 Projects  Project Id  Members Get"
                 }
@@ -2399,6 +2406,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Add Member Api V1 Projects  Project Id  Members Post"
                 }
               }
@@ -2479,6 +2487,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Update Member Role Api V1 Projects  Project Id  Members  Member Id  Patch"
                 }
               }
@@ -2559,6 +2568,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Remove Member Api V1 Projects  Project Id  Members  Member Id  Remove Post"
                 }
               }
@@ -2619,6 +2629,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Project Quota Api V1 Projects  Project Id  Quota Get"
                 }
               }
@@ -3560,6 +3571,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Diff Versions Api V1 Dataset Versions  Version Id  Diff Get"
                 }
               }
@@ -4231,6 +4243,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Download Url Api V1 Dataset Versions  Version Id  Files  File Id  Download Url Get"
                 }
               }
@@ -4471,6 +4484,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Get Datasheet Api V1 Datasets  Dataset Id  Datasheet Get"
                 }
               }
@@ -4539,6 +4553,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Update Datasheet Api V1 Datasets  Dataset Id  Datasheet Put"
                 }
               }
@@ -4590,7 +4605,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response List Dataset Formats Api V1 Dataset Formats Get"
                 }
@@ -4652,6 +4668,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Detect Dataset Format Api V1 Dataset Formats Detect Post"
                 }
               }
@@ -5573,6 +5590,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Vram Profile Api V1 Base Models  Base Model Id  Vram Profile Get"
                 }
               }
@@ -6121,7 +6139,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response Cloud Options Api V1 Hardware Cloud Options Get"
                 }
@@ -6357,6 +6376,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Run Preview Api V1 Training Run Preview Post"
                 }
               }
@@ -6417,6 +6437,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Tokenization Preview Api V1 Training Tokenization Preview Post"
                 }
               }
@@ -6908,7 +6929,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response Init From Candidates Api V1 Training Init From Candidates Get"
                 }
@@ -7615,6 +7637,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Compare Runs Api V1 Runs Compare Get"
                 }
               }
@@ -7735,6 +7758,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Run Report Api V1 Runs  Run Id  Report Get"
                 }
               }
@@ -7796,6 +7820,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Run Evidence Api V1 Runs  Run Id  Evidence Get"
                 }
               }
@@ -8491,6 +8516,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Repro Url Api V1 Runs  Run Id  Repro Url Get"
                 }
               }
@@ -8542,6 +8568,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Queue State Api V1 Queue Get"
                 }
               }
@@ -9470,6 +9497,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Get Card Api V1 Model Versions  Version Id  Card Get"
                 }
               }
@@ -9538,6 +9566,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Update Card Api V1 Model Versions  Version Id  Card Put"
                 }
               }
@@ -9677,6 +9706,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Download Url Api V1 Model Versions  Version Id  Download Url Get"
                 }
               }
@@ -9806,6 +9836,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Get Declarations Api V1 Model Versions  Version Id  Declarations Get"
                 }
               }
@@ -9874,6 +9905,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Update Declarations Api V1 Model Versions  Version Id  Declarations Put"
                 }
               }
@@ -9935,6 +9967,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Get Dossier Api V1 Model Versions  Version Id  Dossier Get"
                 }
               }
@@ -10055,6 +10088,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Export Dossier Api V1 Model Versions  Version Id  Dossier Export Get"
                 }
               }
@@ -10107,7 +10141,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response List Targets Api V1 Exports Targets Get"
                 }
@@ -10170,6 +10205,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Publish Readiness Api V1 Exports Publish Readiness  Version Id  Get"
                 }
               }
@@ -10557,6 +10593,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Export Download Url Api V1 Exports  Export Id  Download Url Get"
                 }
               }
@@ -11704,6 +11741,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Compute Judge Agreement Api V1 Labeling Projects  Label Project Id  Judge Agreement Post"
                 }
               }
@@ -12160,7 +12198,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response Export Label Studio Api V1 Labeling Projects  Label Project Id  Export Label Studio Get"
                 }
@@ -12232,6 +12271,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Import Label Studio Api V1 Labeling Projects  Label Project Id  Import Label Studio Post"
                 }
               }
@@ -12409,6 +12449,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Task Audio Url Api V1 Labeling Tasks  Task Id  Audio Url Get"
                 }
               }
@@ -12460,6 +12501,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Devices Api V1 Infrastructure Devices Get"
                 }
               }
@@ -12510,6 +12552,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Overview Api V1 Infrastructure Get"
                 }
               }
@@ -12657,7 +12700,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response Telemetry Api V1 Infrastructure Telemetry Get"
                 }
@@ -12723,7 +12767,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response Orphans Api V1 Infrastructure Orphans Get"
                 }
@@ -12776,6 +12821,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Unregistered Checkpoints Api V1 Infrastructure Storage Unregistered Checkpoints Get"
                 }
               }
@@ -12837,6 +12883,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Purge Unregistered Checkpoints Api V1 Infrastructure Storage Unregistered Checkpoints Purge Post"
                 }
               }
@@ -12905,6 +12952,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Pulse Api V1 Dashboard Pulse Get"
                 }
               }
@@ -12972,6 +13020,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Dashboard Api V1 Dashboard Get"
                 }
               }
@@ -13375,6 +13424,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response List Facets Api V1 Audit Logs Facets Get"
                 }
               }
@@ -14875,6 +14925,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Compare Api V1 Rag Evaluations Compare Post"
                 }
               }
@@ -15730,6 +15781,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Models Api V1 Inference Sessions  Session Id  V1 Models Get"
                 }
               }
@@ -16442,6 +16494,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response List Scopes Api V1 Api Tokens Scopes Get"
                 }
               }
@@ -16504,7 +16557,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response List Tokens Api V1 Api Tokens Get"
                 }
@@ -16565,6 +16619,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Create Token Api V1 Api Tokens Post"
                 }
               }
@@ -16635,6 +16690,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Revoke Token Api V1 Api Tokens  Token Id  Revoke Post"
                 }
               }
@@ -16695,6 +16751,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Create Request Api V1 Approval Requests Post"
                 }
               }
@@ -16788,7 +16845,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response List Requests Api V1 Approval Requests Get"
                 }
@@ -16860,6 +16918,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Approve Request Api V1 Approval Requests  Request Id  Approve Post"
                 }
               }
@@ -16930,6 +16989,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Reject Request Api V1 Approval Requests  Request Id  Reject Post"
                 }
               }
@@ -16990,6 +17050,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Cancel Request Api V1 Approval Requests  Request Id  Cancel Post"
                 }
               }
@@ -17040,6 +17101,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response List Events Api V1 Webhooks Events Get"
                 }
               }
@@ -17108,7 +17170,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response List Webhooks Api V1 Webhooks Get"
                 }
@@ -17168,6 +17231,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Create Webhook Api V1 Webhooks Post"
                 }
               }
@@ -17238,6 +17302,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Update Webhook Api V1 Webhooks  Webhook Id  Patch"
                 }
               }
@@ -17308,6 +17373,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Delete Webhook Api V1 Webhooks  Webhook Id  Delete Post"
                 }
               }
@@ -17369,6 +17435,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Test Webhook Api V1 Webhooks  Webhook Id  Test Post"
                 }
               }
@@ -17442,7 +17509,8 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "type": "object",
+                    "additionalProperties": true
                   },
                   "title": "Response List Deliveries Api V1 Webhooks  Webhook Id  Deliveries Get"
                 }
@@ -17514,6 +17582,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Redeliver Api V1 Webhooks  Webhook Id  Deliveries  Delivery Id  Redeliver Post"
                 }
               }
@@ -17539,6 +17608,7 @@
         "properties": {
           "alerts": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -17554,6 +17624,7 @@
       "AnnotationCreate": {
         "properties": {
           "value": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Value"
           },
@@ -17607,6 +17678,7 @@
             "title": "Annotator Id"
           },
           "value_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Value Json"
           },
@@ -17666,6 +17738,7 @@
             "title": "Override Reason"
           },
           "config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config"
           }
@@ -17954,10 +18027,12 @@
             "title": "License Url"
           },
           "tokenizer_info_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Tokenizer Info Json"
           },
           "vram_profile_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Vram Profile Json"
           },
@@ -18204,10 +18279,12 @@
             "title": "Session Id"
           },
           "session_snapshot_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Session Snapshot Json"
           },
           "config_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config Json"
           },
@@ -18216,6 +18293,7 @@
             "title": "Status"
           },
           "results_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Results Json"
           },
@@ -18303,6 +18381,7 @@
             "title": "Severity"
           },
           "detail": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Detail"
           }
@@ -18590,6 +18669,7 @@
           },
           "quantization_matrix": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -18598,6 +18678,7 @@
           "recommended_config": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -19209,6 +19290,7 @@
             "title": "Status"
           },
           "detail": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Detail"
           }
@@ -19720,6 +19802,7 @@
             "title": "Source Ref"
           },
           "source_meta_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Source Meta Json"
           },
@@ -19973,6 +20056,7 @@
             "title": "Source Ref"
           },
           "source_meta_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Source Meta Json"
           },
@@ -20127,6 +20211,7 @@
             "title": "Source Ref"
           },
           "source_meta_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Source Meta Json"
           },
@@ -20233,6 +20318,7 @@
             "title": "Split"
           },
           "data": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Data"
           },
@@ -20441,10 +20527,12 @@
             "title": "Created At"
           },
           "stats_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Stats Json"
           },
           "split_config_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Split Config Json"
           },
@@ -20454,6 +20542,7 @@
             "title": "Validation Errors Json"
           },
           "lineage_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Lineage Json"
           },
@@ -20919,6 +21008,7 @@
             "title": "Inference Session Id"
           },
           "generation_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Generation Json"
           },
@@ -20927,6 +21017,7 @@
             "title": "Status"
           },
           "results_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Results Json"
           },
@@ -21113,6 +21204,7 @@
             "title": "Inference Session Id"
           },
           "generation_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Generation Json"
           },
@@ -21121,6 +21213,7 @@
             "title": "Status"
           },
           "results_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Results Json"
           },
@@ -21285,6 +21378,7 @@
             "default": "majority"
           },
           "config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config",
             "description": "Desteklenmiyor: bos olmali. Olcum ayarlari setin metric_config alanindadir; dolu gonderilirse 422 run_config_not_supported doner."
@@ -21350,6 +21444,7 @@
             "title": "Inference Session Id"
           },
           "target_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Target Json"
           },
@@ -21438,6 +21533,7 @@
           "headline_metric": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -21447,14 +21543,17 @@
             "title": "Headline Metric"
           },
           "results_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Results Json"
           },
           "baseline_comparison_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Baseline Comparison Json"
           },
           "error_analysis_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Error Analysis Json"
           },
@@ -21553,6 +21652,7 @@
             "title": "Inference Session Id"
           },
           "target_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Target Json"
           },
@@ -21641,6 +21741,7 @@
           "headline_metric": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -21678,6 +21779,7 @@
         "properties": {
           "events": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -21748,6 +21850,7 @@
             "$ref": "#/components/schemas/ExportTarget"
           },
           "config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config"
           }
@@ -21939,10 +22042,12 @@
             "title": "Output Artifact Ids"
           },
           "tool_versions_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Tool Versions Json"
           },
           "quality_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Quality Json"
           },
@@ -21989,6 +22094,7 @@
             "title": "Created At"
           },
           "config_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config Json"
           },
@@ -22148,10 +22254,12 @@
             "title": "Output Artifact Ids"
           },
           "tool_versions_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Tool Versions Json"
           },
           "quality_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Quality Json"
           },
@@ -22335,10 +22443,12 @@
             "title": "Output Artifact Ids"
           },
           "tool_versions_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Tool Versions Json"
           },
           "quality_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Quality Json"
           },
@@ -22550,6 +22660,7 @@
             "description": "Ozetin ASCII Turkce hali; ceviri yoksa gosterilir."
           },
           "detail": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Detail",
             "description": "Cumlenin sayilari ve `variant`."
@@ -23237,15 +23348,18 @@
             "title": "Machine"
           },
           "cpu": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Cpu"
           },
           "memory": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Memory"
           },
           "disks": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -23253,6 +23367,7 @@
           },
           "gpus": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -23261,6 +23376,7 @@
           "suggested_profile": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -23446,6 +23562,7 @@
             "title": "Supported Quantizations"
           },
           "hub": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Hub"
           },
@@ -23609,6 +23726,7 @@
             "title": "Container Log"
           },
           "embedding_info": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Embedding Info"
           },
@@ -24034,6 +24152,7 @@
             "title": "Template Key"
           },
           "config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config"
           },
@@ -24383,6 +24502,7 @@
           "primary_metric": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -24392,10 +24512,12 @@
             "title": "Primary Metric"
           },
           "config_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config Json"
           },
           "vram_estimate_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Vram Estimate Json"
           },
@@ -24489,6 +24611,7 @@
             "title": "Type"
           },
           "payload_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Payload Json"
           }
@@ -24709,6 +24832,7 @@
           "primary_metric": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -24833,6 +24957,7 @@
             "title": "Source Dataset Version Id"
           },
           "label_schema": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Label Schema"
           },
@@ -24850,6 +24975,7 @@
           },
           "golden_examples": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -24904,6 +25030,7 @@
             "title": "Source Dataset Version Id"
           },
           "label_schema_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Label Schema Json"
           },
@@ -24952,6 +25079,7 @@
             "title": "Created At"
           },
           "progress": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Progress"
           }
@@ -25005,6 +25133,7 @@
             "title": "Source Dataset Version Id"
           },
           "label_schema_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Label Schema Json"
           },
@@ -25069,6 +25198,7 @@
         "properties": {
           "tasks": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -25108,6 +25238,7 @@
             "title": "Order Index"
           },
           "payload_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Payload Json"
           },
@@ -25448,6 +25579,7 @@
           "gguf": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -25817,29 +25949,35 @@
             "title": "Currency"
           },
           "assumptions": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Assumptions"
           },
           "measured": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Measured"
           },
           "demand": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Demand"
           },
           "own": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Own"
           },
           "cloud": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
             "title": "Cloud"
           },
           "throughput_source": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Throughput Source"
           }
@@ -26386,6 +26524,7 @@
           "recommended_config": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -26636,12 +26775,14 @@
             "title": "Status"
           },
           "metrics_snapshot_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Metrics Snapshot Json"
           },
           "primary_metric": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -26794,12 +26935,14 @@
             "title": "Status"
           },
           "metrics_snapshot_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Metrics Snapshot Json"
           },
           "primary_metric": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -27238,6 +27381,7 @@
         "properties": {
           "items": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -27361,6 +27505,7 @@
             "title": "Min Delta"
           },
           "counts": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Counts"
           },
@@ -27422,12 +27567,14 @@
             "title": "Field"
           },
           "detail": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Detail"
           },
           "fix": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -27458,6 +27605,7 @@
             "title": "Template Key"
           },
           "config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config"
           },
@@ -27529,10 +27677,12 @@
             "title": "Can Queue"
           },
           "vram": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Vram"
           },
           "disk": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Disk"
           },
@@ -27544,6 +27694,7 @@
             "title": "Issues"
           },
           "resolved_config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Resolved Config"
           },
@@ -27566,6 +27717,7 @@
           "duration_estimate": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -27575,10 +27727,12 @@
             "title": "Duration Estimate"
           },
           "hardware": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Hardware"
           },
           "training_backend": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Training Backend"
           }
@@ -27685,6 +27839,7 @@
             "title": "Session Id"
           },
           "session_snapshot_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Session Snapshot Json"
           },
@@ -27698,12 +27853,14 @@
           },
           "results_json": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
             "title": "Results Json"
           },
           "summary_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Summary Json"
           },
@@ -27796,6 +27953,7 @@
             "title": "Message"
           },
           "detail": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Detail"
           }
@@ -28200,6 +28358,7 @@
           },
           "reason_parts": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -28218,14 +28377,17 @@
             "title": "Gold Suite Id"
           },
           "candidate_metrics": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Candidate Metrics"
           },
           "incumbent_metrics": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Incumbent Metrics"
           },
           "comparison": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Comparison"
           },
@@ -28235,6 +28397,7 @@
             "default": false
           },
           "dossier": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Dossier"
           }
@@ -28395,6 +28558,7 @@
             "$ref": "#/components/schemas/QuerySetOut"
           },
           "stats": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Stats"
           }
@@ -28588,6 +28752,7 @@
             "additionalProperties": {
               "anyOf": [
                 {
+                  "additionalProperties": true,
                   "type": "object"
                 },
                 {
@@ -29095,6 +29260,7 @@
           },
           "rows": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -29465,6 +29631,7 @@
             "title": "Eta Seconds"
           },
           "throughput_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Throughput Json"
           },
@@ -29524,16 +29691,19 @@
             "title": "Duration Seconds"
           },
           "final_metrics_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Final Metrics Json"
           },
           "resource_usage": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Resource Usage"
           },
           "primary_metric": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {
@@ -29620,6 +29790,7 @@
             "title": "Name"
           },
           "params": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Params"
           }
@@ -29647,6 +29818,7 @@
             "title": "Name"
           },
           "params_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Params Json"
           },
@@ -30042,6 +30214,7 @@
             "title": "Model Version Id"
           },
           "source_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Source Json"
           },
@@ -30054,6 +30227,7 @@
             "title": "Provider Kind"
           },
           "config_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config Json"
           },
@@ -30425,6 +30599,7 @@
             "title": "Dataset Version Id"
           },
           "metric_config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Metric Config"
           },
@@ -30507,6 +30682,7 @@
             "title": "Dataset Version Id"
           },
           "metric_config_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Metric Config Json"
           },
@@ -30624,10 +30800,12 @@
             "title": "Template Key"
           },
           "base_config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Base Config"
           },
           "search_space": {
+            "additionalProperties": true,
             "type": "object",
             "minProperties": 1,
             "title": "Search Space"
@@ -30790,10 +30968,12 @@
             "title": "Metric Key"
           },
           "search_space_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Search Space Json"
           },
           "base_config_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Base Config Json"
           },
@@ -30820,6 +31000,7 @@
             "title": "Created At"
           },
           "summary": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Summary"
           }
@@ -30873,10 +31054,12 @@
             "title": "Metric Key"
           },
           "search_space_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Search Space Json"
           },
           "base_config_json": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Base Config Json"
           },
@@ -30938,6 +31121,7 @@
           },
           "common_issues": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -31010,10 +31194,12 @@
             "title": "Template Key"
           },
           "base_config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Base Config"
           },
           "search_space": {
+            "additionalProperties": true,
             "type": "object",
             "minProperties": 1,
             "title": "Search Space"
@@ -31121,6 +31307,7 @@
       "SweepTrialPlan": {
         "properties": {
           "overrides": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Overrides"
           },
@@ -31130,6 +31317,7 @@
           },
           "issues": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -31271,10 +31459,12 @@
             "title": "Tags"
           },
           "config_schema": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config Schema"
           },
           "hardware_defaults": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Hardware Defaults"
           }
@@ -31370,6 +31560,7 @@
             "title": "Template Key"
           },
           "config": {
+            "additionalProperties": true,
             "type": "object",
             "title": "Config"
           },
@@ -31441,6 +31632,7 @@
           },
           "suggestions": {
             "items": {
+              "additionalProperties": true,
               "type": "object"
             },
             "type": "array",
@@ -31449,6 +31641,7 @@
           "recommended_config": {
             "anyOf": [
               {
+                "additionalProperties": true,
                 "type": "object"
               },
               {

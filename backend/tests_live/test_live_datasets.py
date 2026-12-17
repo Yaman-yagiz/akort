@@ -731,7 +731,7 @@ def test_missing_required_fields_reported_with_line(
     """Gecerli satirlarin arasina tek bozuk satir: versiyon invalid, satir no dogru."""
     rng = random.Random(21)
     good = [synthetic_row(fmt, i, rng) for i in range(6)]
-    rows = good[:3] + [bad_row] + good[3:]
+    rows = [*good[:3], bad_row, *good[3:]]
     dataset = make_dataset(researcher, project["id"], fmt)
     version_id = dataset["latest_version"]["id"]
     upload_ok(researcher, version_id, jsonl(rows))
@@ -878,9 +878,9 @@ def test_reupload_same_filename_after_invalid(researcher: Api, project: dict[str
     version = researcher.ok(researcher.post(f"/v1/dataset-versions/{version_id}/revalidate"))
     version = wait_version(researcher, version_id)
     assert version["status"] == "ready"
-    assert (
-        version["row_count"] == 10
-    ), f"{version['row_count']} satir; dosya sayisi {len(version['files'])}"
+    assert version["row_count"] == 10, (
+        f"{version['row_count']} satir; dosya sayisi {len(version['files'])}"
+    )
 
 
 def test_reserved_manifest_filename(researcher: Api, project: dict[str, Any]) -> None:

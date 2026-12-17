@@ -79,7 +79,7 @@ def _cmd_export_openapi(output: str, check: bool) -> int:
             log.info("cli.openapi_in_sync", path=str(path))
             return 0
         print(
-            f"The OpenAPI snapshot is out of date: {path}\n" "To fix it: make openapi",
+            f"The OpenAPI snapshot is out of date: {path}\nTo fix it: make openapi",
             file=sys.stderr,
         )
         return 1

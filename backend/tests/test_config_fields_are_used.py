@@ -157,12 +157,12 @@ def test_generation_samples_are_implemented_where_they_are_promised() -> None:
         assert not missing, f"{key}: ornekleme ilan ediliyor ama alan(lar) yok: {missing}"
 
         script = (_training_root() / directory / "train.py").read_text(encoding="utf-8")
-        assert (
-            "build_sampler" in script
-        ), f"{key}: ornekleme ilan ediliyor ama betik ornekleyici kurmuyor"
-        assert (
-            "sample_every_n_steps" in script
-        ), f"{key}: ornekleyici kuruluyor ama hicbir adimda cagrilmiyor"
+        assert "build_sampler" in script, (
+            f"{key}: ornekleme ilan ediliyor ama betik ornekleyici kurmuyor"
+        )
+        assert "sample_every_n_steps" in script, (
+            f"{key}: ornekleyici kuruluyor ama hicbir adimda cagrilmiyor"
+        )
 
 
 def test_the_sampler_lives_in_one_place() -> None:

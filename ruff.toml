@@ -24,9 +24,10 @@ ignore = ["B008", "RUF012", "N818", "RUF001", "RUF002", "RUF003", "S101", "S104"
 # sozlesmedeki exit code'a cevrilmek ZORUNDADIR (Bolum 6.1). Bu yuzden
 # genis except bloklari bilincli bir tasarim kararidir.
 "training/**" = ["BLE001", "S110", "S112", "S603", "S607", "T201", "TID251"]
-"backend/tests/**" = ["E501", "S105", "S106", "BLE001", "S603", "TID251"]
-"backend/tests_live/**" = ["TID251"]
-"scripts/**" = ["T201", "S603", "S607", "S310", "TID251"]
+# ASYNC240: testler ve betikler kucuk dosyalari async fonksiyonda dogrudan okur/yazar.
+"backend/tests/**" = ["E501", "S105", "S106", "BLE001", "S603", "TID251", "ASYNC240"]
+"backend/tests_live/**" = ["TID251", "ASYNC240"]
+"scripts/**" = ["T201", "S603", "S607", "S310", "TID251", "ASYNC240"]
 "backend/app/**" = ["BLE001"]
 
 [format]

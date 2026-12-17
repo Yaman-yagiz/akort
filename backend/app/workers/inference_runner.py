@@ -86,7 +86,7 @@ def _with_output(message: str, tail: str) -> str:
     return f"{message}{OUTPUT_MARKER}{tail[-6000:]}" if tail else message
 
 
-async def _workload(provider: ComputeProvider, handle: str | None) -> Workload | None | bool:
+async def _workload(provider: ComputeProvider, handle: str | None) -> Workload | bool | None:
     """Motorun is kaydi; yoksa None. Saglayiciya ulasilamiyorsa True (karar verilmez)."""
     if not handle:
         return None

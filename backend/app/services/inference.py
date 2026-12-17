@@ -1394,8 +1394,7 @@ def _trtllm_command(source: dict[str, Any], config: SessionConfig) -> str:
         kv_cache_max_tokens=(source.get("engine_decision") or {}).get("kv_cache_max_tokens"),
     )
     lines = [
-        "# TensorRT-LLM (PyTorch arka ucu). LLM API ayarlarini extra-llm-api.yaml dosyasina "
-        "yazin:",
+        "# TensorRT-LLM (PyTorch arka ucu). LLM API ayarlarini extra-llm-api.yaml dosyasina yazin:",
         f"#   {json.dumps(options, separators=(',', ':'))}",
     ]
     model = str(source.get("base_model_ref") or "<model>")

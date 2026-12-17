@@ -164,9 +164,9 @@ def test_every_prediction_loop_stops_when_the_platform_cancels() -> None:
             and getattr(first.value.func, "id", None) == "stop_if_cancelled"
         ), f"{name}: her ornekten once iptal denetlenmeli"
     judge = ast.get_source_segment(EVALUATOR.read_text(encoding="utf-8"), functions["run_judge"])
-    assert (
-        judge is not None and judge.count("_complete_all(") == 3
-    ), "puan, referans sondasi ve pozisyon takasi ayni iptal denetimli donguden gecmeli"
+    assert judge is not None and judge.count("_complete_all(") == 3, (
+        "puan, referans sondasi ve pozisyon takasi ayni iptal denetimli donguden gecmeli"
+    )
 
 
 def test_a_cancelled_evaluation_exits_with_the_cancel_code() -> None:

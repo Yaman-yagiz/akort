@@ -86,8 +86,7 @@ def test_both_providers_honour_the_flag() -> None:
         for key in ("PLATFORM_API_URL", "PLATFORM_JOB_TOKEN"):
             assert key in env, f"{module.__name__}: {key} yok"
             assert "spec.reports_events" in env[key], (
-                f"{module.__name__}: {key} bayragi okumuyor - olay bildirmeyen "
-                "kosu yine 404 uretir"
+                f"{module.__name__}: {key} bayragi okumuyor - olay bildirmeyen kosu yine 404 uretir"
             )
 
 

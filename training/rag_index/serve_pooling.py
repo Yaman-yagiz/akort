@@ -184,7 +184,7 @@ def make_handler(engine: PoolingEngine) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             if self.path == "/health":
                 self._json(200, {"status": "ok", "mode": engine.mode})
             elif self.path == "/v1/models":
@@ -198,7 +198,7 @@ def make_handler(engine: PoolingEngine) -> type[BaseHTTPRequestHandler]:
             else:
                 self._json(404, {"error": {"message": "bulunamadi"}})
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}")

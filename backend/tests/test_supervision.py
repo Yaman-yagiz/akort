@@ -388,7 +388,7 @@ def test_every_interruption_sentence_is_translated(reason: str, training: bool) 
     text = interrupted_message(reason, training=training, timeout_seconds=6 * 3600)
     found = failure_text.recognize(text)
     assert found is not None, text
-    code, _sentence, detail, rest = found
+    _code, _sentence, detail, rest = found
     assert not rest
     if reason == "timeout":
         assert detail == {"hours": 6}

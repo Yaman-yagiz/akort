@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -203,6 +203,7 @@ async def purge_expired(*, now: datetime | None = None) -> dict[str, Any]:
     from datetime import timedelta
 
     from sqlalchemy import delete
+    from sqlalchemy.engine import CursorResult
 
     from app.core.config import settings
     from app.db.session import session_scope
@@ -212,7 +213,11 @@ async def purge_expired(*, now: datetime | None = None) -> dict[str, Any]:
         return {"deleted": 0, "retention_days": 0}
     cutoff = (now or utcnow()) - timedelta(days=days)
     async with session_scope() as session:
-        result = await session.execute(delete(AuditLog).where(AuditLog.ts < cutoff))
+        # DELETE bir CursorResult dondurur; satir sayisi (rowcount) yalnizca orada tanimli.
+        result = cast(
+            "CursorResult[Any]",
+            await session.execute(delete(AuditLog).where(AuditLog.ts < cutoff)),
+        )
         deleted = int(result.rowcount or 0)
         if deleted:
             await record_audit(

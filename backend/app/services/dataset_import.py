@@ -81,8 +81,7 @@ UNSUPPORTED_IMPORT_REASONS: dict[DatasetFormat, str] = {
         "Once 'instruction' olarak alip donusturun."
     ),
     DatasetFormat.TOKEN_CLASSIFICATION: (
-        "Token ve etiket dizileri hizali olmak zorunda; duz kolon "
-        "eslemesi bu hizalamayi koruyamaz."
+        "Token ve etiket dizileri hizali olmak zorunda; duz kolon eslemesi bu hizalamayi koruyamaz."
     ),
     DatasetFormat.ASR_MANIFEST: "Ses dosyalari gerekir; uzak import yalnizca metin satiri alir.",
     DatasetFormat.AUDIO_CLASSIFICATION: (

@@ -71,7 +71,7 @@ def make_handler(engine: Engine) -> type[BaseHTTPRequestHandler]:
         def _error(self, status: int, message: str) -> None:
             self._json(status, _error_body(status, message))
 
-        def do_GET(self) -> None:  # noqa: N802 - http.server adi
+        def do_GET(self) -> None:
             if self.path == "/health":
                 self._json(200, {"status": "ok"})
             elif self.path == "/v1/models":
@@ -92,7 +92,7 @@ def make_handler(engine: Engine) -> type[BaseHTTPRequestHandler]:
             else:
                 self._error(404, "Bulunamadi.")
 
-        def do_POST(self) -> None:  # noqa: N802 - http.server adi
+        def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")

@@ -284,7 +284,7 @@ async def test_enabling_closes_the_other_sessions(
 ) -> None:
     email = await _user(client, admin_headers)
     other = await _login(client, email)
-    secret, _, enabled = await _enable(client, email)
+    _secret, _, enabled = await _enable(client, email)
     # MFA'siz acilmis diger oturum kapanir; bu oturum yeni belirtecle surer.
     stale = await client.get("/api/v1/auth/me", headers=_bearer(other))
     assert stale.status_code == 401

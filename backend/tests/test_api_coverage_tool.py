@@ -66,10 +66,10 @@ async def test_the_recorder_keeps_the_route_template_and_the_status() -> None:
             assert (await client.get("/api/v1/runs/b/logs")).status_code == 200
             assert (await client.delete("/api/v1/runs/a")).status_code == 409
 
-        assert api_hits.HITS == {
+        assert {
             ("GET", "/api/v1/runs/{run_id}/logs"): {200},
             ("DELETE", "/api/v1/runs/{run_id}"): {409},
-        }
+        } == api_hits.HITS
     finally:
         api_hits.HITS.clear()
         api_hits.HITS.update(saved)

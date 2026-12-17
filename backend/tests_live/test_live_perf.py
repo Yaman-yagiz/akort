@@ -595,9 +595,9 @@ def login_flood() -> dict[str, Any]:
 
 
 def test_concurrent_logins_do_not_stall_event_loop(login_flood: dict[str, Any]) -> None:
-    assert (
-        login_flood["health_max_ms"] < EVENT_LOOP_STALL_MS
-    ), f"/health en kotu {login_flood['health_max_ms']:.0f} ms"
+    assert login_flood["health_max_ms"] < EVENT_LOOP_STALL_MS, (
+        f"/health en kotu {login_flood['health_max_ms']:.0f} ms"
+    )
 
 
 def test_login_brute_force_is_rate_limited(login_flood: dict[str, Any]) -> None:

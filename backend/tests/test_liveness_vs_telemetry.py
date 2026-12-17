@@ -59,9 +59,9 @@ def test_the_heartbeat_does_not_depend_on_gpu_telemetry() -> None:
         call = stmt.value.value
         return isinstance(call, ast.Call) and getattr(call.func, "id", "") == "_touch_heartbeat"
 
-    assert any(
-        is_heartbeat_call(stmt) for stmt in loop.body
-    ), "kalp atisi dongunun DOGRUDAN govdesinde degil; telemetriye bagli kalmis"
+    assert any(is_heartbeat_call(stmt) for stmt in loop.body), (
+        "kalp atisi dongunun DOGRUDAN govdesinde degil; telemetriye bagli kalmis"
+    )
 
 
 def test_preparation_also_beats() -> None:

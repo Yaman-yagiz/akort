@@ -124,7 +124,7 @@ def _range_values(field: str, spec: dict[str, Any]) -> list[Any]:
     # Tam sayi sinirlari verildiyse tam sayi uretilir; aksi halde
     # `lora_r: 8.0` gibi degerler sablon dogrulamasina takilir.
     if isinstance(spec["min"], int) and isinstance(spec["max"], int):
-        values = sorted({int(round(v)) for v in values})
+        values = sorted({round(v) for v in values})
     return values
 
 

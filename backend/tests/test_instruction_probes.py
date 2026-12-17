@@ -94,7 +94,7 @@ def _scripted(state: list[dict[str, Any]]) -> type[BaseHTTPRequestHandler]:
         def log_message(self, *args: Any) -> None:
             return
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             state.append(body)
             user = body["messages"][-1]["content"]

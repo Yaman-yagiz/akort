@@ -175,7 +175,7 @@ async def _load(session: AsyncSession, run: TrainingRun) -> _Context:
                 .order_by(EvaluationRun.finished_at)
             )
         ).all()
-        context.evaluations = [(run, suite) for run, suite in rows]  # noqa: C416
+        context.evaluations = [(run, suite) for run, suite in rows]
 
     context.resource_usage = await _resource_usage(session, run)
     return context
@@ -389,7 +389,7 @@ def _result_section(context: _Context) -> list[str]:
                 interval = intervals.get(key)
                 if isinstance(interval, list) and len(interval) == 2:
                     half = (interval[1] - interval[0]) / 2
-                    shown = f"{value:.4f} ± {half:.4f} " f"({interval[0]:.3f} – {interval[1]:.3f})"
+                    shown = f"{value:.4f} ± {half:.4f} ({interval[0]:.3f} – {interval[1]:.3f})"
                 else:
                     shown = _fmt(float(value))
                 rows.append((f"`{key}`" + (" ⬅" if key == primary else ""), shown))

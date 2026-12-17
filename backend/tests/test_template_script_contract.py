@@ -149,9 +149,9 @@ def test_the_best_metric_is_validated_at_start(key: str) -> None:
 def test_every_resumable_template_really_resumes(key: str) -> None:
     tree = _tree(key)
     calls = list(_calls(tree))
-    assert any(
-        _call_name(call) == "prepare_resume" for call in calls
-    ), f"{key}: supports_resume=True ama betik common.resume.prepare_resume cagirmiyor"
+    assert any(_call_name(call) == "prepare_resume" for call in calls), (
+        f"{key}: supports_resume=True ama betik common.resume.prepare_resume cagirmiyor"
+    )
     train_calls = [
         call
         for call in calls

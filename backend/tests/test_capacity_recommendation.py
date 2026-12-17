@@ -112,9 +112,9 @@ def test_recommendation_fits_the_budget() -> None:
     for profile_key in ("rtx-4060-8gb", "dgx-spark-gb10-128gb"):
         profile = get_profile(profile_key)
         config = _recommend(profile_key, MISTRAL_7B)
-        assert (
-            config["estimated_vram_mb"] <= profile.usable_memory_mb
-        ), f"{profile_key}: {config['estimated_vram_mb']} > {profile.usable_memory_mb}"
+        assert config["estimated_vram_mb"] <= profile.usable_memory_mb, (
+            f"{profile_key}: {config['estimated_vram_mb']} > {profile.usable_memory_mb}"
+        )
 
 
 def test_gb10_profile_is_unified_memory_on_cuda() -> None:

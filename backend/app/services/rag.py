@@ -1009,8 +1009,7 @@ async def model_version_weights(
     )
     if checkpoint is None or checkpoint.deleted_at is not None:
         raise ValidationError(
-            "Model versiyonunun agirliklari yok: kaynak checkpoint'i kayitli degil "
-            "ya da silinmis.",
+            "Model versiyonunun agirliklari yok: kaynak checkpoint'i kayitli degil ya da silinmis.",
             code="model_version_weights_missing",
             detail={"model_version_id": str(version_id)},
         )

@@ -228,9 +228,9 @@ def test_the_curated_list_cannot_grant_support_the_library_lacks() -> None:
     for model_type in ARCHITECTURE_SUPPORT:
         if model_type in CONFIG_MAPPING_NAMES:
             continue
-        assert (
-            _code(model_type, {"model_type": model_type}) != "ok"
-        ), f"{model_type} kutuphanede yok ama destekleniyor gorunuyor"
+        assert _code(model_type, {"model_type": model_type}) != "ok", (
+            f"{model_type} kutuphanede yok ama destekleniyor gorunuyor"
+        )
 
 
 def test_support_follows_the_installed_library_not_a_hand_list() -> None:
@@ -298,7 +298,7 @@ def test_both_hub_calls_handle_gated_repos() -> None:
 
     source = inspect.getsource(hf_import.fetch_model_metadata)
     assert source.count("except GatedRepoError") == 2, (
-        "GatedRepoError hem `model_info` hem `hf_hub_download` cagrisinda " "yakalanmali"
+        "GatedRepoError hem `model_info` hem `hf_hub_download` cagrisinda yakalanmali"
     )
 
 

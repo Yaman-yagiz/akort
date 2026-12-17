@@ -7,6 +7,19 @@ All notable changes to Akort are listed here. The format follows
 To upgrade an install, pull the new version and run `./run.sh` again; see the
 [install guide](docs/install.md#upgrading).
 
+## [Unreleased]
+
+### Changed
+
+- Backend dependencies: Starlette 1.10, Uvicorn 0.56, Pydantic 2.14, SQLAlchemy 2.0.59,
+  Alembic 1.20, asyncpg 0.32, arq 0.28, pgvector 0.5, MLflow client 2.22 and other minor
+  and patch updates. Tooling: ruff 0.17 (the code is reformatted and checked with its newer
+  rules), mypy 1.20.
+- Frontend minor and patch updates, among them TanStack Query and Virtual, lucide-react,
+  Tailwind CSS and Vitest.
+- FastAPI stays on 0.136 and SQLAlchemy on 2.0 for now: FastAPI 0.137 includes routers
+  lazily and SQLAlchemy 2.1 changes its typing, so both get their own migration.
+
 ## [1.0.0] - 2026-12-17
 
 The first public release.
@@ -58,4 +71,5 @@ The first public release.
 - i18next 26.7.2 in the web interface.
 - The dependency audit in CI now covers every pinned training requirement.
 
+[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/Yaman-yagiz/akort/releases/tag/v1.0.0

@@ -125,8 +125,10 @@ def _cleanup(admin: Api, researcher: Api) -> Iterator[None]:
     for session_id in STATE.get("sessions", []):
         researcher.post(f"/v1/inference/sessions/{session_id}/stop")
         wait_until(
-            lambda sid=session_id: researcher.get(f"/v1/inference/sessions/{sid}").json()["status"]
-            in {"stopped", "failed"},
+            lambda sid=session_id: (
+                researcher.get(f"/v1/inference/sessions/{sid}").json()["status"]
+                in {"stopped", "failed"}
+            ),
             timeout=180,
             interval=3,
             what="oturum durmasi",

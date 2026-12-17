@@ -160,8 +160,8 @@ async def download_model_version(prefix: str, target: Path) -> int:
     """
     root = prefix.rstrip("/") + "/"
     objects = await storage.list_objects(settings.s3_bucket_artifacts, root)
-    target.mkdir(parents=True, exist_ok=True)
-    resolved_target = target.resolve()
+    await asyncio.to_thread(target.mkdir, parents=True, exist_ok=True)
+    resolved_target = await asyncio.to_thread(target.resolve)
     count = 0
     for item in objects:
         relative = item["key"][len(root) :]

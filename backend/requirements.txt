@@ -2,33 +2,38 @@
 # Kaynak: pyproject.toml [project].dependencies
 # Guvenlik: starlette 0.41 ve eski pyjwt/python-multipart/cryptography'de bilinen
 # aciklar vardi (pip-audit, 2026-10-08). starlette acikca sabitlenir.
+# 0.137 rotalari tembel ekliyor (_IncludedRouter): metrik etiketleri ve rota
+# denetimleri app.routes/scope["route"] uzerinden calisir; gecis ayrica yapilir.
 fastapi==0.136.3
-starlette==1.7.0
-uvicorn[standard]==0.32.1
-pydantic==2.10.4
-pydantic-settings==2.7.0
-sqlalchemy[asyncio]==2.0.36
-asyncpg==0.30.0
-alembic==1.14.0
-arq==0.26.3
-redis==5.2.1
-aioboto3==13.2.0
-boto3==1.35.36
+starlette==1.10.0
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+# 2.1 ayrica gecilecek: tip tanimlari degisti (mypy 24 hata) ve davranis degisiklikleri
+# var; Dependabot yalnizca 2.0 yamalarini onerir (.github/dependabot.yml).
+sqlalchemy[asyncio]==2.0.59
+asyncpg==0.32.0
+alembic==1.20.1
+arq==0.28.0
+redis==5.3.1
+aioboto3==13.4.0
+# aioboto3 13.4.0 -> aiobotocore 2.18.0 -> boto3>=1.36.0,<1.36.2: birlikte yukseltilir.
+boto3==1.36.1
 # Retrieval degerlendirmesi icin vektor kolonu (ADR-0012).
-pgvector==0.3.6
+pgvector==0.5.1
 # Sir sifreleme (Fernet): arayuzden girilen token'lar duz metin durmaz.
 cryptography==50.0.2
 argon2-cffi==23.1.0
 pyjwt==2.15.1
 structlog==24.4.0
-prometheus-client==0.21.1
-httpx==0.28.1
-python-multipart==0.0.32
-mlflow-skinny==2.19.0
+prometheus-client==0.26.0
+httpx==0.29.0
+python-multipart==0.0.34
+mlflow-skinny==2.22.5
 psutil==6.1.1
-docker==7.1.0
-datasketch==1.6.5
-email-validator==2.2.0
+docker==7.2.0
+datasketch==1.10.0
+email-validator==2.4.0
 numpy==1.26.4
 # Istege bagli izleme (OpenTelemetry, OTLP/HTTP). Surumler SDK ile eslesik.
 opentelemetry-api==1.46.1

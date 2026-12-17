@@ -216,7 +216,7 @@ async def compute(
         # tam sayi verir. Ayni kategori kumesine getirmek icin
         # yuvarlanir - aksi halde hicbir deger eslesmez ve kappa
         # yapay olarak sifira iner.
-        judge_scores.append(int(round(judge_value)))
+        judge_scores.append(round(judge_value))
         human_scores.append(int(human_value))
 
     scale = label_project.label_schema_json.get("scale") or [1, 5]

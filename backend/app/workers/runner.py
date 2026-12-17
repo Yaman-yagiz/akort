@@ -1786,8 +1786,7 @@ async def _record_post_processing_failure(
     """
     detail = "; ".join(f"{name}: {message}" for name, message in failures)
     note = (
-        "Egitim tamamlandi ancak son-islem adimlari basarisiz oldu. "
-        f"Etkilenen adim(lar): {detail}"
+        f"Egitim tamamlandi ancak son-islem adimlari basarisiz oldu. Etkilenen adim(lar): {detail}"
     )
     async with session_scope() as session:
         job = (

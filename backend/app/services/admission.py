@@ -243,7 +243,7 @@ async def snapshots(session: AsyncSession, *, exclude: uuid.UUID | None = None) 
                 total_mb=pool.total_mb,
                 budget_mb=budget_mb(pool.total_mb, unified_memory=pool.unified_memory),
                 held_mb=sum(r.memory_mb for r in held),
-                sessions_mb=int(round(fraction * pool.total_mb)),
+                sessions_mb=round(fraction * pool.total_mb),
                 unified_memory=pool.unified_memory,
                 held=[_row(r) for r in held],
                 waiting=[_row(r) for r in waiting],
@@ -655,7 +655,7 @@ async def assert_session_fits(
         return
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": ADVISORY_LOCK_KEY})
     budget = await snapshot(session, device_index=device_index)
-    requested = int(round(fraction * budget.total_mb))
+    requested = round(fraction * budget.total_mb)
     if requested > budget.free_mb:
         where = "" if device_index is None else f"GPU {budget.device_index} kartinda "
         raise ConflictError(

@@ -158,11 +158,11 @@ def estimate_llamacpp_session(
     runtime = LLAMACPP_RUNTIME_MB + logits
     needed = (weights + kv + runtime) * VLLM_ESTIMATE_MARGIN
     return VllmEstimate(
-        weights_mb=int(round(weights)),
-        kv_cache_mb=int(round(kv)),
-        runtime_mb=int(round(runtime)),
-        needed_mb=int(math.ceil(needed)),
-        total_mb=int(total_mb) if total_mb and total_mb > 0 else int(math.ceil(needed)),
+        weights_mb=round(weights),
+        kv_cache_mb=round(kv),
+        runtime_mb=round(runtime),
+        needed_mb=math.ceil(needed),
+        total_mb=int(total_mb) if total_mb and total_mb > 0 else math.ceil(needed),
         context_tokens=context,
     )
 
@@ -199,10 +199,10 @@ def estimate_vllm_session(
     runtime = VLLM_RUNTIME_MB + weights * VLLM_WEIGHT_OVERHEAD
     needed = (weights + kv + runtime) * VLLM_ESTIMATE_MARGIN
     return VllmEstimate(
-        weights_mb=int(round(weights)),
-        kv_cache_mb=int(round(kv)),
-        runtime_mb=int(round(runtime)),
-        needed_mb=int(math.ceil(needed)),
+        weights_mb=round(weights),
+        kv_cache_mb=round(kv),
+        runtime_mb=round(runtime),
+        needed_mb=math.ceil(needed),
         total_mb=int(total_mb),
         context_tokens=int(config.get("max_model_len") or 0),
     )
@@ -338,7 +338,7 @@ async def reserved_by_sessions_mb(
     count = int((await session.execute(counted)).scalar_one() or 0)
     for record in await _transformers_sessions(session, RESIDENT):
         reserved += estimate_session_mb(record.source_json or {}, record.config_json or {}) or 0
-    return int(round(reserved)), count
+    return round(reserved), count
 
 
 async def assert_host_capacity(

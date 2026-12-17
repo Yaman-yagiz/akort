@@ -202,7 +202,7 @@ def test_the_session_judge_scores_in_parallel_in_order_and_without_thinking() ->
         def log_message(self, *args: Any) -> None:
             return None
 
-        def do_POST(self) -> None:  # noqa: N802  http.server arayuzu
+        def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             with lock:
                 seen.append(body)

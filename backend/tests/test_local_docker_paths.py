@@ -342,7 +342,7 @@ async def test_an_old_daemon_cannot_silently_mount_the_whole_volume(
     spec = _spec(workspace)
     client = FakeDocker(images={spec.image_ref}, api_version="1.43")
     provider = _provider(monkeypatch, client)
-    with pytest.raises(RuntimeError, match="1.45"):
+    with pytest.raises(RuntimeError, match=r"1\.45"):
         await provider.launch(spec)
     assert client.created == []
 

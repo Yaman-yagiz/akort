@@ -556,9 +556,9 @@ async def test_verification_is_bound_to_the_gpu_it_was_measured_on(
 
     for model in body["items"]:
         assert model["is_verified_on_this_gpu"] is True
-        assert model[
-            "verified_gpu_model"
-        ], f"{model['key']}: dogrulanmis isaretli ama hangi GPU oldugu yazmiyor"
+        assert model["verified_gpu_model"], (
+            f"{model['key']}: dogrulanmis isaretli ama hangi GPU oldugu yazmiyor"
+        )
 
 
 async def test_imported_models_carry_no_verification_claim(

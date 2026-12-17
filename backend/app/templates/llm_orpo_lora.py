@@ -51,7 +51,7 @@ REMOVED_FIELDS = {
         "taban modeli kullanir. Referanssiz tercih egitimi icin ORPO'yu secin."
     ),
     "max_prompt_length": (
-        "TRL 1.x istem butcesi almaz: istem + yanit toplami max_seq_length'te " "sondan kesilir."
+        "TRL 1.x istem butcesi almaz: istem + yanit toplami max_seq_length'te sondan kesilir."
     ),
 }
 

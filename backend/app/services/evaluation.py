@@ -834,8 +834,9 @@ def score_judge(
                 intervals={
                     "judge_score": unc.bootstrap_ci(
                         scored,
-                        lambda sample: sum(float(p["judge_score"]) for p in sample)
-                        / max(1, len(sample)),
+                        lambda sample: (
+                            sum(float(p["judge_score"]) for p in sample) / max(1, len(sample))
+                        ),
                     )
                 },
             ),
@@ -1827,7 +1828,7 @@ UNSUPPORTED_EVAL_REASONS: dict[str, str] = {
     str(TaskType.IMAGE_CLASSIFICATION): "Goruntu kosturucusu degerlendirme hattinda yok.",
     str(TaskType.TABULAR_CLASSIFICATION): "Tablo kosturucusu degerlendirme hattinda yok.",
     str(TaskType.RERANKING): (
-        "Yeniden siralama kalitesi Retrieval sayfasindan olculur " "(sorgu kumesi + nDCG/MRR)."
+        "Yeniden siralama kalitesi Retrieval sayfasindan olculur (sorgu kumesi + nDCG/MRR)."
     ),
     str(TaskType.EMBEDDING): (
         "Gomme kalitesi Retrieval sayfasindan olculur. Buradaki puanlayicinin "

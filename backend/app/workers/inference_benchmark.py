@@ -44,12 +44,54 @@ NOT_READY = "Olcum baslarken oturum hazir degildi."
 NO_SUCCESS = "Hicbir istek basarili olmadi: "
 
 # Istem govdesi: alan sozlugu (ASCII). Token sayisini yanittaki `usage` verir.
-_WORDS = (
-    "oturum erisim yetki denetim kayit sunucu istemci politika parola anahtar sertifika "
-    "ag guvenlik duvari kural istisna olay alarm kullanici rol grup kaynak hedef baglanti "
-    "komut cikti dosya dizin surec servis port protokol oturum_acma oturum_kapatma "
-    "yonetici operator denetci izleme rapor ozet risk seviye oncelik kanit zaman damgasi"
-).split()
+_WORDS = [
+    "oturum",
+    "erisim",
+    "yetki",
+    "denetim",
+    "kayit",
+    "sunucu",
+    "istemci",
+    "politika",
+    "parola",
+    "anahtar",
+    "sertifika",
+    "ag",
+    "guvenlik",
+    "duvari",
+    "kural",
+    "istisna",
+    "olay",
+    "alarm",
+    "kullanici",
+    "rol",
+    "grup",
+    "kaynak",
+    "hedef",
+    "baglanti",
+    "komut",
+    "cikti",
+    "dosya",
+    "dizin",
+    "surec",
+    "servis",
+    "port",
+    "protokol",
+    "oturum_acma",
+    "oturum_kapatma",
+    "yonetici",
+    "operator",
+    "denetci",
+    "izleme",
+    "rapor",
+    "ozet",
+    "risk",
+    "seviye",
+    "oncelik",
+    "kanit",
+    "zaman",
+    "damgasi",
+]
 
 
 def prompt_text(index: int, input_tokens: int, *, shared_prefix: bool, salt: str) -> str:

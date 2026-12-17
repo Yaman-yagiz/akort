@@ -159,7 +159,7 @@ def _fake_pooling(calls: list[dict[str, Any]]) -> type[BaseHTTPRequestHandler]:
         def log_message(self, *args: Any) -> None:
             return
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append({"path": self.path, "body": body})
             if self.path == "/v1/embeddings":

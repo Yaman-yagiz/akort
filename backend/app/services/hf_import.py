@@ -42,9 +42,8 @@ REPO_ID_PATTERN = re.compile(
 # yarim teslim edilmis bir ozelliktir.
 ARCHITECTURE_SUPPORT: dict[str, tuple[Modality, tuple[TaskType, ...]]] = {
     # --- Causal LM (SFT / tercih / devam egitimi) ---
-    **{
-        name: (Modality.TEXT, (TaskType.LLM_SFT, TaskType.LLM_PREFERENCE, TaskType.LLM_PRETRAIN))
-        for name in (
+    **dict.fromkeys(
+        (
             "llama",
             "mistral",
             "qwen2",
@@ -61,20 +60,12 @@ ARCHITECTURE_SUPPORT: dict[str, tuple[Modality, tuple[TaskType, ...]]] = {
             "falcon",
             "olmo2",
             "cohere",
-        )
-    },
+        ),
+        (Modality.TEXT, (TaskType.LLM_SFT, TaskType.LLM_PREFERENCE, TaskType.LLM_PRETRAIN)),
+    ),
     # --- Encoder (siniflandirma / NER / yeniden siralama / gomme) ---
-    **{
-        name: (
-            Modality.TEXT,
-            (
-                TaskType.TEXT_CLASSIFICATION,
-                TaskType.TOKEN_CLASSIFICATION,
-                TaskType.RERANKING,
-                TaskType.EMBEDDING,
-            ),
-        )
-        for name in (
+    **dict.fromkeys(
+        (
             "bert",
             "roberta",
             "xlm-roberta",
@@ -85,19 +76,27 @@ ARCHITECTURE_SUPPORT: dict[str, tuple[Modality, tuple[TaskType, ...]]] = {
             "mpnet",
             "camembert",
             "modernbert",
-        )
-    },
+        ),
+        (
+            Modality.TEXT,
+            (
+                TaskType.TEXT_CLASSIFICATION,
+                TaskType.TOKEN_CLASSIFICATION,
+                TaskType.RERANKING,
+                TaskType.EMBEDDING,
+            ),
+        ),
+    ),
     # --- Gorme ---
-    **{
-        name: (Modality.IMAGE, (TaskType.IMAGE_CLASSIFICATION,))
-        for name in ("vit", "convnext", "convnextv2", "swin", "siglip", "deit", "dinov2")
-    },
+    **dict.fromkeys(
+        ("vit", "convnext", "convnextv2", "swin", "siglip", "deit", "dinov2"),
+        (Modality.IMAGE, (TaskType.IMAGE_CLASSIFICATION,)),
+    ),
     # --- Ses ---
     "whisper": (Modality.AUDIO, (TaskType.ASR,)),
-    **{
-        name: (Modality.AUDIO, (TaskType.AUDIO_CLASSIFICATION,))
-        for name in ("wav2vec2", "hubert", "wavlm", "ast")
-    },
+    **dict.fromkeys(
+        ("wav2vec2", "hubert", "wavlm", "ast"), (Modality.AUDIO, (TaskType.AUDIO_CLASSIFICATION,))
+    ),
 }
 
 # Bu alan adlari mimariden mimariye degisir; ilk bulunan kullanilir.
@@ -559,7 +558,7 @@ async def fetch_model_metadata(repo_id: str, token: str | None) -> dict[str, Any
             )
         except EntryNotFoundError as exc:
             raise ConflictError(
-                "Repoda `config.json` yok; mimari okunamadigi icin VRAM " "hesabi yapilamaz.",
+                "Repoda `config.json` yok; mimari okunamadigi icin VRAM hesabi yapilamaz.",
                 code="config_missing",
             ) from exc
         except GatedRepoError as exc:

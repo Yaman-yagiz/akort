@@ -112,7 +112,7 @@ async def test_the_annotator_never_sees_the_judges_score(
     Insan yargicin puanini gorseydi verdigi puan ona demirlenir ve
     kappa uyumu degil, ETKIYI olcerdi.
     """
-    run_id, project_id = await _evaluation_with_judge(seeded["project_id"])
+    run_id, _project_id = await _evaluation_with_judge(seeded["project_id"])
     created = await client.post(
         "/api/v1/labeling/judge-reference",
         json={"eval_run_id": str(run_id), "sample_size": 20, "seed": 1},

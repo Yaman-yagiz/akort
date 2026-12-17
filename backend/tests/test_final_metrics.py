@@ -94,9 +94,9 @@ def test_the_saved_models_evaluation_goes_to_the_summary_not_the_series() -> Non
     assert trainer.reporter.finals == [
         {"metrics": {"eval/loss": 1.2561, "eval/pr_auc": 0.7531}, "step": 6, "best_step": 3}
     ]
-    assert not [
-        m for m in trainer.reporter.metrics if m[0].startswith("eval/")
-    ], "son adima ikinci bir eval noktasi yazildi"
+    assert not [m for m in trainer.reporter.metrics if m[0].startswith("eval/")], (
+        "son adima ikinci bir eval noktasi yazildi"
+    )
     # Checkpoint'e yazilacak adim degeri kaydedilen modelin olcumuyle ezilmez.
     assert trainer.callback._last_eval == (6, 1.203)
     assert trainer.callback._final is None

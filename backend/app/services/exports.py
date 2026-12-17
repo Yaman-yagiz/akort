@@ -9,6 +9,7 @@ Kuyruk secimi: CPU agirlikli adimlar `cpu` kuyrugunda; VRAM gerektiren
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from typing import Any
@@ -1106,7 +1107,8 @@ async def stage_text_sources(
             )
         body = "\n\n".join(pieces)
         name = f"{section}.txt"
-        Path(input_dir, name).write_text(body, encoding="utf-8")
+        # En fazla 64 MB: olay dongusu (isci heartbeat'i) beklemesin.
+        await asyncio.to_thread(Path(input_dir, name).write_text, body, encoding="utf-8")
         staged[section] = {
             "file": name,
             "dataset_version_id": source["dataset_version_id"],

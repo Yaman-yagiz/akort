@@ -151,7 +151,7 @@ def fifo_time(priority: int, when: datetime) -> datetime:
     oncelikler arasindaki saat farkina dokunulmaz.
     """
     clamped = max(PRIORITY_MIN, min(PRIORITY_MAX, int(priority)))
-    ms = int(round(when.timestamp() * 1000))
+    ms = round(when.timestamp() * 1000)
     with _score_lock:
         last = _last_score_ms.get(clamped, 0)
         if ms <= last:

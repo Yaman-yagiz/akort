@@ -263,6 +263,6 @@ async def test_the_preview_and_the_lineage_carry_the_mix(
         job_id = str(job.id)
     async with session_scope() as session:
         references = await version_references(session, [uuid.UUID(general)])
-    assert job_id in {
-        item["id"] for item in references.get("training_jobs", [])
-    }, "karisim olarak kullanilan veri seti silinirse soy agaci kopar"
+    assert job_id in {item["id"] for item in references.get("training_jobs", [])}, (
+        "karisim olarak kullanilan veri seti silinirse soy agaci kopar"
+    )

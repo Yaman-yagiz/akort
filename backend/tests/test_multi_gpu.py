@@ -489,7 +489,7 @@ async def test_preflight_capacity_is_the_chosen_cards(seeded: dict[str, Any]) ->
             auto = await training_jobs._device_capacity(session, node, None)
             assert auto[4] == 1
             first = await training_jobs._device_capacity(session, node, 0)
-            assert first[0] == usable0 and first[2] == int(round(0.9 * 24_564))
+            assert first[0] == usable0 and first[2] == round(0.9 * 24_564)
     finally:
         await _stop_session(session_id)
 

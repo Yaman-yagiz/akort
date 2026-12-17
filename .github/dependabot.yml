@@ -29,6 +29,30 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # FastAPI 0.137 includes routers lazily (_IncludedRouter); route walking and
+      # metric labels need a migration first.
+      - dependency-name: "fastapi"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      # SQLAlchemy 2.1 changed its type stubs and some behavior: upgraded by hand.
+      - dependency-name: "sqlalchemy"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      # boto3 is capped by aioboto3 (aiobotocore pins botocore); they move together.
+      - dependency-name: "boto3"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      # testcontainers 4.14+ needs redis>=7, arq still needs redis<6 (redis majors are
+      # skipped by the first rule).
+      - dependency-name: "testcontainers"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
       # These move together with the training images (training/requirements-*.txt) or
       # are capped by another pin (protobuf by mlflow-skinny): upgraded by hand.
       - dependency-name: "transformers"

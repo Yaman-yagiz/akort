@@ -1048,7 +1048,7 @@ def test_human_agreement_kappa_matches_sklearn(
     # Insan puanlari: yargicin yuvarlanmis puanindan sistematik olarak farkli
     # ama iliskili (id'ye gore +-1) - kappa ne 1 ne 0 cikar.
     def human(payload: dict[str, Any]) -> int:
-        judge_value = int(round(by_id[str(payload["prediction_id"])]["judge_score"]))
+        judge_value = round(by_id[str(payload["prediction_id"])]["judge_score"])
         shift = 1 if int(payload["prediction_id"]) % 2 else 0
         return max(1, min(5, judge_value + shift))
 
@@ -1058,7 +1058,7 @@ def test_human_agreement_kappa_matches_sklearn(
     )
     judge_values, human_values = [], []
     for p in scored:
-        judge_value = int(round(p["judge_score"]))
+        judge_value = round(p["judge_score"])
         judge_values.append(judge_value)
         shift = 1 if int(p["id"]) % 2 else 0
         human_values.append(max(1, min(5, judge_value + shift)))
@@ -1087,14 +1087,14 @@ def test_underpowered_human_agreement_is_not_passed(
     run = judge_runs[1]
     by_id = {str(p["id"]): p for p in run["_predictions"]}
     scored = [p for p in run["_predictions"] if isinstance(p.get("judge_score"), int | float)]
-    if len({int(round(p["judge_score"])) for p in scored}) < 2:
+    if len({round(p["judge_score"]) for p in scored}) < 2:
         pytest.skip("yargic tek puan verdi; kappa tanimsiz")
     reference = _judge_reference(researcher, run["id"], size=len(scored))
     # Insan, yargicla BIREBIR ayni puani verir: kappa = 1.0, ama n < 20.
     _annotate_all(
         researcher,
         reference["id"],
-        lambda payload: int(round(by_id[str(payload["prediction_id"])]["judge_score"])),
+        lambda payload: round(by_id[str(payload["prediction_id"])]["judge_score"]),
     )
     report = researcher.ok(
         researcher.post(f"/v1/labeling/projects/{reference['id']}/judge-agreement")

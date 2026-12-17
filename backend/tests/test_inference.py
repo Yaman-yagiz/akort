@@ -51,13 +51,13 @@ def _handler(engine: _Engine) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             if self.path == "/health" and engine.healthy:
                 self._json(200, {"status": "ok"})
             else:
                 self._json(503, {"status": "down"})
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             engine.requests.append({"path": self.path, "body": body})
             tokens = int(body.get("max_tokens") or 8)
@@ -1519,7 +1519,7 @@ async def test_a_merged_export_being_loaded_cannot_be_deleted(seeded: dict[str, 
 
     project_id = seeded["project_id"]
     version_id = await _version_with_checkpoint(project_id, LORA_FILES, lora_r=16)
-    export_id, prefix = await _merged_export(version_id, project_id, target="merged-safetensors")
+    export_id, _prefix = await _merged_export(version_id, project_id, target="merged-safetensors")
     async with session_scope() as session:
         record = InferenceSession(
             project_id=project_id,

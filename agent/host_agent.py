@@ -205,7 +205,7 @@ def _apple_gpu_static() -> dict[str, Any] | None:
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         return None
     try:
-        raw = subprocess.run(  # noqa: S603 - sabit arguman listesi, kabuk yok
+        raw = subprocess.run(
             # Tam yol: PATH uzerinden cozmek, ortama bagli bir
             # calistirilabilir secmek demektir.
             ["/usr/sbin/system_profiler", "-json", "SPDisplaysDataType"],
@@ -386,7 +386,7 @@ def cpu_model() -> str | None:
         try:
             import subprocess
 
-            out = subprocess.run(  # noqa: S603  sabit arguman listesi
+            out = subprocess.run(
                 ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"],
                 capture_output=True,
                 text=True,
@@ -513,7 +513,7 @@ class AgentHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler sozlesmesi
+    def do_GET(self) -> None:
         if self.path == "/health":
             self._json({"status": "ok", "agent_version": AGENT_VERSION})
             return

@@ -884,8 +884,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
                 _spec("s2-1"),
                 MISSING,
                 (
-                    "Kanit satiri tam olan bir degerlendirme yok; degerlendirmeyi "
-                    "yeniden kosturun."
+                    "Kanit satiri tam olan bir degerlendirme yok; degerlendirmeyi yeniden kosturun."
                     if evaluations
                     else "Model degerlendirilmedi."
                 ),

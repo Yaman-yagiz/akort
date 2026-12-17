@@ -932,7 +932,7 @@ def page_specs(ids: dict[str, Any], lbl: Labels) -> list[PageSpec]:
 # Onay diyalogunda yanlis ad yazinca onay dugmesi kapali kalmali.
 # Tablo satirindaki bir ikon dugmesi ve diyalogun son (onay) dugmesi icin seciciler.
 LAST_FOOTER_BUTTON = (
-    "__qa.pick([...__qa.root().querySelectorAll('footer button')]" ".filter(__qa.visible).pop())"
+    "__qa.pick([...__qa.root().querySelectorAll('footer button')].filter(__qa.visible).pop())"
 )
 
 

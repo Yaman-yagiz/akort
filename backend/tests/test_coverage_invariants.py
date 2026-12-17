@@ -186,9 +186,9 @@ def test_every_task_type_is_either_evaluable_or_refused(task_type: TaskType) -> 
         assert_evaluable(str(task_type))
         return
 
-    assert (
-        str(task_type) in UNSUPPORTED_EVAL_REASONS
-    ), f"'{task_type}' ne destekleniyor ne de nedeni yazilmis"
+    assert str(task_type) in UNSUPPORTED_EVAL_REASONS, (
+        f"'{task_type}' ne destekleniyor ne de nedeni yazilmis"
+    )
     with pytest.raises(ValidationError) as exc:
         assert_evaluable(str(task_type))
     assert exc.value.code == "task_type_not_evaluable"

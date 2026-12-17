@@ -1,14 +1,16 @@
 -r requirements.txt
 pytest==9.2.0
 pytest-asyncio==1.5.0
-pytest-cov==6.0.0
-ruff==0.8.4
-mypy==1.14.0
+pytest-cov==6.3.0
+ruff==0.17.7
+mypy==1.20.2
 # Kullanilmayan kod kapisi (scripts/deadcode.py, make deadcode-backend).
 vulture==2.16
-aiosqlite==0.20.0
+aiosqlite==0.22.1
 asgi-lifespan==2.1.0
-testcontainers[postgres,redis,minio]==4.9.0
+# 4.14+ redis>=7 ister; arq redis<6 ile sabit (arq 0.28). arq redis 6+ destekleyince
+# birlikte yukseltilir.
+testcontainers[postgres,redis,minio]==4.13.3
 # Canli degerlendirme testleri metrikleri sklearn ile capraz denetler
 # (egitim imajiyla ayni surum, training/requirements-*.txt).
 scikit-learn==1.5.2

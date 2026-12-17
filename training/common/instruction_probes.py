@@ -21,16 +21,101 @@ MAX_TOKENS = 256
 _WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 EN_WORDS = frozenset(
-    "the is are was were and of to in a an it that this for with as on by be from "
-    "which or at its their has have not can will also".split()
+    [
+        "the",
+        "is",
+        "are",
+        "was",
+        "were",
+        "and",
+        "of",
+        "to",
+        "in",
+        "a",
+        "an",
+        "it",
+        "that",
+        "this",
+        "for",
+        "with",
+        "as",
+        "on",
+        "by",
+        "be",
+        "from",
+        "which",
+        "or",
+        "at",
+        "its",
+        "their",
+        "has",
+        "have",
+        "not",
+        "can",
+        "will",
+        "also",
+    ]
 )
 TR_WORDS = frozenset(
-    "ve bir bu için ile da de olarak olan gibi çok daha ne mi değil ya veya ise "
-    "olduğu kadar sonra ancak her şekilde tarafından".split()
+    [
+        "ve",
+        "bir",
+        "bu",
+        "için",
+        "ile",
+        "da",
+        "de",
+        "olarak",
+        "olan",
+        "gibi",
+        "çok",
+        "daha",
+        "ne",
+        "mi",
+        "değil",
+        "ya",
+        "veya",
+        "ise",
+        "olduğu",
+        "kadar",
+        "sonra",
+        "ancak",
+        "her",
+        "şekilde",
+        "tarafından",
+    ]
 )
 IT_WORDS = frozenset(
-    "il la le lo gli è di che e per un una sono del della delle dei non con come "
-    "più anche nel nella al alla questo questa".split()
+    [
+        "il",
+        "la",
+        "le",
+        "lo",
+        "gli",
+        "è",
+        "di",
+        "che",
+        "e",
+        "per",
+        "un",
+        "una",
+        "sono",
+        "del",
+        "della",
+        "delle",
+        "dei",
+        "non",
+        "con",
+        "come",
+        "più",
+        "anche",
+        "nel",
+        "nella",
+        "al",
+        "alla",
+        "questo",
+        "questa",
+    ]
 )
 _LANGUAGES = {"english": EN_WORDS, "turkish": TR_WORDS, "italian": IT_WORDS}
 

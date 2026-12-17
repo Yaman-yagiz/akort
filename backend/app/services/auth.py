@@ -143,7 +143,7 @@ async def _enforce_login_rate_limit(
         )
         await session.commit()
     raise RateLimitedError(
-        "Cok fazla giris denemesi. " f"{decision.retry_after_seconds} saniye sonra tekrar deneyin.",
+        f"Cok fazla giris denemesi. {decision.retry_after_seconds} saniye sonra tekrar deneyin.",
         retry_after=decision.retry_after_seconds,
         code="login_rate_limited",
     )

@@ -81,8 +81,7 @@ def resolve_weights(spec: dict[str, Any], reporter: Reporter, *, subdir: str) ->
         # Checkpoint hic istenmemis: taban model olculecek. Bu bilincli
         # bir secim olabilir (referans olcumu) ama YAZILIR.
         reporter.log(
-            "Checkpoint verilmedi; TABAN MODEL olculuyor. "
-            "Sonuclar ince ayarli modeli TEMSIL ETMEZ."
+            "Checkpoint verilmedi; TABAN MODEL olculuyor. Sonuclar ince ayarli modeli TEMSIL ETMEZ."
         )
         return None
 

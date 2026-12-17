@@ -128,7 +128,7 @@ def test_the_baseline_is_the_base_model_with_the_adapter_off() -> None:
 
 
 def test_measure_mode_reports_every_evaluation_and_never_stops() -> None:
-    guard, callback, reporter, model = _setup("measure")
+    _guard, callback, reporter, model = _setup("measure")
     callback.on_train_begin(
         None, SimpleNamespace(global_step=0), _control(), model=model, processing_class=TOKENIZER
     )
@@ -215,7 +215,7 @@ def test_without_a_good_state_the_step_is_saved_even_off_the_save_schedule() -> 
 
 
 def test_without_a_good_checkpoint_the_model_is_kept_and_the_user_warned() -> None:
-    guard, callback, reporter, model = _setup("stop")
+    _guard, callback, reporter, model = _setup("stop")
     callback.on_train_begin(
         None, SimpleNamespace(global_step=0), _control(), model=model, processing_class=TOKENIZER
     )
@@ -226,7 +226,7 @@ def test_without_a_good_checkpoint_the_model_is_kept_and_the_user_warned() -> No
 
 
 def test_the_last_step_is_always_measured() -> None:
-    guard, callback, reporter, model = _setup("measure")
+    guard, callback, _reporter, model = _setup("measure")
     _step(callback, model, 37, max_steps=37)
     assert guard.history == [(37, 5)]
 
