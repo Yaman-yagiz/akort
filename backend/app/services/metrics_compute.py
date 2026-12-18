@@ -495,9 +495,15 @@ def normalize_text(text: str) -> str:
     in Turkish it should be "ı"; folding both does not break the "It"/"it" match in
     English), lowercase, punctuation removed, single whitespace. The raw score is
     case- and punctuation-sensitive ("Ankara." and "ankara" do not match).
+
+    Text already lowercased by Python's `"İ".lower()` or JavaScript's
+    `toLowerCase()` carries "i" + U+0307 (combining dot above). NFKC has no
+    single character for that pair, and the punctuation filter would turn the dot
+    into a space ("i stanbul"); the pair is folded to "i" as well.
     """
     folded = unicodedata.normalize("NFKC", text)
     folded = folded.replace("İ", "i").replace("I", "i").replace("ı", "i").lower()
+    folded = folded.replace("i\u0307", "i")
     return _SPACE.sub(" ", _PUNCT.sub(" ", folded)).strip()
 
 

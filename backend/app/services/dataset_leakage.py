@@ -8,11 +8,10 @@ Jaccard comparison over the same shingle set (enough for small datasets).
 from __future__ import annotations
 
 import json
-import re
-import unicodedata
 from typing import Any
 
 from app.core.logging import get_logger
+from app.services import metrics_compute as mc
 
 log = get_logger(__name__)
 
@@ -23,15 +22,19 @@ MAX_REPORTED_PAIRS = 50
 # Limit the scan cost on very large datasets.
 MAX_ROWS_FOR_EXACT_FALLBACK = 5000
 
-_WHITESPACE = re.compile(r"\s+")
-_PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
-
 
 def normalize_text(text: str) -> str:
-    """Lower case, Unicode NFKC, removal of punctuation and extra whitespace."""
-    lowered = unicodedata.normalize("NFKC", text).casefold()
-    without_punct = _PUNCT.sub(" ", lowered)
-    return _WHITESPACE.sub(" ", without_punct).strip()
+    """The SAME folding as the normalized answer metrics (`mc.normalize_text`).
+
+    This scan used to fold with its own `casefold()`. In Python, `"İ".casefold()`
+    is "i" followed by a combining dot (U+0307); the punctuation filter then
+    turned that dot into a space, so "İSTANBUL" became "i stanbul" and no longer
+    matched "istanbul", and "IRMAK" ("irmak") did not match "ırmak". A Turkish
+    test row that differed from a training row only in letter case slipped past
+    the scan. The metric side folds I/İ/ı correctly; two definitions had drifted
+    apart, so there is now one.
+    """
+    return mc.normalize_text(text)
 
 
 def shingles(text: str, size: int = SHINGLE_SIZE) -> set[str]:

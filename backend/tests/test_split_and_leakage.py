@@ -102,6 +102,54 @@ def test_normalization_and_shingles() -> None:
     assert jaccard({"a", "b"}, {"a", "c"}) == 1 / 3
 
 
+def test_turkish_capitals_fold_to_the_same_text() -> None:
+    """`casefold()` turned "İ" into "i" + U+0307 and the punctuation filter split it.
+
+    "İSTANBUL" became "i stanbul" and did not match "istanbul"; "IRMAK" did not
+    match "ırmak". The scan now folds exactly like the answer metrics.
+    """
+    assert normalize_text("İSTANBUL") == normalize_text("istanbul") == "istanbul"
+    assert normalize_text("IRMAK") == normalize_text("ırmak")
+    assert normalize_text("IŞIK") == normalize_text("Işık")
+    assert normalize_text("İzmir'de") == "izmir de"
+    assert "\u0307" not in normalize_text("İSTANBUL İZMİR")
+
+
+def test_text_lowercased_by_python_or_javascript_folds_too() -> None:
+    """`"İ".lower()` (and JavaScript's `toLowerCase`) leave "i" + U+0307 in the text.
+
+    A dataset lowercased by such a tool carries the combining dot; it must not
+    split the word either.
+    """
+    assert "İSTANBUL".lower() == "i\u0307stanbul"
+    assert normalize_text("İSTANBUL".lower()) == "istanbul"
+
+
+def test_leakage_scan_and_answer_metrics_share_one_normalization() -> None:
+    from app.services import metrics_compute as mc
+
+    for text in ("İSTANBUL", "Işık", "IRMAK", "Merhaba, DÜNYA!", "Straße", "  çok   boşluk  "):
+        assert normalize_text(text) == mc.normalize_text(text)
+
+
+def test_leakage_finds_a_test_row_that_differs_only_in_turkish_case() -> None:
+    upper = (
+        "İSTANBUL İZMİR VE IĞDIR ARASINDAKİ IRMAK HATTI İLKBAHARDA TAŞAR "
+        "VE İŞÇİLER IŞIKLARI KAPATIR"
+    )
+    lower = (
+        "istanbul izmir ve ığdır arasındaki ırmak hattı ilkbaharda taşar "
+        "ve işçiler ışıkları kapatır"
+    )
+    train = [{"text": f"egitim kaydi {i} tamamen farkli icerik"} for i in range(20)]
+    data = [*train, {"text": upper}, {"text": lower}]
+    # The upper-case row is in train, the lower-case one in test.
+    assignments = ["train"] * 21 + ["test"]
+    result = scan_leakage(data, assignments, threshold=0.8)
+    assert result["leaked_eval_count"] == 1
+    assert result["pairs"][0]["similarity"] == 1.0
+
+
 def test_leakage_detects_injected_duplicate() -> None:
     """A deliberate train/test overlap produces a warning (Phase 2 acceptance criterion)."""
     data = rows(40)

@@ -9,6 +9,17 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Fixed
+
+- The train/test leakage scan missed Turkish rows that differed from a training row only
+  in letter case. It folded text with `casefold()`, which turns "İ" into "i" plus a
+  combining dot that the punctuation filter then split off: "İSTANBUL" became "i stanbul"
+  and did not match "istanbul", and "IRMAK" did not match "ırmak". The scan now uses the
+  same folding as the normalized answer metrics. Run validation again on an existing
+  dataset version to rescan it.
+- Normalized exact match and ROUGE-L also fold text that was lowercased by Python or
+  JavaScript, where "İ" becomes "i" plus a combining dot.
+
 ## [1.1.1] - 2026-12-18
 
 ### Fixed
