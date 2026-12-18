@@ -1708,7 +1708,7 @@ export const tr: TranslationSchema = {
       what: 'Tablo sınıflandırmada kullanılan model ailesi.',
       effect:
         '`lightgbm` en hızlısıdır ve kategorikleri yerel olarak işler. `xgboost` benzerdir ve NaN’ı yerel olarak işler. `random_forest` ayar gerektirmez ama genelde bir iki puan geridedir. `logistic_regression` elde bulundurmaya değer doğrusal bir taban çizgisidir.',
-      note: 'Hiçbiri GPU kullanmaz; iş CPU kuyruğunda çalışır ve VRAM’i boş bırakır.',
+      note: 'Hiçbiri GPU kullanmaz. Eğitim yine diğer eğitimler gibi eğitim kuyruğunda bekler, ama VRAM’i boş bırakır.',
     },
     n_estimators: {
       what: 'Boosting turu (ağaç) üst sınırı.',
@@ -5659,7 +5659,7 @@ export const tr: TranslationSchema = {
     gated_repo_access_denied:
       '{{model_name}} kapalı bir Hugging Face deposunda ve tanımlı token bu depoya erişemiyor. Depo sahibinden {{url}} adresinde erişim isteyin; onaylanınca tekrar deneyin.',
     bitsandbytes_unavailable:
-      "bitsandbytes CUDA çekirdeklerine bağlıdır; bu makinede {{backend}} arka ucu var. quantization='none' ve optim='adamw_torch' seçin (bf16 LoRA).",
+      "bitsandbytes CUDA çekirdeklerine bağlıdır; bu makinede {{backend}} arka ucu var. quantization='none' ve optim='adamw_torch' seçin (quantization’sız LoRA; CUDA dışında model fp32 yüklenir).",
     bitsandbytes_unavailable_quantized_only:
       'bitsandbytes CUDA çekirdeklerine bağlıdır; bu makinede {{backend}} arka ucu var. Bu model yalnızca 4-bit/8-bit ile kataloglanmış; quantization’sız çalışan daha küçük bir model seçin.',
     quantization_auto: 'Quantization otomatik seçildi: {{quantization}}.',
@@ -5669,7 +5669,8 @@ export const tr: TranslationSchema = {
       'Otomatik seçim: QLoRA (4-bit NF4). bf16 LoRA bu kartta sığmıyor (tahmin {{estimate_mb}} / {{capacity_mb}}). Adaptör sunumda bf16 tabana takılır; değerlendirme sunulan hassasiyetle ölçer, 4-bit tabandakinden düşük çıkabilir.',
     quantization_auto_model_requires:
       'Otomatik seçim: {{quantization}}; “{{model_name}}” yalnızca quantize yüklenebilir.',
-    quantization_auto_no_bitsandbytes: 'Otomatik seçim: bf16 LoRA; bu makinede bitsandbytes yok.',
+    quantization_auto_no_bitsandbytes:
+      'Otomatik seçim: quantization’sız LoRA; bitsandbytes CUDA ister ve bu makinede CUDA yok (model fp32 yüklenir).',
     model_not_verified: 'Bu model hiçbir GPU’da doğrulanmadı; tahmin daha belirsiz.',
     model_verified_on_other_gpu:
       'Bu modelin doğrulaması {{verified_on}} için yapıldı; bu makinede {{current}} var. Tahmin daha belirsiz.',
@@ -5804,7 +5805,7 @@ export const tr: TranslationSchema = {
     bandwidth_unmeasured:
       'Bellek bant genişliği ölçülmemiş; token/s tahmini verilmez. `make agent-once` ile kendi makinenizde ölçebilirsiniz.',
     mps_no_bitsandbytes:
-      'bitsandbytes CUDA’ya bağlıdır; Apple Silicon’da 4-bit/8-bit QLoRA kullanılamaz. Küçük modeller bf16 LoRA ile eğitilebilir.',
+      'bitsandbytes CUDA’ya bağlıdır; Apple Silicon’da 4-bit/8-bit QLoRA kullanılamaz. Küçük modeller quantization’sız LoRA ile eğitilebilir; model fp32 yüklenir (parametre başına 4 bayt).',
     mps_no_docker_gpu: 'Docker macOS’ta GPU’ya erişemez; eğitim host process runner ile çalışır.',
     mps_shared_memory:
       'Bellek CPU ile paylaşılır; büyük modellerde sistem takas yapmaya başlar ve hız ciddi düşer.',
@@ -5825,7 +5826,7 @@ export const tr: TranslationSchema = {
     unknown_quantization_assumed_bf16:
       'Bilinmeyen quantization ({{quantization}}); bf16 varsayıldı.',
     bitsandbytes_unavailable:
-      'bitsandbytes CUDA’ya bağlıdır; Apple Silicon’da 4-bit/8-bit quantization ile eğitim yapılamaz. bf16 LoRA kullanın.',
+      'bitsandbytes CUDA’ya bağlıdır; Apple Silicon’da 4-bit/8-bit quantization ile eğitim yapılamaz. Quantization’sız LoRA kullanın (model fp32 yüklenir).',
     quantization_backend_mismatch:
       '{{quantization}}, {{backend}} arka ucunda desteklenmiyor. Desteklenen arka uçlar: {{supported_backends}}.',
     requires_prequantized_base:

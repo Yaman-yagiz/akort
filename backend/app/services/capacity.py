@@ -138,7 +138,8 @@ def check_quantization_support(profile: HardwareProfile, quantization: str) -> l
                     code="bitsandbytes_unavailable",
                     message=(
                         "bitsandbytes depends on CUDA; training with 4-bit/8-bit "
-                        "quantization is not possible on Apple Silicon. Use bf16 LoRA."
+                        "quantization is not possible on Apple Silicon. Use LoRA without "
+                        "quantization (the model loads in fp32)."
                     ),
                     detail={"quantization": quantization, "backend": str(profile.backend)},
                 )

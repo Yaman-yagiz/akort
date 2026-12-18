@@ -121,7 +121,7 @@ def test_a_cpu_workspace_avoids_bitsandbytes(smoke: Any, tmp_path: Path) -> None
 
 
 def test_the_cpu_tabular_case_needs_no_model(smoke: Any, tmp_path: Path) -> None:
-    """On a machine that cannot build the CUDA image (Mac, CPU server): container path and P7."""
+    """On a machine that cannot build the CUDA image (Mac, CPU server): container path and container hardening."""
     payload = smoke.build_workspace(
         tmp_path, smoke.CASES["tabular-classification"], "rid", gpu=False
     )
@@ -142,7 +142,7 @@ def test_the_hardening_verdict(smoke: Any) -> None:
         "Privileged": False,
     }
     assert smoke.hardening_problems(hardened, read_only_expected=True) == []
-    # Old container settings (before P7): each missing one is reported separately.
+    # Old container settings (before the hardening): each missing one is reported separately.
     old = {"IpcMode": "host", "CapDrop": None, "SecurityOpt": None, "PidsLimit": 0}
     problems = smoke.hardening_problems(old, read_only_expected=True)
     assert len(problems) == 5, problems

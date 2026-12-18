@@ -124,7 +124,8 @@ CAPABILITIES: dict[ComputeBackend, BackendCapabilities] = {
             ProfileNote(
                 "mps_no_bitsandbytes",
                 "bitsandbytes depends on CUDA, so 4-bit/8-bit QLoRA is not available on "
-                "Apple Silicon. Small models can be trained with bf16 LoRA.",
+                "Apple Silicon. Small models can be trained with LoRA without quantization; "
+                "the model loads in fp32 (4 bytes per parameter).",
             ),
             ProfileNote(
                 "mps_no_docker_gpu",

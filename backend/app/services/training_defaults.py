@@ -85,7 +85,10 @@ def auto_quantization_message(
         )
     if reason == AUTO_MODEL_REQUIRES:
         return f"Automatic choice: {quantization}; '{model_name}' can only be loaded quantized."
-    return "Automatic choice: bf16 LoRA; this machine has no bitsandbytes."
+    return (
+        "Automatic choice: LoRA without quantization; bitsandbytes needs CUDA, which this "
+        "machine does not have (the model loads in fp32)."
+    )
 
 
 def is_unquantized(value: str) -> bool:
@@ -159,8 +162,8 @@ def hardware_defaults(spec: Any, node: Any | None) -> dict[str, Any]:
         "message": (
             f"This machine has the '{backend}' backend"
             + (f" ({gpu_model})" if gpu_model else "")
-            + "; bitsandbytes needs CUDA. bf16 LoRA was chosen as the default instead of "
-            "4-bit/8-bit quantization and a paged optimizer."
+            + "; bitsandbytes needs CUDA. LoRA without quantization (fp32) was chosen as the "
+            "default instead of 4-bit/8-bit quantization and a paged optimizer."
         ),
     }
 

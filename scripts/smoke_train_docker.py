@@ -348,7 +348,7 @@ def worker_sees_gpu() -> bool:
 
 
 def hardening_problems(host_config: dict[str, Any], *, read_only_expected: bool) -> list[str]:
-    """Whether the P7 hardening is really applied to the run container (docker inspect)."""
+    """Whether the container hardening is really applied to the run container (docker inspect)."""
     problems: list[str] = []
     if host_config.get("IpcMode") == "host":
         problems.append("The container shares the host IPC (ipc_mode=host).")
@@ -481,10 +481,10 @@ async def run(case_name: str, *, gpu: bool, keep: bool, backend: str = "hf") -> 
     )
     if hardening:
         ok = False
-        messages.extend(f"Hardening (P7): {problem}" for problem in hardening)
+        messages.extend(f"Hardening: {problem}" for problem in hardening)
     else:
         messages.append(
-            "Hardening (P7) applied: private IPC, capabilities dropped, no-new-privileges, "
+            "Hardening applied: private IPC, capabilities dropped, no-new-privileges, "
             "process ceiling" + (", read-only root." if settings.job_read_only_rootfs else ".")
         )
     if backend == "unsloth" and outcome.exit_code == 0:

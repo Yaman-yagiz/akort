@@ -1718,7 +1718,7 @@ export const en = {
       what: 'Model family used for tabular classification.',
       effect:
         '`lightgbm` is fastest and handles categoricals natively. `xgboost` is comparable and handles NaN natively. `random_forest` needs no tuning but is usually a point or two behind. `logistic_regression` is a linear baseline worth having.',
-      note: 'None of these use the GPU; the job runs on the CPU queue and leaves VRAM free.',
+      note: 'None of these use the GPU. The run still waits in the training queue like any other run, but it leaves VRAM free.',
     },
     n_estimators: {
       what: 'Maximum number of boosting rounds (trees).',
@@ -5708,7 +5708,7 @@ export const en = {
     gated_repo_access_denied:
       '{{model_name}} is in a gated Hugging Face repository and the configured token cannot access it. Request access from the owner at {{url}}, then try again.',
     bitsandbytes_unavailable:
-      "bitsandbytes depends on CUDA kernels; this machine has the {{backend}} backend. Choose quantization='none' and optim='adamw_torch' (bf16 LoRA).",
+      "bitsandbytes depends on CUDA kernels; this machine has the {{backend}} backend. Choose quantization='none' and optim='adamw_torch' (LoRA without quantization; outside CUDA the model loads in fp32).",
     bitsandbytes_unavailable_quantized_only:
       'bitsandbytes depends on CUDA kernels; this machine has the {{backend}} backend. This model is only catalogued for 4-bit/8-bit; choose a smaller model that runs without quantization.',
     quantization_auto: 'Quantization chosen automatically: {{quantization}}.',
@@ -5719,7 +5719,7 @@ export const en = {
     quantization_auto_model_requires:
       'Automatic choice: {{quantization}}; “{{model_name}}” can only be loaded quantized.',
     quantization_auto_no_bitsandbytes:
-      'Automatic choice: bf16 LoRA; this machine has no bitsandbytes.',
+      'Automatic choice: LoRA without quantization; bitsandbytes needs CUDA, which this machine does not have (the model loads in fp32).',
     model_not_verified:
       'This model has not been verified on any GPU; the estimate is less certain.',
     model_verified_on_other_gpu:
@@ -5857,7 +5857,7 @@ export const en = {
     bandwidth_unmeasured:
       'Memory bandwidth has not been measured, so no tokens/s estimate is given. Measure it on your own machine with `make agent-once`.',
     mps_no_bitsandbytes:
-      'bitsandbytes depends on CUDA, so 4-bit/8-bit QLoRA is not available on Apple Silicon. Small models can be trained with bf16 LoRA.',
+      'bitsandbytes depends on CUDA, so 4-bit/8-bit QLoRA is not available on Apple Silicon. Small models can be trained with LoRA without quantization; the model loads in fp32 (4 bytes per parameter).',
     mps_no_docker_gpu:
       'Docker cannot reach the GPU on macOS; training runs with the host process runner.',
     mps_shared_memory:
@@ -5879,7 +5879,7 @@ export const en = {
     unknown_quantization: 'Unknown quantization: {{quantization}}.',
     unknown_quantization_assumed_bf16: 'Unknown quantization ({{quantization}}); bf16 was assumed.',
     bitsandbytes_unavailable:
-      'bitsandbytes depends on CUDA, so training with 4-bit/8-bit quantization is not possible on Apple Silicon. Use bf16 LoRA.',
+      'bitsandbytes depends on CUDA, so training with 4-bit/8-bit quantization is not possible on Apple Silicon. Use LoRA without quantization (the model loads in fp32).',
     quantization_backend_mismatch:
       '{{quantization}} is not supported on the {{backend}} backend. Supported backends: {{supported_backends}}.',
     requires_prequantized_base:
