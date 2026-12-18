@@ -1,8 +1,9 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="" width="72" height="72">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-lockup-white.svg">
+    <img src="docs/assets/logo-lockup.svg" alt="Akort" height="72">
+  </picture>
 </p>
-
-<h1 align="center">Akort</h1>
 
 <p align="center">
   <strong>Train, evaluate and ship your own AI models on your own hardware — as a team.</strong>

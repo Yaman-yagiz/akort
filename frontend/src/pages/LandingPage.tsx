@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom'
 import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher'
 import { Badge, Panel, PanelBody } from '@/components/ui'
 import { useApiDocsAvailable } from '@/hooks/queries'
+import { BrandMark } from '@/components/ui/BrandMark'
 
 interface PublicStatus {
   status: string
@@ -87,17 +88,7 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="grid h-9 w-9 place-items-center rounded-panel bg-signal/12 ring-1 ring-signal/30">
-              <svg viewBox="0 0 32 32" className="h-5 w-5" aria-hidden>
-                <path
-                  d="M6 22.5 L11.5 11 L16 19 L20 13.5 L26 22.5"
-                  fill="none"
-                  stroke="hsl(var(--signal))"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle cx="26" cy="9.5" r="2.4" fill="hsl(var(--data))" />
-              </svg>
+              <BrandMark />
             </div>
             <div>
               <p className="text-sm font-semibold tracking-tight text-ink">{t('app.name')}</p>

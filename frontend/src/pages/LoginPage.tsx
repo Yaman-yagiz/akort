@@ -10,6 +10,7 @@ import { ApiError, api } from '@/lib/api'
 import { codeReady, errorText } from '@/lib/mfa'
 import type { MfaChallenge, MfaEnabledResponse, MfaSetup, TokenResponse } from '@/lib/types'
 import { useAuthStore } from '@/store/auth'
+import { BrandMark } from '@/components/ui/BrandMark'
 
 type Step = 'password' | 'verify' | 'setup' | 'codes'
 
@@ -166,16 +167,7 @@ export default function LoginPage() {
         <PanelBody className="space-y-5 p-6">
           <div className="flex items-center gap-2.5">
             <div className="grid h-9 w-9 place-items-center rounded-panel bg-signal/12 ring-1 ring-signal/30">
-              <svg viewBox="0 0 32 32" className="h-5 w-5" aria-hidden>
-                <path
-                  d="M6 22.5 L11.5 11 L16 19 L20 13.5 L26 22.5"
-                  fill="none"
-                  stroke="hsl(var(--signal))"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <BrandMark />
             </div>
             {/* The product name is visible on sign-in too: it used to show only "Sign in". */}
             <div>

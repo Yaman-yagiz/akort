@@ -28,6 +28,7 @@ import { LanguageSwitcher } from './LanguageSwitcher'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { SidebarNav } from './SidebarNav'
 import { SystemPulse } from './SystemPulse'
+import { BrandMark } from '@/components/ui/BrandMark'
 
 // The menu structure lives in `navigation.ts` (single source); settings are also
 // always visible in the bottom bar: reachable even when the menu scrolls on a short screen.
@@ -86,17 +87,7 @@ export function AppShell() {
       >
         <div className="flex h-14 items-center gap-2 border-b border-line px-3">
           <div className="grid h-8 w-8 shrink-0 place-items-center rounded-panel bg-signal/12 ring-1 ring-signal/30">
-            <svg viewBox="0 0 32 32" className="h-5 w-5" aria-hidden>
-              <path
-                d="M6 22.5 L11.5 11 L16 19 L20 13.5 L26 22.5"
-                fill="none"
-                stroke="hsl(var(--signal))"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="26" cy="9.5" r="2.4" fill="hsl(var(--data))" />
-            </svg>
+            <BrandMark />
           </div>
           {!collapsed && (
             <div className="min-w-0">
