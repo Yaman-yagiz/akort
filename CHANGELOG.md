@@ -9,6 +9,8 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-19
+
 ### Added
 
 - A GGUF series of a large base model can be made in parts. A 27B model's download (55 GB),
@@ -35,7 +37,6 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   when Q8_0 is not one of the requested types (29 GB for a 27B model).
 - The visibility of a Hub repository follows the publish: publishing to an existing private
   repository with "Public" chosen opens it. It used to stay as it was.
-
 - Run comparison and the promotion gate decide whether a difference is real with a paired
   test. Both results were measured on the same examples, so the two prediction files are
   matched by example id and the 95% interval of the per-example difference decides
@@ -215,7 +216,8 @@ The first public release.
 - i18next 26.7.2 in the web interface.
 - The dependency audit in CI now covers every pinned training requirement.
 
-[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Yaman-yagiz/akort/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Yaman-yagiz/akort/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Yaman-yagiz/akort/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Yaman-yagiz/akort/releases/tag/v1.0.0
