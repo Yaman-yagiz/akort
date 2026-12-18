@@ -7,7 +7,6 @@
 # should end up in an image.
 .git
 .github
-.claude/
 volumes/
 backups/
 /data/

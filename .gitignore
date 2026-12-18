@@ -56,6 +56,3 @@ backups/
 .env.bak-*
 # Endpoint coverage measurement (make api-coverage)
 /.api-hits*.json
-# Claude Code agent working copies (git worktree); if not ignored, the image revision
-# is tagged "-dirty" (scripts/git_revision.sh).
-/.claude/worktrees/
