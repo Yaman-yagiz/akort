@@ -14,11 +14,12 @@ from __future__ import annotations
 import math
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Row, delete, func, select
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1221,7 +1222,8 @@ async def search(
     pgvector returns cosine DISTANCE (`<=>`); similarity is 1 - distance.
     It is converted to similarity so comparisons are readable.
     """
-    rows = (
+    # Textual SQL carries no column types: (ordinal, cosine distance).
+    rows: Sequence[Row[int, float]] = (
         await session.execute(
             sql_text(EXACT_VECTOR_SEARCH_SQL),
             vector_search_params(index_id=index_id, query_vector=query_vector, top_k=top_k),
@@ -1495,7 +1497,7 @@ async def compile_keyword_query(session: AsyncSession, query: str) -> str | None
     parsed = parse_keyword_query(query)
     if parsed.is_empty():
         return None
-    compiled = (
+    compiled: str | None = (
         await session.execute(
             sql_text(KEYWORD_QUERY_SQL),
             {"prefixes": list(parsed.prefixes), "exact_words": list(parsed.exact_words)},
@@ -1516,7 +1518,8 @@ async def keyword_search(
     tsquery = await compile_keyword_query(session, query)
     if tsquery is None:
         return []
-    rows = (
+    # Textual SQL carries no column types: (ordinal, ts_rank).
+    rows: Sequence[Row[int, float]] = (
         await session.execute(
             sql_text(KEYWORD_SEARCH_SQL),
             {"tsquery": tsquery, "corpus_id": corpus_id, "top_k": int(top_k)},

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from typing import Any, TypeVar
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, Row, func, select
 
 from app.api.deps import (
     Allow,
@@ -121,7 +122,7 @@ async def _attach_version_summaries(session: DbSession, items: list[ModelListIte
         .where(ModelVersion.fine_tuned_model_id.in_([item.id for item in items]))
         .subquery()
     )
-    rows = (
+    rows: Sequence[Row[ModelVersion, int]] = (
         await session.execute(
             select(ModelVersion, ranked.c.total)
             .join(ranked, ranked.c.version_id == ModelVersion.id)

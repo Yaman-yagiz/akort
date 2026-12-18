@@ -46,7 +46,7 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   still targets the machine's own card.
 - The llama.cpp engine image no longer recompiles on every commit: the commit label is set
   after the compile step.
-- Backend dependencies: Starlette 1.10, Uvicorn 0.56, Pydantic 2.14, SQLAlchemy 2.0.59,
+- Backend dependencies: Starlette 1.10, Uvicorn 0.56, Pydantic 2.14, SQLAlchemy 2.1.10,
   Alembic 1.20, asyncpg 0.32, arq 0.28, pgvector 0.5, MLflow client 2.22 and other minor
   and patch updates. Tooling: ruff 0.17 (the code is reformatted and checked with its newer
   rules), mypy 1.20.
@@ -57,8 +57,8 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   FastAPI's route contexts, so they keep the full route template
   (`/api/v1/projects/{project_id}`). Uploaded file fields are `format: binary` in the
   OpenAPI schema.
-- SQLAlchemy stays on 2.0 for now: SQLAlchemy 2.1 changes its typing, so it gets its own
-  migration.
+- SQLAlchemy moves from 2.0 to 2.1. The database schema and the migrations are unchanged, so
+  an upgrade needs no extra step.
 - The code base is in English: comments, docstrings, server and log messages, test names,
   the ADRs and the docs. New English versions of the benchmark guide and the DGX Spark and
   NVIDIA Linux hardware guides sit next to their Turkish originals. The Turkish interface,

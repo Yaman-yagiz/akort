@@ -634,7 +634,7 @@ async def resolve_source(
     )
     lora_rank = None
     if weights == "lora" and not merged:
-        job_config = (
+        job_config: dict[str, Any] = (
             await session.execute(
                 select(TrainingJob.config_json)
                 .join(TrainingRun, TrainingRun.job_id == TrainingJob.id)

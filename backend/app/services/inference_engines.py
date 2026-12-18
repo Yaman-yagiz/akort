@@ -24,9 +24,10 @@ from __future__ import annotations
 import dataclasses
 import math
 import uuid
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import Row, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -279,8 +280,9 @@ async def measured_throughput(
         )
     else:
         return {}
+    rows: Sequence[Row[str, dict[str, Any], dict[str, Any]]] = (await session.execute(stmt)).all()
     by_engine: dict[str, dict[int, float]] = {}
-    for engine, source, results in (await session.execute(stmt)).all():
+    for engine, source, results in rows:
         if model_version_id is not None and (source or {}).get("weights") != weights:
             continue
         levels = by_engine.setdefault(str(engine), {})

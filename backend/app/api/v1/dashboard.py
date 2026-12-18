@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any, TypeVar
 
 from fastapi import APIRouter, Query
-from sqlalchemy import desc, func, select
+from sqlalchemy import Row, desc, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import defer
 from sqlalchemy.sql import Select
 
@@ -35,7 +37,9 @@ from app.services.nodes import latest_telemetry_by_node
 from app.services.queue import QUEUE_GPU, queue_length
 from app.services.resources import GPU_HOURS_DEFINITION, gpu_seconds_expression
 
-_SelectT = TypeVar("_SelectT", bound=Select[Any])
+# Any SELECT, whatever its columns. SQLAlchemy 2.1 makes `Select` generic over each
+# column type (PEP 646), so `Select[Any]` would mean a single column.
+_SelectT = TypeVar("_SelectT", bound=Select[*tuple[Any, ...]])
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -240,7 +244,7 @@ async def dashboard(
                     select(TrainingRun)
                     .options(defer(TrainingRun.repro_json), defer(TrainingRun.final_metrics_json))
                     .where(TrainingRun.job_id.in_([job.id for job in active_jobs]))
-                    .distinct(TrainingRun.job_id)
+                    .ext(distinct_on(TrainingRun.job_id))
                     .order_by(TrainingRun.job_id, desc(TrainingRun.created_at))
                 )
             ).scalars()
@@ -326,7 +330,7 @@ async def dashboard(
     # job object (repro_json, config_json ...) used to be loaded for each one.
     since = utcnow() - timedelta(days=30)
     best_metrics: dict[str, Any] = {}
-    for run_id, final_metrics, job_id, template_key, job_name, preferred in (
+    best_rows: Sequence[Row[uuid.UUID, dict[str, Any], uuid.UUID, str, str, str | None]] = (
         await session.execute(
             scoped(
                 select(
@@ -342,7 +346,8 @@ async def dashboard(
                 TrainingRun.project_id,
             )
         )
-    ).all():
+    ).all()
+    for run_id, final_metrics, job_id, template_key, job_name, preferred in best_rows:
         primary = primary_metric(final_metrics, template_key=template_key, preferred=preferred)
         if primary is None:
             continue

@@ -10,6 +10,7 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import defer
 
 from app.api.deps import (
@@ -151,7 +152,7 @@ async def _attach_latest_versions(session: DbSession, items: list[DatasetListIte
                     defer(DatasetVersion.lineage_json),
                 )
                 .where(DatasetVersion.dataset_id.in_(ids))
-                .distinct(DatasetVersion.dataset_id)
+                .ext(distinct_on(DatasetVersion.dataset_id))
                 .order_by(DatasetVersion.dataset_id, DatasetVersion.version_no.desc())
             )
         ).scalars()

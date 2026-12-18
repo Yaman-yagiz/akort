@@ -2359,7 +2359,7 @@ async def source_adapter_config(
     version = await session.get(ModelVersion, version_id)
     if version is None or version.source_run_id is None:
         return None
-    config = (
+    config: dict[str, Any] | None = (
         await session.execute(
             select(TrainingJob.config_json)
             .join(TrainingRun, TrainingRun.job_id == TrainingJob.id)

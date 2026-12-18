@@ -215,7 +215,7 @@ async def purge_expired(*, now: datetime | None = None) -> dict[str, Any]:
     async with session_scope() as session:
         # DELETE returns a CursorResult; the row count (rowcount) is only defined there.
         result = cast(
-            "CursorResult[Any]",
+            "CursorResult[*tuple[Any, ...]]",
             await session.execute(delete(AuditLog).where(AuditLog.ts < cutoff)),
         )
         deleted = int(result.rowcount or 0)

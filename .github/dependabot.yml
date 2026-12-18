@@ -42,11 +42,6 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-      # SQLAlchemy 2.1 changed its type stubs and some behavior: upgraded by hand.
-      - dependency-name: "sqlalchemy"
-        update-types:
-          - "version-update:semver-major"
-          - "version-update:semver-minor"
       # boto3 is capped by aioboto3 (aiobotocore pins botocore); they move together.
       - dependency-name: "boto3"
         update-types:

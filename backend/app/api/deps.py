@@ -54,7 +54,9 @@ _required_permission: ContextVar[str | None] = ContextVar("required_permission",
 # Whether the route also works in an archived project (cancel, stop, delete).
 _archived_ok: ContextVar[bool] = ContextVar("archived_ok", default=False)
 
-_SelectT = TypeVar("_SelectT", bound=Select[Any])
+# Any SELECT, whatever its columns. SQLAlchemy 2.1 makes `Select` generic over each
+# column type (PEP 646), so `Select[Any]` would mean a single column.
+_SelectT = TypeVar("_SelectT", bound=Select[*tuple[Any, ...]])
 
 
 def _bearer_token(authorization: str | None) -> str:

@@ -24,7 +24,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ScalarResult, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -52,7 +52,7 @@ async def _parent(session: AsyncSession, job: TrainingJob) -> TrainingJob | None
 
 
 async def _opened_automatically(session: AsyncSession, job: TrainingJob) -> bool:
-    events = (
+    events: ScalarResult[dict[str, Any]] = (
         await session.execute(
             select(JobEvent.payload_json).where(
                 JobEvent.job_id == job.id, JobEvent.type == "status"

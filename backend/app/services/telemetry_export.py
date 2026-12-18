@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Sequence
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import Row, func, select
 
 from app.core.logging import get_logger
 from app.core.metrics import (
@@ -124,7 +125,7 @@ async def _refresh() -> None:
 
             # Duration distribution: the histogram is collected in the worker and
             # does not reach here; p90 is computed directly in SQL.
-            duration_rows = (
+            duration_rows: Sequence[Row[str, float | None]] = (
                 await session.execute(
                     select(
                         TrainingJob.template_key,

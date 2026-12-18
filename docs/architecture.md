@@ -5,7 +5,7 @@
 | Layer | Technology | Responsibility |
 |---|---|---|
 | Interface | Vite, React 18, TypeScript, Tailwind, TanStack Query, Zustand | Talks only to the API |
-| API | FastAPI, Pydantic v2, SQLAlchemy 2.0 (async) | Validation, authorisation, orchestration |
+| API | FastAPI, Pydantic v2, SQLAlchemy 2.1 (async) | Validation, authorisation, orchestration |
 | Queue | Valkey (Redis protocol) with arq: `gpu`, `cpu`, `maintenance` | Job distribution and pub/sub |
 | Workers | arq workers with a `ComputeProvider` | Job container lifecycle, telemetry |
 | Jobs | Containers from allowlisted images (host processes on macOS) | Real training, evaluation, export, indexing |

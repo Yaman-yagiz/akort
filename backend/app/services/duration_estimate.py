@@ -19,10 +19,11 @@ from __future__ import annotations
 
 import statistics
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Row, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import JobStatus
@@ -154,8 +155,11 @@ async def estimate_duration(
     else:
         stmt = stmt.where(TrainingJob.node_id == getattr(node, "id", None))
 
+    rows: Sequence[Row[dict[str, Any], int | None, int | None, dict[str, Any]]] = (
+        await session.execute(stmt)
+    ).all()
     samples: list[RunSample] = []
-    for throughput, duration, run_steps, job_config in (await session.execute(stmt)).all():
+    for throughput, duration, run_steps, job_config in rows:
         rate = (throughput or {}).get("steps_per_sec") if isinstance(throughput, dict) else None
         if not isinstance(rate, int | float) or rate <= 0:
             continue

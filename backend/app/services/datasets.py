@@ -8,11 +8,11 @@ import json
 import mimetypes
 import uuid
 from collections import Counter
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Row, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -248,7 +248,7 @@ async def inherited_split_config(
     (seed 42, 0.8/0.1/0.1, no stratification): adding a file to the same data
     silently changed the split and the test set.
     """
-    rows = (
+    rows: Sequence[Row[str, dict[str, Any]]] = (
         await session.execute(
             select(DatasetVersion.status, DatasetVersion.split_config_json)
             .where(
@@ -1088,7 +1088,8 @@ async def version_references(
         ("rag_corpora", RagCorpus, RagCorpus.source_dataset_version_id),
     ]
     for label, model, column in queries:
-        rows = list(
+        # `model` is one of several mapped classes, so the rows are typed loosely.
+        rows: list[Any] = list(
             (await session.execute(select(model).where(column.in_(version_ids)).limit(20)))
             .scalars()
             .all()

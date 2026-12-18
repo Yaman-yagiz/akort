@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 
 from app.api.deps import (
     Allow,
@@ -403,7 +404,7 @@ async def orphans(
                 await session.execute(
                     select(TrainingRun)
                     .where(TrainingRun.job_id.in_([job.id for job in jobs]))
-                    .distinct(TrainingRun.job_id)
+                    .ext(distinct_on(TrainingRun.job_id))
                     .order_by(TrainingRun.job_id, desc(TrainingRun.created_at))
                 )
             ).scalars()
