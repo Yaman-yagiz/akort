@@ -20,7 +20,7 @@ PASSWORD = "uye-davranis-12345"
 
 
 async def _user(client: Any, admin: dict[str, str]) -> dict[str, Any]:
-    email = f"uye-{uuid.uuid4().hex[:8]}@ofis.lab"
+    email = f"uye-{uuid.uuid4().hex[:8]}@example.com"
     created = await client.post(
         "/api/v1/users",
         json={"email": email, "password": PASSWORD, "display_name": email, "roles": ["researcher"]},

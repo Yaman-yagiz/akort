@@ -8,7 +8,7 @@ title = "Akort gitleaks"
 useDefault = true
 
 [allowlist]
-description = "Testlerdeki sahte kimlik bilgileri ve katalog anahtarlari"
+description = "Fake credentials in tests and catalog keys"
 # Tests deliberately use fake passwords, tokens and keys (login,
 # MFA, webhook signature, HF token scope). None of them belongs to a real system.
 paths = [

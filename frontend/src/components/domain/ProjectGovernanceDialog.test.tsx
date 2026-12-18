@@ -262,7 +262,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     useAuthStore.setState({
       user: {
         id: 'u-owner',
-        email: 'owner@ofis.lab',
+        email: 'owner@example.com',
         display_name: 'Sahip',
         is_active: true,
         last_login_at: null,
@@ -281,7 +281,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
   const MEMBERS = [
     {
       user_id: 'u-owner',
-      email: 'owner@ofis.lab',
+      email: 'owner@example.com',
       display_name: 'Sahip',
       roles: ['researcher'],
       project_role: 'owner',
@@ -290,7 +290,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     },
     {
       user_id: 'u-2',
-      email: 'ayse@ofis.lab',
+      email: 'ayse@example.com',
       display_name: 'Ayse',
       roles: ['viewer'],
       project_role: 'viewer',
@@ -319,7 +319,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
       },
       [`POST /v1/projects/${PROJECT_ID}/members`]: {
         user_id: 'u-3',
-        email: 'yeni@ofis.lab',
+        email: 'yeni@example.com',
         added: true,
         project_role: 'maintainer',
       },
@@ -327,7 +327,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     mount()
     await userEvent.click(await screen.findByRole('tab', { name: t('enterprise.members.tab') }))
     const roleSelect = await screen.findByRole('button', {
-      name: new RegExp(t('enterprise.members.projectRoleFor', { email: 'ayse@ofis.lab' })),
+      name: new RegExp(t('enterprise.members.projectRoleFor', { email: 'ayse@example.com' })),
     })
     await userEvent.click(roleSelect)
     await userEvent.click(
@@ -339,7 +339,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
 
     await userEvent.type(
       screen.getByPlaceholderText(t('enterprise.members.emailPlaceholder')),
-      'yeni@ofis.lab',
+      'yeni@example.com',
     )
     await userEvent.click(screen.getByRole('button', { name: t('enterprise.members.projectRole') }))
     await userEvent.click(
@@ -348,7 +348,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     await userEvent.click(screen.getByRole('button', { name: t('enterprise.members.add') }))
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/members'))?.body).toEqual({
-        email: 'yeni@ofis.lab',
+        email: 'yeni@example.com',
         role: 'maintainer',
       }),
     )
@@ -376,7 +376,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     await userEvent.click(await screen.findByRole('tab', { name: t('enterprise.members.tab') }))
     await userEvent.click(
       await screen.findByRole('button', {
-        name: new RegExp(t('enterprise.members.projectRoleFor', { email: 'ayse@ofis.lab' })),
+        name: new RegExp(t('enterprise.members.projectRoleFor', { email: 'ayse@example.com' })),
       }),
     )
     await userEvent.click(
@@ -390,11 +390,11 @@ describe('Governance dialog: project roles (RBAC)', () => {
     )
 
     const email = screen.getByPlaceholderText(t('enterprise.members.emailPlaceholder'))
-    await userEvent.type(email, 'yok@ofis.lab')
+    await userEvent.type(email, 'yok@example.com')
     // The form also submits with Enter.
     await userEvent.type(email, '{Enter}')
     expect(await screen.findByText('Bu e-postayla kullanici yok.')).toBeInTheDocument()
-    expect(email).toHaveValue('yok@ofis.lab')
+    expect(email).toHaveValue('yok@example.com')
   })
 
   it('a successful add shows a notification and clears the field', async () => {
@@ -410,7 +410,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     await userEvent.click(await screen.findByRole('tab', { name: t('enterprise.members.tab') }))
     const email = await screen.findByPlaceholderText(t('enterprise.members.emailPlaceholder'))
     expect(screen.getByRole('button', { name: t('enterprise.members.add') })).toBeDisabled()
-    await userEvent.type(email, '  yeni@ofis.lab ')
+    await userEvent.type(email, '  yeni@example.com ')
     await userEvent.click(screen.getByRole('button', { name: t('enterprise.members.add') }))
     await waitFor(() =>
       expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
@@ -430,7 +430,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     })
     mount()
     await userEvent.click(await screen.findByRole('tab', { name: t('enterprise.members.tab') }))
-    const row = (await screen.findByText('ayse@ofis.lab')).closest('tr')!
+    const row = (await screen.findByText('ayse@example.com')).closest('tr')!
     await userEvent.click(within(row).getByRole('button', { name: t('enterprise.members.remove') }))
     const confirmDialog = await screen.findByRole('dialog', {
       name: t('enterprise.members.remove'),
@@ -456,12 +456,12 @@ describe('Governance dialog: project roles (RBAC)', () => {
     })
     mount()
     await userEvent.click(await screen.findByRole('tab', { name: t('enterprise.members.tab') }))
-    const row = (await screen.findByText('ayse@ofis.lab')).closest('tr')!
+    const row = (await screen.findByText('ayse@example.com')).closest('tr')!
     await userEvent.click(within(row).getByRole('button', { name: t('enterprise.members.remove') }))
     const confirmDialog = await screen.findByRole('dialog', {
       name: t('enterprise.members.remove'),
     })
-    await userEvent.type(within(confirmDialog).getByRole('textbox'), 'ayse@ofis.lab')
+    await userEvent.type(within(confirmDialog).getByRole('textbox'), 'ayse@example.com')
     const confirm = within(confirmDialog).getByRole('button', { name: t('app.confirm') })
     await userEvent.click(confirm)
     await waitFor(() =>
@@ -481,7 +481,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
       }),
     )
     expect(calls.filter((call) => call.path.endsWith('/u-2/remove')).at(-1)?.body).toEqual({
-      confirm_name: 'ayse@ofis.lab',
+      confirm_name: 'ayse@example.com',
     })
     expect(screen.queryByRole('dialog', { name: t('enterprise.members.remove') })).toBeNull()
   })
@@ -499,7 +499,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     await userEvent.click(await screen.findByRole('tab', { name: t('enterprise.members.tab') }))
     expect(await screen.findByText('Gecici hata.')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: t('app.retry') }))
-    expect(await screen.findByText('ayse@ofis.lab')).toBeInTheDocument()
+    expect(await screen.findByText('ayse@example.com')).toBeInTheDocument()
     expect(calls.filter((call) => call.path.endsWith('/members'))).toHaveLength(2)
   })
 

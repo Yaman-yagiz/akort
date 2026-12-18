@@ -51,7 +51,7 @@ function signIn(manage: boolean): void {
   useAuthStore.setState({
     user: {
       id: 'u1',
-      email: 'a@ofis.lab',
+      email: 'a@example.com',
       display_name: 'A',
       is_active: true,
       last_login_at: null,

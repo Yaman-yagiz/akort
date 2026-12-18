@@ -136,7 +136,7 @@ class Settings(BaseSettings):
     # IdP group/role claim and its mapping to platform roles (JSON).
     oidc_role_claim: str = ""
     oidc_role_map: str = "{}"
-    # Empty = all domains. Comma-separated: "sirket.com,sirket.com.tr"
+    # Empty = all domains. Comma-separated: "example.com,example.org"
     oidc_allowed_domains: str = ""
     # Whether SSO links to an existing LOCAL account with the same email. Default
     # NO: someone who can change their email at the IdP could take over a local

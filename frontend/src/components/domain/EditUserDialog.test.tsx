@@ -11,7 +11,7 @@ const t = (key: string) => i18n.t(key)
 
 const USER: User = {
   id: 'u-2',
-  email: 'ayse@ofis.lab',
+  email: 'ayse@example.com',
   display_name: 'Ayşe',
   is_active: true,
   last_login_at: null,

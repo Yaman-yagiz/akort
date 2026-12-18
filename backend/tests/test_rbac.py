@@ -168,7 +168,7 @@ def test_custom_role_permissions_are_validated() -> None:
 async def _user(
     client: Any, admin: dict[str, str], roles: list[str]
 ) -> tuple[str, str, dict[str, str]]:
-    email = f"rbac-{uuid.uuid4().hex[:8]}@ofis.lab"
+    email = f"rbac-{uuid.uuid4().hex[:8]}@example.com"
     created = await client.post(
         "/api/v1/users",
         json={"email": email, "password": PASSWORD, "display_name": email, "roles": roles},

@@ -166,7 +166,7 @@ async def test_refused_deletions_leave_the_objects_in_place(
 
 
 async def _user(client: Any, admin: dict[str, str]) -> tuple[str, dict[str, str]]:
-    email = f"ckpt-{uuid.uuid4().hex[:8]}@ofis.lab"
+    email = f"ckpt-{uuid.uuid4().hex[:8]}@example.com"
     created = await client.post(
         "/api/v1/users",
         json={"email": email, "password": PASSWORD, "display_name": email, "roles": ["researcher"]},

@@ -20,7 +20,7 @@ PASSWORD = "rol-davranis-12345"
 
 
 async def _user(client: Any, admin: dict[str, str], roles: list[str]) -> dict[str, Any]:
-    email = f"rol-{uuid.uuid4().hex[:8]}@ofis.lab"
+    email = f"rol-{uuid.uuid4().hex[:8]}@example.com"
     created = await client.post(
         "/api/v1/users",
         json={"email": email, "password": PASSWORD, "display_name": email, "roles": roles},

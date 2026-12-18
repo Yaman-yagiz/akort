@@ -565,7 +565,7 @@ export const tr: TranslationSchema = {
       roleChanged: 'Proje rolü güncellendi: {{role}}.',
       tab: 'Üyeler',
       hint: 'Proje rolü üyenin bu projede ne yapabileceğini belirler. Salt okunur hesaplar (Gözlemci, Güvenlik denetçisi) rolden bağımsız yazamaz. Yönetici tüm projelere erişir.',
-      emailPlaceholder: 'kisi@kurum.com',
+      emailPlaceholder: 'kisi@example.com',
       add: 'Ekle',
       added: 'Üye eklendi.',
       empty: 'Henüz üye yok.',

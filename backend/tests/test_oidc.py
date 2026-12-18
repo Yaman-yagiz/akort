@@ -92,7 +92,7 @@ async def test_a_full_sso_login_issues_platform_tokens_without_putting_them_in_t
     start = await _start(client)
     idp["claims"] = {
         "sub": "u-100",
-        "email": "ayse@sirket.com.tr",
+        "email": "ayse@example.com",
         "email_verified": True,
         "name": "Ayse",
         "nonce": start["nonce"],
@@ -106,7 +106,7 @@ async def test_a_full_sso_login_issues_platform_tokens_without_putting_them_in_t
     exchanged = await client.post("/api/v1/auth/oidc/exchange", json={"code": query["sso"][0]})
     assert exchanged.status_code == 200, exchanged.text
     body = exchanged.json()
-    assert body["user"]["email"] == "ayse@sirket.com.tr"
+    assert body["user"]["email"] == "ayse@example.com"
     assert "researcher" in body["user"]["roles"]
     me = await client.get(
         "/api/v1/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"}
@@ -122,7 +122,7 @@ async def test_the_state_cannot_be_replayed(
     client: Any, idp: dict[str, Any], seeded: dict[str, Any]
 ) -> None:
     start = await _start(client)
-    idp["claims"] = {"sub": "u-101", "email": "ali@sirket.com.tr", "nonce": start["nonce"]}
+    idp["claims"] = {"sub": "u-101", "email": "ali@example.com", "nonce": start["nonce"]}
     first = await _callback(client, start["state"])
     assert "sso" in first
     second = await _callback(client, start["state"])
@@ -133,7 +133,7 @@ async def test_a_token_signed_by_another_key_is_refused(
     client: Any, idp: dict[str, Any], seeded: dict[str, Any]
 ) -> None:
     start = await _start(client)
-    idp["claims"] = {"sub": "u-102", "email": "sahte@sirket.com.tr", "nonce": start["nonce"]}
+    idp["claims"] = {"sub": "u-102", "email": "sahte@example.com", "nonce": start["nonce"]}
     idp["key"] = OTHER_KEY
     query = await _callback(client, start["state"])
     assert query["sso_error"] == ["oidc_token_invalid"]
@@ -144,7 +144,7 @@ async def test_a_token_from_another_login_attempt_is_refused(
 ) -> None:
     """If the nonce belongs to another request, the ID token was replayed."""
     start = await _start(client)
-    idp["claims"] = {"sub": "u-103", "email": "x@sirket.com.tr", "nonce": "baska-bir-istek"}
+    idp["claims"] = {"sub": "u-103", "email": "x@example.com", "nonce": "baska-bir-istek"}
     query = await _callback(client, start["state"])
     assert query["sso_error"] == ["oidc_nonce_mismatch"]
 
@@ -166,11 +166,11 @@ async def test_an_sso_user_cannot_bypass_sso_with_a_local_password(
 ) -> None:
     """When the organization disables the user at the IdP, access must end too."""
     start = await _start(client)
-    idp["claims"] = {"sub": "u-105", "email": "veli@sirket.com.tr", "nonce": start["nonce"]}
+    idp["claims"] = {"sub": "u-105", "email": "veli@example.com", "nonce": start["nonce"]}
     await _callback(client, start["state"])
     response = await client.post(
         "/api/v1/auth/login",
-        json={"email": "veli@sirket.com.tr", "password": "herhangi-bir-parola"},
+        json={"email": "veli@example.com", "password": "herhangi-bir-parola"},
     )
     assert response.status_code == 401
 
@@ -181,7 +181,7 @@ async def test_leaving_the_idp_group_removes_the_role_at_next_login(
     start = await _start(client)
     idp["claims"] = {
         "sub": "u-106",
-        "email": "zeynep@sirket.com.tr",
+        "email": "zeynep@example.com",
         "nonce": start["nonce"],
         "groups": ["ml-researchers"],
     }
@@ -194,7 +194,7 @@ async def test_leaving_the_idp_group_removes_the_role_at_next_login(
     start = await _start(client)
     idp["claims"] = {
         "sub": "u-106",
-        "email": "zeynep@sirket.com.tr",
+        "email": "zeynep@example.com",
         "nonce": start["nonce"],
         "groups": ["baska"],
     }
@@ -225,9 +225,9 @@ async def test_an_email_outside_the_allowed_domains_is_refused(
 ) -> None:
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "oidc_allowed_domains", "sirket.com.tr")
+    monkeypatch.setattr(settings, "oidc_allowed_domains", "example.com")
     start = await _start(client)
-    idp["claims"] = {"sub": "u-107", "email": "disari@baska.com", "nonce": start["nonce"]}
+    idp["claims"] = {"sub": "u-107", "email": "disari@example.org", "nonce": start["nonce"]}
     query = await _callback(client, start["state"])
     assert "sso" not in query
     assert query["sso_error"] == ["oidc_domain_not_allowed"]
@@ -240,7 +240,7 @@ async def test_an_unverified_email_is_refused(
     start = await _start(client)
     idp["claims"] = {
         "sub": "u-108",
-        "email": "dogrulanmamis@sirket.com.tr",
+        "email": "dogrulanmamis@example.com",
         "email_verified": False,
         "nonce": start["nonce"],
     }

@@ -39,10 +39,12 @@ describe('Publishing a GGUF series to the Hub', () => {
 
     await userEvent.type(
       screen.getByPlaceholderText('username/Akort-Bilge-9B-base-GGUF'),
-      'yagiz/Akort-Bilge-9B-base-GGUF',
+      'example-user/Akort-Bilge-9B-base-GGUF',
     )
     await userEvent.click(screen.getByRole('button', { name: t('exports.publishGguf.redraft') }))
-    await waitFor(() => expect(card).toHaveValue('# card for yagiz/Akort-Bilge-9B-base-GGUF'))
+    await waitFor(() =>
+      expect(card).toHaveValue('# card for example-user/Akort-Bilge-9B-base-GGUF'),
+    )
 
     await userEvent.click(screen.getByRole('radio', { name: t('exports.publish.public') }))
     await userEvent.click(
@@ -63,11 +65,11 @@ describe('Publishing a GGUF series to the Hub', () => {
       project_id: 'p-1',
       target: 'huggingface-hub',
       config: {
-        repo_id: 'yagiz/Akort-Bilge-9B-base-GGUF',
+        repo_id: 'example-user/Akort-Bilge-9B-base-GGUF',
         source_export_id: 'gguf-1',
         private: false,
         gated: true,
-        model_card: '# card for yagiz/Akort-Bilge-9B-base-GGUF',
+        model_card: '# card for example-user/Akort-Bilge-9B-base-GGUF',
       },
     })
   })

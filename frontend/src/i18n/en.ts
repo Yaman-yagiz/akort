@@ -567,7 +567,7 @@ export const en = {
       roleChanged: 'Project role updated: {{role}}.',
       tab: 'Members',
       hint: 'The project role decides what a member can do in this project. Read-only accounts (Viewer, Security auditor) never write, whatever the role. Administrators reach every project.',
-      emailPlaceholder: 'person@company.com',
+      emailPlaceholder: 'person@example.com',
       add: 'Add',
       added: 'Member added.',
       empty: 'No members yet.',

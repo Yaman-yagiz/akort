@@ -23,7 +23,7 @@ const ADMIN: User = {
 
 const AYSE = {
   id: 'u2',
-  email: 'ayse@ofis.lab',
+  email: 'ayse@example.com',
   display_name: 'Ayse',
   is_active: true,
   last_login_at: null,
@@ -34,7 +34,7 @@ const AYSE = {
 
 const CAN = {
   id: 'u3',
-  email: 'can@ofis.lab',
+  email: 'can@example.com',
   display_name: 'Can',
   is_active: false,
   last_login_at: null,
@@ -178,7 +178,7 @@ describe('SettingsPage', () => {
     const create = within(dialog).getByRole('button', { name: t('app.create') })
     expect(create).toBeDisabled()
 
-    await userEvent.type(within(dialog).getByLabelText(`${t('auth.email')}*`), 'yeni@ofis.lab')
+    await userEvent.type(within(dialog).getByLabelText(`${t('auth.email')}*`), 'yeni@example.com')
     await userEvent.type(within(dialog).getByLabelText(`${t('settings.displayName')}*`), 'Yeni')
     await userEvent.type(within(dialog).getByLabelText(`${t('auth.password')}*`), 'baslangic-1')
     await userEvent.click(
@@ -195,14 +195,14 @@ describe('SettingsPage', () => {
     )
     expect(calls.find((call) => call.method === 'POST' && call.path === '/v1/users')?.body).toEqual(
       {
-        email: 'yeni@ofis.lab',
+        email: 'yeni@example.com',
         password: 'baslangic-1',
         display_name: 'Yeni',
         roles: ['viewer'],
       },
     )
     expect(screen.queryByRole('dialog')).toBeNull()
-    const row = await rowOf('yeni@ofis.lab')
+    const row = await rowOf('yeni@example.com')
     expect(within(row).getByText(t('settings.roleNames.viewer'))).toBeInTheDocument()
     expect(userQueries(calls).length).toBeGreaterThan(before)
 
@@ -304,7 +304,7 @@ describe('SettingsPage', () => {
           ({
             ...CAN,
             id: `k${index}`,
-            email: `kisi${index}@ofis.lab`,
+            email: `kisi${index}@example.com`,
             display_name: `K${index}`,
           }) as User,
       ),
@@ -320,10 +320,12 @@ describe('SettingsPage', () => {
     const pager = screen.getAllByRole('navigation', { name: t('app.page') }).at(-1)!
     await userEvent.click(within(pager).getAllByRole('button', { name: t('app.next') })[0]!)
     await userEvent.click(
-      within(await rowOf('kisi9@ofis.lab')).getByRole('button', { name: t('settings.deleteUser') }),
+      within(await rowOf('kisi9@example.com')).getByRole('button', {
+        name: t('settings.deleteUser'),
+      }),
     )
     const dialog = await screen.findByRole('dialog')
-    await userEvent.type(within(dialog).getByRole('textbox'), 'kisi9@ofis.lab')
+    await userEvent.type(within(dialog).getByRole('textbox'), 'kisi9@example.com')
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.confirm') }))
 
     // It does not stay on an empty second page: the first page is requested again and shown.
@@ -338,7 +340,7 @@ describe('SettingsPage', () => {
       ...Array.from(
         { length: 10 },
         (_, index) =>
-          ({ ...CAN, id: `k${index}`, email: `kisi${index}@ofis.lab` }) as unknown as User,
+          ({ ...CAN, id: `k${index}`, email: `kisi${index}@example.com` }) as unknown as User,
       ),
     ]
     const { calls } = settingsApi(users)
@@ -360,7 +362,7 @@ describe('SettingsPage', () => {
     const pager = screen.getAllByRole('navigation', { name: t('app.page') }).at(-1)!
     await userEvent.selectOptions(within(pager).getByRole('combobox'), '25')
     await waitFor(() => expect(userQueries(calls).at(-1)?.query.get('limit')).toBe('25'))
-    expect(await rowOf('kisi9@ofis.lab')).toBeInTheDocument()
+    expect(await rowOf('kisi9@example.com')).toBeInTheDocument()
   })
 
   it('MFA reset: the email is typed, the POST body is sent; rejection and success are reported', async () => {

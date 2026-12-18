@@ -51,7 +51,7 @@ async def test_reseeding_leaves_real_accounts_and_removals_alone(
     from sqlalchemy import delete, select
 
     project_id = seeded["project_id"]
-    email = f"gercek-{uuid.uuid4().hex[:6]}@ofis.lab"
+    email = f"gercek-{uuid.uuid4().hex[:6]}@example.com"
     created = await client.post(
         "/api/v1/users",
         json={

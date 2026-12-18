@@ -417,7 +417,7 @@ describe('Settings: admin MFA reset', () => {
   const SSO: User = {
     ...ME,
     id: 'u-sso',
-    email: 'sso@ofis.com',
+    email: 'sso@example.com',
     auth_provider: 'oidc',
     mfa_enabled: false,
   }
