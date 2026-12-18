@@ -28,14 +28,13 @@ IGNORED_METHODS = {"HEAD", "OPTIONS"}
 
 def app_routes() -> list[dict[str, Any]]:
     sys.path.insert(0, str(REPO / "backend"))
+    from app.core.routes import api_routes
     from app.main import create_app
-    from fastapi.routing import APIRoute
 
     routes = []
-    for route in create_app().routes:
-        if not isinstance(route, APIRoute):
-            continue
-        for method in sorted(route.methods - IGNORED_METHODS):
+    # Effective routes: `app.routes` holds one node per included router since FastAPI 0.137.
+    for route in api_routes(create_app()):
+        for method in sorted(set(route.methods or ()) - IGNORED_METHODS):
             routes.append(
                 {
                     "method": method,

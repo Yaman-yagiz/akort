@@ -27,13 +27,12 @@ PASSWORD = "rbac-parola-12345"
 def test_every_route_declares_exactly_one_permission() -> None:
     """Default closed: a new endpoint cannot be added without declaring a permission."""
     from app.api.deps import _Gate
+    from app.core.routes import api_routes
     from app.main import app
-    from fastapi.routing import APIRoute
 
+    routes = api_routes(app)
     missing, doubled = [], []
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
+    for route in routes:
         gates = [d.call for d in route.dependant.dependencies if isinstance(d.call, _Gate)]
         if not gates:
             missing.append(f"{sorted(route.methods)} {route.path}")
@@ -41,6 +40,37 @@ def test_every_route_declares_exactly_one_permission() -> None:
             doubled.append(f"{sorted(route.methods)} {route.path}")
     assert not missing, f"endpoint declaring no permission: {missing}"
     assert not doubled, f"endpoint declaring more than one permission: {doubled}"
+    # The walk reaches into the included routers: with FastAPI 0.137+ `app.routes`
+    # holds one node per router, and a walk over it checked one endpoint and passed.
+    assert len(routes) > 200
+    assert "/api/v1/projects/{project_id}" in {route.path for route in routes}
+
+
+def test_the_route_walk_sees_every_documented_endpoint() -> None:
+    """The route checks see the endpoints FastAPI serves, with their full paths.
+
+    The OpenAPI schema is FastAPI's own list of what it serves; every operation
+    in it must be in the walk the permission, token and coverage checks use.
+    """
+    from app.core.routes import api_routes
+    from app.main import app
+
+    routes = api_routes(app)
+    walked = {(method, route.path) for route in routes for method in route.methods}
+    documented = {
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        for method in operations
+    }
+    assert documented, "the schema lists no operation"
+    assert documented <= walked, f"endpoint the route walk misses: {documented - walked}"
+    hidden = {
+        (method, route.path)
+        for route in routes
+        if not route.include_in_schema
+        for method in route.methods
+    }
+    assert walked - hidden == documented
 
 
 def test_an_undeclared_route_is_closed() -> None:
@@ -62,6 +92,62 @@ def test_an_undeclared_route_is_closed() -> None:
     with pytest.raises(ForbiddenError) as caught:
         _require_declared_route(SimpleNamespace(scope={"route": route}))  # type: ignore[arg-type]
     assert caught.value.code == "route_permission_missing"
+
+
+async def test_route_permission_missing_checks_routes_of_included_routers() -> None:
+    """The check reads the route a request matched in a NESTED router, with its full path.
+
+    FastAPI 0.137+ puts the route as declared on its own router in `scope["route"]`:
+    no include prefixes and no dependencies from `include_router`. A permission
+    declared on `include_router` counts (FastAPI runs it); a route declaring
+    none is closed and reported with its full path.
+    """
+    import httpx
+    from app.api.deps import Allow, get_current_user
+    from app.db.session import get_db
+    from app.main import _register_exception_handlers
+    from fastapi import APIRouter, Depends, FastAPI
+
+    items = APIRouter(prefix="/items")
+
+    @items.get("/{item_id}", dependencies=[Allow("project:read")])
+    async def declared(item_id: str) -> dict[str, str]:  # pragma: no cover
+        return {}
+
+    # Signs the user in (the check runs there) but declares no permission.
+    @items.get("/{item_id}/open", dependencies=[Depends(get_current_user)])
+    async def undeclared(item_id: str) -> dict[str, str]:  # pragma: no cover
+        return {}
+
+    gated = APIRouter(prefix="/gated")
+
+    @gated.get("/{item_id}")
+    async def declared_on_include(item_id: str) -> dict[str, str]:  # pragma: no cover
+        return {}
+
+    api = APIRouter()
+    api.include_router(items)
+    api.include_router(gated, dependencies=[Allow("project:read")])
+    probe = FastAPI()
+    probe.include_router(api, prefix="/api/v1")
+    _register_exception_handlers(probe)
+
+    async def no_db() -> Any:
+        yield None
+
+    probe.dependency_overrides[get_db] = no_db
+    transport = httpx.ASGITransport(app=probe)
+    bearer = {"Authorization": "Bearer not-a-real-token"}
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        closed = await client.get("/api/v1/items/1/open", headers=bearer)
+        assert closed.status_code == 403
+        assert closed.json()["code"] == "route_permission_missing"
+        assert closed.json()["detail"]["path"] == "/api/v1/items/{item_id}/open"
+        # Declared routes pass the check and fail later, on the fake token.
+        for path in ("/api/v1/items/1", "/api/v1/gated/1"):
+            response = await client.get(path, headers=bearer)
+            assert response.status_code == 401, path
+            assert response.json()["code"] == "invalid_token", path
 
 
 def test_the_frontend_catalog_matches_the_backend() -> None:

@@ -545,13 +545,12 @@ def _destructive_endpoints() -> list[Any]:
     have in common is that they make an object the user created
     inaccessible.
     """
+    from app.core.routes import api_routes
     from app.main import create_app
-    from fastapi.routing import APIRoute
 
     found = []
-    for route in create_app().routes:
-        if not isinstance(route, APIRoute):
-            continue
+    # The effective routes: `app.routes` holds one node per included router.
+    for route in api_routes(create_app()):
         name = route.name
         if "DELETE" in route.methods or name.startswith(("archive_", "delete_")):
             found.append(route)

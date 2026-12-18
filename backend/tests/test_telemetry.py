@@ -168,3 +168,50 @@ def test_a_webhook_trace_never_carries_the_secret_url_path() -> None:
     assert result["status"] == 200
     assert result["spans"] == ["webhook POST"]
     assert result["leaked"] is False
+
+
+def test_a_request_has_one_server_span_named_by_its_full_route_template() -> None:
+    """FastAPI 0.137+ includes routers lazily, and FastAPI 0.142+ has its own tracing.
+
+    The instrumentation must still name the span by the full template (not the raw
+    ID, not the template without `/api/v1`), and FastAPI's native tracing must stay
+    off next to it: two server spans per request would double every trace.
+    """
+    result = _run(
+        """
+        import asyncio, json, logging, uuid
+        import httpx
+        from opentelemetry import trace
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        from app.core import telemetry
+
+        assert telemetry.setup(service_name="akort-test")
+        exporter = InMemorySpanExporter()
+        trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(exporter))
+        from app.main import create_app
+
+        app = create_app()
+        # create_app sends logs to stdout; the failed OTLP export at exit (no
+        # collector) must not print after the result line.
+        logging.getLogger("opentelemetry").setLevel(logging.CRITICAL)
+        run_id = str(uuid.uuid4())
+
+        async def main():
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                return (await client.get(f"/api/v1/runs/{run_id}")).status_code
+
+        status = asyncio.run(main())
+        spans = exporter.get_finished_spans()
+        servers = [s for s in spans if s.kind == trace.SpanKind.SERVER]
+        print(json.dumps({
+            "status": status,
+            "servers": [[s.name, s.attributes.get("http.route")] for s in servers],
+            "leaked": any(run_id in s.name for s in spans),
+        }))
+        """
+    )
+    assert result["status"] == 401
+    assert result["servers"] == [["GET /api/v1/runs/{run_id}", "/api/v1/runs/{run_id}"]]
+    assert result["leaked"] is False

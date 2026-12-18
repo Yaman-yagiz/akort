@@ -28,6 +28,7 @@ from app.core.errors import (
     ValidationError,
 )
 from app.core.logging import get_logger, user_id_var
+from app.core.routes import matched_route
 from app.core.security import decode_token, issued_before
 from app.db.session import get_db
 from app.models.enums import DataClassification, RoleName
@@ -80,7 +81,7 @@ async def get_current_user(
         # API token: the scope is checked against this request's route. The route is
         # resolved BEFORE the dependencies; its tags are read from here.
         record = await api_tokens.resolve(session, token)
-        route = request.scope.get("route")
+        route = matched_route(request.scope)
         api_tokens.authorize(
             record,
             method=request.method,
@@ -131,28 +132,28 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 # --- Permission declaration (RBAC) -----------------------------------------------------
 
-_DECLARED: dict[int, bool] = {}
-
 
 def _route_is_declared(route: Any) -> bool:
-    key = id(route)
-    if key not in _DECLARED:
-        dependant = getattr(route, "dependant", None)
-        calls = [d.call for d in getattr(dependant, "dependencies", [])] if dependant else []
-        _DECLARED[key] = any(isinstance(call, _Gate) for call in calls)
-    return _DECLARED[key]
+    """Does the route's EFFECTIVE dependency list (`matched_route`) hold an `Allow` gate?
+
+    The effective list also has the dependencies added by `include_router`; it is
+    the list FastAPI runs, and the one the route check test reads (`api_routes`).
+    """
+    dependant = getattr(route, "dependant", None)
+    calls = [d.call for d in getattr(dependant, "dependencies", [])] if dependant else []
+    return any(isinstance(call, _Gate) for call in calls)
 
 
 def _require_declared_route(request: Request) -> None:
     """A route that declares no permission is closed: a new endpoint cannot stay open silently."""
-    route = request.scope.get("route")
+    route = matched_route(request.scope)
     if route is None or _route_is_declared(route):
         return
-    log.error("rbac.route_permission_missing", path=getattr(route, "path", None))
+    log.error("rbac.route_permission_missing", path=route.path)
     raise ForbiddenError(
         "This endpoint declares no permission; access is closed.",
         code="route_permission_missing",
-        detail={"path": getattr(route, "path", None)},
+        detail={"path": route.path},
     )
 
 
@@ -167,7 +168,7 @@ async def _deny(
     from app.models.enums import AuditResult
     from app.services.audit import AuditAction, record_audit
 
-    route = request.scope.get("route") if request is not None else None
+    route = matched_route(request.scope) if request is not None else None
     await record_audit(
         session,
         action=AuditAction.PERMISSION_DENIED,
@@ -182,7 +183,7 @@ async def _deny(
         detail={
             "permission": code,
             "method": request.method if request is not None else None,
-            "path": getattr(route, "path", None),
+            "path": route.path if route is not None else None,
             "via_api_token": _via_api_token.get(),
         },
     )

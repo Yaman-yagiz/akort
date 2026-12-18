@@ -13,8 +13,8 @@ from pathlib import Path
 from types import ModuleType
 
 import httpx
-from fastapi import FastAPI, HTTPException
-from fastapi.routing import APIRoute
+from app.core.routes import api_routes
+from fastapi import APIRouter, FastAPI, HTTPException
 
 from . import api_hits
 
@@ -33,20 +33,32 @@ def _tool() -> ModuleType:
 
 
 def _app() -> FastAPI:
-    app = FastAPI()
+    """Routes on nested, prefixed routers, as in the real app (`app/api/v1/router.py`).
 
-    @app.get("/api/v1/runs/{run_id}/logs", tags=["training"])
+    Since FastAPI 0.137 a route there knows only its own router's prefix; the
+    records and the report must still carry the full template.
+    """
+    runs = APIRouter(prefix="/runs", tags=["training"])
+
+    @runs.get("/{run_id}/logs")
     async def logs(run_id: str) -> list[str]:
         return [run_id]
 
-    @app.delete("/api/v1/runs/{run_id}", tags=["training"])
+    @runs.delete("/{run_id}")
     async def remove(run_id: str) -> None:
         raise HTTPException(status_code=409)
 
-    @app.post("/api/v1/never", tags=["misc"])
+    misc = APIRouter(tags=["misc"])
+
+    @misc.post("/never")
     async def never() -> None:
         return None
 
+    api = APIRouter()
+    api.include_router(runs)
+    api.include_router(misc)
+    app = FastAPI()
+    app.include_router(api, prefix="/api/v1")
     return app
 
 
@@ -95,8 +107,7 @@ def test_the_report_maps_live_paths_and_flags_error_only_endpoints() -> None:
             "tag": route.tags[0],
             "summary": route.name,
         }
-        for route in _app().routes
-        if isinstance(route, APIRoute)
+        for route in api_routes(_app())
         for method in route.methods
     ]
     hits = {

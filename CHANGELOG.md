@@ -30,8 +30,13 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   rules), mypy 1.20.
 - Frontend minor and patch updates, among them TanStack Query and Virtual, lucide-react,
   Tailwind CSS and Vitest.
-- FastAPI stays on 0.136 and SQLAlchemy on 2.0 for now: FastAPI 0.137 includes routers
-  lazily and SQLAlchemy 2.1 changes its typing, so both get their own migration.
+- FastAPI 0.168 (from 0.136). FastAPI now includes routers lazily; the permission check,
+  API token scopes, the audit log and the Prometheus `path` label read each route through
+  FastAPI's route contexts, so they keep the full route template
+  (`/api/v1/projects/{project_id}`). Uploaded file fields are `format: binary` in the
+  OpenAPI schema.
+- SQLAlchemy stays on 2.0 for now: SQLAlchemy 2.1 changes its typing, so it gets its own
+  migration.
 - The code base is in English: comments, docstrings, server and log messages, test names,
   the ADRs and the docs. New English versions of the benchmark guide and the DGX Spark and
   NVIDIA Linux hardware guides sit next to their Turkish originals. The Turkish interface,

@@ -2,9 +2,10 @@
 # Source: pyproject.toml [project].dependencies
 # Security: starlette 0.41 and older pyjwt/python-multipart/cryptography had known
 # vulnerabilities (pip-audit, 2026-10-08). starlette is pinned explicitly.
-# 0.137 adds routes lazily (_IncludedRouter): metric labels and route
-# checks work via app.routes/scope["route"]; that migration is done separately.
-fastapi==0.136.3
+# FastAPI 0.137+ includes routers lazily: `app.routes` is a tree and scope["route"]
+# lacks the include prefixes. Read routes through app/core/routes.py
+# (fastapi.routing.iter_route_contexts), never app.routes or scope["route"].
+fastapi==0.168.3
 starlette==1.10.0
 uvicorn[standard]==0.56.0
 pydantic==2.14.4

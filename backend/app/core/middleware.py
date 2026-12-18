@@ -16,6 +16,7 @@ from app.core.metrics import (
     http_request_duration_seconds,
     http_requests_total,
 )
+from app.core.routes import matched_route
 
 log = get_logger("http")
 
@@ -25,12 +26,14 @@ _REQUEST_ID_HEADER = "x-request-id"
 def _route_template(request: Request) -> str:
     """Use the route template instead of the path to keep cardinality low.
 
+    The template is the FULL one (`/api/v1/projects/{project_id}`), with the
+    prefixes of the routers that include the route (`matched_route`).
     For a request that matches no route (404) the RAW path is not recorded:
     random URL scans created a new time series (counter + histogram buckets)
     for every path and grew API memory without bound.
     """
-    route = request.scope.get("route")
-    path = getattr(route, "path", None)
+    route = matched_route(request.scope)
+    path = route.path if route is not None else None
     return str(path) if path else UNMATCHED_PATH_LABEL
 
 

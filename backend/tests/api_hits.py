@@ -17,6 +17,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from app.core.routes import matched_route
+
 HITS: dict[tuple[str, str], set[int]] = {}
 
 
@@ -44,8 +46,9 @@ class RouteRecorder:
         try:
             await self.app(scope, receive, capture)
         finally:
-            route = scope.get("route")
-            path = getattr(route, "path", None)
+            # The full template: `scope["route"]` lacks the include_router prefixes.
+            route = matched_route(scope)
+            path = route.path if route is not None else None
             if path:
                 HITS.setdefault((str(scope.get("method", "GET")), path), set()).update(status)
 

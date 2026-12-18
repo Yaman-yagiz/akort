@@ -17,9 +17,12 @@ def test_every_router_tag_is_classified_for_tokens() -> None:
     but it must not stay silent: a new area's token policy must be a
     deliberate decision.
     """
+    from app.core.routes import api_routes
     from app.main import app
 
-    tags = {tag for route in app.routes for tag in (getattr(route, "tags", None) or [])}
+    tags = {str(tag) for route in api_routes(app) for tag in route.tags}
+    # The tags of the included routers: `app.routes` holds one node per router.
+    assert {"projects", "training", "models"} <= tags
     classified = (
         set(api_tokens.WRITE_SCOPE_BY_TAG)
         | api_tokens.READ_ONLY_TAGS
