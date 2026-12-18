@@ -85,6 +85,14 @@ describe('SettingsPage', () => {
     localStorage.removeItem('akort.refresh_token')
   })
 
+  it('shows the app version from package.json, not a hand-written number', async () => {
+    const { version } = (await import('../../package.json')).default
+    settingsApi([ADMIN])
+    renderWithProviders(<SettingsPage />)
+    expect(await screen.findByText(version)).toBeInTheDocument()
+    expect(version).toMatch(/^\d+\.\d+\.\d+/)
+  })
+
   it.each([
     [true, true],
     [false, false],

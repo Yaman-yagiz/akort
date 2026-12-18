@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
@@ -64,8 +65,14 @@ export function chunkFor(id: string): string | undefined {
 
 // Vite was chosen over Next.js (see docs/ADR/0001-vite-yerine-nextjs.md):
 // there is no SSR/SEO need; the product is an SPA running on a closed network.
+// The version shown in Settings comes from package.json, so a release changes it in one place.
+const appVersion: string = JSON.parse(
+  readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8'),
+).version
+
 export default defineConfig({
   plugins: [react()],
+  define: { __APP_VERSION__: JSON.stringify(appVersion) },
   resolve: {
     alias: { '@': path.resolve(__dirname, './src') },
   },

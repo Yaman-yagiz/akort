@@ -253,7 +253,7 @@ export default function SettingsPage() {
             <KeyValue
               columns={3}
               items={[
-                { label: t('settings.version'), value: <Code>1.0.0</Code> },
+                { label: t('settings.version'), value: <Code>{__APP_VERSION__}</Code> },
                 {
                   label: t('settings.computeProvider'),
                   value: <Code>{infrastructure?.compute_provider ?? '—'}</Code>,

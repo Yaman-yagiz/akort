@@ -9,6 +9,8 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - Prebuilt images. Each release publishes every image an install needs, the API, web and
@@ -137,5 +139,6 @@ The first public release.
 - i18next 26.7.2 in the web interface.
 - The dependency audit in CI now covers every pinned training requirement.
 
-[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Yaman-yagiz/akort/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Yaman-yagiz/akort/releases/tag/v1.0.0
