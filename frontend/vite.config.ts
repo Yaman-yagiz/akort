@@ -63,7 +63,7 @@ export function chunkFor(id: string): string | undefined {
   return undefined
 }
 
-// Vite was chosen over Next.js (see docs/ADR/0001-vite-yerine-nextjs.md):
+// Vite was chosen over Next.js (see docs/ADR/0001-vite-over-nextjs.md):
 // there is no SSR/SEO need; the product is an SPA running on a closed network.
 // The version shown in Settings comes from package.json, so a release changes it in one place.
 const appVersion: string = JSON.parse(
