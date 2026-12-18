@@ -260,14 +260,14 @@ class ActivationShape:
     """
 
     positions: int
-    """Katmanlardan gecen konum sayisi (token, yama, ses karesi)."""
+    """Number of positions passing through the layers (tokens, patches, audio frames)."""
     logit_positions: int
-    """Sozcuk dagarcigi boyutunda logit ureten konum sayisi (0 = yok)."""
+    """Number of positions producing vocabulary-sized logits (0 = none)."""
     hidden_per_layer: float = ACTIVATION_HIDDEN_PER_LAYER
     extra_mb: float = 0.0
-    """Katmanlarin disinda kalan aktivasyon (ses evrisim kodlayicisi), MB."""
+    """Activation outside the layers (audio convolution encoder), MB."""
     sequences: int = 1
-    """Ornek basina ayri kodlanan dizi sayisi (gommede anchor, positive, negative)."""
+    """Sequences encoded separately per sample (embeddings: anchor, positive, negative)."""
 
 
 def activation_shape(
@@ -326,20 +326,20 @@ class ModelShape:
     vocab_size: int = 32000
     num_attention_heads: int = 32
     num_key_value_heads: int | None = None
-    """Grouped-query attention'da KV kafa sayisi. None ise MHA varsayilir.
+    """Number of KV heads in grouped-query attention. None means MHA is assumed.
 
-    KV cache boyutu icin kritiktir: GQA kullanan modellerde cache, kafa
-    sayisi oraninda kucuktur (or. Llama 3 8B: 32 kafa, 8 KV kafasi).
+    Critical for the KV cache size: in models using GQA the cache is smaller
+    in proportion to the head count (e.g. Llama 3 8B: 32 heads, 8 KV heads).
     """
 
     context_length: int = 0
-    """Modelin destekledigi en buyuk baglam; 0 ise bilinmiyor."""
+    """Largest context the model supports; 0 means unknown."""
 
     eager_attention: bool = False
-    """Dikkat matrisi acikca tutulur (SDPA yok, `EAGER_ATTENTION_FAMILIES`)."""
+    """The attention matrix is held explicitly (no SDPA, `EAGER_ATTENTION_FAMILIES`)."""
 
     tied_embeddings: bool | None = None
-    """Gomme ve cikis katmani ayni matris mi. None ise bilinmiyor: ayri sayilir."""
+    """Whether the embedding and output layer share one matrix. None: unknown, counted apart."""
 
     def embedding_params(self) -> int:
         """Parameter count of embedding + output layer (a single matrix if shared)."""
@@ -848,7 +848,7 @@ def build_suggestions(
         suggestions.append(
             {
                 "code": "unsloth_zero_dropout",
-                "message": "lora_dropout'u 0 yapin (Unsloth'un birlesik LoRA cekirdekleri).",
+                "message": "Set lora_dropout to 0 (Unsloth's fused LoRA kernels).",
                 "field": "lora_dropout",
                 "value": 0.0,
             }
@@ -857,7 +857,7 @@ def build_suggestions(
         suggestions.append(
             {
                 "code": "use_4bit",
-                "message": "4-bit NF4 quantization'a gecin.",
+                "message": "Switch to 4-bit NF4 quantization.",
                 "field": "quantization",
                 "value": "4bit-nf4",
             }
@@ -866,7 +866,7 @@ def build_suggestions(
         suggestions.append(
             {
                 "code": "enable_grad_checkpointing",
-                "message": "gradient_checkpointing'i acin.",
+                "message": "Turn on gradient_checkpointing.",
                 "field": "gradient_checkpointing",
                 "value": True,
             }
@@ -876,9 +876,9 @@ def build_suggestions(
             {
                 "code": "reduce_batch",
                 "message": (
-                    f"per_device_batch_size'i {batch_size} yerine 1 yapip "
-                    f"gradient_accumulation_steps'i {batch_size} katina cikarin "
-                    "(efektif batch degismez)."
+                    f"Set per_device_batch_size from {batch_size} to 1 and raise "
+                    f"gradient_accumulation_steps {batch_size}-fold "
+                    "(the effective batch stays the same)."
                 ),
                 "field": "per_device_batch_size",
                 "value": 1,
@@ -889,7 +889,7 @@ def build_suggestions(
         suggestions.append(
             {
                 "code": "reduce_seq_len",
-                "message": f"max_seq_length'i {target}'e dusurun.",
+                "message": f"Lower max_seq_length to {target}.",
                 "field": "max_seq_length",
                 "value": target,
             }
@@ -898,7 +898,7 @@ def build_suggestions(
         suggestions.append(
             {
                 "code": "use_paged_optimizer",
-                "message": "optim='paged_adamw_8bit' kullanin.",
+                "message": "Use optim='paged_adamw_8bit'.",
                 "field": "optim",
                 "value": "paged_adamw_8bit",
             }
@@ -907,7 +907,7 @@ def build_suggestions(
         suggestions.append(
             {
                 "code": "reduce_lora_r",
-                "message": f"lora_r'i {lora_r} yerine 16 yapin.",
+                "message": f"Set lora_r from {lora_r} to 16.",
                 "field": "lora_r",
                 "value": 16,
             }
@@ -917,8 +917,8 @@ def build_suggestions(
             {
                 "code": "smaller_model",
                 "message": (
-                    "Bu konfigurasyon bu GPU icin fazla. Daha kucuk bir taban "
-                    "model secin (or. 1.5B siniftan)."
+                    "This configuration is too much for this GPU. Choose a smaller base "
+                    "model (for example the 1.5B class)."
                 ),
                 "field": "base_model",
                 "value": None,
@@ -951,8 +951,8 @@ def downscale_config(
             return None
         updated["quantization"] = "4bit-nf4"
         return updated, (
-            "quantization none -> 4bit-nf4 (model yuklenirken bellek yetmedi; batch ve "
-            "dizi uzunlugu yuklemeyi kucultmez)"
+            "quantization none -> 4bit-nf4 (memory ran out while loading the model; batch "
+            "size and sequence length do not shrink the load)"
         )
     batch = int(updated.get("per_device_batch_size", 1))
     accumulation = int(updated.get("gradient_accumulation_steps", 1))
@@ -1068,9 +1068,9 @@ def calibration_report(
         # would mean "the estimate held exactly".
         report["measured"] = False
         report["reason"] = (
-            "Tahmin yok; is bu alan eklenmeden once olusturulmus olabilir."
+            "No estimate; the job may have been created before this field existed."
             if report["estimated_mb"] is None
-            else "Tepe VRAM olculemedi; bu host GPU bellegini raporlamiyor olabilir."
+            else "Peak VRAM could not be measured; this host may not report GPU memory."
         )
         return report
 
@@ -1097,16 +1097,16 @@ def calibration_report(
         report["zone_shifted"] = report["measured_zone"] != report.get("predicted_zone")
 
     if report["within_tolerance"]:
-        report["note"] = "Tahmin olculen tepe degerle uyumlu."
+        report["note"] = "The estimate matches the measured peak."
     elif report["direction"] == "under":
         report["note"] = (
-            "Tahmin OLCULENDEN DUSUKTU: bu yapilandirma icin gosterilen bolge "
-            "gercekte olandan iyimserdi. Ayni kosulda batch buyutmeden once "
-            "bu sapma dikkate alinmali."
+            "The estimate was LOWER than measured: the zone shown for this configuration "
+            "was more optimistic than reality. Take this deviation into account "
+            "before raising the batch under the same conditions."
         )
     else:
         report["note"] = (
-            "Tahmin OLCULENDEN YUKSEKTI: donanim gereginden fazla dolu gosterildi; "
-            "ayni kosulda daha buyuk batch denenebilir."
+            "The estimate was HIGHER than measured: the hardware was shown as fuller "
+            "than it was; a larger batch can be tried under the same conditions."
         )
     return report

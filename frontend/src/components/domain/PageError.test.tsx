@@ -45,7 +45,7 @@ const serverError = new ApiError(500, {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('PageError', () => {
-  it('gecersiz kimlik (422, path): bulunamadi + listeye donus, tekrar dene YOK', () => {
+  it('invalid id (422, path): not found + back to the list, NO retry', () => {
     const onRetry = vi.fn()
     renderWithProviders(<PageError error={pathError} onRetry={onRetry} />, {
       route: '/app/runs/not-a-uuid',
@@ -61,7 +61,7 @@ describe('PageError', () => {
     )
   })
 
-  it('404: model versiyonu Modeller listesine doner', () => {
+  it('404: a model version goes back to the Models list', () => {
     renderWithProviders(<PageError error={notFound} onRetry={vi.fn()} />, {
       route: '/app/models/versions/yok',
     })
@@ -72,7 +72,7 @@ describe('PageError', () => {
     )
   })
 
-  it('listenin kendisinde 404 panele doner', () => {
+  it('a 404 on the list itself goes back to the dashboard', () => {
     renderWithProviders(<PageError error={notFound} />, { route: '/app/runs' })
     expect(screen.getByRole('link', { name: en.notFound.toDashboard })).toHaveAttribute(
       'href',
@@ -80,13 +80,13 @@ describe('PageError', () => {
     )
   })
 
-  it('yonlendirici disinda da cizilir (baglantisiz)', () => {
+  it('also renders outside the router (without links)', () => {
     render(<PageError error={notFound} />)
     expect(screen.getByText(en.errors.not_found)).toBeInTheDocument()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
-  it('403: yetkisiz + sunucu nedeni, tekrar dene yok (degismedi)', () => {
+  it('403: forbidden + server reason, no retry (unchanged)', () => {
     renderWithProviders(<PageError error={forbidden} onRetry={vi.fn()} />, { route: '/app/runs/x' })
     expect(screen.getByText(en.errors.forbidden)).toBeInTheDocument()
     expect(screen.getByText('Bu projede yetkiniz yok.')).toBeInTheDocument()
@@ -94,7 +94,7 @@ describe('PageError', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
-  it('5xx: beklenmeyen hata + tekrar dene (degismedi)', async () => {
+  it('5xx: unexpected error + retry (unchanged)', async () => {
     const onRetry = vi.fn()
     const user = userEvent.setup()
     renderWithProviders(<PageError error={serverError} onRetry={onRetry} />, {
@@ -106,7 +106,7 @@ describe('PageError', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
-  it('5xx: genel olmayan sunucu mesaji aciklama olarak kalir', () => {
+  it('5xx: a non-generic server message stays as the description', () => {
     const specific = new ApiError(503, {
       code: 'app_error',
       message: 'Nesne deposuna ulasilamiyor.',
@@ -117,30 +117,30 @@ describe('PageError', () => {
     expect(screen.getByText('Nesne deposuna ulasilamiyor.')).toBeInTheDocument()
   })
 
-  it('sayfanin yerine gosterildiginde baslik h1 olur (asPage)', () => {
+  it('when shown in place of the page the heading is an h1 (asPage)', () => {
     renderWithProviders(<PageError error={serverError} onRetry={vi.fn()} asPage />)
     expect(screen.getByRole('heading', { level: 1, name: en.errors.unknown })).toBeInTheDocument()
   })
 
-  it('liste icinde (varsayilan) sayfa basligi eklemez', () => {
+  it('inside a list (default) adds no page heading', () => {
     renderWithProviders(<PageError error={serverError} onRetry={vi.fn()} />)
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
   })
 
-  it('ag hatasi: sunucuya ulasilamadi + tekrar dene (degismedi)', () => {
+  it('network error: could not reach the server + retry (unchanged)', () => {
     renderWithProviders(<PageError error={new TypeError('Failed to fetch')} onRetry={vi.fn()} />)
     expect(screen.getByText(en.errors.network)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: en.app.retry })).toBeInTheDocument()
   })
 
-  it('ayrintisiz 422 bulunamadi sayilmaz', () => {
+  it('a 422 without details is not treated as not found', () => {
     const bare = new ApiError(422, { code: 'validation_error', message: 'x', detail: {} })
     renderWithProviders(<PageError error={bare} onRetry={vi.fn()} />, { route: '/app/runs/x' })
     expect(screen.queryByText(en.errors.not_found)).not.toBeInTheDocument()
     expect(screen.getByText(en.errors.validation_error)).toBeInTheDocument()
   })
 
-  it('yol disi 422: "beklenmeyen" degil, gecersiz veri der', () => {
+  it('a non-path 422: says invalid data, not "unexpected"', () => {
     renderWithProviders(<PageError error={queryError} onRetry={vi.fn()} />, { route: '/app/runs' })
     expect(screen.getByText(en.errors.validation_error)).toBeInTheDocument()
     expect(screen.queryByText(en.errors.unknown)).not.toBeInTheDocument()
@@ -148,8 +148,8 @@ describe('PageError', () => {
   })
 })
 
-describe('kosu ayrintisi, gecersiz kimlik (uctan uca)', () => {
-  it('/app/runs/not-a-uuid "bulunamadi" ve Egitimler baglantisi gosterir', async () => {
+describe('run detail, invalid id (end to end)', () => {
+  it('/app/runs/not-a-uuid shows "not found" and a link to Trainings', async () => {
     useAuthStore.setState({
       user: {
         id: 'u1',

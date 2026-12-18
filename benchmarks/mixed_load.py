@@ -62,7 +62,7 @@ def setup(client: Any, args: argparse.Namespace, state: dict[str, Any]) -> dict[
                     "modality": "text",
                     "task_type": "llm-pretrain",
                     "dataset_format": "raw-text",
-                    "description": "Karisik yuk testi icin gecici: Dolly baglam metinleri.",
+                    "description": "Temporary, for the mixed load test: Dolly context texts.",
                 },
             ),
             201,
@@ -82,10 +82,10 @@ def setup(client: Any, args: argparse.Namespace, state: dict[str, Any]) -> dict[
         def ready() -> dict[str, Any] | None:
             version = client.ok(client.get(f"/v1/dataset-versions/{version_id}"))
             if version["status"] == "invalid":
-                raise RuntimeError(f"veri seti gecersiz: {version.get('validation_errors_json')}")
+                raise RuntimeError(f"dataset invalid: {version.get('validation_errors_json')}")
             return version if version["status"] == "ready" else None
 
-        platform_arm.wait(ready, timeout=900, interval=3, what="ham metin veri seti")
+        platform_arm.wait(ready, timeout=900, interval=3, what="raw text dataset")
         mixed.update(rag_dataset_id=dataset["id"], rag_dataset_name=dataset["name"])
         mixed["rag_version_id"] = version_id
     if not mixed.get("corpus_id"):
@@ -275,35 +275,35 @@ def cleanup(client: Any, state: dict[str, Any]) -> None:
                 f"/v1/exports/{job['id']}/delete",
                 json={
                     "confirm_name": f"{detail['target']}-{job['id'][:8]}",
-                    "reason": "karisik yuk testi",
+                    "reason": "mixed load test",
                 },
             )
-            print("disa aktarim", name, response.status_code)
+            print("export", name, response.status_code)
         elif job["kind"] == "training":
             detail = client.ok(client.get(f"/v1/training/jobs/{job['id']}"))
             response = client.post(
                 f"/v1/training/jobs/{job['id']}/delete",
-                json={"confirm_name": detail["name"], "reason": "karisik yuk testi"},
+                json={"confirm_name": detail["name"], "reason": "mixed load test"},
             )
-            print("egitim", response.status_code)
+            print("training", response.status_code)
     if mixed.get("corpus_id"):
         response = client.delete(
             f"/v1/rag/corpora/{mixed['corpus_id']}",
-            json={"confirm_name": mixed["corpus_name"], "reason": "karisik yuk testi"},
+            json={"confirm_name": mixed["corpus_name"], "reason": "mixed load test"},
         )
-        print("korpus", response.status_code)
+        print("corpus", response.status_code)
     if mixed.get("suite_id"):
         response = client.post(
             f"/v1/evaluation-suites/{mixed['suite_id']}/delete",
-            json={"confirm_name": mixed["suite_name"], "reason": "karisik yuk testi"},
+            json={"confirm_name": mixed["suite_name"], "reason": "mixed load test"},
         )
-        print("metrik seti", response.status_code)
+        print("metric set", response.status_code)
     if mixed.get("rag_dataset_id"):
         response = client.post(
             f"/v1/datasets/{mixed['rag_dataset_id']}/delete",
-            json={"confirm_name": mixed["rag_dataset_name"], "reason": "karisik yuk testi"},
+            json={"confirm_name": mixed["rag_dataset_name"], "reason": "mixed load test"},
         )
-        print("veri seti", response.status_code)
+        print("dataset", response.status_code)
     state.pop("mixed", None)
 
 

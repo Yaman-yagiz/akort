@@ -112,7 +112,7 @@ def test_a_small_probe_is_marked_underpowered() -> None:
     summary = judge.summarize_position_probe(_pairs(2, 1, count=6))
     assert summary is not None
     assert summary["underpowered"] is True
-    assert any("cift karsilastirildi" in w for w in summary["warnings"])
+    assert any("pairs were compared" in w for w in summary["warnings"])
 
 
 # --- Three-valued verdict --------------------------------------------------
@@ -148,7 +148,7 @@ def test_position_bias_alone_makes_the_judge_untrusted() -> None:
         **MEASURED_BASE["position"],
         "position_biased": True,
         "first_position_rate": 0.78,
-        "warnings": ["Yargic ilk siradaki cevabi sistematik olarak tercih ediyor."],
+        "warnings": ["The judge systematically prefers the answer in the first slot."],
     }
     verdict = _verdict(position=biased)
     assert verdict["verdict"] == "untrusted"
@@ -196,8 +196,8 @@ def test_the_reference_failure_names_both_readings() -> None:
     """
     verdict = _verdict(reference_mean=3.0)
     detail = next(c["detail"] for c in verdict["checks"] if c["name"] == "reference_discrimination")
-    assert "ayirt etmiyor" in detail
-    assert "referans duzeyinde" in detail
+    assert "may not discriminate" in detail
+    assert "at reference level" in detail
 
 
 def test_every_check_appears_with_a_status_and_a_reason() -> None:
@@ -213,7 +213,7 @@ def test_every_check_appears_with_a_status_and_a_reason() -> None:
     }
     for check in verdict["checks"]:
         assert check["status"] in {"passed", "failed", "not_measured"}
-        assert check["detail"], f"{check['name']} gerekcesiz"
+        assert check["detail"], f"{check['name']} has no reason"
 
 
 def test_every_check_carries_a_code_and_the_numbers_of_its_sentence() -> None:
@@ -226,12 +226,12 @@ def test_every_check_carries_a_code_and_the_numbers_of_its_sentence() -> None:
     verdict = _verdict(parse_failure_rate=0.375)
     by_name = {check["name"]: check for check in verdict["checks"]}
     for check in verdict["checks"]:
-        assert check["code"], f"{check['name']} kodsuz"
+        assert check["code"], f"{check['name']} has no code"
         assert isinstance(check["params"], dict)
     readability = by_name["readability"]
     assert readability["code"] == "parse_failures_high"
     assert readability["params"] == {"unreadable_fraction": 0.375}
-    assert "%38" in readability["detail"]  # the old text stays as a fallback
+    assert "38%" in readability["detail"]  # the old text stays as a fallback
     assert by_name["discrimination"]["params"] == {"distinct_scores": 3}
     assert by_name["human_agreement"]["params"]["interpretation"] == "iyi"
 
@@ -269,12 +269,12 @@ def test_a_legacy_position_block_without_codes_keeps_the_server_sentence() -> No
         "position_biased": True,
         "first_position_rate": 0.8,
         "pair_count": 30,
-        "warnings": ["Yargic ilk siradaki cevabi sistematik olarak tercih ediyor."],
+        "warnings": ["The judge systematically prefers the answer in the first slot."],
     }
     check = next(c for c in _verdict(position=legacy)["checks"] if c["name"] == "position_bias")
     assert check["code"] == "position_failed"
     assert "parts" not in check
-    assert check["detail"].startswith("Yargic ilk siradaki")
+    assert check["detail"].startswith("The judge systematically prefers")
 
 
 def test_an_unreadable_position_probe_carries_a_reason_code() -> None:

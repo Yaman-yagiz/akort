@@ -1104,12 +1104,12 @@ def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
         encoding="utf-8",
     )
     size_kb = path.stat().st_size / 1024
-    print(f"  {path.name}: {len(rows)} satir, {size_kb:.0f} KB")
+    print(f"  {path.name}: {len(rows)} rows, {size_kb:.0f} KB")
 
 
 def main() -> int:
     output = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("scripts/demo_data")
-    print("Faz 9 demo veri setleri uretiliyor...")
+    print("Generating the Phase 9 demo datasets...")
     write_jsonl(output / "soc_preference.jsonl", generate_preference())
     write_jsonl(output / "security_corpus_raw_text.jsonl", generate_raw_text())
     write_jsonl(output / "security_ner.jsonl", generate_token_classification())

@@ -7,8 +7,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Disk kullanimi %85 esigini asti"
-          description: "Yeni job'lar kuyruga alinmiyor. Checkpoint'leri temizleyin."
+          summary: "Disk usage passed the 85% threshold"
+          description: "New jobs are not being queued. Clean up checkpoints."
 
       - alert: GpuSicaklikYuksek
         expr: akort_gpu_temperature_celsius > 83
@@ -16,7 +16,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "GPU sicakligi yuksek ({{ $value }} C)"
+          summary: "GPU temperature high ({{ $value }} C)"
 
       - alert: KuyrukBirikiyor
         expr: akort_queue_length{queue="gpu"} > 5
@@ -24,7 +24,7 @@ groups:
         labels:
           severity: info
         annotations:
-          summary: "GPU kuyrugunda 5'ten fazla job bekliyor"
+          summary: "More than 5 jobs waiting in the GPU queue"
 
       - alert: ApiHataOrani
         expr: |
@@ -34,4 +34,4 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "API 5xx orani %5'in uzerinde"
+          summary: "API 5xx rate above 5%"

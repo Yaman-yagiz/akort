@@ -43,13 +43,13 @@ const DATASHEET = {
   labeling: { measured: false },
 }
 
-describe('Datasheet sekmesi', () => {
+describe('Datasheet tab', () => {
   afterEach(async () => {
     vi.unstubAllGlobals()
     await i18n.changeLanguage('en')
   })
 
-  it('soru ve bolum basliklarini soru anahtarindan arayuz dilinde kurar', async () => {
+  it('builds question and section headings from the question key in the UI language', async () => {
     // The English UI showed "Hangi kullanimlar icin uygun?".
     vi.stubGlobal('fetch', mockApi({ [`/v1/datasets/${DATASET}/datasheet`]: DATASHEET }))
     renderWithProviders(<DatasheetTab datasetId={DATASET} />)
@@ -59,7 +59,7 @@ describe('Datasheet sekmesi', () => {
     expect(screen.queryByText(/kullanimlar icin/)).toBeNull()
   })
 
-  it('ret nedeni bildirilir, yazilan formda kalir; uygulanmaz gerekceyle kaydedilir', async () => {
+  it('a rejection reason is reported and the input stays in the form; not applicable is saved with a reason', async () => {
     useToastStore.setState({ toasts: [] })
     let refuse = true
     const { calls } = stubApi({
@@ -113,7 +113,7 @@ describe('Datasheet sekmesi', () => {
     await waitFor(() => expect(purpose).toHaveValue(''))
   })
 
-  it('Turkce arayuzde dogru Turkce yazimla; bilinmeyen soru sunucu metniyle', async () => {
+  it('in the Turkish UI with correct Turkish spelling; an unknown question with the server text', async () => {
     await i18n.changeLanguage('tr')
     vi.stubGlobal(
       'fetch',

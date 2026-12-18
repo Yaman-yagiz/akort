@@ -22,7 +22,7 @@ def test_reported_accuracy_carries_nine_points_of_uncertainty() -> None:
     assert low == pytest.approx(0.766, abs=0.01)
     assert high == pytest.approx(0.945, abs=0.01)
     half_width = (high - low) / 2
-    assert half_width > 0.08, "51 ornekte aralik dar cikamaz"
+    assert half_width > 0.08, "with 51 samples the interval cannot be narrow"
 
 
 def test_interval_narrows_as_samples_grow() -> None:
@@ -44,7 +44,7 @@ def test_interval_stays_inside_zero_one() -> None:
 def test_perfect_score_still_has_uncertainty() -> None:
     """10/10 correct DOES NOT MEAN the true accuracy is 1.0."""
     low, high = unc.wilson_interval(10, 10)
-    assert low < 0.8, "kusursuz skorda bile alt sinir 1.0 olamaz"
+    assert low < 0.8, "even with a perfect score the lower bound cannot be 1.0"
     assert high == 1.0
 
 
@@ -96,7 +96,7 @@ def test_fifty_samples_cannot_separate_five_points() -> None:
     """
     detectable = unc.minimum_detectable_difference(51)
     assert detectable is not None
-    assert detectable > 0.15, "51 ornekte ayirt esigi yirmi puan civarindadir"
+    assert detectable > 0.15, "with 51 samples the detection threshold is around twenty points"
 
 
 def test_eight_hundred_samples_can() -> None:

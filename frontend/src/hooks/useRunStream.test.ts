@@ -30,8 +30,8 @@ const EMPTY: RunStreamState = {
 let seq = 0
 const nextSeq = () => (seq += 1)
 
-describe('canli akis olaylari', () => {
-  it('bir partideki olaylar tek guncellemede uygulanir', () => {
+describe('live stream events', () => {
+  it('the events in a batch are applied in a single update', () => {
     const next = applyStreamEvents(
       EMPTY,
       [
@@ -55,7 +55,7 @@ describe('canli akis olaylari', () => {
     expect(EMPTY.metrics).toEqual({})
   })
 
-  it('metrik serisi sinirsiz buyumez; tepe ve son nokta korunur', () => {
+  it('a metric series does not grow without limit; the peak and the last point are kept', () => {
     let state = EMPTY
     for (let step = 1; step <= MAX_LIVE_POINTS * 5; step += 1) {
       const value = step === 1234 ? 99 : 1 / step
@@ -67,14 +67,14 @@ describe('canli akis olaylari', () => {
     expect(loss).toContainEqual({ step: 1234, value: 99 })
   })
 
-  it('degismeyen alanlarin referansi korunur (gereksiz yeniden cizim yok)', () => {
+  it('the reference of unchanged fields is kept (no needless re-render)', () => {
     const next = applyStreamEvents(EMPTY, [['progress', { step: 5 }]], nextSeq)
     expect(next.metrics).toBe(EMPTY.metrics)
     expect(next.logs).toBe(EMPTY.logs)
   })
 })
 
-describe('log gecmisi + canli akis (GitHub #2)', () => {
+describe('log history + live stream (GitHub #2)', () => {
   const line = (n: number, message = `satir ${n}`): LogLine => ({
     ts: '2026-10-25T10:00:00Z',
     level: 'INFO',
@@ -82,7 +82,7 @@ describe('log gecmisi + canli akis (GitHub #2)', () => {
     seq: n,
   })
 
-  it('canli log olayi sunucunun sira numarasini kullanir', () => {
+  it("a live log event uses the server's sequence number", () => {
     const next = applyStreamEvents(
       EMPTY,
       [['log', { type: 'log', level: 'INFO', message: 'adim 7', seq: 41 }]],
@@ -91,27 +91,27 @@ describe('log gecmisi + canli akis (GitHub #2)', () => {
     expect(next.logs).toEqual([expect.objectContaining({ message: 'adim 7', seq: 41 })])
   })
 
-  it('sayfaya donulunce gecmis basta, ortusen canli satir bir kez, yenisi sonda', () => {
+  it('on returning to the page the history comes first, an overlapping live line once, the new one last', () => {
     const history = [line(1), line(2), line(3)]
     const merged = mergeLogs(history, [line(3), line(4)])
     expect(merged.map((item) => item.seq)).toEqual([1, 2, 3, 4])
   })
 
-  it('gecmis yokken yalnizca canli akis; yeni satir yoksa gecmisin kendisi doner', () => {
+  it('only the live stream without history; with no new lines the history itself is returned', () => {
     const live = [line(1)]
     expect(mergeLogs(undefined, live)).toBe(live)
     const history = [line(1), line(2)]
     expect(mergeLogs(history, [line(2)])).toBe(history)
   })
 
-  it('birlesen liste sinirda kalir; en yeni satirlar korunur', () => {
+  it('the merged list stays within the limit; the newest lines are kept', () => {
     const history = [line(1), line(2), line(3)]
     const merged = mergeLogs(history, [line(4), line(5)], 3)
     expect(merged.map((item) => item.seq)).toEqual([3, 4, 5])
   })
 })
 
-describe('son-islem beklemesi', () => {
+describe('waiting for post-processing', () => {
   const finished = '2026-10-25T14:00:00Z'
   const at = (seconds: number) => Date.parse(finished) + seconds * 1000
   const job = (status: JobStatus, postProcessedAt: string | null | undefined) => ({
@@ -120,13 +120,13 @@ describe('son-islem beklemesi', () => {
     run: { ...makeJob().run!, post_processed_at: postProcessedAt },
   })
 
-  it('bitmis is son-islem isareti gelene kadar beklenir, pencere dolunca birakilir', () => {
+  it('a finished job is waited on until the post-processing marker arrives, released when the window runs out', () => {
     expect(awaitingPostProcessing(job('completed', null), at(5))).toBe(true)
     expect(awaitingPostProcessing(job('cancelled', null), at(5))).toBe(true)
     expect(awaitingPostProcessing(job('completed', null), at(121))).toBe(false)
   })
 
-  it('isaret gelmis, alan yok (eski sunucu) ya da is suruyorsa beklenmez', () => {
+  it('no wait if the marker arrived, the field is absent (old server) or the job is still running', () => {
     expect(awaitingPostProcessing(job('completed', finished), at(5))).toBe(false)
     expect(awaitingPostProcessing(job('completed', undefined), at(5))).toBe(false)
     expect(awaitingPostProcessing(job('running', null), at(5))).toBe(false)
@@ -134,15 +134,15 @@ describe('son-islem beklemesi', () => {
   })
 })
 
-describe('kosu sayfasi yoklamasi', () => {
-  it('SSE acikken yoklama yok, koparsa geri gelir', () => {
+describe('run page polling', () => {
+  it('no polling while SSE is open; it comes back if the stream drops', () => {
     expect(livePollInterval(true, true, 5000)).toBe(false)
     expect(livePollInterval(true, false, 5000)).toBe(5000)
     expect(livePollInterval(false, false, 5000)).toBe(false)
   })
 })
 
-describe('artimli telemetri penceresi', () => {
+describe('incremental telemetry window', () => {
   const sample = (ts: string): TelemetrySample => ({
     ts,
     vram_used_mb: 1,
@@ -155,7 +155,7 @@ describe('artimli telemetri penceresi', () => {
     host_ram_total_mb: null,
   })
 
-  it('yeni ornekleri ekler, tekrari ve pencere disini atar', () => {
+  it('adds new samples, drops repeats and those outside the window', () => {
     const previous = [sample('2026-09-26T10:00:00Z'), sample('2026-09-26T10:00:05Z')]
     const added = [sample('2026-09-26T10:00:05Z'), sample('2026-09-26T10:00:10Z')]
     const merged = mergeTelemetryWindow(previous, added, Date.parse('2026-09-26T10:00:03Z'))

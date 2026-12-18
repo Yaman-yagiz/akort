@@ -24,7 +24,7 @@ class ProjectCreate(BaseModel):
     @classmethod
     def _check_slug(cls, v: str | None) -> str | None:
         if v is not None and not _SLUG_RE.match(v):
-            raise ValueError("Slug yalnizca kucuk harf, rakam ve tire icerebilir.")
+            raise ValueError("A slug can contain only lowercase letters, digits and hyphens.")
         return v
 
 

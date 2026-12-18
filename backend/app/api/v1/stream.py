@@ -67,7 +67,9 @@ class StreamTicketRequest(BaseModel):
     path: str = Field(
         min_length=1,
         max_length=200,
-        description="Acilacak akisin yolu: `/v1/runs/{run_id}/stream` ya da `/v1/system/stream`.",
+        description=(
+            "Path of the stream to open: `/v1/runs/{run_id}/stream` or `/v1/system/stream`."
+        ),
     )
 
 
@@ -85,7 +87,7 @@ def _scope_for_path(path: str) -> tuple[str, uuid.UUID | None]:
     if match:
         run_id = uuid.UUID(match.group("run_id"))
         return f"run:{run_id}", run_id
-    raise ValidationError("Bilinmeyen akis yolu.", code="unknown_stream_path")
+    raise ValidationError("Unknown stream path.", code="unknown_stream_path")
 
 
 def _ticket_key(ticket: str) -> str:
@@ -115,13 +117,13 @@ async def consume_ticket(ticket: str, scope: str) -> uuid.UUID:
     raw = await redis.getdel(_ticket_key(ticket))
     if raw is None:
         raise AuthenticationError(
-            "Akis bileti gecersiz, suresi dolmus ya da kullanilmis.",
+            "The stream ticket is invalid, expired or already used.",
             code="stream_ticket_invalid",
         )
     data = json.loads(raw)
     if data.get("scope") != scope:
         raise AuthenticationError(
-            "Akis bileti bu akis icin alinmamis.", code="stream_ticket_scope_mismatch"
+            "The stream ticket was not issued for this stream.", code="stream_ticket_scope_mismatch"
         )
     return uuid.UUID(str(data["user_id"]))
 
@@ -130,7 +132,7 @@ async def consume_ticket(ticket: str, scope: str) -> uuid.UUID:
     "/stream-tickets",
     response_model=StreamTicketOut,
     status_code=201,
-    summary="Tek kullanimlik SSE bileti al",
+    summary="Get a single-use SSE ticket",
     dependencies=[Allow("authenticated")],
 )
 async def create_stream_ticket(
@@ -167,12 +169,12 @@ async def _authorize_stream(
         user_id = await consume_ticket(ticket, scope)
         user = await provider.get_by_id(session, str(user_id))
         if user is None or not user.is_active:
-            raise AuthenticationError("Kullanici bulunamadi.", code="user_inactive")
+            raise AuthenticationError("User not found.", code="user_inactive")
         return user
     if token:
         if not settings.sse_allow_query_token:
             raise AuthenticationError(
-                "Sorgu dizesinde token kabul edilmiyor; akis bileti kullanin.",
+                "A token in the query string is not accepted; use a stream ticket.",
                 code="stream_query_token_disabled",
             )
         # The value is NEVER logged; we only learn that an old client still uses it.
@@ -180,7 +182,7 @@ async def _authorize_stream(
         payload = decode_token(token, expected_type="access")
         user = await provider.get_by_id(session, str(payload.get("sub", "")))
         if user is None or not user.is_active:
-            raise AuthenticationError("Kullanici bulunamadi.", code="user_inactive")
+            raise AuthenticationError("User not found.", code="user_inactive")
         # The same rule as a token in the header: a token of a closed session cannot open
         # a stream either (this path used to check neither logout nor password change).
         await assert_session_open(session, user, payload)
@@ -193,7 +195,7 @@ async def _run_for_user(session: DbSession, run_id: uuid.UUID, user: User) -> Tr
         await session.execute(select(TrainingRun).where(TrainingRun.id == run_id))
     ).scalar_one_or_none()
     if run is None:
-        raise NotFoundError("Run bulunamadi.")
+        raise NotFoundError("Run not found.")
     await get_project_for_user(session, run.project_id, user)
     return run
 
@@ -201,13 +203,15 @@ async def _run_for_user(session: DbSession, run_id: uuid.UUID, user: User) -> Tr
 # --- Streams -----------------------------------------------------------------
 
 
-@router.get("/runs/{run_id}/stream", summary="Run olay akisi (SSE)", dependencies=[Allow("public")])
+@router.get(
+    "/runs/{run_id}/stream", summary="Run event stream (SSE)", dependencies=[Allow("public")]
+)
 async def stream_run(
     run_id: uuid.UUID,
     request: Request,
     session: DbSession,
     ticket: str | None = Query(default=None, max_length=200),
-    token: str | None = Query(default=None, description="Kullanimdan kalkti: bilet kullanin."),
+    token: str | None = Query(default=None, description="Deprecated: use a ticket."),
 ) -> EventSourceResponse:
     user = await _authorize_stream(
         session, request, scope=f"run:{run_id}", ticket=ticket, token=token
@@ -307,14 +311,14 @@ async def redact_foreign_jobs(
 
 @router.get(
     "/system/stream",
-    summary="Sistem olay akisi (kuyruk, GPU) (SSE)",
+    summary="System event stream (queue, GPU) (SSE)",
     dependencies=[Allow("public")],
 )
 async def stream_system(
     request: Request,
     session: DbSession,
     ticket: str | None = Query(default=None, max_length=200),
-    token: str | None = Query(default=None, description="Kullanimdan kalkti: bilet kullanin."),
+    token: str | None = Query(default=None, description="Deprecated: use a ticket."),
 ) -> EventSourceResponse:
     user = await _authorize_stream(session, request, scope=SYSTEM_SCOPE, ticket=ticket, token=token)
     visible_list = await visible_project_ids(session, user)

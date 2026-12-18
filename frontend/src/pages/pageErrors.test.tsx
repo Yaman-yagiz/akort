@@ -47,25 +47,28 @@ beforeEach(() => {
   })
 })
 
-describe('olmayan kayit', () => {
-  it.each(DETAIL_PAGES)('%s donen iskelet yerine "bulunamadi" der', async (name, path, url) => {
-    const module = (await import(`./${name}.tsx`)) as { default: ComponentType }
-    const Page = module.default
-    render(
-      <QueryClientProvider client={createTestQueryClient()}>
-        <MemoryRouter initialEntries={[url]}>
-          <Routes>
-            <Route path={path} element={<Page />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
-    expect(await screen.findByText('Record not found.')).toBeInTheDocument()
-  })
+describe('missing record', () => {
+  it.each(DETAIL_PAGES)(
+    '%s says "not found" instead of a spinning skeleton',
+    async (name, path, url) => {
+      const module = (await import(`./${name}.tsx`)) as { default: ComponentType }
+      const Page = module.default
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <MemoryRouter initialEntries={[url]}>
+            <Routes>
+              <Route path={path} element={<Page />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      expect(await screen.findByText('Record not found.')).toBeInTheDocument()
+    },
+  )
 })
 
-describe('yukleme kalibi', () => {
-  it('kayit yoksa donen iskelet gosteren her sayfa once hatayi denetler', () => {
+describe('loading pattern', () => {
+  it('every page that shows a spinning skeleton for a missing record checks the error first', () => {
     const dir = resolve(__dirname)
     const offenders: string[] = []
     for (const file of readdirSync(dir).filter((name) => /Page\.tsx$/.test(name))) {

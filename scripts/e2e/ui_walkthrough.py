@@ -181,6 +181,21 @@ def items(payload: Any) -> list[dict[str, Any]]:
     return list(payload or [])
 
 
+# The demo project's name on new installs (DEMO_PROJECT_NAME in backend/app/seed/core.py)
+# and, as a fallback, its earlier Turkish name, which installs seeded before the English
+# translation keep.
+DEMO_PROJECT_NAMES = ("Cybersecurity Demo", "Siber Guvenlik Demo")
+
+
+def find_project(projects: list[dict[str, Any]], project_name: str | None) -> dict[str, Any] | None:
+    """The project named `project_name`; without a name, the demo project under either name."""
+    for name in (project_name,) if project_name else DEMO_PROJECT_NAMES:
+        project = next((p for p in projects if p["name"] == name), None)
+        if project is not None:
+            return project
+    return None
+
+
 def api_alive(base: str) -> bool:
     try:
         with urllib.request.urlopen(f"{base.rstrip('/')}/v1/auth/oidc/config", timeout=5):
@@ -221,7 +236,7 @@ def credentials(role: str) -> tuple[str, str]:
 QA_PROJECT_ROLES = {"researcher": "contributor", "viewer": "viewer"}
 
 
-def provision_qa_accounts(api_base: str, project_name: str) -> dict[str, list[Any]]:
+def provision_qa_accounts(api_base: str, project_name: str | None) -> dict[str, list[Any]]:
     """Temporary researcher and viewer when demo accounts are off (as in the live tests).
 
     The password is random on every run and is written only to this process's
@@ -234,10 +249,7 @@ def provision_qa_accounts(api_base: str, project_name: str) -> dict[str, list[An
     admin = Api(api_base, *credentials("admin"))
     domain = admin.user["email"].partition("@")[2] or "example.com"
     existing = {user["email"]: user for user in items(admin.get("/v1/users", limit=200))}
-    project = next(
-        (p for p in items(admin.get("/v1/projects", limit=200)) if p["name"] == project_name),
-        None,
-    )
+    project = find_project(items(admin.get("/v1/projects", limit=200)), project_name)
     temporary: list[str] = []
     memberships: list[tuple[str, str, str]] = []
     for role in ("researcher", "viewer"):
@@ -254,7 +266,7 @@ def provision_qa_accounts(api_base: str, project_name: str) -> dict[str, list[An
                 {
                     "email": email,
                     "password": password,
-                    "display_name": f"QA arayuz {role}",
+                    "display_name": f"QA UI {role}",
                     "roles": [role],
                 },
             )
@@ -276,7 +288,7 @@ def retire_qa_accounts(api_base: str, provisioned: dict[str, list[Any]]) -> None
         with contextlib.suppress(ApiError):
             admin.post(
                 f"/v1/projects/{project_id}/members/{user_id}/remove",
-                {"confirm_name": email, "reason": "arayuz gezintisi bitti"},
+                {"confirm_name": email, "reason": "UI walkthrough finished"},
             )
     for user_id in provisioned["users"]:
         admin.patch(f"/v1/users/{user_id}", {"is_active": False})
@@ -305,8 +317,8 @@ def load_i18n(cache: Path) -> dict[str, dict[str, str]]:
     node = os.environ.get("AKORT_NODE") or shutil.which("node")
     if not esbuild.exists() or not node:
         raise SystemExit(
-            "i18n okunamadi: node ve frontend/node_modules (esbuild) gerekli "
-            "(ya da AKORT_NODE / AKORT_NODE_MODULES)"
+            "could not read i18n: node and frontend/node_modules (esbuild) are required "
+            "(or AKORT_NODE / AKORT_NODE_MODULES)"
         )
     cache.mkdir(parents=True, exist_ok=True)
     out: dict[str, dict[str, str]] = {}
@@ -405,7 +417,7 @@ class Chrome:
                     return json.load(response)
             except (OSError, ValueError):
                 time.sleep(0.2)
-        raise SystemExit("Chrome'a baglanilamadi")
+        raise SystemExit("could not connect to Chrome")
 
     def page_ws(self) -> str:
         for _ in range(50):
@@ -413,7 +425,7 @@ class Chrome:
             if pages:
                 return pages[0]["webSocketDebuggerUrl"]
             time.sleep(0.2)
-        raise SystemExit("Chrome sekmesi bulunamadi")
+        raise SystemExit("Chrome tab not found")
 
     def open_tab(self, request: urllib.request.Request) -> dict[str, Any]:
         with urllib.request.urlopen(request, timeout=10) as response:
@@ -453,13 +465,13 @@ class Cdp:
                     try:
                         listener(message)
                     except Exception as exc:
-                        print(f"  ! dinleyici hatasi: {exc}")
+                        print(f"  ! listener error: {exc}")
         except websockets.ConnectionClosed:
             pass
         finally:
             for future in self.pending.values():
                 if not future.done():
-                    future.set_exception(CdpError("baglanti kapandi"))
+                    future.set_exception(CdpError("connection closed"))
 
     async def send(self, method: str, _timeout: float = 45.0, **params: Any) -> dict[str, Any]:
         self.seq += 1
@@ -483,7 +495,7 @@ class Cdp:
         if "exceptionDetails" in result:
             details = result["exceptionDetails"]
             text = details.get("exception", {}).get("description") or details.get("text")
-            raise CdpError(f"JS hatasi: {str(text)[:300]}")
+            raise CdpError(f"JS error: {str(text)[:300]}")
         return result.get("result", {}).get("value")
 
 
@@ -1168,7 +1180,7 @@ class Driver:
         if not chosen:
             options = await self.js("__qa.optionTexts()")
             await self.press("Escape")
-            return f"secenek yok; mevcut: {options[:8]}"
+            return f"no such option; available: {options[:8]}"
         await asyncio.sleep(0.2)
         return chosen["desc"]
 
@@ -1372,12 +1384,12 @@ class Walker:
             if hung and self.handle is not None:
                 # The page (renderer) locked up: restart the browser and refresh the session.
                 api_ok = await asyncio.to_thread(api_alive, self.args.api)
-                print(f"  ! tarayici yeniden baslatiliyor (API ayakta: {api_ok})")
+                print(f"  ! restarting the browser (API up: {api_ok})")
                 self.d = await self.handle.restart()
                 await self.d.set_viewport(self.combo.width, self.combo.mobile)
                 with contextlib.suppress(Exception):
                     await self.fresh_session()
-                exc = RuntimeError(f"{exc!r}; tarayici yeniden baslatildi; API ayakta={api_ok}")
+                exc = RuntimeError(f"{exc!r}; browser restarted; API up={api_ok}")
             self.steps.append(
                 {
                     "name": f"{name}!error",
@@ -1386,7 +1398,7 @@ class Walker:
                     "network": summarize_requests([], self.d.web),
                     "console": [],
                     "audit": {},
-                    "issues": [f"betik adimi basarisiz: {exc!r}"[:300]],
+                    "issues": [f"script step failed: {exc!r}"[:300]],
                 }
             )
 
@@ -1395,7 +1407,7 @@ class Walker:
         email, password = credentials(role)
         await self.d.goto("/login")
         await self.d.fill(self.L("auth.email"), email)
-        await self.d.fill(self.L("auth.password"), "yanlis-parola-qa")
+        await self.d.fill(self.L("auth.password"), "wrong-password-qa")
         mark = self.d.rec.mark()
         await self.d.click_text(self.L("auth.submit"), sel="button", exact=True)
         await self.d.settle()
@@ -1417,7 +1429,7 @@ class Walker:
         if spec.path.startswith("/app") and await self.d.js(
             "location.pathname.startsWith('/login')"
         ):
-            print(f"  ! {role}: oturum dustu, yeniden aciliyor ({spec.name})")
+            print(f"  ! {role}: session dropped, reopening ({spec.name})")
             await self.fresh_session()
             if spec.project:
                 await self.d.set_active_project(spec.project)
@@ -1449,7 +1461,7 @@ class Walker:
                 )
                 if visible:
                     step["issues"].append(
-                        f"yetkisiz rol ({role}) '{dialog.name}' acicisini goruyor"
+                        f"unauthorized role ({role}) sees the '{dialog.name}' opener"
                     )
                 continue
             if self.combo.level in ("tabs", "full"):
@@ -1461,7 +1473,7 @@ class Walker:
                     try:
                         await handler(spec)
                     except (CdpError, TimeoutError) as exc:
-                        print(f"  ! eylem {action} hatasi: {exc}")
+                        print(f"  ! action {action} error: {exc}")
         if self.combo.level == "full" and self.args.focus:
             await self.focus_walk(spec)
 
@@ -1515,7 +1527,7 @@ class Walker:
                 mark,
                 kind="dialog",
                 shot=False,
-                extra={"status": "SKIP", "reason": "acici bulunamadi"},
+                extra={"status": "SKIP", "reason": "opener not found"},
             )
             return
         if target.get("disabled"):
@@ -1523,7 +1535,7 @@ class Walker:
                 f"{spec.name}>{dialog.name}",
                 mark,
                 kind="dialog",
-                extra={"status": "SKIP", "reason": "acici devre disi", "opener": target["desc"]},
+                extra={"status": "SKIP", "reason": "opener disabled", "opener": target["desc"]},
             )
             return
         opened = await self.d.wait_for("__qa.dialogOpen()", 4)
@@ -1551,7 +1563,7 @@ class Walker:
             full=False,
         )
         if not opened:
-            step["issues"].append("diyalog acilmadi")
+            step["issues"].append("dialog did not open")
             return
         # Focus trap: Tab must not move focus out of the dialog.
         escaped = 0
@@ -1569,12 +1581,14 @@ class Walker:
             "focus_after_close": after,
         }
         if escaped:
-            step["issues"].append(f"odak tuzagi yok: 14 Tab'in {escaped}'inde odak diyalog disinda")
+            step["issues"].append(
+                f"no focus trap: focus left the dialog on {escaped} of 14 Tab presses"
+            )
         if not closed:
-            step["issues"].append("Esc diyalogu kapatmadi")
+            step["issues"].append("Esc did not close the dialog")
             await self.d.goto(spec.path)
         if not info.get("focus_on_open", {}).get("inside"):
-            step["issues"].append("acilista odak diyalogun icine tasinmiyor")
+            step["issues"].append("focus does not move into the dialog on open")
 
     async def focus_walk(self, spec: PageSpec, presses: int = 40) -> None:
         """Tab navigation: focus indicator and presses needed to reach the main content."""
@@ -1597,7 +1611,7 @@ class Walker:
             if step["name"] == spec.name and step["kind"] == "page":
                 step["focus"] = result
                 if no_indicator:
-                    step["issues"].append(f"odak gostergesi olmayan {len(no_indicator)} oge")
+                    step["issues"].append(f"{len(no_indicator)} elements without a focus indicator")
                 break
 
     # --- page actions ---
@@ -1796,7 +1810,8 @@ class Walker:
         await self.d.wait_for("__qa.dialogOpen()", 2)
         await self.record("palette-open", mark, kind="dialog", scope="dialog", full=False)
         mark = self.d.rec.mark()
-        await self.d.type_text("Siber")
+        # The start of the demo project's name: "Cyber" on new installs, "Siber" on older ones.
+        await self.d.type_text(self.ids["project_name"][:5])
         await asyncio.sleep(0.6)
         await self.d.settle()
         options = await self.d.js("__qa.optionTexts()")
@@ -1880,13 +1895,13 @@ def derive_issues(step: dict[str, Any], combo: Combo) -> list[str]:
             if key not in ("otherLang", "langHints", "rawStatus", "writeControls")
         }
     if audit.get("error"):
-        issues.append(f"denetim calismadi: {audit['error'][:120]}")
+        issues.append(f"audit did not run: {audit['error'][:120]}")
         return issues
     for entry in step["console"]:
         if entry["kind"] in ("exception", "console.error"):
             issues.append(f"{entry['kind']}: {entry['text'][:160]}")
     for failure in network["failed"]:
-        issues.append(f"istek basarisiz: {failure['url']} ({failure['error']})")
+        issues.append(f"request failed: {failure['url']} ({failure['error']})")
     for error in network["http_errors"]:
         expected = step.get("expect") in ("not_found", "unauthorized") and error["status"] in (
             401,
@@ -1898,58 +1913,60 @@ def derive_issues(step: dict[str, Any], combo: Combo) -> list[str]:
             issues.append(f"HTTP {error['status']}: {error['method']} {error['url']}")
     for dup, count in network["duplicates"].items():
         if count >= 3 or (count >= 2 and step["kind"] == "page"):
-            issues.append(f"tekrar eden istek x{count}: {dup}")
+            issues.append(f"repeated request x{count}: {dup}")
     for shape, count in network.get("fan_out", {}).items():
-        issues.append(f"N+1 istek deseni x{count}: {shape}")
+        issues.append(f"N+1 request pattern x{count}: {shape}")
     if audit.get("rawKeys"):
         keys = sorted({k["key"] for k in audit["rawKeys"]})
-        issues.append(f"ham i18n anahtari: {keys[:5]}")
+        issues.append(f"raw i18n key: {keys[:5]}")
     if audit.get("otherLang"):
         texts = sorted({t["text"] for t in audit["otherLang"]})
-        issues.append(f"diger dilde metin ({combo.lang}): {texts[:5]}")
+        issues.append(f"text in the other language ({combo.lang}): {texts[:5]}")
     if audit.get("langHints"):
         texts = sorted({t["text"] for t in audit["langHints"]})
-        issues.append(f"dil sizintisi (sezgisel): {texts[:4]}")
+        issues.append(f"language leak (heuristic): {texts[:4]}")
     attr = list(audit.get("attrIssues", []))
     if attr:
-        issues.append(f"oznitelik ceviri sorunu: {sorted({a['value'] for a in attr})[:5]}")
+        issues.append(f"attribute translation issue: {sorted({a['value'] for a in attr})[:5]}")
     if audit.get("rawStatus"):
-        issues.append(f"ham durum degeri: {sorted({t['text'] for t in audit['rawStatus']})}")
+        issues.append(f"raw status value: {sorted({t['text'] for t in audit['rawStatus']})}")
     if audit.get("suspicious"):
-        issues.append(f"supheli metin: {[s['text'] for s in audit['suspicious']][:3]}")
+        issues.append(f"suspicious text: {[s['text'] for s in audit['suspicious']][:3]}")
     if audit.get("docOverflowPx", 0) > 1:
-        issues.append(f"yatay tasma {audit['docOverflowPx']}px: {audit.get('overflow', [])[:2]}")
+        issues.append(
+            f"horizontal overflow {audit['docOverflowPx']}px: {audit.get('overflow', [])[:2]}"
+        )
     elif audit.get("overflow"):
-        issues.append(f"gorunur alan disina tasan oge: {audit['overflow'][:2]}")
+        issues.append(f"element overflowing the viewport: {audit['overflow'][:2]}")
     if audit.get("unnamed"):
-        issues.append(f"erisilebilir adi olmayan {len(audit['unnamed'])} kontrol")
+        issues.append(f"{len(audit['unnamed'])} controls without an accessible name")
     if audit.get("writeControls"):
-        issues.append(f"viewer yazma kontrolu goruyor: {sorted(set(audit['writeControls']))}")
+        issues.append(f"viewer sees write controls: {sorted(set(audit['writeControls']))}")
     contrast = audit.get("contrast")
     if contrast and contrast.get("failing"):
         issues.append(
-            f"kontrast < AA: {contrast['failing']}/{contrast['checked']} metin "
-            f"(en kotu {contrast['samples'][0]['ratio'] if contrast['samples'] else '-'})"
+            f"contrast < AA: {contrast['failing']}/{contrast['checked']} texts "
+            f"(worst {contrast['samples'][0]['ratio'] if contrast['samples'] else '-'})"
         )
     timing = step.get("timing") or {}
     if timing.get("timed_out"):
-        issues.append(f"sayfa oturmadi (yukleme bitmedi): {timing.get('pending')}")
+        issues.append(f"page did not settle (loading not finished): {timing.get('pending')}")
     if audit.get("skeletons"):
-        issues.append(f"iskelet/yukleniyor hala gorunuyor ({audit['skeletons']})")
+        issues.append(f"skeleton/loading still visible ({audit['skeletons']})")
     expect = step.get("expect")
     text = (audit.get("text") or "").lower()
     if expect == "not_found":
         words = ("bulunamadi", "not found", "404", "bulunamad")
         if not any(w in text for w in words):
-            issues.append("olmayan kimlik/rota 'bulunamadi' demiyor")
+            issues.append("a missing id/route does not say 'not found'")
     if expect == "unauthorized" and not any(
         w in text for w in ("yetki", "unauthor", "permission", "erisim", "access")
     ):
-        issues.append("yetkisiz sayfa yetki mesaji gostermiyor")
+        issues.append("unauthorized page shows no permission message")
     if step["kind"] == "tab" and step.get("selected") is False:
-        issues.append("sekme tiklaninca secili olmadi")
+        issues.append("tab not selected after a click")
     if step["kind"] == "page" and not audit.get("h1") and step["name"] not in ("landing",):
-        issues.append("sayfada h1 yok")
+        issues.append("no h1 on the page")
     return issues
 
 
@@ -1958,13 +1975,14 @@ def derive_issues(step: dict[str, Any], combo: Combo) -> list[str]:
 # ----------------------------------------------------------------------------------------------
 
 
-def discover(api: Api, project_name: str) -> dict[str, Any]:
+def discover(api: Api, project_name: str | None) -> dict[str, Any]:
     projects = items(api.get("/v1/projects", limit=200))
-    project = next((p for p in projects if p["name"] == project_name), None)
+    project = find_project(projects, project_name)
     if project is None:
-        raise SystemExit(f"'{project_name}' projesi bulunamadi")
+        wanted = project_name or " / ".join(DEMO_PROJECT_NAMES)
+        raise SystemExit(f"project '{wanted}' not found")
     pid = project["id"]
-    ids: dict[str, Any] = {"project": pid, "project_name": project_name}
+    ids: dict[str, Any] = {"project": pid, "project_name": project["name"]}
 
     datasets = items(api.get("/v1/datasets", project_id=pid, limit=100))
     preferred = [d for d in datasets if "Log" in d["name"]] or datasets
@@ -2197,7 +2215,7 @@ async def multi_tab_refresh(args: argparse.Namespace, out: Path, qa_js: str) -> 
             ]
     finally:
         chrome.close()
-    print(f"  cok sekme: {json.dumps(result, ensure_ascii=False)[:300]}")
+    print(f"  multi-tab: {json.dumps(result, ensure_ascii=False)[:300]}")
     return result
 
 
@@ -2301,12 +2319,13 @@ class WriteFlow:
             )
             if not found:
                 raise SystemExit(
-                    f"--qa-project bulunamadi (adi 'QA ' ile baslamali): {self.args.qa_project}"
+                    "--qa-project not found (its name must start with 'QA '): "
+                    f"{self.args.qa_project}"
                 )
             self.result["created"]["project"] = found["id"]
             self.sid = found["name"].split()[-1]
             self.result["sid"] = self.sid
-            self.log("proje olustur", "SKIP", f"yeniden kullanildi: {found['name']}")
+            self.log("create project", "SKIP", f"reused: {found['name']}")
             return
         await self.as_role("researcher")
         lbl = self.w.L
@@ -2317,7 +2336,7 @@ class WriteFlow:
         empty = await self.d.js(f"__qa.buttonState({js_str(lbl('app.create'))}, 'dialog')")
         await self.d.fill(lbl("projects.name"), name, "dialog")
         await self.d.choose(lbl("projects.domain"), lbl("projects.domains.general"), "dialog")
-        await self.d.fill(lbl("projects.description"), "UI QA gezintisi (otomatik).", "dialog")
+        await self.d.fill(lbl("projects.description"), "UI QA walkthrough (automatic).", "dialog")
         mark = self.d.rec.mark()
         await self.d.click_text(lbl("app.create"), within="dialog", sel="button", exact=True)
         await self.d.wait_for("!__qa.dialogOpen()", 6)
@@ -2329,7 +2348,7 @@ class WriteFlow:
         )
         self.result["created"]["project"] = project["id"] if project else None
         self.log(
-            "proje olustur (diyalog)",
+            "create project (dialog)",
             "PASS" if project and empty.get("disabled") else "FAIL",
             {"empty_create_disabled": empty.get("disabled"), "project": bool(project)},
         )
@@ -2337,7 +2356,7 @@ class WriteFlow:
     async def upload_dataset(self) -> None:
         project = self.result["created"].get("project")
         if not project:
-            self.log("veri seti yukle", "SKIP", "proje yok")
+            self.log("upload dataset", "SKIP", "no project")
             return
         api = self.apis["researcher"]
         for existing in items(api.get("/v1/datasets", project_id=project, limit=50)):
@@ -2345,14 +2364,14 @@ class WriteFlow:
             if existing["name"].startswith("qa-ui-logs-") and latest.get("status") == "ready":
                 self.result["created"]["dataset"] = existing["id"]
                 self.result["created"]["dataset_name"] = existing["name"]
-                self.log("veri seti yukle", "SKIP", f"yeniden kullanildi: {existing['name']}")
+                self.log("upload dataset", "SKIP", f"reused: {existing['name']}")
                 return
         await self.as_role("researcher")
         lbl = self.w.L
         await self.d.goto("/app/datasets/new")
         name = f"qa-ui-logs-{self.sid}"
         await self.d.fill(lbl("datasets.name"), name)
-        await self.d.fill(lbl("datasets.description"), "UI QA: siber log siniflandirma ornegi")
+        await self.d.fill(lbl("datasets.description"), "UI QA: cyber log classification example")
         document = await self.d.cdp.send("DOM.getDocument", depth=1)
         node = await self.d.cdp.send(
             "DOM.querySelector", nodeId=document["root"]["nodeId"], selector="input[type=file]"
@@ -2376,7 +2395,7 @@ class WriteFlow:
             None,
         )
         if not dataset:
-            self.log("veri seti yukle", "FAIL", {"file_shown": shown})
+            self.log("upload dataset", "FAIL", {"file_shown": shown})
             return
         self.result["created"]["dataset"] = dataset["id"]
         self.result["created"]["dataset_name"] = name
@@ -2393,7 +2412,7 @@ class WriteFlow:
         await self.w.record("write-dataset-detail", mark, kind="page")
         await self.w.walk_tabs("write-dataset-detail")
         self.log(
-            "veri seti yukle + dogrula",
+            "upload dataset + validate",
             "PASS" if status == "ready" else "FAIL",
             {"status": status, "file_shown": shown},
         )
@@ -2401,7 +2420,7 @@ class WriteFlow:
     async def training_wizard(self) -> None:
         dataset = self.result["created"].get("dataset")
         if not dataset:
-            self.log("egitim sihirbazi", "SKIP", "veri seti yok")
+            self.log("training wizard", "SKIP", "no dataset")
             return
         await self.as_role("researcher")
         lbl = self.w.L
@@ -2420,7 +2439,7 @@ class WriteFlow:
         )
         await self.d.settle()
         base = await self.d.choose(lbl("training.baseModel"), "BERTurk Base (cased)")
-        verified_filter_blocked = bool(base and base.startswith("secenek yok"))
+        verified_filter_blocked = bool(base and base.startswith("no such option"))
         if verified_filter_blocked:
             # "Yalnizca dogrulanmis modeller" is on by default; with no verified model on
             # this machine the list stays empty. It is turned off, as a user would do.
@@ -2461,7 +2480,7 @@ class WriteFlow:
             },
         )
         self.log(
-            "egitim sihirbazi on-ucus",
+            "training wizard preflight",
             "PASS" if submit.get("found") and not submit.get("disabled") else "FAIL",
             {
                 "submit": submit,
@@ -2494,7 +2513,7 @@ class WriteFlow:
                 job = api.get(f"/v1/training/jobs/{job_id}")
             except (ApiError, OSError) as exc:
                 # The API may restart (shared stack); wait briefly and retry.
-                print(f"  ! is sorgusu basarisiz, yeniden denenecek: {exc!r}"[:160])
+                print(f"  ! job query failed, will retry: {exc!r}"[:160])
                 await asyncio.sleep(5)
                 continue
             if job["status"] == "running" and not live_shot:
@@ -2506,7 +2525,7 @@ class WriteFlow:
                 break
             await asyncio.sleep(5)
         self.log(
-            "gercek egitim (max_steps 5)",
+            "real training (max_steps 5)",
             "PASS" if job.get("status") == "completed" else "FAIL",
             {"status": job.get("status"), "job": job_id},
         )
@@ -2551,7 +2570,7 @@ class WriteFlow:
         await self.d.settle()
         reloaded = await self.d.js(f"__qa.textPresent({js_str(protected)})")
         self.log(
-            "checkpoint koru dugmesi",
+            "checkpoint protect button",
             "PASS" if after == reloaded else "FAIL",
             {
                 "clicked": bool(clicked),
@@ -2608,7 +2627,7 @@ class WriteFlow:
         token = next((t for t in items(api.get("/v1/api-tokens")) if t["name"] == name), None)
         revoked = bool(token and token.get("revoked_at"))
         self.log(
-            "token olustur + iptal",
+            "create token + revoke",
             "PASS" if shown_once and revoked else "FAIL",
             {
                 "shown_once_warning": shown_once,
@@ -2622,7 +2641,7 @@ class WriteFlow:
     async def webhook(self) -> None:
         project = self.result["created"].get("project")
         if not project:
-            self.log("webhook", "SKIP", "proje yok")
+            self.log("webhook", "SKIP", "no project")
             return
         await self.as_role("admin")
         lbl = self.w.L
@@ -2653,7 +2672,7 @@ class WriteFlow:
             full=False,
             extra={"alerts": blocked},
         )
-        self.log("webhook: yerel adres reddi (SSRF)", "PASS" if blocked else "FAIL", blocked)
+        self.log("webhook: local address rejected (SSRF)", "PASS" if blocked else "FAIL", blocked)
         await self.d.fill(
             lbl("enterprise.webhooks.url"), "https://example.com/akort-qa-ui", "dialog"
         )
@@ -2670,7 +2689,7 @@ class WriteFlow:
         hook = next((h for h in items(api.get("/v1/webhooks")) if h["name"] == name), None)
         self.result["created"]["webhook"] = hook["id"] if hook else None
         if not hook:
-            self.log("webhook olustur", "FAIL", {"create_state": state})
+            self.log("create webhook", "FAIL", {"create_state": state})
             return
         delete = row_button(name, lbl("enterprise.webhooks.delete"))
         await self.d.click_js(delete)
@@ -2684,7 +2703,7 @@ class WriteFlow:
         await self.w.record("write-webhook-deleted", mark, kind="action")
         gone = all(h["name"] != name for h in items(api.get("/v1/webhooks")))
         self.log(
-            "webhook olustur + ad dogrulamali sil",
+            "create webhook + delete with name confirmation",
             "PASS" if gone and mismatch and mismatch.get("confirmDisabled") else "FAIL",
             {"deleted": gone, "mismatch_check": mismatch},
         )
@@ -2692,7 +2711,7 @@ class WriteFlow:
     async def governance_and_approval(self) -> None:
         project = self.result["created"].get("project")
         if not project:
-            self.log("yonetisim", "SKIP", "proje yok")
+            self.log("governance", "SKIP", "no project")
             return
         await self.as_role("admin")
         lbl = self.w.L
@@ -2722,13 +2741,13 @@ class WriteFlow:
         await self.d.press("Escape")
         detail = self.apis["admin"].get(f"/v1/projects/{project}")
         self.log(
-            "iki kisi kurali ac (yonetisim)",
+            "turn on the two-person rule (governance)",
             "PASS" if detail.get("require_two_person") else "FAIL",
             {"require_two_person": detail.get("require_two_person")},
         )
         version = self.result["created"].get("version")
         if not version:
-            self.log("terfi onayi", "SKIP", "kendi model versiyonu yok (--train gerekli)")
+            self.log("promotion approval", "SKIP", "no own model version (--train required)")
             return
         await self.as_role("researcher")
         lbl = self.w.L
@@ -2739,7 +2758,7 @@ class WriteFlow:
         reason = await self.d.js("!!__qa.root().querySelector('textarea')")
         if reason:
             await self.d.js(
-                "__qa.setValue(__qa.root().querySelector('textarea'), 'UI QA terfi talebi')"
+                "__qa.setValue(__qa.root().querySelector('textarea'), 'UI QA promotion request')"
             )
         mark = self.d.rec.mark()
         await self.d.click_text(lbl("enterprise.approvals.request"), within="dialog", sel="button")
@@ -2754,7 +2773,7 @@ class WriteFlow:
         pending = [r for r in requests if r.get("status") == "pending"]
         self.result["created"]["approval"] = pending[0]["id"] if pending else None
         self.log(
-            "terfi -> onay talebi",
+            "promotion -> approval request",
             "PASS" if pending else "FAIL",
             {"requests": [r.get("status") for r in requests]},
         )
@@ -2769,7 +2788,7 @@ class WriteFlow:
         await self.d.wait_for("__qa.dialogOpen()", 3)
         if await self.d.js("!!__qa.root().querySelector('textarea')"):
             await self.d.js(
-                "__qa.setValue(__qa.root().querySelector('textarea'), 'UI QA: ikinci kisi onayi')"
+                "__qa.setValue(__qa.root().querySelector('textarea'), 'UI QA: second approval')"
             )
         mark = self.d.rec.mark()
         await self.d.click_text(
@@ -2780,7 +2799,7 @@ class WriteFlow:
         await self.w.record("write-approval-approved", mark, kind="action")
         status = self.apis["admin"].get(f"/v1/model-versions/{version}").get("status")
         self.log(
-            "ikinci kisi onayi -> terfi",
+            "second-person approval -> promotion",
             "PASS" if status == "promoted" else "FAIL",
             {"banner_button": bool(opened), "version_status": status},
         )
@@ -2805,14 +2824,14 @@ class WriteFlow:
                 try:
                     api.post(
                         f"/v1/checkpoints/{checkpoint['id']}/delete",
-                        {"confirm_name": f"step-{checkpoint['step']}", "reason": "UI QA temizligi"},
+                        {"confirm_name": f"step-{checkpoint['step']}", "reason": "UI QA cleanup"},
                     )
                     deleted.append(checkpoint["step"])
                 except ApiError as exc:
-                    self.log("checkpoint sil", "FAIL", str(exc)[:200])
+                    self.log("delete checkpoint", "FAIL", str(exc)[:200])
         self.result["cleanup"] = {"deleted_checkpoint_steps": deleted}
         if deleted:
-            self.log("checkpoint temizligi", "PASS", deleted)
+            self.log("checkpoint cleanup", "PASS", deleted)
         # The QA project it opened is archived (as in the live tests); it used to stay
         # open, and every run added a "QA ui ..." to the project list.
         # A project given with `--qa-project` belongs to the user and is not touched.
@@ -2821,12 +2840,12 @@ class WriteFlow:
             try:
                 api.post(
                     f"/v1/projects/{project_id}/archive",
-                    {"confirm_name": f"QA ui {self.sid}", "reason": "UI QA temizligi"},
+                    {"confirm_name": f"QA ui {self.sid}", "reason": "UI QA cleanup"},
                 )
                 self.result["cleanup"]["archived_project"] = project_id
-                self.log("QA projesi arsivlendi", "PASS", f"QA ui {self.sid}")
+                self.log("QA project archived", "PASS", f"QA ui {self.sid}")
             except ApiError as exc:
-                self.log("QA projesi arsivle", "FAIL", str(exc)[:200])
+                self.log("archive QA project", "FAIL", str(exc)[:200])
 
 
 # ----------------------------------------------------------------------------------------------
@@ -2840,46 +2859,53 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--api", default=os.environ.get("AKORT_API_URL", "http://localhost:8000/api")
     )
-    parser.add_argument("--out", default="ui-walkthrough-out", help="rapor + ekran goruntuleri")
+    parser.add_argument("--out", default="ui-walkthrough-out", help="report + screenshots")
     parser.add_argument("--profile", choices=sorted(PROFILES), default="standard")
-    parser.add_argument("--roles", help="virgullu: admin,researcher,viewer (kartezyen matris)")
-    parser.add_argument("--themes", help="virgullu: dark,light")
-    parser.add_argument("--langs", help="virgullu: tr,en")
-    parser.add_argument("--widths", help="virgullu: 1440,390")
+    parser.add_argument(
+        "--roles", help="comma-separated: admin,researcher,viewer (Cartesian matrix)"
+    )
+    parser.add_argument("--themes", help="comma-separated: dark,light")
+    parser.add_argument("--langs", help="comma-separated: tr,en")
+    parser.add_argument("--widths", help="comma-separated: 1440,390")
     parser.add_argument(
         "--level",
         choices=["pages", "tabs", "full"],
         default="tabs",
-        help="matris kombinasyonlari icin derinlik",
+        help="depth for the matrix combinations",
     )
-    parser.add_argument("--only", help="yalnizca adi bu regex'e uyan sayfalar")
-    parser.add_argument("--project", default="Siber Guvenlik Demo", help="okunacak demo projesi")
-    parser.add_argument("--write", action="store_true", help="kendi QA projesinde yazma akisi")
-    parser.add_argument("--train", action="store_true", help="--write ile gercek egitim baslat")
+    parser.add_argument("--only", help="only pages whose name matches this regex")
+    parser.add_argument(
+        "--project",
+        help=f"project to read (default: the demo project, {' or '.join(DEMO_PROJECT_NAMES)})",
+    )
+    parser.add_argument("--write", action="store_true", help="write flow in its own QA project")
+    parser.add_argument("--train", action="store_true", help="start a real training with --write")
     parser.add_argument("--train-timeout", type=int, default=900)
-    parser.add_argument("--qa-project", help="yazma akisi icin mevcut 'QA ...' projesini kullan")
-    parser.add_argument("--job", help="yeni egitim acmadan bu (kendi) egitim isini izle")
+    parser.add_argument("--qa-project", help="use an existing 'QA ...' project for the write flow")
+    parser.add_argument("--job", help="watch this (own) training job instead of starting a new one")
     parser.add_argument(
         "--write-only",
-        help="yalnizca bu yazma adimlari (virgullu): training_wizard,tokens,webhook,"
+        help="only these write steps (comma-separated): training_wizard,tokens,webhook,"
         "governance_and_approval",
     )
     parser.add_argument(
-        "--no-focus", dest="focus", action="store_false", help="Tab ile odak yuruyusunu atla"
+        "--no-focus", dest="focus", action="store_false", help="skip the Tab focus walk"
     )
     parser.add_argument("--contrast-everywhere", action="store_true")
-    parser.add_argument("--poll-seconds", type=float, default=30.0, help="0 = polling olcumu yok")
-    parser.add_argument("--build", action="store_true", help="vite derleme boyutlarini olc")
     parser.add_argument(
-        "--poll-only", action="store_true", help="yalnizca polling (bosta istek) olcumu"
+        "--poll-seconds", type=float, default=30.0, help="0 = no polling measurement"
+    )
+    parser.add_argument("--build", action="store_true", help="measure the vite build sizes")
+    parser.add_argument(
+        "--poll-only", action="store_true", help="only the polling (idle requests) measurement"
     )
     parser.add_argument("--no-cold", dest="cold", action="store_false")
     parser.add_argument(
         "--no-multitab",
         dest="multitab",
         action="store_false",
-        help="iki sekmede es zamanli token yenileme denemesini atla (viewer oturumlarini "
-        "dusurebilir)",
+        help="skip the simultaneous token refresh test in two tabs (it can drop the viewer "
+        "sessions)",
     )
     parser.add_argument("--settle-max-ms", type=int, default=15000)
     parser.add_argument("--max-shot-height", type=int, default=6000)
@@ -2887,16 +2913,22 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--qa-accounts",
         action="store_true",
-        help="Demo hesaplar kapaliysa gecici qa-ui-researcher@/qa-ui-viewer@ ac, sonunda pasife al",
+        help=(
+            "If the demo accounts are off, open temporary qa-ui-researcher@/qa-ui-viewer@ "
+            "and deactivate them at the end"
+        ),
     )
     parser.add_argument("--headful", action="store_true")
     parser.add_argument(
         "--ca-file",
         default=os.environ.get("AKORT_CA_FILE"),
-        help="kurum ici CA (or. Spark'ta volumes/tls/ca/ca.crt); API istekleri onunla dogrulanir",
+        help="internal CA (e.g. volumes/tls/ca/ca.crt on Spark); API requests are verified with it",
     )
     parser.add_argument(
-        "--parallel", type=int, default=3, help="ilk kombinasyondan sonrakiler icin Chrome sayisi"
+        "--parallel",
+        type=int,
+        default=3,
+        help="number of Chromes for the combinations after the first",
     )
     return parser.parse_args()
 
@@ -3015,14 +3047,14 @@ async def run_group(
 async def main_async(args: argparse.Namespace) -> int:
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    print(f"cikti: {out}")
+    print(f"output: {out}")
     i18n = load_i18n(out / ".cache")
     qa_js = build_qa_js(i18n)
 
     apis = {role: Api(args.api, *credentials(role)) for role in DEFAULT_CREDENTIALS}
     sessions = {role: api.session for role, api in apis.items()}
     ids = discover(apis["admin"], args.project)
-    print("kimlikler:", json.dumps(ids, ensure_ascii=False))
+    print("ids:", json.dumps(ids, ensure_ascii=False))
     report: dict[str, Any] = {
         "meta": {
             "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -3033,13 +3065,13 @@ async def main_async(args: argparse.Namespace) -> int:
         }
     }
     if args.build:
-        print("derleme olculuyor...")
+        print("measuring the build...")
         report["build"] = build_stats(out)
 
     combos = combos_from(args)
     report["meta"]["route_coverage"] = route_coverage(page_specs(ids, Labels(i18n, "tr")))
     if report["meta"]["route_coverage"]["uncovered"]:
-        print("UYARI: gezilmeyen rotalar:", report["meta"]["route_coverage"]["uncovered"])
+        print("WARNING: routes not visited:", report["meta"]["route_coverage"]["uncovered"])
     steps: list[dict[str, Any]] = []
     async with browser(args, out, "main", qa_js) as handle:
         driver = handle.driver
@@ -3083,7 +3115,7 @@ async def main_async(args: argparse.Namespace) -> int:
             )
             for result in results:
                 if isinstance(result, BaseException):
-                    print(f"  ! paralel grup hatasi: {result!r}")
+                    print(f"  ! parallel group error: {result!r}")
                     report.setdefault("errors", []).append(repr(result)[:500])
                 else:
                     steps.extend(result)
@@ -3093,18 +3125,18 @@ async def main_async(args: argparse.Namespace) -> int:
         # The report is written even if the extra steps fail: a timeout in the multi-tab
         # step (Arch) once lost the results of 580 steps without writing a report.
         if args.multitab and not args.only:
-            print("\n== cok sekmeli token yenileme")
+            print("\n== multi-tab token refresh")
             try:
                 report["multi_tab_refresh"] = await multi_tab_refresh(args, out, qa_js)
             except Exception as exc:  # the walkthrough's error is reported; the report is written
-                print(f"  ! cok sekmeli adim dustu: {exc!r}")
+                print(f"  ! multi-tab step failed: {exc!r}")
                 report.setdefault("errors", []).append(f"multi_tab_refresh: {exc!r}"[:500])
         if args.write:
-            print("\n== yazma akisi (kendi QA projesi)")
+            print("\n== write flow (own QA project)")
             try:
                 report["write_flow"] = await WriteFlow(walker, apis, args).run()
             except Exception as exc:  # the walkthrough's error is reported; the report is written
-                print(f"  ! yazma akisi dustu: {exc!r}")
+                print(f"  ! write flow failed: {exc!r}")
                 report.setdefault("errors", []).append(f"write_flow: {exc!r}"[:500])
         steps = walker.steps + steps
     report["steps"] = steps
@@ -3114,9 +3146,9 @@ async def main_async(args: argparse.Namespace) -> int:
     path.write_text(redact(json.dumps(report, ensure_ascii=False, indent=1, default=str)))
     summary = report["summary"]
     print(
-        f"\nrapor: {path}\nadim={summary['steps']} sorunlu={summary['steps_with_issues']} "
-        f"konsol_hata={summary['console_errors']} http_hata={summary['http_errors']} "
-        f"basarisiz_istek={summary['failed_requests']}"
+        f"\nreport: {path}\nsteps={summary['steps']} with_issues={summary['steps_with_issues']} "
+        f"console_errors={summary['console_errors']} http_errors={summary['http_errors']} "
+        f"failed_requests={summary['failed_requests']}"
     )
     for kind, count in list(summary["issue_kinds"].items())[:25]:
         print(f"  {count:>4}  {kind}")
@@ -3127,7 +3159,7 @@ def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)
     args = parse_args()
     if args.train and not args.write:
-        print("--train yalnizca --write ile birlikte anlamlidir")
+        print("--train only makes sense together with --write")
         return 2
     if args.ca_file:
         import ssl

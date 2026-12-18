@@ -89,7 +89,7 @@ function mount() {
   return renderWithProviders(<LocalModelsDialog open onClose={() => {}} />)
 }
 
-describe('Yerel modeller penceresi', () => {
+describe('Local models dialog', () => {
   beforeEach(() => {
     useAuthStore.setState({
       user: {
@@ -105,7 +105,7 @@ describe('Yerel modeller penceresi', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('dizin tanimli degilse kurulum adimini soyler', async () => {
+  it('states the setup step when no directory is configured', async () => {
     stubApi({
       '/v1/base-models/local': { ...LISTING, enabled: false, roots: [], candidates: [] },
     })
@@ -114,7 +114,7 @@ describe('Yerel modeller penceresi', () => {
     expect(screen.getByText(/LOCAL_MODELS_DIR/)).toBeInTheDocument()
   })
 
-  it('sunucudaki GGUF incelenir, uyarilariyla gosterilir ve kataloga eklenir', async () => {
+  it('a GGUF on the server is inspected, shown with its warnings and added to the catalog', async () => {
     const { calls } = stubApi({
       '/v1/base-models/local': LISTING,
       'POST /v1/base-models/local/inspect': PREVIEW,
@@ -147,7 +147,7 @@ describe('Yerel modeller penceresi', () => {
     expect(await screen.findByText('XiYan')).toBeInTheDocument()
   })
 
-  it('yuklenen modeli dosyalariyla kaldirir; sunucu dizinindekinde dosya secenegi yok', async () => {
+  it('removes an uploaded model with its files; no file option for one in the server directory', async () => {
     const { calls } = stubApi({
       '/v1/base-models/local': LISTING,
       '/v1/base-models': page([
@@ -192,7 +192,7 @@ describe('Yerel modeller penceresi', () => {
     expect(removed?.body).toEqual({ confirm_name: 'Yuklenen' })
   })
 
-  it('yukleme sekmesi secimi ozetler ve atlanacak dosyalari soyler', async () => {
+  it('the upload tab summarizes the selection and states the files that will be skipped', async () => {
     stubApi({ '/v1/base-models/local': LISTING })
     mount()
     await userEvent.click(screen.getByRole('radio', { name: t('localModels.tabs.upload') }))
@@ -310,7 +310,7 @@ async function openUpload() {
   await userEvent.upload(screen.getByTestId('local-upload-file') as HTMLInputElement, ggufFile())
 }
 
-describe('Yerel model yukleme ve kaldirma akislari', () => {
+describe('Local model upload and removal flows', () => {
   beforeEach(() => {
     useAuthStore.setState({
       user: {
@@ -327,7 +327,7 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('GGUF parca parca yuklenir, ilerleme gorunur; bitince yuklenen dosya incelenir', async () => {
+  it('a GGUF is uploaded in chunks with visible progress; when done the uploaded file is inspected', async () => {
     let release: () => void = () => {}
     const held = new Promise<void>((resolve) => {
       release = resolve
@@ -381,7 +381,7 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
     expect(screen.queryByTestId('local-upload-summary')).toBeNull()
   })
 
-  it('iptal: aktarim kesilir, sunucudaki yarim yukleme silinmek istenir, hata gosterilmez', async () => {
+  it('cancel: the transfer stops, the partial upload on the server is asked to be deleted, no error is shown', async () => {
     const calls = uploadServer({
       // The chunk hangs; like a real fetch it ends with AbortError on cancel.
       onPut: (_offset, init) =>
@@ -416,7 +416,7 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
     expect(calls.some((c) => c.path.endsWith('/complete'))).toBe(false)
   })
 
-  it('yukleme baslatilamazsa sunucunun nedeni pencerede gorunur', async () => {
+  it("if the upload cannot start the server's reason shows in the dialog", async () => {
     uploadServer({ refuseStart: true })
     mount()
     await userEvent.click(screen.getByRole('radio', { name: t('localModels.tabs.upload') }))
@@ -436,7 +436,7 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
     expect(screen.getByRole('button', { name: t('localModels.upload.start') })).toBeEnabled()
   })
 
-  it('inceleme reddedilirse neden soylenir; kapatilip acilinca pencere bastan baslar', async () => {
+  it('if inspection is rejected the reason is stated; after closing and reopening the dialog starts over', async () => {
     let refuse = true
     stubApi({
       '/v1/base-models/local': LISTING,
@@ -484,7 +484,7 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
     expect(screen.queryByTestId('local-model-preview')).toBeNull()
   })
 
-  it('kaldirma onayi vazgecilince kapanir; ret ve devre disi birakma bildirilir', async () => {
+  it('cancelling the removal confirmation closes it; rejection and disabling are reported', async () => {
     let attempt = 0
     stubApi({
       '/v1/base-models/local': LISTING,

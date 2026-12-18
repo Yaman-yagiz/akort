@@ -143,10 +143,11 @@ async def preflight_issues(
                     code="instruction_forgetting_risk",
                     severity="warning",
                     message=(
-                        f"{domain_train_rows} ornekle {epochs:g} epoch, talimat koruma karisimi "
-                        "olmadan: model dil ve bicim talimatlarina uymayi kaybedebilir. Korumak "
-                        "istediginiz talimatlari iceren, alanin dilinde bir veri setini %10-20 "
-                        "karistirin ya da epoch sayisini azaltin; etkiyi talimat sinamasiyla olcun."
+                        f"{epochs:g} epochs over {domain_train_rows} examples without an "
+                        "instruction-retention mix: the model may stop following language and "
+                        "format instructions. Mix in 10-20% of a dataset in the domain's language "
+                        "that contains the instructions you want to keep, or use fewer epochs; "
+                        "measure the effect with the instruction probe."
                     ),
                     field=VERSION_FIELD,
                     detail={"epochs": epochs, "train_rows": domain_train_rows},
@@ -162,14 +163,16 @@ async def preflight_issues(
     version_id = configured_version_id(config)
     version = await session.get(DatasetVersion, version_id) if version_id else None
     if version is None:
-        issues.append(error("instruction_mix_not_found", "Talimat koruma veri seti bulunamadi."))
+        issues.append(
+            error("instruction_mix_not_found", "The instruction-retention dataset was not found.")
+        )
         return issues
     dataset = await session.get(Dataset, version.dataset_id)
     if dataset is None or dataset.project_id != project_id:
         issues.append(
             error(
                 "instruction_mix_other_project",
-                "Talimat koruma veri seti bu projenin degil.",
+                "The instruction-retention dataset belongs to another project.",
             )
         )
         return issues
@@ -177,14 +180,14 @@ async def preflight_issues(
         issues.append(
             error(
                 "instruction_mix_same_dataset",
-                "Talimat koruma veri seti, egitim veri setinin kendisi olamaz.",
+                "The instruction-retention dataset cannot be the training dataset itself.",
             )
         )
     if version.status != str(DatasetVersionStatus.READY):
         issues.append(
             error(
                 "instruction_mix_not_ready",
-                f"Talimat koruma veri seti '{version.status}' durumunda; dogrulanmis olmali.",
+                f"The instruction-retention dataset is '{version.status}'; it must be validated.",
                 status=str(version.status),
             )
         )
@@ -192,8 +195,8 @@ async def preflight_issues(
         issues.append(
             error(
                 "instruction_mix_format",
-                f"Talimat koruma veri seti '{dataset.dataset_format}' formatinda; "
-                "instruction, messages ya da sharegpt olmali.",
+                f"The instruction-retention dataset is in '{dataset.dataset_format}' format; "
+                "it must be instruction, messages or sharegpt.",
                 dataset_format=str(dataset.dataset_format),
             )
         )
@@ -206,8 +209,9 @@ async def preflight_issues(
                 code="instruction_mix_small",
                 severity="warning",
                 message=(
-                    f"%{ratio * 100:.0f} pay icin {wanted} genel ornek gerekiyor, veri setinde "
-                    f"{available} var; hepsi karistirilir, pay hedefin altinda kalir."
+                    f"A {ratio * 100:.0f}% share needs {wanted} general examples and the dataset "
+                    f"has {available}; all of them are mixed in and the share stays below the "
+                    "target."
                 ),
                 field=RATIO_FIELD,
                 detail={"requested": wanted, "available": available},

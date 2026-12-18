@@ -81,7 +81,7 @@ class PasswordChange(BaseModel):
 
 # --- Two-step verification ------------------------------------------------------
 
-MfaCode = Field(min_length=6, max_length=20, description="6 haneli kod ya da kurtarma kodu")
+MfaCode = Field(min_length=6, max_length=20, description="6-digit code or recovery code")
 
 
 class MfaChallengeResponse(BaseModel):

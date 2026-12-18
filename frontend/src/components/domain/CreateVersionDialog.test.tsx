@@ -62,10 +62,10 @@ async function submit() {
   await userEvent.click(button)
 }
 
-describe('Versiyon olustur diyalogu', () => {
+describe('Create version dialog', () => {
   beforeEach(() => signInAsResearcher())
 
-  it('modeli olmayan kosu: yeni model adi kosunun adi, en iyi checkpoint secili', async () => {
+  it("run without a model: the new model name is the run's name, the best checkpoint is selected", async () => {
     const { calls } = routes()
     mount()
     expect(await screen.findByDisplayValue('log-siniflandirici')).toBeInTheDocument()
@@ -84,7 +84,7 @@ describe('Versiyon olustur diyalogu', () => {
     })
   })
 
-  it('kosu bir modele bagliysa o model ve satirdan gelen checkpoint kullanilir', async () => {
+  it('if the run is linked to a model, that model and the checkpoint from the row are used', async () => {
     const { calls } = routes(makeJob({ fine_tuned_model_id: 'model-1' }), [MODEL])
     mount('ckpt-150')
     await screen.findByRole('radio', { name: t('flows.createVersion.existing') })
@@ -103,7 +103,7 @@ describe('Versiyon olustur diyalogu', () => {
     })
   })
 
-  it('model, checkpoint ve not secimi gonderilen govdeye yansir', async () => {
+  it('the model, checkpoint and note choices are reflected in the submitted body', async () => {
     const other = { ...MODEL, id: 'model-2', name: 'alarm-onceligi' }
     const { calls } = routes(makeJob(), [MODEL, other])
     mount()
@@ -134,7 +134,7 @@ describe('Versiyon olustur diyalogu', () => {
     })
   })
 
-  it('yeni model adi bosaltilinca gonderilemez; ret mesaji diyalogda kalir', async () => {
+  it('cannot submit when the new model name is cleared; the rejection message stays in the dialog', async () => {
     stubApi({
       [`/v1/training/jobs/${JOB_ID}`]: makeJob(),
       [`/v1/runs/${RUN_ID}/checkpoints`]: CHECKPOINTS,
@@ -162,7 +162,7 @@ describe('Versiyon olustur diyalogu', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
-  it('checkpoint yoksa neden soylenir ve gonderilemez', async () => {
+  it('without a checkpoint the reason is stated and nothing can be submitted', async () => {
     stubApi({
       [`/v1/training/jobs/${JOB_ID}`]: makeJob(),
       [`/v1/runs/${RUN_ID}/checkpoints`]: [],

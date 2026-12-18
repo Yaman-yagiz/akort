@@ -129,7 +129,8 @@ class Settings(BaseSettings):
     # The UI address the browser returns to when login finishes.
     oidc_frontend_url: str = "http://localhost:8080/login"
     oidc_scopes: str = "openid email profile"
-    oidc_provider_name: str = "Kurumsal SSO"
+    # Name on the login button. Empty: the UI shows its own localized default.
+    oidc_provider_name: str = ""
     # Role of a new SSO user; it stays if the IdP sends no role.
     oidc_default_role: str = "viewer"
     # IdP group/role claim and its mapping to platform roles (JSON).
@@ -485,7 +486,7 @@ class Settings(BaseSettings):
     def _docker_size(cls, value: str) -> str:
         cleaned = value.strip().lower()
         if not re.fullmatch(r"\d+[kmg]?", cleaned):
-            raise ValueError("Boyut '512m', '4g' bicimine uymali.")
+            raise ValueError("The size must look like '512m' or '4g'.")
         return cleaned
 
     @field_validator("log_level")
@@ -502,10 +503,10 @@ class Settings(BaseSettings):
         if not cleaned:
             return ""
         if not cleaned.startswith("/"):
-            raise ValueError("Mutlak bir yol olmali (or. /srv/akort/models) ya da bos.")
+            raise ValueError("Must be an absolute path (e.g. /srv/akort/models) or empty.")
         cleaned = cleaned.rstrip("/")
         if not cleaned:
-            raise ValueError("Kok dizin (/) model dizini olamaz.")
+            raise ValueError("The root directory (/) cannot be the model directory.")
         return cleaned
 
     @field_validator(
@@ -560,12 +561,12 @@ class Settings(BaseSettings):
         problems: list[str] = []
         secret = self.secret_key.get_secret_value()
         if secret in KNOWN_DEFAULT_SECRETS or len(secret) < 32:
-            problems.append("SECRET_KEY (en az 32 karakter, rastgele: openssl rand -hex 32)")
+            problems.append("SECRET_KEY (at least 32 random characters: openssl rand -hex 32)")
         encryption = self.encryption_key.get_secret_value()
         if encryption and (encryption in KNOWN_DEFAULT_SECRETS or len(encryption) < 32):
-            problems.append("ENCRYPTION_KEY (en az 32 karakter, rastgele: openssl rand -hex 32)")
+            problems.append("ENCRYPTION_KEY (at least 32 random characters: openssl rand -hex 32)")
         if encryption and encryption == secret:
-            problems.append("ENCRYPTION_KEY (SECRET_KEY'den farkli olmali)")
+            problems.append("ENCRYPTION_KEY (must differ from SECRET_KEY)")
         if self.seed_admin_password.get_secret_value() in KNOWN_DEFAULT_SECRETS:
             problems.append("SEED_ADMIN_PASSWORD")
         if self.postgres_password.get_secret_value() in KNOWN_DEFAULT_SECRETS:
@@ -573,16 +574,18 @@ class Settings(BaseSettings):
         if self.minio_root_password.get_secret_value() in KNOWN_DEFAULT_SECRETS:
             problems.append("MINIO_ROOT_PASSWORD")
         if len(self.redis_password.get_secret_value()) < 16:
-            problems.append("REDIS_PASSWORD (en az 16 karakter; scripts/init_env.sh uretir)")
+            problems.append(
+                "REDIS_PASSWORD (at least 16 characters; scripts/init_env.sh generates it)"
+            )
         if self.seed_demo_users:
-            problems.append("SEED_DEMO_USERS (bilinen parolali demo hesaplar)")
+            problems.append("SEED_DEMO_USERS (demo accounts with known passwords)")
         if "*" in self.cors_origin_list:
-            problems.append("CORS_ORIGINS ('*' olamaz)")
+            problems.append("CORS_ORIGINS (cannot be '*')")
         if problems:
             raise ValueError(
-                "ENVIRONMENT=prod iken varsayilan ya da guvensiz ayarla acilmaz: "
+                "With ENVIRONMENT=prod the app does not start with default or unsafe settings: "
                 + ", ".join(problems)
-                + ". Degerleri .env'de degistirin (ilk kurulum: scripts/init_env.sh)."
+                + ". Change the values in .env (first install: scripts/init_env.sh)."
             )
         return self
 
@@ -600,9 +603,9 @@ class Settings(BaseSettings):
         if self.scoped_credentials_training_ttl_hours < self.training_job_timeout_hours:
             raise ValueError(
                 "SCOPED_CREDENTIALS_TRAINING_TTL_HOURS "
-                f"({self.scoped_credentials_training_ttl_hours}) "
-                f"TRAINING_JOB_TIMEOUT_HOURS ({self.training_job_timeout_hours}) "
-                "degerinden kisa olamaz: egitim bitmeden S3 kimligi dolar."
+                f"({self.scoped_credentials_training_ttl_hours}) cannot be shorter than "
+                f"TRAINING_JOB_TIMEOUT_HOURS ({self.training_job_timeout_hours}): the S3 "
+                "identity would expire before training ends."
             )
         return self
 
@@ -613,9 +616,8 @@ class Settings(BaseSettings):
         # must be reported with the reason at startup, not at job start.
         if self.gpu_vram_total_mb > self.training_max_vram_mb_limit:
             raise ValueError(
-                f"GPU_VRAM_TOTAL_MB ({self.gpu_vram_total_mb}) "
-                f"TRAINING_MAX_VRAM_MB_LIMIT ({self.training_max_vram_mb_limit}) "
-                "degerini asamaz."
+                f"GPU_VRAM_TOTAL_MB ({self.gpu_vram_total_mb}) cannot exceed "
+                f"TRAINING_MAX_VRAM_MB_LIMIT ({self.training_max_vram_mb_limit})."
             )
         return self
 

@@ -38,7 +38,7 @@ const openPalette = async (user: ReturnType<typeof userEvent.setup>) => {
 
 beforeEach(() => vi.unstubAllGlobals())
 
-it('Cmd+K ile acilir, Escape ile kapanir', async () => {
+it('opens with Cmd+K, closes with Escape', async () => {
   stub()
   const user = userEvent.setup()
   renderWithProviders(<CommandPalette />)
@@ -50,7 +50,7 @@ it('Cmd+K ile acilir, Escape ile kapanir', async () => {
   await waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument())
 })
 
-it('sayfalari listeler ve ok tuslariyla gezilir', async () => {
+it('lists pages and is navigated with the arrow keys', async () => {
   stub()
   const user = userEvent.setup()
   renderWithProviders(<CommandPalette />)
@@ -66,7 +66,7 @@ it('sayfalari listeler ve ok tuslariyla gezilir', async () => {
   })
 })
 
-it('kisa sorguda sunucuya istek ATMAZ', async () => {
+it('does NOT send a request to the server for a short query', async () => {
   const urls: string[] = []
   stub((url) => urls.push(url))
   const user = userEvent.setup()
@@ -81,7 +81,7 @@ it('kisa sorguda sunucuya istek ATMAZ', async () => {
   expect(urls.filter((url) => url.includes('search='))).toHaveLength(0)
 })
 
-it('kapaliyken ve kisa sorguda HIC istek atmaz; limit=0 hic gonderilmez', async () => {
+it('sends NO request while closed and for a short query; limit=0 is never sent', async () => {
   // Old behaviour: the palette sat invisible on every page and sent 3 requests
   // with `limit=0`; the server answered all with 422 (nginx: 201 requests, all 422).
   const urls: string[] = []
@@ -108,7 +108,7 @@ it('kapaliyken ve kisa sorguda HIC istek atmaz; limit=0 hic gonderilmez', async 
   expect(urls.filter((url) => url.includes('/projects')).length).toBeLessThanOrEqual(1)
 })
 
-it('kullanicinin kendi kayitlarini bulur', async () => {
+it("finds the user's own records", async () => {
   stub()
   const user = userEvent.setup()
   renderWithProviders(<CommandPalette />)
@@ -119,7 +119,7 @@ it('kullanicinin kendi kayitlarini bulur', async () => {
   await waitFor(() => expect(screen.getByText('Siber Guvenlik Loglari')).toBeInTheDocument())
 })
 
-it('secili oge ekran okuyucuya bildirilir', async () => {
+it('the selected item is announced to the screen reader', async () => {
   stub()
   const user = userEvent.setup()
   renderWithProviders(<CommandPalette />)
@@ -129,7 +129,7 @@ it('secili oge ekran okuyucuya bildirilir', async () => {
   expect(input.getAttribute('aria-controls')).toBe('command-palette-list')
 })
 
-it('ust cubuktaki arama alani paleti acar', async () => {
+it('the search field in the top bar opens the palette', async () => {
   stub()
   const user = userEvent.setup()
   renderWithProviders(
@@ -146,7 +146,7 @@ it('ust cubuktaki arama alani paleti acar', async () => {
   await waitFor(() => expect(screen.getByRole('combobox')).toBeInTheDocument())
 })
 
-it('kisayol tetikleyicide ilan edilir', () => {
+it('the shortcut is announced on the trigger', () => {
   stub()
   renderWithProviders(<GlobalSearchTrigger />)
 
@@ -154,7 +154,7 @@ it('kisayol tetikleyicide ilan edilir', () => {
   expect(screen.getByRole('button')).toHaveAttribute('aria-keyshortcuts')
 })
 
-it('openCommandPalette() programatik olarak acar', async () => {
+it('openCommandPalette() opens it programmatically', async () => {
   stub()
   renderWithProviders(<CommandPalette />)
 
@@ -163,7 +163,7 @@ it('openCommandPalette() programatik olarak acar', async () => {
   await waitFor(() => expect(screen.getByRole('combobox')).toBeInTheDocument())
 })
 
-it('arama alaninda odak halkasi cizilmez', async () => {
+it('no focus ring is drawn on the search field', async () => {
   stub()
   const user = userEvent.setup()
   renderWithProviders(<CommandPalette />)
@@ -177,7 +177,7 @@ it('arama alaninda odak halkasi cizilmez', async () => {
   expect(input.className).toContain('focus-visible:ring-offset-0')
 })
 
-it('listedeki secim yine de gorunur kalir', async () => {
+it('the selection in the list still stays visible', async () => {
   stub()
   const user = userEvent.setup()
   renderWithProviders(<CommandPalette />)
@@ -188,7 +188,7 @@ it('listedeki secim yine de gorunur kalir', async () => {
   expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true')
 })
 
-it('bulunulan sayfanin eylemleri en ustte gelir ve calisir', async () => {
+it("the current page's actions come first and work", async () => {
   const { useContextCommands } = await import('@/lib/paletteContext')
   stub()
   const ran = vi.fn()
@@ -211,7 +211,7 @@ it('bulunulan sayfanin eylemleri en ustte gelir ve calisir', async () => {
   expect(ran).toHaveBeenCalledOnce()
 })
 
-it('sayfadan ayrilinca o sayfanin eylemleri palette kalmaz', async () => {
+it('after leaving a page its actions do not stay in the palette', async () => {
   const { useContextCommands, usePaletteContextStore } = await import('@/lib/paletteContext')
   stub()
   function PageStub() {

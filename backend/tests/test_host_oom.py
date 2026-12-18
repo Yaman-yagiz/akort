@@ -1,7 +1,7 @@
 """A job exceeding host RAM (OOMKilled) closes separately from GPU OOM and is not shrunk.
 
 Docker sets the `OOMKilled` flag when host RAM is exceeded (cgroup limit or the
-host's own OOM). This used to be written as "GPU bellegi yetersiz" too, and a
+host's own OOM). This used to be written as "GPU memory ran out" too, and a
 retry halving the batch was created: since model loading and data sit in host
 RAM, the retry fails at the same place, and the user tries to fix the wrong
 thing (VRAM).
@@ -42,7 +42,7 @@ async def _finalize_with(
     outcome = RunOutcome(
         exit_code=EXIT_OOM,
         error_code="oom",
-        error_message="GPU bellegi yetersiz (OOM).",
+        error_message="GPU memory ran out (OOM).",
         detail=detail,
     )
     await runner._finalize(job_id, run_id, uuid.uuid4(), outcome, tmp_path, _Provider(), "c0ffee")
@@ -61,7 +61,7 @@ async def test_host_oom_is_its_own_error_and_is_not_downscaled(
 
     assert job.status == str(JobStatus.FAILED)
     assert job.error_code == str(JobErrorCode.HOST_OOM)
-    assert "host RAM sinirini (7464 MB)" in (job.error_message or "")
+    assert "host RAM limit (7464 MB)" in (job.error_message or "")
     assert "GPU" not in (job.error_message or "")
     assert retried == []
     # The UI builds the summary from the code; the limit number comes in the detail.

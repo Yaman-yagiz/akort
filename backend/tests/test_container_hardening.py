@@ -16,10 +16,10 @@ PROBE = r"""
 set -u
 echo "cap=$(awk '/^CapEff/ {print $2}' /proc/self/status)"
 echo "nnp=$(awk '/^NoNewPrivs/ {print $2}' /proc/self/status)"
-touch /koke-yazma 2>/dev/null && echo "root=yazilabilir" || echo "root=salt-okunur"
-touch /tmp/a /home/trainer/a && echo "tmpfs=yazilabilir" || echo "tmpfs=yazilamaz"
+touch /root-write 2>/dev/null && echo "root=writable" || echo "root=read-only"
+touch /tmp/a /home/trainer/a && echo "tmpfs=writable" || echo "tmpfs=not-writable"
 for d in /tmp /home/trainer; do
-  cp /bin/busybox "$d/true" && "$d/true" && echo "exec_$d=evet" || echo "exec_$d=hayir"
+  cp /bin/busybox "$d/true" && "$d/true" && echo "exec_$d=yes" || echo "exec_$d=no"
 done
 echo "home_owner=$(stat -c %u /home/trainer)"
 if [ -f /sys/fs/cgroup/pids.max ]; then echo "pids=$(cat /sys/fs/cgroup/pids.max)";
@@ -43,7 +43,10 @@ def _docker_image(name: str) -> bool:
 
 
 @requires_docker
-@pytest.mark.skipif(not _docker_image("alpine"), reason="alpine imaji yerelde yok (test cekmez)")
+@pytest.mark.skipif(
+    not _docker_image("alpine"),
+    reason="alpine image not present locally (the test does not pull it)",
+)
 def test_the_hardening_holds_inside_a_real_container(monkeypatch: pytest.MonkeyPatch) -> None:
     import docker
     from app.compute.local_docker import job_container_hardening
@@ -69,12 +72,12 @@ def test_the_hardening_holds_inside_a_real_container(monkeypatch: pytest.MonkeyP
     facts = dict(line.split("=", 1) for line in output.split() if "=" in line)
     assert facts["cap"] == "0000000000000000", output
     assert facts["nnp"] == "1", output
-    assert facts["root"] == "salt-okunur", output
-    assert facts["tmpfs"] == "yazilabilir", output
+    assert facts["root"] == "read-only", output
+    assert facts["tmpfs"] == "writable", output
     # Triton loads the module it compiles from ~/.triton/cache: noexec broke
     # vLLM and 4-bit training (Docker adds noexec unless `exec` is written).
-    assert facts["exec_/tmp"] == "evet", output
-    assert facts["exec_/home/trainer"] == "evet", output
+    assert facts["exec_/tmp"] == "yes", output
+    assert facts["exec_/home/trainer"] == "yes", output
     assert facts["home_owner"] == "1000", output
     assert facts["pids"] == "300", output
     assert 60 * 1024 <= int(facts["shm_kb"]) <= 64 * 1024, output

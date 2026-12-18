@@ -132,7 +132,7 @@ async def test_a_query_set_is_built_from_the_test_split_with_source_text_relevan
     assert built.status_code == 201, built.text
     body = built.json()
     stats = body["stats"]
-    assert 0 < stats["used"] < 90, "yalnizca test bolumu"
+    assert 0 < stats["used"] < 90, "only the test split"
     assert stats["unmatched"] == 0 and stats["documents"] == 3
     assert body["query_set"]["query_count"] == stats["used"]
 

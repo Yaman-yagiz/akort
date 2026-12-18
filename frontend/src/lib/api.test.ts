@@ -82,7 +82,7 @@ describe('openEventStream', () => {
     vi.unstubAllGlobals()
   })
 
-  it('JWT yerine tek kullanimlik bilet ile baglanir', async () => {
+  it('connects with a single-use ticket instead of the JWT', async () => {
     const close = openEventStream('/v1/runs/abc/stream', {})
     await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
 
@@ -100,7 +100,7 @@ describe('openEventStream', () => {
     close()
   })
 
-  it('baglanti koparsa YENI biletle ve bekleyerek yeniden baglanir', async () => {
+  it('if the connection drops it reconnects with a NEW ticket after a wait', async () => {
     const onError = vi.fn()
     const onOpen = vi.fn()
     const close = openEventStream('/v1/runs/abc/stream', { onError, onOpen })
@@ -123,7 +123,7 @@ describe('openEventStream', () => {
     close()
   })
 
-  it('sunucunun error olayi yeniden baglanma tetiklemez', async () => {
+  it("the server's error event does not trigger a reconnect", async () => {
     const onEvent = vi.fn()
     const onError = vi.fn()
     const close = openEventStream('/v1/runs/abc/stream', { onEvent, onError })
@@ -138,7 +138,7 @@ describe('openEventStream', () => {
     close()
   })
 
-  it('yetki yoksa (403) yeniden denemez', async () => {
+  it('does not retry without permission (403)', async () => {
     fetchMock.mockImplementation(
       async () =>
         new Response(JSON.stringify({ code: 'forbidden', message: 'yok', detail: {} }), {
@@ -155,7 +155,7 @@ describe('openEventStream', () => {
     close()
   })
 
-  it('kapatildiktan sonra yeniden baglanmaz', async () => {
+  it('does not reconnect after being closed', async () => {
     const close = openEventStream('/v1/runs/abc/stream', {})
     await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
     FakeEventSource.instances[0].fail()
@@ -166,13 +166,13 @@ describe('openEventStream', () => {
   })
 })
 
-describe('sunucu hata kodu -> arayuz dili', () => {
+describe('server error code -> UI language', () => {
   afterEach(async () => {
     await i18n.changeLanguage('en')
     vi.unstubAllGlobals()
   })
 
-  it('yeni sunucu kodlarinin iki dilde de karsiligi var', () => {
+  it('new server codes have a counterpart in both languages', () => {
     const errorsEn = en.errors as Record<string, string>
     const errorsTr = tr.errors as Record<string, string>
     for (const code of [
@@ -191,7 +191,7 @@ describe('sunucu hata kodu -> arayuz dili', () => {
     }
   })
 
-  it('kodun cevirisini arayuz dilinde verir; sunucu mesaji ayrica saklanir', async () => {
+  it("gives the code's translation in the UI language; the server message is kept separately", async () => {
     const error = new ApiError(409, {
       code: 'job_still_active',
       message: "Is hala 'running' durumunda; devam ettirmek icin once bitmesini bekleyin.",
@@ -204,7 +204,7 @@ describe('sunucu hata kodu -> arayuz dili', () => {
     expect(localizeApiError('job_still_active', 'Is hala aktif.')).toBe(tr.errors.job_still_active)
   })
 
-  it('disk esigi: yakinda silinen alan varsa iade gecikmesini ekler', async () => {
+  it('disk threshold: adds the release delay when there is space being deleted soon', async () => {
     await i18n.changeLanguage('en')
     const withPending = localizeApiError('disk_threshold_exceeded', 'sunucu', {
       disk: { recently_deleted_bytes: 2 * 1024 ** 3 },
@@ -216,7 +216,7 @@ describe('sunucu hata kodu -> arayuz dili', () => {
     )
   })
 
-  it('yer tutuculari detail ile doldurur; dolmazsa sunucu mesajina duser', () => {
+  it('fills the placeholders from detail; falls back to the server message if they cannot be filled', () => {
     const filled = localizeApiError('format_mismatch', 'sunucu', {
       dataset_format: 'preference',
       accepted: ['instruction', 'messages'],
@@ -231,7 +231,7 @@ describe('sunucu hata kodu -> arayuz dili', () => {
     )
   })
 
-  it('genel ve bilinmeyen kodlarda sunucunun ozel mesaji korunur', () => {
+  it("the server's specific message is kept for generic and unknown codes", () => {
     expect(localizeApiError('not_found', 'Taban model bulunamadi.')).toBe('Taban model bulunamadi.')
     expect(localizeApiError('validation_error', 'learning_rate cok buyuk.', {})).toBe(
       'learning_rate cok buyuk.',
@@ -239,7 +239,7 @@ describe('sunucu hata kodu -> arayuz dili', () => {
     expect(localizeApiError('yepyeni_kod', 'Yeni bir durum.')).toBe('Yeni bir durum.')
   })
 
-  it('beklenmeyen sunucu hatasi ve sema dogrulamasi arayuz dilinde', () => {
+  it('unexpected server error and schema validation in the UI language', () => {
     expect(localizeApiError('internal_error', 'Beklenmeyen bir hata olustu.')).toBe(
       en.errors.unknown,
     )
@@ -253,7 +253,7 @@ describe('sunucu hata kodu -> arayuz dili', () => {
     ).toBe('The submitted data is not valid: config.learning_rate, name.')
   })
 
-  it('JSON olmayan hata yanitinda sabit Turkce metin yerine arayuz dili kullanilir', async () => {
+  it('a non-JSON error response uses the UI language instead of a fixed Turkish text', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response('<html>502</html>', { status: 502 })),
@@ -266,13 +266,13 @@ describe('sunucu hata kodu -> arayuz dili', () => {
   })
 })
 
-describe('oturum yenileme: birden cok sekme', () => {
+describe('session refresh: multiple tabs', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     tokenStorage.clear()
   })
 
-  it('baska sekme ayni anda yeniledeyse onun belirteciyle devam eder (cikis yapilmaz)', async () => {
+  it("if another tab refreshed at the same time it continues with that tab's token (no sign-out)", async () => {
     tokenStorage.set({ access_token: 'eski-erisim', refresh_token: 'R1' })
     const seen: string[] = []
     vi.stubGlobal(
@@ -306,7 +306,7 @@ describe('oturum yenileme: birden cok sekme', () => {
     expect(seen.at(-1)).toContain('Bearer yeni-erisim')
   })
 
-  it('yenileme reddedilir ve baska sekmede yeni belirtec yoksa oturum kapanir', async () => {
+  it('the session ends when the refresh is rejected and no other tab has a new token', async () => {
     tokenStorage.set({ access_token: 'eski-erisim', refresh_token: 'R1' })
     vi.stubGlobal(
       'fetch',

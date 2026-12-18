@@ -26,7 +26,7 @@ def test_real_runner_uses_the_same_payload_builder() -> None:
 
     source = inspect.getsource(runner._prepare_workspace)
     assert "build_container_payload(" in source, (
-        "Runner ortak payload ureticisini kullanmiyor; onizleme gercekten sapabilir."
+        "The runner does not use the shared payload builder; the preview may really drift."
     )
 
 
@@ -86,7 +86,7 @@ def test_environment_says_whether_the_token_is_configured() -> None:
     without = {e["name"]: e for e in container_environment(hf_token_configured=False)}
     assert with_token["HF_TOKEN"]["configured"] is True
     assert without["HF_TOKEN"]["configured"] is False
-    assert "TANIMLI DEGIL" in without["HF_TOKEN"]["note"]
+    assert "NOT CONFIGURED" in without["HF_TOKEN"]["note"]
     assert without["HF_TOKEN"]["note_code"] == "hf_token_missing"
     assert with_token["HF_TOKEN"]["note_code"] == "hf_token_configured"
 

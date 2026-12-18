@@ -60,7 +60,7 @@ def _namespace(locale: str, name: str) -> dict[str, str]:
     """Flattens the root-level `name: { ... }` block (prettier format)."""
     source = (I18N / f"{locale}.ts").read_text(encoding="utf-8")
     block = re.search(rf"\n  {name}: \{{\n(.*?)\n  \}},\n", source, re.S)
-    assert block, f"{locale}.ts: kok duzeyde `{name}` ad alani yok"
+    assert block, f"{locale}.ts: no top-level `{name}` namespace"
     entries: dict[str, str] = {}
     lines = block.group(1).splitlines()
     prefix: list[str] = []
@@ -105,7 +105,7 @@ def _function(tree: ast.AST, name: str) -> ast.AST:
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name:
             return node
-    raise AssertionError(f"`{name}` fonksiyonu bulunamadi")
+    raise AssertionError(f"function `{name}` not found")
 
 
 def _constants(node: ast.AST | None) -> list[str]:
@@ -258,9 +258,9 @@ def judge_notes() -> dict[str, set[str] | None]:
     notes: dict[str, set[str] | None] = {}
     for call in _calls(validity, "add"):
         # add(name, status, detail, code, params=None, parts=None)
-        assert len(call.args) >= 4, f"kodsuz yargic kontrolu: satir {call.lineno}"
+        assert len(call.args) >= 4, f"judge check without a code: line {call.lineno}"
         code = _constants(call.args[3])
-        assert len(code) == 1, f"yargic kontrol kodu sabit olmali: satir {call.lineno}"
+        assert len(code) == 1, f"the judge check code must be a constant: line {call.lineno}"
         params = call.args[4] if len(call.args) > 4 else None
         notes[code[0]] = _param_keys(params, validity)
     for code, keys in _coded_items(validity):
@@ -338,7 +338,7 @@ def _assert_translated(
         texts = _namespace(locale, namespace)
         fallback = _namespace(locale, fallback_namespace) if fallback_namespace else {}
         missing = sorted(code for code in produced if code not in texts and code not in fallback)
-        assert not missing, f"{locale}: `{namespace}` cevirisi olmayan sunucu kodu: {missing}"
+        assert not missing, f"{locale}: `{namespace}` server code without a translation: {missing}"
 
         # The translation's placeholders must be filled from the fields the server
         # sends; otherwise the UI falls back to the fallback text without the number.
@@ -352,7 +352,7 @@ def _assert_translated(
                     needed |= _placeholders(text) - keys - CLIENT_FILLED
             if needed:
                 unfilled[code] = sorted(needed)
-        assert not unfilled, f"{locale}: `{namespace}` sunucunun gondermedigi alanlar: {unfilled}"
+        assert not unfilled, f"{locale}: `{namespace}` fields the server does not send: {unfilled}"
 
 
 def test_the_parser_reads_the_translation_files() -> None:
@@ -402,7 +402,7 @@ def test_every_kappa_label_has_text_in_both_languages() -> None:
     for locale in LOCALES:
         texts = _namespace(locale, "judgeCheck")
         missing = sorted(label for label, key in keys.items() if key not in texts)
-        assert not missing, f"{locale}: cevirisi olmayan kappa etiketi: {missing}"
+        assert not missing, f"{locale}: kappa label without a translation: {missing}"
 
 
 def test_every_capacity_blocker_has_text_in_both_languages() -> None:
@@ -474,7 +474,7 @@ def test_every_metric_definition_has_text(locale: str) -> None:
     codes |= {evidence.spec_code(f"{prefix}5") for prefix, _spec in evidence.PREFIX_SPECS}
     texts = _namespace(locale, "evidenceSpec")
     missing = sorted(code for code in codes if code not in texts)
-    assert not missing, f"{locale}: cevirisi olmayan metrik tanimi: {missing}"
+    assert not missing, f"{locale}: metric definition without a translation: {missing}"
 
 
 def test_the_frontend_rule_for_legacy_evidence_matches_the_server() -> None:
@@ -630,15 +630,15 @@ def test_the_writer_scan_finds_the_sentences() -> None:
     """If the scanner broke, the test below would pass with an empty list."""
     texts = {text for _where, text in failure_writer_sentences()}
     assert {
-        "Kuyruktayken iptal edildi.",
-        "Degerlendirme basarisiz oldu.",
-        "Egitim basarisiz oldu.",
-        "Disa aktarim basarisiz oldu.",
-        "Process bulunamadi.",
-        "Egitim sureci sinyal 7 ile sonlandi.",
+        "Cancelled while queued.",
+        "Evaluation failed.",
+        "Training failed.",
+        "Export failed.",
+        "Process not found.",
+        "The training process was terminated by signal 7.",
     } <= texts
-    assert any(text.startswith("Egitim konteyneri baslatilamadi: ") for text in texts)
-    assert any(text.startswith("Egitim tamamlandi ancak son-islem") for text in texts)
+    assert any(text.startswith("The training container could not be started: ") for text in texts)
+    assert any(text.startswith("Training finished, but the post-processing") for text in texts)
     assert any(text.startswith("Worker heartbeat") for text in texts)
 
 
@@ -650,7 +650,7 @@ def test_every_fixed_failure_sentence_is_recognized() -> None:
         for where, text in failure_writer_sentences()
         if failure_text.recognize(text) is None
     )
-    assert not unrecognized, f"failure_text'te tanimli olmayan hata cumlesi: {unrecognized}"
+    assert not unrecognized, f"error sentence not defined in failure_text: {unrecognized}"
 
 
 def test_provider_and_export_sentences_are_recognized_live() -> None:
@@ -698,7 +698,7 @@ def test_rag_stages_and_exit_reasons_match_the_runner() -> None:
         purpose = _keyword(call, "purpose")
         if isinstance(purpose, ast.Constant):
             purposes.add(purpose.value)
-    assert purposes, "rag_runner'da `purpose=` bulunamadi"
+    assert purposes, "`purpose=` not found in rag_runner"
     assert purposes <= set(failure_text.RAG_STAGES), purposes - set(failure_text.RAG_STAGES)
 
 
@@ -740,7 +740,7 @@ def test_every_question_and_section_has_text_in_both_languages() -> None:
                 # The promotion gate and the dossier's missing list write the question's short name.
                 if f"gateGaps.{groups[form]}.{question.key}" not in gaps:
                     missing.append(f"models.gateGaps.{groups[form]}.{question.key}")
-        assert not missing, f"{locale}: cevirisi olmayan soru/bolum: {missing}"
+        assert not missing, f"{locale}: question/section without a translation: {missing}"
 
 
 def _dossier_key(value: str) -> str:
@@ -784,7 +784,7 @@ def _coded_calls(scope: ast.AST, callee: str) -> dict[str, set[str] | None]:
     produced: dict[str, set[str] | None] = {}
     for call in _calls(scope, callee):
         codes = _constants(call.args[0]) if call.args else []
-        assert len(codes) == 1, f"`{callee}` kodu sabit olmali: satir {call.lineno}"
+        assert len(codes) == 1, f"the `{callee}` code must be a constant: line {call.lineno}"
         keys = _part_keys(call, scope)
         previous = produced.get(codes[0], keys)
         produced[codes[0]] = keys if previous is None or keys is None else previous & keys
@@ -816,7 +816,7 @@ def test_every_dossier_item_carries_coded_summary_parts() -> None:
     """Every `_item(...)` gives `parts=`; the declaration (human text) is None on purpose."""
     build = _function(_tree(SERVICES / "dossier.py"), "build")
     without = [call.lineno for call in _calls(build, "_item") if _keyword(call, "parts") is None]
-    assert not without, f"kodlu ozeti olmayan madde: satir {without}"
+    assert not without, f"item without a coded summary: line {without}"
 
 
 def test_every_dossier_summary_has_text_in_both_languages() -> None:
@@ -841,7 +841,7 @@ def test_every_gate_result_carries_reason_parts() -> None:
         keys = _dict_keys(node)
         if keys and "reason" in keys and "reason_parts" not in keys:
             missing.append(getattr(node, "lineno", 0))
-    assert not missing, f"reason_parts olmayan kapi sonucu: satir {missing}"
+    assert not missing, f"gate result without reason_parts: line {missing}"
 
 
 def test_every_gate_reason_has_text_in_both_languages() -> None:
@@ -884,7 +884,7 @@ def test_every_token_scope_has_text_in_both_languages() -> None:
     keys = {re.sub(r"[^A-Za-z0-9]+", "_", scope) for scope in api_tokens.SCOPES}
     for locale in LOCALES:
         missing = sorted(keys - set(_namespace(locale, "tokenScope")))
-        assert not missing, f"{locale}: cevirisi olmayan token kapsami: {missing}"
+        assert not missing, f"{locale}: token scope without a translation: {missing}"
 
 
 def test_every_display_policy_note_has_a_code_and_text() -> None:
@@ -902,14 +902,14 @@ def test_every_display_policy_note_has_a_code_and_text() -> None:
             for key, value in zip(node.keys, node.values, strict=False)
             if isinstance(key, ast.Constant)
         }
-        assert "code" in values, f"kodsuz gosterim notu: satir {node.lineno}"
+        assert "code" in values, f"display note without a code: line {node.lineno}"
         code = _constants(values["code"])
         metric = _constants(values["primary_metric"])
         assert len(code) == len(metric) == 1
         policies[code[0]] = metric[0]
     assert policies == {"cybersecurity": "pr_auc", "health": "recall"}, policies
     for code, metric in policies.items():
-        assert f"{metric}: '{code}'" in source, f"eski sonuc kurali eksik: {metric} -> {code}"
+        assert f"{metric}: '{code}'" in source, f"old result rule missing: {metric} -> {code}"
     _assert_translated("displayPolicy", {code: set() for code in policies})
 
 
@@ -933,7 +933,7 @@ def test_every_run_preview_text_has_text_in_both_languages(
                 for configured in (True, False):
                     for entry in run_preview.container_environment(hf_token_configured=configured):
                         if "note" in entry:
-                            assert entry.get("note_code"), f"kodsuz not: {entry['name']}"
+                            assert entry.get("note_code"), f"note without a code: {entry['name']}"
                             produced[entry["note_code"]] = set()
     produced.update({code: set() for code, _ in run_preview.PREVIEW_NOTES})
     produced.update({f"exit_{code}": set() for code in run_preview.EXIT_CODES})

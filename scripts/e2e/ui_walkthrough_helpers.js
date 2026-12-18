@@ -372,7 +372,7 @@ window.__qa_confirm_mismatch = () => {
   const d = __qa.root();
   const input = d.querySelector('input');
   if (!input) return { found: false };
-  __qa.setValue(input, 'yanlis-ad-qa');
+  __qa.setValue(input, 'wrong-name-qa');
   return new Promise((resolve) => setTimeout(() => {
     const buttons = [...d.querySelectorAll('footer button')].filter(__qa.visible);
     const confirm = buttons[buttons.length - 1];

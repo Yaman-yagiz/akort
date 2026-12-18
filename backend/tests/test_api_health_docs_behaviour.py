@@ -96,7 +96,7 @@ async def test_an_unreachable_database_is_reported_not_raised(
     from app.api.v1 import health
 
     def broken_sessionmaker() -> Any:
-        raise OSError("baglanti reddedildi")
+        raise OSError("connection refused")
 
     monkeypatch.setattr(health, "get_sessionmaker", broken_sessionmaker)
     response = await client.get("/health/ready")
@@ -150,7 +150,7 @@ async def test_the_mlflow_probe_treats_only_server_errors_and_no_answer_as_down(
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(str(request.url))
         if status["code"] == 0:
-            raise httpx.ConnectError("yok", request=request)
+            raise httpx.ConnectError("unreachable", request=request)
         return httpx.Response(status["code"])
 
     def fake_client(**kwargs: Any) -> httpx.AsyncClient:

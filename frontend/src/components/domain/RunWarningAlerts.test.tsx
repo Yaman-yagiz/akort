@@ -23,8 +23,8 @@ const ETA = warning({
   variant: 'auto',
 })
 
-describe('Kosu uyarilari', () => {
-  it('sure siniri riskinde duracagi adimi ve kendiliginden devami soyler', () => {
+describe('Run warnings', () => {
+  it('at time-limit risk states the step it will stop at and the automatic resume', () => {
     const { container } = renderWithProviders(<RunWarningAlerts events={[ETA]} />)
 
     expect(screen.getByText(t('runWarnings.titles.eta_exceeds_time_limit'))).toBeInTheDocument()
@@ -34,7 +34,7 @@ describe('Kosu uyarilari', () => {
     expect(findRawKeys(container)).toEqual([])
   })
 
-  it('otomatik devam acildiysa devam isine baglanti verir', () => {
+  it('links to the resume job when auto-resume is on', () => {
     renderWithProviders(
       <RunWarningAlerts
         events={[
@@ -57,7 +57,7 @@ describe('Kosu uyarilari', () => {
     )
   })
 
-  it('devam edilmediyse nedenini soyler', () => {
+  it('states the reason when it did not resume', () => {
     const { container } = renderWithProviders(
       <RunWarningAlerts
         events={[
@@ -76,7 +76,7 @@ describe('Kosu uyarilari', () => {
     expect(findRawKeys(container)).toEqual([])
   })
 
-  it('her koddan yalnizca en yenisini, cevirisi olmayani hic gostermez', () => {
+  it('shows only the newest of each code and none without a translation', () => {
     const { container } = renderWithProviders(
       <RunWarningAlerts
         events={[
@@ -92,7 +92,7 @@ describe('Kosu uyarilari', () => {
     expect(container.textContent).not.toContain('bilinmeyen_kod')
   })
 
-  it('uyari yoksa hicbir sey cizmez', () => {
+  it('draws nothing without warnings', () => {
     const { container } = renderWithProviders(<RunWarningAlerts events={[]} />)
     expect(container).toBeEmptyDOMElement()
   })

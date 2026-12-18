@@ -50,7 +50,7 @@ class TabularClassificationConfig(BaseModel):
     compute_feature_importance: bool = True
     compute_permutation_importance: bool = Field(
         default=False,
-        description="Daha guvenilir ama pahali; buyuk veri setlerinde kapatin.",
+        description="More reliable but expensive; turn it off for large datasets.",
     )
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
 
@@ -59,13 +59,13 @@ class TabularClassificationConfig(BaseModel):
         if self.algorithm not in NATIVE_CAPABLE_ALGORITHMS:
             if self.categorical_encoding == "native":
                 raise ValueError(
-                    f"'{self.algorithm}' kategorik degiskenleri yerel olarak isleyemez; "
-                    "'ordinal' veya 'one_hot' secin."
+                    f"'{self.algorithm}' cannot handle categorical variables natively; "
+                    "choose 'ordinal' or 'one_hot'."
                 )
             if self.missing_strategy == "native":
                 raise ValueError(
-                    f"'{self.algorithm}' eksik degerleri yerel olarak isleyemez "
-                    "(scikit-learn NaN kabul etmez); 'median' veya 'zero' secin."
+                    f"'{self.algorithm}' cannot handle missing values natively "
+                    "(scikit-learn does not accept NaN); choose 'median' or 'zero'."
                 )
         return self
 
@@ -73,10 +73,10 @@ class TabularClassificationConfig(BaseModel):
 SPEC = register(
     TemplateSpec(
         key="tabular-classification",
-        name="Tablo Siniflandirma (Gradient Boosting)",
+        name="Tabular Classification (Gradient Boosting)",
         description=(
-            "LightGBM / XGBoost ile tablo verisi siniflandirma. GPU "
-            "gerektirmez; konteyner GPU almaz, egitim kuyrugundan gecer."
+            "Tabular data classification with LightGBM / XGBoost. Needs no "
+            "GPU; the container gets no GPU and goes through the training queue."
         ),
         modality=Modality.TABULAR,
         task_type=TaskType.TABULAR_CLASSIFICATION,
@@ -87,6 +87,6 @@ SPEC = register(
         requires_base_model=False,
         requires_gpu=False,
         supports_resume=False,
-        tags=("tablo", "gradient-boosting", "cpu"),
+        tags=("tabular", "gradient-boosting", "cpu"),
     )
 )

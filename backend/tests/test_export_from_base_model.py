@@ -1,9 +1,9 @@
-"""Taban modelden (egitimsiz) GGUF export'u: kaynak, imatrix ve degerlendirme metni.
+"""GGUF export from a base model (no training): source, imatrix and evaluation text.
 
-Once her export egitilmis bir model versiyonuna bagliydi; acik bir modeli
-oldugu gibi quantize etmek (BILGE 9B gibi) icin taban model kaynak olur
-(0041). imatrix ve degerlendirme metni ayni projenin hazir bir veri seti
-versiyonundan okunur ve konteyner baslamadan calisma alanina yazilir.
+Every export used to be tied to a trained model version; to quantize an open
+model as is (like BILGE 9B) the base model becomes the source (0041). The
+imatrix and evaluation text are read from a ready dataset version of the same
+project and written to the workspace before the container starts.
 """
 
 from __future__ import annotations
@@ -60,10 +60,10 @@ async def _text_version(client: Any, headers: dict[str, str], project_id: str) -
 
 
 async def _project(client: Any, headers: dict[str, str]) -> str:
-    """Her test kendi projesinde: kuyrukta bekleyen isler testler arasinda kalir."""
+    """Each test gets its own project: queued jobs stay around between tests."""
     created = await client.post(
         "/api/v1/projects",
-        json={"name": f"gguf-{uuid.uuid4().hex[:8]}", "description": "GGUF export testi"},
+        json={"name": f"gguf-{uuid.uuid4().hex[:8]}", "description": "GGUF export test"},
         headers=headers,
     )
     assert created.status_code == 201, created.text
@@ -121,7 +121,7 @@ async def test_a_base_model_is_quantized_without_training(
     job = response.json()
     assert job["base_model_id"] == base_id
     assert job["model_version_id"] is None
-    # Taban modelde ara dosya BF16'dir; dosya oneki depo adindan gelir.
+    # For a base model the intermediate file is BF16; the file prefix comes from the repo name.
     from app.db.session import session_scope
     from app.models.outputs import ExportJob
 
@@ -260,7 +260,7 @@ async def test_the_spec_and_the_staged_text(
     info = staged["imatrix"]
     text = (tmp_path / info["file"]).read_text(encoding="utf-8")
     assert text.startswith("Paragraf 0: Ankara")
-    # Butce: 1 parca x 128 token x 4 karakter x 2 pay = 1024 karakter civari.
+    # Budget: 1 chunk x 128 tokens x 4 characters x 2 margin = about 1024 characters.
     assert 1024 <= info["chars"] < 1024 + 200
     assert info["rows"] == text.count("Paragraf ")
     assert len(info["sha256"]) == 64
@@ -269,7 +269,7 @@ async def test_the_spec_and_the_staged_text(
         with pytest.raises(Exception) as excinfo:
             await service.stage_text_sources(
                 session,
-                {"imatrix": {**job.config_json["imatrix"], "text_field": "yok"}},
+                {"imatrix": {**job.config_json["imatrix"], "text_field": "missing"}},
                 tmp_path,
             )
     assert getattr(excinfo.value, "code", None) == "gguf_text_source_empty"
@@ -299,7 +299,7 @@ def test_revision_is_in_the_single_chain() -> None:
 async def test_files_of_a_base_model_export_are_downloaded_through_the_export(
     client: Any, researcher_headers: dict[str, str]
 ) -> None:
-    """Versiyonu olmayan export'un dosyasi export ucundan indirilir; baska yol reddedilir."""
+    """A versionless export's file is downloaded via the export endpoint; other paths are refused."""
     from app.core.config import settings
     from app.db.session import session_scope
     from app.models.outputs import Artifact
@@ -342,7 +342,7 @@ async def test_files_of_a_base_model_export_are_downloaded_through_the_export(
 
 
 async def _completed_gguf(base_id: str, project_id: str) -> str:
-    """Tamamlanmis bir GGUF export'u (dosyalar ve kalite olcumuyle) kaydeder."""
+    """Record a completed GGUF export (with its files and quality measurement)."""
     from app.core.config import settings
     from app.db.session import session_scope
     from app.models.outputs import Artifact, ExportJob
@@ -473,7 +473,7 @@ async def test_a_finished_gguf_series_gets_a_card_draft_and_can_be_published(
         "Akort-Qwen2.5-0.5B.quality.json",
     ]
 
-    # Arastirmaci yayinlayamaz (`export:publish`: bakimci, sahip, yonetici).
+    # A researcher cannot publish (`export:publish`: maintainer, owner, admin).
     researcher_project = await _project(client, researcher_headers)
     denied = await client.post(
         "/api/v1/exports",

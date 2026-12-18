@@ -136,42 +136,42 @@ def prerequisite_problems(facts: Facts) -> list[str]:
     problems: list[str] = []
     if facts.provider != "local-docker":
         problems.append(
-            f"COMPUTE_PROVIDER={facts.provider}; bu test local-docker ister "
+            f"COMPUTE_PROVIDER={facts.provider}; this test needs local-docker "
             "(make up-gpu / make up-spark)."
         )
     if facts.docker_error:
         problems.append(
-            f"Docker API'ye erisilemiyor ({facts.docker_error}). Worker Docker'a "
-            "docker-proxy hizmetiyle baglanir: ./scripts/compose.sh up -d docker-proxy "
+            f"Cannot reach the Docker API ({facts.docker_error}). The worker connects to "
+            "Docker through the docker-proxy service: ./scripts/compose.sh up -d docker-proxy "
             "worker-gpu worker-cpu."
         )
         return problems
     if not facts.image_allowed:
-        problems.append(f"{facts.image} allowlist'te degil (local_docker.allowed_images).")
+        problems.append(f"{facts.image} is not in the allowlist (local_docker.allowed_images).")
     if not facts.image_present:
         problems.append(
-            f"{facts.image} bu makinede yok. Derleyin: make build-training "
+            f"{facts.image} is not on this machine. Build it: make build-training "
             "(DGX Spark: make build-training-spark)."
         )
     if not facts.network_present:
-        problems.append(f"Egitim agi yok: {facts.network} (TRAINING_NETWORK).")
+        problems.append(f"No training network: {facts.network} (TRAINING_NETWORK).")
     if facts.workspace_volume:
         if not facts.workspace_volume_present:
-            problems.append(f"Is dizini volume'u yok: {facts.workspace_volume}.")
+            problems.append(f"No job directory volume: {facts.workspace_volume}.")
         version = version_tuple(facts.api_version)
         if version is None or version < (1, 45):
             problems.append(
-                f"Docker API {facts.api_version or '?'} < 1.45: volume alt dizini "
-                "desteklenmez. Docker Engine >= 26'ya yukseltin ya da "
-                "infra/docker-compose.datadir.yml kullanin."
+                f"Docker API {facts.api_version or '?'} < 1.45: volume subpaths are "
+                "not supported. Upgrade to Docker Engine >= 26 or use "
+                "infra/docker-compose.datadir.yml."
             )
     if facts.hf_cache and not facts.hf_cache_present:
-        problems.append(f"HF onbellegi yok: {facts.hf_cache} (TRAINING_HF_CACHE_VOLUME).")
+        problems.append(f"No HF cache: {facts.hf_cache} (TRAINING_HF_CACHE_VOLUME).")
     if facts.wants_gpu and not (facts.nvidia_runtime or facts.gpu_visible):
         problems.append(
-            "Docker'da NVIDIA GPU erisimi yok: ne `nvidia` calisma zamani kaydi var ne de "
-            "worker GPU'yu goruyor (NVIDIA Container Toolkit; nvidia-ctk runtime configure "
-            "--runtime=docker). GPU'suz denemek icin: CPU=1."
+            "No NVIDIA GPU access in Docker: there is no `nvidia` runtime entry and the "
+            "worker does not see the GPU (NVIDIA Container Toolkit; nvidia-ctk runtime configure "
+            "--runtime=docker). To try without a GPU: CPU=1."
         )
     return problems
 
@@ -193,7 +193,7 @@ def demo_file(name: str) -> Path:
         candidate = base / name
         if candidate.is_file():
             return candidate
-    raise FileNotFoundError(f"Demo verisi bulunamadi: {name}")
+    raise FileNotFoundError(f"Demo data not found: {name}")
 
 
 def case_config(case: dict[str, Any], *, gpu: bool) -> dict[str, Any]:
@@ -272,20 +272,20 @@ def evaluate(
     ok = True
     if exit_code != 0:
         ok = False
-        messages.append(f"Konteyner {exit_code} koduyla cikti.")
+        messages.append(f"The container exited with code {exit_code}.")
     if not output_files:
         ok = False
         messages.append(
-            "Is dizininde cikti yok: egitim konteyneri worker'in dizinini gormuyor "
-            "(Docker-out-of-Docker yol eslemesi, M2)."
+            "No output in the job directory: the training container does not see the "
+            "worker's directory (Docker-out-of-Docker path mapping, M2)."
         )
     else:
-        messages.append(f"Is dizininde {len(output_files)} cikti dosyasi (M2 tamam).")
+        messages.append(f"{len(output_files)} output files in the job directory (M2 ok).")
     if cache_hit is False:
         ok = False
-        messages.append("Model paylasilan HF onbellegine inmedi (M3).")
+        messages.append("The model did not land in the shared HF cache (M3).")
     elif cache_hit:
-        messages.append("Model paylasilan HF onbellegine indi (M3 tamam).")
+        messages.append("The model landed in the shared HF cache (M3 ok).")
     return ok, messages
 
 
@@ -351,17 +351,17 @@ def hardening_problems(host_config: dict[str, Any], *, read_only_expected: bool)
     """Whether the P7 hardening is really applied to the run container (docker inspect)."""
     problems: list[str] = []
     if host_config.get("IpcMode") == "host":
-        problems.append("Konteyner host IPC'sini paylasiyor (ipc_mode=host).")
+        problems.append("The container shares the host IPC (ipc_mode=host).")
     if "ALL" not in (host_config.get("CapDrop") or []):
-        problems.append(f"Linux yetkileri dusurulmemis: CapDrop={host_config.get('CapDrop')}.")
+        problems.append(f"Linux capabilities not dropped: CapDrop={host_config.get('CapDrop')}.")
     if not any("no-new-privileges" in opt for opt in host_config.get("SecurityOpt") or []):
-        problems.append("no-new-privileges yok.")
+        problems.append("no no-new-privileges.")
     if not host_config.get("PidsLimit"):
-        problems.append("Surec tavani (PidsLimit) yok.")
+        problems.append("No process ceiling (PidsLimit).")
     if host_config.get("Privileged"):
-        problems.append("Konteyner ayricalikli (privileged).")
+        problems.append("The container is privileged.")
     if read_only_expected and not host_config.get("ReadonlyRootfs"):
-        problems.append("Kok dosya sistemi salt okunur degil.")
+        problems.append("The root file system is not read-only.")
     return problems
 
 
@@ -371,16 +371,16 @@ def unsloth_problems(workspace: Path, model_id: str) -> list[str]:
     versions_path = workspace / "output" / "versions.json"
     versions = json.loads(versions_path.read_text()) if versions_path.is_file() else {}
     if versions.get("training_backend") != "unsloth" or not versions.get("unsloth"):
-        problems.append(f"versions.json Unsloth kosusunu gostermiyor: {versions or 'dosya yok'}")
+        problems.append(f"versions.json does not show an Unsloth run: {versions or 'no file'}")
     adapter = workspace / "output" / "final" / "adapter_config.json"
     if adapter.is_file():
         base = json.loads(adapter.read_text()).get("base_model_name_or_path")
         # By default Unsloth redirects to the `unsloth/...-bnb-4bit` repo;
         # the platform turns this off (use_exact_model_name=True).
         if base != model_id:
-            problems.append(f"Adaptorun taban modeli {base!r}; beklenen {model_id!r}.")
+            problems.append(f"The adapter's base model is {base!r}; expected {model_id!r}.")
     else:
-        problems.append("output/final/adapter_config.json yok.")
+        problems.append("No output/final/adapter_config.json.")
     return problems
 
 
@@ -397,18 +397,18 @@ async def run(case_name: str, *, gpu: bool, keep: bool, backend: str = "hf") -> 
     if backend == "unsloth" and (
         not gpu or case["template"] not in training_backend.UNSLOTH_TEMPLATES
     ):
-        print("Unsloth yalnizca GPU'lu LLM LoRA sablonlarinda denenir.")
+        print("Unsloth is tried only with LLM LoRA templates on a GPU.")
         return 2
     image = training_backend.image_for(template.key, backend)
 
-    print(f"== Onkosullar ({case_name}, {'GPU' if gpu else 'CPU'}, {backend})", flush=True)
+    print(f"== Prerequisites ({case_name}, {'GPU' if gpu else 'CPU'}, {backend})", flush=True)
     facts = await collect_facts(provider, image, gpu=gpu)
     problems = prerequisite_problems(facts)
     if problems:
         for problem in problems:
-            print(f"  EKSIK: {problem}")
+            print(f"  MISSING: {problem}")
         return 2
-    print("  hazir: Docker, imaj, ag, is dizini, onbellek" + (", NVIDIA" if gpu else ""))
+    print("  ready: Docker, image, network, job directory, cache" + (", NVIDIA" if gpu else ""))
 
     run_id = str(uuid.uuid4())
     workspace = Path(settings.host_workspace_root) / f"smoke-{run_id}"
@@ -444,7 +444,7 @@ async def run(case_name: str, *, gpu: bool, keep: bool, backend: str = "hf") -> 
         s3_credentials=s3_credentials,
     )
 
-    print(f"== Kosu: {image}", flush=True)
+    print(f"== Run: {image}", flush=True)
     started = time.monotonic()
     lines: list[str] = []
     launch = await provider.launch(spec)
@@ -481,46 +481,46 @@ async def run(case_name: str, *, gpu: bool, keep: bool, backend: str = "hf") -> 
     )
     if hardening:
         ok = False
-        messages.extend(f"Sikilastirma (P7): {problem}" for problem in hardening)
+        messages.extend(f"Hardening (P7): {problem}" for problem in hardening)
     else:
         messages.append(
-            "Sikilastirma (P7) uygulanmis: ozel IPC, yetkiler dusuk, no-new-privileges, "
-            "surec tavani" + (", salt okunur kok." if settings.job_read_only_rootfs else ".")
+            "Hardening (P7) applied: private IPC, capabilities dropped, no-new-privileges, "
+            "process ceiling" + (", read-only root." if settings.job_read_only_rootfs else ".")
         )
     if backend == "unsloth" and outcome.exit_code == 0:
         problems = unsloth_problems(workspace, str(model_id))
         ok = ok and not problems
-        messages.extend(problems or ["Unsloth kosusu kanitlandi (versions.json, adaptor tabani)."])
+        messages.extend(problems or ["Unsloth run proven (versions.json, adapter base)."])
 
-    print(f"  sure: {duration:.1f} sn, cikis: {outcome.exit_code}")
+    print(f"  duration: {duration:.1f} s, exit: {outcome.exit_code}")
     for message in messages:
         print(f"  {message}")
     if not ok:
-        print("  --- konteyner ciktisinin sonu ---")
+        print("  --- end of the container output ---")
         for line in lines[-40:]:
             print(f"  {line}")
 
     try:
         removed = await storage.delete_prefix(settings.s3_bucket_artifacts, f"smoke/{run_id}/")
-        print(f"  S3: {removed} duman testi nesnesi silindi.")
+        print(f"  S3: deleted {removed} smoke test objects.")
     except Exception as exc:
-        print(f"  UYARI: S3 temizligi yapilamadi: {exc}")
+        print(f"  WARNING: S3 cleanup failed: {exc}")
     if keep:
-        print(f"  Is dizini birakildi: {workspace}")
+        print(f"  Job directory kept: {workspace}")
     else:
         shutil.rmtree(workspace, ignore_errors=True)
 
-    print("GECTI" if ok else "DUSTU")
+    print("PASSED" if ok else "FAILED")
     return 0 if ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Konteyner egitim yolunun duman testi (M7)")
+    parser = argparse.ArgumentParser(description="Smoke test of the container training path (M7)")
     parser.add_argument("--case", default="llm-sft-lora", choices=sorted(CASES))
-    parser.add_argument("--cpu", action="store_true", help="GPU istemeden kostur")
-    parser.add_argument("--keep", action="store_true", help="Is dizinini silme")
+    parser.add_argument("--cpu", action="store_true", help="Run without requesting a GPU")
+    parser.add_argument("--keep", action="store_true", help="Do not delete the job directory")
     parser.add_argument(
-        "--backend", default="hf", choices=("hf", "unsloth"), help="Egitim arka ucu"
+        "--backend", default="hf", choices=("hf", "unsloth"), help="Training backend"
     )
     args = parser.parse_args(argv)
     return asyncio.run(run(args.case, gpu=not args.cpu, keep=args.keep, backend=args.backend))

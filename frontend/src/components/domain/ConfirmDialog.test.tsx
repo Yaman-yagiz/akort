@@ -29,8 +29,8 @@ function DeleteHarness({ onConfirm }: { onConfirm: (name: string, reason: string
   )
 }
 
-describe('Ad yazdirarak onay diyalogu', () => {
-  it('ad ve gerekce yazilmadan onaylanamaz; ikisi de onaya iletilir', async () => {
+describe('Confirm dialog that requires typing the name', () => {
+  it('cannot be confirmed before the name and reason are typed; both are passed to the confirmation', async () => {
     const onConfirm = vi.fn()
     renderWithProviders(<DeleteHarness onConfirm={onConfirm} />)
     const dialog = screen.getByRole('dialog', { name: 'Kosuyu iptal et' })
@@ -58,7 +58,7 @@ describe('Ad yazdirarak onay diyalogu', () => {
     expect(onConfirm).toHaveBeenCalledWith('log-siniflandirici', '   yanlis veri seti')
   })
 
-  it('vazgecip yeniden acinca alanlar bos gelir', async () => {
+  it('after cancelling and reopening the fields are empty', async () => {
     renderWithProviders(<DeleteHarness onConfirm={() => {}} />)
     const dialog = screen.getByRole('dialog')
     await userEvent.type(
@@ -79,8 +79,8 @@ describe('Ad yazdirarak onay diyalogu', () => {
   })
 })
 
-describe('Ad yazdirmadan onay diyalogu', () => {
-  it('sonucu anlatir; ozel onay etiketi ve vazgec ayri geri cagrilara gider', async () => {
+describe('Confirm dialog without typing the name', () => {
+  it('explains the outcome; a custom confirm label and cancel go to separate callbacks', async () => {
     const onConfirm = vi.fn()
     const onClose = vi.fn()
     renderWithProviders(

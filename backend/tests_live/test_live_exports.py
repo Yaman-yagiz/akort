@@ -214,8 +214,8 @@ def skip_if_purged(api: Api, detail: dict[str, Any]) -> None:
     )
     if response.status_code == 404:
         pytest.skip(
-            f"{detail['target']} export'u ({detail['id']}) daha once dogrulandi ve disk "
-            "butcesi icin nesne deposundan silindi; buyuk export tekrarlanmaz"
+            f"the {detail['target']} export ({detail['id']}) was verified earlier and deleted "
+            "from the object store for the disk budget; a large export is not repeated"
         )
 
 
@@ -255,7 +255,7 @@ def verify_artifacts(
     """
     version_id = detail["model_version_id"]
     out: dict[str, dict[str, Path]] = {}
-    assert detail["artifacts"], "export tamamlandi ama artifact kaydi yok"
+    assert detail["artifacts"], "export completed but no artifact record"
     for artifact in detail["artifacts"]:
         local = download(
             api,
@@ -329,7 +329,7 @@ def run_training_python(code: str, *args: str, timeout: int = 600) -> str:
         command += ["--entrypoint", "python", TRAINING_IMAGE, "-c", code, *inner]
         run_env = None
     else:
-        pytest.skip(f"egitim yorumlayicisi yok (training/.venv da {TRAINING_IMAGE} da)")
+        pytest.skip(f"no training interpreter (neither training/.venv nor {TRAINING_IMAGE})")
     completed = subprocess.run(  # noqa: S603 - fixed interpreter or docker
         command,
         capture_output=True,
@@ -491,7 +491,7 @@ CANCEL: dict[str, Any] = {}
 def test_cancel_running_export(researcher: Api, qa_models: dict[str, Any]) -> None:
     """A running export can be cancelled (guide 5.13). Merging takes long enough."""
     if completed_export(researcher, qa_models["sft_version_id"], "merged-safetensors"):
-        pytest.skip("birlestirilmis export zaten var; ~1 GB'lik export tekrarlanmaz")
+        pytest.skip("a merged export already exists; a ~1 GB export is not repeated")
     started = time.monotonic()
     job = researcher.ok(
         create_export(researcher, qa_models["sft_version_id"], "merged-safetensors"), 201
@@ -501,10 +501,10 @@ def test_cancel_running_export(researcher: Api, qa_models: dict[str, Any]) -> No
         body = researcher.ok(researcher.get(f"/v1/exports/{job['id']}"))
         return body if body["status"] in {"running", *TERMINAL} else None
 
-    state = wait_until(running, timeout=1800, interval=1, what="export calisiyor")
+    state = wait_until(running, timeout=1800, interval=1, what="export running")
     CANCEL["state_at_cancel"] = state["status"]
     if state["status"] != "running":
-        pytest.skip(f"export iptalden once bitti: {state['status']}")
+        pytest.skip(f"export finished before the cancel: {state['status']}")
     response = researcher.post(f"/v1/exports/{job['id']}/cancel")
     assert response.status_code == 200, response.text
     detail = wait_export(researcher, job["id"])
@@ -516,7 +516,7 @@ def test_cancel_running_export(researcher: Api, qa_models: dict[str, Any]) -> No
 def test_cancelled_export_does_not_complete() -> None:
     detail = CANCEL.get("detail")
     if detail is None:
-        pytest.skip("iptal denemesi yapilamadi")
+        pytest.skip("the cancel attempt could not be made")
     assert detail["status"] == "cancelled", detail["status"]
 
 
@@ -592,7 +592,7 @@ def _llama_generate(model: Path) -> str:
             "Merhaba, SQL enjeksiyonu",
         ]
     else:
-        pytest.skip(f"llama.cpp ikilisi yok (host'ta da {GGUF_IMAGE} imajinda da)")
+        pytest.skip(f"no llama.cpp binary (neither on the host nor in the {GGUF_IMAGE} image)")
     completed = subprocess.run(  # noqa: S603 - only the llama.cpp binary
         command, capture_output=True, text=True, timeout=300, check=False
     )
@@ -679,9 +679,9 @@ def test_vllm_ready_verifies_on_cuda_or_fails_clearly(
 
 def test_vllm_ready_rejected_before_queue() -> None:
     if "create_status" not in VLLM:
-        pytest.skip("vllm denemesi kosmadi")
+        pytest.skip("the vllm attempt did not run")
     if VLLM.get("cuda"):
-        pytest.skip("CUDA dugumu: vllm-ready kuyruga alinir ve kosar")
+        pytest.skip("CUDA node: vllm-ready is queued and runs")
     assert VLLM["create_status"] in (409, 422)
 
 
@@ -737,7 +737,7 @@ def test_publish_readiness_for_mock_version(admin: Api) -> None:
         if mock_version:
             break
     if mock_version is None:
-        pytest.skip("mock versiyon yok")
+        pytest.skip("no mock version")
     readiness = admin.ok(admin.get(f"/v1/exports/publish-readiness/{mock_version['id']}"))
     codes = {b["code"] for b in readiness["blockers"]}
     assert readiness["can_publish"] is False and "mock_version_not_allowed" in codes

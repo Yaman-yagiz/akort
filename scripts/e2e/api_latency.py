@@ -43,27 +43,30 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SPEC = ROOT / "docs" / "api" / "openapi.json"
-DEFAULT_PROJECT = "Siber Guvenlik Demo"
+# The demo project's name on new installs (DEMO_PROJECT_NAME in backend/app/seed/core.py)
+# and, as a fallback, its earlier Turkish name, which installs seeded before the English
+# translation keep.
+DEMO_PROJECT_NAMES = ("Cybersecurity Demo", "Siber Guvenlik Demo")
 
 # Streaming or browser/worker-only endpoints: measuring latency is meaningless.
 SKIP_ALWAYS: dict[str, str] = {
-    "/api/v1/runs/{run_id}/stream": "SSE akisi (surekli baglanti)",
-    "/api/v1/system/stream": "SSE akisi (surekli baglanti)",
-    "/api/v1/auth/oidc/login": "SSO yonlendirmesi",
-    "/api/v1/auth/oidc/callback": "SSO geri donusu (audit yazar)",
-    "/internal/runs/{run_id}/control": "ic uc (worker token'i ister)",
+    "/api/v1/runs/{run_id}/stream": "SSE stream (persistent connection)",
+    "/api/v1/system/stream": "SSE stream (persistent connection)",
+    "/api/v1/auth/oidc/login": "SSO redirect",
+    "/api/v1/auth/oidc/callback": "SSO callback (writes audit)",
+    "/internal/runs/{run_id}/control": "internal endpoint (needs the worker token)",
 }
 
 # Endpoints that write although they are GET. Source: GET handlers in
 # backend/app/api/v1/*.py that call `record_audit` / `get_or_create`.
 SIDE_EFFECTS: dict[str, str] = {
-    "/api/v1/audit-logs/export": "audit kaydi yazar",
-    "/api/v1/dataset-versions/{version_id}/files/{file_id}/download-url": "audit kaydi yazar",
-    "/api/v1/model-versions/{version_id}/download-url": "audit kaydi yazar",
-    "/api/v1/model-versions/{version_id}/dossier.md": "audit kaydi yazar",
-    "/api/v1/runs/{run_id}/repro-url": "audit kaydi yazar",
-    "/api/v1/labeling/projects/{label_project_id}/export/label-studio": "audit kaydi yazar",
-    "/api/v1/datasets/{dataset_id}/card": "kart yoksa olusturur (get_or_create)",
+    "/api/v1/audit-logs/export": "writes an audit record",
+    "/api/v1/dataset-versions/{version_id}/files/{file_id}/download-url": "writes an audit record",
+    "/api/v1/model-versions/{version_id}/download-url": "writes an audit record",
+    "/api/v1/model-versions/{version_id}/dossier.md": "writes an audit record",
+    "/api/v1/runs/{run_id}/repro-url": "writes an audit record",
+    "/api/v1/labeling/projects/{label_project_id}/export/label-studio": "writes an audit record",
+    "/api/v1/datasets/{dataset_id}/card": "creates the card if missing (get_or_create)",
 }
 
 
@@ -116,18 +119,25 @@ def _get(client: httpx.Client, path: str, **params: Any) -> Any:
     return response.json()
 
 
-def discover(client: httpx.Client, project_name: str) -> dict[str, str]:
+def find_project(client: httpx.Client, project_name: str | None) -> dict[str, Any]:
+    """The project named `project_name`; without a name, the demo project under either name."""
+    names = (project_name,) if project_name else DEMO_PROJECT_NAMES
+    for name in names:
+        projects = _items(_get(client, "/v1/projects", limit=200, search=name))
+        project = next((p for p in projects if p["name"] == name), None)
+        if project is not None:
+            return project
+    raise SystemExit(f"Project not found: {' or '.join(repr(name) for name in names)}")
+
+
+def discover(client: httpx.Client, project_name: str | None) -> dict[str, str]:
     """Collects existing IDs in the project for path parameters, READ-ONLY.
 
     With several candidates it picks the "heaviest" one (for example the run
     with the most steps): the latency scan aims to see the worst realistic case.
     """
     ids: dict[str, str] = {}
-    projects = _items(_get(client, "/v1/projects", limit=200, search=project_name))
-    project = next((p for p in projects if p["name"] == project_name), None)
-    if project is None:
-        raise SystemExit(f"Proje bulunamadi: {project_name!r}")
-    pid = project["id"]
+    pid = find_project(client, project_name)["id"]
     ids["project_id"] = pid
 
     # Datasets: the first dataset that has a version and a file.
@@ -275,7 +285,7 @@ def resolve(path: str, spec_op: dict[str, Any], ids: dict[str, str]) -> tuple[st
             key = "dataset_version_id" if "/dataset-versions/" in path else "model_version_id"
         value = ids.get(key or "")
         if not value:
-            return url, {}, f"kimlik yok: {name}"
+            return url, {}, f"no id: {name}"
         url = url.replace("{" + name + "}", value)
 
     params: dict[str, Any] = {}
@@ -290,20 +300,20 @@ def resolve(path: str, spec_op: dict[str, Any], ids: dict[str, str]) -> tuple[st
             continue
         elif name == "jobs":
             if "compare_jobs" not in ids:
-                return url, {}, "karsilastirilacak iki is yok"
+                return url, {}, "no two jobs to compare"
             params[name] = ids["compare_jobs"]
         elif name == "against":
             if "eval_against" not in ids:
-                return url, {}, "karsilastirilacak ikinci eval yok"
+                return url, {}, "no second eval to compare"
             params[name] = ids["eval_against"]
         elif name == "template_key":
             params[name] = ids.get("init_template_key", "causal-lm-sft")
         elif name == "page":
             params[name] = "runs"
         elif name == "path":
-            return url, {}, "dosya yolu gerekli (yan etkili uc)"
+            return url, {}, "file path required (endpoint with side effects)"
         else:
-            return url, {}, f"zorunlu sorgu parametresi cozulemedi: {name}"
+            return url, {}, f"could not resolve the required query parameter: {name}"
     return url, params, ""
 
 
@@ -346,7 +356,7 @@ def scan(args: argparse.Namespace) -> list[Result]:
         key, _, value = override.partition("=")
         ids[key] = value
     if args.verbose:
-        print("kimlikler:", json.dumps(ids, indent=1), file=sys.stderr)
+        print("ids:", json.dumps(ids, indent=1), file=sys.stderr)
 
     results: list[Result] = []
     for path, operations in spec["paths"].items():
@@ -359,7 +369,7 @@ def scan(args: argparse.Namespace) -> list[Result]:
             results.append(Result(path=path, skipped=SKIP_ALWAYS[path]))
             continue
         if path in SIDE_EFFECTS and not args.allow_side_effects:
-            results.append(Result(path=path, skipped=f"yan etkili: {SIDE_EFFECTS[path]}"))
+            results.append(Result(path=path, skipped=f"side effects: {SIDE_EFFECTS[path]}"))
             continue
         if not path.startswith("/api/"):
             # /health, /health/ready: outside the API prefix.
@@ -380,8 +390,8 @@ def render(results: list[Result], top: int) -> str:
     measured = [r for r in results if r.skipped is None]
     measured.sort(key=lambda r: r.p95_ms or 0, reverse=True)
     lines = [
-        f"{'#':>3} {'p50 ms':>8} {'p95 ms':>8} {'max ms':>8} {'bayt':>9} {'oge':>6} "
-        f"{'toplam':>7} {'kod':>4}  uc",
+        f"{'#':>3} {'p50 ms':>8} {'p95 ms':>8} {'max ms':>8} {'bytes':>9} {'items':>6} "
+        f"{'total':>7} {'code':>4}  endpoint",
     ]
     for index, r in enumerate(measured[:top] if top else measured, start=1):
         lines.append(
@@ -394,15 +404,15 @@ def render(results: list[Result], top: int) -> str:
     all_p95 = [r.p95_ms for r in measured if r.p95_ms is not None]
     lines.append("")
     lines.append(
-        f"olculen {len(measured)} uc, atlanan {len(skipped)}, 4xx/5xx {len(failing)}; "
-        f"p95 medyani {statistics.median(all_p95):.1f} ms"
+        f"measured {len(measured)} endpoints, skipped {len(skipped)}, 4xx/5xx {len(failing)}; "
+        f"p95 median {statistics.median(all_p95):.1f} ms"
         if all_p95
-        else "olculen yok"
+        else "nothing measured"
     )
     for r in failing:
-        lines.append(f"  HATA {r.status} {r.path}: {r.error}")
+        lines.append(f"  ERROR {r.status} {r.path}: {r.error}")
     for r in skipped:
-        lines.append(f"  ATLANDI {r.path}: {r.skipped}")
+        lines.append(f"  SKIPPED {r.path}: {r.skipped}")
     return "\n".join(lines)
 
 
@@ -414,20 +424,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--credentials", default=os.environ.get("AKORT_ADMIN", "admin@example.com:akort123!.")
     )
-    parser.add_argument("--spec", default=str(DEFAULT_SPEC), help="OpenAPI JSON dosyasi")
-    parser.add_argument("--project", default=DEFAULT_PROJECT, help="kimliklerin alinacagi proje")
-    parser.add_argument("--repeat", type=int, default=5, help="olculen cagri sayisi")
-    parser.add_argument("--warmup", type=int, default=1, help="sayilmayan isinma cagrisi")
-    parser.add_argument("--top", type=int, default=15, help="tabloda gosterilecek uc (0=hepsi)")
+    parser.add_argument("--spec", default=str(DEFAULT_SPEC), help="OpenAPI JSON file")
+    parser.add_argument(
+        "--project",
+        help=(
+            "project to take the ids from (default: the demo project, "
+            f"{' or '.join(DEMO_PROJECT_NAMES)})"
+        ),
+    )
+    parser.add_argument("--repeat", type=int, default=5, help="number of measured calls")
+    parser.add_argument("--warmup", type=int, default=1, help="warm-up calls that are not counted")
+    parser.add_argument(
+        "--top", type=int, default=15, help="endpoints to show in the table (0=all)"
+    )
     parser.add_argument("--timeout", type=float, default=60.0)
-    parser.add_argument("--only", action="append", default=[], help="yol parcasi filtresi")
-    parser.add_argument("--id", action="append", default=[], help="kimlik ez: run_id=<uuid>")
+    parser.add_argument("--only", action="append", default=[], help="path fragment filter")
+    parser.add_argument("--id", action="append", default=[], help="override an id: run_id=<uuid>")
     parser.add_argument(
         "--allow-side-effects",
         action="store_true",
-        help="audit yazan GET uclarini da cagir (YALNIZCA kendi projenizle)",
+        help="also call GET endpoints that write audit records (ONLY with your own project)",
     )
-    parser.add_argument("--json", help="ham sonuclari bu dosyaya yaz")
+    parser.add_argument("--json", help="write the raw results to this file")
     parser.add_argument("--verbose", action="store_true")
     parsed = parser.parse_args(argv)
     parsed.api_url = parsed.api_url.rstrip("/")

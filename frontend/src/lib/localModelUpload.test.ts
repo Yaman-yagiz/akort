@@ -7,8 +7,8 @@ function file(name: string, size: number, relative?: string): File {
   return created
 }
 
-describe('yukleme secimi', () => {
-  it('klasorde ust dizin atilir; pickle, .py ve gizli dosyalar listelenip atlanir', () => {
+describe('upload selection', () => {
+  it('in a folder the top directory is dropped; pickle, .py and hidden files are listed and skipped', () => {
     const selection = prepareSelection([
       file('config.json', 10, 'qwen/config.json'),
       file('model.safetensors', 100, 'qwen/model.safetensors'),
@@ -27,7 +27,7 @@ describe('yukleme secimi', () => {
     expect(selection.totalBytes).toBe(130)
   })
 
-  it('GGUF tek basina yuklenir; yanindakiler atlanir', () => {
+  it('a GGUF is uploaded on its own; files next to it are skipped', () => {
     const selection = prepareSelection([
       file('model-Q4_K_M.gguf', 50, 'xiyan/model-Q4_K_M.gguf'),
       file('README.md', 3, 'xiyan/README.md'),
@@ -37,15 +37,15 @@ describe('yukleme secimi', () => {
     expect(selection.skipped).toEqual(['README.md'])
   })
 
-  it('model olmayan secimin bicimi yoktur', () => {
+  it('a selection that is not a model has no format', () => {
     expect(prepareSelection([file('notlar.txt', 3)]).format).toBeNull()
   })
 })
 
-describe('parca parca yukleme', () => {
+describe('chunked upload', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('parcalari sirayla gonderir, sunucunun bildirdigi konumdan surer, sonra tamamlar', async () => {
+  it('sends chunks in order, continues from the offset the server reports, then completes', async () => {
     const offsets: number[] = []
     let mismatchSent = false
     vi.stubGlobal(

@@ -22,8 +22,8 @@ import {
 import { CHECKPOINTS, makeGate, makeSuite, makeVersion } from './lifecycle.testing'
 import type { LogLine } from '@/lib/types'
 
-describe('asama rayi', () => {
-  it('backend TrainingStage sirasini izler (preprocessing tokenize adimina katlanir)', () => {
+describe('stage rail', () => {
+  it('follows the backend TrainingStage order (preprocessing folds into the tokenize step)', () => {
     // backend/app/models/enums.py: queued, loading_model, tokenizing,
     // preprocessing, training, evaluating, saving, done
     expect(RAIL_STAGES).toEqual([
@@ -37,7 +37,7 @@ describe('asama rayi', () => {
     ])
   })
 
-  it('calisan kosuda gecilen adimlar tamam, etkin adim tek', () => {
+  it('in a running run the passed steps are done and there is a single active step', () => {
     expect(stageStates('training', 'running')).toEqual([
       'complete',
       'complete',
@@ -49,18 +49,18 @@ describe('asama rayi', () => {
     ])
   })
 
-  it('hazirlaniyor durumunda model yukleme etkin; preparing/preprocessing takma adlari', () => {
+  it('model loading is active in the preparing state; preparing/preprocessing aliases', () => {
     expect(stageStates('queued', 'preparing').indexOf('active')).toBe(1)
     expect(stageStates('preparing', 'preparing').indexOf('active')).toBe(1)
     expect(stageStates('preprocessing', 'running').indexOf('active')).toBe(2)
   })
 
-  it('bellek bekleyen is model yuklemeye gecmis gorunmez', () => {
+  it('a job waiting for memory does not appear to have moved to model loading', () => {
     // With multiple slots, a job in `preparing` waits for room in the memory ledger.
     expect(stageStates('waiting_for_memory', 'preparing').indexOf('active')).toBe(0)
   })
 
-  it('basarisiz kosu dustugu adimda isaretlenir; tamamlanan kosuda hepsi tamam', () => {
+  it('a failed run is marked at the step where it failed; all done for a completed run', () => {
     const failed = stageStates('training', 'failed')
     expect(failed[3]).toBe('failed')
     expect(failed.slice(4).every((state) => state === 'pending')).toBe(true)
@@ -68,7 +68,7 @@ describe('asama rayi', () => {
     expect(stageStates('training', 'cancelled')[3]).toBe('stopped')
   })
 
-  it('kuyrukta: yalnizca ilk adim etkin', () => {
+  it('queued: only the first step is active', () => {
     expect(stageStates('queued', 'queued')).toEqual([
       'active',
       'pending',
@@ -81,8 +81,8 @@ describe('asama rayi', () => {
   })
 })
 
-describe('basarisiz kosu', () => {
-  it('hata kodu rehberi; bilinmeyen kod genel rehbere duser', () => {
+describe('failed run', () => {
+  it('error code guide; an unknown code falls back to the general guide', () => {
     expect(errorGuideKey('oom', 'failed')).toBe('oom')
     expect(errorGuideKey(null, 'orphaned')).toBe('orphaned')
     expect(errorGuideKey('something_new', 'failed')).toBe('unknown')
@@ -93,13 +93,13 @@ describe('basarisiz kosu', () => {
     }
   })
 
-  it('log satirini temizler: satir basi ve ANSI artiklari gider', () => {
-    expect(cleanLogMessage('\r100%|##| 4/4\u001b[A[ERROR] HATA [runtime] KeyError')).toBe(
-      '[ERROR] HATA [runtime] KeyError',
+  it('cleans the log line: line prefixes and ANSI leftovers go', () => {
+    expect(cleanLogMessage('\r100%|##| 4/4\u001b[A[ERROR] ERROR [runtime] KeyError')).toBe(
+      '[ERROR] ERROR [runtime] KeyError',
     )
   })
 
-  it('alinti hata satirlarinin sonunculari; yoksa log ucunun sonu', () => {
+  it('the last of the excerpt error lines; otherwise the end of the log tail', () => {
     const line = (seq: number, level: string, message: string): LogLine => ({
       ts: '2026-09-26T00:40:15Z',
       level,
@@ -116,7 +116,7 @@ describe('basarisiz kosu', () => {
   })
 })
 
-describe('degerlendirme varsayilanlari', () => {
+describe('evaluation defaults', () => {
   const gold = makeSuite()
   const plain = makeSuite({ id: 'suite-plain', name: 'Duz', is_gold: false })
   const llm = makeSuite({
@@ -126,7 +126,7 @@ describe('degerlendirme varsayilanlari', () => {
     is_gold: false,
   })
 
-  it('gorev tipine uyan gold set onerilir', () => {
+  it('the gold suite matching the task type is suggested', () => {
     expect(recommendSuite([plain, llm, gold], 'text-classification')?.id).toBe('suite-gold')
     expect(recommendSuite([plain, llm, gold], 'llm-sft')?.id).toBe('suite-llm')
     // If no set matches, the gold set; the mismatch is stated in the dialog.
@@ -134,7 +134,7 @@ describe('degerlendirme varsayilanlari', () => {
     expect(recommendSuite([], 'llm-sft')).toBeUndefined()
   })
 
-  it('baseline alan bilincli: siniflandirmada cogunluk, uretkende onceki versiyon', () => {
+  it('the baseline field is deliberate: majority for classification, previous version for generative', () => {
     expect(defaultBaseline(gold)).toBe('majority')
     expect(defaultBaseline(makeSuite({ metric_config_json: { baseline: 'random' } }))).toBe(
       'random',
@@ -143,8 +143,8 @@ describe('degerlendirme varsayilanlari', () => {
   })
 })
 
-describe('checkpoint sirasi', () => {
-  it('en iyi basta, silinmisler yok', () => {
+describe('checkpoint order', () => {
+  it('the best first, no deleted ones', () => {
     const ordered = orderCheckpoints([
       ...CHECKPOINTS,
       { ...CHECKPOINTS[0], id: 'silik', step: 200, deleted_at: '2026-09-25T11:00:00Z' },
@@ -153,14 +153,14 @@ describe('checkpoint sirasi', () => {
   })
 })
 
-describe('metrik gruplari', () => {
+describe('metric groups', () => {
   const series = (key: string, points = 3) => ({
     key,
     label: key,
     points: Array.from({ length: points }, (_, index) => ({ step: index, value: index })),
   })
 
-  it('birincil ayrilir; sistem sayilari ve lr kendi grubunda; loss ayri', () => {
+  it('the primary is separated; system counts and lr in their own group; loss separate', () => {
     const split = splitRunSeries(
       [
         series('eval/f1_macro'),
@@ -191,7 +191,7 @@ describe('metrik gruplari', () => {
     )
   })
 
-  it('ayni degerli eval_x / eval/x kopyasi bir kez; farkli degerliler kalir', () => {
+  it('an eval_x / eval/x copy with the same value once; ones with different values stay', () => {
     const rows = dedupeMetrics({
       'eval/loss': 0.4,
       eval_loss: 0.4,
@@ -202,8 +202,8 @@ describe('metrik gruplari', () => {
   })
 })
 
-describe('versiyon karar merkezi', () => {
-  it('tek birincil eylem duruma gore', () => {
+describe('version decision center', () => {
+  it('a single primary action by state', () => {
     const draft = makeVersion()
     const all = { evaluate: true, validate: true, promote: true, export: true }
     expect(primaryActionFor(draft, false, all)).toBe('evaluate')
@@ -214,7 +214,7 @@ describe('versiyon karar merkezi', () => {
     expect(primaryActionFor(draft, true, NO_VERSION_PERMISSIONS)).toBeNull()
   })
 
-  it('birincil eylem yalnizca o eylemin yetkisi varsa sunulur', () => {
+  it("the primary action is offered only with that action's permission", () => {
     // Contributor: evaluates and validates, cannot promote directly (no `model:promote`).
     const contributor = { evaluate: true, validate: true, promote: false, export: true }
     const validated = makeVersion({ status: 'validated' })
@@ -222,7 +222,7 @@ describe('versiyon karar merkezi', () => {
     expect(primaryActionFor(makeVersion(), true, contributor)).toBe('validate')
   })
 
-  it('hazirlik listesi kapi sonucunu, dosyayi ve durumu tasir', () => {
+  it('the readiness list carries the gate result, the dossier and the state', () => {
     const noop = () => undefined
     const items = readinessItems({
       t: i18n.t.bind(i18n),
@@ -254,8 +254,8 @@ describe('versiyon karar merkezi', () => {
   })
 })
 
-describe('erken durdurma ve kaydedilen model', () => {
-  it('planlanandan once biten tamamlanmis kosu erken durdurulmustur', () => {
+describe('early stopping and the saved model', () => {
+  it('a completed run that ended before the plan was early stopped', () => {
     const patience = earlyStoppingPatience({ early_stopping_patience: 1 })
     expect(patience).toBe(1)
     expect(stoppedEarly('completed', patience, 4, 30)).toBe(true)
@@ -264,7 +264,7 @@ describe('erken durdurma ve kaydedilen model', () => {
     expect(stoppedEarly('completed', earlyStoppingPatience({}), 4, 30)).toBe(false)
   })
 
-  it('ozet en iyi checkpointin olcumuyse adimini soyler', () => {
+  it("states the step when the summary is the best checkpoint's measurement", () => {
     const [ckpt50, ckpt100] = CHECKPOINTS
     const best = [{ ...ckpt50!, is_best: true, metric_key: 'eval_f1_macro', metric_value: 0.7 }]
     const primary = { key: 'eval/f1_macro', value: 0.7 }

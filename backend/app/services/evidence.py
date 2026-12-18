@@ -89,65 +89,60 @@ class MetricSpec:
     n_from: str = "support"
 
 
+# Units are keys, not text: the UI translates them from `evidence.unit.<unit>`.
 _ORNEK = "ornek"
 _SOZCE = "sozce"
 _SORGU = "sorgu"
 
 METRIC_SPECS: dict[str, MetricSpec] = {
     # --- Classification ---
-    "accuracy": MetricSpec(_ORNEK, "dogru tahmin / toplam ornek"),
+    "accuracy": MetricSpec(_ORNEK, "correct predictions / total samples"),
     "f1_micro": MetricSpec(
-        _ORNEK, "2TP / (2TP + FP + FN), siniflar uzerinden (etiket disi tahmin yoksa = accuracy)"
+        _ORNEK, "2TP / (2TP + FP + FN) across classes (= accuracy without out-of-label predictions)"
     ),
-    "f1_macro": MetricSpec(_ORNEK, "sinif basina F1'in duz ortalamasi"),
-    "f1_weighted": MetricSpec(_ORNEK, "sinif basina F1'in destek agirlikli ortalamasi"),
-    "pr_auc": MetricSpec(_ORNEK, "precision-recall egrisi altinda kalan alan"),
-    "roc_auc": MetricSpec(_ORNEK, "ROC egrisi altinda kalan alan"),
-    "brier_score": MetricSpec(_ORNEK, "(olasilik - sonuc)^2 toplami / toplam ornek"),
+    "f1_macro": MetricSpec(_ORNEK, "unweighted mean of per-class F1"),
+    "f1_weighted": MetricSpec(_ORNEK, "support-weighted mean of per-class F1"),
+    "pr_auc": MetricSpec(_ORNEK, "area under the precision-recall curve"),
+    "roc_auc": MetricSpec(_ORNEK, "area under the ROC curve"),
+    "brier_score": MetricSpec(_ORNEK, "sum of (probability - outcome)^2 / total samples"),
     "expected_calibration_error": MetricSpec(
-        _ORNEK, "bin basina |guven - dogruluk| farkinin agirlikli ortalamasi"
+        _ORNEK, "weighted mean of the per-bin |confidence - accuracy| gap"
     ),
     # --- Generation / LLM ---
-    "eval_loss": MetricSpec(
-        _ORNEK, "ornek basina yanit-token kaybinin ortalamasi (istem tokenlari maskeli)"
-    ),
+    "eval_loss": MetricSpec(_ORNEK, "mean per-sample response-token loss (prompt tokens masked)"),
     "perplexity": MetricSpec(_ORNEK, "exp(eval_loss)", source=SOURCE_DERIVED),
     # The old runner's loss: the whole sequence INCLUDING the prompt. Not comparable
     # with eval/loss from training, so it does NOT CARRY the same name.
     "eval_loss_full_sequence": MetricSpec(
-        _ORNEK, "ornek basina tum dizi (istem dahil) kaybinin ortalamasi"
+        _ORNEK, "mean per-sample loss over the full sequence (prompt included)"
     ),
     "perplexity_full_sequence": MetricSpec(
         _ORNEK, "exp(eval_loss_full_sequence)", source=SOURCE_DERIVED
     ),
-    "exact_match": MetricSpec(_ORNEK, "birebir eslesen yanit / toplam ornek"),
-    "rouge_l": MetricSpec(_ORNEK, "ornek basina ROUGE-L F1'in ortalamasi"),
+    "exact_match": MetricSpec(_ORNEK, "exactly matching answers / total samples"),
+    "rouge_l": MetricSpec(_ORNEK, "mean per-sample ROUGE-L F1"),
     "exact_match_normalized": MetricSpec(
-        _ORNEK, "normalize metinde birebir eslesen yanit / toplam ornek"
+        _ORNEK, "exact matches on normalized text / total samples"
     ),
-    "rouge_l_normalized": MetricSpec(
-        _ORNEK, "normalize metinde ornek basina ROUGE-L F1'in ortalamasi"
-    ),
+    "rouge_l_normalized": MetricSpec(_ORNEK, "mean per-sample ROUGE-L F1 on normalized text"),
     # The judge score is divided by the SCORABLE examples, not the TOTAL examples.
     # Unreadable answers are left out of the average; n must show this.
     "judge_score": MetricSpec(
         "puanlanan ornek",
-        "rubrik puanlarinin ortalamasi",
+        "mean of rubric scores",
         n_from="judge.scored_count",
     ),
     # --- ASR ---
-    "wer_raw": MetricSpec(_SOZCE, "duzenleme mesafesi / referans kelime sayisi"),
-    "wer_normalized": MetricSpec(
-        _SOZCE, "duzenleme mesafesi / referans kelime sayisi (normalize metin)"
-    ),
-    "cer_raw": MetricSpec(_SOZCE, "duzenleme mesafesi / referans karakter sayisi"),
+    "wer_raw": MetricSpec(_SOZCE, "edit distance / reference word count"),
+    "wer_normalized": MetricSpec(_SOZCE, "edit distance / reference word count (normalized text)"),
+    "cer_raw": MetricSpec(_SOZCE, "edit distance / reference character count"),
     "cer_normalized": MetricSpec(
-        _SOZCE, "duzenleme mesafesi / referans karakter sayisi (normalize metin)"
+        _SOZCE, "edit distance / reference character count (normalized text)"
     ),
-    "rtf": MetricSpec(_SOZCE, "toplam isleme suresi / toplam ses suresi"),
+    "rtf": MetricSpec(_SOZCE, "total processing time / total audio duration"),
     # --- Retrieval / embedding ---
     "mrr": MetricSpec(
-        _SORGU, "ilk ilgili sonucun sira sayisinin tersi, sorgular uzerinde ortalama"
+        _SORGU, "reciprocal rank of the first relevant result, averaged over queries"
     ),
 }
 
@@ -156,18 +151,16 @@ METRIC_SPECS: dict[str, MetricSpec] = {
 PREFIX_SPECS: tuple[tuple[str, MetricSpec], ...] = (
     (
         "recall@",
-        MetricSpec(
-            _SORGU, "ilk k icinde getirilen ilgili / toplam ilgili, sorgular uzerinde ortalama"
-        ),
+        MetricSpec(_SORGU, "relevant results in the top k / all relevant, averaged over queries"),
     ),
     (
         "hit_rate@",
-        MetricSpec(_SORGU, "ilk k icinde en az bir ilgili sonuc bulunan sorgu / toplam sorgu"),
+        MetricSpec(_SORGU, "queries with at least one relevant result in the top k / all queries"),
     ),
     (
         "ndcg@",
         MetricSpec(
-            _SORGU, "DCG@k / ideal DCG@k (ideal: toplam ilgili sayisindan), sorgular uzerinde"
+            _SORGU, "DCG@k / ideal DCG@k (ideal from the total relevant count), over queries"
         ),
     ),
 )
@@ -186,7 +179,7 @@ def spec_for(key: str) -> MetricSpec | None:
 def spec_code(key: str) -> str | None:
     """Stable code that names the metric definition (the denominator description).
 
-    `denominator` is an ASCII Turkish sentence; the UI builds the description in
+    `denominator` is the server's sentence; the UI builds the description in
     its own language from this code. On an exact match the code is the metric key;
     for k-dependent keys (`recall@5`) it is the prefix + `_at_k` (`recall_at_k`).
     """

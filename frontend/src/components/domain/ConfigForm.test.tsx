@@ -27,12 +27,12 @@ function mount() {
   )
 }
 
-describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
+describe('ConfigForm: labels and help texts from the i18n file', () => {
   afterEach(async () => {
     await i18n.changeLanguage('en')
   })
 
-  it('ham sema basligini degil cevrili etiketi ve Turkce yardimi gosterir', async () => {
+  it('shows the translated label and Turkish help, not the raw schema title', async () => {
     await i18n.changeLanguage('tr')
     mount()
 
@@ -51,13 +51,13 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
     expect(screen.getByText(tr.hyper.learning_rate.note)).toBeInTheDocument()
   })
 
-  it('Ingilizce arayuzde Ingilizce yardim metni gosterir', async () => {
+  it('shows English help text in the English UI', async () => {
     mount()
     await userEvent.click(screen.getByRole('button', { name: /^lora_dropout:/ }))
     expect(screen.getByText(en.hyper.lora_dropout.effect)).toBeInTheDocument()
   })
 
-  it('sunucunun dolduracagi bos alan "otomatik", digerleri "istege bagli" der', async () => {
+  it('an empty field the server fills says "automatic", the others say "optional"', async () => {
     // An empty lora_dropout is chosen by the backend (Unsloth 0, HF 0.05).
     await i18n.changeLanguage('tr')
     renderWithProviders(
@@ -84,7 +84,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
     expect(screen.getByPlaceholderText(tr.app.optional)).toBeInTheDocument()
   })
 
-  it('sabit enum degerini okunur etiketle gosterir; gonderilen deger degismez', async () => {
+  it('shows a fixed enum value with a readable label; the submitted value does not change', async () => {
     // In the Turkish UI `quantization: none` showed as "none", like an untranslated
     // word. The label is translated; the option's value stays the same.
     await i18n.changeLanguage('tr')
@@ -117,7 +117,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
     expect(screen.queryByRole('option', { name: 'none' })).toBeNull()
   })
 
-  it('LLM sablonlarinin otomatik quantization varsayilani okunur etiketle secili gelir', async () => {
+  it('the automatic quantization default of LLM templates is preselected with a readable label', async () => {
     // Default `auto`: bf16 LoRA if it fits, QLoRA if not (the preflight check decides).
     await i18n.changeLanguage('tr')
     renderWithProviders(
@@ -138,7 +138,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
     expect(trigger).toHaveTextContent(tr.configValue.quantization.auto)
   })
 
-  it('egitim arka ucu secenekleri anlamlariyla etiketlenir', async () => {
+  it('training backend options are labeled with their meaning', async () => {
     // auto / hf / unsloth abbreviations; the label says what will run.
     await i18n.changeLanguage('tr')
     renderWithProviders(
@@ -169,7 +169,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
   })
 })
 
-describe('ConfigForm: metin listeleri', () => {
+describe('ConfigForm: text lists', () => {
   const LIST_SCHEMA = {
     properties: {
       target_modules_preset: {
@@ -205,7 +205,7 @@ describe('ConfigForm: metin listeleri', () => {
     return JSON.parse(screen.getByTestId('values').textContent ?? '{}')
   }
 
-  it('ornek istemler satir basina bir deger olarak duzenlenir', async () => {
+  it('sample prompts are edited as one value per line', async () => {
     renderWithProviders(
       <Harness
         initial={{
@@ -227,7 +227,7 @@ describe('ConfigForm: metin listeleri', () => {
     ).toBeInTheDocument()
   })
 
-  it('hedef moduller yalnizca custom preset secilince gorunur', async () => {
+  it('target modules are shown only when the custom preset is selected', async () => {
     renderWithProviders(
       <Harness
         initial={{ target_modules_preset: 'attention+mlp', target_modules: [], sample_prompts: [] }}
@@ -247,7 +247,7 @@ describe('ConfigForm: metin listeleri', () => {
   })
 })
 
-describe('ConfigForm: deger alanlari', () => {
+describe('ConfigForm: value fields', () => {
   const VALUE_SCHEMA = {
     properties: {
       packing: { type: 'boolean', default: false },
@@ -279,7 +279,7 @@ describe('ConfigForm: deger alanlari', () => {
 
   const current = () => JSON.parse(screen.getByTestId('values').textContent ?? '{}')
 
-  it('anahtar mantiksal deger, sayi alani sayi, bos alan null, metin alani metin yazar', async () => {
+  it('a switch writes a boolean, a number field a number, an empty field null, a text field text', async () => {
     renderWithProviders(<Harness />)
 
     await userEvent.click(screen.getByRole('switch', { name: /packing/ }))

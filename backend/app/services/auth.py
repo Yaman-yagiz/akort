@@ -143,7 +143,7 @@ async def _enforce_login_rate_limit(
         )
         await session.commit()
     raise RateLimitedError(
-        f"Cok fazla giris denemesi. {decision.retry_after_seconds} saniye sonra tekrar deneyin.",
+        f"Too many sign-in attempts. Try again in {decision.retry_after_seconds} seconds.",
         retry_after=decision.retry_after_seconds,
         code="login_rate_limited",
     )
@@ -203,8 +203,8 @@ async def verify_current_password(
         redis, decision = None, None
     if decision is not None and not decision.allowed:
         raise RateLimitedError(
-            "Cok fazla hatali parola denemesi. "
-            f"{decision.retry_after_seconds} saniye sonra tekrar deneyin.",
+            "Too many wrong password attempts. "
+            f"Try again in {decision.retry_after_seconds} seconds.",
             retry_after=decision.retry_after_seconds,
             code="reauth_rate_limited",
         )
@@ -234,7 +234,7 @@ async def verify_current_password(
     )
     # When the request ends with an error the session is rolled back; the audit record must stay.
     await session.commit()
-    raise ValidationError("Mevcut parola hatali.", code="wrong_password")
+    raise ValidationError("The current password is wrong.", code="wrong_password")
 
 
 async def login(
@@ -265,7 +265,7 @@ async def login(
         # A rejected login attempt is written PERMANENTLY to the audit log; since the
         # request ends with an error, it is committed before the session is rolled back.
         await session.commit()
-        raise AuthenticationError("E-posta veya parola hatali.", code="invalid_credentials")
+        raise AuthenticationError("Wrong email or password.", code="invalid_credentials")
 
     await _record_login_outcome(keys, success=True)
     user = principal.user
@@ -355,7 +355,7 @@ async def refresh_tokens(
             # user who changed their password because of an old tab on another
             # device.
             raise AuthenticationError(
-                "Oturum sonlandirildi. Yeniden giris yapin.", code="session_revoked"
+                "The session was ended. Sign in again.", code="session_revoked"
             )
         if (utcnow() - record.revoked_at).total_seconds() < REFRESH_RACE_SECONDS:
             # Two tabs of the same browser refreshed at the same time: the second
@@ -363,7 +363,9 @@ async def refresh_tokens(
             # sessions would be closed); it is only rejected. The UI uses the new
             # token saved by the other tab. Since the token is already rotated,
             # the rejected side gains nothing.
-            raise AuthenticationError("Oturum baska bir sekmede yenilendi.", code="refresh_race")
+            raise AuthenticationError(
+                "The session was refreshed in another tab.", code="refresh_race"
+            )
         # A token that was already replaced (rotated) was reused: it may be stolen.
         # ALL of the user's sessions are closed (refresh tokens and issued access
         # tokens). The request will end with an error and `get_db` will roll back:
@@ -382,18 +384,18 @@ async def refresh_tokens(
                 user_agent=user_agent,
             )
             await session.commit()
-        raise AuthenticationError("Oturum gecersiz. Yeniden giris yapin.", code="refresh_reused")
+        raise AuthenticationError("The session is invalid. Sign in again.", code="refresh_reused")
 
     user = (
         await session.execute(select(User).where(User.id == record.user_id))
     ).scalar_one_or_none()
     if user is None or not user.is_active:
-        raise AuthenticationError("Kullanici pasif.", code="user_inactive")
+        raise AuthenticationError("The user is inactive.", code="user_inactive")
     # MFA has become required for their role (policy turned on later) and they have
     # not set it up: the session is not refreshed; setup is required at the next login.
     if mfa.needs_setup(user):
         raise AuthenticationError(
-            "Iki adimli dogrulama zorunlu. Yeniden giris yapip kurun.",
+            "Two-step verification is required. Sign in again and set it up.",
             code="mfa_setup_required",
         )
 

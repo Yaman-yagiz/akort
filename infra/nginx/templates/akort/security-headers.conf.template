@@ -2,7 +2,7 @@ add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "DENY" always;
 add_header Referrer-Policy "no-referrer" always;
 add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
-# Betik yalnizca kendi kokenimizden; satir ici betik yok. Stil niteligi React'in
-# ve grafik kutuphanesinin satir ici stilleri icin gerekli. S3 kokeni: veri seti
-# onizlemeleri (gorsel, ses) ve imzali indirmeler.
+# Scripts only from our own origin; no inline scripts. The style attribute is needed
+# for the inline styles of React and the chart library. S3 origin: dataset
+# previews (images, audio) and signed downloads.
 add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${AKORT_S3_ORIGIN}; media-src 'self' blob: ${AKORT_S3_ORIGIN}; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" always;

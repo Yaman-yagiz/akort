@@ -20,10 +20,10 @@ const SOURCE = {
   config_json: { file_prefix: 'Akort-Bilge-9B-base' },
 } as unknown as ExportJobDetail
 
-describe('GGUF serisini Hub’a yayinlama', () => {
+describe('Publishing a GGUF series to the Hub', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('taslak kartla acilir; herkese acik yayinda kapi secilir ve dogru istek gider', async () => {
+  it('opens with the draft card; for a public publish the gate is chosen and the correct request is sent', async () => {
     const { calls } = stubApi({
       'GET /v1/exports/gguf-1/hub-card-draft': (call: { query: URLSearchParams }) => ({
         markdown: `# card for ${call.query.get('repo_id') ?? '<namespace>'}`,

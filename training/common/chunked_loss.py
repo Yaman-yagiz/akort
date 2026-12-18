@@ -120,12 +120,12 @@ def enable(model: Any) -> str | None:
     lm_head = target.get_output_embeddings() if hasattr(target, "get_output_embeddings") else None
     backbone = getattr(target, "base_model", None)
     if config is None or lm_head is None or backbone is None or backbone is target:
-        return "mimari desteklenmiyor (govde ya da lm_head bulunamadi)"
+        return "architecture not supported (body or lm_head not found)"
     if _adapted(lm_head):
-        return "lm_head bir adaptorle egitiliyor"
+        return "lm_head is trained with an adapter"
     text_config = config.get_text_config() if hasattr(config, "get_text_config") else config
     if getattr(text_config, "output_router_logits", False):
-        return "MoE yardimci kaybi (router) bu yolda hesaplanmiyor"
+        return "the MoE auxiliary (router) loss is not computed on this path"
     softcap = getattr(text_config, "final_logit_softcapping", None)
     logit_scale = getattr(text_config, "logit_scale", None)
     logit_scale = 1.0 if logit_scale is None else float(logit_scale)
@@ -172,9 +172,9 @@ def apply(model: Any, reporter: Any) -> str:
     reason = enable(model)
     if reason is None:
         reporter.log(
-            f"Kayip: parcali ({NAME}); lm_head yalnizca etiketli token'larda, "
-            f"{CHUNK_TOKENS} token'lik parcalarla"
+            f"Loss: chunked ({NAME}); lm_head only on labeled tokens, "
+            f"in chunks of {CHUNK_TOKENS} tokens"
         )
         return NAME
-    reporter.log(f"Kayip: standart (nll); parcali kayip uygulanmadi: {reason}")
+    reporter.log(f"Loss: standard (nll); chunked loss not applied: {reason}")
     return "nll"

@@ -25,8 +25,8 @@ const BASE: GateComparison = {
   },
 }
 
-describe('Terfi karsilastirma tablosu', () => {
-  it('JSON yerine metrik, aday, yayindaki ve fark sutunlari', () => {
+describe('Promotion comparison table', () => {
+  it('metric, candidate, live and difference columns instead of JSON', () => {
     render(<PromoteComparisonTable comparison={BASE} />)
     const table = screen.getByRole('table')
     expect(
@@ -39,7 +39,7 @@ describe('Terfi karsilastirma tablosu', () => {
     expect(screen.queryByText(/"primary_metric"/)).toBeNull()
   })
 
-  it('aralik ortusuyorsa "daha iyi" demez: gurultu duzeyinde', () => {
+  it('does not say "better" when the intervals overlap: at noise level', () => {
     render(<PromoteComparisonTable comparison={BASE} />)
     expect(screen.getByText(t('flows.promote.noise'))).toBeInTheDocument()
     expect(screen.queryByText(t('flows.promote.better'))).toBeNull()
@@ -47,7 +47,7 @@ describe('Terfi karsilastirma tablosu', () => {
     expect(screen.getByText(t('flows.promote.underpowered'))).toBeInTheDocument()
   })
 
-  it('ortusme yoksa hukum verilir; olculmemis gecikme "olculmedi" der', () => {
+  it('gives a verdict when there is no overlap; unmeasured latency says "not measured"', () => {
     render(
       <PromoteComparisonTable
         comparison={{
@@ -62,7 +62,7 @@ describe('Terfi karsilastirma tablosu', () => {
     ).toHaveTextContent(t('runDetail.notMeasured'))
   })
 
-  it('olculen gecikme satir satir', () => {
+  it('measured latency row by row', () => {
     render(
       <PromoteComparisonTable
         comparison={{
@@ -80,7 +80,7 @@ describe('Terfi karsilastirma tablosu', () => {
     expect(row).toHaveTextContent('+2.0')
   })
 
-  it('birincil metrik yoksa hicbir sey cizmez', () => {
+  it('draws nothing without a primary metric', () => {
     const { container } = render(<PromoteComparisonTable comparison={{}} />)
     expect(container).toBeEmptyDOMElement()
   })

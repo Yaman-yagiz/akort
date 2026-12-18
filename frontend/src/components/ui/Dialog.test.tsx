@@ -26,8 +26,8 @@ function Harness({ nested = false }: { nested?: boolean }) {
   )
 }
 
-describe('Dialog erisilebilirligi', () => {
-  it('acilinca odak ilk alana gider, kapaninca acan dugmeye doner', async () => {
+describe('Dialog accessibility', () => {
+  it('on open the focus goes to the first field, on close it returns to the opening button', async () => {
     const user = userEvent.setup()
     render(<Harness />)
     const opener = screen.getByRole('button', { name: 'ac' })
@@ -39,7 +39,7 @@ describe('Dialog erisilebilirligi', () => {
     expect(opener).toHaveFocus()
   })
 
-  it('Tab diyalogun disina cikmaz', async () => {
+  it('Tab does not leave the dialog', async () => {
     const user = userEvent.setup()
     render(<Harness />)
     await user.click(screen.getByRole('button', { name: 'ac' }))
@@ -52,7 +52,7 @@ describe('Dialog erisilebilirligi', () => {
     expect(dialog.contains(document.activeElement)).toBe(true)
   })
 
-  it('ic ice diyalogda Escape yalnizca ustteki diyalogu kapatir', async () => {
+  it('in nested dialogs Escape closes only the top dialog', async () => {
     const user = userEvent.setup()
     render(<Harness nested />)
     await user.click(screen.getByRole('button', { name: 'ac' }))

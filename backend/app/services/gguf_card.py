@@ -1,13 +1,14 @@
-"""Hub'a yayinlanacak GGUF serisi icin model karti taslagi (README.md).
+"""Model card draft (README.md) for a GGUF series to be published to the Hub.
 
-Taslak, yayin penceresinde duzenlenir; yalnizca platformun bildigi seyleri yazar:
-kaynak model, dosya tablosu (boyut ve olculen kalite), olcum ve imatrix yontemi,
-kullanim ve kaynak bilgisi. Lisans yukumlulukleri (zorunlu bildirimler, adlandirma
-kurallari, kullanim kisitlari) modele ozgudur; taslakta yayinlayanin tamamlamasi
-icin acikca isaretlenir.
+The draft is edited in the publish window; it only writes what the platform
+knows: source model, file table (size and measured quality), measurement and
+imatrix method, usage and source information. License obligations (required
+notices, naming rules, use restrictions) are specific to the model; the draft
+marks them clearly for the publisher to complete.
 
-Yapi, Hub'daki yerlesik GGUF depolarinin duzenini izler: YAML on bilgisi
-(`base_model_relation: quantized`), dosya tablosu, "hangi dosya" rehberi, kullanim.
+The structure follows the layout of established GGUF repositories on the Hub:
+YAML front matter (`base_model_relation: quantized`), file table, a "which file"
+guide, usage.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from app.models.enums import ExportStatus, ExportTarget
 from app.models.model import BaseModelCatalog
 from app.models.outputs import Artifact, ExportJob
 
-# Rehberdeki siralama: buyukten kucuge, aile adina gore kisa aciklama.
+# Guide order: largest to smallest, a short description per family name.
 GUIDE: dict[str, str] = {
     "BF16": "Reference precision; for re-quantizing or the best possible quality.",
     "F16": "Half precision reference.",
@@ -76,14 +77,14 @@ async def _dataset_label(session: AsyncSession, version_id: str | None) -> str:
 
 
 async def draft_card(session: AsyncSession, job: ExportJob, *, repo_id: str | None) -> str:
-    """Tamamlanmis, taban modelden (egitimsiz) GGUF export'u icin README.md taslagi."""
+    """README.md draft for a completed GGUF export built from a base model (untrained)."""
     if (
         job.base_model_id is None
         or job.target != str(ExportTarget.GGUF)
         or job.status != str(ExportStatus.COMPLETED)
     ):
         raise ConflictError(
-            "Model karti taslagi yalnizca tamamlanmis, taban modelden GGUF export'u icindir.",
+            "A model card draft is only for a completed GGUF export built from a base model.",
             code="hub_card_not_available",
         )
     base = await session.get(BaseModelCatalog, job.base_model_id)

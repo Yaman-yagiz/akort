@@ -38,7 +38,7 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 @router.get(
     "",
     response_model=Page[ProjectOut],
-    summary="Projeleri listele",
+    summary="List projects",
     dependencies=[Allow("project:read")],
 )
 async def list_projects(
@@ -71,7 +71,7 @@ async def list_projects(
     "",
     response_model=ProjectOut,
     status_code=201,
-    summary="Proje olustur",
+    summary="Create a project",
     dependencies=[Allow("projects:create")],
 )
 async def create_project(
@@ -99,7 +99,7 @@ async def create_project(
 @router.get(
     "/{project_id}",
     response_model=ProjectDetail,
-    summary="Proje detayi",
+    summary="Project detail",
     dependencies=[Allow("project:read")],
 )
 async def get_project(
@@ -115,7 +115,7 @@ async def get_project(
 @router.patch(
     "/{project_id}",
     response_model=ProjectOut,
-    summary="Proje guncelle",
+    summary="Update a project",
     dependencies=[Allow("project:update")],
 )
 async def update_project(
@@ -144,7 +144,7 @@ async def update_project(
 @router.post(
     "/{project_id}/archive",
     response_model=MessageResponse,
-    summary="Projeyi arsivle (ad dogrulamasi gerekir)",
+    summary="Archive a project (requires name confirmation)",
     dependencies=[Allow("project:archive")],
 )
 async def archive_project(
@@ -157,13 +157,13 @@ async def archive_project(
     project = await get_project_for_user(session, project_id, user)
     if payload.confirm_name != project.name:
         raise ValidationError(
-            "Onay icin proje adini birebir yazmalisiniz.",
+            "To confirm, you must type the project name exactly.",
             code="confirmation_mismatch",
             detail={"expected": project.name},
         )
     if project.archived_at is not None:
         # A second archive overwrote the first date and duplicated the audit record.
-        raise ConflictError("Proje zaten arsivlenmis.", code="project_already_archived")
+        raise ConflictError("The project is already archived.", code="project_already_archived")
     await project_service.archive_project(session, project)
     # So that the project's open inference sessions do not hold memory until their TTL.
     stopping = await inference_service.request_stop_for_project(session, project_id)
@@ -189,7 +189,7 @@ async def archive_project(
         await session.commit()
         for session_id in stopping:
             await enqueue("stop_inference_session", str(session_id), queue=QUEUE_CPU)
-    return MessageResponse(message="Proje arsivlendi.")
+    return MessageResponse(message="Project archived.")
 
 
 class UnarchiveRequest(BaseModel):
@@ -199,7 +199,7 @@ class UnarchiveRequest(BaseModel):
 @router.post(
     "/{project_id}/unarchive",
     response_model=ProjectOut,
-    summary="Arsivlenen projeyi geri al (yonetici ya da proje sahibi)",
+    summary="Restore an archived project (administrator or project owner)",
     dependencies=[Allow("project:archive")],
 )
 async def unarchive_project(
@@ -218,7 +218,7 @@ async def unarchive_project(
     # `project:archive`: project owner and admin (it used to be the creator or admin).
     project = await get_project_for_user(session, project_id, user)
     if project.archived_at is None:
-        raise ConflictError("Proje arsivlenmemis.", code="project_not_archived")
+        raise ConflictError("The project is not archived.", code="project_not_archived")
     archived_at = project.archived_at
     project.archived_at = None
     await session.flush()
@@ -246,7 +246,7 @@ async def unarchive_project(
 @router.put(
     "/{project_id}/governance",
     response_model=ProjectOut,
-    summary="Iki kisi kurali ve kotalar (yonetici)",
+    summary="Two-person rule and quotas (administrator)",
     tags=["governance"],
     dependencies=[Allow("project:governance")],
 )
@@ -319,7 +319,7 @@ async def _assignable_role(
     if role not in perms.BUILTIN_PROJECT and ("project", role) not in custom:
         valid = sorted({*perms.BUILTIN_PROJECT, *(n for s, n in custom if s == "project")})
         raise ValidationError(
-            f"Bilinmeyen proje rolu: {role}.",
+            f"Unknown project role: {role}.",
             code="unknown_project_role",
             detail={"valid_roles": valid},
         )
@@ -363,13 +363,15 @@ async def _assert_owner_remains(
     ).scalar_one()
     if int(owners or 0) <= 1:
         raise ConflictError(
-            "Projenin son sahibi cikarilamaz ya da rolu dusurulemez; once baska bir uyeyi "
-            "sahip yapin.",
+            "The last owner of the project cannot be removed or demoted; make another "
+            "member an owner first.",
             code="last_project_owner",
         )
 
 
-@router.get("/{project_id}/members", summary="Proje uyeleri", dependencies=[Allow("project:read")])
+@router.get(
+    "/{project_id}/members", summary="Project members", dependencies=[Allow("project:read")]
+)
 async def list_members(
     project_id: uuid.UUID, session: DbSession, user: CurrentUser
 ) -> list[dict[str, Any]]:
@@ -403,7 +405,7 @@ async def list_members(
 @router.post(
     "/{project_id}/members",
     status_code=201,
-    summary="Projeye uye ekle",
+    summary="Add a member to the project",
     dependencies=[Allow("project:members")],
 )
 async def add_member(
@@ -420,7 +422,7 @@ async def add_member(
     if target is None:
         # An SSO user is created on FIRST LOGIN; they must log in first.
         raise NotFoundError(
-            "Bu e-postayla bir kullanici yok. SSO kullanicilari ilk girislerinde olusur."
+            "There is no user with this email. SSO users are created on their first sign-in."
         )
     exists = (
         await session.execute(
@@ -459,7 +461,7 @@ async def add_member(
 
 @router.patch(
     "/{project_id}/members/{member_id}",
-    summary="Uyenin proje rolunu degistir",
+    summary="Change a member's project role",
     dependencies=[Allow("project:members")],
 )
 async def update_member_role(
@@ -481,7 +483,7 @@ async def update_member_role(
         )
     ).scalar_one_or_none()
     if member is None:
-        raise NotFoundError("Uye bulunamadi.")
+        raise NotFoundError("Member not found.")
     role = await _assignable_role(session, project_id, user, payload.role, request)
     await _assert_owner_remains(session, project_id, member, role)
     before = member.role
@@ -505,7 +507,7 @@ async def update_member_role(
 
 @router.post(
     "/{project_id}/members/{member_id}/remove",
-    summary="Uyeyi cikar",
+    summary="Remove a member",
     dependencies=[Allow("project:members")],
 )
 async def remove_member(
@@ -525,10 +527,10 @@ async def remove_member(
         )
     ).one_or_none()
     if row is None:
-        raise NotFoundError("Uye bulunamadi.")
+        raise NotFoundError("Member not found.")
     member, member_user = row
     if payload.confirm_name.strip().lower() != member_user.email:
-        raise ValidationError("Onay icin uyenin e-postasini yazin.", code="confirmation_mismatch")
+        raise ValidationError("To confirm, type the member's email.", code="confirmation_mismatch")
     await _assert_owner_remains(session, project_id, member, None)
     await session.delete(member)
     await record_audit(
@@ -547,7 +549,7 @@ async def remove_member(
     return {"removed": member_user.email}
 
 
-@router.get("/{project_id}/quota", summary="Kota kullanimi", dependencies=[Allow("project:read")])
+@router.get("/{project_id}/quota", summary="Quota usage", dependencies=[Allow("project:read")])
 async def project_quota(
     project_id: uuid.UUID, session: DbSession, user: CurrentUser
 ) -> dict[str, Any]:

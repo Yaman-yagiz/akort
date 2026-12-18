@@ -69,7 +69,7 @@ def test_partial_coverage_is_not_reported_as_the_run_total() -> None:
     assert energy["reason"] == "partial_coverage"
     assert energy["kwh"] is None
     assert energy["carbon"] is None
-    assert energy["wh"] is not None, "olculen pencere yine de gosterilmeli"
+    assert energy["wh"] is not None, "the measured window must still be shown"
     assert energy["coverage_ratio"] < 0.1
 
 

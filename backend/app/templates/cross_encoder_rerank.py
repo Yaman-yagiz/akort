@@ -31,7 +31,7 @@ class CrossEncoderRerankConfig(BaseTrainingConfig):
         default=384,
         ge=64,
         le=ENCODER_MAX_SEQ_LENGTH,
-        description="Sorgu + belge birlikte bu uzunluga sigmalidir.",
+        description="Query + document together must fit in this length.",
     )
     loss: Literal["binary_cross_entropy", "mse", "margin_ranking"] = "binary_cross_entropy"
     margin: float = Field(default=0.1, ge=0.0, le=2.0)
@@ -45,7 +45,7 @@ class CrossEncoderRerankConfig(BaseTrainingConfig):
         default=4,
         ge=1,
         le=64,
-        description="Egitim sirasinda sorgu basina kullanilacak negatif sayisi.",
+        description="Number of negatives used per query during training.",
     )
     activation: Literal["sigmoid", "identity"] = "sigmoid"
 
@@ -58,10 +58,10 @@ class CrossEncoderRerankConfig(BaseTrainingConfig):
 SPEC = register(
     TemplateSpec(
         key="cross-encoder-rerank",
-        name="Yeniden Siralama (Cross-Encoder)",
+        name="Reranking (Cross-Encoder)",
         description=(
-            "Sorgu-belge ciftlerini birlikte degerlendiren yeniden siralama "
-            "modeli. Arama sonuclarinin kalitesini belirgin artirir."
+            "A reranking model that scores query-document pairs together. "
+            "Clearly improves the quality of search results."
         ),
         modality=Modality.TEXT,
         task_type=TaskType.RERANKING,

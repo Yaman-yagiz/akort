@@ -800,7 +800,7 @@ export type ExportTarget =
   | 'huggingface-hub'
   | 'bundle-zip'
 
-/** GGUF kalite olcumu: her tur BF16/F16 referansa karsi (llama-perplexity). */
+/** GGUF quality measurement: each type against the BF16/F16 reference (llama-perplexity). */
 export interface GgufQualityRow {
   size_bytes: number
   ppl?: number
@@ -815,7 +815,7 @@ export interface GgufQualityRow {
   rms_dp?: number
 }
 
-/** Kalibrasyon / degerlendirme metninin kaynagi ve ozeti. */
+/** Source and summary of the calibration / evaluation text. */
 export interface GgufTextSource {
   dataset_version_id: Uuid
   text_field: string
@@ -837,7 +837,7 @@ export interface GgufQuality {
 export interface ExportJob {
   id: Uuid
   project_id: Uuid
-  /** Kaynak: egitilmis bir versiyon YA DA (egitimsiz) katalogdaki bir taban model. */
+  /** Source: a trained version OR a catalog base model (no training). */
   model_version_id: Uuid | null
   base_model_id?: Uuid | null
   target: ExportTarget

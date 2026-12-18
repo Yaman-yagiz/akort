@@ -23,7 +23,7 @@ let html = ''
 
 function byFile(fileName: string): Rollup.OutputChunk {
   const chunk = chunks.find((item) => item.fileName === fileName)
-  if (!chunk) throw new Error(`parca yok: ${fileName}`)
+  if (!chunk) throw new Error(`no chunk: ${fileName}`)
   return chunk
 }
 
@@ -45,7 +45,7 @@ const hasChartCode = (chunk: Rollup.OutputChunk) =>
 
 function pageChunk(name: string): Rollup.OutputChunk {
   const chunk = chunks.find((item) => item.facadeModuleId?.endsWith(`/src/pages/${name}.tsx`))
-  if (!chunk) throw new Error(`sayfa parcasi yok: ${name}`)
+  if (!chunk) throw new Error(`no page chunk: ${name}`)
   return chunk
 }
 
@@ -68,27 +68,30 @@ beforeAll(async () => {
   }
 }, 180_000)
 
-describe('uretim parcalari', () => {
-  it('index.html grafik parcasini on-yuklemez', () => {
+describe('production chunks', () => {
+  it('index.html does not preload the chart chunk', () => {
     expect(html).not.toBe('')
     const charts = chunks.filter(hasChartCode).map((chunk) => chunk.fileName)
     expect(charts.length).toBeGreaterThan(0)
     for (const file of charts) expect(html).not.toContain(file)
   })
 
-  it('giris zincirinde grafik kodu yok', () => {
+  it('no chart code in the entry chain', () => {
     const entry = chunks.filter((chunk) => chunk.isEntry)
     expect(entry).toHaveLength(1)
     const loaded = staticClosure(entry)
     expect(loaded.filter(hasChartCode).map((chunk) => chunk.fileName)).toEqual([])
   })
 
-  it.each(['LandingPage', 'LoginPage', 'NotFoundPage'])('%s grafik parcasini yuklemez', (name) => {
-    const loaded = staticClosure([...chunks.filter((chunk) => chunk.isEntry), pageChunk(name)])
-    expect(loaded.filter(hasChartCode).map((chunk) => chunk.fileName)).toEqual([])
-  })
+  it.each(['LandingPage', 'LoginPage', 'NotFoundPage'])(
+    '%s does not load the chart chunk',
+    (name) => {
+      const loaded = staticClosure([...chunks.filter((chunk) => chunk.isEntry), pageChunk(name)])
+      expect(loaded.filter(hasChartCode).map((chunk) => chunk.fileName)).toEqual([])
+    },
+  )
 
-  it('Turkce sozluk giris zincirinde degil; yalnizca secilince iner', () => {
+  it('the Turkish dictionary is not in the entry chain; it loads only when selected', () => {
     const isTurkish = (chunk: Rollup.OutputChunk) =>
       Object.keys(chunk.modules).some((id) => /[\\/]src[\\/]i18n[\\/]tr\.ts$/.test(id))
     const entry = chunks.filter((chunk) => chunk.isEntry)
@@ -99,7 +102,7 @@ describe('uretim parcalari', () => {
     expect(entry.some((chunk) => chunk.dynamicImports.includes(turkish[0].fileName))).toBe(true)
   })
 
-  it('grafik parcasinda yalnizca grafik ekosistemi var (ortak yardimci yok)', () => {
+  it('the chart chunk holds only the chart ecosystem (no shared helpers)', () => {
     const charts = chunks.find((chunk) => chunk.name === 'charts')
     expect(charts).toBeDefined()
     const foreign = Object.keys(charts!.modules).filter(
@@ -108,7 +111,7 @@ describe('uretim parcalari', () => {
     expect(foreign).toEqual([])
   })
 
-  it('her sayfa kendi parcasinda (React.lazy); giris parcasina gomulu sayfa yok', () => {
+  it('every page is in its own chunk (React.lazy); no page is bundled into the entry chunk', () => {
     const pages = readdirSync(resolve(root, 'src/pages')).filter((file) =>
       /^[A-Z]\w+Page\.tsx$/.test(file),
     )

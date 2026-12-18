@@ -66,7 +66,7 @@ async def import_remote_dataset(ctx: dict[str, Any], version_id: str) -> dict[st
         if plan.get("drop_duplicates"):
             mapped, duplicates = dataset_import.drop_duplicate_rows(mapped)
         if not mapped:
-            raise ValueError("Esleme sonucunda hic satir kalmadi; alan eslemesini gozden gecirin.")
+            raise ValueError("No rows left after mapping; check the field mapping.")
     except Exception as exc:
         log.exception("import.failed", version_id=version_id, error=str(exc))
         async with session_scope() as session:
@@ -162,4 +162,4 @@ async def _fetch(
             token=await get_kaggle_token(),
         )
         return rows, {"file": filename}
-    raise ValueError(f"Desteklenmeyen kaynak turu: {source_type}")
+    raise ValueError(f"Unsupported source type: {source_type}")

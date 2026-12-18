@@ -238,23 +238,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--endpoint", required=True)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_pull = sub.add_parser("pull", help="kova -> dizin")
+    p_pull = sub.add_parser("pull", help="bucket -> directory")
     p_pull.add_argument("--bucket", required=True)
     p_pull.add_argument("--dest", required=True, type=Path)
     p_pull.add_argument("--meta", type=Path)
     p_pull.add_argument("--exclude", action="append", default=[])
 
-    p_push = sub.add_parser("push", help="dizin -> kova")
+    p_push = sub.add_parser("push", help="directory -> bucket")
     p_push.add_argument("--bucket", required=True)
     p_push.add_argument("--src", required=True, type=Path)
     p_push.add_argument("--meta", type=Path)
     p_push.add_argument("--remove", action="store_true")
-    p_push.add_argument("--sse", action="store_true", help="nesneleri SSE-S3 ile sifreli yaz")
+    p_push.add_argument("--sse", action="store_true", help="write objects encrypted with SSE-S3")
 
-    p_count = sub.add_parser("count", help="kova basina nesne sayisi (TSV)")
+    p_count = sub.add_parser("count", help="object count per bucket (TSV)")
     p_count.add_argument("buckets", nargs="+")
 
-    p_wait = sub.add_parser("wait", help="S3 yanit verene kadar bekle")
+    p_wait = sub.add_parser("wait", help="wait until S3 answers")
     p_wait.add_argument("--timeout", type=float, default=60.0)
 
     args = parser.parse_args(argv)

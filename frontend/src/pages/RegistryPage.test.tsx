@@ -45,7 +45,7 @@ function mount() {
   )
 }
 
-describe('Model kaydi', () => {
+describe('Model registry', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -55,7 +55,7 @@ describe('Model kaydi', () => {
     vi.unstubAllGlobals()
   })
 
-  it('durum suzgeci ve demo anahtari sunucuya gider; demo kaydi isaretlidir', async () => {
+  it('the state filter and the demo switch go to the server; a demo record is marked', async () => {
     const { calls } = stubApi({
       '/v1/model-versions': ({ query }: RecordedCall) => {
         const items = query.get('include_mock') === 'false' ? [REAL] : [REAL, DEMO]
@@ -93,14 +93,14 @@ describe('Model kaydi', () => {
     expect(screen.getByText('log-siniflandirici')).toBeInTheDocument()
   })
 
-  it('satira tiklamak versiyon sayfasini acar', async () => {
+  it('clicking a row opens the version page', async () => {
     stubApi({ '/v1/model-versions': page([REAL, DEMO]) })
     mount()
     await userEvent.click(await screen.findByText('Demo Base'))
     expect(await screen.findByText('versiyon sayfasi')).toBeInTheDocument()
   })
 
-  it('liste yuklenemezse yeniden dene ayni istegi tekrarlar', async () => {
+  it('if the list fails to load, retry repeats the same request', async () => {
     let fail = true
     const { calls } = stubApi({
       '/v1/model-versions': () =>

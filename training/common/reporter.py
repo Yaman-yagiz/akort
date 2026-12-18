@@ -79,7 +79,7 @@ class CancellationToken:
 
     def _handle(self, signum: int, _frame: Any) -> None:
         print(
-            f"[reporter] SIGTERM/SIGINT ({signum}) alindi; temiz cikis basliyor.",
+            f"[reporter] Received SIGTERM/SIGINT ({signum}); starting a clean exit.",
             flush=True,
         )
         self._flag.set()
@@ -184,7 +184,7 @@ class Reporter:
                 if response.status_code < 400:
                     return
                 print(
-                    f"[reporter] olay reddedildi: {response.status_code} "
+                    f"[reporter] event rejected: {response.status_code} "
                     f"{redact(response.text)[:200]}",
                     file=sys.stderr,
                     flush=True,
@@ -193,7 +193,7 @@ class Reporter:
             except Exception as exc:
                 if attempt == 2:
                     print(
-                        f"[reporter] olay gonderilemedi: {exc}",
+                        f"[reporter] could not send event: {exc}",
                         file=sys.stderr,
                         flush=True,
                     )
@@ -204,7 +204,7 @@ class Reporter:
             self._queue.put_nowait(event)
         except queue.Full:
             print(
-                "[reporter] olay kuyrugu dolu, olay atlandi.",
+                "[reporter] event queue full, event dropped.",
                 file=sys.stderr,
                 flush=True,
             )
@@ -213,7 +213,7 @@ class Reporter:
 
     def stage(self, name: str) -> None:
         self.emit({"type": "stage", "stage": name})
-        self.log(f"asama: {name}")
+        self.log(f"stage: {name}")
 
     def progress(
         self,
@@ -242,7 +242,7 @@ class Reporter:
         if not math.isfinite(float(value)):
             # NaN/inf cannot be encoded as JSON; it used to drop the whole event batch.
             self.log(
-                f"metrik {key} adim {step}: sonlu degil ({value}); kaydedilmedi",
+                f"metric {key} step {step}: not finite ({value}); not recorded",
                 level="WARNING",
             )
             return
@@ -317,18 +317,20 @@ class Reporter:
 
     def warning(self, code: str, detail: dict[str, Any] | None = None) -> None:
         self.emit({"type": "warning", "code": code, "detail": detail or {}})
-        self.log(f"UYARI [{code}] {detail or ''}", level="WARNING")
+        self.log(f"WARNING [{code}] {detail or ''}", level="WARNING")
 
     def error(self, code: str, detail: dict[str, Any] | None = None) -> None:
         # The root cause is kept: once a specific error (non_finite_loss, data_error) is
         # reported, the "runtime" written by the script's generic `except` does not override it.
         if code == "runtime" and self._root_error is not None:
-            self.log(f"HATA [{code}] {detail or ''} (kok neden: {self._root_error})", level="ERROR")
+            self.log(
+                f"ERROR [{code}] {detail or ''} (root cause: {self._root_error})", level="ERROR"
+            )
             return
         if code != "runtime" and self._root_error is None:
             self._root_error = code
         self.emit({"type": "error", "code": code, "detail": _json_safe(detail or {})})
-        self.log(f"HATA [{code}] {detail or ''}", level="ERROR")
+        self.log(f"ERROR [{code}] {detail or ''}", level="ERROR")
 
     def heartbeat(self) -> None:
         self.emit({"type": "heartbeat"})
@@ -398,7 +400,7 @@ class _MlflowSink:
 
             self._client = MlflowClient(tracking_uri=config.mlflow_uri)
         except Exception as exc:
-            print(f"[reporter] MLflow devre disi: {exc}", file=sys.stderr, flush=True)
+            print(f"[reporter] MLflow disabled: {exc}", file=sys.stderr, flush=True)
 
     def log_metric(self, key: str, value: float, step: int) -> None:
         if self._client is None:
@@ -456,7 +458,7 @@ def upload_file(local_path: Path, key: str, *, bucket: str | None = None) -> str
         s3_client().upload_file(str(local_path), target_bucket, key.lstrip("/"))
         return key
     except Exception as exc:
-        print(f"[reporter] yukleme basarisiz {key}: {exc}", file=sys.stderr, flush=True)
+        print(f"[reporter] upload failed {key}: {exc}", file=sys.stderr, flush=True)
         return None
 
 

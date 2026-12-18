@@ -216,7 +216,7 @@ async def test_cancel_and_resume_flow(
     checkpoints = (
         await client.get(f"/api/v1/runs/{run_id}/checkpoints", headers=researcher_headers)
     ).json()
-    assert len(checkpoints) >= 1, "Iptal sonrasi checkpoint yazilmali"
+    assert len(checkpoints) >= 1, "A checkpoint must be written after cancel"
 
     resumed = await client.post(
         f"/api/v1/training/jobs/{job['id']}/resume",

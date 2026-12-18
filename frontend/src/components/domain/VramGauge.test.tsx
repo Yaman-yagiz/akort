@@ -29,7 +29,7 @@ const RED_ESTIMATE = {
 }
 
 describe('VramGauge', () => {
-  it('Unsloth tahmininde host RAM ihtiyacini gosterir, digerlerinde gostermez', () => {
+  it('shows the host RAM need for an Unsloth estimate, not for others', () => {
     const { rerender } = render(
       <VramGauge estimate={{ ...RED_ESTIMATE, zone: 'green', host_ram_mb: 4492 }} />,
     )
@@ -38,7 +38,7 @@ describe('VramGauge', () => {
     expect(screen.queryByText(/host RAM/)).toBeNull()
   })
 
-  it('dokum etiketleri arayuz dilinde', () => {
+  it('breakdown labels in the UI language', () => {
     // The labels were fixed ASCII Turkish ("Agirliklar", "Ek yuk").
     render(<VramGauge estimate={RED_ESTIMATE} />)
     expect(screen.getByText(/^Weights/)).toBeInTheDocument()
@@ -46,13 +46,13 @@ describe('VramGauge', () => {
     expect(screen.queryByText(/Agirliklar|Ek yuk/)).toBeNull()
   })
 
-  it('kapasiteyi asan tahmini kirmizi bolge olarak gosterir', () => {
+  it('shows an estimate above capacity as a red zone', () => {
     render(<VramGauge estimate={RED_ESTIMATE} />)
     expect(screen.getByText(/Over capacity/)).toBeInTheDocument()
     expect(screen.getByText(/9.57 GiB/)).toBeInTheDocument()
   })
 
-  it('somut oneri gosterir ve uygulanabilir', async () => {
+  it('shows a concrete suggestion that can be applied', async () => {
     const onApply = vi.fn()
     render(<VramGauge estimate={RED_ESTIMATE} onApplySuggestion={onApply} />)
     // The suggestion comes from the server in ASCII Turkish; it is built in the UI
@@ -63,7 +63,7 @@ describe('VramGauge', () => {
     expect(onApply).toHaveBeenCalledWith({ max_seq_length: 512 })
   })
 
-  it('batch onerisi birikimi de ayni oranda artirir (sunucunun yamasi)', async () => {
+  it("a batch suggestion raises accumulation by the same ratio (the server's patch)", async () => {
     const onApply = vi.fn()
     const estimate = {
       ...RED_ESTIMATE,
@@ -85,7 +85,7 @@ describe('VramGauge', () => {
     })
   })
 
-  it('guvenli bolgede oneri gostermez', () => {
+  it('shows no suggestion in the safe zone', () => {
     render(
       <VramGauge
         estimate={{ ...RED_ESTIMATE, zone: 'green', utilization: 0.5, suggestions: [] }}

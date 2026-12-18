@@ -52,7 +52,7 @@ def test_the_evaluator_never_substitutes_another_split() -> None:
     select_split = _evaluator_namespace("select_split")["select_split"]
     splits = {"train": [{"x": 1}] * 8, "validation": [{"x": 2}] * 2, "test": []}
     assert select_split(splits, "validation") == [{"x": 2}] * 2
-    with pytest.raises(ValueError, match="'holdout' bolumu"):
+    with pytest.raises(ValueError, match="The 'holdout' split"):
         select_split(splits, "holdout")
     # An empty test split follows the same rule: it does NOT FALL BACK to train.
     with pytest.raises(ValueError, match=r"train \(8\), validation \(2\)"):
@@ -134,7 +134,7 @@ def test_the_asr_evaluation_runs_on_the_gpu_when_there_is_one() -> None:
         and getattr(node.func, "attr", None) == "to"
         and getattr(getattr(node.func, "value", None), "id", None) == "model"
     ]
-    assert moves, "evaluate_asr modeli aygita tasimali"
+    assert moves, "evaluate_asr must move the model to the device"
 
 
 LOOPING_EVALUATORS = (
@@ -164,10 +164,10 @@ def test_every_prediction_loop_stops_when_the_platform_cancels() -> None:
             isinstance(first, ast.Expr)
             and isinstance(first.value, ast.Call)
             and getattr(first.value.func, "id", None) == "stop_if_cancelled"
-        ), f"{name}: her ornekten once iptal denetlenmeli"
+        ), f"{name}: cancel must be checked before every sample"
     judge = ast.get_source_segment(EVALUATOR.read_text(encoding="utf-8"), functions["run_judge"])
     assert judge is not None and judge.count("_complete_all(") == 3, (
-        "puan, referans sondasi ve pozisyon takasi ayni iptal denetimli donguden gecmeli"
+        "score, reference probe and position swap must go through the same cancel-checked loop"
     )
 
 

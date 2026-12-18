@@ -10,10 +10,10 @@ const dash = (value: number | undefined | null, digits: number) =>
   value === undefined || value === null ? '—' : formatDecimal(value, digits)
 
 /**
- * GGUF kalite tablosu: her tur, ayni degerlendirme metninde BF16/F16
- * referansa karsi olculur. KLD perplexity'den hassastir (iki model ayni
- * perplexity'yi tutturup farkli tokenlara olasilik verebilir); "ayni token"
- * iki modelin en olasi tokeni ayni secme orani.
+ * GGUF quality table: each type is measured against the BF16/F16 reference on
+ * the same evaluation text. KLD is more sensitive than perplexity (two models
+ * can hit the same perplexity while giving probability to different tokens);
+ * "same token" is the rate at which both models pick the same most likely token.
  */
 export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
   const { t } = useTranslation()

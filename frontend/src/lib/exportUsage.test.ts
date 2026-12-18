@@ -3,8 +3,8 @@ import { ollamaName, usageCommands } from './exportUsage'
 import { capacityVerdict, memoryZone } from './capacity'
 import { needsDots } from '@/components/charts/MetricChart'
 
-describe('disa aktarim kullanim komutlari', () => {
-  it('Ollama hedefi Modelfile ile model olusturur', () => {
+describe('export usage commands', () => {
+  it('the Ollama target creates the model with a Modelfile', () => {
     const commands = usageCommands({
       target: 'ollama-modelfile',
       files: ['model-Q4_K_M.gguf', 'Modelfile'],
@@ -17,13 +17,13 @@ describe('disa aktarim kullanim komutlari', () => {
     expect(commands[0]!.command).toContain('ollama run log-siniflandirici:v2')
   })
 
-  it('GGUF hedefi gercek dosya adini llama.cpp komutuna yazar', () => {
+  it('the GGUF target writes the real file name into the llama.cpp command', () => {
     const commands = usageCommands({ target: 'gguf', files: ['model-Q4_K_M.gguf'] })
     expect(commands.map((item) => item.tool)).toEqual(['llamacpp', 'llamacpp', 'ollama'])
     expect(commands[0]!.command).toBe('llama-cli -m ./model-Q4_K_M.gguf -cnv')
   })
 
-  it('birlestirilmis model icin transformers ve vLLM', () => {
+  it('transformers and vLLM for a merged model', () => {
     const commands = usageCommands({ target: 'merged-safetensors', files: ['merged'] })
     expect(commands.map((item) => item.tool)).toEqual(['transformers', 'vllm'])
     expect(commands[0]!.language).toBe('python')
@@ -31,25 +31,25 @@ describe('disa aktarim kullanim komutlari', () => {
     expect(commands[1]!.command).toBe('vllm serve ./merged')
   })
 
-  it('adapter icin PEFT; taban model adapter_config dan okunur', () => {
+  it('PEFT for an adapter; the base model is read from adapter_config', () => {
     const [command] = usageCommands({ target: 'adapter-only', files: ['adapter'] })
     expect(command!.command).toContain('AutoPeftModelForCausalLM.from_pretrained("./adapter")')
   })
 
-  it('dosya yoksa komut da yoktur (uydurma dosya adi yazilmaz)', () => {
+  it('no file, no command (no invented file name is written)', () => {
     expect(usageCommands({ target: 'gguf', files: [] })).toEqual([])
     expect(usageCommands({ target: 'ollama-modelfile', files: ['model.gguf'] })).toEqual([])
     expect(usageCommands({ target: 'huggingface-hub', files: ['x'] })).toEqual([])
   })
 
-  it('model adi Ollama kurallarina uyar', () => {
+  it("the model name follows Ollama's rules", () => {
     expect(ollamaName('Qwen 2.5 / SFT', 3)).toBe('qwen-2.5-sft:v3')
     expect(ollamaName(null, null)).toBe('model')
   })
 })
 
-describe('donanim: uyumsuzluk kapasite asimi degildir', () => {
-  it('engelleyici sorun varsa bellek bolgesi dolulugun kendisinden gelir', () => {
+describe('hardware: incompatibility is not exceeding capacity', () => {
+  it('with a blocking issue the memory zone comes from the usage itself', () => {
     const verdict = capacityVerdict({
       zone: 'red',
       utilization: 0.029,
@@ -58,7 +58,7 @@ describe('donanim: uyumsuzluk kapasite asimi degildir', () => {
     expect(verdict).toEqual({ unsupported: true, zone: 'green' })
   })
 
-  it('engel yoksa sunucunun bolgesi kullanilir', () => {
+  it("without a blocker the server's zone is used", () => {
     expect(capacityVerdict({ zone: 'yellow', utilization: 0.9, blockers: [] })).toEqual({
       unsupported: false,
       zone: 'yellow',
@@ -68,8 +68,8 @@ describe('donanim: uyumsuzluk kapasite asimi degildir', () => {
   })
 })
 
-describe('grafik: seyrek seriler', () => {
-  it('seyrek seri (her N adimda bir degerlendirme) nokta ile cizilir', () => {
+describe('chart: sparse series', () => {
+  it('a sparse series (one evaluation every N steps) is drawn with points', () => {
     expect(needsDots({ key: 'a', label: 'a', points: [{ step: 8, value: 0.4 }] })).toBe(true)
     // Drawing a smooth curve between three measurements made up unmeasured in-between values.
     expect(

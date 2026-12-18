@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { ConfusionMatrix } from './SimpleCharts'
 
-describe('Karisiklik matrisi', () => {
-  it('her hucrenin yazisi ink, zemini en cok %55 (her yogunlukta AA)', () => {
+describe('Confusion matrix', () => {
+  it("every cell's text is ink and its background at most 55% (AA at every intensity)", () => {
     render(
       <ConfusionMatrix
         labels={['normal', 'saldiri']}

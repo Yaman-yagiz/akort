@@ -172,16 +172,16 @@ async def assert_within(session: AsyncSession, project_id: uuid.UUID) -> None:
     parts = []
     if "gpu_hours_month" in exceeded:
         parts.append(
-            f"bu ay {used['gpu_hours']:.2f} GPU-saat kullanildi, kota "
+            f"{used['gpu_hours']:.2f} GPU hours used this month, quota "
             f"{project.quota_gpu_hours_month:g}"
         )
     if "storage_gb" in exceeded:
         parts.append(
-            f"depolama {used['storage_gb']:.2f} {STORAGE_UNIT}, kota "
-            f"{project.quota_storage_gb:g} {STORAGE_UNIT} (eski checkpoint'leri silin)"
+            f"storage {used['storage_gb']:.2f} {STORAGE_UNIT}, quota "
+            f"{project.quota_storage_gb:g} {STORAGE_UNIT} (delete old checkpoints)"
         )
     raise ConflictError(
-        "Proje kotasi asildi: " + "; ".join(parts) + ".",
+        "Project quota exceeded: " + "; ".join(parts) + ".",
         code="quota_exceeded",
         detail={"exceeded": exceeded, "usage": used},
     )

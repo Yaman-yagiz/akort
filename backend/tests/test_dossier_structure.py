@@ -12,7 +12,7 @@ def test_every_nist_entry_points_at_an_item_that_exists() -> None:
     ids = {item.id for item in dossier.ITEMS} | {"promotion"}
     for entry in dossier.NIST_MAP:
         for item_id in entry["items"]:
-            assert item_id in ids, f"{entry['subcategory']} -> {item_id} yok"
+            assert item_id in ids, f"{entry['subcategory']} -> {item_id} missing"
 
 
 def test_every_annex_question_points_at_a_real_item() -> None:
@@ -64,4 +64,4 @@ def test_no_module_reads_the_stats_keys_that_do_not_exist() -> None:
     for path in root.glob("*.py"):
         text = path.read_text(encoding="utf-8")
         for wrong in ('get("leakage_pairs")', 'stats.get("label_distribution")'):
-            assert wrong not in text, f"{path.name} {wrong} okuyor"
+            assert wrong not in text, f"{path.name} reads {wrong}"

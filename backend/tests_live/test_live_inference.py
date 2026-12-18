@@ -92,14 +92,14 @@ def _dataset(api: Api, project_id: str, rows: list[dict[str, Any]], **payload: A
         assert version["status"] != "invalid", version.get("validation_errors_json")
         return version if version["status"] == "ready" else None
 
-    wait_until(probe, timeout=600, interval=2, what="veri seti")
+    wait_until(probe, timeout=600, interval=2, what="dataset")
     return version_id
 
 
 def _base_model(api: Api, key: str) -> dict[str, Any]:
     items = api.ok(api.get("/v1/base-models", params={"limit": 200}))["items"]
     match = next((m for m in items if m["key"] == key), None)
-    assert match is not None, f"katalogda yok: {key}"
+    assert match is not None, f"not in the catalog: {key}"
     return match
 
 
@@ -124,17 +124,17 @@ def _wait_status(api: Api, session_id: str, wanted: set[str]) -> dict[str, Any]:
     def probe() -> dict[str, Any] | None:
         row = api.ok(api.get(f"/v1/inference/sessions/{session_id}"))
         if row["status"] == "failed" and "failed" not in wanted:
-            raise AssertionError(f"oturum basarisiz: {row['error_code']} {row['error_message']}")
+            raise AssertionError(f"session failed: {row['error_code']} {row['error_message']}")
         return row if row["status"] in wanted else None
 
-    return wait_until(probe, timeout=READY_TIMEOUT, interval=2, what=f"oturum {wanted}")
+    return wait_until(probe, timeout=READY_TIMEOUT, interval=2, what=f"session {wanted}")
 
 
 @pytest.fixture(scope="module")
 def options(researcher: Api) -> dict[str, Any]:
     body = researcher.ok(researcher.get("/v1/inference/options"))
     if not body["supported"]:
-        pytest.skip(f"bu kurulumda cikarim yok: {body['reason']}")
+        pytest.skip(f"no inference on this install: {body['reason']}")
     return body
 
 
@@ -173,7 +173,7 @@ def test_a_vllm_only_model_is_refused_by_transformers(
     researcher: Api, project: dict[str, Any], options: dict[str, Any]
 ) -> None:
     if options["engine"] == "vllm":
-        pytest.skip("bu kurulumun motoru vLLM")
+        pytest.skip("this install's engine is vLLM")
     refused = researcher.post(
         "/v1/inference/sessions",
         json={
@@ -287,7 +287,7 @@ def test_the_capacity_benchmark_measures_every_level(
         row = researcher.ok(researcher.get(f"/v1/inference/benchmarks/{created['id']}"))
         return row if row["status"] in {"completed", "failed"} else None
 
-    bench = wait_until(done, timeout=900, interval=3, what="kapasite olcumu")
+    bench = wait_until(done, timeout=900, interval=3, what="capacity measurement")
     assert bench["status"] == "completed", bench.get("error_message")
     levels = bench["results_json"]["levels"]
     assert [level["concurrency"] for level in levels] == [1, 2]
@@ -339,7 +339,7 @@ def test_an_evaluation_runs_against_the_session(
         row = researcher.ok(researcher.get(f"/v1/evaluation-runs/{run['id']}"))
         return row if row["status"] in {"completed", "failed"} else None
 
-    final = wait_until(done, timeout=1200, interval=3, what="oturuma karsi degerlendirme")
+    final = wait_until(done, timeout=1200, interval=3, what="evaluation against a session")
     assert final["status"] == "completed", final.get("error_message")
     results = final["results_json"]
     assert results["support"] >= 1
@@ -397,7 +397,7 @@ def test_rag_end_to_end_scores_reference_answers(
                 return row
         return None
 
-    index = wait_until(index_ready, timeout=1200, interval=3, what="indeks")
+    index = wait_until(index_ready, timeout=1200, interval=3, what="index")
     assert index["status"] == "ready", index.get("error_message")
     query_set = researcher.ok(
         researcher.post(
@@ -425,7 +425,7 @@ def test_rag_end_to_end_scores_reference_answers(
         row = researcher.ok(researcher.get(f"/v1/rag/evaluations/{created['id']}"))
         return row if row["status"] in {"completed", "failed"} else None
 
-    final = wait_until(done, timeout=1200, interval=3, what="RAG uctan uca")
+    final = wait_until(done, timeout=1200, interval=3, what="RAG end to end")
     assert final["status"] == "completed", final.get("error_message")
     answers = final["results_json"]["answers"]
     # The two queries with a reference are scored; the answer of the one without is stored.

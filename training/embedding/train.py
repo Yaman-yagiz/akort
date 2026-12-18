@@ -78,7 +78,7 @@ def build_dataset(rows: list[dict], loss_name: str):
     has_negative = all(row.get("negative") for row in rows)
     if loss_name == "triplet" and not has_negative:
         raise ValueError(
-            "triplet kaybi her satirda `negative` alani ister; veri setinde eksik satirlar var."
+            "triplet loss needs a `negative` field in every row; the dataset has rows without it."
         )
     columns = {
         "anchor": [row["anchor"] for row in rows],
@@ -129,7 +129,7 @@ def main() -> int:
         loss_name = config.get("loss", "multiple_negatives_ranking")
         train_rows = list(splits["train"])
         if not train_rows:
-            reporter.error("data_error", {"message": "Egitim bolumu bos."})
+            reporter.error("data_error", {"message": "The training split is empty."})
             return EXIT_ERROR
         train_dataset = build_dataset(train_rows, loss_name)
         # Validation loss DURING training. The retrieval measurement below

@@ -47,7 +47,7 @@ async def get_version(session: AsyncSession, version_id: uuid.UUID) -> ModelVers
         await session.execute(select(ModelVersion).where(ModelVersion.id == version_id))
     ).scalar_one_or_none()
     if version is None:
-        raise NotFoundError("Model versiyonu bulunamadi.")
+        raise NotFoundError("Model version not found.")
     return version
 
 
@@ -72,7 +72,7 @@ async def create_version(
         await session.execute(select(TrainingRun).where(TrainingRun.id == source_run_id))
     ).scalar_one_or_none()
     if run is None:
-        raise NotFoundError("Kaynak run bulunamadi.")
+        raise NotFoundError("Source run not found.")
 
     last_no = (
         await session.execute(
@@ -237,7 +237,10 @@ async def evaluate_promote_gate(session: AsyncSession, version: ModelVersion) ->
         return result
 
     missing = ", ".join(dossier_gate["missing_items"])
-    gap_reason = f"Uyum dosyasi eksik ({missing}); eksik kanitla terfi edilemez."
+    gap_reason = (
+        f"The compliance dossier is incomplete ({missing}); a version with missing evidence "
+        "cannot be promoted."
+    )
     if result.allowed:
         return result.model_copy(
             update={
@@ -251,7 +254,7 @@ async def evaluate_promote_gate(session: AsyncSession, version: ModelVersion) ->
     # one would push the person writing the override to decide with partial information.
     return result.model_copy(
         update={
-            "reason": f"{result.reason} Ayrica: {gap_reason}",
+            "reason": f"{result.reason} Also: {gap_reason}",
             "reason_parts": [
                 *result.reason_parts,
                 _reason("dossier_incomplete", missing_items=missing, variant="also"),
@@ -271,7 +274,7 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
     if version.is_mock:
         return PromoteGateResult(
             allowed=False,
-            reason=("Mock (DEMO) run'dan tureyen versiyonlar registry'ye promote edilemez."),
+            reason="Versions derived from a mock (DEMO) run cannot be promoted to the registry.",
             reason_parts=[_reason("mock_version")],
             requires_override=False,
         )
@@ -281,7 +284,7 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
     if suite is None:
         return PromoteGateResult(
             allowed=True,
-            reason="Projede gold set tanimli degil; kapi uygulanmadi.",
+            reason="The project has no gold set; the gate was not applied.",
             reason_parts=[_reason("no_gold_suite")],
         )
 
@@ -301,8 +304,8 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
         return PromoteGateResult(
             allowed=False,
             reason=(
-                "Bu versiyon gold set uzerinde degerlendirilmemis. "
-                "Once gold set degerlendirmesini calistirin."
+                "This version has not been evaluated on the gold set. "
+                "Run the gold set evaluation first."
             ),
             reason_parts=[_reason("not_evaluated_on_gold")],
             gold_suite_id=suite.id,
@@ -313,7 +316,7 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
     if incumbent is None:
         return PromoteGateResult(
             allowed=True,
-            reason="Mevcut promoted versiyon yok; ilk promote.",
+            reason="There is no promoted version yet; this is the first promotion.",
             reason_parts=[_reason("first_promote")],
             gold_suite_id=suite.id,
             candidate_metrics=dict(candidate_run.results_json or {}),
@@ -334,7 +337,7 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
     if incumbent_run is None:
         return PromoteGateResult(
             allowed=True,
-            reason="Mevcut versiyonun gold set sonucu yok; karsilastirma yapilamadi.",
+            reason="The current version has no gold set result; no comparison could be made.",
             reason_parts=[_reason("incumbent_not_evaluated")],
             gold_suite_id=suite.id,
             candidate_metrics=dict(candidate_run.results_json or {}),
@@ -349,10 +352,10 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
         return PromoteGateResult(
             allowed=False,
             reason=(
-                "Aday ve mevcut versiyon farkli hassasiyetle olculdu "
-                f"({mismatch['candidate']} / {mismatch['other'] or 'kayitsiz'}); "
-                "karsilastirma gecersiz. Mevcut versiyonu gold set uzerinde yeniden "
-                "degerlendirin."
+                "The candidate and the current version were measured at different precisions "
+                f"({mismatch['candidate']} / {mismatch['other'] or 'not recorded'}); "
+                "the comparison is invalid. Re-evaluate the current version on the gold "
+                "set."
             ),
             reason_parts=[
                 _reason(
@@ -399,7 +402,7 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
     if candidate_value is None or incumbent_value is None:
         return PromoteGateResult(
             allowed=True,
-            reason=f"'{primary_key}' metrigi karsilastirilamadi; kapi uygulanmadi.",
+            reason=f"The '{primary_key}' metric could not be compared; the gate was not applied.",
             reason_parts=[_reason("metric_not_comparable", metric=primary_key)],
             gold_suite_id=suite.id,
             candidate_metrics=candidate_metrics,
@@ -417,8 +420,8 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
         significance.get("below_detectable") or significance.get("intervals_overlap")
     )
     caveat = (
-        " Ancak fark olcum belirsizliginden kucuk: bu gold set'te "
-        "bu buyuklukte bir fark gurultuden ayrilamaz."
+        " However, the difference is smaller than the measurement uncertainty: on this "
+        "gold set a difference this size cannot be told apart from noise."
         if noise
         else ""
     )
@@ -427,7 +430,7 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
         return PromoteGateResult(
             allowed=True,
             reason=(
-                f"Gold set '{primary_key}' metriginde mevcut versiyondan iyi "
+                f"Better than the current version on the gold set '{primary_key}' metric "
                 f"({candidate_value} / {incumbent_value})." + caveat
             ),
             reason_parts=[
@@ -446,17 +449,17 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
     difference = abs(candidate_value - incumbent_value)
     if difference == 0:
         blocked_reason = (
-            f"Gold set '{primary_key}' metriginde fark YOK "
-            f"({candidate_value}). Daha iyi oldugu gosterilmedigi icin promote edilmedi."
+            f"NO difference on the gold set '{primary_key}' metric "
+            f"({candidate_value}). Not promoted, because it was not shown to be better."
         )
         blocked_part = _reason("no_difference", metric=primary_key, candidate=candidate_value)
     elif noise:
         blocked_reason = (
-            f"Gold set '{primary_key}' metriginde fark olcum belirsizliginin ALTINDA "
-            f"({candidate_value} / {incumbent_value}). Bu gold set'te "
-            f"({significance.get('sample_count') if isinstance(significance, dict) else '?'} "
-            "ornek) bu buyuklukte "
-            "bir fark gurultuden ayrilamaz; promote edilmedi."
+            f"The difference on the gold set '{primary_key}' metric is BELOW the "
+            f"measurement uncertainty ({candidate_value} / {incumbent_value}). On this gold "
+            f"set ({significance.get('sample_count') if isinstance(significance, dict) else '?'} "
+            "examples) a difference this size "
+            "cannot be told apart from noise; not promoted."
         )
         sample_count = significance.get("sample_count") if isinstance(significance, dict) else None
         blocked_part = _reason(
@@ -468,8 +471,8 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
         )
     else:
         blocked_reason = (
-            f"Gold set '{primary_key}' metriginde mevcut promoted versiyondan KOTU "
-            f"({candidate_value} / {incumbent_value}). Promote engellendi."
+            f"WORSE than the current promoted version on the gold set '{primary_key}' "
+            f"metric ({candidate_value} / {incumbent_value}). Promotion blocked."
         )
         blocked_part = _reason("worse", **values)
     return PromoteGateResult(
@@ -513,7 +516,7 @@ async def change_status(
     current = ModelVersionStatus(version.status)
     if target not in ALLOWED_STATUS_TRANSITIONS.get(current, frozenset()):
         raise ConflictError(
-            f"Gecersiz durum gecisi: {current} -> {target}",
+            f"Invalid status transition: {current} -> {target}",
             code="invalid_model_status_transition",
             detail={
                 "allowed": sorted(
@@ -532,7 +535,7 @@ async def change_status(
                 raise ConflictError(gate.reason, code="promote_blocked")
             if not override_reason:
                 raise ConflictError(
-                    gate.reason + " Devam etmek icin gerekce yazmalisiniz.",
+                    gate.reason + " You must write a justification to continue.",
                     code="promote_gate_override_required",
                     detail={"gate": gate.model_dump()},
                 )

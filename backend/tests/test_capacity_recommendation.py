@@ -34,7 +34,7 @@ def _recommend(profile_key: str, shape: ModelShape) -> dict:
         shape=shape,
         target_modules=TARGET_MODULES,
     )
-    assert config is not None, f"{profile_key}: konfigurasyon bulunamadi"
+    assert config is not None, f"{profile_key}: no configuration found"
     return config
 
 

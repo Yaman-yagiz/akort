@@ -16,19 +16,19 @@ type Entry = { what: string; effect: string; note?: string }
 const EN = en.hyper as Record<string, Entry>
 const TR = tr.hyper as Record<string, Entry>
 
-describe('hiperparametre sozlugu', () => {
-  it('bos degil', () => {
+describe('hyperparameter glossary', () => {
+  it('is not empty', () => {
     expect(HYPERPARAMETER_KEYS.length).toBeGreaterThan(40)
   })
 
-  it('her giriste iki dil de var', () => {
+  it('every entry has both languages', () => {
     for (const key of HYPERPARAMETER_KEYS) {
       expect(EN[key], key).toBeDefined()
       expect(TR[key], key).toBeDefined()
     }
   })
 
-  it('hicbir alan bos degil', () => {
+  it('no field is empty', () => {
     for (const key of HYPERPARAMETER_KEYS) {
       for (const [language, bundle] of [
         ['en', EN],
@@ -41,20 +41,20 @@ describe('hiperparametre sozlugu', () => {
     }
   })
 
-  it('not alani iki dilde de ya var ya yok', () => {
+  it('the note field is either present or absent in both languages', () => {
     // Showing a note in only one language means the information is lost when the language changes.
     for (const key of HYPERPARAMETER_KEYS) {
-      expect(Boolean(EN[key]!.note), `${key}: not tutarsiz`).toBe(Boolean(TR[key]!.note))
+      expect(Boolean(EN[key]!.note), `${key}: note inconsistent`).toBe(Boolean(TR[key]!.note))
     }
   })
 
-  it('iki dil birbirinin kopyasi degil', () => {
+  it('the two languages are not copies of each other', () => {
     for (const key of HYPERPARAMETER_KEYS) {
-      expect(EN[key]!.what, `${key}: ceviri yapilmamis`).not.toBe(TR[key]!.what)
+      expect(EN[key]!.what, `${key}: not translated`).not.toBe(TR[key]!.what)
     }
   })
 
-  it('Turkce metinler dogru yazimla (aksanli harflerle) yazilmis', () => {
+  it('Turkish texts are written with correct spelling (with accented letters)', () => {
     // The old file carried ASCII Turkish ("Ogrenme orani", "icin").
     const ascii = /\b(icin|degil|cok|ogrenme|agirlik|dogrulama|sinif|buyuk|kucuk|yuksek|dusuk)\b/i
     for (const key of HYPERPARAMETER_KEYS) {
@@ -65,15 +65,15 @@ describe('hiperparametre sozlugu', () => {
     }
   })
 
-  it('her aciklamanin formda bir etiketi var', () => {
+  it('every explanation has a label in the form', () => {
     // A description without a label is not linked to any field; it is orphaned.
     const labels = en.trainingForm.params as Record<string, string>
     for (const key of HYPERPARAMETER_KEYS) {
-      expect(labels[key], `${key}: trainingForm.params etiketi yok`).toBeDefined()
+      expect(labels[key], `${key}: no trainingForm.params label`).toBeDefined()
     }
   })
 
-  it('dil secimi dogru metni dondurur', () => {
+  it('the language choice returns the correct text', () => {
     const key = HYPERPARAMETER_KEYS[0]!
     expect(paramDoc(key, 'tr')?.what).toBe(TR[key]!.what)
     expect(paramDoc(key, 'tr-TR')?.what).toBe(TR[key]!.what)
@@ -85,11 +85,11 @@ describe('hiperparametre sozlugu', () => {
     expect(paramDoc('max_steps', 'en')?.note).toBeUndefined()
   })
 
-  it('bilinmeyen parametre null doner, patlamaz', () => {
+  it('an unknown parameter returns null without blowing up', () => {
     expect(paramDoc('uydurma_parametre', 'en')).toBeNull()
   })
 
-  it('en sik kullanilan parametreler kapsanmis', () => {
+  it('the most used parameters are covered', () => {
     // Common parameters used in 10+ templates must be explained.
     const shared = [
       'learning_rate',
@@ -110,11 +110,11 @@ describe('hiperparametre sozlugu', () => {
       'deterministic',
     ]
     for (const key of shared) {
-      expect(HYPERPARAMETER_KEYS, `${key} aciklanmamis`).toContain(key)
+      expect(HYPERPARAMETER_KEYS, `${key} not explained`).toContain(key)
     }
   })
 
-  it('quantization ve LoRA parametreleri kapsanmis', () => {
+  it('quantization and LoRA parameters are covered', () => {
     for (const key of [
       'quantization',
       'bnb_4bit_compute_dtype',
@@ -126,7 +126,7 @@ describe('hiperparametre sozlugu', () => {
       'target_modules_preset',
       'modules_to_save',
     ]) {
-      expect(HYPERPARAMETER_KEYS, `${key} aciklanmamis`).toContain(key)
+      expect(HYPERPARAMETER_KEYS, `${key} not explained`).toContain(key)
     }
   })
 })

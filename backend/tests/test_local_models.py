@@ -61,11 +61,11 @@ def test_per_layer_head_counts_use_the_largest(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
-        (lambda data: b"GGML" + data[4:], "GGUF degil"),
-        (lambda data: data[:4] + struct.pack("<I", 1) + data[8:], "surumu 1"),
-        (lambda data: data[:40], "kesik"),
+        (lambda data: b"GGML" + data[4:], "is not GGUF"),
+        (lambda data: data[:4] + struct.pack("<I", 1) + data[8:], "version 1"),
+        (lambda data: data[:40], "truncated"),
         # The first key's length is huge: memory cannot be inflated.
-        (lambda data: data[:24] + struct.pack("<Q", 2**40) + data[32:], "asiri uzun"),
+        (lambda data: data[:24] + struct.pack("<Q", 2**40) + data[32:], "Overly long"),
     ],
 )
 def test_a_broken_or_hostile_header_is_refused(tmp_path: Path, mutate: Any, message: str) -> None:

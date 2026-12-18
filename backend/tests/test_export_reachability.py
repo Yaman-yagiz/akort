@@ -45,11 +45,11 @@ def _offline_targets_for(spec) -> list[ExportTarget]:
 @pytest.mark.parametrize("spec", list(all_templates()), ids=lambda s: s.key)
 def test_every_template_has_an_offline_packaged_output(spec) -> None:
     if spec.key == "evaluation-only":
-        pytest.skip("Degerlendirme sablonu model uretmez.")
+        pytest.skip("The evaluation template does not produce a model.")
     usable = _offline_targets_for(spec)
     assert usable, (
-        f"{spec.key}: aga cikmadan paketli cikti alinamiyor. "
-        "Kullanicinin tek secenegi Hub'a yayin olmamali."
+        f"{spec.key}: no packaged output without going online. "
+        "Publishing to the Hub must not be the user's only option."
     )
 
 
@@ -59,13 +59,13 @@ def test_the_bundle_target_works_for_everything() -> None:
     assert target not in ADAPTER_DEPENDENT_TARGETS
     assert target not in CAUSAL_LM_TARGETS
     assert target not in NETWORK_TARGETS
-    assert queue_for_target(target) == "cpu", "Paketleme GPU istemez"
+    assert queue_for_target(target) == "cpu", "Packaging needs no GPU"
 
 
 def test_every_target_has_an_image() -> None:
     """A target without an image would be queued and fail at the container stage."""
     missing = [str(t) for t in ExportTarget if t not in EXPORT_IMAGES]
-    assert not missing, f"imaji tanimlanmamis hedef: {missing}"
+    assert not missing, f"target without a defined image: {missing}"
 
 
 def test_every_target_has_a_handler_in_the_container() -> None:
@@ -84,9 +84,9 @@ def test_every_target_has_a_handler_in_the_container() -> None:
                 ast.literal_eval(key): ast.literal_eval(value)
                 for key, value in zip(node.value.keys, node.value.values, strict=False)
             }
-    assert handlers, "HANDLERS bulunamadi"
+    assert handlers, "HANDLERS not found"
     missing = [str(t) for t in ExportTarget if str(t) not in handlers]
-    assert not missing, f"konteynerde isleyicisi olmayan hedef: {missing}"
+    assert not missing, f"target without a handler in the container: {missing}"
 
 
 async def test_every_target_is_listed_for_the_user() -> None:
@@ -101,7 +101,7 @@ async def test_every_target_is_listed_for_the_user() -> None:
 
     listed = {row["target"] for row in await list_targets(None)}
     missing = [str(t) for t in ExportTarget if str(t) not in listed]
-    assert not missing, f"kullaniciya sunulmayan hedef: {missing}"
+    assert not missing, f"target not offered to the user: {missing}"
 
 
 def test_the_bundle_refuses_an_empty_checkpoint_loudly() -> None:
@@ -133,7 +133,7 @@ def test_training_state_files_are_left_out_of_the_bundle() -> None:
 
 # Targets that CANNOT RUN on the `local-process` (Apple Silicon host) path, and why.
 HOST_UNSUPPORTED = {
-    ExportTarget.VLLM_READY: "vLLM yuklenebilirlik dogrulamasi CUDA ister.",
+    ExportTarget.VLLM_READY: "The vLLM loadability check needs CUDA.",
 }
 
 
@@ -155,9 +155,9 @@ def test_every_target_is_mapped_or_refused_by_name_on_the_host() -> None:
             continue
         if f"export-{target}" not in TEMPLATE_DIRECTORIES:
             missing.append(str(target))
-    assert not missing, f"local-process eslemesi olmayan hedef: {missing}"
+    assert not missing, f"target without a local-process mapping: {missing}"
 
 
 def test_host_exclusions_carry_a_reason() -> None:
     for target, reason in HOST_UNSUPPORTED.items():
-        assert len(reason) > 20, f"{target} icin gerekce yetersiz"
+        assert len(reason) > 20, f"reason for {target} is too thin"

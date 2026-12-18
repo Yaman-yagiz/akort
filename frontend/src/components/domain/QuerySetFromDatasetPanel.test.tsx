@@ -47,10 +47,10 @@ async function fill() {
   )
 }
 
-describe('Sorgu kumesi veri setinden', () => {
+describe('Query set from a dataset', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('varsayilan olarak test bolumunden, kaynak metin kolonuyla kurar ve dokumu gosterir', async () => {
+  it('by default builds from the test split with the source text column and shows the breakdown', async () => {
     const { calls } = stubApi(
       routes({ query_set: { id: 'qs-1', query_count: 1392 }, stats: STATS }),
     )
@@ -78,7 +78,7 @@ describe('Sorgu kumesi veri setinden', () => {
     expect(await screen.findByText(/1,392 rows read/)).toBeInTheDocument()
   })
 
-  it('bolum, kolonlar ve sinir elle verilir; bos referans kolonu gonderilmez', async () => {
+  it('split, columns and limit are given by hand; an empty reference column is not sent', async () => {
     useToastStore.setState({ toasts: [] })
     const { calls } = stubApi(
       routes({ query_set: { id: 'qs-2', query_count: 500 }, stats: { ...STATS, used: 500 } }),
@@ -123,7 +123,7 @@ describe('Sorgu kumesi veri setinden', () => {
     expect(field(t('rag.querySetName'))).toHaveValue('')
   })
 
-  it('eslesme yoksa sunucunun nedenini ve dokumunu gosterir', async () => {
+  it("when nothing matches shows the server's reason and the breakdown", async () => {
     stubApi(
       routes(
         () =>

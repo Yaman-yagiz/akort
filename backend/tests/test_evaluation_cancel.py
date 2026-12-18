@@ -60,9 +60,9 @@ async def test_a_running_run_records_the_request_for_the_runner(
         f"/api/v1/evaluation-runs/{run_id}/cancel", headers=researcher_headers
     )
     assert response.status_code == 200, response.text
-    assert "durduruluyor" in response.json()["message"]
+    assert "being stopped" in response.json()["message"]
     run = await _status(run_id)
-    assert run.status == "running", "calisan kosuyu yurutucu kapatir"
+    assert run.status == "running", "the runner closes the running run"
     assert run.cancel_requested_at is not None
 
 
@@ -99,7 +99,7 @@ class _Provider:
         self.cleaned = True
 
     async def stream_logs(self, _container_id: str) -> Any:
-        if False:  # pragma: no cover - log uretmeyen konteyner
+        if False:  # pragma: no cover - a container that produces no logs
             yield ""
 
 
@@ -142,7 +142,7 @@ async def test_the_runner_stops_the_container_and_drops_partial_predictions(
     assert run.status == "cancelled" and run.finished_at is not None
     assert not await storage.object_exists(
         settings.s3_bucket_artifacts, evaluation.predictions_key(run_id)
-    ), "yarim tahminler puanlanmaz, depoda birakilmaz"
+    ), "partial predictions are neither scored nor left in storage"
 
 
 async def test_an_interrupted_run_that_was_cancelled_stays_cancelled(
@@ -159,5 +159,5 @@ async def test_an_interrupted_run_that_was_cancelled_stays_cancelled(
     async with session_scope() as session:
         (await session.get(EvaluationRun, run_id)).cancel_requested_at = utcnow()
 
-    await supervision._close_evaluation(str(run_id), "Worker durdu.")
+    await supervision._close_evaluation(str(run_id), "Worker stopped.")
     assert (await _status(run_id)).status == "cancelled"

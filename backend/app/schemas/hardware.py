@@ -44,7 +44,7 @@ class HardwareProfileOut(BaseModel):
 class CustomHardwareIn(BaseModel):
     """Hardware defined by hand by the user, or measured."""
 
-    name: str = Field(default="Ozel donanim", max_length=120)
+    name: str = Field(default="Custom hardware", max_length=120)
     backend: Literal["cuda", "mps", "rocm", "cpu"] = "cuda"
     accelerator_memory_mb: int = Field(ge=512, le=2_000_000)
     system_ram_mb: int = Field(default=16384, ge=512, le=4_000_000)
@@ -218,12 +218,12 @@ class MakeOrBuyRequest(BaseModel):
     # The measured speed depends on the model (0.5B and 32B differ 20x in speed):
     # if given, only runs of this base model are counted.
     base_model_id: uuid.UUID | None = None
-    tokens_per_month: float = Field(gt=0, description="Aylik planlanan egitim hacmi")
-    hardware_price: float = Field(ge=0, description="Donanimin pesin bedeli")
+    tokens_per_month: float = Field(gt=0, description="Planned monthly training volume")
+    hardware_price: float = Field(ge=0, description="Upfront price of the hardware")
     amortization_months: int = Field(default=36, ge=1, le=120)
     electricity_price_per_kwh: float = Field(ge=0)
     power_watts: float | None = Field(
-        default=None, description="Bos birakilirsa donanim profilinden alinir"
+        default=None, description="Taken from the hardware profile when left empty"
     )
     hardware_profile: str | None = None
     currency: str = Field(default="USD", max_length=8)

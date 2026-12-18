@@ -78,14 +78,14 @@ function mount(route = '/app/evaluations') {
   return api
 }
 
-describe('Degerlendirmeler listesi', () => {
+describe('Evaluation list', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
   })
   afterEach(() => useUiStore.setState({ activeProjectId: null }))
 
-  it('durumlar cevrili; neyin degerlendirildigi ve baslik metrigi gorunur', async () => {
+  it('states are translated; what was evaluated and the headline metric are visible', async () => {
     mount()
     const table = await screen.findByRole('table')
     await waitFor(() =>
@@ -98,7 +98,7 @@ describe('Degerlendirmeler listesi', () => {
     expect(within(table).getByText(/ckpt-100/)).toBeInTheDocument()
   })
 
-  it('baslikta "Degerlendirme baslat" birincil eylem ve diyalogu acar', async () => {
+  it('"Start evaluation" in the header is the primary action and opens the dialog', async () => {
     mount()
     const start = await screen.findByRole('button', { name: t('evaluations.run') })
     expect(start.className).toContain('bg-signal')
@@ -107,7 +107,7 @@ describe('Degerlendirmeler listesi', () => {
     expect(within(dialog).getByText(t('flows.evaluate.version'))).toBeInTheDocument()
   })
 
-  it('uretken sette yargic ve gelismis ayarlar pencereden verilir', async () => {
+  it('for a generative suite the judge and advanced settings are given in the dialog', async () => {
     // The judge and the advanced metric_config used to be only in the API.
     const { calls } = stubApi({
       '/v1/evaluation-suites': [makeSuite()],
@@ -169,7 +169,7 @@ describe('Degerlendirmeler listesi', () => {
     })
   })
 
-  it('?newSuite=1 set olusturma diyalogunu acar', async () => {
+  it('?newSuite=1 opens the create suite dialog', async () => {
     mount('/app/evaluations?newSuite=1')
     expect(
       await screen.findByRole('dialog', { name: t('evaluations.createSuite') }),
@@ -177,7 +177,7 @@ describe('Degerlendirmeler listesi', () => {
   })
 })
 
-describe('Degerlendirme setleri: gold ve silme', () => {
+describe('Evaluation suites: gold and delete', () => {
   const GOLD = makeSuite({ run_count: 2 })
   const COPY = makeSuite({
     id: 'suite-copy',
@@ -207,7 +207,7 @@ describe('Degerlendirme setleri: gold ve silme', () => {
   beforeEach(() => useUiStore.setState({ activeProjectId: PROJECT_ID }))
   afterEach(() => useUiStore.setState({ activeProjectId: null }))
 
-  it('arastirmaci gold isaretini degistirir ama seti silemez', async () => {
+  it('a researcher changes the gold flag but cannot delete the suite', async () => {
     signInAsResearcher()
     const { calls } = mountSuites({ 'POST /v1/evaluation-suites/suite-copy/gold': COPY })
     await screen.findByText('SOC gold (yinelenen 2)')
@@ -221,7 +221,7 @@ describe('Degerlendirme setleri: gold ve silme', () => {
     })
   })
 
-  it('yonetici seti adla onaylayarak siler; gold set korunur', async () => {
+  it('an admin deletes the suite by confirming its name; the gold suite is protected', async () => {
     useAuthStore.setState({
       user: {
         id: 'admin-1',
@@ -263,7 +263,7 @@ describe('Degerlendirme setleri: gold ve silme', () => {
   })
 })
 
-describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
+describe('Evaluation suite creation and list actions', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -317,7 +317,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     })
   }
 
-  it('siniflandirma seti: vazgec ve kapat diyalogu kapatir; ayarlar ve gold isareti gonderilir', async () => {
+  it('classification suite: cancel and close close the dialog; settings and the gold flag are sent', async () => {
     let refuse = true
     const { calls } = suiteRoutes(() =>
       refuse
@@ -406,7 +406,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     ).toHaveValue(null)
   })
 
-  it('yargicli uretken set: rubrik eklenir, silinir, olcek denetlenir', async () => {
+  it('generative suite with a judge: a rubric is added and removed, the scale is checked', async () => {
     const { calls } = suiteRoutes(() => makeSuite({ id: 'suite-new' }))
     mountPage()
     const dialog = await openCreate()
@@ -498,7 +498,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     })
   })
 
-  it('bos listeden degerlendirme baslatilir; diyalog vazgecle kapanir', async () => {
+  it('an evaluation is started from the empty list; the dialog closes with cancel', async () => {
     stubApi({
       '/v1/evaluation-suites': [makeSuite()],
       '/v1/evaluation-runs': page([]),
@@ -517,7 +517,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('satira tiklamak degerlendirme detayini acar', async () => {
+  it('clicking a row opens the evaluation detail', async () => {
     stubApi({
       '/v1/evaluation-suites': [makeSuite()],
       '/v1/evaluation-runs': page(RUNS),
@@ -530,7 +530,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     expect(await screen.findByText('degerlendirme detayi')).toBeInTheDocument()
   })
 
-  it('gold isareti ve silme reddedilirse sunucunun nedeni bildirilir; vazgec silmez', async () => {
+  it("if the gold flag or deletion is rejected the server's reason is reported; cancel does not delete", async () => {
     useAuthStore.setState({
       user: {
         id: 'admin-1',

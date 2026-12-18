@@ -9,7 +9,7 @@ import { BaseModelGgufDialog } from './BaseModelGgufDialog'
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Projenin Select'i bir dugme + liste kutusudur: ac, secenegi tikla. */
+/** The project's Select is a button + listbox: open it, click the option. */
 async function choose(label: string, option: RegExp, index = 0) {
   const triggers = screen.getAllByRole('button', { name: new RegExp(escape(label)) })
   await userEvent.click(triggers[index])
@@ -35,7 +35,7 @@ const MODELS = {
     },
     {
       id: 'local-gguf',
-      display_name: 'Zaten GGUF',
+      display_name: 'Already GGUF',
       hf_id: null,
       param_count: 1_000_000_000,
       license: null,
@@ -62,10 +62,10 @@ function routes() {
   })
 }
 
-describe('Taban modelden GGUF penceresi', () => {
+describe('GGUF from base model dialog', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('yalnizca HF agirlikli modelleri listeler ve proje yoksa uyarir', async () => {
+  it('lists only models with HF weights and warns when there is no project', async () => {
     routes()
     renderWithProviders(
       <BaseModelGgufDialog open onClose={() => {}} projectId={null} onCreated={() => {}} />,
@@ -74,10 +74,10 @@ describe('Taban modelden GGUF penceresi', () => {
     await waitFor(async () =>
       expect((await optionsOf(t('exports.baseGguf.model'))).join(' ')).toMatch(/Bilge-9B-base/),
     )
-    expect((await optionsOf(t('exports.baseGguf.model'))).join(' ')).not.toMatch(/Zaten GGUF/)
+    expect((await optionsOf(t('exports.baseGguf.model'))).join(' ')).not.toMatch(/Already GGUF/)
   })
 
-  it('IQ2 turleri imatrix acilmadan baslatilamaz; acilinca dogru istek gider', async () => {
+  it('IQ2 types cannot start without imatrix; once enabled the correct request is sent', async () => {
     const { calls } = routes()
     const created = vi.fn()
     renderWithProviders(
@@ -89,7 +89,7 @@ describe('Taban modelden GGUF penceresi', () => {
     await choose(t('exports.baseGguf.model'), /Bilge-9B-base/)
     await userEvent.click(screen.getByRole('button', { name: t('exports.baseGguf.presets.full') }))
 
-    // Tam serideki IQ2_S imatrix ister (IQ2_M istemez; llama-quantize ile ayni liste).
+    // IQ2_S in the full series needs an imatrix (IQ2_M does not; same list as llama-quantize).
     expect(
       screen.getByText(t('exports.baseGguf.needsImatrix', { types: 'IQ2_S' })),
     ).toBeInTheDocument()

@@ -98,7 +98,7 @@ async function sendFile(
   let offset = status.files[index]!.received_bytes
   let failures = 0
   while (offset < size) {
-    if (signal?.aborted) throw new DOMException('Yukleme iptal edildi', 'AbortError')
+    if (signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError')
     const chunk = item.file.slice(offset, Math.min(offset + status.chunk_bytes, size))
     try {
       const result = await api.putBytes<{ index: number; received_bytes: number }>(
@@ -150,7 +150,7 @@ export async function uploadLocalModel(
   options.onProgress?.({ sentBytes, totalBytes })
   for (const [index, file] of status.files.entries()) {
     const item = selection.items.find((candidate) => candidate.path === file.path)
-    if (!item) throw new Error(`Dosya secimde yok: ${file.path}`)
+    if (!item) throw new Error(`File not in the selection: ${file.path}`)
     await sendFile(
       status,
       index,

@@ -61,7 +61,7 @@ describe('ApprovalsPage', () => {
   })
   afterEach(() => useUiStore.setState({ activeProjectId: null }))
 
-  it('proje secilmeden istek atilmaz, once proje secilmesi istenir', async () => {
+  it('no request is sent before a project is chosen; it asks to choose a project first', async () => {
     useUiStore.setState({ activeProjectId: null })
     const { calls } = stubApi({})
     renderWithProviders(<ApprovalsPage />)
@@ -70,7 +70,7 @@ describe('ApprovalsPage', () => {
     expect(calls).toHaveLength(0)
   })
 
-  it('bekleyen istekler karar dugmeleri ve versiyon baglantisiyla listelenir', async () => {
+  it('pending requests are listed with decision buttons and a version link', async () => {
     const { calls } = stubApi({
       'GET /v1/projects/p1': projectDetail(true),
       'GET /v1/approval-requests': [request()],
@@ -88,7 +88,7 @@ describe('ApprovalsPage', () => {
     expect(approvalQueries(calls)[0]?.get('project_id')).toBe('p1')
   })
 
-  it('bekleyen yoksa kural kapaliyken bunu soyler', async () => {
+  it('with nothing pending it says so while the rule is off', async () => {
     stubApi({
       'GET /v1/projects/p1': projectDetail(false),
       'GET /v1/approval-requests': [],
@@ -98,7 +98,7 @@ describe('ApprovalsPage', () => {
     expect(await screen.findByText(t('enterprise.approvals.ruleOff'))).toBeInTheDocument()
   })
 
-  it('gecmis sekmesi butun istekleri durum, karar veren ve notla gosterir', async () => {
+  it('the history tab shows all requests with state, decider and note', async () => {
     const { calls } = stubApi({
       'GET /v1/projects/p1': projectDetail(true),
       'GET /v1/approval-requests': (call: RecordedCall) =>
@@ -143,7 +143,7 @@ describe('ApprovalsPage', () => {
     await waitFor(() => expect(approvalQueries(calls).at(-1)?.get('status')).toBeNull())
   })
 
-  it('liste yuklenemezse sunucunun nedeni ve tekrar dene gorunur', async () => {
+  it("if the list fails to load the server's reason and a retry appear", async () => {
     let attempts = 0
     const { calls } = stubApi({
       'GET /v1/projects/p1': projectDetail(true),
@@ -161,7 +161,7 @@ describe('ApprovalsPage', () => {
     expect(approvalQueries(calls)).toHaveLength(2)
   })
 
-  it('yetki reddinde tekrar dene sunulmaz', async () => {
+  it('no retry is offered on a permission rejection', async () => {
     stubApi({
       'GET /v1/projects/p1': projectDetail(true),
       'GET /v1/approval-requests': apiError(403, 'forbidden_for_test', 'yasak'),

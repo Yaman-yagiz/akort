@@ -48,7 +48,7 @@ function secretInput(dialog: HTMLElement): HTMLInputElement {
   return dialog.querySelector('input[autocomplete="new-password"]') as HTMLInputElement
 }
 
-describe('Webhook imza sirri uretimi', () => {
+describe('Webhook signing secret generation', () => {
   beforeEach(() => {
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
@@ -58,7 +58,7 @@ describe('Webhook imza sirri uretimi', () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
   })
 
-  it('panoya kopyalaninca gizli kalir ve "kopyalandi" denir', async () => {
+  it('stays hidden once copied to the clipboard and says "copied"', async () => {
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     mount()
@@ -72,7 +72,7 @@ describe('Webhook imza sirri uretimi', () => {
     )
   })
 
-  it('HTTP uzerinden kopyalanamazsa sir alanda gosterilir; "kopyalandi" denmez', async () => {
+  it('if it cannot be copied over HTTP the secret is shown in the field; does not say "copied"', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
     Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
     mount()
@@ -154,14 +154,14 @@ function mountWith(hooks: WebhookInfo[], routes: Record<string, unknown> = {}) {
 
 const lastToast = () => useToastStore.getState().toasts.at(-1)
 
-describe('WebhooksPanel: yonetim akislari', () => {
+describe('WebhooksPanel: management flows', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
   })
 
-  it('yonetici webhook olusturur: istek govdesi dogru, bildirim cikar, liste tazelenir, form sifirlanir', async () => {
+  it('an admin creates a webhook: correct request body, a notification appears, the list refreshes, the form resets', async () => {
     const hooks: WebhookInfo[] = []
     const { calls } = mountWith(hooks, {
       'POST /v1/webhooks': (call: RecordedCall) => {
@@ -223,7 +223,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('olusturma reddedilirse neden pencerede gorunur ve girilenler korunur', async () => {
+  it('if creation is rejected the reason shows in the dialog and the input is kept', async () => {
     mountWith([], {
       'POST /v1/webhooks': apiError(422, 'webhook_target_blocked_for_test', 'Hedef adres engelli.'),
     })
@@ -249,7 +249,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     expect(lastToast()).toBeUndefined()
   })
 
-  it('satirlar kapsam ve son teslimat durumunu gosterir', async () => {
+  it('rows show the scope and last delivery status', async () => {
     mountWith([
       hook(),
       hook({
@@ -270,7 +270,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     expect(within(orphan).getByText('abcdef12')).toBeInTheDocument()
   })
 
-  it('aktif anahtari PATCH gonderir; ret bildirimle gosterilir', async () => {
+  it('the active switch sends a PATCH; a rejection is shown with a notification', async () => {
     let refuse = false
     const { calls } = mountWith([hook()], {
       'PATCH /v1/webhooks/wh-1': () =>
@@ -294,7 +294,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     )
   })
 
-  it('test bildirimi kuyruga alinir ve teslimat gecmisi acilir; basarisiz teslimat yeniden gonderilir', async () => {
+  it('a test notification is queued and the delivery history opens; a failed delivery is resent', async () => {
     let redeliverFails = false
     const { calls } = mountWith([hook()], {
       'POST /v1/webhooks/wh-1/test': DELIVERIES[1],
@@ -351,7 +351,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('test bildirimi reddedilirse bildirim cikar, gecmis acilmaz; pasif webhook test edilemez', async () => {
+  it('if the test notification is rejected a notification appears and the history does not open; an inactive webhook cannot be tested', async () => {
     mountWith([hook(), hook({ id: 'wh-2', name: 'Kapali', is_active: false })], {
       'POST /v1/webhooks/wh-1/test': apiError(429, 'rate_limited_for_test', 'Cok sik deneme.'),
     })
@@ -369,7 +369,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     ).toBeDisabled()
   })
 
-  it('gecmis dugmesi teslimati olmayan webhook icin bos durumu gosterir', async () => {
+  it('the history button shows the empty state for a webhook without deliveries', async () => {
     mountWith([hook()], { 'GET /v1/webhooks/wh-1/deliveries': [] })
     await userEvent.click(
       await screen.findByRole('button', { name: t('enterprise.webhooks.history') }),
@@ -380,7 +380,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     ).toBeInTheDocument()
   })
 
-  it('silme penceresinden vazgecilince webhook silinmez', async () => {
+  it('cancelling the delete dialog does not delete the webhook', async () => {
     const { calls } = mountWith([hook()])
     await userEvent.click(
       await screen.findByRole('button', { name: t('enterprise.webhooks.delete') }),
@@ -391,7 +391,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     expect(calls.some((call) => call.path.endsWith('/delete'))).toBe(false)
   })
 
-  it('silme: ad yazilmadan onaylanmaz, silinince bildirim cikar; ret pencereyi acik birakir', async () => {
+  it('delete: not confirmed until the name is typed, a notification after deletion; a rejection leaves the dialog open', async () => {
     const hooks = [hook()]
     let refuse = true
     const { calls } = mountWith(hooks, {

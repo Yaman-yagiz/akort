@@ -173,9 +173,7 @@ async def _enrich(session: DbSession, jobs: list[ExportJob]) -> list[ExportListI
     return items
 
 
-@router.get(
-    "/targets", summary="Desteklenen export hedefleri", dependencies=[Allow("authenticated")]
-)
+@router.get("/targets", summary="Supported export targets", dependencies=[Allow("authenticated")])
 async def list_targets(_user: CurrentUser) -> list[dict[str, object]]:
     """Also return whether each target can run on this install.
 
@@ -194,17 +192,17 @@ def _target_catalog() -> list[dict[str, object]]:
     return [
         {
             "target": str(ExportTarget.ADAPTER_ONLY),
-            "name": "Yalnizca adapter",
-            "description": "LoRA agirliklari + adapter_config.json + README.",
+            "name": "Adapter only",
+            "description": "LoRA weights + adapter_config.json + README.",
             "requires_gpu": False,
             "options": {},
         },
         {
             "target": str(ExportTarget.MERGED_SAFETENSORS),
-            "name": "Birlestirilmis safetensors",
+            "name": "Merged safetensors",
             "description": (
-                "merge_and_unload() ile birlestirilmis model; tokenizer, "
-                "config.json ve generation_config.json eksiksiz."
+                "Model merged with merge_and_unload(); tokenizer, "
+                "config.json and generation_config.json included in full."
             ),
             "requires_gpu": True,
             "options": {"dtype": ["bfloat16", "float16"]},
@@ -212,7 +210,9 @@ def _target_catalog() -> list[dict[str, object]]:
         {
             "target": str(ExportTarget.GGUF),
             "name": "GGUF (llama.cpp)",
-            "description": "convert_hf_to_gguf.py + quantize. Her quantization ayri artifact.",
+            "description": (
+                "convert_hf_to_gguf.py + quantize. Each quantization is a separate artifact."
+            ),
             "requires_gpu": False,
             "options": {
                 "quantizations": service.GGUF_QUANTIZATIONS,
@@ -224,35 +224,35 @@ def _target_catalog() -> list[dict[str, object]]:
         },
         {
             "target": str(ExportTarget.VLLM_READY),
-            "name": "vLLM'e hazir",
-            "description": "Birlestirilmis HF formati + vLLM ile yuklenebilirlik dogrulamasi.",
+            "name": "vLLM-ready",
+            "description": "Merged HF format + a check that vLLM can load it.",
             "requires_gpu": True,
             "options": {"max_model_len": "int"},
         },
         {
             "target": str(ExportTarget.OLLAMA_MODELFILE),
             "name": "Ollama Modelfile",
-            "description": "GGUF ile birlikte uretilen Modelfile (gguf hedefine bagli).",
+            "description": "Modelfile produced together with GGUF (depends on the gguf target).",
             "requires_gpu": False,
             "options": {"quantizations": service.GGUF_QUANTIZATIONS},
         },
         {
             "target": str(ExportTarget.BUNDLE_ZIP),
-            "name": "Paketli arsiv (zip)",
+            "name": "Bundled archive (zip)",
             "description": (
-                "Agirliklar, model card, metrikler ve sha256 listesi tek bir "
-                "zip icinde. Adapter, causal LM veya GPU gerektirmez: HER "
-                "sablonun ciktisi icin calisir."
+                "Weights, model card, metrics and a sha256 list in a single "
+                "zip. Needs no adapter, causal LM or GPU: works for the "
+                "output of EVERY template."
             ),
             "requires_gpu": False,
             "options": {},
         },
         {
             "target": str(ExportTarget.HF_HUB),
-            "name": "Hugging Face Hub'a yayinla",
+            "name": "Publish to Hugging Face Hub",
             "description": (
-                "Agirliklari ve model card'i Hugging Face Hub'a yukler. "
-                "Ag disina cikan tek hedef; varsayilan depo OZELdir."
+                "Uploads the weights and the model card to Hugging Face Hub. "
+                "The only target that leaves the network; the repository is PRIVATE by default."
             ),
             "requires_gpu": False,
             "options": {
@@ -267,7 +267,7 @@ def _target_catalog() -> list[dict[str, object]]:
 
 @router.get(
     "/publish-readiness/{version_id}",
-    summary="Bu versiyon Hugging Face Hub'a yayinlanabilir mi?",
+    summary="Can this version be published to Hugging Face Hub?",
     dependencies=[Allow("project:read")],
 )
 async def publish_readiness(
@@ -284,7 +284,7 @@ async def publish_readiness(
         await session.execute(select(ModelVersion).where(ModelVersion.id == version_id))
     ).scalar_one_or_none()
     if version is None:
-        raise NotFoundError("Model versiyonu bulunamadi.")
+        raise NotFoundError("Model version not found.")
     # The license, compliance file gaps and export history are the project's
     # information (BUG-evalexp-6: there was no access check).
     await get_project_for_user(session, await project_id_for_version(session, version), user)
@@ -296,7 +296,7 @@ async def publish_readiness(
     "",
     response_model=ExportJobOut,
     status_code=201,
-    summary="Export baslat",
+    summary="Start an export",
     dependencies=[Allow("export:run")],
 )
 async def create_export(
@@ -394,7 +394,7 @@ async def _create_base_model_export(
 @router.get(
     "",
     response_model=Page[ExportListItem],
-    summary="Export listesi",
+    summary="List exports",
     dependencies=[Allow("project:read")],
 )
 async def list_exports(
@@ -427,7 +427,7 @@ async def list_exports(
 @router.get(
     "/{export_id}",
     response_model=ExportJobDetail,
-    summary="Export detayi",
+    summary="Export detail",
     dependencies=[Allow("project:read")],
 )
 async def get_export(
@@ -459,7 +459,7 @@ async def get_export(
 
 @router.get(
     "/{export_id}/hub-card-draft",
-    summary="Tamamlanan GGUF serisi icin model karti taslagi (yayin penceresi)",
+    summary="Model card draft for a finished GGUF series (publish dialog)",
     dependencies=[Allow("project:read")],
 )
 async def hub_card_draft(
@@ -479,7 +479,7 @@ async def hub_card_draft(
 
 @router.get(
     "/{export_id}/download-url",
-    summary="Export ciktisi icin sureli indirme URL'i + indirme komutu",
+    summary="Time-limited download URL and download command for an export output",
     dependencies=[Allow("project:read")],
 )
 async def export_download_url(
@@ -507,10 +507,10 @@ async def export_download_url(
         )
     ).scalar_one_or_none()
     if artifact is None:
-        raise NotFoundError("Dosya bu export'a ait degil.", code="file_not_in_export")
+        raise NotFoundError("The file does not belong to this export.", code="file_not_in_export")
     head = await storage.head_object(artifact.bucket, path)
     if head is None:
-        raise NotFoundError("Dosya bulunamadi.")
+        raise NotFoundError("File not found.")
     size = int(head.get("ContentLength", 0))
     filename = path.rsplit("/", 1)[-1]
     url = await storage.presigned_get_url(artifact.bucket, path, filename=filename)
@@ -540,7 +540,7 @@ async def export_download_url(
 @router.post(
     "/{export_id}/cancel",
     response_model=MessageResponse,
-    summary="Export iptal et",
+    summary="Cancel an export",
     dependencies=[Allow("export:run", archived_ok=True)],
 )
 async def cancel_export(
@@ -553,12 +553,12 @@ async def cancel_export(
         str(ExportStatus.FAILED),
         str(ExportStatus.CANCELLED),
     }:
-        raise ConflictError("Export zaten sonlanmis.", code="export_terminal")
+        raise ConflictError("The export has already finished.", code="export_terminal")
     job.cancel_requested_at = utcnow()
     running = job.status != str(ExportStatus.QUEUED)
     if not running:
         job.status = str(ExportStatus.CANCELLED)
-        job.stage = "iptal edildi"
+        job.stage = "cancelled"
         job.finished_at = utcnow()
     await session.flush()
     await record_audit(
@@ -575,9 +575,10 @@ async def cancel_export(
     )
     return MessageResponse(
         message=(
-            "Iptal istegi alindi; calisan konteyner durduruluyor ve yarim ciktilar silinecek."
+            "Cancel request received; the running container is being stopped and "
+            "partial outputs will be deleted."
             if running
-            else "Kuyruktaki export iptal edildi."
+            else "The queued export was cancelled."
         )
     )
 
@@ -597,7 +598,7 @@ def export_confirmation_name(job: ExportJob) -> str:
 @router.post(
     "/{export_id}/delete",
     response_model=ExportDeletion,
-    summary="Export'u ve ciktilarini kalici olarak sil (ad dogrulamasi gerekir)",
+    summary="Permanently delete an export and its outputs (requires name confirmation)",
     dependencies=[Allow("export:delete", archived_ok=True)],
 )
 async def delete_export(
@@ -620,7 +621,7 @@ async def delete_export(
     expected = export_confirmation_name(job)
     if payload.confirm_name != expected:
         raise ValidationError(
-            f"Onay icin '{expected}' yazmalisiniz.",
+            f"To confirm, you must type '{expected}'.",
             code="confirmation_mismatch",
             detail={"expected": expected},
         )
@@ -629,11 +630,14 @@ async def delete_export(
         str(ExportStatus.PREPARING),
         str(ExportStatus.RUNNING),
     }:
-        raise ConflictError("Calisan bir export silinemez; once iptal edin.", code="export_running")
+        raise ConflictError(
+            "A running export cannot be deleted; cancel it first.", code="export_running"
+        )
     if job.target == str(ExportTarget.HF_HUB) and job.status == str(ExportStatus.COMPLETED):
         raise ConflictError(
-            "Hugging Face Hub'a yapilmis bir yayinin kaydi silinemez: agirliklar disari "
-            "cikti ve bu kayit onun tek izidir. Depoyu Hub uzerinden silebilirsiniz.",
+            "The record of a publish to Hugging Face Hub cannot be deleted: the weights left "
+            "the network and this record is their only trace. You can delete the "
+            "repository on the Hub.",
             code="publication_record_protected",
         )
     await service.assert_export_not_in_use(session, job)
@@ -662,8 +666,8 @@ async def delete_export(
     )
     return ExportDeletion(
         message=(
-            "Export ve ciktilari silindi. Nesne deposu diski gecikmeli bosaltabilir; "
-            "bos alan hemen artmayabilir."
+            "Export and its outputs deleted. The object store may free the disk with a "
+            "delay; free space may not grow right away."
         ),
         objects_removed=int(result["objects_removed"]),
         freed_bytes=int(result["freed_bytes"]),

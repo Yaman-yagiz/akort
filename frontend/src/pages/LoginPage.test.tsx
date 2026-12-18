@@ -41,13 +41,13 @@ async function typeCredentials() {
   await userEvent.click(screen.getByRole('button', { name: t('auth.submit') }))
 }
 
-describe('Giris sayfasi: hata yollari ve geri donus', () => {
+describe('Sign-in page: error paths and going back', () => {
   beforeEach(() => {
     tokenStorage.clear()
     useAuthStore.setState({ user: null, isReady: true })
   })
 
-  it('yanlis parola arayuz dilinde, ag hatasi ayri metinle gosterilir; e-posta korunur', async () => {
+  it('a wrong password in the UI language, a network error with a separate text; the email is kept', async () => {
     let attempt = 0
     stubApi({
       '/v1/auth/oidc/config': NO_SSO,
@@ -67,7 +67,7 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
     expect(screen.queryByText(t('auth.invalidCredentials'))).toBeNull()
   })
 
-  it('SSO devir kodu reddedilirse hata yazilir, kod adresten silinir, giris formu kalir', async () => {
+  it('if the SSO handoff code is rejected an error is written, the code is removed from the address, the sign-in form stays', async () => {
     const { calls } = stubApi({
       '/v1/auth/oidc/config': NO_SSO,
       'POST /v1/auth/oidc/exchange': apiError(400, 'oidc_code_invalid_for_test', 'Kod gecersiz.'),
@@ -79,7 +79,7 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
     expect(useAuthStore.getState().user).toBeNull()
   })
 
-  it('zorunlu kurulumda sir alinamazsa nedeni yazilir; adim suresi dolmussa parolaya donulur', async () => {
+  it('in required setup if the secret cannot be fetched the reason is written; if the step expired it goes back to the password', async () => {
     let attempt = 0
     stubApi({
       '/v1/auth/oidc/config': NO_SSO,
@@ -109,7 +109,7 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
     expect(screen.getByLabelText(new RegExp(t('auth.password')))).toHaveValue('')
   })
 
-  it('dogrulama adimindan girise donulur; kod ve hata temizlenir', async () => {
+  it('going back from the verification step to sign-in; the code and the error are cleared', async () => {
     stubApi({
       '/v1/auth/oidc/config': NO_SSO,
       'POST /v1/auth/login': {
@@ -127,7 +127,7 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
     expect(screen.queryByLabelText(new RegExp(t('auth.mfa.code')))).toBeNull()
   })
 
-  it('zorunlu kurulumda anahtari kopyalamak kod formunu gondermez', async () => {
+  it('in required setup copying the key does not submit the code form', async () => {
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: vi.fn(async () => undefined) },
       configurable: true,
@@ -160,7 +160,7 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
     }
   })
 
-  it('SSO dugmesi tam sayfa sunucunun giris akisina gider', async () => {
+  it("the SSO button goes to the server's sign-in flow as a full page", async () => {
     // jsdom does not support full-page navigation and `location.assign` cannot be replaced
     // (non-configurable property): the navigation attempt lands in jsdom's virtual console
     // as a "navigation" error.
@@ -192,8 +192,8 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
   })
 })
 
-describe('Giris sayfasi', () => {
-  it('urun adini ve gorunur dil seciciyi gosterir', async () => {
+describe('Sign-in page', () => {
+  it('shows the product name and a visible language picker', async () => {
     stub()
     const user = userEvent.setup()
     renderWithProviders(<LoginPage />, { route: '/login' })

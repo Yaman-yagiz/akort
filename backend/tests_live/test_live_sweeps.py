@@ -76,7 +76,7 @@ def wait_sweep(api: Api, sweep_id: str, timeout: float = 2400) -> dict[str, Any]
             return detail
         return None
 
-    return wait_until(probe, timeout=timeout, interval=5, what=f"tarama {sweep_id}")
+    return wait_until(probe, timeout=timeout, interval=5, what=f"sweep {sweep_id}")
 
 
 def collect_runs(api: Api, detail: dict[str, Any], into: list[str]) -> None:
@@ -152,7 +152,7 @@ def test_sweep_validation_errors(
     after = len(
         researcher.ok(researcher.get("/v1/training/sweeps", params={"project_id": project["id"]}))
     )
-    assert after == before, "gecersiz tarama kaydi olusturuldu"
+    assert after == before, "an invalid sweep record was created"
 
 
 def test_sweep_range_spec_expands_integers() -> None:
@@ -309,7 +309,7 @@ def test_random_sweep_lower_is_better(
     assert summary["statuses"] == {"completed": 2}, summary["statuses"]
     values = [t["metric_value"] for t in summary["trials"]]
     assert all(isinstance(v, float) for v in values), values
-    assert values == sorted(values), f"lower_is_better siralamasi yanlis: {values}"
+    assert values == sorted(values), f"lower_is_better ordering is wrong: {values}"
     assert summary["best"]["metric_value"] == min(values)
     # Seeded sampling is reproducible: the same seed gives the same combinations.
     expected = expand(space, strategy="random", max_trials=2, seed=11)
@@ -373,7 +373,7 @@ def test_sweep_records_vram_rejected_trial(
             )
         )
         if result["can_queue"] is not expect_ok:
-            pytest.skip(f"on kosul saglanmadi (seq={seq}, can_queue={result['can_queue']})")
+            pytest.skip(f"precondition not met (seq={seq}, can_queue={result['can_queue']})")
     guard_disk(researcher, footprint_mb=100)
     response = create_sweep(
         researcher,
@@ -464,7 +464,7 @@ def test_text_classification_sweep_is_planned_then_run(
     after = len(
         researcher.ok(researcher.get("/v1/training/sweeps", params={"project_id": project["id"]}))
     )
-    assert after == before, "plan kayit yazmamali"
+    assert after == before, "plan must not write a record"
 
     response = create_sweep(researcher, body)
     assert response.status_code == 201, response.text[:400]
@@ -586,7 +586,7 @@ def test_a_sweep_is_stopped_in_one_step(
     collect_runs(researcher, detail, sweep_runs)
     statuses = detail["summary"]["statuses"]
     assert set(statuses) <= {"cancelled", "completed"}, statuses
-    assert statuses.get("cancelled", 0) >= 3, "kuyruktaki denemeler kosmadan iptal edilmeli"
+    assert statuses.get("cancelled", 0) >= 3, "queued trials must be cancelled before they run"
     assert detail["status"] in {"completed", "failed"}
     again = researcher.post(f"/v1/training/sweeps/{sweep['id']}/cancel", json={})
     assert again.status_code == 409 and again.json()["code"] == "sweep_not_active"

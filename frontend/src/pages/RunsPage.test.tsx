@@ -82,8 +82,8 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Egitimler tablosu', () => {
-  it('secim gercek onay kutusudur, anahtar degil', async () => {
+describe('Trainings table', () => {
+  it('selection is a real checkbox, not a switch', async () => {
     stub()
     renderWithProviders(<RunsPage />, { route: '/app/runs' })
     await screen.findByText('kosu-0')
@@ -94,7 +94,7 @@ describe('Egitimler tablosu', () => {
     expect(boxes[0]).toHaveAccessibleName(/kosu-0/)
   })
 
-  it('secim cubugu "N kosuyu karsilastir" der ve dogru adrese gider', async () => {
+  it('the selection bar says "Compare N runs" and goes to the correct address', async () => {
     stub()
     const user = userEvent.setup()
     renderWithProviders(<RunsPage />, { route: '/app/runs' })
@@ -115,7 +115,7 @@ describe('Egitimler tablosu', () => {
     expect(screen.queryByRole('region')).not.toBeInTheDocument()
   })
 
-  it('en fazla 5 kosu secilir; altincisi kilitlenir', async () => {
+  it('at most 5 runs can be selected; the sixth is locked', async () => {
     stub()
     const user = userEvent.setup()
     renderWithProviders(<RunsPage />, { route: '/app/runs' })
@@ -127,7 +127,7 @@ describe('Egitimler tablosu', () => {
     expect(screen.getByRole('link', { name: /compare 5|5 egitimi/i })).toBeInTheDocument()
   })
 
-  it('basarisiz satirda asama degil hata yazar; birincil metrik sutunu vardir', async () => {
+  it('a failed row shows the error, not the stage; there is a primary metric column', async () => {
     stub()
     renderWithProviders(<RunsPage />, { route: '/app/runs' })
     await screen.findByText('kosu-9')
@@ -140,7 +140,7 @@ describe('Egitimler tablosu', () => {
     expect(screen.getAllByText('f1_macro').length).toBeGreaterThan(0)
   })
 
-  it('filtrelerin gorunur etiketi var ve durum URL den gelir', async () => {
+  it('filters have a visible label and the state comes from the URL', async () => {
     const urls: string[] = []
     stub(urls)
     renderWithProviders(<RunsPage />, { route: '/app/runs?status=failed' })
@@ -211,8 +211,8 @@ async function choose(label: string, option: string) {
   await userEvent.click(await screen.findByRole('option', { name: option }))
 }
 
-describe('Egitimler: filtreler ve gezinme', () => {
-  it('durum, sablon ve arama istege yazilir; sayfa basa doner; durum adrese yazilir', async () => {
+describe('Trainings: filters and navigation', () => {
+  it('state, template and search are written into the request; the page goes back to the start; the state is written into the address', async () => {
     const { calls } = mountRuns()
     await screen.findByText('kosu-0')
 
@@ -243,7 +243,7 @@ describe('Egitimler: filtreler ve gezinme', () => {
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/app\/runs$/)
   })
 
-  it('kayitli gorunum filtreleri ve adresi birlikte degistirir', async () => {
+  it('a saved view changes the filters and the address together', async () => {
     const { calls } = mountRuns({
       'GET /v1/saved-views': [
         {
@@ -268,20 +268,20 @@ describe('Egitimler: filtreler ve gezinme', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/app/runs?status=failed')
   })
 
-  it('satira tiklamak ve ad baglantisi kosunun sayfasina gider', async () => {
+  it("clicking a row and the name link go to the run's page", async () => {
     mountRuns()
     const row = (await screen.findByText('kosu-3')).closest('tr')!
     await userEvent.click(within(row).getByText('text-classification'))
     expect(await screen.findByTestId('job-page')).toHaveTextContent('job-3')
   })
 
-  it('ad baglantisi satir tiklamasini ayrica tetiklemez', async () => {
+  it('the name link does not separately trigger the row click', async () => {
     mountRuns()
     await userEvent.click(await screen.findByRole('link', { name: 'kosu-2' }))
     expect(await screen.findByTestId('job-page')).toHaveTextContent('job-2')
   })
 
-  it('liste yuklenemezse "tekrar dene" yeniden ister', async () => {
+  it('if the list fails to load "retry" requests it again', async () => {
     let reads = 0
     mountRuns({
       'GET /v1/training/jobs': () =>

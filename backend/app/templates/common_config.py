@@ -65,7 +65,7 @@ class BaseTrainingConfig(BaseModel):
     )
     deterministic: bool = Field(
         default=False,
-        description="torch.use_deterministic_algorithms(True). Yavaslatir.",
+        description="torch.use_deterministic_algorithms(True). Slows training down.",
     )
 
     @model_validator(mode="after")
@@ -83,9 +83,9 @@ class BaseTrainingConfig(BaseModel):
         patience = getattr(self, "early_stopping_patience", 0)
         if patience and not self.eval_every_n_steps:
             raise ValueError(
-                "Erken durdurma periyodik degerlendirme gerektirir: "
-                "`eval_every_n_steps` 0 birakilamaz. Bir deger verin ya da "
-                "`early_stopping_patience` degerini 0 yapin."
+                "Early stopping needs periodic evaluation: "
+                "`eval_every_n_steps` cannot stay 0. Give it a value or set "
+                "`early_stopping_patience` to 0."
             )
         return self
 
@@ -100,9 +100,9 @@ class BaseTrainingConfig(BaseModel):
         """
         if self.lr_scheduler == "constant" and self.warmup_ratio > 0:
             raise ValueError(
-                "lr_scheduler='constant' isinmayi uygulamaz; warmup_ratio "
-                f"({self.warmup_ratio}) etkisiz kalirdi. 'constant_with_warmup' "
-                "secin ya da warmup_ratio=0 yapin."
+                "lr_scheduler='constant' does not apply warmup; warmup_ratio "
+                f"({self.warmup_ratio}) would have no effect. Choose "
+                "'constant_with_warmup' or set warmup_ratio=0."
             )
         return self
 
@@ -127,9 +127,9 @@ class LoraConfig(BaseModel):
     @model_validator(mode="after")
     def _check_custom_modules(self) -> LoraConfig:
         if self.target_modules_preset == "custom" and not self.target_modules:
-            raise ValueError("'custom' preset icin target_modules bos olamaz.")
+            raise ValueError("target_modules cannot be empty for the 'custom' preset.")
         if self.lora_alpha < self.lora_r:
-            raise ValueError("lora_alpha, lora_r'den kucuk olmamalidir.")
+            raise ValueError("lora_alpha must not be smaller than lora_r.")
         return self
 
 
@@ -171,8 +171,8 @@ class TrainingBackendConfig(BaseModel):
         quantization = getattr(self, "quantization", None)
         if self.training_backend == "unsloth" and quantization == "8bit":
             raise ValueError(
-                "Unsloth yolu 8-bit quantization'i desteklemez; 4bit-nf4 (QLoRA) ya da "
-                "none (16-bit LoRA) secin veya training_backend='hf' yapin."
+                "The Unsloth path does not support 8-bit quantization; choose 4bit-nf4 "
+                "(QLoRA) or none (16-bit LoRA), or set training_backend='hf'."
             )
         return self
 
@@ -222,15 +222,15 @@ class InstructionGuardConfig(BaseModel):
     instruction_guard: Literal["off", "measure", "stop"] = Field(
         default="off",
         description=(
-            "off: kapali; measure: her olcumde yaz; stop: olc ve talimat "
-            "izleme tabanin altina duserse durdur."
+            "off: disabled; measure: record at every measurement; stop: measure and "
+            "stop if instruction following drops below the baseline."
         ),
     )
     instruction_guard_max_drop: int = Field(
         default=2,
         ge=0,
         le=11,
-        description="Tabana gore izin verilen dusus (gecen sinama sayisi, 12 sinamadan).",
+        description="Allowed drop from the baseline (number of passed probes, out of 12).",
     )
     # Separate measurement interval: when tied to evaluation, a 50-step interval
     # also brought a ~3 min validation loss measurement every time.
@@ -238,7 +238,7 @@ class InstructionGuardConfig(BaseModel):
         default=0,
         ge=0,
         le=10_000,
-        description="Olcum araligi (adim). 0: degerlendirme araligi kullanilir.",
+        description="Measurement interval (steps). 0: the evaluation interval is used.",
     )
 
     @model_validator(mode="after")
@@ -249,8 +249,8 @@ class InstructionGuardConfig(BaseModel):
             and not getattr(self, "eval_every_n_steps", 0)
         ):
             raise ValueError(
-                "Talimat izleme korumasinin bir olcum araligi olmali: "
-                "`instruction_guard_every_n_steps` ya da `eval_every_n_steps` 0 "
-                "birakilamaz. Bir deger verin ya da `instruction_guard` alanini 'off' yapin."
+                "The instruction-following guard needs a measurement interval: "
+                "`instruction_guard_every_n_steps` or `eval_every_n_steps` cannot stay "
+                "0. Give one a value or set `instruction_guard` to 'off'."
             )
         return self

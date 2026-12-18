@@ -444,7 +444,7 @@ async def acquire(
         candidates = [p for p in pools if device_index is None or p.index == device_index]
         if not candidates:
             raise AdmissionImpossible(
-                f"GPU {device_index} bu makinede yok; kartlar: "
+                f"GPU {device_index} is not on this machine; cards: "
                 + ", ".join(str(p.index) for p in pools)
                 + ".",
                 code="gpu_device_unknown",
@@ -458,11 +458,15 @@ async def acquire(
             # the whole budget (it would also run with a single slot; it runs alone).
             memory_mb = limit
         if memory_mb > limit:
-            where = "makinenin" if len(pools) == 1 else f"en uygun kartin (GPU {pool.index})"
+            where = (
+                "the machine's"
+                if len(pools) == 1
+                else f"the best-fitting card's (GPU {pool.index})"
+            )
             raise AdmissionImpossible(
-                f"Bu is ~{memory_mb} MB bellek istiyor; {where} is butcesi {limit} MB "
-                f"(toplam {total} MB, isletim sistemi ve platform payi dusulmus). Daha kucuk "
-                "bir model ya da nicemleme secin.",
+                f"This job needs ~{memory_mb} MB of memory; {where} job budget is {limit} MB "
+                f"(total {total} MB, minus the operating system and platform share). Choose "
+                "a smaller model or quantization.",
                 code="memory_budget_too_small",
                 detail={
                     "needed_mb": memory_mb,
@@ -666,12 +670,12 @@ async def assert_session_fits(
     budget = await snapshot(session, device_index=device_index)
     requested = round(fraction * budget.total_mb)
     if requested > budget.free_mb:
-        where = "" if device_index is None else f"GPU {budget.device_index} kartinda "
+        where = "" if device_index is None else f"on GPU {budget.device_index} "
         raise ConflictError(
-            f"'{label}' oturumu ~{requested} MB istiyor; {where}kosan isler "
-            f"{budget.held_mb} MB ve acik oturumlar {budget.sessions_mb} MB tutuyor, "
-            f"butcede {max(0, budget.free_mb)} MB bos "
-            f"(butce {budget.budget_mb} MB). Bir is bitince yeniden deneyin.",
+            f"The '{label}' session needs ~{requested} MB; running jobs {where}hold "
+            f"{budget.held_mb} MB and open sessions {budget.sessions_mb} MB, "
+            f"{max(0, budget.free_mb)} MB of the budget is free "
+            f"(budget {budget.budget_mb} MB). Try again when a job finishes.",
             code="memory_budget_full",
             detail={
                 "requested_mb": requested,

@@ -15,7 +15,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('Arayuz hatasi:', error, info.componentStack)
+    console.error('UI error:', error, info.componentStack)
   }
 
   render(): ReactNode {

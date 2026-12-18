@@ -79,7 +79,7 @@ class TemplateSpec:
             return self.config_model.model_validate(raw)
         except PydanticValidationError as exc:
             raise ValidationError(
-                "Sablon konfigurasyonu gecersiz.",
+                "The template configuration is invalid.",
                 code="template_config_invalid",
                 detail={
                     "template": self.key,
@@ -89,7 +89,7 @@ class TemplateSpec:
             ) from exc
         except Exception as exc:
             raise ValidationError(
-                "Sablon konfigurasyonu gecersiz.",
+                "The template configuration is invalid.",
                 code="template_config_invalid",
                 detail={"template": self.key, "errors": str(exc), "fields": []},
             ) from exc
@@ -121,7 +121,7 @@ _REGISTRY: dict[str, TemplateSpec] = {}
 
 def register(spec: TemplateSpec) -> TemplateSpec:
     if spec.key in _REGISTRY:
-        raise RuntimeError(f"Sablon anahtari zaten kayitli: {spec.key}")
+        raise RuntimeError(f"Template key is already registered: {spec.key}")
     _REGISTRY[spec.key] = spec
     return spec
 
@@ -130,7 +130,7 @@ def get_template(key: str) -> TemplateSpec:
     spec = _REGISTRY.get(key)
     if spec is None:
         raise NotFoundError(
-            f"Bilinmeyen egitim sablonu: {key}",
+            f"Unknown training template: {key}",
             code="unknown_template",
             detail={"available": sorted(_REGISTRY)},
         )

@@ -84,7 +84,7 @@ def _gguf_source(admin: Api) -> tuple[str, Path | None]:
     given = os.environ.get("AKORT_LIVE_GGUF", "").strip()
     if given:
         path = Path(given).expanduser()
-        assert path.is_file(), f"AKORT_LIVE_GGUF yok: {path}"
+        assert path.is_file(), f"AKORT_LIVE_GGUF missing: {path}"
         return path.stem, path
     listing = admin.ok(admin.get("/v1/base-models/local"))
     small = [
@@ -93,7 +93,7 @@ def _gguf_source(admin: Api) -> tuple[str, Path | None]:
         if item["format"] == "gguf" and item["size_bytes"] < SMALL_GGUF_BYTES
     ]
     if not small:
-        pytest.skip("kucuk bir GGUF yok: AKORT_LIVE_GGUF verin ya da model dizinine koyun")
+        pytest.skip("no small GGUF: set AKORT_LIVE_GGUF or put one in the model directory")
     return str(small[0]["path"]), None
 
 
@@ -109,7 +109,7 @@ def _hf_dir() -> Path | None:
 def enabled(admin: Api) -> dict[str, Any]:
     listing = admin.ok(admin.get("/v1/base-models/local"))
     if not listing["enabled"] or not listing["uploads_enabled"]:
-        pytest.skip("yerel model dizini tanimli degil (LOCAL_MODELS_DIR)")
+        pytest.skip("no local model directory set (LOCAL_MODELS_DIR)")
     return listing
 
 
@@ -131,7 +131,7 @@ def _cleanup(admin: Api, researcher: Api) -> Iterator[None]:
             ),
             timeout=180,
             interval=3,
-            what="oturum durmasi",
+            what="session stop",
         )
         researcher.delete(
             f"/v1/inference/sessions/{session_id}", json={"confirm_name": SESSION_NAME}
@@ -172,10 +172,10 @@ def test_a_gguf_is_uploaded_inspected_and_added(admin: Api, enabled: dict[str, A
 def test_the_gguf_answers_in_a_llama_cpp_session(researcher: Api, project: dict[str, Any]) -> None:
     gguf = STATE.get("gguf")
     if gguf is None:
-        pytest.skip("GGUF eklenemedi")
+        pytest.skip("could not add the GGUF")
     options = researcher.ok(researcher.get("/v1/inference/options"))
     if "llama.cpp" not in options["engines"]:
-        pytest.skip(f"llama.cpp motoru bu kurulumda yok: {options['engines']}")
+        pytest.skip(f"no llama.cpp engine on this install: {options['engines']}")
     created = researcher.ok(
         researcher.post(
             "/v1/inference/sessions",
@@ -195,10 +195,10 @@ def test_the_gguf_answers_in_a_llama_cpp_session(researcher: Api, project: dict[
     def ready() -> dict[str, Any] | None:
         row = researcher.ok(researcher.get(f"/v1/inference/sessions/{created['id']}"))
         if row["status"] == "failed":
-            raise AssertionError(f"oturum basarisiz: {row['error_code']} {row['error_message']}")
+            raise AssertionError(f"session failed: {row['error_code']} {row['error_message']}")
         return row if row["status"] == "ready" else None
 
-    row = wait_until(ready, timeout=READY_TIMEOUT, interval=2, what="GGUF oturumu")
+    row = wait_until(ready, timeout=READY_TIMEOUT, interval=2, what="GGUF session")
     base = f"/v1/inference/sessions/{row['id']}/v1"
     models = researcher.ok(researcher.get(f"{base}/models"))
     assert models["data"][0]["id"] == row["served_model_name"]
@@ -226,7 +226,7 @@ def test_an_hf_folder_is_uploaded_and_trains_as_a_base_model(
 ) -> None:
     folder = _hf_dir()
     if folder is None or not (folder / "config.json").is_file():
-        pytest.skip("kucuk bir HF klasoru yok: AKORT_LIVE_HF_DIR verin")
+        pytest.skip("no small HF folder: set AKORT_LIVE_HF_DIR")
     files = [
         (path.name, path.resolve())
         for path in sorted(folder.iterdir())
@@ -270,7 +270,7 @@ def test_an_hf_folder_is_uploaded_and_trains_as_a_base_model(
         assert version["status"] != "invalid", version.get("validation_errors_json")
         return version if version["status"] == "ready" else None
 
-    wait_until(processed, timeout=600, interval=2, what="veri seti")
+    wait_until(processed, timeout=600, interval=2, what="dataset")
     config = {
         "quantization": "none",
         "max_seq_length": 128,

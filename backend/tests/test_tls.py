@@ -22,7 +22,7 @@ MAKE_CERTS = REPO / "scripts" / "make_certs.sh"
 NGINX = REPO / "infra" / "nginx"
 NGINX_IMAGE = "nginx:1.30-alpine"
 
-needs_openssl = pytest.mark.skipif(shutil.which("openssl") is None, reason="openssl yok")
+needs_openssl = pytest.mark.skipif(shutil.which("openssl") is None, reason="no openssl")
 
 
 def _certs(tls_dir: Path, *args: str, host: str = "akort.ofis") -> subprocess.CompletedProcess[str]:
@@ -261,7 +261,7 @@ def test_the_api_docs_get_their_own_headers_and_nothing_else_does() -> None:
     assert "script-src 'self';" in csp.group(1)
     assert "cdn." not in csp.group(1) and "unsafe-inline' https" not in csp.group(1)
     mode = (REPO / "infra/nginx/entrypoint.d/30-akort-mode.sh").read_text(encoding="utf-8")
-    assert "docs-headers.conf" in mode, "HTTPS'te HSTS belge sayfalarina da gitmeli"
+    assert "docs-headers.conf" in mode, "over HTTPS, HSTS must reach the docs pages too"
 
 
 def test_the_content_security_policy_forbids_inline_and_foreign_scripts() -> None:
@@ -281,7 +281,9 @@ def test_the_content_security_policy_forbids_inline_and_foreign_scripts() -> Non
     # Signed S3 URLs of the preview and the player.
     assert "${AKORT_S3_ORIGIN}" in directives["media-src"]
     index = (REPO / "frontend" / "index.html").read_text(encoding="utf-8")
-    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", index), "satir ici betik CSP'ye takilir"
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", index), (
+        "an inline script is caught by the CSP"
+    )
 
 
 def test_the_proxy_overwrites_client_supplied_address_headers() -> None:
@@ -324,7 +326,9 @@ def _nginx_image_available() -> bool:
     return result.returncode == 0
 
 
-needs_nginx = pytest.mark.skipif(not _nginx_image_available(), reason=f"{NGINX_IMAGE} yerelde yok")
+needs_nginx = pytest.mark.skipif(
+    not _nginx_image_available(), reason=f"{NGINX_IMAGE} not present locally"
+)
 
 
 def _nginx(
@@ -417,4 +421,4 @@ def test_upstream_names_are_resolved_per_request() -> None:
     ]
     for text in sources:
         for target in re.findall(r"^\s*proxy_pass\s+([^;]+);", text, re.M):
-            assert target.startswith("$"), f"statik vekil hedefi: {target}"
+            assert target.startswith("$"), f"static proxy target: {target}"

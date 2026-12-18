@@ -148,4 +148,4 @@ def test_the_container_is_told_where_to_write_it() -> None:
         and isinstance(node.args[0], ast.Constant)
         and isinstance(node.args[0].value, str)
     }
-    assert "judge_metadata_key" in keys, "konteyner anahtari platformdan OKUMUYOR"
+    assert "judge_metadata_key" in keys, "the container does NOT READ the key from the platform"

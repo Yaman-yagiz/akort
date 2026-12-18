@@ -459,7 +459,7 @@ async def test_a_blocked_promotion_notifies_even_though_the_request_fails(
                 )
             ).scalars()
         )
-    assert rows, "kapi takildi ama bildirim olusmadi"
+    assert rows, "the gate got stuck but no notification was created"
     assert rows[0].payload_json["model_version_id"] == version_id
     assert rows[0].payload_json["gate"] == "promote"
 
@@ -488,7 +488,7 @@ async def test_a_notification_failure_never_breaks_the_caller(
     from app.services import webhooks
 
     def broken() -> Any:
-        raise RuntimeError("veritabani yok")
+        raise RuntimeError("no database")
 
     monkeypatch.setattr("app.db.session.session_scope", broken)
     assert await webhooks.emit("run.completed", project_id=uuid.uuid4(), data={}) == 0

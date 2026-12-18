@@ -251,7 +251,7 @@ async def test_a_timed_out_training_resumes_from_its_last_checkpoint(
     resumed = await _job(uuid.UUID(event["resume_job_id"]))
     assert resumed.status == "queued"
     assert resumed.resume_from_checkpoint_id == checkpoints[-1]
-    assert resumed.name == "xiyan (devam @14312)"
+    assert resumed.name == "xiyan (resume @14312)"
     assert queued == [("run_training_job", (str(resumed.id),))]
 
 
@@ -276,7 +276,7 @@ async def test_automatic_resumes_stop_at_the_limit_and_names_do_not_grow(
         async with session_scope() as session:  # the resume job runs and makes progress
             job = await session.get(TrainingJob, job_id)
             assert job is not None
-            assert job.name == f"zincir (devam @{step - 100})"
+            assert job.name == f"zincir (resume @{step - 100})"
             job.status = "running"
             run = TrainingRun(job_id=job.id, project_id=job.project_id, seed=42)
             session.add(run)

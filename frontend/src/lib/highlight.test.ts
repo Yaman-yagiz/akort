@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { matchesSearch, searchPattern, splitMatches } from './highlight'
 
-describe('log aramasi ve vurgu', () => {
-  it('eslesmeleri buyuk/kucuk harf duyarsiz parcalar', () => {
+describe('log search and highlight', () => {
+  it('splits matches case-insensitively', () => {
     const pattern = searchPattern('oom')
     expect(splitMatches('CUDA OOM: out of memory (oom)', pattern)).toEqual([
       { text: 'CUDA ', match: false },
@@ -13,7 +13,7 @@ describe('log aramasi ve vurgu', () => {
     ])
   })
 
-  it('ozel karakterler duz metin olarak aranir', () => {
+  it('special characters are searched as plain text', () => {
     const pattern = searchPattern('eval/loss (')
     expect(matchesSearch("{'eval/loss (step)': 1.2}", pattern)).toBe(true)
     expect(splitMatches('a.b', searchPattern('.'))).toEqual([
@@ -23,13 +23,13 @@ describe('log aramasi ve vurgu', () => {
     ])
   })
 
-  it('bos arama hepsini gecirir ve hicbir seyi isaretlemez', () => {
+  it('an empty search lets everything through and marks nothing', () => {
     expect(searchPattern('   ')).toBeNull()
     expect(matchesSearch('herhangi', null)).toBe(true)
     expect(splitMatches('herhangi', null)).toEqual([{ text: 'herhangi', match: false }])
   })
 
-  it('ayni desen ardisik cagrilarda durum tasimaz', () => {
+  it('the same pattern carries no state across consecutive calls', () => {
     const pattern = searchPattern('x')
     expect(matchesSearch('x', pattern)).toBe(true)
     expect(matchesSearch('x', pattern)).toBe(true)

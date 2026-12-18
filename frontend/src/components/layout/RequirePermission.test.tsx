@@ -21,8 +21,8 @@ function signIn(roles: string[]) {
   })
 }
 
-describe('Sayfa duzeyinde yetki', () => {
-  it('yetkisi olmayan kullanici formu degil, h1 basligiyla nedenini gorur', () => {
+describe('Page-level permission', () => {
+  it('a user without permission sees the reason with an h1 heading, not the form', () => {
     signIn(['viewer'])
     renderWithProviders(
       <RequirePermission permission="training:run">
@@ -35,7 +35,7 @@ describe('Sayfa duzeyinde yetki', () => {
     expect(screen.queryByText('yeni egitim formu')).toBeNull()
   })
 
-  it('yetkisi olan kullanici sayfanin kendisini gorur', () => {
+  it('a user with permission sees the page itself', () => {
     signIn(['admin'])
     renderWithProviders(
       <RequirePermission permission="training:run">

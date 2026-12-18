@@ -45,7 +45,7 @@ const baselineCell = {
 }
 
 describe('ComparisonVerdicts', () => {
-  it('ortusen araliklarda kazanan SOYLEMEZ', () => {
+  it('does NOT name a winner when intervals overlap', () => {
     // The phase's acceptance criterion.
     render(
       <ComparisonVerdicts
@@ -67,7 +67,7 @@ describe('ComparisonVerdicts', () => {
     expect(screen.queryByText(i18n.t('compare.verdict.better'))).not.toBeInTheDocument()
   })
 
-  it('ayirt edilebilir farkta yonu soyler', () => {
+  it('states the direction for a distinguishable difference', () => {
     render(
       <ComparisonVerdicts
         data={comparison([
@@ -88,7 +88,7 @@ describe('ComparisonVerdicts', () => {
     expect(screen.getByText(i18n.t('compare.verdict.better'))).toBeInTheDocument()
   })
 
-  it('karsilastirilamaz hukmu gerekcesini tasir', () => {
+  it('a not-comparable verdict carries its reason', () => {
     render(
       <ComparisonVerdicts
         data={comparison([
@@ -99,7 +99,7 @@ describe('ComparisonVerdicts', () => {
             ci: [0.92, 0.97],
             sample_count: 51,
             verdict: 'not_comparable',
-            reason: 'Farkli set surumu: iki sayi ayni sey uzerinde olculmedi.',
+            reason: 'Different suite version: the two numbers were not measured on the same thing.',
           },
         ])}
         names={{}}
@@ -107,10 +107,10 @@ describe('ComparisonVerdicts', () => {
       />,
     )
     const badge = screen.getByText(i18n.t('compare.verdict.not_comparable'))
-    expect(badge.getAttribute('title')).toContain('Farkli set surumu')
+    expect(badge.getAttribute('title')).toContain('Different suite version')
   })
 
-  it('referansi degistirmek icin kosu secilebilir', async () => {
+  it('a run can be chosen to change the reference', async () => {
     const onBaselineChange = vi.fn()
     render(
       <ComparisonVerdicts
@@ -132,7 +132,7 @@ describe('ComparisonVerdicts', () => {
     expect(onBaselineChange).toHaveBeenCalledWith('b')
   })
 
-  it('farkli bolunmeyi rozetle gosterir', () => {
+  it('shows a different split with a badge', () => {
     const data = comparison([baselineCell])
     render(
       <ComparisonVerdicts

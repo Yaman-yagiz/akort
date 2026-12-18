@@ -107,12 +107,12 @@ def _best_metric_templates() -> list[str]:
 def test_every_offered_best_metric_is_produced_by_the_script(key: str) -> None:
     options = get_template(key).config_schema()["properties"]["metric_for_best_model"]["enum"]
     produced = _module_constant(_tree(key), "EVAL_METRICS")
-    assert produced, f"{key}: betik EVAL_METRICS (uretilen metrikler) bildirmiyor"
+    assert produced, f"{key}: the script does not declare EVAL_METRICS (produced metrics)"
     offered = {str(option).removeprefix("eval_") for option in options}
     missing = sorted(offered - set(produced) - {"loss"})
     assert not missing, (
-        f"{key}: sema {missing} metrigini sunuyor ama betik uretmiyor "
-        f"(uretilen: {sorted(produced)})."
+        f"{key}: the schema offers the {missing} metric but the script does not produce it "
+        f"(produced: {sorted(produced)})."
     )
 
 
@@ -126,8 +126,8 @@ def test_the_declared_metrics_are_the_ones_the_metric_function_returns(key: str)
         if isinstance(node, ast.FunctionDef) and ("metric" in node.name or node.name == "compute"):
             returned |= _returned_dict_keys(node)
     assert produced <= returned, (
-        f"{key}: EVAL_METRICS {sorted(produced - returned)} iceriyor ama metrik "
-        f"fonksiyonu bunlari dondurmuyor (dondurulen: {sorted(returned)})."
+        f"{key}: EVAL_METRICS contains {sorted(produced - returned)} but the metric "
+        f"function does not return them (returned: {sorted(returned)})."
     )
 
 
@@ -135,9 +135,11 @@ def test_the_declared_metrics_are_the_ones_the_metric_function_returns(key: str)
 def test_the_best_metric_is_validated_at_start(key: str) -> None:
     """A metric that is never produced is rejected at run START, not at the first evaluation."""
     if key == "tabular-classification":
-        pytest.skip("Trainer kullanmaz; metrik raporda ve checkpoint'te dogrudan okunur.")
+        pytest.skip(
+            "Does not use Trainer; the metric is read directly in the report and the checkpoint."
+        )
     names = {_call_name(call) for call in _calls(_tree(key))}
-    assert "resolve_metric" in names, f"{key}: early_stop.resolve_metric cagrilmiyor"
+    assert "resolve_metric" in names, f"{key}: early_stop.resolve_metric is not called"
 
 
 # --- 2. Resume contract ----------------------------------------------------------
@@ -150,7 +152,7 @@ def test_every_resumable_template_really_resumes(key: str) -> None:
     tree = _tree(key)
     calls = list(_calls(tree))
     assert any(_call_name(call) == "prepare_resume" for call in calls), (
-        f"{key}: supports_resume=True ama betik common.resume.prepare_resume cagirmiyor"
+        f"{key}: supports_resume=True but the script does not call common.resume.prepare_resume"
     )
     train_calls = [
         call
@@ -160,12 +162,12 @@ def test_every_resumable_template_really_resumes(key: str) -> None:
         and isinstance(call.func.value, ast.Name)
         and call.func.value.id == "trainer"
     ]
-    assert train_calls, f"{key}: trainer.train cagrisi yok"
+    assert train_calls, f"{key}: no trainer.train call"
     for call in train_calls:
         keywords = {keyword.arg for keyword in call.keywords}
         assert "resume_from_checkpoint" in keywords, (
-            f"{key}: trainer.train(...) resume_from_checkpoint almadan cagriliyor; "
-            "devam isi sessizce adim 1'den baslar"
+            f"{key}: trainer.train(...) is called without resume_from_checkpoint; "
+            "a resume job silently starts from step 1"
         )
 
 
@@ -266,7 +268,7 @@ def test_whisper_labels_drop_the_decoder_start_not_the_bos() -> None:
     ]
     assert calls and all(
         any(k.arg == "decoder_start_token_id" for k in call.keywords) for call in calls
-    ), "egitim collator'a modelin decoder_start_token_id'sini vermeli"
+    ), "training must pass the model's decoder_start_token_id to the collator"
 
 
 FULL_FINETUNE_TEMPLATES = (
@@ -305,7 +307,7 @@ def test_full_finetune_loads_the_master_weights_in_fp32(key: str) -> None:
         )
         or getattr(call.func, "attr", None) == "Transformer"
     ]
-    assert loads, f"{key}: model yuklemesi bulunamadi"
+    assert loads, f"{key}: model loading not found"
     assert all(_passes_full_precision(call) for call in loads), key
 
 
@@ -383,8 +385,8 @@ def test_zero_eval_interval_means_no_periodic_evaluation(
 )
 def test_every_trainer_script_uses_the_shared_evaluation_schedule(key: str) -> None:
     source = _script(key).read_text(encoding="utf-8")
-    assert "evaluation_arguments(" in source, f"{key}: ortak degerlendirme takvimi kullanilmiyor"
-    assert "eval_steps=int(config.get(" not in source, f"{key}: `or None` kalibi geri gelmis"
+    assert "evaluation_arguments(" in source, f"{key}: the shared evaluation schedule is not used"
+    assert "eval_steps=int(config.get(" not in source, f"{key}: the `or None` pattern is back"
 
 
 # --- 5. Final metrics through one path ---------------------------------------------
@@ -397,13 +399,13 @@ def test_final_evaluation_is_not_reported_twice(key: str) -> None:
     assert "for key, value in trainer.evaluate().items()" not in source
     assert 'key.replace("eval_", "eval/")' not in source
     # A model already measured at the last step is not measured again (duplicate points per step).
-    assert "trainer.evaluate()" not in source, f"{key}: early_stop.final_evaluation kullanin"
+    assert "trainer.evaluate()" not in source, f"{key}: use early_stop.final_evaluation"
 
 
 def test_metric_names_are_normalised_in_one_place() -> None:
     callbacks = (TRAINING / "common" / "callbacks.py").read_text(encoding="utf-8")
     assert "def platform_metric_name" in callbacks
-    assert 'key if "/" in key' not in callbacks, "yarim onekli ORPO anahtarlari (BUG-25)"
+    assert 'key if "/" in key' not in callbacks, "half-prefixed ORPO keys (BUG-25)"
 
 
 # --- 6. Schema validation: values the script cannot handle ---------------------------

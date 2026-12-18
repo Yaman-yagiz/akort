@@ -43,7 +43,7 @@ def test_a_deferred_release_is_named() -> None:
     )
     assert result["deferred"] is True
     assert result["disk_freed_bytes"] < 0
-    assert "gecikmeli" in result["note"]
+    assert "with a delay" in result["note"]
 
 
 def test_the_ledger_number_is_kept_but_not_confused_with_the_disk() -> None:

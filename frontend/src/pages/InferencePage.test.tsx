@@ -73,7 +73,7 @@ function mount() {
   )
 }
 
-describe('Cikarim listesi: eylemler', () => {
+describe('Inference list: actions', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -84,7 +84,7 @@ describe('Cikarim listesi: eylemler', () => {
     vi.unstubAllGlobals()
   })
 
-  it('yeni oturum diyalogu acilir ve vazgecilince kapanir; bellek payi ozeti gorunur', async () => {
+  it('the new session dialog opens and closes on cancel; the memory share summary is visible', async () => {
     stubApi({
       '/v1/inference/options': OPTIONS,
       '/v1/inference/sessions': page([session({})]),
@@ -105,7 +105,7 @@ describe('Cikarim listesi: eylemler', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('satira tiklamak oturum sayfasini acar', async () => {
+  it('clicking a row opens the session page', async () => {
     stubApi({
       '/v1/inference/options': OPTIONS,
       '/v1/inference/sessions': page([session({})]),
@@ -115,7 +115,7 @@ describe('Cikarim listesi: eylemler', () => {
     expect(await screen.findByText('oturum sayfasi')).toBeInTheDocument()
   })
 
-  it('yeniden hazirlama: basarida bildirim, retle sunucunun nedeni; liste acik kalir', async () => {
+  it("re-prepare: a notification on success, the server's reason on rejection; the list stays open", async () => {
     let refuse = true
     const { calls } = stubApi({
       '/v1/inference/options': OPTIONS,
@@ -148,7 +148,7 @@ describe('Cikarim listesi: eylemler', () => {
     ).toHaveLength(2)
   })
 
-  it('liste yuklenemezse yeniden dene sunulur', async () => {
+  it('retry is offered if the list fails to load', async () => {
     let fail = true
     stubApi({
       '/v1/inference/options': OPTIONS,

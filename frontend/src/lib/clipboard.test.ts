@@ -17,7 +17,7 @@ describe('copyText', () => {
     vi.restoreAllMocks()
   })
 
-  it('guvenli baglamda Clipboard API kullanilir', async () => {
+  it('the Clipboard API is used in a secure context', async () => {
     const writeText = vi.fn(async () => undefined)
     setClipboard({ writeText })
     const exec = setExecCommand(() => true)
@@ -26,7 +26,7 @@ describe('copyText', () => {
     expect(exec).not.toHaveBeenCalled()
   })
 
-  it('HTTP uzerinden (Clipboard API yok) gizli alanla kopyalar ve alani kaldirir', async () => {
+  it('over HTTP (no Clipboard API) copies with a hidden field and removes the field', async () => {
     setClipboard(undefined)
     let copied = ''
     const exec = setExecCommand((command) => {
@@ -40,19 +40,19 @@ describe('copyText', () => {
     expect(document.querySelector('textarea')).toBeNull()
   })
 
-  it('Clipboard API reddederse eski yola duser', async () => {
-    setClipboard({ writeText: vi.fn(async () => Promise.reject(new Error('izin yok'))) })
+  it('falls back to the old path if the Clipboard API rejects', async () => {
+    setClipboard({ writeText: vi.fn(async () => Promise.reject(new Error('permission denied'))) })
     setExecCommand(() => true)
     expect(await copyText('x')).toBe(true)
   })
 
-  it('iki yol da basarisizsa false doner (kullaniciya "kopyalandi" denmez)', async () => {
+  it('returns false if both paths fail (the user is not told "copied")', async () => {
     setClipboard(undefined)
     setExecCommand(() => false)
     expect(await copyText('x')).toBe(false)
   })
 
-  it('acik bir diyalogda alan diyalogun icine eklenir ve odak geri verilir', async () => {
+  it('in an open dialog the field is added inside the dialog and focus is given back', async () => {
     setClipboard(undefined)
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'dialog')

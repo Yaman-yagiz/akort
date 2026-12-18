@@ -51,7 +51,7 @@ def test_the_vllm_ready_export_check_is_held_to_the_same_rule() -> None:
     with pytest.raises(HostMemoryTooLow) as caught:
         assert_session_host_memory(spec, 2048, "otomatik", 3399)
     message = str(caught.value)
-    assert message.startswith("vLLM-ready dogrulamasi")
+    assert message.startswith("The vLLM-ready check")
     assert f"~{VLLM_SESSION_HOST_MIN_MB} MB" in message and "2048 MB" in message
     assert_session_host_memory(spec, VLLM_SESSION_HOST_MIN_MB, "otomatik", 4800)
 
@@ -76,7 +76,7 @@ class _Exited:
 
     async def wait(self, handle: str) -> RunOutcome:
         if self.outcome is None:
-            raise RuntimeError("konteyner yok")
+            raise RuntimeError("no container")
         return self.outcome
 
 
@@ -118,7 +118,7 @@ def test_a_trtllm_session_needs_room_for_its_weights_in_host_ram() -> None:
     spec.config["host_memory_min_mb"] = needed
     with pytest.raises(HostMemoryTooLow) as caught:
         assert_session_host_memory(spec, 4126, "otomatik", 5626)
-    assert f"TensorRT-LLM oturumu ~{needed} MB" in str(caught.value)
+    assert f"The TensorRT-LLM session needs ~{needed} MB" in str(caught.value)
     assert_session_host_memory(spec, needed + 100, "otomatik", 8000)
     # If the model size is unknown, no fixed value is made up for TensorRT-LLM.
     assert_session_host_memory(

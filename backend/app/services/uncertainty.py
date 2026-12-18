@@ -299,14 +299,15 @@ def repair_degenerate(
             repaired[key] = wilson_interval(successes, sample_count, level=level)
             method_overrides[key] = METHOD_WILSON_BOUNDARY
             notes[key] = (
-                "Bootstrap araligi tek noktaya coktu (tum yeniden orneklemler ayni degeri "
-                f"verdi). Deger olcegin sinirinda oldugu icin n={sample_count} ile Wilson "
-                "sinir araligi kullanildi; gercek belirsizlik sifir DEGILDIR."
+                "The bootstrap interval collapsed to a single point (every resample gave the "
+                f"same value). The value is at the edge of the scale, so a Wilson boundary "
+                f"interval with n={sample_count} was used; the real uncertainty is NOT zero."
             )
         else:
             notes[key] = (
-                "Bootstrap araligi tek noktaya coktu; bu, belirsizligin sifir oldugu "
-                "anlamina GELMEZ (az ya da ozdes ornek). Araligi kesinlik olarak okumayin."
+                "The bootstrap interval collapsed to a single point; this does NOT mean the "
+                "uncertainty is zero (few or identical samples). Do not read the interval "
+                "as certainty."
             )
     return repaired, method_overrides, notes
 

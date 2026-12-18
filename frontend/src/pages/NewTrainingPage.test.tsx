@@ -284,7 +284,7 @@ function selectTrigger(label: string): HTMLElement {
           .getElementById(button.getAttribute('aria-labelledby') ?? '')
           ?.textContent?.startsWith(label),
     )
-  if (!trigger) throw new Error(`'${label}' secicisi yok`)
+  if (!trigger) throw new Error(`no '${label}' picker`)
   return trigger
 }
 
@@ -292,7 +292,7 @@ function lastPreflight(calls: Call[]) {
   return [...calls].reverse().find((call) => call.path.endsWith('/v1/training/preflight'))
 }
 
-describe('Yeni egitim formu', () => {
+describe('New training form', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
   })
@@ -300,7 +300,7 @@ describe('Yeni egitim formu', () => {
     vi.unstubAllGlobals()
   })
 
-  it('kapasiteyi asan konfigurasyonda kuyruga alma dugmesini kilitler', async () => {
+  it('locks the queue button for a configuration that exceeds capacity', async () => {
     vi.stubGlobal('fetch', apiMock(baseRoutes({ '/v1/training/preflight': RED_PREFLIGHT })))
     renderWithProviders(<NewTrainingPage />)
 
@@ -311,7 +311,7 @@ describe('Yeni egitim formu', () => {
     expect(screen.getByRole('button', { name: /Queue run/ })).toBeDisabled()
   })
 
-  it('on-ucus sorununu sunucunun kodu ve sayilarindan arayuz dilinde yazar', async () => {
+  it("writes a preflight issue in the UI language from the server's code and numbers", async () => {
     // The server text is ASCII Turkish; it showed in Turkish in the English UI
     // too. When the numbers arrive in `detail`, the sentence is built in the UI
     // language and memory values in the UI's format.
@@ -333,7 +333,7 @@ describe('Yeni egitim formu', () => {
     expect(screen.queryByText(/kuyruga alinamaz/)).toBeNull()
   })
 
-  it('gecersiz yapilandirmada hangi alanin neden gecersiz oldugunu yazar', async () => {
+  it('for an invalid configuration writes which field is invalid and why', async () => {
     // The preflight 422 used to be swallowed: the user was left with a disabled
     // "Kuyruga al" button without seeing why.
     const invalid = () =>
@@ -363,7 +363,7 @@ describe('Yeni egitim formu', () => {
     expect(screen.getByRole('button', { name: /Queue run/ })).toBeDisabled()
   })
 
-  it('isin kosacagi egitim arka ucunu ve Unsloth notunu gosterir', async () => {
+  it('shows the training backend the job will run on and the Unsloth note', async () => {
     // The resolution of auto is written to the job record; the user should see
     // which engine will run before queueing.
     const unsloth = {
@@ -391,7 +391,7 @@ describe('Yeni egitim formu', () => {
     expect(screen.queryByText(/Egitim Unsloth ile kosacak/)).toBeNull()
   })
 
-  it('on-ucus gecse bile onizleme onaylanmadan kuyruga alinamaz', async () => {
+  it('cannot be queued before the preview is confirmed even if preflight passes', async () => {
     vi.stubGlobal('fetch', apiMock(baseRoutes()))
     renderWithProviders(<NewTrainingPage />)
 
@@ -405,7 +405,7 @@ describe('Yeni egitim formu', () => {
     expect(within(checklist).getByText('Tokenization preview approved')).toBeInTheDocument()
   })
 
-  it('dokunulmamis formda kirmizi hata yerine notr eksik listesi gosterir', async () => {
+  it('on an untouched form shows a neutral missing list instead of a red error', async () => {
     vi.stubGlobal('fetch', apiMock(baseRoutes({ '/v1/training/preflight': UNTOUCHED_PREFLIGHT })))
     const { container } = renderWithProviders(<NewTrainingPage />)
 
@@ -433,7 +433,7 @@ describe('Yeni egitim formu', () => {
     expect(screen.getByTestId('duration-estimate')).toHaveTextContent('Not measured')
   })
 
-  it('on-ucus duzeltmesini tek tikla config yamasi olarak uygular', async () => {
+  it('applies the preflight fix as a config patch in one click', async () => {
     const calls: Call[] = []
     const fixable = {
       ...RED_PREFLIGHT,
@@ -468,7 +468,7 @@ describe('Yeni egitim formu', () => {
     await waitFor(() => expect(screen.queryByText(/bitsandbytes CUDA/)).toBeNull())
   })
 
-  it('?from= ile isin konfigurasyonunu klonlar', async () => {
+  it("clones a job's configuration with ?from=", async () => {
     const calls: Call[] = []
     const job = {
       id: JOB_ID,
@@ -529,7 +529,7 @@ describe('Yeni egitim formu', () => {
     })
   })
 
-  it('dogrulanmis liste bossa tum modellere duser ve nedenini yazar', async () => {
+  it('if the verified list is empty it falls back to all models and writes the reason', async () => {
     const calls: Call[] = []
     const baseModels: Handler = ({ url }) =>
       url.searchParams.get('verified_only') === 'true' ? page([]) : page([MODEL])
@@ -554,7 +554,7 @@ describe('Yeni egitim formu', () => {
     expect(option).not.toHaveTextContent('verified on this machine')
   })
 
-  it('dogrulanmis model yoksa filtre kapali baslar; acilip bos kalirsa tek tikla kapatilir', async () => {
+  it('without a verified model the filter starts off; if it is turned on and stays empty it can be turned off in one click', async () => {
     const baseModels: Handler = ({ url }) =>
       url.searchParams.get('verified_only') === 'true' ? page([]) : page([MODEL])
     vi.stubGlobal('fetch', apiMock(baseRoutes({ '/v1/base-models': baseModels })))
@@ -585,7 +585,7 @@ describe('Yeni egitim formu', () => {
     ).toBeInTheDocument()
   })
 
-  it('bu makinede dogrulanmis model varsa filtre acik baslar', async () => {
+  it('the filter starts on if there is a verified model on this machine', async () => {
     const verifiedModel = {
       ...MODEL,
       is_verified_on_this_gpu: true,
@@ -615,7 +615,7 @@ describe('Yeni egitim formu', () => {
     expect(screen.queryByRole('option', { name: /Baska Model 7B/ })).toBeNull()
   })
 
-  it('"onceki versiyondan basla" degisince on-ucus ve config onizlemesi tazelenir', async () => {
+  it('the preflight and the config preview refresh when "start from the previous version" changes', async () => {
     const calls: Call[] = []
     const chainVersion = '99999999-9999-9999-9999-999999999999'
     const chainable = { ...SFT_TEMPLATE, supports_init_from: true }
@@ -655,7 +655,7 @@ describe('Yeni egitim formu', () => {
     expect(lastRunPreview?.body?.init_from_model_version_id).toBe(chainVersion)
   })
 
-  it('?dataset= veri setini ve onu kabul eden sablonu secer', async () => {
+  it('?dataset= chooses the dataset and a template that accepts it', async () => {
     const calls: Call[] = []
     vi.stubGlobal('fetch', apiMock(baseRoutes(), calls))
     renderWithProviders(<NewTrainingPage />, {
@@ -671,7 +671,7 @@ describe('Yeni egitim formu', () => {
     expect(screen.queryByText(/active project was switched/)).toBeNull()
   })
 
-  it('baska projedeki veri setinde formu o projenin baglaminda acar', async () => {
+  it("for a dataset in another project opens the form in that project's context", async () => {
     const otherProject = '77777777-7777-7777-7777-777777777777'
     vi.stubGlobal(
       'fetch',
@@ -694,7 +694,7 @@ describe('Yeni egitim formu', () => {
     expect(useUiStore.getState().activeProjectId).toBe(otherProject)
   })
 
-  it('sunucunun donanima gore degistirdigi varsayilanlari ve nedenini gosterir', async () => {
+  it('shows the defaults the server changed for the hardware and the reason', async () => {
     const calls: Call[] = []
     const mpsTemplate = {
       ...SFT_TEMPLATE,
@@ -722,7 +722,7 @@ describe('Yeni egitim formu', () => {
     })
   })
 
-  it('olculen sure tahminini araligi ve dayanagiyla gosterir', async () => {
+  it('shows the measured duration estimate with its range and basis', async () => {
     const measured = {
       ...GREEN_PREFLIGHT,
       duration_estimate: {
@@ -743,7 +743,7 @@ describe('Yeni egitim formu', () => {
     expect(screen.getByText(/n=4 similar runs measured on this hardware/)).toBeInTheDocument()
   })
 
-  it('Donanim sayfasinin onerdigi konfigurasyon ve model adresten doldurulur', async () => {
+  it('the configuration and model suggested by the Hardware page are filled from the address', async () => {
     // The recommended values used to be entered into the form by hand.
     const calls: Call[] = []
     vi.stubGlobal('fetch', apiMock(baseRoutes(), calls))
@@ -761,7 +761,7 @@ describe('Yeni egitim formu', () => {
     })
   })
 
-  it('kuyruk onceligi formda; gecersiz deger hata verir, gecerlisi govdeye girer', async () => {
+  it('queue priority in the form; an invalid value gives an error, a valid one goes into the body', async () => {
     // `priority` used to be API-only.
     vi.stubGlobal('fetch', apiMock(baseRoutes()))
     renderWithProviders(<NewTrainingPage />)
@@ -781,7 +781,7 @@ describe('Yeni egitim formu', () => {
     expect(within(dialog).getByTestId('get-code-snippet')).toHaveTextContent('"priority": 5')
   })
 
-  it('Kodu al: govdeyi curl ve Python olarak verir, token degerini yazmaz', async () => {
+  it('Get code: gives the body as curl and Python, does not write the token value', async () => {
     localStorage.setItem('akort.access_token', 'GIZLI-TOKEN-DEGERI')
     vi.stubGlobal('fetch', apiMock(baseRoutes()))
     renderWithProviders(<NewTrainingPage />)
@@ -808,7 +808,7 @@ describe('Yeni egitim formu', () => {
     localStorage.removeItem('akort.access_token')
   })
 
-  it('birden fazla GPU kartinda secilen kart on-ucusa ve ise gider', async () => {
+  it('with several GPU cards the chosen card goes to the preflight and the job', async () => {
     const calls: Call[] = []
     const card = (index: number, name: string, total: number) => ({
       index,
@@ -851,7 +851,7 @@ describe('Yeni egitim formu', () => {
     await waitFor(() => expect(lastPreflight(calls)?.body?.device_index).toBe(1))
   })
 
-  it('tek kartli makinede kart secicisi gorunmez', async () => {
+  it('no card picker on a single-card machine', async () => {
     vi.stubGlobal(
       'fetch',
       apiMock(
@@ -910,7 +910,7 @@ function mountForm(overrides: Record<string, unknown | Handler>, calls: Call[] =
   return calls
 }
 
-describe('Yeni egitim formu: eylemler', () => {
+describe('New training form: actions', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
     useToastStore.setState({ toasts: [] })
@@ -927,7 +927,7 @@ describe('Yeni egitim formu: eylemler', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('kontrol listesi ve adim rayi bolume goturur; on-ucus uyarisi ve config onizleme hatasi', async () => {
+  it('the checklist and step rail lead to the section; preflight warning and config preview error', async () => {
     const scrolled: string[] = []
     const original = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = function (this: Element) {
@@ -980,7 +980,7 @@ describe('Yeni egitim formu: eylemler', () => {
     }
   })
 
-  it('secimler ve ayar govdeye girer; onizleme ve kuyruk reddi yaninda yazar; kuyruga alininca kosuya gidilir', async () => {
+  it('choices and settings go into the body; preview and queue rejections are written beside them; after queuing it goes to the run', async () => {
     let previews = 0
     let creates = 0
     const calls = mountForm({
@@ -1070,7 +1070,7 @@ describe('Yeni egitim formu: eylemler', () => {
     })
   })
 
-  it('veri seti formati secenekli (anyOf) alanda da esitlenir; kod penceresi kapatilir', async () => {
+  it('the dataset format is also synced in a field with choices (anyOf); the code dialog is closed', async () => {
     const calls = mountForm({
       '/v1/templates': [
         {

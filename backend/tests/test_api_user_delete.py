@@ -151,7 +151,7 @@ async def test_deletion_is_audited_with_a_readable_actor(
     logs = await client.get("/api/v1/audit-logs?action=user.delete", headers=admin_headers)
     assert logs.status_code == 200, logs.text
     rows = logs.json()["items"]
-    assert rows, "silme denetime yazilmadi"
+    assert rows, "the delete was not written to the audit log"
     latest = rows[0]
     assert latest["actor_email"]
     assert latest["detail"]["email"] == "denetim@example.com"

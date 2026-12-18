@@ -1299,7 +1299,11 @@ function TrendTab({ suiteId }: { suiteId: string }) {
         }
       />
       <PanelBody className="space-y-3">
-        <TrendChart data={chartData} lowerIsBetter={data.lower_is_better} />
+        <TrendChart
+          data={chartData}
+          bandLabel={t('evidence.field.ci')}
+          lowerIsBetter={data.lower_is_better}
+        />
         {noisy > 0 && <Alert tone="warn">{t('evaluations.trendNoise')}</Alert>}
         {data.excluded_mock > 0 && (
           <Alert tone="info">

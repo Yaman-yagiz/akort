@@ -106,8 +106,8 @@ def unsupported_reason(provider_kind: str) -> str | None:
     if engine_for(provider_kind) is not None:
         return None
     return (
-        "Demo (mock) saglayicisinda cikarim oturumu acilamaz: gercek bir model "
-        "yuklenmez. NVIDIA'da local-docker (vLLM), Mac'te local-process gerekir."
+        "Inference sessions cannot be opened on the demo (mock) provider: no real model "
+        "is loaded. NVIDIA needs local-docker (vLLM); a Mac needs local-process."
     )
 
 
@@ -141,7 +141,7 @@ def presets(*, unified_memory: bool) -> list[PresetOut]:
             key=SPARK_QWEN_PRESET,
             engine="vllm",
             base_model_hf_id="nvidia/Qwen3.6-35B-A3B-NVFP4",
-            source="DGX Spark devreye alma kilavuzu, Faz 8",
+            source="DGX Spark deployment guide, Phase 8",
             config=SessionConfig(
                 max_model_len=32768,
                 gpu_memory_utilization=0.4,
@@ -177,7 +177,7 @@ def resolve_config(
         if item.key == key:
             return item.config
     raise ValidationError(
-        f"Bilinmeyen hazir ayar: {key}.",
+        f"Unknown preset: {key}.",
         code="inference_unknown_preset",
         detail={"known": [p.key for p in presets(unified_memory=unified_memory)]},
     )
@@ -268,7 +268,7 @@ def vllm_args(config: SessionConfig) -> list[str]:
         args += ["--tool-call-parser", config.tool_call_parser]
     unknown = [arg for arg in args if arg.startswith("--") and arg not in VLLM_FLAGS]
     if unknown:  # pragma: no cover - if the schema and the list diverge
-        raise RuntimeError(f"Listede olmayan vLLM bayragi uretildi: {unknown}")
+        raise RuntimeError(f"Generated a vLLM flag that is not in the list: {unknown}")
     return args
 
 
@@ -315,7 +315,7 @@ def trtllm_args(config: SessionConfig) -> list[str]:
         args += ["--reasoning_parser", TRTLLM_REASONING_PARSERS[config.reasoning_parser]]
     unknown = [arg for arg in args if arg.startswith("--") and arg not in TRTLLM_FLAGS]
     if unknown:  # pragma: no cover - if the list and the generator diverge
-        raise RuntimeError(f"Listede olmayan TensorRT-LLM bayragi uretildi: {unknown}")
+        raise RuntimeError(f"Generated a TensorRT-LLM flag that is not in the list: {unknown}")
     return args
 
 
@@ -406,9 +406,9 @@ def job_memory_cap(configured: float, reserved: float, *, unified_memory: bool) 
     available = round(1.0 - reserved - margin, 4)
     if available < settings.inference_min_job_fraction:
         raise ConflictError(
-            f"Acik cikarim oturumlari bellegin %{round(reserved * 100)}'ini tutuyor; bu ise "
-            f"yer kalmadi (kalan %{max(0, round(available * 100))}). Oturumu durdurun ya da "
-            "oturumun bellek payini dusurun.",
+            f"Open inference sessions hold {round(reserved * 100)}% of memory; there is no room "
+            f"left for this job ({max(0, round(available * 100))}% remaining). Stop a session or "
+            "lower its memory share.",
             code="inference_memory_reserved",
             detail={"reserved": reserved, "available": max(0.0, available)},
         )
@@ -484,10 +484,10 @@ async def _version_weights(
             return {}
     elif pooling or weights == "full":
         raise ValidationError(
-            "Bu versiyonun agirligi tam model (adapter yok); agirlik secimi yalnizca LoRA "
-            "versiyonlarinda gecerlidir."
+            "This version's weights are a full model (no adapter); a weights choice applies "
+            "only to LoRA versions."
             if not pooling
-            else "Gomme ve yeniden siralama oturumlarinda agirlik secimi yoktur.",
+            else "Embedding and reranking sessions have no weights choice.",
             code="inference_weights_not_applicable",
             detail={"weights": weights, "requested": requested},
         )
@@ -497,9 +497,9 @@ async def _version_weights(
     if found is None:
         if requested == "merged":
             raise ValidationError(
-                "Bu versiyonun tamamlanmis birlestirilmis disa aktarimi yok. Once "
-                "'merged-safetensors' ya da 'vllm-ready' disa aktarimini alin ya da oturumu "
-                "adapter ile acin.",
+                "This version has no completed merged export. First run a "
+                "'merged-safetensors' or 'vllm-ready' export, or open the session "
+                "with the adapter.",
                 code="inference_no_merged_export",
             )
         return {}
@@ -570,20 +570,21 @@ async def resolve_source(
     if payload.base_model_id is not None:
         base = await session.get(BaseModelCatalog, payload.base_model_id)
         if base is None or not base.is_enabled:
-            raise NotFoundError("Taban model bulunamadi.", code="base_model_not_found")
+            raise NotFoundError("Base model not found.", code="base_model_not_found")
         tasks = set(base.task_types or [])
         mode = pooling_mode(tasks)
         if mode is None and not tasks & (CAUSAL_TASKS | {INFERENCE_ONLY_TASK}):
             raise ValidationError(
-                f"'{base.display_name}' metin ureten bir model degil "
-                f"({', '.join(sorted(tasks)) or '-'}); oturumda sunulamaz.",
+                f"'{base.display_name}' is not a text-generating model "
+                f"({', '.join(sorted(tasks)) or '-'}); it cannot be served in a session.",
                 code="inference_model_not_servable",
                 detail={"model_tasks": sorted(tasks)},
             )
         ref = base.local_path or base.hf_id
         if not ref:
             raise ValidationError(
-                "Taban modelin deposu ya da yerel yolu yok.", code="inference_model_not_servable"
+                "The base model has no repository or local path.",
+                code="inference_model_not_servable",
             )
         return (
             {
@@ -600,18 +601,18 @@ async def resolve_source(
 
     version = await session.get(ModelVersion, payload.model_version_id)
     if version is None:
-        raise NotFoundError("Model versiyonu bulunamadi.", code="model_version_not_found")
+        raise NotFoundError("Model version not found.", code="model_version_not_found")
     model = await session.get(FineTunedModel, version.fine_tuned_model_id)
     if model is None or model.project_id != payload.project_id:
         raise ValidationError(
-            "Model versiyonu bu projede degil.",
+            "The model version is not in this project.",
             code="target_project_mismatch",
         )
     mode = POOLING_MODES.get(str(model.task_type))
     if model.task_type not in CAUSAL_TASKS and mode is None:
         raise ValidationError(
-            f"'{model.name}' bir '{model.task_type}' modeli; oturumda yalnizca metin ureten "
-            "(LLM) modeller sunulur.",
+            f"'{model.name}' is a '{model.task_type}' model; sessions serve only text-generating "
+            "(LLM) models.",
             code="inference_model_not_servable",
             detail={"model_task": model.task_type},
         )
@@ -622,7 +623,7 @@ async def resolve_source(
     )
     if checkpoint is None:
         raise ValidationError(
-            "Model versiyonunun kaynak checkpoint'i yok; sunulacak agirlik bulunamadi.",
+            "The model version has no source checkpoint; there are no weights to serve.",
             code="inference_no_weights",
         )
     base = await session.get(BaseModelCatalog, model.base_model_id) if model.base_model_id else None
@@ -874,17 +875,18 @@ async def _llamacpp_engine(session: AsyncSession, requested: str) -> str:
     """Engine of a GGUF session: llama.cpp; another requested engine or a missing one is 422."""
     if requested not in {inference_engines.AUTO, inference_engines.LLAMACPP}:
         raise ValidationError(
-            f"GGUF modeli yalnizca llama.cpp ile sunulur; {requested} GGUF acmaz. "
-            "Motoru 'Otomatik' ya da llama.cpp secin.",
+            f"A GGUF model is served only by llama.cpp; {requested} cannot open GGUF. "
+            "Choose the 'Automatic' engine or llama.cpp.",
             code="inference_engine_needs_llamacpp",
             detail={"engine": requested, "available": [inference_engines.LLAMACPP]},
         )
     available = await inference_engines.available_engines(session)
     if inference_engines.LLAMACPP not in available:
         raise ValidationError(
-            "llama.cpp motoru bu kurulumda yok: NVIDIA'da imaji GPU dugumunde derleyin "
-            "(make build-inference-llamacpp); Mac'te host'a kurun (brew install llama.cpp) "
-            "ya da .env'de LLAMA_SERVER_BIN'i verin, sonra host worker'i yeniden baslatin.",
+            "The llama.cpp engine is not available in this installation: on NVIDIA build the "
+            "image on the GPU node (make build-inference-llamacpp); on a Mac install it on the "
+            "host (brew install llama.cpp) or set LLAMA_SERVER_BIN in .env, then restart the "
+            "host worker.",
             code="inference_engine_unavailable",
             detail={"engine": inference_engines.LLAMACPP, "available": available},
         )
@@ -921,11 +923,12 @@ async def _llamacpp_fraction(
     required = estimate.fraction
     if required > cap + 1e-9:
         raise ValidationError(
-            f"'{label}' bu GPU'da oturumda sunulamaz: tahmini {estimate.needed_mb} MB gerekiyor "
-            f"(GGUF {estimate.weights_mb} MB, KV onbellegi {estimate.kv_cache_mb} MB, calisma "
-            f"alani {estimate.runtime_mb} MB); oturumlara ayrilabilen en fazla "
-            f"{int(cap * estimate.total_mb)} MB (%{round(cap * 100)}). max_model_len ya da es "
-            "zamanli dizi sayisini dusurun ya da daha kucuk nicemli bir GGUF secin.",
+            f"'{label}' cannot be served in a session on this GPU: an estimated "
+            f"{estimate.needed_mb} MB is needed (GGUF {estimate.weights_mb} MB, KV cache "
+            f"{estimate.kv_cache_mb} MB, workspace {estimate.runtime_mb} MB); sessions can be "
+            f"given at most {int(cap * estimate.total_mb)} MB ({round(cap * 100)}%). Lower "
+            "max_model_len or the number of concurrent sequences, or choose a smaller quantized "
+            "GGUF.",
             code="inference_model_too_large",
             detail={
                 "model": label,
@@ -960,7 +963,7 @@ async def _place_session(
     if not gpu_engine:
         if requested is not None and gpu_devices.is_multi_gpu(node):
             raise ValidationError(
-                f"Bu oturum {engine} motoruyla acilir ve GPU karti secilemez.",
+                f"This session opens with the {engine} engine and no GPU card can be chosen.",
                 code="gpu_device_not_applicable",
                 detail={"engine": engine, "requested": requested},
             )
@@ -1006,8 +1009,8 @@ async def create_session(
         ).to_dict()
     elif payload.engine == inference_engines.LLAMACPP:
         raise ValidationError(
-            "llama.cpp yalnizca katalogdaki GGUF modellerini sunar; bu model "
-            f"{engine} ile acilir. Motoru 'Otomatik' birakin.",
+            "llama.cpp serves only the GGUF models in the catalog; this model opens "
+            f"with {engine}. Leave the engine on 'Automatic'.",
             code="inference_engine_needs_gguf",
             detail={"engine": payload.engine, "available": [engine]},
         )
@@ -1028,8 +1031,8 @@ async def create_session(
         source["engine_decision"] = decision.to_dict()
     elif not gguf and payload.engine != inference_engines.AUTO:
         raise ValidationError(
-            f"Bu oturum {engine} motoruyla acilir; motor secimi yalnizca NVIDIA kurulumunda, "
-            "metin ureten modellerde gecerlidir.",
+            f"This session opens with the {engine} engine; an engine choice applies only to "
+            "text-generating models on an NVIDIA installation.",
             code="inference_engine_unavailable",
             detail={"engine": payload.engine, "available": [engine]},
         )
@@ -1044,8 +1047,8 @@ async def create_session(
         inference_engines.LLAMACPP,
     }:
         raise ValidationError(
-            f"'{source['label']}' yalnizca vLLM ile sunulur (NVIDIA, local-docker). Bu kurulumun "
-            f"motoru: {engine}.",
+            f"'{source['label']}' is served only by vLLM (NVIDIA, local-docker). This "
+            f"installation's engine: {engine}.",
             code="inference_engine_mismatch",
         )
 
@@ -1126,10 +1129,11 @@ async def create_session(
             # they asked for fit, the model's need does not.
             raised = fraction > config_requested + 1e-9
             raise ConflictError(
-                (f"GPU {room.index} kartinda oturumlarin" if room else "Oturumlarin")
-                + f" bellek payi toplami %{round(cap * 100)}'i asamaz: acik oturumlar "
-                f"%{round(reserved * 100)}, istenen %{round(fraction * 100)}"
-                + (" (model bu payi gerektiriyor)." if raised else "."),
+                "The total memory share of sessions"
+                + (f" on GPU {room.index}" if room else "")
+                + f" cannot exceed {round(cap * 100)}%: open sessions "
+                f"{round(reserved * 100)}%, requested {round(fraction * 100)}%"
+                + (" (the model needs this share)." if raised else "."),
                 code="inference_memory_cap",
                 detail={
                     "cap": cap,
@@ -1152,7 +1156,7 @@ async def create_session(
     ttl = payload.ttl_minutes or settings.inference_default_ttl_minutes
     if ttl > settings.inference_max_ttl_minutes:
         raise ValidationError(
-            f"Oturum omru en fazla {settings.inference_max_ttl_minutes} dakika olabilir.",
+            f"A session can live for at most {settings.inference_max_ttl_minutes} minutes.",
             code="inference_ttl_too_long",
             detail={"max": settings.inference_max_ttl_minutes},
         )
@@ -1195,8 +1199,8 @@ async def assert_export_not_loading(session: AsyncSession, export_id: uuid.UUID)
     names = list(loading)
     if names:
         raise ConflictError(
-            f"Bu disa aktarimin agirliklarini yukleyen bir cikarim oturumu var ({names[0]}); "
-            "oturum hazir olunca ya da durdurulunca silinebilir.",
+            f"An inference session is loading this export's weights ({names[0]}); "
+            "the export can be deleted once the session is ready or stopped.",
             code="export_in_use",
             detail={"sessions": names},
         )
@@ -1205,7 +1209,7 @@ async def assert_export_not_loading(session: AsyncSession, export_id: uuid.UUID)
 async def get_session(session: AsyncSession, session_id: uuid.UUID) -> InferenceSession:
     record = await session.get(InferenceSession, session_id)
     if record is None:
-        raise NotFoundError("Cikarim oturumu bulunamadi.", code="inference_session_not_found")
+        raise NotFoundError("Inference session not found.", code="inference_session_not_found")
     return record
 
 
@@ -1267,7 +1271,7 @@ def job_base_url(record: InferenceSession) -> str:
 def require_ready(record: InferenceSession) -> None:
     if record.status != READY:
         raise ConflictError(
-            f"Oturum hazir degil (durum: {record.status}).",
+            f"The session is not ready (status: {record.status}).",
             code="inference_not_ready",
             detail={"status": record.status},
         )
@@ -1278,11 +1282,11 @@ def require_engine(record: InferenceSession, *, pooling: bool) -> None:
     is_pooling = record.engine == POOLING_ENGINE
     if is_pooling != pooling:
         raise ConflictError(
-            "Bu oturum gomme/yeniden siralama modeli sunar; sohbet icin metin ureten bir model "
-            "acin."
+            "This session serves an embedding/reranking model; for chat, open a "
+            "text-generating model."
             if is_pooling
-            else "Bu oturum metin ureten bir model sunar; gomme/yeniden siralama icin ilgili "
-            "modelle oturum acin.",
+            else "This session serves a text-generating model; for embedding/reranking, open a "
+            "session with the matching model.",
             code="inference_wrong_engine",
             detail={"engine": record.engine},
         )
@@ -1358,23 +1362,27 @@ def serve_command(record: InferenceSession) -> str:
     lines: list[str] = []
     if record.engine != "vllm":
         lines.append(
-            "# Bu oturum transformers motoruyla (Mac, gelistirme) acildi; asagidaki satir "
-            "ayni ayarlarin vLLM karsiligidir."
+            "# This session was opened with the transformers engine (Mac, development); the "
+            "line below is the vLLM equivalent of the same settings."
         )
     if source.get("weights") == "merged":
         # Merged export: full model directory, no LoRA.
         lines.append(
-            f"# Birlestirilmis disa aktarim: {source.get('merged_prefix')} (yerel dizine indirin)"
+            f"# Merged export: {source.get('merged_prefix')} (download it to a local directory)"
         )
         argv[2] = "./merged"
         argv += ["--served-model-name", record.served_model_name]
     elif source.get("checkpoint_prefix") and source.get("weights") == "full":
         # Full-weight version: the model is the checkpoint directory itself, no LoRA.
-        lines.append(f"# Checkpoint: {source['checkpoint_prefix']} (yerel dizine indirin)")
+        lines.append(
+            f"# Checkpoint: {source['checkpoint_prefix']} (download it to a local directory)"
+        )
         argv[2] = "./checkpoint"
         argv += ["--served-model-name", record.served_model_name]
     elif source.get("checkpoint_prefix"):
-        lines.append(f"# Checkpoint: {source['checkpoint_prefix']} (yerel dizine indirin)")
+        lines.append(
+            f"# Checkpoint: {source['checkpoint_prefix']} (download it to a local directory)"
+        )
         argv += [
             "--served-model-name",
             f"{record.served_model_name}-base",
@@ -1400,17 +1408,19 @@ def _trtllm_command(source: dict[str, Any], config: SessionConfig) -> str:
         kv_cache_max_tokens=(source.get("engine_decision") or {}).get("kv_cache_max_tokens"),
     )
     lines = [
-        "# TensorRT-LLM (PyTorch arka ucu). LLM API ayarlarini extra-llm-api.yaml dosyasina yazin:",
+        "# TensorRT-LLM (PyTorch backend). Write the LLM API settings to extra-llm-api.yaml:",
         f"#   {json.dumps(options, separators=(',', ':'))}",
     ]
     model = str(source.get("base_model_ref") or "<model>")
     if source.get("weights") == "merged":
         lines.append(
-            f"# Birlestirilmis disa aktarim: {source.get('merged_prefix')} (yerel dizine indirin)"
+            f"# Merged export: {source.get('merged_prefix')} (download it to a local directory)"
         )
         model = "./merged"
     elif source.get("checkpoint_prefix"):
-        lines.append(f"# Checkpoint: {source['checkpoint_prefix']} (yerel dizine indirin)")
+        lines.append(
+            f"# Checkpoint: {source['checkpoint_prefix']} (download it to a local directory)"
+        )
         model = "./checkpoint"
     argv = [
         "trtllm-serve",

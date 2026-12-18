@@ -40,14 +40,14 @@ class TextClassificationConfig(BaseTrainingConfig):
 SPEC = register(
     TemplateSpec(
         key="text-classification",
-        name="Metin Siniflandirma",
-        description="BERT/DeBERTa ailesi encoder modelleriyle metin siniflandirma.",
+        name="Text Classification",
+        description="Text classification with BERT/DeBERTa family encoder models.",
         modality=Modality.TEXT,
         task_type=TaskType.TEXT_CLASSIFICATION,
         config_model=TextClassificationConfig,
         image_ref="akort/training-text-classification:1",
         entrypoint="python -u /app/train.py",
         accepted_formats=(DatasetFormat.TEXT_CLASSIFICATION,),
-        tags=("encoder", "siniflandirma"),
+        tags=("encoder", "classification"),
     )
 )

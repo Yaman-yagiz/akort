@@ -79,8 +79,8 @@ def _mfa_context(request: Request) -> mfa.Context:
 @router.post(
     "/login",
     response_model=TokenResponse | MfaChallengeResponse,
-    summary="Oturum ac",
-    responses={429: {"description": "Cok fazla deneme; `Retry-After` basligina uyun."}},
+    summary="Sign in",
+    responses={429: {"description": "Too many attempts; respect the `Retry-After` header."}},
     dependencies=[Allow("public")],
 )
 async def login(
@@ -108,7 +108,10 @@ async def login(
 
 
 @router.post(
-    "/refresh", response_model=TokenResponse, summary="Token yenile", dependencies=[Allow("public")]
+    "/refresh",
+    response_model=TokenResponse,
+    summary="Refresh the token",
+    dependencies=[Allow("public")],
 )
 async def refresh(payload: RefreshRequest, request: Request, session: DbSession) -> TokenResponse:
     pair = await auth_service.refresh_tokens(
@@ -128,7 +131,7 @@ async def refresh(payload: RefreshRequest, request: Request, session: DbSession)
 @router.post(
     "/logout",
     response_model=MessageResponse,
-    summary="Oturumu kapat",
+    summary="Sign out",
     dependencies=[Allow("authenticated")],
 )
 async def logout(
@@ -148,14 +151,14 @@ async def logout(
         # A logout without a body also closes this session (the access token's `rt`).
         session_jti=getattr(request.state, "session_jti", None),
     )
-    return MessageResponse(message="Oturum kapatildi.")
+    return MessageResponse(message="Signed out.")
 
 
 @router.get(
     "/me",
     response_model=MeOut,
     response_model_by_alias=True,
-    summary="Oturumdaki kullanici ve etkin yetkileri",
+    summary="The signed-in user and their effective permissions",
     dependencies=[Allow(AUTHENTICATED)],
 )
 async def me(session: DbSession, user: CurrentUser) -> MeOut:
@@ -180,7 +183,7 @@ async def me(session: DbSession, user: CurrentUser) -> MeOut:
     "/change-password",
     response_model=TokenResponse,
     status_code=status.HTTP_200_OK,
-    summary="Parola degistir (diger butun oturumlar kapanir)",
+    summary="Change password (all other sessions are closed)",
     dependencies=[Allow("authenticated")],
 )
 async def change_password(
@@ -235,23 +238,23 @@ async def _challenge_user(session: DbSession, token: str, *, purpose: str) -> Us
     password was entered (an admin reset MFA, the password changed)."""
     claims = decode_token(token, expected_type="mfa")
     if claims.get("purpose") != purpose:
-        raise AuthenticationError("Gecersiz dogrulama belirteci.", code="mfa_challenge_invalid")
+        raise AuthenticationError("Invalid verification challenge.", code="mfa_challenge_invalid")
     user = await get_auth_provider().get_by_id(session, str(claims.get("sub", "")))
     if user is None or not user.is_active:
-        raise AuthenticationError("Kullanici bulunamadi veya pasif.", code="user_inactive")
+        raise AuthenticationError("User not found or inactive.", code="user_inactive")
     revoked = user.sessions_revoked_at
     if revoked is not None and issued_before(claims, revoked):
-        raise AuthenticationError(
-            "Oturum sonlandirildi. Yeniden giris yapin.", code="session_revoked"
-        )
+        raise AuthenticationError("The session was ended. Sign in again.", code="session_revoked")
     return user
 
 
 @router.post(
     "/mfa/verify",
     response_model=TokenResponse,
-    summary="Ikinci adim: dogrulayici kodu ya da kurtarma kodu",
-    responses={429: {"description": "Cok fazla hatali kod; ikinci adim gecici kilitli."}},
+    summary="Second step: authenticator code or recovery code",
+    responses={
+        429: {"description": "Too many wrong codes; the second step is temporarily locked."}
+    },
     dependencies=[Allow("public")],
 )
 async def mfa_verify(
@@ -259,7 +262,7 @@ async def mfa_verify(
 ) -> TokenResponse:
     user = await _challenge_user(session, payload.mfa_token, purpose="verify")
     if not user.mfa_enabled:
-        raise AuthenticationError("Gecersiz dogrulama belirteci.", code="mfa_challenge_invalid")
+        raise AuthenticationError("Invalid verification challenge.", code="mfa_challenge_invalid")
     method = await mfa.verify(session, user, payload.code, _mfa_context(request))
     detail: dict[str, Any] = {"mfa": method}
     if method == "recovery":
@@ -279,7 +282,7 @@ async def mfa_verify(
 @router.post(
     "/mfa/enroll/start",
     response_model=MfaSetupOut,
-    summary="Zorunlu kurulum: siri uret (oturum acilmadan)",
+    summary="Required setup: generate the secret (before sign-in)",
     dependencies=[Allow("public")],
 )
 async def mfa_enroll_start(payload: MfaTokenRequest, session: DbSession) -> MfaSetupOut:
@@ -293,7 +296,7 @@ async def mfa_enroll_start(payload: MfaTokenRequest, session: DbSession) -> MfaS
 @router.post(
     "/mfa/enroll/finish",
     response_model=MfaEnabledResponse,
-    summary="Zorunlu kurulum: kodla onayla ve oturumu ac",
+    summary="Required setup: confirm with a code and sign in",
     dependencies=[Allow("public")],
 )
 async def mfa_enroll_finish(
@@ -316,7 +319,7 @@ async def mfa_enroll_finish(
 @router.get(
     "/mfa",
     response_model=MfaStatusOut,
-    summary="Iki adimli dogrulama durumu",
+    summary="Two-factor authentication status",
     dependencies=[Allow("authenticated")],
 )
 async def mfa_status(session: DbSession, user: CurrentUser) -> MfaStatusOut:
@@ -326,7 +329,7 @@ async def mfa_status(session: DbSession, user: CurrentUser) -> MfaStatusOut:
 @router.post(
     "/mfa/setup",
     response_model=MfaSetupOut,
-    summary="Iki adimli dogrulamayi kurmaya basla (parola ister)",
+    summary="Start setting up two-factor authentication (requires password)",
     dependencies=[Allow("authenticated")],
 )
 async def mfa_setup(
@@ -334,7 +337,8 @@ async def mfa_setup(
 ) -> MfaSetupOut:
     if user.auth_provider != "local":
         raise ConflictError(
-            "SSO ile giren kullanicinin iki adimli dogrulamasini kimlik saglayici yurutur.",
+            "For a user who signs in with SSO, the identity provider handles two-factor "
+            "authentication.",
             code="mfa_managed_by_idp",
         )
     await auth_service.verify_current_password(
@@ -354,7 +358,7 @@ async def mfa_setup(
 @router.post(
     "/mfa/enable",
     response_model=MfaEnabledResponse,
-    summary="Kodla onayla ve ac (diger oturumlar kapanir)",
+    summary="Confirm with a code and turn on (other sessions are closed)",
     dependencies=[Allow("authenticated")],
 )
 async def mfa_enable(
@@ -379,7 +383,7 @@ async def mfa_enable(
 @router.post(
     "/mfa/disable",
     response_model=MfaStatusOut,
-    summary="Iki adimli dogrulamayi kapat (parola ve kod ister)",
+    summary="Turn off two-factor authentication (requires password and code)",
     dependencies=[Allow("authenticated")],
 )
 async def mfa_disable(
@@ -394,7 +398,7 @@ async def mfa_disable(
 @router.post(
     "/mfa/recovery-codes",
     response_model=MfaRecoveryCodesOut,
-    summary="Yeni kurtarma kodlari (eskiler gecersiz olur)",
+    summary="New recovery codes (the old ones stop working)",
     dependencies=[Allow("authenticated")],
 )
 async def mfa_recovery_codes(
@@ -413,9 +417,7 @@ class SsoExchange(BaseModel):
     code: str = Field(min_length=10, max_length=200)
 
 
-@router.get(
-    "/oidc/config", summary="SSO yapilandirmasi (herkese acik)", dependencies=[Allow("public")]
-)
+@router.get("/oidc/config", summary="SSO configuration (public)", dependencies=[Allow("public")])
 async def oidc_config() -> dict[str, Any]:
     """Whether the login screen should show the SSO button.
 
@@ -428,7 +430,7 @@ async def oidc_config() -> dict[str, Any]:
 
 @router.get(
     "/oidc/login",
-    summary="SSO girisini baslat",
+    summary="Start SSO sign-in",
     response_class=RedirectResponse,
     dependencies=[Allow("public")],
 )
@@ -440,7 +442,7 @@ async def oidc_login() -> RedirectResponse:
 
 @router.get(
     "/oidc/callback",
-    summary="SSO geri donusu",
+    summary="SSO callback",
     response_class=RedirectResponse,
     dependencies=[Allow("public")],
 )
@@ -504,7 +506,7 @@ async def oidc_callback(
 @router.post(
     "/oidc/exchange",
     response_model=TokenResponse,
-    summary="SSO devir kodunu token'a cevir",
+    summary="Exchange the SSO handoff code for a token",
     dependencies=[Allow("public")],
 )
 async def oidc_exchange(payload: SsoExchange, session: DbSession) -> TokenResponse:
@@ -514,7 +516,7 @@ async def oidc_exchange(payload: SsoExchange, session: DbSession) -> TokenRespon
     data = await oidc.take_handoff(payload.code)
     user = await get_auth_provider().get_by_id(session, str(data["user_id"]))
     if user is None or not user.is_active:
-        raise AuthenticationError("Kullanici bulunamadi veya pasif.", code="user_inactive")
+        raise AuthenticationError("User not found or inactive.", code="user_inactive")
     return TokenResponse(
         access_token=str(data["access_token"]),
         refresh_token=str(data["refresh_token"]),

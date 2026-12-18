@@ -148,7 +148,7 @@ def wait_version(api: Api, version_id: str, timeout: float = VALIDATION_TIMEOUT)
         body = api.ok(api.get(f"/v1/dataset-versions/{version_id}"))
         return body if body["status"] in TERMINAL_VERSION else None
 
-    return wait_until(probe, timeout=timeout, interval=1.0, what=f"versiyon {version_id}")
+    return wait_until(probe, timeout=timeout, interval=1.0, what=f"version {version_id}")
 
 
 def validate(
@@ -214,7 +214,7 @@ def row_key(row: dict[str, Any]) -> str:
 def record_metric(name: str, value: Any) -> None:
     """Records performance numbers for the report (if the environment variable is set)."""
     target = os.environ.get("AKORT_QA_METRICS")
-    print(f"[metrik] {name} = {value}")
+    print(f"[metric] {name} = {value}")
     if not target:
         return
     path = Path(target)
@@ -415,7 +415,7 @@ def test_demo_format_end_to_end(researcher: Api, project: dict[str, Any], fmt: s
     assert stats["format"] == fmt
     assert stats["row_count"] == len(lines)
     for key in STAT_KEYS[fmt]:
-        assert key in stats["aggregate"], f"{fmt}: '{key}' istatistigi yok"
+        assert key in stats["aggregate"], f"{fmt}: no '{key}' statistic"
     if "label_distribution" in stats["aggregate"]:
         assert sum(stats["aggregate"]["label_distribution"].values()) == len(lines)
 
@@ -739,7 +739,7 @@ def test_missing_required_fields_reported_with_line(
     version = validate(researcher, version_id)
     assert version["status"] == "invalid"
     errors = version["validation_errors_json"]
-    assert errors, "gecersiz versiyonda hata listesi bos"
+    assert errors, "the error list of an invalid version is empty"
     first = errors[0]
     assert first["code"] == code, errors
     assert first["line"] == 4
@@ -812,7 +812,7 @@ def test_empty_file_gives_explicit_error(researcher: Api, project: dict[str, Any
     assert empty["size_bytes"] == 0
     version = validate(researcher, version_id)
     assert version["status"] == "invalid"
-    assert version["validation_errors_json"], "kullanici nedenini goremiyor"
+    assert version["validation_errors_json"], "the user cannot see the reason"
 
 
 def test_empty_file_is_invalid(researcher: Api, project: dict[str, Any]) -> None:
@@ -861,9 +861,7 @@ def test_deeply_nested_json_does_not_hang_version(researcher: Api, project: dict
         stuck = researcher.ok(researcher.get(f"/v1/dataset-versions/{version_id}"))
         # No recovery path either: revalidation is only for 'invalid'.
         retry = researcher.post(f"/v1/dataset-versions/{version_id}/revalidate")
-        pytest.fail(
-            f"versiyon '{stuck['status']}' durumunda kaldi; revalidate -> {retry.status_code}"
-        )
+        pytest.fail(f"version stuck in '{stuck['status']}'; revalidate -> {retry.status_code}")
     assert version["status"] == "invalid"
 
 
@@ -879,7 +877,7 @@ def test_reupload_same_filename_after_invalid(researcher: Api, project: dict[str
     version = wait_version(researcher, version_id)
     assert version["status"] == "ready"
     assert version["row_count"] == 10, (
-        f"{version['row_count']} satir; dosya sayisi {len(version['files'])}"
+        f"{version['row_count']} rows; file count {len(version['files'])}"
     )
 
 
@@ -908,7 +906,7 @@ def test_non_jsonl_filename_is_flagged(researcher: Api, project: dict[str, Any])
     flagged = version["status"] == "invalid" or any(
         "jsonl" in json.dumps(w) for w in version["stats_json"].get("warnings", [])
     )
-    assert flagged, "egitimde 0 satir gorunecek bir versiyon 'ready' ve uyarisiz"
+    assert flagged, "a version that training will see as 0 rows is 'ready' and has no warning"
 
 
 def test_corrupt_audio_asset_is_detected(researcher: Api, project: dict[str, Any]) -> None:
@@ -933,9 +931,9 @@ def test_corrupt_audio_asset_is_detected(researcher: Api, project: dict[str, Any
         return body if "audio_analysis" in body["stats_json"] else None
 
     try:
-        version = wait_until(analysed, timeout=60, interval=3, what="ses analizi")
+        version = wait_until(analysed, timeout=60, interval=3, what="audio analysis")
     except AssertionError:
-        pytest.fail(f"durum={version['status']}; 6 kirik WAV hic fark edilmedi")
+        pytest.fail(f"status={version['status']}; 6 broken WAVs were never noticed")
     assert version["stats_json"]["audio_analysis"]["broken_count"] == 6
 
 
@@ -1031,7 +1029,7 @@ def test_multipart_small_chunk_and_abort(researcher: Api, project: dict[str, Any
     assert small.json()["detail"]["min_bytes"] == 5 * 1024 * 1024
 
     aborted = researcher.ok(researcher.delete(f"{base}/{rec['id']}"))
-    assert "iptal" in aborted["message"]
+    assert "cancelled" in aborted["message"]
     late = researcher.client.put(
         f"{base}/{rec['id']}/chunks/3", files={"file": ("k.jsonl", b"son")}
     )
@@ -1116,7 +1114,7 @@ def test_versioning_preserves_old_version(researcher: Api, project: dict[str, An
     assert new["version_no"] == 2 and new["status"] == "uploading"
     assert new["notes"] == "v2: +5 satir"
     detail_v2 = researcher.ok(researcher.get(f"/v1/dataset-versions/{new['id']}"))
-    assert detail_v2["files"] == [], "yeni versiyon onceki dosyalari tasimamali"
+    assert detail_v2["files"] == [], "the new version must not carry the previous files"
 
     changed = dict(v1_rows[0], text=v1_rows[0]["text"] + " degisti")
     v2_rows = [
@@ -1246,7 +1244,7 @@ def test_restricted_preview_is_audited(
         for e in entries
         if e["object_id"] in {dataset["id"], version["id"]} and "preview" in e["action"]
     ]
-    assert touched, "rehber: kisitli veride 'her erisim denetime yazilir'"
+    assert touched, "guide: on restricted data 'every access is audited'"
 
 
 def test_datasheet_get_put_rules(researcher: Api, admin: Api, ready_tc: dict[str, Any]) -> None:
@@ -1257,7 +1255,7 @@ def test_datasheet_get_put_rules(researcher: Api, admin: Api, ready_tc: dict[str
     assert len(required) == 10
     assert sheet["completeness"]["required"] == 10
     assert sheet["version_id"] == ready_tc["version"]["id"]
-    assert sheet["measured"], "olculen yari bos"
+    assert sheet["measured"], "the measured half is empty"
     assert "labeling" in sheet
 
     path = f"/v1/datasets/{dataset_id}/datasheet"
@@ -1316,7 +1314,7 @@ def test_archive_requires_delete_right_and_exact_name(
     ok = researcher.ok(
         researcher.post(path, json={"confirm_name": dataset["name"], "reason": "QA temizligi"})
     )
-    assert "arsiv" in ok["message"]
+    assert "archived" in ok["message"]
 
     listing = researcher.ok(
         researcher.get("/v1/datasets", params={"project_id": project["id"], "limit": 200})
@@ -1351,7 +1349,7 @@ def test_archived_name_lock_is_explained(
     body = again.json()
     assert body["code"] == "dataset_name_taken"
     assert body["detail"]["archived"] is True
-    assert "ARSIV" in body["message"].upper()
+    assert "ARCHIVED" in body["message"].upper()
 
 
 def test_archived_dataset_is_read_only(
@@ -1456,7 +1454,7 @@ def test_preview_split_with_multiple_files(researcher: Api, project: dict[str, A
             data = {"text": row["data"]["text"].strip(), "label": str(row["data"]["label"])}
             if split_by_key[row_key(data)] != split:
                 wrong += 1
-    assert wrong == 0, f"{wrong} satir onizlemede yanlis split etiketiyle gosteriliyor"
+    assert wrong == 0, f"{wrong} rows are shown in the preview with the wrong split label"
 
 
 def test_preview_is_fast_with_many_assets(researcher: Api, project: dict[str, Any]) -> None:
@@ -1473,7 +1471,7 @@ def test_preview_is_fast_with_many_assets(researcher: Api, project: dict[str, An
     elapsed = time.perf_counter() - started
     record_metric("preview_120_assets_seconds", round(elapsed, 2))
     assert preview["total"] == 120
-    assert elapsed < 2.0, f"onizleme {elapsed:.1f} sn (120 varlik dosyasi)"
+    assert elapsed < 2.0, f"preview {elapsed:.1f} s (120 asset files)"
 
 
 # --- 7. Role and project membership ------------------------------------------------
@@ -1569,7 +1567,9 @@ def test_dataset_list_hides_other_projects(
             api.get("/v1/datasets", params={"limit": 200, "search": foreign_dataset["name"]})
         )
         names = {d["name"] for d in body["items"]}
-        assert foreign_dataset["name"] not in names, f"{api.email} uye olmadigi veri setini goruyor"
+        assert foreign_dataset["name"] not in names, (
+            f"{api.email} sees a dataset they are not a member of"
+        )
 
 
 # --- 8. Performance ------------------------------------------------------------

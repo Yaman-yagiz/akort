@@ -41,38 +41,40 @@ def validate_asr_manifest(rows: list[dict[str, Any]]) -> ValidationReport:
         speaker_id = row.get("speaker_id")
 
         if not isinstance(audio_path, str) or not audio_path.strip():
-            report.add_error(line, "missing_audio_path", "'audio_path' bos olamaz.")
+            report.add_error(line, "missing_audio_path", "'audio_path' must not be empty.")
             continue
         if audio_path.startswith("/") or ".." in audio_path:
             report.add_error(
                 line,
                 "unsafe_audio_path",
-                "'audio_path' veri seti koklu goreli bir yol olmalidir.",
+                "'audio_path' must be a path relative to the dataset root.",
             )
             continue
         if audio_path in seen_paths:
-            report.add_error(line, "duplicate_audio_path", "Ayni ses dosyasi birden fazla kez.")
+            report.add_error(
+                line, "duplicate_audio_path", "The same audio file appears more than once."
+            )
             continue
         if not isinstance(text, str) or not text.strip():
-            report.add_error(line, "missing_text", "'text' bos olamaz.")
+            report.add_error(line, "missing_text", "'text' must not be empty.")
             continue
         if not isinstance(duration, int | float) or not (
             0 < float(duration) <= MAX_DURATION_SECONDS
         ):
             report.add_error(
-                line, "invalid_duration", "'duration' 0 ile 3600 saniye arasinda olmalidir."
+                line, "invalid_duration", "'duration' must be between 0 and 3600 seconds."
             )
             continue
         if not isinstance(sample_rate, int) or sample_rate <= 0:
             report.add_error(
-                line, "invalid_sample_rate", "'sample_rate' pozitif tam sayi olmalidir."
+                line, "invalid_sample_rate", "'sample_rate' must be a positive integer."
             )
             continue
         if not isinstance(language, str) or not language.strip():
-            report.add_error(line, "missing_language", "'language' zorunludur (or. 'tr').")
+            report.add_error(line, "missing_language", "'language' is required (e.g. 'tr').")
             continue
         if speaker_id is not None and not isinstance(speaker_id, str):
-            report.add_error(line, "invalid_speaker_id", "'speaker_id' metin veya null olmalidir.")
+            report.add_error(line, "invalid_speaker_id", "'speaker_id' must be a string or null.")
             continue
 
         seen_paths.add(audio_path)
@@ -114,7 +116,7 @@ def validate_asr_manifest(rows: list[dict[str, Any]]) -> ValidationReport:
         report.warnings.append(
             {
                 "code": "mixed_sample_rates",
-                "message": "Farkli sample rate'ler var; on isleme 16 kHz'e resample edecek.",
+                "message": "Sample rates differ; preprocessing will resample to 16 kHz.",
                 "rates": dict(sample_rates),
             }
         )
@@ -122,7 +124,10 @@ def validate_asr_manifest(rows: list[dict[str, Any]]) -> ValidationReport:
         report.warnings.append(
             {
                 "code": "small_corpus",
-                "message": "Toplam sure 10 dakikanin altinda; ASR ince ayari icin az olabilir.",
+                "message": (
+                    "Total duration is under 10 minutes; this may be too little for ASR "
+                    "fine-tuning."
+                ),
             }
         )
     return report
@@ -177,21 +182,23 @@ def validate_audio_classification(rows: list[dict[str, Any]]) -> ValidationRepor
         label = row.get("label")
         duration = row.get("duration")
         if not isinstance(audio_path, str) or not audio_path.strip():
-            report.add_error(line, "missing_audio_path", "'audio_path' bos olamaz.")
+            report.add_error(line, "missing_audio_path", "'audio_path' must not be empty.")
             continue
         if audio_path.startswith("/") or ".." in audio_path:
-            report.add_error(line, "unsafe_audio_path", "Goreli bir yol bekleniyor.")
+            report.add_error(line, "unsafe_audio_path", "A relative path is expected.")
             continue
         if audio_path in seen_paths:
-            report.add_error(line, "duplicate_audio_path", "Ayni ses dosyasi birden fazla kez.")
+            report.add_error(
+                line, "duplicate_audio_path", "The same audio file appears more than once."
+            )
             continue
         if label is None or not isinstance(label, str | int):
-            report.add_error(line, "missing_label", "'label' zorunludur.")
+            report.add_error(line, "missing_label", "'label' is required.")
             continue
         if not isinstance(duration, int | float) or not (
             0 < float(duration) <= MAX_DURATION_SECONDS
         ):
-            report.add_error(line, "invalid_duration", "'duration' gecerli degil.")
+            report.add_error(line, "invalid_duration", "'duration' is not valid.")
             continue
         seen_paths.add(audio_path)
         durations.append(float(duration))
@@ -216,7 +223,7 @@ def validate_audio_classification(rows: list[dict[str, Any]]) -> ValidationRepor
         "duration_seconds_histogram": _duration_histogram(durations),
     }
     if len(labels) < 2:
-        report.warnings.append({"code": "single_class", "message": "Tek sinif var."})
+        report.warnings.append({"code": "single_class", "message": "There is only one class."})
     return report
 
 

@@ -151,7 +151,7 @@ def check_runtimes(repo: Path, data: dict[str, Any], today: date, report: Report
             if not found:
                 report.errors.append(
                     f"{name}: rule '{rule.product}' did not match ({rule.pattern}); "
-                    "dosya degistiyse scripts/check_eol.py RULES'u guncelleyin"
+                    "if the file changed, update RULES in scripts/check_eol.py"
                 )
             for value in sorted(set(found)):
                 cycle = rule.to_cycle(value, cycles)
@@ -216,7 +216,7 @@ def check_images(repo: Path, report: Report) -> None:
         if pattern is None:
             report.errors.append(
                 f"untracked image '{repository}': add it to RULES in check_eol.py "
-                "ya da UNTRACKED'a nedeniyle ekleyin"
+                "or to UNTRACKED with a reason"
             )
         else:
             used.add(pattern)

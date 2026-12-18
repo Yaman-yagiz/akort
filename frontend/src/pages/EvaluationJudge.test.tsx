@@ -95,17 +95,17 @@ async function openJudgeTab() {
   await userEvent.click(tab)
 }
 
-describe('Degerlendirme: yargic sekmesi', () => {
+describe('Evaluation: judge tab', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('yargic kullanilmadiysa sekme HIC cikmaz', async () => {
+  it('the tab NEVER appears if no judge was used', async () => {
     // Showing an empty tab would be a feature that is promised but not delivered.
     mount(null)
     await waitFor(() => expect(screen.getByRole('tablist')).toBeInTheDocument())
     expect(screen.queryByRole('tab', { name: label('evaluations.judge') })).not.toBeInTheDocument()
   })
 
-  it('guvenilirlik hukmunu ortalamadan ONCE gosterir', async () => {
+  it('shows the reliability verdict BEFORE the mean', async () => {
     mount()
     await openJudgeTab()
     const verdict = await screen.findByText(label('evaluations.judgeVerdict.untrusted'))
@@ -115,7 +115,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(verdict.compareDocumentPosition(mean) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('her uyariyi tek tek yazar', async () => {
+  it('writes each warning separately', async () => {
     mount()
     await openJudgeTab()
     for (const warning of JUDGE.warnings) {
@@ -123,7 +123,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     }
   })
 
-  it('ayirt etmeyen olcutu isaretler', async () => {
+  it('flags a criterion that does not discriminate', async () => {
     mount()
     await openJudgeTab()
     // A single criterion can stay constant while the overall average looks healthy;
@@ -133,7 +133,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(screen.getByText('aciklik')).toBeInTheDocument()
   })
 
-  it('okunamayan orani gosterir ve puanlanani ayirir', async () => {
+  it('shows the unreadable ratio and separates the scored part', async () => {
     mount()
     await openJudgeTab()
     // 54% could not be read: the average represents only the parsable minority.
@@ -143,14 +143,14 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(screen.getByText('13')).toBeInTheDocument()
   })
 
-  it('kimlik yoksa karsilastirilamayacagini SOYLER', async () => {
+  it('STATES that it cannot be compared without an identity', async () => {
     mount()
     await openJudgeTab()
     // This run ran before the identity read-back: there is no fingerprint.
     expect(await screen.findByText(label('evaluations.judgeIdentityMissing'))).toBeInTheDocument()
   })
 
-  it('kimlik varsa parmak izini ve modeli gosterir', async () => {
+  it('with an identity shows the fingerprint and the model', async () => {
     mount({
       ...JUDGE,
       model_ref: 'Qwen/Qwen2.5-0.5B-Instruct',
@@ -164,7 +164,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(screen.queryByText(label('evaluations.judgeIdentityMissing'))).not.toBeInTheDocument()
   })
 
-  it('kimlikte olcut listesi yoksa olcutler olcut puanlarindan yazilir', async () => {
+  it('if the identity has no criteria list the criteria are written from the criterion scores', async () => {
     // The old judge payload had no `criteria`; the row must not be left empty.
     mount({ ...JUDGE, model_ref: 'Qwen/Qwen2.5-0.5B-Instruct', fingerprint: 'f00dfeed' })
     await openJudgeTab()
@@ -172,7 +172,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(term.parentElement).toHaveTextContent('aciklik, dogruluk')
   })
 
-  it('guvenilir yargicta uyari yerine onay gosterir', async () => {
+  it('shows a confirmation instead of a warning for a reliable judge', async () => {
     mount({
       ...JUDGE,
       trustworthy: true,
@@ -187,7 +187,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(screen.queryByText(label('evaluations.judgeVerdict.untrusted'))).not.toBeInTheDocument()
   })
 
-  it('OLCULMEYEN kontrolu gecmis gibi gostermez', async () => {
+  it('does not show an UNMEASURED check as passed', async () => {
     // The whole point of the phase. `trustworthy` used to check two things and say
     // "trustworthy"; unmeasured position bias and human agreement were silently
     // counted as passed.
@@ -226,7 +226,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(screen.getAllByText(label('evaluations.judgeCheckStatus.not_measured'))).toHaveLength(2)
   })
 
-  it('pozisyon yanliligini sayiyla gosterir', async () => {
+  it('shows position bias with a number', async () => {
     // The bias that determinism CANNOT SEE. Found in production judges with
     // test-retest reliability >0.95 (arXiv 2606.19544).
     mount({
@@ -240,18 +240,18 @@ describe('Degerlendirme: yargic sekmesi', () => {
         position_biased: true,
         inconsistent: true,
         reference_win_rate: 0.4,
-        warnings: ['Yargic ilk siradaki cevabi sistematik olarak tercih ediyor.'],
+        warnings: ['The judge systematically prefers the answer in the first slot.'],
       },
     })
     await openJudgeTab()
     expect(await screen.findByText(formatDecimal(0.78, 3))).toBeInTheDocument()
     expect(screen.getByText(formatDecimal(0.55, 3))).toBeInTheDocument()
     expect(
-      screen.getByText('Yargic ilk siradaki cevabi sistematik olarak tercih ediyor.'),
+      screen.getByText('The judge systematically prefers the answer in the first slot.'),
     ).toBeInTheDocument()
   })
 
-  it('kappa yaninda ham eslesmenin ne kadar sistigini yazar', async () => {
+  it('writes next to kappa how much raw agreement was inflated', async () => {
     // If the raw match is reported alone, the judge looks better than it is.
     mount({
       ...JUDGE,
@@ -274,7 +274,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(screen.getByText(formatPercent(0.41))).toBeInTheDocument()
   })
 
-  it('kodlu kontrol gerekcelerini ve uyarilari arayuz dilinde kurar', async () => {
+  it('builds coded check justifications and warnings in the UI language', async () => {
     // The server's sentences are ASCII Turkish ("Orneklerin %38'i..."); in the English
     // UI they showed in Turkish. A check that carries a code + numbers is written in
     // the UI language, with the numbers in the UI's format.
@@ -342,7 +342,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(screen.queryByText(/puanlanamadi|karsilastirildi/)).toBeNull()
   })
 
-  it('insan uyumu olculmediyse bunu SOYLER', async () => {
+  it('STATES when human agreement was not measured', async () => {
     mount()
     await openJudgeTab()
     expect(await screen.findByText(label('evaluations.judgeHumanNotMeasured'))).toBeInTheDocument()

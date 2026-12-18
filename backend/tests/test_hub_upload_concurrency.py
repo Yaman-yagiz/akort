@@ -1,9 +1,10 @@
-"""Hub yayininin ayni anda actigi yukleme baglantisi (HUB_UPLOAD_CONCURRENCY).
+"""Upload connections a Hub publish opens at once (HUB_UPLOAD_CONCURRENCY).
 
-Canli 2026-12-17 (BILGE 9B, ~6 MB/s ofis WiFi'i): hf_xet kendi ayarinda 56
-baglanti acti, paketler zaman asimina ugrayip yeniden gonderildi ve yayin
-0,2 MB/s'ye dustu. 4 baglantiyla ayni hat ~5 MB/s verdi. Sinir artik elle
-hazirlanmis bir imajda degil, platform ayarinda: yeniden kurulumda kaybolmaz.
+Live 2026-12-17 (BILGE 9B, ~6 MB/s office WiFi): with its own default hf_xet
+opened 56 connections, packets timed out and were resent, and the publish
+dropped to 0.2 MB/s. With 4 connections the same line gave ~5 MB/s. The cap now
+lives in a platform setting, not in a hand-built image: a reinstall does not
+lose it.
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ def test_an_out_of_range_value_fails_at_startup(value: int) -> None:
 
 
 def test_the_publish_image_pins_the_client_that_reads_the_variable() -> None:
-    """Degisken adi hf_xet'e aittir; surum kayarsa sinir sessizce yok sayilabilir."""
+    """The variable name belongs to hf_xet; if the version drifts the cap may be silently ignored."""
     dockerfile = Path(__file__).resolve().parents[2] / "training/export/Dockerfile.hfhub"
     assert "hf_xet==" in dockerfile.read_text(encoding="utf-8")
 
@@ -73,7 +74,7 @@ async def test_the_runner_hands_the_cap_to_the_publish_job_only(
     from app.workers import export_runner
 
     class Capturing(MockProvider):
-        """Spec'i saklar ve baslatmayi reddeder: konteyner gerekmez."""
+        """Keeps the spec and refuses to launch: no container is needed."""
 
         def __init__(self) -> None:
             super().__init__()
@@ -81,7 +82,7 @@ async def test_the_runner_hands_the_cap_to_the_publish_job_only(
 
         async def launch(self, spec: RunSpec) -> Any:
             self.specs.append(spec)
-            raise RuntimeError("yalnizca spec kaydedilir")
+            raise RuntimeError("only the spec is recorded")
 
     async with session_scope() as session:
         model = FineTunedModel(

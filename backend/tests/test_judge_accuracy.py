@@ -143,7 +143,7 @@ def test_position_probe_with_mostly_unreadable_pairs_is_not_a_pass() -> None:
     summary = _measured_summary(position=position)
     check = _check(summary, "position_bias")
     assert check["status"] == e.CHECK_NOT_MEASURED
-    assert "7 cift okunamadi" in check["detail"]
+    assert "7 unreadable" in check["detail"]
 
 
 def test_position_bias_seen_on_few_pairs_still_fails() -> None:
@@ -182,4 +182,4 @@ def test_full_sequence_loss_never_carries_the_eval_loss_name() -> None:
     assert "eval_loss" not in results and "perplexity" not in results
     assert results["eval_loss_full_sequence"] == 3.0
     assert "perplexity_full_sequence" in results
-    assert "KARSILASTIRILAMAZ" in results["loss_definition"]["text"]
+    assert "NOT COMPARABLE" in results["loss_definition"]["text"]

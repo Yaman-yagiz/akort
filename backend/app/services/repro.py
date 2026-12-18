@@ -139,64 +139,70 @@ def assess_reproducibility(
 
     if is_mock:
         blockers.append(
-            "Bu bir mock kosudur: gercek egitim yapilmadi, uretilen "
-            "agirliklar bir modeli temsil etmez."
+            "This is a mock run: no real training happened, and the weights it "
+            "produced do not represent a model."
         )
     if not git.get("commit"):
-        blockers.append("Git commit'i saptanamadi; kaynak kodun hangi hali kostugu bilinmiyor.")
+        blockers.append(
+            "The git commit could not be determined; it is unknown which state of the "
+            "source code ran."
+        )
     if git.get("dirty"):
         blockers.append(
-            "Calisma agaci kirliydi (islenmemis degisiklikler vardi). Commit "
-            "tek basina kosan kodu geri getirmez."
+            "The working tree was dirty (there were uncommitted changes). The commit "
+            "alone does not bring back the code that ran."
         )
     if not dataset.get("content_hash"):
-        blockers.append("Veri setinin icerik hash'i yok; ayni veri geri bulunamaz.")
+        blockers.append("The dataset has no content hash; the same data cannot be found again.")
     if not versions:
         blockers.append(
-            "Konteyner kutuphane surumlerini bildirmedi; hangi torch/transformers "
-            "surumunun kostugu bilinmiyor."
+            "The container did not report its library versions; it is unknown which "
+            "torch/transformers version ran."
         )
 
     if not image.get("resolved"):
         caveats.append(
-            "Imajin degismez kimligi cozulemedi"
+            "The image's immutable ID could not be resolved"
             + (f" ({image['reason']})" if image.get("reason") else "")
-            + "; yalnizca etiket kayitli ve etiketler tasinabilir."
+            + "; only the tag is recorded, and tags can be moved."
         )
     elif not image.get("repo_digest"):
         caveats.append(
-            "Imaj bir kayit defterine itilmemis: yerel kimligi (image_id) var, "
-            "baska bir makineden cekilemez."
+            "The image was not pushed to a registry: it has a local ID (image_id) but "
+            "cannot be pulled from another machine."
         )
     if image.get("resolved"):
         # The image id pins the image that ran; the tag tells which commit to
         # rebuild the same training code from if the image is deleted.
         if not image.get("revision"):
             caveats.append(
-                "Egitim imajinda kaynak commit etiketi yok "
-                f"({build_info.REVISION_LABEL}); imaj silinirse hangi koddan "
-                "derlendigi bilinmez. Imajlari yeniden derleyin (make build-training)."
+                "The training image has no source commit label "
+                f"({build_info.REVISION_LABEL}); if the image is deleted, it is unknown which "
+                "code it was built from. Rebuild the images (make build-training)."
             )
         elif image.get("revision_dirty"):
             caveats.append(
-                "Egitim imaji kirli bir calisma agacindan derlenmis; imaj silinirse "
-                "commit'ten ayni kod yeniden derlenemez."
+                "The training image was built from a dirty working tree; if the image is "
+                "deleted, the same code cannot be rebuilt from the commit."
             )
     if not deterministic:
         caveats.append(
-            "Deterministik kip kapaliydi: seed sabit ama kernel secimleri "
-            "degisebilir; sayilar birebir ayni cikmayabilir."
+            "Deterministic mode was off: the seed is fixed but kernel choices can "
+            "change; the numbers may not come out exactly the same."
         )
     if accelerator.get("agreement") == "mismatch":
         caveats.append(
-            "Beyan edilen donanim ile olculen donanim ayni degil "
-            f"(beyan: {accelerator.get('declared')}, olcum: {accelerator.get('measured')}); "
-            "olcum esas alindi."
+            "The declared hardware and the measured hardware differ "
+            f"(declared: {accelerator.get('declared')}, measured: "
+            f"{accelerator.get('measured')}); the measurement was used."
         )
     elif accelerator.get("agreement") == "unknown":
-        caveats.append("Hizlandirici saptanamadi; ayni donanimda kosuldugu dogrulanamaz.")
+        caveats.append(
+            "The accelerator could not be determined; it cannot be verified that the run "
+            "used the same hardware."
+        )
     if not dataset.get("split_hash"):
-        caveats.append("Split hash'i yok; ayni bolunmenin kullanildigi dogrulanamaz.")
+        caveats.append("Split hash missing; it cannot be verified that the same split was used.")
 
     if blockers:
         verdict = NOT_REPRODUCIBLE
@@ -344,7 +350,7 @@ async def build_repro_package(
             Artifact(
                 run_id=run.id,
                 type="repro",
-                name="Reprodüksiyon paketi",
+                name="Reproducibility package",
                 s3_key=f"{prefix}/repro.json",
                 bucket=settings.s3_bucket_artifacts,
                 size_bytes=len(payload),

@@ -57,22 +57,22 @@ def prepare_resume(spec: dict[str, Any], reporter: Reporter) -> str | None:
     downloaded = download_prefix(str(prefix), local)
     if not downloaded:
         raise ResumeUnavailable(
-            f"Devam checkpoint'i indirilemedi ya da bos: {prefix}. Egitim "
-            "durduruldu - sifirdan baslamak 'devam' degil, yeni bir egitimdir."
+            f"Could not download the resume checkpoint, or it is empty: {prefix}. Training "
+            "stopped - starting from scratch is not a 'resume' but a new training."
         )
     state_file = _state_file(local)
     if state_file is None:
         raise ResumeUnavailable(
-            f"{prefix} bir egitim checkpoint'i degil ({TRAINER_STATE} yok); "
-            "optimizer ve adim sayaci geri yuklenemez."
+            f"{prefix} is not a training checkpoint (no {TRAINER_STATE}); "
+            "the optimizer and step counter cannot be restored."
         )
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
         step = int(state.get("global_step") or 0)
     except (ValueError, TypeError) as exc:
-        raise ResumeUnavailable(f"{TRAINER_STATE} okunamadi: {exc}") from exc
+        raise ResumeUnavailable(f"Could not read {TRAINER_STATE}: {exc}") from exc
     reporter.log(
-        f"Checkpoint'ten devam ediliyor: adim {step} ({downloaded} dosya). "
-        "Optimizer, zamanlayici ve adim sayaci geri yukleniyor."
+        f"Resuming from checkpoint: step {step} ({downloaded} files). "
+        "Restoring the optimizer, scheduler and step counter."
     )
     return str(state_file.parent)

@@ -59,29 +59,29 @@ DEFAULT_SAMPLE_SIZE = 50
 # are comparable.
 DEFAULT_SEED = 42
 
-DEFAULT_GUIDELINE = """# Yargic referans kumesi - etiketleme yonergesi
+DEFAULT_GUIDELINE = """# Judge reference set - labeling guideline
 
-Bu kumedeki her gorevde bir **soru**, bir **beklenen cevap** ve modelin
-verdigi bir **cevap** var. Gorev, modelin cevabini verilen olcute gore
-puanlamak.
+Each task in this set has a **question**, an **expected answer** and an
+**answer** the model gave. The task is to score the model's answer against
+the given criterion.
 
-## Nasil puanlanir
+## How to score
 
-- Puan, **yalnizca gosterilen olcut** icin verilir. Cevap baska bir
-  acidan iyi ya da kotu olabilir; o buraya girmez.
-- Beklenen cevap bir **ornektir**, tek dogru bicim degildir. Farkli
-  sozcuklerle ayni seyi soyleyen bir cevap tam puan alabilir.
-- Emin olamadiginiz gorevi **"emin degilim"** olarak isaretleyin.
-  Tahmin etmek, uyum olcumunu bozar.
+- The score is given **only for the criterion shown**. The answer may be
+  good or bad in some other respect; that does not count here.
+- The expected answer is an **example**, not the only correct form. An
+  answer that says the same thing in other words can get full marks.
+- Mark a task you are not sure about as **"uncertain"**.
+  Guessing spoils the agreement measurement.
 
-## Neden onemli
+## Why it matters
 
-Verdiginiz puanlar bir modelin egitiminde kullanilmaz. Bunlar,
-platformun kullandigi **otomatik yargicin olculmesi** icindir: yargicin
-puanlari sizinkilerle karsilastirilir ve aradaki uyum raporlanir.
+Your scores are not used to train a model. They are for **measuring the
+automatic judge** the platform uses: the judge's scores are compared with
+yours and the agreement between them is reported.
 
-Bu yuzden **yargicin ne dedigini gormuyorsunuz**. Gorseydiniz
-verdiginiz puan ona kayar ve olcum anlamini yitirirdi.
+That is why **you do not see what the judge said**. If you did, your
+score would drift toward it and the measurement would lose its meaning.
 """
 
 
@@ -104,7 +104,7 @@ async def build_reference_project(
     judge_block = results.get("judge")
     if not isinstance(judge_block, dict):
         raise ConflictError(
-            "Bu degerlendirmede yargic kullanilmamis; referans kumesi uretilemez.",
+            "This evaluation did not use a judge; no reference set can be generated.",
             code="judge_not_used",
         )
 
@@ -118,12 +118,12 @@ async def build_reference_project(
     scored = [p for p in predictions if isinstance(p.get("judge_score"), int | float)]
     if not scored:
         raise ConflictError(
-            "Yargic hicbir ornegi puanlamamis; karsilastirilacak bir sey yok.",
+            "The judge did not score any sample; there is nothing to compare.",
             code="no_judge_scores",
         )
 
     if sample_size < 1:
-        raise ValidationError("Ornek sayisi en az 1 olmalidir.", code="invalid_sample_size")
+        raise ValidationError("The sample size must be at least 1.", code="invalid_sample_size")
     rng = random.Random(seed)
     # Seeded and ORDERED sampling: a set generated twice from the same evaluation
     # is the same, otherwise the two kappas could not be compared.
@@ -132,15 +132,15 @@ async def build_reference_project(
 
     scale = judge_block.get("scale") or [1, 5]
     criteria = judge_block.get("criteria") or []
-    criterion = str(criteria[0]) if criteria else "genel"
+    criterion = str(criteria[0]) if criteria else "general"
 
     return await labeling.create_label_project(
         session,
         project_id=eval_run.project_id,
-        name=name or f"Yargic referansi - {suite.name}",
+        name=name or f"Judge reference - {suite.name}",
         description=(
-            f"{len(rows)} ornek, {eval_run.id} degerlendirmesinden secildi "
-            f"(seed {seed}). Insan puanlari yargicin gecerliligini olcmek icin kullanilir."
+            f"{len(rows)} samples picked from evaluation {eval_run.id} "
+            f"(seed {seed}). Human scores are used to measure the judge's validity."
         ),
         kind=LabelTaskKind.JUDGE_SCORE,
         source_dataset_version_id=suite.dataset_version_id,
@@ -172,11 +172,11 @@ async def compute(
     """
     if label_project.kind != str(LabelTaskKind.JUDGE_SCORE):
         raise ValidationError(
-            "Bu proje bir yargic referans kumesi degil.", code="not_a_judge_reference"
+            "This project is not a judge reference set.", code="not_a_judge_reference"
         )
     if label_project.source_eval_run_id is None:
         raise ConflictError(
-            "Referans kumesinin kaynak degerlendirmesi silinmis; uyum hesaplanamaz.",
+            "The reference set's source evaluation was deleted; agreement cannot be computed.",
             code="source_evaluation_missing",
         )
 
@@ -259,12 +259,12 @@ async def attach_to_evaluation(
         )
     ).scalar_one_or_none()
     if eval_run is None:
-        raise ConflictError("Kaynak degerlendirme bulunamadi.", code="source_evaluation_missing")
+        raise ConflictError("Source evaluation not found.", code="source_evaluation_missing")
 
     results = dict(eval_run.results_json or {})
     judge_block = results.get("judge")
     if not isinstance(judge_block, dict):
-        raise ConflictError("Bu degerlendirmede yargic blogu yok.", code="judge_not_used")
+        raise ConflictError("This evaluation has no judge block.", code="judge_not_used")
     merged = {**judge_block, "human_agreement": report}
     results["judge"] = evaluation_service.apply_judge_validity(merged)
     eval_run.results_json = results

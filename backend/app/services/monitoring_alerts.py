@@ -28,12 +28,12 @@ def authorize(authorization: str | None) -> None:
     token = settings.alert_webhook_token.get_secret_value() if settings.alert_webhook_token else ""
     if not token:
         raise NotFoundError(
-            "Izleme alarmi alicisi kapali (ALERT_WEBHOOK_TOKEN tanimli degil).",
+            "The monitoring alert receiver is off (ALERT_WEBHOOK_TOKEN is not set).",
             code="alert_receiver_disabled",
         )
     expected = f"Bearer {token}"
     if not authorization or not hmac.compare_digest(authorization.strip(), expected):
-        raise AuthenticationError("Alarm token'i gecersiz.", code="invalid_alert_token")
+        raise AuthenticationError("Invalid alert token.", code="invalid_alert_token")
 
 
 def _text(value: Any, limit: int) -> str | None:

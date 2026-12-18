@@ -70,7 +70,7 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
 describe('HardwarePage', () => {
   beforeEach(() => vi.unstubAllGlobals())
 
-  it('gercek profil yaniti ile carpmadan render edilir', async () => {
+  it('renders the real profile response without crashing', async () => {
     stubFetch()
     renderWithProviders(<HardwarePage />)
     await waitFor(() => expect(screen.getByText('Hardware & Capacity')).toBeInTheDocument())
@@ -78,7 +78,7 @@ describe('HardwarePage', () => {
     expect(screen.queryByText(/Cannot read properties/)).toBeNull()
   })
 
-  it('secili profilin yetenekleri ve notlari gosterilir', async () => {
+  it("the selected profile's capabilities and notes are shown", async () => {
     stubFetch()
     renderWithProviders(<HardwarePage />)
     // Before the measurement arrives, the FALLBACK profile is selected; the platform has
@@ -88,7 +88,7 @@ describe('HardwarePage', () => {
     expect(screen.getByText('llama.cpp')).toBeInTheDocument()
   })
 
-  it('profil notu sunucunun kodundan arayuz dilinde kurulur', async () => {
+  it("the profile note is built in the UI language from the server's code", async () => {
     // Notes come in ASCII Turkish and showed in Turkish in the English UI
     // as well. `note_items` carries the same note as code + numbers.
     const [fallback, ...rest] = profileFixture
@@ -114,13 +114,13 @@ describe('HardwarePage', () => {
     expect(screen.queryByText(fallback.notes[0])).toBeNull()
   })
 
-  it('guvenilmeyen olcum uyarisi gosterilir', async () => {
+  it('the untrusted measurement warning is shown', async () => {
     stubFetch()
     renderWithProviders(<HardwarePage />)
     await waitFor(() => expect(screen.getByText(/Not a trusted measurement/)).toBeInTheDocument())
   })
 
-  it('profil listesi bos donerse de cokmez', async () => {
+  it('does not crash when the profile list comes back empty either', async () => {
     stubFetch({ '/hardware/profiles': [] })
     renderWithProviders(<HardwarePage />)
     await waitFor(() => expect(screen.getByText('Hardware & Capacity')).toBeInTheDocument())
@@ -236,10 +236,10 @@ function stubDevice(capacity: unknown, bodies: Array<Record<string, unknown>>) {
   )
 }
 
-describe('HardwarePage: aktif cihazin quantization secenekleri', () => {
+describe('HardwarePage: quantization options of the active device', () => {
   beforeEach(() => vi.unstubAllGlobals())
 
-  it('MPS cihazda varsayilan quantization cihazin katalogundan gelir', async () => {
+  it("on an MPS device the default quantization comes from the device's catalog", async () => {
     const bodies: Array<Record<string, unknown>> = []
     stubDevice(capacityResponse({}), bodies)
     renderWithProviders(<HardwarePage />)
@@ -266,7 +266,7 @@ describe('HardwarePage: aktif cihazin quantization secenekleri', () => {
     expect(await screen.findByText('Can be trained')).toBeInTheDocument()
   })
 
-  it('uyumsuz kombinasyonda "kapasiteyi asiyor" degil "bu cihazda desteklenmiyor" der', async () => {
+  it('for an incompatible combination it says "not supported on this device", not "exceeds capacity"', async () => {
     const bodies: Array<Record<string, unknown>> = []
     stubDevice(
       capacityResponse({
@@ -316,10 +316,10 @@ async function pick(label: string, option: string) {
   await userEvent.click(await screen.findByRole('option', { name: option }))
 }
 
-describe('HardwarePage: elle giris ve aktarim', () => {
+describe('HardwarePage: manual input and transfer', () => {
   beforeEach(() => vi.unstubAllGlobals())
 
-  it('katalogda olmayan modelin sekli elle girilir ve hesaba gider', async () => {
+  it('the shape of a model not in the catalog is entered by hand and goes into the calculation', async () => {
     const bodies: Array<Record<string, unknown>> = []
     stubDevice(capacityResponse({}), bodies)
     mountWithRoutes()
@@ -337,7 +337,7 @@ describe('HardwarePage: elle giris ve aktarim', () => {
     )
   })
 
-  it('olculen makine kendi makineme aktarilir ve duzenlenebilir', async () => {
+  it('the measured machine is transferred to my own machine and can be edited', async () => {
     const bodies: Array<Record<string, unknown>> = []
     stubDevice(capacityResponse({}), bodies)
     mountWithRoutes()
@@ -353,7 +353,7 @@ describe('HardwarePage: elle giris ve aktarim', () => {
     )
   })
 
-  it('onerilen konfigurasyon Yeni egitime tasinir', async () => {
+  it('the suggested configuration is carried to New training', async () => {
     const recommended = {
       quantization: 'none-bf16',
       max_seq_length: 2048,
@@ -458,13 +458,13 @@ const profileSelect = () => screen.getByRole('button', { name: /Unmeasured hardw
 const setNumber = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
-describe('HardwarePage: kullanici eylemleri', () => {
+describe('HardwarePage: user actions', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     useAuthStore.setState({ user: null })
   })
 
-  it('profil listesi yuklenemezse hata ve tekrar dene gorunur; tekrar dene listeyi yeniden ister', async () => {
+  it('if the profile list fails to load an error and a retry appear; retry requests the list again', async () => {
     let attempts = 0
     const { calls } = hardwareApi({
       'GET /v1/hardware/profiles': () =>
@@ -477,7 +477,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(calls.filter((call) => call.path === '/v1/hardware/profiles')).toHaveLength(2)
   })
 
-  it('ozel makine: arka uc, bellek, RAM, cekirdek ve birlesik bellek hesap istegine gider', async () => {
+  it('custom machine: backend, memory, RAM, cores and unified memory go into the calculation request', async () => {
     const { calls } = hardwareApi()
     renderWithProviders(<HardwarePage />)
     await waitFor(() => expect(capacityBodies(calls).length).toBeGreaterThan(0))
@@ -531,7 +531,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     )
   })
 
-  it('egitim ayarlari ve quantization secimleri istege yazilir; cihazda olmayan secim nedeniyle duser', async () => {
+  it('training settings and quantization choices are written into the request; a choice not on the device drops out with its reason', async () => {
     const { calls } = hardwareApi()
     renderWithProviders(<HardwarePage />)
     await waitFor(() => expect(capacityBodies(calls).length).toBeGreaterThan(0))
@@ -579,7 +579,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     )
   })
 
-  it('elle girilen model sekli duzenlenir; gecersiz sekil katalog bos demez, eksigi soyler', async () => {
+  it('a hand-entered model shape is edited; an invalid shape does not say the catalog is empty, it states what is missing', async () => {
     const { calls } = hardwareApi()
     renderWithProviders(<HardwarePage />)
     await waitFor(() => expect(capacityBodies(calls).length).toBeGreaterThan(0))
@@ -613,7 +613,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(capacityBodies(calls)).toHaveLength(before)
   })
 
-  it('quantization matrisi, engeller ve sikisik oneri sonuc panelinde gosterilir', async () => {
+  it('the quantization matrix, blockers and the tight suggestion are shown in the result panel', async () => {
     const base = capacityResponse({
       blockers: [
         {
@@ -682,7 +682,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(findRawKeys().filter((key) => key !== 'llama.cpp')).toEqual([])
   })
 
-  it('uyumluluk sekmesi ayni istekle matrisi ister ve satirlari gosterir', async () => {
+  it('the compatibility tab requests the matrix with the same request and shows the rows', async () => {
     const row = {
       base_model_id: MODEL_PAGE.items[0]!.id,
       key: 'qwen2.5-0.5b-instruct',
@@ -756,7 +756,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(within(blockedRow).getByText(i18n.t('hardware.bandwidthUnknown'))).toBeInTheDocument()
   })
 
-  it('katalog sekmesi egitim ve disa aktarim quantization tablolarini gosterir', async () => {
+  it('the catalog tab shows the training and export quantization tables', async () => {
     hardwareApi({
       'GET /v1/hardware/quantizations/training': [
         ...CUDA_CATALOG,
@@ -793,7 +793,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     ).toBeInTheDocument()
   })
 
-  it('olculen donanim sekmesi GPU ayrintilarini ve diskleri gosterir', async () => {
+  it('the measured hardware tab shows GPU details and disks', async () => {
     hardwareApi({
       'GET /v1/hardware/metrics': {
         ...METRICS,
@@ -845,7 +845,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(screen.queryByText(i18n.t('hardware.measured.containerWarning'))).toBeNull()
   })
 
-  it('yap/satin al: fiyatlar girilmeden hesaplanmaz; hesap istegi ve sonuc tablosu', async () => {
+  it('build/buy: not computed before prices are entered; calculation request and result table', async () => {
     const result = {
       currency: 'USD',
       assumptions: {
@@ -997,7 +997,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(findRawKeys().filter((key) => key !== 'llama.cpp')).toEqual([])
   })
 
-  it('yap/satin al: olcum ve guc eksikligi ayri uyarilarla, diger ret sunucu mesajiyla gosterilir', async () => {
+  it('build/buy: missing measurement and power with separate warnings, other rejections with the server message', async () => {
     const responses = [
       apiError(409, 'throughput_not_measured', 'olcum yok'),
       apiError(409, 'power_not_known', 'guc yok'),
@@ -1035,7 +1035,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(await screen.findByText('Fiyat tablosu okunamadi.')).toBeInTheDocument()
   })
 
-  it('katalog yetkisi olan kullanici yerel model ve Hugging Face pencerelerini acip kapatir', async () => {
+  it('a user with catalog permission opens and closes the local model and Hugging Face dialogs', async () => {
     useAuthStore.setState({ user: ADMIN })
     const { calls } = hardwareApi({
       'GET /v1/base-models/local': {
@@ -1064,7 +1064,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('katalog yetkisi olmayan kullanici model ekleme dugmelerini gormez', async () => {
+  it('a user without catalog permission does not see the add model buttons', async () => {
     hardwareApi()
     renderWithProviders(<HardwarePage />)
     expect(await screen.findByText(i18n.t('hardware.model.title'))).toBeInTheDocument()

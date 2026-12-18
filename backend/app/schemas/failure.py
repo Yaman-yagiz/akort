@@ -16,14 +16,16 @@ class FailureOut(BaseModel):
     own language and show the container output separately.
     """
 
-    code: str = Field(description="Ozet cumlesinin kararli kodu (arayuz: jobFailure.<kod>).")
-    message: str = Field(description="Ozetin ASCII Turkce hali; ceviri yoksa gosterilir.")
+    code: str = Field(description="Stable code of the summary sentence (UI: jobFailure.<code>).")
+    message: str = Field(
+        description="Server text of the summary; shown when there is no translation."
+    )
     detail: dict[str, Any] = Field(
-        default_factory=dict, description="Cumlenin sayilari ve `variant`."
+        default_factory=dict, description="The sentence's numbers and `variant`."
     )
     output: str | None = Field(
         default=None,
-        description="Ham cikti (yigin izi, betigin hatasi, konteyner ciktisi). Cevrilmez.",
+        description="Raw output (stack trace, script error, container output). Not translated.",
     )
 
 

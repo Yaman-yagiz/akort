@@ -327,22 +327,22 @@ async def choose(
     if requested == TRTLLM:
         if TRTLLM not in available:
             raise ValidationError(
-                "TensorRT-LLM bu kurulumda yok: imaji GPU dugumunde derleyin "
-                "(make build-inference-trtllm) ya da vLLM secin.",
+                "TensorRT-LLM is not available in this installation: build the image on the GPU "
+                "node (make build-inference-trtllm) or choose vLLM.",
                 code="inference_engine_unavailable",
                 detail={"engine": TRTLLM, "available": available},
             )
         if not serves_full_model(source):
             raise ValidationError(
-                "TensorRT-LLM tam model sunar; bu versiyon taban + LoRA adapter'i ile "
-                "aciliyor. Versiyonun birlestirilmis disa aktarimini alin ya da vLLM secin.",
+                "TensorRT-LLM serves full models; this version opens as a base model + LoRA "
+                "adapter. Run a merged export of the version or choose vLLM.",
                 code="inference_engine_needs_full_model",
             )
         unsupported = unsupported_settings(config)
         if unsupported:
             raise ValidationError(
-                "Bu ayarlarin TensorRT-LLM'de karsiligi yok: "
-                f"{', '.join(unsupported)}. Varsayilana alin ya da vLLM secin.",
+                "These settings have no TensorRT-LLM equivalent: "
+                f"{', '.join(unsupported)}. Reset them to the default or choose vLLM.",
                 code="inference_engine_setting_unsupported",
                 detail={"fields": unsupported},
             )

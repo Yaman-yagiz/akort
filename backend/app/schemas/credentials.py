@@ -22,7 +22,7 @@ class CredentialStatusOut(BaseModel):
     source: Literal["managed", "env", "none"]
     hint: str | None = Field(
         default=None,
-        description="Maskeli son karakterler, ornegin '••••••••mnop'. Tam deger degildir.",
+        description="Masked last characters, e.g. '••••••••mnop'. Not the full value.",
     )
     description: str | None = None
     env_var: str | None = None

@@ -106,10 +106,10 @@ def require_unsloth() -> Any:
     """The loaded `unsloth` module; if missing, an error with the reason."""
     module = _state["module"]
     if module is None:
-        reason = _state["error"] or "on yukleme calismadi (backend_bootstrap import edilmedi)"
+        reason = _state["error"] or "preloading did not run (backend_bootstrap was not imported)"
         raise RuntimeError(
-            "Bu is Unsloth ile kosacak sekilde planlandi ama Unsloth yuklenemedi: "
-            f"{reason}. Unsloth yalnizca NVIDIA GPU'lu `-unsloth` imajlarinda vardir "
+            "This job was planned to run with Unsloth, but Unsloth could not be loaded: "
+            f"{reason}. Unsloth exists only in the `-unsloth` images for NVIDIA GPUs "
             "(make build-training-unsloth)."
         )
     return module
@@ -176,9 +176,9 @@ def _kwargs_for(function: Any, wanted: dict[str, Any], required: frozenset[str])
     missing = sorted(name for name in required if name not in parameters)
     if missing:
         raise RuntimeError(
-            f"Kurulu Unsloth surumu ({version() or 'bilinmiyor'}) su parametreleri "
-            f"tanimiyor: {', '.join(missing)}. Imaji depodaki sabitlerle yeniden "
-            "derleyin (make build-training-unsloth)."
+            f"The installed Unsloth version ({version() or 'unknown'}) does not recognize "
+            f"these parameters: {', '.join(missing)}. Rebuild the image with the pins in "
+            "the repository (make build-training-unsloth)."
         )
     return {name: value for name, value in wanted.items() if name in parameters}
 
@@ -206,8 +206,8 @@ def load_lora_model(
     quantization = str(config.get("quantization") or "none")
     if quantization not in {"4bit-nf4", "none"}:
         raise RuntimeError(
-            f"Unsloth yolu '{quantization}' quantization'i desteklemez; platform bu "
-            "isi Unsloth'a gondermemeliydi."
+            f"The Unsloth path does not support '{quantization}' quantization; the platform "
+            "should not have sent this job to Unsloth."
         )
     load_kwargs = _kwargs_for(
         fast.from_pretrained,
@@ -269,14 +269,14 @@ def load_lora_model(
         if patch is None:
             reporter.warning(
                 "unsloth_lora_not_patched",
-                {"reason": "patch_peft_model yok", "unsloth": version()},
+                {"reason": "no patch_peft_model", "unsloth": version()},
             )
         else:
             model = patch(model, use_gradient_checkpointing=checkpointing)
     reporter.log(
-        f"Egitim arka ucu: Unsloth {version() or '?'} (FastLanguageModel; "
+        f"Training backend: Unsloth {version() or '?'} (FastLanguageModel; "
         f"quantization={quantization}, gradient_checkpointing={checkpointing!r}, "
-        f"hedef katmanlar={','.join(modules)})"
+        f"target modules={','.join(modules)})"
     )
     return model
 

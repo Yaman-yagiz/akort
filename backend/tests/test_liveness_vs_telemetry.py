@@ -59,7 +59,7 @@ def test_the_heartbeat_does_not_depend_on_gpu_telemetry() -> None:
         return isinstance(call, ast.Call) and getattr(call.func, "id", "") == "_touch_heartbeat"
 
     assert any(is_heartbeat_call(stmt) for stmt in loop.body), (
-        "kalp atisi dongunun DOGRUDAN govdesinde degil; telemetriye bagli kalmis"
+        "the heartbeat is not DIRECTLY in the loop body; it is still tied to telemetry"
     )
 
 
@@ -80,7 +80,7 @@ def test_the_heartbeat_invents_no_metrics() -> None:
     body = "\n".join(ast.unparse(stmt) for stmt in node.body)
     assert "last_heartbeat_at" in body
     for forbidden in ("vram_used_mb", "utilization", "ingest_event", "temperature"):
-        assert forbidden not in body, f"kalp atisi telemetri uretiyor: {forbidden}"
+        assert forbidden not in body, f"the heartbeat produces telemetry: {forbidden}"
 
 
 def test_a_live_runner_can_reclaim_a_wrongly_orphaned_job() -> None:

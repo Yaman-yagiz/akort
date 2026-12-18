@@ -21,10 +21,10 @@ function mount(onSave: (markdown: string) => Promise<void>, edited: string | nul
   )
 }
 
-describe('Duzenlenebilir Markdown kart', () => {
+describe('Editable Markdown card', () => {
   beforeEach(() => useToastStore.setState({ toasts: [] }))
 
-  it('duzenleme vazgecilince kaydedilmez; otomatik metin geri gorunur', async () => {
+  it('cancelling an edit saves nothing; the automatic text shows again', async () => {
     const onSave = vi.fn(async () => undefined)
     mount(onSave)
     await userEvent.click(screen.getByRole('button', { name: t('datasets.cardEdit') }))
@@ -39,7 +39,7 @@ describe('Duzenlenebilir Markdown kart', () => {
     expect(screen.getByText('# Otomatik kart')).toBeInTheDocument()
   })
 
-  it('duzenlenmis kart otomatik karta dondurulur: bos metin kaydedilir', async () => {
+  it('an edited card is reverted to the automatic card: empty text is saved', async () => {
     const onSave = vi.fn(async () => undefined)
     mount(onSave, '# Elle yazilan kart')
     expect(screen.getByText(t('datasets.cardEdited'))).toBeInTheDocument()
@@ -54,7 +54,7 @@ describe('Duzenlenebilir Markdown kart', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
   })
 
-  it('kayit reddedilirse sunucunun mesaji soylenir ve duzenleyici acik kalir', async () => {
+  it("if saving is rejected the server's message is stated and the editor stays open", async () => {
     const onSave = vi.fn(async () => {
       throw new ApiError(409, {
         code: 'card_locked',

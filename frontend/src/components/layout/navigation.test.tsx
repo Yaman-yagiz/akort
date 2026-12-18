@@ -59,8 +59,8 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('menu yapisi', () => {
-  it('en fazla 9 birincil oge ve yasam dongusu sirasi', () => {
+describe('menu structure', () => {
+  it('at most 9 primary items, in lifecycle order', () => {
     expect(primaryItemCount()).toBeLessThanOrEqual(9)
     expect(NAV_SECTIONS.map((section) => section.key)).toEqual([
       'home',
@@ -75,19 +75,19 @@ describe('menu yapisi', () => {
     ])
   })
 
-  it('Registry ayri oge degil, Modeller onu da kapsar', () => {
+  it('Registry is not a separate item; Models covers it too', () => {
     const routes = flattenNav().map((item) => item.to)
     expect(routes).not.toContain('/app/registry')
     expect(activeNavTarget('/app/registry')).toBe('/app/models')
     expect(activeNavTarget('/app/models/versions/abc')).toBe('/app/models')
   })
 
-  it('Karsilastir menude, Egitimler altinda', () => {
+  it('Compare is in the menu, under Trainings', () => {
     const runs = flattenNav().find((item) => item.to === '/app/runs')
     expect(runs?.children?.map((child) => child.to)).toEqual(['/app/sweeps', '/app/runs/compare'])
   })
 
-  it('en uzun eslesen rota etkin sayilir', () => {
+  it('the longest matching route counts as active', () => {
     expect(activeNavTarget('/app')).toBe('/app')
     expect(activeNavTarget('/app/runs/compare')).toBe('/app/runs/compare')
     expect(activeNavTarget('/app/runs/123')).toBe('/app/runs')
@@ -95,15 +95,15 @@ describe('menu yapisi', () => {
     expect(activeNavTarget('/app/settings')).toBe('/app/settings')
   })
 
-  it('katli bolumun etkin sayfayi icerdigi bilinir', () => {
+  it('a collapsible section is known to contain the active page', () => {
     const admin = NAV_SECTIONS.find((section) => section.key === 'admin')!
     expect(sectionContains(admin, '/app/approvals')).toBe(true)
     expect(sectionContains(admin, '/app/runs')).toBe(false)
   })
 })
 
-describe('yan menu', () => {
-  it('calisan egitim ve bekleyen onay rozetlerini gosterir', async () => {
+describe('side menu', () => {
+  it('shows badges for running trainings and pending approvals', async () => {
     stubFetch()
     const { container } = renderWithProviders(<SidebarNav />, { route: '/app' })
 
@@ -116,7 +116,7 @@ describe('yan menu', () => {
     expect(screen.queryByRole('link', { name: /approvals|onaylar/i })).not.toBeInTheDocument()
   })
 
-  it('Yonetim grubunu acar ve tercihi hatirlar', async () => {
+  it('opens the Administration group and remembers the preference', async () => {
     stubFetch()
     const user = userEvent.setup()
     renderWithProviders(<SidebarNav />, { route: '/app' })
@@ -126,14 +126,14 @@ describe('yan menu', () => {
     expect(await screen.findByRole('link', { name: /approvals|onaylar/i })).toBeInTheDocument()
   })
 
-  it('etkin sayfa katli bolumdeyse bolum acik cizilir', async () => {
+  it('if the active page is in a collapsible section the section is drawn open', async () => {
     stubFetch()
     renderWithProviders(<SidebarNav />, { route: '/app/settings' })
     const link = await screen.findByRole('link', { name: /^(settings|ayarlar)/i })
     expect(link).toHaveAttribute('aria-current', 'page')
   })
 
-  it('alt ogeler (Taramalar, Karsilastir) de ikonuyla cizilir', async () => {
+  it('sub-items (Sweeps, Compare) are also drawn with their icon', async () => {
     // Child items had an icon defined but it was not drawn; it looked like a gap in the menu.
     stubFetch()
     renderWithProviders(<SidebarNav />, { route: '/app' })
@@ -146,7 +146,7 @@ describe('yan menu', () => {
     }
   })
 
-  it('etkin oge tektir: alt oge secilince ust oge vurgulanmaz', async () => {
+  it('there is a single active item: when a sub-item is selected the parent is not highlighted', async () => {
     stubFetch()
     renderWithProviders(<SidebarNav />, { route: '/app/runs/compare' })
     const current = await screen.findAllByRole('link', { current: 'page' })
@@ -154,7 +154,7 @@ describe('yan menu', () => {
     expect(current[0]).toHaveAttribute('href', '/app/runs/compare')
   })
 
-  it('rozetler ve nabiz TEK hafif istekten gelir; altyapi ozeti cekilmez', async () => {
+  it('badges and the pulse come from ONE light request; the infrastructure summary is not fetched', async () => {
     const urls: string[] = []
     stubFetch(urls)
     renderWithProviders(
@@ -170,7 +170,7 @@ describe('yan menu', () => {
     expect(urls.some((url) => url.includes('/v1/infrastructure'))).toBe(false)
   })
 
-  it('sayi sifirsa rozet cizilmez', async () => {
+  it('no badge is drawn when the count is zero', async () => {
     const urls: string[] = []
     stubFetch(urls, { ...PULSE, running_jobs: 0, pending_approvals: 0 })
     const { container } = renderWithProviders(<SidebarNav />, { route: '/app' })

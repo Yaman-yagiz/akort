@@ -111,7 +111,7 @@ async def _cmd_s3_encryption(apply: bool) -> int:
     report = await object_encryption.report(apply=apply)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not report["enabled"]:
-        print("Sifreleme kapali: MINIO_KMS_SECRET_KEY verilmemis.", file=sys.stderr)
+        print("Encryption is off: MINIO_KMS_SECRET_KEY is not set.", file=sys.stderr)
         return 1
     plain = sum(entry["unencrypted"] for entry in report["buckets"].values())
     missing = [b for b, entry in report["buckets"].items() if not entry["default_encryption"]]
@@ -123,34 +123,34 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    seed_parser = sub.add_parser("seed", help="Demo verilerini olustur (idempotent)")
-    seed_parser.add_argument("--no-demo", action="store_true", help="Demo veri setlerini atla")
+    seed_parser = sub.add_parser("seed", help="Create the demo data (idempotent)")
+    seed_parser.add_argument("--no-demo", action="store_true", help="Skip the demo datasets")
 
-    sub.add_parser("sync-templates", help="Sablon registry'sini DB'ye senkronize et")
-    sub.add_parser("sweep-orphans", help="Bayat heartbeat'li job'lari orphaned isaretle")
+    sub.add_parser("sync-templates", help="Sync the template registry to the DB")
+    sub.add_parser("sweep-orphans", help="Mark jobs with a stale heartbeat as orphaned")
     sub.add_parser(
         "rotate-secrets",
-        help="Saklanan sirlari guncel ENCRYPTION_KEY ile yeniden sifrele (anahtar dondurme)",
+        help="Re-encrypt the stored secrets with the current ENCRYPTION_KEY (key rotation)",
     )
 
     encryption_parser = sub.add_parser(
         "s3-encryption",
-        help="Nesne deposu sifreleme durumu; --apply ile sifresiz nesneleri yerinde sifreler",
+        help="Object store encryption status; --apply encrypts unencrypted objects in place",
     )
     encryption_parser.add_argument("--apply", action="store_true")
 
-    user_parser = sub.add_parser("create-user", help="Kullanici olustur")
+    user_parser = sub.add_parser("create-user", help="Create a user")
     user_parser.add_argument("email")
     user_parser.add_argument("password")
     user_parser.add_argument("display_name")
     user_parser.add_argument("role", choices=["admin", "researcher", "viewer"])
 
-    openapi_parser = sub.add_parser("export-openapi", help="OpenAPI semasini disa aktar")
+    openapi_parser = sub.add_parser("export-openapi", help="Export the OpenAPI schema")
     openapi_parser.add_argument("output", nargs="?", default="docs/api/openapi.json")
     openapi_parser.add_argument(
         "--check",
         action="store_true",
-        help="Yazma; dosya canli semayla ayni degilse 1 dondur",
+        help="Do not write; return 1 if the file differs from the live schema",
     )
 
     args = parser.parse_args(argv)

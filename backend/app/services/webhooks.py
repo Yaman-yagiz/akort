@@ -57,18 +57,22 @@ from app.models.enterprise import Webhook, WebhookDelivery
 log = get_logger("webhooks")
 
 EVENTS: dict[str, str] = {
-    "run.completed": "Egitim kosusu basariyla bitti.",
-    "run.failed": "Egitim kosusu basarisiz oldu ya da worker baglantisi koptu.",
-    "run.time_limit_risk": "Egitimin tahmini bitisi is suresi sinirini asiyor (ETA olculdu).",
-    "run.auto_resumed": "Sure siniri dolan egitim son checkpoint'inden kendiliginden devam etti.",
-    "gate.blocked": "Terfi ya da yayin kapisi bir versiyonu durdurdu.",
-    "disk.threshold": "Disk kullanimi esigi asti (yeni isler kuyruga alinmiyor).",
-    "approval.requested": "Iki kisi kurali: bir islem onay bekliyor.",
-    "approval.decided": "Bir onay istegi onaylandi, reddedildi ya da basarisiz oldu.",
+    "run.completed": "A training run finished successfully.",
+    "run.failed": "A training run failed or its worker connection was lost.",
+    "run.time_limit_risk": (
+        "The projected end of a training run exceeds the job time limit (measured ETA)."
+    ),
+    "run.auto_resumed": (
+        "A training run that hit the time limit resumed from its last checkpoint on its own."
+    ),
+    "gate.blocked": "The promotion or publish gate stopped a version.",
+    "disk.threshold": "Disk usage crossed the threshold (new jobs are not queued).",
+    "approval.requested": "Two-person rule: an action is waiting for approval.",
+    "approval.decided": "An approval request was approved, rejected or failed.",
     # Prometheus rules (Alertmanager -> /internal/alerts): disk, GPU
     # temperature, queue backlog, API error rate.
-    "alert.firing": "Izleme alarmi tetiklendi (disk, GPU sicakligi, kuyruk, API hatalari).",
-    "alert.resolved": "Izleme alarmi cozuldu.",
+    "alert.firing": "A monitoring alert fired (disk, GPU temperature, queue, API errors).",
+    "alert.resolved": "A monitoring alert resolved.",
 }
 TEST_EVENT = "webhook.test"
 
@@ -112,18 +116,19 @@ def check_address(address: str, *, allow_private: bool) -> None:
         # `::ffff:127.0.0.1` is loopback in disguise.
         ip = ip.ipv4_mapped
     if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
-        raise TargetBlocked(f"{ip} adresine gonderim her zaman engellidir.")
+        raise TargetBlocked(f"Delivery to {ip} is always blocked.")
     private = ip.is_private or (
         isinstance(ip, ipaddress.IPv4Address) and ip in ipaddress.ip_network("100.64.0.0/10")
     )
     if private:
         if not allow_private:
             raise TargetBlocked(
-                f"{ip} ozel ag adresi; WEBHOOK_ALLOW_PRIVATE_TARGETS kapali oldugu icin engellendi."
+                f"{ip} is a private network address; blocked because "
+                "WEBHOOK_ALLOW_PRIVATE_TARGETS is off."
             )
         return
     if not ip.is_global:
-        raise TargetBlocked(f"{ip} genel bir adres degil.")
+        raise TargetBlocked(f"{ip} is not a public address.")
 
 
 async def _resolve(host: str, port: int) -> list[str]:
@@ -146,9 +151,9 @@ async def resolve_target(url: str) -> Target:
     try:
         addresses = await _resolve(host, port)
     except OSError as exc:
-        raise TargetBlocked(f"'{host}' cozulemedi.") from exc
+        raise TargetBlocked(f"Could not resolve '{host}'.") from exc
     if not addresses:
-        raise TargetBlocked(f"'{host}' cozulemedi.")
+        raise TargetBlocked(f"Could not resolve '{host}'.")
     # Making a name resolve to both a public and an internal address is a known
     # bypass: if even one is blocked, the target is rejected.
     for address in addresses:
@@ -168,23 +173,22 @@ def validate_url(url: str) -> str:
     url = url.strip()
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"}:
-        raise ValidationError(
-            "Webhook URL'i http ya da https olmalidir.", code="webhook_url_invalid"
-        )
+        raise ValidationError("The webhook URL must be http or https.", code="webhook_url_invalid")
     if not parts.hostname:
-        raise ValidationError("Webhook URL'inde sunucu adi yok.", code="webhook_url_invalid")
+        raise ValidationError("The webhook URL has no host name.", code="webhook_url_invalid")
     if parts.username or parts.password:
         # If user:password stayed in the URL it would have to be masked in every response.
         raise ValidationError(
-            "URL'ye kullanici adi/parola yazmayin; imza sirri kimlik dogrulamayi saglar.",
+            "Do not put a user name/password in the URL; the signing secret provides "
+            "authentication.",
             code="webhook_url_invalid",
         )
     if parts.fragment:
-        raise ValidationError("URL parca (#) iceremez.", code="webhook_url_invalid")
+        raise ValidationError("The URL cannot contain a fragment (#).", code="webhook_url_invalid")
     host = parts.hostname.lower()
     if host == "localhost" or host.endswith(".localhost"):
         raise ValidationError(
-            "Loopback hedefine gonderim engellidir.", code="webhook_target_blocked"
+            "Delivery to a loopback target is blocked.", code="webhook_target_blocked"
         )
     try:
         check_address(host, allow_private=settings.webhook_allow_private_targets)
@@ -223,19 +227,19 @@ def validate_events(events: list[str]) -> list[str]:
     unknown = sorted(set(events) - set(EVENTS))
     if unknown:
         raise ValidationError(
-            f"Bilinmeyen olay: {', '.join(unknown)}.",
+            f"Unknown event: {', '.join(unknown)}.",
             code="unknown_webhook_event",
             detail={"allowed": sorted(EVENTS)},
         )
     if not events:
-        raise ValidationError("En az bir olay secilmelidir.", code="webhook_event_required")
+        raise ValidationError("Select at least one event.", code="webhook_event_required")
     return sorted(set(events))
 
 
 def validate_secret(secret: str) -> str:
     if len(secret) < MIN_SECRET_LENGTH:
         raise ValidationError(
-            f"Imza sirri en az {MIN_SECRET_LENGTH} karakter olmalidir.",
+            f"The signing secret must be at least {MIN_SECRET_LENGTH} characters.",
             code="webhook_secret_too_short",
         )
     return secret
@@ -313,7 +317,7 @@ async def get(session: AsyncSession, webhook_id: uuid.UUID) -> Webhook:
         await session.execute(select(Webhook).where(Webhook.id == webhook_id))
     ).scalar_one_or_none()
     if hook is None:
-        raise NotFoundError("Webhook bulunamadi.")
+        raise NotFoundError("Webhook not found.")
     return hook
 
 
@@ -380,7 +384,7 @@ async def emit(event: str, *, project_id: uuid.UUID | None, data: dict[str, Any]
     cannot break the operation that created the event.
     """
     if event not in EVENTS:
-        raise ValueError(f"tanimsiz olay: {event}")
+        raise ValueError(f"undefined event: {event}")
     from app.db.session import session_scope
 
     try:
@@ -464,7 +468,7 @@ async def deliver(delivery_id: uuid.UUID) -> dict[str, Any]:
         delivery.attempts += 1
         if not hook.is_active:
             delivery.status = SKIPPED
-            delivery.error = "Webhook devre disi."
+            delivery.error = "Webhook is disabled."
             return {"status": SKIPPED}
         url = _decrypt(hook.url_ciphertext)
         secret = _decrypt(hook.secret_ciphertext)
@@ -472,7 +476,8 @@ async def deliver(delivery_id: uuid.UUID) -> dict[str, Any]:
             # SECRET_KEY changed: the secret cannot be decrypted. Retrying does not fix it.
             delivery.status = FAILED
             delivery.error = (
-                "Sir cozulemedi (SECRET_KEY degismis olabilir); webhook'u yeniden kaydedin."
+                "Could not decrypt the secret (SECRET_KEY may have changed); save the "
+                "webhook again."
             )
             return {"status": FAILED}
 
@@ -496,13 +501,13 @@ async def deliver(delivery_id: uuid.UUID) -> dict[str, Any]:
                 delivery.delivered_at = utcnow()
                 delivery.error = None
             else:
-                delivery.error = f"Alici HTTP {response.status_code} dondu."
+                delivery.error = f"The receiver returned HTTP {response.status_code}."
                 retry = response.status_code >= 500 or response.status_code in RETRYABLE_STATUSES
         except TargetBlocked as exc:
             # A security rejection is permanent; retrying gives the same result.
             delivery.error = str(exc)
         except httpx.HTTPError as exc:
-            delivery.error = f"Baglanti hatasi: {type(exc).__name__}"
+            delivery.error = f"Connection error: {type(exc).__name__}"
             retry = True
 
         if delivery.status != DELIVERED:

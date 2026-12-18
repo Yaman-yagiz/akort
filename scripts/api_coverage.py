@@ -90,11 +90,11 @@ def report(rows: list[dict[str, Any]]) -> str:
     covered = sum(row["covered"] for row in rows)
     succeeded = sum(row["succeeded"] for row in rows)
     lines.append(
-        f"Uclar: {total}  cagrilan: {covered} (%{100 * covered // max(1, total)})  "
-        f"basarili yanit alan: {succeeded}  cagrilmayan: {total - covered}"
+        f"Endpoints: {total}  called: {covered} ({100 * covered // max(1, total)}%)  "
+        f"with a successful response: {succeeded}  never called: {total - covered}"
     )
     lines.append("")
-    lines.append(f"{'etiket':<18} {'uc':>4} {'birim/entegr.':>13} {'canli':>6} {'yok':>4}")
+    lines.append(f"{'tag':<18} {'eps':>4} {'unit/integr.':>13} {'live':>6} {'none':>4}")
     for tag in sorted(by_tag):
         items = by_tag[tag]
         lines.append(
@@ -104,13 +104,13 @@ def report(rows: list[dict[str, Any]]) -> str:
     missing = [row for row in rows if not row["covered"]]
     if missing:
         lines.append("")
-        lines.append("Hic cagrilmayan uclar:")
+        lines.append("Endpoints never called:")
         for row in sorted(missing, key=lambda r: (r["tag"], r["path"], r["method"])):
             lines.append(f"  {row['method']:<6} {row['path']}  ({row['summary']})")
     failing = [row for row in rows if row["covered"] and not row["succeeded"]]
     if failing:
         lines.append("")
-        lines.append("Yalnizca hata kodu alan uclar (basarili yol denenmemis):")
+        lines.append("Endpoints that only got error codes (success path not tried):")
         for row in sorted(failing, key=lambda r: (r["tag"], r["path"])):
             codes = sorted(set(row["in_process"]) | set(row["live"]))
             lines.append(f"  {row['method']:<6} {row['path']}  {codes}")

@@ -127,7 +127,7 @@ def check_learnable(
     train: SftDataset, evaluation: SftDataset | None, max_seq_length: int, reporter: Any
 ) -> str | None:
     """Report unlearnable examples; return an error text if they are most of the train split."""
-    for name, dataset in (("egitim", train), ("dogrulama", evaluation)):
+    for name, dataset in (("training", train), ("validation", evaluation)):
         if dataset is not None and dataset.unlearnable:
             reporter.log(
                 unlearnable_message(
@@ -207,7 +207,7 @@ def main() -> int:
         base_model = spec["base_model"]
         model_ref = base_model.get("local_path") or base_model.get("hf_id")
         if not model_ref:
-            reporter.error("data_error", {"message": "Taban model referansi yok."})
+            reporter.error("data_error", {"message": "No base model reference."})
             return EXIT_ERROR
 
         tokenizer = AutoTokenizer.from_pretrained(
@@ -294,8 +294,7 @@ def main() -> int:
         trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
         total = sum(p.numel() for p in model.parameters())
         reporter.log(
-            f"LoRA parametreleri: {trainable:,} / {total:,} "
-            f"(%{trainable / max(1, total) * 100:.3f})"
+            f"LoRA parameters: {trainable:,} / {total:,} ({trainable / max(1, total) * 100:.3f}%)"
         )
 
         reporter.stage("tokenizing")
@@ -304,7 +303,7 @@ def main() -> int:
         # `messages`-format data was trained with empty prompts/answers under
         # the default `instruction` setting.
         dataset_format = resolve_chat_format(spec, config)
-        reporter.log(f"Veri formati: {dataset_format}")
+        reporter.log(f"Data format: {dataset_format}")
         max_seq_length = int(config.get("max_seq_length", 1024))
         common_kwargs = {
             "tokenizer": tokenizer,
@@ -330,8 +329,9 @@ def main() -> int:
                 general_format=str(mix["format"]),
             )
             reporter.log(
-                f"Talimat koruma: {mixed} genel ornek karistirildi (hedef pay %{ratio * 100:.0f}, "
-                f"{len(general)} genel ornek mevcut); egitim kumesi {len(train_rows)} satir."
+                f"Instruction guard: mixed in {mixed} general examples (target share "
+                f"{ratio * 100:.0f}%, {len(general)} general examples available); "
+                f"training set {len(train_rows)} rows."
             )
             wanted = mix_count(len(splits["train"]), ratio, 10**9)
             if mixed < wanted:
@@ -357,15 +357,15 @@ def main() -> int:
                 if eval_dataset is not None
                 else None
             )
-            reporter.log(f"Paketleme acik: {len(train_dataset)} blok x {max_seq_length} token.")
+            reporter.log(f"Packing on: {len(train_dataset)} blocks x {max_seq_length} tokens.")
             if len(train_dataset) == 0:
                 reporter.error(
                     "data_error",
                     {
                         "message": (
-                            f"Paketleme acikken tek blok bile dolmadi: toplam token "
-                            f"sayisi {max_seq_length} altinda. Paketlemeyi kapatin "
-                            "veya max_seq_length'i dusurun."
+                            f"With packing on, not even one block was filled: the total "
+                            f"token count is below {max_seq_length}. Turn packing off "
+                            "or lower max_seq_length."
                         )
                     },
                 )
@@ -375,7 +375,7 @@ def main() -> int:
             f"test={len(splits.get('test', []))}"
         )
         if len(train_dataset) == 0:
-            reporter.error("data_error", {"message": "Egitim bolumu bos."})
+            reporter.error("data_error", {"message": "The training split is empty."})
             return EXIT_ERROR
 
         resume_checkpoint = prepare_resume(spec, reporter)
@@ -501,7 +501,7 @@ def main() -> int:
                 step=restored_step,
                 metric_value=metrics.get("eval_loss"),
             )
-        reporter.log(f"Egitim tamamlandi: {time.time() - started:.1f} sn")
+        reporter.log(f"Training finished: {time.time() - started:.1f} s")
         reporter.stage("done")
 
         if callback.cancelled:

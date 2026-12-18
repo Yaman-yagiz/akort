@@ -97,7 +97,7 @@ def model(researcher: Api) -> dict[str, Any]:
     for item in body["items"]:
         if item["hf_id"] == QWEN_SMALL:
             return item
-    pytest.skip(f"katalogda {QWEN_SMALL} yok")
+    pytest.skip(f"{QWEN_SMALL} not in the catalog")
 
 
 @pytest.fixture(scope="module")
@@ -166,7 +166,7 @@ def unsloth_ready(
         codes = decision.get("reasons") or [
             issue["code"] for issue in result["issues"] if issue["severity"] == "error"
         ]
-        pytest.skip(f"Unsloth bu dugumde kosamaz: {codes}")
+        pytest.skip(f"Unsloth cannot run on this node: {codes}")
     PERF["node"] = result.get("hardware")
     return decision
 
@@ -286,7 +286,7 @@ def test_unsloth_sft_qlora_trains_and_is_evidenced(
 
     # Unsloth did not redirect to the `unsloth/...-bnb-4bit` repo.
     checkpoints = researcher.ok(researcher.get(f"/v1/runs/{run_id}/checkpoints"))
-    assert checkpoints, "checkpoint yok"
+    assert checkpoints, "no checkpoint"
     assert _adapter_base(checkpoints[0]["s3_prefix"]) == QWEN_SMALL
     _perf("sft_unsloth", job)
     SHARED["sft_job"] = job
@@ -303,7 +303,7 @@ def test_the_same_config_with_hugging_face_lands_in_the_same_band(
     """Unsloth must not change what training means: same data, same seed, similar loss."""
     unsloth = SHARED.get("sft_job")
     if not unsloth:
-        pytest.skip("Unsloth SFT kosusu yok")
+        pytest.skip("no Unsloth SFT run")
     guard_disk(researcher, footprint_mb=400)
     hf = _run(
         researcher,
@@ -330,14 +330,14 @@ def test_the_unsloth_adapter_is_merged_by_the_standard_export(
 ) -> None:
     job = SHARED.get("sft_job")
     if not job:
-        pytest.skip("Unsloth SFT kosusu yok")
+        pytest.skip("no Unsloth SFT run")
     versions = researcher.ok(
         researcher.get(
             "/v1/model-versions",
             params={"project_id": project["id"], "source_run_id": job["run"]["id"]},
         )
     )["items"]
-    assert versions, "SFT versiyonu olusmadi"
+    assert versions, "no SFT version was created"
     SHARED["sft_version_id"] = versions[0]["id"]
     guard_disk(researcher, footprint_mb=1500)
     from .test_live_exports import purge_export, run_export
@@ -357,7 +357,7 @@ def test_unsloth_orpo_starts_from_the_sft_version(
 ) -> None:
     version_id = SHARED.get("sft_version_id")
     if not version_id:
-        pytest.skip("SFT versiyonu yok")
+        pytest.skip("no SFT version")
     guard_disk(researcher, footprint_mb=300)
     config = qlora_config(method="orpo", max_prompt_length=128, max_steps=10, learning_rate=5e-6)
     job = _run(

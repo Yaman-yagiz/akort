@@ -1,8 +1,9 @@
-"""GGUF export iscisi: taban modelden donusum, imatrix, kalite olcumu, disk duzeni.
+"""GGUF export worker: conversion from a base model, imatrix, quality measurement, disk layout.
 
-Araclar (convert, llama-quantize, llama-imatrix, llama-perplexity) sahtedir:
-dogrulanan, iscinin onlari hangi sirayla ve hangi dosyalarla cagirdigi, olcumu
-nasil okudugu ve her turu yukledikten sonra yerel kopyayi silip silmedigidir.
+The tools (convert, llama-quantize, llama-imatrix, llama-perplexity) are fakes:
+what is verified is the order and the files the worker calls them with, how it
+reads the measurement, and whether it deletes the local copy after uploading
+each type.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ Same top p: 93.479 ± 0.065 %
 
 @pytest.fixture
 def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """`training/export` modullerini yalitilmis calisma alaniyla yukler (bkz. test_export_artifacts)."""
+    """Load the `training/export` modules with an isolated workspace (see test_export_artifacts)."""
     monkeypatch.setenv("WORKSPACE", str(tmp_path))
     monkeypatch.syspath_prepend(str(TRAINING_ROOT))
     for name in [n for n in sys.modules if n.split(".")[0] in {"common", "export"}]:
@@ -86,8 +87,8 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
         (source / name).write_text(name, encoding="utf-8")
     inputs = tmp_path / "input"
     inputs.mkdir()
-    (inputs / "imatrix.txt").write_text("kalibrasyon", encoding="utf-8")
-    (inputs / "evaluation.txt").write_text("degerlendirme", encoding="utf-8")
+    (inputs / "imatrix.txt").write_text("calibration", encoding="utf-8")
+    (inputs / "evaluation.txt").write_text("evaluation", encoding="utf-8")
 
     calls: list[list[str]] = []
     uploaded: list[tuple[str, str, bool]] = []
@@ -141,11 +142,12 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
     worker.run(spec)
 
     tools = [Path(c[0]).name if not c[1].endswith(".py") else "convert" for c in calls]
-    # Donusum, imatrix icin Q8_0, imatrix, referans olasiliklari, sonra turler.
+    # Conversion, Q8_0 for the imatrix, imatrix, reference probabilities, then the types.
     assert tools[:4] == ["convert", "llama-quantize", "llama-imatrix", "llama-perplexity"]
     convert = calls[0]
     assert convert[convert.index("--outtype") + 1] == "bf16"
-    # Ad klasorden (Hub'da commit kimligi) degil onekten; donusturulen depo yazilir.
+    # The name comes from the prefix, not the folder (a commit id on the Hub); the
+    # converted repo is recorded.
     assert convert[convert.index("--model-name") + 1] == "Akort-Bilge-9B-base"
     metadata = json.loads(Path(convert[convert.index("--metadata") + 1]).read_text())
     assert metadata["general.name"] == "Akort-Bilge-9B-base"
@@ -157,7 +159,7 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
     assert imatrix[imatrix.index("-f") + 1].endswith("input/imatrix.txt")
     quantize_iq2 = next(c for c in calls if c[-2:] == ["IQ2_XS", "8"])
     assert "--imatrix" in quantize_iq2
-    # Q8_0 bir kez uretilir (imatrix icin) ve seride yeniden kullanilir.
+    # Q8_0 is produced once (for the imatrix) and reused in the series.
     assert sum(1 for c in calls if c[-2:] == ["Q8_0", "8"]) == 1
 
     names = [name for name, _kind, _exists in uploaded]
@@ -165,7 +167,8 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
     assert "Akort-Bilge-9B-base.imatrix.gguf" in names
     for quant in ("BF16", "Q8_0", "Q4_K_M", "IQ2_XS"):
         assert f"Akort-Bilge-9B-base-{quant}.gguf" in names
-    # Her dosya yuklenirken vardi; is bittiginde calisma alaninda GGUF kalmadi.
+    # Every file existed while being uploaded; once the job is done no GGUF is left in
+    # the workspace.
     assert all(exists for _name, _kind, exists in uploaded)
     gguf_dir = tmp_path / "output" / "gguf"
     assert not list(gguf_dir.glob("*-Q*.gguf")) and not list(gguf_dir.glob("*-IQ*.gguf"))
@@ -188,7 +191,7 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
 def test_a_trained_model_keeps_the_old_defaults(
     worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Egitilmis versiyon: F16 ara dosya, `model-<tur>.gguf`, imatrix ve olcum yok."""
+    """Trained version: F16 intermediate file, `model-<type>.gguf`, no imatrix or measurement."""
     merged = tmp_path / "merged"
     merged.mkdir()
     calls: list[list[str]] = []
@@ -231,7 +234,7 @@ def test_a_trained_model_keeps_the_old_defaults(
 def test_tool_output_is_streamed_and_returned(
     worker: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Uzun adimlarin (imatrix, olcum) ciktisi canli yazilir; olcum metinden okunur."""
+    """Long steps' output (imatrix, measurement) is streamed; the measurement is read from it."""
     script = (
         "import sys; print('[1]5.1,[2]6.0'); print('Final estimate: PPL = 6.2340', file=sys.stderr)"
     )

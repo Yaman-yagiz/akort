@@ -41,7 +41,7 @@ def test_a_queued_job_is_cancelled_at_once_and_a_running_one_is_asked_to_stop() 
     assert rag.request_index_cancel(pending) is False
     assert pending.status == "cancelled"
     assert pending.cancel_requested_at is not None
-    assert pending.error_message == "Indeksleme kullanici tarafindan iptal edildi."
+    assert pending.error_message == "Indexing was cancelled by the user."
 
     running = _index("running")
     assert rag.request_index_cancel(running) is True
@@ -65,8 +65,8 @@ def test_every_cancel_sentence_is_translated() -> None:
     from app.services import failure_text
 
     for text in (
-        "Indeksleme kullanici tarafindan iptal edildi.",
-        "Retrieval degerlendirmesi kullanici tarafindan iptal edildi.",
+        "Indexing was cancelled by the user.",
+        "Retrieval evaluation was cancelled by the user.",
     ):
         found = failure_text.recognize(text)
         assert found is not None, text
@@ -166,7 +166,7 @@ class _BlockingProvider:
 
     async def stream_logs(self, container_id: str) -> AsyncIterator[str]:
         await self._stopped.wait()
-        yield "[INFO] iptal edildi"
+        yield "[INFO] cancelled"
 
     async def wait(self, container_id: str) -> Any:
         from app.compute.base import EXIT_CODE_TO_ERROR, RunOutcome
@@ -218,7 +218,7 @@ async def test_a_running_container_is_stopped_when_cancel_is_requested(
                 rows=[{"id": 0, "query": "q", "document": "d"}],
                 input_name="pairs.jsonl",
                 output_name="scores.jsonl",
-                purpose="Degerlendirme (yeniden siralama)",
+                purpose="Evaluation (reranking)",
                 gpu=True,
                 cancel_requested=cancel_requested,
             ),

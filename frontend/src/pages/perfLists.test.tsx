@@ -39,10 +39,10 @@ const user = (index: number) => ({
   roles: ['viewer'],
 })
 
-describe('Ayarlar: kullanici listesi', () => {
+describe('Settings: user list', () => {
   beforeEach(() => signInAsAdmin())
 
-  it('sunucuda sayfalanir; 51. kullaniciya ulasilir', async () => {
+  it('paginated on the server; the 51st user can be reached', async () => {
     const { calls } = stubApi({
       '/v1/users': (call: { query: URLSearchParams }) => {
         const limit = Number(call.query.get('limit'))
@@ -70,13 +70,13 @@ describe('Ayarlar: kullanici listesi', () => {
   })
 })
 
-describe('Registry: ozet kartlari', () => {
+describe('Registry: summary cards', () => {
   beforeEach(() => {
     signInAsAdmin()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
   })
 
-  it('terfi ve demo sayilari sayfadan degil sunucu toplamindan gelir', async () => {
+  it('promotion and demo counts come from the server total, not from the page', async () => {
     const draft = (index: number, isMock: boolean) => ({
       id: `mv${index}`,
       fine_tuned_model_id: 'm1',

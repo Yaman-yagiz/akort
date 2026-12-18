@@ -111,7 +111,7 @@ async def test_index_with_a_host_path_is_refused(
         listed = await client.get(
             f"/api/v1/rag/corpora/{corpus_id}/indexes", headers=researcher_headers
         )
-        assert listed.json() == [], "reddedilen istek indeks kaydi birakmamali"
+        assert listed.json() == [], "a refused request must not leave an index record"
 
         accepted = await client.post(
             f"/api/v1/rag/corpora/{corpus_id}/indexes",

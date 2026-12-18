@@ -113,10 +113,10 @@ async function pageHeader(): Promise<HTMLElement> {
   return title.closest('header') as HTMLElement
 }
 
-describe('Model versiyonu: karar merkezi', () => {
+describe('Model version: decision center', () => {
   beforeEach(() => signInAsResearcher())
 
-  it('terfi kapisi sayfa acilinca okunur; hazirlik listesi diyalogsuz gorunur', async () => {
+  it('the promotion gate is read when the page opens; the readiness list is visible without a dialog', async () => {
     const { calls } = mount()
     const readiness = await screen.findByTestId('readiness')
     await waitFor(() => expect(within(readiness).getByText(makeGate().reason)).toBeInTheDocument())
@@ -129,7 +129,7 @@ describe('Model versiyonu: karar merkezi', () => {
     ).toBeInTheDocument()
   })
 
-  it('degerlendirilmemis taslakta tek birincil eylem "Degerlendir"; Promote gosterilmez', async () => {
+  it('on an unevaluated draft the single primary action is "Evaluate"; Promote is not shown', async () => {
     mount()
     await screen.findByTestId('readiness')
     const header = await pageHeader()
@@ -141,7 +141,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(within(header).queryByRole('button', { name: t('models.promote') })).toBeNull()
   })
 
-  it('degerlendirilmis taslakta birincil eylem "Dogrula" ve durumu validated yapar', async () => {
+  it('on an evaluated draft the primary action is "Validate" and it sets the state to validated', async () => {
     const { calls } = mount({ evaluations: [GOLD_EVALUATION] })
     const header = await pageHeader()
     const validate = await within(header).findByRole('button', {
@@ -154,7 +154,7 @@ describe('Model versiyonu: karar merkezi', () => {
     )
   })
 
-  it('dogrulanmis versiyonda terfi diyalogu karsilastirmayi TABLO olarak gosterir', async () => {
+  it('on a validated version the promotion dialog shows the comparison as a TABLE', async () => {
     signInAsMaintainer()
     mount({
       version: makeVersion({ status: 'validated' }),
@@ -186,7 +186,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(dialog.textContent).not.toContain('"primary_metric"')
   })
 
-  it('koken zinciri kisa UUID yerine adlar ve baglantilar', async () => {
+  it('the lineage chain uses names and links instead of short UUIDs', async () => {
     mount()
     const lineage = await screen.findByTestId('lineage')
     const run = await within(lineage).findByRole('link', { name: /log-siniflandirici/ })
@@ -198,7 +198,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(await within(lineage).findByText('step-100 ★')).toBeInTheDocument()
   })
 
-  it('degerlendirmeler sekmesi: cevrilmis durum ve baslik metrigi', async () => {
+  it('evaluations tab: translated state and headline metric', async () => {
     mount({ evaluations: [GOLD_EVALUATION] })
     await userEvent.click(await screen.findByRole('tab', { name: `${t('evaluations.title')} (1)` }))
     const table = await screen.findByRole('table')
@@ -207,7 +207,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(within(table).getByText('SOC gold')).toBeInTheDocument()
   })
 
-  it('tum metrikler gruplu; birincil metrik isaretli, kopya eval_loss tekillesir', async () => {
+  it('all metrics grouped; the primary metric marked, a duplicate eval_loss is deduplicated', async () => {
     mount()
     const groups = await screen.findByTestId('metric-groups')
     const primaryRow = groups.querySelector('[data-primary="true"]')
@@ -220,7 +220,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(within(system).getByText('train/total_flos')).toBeInTheDocument()
   })
 
-  it('versiyon arsivlenir; agirliklarin silinmedigi ve geri alinabildigi soylenir', async () => {
+  it('the version is archived; it says the weights are not deleted and it can be undone', async () => {
     signInAsMaintainer()
     const { calls } = mount()
     const header = await pageHeader()
@@ -236,7 +236,7 @@ describe('Model versiyonu: karar merkezi', () => {
     )
   })
 
-  it('katkici arsivleme, yukseltme ve Hub yayini dugmelerini gormez (yetkisi yok)', async () => {
+  it('a contributor does not see the archive, promote and Hub publish buttons (no permission)', async () => {
     mount({ version: makeVersion({ status: 'validated' }) })
     const header = await pageHeader()
     expect(within(header).queryByRole('button', { name: t('models.archive.action') })).toBeNull()
@@ -246,7 +246,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(within(header).getByRole('button', { name: t('exports.create') })).toBeInTheDocument()
   })
 
-  it('yukseltilmis versiyonu arsivlerken canli versiyonun kalmayacagi uyarilir', async () => {
+  it('archiving a promoted version warns that no live version will be left', async () => {
     signInAsMaintainer()
     mount({ version: makeVersion({ status: 'promoted' }) })
     const header = await pageHeader()
@@ -254,7 +254,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(await screen.findByText(t('models.archive.promotedWarning'))).toBeInTheDocument()
   })
 
-  it('arsivlenmis versiyon taslaga geri alinir', async () => {
+  it('an archived version is restored to draft', async () => {
     const { calls } = mount({ version: makeVersion({ status: 'archived' }) })
     const header = await pageHeader()
     expect(within(header).queryByRole('button', { name: t('models.archive.action') })).toBeNull()
@@ -266,7 +266,7 @@ describe('Model versiyonu: karar merkezi', () => {
     )
   })
 
-  it('disa aktarim hedefleri arayuz dilinde; Hub yayini kendi penceresinde kalir', async () => {
+  it('export targets in the UI language; the Hub publish stays in its own dialog', async () => {
     // The server name and description are ASCII Turkish; the Hub target returned
     // `hub_repo_id_empty` in this dialog with an empty configuration.
     const target = (key: string, name: string, description: string) => ({
@@ -302,7 +302,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(screen.queryByText('Yalnizca adapter')).toBeNull()
   })
 
-  it('bu kurulumda calismayan hedef secilemez', async () => {
+  it('a target that does not work on this install cannot be chosen', async () => {
     mount({
       route: `/app/models/versions/${VERSION_ID}?action=export`,
       targets: [
@@ -336,7 +336,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(blocked).toHaveAttribute('aria-disabled', 'true')
   })
 
-  it('model karti duzenlenir; kaydetme duzenlenmis metni gonderir', async () => {
+  it('the model card is edited; saving sends the edited text', async () => {
     // The model card used to be read-only; editing was in the API.
     const { calls } = mount()
     await userEvent.click(await screen.findByRole('tab', { name: t('models.card') }))
@@ -353,7 +353,7 @@ describe('Model versiyonu: karar merkezi', () => {
     )
   })
 
-  it('?action=promote terfi diyalogunu acar (degerlendirme detayindan gelis)', async () => {
+  it('?action=promote opens the promotion dialog (coming from the evaluation detail)', async () => {
     mount({ route: `/app/models/versions/${VERSION_ID}?action=promote` })
     expect(await screen.findByRole('dialog', { name: t('models.promoteGate') })).toBeInTheDocument()
     // A draft version cannot be promoted: the reason and the fix are in the dialog.
@@ -405,7 +405,7 @@ async function closeDialog(name: string, via: 'cancel' | 'close' = 'cancel') {
   await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull())
 }
 
-describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
+describe('Model version: action buttons and dialogs', () => {
   beforeEach(() => {
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
@@ -415,7 +415,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
   })
 
-  it('degerlendirme diyalogu baslik, karar paneli, hazirlik listesi ve bos sekmeden acilir', async () => {
+  it('the evaluation dialog opens from the header, the decision panel, the readiness list and the empty tab', async () => {
     mount()
     const header = await pageHeader()
     await userEvent.click(
@@ -443,14 +443,14 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     expect(within(dialog).getByText('log-siniflandirici v2')).toBeInTheDocument()
   })
 
-  it('degerlendirme satirina tiklamak sonucu acar', async () => {
+  it('clicking an evaluation row opens the result', async () => {
     mount({ evaluations: [GOLD_EVALUATION] })
     await userEvent.click(await screen.findByRole('tab', { name: `${t('evaluations.title')} (1)` }))
     await userEvent.click(await screen.findByText('0.8412', { selector: 'td *' }))
     expect(await screen.findByText('degerlendirme sayfasi')).toBeInTheDocument()
   })
 
-  it('dosyalar sekmesi: indirme acilir ve komut kopyalanir; buyuk dosya uyarilir', async () => {
+  it('files tab: the download opens and the command is copied; a large file gets a warning', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
@@ -521,7 +521,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     open.mockRestore()
   })
 
-  it('disa aktarim: hedef ve nicemleme govdeye gider; ret diyalogda gorunur, vazgec kapatir', async () => {
+  it('export: target and quantization go into the body; a rejection shows in the dialog, cancel closes it', async () => {
     let refuse = true
     const { calls } = mount({
       targets: TARGETS,
@@ -571,7 +571,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     })
   })
 
-  it('hazirlik listesi ve koken cubugu ilgili sekmeye ya da diyaloga goturur', async () => {
+  it('the readiness list and the lineage bar lead to the relevant tab or dialog', async () => {
     mount({
       targets: TARGETS,
       extra: {
@@ -608,7 +608,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     expect(within(row).getByText(t('exports.statuses.completed'))).toBeInTheDocument()
   })
 
-  it('disa aktarim yoksa bos sekmeden disa aktarim baslatilir', async () => {
+  it('without an export, an export is started from the empty tab', async () => {
     mount({ targets: TARGETS })
     await userEvent.click(await screen.findByRole('tab', { name: t('exports.title') }))
     expect(await screen.findByText(t('exports.emptyTitle'))).toBeInTheDocument()
@@ -622,7 +622,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     expect(await screen.findByRole('dialog', { name: t('exports.create') })).toBeInTheDocument()
   })
 
-  it('Hub yayini, arsiv ve terfi diyaloglari vazgec ve kapat ile kapanir; istek gitmez', async () => {
+  it('the Hub publish, archive and promotion dialogs close with cancel and close; no request is sent', async () => {
     signInAsMaintainer()
     const { calls } = mount({
       version: makeVersion({ status: 'validated' }),
@@ -647,7 +647,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
-  it('terfi kapisindaki eksik degerlendirme: yetkili diyalog acar, izleyici sekmeye gider', async () => {
+  it('a missing evaluation in the promotion gate: an authorized user opens the dialog, a viewer goes to the tab', async () => {
     const gate = makeGate({
       dossier: {
         complete: false,
@@ -681,7 +681,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     )
   })
 
-  it('kapi gold seti bildirmezse projenin gold seti kullanilir', async () => {
+  it("if the gate does not report a gold suite the project's gold suite is used", async () => {
     // Even if the promote gate does not return the gold set ID, "evaluated with gold" is known.
     mount({ gate: makeGate({ gold_suite_id: null }), evaluations: [GOLD_EVALUATION] })
     const readiness = await screen.findByTestId('readiness')
@@ -695,7 +695,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     ).toContain('bg-signal')
   })
 
-  it('versiyon yuklenemezse yeniden dene ayni versiyonu tekrar ister', async () => {
+  it('if the version fails to load, retry requests the same version again', async () => {
     let fail = true
     const { calls } = mount({
       extra: {
@@ -716,7 +716,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     ).toBeGreaterThanOrEqual(2)
   })
 
-  it('komut paletindeki sayfa eylemleri diyaloglari ve uyum dosyasini acar', async () => {
+  it('page actions in the command palette open the dialogs and the compliance dossier', async () => {
     signInAsMaintainer()
     mount({
       version: makeVersion({ status: 'validated' }),

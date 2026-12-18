@@ -43,14 +43,14 @@ function signIn(user: User) {
   tokenStorage.set({ access_token: 'eski-erisim', refresh_token: 'eski-yenileme' })
 }
 
-describe('Ayarlar: iki adimli dogrulama paneli', () => {
+describe('Settings: two-factor authentication panel', () => {
   beforeEach(() => signIn(ME))
   afterEach(() => {
     vi.unstubAllGlobals()
     tokenStorage.clear()
   })
 
-  it('acma: parola, QR ve kod, kurtarma kodlari; bu oturum yeni belirtecle surer', async () => {
+  it('enable: password, QR and code, recovery codes; this session continues with the new token', async () => {
     let enabled = false
     const { calls } = stubApi({
       '/v1/auth/mfa': () =>
@@ -107,7 +107,7 @@ describe('Ayarlar: iki adimli dogrulama paneli', () => {
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('abcde-fghjk')
   })
 
-  it('kapatma parola ve kod ister; kurtarma koduyla da olur', async () => {
+  it('disabling asks for the password and a code; a recovery code works too', async () => {
     const { calls } = stubApi({
       '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 8 }),
       'POST /v1/auth/mfa/disable': status(),
@@ -135,7 +135,7 @@ describe('Ayarlar: iki adimli dogrulama paneli', () => {
     )
   })
 
-  it('yeni kurtarma kodlari kodla uretilir ve bir kez gosterilir', async () => {
+  it('new recovery codes are generated with a code and shown once', async () => {
     const { calls } = stubApi({
       '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 2 }),
       'POST /v1/auth/mfa/recovery-codes': { recovery_codes: ['yeni2-kod23', 'yeni3-kod34'] },
@@ -155,7 +155,7 @@ describe('Ayarlar: iki adimli dogrulama paneli', () => {
     })
   })
 
-  it('zorunlu rolde kapatma yok; SSO hesabinda islem yok, aciklama var', async () => {
+  it('no disabling for a required role; no action on an SSO account, with an explanation', async () => {
     stubApi({
       '/v1/auth/mfa': status({ enabled: true, required: true, recovery_codes_remaining: 10 }),
     })
@@ -203,7 +203,7 @@ async function enableUntilCodes() {
   return dialog
 }
 
-describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
+describe('Settings: two-factor authentication error and copy paths', () => {
   beforeEach(() => {
     signIn(ME)
     useToastStore.setState({ toasts: [] })
@@ -214,7 +214,7 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
   })
 
-  it('kurulum parolasi reddedilirse neden pencerede; vazgecip yeniden acinca alanlar bos', async () => {
+  it('if the setup password is rejected the reason shows in the dialog; after cancelling and reopening the fields are empty', async () => {
     stubApi({
       '/v1/auth/mfa': status(),
       'POST /v1/auth/mfa/setup': apiError(400, 'invalid_password_for_test', 'Parola yanlis.'),
@@ -236,7 +236,7 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
     expect(within(again).getByLabelText(new RegExp(t('auth.password')))).toHaveValue('')
   })
 
-  it('kurtarma kodlari gosterilirken pencere kapanmaz; kaydettim onayi olmadan gecilmez', async () => {
+  it('the dialog does not close while recovery codes are shown; cannot continue without the "I saved them" confirmation', async () => {
     stubApi({
       '/v1/auth/mfa': status(),
       'POST /v1/auth/mfa/setup': SETUP,
@@ -258,7 +258,7 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
     })
   })
 
-  it('anahtar ve kurtarma kodlari kopyalanir; kopyalanamazsa uyari cikar', async () => {
+  it('the key and recovery codes are copied; a warning appears if copying fails', async () => {
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { calls } = stubApi({
@@ -305,7 +305,7 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
     expect(writeText).toHaveBeenLastCalledWith('abcde-fghjk\nmnpqr-stuvw')
   })
 
-  it('kurtarma kodlari baslikli bir metin dosyasi olarak indirilir', async () => {
+  it('recovery codes are downloaded as a text file with a title', async () => {
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
     const blobs: Blob[] = []
     const downloads: string[] = []
@@ -346,7 +346,7 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
     }
   })
 
-  it('kapatma reddi pencerede gosterilir; uygulama koduna geri donunce kod alani bosalir', async () => {
+  it('a disable rejection is shown in the dialog; switching back to the app code clears the code field', async () => {
     stubApi({
       '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 8 }),
       'POST /v1/auth/mfa/disable': apiError(400, 'mfa_invalid_for_test', 'Kod gecersiz.'),
@@ -370,7 +370,7 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('yeni kodlar gosterilirken pencere kapanmaz; tamamlaninca durum yeniden istenir', async () => {
+  it('the dialog does not close while new codes are shown; the status is requested again when done', async () => {
     const { calls } = stubApi({
       '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 2 }),
       'POST /v1/auth/mfa/recovery-codes': { recovery_codes: ['yeni2-kod23', 'yeni3-kod34'] },
@@ -395,8 +395,8 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
     )
   })
 
-  it('QR uretilemezse yer tutucu gorunur, elle girilecek anahtar yine gosterilir', async () => {
-    vi.mocked(QRCode.toDataURL).mockRejectedValueOnce(new Error('qr yok') as never)
+  it('if the QR cannot be generated a placeholder appears and the key to enter by hand is still shown', async () => {
+    vi.mocked(QRCode.toDataURL).mockRejectedValueOnce(new Error('no qr') as never)
     renderWithProviders(<MfaSecretView setup={SETUP} />)
     expect(await screen.findByTestId('mfa-secret')).toBeInTheDocument()
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -404,7 +404,7 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
   })
 })
 
-describe('Ayarlar: yonetici MFA sifirlamasi', () => {
+describe('Settings: admin MFA reset', () => {
   const ADMIN: User = {
     ...ME,
     id: 'u-admin',
@@ -428,7 +428,7 @@ describe('Ayarlar: yonetici MFA sifirlamasi', () => {
     tokenStorage.clear()
   })
 
-  it('MFA durumu listede; sifirlama yalnizca acik olan baska kullaniciya, e-posta onayiyla', async () => {
+  it('MFA status is in the list; reset only for another user who has it on, with email confirmation', async () => {
     const { calls } = stubApi({
       '/v1/auth/mfa': status({ enabled: true, recovery_codes_remaining: 10 }),
       '/v1/users': page([ADMIN, LOST, PLAIN, SSO]),

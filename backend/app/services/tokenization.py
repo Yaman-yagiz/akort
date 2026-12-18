@@ -50,10 +50,10 @@ def assert_previewable(dataset_format: str) -> None:
     if dataset_format not in PREVIEWABLE_FORMATS:
         raise ValidationError(
             (
-                f"'{dataset_format}' formati icin tokenizasyon onizlemesi "
-                "tanimli degil. Onizleme, egitim betiginin veriyi nasil "
-                "isledigini gostermek zorundadir; tanimsiz bir format icin "
-                "uretilen cikti yaniltici olurdu."
+                f"No tokenization preview is defined for the '{dataset_format}' "
+                "format. The preview has to show how the training script "
+                "processes the data; output produced for an undefined format "
+                "would be misleading."
             ),
             code="preview_format_unsupported",
             detail={
@@ -149,7 +149,7 @@ def _load_tokenizer(model_ref: str, token: str | None = None, revision: str = "m
         model_ref,
         revision=revision,
         token=token or None,
-        # HF_HOME/hub: is konteynerlerinin ve egress kapisinin baktigi yer.
+        # HF_HOME/hub: where the job containers and the egress gate look.
         cache_dir=str(Path(settings.hf_home) / "hub"),
         trust_remote_code=False,
     )
@@ -164,9 +164,9 @@ async def load_tokenizer(model_ref: str) -> Any:
     except Exception as exc:
         raise ValidationError(
             (
-                f"Tokenizer yuklenemedi: {model_ref}. Model kapali bir depo olabilir "
-                "veya Hugging Face token'i tanimli olmayabilir "
-                "(Ayarlar > Kimlik bilgileri)."
+                f"The tokenizer could not be loaded: {model_ref}. The model may be in a gated "
+                "repository, or no Hugging Face token may be set "
+                "(Settings > Credentials)."
             ),
             code="tokenizer_load_failed",
             detail={"model": model_ref, "error": str(exc)[:400]},
@@ -405,9 +405,9 @@ def _render_completion(
         {
             "code": "preference_pair_preview",
             "message": (
-                "Gosterilen dizi: istem + secilen yanit. Reddedilen yanit "
-                f"({rejected_tokens} token) ayni istem "
-                "maskesiyle ayrica tokenize edilir. Istem her zaman maskelidir."
+                "Shown sequence: prompt + chosen answer. The rejected answer "
+                f"({rejected_tokens} tokens) is tokenized separately with the same "
+                "prompt mask. The prompt is always masked."
             ),
             # The UI builds the warning in its own language; without the number the
             # English UI showed the server's Turkish text.
@@ -418,7 +418,9 @@ def _render_completion(
         warnings.append(
             {
                 "code": "missing_rejected",
-                "message": "Bu satirda 'rejected' alani bos; tercih cifti eksik.",
+                "message": (
+                    "The 'rejected' field of this row is empty; the preference pair is incomplete."
+                ),
             }
         )
 
@@ -582,10 +584,10 @@ def assert_preview_fingerprint(
     if not hmac.compare_digest(expected, (fingerprint or "").strip()):
         raise PreconditionError(
             (
-                "Tokenizasyon onizlemesi onayi bu is icin gecerli degil: ya "
-                "onizleme hic calistirilmadi ya da onizlemeden sonra veri seti, "
-                "taban model veya sohbet sablonu/format ayarlari degisti. "
-                "Onizlemeyi yeniden calistirip onaylayin."
+                "The tokenization preview approval is not valid for this job: either "
+                "the preview was never run, or the dataset, base model or chat "
+                "template/format settings changed after it. "
+                "Run the preview again and approve it."
             ),
             code="tokenization_preview_invalid",
             detail={"bound_fields": list(PREVIEW_BINDING_FIELDS)},
@@ -627,8 +629,8 @@ async def build_preview(
     if is_chat and getattr(tokenizer, "chat_template", None) is None and not template_override:
         raise ValidationError(
             (
-                "Secilen taban modelin chat template'i yok. "
-                "chat_template_source='custom' secip bir template girin."
+                "The selected base model has no chat template. "
+                "Choose chat_template_source='custom' and enter a template."
             ),
             code="missing_chat_template",
             detail={"model": model_ref},
@@ -641,8 +643,8 @@ async def build_preview(
             {
                 "code": "pad_token_defaulted",
                 "message": (
-                    f"Tokenizer'da pad_token yok; eos_token ('{effective_eos}') "
-                    "pad olarak kullanilacak."
+                    f"The tokenizer has no pad_token; eos_token ('{effective_eos}') "
+                    "will be used for padding."
                 ),
             }
         )
@@ -690,8 +692,8 @@ async def build_preview(
                 {
                     "code": "empty_content",
                     "message": (
-                        "Bu satirdan metin cikarilamadi; mesaj icerigi bos. "
-                        "Veri setinin alan adlari secilen formatla uyusmuyor olabilir."
+                        "No text could be extracted from this row; the message content is empty. "
+                        "The dataset's field names may not match the selected format."
                     ),
                 }
             )
@@ -701,8 +703,8 @@ async def build_preview(
                 {
                     "code": "no_loss_tokens",
                     "message": (
-                        "Bu ornekte loss'a dahil edilen hicbir token yok. "
-                        "max_seq_length cok kisa veya template uyumsuz olabilir."
+                        "No token of this sample enters the loss. "
+                        "max_seq_length may be too short or the template may not match."
                     ),
                 }
             )
@@ -711,8 +713,8 @@ async def build_preview(
                 {
                     "code": "sample_truncated",
                     "message": (
-                        f"Ornek {len(token_ids)} token; max_seq_length "
-                        f"({max_seq_length}) sonrasi kesilecek."
+                        f"The sample is {len(token_ids)} tokens; everything after max_seq_length "
+                        f"({max_seq_length}) will be cut."
                     ),
                 }
             )
@@ -778,9 +780,10 @@ async def build_preview(
             {
                 "code": "completions_truncated",
                 "message": (
-                    f"Incelenen {len(lengths)} satirin {no_loss} tanesinde cevap "
-                    f"max_seq_length ({max_seq_length}) sinirinda tamamen kesiliyor; bu "
-                    "satirlar egitimden cikarilir. Oran %50'yi asarsa egitim baslamaz."
+                    f"In {no_loss} of the {len(lengths)} rows examined the answer is cut off "
+                    f"entirely at the max_seq_length ({max_seq_length}) limit; these "
+                    "rows are dropped from training. Training does not start if the "
+                    "share exceeds 50%."
                 ),
                 "detail": {
                     "rows": no_loss,
@@ -795,8 +798,8 @@ async def build_preview(
             {
                 "code": "all_tokens_in_loss",
                 "message": (
-                    "Devam egitiminde sohbet sablonu yoktur ve TUM token'lar "
-                    "loss'a girer; maskeleme uygulanmaz."
+                    "Continued pre-training has no chat template: ALL tokens "
+                    "enter the loss and no masking is applied."
                 ),
             }
         )
@@ -805,10 +808,10 @@ async def build_preview(
                 {
                     "code": "packing_enabled",
                     "message": (
-                        f"`packing` acik: egitimde belgeler birlestirilip "
-                        f"{max_seq_length} token'lik bloklara bolunur. Asagidaki "
-                        "uzunluklar BELGE basinadir, blok basina degil; "
-                        "kesilme uyarilari bu nedenle gecerli olmayabilir."
+                        f"`packing` is on: during training, documents are joined and split into "
+                        f"{max_seq_length}-token blocks. The lengths below are "
+                        "PER DOCUMENT, not per block, so the truncation "
+                        "warnings may not apply."
                     ),
                 }
             )
@@ -823,8 +826,8 @@ async def build_preview(
             {
                 "code": "empty_content_samples",
                 "message": (
-                    f"Gosterilen {len(samples)} ornegin {empty_samples} tanesinde metin yok. "
-                    "Veri seti formati ile sablonun bekledigi alanlar uyusmuyor olabilir."
+                    f"{empty_samples} of the {len(samples)} shown samples have no text. "
+                    "The dataset format may not match the fields the template expects."
                 ),
             }
         )
@@ -836,8 +839,8 @@ async def build_preview(
             {
                 "code": "uniform_token_length",
                 "message": (
-                    f"Tum orneklerin uzunlugu ayni ({length_stats['min']} token). "
-                    "Dogal metinde bu beklenmez; icerik gelmiyor olabilir."
+                    f"Every sample has the same length ({length_stats['min']} tokens). "
+                    "Natural text does not look like this; the content may not be coming through."
                 ),
             }
         )
@@ -846,8 +849,8 @@ async def build_preview(
             {
                 "code": "many_truncated_samples",
                 "message": (
-                    f"Orneklerin %{length_stats['over_max_seq_length_ratio'] * 100:.1f}'i "
-                    f"max_seq_length ({max_seq_length}) uzerinde ve kesilecek."
+                    f"{length_stats['over_max_seq_length_ratio'] * 100:.1f}% of the samples exceed "
+                    f"max_seq_length ({max_seq_length}) and will be truncated."
                 ),
             }
         )

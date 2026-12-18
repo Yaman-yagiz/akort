@@ -26,7 +26,7 @@ Zone = Literal["green", "yellow", "red"]
 
 YELLOW_THRESHOLD = 0.85
 INFERENCE_OVERHEAD_MB = 420
-"""Calisma zamani + framework ek yuku (inference)."""
+"""Runtime + framework overhead (inference)."""
 
 
 @dataclass(slots=True)
@@ -57,7 +57,7 @@ class TrainingFeasibility:
     blockers: list[Blocker] = field(default_factory=list)
     suggestions: list[dict[str, Any]] = field(default_factory=list)
     recommended_config: dict[str, Any] | None = None
-    """Bu donanimda GERCEKTEN siğan, otomatik bulunmus konfigurasyon."""
+    """Automatically found configuration that REALLY fits on this hardware."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -86,7 +86,7 @@ class InferenceFeasibility:
     utilization: float
     context_length: int
     max_context_tokens: int
-    """Kalan bellekle acilabilecek en buyuk baglam penceresi."""
+    """Largest context window that can be opened with the remaining memory."""
 
     estimated_tokens_per_sec: float | None
     blockers: list[Blocker] = field(default_factory=list)
@@ -125,7 +125,7 @@ def check_quantization_support(profile: HardwareProfile, quantization: str) -> l
         return [
             Blocker(
                 code="unknown_quantization",
-                message=f"Bilinmeyen quantization: {quantization}",
+                message=f"Unknown quantization: {quantization}",
                 detail={"quantization": quantization},
             )
         ]
@@ -137,8 +137,8 @@ def check_quantization_support(profile: HardwareProfile, quantization: str) -> l
                 Blocker(
                     code="bitsandbytes_unavailable",
                     message=(
-                        "bitsandbytes CUDA'ya baglidir; Apple Silicon'da 4-bit/8-bit "
-                        "quantization ile egitim yapilamaz. bf16 LoRA kullanin."
+                        "bitsandbytes depends on CUDA; training with 4-bit/8-bit "
+                        "quantization is not possible on Apple Silicon. Use bf16 LoRA."
                     ),
                     detail={"quantization": quantization, "backend": str(profile.backend)},
                 )
@@ -147,7 +147,7 @@ def check_quantization_support(profile: HardwareProfile, quantization: str) -> l
             blockers.append(
                 Blocker(
                     code="quantization_backend_mismatch",
-                    message=(f"'{spec.name}' {profile.backend} arka ucunda desteklenmiyor."),
+                    message=(f"'{spec.name}' is not supported on the {profile.backend} backend."),
                     detail={
                         "quantization": quantization,
                         "backend": str(profile.backend),
@@ -162,8 +162,8 @@ def check_quantization_support(profile: HardwareProfile, quantization: str) -> l
                 code="requires_prequantized_base",
                 severity="warning",
                 message=(
-                    f"'{spec.name}' icin taban model ZATEN bu formatta olmalidir; "
-                    "egitim sirasinda quantize etme yapilmaz."
+                    f"For '{spec.name}' the base model must ALREADY be in this format; "
+                    "it is not quantized during training."
                 ),
                 detail={"quantization": quantization},
             )
@@ -214,9 +214,7 @@ def evaluate_training(
         blockers.append(
             Blocker(
                 code="paged_optimizer_unavailable",
-                message=(
-                    "Sayfalanmis optimizer'lar yalnizca CUDA'da calisir; `adamw_torch` kullanin."
-                ),
+                message=("Paged optimizers only work on CUDA; use `adamw_torch`."),
             )
         )
     if full_finetune and profile.hardware_class.value == "cpu-only":
@@ -224,7 +222,7 @@ def evaluate_training(
             Blocker(
                 code="cpu_full_finetune",
                 severity="warning",
-                message="CPU'da tam ince ayar pratikte tamamlanamaz.",
+                message="Full fine-tuning on a CPU cannot finish in practice.",
             )
         )
 
@@ -308,7 +306,7 @@ def evaluate_inference(
             Blocker(
                 code="unknown_quantization",
                 severity="warning",
-                message=f"Bilinmeyen quantization '{quantization}'; bf16 varsayildi.",
+                message=f"Unknown quantization '{quantization}'; bf16 assumed.",
                 # The same code is an error in training and a warning here; `variant`
                 # makes the UI choose the sentence saying bf16 was assumed.
                 detail={"quantization": quantization, "variant": "assumed_bf16"},
@@ -319,7 +317,7 @@ def evaluate_inference(
         blockers.append(
             Blocker(
                 code="mlx_requires_apple",
-                message="MLF formati yalnizca Apple Silicon uzerinde calisir.",
+                message="The MLX format only works on Apple Silicon.",
             )
         )
     if quantization.startswith("fp8") and profile.compute_capability:
@@ -328,7 +326,7 @@ def evaluate_inference(
                 blockers.append(
                     Blocker(
                         code="fp8_unsupported",
-                        message="FP8 icin Ada (8.9) veya daha yeni bir GPU gerekir.",
+                        message="FP8 needs an Ada (8.9) or newer GPU.",
                         detail={
                             "compute_capability": profile.compute_capability,
                             "required_capability": "8.9",
@@ -374,9 +372,9 @@ def evaluate_inference(
                 code="bandwidth_unknown",
                 severity="info",
                 message=(
-                    "Bu donanim icin bellek bant genisligi bilinmiyor; token/sn "
-                    "tahmini uretilmedi. Host ajanini calistirin (olcum varsayilan "
-                    "acik): make agent"
+                    "The memory bandwidth of this hardware is unknown; no tokens/s "
+                    "estimate was produced. Run the host agent (measurement is on by "
+                    "default): make agent"
                 ),
             )
         )

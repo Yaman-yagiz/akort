@@ -231,7 +231,7 @@ async def test_changes_are_audited_without_the_value(
     assert logs.status_code == 200
     assert VALID_TOKEN not in logs.text
     entries = logs.json()["items"]
-    assert entries, "Kimlik bilgisi degisikligi denetime yazilmalidir"
+    assert entries, "A credential change must be written to the audit log"
     assert entries[0]["object_id"] == "hf_token"
 
 

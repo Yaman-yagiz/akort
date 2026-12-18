@@ -103,12 +103,12 @@ FORMATS: tuple[FormatInfo, ...] = (
     FormatInfo(
         DatasetFormat.RAW_TEXT,
         frozenset({"text"}),
-        '{"text": "... (en az 32 karakter)"}',
+        '{"text": "... (at least 32 characters)"}',
     ),
     FormatInfo(
         DatasetFormat.TABULAR,
         frozenset({"label"}),
-        '{"<ozellik>": 1.0, "<ozellik_2>": "tcp", "label": "..."}',
+        '{"<feature>": 1.0, "<feature_2>": "tcp", "label": "..."}',
     ),
 )
 

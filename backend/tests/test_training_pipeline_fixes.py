@@ -261,7 +261,7 @@ async def test_quota_is_visible_in_preflight_and_blocks_a_sweep_outright(
                     )
                 )
             ).scalar_one()
-        assert count == 0, "hic kosmayacak tarama kaydedilmemeli"
+        assert count == 0, "a sweep that will never run must not be saved"
     finally:
         await _governance(client, admin_headers, project_id)
 
@@ -818,7 +818,7 @@ async def test_every_log_line_is_kept_including_the_tail(
     )
     job_id, run_id, _ = await _running_job_with_run(job["id"])
 
-    lines = [f"satir {i}" for i in range(43)] + ["[INFO] asama: done"]
+    lines = [f"satir {i}" for i in range(43)] + ["[INFO] stage: done"]
     provider = _SlowLogProvider(lines, pause_after=3)
     task = asyncio.create_task(_pump_logs(provider, "c", run_id, job_id))  # type: ignore[arg-type]
     # 3 lines, the stream waits: written within LOG_FLUSH_SECONDS without waiting for a full batch.
@@ -826,7 +826,7 @@ async def test_every_log_line_is_kept_including_the_tail(
     assert await _log_count(run_id) == 3
     provider.release.set()
     await _drain_logs(task)
-    assert await _log_count(run_id) == len(lines), "son (<20) satirlar kayboldu"
+    assert await _log_count(run_id) == len(lines), "the last (<20) lines were lost"
 
 
 def test_a_repeated_line_is_kept_a_few_times_then_summarised() -> None:
@@ -835,10 +835,12 @@ def test_a_repeated_line_is_kept_a_few_times_then_summarised() -> None:
     repeats = RepeatedLines()
     spam = "MatMul8bitLt: inputs will be cast from torch.float32 to float16 during quantization"
     kept = [line for line in [spam] * 1000 + ["{'loss': 0.5}", spam + "  "] if repeats.admit(line)]
-    assert kept == [spam] * LOG_REPEAT_LIMIT + ["{'loss': 0.5}"], "bosluk farki ayni satir sayilir"
+    assert kept == [spam] * LOG_REPEAT_LIMIT + ["{'loss': 0.5}"], (
+        "a whitespace difference counts as the same line"
+    )
     (summary,) = repeats.summary()
-    assert f"{1000 - LOG_REPEAT_LIMIT + 1} kez daha tekrarlandi" in summary and spam in summary
-    assert repeats.summary() == [], "ozet bir kez yazilir"
+    assert f"{1000 - LOG_REPEAT_LIMIT + 1} more times" in summary and spam in summary
+    assert repeats.summary() == [], "the summary is written once"
 
 
 async def test_a_flood_of_identical_lines_is_written_once_summarised(
@@ -854,7 +856,7 @@ async def test_a_flood_of_identical_lines_is_written_once_summarised(
     )
     job_id, run_id, _ = await _running_job_with_run(job["id"])
     spam = "MatMul8bitLt: inputs will be cast from torch.float32 to float16 during quantization"
-    lines = ["[INFO] asama: training"] + [spam] * 5000 + ["[INFO] asama: done"]
+    lines = ["[INFO] stage: training"] + [spam] * 5000 + ["[INFO] stage: done"]
     task = asyncio.create_task(_pump_logs(_SlowLogProvider(lines), "c", run_id, job_id))  # type: ignore[arg-type]
     await _drain_logs(task)
     # Two stage lines + warnings up to the limit + a single summary line.

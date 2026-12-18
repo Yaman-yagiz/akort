@@ -3,14 +3,14 @@ import { signInAsResearcher } from '@/components/domain/lifecycle.testing'
 import { useAuthStore } from './auth'
 import { MAX_STORED_TURNS, chatKey, useInferenceChatStore } from './inferenceChat'
 
-describe('cikarim sohbet deposu', () => {
+describe('inference chat store', () => {
   beforeEach(() => {
     useInferenceChatStore.setState({ chats: {} })
     sessionStorage.clear()
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('yalnizca bu sekmede (sessionStorage) tutulur, localStorage kullanilmaz', () => {
+  it('kept only in this tab (sessionStorage), localStorage is not used', () => {
     useInferenceChatStore.getState().update(chatKey('u1', 's1'), {
       turns: [{ role: 'user', content: 'merhaba' }],
     })
@@ -18,7 +18,7 @@ describe('cikarim sohbet deposu', () => {
     expect(localStorage.getItem('akort.inference-chat')).toBeNull()
   })
 
-  it('cok uzun sohbetin en eski turlari duser', () => {
+  it('the oldest turns of a very long chat are dropped', () => {
     const turns = Array.from({ length: MAX_STORED_TURNS + 5 }, (_, index) => ({
       role: 'user' as const,
       content: `mesaj ${index}`,
@@ -29,7 +29,7 @@ describe('cikarim sohbet deposu', () => {
     expect(kept[0].content).toBe('mesaj 5')
   })
 
-  it('silinen oturumun sohbeti butun kullanicilarda gider, digerleri kalir', () => {
+  it('the chat of a deleted session goes for all users, the others stay', () => {
     const { update, forgetSession } = useInferenceChatStore.getState()
     update(chatKey('u1', 's1'), { draft: 'a' })
     update(chatKey('u2', 's1'), { draft: 'b' })
@@ -38,7 +38,7 @@ describe('cikarim sohbet deposu', () => {
     expect(Object.keys(useInferenceChatStore.getState().chats)).toEqual([chatKey('u1', 's2')])
   })
 
-  it('cikis yapinca sekmedeki sohbetler silinir', async () => {
+  it('signing out deletes the chats in the tab', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ message: 'ok' }), { status: 200 })),

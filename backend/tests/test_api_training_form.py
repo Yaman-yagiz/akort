@@ -158,7 +158,7 @@ async def test_quantized_only_model_gets_no_misleading_fix(
     ).json()
     issue = _issues(body)["bitsandbytes_unavailable"]
     assert issue["fix"] is None
-    assert "daha kucuk" in issue["message"]
+    assert "a smaller model" in issue["message"]
 
 
 async def test_missing_selections_have_no_fix(

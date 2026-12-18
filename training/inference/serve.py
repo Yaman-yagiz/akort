@@ -106,23 +106,25 @@ def resolve_weights(spec: dict[str, Any]) -> tuple[str, Path | None, Path | None
     prefix = spec.get("checkpoint_prefix")
     if not prefix:
         if not base:
-            raise RuntimeError("Model referansi yok (base_model_ref).")
+            raise RuntimeError("No model reference (base_model_ref).")
         return str(base), None, None
     target = WORKSPACE / "model"
     count = download_prefix(str(prefix), target, bucket=spec.get("weights_bucket") or None)
     if not count or not any(target.rglob("*")):
-        raise RuntimeError(f"Checkpoint indirilemedi: {prefix}. Taban modele dusulmedi.")
-    log(f"Checkpoint indirildi: {count} dosya ({prefix}).")
+        raise RuntimeError(
+            f"Could not download the checkpoint: {prefix}. Did not fall back to the base model."
+        )
+    log(f"Checkpoint downloaded: {count} files ({prefix}).")
     adapters = sorted(target.rglob("adapter_config.json"))
     if adapters:
         if not base:
-            raise RuntimeError("LoRA adapter'i icin taban model referansi yok.")
+            raise RuntimeError("No base model reference for the LoRA adapter.")
         return str(base), adapters[0].parent, None
     configs = sorted(target.rglob("config.json"))
     if configs:
         return str(configs[0].parent), None, configs[0].parent
     raise RuntimeError(
-        "Checkpoint'te ne adapter ne tam model var: "
+        "The checkpoint has neither an adapter nor a full model: "
         f"{sorted(p.name for p in target.rglob('*'))[:10]}"
     )
 
@@ -138,7 +140,7 @@ def vllm_argv(spec: dict[str, Any], model: str, adapter_dir: Path | None) -> lis
     extra = [str(arg) for arg in spec.get("vllm_args") or []]
     unknown = [arg for arg in extra if arg.startswith("--") and arg not in VLLM_FLAGS]
     if unknown:
-        raise RuntimeError(f"Izin verilmeyen vLLM bayragi: {unknown}")
+        raise RuntimeError(f"vLLM flag not allowed: {unknown}")
     served = str(spec["served_model_name"])
     argv = [
         sys.executable,
@@ -180,7 +182,7 @@ def llamacpp_argv(spec: dict[str, Any], model: str) -> list[str]:
     extra = [str(arg) for arg in spec.get("llamacpp_args") or []]
     unknown = [arg for arg in extra if arg.startswith("--") and arg not in LLAMACPP_FLAGS]
     if unknown:
-        raise RuntimeError(f"Izin verilmeyen llama.cpp bayragi: {unknown}")
+        raise RuntimeError(f"llama.cpp flag not allowed: {unknown}")
     binary = (
         str(spec.get("llama_server_bin") or "")
         or os.environ.get("LLAMA_SERVER_BIN", "")
@@ -189,11 +191,11 @@ def llamacpp_argv(spec: dict[str, Any], model: str) -> list[str]:
     )
     if not binary or not Path(binary).is_file():
         raise RuntimeError(
-            "llama-server bulunamadi. NVIDIA'da imaji derleyin (make build-inference-llamacpp); "
-            "Mac'te brew install llama.cpp ya da .env'de LLAMA_SERVER_BIN."
+            "llama-server not found. On NVIDIA build the image (make build-inference-llamacpp); "
+            "on a Mac, brew install llama.cpp or set LLAMA_SERVER_BIN in .env."
         )
     if not Path(model).is_file():
-        raise RuntimeError(f"GGUF dosyasi bulunamadi: {model}")
+        raise RuntimeError(f"GGUF file not found: {model}")
     return [
         binary,
         "--model",
@@ -235,16 +237,17 @@ def trtllm_argv(spec: dict[str, Any], model: str, adapter_dir: Path | None) -> l
     """`trtllm-serve` command; LLM API settings come from a YAML file in the work dir."""
     if adapter_dir is not None:
         raise RuntimeError(
-            "TensorRT-LLM LoRA adapter'i sunmaz; birlestirilmis model ya da tam agirlik gerekir."
+            "TensorRT-LLM does not serve a LoRA adapter; a merged model or full weights "
+            "are required."
         )
     extra = [str(arg) for arg in spec.get("trtllm_args") or []]
     unknown = [arg for arg in extra if arg.startswith("--") and arg not in TRTLLM_FLAGS]
     if unknown:
-        raise RuntimeError(f"Izin verilmeyen TensorRT-LLM bayragi: {unknown}")
+        raise RuntimeError(f"TensorRT-LLM flag not allowed: {unknown}")
     options = dict(spec.get("trtllm_options") or {})
     unknown_keys = sorted(set(options) - TRTLLM_OPTION_KEYS)
     if unknown_keys:
-        raise RuntimeError(f"Izin verilmeyen TensorRT-LLM ayari: {unknown_keys}")
+        raise RuntimeError(f"TensorRT-LLM setting not allowed: {unknown_keys}")
     options_path = WORKSPACE / "trtllm-options.yaml"
     # JSON is valid YAML; no separate YAML library is needed.
     options_path.write_text(json.dumps(options, indent=2), encoding="utf-8")
@@ -288,7 +291,7 @@ def _model_file(model: str, name: str) -> dict[str, Any] | None:
 
         return json.loads(Path(hf_hub_download(model, name)).read_text(encoding="utf-8"))
     except Exception as exc:  # file missing or Hub unreachable: memory is profiled
-        log(f"{name} okunamadi ({type(exc).__name__}); KV bayt olarak verilmedi.")
+        log(f"Could not read {name} ({type(exc).__name__}); KV not given in bytes.")
         return None
 
 
@@ -336,8 +339,8 @@ def local_kv_bytes(spec: dict[str, Any], argv: list[str]) -> int | None:
         return None
     kv = min(need, cap)
     log(
-        f"KV modelin dosyalarindan: {per_token} bayt/token, ihtiyac {need / 2**30:.1f} GiB, "
-        f"paydan kalan {cap / 2**30:.1f} GiB -> {kv / 2**30:.1f} GiB."
+        f"KV from the model's files: {per_token} bytes/token, need {need / 2**30:.1f} GiB, "
+        f"left of the share {cap / 2**30:.1f} GiB -> {kv / 2**30:.1f} GiB."
     )
     return kv
 
@@ -368,8 +371,8 @@ def unified_kv_args(spec: dict[str, Any], argv: list[str]) -> list[str]:
         startup = unified_startup_utilization(requested)
         out[index] = f"{startup:g}"
         log(
-            f"Birlesik bellek: KV {int(kv_bytes) / 2**30:.1f} GiB sabit; acilis denetimi "
-            f"orani {requested:g} -> {startup:g} (o anki bos bellek)."
+            f"Unified memory: KV fixed at {int(kv_bytes) / 2**30:.1f} GiB; startup check "
+            f"fraction {requested:g} -> {startup:g} (current free memory)."
         )
     return [*out, "--kv-cache-memory-bytes", str(int(kv_bytes))]
 
@@ -381,27 +384,30 @@ def main() -> int:
     if engine == "vllm":
         model = str(full_dir) if full_dir is not None else base
         argv = unified_kv_args(spec, vllm_argv(spec, model, adapter_dir))
-        log("vLLM baslatiliyor: " + " ".join(argv[2:]))
+        log("Starting vLLM: " + " ".join(argv[2:]))
         os.execv(argv[0], argv)  # noqa: S606 - fixed interpreter, argument list
     if engine == "tensorrt-llm":
         model = str(full_dir) if full_dir is not None else base
         if full_dir is not None and tokenizer_compat(full_dir):
-            log("Tokenizer ayari transformers 4.x bicimine cevrildi (extra_special_tokens).")
+            log(
+                "Converted the tokenizer setting to the transformers 4.x format "
+                "(extra_special_tokens)."
+            )
         argv = trtllm_argv(spec, model, adapter_dir)
-        log("TensorRT-LLM baslatiliyor: " + " ".join(argv[1:]))
+        log("Starting TensorRT-LLM: " + " ".join(argv[1:]))
         os.execv(argv[0], argv)  # noqa: S606 - fixed binary, argument list
     if engine == "llama.cpp":
         if adapter_dir is not None or full_dir is not None:
-            raise RuntimeError("llama.cpp yalnizca katalogdaki GGUF dosyasini sunar.")
+            raise RuntimeError("llama.cpp serves only the GGUF file in the catalog.")
         argv = llamacpp_argv(spec, base)
-        log("llama.cpp baslatiliyor: " + " ".join(argv[1:]))
+        log("Starting llama.cpp: " + " ".join(argv[1:]))
         os.execv(argv[0], argv)  # noqa: S606 - fixed binary, argument list
     if engine == "transformers":
         from inference.hf_server import serve
 
         serve(spec, base_ref=base, adapter_dir=adapter_dir, full_dir=full_dir)
         return 0
-    raise RuntimeError(f"Bilinmeyen motor: {engine!r}")
+    raise RuntimeError(f"Unknown engine: {engine!r}")
 
 
 if __name__ == "__main__":

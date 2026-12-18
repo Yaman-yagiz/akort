@@ -213,6 +213,28 @@ async def test_end_to_end_dataset_to_export(
         await client.get(f"/api/v1/runs/{run_id}/samples", headers=researcher_headers)
     ).json()
     assert len(samples["samples"]) > 0
+    # The sample artifacts carry the same English name the demo seed writes; the
+    # endpoint above finds them by type and step, not by name.
+    from app.db.session import session_scope
+    from app.models.outputs import Artifact
+    from app.services.events import samples_artifact_name
+    from sqlalchemy import select
+
+    async with session_scope() as session:
+        sample_artifacts = (
+            await session.execute(
+                select(Artifact).where(
+                    Artifact.run_id == uuid.UUID(run_id), Artifact.type == "samples"
+                )
+            )
+        ).scalars()
+        names = {
+            artifact.name: samples_artifact_name(artifact.metadata_json["step"])
+            for artifact in sample_artifacts
+        }
+    assert names
+    assert all(name == expected for name, expected in names.items()), names
+    assert all(name.endswith(" generation samples") for name in names), names
 
     # 8) Reproduction package ------------------------------------------------
     repro = await client.get(f"/api/v1/runs/{run_id}/repro-url", headers=researcher_headers)
@@ -220,19 +242,19 @@ async def test_end_to_end_dataset_to_export(
     assert repro.json()["url"].startswith("http")
 
     # 8b) Run report: combines the RECORDED values of five tabs --------------
-    # It produces no new numbers; an unmeasured field says "olculmedi" (not measured).
+    # It produces no new numbers; an unmeasured field says "not measured".
     report = await client.get(f"/api/v1/runs/{run_id}/report", headers=researcher_headers)
     assert report.status_code == 200, report.text
     markdown = report.json()["markdown"]
-    assert markdown.startswith(f"# Koşu raporu — {job_detail['name']}\n")
-    assert f"Koşu `{run_id}` · Durum `completed`" in markdown
+    assert markdown.startswith(f"# Run report — {job_detail['name']}\n")
+    assert f"Run `{run_id}` · Status `completed`" in markdown
     for section in (
-        "## Dikkat",
-        "## Sonuç",
-        "## Kaynak tüketimi",
-        "## Veri",
-        "## Yapılandırma",
-        "## Tekrarlanabilirlik",
+        "## Warnings",
+        "## Results",
+        "## Resource usage",
+        "## Data",
+        "## Configuration",
+        "## Reproducibility",
     ):
         assert f"\n{section}\n" in markdown, section
     final_metrics = job_detail["run"]["final_metrics_json"]
@@ -241,14 +263,14 @@ async def test_end_to_end_dataset_to_export(
         if isinstance(value, int | float):
             assert f"| `{key}` | " in markdown, key
     best = next(checkpoint for checkpoint in checkpoints if checkpoint["is_best"])
-    assert f"adım {best['step']} ({best['metric_key']}=" in markdown
+    assert f"step {best['step']} ({best['metric_key']}=" in markdown
     dataset_version = (
         await client.get(f"/api/v1/dataset-versions/{version_id}", headers=researcher_headers)
     ).json()
-    assert f"| İçerik hash | `{dataset_version['content_hash'][:16]}…` |" in markdown
+    assert f"| Content hash | `{dataset_version['content_hash'][:16]}…` |" in markdown
     assert f"| Seed | {job_detail['run']['seed']} |" in markdown
-    # The mock run has no MLflow record: no empty field is made up, "olculmedi" is written.
-    assert "| MLflow run | ölçülmedi |" in markdown
+    # The mock run has no MLflow record: no empty field is made up, "not measured" is written.
+    assert "| MLflow run | not measured |" in markdown
 
     # 9) The model version was created automatically; being mock, it cannot be promoted --
     models = (
@@ -271,7 +293,7 @@ async def test_end_to_end_dataset_to_export(
         )
     ).json()
     assert gate["allowed"] is False
-    assert "promote edilemez" in gate["reason"]
+    assert "cannot be promoted" in gate["reason"]
 
     # 10) A mock version cannot be exported (Section 6.6) -------------------
     export = await client.post(

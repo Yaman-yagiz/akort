@@ -95,9 +95,9 @@ def resolve_prefix_policy(model_ref: str) -> str:
 def prefix_for(policy: str, role: str) -> str:
     """Prefix to add for a policy and text role; an unknown value is an error."""
     if policy not in PREFIX_POLICIES:
-        raise ValueError(f"Bilinmeyen onek politikasi: {policy!r}")
+        raise ValueError(f"Unknown prefix policy: {policy!r}")
     if role not in TEXT_ROLES:
-        raise ValueError(f"Bilinmeyen metin rolu: {role!r}")
+        raise ValueError(f"Unknown text role: {role!r}")
     return PREFIX_POLICIES[policy][role]
 
 
@@ -170,8 +170,8 @@ def assert_hub_reference(model_ref: str, source: str) -> None:
     expanded = os.path.expanduser(model_ref)
     if os.path.isabs(expanded) or os.path.exists(expanded):
         raise ValueError(
-            f"Model referansi yerel bir yola cozuluyor ({model_ref!r}); hub kaynakli "
-            "referanslar yalnizca Hugging Face deposundan yuklenir."
+            f"The model reference resolves to a local path ({model_ref!r}); hub "
+            "references are loaded only from a Hugging Face repository."
         )
 
 
@@ -189,10 +189,10 @@ def resolve_model_reference(model_ref: str, source: str, *, workspace: Path = WO
         candidate = (workspace / model_ref).resolve()
         if os.path.isabs(model_ref) or not candidate.is_relative_to(root):
             raise ValueError(
-                f"Model versiyonu referansi calisma alaninin disini gosteriyor ({model_ref!r})."
+                f"The model version reference points outside the workspace ({model_ref!r})."
             )
         if not candidate.is_dir():
-            raise ValueError(f"Model versiyonu agirliklari bulunamadi ({model_ref!r}).")
+            raise ValueError(f"Model version weights not found ({model_ref!r}).")
         return str(candidate)
     assert_hub_reference(model_ref, source)
     return model_ref
@@ -222,7 +222,7 @@ def main() -> int:
             reporter.error("config_error", {"message": str(exc)})
             return EXIT_ERROR
         if mode not in {"embed", "rerank"}:
-            reporter.error("config_error", {"message": f"Bilinmeyen kip: {mode}"})
+            reporter.error("config_error", {"message": f"Unknown mode: {mode}"})
             return EXIT_ERROR
 
         normalize = bool(config.get("normalize", True))
@@ -234,9 +234,9 @@ def main() -> int:
         if mode == "rerank":
             pairs = _read_jsonl(DATA_DIR / "pairs.jsonl")
             if not pairs:
-                reporter.error("data_error", {"message": "Cift dosyasi bos."})
+                reporter.error("data_error", {"message": "The pairs file is empty."})
                 return EXIT_ERROR
-            reporter.log(f"{len(pairs)} cift yeniden siralaniyor, model: {model_ref}")
+            reporter.log(f"Reranking {len(pairs)} pairs, model: {model_ref}")
 
             from sentence_transformers import CrossEncoder
 
@@ -249,7 +249,7 @@ def main() -> int:
             auth = {"token": token} if token else {}
             cross = CrossEncoder(model_ref, automodel_args=auth, tokenizer_args=auth)
             device = device_name(cross)
-            reporter.log(f"cihaz: {device}")
+            reporter.log(f"device: {device}")
             written = 0
             with (OUTPUT_DIR / "scores.jsonl").open("w", encoding="utf-8") as handle:
                 for start in range(0, len(pairs), batch_size):
@@ -280,14 +280,14 @@ def main() -> int:
                 encoding="utf-8",
             )
             reporter.stage("done")
-            reporter.log(f"{written} skor yazildi.")
+            reporter.log(f"Wrote {written} scores.")
             return EXIT_SUCCESS
 
         chunks = _read_jsonl(DATA_DIR / "chunks.jsonl")
         if not chunks:
-            reporter.error("data_error", {"message": "Parca dosyasi bos."})
+            reporter.error("data_error", {"message": "The chunks file is empty."})
             return EXIT_ERROR
-        reporter.log(f"{len(chunks)} parca, model: {model_ref}")
+        reporter.log(f"{len(chunks)} chunks, model: {model_ref}")
 
         text_role = str(config.get("text_role", "passage"))
         requested_policy = str(config.get("prefix_policy", "auto"))
@@ -299,7 +299,7 @@ def main() -> int:
             resolve_prefix_policy(policy_source) if requested_policy == "auto" else requested_policy
         )
         text_prefix = prefix_for(policy, text_role)
-        reporter.log(f"onek politikasi: {policy} ({text_role}: {text_prefix!r})")
+        reporter.log(f"prefix policy: {policy} ({text_role}: {text_prefix!r})")
         texts = [f"{text_prefix}{item['text']}" for item in chunks]
 
         from sentence_transformers import SentenceTransformer
@@ -307,7 +307,7 @@ def main() -> int:
         model = SentenceTransformer(model_ref, token=token)
         dimensions = int(model.get_sentence_embedding_dimension())
         device = device_name(model)
-        reporter.log(f"gomme boyutu: {dimensions}, cihaz: {device}")
+        reporter.log(f"embedding size: {dimensions}, device: {device}")
 
         # Truncation is counted BEFORE embedding, on the exact text sent to
         # the embedder (prefix included). If it cannot be counted (model
@@ -317,23 +317,24 @@ def main() -> int:
             counts = count_tokens(model.tokenizer, texts)
             truncation = truncation_stats(counts, max_seq_length)
         except Exception as exc:
-            reporter.log(f"token sayilamadi: {type(exc).__name__}: {exc}", level="WARNING")
+            reporter.log(f"could not count tokens: {type(exc).__name__}: {exc}", level="WARNING")
             truncation = truncation_stats([], max_seq_length)
         if truncation["truncated_count"]:
             reporter.log(
-                f"{truncation['truncated_count']}/{truncation['text_count']} metin modelin "
-                f"azami uzunlugunu ({truncation['max_seq_length']} token) asiyor ve KESILIYOR; "
-                f"metnin ortalama %{round(100 * truncation['seen_fraction_mean'])}'i goruluyor.",
+                f"{truncation['truncated_count']}/{truncation['text_count']} texts exceed the "
+                f"model's maximum length ({truncation['max_seq_length']} tokens) and are "
+                "TRUNCATED; "
+                f"on average {round(100 * truncation['seen_fraction_mean'])}% of a text is seen.",
                 level="WARNING",
             )
         else:
-            reporter.log(f"kesme: {truncation}")
+            reporter.log(f"truncation: {truncation}")
 
         written = 0
         with (OUTPUT_DIR / "embeddings.jsonl").open("w", encoding="utf-8") as handle:
             for start in range(0, len(chunks), batch_size):
                 if reporter.should_stop():
-                    reporter.log("iptal istendi; kismi cikti korunuyor.")
+                    reporter.log("cancellation requested; keeping the partial output.")
                     return EXIT_CANCELLED
 
                 window = chunks[start : start + batch_size]
@@ -381,7 +382,7 @@ def main() -> int:
             encoding="utf-8",
         )
         reporter.stage("done")
-        reporter.log(f"{written} vektor yazildi ({dimensions} boyut).")
+        reporter.log(f"Wrote {written} vectors ({dimensions} dimensions).")
         return EXIT_SUCCESS
 
     except Exception as exc:

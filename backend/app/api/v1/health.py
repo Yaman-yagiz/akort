@@ -46,7 +46,7 @@ async def _mlflow_healthy() -> bool:
 
 @router.get(
     "/health/ready",
-    summary="Readiness: DB, Redis, MinIO (MLflow aciksa o da)",
+    summary="Readiness: DB, Redis, MinIO (and MLflow when enabled)",
     dependencies=[Allow("public")],
 )
 async def readiness(response: Response) -> dict[str, Any]:

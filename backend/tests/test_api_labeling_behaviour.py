@@ -389,7 +389,7 @@ async def test_a_task_without_audio_has_no_audio_address(
         f"/api/v1/labeling/tasks/{task['id']}/audio", headers=researcher_headers
     )
     assert response.status_code == 404
-    assert "ses" in response.json()["message"].lower()
+    assert "audio" in response.json()["message"].lower()
     missing = await client.get(
         f"/api/v1/labeling/tasks/{uuid.uuid4()}/audio", headers=researcher_headers
     )

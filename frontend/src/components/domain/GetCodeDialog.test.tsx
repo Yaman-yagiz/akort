@@ -17,13 +17,13 @@ function mount(previewPending = false) {
   return screen.getByRole('dialog', { name: t('trainingForm.code.title') })
 }
 
-describe('Kodu al diyalogu', () => {
+describe('Get code dialog', () => {
   beforeEach(() => useToastStore.setState({ toasts: [] }))
   afterEach(() => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
   })
 
-  it('curl ile Python arasinda gecer; kopyalayinca dugme "kopyalandi" der', async () => {
+  it('switches between curl and Python; after copying the button says "copied"', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const dialog = mount(true)
@@ -50,7 +50,7 @@ describe('Kodu al diyalogu', () => {
     ).toBeInTheDocument()
   })
 
-  it('kopyalanamazsa "kopyalandi" demez, uyari verir', async () => {
+  it('if copying fails it does not say "copied" and shows a warning', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
     Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
     const dialog = mount()

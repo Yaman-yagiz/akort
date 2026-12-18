@@ -75,7 +75,9 @@ def test_the_data_disk_is_always_measured() -> None:
     source = inspect.getsource(disk._collect_measurements)
     data_index = source.index("shutil.disk_usage")
     host_index = source.index("collect_host_metrics(")
-    assert data_index < host_index, "veri diski host ajanindan ONCE ve kosulsuz olculmeli"
+    assert data_index < host_index, (
+        "the data disk must be measured BEFORE the host agent and unconditionally"
+    )
     assert "else" not in source[data_index - 200 : data_index]
 
 

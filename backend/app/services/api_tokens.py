@@ -49,13 +49,13 @@ TRAINING_WRITE = "training:write"
 MODELS_WRITE = "models:write"
 
 SCOPES: dict[str, str] = {
-    READ: "Okuma: projeler, veri setleri, kosular, degerlendirmeler, modeller.",
-    DATASETS_WRITE: "Veri seti yukleme, dogrulama, datasheet ve etiketleme.",
+    READ: "Read: projects, datasets, runs, evaluations, models.",
+    DATASETS_WRITE: "Dataset upload, validation, datasheet and labeling.",
     TRAINING_WRITE: (
-        "Egitim, tarama, degerlendirme, RAG ve cikarim oturumu islerini baslatma/iptal "
-        "etme; oturumla OpenAI uyumlu sohbet."
+        "Start/cancel training, sweep, evaluation, RAG and inference session jobs; "
+        "OpenAI-compatible chat with a session."
     ),
-    MODELS_WRITE: "Model versiyonu durumu, beyanlar ve disa aktarim.",
+    MODELS_WRITE: "Model version status, declarations and export.",
 }
 
 # WRITE scope by route tag. A tag not listed here has NO write access with
@@ -111,12 +111,12 @@ def validate_scopes(scopes: list[str]) -> list[str]:
     unknown = sorted(set(scopes) - set(SCOPES))
     if unknown:
         raise ValidationError(
-            f"Bilinmeyen kapsam: {', '.join(unknown)}.",
+            f"Unknown scope: {', '.join(unknown)}.",
             code="unknown_token_scope",
             detail={"allowed": sorted(SCOPES)},
         )
     if not scopes:
-        raise ValidationError("En az bir kapsam secilmelidir.", code="token_scope_required")
+        raise ValidationError("Select at least one scope.", code="token_scope_required")
     return sorted(set(scopes))
 
 
@@ -132,7 +132,7 @@ async def create(
     if not 1 <= lifetime_days <= MAX_LIFETIME_DAYS:
         # No tokens without expiry: a forgotten token would stay valid forever.
         raise ValidationError(
-            f"Omur 1 ile {MAX_LIFETIME_DAYS} gun arasinda olmalidir.",
+            f"Lifetime must be between 1 and {MAX_LIFETIME_DAYS} days.",
             code="token_lifetime_invalid",
         )
     active = [
@@ -146,7 +146,7 @@ async def create(
     ]
     if len(active) >= MAX_TOKENS_PER_USER:
         raise ValidationError(
-            f"En fazla {MAX_TOKENS_PER_USER} etkin token olabilir.", code="too_many_tokens"
+            f"At most {MAX_TOKENS_PER_USER} active tokens are allowed.", code="too_many_tokens"
         )
 
     secret = secrets.token_urlsafe(32)
@@ -171,11 +171,11 @@ async def resolve(session: AsyncSession, raw: str) -> ApiToken:
         await session.execute(select(ApiToken).where(ApiToken.token_hash == _hash(raw)))
     ).scalar_one_or_none()
     if token is None:
-        raise AuthenticationError("Gecersiz API token'i.", code="invalid_api_token")
+        raise AuthenticationError("Invalid API token.", code="invalid_api_token")
     if token.revoked_at is not None:
-        raise AuthenticationError("Bu API token'i iptal edilmis.", code="api_token_revoked")
+        raise AuthenticationError("This API token has been revoked.", code="api_token_revoked")
     if token.expires_at <= datetime.now(UTC):
-        raise AuthenticationError("Bu API token'inin suresi dolmus.", code="api_token_expired")
+        raise AuthenticationError("This API token has expired.", code="api_token_expired")
     token.last_used_at = datetime.now(UTC)
     return token
 
@@ -201,13 +201,13 @@ def authorize(token: ApiToken, *, method: str, tags: list[str]) -> None:
     needed = required_scope(method, tags)
     if needed is None:
         raise ForbiddenError(
-            "Bu islem API token'i ile yapilamaz; oturum acarak yapin.",
+            "This action cannot be done with an API token; sign in to do it.",
             code="api_token_not_allowed",
             detail={"tags": sorted(tags)},
         )
     if needed not in (token.scopes or []):
         raise ForbiddenError(
-            f"Token'in '{needed}' kapsami yok.",
+            f"The token does not have the '{needed}' scope.",
             code="api_token_scope_missing",
             detail={"required": needed, "granted": list(token.scopes or [])},
         )
@@ -245,13 +245,13 @@ def authorize_permission(scopes: list[str], code: str) -> None:
     needed = scope_for_permission(code)
     if needed is None:
         raise ForbiddenError(
-            "Bu islem API token'i ile yapilamaz; oturum acarak yapin.",
+            "This action cannot be done with an API token; sign in to do it.",
             code="api_token_not_allowed",
             detail={"permission": code},
         )
     if needed not in scopes:
         raise ForbiddenError(
-            f"Token'in '{needed}' kapsami yok.",
+            f"The token does not have the '{needed}' scope.",
             code="api_token_scope_missing",
             detail={"required": needed, "granted": list(scopes), "permission": code},
         )

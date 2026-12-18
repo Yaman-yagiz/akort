@@ -229,12 +229,12 @@ def decode_token(token: str, *, expected_type: TokenType) -> dict[str, Any]:
             continue
         except jwt.ExpiredSignatureError as exc:
             # Raised AFTER the signature is verified: the token is ours and has expired.
-            raise AuthenticationError("Oturum suresi doldu.", code="token_expired") from exc
+            raise AuthenticationError("The session has expired.", code="token_expired") from exc
         except jwt.InvalidTokenError as exc:
-            raise AuthenticationError("Gecersiz kimlik bilgisi.", code="invalid_token") from exc
+            raise AuthenticationError("Invalid credentials.", code="invalid_token") from exc
     if payload is None:
-        raise AuthenticationError("Gecersiz kimlik bilgisi.", code="invalid_token")
+        raise AuthenticationError("Invalid credentials.", code="invalid_token")
 
     if payload.get("type") != expected_type:
-        raise AuthenticationError("Gecersiz token tipi.", code="invalid_token_type")
+        raise AuthenticationError("Invalid token type.", code="invalid_token_type")
     return payload

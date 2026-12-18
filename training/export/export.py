@@ -50,7 +50,7 @@ def main() -> int:
     target = spec.get("target")
     module_name = HANDLERS.get(target)
     if module_name is None:
-        print(f"[export] Bilinmeyen hedef: {target}", file=sys.stderr, flush=True)
+        print(f"[export] Unknown target: {target}", file=sys.stderr, flush=True)
         return EXIT_ERROR
     # Unified memory (DGX Spark) safety: per-process CUDA cap.
     # No-op without the variable, and torch is not imported (common/memory_guard.py).
@@ -62,10 +62,10 @@ def main() -> int:
         module = __import__(module_name, fromlist=["run"])
         module.run(spec)
     except Exception as exc:
-        print(f"[export] HATA: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        print(f"[export] ERROR: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         traceback.print_exc()
         return EXIT_ERROR
-    print("[export] tamamlandi", flush=True)
+    print("[export] done", flush=True)
     return EXIT_SUCCESS
 
 

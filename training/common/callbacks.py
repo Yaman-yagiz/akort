@@ -189,9 +189,9 @@ class PlatformCallback(TrainerCallback):
             return
         keys = ", ".join(f"{key}={value}" for key, value in sorted(bad.items()))
         message = (
-            f"{step}. adimda sonlu olmayan deger: {keys}. Agirliklar bozuldugu icin egitim "
-            "durduruldu. Sik nedenler: cevabi max_seq_length'te tamamen kesilen ornekler "
-            "(istem cok uzun), cok yuksek ogrenme orani, fp16'da tasma."
+            f"Non-finite value at step {step}: {keys}. Training stopped because the weights "
+            "are corrupted. Common causes: examples whose answer is cut off entirely at "
+            "max_seq_length (prompt too long), a learning rate that is too high, fp16 overflow."
         )
         self.reporter.error(
             "non_finite_loss", {"message": message, "step": step, "keys": sorted(bad)}
@@ -351,8 +351,8 @@ class PlatformCallback(TrainerCallback):
                 removed.append(step)
         if removed:
             self.reporter.log(
-                f"Yuklenmis checkpoint'lerin yerel kopyasi silindi: adim "
-                f"{', '.join(map(str, removed))} ({freed / 1e9:.2f} GB). Kopyalari MinIO'da."
+                f"Deleted the local copy of uploaded checkpoints: steps "
+                f"{', '.join(map(str, removed))} ({freed / 1e9:.2f} GB). Their copies are in MinIO."
             )
 
     def report_checkpoint(

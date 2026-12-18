@@ -114,7 +114,7 @@ export default function NewTrainingPage() {
   const datasetParam = searchParams.get('dataset') || undefined
   const projectId = useUiStore((state) => state.activeProjectId)
   const setActiveProject = useUiStore((state) => state.setActiveProject)
-  // If a clone or "Bu veriyle egit" points to a record in another project,
+  // If a clone or "Train with this data" points to a record in another project,
   // the form opens in that project's context; otherwise the dataset would
   // not show in the list and the job would be queued in the wrong project.
   const [projectSwitched, setProjectSwitched] = useState(false)

@@ -124,8 +124,8 @@ class IndexCreate(BaseModel):
         default=None,
         max_length=300,
         description=(
-            "Hugging Face depo kimligi ('kurulus/model'). Dosya yolu veya URL kabul "
-            "edilmez. base_model_id veya model_version_id verilmisse oradan turetilir."
+            "Hugging Face repository ID ('org/model'). A file path or URL is not "
+            "accepted. Derived from base_model_id or model_version_id when given."
         ),
     )
     normalized: bool = True
@@ -281,7 +281,8 @@ class EvaluationCreate(BaseModel):
         ge=1,
         le=200,
         description=(
-            "Yeniden siralamaya girecek aday sayisi. Reranker'in KATKISI boylece ayri olculur."
+            "Number of candidates that go into reranking. This way the reranker's "
+            "CONTRIBUTION is measured separately."
         ),
     )
     reranker_model_version_id: uuid.UUID | None = None
@@ -289,7 +290,7 @@ class EvaluationCreate(BaseModel):
         default=None,
         max_length=300,
         description=(
-            "Hugging Face depo kimligi ('kurulus/model'). Dosya yolu veya URL kabul edilmez."
+            "Hugging Face repository ID ('org/model'). A file path or URL is not accepted."
         ),
     )
     # Explicit choice, so that different strategies can be measured on the same
@@ -369,7 +370,7 @@ class GroundingRequest(BaseModel):
     @classmethod
     def _bounded(cls, value: list[str]) -> list[str]:
         if any(len(text) > 16_000 for text in value):
-            raise ValueError("Her parca en fazla 16.000 karakter olabilir.")
+            raise ValueError("Each chunk can be at most 16,000 characters.")
         return value
 
 

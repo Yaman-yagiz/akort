@@ -55,7 +55,7 @@ def _long_failure_log() -> list[str]:
         for i in range(80)
     ]
     traceback = [
-        "[ERROR] HATA [runtime] {'message': 'OSError: qa-yok/boyle-bir-model-yok-rag-7781 ...'}",
+        "[ERROR] ERROR [runtime] {'message': 'OSError: qa-yok/boyle-bir-model-yok-rag-7781 ...'}",
         "[ERROR] Traceback (most recent call last):",
         '  File "/app/embed.py", line 131, in main',
         "    model = SentenceTransformer(model_ref, token=token)",
@@ -79,13 +79,13 @@ def test_failure_message_leads_with_the_root_cause() -> None:
     )
 
     tail = tail_of(_long_failure_log())
-    header = "Indeksleme konteyneri 1 koduyla sonlandi: calisma zamani hatasi."
+    header = "Indexing container exited with code 1: runtime error."
     # Old format: output INSIDE the message and truncated from the START; the root cause was lost.
-    old_style = ContainerFailure(f"{header}\n--- konteyner ciktisi ---\n{tail}")
+    old_style = ContainerFailure(f"{header}\n--- container output ---\n{tail}")
     assert ROOT_CAUSE not in f"{type(old_style).__name__}: {old_style}"[:4000]
 
     message = failure_message(ContainerFailure(header, container_log=tail))
-    assert message.startswith(f"Kok neden: {ROOT_CAUSE}")
+    assert message.startswith(f"Root cause: {ROOT_CAUSE}")
     assert header in message
     assert len(message) <= ERROR_MESSAGE_CHARS
     # The END of the output is kept (not the start).
@@ -95,8 +95,8 @@ def test_failure_message_leads_with_the_root_cause() -> None:
 def test_failure_message_without_container_output_keeps_the_exception() -> None:
     from app.workers.rag_runner import failure_message
 
-    message = failure_message(RuntimeError("Beklenen 10 vektor, gelen 9."))
-    assert message == "RuntimeError: Beklenen 10 vektor, gelen 9."
+    message = failure_message(RuntimeError("Expected 10 vectors, got 9."))
+    assert message == "RuntimeError: Expected 10 vectors, got 9."
 
 
 def test_root_cause_is_the_last_exception_line() -> None:
@@ -150,12 +150,12 @@ async def test_a_failed_indexing_container_is_named_as_indexing(
             rows=[{"ordinal": 0, "text": "x"}],
             input_name="chunks.jsonl",
             output_name="embeddings.jsonl",
-            purpose="Indeksleme",
+            purpose="Indexing",
         )
     message = rag_runner.failure_message(caught.value)
-    assert "Indeksleme konteyneri 1 koduyla sonlandi: calisma zamani hatasi." in message
+    assert "Indexing container exited with code 1: runtime error." in message
     assert "Egitim" not in message
-    assert message.startswith(f"Kok neden: {ROOT_CAUSE}")
+    assert message.startswith(f"Root cause: {ROOT_CAUSE}")
 
 
 # --- Worker end to end (DB) ----------------------------------------------------
@@ -306,7 +306,7 @@ async def test_index_build_records_the_prefix_policy_and_truncation(
         assert result["status"] == "ready", result
         assert calls[0]["text_role"] == "passage"
         assert calls[0]["prefix_policy"] == "auto"
-        assert calls[0]["purpose"] == "Indeksleme"
+        assert calls[0]["purpose"] == "Indexing"
 
         async with session_scope() as db:
             index = await db.get(RagIndex, setup["index_id"])
@@ -395,7 +395,7 @@ async def test_evaluation_reports_only_retrieved_ranks_and_uses_the_index_policy
 
         assert calls[0]["text_role"] == "query"
         assert calls[0]["prefix_policy"] == "e5"
-        assert calls[0]["purpose"] == "Degerlendirme (sorgu gomme)"
+        assert calls[0]["purpose"] == "Evaluation (query embedding)"
 
         async with session_scope() as db:
             evaluation = await db.get(RagEvaluation, evaluation_id)
@@ -447,7 +447,7 @@ async def test_failed_evaluation_keeps_the_root_cause(
 
     async def failing(**kwargs: Any) -> Any:
         raise rag_runner.ContainerFailure(
-            f"{kwargs['purpose']} konteyneri 1 koduyla sonlandi: calisma zamani hatasi.",
+            f"{kwargs['purpose']} container exited with code 1: runtime error.",
             container_log=rag_runner.tail_of(_long_failure_log()),
         )
 
@@ -460,8 +460,8 @@ async def test_failed_evaluation_keeps_the_root_cause(
             evaluation = await db.get(RagEvaluation, evaluation_id)
             assert evaluation is not None
             message = evaluation.error_message or ""
-        assert message.startswith(f"Kok neden: {ROOT_CAUSE}")
-        assert "Degerlendirme (sorgu gomme) konteyneri" in message
+        assert message.startswith(f"Root cause: {ROOT_CAUSE}")
+        assert "Evaluation (query embedding) container" in message
         assert len(message) <= rag_runner.ERROR_MESSAGE_CHARS
     finally:
         await _cleanup(setup["corpus_id"])

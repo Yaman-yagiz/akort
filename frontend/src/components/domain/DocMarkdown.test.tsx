@@ -21,8 +21,8 @@ const SOURCE = [
   '[Veri setleri](/app/datasets) · [Dis kaynak](https://example.com/rehber) · [Kurulum](#kurulum)',
 ].join('\n')
 
-describe('Kilavuz Markdown gorunumu', () => {
-  it('ayirici cizgi, kutucuk ve alinti ayri cizilir', () => {
+describe('Guide Markdown view', () => {
+  it('divider, callout box and blockquote are drawn separately', () => {
     const { container } = renderWithProviders(<DocMarkdown source={SOURCE} />)
     expect(screen.getByRole('heading', { level: 1, name: 'Baslik' })).toBeInTheDocument()
     expect(container.querySelector('hr')).not.toBeNull()
@@ -30,7 +30,7 @@ describe('Kilavuz Markdown gorunumu', () => {
     expect(container.querySelector('blockquote')).toHaveTextContent('Siradan alinti.')
   })
 
-  it('uygulama ici baglanti yonlendiriciyle, dis baglanti yeni sekmede acilir', async () => {
+  it('an in-app link goes through the router, an external link opens in a new tab', async () => {
     renderWithProviders(
       <Routes>
         <Route path="/app/docs" element={<DocMarkdown source={SOURCE} />} />

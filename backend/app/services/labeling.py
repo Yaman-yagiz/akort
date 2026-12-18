@@ -69,7 +69,7 @@ async def create_label_project(
     """
     version = await dataset_service.get_version(session, source_dataset_version_id)
     if version.status != str(DatasetVersionStatus.READY):
-        raise ConflictError("Kaynak versiyon 'ready' degil.", code="source_version_not_ready")
+        raise ConflictError("The source version is not 'ready'.", code="source_version_not_ready")
     _validate_schema(kind, label_schema)
     if rows is None:
         # If tasks are generated from source rows, the format must match the
@@ -98,7 +98,7 @@ async def create_label_project(
     if len(rows) > MAX_TASKS:
         total = max(len(rows), int(version.row_count or 0))
         raise ValidationError(
-            f"Kaynak versiyon {total} satir; ust sinir {MAX_TASKS}.",
+            f"The source version has {total} rows; the limit is {MAX_TASKS}.",
             code="too_many_rows",
         )
 
@@ -108,12 +108,12 @@ async def create_label_project(
         expected = entry.get("expected")
         if not isinstance(index, int) or not isinstance(expected, dict):
             raise ValidationError(
-                "Altin ornek {source_row_index, expected} biciminde olmalidir.",
+                "A golden example must have the form {source_row_index, expected}.",
                 code="invalid_golden_example",
             )
         if not 0 <= index < len(rows):
             raise ValidationError(
-                f"Altin ornek satir {index} kaynakta yok (0..{len(rows) - 1}).",
+                f"Golden example row {index} is not in the source (0..{len(rows) - 1}).",
                 code="golden_example_out_of_range",
             )
         # The expected answer must pass the schema; a golden sample that fails
@@ -157,9 +157,9 @@ def assert_kind_matches_format(kind: LabelTaskKind, dataset_format: str) -> None
     if allowed is None or dataset_format in allowed:
         return
     raise ValidationError(
-        f"'{kind}' gorevi '{dataset_format}' formatindaki bir veri setinden olusturulamaz; "
-        f"kaynak format su olmali: {', '.join(sorted(allowed))}. Etiketli cikti ayni veri "
-        "setine yeni versiyon olarak yazildigi icin formatin gorevle uyumlu olmasi gerekir.",
+        f"A '{kind}' task cannot be created from a dataset in '{dataset_format}' format; "
+        f"the source format must be: {', '.join(sorted(allowed))}. The labeled output is "
+        "written to the same dataset as a new version, so the format must fit the task.",
         code="kind_format_mismatch",
         detail={"kind": str(kind), "dataset_format": dataset_format, "allowed": sorted(allowed)},
     )
@@ -170,18 +170,20 @@ def _validate_schema(kind: LabelTaskKind, schema: dict[str, Any]) -> None:
         labels = schema.get("labels")
         if not isinstance(labels, list) or len(labels) < 2:
             raise ValidationError(
-                "Etiket semasi en az iki etiket icermelidir.", code="invalid_label_schema"
+                "The label schema must contain at least two labels.", code="invalid_label_schema"
             )
         if len(labels) > 30:
             raise ValidationError(
-                "En fazla 30 etiket desteklenir (klavye kisayollari 1-9 + gezinme).",
+                "At most 30 labels are supported (keyboard shortcuts 1-9 + navigation).",
                 code="too_many_labels",
             )
         if schema.get("multi_label") not in (True, False):
-            raise ValidationError("'multi_label' alani zorunludur.", code="invalid_label_schema")
+            raise ValidationError(
+                "The 'multi_label' field is required.", code="invalid_label_schema"
+            )
     elif kind == LabelTaskKind.TRANSCRIPT_CORRECTION:
         if not isinstance(schema.get("language"), str):
-            raise ValidationError("'language' alani zorunludur.", code="invalid_label_schema")
+            raise ValidationError("The 'language' field is required.", code="invalid_label_schema")
     elif kind == LabelTaskKind.JUDGE_SCORE:
         scale = schema.get("scale")
         if (
@@ -191,7 +193,7 @@ def _validate_schema(kind: LabelTaskKind, schema: dict[str, Any]) -> None:
             or scale[0] >= scale[1]
         ):
             raise ValidationError(
-                "'scale' [alt, ust] biciminde iki tam sayi olmalidir.",
+                "'scale' must be two integers in the form [low, high].",
                 code="invalid_label_schema",
             )
         # The scale must be the SAME as the judge's; kappa can only be computed
@@ -199,7 +201,7 @@ def _validate_schema(kind: LabelTaskKind, schema: dict[str, Any]) -> None:
         # sides incomparable.
         if not isinstance(schema.get("criterion"), str) or not schema["criterion"].strip():
             raise ValidationError(
-                "'criterion' alani zorunludur: insan hangi olcute gore puanliyor.",
+                "The 'criterion' field is required: which criterion the human scores against.",
                 code="invalid_label_schema",
             )
 
@@ -265,7 +267,7 @@ async def annotate(
         await session.execute(select(LabelProject).where(LabelProject.id == task.label_project_id))
     ).scalar_one()
     if label_project.status != str(LabelProjectStatus.ACTIVE):
-        raise ConflictError("Bu etiketleme projesi kapali.", code="label_project_closed")
+        raise ConflictError("This labeling project is closed.", code="label_project_closed")
 
     _validate_annotation(LabelTaskKind(label_project.kind), label_project.label_schema_json, value)
 
@@ -308,18 +310,18 @@ def _validate_annotation(
         labels = value.get("labels")
         if multi:
             if not isinstance(labels, list) or not labels:
-                raise ValidationError("En az bir etiket secilmelidir.", code="no_label")
+                raise ValidationError("At least one label must be selected.", code="no_label")
             unknown = [label for label in labels if label not in allowed]
         else:
             if not isinstance(labels, list) or len(labels) != 1:
                 raise ValidationError(
-                    "Tek etiketli projede tam olarak bir etiket secilmelidir.",
+                    "In a single-label project exactly one label must be selected.",
                     code="single_label_required",
                 )
             unknown = [label for label in labels if label not in allowed]
         if unknown:
             raise ValidationError(
-                f"Semada olmayan etiket: {', '.join(map(str, unknown))}",
+                f"Label not in the schema: {', '.join(map(str, unknown))}",
                 code="unknown_label",
                 detail={"allowed": sorted(allowed)},
             )
@@ -327,14 +329,14 @@ def _validate_annotation(
         low, high = int(schema["scale"][0]), int(schema["scale"][1])
         score = value.get("score")
         if not isinstance(score, int) or isinstance(score, bool):
-            raise ValidationError("Puan tam sayi olmalidir.", code="invalid_score")
+            raise ValidationError("The score must be an integer.", code="invalid_score")
         if not low <= score <= high:
             raise ValidationError(
-                f"Puan {low} ile {high} arasinda olmalidir.", code="score_out_of_range"
+                f"The score must be between {low} and {high}.", code="score_out_of_range"
             )
     else:
         if not isinstance(value.get("text"), str):
-            raise ValidationError("Duzeltilmis metin zorunludur.", code="missing_text")
+            raise ValidationError("The corrected text is required.", code="missing_text")
 
 
 async def skip_task(session: AsyncSession, task: LabelTask) -> LabelTask:
@@ -346,10 +348,10 @@ async def skip_task(session: AsyncSession, task: LabelTask) -> LabelTask:
         await session.execute(select(LabelProject).where(LabelProject.id == task.label_project_id))
     ).scalar_one()
     if label_project.status != str(LabelProjectStatus.ACTIVE):
-        raise ConflictError("Bu etiketleme projesi kapali.", code="label_project_closed")
+        raise ConflictError("This labeling project is closed.", code="label_project_closed")
     if task.status in {str(LabelTaskStatus.ANNOTATED), str(LabelTaskStatus.UNCERTAIN)}:
         raise ConflictError(
-            "Etiketlenmis gorev atlanamaz; etiketi degistirmek icin yeniden etiketleyin.",
+            "A labeled task cannot be skipped; to change its label, label it again.",
             code="task_already_annotated",
         )
     task.status = str(LabelTaskStatus.SKIPPED)
@@ -417,13 +419,13 @@ async def golden_accuracy(session: AsyncSession, label_project_id: uuid.UUID) ->
         ).scalar_one()
     )
     if not total_golden:
-        return {"measured": False, "total": 0, "reason": "Bu projede altin ornek yok."}
+        return {"measured": False, "total": 0, "reason": "This project has no golden examples."}
     if not pairs:
         return {
             "measured": False,
             "total": total_golden,
             "answered": 0,
-            "reason": "Altin orneklerin hicbiri henuz etiketlenmedi.",
+            "reason": "None of the golden examples has been labeled yet.",
         }
 
     correct = 0
@@ -630,8 +632,8 @@ async def export_to_dataset_version(
     kind = LabelTaskKind(label_project.kind)
     if kind == LabelTaskKind.JUDGE_SCORE:
         raise ConflictError(
-            "Yargic referans projeleri veri seti versiyonu uretmez; sonuc degerlendirmeye "
-            "yazilir (judge-agreement).",
+            "Judge reference projects do not produce a dataset version; the result is written "
+            "to the evaluation (judge-agreement).",
             code="export_not_supported",
         )
     if (
@@ -639,8 +641,8 @@ async def export_to_dataset_version(
         or label_project.exported_dataset_version_id is not None
     ):
         raise ConflictError(
-            "Bu etiketleme projesi zaten disa aktarildi; ayni icerikle ikinci bir versiyon "
-            "uretilmez. Uretilen versiyonu kullanin.",
+            "This labeling project was already exported; a second version with the same "
+            "content is not produced. Use the version that was produced.",
             code="label_project_already_exported",
             detail={
                 "exported_dataset_version_id": (
@@ -683,8 +685,8 @@ async def export_to_dataset_version(
         payload = task.payload_json or {}
         # Extra fields of the source row (source document, user...) are kept:
         # the source version's `group_by` setting carries over to the new version
-        # and without the field validation would fail with "veride bulunamadi"
-        # (not found in data).
+        # and without the field validation would fail with "was not found in the
+        # data".
         raw = dict(payload.get("raw") or {})
         row: dict[str, Any]
         if kind == LabelTaskKind.TEXT_CLASSIFICATION:
@@ -705,13 +707,13 @@ async def export_to_dataset_version(
         annotated_count += 1
 
     if not lines:
-        raise ConflictError("Disa aktarilacak tamamlanmis annotation yok.", code="no_annotations")
+        raise ConflictError("There are no completed annotations to export.", code="no_annotations")
 
     new_version = await dataset_service.create_version(
         session,
         dataset,
         user_id=user_id,
-        notes=f"'{label_project.name}' etiketleme projesinden uretildi.",
+        notes=f"Produced from the labeling project '{label_project.name}'.",
         derived_from=source_version,
         lineage={
             "source_dataset_version_id": str(source_version.id),
@@ -791,5 +793,5 @@ async def get_label_project(session: AsyncSession, label_project_id: uuid.UUID) 
         await session.execute(select(LabelProject).where(LabelProject.id == label_project_id))
     ).scalar_one_or_none()
     if row is None:
-        raise NotFoundError("Etiketleme projesi bulunamadi.")
+        raise NotFoundError("Labeling project not found.")
     return row

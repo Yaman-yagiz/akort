@@ -79,10 +79,10 @@ function mount(
   return api
 }
 
-describe('Kosu detayi: yasam dongusu', () => {
+describe('Run detail: lifecycle', () => {
   beforeEach(() => signInAsResearcher())
 
-  it('tamamlanmis kosu: sonraki adim seridi, versiyon yoksa "Versiyon olustur" birincil', async () => {
+  it('completed run: next step strip, "Create version" primary when there is no version', async () => {
     const { calls } = mount(makeJob())
     const strip = await screen.findByTestId('next-steps')
     const create = await within(strip).findByRole('button', { name: t('models.createVersion') })
@@ -104,7 +104,7 @@ describe('Kosu detayi: yasam dongusu', () => {
     ).toBeInTheDocument()
   })
 
-  it('versiyon varsa seritte ona baglanti ve disa aktarim; "Degerlendir" birincil', async () => {
+  it('with a version, a link to it and export in the strip; "Evaluate" primary', async () => {
     mount(makeJob(), [makeVersion()])
     const strip = await screen.findByTestId('next-steps')
     const link = await within(strip).findByRole('link', { name: /log-siniflandirici v2/ })
@@ -120,7 +120,7 @@ describe('Kosu detayi: yasam dongusu', () => {
     expect(within(dialog).getByText('log-siniflandirici v2')).toBeInTheDocument()
   })
 
-  it('bitmis kosuda kalan sure yerine toplam sure ve birincil metrik', async () => {
+  it('on a finished run the total duration and primary metric instead of the remaining time', async () => {
     mount(makeJob())
     expect(await screen.findByText(t('flows.stats.totalDuration'))).toBeInTheDocument()
     expect(screen.getByText(t('flows.stats.primaryMetric'))).toBeInTheDocument()
@@ -128,7 +128,7 @@ describe('Kosu detayi: yasam dongusu', () => {
     expect(screen.queryByText(t('training.eta'))).toBeNull()
   })
 
-  it('erken durdurulan kosu nedenini ve kaydedilen modelin adimini soyler', async () => {
+  it('an early-stopped run states the reason and the step of the saved model', async () => {
     // It said "4 / 30" without saying why it ended or which checkpoint the
     // summary came from.
     const job = makeJob({ config_json: { early_stopping_patience: 2 } })
@@ -143,7 +143,7 @@ describe('Kosu detayi: yasam dongusu', () => {
     )
   })
 
-  it('isin host RAM tepesi olculduyse VRAM tepesinin yaninda durur', async () => {
+  it("if the job's host RAM peak was measured it sits next to the VRAM peak", async () => {
     const job = makeJob()
     job.run = { ...job.run!, peak_host_ram_mb: 2900 }
     mount(job)
@@ -152,25 +152,25 @@ describe('Kosu detayi: yasam dongusu', () => {
     )
   })
 
-  it('host RAM tepesi olculmediyse uydurulmaz', async () => {
+  it('if the host RAM peak was not measured it is not invented', async () => {
     mount(makeJob())
     expect(await screen.findByText(t('training.peakVram'))).toBeInTheDocument()
     expect(screen.queryByTestId('peak-host-ram')).toBeNull()
   })
 
-  it('Unsloth ile kosan isin rozeti arka ucu soyler', async () => {
+  it('the badge of a job running with Unsloth states the backend', async () => {
     mount(makeJob({ training_backend: 'unsloth' }))
     expect(await screen.findByTestId('run-training-backend')).toHaveTextContent('Unsloth')
   })
 
-  it('erken durdurma kapaliyken ne erken bitti ne en iyi checkpoint iddiasi', async () => {
+  it('with early stopping off, no claim of finishing early or of a best checkpoint', async () => {
     mount(makeJob())
     expect(await screen.findByText(t('flows.stats.primaryMetric'))).toBeInTheDocument()
     expect(screen.queryByTestId('stopped-early')).toBeNull()
     expect(screen.queryByTestId('saved-model-step')).toBeNull()
   })
 
-  it('asama rayi backend sirasiyla; tamamlanmis kosuda hepsi tamam', async () => {
+  it('the stage rail in backend order; all done on a completed run', async () => {
     mount(makeJob())
     const rail = await screen.findByTestId('stage-rail')
     const steps = within(rail)
@@ -181,7 +181,7 @@ describe('Kosu detayi: yasam dongusu', () => {
     expect(steps[6]).toHaveTextContent(t('training.stages.done'))
   })
 
-  it('calisan kosuda etkin asama isaretli ve kalan sure gosterilir', async () => {
+  it('on a running run the active stage is marked and the remaining time is shown', async () => {
     mount(makeJob({ status: 'running', stage: 'tokenizing' }))
     const rail = await screen.findByTestId('stage-rail')
     const current = rail.querySelector('[aria-current="step"]')
@@ -190,7 +190,7 @@ describe('Kosu detayi: yasam dongusu', () => {
     expect(screen.queryByTestId('next-steps')).toBeNull()
   })
 
-  it('basarisiz kosu: neden/cozum karti, hata satiri ve klon baglantisi; serit yok', async () => {
+  it('failed run: cause/fix card, error line and clone link; no strip', async () => {
     mount(
       makeJob({
         status: 'failed',
@@ -213,7 +213,7 @@ describe('Kosu detayi: yasam dongusu', () => {
     )
   })
 
-  it('disk dolunca durdurulan kosu: neden karti ve checkpointten devam dugmesi', async () => {
+  it('run stopped when the disk filled up: cause card and resume-from-checkpoint button', async () => {
     signInAsResearcher()
     mount(
       makeJob({
@@ -229,21 +229,21 @@ describe('Kosu detayi: yasam dongusu', () => {
     expect(screen.getAllByRole('button', { name: t('training.resume') }).length).toBeGreaterThan(0)
   })
 
-  it('devam edilemeyen hatada devam dugmesi yok', async () => {
+  it('no resume button for an error that cannot be resumed', async () => {
     signInAsResearcher()
     mount(
       makeJob({
         status: 'failed',
         stage: 'training',
         error_code: 'data_error',
-        error_message: 'Egitim bolumu bos.',
+        error_message: 'The training split is empty.',
       }),
     )
     await screen.findByTestId('run-failure')
     expect(screen.queryByRole('button', { name: t('training.resume') })).toBeNull()
   })
 
-  it('metrikler gruplu: birincil basta, sistem grubu kapali ve lr orada', async () => {
+  it('metrics grouped: primary first, system group collapsed with lr in it', async () => {
     mount(makeJob())
     const primary = await screen.findByTestId('primary-metric-panel')
     expect(primary).toHaveTextContent(t('flows.metrics.primary', { key: 'f1_macro' }))
@@ -260,14 +260,14 @@ describe('Kosu detayi: yasam dongusu', () => {
     expect(evaluation).not.toHaveTextContent('train/total_flos')
   })
 
-  it('metrikler seyreltilmis istenir (max_points)', async () => {
+  it('metrics are requested downsampled (max_points)', async () => {
     const { calls } = mount(makeJob())
     await screen.findByTestId('next-steps')
     const metricCall = calls.find((call) => call.path === `/v1/runs/${RUN_ID}/metrics`)
     expect(Number(metricCall?.query.get('max_points'))).toBeGreaterThan(0)
   })
 
-  it("checkpoint satirindan versiyon ve degerlendirme; en iyi checkpoint'le acilir", async () => {
+  it('version and evaluation from the checkpoint row; opens with the best checkpoint', async () => {
     mount(makeJob())
     await userEvent.click(
       await screen.findByRole('button', { name: new RegExp(`^${t('runDetail.more')}`) }),
@@ -319,7 +319,7 @@ class FakeEventSource {
   }
 }
 
-describe('Kosu detayi: asiri ogrenme uyarisi', () => {
+describe('Run detail: overfitting warning', () => {
   beforeEach(() => signInAsResearcher())
 
   const overfitting = [
@@ -328,7 +328,7 @@ describe('Kosu detayi: asiri ogrenme uyarisi', () => {
     series('train/loss', [1.4, 0.9, 0.5, 0.3, 0.2]),
   ]
 
-  it('dogrulama art arda kotulesirken egitim kaybi duserse uyarir ve kilavuza baglar', async () => {
+  it('warns and links to the guide when validation gets worse in a row while the training loss falls', async () => {
     mount(makeJob(), [], overfitting)
     const alert = (await screen.findByText(t('training.overfit.title'))).closest('[role="alert"]')
     expect(alert).not.toBeNull()
@@ -340,14 +340,14 @@ describe('Kosu detayi: asiri ogrenme uyarisi', () => {
     )
   })
 
-  it('saglikli egrilerde uyari yok', async () => {
+  it('no warning on healthy curves', async () => {
     mount(makeJob())
     await screen.findByTestId('next-steps')
     expect(screen.queryByText(t('training.overfit.title'))).toBeNull()
   })
 })
 
-describe('Kosu detayi: canli akis ve yoklama', () => {
+describe('Run detail: live stream and polling', () => {
   // The fake from setup (together with ResizeObserver etc.) is restored;
   // `unstubAllGlobals` would remove them too.
   const setupEventSource = globalThis.EventSource
@@ -368,7 +368,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
   const jobPath = `/v1/training/jobs/${JOB_ID}`
   const openStream = () => FakeEventSource.instances.find((source) => !source.closed)
 
-  it('SSE acikken is yoklanmaz; olay isi tazeler; baglanti koparsa yoklama geri gelir', async () => {
+  it('the job is not polled while SSE is open; an event refreshes the job; polling comes back if the connection drops', async () => {
     const { calls } = mount(makeJob({ status: 'running', stage: 'training' }))
     const jobFetches = () => calls.filter((call) => call.path === jobPath).length
     await screen.findByTestId('stage-rail')
@@ -399,7 +399,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
     await waitFor(() => expect(jobFetches()).toBeGreaterThan(dropped))
   })
 
-  it('kosan egitime donulunce gecmis loglar gorunur; canli satir yinelenmeden eklenir (#2)', async () => {
+  it('on returning to a running training the past logs are visible; a live line is added without duplication (#2)', async () => {
     // Elements have size 0 in jsdom; it is pinned for the virtualized list.
     const restoreSize = stubElementSize(800, 520)
     try {
@@ -447,7 +447,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
     }
   })
 
-  it("SSE acikken checkpoint'ler yoklanmaz; checkpoint olayi listeyi tazeler", async () => {
+  it('checkpoints are not polled while SSE is open; a checkpoint event refreshes the list', async () => {
     const { calls } = mount(makeJob({ status: 'running', stage: 'training' }))
     const checkpointPath = `/v1/runs/${RUN_ID}/checkpoints`
     const checkpointFetches = () => calls.filter((call) => call.path === checkpointPath).length
@@ -465,7 +465,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
     await waitFor(() => expect(checkpointFetches()).toBe(before + 1))
   })
 
-  it('egitim bitip son-islem surerken versiyon "hazirlaniyor"; isaret gelince versiyon gorunur', async () => {
+  it('while post-processing runs after training the version is "preparing"; the version appears when the marker arrives', async () => {
     // The verdict arrives BEFORE post-processing; the model version is written a few seconds later.
     // The page used to offer "Versiyon olustur" in the meantime and never refreshed.
     const finishedAt = new Date().toISOString()
@@ -501,7 +501,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
     await waitFor(() => expect(openStream()).toBeUndefined())
   })
 
-  it('son-islemi coktan bitmis kosu akis acmaz', async () => {
+  it('a run whose post-processing finished long ago opens no stream', async () => {
     const base = makeJob()
     mount({ ...base, run: { ...base.run!, post_processed_at: base.finished_at } })
     const strip = await screen.findByTestId('next-steps')
@@ -512,7 +512,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
   })
 })
 
-describe('Kosu detayi: egitimi silme', () => {
+describe('Run detail: deleting a training', () => {
   function signInAsAdmin() {
     useAuthStore.setState({
       user: {
@@ -527,7 +527,7 @@ describe('Kosu detayi: egitimi silme', () => {
     })
   }
 
-  it('yonetici bitmis egitimi adini yazarak siler; kosan egitimde dugme yok', async () => {
+  it('an admin deletes a finished training by typing its name; no button on a running training', async () => {
     signInAsAdmin()
     const api = mount(makeJob({ status: 'cancelled', stage: 'done' }))
     const remove = await screen.findByRole('button', { name: t('training.deleteRun') })
@@ -543,14 +543,14 @@ describe('Kosu detayi: egitimi silme', () => {
     expect(call?.body).toMatchObject({ confirm_name: 'log-siniflandirici' })
   })
 
-  it('arastirmaci silemez; kosan egitimde yonetici de silemez', async () => {
+  it('a researcher cannot delete; an admin cannot delete a running training either', async () => {
     signInAsResearcher()
     mount(makeJob({ status: 'cancelled', stage: 'done' }))
     await screen.findAllByRole('heading')
     expect(screen.queryByRole('button', { name: t('training.deleteRun') })).toBeNull()
   })
 
-  it('silme penceresinden vazgecilir; sunucu reddi bildirilir ve sayfada kalinir', async () => {
+  it('the delete dialog is cancelled; a server rejection is reported and the page stays', async () => {
     signInAsAdmin()
     useToastStore.setState({ toasts: [] })
     mountRun(makeJob({ status: 'cancelled', stage: 'done' }), {
@@ -625,14 +625,14 @@ async function openSecondaryTab(label: string) {
   await userEvent.click(screen.getByRole('tab', { name: label }))
 }
 
-describe('Kosu detayi: eylemler', () => {
+describe('Run detail: actions', () => {
   beforeEach(() => {
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('palet komutlari sekme acar, pencereleri acar ve karsilastirmaya gider', async () => {
+  it('palette commands open tabs, open dialogs and go to the comparison', async () => {
     mountRun(
       makeJob(),
       {
@@ -674,7 +674,7 @@ describe('Kosu detayi: eylemler', () => {
     expect(await screen.findByText('karsilastirma sayfasi')).toBeInTheDocument()
   })
 
-  it('palet "degerlendir" sonradan gelen versiyonu hedefler (sayfadaki dugmeyle ayni)', async () => {
+  it('palette "evaluate" targets a version that arrives later (same as the button on the page)', async () => {
     // The version comes AFTER the checkpoints: the palette command targeted the
     // checkpoint through the first record's closure, the page button the version.
     let release!: () => void
@@ -694,7 +694,7 @@ describe('Kosu detayi: eylemler', () => {
     expect(within(dialog).getByText('log-siniflandirici v2')).toBeInTheDocument()
   })
 
-  it('kosan egitim iptal edilir; ret pencerede bildirilir, yazilan gerekce korunur', async () => {
+  it('a running training is cancelled; a rejection is reported in the dialog, the typed reason is kept', async () => {
     let cancels = 0
     const { calls } = mountRun(
       makeJob({ status: 'running', stage: 'training' }),
@@ -732,7 +732,7 @@ describe('Kosu detayi: eylemler', () => {
     ).toEqual([{ reason: 'yanlis veri seti' }, { reason: 'yanlis veri seti' }])
   })
 
-  it('iptal edilen kosu son ya da secilen checkpointten devam eder; ret bildirilir', async () => {
+  it('a cancelled run resumes from the last or the chosen checkpoint; a rejection is reported', async () => {
     let resumes = 0
     const { calls } = mountRun(makeJob({ status: 'cancelled', stage: 'training' }), {
       [`POST /v1/training/jobs/${JOB_ID}/resume`]: () =>
@@ -760,7 +760,7 @@ describe('Kosu detayi: eylemler', () => {
     ).toEqual([{}, {}, { checkpoint_id: 'ckpt-50' }])
   })
 
-  it('yeniden uretim paketi yeni sekmede acilir; adres alinamazsa neden bildirilir', async () => {
+  it('the reproduction bundle opens in a new tab; if the address cannot be fetched the reason is reported', async () => {
     let requests = 0
     mountRun(makeJob(), {
       [`/v1/runs/${RUN_ID}/repro-url`]: () =>
@@ -781,7 +781,7 @@ describe('Kosu detayi: eylemler', () => {
     )
   })
 
-  it('basarisiz kosuda "tum loglar" log sekmesini acar', async () => {
+  it('on a failed run "all logs" opens the logs tab', async () => {
     mountRun(
       makeJob({
         status: 'failed',
@@ -798,7 +798,7 @@ describe('Kosu detayi: eylemler', () => {
     )
   })
 
-  it('ornekler adim sirasiyla gruplanir', async () => {
+  it('samples are grouped in step order', async () => {
     mountRun(makeJob(), {
       [`/v1/runs/${RUN_ID}/samples`]: {
         run_id: RUN_ID,
@@ -824,7 +824,7 @@ describe('Kosu detayi: eylemler', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)
   })
 
-  it('rapor sekmesi kaynak ozetini gosterir ve Markdown olarak indirilir', async () => {
+  it('the report tab shows the source summary and is downloaded as Markdown', async () => {
     const job = makeJob()
     job.run = {
       ...job.run!,
@@ -890,7 +890,7 @@ describe('Kosu detayi: eylemler', () => {
     }
   })
 
-  it('cok GPUlu makinede yapilandirma kosunun kartini ya da bekledigi karti soyler', async () => {
+  it("on a multi-GPU machine the configuration states the run's card or the card it waits for", async () => {
     const devices = {
       node: 'spark',
       multi_gpu: true,
@@ -920,7 +920,7 @@ describe('Kosu detayi: eylemler', () => {
     ).toBeInTheDocument()
   })
 
-  it('rapor alinamazsa "bos" denmez; neden ve tekrar dene gosterilir', async () => {
+  it('if the report cannot be fetched it does not say "empty"; the reason and a retry are shown', async () => {
     let reads = 0
     mountRun(makeJob(), {
       [`/v1/runs/${RUN_ID}/report`]: () =>
@@ -934,7 +934,7 @@ describe('Kosu detayi: eylemler', () => {
     expect(reads).toBe(2)
   })
 
-  it('kosu yuklenemezse hata gosterilir ve "tekrar dene" yeniden ister', async () => {
+  it('if the run fails to load an error is shown and "retry" requests it again', async () => {
     let reads = 0
     mountRun(makeJob(), {
       [`/v1/training/jobs/${JOB_ID}`]: () =>

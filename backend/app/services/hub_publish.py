@@ -61,7 +61,7 @@ class PublishReadiness:
 
 class PublishConfigError(ValueError):
     """Invalid publish setting. `code` is the key of the UI text (`errors.<code>`);
-    the ASCII Turkish message is a fallback for API clients."""
+    the message is a fallback for API clients."""
 
     def __init__(self, message: str, *, code: str, detail: dict[str, Any] | None = None) -> None:
         super().__init__(message)
@@ -73,21 +73,21 @@ def validate_repo_id(repo_id: str) -> str:
     """Validates the `user/repo` format."""
     value = (repo_id or "").strip().strip("/")
     if not value:
-        raise PublishConfigError("Depo kimligi bos olamaz.", code="hub_repo_id_empty")
+        raise PublishConfigError("The repository ID cannot be empty.", code="hub_repo_id_empty")
     if "/" not in value:
         raise PublishConfigError(
-            "Depo kimligi 'kullanici-adi/depo-adi' bicimindedir "
-            "(ornek: 'benim-hesabim/soc-asistani').",
+            "The repository ID has the form 'user-name/repo-name' "
+            "(for example 'my-account/soc-assistant').",
             code="hub_repo_id_format",
         )
     if value.count("/") > 1:
         raise PublishConfigError(
-            "Depo kimliginde yalnizca bir '/' olabilir.", code="hub_repo_id_slashes"
+            "The repository ID can contain only one '/'.", code="hub_repo_id_slashes"
         )
     if not REPO_ID_PATTERN.match(value):
         raise PublishConfigError(
-            "Depo kimligi yalnizca harf, rakam, '-', '_' ve '.' icerebilir "
-            "ve harf veya rakamla baslamalidir.",
+            "The repository ID may contain only letters, digits, '-', '_' and '.' and "
+            "must start with a letter or digit.",
             code="hub_repo_id_chars",
         )
     return value
@@ -121,8 +121,8 @@ def evaluate_readiness(
             PublishBlocker(
                 code="mock_version_not_allowed",
                 message=(
-                    "DEMO (mock) versiyonlar yayinlanamaz. Agirliklar gercek bir "
-                    "egitimden gelmiyor."
+                    "DEMO (mock) versions cannot be published. The weights do not come "
+                    "from a real training run."
                 ),
             )
         )
@@ -131,7 +131,7 @@ def evaluate_readiness(
         blockers.append(
             PublishBlocker(
                 code="no_source_checkpoint",
-                message="Bu versiyonun kaynak checkpoint'i yok; yuklenecek agirlik yok.",
+                message="This version has no source checkpoint; there are no weights to upload.",
             )
         )
 
@@ -140,9 +140,9 @@ def evaluate_readiness(
             PublishBlocker(
                 code="hf_publish_token_missing",
                 message=(
-                    "Hugging Face yayin token'i tanimli degil. Ayarlar > Kimlik bilgileri > "
-                    "Yayin token'i alanina yazma (write) yetkili bir token girin. Indirme "
-                    "token'i yayin icin kullanilmaz."
+                    "No Hugging Face publish token is configured. Enter a token with write "
+                    "permission under Settings > Credentials > Publish token; the download "
+                    "token is not used for publishing."
                 ),
             )
         )
@@ -154,8 +154,8 @@ def evaluate_readiness(
             PublishBlocker(
                 code="base_license_unknown",
                 message=(
-                    "Taban modelin lisansi bilinmiyor. Turetilmis agirliklari "
-                    "dagitmadan once lisansi dogrulayin."
+                    "The base model's license is unknown. Verify the license before "
+                    "distributing derived weights."
                 ),
             )
         )
@@ -168,9 +168,9 @@ def evaluate_readiness(
             PublishBlocker(
                 code="dossier_incomplete",
                 message=(
-                    "Uyum dosyasi eksik: "
+                    "The compliance dossier is incomplete: "
                     + ", ".join(dossier_gaps)
-                    + ". Yayinlamadan once eksik maddeleri tamamlayin."
+                    + ". Complete the missing items before publishing."
                 ),
                 detail={"missing_items": list(dossier_gaps)},
             )
@@ -184,8 +184,8 @@ def evaluate_readiness(
                 code="version_not_validated",
                 severity="warning",
                 message=(
-                    f"Versiyon durumu '{status}'. Dogrulanmamis bir modeli herkese "
-                    "acik yayinlamak beklenmedik sonuclar dogurabilir."
+                    f"The version status is '{status}'. Publishing an unvalidated model "
+                    "publicly can have unexpected consequences."
                 ),
                 # The UI builds the sentence from the code in its own language; the
                 # status is here.
@@ -203,10 +203,10 @@ def evaluate_readiness(
             PublishBlocker(
                 code="no_publishable_source",
                 message=(
-                    "Bu versiyon tam model ureten bir sablondan geliyor; Hub'a yayin su an "
-                    "LoRA adapter'i ya da tamamlanmis bir birlestirme/GGUF export'u icin "
-                    "desteklenir. Model dosyalarini Dosyalar sekmesinden ya da 'Paketli "
-                    "arsiv (zip)' export'uyla indirebilirsiniz."
+                    "This version comes from a template that produces a full model; Hub "
+                    "publishing currently supports a LoRA adapter or a completed merge/GGUF "
+                    "export. You can download the model files from the Files tab or with the "
+                    "'Packaged archive (zip)' export."
                 ),
             )
         )
@@ -227,14 +227,14 @@ def resolve_config(config: dict[str, Any], *, available_sources: list[str]) -> d
     source = str(resolved.get("source") or "adapter")
     if source not in PUBLISH_SOURCES:
         raise PublishConfigError(
-            f"Gecersiz kaynak: {source}. Secenekler: {', '.join(PUBLISH_SOURCES)}",
+            f"Invalid source: {source}. Options: {', '.join(PUBLISH_SOURCES)}",
             code="hub_source_invalid",
             detail={"source": source, "options": list(PUBLISH_SOURCES)},
         )
     if source not in available_sources:
         raise PublishConfigError(
-            f"'{source}' bu versiyon icin hazir degil. Once ilgili export'u calistirin. "
-            f"Su an hazir olanlar: {', '.join(available_sources)}",
+            f"'{source}' is not ready for this version. Run the corresponding export first. "
+            f"Ready now: {', '.join(available_sources)}",
             code="hub_source_not_ready",
             detail={"source": source, "available": list(available_sources)},
         )

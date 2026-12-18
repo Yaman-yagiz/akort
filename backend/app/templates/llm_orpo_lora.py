@@ -47,18 +47,20 @@ KTO_MIN_BATCH_SIZE = 2
 # (services/training_jobs.removed_field_issue).
 REMOVED_FIELDS = {
     "reference_free": (
-        "Referanssiz DPO TRL 1.x'te yok: DPO referans olarak adaptorleri kapali "
-        "taban modeli kullanir. Referanssiz tercih egitimi icin ORPO'yu secin."
+        "Reference-free DPO does not exist in TRL 1.x: DPO uses the base model with "
+        "the adapters off as the reference. Choose ORPO for reference-free "
+        "preference training."
     ),
     "max_prompt_length": (
-        "TRL 1.x istem butcesi almaz: istem + yanit toplami max_seq_length'te sondan kesilir."
+        "TRL 1.x takes no prompt budget: prompt + response together are truncated "
+        "from the end at max_seq_length."
     ),
 }
 
 KTO_BATCH_REASON = (
-    "KTO'nun KL terimi batch icindeki diger orneklere gore hesaplanir; "
-    f"per_device_batch_size en az {KTO_MIN_BATCH_SIZE} olmalidir "
-    "(gradient accumulation bu sarti karsilamaz)."
+    "KTO's KL term is computed against the other examples in the batch; "
+    f"per_device_batch_size must be at least {KTO_MIN_BATCH_SIZE} "
+    "(gradient accumulation does not meet this requirement)."
 )
 
 
@@ -87,13 +89,13 @@ class LlmOrpoLoraConfig(
         default=0.1,
         ge=0.001,
         le=1.0,
-        description="ORPO'da odds-ratio agirligi; DPO/KTO'da sicaklik parametresi.",
+        description="Odds-ratio weight in ORPO; temperature parameter in DPO/KTO.",
     )
     precompute_ref_log_probs: bool = Field(
         default=True,
         description=(
-            "DPO'da referans log-olasiliklari onceden hesaplanir; egitim "
-            "sirasinda ikinci model bellekte tutulmaz."
+            "In DPO the reference log-probabilities are precomputed; the second "
+            "model is not kept in memory during training."
         ),
     )
     label_smoothing: float = Field(default=0.0, ge=0.0, le=0.5)
@@ -129,9 +131,9 @@ class LlmOrpoLoraConfig(
     @model_validator(mode="after")
     def _check(self) -> LlmOrpoLoraConfig:
         if self.chat_template_source == "custom" and not self.custom_chat_template:
-            raise ValueError("'custom' secildiyse custom_chat_template zorunludur.")
+            raise ValueError("custom_chat_template is required when 'custom' is selected.")
         if self.sample_every_n_steps and not self.sample_prompts:
-            raise ValueError("Uretim ornekleme acikken sample_prompts bos olamaz.")
+            raise ValueError("sample_prompts cannot be empty while generation sampling is on.")
         # KTO's KL term is computed against the OTHER samples in the batch;
         # in a single-sample batch the KL becomes the same as the implicit reward
         # and the method loses its meaning. TRL rejected this at runtime:
@@ -146,10 +148,10 @@ class LlmOrpoLoraConfig(
 SPEC = register(
     TemplateSpec(
         key="llm-orpo-lora",
-        name="LLM Tercih Optimizasyonu (ORPO / DPO / KTO)",
+        name="LLM Preference Optimization (ORPO / DPO / KTO)",
         description=(
-            "SFT sonrasi hizalama. ORPO referans model gerektirmedigi icin "
-            "8 GB VRAM'de varsayilan yontemdir."
+            "Alignment after SFT. ORPO needs no reference model, so it is the "
+            "default method on 8 GB of VRAM."
         ),
         modality=Modality.TEXT,
         task_type=TaskType.LLM_PREFERENCE,
@@ -161,6 +163,6 @@ SPEC = register(
         accepted_formats=(DatasetFormat.PREFERENCE,),
         requires_tokenization_preview=True,
         supports_generation_samples=True,
-        tags=("llm", "hizalama", "orpo", "dpo"),
+        tags=("llm", "alignment", "orpo", "dpo"),
     )
 )

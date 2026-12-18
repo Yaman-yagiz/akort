@@ -50,10 +50,10 @@ function mount(initial: string) {
   return api
 }
 
-describe('BaseModelPicker: dogrulanmis filtresi', () => {
+describe('BaseModelPicker: verified filter', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('dogrulanmis model yoksa liste tumune duser; filtre acilinca neden ve kapatma dugmesi gorunur', async () => {
+  it('with no verified model the list falls back to all; when the filter is on the reason and a turn-off button appear', async () => {
     mount('bm-1')
     // Default: no verified model, the filter is off and the reason is shown.
     expect(

@@ -166,12 +166,12 @@ def validate_request(node: Any | None, index: int | None) -> GpuDevice | None:
         return match
     if not devices:
         message = (
-            "Bu makinenin GPU kartlari henuz bilinmiyor (GPU worker nabzi gelmedi); "
-            "kart secimini 'Otomatik' birakin."
+            "The GPU cards of this machine are not known yet (no GPU worker heartbeat "
+            "has arrived); leave the card choice on 'Automatic'."
         )
     else:
         names = ", ".join(d.label for d in devices)
-        message = f"GPU {index} bu makinede yok. Kartlar: {names}."
+        message = f"GPU {index} is not on this machine. Cards: {names}."
     raise ValidationError(
         message,
         code="gpu_device_unknown",

@@ -250,7 +250,7 @@ def run_scenario(
                 for job in live:
                     client.post(
                         f"/v1/training/jobs/{job['job_id']}/cancel",
-                        json={"reason": "paralel yuk testi zaman asimi"},
+                        json={"reason": "parallel load test timeout"},
                     )
             time.sleep(5)
         for entry, path, process in loaders:
@@ -311,7 +311,7 @@ def run_scenario(
                 and other["status"] not in TERMINAL
             ):
                 client.post(
-                    f"/v1/training/jobs/{other['id']}/cancel", json={"reason": "paralel yuk testi"}
+                    f"/v1/training/jobs/{other['id']}/cancel", json={"reason": "parallel load test"}
                 )
                 job["downscaled_retry_cancelled"] = other["id"]
     result["jobs"] = jobs
@@ -322,7 +322,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", type=Path, required=True)
     parser.add_argument("--bench", type=Path, required=True)
-    parser.add_argument("--only", help="virgulle ayrilmis senaryo adlari")
+    parser.add_argument("--only", help="comma-separated scenario names")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--timeout", type=int, default=3 * 3600)
     args = parser.parse_args()

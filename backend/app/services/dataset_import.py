@@ -73,22 +73,22 @@ PASSTHROUGH_FORMATS = frozenset({DatasetFormat.TABULAR})
 # validation pipeline, with an unclear cause.
 UNSUPPORTED_IMPORT_REASONS: dict[DatasetFormat, str] = {
     DatasetFormat.MESSAGES: (
-        "Ic ice sohbet yapisi ister; duz kolon eslemesiyle uretilemez. "
-        "Once 'instruction' olarak alip donusturun."
+        "It needs a nested chat structure; a flat column mapping cannot produce it. "
+        "Import it as 'instruction' first and convert it."
     ),
     DatasetFormat.SHAREGPT: (
-        "Ic ice sohbet yapisi ister; duz kolon eslemesiyle uretilemez. "
-        "Once 'instruction' olarak alip donusturun."
+        "It needs a nested chat structure; a flat column mapping cannot produce it. "
+        "Import it as 'instruction' first and convert it."
     ),
     DatasetFormat.TOKEN_CLASSIFICATION: (
-        "Token ve etiket dizileri hizali olmak zorunda; duz kolon eslemesi bu hizalamayi koruyamaz."
+        "Token and tag sequences must be aligned; a flat column mapping cannot keep that alignment."
     ),
-    DatasetFormat.ASR_MANIFEST: "Ses dosyalari gerekir; uzak import yalnizca metin satiri alir.",
+    DatasetFormat.ASR_MANIFEST: "It needs audio files; a remote import only takes text rows.",
     DatasetFormat.AUDIO_CLASSIFICATION: (
-        "Ses dosyalari gerekir; uzak import yalnizca metin satiri alir."
+        "It needs audio files; a remote import only takes text rows."
     ),
     DatasetFormat.IMAGE_CLASSIFICATION: (
-        "Goruntu dosyalari gerekir; uzak import yalnizca metin satiri alir."
+        "It needs image files; a remote import only takes text rows."
     ),
 }
 
@@ -98,7 +98,7 @@ def assert_importable(target: DatasetFormat) -> None:
     reason = UNSUPPORTED_IMPORT_REASONS.get(target)
     if reason is not None:
         raise ValidationError(
-            f"'{target}' formati uzak kaynaktan iceri aktarilamaz. {reason}",
+            f"The '{target}' format cannot be imported from a remote source. {reason}",
             code="format_not_importable",
             detail={"dataset_format": str(target)},
         )
@@ -106,7 +106,7 @@ def assert_importable(target: DatasetFormat) -> None:
         # If a new format was added and not listed here, stop instead of silently
         # producing empty rows.
         raise ValidationError(
-            f"'{target}' formati icin alan eslemesi tanimli degil.",
+            f"No field mapping is defined for the '{target}' format.",
             code="format_not_importable",
             detail={"dataset_format": str(target)},
         )
@@ -198,7 +198,7 @@ def validate_remote_ref(value: str) -> str:
     candidate = value.strip()
     if not REMOTE_REF_PATTERN.match(candidate):
         raise ValidationError(
-            "Gecersiz kaynak kimligi. Beklenen bicim: 'sahip/veri-seti-adi'.",
+            "Invalid source id. Expected format: 'owner/dataset-name'.",
             code="invalid_source_ref",
         )
     return candidate
@@ -242,15 +242,15 @@ def check_keep_columns(
     clashing = sorted(column for column in unique if column in schema or column.startswith("__"))
     if clashing:
         raise ValidationError(
-            f"Bu kolonlar korunamaz, sema alaniyla cakisiyor: {', '.join(clashing)}",
+            f"These columns cannot be kept, they clash with a schema field: {', '.join(clashing)}",
             code="keep_column_clashes",
             detail={"columns": clashing},
         )
     mapped = sorted(column for column in unique if column in used)
     if mapped:
         raise ValidationError(
-            f"Bu kolonlar zaten eslendi; ayrica korunmalari ayni metni iki kez yazardi: "
-            f"{', '.join(mapped)}",
+            f"These columns are already mapped; keeping them too would write the same text "
+            f"twice: {', '.join(mapped)}",
             code="keep_column_mapped",
             detail={"columns": mapped},
         )
@@ -294,7 +294,7 @@ def map_rows(
     missing = [field for field in required if not mapping.get(field)]
     if missing:
         raise ValidationError(
-            f"Su alanlar eslenmeden import baslatilamaz: {', '.join(missing)}",
+            f"The import cannot start before these fields are mapped: {', '.join(missing)}",
             code="mapping_incomplete",
         )
 
@@ -381,23 +381,23 @@ async def _hf_get(client: httpx.AsyncClient, path: str, token: str | None) -> di
         await _sleep(wait)
     if response is None:
         raise ConflictError(
-            f"Hugging Face'e ulasilamadi ({type(error).__name__}); baglantiyi kontrol edip "
-            "yeniden deneyin.",
+            f"Hugging Face could not be reached ({type(error).__name__}); check the "
+            "connection and try again.",
             code="hf_unreachable",
             detail={"error": type(error).__name__},
         )
     if response.status_code in HF_RETRY_STATUSES:
         raise ConflictError(
-            f"Hugging Face istekleri gecici olarak sinirladi (HTTP {response.status_code}); "
-            "birkac dakika sonra yeniden deneyin.",
+            f"Hugging Face is temporarily rate-limiting requests (HTTP {response.status_code}); "
+            "try again in a few minutes.",
             code="hf_rate_limited",
             detail={"status": response.status_code},
         )
     if response.status_code == 404:
         raise NotFoundError(
-            "Hugging Face veri seti bulunamadi veya onizleme (datasets-server) "
-            "bu veri seti icin acik degil. Kisitli (gated) bir depoysa Hugging Face'te "
-            "kosullari kabul edip yetkili bir token girin."
+            "The Hugging Face dataset was not found, or the preview (datasets-server) is "
+            "not available for this dataset. If it is a gated repository, accept the terms "
+            "on Hugging Face and enter a token with access."
         )
     if response.status_code in (401, 403):
         if not token or response.status_code == 401:
@@ -407,14 +407,14 @@ async def _hf_get(client: httpx.AsyncClient, path: str, token: str | None) -> di
             # told "dataset is restricted"; both possibilities are stated. 403 means the
             # token is valid but has no access.
             raise ConflictError(
-                "Hugging Face veri seti bulunamadi ya da kisitli. Once adi kontrol edin "
-                "(bicim: sahip/veri-seti); kisitli bir depoysa Ayarlar > Kimlik bilgileri "
-                "bolumunden erisim yetkisi olan bir Hugging Face token'i girin.",
+                "The Hugging Face dataset was not found or is gated. Check the name first "
+                "(format: owner/dataset); if it is a gated repository, enter a Hugging Face "
+                "token with access under Settings > Credentials.",
                 code="hf_not_found_or_gated",
             )
         raise ConflictError(
-            "Veri seti kisitli. Ayarlar > Kimlik bilgileri bolumunden erisim "
-            "yetkisi olan bir Hugging Face token'i girin.",
+            "The dataset is gated. Enter a Hugging Face token with access under "
+            "Settings > Credentials.",
             code="gated_dataset",
         )
     response.raise_for_status()
@@ -432,11 +432,11 @@ def choose_hf_split(
     in inspect and import: no config -> first config, no split -> `train` (else the first).
     """
     if not splits:
-        raise ConflictError("Veri setinde okunabilir bir split yok.", code="no_splits")
+        raise ConflictError("The dataset has no readable split.", code="no_splits")
     configs = list(dict.fromkeys(str(item["config"]) for item in splits))
     if config is not None and config not in configs:
         raise ValidationError(
-            f"'{config}' config'i bu veri setinde yok. Mevcut: {', '.join(configs[:20])}",
+            f"The '{config}' config is not in this dataset. Available: {', '.join(configs[:20])}",
             code="config_not_found",
             detail={"available_configs": configs[:50]},
         )
@@ -446,7 +446,8 @@ def choose_hf_split(
     if split is not None:
         if split not in names:
             raise ValidationError(
-                f"'{split}' split'i '{chosen_config}' config'inde yok. Mevcut: {', '.join(names)}",
+                f"The '{split}' split is not in the '{chosen_config}' config. Available: "
+                f"{', '.join(names)}",
                 code="split_not_found",
                 detail={"config": chosen_config, "available_splits": names},
             )
@@ -555,29 +556,29 @@ async def _kaggle_download(ref: str, token: str | None) -> bytes:
         # download path and rules. It does not work even if a token is entered -
         # saying so is better than sending the user off to find a token.
         raise ConflictError(
-            "Kaggle yarismalari (c/...) iceri aktarilamiyor; yalnizca Kaggle veri setleri "
-            "(sahip/veri-seti) desteklenir. Token girmek bunu degistirmez: yarisma "
-            "verisini Kaggle'dan indirip dosya olarak yukleyin.",
+            "Kaggle competitions (c/...) cannot be imported; only Kaggle datasets "
+            "(owner/dataset) are supported. Entering a token does not change this: download "
+            "the competition data from Kaggle and upload it as files.",
             code="kaggle_competition_unsupported",
         )
-    # Canli (Arch, 2026-12-15): ag yokken `ConnectError` yakalanmiyor ve
-    # kullanici "Beklenmeyen bir hata" (500) goruyordu; HF yolu ayni durumu
-    # `hf_unreachable` ile soyluyordu.
+    # Live (Arch, 2026-12-15): without a network `ConnectError` was not caught and
+    # the user saw "an unexpected error" (500); the HF path reported the same case
+    # with `hf_unreachable`.
     try:
         async with httpx.AsyncClient(follow_redirects=True, timeout=300) as client:
             response = await client.get(
                 f"{KAGGLE_API}/datasets/download/{ref}", headers=_kaggle_headers(token)
             )
-    except httpx.TransportError as exc:  # baglanti, DNS, zaman asimi
+    except httpx.TransportError as exc:  # connection, DNS, timeout
         raise ConflictError(
-            f"Kaggle'a ulasilamadi ({type(exc).__name__}); baglantiyi kontrol edip "
-            "yeniden deneyin.",
+            f"Kaggle could not be reached ({type(exc).__name__}); check the connection "
+            "and try again.",
             code="kaggle_unreachable",
             detail={"error": type(exc).__name__},
         ) from exc
     if response.status_code == 404:
         raise NotFoundError(
-            f"Kaggle'da '{ref}' bulunamadi. Kimligi kontrol edin (bicim: sahip/veri-seti).",
+            f"'{ref}' was not found on Kaggle. Check the id (format: owner/dataset).",
             code="kaggle_not_found",
         )
     if response.status_code in (401, 403):
@@ -586,21 +587,22 @@ async def _kaggle_download(ref: str, token: str | None) -> bytes:
             # do not exist and for private ones: both possibilities are stated; saying
             # only "enter a token" misled a user who made a typo.
             raise ConflictError(
-                f"Kaggle'da '{ref}' bulunamadi ya da ozel. Once kimligi kontrol edin "
-                "(bicim: sahip/veri-seti); ozel bir veri setiyse Ayarlar > Kimlik "
-                "bilgileri bolumunden bir Kaggle token'i girin.",
+                f"'{ref}' was not found on Kaggle or is private. Check the id first "
+                "(format: owner/dataset); if it is a private dataset, enter a Kaggle token "
+                "under Settings > Credentials.",
                 code="kaggle_not_found_or_private",
             )
         raise ConflictError(
-            f"Kaggle '{ref}' icin erisimi reddetti: tanimli token'in bu veri setine erisimi "
-            "yok ya da veri setinin kurallarini Kaggle'da kabul etmeniz gerekiyor.",
+            f"Kaggle denied access to '{ref}': the configured token has no access to this "
+            "dataset, or you need to accept the dataset's rules on Kaggle.",
             code="kaggle_forbidden",
         )
     if response.status_code >= 400:
-        # 429 ve 5xx: Kaggle tarafinda gecici bir sorun; 500 degil, nedeniyle soylenir.
+        # 429 and 5xx: a temporary problem on Kaggle's side; reported with its reason,
+        # not as a 500.
         raise ConflictError(
-            f"Kaggle istegi yanitlamadi (HTTP {response.status_code}); birkac dakika "
-            "sonra yeniden deneyin.",
+            f"Kaggle did not answer the request (HTTP {response.status_code}); try again "
+            "in a few minutes.",
             code="kaggle_unavailable",
             detail={"status": response.status_code},
         )
@@ -696,19 +698,21 @@ def _pick_csv(archive: zipfile.ZipFile, filename: str | None) -> str:
     names = [name for name in all_files if name.lower().endswith((".csv", ".tsv"))]
     if not names:
         raise ConflictError(
-            "Arsivde CSV dosyasi yok; su an yalnizca CSV/TSV iceren Kaggle "
-            "veri setleri iceri aktarilabiliyor.",
+            "The archive has no CSV file; currently only Kaggle datasets that contain "
+            "CSV/TSV can be imported.",
             code="no_csv_in_archive",
         )
     if filename:
         if filename in all_files and filename not in names:
             raise NotFoundError(
-                f"'{filename}' arsivde var ama CSV/TSV degil; yalnizca CSV/TSV dosyalari "
-                f"iceri aktarilabilir. Secenekler: {', '.join(names[:10])}",
+                f"'{filename}' is in the archive but is not CSV/TSV; only CSV/TSV files "
+                f"can be imported. Options: {', '.join(names[:10])}",
                 code="file_not_csv",
             )
         if filename not in names:
-            raise NotFoundError(f"Arsivde '{filename}' yok. Secenekler: {', '.join(names[:10])}")
+            raise NotFoundError(
+                f"'{filename}' is not in the archive. Options: {', '.join(names[:10])}"
+            )
         return filename
     return names[0]
 

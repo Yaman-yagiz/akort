@@ -1,7 +1,7 @@
-# API belgeleri (Swagger UI, ReDoc) icin baslik seti: security-headers ile ayni
-# basliklar, CSP de ayni derecede siki. 2026-10-17'den beri dosyalar API
-# imajinin icinde ve satir ici betik yok (app/api/docs_pages.py); tek fark
-# ReDoc'un arama icin blob: adresinden actigi web worker'dir (`worker-src`).
+# Header set for the API docs (Swagger UI, ReDoc): the same headers as
+# security-headers, and an equally strict CSP. Since 2026-10-17 the files are in
+# the API image and there are no inline scripts (app/api/docs_pages.py); the only
+# difference is the web worker ReDoc opens from a blob: URL for search (`worker-src`).
 add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "DENY" always;
 add_header Referrer-Policy "no-referrer" always;

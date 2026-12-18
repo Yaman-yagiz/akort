@@ -103,7 +103,7 @@ async def test_full_labeling_flow_produces_new_immutable_version(
         after_index = task["order_index"]
         annotated += 1
         if annotated > len(RAW_ROWS):
-            pytest.fail("Etiketleme dongusu bitmedi")
+            pytest.fail("Labeling loop did not finish")
 
     assert annotated == len(RAW_ROWS)
 

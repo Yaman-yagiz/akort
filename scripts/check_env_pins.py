@@ -42,10 +42,10 @@ def mismatches(*requirements: Path) -> list[str]:
         try:
             installed = metadata.version(name)
         except metadata.PackageNotFoundError:
-            problems.append(f"{name}: kurulu degil (beklenen {wanted})")
+            problems.append(f"{name}: not installed (expected {wanted})")
             continue
         if installed != wanted:
-            problems.append(f"{name}: {installed} kurulu, depo {wanted} sabitliyor")
+            problems.append(f"{name}: {installed} installed, the repository pins {wanted}")
     return problems
 
 

@@ -168,7 +168,9 @@ def test_the_report_command_is_one_quoted_shell_line() -> None:
         served_model_name="soc-v2",
     )
     lines = inference.serve_command(record).strip().splitlines()
-    assert lines[0] == "# Checkpoint: runs/r1/checkpoints/step-100 (yerel dizine indirin)"
+    assert (
+        lines[0] == "# Checkpoint: runs/r1/checkpoints/step-100 (download it to a local directory)"
+    )
     argv = shlex.split(lines[1])
     assert argv[:3] == ["vllm", "serve", "nvidia/Qwen3.6-35B-A3B-NVFP4"]
     assert argv[argv.index("--lora-modules") + 1] == "soc-v2=./checkpoint"
@@ -197,7 +199,7 @@ def _serve_flags() -> set[str]:
             call = node.value
             assert isinstance(call, ast.Call)
             return {elt.value for elt in call.args[0].elts}  # type: ignore[attr-defined]
-    raise AssertionError("VLLM_FLAGS bulunamadi")
+    raise AssertionError("VLLM_FLAGS not found")
 
 
 def test_platform_and_container_agree_on_the_vllm_flags() -> None:
@@ -226,7 +228,7 @@ def _serve_module() -> Any:
 def test_the_container_refuses_a_flag_outside_the_list(tmp_path: Path) -> None:
     serve = _serve_module()
     base = {"served_model_name": "m", "host": "0.0.0.0", "port": 8000}
-    with pytest.raises(RuntimeError, match="Izin verilmeyen"):
+    with pytest.raises(RuntimeError, match="flag not allowed"):
         serve.vllm_argv({**base, "vllm_args": ["--host", "1.2.3.4"]}, "model", None)
     argv = serve.vllm_argv({**base, "vllm_args": ["--max-model-len", "4096"]}, "org/model", None)
     assert argv[1:3] == ["-m", "vllm.entrypoints.openai.api_server"]
@@ -776,7 +778,7 @@ async def test_the_report_and_deletion(
     assert manifest["session"]["served_model_name"] == "qwen-test"
     # One-line vLLM equivalent that runs in a shell (also in a transformers session).
     command = archive.read("serve-command.txt").decode().strip().splitlines()
-    assert command[0].startswith("# Bu oturum transformers")
+    assert command[0].startswith("# This session was opened with the transformers")
     assert command[-1].startswith("vllm serve q --host 127.0.0.1 --port 8000")
     assert "--served-model-name qwen-test" in command[-1]
 
@@ -854,7 +856,7 @@ class _ProcessProvider(ComputeProvider):
             self.server = None
 
     async def tail_logs(self, handle: str, *, lines: int = 200) -> str:
-        return "[serve] Dinleniyor"
+        return "[serve] Listening"
 
     async def describe_node(self) -> Any:  # pragma: no cover
         raise NotImplementedError
@@ -982,7 +984,7 @@ async def test_an_engine_that_dies_while_loading_fails_the_session(
         record = await session.get(InferenceSession, session_id)
         assert record is not None
         assert record.status == "failed" and record.error_code == "exited"
-        assert "--- son cikti ---" in (record.error_message or "")
+        assert "--- last output ---" in (record.error_message or "")
     from app.services import failure_text
 
     found = failure_text.describe(failure_text.INFERENCE, record.error_message, record.error_code)
@@ -1215,7 +1217,7 @@ async def test_zero_context_is_not_silently_turned_into_five(
     await rag_runner._answer_queries(
         ("http://motor", "hukuk"), queries, {0: [(3, 0.9)]}, [{}], uuid.uuid4(), {}
     )
-    assert "[1] Kanun metni" in sent[0][1]["content"], "varsayilan hala 5 parca"
+    assert "[1] Kanun metni" in sent[0][1]["content"], "the default is still 5 chunks"
 
 
 def test_served_model_names_fold_turkish_letters() -> None:
@@ -1487,7 +1489,7 @@ async def test_an_unmet_weights_choice_is_refused(seeded: dict[str, Any]) -> Non
 def test_a_base_model_session_takes_no_weights_choice() -> None:
     from app.schemas.inference import SessionCreate
 
-    with pytest.raises(ValueError, match="Agirlik secimi"):
+    with pytest.raises(ValueError, match="Choosing weights"):
         SessionCreate(
             project_id=uuid.uuid4(), name="taban", base_model_id=uuid.uuid4(), weights="merged"
         )

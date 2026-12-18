@@ -45,7 +45,7 @@ def test_llm_defaults_are_portable_where_bitsandbytes_is_absent() -> None:
     assert "bitsandbytes" in defaults["message"]
 
 
-@pytest.mark.parametrize("node", [CUDA, None], ids=["cuda", "bilinmiyor"])
+@pytest.mark.parametrize("node", [CUDA, None], ids=["cuda", "unknown"])
 def test_defaults_are_untouched_on_cuda_or_unknown_node(node: Any) -> None:
     """If the node is unknown, settings are NOT CHANGED based on a guess."""
     spec = get_template("llm-sft-lora")
@@ -230,7 +230,7 @@ DEMO = Path(__file__).resolve().parents[2] / "scripts" / "demo_data"
 def test_every_demo_file_is_detected(filename: str, expected: str) -> None:
     path = DEMO / filename
     if not path.exists():
-        pytest.skip("demo verisi yok")
+        pytest.skip("no demo data")
     lines = path.read_text(encoding="utf-8").splitlines()[:50]
     result = detect("\n".join(lines))
 
@@ -238,7 +238,7 @@ def test_every_demo_file_is_detected(filename: str, expected: str) -> None:
     top = result["candidates"][0]
     # The same validation pipeline: what is valid in the preview is valid on upload.
     assert top["valid_rows"] == top["checked_rows"] == len(lines)
-    assert top["templates"], "formati kabul eden bir sablon gosterilmeli"
+    assert top["templates"], "a template that accepts the format must be shown"
     assert 0 < len(result["preview"]) <= 5
 
 

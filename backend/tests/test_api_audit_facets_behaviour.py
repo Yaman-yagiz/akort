@@ -58,12 +58,14 @@ def test_every_literal_audit_action_in_the_code_is_declared() -> None:
         for action, places in _literal_audit_actions().items()
         if action not in known_actions()
     }
-    assert not undeclared, f"AuditAction'da tanimsiz islem: {undeclared}"
+    assert not undeclared, f"actions not declared in AuditAction: {undeclared}"
 
 
 def test_the_rbac_actions_are_declared() -> None:
     assert set(known_actions()) >= RBAC_ACTIONS
-    assert len(known_actions()) == len(set(known_actions())), "ayni deger iki adla tanimli"
+    assert len(known_actions()) == len(set(known_actions())), (
+        "the same value is declared under two names"
+    )
 
 
 async def _facets(client: Any, headers: dict[str, str]) -> dict[str, Any]:

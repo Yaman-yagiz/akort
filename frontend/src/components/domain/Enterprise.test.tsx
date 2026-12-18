@@ -23,13 +23,13 @@ function signIn(user: User | null) {
   useAuthStore.setState({ user, isReady: true })
 }
 
-describe('API token paneli', () => {
+describe('API token panel', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     signIn(RESEARCHER)
   })
 
-  it('token olusturulunca YALNIZCA bir kez gosterir', async () => {
+  it('shows the token ONLY ONCE after creation', async () => {
     const tokens: unknown[] = []
     vi.stubGlobal(
       'fetch',
@@ -92,20 +92,20 @@ const REQUEST: ApprovalRequest = {
   created_at: '2026-09-24T00:00:00Z',
 }
 
-describe('iki kisi kurali', () => {
+describe('two-person rule', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     vi.stubGlobal('fetch', mockApi({}))
   })
 
-  it('istek sahibine onay dugmesi GOSTERILMEZ, yalnizca iptal', () => {
+  it('the requester is NOT shown the approve button, only cancel', () => {
     signIn(RESEARCHER)
     renderWithProviders(<PendingApproval item={REQUEST} />)
     expect(screen.queryByRole('button', { name: /^approve$/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /cancel request/i })).toBeInTheDocument()
   })
 
-  it('onaylayici rolu karar verir; ret gerekce ister', async () => {
+  it('the approver role decides; a rejection needs a reason', async () => {
     signIn({
       ...RESEARCHER,
       id: 'u-other',
@@ -128,7 +128,7 @@ describe('iki kisi kurali', () => {
     expect(confirm).toBeEnabled()
   })
 
-  it('onaylayici Hub yayinini onaylayamaz, reddedebilir (`export:publish` yok)', () => {
+  it('an approver cannot approve a Hub publish but can reject it (no `export:publish`)', () => {
     signIn({
       ...RESEARCHER,
       id: 'u-approver',
@@ -145,7 +145,7 @@ describe('iki kisi kurali', () => {
     expect(screen.getByText(/only someone with publish permission/i)).toBeInTheDocument()
   })
 
-  it('bakimci Hub yayinini onaylar', () => {
+  it('a maintainer approves a Hub publish', () => {
     signIn({
       ...RESEARCHER,
       id: 'u-maintainer',
@@ -160,7 +160,7 @@ describe('iki kisi kurali', () => {
     expect(screen.getByRole('button', { name: /^approve$/i })).toBeInTheDocument()
   })
 
-  it('katkici istek acar ama karar dugmesi gormez (`model:approve` yok)', () => {
+  it('a contributor opens a request but sees no decision buttons (no `model:approve`)', () => {
     signIn({
       ...RESEARCHER,
       id: 'u-contributor',
@@ -176,7 +176,7 @@ describe('iki kisi kurali', () => {
     expect(screen.queryByRole('button', { name: /^reject$/i })).not.toBeInTheDocument()
   })
 
-  it('izleyici rolune karar dugmesi gosterilmez', () => {
+  it('the viewer role is not shown decision buttons', () => {
     signIn({ ...RESEARCHER, id: 'u-viewer', roles: ['viewer'] } as User)
     renderWithProviders(<PendingApproval item={REQUEST} />)
     expect(screen.queryByRole('button', { name: /^approve$/i })).not.toBeInTheDocument()
@@ -184,14 +184,14 @@ describe('iki kisi kurali', () => {
   })
 })
 
-describe('kurumsal giris', () => {
+describe('enterprise sign-in', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     localStorage.clear()
     signIn(null)
   })
 
-  it('SSO kapaliyken dugme gorunmez', async () => {
+  it('the button is hidden while SSO is off', async () => {
     vi.stubGlobal(
       'fetch',
       mockApi({ '/v1/auth/oidc/config': { enabled: false, provider_name: 'Kurum' } }),
@@ -201,7 +201,7 @@ describe('kurumsal giris', () => {
     expect(screen.queryByRole('button', { name: /with kurum/i })).not.toBeInTheDocument()
   })
 
-  it('SSO aciksa saglayici adiyla dugme gorunur', async () => {
+  it('when SSO is on the button shows the provider name', async () => {
     vi.stubGlobal(
       'fetch',
       mockApi({ '/v1/auth/oidc/config': { enabled: true, provider_name: 'Kurum' } }),
@@ -210,7 +210,18 @@ describe('kurumsal giris', () => {
     expect(await screen.findByRole('button', { name: /sign in with kurum/i })).toBeInTheDocument()
   })
 
-  it('devir kodu BIR kez token ile degistirilir', async () => {
+  it('an SSO provider without a configured name gets the localized default name', async () => {
+    vi.stubGlobal(
+      'fetch',
+      mockApi({ '/v1/auth/oidc/config': { enabled: true, provider_name: '' } }),
+    )
+    renderWithProviders(<LoginPage />, { route: '/login' })
+    expect(
+      await screen.findByRole('button', { name: /sign in with corporate sso/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('the handoff code is exchanged for a token ONCE', async () => {
     const exchanged: unknown[] = []
     vi.stubGlobal(
       'fetch',
@@ -233,7 +244,7 @@ describe('kurumsal giris', () => {
     expect(localStorage.getItem('akort.access_token')).toBe('erisim')
   })
 
-  it('SSO hatasi kullaniciya kendi diliyle anlatilir', async () => {
+  it('an SSO error is explained to the user in their own language', async () => {
     vi.stubGlobal(
       'fetch',
       mockApi({ '/v1/auth/oidc/config': { enabled: true, provider_name: 'Kurum' } }),

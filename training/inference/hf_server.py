@@ -95,7 +95,7 @@ class Engine:
         if adapter_dir is not None and (adapter_dir / "tokenizer_config.json").exists():
             tokenizer_ref = str(adapter_dir)
         started = time.monotonic()
-        log(f"Model yukleniyor: {model_ref} ({self.device}, {dtype})")
+        log(f"Loading the model: {model_ref} ({self.device}, {dtype})")
         self.tokenizer = AutoTokenizer.from_pretrained(
             tokenizer_ref, token=token, trust_remote_code=trust
         )
@@ -109,21 +109,21 @@ class Engine:
 
             # Merged weights: no per-request adapter cost.
             model = PeftModel.from_pretrained(model, str(adapter_dir)).merge_and_unload()
-            log(f"LoRA adapter birlestirildi: {adapter_dir}")
+            log(f"Merged the LoRA adapter: {adapter_dir}")
         self.model = model.to(self.device)
         self.model.eval()
         self.lock = threading.Lock()
-        log(f"Model hazir ({time.monotonic() - started:.1f} sn).")
+        log(f"Model ready ({time.monotonic() - started:.1f} s).")
 
     # --- Request -------------------------------------------------------------
 
     def encode_chat(self, messages: Any) -> torch.Tensor:
         if not isinstance(messages, list) or not messages:
-            raise RequestError("messages bos olmayan bir liste olmali.")
+            raise RequestError("messages must be a non-empty list.")
         cleaned = []
         for message in messages:
             if not isinstance(message, dict) or "role" not in message:
-                raise RequestError("Her mesajin bir 'role' alani olmali.")
+                raise RequestError("Every message must have a 'role' field.")
             content = message.get("content")
             if isinstance(content, list):
                 # Multi-part content: text parts only (images are not supported).
@@ -143,11 +143,11 @@ class Engine:
     def _options(self, body: dict[str, Any], prompt_tokens: int) -> dict[str, Any]:
         max_tokens = body.get("max_tokens", body.get("max_completion_tokens", 256))
         if not isinstance(max_tokens, int) or max_tokens < 1:
-            raise RequestError("max_tokens pozitif bir tam sayi olmali.")
+            raise RequestError("max_tokens must be a positive integer.")
         if prompt_tokens + max_tokens > self.max_model_len:
             raise RequestError(
-                f"Istem ({prompt_tokens}) + max_tokens ({max_tokens}) en uzun boyu "
-                f"({self.max_model_len}) asiyor."
+                f"Prompt ({prompt_tokens}) + max_tokens ({max_tokens}) exceeds the maximum "
+                f"length ({self.max_model_len})."
             )
         temperature = float(body.get("temperature", 1.0) or 0.0)
         options: dict[str, Any] = {
@@ -245,5 +245,5 @@ def serve(
     server = ThreadingHTTPServer((host, port), make_handler(engine))
     server.daemon_threads = True
     # The health endpoint listens only after the model has loaded: "ready" is really ready.
-    log(f"Dinleniyor: http://{host}:{port} (model: {engine.name}, cihaz: {engine.device})")
+    log(f"Listening: http://{host}:{port} (model: {engine.name}, device: {engine.device})")
     server.serve_forever()

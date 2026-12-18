@@ -47,7 +47,7 @@ router = APIRouter(tags=["evaluations"])
     "/evaluation-suites",
     response_model=SuiteOut,
     status_code=201,
-    summary="Degerlendirme seti olustur",
+    summary="Create an evaluation set",
     dependencies=[Allow("evaluation:run")],
 )
 async def create_suite(payload: SuiteCreate, session: DbSession, user: CurrentUser) -> SuiteOut:
@@ -75,7 +75,7 @@ async def create_suite(payload: SuiteCreate, session: DbSession, user: CurrentUs
 @router.get(
     "/evaluation-suites",
     response_model=list[SuiteOut],
-    summary="Setleri listele",
+    summary="List sets",
     dependencies=[Allow("project:read")],
 )
 async def list_suites(
@@ -109,7 +109,7 @@ async def list_suites(
 @router.post(
     "/evaluation-suites/{suite_id}/delete",
     response_model=SuiteDeleteResult,
-    summary="Degerlendirme setini sil (kosulari ve sonuclariyla)",
+    summary="Delete an evaluation set (with its runs and results)",
     dependencies=[Allow("evaluation:delete", archived_ok=True)],
 )
 async def delete_suite(
@@ -125,7 +125,7 @@ async def delete_suite(
     await get_project_for_user(session, suite.project_id, admin)
     if payload.confirm_name != suite.name:
         raise ValidationError(
-            "Onay icin setin adini birebir yazmalisiniz.",
+            "To confirm, you must type the set name exactly.",
             code="confirmation_mismatch",
             detail={"expected": suite.name},
         )
@@ -148,13 +148,13 @@ async def delete_suite(
         user_agent=request.headers.get("user-agent"),
         detail={**snapshot, **result, "reason": payload.reason},
     )
-    return SuiteDeleteResult(message="Degerlendirme seti silindi.", **result)
+    return SuiteDeleteResult(message="Evaluation set deleted.", **result)
 
 
 @router.post(
     "/evaluation-suites/{suite_id}/gold",
     response_model=SuiteOut,
-    summary="Gold set olarak isaretle / kaldir",
+    summary="Mark / unmark as gold set",
     dependencies=[Allow("evaluation:run")],
 )
 async def set_gold(
@@ -173,7 +173,7 @@ async def set_gold(
     "/evaluation-runs",
     response_model=EvaluationRunOut,
     status_code=201,
-    summary="Degerlendirme baslat",
+    summary="Start an evaluation",
     dependencies=[Allow("evaluation:run")],
 )
 async def create_run(
@@ -189,9 +189,9 @@ async def create_run(
     # incomparable. So it is not used and is REJECTED.
     if payload.config:
         raise ValidationError(
-            "Kosu basina yapilandirma desteklenmiyor; gonderilen alanlar kullanilmazdi "
-            f"({', '.join(sorted(payload.config))}). Olcum ayarlarini degerlendirme "
-            "setinin metric_config alaninda yapin (yeni bir set olusturun).",
+            "Per-run configuration is not supported; the submitted fields would be ignored "
+            f"({', '.join(sorted(payload.config))}). Set the measurement options in "
+            "the evaluation set's metric_config field (create a new set).",
             code="run_config_not_supported",
             detail={"fields": sorted(payload.config)},
         )
@@ -199,7 +199,7 @@ async def create_run(
         payload.model_version_id is not None or payload.checkpoint_id is not None
     ):
         raise ValidationError(
-            "Oturum hedefiyle birlikte model versiyonu ya da checkpoint verilemez.",
+            "A model version or checkpoint cannot be given together with a session target.",
             code="target_ambiguous",
         )
     suite = await service.get_suite(session, payload.suite_id)
@@ -269,7 +269,7 @@ async def _assert_target_in_project(
             project_id=project_id,
             ref_project_id=await model_version_project_id(session, payload.model_version_id),
             code="target_project_mismatch",
-            message="Model versiyonu ile degerlendirme seti ayni projede olmali.",
+            message="The model version and the evaluation set must be in the same project.",
         )
     if payload.checkpoint_id is not None:
         await assert_same_project(
@@ -278,7 +278,7 @@ async def _assert_target_in_project(
             project_id=project_id,
             ref_project_id=await checkpoint_project_id(session, payload.checkpoint_id),
             code="target_project_mismatch",
-            message="Checkpoint ile degerlendirme seti ayni projede olmali.",
+            message="The checkpoint and the evaluation set must be in the same project.",
         )
 
 
@@ -316,7 +316,7 @@ async def _version_names(session: DbSession, version_ids: set[uuid.UUID]) -> dic
 @router.get(
     "/evaluation-runs",
     response_model=Page[EvaluationRunOut],
-    summary="Degerlendirme listesi",
+    summary="List evaluations",
     dependencies=[Allow("project:read")],
 )
 async def list_runs(
@@ -369,7 +369,7 @@ async def list_runs(
 @router.post(
     "/evaluation-runs/{eval_run_id}/cancel",
     response_model=MessageResponse,
-    summary="Degerlendirmeyi iptal et",
+    summary="Cancel an evaluation",
     dependencies=[Allow("evaluation:run", archived_ok=True)],
 )
 async def cancel_run(
@@ -393,9 +393,10 @@ async def cancel_run(
     )
     return MessageResponse(
         message=(
-            "Iptal istegi alindi; calisan konteyner durduruluyor ve yarim tahminler silinecek."
+            "Cancel request received; the running container is being stopped and "
+            "partial predictions will be deleted."
             if running
-            else "Kuyruktaki degerlendirme iptal edildi."
+            else "The queued evaluation was cancelled."
         )
     )
 
@@ -403,7 +404,7 @@ async def cancel_run(
 @router.get(
     "/evaluation-runs/{eval_run_id}",
     response_model=EvaluationRunDetail,
-    summary="Degerlendirme raporu",
+    summary="Evaluation report",
     dependencies=[Allow("project:read")],
 )
 async def get_run(
@@ -426,14 +427,14 @@ async def get_run(
 @router.get(
     "/evaluation-suites/{suite_id}/trend",
     response_model=SuiteTrend,
-    summary="Suite'in versiyonlar boyunca trendi",
+    summary="Trend of the set across versions",
     dependencies=[Allow("project:read")],
 )
 async def suite_trend(
     suite_id: uuid.UUID,
     session: DbSession,
     user: CurrentUser,
-    metric: str | None = Query(default=None, description="Bos birakilirsa birincil metrik"),
+    metric: str | None = Query(default=None, description="The primary metric when left empty"),
     limit: int = Query(default=50, ge=2, le=200),
 ) -> SuiteTrend:
     """A single result is not a curve.
@@ -450,14 +451,14 @@ async def suite_trend(
 @router.get(
     "/evaluation-runs/{eval_run_id}/diff",
     response_model=PredictionDiff,
-    summary="Iki degerlendirmenin ornek bazinda farki",
+    summary="Per-example difference between two evaluations",
     dependencies=[Allow("project:read")],
 )
 async def prediction_diff(
     eval_run_id: uuid.UUID,
     session: DbSession,
     user: CurrentUser,
-    against: uuid.UUID = Query(description="Taban alinacak degerlendirme"),
+    against: uuid.UUID = Query(description="The evaluation to use as the baseline"),
     top_n: int = Query(default=50, ge=1, le=200),
 ) -> PredictionDiff:
     """Which SAMPLES got worse.

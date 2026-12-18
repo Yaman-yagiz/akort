@@ -55,7 +55,7 @@ async def test_an_exhausted_gpu_quota_refuses_new_jobs_and_says_why(
         body = response.json()
         assert body["code"] == "quota_exceeded"
         assert body["detail"]["exceeded"] == ["gpu_hours_month"]
-        assert "GPU-saat" in body["message"]
+        assert "GPU hours" in body["message"]
 
         report = (
             await client.get(f"/api/v1/projects/{project_id}/quota", headers=researcher_headers)
@@ -106,7 +106,7 @@ async def test_the_audit_export_streams_every_matching_record_and_is_itself_audi
     )
     assert response.status_code == 200
     rows = [json.loads(line) for line in response.text.splitlines() if line]
-    assert rows, "giris kayitlari disa aktarilmadi"
+    assert rows, "sign-in records were not exported"
     assert {row["action"] for row in rows} == {"auth.login"}
     # Oldest to newest: a tool reading the archive must be able to assume the order.
     stamps = [row["ts"] for row in rows]

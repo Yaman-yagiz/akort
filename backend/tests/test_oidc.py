@@ -61,7 +61,7 @@ def idp(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         }
 
     async def exchange(code: str, verifier: str) -> dict[str, Any]:
-        assert verifier, "PKCE dogrulayicisi gonderilmedi"
+        assert verifier, "PKCE verifier not sent"
         return {"id_token": _id_token(state["claims"], key=state["key"])}
 
     monkeypatch.setattr(oidc, "discovery", discovery)

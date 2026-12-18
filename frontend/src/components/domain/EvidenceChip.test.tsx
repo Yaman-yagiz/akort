@@ -21,7 +21,7 @@ const COMPLETE: EvidenceLine = {
 }
 
 describe('EvidenceChip', () => {
-  it('sayinin kac ornekte ve hangi aralikla olculdugunu gosterir', () => {
+  it('shows on how many samples and with which interval the number was measured', () => {
     render(<EvidenceChip line={COMPLETE} />)
     const chip = screen.getByTestId('evidence-accuracy')
     expect(chip).toHaveTextContent('n=51')
@@ -32,7 +32,7 @@ describe('EvidenceChip', () => {
     expect(chip).toHaveTextContent('0.945')
   })
 
-  it('paydayi ve split hash bilgisini baslik metninde tasir', () => {
+  it('carries the denominator and split hash in the title text', () => {
     // The details are in the title so it stays accessible without adding density.
     render(<EvidenceChip line={COMPLETE} />)
     const title = screen.getByTestId('evidence-accuracy').getAttribute('title') ?? ''
@@ -45,7 +45,7 @@ describe('EvidenceChip', () => {
     expect(title).toContain('abcdef012345')
   })
 
-  it('kanit eksikse SESSIZ KALMAZ, eksigi adlandirir', () => {
+  it('if evidence is missing it does NOT STAY SILENT; it names what is missing', () => {
     // Hiding the gap is the same as presenting an unmeasured number as
     // if it were measured.
     const incomplete: EvidenceLine = {
@@ -61,7 +61,7 @@ describe('EvidenceChip', () => {
     expect(screen.queryByTestId('evidence-accuracy')).not.toBeInTheDocument()
   })
 
-  it('eksik alanlarin adlarini baslikta listeler', () => {
+  it('lists the names of the missing fields in the title', () => {
     const incomplete: EvidenceLine = {
       ...COMPLETE,
       complete: false,
@@ -75,7 +75,7 @@ describe('EvidenceChip', () => {
 })
 
 describe('EvidenceContextBar', () => {
-  it('karsilastirmadan once bakilmasi gereken satiri gosterir', () => {
+  it('shows the line to check before comparing', () => {
     render(
       <EvidenceContextBar
         context={{
@@ -90,7 +90,7 @@ describe('EvidenceContextBar', () => {
     expect(screen.getByText('abcdef012345')).toBeInTheDocument()
   })
 
-  it('olculen bolumu ve ornek sayisini yazar; ornek siniri varsa soyler', () => {
+  it('writes the measured split and sample count; mentions the sample limit if there is one', () => {
     // Next to "Satir: 500" the cards said n=75, which read like a contradiction.
     const { rerender } = render(
       <EvidenceContextBar
@@ -126,7 +126,7 @@ describe('EvidenceContextBar', () => {
     )
   })
 
-  it('kaniti eksik metrik sayisini gorunur kilar', () => {
+  it('makes the number of metrics with incomplete evidence visible', () => {
     render(
       <EvidenceContextBar
         context={{ suite_version: 'sv1-x', split_hash: null, row_count: null }}
@@ -136,7 +136,7 @@ describe('EvidenceContextBar', () => {
     expect(screen.getByText(i18n.t('evidence.incompleteCount', { count: 2 }))).toBeInTheDocument()
   })
 
-  it('bos bir kanit baglaminda uydurma deger uretmez', () => {
+  it('does not invent values in an empty evidence context', () => {
     const { container } = render(
       <EvidenceContextBar
         context={{ suite_version: null, split_hash: null, row_count: null }}

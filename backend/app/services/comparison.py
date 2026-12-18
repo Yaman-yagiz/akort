@@ -99,8 +99,8 @@ def compare_metric(
     if not (same_suite and same_split):
         result["verdict"] = NOT_COMPARABLE
         result["reason"] = (
-            "Farkli set surumu" if not same_suite else "Farkli bolunme"
-        ) + ": iki sayi ayni sey uzerinde olculmedi."
+            "Different suite version" if not same_suite else "Different split"
+        ) + ": the two numbers were not measured on the same thing."
         return result
 
     overlap = intervals_overlap(left.get("ci"), right.get("ci"))

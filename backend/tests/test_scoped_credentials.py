@@ -68,7 +68,9 @@ def _assert_invariants(policy: dict[str, Any]) -> None:
                 assert "/" not in body and "*" not in body
             else:
                 bucket, _, prefix = body.partition("/")
-                assert bucket != settings.s3_bucket_datasets, "konteyner datasets'e erismez"
+                assert bucket != settings.s3_bucket_datasets, (
+                    "the container does not reach datasets"
+                )
                 assert prefix.endswith("/*") and len(prefix) > 2, resource
                 assert "*" not in prefix[:-1], resource
     assert len(json.dumps(policy, separators=(",", ":"))) <= sc.MAX_POLICY_CHARS
@@ -279,13 +281,13 @@ def test_a_checkpoint_outside_its_own_run_is_refused() -> None:
     scope = sc.evaluation_scope(
         uuid.uuid4(), checkpoint=sc.CheckpointRef(f"runs/{other}/checkpoints/step-1", run)
     )
-    with pytest.raises(sc.ScopedCredentialsError, match="kokun disinda"):
+    with pytest.raises(sc.ScopedCredentialsError, match="outside the expected root"):
         sc.build_policy(scope)
 
 
 def test_an_empty_policy_is_never_sent() -> None:
     """Temporary credentials without a policy inherit ALL rights of the parent (root)."""
-    with pytest.raises(sc.ScopedCredentialsError, match="bos"):
+    with pytest.raises(sc.ScopedCredentialsError, match="empty"):
         sc.build_policy(sc.S3Scope("training", "x", ()))
 
 
@@ -383,8 +385,8 @@ async def test_sts_failure_is_a_clear_error_without_secrets(
     with pytest.raises(sc.ScopedCredentialsError) as caught:
         await sc.issue(sc.rag_scope(uuid.uuid4()))
     message = str(caught.value)
-    assert "kisitli S3 kimligi alinamadi" in message
-    assert "root kimligiyle BASLATILMADI" in message
+    assert "Could not obtain restricted S3 credentials" in message
+    assert "NOT STARTED with the MinIO root credentials" in message
     assert "S3_CREDENTIAL_MODE=root" in message
     assert settings.minio_root_password.get_secret_value() not in message
 
@@ -475,32 +477,32 @@ async def test_minio_enforces_the_training_scope() -> None:
         )
         # Another run, the whole bucket, another bucket, delete, bucket management: DENIED.
         denied = {
-            "baska kosuya yazma": lambda: job.put_object(
+            "writing to another run": lambda: job.put_object(
                 Bucket=artifacts, Key=f"runs/{stranger}/x", Body=b"1"
             ),
-            "baska kosuyu okuma": lambda: job.get_object(
+            "reading another run": lambda: job.get_object(
                 Bucket=artifacts, Key=f"runs/{stranger}/checkpoints/step-1/adapter.bin"
             ),
-            "kovayi listeleme": lambda: job.list_objects_v2(Bucket=artifacts),
-            "runs/ listeleme": lambda: job.list_objects_v2(Bucket=artifacts, Prefix="runs/"),
-            "eksik / ile listeleme": lambda: job.list_objects_v2(
+            "listing the bucket": lambda: job.list_objects_v2(Bucket=artifacts),
+            "listing runs/": lambda: job.list_objects_v2(Bucket=artifacts, Prefix="runs/"),
+            "listing without the trailing /": lambda: job.list_objects_v2(
                 Bucket=artifacts, Prefix=f"runs/{old}/checkpoints/step-1"
             ),
-            "veri seti okuma": lambda: job.get_object(
+            "reading a dataset": lambda: job.get_object(
                 Bucket=datasets, Key=f"projects/{stranger}/rows.jsonl"
             ),
-            "kendi nesnesini silme": lambda: job.delete_object(Bucket=artifacts, Key=own),
-            "baska ses onbellegi": lambda: job.put_object(
+            "deleting its own object": lambda: job.delete_object(Bucket=artifacts, Key=own),
+            "another audio cache": lambda: job.put_object(
                 Bucket=cache, Key="audio-features/baska/a.npy", Body=b"1"
             ),
-            "exports kovasi": lambda: job.put_object(
+            "exports bucket": lambda: job.put_object(
                 Bucket=settings.s3_bucket_exports, Key="x", Body=b"1"
             ),
-            "kova silme": lambda: job.delete_bucket(Bucket=cache),
-            "kovalari listeleme": lambda: job.list_buckets(),
+            "deleting a bucket": lambda: job.delete_bucket(Bucket=cache),
+            "listing the buckets": lambda: job.list_buckets(),
         }
         allowed = [name for name, call in denied.items() if _allowed(call)]
-        assert allowed == [], f"kisitli kimlik izinli olmamali: {allowed}"
+        assert allowed == [], f"the restricted credentials must not be allowed: {allowed}"
     finally:
         for bucket, key in {*seeded, (artifacts, own), (cache, feature)}:
             root.delete_object(Bucket=bucket, Key=key)
@@ -688,7 +690,7 @@ async def test_the_runner_gives_the_container_scoped_credentials_and_stores_none
 
     (spec,) = provider.specs
     credentials = spec.s3_credentials
-    assert credentials is not None, "gercek saglayiciya gecici kimlik verilmeli"
+    assert credentials is not None, "the real provider must get temporary credentials"
     assert credentials.access_key_id != settings.minio_root_user
     secrets = [credentials.access_key_id, credentials.secret_access_key, credentials.session_token]
 
@@ -727,16 +729,16 @@ async def test_the_runner_gives_the_container_scoped_credentials_and_stores_none
         repro = run.repro_json
     haystacks = {
         "config.json": provider.config_texts[0],
-        "API is detayi": detail.text,
-        "olaylar": json.dumps(events, default=str),
-        "loglar": "\n".join(logs),
+        "API job detail": detail.text,
+        "events": json.dumps(events, default=str),
+        "logs": "\n".join(logs),
         "repro": json.dumps(repro, default=str),
-        "worker loglari": json.dumps(recorder.records, default=str),
+        "worker logs": json.dumps(recorder.records, default=str),
         "spec repr": repr(spec),
     }
     for place, text in haystacks.items():
         for secret in secrets:
-            assert secret not in text, f"gecici kimlik {place} icinde"
+            assert secret not in text, f"temporary credentials in {place}"
     assert any(r["event"] == "scoped_credentials.issued" for r in recorder.records)
 
 
@@ -771,13 +773,13 @@ async def test_sts_failure_fails_the_job_as_infrastructure_and_launches_nothing(
     outcome = await runner.run_training_job({}, job["id"])
 
     assert outcome == {"status": "failed", "stage": "credentials"}
-    assert provider.specs == [], "kimlik yokken konteyner baslatilmamali"
+    assert provider.specs == [], "the container must not start without credentials"
     detail = (
         await client.get(f"/api/v1/training/jobs/{job['id']}", headers=researcher_headers)
     ).json()
     assert detail["status"] == "failed"
     assert detail["error_code"] == "infrastructure"
-    assert "kisitli S3 kimligi alinamadi" in detail["error_message"]
+    assert "Could not obtain restricted S3 credentials" in detail["error_message"]
 
 
 async def test_root_mode_and_mock_issue_no_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -785,7 +787,7 @@ async def test_root_mode_and_mock_issue_no_credentials(monkeypatch: pytest.Monke
     from app.workers import runner
 
     async def must_not_run(*_: Any, **__: Any) -> Any:  # pragma: no cover
-        raise AssertionError("STS cagrilmamali")
+        raise AssertionError("STS must not be called")
 
     monkeypatch.setattr(sc, "_assume_role", must_not_run)
     monkeypatch.setattr(runner, "_s3_scope", must_not_run)
@@ -864,7 +866,7 @@ async def test_an_export_without_credentials_fails_as_infrastructure(
         ).scalar_one()
         assert job.status == "failed"
         assert job.error_code == "infrastructure"
-        assert "kisitli S3 kimligi alinamadi" in (job.error_message or "")
+        assert "Could not obtain restricted S3 credentials" in (job.error_message or "")
 
 
 async def test_a_rag_container_without_credentials_is_not_started(
@@ -889,10 +891,10 @@ async def test_a_rag_container_without_credentials_is_not_started(
             rows=[{"ordinal": 0, "text": "x"}],
             input_name="chunks.jsonl",
             output_name="embeddings.jsonl",
-            purpose="Indeksleme",
+            purpose="Indexing",
         )
     assert provider.specs == []
-    assert list(tmp_path.iterdir()) == [], "calisma alani bile acilmamali"
+    assert list(tmp_path.iterdir()) == [], "not even the workspace must be created"
 
 
 async def test_a_real_provider_refuses_a_spec_without_credentials(
@@ -956,7 +958,7 @@ def test_an_inference_session_reads_its_merged_export_only() -> None:
     assert _resources(policy, "s3:PutObject") == [
         f"arn:aws:s3:::artifacts/inference/{session_id}/*"
     ]
-    with pytest.raises(sc.ScopedCredentialsError, match="beklenen kokun disinda"):
+    with pytest.raises(sc.ScopedCredentialsError, match="outside the expected root"):
         sc.build_policy(
             sc.inference_scope(session_id, checkpoint=None, merged_prefix="runs/x/checkpoints/1")
         )

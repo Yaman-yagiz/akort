@@ -143,9 +143,9 @@ async def test_run_metrics_are_downsampled_keeping_extremes_and_the_last_point(
     assert loss["downsampled"] is True
     assert len(loss["points"]) <= 100
     kept = {(p["step"], p["value"]) for p in loss["points"]}
-    assert (1_235, 99.0) in kept and (3_211, -99.0) in kept, "tepe ve dip korunmali"
+    assert (1_235, 99.0) in kept and (3_211, -99.0) in kept, "peaks and troughs must be kept"
     assert loss["points"][0]["step"] == 1
-    assert loss["points"][-1]["step"] == 5_000, "son nokta her zaman dahil"
+    assert loss["points"][-1]["step"] == 5_000, "the last point is always included"
     steps = [p["step"] for p in loss["points"]]
     assert steps == sorted(steps)
 
@@ -229,8 +229,8 @@ async def test_metric_rows_per_run_are_capped_without_losing_shape(seeded: dict[
         ).scalar_one()
     assert total <= 1_000
     loss = [(step, value) for key, step, value in rows if key == "train/loss"]
-    assert loss[0][0] == 1 and loss[-1][0] == 3_000, "ilk ve son nokta korunmali"
-    assert (778, 42.0) in loss, "tepe noktasi korunmali"
+    assert loss[0][0] == 1 and loss[-1][0] == 3_000, "the first and last points must be kept"
+    assert (778, 42.0) in loss, "the peak must be kept"
     assert [v for key, _s, v in rows if key == "eval/loss"] == [0.9, 0.8, 0.7]
 
     async with session_scope() as session:
@@ -271,7 +271,7 @@ async def test_metric_ingest_applies_the_cap(
                 .where(TrainingMetric.run_id == run_id)
             )
         ).scalar_one()
-    assert total <= 200 + 50, f"kosu basina satir siniri uygulanmadi: {total}"
+    assert total <= 200 + 50, f"per-run row limit not applied: {total}"
 
 
 # --- Timeline (BUG-perf-26) ---------------------------------------------------
@@ -311,8 +311,8 @@ async def test_metric_events_are_not_duplicated_into_the_timeline(
                 )
             ).scalars()
         )
-    assert metrics == ["loss"], "metrik training_metrics'e yazilmaya devam etmeli"
-    assert "metric" not in types, "metrik zaman cizelgesine ikinci kez yazilmamali"
+    assert metrics == ["loss"], "the metric must still be written to training_metrics"
+    assert "metric" not in types, "the metric must not be written to the timeline a second time"
     assert "stage" in types
 
 
@@ -370,7 +370,7 @@ async def test_telemetry_window_returns_the_newest_samples_in_time_order(
         1100,
         1050,
         1005,
-    ], "limit en YENI ornekleri birakmali ve sonuc zamana gore artan olmali"
+    ], "limit must keep the NEWEST samples and the result must be in ascending time order"
 
 
 async def test_telemetry_after_ts_returns_only_newer_samples(
@@ -412,7 +412,7 @@ async def test_telemetry_rejects_an_invalid_run_id(
     response = await client.get(
         "/api/v1/infrastructure/telemetry", params={"run_id": "gecersiz"}, headers=viewer_headers
     )
-    assert response.status_code == 422, "eskiden 500 (yakalanmamis ValueError)"
+    assert response.status_code == 422, "used to be 500 (uncaught ValueError)"
 
 
 # --- Infrastructure overview and heartbeat (BUG-perf-1) --------------------------
@@ -429,7 +429,7 @@ async def test_overview_reports_the_latest_sample_per_node(
     nodes = {node["id"]: node for node in body["nodes"]}
     assert nodes[str(busy)]["telemetry"]["vram_used_mb"] == 1030
     assert nodes[str(idle)]["telemetry"] is None
-    assert body["host"]["measured_at"], "olcumun zamani yanitta olmali (onbellek)"
+    assert body["host"]["measured_at"], "the measurement time must be in the response (cache)"
     assert body["disk"]["measurements"]
 
 
@@ -543,7 +543,7 @@ async def test_polled_endpoints_share_one_host_measurement(
     ):
         response = await client.get(path, headers=researcher_headers)
         assert response.status_code == 200, (path, response.text)
-    assert calls["n"] == 1, f"host olcumu {calls['n']} kez yapildi"
+    assert calls["n"] == 1, f"host measured {calls['n']} times"
     host_metrics.reset_host_metrics_cache()
 
 

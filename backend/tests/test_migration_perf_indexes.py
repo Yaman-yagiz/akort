@@ -44,7 +44,7 @@ def test_revision_sits_on_the_single_head_chain() -> None:
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_config())
-    assert len(script.get_heads()) == 1, "birden fazla head: zincir kopuk"
+    assert len(script.get_heads()) == 1, "more than one head: the chain is broken"
     assert REVISION in {revision.revision for revision in script.walk_revisions()}
     assert script.get_revision(REVISION).down_revision is not None
 
@@ -115,7 +115,7 @@ async def _run(direction: str) -> None:
 @requires_docker
 async def test_downgrade_and_upgrade_against_the_database(seeded: object) -> None:
     before = await _index_names()
-    assert before >= INDEXES, "test veritabani head'e yukseltilmis olmali"
+    assert before >= INDEXES, "the test database must be upgraded to head"
     assert REPLACED not in before
 
     try:

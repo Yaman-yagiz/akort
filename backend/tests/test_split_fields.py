@@ -39,7 +39,7 @@ def test_a_missing_split_field_is_refused(option: str) -> None:
     """A typo changes the MEANING of the split; it must not stay silent."""
     with pytest.raises(ValueError) as error:
         assign_splits(ROWS, _config(**{option: "yok_boyle_alan"}))
-    assert "bulunamadi" in str(error.value)
+    assert "was not found" in str(error.value)
 
 
 @pytest.mark.parametrize("option", ["group_by", "stratify_by"])
@@ -78,7 +78,7 @@ def test_an_empty_requested_split_is_reported() -> None:
     """
     rows = [{"text": f"ornek {i}", "label": "a", "grup": "tek"} for i in range(40)]
     assignments, summary = assign_splits(rows, _config(group_by="grup"))
-    assert len(set(assignments)) == 1, "tek grup tek bolume gitmeli"
+    assert len(set(assignments)) == 1, "a single group must go to a single split"
     assert len(summary["empty_requested_splits"]) == 2
     dolu = {name for name, count in summary["counts"].items() if count}
     assert dolu.isdisjoint(summary["empty_requested_splits"])

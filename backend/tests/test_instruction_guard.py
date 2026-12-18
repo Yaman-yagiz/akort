@@ -132,13 +132,13 @@ def test_measure_mode_reports_every_evaluation_and_never_stops() -> None:
     callback.on_train_begin(
         None, SimpleNamespace(global_step=0), _control(), model=model, processing_class=TOKENIZER
     )
-    assert _step(callback, model, 5).should_save, "olcum adimi degil"
+    assert _step(callback, model, 5).should_save, "not a measurement step"
     assert len(reporter.metrics) == 1
     model.degraded = True
     control = _step(callback, model, 10)
     assert not control.should_training_stop and control.should_save and control.should_evaluate
     assert reporter.metrics[-1] == (instruction_guard.METRIC, 0.0, 10)
-    assert any("adim 10: 0/12 (taban 5/12)" in line for line in reporter.logs)
+    assert any("step 10: 0/12 (base 5/12)" in line for line in reporter.logs)
 
 
 def test_stop_mode_halts_before_saving_the_degraded_step() -> None:
@@ -221,7 +221,7 @@ def test_without_a_good_checkpoint_the_model_is_kept_and_the_user_warned() -> No
     )
     model.degraded = True
     control = _step(callback, model, 10)
-    assert control.should_training_stop and control.should_save, "elde bir model kalmali"
+    assert control.should_training_stop and control.should_save, "a model must remain at hand"
     assert reporter.warnings[-1][0] == "instruction_guard_no_good_checkpoint"
 
 
@@ -339,7 +339,7 @@ def test_the_last_good_state_is_kept_in_memory_between_saves(tmp_path: Path) -> 
         args=SimpleNamespace(load_best_model_at_end=False), model=model, _load_from_checkpoint=None
     )
     assert instruction_guard.restore_last_good(trainer, guard, tmp_path) == 50
-    assert snapshots.restored == [50], "bellekteki kopya geri yuklenmeli"
+    assert snapshots.restored == [50], "the in-memory copy must be restored"
 
 
 def test_the_restored_state_is_saved_as_a_checkpoint(tmp_path: Path) -> None:

@@ -58,7 +58,7 @@ _SelectT = TypeVar("_SelectT", bound=Select[Any])
 
 def _bearer_token(authorization: str | None) -> str:
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise AuthenticationError("Kimlik bilgisi eksik.", code="missing_credentials")
+        raise AuthenticationError("Credentials are missing.", code="missing_credentials")
     return authorization.split(" ", 1)[1].strip()
 
 
@@ -97,7 +97,7 @@ async def get_current_user(
         _via_api_token.set(False)
         request.state.session_jti = await assert_session_open(session, user, payload)
     if user is None or not user.is_active:
-        raise AuthenticationError("Kullanici bulunamadi veya pasif.", code="user_inactive")
+        raise AuthenticationError("User not found or inactive.", code="user_inactive")
     user_id_var.set(str(user.id))
     return user
 
@@ -115,18 +115,14 @@ async def assert_session_open(
     """
     revoked = getattr(user, "sessions_revoked_at", None)
     if revoked is not None and issued_before(payload, revoked):
-        raise AuthenticationError(
-            "Oturum sonlandirildi. Yeniden giris yapin.", code="session_revoked"
-        )
+        raise AuthenticationError("The session was ended. Sign in again.", code="session_revoked")
     session_jti = payload.get("rt")
     if not session_jti:
         return None
     from app.services.auth import session_ended
 
     if await session_ended(session, str(session_jti)):
-        raise AuthenticationError(
-            "Oturum sonlandirildi. Yeniden giris yapin.", code="session_revoked"
-        )
+        raise AuthenticationError("The session was ended. Sign in again.", code="session_revoked")
     return str(session_jti)
 
 
@@ -154,7 +150,7 @@ def _require_declared_route(request: Request) -> None:
         return
     log.error("rbac.route_permission_missing", path=getattr(route, "path", None))
     raise ForbiddenError(
-        "Bu ucun yetki tanimi yok; erisim kapali.",
+        "This endpoint declares no permission; access is closed.",
         code="route_permission_missing",
         detail={"path": getattr(route, "path", None)},
     )
@@ -193,7 +189,7 @@ async def _deny(
     await session.commit()
     permission = perms.BY_CODE.get(code)
     raise ForbiddenError(
-        "Bu islem icin yetkiniz yok"
+        "You do not have permission for this"
         + (f": {permission.description}." if permission is not None else "."),
         code="permission_denied",
         detail={"permission": code, **({"project_id": str(project_id)} if project_id else {})},
@@ -211,7 +207,7 @@ class _Gate:
 
     def __init__(self, code: str, *, archived_ok: bool = False) -> None:
         if code not in perms.ALL_CODES and code != perms.AUTHENTICATED:
-            raise ValueError(f"Bilinmeyen yetki: {code}")
+            raise ValueError(f"Unknown permission: {code}")
         self.code = code
         self.archived_ok = archived_ok
 
@@ -330,7 +326,7 @@ async def get_project_for_user(
         await session.execute(select(Project).where(Project.id == project_id))
     ).scalar_one_or_none()
     if project is None:
-        raise NotFoundError("Proje bulunamadi.", detail={"project_id": str(project_id)})
+        raise NotFoundError("Project not found.", detail={"project_id": str(project_id)})
 
     grants = await current_grants(session, user)
     granted = grants.in_project(project.id)
@@ -349,7 +345,7 @@ async def get_project_for_user(
             project_id=project_id,
         )
         await session.commit()
-        raise ForbiddenError("Bu projeye erisiminiz yok.")
+        raise ForbiddenError("You do not have access to this project.")
 
     code = permission or _required_permission.get()
     permission_def = perms.BY_CODE.get(code or "")
@@ -363,7 +359,7 @@ async def get_project_for_user(
             and not _archived_ok.get()
         ):
             raise ConflictError(
-                "Proje arsivlenmis; arsivden cikarilmadan degisiklik yapilamaz.",
+                "The project is archived; restore it before making changes.",
                 code="project_archived",
                 detail={"project_id": str(project.id), "permission": code},
             )
@@ -413,7 +409,7 @@ async def assert_same_project(
     project_id: uuid.UUID,
     ref_project_id: uuid.UUID,
     code: str = "cross_project_reference",
-    message: str = "Baska bir projenin kaynagi bu projede kullanilamaz.",
+    message: str = "A resource of another project cannot be used in this project.",
 ) -> None:
     """Does the resource given in the request (dataset version, run, model version,
     checkpoint...) belong to the project being worked on?
@@ -466,7 +462,7 @@ async def dataset_version_project_id(session: AsyncSession, version_id: uuid.UUI
         )
     ).scalar_one_or_none()
     if project_id is None:
-        raise NotFoundError("Veri seti versiyonu bulunamadi.")
+        raise NotFoundError("Dataset version not found.")
     return project_id
 
 
@@ -482,7 +478,7 @@ async def model_version_project_id(session: AsyncSession, version_id: uuid.UUID)
         )
     ).scalar_one_or_none()
     if project_id is None:
-        raise NotFoundError("Model versiyonu bulunamadi.")
+        raise NotFoundError("Model version not found.")
     return project_id
 
 
@@ -499,7 +495,7 @@ async def checkpoint_project_id(session: AsyncSession, checkpoint_id: uuid.UUID)
         )
     ).scalar_one_or_none()
     if project_id is None:
-        raise NotFoundError("Checkpoint bulunamadi.")
+        raise NotFoundError("Checkpoint not found.")
     return project_id
 
 
@@ -513,7 +509,7 @@ async def assert_dataset_version_in_project(
         project_id=project_id,
         ref_project_id=await dataset_version_project_id(session, version_id),
         code="dataset_version_project_mismatch",
-        message="Veri seti versiyonu bu projeye ait degil.",
+        message="The dataset version does not belong to this project.",
     )
 
 

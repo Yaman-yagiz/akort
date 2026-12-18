@@ -103,7 +103,7 @@ async def _resolve_profile(key: str | None, custom: CustomHardwareIn | None) -> 
         profile, _source = await resolve_active_profile()
     if profile is None:
         raise NotFoundError(
-            f"Bilinmeyen donanim profili: {key}",
+            f"Unknown hardware profile: {key}",
             code="unknown_hardware_profile",
             detail={"available": [p.key for p in PROFILES]},
         )
@@ -121,7 +121,7 @@ async def _resolve_shape(
             )
         ).scalar_one_or_none()
         if model is None:
-            raise NotFoundError("Taban model bulunamadi.")
+            raise NotFoundError("Base model not found.")
         shape = ModelShape(
             param_count=int(model.param_count),
             hidden_size=int(model.hidden_size or 2048),
@@ -137,7 +137,7 @@ async def _resolve_shape(
 
     if request.param_count is None:
         raise ValidationError(
-            "base_model_id veya param_count verilmelidir.",
+            "Either base_model_id or param_count must be given.",
             code="model_shape_required",
         )
     shape = ModelShape(
@@ -155,7 +155,7 @@ async def _resolve_shape(
 @router.get(
     "/profiles",
     response_model=list[HardwareProfileOut],
-    summary="Donanim profilleri",
+    summary="Hardware profiles",
     dependencies=[Allow("authenticated")],
 )
 async def list_profiles(_user: CurrentUser) -> list[HardwareProfileOut]:
@@ -165,12 +165,12 @@ async def list_profiles(_user: CurrentUser) -> list[HardwareProfileOut]:
 @router.get(
     "/quantizations/training",
     response_model=list[QuantizationOut],
-    summary="Egitim quantization katalogu",
+    summary="Training quantization catalog",
     dependencies=[Allow("authenticated")],
 )
 async def list_training_quantizations(
     _user: CurrentUser,
-    backend: str | None = Query(default=None, description="cuda | mps | rocm | cpu — filtreler"),
+    backend: str | None = Query(default=None, description="cuda | mps | rocm | cpu — filters"),
 ) -> list[QuantizationOut]:
     specs = (
         training_quantizations_for(ComputeBackend(backend)) if backend else TRAINING_QUANTIZATIONS
@@ -181,7 +181,7 @@ async def list_training_quantizations(
 @router.get(
     "/quantizations/export",
     response_model=list[ExportQuantizationOut],
-    summary="Export / inference quantization katalogu",
+    summary="Export / inference quantization catalog",
     dependencies=[Allow("authenticated")],
 )
 async def list_export_quantizations(
@@ -195,7 +195,7 @@ async def list_export_quantizations(
 @router.get(
     "/metrics",
     response_model=HostMetricsOut,
-    summary="Gercek donanim olcumu (kaynagiyla birlikte)",
+    summary="Actual hardware measurement (with its source)",
     dependencies=[Allow("infrastructure:read")],
 )
 async def host_metrics(_user: CurrentUser) -> HostMetricsOut:
@@ -212,7 +212,7 @@ async def host_metrics(_user: CurrentUser) -> HostMetricsOut:
 @router.get(
     "/detected",
     response_model=HardwareProfileOut | None,
-    summary="Olculen donanimdan turetilen profil",
+    summary="Profile derived from the measured hardware",
     dependencies=[Allow("infrastructure:read")],
 )
 async def detected(_user: CurrentUser) -> HardwareProfileOut | None:
@@ -230,7 +230,7 @@ async def detected(_user: CurrentUser) -> HardwareProfileOut | None:
 @router.post(
     "/capacity",
     response_model=CapacityResponse,
-    summary="Bu donanimda egitim ve inference kapasitesi",
+    summary="Training and inference capacity on this hardware",
     dependencies=[Allow("authenticated")],
 )
 async def capacity(
@@ -292,7 +292,7 @@ async def capacity(
 @router.post(
     "/compatibility",
     response_model=CompatibilityMatrix,
-    summary="Katalogdaki tum modellerin bu donanimla uyumlulugu",
+    summary="Compatibility of every catalog model with this hardware",
     dependencies=[Allow("authenticated")],
 )
 async def compatibility(
@@ -396,7 +396,7 @@ async def compatibility(
 @router.get(
     "/cloud-options",
     response_model=list[dict[str, Any]],
-    summary="Yap/satin al hesabinda kullanilan referans bulut fiyatlari",
+    summary="Reference cloud prices used in the make-or-buy calculation",
     dependencies=[Allow("authenticated")],
 )
 async def cloud_options(_user: CurrentUser) -> list[dict[str, Any]]:
@@ -417,7 +417,7 @@ async def cloud_options(_user: CurrentUser) -> list[dict[str, Any]]:
 @router.post(
     "/make-or-buy",
     response_model=MakeOrBuyResponse,
-    summary="Bu donanim kendini amorti eder mi",
+    summary="Does this hardware pay for itself",
     dependencies=[Allow("authenticated")],
 )
 async def make_or_buy(
@@ -444,8 +444,8 @@ async def make_or_buy(
     tokens_per_second = payload.tokens_per_second_override or throughput.get("tokens_per_second")
     if not tokens_per_second:
         raise ValidationError(
-            "Bu platformda henuz olculmus bir egitim hizi yok. Once bir egitim "
-            "kosun; hesap gercek olcume dayanmadan yapilmaz.",
+            "There is no measured training speed on this platform yet. Run a training "
+            "first; the calculation is not done without a real measurement.",
             code="throughput_not_measured",
         )
 
@@ -455,8 +455,8 @@ async def make_or_buy(
         power_watts = float(profile.tdp_watts) if profile.tdp_watts else None
     if power_watts is None:
         raise ValidationError(
-            f"'{profile.name}' icin ureticinin bildirdigi guc degeri yok; guc tuketimini "
-            "(W) elle girin.",
+            f"There is no manufacturer-reported power value for '{profile.name}'; enter "
+            "the power draw (W) by hand.",
             code="power_not_known",
             detail={"profile": profile.key, "profile_name": profile.name},
         )

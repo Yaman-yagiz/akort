@@ -65,15 +65,15 @@ def test_a_ready_node_has_no_problems(smoke: Any) -> None:
 @pytest.mark.parametrize(
     ("changes", "expected"),
     [
-        ({"provider": "mock"}, "local-docker ister"),
+        ({"provider": "mock"}, "needs local-docker"),
         ({"docker_error": "ConnectionError: refused"}, "docker-proxy"),
         ({"image_allowed": False}, "allowlist"),
         ({"image_present": False}, "make build-training"),
-        ({"network_present": False}, "Egitim agi yok"),
+        ({"network_present": False}, "No training network"),
         ({"api_version": "1.43"}, "1.45"),
-        ({"workspace_volume_present": False}, "volume'u yok"),
-        ({"hf_cache_present": False}, "HF onbellegi yok"),
-        ({"nvidia_runtime": False, "gpu_visible": False}, "NVIDIA GPU erisimi yok"),
+        ({"workspace_volume_present": False}, "No job directory volume"),
+        ({"hf_cache_present": False}, "No HF cache"),
+        ({"nvidia_runtime": False, "gpu_visible": False}, "No NVIDIA GPU access"),
     ],
 )
 def test_each_missing_prerequisite_is_named(
@@ -152,7 +152,7 @@ def test_the_hardening_verdict(smoke: Any) -> None:
 
 def test_the_verdict(smoke: Any) -> None:
     ok, messages = smoke.evaluate(exit_code=0, output_files=["output/final/a"], cache_hit=True)
-    assert ok and any("M2 tamam" in m for m in messages) and any("M3" in m for m in messages)
+    assert ok and any("M2 ok" in m for m in messages) and any("M3" in m for m in messages)
     ok, messages = smoke.evaluate(exit_code=0, output_files=[], cache_hit=None)
     assert not ok and any("M2" in m for m in messages)
     ok, _ = smoke.evaluate(exit_code=2, output_files=["output/x"], cache_hit=None)
@@ -162,7 +162,7 @@ def test_the_verdict(smoke: Any) -> None:
     assert smoke.hf_cache_entry("org/ad") == "models--org--ad"
 
 
-@pytest.mark.skipif(shutil.which("make") is None, reason="make yok")
+@pytest.mark.skipif(shutil.which("make") is None, reason="no make")
 def test_the_make_target_runs_the_script_inside_the_worker() -> None:
     out = subprocess.run(
         ["make", "-n", "smoke-train-docker", "t=llm-sft-lora", "CPU=1"],  # noqa: S607

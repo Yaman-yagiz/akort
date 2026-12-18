@@ -98,13 +98,13 @@ def run(
         body["model_version_id"] = version
     started = time.monotonic()
     created = client.ok(client.post("/v1/evaluation-runs", json=body), 201)
-    print("degerlendirme:", created["id"], flush=True)
+    print("evaluation:", created["id"], flush=True)
 
     def done() -> dict[str, Any] | None:
         detail = client.ok(client.get(f"/v1/evaluation-runs/{created['id']}"))
         return detail if detail["status"] in TERMINAL else None
 
-    detail = platform_arm.wait(done, timeout=6 * 3600, interval=15, what="degerlendirme")
+    detail = platform_arm.wait(done, timeout=6 * 3600, interval=15, what="evaluation")
     detail["_wall_seconds"] = round(time.monotonic() - started)
     entry = {"eval_run_id": created["id"], "target": body, **summarize(detail)}
     state.setdefault("judge_runs", {})[f"{suite_name}:{name}"] = {
@@ -127,9 +127,11 @@ def main() -> int:
     p.add_argument("--suite", default="yargic-32b")
     p.add_argument("--name", required=True)
     p.add_argument("--version")
-    p.add_argument("--job", help="state.json'daki egitim isinin adi; surum ondan bulunur")
+    p.add_argument(
+        "--job", help="name of the training job in state.json; the version is found from it"
+    )
     p.add_argument("--session")
-    p.add_argument("--judge-session", help="yargicin calisacagi hazir cikarim oturumu")
+    p.add_argument("--judge-session", help="a ready inference session for the judge to run on")
     args = parser.parse_args()
 
     client = platform_arm.api(args.backend)

@@ -43,8 +43,8 @@ def build(**extra):
 
 ids = torch.randint(0, 1000, (2, 600))
 labels = ids.clone()
-labels[:, :100] = -100              # istem kayba girmez; ~900 token = 4 parca
-labels[1, 520:] = -100              # dolgu
+labels[:, :100] = -100              # the prompt is not in the loss; ~900 tokens = 4 chunks
+labels[1, 520:] = -100              # padding
 mask = torch.ones_like(ids)
 mask[1, 520:] = 0
 
@@ -63,12 +63,12 @@ out, grads = run(patched)
 grad_diff = max((grads[n] - ref_grads[n]).abs().max().item() for n in ref_grads)
 grad_scale = max(ref_grads[n].abs().max().item() for n in ref_grads)
 
-# Gradyan biriktirme: kayip `num_items_in_batch`e bolunur.
+# Gradient accumulation: the loss is divided by `num_items_in_batch`.
 valid = int((labels[..., 1:] != -100).sum())
 scaled = build(); chunked_loss.enable(scaled)
 s_out, _ = run(scaled, num_items_in_batch=torch.tensor(valid * 4))
 
-# Uretim (etiketsiz) asil forward'a gider; imza korunur.
+# Generation (no labels) goes to the original forward; the signature is kept.
 generated = patched.generate(input_ids=ids[:1, :5], attention_mask=mask[:1, :5],
                              max_new_tokens=3, do_sample=False)
 
@@ -99,7 +99,7 @@ def _image_present() -> bool:
 
 @requires_docker
 @pytest.mark.integration
-@pytest.mark.skipif(not _image_present(), reason=f"{IMAGE} yerelde yok")
+@pytest.mark.skipif(not _image_present(), reason=f"{IMAGE} not present locally")
 def test_the_chunked_loss_matches_the_standard_loss_and_gradients(tmp_path: Path) -> None:
     script = tmp_path / "check.py"
     script.write_text(CHECK)
@@ -131,11 +131,11 @@ def test_the_chunked_loss_matches_the_standard_loss_and_gradients(tmp_path: Path
     assert result.returncode == 0, result.stderr[-2000:]
     found = json.loads(result.stdout.strip().splitlines()[-1])
     assert found["reason"] is None
-    assert found["valid"] > 3 * 256, "birden cok parca sinanmali"
+    assert found["valid"] > 3 * 256, "more than one chunk must be tested"
     assert found["logits_none"] is True
     assert found["chunked_loss"] == pytest.approx(found["standard_loss"], rel=1e-5)
     assert found["grad_diff"] <= 1e-5 * found["grad_scale"] + 1e-7, found
     # Total / (4 x valid tokens): a quarter of the standard loss.
     assert found["scaled_ratio"] == pytest.approx(0.25, rel=1e-5)
     assert found["generated"] == 8
-    assert found["skipped"] == "lm_head bir adaptorle egitiliyor"
+    assert found["skipped"] == "lm_head is trained with an adapter"

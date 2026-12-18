@@ -58,14 +58,14 @@ async function signIn() {
   await userEvent.click(screen.getByRole('button', { name: t('auth.submit') }))
 }
 
-describe('Iki adimli giris', () => {
+describe('Two-step sign-in', () => {
   beforeEach(() => {
     tokenStorage.clear()
     useAuthStore.setState({ user: null, isReady: true })
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('parola dogru olsa da oturum ikinci adimdan sonra acilir', async () => {
+  it('even with a correct password the session opens only after the second step', async () => {
     const { calls } = stubApi({
       '/v1/auth/oidc/config': { enabled: false, provider_name: '' },
       'POST /v1/auth/login': challenge('verify'),
@@ -88,7 +88,7 @@ describe('Iki adimli giris', () => {
     })
   })
 
-  it('kurtarma koduyla da girilebilir', async () => {
+  it('can also sign in with a recovery code', async () => {
     const { calls } = stubApi({
       '/v1/auth/oidc/config': { enabled: false, provider_name: '' },
       'POST /v1/auth/login': challenge('verify'),
@@ -109,7 +109,7 @@ describe('Iki adimli giris', () => {
     })
   })
 
-  it('hatali kod ekranda kalir; suresi dolan adim parolaya doner', async () => {
+  it('a wrong code stays on screen; an expired step goes back to the password', async () => {
     let attempt = 0
     stubApi({
       '/v1/auth/oidc/config': { enabled: false, provider_name: '' },
@@ -146,7 +146,7 @@ describe('Iki adimli giris', () => {
     expect(tokenStorage.access).toBeNull()
   })
 
-  it('zorunlu kurulum: QR ve anahtar, kod, kodlar kaydedilmeden oturum acilmaz', async () => {
+  it('required setup: QR and key, code; the session does not open before the codes are saved', async () => {
     const { calls } = stubApi({
       '/v1/auth/oidc/config': { enabled: false, provider_name: '' },
       'POST /v1/auth/login': challenge('setup'),
@@ -183,7 +183,7 @@ describe('Iki adimli giris', () => {
     })
   })
 
-  it('MFA kapaliyken giris tek adimdir', async () => {
+  it('sign-in is a single step while MFA is off', async () => {
     stubApi({
       '/v1/auth/oidc/config': { enabled: false, provider_name: '' },
       'POST /v1/auth/login': () => tokens(),

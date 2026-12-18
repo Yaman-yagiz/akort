@@ -67,7 +67,7 @@ const dropZone = () => screen.getByText(t('trainingForm.dataset.drop')).closest(
 describe('FormatDetector', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('surukle-birak: alan vurgulanir, birakilan dosya tespit edilir ve ayrintilar gorunur', async () => {
+  it('drag and drop: the area is highlighted, the dropped file is detected and details appear', async () => {
     const { calls } = stubApi({ 'POST /v1/dataset-formats/detect': detection() })
     renderWithProviders(<Harness />)
 
@@ -112,7 +112,7 @@ describe('FormatDetector', () => {
     ).toBeInTheDocument()
   })
 
-  it('bos dosya sunucuya gitmez; tespit reddi nedeniyle yazilir', async () => {
+  it('an empty file is not sent to the server; a detection rejection is written with its reason', async () => {
     const { calls } = stubApi({
       'POST /v1/dataset-formats/detect': apiError(413, 'conflict', 'Ornek cok buyuk'),
     })
@@ -128,7 +128,7 @@ describe('FormatDetector', () => {
     expect(screen.queryByText(t('trainingForm.dataset.emptyFile'))).toBeNull()
   })
 
-  it('tespit surerken baska dosya secilirse eski sonuc yazilmaz', async () => {
+  it('if another file is chosen while detection runs, the old result is not written', async () => {
     let releaseFirst!: () => void
     const firstArrives = new Promise<void>((resolve) => (releaseFirst = resolve))
     stubApi({

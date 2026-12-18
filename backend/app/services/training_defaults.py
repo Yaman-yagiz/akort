@@ -71,21 +71,21 @@ def auto_quantization_finish(zone: str, supported: list[str]) -> tuple[str, str]
 def auto_quantization_message(
     reason: str, quantization: str, *, model_name: str, estimate_mb: int | None, capacity_mb: int
 ) -> str:
-    """ASCII Turkish sentence of the `quantization_auto` finding (UI translates via the code)."""
+    """Sentence of the `quantization_auto` finding (UI translates via the code)."""
     if reason == AUTO_FITS:
         return (
-            f"Otomatik secim: bf16 LoRA. Model bf16'ya sigiyor (tahmin {estimate_mb} MB / "
-            f"{capacity_mb} MB); sunulan modelle ayni hassasiyette egitilir."
+            f"Automatic choice: bf16 LoRA. The model fits in bf16 (estimate {estimate_mb} MB / "
+            f"{capacity_mb} MB), so it trains at the precision it is served with."
         )
     if reason == AUTO_TOO_LARGE:
         return (
-            f"Otomatik secim: QLoRA (4-bit NF4). bf16 LoRA bu kartta sigmiyor (tahmin "
-            f"{estimate_mb} MB / {capacity_mb} MB). Adaptor sunumda bf16 tabana takilir; "
-            "degerlendirme sunulan hassasiyetle olcer."
+            f"Automatic choice: QLoRA (4-bit NF4). bf16 LoRA does not fit on this card (estimate "
+            f"{estimate_mb} MB / {capacity_mb} MB). The adapter is attached to a bf16 base "
+            "when served; the evaluation measures at served precision."
         )
     if reason == AUTO_MODEL_REQUIRES:
-        return f"Otomatik secim: {quantization}; '{model_name}' yalnizca quantize yuklenebilir."
-    return "Otomatik secim: bf16 LoRA; bu makinede bitsandbytes yok."
+        return f"Automatic choice: {quantization}; '{model_name}' can only be loaded quantized."
+    return "Automatic choice: bf16 LoRA; this machine has no bitsandbytes."
 
 
 def is_unquantized(value: str) -> bool:
@@ -157,10 +157,10 @@ def hardware_defaults(spec: Any, node: Any | None) -> dict[str, Any]:
         "backend": backend,
         "gpu_model": gpu_model,
         "message": (
-            f"Bu makinede '{backend}' arka ucu var"
+            f"This machine has the '{backend}' backend"
             + (f" ({gpu_model})" if gpu_model else "")
-            + "; bitsandbytes CUDA gerektirir. 4-bit/8-bit quantization ve paged "
-            "optimizer yerine bf16 LoRA varsayilan secildi."
+            + "; bitsandbytes needs CUDA. bf16 LoRA was chosen as the default instead of "
+            "4-bit/8-bit quantization and a paged optimizer."
         ),
     }
 

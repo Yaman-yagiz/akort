@@ -252,7 +252,9 @@ def test_task_flow_golden_and_progress(
     unknown = annotate(researcher, sixth["id"], ["yok"])
     assert unknown.status_code == 422 and unknown.json()["code"] == "unknown_label"
     assert annotate(researcher, sixth["id"], []).status_code == 422
-    assert next_task(researcher, lp_id)["id"] == sixth["id"], "gecersiz kayit gorevi tuketmemeli"
+    assert next_task(researcher, lp_id)["id"] == sixth["id"], (
+        "an invalid record must not consume the task"
+    )
 
     # A viewer (member) reads the project but cannot enter the labeling queue: next task
     # needs `labeling:annotate` (RBAC, 0037); the UI does not send this request for a viewer.
@@ -386,7 +388,9 @@ def test_completed_project_cannot_export_twice(
     first = researcher.ok(researcher.post(path), 201)
     wait_version(researcher, first["id"])
     second = researcher.post(path)
-    assert second.status_code == 409, f"ikinci export v{second.json().get('version_no')} uretti"
+    assert second.status_code == 409, (
+        f"the second export produced v{second.json().get('version_no')}"
+    )
 
 
 def test_annotation_overwrite_no_multi_annotator(
@@ -442,7 +446,7 @@ def test_cross_project_source_version_is_rejected(
         403,
         404,
         422,
-    ), f"{response.status_code}: uye olmadigi projenin satirlari gorev olarak acildi"
+    ), f"{response.status_code}: rows of a project the user is not a member of were opened as tasks"
 
 
 def test_foreign_label_project_is_denied(
@@ -484,7 +488,7 @@ def test_kind_must_match_source_format(researcher: Api, project: dict[str, Any])
             researcher.get(f"/v1/labeling/projects/{response.json()['id']}/tasks")
         )
         texts = [t["payload_json"]["text"] for t in tasks]
-        pytest.fail(f"{len(tasks)} gorev acildi; metinler: {texts}")
+        pytest.fail(f"{len(tasks)} tasks opened; texts: {texts}")
     assert response.status_code == 422
 
 
@@ -536,7 +540,7 @@ def test_transcript_correction_audio_redirect(researcher: Api, project: dict[str
 def test_transcript_export_is_trainable(researcher: Api) -> None:
     lp_id = SHARED.get("transcript_label_project")
     if lp_id is None:
-        pytest.skip("onceki test calismadi")
+        pytest.skip("the previous test did not run")
     new = researcher.ok(
         researcher.post(f"/v1/labeling/projects/{lp_id}/export/dataset-version"), 201
     )

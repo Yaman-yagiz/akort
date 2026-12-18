@@ -79,7 +79,7 @@ def test_deadcode_reports_unused_and_test_only_definitions(
     assert _flagged(out, "UNUSED") == {"unused", "Orphan"}, out
     # Called only in tests: the test exercises a path the product does not run.
     assert _flagged(out, "TEST-ONLY") == {"tested_only"}, out
-    assert "hook_ping" not in out, "izinli kanca raporlanmaz"
+    assert "hook_ping" not in out, "an allowed hook is not reported"
 
 
 def test_deadcode_accepts_a_documented_test_helper(
@@ -235,7 +235,7 @@ def test_eol_fails_an_ended_runtime_and_warns_before_the_end(
 def test_eol_floating_major_tag_uses_its_newest_cycle(eol: ModuleType) -> None:
     cycles = DATA["products"]["redis"]
 
-    assert eol._newest_in_major("7", cycles) == "7.10", "7.4 degil: surum sayisal siralanir"
+    assert eol._newest_in_major("7", cycles) == "7.10", "not 7.4: versions sort numerically"
     assert eol._newest_in_major("6.2", cycles) == "6.2"
 
 

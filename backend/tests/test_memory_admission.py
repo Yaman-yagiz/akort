@@ -92,7 +92,7 @@ async def _waiting_for(ref_id: uuid.UUID) -> Any:
             if row is not None and row.detail_json:
                 return row
         await asyncio.sleep(0.02)
-    raise AssertionError("ayirma beklemeye gecmedi")
+    raise AssertionError("the reservation did not switch to waiting")
 
 
 def test_the_budget_leaves_the_os_and_the_platform_out(ledger: Any) -> None:
@@ -122,7 +122,7 @@ async def test_a_single_slot_worker_keeps_the_old_behaviour(
 async def test_a_job_that_does_not_fit_waits_until_memory_is_released(ledger: Any) -> None:
     await _clear()
     first = await ledger.acquire(
-        kind=ledger.TRAINING, ref_id=uuid.uuid4(), label="buyuk egitim", memory_mb=50_000
+        kind=ledger.TRAINING, ref_id=uuid.uuid4(), label="large training", memory_mb=50_000
     )
     assert (await _row(first)).status == "held"
 
@@ -275,7 +275,7 @@ async def test_open_sessions_count_against_jobs_and_jobs_against_sessions(
         assert budget.sessions_mb == 30_000 and budget.free_mb == BUDGET_MB - 30_000
 
         held = await ledger.acquire(
-            kind=ledger.TRAINING, ref_id=uuid.uuid4(), label="egitim", memory_mb=40_000
+            kind=ledger.TRAINING, ref_id=uuid.uuid4(), label="training", memory_mb=40_000
         )
         assert (await _row(held)).status == "held"
         # 30 000 session + 40 000 job: 10 000 left; a 20% (20 000) session does not fit.
@@ -305,7 +305,7 @@ async def test_the_sweeper_frees_reservations_whose_job_is_gone(ledger: Any) -> 
         expired = MemoryReservation(
             kind="unknown",
             ref_id=uuid.uuid4(),
-            label="eski",
+            label="old",
             memory_mb=4_000,
             status="held",
             priority=100,
@@ -374,7 +374,7 @@ def test_export_reservations_follow_the_target() -> None:
     assert export_memory_need_mb(ExportTarget.ADAPTER_ONLY, seven_b, requires_gpu=False) == (
         SMALL_EXPORT_MB
     )
-    # Taban modelden (egitimsiz) GGUF: birlestirme yok, agirliklar bir kez okunur.
+    # GGUF from a base model (no training): no merge, the weights are read once.
     base = {"source": "base_model", **seven_b}
     assert export_memory_need_mb(ExportTarget.GGUF, base, requires_gpu=False) == max(4096, weights)
 
@@ -405,7 +405,7 @@ async def test_a_job_gets_a_cuda_cap_from_its_own_reservation(
             image_ref="akort/train-sft:1",
             entrypoint="python -u /app/train.py",
             config={},
-            workspace_path="calisma-alani",
+            workspace_path="workspace",
             job_token="t",
             gpu_required=True,
             memory_reservation_mb=reservation,

@@ -123,7 +123,7 @@ async function openTab(name: string) {
   await userEvent.click(await screen.findByRole('tab', { name }))
 }
 
-describe('RAG sayfasi', () => {
+describe('RAG page', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
   })
@@ -131,7 +131,7 @@ describe('RAG sayfasi', () => {
     vi.unstubAllGlobals()
   })
 
-  it('korpus adi birebir yazilinca silinir', async () => {
+  it('the corpus is deleted when its name is typed exactly', async () => {
     // The delete endpoint existed but the UI had no button for it.
     signInAsMaintainer()
     const { calls } = stubApi({
@@ -152,7 +152,7 @@ describe('RAG sayfasi', () => {
     )
   })
 
-  it('indeks modeli katalogdan ya da projedeki gomme versiyonundan secilir', async () => {
+  it('the index model is chosen from the catalog or from an embedding version in the project', async () => {
     // Only a Hub ID typed by hand used to be possible.
     signInAsResearcher()
     const { calls } = stubApi({
@@ -194,7 +194,7 @@ describe('RAG sayfasi', () => {
     )
   })
 
-  it('okuyucu korpus silme dugmesini gormez', async () => {
+  it('a reader does not see the delete corpus button', async () => {
     useAuthStore.setState({ user: null })
     stubApi(routes())
     renderWithProviders(<RagPage />)
@@ -202,7 +202,7 @@ describe('RAG sayfasi', () => {
     expect(screen.queryByRole('button', { name: t('rag.deleteCorpus') })).toBeNull()
   })
 
-  it('top_k 10dan kucukken @10 yerine olculen k gosterilir, 0 yazilmaz', async () => {
+  it('when top_k is below 10 the measured k is shown instead of @10, no 0 is written', async () => {
     stubApi(routes())
     renderWithProviders(<RagPage />)
     await openTab(t('rag.evaluations'))
@@ -220,7 +220,7 @@ describe('RAG sayfasi', () => {
     expect(screen.queryByText('0.000')).toBeNull()
   })
 
-  it('karsilastirma olculen k degerlerini gosterir ve @10 disini not eder', async () => {
+  it('the comparison shows the measured k values and notes those other than @10', async () => {
     const comparison = {
       baseline: { id: TOP5.id, metrics: TOP5.results_json },
       candidate: { id: TOP5.id, metrics: TOP5.results_json },
@@ -262,7 +262,7 @@ describe('RAG sayfasi', () => {
     expect(screen.getByText(t('rag.comparedAtK', { k: 5 }))).toBeInTheDocument()
   })
 
-  it('kuyruktaki degerlendirme iptal edilir; biten olcum calistigi cihazi gosterir', async () => {
+  it('a queued evaluation is cancelled; a finished measurement shows the device it ran on', async () => {
     // The RAG job used to have no way to cancel: the bge-reranker measurement exceeded 6 hours
     // on CPU.
     signInAsResearcher()
@@ -292,7 +292,7 @@ describe('RAG sayfasi', () => {
     )
   })
 
-  it('indeks ayrintisinda gomme bilgisini gosterir', async () => {
+  it('shows the embedding info in the index detail', async () => {
     stubApi(routes())
     renderWithProviders(<RagPage />)
     await openTab(t('rag.indexes'))
@@ -308,7 +308,7 @@ describe('RAG sayfasi', () => {
     expect(within(panel).getByText(t('rag.embedding.truncatedWarning'))).toBeInTheDocument()
   })
 
-  it('indeks hatasinin ozeti arayuz dilinde; kok neden ve cikti ayri blokta', async () => {
+  it('the index error summary in the UI language; root cause and output in a separate block', async () => {
     const output = 'OSError: e5-yok is not a valid model identifier\n\n[INFO] model yukleniyor'
     stubApi(
       routes({
@@ -340,7 +340,7 @@ describe('RAG sayfasi', () => {
     expect(within(details).getByLabelText(t('jobFailure.outputLabel')).textContent).toBe(output)
   })
 
-  it('basarisiz degerlendirme secilince ozet arayuz dilinde, cikti ayri blokta', async () => {
+  it('when a failed evaluation is chosen the summary is in the UI language, the output in a separate block', async () => {
     // The evaluation carried `failure` but no screen showed it.
     const output = 'RuntimeError: CUDA out of memory'
     const failed = {
@@ -376,7 +376,7 @@ describe('RAG sayfasi', () => {
     expect(screen.getByText(t('rag.evaluationFailed'))).toBeInTheDocument()
   })
 
-  it('olculmemis indekste "olculmedi" der, uydurmaz', async () => {
+  it('says "not measured" for an unmeasured index, does not invent', async () => {
     stubApi(
       routes({ [`/v1/rag/corpora/${CORPUS_ID}/indexes`]: [{ ...INDEX, embedding_info: {} }] }),
     )
@@ -388,7 +388,7 @@ describe('RAG sayfasi', () => {
     expect(within(panel).getAllByText(t('rag.notMeasured')).length).toBeGreaterThanOrEqual(4)
   })
 
-  it('cakisma uyarilari cevrilir; ham anahtar gosterilmez', async () => {
+  it('conflict warnings are translated; no raw key is shown', async () => {
     stubApi(
       routes({
         'POST /v1/rag/chunk-preview': {
@@ -442,7 +442,7 @@ describe('RAG sayfasi', () => {
     expect(screen.getByText('Sunucunun yeni bir uyarisi.')).toBeInTheDocument()
     expect(screen.queryByText(/rag\.previewWarnings\./)).toBeNull()
   })
-  it('yeniden siralayici katalogdan ya da egitilmis versiyondan secilir ve govdeye eklenir', async () => {
+  it('the reranker is chosen from the catalog or a trained version and added to the body', async () => {
     const reranked = {
       ...evaluation('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 10, { 'recall@10': 0.95 }),
       rerank_top_n: 30,
@@ -531,7 +531,7 @@ describe('RAG sayfasi', () => {
     expect(second.reranker_model_ref).toBeUndefined()
   })
 
-  it('uctan uca: hazir oturum secilir, govdeye eklenir, yanit ve referans gosterilir', async () => {
+  it('end to end: a ready session is chosen, added to the body, the answer and reference are shown', async () => {
     const SESSION = {
       id: 'sess-1',
       project_id: PROJECT_ID,
@@ -685,7 +685,7 @@ function preview(overrides: Record<string, unknown> = {}) {
   }
 }
 
-describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
+describe('RAG page: create and inspect actions', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
     useToastStore.setState({ toasts: [] })
@@ -693,7 +693,7 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('korpus: alan onerisi secilir, parcalama ayarlari govdeye gider; ret sonra basari', async () => {
+  it('corpus: a domain suggestion is chosen, chunking settings go into the body; a rejection, then success', async () => {
     let refuse = true
     const { calls } = stubApi({
       ...routes(),
@@ -789,7 +789,7 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
     ).toHaveValue('')
   })
 
-  it('korpus degisince indeksler o korpustan okunur; silme vazgecilir, ret bildirilir', async () => {
+  it('when the corpus changes the indexes are read from that corpus; deletion is cancelled, a rejection is reported', async () => {
     signInAsMaintainer()
     const second = { ...CORPUS, id: 'corpus-2', name: 'hukuk-tr', chunk_count: 40 }
     const { calls } = stubApi({
@@ -830,7 +830,7 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
-  it('indeks: elle Hub kimligi ve egitilmis gomme versiyonu; iptal ve gomme paneli', async () => {
+  it('index: a Hub id by hand and a trained embedding version; cancel and the embedding panel', async () => {
     let indexRefused = false
     const running = { ...INDEX, id: 'index-run', label: 'yapiliyor', status: 'running' }
     const { calls } = stubApi({
@@ -916,7 +916,7 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
     expect(screen.getByText(t('rag.embedding.pickHint'))).toBeInTheDocument()
   })
 
-  it('sorgu kumesi JSON ile kurulur; bozuk JSON gonderilmeden aciklanir', async () => {
+  it('a query set is built with JSON; broken JSON is explained without being sent', async () => {
     const { calls } = stubApi({
       ...routes({ [`/v1/rag/corpora/${CORPUS_ID}/query-sets`]: [QUERY_SET] }),
       [`POST /v1/rag/corpora/${CORPUS_ID}/query-sets`]: { ...QUERY_SET, id: 'qs-new' },
@@ -956,7 +956,7 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
     expect(screen.queryByText(t('rag.queriesJsonInvalid'))).toBeNull()
   })
 
-  it('degerlendirme: kip ve sistem istemi gider; kirilimda sorgu secilir, kacirilan parca metniyle', async () => {
+  it('evaluation: mode and system prompt are sent; a query is chosen in the breakdown, a missed chunk with its text', async () => {
     const SESSION = {
       id: 'sess-1',
       project_id: PROJECT_ID,

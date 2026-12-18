@@ -177,14 +177,14 @@ class ModelVersionCreate(BaseModel):
             return None
         stripped = value.strip()
         if not stripped:
-            raise ValueError("Model adi bos olamaz.")
+            raise ValueError("The model name cannot be empty.")
         return stripped
 
     @model_validator(mode="after")
     def _exactly_one_model(self) -> ModelVersionCreate:
         if (self.fine_tuned_model_id is None) == (self.model_name is None):
             raise ValueError(
-                "'fine_tuned_model_id' ya da 'model_name' alanlarindan TAM OLARAK biri verilmeli."
+                "EXACTLY one of the 'fine_tuned_model_id' and 'model_name' fields must be given."
             )
         return self
 
@@ -233,11 +233,11 @@ class FileTree(BaseModel):
 
 
 class ExportCreate(BaseModel):
-    """Kaynak: egitilmis bir model versiyonu YA DA katalogdaki bir taban model.
+    """Source: a trained model version OR a base model from the catalog.
 
-    Taban modelden (egitimsiz) yalnizca GGUF uretilir; is hangi projede
-    kaydedilecekse `project_id` verilir (imatrix ve degerlendirme veri setleri
-    o projeden okunur).
+    Only GGUF is produced from a base model (without training); `project_id`
+    names the project the job is recorded in (the imatrix and evaluation
+    datasets are read from that project).
     """
 
     model_version_id: uuid.UUID | None = None
@@ -249,9 +249,9 @@ class ExportCreate(BaseModel):
     @model_validator(mode="after")
     def _one_source(self) -> ExportCreate:
         if (self.model_version_id is None) == (self.base_model_id is None):
-            raise ValueError("model_version_id ya da base_model_id'den yalnizca biri verilmeli")
+            raise ValueError("Only one of model_version_id and base_model_id must be given")
         if self.base_model_id is not None and self.project_id is None:
-            raise ValueError("taban modelden export icin project_id gerekir")
+            raise ValueError("an export from a base model requires project_id")
         return self
 
 

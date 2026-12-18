@@ -55,7 +55,7 @@ class CloudOption:
     name: str
     kind: Literal["per_hour", "per_token"]
     price: float
-    """`per_hour` icin saatlik USD; `per_token` icin 1M token basina USD."""
+    """Hourly USD for `per_hour`; USD per 1M tokens for `per_token`."""
 
     note: str
     as_of: str
@@ -65,42 +65,42 @@ class CloudOption:
 CLOUD_OPTIONS: list[CloudOption] = [
     CloudOption(
         key="rtx-4090-community",
-        name="RTX 4090 kiralama (topluluk bulutu)",
+        name="RTX 4090 rental (community cloud)",
         kind="per_hour",
         price=0.35,
-        note="Vast.ai / RunPod community tier; spot benzeri, kesinti riski var.",
+        note="Vast.ai / RunPod community tier; spot-like, may be interrupted.",
         as_of="2025-06",
     ),
     CloudOption(
         key="a100-40gb",
-        name="A100 40 GB kiralama",
+        name="A100 40 GB rental",
         kind="per_hour",
         price=1.29,
-        note="RunPod secure cloud tipik fiyat.",
+        note="RunPod secure cloud, typical price.",
         as_of="2025-06",
     ),
     CloudOption(
         key="h100-80gb",
-        name="H100 80 GB kiralama",
+        name="H100 80 GB rental",
         kind="per_hour",
         price=2.49,
-        note="RunPod secure cloud tipik fiyat.",
+        note="RunPod secure cloud, typical price.",
         as_of="2025-06",
     ),
     CloudOption(
         key="together-lora-16b",
-        name="Together AI LoRA ince ayar (<=16B)",
+        name="Together AI LoRA fine-tuning (<=16B)",
         kind="per_token",
         price=0.48,
-        note="Yonetilen hizmet: kendi egitim betiginizi CALISTIRAMAZSINIZ.",
+        note="Managed service: you CANNOT run your own training script.",
         as_of="2025-06",
     ),
     CloudOption(
         key="openai-4o-mini",
-        name="OpenAI gpt-4o-mini ince ayar",
+        name="OpenAI gpt-4o-mini fine-tuning",
         kind="per_token",
         price=3.00,
-        note="Yonetilen hizmet; model agirliklarini indiremezsiniz.",
+        note="Managed service; you cannot download the model weights.",
         as_of="2025-06",
     ),
 ]
@@ -145,9 +145,9 @@ def analyze(
     a made-up speed makes the whole table wrong.
     """
     if tokens_per_second <= 0:
-        raise ValueError("Olculmus throughput gerekli.")
+        raise ValueError("A measured throughput is required.")
     if amortization_months <= 0:
-        raise ValueError("Amortisman suresi pozitif olmali.")
+        raise ValueError("The amortization period must be positive.")
 
     options = options or CLOUD_OPTIONS
     tokens_per_hour = tokens_per_second * 3600.0
@@ -213,12 +213,12 @@ def analyze(
             "cloud_relative_speed": cloud_relative_speed,
             "cloud_speed_is_measured": False,
             "bias": (
-                "Kiralanan GPU'nun hizi olculmedi; ayni surede kostugu varsayildi. "
-                "Gercekte daha hizli bir kart isi daha kisa surede bitirir, bu "
-                "yuzden hesap KENDI DONANIMIN lehine onyargilidir."
+                "The rented GPU's speed was not measured; it is assumed to run for the same "
+                "time. In reality a faster card finishes the job sooner, so the calculation "
+                "is biased in favour of YOUR OWN HARDWARE."
                 if cloud_relative_speed <= 1
-                else "Kiralanan GPU'nun hizi olculmedi; kullanicinin girdigi oran "
-                f"({cloud_relative_speed:g} kat) kullanildi."
+                else "The rented GPU's speed was not measured; the ratio the user entered "
+                f"({cloud_relative_speed:g}x) was used."
             ),
             "practical_duty_cycle": PRACTICAL_DUTY_CYCLE,
         },

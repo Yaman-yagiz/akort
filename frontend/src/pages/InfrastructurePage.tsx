@@ -511,7 +511,7 @@ export default function InfrastructurePage() {
                               try {
                                 await cancelJob.mutateAsync({
                                   jobId: orphan.job_id,
-                                  reason: 'baglantisi kopan is kapatildi',
+                                  reason: 'disconnected job closed',
                                 })
                                 await queryClient.invalidateQueries({
                                   queryKey: queryKeys.orphans(),

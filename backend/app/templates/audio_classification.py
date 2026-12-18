@@ -38,14 +38,14 @@ class AudioClassificationConfig(BaseTrainingConfig):
 SPEC = register(
     TemplateSpec(
         key="audio-classification",
-        name="Ses Siniflandirma",
-        description="Ses kayitlarini etiket kumelerine siniflandirma.",
+        name="Audio Classification",
+        description="Classifying audio recordings into label sets.",
         modality=Modality.AUDIO,
         task_type=TaskType.AUDIO_CLASSIFICATION,
         config_model=AudioClassificationConfig,
         image_ref="akort/training-audio-classification:1",
         entrypoint="python -u /app/train.py",
         accepted_formats=(DatasetFormat.AUDIO_CLASSIFICATION,),
-        tags=("ses", "siniflandirma"),
+        tags=("audio", "classification"),
     )
 )

@@ -221,7 +221,7 @@ async def test_empty_weights_prefix_fails_with_a_clear_message(
     from app.workers.rag_runner import download_model_version
 
     version = await _version(seeded["project_id"], template_key="embedding-finetune")
-    with pytest.raises(RuntimeError, match="agirliklari bulunamadi"):
+    with pytest.raises(RuntimeError, match="weights not found"):
         await download_model_version(version["prefix"], tmp_path / "model")
 
 

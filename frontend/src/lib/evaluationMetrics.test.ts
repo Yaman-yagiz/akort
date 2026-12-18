@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { measuredMetrics, reliabilityPoints, retrievalKeys } from './evaluationMetrics'
 
-describe('guvenilirlik diyagrami noktalari', () => {
-  it('bos kutulari atar ve tahmine gore siralar', () => {
+describe('reliability diagram points', () => {
+  it('drops empty bins and sorts by prediction', () => {
     // Empty buckets came as (0, 0); the line went back to the start and made a loop.
     const bins = [
       { count: 0, mean_predicted: 0, observed_rate: 0 },
@@ -19,14 +19,14 @@ describe('guvenilirlik diyagrami noktalari', () => {
   })
 })
 
-describe('metrik listeleri', () => {
-  it('getirme anahtarlari ada, sonra k degerine gore', () => {
+describe('metric lists', () => {
+  it('retrieval keys by name, then by k value', () => {
     expect(
       retrievalKeys({ 'recall@10': 1, 'ndcg@5': 0.4, 'recall@1': 0.1, 'recall@5': 0.8, mrr: 0.4 }),
     ).toEqual(['ndcg@5', 'recall@1', 'recall@5', 'recall@10'])
   })
 
-  it('tabloya her sayisal metrik girer; orneklem sayisi ve yargic ortalamasi girmez', () => {
+  it('every numeric metric goes into the table; sample count and judge mean do not', () => {
     expect(
       measuredMetrics({
         rouge_l: 0.04,
@@ -40,8 +40,8 @@ describe('metrik listeleri', () => {
   })
 })
 
-describe('guven araligi yontemi', () => {
-  it('kodu ve eski Turkce metni ayni ceviriye baglar', async () => {
+describe('confidence interval method', () => {
+  it('maps the code and the old Turkish text to the same translation', async () => {
     const { default: i18n } = await import('@/i18n')
     await i18n.changeLanguage('en')
     const { intervalMethodText } = await import('./evaluationMetrics')

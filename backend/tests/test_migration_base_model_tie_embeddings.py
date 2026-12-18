@@ -19,7 +19,7 @@ def _script() -> ScriptDirectory:
 
 def test_revision_follows_the_catalog_seed_measurements() -> None:
     script = _script()
-    assert len(script.get_heads()) == 1, "birden fazla head: zincir kopuk"
+    assert len(script.get_heads()) == 1, "more than one head: the chain is broken"
     revision = script.get_revision(REVISION)
     assert revision is not None
     assert revision.down_revision == "0029_catalog_seed_measurements"

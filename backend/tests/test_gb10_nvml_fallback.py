@@ -28,7 +28,7 @@ HOST_USED_MB = 20_000
 
 class NVMLError(Exception):
     def __init__(self, value: int) -> None:
-        super().__init__(f"NVML hata kodu {value}")
+        super().__init__(f"NVML error code {value}")
         self.value = value
 
 
@@ -332,7 +332,7 @@ def test_host_agent_keeps_the_gb10_gpu(host_agent: Any, monkeypatch: pytest.Monk
     _patch_psutil_memory(monkeypatch, host_agent)
 
     gpus = host_agent._nvidia_gpus()
-    assert len(gpus) == 1, "GB10 kayboldu: profil 'Yalnizca CPU' cikardi"
+    assert len(gpus) == 1, "GB10 disappeared: the profile came out as 'CPU only'"
     gpu = gpus[0]
     assert gpu["unified_memory"] is True
     assert gpu["memory_source"] == "unified-system-memory"

@@ -23,8 +23,8 @@ function sseResponse(chunks: string[]): Response {
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('SSE okuyucu', () => {
-  it('parca sinirinda bolunen satirlari birlestirir, [DONE] ile durur', async () => {
+describe('SSE reader', () => {
+  it('joins lines split at a chunk boundary, stops at [DONE]', async () => {
     const events: unknown[] = []
     await readSse(
       sseResponse([
@@ -39,8 +39,8 @@ describe('SSE okuyucu', () => {
   })
 })
 
-describe('akisli sohbet', () => {
-  it('parcalari biriktirir; ilk token suresi ve kullanim motorun yanitindan', async () => {
+describe('streaming chat', () => {
+  it("accumulates the chunks; time to first token and usage from the engine's response", async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = []
     vi.stubGlobal(
       'fetch',
@@ -80,7 +80,7 @@ describe('akisli sohbet', () => {
     expect(decodeRate(result)).toBeCloseTo(10)
   })
 
-  it('motorun hatasini metniyle bildirir (platform kodu yok)', async () => {
+  it("reports the engine's error with its text (no platform code)", async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(
@@ -97,7 +97,7 @@ describe('akisli sohbet', () => {
   })
 })
 
-describe('akis hatalari ve olcumler', () => {
+describe('stream errors and measurements', () => {
   const chat = (chunks: string[]) => {
     vi.stubGlobal(
       'fetch',
@@ -106,7 +106,7 @@ describe('akis hatalari ve olcumler', () => {
     return streamChat('s', [], { max_tokens: 8, temperature: 0 }, { onDelta: () => {} })
   }
 
-  it('akis icindeki motor hatasi basarili-bos yanit degil, hatadir', async () => {
+  it('an engine error inside the stream is an error, not a successful empty response', async () => {
     // Found in a live test: when the error came inside the stream, the response was
     // empty and looked "successful".
     await expect(
@@ -122,13 +122,13 @@ describe('akis hatalari ve olcumler', () => {
     })
   })
 
-  it('metinsiz ve bitissiz biten akis yarida kesilmistir', async () => {
+  it('a stream that ends without text and without a finish was cut off', async () => {
     await expect(
       chat(['data: {"choices":[{"delta":{"role":"assistant","content":""}}]}\n\n']),
     ).rejects.toMatchObject({ code: 'inference_stream_incomplete', status: 502 })
   })
 
-  it('tek parcada gelen yanitta hiz olculmez (3 token icin 20.000 token/sn degil)', () => {
+  it('no speed is measured for a response that arrives in one chunk (not 20,000 tokens/s for 3 tokens)', () => {
     const base = { text: 'Tamam', reasoning: '', finishReason: 'stop', ttftMs: 245 }
     const usage = { prompt_tokens: 12, completion_tokens: 3 }
     expect(decodeRate({ ...base, usage, totalMs: 245.1, chunks: 1 })).toBeNull()
@@ -136,7 +136,7 @@ describe('akis hatalari ve olcumler', () => {
     expect(decodeRate({ ...base, usage, totalMs: 445, chunks: 3 })).toBeCloseTo(10)
   })
 
-  it('baglam kullanimi istem + uretilen token', () => {
+  it('context usage is prompt + generated tokens', () => {
     const base = { text: '', reasoning: '', finishReason: 'stop', ttftMs: 1, totalMs: 2 }
     expect(contextUsed({ ...base, usage: { prompt_tokens: 900, completion_tokens: 100 } })).toBe(
       1000,
@@ -145,7 +145,7 @@ describe('akis hatalari ve olcumler', () => {
     expect(contextUsed(undefined)).toBeNull()
   })
 
-  it('eski vLLM hata bicimi de motor hatasi olarak okunur', async () => {
+  it('the old vLLM error format is also read as an engine error', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(
@@ -171,8 +171,8 @@ describe('akis hatalari ve olcumler', () => {
   })
 })
 
-describe('erisim bilgisi', () => {
-  it('base_url tarayicinin adresinden; anahtar ornege yazilmaz', () => {
+describe('access info', () => {
+  it("base_url from the browser's address; the key is not written into the example", () => {
     const url = endpointUrl(
       { base_path: '/api/v1/inference/sessions/abc/v1' },
       'https://akort.ofis',
@@ -185,7 +185,7 @@ describe('erisim bilgisi', () => {
     expect(python).toContain('model="qwen-test"')
   })
 
-  it('kalan sure dakika olarak; gecmis bitis 0, bitis yoksa null', () => {
+  it('remaining time in minutes; a past end gives 0, no end gives null', () => {
     const now = Date.parse('2026-10-01T10:00:00Z')
     expect(remainingMinutes('2026-10-01T10:30:20Z', now)).toBe(30)
     expect(remainingMinutes('2026-10-01T09:00:00Z', now)).toBe(0)
@@ -193,8 +193,8 @@ describe('erisim bilgisi', () => {
   })
 })
 
-describe('motor ceviri anahtari', () => {
-  it('noktali motor adi (llama.cpp) cevrilebilir bir anahtara doner', async () => {
+describe('engine translation key', () => {
+  it('an engine name with a dot (llama.cpp) maps to a translatable key', async () => {
     const { engineKey } = await import('./inference')
     const i18n = (await import('@/i18n')).default
     expect(i18n.t(`inference.engines.${engineKey('llama.cpp')}`)).toBe('llama.cpp')

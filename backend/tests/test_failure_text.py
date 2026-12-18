@@ -39,22 +39,22 @@ def test_the_provider_sentence_becomes_a_code_without_output() -> None:
 
 
 def test_the_evaluation_container_tail_is_split_from_the_summary() -> None:
-    """The evaluation failure from the live report: summary + "--- son cikti ---" + log."""
-    lines = ["[INFO] asama: loading_model", "[ERROR] RuntimeError: Taban model referansi yok."]
+    """The evaluation failure from the live report: summary + "--- last output ---" + log."""
+    lines = ["[INFO] stage: loading_model", "[ERROR] RuntimeError: No base model reference."]
     message = evaluation_runner._failure_detail(RUNTIME, lines)
     failure = describe(failure_text.EVALUATION, message)
     assert failure is not None
     assert failure["code"] == "runtime"
     assert failure["message"] == RUNTIME
     assert failure["output"] == "\n".join(lines)
-    assert "--- son cikti ---" not in failure["output"]
+    assert "--- last output ---" not in failure["output"]
 
 
 def test_an_evaluation_exception_is_raw_output_under_a_generic_summary() -> None:
     failure = describe(failure_text.EVALUATION, "KeyError: 'eval_f1_micro'")
     assert failure is not None
     assert failure["code"] == "evaluation_failed"
-    assert failure["message"] == "Degerlendirme basarisiz oldu."
+    assert failure["message"] == "Evaluation failed."
     assert failure["output"] == "KeyError: 'eval_f1_micro'"
 
 
@@ -63,8 +63,8 @@ def test_an_evaluation_exception_is_raw_output_under_a_generic_summary() -> None
     [
         (RUNTIME, "runtime"),
         (
-            "Iptal sirasinda egitim sureci hatayla coktu (cikis kodu 5); iptal "
-            "checkpoint'i yazilmamis olabilir.",
+            "The training process crashed during cancellation (exit code 5); the "
+            "cancellation checkpoint may not have been written.",
             "cancel_crashed",
         ),
     ],
@@ -76,14 +76,14 @@ def test_the_script_reported_error_is_output_not_summary(provider: str, code: st
     assert failure is not None
     assert failure["code"] == code
     assert failure["output"] == "KeyError: 'eval_f1_micro'"
-    assert "Betigin bildirdigi" not in failure["message"]
+    assert "Error reported by the script" not in failure["message"]
 
 
 def test_the_summary_of_a_raw_training_message_comes_from_the_error_code() -> None:
-    failure = describe(failure_text.TRAINING, "Egitim bolumu bos.", "data_error")
+    failure = describe(failure_text.TRAINING, "The training split is empty.", "data_error")
     assert failure is not None
     assert failure["code"] == "data_error"
-    assert failure["output"] == "Egitim bolumu bos."
+    assert failure["output"] == "The training split is empty."
     unknown = describe(failure_text.TRAINING, "boom", "yeni_kod")
     assert unknown is not None and unknown["code"] == "training_failed"
 
@@ -97,27 +97,29 @@ def test_numbers_of_a_provider_sentence_become_detail() -> None:
     assert failure is not None
     assert failure["code"] == "cancel_forced"
     assert failure["detail"] == {"grace_seconds": 30}
-    signal = describe(failure_text.TRAINING, "Egitim sureci sinyal 9 ile sonlandi.")
+    signal = describe(failure_text.TRAINING, "The training process was terminated by signal 9.")
     assert signal is not None and signal["detail"] == {"signal": 9}
 
 
 def test_prefix_sentences_keep_the_exception_as_output() -> None:
-    launch = describe(failure_text.TRAINING, "Egitim konteyneri baslatilamadi: docker yok")
+    launch = describe(
+        failure_text.TRAINING, "The training container could not be started: no docker"
+    )
     assert launch is not None
     assert (launch["code"], launch["message"], launch["output"]) == (
         "training_launch_failed",
-        "Egitim konteyneri baslatilamadi.",
-        "docker yok",
+        "The training container could not be started.",
+        "no docker",
     )
     post = describe(
         failure_text.TRAINING,
-        "Egitim tamamlandi ancak son-islem adimlari basarisiz oldu. "
-        "Etkilenen adim(lar): repro: OSError: disk dolu",
+        "Training finished, but the post-processing steps failed. "
+        "Affected step(s): repro: OSError: disk full",
         "post_processing",
     )
     assert post is not None
     assert post["code"] == "post_processing"
-    assert post["output"] == "repro: OSError: disk dolu"
+    assert post["output"] == "repro: OSError: disk full"
 
 
 @pytest.mark.parametrize("code", sorted(export_runner.EXPORT_ERROR_MESSAGES))
@@ -146,7 +148,7 @@ def test_a_rag_container_failure_keeps_stage_reason_and_root_cause(
 ) -> None:
     log = "[INFO] model yukleniyor\nOSError: e5-yok is not a valid model identifier"
     exc = rag_runner.ContainerFailure(
-        f"{purpose} konteyneri 1 koduyla sonlandi: {reason}.", container_log=log
+        f"{purpose} container exited with code 1: {reason}.", container_log=log
     )
     failure = describe(failure_text.RAG_INDEX, rag_runner.failure_message(exc))
     assert failure is not None
@@ -155,30 +157,103 @@ def test_a_rag_container_failure_keeps_stage_reason_and_root_cause(
         "exit_code": 1,
         "variant": failure_text.RAG_EXIT_REASONS[reason],
     }
-    # The root cause first, then the container output; no "Kok neden:" label.
+    # The root cause first, then the container output; no "Root cause:" label.
     assert failure["output"].startswith("OSError: e5-yok is not a valid model identifier")
     assert failure["output"].endswith(log)
-    assert "Kok neden" not in failure["output"]
+    assert "Root cause" not in failure["output"]
 
 
 def test_a_provider_specific_rag_reason_stays_in_the_output() -> None:
     exc = rag_runner.ContainerFailure(
-        "Indeksleme konteyneri -9 koduyla sonlandi: Egitim sureci sinyal 9 ile sonlandi.."
+        "Indexing container exited with code -9: The training process was terminated by signal 9.."
     )
     failure = describe(failure_text.RAG_INDEX, rag_runner.failure_message(exc))
     assert failure is not None
     assert failure["code"] == "rag_indexing_exit"
     assert "variant" not in failure["detail"]
-    assert failure["output"] == "Egitim sureci sinyal 9 ile sonlandi."
+    assert failure["output"] == "The training process was terminated by signal 9."
+
+
+def test_records_written_before_the_english_messages_keep_their_code() -> None:
+    """Failures stored with the ASCII Turkish sentences and separators (before 2026-12)."""
+    runtime = describe(
+        failure_text.EVALUATION,
+        "Egitim calisma zamani hatasiyla sonlandi.\n\n--- son cikti ---\n[ERROR] boom",
+    )
+    assert runtime is not None
+    assert (runtime["code"], runtime["output"]) == ("runtime", "[ERROR] boom")
+    cancelled = describe(
+        failure_text.EVALUATION, "Degerlendirme kullanici tarafindan iptal edildi."
+    )
+    assert cancelled is not None and cancelled["code"] == "evaluation_cancelled"
+    rag = describe(
+        failure_text.RAG_INDEX,
+        "Kok neden: OSError: yok\nIndeksleme konteyneri 1 koduyla sonlandi: calisma zamani hatasi.",
+    )
+    assert rag is not None
+    assert (rag["code"], rag["detail"]) == (
+        "rag_indexing_exit",
+        {"exit_code": 1, "variant": "runtime"},
+    )
+    assert rag["output"] == "OSError: yok"
+    reported = describe(
+        failure_text.TRAINING,
+        "Egitim calisma zamani hatasiyla sonlandi. Betigin bildirdigi hata: KeyError: 'x'",
+    )
+    assert reported is not None
+    assert (reported["code"], reported["output"]) == ("runtime", "KeyError: 'x'")
 
 
 def test_a_rag_exception_without_a_container_is_raw_output() -> None:
     failure = describe(
-        failure_text.RAG_EVALUATION, rag_runner.failure_message(ValueError("bos sorgu"))
+        failure_text.RAG_EVALUATION, rag_runner.failure_message(ValueError("empty query"))
     )
     assert failure is not None
     assert failure["code"] == "rag_evaluation_failed"
-    assert failure["output"] == "ValueError: bos sorgu"
+    assert failure["output"] == "ValueError: empty query"
+
+
+@pytest.mark.parametrize(
+    ("kind", "message", "code", "detail", "output"),
+    [
+        (
+            failure_text.EVALUATION,
+            "Egitim calisma zamani hatasiyla sonlandi.\n\n--- son cikti ---\n[ERROR] boom",
+            "runtime",
+            {},
+            "[ERROR] boom",
+        ),
+        (
+            failure_text.TRAINING,
+            "Egitim calisma zamani hatasiyla sonlandi. Betigin bildirdigi hata: KeyError: 'x'",
+            "runtime",
+            {},
+            "KeyError: 'x'",
+        ),
+        (
+            failure_text.TRAINING,
+            "Egitim sureci sinyal 9 ile sonlandi.",
+            "killed_by_signal",
+            {"signal": 9},
+            None,
+        ),
+        (
+            failure_text.RAG_INDEX,
+            "Kok neden: OSError: yok\nIndeksleme konteyneri 2 koduyla sonlandi: "
+            "bellek yetersiz (OOM).\n--- konteyner ciktisinin sonu ---\nlog",
+            "rag_indexing_exit",
+            {"exit_code": 2, "variant": "oom"},
+            "OSError: yok\n\nlog",
+        ),
+    ],
+)
+def test_records_written_before_the_english_translation_keep_their_codes(
+    kind: str, message: str, code: str, detail: dict[str, Any], output: str | None
+) -> None:
+    """Jobs that failed on an older version carry the ASCII Turkish sentences."""
+    failure = describe(kind, message)
+    assert failure is not None
+    assert (failure["code"], failure["detail"], failure["output"]) == (code, detail, output)
 
 
 # --------------------------------------------------------------------------

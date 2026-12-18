@@ -212,21 +212,21 @@ def main() -> int:
         set_seed(seed, deterministic=bool(config.get("deterministic")))
         splits = load_dataset_rows(spec)
         if not splits.get("train"):
-            reporter.error("data_error", {"message": "Egitim bolumu bos."})
+            reporter.error("data_error", {"message": "The training split is empty."})
             return EXIT_ERROR
 
         train_rows = balance_negatives(
             splits["train"], int(config.get("negatives_per_query", 4)), seed
         )
         reporter.log(
-            f"Egitim ciftleri: {len(splits['train'])} -> {len(train_rows)} "
-            f"(sorgu basina en fazla {config.get('negatives_per_query', 4)} negatif)"
+            f"Training pairs: {len(splits['train'])} -> {len(train_rows)} "
+            f"(at most {config.get('negatives_per_query', 4)} negatives per query)"
         )
         positives = sum(1 for row in train_rows if float(row["label"]) >= 0.5)
         if positives == 0 or positives == len(train_rows):
             reporter.error(
                 "data_error",
-                {"message": "Egitim kumesinde hem pozitif hem negatif cift bulunmalidir."},
+                {"message": "The training set must contain both positive and negative pairs."},
             )
             return EXIT_ERROR
 
@@ -253,15 +253,19 @@ def main() -> int:
         if not k_values or min(k_values) < 1:
             reporter.error(
                 "config_error",
-                {"message": f"eval_k_values en az bir pozitif k icermeli; verilen: {k_values}"},
+                {
+                    "message": (
+                        f"eval_k_values must contain at least one positive k; given: {k_values}"
+                    )
+                },
             )
             return EXIT_ERROR
         ranking_key = f"eval_ndcg_at_{primary_k(k_values)}"
         if eval_rows and not any(float(row["label"]) >= 0.5 for row in eval_rows):
             # The ranking metric is undefined on a validation split with no positives.
             message = (
-                "Dogrulama bolumunde hic pozitif cift yok; siralama metrikleri "
-                "(nDCG/MRR) hesaplanamaz."
+                "The validation split has no positive pairs; ranking metrics "
+                "(nDCG/MRR) cannot be computed."
             )
             if early_stop.requested_patience(config):
                 raise early_stop.EarlyStoppingUnavailable(message)

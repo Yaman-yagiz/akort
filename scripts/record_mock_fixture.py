@@ -206,7 +206,7 @@ class FixtureRecorder:
             "\n".join(json.dumps(event, ensure_ascii=False) for event in self.events) + "\n",
             encoding="utf-8",
         )
-        print(f"{path}: {len(self.events)} olay")
+        print(f"{path}: {len(self.events)} events")
 
 
 def record_llm_sft(
@@ -236,7 +236,7 @@ def record_llm_sft(
         {
             "type": "log",
             "level": "INFO",
-            "message": "Taban model yukleniyor (4-bit NF4).",
+            "message": "Loading the base model (4-bit NF4).",
         },
         at=virtual_time,
     )
@@ -246,7 +246,7 @@ def record_llm_sft(
         {
             "type": "log",
             "level": "INFO",
-            "message": f"train={len(train_contexts)} ornek, vocab={len(vocab)}",
+            "message": f"train={len(train_contexts)} examples, vocab={len(vocab)}",
         },
         at=virtual_time,
     )
@@ -317,7 +317,7 @@ def record_llm_sft(
                 {
                     "type": "log",
                     "level": "INFO",
-                    "message": f"adim {step}/{steps} loss={loss:.4f} lr={current_lr:.2e}",
+                    "message": f"step {step}/{steps} loss={loss:.4f} lr={current_lr:.2e}",
                 },
                 at=virtual_time,
             )
@@ -411,7 +411,7 @@ def record_llm_sft(
         {
             "type": "log",
             "level": "INFO",
-            "message": f"Egitim tamamlandi. Nihai loss={final_loss:.4f}",
+            "message": f"Training finished. Final loss={final_loss:.4f}",
         },
         at=virtual_time + 6,
     )
@@ -581,7 +581,7 @@ def export_from_run(run_id: str, api: str, token: str) -> FixtureRecorder:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--from-run", dest="from_run", help="Gercek run id'sinden disa aktar")
+    parser.add_argument("--from-run", dest="from_run", help="Export from a real run id")
     parser.add_argument("--api", default="http://localhost:8000")
     parser.add_argument("--token", default="")
     parser.add_argument("--output", default=str(FIXTURE_DIR))
@@ -594,12 +594,12 @@ def main() -> int:
         return 0
 
     if not (DEMO_DIR / "cyber_sft_instruction.jsonl").exists():
-        print("Once scripts/generate_demo_datasets.py calistirin.", file=sys.stderr)
+        print("Run scripts/generate_demo_datasets.py first.", file=sys.stderr)
         return 1
 
-    print("LLM SFT fixture'i kaydediliyor (gercek egitim)...")
+    print("Recording the LLM SFT fixture (real training)...")
     record_llm_sft().write(output_dir / "llm-sft-lora.jsonl")
-    print("Metin siniflandirma fixture'i kaydediliyor (gercek egitim)...")
+    print("Recording the text classification fixture (real training)...")
     record_text_classification().write(output_dir / "text-classification.jsonl")
     return 0
 

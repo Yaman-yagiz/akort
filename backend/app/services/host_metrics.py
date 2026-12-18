@@ -64,13 +64,13 @@ class MetricsSource(StrEnum):
 
 
 SOURCE_TRUST = {
-    MetricsSource.HOST_AGENT: "Host uzerinde calisan ajandan olculdu.",
-    MetricsSource.HOST_MOUNT: "Konteynere baglanmis host dosya sisteminden okundu.",
+    MetricsSource.HOST_AGENT: "Measured by the agent running on the host.",
+    MetricsSource.HOST_MOUNT: "Read from the host file system mounted into the container.",
     MetricsSource.CONTAINER: (
-        "Konteyner icinden okundu. macOS/Windows'ta bu degerler Docker VM'ine "
-        "aittir, gercek makineye degil."
+        "Read inside the container. On macOS/Windows these values belong to the Docker "
+        "VM, not the real machine."
     ),
-    MetricsSource.UNKNOWN: "Olcum yapilamadi.",
+    MetricsSource.UNKNOWN: "No measurement could be made.",
 }
 
 
@@ -316,13 +316,13 @@ def container_warning(system: str, release: str) -> str:
     lowered = release.lower()
     if system == "Linux" and "linuxkit" not in lowered and "microsoft" not in lowered:
         return (
-            "Donanim degerleri konteyner icinden okundu (yerel Linux: cogunlukla makinenin "
-            "kendisi). Dogrulanmis olcum icin .env'e AKORT_HOST_METRICS=1 ekleyip "
-            "yeniden baslatin ya da host ajanini calistirin: make agent"
+            "Hardware values were read inside the container (native Linux: mostly the "
+            "machine itself). For a verified measurement add AKORT_HOST_METRICS=1 to .env "
+            "and restart, or run the host agent: make agent"
         )
     return (
-        "Donanim degerleri konteyner icinden okundu; gercek makineyle "
-        "ortusmeyebilir. Host ajanini calistirin: make agent"
+        "Hardware values were read inside the container; they may not match the real "
+        "machine. Run the host agent: make agent"
     )
 
 
@@ -378,7 +378,7 @@ async def _measure() -> HostMetrics:
     metrics = _from_host_mount()
     if metrics is not None:
         if not settings.host_agent_url:
-            metrics.warnings.append("GPU telemetrisi icin host ajani onerilir: make agent")
+            metrics.warnings.append("The host agent is recommended for GPU telemetry: make agent")
         return metrics
 
     # `cpu_percent(interval=0.1)` sleeps 100 ms; when it ran on the event loop the
@@ -549,7 +549,7 @@ async def detected_profile() -> dict[str, Any] | None:
         return await worker_measured_profile()
     return {
         "backend": "cpu",
-        "name": metrics.cpu_model or "Olculmus donanim",
+        "name": metrics.cpu_model or "Measured hardware",
         "accelerator_memory_mb": metrics.ram_total_mb,
         "unified_memory": False,
         "cpu_cores": metrics.cpu_logical,

@@ -124,7 +124,7 @@ async def run_evaluation(ctx: dict[str, Any], eval_run_id: str) -> dict[str, Any
         placement = await admission.reserve(
             kind=admission.EVALUATION,
             ref_id=run_uuid,
-            label=f"degerlendirme {str(run_uuid)[:8]}",
+            label=f"evaluation {str(run_uuid)[:8]}",
             memory_mb=reserve_mb,
             should_stop=lambda: _is_cancel_requested(run_uuid),
             gpu=run_spec.gpu_required,
@@ -228,7 +228,7 @@ async def _run_launched(
     if outcome.exit_code != EXIT_SUCCESS:
         await _fail(
             run_uuid,
-            host_oom_message(outcome) or outcome.error_message or "Degerlendirme basarisiz oldu.",
+            host_oom_message(outcome) or outcome.error_message or "Evaluation failed.",
             log_lines=lines,
         )
         await provider.cleanup(launch.container_id)
@@ -344,7 +344,7 @@ async def _resolve_judge_model(session: AsyncSession, config: dict[str, Any]) ->
         )
     ).scalar_one_or_none()
     if model is None:
-        raise NotFoundError("Yargic modeli katalogda bulunamadi.", code="judge_model_not_found")
+        raise NotFoundError("Judge model not found in the catalog.", code="judge_model_not_found")
     return model.local_path or model.hf_id
 
 
@@ -463,7 +463,7 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
 
         judge_record = await session.get(InferenceSession, uuid.UUID(judge_session["session_id"]))
         if judge_record is None:
-            raise NotFoundError("Yargic oturumu bulunamadi.", code="judge_session_not_found")
+            raise NotFoundError("Judge session not found.", code="judge_session_not_found")
         # It may have closed while waiting in the queue: say so plainly before scoring.
         inference.require_ready(judge_record)
         judge_endpoint = {
@@ -498,7 +498,7 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
 
         record = await session.get(InferenceSession, eval_run.inference_session_id)
         if record is None:
-            raise NotFoundError("Cikarim oturumu bulunamadi.", code="inference_session_not_found")
+            raise NotFoundError("Inference session not found.", code="inference_session_not_found")
         inference.require_ready(record)
         endpoint = {
             "base_url": inference.job_base_url(record),
@@ -616,7 +616,7 @@ def _failure_detail(message: str, log_lines: list[str] | None) -> str:
     tail = "\n".join(line.rstrip() for line in log_lines[-FAILURE_LOG_LINES:])
     if len(tail) > FAILURE_LOG_CHARS:
         tail = "...\n" + tail[-FAILURE_LOG_CHARS:]
-    return f"{message}\n\n--- son cikti ---\n{tail}"
+    return f"{message}\n\n--- last output ---\n{tail}"
 
 
 async def _fail(eval_run_id: uuid.UUID, message: str, log_lines: list[str] | None = None) -> None:

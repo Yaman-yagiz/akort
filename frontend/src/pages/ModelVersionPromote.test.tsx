@@ -79,11 +79,11 @@ const gateWithGaps = (overrides: Partial<PromoteGateResult> = {}) =>
     ...overrides,
   })
 
-describe('Terfi kapisi diyalogu', () => {
+describe('Promotion gate dialog', () => {
   beforeEach(() => signInAsResearcher())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('eksikler ham kod degil insan diliyle ve tamamlanacagi yere baglantiyla', async () => {
+  it('missing items in plain language, not raw codes, with a link to where they are completed', async () => {
     mount(makeVersion(), gateWithGaps())
     const dialog = await screen.findByRole('dialog', { name: t('models.promoteGate') })
     const gaps = await within(dialog).findByTestId('dossier-gaps')
@@ -121,7 +121,7 @@ describe('Terfi kapisi diyalogu', () => {
     )
   })
 
-  it('kapi gerekcesi sunucunun kodlu cumlelerinden arayuz dilinde kurulur', async () => {
+  it("the gate justification is built in the UI language from the server's coded sentences", async () => {
     // The server writes the justification in ASCII Turkish ("Uyum dosyasi eksik (1a, 2c); ...");
     // it showed in Turkish in the English UI too.
     mount(
@@ -143,14 +143,14 @@ describe('Terfi kapisi diyalogu', () => {
     expect(dialog.textContent).not.toContain('Uyum dosyasi eksik')
   })
 
-  it('gerekceyle gecilebilen kapi "engellendi" demez', async () => {
+  it('a gate that can be passed with a justification does not say "blocked"', async () => {
     mount(makeVersion(), gateWithGaps())
     const dialog = await screen.findByRole('dialog', { name: t('models.promoteGate') })
     expect(await within(dialog).findByText(t('models.promoteNeedsReason'))).toBeInTheDocument()
     expect(within(dialog).queryByText(t('models.promoteBlocked'))).toBeNull()
   })
 
-  it('gerekce hatasi dokunmadan gorunmez; gonderme denemesinde gorunur ve istek gitmez', async () => {
+  it('the justification error is hidden until touched; on a submit attempt it shows and no request is sent', async () => {
     const { calls } = mount(makeVersion({ status: 'validated' }), gateWithGaps())
     const dialog = await screen.findByRole('dialog', { name: t('models.promoteGate') })
     await within(dialog).findByTestId('dossier-gaps')
@@ -173,7 +173,7 @@ describe('Terfi kapisi diyalogu', () => {
     )
   })
 
-  it('alana dokunup bos birakinca hata gorunur', async () => {
+  it('the error shows after touching the field and leaving it empty', async () => {
     mount(makeVersion({ status: 'validated' }), gateWithGaps())
     const dialog = await screen.findByRole('dialog', { name: t('models.promoteGate') })
     const reason = await within(dialog).findByRole('textbox')

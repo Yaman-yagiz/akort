@@ -385,9 +385,9 @@ Her adım bir öncekine dayanır; kırmızı çıkan adımda durup raporlayın.
 16. Worker logunda `worker.docker_unreachable` **yok**; ayrıca
     `docker compose ... exec worker-gpu python -c "import docker; c=docker.from_env();
     print(c.ping(), c.api.api_version)"` → `True`, API ≥ 1.45 (aynısı `worker-cpu` için).
-17. `make smoke-train-docker` → `GECTI`: iş dizini (M2) ve HF önbelleği (M3)
+17. `make smoke-train-docker` → `PASSED`: iş dizini (M2) ve HF önbelleği (M3)
     gerçek daemon'da doğrulanır; 4-bit ile bitsandbytes da denenir. Çıktıda
-    `Sikilastirma (P7) uygulanmis` satırı olmalı (özel IPC, `cap_drop ALL`,
+    `Hardening (P7) applied` satırı olmalı (özel IPC, `cap_drop ALL`,
     `no-new-privileges`, süreç tavanı, salt okunur kök). Bir imaj salt okunur
     kökte yazmaya çalışıp düşerse (ör. `/root/.cache`), hata ayıklarken geçici
     olarak `.env`'de `JOB_READ_ONLY_ROOTFS=false` verilebilir; diğer sıkılaştırmalar
@@ -396,7 +396,7 @@ Her adım bir öncekine dayanır; kırmızı çıkan adımda durup raporlayın.
     sürücü/CUDA dolu, telemetri grafiği akıyor. Donanım sayfası profil kaynağı
     `host-agent`/`configured`, backend `cuda`, compute capability 12.1.
 19. Eğitim: `llm-sft-lora`, Qwen2.5-0.5B, `4bit-nf4`, `max_steps=20`: konteyner logunda
-    `[memory_guard] CUDA bellek tavani: oran 0.75`; model paylaşılan önbelleğe iniyor ve
+    `[memory_guard] CUDA memory cap: fraction 0.75`; model paylaşılan önbelleğe iniyor ve
     ikinci koşuda yeniden inmiyor; loss düşüyor, checkpoint S3'te, MLflow'da run var.
     Aynısı `none-bf16` ile; ön-uçuş kapasitesi Donanım sayfasıyla aynı.
 20. OOM yolu: `.env`'de `TRAINING_CUDA_MEMORY_FRACTION=0.1`, `make up-spark`, büyük

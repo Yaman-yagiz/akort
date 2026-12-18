@@ -21,14 +21,14 @@ const JOBS = Array.from({ length: 6 }, (_, index) =>
 const box = (index: number) =>
   screen.getByRole('checkbox', { name: t('insights.runs.selectRun', { name: `kosu-${index}` }) })
 
-describe('Karsilastirma secicisi', () => {
+describe('Comparison picker', () => {
   beforeEach(() => useUiStore.setState({ activeProjectId: PROJECT_ID }))
   afterEach(() => {
     useUiStore.setState({ activeProjectId: null })
     vi.unstubAllGlobals()
   })
 
-  it('yalnizca tamamlanan kosular istenir; satira tiklamak secer, en fazla 5, kutu secimi kaldirir', async () => {
+  it('only completed runs are requested; clicking a row selects it, at most 5, the checkbox deselects', async () => {
     const { calls } = stubApi({ 'GET /v1/training/jobs': page(JOBS) })
     const onCompare = vi.fn()
     renderWithProviders(<RunPicker initial={['job-0']} onCompare={onCompare} />)
@@ -58,7 +58,7 @@ describe('Karsilastirma secicisi', () => {
     expect(onCompare).toHaveBeenCalledWith(['job-0', 'job-1', 'job-2'])
   })
 
-  it('tek secimle karsilastirma kapali; liste yuklenemezse tekrar dene', async () => {
+  it('comparison disabled with a single selection; retry when the list fails to load', async () => {
     let reads = 0
     stubApi({
       'GET /v1/training/jobs': () =>
@@ -74,7 +74,7 @@ describe('Karsilastirma secicisi', () => {
     await waitFor(() => expect(reads).toBe(2))
   })
 
-  it('tamamlanmis kosu yoksa bunu soyler', async () => {
+  it('says so when there are no completed runs', async () => {
     stubApi({ 'GET /v1/training/jobs': page([]) })
     renderWithProviders(<RunPicker initial={[]} onCompare={vi.fn()} />)
     expect(await screen.findByText(t('insights.compare.pickEmpty'))).toBeInTheDocument()

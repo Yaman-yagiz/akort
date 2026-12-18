@@ -118,13 +118,13 @@ const MAINTAINER = {
   },
 }
 
-describe('Tarama sayfasi', () => {
+describe('Sweep page', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     useAuthStore.setState({ user: null })
   })
 
-  it('liderlik tablosunu sirayla gosterir', async () => {
+  it('shows the leaderboard in order', async () => {
     mount()
     await waitFor(() => expect(screen.getByText('qa-tarama-lr')).toBeInTheDocument())
     // The winner's value is on screen.
@@ -132,7 +132,7 @@ describe('Tarama sayfasi', () => {
     expect(screen.getAllByText('0.009524').length).toBeGreaterThan(0)
   })
 
-  it('YALNIZCA taramanin degistirdigi alanlari gosterir', async () => {
+  it('shows ONLY the fields the sweep varied', async () => {
     mount()
     // `config` is the WHOLE resolved configuration. Printing the unchanged
     // fields too would lose the changed value among them.
@@ -142,7 +142,7 @@ describe('Tarama sayfasi', () => {
     expect(screen.queryByText(/per_device_batch_size=/)).not.toBeInTheDocument()
   })
 
-  it('dar fark uyarisini TABLONUN USTUNDE gosterir', async () => {
+  it('shows the narrow-difference warning ABOVE THE TABLE', async () => {
     const narrow = {
       ...SWEEP,
       summary: { ...SWEEP.summary, margin: 0.0004, range: 0.17, margin_is_narrow: true },
@@ -159,13 +159,13 @@ describe('Tarama sayfasi', () => {
     ).toBeTruthy()
   })
 
-  it('dar olmayan farkta uyari cikmaz', async () => {
+  it('no warning for a difference that is not narrow', async () => {
     mount()
     await waitFor(() => expect(screen.getAllByText('0.180103').length).toBeGreaterThan(0))
     expect(screen.queryByText(label('sweeps.narrowMargin'))).not.toBeInTheDocument()
   })
 
-  it('sonucu olmayan deneme SIFIR yazilmaz', async () => {
+  it('a trial without a result is NOT written as ZERO', async () => {
     const withUnscored = {
       ...SWEEP,
       summary: {
@@ -187,7 +187,7 @@ describe('Tarama sayfasi', () => {
     expect(cells.some((element) => element.closest('td'))).toBe(true)
   })
 
-  it('OOM sonrasi kucultulmus yeniden denemeyi isaretler', async () => {
+  it('flags a scaled-down retry after an OOM', async () => {
     const failed = { ...trial(null, null, { learning_rate: 1e-4, class_weighting: 'balanced' }) }
     const retry = {
       ...trial(4, 0.009524, { learning_rate: 1e-4, class_weighting: 'balanced' }),
@@ -207,7 +207,7 @@ describe('Tarama sayfasi', () => {
     expect(badges[0]).toHaveTextContent(label('sweeps.downscaledRetry'))
   })
 
-  it('reddedilen kombinasyonu NEDENIYLE gosterir', async () => {
+  it('shows a rejected combination WITH ITS REASON', async () => {
     const rejected = {
       ...SWEEP,
       queued_trials: 0,
@@ -228,7 +228,7 @@ describe('Tarama sayfasi', () => {
     expect(screen.getByText(/uydurma_alan/)).toBeInTheDocument()
   })
 
-  it('on-ucus reddini sorunlariyla ve arayuz dilinde gosterir', async () => {
+  it('shows a preflight rejection with its issues and in the UI language', async () => {
     // The reason used to be only the server's generic ASCII Turkish sentence
     // ("Konfigurasyon on-ucus kontrolunden gecmedi"); which problem dropped
     // the trial was not visible.
@@ -261,7 +261,7 @@ describe('Tarama sayfasi', () => {
     expect(screen.queryByText(/on-ucus kontrolunden gecmedi/)).toBeNull()
   })
 
-  it('siralama metrigini uretmeyen taramayi soyler ve metrigi yeniden secer', async () => {
+  it('states a sweep that does not produce the ranking metric and chooses the metric again', async () => {
     // The table template does not produce `eval/loss`; a sweep opened with the old default
     // finished without ranking any trial and there was no way to fix it.
     const missing = {
@@ -326,7 +326,7 @@ describe('Tarama sayfasi', () => {
     )
   })
 
-  it('bekleyen denemeleri tek adimda durdurur', async () => {
+  it('stops pending trials in one step', async () => {
     const running = {
       ...SWEEP,
       status: 'running',
@@ -375,7 +375,7 @@ describe('Tarama sayfasi', () => {
     )
   })
 
-  it('durmus taramayi ad onayiyla siler ve kalan egitim sayisini soyler', async () => {
+  it('deletes a stopped sweep with name confirmation and states the remaining training count', async () => {
     const calls: Array<{ method: string; path: string; body: unknown }> = []
     useUiStore.setState({ activeProjectId: PROJECT_ID })
     // Deleting needs `training:delete` (maintainer, owner).
@@ -434,7 +434,7 @@ describe('Tarama sayfasi', () => {
     ).toBe(false)
   })
 
-  it('yeni olusturulan taramayi liste tazelenene kadar bekler, baskasini acmaz', async () => {
+  it('waits for a newly created sweep until the list refreshes, does not open another', async () => {
     // The create page arrives with `?sweep=<new>`; the cached list may be stale.
     const other = { ...SWEEP, id: 'baska-tarama', name: 'eski-tarama' }
     let listCalls = 0
@@ -494,14 +494,14 @@ function mountSweeps(routes: Record<string, unknown>, route = '/app/sweeps') {
   return api
 }
 
-describe('Tarama sayfasi: secim, gezinme ve retler', () => {
+describe('Sweep page: selection, navigation and rejections', () => {
   beforeEach(() => useToastStore.setState({ toasts: [] }))
   afterEach(() => {
     vi.unstubAllGlobals()
     useAuthStore.setState({ user: null })
   })
 
-  it('listeden baska tarama secilir ve adrese yazilir; deneme satiri kosusunu acar', async () => {
+  it('another sweep is chosen from the list and written into the address; a trial row opens its run', async () => {
     const other = {
       ...SWEEP,
       id: OTHER_ID,
@@ -532,7 +532,7 @@ describe('Tarama sayfasi: secim, gezinme ve retler', () => {
     expect(await screen.findByTestId('where')).toHaveTextContent('/app/runs/job-ikinci')
   })
 
-  it('tarama ayrintisi alinamazsa neden ve tekrar dene gosterilir', async () => {
+  it('if the sweep detail cannot be fetched the reason and a retry are shown', async () => {
     let reads = 0
     mountSweeps({
       'GET /v1/training/sweeps': [SWEEP],
@@ -544,7 +544,7 @@ describe('Tarama sayfasi: secim, gezinme ve retler', () => {
     expect(reads).toBe(2)
   })
 
-  it('dusen denemeler nedenleriyle; butce ve tekrar uretim bilgileri gosterilir', async () => {
+  it('failed trials with their reasons; budget and reproduction info are shown', async () => {
     const withFacts = {
       ...SWEEP,
       summary: {
@@ -584,7 +584,7 @@ describe('Tarama sayfasi: secim, gezinme ve retler', () => {
     ).toBeInTheDocument()
   })
 
-  it('metrik, durdurma ve silme reddi bildirilir; pencerelerden vazgecilir', async () => {
+  it('metric, stop and delete rejections are reported; dialogs can be cancelled', async () => {
     useAuthStore.setState({ user: MAINTAINER as never, isReady: true })
     const running = {
       ...SWEEP,

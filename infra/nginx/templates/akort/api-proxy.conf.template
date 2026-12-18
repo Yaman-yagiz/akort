@@ -1,17 +1,17 @@
-# Ad istek aninda cozulur (default.conf `resolver`): API konteyneri yeniden
-# olusturulsa da nginx'i yeniden baslatmak gerekmez. Degiskenli proxy_pass'te
-# URI kismi yoktur; istek yolu oldugu gibi gecer.
+# The name is resolved per request (default.conf `resolver`): even if the API
+# container is recreated, nginx does not need a restart. A proxy_pass with a
+# variable has no URI part; the request path passes as is.
 set $akort_api http://api:8000;
 proxy_pass $akort_api;
 proxy_http_version 1.1;
 proxy_set_header Host $host;
-# Istemci adresi YALNIZCA nginx'in gordugu TCP esidir: istemcinin gonderdigi
-# X-Real-IP / X-Forwarded-For ezilir (hiz siniri ve denetim kaydi bunu okur).
+# The client address is ONLY the TCP peer nginx sees: X-Real-IP / X-Forwarded-For
+# sent by the client are overwritten (the rate limit and the audit log read them).
 proxy_set_header X-Real-IP $remote_addr;
 proxy_set_header X-Forwarded-For $remote_addr;
 proxy_set_header X-Forwarded-Proto $scheme;
 proxy_read_timeout 300s;
 
-# SSE: tamponlama kapali olmali.
+# SSE: buffering must be off.
 proxy_buffering off;
 proxy_cache off;

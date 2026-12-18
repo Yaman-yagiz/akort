@@ -123,7 +123,7 @@ async def test_the_annotator_never_sees_the_judges_score(
     assert created.json()["source_eval_run_id"] == str(run_id)
     # The guideline is not left empty: an unwritten guideline is a different
     # guideline in each labeler's head.
-    assert "puanlamak" in created.json()["guideline_md"]
+    assert "score the model's answer" in created.json()["guideline_md"]
 
     tasks = (
         await client.get(
@@ -132,7 +132,7 @@ async def test_the_annotator_never_sees_the_judges_score(
             headers=researcher_headers,
         )
     ).json()
-    assert tasks, "gorev uretilmedi"
+    assert tasks, "no tasks were generated"
     for task in tasks:
         payload = task["payload_json"]
         assert "judge_score" not in payload
@@ -227,7 +227,7 @@ async def test_the_agreement_flows_back_into_the_judge_verdict(
     judge_block = after["results_json"]["judge"]
     assert judge_block["human_agreement"]["kappa"] == report["kappa"]
     check = next(c for c in judge_block["validity"]["checks"] if c["name"] == "human_agreement")
-    assert check["status"] != "not_measured", "olcum yapildi ama hukum guncellenmedi"
+    assert check["status"] != "not_measured", "measured, but the verdict was not updated"
 
 
 async def test_an_uncertain_annotation_is_not_counted_as_a_score(

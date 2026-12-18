@@ -30,8 +30,8 @@ afterEach(async () => {
   })
 })
 
-describe('erisilebilir adlar i18n den gelir', () => {
-  it('Select arama kutusu ve temizle dugmesi', async () => {
+describe('accessible names come from i18n', () => {
+  it('Select search box and clear button', async () => {
     const items = Array.from({ length: 12 }, (_, index) => ({
       value: `v${index}`,
       label: `Secenek ${index}`,
@@ -46,13 +46,13 @@ describe('erisilebilir adlar i18n den gelir', () => {
     expect(screen.queryByLabelText('Filter options')).toBeNull()
   })
 
-  it('NumberField artir/azalt dugmeleri', () => {
+  it('NumberField increment/decrement buttons', () => {
     render(<NumberField aria-label="Sayi" value={4} onValueChange={() => {}} />)
     expect(screen.getByRole('button', { name: tr.app.increase })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: tr.app.decrease })).toBeInTheDocument()
   })
 
-  it('bildirim kapatma dugmesi arayuz dilinde', async () => {
+  it('the notification close button in the UI language', async () => {
     await act(async () => {
       await i18n.changeLanguage('en')
     })
@@ -62,8 +62,8 @@ describe('erisilebilir adlar i18n den gelir', () => {
   })
 })
 
-describe('karsilama sayfasi', () => {
-  it('saglayici icin uydurma sabit deger yazmaz', () => {
+describe('landing page', () => {
+  it('does not write an invented fixed value for the provider', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ status: 'ready', checks: {} }))),

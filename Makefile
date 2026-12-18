@@ -245,8 +245,8 @@ worker-host: ## Run a worker on the host: make worker-host [q=gpu|cpu]
 	@test -d $(BACKEND)/.venv || { echo "Run 'make setup' first."; exit 1; }
 	@test -x $(TRAINING)/.venv/bin/python || \
 		echo "WARNING: no $(TRAINING)/.venv. For training: make setup-training-host"
-	@# Host ortamlari depo guncellense de yenilenmez; eski surumle worker/egitim
-	@# konteynerden farkli davranir (scripts/check_env_pins.py).
+	@# Host environments are not refreshed when the repository is updated; with old
+	@# versions the worker/training behaves differently from the container (scripts/check_env_pins.py).
 	@if ! $(BACKEND)/.venv/bin/python scripts/check_env_pins.py \
 		$(BACKEND)/requirements.txt $(BACKEND)/requirements-extra.txt; then \
 		echo "The worker environment ($(BACKEND)/.venv) differs from the pinned versions."; \

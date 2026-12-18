@@ -46,7 +46,7 @@ def test_random_sampling_is_seeded_and_repeatable() -> None:
     space = {"a": [1, 2, 3, 4], "b": [1, 2, 3]}
     first = sweeps.expand(space, strategy="random", max_trials=5, seed=7)
     second = sweeps.expand(space, strategy="random", max_trials=5, seed=7)
-    assert first == second, "ayni seed ayni denemeleri vermeli"
+    assert first == second, "the same seed must give the same trials"
     assert sweeps.expand(space, strategy="random", max_trials=5, seed=8) != first
 
 
@@ -115,7 +115,7 @@ def test_a_field_the_template_does_not_accept_is_refused_upfront() -> None:
     with pytest.raises(ValidationError) as error:
         sweeps.assert_fields_exist("text-classification", {"uydurma_alan": [1, 2]})
     assert error.value.code == "sweep_unknown_field"
-    assert "learning_rate" in str(error.value), "kabul edilenler listelenmeli"
+    assert "learning_rate" in str(error.value), "the accepted fields must be listed"
 
 
 def test_a_real_field_passes() -> None:
@@ -209,7 +209,7 @@ def test_a_trial_is_an_ordinary_training_job() -> None:
 
     source = inspect.getsource(create_sweep)
     assert "await create_job(session, create, user_id=user_id)" in source
-    assert "rejected.append" in source, "on-ucusun reddi sessizce atilmamali"
+    assert "rejected.append" in source, "a preflight rejection must not be dropped silently"
 
 
 def test_the_trial_limit_protects_a_single_gpu() -> None:
@@ -301,7 +301,7 @@ def test_a_narrow_margin_is_named_and_the_tied_candidates_are_counted() -> None:
     summary = sweeps.summarize(trials, "eval/f1_macro", sweep=_Sweep())
     assert summary["margin_is_narrow"] is True
     assert summary["indistinguishable_count"] == 1
-    assert "bir sonraki seed" in summary["margin_note"]
+    assert "the next seed" in summary["margin_note"]
 
 
 def test_a_decisive_win_is_not_flagged_as_noise() -> None:

@@ -38,7 +38,7 @@ RAW_GATE_COMMAND = re.compile(
 
 BASH = shutil.which("bash") or "/bin/bash"
 
-needs_make = pytest.mark.skipif(shutil.which("make") is None, reason="make yok")
+needs_make = pytest.mark.skipif(shutil.which("make") is None, reason="no make")
 
 
 def _makefile() -> str:
@@ -47,7 +47,7 @@ def _makefile() -> str:
 
 def _prerequisites(target: str) -> list[str]:
     match = re.search(rf"^{re.escape(target)}:([^#\n]*)", _makefile(), re.MULTILINE)
-    assert match, f"Makefile'da `{target}` hedefi yok"
+    assert match, f"no `{target}` target in the Makefile"
     return match.group(1).split()
 
 
@@ -88,13 +88,13 @@ def _make_steps(job: str) -> list[str]:
 
 def _make_variable(name: str) -> list[str]:
     match = re.search(rf"^{name} :?= (.+)$", _makefile(), re.MULTILINE)
-    assert match, f"Makefile'da {name} yok"
+    assert match, f"{name} missing from the Makefile"
     return match.group(1).split()
 
 
 def _hook_array(name: str) -> list[str]:
     match = re.search(rf"^{name}=\(([^)]*)\)", HOOK.read_text(encoding="utf-8"), re.MULTILINE)
-    assert match, f"kancada {name} dizisi yok"
+    assert match, f"no {name} array in the hook"
     return match.group(1).split()
 
 
@@ -128,7 +128,7 @@ def test_static_checks_run_before_tests_in_the_workflow() -> None:
 
 def test_ci_workflow_has_no_raw_gate_commands() -> None:
     offending = [run for run in _workflow_runs() if RAW_GATE_COMMAND.search(run)]
-    assert offending == [], "kontrol Makefile hedefi olarak yazilmali"
+    assert offending == [], "the check must be written as a Makefile target"
 
 
 @needs_make
@@ -149,7 +149,9 @@ def test_make_ci_runs_every_check_with_coverage_gates() -> None:
     )
     tests = ("pytest -q -rs --cov=app", "run test:coverage", "run build")
     last_static = max(dry_run.index(command) for command in static)
-    assert all(dry_run.index(command) > last_static for command in tests), "testler statikten sonra"
+    assert all(dry_run.index(command) > last_static for command in tests), (
+        "tests after the static checks"
+    )
     for command in (
         "ruff check backend training scripts agent",
         "ruff format --check backend/app backend/tests backend/tests_live",
@@ -175,7 +177,7 @@ def test_coverage_thresholds_are_enforced() -> None:
     assert '"test:coverage": "vitest run --coverage"' in package
     vitest = (REPO / "frontend" / "vitest.config.ts").read_text(encoding="utf-8")
     thresholds = re.search(r"thresholds: \{([^}]*)\}", vitest)
-    assert thresholds, "vitest.config.ts kapsama esigi tanimlamiyor"
+    assert thresholds, "vitest.config.ts does not define a coverage threshold"
     values = dict(re.findall(r"(\w+): (\d+)", thresholds.group(1)))
     assert set(values) == {"statements", "branches", "functions", "lines"}
     assert all(int(value) > 0 for value in values.values())
@@ -184,7 +186,7 @@ def test_coverage_thresholds_are_enforced() -> None:
 def test_hook_scope_matches_makefile() -> None:
     assert _hook_array("lint_paths") == _make_variable("RUFF_LINT_PATHS")
     assert _hook_array("format_paths") == _make_variable("RUFF_FORMAT_PATHS")
-    assert os.access(HOOK, os.X_OK), "kanca calistirilabilir olmali"
+    assert os.access(HOOK, os.X_OK), "the hook must be executable"
 
 
 # --- pre-commit hook (real ruff + git) --------------------------------------
@@ -198,7 +200,7 @@ def _ruff() -> str | None:
     return str(local) if local.exists() else None
 
 
-needs_ruff = pytest.mark.skipif(_ruff() is None, reason="ruff yok")
+needs_ruff = pytest.mark.skipif(_ruff() is None, reason="no ruff")
 
 
 def _clean_env(**extra: str) -> dict[str, str]:
@@ -259,7 +261,7 @@ def test_hook_rejects_unformatted_file(repo: Path) -> None:
     result = _hook(repo)
 
     assert result.returncode == 1
-    assert "bicim farki: training/common/step.py" in result.stderr
+    assert "format difference: training/common/step.py" in result.stderr
 
 
 @needs_ruff
@@ -306,7 +308,7 @@ def test_hook_reports_skipped_prettier_without_node_modules(repo: Path) -> None:
     result = _hook(repo)
 
     assert result.returncode == 0
-    assert "prettier kontrolu ATLANDI (1 dosya)" in result.stderr
+    assert "prettier check SKIPPED (1 file(s))" in result.stderr
 
 
 def test_hook_fails_without_ruff(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
@@ -326,7 +328,7 @@ def test_hook_fails_without_ruff(repo: Path, tmp_path_factory: pytest.TempPathFa
     )
 
     assert result.returncode == 1
-    assert "ruff bulunamadi" in result.stderr
+    assert "ruff not found" in result.stderr
 
 
 @needs_ruff
@@ -336,14 +338,14 @@ def test_hook_rejects_a_large_new_file_but_not_an_existing_one(repo: Path) -> No
     result = _hook(repo)
 
     assert result.returncode == 1
-    assert "buyuk dosya: docs/big.json (513 KB > 512 KB)" in result.stderr
+    assert "large file: docs/big.json (513 KB > 512 KB)" in result.stderr
 
     _git(
         repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "x"
     )
     _write(repo, "docs/big.json", "y" * (600 * 1024))
 
-    assert _hook(repo).returncode == 0, "var olan buyuk dosya guncellenebilir"
+    assert _hook(repo).returncode == 0, "an existing large file can be updated"
 
 
 @needs_ruff
@@ -355,4 +357,4 @@ def test_hook_rejects_unresolved_merge_conflict_even_in_a_large_file(repo: Path)
     result = _hook(repo)
 
     assert result.returncode == 1
-    assert "birlesme catismasi isareti: docs/notes.md" in result.stderr
+    assert "merge conflict marker: docs/notes.md" in result.stderr

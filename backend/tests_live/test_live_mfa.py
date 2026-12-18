@@ -218,7 +218,7 @@ def test_wrong_codes_lock_the_second_step(admin: Api, accounts: list[Account]) -
     audit = admin.ok(
         admin.get("/v1/audit-logs", params={"action": "auth.mfa_locked", "search": account.email})
     )["items"]
-    assert audit, "kilit denetim kaydina yazilmadi"
+    assert audit, "the lockout was not written to the audit log"
 
 
 def test_an_admin_resets_a_lost_device(admin: Api, accounts: list[Account]) -> None:

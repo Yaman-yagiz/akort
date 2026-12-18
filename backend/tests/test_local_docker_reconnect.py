@@ -109,14 +109,14 @@ async def test_a_broken_log_stream_resumes_without_losing_or_repeating_lines(
         streams=[
             [b"satir 1\n", b"satir 2\n"],
             # Reconnecting yields the overlapping line ("satir 2") again.
-            [b"satir 2\n", b"satir 3\n", b"[INFO] asama: done\n"],
+            [b"satir 2\n", b"satir 3\n", b"[INFO] stage: done\n"],
         ],
         states=["running", "exited"],
     )
     lines = [line async for line in _provider(container).stream_logs("c" * 64)]
-    assert lines == ["satir 1", "satir 2", "satir 3", "[INFO] asama: done"]
+    assert lines == ["satir 1", "satir 2", "satir 3", "[INFO] stage: done"]
     assert "since" not in container.log_calls[0]
-    assert container.log_calls[1]["since"] > 0, "kopan akis son satirdan yeniden baglanir"
+    assert container.log_calls[1]["since"] > 0, "a dropped stream reconnects from the last line"
 
 
 async def test_a_finished_container_ends_the_log_stream() -> None:

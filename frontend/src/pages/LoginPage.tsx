@@ -310,7 +310,9 @@ export default function LoginPage() {
                 }}
               >
                 <KeyRound className="h-3.5 w-3.5" />
-                {t('enterprise.sso.button', { provider: sso.provider_name })}
+                {t('enterprise.sso.button', {
+                  provider: sso.provider_name || t('enterprise.sso.defaultProvider'),
+                })}
               </Button>
             </div>
           )}

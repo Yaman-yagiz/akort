@@ -47,7 +47,7 @@ NEW_CA=0
 CHECK=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --host) EXTRA_HOSTS+=("${2:?--host bir ad ister}"); shift ;;
+    --host) EXTRA_HOSTS+=("${2:?--host needs a name}"); shift ;;
     --renew) RENEW=1 ;;
     --new-ca) NEW_CA=1; RENEW=1 ;;
     --check) CHECK=1 ;;

@@ -132,7 +132,7 @@ Konteynerle platform arasındaki sözleşme dört çıkış kodudur: `0` başar�
 | Hata kodu | Ekranda | Tipik kaynak |
 |---|---|---|
 | `oom` | GPU belleği yetersiz (OOM) | Çıkış kodu 2 |
-| `data_error` | Veri hatası | Hazırlıkta veri kopyalanamadı, ya da betik veri hatası bildirdi (örneğin *"Egitim bolumu bos."* ya da eğitim örneklerinin yarısından fazlasında cevabın `max_seq_length`'te tümüyle kesilmesi) |
+| `data_error` | Veri hatası | Hazırlıkta veri kopyalanamadı, ya da betik veri hatası bildirdi (örneğin *"The training split is empty."* ya da eğitim örneklerinin yarısından fazlasında cevabın `max_seq_length`'te tümüyle kesilmesi) |
 | `non_finite_loss` | Kayıp NaN (eğitim bozuldu) | Kayıp, gradyan normu ya da değerlendirme kaybı NaN/sonsuz oldu; betik eğitimi o adımda durdurdu. Ağırlıklar geri dönmez şekilde bozulduğu için devam edilmez |
 | `runtime` | Çalışma zamanı hatası | Çıkış kodu 1, betiğin bildirdiği istisna |
 | `validation` | Doğrulama hatası | Yapılandırma doğrulanamadı |
@@ -319,7 +319,7 @@ Neden ve ne zaman gerektiği [Donanım, bellek ve kapasite](/app/docs/donanim#dg
 - Tokenizer ve model, katalogdaki `local_path` ya da `hf_id`'den yüklenir; `HF_TOKEN` yalnızca işe verilmişse kullanılır.
 - `quantization='4bit-nf4'` ise bitsandbytes NF4 (double quant açık, hesaplama dtype'ı `bnb_4bit_compute_dtype`), `8bit` ise LLM.int8() yüklemesi yapılır; ardından model k-bit eğitime hazırlanır.
 - Ağırlık dtype'ı: CUDA'da `bf16` açıksa bfloat16, değilse float16. CUDA dışında (MPS, CPU) model **float32** yüklenir; karma hassasiyet yalnızca CUDA'da açılır.
-- LoRA katmanları `lora_r`, `lora_alpha`, `lora_dropout` ve hedef modüllerle eklenir. Log'a eğitilebilir parametre oranı yazılır: *"LoRA parametreleri: x / y (%z)"*.
+- LoRA katmanları `lora_r`, `lora_alpha`, `lora_dropout` ve hedef modüllerle eklenir. Log'a eğitilebilir parametre oranı yazılır: *"LoRA parameters: x / y (z%)"*.
 - `training_backend` Unsloth'a çözüldüyse model Unsloth çekirdekleriyle kurulur; tokenizer, veri işleme ve olaylar aynıdır.
 
 ### 3. Veri yükleme ve tokenizasyon
@@ -466,7 +466,7 @@ Soy ağacı korunur, bu yüzden şunlar silinmez:
 
 ### Checkpoint'ten devam
 
-**Checkpoint'ten devam et** düğmesi bağlantısı kopan (`orphaned`), iptal edilen ve devam önerilen nedenle başarısız olan (`disk_full`; süre sınırı ya da yürütücü hatasıyla `infrastructure`) işlerde görünür. Bir eğitimi duraklatmak için iptal edin: eğitim checkpoint yazarak durur, sonra bu düğmeyle sürdürülür. Koşunun silinmemiş en son checkpoint'inden başlayan **yeni bir iş** açar (adı `… (devam @adım)`, etiketi `resumed`; zincirde ad uzamaz, yalnızca son adım yazar); API üzerinden belirli bir checkpoint de seçilebilir. Optimizer durumu ve adım sayacı checkpoint'ten geri yüklenir. Kaynak iş hâlâ kuyrukta ya da koşuyorsa devam açılmaz; aynı checkpoint'ten zaten bekleyen bir devam işi varsa ikincisi açılmaz. Bağlantısı kopan işler için [Altyapı](/app/infrastructure) sayfasındaki **Bağlantısı kopan job'lar** listesinde **Devam ettir** düğmesi de vardır.
+**Checkpoint'ten devam et** düğmesi bağlantısı kopan (`orphaned`), iptal edilen ve devam önerilen nedenle başarısız olan (`disk_full`; süre sınırı ya da yürütücü hatasıyla `infrastructure`) işlerde görünür. Bir eğitimi duraklatmak için iptal edin: eğitim checkpoint yazarak durur, sonra bu düğmeyle sürdürülür. Koşunun silinmemiş en son checkpoint'inden başlayan **yeni bir iş** açar (adı `… (resume @adım)`, etiketi `resumed`; zincirde ad uzamaz, yalnızca son adım yazar); API üzerinden belirli bir checkpoint de seçilebilir. Optimizer durumu ve adım sayacı checkpoint'ten geri yüklenir. Kaynak iş hâlâ kuyrukta ya da koşuyorsa devam açılmaz; aynı checkpoint'ten zaten bekleyen bir devam işi varsa ikincisi açılmaz. Bağlantısı kopan işler için [Altyapı](/app/infrastructure) sayfasındaki **Bağlantısı kopan job'lar** listesinde **Devam ettir** düğmesi de vardır.
 
 Devam ile **Önceki bir versiyondan başla** farklıdır: ikincisinde yalnızca ağırlıklar alınır, optimizer sıfırdan kurulur ve adım sayacı 0'dan başlar. İkisi aynı işte birlikte istenemez.
 

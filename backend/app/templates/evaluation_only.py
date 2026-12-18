@@ -50,10 +50,9 @@ class EvaluationOnlyConfig(BaseModel):
 SPEC = register(
     TemplateSpec(
         key="evaluation-only",
-        name="Yalnizca Degerlendirme",
+        name="Evaluation Only",
         description=(
-            "Egitim yapmadan, mevcut bir checkpoint veya model versiyonu "
-            "uzerinde degerlendirme calistirir."
+            "Runs an evaluation on an existing checkpoint or model version without training."
         ),
         modality=Modality.TEXT,
         task_type=TaskType.LLM_SFT,

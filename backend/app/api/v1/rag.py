@@ -96,10 +96,10 @@ async def _load_version_rows(
         await session.execute(select(DatasetVersion).where(DatasetVersion.id == dataset_version_id))
     ).scalar_one_or_none()
     if version is None:
-        raise NotFoundError("Veri seti versiyonu bulunamadi.")
+        raise NotFoundError("Dataset version not found.")
     if version.status != "ready":
         raise ValidationError(
-            "Yalnizca dogrulanmis (ready) bir versiyondan korpus olusturulabilir.",
+            "A corpus can be created only from a validated (ready) version.",
             code="version_not_ready",
         )
 
@@ -130,7 +130,7 @@ async def _load_version_rows(
 @router.post(
     "/chunk-preview",
     response_model=ChunkPreviewOut,
-    summary="Parcalama ayarlarini korpus olusturmadan dene",
+    summary="Try chunking settings without creating a corpus",
     # Read only (writes no record): a viewer can also try it in their own project.
     dependencies=[Allow("project:read")],
 )
@@ -168,7 +168,7 @@ async def chunk_preview(
     "/corpora",
     response_model=CorpusOut,
     status_code=201,
-    summary="Korpus olustur",
+    summary="Create a corpus",
     dependencies=[Allow("rag:run")],
 )
 async def create_corpus(
@@ -212,7 +212,7 @@ async def create_corpus(
 @router.get(
     "/corpora",
     response_model=Page[CorpusOut],
-    summary="Korpuslari listele",
+    summary="List corpora",
     dependencies=[Allow("project:read")],
 )
 async def list_corpora(
@@ -252,7 +252,7 @@ async def list_corpora(
 @router.get(
     "/corpora/{corpus_id}",
     response_model=CorpusOut,
-    summary="Korpus detayi",
+    summary="Corpus detail",
     dependencies=[Allow("project:read")],
 )
 async def get_corpus(corpus_id: uuid.UUID, session: DbSession, user: CurrentUser) -> CorpusOut:
@@ -264,7 +264,7 @@ async def get_corpus(corpus_id: uuid.UUID, session: DbSession, user: CurrentUser
 @router.get(
     "/corpora/{corpus_id}/chunks",
     response_model=list[ChunkOut],
-    summary="Parcalari onizle",
+    summary="Preview chunks",
     dependencies=[Allow("project:read")],
 )
 async def list_chunks(
@@ -275,8 +275,8 @@ async def list_chunks(
     offset: int = Query(default=0, ge=0),
     ordinals: list[int] | None = Query(
         default=None,
-        description="Yalnizca bu siralardaki parcalar. Degerlendirme kirilimi "
-        "getirilen ve ilgili parcalarin METNINI gostermek icin kullanir.",
+        description="Only the chunks at these positions. The evaluation breakdown uses "
+        "it to show the TEXT of the retrieved and relevant chunks.",
     ),
 ) -> list[ChunkOut]:
     corpus = await service.get_corpus(session, corpus_id)
@@ -299,7 +299,7 @@ async def list_chunks(
     "/corpora/{corpus_id}/indexes",
     response_model=IndexOut,
     status_code=201,
-    summary="Indeks olustur ve kuyruga al",
+    summary="Create an index and queue it",
     dependencies=[Allow("rag:run")],
 )
 async def create_index(
@@ -322,12 +322,12 @@ async def create_index(
             )
         ).scalar_one_or_none()
         if base is None:
-            raise NotFoundError("Taban model bulunamadi.")
+            raise NotFoundError("Base model not found.")
         if base.weights_format == "gguf":
             # Embeddings are produced with `sentence-transformers`; only llama.cpp opens GGUF.
             raise ValidationError(
-                f"'{base.display_name}' bir GGUF modeli; indeks icin Hugging Face "
-                "klasoru (safetensors) olan bir gomme modeli secin.",
+                f"'{base.display_name}' is a GGUF model; for an index, choose an embedding "
+                "model with a Hugging Face folder (safetensors).",
                 code="gguf_not_embeddable",
             )
         model_ref = base.hf_id or base.local_path
@@ -338,7 +338,7 @@ async def create_index(
             )
         ).scalar_one_or_none()
         if version is None:
-            raise NotFoundError("Model versiyonu bulunamadi.")
+            raise NotFoundError("Model version not found.")
         # The version must be in the corpus's project (BUG-rag-9).
         await assert_same_project(
             session,
@@ -346,18 +346,18 @@ async def create_index(
             project_id=corpus.project_id,
             ref_project_id=await model_version_project_id(session, version.id),
             code="model_version_project_mismatch",
-            message="Model versiyonu bu projeye ait degil.",
+            message="The model version does not belong to this project.",
         )
         if version.is_mock:
             raise ValidationError(
-                "DEMO (mock) versiyonlar indekslenemez.", code="mock_version_not_allowed"
+                "DEMO (mock) versions cannot be indexed.", code="mock_version_not_allowed"
             )
         # Weights and template are checked BEFORE queueing (BUG-rag-8).
         await service.model_version_weights(session, version.id, purpose="embed")
         model_ref = f"{service.MODEL_VERSION_REF_PREFIX}{version.id}"
     if not model_ref:
         raise ValidationError(
-            "base_model_id, model_version_id veya model_ref verilmelidir.",
+            "One of base_model_id, model_version_id or model_ref must be given.",
             code="model_reference_required",
         )
     # With network egress off, the index is not queued if the hub model is not cached.
@@ -409,7 +409,7 @@ async def create_index(
 @router.post(
     "/indexes/{index_id}/cancel",
     response_model=MessageResponse,
-    summary="Indekslemeyi iptal et",
+    summary="Cancel indexing",
     dependencies=[Allow("rag:run", archived_ok=True)],
 )
 async def cancel_index(
@@ -417,7 +417,7 @@ async def cancel_index(
 ) -> MessageResponse:
     index = await session.get(RagIndex, index_id)
     if index is None:
-        raise NotFoundError("Indeks bulunamadi.")
+        raise NotFoundError("Index not found.")
     corpus = await service.get_corpus(session, index.corpus_id)
     await get_project_for_user(session, corpus.project_id, user)
     running = service.request_index_cancel(index)
@@ -435,15 +435,18 @@ async def cancel_index(
     await session.commit()
     if running:
         return MessageResponse(
-            message="Iptal istegi alindi; calisan konteyner durduruluyor, vektorler yazilmayacak."
+            message=(
+                "Cancel request received; the running container is being stopped "
+                "and no vectors will be written."
+            )
         )
-    return MessageResponse(message="Kuyruktaki indeksleme iptal edildi.")
+    return MessageResponse(message="The queued indexing was cancelled.")
 
 
 @router.get(
     "/corpora/{corpus_id}/indexes",
     response_model=list[IndexOut],
-    summary="Indeksleri listele",
+    summary="List indexes",
     dependencies=[Allow("project:read")],
 )
 async def list_indexes(
@@ -470,7 +473,7 @@ async def list_indexes(
     "/corpora/{corpus_id}/query-sets",
     response_model=QuerySetOut,
     status_code=201,
-    summary="Sorgu kumesi olustur",
+    summary="Create a query set",
     dependencies=[Allow("rag:run")],
 )
 async def create_query_set(
@@ -507,7 +510,7 @@ async def create_query_set(
 @router.post(
     "/indexes/{index_id}/search",
     response_model=RagSearchOut,
-    summary="Belgelerle sohbet: indekste canli arama",
+    summary="Chat with documents: live search in the index",
     dependencies=[Allow("rag:run")],
 )
 async def search_index(
@@ -522,7 +525,7 @@ async def search_index(
 
     index = await session.get(RagIndex, index_id)
     if index is None:
-        raise NotFoundError("Indeks bulunamadi.", code="rag_index_not_found")
+        raise NotFoundError("Index not found.", code="rag_index_not_found")
     corpus = await service.get_corpus(session, index.corpus_id)
     await get_project_for_user(session, corpus.project_id, user)
     result = await rag_search.search(
@@ -543,7 +546,7 @@ async def search_index(
 @router.post(
     "/grounding",
     response_model=GroundingOut,
-    summary="Cevap getirilen parcalara dayaniyor mu (kelime destegi, kaynakta olmayan sayilar)",
+    summary="Is the answer grounded in the chunks (word support, numbers not in the source)",
     dependencies=[Allow("rag:run")],
 )
 async def check_grounding(payload: GroundingRequest, user: CurrentUser) -> GroundingOut:
@@ -562,7 +565,7 @@ async def check_grounding(payload: GroundingRequest, user: CurrentUser) -> Groun
     "/corpora/{corpus_id}/query-sets/from-dataset",
     response_model=QuerySetBuildOut,
     status_code=201,
-    summary="Sorgu kumesini bir veri setinin kolonlarindan olustur",
+    summary="Create a query set from the columns of a dataset",
     dependencies=[Allow("rag:run")],
 )
 async def create_query_set_from_dataset(
@@ -587,7 +590,7 @@ async def create_query_set_from_dataset(
     )
     if corpus.source_dataset_version_id is None:
         raise ValidationError(
-            "Korpusun kaynak versiyonu yok; ilgi kaynak metinle eslenemez.",
+            "The corpus has no source version; relevance cannot be matched to the source text.",
             code="corpus_source_missing",
         )
     query_version, _ = await _load_version_rows(session, payload.dataset_version_id)
@@ -620,8 +623,8 @@ async def create_query_set_from_dataset(
     )
     if not queries:
         raise ValidationError(
-            "Hicbir satirin kaynak metni korpustaki bir belgeyle eslesmedi. Kaynak kolonunun "
-            "korpusun kuruldugu metni tasidigini kontrol edin.",
+            "No row's source text matched a document in the corpus. Check that the source "
+            "column holds the text the corpus was built from.",
             code="no_matching_queries",
             detail=stats.to_dict(),
         )
@@ -655,7 +658,7 @@ async def create_query_set_from_dataset(
 @router.get(
     "/corpora/{corpus_id}/query-sets",
     response_model=list[QuerySetOut],
-    summary="Sorgu kumelerini listele",
+    summary="List query sets",
     dependencies=[Allow("project:read")],
 )
 async def list_query_sets(
@@ -682,7 +685,7 @@ async def list_query_sets(
     "/evaluations",
     response_model=EvaluationOut,
     status_code=201,
-    summary="Degerlendirme baslat",
+    summary="Start an evaluation",
     dependencies=[Allow("rag:run")],
 )
 async def create_evaluation(
@@ -697,7 +700,7 @@ async def create_evaluation(
         await session.execute(select(RagIndex).where(RagIndex.id == payload.index_id))
     ).scalar_one_or_none()
     if index is None:
-        raise NotFoundError("Indeks bulunamadi.")
+        raise NotFoundError("Index not found.")
     corpus = await service.get_corpus(session, index.corpus_id)
     await get_project_for_user(session, corpus.project_id, user)
 
@@ -708,14 +711,14 @@ async def create_evaluation(
             )
         ).scalar_one_or_none()
         if version is None:
-            raise NotFoundError("Yeniden siralama model versiyonu bulunamadi.")
+            raise NotFoundError("Reranker model version not found.")
         await assert_same_project(
             session,
             user,
             project_id=corpus.project_id,
             ref_project_id=await model_version_project_id(session, version.id),
             code="model_version_project_mismatch",
-            message="Yeniden siralama model versiyonu bu projeye ait degil.",
+            message="The reranker model version does not belong to this project.",
         )
         await service.model_version_weights(session, version.id, purpose="rerank")
         reranker_ref = f"{service.MODEL_VERSION_REF_PREFIX}{version.id}"
@@ -769,7 +772,7 @@ async def create_evaluation(
 @router.post(
     "/evaluations/{evaluation_id}/cancel",
     response_model=MessageResponse,
-    summary="RAG degerlendirmesini iptal et",
+    summary="Cancel a RAG evaluation",
     dependencies=[Allow("rag:run", archived_ok=True)],
 )
 async def cancel_evaluation(
@@ -777,7 +780,7 @@ async def cancel_evaluation(
 ) -> MessageResponse:
     evaluation = await session.get(RagEvaluation, evaluation_id)
     if evaluation is None:
-        raise NotFoundError("Degerlendirme bulunamadi.")
+        raise NotFoundError("Evaluation not found.")
     await get_project_for_user(session, evaluation.project_id, user)
     running = service.request_evaluation_cancel(evaluation)
     await record_audit(
@@ -794,15 +797,18 @@ async def cancel_evaluation(
     await session.commit()
     if running:
         return MessageResponse(
-            message="Iptal istegi alindi; calisan konteyner durduruluyor, sonuc yazilmayacak."
+            message=(
+                "Cancel request received; the running container is being stopped "
+                "and no result will be written."
+            )
         )
-    return MessageResponse(message="Kuyruktaki degerlendirme iptal edildi.")
+    return MessageResponse(message="The queued evaluation was cancelled.")
 
 
 @router.get(
     "/evaluations",
     response_model=list[EvaluationOut],
-    summary="Degerlendirmeleri listele",
+    summary="List evaluations",
     dependencies=[Allow("project:read")],
 )
 async def list_evaluations(
@@ -831,7 +837,7 @@ async def list_evaluations(
 @router.get(
     "/evaluations/{evaluation_id}",
     response_model=EvaluationDetail,
-    summary="Degerlendirme detayi",
+    summary="Evaluation detail",
     dependencies=[Allow("project:read")],
 )
 async def get_evaluation(
@@ -841,7 +847,7 @@ async def get_evaluation(
         await session.execute(select(RagEvaluation).where(RagEvaluation.id == evaluation_id))
     ).scalar_one_or_none()
     if evaluation is None:
-        raise NotFoundError("Degerlendirme bulunamadi.")
+        raise NotFoundError("Evaluation not found.")
     await get_project_for_user(session, evaluation.project_id, user)
     detail = EvaluationDetail.model_validate(evaluation)
     index = (
@@ -853,7 +859,7 @@ async def get_evaluation(
 
 @router.post(
     "/evaluations/compare",
-    summary="Iki degerlendirmeyi karsilastir",
+    summary="Compare two evaluations",
     dependencies=[Allow("project:read")],
 )
 async def compare(
@@ -873,7 +879,7 @@ async def compare(
             await session.execute(select(RagEvaluation).where(RagEvaluation.id == identifier))
         ).scalar_one_or_none()
         if row is None:
-            raise NotFoundError(f"Degerlendirme bulunamadi: {role}")
+            raise NotFoundError(f"Evaluation not found: {role}")
         # Project access is checked BEFORE the status (the response carries the results
         # of both). The status used to be read first: a non-member user saw 422 instead
         # of 403 for another project's unfinished evaluation, and the record's status
@@ -881,7 +887,7 @@ async def compare(
         await get_project_for_user(session, row.project_id, user)
         if row.status != "completed":
             raise ValidationError(
-                f"'{role}' degerlendirmesi tamamlanmamis (durum: {row.status}).",
+                f"The '{role}' evaluation is not completed (status: {row.status}).",
                 code="evaluation_not_completed",
             )
         evaluations[role] = row
@@ -889,8 +895,8 @@ async def compare(
     baseline, candidate = evaluations["baseline"], evaluations["candidate"]
     if baseline.query_set_id != candidate.query_set_id:
         raise ValidationError(
-            "Iki degerlendirme ayni sorgu kumesini kullanmalidir; aksi halde "
-            "sayilar karsilastirilabilir degildir.",
+            "Both evaluations must use the same query set; otherwise the numbers "
+            "are not comparable.",
             code="query_set_mismatch",
         )
 
@@ -906,7 +912,7 @@ async def compare(
 @router.delete(
     "/corpora/{corpus_id}",
     response_model=MessageResponse,
-    summary="Korpusu sil (ad dogrulamasi gerekir)",
+    summary="Delete a corpus (requires name confirmation)",
     dependencies=[Allow("dataset:delete", archived_ok=True)],
 )
 async def delete_corpus(
@@ -932,7 +938,7 @@ async def delete_corpus(
     await get_project_for_user(session, corpus.project_id, user)
     if payload.confirm_name != corpus.name:
         raise ValidationError(
-            "Onay icin korpus adini birebir yazmalisiniz.",
+            "To confirm, you must type the corpus name exactly.",
             code="confirmation_mismatch",
             detail={"expected": corpus.name},
         )
@@ -951,4 +957,4 @@ async def delete_corpus(
         ip=client_ip(request),
         detail={"name": corpus.name, "destroyed": destroyed, "reason": payload.reason},
     )
-    return MessageResponse(message="Korpus ve bagli tum kayitlar silindi.")
+    return MessageResponse(message="The corpus and all linked records were deleted.")

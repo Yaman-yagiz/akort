@@ -46,7 +46,7 @@ def test_reader_tolerates_files_written_by_other_tools(separator: str) -> None:
     raw = json.dumps({"text": f"a{separator}b"}, ensure_ascii=False).encode("utf-8") + b"\n"
 
     parsed, errors = parse_jsonl(raw)
-    assert errors == [], "gecerli tek satir ikiye bolunmemeli"
+    assert errors == [], "a single valid row must not be split in two"
     assert len(parsed) == 1
 
 
@@ -127,7 +127,7 @@ def test_tabular_passes_feature_columns_through() -> None:
     mapped, _ = map_rows(rows, mapping={"label": "2urvived"}, target=DatasetFormat.TABULAR)
 
     assert mapped == [{"Age": "22", "Fare": "7.25", "label": "0"}]
-    assert "2urvived" not in mapped[0], "eslenen kolon iki kez sayilmamali"
+    assert "2urvived" not in mapped[0], "a mapped column must not be counted twice"
 
 
 # --- Extra columns and duplicates (for RAG) ---------------------------------------------
@@ -271,7 +271,7 @@ async def test_a_lost_connection_is_retried_and_then_explained(
     def flaky(request: httpx.Request) -> httpx.Response:
         attempts["n"] += 1
         if attempts["n"] < 3:
-            raise httpx.ConnectError("baglanti kurulamadi", request=request)
+            raise httpx.ConnectError("could not connect", request=request)
         return httpx.Response(200, json={"rows": []})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(flaky)) as client:
@@ -279,7 +279,7 @@ async def test_a_lost_connection_is_retried_and_then_explained(
     assert waits == [2.0, 4.0]
 
     def down(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("kapali", request=request)
+        raise httpx.ConnectError("down", request=request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(down)) as client:
         with pytest.raises(ConflictError) as raised:
@@ -316,4 +316,4 @@ async def test_an_ambiguous_refusal_names_both_possibilities(
             await dataset_import._hf_get(client, "/splits?dataset=yok/boyle-bir-sey", token)
     assert raised.value.code == code
     if code == "hf_not_found_or_gated":
-        assert "bulunamadi ya da kisitli" in str(raised.value)
+        assert "was not found or is gated" in str(raised.value)

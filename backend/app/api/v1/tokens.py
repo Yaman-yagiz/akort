@@ -35,7 +35,7 @@ class TokenCreate(BaseModel):
     )
 
 
-@router.get("/scopes", summary="Token kapsamlari", dependencies=[Allow("authenticated")])
+@router.get("/scopes", summary="Token scopes", dependencies=[Allow("authenticated")])
 async def list_scopes(_user: CurrentUser) -> dict[str, Any]:
     return {
         "scopes": [{"key": key, "description": text} for key, text in api_tokens.SCOPES.items()],
@@ -43,7 +43,7 @@ async def list_scopes(_user: CurrentUser) -> dict[str, Any]:
     }
 
 
-@router.get("", summary="API token'larim", dependencies=[Allow("authenticated")])
+@router.get("", summary="My API tokens", dependencies=[Allow("authenticated")])
 async def list_tokens(
     session: DbSession, user: CurrentUser, all_users: bool = Query(default=False, alias="all")
 ) -> list[dict[str, Any]]:
@@ -53,7 +53,7 @@ async def list_tokens(
         grants = await current_grants(session, user)
         if not grants.has_global("users:manage"):
             raise ForbiddenError(
-                "Tum token'lari yalnizca kullanici yoneticisi gorebilir.",
+                "Only a user administrator can see all tokens.",
                 code="permission_denied",
                 detail={"permission": "users:manage"},
             )
@@ -64,7 +64,7 @@ async def list_tokens(
 
 
 @router.post(
-    "", status_code=201, summary="API token'i olustur", dependencies=[Allow("api_tokens:use")]
+    "", status_code=201, summary="Create an API token", dependencies=[Allow("api_tokens:use")]
 )
 async def create_token(
     payload: TokenCreate, request: Request, session: DbSession, user: CurrentUser
@@ -79,8 +79,8 @@ async def create_token(
     viewer_only = (await current_grants(session, user)).read_only
     if viewer_only and set(payload.scopes) - {api_tokens.READ}:
         raise ValidationError(
-            "Salt okunur hesap (Gozlemci, Guvenlik denetcisi) yalnizca 'read' kapsamli token "
-            "olusturabilir.",
+            "A read-only account (Viewer, Security auditor) can only create tokens with the "
+            "'read' scope.",
             code="token_scope_exceeds_role",
         )
     token, raw = await api_tokens.create(
@@ -110,7 +110,7 @@ async def create_token(
 
 
 @router.post(
-    "/{token_id}/revoke", summary="API token'ini iptal et", dependencies=[Allow("authenticated")]
+    "/{token_id}/revoke", summary="Revoke an API token", dependencies=[Allow("authenticated")]
 )
 async def revoke_token(
     token_id: uuid.UUID,
@@ -126,9 +126,9 @@ async def revoke_token(
         token.user_id != user.id
         and not (await current_grants(session, user)).has_global("users:manage")
     ):
-        raise NotFoundError("Token bulunamadi.")
+        raise NotFoundError("Token not found.")
     if payload.confirm_name.strip() != token.name:
-        raise ValidationError("Onay icin token'in adini yazin.", code="confirmation_mismatch")
+        raise ValidationError("To confirm, type the token name.", code="confirmation_mismatch")
     if token.revoked_at is None:
         token.revoked_at = datetime.now(UTC)
     await record_audit(

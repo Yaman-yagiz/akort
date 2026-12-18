@@ -6,10 +6,10 @@ import { ApiError } from '@/lib/api'
 import { formatParamCount } from '@/lib/format'
 import type { BaseModel, ExportJob, Uuid } from '@/lib/types'
 
-/** llama-quantize bunlari onem matrisi (imatrix) olmadan uretmez (sunucuyla ayni liste). */
+/** llama-quantize does not produce these without an importance matrix (imatrix) (same list as the server). */
 const IMATRIX_REQUIRED = new Set(['IQ1_S', 'IQ1_M', 'IQ2_XXS', 'IQ2_XS', 'IQ2_S'])
 
-/** Secilebilen turler, buyukten kucuge (sunucunun GGUF_EXPORT_KEYS listesi). */
+/** Selectable types, largest to smallest (the server's GGUF_EXPORT_KEYS list). */
 const ALL_TYPES = [
   'BF16',
   'F16',
@@ -42,8 +42,8 @@ const ALL_TYPES = [
 ] as const
 
 /**
- * Hazir seriler. "Tam seri" yaygin topluluk serilerinin (bartowski, unsloth)
- * izinden gider: eski nesil Q4_1/Q5_x ve yalnizca deneysel IQ1 disarida.
+ * Preset series. The "full series" follows the common community series
+ * (bartowski, unsloth): the older Q4_1/Q5_x and the merely experimental IQ1 are left out.
  */
 const PRESETS: Record<'recommended' | 'full', string[]> = {
   recommended: ['Q8_0', 'Q6_K', 'Q5_K_M', 'Q4_K_M'],
@@ -183,11 +183,11 @@ function textSource(value: TextSourceState) {
 }
 
 /**
- * Katalogdaki bir taban modeli egitim olmadan GGUF serisine cevirir.
+ * Converts a catalog base model into a GGUF series without training.
  *
- * imatrix ve degerlendirme metni ayni projenin hazir bir veri seti
- * versiyonundan okunur. Kalibrasyon ve degerlendirme ayni metni kullanmamali:
- * farkli veri seti ya da split secilir.
+ * The imatrix and evaluation text are read from a ready dataset version of the
+ * same project. Calibration and evaluation should not use the same text: pick a
+ * different dataset or split.
  */
 export function BaseModelGgufDialog({
   open,

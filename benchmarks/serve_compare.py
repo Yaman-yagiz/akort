@@ -107,12 +107,12 @@ def platform(client: Any, args: argparse.Namespace, out_dir: Path) -> dict[str, 
         low = min(low, meminfo_mb())
         current = client.ok(client.get(f"/v1/inference/sessions/{sid}"))
         if current["status"] in {"failed", "stopped"}:
-            raise RuntimeError(f"oturum {current['status']}: {current.get('error_message')}")
+            raise RuntimeError(f"session {current['status']}: {current.get('error_message')}")
         return current if current["status"] == "ready" else None
 
     result: dict[str, Any] = {"arm": "platform", "session_id": sid, "request": body}
     try:
-        session = platform_arm.wait(ready, timeout=2400, interval=3, what="oturum")
+        session = platform_arm.wait(ready, timeout=2400, interval=3, what="session")
         result.update(
             ready_seconds=round(time.time() - requested, 1),
             load_seconds=session.get("load_seconds"),
@@ -164,11 +164,11 @@ def platform(client: Any, args: argparse.Namespace, out_dir: Path) -> dict[str, 
         def measured() -> dict[str, Any] | None:
             current = client.ok(client.get(f"/v1/inference/benchmarks/{bench['id']}"))
             if current["status"] == "failed":
-                raise RuntimeError(f"olcum: {current.get('error_message')}")
+                raise RuntimeError(f"measurement: {current.get('error_message')}")
             return current if current["status"] == "completed" else None
 
         result["platform_benchmark"] = platform_arm.wait(
-            measured, timeout=1800, interval=5, what="olcum"
+            measured, timeout=1800, interval=5, what="measurement"
         )["results_json"]
         token = client.client.headers["Authorization"].split(" ", 1)[1]
         result["proxy_loadgen"] = loadgen(
@@ -187,7 +187,7 @@ def platform(client: Any, args: argparse.Namespace, out_dir: Path) -> dict[str, 
             current = client.ok(client.get(f"/v1/inference/sessions/{sid}"))
             return True if current["status"] in {"stopped", "failed"} else None
 
-        platform_arm.wait(closed, timeout=600, interval=3, what="oturum kapanisi")
+        platform_arm.wait(closed, timeout=600, interval=3, what="session close")
     return result
 
 
@@ -203,7 +203,7 @@ def export(client: Any, args: argparse.Namespace) -> dict[str, Any]:
         current = client.ok(client.get(f"/v1/exports/{job['id']}"))
         return current if current["status"] in {"completed", "failed", "cancelled"} else None
 
-    final = platform_arm.wait(done, timeout=7200, interval=10, what="disa aktarim")
+    final = platform_arm.wait(done, timeout=7200, interval=10, what="export")
     return {
         "arm": "platform-export",
         "export_id": job["id"],
@@ -226,7 +226,7 @@ def wait_health(url: str, timeout: float) -> None:
             logs = subprocess.run(
                 ["docker", "logs", "--tail", "40", CONTAINER], capture_output=True, text=True
             )
-            raise RuntimeError("motor kapandi:\n" + (logs.stdout + logs.stderr)[-3000:])
+            raise RuntimeError("engine stopped:\n" + (logs.stdout + logs.stderr)[-3000:])
         try:
             with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310
                 if response.status == 200:
@@ -234,7 +234,7 @@ def wait_health(url: str, timeout: float) -> None:
         except Exception:  # noqa: S110  engine not up yet
             pass
         time.sleep(2)
-    raise TimeoutError("motor hazir olmadi")
+    raise TimeoutError("engine did not become ready")
 
 
 def pure(args: argparse.Namespace, out_dir: Path, engine: str) -> dict[str, Any]:
@@ -354,10 +354,10 @@ def main() -> int:
     p.add_argument("--name", required=True)
     target = p.add_mutually_exclusive_group(required=True)
     target.add_argument("--version")
-    target.add_argument("--base", help="katalogdaki taban modelin hf kimligi")
+    target.add_argument("--base", help="hf id of the base model in the catalog")
     p.add_argument("--preset")
     p.add_argument("--config", help="SessionConfig JSON")
-    p.add_argument("--chat", help="hazir olunca sorulacak tek soru (sohbet sinamasi)")
+    p.add_argument("--chat", help="a single question to ask once ready (chat probe)")
     p.add_argument("--weights", choices=["adapter", "merged"])
     p.add_argument("--engine", choices=["vllm", "tensorrt-llm"])
     p = sub.add_parser("export")

@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=$PWD
-BENCH="${BENCH:?BENCH dizinini verin (veri ve ciktilar)}"
+BENCH="${BENCH:?set the BENCH directory (data and outputs)}"
 PY="${PY:-$REPO/backend/.venv/bin/python}"
 MODEL="${MODEL:-Qwen/Qwen2.5-1.5B-Instruct}"
 # The plain arms' own HF cache: the platform's is not written to; deleted when done.
@@ -134,7 +134,7 @@ AutoTokenizer.from_pretrained('$MODEL').save_pretrained('/bench/models/merged')"
     "$PY" benchmarks/report.py --bench "$BENCH" --out "$BENCH/summary.json"
     ;;
   *)
-    echo "kullanim: BENCH=<dizin> $0 data|platform|pure|score|merge|serve-platform|serve-vllm|serve-hf|serve-trtllm|report" >&2
+    echo "usage: BENCH=<dir> $0 data|platform|pure|score|merge|serve-platform|serve-vllm|serve-hf|serve-trtllm|report" >&2
     exit 2
     ;;
 esac

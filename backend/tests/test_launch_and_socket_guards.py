@@ -82,7 +82,7 @@ async def test_a_launch_failure_fails_the_job_instead_of_leaving_it_preparing(
 
     class CannotLaunch(MockProvider):
         async def launch(self, spec: Any) -> Any:
-            raise RuntimeError("Imaj bu makinede yok: akort/training-llm-sft-lora:1")
+            raise RuntimeError("Image not found on this machine: akort/training-llm-sft-lora:1")
 
     monkeypatch.setattr(runner, "get_provider", lambda: CannotLaunch())
     monkeypatch.setattr(settings, "host_workspace_root", str(tmp_path))
@@ -100,4 +100,4 @@ async def test_a_launch_failure_fails_the_job_instead_of_leaving_it_preparing(
     ).json()
     assert detail["status"] == "failed"
     assert detail["error_code"] == "infrastructure"
-    assert "Imaj bu makinede yok" in detail["error_message"]
+    assert "Image not found on this machine" in detail["error_message"]

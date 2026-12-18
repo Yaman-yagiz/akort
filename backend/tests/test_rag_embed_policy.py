@@ -90,7 +90,7 @@ class _FakeTokenizer:
     """One token per word + [CLS]/[SEP]."""
 
     def __call__(self, texts: list[str], **kwargs: Any) -> dict[str, list[list[int]]]:
-        assert kwargs.get("truncation") is False, "sayim KESMEDEN yapilmali"
+        assert kwargs.get("truncation") is False, "counting must happen BEFORE truncation"
         assert kwargs.get("add_special_tokens") is True
         return {"input_ids": [[0] * (len(text.split()) + 2) for text in texts]}
 

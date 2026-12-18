@@ -82,7 +82,7 @@ async def _audit(
 
 
 @router.post(
-    "", status_code=201, summary="Onay istegi olustur", dependencies=[Allow("model:write")]
+    "", status_code=201, summary="Create an approval request", dependencies=[Allow("model:write")]
 )
 async def create_request(
     payload: ApprovalCreate, request: Request, session: DbSession, user: CurrentUser
@@ -107,7 +107,7 @@ async def create_request(
     return approvals.describe(item, emails={user.id: user.email})
 
 
-@router.get("", summary="Onay istekleri", dependencies=[Allow("project:read")])
+@router.get("", summary="Approval requests", dependencies=[Allow("project:read")])
 async def list_requests(
     session: DbSession,
     user: CurrentUser,
@@ -131,7 +131,7 @@ async def list_requests(
 
 
 @router.post(
-    "/{request_id}/approve", summary="Onayla ve yurut", dependencies=[Allow("model:approve")]
+    "/{request_id}/approve", summary="Approve and execute", dependencies=[Allow("model:approve")]
 )
 async def approve_request(
     request_id: uuid.UUID,
@@ -212,7 +212,7 @@ async def approve_request(
     return {"request": approvals.describe(item, emails=emails), "result": result}
 
 
-@router.post("/{request_id}/reject", summary="Reddet", dependencies=[Allow("model:approve")])
+@router.post("/{request_id}/reject", summary="Reject", dependencies=[Allow("model:approve")])
 async def reject_request(
     request_id: uuid.UUID,
     payload: Decision,
@@ -231,7 +231,7 @@ async def reject_request(
 
 @router.post(
     "/{request_id}/cancel",
-    summary="Istegi iptal et",
+    summary="Cancel the request",
     dependencies=[Allow("authenticated", archived_ok=True)],
 )
 async def cancel_request(

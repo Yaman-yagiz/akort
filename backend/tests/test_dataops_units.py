@@ -270,7 +270,7 @@ def test_kaggle_non_csv_file_message_is_accurate() -> None:
     with zipfile.ZipFile(archive) as z, pytest.raises(NotFoundError) as info:
         _pick_csv(z, "database.sqlite")
     assert info.value.code == "file_not_csv"
-    assert "CSV/TSV degil" in info.value.message
+    assert "is not CSV/TSV" in info.value.message
 
 
 async def test_kaggle_competitions_get_an_explicit_message() -> None:
@@ -351,8 +351,8 @@ def test_export_failures_speak_about_exports_not_training() -> None:
 
     code, message = EXIT_CODE_TO_ERROR[EXIT_GENERIC_ERROR]
     text = export_failure_message(RunOutcome(exit_code=1, error_code=code, error_message=message))
-    assert text.startswith("Disa aktarim")
-    assert "Egitim" not in text
+    assert text.startswith("Export")
+    assert "Training" not in text
 
 
 def test_vllm_is_refused_before_queueing_on_host(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -424,7 +424,9 @@ def test_media_paths_resolve_like_the_validator(training_data: Any) -> None:
     nested.mkdir()
     (nested / "0002.png").write_bytes(b"y")
     assert training_data.media_path("gorseller/0001.png") == data_dir / "0001.png"
-    assert training_data.media_path("gorseller/0002.png") == nested / "0002.png", "yol varsa o"
+    assert training_data.media_path("gorseller/0002.png") == nested / "0002.png", (
+        "the path if it exists"
+    )
     assert training_data.media_path("0001.png", data_dir) == data_dir / "0001.png"
 
 

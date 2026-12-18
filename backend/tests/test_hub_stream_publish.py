@@ -1,8 +1,9 @@
-"""Taban modelden uretilen GGUF serisinin Hub'a akitilarak yayini.
+"""Streaming publish to the Hub of a GGUF series produced from a base model.
 
-9B'lik bir seri (~70 GB) once tamamen indirilseydi disk ikinci bir kopya kadar
-dolardi. Isci her dosyayi indirir, buyukse Hub'a on-yukler ve siler; sonda tek
-commit atar. Hub ve nesne deposu sahtedir.
+If a 9B series (~70 GB) were first downloaded in full, the disk would fill by
+a second copy. The worker downloads each file, pre-uploads it to the Hub if it
+is large, and deletes it; at the end it makes a single commit. The Hub and the
+object store are fakes.
 """
 
 from __future__ import annotations
@@ -106,14 +107,14 @@ def test_files_are_streamed_one_by_one_and_committed_once(
 
     worker.run(_spec(objects, private=False))
 
-    # Buyuk dosyalar on-yuklendi (o anda diskteydiler), sonra silindi.
+    # Large files were pre-uploaded (they were on disk at that moment), then deleted.
     assert hub.preuploaded == [
         "Akort-Bilge-9B-base-Q4_K_M.gguf",
         "Akort-Bilge-9B-base-Q8_0.gguf",
     ]
     assert all(hub.on_disk_during_preupload)
     assert not list((tmp_path / "output" / "hub").glob("*.gguf"))
-    # Tek commit: kaynak dosyalar + README.md + SHA256SUMS.
+    # A single commit: source files + README.md + SHA256SUMS.
     assert len(hub.commits) == 1
     paths = [op.path_in_repo for op in hub.commits[0]]
     assert paths == [
@@ -146,12 +147,12 @@ def test_a_private_repo_is_not_gated_and_a_bad_checksum_stops_the_publish(
 
     spec = _spec(objects, private=True)
     spec["source_files"][0]["sha256"] = "0" * 64
-    with pytest.raises(RuntimeError, match="Ozet uyusmuyor"):
+    with pytest.raises(RuntimeError, match="Checksum mismatch"):
         worker.run(spec)
 
 
 class FlakyHub(FakeHub):
-    """On-yuklemede once verilen hatalari sirayla firlatir, sonra basarir."""
+    """Raises the given errors in order during pre-upload, then succeeds."""
 
     def __init__(self, staging: Path, failures: list[BaseException]) -> None:
         super().__init__(staging)
@@ -192,7 +193,7 @@ def _flaky_run(
 def test_a_dropped_connection_is_retried_and_the_publish_completes(
     worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Canli 2026-12-17: Xet token yenilemesinde RemoteDisconnected butun yayini dusurdu."""
+    """Live 2026-12-17: a RemoteDisconnected during the Xet token refresh failed the whole publish."""
     failures: list[BaseException] = [
         ConnectionError("Network error: Token refresh failed: RemoteDisconnected"),
         TimeoutError("timed out"),

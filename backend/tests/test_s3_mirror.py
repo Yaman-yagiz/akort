@@ -63,9 +63,9 @@ def test_roundtrip_keeps_metadata_and_honours_exclusions(
     )
     s3.put_object(Bucket=source, Key="runs/r1/checkpoints/step-5/model.bin", Body=b"w" * 64)
     s3.put_object(Bucket=source, Key="runs/r1/logs/train.log", Body=b"log")
-    s3.put_object(Bucket=source, Key="bos-dizin/", Body=b"")  # directory marker
+    s3.put_object(Bucket=source, Key="empty-dir/", Body=b"")  # directory marker
 
-    assert mirror.count(s3, source) == 3, "dizin isareti nesne sayilmaz"
+    assert mirror.count(s3, source) == 3, "a directory marker is not counted as an object"
 
     dest = tmp_path / "objects" / source
     meta = tmp_path / "objects" / ".meta" / f"{source}.jsonl"
@@ -89,17 +89,17 @@ def test_push_with_remove_deletes_objects_the_backup_does_not_have(
     mirror: Any, s3: Any, tmp_path: Path
 ) -> None:
     bucket = _bucket(s3)
-    s3.put_object(Bucket=bucket, Key="yedekten-sonra.txt", Body=b"yetim")
+    s3.put_object(Bucket=bucket, Key="after-backup.txt", Body=b"orphan")
     src = tmp_path / "src"
     (src / "a").mkdir(parents=True)
-    (src / "a" / "b.txt").write_text("veri")
+    (src / "a" / "b.txt").write_text("data")
     mirror.push(s3, bucket, src, remove=True)
     keys = sorted(item["Key"] for item in s3.list_objects_v2(Bucket=bucket).get("Contents", []))
     assert keys == ["a/b.txt"]
 
 
 def test_counting_a_missing_bucket_is_zero(mirror: Any, s3: Any) -> None:
-    assert mirror.count(s3, f"yok-{uuid.uuid4().hex[:8]}") == 0
+    assert mirror.count(s3, f"missing-{uuid.uuid4().hex[:8]}") == 0
 
 
 def test_keys_cannot_escape_the_backup_directory(mirror: Any, tmp_path: Path) -> None:

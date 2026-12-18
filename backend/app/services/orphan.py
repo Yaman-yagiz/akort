@@ -59,9 +59,7 @@ async def sweep_orphaned_jobs() -> int:
 
             job.status = JobStatus.ORPHANED
             job.error_code = JobErrorCode.ORPHANED
-            job.error_message = (
-                "Worker heartbeat'i kesildi. Son checkpoint'ten devam edebilirsiniz."
-            )
+            job.error_message = "Worker heartbeat stopped. You can resume from the last checkpoint."
             job.finished_at = utcnow()
             session.add(
                 JobEvent(
@@ -191,9 +189,9 @@ async def sweep_lost_queued_jobs() -> dict[str, int]:
                 job.status = JobStatus.FAILED
                 job.error_code = JobErrorCode.INFRASTRUCTURE
                 job.error_message = (
-                    "Is kuyruk kaydini ikinci kez kaybetti ve hicbir worker tarafindan "
-                    "alinmadi. Redis ve GPU worker'inin durumunu kontrol edip isi "
-                    "yeniden baslatin."
+                    "The job lost its queue entry a second time and no worker picked it "
+                    "up. Check the state of Redis and the GPU worker, then restart the "
+                    "job."
                 )
                 job.finished_at = utcnow()
                 session.add(
@@ -216,8 +214,8 @@ async def sweep_lost_queued_jobs() -> dict[str, int]:
                         "status": JobStatus.QUEUED.value,
                         "reason": REQUEUE_REASON,
                         "detail": (
-                            "Is DB'de kuyrukta gorunuyordu ama kuyruk sisteminde "
-                            "(arq) kaydi yoktu; yeniden kuyruga alindi."
+                            "The job was queued in the DB but had no entry in the queue "
+                            "system (arq); it was queued again."
                         ),
                     },
                 )
@@ -283,8 +281,8 @@ async def sweep_orphaned_exports() -> int:
             job.status = str(ExportStatus.FAILED)
             job.error_code = "orphaned"
             job.error_message = (
-                "Export isini yuruten worker yanit vermedi ve is hicbir zaman "
-                "tamamlanmadi. Yeniden baslatabilirsiniz."
+                "The worker running the export stopped responding and the job never "
+                "finished. You can restart it."
             )
             job.finished_at = utcnow()
             swept += 1

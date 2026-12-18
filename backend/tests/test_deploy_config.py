@@ -22,7 +22,7 @@ from pydantic import ValidationError
 REPO = Path(__file__).resolve().parents[2]
 INFRA = REPO / "infra"
 
-needs_compose = pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI yok")
+needs_compose = pytest.mark.skipif(shutil.which("docker") is None, reason="no docker CLI")
 
 
 @cache
@@ -85,7 +85,7 @@ def test_backup_and_restore_no_longer_need_mc() -> None:
 def test_minio_is_pinned_multi_arch_and_health_checked_over_http() -> None:
     minio = _compose()["services"]["minio"]
     assert minio["image"].startswith("pgsty/minio:RELEASE.")
-    assert "@sha256:" in minio["image"], "etiket + digest ile sabit olmali"
+    assert "@sha256:" in minio["image"], "must be pinned by tag + digest"
     assert minio["healthcheck"]["test"][:2] == ["CMD", "curl"]
     assert "/minio/health/live" in minio["healthcheck"]["test"][-1]
 
@@ -174,7 +174,7 @@ def test_the_spark_overlay_sets_unified_memory_guards() -> None:
     # (preflight, the session form and the event processor learn from it that the ledger is on).
     assert int(env["GPU_WORKER_MAX_JOBS"]) > 1
     assert services["api"]["environment"]["GPU_WORKER_MAX_JOBS"] == env["GPU_WORKER_MAX_JOBS"]
-    assert int(env["GPU_VRAM_TOTAL_MB"]) > 80_000, "eski le=80000 sinirini asan butce"
+    assert int(env["GPU_VRAM_TOTAL_MB"]) > 80_000, "a budget above the old le=80000 limit"
     for name in ("postgres", "redis", "minio", "api", "worker-gpu", "worker-cpu", "web"):
         assert services[name]["platform"] == "linux/arm64", name
 
@@ -251,7 +251,7 @@ def _make_dry_run(*args: str) -> str:
     return result.stdout
 
 
-@pytest.mark.skipif(shutil.which("make") is None, reason="make yok")
+@pytest.mark.skipif(shutil.which("make") is None, reason="no make")
 def test_the_training_base_follows_the_architecture() -> None:
     x86 = _make_dry_run("build-training-base", "ARCH=x86_64")
     assert "pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime" in x86
@@ -279,8 +279,8 @@ def test_the_ngc_requirements_fit_aarch64() -> None:
         if re.match(r"[A-Za-z0-9_.-]+==", line)
     )
     major, minor = (int(part) for part in pins["bitsandbytes"].split(".")[:2])
-    assert (major, minor) >= (0, 49), "GB10 (sm_121) destegi bitsandbytes 0.49 ile geldi"
-    assert "torch" not in pins and "numpy" not in pins, "NGC'nin torch/numpy'si korunmali"
+    assert (major, minor) >= (0, 49), "GB10 (sm_121) support arrived in bitsandbytes 0.49"
+    assert "torch" not in pins and "numpy" not in pins, "NGC's torch/numpy must be kept"
     vision = (REPO / "training/requirements-vision.txt").read_text(encoding="utf-8")
     assert not re.search(r"^torchvision==", vision, re.MULTILINE)
 
@@ -296,9 +296,9 @@ def test_the_x86_training_pins_a_pyarrow_that_imports_with_its_numpy() -> None:
         for line in text.splitlines()
         if re.match(r"[A-Za-z0-9_.-]+==", line)
     )
-    assert pins["numpy"].startswith("1."), "x86 tabani numpy 1.x ile sabitli"
-    assert "pyarrow" in pins, "numpy 1.x sabitken pyarrow da sabitlenmeli"
-    assert int(pins["pyarrow"].split(".")[0]) < 26, "pyarrow 26+ NumPy 2 ister"
+    assert pins["numpy"].startswith("1."), "the x86 base is pinned to numpy 1.x"
+    assert "pyarrow" in pins, "with numpy pinned to 1.x, pyarrow must be pinned too"
+    assert int(pins["pyarrow"].split(".")[0]) < 26, "pyarrow 26+ needs NumPy 2"
 
 
 # Settings that only matter on the host (make worker-host): the container does not use them.
@@ -321,7 +321,7 @@ def test_every_documented_setting_reaches_the_containers() -> None:
     block = compose.split("x-backend-env:", 1)[1].split("\nservices:", 1)[0]
     passed = set(re.findall(r"^\s+([A-Z][A-Z0-9_]+):\s", block, re.MULTILINE))
     missing = sorted((documented & fields) - passed - HOST_ONLY_SETTINGS)
-    assert missing == [], f"konteynere gecirilmeyen belgelenmis ayarlar: {missing}"
+    assert missing == [], f"documented settings not passed to the container: {missing}"
 
 
 def test_a_blank_metrics_token_means_no_token() -> None:
@@ -381,7 +381,7 @@ def test_export_and_inference_images_use_the_same_llama_cpp() -> None:
     def ref(path: str) -> int:
         text = (REPO / path).read_text(encoding="utf-8")
         match = re.search(r"^ARG LLAMA_CPP_REF=b(\d+)$", text, re.MULTILINE)
-        assert match, f"{path}: LLAMA_CPP_REF b<surum> biciminde sabit olmali"
+        assert match, f"{path}: LLAMA_CPP_REF must be pinned in the b<version> form"
         return int(match.group(1))
 
     export = ref("training/export/Dockerfile.gguf")
@@ -451,7 +451,7 @@ def test_development_keeps_the_convenient_defaults() -> None:
 
     settings = Settings(_env_file=None, environment="dev")  # type: ignore[call-arg]
     assert settings.seed_admin_password.get_secret_value() == "akort123!."
-    assert settings.seed_demo_users is False, "demo hesaplar acikca istenmeli"
+    assert settings.seed_demo_users is False, "demo accounts must be requested explicitly"
 
 
 @needs_compose
@@ -548,7 +548,7 @@ def test_prometheus_mounts_every_rule_file_it_loads() -> None:
         if volume.startswith("./")
     }
     missing = [path for path in config.get("rule_files") or [] if path not in mounts]
-    assert not missing, f"baglanmayan kural dosyasi: {missing}"
+    assert not missing, f"rule file not wired in: {missing}"
     for path in config.get("rule_files") or []:
         local = INFRA / "prometheus" / Path(path).name
         assert local.exists(), local

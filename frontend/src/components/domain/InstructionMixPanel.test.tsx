@@ -20,10 +20,10 @@ function detail(id: string, train: number) {
   }
 }
 
-describe('Talimat koruma karisimi', () => {
+describe('Instruction-retention mix', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('satir sayisi egitim betigiyle ayni kuralla hesaplanir (yarimlar cifte)', () => {
+  it('the row count is computed by the same rule as the training script (halves to even)', () => {
     expect(roundHalfEven(2.5)).toBe(2)
     expect(roundHalfEven(3.5)).toBe(4)
     expect(roundHalfEven(2.4)).toBe(2)
@@ -33,7 +33,7 @@ describe('Talimat koruma karisimi', () => {
     expect(mixCount(0, 0.2, 10)).toBe(0)
   })
 
-  it('yalnizca sohbet formatli veri setleri sunulur; secilen versiyon ve ozet', async () => {
+  it('only chat-format datasets are offered; the chosen version and the summary', async () => {
     stubApi({
       '/v1/datasets': page([
         { id: 'ds-genel', name: 'genel-talimatlar', dataset_format: 'messages' },
@@ -83,7 +83,7 @@ describe('Talimat koruma karisimi', () => {
     expect(screen.getByTestId('instruction-mix-count')).toHaveTextContent('11,143')
   })
 
-  it('karisim payi artir/azalt ile adim adim ve gurultusuz degisir', async () => {
+  it('the mix share changes step by step and without noise with increase/decrease', async () => {
     stubApi({ '/v1/datasets': page([]) })
     const onChange = vi.fn()
     renderWithProviders(

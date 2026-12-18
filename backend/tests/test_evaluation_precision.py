@@ -73,7 +73,9 @@ def test_runs_measured_at_different_precisions_do_not_compare() -> None:
 
     llm = SimpleNamespace(task_type="llm-sft", metric_config_json={})
     assert measured_precision(_run("none"), llm) == "none"
-    assert measured_precision(_run(), llm) is None, "eski kosu: dugum bilinmeden varsayilamaz"
+    assert measured_precision(_run(), llm) is None, (
+        "old run: cannot be assumed without knowing the node"
+    )
     assert precision_mismatch(llm, _run("none"), _run("none")) is None
     assert precision_mismatch(llm, _run("none"), _run("4bit-nf4")) == {
         "candidate": "none",

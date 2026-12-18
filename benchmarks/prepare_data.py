@@ -62,7 +62,7 @@ def to_messages(item: dict[str, str]) -> dict[str, object]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--backend", type=Path, required=True, help="backend/ dizini")
+    parser.add_argument("--backend", type=Path, required=True, help="the backend/ directory")
     args = parser.parse_args()
     sys.path.insert(0, str(args.backend))
     from app.services.dataset_split import (

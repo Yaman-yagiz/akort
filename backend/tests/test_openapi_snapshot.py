@@ -37,7 +37,7 @@ def _operations(document: dict) -> set[tuple[str, str]]:
 
 
 def test_the_snapshot_matches_the_live_schema() -> None:
-    assert SNAPSHOT.exists(), f"{SNAPSHOT} yok; `make openapi` calistirin."
+    assert SNAPSHOT.exists(), f"{SNAPSHOT} missing; run `make openapi`."
     current = SNAPSHOT.read_text(encoding="utf-8")
     rendered = render_openapi()
     if current == rendered:
@@ -51,9 +51,9 @@ def test_the_snapshot_matches_the_live_schema() -> None:
     stale = sorted(f"{m.upper()} {p}" for p, m in snapshot - live)
     raise AssertionError(
         "The OpenAPI snapshot is out of date. Run `make openapi`.\n"
-        f"Belgede olmayan uclar ({len(missing)}): {missing}\n"
-        f"Artik var olmayan uclar ({len(stale)}): {stale}\n"
-        "Uc listeleri ayniysa fark govdededir (sema, aciklama, tip)."
+        f"Endpoints missing from the document ({len(missing)}): {missing}\n"
+        f"Endpoints that no longer exist ({len(stale)}): {stale}\n"
+        "If the endpoint lists match, the difference is in the body (schema, description, type)."
     )
 
 

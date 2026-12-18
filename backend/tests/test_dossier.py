@@ -49,7 +49,7 @@ async def test_an_empty_record_names_every_gap_instead_of_hiding_it(
     assert _item(dossier, "1a")["summary_parts"] == [{"code": "intended_use_missing", "params": {}}]
     assert _item(dossier, "s2-2")["summary_parts"][0]["code"] == "red_teaming_out_of_scope"
     for item in dossier["items"]:
-        assert item["summary_parts"], f"{item['id']}: kodlu ozet yok"
+        assert item["summary_parts"], f"{item['id']}: no coded summary"
 
 
 async def test_a_complete_record_fills_every_item_except_the_out_of_scope_ones(
@@ -270,7 +270,7 @@ async def test_the_datasheet_keeps_measured_and_declared_apart(
     consent = next(q for q in updated.json()["questions"] if q["key"] == "consent")
     assert consent["not_applicable"] is True
     assert consent["section_key"] == "collection"
-    assert consent["section"] == "Toplama sureci"
+    assert consent["section"] == "Collection process"
     assert "consent" not in updated.json()["completeness"]["missing"]
 
 
@@ -289,9 +289,9 @@ async def test_the_markdown_download_is_recorded(
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/markdown")
     body = response.text
-    assert "Ek XI maddeleri" in body
+    assert "Annex XI items" in body
     assert "NIST AI RMF" in body
-    assert "EKSIK" in body
+    assert "MISSING" in body
 
     audit = (
         await client.get(

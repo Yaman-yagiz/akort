@@ -111,7 +111,7 @@ def test_window_clipping_interpolates_at_the_edges() -> None:
 def test_peak_memory_on_mps_is_labelled_as_process_rss() -> None:
     label = resources.peak_memory_label(2973, "mps")
     assert label is not None and label["kind"] == "process_rss"
-    assert "VRAM olcumu DEGILDIR" in label["label"]
+    assert "NOT a GPU VRAM measurement" in label["label"]
     assert resources.peak_memory_label(2973, "cuda")["kind"] == "gpu_memory"  # type: ignore[index]
     assert resources.peak_memory_label(None, "mps") is None
     summary = resources.summarize(

@@ -42,8 +42,8 @@ class EmbeddingConfig(BaseTrainingConfig):
 SPEC = register(
     TemplateSpec(
         key="embedding-finetune",
-        name="Embedding Ince Ayari",
-        description="Contrastive ogrenme ile cumle embedding modeli ince ayari.",
+        name="Embedding Fine-tuning",
+        description="Sentence embedding model fine-tuning with contrastive learning.",
         modality=Modality.TEXT,
         task_type=TaskType.EMBEDDING,
         config_model=EmbeddingConfig,

@@ -2,7 +2,7 @@
 
 Live record (local-process, GGUF):
 
-    [export] Checkpoint indirildi: 16 dosya -> /Users/<ad>/Desktop/akort/volumes/
+    [export] Checkpoint downloaded: 16 files -> /Users/<ad>/Desktop/akort/volumes/
     workspaces/export-<id>/output/checkpoint
     [export] /Users/<ad>/Desktop/akort/training/.venv/bin/python /Users/<ad>/llama.cpp/
     convert_hf_to_gguf.py ...
@@ -28,9 +28,9 @@ pytestmark = [pytest.mark.integration, requires_docker]
 EXPORT_ID = "0964bfe0-3912-4b44-ada8-a9e3264145f7"
 HOST = "/Users/someone/Desktop/akort"
 LIVE_LOG = (
-    f"[export] Checkpoint indirildi: 16 dosya -> {HOST}/volumes/workspaces/"
+    f"[export] Checkpoint downloaded: 16 files -> {HOST}/volumes/workspaces/"
     f"export-{EXPORT_ID}/output/checkpoint\n"
-    "[export] Taban model CPU'da yukleniyor: Qwen/Qwen2.5-0.5B-Instruct\n"
+    "[export] Loading the base model on the CPU: Qwen/Qwen2.5-0.5B-Instruct\n"
     f"[export] {HOST}/training/.venv/bin/python /Users/someone/llama.cpp/convert_hf_to_gguf.py "
     f"{HOST}/volumes/workspaces/export-{EXPORT_ID}/output/merged --outfile "
     f"{HOST}/volumes/workspaces/export-{EXPORT_ID}/output/gguf/model-f16.gguf --outtype f16\n"
@@ -94,7 +94,7 @@ async def test_export_detail_and_list_do_not_leak_host_paths(
             status="failed",
             log_tail=LIVE_LOG,
             error_code="export_failed",
-            error_message=f"Komut basarisiz: {HOST}/training/.venv/bin/python",
+            error_message=f"Command failed: {HOST}/training/.venv/bin/python",
         )
         session.add(job)
         await session.flush()
@@ -105,7 +105,7 @@ async def test_export_detail_and_list_do_not_leak_host_paths(
     body = detail.json()
     assert "/Users/" not in body["log_tail"]
     assert "<workspace>/output/checkpoint" in body["log_tail"]
-    assert body["error_message"] == "Komut basarisiz: python"
+    assert body["error_message"] == "Command failed: python"
 
     listed = await client.get(
         "/api/v1/exports",
@@ -113,4 +113,4 @@ async def test_export_detail_and_list_do_not_leak_host_paths(
         headers=researcher_headers,
     )
     row = next(item for item in listed.json()["items"] if item["id"] == export_id)
-    assert row["error_message"] == "Komut basarisiz: python"
+    assert row["error_message"] == "Command failed: python"

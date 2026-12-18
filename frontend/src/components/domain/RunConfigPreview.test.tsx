@@ -67,7 +67,7 @@ async function openTab(name: string) {
 }
 
 describe('RunConfigPreview', () => {
-  it('ag kurali, ortam notlari, cikis kodlari ve notlar arayuz dilinde', async () => {
+  it('network rule, environment notes, exit codes and notes in the UI language', async () => {
     // These texts are ASCII Turkish on the server; they showed in Turkish in the English UI.
     await i18n.changeLanguage('en')
     renderWithProviders(<RunConfigPreview preview={preview()} />)
@@ -85,7 +85,7 @@ describe('RunConfigPreview', () => {
     expect(screen.queryByText(/Ag cikisi/)).not.toBeInTheDocument()
   })
 
-  it('kodsuz eski yanitta sunucunun metnini gosterir', async () => {
+  it("shows the server's text for an old response without codes", async () => {
     await i18n.changeLanguage('en')
     const legacy = preview({ note_items: undefined })
     legacy.container.network_item = undefined
@@ -99,8 +99,11 @@ describe('RunConfigPreview', () => {
     expect(screen.getByText('Eski not.')).toBeInTheDocument()
   })
 
-  it('config.json kopyalanir (olmazsa nedeni soylenir) ve dosya olarak indirilir', async () => {
-    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(new Error('izin'))
+  it('config.json is copied (the reason is stated if that fails) and downloaded as a file', async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error('denied'))
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }

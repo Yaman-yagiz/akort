@@ -172,11 +172,11 @@ function mount(calls: Call[], plan: unknown = PLAN) {
 
 const planCalls = (calls: Call[]) => calls.filter((call) => call.path.endsWith('/sweeps/plan'))
 
-describe('Yeni tarama', () => {
+describe('New sweep', () => {
   beforeEach(() => useUiStore.setState({ activeProjectId: PROJECT_ID }))
   afterEach(() => vi.unstubAllGlobals())
 
-  it('degerlendirme sablonunu taranabilir diye sunmaz', async () => {
+  it('does not offer an evaluation template as sweepable', async () => {
     mount([])
     await screen.findByRole('radio', {
       name: new RegExp(i18n.t('trainingForm.templateNames.text-classification')),
@@ -188,7 +188,7 @@ describe('Yeni tarama', () => {
     ).toBeNull()
   })
 
-  it('arama uzayini satirlardan kurar ve baslatmadan once denemeleri planlar', async () => {
+  it('builds the search space from the rows and plans the trials before starting', async () => {
     const calls: Call[] = []
     mount(calls)
     await userEvent.click(
@@ -236,7 +236,7 @@ describe('Yeni tarama', () => {
     })
   })
 
-  it('hatali satirda plan istemez ve satirin altinda nedenini yazar', async () => {
+  it('requests no plan for an invalid row and writes the reason under the row', async () => {
     const calls: Call[] = []
     mount(calls)
     await userEvent.click(
@@ -255,7 +255,7 @@ describe('Yeni tarama', () => {
     expect(planCalls(calls).length).toBe(before)
   })
 
-  it('LLM sablonunda onizlemeyi belirleyen alanlar taranmaz, onay olmadan baslatilmaz', async () => {
+  it('in an LLM template fields that determine the preview are not swept, and it does not start without confirmation', async () => {
     const calls: Call[] = []
     mount(calls, { ...PLAN, requires_tokenization_preview: true })
     await screen.findByRole('radio', { name: /LLM SFT/ })
@@ -376,7 +376,7 @@ async function pickTextClassification() {
   )
 }
 
-describe('Yeni tarama: form eylemleri', () => {
+describe('New sweep: form actions', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
     useToastStore.setState({ toasts: [] })
@@ -394,7 +394,7 @@ describe('Yeni tarama: form eylemleri', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('satirlar duzenlenir: aralik ve log, alan degisimi, secenekler, ekle ve sil plana yansir', async () => {
+  it('rows are edited: range and log, field change, choices, add and delete are reflected in the plan', async () => {
     const { calls } = mountForm()
     await pickTextClassification()
     await waitFor(() =>
@@ -450,7 +450,7 @@ describe('Yeni tarama: form eylemleri', () => {
     expect(screen.getByText(t('sweeps.form.blockers.space'))).toBeInTheDocument()
   })
 
-  it('veri, model, strateji, sabit ayar ve metrik secilir; baslatinca taramaya gider', async () => {
+  it('data, model, strategy, fixed settings and metric are chosen; starting goes to the sweep', async () => {
     const { calls } = mountForm()
     await pickTextClassification()
 
@@ -520,7 +520,7 @@ describe('Yeni tarama: form eylemleri', () => {
     })
   })
 
-  it('baslatma reddinde ortak neden ve her birlesimin kendi nedeni gosterilir', async () => {
+  it("on a start rejection the shared reason and each combination's own reason are shown", async () => {
     const tooBig = { ...VRAM_ISSUE, detail: { estimate_mb: 12000, capacity_mb: 8188 } }
     const disk = { ...VRAM_ISSUE, code: 'ozel_disk', message: 'Disk dolu.', detail: {} }
     mountForm({
@@ -568,7 +568,7 @@ describe('Yeni tarama: form eylemleri', () => {
     expect(screen.queryByTestId('where')).toBeNull()
   })
 
-  it('plan hatasi panelde ve dugmenin altinda; ortak neden bir kez yazilir', async () => {
+  it('a plan error in the panel and under the button; the shared reason is written once', async () => {
     let planned = 0
     const common = { ...VRAM_ISSUE, code: 'ozel_kural', message: 'Veri seti secilmedi.' }
     mountForm({
@@ -609,7 +609,7 @@ describe('Yeni tarama: form eylemleri', () => {
     expect(screen.getByText(t('sweeps.form.blockers.noViable'))).toBeInTheDocument()
   })
 
-  it('LLM: veri setinin formati ayara gecer; onizleme reddi gosterilir, uretilir ve onaylanir', async () => {
+  it("LLM: the dataset's format goes into the settings; a preview rejection is shown, generated and confirmed", async () => {
     let previews = 0
     const { calls } = mountForm({
       'POST /v1/training/sweeps/plan': { ...PLAN, requires_tokenization_preview: true },

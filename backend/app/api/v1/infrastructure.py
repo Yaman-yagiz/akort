@@ -85,7 +85,7 @@ async def _run_devices(session: Any, job_ids: list[uuid.UUID]) -> dict[uuid.UUID
 
 
 @router.get(
-    "/devices", summary="GPU kartlari (kart secici)", dependencies=[Allow("infrastructure:read")]
+    "/devices", summary="GPU cards (card picker)", dependencies=[Allow("infrastructure:read")]
 )
 async def devices(session: DbSession, _user: CurrentUser) -> dict[str, Any]:
     """Cards of the machine that will take the job. The card picker in the training
@@ -101,7 +101,7 @@ async def devices(session: DbSession, _user: CurrentUser) -> dict[str, Any]:
     }
 
 
-@router.get("", summary="Altyapi ozeti", dependencies=[Allow("infrastructure:read")])
+@router.get("", summary="Infrastructure summary", dependencies=[Allow("infrastructure:read")])
 async def overview(session: DbSession, user: CurrentUser) -> dict[str, Any]:
     visible = await visible_project_ids(session, user)
     nodes = list((await session.execute(select(ComputeNode))).scalars())
@@ -300,7 +300,7 @@ TELEMETRY_COLUMNS = (
 
 
 @router.get(
-    "/telemetry", summary="GPU telemetri zaman serisi", dependencies=[Allow("infrastructure:read")]
+    "/telemetry", summary="GPU telemetry time series", dependencies=[Allow("infrastructure:read")]
 )
 async def telemetry(
     session: DbSession,
@@ -311,7 +311,9 @@ async def telemetry(
     minutes: int = Query(default=30, ge=1, le=1440),
     after_ts: datetime | None = Query(
         default=None,
-        description="Yalnizca bu andan SONRAKI ornekler (artimli yoklama; pencere yine gecerli)",
+        description=(
+            "Only samples AFTER this moment (incremental polling; the window still applies)"
+        ),
     ),
     limit: int = Query(default=500, ge=1, le=5000),
     device_index: int | None = Query(default=None, ge=0, le=63),
@@ -336,7 +338,7 @@ async def telemetry(
             await session.execute(select(TrainingRun).where(TrainingRun.id == run_id))
         ).scalar_one_or_none()
         if run is None:
-            raise NotFoundError("Run bulunamadi.")
+            raise NotFoundError("Run not found.")
         await get_project_for_user(session, run.project_id, user)
         stmt = stmt.where(GpuTelemetry.run_id == run_id)
     if node_id is not None:
@@ -364,7 +366,7 @@ async def telemetry(
 
 @router.get(
     "/orphans",
-    summary="Orphan job'lar ve devam onerisi",
+    summary="Orphan jobs and resume suggestion",
     dependencies=[Allow("infrastructure:read")],
 )
 async def orphans(
@@ -428,7 +430,7 @@ async def orphans(
 
 @router.get(
     "/storage/unregistered-checkpoints",
-    summary="Kaydi olmayan checkpoint nesneleri (deneme; hicbir sey silinmez)",
+    summary="Checkpoint objects without a record (dry run; nothing is deleted)",
     dependencies=[Allow("infrastructure:operate")],
 )
 async def unregistered_checkpoints(session: DbSession, _user: CurrentUser) -> dict[str, Any]:
@@ -453,7 +455,7 @@ class PurgeUnregisteredRequest(BaseModel):
 
 @router.post(
     "/storage/unregistered-checkpoints/purge",
-    summary="Onaylanan kayit disi checkpoint oneklerini sil",
+    summary="Delete the approved unrecorded checkpoint prefixes",
     dependencies=[Allow("infrastructure:operate")],
 )
 async def purge_unregistered_checkpoints(

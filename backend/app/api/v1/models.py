@@ -52,7 +52,7 @@ router = APIRouter(tags=["models"])
     "/models",
     response_model=FineTunedModelOut,
     status_code=201,
-    summary="Model olustur",
+    summary="Create a model",
     dependencies=[Allow("model:write")],
 )
 async def create_model(
@@ -68,7 +68,9 @@ async def create_model(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        raise ConflictError("Bu projede ayni isimde model var.", code="model_name_taken")
+        raise ConflictError(
+            "A model with the same name already exists in this project.", code="model_name_taken"
+        )
     model = FineTunedModel(
         project_id=payload.project_id,
         name=payload.name,
@@ -139,7 +141,7 @@ async def _attach_version_summaries(session: DbSession, items: list[ModelListIte
 @router.get(
     "/models",
     response_model=Page[ModelListItem],
-    summary="Modelleri listele",
+    summary="List models",
     dependencies=[Allow("project:read")],
 )
 async def list_models(
@@ -175,7 +177,7 @@ async def list_models(
 @router.get(
     "/models/{model_id}",
     response_model=FineTunedModelOut,
-    summary="Model detayi",
+    summary="Model detail",
     dependencies=[Allow("project:read")],
 )
 async def get_model(
@@ -185,7 +187,7 @@ async def get_model(
         await session.execute(select(FineTunedModel).where(FineTunedModel.id == model_id))
     ).scalar_one_or_none()
     if model is None:
-        raise NotFoundError("Model bulunamadi.")
+        raise NotFoundError("Model not found.")
     await get_project_for_user(session, model.project_id, user)
     return FineTunedModelOut.model_validate(model)
 
@@ -193,7 +195,7 @@ async def get_model(
 @router.get(
     "/models/{model_id}/versions",
     response_model=list[ModelVersionOut],
-    summary="Model versiyonlari",
+    summary="Model versions",
     dependencies=[Allow("project:read")],
 )
 async def list_versions(
@@ -210,7 +212,7 @@ async def list_versions(
         await session.execute(select(FineTunedModel).where(FineTunedModel.id == model_id))
     ).scalar_one_or_none()
     if model is None:
-        raise NotFoundError("Model bulunamadi.")
+        raise NotFoundError("Model not found.")
     await get_project_for_user(session, model.project_id, user)
     rows = (
         await session.execute(
@@ -228,7 +230,7 @@ async def list_versions(
     "/model-versions",
     response_model=ModelVersionOut,
     status_code=201,
-    summary="Run'dan model versiyonu olustur",
+    summary="Create a model version from a run",
     dependencies=[Allow("model:write")],
 )
 async def create_version(
@@ -247,7 +249,7 @@ async def create_version(
         await session.execute(select(TrainingRun).where(TrainingRun.id == payload.source_run_id))
     ).scalar_one_or_none()
     if run is None:
-        raise NotFoundError("Kaynak kosu bulunamadi.")
+        raise NotFoundError("Source run not found.")
     await get_project_for_user(session, run.project_id, user)
 
     if payload.fine_tuned_model_id is not None:
@@ -257,7 +259,7 @@ async def create_version(
             )
         ).scalar_one_or_none()
         if model is None:
-            raise NotFoundError("Model bulunamadi.")
+            raise NotFoundError("Model not found.")
         # The version is written to the MODEL's project: access there is needed too.
         await get_project_for_user(session, model.project_id, user)
         # The model and the run must be in the same project (an admin can link explicitly).
@@ -267,7 +269,7 @@ async def create_version(
             project_id=model.project_id,
             ref_project_id=run.project_id,
             code="run_project_mismatch",
-            message="Kosu ve model ayni projede olmali.",
+            message="The run and the model must be in the same project.",
         )
     else:
         model = await _model_for_run(session, run, name=str(payload.model_name), user=user)
@@ -279,12 +281,15 @@ async def create_version(
             )
         ).scalar_one_or_none()
         if checkpoint is None or checkpoint.run_id != run.id:
-            raise ValidationError("Checkpoint bu kosuya ait degil.", code="checkpoint_run_mismatch")
+            raise ValidationError(
+                "The checkpoint does not belong to this run.", code="checkpoint_run_mismatch"
+            )
         # A version from a deleted checkpoint is a version without weights:
         # evaluation and export would fail only when clicked.
         if checkpoint.deleted_at is not None:
             raise ConflictError(
-                "Bu checkpoint silinmis; versiyon olusturulamaz.", code="checkpoint_deleted"
+                "This checkpoint was deleted; a version cannot be created.",
+                code="checkpoint_deleted",
             )
 
     version = await registry.create_version(
@@ -344,7 +349,7 @@ async def _model_for_run(
 @router.get(
     "/model-versions",
     response_model=Page[ModelVersionDetail],
-    summary="Registry: proje genelinde model versiyonlari",
+    summary="Registry: model versions across the project",
     dependencies=[Allow("project:read")],
 )
 async def list_all_versions(
@@ -354,7 +359,7 @@ async def list_all_versions(
     status: list[str] | None = Query(default=None),
     include_mock: bool = Query(default=True),
     source_run_id: uuid.UUID | None = Query(
-        default=None, description="Yalnizca bu kosudan uretilen versiyonlar"
+        default=None, description="Only versions produced by this run"
     ),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -450,7 +455,7 @@ async def _version_with_access(
 @router.get(
     "/model-versions/{version_id}",
     response_model=ModelVersionDetail,
-    summary="Model versiyon detayi",
+    summary="Model version detail",
     dependencies=[Allow("project:read")],
 )
 async def get_version(
@@ -489,7 +494,7 @@ async def get_version(
 @router.get(
     "/model-versions/{version_id}/promote-gate",
     response_model=PromoteGateResult,
-    summary="Gold set promote kapisini degerlendir",
+    summary="Evaluate the gold set promotion gate",
     dependencies=[Allow("project:read")],
 )
 async def promote_gate(
@@ -502,7 +507,7 @@ async def promote_gate(
 @router.post(
     "/model-versions/{version_id}/status",
     response_model=ModelVersionOut,
-    summary="Durum degistir (promote/archive)",
+    summary="Change the status (promote/archive)",
     dependencies=[Allow("model:write", archived_ok=True)],
 )
 async def change_status(
@@ -520,7 +525,7 @@ async def change_status(
         project = await session.get(Project, model.project_id)
         if project is not None and project.archived_at is not None:
             raise ConflictError(
-                "Proje arsivlenmis; arsivden cikarilmadan degisiklik yapilamaz.",
+                "The project is archived; restore it before making changes.",
                 code="project_archived",
                 detail={"project_id": str(project.id), "permission": "model:write"},
             )
@@ -595,7 +600,7 @@ async def get_card(version_id: uuid.UUID, session: DbSession, user: CurrentUser)
 
 @router.put(
     "/model-versions/{version_id}/card",
-    summary="Model card duzenle",
+    summary="Edit the model card",
     dependencies=[Allow("model:write")],
 )
 async def update_card(
@@ -619,7 +624,7 @@ async def update_card(
 @router.get(
     "/model-versions/{version_id}/files",
     response_model=FileTree,
-    summary="Dosya gezgini (Files sekmesi)",
+    summary="File browser (Files tab)",
     dependencies=[Allow("project:read")],
 )
 async def list_files(version_id: uuid.UUID, session: DbSession, user: CurrentUser) -> FileTree:
@@ -783,7 +788,7 @@ async def _is_version_object(
 
 @router.get(
     "/model-versions/{version_id}/download-url",
-    summary="Sureli indirme URL'i + indirme komutu",
+    summary="Time-limited download URL and download command",
     dependencies=[Allow("project:read")],
 )
 async def download_url(
@@ -797,16 +802,16 @@ async def download_url(
     version, model = await _version_with_access(session, version_id, user)
     target_bucket = bucket or settings.s3_bucket_artifacts
     if target_bucket not in {settings.s3_bucket_artifacts, settings.s3_bucket_exports}:
-        raise ValidationError("Gecersiz bucket.", code="invalid_bucket")
+        raise ValidationError("Invalid bucket.", code="invalid_bucket")
     # The path may ONLY be one of this version's own objects. A presigned URL used
     # to be produced for any key: through your own version, another project's
     # weights and prediction files could be downloaded.
     if not await _is_version_object(session, version, bucket=target_bucket, path=path):
-        raise NotFoundError("Dosya bu versiyona ait degil.", code="file_not_in_version")
+        raise NotFoundError("The file does not belong to this version.", code="file_not_in_version")
 
     head = await storage.head_object(target_bucket, path)
     if head is None:
-        raise NotFoundError("Dosya bulunamadi.")
+        raise NotFoundError("File not found.")
     size = int(head.get("ContentLength", 0))
     filename = path.rsplit("/", 1)[-1]
     url = await storage.presigned_get_url(target_bucket, path, filename=filename)
@@ -837,7 +842,7 @@ async def download_url(
 @router.post(
     "/model-versions/{version_id}/archive",
     response_model=MessageResponse,
-    summary="Model versiyonunu arsivle (ad dogrulamasi gerekir)",
+    summary="Archive a model version (requires name confirmation)",
     dependencies=[Allow("model:delete", archived_ok=True)],
 )
 async def archive_version(
@@ -851,7 +856,7 @@ async def archive_version(
     expected = f"{model.name} v{version.version_no}"
     if payload.confirm_name != expected:
         raise ValidationError(
-            f"Onay icin '{expected}' yazmalisiniz.",
+            f"To confirm, you must type '{expected}'.",
             code="confirmation_mismatch",
             detail={"expected": expected},
         )
@@ -870,7 +875,7 @@ async def archive_version(
         user_agent=request.headers.get("user-agent"),
         detail={"reason": payload.reason},
     )
-    return MessageResponse(message="Model versiyonu arsivlendi.")
+    return MessageResponse(message="Model version archived.")
 
 
 # --- Declarations and compliance file (Annex XI) ----------------------------
@@ -878,7 +883,7 @@ async def archive_version(
 
 @router.get(
     "/model-versions/{version_id}/declarations",
-    summary="Model beyanlari",
+    summary="Model declarations",
     dependencies=[Allow("project:read")],
 )
 async def get_declarations(
@@ -896,7 +901,7 @@ async def get_declarations(
 
 @router.put(
     "/model-versions/{version_id}/declarations",
-    summary="Model beyanlarini guncelle",
+    summary="Update the model declarations",
     dependencies=[Allow("model:write")],
 )
 async def update_declarations(
@@ -937,7 +942,7 @@ async def update_declarations(
 
 @router.get(
     "/model-versions/{version_id}/dossier",
-    summary="Uyum dosyasi (Ek XI + NIST AI RMF)",
+    summary="Compliance file (Annex XI + NIST AI RMF)",
     dependencies=[Allow("project:read")],
 )
 async def get_dossier(
@@ -956,7 +961,7 @@ async def get_dossier(
 
 @router.get(
     "/model-versions/{version_id}/dossier.md",
-    summary="Uyum dosyasi (Markdown indirme)",
+    summary="Compliance file (Markdown download)",
     response_class=PlainTextResponse,
     dependencies=[Allow("project:read")],
 )
@@ -980,7 +985,7 @@ async def download_dossier(
 
 @router.get(
     "/model-versions/{version_id}/dossier/export",
-    summary="Uyum dosyasi (kayda gecen disa aktarim, JSON)",
+    summary="Compliance file (recorded export, JSON)",
     dependencies=[Allow("project:read")],
 )
 async def export_dossier(

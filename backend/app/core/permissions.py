@@ -59,47 +59,47 @@ G, P = Scope.GLOBAL, Scope.PROJECT
 
 CATALOG: tuple[Permission, ...] = (
     # --- Global -------------------------------------------------------------------------
-    _p("users:read", G, "Kullanicilari ve rollerini listeleme", read=True),
-    _p("users:manage", G, "Kullanici olusturma, guncelleme, silme, MFA sifirlama"),
-    _p("roles:read", G, "Rolleri ve yetki katalogunu gorme", read=True),
-    _p("roles:manage", G, "Ozel rol olusturma, duzenleme, silme"),
-    _p("audit:read", G, "Denetim kayitlarini okuma", read=True),
-    _p("audit:export", G, "Denetim kayitlarini disa aktarma", read=True),
-    _p("credentials:manage", G, "Hugging Face ve diger sirlari yonetme"),
-    _p("webhooks:manage", G, "Webhook tanimlama ve gonderimleri izleme"),
-    _p("catalog:manage", G, "Taban model katalogu: ice aktarma, duzenleme, silme"),
-    _p("infrastructure:read", G, "Altyapi, kuyruk ve donanim durumunu gorme", read=True),
-    _p("infrastructure:operate", G, "Kopmus isleri kapatma, saklama ve temizlik islemleri"),
-    _p("projects:create", G, "Proje olusturma"),
-    _p("projects:read_all", G, "Uyesi olmadigi projeleri de okuma", read=True),
-    _p("governance:manage", G, "Kurum geneli yonetisim ayarlari"),
-    _p("api_tokens:use", G, "Kendi API token'larini olusturma"),
+    _p("users:read", G, "List users and their roles", read=True),
+    _p("users:manage", G, "Create, update and delete users, reset MFA"),
+    _p("roles:read", G, "View roles and the permission catalog", read=True),
+    _p("roles:manage", G, "Create, edit and delete custom roles"),
+    _p("audit:read", G, "Read audit logs", read=True),
+    _p("audit:export", G, "Export audit logs", read=True),
+    _p("credentials:manage", G, "Manage Hugging Face and other secrets"),
+    _p("webhooks:manage", G, "Define webhooks and monitor deliveries"),
+    _p("catalog:manage", G, "Base model catalog: import, edit, delete"),
+    _p("infrastructure:read", G, "View infrastructure, queue and hardware status", read=True),
+    _p("infrastructure:operate", G, "Close orphaned jobs, retention and cleanup operations"),
+    _p("projects:create", G, "Create projects"),
+    _p("projects:read_all", G, "Also read projects one is not a member of", read=True),
+    _p("governance:manage", G, "Organization-wide governance settings"),
+    _p("api_tokens:use", G, "Create own API tokens"),
     # --- Project ------------------------------------------------------------------------
-    _p("project:read", P, "Projeyi ve kayitlarini okuma", read=True),
-    _p("project:update", P, "Proje bilgilerini guncelleme"),
-    _p("project:archive", P, "Projeyi arsivleme ve arsivden cikarma"),
-    _p("project:delete", P, "Projeyi silme"),
-    _p("project:members", P, "Uye ekleme, cikarma, proje rolu verme"),
-    _p("project:governance", P, "Iki kisi kurali, kota ve proje yonetisimi"),
-    _p("dataset:write", P, "Veri seti ve versiyon olusturma, yukleme, dogrulama, datasheet"),
-    _p("dataset:delete", P, "Veri seti ve versiyon silme"),
-    _p("dataset:restricted", P, "Kisitli siniflandirmali veri setinin icerigini gorme"),
-    _p("labeling:annotate", P, "Etiketleme gorevi yapma"),
-    _p("labeling:manage", P, "Etiketleme projesi kurma ve disa aktarma"),
-    _p("training:run", P, "Egitim, tarama baslatma, iptal etme, devam ettirme"),
-    _p("training:delete", P, "Egitim isi, tarama ve checkpoint silme"),
-    _p("evaluation:run", P, "Degerlendirme ve test seti islemleri"),
-    _p("evaluation:delete", P, "Degerlendirme silme"),
-    _p("model:write", P, "Model versiyonu olusturma, beyanlar, model karti"),
-    _p("model:promote", P, "Model versiyonunu asama yukseltme (staging, production)"),
-    _p("model:approve", P, "Onay isteklerini onaylama ya da reddetme (dort goz)"),
-    _p("model:delete", P, "Model versiyonu arsivleme ve silme"),
-    _p("export:run", P, "Disa aktarim baslatma"),
-    _p("export:delete", P, "Disa aktarim silme"),
-    _p("export:publish", P, "Hugging Face Hub'a yayin"),
-    _p("rag:run", P, "RAG indeksi ve degerlendirmesi"),
-    _p("inference:run", P, "Cikarim oturumu acma ve kapatma"),
-    _p("inference:use", P, "Acik oturumla sohbet ve olcum"),
+    _p("project:read", P, "Read the project and its records", read=True),
+    _p("project:update", P, "Update project details"),
+    _p("project:archive", P, "Archive and unarchive the project"),
+    _p("project:delete", P, "Delete the project"),
+    _p("project:members", P, "Add and remove members, assign project roles"),
+    _p("project:governance", P, "Two-person rule, quota and project governance"),
+    _p("dataset:write", P, "Create, upload and validate datasets and versions, datasheet"),
+    _p("dataset:delete", P, "Delete datasets and versions"),
+    _p("dataset:restricted", P, "View the content of datasets with restricted classification"),
+    _p("labeling:annotate", P, "Annotate labeling tasks"),
+    _p("labeling:manage", P, "Set up and export labeling projects"),
+    _p("training:run", P, "Start, cancel and resume trainings and sweeps"),
+    _p("training:delete", P, "Delete training jobs, sweeps and checkpoints"),
+    _p("evaluation:run", P, "Evaluation and test set operations"),
+    _p("evaluation:delete", P, "Delete evaluations"),
+    _p("model:write", P, "Create model versions, declarations, model card"),
+    _p("model:promote", P, "Promote model versions (staging, production)"),
+    _p("model:approve", P, "Approve or reject approval requests (four eyes)"),
+    _p("model:delete", P, "Archive and delete model versions"),
+    _p("export:run", P, "Start exports"),
+    _p("export:delete", P, "Delete exports"),
+    _p("export:publish", P, "Publish to Hugging Face Hub"),
+    _p("rag:run", P, "RAG indexing and evaluation"),
+    _p("inference:run", P, "Open and close inference sessions"),
+    _p("inference:use", P, "Chat with and benchmark an open session"),
 )
 
 BY_CODE: dict[str, Permission] = {p.code: p for p in CATALOG}
@@ -165,15 +165,15 @@ GLOBAL_ROLES: tuple[BuiltinRole, ...] = (
     BuiltinRole(
         "admin",
         G,
-        "Yonetici",
-        "Butun yetkiler, butun projelerde.",
+        "Administrator",
+        "Every permission, in every project.",
         ALL_CODES,
     ),
     BuiltinRole(
         "security_auditor",
         G,
-        "Guvenlik denetcisi",
-        "Denetim kayitlari, kullanicilar ve roller; butun projeleri salt okunur gorur.",
+        "Security auditor",
+        "Audit logs, users and roles; sees every project read-only.",
         frozenset(
             {
                 "users:read",
@@ -191,8 +191,9 @@ GLOBAL_ROLES: tuple[BuiltinRole, ...] = (
     BuiltinRole(
         "operator",
         G,
-        "Platform operatoru",
-        "Altyapi, model katalogu, sirlar ve webhook'lar; proje verisine uyeligiyle erisir.",
+        "Platform operator",
+        "Infrastructure, model catalog, secrets and webhooks; reaches project data "
+        "through membership.",
         frozenset(
             {
                 "users:read",
@@ -209,15 +210,15 @@ GLOBAL_ROLES: tuple[BuiltinRole, ...] = (
     BuiltinRole(
         "researcher",
         G,
-        "Arastirmaci",
-        "Proje olusturur; uye oldugu projelerde proje rolu kadar yetkilidir.",
+        "Researcher",
+        "Creates projects; in member projects has what the project role grants.",
         frozenset({"projects:create", "infrastructure:read", "api_tokens:use", "roles:read"}),
     ),
     BuiltinRole(
         "viewer",
         G,
-        "Gozlemci",
-        "Salt okunur hesap: uye oldugu projeleri okur, proje rolunden bagimsiz yazamaz.",
+        "Viewer",
+        "Read-only account: reads member projects and never writes, whatever the project role.",
         frozenset({"infrastructure:read", "api_tokens:use"}),
         read_only=True,
     ),
@@ -227,32 +228,33 @@ PROJECT_ROLES: tuple[BuiltinRole, ...] = (
     BuiltinRole(
         "owner",
         P,
-        "Sahip",
-        "Projede her sey: uyeler, arsiv, silme. Iki kisi kurali ve kota yoneticidedir.",
+        "Owner",
+        "Everything in the project: members, archive, delete. The two-person rule and "
+        "quota stay with administrators.",
         _OWNER,
     ),
     BuiltinRole(
         "maintainer",
         P,
-        "Bakimci",
-        "Icerik yonetimi: silme, asama yukseltme, onay, yayin; uyeleri yonetemez.",
+        "Maintainer",
+        "Content management: delete, promote, approve, publish; cannot manage members.",
         _MAINTAINER,
     ),
     BuiltinRole(
         "contributor",
         P,
-        "Katkici",
-        "Veri, etiketleme, egitim, degerlendirme, disa aktarim ve oturum; silme ve onay yok.",
+        "Contributor",
+        "Data, labeling, training, evaluation, export and sessions; no delete or approval.",
         _CONTRIBUTOR,
     ),
     BuiltinRole(
         "approver",
         P,
-        "Onaylayici",
-        "Projeyi okur ve onay isteklerini karara baglar (dort goz).",
+        "Approver",
+        "Reads the project and decides approval requests (four eyes).",
         frozenset({"project:read", "model:approve"}),
     ),
-    BuiltinRole("viewer", P, "Izleyici", "Projeyi salt okunur gorur.", _PROJECT_READ),
+    BuiltinRole("viewer", P, "Viewer", "Reads the project (read-only).", _PROJECT_READ),
 )
 
 BUILTIN_GLOBAL = {r.name: r for r in GLOBAL_ROLES}
@@ -270,7 +272,7 @@ def validate_codes(codes: list[str] | set[str] | frozenset[str], scope: Scope) -
     unknown = sorted(set(codes) - ALL_CODES)
     if unknown:
         raise ValidationError(
-            f"Bilinmeyen yetki: {', '.join(unknown)}.",
+            f"Unknown permission: {', '.join(unknown)}.",
             code="unknown_permission",
             detail={"unknown": unknown},
         )
@@ -278,7 +280,7 @@ def validate_codes(codes: list[str] | set[str] | frozenset[str], scope: Scope) -
         outside = sorted(set(codes) - PROJECT_CODES)
         if outside:
             raise ValidationError(
-                f"Proje rolu yalnizca proje yetkisi tasir: {', '.join(outside)}.",
+                f"A project role carries only project permissions: {', '.join(outside)}.",
                 code="permission_scope_mismatch",
                 detail={"outside": outside},
             )

@@ -37,11 +37,11 @@ function ratio(a: [number, number, number], b: [number, number, number]): number
   return (high + 0.05) / (low + 0.05)
 }
 
-describe('tema metin kontrasti', () => {
+describe('theme text contrast', () => {
   it.each([
     ['koyu', 'html.dark {'],
     ['acik', 'html.light {'],
-  ])('%s temada metin, durum ve dugme tonlari her yuzeyde AA (4.5:1) saglar', (_, selector) => {
+  ])('%s theme: text, status and button tones meet AA (4.5:1) on every surface', (_, selector) => {
     const tokens = block(selector)
     for (const ink of ['ink', 'ink-muted', 'ink-faint']) {
       for (const surface of ['canvas', 'surface', 'surface-raised', 'surface-sunken']) {

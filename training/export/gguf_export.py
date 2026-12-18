@@ -115,7 +115,7 @@ def _run(command: list[str]) -> str:
         returncode = process.wait()
     if returncode != 0:
         print("".join(lines[-60:]), file=sys.stderr, flush=True)
-        raise RuntimeError(f"Komut basarisiz (exit {returncode}): {command[0]}")
+        raise RuntimeError(f"Command failed (exit {returncode}): {command[0]}")
     return "".join(lines)
 
 
@@ -129,11 +129,11 @@ def _base_model_dir(spec: dict[str, Any]) -> Path:
     if base_model.get("local_path"):
         path = Path(base_model["local_path"])
         if not (path / "config.json").is_file():
-            raise RuntimeError(f"Yerel model klasorunde config.json yok: {path}")
+            raise RuntimeError(f"No config.json in the local model folder: {path}")
         return path
     from huggingface_hub import snapshot_download
 
-    log(f"Taban model indiriliyor: {base_model['hf_id']}")
+    log(f"Downloading the base model: {base_model['hf_id']}")
     started = time.time()
     path = Path(
         snapshot_download(
@@ -142,7 +142,7 @@ def _base_model_dir(spec: dict[str, Any]) -> Path:
             allow_patterns=SNAPSHOT_PATTERNS,
         )
     )
-    log(f"Indirildi: {path} ({time.time() - started:.0f} sn)")
+    log(f"Downloaded: {path} ({time.time() - started:.0f} s)")
     return path
 
 
@@ -194,7 +194,7 @@ def _text_input(spec: dict[str, Any], section: str) -> Path:
     staged = (spec.get("inputs") or {}).get(section) or {}
     path = INPUT_DIR / str(staged.get("file") or f"{section}.txt")
     if not path.is_file():
-        raise RuntimeError(f"'{section}' metni calisma alaninda yok: {path}")
+        raise RuntimeError(f"The '{section}' text is not in the workspace: {path}")
     return path
 
 
@@ -214,7 +214,7 @@ def _merged_model_dir(spec: dict[str, Any]) -> Path:
     base_ref = base_model.get("local_path") or base_model.get("hf_id")
     adapter_dir = fetch_checkpoint(spec, OUTPUT_DIR / "checkpoint")
 
-    log(f"Taban model CPU'da yukleniyor: {base_ref}")
+    log(f"Loading the base model on the CPU: {base_ref}")
     model = AutoModelForCausalLM.from_pretrained(
         base_ref,
         **dtype_kwarg(torch.float16),
@@ -244,7 +244,7 @@ def _write_modelfile(spec: dict[str, Any], gguf_name: str) -> Path:
     base_model = spec.get("base_model") or {}
     lines.append(
         f"# Base model: {base_model.get('hf_id') or base_model.get('local_path')} "
-        f"({base_model.get('license') or 'lisans belirtilmemis'})"
+        f"({base_model.get('license') or 'license unspecified'})"
     )
     path = OUTPUT_DIR / "Modelfile"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -298,8 +298,8 @@ def run(spec: dict[str, Any]) -> None:
         ]
     )
     log(
-        f"{reference_type} GGUF uretildi: {human_size(reference.stat().st_size)} "
-        f"({time.time() - started:.1f} sn)"
+        f"{reference_type} GGUF produced: {human_size(reference.stat().st_size)} "
+        f"({time.time() - started:.1f} s)"
     )
 
     def quantize(quantization: str, imatrix: Path | None) -> Path:
@@ -311,8 +311,8 @@ def run(spec: dict[str, Any]) -> None:
         quant_started = time.time()
         _run(command)
         log(
-            f"{quantization} uretildi: {human_size(target.stat().st_size)} "
-            f"({time.time() - quant_started:.1f} sn)"
+            f"{quantization} produced: {human_size(target.stat().st_size)} "
+            f"({time.time() - quant_started:.1f} s)"
         )
         return target
 

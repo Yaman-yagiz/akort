@@ -72,21 +72,21 @@ def _staging_from_source(spec: dict[str, Any]) -> Path:
             shutil.copy2(path, destination)
         if not (staging / "adapter_config.json").exists():
             raise RuntimeError(
-                "Checkpoint'te adapter_config.json yok; bu bir LoRA calistirmasi degil. "
-                "Tam model yayinlamak icin once 'merged-safetensors' export'unu calistirin."
+                "No adapter_config.json in the checkpoint; this is not a LoRA run. "
+                "To publish a full model, run the 'merged-safetensors' export first."
             )
     else:
         # merged / gguf: the output of a previously completed export is downloaded.
         prefix = spec.get("source_prefix")
         if not prefix:
-            raise RuntimeError(f"'{source}' kaynagi icin export onegi (source_prefix) verilmedi.")
+            raise RuntimeError(f"No export prefix (source_prefix) given for source '{source}'.")
         count = download_prefix(prefix, staging, bucket=EXPORT_BUCKET)
         if count == 0:
-            raise RuntimeError(f"Kaynak export bos: {prefix}")
+            raise RuntimeError(f"Source export is empty: {prefix}")
         for path in list(staging.rglob("*")):
             if path.is_file() and (path.name in SKIP_NAMES or path.suffix in SKIP_SUFFIXES):
                 path.unlink()
-        log(f"Kaynak export indirildi: {count} dosya ({source})")
+        log(f"Source export downloaded: {count} files ({source})")
 
     write_license_files(staging, spec)
     return staging
@@ -96,8 +96,8 @@ def _write_model_card(staging: Path, spec: dict[str, Any]) -> None:
     card = spec.get("model_card")
     if not card:
         raise RuntimeError(
-            "Model card uretilemedi. Lisans ve kisitlarin agirliklarla birlikte "
-            "gitmesi zorunlu oldugu icin yayinlama durduruldu."
+            "Could not generate the model card. Publishing stopped because the license "
+            "and restrictions must travel with the weights."
         )
     (staging / "README.md").write_text(card, encoding="utf-8")
 
@@ -117,18 +117,19 @@ def _describe(staging: Path) -> list[dict[str, Any]]:
     return files
 
 
-# Bu boyutun altindaki dosyalar commit'e bellekten girer (Hub onlari LFS'e koymaz;
-# icerik commit aninda okunur). Ustundekiler tek tek on-yuklenir ve diskten silinir.
+# Files below this size go into the commit from memory (the Hub does not put them in
+# LFS; the content is read at commit time). Larger ones are pre-uploaded one by one
+# and deleted from disk.
 SMALL_FILE_BYTES = 10 * 1024 * 1024
 
-# Uzun bir yayinda (9B serisi: ~70 GB, saatler) tek bir ag kopuklugu butun isi
-# dusuruyordu (canli 2026-12-17: Xet token yenilemesinde RemoteDisconnected).
-# On-yukleme ve commit beklenip yeniden denenir; Xet gonderilmis parcalari
-# atladigi icin yeniden deneme kaldigi yerden devam eder.
+# In a long publication (9B series: ~70 GB, hours) a single network drop failed the
+# whole job (live 2026-12-17: RemoteDisconnected during a Xet token refresh).
+# Pre-upload and commit wait and retry; since Xet skips the chunks already sent,
+# a retry continues where it left off.
 RETRY_WAITS_SECONDS = (15, 30, 60, 120, 240)
-# 4xx yanitlari (yetki, kota, gecersiz istek) yeniden denemekle duzelmez.
+# 4xx responses (permission, quota, invalid request) are not fixed by retrying.
 _RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
-# Programlama hatalari ag hatasi degildir.
+# Programming errors are not network errors.
 _NOT_RETRYABLE = (TypeError, ValueError, KeyError, AttributeError, NotImplementedError)
 
 
@@ -141,7 +142,7 @@ def _retryable(exc: BaseException) -> bool:
 
 
 def _with_retries(what: str, call: Any) -> Any:
-    """`call()` ag hatasinda RETRY_WAITS_SECONDS araliklariyla yeniden denenir."""
+    """`call()` is retried on a network error at RETRY_WAITS_SECONDS intervals."""
     for attempt, wait in enumerate((*RETRY_WAITS_SECONDS, None), start=1):
         try:
             return call()
@@ -150,8 +151,8 @@ def _with_retries(what: str, call: Any) -> Any:
                 raise
             detail = str(exc).splitlines()[0][:160] if str(exc) else ""
             log(
-                f"  ag hatasi ({what}): {type(exc).__name__}: {detail}; "
-                f"{wait} sn sonra yeniden denenecek ({attempt}/{len(RETRY_WAITS_SECONDS)})"
+                f"  network error ({what}): {type(exc).__name__}: {detail}; "
+                f"retrying in {wait} s ({attempt}/{len(RETRY_WAITS_SECONDS)})"
             )
             time.sleep(wait)
     raise AssertionError("unreachable")
@@ -165,10 +166,11 @@ def _stream_publish(
     commit_message: str,
     create_pr: bool,
 ) -> tuple[Any, list[dict[str, Any]]]:
-    """Kaynak dosyalari tek tek indirir, Hub'a on-yukler ve siler; tek commit atar.
+    """Downloads the source files one by one, pre-uploads them to the Hub and deletes
+    them; makes a single commit.
 
-    Taban modelden uretilen bir GGUF serisi (9B: ~70 GB) calisma alanina once
-    tamamen indirilseydi disk ikinci bir kopya kadar dolardi.
+    If a GGUF series produced from a base model (9B: ~70 GB) were first downloaded
+    to the workspace in full, the disk would fill by a second copy.
     """
     from common.reporter import s3_client
     from huggingface_hub import CommitOperationAdd
@@ -187,7 +189,7 @@ def _stream_publish(
         size = local.stat().st_size
         digest = sha256_file(local)
         if item.get("sha256") and item["sha256"] != digest:
-            raise RuntimeError(f"Ozet uyusmuyor, yayin durdu: {name}")
+            raise RuntimeError(f"Checksum mismatch, publishing stopped: {name}")
         if size < SMALL_FILE_BYTES:
             operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=local.read_bytes())
         else:
@@ -201,11 +203,13 @@ def _stream_publish(
         local.unlink()
         operations.append(operation)
         files.append({"name": name, "size_bytes": size, "sha256": digest})
-        log(f"  yuklendi: {name} ({human_size(size)})")
+        log(f"  uploaded: {name} ({human_size(size)})")
 
     card = spec.get("model_card")
     if not card:
-        raise RuntimeError("Model karti yok; lisans ve kisitlar agirliklarla birlikte gitmeli.")
+        raise RuntimeError(
+            "No model card; the license and restrictions must travel with the weights."
+        )
     sums = "".join(f"{f['sha256']}  {f['name']}\n" for f in files)
     for name, body in (("README.md", card), ("SHA256SUMS", sums)):
         data = body.encode("utf-8")
@@ -228,13 +232,13 @@ def run(spec: dict[str, Any]) -> None:
     config = spec.get("config") or {}
     repo_id = str(config.get("repo_id", "")).strip()
     if not REPO_ID_PATTERN.match(repo_id):
-        raise RuntimeError(f"Gecersiz depo kimligi: {repo_id!r}")
+        raise RuntimeError(f"Invalid repository id: {repo_id!r}")
 
     token = os.environ.get("HF_TOKEN")
     if not token:
         raise RuntimeError(
-            "HF_TOKEN tanimli degil. Ayarlar > Kimlik bilgileri bolumunden yazma "
-            "yetkili bir Hugging Face token'i girin."
+            "HF_TOKEN is not set. Enter a Hugging Face token with write access "
+            "under Settings > Credentials."
         )
 
     private = bool(config.get("private", True))
@@ -250,8 +254,8 @@ def run(spec: dict[str, Any]) -> None:
     files = _describe(staging)
     total_bytes = sum(item["size_bytes"] for item in files)
 
-    log(f"Depo: {repo_id} ({'ozel' if private else 'HERKESE ACIK'})")
-    log(f"Yuklenecek {len(files)} dosya, toplam {human_size(total_bytes)}:")
+    log(f"Repository: {repo_id} ({'private' if private else 'PUBLIC'})")
+    log(f"Uploading {len(files)} files, {human_size(total_bytes)} in total:")
     for item in files:
         log(f"  {item['name']}  ({human_size(item['size_bytes'])})")
 
@@ -261,7 +265,7 @@ def run(spec: dict[str, Any]) -> None:
     started = time.time()
 
     api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
-    log(f"Depo hazir: {repo_id}")
+    log(f"Repository ready: {repo_id}")
 
     commit = api.upload_folder(
         repo_id=repo_id,
@@ -274,7 +278,7 @@ def run(spec: dict[str, Any]) -> None:
 
     commit_url = getattr(commit, "commit_url", None) or str(commit)
     pr_url = getattr(commit, "pr_url", None)
-    log(f"Yuklendi: {commit_url}")
+    log(f"Uploaded: {commit_url}")
     if pr_url:
         log(f"Pull request: {pr_url}")
 
@@ -312,12 +316,12 @@ def _run_streamed(
     create_pr: bool,
     commit_message: str,
 ) -> None:
-    """Taban modelden uretilen GGUF serisinin yayini (dosyalar tek tek akitilir)."""
+    """Publishes a GGUF series produced from a base model (files are streamed one by one)."""
     config = spec.get("config") or {}
     total = sum(int(item.get("size_bytes") or 0) for item in spec["source_files"])
-    log(f"Depo: {repo_id} ({'ozel' if private else 'HERKESE ACIK'})")
+    log(f"Repository: {repo_id} ({'private' if private else 'PUBLIC'})")
     count = len(spec["source_files"])
-    log(f"Yuklenecek {count} dosya + README.md + SHA256SUMS, toplam ~{human_size(total)}")
+    log(f"Uploading {count} files + README.md + SHA256SUMS, ~{human_size(total)} in total")
 
     from huggingface_hub import HfApi
 
@@ -329,11 +333,11 @@ def _run_streamed(
     )
     gated = bool(config.get("gated")) and not private
     if gated:
-        # Indiren, kosullari (model kartindaki lisans ve kisitlar) kabul eder.
+        # Whoever downloads accepts the terms (the license and restrictions in the model card).
         api.update_repo_settings(repo_id=repo_id, gated="auto")
     commit_url = getattr(commit, "commit_url", None) or str(commit)
     pr_url = getattr(commit, "pr_url", None)
-    log(f"Yuklendi: {commit_url}")
+    log(f"Uploaded: {commit_url}")
 
     artifact = {
         "name": "huggingface-hub",

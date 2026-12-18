@@ -11,8 +11,8 @@ log = get_logger("worker.guard")
 
 
 HOST_PROVIDER_HINT = (
-    "Konteyner worker'larini durdurun (make up-hostworker) ve worker'i "
-    "host uzerinde calistirin: make worker-host"
+    "Stop the container workers (make up-hostworker) and run the worker "
+    "on the host: make worker-host"
 )
 
 
@@ -26,12 +26,12 @@ def host_provider_misconfigured() -> bool:
 
 
 DOCKER_ACCESS_HINT = (
-    "Worker Docker'a `docker-proxy` hizmeti uzerinden erisir (DOCKER_HOST="
-    "tcp://docker-proxy:2375). Vekilin calistigini dogrulayin: "
-    "./scripts/compose.sh ps docker-proxy; calismiyorsa ./scripts/compose.sh "
-    "up -d docker-proxy worker-gpu worker-cpu. Host'ta calisan worker "
-    "(make worker-host) soketi dogrudan kullanir; Linux'ta kullanicinin docker "
-    "grubunda olmasi gerekir."
+    "The worker reaches Docker through the `docker-proxy` service (DOCKER_HOST="
+    "tcp://docker-proxy:2375). Check that the proxy is running: "
+    "./scripts/compose.sh ps docker-proxy; if it is not, ./scripts/compose.sh "
+    "up -d docker-proxy worker-gpu worker-cpu. A worker running on the host "
+    "(make worker-host) uses the socket directly; on Linux the user must be in the "
+    "docker group."
 )
 
 

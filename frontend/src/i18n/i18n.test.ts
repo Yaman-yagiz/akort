@@ -17,13 +17,13 @@ function flatten(value: Tree, prefix = ''): string[] {
 const enKeys = flatten(en as unknown as Tree)
 const trKeys = flatten(tr as unknown as Tree)
 
-describe('ceviri dosyalari', () => {
-  it('varsayilan dil Ingilizce', () => {
+describe('translation files', () => {
+  it('the default language is English', () => {
     expect(DEFAULT_LANGUAGE).toBe('en')
     expect(i18n.options.fallbackLng).toContain('en')
   })
 
-  it('desteklenen diller kayitli', () => {
+  it('the supported languages are registered', () => {
     const codes = SUPPORTED_LANGUAGES.map((language) => language.code)
     expect(codes).toEqual(['en', 'tr'])
     for (const code of codes) {
@@ -31,15 +31,15 @@ describe('ceviri dosyalari', () => {
     }
   })
 
-  it('iki dilin anahtar kumesi birebir ayni', () => {
+  it('the key sets of the two languages are exactly the same', () => {
     // A key with a missing translation shows the raw key name to the user.
     const missingInTr = enKeys.filter((key) => !trKeys.includes(key))
     const missingInEn = trKeys.filter((key) => !enKeys.includes(key))
-    expect(missingInTr, `tr.ts'te eksik: ${missingInTr.join(', ')}`).toEqual([])
-    expect(missingInEn, `en.ts'te eksik: ${missingInEn.join(', ')}`).toEqual([])
+    expect(missingInTr, `missing in tr.ts: ${missingInTr.join(', ')}`).toEqual([])
+    expect(missingInEn, `missing in en.ts: ${missingInEn.join(', ')}`).toEqual([])
   })
 
-  it('hicbir deger bos degil', () => {
+  it('no value is empty', () => {
     for (const [language, bundle] of [
       ['en', en],
       ['tr', tr],
@@ -50,11 +50,11 @@ describe('ceviri dosyalari', () => {
           .reduce<unknown>((node, part) => (node as Tree)?.[part], bundle as unknown)
         return typeof value !== 'string' || value.trim() === ''
       })
-      expect(empty, `${language}: bos deger ${empty.join(', ')}`).toEqual([])
+      expect(empty, `${language}: empty value ${empty.join(', ')}`).toEqual([])
     }
   })
 
-  it('yer tutucular iki dilde de ayni', () => {
+  it('the placeholders are the same in both languages', () => {
     // If {{count}} exists in one language it must exist in the other; otherwise the number is lost.
     const placeholders = (text: string) => (text.match(/{{\s*\w+\s*}}/g) ?? []).sort()
     const mismatched: string[] = []
@@ -68,10 +68,10 @@ describe('ceviri dosyalari', () => {
         mismatched.push(key)
       }
     }
-    expect(mismatched, `yer tutucu uyusmazligi: ${mismatched.join(', ')}`).toEqual([])
+    expect(mismatched, `placeholder mismatch: ${mismatched.join(', ')}`).toEqual([])
   })
 
-  it('kodda adiyla yazilan her anahtarin cevirisi var', () => {
+  it('every key written by name in the code has a translation', () => {
     // A key on the wrong branch (e.g. under `datasets.import` instead of
     // `exports.publish`) shows up on screen as the raw key name.
     const sources = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../**/*.test.{ts,tsx}'], {
@@ -90,10 +90,10 @@ describe('ceviri dosyalari', () => {
         if (!exists(key)) missing.push(`${file}: ${key}`)
       }
     }
-    expect(missing, `cevirisi olmayan anahtar:\n${missing.join('\n')}`).toEqual([])
+    expect(missing, `key without a translation:\n${missing.join('\n')}`).toEqual([])
   })
 
-  it('dil degistirmek belge dilini de degistirir', async () => {
+  it('changing the language also changes the document language', async () => {
     await i18n.changeLanguage('tr')
     expect(document.documentElement.lang).toBe('tr')
     expect(i18n.t('app.tagline')).toBe(tr.app.tagline)
@@ -104,8 +104,8 @@ describe('ceviri dosyalari', () => {
   })
 })
 
-describe('tembel sozluk', () => {
-  it('yuklu olmayan dile gecerken once sozluk iner, sonra dil degisir', async () => {
+describe('lazy dictionary', () => {
+  it('when switching to a language that is not loaded the dictionary loads first, then the language changes', async () => {
     await i18n.changeLanguage('en')
     i18n.removeResourceBundle('tr', 'translation')
     expect(i18n.hasResourceBundle('tr', 'translation')).toBe(false)

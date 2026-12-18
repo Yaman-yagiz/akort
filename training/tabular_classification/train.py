@@ -255,7 +255,7 @@ def train_model(
             fit_kwargs["eval_set"] = [(x_eval, y_eval)]
             if builtin is None:
                 fit_kwargs["eval_metric"] = lgbm_metric
-            reporter.log(f"Erken durdurma metrigi: {primary} ({builtin or 'ozel'})")
+            reporter.log(f"Early stopping metric: {primary} ({builtin or 'custom'})")
         if categorical_indices and config.get("categorical_encoding") == "native":
             fit_kwargs["categorical_feature"] = categorical_indices
         model.fit(x_train, y_train, callbacks=callbacks or None, **fit_kwargs)
@@ -286,7 +286,7 @@ def train_model(
                 )
             )
         if use_early_stopping:
-            reporter.log(f"Erken durdurma metrigi: {primary} ({builtin or 'ozel'})")
+            reporter.log(f"Early stopping metric: {primary} ({builtin or 'custom'})")
         # `categorical_encoding="native"`: categorical columns are declared to XGBoost
         # as CATEGORICAL. They used not to be, and `native` silently
         # gave the same training as `ordinal` (S12).
@@ -299,7 +299,7 @@ def train_model(
                     "c" if index in categorical_set else "q" for index in range(x_train.shape[1])
                 ],
             }
-            reporter.log(f"XGBoost yerel kategorik: {len(categorical_set)} kolon.")
+            reporter.log(f"XGBoost native categorical: {len(categorical_set)} columns.")
         model = xgb.XGBClassifier(
             n_estimators=n_estimators,
             learning_rate=float(config.get("learning_rate", 0.05)),
@@ -341,7 +341,7 @@ def train_model(
     # Missing values are filled for sklearn models that cannot handle NaN.
     if np.isnan(x_train).any():
         reporter.log(
-            f"'{algorithm}' NaN isleyemez; eksik sayisal degerler 0 ile dolduruldu.",
+            f"'{algorithm}' cannot handle NaN; missing numeric values were filled with 0.",
             level="WARNING",
         )
         x_train = np.nan_to_num(x_train, nan=0.0)
@@ -421,7 +421,7 @@ def main() -> int:
         splits = load_dataset_rows(spec)
         train_rows = splits.get("train") or []
         if not train_rows:
-            reporter.error("data_error", {"message": "Egitim bolumu bos."})
+            reporter.error("data_error", {"message": "The training split is empty."})
             return EXIT_ERROR
 
         label_names = sorted(
@@ -429,7 +429,7 @@ def main() -> int:
         )
         label_to_id = {name: index for index, name in enumerate(label_names)}
         if len(label_names) < 2:
-            reporter.error("data_error", {"message": "En az iki sinif gerekir."})
+            reporter.error("data_error", {"message": "At least two classes are required."})
             return EXIT_ERROR
 
         columns = collect_columns(splits)
@@ -437,8 +437,8 @@ def main() -> int:
         encoding = str(config.get("categorical_encoding", "native"))
         missing_strategy = str(config.get("missing_strategy", "native"))
         reporter.log(
-            f"{len(columns)} ozellik ({len(numeric)} sayisal, {len(categorical)} kategorik), "
-            f"{len(label_names)} sinif, {len(train_rows)} egitim satiri."
+            f"{len(columns)} features ({len(numeric)} numeric, {len(categorical)} categorical), "
+            f"{len(label_names)} classes, {len(train_rows)} training rows."
         )
 
         medians = {
@@ -474,8 +474,8 @@ def main() -> int:
                     "high_cardinality",
                     {
                         "message": (
-                            f"One-hot kodlama {len(one_hot_columns)} kolon uretti; "
-                            "bellek ve egitim suresi artacak."
+                            f"One-hot encoding produced {len(one_hot_columns)} columns; "
+                            "memory use and training time will grow."
                         ),
                         "columns": len(one_hot_columns),
                     },
@@ -522,7 +522,9 @@ def main() -> int:
             reporter,
         )
         elapsed = time.time() - started
-        reporter.log(f"Egitim tamamlandi: {used_estimators} agac/iterasyon, {elapsed:.1f} saniye.")
+        reporter.log(
+            f"Training finished: {used_estimators} trees/iterations, {elapsed:.1f} seconds."
+        )
         reporter.progress(
             step=1,
             epoch=1.0,
@@ -547,8 +549,8 @@ def main() -> int:
                     "overfitting_suspected",
                     {
                         "message": (
-                            f"Egitim/dogrulama F1 farki {gap:.2f}. Agac derinligini "
-                            "azaltmayi veya duzenlilestirmeyi artirmayi deneyin."
+                            f"Training/validation F1 gap {gap:.2f}. Try reducing the tree "
+                            "depth or increasing regularization."
                         ),
                         "train_f1_macro": round(train_metrics.get("f1_macro", 0.0), 4),
                         "eval_f1_macro": round(eval_metrics.get("f1_macro", 0.0), 4),
@@ -559,8 +561,8 @@ def main() -> int:
                     "metric_unavailable",
                     {
                         "message": (
-                            f"'{primary}' bu veri setinde hesaplanamadi "
-                            "(dogrulama bolumunde tek sinif olabilir)."
+                            f"'{primary}' could not be computed on this dataset "
+                            "(the validation split may have a single class)."
                         )
                     },
                 )
@@ -605,7 +607,7 @@ def main() -> int:
         if config.get("compute_permutation_importance") and x_eval is not None:
             from sklearn.inspection import permutation_importance
 
-            reporter.log("Permutasyon onemi hesaplaniyor (pahali)...")
+            reporter.log("Computing permutation importance (expensive)...")
             result = permutation_importance(
                 model,
                 x_eval,

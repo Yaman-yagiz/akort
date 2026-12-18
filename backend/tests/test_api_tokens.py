@@ -25,7 +25,7 @@ def test_every_router_tag_is_classified_for_tokens() -> None:
         | api_tokens.READ_ONLY_TAGS
         | api_tokens.TOKEN_FORBIDDEN_TAGS
     )
-    assert tags - classified == set(), f"siniflandirilmamis etiket: {tags - classified}"
+    assert tags - classified == set(), f"unclassified tag: {tags - classified}"
 
 
 def test_an_unknown_tag_is_closed_by_default() -> None:

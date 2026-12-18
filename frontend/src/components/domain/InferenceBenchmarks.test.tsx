@@ -70,7 +70,7 @@ function level(value: number): HTMLElement {
   return within(screen.getByRole('group')).getByRole('button', { name: String(value) })
 }
 
-describe('Kapasite olcumu', () => {
+describe('Capacity measurement', () => {
   beforeEach(() => {
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
@@ -87,7 +87,7 @@ describe('Kapasite olcumu', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('seviyeler, istek sayisi, token boylari ve ortak onek govdeye gider', async () => {
+  it('levels, request count, token lengths and the shared prefix go into the body', async () => {
     const { calls } = stubApi({
       '/v1/inference/benchmarks': [],
       'POST /v1/inference/sessions/sess-1/benchmarks': benchmark('bench-new', [1, 2, 4], 30),
@@ -129,7 +129,7 @@ describe('Kapasite olcumu', () => {
     })
   })
 
-  it('baglami asan boy ya da secilmemis seviye olcumu kilitler', async () => {
+  it('a length beyond the context or no selected level locks the measurement', async () => {
     stubApi({ '/v1/inference/benchmarks': [] })
     mount()
     const start = await screen.findByRole('button', { name: t('inference.benchmark.start') })
@@ -148,7 +148,7 @@ describe('Kapasite olcumu', () => {
     expect(start).toBeDisabled()
   })
 
-  it('sunucu reddederse neden panelde yazar', async () => {
+  it('if the server rejects, the reason is written in the panel', async () => {
     stubApi({
       '/v1/inference/benchmarks': [],
       'POST /v1/inference/sessions/sess-1/benchmarks': apiError(
@@ -165,7 +165,7 @@ describe('Kapasite olcumu', () => {
     expect(useToastStore.getState().toasts).toHaveLength(0)
   })
 
-  it('gecmisten secilen olcumun sonucu gosterilir', async () => {
+  it('the result of a measurement chosen from history is shown', async () => {
     stubApi({
       '/v1/inference/benchmarks': [
         benchmark('bench-a', [1, 4], 10),
@@ -186,8 +186,8 @@ describe('Kapasite olcumu', () => {
   })
 })
 
-describe('Kapasite olcumu grafigi ipucu', () => {
-  it('es zamanlilik etiketini ve toplam hizi arayuz dilinde yazar', () => {
+describe('Capacity measurement chart tooltip', () => {
+  it('writes the concurrency label and total throughput in the UI language', () => {
     const t = (key: string) => i18n.t(key)
     const tooltip = throughputTooltip(t)
     expect(tooltip.label('8')).toBe(`${t('inference.benchmark.columns.concurrency')}: 8`)

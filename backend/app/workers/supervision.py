@@ -291,27 +291,29 @@ async def reap_unsupervised(provider: ComputeProvider | None = None) -> dict[str
 # `services/failure_text` and shows them in two languages
 # (tests/test_server_text_contract.py).
 TRAINING_WORKER_STOPPED = (
-    "Worker durduruldu (yeniden baslatma ya da guncelleme); egitim yarida kesildi. "
-    "Son checkpoint'ten devam edebilirsiniz."
+    "The worker was stopped (restart or update); training was interrupted. "
+    "You can resume from the last checkpoint."
 )
 TRAINING_UNSUPERVISED = (
-    "Egitimin kosucusu (worker) yoktu; sahipsiz kalan egitim durduruldu. "
-    "Son checkpoint'ten devam edebilirsiniz."
+    "No worker was running this training; the orphaned training was stopped. "
+    "You can resume from the last checkpoint."
 )
 TRAINING_TIMEOUT = (
-    "Egitim {hours} saatlik sure sinirini asti ve durduruldu "
-    "(TRAINING_JOB_TIMEOUT_HOURS). Son checkpoint'ten devam edebilirsiniz."
+    "Training exceeded its {hours}-hour limit and was stopped "
+    "(TRAINING_JOB_TIMEOUT_HOURS). You can resume from the last checkpoint."
 )
 JOB_WORKER_STOPPED = (
-    "Worker durduruldu (yeniden baslatma ya da guncelleme); is yarida kesildi. Yeniden baslatin."
+    "The worker was stopped (restart or update); the job was interrupted. Start it again."
 )
-JOB_UNSUPERVISED = "Isin kosucusu (worker) yoktu; sahipsiz kalan is durduruldu. Yeniden baslatin."
-JOB_TIMEOUT = "Is {hours} saatlik sure sinirini asti ve durduruldu. Yeniden baslatin."
+JOB_UNSUPERVISED = "No worker was running this job; the orphaned job was stopped. Start it again."
+JOB_TIMEOUT = "The job exceeded its {hours}-hour limit and was stopped. Start it again."
 TRAINING_RUNNER_ERROR = (
-    "Egitimin kosucusu beklenmedik bir hatayla durdu; egitim durduruldu. "
-    "Son checkpoint'ten devam edebilirsiniz."
+    "The worker running this training hit an unexpected error; training was stopped. "
+    "You can resume from the last checkpoint."
 )
-JOB_RUNNER_ERROR = "Isin kosucusu beklenmedik bir hatayla durdu; is durduruldu. Yeniden baslatin."
+JOB_RUNNER_ERROR = (
+    "The worker running this job hit an unexpected error; the job was stopped. Start it again."
+)
 
 
 def interrupted_message(reason: str, *, training: bool, timeout_seconds: int | None = None) -> str:

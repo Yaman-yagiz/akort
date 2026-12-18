@@ -180,7 +180,7 @@ def _write(rows: list[dict[str, object]], path: Path) -> None:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     total = sum(float(r["duration"]) for r in rows)  # type: ignore[arg-type]
-    print(f"{path.name}: {len(rows)} satir, {total:.1f} saniye")
+    print(f"{path.name}: {len(rows)} rows, {total:.1f} seconds")
 
 
 def main() -> None:
@@ -189,7 +189,7 @@ def main() -> None:
     _write(build_asr(), DEMO / "security_asr_manifest.jsonl")
     _write(build_classification(), DEMO / "security_alert_audio.jsonl")
     size = sum(f.stat().st_size for f in AUDIO_DIR.glob("*.wav"))
-    print(f"audio/: {len(list(AUDIO_DIR.glob('*.wav')))} dosya, {size / 1e6:.1f} MB")
+    print(f"audio/: {len(list(AUDIO_DIR.glob('*.wav')))} files, {size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ def test_auto_downscale_is_surfaced() -> None:
     context.run.auto_downscaled = True
     context.run.downscale_note = "batch 8 -> 2"
     notes = run_report.warnings(context)
-    assert any("küçültüldü" in n and "batch 8 -> 2" in n for n in notes)
+    assert any("shrunk" in n and "batch 8 -> 2" in n for n in notes)
 
 
 def test_the_retry_says_it_trained_with_reduced_settings() -> None:
@@ -71,7 +71,7 @@ def test_the_retry_says_it_trained_with_reduced_settings() -> None:
     context.run.auto_downscaled = True
     context.run.downscale_note = "per_device_batch_size 8 -> 4"
     notes = run_report.warnings(context)
-    assert any("donanıma sığan ayarlarla eğitildi" in n and "8 -> 4" in n for n in notes)
+    assert any("settings that fit the hardware" in n and "8 -> 4" in n for n in notes)
 
 
 def test_the_run_that_hit_oom_does_not_claim_reduced_training() -> None:
@@ -81,8 +81,8 @@ def test_the_run_that_hit_oom_does_not_claim_reduced_training() -> None:
     context.run.auto_downscaled = True
     context.run.downscale_note = "per_device_batch_size 8 -> 4"
     notes = run_report.warnings(context)
-    assert any("OOM" in n and "yeniden kuyruğa alındı" in n and "8 -> 4" in n for n in notes)
-    assert not any("donanıma sığan ayarlarla eğitildi" in n for n in notes)
+    assert any("OOM" in n and "requeued once" in n and "8 -> 4" in n for n in notes)
+    assert not any("settings that fit the hardware" in n for n in notes)
 
 
 def test_mock_run_is_the_first_thing_said() -> None:
@@ -99,7 +99,7 @@ def test_unmeasured_energy_says_why() -> None:
         "energy": {"measured": False, "reason": "power_not_reported", "coverage_ratio": None}
     }
     notes = run_report.warnings(context)
-    assert any("Enerji ölçülmedi" in n and "güç sayacı" in n for n in notes)
+    assert any("Energy not measured" in n and "power counter" in n for n in notes)
 
 
 def test_partial_energy_coverage_names_the_percentage() -> None:
@@ -108,7 +108,7 @@ def test_partial_energy_coverage_names_the_percentage() -> None:
         "energy": {"measured": False, "reason": "partial_coverage", "coverage_ratio": 0.05}
     }
     notes = run_report.warnings(context)
-    assert any("%5" in n for n in notes)
+    assert any("5%" in n for n in notes)
 
 
 def test_a_run_without_evaluation_is_called_out() -> None:
@@ -116,7 +116,7 @@ def test_a_run_without_evaluation_is_called_out() -> None:
     context = _context()
     context.evaluations = []
     notes = run_report.warnings(context)
-    assert any("Değerlendirme yapılmamış" in n for n in notes)
+    assert any("No evaluation was run" in n for n in notes)
 
 
 def test_a_run_without_a_model_version_is_called_out() -> None:
@@ -124,7 +124,7 @@ def test_a_run_without_a_model_version_is_called_out() -> None:
     context.versions = []
     context.evaluations = []
     notes = run_report.warnings(context)
-    assert any("model versiyonu üretilmemiş" in n for n in notes)
+    assert any("No model version was produced" in n for n in notes)
 
 
 def test_a_small_gold_set_reports_its_resolution() -> None:
@@ -146,7 +146,7 @@ def test_a_small_gold_set_reports_its_resolution() -> None:
         )
     ]
     notes = run_report.warnings(context)
-    assert any("51 örnek" in n and "0" in n for n in notes)
+    assert any("51 samples" in n and "0" in n for n in notes)
 
 
 def test_a_failed_run_carries_its_error() -> None:
@@ -182,7 +182,7 @@ def test_an_unfinished_run_says_the_numbers_may_be_incomplete() -> None:
     context = _context()
     context.job.status = str(JobStatus.RUNNING)
     notes = run_report.warnings(context)
-    assert any("henüz bitmedi" in n for n in notes)
+    assert any("has not finished yet" in n for n in notes)
 
 
 def test_missing_split_hash_breaks_reproducibility() -> None:
@@ -220,6 +220,6 @@ def test_only_the_newest_evaluation_per_suite_is_written() -> None:
     latest, repeats = run_report._latest_per_suite(evaluations)
 
     assert len(latest) == 2
-    assert latest[0][0].results_json["f1_macro"] == 0.3, "en yenisi kalmali"
-    assert repeats["a"] == 2, "eskiler sessizce dusurulmemeli, sayilari soylenmeli"
+    assert latest[0][0].results_json["f1_macro"] == 0.3, "the newest must stay"
+    assert repeats["a"] == 2, "older runs must not be dropped silently; their count is stated"
     assert repeats["b"] == 0

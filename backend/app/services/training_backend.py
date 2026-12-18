@@ -151,8 +151,8 @@ def _unavailable(
                 code="unsloth_provider",
                 severity="error",
                 message=(
-                    f"Unsloth yalnizca konteyner saglayicisinda (local-docker) kosar; bu "
-                    f"kurulumda '{provider}' var."
+                    f"Unsloth runs only on the container provider (local-docker); this "
+                    f"installation uses '{provider}'."
                 ),
                 detail={"provider": provider},
             )
@@ -164,8 +164,8 @@ def _unavailable(
                 code="unsloth_node_unknown",
                 severity="error",
                 message=(
-                    "Isi alacak dugum henuz bildirilmedi; NVIDIA GPU ve Unsloth imaji "
-                    "dogrulanamadi. Worker'in calistigindan emin olun."
+                    "The worker node has not reported yet, so the NVIDIA GPU and the Unsloth "
+                    "image cannot be verified. Make sure the worker is running."
                 ),
             )
         )
@@ -176,8 +176,8 @@ def _unavailable(
                 code="unsloth_requires_cuda",
                 severity="error",
                 message=(
-                    f"Unsloth NVIDIA GPU (CUDA) gerektirir; bu dugumde "
-                    f"'{node.backend}' arka ucu var."
+                    f"Unsloth needs an NVIDIA GPU (CUDA); this node has the "
+                    f"'{node.backend}' backend."
                 ),
                 detail={"backend": str(node.backend)},
             )
@@ -190,7 +190,7 @@ def _unavailable(
                 code="unsloth_gpu_unsupported",
                 severity="error",
                 message=(
-                    f"Unsloth sm_70 ve sonrasi GPU'lari destekler; bu GPU "
+                    f"Unsloth supports sm_70 and newer GPUs; this GPU is "
                     f"sm_{capability[0]}{capability[1]}."
                 ),
                 detail={"compute_capability": f"{capability[0]}.{capability[1]}"},
@@ -204,7 +204,7 @@ def _unavailable(
                 code="unsloth_image_missing",
                 severity="error",
                 message=(
-                    f"Unsloth imaji bu dugumde yok: {image}. Derlemek icin: "
+                    f"The Unsloth image is not on this node: {image}. Build it with: "
                     "make build-training-unsloth"
                 ),
                 detail={"image": image, "make_target": "build-training-unsloth"},
@@ -217,8 +217,8 @@ def _unavailable(
                 code="unsloth_quantization_unsupported",
                 severity="error",
                 message=(
-                    f"Unsloth yolu '{quantization}' quantization'i desteklemez; "
-                    "4bit-nf4 (QLoRA) ya da none (16-bit LoRA) secin."
+                    f"The Unsloth path does not support '{quantization}' quantization; "
+                    "choose 4bit-nf4 (QLoRA) or none (16-bit LoRA)."
                 ),
                 field="quantization",
                 detail={"quantization": quantization, "supported": sorted(UNSLOTH_QUANTIZATIONS)},
@@ -231,8 +231,8 @@ def _unavailable(
                 code="unsloth_model_unsupported",
                 severity="error",
                 message=(
-                    f"'{family}' mimarisi Unsloth'un hizlandirdigi mimariler arasinda degil; "
-                    "Hugging Face arka ucuyla egitilir."
+                    f"The '{family}' architecture is not one Unsloth accelerates; "
+                    "it trains with the Hugging Face backend."
                 ),
                 field="base_model_id",
                 detail={"family": family, "supported": sorted(UNSLOTH_FAMILIES)},
@@ -288,8 +288,8 @@ def decide(
             code="training_backend_auto_hf",
             severity="info",
             message=(
-                "Egitim Hugging Face (Transformers + PEFT) ile kosacak; Unsloth bu iste "
-                "kullanilamiyor."
+                "Training will run with Hugging Face (Transformers + PEFT); Unsloth cannot "
+                "be used for this job."
             ),
             detail={"reason_count": len(codes)},
         )
@@ -307,8 +307,8 @@ def _selected_notes(config: dict[str, Any]) -> list[Finding]:
             code="training_backend_unsloth",
             severity="info",
             message=(
-                "Egitim Unsloth ile kosacak. VRAM ve host RAM Unsloth'un kendi "
-                "formuluyle tahmin edilir; Unsloth olcumleri tahmini kalibre eder."
+                "Training will run with Unsloth. VRAM and host RAM are estimated with "
+                "Unsloth's own formula; Unsloth measurements calibrate the estimate."
             ),
         )
     ]
@@ -320,8 +320,8 @@ def _selected_notes(config: dict[str, Any]) -> list[Finding]:
                 code="unsloth_dropout_slow",
                 severity="info",
                 message=(
-                    f"lora_dropout={dropout}: Unsloth'un hizli LoRA yolu yalnizca "
-                    "dropout 0 iken kullanilir; LoRA katmanlari daha yavas kosar."
+                    f"lora_dropout={dropout}: Unsloth's fast LoRA path is used only when "
+                    "dropout is 0; the LoRA layers run slower."
                 ),
                 field="lora_dropout",
                 detail={"lora_dropout": dropout},

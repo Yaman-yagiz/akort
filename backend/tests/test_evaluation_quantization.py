@@ -73,7 +73,7 @@ def test_default_never_needs_bitsandbytes_where_it_is_absent() -> None:
     assert SERVED_QUANTIZATION not in nodes.BITSANDBYTES_QUANTIZATIONS
 
 
-@pytest.mark.parametrize("backend_node", [CUDA, MPS, None], ids=["cuda", "mps", "bilinmiyor"])
+@pytest.mark.parametrize("backend_node", [CUDA, MPS, None], ids=["cuda", "mps", "unknown"])
 def test_explicit_choice_is_never_silently_changed(backend_node: Any) -> None:
     """If the user chose explicitly, nothing else is MEASURED.
 

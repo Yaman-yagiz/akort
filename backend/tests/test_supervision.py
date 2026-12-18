@@ -204,7 +204,7 @@ async def test_a_runner_error_stops_the_container_and_closes_the_record() -> Non
 
     with pytest.raises(RuntimeError, match="docker"):
         async with supervision.supervise(provider, handle, on_interrupt=on_interrupt):
-            raise RuntimeError("docker API yanit vermedi")
+            raise RuntimeError("the docker API did not respond")
     assert provider.terminated == [(handle, supervision.STOP_GRACE_SECONDS)]
     assert closed == [supervision.REASON_RUNNER_ERROR]
     redis = await get_redis()
@@ -311,7 +311,7 @@ async def test_the_reaper_stops_only_workloads_without_a_living_runner(
     ]
     job, events = await _job(orphan_job)
     assert job.status == "orphaned"
-    assert "sahipsiz" in (job.error_message or "")
+    assert "No worker was running this training" in (job.error_message or "")
     assert any(e.payload_json.get("reason") == supervision.REASON_UNSUPERVISED for e in events)
     # A finished job record is not touched.
     finished, _ = await _job(finished_job)
@@ -342,7 +342,7 @@ async def test_a_timeout_fails_the_job_and_a_worker_stop_orphans_it(
     job, _ = await _job(timed_out)
     assert (job.status, job.error_code) == ("failed", "infrastructure")
     assert "TRAINING_JOB_TIMEOUT_HOURS" in (job.error_message or "")
-    assert f"{settings_hours()} saatlik" in (job.error_message or "")
+    assert f"{settings_hours()}-hour" in (job.error_message or "")
     job, _ = await _job(stopped)
     assert (job.status, job.error_code) == ("orphaned", "orphaned")
     assert "checkpoint" in (job.error_message or "")
@@ -418,7 +418,7 @@ def _spawn_sleeper() -> subprocess.Popen[bytes]:
     )
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX surec gruplari")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
 async def test_a_host_process_left_by_a_dead_worker_is_found_and_stopped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -462,7 +462,9 @@ def _docker_image(tag: str) -> bool:
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not _docker_image("nginx:1.30-alpine"), reason="nginx:1.30-alpine yerelde yok")
+@pytest.mark.skipif(
+    not _docker_image("nginx:1.30-alpine"), reason="nginx:1.30-alpine not present locally"
+)
 async def test_docker_workloads_are_listed_and_terminated_by_label() -> None:
     import docker
     from app.compute.local_docker import LocalDockerProvider

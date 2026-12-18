@@ -51,7 +51,7 @@ function dataset(index: number, versionCount: number) {
   }
 }
 
-describe('Veri setleri listesi', () => {
+describe('Dataset list', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -61,7 +61,7 @@ describe('Veri setleri listesi', () => {
     vi.unstubAllGlobals()
   })
 
-  it('satir basina versiyon istegi yok; coklu versiyonda "tumunu gor" derin baglantisi', async () => {
+  it('no version request per row; a "see all" deep link for multiple versions', async () => {
     const { calls } = stubApi({
       '/v1/datasets': page([dataset(1, 3), dataset(2, 1)]),
     })
@@ -100,7 +100,7 @@ function mountList(routes: Record<string, unknown>) {
 const listQueries = (calls: RecordedCall[]) =>
   calls.filter((call) => call.method === 'GET' && call.path === '/v1/datasets')
 
-describe('Veri setleri: filtre, gezinme ve hatalar', () => {
+describe('Datasets: filter, navigation and errors', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -117,7 +117,7 @@ describe('Veri setleri: filtre, gezinme ve hatalar', () => {
     offset: Number(call.query.get('offset') ?? 0),
   })
 
-  it('arama ve modalite istege yazilir; filtre degisince ilk sayfaya donulur', async () => {
+  it('search and modality are written into the request; changing a filter goes back to the first page', async () => {
     const { calls } = mountList({ 'GET /v1/datasets': paged })
     await screen.findByText('veri-1')
     await userEvent.click(screen.getAllByRole('button', { name: t('app.next') })[0]!)
@@ -136,14 +136,14 @@ describe('Veri setleri: filtre, gezinme ve hatalar', () => {
     expect(listQueries(calls).at(-1)?.query.get('offset')).toBe('0')
   })
 
-  it('satira tiklamak veri setine, "tum versiyonlar" baglantisi versiyon sekmesine gider', async () => {
+  it('clicking a row goes to the dataset, the "all versions" link to the versions tab', async () => {
     mountList({ 'GET /v1/datasets': paged })
     const row = (await screen.findByText('veri-2')).closest('tr')!
     await userEvent.click(within(row).getByText('text-classification'))
     expect(await screen.findByTestId('where')).toHaveTextContent('/app/datasets/ds-2')
   })
 
-  it('"tum versiyonlar" baglantisi satir tiklamasini tetiklemez', async () => {
+  it('the "all versions" link does not trigger the row click', async () => {
     mountList({ 'GET /v1/datasets': paged })
     await userEvent.click(
       await screen.findByRole('link', { name: t('datasets.listAllVersions', { count: 3 }) }),
@@ -152,7 +152,7 @@ describe('Veri setleri: filtre, gezinme ve hatalar', () => {
     expect(await screen.findByTestId('where')).toHaveTextContent('/app/datasets/ds-1?tab=versions')
   })
 
-  it('uzak kaynaktan ice aktarma penceresi acilir ve kapanir', async () => {
+  it('the import from a remote source dialog opens and closes', async () => {
     mountList({ 'GET /v1/datasets': page([]) })
     expect(await screen.findByText(t('datasets.emptyTitle'))).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: t('datasets.import.start') }))
@@ -161,7 +161,7 @@ describe('Veri setleri: filtre, gezinme ve hatalar', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('liste yuklenemezse nedeni yazar ve "tekrar dene" yeniden ister', async () => {
+  it('if the list fails to load it writes the reason and "retry" requests it again', async () => {
     let reads = 0
     mountList({
       'GET /v1/datasets': () =>
@@ -173,7 +173,7 @@ describe('Veri setleri: filtre, gezinme ve hatalar', () => {
     expect(await screen.findByText('veri-1')).toBeInTheDocument()
   })
 
-  it('yetki reddi "beklenmeyen hata" degil yetki hatasi olarak yazar', async () => {
+  it('a permission rejection is written as a permission error, not "unexpected error"', async () => {
     mountList({
       'GET /v1/datasets': apiError(403, 'forbidden', 'Bu projeye erisiminiz yok'),
     })

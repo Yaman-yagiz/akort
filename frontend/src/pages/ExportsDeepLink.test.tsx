@@ -52,8 +52,8 @@ function detail(id: string) {
     config_json: {},
     // The server labels host paths as `<workspace>` (backend test).
     log_tail:
-      '[export] Checkpoint indirildi: 12 dosya -> <workspace>/input/checkpoint\n' +
-      '[export] Arsiv olusturuldu: qa-clf-v1.zip (87.57 MiB)',
+      '[export] Checkpoint downloaded: 12 files -> <workspace>/input/checkpoint\n' +
+      '[export] Archive created: qa-clf-v1.zip (87.57 MiB)',
     artifacts: [
       {
         name: 'qa-clf-v1.zip',
@@ -97,11 +97,11 @@ function mount(route: string) {
   return api
 }
 
-describe('Disa aktarim ayrintisi: derin baglanti', () => {
+describe('Export detail: deep link', () => {
   beforeEach(() => signInAsResearcher())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('?export=<id> ayrintiyi acar; boyut log ile ayni ikili birimde', async () => {
+  it('?export=<id> opens the detail; the size is in the same binary unit as the log', async () => {
     mount(`/app/exports?export=${LISTED}`)
     const section = await screen.findByTestId('export-detail')
     expect(await within(section).findByText('qa-clf-v1.zip')).toBeInTheDocument()
@@ -112,13 +112,13 @@ describe('Disa aktarim ayrintisi: derin baglanti', () => {
     expect(section.textContent).not.toMatch(/\/Users\//)
   })
 
-  it('listede olmayan (eski) kayit da adresle acilir', async () => {
+  it('an (old) record not in the list also opens from the address', async () => {
     mount(`/app/exports?export=${OLDER}`)
     const section = await screen.findByTestId('export-detail')
     expect(await within(section).findByText('qa-clf-v1.zip')).toBeInTheDocument()
   })
 
-  it('satira tiklamak adresi gunceller; kapatmak parametreyi kaldirir', async () => {
+  it('clicking a row updates the address; closing removes the parameter', async () => {
     mount('/app/exports')
     const link = await screen.findByRole('link', { name: 'qa-clf v1' })
     await userEvent.click(within(link.closest('tr')!).getAllByRole('cell')[1]!)
@@ -133,7 +133,7 @@ describe('Disa aktarim ayrintisi: derin baglanti', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/exports$/)
   })
 
-  it('baglanti kopyalanir', async () => {
+  it('the link is copied', async () => {
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     mount(`/app/exports?export=${LISTED}`)
@@ -145,7 +145,7 @@ describe('Disa aktarim ayrintisi: derin baglanti', () => {
   })
 })
 
-describe('Disa aktarim eylemleri', () => {
+describe('Export actions', () => {
   const RUNNING = 'bbbbbbbb-1111-2222-3333-444444444444'
   const MERGED = 'cccccccc-1111-2222-3333-444444444444'
 
@@ -221,7 +221,7 @@ describe('Disa aktarim eylemleri', () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
   })
 
-  it('calisan is satirdan iptal edilir; satirin ayrintisi acilmaz', async () => {
+  it("a running job is cancelled from the row; the row's detail does not open", async () => {
     const { calls } = routes()
     mountWithVersion('/app/exports')
     const row = (await screen.findByRole('link', { name: 'qa-clf v1' })).closest('tr')!
@@ -240,7 +240,7 @@ describe('Disa aktarim eylemleri', () => {
     )
   })
 
-  it('klasor ciktisi ayrintiyi acar; dosya indirilir, kullanim komutu kopyalanir', async () => {
+  it('a folder output opens the detail; the file is downloaded, the usage command is copied', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
@@ -291,7 +291,7 @@ describe('Disa aktarim eylemleri', () => {
     open.mockRestore()
   })
 
-  it('kopyalama yapilamazsa komut ve baglanti icin uyari verilir', async () => {
+  it('if copying fails there is a warning for the command and the link', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
     Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
     routes()
@@ -311,14 +311,14 @@ describe('Disa aktarim eylemleri', () => {
     expect(useToastStore.getState().toasts.at(-1)?.tone).toBe('warn')
   })
 
-  it('model baglantisi versiyon sayfasina gider, satiri secmez', async () => {
+  it('the model link goes to the version page and does not select the row', async () => {
     routes()
     mountWithVersion('/app/exports')
     await userEvent.click(await screen.findByRole('link', { name: 'soc-asistani v3' }))
     expect(await screen.findByText('versiyon sayfasi')).toBeInTheDocument()
   })
 
-  it('silme onayi vazgecilince istek gitmez; reddedilirse neden bildirilir', async () => {
+  it('cancelling the delete confirmation sends no request; if rejected the reason is reported', async () => {
     const { calls } = routes({
       [`POST /v1/exports/${MERGED}/delete`]: apiError(
         409,
@@ -356,7 +356,7 @@ describe('Disa aktarim eylemleri', () => {
     expect(screen.getByTestId('export-detail')).toBeInTheDocument()
   })
 
-  it('liste ve ayrinti yuklenemezse yeniden dene sunulur', async () => {
+  it('retry is offered when the list and the detail fail to load', async () => {
     let failList = true
     let failDetail = true
     stubApi({

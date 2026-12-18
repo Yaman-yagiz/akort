@@ -183,8 +183,8 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     except BlockingIOError:
         handle.close()
         pytest.exit(
-            f"{API_URL} icin baska bir canli test oturumu kosuyor. Ayni anda kosmayin: "
-            "QA hesaplari ve oturum sonu temizligi cakisir.",
+            f"Another live test session is running against {API_URL}. Do not run them at "
+            "the same time: the QA accounts and the end-of-session cleanup collide.",
             returncode=3,
         )
     _SESSION_LOCK.append(handle)
@@ -193,7 +193,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if _reachable():
         return
-    skip = pytest.mark.skip(reason=f"canli yigin yok: {API_URL}")
+    skip = pytest.mark.skip(reason=f"no live stack: {API_URL}")
     for item in items:
         item.add_marker(skip)
 
@@ -236,16 +236,16 @@ class Api:
         )
         if response.status_code == 401:
             raise RuntimeError(
-                f"{self.email} ile giris reddedildi (401). Parola degistiyse hesabi "
-                "AKORT_ADMIN / AKORT_RESEARCHER / AKORT_VIEWER='eposta:parola' ile verin."
+                f"Login refused for {self.email} (401). If the password changed, pass the account "
+                "with AKORT_ADMIN / AKORT_RESEARCHER / AKORT_VIEWER='email:password'."
             )
         response.raise_for_status()
         body = response.json()
         if body.get("mfa_required"):
             raise RuntimeError(
-                f"{self.email} hesabinda iki adimli dogrulama acik (ya da zorunlu); canli testler "
-                "MFA'siz bir hesapla calisir. AKORT_ADMIN/AKORT_RESEARCHER ile baska hesap "
-                "verin ya da bu hesabin MFA'sini yonetici sifirlasin."
+                f"Two-step verification is on (or required) for {self.email}; the live tests run "
+                "with an account without MFA. Pass another account with "
+                "AKORT_ADMIN/AKORT_RESEARCHER or have an admin reset this account's MFA."
             )
         self.user = body["user"]
         self.client.headers["Authorization"] = f"Bearer {body['access_token']}"
@@ -430,17 +430,17 @@ def skip_when_host_ram_short(error_code: str | None, message: str | None) -> Non
 
     On a workstation with a desktop session open (Arch: 15 GB, editor and agents open) the
     automatic limit of the vLLM or training container stays small. The platform either
-    refuses with a reason before starting (`... host RAM ister`) or the container stops
+    refuses with a reason before starting (`... MB host RAM; free memory`) or the container stops
     at the limit (`host_oom`, limit written). Both are correct behaviour; the success path
     cannot be tested on this machine, so it is skipped with the reason. Any other error fails.
     """
     text = message or ""
-    if error_code == "host_oom" or "host RAM ister" in text:
-        pytest.skip(f"host RAM yetersiz, platform acikca soyledi: {text[:240]}")
+    if error_code == "host_oom" or "MB host RAM; free memory" in text:
+        pytest.skip(f"not enough host RAM, the platform said so: {text[:240]}")
 
 
 def wait_until(
-    probe: Callable[[], Any], *, timeout: float, interval: float = 3.0, what: str = "kosul"
+    probe: Callable[[], Any], *, timeout: float, interval: float = 3.0, what: str = "condition"
 ) -> Any:
     """Waits until `probe` returns a truthy value; returns the last value."""
     deadline = time.monotonic() + timeout
@@ -450,7 +450,7 @@ def wait_until(
         if last:
             return last
         time.sleep(interval)
-    raise AssertionError(f"{what} {timeout:.0f} sn icinde gerceklesmedi; son deger: {last!r}")
+    raise AssertionError(f"{what} did not happen within {timeout:.0f} s; last value: {last!r}")
 
 
 def wait_job(api: Api, job_id: str, *, timeout: float = 1800) -> dict[str, Any]:
@@ -460,7 +460,7 @@ def wait_job(api: Api, job_id: str, *, timeout: float = 1800) -> dict[str, Any]:
         job = api.ok(api.get(f"/v1/training/jobs/{job_id}"))
         return job if job["status"] in TERMINAL else None
 
-    return wait_until(probe, timeout=timeout, interval=5, what=f"is {job_id}")
+    return wait_until(probe, timeout=timeout, interval=5, what=f"job {job_id}")
 
 
 @pytest.fixture

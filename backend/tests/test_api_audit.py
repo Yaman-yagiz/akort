@@ -20,7 +20,7 @@ async def test_facets_expose_every_action_defined_in_code(
     exposed = {item["value"] for item in body["actions"]}
 
     missing = set(known_actions()) - exposed
-    assert not missing, f"filtrelenemeyen islem: {sorted(missing)}"
+    assert not missing, f"actions that cannot be filtered: {sorted(missing)}"
 
 
 async def test_facets_group_actions_by_domain(client: Any, admin_headers: dict[str, str]) -> None:
@@ -74,5 +74,5 @@ async def test_object_type_filter_narrows_the_result(
     page = (
         await client.get(f"/api/v1/audit-logs?object_type={target}", headers=admin_headers)
     ).json()
-    assert page["items"], "filtre kayitli bir turde bos donmemeli"
+    assert page["items"], "the filter must not return empty for a recorded type"
     assert all(row["object_type"] == target for row in page["items"])

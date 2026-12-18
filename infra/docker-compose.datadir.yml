@@ -25,7 +25,7 @@
 # To move it: first `make backup`, then `scripts/restore.sh --yes` with this overlay.
 
 x-datadir-env: &datadir-env
-  HOST_WORKSPACE_ROOT: ${AKORT_DATA_DIR:?AKORT_DATA_DIR mutlak bir yol olmali (or. /srv/akort)}/workspaces
+  HOST_WORKSPACE_ROOT: ${AKORT_DATA_DIR:?AKORT_DATA_DIR must be an absolute path (e.g. /srv/akort)}/workspaces
   # Named volume subdirectory mode is turned off: the path is the same on both sides.
   TRAINING_WORKSPACE_VOLUME: ""
   # Absolute path = bind (not a volume name).

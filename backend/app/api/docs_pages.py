@@ -33,7 +33,7 @@ REQUIRED = ("swagger-ui-bundle.js", "swagger-ui.css", "redoc.standalone.js", "sw
 router = APIRouter(include_in_schema=False)
 
 DISABLED_MESSAGE = (
-    "API belgeleri bu kurulumda kapali. Acmak icin .env'de API_DOCS_ENABLED=true yapin."
+    "The API docs are off in this installation. To turn them on, set API_DOCS_ENABLED=true in .env."
 )
 
 
@@ -65,10 +65,10 @@ def _missing_page(title: str) -> HTMLResponse:
     # If the files are missing, there is no fallback to a CDN: loading a foreign
     # script is the very problem this page removed.
     body = (
-        f"<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>{title}</title>"
-        "</head><body><p>API belge dosyalari bu kurulumda yok. Imaji yeniden derleyin ya da "
-        "gelistirmede <code>make docs-assets</code> calistirin.</p>"
-        "<p>OpenAPI semasi: <a href='/api/openapi.json'>/api/openapi.json</a></p></body></html>"
+        f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{title}</title>"
+        "</head><body><p>The API docs files are missing in this installation. Rebuild the "
+        "image, or in development run <code>make docs-assets</code>.</p>"
+        "<p>OpenAPI schema: <a href='/api/openapi.json'>/api/openapi.json</a></p></body></html>"
     )
     return HTMLResponse(body, status_code=503)
 

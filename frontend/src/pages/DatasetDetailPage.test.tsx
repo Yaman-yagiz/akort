@@ -49,7 +49,7 @@ function respond(url: string): unknown {
   return {}
 }
 
-describe('Veri seti detayi', () => {
+describe('Dataset detail', () => {
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
@@ -75,7 +75,7 @@ describe('Veri seti detayi', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('"Bu veriyle egit" yeni egitim formunu bu veri setiyle acar; uzun aciklama kisalir', async () => {
+  it('"Train with this data" opens the new training form with this dataset; a long description is shortened', async () => {
     render(
       <QueryClientProvider client={createTestQueryClient()}>
         <MemoryRouter initialEntries={[`/app/datasets/${DATASET_ID}`]}>
@@ -194,10 +194,10 @@ function renderPage() {
   )
 }
 
-describe('Veri seti eylemleri', () => {
+describe('Dataset actions', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('yonetici veri setini ad dogrulamasiyla kalici siler ve listeye doner', async () => {
+  it('an admin permanently deletes the dataset with name confirmation and goes back to the list', async () => {
     const calls = stubApi()
     login(['admin'])
     renderPage()
@@ -214,7 +214,7 @@ describe('Veri seti eylemleri', () => {
     expect(deletion?.body).toMatchObject({ confirm_name: 'Log siniflandirma' })
   })
 
-  it('arastirmaci hazir versiyonu silemez; yonetici "<ad> vN" yazarak siler', async () => {
+  it('a researcher cannot delete a ready version; an admin deletes it by typing "<name> vN"', async () => {
     stubApi()
     login(['researcher'])
     const { unmount } = renderPage()
@@ -246,7 +246,7 @@ describe('Veri seti eylemleri', () => {
     )
   })
 
-  it('yeni versiyon acilir ve dosya yukleme paneli gosterilir', async () => {
+  it('a new version is opened and the file upload panel is shown', async () => {
     const calls = stubApi()
     login(['researcher'])
     renderPage()
@@ -263,7 +263,7 @@ describe('Veri seti eylemleri', () => {
     expect(created?.body).toMatchObject({ notes: 'etiketler duzeltildi' })
   })
 
-  it('kart elle duzenlenir ve kaydedilir', async () => {
+  it('the card is edited by hand and saved', async () => {
     const calls = stubApi()
     login(['researcher'])
     renderPage()
@@ -280,7 +280,7 @@ describe('Veri seti eylemleri', () => {
     })
   })
 
-  it('arsivlenmis veri seti salt-okunur gosterilir', async () => {
+  it('an archived dataset is shown read-only', async () => {
     stubApi({ archived: true })
     login(['admin'])
     renderPage()
@@ -376,7 +376,7 @@ const refuse =
   () =>
     apiError(status, 'conflict', message)
 
-describe('Veri seti dosya ve dogrulama eylemleri', () => {
+describe('Dataset file and validation actions', () => {
   beforeEach(() => {
     useToastStore.setState({ toasts: [] })
     signInAsMaintainer()
@@ -386,7 +386,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     vi.unstubAllGlobals()
   })
 
-  it('secilen rolle dosya yuklenir, dogrulama baslar, dosya indirilir ve silinir', async () => {
+  it('a file is uploaded with the chosen role, validation starts, the file is downloaded and deleted', async () => {
     const { calls } = datasetRoutes({
       [`POST /v1/dataset-versions/${V2}/files`]: { ...TRAIN_FILE, id: 'file-val' },
       [`POST /v1/dataset-versions/${V2}/validate`]: {},
@@ -469,7 +469,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('yukleme, dogrulama, indirme ve dosya silme reddi sunucunun nedeniyle bildirilir', async () => {
+  it("upload, validation, download and file delete rejections are reported with the server's reason", async () => {
     const { calls } = datasetRoutes({
       [`POST /v1/dataset-versions/${V2}/files`]: refuse('Versiyon kilitli'),
       [`POST /v1/dataset-versions/${V2}/validate`]: refuse('Dogrulama zaten suruyor'),
@@ -515,7 +515,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     expect(posts(calls, `/v1/dataset-versions/${V2}/files/file-train/delete`)).toHaveLength(1)
   })
 
-  it('gecersiz versiyonun hatalari listelenir; yeniden dogrulama reddi ve basarisi bildirilir', async () => {
+  it("an invalid version's errors are listed; revalidation rejection and success are reported", async () => {
     let revalidations = 0
     const { calls } = datasetRoutes({
       [`GET /v1/dataset-versions/${V2}`]: detail(V2, 2, 'invalid', {
@@ -555,7 +555,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     expect(posts(calls, `/v1/dataset-versions/${V2}/revalidate`)).toHaveLength(2)
   })
 
-  it('istatistik sekmesi sizinti ciftlerini, etiket dagilimini ve uyarilari gosterir', async () => {
+  it('the statistics tab shows leakage pairs, label distribution and warnings', async () => {
     datasetRoutes({
       [`GET /v1/datasets/${DATASET_ID}/versions`]: [version(V1, 1, 'ready')],
       [`GET /v1/dataset-versions/${V1}`]: detail(V1, 1, 'ready', {
@@ -596,7 +596,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     expect(findRawKeys()).toEqual([])
   })
 
-  it('versiyon secilir; silme reddi pencerede kalir, vazgecilir, etkin versiyon silinir', async () => {
+  it('a version is chosen; a delete rejection stays in the dialog, it can be cancelled, the active version is deleted', async () => {
     let deletions = 0
     const { calls } = datasetRoutes({
       [`GET /v1/datasets/${DATASET_ID}/versions`]: [
@@ -650,7 +650,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     expect(screen.getByRole('button', { name: 'v2' })).toHaveClass('text-signal')
   })
 
-  it('gizlilik sinifi kaydedilir; ret bildirilir; arsivden vazgecilir ve arsivlenir', async () => {
+  it('the privacy class is saved; a rejection is reported; archiving is cancelled and then archived', async () => {
     let patches = 0
     let archives = 0
     const { calls } = datasetRoutes({
@@ -702,7 +702,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     })
   })
 
-  it('yeni versiyon penceresinden vazgecilir; ret bildirilir ve yazilan not korunur', async () => {
+  it('the new version dialog is cancelled; a rejection is reported and the typed note is kept', async () => {
     const { calls } = datasetRoutes({
       [`POST /v1/datasets/${DATASET_ID}/versions`]: refuse('Bekleyen versiyon var'),
     })
@@ -728,7 +728,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     })
   })
 
-  it('versiyon ayrintisi alinamazsa sekmeler sessizce bos kalmaz; tekrar dene yukler', async () => {
+  it('if version details cannot be fetched the tabs do not silently stay empty; retry loads them', async () => {
     let reads = 0
     datasetRoutes({
       [`GET /v1/dataset-versions/${V2}`]: () =>
@@ -744,7 +744,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     expect(reads).toBe(2)
   })
 
-  it('veri seti yuklenemezse hata gosterilir ve "tekrar dene" yeniden ister', async () => {
+  it('if the dataset fails to load an error is shown and "retry" requests it again', async () => {
     let reads = 0
     datasetRoutes({
       [`GET /v1/datasets/${DATASET_ID}`]: () =>

@@ -249,7 +249,9 @@ def load_dolly(n_docs: int) -> list[dict[str, Any]]:
                 )
             ]
         except Exception as exc:  # offline/access: the test is skipped
-            pytest.skip(f"dolly-15k-tr yerel onbellekte yok ve indirilemedi: {exc}")
+            pytest.skip(
+                f"dolly-15k-tr is not in the local cache and could not be downloaded: {exc}"
+            )
     text = files[0].read_text(encoding="utf-8")
     decoder = json.JSONDecoder()
     position, rows = 0, []
@@ -325,7 +327,7 @@ def body_of(chunk: dict[str, Any]) -> str:
 def psql(sql: str, *, timeout: float = 600) -> str:
     """READ-ONLY query to Postgres (docker exec)."""
     if shutil.which("docker") is None:
-        pytest.skip("docker yok; veritabani dogrulamasi atlandi")
+        pytest.skip("no docker; database check skipped")
     proc = subprocess.run(
         [
             "docker",
@@ -349,7 +351,7 @@ def psql(sql: str, *, timeout: float = 600) -> str:
         timeout=timeout,
     )
     if proc.returncode != 0:
-        raise AssertionError(f"psql hatasi: {proc.stderr[:800]}")
+        raise AssertionError(f"psql error: {proc.stderr[:800]}")
     return proc.stdout
 
 
@@ -426,7 +428,7 @@ def local_embed(
         command += ["--entrypoint", "python", EMBED_IMAGE, "-c", LOCAL_EMBED]
         env = None
     else:
-        pytest.skip(f"egitim yorumlayicisi yok: {TRAINING_PY} (ve {EMBED_IMAGE} imaji yok)")
+        pytest.skip(f"no training interpreter: {TRAINING_PY} (and no {EMBED_IMAGE} image)")
     request = {
         "model": model,
         "sets": sets or {},
@@ -442,7 +444,7 @@ def local_embed(
         timeout=3600,
     )
     if proc.returncode != 0:
-        pytest.skip(f"yerel gomme calismadi ({model}): {proc.stderr[-600:]}")
+        pytest.skip(f"local embedding failed ({model}): {proc.stderr[-600:]}")
     return json.loads(proc.stdout)
 
 
@@ -480,7 +482,7 @@ def independent_metrics(per_query: list[dict[str, Any]], ks: list[int]) -> dict[
 def assert_metrics_match(results: dict[str, float], per_query: list[dict[str, Any]]) -> None:
     ks = sorted({int(key.split("@")[1]) for key in results if "@" in key})
     mine = independent_metrics(per_query, ks)
-    assert set(results) == set(mine), f"anahtar farki: {set(results) ^ set(mine)}"
+    assert set(results) == set(mine), f"key difference: {set(results) ^ set(mine)}"
     for key, value in results.items():
         assert abs(value - round(mine[key], 6)) <= 1.5e-6, (key, value, mine[key])
 
@@ -575,10 +577,10 @@ class Rag:
         def probe() -> dict[str, Any] | None:
             version = api.ok(api.get(f"/v1/dataset-versions/{version_id}"))
             if version["status"] == "invalid":
-                raise AssertionError(f"veri seti gecersiz: {version['validation_errors_json']}")
+                raise AssertionError(f"dataset invalid: {version['validation_errors_json']}")
             return version if version["status"] == "ready" else None
 
-        wait_until(probe, timeout=600, interval=2, what=f"veri seti {key}")
+        wait_until(probe, timeout=600, interval=2, what=f"dataset {key}")
         self.versions[key] = version_id
         return version_id
 
@@ -643,7 +645,7 @@ class Rag:
                     return row
             return None
 
-        final = wait_until(probe, timeout=timeout, interval=3, what=f"indeks {label}")
+        final = wait_until(probe, timeout=timeout, interval=3, what=f"index {label}")
         final["_wall_seconds"] = round(time.perf_counter() - index["_posted_at"], 1)
         final["_corpus_key"] = index["_corpus_key"]
         if final.get("started_at") and final.get("finished_at"):
@@ -674,7 +676,7 @@ class Rag:
         if index["status"] not in {"ready", "failed"}:
             index = self.wait_index(label, timeout=timeout)
         if index["status"] != "ready":
-            pytest.fail(f"indeks {label} hazir degil: {index.get('error_message')}")
+            pytest.fail(f"index {label} not ready: {index.get('error_message')}")
         return index
 
     # Query set / evaluation ----------------------------------------
@@ -703,7 +705,7 @@ class Rag:
             detail = self.api.ok(self.api.get(f"/v1/rag/evaluations/{created['id']}"))
             return detail if detail["status"] in {"completed", "failed"} else None
 
-        detail = wait_until(probe, timeout=timeout, interval=3, what=f"degerlendirme {key}")
+        detail = wait_until(probe, timeout=timeout, interval=3, what=f"evaluation {key}")
         detail["_wall_seconds"] = round(time.perf_counter() - started, 1)
         self.evaluations[key] = detail
         record(
@@ -858,14 +860,14 @@ def test_chunks_cover_source_text_without_loss(rag: Rag, synth: dict[str, Any]) 
     for row_index, row in enumerate(rows):
         source = norm_ws(row["text"])
         own = [c for c in chunks if c["source_row"] == row_index]
-        assert own, f"satir {row_index} icin parca yok"
+        assert own, f"no chunk for row {row_index}"
         covered = [False] * len(source)
         cursor = 0
         for chunk in own:
             body = norm_ws(body_of(chunk))
             # First search near where it left off (the overlap may go back).
             start = source.find(body, max(0, cursor - SYNTH_CHUNK_SIZE))
-            assert start >= 0, f"satir {row_index}: parca kaynakta yok: {body[:80]!r}"
+            assert start >= 0, f"row {row_index}: chunk not in the source: {body[:80]!r}"
             for position in range(start, start + len(body)):
                 covered[position] = True
             cursor = start + len(body)
@@ -873,7 +875,7 @@ def test_chunks_cover_source_text_without_loss(rag: Rag, synth: dict[str, Any]) 
         lost = [piece for piece in missing.split("|") if piece.strip()]
         if lost:
             gaps[row_index] = lost
-    assert not gaps, f"kaybolan metin: {gaps}"
+    assert not gaps, f"lost text: {gaps}"
 
 
 def test_turkish_characters_preserved(rag: Rag, synth: dict[str, Any]) -> None:
@@ -899,7 +901,7 @@ def test_sentence_overlap_carries_whole_sentences(rag: Rag, synth: dict[str, Any
     assert len(short) >= 2
     for previous, following in pairwise(short):
         carried = [s for s in SHORT_SENTENCES if s in previous and following.startswith(s)]
-        assert carried, f"cakisma uygulanmamis: {previous[-70:]!r} | {following[:70]!r}"
+        assert carried, f"overlap not applied: {previous[-70:]!r} | {following[:70]!r}"
         # The carried part does not exceed the configured overlap.
         shared = next(
             n
@@ -990,7 +992,7 @@ def test_chunk_size_is_never_exceeded(rag: Rag, synth: dict[str, Any]) -> None:
     lengths = {c["ordinal"]: len(c["text"]) for c in rag.chunks(synth["id"])}
     too_long = {o: n for o, n in lengths.items() if n > SYNTH_CHUNK_SIZE}
     record("synth.chunks_over_size", too_long)
-    assert not too_long, f"chunk_size={SYNTH_CHUNK_SIZE} asildi: {too_long}"
+    assert not too_long, f"chunk_size={SYNTH_CHUNK_SIZE} exceeded: {too_long}"
 
 
 def test_context_from_heading(rag: Rag, synth: dict[str, Any]) -> None:
@@ -1396,7 +1398,7 @@ def e5_small_index(rag: Rag) -> dict[str, Any]:
     items = catalog["items"] if isinstance(catalog, dict) else catalog
     entry = next((m for m in items if m.get("hf_id") == E5_SMALL), None)
     if entry is None:
-        pytest.skip("katalogda e5-small yok")
+        pytest.skip("no e5-small in the catalog")
     return rag.ready_index("dolly", "e5-small", timeout=1800, base_model_id=entry["id"])
 
 
@@ -1416,7 +1418,7 @@ def test_index_e5_base(rag: Rag, dolly: dict[str, Any]) -> None:
 def test_e5_passage_prefix_applied(rag: Rag, dolly: dict[str, Any]) -> None:
     label = "e5-base" if "e5-base" in rag.indexes else "e5-small"
     if label not in rag.indexes:
-        pytest.skip("e5 indeksi yok")
+        pytest.skip("no e5 index")
     index = rag.indexes[label]
     model = index["model_ref"]
     sample = [0, 5, 10, 15, 20]
@@ -1428,7 +1430,9 @@ def test_e5_passage_prefix_applied(rag: Rag, dolly: dict[str, Any]) -> None:
     plain = [cosine(vectors[o][:dim], v) for o, v in zip(sample, local["plain"], strict=True)]
     prefixed = [cosine(vectors[o][:dim], v) for o, v in zip(sample, local["prefixed"], strict=True)]
     record(f"e5_prefix.{label}", {"cos_plain": plain, "cos_prefixed": prefixed})
-    assert min(prefixed) > 0.999, "platform vektoru 'passage: ' onekli gomme ile eslesmiyor"
+    assert min(prefixed) > 0.999, (
+        "the platform vector does not match the embedding with the 'passage: ' prefix"
+    )
 
 
 def test_index_bge_m3(rag: Rag, dolly: dict[str, Any]) -> None:
@@ -1463,7 +1467,7 @@ def test_index_invalid_model_fails_with_clear_error(rag: Rag, synth: dict[str, A
     index = rag.wait_index("invalid-model", timeout=900)
     assert index["status"] == "failed"
     message = (index.get("error_message") or "") + (index.get("container_log") or "")
-    assert index["container_log"], "konteyner ciktisi saklanmamis"
+    assert index["container_log"], "the container output was not stored"
     assert "boyle-bir-model-yok" in message
     assert index["embedded_count"] == 0
     record("invalid_model.message", index["error_message"][:800])
@@ -1471,7 +1475,7 @@ def test_index_invalid_model_fails_with_clear_error(rag: Rag, synth: dict[str, A
 
 def test_index_error_message_contains_root_cause(rag: Rag, synth: dict[str, Any]) -> None:
     if "invalid-model" not in rag.indexes:
-        pytest.skip("gecersiz model indeksi yok")
+        pytest.skip("no invalid model index")
     index = rag.indexes["invalid-model"]
     if index.get("status") != "failed":
         index = rag.wait_index("invalid-model", timeout=900)
@@ -1482,7 +1486,7 @@ def test_index_error_message_contains_root_cause(rag: Rag, synth: dict[str, Any]
 
     log = index["container_log"] or ""
     cause = root_cause(log)
-    assert cause, ("konteyner ciktisinda istisna satiri yok", log[-1500:])
+    assert cause, ("no exception line in the container output", log[-1500:])
     record("invalid_model.root_cause", cause[:300])
     assert cause[:120] in index["error_message"]
 
@@ -1665,10 +1669,10 @@ def test_keyword_scores_match_postgres_ts_rank(rag: Rag, dolly: dict) -> None:
 
     detail = rag.evaluations.get("kw-keyword") or rag.evaluations.get("minilm-keyword-20")
     if detail is None:
-        pytest.skip("keyword degerlendirmesi yok")
+        pytest.skip("no keyword evaluation")
     entries = [e for e in detail["per_query_json"] if e["retrieved"]]
     if not entries:
-        pytest.skip("hic anahtar kelime sonucu yok")
+        pytest.skip("no keyword results at all")
     document = "to_tsvector('simple', rag_search_fold(text))"
     statements = []
     for entry in entries:
@@ -1726,7 +1730,7 @@ def test_keyword_turkish_case_folding(rag: Rag, synth: dict[str, Any]) -> None:
     assert detail["status"] == "completed", detail.get("error_message")
     hits = [q["hit"] for q in detail["per_query_json"]]
     record("keyword.turkish_case_hits", hits)
-    assert hits[0], "kontrol sorgusu bile bulunamadi"
+    assert hits[0], "not even the control query was found"
     assert all(hits), hits
 
 
@@ -1811,7 +1815,7 @@ def test_e5_prefix_impact_measured(rag: Rag, dolly: dict, dolly_queries: dict) -
     label = "e5-base" if rag.indexes.get("e5-base", {}).get("status") == "ready" else "e5-small"
     evaluation = rag.evaluations.get(f"{label}-vector")
     if evaluation is None:
-        pytest.skip("e5 degerlendirmesi yok")
+        pytest.skip("no e5 evaluation")
     model = rag.indexes[label]["model_ref"]
     chunks = rag.chunks(dolly["id"])
     queries = [q["query"] for q in dolly_queries["_queries"]]
@@ -1877,7 +1881,7 @@ def test_rerankers(rag: Rag, dolly_queries: dict) -> None:
             # The reranked 10 are a subset of the vector search's top 20.
             assert set(reranked["retrieved"]) <= set(base["retrieved"])
             reordered += int(reranked["retrieved"] != base["retrieved"][:10])
-        assert reordered > 0, "reranker siralamayi hic degistirmedi"
+        assert reordered > 0, "the reranker never changed the ranking"
         table[name] = {
             **{k: detail["results_json"][k] for k in ("recall@1", "mrr@10", "ndcg@10")},
             "wall_seconds": detail["_wall_seconds"],
@@ -1937,7 +1941,7 @@ def test_compare_two_models(rag: Rag, dolly_queries: dict) -> None:
         None,
     )
     if candidate_key is None:
-        pytest.skip("aday degerlendirme yok")
+        pytest.skip("no candidate evaluation")
     candidate = rag.evaluations[candidate_key]
     body = rag.api.ok(
         rag.api.post(
@@ -2000,7 +2004,7 @@ def _foreign_model_version(task_type: str) -> str | None:
 def test_foreign_model_version_rejected(rag: Rag, synth: dict[str, Any]) -> None:
     version_id = _foreign_model_version("embedding")
     if version_id is None:
-        pytest.skip("gomme model versiyonu yok")
+        pytest.skip("no embedding model version")
     response = rag.api.post(
         f"/v1/rag/corpora/{synth['id']}/indexes",
         json={"label": "foreign-version", "model_version_id": version_id},
@@ -2035,7 +2039,7 @@ def test_index_from_fine_tuned_model_version_builds(rag: Rag, synth: dict[str, A
         None,
     )
     if base is None:
-        pytest.skip("katalogda MiniLM taban modeli yok")
+        pytest.skip("no MiniLM base model in the catalog")
 
     triplets = [
         json.loads(line)
@@ -2074,7 +2078,7 @@ def test_index_from_fine_tuned_model_version_builds(rag: Rag, synth: dict[str, A
             raise AssertionError(version["validation_errors_json"][:3])
         return version if version["status"] == "ready" else None
 
-    wait_until(ready, timeout=600, interval=2, what="triplet veri seti")
+    wait_until(ready, timeout=600, interval=2, what="triplet dataset")
 
     job = api.ok(
         api.post(
@@ -2356,7 +2360,7 @@ def test_vector_search_is_exact(rag: Rag) -> None:
     ANALYZE is awaited; the planner picks HNSW for LIMIT 10. If it does not, the test is skipped.
     """
     if "perf-minilm" not in rag.indexes or "perf50" not in rag.query_sets:
-        pytest.skip("performans indeksi yok (RAG_QA_HEAVY=0?)")
+        pytest.skip("no performance index (RAG_QA_HEAVY=0?)")
     index = rag.indexes["perf-minilm"]
     query_set = rag.query_sets["perf50"]
     built = index["finished_at"]
@@ -2419,5 +2423,7 @@ def test_vector_search_is_exact(rag: Rag) -> None:
     record("search.exactness_perf", summary)
     exact_like = statistics.mean(agreements) >= 0.999 and not short and min(short100) == 100
     if exact_like and not (uses_hnsw or uses_hnsw_100):
-        pytest.skip(f"planlayici tam tarama secti; hata kosulu olusmadi: {summary}")
+        pytest.skip(
+            f"the planner chose a full scan; the failure condition did not occur: {summary}"
+        )
     assert exact_like, summary

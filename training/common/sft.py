@@ -91,8 +91,8 @@ def is_learnable(example: dict[str, list[int]]) -> bool:
 
 def unlearnable_message(name: str, dropped: int, total: int, max_seq_length: int) -> str:
     return (
-        f"{dropped}/{total} {name} orneginde istem max_seq_length ({max_seq_length}) "
-        "sinirini dolduruyor ve cevabin hicbir token'i kalmiyor; bu ornekler cikarildi."
+        f"In {dropped}/{total} {name} examples the prompt fills the max_seq_length "
+        f"({max_seq_length}) limit and no answer token is left; these examples were removed."
     )
 
 
@@ -101,10 +101,10 @@ def unlearnable_failure(dropped: int, total: int, max_seq_length: int) -> str | 
     if not total or dropped / total <= MAX_UNLEARNABLE_RATIO:
         return None
     return (
-        f"{dropped}/{total} egitim orneginde cevap max_seq_length ({max_seq_length}) "
-        "sinirinda tamamen kesiliyor; bu orneklerden ogrenilecek token kalmiyor. "
-        "max_seq_length'i artirin ya da istemi uzatan alani (or. input) veri setinden "
-        "cikarin."
+        f"In {dropped}/{total} training examples the answer is cut off entirely at the "
+        f"max_seq_length ({max_seq_length}) limit; no token is left to learn from these "
+        "examples. Increase max_seq_length or remove the field that lengthens the prompt "
+        "(e.g. input) from the dataset."
     )
 
 

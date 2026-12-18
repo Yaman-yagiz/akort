@@ -78,7 +78,7 @@ def test_an_answer_cut_away_by_the_length_limit_has_no_label() -> None:
     long = sft.encode_example(tok, LONG, **OPTIONS)
     assert sft.is_learnable(short)
     assert len(long["input_ids"]) == 120
-    assert not sft.is_learnable(long), "istem 120 token'i doldurdu; cevaptan token kalmadi"
+    assert not sft.is_learnable(long), "the prompt filled 120 tokens; no tokens left for the answer"
     # Without masking every token enters the loss: the sample is always learnable.
     plain = sft.encode_example(tok, LONG, **{**OPTIONS, "train_on_completions_only": False})
     assert sft.is_learnable(plain)

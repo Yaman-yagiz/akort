@@ -28,10 +28,10 @@ from common import early_stop  # noqa: E402
 # Templates that do NOT OFFER early stopping, and why.
 WITHOUT_EARLY_STOPPING = {
     "tabular-classification": (
-        "LightGBM ve XGBoost'un kendi `early_stopping_rounds` mekanizmasi "
-        "var; ikinci bir yol koymak ayni seyi iki yerde tutmak olurdu."
+        "LightGBM and XGBoost have their own `early_stopping_rounds` mechanism; "
+        "a second path would keep the same thing in two places."
     ),
-    "evaluation-only": "Egitim yapmaz; durdurulacak bir dongu yoktur.",
+    "evaluation-only": "Does not train; there is no training loop to stop.",
 }
 
 
@@ -45,14 +45,14 @@ def test_every_trainer_template_offers_early_stopping() -> None:
             continue
         if "early_stopping_patience" not in spec.config_schema()["properties"]:
             missing.append(spec.key)
-    assert not missing, f"erken durdurma sunmayan sablon: {missing}"
+    assert not missing, f"template without early stopping: {missing}"
 
 
 def test_exemptions_carry_a_reason() -> None:
     keys = {spec.key for spec in all_templates()}
     for key, reason in WITHOUT_EARLY_STOPPING.items():
-        assert key in keys, f"artik olmayan sablon muaf tutulmus: {key}"
-        assert len(reason) > 40, f"{key} icin gerekce yetersiz"
+        assert key in keys, f"exemption for a template that no longer exists: {key}"
+        assert len(reason) > 40, f"reason for {key} is too thin"
 
 
 def test_tabular_keeps_its_native_mechanism() -> None:
@@ -95,7 +95,7 @@ def test_without_a_validation_split_it_is_refused() -> None:
         early_stop.assert_available(config, has_eval_dataset=False)
     # The user must learn WHAT TO DO.
     assert "validation" in str(error.value)
-    assert "0 yapin" in str(error.value)
+    assert "`early_stopping_patience` to 0" in str(error.value)
 
 
 def test_without_periodic_evaluation_it_is_refused() -> None:
@@ -170,7 +170,7 @@ def test_the_save_value_comes_from_exactly_one_place() -> None:
         assert "early_stop.aligned_save_steps(config)" in source, script
         assert 'config.get("save_every_n_steps"' not in source.replace(
             "early_stop.aligned_save_steps", ""
-        ), f"{script}: hizalanmamis save_steps kalmis"
+        ), f"{script}: unaligned save_steps left over"
 
 
 # --- Is it wired into the scripts --------------------------------------------
@@ -198,16 +198,16 @@ def test_the_script_wires_all_three_pieces(script: str) -> None:
     requires load_best_model_at_end = True` at the start of the run.
     """
     source = (REPO / "training" / script / "train.py").read_text(encoding="utf-8")
-    assert "early_stop.callbacks(config)" in source, "callback eksik"
-    assert "early_stop.training_argument_overrides(" in source, "argument override eksik"
-    assert "early_stop.assert_available(" in source, "on kosul kontrolu eksik"
+    assert "early_stop.callbacks(config)" in source, "callback missing"
+    assert "early_stop.training_argument_overrides(" in source, "argument override missing"
+    assert "early_stop.assert_available(" in source, "precondition check missing"
 
 
 def test_the_helper_lives_in_one_place() -> None:
     """Copying into ten scripts has produced drift again and again in this project."""
     for script in SCRIPTS:
         source = (REPO / "training" / script / "train.py").read_text(encoding="utf-8")
-        assert "EarlyStoppingCallback(" not in source, f"{script}: yerel kopya"
+        assert "EarlyStoppingCallback(" not in source, f"{script}: local copy"
 
 
 # --- gradient checkpointing must not be reentrant --------------------------------

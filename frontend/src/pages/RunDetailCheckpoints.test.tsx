@@ -71,14 +71,14 @@ function mount(extra: Record<string, unknown> = {}) {
   return api
 }
 
-describe('Kosu detayi: checkpoint koruma', () => {
+describe('Run detail: checkpoint protection', () => {
   beforeEach(() => {
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('kalkan: erisilebilir ad checkpointi soyler, rozet yenilemeden gelir', async () => {
+  it('shield: the accessible name states the checkpoint, the badge comes without a reload', async () => {
     const { calls } = mount()
     const shield = await screen.findByRole('button', {
       name: `${t('training.protect')} · step-50`,
@@ -100,7 +100,7 @@ describe('Kosu detayi: checkpoint koruma', () => {
     )
   })
 
-  it('hata yakalanir ve kullaniciya soylenir', async () => {
+  it('the error is caught and reported to the user', async () => {
     mount({
       'POST /v1/checkpoints/ckpt-50/protect': apiError(403, 'forbidden', 'Yetkiniz yok.'),
     })
@@ -115,7 +115,7 @@ describe('Kosu detayi: checkpoint koruma', () => {
     })
   })
 
-  it('arastirmaci silme dugmesini gormez (sunucu yalnizca yoneticiye acik)', async () => {
+  it('a researcher does not see the delete button (the server allows it only for admins)', async () => {
     mount()
     await screen.findByRole('button', { name: `${t('training.protect')} · step-50` })
     expect(
@@ -124,14 +124,14 @@ describe('Kosu detayi: checkpoint koruma', () => {
   })
 })
 
-describe('Kosu detayi: checkpoint silme', () => {
+describe('Run detail: checkpoint deletion', () => {
   beforeEach(() => {
     signInAsAdmin()
     useToastStore.setState({ toasts: [] })
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('ad yazarak onaylanir; liste tazelenir', async () => {
+  it('confirmed by typing the name; the list refreshes', async () => {
     const { calls } = mount()
     await userEvent.click(
       await screen.findByRole('button', { name: `${t('training.deleteCheckpoint')} · step-50` }),
@@ -158,7 +158,7 @@ describe('Kosu detayi: checkpoint silme', () => {
     ).toBeGreaterThan(1)
   })
 
-  it('sunucu reddederse neden tablonun ustunde kalir', async () => {
+  it('if the server rejects, the reason stays above the table', async () => {
     mount({
       'POST /v1/checkpoints/ckpt-100/delete': apiError(
         409,
@@ -185,7 +185,7 @@ describe('Kosu detayi: checkpoint silme', () => {
     expect(screen.queryByRole('dialog', { name: t('training.deleteCheckpoint') })).toBeNull()
   })
 
-  it('en iyi checkpoint reddinde acik onayla yine de silinebilir', async () => {
+  it('on a best-checkpoint rejection it can still be deleted with explicit confirmation', async () => {
     const api = mount({
       'POST /v1/checkpoints/ckpt-100/delete': (call: RecordedCall) =>
         call.query.get('allow_best') === 'true'
@@ -220,7 +220,7 @@ describe('Kosu detayi: checkpoint silme', () => {
     )
   })
 
-  it('silmeden vazgecilir; ret uyarisi kapatilir; satirdan o checkpoint degerlendirilir', async () => {
+  it('deletion is cancelled; the rejection warning is closed; that checkpoint is evaluated from the row', async () => {
     const { calls } = mount({
       'POST /v1/checkpoints/ckpt-150/delete': apiError(
         409,
@@ -255,7 +255,7 @@ describe('Kosu detayi: checkpoint silme', () => {
     expect(within(evaluation).getByText('log-siniflandirici · step-150')).toBeInTheDocument()
   })
 
-  it('bilinen ret kodu arayuz diliyle anlatilir', async () => {
+  it('a known rejection code is explained in the UI language', async () => {
     mount({
       'POST /v1/checkpoints/ckpt-50/delete': new Response(
         JSON.stringify({

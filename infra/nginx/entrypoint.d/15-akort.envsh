@@ -1,8 +1,8 @@
 #!/bin/sh
-# nginx giris betigi *.envsh dosyalarini KAYNAK alir: buradaki disa aktarimlar
-# 20-envsubst-on-templates.sh'e (sablonlar) ulasir.
+# The nginx entrypoint SOURCES the *.envsh files: the exports here reach
+# 20-envsubst-on-templates.sh (the templates).
 
-# S3 imzali adreslerinin kokeni (sema://ana-bilgisayar[:port]); CSP'de img/media.
+# Origin of the signed S3 URLs (scheme://host[:port]); img/media in the CSP.
 origin="$(printf '%s' "${S3_PUBLIC_ENDPOINT:-}" | sed -E 's#^(https?://[^/]+).*#\1#')"
 case "$origin" in
   http://*|https://*) ;;

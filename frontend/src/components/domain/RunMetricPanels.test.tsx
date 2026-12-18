@@ -35,8 +35,8 @@ const RUN = [
 
 const keysOf = (charts: ChartSeries[][]) => charts.map((chart) => chart.map((item) => item.key))
 
-describe('kosu grafikleri: hangi seri hangi grafige', () => {
-  it('sistem/sayac metrikleri groupMetricKeys ile ayrilir', () => {
+describe('run charts: which series goes on which chart', () => {
+  it('system/counter metrics are separated by groupMetricKeys', () => {
     const groups = groupMetricKeys(RUN.map((item) => item.key))
     expect(groups.system.sort()).toEqual(
       [
@@ -52,7 +52,7 @@ describe('kosu grafikleri: hangi seri hangi grafige', () => {
     expect(groups.evaluation).not.toContain('train/total_flos')
   })
 
-  it('loss ailesi tek grafik, 0..1 degerlendirme tek grafik, sayaclar ayri', () => {
+  it('the loss family on one chart, 0..1 evaluation on one chart, counters separate', () => {
     const plan = planRunCharts(RUN, 'eval/f1_macro')
     expect(plan.primary?.key).toBe('eval/f1_macro')
     expect(plan.loss.map((item) => item.key)).toEqual(['eval/loss', 'train/loss'])
@@ -75,20 +75,20 @@ describe('kosu grafikleri: hangi seri hangi grafige', () => {
     expect(withFlos).toHaveLength(1)
   })
 
-  it('birincil metrik loss ise loss ailesi onun grafigine katilir', () => {
+  it('if the primary metric is a loss the loss family joins its chart', () => {
     const plan = planRunCharts(RUN, 'eval/loss')
     expect(plan.primary?.key).toBe('eval/loss')
     expect(plan.primaryWithLoss).toBe(true)
     expect(plan.loss.map((item) => item.key)).toEqual(['train/loss'])
   })
 
-  it('0..1 disina cikan tek nokta seriyi oran grafiginden ayirir', () => {
+  it('a single point outside 0..1 moves the series off the ratio chart', () => {
     expect(isUnitIntervalSeries(series('eval/f1', [0, 0.5, 1]))).toBe(true)
     expect(isUnitIntervalSeries(series('eval/mae', [0.2, 1.4]))).toBe(false)
     expect(isUnitIntervalSeries(series('eval/x', []))).toBe(false)
   })
 
-  it('egitim grubundaki kalite serileri (DPO odulleri) her biri kendi grafiginde', () => {
+  it('quality series in the training group (DPO rewards) each on its own chart', () => {
     const plan = planRunCharts(
       [
         ...RUN,
@@ -104,12 +104,12 @@ describe('kosu grafikleri: hangi seri hangi grafige', () => {
   })
 })
 
-describe('eksen etiketleri', () => {
+describe('axis labels', () => {
   afterEach(async () => {
     await i18n.changeLanguage('en')
   })
 
-  it('buyuk sayilar kisaltilir, kesilmez', async () => {
+  it('large numbers are abbreviated, not truncated', async () => {
     await i18n.changeLanguage('en')
     expect(formatAxisNumber(1.2e15)).toBe('1.2e15')
     expect(formatAxisNumber(4e-5)).toBe('4e-5')
@@ -124,7 +124,7 @@ describe('eksen etiketleri', () => {
     expect(formatMetricNumber(1.23456e15)).toBe('1,235e15')
   })
 
-  it('tek noktali sayac metriginde de bilimsel gosterim', () => {
+  it('scientific notation also for a single-point counter metric', () => {
     render(
       <RunMetricPanels
         series={[
@@ -146,7 +146,7 @@ describe('eksen etiketleri', () => {
 })
 
 describe('RunMetricPanels', () => {
-  it('oranlar tek genis grafikte, sayaclar ayri kucuk grafiklerde', () => {
+  it('ratios on one wide chart, counters on separate small charts', () => {
     render(
       <RunMetricPanels
         series={RUN}

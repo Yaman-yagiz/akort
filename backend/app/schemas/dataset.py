@@ -32,9 +32,9 @@ class SplitConfigIn(BaseModel):
     def _sum_to_one(self) -> SplitConfigIn:
         total = self.train_ratio + self.validation_ratio + self.test_ratio
         if abs(total - 1.0) > 1e-6:
-            raise ValueError("Split oranlarinin toplami 1.0 olmalidir.")
+            raise ValueError("The split ratios must add up to 1.0.")
         if self.train_ratio <= 0:
-            raise ValueError("train_ratio sifirdan buyuk olmalidir.")
+            raise ValueError("train_ratio must be greater than zero.")
         return self
 
 
@@ -69,12 +69,13 @@ def _resolve_modality(model: BaseModel, dataset_format: DatasetFormat) -> Modali
         return implied
     audio_formats = {DatasetFormat.ASR_MANIFEST, DatasetFormat.AUDIO_CLASSIFICATION}
     if modality == Modality.AUDIO and dataset_format not in audio_formats:
-        raise ValueError("Ses modalitesi icin ses formatlarindan biri secilmelidir.")
+        raise ValueError("The audio modality requires one of the audio formats.")
     if modality == Modality.TEXT and dataset_format in audio_formats:
-        raise ValueError("Metin modalitesinde ses formati kullanilamaz.")
+        raise ValueError("An audio format cannot be used with the text modality.")
     if modality not in {Modality.TEXT, implied}:
         raise ValueError(
-            f"'{dataset_format}' formati '{implied}' modalitesindedir; '{modality}' secildi."
+            f"The '{dataset_format}' format has the '{implied}' modality; '{modality}' "
+            "was selected."
         )
     return implied
 

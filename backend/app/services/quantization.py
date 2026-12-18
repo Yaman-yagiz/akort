@@ -45,11 +45,11 @@ class TrainingQuantization:
     family: QuantizationFamily
     bits: float
     bytes_per_param: float
-    """Agirlik basina bayt (quantization ek yuku dahil)."""
+    """Bytes per weight (including the quantization overhead)."""
 
     backends: frozenset[ComputeBackend]
     requires_prequantized: bool = False
-    """True ise taban model zaten bu formatta olmalidir."""
+    """If True, the base model must already be in this format."""
 
     quality_loss: str = "dusuk"
     speed_note: str = ""
@@ -88,10 +88,10 @@ TRAINING_QUANTIZATIONS: list[TrainingQuantization] = [
         bytes_per_param=0.55,
         backends=CUDA_ONLY,
         quality_loss="dusuk",
-        speed_note="QLoRA icin standart; double quant ile ~0.5 bayt/parametre.",
+        speed_note="Standard for QLoRA; ~0.5 bytes/parameter with double quant.",
         description=(
-            "Normal Float 4: normal dagilimli agirliklar icin bilgi-teorik olarak "
-            "optimal 4-bit tip. 8 GB VRAM'de birincil secim."
+            "Normal Float 4: the information-theoretically optimal 4-bit type for "
+            "normally distributed weights. The first choice on 8 GB of VRAM."
         ),
         recommended_for_8gb=True,
     ),
@@ -103,10 +103,10 @@ TRAINING_QUANTIZATIONS: list[TrainingQuantization] = [
         bytes_per_param=0.55,
         backends=CUDA_ONLY,
         quality_loss="dusuk-orta",
-        speed_note="NF4 ile ayni bellek, genelde biraz daha dusuk kalite.",
+        speed_note="Same memory as NF4, usually slightly lower quality.",
         description=(
-            "Klasik 4-bit kayan nokta. NF4 mevcutken nadiren tercih edilir; "
-            "karsilastirma ve uyumluluk icin sunulur."
+            "Classic 4-bit floating point. Rarely preferred when NF4 is available; "
+            "offered for comparison and compatibility."
         ),
     ),
     TrainingQuantization(
@@ -117,41 +117,39 @@ TRAINING_QUANTIZATIONS: list[TrainingQuantization] = [
         bytes_per_param=1.05,
         backends=CUDA_ONLY,
         quality_loss="cok dusuk",
-        speed_note="4-bit'ten yavas, kalite kaybi daha az.",
+        speed_note="Slower than 4-bit, less quality loss.",
         description=(
-            "Aykiri deger ayrimli 8-bit matris carpimi. Kalitenin kritik oldugu "
-            "ve bellegin yettigi durumlarda."
+            "8-bit matrix multiplication with outlier separation. For when quality "
+            "matters and memory allows."
         ),
         recommended_for_8gb=True,
     ),
     TrainingQuantization(
         key="gptq-4bit",
-        name="GPTQ 4-bit (on-quantize edilmis)",
+        name="GPTQ 4-bit (pre-quantized)",
         family=QuantizationFamily.GPTQ,
         bits=4,
         bytes_per_param=0.60,
         backends=CUDA_ONLY,
         requires_prequantized=True,
         quality_loss="dusuk",
-        speed_note="Inference'ta bnb'den hizli; egitimde LoRA adaptoru eklenir.",
+        speed_note="Faster than bnb at inference; a LoRA adapter is added in training.",
         description=(
-            "Taban model ZATEN GPTQ formatinda olmalidir (or. `TheBloke/...-GPTQ`). "
-            "Egitim sirasinda quantize etme yapilmaz; yalnizca LoRA takilir."
+            "The base model must ALREADY be in GPTQ format (e.g. `TheBloke/...-GPTQ`). "
+            "Nothing is quantized during training; only LoRA is attached."
         ),
     ),
     TrainingQuantization(
         key="awq-4bit",
-        name="AWQ 4-bit (on-quantize edilmis)",
+        name="AWQ 4-bit (pre-quantized)",
         family=QuantizationFamily.AWQ,
         bits=4,
         bytes_per_param=0.60,
         backends=CUDA_ONLY,
         requires_prequantized=True,
         quality_loss="dusuk",
-        speed_note="Inference'ta hizli; egitim destegi sinirlidir.",
-        description=(
-            "Aktivasyon-farkindali agirlik quantization'i. Taban model AWQ formatinda olmalidir."
-        ),
+        speed_note="Fast at inference; training support is limited.",
+        description=("Activation-aware weight quantization. The base model must be in AWQ format."),
     ),
     TrainingQuantization(
         key="hqq-4bit",
@@ -161,10 +159,10 @@ TRAINING_QUANTIZATIONS: list[TrainingQuantization] = [
         bytes_per_param=0.58,
         backends=CUDA_ONLY,
         quality_loss="dusuk-orta",
-        speed_note="Kalibrasyon verisi gerektirmez, hizli quantize eder.",
+        speed_note="Needs no calibration data, quantizes quickly.",
         description=(
-            "Half-Quadratic Quantization: kalibrasyon seti olmadan anlik "
-            "quantize eder. PEFT ile LoRA destegi vardir."
+            "Half-Quadratic Quantization: quantizes on the fly without a calibration "
+            "set. Supports LoRA through PEFT."
         ),
     ),
     TrainingQuantization(
@@ -175,44 +173,43 @@ TRAINING_QUANTIZATIONS: list[TrainingQuantization] = [
         bytes_per_param=1.05,
         backends=CUDA_ROCM,
         quality_loss="cok dusuk",
-        speed_note="PyTorch yerlesik; torch.compile ile iyi calisir.",
-        description="PyTorch'un kendi quantization yigini. Deneysel.",
+        speed_note="Built into PyTorch; works well with torch.compile.",
+        description="PyTorch's own quantization stack. Experimental.",
     ),
     TrainingQuantization(
         key="none-bf16",
-        name="Quantization yok — bfloat16",
+        name="No quantization — bfloat16",
         family=QuantizationFamily.NONE,
         bits=16,
         bytes_per_param=2.0,
         backends=ALL_BACKENDS,
         quality_loss="yok",
-        speed_note="En yuksek kalite ve hiz, en yuksek bellek.",
+        speed_note="Highest quality and speed, highest memory.",
         description=(
-            "Tam bf16 agirliklar. Apple Silicon'da LoRA icin TEK yol budur "
-            "(bitsandbytes CUDA'ya baglidir)."
+            "Full bf16 weights. The ONLY path for LoRA on Apple Silicon (bitsandbytes needs CUDA)."
         ),
     ),
     TrainingQuantization(
         key="none-fp16",
-        name="Quantization yok — float16",
+        name="No quantization — float16",
         family=QuantizationFamily.NONE,
         bits=16,
         bytes_per_param=2.0,
         backends=frozenset({ComputeBackend.CUDA, ComputeBackend.MPS, ComputeBackend.ROCM}),
         quality_loss="yok",
-        speed_note="bf16 desteklemeyen eski kartlar icin.",
-        description="Ampere oncesi kartlarda bf16 yerine kullanilir.",
+        speed_note="For older cards without bf16 support.",
+        description="Used instead of bf16 on pre-Ampere cards.",
     ),
     TrainingQuantization(
         key="none-fp32",
-        name="Quantization yok — float32",
+        name="No quantization — float32",
         family=QuantizationFamily.NONE,
         bits=32,
         bytes_per_param=4.0,
         backends=ALL_BACKENDS,
         quality_loss="yok",
-        speed_note="Yalnizca CPU ve hata ayiklama icin.",
-        description="Tam hassasiyet. Pratikte GPU egitiminde kullanilmaz.",
+        speed_note="Only for CPU and debugging.",
+        description="Full precision. Not used for GPU training in practice.",
     ),
 ]
 
@@ -241,7 +238,7 @@ class ExportQuantization:
     name: str
     family: QuantizationFamily
     bits_per_weight: float
-    """GGUF'ta efektif bit/agirlik (kabaca)."""
+    """Effective bits per weight in GGUF (approximate)."""
 
     quality: str
     """kayipsiz | cok-yuksek | yuksek | orta | dusuk | cok-dusuk"""
@@ -285,37 +282,43 @@ def _gguf(
 # Quantization types supported by llama.cpp.
 # bits_per_weight values are based on measurements published by llama.cpp.
 GGUF_QUANTIZATIONS: list[ExportQuantization] = [
-    _gguf("F32", 32.0, "kayipsiz", "Tam hassasiyet. Yalnizca ara format olarak."),
-    _gguf("F16", 16.0, "kayipsiz", "Yarim hassasiyet. Donusumun ara adimi ve referans.", True),
-    _gguf("BF16", 16.0, "kayipsiz", "bfloat16; egitim dtype'ini birebir korur."),
-    _gguf("Q8_0", 8.5, "cok-yuksek", "Neredeyse kayipsiz. Kalite oncelikliyse.", True),
-    _gguf("Q6_K", 6.56, "cok-yuksek", "Q8'e cok yakin kalite, %25 daha kucuk.", True),
-    _gguf("Q5_K_M", 5.67, "yuksek", "Kalite/boyut dengesi iyi olan ust secenek.", True),
-    _gguf("Q5_K_S", 5.52, "yuksek", "Q5_K_M'den biraz kucuk."),
-    _gguf("Q5_1", 6.0, "yuksek", "Eski nesil 5-bit; K-quant tercih edilir."),
-    _gguf("Q5_0", 5.5, "yuksek", "Eski nesil 5-bit."),
-    _gguf("Q4_K_M", 4.83, "yuksek", "En yaygin secim: kalite/boyut dengesi.", True),
-    _gguf("Q4_K_S", 4.58, "orta", "Q4_K_M'den kucuk, biraz daha dusuk kalite."),
-    _gguf("Q4_1", 5.0, "orta", "Eski nesil 4-bit."),
-    _gguf("Q4_0", 4.5, "orta", "Eski nesil 4-bit; K-quant tercih edilir."),
-    _gguf("Q3_K_L", 4.27, "orta", "3-bit large; bellegin kisitli oldugu durumlar."),
+    _gguf("F32", 32.0, "kayipsiz", "Full precision. Only as an intermediate format."),
+    _gguf(
+        "F16",
+        16.0,
+        "kayipsiz",
+        "Half precision. The conversion's intermediate step and reference.",
+        True,
+    ),
+    _gguf("BF16", 16.0, "kayipsiz", "bfloat16; keeps the training dtype exactly."),
+    _gguf("Q8_0", 8.5, "cok-yuksek", "Nearly lossless. When quality comes first.", True),
+    _gguf("Q6_K", 6.56, "cok-yuksek", "Quality very close to Q8, 25% smaller.", True),
+    _gguf("Q5_K_M", 5.67, "yuksek", "The upper option with a good quality/size balance.", True),
+    _gguf("Q5_K_S", 5.52, "yuksek", "Slightly smaller than Q5_K_M."),
+    _gguf("Q5_1", 6.0, "yuksek", "Older 5-bit; prefer a K-quant."),
+    _gguf("Q5_0", 5.5, "yuksek", "Older 5-bit."),
+    _gguf("Q4_K_M", 4.83, "yuksek", "The most common choice: quality/size balance.", True),
+    _gguf("Q4_K_S", 4.58, "orta", "Smaller than Q4_K_M, slightly lower quality."),
+    _gguf("Q4_1", 5.0, "orta", "Older 4-bit."),
+    _gguf("Q4_0", 4.5, "orta", "Older 4-bit; prefer a K-quant."),
+    _gguf("Q3_K_L", 4.27, "orta", "3-bit large; for tight memory."),
     _gguf("Q3_K_M", 3.91, "orta", "3-bit medium."),
-    _gguf("Q3_K_S", 3.50, "dusuk", "3-bit small; kalite kaybi belirgin."),
-    _gguf("Q2_K", 3.35, "dusuk", "2-bit; yalnizca cok buyuk modeller icin anlamli."),
+    _gguf("Q3_K_S", 3.50, "dusuk", "3-bit small; noticeable quality loss."),
+    _gguf("Q2_K", 3.35, "dusuk", "2-bit; only sensible for very large models."),
     _gguf("IQ4_NL", 4.50, "yuksek", "Importance-aware 4-bit, non-linear."),
-    _gguf("IQ4_XS", 4.25, "yuksek", "IQ4_NL'den kucuk; iyi kalite/boyut."),
+    _gguf("IQ4_XS", 4.25, "yuksek", "Smaller than IQ4_NL; good quality/size."),
     _gguf("IQ3_M", 3.66, "orta", "Importance-aware 3-bit medium."),
     _gguf("IQ3_S", 3.44, "orta", "Importance-aware 3-bit small."),
     _gguf("IQ3_XS", 3.30, "dusuk", "Importance-aware 3-bit extra small."),
-    _gguf("IQ3_XXS", 3.06, "dusuk", "Cok agresif 3-bit."),
+    _gguf("IQ3_XXS", 3.06, "dusuk", "Very aggressive 3-bit."),
     _gguf("IQ2_M", 2.70, "dusuk", "Importance-aware 2-bit medium."),
     _gguf("IQ2_S", 2.50, "cok-dusuk", "Importance-aware 2-bit small."),
-    _gguf("IQ2_XS", 2.31, "cok-dusuk", "Cok agresif 2-bit."),
-    _gguf("IQ2_XXS", 2.06, "cok-dusuk", "Asiri agresif 2-bit."),
-    _gguf("IQ1_M", 1.75, "cok-dusuk", "1-bit; yalnizca deneysel."),
-    _gguf("IQ1_S", 1.56, "cok-dusuk", "1-bit; yalnizca deneysel."),
-    _gguf("TQ1_0", 1.69, "cok-dusuk", "Ternary quantization (deneysel)."),
-    _gguf("TQ2_0", 2.06, "cok-dusuk", "Ternary quantization (deneysel)."),
+    _gguf("IQ2_XS", 2.31, "cok-dusuk", "Very aggressive 2-bit."),
+    _gguf("IQ2_XXS", 2.06, "cok-dusuk", "Extremely aggressive 2-bit."),
+    _gguf("IQ1_M", 1.75, "cok-dusuk", "1-bit; experimental only."),
+    _gguf("IQ1_S", 1.56, "cok-dusuk", "1-bit; experimental only."),
+    _gguf("TQ1_0", 1.69, "cok-dusuk", "Ternary quantization (experimental)."),
+    _gguf("TQ2_0", 2.06, "cok-dusuk", "Ternary quantization (experimental)."),
 ]
 
 OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
@@ -327,8 +330,8 @@ OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
         quality="yuksek",
         recommended=True,
         description=(
-            "Kalibrasyon verisiyle 4-bit quantization. vLLM ve TGI ile hizli "
-            "inference. Kalibrasyon seti gerektirir."
+            "4-bit quantization with calibration data. Fast inference with vLLM and "
+            "TGI. Needs a calibration set."
         ),
         targets=("gptq",),
     ),
@@ -338,7 +341,7 @@ OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
         family=QuantizationFamily.GPTQ,
         bits_per_weight=8.25,
         quality="cok-yuksek",
-        description="8-bit GPTQ; kalite kaybi ihmal edilebilir.",
+        description="8-bit GPTQ; negligible quality loss.",
         targets=("gptq",),
     ),
     ExportQuantization(
@@ -349,8 +352,8 @@ OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
         quality="yuksek",
         recommended=True,
         description=(
-            "Aktivasyon-farkindali quantization. vLLM'de GPTQ'ya benzer hiz, "
-            "bazi modellerde daha iyi kalite."
+            "Activation-aware quantization. Similar speed to GPTQ in vLLM, better "
+            "quality on some models."
         ),
         targets=("awq",),
     ),
@@ -361,8 +364,8 @@ OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
         bits_per_weight=8.0,
         quality="cok-yuksek",
         description=(
-            "Ada/Hopper donaniminda yerel FP8. vLLM ile hizli; tuketici "
-            "Ada kartlari destekler ancak arac zinciri olgunlasmadi."
+            "Native FP8 on Ada/Hopper hardware. Fast with vLLM; consumer Ada cards "
+            "support it but the tooling is immature."
         ),
         targets=("fp8",),
     ),
@@ -372,7 +375,7 @@ OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
         family=QuantizationFamily.TORCHAO,
         bits_per_weight=8.0,
         quality="cok-yuksek",
-        description="PyTorch yerlesik quantization; safetensors ile tasinir.",
+        description="Built-in PyTorch quantization; carried in safetensors.",
         targets=("torchao",),
     ),
     ExportQuantization(
@@ -381,7 +384,7 @@ OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
         family=QuantizationFamily.TORCHAO,
         bits_per_weight=4.25,
         quality="orta",
-        description="PyTorch yerlesik 4-bit; deneysel.",
+        description="Built-in PyTorch 4-bit; experimental.",
         targets=("torchao",),
     ),
     ExportQuantization(
@@ -392,8 +395,7 @@ OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
         quality="yuksek",
         recommended=True,
         description=(
-            "Apple Silicon icin MLX formati. Birlesik bellekte hizli yerel "
-            "inference; yalnizca macOS."
+            "MLX format for Apple Silicon. Fast local inference on unified memory; macOS only."
         ),
         targets=("mlx",),
     ),
@@ -403,25 +405,25 @@ OTHER_EXPORT_QUANTIZATIONS: list[ExportQuantization] = [
         family=QuantizationFamily.MLX,
         bits_per_weight=8.5,
         quality="cok-yuksek",
-        description="Apple Silicon icin 8-bit MLX formati.",
+        description="8-bit MLX format for Apple Silicon.",
         targets=("mlx",),
     ),
     ExportQuantization(
         key="none-bf16",
-        name="Quantization yok — bfloat16",
+        name="No quantization — bfloat16",
         family=QuantizationFamily.NONE,
         bits_per_weight=16.0,
         quality="kayipsiz",
-        description="Birlestirilmis safetensors; tam hassasiyet.",
+        description="Merged safetensors; full precision.",
         targets=("merged-safetensors", "vllm-ready"),
     ),
     ExportQuantization(
         key="none-fp16",
-        name="Quantization yok — float16",
+        name="No quantization — float16",
         family=QuantizationFamily.NONE,
         bits_per_weight=16.0,
         quality="kayipsiz",
-        description="Birlestirilmis safetensors, fp16.",
+        description="Merged safetensors, fp16.",
         targets=("merged-safetensors", "vllm-ready"),
     ),
 ]

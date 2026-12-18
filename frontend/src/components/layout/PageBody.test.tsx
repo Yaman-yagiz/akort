@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PageBody } from './AppShell'
 
 describe('PageBody', () => {
-  it('mutlak konumlu alt ogeleri kendi kaydirma alaninda tutar', () => {
+  it('keeps absolutely positioned children in its own scroll area', () => {
     // Without a positioned ancestor, `sr-only` texts (primary metric cell)
     // overflowed the scroll area and lengthened the document: after the content
     // ended, the outer page kept scrolling.

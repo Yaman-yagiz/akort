@@ -363,10 +363,13 @@ export interface TrendPointDatum {
  */
 export function TrendChart({
   data,
+  bandLabel,
   height = 240,
   lowerIsBetter = false,
 }: {
   data: TrendPointDatum[]
+  /** Series name of the confidence band in the tooltip (translated by the caller). */
+  bandLabel: string
   height?: number
   lowerIsBetter?: boolean
 }) {
@@ -421,7 +424,7 @@ export function TrendChart({
         <ReferenceLine y={best} stroke="hsl(var(--line-strong))" strokeDasharray="4 4" />
         <Area
           dataKey="band"
-          name="güven aralığı"
+          name={bandLabel}
           stroke="none"
           fill="hsl(var(--signal))"
           fillOpacity={0.14}

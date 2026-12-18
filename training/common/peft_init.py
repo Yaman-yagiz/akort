@@ -96,17 +96,17 @@ def build_peft_model(
     downloaded = download_prefix(str(prefix), local)
     if not downloaded:
         raise RuntimeError(
-            f"Baslangic agirliklari indirilemedi: {prefix}. Egitim "
-            "durduruldu - istenen agirliklar yerine sifirdan baslamak, "
-            "kullanicinin zincirledigini sandigi egitimi bastan kosturmak "
-            "olurdu."
+            f"Could not download the initial weights: {prefix}. Training "
+            "stopped - starting from scratch instead of the requested weights "
+            "would rerun from the beginning a training the user believes is "
+            "chained."
         )
 
     adapter_dir = find_adapter_dir(local)
     if adapter_dir is None:
         raise RuntimeError(
-            f"Indirilen {downloaded} dosya icinde `adapter_config.json` yok: "
-            f"{prefix}. Bu checkpoint bir LoRA adaptoru tasimiyor."
+            f"No `adapter_config.json` among the {downloaded} downloaded files: "
+            f"{prefix}. This checkpoint does not carry a LoRA adapter."
         )
 
     # Without `is_trainable=True` the adapter loads FROZEN and training learns
@@ -114,8 +114,8 @@ def build_peft_model(
     model = PeftModel.from_pretrained(model, str(adapter_dir), is_trainable=True)
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     reporter.log(
-        f"Onceki versiyonun adaptorunden baslaniyor: {adapter_dir.name} "
-        f"({downloaded} dosya, {trainable:,} egitilebilir parametre). "
-        "Optimizer sifirdan kurulur; bu bir DEVAM degil, yeni bir egitimdir."
+        f"Starting from the previous version's adapter: {adapter_dir.name} "
+        f"({downloaded} files, {trainable:,} trainable parameters). "
+        "The optimizer is built from scratch; this is not a RESUME but a new training."
     )
     return pin_embedding_save(model)

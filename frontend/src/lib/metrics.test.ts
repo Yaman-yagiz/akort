@@ -11,16 +11,16 @@ const cases = JSON.parse(
   is_system_metric: Record<string, boolean>
 }
 
-describe('metrik anlami (backend ile ortak vakalar)', () => {
-  it.each(Object.entries(cases.lower_is_better))('yon: %s -> %s', (key, expected) => {
+describe('metric meaning (cases shared with the backend)', () => {
+  it.each(Object.entries(cases.lower_is_better))('direction: %s -> %s', (key, expected) => {
     expect(lowerIsBetter(key)).toBe(expected)
   })
 
-  it.each(Object.entries(cases.is_system_metric))('sistem: %s -> %s', (key, expected) => {
+  it.each(Object.entries(cases.is_system_metric))('system: %s -> %s', (key, expected) => {
     expect(isSystemMetric(key)).toBe(expected)
   })
 
-  it('kalite ve sistem metriklerini ayri gruplar', () => {
+  it('groups quality and system metrics separately', () => {
     const groups = groupMetricKeys(['eval/f1_macro', 'train/loss', 'train/total_flos', 'epoch'])
     expect(groups.evaluation).toEqual(['eval/f1_macro'])
     expect(groups.training).toEqual(['train/loss'])

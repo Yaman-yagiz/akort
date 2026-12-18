@@ -419,7 +419,9 @@ async def test_approving_a_hub_publication_needs_the_publish_permission(
             params={"project_id": project_id, "status": "pending"},
             headers=admin_headers,
         )
-        assert request_id in {item["id"] for item in pending.json()}, "istek beklemede kalmali"
+        assert request_id in {item["id"] for item in pending.json()}, (
+            "the request must stay pending"
+        )
 
         # Rejecting needs no publish permission: stopping a publish does not widen permissions.
         rejected = await client.post(

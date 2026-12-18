@@ -4,7 +4,7 @@ Why it exists - and how it differs from the model card
 ------------------------------------------------------
 `model_card.py` describes a model VERSION, is in English and uses the Hugging
 Face format: it goes outside, to others. This document describes a single
-RUN, is in Turkish and stays inside - a page of the lab notebook.
+RUN and stays inside - a page of the lab notebook.
 
 The platform data is already visible on screen; this report adds three things:
 
@@ -21,7 +21,7 @@ The platform data is already visible on screen; this report adds three things:
 
 Of the three, only the last is new information; the first two are format.
 The report PRODUCES no new numbers - a field that is not recorded says
-"olculmedi" (not measured).
+"not measured".
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ from app.services import registry as registry_service
 
 # A single spelling for an unknown value. "-" or leaving it empty gives the
 # impression that the value is zero.
-UNKNOWN = "ölçülmedi"
+UNKNOWN = "not measured"
 
 # Statuses are derived from the ENUM. A hand-written string (like "succeeded")
 # silently becomes wrong when the enum changes; exactly that happened in the
@@ -65,15 +65,15 @@ def _fmt(value: Any, suffix: str = "") -> str:
     if value is None:
         return UNKNOWN
     if isinstance(value, bool):
-        return "evet" if value else "hayır"
+        return "yes" if value else "no"
     if isinstance(value, float):
         return f"{value:,.4f}".rstrip("0").rstrip(".") + suffix
     if isinstance(value, int):
-        return f"{value:,}".replace(",", ".") + suffix
+        return f"{value:,}" + suffix
     return f"{value}{suffix}"
 
 
-def _table(rows: list[tuple[str, str]], headers: tuple[str, str] = ("Alan", "Değer")) -> list[str]:
+def _table(rows: list[tuple[str, str]], headers: tuple[str, str] = ("Field", "Value")) -> list[str]:
     lines = [f"| {headers[0]} | {headers[1]} |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in rows]
     return lines
@@ -89,10 +89,10 @@ def _duration(seconds: int | None) -> str:
     hours, rest = divmod(int(seconds), 3600)
     minutes, secs = divmod(rest, 60)
     if hours:
-        return f"{hours} sa {minutes} dk {secs} sn"
+        return f"{hours} h {minutes} min {secs} s"
     if minutes:
-        return f"{minutes} dk {secs} sn"
-    return f"{secs} sn"
+        return f"{minutes} min {secs} s"
+    return f"{secs} s"
 
 
 class _Context:
@@ -198,63 +198,62 @@ def warnings(context: _Context) -> list[str]:
 
     if run.is_mock:
         notes.append(
-            "**Bu bir mock koşudur.** Gerçek eğitim yapılmadı; sayılar "
-            "hiçbir model hakkında bilgi vermez."
+            "**This is a mock run.** No real training was done; the numbers "
+            "say nothing about any model."
         )
     if run.auto_downscaled:
-        change = run.downscale_note or "not yok"
+        change = run.downscale_note or "no note"
         if getattr(job, "retry_of_job_id", None) is not None:
             # This run is a shrunk retry after an OOM.
             notes.append(
-                "**Yapılandırma otomatik küçültüldü.** İstediğiniz ayarlarla değil, "
-                f"donanıma sığan ayarlarla eğitildi: {change}"
+                "**The configuration was shrunk automatically.** It trained not with the "
+                f"settings you asked for but with settings that fit the hardware: {change}"
             )
         else:
             # This run stopped with OOM; the shrunk attempt is queued as a separate job.
             notes.append(
-                "**Koşu bellek yetersizliğiyle (OOM) durdu.** Yapılandırma küçültüldü ve "
-                f"iş bir kez yeniden kuyruğa alındı: {change}"
+                "**The run stopped for running out of memory (OOM).** The configuration was "
+                f"shrunk and the job was requeued once: {change}"
             )
     if job.status in FAILED_STATUSES:
         notes.append(
-            f"**Koşu `{job.status}` durumunda bitti.** "
-            f"{job.error_message or 'Hata mesajı kayıtlı değil.'}"
+            f"**The run ended in the `{job.status}` state.** "
+            f"{job.error_message or 'No error message was recorded.'}"
         )
     elif job.status not in TERMINAL_STATUSES:
         notes.append(
-            f"**Koşu henüz bitmedi** (`{job.status}`). Aşağıdaki sayılar "
-            "eksik olabilir; rapor koşu bittikten sonra yeniden üretilmelidir."
+            f"**The run has not finished yet** (`{job.status}`). The numbers below "
+            "may be incomplete; generate the report again after the run finishes."
         )
 
     energy = context.resource_usage.get("energy") or {}
     if not energy.get("measured"):
         reason = {
             "power_not_reported": (
-                "donanım güç ölçümü bildirmiyor (Apple MPS ve güç sayacı sunmayan bazı NVIDIA "
-                "kartları)"
+                "the hardware does not report power measurements (Apple MPS and "
+                "some NVIDIA cards without a power counter)"
             ),
             "partial_coverage": (
-                f"telemetri koşunun yalnızca %{(energy.get('coverage_ratio') or 0) * 100:.0f}"
-                "'ini kapsıyor"
+                f"telemetry covers only {(energy.get('coverage_ratio') or 0) * 100:.0f}% of the run"
             ),
-            "no_continuous_window": "kesintisiz ölçüm penceresi yok",
-            "run_in_progress": "koşu sürüyor; o ana kadarki değer koşunun enerjisi değildir",
+            "no_continuous_window": "no continuous measurement window",
+            "run_in_progress": "the run is still going; the value so far is not the run's energy",
             "telemetry_exceeds_run": (
-                "telemetri koşudan uzun ve koşunun penceresi bilinmiyor; ölçülen enerjinin "
-                "koşuya ait kısmı ayrılamıyor"
+                "telemetry is longer than the run and the run's window is unknown; the part of "
+                "the measured energy that belongs to the run cannot be separated"
             ),
-        }.get(str(energy.get("reason")), "nedeni kayıtlı değil")
-        notes.append(f"**Enerji ölçülmedi:** {reason}. kWh ve karbon raporlanmıyor.")
+        }.get(str(energy.get("reason")), "reason not recorded")
+        notes.append(f"**Energy not measured:** {reason}. kWh and carbon are not reported.")
 
     if not context.versions:
         notes.append(
-            "**Bu koşudan model versiyonu üretilmemiş.** Kayıt defterine girmeyen "
-            "bir koşu değerlendirilemez ve export edilemez."
+            "**No model version was produced from this run.** A run that is not in "
+            "the registry cannot be evaluated or exported."
         )
     elif not context.evaluations:
         notes.append(
-            "**Değerlendirme yapılmamış.** Eğitim metrikleri (loss) modelin ne kadar "
-            "iyi olduğunu söylemez; bunun için bir değerlendirme seti gerekir."
+            "**No evaluation was run.** Training metrics (loss) do not say how good "
+            "the model is; that needs an evaluation set."
         )
     else:
         for eval_run, suite in context.evaluations:
@@ -262,98 +261,98 @@ def warnings(context: _Context) -> list[str]:
             if confidence.get("underpowered"):
                 detectable = confidence.get("minimum_detectable_difference")
                 notes.append(
-                    f"**`{suite.name}` seti küçük** ({confidence.get('sample_count')} örnek): "
-                    f"bu boyutta ancak {_fmt(detectable)} büyüklüğünde bir fark "
-                    "gürültüden ayrılabilir."
+                    f"**The `{suite.name}` set is small** ({confidence.get('sample_count')} "
+                    f"samples): at this size only a difference of {_fmt(detectable)} "
+                    "or more can be told apart from noise."
                 )
 
     if context.dataset_version and not context.dataset_version.split_hash:
-        notes.append("**Split hash'i yok.** Aynı bölünmeyle tekrar eğitim garanti edilemez.")
+        notes.append("**Split hash missing.** Retraining with the same split cannot be guaranteed.")
     return notes
 
 
 def _config_section(context: _Context) -> list[str]:
     config = context.job.config_json or {}
     if not config:
-        return ["## Yapılandırma", "", "Kayıtlı yapılandırma yok.", ""]
+        return ["## Configuration", "", "No configuration recorded.", ""]
     rows = [(f"`{k}`", _fmt(v)) for k, v in sorted(config.items())]
-    return ["## Yapılandırma", "", *_table(rows, ("Parametre", "Değer")), ""]
+    return ["## Configuration", "", *_table(rows, ("Parameter", "Value")), ""]
 
 
 def _resource_section(context: _Context) -> list[str]:
     usage = context.resource_usage
     energy = usage.get("energy") or {}
     rows = [
-        ("Süre", _duration(usage.get("duration_seconds"))),
-        ("GPU-saat", _fmt(usage.get("gpu_hours"))),
+        ("Duration", _duration(usage.get("duration_seconds"))),
+        ("GPU hours", _fmt(usage.get("gpu_hours"))),
         (
             # On MPS this number is not GPU VRAM but the RSS of the process tree
             # (see resources.peak_memory_label).
-            "Tepe bellek (süreç RSS, birleşik bellek)"
+            "Peak memory (process RSS, unified memory)"
             if (usage.get("peak_memory") or {}).get("kind") == "process_rss"
-            else "Tepe VRAM",
+            else "Peak VRAM",
             _fmt(usage.get("peak_vram_mb"), " MB"),
         ),
-        ("Tepe host RAM (iş konteyneri)", _fmt(usage.get("peak_host_ram_mb"), " MB")),
-        ("Hız", _fmt(usage.get("tokens_per_second"), " token/sn")),
+        ("Peak host RAM (job container)", _fmt(usage.get("peak_host_ram_mb"), " MB")),
+        ("Speed", _fmt(usage.get("tokens_per_second"), " tokens/s")),
         (
-            "Toplam token",
-            f"{_fmt(usage.get('total_tokens'))} (ortalama hızdan türetilmiş tahmin)"
+            "Total tokens",
+            f"{_fmt(usage.get('total_tokens'))} (estimate derived from the average speed)"
             if usage.get("total_tokens")
             else UNKNOWN,
         ),
-        ("Toplam FLOP", _fmt(usage.get("total_flops"))),
+        ("Total FLOPs", _fmt(usage.get("total_flops"))),
     ]
     if energy.get("measured"):
-        rows.append(("Enerji", f"{_fmt(energy.get('wh'))} Wh ({_fmt(energy.get('kwh'))} kWh)"))
+        rows.append(("Energy", f"{_fmt(energy.get('wh'))} Wh ({_fmt(energy.get('kwh'))} kWh)"))
         carbon = energy.get("carbon")
         if carbon:
             rows.append(
                 (
-                    "Karbon",
+                    "Carbon",
                     f"{_fmt(carbon['grams_co2e'])} gCO2e "
-                    f"({carbon['region']} şebekesi, {carbon['intensity_g_per_kwh']} g/kWh, "
-                    f"{carbon['as_of']} yıllık ortalama)",
+                    f"({carbon['region']} grid, {carbon['intensity_g_per_kwh']} g/kWh, "
+                    f"{carbon['as_of']} annual average)",
                 )
             )
     else:
         rows.append(
             (
-                "Enerji",
-                f"{UNKNOWN} — güç örneği: {energy.get('power_sample_count', 0)}/"
+                "Energy",
+                f"{UNKNOWN} — power samples: {energy.get('power_sample_count', 0)}/"
                 f"{energy.get('telemetry_sample_count', 0)}",
             )
         )
-    return ["## Kaynak tüketimi", "", *_table(rows, ("Ölçüm", "Değer")), ""]
+    return ["## Resource usage", "", *_table(rows, ("Measurement", "Value")), ""]
 
 
 def _data_section(context: _Context) -> list[str]:
     version, dataset = context.dataset_version, context.dataset
     if version is None:
-        return ["## Veri", "", "Bu koşuya bağlı bir veri seti versiyonu yok.", ""]
+        return ["## Data", "", "No dataset version is linked to this run.", ""]
     rows = [
-        ("Veri seti", dataset.name if dataset else UNKNOWN),
-        ("Versiyon", f"v{version.version_no}"),
-        ("Satır", _fmt(version.row_count)),
+        ("Dataset", dataset.name if dataset else UNKNOWN),
+        ("Version", f"v{version.version_no}"),
+        ("Rows", _fmt(version.row_count)),
         ("Format", dataset.dataset_format if dataset else UNKNOWN),
-        ("İçerik hash", f"`{version.content_hash[:16]}…`" if version.content_hash else UNKNOWN),
+        ("Content hash", f"`{version.content_hash[:16]}…`" if version.content_hash else UNKNOWN),
         ("Split hash", f"`{version.split_hash[:16]}…`" if version.split_hash else UNKNOWN),
     ]
-    return ["## Veri", "", *_table(rows, ("Alan", "Değer")), ""]
+    return ["## Data", "", *_table(rows, ("Field", "Value")), ""]
 
 
 def _result_section(context: _Context) -> list[str]:
-    lines = ["## Sonuç", ""]
+    lines = ["## Results", ""]
     metrics = context.run.final_metrics_json or {}
     numeric = {k: v for k, v in metrics.items() if isinstance(v, int | float)}
     if numeric:
         lines += [
-            "### Eğitim metrikleri",
+            "### Training metrics",
             "",
-            "> Eğitim metrikleri modelin **iyi** olduğunu göstermez; yalnızca "
-            "optimizasyonun ilerlediğini gösterir.",
+            "> Training metrics do not show that the model is **good**; they only "
+            "show that the optimization is progressing.",
             "",
-            *_table([(f"`{k}`", _fmt(v)) for k, v in sorted(numeric.items())], ("Metrik", "Değer")),
+            *_table([(f"`{k}`", _fmt(v)) for k, v in sorted(numeric.items())], ("Metric", "Value")),
             "",
         ]
 
@@ -364,12 +363,12 @@ def _result_section(context: _Context) -> list[str]:
             "",
             *_table(
                 [
-                    ("Sayı", _fmt(len(context.checkpoints))),
+                    ("Count", _fmt(len(context.checkpoints))),
                     (
-                        "En iyi",
-                        f"adım {best.step} ({best.metric_key}={_fmt(best.metric_value)})"
+                        "Best",
+                        f"step {best.step} ({best.metric_key}={_fmt(best.metric_value)})"
                         if best
-                        else "işaretlenmemiş",
+                        else "not marked",
                     ),
                 ]
             ),
@@ -378,7 +377,7 @@ def _result_section(context: _Context) -> list[str]:
 
     if context.evaluations:
         latest, repeats = _latest_per_suite(context.evaluations)
-        lines += ["### Değerlendirme", ""]
+        lines += ["### Evaluation", ""]
         for eval_run, suite in latest:
             results = eval_run.results_json or {}
             confidence = results.get("confidence") or {}
@@ -400,10 +399,10 @@ def _result_section(context: _Context) -> list[str]:
             # do not carry that block, and writing "?" is unnecessary.
             sample_count = confidence.get("sample_count") or results.get("support")
             earlier = repeats.get(str(suite.id), 0)
-            heading = f"**{suite.name}** — {_fmt(sample_count)} örnek"
+            heading = f"**{suite.name}** — {_fmt(sample_count)} samples"
             if earlier:
-                heading += f" · bu sette {earlier} daha eski koşu var, en yenisi gösteriliyor"
-            lines += [heading, "", *_table(rows, ("Metrik", "Değer")), ""]
+                heading += f" · {earlier} older runs of this set exist; the newest is shown"
+            lines += [heading, "", *_table(rows, ("Metric", "Value")), ""]
     return lines
 
 
@@ -434,20 +433,20 @@ def _repro_section(context: _Context) -> list[str]:
     host = repro.get("host") or {}
     profile = hardware.get_profile(context.job.hardware_profile_key or "")
     rows: list[tuple[str, str]] = [
-        ("Şablon", f"`{context.job.template_key}` v{context.job.template_version}"),
-        ("Taban model", str(context.base_model.hf_id) if context.base_model else UNKNOWN),
+        ("Template", f"`{context.job.template_key}` v{context.job.template_version}"),
+        ("Base model", str(context.base_model.hf_id) if context.base_model else UNKNOWN),
         ("Seed", _fmt(context.run.seed)),
-        ("Deterministik", _fmt(repro.get("deterministic"))),
+        ("Deterministic", _fmt(repro.get("deterministic"))),
         ("Git commit", f"`{git.get('commit', '')[:12]}`" if git.get("commit") else UNKNOWN),
-        ("Sağlayıcı", context.job.provider_kind),
+        ("Provider", context.job.provider_kind),
         (
-            "Donanım profili",
+            "Hardware profile",
             profile.name if profile else (context.job.hardware_profile_key or UNKNOWN),
         ),
         ("Host", str(host.get("platform") or UNKNOWN)),
         ("MLflow run", f"`{context.run.mlflow_run_id}`" if context.run.mlflow_run_id else UNKNOWN),
     ]
-    return ["## Tekrarlanabilirlik", "", *_table(rows), ""]
+    return ["## Reproducibility", "", *_table(rows), ""]
 
 
 async def build_report(session: AsyncSession, run: TrainingRun) -> str:
@@ -456,22 +455,22 @@ async def build_report(session: AsyncSession, run: TrainingRun) -> str:
     job = context.job
 
     lines = [
-        f"# Koşu raporu — {job.name}",
+        f"# Run report — {job.name}",
         "",
-        f"> Üretildi: {utcnow().strftime('%Y-%m-%d %H:%M UTC')} · "
-        f"Koşu `{run.id}` · Durum `{job.status}`",
+        f"> Generated: {utcnow().strftime('%Y-%m-%d %H:%M UTC')} · "
+        f"Run `{run.id}` · Status `{job.status}`",
         "",
         *_table(
             [
-                ("Proje", context.project.name if context.project else UNKNOWN),
+                ("Project", context.project.name if context.project else UNKNOWN),
                 ("Model", context.fine_tuned.name if context.fine_tuned else UNKNOWN),
                 (
-                    "Versiyon",
+                    "Version",
                     ", ".join(f"v{v.version_no} ({v.status})" for v in context.versions)
-                    or "üretilmedi",
+                    or "not produced",
                 ),
-                ("Başladı", _moment(job.started_at)),
-                ("Bitti", _moment(job.finished_at)),
+                ("Started", _moment(job.started_at)),
+                ("Finished", _moment(job.finished_at)),
             ]
         ),
         "",
@@ -479,12 +478,12 @@ async def build_report(session: AsyncSession, run: TrainingRun) -> str:
 
     notes = warnings(context)
     if notes:
-        lines += ["## Dikkat", "", *[f"- {n}" for n in notes], ""]
+        lines += ["## Warnings", "", *[f"- {n}" for n in notes], ""]
     else:
         lines += [
-            "## Dikkat",
+            "## Warnings",
             "",
-            "Kayıtlı veride uyarı gerektiren bir durum yok.",
+            "Nothing in the recorded data calls for a warning.",
             "",
         ]
 
@@ -496,8 +495,8 @@ async def build_report(session: AsyncSession, run: TrainingRun) -> str:
     lines += [
         "---",
         "",
-        "Bu rapor yalnızca **kayıtlı** değerlerden üretilir. Ölçülmemiş her alan "
-        "`ölçülmedi` yazar; hiçbir sayı tahmin edilmez.",
+        "This report is generated only from **recorded** values. Every unmeasured "
+        "field says `not measured`; no number is estimated.",
         "",
     ]
     return "\n".join(lines)

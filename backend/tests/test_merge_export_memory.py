@@ -93,7 +93,7 @@ def _image_present() -> bool:
 
 @requires_docker
 @pytest.mark.integration
-@pytest.mark.skipif(not _image_present(), reason=f"{IMAGE} yerelde yok")
+@pytest.mark.skipif(not _image_present(), reason=f"{IMAGE} not present locally")
 def test_the_merged_model_is_released_before_the_export_returns(tmp_path: Path) -> None:
     script = tmp_path / "check.py"
     script.write_text(CHECK)
@@ -125,7 +125,7 @@ def test_the_merged_model_is_released_before_the_export_returns(tmp_path: Path) 
     assert result.returncode == 0, result.stderr[-3000:]
     found = json.loads(result.stdout.strip().splitlines()[-1])
     assert found["loaded"] == 1
-    assert found["alive_at_upload"] == [False], "birlestirilmis model hala bellekte"
+    assert found["alive_at_upload"] == [False], "the merged model is still in memory"
     assert found["emptied"] >= 1
     assert "config.json" in found["files"]
     assert any(name.endswith(".safetensors") for name in found["files"])

@@ -104,7 +104,7 @@ const MESSAGES_FILE = [
   '{"messages": [{"role": "user", "content": "Nasilsin"}, {"role": "assistant", "content": "Iyiyim"}]}',
 ].join('\n')
 
-describe('Veri seti olusturma: dosya-once', () => {
+describe('Dataset creation: file first', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
   })
@@ -112,7 +112,7 @@ describe('Veri seti olusturma: dosya-once', () => {
     vi.unstubAllGlobals()
   })
 
-  it('dosya secilince formati tespit eder, onizler ve formu doldurur', async () => {
+  it('choosing a file detects the format, previews it and fills the form', async () => {
     const calls: Call[] = []
     vi.stubGlobal(
       'fetch',
@@ -157,7 +157,7 @@ describe('Veri seti olusturma: dosya-once', () => {
     })
   })
 
-  it('tespit edilemeyen dosyada formatin elle secilmesini ister', async () => {
+  it('asks for the format to be chosen by hand for a file that cannot be detected', async () => {
     const calls: Call[] = []
     vi.stubGlobal(
       'fetch',
@@ -184,7 +184,7 @@ describe('Veri seti olusturma: dosya-once', () => {
     expect(screen.getByRole('button', { name: 'Start validation' })).toBeDisabled()
   })
 
-  it('split oranlarinin toplamini canli dogrular', async () => {
+  it('validates the sum of the split ratios live', async () => {
     vi.stubGlobal('fetch', apiMock({ '/v1/dataset-formats': FORMATS }, []))
     renderWithProviders(<DatasetCreatePage />)
 
@@ -202,7 +202,7 @@ describe('Veri seti olusturma: dosya-once', () => {
     )
   })
 
-  it('format listesi sunucudan gelir: 13 formatin hepsi, zorunlu alanlari ve ornek satiriyla', async () => {
+  it('the format list comes from the server: all 13 formats with their required fields and sample row', async () => {
     // The form used to offer 7 fixed formats (with Turkish labels); the preference,
     // raw text, token, rerank, table and image formats that the templates accept
     // could not be created from the UI.
@@ -253,7 +253,7 @@ describe('Veri seti olusturma: dosya-once', () => {
     expect(screen.getByText('{"ornek": "preference"}')).toBeInTheDocument()
   })
 
-  it('format icin ornek dosyayi indirir', async () => {
+  it('downloads the sample file for a format', async () => {
     const calls: Call[] = []
     // jsdom lacks `URL.createObjectURL`; the original is restored at the end of the test.
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
@@ -350,14 +350,14 @@ async function chooseFile(file: File) {
   expect(formatSelect).not.toHaveTextContent('Metin Siniflandirma')
 }
 
-describe('Veri seti olusturma: bilgiler, yukleme ve retler', () => {
+describe('Dataset creation: details, upload and rejections', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
     useToastStore.setState({ toasts: [] })
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('bilgiler ve bolme ayarlari gider; 8 MiB ustu dosya parcalanir; veri setine gidilir', async () => {
+  it('details and split settings are sent; a file over 8 MiB is chunked; it goes to the dataset', async () => {
     const UPLOAD = 'up-1'
     const { calls } = mountCreate({
       [`POST /v1/dataset-versions/${VERSION_ID}/uploads`]: { id: UPLOAD },
@@ -441,7 +441,7 @@ describe('Veri seti olusturma: bilgiler, yukleme ve retler', () => {
     })
   })
 
-  it('kayit reddi dugmenin ustunde yazar ve formda kalinir', async () => {
+  it('a save rejection is written above the button and the form stays', async () => {
     mountCreate({
       'POST /v1/datasets': apiError(
         409,
@@ -458,7 +458,7 @@ describe('Veri seti olusturma: bilgiler, yukleme ve retler', () => {
     expect(screen.queryByTestId('dataset-path')).toBeNull()
   })
 
-  it('veri seti olustuktan sonra yukleme duserse Dosyalar sekmesine gidilir ve nedeni bildirilir', async () => {
+  it('if the upload fails after the dataset is created it goes to the Files tab and reports the reason', async () => {
     const { calls } = mountCreate({
       [`POST /v1/dataset-versions/${VERSION_ID}/files`]: apiError(
         409,
@@ -482,7 +482,7 @@ describe('Veri seti olusturma: bilgiler, yukleme ve retler', () => {
     expect(calls.some((call) => call.path.endsWith('/validate'))).toBe(false)
   })
 
-  it('ornek dosya indirilemezse nedeni bildirilir', async () => {
+  it('if the sample file cannot be downloaded the reason is reported', async () => {
     mountCreate({
       'GET /v1/dataset-formats/instruction/sample': apiError(404, 'not_found', 'Ornek yok'),
     })

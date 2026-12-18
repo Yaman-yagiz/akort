@@ -62,12 +62,12 @@ describe('RunEvidenceTab', () => {
     vi.unstubAllGlobals()
   })
 
-  it('temiz bir kosuyu tekrarlanabilir olarak damgalar', async () => {
+  it('stamps a clean run as reproducible', async () => {
     renderTab(evidence())
     expect(await screen.findByText(i18n.t('evidence.verdict.reproducible'))).toBeInTheDocument()
   })
 
-  it('kirli calisma agacinda hukmu dusurur ve NEDENINI yazar', async () => {
+  it('lowers the verdict on a dirty working tree and writes the REASON', async () => {
     // Measured live: `git.dirty: true` was recorded and nothing anywhere
     // mentioned it.
     const payload = evidence({
@@ -76,18 +76,18 @@ describe('RunEvidenceTab', () => {
         ...(evidence().environment as Record<string, unknown>),
         reproducibility: {
           verdict: 'not_reproducible',
-          blockers: ['Calisma agaci kirliydi (islenmemis degisiklikler vardi).'],
+          blockers: ['The working tree was dirty (there were uncommitted changes).'],
           caveats: [],
         },
       },
     })
     renderTab(payload)
     expect(await screen.findByText(i18n.t('evidence.verdict.not_reproducible'))).toBeInTheDocument()
-    expect(screen.getByText(/Calisma agaci kirliydi/)).toBeInTheDocument()
+    expect(screen.getByText(/The working tree was dirty/)).toBeInTheDocument()
     expect(screen.getByText(i18n.t('evidence.dirty'))).toBeInTheDocument()
   })
 
-  it('yalnizca etiket tasiyan bir imaji isaretler', async () => {
+  it('flags an image that only carries a tag', async () => {
     const env = evidence().environment as Record<string, unknown>
     renderTab(
       evidence({
@@ -97,7 +97,7 @@ describe('RunEvidenceTab', () => {
           reproducibility: {
             verdict: 'best_effort',
             blockers: [],
-            caveats: ['Imajin degismez kimligi cozulemedi.'],
+            caveats: ["The image's immutable ID could not be resolved."],
           },
         },
       }),
@@ -106,7 +106,7 @@ describe('RunEvidenceTab', () => {
     expect(screen.getByText(new RegExp(i18n.t('evidence.tagOnly')))).toBeInTheDocument()
   })
 
-  it('tahmin ile olculen tepe degeri KOSULLARIYLA birlikte gosterir', async () => {
+  it('shows the estimate and the measured peak together WITH THEIR CONDITIONS', async () => {
     // A different deviation at a different seq length is normal; without the
     // conditions, the size of the deviation alone says nothing.
     renderTab(evidence())
@@ -116,7 +116,7 @@ describe('RunEvidenceTab', () => {
     expect(screen.getByText(i18n.t('evidence.measuredPeak'))).toBeInTheDocument()
   })
 
-  it('tepe deger olculemediyse sifir sapma UYDURMAZ', async () => {
+  it('does NOT INVENT a zero deviation when the peak could not be measured', async () => {
     renderTab(
       evidence({
         vram_calibration: {
@@ -138,7 +138,7 @@ describe('RunEvidenceTab', () => {
     expect(screen.queryByText(i18n.t('evidence.deviation'))).not.toBeInTheDocument()
   })
 
-  it('bolge kaymasini ayrica soyler cunku verilen guvence yanlisti', async () => {
+  it('states a zone shift separately because the assurance given was wrong', async () => {
     renderTab(
       evidence({
         vram_calibration: {
@@ -163,7 +163,7 @@ describe('RunEvidenceTab', () => {
     expect(screen.queryByText('Tahmin OLCULENDEN DUSUKTU.')).not.toBeInTheDocument()
   })
 
-  it('host RAM tahmini ile isin olculen tepesi yan yana durur', async () => {
+  it("the host RAM estimate and the job's measured peak sit side by side", async () => {
     renderTab(
       evidence({
         vram_calibration: {
@@ -188,7 +188,7 @@ describe('RunEvidenceTab', () => {
     )
   })
 
-  it('host RAM olcumu de tahmini de yoksa satir gosterilmez', async () => {
+  it('the row is hidden when there is neither a host RAM measurement nor an estimate', async () => {
     renderTab(evidence())
     await waitFor(() => expect(screen.getByText('4bit-nf4')).toBeInTheDocument())
     expect(screen.queryByTestId('host-ram-calibration')).not.toBeInTheDocument()

@@ -182,7 +182,7 @@ def test_unified_memory_sessions_hold_only_what_they_need() -> None:
     config = SessionConfig(max_model_len=4096, max_num_seqs=8)
     kv_mb, reserved = engines.unified_memory_plan(estimate, 0.4, config, explicit=False)
     assert kv_mb == 48 / 4096 * 8 * 4096 * engines.UNIFIED_KV_HEADROOM  # 768 MB
-    assert reserved == 0.05, "yalnizca gereken pay tutulur"
+    assert reserved == 0.05, "only the needed share is reserved"
     # A hand-set share is kept; KV fills that share.
     full, kept = engines.unified_memory_plan(estimate, 0.4, config, explicit=True)
     assert kept == 0.4 and full == engines.kv_cache_budget_mb(estimate, 0.4)
@@ -247,9 +247,9 @@ def test_the_container_hands_vllm_a_fixed_kv_cache_on_unified_memory(
     argv = ["python", "-m", "vllm", "--gpu-memory-utilization", "0.4", "--max-model-len", "4096"]
     spec = {"kv_cache_bytes": 40 * 2**30}
     monkeypatch.delenv("MTP_UNIFIED_MEMORY", raising=False)
-    assert serve.unified_kv_args(spec, argv) == argv, "ayrik GPU'da vLLM olcer"
+    assert serve.unified_kv_args(spec, argv) == argv, "on a discrete GPU vLLM measures"
     monkeypatch.setenv("MTP_UNIFIED_MEMORY", "1")
-    assert serve.unified_kv_args({}, argv) == argv, "KV bilinmiyorsa dokunulmaz"
+    assert serve.unified_kv_args({}, argv) == argv, "left untouched when the KV is unknown"
     import common.memory_guard as guard
 
     monkeypatch.setattr(guard, "read_meminfo", lambda: {"MemTotal": 124_542, "MemFree": 27_850})
@@ -342,9 +342,9 @@ def test_the_container_builds_the_trtllm_command_and_refuses_unknown_flags(
     options_path = Path(argv[argv.index("--extra_llm_api_options") + 1])
     assert json.loads(options_path.read_text()) == {"kv_cache_config": {"max_tokens": 1000}}
 
-    with pytest.raises(RuntimeError, match="bayragi"):
+    with pytest.raises(RuntimeError, match="flag not allowed"):
         serve.trtllm_argv({**spec, "trtllm_args": ["--tp_size", "2"]}, "m", None)
-    with pytest.raises(RuntimeError, match="ayari"):
+    with pytest.raises(RuntimeError, match="setting not allowed"):
         serve.trtllm_argv({**spec, "trtllm_options": {"lora_config": {}}}, "m", None)
     with pytest.raises(RuntimeError, match="LoRA"):
         serve.trtllm_argv(spec, "m", tmp_path)
@@ -755,7 +755,7 @@ async def test_a_unified_memory_vllm_session_records_its_kv_bytes(
     assert body["engine"] == "vllm"
     decision = body["source_json"]["engine_decision"]
     if "kv_cache_bytes" not in decision:
-        pytest.skip("katalogda bu modelin yapisi yok; tahmin kurulamadi")
+        pytest.skip("the catalog has no architecture for this model; no estimate possible")
     assert decision["kv_cache_bytes"] > 0
     # On unified memory a session holds its need, not the preset's share (0.4).
     assert body["memory_fraction"] < 0.4

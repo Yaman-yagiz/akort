@@ -80,13 +80,13 @@ def test_grouped_query_attention_is_preserved() -> None:
         (BERT, None),
     ],
     ids=[
-        "acik",
-        "acik-false",
-        "metin-config",
-        "gemma-varsayilan",
-        "gemma-cok-kipli",
-        "llama-varsayilan",
-        "bilinmiyor",
+        "explicit",
+        "explicit-false",
+        "text-config",
+        "gemma-default",
+        "gemma-multimodal",
+        "llama-default",
+        "unknown",
     ],
 )
 def test_the_embedding_tie_is_read_from_the_config(
@@ -134,7 +134,7 @@ def test_quantization_follows_the_template_not_the_modality() -> None:
 
     assert "4bit-nf4" in llm["supported_quantizations"]
     assert encoder["supported_quantizations"] == ["none"]
-    assert "4bit-nf4" in asr["supported_quantizations"], "ASR sablonu quantization alir"
+    assert "4bit-nf4" in asr["supported_quantizations"], "the ASR template accepts quantization"
 
 
 def test_task_types_match_what_the_templates_accept() -> None:
@@ -229,7 +229,7 @@ def test_the_curated_list_cannot_grant_support_the_library_lacks() -> None:
         if model_type in CONFIG_MAPPING_NAMES:
             continue
         assert _code(model_type, {"model_type": model_type}) != "ok", (
-            f"{model_type} kutuphanede yok ama destekleniyor gorunuyor"
+            f"{model_type} is not in the library but shows as supported"
         )
 
 
@@ -265,7 +265,7 @@ def test_gated_repo_without_token_asks_for_one() -> None:
     error = _gated_error("meta-llama/Llama-3.2-1B-Instruct", None)
     assert error.code == "gated_repo"
     assert error.detail["reason"] == "token_missing"
-    assert "Kimlik bilgileri" in error.message
+    assert "Credentials" in error.message
 
 
 def test_gated_repo_with_token_asks_for_access() -> None:
@@ -297,7 +297,7 @@ def test_both_hub_calls_handle_gated_repos() -> None:
 
     source = inspect.getsource(hf_import.fetch_model_metadata)
     assert source.count("except GatedRepoError") == 2, (
-        "GatedRepoError hem `model_info` hem `hf_hub_download` cagrisinda yakalanmali"
+        "GatedRepoError must be caught in both the `model_info` and `hf_hub_download` calls"
     )
 
 
@@ -348,7 +348,7 @@ def test_a_lasting_network_error_is_reported_as_hub_unreachable_not_missing_conf
     from huggingface_hub.utils import LocalEntryNotFoundError
 
     def offline() -> None:
-        raise LocalEntryNotFoundError("baglanti yok")
+        raise LocalEntryNotFoundError("no connection")
 
     original = hf_import.HUB_RETRY_DELAY_SECONDS
     hf_import.HUB_RETRY_DELAY_SECONDS = 0
@@ -371,7 +371,7 @@ def test_a_gated_or_missing_repo_is_not_retried() -> None:
 
     def gated() -> None:
         calls.append(1)
-        raise GatedRepoError("kapali", response=response)
+        raise GatedRepoError("gated", response=response)
 
     with pytest.raises(GatedRepoError):
         hf_import._hub_call("meta-llama/Llama-3.2-1B-Instruct", gated)

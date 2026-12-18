@@ -56,11 +56,11 @@ function mount() {
   return api
 }
 
-describe('Yargic referansi etiketleme', () => {
+describe('Judge reference labeling', () => {
   beforeEach(() => signInAsResearcher())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('soru, referans ve cevap gorunur; olcekten secilen puan gonderilir', async () => {
+  it('the question, reference and answer are visible; the score chosen from the scale is sent', async () => {
     // There was no scoring UI for this type: a human reference could not be produced.
     const { calls } = mount()
     expect(await screen.findByText('Sifre nasil sifirlanir?')).toBeInTheDocument()
@@ -83,7 +83,7 @@ describe('Yargic referansi etiketleme', () => {
     )
   })
 
-  it('uyum hesaplanir ve kaynak degerlendirmeye gidilir', async () => {
+  it('agreement is computed and it goes to the source evaluation', async () => {
     mount()
     await userEvent.click(
       await screen.findByRole('button', { name: t('labeling.judgeAgreementCompute') }),

@@ -68,7 +68,7 @@ def _env_assignments(module_path: str) -> dict[str, str]:
                 for key, value in zip(node.value.keys, node.value.values, strict=False)
                 if isinstance(key, ast.Constant)
             }
-    raise AssertionError(f"{module_path}: ortam sozlugu bulunamadi")
+    raise AssertionError(f"{module_path}: environment dict not found")
 
 
 def test_both_providers_honour_the_flag() -> None:
@@ -84,9 +84,9 @@ def test_both_providers_honour_the_flag() -> None:
     for module in (docker_provider, process_provider):
         env = _env_assignments(inspect.getfile(module))
         for key in ("PLATFORM_API_URL", "PLATFORM_JOB_TOKEN"):
-            assert key in env, f"{module.__name__}: {key} yok"
+            assert key in env, f"{module.__name__}: {key} missing"
             assert "spec.reports_events" in env[key], (
-                f"{module.__name__}: {key} bayragi okumuyor - olay bildirmeyen kosu yine 404 uretir"
+                f"{module.__name__}: does not read the {key} flag - a run without events produces 404 again"
             )
 
 
@@ -130,7 +130,7 @@ def test_the_container_output_is_kept_on_success_too() -> None:
 
     for model in ("RagIndex", "RagEvaluation"):
         module = __import__("app.models.rag", fromlist=[model])
-        assert hasattr(getattr(module, model), "container_log"), f"{model}.container_log yok"
+        assert hasattr(getattr(module, model), "container_log"), f"{model}.container_log missing"
 
 
 def test_the_tail_is_bounded() -> None:
@@ -148,6 +148,6 @@ def test_a_failed_container_carries_its_output_with_the_error() -> None:
     """When the error message was cut to 4000 characters, the output went first."""
     from app.workers.rag_runner import ContainerFailure
 
-    error = ContainerFailure("konteyner dustu", container_log="Traceback ...")
+    error = ContainerFailure("container crashed", container_log="Traceback ...")
     assert error.container_log == "Traceback ..."
     assert isinstance(error, RuntimeError)

@@ -166,7 +166,7 @@ function routes(session: InferenceSession, extra: Record<string, unknown> = {}) 
     [`/v1/inference/sessions/${SESSION_ID}/logs`]: {
       session_id: SESSION_ID,
       status: session.status,
-      log_tail: '[serve] Dinleniyor: 127.0.0.1:41234',
+      log_tail: '[serve] Listening: 127.0.0.1:41234',
     },
     '/v1/inference/benchmarks': [BENCHMARK],
     '/v1/inference/sessions': page([session]),
@@ -185,7 +185,7 @@ function mount() {
   )
 }
 
-describe('Cikarim oturumu sayfasi', () => {
+describe('Inference session page', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -194,7 +194,7 @@ describe('Cikarim oturumu sayfasi', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('sohbet akisla gelir; olcumler yanitin altina yazilir', async () => {
+  it('chat arrives as a stream; measurements are written under the answer', async () => {
     const { calls } = routes(makeSession(), {
       [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
         sse([
@@ -221,7 +221,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('uretim ayarlari aciklanir; sicaklik ve top-p istege gider', async () => {
+  it('generation settings are explained; temperature and top-p go into the request', async () => {
     const { calls } = routes(makeSession(), {
       [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
         sse(['{"choices":[{"delta":{"content":"Tamam"},"finish_reason":"stop"}]}', '[DONE]']),
@@ -254,7 +254,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('sistem istemi her mesajda o anki haliyle gider; degistirilince sonraki istek yenisini tasir', async () => {
+  it('the system prompt goes with each message as it is at that moment; after a change the next request carries the new one', async () => {
     // User report: changed it to "English", then "Italian"; the answer did not change.
     let answer = 0
     const { calls } = routes(makeSession(), {
@@ -296,7 +296,7 @@ describe('Cikarim oturumu sayfasi', () => {
     ])
   })
 
-  it('istem konusmanin ortasinda degisince gecmisin etkisini hatirlatir', async () => {
+  it('when the prompt changes mid-conversation it reminds about the effect of the history', async () => {
     routes(makeSession(), {
       [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
         sse(['{"choices":[{"delta":{"content":"Tamam"},"finish_reason":"stop"}]}', '[DONE]']),
@@ -319,7 +319,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(note()).toBeNull()
   })
 
-  it('belgelerle sohbet: indeks secilince arama yapilir, istem sunucudan gelir, kaynaklar cevabin altinda', async () => {
+  it('chat with documents: choosing an index runs a search, the prompt comes from the server, sources under the answer', async () => {
     const corpus: RagCorpus = {
       id: 'corpus-1',
       project_id: PROJECT_ID,
@@ -425,7 +425,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('belgelerle sohbet: gomme oturumu yoksa neden soylenir ve tek tikla hazirlanir', async () => {
+  it('chat with documents: without an embedding session the reason is stated and it is prepared in one click', async () => {
     const key = chatKey('u1', SESSION_ID)
     useInferenceChatStore.setState({
       chats: {
@@ -486,7 +486,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('gomme oturumu sohbet yerine benzerlik sinamasi gosterir; olcum sekmeleri yok', async () => {
+  it('an embedding session shows a similarity check instead of chat; no measurement tabs', async () => {
     const pooled = makeSession({
       engine: 'pooling',
       served_model_name: 'bge-m3',
@@ -533,7 +533,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('yeniden siralama oturumu belgeleri puanlar, en ilgili ustte', async () => {
+  it('a reranking session scores documents, the most relevant on top', async () => {
     const pooled = makeSession({
       engine: 'pooling',
       served_model_name: 'bge-reranker-v2-m3',
@@ -564,7 +564,7 @@ describe('Cikarim oturumu sayfasi', () => {
     ])
   })
 
-  it('birlestirilmis disa aktarimdan acilan oturum agirligini soyler', async () => {
+  it('a session opened from a merged export states its weights', async () => {
     routes(
       makeSession({
         base_model_id: null,
@@ -586,7 +586,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('motor kararinin nedeni olcumle birlikte yazilir', async () => {
+  it('the reason for the engine decision is written together with the measurement', async () => {
     routes(
       makeSession({
         engine: 'tensorrt-llm',
@@ -618,7 +618,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('API erisimi tam base_url ve modeli verir; anahtar sayfaya yazilmaz', async () => {
+  it('API access gives the full base_url and the model; the key is not written on the page', async () => {
     routes(makeSession())
     mount()
     await userEvent.click(
@@ -632,7 +632,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(document.body.textContent).not.toMatch(/Bearer ey|mtp_[a-z0-9]{8}/i)
   })
 
-  it('kapasite olcumunun seviyeleri tablo ve grafikte; hatalar ayri', async () => {
+  it('capacity measurement levels in a table and a chart; errors separate', async () => {
     routes(makeSession())
     mount()
     await userEvent.click(
@@ -646,7 +646,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('basarisiz oturum: ozet arayuz dilinde, silinebilir, durdurulamaz', async () => {
+  it('failed session: summary in the UI language, can be deleted, cannot be stopped', async () => {
     routes(
       makeSession({
         status: 'failed',
@@ -667,7 +667,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(screen.queryByRole('button', { name: t('inference.detail.stop') })).toBeNull()
   })
 
-  it('izleyici durduramaz ve degerlendiremez', async () => {
+  it('a viewer cannot stop or evaluate', async () => {
     useAuthStore.setState({
       user: {
         id: 'v1',
@@ -686,7 +686,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(screen.queryByRole('button', { name: t('inference.detail.evaluate') })).toBeNull()
   })
 
-  it('durdurma istegi gonderilir', async () => {
+  it('the stop request is sent', async () => {
     const { calls } = routes(makeSession(), {
       [`POST /v1/inference/sessions/${SESSION_ID}/stop`]: makeSession({ status: 'stopping' }),
     })
@@ -711,7 +711,7 @@ describe('Cikarim oturumu sayfasi', () => {
     await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
   }
 
-  it('sohbet sekme degisince ve oturuma geri donunce kaybolmaz', async () => {
+  it('the chat is not lost when the tab changes and when coming back to the session', async () => {
     // Found in a live test: switching tabs or coming back from the list wiped the
     // history completely (it was only inside the component).
     routes(makeSession(), {
@@ -738,7 +738,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(sessionStorage.getItem('akort.inference-chat')).toContain(chatKey('u1', SESSION_ID))
   })
 
-  it('ayni sekmede baska kullanici onceki kisinin sohbetini gormez', async () => {
+  it("in the same tab another user does not see the previous person's chat", async () => {
     useInferenceChatStore.getState().update(chatKey('u1', SESSION_ID), {
       turns: [
         { role: 'user', content: 'gizli soru' },
@@ -762,7 +762,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(screen.queryByText('gizli yanit')).toBeNull()
   })
 
-  it('reddedilen mesaj gecmisten cikar, kutuya doner; sonraki istek onu tasimaz', async () => {
+  it('a rejected message leaves the history and goes back to the box; the next request does not carry it', async () => {
     // Found in a live test: a message over the context stayed in the history, and every
     // later short message went along with it and silently got an empty response.
     let rejected = true
@@ -771,7 +771,9 @@ describe('Cikarim oturumu sayfasi', () => {
         rejected
           ? new Response(
               JSON.stringify({
-                error: { message: 'Istem (5000) + max_tokens (512) en uzun boyu (2048) asiyor.' },
+                error: {
+                  message: 'Prompt (5000) + max_tokens (512) exceeds the maximum length (2048).',
+                },
               }),
               { status: 400, headers: { 'content-type': 'application/json' } },
             )
@@ -779,7 +781,7 @@ describe('Cikarim oturumu sayfasi', () => {
     })
     mount()
     await ask('çok uzun mesaj')
-    expect(await screen.findByText(/en uzun boyu \(2048\) asiyor/)).toBeInTheDocument()
+    expect(await screen.findByText(/exceeds the maximum length \(2048\)/)).toBeInTheDocument()
     expect(screen.getByText(t('inference.playground.overflowHint'))).toBeInTheDocument()
     const box = screen.getByRole('textbox', { name: t('inference.playground.message') })
     expect(box).toHaveValue('çok uzun mesaj')
@@ -792,7 +794,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(chats.at(-1)?.body).toMatchObject({ messages: [{ role: 'user', content: 'Merhaba' }] })
   })
 
-  it('baglam dolmak uzereyken uyarir', async () => {
+  it('warns when the context is about to fill up', async () => {
     useInferenceChatStore.getState().update(chatKey('u1', SESSION_ID), {
       turns: [
         { role: 'user', content: 'uzun konusma' },
@@ -815,7 +817,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(await screen.findByText(t('inference.playground.contextNearFull'))).toBeInTheDocument()
   })
 
-  it('silinen oturum, sayfa kapanmadan yeniden cekilmez (404 yok)', async () => {
+  it('a deleted session is not fetched again before the page closes (no 404)', async () => {
     // Found in a live browser test: the delete success notice redraws the page
     // once more before navigating away; in that render the released queries
     // fetched the details and the log again, and two 404s hit the console.
@@ -863,14 +865,14 @@ describe('Cikarim oturumu sayfasi', () => {
   })
 })
 
-describe('Cikarim listesi', () => {
+describe('Inference list', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('demo saglayicisinda nedenini soyler ve yeni oturumu kilitler', async () => {
+  it('states the reason on the demo provider and locks new sessions', async () => {
     stubApi({
       '/v1/inference/options': {
         supported: false,
@@ -923,14 +925,14 @@ function capacity(host: Record<string, unknown> | null) {
   }
 }
 
-describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
+describe('Session preparation: queue, re-prepare, capacity', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('kuyruktaki oturum sirasini ve onunde calisan egitimi soyler', async () => {
+  it("states a queued session's position and the training running ahead of it", async () => {
     // Live: a session opened after training stayed "queued" for 20 min without saying why.
     stubApi({
       '/v1/inference/options': MAC_OPTIONS,
@@ -954,7 +956,7 @@ describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('durmus oturum listeden ayni ayarlarla yeniden hazirlanir; liste acik kalir', async () => {
+  it('a stopped session is prepared again from the list with the same settings; the list stays open', async () => {
     const { calls } = stubApi({
       '/v1/inference/options': MAC_OPTIONS,
       '/v1/inference/capacity': capacity(null),
@@ -987,7 +989,7 @@ describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
     expect(screen.queryByText('oturum sayfasi')).toBeNull()
   })
 
-  it('Mac kapasite paneli olculen bos bellegi, takasi ve uyariyi gosterir', async () => {
+  it('the Mac capacity panel shows the measured free memory, swap and the warning', async () => {
     stubApi({
       '/v1/inference/options': MAC_OPTIONS,
       '/v1/inference/capacity': capacity({
@@ -1011,7 +1013,7 @@ describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
     ).toBeInTheDocument()
   })
 
-  it('olcum yoksa denetim yapilmadigini soyler', async () => {
+  it('without a measurement it says no check was made', async () => {
     stubApi({
       '/v1/inference/options': MAC_OPTIONS,
       '/v1/inference/capacity': capacity(null),
@@ -1022,7 +1024,7 @@ describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
   })
 })
 
-describe('Oturum sayfasi: yeniden hazirlama', () => {
+describe('Session page: re-prepare', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -1030,7 +1032,7 @@ describe('Oturum sayfasi: yeniden hazirlama', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('durmus oturum ayni ayarlarla yeniden hazirlanir ve yeni oturuma gidilir', async () => {
+  it('a stopped session is prepared again with the same settings and it goes to the new session', async () => {
     const { calls } = routes(
       makeSession({ status: 'stopped', stopped_at: '2026-10-01T12:00:00Z' }),
       {
@@ -1060,7 +1062,7 @@ describe('Oturum sayfasi: yeniden hazirlama', () => {
     expect(await screen.findByText('yeni kopya')).toBeInTheDocument()
   })
 
-  it('kuyruktaki oturumun sayfasi da neyi bekledigini soyler', async () => {
+  it("a queued session's page also says what it is waiting for", async () => {
     routes(
       makeSession({
         status: 'queued',
@@ -1092,7 +1094,7 @@ function probeRun(overrides: Record<string, unknown> = {}) {
         question: 'Su kaç derecede kaynar?',
         answer: 'Su 100 derecede kaynar.',
         passed: false,
-        reason: 'beklenen dil english, bulunan turkish',
+        reason: 'expected language english, found turkish',
       },
       {
         key: 'lang-en-user',
@@ -1102,7 +1104,7 @@ function probeRun(overrides: Record<string, unknown> = {}) {
         question: 'Su kaç derecede kaynar?',
         answer: 'Water boils at 100 degrees.',
         passed: true,
-        reason: 'dil: english',
+        reason: 'language: english',
       },
     ],
     summary_json: {
@@ -1121,7 +1123,7 @@ function probeRun(overrides: Record<string, unknown> = {}) {
   }
 }
 
-describe('Oturum sayfasi: talimat izleme sinamasi', () => {
+describe('Session page: instruction-following probe', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -1129,7 +1131,7 @@ describe('Oturum sayfasi: talimat izleme sinamasi', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('sinama baslatilir; sonuc kategori ve yer kirilimiyla, her cevap nedeniyle gosterilir', async () => {
+  it('the probe starts; the result is shown broken down by category and position, each answer with its reason', async () => {
     const { calls } = routes(makeSession(), {
       '/v1/inference/instruction-probes': [
         probeRun(),
@@ -1153,7 +1155,7 @@ describe('Oturum sayfasi: talimat izleme sinamasi', () => {
     expect(await screen.findByTestId('probe-summary')).toHaveTextContent(
       t('inference.probe.summary', { passed: 1, total: 2, system: '0/1', user: '1/1' }),
     )
-    expect(screen.getByText('beklenen dil english, bulunan turkish')).toBeInTheDocument()
+    expect(screen.getByText('expected language english, found turkish')).toBeInTheDocument()
     expect(screen.getAllByText(t('inference.probe.failed')).length).toBeGreaterThan(0)
     // Same set on two sessions: the comparison table shows the base and fine-tuned side by side.
     expect(screen.getByText(t('inference.probe.compareTitle'))).toBeInTheDocument()
@@ -1169,7 +1171,7 @@ describe('Oturum sayfasi: talimat izleme sinamasi', () => {
   })
 })
 
-describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
+describe('Session page: header actions, engine and access tabs', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -1181,7 +1183,7 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
   })
 
-  it('motor sekmesi ayarlari ve loglari yazar; geri dugmesi listeye doner', async () => {
+  it('the engine tab writes the settings and logs; the back button returns to the list', async () => {
     routes(makeSession())
     mount()
     await userEvent.click(
@@ -1193,13 +1195,13 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
     expect(config('enable_prefix_caching')).toHaveTextContent('true')
     expect(config('async_scheduling')).toHaveTextContent('false')
     expect(config('attention_backend')).toHaveTextContent('—')
-    expect(await screen.findByText('[serve] Dinleniyor: 127.0.0.1:41234')).toBeInTheDocument()
+    expect(await screen.findByText('[serve] Listening: 127.0.0.1:41234')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: t('inference.detail.back') }))
     expect(await screen.findByText('liste')).toBeInTheDocument()
   })
 
-  it('rapor zip olarak indirilir; indirilemezse neden bildirilir', async () => {
+  it('the report is downloaded as a zip; if it cannot be downloaded the reason is reported', async () => {
     let fail = false
     const { calls } = routes(makeSession(), {
       [`/v1/inference/sessions/${SESSION_ID}/report`]: () =>
@@ -1232,7 +1234,7 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
     click.mockRestore()
   })
 
-  it('degerlendir dugmesi oturum hedefli diyalogu acar; vazgec kapatir', async () => {
+  it('the evaluate button opens the dialog targeting the session; cancel closes it', async () => {
     routes(makeSession())
     mount()
     await userEvent.click(
@@ -1245,7 +1247,7 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('biten oturum adla onaylanarak silinir: vazgec istek gondermez, ret bildirilir', async () => {
+  it('a finished session is deleted by confirming its name: cancel sends no request, a rejection is reported', async () => {
     let refuse = true
     const { calls } = routes(makeSession({ status: 'stopped' }), {
       [`DELETE /v1/inference/sessions/${SESSION_ID}`]: () =>
@@ -1285,7 +1287,7 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
     })
   })
 
-  it('durdurma reddedilirse sunucunun nedeni bildirilir', async () => {
+  it("if stopping is rejected the server's reason is reported", async () => {
     routes(makeSession(), {
       [`POST /v1/inference/sessions/${SESSION_ID}/stop`]: apiError(
         409,
@@ -1303,7 +1305,7 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
     )
   })
 
-  it('erisim bilgileri kopyalanir; kopyalanamazsa elle secmesi soylenir', async () => {
+  it('access details are copied; if copying fails it says to select them by hand', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     routes(makeSession())
@@ -1333,7 +1335,7 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
     })
   })
 
-  it('birden fazla GPU kartinda oturumun karti ve secim bicimi yazilir', async () => {
+  it("with several GPU cards the session's card and how it was chosen are written", async () => {
     const card = (index: number, name: string) => ({
       index,
       name,
@@ -1362,7 +1364,7 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
   })
 })
 
-describe('Oturum sayfasi: sohbet ayarlari ve durdurma', () => {
+describe('Session page: chat settings and stopping', () => {
   const CORPUS: RagCorpus = {
     id: 'corpus-1',
     project_id: PROJECT_ID,
@@ -1408,7 +1410,7 @@ describe('Oturum sayfasi: sohbet ayarlari ve durdurma', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('kip, parca sayisi ve yeniden siralama aramaya; uzunluk ve sicaklik sohbete gider', async () => {
+  it('mode, chunk count and reranking go to the search; length and temperature go to the chat', async () => {
     const { calls } = routes(makeSession(), {
       '/v1/rag/corpora': page([CORPUS]),
       [`/v1/rag/corpora/${CORPUS.id}/indexes`]: [INDEX],
@@ -1463,7 +1465,7 @@ describe('Oturum sayfasi: sohbet ayarlari ve durdurma', () => {
     })
   })
 
-  it('yeniden siralama oturumu yoksa tercih edilen reranker ile hazirlanir; ret bildirilir', async () => {
+  it('without a reranking session it is prepared with the preferred reranker; a rejection is reported', async () => {
     useInferenceChatStore.setState({
       chats: {
         [chatKey('u1', SESSION_ID)]: {
@@ -1526,7 +1528,7 @@ describe('Oturum sayfasi: sohbet ayarlari ve durdurma', () => {
     expect(calls.some((c) => c.path.endsWith('/v1/chat/completions'))).toBe(false)
   })
 
-  it('akis durdurulunca yarim cevap "durduruldu" olarak gecmiste kalir', async () => {
+  it('when the stream is stopped the partial answer stays in the history as "stopped"', async () => {
     routes(makeSession())
     const inner = globalThis.fetch
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {

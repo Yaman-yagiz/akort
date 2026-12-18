@@ -37,14 +37,14 @@ function setViewport(narrow: boolean) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('DataTable', () => {
-  it('genis ekranda tablo olarak cizilir', () => {
+  it('is drawn as a table on a wide screen', () => {
     setViewport(false)
     render(<DataTable columns={COLUMNS} rows={ROWS} rowKey={(row) => row.id} />)
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(screen.getAllByRole('row')).toHaveLength(3) // header + 2 rows
   })
 
-  it('dar ekranda kart listesine doner', () => {
+  it('turns into a card list on a narrow screen', () => {
     setViewport(true)
     render(<DataTable columns={COLUMNS} rows={ROWS} rowKey={(row) => row.id} />)
     // A horizontally scrolling table is unreadable on a phone; the table is not drawn at all.
@@ -53,7 +53,7 @@ describe('DataTable', () => {
     expect(screen.getByText('alfa')).toBeInTheDocument()
   })
 
-  it('her gorunum yalnizca BIR kez cizilir', () => {
+  it('each view is drawn only ONCE', () => {
     setViewport(false)
     render(<DataTable columns={COLUMNS} rows={ROWS} rowKey={(row) => row.id} />)
     // Rendering both views and hiding one with CSS would make the same text
@@ -61,13 +61,13 @@ describe('DataTable', () => {
     expect(screen.getAllByText('alfa')).toHaveLength(1)
   })
 
-  it('hideOnMobile kolonu dar ekranda gizlenir', () => {
+  it('a hideOnMobile column is hidden on a narrow screen', () => {
     setViewport(true)
     render(<DataTable columns={COLUMNS} rows={ROWS} rowKey={(row) => row.id} />)
     expect(screen.queryByText('gizli')).toBeNull()
   })
 
-  it('satira tiklama her iki gorunumde de calisir', async () => {
+  it('a row click works in both views', async () => {
     const onRowClick = vi.fn()
     setViewport(true)
     const { unmount } = render(
@@ -85,7 +85,7 @@ describe('DataTable', () => {
     expect(onRowClick).toHaveBeenCalledTimes(2)
   })
 
-  it('bos listede empty gosterilir', () => {
+  it('empty is shown for an empty list', () => {
     setViewport(false)
     render(
       <DataTable columns={COLUMNS} rows={[]} rowKey={(row) => row.id} empty={<p>Kayit yok</p>} />,
@@ -95,25 +95,25 @@ describe('DataTable', () => {
 })
 
 describe('Pagination', () => {
-  it('tek sayfaya sigan listede gosterilmez', () => {
+  it('not shown for a list that fits on one page', () => {
     const { container } = render(<Pagination total={5} limit={25} offset={0} onChange={() => {}} />)
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('gorunen araligi ve toplam sayfayi yazar', () => {
+  it('writes the visible range and the total pages', () => {
     render(<Pagination total={120} limit={25} offset={25} onChange={() => {}} />)
     expect(screen.getByText('26–50')).toBeInTheDocument()
     expect(screen.getByText(/2 \/ 5/)).toBeInTheDocument()
   })
 
-  it('ilk sayfada geri dugmeleri kapalidir', () => {
+  it('the back buttons are disabled on the first page', () => {
     render(<Pagination total={120} limit={25} offset={0} onChange={() => {}} />)
     const nav = screen.getByRole('navigation')
     expect(within(nav).getByRole('button', { name: 'First page' })).toBeDisabled()
     expect(within(nav).getByRole('button', { name: 'Previous' })).toBeDisabled()
   })
 
-  it('son sayfaya atlar', async () => {
+  it('jumps to the last page', async () => {
     const onChange = vi.fn()
     render(<Pagination total={120} limit={25} offset={0} onChange={onChange} />)
     const nav = screen.getByRole('navigation')
@@ -121,7 +121,7 @@ describe('Pagination', () => {
     expect(onChange).toHaveBeenCalledWith(100) // (5-1) * 25
   })
 
-  it('dort dugmenin adi ne yaptigini soyler: ilk, onceki, sonraki, son sayfa', async () => {
+  it("the four buttons' names say what they do: first, previous, next, last page", async () => {
     // The first/last page buttons used to be named "Previous"/"Next".
     const onChange = vi.fn()
     render(<Pagination total={120} limit={25} offset={50} onChange={onChange} />)
@@ -137,7 +137,7 @@ describe('Pagination', () => {
     }
   })
 
-  it('sayfa boyutu degisince konum sifirlanir', async () => {
+  it('the position resets when the page size changes', async () => {
     const onChange = vi.fn()
     const onLimitChange = vi.fn()
     render(
@@ -156,13 +156,13 @@ describe('Pagination', () => {
   })
 })
 
-describe('yogunluk tercihi', () => {
+describe('density preference', () => {
   const columns = [{ key: 'name', header: 'Ad', cell: (row: { id: string }) => row.id }]
   const rows = [{ id: 'satir-1' }]
 
   afterEach(() => useUiStore.setState({ density: 'comfortable' }))
 
-  it('varsayilan rahat, tercih siki olunca satirlar sikisir', () => {
+  it('comfortable by default; rows tighten when the preference is compact', () => {
     const { rerender } = render(
       <DataTable columns={columns} rows={rows} rowKey={(row) => row.id} />,
     )
@@ -172,7 +172,7 @@ describe('yogunluk tercihi', () => {
     expect(screen.getByText('satir-1').closest('td')).toHaveClass('py-1.5')
   })
 
-  it('tablonun acik yogunlugu tercihi ezer: her baglama ayni yogunluk uygulanmaz', () => {
+  it("the table's explicit density overrides the preference: not every context gets the same density", () => {
     useUiStore.setState({ density: 'compact' })
     render(<DataTable columns={columns} rows={rows} rowKey={(row) => row.id} dense={false} />)
     expect(screen.getByText('satir-1').closest('td')).toHaveClass('py-2.5')

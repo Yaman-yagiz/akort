@@ -20,7 +20,7 @@ function row(patch: Partial<SweepRow>): SweepRow {
 }
 
 describe('sweepableFields', () => {
-  it('yalnizca sayisal, secenekli ve mantiksal alanlari listeler', () => {
+  it('lists only numeric, choice and boolean fields', () => {
     const fields = sweepableFields(SCHEMA, ['dataset_format'])
     expect(fields.map((field) => field.key)).toEqual([
       'learning_rate',
@@ -30,7 +30,7 @@ describe('sweepableFields', () => {
     ])
   })
 
-  it('sik taranan alanlari one alir, kalanlarda sema sirasini korur', () => {
+  it('puts commonly swept fields first, keeps the schema order for the rest', () => {
     const fields = sweepableFields({
       properties: {
         seed: { type: 'integer', default: 42 },
@@ -49,7 +49,7 @@ describe('sweepableFields', () => {
 })
 
 describe('initialRows', () => {
-  it('ogrenme oranini varsayilanin yarisi, kendisi ve iki katiyla onerir', () => {
+  it('suggests the learning rate at half the default, the default and double', () => {
     const [first] = initialRows(sweepableFields(SCHEMA))
     expect(first!.field).toBe('learning_rate')
     expect(first!.list).toBe('0.0001, 0.0002, 0.0004')
@@ -59,7 +59,7 @@ describe('initialRows', () => {
 describe('buildSearchSpace', () => {
   const fields = sweepableFields(SCHEMA)
 
-  it('liste, aralik ve secenekleri sunucunun bicimine cevirir', () => {
+  it("converts lists, ranges and choices into the server's format", () => {
     const built = buildSearchSpace(
       [
         row({ field: 'learning_rate', list: '1e-4; 2e-4 4e-4' }),
@@ -78,7 +78,7 @@ describe('buildSearchSpace', () => {
     })
   })
 
-  it('logaritmik araligi isaretler', () => {
+  it('marks a logarithmic range', () => {
     const built = buildSearchSpace(
       [row({ field: 'learning_rate', mode: 'range', min: '1e-5', max: '1e-3', log: true })],
       fields,
@@ -86,7 +86,7 @@ describe('buildSearchSpace', () => {
     expect(built.space.learning_rate).toEqual({ min: 1e-5, max: 1e-3, count: 3, scale: 'log' })
   })
 
-  it('hatali satirlari nedeniyle birlikte dondurur', () => {
+  it('returns invalid rows together with the reason', () => {
     const rows = [
       row({ id: 'a', field: 'learning_rate', list: 'hizli' }),
       row({ id: 'b', field: 'lora_r', list: '8, 8.5' }),
@@ -107,7 +107,7 @@ describe('buildSearchSpace', () => {
     expect(built.space).toEqual({ learning_rate: [1e-4] })
   })
 
-  it('ayni alani iki kez taramaz, ayni degeri iki kez denemez', () => {
+  it('does not sweep the same field twice or try the same value twice', () => {
     const built = buildSearchSpace(
       [
         row({ id: 'a', field: 'learning_rate', list: '1e-4' }),
@@ -119,7 +119,7 @@ describe('buildSearchSpace', () => {
     expect(built.errors).toEqual({ b: 'duplicate_field', c: 'duplicate_value' })
   })
 
-  it('logaritmik aralikta sifir ve alt sinir kabul edilmez', () => {
+  it('zero and a non-positive lower bound are not accepted in a logarithmic range', () => {
     const built = buildSearchSpace(
       [row({ id: 'a', field: 'learning_rate', mode: 'range', min: '0', max: '1', log: true })],
       fields,

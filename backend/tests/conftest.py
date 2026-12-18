@@ -51,7 +51,7 @@ DOCKER_REQUIRED = os.environ.get("AKORT_TEST_REQUIRE_DOCKER") == "1"
 
 requires_docker = pytest.mark.skipif(
     not DOCKER_REQUIRED and not _has_docker(),
-    reason="Docker yok; integration testleri atlaniyor.",
+    reason="No Docker; skipping integration tests.",
 )
 
 # `quay.io/minio/minio` cannot be pulled anonymously since 2025-10 (BUG-DEPLOY-1).
@@ -67,7 +67,7 @@ def compose_minio_image() -> str:
 
     compose = Path(__file__).resolve().parents[2] / "infra" / "docker-compose.yml"
     match = re.search(r"\$\{MINIO_IMAGE:-([^}]+)\}", compose.read_text(encoding="utf-8"))
-    assert match, "infra/docker-compose.yml'de MINIO_IMAGE varsayilani bulunamadi"
+    assert match, "MINIO_IMAGE default not found in infra/docker-compose.yml"
     return match.group(1)
 
 
@@ -116,8 +116,8 @@ def services() -> Iterator[dict[str, str]]:
 
     if not _has_docker():
         if DOCKER_REQUIRED:
-            pytest.fail("AKORT_TEST_REQUIRE_DOCKER=1 ama Docker'a ulasilamiyor.", pytrace=False)
-        pytest.skip("Docker yok ve AKORT_TEST_* degiskenleri tanimli degil.")
+            pytest.fail("AKORT_TEST_REQUIRE_DOCKER=1 but Docker is unreachable.", pytrace=False)
+        pytest.skip("No Docker and the AKORT_TEST_* variables are not set.")
 
     from testcontainers.minio import MinioContainer
     from testcontainers.postgres import PostgresContainer
@@ -376,7 +376,7 @@ def live_server(buckets: None) -> Iterator[str]:
         if server.started:
             break
         time.sleep(0.1)
-    assert server.started, "Test sunucusu baslamadi"
+    assert server.started, "Test server did not start"
 
     previous = settings.platform_api_url
     settings.platform_api_url = f"http://127.0.0.1:{port}"

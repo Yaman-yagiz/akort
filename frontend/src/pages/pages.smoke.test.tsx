@@ -173,7 +173,7 @@ function emptyResponse(url: string): unknown {
   return { items: [], total: 0, limit: 50, offset: 0 }
 }
 
-describe('Sayfa duman testleri', () => {
+describe('Page smoke tests', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   /**
@@ -184,24 +184,24 @@ describe('Sayfa duman testleri', () => {
    * This check ties the list to the file system; there is no third option
    * (silently staying out of scope).
    */
-  it('listede eksik sayfa yok', () => {
+  it('no page is missing from the list', () => {
     const onDisk = Object.keys(MODULES)
       .map((path) => path.replace('./', '').replace('.tsx', ''))
       .filter((name) => name.endsWith('Page'))
       .sort()
     const missing = onDisk.filter((name) => !PAGES.includes(name as (typeof PAGES)[number]))
-    expect(missing, `duman testine eklenmemis sayfa: ${missing.join(', ')}`).toEqual([])
+    expect(missing, `page not added to the smoke test: ${missing.join(', ')}`).toEqual([])
   })
 
-  it('listede artik var olmayan sayfa yok', () => {
+  it('no page in the list that no longer exists', () => {
     const onDisk = new Set(
       Object.keys(MODULES).map((path) => path.replace('./', '').replace('.tsx', '')),
     )
     const stale = PAGES.filter((name) => !onDisk.has(name))
-    expect(stale, `silinmis sayfa listede duruyor: ${stale.join(', ')}`).toEqual([])
+    expect(stale, `deleted page still in the list: ${stale.join(', ')}`).toEqual([])
   })
 
-  it.each(PAGES)('%s carpmadan render edilir', async (name) => {
+  it.each(PAGES)('%s renders without crashing', async (name) => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -213,7 +213,7 @@ describe('Sayfa duman testleri', () => {
       }),
     )
     const loader = MODULES[`./${name}.tsx`]
-    expect(loader, `${name}.tsx bulunamadi`).toBeDefined()
+    expect(loader, `${name}.tsx not found`).toBeDefined()
     const module = (await loader!()) as { default: React.ComponentType }
     const Page = module.default
     expect(Page).toBeTypeOf('function')
@@ -229,7 +229,7 @@ describe('Sayfa duman testleri', () => {
    * It waits until the requests resolve: empty-state texts are drawn only
    * after the response arrives.
    */
-  it.each(PAGES)('%s ham ceviri anahtari gostermez', async (name) => {
+  it.each(PAGES)('%s shows no raw translation key', async (name) => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
       return new Response(JSON.stringify(emptyResponse(url)), {
@@ -246,6 +246,6 @@ describe('Sayfa duman testleri', () => {
     for (let index = 0; index < 5; index += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0))
     }
-    expect(findRawKeys(document.body), `${name}: ham anahtar`).toEqual([])
+    expect(findRawKeys(document.body), `${name}: raw key`).toEqual([])
   })
 })

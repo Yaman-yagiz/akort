@@ -50,12 +50,12 @@ _TRAINER = textwrap.dedent(
     (out / "ready").write_text("1")
     while not stop["flag"]:
         time.sleep(0.05)
-    time.sleep(0.3)  # "mevcut adimi bitir"
+    time.sleep(0.3)  # "finish the current step"
     if worker.poll() is not None:
         print("DataLoader worker is killed by signal", flush=True)
         sys.exit(1)
     if mode == "crash":
-        print("checkpoint yazilirken hata", flush=True)
+        print("error while writing the checkpoint", flush=True)
         sys.exit(1)
     (out / "checkpoint").write_text("step")
     worker.terminate()
@@ -99,7 +99,7 @@ async def _start(
         if (tmp_path / "ready").exists():
             break
         await asyncio.sleep(0.05)
-    assert (tmp_path / "ready").exists(), "test sureci hazir olmadi"
+    assert (tmp_path / "ready").exists(), "the test process did not become ready"
     return container_id, run
 
 
@@ -133,9 +133,9 @@ async def test_cancel_signals_only_the_main_process_so_the_checkpoint_is_written
     outcome = await provider.wait(container_id)
 
     assert outcome.exit_code == EXIT_CANCELLED, outcome
-    assert (tmp_path / "checkpoint").exists(), "iptal checkpoint'i yazilmadi"
+    assert (tmp_path / "checkpoint").exists(), "the cancel checkpoint was not written"
     assert outcome.error_code == "cancelled"
-    assert "temiz cikis" not in (outcome.error_message or "")
+    assert "did not exit cleanly" not in (outcome.error_message or "")
     worker_pid = int((tmp_path / "worker.pid").read_text())
     await _finish(provider, container_id, run)
     assert not _alive(worker_pid)
@@ -148,10 +148,10 @@ async def test_crash_during_cancel_is_not_reported_as_a_clean_cancel(tmp_path: P
     await provider.cancel(container_id, grace_seconds=20)
     outcome = await provider.wait(container_id)
 
-    assert outcome.exit_code == 1, "cokme 'iptal edildi'ye cevrilmemeli"
+    assert outcome.exit_code == 1, "a crash must not be turned into 'cancelled'"
     assert outcome.error_code == "runtime"
     assert outcome.detail.get("during_cancel") is True
-    assert "coktu" in (outcome.error_message or "")
+    assert "crashed" in (outcome.error_message or "")
     await _finish(provider, container_id, run)
 
 
@@ -167,9 +167,9 @@ async def test_grace_expiry_kills_the_whole_group_and_says_so(tmp_path: Path) ->
     assert outcome.exit_code == EXIT_CANCELLED
     assert outcome.detail.get("forced_kill") is True
     assert outcome.detail.get("signal") == signal.SIGKILL
-    assert "temiz cikis yapmadi" in (outcome.error_message or "")
+    assert "did not exit cleanly" in (outcome.error_message or "")
     await asyncio.sleep(0.2)
-    assert not _alive(worker_pid), "sure dolunca gruptaki isci de oldurulmeli"
+    assert not _alive(worker_pid), "when time runs out the worker in the group must be killed too"
     await _finish(provider, container_id, run)
 
 
@@ -183,5 +183,5 @@ async def test_signal_death_without_cancel_is_a_failure_with_the_signal_named(
     outcome = await provider.wait(container_id)
 
     assert outcome.exit_code == -signal.SIGKILL
-    assert "sinyal 9" in (outcome.error_message or "")
+    assert "signal 9" in (outcome.error_message or "")
     await _finish(provider, container_id, run)

@@ -33,7 +33,7 @@ def untested(coverage: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         for key, fn in (data.get("fnMap") or {}).items():
             if (data.get("f") or {}).get(key, 0) == 0:
                 missed.append(
-                    {"name": fn.get("name") or "(anonim)", "line": fn["loc"]["start"]["line"]}
+                    {"name": fn.get("name") or "(anonymous)", "line": fn["loc"]["start"]["line"]}
                 )
         if missed:
             found[relative] = sorted(missed, key=lambda item: item["line"])
@@ -47,7 +47,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     found = untested(json.loads(args.coverage.read_text(encoding="utf-8")))
     total = sum(len(items) for items in found.values())
-    print(f"Hic calismamis fonksiyon: {total} ({len(found)} dosya)")
+    print(f"Functions never run: {total} ({len(found)} files)")
     for path in sorted(found, key=lambda p: -len(found[p])):
         items = found[path]
         names = ", ".join(f"{item['name']}:{item['line']}" for item in items[:12])

@@ -67,7 +67,7 @@ def whisper_target_modules(config: dict[str, Any]) -> Any:
         return "all-linear"
     modules = list(config.get("target_modules") or [])
     if not modules:
-        raise ValueError("target_modules_preset='custom' icin target_modules bos olamaz.")
+        raise ValueError("target_modules cannot be empty for target_modules_preset='custom'.")
     return modules
 
 
@@ -290,12 +290,13 @@ def main() -> int:
             AsrDataset(splits["validation"], **dataset_kwargs) if splits.get("validation") else None
         )
         if len(train_dataset) == 0:
-            reporter.error("data_error", {"message": "Egitim bolumu bos."})
+            reporter.error("data_error", {"message": "The training split is empty."})
             return EXIT_ERROR
 
         total_audio_seconds = sum(float(row.get("duration", 0) or 0) for row in splits["train"])
         reporter.log(
-            f"Egitim: {len(train_dataset)} kayit, {total_audio_seconds / 3600:.2f} saat ses."
+            f"Training: {len(train_dataset)} records, "
+            f"{total_audio_seconds / 3600:.2f} hours of audio."
         )
 
         checkpoints_dir = OUTPUT_DIR / "checkpoints"

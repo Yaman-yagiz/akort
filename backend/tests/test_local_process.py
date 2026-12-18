@@ -50,9 +50,9 @@ def test_every_template_maps_to_a_real_script() -> None:
     root = _training_root()
     for spec in all_templates():
         directory = _TEMPLATE_DIRECTORIES.get(spec.key)
-        assert directory is not None, f"{spec.key} icin dizin eslemesi yok"
+        assert directory is not None, f"no directory mapping for {spec.key}"
         script = Path(spec.entrypoint.split()[-1]).name
-        assert (root / directory / script).is_file(), f"{spec.key}: {directory}/{script} yok"
+        assert (root / directory / script).is_file(), f"{spec.key}: {directory}/{script} missing"
 
 
 def test_registry_entrypoints_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -208,9 +208,9 @@ async def test_unified_memory_reports_the_training_footprint_not_the_whole_machi
 
     sample = await provider.sample_gpu()
     assert sample is not None
-    assert sample.vram_used_mb == 3120, "sistem geneli degil, kosunun ayak izi"
+    assert sample.vram_used_mb == 3120, "not system-wide, the run's own footprint"
     assert sample.vram_total_mb == 36864
-    assert sample.utilization_percent is None, "olculmeyen yuzde sifir yazilmaz"
+    assert sample.utilization_percent is None, "an unmeasured percentage is not written as zero"
 
 
 async def test_unified_memory_without_a_running_process_reports_nothing(
@@ -297,7 +297,7 @@ def test_container_worker_detects_that_the_provider_needs_the_host(
     monkeypatch.setattr(guards.Path, "exists", lambda self: True)
 
     assert guards.host_provider_misconfigured()
-    assert "make worker-host" in guards.HOST_PROVIDER_HINT, "uyari ne yapilacagini soylemeli"
+    assert "make worker-host" in guards.HOST_PROVIDER_HINT, "the warning must say what to do"
 
 
 @pytest.mark.parametrize(

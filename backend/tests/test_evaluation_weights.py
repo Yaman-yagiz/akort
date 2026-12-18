@@ -47,7 +47,7 @@ def test_the_refusal_explains_what_to_do() -> None:
         assert_has_weights(_Version(None))
     message = str(error.value)
     assert "checkpoint" in message.lower()
-    assert "yeniden" in message.lower() or "geri" in message.lower()
+    assert "again" in message.lower() or "restore" in message.lower()
 
 
 def test_a_version_with_a_checkpoint_passes() -> None:
@@ -136,11 +136,11 @@ def test_the_evaluator_never_falls_back_to_the_base_model_silently() -> None:
 def test_a_missing_download_raises_instead_of_measuring_something_else() -> None:
     body = _function_body("resolve_weights")
     assert "raise RuntimeError" in body
-    assert "Checkpoint indirilemedi" in body
+    assert "Could not download the checkpoint" in body
 
 
 def test_measuring_the_base_model_on_purpose_is_written_down() -> None:
     """If NO checkpoint was requested, the base model is measured - but not silently."""
     body = _function_body("resolve_weights")
-    assert "TABAN MODEL olculuyor" in body
-    assert "TEMSIL ETMEZ" in body
+    assert "measuring the BASE MODEL" in body
+    assert "DO NOT REPRESENT" in body

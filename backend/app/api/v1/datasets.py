@@ -67,7 +67,7 @@ MAX_CHUNK_BYTES = 64 * 1024 * 1024
     "/datasets",
     response_model=DatasetDetail,
     status_code=201,
-    summary="Veri seti olustur",
+    summary="Create a dataset",
     dependencies=[Allow("dataset:write")],
 )
 async def create_dataset(
@@ -100,7 +100,7 @@ async def create_dataset(
 @router.get(
     "/datasets",
     response_model=Page[DatasetListItem],
-    summary="Veri setlerini listele",
+    summary="List datasets",
     dependencies=[Allow("project:read")],
 )
 async def list_datasets(
@@ -175,7 +175,7 @@ async def _attach_latest_versions(session: DbSession, items: list[DatasetListIte
 @router.get(
     "/datasets/{dataset_id}",
     response_model=DatasetDetail,
-    summary="Veri seti detayi",
+    summary="Dataset detail",
     dependencies=[Allow("project:read")],
 )
 async def get_dataset(
@@ -199,7 +199,7 @@ async def get_dataset(
 @router.patch(
     "/datasets/{dataset_id}",
     response_model=DatasetOut,
-    summary="Veri seti guncelle",
+    summary="Update a dataset",
     dependencies=[Allow("dataset:write")],
 )
 async def update_dataset(
@@ -232,7 +232,7 @@ async def update_dataset(
 @router.post(
     "/datasets/{dataset_id}/archive",
     response_model=MessageResponse,
-    summary="Veri setini arsivle (ad dogrulamasi gerekir)",
+    summary="Archive a dataset (requires name confirmation)",
     dependencies=[Allow("dataset:delete", archived_ok=True)],
 )
 async def archive_dataset(
@@ -246,7 +246,7 @@ async def archive_dataset(
     await get_project_for_user(session, dataset.project_id, user)
     if payload.confirm_name != dataset.name:
         raise ValidationError(
-            "Onay icin veri seti adini birebir yazmalisiniz.",
+            "To confirm, you must type the dataset name exactly.",
             code="confirmation_mismatch",
             detail={"expected": dataset.name},
         )
@@ -264,7 +264,7 @@ async def archive_dataset(
         user_agent=request.headers.get("user-agent"),
         detail={"reason": payload.reason},
     )
-    return MessageResponse(message="Veri seti arsivlendi.")
+    return MessageResponse(message="Dataset archived.")
 
 
 class DeletionResult(BaseModel):
@@ -277,7 +277,7 @@ class DeletionResult(BaseModel):
 @router.post(
     "/datasets/{dataset_id}/delete",
     response_model=DeletionResult,
-    summary="Veri setini kalici olarak sil (ad dogrulamasi gerekir)",
+    summary="Permanently delete a dataset (requires name confirmation)",
     dependencies=[Allow("dataset:delete", archived_ok=True)],
 )
 async def delete_dataset(
@@ -297,7 +297,7 @@ async def delete_dataset(
     await get_project_for_user(session, dataset.project_id, user)
     if payload.confirm_name != dataset.name:
         raise ValidationError(
-            "Onay icin veri seti adini birebir yazmalisiniz.",
+            "To confirm, you must type the dataset name exactly.",
             code="confirmation_mismatch",
             detail={"expected": dataset.name},
         )
@@ -317,8 +317,8 @@ async def delete_dataset(
     )
     return DeletionResult(
         message=(
-            "Veri seti kalici olarak silindi. Nesne deposu diski gecikmeli bosaltabilir; "
-            "bos alan hemen artmayabilir."
+            "Dataset permanently deleted. The object store may free the disk with a delay; "
+            "free space may not grow right away."
         ),
         objects_removed=int(result["objects_removed"]),
         freed_bytes=int(result["freed_bytes"]),
@@ -345,7 +345,7 @@ async def get_card(dataset_id: uuid.UUID, session: DbSession, user: CurrentUser)
 @router.put(
     "/datasets/{dataset_id}/card",
     response_model=DatasetCardOut,
-    summary="Dataset card duzenle",
+    summary="Edit the dataset card",
     dependencies=[Allow("dataset:write")],
 )
 async def update_card(
@@ -369,7 +369,7 @@ async def update_card(
 @router.get(
     "/datasets/{dataset_id}/versions",
     response_model=list[DatasetVersionOut],
-    summary="Versiyonlari listele",
+    summary="List versions",
     dependencies=[Allow("project:read")],
 )
 async def list_versions(
@@ -397,7 +397,7 @@ async def list_versions(
     "/datasets/{dataset_id}/versions",
     response_model=DatasetVersionOut,
     status_code=201,
-    summary="Yeni versiyon olustur",
+    summary="Create a new version",
     dependencies=[Allow("dataset:write")],
 )
 async def create_version(
@@ -433,7 +433,7 @@ async def _version_with_access(
 @router.get(
     "/dataset-versions/{version_id}",
     response_model=DatasetVersionDetail,
-    summary="Versiyon detayi",
+    summary="Version detail",
     dependencies=[Allow("project:read")],
 )
 async def get_version(
@@ -457,7 +457,7 @@ async def get_version(
 @router.post(
     "/dataset-versions/{version_id}/delete",
     response_model=DeletionResult,
-    summary="Veri seti versiyonunu kalici olarak sil (ad dogrulamasi gerekir)",
+    summary="Permanently delete a dataset version (requires name confirmation)",
     dependencies=[Allow("dataset:write", archived_ok=True)],
 )
 async def delete_dataset_version(
@@ -478,7 +478,7 @@ async def delete_dataset_version(
     expected = f"{dataset.name} v{version.version_no}"  # type: ignore[attr-defined]
     if payload.confirm_name != expected:
         raise ValidationError(
-            f"Onay icin '{expected}' yazmalisiniz.",
+            f"To confirm, you must type '{expected}'.",
             code="confirmation_mismatch",
             detail={"expected": expected},
         )
@@ -511,7 +511,7 @@ async def delete_dataset_version(
         },
     )
     return DeletionResult(
-        message=f"v{version_no} kalici olarak silindi.",
+        message=f"v{version_no} permanently deleted.",
         objects_removed=int(result["objects_removed"]),
         freed_bytes=int(result["freed_bytes"]),
         versions_removed=1,
@@ -520,21 +520,21 @@ async def delete_dataset_version(
 
 @router.get(
     "/dataset-versions/{version_id}/diff",
-    summary="Iki versiyon arasindaki fark (eklenen/cikan satir, split kaymasi)",
+    summary="Difference between two versions (added/removed rows, split drift)",
     dependencies=[Allow("project:read")],
 )
 async def diff_versions(
     version_id: uuid.UUID,
     session: DbSession,
     user: CurrentUser,
-    against: uuid.UUID = Query(description="Karsilastirilacak (onceki) versiyon"),
+    against: uuid.UUID = Query(description="The (earlier) version to compare against"),
 ) -> dict[str, Any]:
     """Diff in the `against` -> `version_id` direction. Both must be in the same dataset."""
     target, dataset = await _version_with_access(session, version_id, user)
     base = await service.get_version(session, against)
     if base.dataset_id != target.dataset_id:
         raise ValidationError(
-            "Iki versiyon ayni veri setine ait olmalidir.", code="different_datasets"
+            "Both versions must belong to the same dataset.", code="different_datasets"
         )
     del dataset
     return await service.diff_versions(session, base, target)
@@ -544,7 +544,7 @@ async def diff_versions(
     "/dataset-versions/{version_id}/files",
     response_model=DatasetFileOut,
     status_code=201,
-    summary="Tek adimli dosya yukleme (kucuk dosyalar)",
+    summary="Single-step file upload (small files)",
     dependencies=[Allow("dataset:write")],
 )
 async def upload_file(
@@ -569,7 +569,7 @@ async def upload_file(
         session,
         dataset,  # type: ignore[arg-type]
         version,
-        filename=file.filename or "veri.jsonl",
+        filename=file.filename or "data.jsonl",
         role=role,
         content=content,
     )
@@ -592,7 +592,7 @@ async def upload_file(
     "/dataset-versions/{version_id}/uploads",
     response_model=UploadOut,
     status_code=201,
-    summary="Parcali yukleme baslat",
+    summary="Start a multipart upload",
     dependencies=[Allow("dataset:write")],
 )
 async def init_upload(
@@ -625,14 +625,14 @@ async def _get_upload(
         )
     ).scalar_one_or_none()
     if upload is None:
-        raise NotFoundError("Yukleme oturumu bulunamadi.")
+        raise NotFoundError("Upload session not found.")
     return upload
 
 
 @router.put(
     "/dataset-versions/{version_id}/uploads/{upload_id}/chunks/{chunk_index}",
     response_model=UploadOut,
-    summary="Parca yukle",
+    summary="Upload a chunk",
     dependencies=[Allow("dataset:write")],
 )
 async def upload_chunk(
@@ -647,7 +647,7 @@ async def upload_chunk(
     upload = await _get_upload(session, version_id, upload_id)
     data = await file.read()
     if len(data) > MAX_CHUNK_BYTES:
-        raise ValidationError("Parca boyutu 64 MiB'i asamaz.", code="chunk_too_large")
+        raise ValidationError("A chunk cannot exceed 64 MiB.", code="chunk_too_large")
     updated = await service.upload_chunk(session, upload, chunk_index=chunk_index, data=data)
     return UploadOut.model_validate(updated)
 
@@ -655,7 +655,7 @@ async def upload_chunk(
 @router.post(
     "/dataset-versions/{version_id}/uploads/{upload_id}/complete",
     response_model=DatasetFileOut,
-    summary="Parcali yuklemeyi tamamla",
+    summary="Complete the multipart upload",
     dependencies=[Allow("dataset:write")],
 )
 async def complete_upload(
@@ -686,7 +686,7 @@ async def complete_upload(
 @router.delete(
     "/dataset-versions/{version_id}/uploads/{upload_id}",
     response_model=MessageResponse,
-    summary="Yarim kalan yuklemeyi iptal et",
+    summary="Cancel an unfinished upload",
     dependencies=[Allow("dataset:write", archived_ok=True)],
 )
 async def abort_upload(
@@ -695,13 +695,13 @@ async def abort_upload(
     await _version_with_access(session, version_id, user)
     upload = await _get_upload(session, version_id, upload_id)
     await service.abort_upload(session, upload)
-    return MessageResponse(message="Yukleme iptal edildi ve temizlendi.")
+    return MessageResponse(message="Upload cancelled and cleaned up.")
 
 
 @router.post(
     "/dataset-versions/{version_id}/files/{file_id}/delete",
     response_model=MessageResponse,
-    summary="Henuz hazir olmayan versiyondan dosya sil (dosya adi dogrulamasi gerekir)",
+    summary="Delete a file from a version that is not ready yet (requires file name confirmation)",
     dependencies=[Allow("dataset:write", archived_ok=True)],
 )
 async def delete_dataset_file(
@@ -718,10 +718,10 @@ async def delete_dataset_file(
         (f for f in await service.version_files(session, version_id) if f.id == file_id), None
     )
     if target is None:
-        raise NotFoundError("Dosya bulunamadi.")
+        raise NotFoundError("File not found.")
     if payload.confirm_name != target.filename:
         raise ValidationError(
-            "Onay icin dosya adini birebir yazmalisiniz.",
+            "To confirm, you must type the file name exactly.",
             code="confirmation_mismatch",
             detail={"expected": target.filename},
         )
@@ -745,13 +745,13 @@ async def delete_dataset_file(
             "reason": payload.reason,
         },
     )
-    return MessageResponse(message=f"'{filename}' silindi.")
+    return MessageResponse(message=f"'{filename}' deleted.")
 
 
 @router.post(
     "/dataset-versions/{version_id}/validate",
     response_model=DatasetVersionOut,
-    summary="Dogrulama ve hazirlama hattini baslat",
+    summary="Start the validation and preparation pipeline",
     dependencies=[Allow("dataset:write")],
 )
 async def validate_version(
@@ -779,7 +779,7 @@ async def validate_version(
 @router.get(
     "/dataset-versions/{version_id}/preview",
     response_model=DatasetPreview,
-    summary="Ilk N satirin onizlemesi",
+    summary="Preview of the first N rows",
     dependencies=[Allow("project:read")],
 )
 async def preview_version(
@@ -811,7 +811,7 @@ async def preview_version(
 
 @router.get(
     "/dataset-versions/{version_id}/files/{file_id}/download-url",
-    summary="Sureli indirme URL'i uret",
+    summary="Generate a time-limited download URL",
     dependencies=[Allow("project:read")],
 )
 async def download_url(
@@ -825,7 +825,7 @@ async def download_url(
     files = await service.version_files(session, version_id)
     target = next((f for f in files if f.id == file_id), None)
     if target is None:
-        raise NotFoundError("Dosya bulunamadi.")
+        raise NotFoundError("File not found.")
     if str(dataset.classification) == str(DataClassification.RESTRICTED):  # type: ignore[attr-defined]
         # Content of a restricted file: `dataset:restricted` (a viewer cannot download).
         from app.models.identity import Project
@@ -868,7 +868,7 @@ async def download_url(
 @router.post(
     "/dataset-versions/{version_id}/revalidate",
     response_model=DatasetVersionOut,
-    summary="Gecersiz versiyonu yeniden dogrula",
+    summary="Revalidate an invalid version",
     dependencies=[Allow("dataset:write")],
 )
 async def revalidate(
@@ -884,8 +884,7 @@ async def revalidate(
     stale = service.validation_is_stale(version)
     if version.status != str(DatasetVersionStatus.INVALID) and not stale:
         raise ConflictError(
-            "Yalnizca 'invalid' durumundaki (ya da dogrulamada takili kalmis) versiyonlar "
-            "yeniden dogrulanabilir.",
+            "Only versions in the 'invalid' state (or stuck in validation) can be revalidated.",
             code="not_invalid",
         )
     service.assert_dataset_writable(dataset)  # type: ignore[arg-type]
@@ -911,7 +910,7 @@ async def revalidate(
 @router.post(
     "/datasets/import/inspect",
     response_model=RemoteInspectResult,
-    summary="Uzak veri setini incele (HICBIR SEY kaydetmez)",
+    summary="Inspect a remote dataset (saves NOTHING)",
     dependencies=[Allow("dataset:write")],
 )
 async def inspect_remote_dataset(
@@ -963,7 +962,7 @@ async def inspect_remote_dataset(
     "/datasets/import",
     response_model=DatasetDetail,
     status_code=201,
-    summary="Uzak veri setini iceri aktar (kuyruga alinir)",
+    summary="Import a remote dataset (queued)",
     dependencies=[Allow("dataset:write")],
 )
 async def import_remote_dataset_endpoint(
@@ -991,7 +990,7 @@ async def import_remote_dataset_endpoint(
     ]
     if missing:
         raise ValidationError(
-            f"Su alanlar eslenmeden import baslatilamaz: {', '.join(missing)}",
+            f"The import cannot start until these fields are mapped: {', '.join(missing)}",
             code="mapping_incomplete",
         )
     keep_columns = dataset_import.check_keep_columns(
@@ -1091,7 +1090,7 @@ async def _datasheet_payload(session: Any, dataset: Any) -> dict[str, Any]:
 
 @router.get(
     "/datasets/{dataset_id}/datasheet",
-    summary="Datasheet (olculen + beyan)",
+    summary="Datasheet (measured + declared)",
     dependencies=[Allow("project:read")],
 )
 async def get_datasheet(
@@ -1104,7 +1103,7 @@ async def get_datasheet(
 
 @router.put(
     "/datasets/{dataset_id}/datasheet",
-    summary="Datasheet beyanlarini guncelle",
+    summary="Update the datasheet declarations",
     dependencies=[Allow("dataset:write")],
 )
 async def update_datasheet(
@@ -1176,7 +1175,7 @@ def _demo_sample_files() -> dict[str, Path]:
 
 @router.get(
     "/dataset-formats",
-    summary="Veri seti formatlari (imza, ornek, sablonlar)",
+    summary="Dataset formats (signature, sample, templates)",
     dependencies=[Allow("authenticated")],
 )
 async def list_dataset_formats(_user: CurrentUser) -> list[dict[str, Any]]:
@@ -1187,7 +1186,7 @@ async def list_dataset_formats(_user: CurrentUser) -> list[dict[str, Any]]:
 
 @router.post(
     "/dataset-formats/detect",
-    summary="Dosyanin ilk satirlarindan format tespiti ve onizleme (kaydetmez)",
+    summary="Detect the format from the first lines of a file and preview it (saves nothing)",
     dependencies=[Allow("authenticated")],
 )
 async def detect_dataset_format(payload: FormatDetectRequest, _user: CurrentUser) -> dict[str, Any]:
@@ -1198,14 +1197,16 @@ async def detect_dataset_format(payload: FormatDetectRequest, _user: CurrentUser
 
 @router.get(
     "/dataset-formats/{dataset_format}/sample",
-    summary="Format icin ornek JSONL dosyasi",
+    summary="Sample JSONL file for a format",
     response_class=PlainTextResponse,
     dependencies=[Allow("authenticated")],
 )
 async def dataset_format_sample(dataset_format: str, _user: CurrentUser) -> PlainTextResponse:
     path = _demo_sample_files().get(dataset_format)
     if path is None:
-        raise NotFoundError(f"'{dataset_format}' icin ornek dosya yok.", code="sample_not_found")
+        raise NotFoundError(
+            f"There is no sample file for '{dataset_format}'.", code="sample_not_found"
+        )
     return PlainTextResponse(
         path.read_text(encoding="utf-8"),
         media_type="application/x-ndjson",

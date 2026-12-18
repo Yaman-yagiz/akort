@@ -40,7 +40,7 @@ def test_first_and_last_points_are_always_kept() -> None:
     points = _series(10_000)
     kept = downsample_minmax(points, 64, value=lambda p: p[1])
     assert kept[0] == points[0]
-    assert kept[-1] == points[-1], "canli kosuda 'su an nerede' gorunmeli"
+    assert kept[-1] == points[-1], "a live run must show 'where it is now'"
 
 
 def test_global_spike_and_dip_survive() -> None:
@@ -72,7 +72,7 @@ def test_order_is_preserved() -> None:
     kept = downsample_minmax(points, 200, value=lambda p: p[1])
     steps = [step for step, _value in kept]
     assert steps == sorted(steps)
-    assert len(set(steps)) == len(steps), "ayni nokta iki kez donmemeli"
+    assert len(set(steps)) == len(steps), "the same point must not be returned twice"
 
 
 def test_constant_series_does_not_explode() -> None:

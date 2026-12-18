@@ -6,8 +6,8 @@ import { GgufQualityTable } from './GgufQualityTable'
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 
-describe('GGUF kalite tablosu', () => {
-  it('turleri buyukten kucuge siralar ve referansta KLD gostermez', () => {
+describe('GGUF quality table', () => {
+  it('sorts types from largest to smallest and shows no KLD on the reference', () => {
     renderWithProviders(
       <GgufQualityTable
         quality={{
@@ -42,7 +42,7 @@ describe('GGUF kalite tablosu', () => {
     expect(screen.queryByText(t('exports.quality.notMeasured'))).not.toBeInTheDocument()
   })
 
-  it('olcum istenmediyse bunu soyler', () => {
+  it('says so when no measurement was requested', () => {
     renderWithProviders(
       <GgufQualityTable quality={{ quantizations: { Q4_K_M: { size_bytes: 10 } } }} />,
     )

@@ -91,8 +91,8 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Panel: ne yapmaliyim', () => {
-  it('bos projede yol haritasi veri setini isaret eder, egitimi degil', async () => {
+describe('Dashboard: what should I do', () => {
+  it('in an empty project the roadmap points to the dataset, not to training', async () => {
     stub(dashboard())
     renderWithProviders(<DashboardPage />, { route: '/app' })
 
@@ -114,7 +114,7 @@ describe('Panel: ne yapmaliyim', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('yol haritasi proje basina gizlenir ve geri acilir', async () => {
+  it('the roadmap is hidden per project and can be shown again', async () => {
     stub(dashboard())
     const user = userEvent.setup()
     renderWithProviders(<DashboardPage />, { route: '/app' })
@@ -128,7 +128,7 @@ describe('Panel: ne yapmaliyim', () => {
     expect(await screen.findByRole('region', { name: /five steps|5 adim/i })).toBeInTheDocument()
   })
 
-  it('dikkat gerektirenler: basarisiz kosu, bekleyen onay, esige yakin disk', async () => {
+  it('needs attention: a failed run, a pending approval, a disk near the threshold', async () => {
     stub(
       dashboard({
         lifecycle: { ...LIFECYCLE_EMPTY, ready_datasets: 2, completed_runs: 3 },
@@ -184,7 +184,7 @@ describe('Panel: ne yapmaliyim', () => {
     )
   })
 
-  it('en iyi sonuclar sablon basina birincil metrikle; anlamsiz anahtarlar yok', async () => {
+  it('best results per template with the primary metric; no meaningless keys', async () => {
     stub(
       dashboard({
         lifecycle: { ...LIFECYCLE_EMPTY, ready_datasets: 1, completed_runs: 1 },
@@ -226,13 +226,13 @@ describe('Panel: ne yapmaliyim', () => {
     expect(screen.getAllByText('f1_macro').length).toBeGreaterThanOrEqual(2)
   })
 
-  it('her sey yolundaysa tek satir yazar', async () => {
+  it('writes a single line when everything is fine', async () => {
     stub(dashboard({ lifecycle: { ...LIFECYCLE_EMPTY, ready_datasets: 1 } }))
     renderWithProviders(<DashboardPage />, { route: '/app' })
     expect(await screen.findByText(/all clear|her sey yolunda/i)).toBeInTheDocument()
   })
 
-  it('on-ucus kapasitesini kaynagiyla gosterir, yapilandirma degerini degil', async () => {
+  it('shows the preflight capacity with its source, not the configuration value', async () => {
     stub(
       dashboard({
         lifecycle: { ...LIFECYCLE_EMPTY, ready_datasets: 1 },
@@ -254,8 +254,8 @@ describe('Panel: ne yapmaliyim', () => {
   })
 })
 
-describe('Panel: kosan egitimler ve hata', () => {
-  it('kosan egitim adim, kalan sure ve demo isaretiyle listelenir; kart kosuya goturur', async () => {
+describe('Dashboard: running trainings and errors', () => {
+  it('a running training is listed with its step, remaining time and demo marker; the card leads to the run', async () => {
     stub(
       dashboard({
         lifecycle: { ...LIFECYCLE_EMPTY, ready_datasets: 1 },
@@ -291,7 +291,7 @@ describe('Panel: kosan egitimler ve hata', () => {
     expect(screen.getByText(i18n.t('insights.dashboard.queue', { count: 2 }))).toBeInTheDocument()
   })
 
-  it('panel verisi yuklenemezse neden ve tekrar dene gorunur', async () => {
+  it('if the dashboard data fails to load the reason and a retry appear', async () => {
     let attempts = 0
     // Requests other than the dashboard's return an empty list (like `stub` in other tests).
     vi.stubGlobal(

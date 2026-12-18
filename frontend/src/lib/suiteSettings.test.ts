@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SUITE_SETTINGS, buildSuiteConfig, judgeProblem } from './suiteSettings'
 
-describe('Set ayarlari: metric_config yamasi', () => {
-  it('varsayilanda yalnizca olculen bolum yazilir', () => {
+describe('Suite settings: metric_config patch', () => {
+  it('by default only the measured split is written', () => {
     expect(buildSuiteConfig('text-classification', DEFAULT_SUITE_SETTINGS)).toEqual({
       split: 'test',
     })
   })
 
-  it('gorev tipinde anlamsiz alanlar yazilmaz', () => {
+  it('fields meaningless for the task type are not written', () => {
     const settings = {
       ...DEFAULT_SUITE_SETTINGS,
       systemPrompt: 'Kisa cevap ver.',
@@ -29,7 +29,7 @@ describe('Set ayarlari: metric_config yamasi', () => {
     })
   })
 
-  it('yargic acikken rubrik ve olcek sunucunun bicimiyle yazilir', () => {
+  it("with the judge on, the rubric and scale are written in the server's format", () => {
     const settings = {
       ...DEFAULT_SUITE_SETTINGS,
       judgeEnabled: true,
@@ -50,7 +50,7 @@ describe('Set ayarlari: metric_config yamasi', () => {
     expect(judgeProblem(settings)).toBeNull()
   })
 
-  it('sunucunun reddedecegi yargic ayarini once soyler', () => {
+  it('states up front a judge setting the server would reject', () => {
     const base = { ...DEFAULT_SUITE_SETTINGS, judgeEnabled: true, judgeModelId: 'model-1' }
     expect(judgeProblem({ ...base, judgeModelId: '' })).toBe(
       'evaluations.suiteSettings.judgeModelMissing',

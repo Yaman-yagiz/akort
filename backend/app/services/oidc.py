@@ -65,7 +65,7 @@ def enabled() -> bool:
 
 def _require_enabled() -> None:
     if not enabled():
-        raise ValidationError("Kurumsal SSO yapilandirilmamis.", code="oidc_disabled")
+        raise ValidationError("Single sign-on is not configured.", code="oidc_disabled")
 
 
 async def discovery() -> dict[str, Any]:
@@ -85,13 +85,14 @@ async def discovery() -> dict[str, Any]:
         doc = None
     if not isinstance(doc, dict):
         raise AuthenticationError(
-            "Kimlik saglayicisinin yapilandirmasi okunamadi.", code="oidc_discovery_failed"
+            "The identity provider's configuration could not be read.",
+            code="oidc_discovery_failed",
         )
     # The discovery document's issuer must be the SAME as the configured one:
     # otherwise another provider could present itself as this provider.
     if str(doc.get("issuer", "")).rstrip("/") != settings.oidc_issuer.rstrip("/"):
         raise AuthenticationError(
-            "Kimlik saglayicisinin issuer'i yapilandirmayla uyusmuyor.",
+            "The identity provider's issuer does not match the configuration.",
             code="oidc_issuer_mismatch",
         )
     _discovery_cache.update({"at": now, "doc": doc})
@@ -170,7 +171,7 @@ async def _exchange_code(code: str, verifier: str) -> dict[str, Any]:
         # The IdP's error body is not logged; the user gets a generic message.
         log.warning("oidc.token_exchange_failed", status=status)
         raise AuthenticationError(
-            "Kimlik saglayicisi kodu kabul etmedi.", code="oidc_exchange_failed"
+            "The identity provider did not accept the code.", code="oidc_exchange_failed"
         )
     return body
 
@@ -193,11 +194,12 @@ async def verify_id_token(id_token: str, *, nonce: str) -> dict[str, Any]:
     except jwt.PyJWTError as exc:
         log.warning("oidc.id_token_invalid", error=type(exc).__name__)
         raise AuthenticationError(
-            "Kimlik token'i dogrulanamadi.", code="oidc_token_invalid"
+            "The identity token could not be verified.", code="oidc_token_invalid"
         ) from exc
     if not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
         raise AuthenticationError(
-            "Kimlik token'i bu giris istegine ait degil.", code="oidc_nonce_mismatch"
+            "The identity token does not belong to this sign-in request.",
+            code="oidc_nonce_mismatch",
         )
     return claims
 
@@ -245,16 +247,17 @@ async def resolve_user(session: AsyncSession, claims: dict[str, Any]) -> User:
     email = str(claims.get("email") or "").strip().lower()
     if not email:
         raise AuthenticationError(
-            "Kimlik saglayicisi e-posta bildirmedi.", code="oidc_email_missing"
+            "The identity provider did not return an email.", code="oidc_email_missing"
         )
     if claims.get("email_verified") is False:
         raise AuthenticationError(
-            "E-posta adresi kimlik saglayicisinda dogrulanmamis.", code="oidc_email_unverified"
+            "The email address is not verified at the identity provider.",
+            code="oidc_email_unverified",
         )
     allowed = [d.strip().lower() for d in settings.oidc_allowed_domains.split(",") if d.strip()]
     if allowed and email.rsplit("@", 1)[-1] not in allowed:
         raise ForbiddenError(
-            "Bu alan adina SSO erisimi verilmemis.", code="oidc_domain_not_allowed"
+            "This domain has not been given SSO access.", code="oidc_domain_not_allowed"
         )
 
     user = (
@@ -270,8 +273,8 @@ async def resolve_user(session: AsyncSession, claims: dict[str, Any]) -> User:
         if existing is not None:
             if existing.auth_provider == "local" and not settings.oidc_link_existing_accounts:
                 raise ForbiddenError(
-                    "Bu e-postayla yerel bir hesap var; SSO ona otomatik baglanmaz. "
-                    "Yonetici hesabi SSO'ya tasiyabilir.",
+                    "A local account exists with this email; SSO does not link to it "
+                    "automatically. An admin can move the account to SSO.",
                     code="oidc_local_account_exists",
                 )
             existing.auth_provider = "oidc"
@@ -293,7 +296,7 @@ async def resolve_user(session: AsyncSession, claims: dict[str, Any]) -> User:
             await _set_roles(session, user, mapped or [settings.oidc_default_role])
             return user
     if not user.is_active:
-        raise AuthenticationError("Hesap pasif.", code="user_inactive")
+        raise AuthenticationError("The account is inactive.", code="user_inactive")
     if mapped is not None and sorted(user.role_names) != mapped:
         # The IdP is the role source: a person removed from their group loses
         # the role on the next login.
@@ -307,14 +310,14 @@ async def finish_login(code: str, state: str) -> tuple[dict[str, Any], dict[str,
     stored = await _pop(f"oidc:state:{state}")
     if stored is None:
         raise AuthenticationError(
-            "Giris istegi gecersiz ya da suresi dolmus; tekrar deneyin.", code="oidc_state_invalid"
+            "The sign-in request is invalid or expired; try again.", code="oidc_state_invalid"
         )
     data = json.loads(stored)
     tokens = await _exchange_code(code, data["verifier"])
     id_token = tokens.get("id_token")
     if not id_token:
         raise AuthenticationError(
-            "Kimlik saglayicisi ID token dondurmedi.", code="oidc_token_missing"
+            "The identity provider returned no ID token.", code="oidc_token_missing"
         )
     claims = await verify_id_token(str(id_token), nonce=data["nonce"])
     return claims, tokens
@@ -333,6 +336,7 @@ async def take_handoff(code: str) -> dict[str, Any]:
     stored = await _pop(f"oidc:handoff:{code}")
     if stored is None:
         raise AuthenticationError(
-            "SSO devir kodu gecersiz ya da kullanilmis.", code="oidc_handoff_invalid"
+            "The SSO handoff code is invalid or has already been used.",
+            code="oidc_handoff_invalid",
         )
     return dict(json.loads(stored))

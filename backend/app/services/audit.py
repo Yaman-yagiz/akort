@@ -213,7 +213,7 @@ async def purge_expired(*, now: datetime | None = None) -> dict[str, Any]:
         return {"deleted": 0, "retention_days": 0}
     cutoff = (now or utcnow()) - timedelta(days=days)
     async with session_scope() as session:
-        # DELETE bir CursorResult dondurur; satir sayisi (rowcount) yalnizca orada tanimli.
+        # DELETE returns a CursorResult; the row count (rowcount) is only defined there.
         result = cast(
             "CursorResult[Any]",
             await session.execute(delete(AuditLog).where(AuditLog.ts < cutoff)),

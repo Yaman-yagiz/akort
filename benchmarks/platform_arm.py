@@ -62,8 +62,8 @@ def setup(client: Any, data_dir: Path, state: dict[str, Any]) -> None:
                 json={
                     "name": PROJECT_NAME,
                     "description": (
-                        "Ayni veri ve tarifle platform egitimi ile saf TRL/Unsloth betiklerinin, "
-                        "platform oturumu ile duz vLLM/TensorRT-LLM sunumunun kiyaslamasi."
+                        "Platform training vs plain TRL/Unsloth scripts, and a platform session "
+                        "vs plain vLLM/TensorRT-LLM serving, with the same data and recipe."
                     ),
                     "domain": "general",
                 },
@@ -85,7 +85,7 @@ def setup(client: Any, data_dir: Path, state: dict[str, Any]) -> None:
                     "modality": "text",
                     "description": (
                         "atasoglu/databricks-dolly-15k-tr: closed_qa, information_extraction, "
-                        "summarization; tohum 42 ile secilmis 2.500 satir."
+                        "summarization; 2,500 rows chosen with seed 42."
                     ),
                 },
             ),
@@ -124,7 +124,7 @@ def setup(client: Any, data_dir: Path, state: dict[str, Any]) -> None:
             raise RuntimeError(json.dumps(version.get("validation_errors_json"))[:800])
         return version if version["status"] == "ready" else None
 
-    version = wait(ready, timeout=900, what="veri seti")
+    version = wait(ready, timeout=900, what="dataset")
     state["platform_split_hash"] = version.get("split_hash")
     state["platform_content_hash"] = version.get("content_hash")
     state["split_matches"] = version.get("split_hash") == manifest["split_hash"]
@@ -159,13 +159,13 @@ def train(client: Any, state: dict[str, Any], *, name: str, config: dict[str, An
         ),
         201,
     )
-    print("is:", job["id"], "arka uc:", job.get("training_backend"), flush=True)
+    print("job:", job["id"], "backend:", job.get("training_backend"), flush=True)
 
     def finished() -> dict[str, Any] | None:
         current = client.ok(client.get(f"/v1/training/jobs/{job['id']}"))
         return current if current["status"] in {"completed", "failed", "cancelled"} else None
 
-    final = wait(finished, timeout=4 * 3600, interval=10, what="egitim")
+    final = wait(finished, timeout=4 * 3600, interval=10, what="training")
     returned = time.time()
     run = (final.get("run") or {}) if isinstance(final.get("run"), dict) else {}
     run_id = run.get("id")
@@ -183,7 +183,9 @@ def train(client: Any, state: dict[str, Any], *, name: str, config: dict[str, An
         "metrics": client.ok(client.get(f"/v1/runs/{run_id}/metrics")),
         "logs": client.ok(client.get(f"/v1/runs/{run_id}/logs", params={"limit": 5000})),
     }
-    print(name, final["status"], final.get("error_message"), "sure", round(returned - submitted))
+    print(
+        name, final["status"], final.get("error_message"), "duration", round(returned - submitted)
+    )
 
 
 # What serving and scoring need: adapter and tokenizer (not the optimizer state).
@@ -225,7 +227,7 @@ def download(client: Any, state: dict[str, Any], *, name: str, dest: Path) -> No
         # The expiring S3 URL the platform hands out (http/https).
         urllib.request.urlretrieve(link["url"], dest / node["name"])  # noqa: S310
     entry["model_version_id"] = version["id"]
-    print("indirildi:", sorted(p.name for p in dest.iterdir()))
+    print("downloaded:", sorted(p.name for p in dest.iterdir()))
 
 
 def serve(client: Any, state: dict[str, Any], *, name: str, out: Path, backend: Path) -> None:
@@ -250,10 +252,10 @@ def serve(client: Any, state: dict[str, Any], *, name: str, out: Path, backend: 
     def ready() -> dict[str, Any] | None:
         current = client.ok(client.get(f"/v1/inference/sessions/{record['id']}"))
         if current["status"] in {"failed", "stopped"}:
-            raise RuntimeError(f"oturum {current['status']}: {current.get('error_message')}")
+            raise RuntimeError(f"session {current['status']}: {current.get('error_message')}")
         return current if current["status"] == "ready" else None
 
-    session = wait(ready, timeout=1200, interval=3, what="oturum")
+    session = wait(ready, timeout=1200, interval=3, what="session")
     result: dict[str, Any] = {
         "session_id": record["id"],
         "ready_seconds": round(time.time() - requested, 1),
@@ -269,10 +271,10 @@ def serve(client: Any, state: dict[str, Any], *, name: str, out: Path, backend: 
         def measured() -> dict[str, Any] | None:
             current = client.ok(client.get(f"/v1/inference/benchmarks/{bench['id']}"))
             if current["status"] == "failed":
-                raise RuntimeError(f"olcum: {current.get('error_message')}")
+                raise RuntimeError(f"measurement: {current.get('error_message')}")
             return current if current["status"] == "completed" else None
 
-        result["platform_benchmark"] = wait(measured, timeout=1800, interval=5, what="olcum")[
+        result["platform_benchmark"] = wait(measured, timeout=1800, interval=5, what="measurement")[
             "results_json"
         ]
         token = client.client.headers["Authorization"].split(" ", 1)[1]

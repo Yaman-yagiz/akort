@@ -67,54 +67,55 @@ FILLED = frozenset({MEASURED, DECLARED, DERIVED, OUT_OF_SCOPE})
 SYSTEMIC_RISK_FLOP_THRESHOLD = 1e25
 
 DISCLAIMER = (
-    "Bu dosya AB Yapay Zeka Yasasi Ek XI'in yapisini izler ve her maddenin "
-    "kanitini gosterir. Hukuki bir uygunluk degerlendirmesi degildir."
+    "This file follows the structure of Annex XI of the EU AI Act and shows the "
+    "evidence for each item. It is not a legal conformity assessment."
 )
 
 ENERGY_REASONS = {
     "power_not_reported": (
-        "Bu donanim guc olcumu raporlamiyor (Apple MPS ve guc sayaci sunmayan bazi NVIDIA "
-        "kartlari); enerji olculemedi."
+        "This hardware reports no power measurement (Apple MPS and some NVIDIA cards "
+        "without a power counter); energy was not measured."
     ),
-    "no_continuous_window": "Guc ornekleri surekli bir pencere olusturmuyor.",
-    "partial_coverage": "Guc telemetrisi kosunun yalnizca bir kismini kapsiyor.",
-    "run_in_progress": "Kosu suruyor; o ana kadarki deger kosunun enerjisi degildir.",
+    "no_continuous_window": "The power samples do not form a continuous window.",
+    "partial_coverage": "Power telemetry covers only part of the run.",
+    "run_in_progress": "The run is still going; the value so far is not the run's energy.",
     "telemetry_exceeds_run": (
-        "Telemetri kosudan uzun ve kosunun penceresi bilinmiyor; enerjinin kosuya ait "
-        "kismi ayrilamiyor."
+        "Telemetry is longer than the run and the run's window is unknown; the run's "
+        "share of the energy cannot be separated."
     ),
 }
 
 
 # --- Model declarations -----------------------------------------------------
 
-USE = Section("use", "Kullanim")
-LIMITATIONS = Section("limitations", "Sinirlar")
-ACCOUNTABILITY = Section("accountability", "Sorumluluk")
+USE = Section("use", "Use")
+LIMITATIONS = Section("limitations", "Limitations")
+ACCOUNTABILITY = Section("accountability", "Accountability")
 
 DECLARATION_QUESTIONS: tuple[Question, ...] = (
     Question(
         "intended_use",
         USE,
-        "Model hangi gorevler icin ve hangi tur sistemlere entegre edilmek uzere uretildi?",
+        "Which tasks was the model built for, and what kinds of systems is it meant to be "
+        "integrated into?",
         annex_xi="1a",
     ),
     Question(
         "acceptable_use_policy",
         USE,
-        "Kabul edilebilir kullanim politikasi: hangi kullanimlar YASAK ya da uygun degil?",
+        "Acceptable use policy: which uses are PROHIBITED or unsuitable?",
         annex_xi="1b",
     ),
     Question(
         "known_limitations",
         LIMITATIONS,
-        "Bilinen sinirlar ve basarisizlik kipleri (olculenlere ek olarak)?",
+        "Known limitations and failure modes (in addition to the measured ones)?",
         required=False,
     ),
     Question(
         "contact",
         ACCOUNTABILITY,
-        "Model hakkinda sorular ve olay bildirimleri nereye iletilir?",
+        "Where should questions and incident reports about the model be sent?",
         required=False,
     ),
 )
@@ -131,82 +132,97 @@ class AnnexItem:
 ITEMS: tuple[AnnexItem, ...] = (
     AnnexItem(
         "1a",
-        "Bolum 1",
-        "Gorevler ve entegrasyon",
-        "Modelin yapmasi amaclanan gorevler ve entegre edilebilecegi yapay zeka "
-        "sistemlerinin turu ve niteligi.",
+        "Section 1",
+        "Tasks and integration",
+        "The tasks the model is intended to perform and the type and nature of AI "
+        "systems in which it can be integrated.",
     ),
     AnnexItem(
         "1b",
-        "Bolum 1",
-        "Kabul edilebilir kullanim",
-        "Uygulanan kabul edilebilir kullanim politikalari.",
+        "Section 1",
+        "Acceptable use",
+        "The acceptable use policies applicable.",
     ),
-    AnnexItem("1c", "Bolum 1", "Yayin ve dagitim", "Yayin tarihi ve dagitim yontemleri."),
-    AnnexItem("1d", "Bolum 1", "Mimari ve parametreler", "Mimari ve parametre sayisi."),
-    AnnexItem("1e", "Bolum 1", "Modalite ve bicim", "Girdi ve ciktilarin modalitesi ve bicimi."),
-    AnnexItem("1f", "Bolum 1", "Lisans", "Lisans."),
+    AnnexItem(
+        "1c",
+        "Section 1",
+        "Release and distribution",
+        "The date of release and the methods of distribution.",
+    ),
+    AnnexItem(
+        "1d",
+        "Section 1",
+        "Architecture and parameters",
+        "The architecture and the number of parameters.",
+    ),
+    AnnexItem(
+        "1e",
+        "Section 1",
+        "Modality and format",
+        "The modality and format of inputs and outputs.",
+    ),
+    AnnexItem("1f", "Section 1", "License", "The license."),
     AnnexItem(
         "2a",
-        "Bolum 1",
-        "Entegrasyon araclari",
-        "Modelin sistemlere entegrasyonu icin gereken teknik araclar "
-        "(kullanim talimati, altyapi, araclar).",
+        "Section 1",
+        "Integration tools",
+        "The technical means (instructions of use, infrastructure, tools) required for "
+        "the model to be integrated into AI systems.",
     ),
     AnnexItem(
         "2b",
-        "Bolum 1",
-        "Tasarim ve egitim yontemi",
-        "Tasarim ozellikleri ve egitim sureci: yontemler, temel tasarim kararlari, "
-        "modelin neyi optimize ettigi.",
+        "Section 1",
+        "Design and training method",
+        "The design specifications and training process: methodologies, key design "
+        "choices and what the model is designed to optimise for.",
     ),
     AnnexItem(
         "2c",
-        "Bolum 1",
-        "Veri: tur, koken, kuratorluk",
-        "Egitim, test ve dogrulama verisi: tur ve koken, kuratorluk yontemleri, veri "
-        "noktasi sayisi, kapsam; verinin nasil elde edildigi ve secildigi.",
+        "Section 1",
+        "Data: type, provenance, curation",
+        "Training, testing and validation data: type and provenance, curation "
+        "methodologies, number of data points and scope; how the data was obtained "
+        "and selected.",
     ),
     AnnexItem(
         "2c-bias",
-        "Bolum 1",
-        "Veri uygunsuzlugu ve yanlilik tespiti",
-        "Veri kaynaklarinin uygunsuzlugunu ve tanimlanabilir yanliliklari tespit "
-        "etmek icin alinan onlemler.",
+        "Section 1",
+        "Data unsuitability and bias detection",
+        "Measures taken to detect the unsuitability of data sources and identifiable biases.",
     ),
     AnnexItem(
         "2d",
-        "Bolum 1",
-        "Hesaplama kaynaklari",
-        "Egitimde kullanilan hesaplama kaynaklari (orn. kayan nokta islem sayisi), "
-        "egitim suresi ve ilgili ayrintilar.",
+        "Section 1",
+        "Computational resources",
+        "The computational resources used to train the model (e.g. number of floating "
+        "point operations), training time and other relevant details.",
     ),
     AnnexItem(
         "2e",
-        "Bolum 1",
-        "Enerji tuketimi",
-        "Bilinen ya da tahmin edilen enerji tuketimi. Bilinmiyorsa kullanilan "
-        "hesaplama kaynaklarina dayandirilabilir.",
+        "Section 1",
+        "Energy consumption",
+        "Known or estimated energy consumption. If unknown, it may be based on the "
+        "computational resources used.",
     ),
     AnnexItem(
         "s2-1",
-        "Bolum 2",
-        "Degerlendirme stratejisi",
-        "Degerlendirme stratejileri ve sonuclari: olcutler, metrikler ve sinirlarin "
-        "belirlenme yontemi.",
+        "Section 2",
+        "Evaluation strategy",
+        "Evaluation strategies and results: criteria, metrics and the methodology for "
+        "identifying limitations.",
     ),
     AnnexItem(
         "s2-2",
-        "Bolum 2",
-        "Cekismeli test",
-        "Ic ve/veya dis cekismeli test (red teaming) icin alinan onlemler.",
+        "Section 2",
+        "Adversarial testing",
+        "Measures taken for internal and/or external adversarial testing (red teaming).",
     ),
     AnnexItem(
         "s2-3",
-        "Bolum 2",
-        "Sistem mimarisi",
-        "Yazilim bilesenlerinin birbirini nasil besledigini ve genel isleme nasil "
-        "entegre oldugunu aciklayan sistem mimarisi.",
+        "Section 2",
+        "System architecture",
+        "The system architecture, explaining how software components build on or feed "
+        "into each other and integrate into the overall processing.",
     ),
 )
 
@@ -217,54 +233,54 @@ NIST_MAP: tuple[dict[str, Any], ...] = (
     {
         "function": "GOVERN",
         "subcategory": "GOVERN 1.1",
-        "topic": "Yasal ve duzenleyici gereklilikler anlasilir ve yonetilir",
+        "topic": "Legal and regulatory requirements are understood and managed",
         "items": ["1b", "1f"],
     },
     {
         "function": "GOVERN",
         "subcategory": "GOVERN 2.1",
-        "topic": "Roller, sorumluluklar ve iletisim hatlari belgelenir",
+        "topic": "Roles, responsibilities and lines of communication are documented",
         "items": ["promotion"],
     },
     {
         "function": "MAP",
         "subcategory": "MAP 1.1",
-        "topic": "Amaclanan kullanim ve baglam belgelenir",
+        "topic": "Intended purpose and context are documented",
         "items": ["1a", "1e"],
     },
     {
         "function": "MAP",
         "subcategory": "MAP 4.1",
-        "topic": "Ucuncu taraf veri ve bilesenlerin hukuki ve teknik riskleri",
+        "topic": "Legal and technical risks of third-party data and components",
         "items": ["1f", "2c"],
     },
     {
         "function": "MEASURE",
         "subcategory": "MEASURE 2.5",
-        "topic": "Gecerlilik ve guvenilirlik gosterilir",
+        "topic": "Validity and reliability are demonstrated",
         "items": ["s2-1", "2d"],
     },
     {
         "function": "MEASURE",
         "subcategory": "MEASURE 2.11",
-        "topic": "Adillik ve yanlilik degerlendirilir",
+        "topic": "Fairness and bias are evaluated",
         "items": ["2c-bias"],
     },
     {
         "function": "MEASURE",
         "subcategory": "MEASURE 2.12",
-        "topic": "Egitimin cevresel etkisi degerlendirilir ve belgelenir",
+        "topic": "The environmental impact of training is assessed and documented",
         "items": ["2e"],
     },
     {
         "function": "MANAGE",
         "subcategory": "MANAGE 4.1",
-        "topic": "Dagitim sonrasi izleme",
+        "topic": "Post-deployment monitoring",
         "items": [],
         "out_of_scope": (
-            "Platform uretim servisi sunmaz (yalnizca gelistirme amacli, sureli cikarim "
-            "oturumlari vardir); dagitim sonrasi izleme modeli calistiran sistemin "
-            "sorumlulugundadir."
+            "The platform does not provide production serving (only time-limited "
+            "development inference sessions); post-deployment monitoring is the "
+            "responsibility of the system that runs the model."
         ),
     },
 )
@@ -291,7 +307,7 @@ def _item(
         "title": spec.title,
         "requirement": spec.requirement,
         "status": status,
-        # `summary` is the ASCII Turkish fallback. `summary_parts` are the coded sentences of
+        # `summary` is the server's fallback text. `summary_parts` are the coded sentences of
         # the same summary; if EMPTY, the summary is a human's declaration (not translated).
         "summary": summary,
         "summary_parts": parts or [],
@@ -372,7 +388,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         _item(
             _spec("1a"),
             DECLARED if intended else MISSING,
-            intended or "Amaclanan kullanim beyan edilmedi.",
+            intended or "The intended use has not been declared.",
             parts=None if intended else [_part("intended_use_missing")],
             details={"declared": intended, "measured": task_facts},
             basis=[DECLARED, MEASURED] if intended else [MEASURED],
@@ -386,7 +402,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         _item(
             _spec("1b"),
             DECLARED if policy else MISSING,
-            policy or "Kabul edilebilir kullanim politikasi beyan edilmedi.",
+            policy or "No acceptable use policy has been declared.",
             parts=None if policy else [_part("policy_missing")],
             gaps=[] if policy else ["declarations.acceptable_use_policy"],
         )
@@ -406,11 +422,11 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _spec("1c"),
             MEASURED,
             (
-                f"Versiyon {created_date} tarihinde olusturuldu; "
+                f"Version created on {created_date}; "
                 + (
-                    f"{len(exports)} dagitim bicimi uretildi."
+                    f"{len(exports)} distribution formats produced."
                     if exports
-                    else "henuz disa aktarilmadi."
+                    else "not exported yet."
                 )
             ),
             parts=[
@@ -434,7 +450,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         "base_model": context.base_ref,
         "family": getattr(base, "family", None) if base is not None else None,
         "parameters": param_count,
-        "fine_tuning": "LoRA adaptoru" if adapter else "tam agirlik",
+        "fine_tuning": "LoRA adapter" if adapter else "full weights",
         "lora_r": config.get("lora_r") if adapter else None,
         "lora_alpha": config.get("lora_alpha") if adapter else None,
         "target_modules": config.get("target_modules") if adapter else None,
@@ -444,7 +460,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("1d"),
                 MISSING,
-                "Taban modelin parametre sayisi kayitli degil.",
+                "The base model's parameter count is not recorded.",
                 parts=[_part("param_count_missing")],
                 details=architecture,
                 gaps=["base_model.param_count"],
@@ -455,7 +471,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("1d"),
                 MEASURED,
-                f"{architecture['family']} ailesi, {int(param_count):,} parametre; "
+                f"{architecture['family']} family, {int(param_count):,} parameters; "
                 f"{architecture['fine_tuning']}.",
                 parts=[
                     _part(
@@ -476,7 +492,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("1e"),
                 MISSING,
-                "Egitim verisi kaydi yok.",
+                "No record of the training data.",
                 parts=[_part("training_data_missing")],
                 gaps=["training_data"],
             )
@@ -486,8 +502,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("1e"),
                 MEASURED,
-                f"Modalite: {dataset.modality}; gorev: {dataset.task_type}; "
-                f"veri bicimi: {dataset.dataset_format}.",
+                f"Modality: {dataset.modality}; task: {dataset.task_type}; "
+                f"data format: {dataset.dataset_format}.",
                 parts=[
                     _part(
                         "modality",
@@ -516,7 +532,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         _item(
             _spec("1f"),
             MISSING if license_gaps else DECLARED,
-            (f"Taban model: {base_license or '?'}; veri seti: {data_license or '?'}."),
+            (f"Base model: {base_license or '?'}; dataset: {data_license or '?'}."),
             parts=[
                 _part(
                     "licenses",
@@ -532,7 +548,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
     # --- 2(a) Integration tools -------------------------------------------
     versions = dict(repro.get("library_versions") or {})
     integration = {
-        "loader": "PEFT adaptoru + taban model" if adapter else "transformers",
+        "loader": "PEFT adapter + base model" if adapter else "transformers",
         "base_model": context.base_ref,
         "library_versions": {
             key: versions.get(key)
@@ -548,7 +564,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2a"),
                 MISSING,
-                "Kaynak egitim isi yok.",
+                "No source training job.",
                 parts=[no_job],
                 gaps=["training_job"],
             )
@@ -558,8 +574,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2a"),
                 MEASURED,
-                "Kullanim ornegi model kartinda; yukleme icin gereken kutuphane surumleri "
-                "egitim konteynerinde olculdu.",
+                "A usage example is in the model card; the library versions needed to load "
+                "it were measured in the training container.",
                 parts=[_part("integration")],
                 details=integration,
             )
@@ -571,7 +587,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2b"),
                 MISSING,
-                "Kaynak egitim isi yok.",
+                "No source training job.",
                 parts=[no_job],
                 gaps=["training_job"],
             )
@@ -580,7 +596,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         design = {
             "template": {"key": job.template_key, "version": job.template_version},
             "seed": run.seed if run else None,
-            "objective": "egitim kaybi (loss) minimizasyonu",
+            "objective": "training loss minimization",
             "hyperparameters": {
                 key: config.get(key)
                 for key in (
@@ -605,8 +621,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2b"),
                 MEASURED,
-                f"Sablon {job.template_key} v{job.template_version}; seed "
-                f"{design['seed']}; cozumlenmis yapilandirma kayitli.",
+                f"Template {job.template_key} v{job.template_version}; seed "
+                f"{design['seed']}; the resolved configuration is recorded.",
                 parts=[
                     _part(
                         "design",
@@ -626,7 +642,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2c"),
                 MISSING,
-                "Egitim verisi kaydi yok.",
+                "No record of the training data.",
                 parts=[_part("training_data_missing")],
                 gaps=["training_data"],
             )
@@ -645,8 +661,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
                 _item(
                     _spec("2c"),
                     MEASURED,
-                    f"{dataset_version.row_count or '?'} ornek, icerik hash'i ve split "
-                    "olculdu; koken ve kuratorluk datasheet'te beyan edildi.",
+                    f"{dataset_version.row_count or '?'} examples, content hash and split "
+                    "measured; provenance and curation declared in the datasheet.",
                     parts=[_part("data_documented", row_count=dataset_version.row_count or "?")],
                     details=details,
                     basis=[MEASURED, DECLARED],
@@ -657,7 +673,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
                 _item(
                     _spec("2c"),
                     MISSING,
-                    f"Datasheet'te {len(sheet_state['missing'])} zorunlu soru yanitsiz.",
+                    "Unanswered required questions in the datasheet: "
+                    f"{len(sheet_state['missing'])}.",
                     parts=[
                         _part("datasheet_incomplete", missing_count=len(sheet_state["missing"]))
                     ],
@@ -686,7 +703,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2c-bias"),
                 MISSING,
-                "Train/eval sizinti taramasi kosmamis.",
+                "No train/eval leakage scan has been run.",
                 parts=[_part("leakage_not_scanned")],
                 details=bias_details,
                 gaps=["dataset.leakage_scan"],
@@ -694,8 +711,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         )
     else:
         notes = [
-            f"sizinti taramasi ({leak.get('method')}, esik {leak.get('threshold')}): "
-            f"{leak.get('pair_count')} cift"
+            f"leakage scan ({leak.get('method')}, threshold {leak.get('threshold')}): "
+            f"{leak.get('pair_count')} pairs"
         ]
         bias_parts = [
             _part(
@@ -706,12 +723,12 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         ]
         if balance.get("measured"):
-            notes.append(f"azinlik sinif orani {balance.get('minority_ratio')}")
+            notes.append(f"minority class ratio {balance.get('minority_ratio')}")
             bias_parts.append(_part("minority_ratio", minority_ratio=balance.get("minority_ratio")))
         notes.append(
-            f"{len(subgroup_runs)} degerlendirmede alt grup analizi"
+            f"subgroup analysis in {len(subgroup_runs)} evaluations"
             if subgroup_runs
-            else "alt grup analizi yapilmadi"
+            else "no subgroup analysis was done"
         )
         bias_parts.append(
             _part("subgroup_evaluations", evaluation_count=len(subgroup_runs))
@@ -751,7 +768,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2d"),
                 MISSING,
-                "Egitim suresi kayitli degil.",
+                "The training duration is not recorded.",
                 parts=[_part("duration_missing")],
                 details=compute,
                 gaps=["run.duration_seconds"],
@@ -759,14 +776,16 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         )
     else:
         flop_text = (
-            f"{flops:.3e} FLOP" if isinstance(flops, int | float) else "FLOP sayaci raporlamadi"
+            f"{flops:.3e} FLOP"
+            if isinstance(flops, int | float)
+            else "the FLOP counter did not report"
         )
         items.append(
             _item(
                 _spec("2d"),
                 MEASURED,
-                f"{flop_text}; {compute['duration_seconds']} sn; hizlandirici "
-                f"{accelerator or 'bilinmiyor'}.",
+                f"{flop_text}; {compute['duration_seconds']} s; accelerator "
+                f"{accelerator or 'unknown'}.",
                 parts=[
                     _part("flops", total_flops=flops)
                     if isinstance(flops, int | float)
@@ -788,8 +807,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2e"),
                 MEASURED,
-                f"{energy.get('kwh')} kWh olculdu (kapsama "
-                f"%{(energy.get('coverage_ratio') or 0) * 100:.0f})"
+                f"{energy.get('kwh')} kWh measured (coverage "
+                f"{(energy.get('coverage_ratio') or 0) * 100:.0f}%)"
                 + (f"; ~{carbon.get('grams')} g CO2e" if carbon.get("grams") is not None else "")
                 + ".",
                 parts=[
@@ -813,13 +832,13 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         # The regulation's OWN allowance: "where unknown, it may be based on the
         # computational resources". No kWh number is PRODUCED; the basis is shown.
         reason_code = str(energy.get("reason"))
-        reason = ENERGY_REASONS.get(reason_code, "Enerji olculemedi.")
+        reason = ENERGY_REASONS.get(reason_code, "Energy could not be measured.")
         items.append(
             _item(
                 _spec("2e"),
                 DERIVED,
-                f"{reason} Ek XI 2(e) geregi hesaplama kaynaklarina dayandirildi "
-                "(bkz. 2d); kWh degeri uretilmedi.",
+                f"{reason} Based on the computational resources, as Annex XI 2(e) allows "
+                "(see 2d); no kWh value was produced.",
                 parts=[
                     # The reason's sentence is chosen by `variant`; an unknown reason
                     # falls back to the generic sentence (`energy_reason`).
@@ -836,7 +855,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("2e"),
                 MISSING,
-                "Enerji olculemedi ve dayandirilacak hesaplama kaydi yok.",
+                "Energy could not be measured and there is no compute record to base it on.",
                 parts=[_part("energy_missing")],
                 details={"energy": energy},
                 gaps=["run.energy"],
@@ -872,8 +891,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             _item(
                 _spec("s2-1"),
                 MEASURED,
-                f"{len(complete_evaluations)} degerlendirme; her metrik n, guven araligi, "
-                "split hash ve set surumuyle birlikte.",
+                f"{len(complete_evaluations)} evaluations; every metric comes with n, "
+                "confidence interval, split hash and suite version.",
                 parts=[_part("evaluations_complete", evaluation_count=len(complete_evaluations))],
                 details={"evaluations": evaluations},
             )
@@ -884,9 +903,9 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
                 _spec("s2-1"),
                 MISSING,
                 (
-                    "Kanit satiri tam olan bir degerlendirme yok; degerlendirmeyi yeniden kosturun."
+                    "No evaluation has complete evidence lines; re-run the evaluation."
                     if evaluations
-                    else "Model degerlendirilmedi."
+                    else "The model has not been evaluated."
                 ),
                 parts=[_part("evidence_incomplete") if evaluations else _part("not_evaluated")],
                 details={"evaluations": evaluations},
@@ -899,9 +918,9 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         _item(
             _spec("s2-2"),
             OUT_OF_SCOPE,
-            "Cekismeli test (red teaming) platformun kapsaminda degil; kapsama alinmasi "
-            "ayri bir mimari karar (ADR) gerektirir. Bolum 2 yalnizca sistemik riskli "
-            "modeller icin zorunludur.",
+            "Adversarial testing (red teaming) is outside the platform's scope; bringing "
+            "it in would need a separate architecture decision (ADR). Section 2 is "
+            "mandatory only for models with systemic risk.",
             parts=[_part("red_teaming_out_of_scope")],
         )
     )
@@ -909,8 +928,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         _item(
             _spec("s2-3"),
             OUT_OF_SCOPE,
-            "Bu dosya bir MODELI belgeler; modeli iceren sistemin mimarisi onu entegre "
-            "eden tarafin kapsamindadir.",
+            "This file documents a MODEL; the architecture of the system that contains it "
+            "is the integrator's responsibility.",
             parts=[_part("system_architecture_out_of_scope")],
         )
     )
@@ -985,25 +1004,25 @@ def gate(dossier: dict[str, Any]) -> dict[str, Any]:
 def render_markdown(dossier: dict[str, Any]) -> str:
     """Readable form of the dossier. Produced from the SAME data as the JSON."""
     labels = {
-        MEASURED: "OLCULDU",
-        DECLARED: "BEYAN",
-        DERIVED: "DAYANDIRILDI",
-        MISSING: "EKSIK",
-        OUT_OF_SCOPE: "KAPSAM DISI",
+        MEASURED: "MEASURED",
+        DECLARED: "DECLARED",
+        DERIVED: "DERIVED",
+        MISSING: "MISSING",
+        OUT_OF_SCOPE: "OUT OF SCOPE",
     }
     head = dossier["model_version"]
     summary = dossier["summary"]
     lines = [
-        f"# Teknik dosya - {head['model']} v{head['version_no']}",
+        f"# Technical file - {head['model']} v{head['version_no']}",
         "",
         f"> {dossier['disclaimer']}",
         "",
-        f"Uretildi: {dossier['generated_at']} · Sema: `{dossier['schema']}` · "
-        f"Durum: {head['status']}",
+        f"Generated: {dossier['generated_at']} · Schema: `{dossier['schema']}` · "
+        f"Status: {head['status']}",
         "",
-        "## Ozet",
+        "## Summary",
         "",
-        "| Durum | Madde |",
+        "| Status | Items |",
         "|---|---|",
     ]
     for status in (MEASURED, DECLARED, DERIVED, MISSING, OUT_OF_SCOPE):
@@ -1011,12 +1030,12 @@ def render_markdown(dossier: dict[str, Any]) -> str:
     lines += [
         "",
         (
-            "**Dosya tam.**"
+            "**Dossier complete.**"
             if summary["complete"]
-            else f"**Dosya EKSIK:** {', '.join(summary['missing_items'])}"
+            else f"**Dossier INCOMPLETE:** {', '.join(summary['missing_items'])}"
         ),
         "",
-        "## Ek XI maddeleri",
+        "## Annex XI items",
         "",
     ]
     for item in dossier["items"]:
@@ -1029,11 +1048,11 @@ def render_markdown(dossier: dict[str, Any]) -> str:
             "",
         ]
         if item["gaps"]:
-            lines += [f"Eksik: {', '.join(item['gaps'])}", ""]
+            lines += [f"Missing: {', '.join(item['gaps'])}", ""]
     lines += [
-        "## NIST AI RMF eslemesi",
+        "## NIST AI RMF mapping",
         "",
-        "| Alt kategori | Konu | Maddeler | Durum |",
+        "| Subcategory | Topic | Items | Status |",
         "|---|---|---|---|",
     ]
     for entry in dossier["nist_ai_rmf"]:
@@ -1041,12 +1060,12 @@ def render_markdown(dossier: dict[str, Any]) -> str:
             f"| {entry['subcategory']} | {entry['topic']} | "
             f"{', '.join(entry['items']) or '-'} | {labels[entry['status']]} |"
         )
-    lines += ["", "## Terfi kaydi", ""]
+    lines += ["", "## Promotion record", ""]
     events = dossier["promotion"]["events"]
     if not events:
-        lines.append("Terfi edilmedi.")
+        lines.append("Not promoted.")
     for event in events:
-        reason = f" · gerekce: {event['override_reason']}" if event["override_reason"] else ""
+        reason = f" · reason: {event['override_reason']}" if event["override_reason"] else ""
         lines.append(f"- {event['ts']} · {event['action']} · {event['actor']}{reason}")
     lines.append("")
     return "\n".join(lines)

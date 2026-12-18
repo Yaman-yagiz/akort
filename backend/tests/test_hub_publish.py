@@ -170,7 +170,7 @@ def test_public_requires_an_explicit_choice() -> None:
 
 
 def test_unavailable_source_is_refused() -> None:
-    with pytest.raises(ValueError, match="hazir degil"):
+    with pytest.raises(ValueError, match="is not ready"):
         resolve_config({"repo_id": "yaman/model", "source": "gguf"}, available_sources=["adapter"])
 
 
@@ -282,11 +282,11 @@ def test_publish_staging_includes_and_excludes_the_right_files(
 
     assert "adapter_config.json" in names
     assert "adapter_model.safetensors" in names
-    assert "README.md" in names, "model card yuklenmeli"
-    assert any("LICENSE" in name for name in names), "lisans yuklenmeli"
+    assert "README.md" in names, "the model card must be uploaded"
+    assert any("LICENSE" in name for name in names), "the license must be uploaded"
 
     for skipped in ("optimizer.pt", "trainer_state.json", "_manifest.json", "scheduler.pt"):
-        assert skipped not in names, f"{skipped} yuklenmemeli"
+        assert skipped not in names, f"{skipped} must not be uploaded"
 
 
 def test_publish_refuses_without_a_model_card(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -307,5 +307,5 @@ def test_publish_refuses_without_a_model_card(tmp_path, monkeypatch: pytest.Monk
     sys.modules["hf_hub_export_no_card"] = module
     spec.loader.exec_module(module)
 
-    with pytest.raises(RuntimeError, match="Model card"):
+    with pytest.raises(RuntimeError, match="model card"):
         module._write_model_card(tmp_path, {"model_card": ""})

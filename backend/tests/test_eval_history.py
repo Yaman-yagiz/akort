@@ -51,7 +51,7 @@ def test_movement_below_the_detectable_threshold_is_called_noise() -> None:
         [_point(0.86, detectable=0.198), _point(0.88, detectable=0.198)], "accuracy"
     )
     assert points[1]["improved"] is True
-    assert points[1]["noise"] is True, "0.02 fark bu set'te olculemez"
+    assert points[1]["noise"] is True, "a 0.02 difference cannot be measured on this set"
 
 
 def test_large_movement_is_not_noise() -> None:
@@ -101,7 +101,7 @@ def test_the_average_can_hide_a_changed_model() -> None:
 
     assert diff["counts"]["regressed"] == 2
     assert diff["counts"]["improved"] == 2
-    assert diff["churn"] == 4, "ortalama ayni ama dort ornek yer degistirdi"
+    assert diff["churn"] == 4, "same mean but four samples swapped places"
 
 
 def test_regressed_examples_are_listed_with_both_predictions() -> None:
@@ -166,8 +166,8 @@ def test_loss_uses_a_threshold_because_floats_never_match() -> None:
     base = [{"id": "1", "loss": 1.500}, {"id": "2", "loss": 2.000}]
     candidate = [{"id": "1", "loss": 1.502}, {"id": "2", "loss": 2.900}]
     diff = eval_history.compare_predictions(base, candidate, task_type="llm-sft", min_delta=0.01)
-    assert diff["counts"]["unchanged"] == 1, "0.002'lik oynama gurultudur"
-    assert diff["counts"]["regressed"] == 1, "loss'ta ARTIS kotulesmedir"
+    assert diff["counts"]["unchanged"] == 1, "a 0.002 wobble is noise"
+    assert diff["counts"]["regressed"] == 1, "an INCREASE in loss is a regression"
     assert diff["lower_is_better"] is True
 
 

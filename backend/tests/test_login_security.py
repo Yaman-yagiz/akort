@@ -114,7 +114,7 @@ async def test_login_still_works_when_redis_is_down(
     from redis.exceptions import ConnectionError as RedisConnectionError
 
     async def broken() -> Any:
-        raise RedisConnectionError("redis yok")
+        raise RedisConnectionError("no redis")
 
     monkeypatch.setattr(auth_service, "_redis", broken)
     ok = await _attempt(client, "researcher@example.com", "researcher12345", _ip())

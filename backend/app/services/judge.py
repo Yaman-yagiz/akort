@@ -158,11 +158,11 @@ DAHA IYI CEVAP:"""
 def _criterion_list(raw: Any) -> list[dict[str, str]]:
     if not isinstance(raw, list) or not raw:
         raise ValidationError(
-            "Yargic rubrigi en az bir olcut icermelidir.", code="judge_rubric_empty"
+            "The judge rubric must contain at least one criterion.", code="judge_rubric_empty"
         )
     if len(raw) > MAX_CRITERIA:
         raise ValidationError(
-            f"Rubrik en fazla {MAX_CRITERIA} olcut icerebilir; {len(raw)} verildi.",
+            f"The rubric can have at most {MAX_CRITERIA} criteria; {len(raw)} were given.",
             code="judge_rubric_too_long",
         )
     criteria: list[dict[str, str]] = []
@@ -170,18 +170,19 @@ def _criterion_list(raw: Any) -> list[dict[str, str]]:
     for item in raw:
         if not isinstance(item, dict):
             raise ValidationError(
-                "Her olcut {key, description} biciminde olmalidir.", code="judge_rubric_invalid"
+                "Each criterion must have the form {key, description}.",
+                code="judge_rubric_invalid",
             )
         key = str(item.get("key") or "").strip()
         description = str(item.get("description") or "").strip()
         if not key or not description:
             raise ValidationError(
-                "Her olcut bir 'key' ve bir 'description' tasimalidir.",
+                "Each criterion must have a 'key' and a 'description'.",
                 code="judge_rubric_invalid",
             )
         if key in seen:
             raise ValidationError(
-                f"Rubrikte tekrarlanan olcut: '{key}'.", code="judge_rubric_duplicate"
+                f"Duplicate criterion in the rubric: '{key}'.", code="judge_rubric_duplicate"
             )
         seen.add(key)
         criteria.append({"key": key, "description": description})
@@ -203,8 +204,8 @@ def resolve(
 
     if not model_ref:
         raise ValidationError(
-            "LLM-as-judge acik ama yargic modeli secilmedi. "
-            "metric_config.judge.base_model_id veya judge.model_ref verin.",
+            "LLM-as-judge is on but no judge model was chosen. "
+            "Set metric_config.judge.base_model_id or judge.model_ref.",
             code="judge_model_required",
         )
 
@@ -217,17 +218,17 @@ def resolve(
         or not (MIN_SCALE <= scale[0] < scale[1] <= MAX_SCALE)
     ):
         raise ValidationError(
-            f"Olcek [alt, ust] biciminde ve {MIN_SCALE}..{MAX_SCALE} araliginda olmalidir.",
+            f"The scale must have the form [low, high] within {MIN_SCALE}..{MAX_SCALE}.",
             code="judge_scale_invalid",
         )
 
     probe = int(raw.get("reference_probe", DEFAULT_REFERENCE_PROBE))
     if probe < 0:
-        raise ValidationError("reference_probe negatif olamaz.", code="judge_probe_invalid")
+        raise ValidationError("reference_probe cannot be negative.", code="judge_probe_invalid")
 
     position_probe = int(raw.get("position_probe", DEFAULT_POSITION_PROBE))
     if position_probe < 0:
-        raise ValidationError("position_probe negatif olamaz.", code="judge_probe_invalid")
+        raise ValidationError("position_probe cannot be negative.", code="judge_probe_invalid")
 
     resolved = {
         "model_ref": model_ref,
@@ -360,9 +361,9 @@ def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
             "measured": False,
             "pair_count": considered,
             "unreadable_count": unreadable,
-            "reason": "Yargic hicbir ciftte okunabilir bir tercih belirtmedi.",
+            "reason": "The judge did not state a readable preference for any pair.",
             # The UI builds its text from this code in its own language; `reason`
-            # is an ASCII Turkish fallback for API clients.
+            # is an English fallback for API clients.
             "reason_code": "position_no_decision",
             "samples": samples[:3],
         }
@@ -390,7 +391,7 @@ def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
     summary["position_biased"] = bias > POSITION_BIAS_THRESHOLD
     summary["inconsistent"] = conflict_rate > CONFLICT_RATE_THRESHOLD
 
-    # Each warning is carried in two forms: `warnings` (ASCII Turkish text; for API
+    # Each warning is carried in two forms: `warnings` (English text; for API
     # clients and the old UI) and `warning_items` (machine-readable
     # code + numbers enough to build the text; the UI builds the sentence in its
     # own language). Both are produced in the same loop so they do not drift apart.
@@ -398,12 +399,12 @@ def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
     items: list[dict[str, Any]] = []
     if summary["position_biased"]:
         first_preferred = first_position_rate > 0.5
-        preferred = "ilk" if first_preferred else "ikinci"
+        preferred = "first" if first_preferred else "second"
         warnings.append(
-            f"Yargic {preferred} siradaki cevabi sistematik olarak tercih ediyor "
-            f"(ilk konum orani {first_position_rate:.2f}, tarafsiz deger 0.50). "
-            "Puanlari karsilastirmada kullanmadan once rubrigi ya da yargic "
-            "modelini degistirin."
+            f"The judge systematically prefers the answer in the {preferred} slot "
+            f"(first-slot rate {first_position_rate:.2f}, unbiased value 0.50). "
+            "Change the rubric or the judge model before using these scores "
+            "for comparison."
         )
         items.append(
             {
@@ -416,16 +417,17 @@ def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
         )
     if summary["inconsistent"]:
         warnings.append(
-            f"Ayni ciftte iki sirada iki farkli karar verilmis "
-            f"(celiski orani {conflict_rate:.2f}). Yargic tutarli bir tercih uretmiyor."
+            f"The same pair got two different decisions in the two orders "
+            f"(conflict rate {conflict_rate:.2f}). The judge does not produce a consistent "
+            "preference."
         )
         items.append(
             {"code": "position_inconsistent", "params": {"conflict_rate": round(conflict_rate, 2)}}
         )
     if summary["underpowered"]:
         warnings.append(
-            f"Yalnizca {pair_count} cift karsilastirildi; bu sayida oranin kendisi "
-            f"gurultudur. En az {MIN_POSITION_PROBE} cift onerilir."
+            f"Only {pair_count} pairs were compared; at that size the rate itself "
+            f"is noise. At least {MIN_POSITION_PROBE} pairs are recommended."
         )
         items.append(
             {

@@ -37,12 +37,12 @@ function mountWithProbe(route: string) {
   )
 }
 
-describe('Kilavuz sayfasi', () => {
+describe('Guide page', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('tr')
   })
 
-  it('bolum listesi kayittaki tum bolumleri gosterir; ilk bolum acilir', async () => {
+  it('the chapter list shows all registered chapters; the first chapter opens', async () => {
     mount('/app/docs')
     const nav = screen.getByRole('navigation', { name: t('docs.chapters') })
     for (const chapter of DOC_CHAPTERS) {
@@ -58,7 +58,7 @@ describe('Kilavuz sayfasi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('bolum basliklari capali; sonraki bolume gecilir', async () => {
+  it('chapter headings have anchors; one can move to the next chapter', async () => {
     const chapter = DOC_CHAPTERS[3]
     mount(`/app/docs/${chapter.slug}`)
     const headings = await screen.findAllByRole('heading', { level: 2 })
@@ -78,7 +78,7 @@ describe('Kilavuz sayfasi', () => {
     )
   })
 
-  it('arama tum bolumlerde bulur ve sonuca gider', async () => {
+  it('search finds results in all chapters and goes to the result', async () => {
     mount('/app/docs/baslangic')
     await screen.findByRole('heading', { level: 1 })
     await userEvent.type(screen.getByRole('textbox', { name: t('docs.searchLabel') }), 'LoRA')
@@ -88,7 +88,7 @@ describe('Kilavuz sayfasi', () => {
     expect(screen.getByRole('textbox', { name: t('docs.searchLabel') })).toHaveValue('')
   })
 
-  it('bilinmeyen bolum ilk bolume yonlenir', async () => {
+  it('an unknown chapter redirects to the first chapter', async () => {
     mount('/app/docs/yok-boyle-bir-bolum')
     const nav = screen.getByRole('navigation', { name: t('docs.chapters') })
     await waitFor(() =>
@@ -99,14 +99,14 @@ describe('Kilavuz sayfasi', () => {
     )
   })
 
-  // Sorgu tek seferde yapistirilir: harf harf yazmak her tusta 14 bolumu yeniden
-  // arar ve yavas CI makinesinde testi 5 saniyelik sinirin ustune tasiyordu.
+  // The query is pasted in one go: typing it letter by letter searched the 14 chapters
+  // again on every key and pushed the test past the 5-second limit on a slow CI machine.
   async function typeQuery(input: HTMLElement, query: string) {
     await userEvent.click(input)
     await userEvent.paste(query)
   }
 
-  it('arama kutusu: temizle dugmesi ve Escape aramayi kapatir, Enter ilk sonuca gider', async () => {
+  it('search box: the clear button and Escape close the search, Enter goes to the first result', async () => {
     mountWithProbe('/app/docs/baslangic')
     await screen.findAllByRole('heading', { level: 2 })
     const search = screen.getByRole('textbox', { name: t('docs.searchLabel') })
@@ -134,7 +134,7 @@ describe('Kilavuz sayfasi', () => {
     )
   })
 
-  it('dar ekran bolum secici secilen bolumu acar', async () => {
+  it('the narrow-screen chapter picker opens the chosen chapter', async () => {
     mountWithProbe(`/app/docs/${DOC_CHAPTERS[0].slug}`)
     await screen.findAllByRole('heading', { level: 2 })
     const target = DOC_CHAPTERS[2]
@@ -148,7 +148,7 @@ describe('Kilavuz sayfasi', () => {
     )
   })
 
-  it('"Bu sayfada" baglantisi basliga kaydirir ve adrese capayi yazar', async () => {
+  it('the "On this page" link scrolls to the heading and writes the anchor into the address', async () => {
     const scrollIntoView = vi.fn()
     const original = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = scrollIntoView
@@ -170,7 +170,7 @@ describe('Kilavuz sayfasi', () => {
     }
   })
 
-  it('ham HTML islenmez; Markdown baglantilari guvenli', async () => {
+  it('raw HTML is not rendered; Markdown links are safe', async () => {
     const { DocMarkdown } = await import('@/components/domain/DocMarkdown')
     renderWithProviders(
       <DocMarkdown

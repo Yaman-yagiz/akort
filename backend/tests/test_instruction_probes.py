@@ -36,7 +36,9 @@ def test_language_is_told_apart_on_real_answers() -> None:
     assert probes.detect_language("L'acqua bolle a 100 gradi e la pressione è il fattore.") == (
         "italian"
     )
-    assert probes.detect_language("100") is None, "kelimesiz cevapta dil uydurulmaz"
+    assert probes.detect_language("100") is None, (
+        "no language is invented for an answer without words"
+    )
 
 
 @pytest.mark.parametrize(

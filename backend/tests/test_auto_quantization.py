@@ -110,7 +110,9 @@ async def test_auto_resolves_by_memory_and_the_job_keeps_the_choice(
         headers=researcher_headers,
     )
     assert created.status_code == 201, created.text
-    assert created.json()["config_json"]["quantization"] == "none", "is kaydi somut deger tasir"
+    assert created.json()["config_json"]["quantization"] == "none", (
+        "the job record carries a concrete value"
+    )
 
     # 8B bf16 LoRA does not fit in 8 GB: QLoRA is picked and the estimate is redone with 4-bit.
     large = {**request, "base_model_id": await _base_model_id("qwen3-8b")}

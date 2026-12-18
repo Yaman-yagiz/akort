@@ -50,7 +50,7 @@ class HardwareClass(StrEnum):
 class ProfileNote:
     """A single note belonging to a hardware profile or a backend.
 
-    `text` is an ASCII Turkish sentence: it is published verbatim in the `notes`
+    `text` is the server's sentence: it is published verbatim in the `notes`
     list as a fallback for API clients and the old UI. The UI builds the sentence
     in its own language from `code` and the numbers in `detail` (`note_items`).
     """
@@ -68,10 +68,10 @@ class BackendCapabilities:
     """The real capabilities of a compute backend."""
 
     bitsandbytes: bool
-    """4-bit/8-bit bnb quantization (QLoRA) destegi."""
+    """4-bit/8-bit bnb quantization (QLoRA) support."""
 
     paged_optimizers: bool
-    """paged_adamw_8bit gibi sayfalanmis optimizer'lar."""
+    """Paged optimizers such as paged_adamw_8bit."""
 
     flash_attention: bool
     bf16: bool
@@ -80,14 +80,14 @@ class BackendCapabilities:
     gradient_checkpointing: bool
     torch_compile: bool
     mlx: bool
-    """Apple MLX cercevesi (yalnizca Apple Silicon)."""
+    """Apple MLX framework (Apple Silicon only)."""
 
     llama_cpp: bool
-    """GGUF ile yerel inference."""
+    """Local inference with GGUF."""
 
     vllm: bool
     container_gpu_passthrough: bool
-    """Docker konteynerine GPU aktarilabilir mi."""
+    """Whether the GPU can be passed through to a Docker container."""
 
     notes: tuple[ProfileNote, ...] = field(default=())
 
@@ -123,17 +123,17 @@ CAPABILITIES: dict[ComputeBackend, BackendCapabilities] = {
         notes=(
             ProfileNote(
                 "mps_no_bitsandbytes",
-                "bitsandbytes CUDA'ya baglidir; Apple Silicon'da 4-bit/8-bit QLoRA "
-                "kullanilamaz. Kucuk modeller bf16 LoRA ile egitilebilir.",
+                "bitsandbytes depends on CUDA, so 4-bit/8-bit QLoRA is not available on "
+                "Apple Silicon. Small models can be trained with bf16 LoRA.",
             ),
             ProfileNote(
                 "mps_no_docker_gpu",
-                "Docker macOS'ta GPU'ya erisemez; egitim host process runner ile calisir.",
+                "Docker cannot reach the GPU on macOS; training runs with the host process runner.",
             ),
             ProfileNote(
                 "mps_shared_memory",
-                "Bellek CPU ile paylasilir; buyuk modellerde sistem takas yapmaya "
-                "baslar ve hiz ciddi duser.",
+                "Memory is shared with the CPU; with large models the system starts "
+                "swapping and speed drops sharply.",
             ),
         ),
     ),
@@ -153,7 +153,8 @@ CAPABILITIES: dict[ComputeBackend, BackendCapabilities] = {
         notes=(
             ProfileNote(
                 "rocm_unverified",
-                "ROCm destegi bu surumde dogrulanmadi; kapasite hesabi bilgi amaclidir.",
+                "ROCm support is not verified in this release; the capacity calculation is "
+                "informational.",
             ),
         ),
     ),
@@ -173,8 +174,8 @@ CAPABILITIES: dict[ComputeBackend, BackendCapabilities] = {
         notes=(
             ProfileNote(
                 "cpu_slow",
-                "CPU egitimi yalnizca cok kucuk modeller ve dogrulama amaclidir; "
-                "GPU'ya gore 20-100 kat yavastir.",
+                "CPU training is only for very small models and validation; it is "
+                "20-100 times slower than a GPU.",
                 {"slowdown_min": 20, "slowdown_max": 100},
             ),
         ),
@@ -215,43 +216,44 @@ class HardwareProfile:
     hardware_class: HardwareClass
 
     accelerator_memory_mb: int
-    """Ayrik GPU'da VRAM; birlesik bellekte toplam sistem bellegi."""
+    """VRAM on a discrete GPU; total system memory with unified memory."""
 
     system_ram_mb: int | None
-    """Makinenin RAM'i. Katalogdaki ayrik kart profillerinde None: kartin
-    katalogu takildigi makinenin RAM'ini bilemez (eskiden her karta 32 GB
-    yaziliyordu ve Donanim sayfasi bunu makinenin degeri gibi gosteriyordu)."""
+    """The machine's RAM. None in the catalog's discrete card profiles: the card
+    catalog cannot know the RAM of the machine the card is installed in (32 GB used
+    to be written for every card and the Hardware page showed it as the machine's
+    value)."""
     cpu_cores: int | None
 
     unified_memory: bool = False
     usable_memory_fraction: float = DISCRETE_USABLE_FRACTION
-    """Modele ayrilabilecek bellek orani.
+    """Share of memory that can be given to the model.
 
-    Ayrik GPU'da surucu ve goruntuleme payi; birlesik bellekte isletim
-    sisteminin payi cikarilir (Apple'in `iogpu.wired_limit_pct` varsayilani
-    yaklasik %75'tir).
+    On a discrete GPU the driver and display share is subtracted; with unified
+    memory the operating system's share (Apple's `iogpu.wired_limit_pct` default
+    is about 75%).
     """
 
     compute_capability: str | None = None
     memory_bandwidth_gbps: float | None = None
 
     tdp_watts: int | None = None
-    """Ureticinin BILDIRDIGI tepe guc tuketimi - olcum DEGILDIR.
+    """Peak power draw REPORTED by the manufacturer - NOT a measurement.
 
-    Yalnizca yap/satin al hesabinda "bu kartla ayda ne kadar elektrik"
-    sorusu icin kullanilir; gercek bir kosunun enerjisi telemetriden
-    integre edilir (bkz. `services/resources.py`). Apple SoC'lerde uretici
-    boyle bir deger yayinlamaz, bu yuzden None birakilir ve uydurulmaz.
+    Used only in the make-or-buy calculation for the question "how much
+    electricity per month with this card"; the energy of a real run is
+    integrated from telemetry (see `services/resources.py`). Manufacturers do
+    not publish such a value for Apple SoCs, so it is left None, not made up.
     """
 
     vendor: str = ""
     notes: tuple[ProfileNote, ...] = field(default=())
     is_fallback: bool = False
-    """Donanim OLCULEMEDIGINDE kullanilan yedek profil mi.
+    """Whether this is the fallback profile used when the hardware CANNOT BE MEASURED.
 
-    Bu bir "hedef donanim" isareti DEGILDIR. Platformun sabit bir
-    referans karti yoktur; bu bayrak yalnizca "olcum yoksa hesabi neyin
-    uzerinden yaptik" sorusunu yanitlar ve yanitta gorunur kalir.
+    It is NOT a "target hardware" marker. The platform has no fixed reference
+    card; this flag only answers "what did we base the calculation on without a
+    measurement" and stays visible in the response.
     """
 
     @property
@@ -338,8 +340,8 @@ def _apple(
         notes = (
             ProfileNote(
                 "bandwidth_unmeasured",
-                "Bellek bant genisligi olculmemis; token/s tahmini verilmez. "
-                "`make agent-once` ile kendi makinenizde olcebilirsiniz.",
+                "Memory bandwidth has not been measured, so no tokens/s estimate is given. "
+                "Measure it on your own machine with `make agent-once`.",
             ),
         )
     return HardwareProfile(
@@ -365,7 +367,7 @@ def _apple(
 # underestimates it - better to promise less than too much.
 FALLBACK_PROFILE = HardwareProfile(
     key="fallback-8gb",
-    name="Olculemeyen donanim (varsayim: 8 GB)",
+    name="Unmeasured hardware (assumed: 8 GB)",
     backend=ComputeBackend.CUDA,
     hardware_class=HardwareClass.DISCRETE_GPU,
     accelerator_memory_mb=8 * 1024,
@@ -376,9 +378,9 @@ FALLBACK_PROFILE = HardwareProfile(
     notes=(
         ProfileNote(
             "fallback_assumed",
-            "Donanim olculemedi; bu profil bir VARSAYIMDIR. Gercek degerler "
-            "icin `make agent` ile host ajanini calistirin ya da Donanim "
-            "sayfasindan profil secin.",
+            "Hardware could not be measured; this profile is an ASSUMPTION. For real "
+            "values run the host agent with `make agent`, or pick a profile on the "
+            "Hardware page.",
             {"assumed_memory_gb": 8},
         ),
     ),
@@ -457,7 +459,7 @@ PROFILES: list[HardwareProfile] = [
     # (MemTotal) or the host agent; this profile is used only without a measurement.
     HardwareProfile(
         key="dgx-spark-gb10-128gb",
-        name="NVIDIA DGX Spark — GB10 (128 GB birlesik)",
+        name="NVIDIA DGX Spark — GB10 (128 GB unified)",
         backend=ComputeBackend.CUDA,
         hardware_class=HardwareClass.UNIFIED_MEMORY,
         accelerator_memory_mb=124_542,
@@ -478,26 +480,26 @@ PROFILES: list[HardwareProfile] = [
         notes=(
             ProfileNote(
                 "spark_unified_memory",
-                "Birlesik bellek: 128 GB CPU ve GPU arasinda paylasilir (isletim "
-                "sisteminin gordugu ~121,6 GiB); kullanilabilir pay olculmemis bir "
-                "varsayimdir.",
+                "Unified memory: 128 GB is shared between CPU and GPU (the operating "
+                "system sees ~121.6 GiB); the usable share is an unmeasured "
+                "assumption.",
                 {"total_gb": 128, "visible_gib": 121.6},
             ),
             ProfileNote(
                 "spark_arm64_images",
-                "CPU aarch64'tur. Varsayilan egitim imajlari linux/amd64'tur; bu "
-                "makinede NGC tabanli arm64 imajlari gerekir: make build-training-spark.",
+                "The CPU is aarch64. The default training images are linux/amd64; this "
+                "machine needs NGC-based arm64 images: make build-training-spark.",
             ),
             ProfileNote(
                 "spark_host_lockup",
-                "Bellek tasmasi Python OOM'u yerine host kilitlenmesi olarak "
-                "gelebilir; TRAINING_CUDA_MEMORY_FRACTION ile surec basina tavan "
-                "konur (docs/hardware/dgx-spark.tr.md).",
+                "Running out of memory can lock up the host instead of raising a Python "
+                "OOM; TRAINING_CUDA_MEMORY_FRACTION sets a per-process cap "
+                "(docs/hardware/dgx-spark.tr.md).",
             ),
             ProfileNote(
                 "spark_bandwidth_reported",
-                "Bant genisligi ureticinin bildirdigi degerdir, olculmemistir. "
-                "Kendi makinenizde olcmek icin: make agent-once",
+                "Bandwidth is the manufacturer's reported value, not a measurement. "
+                "To measure it on your own machine: make agent-once",
             ),
         ),
     ),
@@ -522,7 +524,7 @@ PROFILES: list[HardwareProfile] = [
     # --- CPU ----------------------------------------------------------------
     HardwareProfile(
         key="cpu-16gb",
-        name="Yalnizca CPU (16 GB RAM)",
+        name="CPU only (16 GB RAM)",
         backend=ComputeBackend.CPU,
         hardware_class=HardwareClass.CPU_ONLY,
         accelerator_memory_mb=16 * 1024,
@@ -533,7 +535,7 @@ PROFILES: list[HardwareProfile] = [
     ),
     HardwareProfile(
         key="cpu-32gb",
-        name="Yalnizca CPU (32 GB RAM)",
+        name="CPU only (32 GB RAM)",
         backend=ComputeBackend.CPU,
         hardware_class=HardwareClass.CPU_ONLY,
         accelerator_memory_mb=32 * 1024,
@@ -711,7 +713,7 @@ def measured_profile(detected: dict[str, Any]) -> HardwareProfile | None:
     except ValueError:
         return None
     return custom_profile(
-        name=name or "Olculmus donanim",
+        name=name or "Measured hardware",
         backend=backend,
         accelerator_memory_mb=memory,
         system_ram_mb=int(detected["system_ram_mb"]) if detected.get("system_ram_mb") else None,
@@ -782,7 +784,7 @@ def custom_profile(
         memory_bandwidth_gbps=memory_bandwidth_gbps,
         compute_capability=compute_capability,
         tdp_watts=tdp_watts,
-        vendor="Olculmus" if measured else "Ozel",
+        vendor="Measured" if measured else "Custom",
         notes=_custom_notes(measured=measured, spec_profile=spec_profile, spec_fields=spec_fields),
     )
 
@@ -793,24 +795,27 @@ def _custom_notes(
     notes: list[ProfileNote] = []
     if measured:
         notes.append(
-            ProfileNote("measured_profile", "Bu profil makinenizden OLCULEN degerlerden uretildi.")
+            ProfileNote(
+                "measured_profile", "This profile was built from values MEASURED on your machine."
+            )
         )
     else:
         notes.append(
             ProfileNote(
                 "custom_profile",
-                "Bu profil elle girilen degerlerden uretildi; makinede olculmedi.",
+                "This profile was built from values entered by hand; it was not measured on "
+                "the machine.",
             )
         )
     if spec_profile is not None and spec_fields:
-        labels = {"bandwidth": "bant genisligi", "tdp": "TDP"}
-        fields = " ve ".join(labels[name] for name in spec_fields)
+        labels = {"bandwidth": "bandwidth", "tdp": "TDP"}
+        fields = " and ".join(labels[name] for name in spec_fields)
         notes.append(
             ProfileNote(
                 "spec_from_catalog",
-                f"{fields[:1].upper()}{fields[1:]} ureticinin bildirdigi degerdir "
-                f"({spec_profile.name}); olculmedi. Bellek, cekirdek ve RAM bu makinede "
-                "olculdu.",
+                f"{fields[:1].upper()}{fields[1:]}: the manufacturer's reported value "
+                f"({spec_profile.name}), not measured. Memory, cores and RAM were measured on "
+                "this machine.",
                 {
                     "profile": spec_profile.key,
                     "profile_name": spec_profile.name,

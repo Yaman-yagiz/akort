@@ -56,10 +56,10 @@ def _online(url: str) -> bool:
 
 
 needs_hf = pytest.mark.skipif(
-    not _online(f"{HF_SERVER}/splits?dataset={HF_REF}"), reason="datasets-server erisilemiyor"
+    not _online(f"{HF_SERVER}/splits?dataset={HF_REF}"), reason="datasets-server unreachable"
 )
 needs_kaggle = pytest.mark.skipif(
-    not _online("https://www.kaggle.com"), reason="kaggle.com erisilemiyor"
+    not _online("https://www.kaggle.com"), reason="kaggle.com unreachable"
 )
 
 
@@ -225,7 +225,7 @@ def test_hf_import_matches_source_exactly(
     assert version["row_count"] == len(expected) == 250 - skipped
 
     got = imported_rows(researcher, version)
-    assert got == expected, "icerik kaynaktan farkli"
+    assert got == expected, "the content differs from the source"
     # Line breaks and Turkish characters are kept.
     assert any("\n" in row["output"] for row in got)
     assert any(ch in json.dumps(got, ensure_ascii=False) for ch in "şğıöçü")
@@ -284,7 +284,7 @@ def test_hf_negative_refs(researcher: Api, project: dict[str, Any]) -> None:
     assert missing.status_code in (404, 409), missing.text[:200]
     if missing.status_code == 409:
         assert missing.json()["code"] == "hf_not_found_or_gated", missing.text[:200]
-    assert "bulunamadi" in missing.json()["message"]
+    assert "not found" in missing.json()["message"]
 
     # Gated repo: if the token has no access, either "gated" or a clear refusal.
     gated = inspect(
@@ -316,7 +316,7 @@ def test_hf_negative_refs(researcher: Api, project: dict[str, Any]) -> None:
     leftovers = researcher.ok(
         researcher.get("/v1/datasets", params={"project_id": project["id"], "search": name})
     )
-    assert leftovers["total"] == 0, "gecersiz kimlikle bos bir veri seti olusturuldu"
+    assert leftovers["total"] == 0, "an empty dataset was created with invalid credentials"
 
 
 @needs_hf
@@ -389,7 +389,7 @@ def test_hf_mapping_to_missing_column_fails_clearly(
     assert version["status"] == "invalid"
     error = version["validation_errors_json"][0]
     assert error["code"] == "import_failed"
-    assert "esleme" in error["message"].lower()
+    assert "mapping" in error["message"].lower()
 
 
 @needs_hf
@@ -417,7 +417,7 @@ def test_failed_import_keeps_reason_after_revalidate(
     # The UI shows a 'Yeniden dogrula' (revalidate) button on an 'invalid' version.
     researcher.ok(researcher.post(f"/v1/dataset-versions/{version_id}/revalidate"))
     again = wait_version(researcher, version_id, timeout=300)
-    assert again["validation_errors_json"], "kullanici neden gecersiz oldugunu artik goremiyor"
+    assert again["validation_errors_json"], "the user can no longer see why it is invalid"
 
 
 @needs_hf

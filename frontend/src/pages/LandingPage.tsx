@@ -214,7 +214,7 @@ export default function LandingPage() {
                 {[
                   'Frontend (SPA) → FastAPI',
                   'FastAPI → PostgreSQL · Redis · MinIO · MLflow',
-                  'Redis (arq) → worker-gpu (GPU_WORKER_MAX_JOBS, bellek defteri) · worker-cpu',
+                  'Redis (arq) → worker-gpu (GPU_WORKER_MAX_JOBS, memory ledger) · worker-cpu',
                   'worker-gpu → training container (allowlist image)',
                 ].map((line) => (
                   <p

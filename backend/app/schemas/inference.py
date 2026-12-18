@@ -39,18 +39,24 @@ class SessionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     max_model_len: int = Field(
-        default=4096, ge=256, le=1_048_576, description="Istem + yanitin en uzun boyu (token)."
+        default=4096,
+        ge=256,
+        le=1_048_576,
+        description="Maximum length of prompt + response (tokens).",
     )
     gpu_memory_utilization: float = Field(
         default=0.4,
         ge=0.05,
         le=0.95,
         description=(
-            "vLLM'in ayirdigi bellek payi. Birlesik bellekte (DGX Spark) toplam 0,5'i "
-            "gecemez; oturum acik oldukca sonraki islerin tavani bu kadar duser."
+            "Memory fraction vLLM reserves. On unified memory (DGX Spark) the total cannot "
+            "exceed 0.5; while the session is open, the ceiling of later jobs drops by "
+            "this much."
         ),
     )
-    max_num_seqs: int = Field(default=8, ge=1, le=256, description="Es zamanli dizi sayisi.")
+    max_num_seqs: int = Field(
+        default=8, ge=1, le=256, description="Number of concurrent sequences."
+    )
     max_num_batched_tokens: int | None = Field(default=None, ge=256, le=262_144)
     dtype: Literal["auto", "bfloat16", "float16"] = "auto"
     kv_cache_dtype: Literal["auto", "fp8"] = "auto"
@@ -60,16 +66,16 @@ class SessionConfig(BaseModel):
     enforce_eager: bool = False
     language_model_only: bool = Field(
         default=False,
-        description="Cok kipli modelde goruntu kodlayicisini yuklemez (KV icin yer acar).",
+        description="Does not load the image encoder of a multimodal model (frees room for KV).",
     )
     trust_remote_code: bool = Field(
         default=False,
-        description="Model deposundaki Python kodunu calistirir. Yalnizca guvenilen modellerde.",
+        description="Runs the Python code in the model repository. Only for trusted models.",
     )
     attention_backend: Literal["flashinfer", "flash_attn", "triton_attn"] | None = None
     moe_backend: Literal["marlin", "triton", "cutlass", "flashinfer"] | None = None
     speculative_mtp_tokens: int | None = Field(
-        default=None, ge=1, le=8, description="MTP ile tahmin edilen ek token sayisi."
+        default=None, ge=1, le=8, description="Number of extra tokens predicted with MTP."
     )
     load_format: Literal["auto", "safetensors", "fastsafetensors"] = "auto"
     reasoning_parser: ReasoningParser | None = None
@@ -79,11 +85,11 @@ class SessionConfig(BaseModel):
     @model_validator(mode="after")
     def _tool_choice_needs_parser(self) -> SessionConfig:
         if self.enable_auto_tool_choice and not self.tool_call_parser:
-            raise ValueError("enable_auto_tool_choice bir tool_call_parser ister.")
+            raise ValueError("enable_auto_tool_choice requires a tool_call_parser.")
         if self.max_num_batched_tokens is not None and self.max_num_batched_tokens < (
             self.max_num_seqs
         ):
-            raise ValueError("max_num_batched_tokens, max_num_seqs'ten kucuk olamaz.")
+            raise ValueError("max_num_batched_tokens cannot be smaller than max_num_seqs.")
         return self
 
 
@@ -154,10 +160,10 @@ class SessionCreate(BaseModel):
     @model_validator(mode="after")
     def _exactly_one_source(self) -> SessionCreate:
         if (self.base_model_id is None) == (self.model_version_id is None):
-            raise ValueError("Tam olarak bir kaynak secin: base_model_id ya da model_version_id.")
+            raise ValueError("Choose exactly one source: base_model_id or model_version_id.")
         if self.base_model_id is not None and self.weights != "auto":
             raise ValueError(
-                "Agirlik secimi yalnizca model versiyonundan acilan oturumda gecerlidir."
+                "Choosing weights applies only to a session opened from a model version."
             )
         return self
 
@@ -246,7 +252,7 @@ class BenchmarkCreate(BaseModel):
         unknown = sorted(set(value) - set(BENCHMARK_LEVELS))
         if unknown:
             raise ValueError(
-                f"Es zamanlilik {unknown} desteklenmiyor; secenekler: {list(BENCHMARK_LEVELS)}."
+                f"Concurrency {unknown} is not supported; options: {list(BENCHMARK_LEVELS)}."
             )
         return sorted(set(value))
 

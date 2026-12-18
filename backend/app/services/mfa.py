@@ -82,7 +82,7 @@ def needs_setup(user: User) -> bool:
 def _require_local(user: User) -> None:
     if user.auth_provider != "local":
         raise ConflictError(
-            "SSO ile giren kullanicinin iki adimli dogrulamasini kimlik saglayici yurutur.",
+            "For a user who signs in with SSO, the identity provider runs two-step verification.",
             code="mfa_managed_by_idp",
         )
 
@@ -170,7 +170,7 @@ def _check_lock(user: User) -> None:
     if locked is not None and locked > utcnow():
         seconds = max(1, math.ceil((locked - utcnow()).total_seconds()))
         raise RateLimitedError(
-            f"Cok fazla hatali kod. {seconds} saniye sonra tekrar deneyin.",
+            f"Too many wrong codes. Try again in {seconds} seconds.",
             retry_after=seconds,
             code="mfa_locked",
         )
@@ -202,7 +202,7 @@ async def _fail(session: AsyncSession, user: User, context: Context, *, stage: s
     await session.commit()
     if locked:
         _check_lock(user)
-    raise ValidationError("Kod hatali ya da suresi gecmis.", code="mfa_code_invalid")
+    raise ValidationError("The code is wrong or has expired.", code="mfa_code_invalid")
 
 
 def _succeeded(user: User) -> None:
@@ -217,7 +217,7 @@ async def begin_setup(session: AsyncSession, user: User) -> tuple[str, str]:
     """(secret, otpauth URL). The secret is returned only in this response."""
     _require_local(user)
     if user.mfa_enabled:
-        raise ConflictError("Iki adimli dogrulama zaten acik.", code="mfa_already_enabled")
+        raise ConflictError("Two-step verification is already on.", code="mfa_already_enabled")
     secret = totp.new_secret()
     user.mfa_pending_secret_enc = encrypt_secret(secret, purpose=SECRET_PURPOSE)
     user.mfa_pending_at = utcnow()
@@ -231,12 +231,12 @@ async def confirm_setup(
     """Confirms the pending secret with a code, enables MFA; returns the recovery codes."""
     _require_local(user)
     if user.mfa_enabled:
-        raise ConflictError("Iki adimli dogrulama zaten acik.", code="mfa_already_enabled")
+        raise ConflictError("Two-step verification is already on.", code="mfa_already_enabled")
     pending = decrypt_secret(user.mfa_pending_secret_enc, purpose=SECRET_PURPOSE)
     started = user.mfa_pending_at
     if pending is None or started is None or utcnow() - started > PENDING_TTL:
         raise ConflictError(
-            "Kurulum bulunamadi ya da suresi doldu; yeniden baslatin.",
+            "Setup not found or expired; start again.",
             code="mfa_setup_expired",
         )
     _check_lock(user)
@@ -277,7 +277,7 @@ async def verify(
         # SECRET_KEY changed: the secret cannot be decrypted. The user is not
         # considered to have locked themselves out; an admin resets the MFA.
         raise ConflictError(
-            "Iki adimli dogrulama sirri okunamadi; yoneticiden MFA sifirlamasi isteyin.",
+            "The two-step verification secret could not be read; ask an admin to reset MFA.",
             code="mfa_secret_unreadable",
         )
     candidate = totp.normalize(code)
@@ -306,7 +306,7 @@ async def verify(
             await session.flush()
             return "recovery"
     await _fail(session, user, context, stage=stage)
-    raise AssertionError("ulasilmaz")  # pragma: no cover - _fail always raises
+    raise AssertionError("unreachable")  # pragma: no cover - _fail always raises
 
 
 # --- Disable, new codes, reset -------------------------------------------------
@@ -329,10 +329,10 @@ async def disable(
     """The user disables their own MFA: requires the password AND a valid code."""
     _require_local(user)
     if not user.mfa_enabled:
-        raise ConflictError("Iki adimli dogrulama zaten kapali.", code="mfa_not_enabled")
+        raise ConflictError("Two-step verification is already off.", code="mfa_not_enabled")
     if is_required(user):
         raise ConflictError(
-            "Rolunuz icin iki adimli dogrulama zorunlu; kapatilamaz.",
+            "Two-step verification is required for your role; it cannot be turned off.",
             code="mfa_required_by_policy",
         )
     from app.services.auth import verify_current_password
@@ -365,7 +365,7 @@ async def regenerate_recovery_codes(
 ) -> list[str]:
     _require_local(user)
     if not user.mfa_enabled:
-        raise ConflictError("Iki adimli dogrulama kapali.", code="mfa_not_enabled")
+        raise ConflictError("Two-step verification is off.", code="mfa_not_enabled")
     await verify(session, user, code, context, stage="recovery_codes")
     codes = await _replace_recovery_codes(session, user)
     await record_audit(
@@ -395,11 +395,13 @@ async def admin_reset(
 
     if target.id == actor.id:
         raise ConflictError(
-            "Kendi iki adimli dogrulamanizi Ayarlar'dan kapatin (parola ve kod gerekir).",
+            "Turn off your own two-step verification in Settings (password and code required).",
             code="mfa_reset_self",
         )
     if not target.mfa_enabled and target.mfa_pending_secret_enc is None:
-        raise ConflictError("Bu kullanicinin iki adimli dogrulamasi yok.", code="mfa_not_enabled")
+        raise ConflictError(
+            "This user does not have two-step verification.", code="mfa_not_enabled"
+        )
     await _clear(session, target)
     await revoke_sessions(session, target.id)
     await record_audit(

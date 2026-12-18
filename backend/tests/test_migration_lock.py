@@ -27,7 +27,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 def _lock_id() -> int:
     source = (BACKEND / "alembic" / "env.py").read_text(encoding="utf-8")
     match = re.search(r"^MIGRATION_LOCK_ID = (0x[0-9A-Fa-f]+|\d+)", source, re.M)
-    assert match, "env.py migration kilidi tanimlamiyor"
+    assert match, "env.py does not define a migration lock"
     return int(match.group(1), 0)
 
 
@@ -58,7 +58,7 @@ async def test_a_second_upgrade_waits_for_the_one_holding_the_lock() -> None:
             try:
                 # While the lock is held the second process waits without reading the version.
                 await asyncio.sleep(4)
-                assert process.returncode is None, "kilit tutulurken upgrade bitti"
+                assert process.returncode is None, "the upgrade finished while the lock was held"
             finally:
                 await holder.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": _lock_id()})
                 await holder.commit()

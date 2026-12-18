@@ -84,11 +84,11 @@ def test_an_unlisted_flag_or_a_missing_file_does_not_start_the_engine(tmp_path: 
     model = write_gguf(tmp_path / "m.gguf")
     spec = {"host": "h", "port": 1, "served_model_name": "m", "llama_server_bin": str(binary)}
 
-    with pytest.raises(RuntimeError, match="Izin verilmeyen"):
+    with pytest.raises(RuntimeError, match="flag not allowed"):
         serve.llamacpp_argv({**spec, "llamacpp_args": ["--rpc", "evil:1"]}, str(model))
-    with pytest.raises(RuntimeError, match="GGUF dosyasi bulunamadi"):
+    with pytest.raises(RuntimeError, match="GGUF file not found"):
         serve.llamacpp_argv(spec, str(tmp_path / "yok.gguf"))
-    with pytest.raises(RuntimeError, match="llama-server bulunamadi"):
+    with pytest.raises(RuntimeError, match="llama-server not found"):
         serve.llamacpp_argv({**spec, "llama_server_bin": str(tmp_path / "yok")}, str(model))
 
 
@@ -123,7 +123,7 @@ def test_the_host_check_uses_the_gguf_size_not_parameters_times_dtype() -> None:
     gguf = estimate_session_mb(XIYAN_GGUF, {"max_model_len": 2048, "max_num_seqs": 1})
     bf16 = estimate_session_mb({"param_count": XIYAN_GGUF["param_count"]}, {})
     assert gguf is not None and bf16 is not None
-    assert gguf < bf16, "Q4_K_M dosyasi bf16 agirligin cok altinda"
+    assert gguf < bf16, "the Q4_K_M file is far below the bf16 weights"
 
 
 # --- Engine choice (API) ----------------------------------------------------------

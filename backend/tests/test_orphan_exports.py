@@ -88,7 +88,7 @@ async def test_a_long_stuck_export_is_failed_not_left_queued(
     status, message = await _status(export_id)
     assert status == "failed"
     # The user must know WHAT TO DO: the job is stuck and can be restarted.
-    assert "yeniden" in (message or "").lower()
+    assert "restart" in (message or "").lower()
 
 
 async def test_a_recent_export_is_left_alone(seeded: dict[str, Any], version_id: uuid.UUID) -> None:
@@ -136,7 +136,7 @@ async def test_an_export_waiting_for_memory_is_not_orphaned(
         reservation = MemoryReservation(
             kind=admission.EXPORT,
             ref_id=export_id,
-            label="disa aktarim gguf",
+            label="export gguf",
             memory_mb=4096,
             status=admission.WAITING,
             requested_at=utcnow() - timedelta(hours=7),

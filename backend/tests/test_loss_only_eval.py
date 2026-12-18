@@ -43,7 +43,7 @@ class BaseTrainer:
     def prediction_step(
         self, model: Any, inputs: Any, prediction_loss_only: bool, ignore_keys=None
     ):  # type: ignore[no-untyped-def]
-        self.calls.append("yamali-yol")  # Unsloth forces the logits here
+        self.calls.append("patched-path")  # Unsloth forces the logits here
         return ("logitli", "logits", "labels")
 
     def _prepare_inputs(self, inputs: dict[str, Any]) -> dict[str, Any]:
@@ -74,14 +74,14 @@ def test_a_loss_only_evaluation_never_takes_the_logits_path(fake_torch: None) ->
 @pytest.mark.parametrize(
     ("inputs", "loss_only"),
     [({"labels": [1]}, False), ({"input_ids": [1]}, True)],
-    ids=["metrik-isteniyor", "etiket-yok"],
+    ids=["metric-requested", "no-labels"],
 )
 def test_logits_are_still_produced_when_someone_needs_them(
     fake_torch: None, inputs: dict[str, Any], loss_only: bool
 ) -> None:
     trainer = training_backend.loss_only_eval(BaseTrainer)()
     assert trainer.prediction_step(None, inputs, prediction_loss_only=loss_only)[0] == "logitli"
-    assert trainer.calls == ["yamali-yol"]
+    assert trainer.calls == ["patched-path"]
 
 
 def test_the_llm_scripts_use_the_wrapper() -> None:

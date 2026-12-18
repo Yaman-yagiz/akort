@@ -259,12 +259,12 @@ def validate_kaggle_token(value: str) -> str:
     """Format check. The prefix is not required; see `_KAGGLE_MIN_LENGTH`."""
     token = value.strip()
     if not token:
-        raise ValidationError("Token bos olamaz.", code="empty_token")
+        raise ValidationError("The token must not be empty.", code="empty_token")
     if any(character.isspace() for character in token):
-        raise ValidationError("Token bosluk karakteri iceremez.", code="invalid_token_format")
+        raise ValidationError("The token must not contain whitespace.", code="invalid_token_format")
     if len(token) < _KAGGLE_MIN_LENGTH:
         raise ValidationError(
-            "Token beklenenden kisa; eksik kopyalanmis olabilir.",
+            "The token is shorter than expected; it may have been copied incompletely.",
             code="invalid_token_format",
         )
     return token
@@ -274,20 +274,21 @@ def validate_hf_token(value: str) -> str:
     """Format check. Does not verify validity; only catches obvious mistakes."""
     token = value.strip()
     if not token:
-        raise ValidationError("Token bos olamaz.", code="empty_token")
+        raise ValidationError("The token must not be empty.", code="empty_token")
     if any(character.isspace() for character in token):
         raise ValidationError(
-            "Token bosluk karakteri iceremez. Kopyalarken fazladan karakter alinmis olabilir.",
+            "The token must not contain whitespace. Extra characters may have been "
+            "copied along with it.",
             code="invalid_token_format",
         )
     if len(token) < _HF_MIN_LENGTH:
         raise ValidationError(
-            "Token beklenenden kisa; eksik kopyalanmis olabilir.",
+            "The token is shorter than expected; it may have been copied incompletely.",
             code="invalid_token_format",
         )
     if not token.startswith(_HF_PREFIX):
         raise ValidationError(
-            "Hugging Face erisim token'lari 'hf_' ile baslar.",
+            "Hugging Face access tokens start with 'hf_'.",
             code="invalid_token_format",
         )
     return token

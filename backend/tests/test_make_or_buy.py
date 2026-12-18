@@ -88,11 +88,11 @@ def test_the_speed_assumption_is_declared() -> None:
     assumptions = result["assumptions"]
     assert assumptions["cloud_speed_is_measured"] is False
     assert assumptions["cloud_relative_speed"] == 1.0
-    assert "onyargilidir" in assumptions["bias"]
+    assert "biased in favour" in assumptions["bias"]
     # If the user enters a ratio, the "same speed" assumption is no longer written.
     faster = make_or_buy.analyze(tokens_per_month=10_000_000, **{**BASE, "cloud_relative_speed": 3})
-    assert "onyargilidir" not in faster["assumptions"]["bias"]
-    assert "3 kat" in faster["assumptions"]["bias"]
+    assert "biased in favour" not in faster["assumptions"]["bias"]
+    assert "(3x)" in faster["assumptions"]["bias"]
 
 
 def test_a_faster_rented_gpu_shifts_the_answer() -> None:

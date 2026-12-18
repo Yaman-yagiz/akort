@@ -152,7 +152,7 @@ def main() -> int:
         label_names = sorted({str(row["label"]) for rows in splits.values() for row in rows})
         label_to_id = {name: index for index, name in enumerate(label_names)}
         if len(label_names) < 2:
-            reporter.error("data_error", {"message": "En az iki sinif gerekir."})
+            reporter.error("data_error", {"message": "At least two classes are required."})
             return EXIT_ERROR
 
         base_model = spec["base_model"]
@@ -179,7 +179,7 @@ def main() -> int:
         elif not spec_augment:
             reporter.warning(
                 "spec_augment_unsupported",
-                {"model": model_ref, "detail": "Bu mimaride SpecAugment ayari yok."},
+                {"model": model_ref, "detail": "This architecture has no SpecAugment setting."},
             )
 
         reporter.stage("preprocessing")
@@ -239,7 +239,7 @@ def main() -> int:
             class_weights = torch.tensor(
                 (counts.sum() / (len(label_names) * counts)), dtype=torch.float32
             )
-            reporter.log(f"Dengeli sinif agirliklari: {class_weights.tolist()}")
+            reporter.log(f"Balanced class weights: {class_weights.tolist()}")
 
         checkpoints_dir = OUTPUT_DIR / "checkpoints"
         checkpoints_dir.mkdir(parents=True, exist_ok=True)

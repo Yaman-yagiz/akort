@@ -39,8 +39,8 @@ def test_every_route_declares_exactly_one_permission() -> None:
             missing.append(f"{sorted(route.methods)} {route.path}")
         elif len(gates) > 1:
             doubled.append(f"{sorted(route.methods)} {route.path}")
-    assert not missing, f"yetki bildirmeyen uc: {missing}"
-    assert not doubled, f"birden fazla yetki bildiren uc: {doubled}"
+    assert not missing, f"endpoint declaring no permission: {missing}"
+    assert not doubled, f"endpoint declaring more than one permission: {doubled}"
 
 
 def test_an_undeclared_route_is_closed() -> None:

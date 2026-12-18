@@ -55,7 +55,7 @@ function VersionRow({ version }: { version: ModelVersion }) {
 
 /**
  * All versions: only when the user asks, with a single request. Until the
- * request finishes a skeleton is shown ("versiyon yok" is NOT said).
+ * request finishes a skeleton is shown ("No version yet." is NOT said).
  */
 function AllVersions({ modelId }: { modelId: string }) {
   const { data, isLoading, error, refetch } = useModelVersions(modelId)

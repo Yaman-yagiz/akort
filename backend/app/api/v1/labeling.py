@@ -46,7 +46,7 @@ router = APIRouter(prefix="/labeling", tags=["labeling"])
     "/projects",
     response_model=LabelProjectDetail,
     status_code=201,
-    summary="Etiketleme projesi olustur",
+    summary="Create a labeling project",
     dependencies=[Allow("labeling:manage")],
 )
 async def create_project(
@@ -98,7 +98,7 @@ async def create_project(
     "/judge-reference",
     response_model=LabelProjectDetail,
     status_code=201,
-    summary="Yargic gecerliligi icin insan referans kumesi olustur",
+    summary="Create a human reference set for judge validity",
     dependencies=[Allow("labeling:manage")],
 )
 async def create_judge_reference(
@@ -149,7 +149,7 @@ async def create_judge_reference(
 
 @router.post(
     "/projects/{label_project_id}/judge-agreement",
-    summary="Insan referansiyla yargic uyumunu hesapla ve degerlendirmeye yaz",
+    summary="Compute judge agreement with the human reference and write it to the evaluation",
     dependencies=[Allow("labeling:manage")],
 )
 async def compute_judge_agreement(
@@ -174,7 +174,7 @@ async def compute_judge_agreement(
 @router.get(
     "/projects",
     response_model=list[LabelProjectOut],
-    summary="Etiketleme projeleri",
+    summary="Labeling projects",
     dependencies=[Allow("project:read")],
 )
 async def list_projects(
@@ -222,7 +222,7 @@ async def _source_dataset_with_access(
 @router.get(
     "/projects/{label_project_id}",
     response_model=LabelProjectDetail,
-    summary="Etiketleme projesi detayi",
+    summary="Labeling project detail",
     dependencies=[Allow("project:read")],
 )
 async def get_project(
@@ -237,7 +237,7 @@ async def get_project(
 @router.get(
     "/projects/{label_project_id}/tasks",
     response_model=list[LabelTaskOut],
-    summary="Gorevleri listele",
+    summary="List tasks",
     dependencies=[Allow("project:read")],
 )
 async def list_tasks(
@@ -277,7 +277,7 @@ async def list_tasks(
 @router.get(
     "/projects/{label_project_id}/next-task",
     response_model=LabelTaskOut | None,
-    summary="Siradaki gorev",
+    summary="Next task",
     dependencies=[Allow("labeling:annotate")],
 )
 async def next_task(
@@ -307,7 +307,7 @@ async def next_task(
 @router.post(
     "/tasks/{task_id}/annotate",
     response_model=AnnotationOut,
-    summary="Gorevi etiketle",
+    summary="Label a task",
     dependencies=[Allow("labeling:annotate")],
 )
 async def annotate(
@@ -320,7 +320,7 @@ async def annotate(
         await session.execute(select(LabelTask).where(LabelTask.id == task_id))
     ).scalar_one_or_none()
     if task is None:
-        raise NotFoundError("Gorev bulunamadi.")
+        raise NotFoundError("Task not found.")
     await _project_with_access(session, task.label_project_id, user)
     annotation = await service.annotate(
         session,
@@ -336,7 +336,7 @@ async def annotate(
 @router.post(
     "/tasks/{task_id}/skip",
     response_model=LabelTaskOut,
-    summary="Gorevi atla",
+    summary="Skip a task",
     dependencies=[Allow("labeling:annotate")],
 )
 async def skip(task_id: uuid.UUID, session: DbSession, user: CurrentUser) -> LabelTaskOut:
@@ -344,14 +344,14 @@ async def skip(task_id: uuid.UUID, session: DbSession, user: CurrentUser) -> Lab
         await session.execute(select(LabelTask).where(LabelTask.id == task_id))
     ).scalar_one_or_none()
     if task is None:
-        raise NotFoundError("Gorev bulunamadi.")
+        raise NotFoundError("Task not found.")
     await _project_with_access(session, task.label_project_id, user)
     return LabelTaskOut.model_validate(await service.skip_task(session, task))
 
 
 @router.get(
     "/projects/{label_project_id}/export/label-studio",
-    summary="Label Studio JSON disa aktarim",
+    summary="Label Studio JSON export",
     dependencies=[Allow("project:read")],
 )
 async def export_label_studio(
@@ -382,7 +382,7 @@ async def export_label_studio(
 
 @router.post(
     "/projects/{label_project_id}/import/label-studio",
-    summary="Label Studio JSON ice aktarim",
+    summary="Label Studio JSON import",
     dependencies=[Allow("labeling:manage")],
 )
 async def import_label_studio(
@@ -415,7 +415,7 @@ async def import_label_studio(
     "/projects/{label_project_id}/export/dataset-version",
     response_model=DatasetVersionOut,
     status_code=201,
-    summary="Etiketli ciktiyi yeni DatasetVersion olarak uret",
+    summary="Produce the labeled output as a new DatasetVersion",
     dependencies=[Allow("labeling:manage")],
 )
 async def export_dataset_version(
@@ -438,12 +438,12 @@ async def _task_audio_url(
         await session.execute(select(LabelTask).where(LabelTask.id == task_id))
     ).scalar_one_or_none()
     if task is None:
-        raise NotFoundError("Gorev bulunamadi.")
+        raise NotFoundError("Task not found.")
     label_project = await _project_with_access(session, task.label_project_id, user)
 
     audio_path = str((task.payload_json or {}).get("audio_path", ""))
     if not audio_path:
-        raise NotFoundError("Bu gorevde ses dosyasi yok.")
+        raise NotFoundError("This task has no audio file.")
 
     dataset = await _source_dataset_with_access(session, label_project, user)
     version = await dataset_service.get_version(session, label_project.source_dataset_version_id)
@@ -453,7 +453,7 @@ async def _task_audio_url(
         None,
     )
     if target is None:
-        raise NotFoundError("Ses dosyasi veri seti versiyonunda bulunamadi.")
+        raise NotFoundError("The audio file was not found in the dataset version.")
 
     await audit_restricted_access(
         session,
@@ -473,7 +473,7 @@ async def _task_audio_url(
 
 @router.get(
     "/tasks/{task_id}/audio",
-    summary="Transcript duzeltme gorevinin ses dosyasi (presigned yonlendirme)",
+    summary="Audio file of a transcript correction task (presigned redirect)",
     dependencies=[Allow("project:read")],
 )
 async def task_audio(
@@ -485,7 +485,7 @@ async def task_audio(
 
 @router.get(
     "/tasks/{task_id}/audio-url",
-    summary="Transcript duzeltme gorevinin ses dosyasi icin sureli adres",
+    summary="Time-limited URL for the audio file of a transcript correction task",
     dependencies=[Allow("project:read")],
 )
 async def task_audio_url(

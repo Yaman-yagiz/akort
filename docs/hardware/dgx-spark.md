@@ -385,9 +385,9 @@ Each step depends on the one before; stop at a step that fails and report it.
 16. **No** `worker.docker_unreachable` in the worker log; also
     `docker compose ... exec worker-gpu python -c "import docker; c=docker.from_env();
     print(c.ping(), c.api.api_version)"` → `True`, API ≥ 1.45 (the same for `worker-cpu`).
-17. `make smoke-train-docker` → `GECTI`: the job directory (M2) and the HF cache (M3)
+17. `make smoke-train-docker` → `PASSED`: the job directory (M2) and the HF cache (M3)
     are verified on the real daemon; bitsandbytes is also tried with 4-bit. The output
-    must have the line `Sikilastirma (P7) uygulanmis` (private IPC, `cap_drop ALL`,
+    must have the line `Hardening (P7) applied` (private IPC, `cap_drop ALL`,
     `no-new-privileges`, process ceiling, read-only root). If an image tries to write to the read-only
     root and fails (e.g. `/root/.cache`), you can set `JOB_READ_ONLY_ROOTFS=false` in `.env`
     temporarily while debugging; the other hardening stays
@@ -396,7 +396,7 @@ Each step depends on the one before; stop at a step that fails and report it.
     driver/CUDA filled in, the telemetry chart is updating. Hardware page profile source
     `host-agent`/`configured`, backend `cuda`, compute capability 12.1.
 19. Training: `llm-sft-lora`, Qwen2.5-0.5B, `4bit-nf4`, `max_steps=20`: in the container log,
-    `[memory_guard] CUDA bellek tavani: oran 0.75`; the model downloads to the shared cache and
+    `[memory_guard] CUDA memory cap: fraction 0.75`; the model downloads to the shared cache and
     does not download again on the second run; loss goes down, the checkpoint is in S3, the run is in MLflow.
     The same with `none-bf16`; preflight capacity matches the Hardware page.
 20. OOM path: `TRAINING_CUDA_MEMORY_FRACTION=0.1` in `.env`, `make up-spark`, a large

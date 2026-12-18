@@ -134,10 +134,10 @@ async function openRow(index: number) {
   await userEvent.click(within(row).getAllByRole('cell')[1]!)
 }
 
-describe('Disa aktarim silme', () => {
+describe('Export deletion', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('biten export hedef-kimlik onayiyla silinir', async () => {
+  it('a finished export is deleted with target-id confirmation', async () => {
     const calls = stubApi()
     renderPage()
     await openRow(0)
@@ -154,7 +154,7 @@ describe('Disa aktarim silme', () => {
     })
   })
 
-  it('Hub yayininin kaydi silinmez; yayin adresi acilabilir', async () => {
+  it('the record of a Hub publish is not deleted; the publish address can be opened', async () => {
     stubApi()
     renderPage()
     await openRow(1)
@@ -169,7 +169,7 @@ describe('Disa aktarim silme', () => {
     )
   })
 
-  it('calisan export silinemez (once iptal edilir)', async () => {
+  it('a running export cannot be deleted (it is cancelled first)', async () => {
     stubApi()
     renderPage()
     await openRow(2)
@@ -179,10 +179,10 @@ describe('Disa aktarim silme', () => {
   })
 })
 
-describe('Basarisiz disa aktarim', () => {
+describe('Failed export', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('satirda ve ayrintida ozet arayuz dilinde; istisna metni ayri blokta', async () => {
+  it('summary in the UI language in the row and the detail; the exception text in a separate block', async () => {
     stubApi()
     renderPage()
     const summary = i18n.t('jobFailure.export_launch_failed')

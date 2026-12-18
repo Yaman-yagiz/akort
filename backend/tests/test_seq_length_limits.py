@@ -100,7 +100,7 @@ def test_the_evaluator_clamps_an_encoder_to_its_tokenizer_limit() -> None:
     reporter = SimpleNamespace(log=logged.append)
 
     assert clamp(4096, SimpleNamespace(model_max_length=512), reporter) == 512
-    assert "512 kullanildi" in logged[0]
+    assert "using 512" in logged[0]
     # A tokenizer that reports no ceiling (transformers writes a huge number) does not limit.
     assert clamp(4096, SimpleNamespace(model_max_length=int(1e30)), reporter) == 4096
     assert clamp(256, SimpleNamespace(model_max_length=512), reporter) == 256

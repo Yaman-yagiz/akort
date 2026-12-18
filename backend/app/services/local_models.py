@@ -130,8 +130,8 @@ def uploads_root() -> Path:
         if root.writable:
             return root.path / UPLOADS_DIRNAME
     raise ConflictError(
-        "Yerel model dizini tanimli degil: .env'de LOCAL_MODELS_DIR'i mutlak bir "
-        "yola ayarlayin ve servisleri yeniden baslatin (docs/install.md).",
+        "The local model directory is not set: set LOCAL_MODELS_DIR in .env to an absolute "
+        "path and restart the services (docs/install.md).",
         code="local_models_disabled",
     )
 
@@ -146,9 +146,9 @@ def resolve(path_text: str) -> tuple[Root, Path]:
     text = (path_text or "").strip()
     path = Path(os.path.normpath(text)) if text else Path()
     if not text or not path.is_absolute() or "\x00" in text:
-        raise ValidationError("Yol mutlak olmali.", code="local_model_path_invalid")
+        raise ValidationError("The path must be absolute.", code="local_model_path_invalid")
     if not path.exists():
-        raise NotFoundError(f"Yol bulunamadi: {path}", code="local_model_not_found")
+        raise NotFoundError(f"Path not found: {path}", code="local_model_not_found")
     real = path.resolve()
     for root in configured_roots():
         root_real = root.path.resolve()
@@ -158,8 +158,8 @@ def resolve(path_text: str) -> tuple[Root, Path]:
                 break
             return root, path
     raise ValidationError(
-        "Yol tanimli yerel model dizinlerinin (LOCAL_MODELS_DIR, OLLAMA_MODELS_DIR) "
-        "disinda; ya da kokun disina cikan bir sembolik bag iceriyor.",
+        "The path is outside the configured local model directories (LOCAL_MODELS_DIR, "
+        "OLLAMA_MODELS_DIR), or it contains a symbolic link that leads outside the root.",
         code="local_model_path_outside",
         detail={"roots": [str(root.path) for root in configured_roots()]},
     )
@@ -362,29 +362,29 @@ def inspect(path_text: str) -> dict[str, Any]:
     if path.is_dir():
         if not is_hf_dir(path):
             raise ValidationError(
-                "Dizin bir Hugging Face modeli degil: `config.json` ve en az bir "
-                "`.safetensors` dosyasi olmali (pickle `.bin` agirliklar acilmaz).",
+                "The directory is not a Hugging Face model: it needs `config.json` and at "
+                "least one `.safetensors` file (pickle `.bin` weights are not opened).",
                 code="local_model_unrecognized",
             )
         return _inspect_hf(path, source)
     if path.is_file():
         return _inspect_gguf(path, source)
-    raise ValidationError("Yol ne dosya ne dizin.", code="local_model_unrecognized")
+    raise ValidationError(
+        "The path is neither a file nor a directory.", code="local_model_unrecognized"
+    )
 
 
 def _read_json(path: Path) -> dict[str, Any]:
     if _size(path) > MAX_CONFIG_BYTES:
-        raise ValidationError(f"{path.name} cok buyuk.", code="local_model_unrecognized")
+        raise ValidationError(f"{path.name} is too large.", code="local_model_unrecognized")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValidationError(
-            f"{path.name} okunamadi: {exc}", code="local_model_unrecognized"
+            f"{path.name} could not be read: {exc}", code="local_model_unrecognized"
         ) from exc
     if not isinstance(data, dict):
-        raise ValidationError(
-            f"{path.name} bir JSON nesnesi degil.", code="local_model_unrecognized"
-        )
+        raise ValidationError(f"{path.name} is not a JSON object.", code="local_model_unrecognized")
     return data
 
 
@@ -393,10 +393,10 @@ def safetensors_params(path: Path) -> int:
     with open(path, "rb") as handle:
         raw = handle.read(8)
         if len(raw) != 8:
-            raise ValueError("safetensors basligi kesik")
+            raise ValueError("safetensors header is truncated")
         (length,) = struct.unpack("<Q", raw)
         if length > MAX_SAFETENSORS_HEADER_BYTES:
-            raise ValueError("safetensors basligi cok buyuk")
+            raise ValueError("safetensors header is too large")
         header = json.loads(handle.read(length))
     total = 0
     for name, tensor in header.items():
@@ -482,10 +482,12 @@ def _inspect_gguf(path: Path, source: str) -> dict[str, Any]:
     try:
         info = gguf_reader.read_gguf(path)
     except (gguf_reader.GgufError, OSError) as exc:
-        raise ValidationError(f"GGUF okunamadi: {exc}", code="local_model_unrecognized") from exc
+        raise ValidationError(
+            f"GGUF could not be read: {exc}", code="local_model_unrecognized"
+        ) from exc
     if info.split_count > 1 and not SPLIT_SHARD.search(path.name):
         raise ValidationError(
-            "Parcali GGUF'un ilk parcasini (`-00001-of-0000N.gguf`) secin.",
+            "Choose the first part of a split GGUF (`-00001-of-0000N.gguf`).",
             code="local_model_unrecognized",
         )
     shards = _split_shards(path)

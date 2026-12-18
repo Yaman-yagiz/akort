@@ -258,7 +258,7 @@ async def _load_dataset_version(
         await session.execute(select(DatasetVersion).where(DatasetVersion.id == version_id))
     ).scalar_one_or_none()
     if version is None:
-        raise NotFoundError("Veri seti versiyonu bulunamadi.")
+        raise NotFoundError("Dataset version not found.")
     dataset = (
         await session.execute(select(Dataset).where(Dataset.id == version.dataset_id))
     ).scalar_one()
@@ -270,7 +270,7 @@ async def _load_base_model(session: AsyncSession, base_model_id: uuid.UUID) -> B
         await session.execute(select(BaseModelCatalog).where(BaseModelCatalog.id == base_model_id))
     ).scalar_one_or_none()
     if model is None:
-        raise NotFoundError("Taban model bulunamadi.")
+        raise NotFoundError("Base model not found.")
     return model
 
 
@@ -307,8 +307,8 @@ def _quantization_allowed(quantization: str, supported: list[str]) -> bool:
 # failed every time with a KeyError (BUG-23).
 NON_TRAINING_TEMPLATES: dict[str, str] = {
     "evaluation-only": (
-        "'evaluation-only' bir egitim sablonu degildir; degerlendirme "
-        "Degerlendirmeler sayfasindan (POST /evaluations) baslatilir."
+        "'evaluation-only' is not a training template; evaluations are started "
+        "from the Evaluations page (POST /evaluations)."
     ),
 }
 
@@ -335,9 +335,9 @@ def validation_row_count(version: DatasetVersion) -> int:
 
 
 EARLY_STOPPING_WITHOUT_VALIDATION = (
-    "Erken durdurma bir dogrulama bolumu gerektirir; bu veri seti "
-    "versiyonunda validation bolumu bos. Split oranlarini duzeltin ya da "
-    "`early_stopping_patience` degerini 0 yapin."
+    "Early stopping needs a validation split; the validation split of this "
+    "dataset version is empty. Fix the split ratios or set "
+    "`early_stopping_patience` to 0."
 )
 
 
@@ -421,12 +421,12 @@ async def host_ram_issue(
         detail["variant"] = "hf"
     if fixed:
         message = (
-            f"Unsloth bu ayarda ~{needed} MB host RAM kullanir (katman sinirlari "
-            f"host'a tasinir); is konteynerinin siniri {budget} MB. Is host RAM'i "
-            "yetmedigi icin durdurulur."
+            f"With these settings Unsloth uses ~{needed} MB of host RAM (layer boundaries "
+            f"are offloaded to the host); the job container limit is {budget} MB. The "
+            "job will be stopped for running out of host RAM."
             if unsloth
-            else f"Egitim ~{needed} MB host RAM kullanir; is konteynerinin siniri "
-            f"{budget} MB. Is host RAM'i yetmedigi icin durdurulur."
+            else f"Training uses ~{needed} MB of host RAM; the job container limit is "
+            f"{budget} MB. The job will be stopped for running out of host RAM."
         )
         return PreflightIssue(
             code="host_ram_exceeded",
@@ -437,13 +437,14 @@ async def host_ram_issue(
             fix=fix,
         )
     message = (
-        f"Unsloth bu ayarda ~{needed} MB host RAM kullanir (katman sinirlari "
-        f"host'a tasinir); su an ise verilebilecek bos bellek {budget} MB. Bellek "
-        "bosalmazsa is host RAM'i yetmedigi icin durdurulur."
+        f"With these settings Unsloth uses ~{needed} MB of host RAM (layer boundaries "
+        f"are offloaded to the host); right now {budget} MB of free memory can be "
+        "given to the job. If memory is not freed, the job will be stopped for "
+        "running out of host RAM."
         if unsloth
-        else f"Egitim ~{needed} MB host RAM kullanir; su an ise verilebilecek bos "
-        f"bellek {budget} MB. Diger uygulamalari kapatip bellek bosaltin; aksi "
-        "halde is host RAM'i yetmedigi icin durdurulur."
+        else f"Training uses ~{needed} MB of host RAM; right now {budget} MB of free "
+        "memory can be given to the job. Close other applications to free memory, "
+        "otherwise the job will be stopped for running out of host RAM."
     )
     return PreflightIssue(
         code="host_ram_tight",
@@ -470,8 +471,9 @@ def context_length_issue(
         code="seq_exceeds_model_context",
         severity="warning",
         message=(
-            f"max_seq_length {seq_len}; model en fazla {shape.context_length} token "
-            "baglamla egitildi. Daha uzun dizilerde konum kodlamasi bozulabilir."
+            f"max_seq_length is {seq_len}; the model was trained with a context of at most "
+            f"{shape.context_length} tokens. Position encoding may break down on "
+            "longer sequences."
         ),
         field="max_seq_length",
         detail={"max_seq_length": seq_len, "context_length": shape.context_length},
@@ -508,8 +510,8 @@ def encoder_positions_issue(
         code="seq_exceeds_model_positions",
         severity="error",
         message=(
-            f"max_seq_length {seq_len}; bu kodlayici model en fazla {positions} konum "
-            "tasiyor. Daha uzun dizide egitim indeks hatasiyla durur."
+            f"max_seq_length is {seq_len}; this encoder model has at most {positions} "
+            "positions. Training on a longer sequence stops with an index error."
         ),
         field="max_seq_length",
         detail={"max_seq_length": seq_len, "context_length": positions},
@@ -542,9 +544,9 @@ def model_template_issues(spec: Any, base_model: BaseModelCatalog) -> list[Prefl
                 code="gguf_not_trainable",
                 severity="error",
                 message=(
-                    f"'{base_model.display_name}' bir GGUF modeli: nicemlenmis agirlik "
-                    "egitilemez. Ayni modelin Hugging Face klasorunu (safetensors) "
-                    "kataloga ekleyin; GGUF'u cikarim oturumunda kullanin."
+                    f"'{base_model.display_name}' is a GGUF model: quantized weights cannot "
+                    "be trained. Add the Hugging Face folder (safetensors) of the same "
+                    "model to the catalog and use the GGUF in an inference session."
                 ),
                 field="base_model_id",
                 detail={"model_name": base_model.display_name},
@@ -557,8 +559,8 @@ def model_template_issues(spec: Any, base_model: BaseModelCatalog) -> list[Prefl
                 code="model_modality_mismatch",
                 severity="error",
                 message=(
-                    f"'{base_model.display_name}' bir '{model_modality}' modeli; "
-                    f"'{spec.key}' sablonu '{spec.modality}' modeli bekliyor."
+                    f"'{base_model.display_name}' is a '{model_modality}' model; the "
+                    f"'{spec.key}' template expects a '{spec.modality}' model."
                 ),
                 field="base_model_id",
                 detail={
@@ -579,8 +581,8 @@ def model_template_issues(spec: Any, base_model: BaseModelCatalog) -> list[Prefl
                 code="model_template_mismatch",
                 severity="error",
                 message=(
-                    f"'{spec.key}' metin ureten (causal LM) bir taban model ister; "
-                    f"'{base_model.display_name}' bu gorevler icin kataloglanmis: "
+                    f"'{spec.key}' needs a text-generating (causal LM) base model; "
+                    f"'{base_model.display_name}' is catalogued for these tasks: "
                     f"{', '.join(sorted(tasks))}."
                 ),
                 field="base_model_id",
@@ -598,8 +600,9 @@ def model_template_issues(spec: Any, base_model: BaseModelCatalog) -> list[Prefl
                 code="model_task_unverified",
                 severity="warning",
                 message=(
-                    f"'{base_model.display_name}' katalogda '{spec.task_type}' gorevi icin "
-                    "isaretlenmemis; mimari uygunsa calisir ama dogrulanmadi."
+                    f"'{base_model.display_name}' is not marked for the '{spec.task_type}' task "
+                    "in the catalog; it works if the architecture fits, but it has not "
+                    "been verified."
                 ),
                 field="base_model_id",
                 detail={
@@ -671,7 +674,7 @@ def removed_field_issue(
     return PreflightIssue(
         code="preference_fields_removed",
         severity="warning" if changes_behaviour else "info",
-        message="Bu alanlar TRL 1.x ile kalkti ve yok sayildi. "
+        message="These fields were removed in TRL 1.x and were ignored. "
         + " ".join(f"{field}: {REMOVED_FIELDS[field]}" for field in present),
         field=present[0],
         detail={
@@ -706,9 +709,9 @@ async def _memory_budget_issue(
             code="memory_budget_too_small",
             severity="error",
             message=(
-                f"Tahmini bellek {float(estimate_mb):.0f} MB; makinenin is butcesi "
-                f"{budget.budget_mb} MB (isletim sistemi ve platform payi dusulmus). Daha kucuk "
-                "bir model, nicemleme ya da dizi uzunlugu secin."
+                f"Estimated memory {float(estimate_mb):.0f} MB; the machine's job budget is "
+                f"{budget.budget_mb} MB (after the operating system and platform share). "
+                "Choose a smaller model, quantization or sequence length."
             ),
             detail={"estimate_mb": round(float(estimate_mb)), "budget_mb": budget.budget_mb},
         )
@@ -718,9 +721,10 @@ async def _memory_budget_issue(
             code="memory_wait",
             severity="info",
             message=(
-                f"Bu is ~{need} MB ayiracak; su an butcede {max(0, budget.free_mb)} MB bos "
-                f"(kosan isler {budget.held_mb} MB, oturumlar {budget.sessions_mb} MB). "
-                "Kuyrukta bekler, yer acilinca kendiliginden baslar."
+                f"This job will reserve ~{need} MB; {max(0, budget.free_mb)} MB of the budget "
+                f"is free right now (running jobs {budget.held_mb} MB, sessions "
+                f"{budget.sessions_mb} MB). It waits in the queue and starts on its own "
+                "when room frees up."
             ),
             detail={
                 "need_mb": need,
@@ -823,8 +827,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     code="dataset_not_ready",
                     severity="error",
                     message=(
-                        f"Veri seti versiyonu '{version.status}' durumunda. "
-                        "Once dogrulamanin tamamlanmasi gerekir."
+                        f"The dataset version is in the '{version.status}' state. "
+                        "Validation has to finish first."
                     ),
                     field="dataset_version_id",
                     detail={"status": str(version.status)},
@@ -838,8 +842,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     code="format_mismatch",
                     severity="error",
                     message=(
-                        f"'{spec.key}' sablonu '{dataset.dataset_format}' formatini "
-                        f"kabul etmiyor. Kabul edilenler: "
+                        f"The '{spec.key}' template does not accept the "
+                        f"'{dataset.dataset_format}' format. Accepted: "
                         f"{', '.join(str(f) for f in spec.accepted_formats)}"
                     ),
                     field="dataset_version_id",
@@ -866,8 +870,9 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     code="dataset_format_config_mismatch",
                     severity="error",
                     message=(
-                        f"Veri seti '{dataset.dataset_format}' formatinda, konfigurasyon "
-                        f"'{configured_format}' diyor. Egitim satirlari yanlis okur."
+                        f"The dataset is in the '{dataset.dataset_format}' format but the "
+                        f"configuration says '{configured_format}'; training would read the "
+                        "rows incorrectly."
                     ),
                     field="dataset_format",
                     detail={
@@ -883,8 +888,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     code="modality_mismatch",
                     severity="error",
                     message=(
-                        f"Veri seti modalitesi '{dataset.modality}', sablon "
-                        f"'{spec.modality}' bekliyor."
+                        f"The dataset modality is '{dataset.modality}', but the template "
+                        f"expects '{spec.modality}'."
                     ),
                     field="dataset_version_id",
                     detail={
@@ -918,9 +923,9 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     code="multi_label_data",
                     severity="error",
                     message=(
-                        f"Veri seti cok etiketli: {multi_rows} satirda etiket bir liste. "
-                        "Tek etiketli egitim (problem_type = single_label) bu satirlari "
-                        "okuyamaz; 'multi_label' secin."
+                        f"The dataset is multi-label: in {multi_rows} rows the label is a list. "
+                        "Single-label training (problem_type = single_label) cannot read "
+                        "these rows; choose 'multi_label'."
                     ),
                     field="problem_type",
                     detail={"multi_label_rows": multi_rows},
@@ -934,8 +939,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     code="split_leakage",
                     severity="warning",
                     message=(
-                        f"{leakage['pair_count']} train/eval yakin kopya var; "
-                        "degerlendirme sonuclari iyimser cikabilir."
+                        f"{leakage['pair_count']} near-duplicate train/eval pairs found; "
+                        "evaluation results may be optimistic."
                     ),
                     detail={
                         "pair_count": int(leakage["pair_count"]),
@@ -948,7 +953,7 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             PreflightIssue(
                 code="dataset_required",
                 severity="error",
-                message="Bu sablon icin bir veri seti versiyonu secmelisiniz.",
+                message="Select a dataset version for this template.",
                 field="dataset_version_id",
             )
         )
@@ -961,7 +966,7 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                 PreflightIssue(
                     code="base_model_required",
                     severity="error",
-                    message="Bu sablon icin bir taban model secmelisiniz.",
+                    message="Select a base model for this template.",
                     field="base_model_id",
                 )
             )
@@ -992,8 +997,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="quantization_unsupported",
                         severity="error",
                         message=(
-                            f"'{base_model.display_name}' icin '{quantization}' "
-                            f"desteklenmiyor. Desteklenen: {', '.join(supported)}"
+                            f"'{quantization}' is not supported for "
+                            f"'{base_model.display_name}'. Supported: {', '.join(supported)}"
                         ),
                         field="quantization",
                         detail={
@@ -1017,9 +1022,9 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="hf_token_missing",
                         severity="error",
                         message=(
-                            f"'{base_model.display_name}' kapali bir HF deposu. "
-                            "Hugging Face token'i tanimli degil; Ayarlar > Kimlik "
-                            "bilgileri bolumunden girin."
+                            f"'{base_model.display_name}' is a gated HF repository and no "
+                            "Hugging Face token is set; add one under Settings > "
+                            "Credentials."
                         ),
                         field="base_model_id",
                         detail={"model_name": base_model.display_name},
@@ -1060,13 +1065,13 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="bitsandbytes_unavailable",
                         severity="error",
                         message=(
-                            f"bitsandbytes CUDA cekirdeklerine baglidir; bu makinede "
-                            f"'{node.backend}' arka ucu var. "
+                            f"bitsandbytes depends on CUDA kernels; this machine has the "
+                            f"'{node.backend}' backend. "
                             + (
-                                "quantization='none' ve optim='adamw_torch' secin (bf16 LoRA)."
+                                "Choose quantization='none' and optim='adamw_torch' (bf16 LoRA)."
                                 if bnb_fix is not None
-                                else "Bu model yalnizca 4-bit/8-bit ile kataloglanmis; "
-                                "quantization'siz calisan daha kucuk bir model secin."
+                                else "This model is only catalogued for 4-bit/8-bit; "
+                                "choose a smaller model that runs without quantization."
                             )
                         ),
                         field=bnb_fields[0],
@@ -1087,7 +1092,10 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     PreflightIssue(
                         code="model_not_verified",
                         severity="warning",
-                        message="Bu model hicbir GPU'da dogrulanmadi; tahmin daha belirsiz.",
+                        message=(
+                            "This model has not been verified on any GPU; "
+                            "the estimate is less certain."
+                        ),
                         field="base_model_id",
                     )
                 )
@@ -1097,8 +1105,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="model_verified_on_other_gpu",
                         severity="warning",
                         message=(
-                            f"Bu modelin dogrulamasi {verified_on} icin yapildi; "
-                            f"bu makinede {current_gpu} var. Tahmin daha belirsiz."
+                            f"This model was verified on {verified_on}; "
+                            f"this machine has {current_gpu}. The estimate is less certain."
                         ),
                         field="base_model_id",
                         detail={"verified_on": verified_on, "current": current_gpu},
@@ -1128,8 +1136,9 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="inference_sessions_reserve_memory",
                         severity="info",
                         message=(
-                            f"{reserving_sessions} acik cikarim oturumu ~{reserved_mb} MB bellek "
-                            f"tutuyor; tahmin kalan {capacity_mb} MB ile karsilastirildi."
+                            f"{reserving_sessions} open inference sessions hold ~{reserved_mb} "
+                            "MB of memory; the estimate was compared with the remaining "
+                            f"{capacity_mb} MB."
                         ),
                         detail={
                             "reserved_mb": reserved_mb,
@@ -1254,8 +1263,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="vram_exceeded",
                         severity="error",
                         message=(
-                            f"Tahmini VRAM {estimate.total_mb:.0f} MB, kapasite "
-                            f"{estimate.capacity_mb} MB. Bu konfigurasyon kuyruga alinamaz."
+                            f"Estimated VRAM is {estimate.total_mb:.0f} MB against a capacity of "
+                            f"{estimate.capacity_mb} MB. This configuration cannot be queued."
                         ),
                         detail={
                             "suggestions": estimate.suggestions,
@@ -1271,8 +1280,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="vram_tight",
                         severity="warning",
                         message=(
-                            f"Tahmini VRAM kapasitenin %{estimate.utilization * 100:.0f}'i. "
-                            "Sinirda; OOM riski var ama devam edebilirsiniz."
+                            f"Estimated VRAM is {estimate.utilization * 100:.0f}% of capacity. "
+                            "This is tight: there is a risk of OOM, but you can continue."
                         ),
                         detail={
                             "suggestions": estimate.suggestions,
@@ -1290,8 +1299,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="soft_vram_limit_exceeded",
                         severity="warning",
                         message=(
-                            f"Tahmin, belirlediginiz max_vram_mb ({soft_limit} MB) "
-                            "degerinin uzerinde."
+                            f"The estimate is above the max_vram_mb limit you set "
+                            f"({soft_limit} MB)."
                         ),
                         field="max_vram_mb",
                         detail={
@@ -1358,8 +1367,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         code="init_from_adapter_settings",
                         severity="info",
                         message=(
-                            "Onceki versiyonun adaptoru kendi ayarlariyla yuklenir; su "
-                            f"alanlar kaynaktan alindi: {summary}."
+                            "The previous version's adapter is loaded with its own settings; "
+                            f"these fields were taken from the source: {summary}."
                         ),
                         field="init_from_model_version_id",
                         detail={"summary": summary, "fields": adapter_changes},
@@ -1389,7 +1398,7 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             PreflightIssue(
                 code="modality_disabled",
                 severity="error",
-                message=f"'{spec.modality}' modalitesi bu surumde kapali.",
+                message=f"The '{spec.modality}' modality is disabled in this release.",
                 detail={"modality": str(spec.modality)},
             )
         )
@@ -1402,9 +1411,9 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                 code="disk_threshold_exceeded",
                 severity="error",
                 message=(
-                    f"Disk kullanimi %{disk.used_percent:.1f} ve esik "
-                    f"%{disk.threshold_percent}. Yeni job kuyruga alinmiyor. "
-                    "Eski checkpoint'leri temizleyin."
+                    f"Disk usage is {disk.used_percent:.1f}% against a threshold of "
+                    f"{disk.threshold_percent}%. New jobs are not queued. "
+                    "Clean up old checkpoints."
                 ),
                 detail={
                     "used_percent": round(float(disk.used_percent), 1),
@@ -1432,10 +1441,12 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                 code="queue_not_empty",
                 severity="info",
                 message=(
-                    f"Kuyrukta {active} job var. GPU eszamanliligi 1; bu job sira bekleyecek."
+                    f"Jobs in the queue: {active}. GPU concurrency is 1; "
+                    "this job will wait its turn."
                     if concurrency == 1
-                    else f"Kuyrukta {active} job var. GPU eszamanliligi {concurrency}; bu job "
-                    "bellek butcesine sigarsa yanlarinda kosar, sigmazsa bir is bitince baslar."
+                    else f"Jobs in the queue: {active}. GPU concurrency is {concurrency}; this "
+                    "job runs beside them if it fits the memory budget, otherwise it starts "
+                    "when a job finishes."
                 ),
                 detail={
                     "active": active,
@@ -1517,8 +1528,8 @@ async def create_job(
     if spec.requires_tokenization_preview and not payload.tokenization_preview_fingerprint:
         raise PreconditionError(
             (
-                "Bu sablon icin tokenizasyon ve label-mask onizlemesi onaylanmadan "
-                "job kuyruga alinamaz."
+                "For this template the job cannot be queued until the tokenization "
+                "and label-mask preview is approved."
             ),
             code="tokenization_preview_required",
         )
@@ -1557,8 +1568,8 @@ async def create_job(
     if payload.init_from_model_version_id is not None:
         if payload.resume_from_checkpoint_id is not None:
             raise ValidationError(
-                "Ayni is hem checkpoint'ten devam edip hem baska bir "
-                "versiyonun agirliklarindan baslayamaz; birini secin.",
+                "A job cannot both resume from a checkpoint and start from another "
+                "version's weights; choose one.",
                 code="resume_and_init_from_conflict",
             )
         await resolve_init_from_version(
@@ -1599,7 +1610,7 @@ async def create_job(
                 detail={"disk": result.disk},
             )
         raise PreconditionError(
-            "Konfigurasyon on-ucus kontrolunden gecmedi; job kuyruga alinmadi.",
+            "The configuration did not pass the preflight check; the job was not queued.",
             code="preflight_failed",
             detail={
                 "issues": [i.model_dump() for i in errors],
@@ -1733,7 +1744,7 @@ async def get_job(session: AsyncSession, job_id: uuid.UUID) -> TrainingJob:
         await session.execute(select(TrainingJob).where(TrainingJob.id == job_id))
     ).scalar_one_or_none()
     if job is None:
-        raise NotFoundError("Egitim job'i bulunamadi.")
+        raise NotFoundError("Training job not found.")
     return job
 
 
@@ -1782,7 +1793,7 @@ async def request_cancel(
 ) -> TrainingJob:
     if job_state.is_terminal(job.status):
         raise ConflictError(
-            f"Job zaten '{job.status}' durumunda; iptal edilemez.", code="job_terminal"
+            f"The job is already '{job.status}'; it cannot be cancelled.", code="job_terminal"
         )
     job.cancel_requested_at = utcnow()
     session.add(
@@ -1804,9 +1815,9 @@ async def request_cancel(
         job.status = str(job_state.assert_transition(job.status, JobStatus.CANCELLED))
         job.error_code = str(JobErrorCode.CANCELLED)
         job.error_message = (
-            "Worker baglantisi koptuktan sonra iptal edildi."
+            "Cancelled after the worker connection was lost."
             if orphaned
-            else "Kuyruktayken iptal edildi."
+            else "Cancelled while queued."
         )
         job.finished_at = utcnow()
         await session.flush()
@@ -1978,15 +1989,15 @@ async def create_sweep(
         and not payload.tokenization_preview_fingerprint
     ):
         raise PreconditionError(
-            "Bu sablon icin tokenizasyon onizlemesi onaylanmadan tarama baslatilamaz.",
+            "For this template the sweep cannot start until the tokenization preview is approved.",
             code="tokenization_preview_required",
         )
     disk = await disk_status(session)
     if disk.over_threshold:
         raise ResourceExhaustedError(
             (
-                f"Disk kullanimi %{disk.used_percent:.1f} ve esik "
-                f"%{disk.threshold_percent}. Tarama kuyruga alinmadi."
+                f"Disk usage is {disk.used_percent:.1f}% against a threshold of "
+                f"{disk.threshold_percent}%. The sweep was not queued."
             ),
             code="disk_threshold_exceeded",
             detail={"disk": disk.to_dict()},
@@ -2061,7 +2072,7 @@ async def create_sweep(
         # `failed` made the user think "the sweep started" and left a record that
         # would never finish. The rejection reason of each trial is in the response.
         raise PreconditionError(
-            "Taramanin hicbir denemesi kuyruga alinamadi; tarama olusturulmadi.",
+            "None of the sweep's trials could be queued; the sweep was not created.",
             code="sweep_no_viable_trials",
             detail={
                 "rejected": rejected,
@@ -2117,7 +2128,7 @@ async def delete_sweep(session: AsyncSession, sweep: Any) -> dict[str, int]:
     active = [job for job in jobs if not job_state.is_terminal(job.status)]
     if active:
         raise ConflictError(
-            "Taramanin bekleyen ya da kosan denemeleri var; once taramayi durdurun.",
+            "The sweep has pending or running trials; stop the sweep first.",
             code="sweep_active",
             detail={"active": len(active)},
         )
@@ -2186,17 +2197,20 @@ def time_limit_issue(duration: dict[str, Any]) -> PreflightIssue | None:
     resumes_needed = math.ceil(estimate / limit) - 1
     auto = settings.training_auto_resume_max
     variant = "auto" if resumes_needed <= auto else ("auto_short" if auto else "manual")
-    head = f"Tahmini sure (~{estimate // 3600} sa) is suresi sinirini ({hours} sa) asiyor."
+    head = f"The estimated duration (~{estimate // 3600} h) exceeds the job time limit ({hours} h)."
     tail = {
         "auto": (
-            f" Egitim sinirda durur ve son checkpoint'inden kendiliginden devam eder "
-            f"({resumes_needed} kez)."
+            f" Training stops at the limit and resumes from its last checkpoint on its own "
+            f"({resumes_needed} times)."
         ),
         "auto_short": (
-            f" {resumes_needed} devam gerekir, otomatik devam siniri {auto}: kalani elle "
-            "devam ettirin ya da max_steps'i azaltin."
+            f" It needs {resumes_needed} resumes but the automatic resume limit is {auto}: "
+            "resume the rest by hand or lower max_steps."
         ),
-        "manual": " Otomatik devam kapali: sinirda durur, elle devam ettirmeniz gerekir.",
+        "manual": (
+            " Automatic resume is off: training stops at the limit and you need to "
+            "resume it by hand."
+        ),
     }[variant]
     return PreflightIssue(
         code="duration_exceeds_time_limit",
@@ -2214,7 +2228,8 @@ def time_limit_issue(duration: dict[str, Any]) -> PreflightIssue | None:
 
 
 # Suffix(es) added to the resume job's name: only the last one stays in the chain.
-_RESUME_SUFFIX = re.compile(r"(?: \(devam @\d+\))+$")
+# `devam` is the Turkish suffix of job names created before the English one.
+_RESUME_SUFFIX = re.compile(r"(?: \((?:resume|devam) @\d+\))+$")
 
 
 async def create_resume_job(
@@ -2235,7 +2250,7 @@ async def create_resume_job(
     spec = get_template(job.template_key)
     if not spec.supports_resume:
         raise ConflictError(
-            f"'{spec.key}' sablonu checkpoint'ten devami desteklemiyor.",
+            f"The '{spec.key}' template does not support resuming from a checkpoint.",
             code="resume_unsupported",
         )
     # If the source job is still queued/running, resuming creates a SECOND copy:
@@ -2243,8 +2258,7 @@ async def create_resume_job(
     # We first wait for the source to finish (or be cancelled).
     if job_state.is_active(job.status):
         raise ConflictError(
-            f"Is hala '{job.status}' durumunda; devam ettirmek icin once bitmesini "
-            "bekleyin ya da iptal edin.",
+            f"The job is still '{job.status}'; wait for it to finish or cancel it before resuming.",
             code="job_still_active",
             detail={"status": job.status},
         )
@@ -2262,13 +2276,13 @@ async def create_resume_job(
     ).first()
     if duplicate is not None:
         raise ConflictError(
-            "Bu checkpoint'ten devam eden bir is zaten kuyrukta ya da kosuyor.",
+            "A job resuming from this checkpoint is already queued or running.",
             code="resume_already_active",
             detail={"job_id": str(duplicate[0])},
         )
-    suffix = name_suffix or f"devam @{checkpoint.step}"
-    # The name does not grow in the chain: "x (devam @4000)" instead of
-    # "x (devam @2000) (devam @4000)". The name field is 200 characters; if a long
+    suffix = name_suffix or f"resume @{checkpoint.step}"
+    # The name does not grow in the chain: "x (resume @4000)" instead of
+    # "x (resume @2000) (resume @4000)". The name field is 200 characters; if a long
     # name + suffix does not fit, the name is trimmed and the suffix stays.
     base = _RESUME_SUFFIX.sub("", job.name)
     tail = f" ({suffix})"
@@ -2410,10 +2424,10 @@ async def resolve_init_from_version(
     target = get_template(template_key)
     if not target.supports_init_from:
         raise ValidationError(
-            f"'{template_key}' sablonu baska bir modelin agirliklarindan "
-            "baslatilamaz. Bugun yalnizca adaptor ureten metin uretimi "
-            "sablonlari zincirlenebilir (SFT, tercih optimizasyonu, devam "
-            "egitimi).",
+            f"The '{template_key}' template cannot start from another model's "
+            "weights. Currently only text-generation templates that produce "
+            "an adapter can be chained (SFT, preference optimization, continued "
+            "pre-training).",
             code="init_from_unsupported_template",
             detail={"template_key": template_key},
         )
@@ -2422,11 +2436,11 @@ async def resolve_init_from_version(
         await session.execute(select(ModelVersion).where(ModelVersion.id == version_id))
     ).scalar_one_or_none()
     if version is None:
-        raise NotFoundError("Model versiyonu bulunamadi.", code="model_version_not_found")
+        raise NotFoundError("Model version not found.", code="model_version_not_found")
     if version.is_mock:
         raise ValidationError(
-            "Mock (DEMO) bir versiyondan egitim baslatilamaz: o agirliklar "
-            "gercek bir egitimden gelmiyor.",
+            "Training cannot start from a mock (DEMO) version: those weights "
+            "do not come from real training.",
             code="init_from_mock_version",
         )
 
@@ -2442,25 +2456,27 @@ async def resolve_init_from_version(
         )
     ).scalar_one_or_none()
     if source_job is None:
-        raise ConflictError("Versiyonu ureten kosu bulunamadi.", code="init_from_run_missing")
+        raise ConflictError(
+            "The run that produced the version was not found.", code="init_from_run_missing"
+        )
     if source_job.project_id != project_id:
         raise ForbiddenError(
-            "Model versiyonu baska bir projeye ait.", code="init_from_other_project"
+            "The model version belongs to another project.", code="init_from_other_project"
         )
 
     source = get_template(source_job.template_key)
     if not source.supports_init_from:
         raise ValidationError(
-            f"Kaynak versiyon '{source_job.template_key}' sablonuyla uretildi "
-            "ve zincirlenebilir bir adaptor tasimiyor.",
+            f"The source version was produced with the '{source_job.template_key}' "
+            "template and carries no adapter that can be chained.",
             code="init_from_incompatible_source",
             detail={"source_template": source_job.template_key},
         )
     if base_model_id is not None and source_job.base_model_id != base_model_id:
         raise ValidationError(
-            "Zincirleme ayni taban model uzerinde yapilir: adaptor baska bir "
-            "mimarinin uzerine yuklenemez. Yeni isin taban modelini kaynak "
-            "versiyonunkiyle ayni secin.",
+            "Chaining works on the same base model: an adapter cannot be loaded on "
+            "top of another architecture. Choose the same base model for the new "
+            "job as the source version's.",
             code="init_from_base_model_mismatch",
         )
 
@@ -2501,9 +2517,12 @@ async def assert_resume_checkpoint_usable(
         await session.execute(select(Checkpoint).where(Checkpoint.id == checkpoint_id))
     ).scalar_one_or_none()
     if checkpoint is None:
-        raise NotFoundError("Checkpoint bulunamadi.", code="checkpoint_not_found")
+        raise NotFoundError("Checkpoint not found.", code="checkpoint_not_found")
     if checkpoint.deleted_at is not None:
-        raise ConflictError("Bu checkpoint silinmis; devam edilemez.", code="checkpoint_deleted")
+        raise ConflictError(
+            "This checkpoint was deleted; training cannot resume from it.",
+            code="checkpoint_deleted",
+        )
 
     source = (
         await session.execute(
@@ -2513,23 +2532,27 @@ async def assert_resume_checkpoint_usable(
         )
     ).scalar_one_or_none()
     if source is None:
-        raise ConflictError("Checkpoint'in ureten kosusu bulunamadi.", code="checkpoint_orphaned")
+        raise ConflictError(
+            "The run that produced the checkpoint was not found.", code="checkpoint_orphaned"
+        )
 
     if source.project_id != project_id:
-        raise ForbiddenError("Checkpoint baska bir projeye ait.", code="checkpoint_other_project")
+        raise ForbiddenError(
+            "The checkpoint belongs to another project.", code="checkpoint_other_project"
+        )
     if source.template_key != template_key:
         raise ValidationError(
-            f"Checkpoint '{source.template_key}' sablonuyla uretildi; bu is "
-            f"'{template_key}' sablonu. Devam etme ayni sablon icindir. "
-            "Baska bir modelin agirliklarindan BASLAMAK istiyorsaniz "
-            "`init_from_model_version_id` kullanin.",
+            f"The checkpoint was produced with the '{source.template_key}' template; "
+            f"this job uses '{template_key}'. Resuming works within the same template. "
+            "To START from another model's weights, use "
+            "`init_from_model_version_id`.",
             code="checkpoint_template_mismatch",
             detail={"checkpoint_template": source.template_key, "job_template": template_key},
         )
     if base_model_id is not None and source.base_model_id != base_model_id:
         raise ValidationError(
-            "Checkpoint baska bir taban modelden uretildi; adaptor bu "
-            "mimarinin uzerine yuklenemez.",
+            "The checkpoint was produced from another base model; its adapter cannot "
+            "be loaded on top of this architecture.",
             code="checkpoint_base_model_mismatch",
         )
     return checkpoint
@@ -2540,7 +2563,7 @@ async def _resolve_resume_checkpoint(
 ) -> Checkpoint:
     run = await latest_run(session, job.id)
     if run is None:
-        raise ConflictError("Bu job icin devam edilebilecek bir run yok.", code="no_run")
+        raise ConflictError("This job has no run to resume.", code="no_run")
 
     if checkpoint_id is not None:
         checkpoint = (
@@ -2561,7 +2584,7 @@ async def _resolve_resume_checkpoint(
         ).scalar_one_or_none()
 
     if checkpoint is None or checkpoint.deleted_at is not None:
-        raise ConflictError("Devam edilebilecek bir checkpoint bulunamadi.", code="no_checkpoint")
+        raise ConflictError("No checkpoint to resume from was found.", code="no_checkpoint")
     return checkpoint
 
 
@@ -2710,13 +2733,13 @@ async def delete_job(session: AsyncSession, job: TrainingJob) -> dict[str, int]:
 
     if not job_state.is_terminal(job.status):
         raise ConflictError(
-            "Bekleyen ya da kosan egitim silinemez; once iptal edin.",
+            "A pending or running training cannot be deleted; cancel it first.",
             code="job_active",
             detail={"status": job.status},
         )
     if job.sweep_id is not None:
         raise ConflictError(
-            "Bu egitim bir taramanin denemesi; taramayla birlikte yonetilir.",
+            "This training is a trial of a sweep; it is managed together with the sweep.",
             code="job_in_sweep",
             detail={"sweep_id": str(job.sweep_id)},
         )
@@ -2738,7 +2761,8 @@ async def delete_job(session: AsyncSession, job: TrainingJob) -> dict[str, int]:
     )
     if versions:
         raise ConflictError(
-            "Bu egitimden model versiyonu uretilmis; once versiyonu silin ya da egitimi tutun.",
+            "Model versions were produced from this training; delete the versions "
+            "first or keep the training.",
             code="job_has_model_versions",
             detail={"versions": int(versions)},
         )
@@ -2756,7 +2780,7 @@ async def delete_job(session: AsyncSession, job: TrainingJob) -> dict[str, int]:
     )
     if evaluations:
         raise ConflictError(
-            "Bu egitimin checkpoint'leri degerlendirilmis; once degerlendirmeleri silin.",
+            "Checkpoints of this training were evaluated; delete the evaluations first.",
             code="job_has_evaluations",
             detail={"evaluations": int(evaluations)},
         )

@@ -148,7 +148,7 @@ def test_a_judge_that_gives_everyone_the_same_score_is_flagged() -> None:
     assert summary is not None
     assert summary["mean"] == 5.0
     assert summary["degenerate"] is True
-    assert "ayirt etmiyor" in summary["warning"]
+    assert "does not discriminate" in summary["warning"]
 
 
 def test_a_discriminating_judge_is_not_flagged() -> None:
@@ -188,8 +188,8 @@ def test_the_runner_parses_only_in_range_integers() -> None:
 
     assert parse("4", 1, 5) == 4
     assert parse("PUAN: 3", 1, 5) == 3
-    assert parse("9", 1, 5) is None, "olcek disi deger kabul edilmemeli"
-    assert parse("cok iyi", 1, 5) is None, "sayi yoksa None"
+    assert parse("9", 1, 5) is None, "an out-of-scale value must not be accepted"
+    assert parse("cok iyi", 1, 5) is None, "None when there is no number"
     assert parse("-2", 1, 5) is None
 
 
@@ -245,7 +245,7 @@ def test_the_reasoning_block_is_not_scored_as_the_answer() -> None:
     assert split("<think>uzun bir dusunme") == ("", "uzun bir dusunme")
     # An answer without a thinking block does not change at all (including a tag in the middle).
     assert split("Cevap <think> degil") == ("Cevap <think> degil", None)
-    assert source.count("split_reasoning(completion)") == 2, "yerel ve oturum yolu"
+    assert source.count("split_reasoning(completion)") == 2, "local and session path"
 
 
 # --- 5. Reliability signals (from the live run) ----------------------------
@@ -263,7 +263,7 @@ def test_a_high_parse_failure_rate_is_warned_about() -> None:
     assert summary is not None
     assert summary["parse_failure_rate"] == pytest.approx(0.8, abs=0.01)
     assert summary["trustworthy"] is False
-    assert any("puanlanamadi" in w for w in summary["warnings"])
+    assert any("could not be scored" in w for w in summary["warnings"])
 
 
 def test_a_clean_run_alone_is_not_enough_to_be_called_trustworthy() -> None:
@@ -286,7 +286,7 @@ def test_a_clean_run_alone_is_not_enough_to_be_called_trustworthy() -> None:
 
     validity = summary["validity"]
     assert validity["verdict"] == "unverified"
-    assert validity["failed"] == [], "hicbir kontrol dusmedi"
+    assert validity["failed"] == [], "no check failed"
     assert set(validity["not_measured"]) == {
         "position_bias",
         "reference_discrimination",
@@ -325,7 +325,7 @@ def test_a_constant_criterion_is_named_even_when_the_total_varies() -> None:
         )
     summary = score_judge(rows)
     assert summary is not None
-    assert summary["degenerate"] is False, "genel ortalama degisken"
+    assert summary["degenerate"] is False, "the overall mean varies"
     assert summary["degenerate_criteria"] == ["dogruluk"]
     assert summary["trustworthy"] is False
     assert any("dogruluk" in w for w in summary["warnings"])

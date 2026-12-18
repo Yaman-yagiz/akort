@@ -77,7 +77,7 @@ class Check:
 
 def _check(code: str, status: CheckStatus, **detail: Any) -> Check:
     expected = CHECKS[code]
-    assert set(detail) <= expected, f"{code}: tanimsiz ayrinti {set(detail) - expected}"
+    assert set(detail) <= expected, f"{code}: undefined detail {set(detail) - expected}"
     return Check(code, status, detail)
 
 

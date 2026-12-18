@@ -200,7 +200,7 @@ def test_reference_answers_survive_normalisation() -> None:
 
 def test_out_of_range_ordinal_is_refused() -> None:
     """The most common mistake: citing a chunk that does not exist. Silently yields zero recall."""
-    with pytest.raises(ValidationError, match="var olmayan"):
+    with pytest.raises(ValidationError, match="do not exist"):
         validate_queries([{"query": "x", "relevant_chunk_ordinals": [99]}], chunk_count=10)
 
 
@@ -210,12 +210,12 @@ def test_negative_ordinal_is_refused() -> None:
 
 
 def test_empty_query_text_is_refused() -> None:
-    with pytest.raises(ValidationError, match="bos"):
+    with pytest.raises(ValidationError, match="is empty"):
         validate_queries([{"query": "   ", "relevant_chunk_ordinals": [0]}], chunk_count=10)
 
 
 def test_empty_query_set_is_refused() -> None:
-    with pytest.raises(ValidationError, match="bos olamaz"):
+    with pytest.raises(ValidationError, match="cannot be empty"):
         validate_queries([], chunk_count=10)
 
 
@@ -243,7 +243,7 @@ def test_enqueue_is_called_with_the_right_argument_order() -> None:
     source = inspect.getsource(rag_api)
     assert 'enqueue("build_rag_index"' in source
     assert 'enqueue("run_rag_evaluation"' in source
-    assert "enqueue(QUEUE_CPU" not in source, "kuyruk adi ilk argüman olarak gecirilmis"
+    assert "enqueue(QUEUE_CPU" not in source, "the queue name was passed as the first argument"
 
 
 def test_every_enqueue_call_names_its_queue() -> None:
@@ -257,9 +257,9 @@ def test_every_enqueue_call_names_its_queue() -> None:
     from app.api.v1 import rag as rag_api
 
     lines = [line for line in inspect.getsource(rag_api).splitlines() if "enqueue(" in line]
-    assert lines, "hic enqueue cagrisi bulunamadi"
+    assert lines, "no enqueue call was found"
     for line in lines:
-        assert "queue=" in line, f"kuyruk belirtilmemis: {line.strip()}"
+        assert "queue=" in line, f"no queue given: {line.strip()}"
 
 
 # --- Vector dimension -------------------------------------------------------
@@ -313,7 +313,7 @@ def test_oversized_vector_is_refused() -> None:
     from app.models.rag import MAX_EMBEDDING_DIM
     from app.services.rag import pad_vector
 
-    with pytest.raises(ValidationError, match="desteklenen en buyuk"):
+    with pytest.raises(ValidationError, match="largest supported"):
         pad_vector([0.1] * (MAX_EMBEDDING_DIM + 1))
 
 
@@ -367,7 +367,7 @@ def test_chunk_preview_reports_a_wrong_text_field() -> None:
     assert result["chunks_from_sample"] == 0
     assert result["rows_missing_text_field"] == 2
     assert "text_field_not_found" in result["warnings"]
-    assert "content" in result["available_fields"], "dogru alan adi kullaniciya gosterilmeli"
+    assert "content" in result["available_fields"], "the right field name must be shown to the user"
 
 
 def test_chunk_preview_marks_extrapolated_totals_as_estimates() -> None:
@@ -442,7 +442,7 @@ def test_overlap_carries_whole_sentences_not_character_slices() -> None:
     for chunk in chunks[1:]:
         first_word = chunk.split()[0]
         # The carried tail starts with a whole sentence, not mid-word.
-        assert first_word in text.split(), f"kirik baslangic: {chunk[:40]!r}"
+        assert first_word in text.split(), f"broken start: {chunk[:40]!r}"
 
 
 def test_no_chunk_ends_mid_sentence_when_sentences_fit() -> None:
@@ -500,7 +500,7 @@ def test_rrf_ranks_items_found_by_both_systems_first() -> None:
     lexical = [30, 40, 50]
     fused = reciprocal_rank_fusion([semantic, lexical], top_k=5)
 
-    assert fused[0][0] == 30, "iki listede de olan oge basta olmali"
+    assert fused[0][0] == 30, "the item in both lists must come first"
 
 
 def test_rrf_needs_no_score_normalisation() -> None:
@@ -542,7 +542,7 @@ def test_ordinal_numbers_are_not_sentence_boundaries() -> None:
         "Bu 2. istisna yalnizca kapali alanda gecerlidir."
     )
     chunks = split_text(text, chunk_size=1000, overlap=0)
-    assert chunks == [text.strip()], "tek parcaya sigmali, bolunmemeli"
+    assert chunks == [text.strip()], "must fit in one chunk, not be split"
 
     parts = split_text(text, chunk_size=60, overlap=0)
     for part in parts:

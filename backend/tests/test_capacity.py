@@ -66,7 +66,7 @@ def test_70b_does_not_fit_anywhere_in_this_platform() -> None:
     """Single machine, 8-128 GB: 70B QLoRA training is not possible."""
     for profile in (RTX_4060, M4_PRO_48, PROFILE_INDEX["apple-m4-max-128gb"]):
         result = train(profile, LLAMA_70B, quantization="none-bf16", optim="adamw_torch")
-        assert not result.feasible, f"{profile.key} 70B bf16 egitimini kaldiramaz"
+        assert not result.feasible, f"{profile.key} cannot handle 70B bf16 training"
         assert result.zone == "red"
 
 

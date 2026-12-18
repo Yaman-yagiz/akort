@@ -144,7 +144,7 @@ async def test_hugging_face_without_a_host_estimate_is_not_checked(
 
 async def test_an_unreadable_host_is_not_guessed(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom() -> int:
-        raise OSError("meminfo yok")
+        raise OSError("no meminfo")
 
     monkeypatch.setattr(settings, "training_job_memory_limit_mb", -1)
     monkeypatch.setattr(local_docker, "available_memory_mb", boom)

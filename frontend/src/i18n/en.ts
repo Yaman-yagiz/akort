@@ -386,6 +386,7 @@ export const en = {
     sso: {
       or: 'or',
       button: 'Sign in with {{provider}}',
+      defaultProvider: 'Corporate SSO',
       failed: 'Single sign-on could not be completed. Please try again.',
       errors: {
         local_models_disabled:
@@ -1425,7 +1426,7 @@ export const en = {
       warmup_ratio: 'Warmup ratio',
       weight_decay: 'Weight decay',
     },
-    /** Bos birakilinca sunucunun sectigi deger (ConfigForm yer tutucusu). */
+    /** Value the server picks when left empty (ConfigForm placeholder). */
     listPlaceholder: 'One value per line',
     listMax: 'at most {{max}} lines',
     autoPlaceholders: {
@@ -1876,8 +1877,8 @@ export const en = {
       noLossBlocked:
         'More than half of the rows cannot be learned; training cannot start with this setting. Raise the max sequence length or drop the field that makes the prompt long (e.g. input) from the dataset mapping.',
       sample: 'Sample {{index}}',
-      // Sunucunun on izleme uyarilari (app/services/tokenization.py); sayilar
-      // on izlemenin kendi alanlarindan doldurulur.
+      // The server's preview warnings (app/services/tokenization.py); the numbers
+      // are filled from the preview's own fields.
       warnings: {
         preference_pair_preview:
           'Shown sequence: prompt + chosen answer. The rejected answer ({{rejected_tokens}} tokens) is tokenized separately with the same prompt mask. The prompt is always masked.',

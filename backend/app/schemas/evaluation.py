@@ -59,8 +59,8 @@ class EvaluationRunCreate(BaseModel):
     config: dict[str, Any] = Field(
         default_factory=dict,
         description=(
-            "Desteklenmiyor: bos olmali. Olcum ayarlari setin metric_config alanindadir; "
-            "dolu gonderilirse 422 run_config_not_supported doner."
+            "Not supported: must be empty. Measurement settings live in the set's "
+            "metric_config field; a non-empty value returns 422 run_config_not_supported."
         ),
     )
 

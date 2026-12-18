@@ -61,7 +61,7 @@ export function accessSnippets(
     `curl -sS ${baseUrl}/chat/completions \\`,
     `  -H "Authorization: Bearer $AKORT_API_TOKEN" \\`,
     `  -H "Content-Type: application/json" \\`,
-    `  -d '{"model": "${model}", "messages": [{"role": "user", "content": "Merhaba"}], "max_tokens": 128}'`,
+    `  -d '{"model": "${model}", "messages": [{"role": "user", "content": "Hello"}], "max_tokens": 128}'`,
   ].join('\n')
   const python = [
     'import os',
@@ -70,7 +70,7 @@ export function accessSnippets(
     `client = OpenAI(base_url="${baseUrl}", api_key=os.environ["AKORT_API_TOKEN"])`,
     'reply = client.chat.completions.create(',
     `    model="${model}",`,
-    '    messages=[{"role": "user", "content": "Merhaba"}],',
+    '    messages=[{"role": "user", "content": "Hello"}],',
     '    max_tokens=128,',
     ')',
     'print(reply.choices[0].message.content)',
@@ -93,14 +93,14 @@ function poolingSnippets(
       curl: [
         `curl -sS ${baseUrl}/embeddings \\`,
         ...header,
-        `  -d '{"model": "${model}", "input": ["Kira sözleşmesi feshi"]}'`,
+        `  -d '{"model": "${model}", "input": ["Termination of a lease agreement"]}'`,
       ].join('\n'),
       python: [
         'import os',
         'from openai import OpenAI',
         '',
         `client = OpenAI(base_url="${baseUrl}", api_key=os.environ["AKORT_API_TOKEN"])`,
-        `reply = client.embeddings.create(model="${model}", input=["Kira sözleşmesi feshi"])`,
+        `reply = client.embeddings.create(model="${model}", input=["Termination of a lease agreement"])`,
         'print(len(reply.data[0].embedding))',
       ].join('\n'),
     }
@@ -109,7 +109,7 @@ function poolingSnippets(
     curl: [
       `curl -sS ${baseUrl}/rerank \\`,
       ...header,
-      `  -d '{"model": "${model}", "query": "Kira sözleşmesi nasıl feshedilir?", "documents": ["Fesih bildirimi yazılı yapılır.", "Tapu harcı alıcıya aittir."]}'`,
+      `  -d '{"model": "${model}", "query": "How is a lease agreement terminated?", "documents": ["Notice of termination must be given in writing.", "The title deed fee is paid by the buyer."]}'`,
     ].join('\n'),
     python: [
       'import os',
@@ -119,8 +119,8 @@ function poolingSnippets(
       `    "${baseUrl}/rerank",`,
       '    headers={"Authorization": f"Bearer {os.environ[\'AKORT_API_TOKEN\']}"},',
       '    json={',
-      '        "query": "Kira sözleşmesi nasıl feshedilir?",',
-      '        "documents": ["Fesih bildirimi yazılı yapılır.", "Tapu harcı alıcıya aittir."],',
+      '        "query": "How is a lease agreement terminated?",',
+      '        "documents": ["Notice of termination must be given in writing.", "The title deed fee is paid by the buyer."],',
       '    },',
       ')',
       'print(reply.json()["results"])',

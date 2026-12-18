@@ -119,9 +119,9 @@ def document_ordinals(
         by_document.setdefault(document, []).append(chunk.ordinal)
     if checked and mismatched / checked > MAX_MISMATCH_RATIO:
         raise ValidationError(
-            "Korpusun parcalari kaynak satirlariyla eslesmiyor "
-            f"({mismatched}/{checked} belge). Korpusun kaynak versiyonu degismis olabilir; "
-            "sorgu kumesi yanlis ilgi etiketleriyle kurulmaz.",
+            "The corpus chunks do not match the source rows "
+            f"({mismatched}/{checked} documents). The corpus's source version may have "
+            "changed; a query set is not built with wrong relevance labels.",
             code="corpus_rows_mismatch",
             detail={"checked": checked, "mismatched": mismatched},
         )

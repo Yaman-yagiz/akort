@@ -45,11 +45,11 @@ function mount() {
   return renderWithProviders(<ProjectGovernanceDialog project={PROJECT} onClose={() => {}} />)
 }
 
-describe('Yonetisim diyalogu: yukleme, yetki, hata ve bos durum ayri', () => {
+describe('Governance dialog: loading, permission, error and empty state are separate', () => {
   beforeEach(() => signInAsViewer())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('kota 403: iskelet sonsuz donmez, "yetkiniz yok" der', async () => {
+  it('quota 403: the skeleton does not spin forever, says "you do not have permission"', async () => {
     stubApi({
       [`/v1/projects/${PROJECT_ID}/quota`]: apiError(
         403,
@@ -65,7 +65,7 @@ describe('Yonetisim diyalogu: yukleme, yetki, hata ve bos durum ayri', () => {
     expect(within(dialog).queryByRole('button', { name: t('app.retry') })).toBeNull()
   })
 
-  it('uyeler 403: "Henuz uye yok" DEGIL, yetki mesaji', async () => {
+  it('members 403: a permission message, NOT "No members yet"', async () => {
     stubApi({
       [`/v1/projects/${PROJECT_ID}/quota`]: apiError(403, 'forbidden', 'yok'),
       [`/v1/projects/${PROJECT_ID}/members`]: apiError(403, 'forbidden', 'yok'),
@@ -76,7 +76,7 @@ describe('Yonetisim diyalogu: yukleme, yetki, hata ve bos durum ayri', () => {
     expect(screen.queryByText(t('enterprise.members.empty'))).toBeNull()
   })
 
-  it('uyeler bos (200 []) iken bos durum; yukleme sirasinda bos durum gorunmez', async () => {
+  it('empty state while members are empty (200 []); no empty state while loading', async () => {
     let release: (value: unknown) => void = () => {}
     const pending = new Promise((resolve) => {
       release = resolve
@@ -105,7 +105,7 @@ describe('Yonetisim diyalogu: yukleme, yetki, hata ve bos durum ayri', () => {
     expect(screen.queryByText(t('projects.governanceForbidden'))).toBeNull()
   })
 
-  it('diger hatalar (500) tekrar dene sunar ve yeniden ister', async () => {
+  it('other errors (500) offer a retry and request again', async () => {
     let attempts = 0
     const { calls } = stubApi({
       [`/v1/projects/${PROJECT_ID}/quota`]: () => {
@@ -141,7 +141,7 @@ const QUOTA = {
   exceeded: [],
 }
 
-describe('Yonetisim diyalogu: kural ve kota kaydi', () => {
+describe('Governance dialog: saving the rule and quotas', () => {
   afterEach(() => vi.unstubAllGlobals())
   beforeEach(() => {
     useToastStore.setState({ toasts: [] })
@@ -162,7 +162,7 @@ describe('Yonetisim diyalogu: kural ve kota kaydi', () => {
   const storageInput = () =>
     screen.getByRole('textbox', { name: t('enterprise.governance.storageQuota') })
 
-  it('yonetici kurali ve kotalari kaydeder: virgullu ondalik sayi, bos alan sinirsiz gider', async () => {
+  it('an admin saves the rule and quotas: a decimal with a comma is accepted, an empty field goes as unlimited', async () => {
     const { calls } = stubApi({
       [`/v1/projects/${PROJECT_ID}/quota`]: {
         ...QUOTA,
@@ -201,7 +201,7 @@ describe('Yonetisim diyalogu: kural ve kota kaydi', () => {
     })
   })
 
-  it('sayi olmayan ya da negatif kota kaydedilmez; neden alanin altinda yazar', async () => {
+  it('a non-numeric or negative quota is not saved; the reason is written under the field', async () => {
     const { calls } = stubApi({ [`/v1/projects/${PROJECT_ID}/quota`]: QUOTA })
     renderWithProviders(
       <ProjectGovernanceDialog
@@ -226,7 +226,7 @@ describe('Yonetisim diyalogu: kural ve kota kaydi', () => {
     expect(calls.some((call) => call.method === 'PUT')).toBe(false)
   })
 
-  it('kayit reddi pencerede gosterilir', async () => {
+  it('a save rejection is shown in the dialog', async () => {
     stubApi({
       [`/v1/projects/${PROJECT_ID}/quota`]: QUOTA,
       [`PUT /v1/projects/${PROJECT_ID}/governance`]: apiError(
@@ -242,7 +242,7 @@ describe('Yonetisim diyalogu: kural ve kota kaydi', () => {
     expect(useToastStore.getState().toasts).toHaveLength(0)
   })
 
-  it('yonetici olmayan kullanici kurali ve kotalari degistiremez', async () => {
+  it('a non-admin user cannot change the rule and quotas', async () => {
     signInAsViewer()
     stubApi({ [`/v1/projects/${PROJECT_ID}/quota`]: QUOTA })
     mount()
@@ -255,7 +255,7 @@ describe('Yonetisim diyalogu: kural ve kota kaydi', () => {
   })
 })
 
-describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
+describe('Governance dialog: project roles (RBAC)', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   function signInAsOwner(): void {
@@ -299,7 +299,7 @@ describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
     },
   ]
 
-  it('sahip uyenin proje rolunu degistirir ve yeni uyeyi secilen rolle ekler', async () => {
+  it("the owner changes a member's project role and adds a new member with the chosen role", async () => {
     signInAsOwner()
     const { calls } = stubApi({
       [`/v1/projects/${PROJECT_ID}/quota`]: {
@@ -354,7 +354,7 @@ describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
     )
   })
 
-  it('rol degisikligi ve uye ekleme reddi kullaniciya gosterilir; yazilan e-posta korunur', async () => {
+  it('role change and member add rejections are shown to the user; the typed email is kept', async () => {
     signInAsOwner()
     useToastStore.setState({ toasts: [] })
     stubApi({
@@ -397,7 +397,7 @@ describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
     expect(email).toHaveValue('yok@ofis.lab')
   })
 
-  it('basarili ekleme bildirim cikarir ve alani temizler', async () => {
+  it('a successful add shows a notification and clears the field', async () => {
     signInAsOwner()
     useToastStore.setState({ toasts: [] })
     stubApi({
@@ -421,7 +421,7 @@ describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
     expect(email).toHaveValue('')
   })
 
-  it('cikarma onayindan vazgecilince uye kalir, yonetisim penceresi acik kalir', async () => {
+  it('cancelling the removal confirmation keeps the member and leaves the governance dialog open', async () => {
     signInAsOwner()
     const { calls } = stubApi({
       [`/v1/projects/${PROJECT_ID}/quota`]: QUOTA,
@@ -443,7 +443,7 @@ describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
     expect(calls.some((call) => call.path.endsWith('/remove'))).toBe(false)
   })
 
-  it('uye cikarilir: e-posta yazdirilir, cikarma istegi gider; ret ve basari bildirilir', async () => {
+  it('a member is removed: the email is typed, the removal request is sent; rejection and success are reported', async () => {
     signInAsOwner()
     useToastStore.setState({ toasts: [] })
     let refuse = true
@@ -486,7 +486,7 @@ describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
     expect(screen.queryByRole('dialog', { name: t('enterprise.members.remove') })).toBeNull()
   })
 
-  it('uyeler yuklenemezse tekrar dene uyeleri yeniden ister', async () => {
+  it('if members fail to load, retry requests the members again', async () => {
     signInAsOwner()
     let attempts = 0
     const { calls } = stubApi({
@@ -503,7 +503,7 @@ describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
     expect(calls.filter((call) => call.path.endsWith('/members'))).toHaveLength(2)
   })
 
-  it('uyelik yetkisi olmayan rolleri yalnizca okur', async () => {
+  it('roles without membership permission only read', async () => {
     signInAsViewer()
     stubApi({
       [`/v1/projects/${PROJECT_ID}/quota`]: {

@@ -41,7 +41,7 @@ try:
     import psutil
 except ImportError:  # pragma: no cover
     print(
-        "psutil gerekli: pip install psutil",
+        "psutil is required: pip install psutil",
         file=sys.stderr,
     )
     raise SystemExit(2) from None
@@ -91,7 +91,7 @@ def _nvidia_device(pynvml: Any, index: int, driver: str | None) -> dict[str, Any
     NVIDIA DGX Spark (GB10) has no discrete framebuffer;
     `nvmlDeviceGetMemoryInfo` raises "Not Supported". The whole loop used to be in
     one `try`, and this single error made the GPU disappear COMPLETELY: the profile
-    came out as "Yalnizca CPU" and 4-bit training was blocked (BUG-DEPLOY-8).
+    came out as "CPU only" and 4-bit training was blocked (BUG-DEPLOY-8).
     If the memory query is not supported, the GPU counts as unified memory; total
     and used are system memory (MemTotal / MemTotal - MemAvailable) and the
     source is stated explicitly in the `memory_source` field. Any other error does
@@ -163,9 +163,9 @@ def _nvidia_device(pynvml: Any, index: int, driver: str | None) -> dict[str, Any
     }
     if unified:
         device["note"] = (
-            "Birlesik bellek (or. DGX Spark GB10): NVML GPU bellegini raporlamaz; "
-            "toplam ve kullanim sistem bellegidir. Surec basina GPU bellegi "
-            "process_memory_mb alanindadir."
+            "Unified memory (e.g. DGX Spark GB10): NVML does not report GPU memory; "
+            "total and usage are system memory. Per-process GPU memory is in the "
+            "process_memory_mb field."
         )
     return device
 
@@ -195,7 +195,7 @@ def _nvidia_gpus() -> list[dict[str, Any]]:
             gpus.append(_nvidia_device(pynvml, index, driver))
         except Exception as exc:
             # A device whose handle cannot be obtained is skipped; the others are kept.
-            print(f"UYARI: GPU {index} okunamadi: {exc}", file=sys.stderr)
+            print(f"WARNING: could not read GPU {index}: {exc}", file=sys.stderr)
     return gpus
 
 
@@ -259,8 +259,8 @@ def _apple_gpu() -> list[dict[str, Any]]:
             "driver_version": platform.mac_ver()[0] or None,
             "unified_memory": True,
             "note": (
-                "Birlesik bellek: GPU ve CPU ayni havuzu paylasir. Kullanim "
-                "yuzdesi macOS tarafindan ayricalik olmadan raporlanmaz."
+                "Unified memory: the GPU and CPU share the same pool. macOS does not "
+                "report the usage percentage without privileges."
             ),
         }
     ]
@@ -315,8 +315,8 @@ def measure_memory_bandwidth(size_mb: int = 256, repeats: int = 5) -> dict[str, 
         "size_mb": size_mb,
         "repeats": repeats,
         "note": (
-            "Ulasilabilir sistem bellek bant genisligi (CPU tarafindan olculdu). "
-            "Birlesik bellekli makinelerde token/sn tahmini icin kullanilir."
+            "Reachable system memory bandwidth (measured by the CPU). "
+            "Used for the tokens/s estimate on unified-memory machines."
         ),
     }
 
@@ -455,7 +455,7 @@ def suggest_profile(
             "backend": "cpu",
             "accelerator_memory_mb": memory["total_mb"],
             "unified_memory": False,
-            "name": f"Yalnizca CPU ({memory['total_mb'] // 1024} GB RAM)",
+            "name": f"CPU only ({memory['total_mb'] // 1024} GB RAM)",
             "memory_bandwidth_gbps": bandwidth["measured_gbps"] if bandwidth else None,
         }
     gpu = gpus[0]
@@ -556,7 +556,7 @@ def is_loopback(host: str) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Akort host donanim olcum ajani")
+    parser = argparse.ArgumentParser(description="Akort host hardware measurement agent")
     # Linux + Docker: the container reaches the agent through `host.docker.internal`
     # (the docker0 bridge address, e.g. 172.17.0.1); a request to 127.0.0.1
     # comes only from the host (BUG-DEPLOY-10). `make agent` picks the docker0
@@ -567,13 +567,13 @@ def main() -> int:
         "--disk-path",
         action="append",
         default=None,
-        help="Izlenecek disk yolu (birden fazla kez verilebilir)",
+        help="Disk path to watch (can be given more than once)",
     )
-    parser.add_argument("--once", action="store_true", help="Bir kez olc ve yazdir")
+    parser.add_argument("--once", action="store_true", help="Measure once and print")
     parser.add_argument(
         "--benchmark",
         action="store_true",
-        help="Bellek bant genisligini olc (ilk calistirmada onerilir, ~2 sn)",
+        help="Measure memory bandwidth (recommended on the first run, ~2 s)",
     )
     args = parser.parse_args()
 
@@ -594,13 +594,13 @@ def main() -> int:
             # The docker0 address is open to every container on the same machine;
             # listening without a token would expose the hardware info to everyone.
             print(
-                f"HATA: {args.host} geri donus (loopback) adresi degil; "
-                "AKORT_AGENT_TOKEN (.env HOST_AGENT_TOKEN) tanimlanmadan dinlenmez.",
+                f"ERROR: {args.host} is not a loopback address; it will not listen "
+                "without AKORT_AGENT_TOKEN (.env HOST_AGENT_TOKEN) set.",
                 file=sys.stderr,
             )
             return 2
         print(
-            "UYARI: AKORT_AGENT_TOKEN tanimli degil; ajan kimlik dogrulamasi yapmayacak.",
+            "WARNING: AKORT_AGENT_TOKEN is not set; the agent will not authenticate requests.",
             file=sys.stderr,
         )
 

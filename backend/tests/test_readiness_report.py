@@ -50,7 +50,7 @@ def test_wrong_mlflow_port_names_the_service_and_the_fix() -> None:
 
     assert "HTTP 503" in text
     assert "mlflow" in text
-    assert "database" not in text, "gecen denetim hata gibi listelenmez"
+    assert "database" not in text, "a passing check is not listed like an error"
     assert "MLFLOW_TRACKING_URI=http://mlflow:5000" in text
     assert report.services("503", DEGRADED_MLFLOW, env) == ["mlflow"]
 
@@ -68,7 +68,7 @@ def test_external_mlflow_has_no_container_to_inspect() -> None:
     text = "\n".join(report.report("503", DEGRADED_MLFLOW, env))
 
     assert "https://mlflow.ofis:443" in text
-    assert "5000" not in text, "dis sunucuya compose portu onerilmez"
+    assert "5000" not in text, "the compose port is not suggested for an external server"
     assert report.services("503", DEGRADED_MLFLOW, env) == ["api"]
 
 
@@ -118,14 +118,14 @@ def _wait_for_health(
 ) -> subprocess.CompletedProcess[str]:
     bash = shutil.which("bash")
     if bash is None:
-        pytest.skip("bash yok")
+        pytest.skip("no bash")
     function = subprocess.run(
         ["sed", "-n", "/^wait_for_health() {/,/^}/p", str(REPO / "run.sh")],  # noqa: S607
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    assert function.strip(), "run.sh'te wait_for_health bulunamadi"
+    assert function.strip(), "wait_for_health not found in run.sh"
     (tmp_path / "scripts").mkdir()
     shutil.copy(SCRIPT, tmp_path / "scripts" / "readiness_report.py")
     (tmp_path / ".env").write_text(
@@ -138,15 +138,15 @@ step()  {{ printf '==> %s\\n' "$*"; }}
 info()  {{ printf '    %s\\n' "$*"; }}
 ok()    {{ printf '    OK %s\\n' "$*"; }}
 warn()  {{ printf '    ! %s\\n' "$*"; }}
-fail()  {{ printf 'HATA: %s\\n' "$*" >&2; exit 1; }}
+fail()  {{ printf 'ERROR: %s\\n' "$*" >&2; exit 1; }}
 env_value() {{ grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- || true; }}
-# Bekleme gercek saat harcamaz: her uyku 10 sn ileri sarar.
+# Waiting costs no real time: every sleep moves the clock 10 s forward.
 sleep() {{ SECONDS=$((SECONDS + 10)); }}
 curl() {{ {curl}; }}
 dc() {{
   case "$1" in
-    ps) if [[ "${{2:-}}" == -q ]]; then {running}; else echo "$2 durum-satiri"; fi ;;
-    logs) echo "son-log-satiri ${{@: -1}}" ;;
+    ps) if [[ "${{2:-}}" == -q ]]; then {running}; else echo "$2 status-line"; fi ;;
+    logs) echo "last-log-line ${{@: -1}}" ;;
   esac
 }}
 {function}
@@ -165,7 +165,7 @@ def test_run_sh_names_the_failing_service_and_shows_its_logs(tmp_path: Path) -> 
     assert "<empty>" not in result.stdout
     assert "mlflow" in result.stdout
     assert "MLFLOW_TRACKING_URI=http://mlflow:5000" in result.stdout
-    assert "son-log-satiri mlflow" in result.stdout, "dusen servisin logu gosterilir"
+    assert "last-log-line mlflow" in result.stdout, "the log of the failed service is shown"
     assert "Could not confirm that the install started" in result.stderr
 
 
@@ -175,7 +175,7 @@ def test_run_sh_stops_waiting_when_the_api_container_is_down(tmp_path: Path) -> 
     assert result.returncode == 1
     assert "The API container is not running" in result.stdout
     assert "Cannot reach the API" in result.stdout
-    assert "son-log-satiri api" in result.stdout
+    assert "last-log-line api" in result.stdout
 
 
 def test_run_sh_reports_ready_checks(tmp_path: Path) -> None:

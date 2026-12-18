@@ -33,7 +33,7 @@ x-backend-env: &backend-env
   POSTGRES_PORT: 5432
   REDIS_HOST: redis
   REDIS_PORT: 6379
-  REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD tanimli olmali (./run.sh ya da make env uretir)}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set (./run.sh or make env generates it)}
   S3_ENDPOINT: http://minio:9000
   S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
   MINIO_ROOT_USER: ${MINIO_ROOT_USER:-mtp-minio}
@@ -43,7 +43,7 @@ x-backend-env: &backend-env
   S3_ENCRYPTION: ${MINIO_KMS_SECRET_KEY:+sse-s3}
   # Empty = MLflow off (ADR-0019); with `http://mlflow:5000` compose.sh starts the service.
   MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
-  SECRET_KEY: ${SECRET_KEY:?SECRET_KEY tanimli olmali}
+  SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
   # Separate key for stored secrets (empty = SECRET_KEY) and previous keys during rotation.
   ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
   SECRET_KEY_PREVIOUS: ${SECRET_KEY_PREVIOUS:-}
@@ -153,7 +153,7 @@ x-backend-env: &backend-env
   OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:8000/api/v1/auth/oidc/callback}
   OIDC_FRONTEND_URL: ${OIDC_FRONTEND_URL:-http://localhost:8080/login}
   OIDC_SCOPES: ${OIDC_SCOPES:-openid email profile}
-  OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-Kurumsal SSO}
+  OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-}
   OIDC_DEFAULT_ROLE: ${OIDC_DEFAULT_ROLE:-viewer}
   OIDC_ROLE_CLAIM: ${OIDC_ROLE_CLAIM:-}
   OIDC_ROLE_MAP: ${OIDC_ROLE_MAP:-{}}
@@ -236,7 +236,7 @@ services:
     # `docker inspect` Cmd): it is written to a config file inside the container
     # that only its owner can read; valkey-server starts under tini.
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD tanimli olmali (./run.sh ya da make env uretir)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set (./run.sh or make env generates it)}
     command:
       - sh
       - -c

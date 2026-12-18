@@ -3,11 +3,11 @@
 Why it exists
 -------------
 The `error_message` field of training, evaluation, export and retrieval jobs
-carried two things in one text: the server's ASCII Turkish SUMMARY sentence
-("Egitim calisma zamani hatasiyla sonlandi.") and the RAW output of the container
-or script (everything after the "--- son cikti ---" separator, a stack trace). In
-the English UI the summary showed up in Turkish, and the output ran on in the same
-paragraph as the summary.
+carries two things in one text: the server's SUMMARY sentence ("Training exited
+with a runtime error.") and the RAW output of the container or script (everything
+after the "--- last output ---" separator, a stack trace). The summary used to be
+ASCII Turkish and showed up in Turkish in the English UI, and the output ran on in
+the same paragraph as the summary.
 
 Contract
 --------
@@ -15,8 +15,8 @@ The API puts `failure: {code, message, detail, output}` next to every job:
 
   - `code`: the stable code of the summary sentence; the UI builds the text
     from the `jobFailure.<code>` key.
-  - `message`: the ASCII Turkish form of the same sentence (shown if there is no
-    translation).
+  - `message`: the server's text of the same sentence (shown if there is no
+    translation; for an old record, the text as it was stored).
   - `detail`: the sentence's numbers (`exit_code`, `signal`...) and `variant`.
   - `output`: the raw output (stack trace, the error the script reported, the
     tail of the container output). NOT TRANSLATED; the UI shows it as is in a
@@ -29,7 +29,9 @@ Why at read time and not a column
 The code is derived from the SAME sentences the writers use (runner, orphan,
 export/evaluation/retrieval executors, providers). That way jobs that failed
 BEFORE this change are translated too; a new column would stay empty on old
-records. If a new fixed sentence is added to one of the writers,
+records. The ASCII Turkish sentences written before the English translation
+(2026-12) stay recognised through `LEGACY_SENTENCES` and the legacy markers.
+If a new fixed sentence is added to one of the writers,
 `tests/test_server_text_contract.py` forces it to be defined here: otherwise the
 sentence is taken for "raw output" and the summary falls back to the job's
 generic code.
@@ -55,13 +57,17 @@ KINDS = (TRAINING, EVALUATION, EXPORT, RAG_INDEX, RAG_EVALUATION, INFERENCE)
 # Separators the writers use between the summary and the container output
 # (evaluation_runner._failure_detail, rag_runner.failure_message).
 OUTPUT_MARKERS = (
+    "\n\n--- last output ---\n",
+    "\n--- end of container output ---\n",
+    # Written before the English translation (job records from older versions).
     "\n\n--- son cikti ---\n",
     "\n--- konteyner ciktisinin sonu ---\n",
 )
-# runner.failure_message: the provider's sentence + the error the script reported.
-REPORTED_MARKER = " Betigin bildirdigi hata: "
+# runner.failure_message: the provider's sentence + the error the script reported
+# (the second one is the pre-translation form).
+REPORTED_MARKERS = (" Error reported by the script: ", " Betigin bildirdigi hata: ")
 # rag_runner.failure_message: the last exception line of the output, at the very start.
-ROOT_CAUSE_PREFIX = "Kok neden: "
+ROOT_CAUSE_PREFIXES = ("Root cause: ", "Kok neden: ")
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
@@ -110,6 +116,153 @@ SENTENCES: tuple[Sentence, ...] = (
     # compute/local_process.outcome_for_exit (cancellation and signal detail)
     Sentence(
         "cancel_forced",
+        "Training was cancelled, but the process did not exit cleanly (no exit within "
+        "{grace_seconds} s, force-killed); the checkpoint at cancellation may not have "
+        "been written. The last uploaded checkpoint is valid.",
+    ),
+    Sentence(
+        "cancel_signal",
+        "Training was cancelled, but the process did not exit cleanly (terminated by "
+        "signal {signal}); the checkpoint at cancellation may not have been written. "
+        "The last uploaded checkpoint is valid.",
+    ),
+    Sentence(
+        "cancel_crashed",
+        "The training process crashed during cancellation (exit code {exit_code}); the "
+        "cancellation checkpoint may not have been written.",
+    ),
+    Sentence("killed_by_signal", "The training process was terminated by signal {signal}."),
+    Sentence("process_not_found", "Process not found."),
+    # compute/mock (DEMO runs)
+    Sentence("cancelled", "Mock run cancelled."),
+    Sentence("process_not_found", "Run not found."),
+    # workers/runner, services/orphan, services/training_jobs
+    Sentence("training_failed", "Training failed."),
+    Sentence("cancelled_in_queue", "Cancelled while queued."),
+    Sentence("cancelled_after_orphan", "Cancelled after the worker connection was lost."),
+    Sentence("orphaned", "Worker heartbeat stopped. You can resume from the last checkpoint."),
+    Sentence(
+        "queue_lost",
+        "The job lost its queue entry a second time and no worker picked it up. "
+        "Check the state of Redis and the GPU worker, then restart the job.",
+    ),
+    Sentence(
+        "training_launch_failed",
+        "The training container could not be started: ",
+        summary="The training container could not be started.",
+    ),
+    Sentence(
+        "post_processing",
+        "Training finished, but the post-processing steps failed. Affected step(s): ",
+        summary="Training finished, but the post-processing steps failed.",
+    ),
+    # workers/supervision: a job whose runner was cut off or that was left orphaned
+    # (the sentences are the SAME as the constants there; test_supervision checks both).
+    Sentence(
+        "worker_stopped",
+        "The worker was stopped (restart or update); training was interrupted. "
+        "You can resume from the last checkpoint.",
+    ),
+    Sentence(
+        "unsupervised_stopped",
+        "No worker was running this training; the orphaned training was stopped. "
+        "You can resume from the last checkpoint.",
+    ),
+    Sentence(
+        "training_timeout",
+        "Training exceeded its {hours}-hour limit and was stopped "
+        "(TRAINING_JOB_TIMEOUT_HOURS). You can resume from the last checkpoint.",
+    ),
+    Sentence(
+        "job_worker_stopped",
+        "The worker was stopped (restart or update); the job was interrupted. Start it again.",
+    ),
+    Sentence(
+        "job_unsupervised",
+        "No worker was running this job; the orphaned job was stopped. Start it again.",
+    ),
+    Sentence(
+        "job_timeout", "The job exceeded its {hours}-hour limit and was stopped. Start it again."
+    ),
+    Sentence(
+        "disk_full",
+        "Disk usage reached {percent}%, above the runtime stop threshold ({threshold}%, "
+        "DISK_RUNTIME_STOP_PERCENT); training was stopped after writing a checkpoint. "
+        "Free some space and resume from the last checkpoint.",
+    ),
+    Sentence(
+        "runner_error",
+        "The worker running this training hit an unexpected error; training was stopped. "
+        "You can resume from the last checkpoint.",
+    ),
+    Sentence(
+        "job_runner_error",
+        "The worker running this job hit an unexpected error; the job was stopped. Start it again.",
+    ),
+    # workers/inference_runner: inference session
+    Sentence(
+        "inference_launch_failed",
+        "The inference engine could not be started: ",
+        summary="The inference engine could not be started.",
+    ),
+    Sentence(
+        "inference_startup_timeout",
+        "The inference engine was not ready within {seconds} s and was stopped.",
+    ),
+    Sentence(
+        "inference_exited",
+        "The inference engine exited before it was ready. See the engine output for details.",
+    ),
+    Sentence(
+        "inference_crashed",
+        "The inference engine exited while running. See the engine output for details.",
+    ),
+    # workers/inference_benchmark: capacity measurement
+    Sentence(
+        "inference_benchmark_not_ready", "The session was not ready when the benchmark started."
+    ),
+    Sentence(
+        "inference_benchmark_no_success",
+        "No request succeeded: ",
+        summary="No request succeeded.",
+    ),
+    # workers/instruction_probe: instruction-following probe
+    Sentence("inference_probe_not_ready", "The session is not ready; the probe could not start."),
+    Sentence("inference_probe_no_answer", "No probe got an answer; check the engine output."),
+    # workers/evaluation_runner
+    Sentence("evaluation_failed", "Evaluation failed."),
+    # services/evaluation.mark_cancelled
+    Sentence("evaluation_cancelled", "The evaluation was cancelled by the user."),
+    # services/rag: cancellation of RAG indexing and its evaluation
+    Sentence("rag_index_cancelled", "Indexing was cancelled by the user."),
+    Sentence("rag_evaluation_cancelled", "Retrieval evaluation was cancelled by the user."),
+    # workers/export_runner (EXPORT_ERROR_MESSAGES), services/orphan
+    Sentence("export_runtime", "Export exited with a runtime error. See the log for details."),
+    Sentence("export_oom", "Memory ran out during the export (OOM)."),
+    Sentence("export_cancelled", "Export was cancelled by the user."),
+    Sentence("export_failed", "Export failed."),
+    Sentence(
+        "export_orphaned",
+        "The worker running the export stopped responding and the job never finished. "
+        "You can restart it.",
+    ),
+)
+
+# The ASCII Turkish sentences the writers above wrote before the English
+# translation (2026-12). Job records from older versions still carry them; they
+# keep their codes. Only read: no writer produces them any more.
+LEGACY_SENTENCES: tuple[Sentence, ...] = (
+    Sentence("runtime", "Egitim calisma zamani hatasiyla sonlandi."),
+    Sentence("oom", "GPU bellegi yetersiz (OOM)."),
+    Sentence("cancelled", "Egitim kullanici tarafindan iptal edildi."),
+    Sentence(
+        "host_oom", "Konteyner host RAM sinirini ({limit_mb} MB) asti ve durduruldu (OOMKilled)."
+    ),
+    Sentence(
+        "host_oom_unlimited", "Host'un RAM'i yetmedi; cekirdek konteyneri durdurdu (OOMKilled)."
+    ),
+    Sentence(
+        "cancel_forced",
         "Egitim iptal edildi ancak surec temiz cikis yapmadi ({grace_seconds} sn icinde "
         "cikmadi, zorla sonlandirildi); iptal anindaki checkpoint yazilmamis olabilir. "
         "Son yuklenen checkpoint gecerlidir.",
@@ -127,19 +280,11 @@ SENTENCES: tuple[Sentence, ...] = (
     ),
     Sentence("killed_by_signal", "Egitim sureci sinyal {signal} ile sonlandi."),
     Sentence("process_not_found", "Process bulunamadi."),
-    # compute/mock (DEMO runs)
     Sentence("cancelled", "Mock calistirma iptal edildi."),
     Sentence("process_not_found", "Run bulunamadi."),
-    # workers/runner, services/orphan, services/training_jobs
     Sentence("training_failed", "Egitim basarisiz oldu."),
     Sentence("cancelled_in_queue", "Kuyruktayken iptal edildi."),
     Sentence("cancelled_after_orphan", "Worker baglantisi koptuktan sonra iptal edildi."),
-    Sentence("orphaned", "Worker heartbeat'i kesildi. Son checkpoint'ten devam edebilirsiniz."),
-    Sentence(
-        "queue_lost",
-        "Is kuyruk kaydini ikinci kez kaybetti ve hicbir worker tarafindan alinmadi. "
-        "Redis ve GPU worker'inin durumunu kontrol edip isi yeniden baslatin.",
-    ),
     Sentence(
         "training_launch_failed",
         "Egitim konteyneri baslatilamadi: ",
@@ -150,8 +295,6 @@ SENTENCES: tuple[Sentence, ...] = (
         "Egitim tamamlandi ancak son-islem adimlari basarisiz oldu. Etkilenen adim(lar): ",
         summary="Egitim tamamlandi ancak son-islem adimlari basarisiz oldu.",
     ),
-    # workers/supervision: a job whose runner was cut off or that was left orphaned
-    # (the sentences are the SAME as the constants there; test_supervision checks both).
     Sentence(
         "worker_stopped",
         "Worker durduruldu (yeniden baslatma ya da guncelleme); egitim yarida kesildi. "
@@ -194,7 +337,6 @@ SENTENCES: tuple[Sentence, ...] = (
         "job_runner_error",
         "Isin kosucusu beklenmedik bir hatayla durdu; is durduruldu. Yeniden baslatin.",
     ),
-    # workers/inference_runner: inference session
     Sentence(
         "inference_launch_failed",
         "Cikarim motoru baslatilamadi: ",
@@ -212,26 +354,19 @@ SENTENCES: tuple[Sentence, ...] = (
         "inference_crashed",
         "Cikarim motoru calisirken kapandi. Ayrinti icin motorun ciktisina bakin.",
     ),
-    # workers/inference_benchmark: capacity measurement
     Sentence("inference_benchmark_not_ready", "Olcum baslarken oturum hazir degildi."),
     Sentence(
         "inference_benchmark_no_success",
         "Hicbir istek basarili olmadi: ",
         summary="Hicbir istek basarili olmadi.",
     ),
-    # workers/instruction_probe: instruction-following probe
     Sentence("inference_probe_not_ready", "Oturum hazir degil; sinama baslatilamadi."),
     Sentence("inference_probe_no_answer", "Hicbir sinama yanit alamadi; motorun ciktisina bakin."),
-    # workers/evaluation_runner
     Sentence("evaluation_failed", "Degerlendirme basarisiz oldu."),
-    # services/evaluation.mark_cancelled
-    Sentence("evaluation_cancelled", "Degerlendirme kullanici tarafindan iptal edildi."),
-    # services/rag: cancellation of RAG indexing and its evaluation
     Sentence("rag_index_cancelled", "Indeksleme kullanici tarafindan iptal edildi."),
     Sentence(
         "rag_evaluation_cancelled", "Retrieval degerlendirmesi kullanici tarafindan iptal edildi."
     ),
-    # workers/export_runner (EXPORT_ERROR_MESSAGES), services/orphan
     Sentence(
         "export_runtime",
         "Disa aktarim calisma zamani hatasiyla sonlandi. Ayrinti icin log'a bakin.",
@@ -239,6 +374,14 @@ SENTENCES: tuple[Sentence, ...] = (
     Sentence("export_oom", "Disa aktarim sirasinda bellek yetersiz kaldi (OOM)."),
     Sentence("export_cancelled", "Disa aktarim kullanici tarafindan iptal edildi."),
     Sentence("export_failed", "Disa aktarim basarisiz oldu."),
+    # services/orphan and services/evaluation: written before the English messages
+    Sentence("orphaned", "Worker heartbeat'i kesildi. Son checkpoint'ten devam edebilirsiniz."),
+    Sentence(
+        "queue_lost",
+        "Is kuyruk kaydini ikinci kez kaybetti ve hicbir worker tarafindan alinmadi. "
+        "Redis ve GPU worker'inin durumunu kontrol edip isi yeniden baslatin.",
+    ),
+    Sentence("evaluation_cancelled", "Degerlendirme kullanici tarafindan iptal edildi."),
     Sentence(
         "export_orphaned",
         "Export isini yuruten worker yanit vermedi ve is hicbir zaman tamamlanmadi. "
@@ -246,20 +389,36 @@ SENTENCES: tuple[Sentence, ...] = (
     ),
 )
 
-# workers/rag_runner: "{purpose} konteyneri {kod} koduyla sonlandi: {neden}."
-# The job name and reason are ASCII Turkish too; both are mapped to codes.
+# workers/rag_runner: "{purpose} container exited with code {code}: {reason}."
+# The job name and reason are mapped to codes.
 RAG_STAGES = {
+    "Indexing": "indexing",
+    "Evaluation (query embedding)": "query_embedding",
+    "Evaluation (reranking)": "reranking",
+}
+# Inverse of rag_runner._EXIT_REASONS (the contract test checks they match).
+RAG_EXIT_REASONS = {
+    "runtime error": "runtime",
+    "out of memory (OOM)": "oom",
+    "cancelled": "cancelled",
+}
+_RAG_EXIT = re.compile(
+    r"(?P<stage>.+?) container exited with code (?P<exit_code>-?\d+): (?P<reason>.*)\.",
+    re.S,
+)
+# The same sentence written in ASCII Turkish before the English translation:
+# "{purpose} konteyneri {kod} koduyla sonlandi: {neden}."
+LEGACY_RAG_STAGES = {
     "Indeksleme": "indexing",
     "Degerlendirme (sorgu gomme)": "query_embedding",
     "Degerlendirme (yeniden siralama)": "reranking",
 }
-# Inverse of rag_runner._EXIT_REASONS (the contract test checks they match).
-RAG_EXIT_REASONS = {
+LEGACY_RAG_EXIT_REASONS = {
     "calisma zamani hatasi": "runtime",
     "bellek yetersiz (OOM)": "oom",
     "iptal edildi": "cancelled",
 }
-_RAG_EXIT = re.compile(
+_LEGACY_RAG_EXIT = re.compile(
     r"(?P<stage>.+?) konteyneri (?P<exit_code>-?\d+) koduyla sonlandi: (?P<reason>.*)\.",
     re.S,
 )
@@ -268,16 +427,17 @@ _RAG_EXIT = re.compile(
 # Example: the error the script reported is the whole `error_message` on its own;
 # the summary comes from `error_code` (runtime, data_error...).
 FALLBACK_TEXT = {
-    "data_error": "Egitim betigi bir veri hatasi bildirdi.",
+    "data_error": "The training script reported a data error.",
     "non_finite_loss": (
-        "Kayip ya da gradyan sonlu degil (NaN/inf); agirliklar bozuldugu icin egitim durduruldu."
+        "The loss or gradient is not finite (NaN/inf); training was stopped because the "
+        "weights broke."
     ),
-    "validation": "Egitim yapilandirmasi dogrulanamadi.",
-    "infrastructure": "Is altyapi hatasi nedeniyle tamamlanamadi.",
-    "export_launch_failed": "Disa aktarim konteyneri baslatilamadi.",
-    "rag_index_failed": "Indeksleme basarisiz oldu.",
-    "rag_evaluation_failed": "Retrieval degerlendirmesi basarisiz oldu.",
-    "inference_failed": "Cikarim oturumu basarisiz oldu.",
+    "validation": "The training configuration could not be validated.",
+    "infrastructure": "The job could not complete because of an infrastructure error.",
+    "export_launch_failed": "The export container could not be started.",
+    "rag_index_failed": "Indexing failed.",
+    "rag_evaluation_failed": "The retrieval evaluation failed.",
+    "inference_failed": "The inference session failed.",
 }
 
 # Job kind -> (generic code, {job error code: summary code}).
@@ -318,11 +478,11 @@ FALLBACK_BY_KIND: dict[str, tuple[str, dict[str, str]]] = {
 
 @cache
 def _patterns() -> tuple[tuple[Sentence, re.Pattern[str]], ...]:
-    return tuple((sentence, _compile(sentence)) for sentence in SENTENCES)
+    return tuple((sentence, _compile(sentence)) for sentence in (*SENTENCES, *LEGACY_SENTENCES))
 
 
 def code_text(code: str) -> str:
-    """The code's ASCII Turkish summary sentence (for codes without placeholders)."""
+    """The code's summary sentence (for codes without placeholders)."""
     for sentence in SENTENCES:
         if sentence.code == code and sentence.text:
             return sentence.text
@@ -357,16 +517,21 @@ def recognize(head: str) -> tuple[str, str, dict[str, Any], str | None] | None:
         rest = groups.pop("_rest", None)
         detail: dict[str, Any] = {name: int(value) for name, value in groups.items()}
         return sentence.code, sentence.text or head, detail, rest
-    rag = _RAG_EXIT.fullmatch(head)
-    if rag is not None and rag["stage"] in RAG_STAGES:
+    for pattern, stages, reasons in (
+        (_RAG_EXIT, RAG_STAGES, RAG_EXIT_REASONS),
+        (_LEGACY_RAG_EXIT, LEGACY_RAG_STAGES, LEGACY_RAG_EXIT_REASONS),
+    ):
+        rag = pattern.fullmatch(head)
+        if rag is None or rag["stage"] not in stages:
+            continue
         detail = {"exit_code": int(rag["exit_code"])}
-        reason = RAG_EXIT_REASONS.get(rag["reason"])
+        reason = reasons.get(rag["reason"])
         if reason is not None:
             detail["variant"] = reason
         # The provider's specific message (signal, cancellation detail) is not
         # translated; it stays at the start of the raw output.
         return (
-            f"rag_{RAG_STAGES[rag['stage']]}_exit",
+            f"rag_{stages[rag['stage']]}_exit",
             head,
             detail,
             (None if reason is not None else rag["reason"]),
@@ -388,14 +553,18 @@ def describe(
             break
     head = head.strip()
     root_cause = None
-    if head.startswith(ROOT_CAUSE_PREFIX):
-        first, _, head = head.partition("\n")
-        root_cause = first.removeprefix(ROOT_CAUSE_PREFIX)
-        head = head.strip()
+    for prefix in ROOT_CAUSE_PREFIXES:
+        if head.startswith(prefix):
+            first, _, head = head.partition("\n")
+            root_cause = first.removeprefix(prefix)
+            head = head.strip()
+            break
 
     found = recognize(head)
-    if found is None and REPORTED_MARKER in head:
-        provider, _, reported = head.partition(REPORTED_MARKER)
+    for marker in REPORTED_MARKERS:
+        if found is not None or marker not in head:
+            continue
+        provider, _, reported = head.partition(marker)
         recognized = recognize(provider.strip())
         if recognized is not None:
             code, summary, detail, rest = recognized

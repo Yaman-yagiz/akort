@@ -39,9 +39,9 @@ def test_the_default_text_modality_is_corrected_by_the_format() -> None:
 def test_an_explicit_modality_that_contradicts_the_format_is_refused() -> None:
     with pytest.raises(ValidationError, match="tabular"):
         _create(dataset_format="tabular", modality="image")
-    with pytest.raises(ValidationError, match="Ses modalitesi"):
+    with pytest.raises(ValidationError, match="audio modality"):
         _create(dataset_format="instruction", modality="audio")
-    with pytest.raises(ValidationError, match="ses formati"):
+    with pytest.raises(ValidationError, match="audio format"):
         _create(dataset_format="asr-manifest", modality="text")
 
 

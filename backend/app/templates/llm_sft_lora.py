@@ -72,7 +72,7 @@ class LlmSftLoraConfig(
     sample_max_new_tokens: int = Field(default=128, ge=16, le=1024)
     sample_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
 
-    packing: bool = Field(default=False, description="Ornekleri seq uzunluguna paketle.")
+    packing: bool = Field(default=False, description="Pack examples to the sequence length.")
     neftune_noise_alpha: float | None = Field(default=None, ge=0.0, le=20.0)
 
     # (d) Instruction guard: general instruction samples are mixed into the domain data.
@@ -83,13 +83,13 @@ class LlmSftLoraConfig(
     instruction_mix_dataset_version_id: str | None = Field(
         default=None,
         pattern=r"^[0-9a-fA-F-]{36}$",
-        description="Genel talimat veri setinin versiyonu (instruction/messages/sharegpt).",
+        description="Version of the general instruction dataset (instruction/messages/sharegpt).",
     )
     instruction_mix_ratio: float = Field(
         default=0.15,
         ge=0.01,
         le=0.5,
-        description="Egitim kumesinde genel orneklerin payi (karisim versiyonu seciliyse).",
+        description="Share of general examples in the training set (if a mix version is selected).",
     )
 
     @field_validator("chat_template_source", mode="before")
@@ -100,13 +100,13 @@ class LlmSftLoraConfig(
     @model_validator(mode="after")
     def _check(self) -> LlmSftLoraConfig:
         if self.chat_template_source == "custom" and not self.custom_chat_template:
-            raise ValueError("'custom' secildiyse custom_chat_template zorunludur.")
+            raise ValueError("custom_chat_template is required when 'custom' is selected.")
         if self.sample_every_n_steps and not self.sample_prompts:
-            raise ValueError("Uretim ornekleme acikken sample_prompts bos olamaz.")
+            raise ValueError("sample_prompts cannot be empty while generation sampling is on.")
         if self.packing and self.train_on_completions_only:
             raise ValueError(
-                "packing ile train_on_completions_only birlikte kullanilamaz: "
-                "paketlenmis dizide label maskesi guvenilir degildir."
+                "packing and train_on_completions_only cannot be used together: "
+                "the label mask is not reliable in a packed sequence."
             )
         return self
 
@@ -119,9 +119,9 @@ SPEC = register(
         # `services/training_defaults.py`); the description says so, a fixed
         # "4-bit default" claim was wrong on a machine without bitsandbytes.
         description=(
-            "Talimat verisiyle LLM ince ayari. Varsayilan: model bf16'ya sigiyorsa bf16 "
-            "LoRA (sunulan modelle ayni hassasiyet), sigmiyorsa 4-bit NF4 QLoRA; "
-            "bitsandbytes olmayan makinede (Apple Silicon, CPU) bf16 LoRA."
+            "LLM fine-tuning with instruction data. Default: bf16 LoRA if the model "
+            "fits in bf16 (same precision as the served model), otherwise 4-bit NF4 "
+            "QLoRA; bf16 LoRA on a machine without bitsandbytes (Apple Silicon, CPU)."
         ),
         modality=Modality.TEXT,
         task_type=TaskType.LLM_SFT,
@@ -137,6 +137,6 @@ SPEC = register(
         ),
         requires_tokenization_preview=True,
         supports_generation_samples=True,
-        tags=("llm", "lora", "qlora", "birincil"),
+        tags=("llm", "lora", "qlora", "primary"),
     )
 )

@@ -29,7 +29,7 @@ def test_no_profile_is_privileged_as_the_target_machine() -> None:
     own. Hardware is now measured; no product is the default.
     """
     privileged = [p for p in PROFILES if p.is_fallback]
-    assert len(privileged) == 1, "yedek profil tek olmali"
+    assert len(privileged) == 1, "there must be exactly one fallback profile"
     assert privileged[0].key == "fallback-8gb"
     # No REAL product may be marked as the fallback.
     assert not any(p.is_fallback and p.vendor for p in PROFILES)
@@ -42,8 +42,8 @@ def test_the_fallback_says_it_is_an_assumption() -> None:
     assert profile.backend == ComputeBackend.CUDA
     assert profile.accelerator_memory_mb == 8192
     joined = " ".join(note.text for note in profile.notes).lower()
-    assert "varsayim" in joined
-    assert "olculemedi" in joined
+    assert "assumption" in joined
+    assert "could not be measured" in joined
 
 
 def test_profile_keys_are_unique() -> None:
@@ -95,11 +95,12 @@ def test_unified_memory_leaves_room_for_the_operating_system() -> None:
 def test_unknown_bandwidth_is_not_fabricated() -> None:
     """Unmeasured values are not made up; they stay None (Section 0.2)."""
     m5 = [p for p in PROFILES if p.key.startswith("apple-m5")]
-    assert m5, "M5 profilleri kayitli olmalidir"
+    assert m5, "The M5 profiles must be registered"
     assert all(profile.memory_bandwidth_gbps is None for profile in m5)
     assert all(
-        "olculmemis" in " ".join(note.text for note in profile.notes).lower() for profile in m5
-    ), "Bant genisligi bilinmiyorsa profil bunun nedenini tasimalidir."
+        "not been measured" in " ".join(note.text for note in profile.notes).lower()
+        for profile in m5
+    ), "If the bandwidth is unknown, the profile must carry the reason."
 
 
 def test_custom_profile_round_trips() -> None:

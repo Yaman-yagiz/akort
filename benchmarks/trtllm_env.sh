@@ -4,7 +4,7 @@
 # /venv inside nvidia/cuda:13.0.3-runtime-ubuntu24.04; the server runs from the same volume.
 set -eu
 if [ -x /venv/bin/trtllm-serve ]; then
-  echo "ortam hazir"
+  echo "environment ready"
   exit 0
 fi
 export DEBIAN_FRONTEND=noninteractive

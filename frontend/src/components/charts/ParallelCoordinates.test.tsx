@@ -25,7 +25,7 @@ function trial(
 const LABELS = { best: 'En iyi', unscored: 'sonuc yok', worse: 'kotu', better: 'iyi' }
 
 describe('ParallelCoordinates', () => {
-  it('her deneme icin bir cizgi ve en iyiyi dogrudan etiketler', () => {
+  it('draws one line per trial and labels the best one directly', () => {
     render(
       <ParallelCoordinates
         trials={[
@@ -43,7 +43,7 @@ describe('ParallelCoordinates', () => {
     expect(screen.getByText('En iyi: deneme-b')).toBeInTheDocument()
   })
 
-  it('metrigi olmayan deneme kesikli ve notr cizilir', () => {
+  it('a trial without the metric is drawn dashed and neutral', () => {
     render(
       <ParallelCoordinates
         trials={[trial('a', 1e-5, 8, 0.7, 1), trial('c', 1e-3, 16, null, null)]}
@@ -57,7 +57,7 @@ describe('ParallelCoordinates', () => {
     expect(visible.getAttribute('stroke')).toBe('hsl(var(--ink-faint))')
   })
 
-  it('uzerine gelinen denemenin degerini gosterir', () => {
+  it('shows the value of the hovered trial', () => {
     render(
       <ParallelCoordinates
         trials={[trial('a', 1e-5, 8, 0.7, 2), trial('b', 1e-4, 16, 0.9, 1)]}
@@ -70,7 +70,7 @@ describe('ParallelCoordinates', () => {
     expect(screen.getByTestId('pc-tooltip')).toHaveTextContent('deneme-a')
   })
 
-  it('degismeyen hiperparametre eksen olmaz', () => {
+  it('a hyperparameter that does not vary gets no axis', () => {
     const { container } = render(
       <ParallelCoordinates
         trials={[trial('a', 1e-5, 8, 0.7, 2), trial('b', 1e-4, 8, 0.9, 1)]}

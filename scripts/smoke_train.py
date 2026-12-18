@@ -71,14 +71,14 @@ TINY_AUDIO_CLS = "hf-internal-testing/tiny-random-Wav2Vec2ForSequenceClassificat
 # Key: (template | "*", field name)
 BOOLEAN_DEVIATIONS: dict[tuple[str, str], str] = {
     ("*", "bf16"): (
-        "CI ve host yolunda CUDA yok. Egitim betikleri zaten "
-        "`torch.cuda.is_available()` ile kapatiyor; burada acik birakmak "
-        "davranisi degistirmez, yalnizca log gurultusu uretir."
+        "No CUDA in CI or on the host path. The training scripts already turn it "
+        "off with `torch.cuda.is_available()`; leaving it on here does not change "
+        "the behavior, it only produces log noise."
     ),
     ("audio-classification", "spec_augment"): (
-        "Alti adimlik bir kosuda zaman/frekans maskeleme butun sinyali "
-        "yiyebilir ve loss NaN olur. Maskelemenin KENDISI burada test "
-        "edilmez; olculen sey veri hatti ve egitim dongusudur."
+        "In a six-step run, time/frequency masking can eat the whole signal "
+        "and the loss becomes NaN. The masking ITSELF is not tested here; "
+        "what is measured is the data pipeline and the training loop."
     ),
 }
 
@@ -545,12 +545,12 @@ def main() -> int:
 
     unknown = [n for n in names if n not in CASES]
     if unknown:
-        print(f"Bilinmeyen sablon: {', '.join(unknown)}")
-        print(f"Secenekler: {', '.join(CASES)}")
+        print(f"Unknown template: {', '.join(unknown)}")
+        print(f"Choices: {', '.join(CASES)}")
         return 2
 
     if not Path(PYTHON).is_file():
-        print(f"Egitim ortami yok: {PYTHON}\nKurulum: make setup-training-host")
+        print(f"No training environment: {PYTHON}\nSetup: make setup-training-host")
         return 2
 
     root = Path("/tmp/mtp-smoke")  # noqa: S108 - temporary test area
@@ -575,17 +575,19 @@ def main() -> int:
                 "has_final": False,
                 "has_checkpoint": False,
                 "missing": [],
-                "stderr_tail": "ZAMAN ASIMI\n" + partial[-3000:],
+                "stderr_tail": "TIMEOUT\n" + partial[-3000:],
                 "stdout_tail": "",
             }
         if outcome["exit_code"] == 0 and outcome["missing"]:
             outcome["exit_code"] = 4
-            outcome["stderr_tail"] = f"Beklenen cikti uretilmedi: {', '.join(outcome['missing'])}"
+            outcome["stderr_tail"] = (
+                f"Expected output not produced: {', '.join(outcome['missing'])}"
+            )
         results.append(outcome)
-        mark = "GECTI" if outcome["exit_code"] == 0 else "DUSTU"
+        mark = "PASSED" if outcome["exit_code"] == 0 else "FAILED"
         print(
             f"  -> {mark} (exit={outcome['exit_code']}, {outcome['duration']}s, "
-            f"{outcome['files']} dosya, final={outcome['has_final']})"
+            f"{outcome['files']} files, final={outcome['has_final']})"
         )
         if outcome["exit_code"] != 0:
             print("  --- stderr ---")
@@ -595,21 +597,21 @@ def main() -> int:
                 print("  --- stdout ---")
                 print("  " + outcome["stdout_tail"].replace("\n", "\n  "))
 
-    print(f"\n{'=' * 62}\nOZET\n{'=' * 62}")
+    print(f"\n{'=' * 62}\nSUMMARY\n{'=' * 62}")
     for outcome in results:
-        mark = "OK  " if outcome["exit_code"] == 0 else "HATA"
+        mark = "OK  " if outcome["exit_code"] == 0 else "FAIL"
         print(
             f"  {mark} {outcome['name']:26} {outcome['duration']:6.1f}s  "
-            f"final={'evet' if outcome['has_final'] else 'HAYIR'}"
+            f"final={'yes' if outcome['has_final'] else 'NO'}"
         )
     failed = [r for r in results if r["exit_code"] != 0]
-    print(f"\n{len(results) - len(failed)}/{len(results)} sablon calisti")
+    print(f"\n{len(results) - len(failed)}/{len(results)} templates ran")
 
     if not keep:
         shutil.rmtree(root, ignore_errors=True)
-        print("Gecici calisma alani silindi.")
+        print("Deleted the temporary workspace.")
     else:
-        print(f"Calisma alani korundu: {root}")
+        print(f"Workspace kept: {root}")
     return 1 if failed else 0
 
 

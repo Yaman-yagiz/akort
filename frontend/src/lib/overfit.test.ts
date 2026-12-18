@@ -28,14 +28,14 @@ const HUKUK_EVAL: MetricPoint[] = [
 ]
 const HUKUK_TRAIN = trainLine(10, 4179, 1.45, 0.59)
 
-describe('asiri ogrenme isareti', () => {
-  it('gercek hukuk kosusunda uyarmaz: 3000. adimdaki tek yukselis gurultuydu', () => {
+describe('overfitting signal', () => {
+  it('does not warn on the real law run: the single rise at step 3000 was noise', () => {
     expect(detectOverfit(HUKUK_EVAL, HUKUK_TRAIN)).toBeNull()
     // No warning at step 3000 either: only ONE evaluation after the best.
     expect(detectOverfit(HUKUK_EVAL.slice(0, 6), HUKUK_TRAIN)).toBeNull()
   })
 
-  it('dogrulama art arda kotulesir, egitim kaybi duserse uyarir', () => {
+  it('warns when validation gets worse in a row while the training loss falls', () => {
     const evals = [
       ...HUKUK_EVAL.slice(0, 5),
       { step: 3000, value: 1.09 },
@@ -49,7 +49,7 @@ describe('asiri ogrenme isareti', () => {
     expect(signal!.trainNow).toBeLessThan(signal!.trainBefore)
   })
 
-  it('egitim kaybi da yukseliyorsa bu ezberleme degil (or. kararsizlik): uyarmaz', () => {
+  it('if the training loss is rising too this is not memorization (e.g. instability): no warning', () => {
     const evals = [
       { step: 100, value: 2.0 },
       { step: 200, value: 2.1 },
@@ -58,7 +58,7 @@ describe('asiri ogrenme isareti', () => {
     expect(detectOverfit(evals, trainLine(10, 300, 1.8, 2.4))).toBeNull()
   })
 
-  it('kucuk farklar ve sonlu olmayan degerler isaret uretmez', () => {
+  it('small differences and non-finite values produce no signal', () => {
     const evals = [
       { step: 100, value: 1.0 },
       { step: 200, value: 1.001 },
@@ -69,7 +69,7 @@ describe('asiri ogrenme isareti', () => {
     expect(detectOverfit([], [])).toBeNull()
   })
 
-  it('kilavuz baglantisi var olan bir basliga gider', () => {
+  it('the guide link goes to an existing heading', () => {
     const anchor = OVERFIT_GUIDE_PATH.split('#')[1]
     expect(headingIds(parametreler).map((heading) => heading.id)).toContain(anchor)
   })

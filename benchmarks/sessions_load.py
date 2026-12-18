@@ -63,7 +63,7 @@ def open_session(
         current = client.ok(client.get(f"/v1/inference/sessions/{sid}"))
         return current if current["status"] in TERMINAL else None
 
-    current = platform_arm.wait(ready, timeout=2400, interval=3, what="oturum")
+    current = platform_arm.wait(ready, timeout=2400, interval=3, what="session")
     return {
         "model": hf_id,
         "session_id": sid,
@@ -88,7 +88,7 @@ def stop_sessions(client: Any, sessions: list[dict[str, Any]]) -> None:
             current = client.ok(client.get(f"/v1/inference/sessions/{sid}"))
             return True if current["status"] in {"stopped", "failed"} else None
 
-        platform_arm.wait(closed, timeout=600, interval=3, what="oturum kapanisi")
+        platform_arm.wait(closed, timeout=600, interval=3, what="session close")
 
 
 def loadgen_process(

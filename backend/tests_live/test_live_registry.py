@@ -150,7 +150,7 @@ def test_dossier_before_completion(researcher: Api, reg: dict[str, Any]) -> None
     gate = _gate(researcher, reg["v2"])
     assert gate["gold_suite_id"] is None
     assert gate["allowed"] is False and gate["requires_override"] is True
-    assert "Uyum dosyasi eksik" in gate["reason"]
+    assert "compliance dossier is incomplete" in gate["reason"]
     assert set(gate["dossier"]["missing_items"]) == set(dossier["summary"]["missing_items"])
 
 
@@ -208,7 +208,7 @@ def test_gold_gate_blocks_unevaluated_candidate(
     gate = _gate(researcher, reg["v2"])
     assert gate["gold_suite_id"] == suite["id"]
     assert gate["allowed"] is False and gate["requires_override"] is True
-    assert "degerlendirilmemis" in gate["reason"]
+    assert "has not been evaluated" in gate["reason"]
 
 
 def test_complete_dossier_and_equal_candidate_is_blocked(
@@ -238,13 +238,13 @@ def test_complete_dossier_and_equal_candidate_is_blocked(
     assert _items(dossier)["s2-1"] == "measured"
     assert _items(dossier)["1a"] == "declared"
 
-    # Same checkpoint -> same metric: "fark YOK" (no difference), no promotion without a reason.
+    # Same checkpoint -> same metric: "NO difference", no promotion without a reason.
     gate = _gate(researcher, reg["v2"])
     comparison = gate["comparison"]
     assert comparison["incumbent_version_id"] == reg["v1"]
     assert comparison["delta"] == 0
     assert gate["allowed"] is False and gate["requires_override"] is True
-    assert "fark YOK" in gate["reason"]
+    assert "NO difference" in gate["reason"]
     assert comparison["latency"]["measured"] is True
     assert "significance" in comparison
 
@@ -345,7 +345,7 @@ def test_publish_request_for_blocked_version_is_not_created(
     """No publish request is CREATED for a hard-blocked version (the Hub is never contacted)."""
     sft = qa_models["sft_version_id"]
     readiness = researcher.ok(researcher.get(f"/v1/exports/publish-readiness/{sft}"))
-    assert readiness["can_publish"] is False, "guvenlik: hazir versiyonla yayin denenmez"
+    assert readiness["can_publish"] is False, "safety: publishing is not tried with a ready version"
     codes = {b["code"] for b in readiness["blockers"] if b["severity"] == "error"}
     assert "dossier_incomplete" in codes
     response = researcher.post(
@@ -370,19 +370,19 @@ def test_dossier_markdown_download(researcher: Api, admin: Api, reg: dict[str, A
     assert "attachment" in response.headers["content-disposition"]
     assert f"-v{reg['v2_no']}.md" in response.headers["content-disposition"]
     text = response.text
-    assert text.startswith("# Teknik dosya - ")
-    assert "## Ek XI maddeleri" in text and "## NIST AI RMF eslemesi" in text
+    assert text.startswith("# Technical file - ")
+    assert "## Annex XI items" in text and "## NIST AI RMF mapping" in text
     assert text.count("\n### ") == 15
-    assert "**Dosya tam.**" in text
-    assert "DAYANDIRILDI" in text and "KAPSAM DISI" in text
-    assert "## Terfi kaydi" in text and admin.email in text
+    assert "**Dossier complete.**" in text
+    assert "DERIVED" in text and "OUT OF SCOPE" in text
+    assert "## Promotion record" in text and admin.email in text
     audit = admin.ok(
         admin.get(
             "/v1/audit-logs",
             params={"object_id": reg["v2"], "action": "model_version.dossier_export"},
         )
     )
-    assert audit["items"], "dosya indirme denetime yazilmali"
+    assert audit["items"], "a file download must be written to the audit log"
 
 
 def test_model_card_content(researcher: Api, viewer: Api, reg: dict[str, Any]) -> None:
@@ -395,7 +395,7 @@ def test_model_card_content(researcher: Api, viewer: Api, reg: dict[str, Any]) -
         assert "| Energy | " in text and " kWh (coverage " in text
         assert "| Energy | not measured" not in text
     else:
-        assert "## Not measured" in text and "Enerji" in text
+        assert "## Not measured" in text and "Energy" in text
         assert "| Energy | not measured" in text
     assert "Training compute" in text
     assert "Base model license" in text
@@ -640,7 +640,7 @@ def test_zz_deleted_checkpoint_blocks_export_and_publish(
     development).
     """
     if keep_checkpoints():
-        pytest.skip("checkpoint'ler korunuyor")
+        pytest.skip("the checkpoints are protected")
     delete_checkpoints(admin, qa_models)
     version = qa_models["sft_version_id"]
     detail = researcher.ok(researcher.get(f"/v1/model-versions/{version}"))

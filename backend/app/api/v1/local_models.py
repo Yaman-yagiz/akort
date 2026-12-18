@@ -55,7 +55,7 @@ async def _imported(session: DbSession, paths: list[str]) -> dict[str, uuid.UUID
 @router.get(
     "",
     response_model=LocalModelListOut,
-    summary="Sunucudaki yerel modeller (kataloga YAZMAZ)",
+    summary="Local models on the server (does NOT write to the catalog)",
     dependencies=[Allow("catalog:manage")],
 )
 async def list_local_models(session: DbSession, _user: CurrentUser) -> LocalModelListOut:
@@ -88,7 +88,7 @@ async def list_local_models(session: DbSession, _user: CurrentUser) -> LocalMode
 @router.post(
     "/inspect",
     response_model=LocalModelPreview,
-    summary="Yerel modeli incele (kataloga YAZMAZ)",
+    summary="Inspect a local model (does NOT write to the catalog)",
     dependencies=[Allow("catalog:manage")],
 )
 async def inspect_local_model(
@@ -112,7 +112,7 @@ async def inspect_local_model(
     "",
     response_model=BaseModelDetail,
     status_code=201,
-    summary="Yerel modeli kataloga ekle",
+    summary="Add a local model to the catalog",
     dependencies=[Allow("catalog:manage")],
 )
 async def import_local_model(
@@ -133,7 +133,7 @@ async def import_local_model(
     # is re-enabled when added again; past jobs stay tied to the same record.
     if existing is not None and existing.is_enabled and not payload.overwrite:
         raise ConflictError(
-            f"'{fields['display_name']}' katalogda zaten var.", code="base_model_exists"
+            f"'{fields['display_name']}' is already in the catalog.", code="base_model_exists"
         )
     if existing is None:
         entry = BaseModelCatalog(**fields)
@@ -177,7 +177,7 @@ async def import_local_model(
     "/uploads",
     response_model=LocalUploadStatus,
     status_code=201,
-    summary="Model yuklemesi baslat (parca parca)",
+    summary="Start a model upload (in chunks)",
     dependencies=[Allow("catalog:manage")],
 )
 async def start_upload(
@@ -214,7 +214,7 @@ async def start_upload(
 @router.get(
     "/uploads/{upload_id}",
     response_model=LocalUploadStatus,
-    summary="Yukleme durumu (kaldigi yerden devam icin)",
+    summary="Upload status (to resume where it left off)",
     dependencies=[Allow("catalog:manage")],
 )
 async def upload_status(upload_id: uuid.UUID, _user: CurrentUser) -> LocalUploadStatus:
@@ -225,7 +225,7 @@ async def upload_status(upload_id: uuid.UUID, _user: CurrentUser) -> LocalUpload
 @router.put(
     "/uploads/{upload_id}/files/{index}",
     response_model=LocalUploadChunkOut,
-    summary="Dosya parcasi yukle (govde: ham bayt)",
+    summary="Upload a file chunk (body: raw bytes)",
     dependencies=[Allow("catalog:manage")],
 )
 async def upload_chunk(
@@ -233,14 +233,14 @@ async def upload_chunk(
     index: int,
     request: Request,
     _user: CurrentUser,
-    offset: int = Query(ge=0, description="Parcanin dosyadaki baslangic bayti"),
+    offset: int = Query(ge=0, description="Start byte of the chunk in the file"),
 ) -> LocalUploadChunkOut:
     data = bytearray()
     async for piece in request.stream():
         data.extend(piece)
         if len(data) > local_model_uploads.MAX_CHUNK_BYTES:
             raise ValidationError(
-                f"Parca en fazla {local_model_uploads.MAX_CHUNK_BYTES // 2**20} MB olabilir.",
+                f"A chunk can be at most {local_model_uploads.MAX_CHUNK_BYTES // 2**20} MB.",
                 code="local_upload_chunk_too_large",
             )
     result = await asyncio.to_thread(
@@ -252,7 +252,7 @@ async def upload_chunk(
 @router.post(
     "/uploads/{upload_id}/complete",
     response_model=LocalUploadComplete,
-    summary="Yuklemeyi tamamla (dosyalar taramaya acilir)",
+    summary="Complete the upload (the files become available to the scan)",
     dependencies=[Allow("catalog:manage")],
 )
 async def complete_upload(upload_id: uuid.UUID, _user: CurrentUser) -> LocalUploadComplete:
@@ -263,7 +263,7 @@ async def complete_upload(upload_id: uuid.UUID, _user: CurrentUser) -> LocalUplo
 @router.delete(
     "/uploads/{upload_id}",
     status_code=204,
-    summary="Yuklemeyi iptal et (yarim dosyalar silinir)",
+    summary="Cancel the upload (partial files are deleted)",
     dependencies=[Allow("catalog:manage")],
 )
 async def abort_upload(upload_id: uuid.UUID, _user: CurrentUser) -> Response:

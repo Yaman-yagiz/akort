@@ -45,7 +45,7 @@ def test_the_chaining_rule_has_one_definition() -> None:
     # REPEATED in the service and API layers; only inside TemplateSpec.
     for relative in ("backend/app/services/training_jobs.py", "backend/app/api/v1/training.py"):
         text = (REPO / relative).read_text(encoding="utf-8")
-        assert "produces_adapter and" not in text, f"{relative}: kural tekrarlanmis"
+        assert "produces_adapter and" not in text, f"{relative}: rule duplicated"
 
 
 def test_only_adapter_causal_lm_templates_chain() -> None:
@@ -238,7 +238,9 @@ def test_the_container_never_falls_back_silently() -> None:
     )
     unparsed = "\n".join(ast.unparse(s) for s in body.body[1:])
     assert "raise RuntimeError" in unparsed
-    assert "is_trainable=True" in unparsed, "adaptor dondurulmus yuklenirse egitim ogrenmez"
+    assert "is_trainable=True" in unparsed, (
+        "if the adapter is loaded frozen, training learns nothing"
+    )
 
 
 def test_all_three_templates_use_the_shared_helper() -> None:
@@ -247,7 +249,7 @@ def test_all_three_templates_use_the_shared_helper() -> None:
         script = (REPO / "training" / directory / "train.py").read_text(encoding="utf-8")
         assert "from common.peft_init import build_peft_model" in script
         assert "build_peft_model(" in script
-        assert "get_peft_model(model" not in script, f"{directory}: yerel kopya kalmis"
+        assert "get_peft_model(model" not in script, f"{directory}: a local copy remains"
 
 
 # --- Adapter settings come from the source -----------------------------------
@@ -291,7 +293,7 @@ async def test_the_source_adapter_settings_replace_the_form_values(
     resolved = result.resolved_config
     for field, value in SOURCE_ADAPTER.items():
         assert resolved[field] == value, field
-    assert resolved["learning_rate"] == 1e-5, "adaptor disindaki alanlar formdan"
+    assert resolved["learning_rate"] == 1e-5, "fields other than the adapter come from the form"
     note = next(issue for issue in result.issues if issue.code == "init_from_adapter_settings")
     assert note.severity == "info"
     assert note.detail["fields"] == {
@@ -349,7 +351,7 @@ async def test_the_job_record_carries_the_source_adapter_settings(
         ).scalar_one()
     for field, value in SOURCE_ADAPTER.items():
         assert job.config_json[field] == value, field
-    assert job.config_json["num_epochs"] == 1, "adaptor disindaki alanlar formdan"
+    assert job.config_json["num_epochs"] == 1, "fields other than the adapter come from the form"
 
 
 async def test_an_invalid_source_keeps_its_own_error_code(

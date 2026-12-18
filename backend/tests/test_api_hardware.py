@@ -69,7 +69,7 @@ async def test_training_catalog_can_be_filtered_by_backend(
     )
     assert response.status_code == 200
     keys = {row["key"] for row in response.json()}
-    assert "4bit-nf4" not in keys, "MPS'te bitsandbytes yok"
+    assert "4bit-nf4" not in keys, "no bitsandbytes on MPS"
     assert "none-bf16" in keys
 
 
@@ -207,7 +207,7 @@ async def test_compatibility_matrix_covers_the_catalog(
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["rows"], "Katalog bos olmamali"
+    assert body["rows"], "Catalog must not be empty"
     assert body["trainable_count"] <= len(body["rows"])
     row = body["rows"][0]
     assert {"trainable", "inferable", "training_zone", "best_training_quantization"} <= set(row)
@@ -343,4 +343,4 @@ async def test_dashboard_panels_query_metrics_that_the_api_exposes() -> None:
         name.removesuffix("_bucket").removesuffix("_sum").removesuffix("_count") for name in used
     }
     unknown = normalised - declared - exposed
-    assert not unknown, f"panoda tanimsiz metrik: {sorted(unknown)}"
+    assert not unknown, f"undeclared metric on the dashboard: {sorted(unknown)}"

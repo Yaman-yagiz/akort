@@ -48,17 +48,19 @@ class LlmContinuedPretrainConfig(
     packing: bool = Field(
         default=True,
         description=(
-            "Ornekleri max_seq_length'e paketler. CPT'de label maskesi "
-            "olmadigi icin guvenlidir ve verimi belirgin artirir."
+            "Packs examples to max_seq_length. Safe in CPT because there is no "
+            "label mask, and it clearly improves throughput."
         ),
     )
-    append_eos: bool = Field(default=True, description="Her belgenin sonuna eos_token eklenir.")
+    append_eos: bool = Field(
+        default=True, description="An eos_token is appended to the end of every document."
+    )
     # Also train the embedding layers to reduce catastrophic forgetting.
     train_embeddings: bool = Field(
         default=False,
         description=(
-            "Gomme ve lm_head katmanlarini da egitir. Yeni alan sozcukleri "
-            "varsa faydalidir; bellek maliyeti artar."
+            "Also trains the embedding and lm_head layers. Useful when there is "
+            "new domain vocabulary; memory cost goes up."
         ),
     )
     lr_scheduler: Literal["linear", "cosine", "constant", "constant_with_warmup"] = "cosine"
@@ -70,10 +72,10 @@ class LlmContinuedPretrainConfig(
 SPEC = register(
     TemplateSpec(
         key="llm-continued-pretrain",
-        name="LLM Devam Egitimi (CPT)",
+        name="LLM Continued Pre-training (CPT)",
         description=(
-            "Ham metin korpusu uzerinde alan adaptasyonu. Talimat verisi "
-            "gerektirmez; tum token'lar loss'a girer."
+            "Domain adaptation on a raw text corpus. Needs no instruction "
+            "data; every token counts in the loss."
         ),
         modality=Modality.TEXT,
         task_type=TaskType.LLM_PRETRAIN,
@@ -84,6 +86,6 @@ SPEC = register(
         entrypoint="python -u /app/train.py",
         accepted_formats=(DatasetFormat.RAW_TEXT,),
         requires_tokenization_preview=True,
-        tags=("llm", "cpt", "alan-adaptasyonu"),
+        tags=("llm", "cpt", "domain-adaptation"),
     )
 )

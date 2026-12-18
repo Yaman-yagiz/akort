@@ -115,18 +115,18 @@ def container_environment(
 
     scoped = settings.s3_credential_mode == "scoped"
     entries: list[dict[str, Any]] = [
-        {"name": "RUN_ID", "value": "<run kimligi>", "secret": False},
-        {"name": "JOB_ID", "value": "<job kimligi>", "secret": False},
+        {"name": "RUN_ID", "value": "<run id>", "secret": False},
+        {"name": "JOB_ID", "value": "<job id>", "secret": False},
         {"name": "WORKSPACE", "value": "/workspace", "secret": False},
         {"name": "PLATFORM_API_URL", "value": settings.platform_api_url, "secret": False},
         {
             "name": "PLATFORM_JOB_TOKEN",
             "value": None,
             "secret": True,
-            **_noted("job_token", "Yalnizca bu run icin uretilen kisa omurlu token."),
+            **_noted("job_token", "Short-lived token issued only for this run."),
         },
         {"name": "MLFLOW_TRACKING_URI", "value": settings.mlflow_tracking_uri, "secret": False},
-        {"name": "MLFLOW_RUN_ID", "value": "<mlflow run kimligi>", "secret": False},
+        {"name": "MLFLOW_RUN_ID", "value": "<mlflow run id>", "secret": False},
         {"name": "S3_ENDPOINT", "value": settings.s3_endpoint, "secret": False},
         {"name": "S3_BUCKET", "value": settings.s3_bucket_artifacts, "secret": False},
         {
@@ -136,10 +136,11 @@ def container_environment(
             **(
                 _noted(
                     "s3_scoped",
-                    "Is basina gecici ve yalnizca bu isin onekine yetkili kimlik (MinIO STS).",
+                    "Temporary credential per job, authorized only for this job's prefix "
+                    "(MinIO STS).",
                 )
                 if scoped
-                else _noted("s3_root", "MinIO root kimligi (S3_CREDENTIAL_MODE=root).")
+                else _noted("s3_root", "MinIO root credential (S3_CREDENTIAL_MODE=root).")
             ),
         },
         {"name": "AWS_SECRET_ACCESS_KEY", "value": None, "secret": True},
@@ -155,7 +156,9 @@ def container_environment(
                 "name": name,
                 "value": value,
                 "secret": False,
-                **_noted("hf_offline", "Ag cikisi kapali; model yalnizca onbellekten okunur."),
+                **_noted(
+                    "hf_offline", "Network egress is off; the model is read only from the cache."
+                ),
             }
         )
     # P8: the token is given only if the job downloads a gated/private model.
@@ -167,7 +170,7 @@ def container_environment(
                 "secret": True,
                 **_noted(
                     "hf_token_not_needed",
-                    "VERILMEZ: model herkese acik; is token'siz indirir.",
+                    "NOT GIVEN: the model is public; the job downloads without a token.",
                 ),
                 "configured": hf_token_configured,
             }
@@ -181,11 +184,11 @@ def container_environment(
             **(
                 _noted(
                     "hf_token_configured",
-                    "Kapali/ozel model: indirme token'i (Ayarlar > Kimlik bilgileri) verilir.",
+                    "Gated/private model: the download token (Settings > Credentials) is given.",
                 )
                 if hf_token_configured
                 else _noted(
-                    "hf_token_missing", "TANIMLI DEGIL — kapali (gated) modeller indirilemez."
+                    "hf_token_missing", "NOT CONFIGURED — gated models cannot be downloaded."
                 )
             ),
             "configured": hf_token_configured,
@@ -204,8 +207,8 @@ def network_summary() -> dict[str, Any]:
         return {
             "code": "egress_open",
             "message": (
-                "Ag erisimi acik (ALLOW_TRAINING_EGRESS=true): model Hugging Face'ten "
-                "indirilebilir."
+                "Network access is open (ALLOW_TRAINING_EGRESS=true): the model can be "
+                "downloaded from Hugging Face."
             ),
             "detail": {},
         }
@@ -221,8 +224,9 @@ def network_summary() -> dict[str, Any]:
     return {
         "code": "egress_isolated",
         "message": (
-            f"Ag cikisi kapali: is internete cikisi olmayan `{network}` aginda kosar; "
-            "yalnizca MinIO, MLflow ve API'ye ulasir. Model paylasilan HF onbelleginden okunur."
+            f"Network egress is off: the job runs on the `{network}` network, which has no "
+            "internet access and reaches only MinIO, MLflow and the API. The model is read "
+            "from the shared HF cache."
         ),
         "detail": {"network": network},
     }
@@ -230,27 +234,30 @@ def network_summary() -> dict[str, Any]:
 
 # Container exit codes (training/common/reporter.py EXIT_*).
 EXIT_CODES: dict[str, str] = {
-    "0": "basari",
-    "1": "genel hata",
+    "0": "success",
+    "1": "general error",
     "2": "OOM",
-    "3": "iptal (SIGTERM sonrasi temiz cikis)",
+    "3": "cancelled (clean exit after SIGTERM)",
 }
 
 # (code, fallback text): the UI builds it from `runPreviewText.<code>`.
 PREVIEW_NOTES: tuple[tuple[str, str], ...] = (
-    ("config_json_path", "Bu JSON, konteynerin icinde `/workspace/config.json` olarak yer alir."),
+    (
+        "config_json_path",
+        "This JSON is available inside the container as `/workspace/config.json`.",
+    ),
     (
         "placeholder_ids",
-        "`run_id` ve `mlflow_run_id` kuyruga alinirken uretilir; burada yer tutucudur.",
+        "`run_id` and `mlflow_run_id` are generated when the run is queued; placeholders here.",
     ),
     (
         "dataset_copy",
-        "Veri seti dosyalari `/workspace/data` altina kopyalanir; split manifest'i "
-        "platformda BIR KEZ hesaplanir, konteyner yalnizca uygular.",
+        "Dataset files are copied under `/workspace/data`; the split manifest is "
+        "computed ONCE on the platform and the container only applies it.",
     ),
     (
         "secrets_hidden",
-        "Sir degerleri gosterilmez; yalnizca hangi degiskenin gecirildigi belirtilir.",
+        "Secret values are not shown; only which variable is passed is listed.",
     ),
 )
 
@@ -427,7 +434,7 @@ async def build_preview(
         instruction_mix=mix,
     )
 
-    workspace = f"{settings.host_workspace_root.rstrip('/')}/<run-kimligi>"
+    workspace = f"{settings.host_workspace_root.rstrip('/')}/<run-id>"
     network = network_summary()
     return {
         "config_json": payload,

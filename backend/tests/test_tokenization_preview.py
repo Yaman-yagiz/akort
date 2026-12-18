@@ -300,7 +300,7 @@ def test_preference_reports_the_rejected_side() -> None:
     codes = {w["code"] for w in sample.warnings}
     assert "preference_pair_preview" in codes
     warning = next(w for w in sample.warnings if w["code"] == "preference_pair_preview")
-    assert "4 token" in warning["message"]
+    assert "4 tokens" in warning["message"]
     # The UI builds the warning in its own language with this number.
     assert warning["detail"] == {"rejected_tokens": 4}
 
@@ -343,11 +343,11 @@ def test_unclassified_format_is_refused_with_a_reason() -> None:
 def test_tokenizer_download_lands_in_the_shared_hub_cache(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    """API'nin indirdigi tokenizer, is konteynerlerinin baktigi `HF_HOME/hub` altina iner.
+    """A tokenizer the API downloads lands under `HF_HOME/hub`, where job containers look.
 
-    Eskiden `cache_dir=HF_HOME` veriliyordu: dosyalar `HF_HOME/models--...`
-    altina iniyor, `model_cached` (egress kapisi) ve is konteynerleri onlari
-    goremiyordu (Arch, 2026-12-15).
+    It used to pass `cache_dir=HF_HOME`: the files landed under `HF_HOME/models--...`
+    and neither `model_cached` (the egress gate) nor the job containers could see
+    them (Arch, 2026-12-15).
     """
     import transformers
     from app.compute.egress import hf_cache_model_dir

@@ -65,7 +65,7 @@ async function choose(label: string, option: string) {
   await userEvent.click(await screen.findByRole('option', { name: option }))
 }
 
-describe('Etiketleme projeleri', () => {
+describe('Labeling projects', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
     useToastStore.setState({ toasts: [] })
@@ -73,7 +73,7 @@ describe('Etiketleme projeleri', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('bos listeden proje olusturulur: yalnizca hazir versiyon secilir, etiketler ayiklanir', async () => {
+  it('a project is created from the empty list: only ready versions can be chosen, labels are parsed', async () => {
     const { calls } = mount()
     expect(await screen.findByText(t('labeling.emptyTitle'))).toBeInTheDocument()
     const [, fromEmpty] = screen.getAllByRole('button', { name: t('labeling.create') })
@@ -118,7 +118,7 @@ describe('Etiketleme projeleri', () => {
     )
   })
 
-  it('ret pencerede gosterilir; vazgecip yeniden acinca eski hata kalmaz; transkript turu etiket istemez', async () => {
+  it('a rejection is shown in the dialog; after cancelling and reopening the old error is gone; the transcript type needs no labels', async () => {
     let attempts = 0
     const { calls } = mount(() =>
       ++attempts === 1
@@ -153,7 +153,7 @@ describe('Etiketleme projeleri', () => {
     expect(await screen.findByText(t('labeling.kinds.transcript-correction'))).toBeInTheDocument()
   })
 
-  it('durum rozetleri cevrilir; yonetim yetkisi olmayan olusturma dugmesi gormez', async () => {
+  it('status badges are translated; without manage permission no create button is shown', async () => {
     useAuthStore.setState({
       user: {
         id: 'u-viewer',

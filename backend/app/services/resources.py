@@ -61,7 +61,7 @@ GRID_CARBON_INTENSITY: dict[str, int] = {
     "US": 369,
     "WORLD": 480,
 }
-CARBON_SOURCE = "Ember Global Electricity Review 2024 (2023 yillik ortalama)"
+CARBON_SOURCE = "Ember Global Electricity Review 2024 (2023 annual average)"
 CARBON_AS_OF = 2023
 
 
@@ -82,10 +82,10 @@ def _numeric(value: Any) -> float | None:
 ACTIVE_RUN_STATUSES = frozenset({"preparing", "running"})
 
 GPU_HOURS_DEFINITION = (
-    "Kosu basina GPU-saniye: biten kosuda olculen sure; suren kosuda baslangictan bu "
-    "yana gecen sure; sahipsiz kalan kosuda (sure yazilmadan kopmus) baslangictan son "
-    "kalp atisina kadar; demo (mock) kosularda 0. GPU-saat = toplam / 3600. Tek "
-    "hizlandiricili dugumde kosu suresi GPU suresine esittir."
+    "GPU-seconds per run: the measured duration for a finished run; the time since "
+    "start for a running run; from start to the last heartbeat for an orphaned run "
+    "(lost before its duration was written); 0 for demo (mock) runs. GPU-hours = "
+    "total / 3600. On a single-accelerator node the run duration equals the GPU time."
 )
 
 
@@ -158,9 +158,10 @@ def peak_memory_label(
             "value_mb": peak_mb,
             "kind": "process_rss",
             "label": (
-                "Egitim surec agacinin yerlesik bellek (RSS) tepe degeri; Apple Silicon'da "
-                "ayri VRAM sayaci yok. GPU VRAM olcumu DEGILDIR: Metal tahsisleri tam "
-                "yansimayabilir, paylasimli sayfalar iki kez sayilabilir."
+                "Peak resident memory (RSS) of the training process tree; Apple Silicon has "
+                "no separate VRAM counter. This is NOT a GPU VRAM measurement: Metal "
+                "allocations may not be fully reflected, and shared pages may be counted "
+                "twice."
             ),
         }
     if kind in {"cuda", "rocm"}:
@@ -169,12 +170,12 @@ def peak_memory_label(
                 "value_mb": peak_mb,
                 "kind": "process_unified" if unified_memory else "process_allocator",
                 "label": (
-                    "Egitim surecinin bildirdigi tepe: torch ayiricisinin tepesi + surecin RSS "
-                    "tepesi (birlesik bellekte ikisi ayni havuzdandir; RSS paylasilan kutuphane "
-                    "sayfalarini da sayar)."
+                    "Peak reported by the training process: the torch allocator peak + the "
+                    "process RSS peak (on unified memory both come from the same pool; RSS "
+                    "also counts shared library pages)."
                     if unified_memory
-                    else "Egitim surecinin bildirdigi tepe: torch ayiricisinin ayirdigi GPU "
-                    "bellegi."
+                    else "Peak reported by the training process: GPU memory allocated by the "
+                    "torch allocator."
                 ),
             }
         if unified_memory:
@@ -182,26 +183,26 @@ def peak_memory_label(
                 "value_mb": peak_mb,
                 "kind": "unified_device_delta",
                 "label": (
-                    "Birlesik bellekte sistem bellegi kullaniminin isten onceki degere gore "
-                    "tepe artisi; egitim surecinin host bellegi dahil. Ayni anda baska isler "
-                    "ya da oturumlar bellek kullandiysa onlar da sayiya girer."
+                    "Peak increase of system memory use on unified memory over the value "
+                    "before the job; includes the training process's host memory. Other jobs "
+                    "or sessions using memory at the same time are counted too."
                 ),
             }
         return {
             "value_mb": peak_mb,
             "kind": "gpu_memory" if method != "device_total" else "gpu_memory_total",
             "label": (
-                "Surucu (NVML/ROCm SMI) ile olculen GPU bellek kullaniminin isten onceki "
-                "degere gore tepe artisi."
+                "Peak increase of GPU memory use measured by the driver (NVML/ROCm SMI) "
+                "over the value before the job."
                 if method != "device_total"
-                else "Surucu ile olculen GPU bellek kullaniminin tepe degeri (isten onceki "
-                "kullanim olculemedi; masaustu ve baska surecler dahil)."
+                else "Peak GPU memory use measured by the driver (the use before the job "
+                "could not be measured; the desktop and other processes are included)."
             ),
         }
     return {
         "value_mb": peak_mb,
         "kind": "unknown",
-        "label": "Olcum kaynagi bilinmiyor (hizlandirici arka ucu kayitli degil).",
+        "label": "Unknown measurement source (no accelerator backend recorded).",
     }
 
 

@@ -68,19 +68,19 @@ def collect_problems(
     for name in ("unsloth", "unsloth-zoo"):
         want, have = core.get(name), version_of(name)
         if want is None or have != want:
-            problems.append(f"{name}: sabit {want}, kurulu {have}")
+            problems.append(f"{name}: pinned {want}, installed {have}")
 
     for name, want in pins(app / "constraints-base.txt").items():
         have = version_of(name)
         if have != want:
-            problems.append(f"{name}: taban {want}, simdi {have} (torch ailesi degismemeli)")
+            problems.append(f"{name}: base {want}, now {have} (the torch family must not change)")
 
     shared = pins(app / "requirements-train.txt")
     shared.update(pins(app / "requirements-unsloth-deps.txt"))
     for name in (*SHARED, "trl"):
         want, have = shared.get(canonicalize_name(name)), version_of(name)
         if want is not None and have != want:
-            problems.append(f"{name}: ortak sabit {want}, kurulu {have}")
+            problems.append(f"{name}: shared pin {want}, installed {have}")
 
     marker_environment = {**(environment or default_environment()), "extra": ""}
     omitted = set() if with_xformers else {"xformers"}
@@ -93,13 +93,13 @@ def collect_problems(
                 continue
             name = canonicalize_name(requirement.name)
             if name in omitted:
-                print(f"  bilincli olarak kurulmadi: {requirement} ({package})")
+                print(f"  deliberately not installed: {requirement} ({package})")
                 continue
             have = version_of(requirement.name)
             if have is None:
-                problems.append(f"{package} -> {requirement}: kurulu degil")
+                problems.append(f"{package} -> {requirement}: not installed")
             elif not requirement.specifier.contains(have, prereleases=True):
-                problems.append(f"{package} -> {requirement}: kurulu {have}")
+                problems.append(f"{package} -> {requirement}: installed {have}")
     return problems
 
 
@@ -127,7 +127,7 @@ def prune_extras(distribution: str = "unsloth") -> int:
         if root.name in {prefix.rstrip("/") for prefix in EXTRA_TOP_LEVEL} and root.is_dir():
             shutil.rmtree(root)
     names = ", ".join(root.name for root in sorted(roots))
-    print(f"Unsloth Studio/CLI silindi: {removed} dosya ({names})")
+    print(f"Removed Unsloth Studio/CLI: {removed} files ({names})")
     return removed
 
 
@@ -137,14 +137,14 @@ def main() -> int:
         return 0
     problems = collect_problems(APP, with_xformers=bool(os.environ.get("UNSLOTH_XFORMERS")))
     if problems:
-        print("Unsloth imaji TUTARSIZ:", file=sys.stderr)
+        print("Unsloth image INCONSISTENT:", file=sys.stderr)
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
         return 1
     summary = {
         name: installed(name) for name in ("unsloth", "unsloth-zoo", "torch", *SHARED, "trl")
     }
-    print("Unsloth imaji tutarli:", ", ".join(f"{k}={v}" for k, v in summary.items()))
+    print("Unsloth image consistent:", ", ".join(f"{k}={v}" for k, v in summary.items()))
     return 0
 
 

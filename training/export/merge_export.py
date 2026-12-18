@@ -33,7 +33,7 @@ def export_adapter_only(spec: dict[str, Any]) -> list[dict[str, Any]]:
         if path.is_file() and is_deliverable(path.name):
             shutil.copy2(path, staging / path.name)
     if not (staging / "adapter_config.json").exists():
-        raise RuntimeError("Checkpoint'te adapter_config.json yok; bu bir LoRA run'i degil.")
+        raise RuntimeError("No adapter_config.json in the checkpoint; this is not a LoRA run.")
     write_license_files(staging, spec)
     return [upload_artifact_dir(staging, spec, "adapter", "adapter")]
 
@@ -52,11 +52,11 @@ def export_merged(spec: dict[str, Any]) -> list[dict[str, Any]]:
         else torch.float16
     )
 
-    log(f"Taban model yukleniyor: {base_ref}")
+    log(f"Loading the base model: {base_ref}")
     model = AutoModelForCausalLM.from_pretrained(
         base_ref, **dtype_kwarg(dtype), device_map="auto", token=_hf_token()
     )
-    log("Adapter birlestiriliyor (merge_and_unload).")
+    log("Merging the adapter (merge_and_unload).")
     model = PeftModel.from_pretrained(model, str(adapter_dir))
     model = model.merge_and_unload()
 
@@ -104,7 +104,7 @@ def release_accelerator_memory(torch: Any) -> None:
     torch.cuda.empty_cache()
     if torch.cuda.is_available():
         reserved = torch.cuda.memory_reserved() // (1024 * 1024)
-        log(f"Birlestirilmis modelin GPU bellegi birakildi (kalan ayrilmis: {reserved} MB).")
+        log(f"Released the merged model's GPU memory (still reserved: {reserved} MB).")
 
 
 def _assert_complete(path: Path) -> None:
@@ -115,7 +115,7 @@ def _assert_complete(path: Path) -> None:
     if not any(path.glob("tokenizer*")):
         missing.append("tokenizer*")
     if missing:
-        raise RuntimeError(f"Birlestirilmis cikti eksik: {', '.join(missing)}")
+        raise RuntimeError(f"Merged output incomplete: {', '.join(missing)}")
 
 
 def _hf_token() -> str | None:
@@ -131,5 +131,5 @@ def run(spec: dict[str, Any]) -> None:
     elif target == "merged-safetensors":
         artifacts = export_merged(spec)
     else:
-        raise RuntimeError(f"Bu image '{target}' hedefini desteklemiyor.")
+        raise RuntimeError(f"This image does not support the '{target}' target.")
     write_result(artifacts, tool_versions(), spec)

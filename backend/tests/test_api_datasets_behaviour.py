@@ -200,7 +200,7 @@ async def test_aborting_a_multipart_upload_closes_it_in_storage_and_for_further_
 
     aborted = await client.delete(base, headers=researcher_headers)
     assert aborted.status_code == 200, aborted.text
-    assert "iptal" in aborted.json()["message"]
+    assert "cancelled" in aborted.json()["message"]
 
     # The half parts were deleted from the object store too.
     assert await _pending_multipart_keys(upload["s3_key"]) == []
@@ -468,7 +468,7 @@ async def test_hugging_face_inspection_previews_the_chosen_split_without_saving_
                 }
             }
         else:
-            raise AssertionError(f"beklenmeyen istek: {request.url}")
+            raise AssertionError(f"unexpected request: {request.url}")
         return httpx.Response(200, json=payload)
 
     seen = _fake_remote(monkeypatch, handler)
@@ -567,7 +567,7 @@ async def test_inspection_is_refused_before_any_network_call(
     import httpx
 
     def handler(request: httpx.Request) -> httpx.Response:
-        raise AssertionError(f"ag istegi yapilmamali: {request.url}")
+        raise AssertionError(f"no network request may be made: {request.url}")
 
     seen = _fake_remote(monkeypatch, handler)
     body = {
@@ -606,7 +606,7 @@ async def test_a_missing_split_is_named_instead_of_silently_previewing_another(
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/splits":
             return httpx.Response(200, json={"splits": [{"config": "default", "split": "train"}]})
-        raise AssertionError(f"split secilemeden satir istenmemeli: {request.url}")
+        raise AssertionError(f"rows must not be requested before a split is chosen: {request.url}")
 
     seen = _fake_remote(monkeypatch, handler)
     response = await client.post(

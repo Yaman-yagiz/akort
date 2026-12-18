@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Akort",
-    "description": "Ofis ici model egitim platformu; egitim yalnizca versiyonlanmis sablonlar uzerinden tetiklenir ve ayri is konteynerlerinde kosar.",
+    "description": "In-house model training platform; training is triggered only through versioned templates and runs in separate job containers.",
     "version": "1.0.0"
   },
   "paths": {
@@ -34,7 +34,7 @@
         "tags": [
           "health"
         ],
-        "summary": "Readiness: DB, Redis, MinIO (MLflow aciksa o da)",
+        "summary": "Readiness: DB, Redis, MinIO (and MLflow when enabled)",
         "operationId": "readiness_health_ready_get",
         "responses": {
           "200": {
@@ -57,7 +57,7 @@
         "tags": [
           "internal"
         ],
-        "summary": "Egitim olayi bildir",
+        "summary": "Report a training event",
         "operationId": "post_event_internal_runs__run_id__events_post",
         "parameters": [
           {
@@ -128,7 +128,7 @@
         "tags": [
           "internal"
         ],
-        "summary": "Toplu olay bildir",
+        "summary": "Report events in a batch",
         "operationId": "post_events_internal_runs__run_id__events_batch_post",
         "parameters": [
           {
@@ -199,7 +199,7 @@
         "tags": [
           "internal"
         ],
-        "summary": "Iptal istegi var mi?",
+        "summary": "Is there a cancel request?",
         "description": "The container polls periodically; this is another way it learns about a cancel request.",
         "operationId": "control_internal_runs__run_id__control_get",
         "parameters": [
@@ -261,7 +261,7 @@
         "tags": [
           "internal"
         ],
-        "summary": "Izleme alarmi (Alertmanager alicisi)",
+        "summary": "Monitoring alert (Alertmanager receiver)",
         "description": "Identity: the shared `ALERT_WEBHOOK_TOKEN` (not a job token).\n\nnginx closes `/internal/` to the outside; the endpoint is reachable only from\nthe container network (Alertmanager).",
         "operationId": "receive_alerts_internal_alerts_post",
         "parameters": [
@@ -325,7 +325,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Oturum ac",
+        "summary": "Sign in",
         "description": "If the password is correct a session opens. If two-step verification is on or\nmandatory for the role, the session does NOT OPEN: `mfa_required` and a\nshort-lived `mfa_token` are returned (`purpose`: `verify` asks for a code,\n`setup` means set up first).",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
@@ -358,7 +358,7 @@
             }
           },
           "429": {
-            "description": "Cok fazla deneme; `Retry-After` basligina uyun."
+            "description": "Too many attempts; respect the `Retry-After` header."
           },
           "422": {
             "description": "Validation Error",
@@ -378,7 +378,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Token yenile",
+        "summary": "Refresh the token",
         "operationId": "refresh_api_v1_auth_refresh_post",
         "requestBody": {
           "content": {
@@ -419,7 +419,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Oturumu kapat",
+        "summary": "Sign out",
         "operationId": "logout_api_v1_auth_logout_post",
         "parameters": [
           {
@@ -485,7 +485,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Oturumdaki kullanici ve etkin yetkileri",
+        "summary": "The signed-in user and their effective permissions",
         "operationId": "me_api_v1_auth_me_get",
         "parameters": [
           {
@@ -534,7 +534,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Parola degistir (diger butun oturumlar kapanir)",
+        "summary": "Change password (all other sessions are closed)",
         "description": "When the password changes, all of the user's sessions close; the session making\nthis request continues with new tokens (the response is a `TokenResponse`).",
         "operationId": "change_password_api_v1_auth_change_password_post",
         "parameters": [
@@ -594,7 +594,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Ikinci adim: dogrulayici kodu ya da kurtarma kodu",
+        "summary": "Second step: authenticator code or recovery code",
         "operationId": "mfa_verify_api_v1_auth_mfa_verify_post",
         "requestBody": {
           "content": {
@@ -618,7 +618,7 @@
             }
           },
           "429": {
-            "description": "Cok fazla hatali kod; ikinci adim gecici kilitli."
+            "description": "Too many wrong codes; the second step is temporarily locked."
           },
           "422": {
             "description": "Validation Error",
@@ -638,7 +638,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Zorunlu kurulum: siri uret (oturum acilmadan)",
+        "summary": "Required setup: generate the secret (before sign-in)",
         "operationId": "mfa_enroll_start_api_v1_auth_mfa_enroll_start_post",
         "requestBody": {
           "content": {
@@ -679,7 +679,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Zorunlu kurulum: kodla onayla ve oturumu ac",
+        "summary": "Required setup: confirm with a code and sign in",
         "operationId": "mfa_enroll_finish_api_v1_auth_mfa_enroll_finish_post",
         "requestBody": {
           "content": {
@@ -720,7 +720,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Iki adimli dogrulama durumu",
+        "summary": "Two-factor authentication status",
         "operationId": "mfa_status_api_v1_auth_mfa_get",
         "parameters": [
           {
@@ -769,7 +769,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Iki adimli dogrulamayi kurmaya basla (parola ister)",
+        "summary": "Start setting up two-factor authentication (requires password)",
         "operationId": "mfa_setup_api_v1_auth_mfa_setup_post",
         "parameters": [
           {
@@ -828,7 +828,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Kodla onayla ve ac (diger oturumlar kapanir)",
+        "summary": "Confirm with a code and turn on (other sessions are closed)",
         "description": "Sessions on other devices were opened without MFA: they are closed. The session\nmaking this request continues with a new token; recovery codes only in this response.",
         "operationId": "mfa_enable_api_v1_auth_mfa_enable_post",
         "parameters": [
@@ -888,7 +888,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Iki adimli dogrulamayi kapat (parola ve kod ister)",
+        "summary": "Turn off two-factor authentication (requires password and code)",
         "operationId": "mfa_disable_api_v1_auth_mfa_disable_post",
         "parameters": [
           {
@@ -947,7 +947,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Yeni kurtarma kodlari (eskiler gecersiz olur)",
+        "summary": "New recovery codes (the old ones stop working)",
         "operationId": "mfa_recovery_codes_api_v1_auth_mfa_recovery_codes_post",
         "parameters": [
           {
@@ -1006,7 +1006,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "SSO yapilandirmasi (herkese acik)",
+        "summary": "SSO configuration (public)",
         "description": "Whether the login screen should show the SSO button.\n\nContains no secrets: the client secret and IdP details are NOT RETURNED.",
         "operationId": "oidc_config_api_v1_auth_oidc_config_get",
         "responses": {
@@ -1030,7 +1030,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "SSO girisini baslat",
+        "summary": "Start SSO sign-in",
         "operationId": "oidc_login_api_v1_auth_oidc_login_get",
         "responses": {
           "307": {
@@ -1044,7 +1044,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "SSO geri donusu",
+        "summary": "SSO callback",
         "description": "Exchange the code, match the user, return with a SINGLE-USE handoff code.\n\nPlatform tokens are not written to the URL: they would end up in browser history\nand server logs. The UI turns the handoff code into a token with a POST.",
         "operationId": "oidc_callback_api_v1_auth_oidc_callback_get",
         "parameters": [
@@ -1122,7 +1122,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "SSO devir kodunu token'a cevir",
+        "summary": "Exchange the SSO handoff code for a token",
         "operationId": "oidc_exchange_api_v1_auth_oidc_exchange_post",
         "requestBody": {
           "content": {
@@ -1163,7 +1163,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Kullanicilari listele",
+        "summary": "List users",
         "operationId": "list_users_api_v1_users_get",
         "parameters": [
           {
@@ -1233,7 +1233,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Kullanici olustur",
+        "summary": "Create a user",
         "operationId": "create_user_api_v1_users_post",
         "parameters": [
           {
@@ -1292,7 +1292,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Kullanici guncelle",
+        "summary": "Update a user",
         "operationId": "update_user_api_v1_users__user_id__patch",
         "parameters": [
           {
@@ -1359,7 +1359,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Kullaniciyi sil",
+        "summary": "Delete a user",
         "description": "Delete the user PERMANENTLY; the email address is typed exactly for confirmation.\n\nThe email is asked for instead of the name: the display name is NOT unique and\nbetween two \"Ayse Yilmaz\"s the wrong account could be deleted.",
         "operationId": "delete_user_api_v1_users__user_id__delete",
         "parameters": [
@@ -1429,7 +1429,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Kullanicinin iki adimli dogrulamasini kaldir (cihaz kayboldu)",
+        "summary": "Remove a user's two-factor authentication (device lost)",
         "description": "The user's email is typed exactly for confirmation. All of the user's sessions\nclose; if mandatory, they set it up again at the next login.",
         "operationId": "reset_user_mfa_api_v1_users__user_id__mfa_reset_post",
         "parameters": [
@@ -1499,7 +1499,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Yetki katalogu",
+        "summary": "Permission catalog",
         "operationId": "list_permissions_api_v1_roles_permissions_get",
         "parameters": [
           {
@@ -1603,7 +1603,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Ozel rol olustur",
+        "summary": "Create a custom role",
         "operationId": "create_role_api_v1_roles_post",
         "parameters": [
           {
@@ -1662,7 +1662,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Ozel rolu guncelle",
+        "summary": "Update a custom role",
         "operationId": "update_role_api_v1_roles__role_id__patch",
         "parameters": [
           {
@@ -1729,7 +1729,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Ozel rolu sil",
+        "summary": "Delete a custom role",
         "operationId": "delete_role_api_v1_roles__role_id__delete",
         "parameters": [
           {
@@ -1798,7 +1798,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Projeleri listele",
+        "summary": "List projects",
         "operationId": "list_projects_api_v1_projects_get",
         "parameters": [
           {
@@ -1895,7 +1895,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Proje olustur",
+        "summary": "Create a project",
         "operationId": "create_project_api_v1_projects_post",
         "parameters": [
           {
@@ -1954,7 +1954,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Proje detayi",
+        "summary": "Project detail",
         "operationId": "get_project_api_v1_projects__project_id__get",
         "parameters": [
           {
@@ -2011,7 +2011,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Proje guncelle",
+        "summary": "Update a project",
         "operationId": "update_project_api_v1_projects__project_id__patch",
         "parameters": [
           {
@@ -2080,7 +2080,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Projeyi arsivle (ad dogrulamasi gerekir)",
+        "summary": "Archive a project (requires name confirmation)",
         "operationId": "archive_project_api_v1_projects__project_id__archive_post",
         "parameters": [
           {
@@ -2149,7 +2149,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Arsivlenen projeyi geri al (yonetici ya da proje sahibi)",
+        "summary": "Restore an archived project (administrator or project owner)",
         "description": "Archiving can be undone; permanent deletion deliberately DOES NOT EXIST.\n\nA project ties together datasets, runs, model versions, exports and audit\nrecords. Archiving only removes the project from lists and deletes no data;\nso undoing it is safe and needs no destructive confirmation (typing the name).",
         "operationId": "unarchive_project_api_v1_projects__project_id__unarchive_post",
         "parameters": [
@@ -2227,7 +2227,7 @@
           "projects",
           "governance"
         ],
-        "summary": "Iki kisi kurali ve kotalar (yonetici)",
+        "summary": "Two-person rule and quotas (administrator)",
         "operationId": "update_governance_api_v1_projects__project_id__governance_put",
         "parameters": [
           {
@@ -2296,7 +2296,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Proje uyeleri",
+        "summary": "Project members",
         "description": "There was a membership table and access read it; but there was NO endpoint\nto manage it. A non-admin user - including those coming through SSO - could\naccess a project only if they had created it themselves.",
         "operationId": "list_members_api_v1_projects__project_id__members_get",
         "parameters": [
@@ -2359,7 +2359,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Projeye uye ekle",
+        "summary": "Add a member to the project",
         "operationId": "add_member_api_v1_projects__project_id__members_post",
         "parameters": [
           {
@@ -2430,7 +2430,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Uyenin proje rolunu degistir",
+        "summary": "Change a member's project role",
         "operationId": "update_member_role_api_v1_projects__project_id__members__member_id__patch",
         "parameters": [
           {
@@ -2511,7 +2511,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Uyeyi cikar",
+        "summary": "Remove a member",
         "operationId": "remove_member_api_v1_projects__project_id__members__member_id__remove_post",
         "parameters": [
           {
@@ -2592,7 +2592,7 @@
         "tags": [
           "projects"
         ],
-        "summary": "Kota kullanimi",
+        "summary": "Quota usage",
         "operationId": "project_quota_api_v1_projects__project_id__quota_get",
         "parameters": [
           {
@@ -2653,7 +2653,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Veri seti olustur",
+        "summary": "Create a dataset",
         "operationId": "create_dataset_api_v1_datasets_post",
         "parameters": [
           {
@@ -2710,7 +2710,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Veri setlerini listele",
+        "summary": "List datasets",
         "operationId": "list_datasets_api_v1_datasets_get",
         "parameters": [
           {
@@ -2848,7 +2848,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Veri seti detayi",
+        "summary": "Dataset detail",
         "operationId": "get_dataset_api_v1_datasets__dataset_id__get",
         "parameters": [
           {
@@ -2905,7 +2905,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Veri seti guncelle",
+        "summary": "Update a dataset",
         "operationId": "update_dataset_api_v1_datasets__dataset_id__patch",
         "parameters": [
           {
@@ -2974,7 +2974,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Veri setini arsivle (ad dogrulamasi gerekir)",
+        "summary": "Archive a dataset (requires name confirmation)",
         "operationId": "archive_dataset_api_v1_datasets__dataset_id__archive_post",
         "parameters": [
           {
@@ -3043,7 +3043,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Veri setini kalici olarak sil (ad dogrulamasi gerekir)",
+        "summary": "Permanently delete a dataset (requires name confirmation)",
         "description": "All versions and MinIO objects are deleted; storage is reclaimed.\n\nArchiving does NOT DELETE the data and keeps the name locked. A dataset with a\nversion used in training, evaluation, a sweep, labeling or a RAG corpus cannot\nbe deleted (so the model lineage does not break); archive it in that case.",
         "operationId": "delete_dataset_api_v1_datasets__dataset_id__delete_post",
         "parameters": [
@@ -3170,7 +3170,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Dataset card duzenle",
+        "summary": "Edit the dataset card",
         "operationId": "update_card_api_v1_datasets__dataset_id__card_put",
         "parameters": [
           {
@@ -3239,7 +3239,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Versiyonlari listele",
+        "summary": "List versions",
         "operationId": "list_versions_api_v1_datasets__dataset_id__versions_get",
         "parameters": [
           {
@@ -3323,7 +3323,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Yeni versiyon olustur",
+        "summary": "Create a new version",
         "operationId": "create_version_api_v1_datasets__dataset_id__versions_post",
         "parameters": [
           {
@@ -3392,7 +3392,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Versiyon detayi",
+        "summary": "Version detail",
         "operationId": "get_version_api_v1_dataset_versions__version_id__get",
         "parameters": [
           {
@@ -3451,7 +3451,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Veri seti versiyonunu kalici olarak sil (ad dogrulamasi gerekir)",
+        "summary": "Permanently delete a dataset version (requires name confirmation)",
         "description": "The confirmation text has the form `<dataset name> v<no>`.\n\nOnly an admin can delete a ready (validated) version; a version used in\ntraining, evaluation, a sweep, labeling or a RAG corpus can NEVER be deleted\n(409 `version_in_use`). The only version of a dataset cannot be deleted;\ndelete the whole dataset instead.",
         "operationId": "delete_dataset_version_api_v1_dataset_versions__version_id__delete_post",
         "parameters": [
@@ -3521,7 +3521,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Iki versiyon arasindaki fark (eklenen/cikan satir, split kaymasi)",
+        "summary": "Difference between two versions (added/removed rows, split drift)",
         "description": "Diff in the `against` -> `version_id` direction. Both must be in the same dataset.",
         "operationId": "diff_versions_api_v1_dataset_versions__version_id__diff_get",
         "parameters": [
@@ -3542,10 +3542,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "Karsilastirilacak (onceki) versiyon",
+              "description": "The (earlier) version to compare against",
               "title": "Against"
             },
-            "description": "Karsilastirilacak (onceki) versiyon"
+            "description": "The (earlier) version to compare against"
           },
           {
             "name": "authorization",
@@ -3595,7 +3595,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Tek adimli dosya yukleme (kucuk dosyalar)",
+        "summary": "Single-step file upload (small files)",
         "operationId": "upload_file_api_v1_dataset_versions__version_id__files_post",
         "parameters": [
           {
@@ -3664,7 +3664,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Parcali yukleme baslat",
+        "summary": "Start a multipart upload",
         "operationId": "init_upload_api_v1_dataset_versions__version_id__uploads_post",
         "parameters": [
           {
@@ -3733,7 +3733,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Parca yukle",
+        "summary": "Upload a chunk",
         "operationId": "upload_chunk_api_v1_dataset_versions__version_id__uploads__upload_id__chunks__chunk_index__put",
         "parameters": [
           {
@@ -3821,7 +3821,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Parcali yuklemeyi tamamla",
+        "summary": "Complete the multipart upload",
         "operationId": "complete_upload_api_v1_dataset_versions__version_id__uploads__upload_id__complete_post",
         "parameters": [
           {
@@ -3890,7 +3890,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Yarim kalan yuklemeyi iptal et",
+        "summary": "Cancel an unfinished upload",
         "operationId": "abort_upload_api_v1_dataset_versions__version_id__uploads__upload_id__delete",
         "parameters": [
           {
@@ -3959,7 +3959,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Henuz hazir olmayan versiyondan dosya sil (dosya adi dogrulamasi gerekir)",
+        "summary": "Delete a file from a version that is not ready yet (requires file name confirmation)",
         "description": "Remove a wrongly uploaded file; 409 on ready (immutable) versions.",
         "operationId": "delete_dataset_file_api_v1_dataset_versions__version_id__files__file_id__delete_post",
         "parameters": [
@@ -4039,7 +4039,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Dogrulama ve hazirlama hattini baslat",
+        "summary": "Start the validation and preparation pipeline",
         "operationId": "validate_version_api_v1_dataset_versions__version_id__validate_post",
         "parameters": [
           {
@@ -4108,7 +4108,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Ilk N satirin onizlemesi",
+        "summary": "Preview of the first N rows",
         "operationId": "preview_version_api_v1_dataset_versions__version_id__preview_get",
         "parameters": [
           {
@@ -4196,7 +4196,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Sureli indirme URL'i uret",
+        "summary": "Generate a time-limited download URL",
         "operationId": "download_url_api_v1_dataset_versions__version_id__files__file_id__download_url_get",
         "parameters": [
           {
@@ -4267,7 +4267,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Gecersiz versiyonu yeniden dogrula",
+        "summary": "Revalidate an invalid version",
         "description": "Revalidate an `invalid` version (or one STUCK in `validating`).\n\nIn a failed import without a data file there is nothing to validate; in that\ncase the import is retried. Validation used to run with an empty file list\nand ERASE the import error.",
         "operationId": "revalidate_api_v1_dataset_versions__version_id__revalidate_post",
         "parameters": [
@@ -4327,7 +4327,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Uzak veri setini incele (HICBIR SEY kaydetmez)",
+        "summary": "Inspect a remote dataset (saves NOTHING)",
         "description": "Return the columns, sample rows and the suggested field mapping.\n\nOn the Kaggle side the archive is downloaded (needed for sampling), on the\nHugging Face side only the first rows are read from datasets-server. No\nrecord is created.",
         "operationId": "inspect_remote_dataset_api_v1_datasets_import_inspect_post",
         "parameters": [
@@ -4387,7 +4387,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Uzak veri setini iceri aktar (kuyruga alinir)",
+        "summary": "Import a remote dataset (queued)",
         "description": "Create the dataset and the first version, and queue the fetch job.\n\nThe fetched rows go through the EXISTING validation pipeline: there is no\nprivileged path for data from outside.",
         "operationId": "import_remote_dataset_endpoint_api_v1_datasets_import_post",
         "parameters": [
@@ -4447,7 +4447,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Datasheet (olculen + beyan)",
+        "summary": "Datasheet (measured + declared)",
         "operationId": "get_datasheet_api_v1_datasets__dataset_id__datasheet_get",
         "parameters": [
           {
@@ -4506,7 +4506,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Datasheet beyanlarini guncelle",
+        "summary": "Update the datasheet declarations",
         "operationId": "update_datasheet_api_v1_datasets__dataset_id__datasheet_put",
         "parameters": [
           {
@@ -4577,7 +4577,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Veri seti formatlari (imza, ornek, sablonlar)",
+        "summary": "Dataset formats (signature, sample, templates)",
         "operationId": "list_dataset_formats_api_v1_dataset_formats_get",
         "parameters": [
           {
@@ -4631,7 +4631,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Dosyanin ilk satirlarindan format tespiti ve onizleme (kaydetmez)",
+        "summary": "Detect the format from the first lines of a file and preview it (saves nothing)",
         "operationId": "detect_dataset_format_api_v1_dataset_formats_detect_post",
         "parameters": [
           {
@@ -4692,7 +4692,7 @@
         "tags": [
           "datasets"
         ],
-        "summary": "Format icin ornek JSONL dosyasi",
+        "summary": "Sample JSONL file for a format",
         "operationId": "dataset_format_sample_api_v1_dataset_formats__dataset_format__sample_get",
         "parameters": [
           {
@@ -4750,7 +4750,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Sunucudaki yerel modeller (kataloga YAZMAZ)",
+        "summary": "Local models on the server (does NOT write to the catalog)",
         "operationId": "list_local_models_api_v1_base_models_local_get",
         "parameters": [
           {
@@ -4797,7 +4797,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Yerel modeli kataloga ekle",
+        "summary": "Add a local model to the catalog",
         "description": "The inspection is done again ON THE SERVER; fields sent by the client are not\ntrusted.",
         "operationId": "import_local_model_api_v1_base_models_local_post",
         "parameters": [
@@ -4857,7 +4857,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Yerel modeli incele (kataloga YAZMAZ)",
+        "summary": "Inspect a local model (does NOT write to the catalog)",
         "operationId": "inspect_local_model_api_v1_base_models_local_inspect_post",
         "parameters": [
           {
@@ -4916,7 +4916,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Model yuklemesi baslat (parca parca)",
+        "summary": "Start a model upload (in chunks)",
         "operationId": "start_upload_api_v1_base_models_local_uploads_post",
         "parameters": [
           {
@@ -4975,7 +4975,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Yukleme durumu (kaldigi yerden devam icin)",
+        "summary": "Upload status (to resume where it left off)",
         "operationId": "upload_status_api_v1_base_models_local_uploads__upload_id__get",
         "parameters": [
           {
@@ -5032,7 +5032,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Yuklemeyi iptal et (yarim dosyalar silinir)",
+        "summary": "Cancel the upload (partial files are deleted)",
         "operationId": "abort_upload_api_v1_base_models_local_uploads__upload_id__delete",
         "parameters": [
           {
@@ -5084,7 +5084,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Dosya parcasi yukle (govde: ham bayt)",
+        "summary": "Upload a file chunk (body: raw bytes)",
         "operationId": "upload_chunk_api_v1_base_models_local_uploads__upload_id__files__index__put",
         "parameters": [
           {
@@ -5113,10 +5113,10 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "Parcanin dosyadaki baslangic bayti",
+              "description": "Start byte of the chunk in the file",
               "title": "Offset"
             },
-            "description": "Parcanin dosyadaki baslangic bayti"
+            "description": "Start byte of the chunk in the file"
           },
           {
             "name": "authorization",
@@ -5164,7 +5164,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Yuklemeyi tamamla (dosyalar taramaya acilir)",
+        "summary": "Complete the upload (the files become available to the scan)",
         "operationId": "complete_upload_api_v1_base_models_local_uploads__upload_id__complete_post",
         "parameters": [
           {
@@ -5223,7 +5223,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Taban modelleri listele",
+        "summary": "List base models",
         "operationId": "list_base_models_api_v1_base_models_get",
         "parameters": [
           {
@@ -5264,11 +5264,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "Yalnizca bu GPU'da dogrulanmis modeller",
+              "description": "Only models verified on this GPU",
               "default": false,
               "title": "Verified Only"
             },
-            "description": "Yalnizca bu GPU'da dogrulanmis modeller"
+            "description": "Only models verified on this GPU"
           },
           {
             "name": "search",
@@ -5354,7 +5354,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Kataloga model ekle",
+        "summary": "Add a model to the catalog",
         "description": "Write the confirmed preview to the catalog.\n\nMetadata is fetched again ON THE SERVER; fields sent by the client are not\ntrusted. Otherwise a parameter count passed through the UI could silently\nmake the VRAM calculation wrong.",
         "operationId": "create_base_model_api_v1_base_models_post",
         "parameters": [
@@ -5414,7 +5414,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Taban model detayi",
+        "summary": "Base model detail",
         "operationId": "get_base_model_api_v1_base_models__base_model_id__get",
         "parameters": [
           {
@@ -5471,7 +5471,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Yerel modeli katalogdan kaldir",
+        "summary": "Remove a local model from the catalog",
         "description": "An unused local record is deleted; if in use, it is disabled.\n\nIf a training job, sweep, fine-tuned model, RAG index or a past session record\nrefers to this model, the row is not deleted (so it is not lost which model the\nhistory was produced with); it becomes hidden in the catalog. Hugging Face\nrecords are not deleted through this endpoint. Files are deleted only if they\nare in the platform's own upload directory: the user's own directory or the\nOllama store is not touched.",
         "operationId": "delete_base_model_api_v1_base_models__base_model_id__delete",
         "parameters": [
@@ -5491,11 +5491,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "Yalnizca tarayicidan yuklenen modelin dosyalari da silinir",
+              "description": "Also delete the files (only for a model uploaded from the browser)",
               "default": false,
               "title": "Delete Files"
             },
-            "description": "Yalnizca tarayicidan yuklenen modelin dosyalari da silinir"
+            "description": "Also delete the files (only for a model uploaded from the browser)"
           },
           {
             "name": "authorization",
@@ -5553,7 +5553,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Olculmus VRAM profili",
+        "summary": "Measured VRAM profile",
         "operationId": "vram_profile_api_v1_base_models__base_model_id__vram_profile_get",
         "parameters": [
           {
@@ -5614,7 +5614,7 @@
         "tags": [
           "base-models"
         ],
-        "summary": "Hugging Face modelini incele (kataloga YAZMAZ)",
+        "summary": "Inspect a Hugging Face model (does NOT write to the catalog)",
         "description": "Read the repo's `config.json` and return a preview of the catalog row.\n\nWeights are NOT DOWNLOADED (a config of a few KB is enough) and no record is\ncreated. After the user confirms what they see, `POST /base-models` is\ncalled.",
         "operationId": "inspect_hub_model_api_v1_base_models_inspect_post",
         "parameters": [
@@ -5674,7 +5674,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Donanim profilleri",
+        "summary": "Hardware profiles",
         "operationId": "list_profiles_api_v1_hardware_profiles_get",
         "parameters": [
           {
@@ -5727,7 +5727,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Egitim quantization katalogu",
+        "summary": "Training quantization catalog",
         "operationId": "list_training_quantizations_api_v1_hardware_quantizations_training_get",
         "parameters": [
           {
@@ -5743,10 +5743,10 @@
                   "type": "null"
                 }
               ],
-              "description": "cuda | mps | rocm | cpu — filtreler",
+              "description": "cuda | mps | rocm | cpu — filters",
               "title": "Backend"
             },
-            "description": "cuda | mps | rocm | cpu — filtreler"
+            "description": "cuda | mps | rocm | cpu — filters"
           },
           {
             "name": "authorization",
@@ -5798,7 +5798,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Export / inference quantization katalogu",
+        "summary": "Export / inference quantization catalog",
         "operationId": "list_export_quantizations_api_v1_hardware_quantizations_export_get",
         "parameters": [
           {
@@ -5869,7 +5869,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Gercek donanim olcumu (kaynagiyla birlikte)",
+        "summary": "Actual hardware measurement (with its source)",
         "operationId": "host_metrics_api_v1_hardware_metrics_get",
         "parameters": [
           {
@@ -5918,7 +5918,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Olculen donanimdan turetilen profil",
+        "summary": "Profile derived from the measured hardware",
         "description": "Profile of the measured hardware; a value that cannot be measured is not made up.\n\nMissing memory used to be filled in as 8192 MB and missing cores as 4, and\nshown with the \"Measured\" label.",
         "operationId": "detected_api_v1_hardware_detected_get",
         "parameters": [
@@ -5976,7 +5976,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Bu donanimda egitim ve inference kapasitesi",
+        "summary": "Training and inference capacity on this hardware",
         "operationId": "capacity_api_v1_hardware_capacity_post",
         "parameters": [
           {
@@ -6035,7 +6035,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Katalogdaki tum modellerin bu donanimla uyumlulugu",
+        "summary": "Compatibility of every catalog model with this hardware",
         "operationId": "compatibility_api_v1_hardware_compatibility_post",
         "parameters": [
           {
@@ -6110,7 +6110,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Yap/satin al hesabinda kullanilan referans bulut fiyatlari",
+        "summary": "Reference cloud prices used in the make-or-buy calculation",
         "description": "Prices are returned with their date; they are a reference, not a quote.",
         "operationId": "cloud_options_api_v1_hardware_cloud_options_get",
         "parameters": [
@@ -6165,7 +6165,7 @@
         "tags": [
           "hardware"
         ],
-        "summary": "Bu donanim kendini amorti eder mi",
+        "summary": "Does this hardware pay for itself",
         "description": "Not the price of a single run but the decision on RECURRING volume.\n\nThe electricity of one run is measured in cents and decides nothing. What\ndecides is the upfront hardware cost divided by the monthly volume: on your\nown machine most of the cost is SUNK, in the cloud it is marginal.\n\nThroughput is NOT TAKEN from the user - it is measured from the platform's\nown runs. If there are no runs, no calculation is made.",
         "operationId": "make_or_buy_api_v1_hardware_make_or_buy_post",
         "parameters": [
@@ -6225,7 +6225,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Egitim sablonlari",
+        "summary": "Training templates",
         "description": "Templates and defaults adjusted for THIS MACHINE.\n\nThe schema defaults are written for CUDA (QLoRA). On a node without\nbitsandbytes, a form opened with these defaults failed preflight on the first\ntry. The defaults are adjusted on the server for the node's capability;\n`hardware_defaults` says what changed and why.",
         "operationId": "list_templates_api_v1_templates_get",
         "parameters": [
@@ -6279,7 +6279,7 @@
         "tags": [
           "training"
         ],
-        "summary": "VRAM ve konfigurasyon on-ucus kontrolu",
+        "summary": "VRAM and configuration preflight check",
         "operationId": "preflight_api_v1_training_preflight_post",
         "parameters": [
           {
@@ -6338,7 +6338,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Konteynere gonderilecek config.json onizlemesi",
+        "summary": "Preview of the config.json sent to the container",
         "description": "Show what the form in the UI turns into behind the scenes.\n\nThe returned `config_json` is produced by the SAME function as the real run's\n`/workspace/config.json` file; it is not a sample or an approximation. Only\n`run_id` / `mlflow_run_id` are placeholders, because they are produced at\nqueue time.",
         "operationId": "run_preview_api_v1_training_run_preview_post",
         "parameters": [
@@ -6400,7 +6400,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Tokenizasyon ve label-mask onizlemesi (SFT icin zorunlu)",
+        "summary": "Tokenization and label-mask preview (required for SFT)",
         "operationId": "tokenization_preview_api_v1_training_tokenization_preview_post",
         "parameters": [
           {
@@ -6461,7 +6461,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Egitim baslat",
+        "summary": "Start a training run",
         "operationId": "create_job_api_v1_training_jobs_post",
         "parameters": [
           {
@@ -6518,7 +6518,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Job listesi",
+        "summary": "List jobs",
         "operationId": "list_jobs_api_v1_training_jobs_get",
         "parameters": [
           {
@@ -6659,7 +6659,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Hiperparametre taramasi baslat",
+        "summary": "Start a hyperparameter sweep",
         "description": "Generate trials from the search space and queue them.\n\nThere is NO separate runner: every trial is a normal training job and goes\nthrough all the rules unchanged, including preflight, the VRAM gate, the disk\nthreshold, the queue and retention. The single-GPU constraint is thus kept --\ntrials run in turn.",
         "operationId": "create_sweep_api_v1_training_sweeps_post",
         "parameters": [
@@ -6717,7 +6717,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Taramalar",
+        "summary": "Sweeps",
         "operationId": "list_sweeps_api_v1_training_sweeps_get",
         "parameters": [
           {
@@ -6803,7 +6803,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Tarama plani (olusturmadan on-ucus)",
+        "summary": "Sweep plan (preflight without creating)",
         "description": "Preflight result, estimated VRAM and duration of every trial; no record is written.\n\nThe UI calls this as the form changes: the user sees which combination will be\nrejected and why before pressing \"Start sweep\".",
         "operationId": "plan_sweep_api_v1_training_sweeps_plan_post",
         "parameters": [
@@ -6863,7 +6863,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Zincirlenebilir model versiyonlari",
+        "summary": "Chainable model versions",
         "description": "Model versions whose weights this job can start from.\n\nThe eligibility rule lives ON THE SERVER: the UI does not compute which version\ncan be chained, it asks. Keeping the same rule in two places has caused drift\nmany times in this project.\n\nThe conditions are the same as `resolve_init_from_version`: same project, same\nbase model, a causal LM template that produces an adapter, a checkpoint that is\nnot deleted, a non-mock version.",
         "operationId": "init_from_candidates_api_v1_training_init_from_candidates_get",
         "parameters": [
@@ -6955,7 +6955,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Tarama sonuclari (liderlik tablosu)",
+        "summary": "Sweep results (leaderboard)",
         "operationId": "get_sweep_api_v1_training_sweeps__sweep_id__get",
         "parameters": [
           {
@@ -7012,7 +7012,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Taramanin siralama metrigini degistir",
+        "summary": "Change the sweep's ranking metric",
         "description": "The ranking metric can change later; trials do NOT RUN again.\n\nThe metric must be one of the metrics the trials produced or the template\nreports.",
         "operationId": "update_sweep_api_v1_training_sweeps__sweep_id__patch",
         "parameters": [
@@ -7082,7 +7082,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Taramanin bekleyen ve kosan denemelerini iptal et",
+        "summary": "Cancel the pending and running trials of a sweep",
         "description": "Queued trials stop right away, the running trial stops with SIGTERM.\n\nThe only way to stop a sweep used to be cancelling every trial one by one;\n8 separate confirmations for an 8-trial sweep.",
         "operationId": "cancel_sweep_api_v1_training_sweeps__sweep_id__cancel_post",
         "parameters": [
@@ -7152,7 +7152,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Taramayi sil (ad dogrulamasi gerekir)",
+        "summary": "Delete a sweep (requires name confirmation)",
         "description": "Trials that never ran are deleted with the sweep; trials that ran stay as training jobs.\n\nA sweep with a waiting or running trial is not deleted (`sweep_active`):\n`POST /training/sweeps/{id}/cancel` first.",
         "operationId": "delete_sweep_api_v1_training_sweeps__sweep_id__delete_post",
         "parameters": [
@@ -7222,7 +7222,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Job detayi",
+        "summary": "Job detail",
         "operationId": "get_job_api_v1_training_jobs__job_id__get",
         "parameters": [
           {
@@ -7281,7 +7281,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Egitimi iptal et",
+        "summary": "Cancel a training run",
         "description": "Stop a running job with SIGTERM: the current step finishes, a checkpoint is written.\n\nConfirming by typing the job name is a safeguard in the UI; the API takes only\nan optional `reason` (S18: the summary used to say otherwise).",
         "operationId": "cancel_job_api_v1_training_jobs__job_id__cancel_post",
         "parameters": [
@@ -7351,7 +7351,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Bitmis egitimi sil (ad dogrulamasi gerekir)",
+        "summary": "Delete a finished training run (requires name confirmation)",
         "description": "Runs, metrics, logs, checkpoints and MinIO files are deleted.\n\nA waiting/running job, a sweep trial, a job that produced a model version or\nwhose checkpoint was evaluated is not deleted (the lineage is kept).",
         "operationId": "delete_job_api_v1_training_jobs__job_id__delete_post",
         "parameters": [
@@ -7421,7 +7421,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Checkpoint'ten devam et",
+        "summary": "Resume from a checkpoint",
         "operationId": "resume_job_api_v1_training_jobs__job_id__resume_post",
         "parameters": [
           {
@@ -7490,7 +7490,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Run listesi",
+        "summary": "List runs",
         "operationId": "list_runs_api_v1_runs_get",
         "parameters": [
           {
@@ -7579,7 +7579,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Kosu karsilastirmasi: fark gercek mi",
+        "summary": "Run comparison: is the difference real",
         "description": "Compare two or more runs on the SAME measurement.\n\nFor every metric a verdict is given relative to the reference run:\ndistinguishable, indistinguishable, incomparable, no interval. A winner is\nnamed ONLY when the intervals do not overlap.\n\nThe screen used to put in-training metrics side by side; which one was higher\nwas visible, whether the difference was noise was not.",
         "operationId": "compare_runs_api_v1_runs_compare_get",
         "parameters": [
@@ -7591,10 +7591,10 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 400,
-              "description": "Virgulle ayrilmis is kimlikleri",
+              "description": "Comma-separated job IDs",
               "title": "Jobs"
             },
-            "description": "Virgulle ayrilmis is kimlikleri"
+            "description": "Comma-separated job IDs"
           },
           {
             "name": "baseline",
@@ -7661,7 +7661,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Run detayi",
+        "summary": "Run detail",
         "operationId": "get_run_api_v1_runs__run_id__get",
         "parameters": [
           {
@@ -7720,7 +7720,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Kosu raporu (Markdown)",
+        "summary": "Run report (Markdown)",
         "description": "A single-piece report of a single run.\n\nIt repeats the data on the screen but adds two things: it MERGES information\nspread over five tabs and writes warnings drawn from the numbers (was automatic\nshrinking done, was energy really measured, is the gold set sufficient). It\nproduces no new number.",
         "operationId": "run_report_api_v1_runs__run_id__report_get",
         "parameters": [
@@ -7782,7 +7782,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Kosu kaniti: ortam ve on-ucus kalibrasyonu",
+        "summary": "Run evidence: environment and preflight calibration",
         "description": "WHERE this run's numbers came from, in one place.\n\nIt answers two questions:\n\n1. *Can I reproduce this?* It looks at the environment block in the repro\n   package: the image's immutable id, git state, library versions,\n   accelerator. One of three verdicts is returned, with the fact that brought\n   the verdict down written out.\n2. *Did the preflight estimate hold?* It shows the VRAM estimate computed BEFORE\n   the run and the peak MEASURED during the run in the same report; which\n   seq/batch/quantization the estimate was made for is shown next to it.\n\nThe two lived in separate places and nobody put them side by side.",
         "operationId": "run_evidence_api_v1_runs__run_id__evidence_get",
         "parameters": [
@@ -7844,7 +7844,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Run metrikleri",
+        "summary": "Run metrics",
         "description": "Run metrics; at most `max_points` points per series.\n\nAll points used to be loaded as ORM objects: 1.7 s of event loop and 20 MB of\nJSON for 10 keys x 20k steps. Now each key's columns are aggregated as arrays\nin the database (no Python object per row) and the series is downsampled while\nkeeping peak/trough points.",
         "operationId": "run_metrics_api_v1_runs__run_id__metrics_get",
         "parameters": [
@@ -7886,11 +7886,11 @@
               "type": "integer",
               "maximum": 10000,
               "minimum": 4,
-              "description": "Anahtar basina en fazla nokta. Fazlasi min/max kovalariyla seyreltilir; ilk ve son nokta her zaman dahildir.",
+              "description": "Maximum points per key. Extra points are thinned with min/max buckets; the first and last points are always included.",
               "default": 1000,
               "title": "Max Points"
             },
-            "description": "Anahtar basina en fazla nokta. Fazlasi min/max kovalariyla seyreltilir; ilk ve son nokta her zaman dahildir."
+            "description": "Maximum points per key. Extra points are thinned with min/max buckets; the first and last points are always included."
           },
           {
             "name": "after_step",
@@ -7906,10 +7906,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Yalnizca bu adimdan SONRAKI noktalar (artimli cekim)",
+              "description": "Only points AFTER this step (incremental fetch)",
               "title": "After Step"
             },
-            "description": "Yalnizca bu adimdan SONRAKI noktalar (artimli cekim)"
+            "description": "Only points AFTER this step (incremental fetch)"
           },
           {
             "name": "authorization",
@@ -7961,7 +7961,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Run loglari",
+        "summary": "Run logs",
         "operationId": "run_logs_api_v1_runs__run_id__logs_get",
         "parameters": [
           {
@@ -8080,7 +8080,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Run zaman cizelgesi",
+        "summary": "Run timeline",
         "description": "Status/stage/checkpoint/error events, newest first.\n\nMetric events are no longer written to the timeline (`training_metrics`\nalready keeps them); `metric` rows in old records are also left out by\ndefault - otherwise the 200-item window filled up with metrics and status\ntransitions were not visible. Use `type=metric` if wanted.",
         "operationId": "run_events_api_v1_runs__run_id__events_get",
         "parameters": [
@@ -8123,10 +8123,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Yalnizca bu olay turleri (or. status, stage, checkpoint, error)",
+              "description": "Only these event types (e.g. status, stage, checkpoint, error)",
               "title": "Type"
             },
-            "description": "Yalnizca bu olay turleri (or. status, stage, checkpoint, error)"
+            "description": "Only these event types (e.g. status, stage, checkpoint, error)"
           },
           {
             "name": "authorization",
@@ -8178,7 +8178,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Run checkpoint'leri",
+        "summary": "Run checkpoints",
         "operationId": "run_checkpoints_api_v1_runs__run_id__checkpoints_get",
         "parameters": [
           {
@@ -8251,7 +8251,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Checkpoint'i retention'dan koru",
+        "summary": "Protect a checkpoint from retention",
         "operationId": "protect_checkpoint_api_v1_checkpoints__checkpoint_id__protect_post",
         "parameters": [
           {
@@ -8320,7 +8320,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Checkpoint sil (ad dogrulamasi gerekir)",
+        "summary": "Delete a checkpoint (requires name confirmation)",
         "operationId": "delete_checkpoint_api_v1_checkpoints__checkpoint_id__delete_post",
         "parameters": [
           {
@@ -8339,11 +8339,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "Kosunun EN IYI checkpoint'ini de sil. Varsayilan olarak reddedilir; arsivlenmis bir versiyonun agirlik alanini geri almak icin acikca verilir.",
+              "description": "Also delete the run's BEST checkpoint. Rejected by default; given explicitly to reclaim the weight space of an archived version.",
               "default": false,
               "title": "Allow Best"
             },
-            "description": "Kosunun EN IYI checkpoint'ini de sil. Varsayilan olarak reddedilir; arsivlenmis bir versiyonun agirlik alanini geri almak icin acikca verilir."
+            "description": "Also delete the run's BEST checkpoint. Rejected by default; given explicitly to reclaim the weight space of an archived version."
           },
           {
             "name": "authorization",
@@ -8401,7 +8401,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Uretim (generation) ornekleri",
+        "summary": "Generation samples",
         "operationId": "run_samples_api_v1_runs__run_id__samples_get",
         "parameters": [
           {
@@ -8479,7 +8479,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Reprodüksiyon paketi indirme URL'i",
+        "summary": "Reproduction bundle download URL",
         "operationId": "repro_url_api_v1_runs__run_id__repro_url_get",
         "parameters": [
           {
@@ -8540,7 +8540,7 @@
         "tags": [
           "training"
         ],
-        "summary": "Kuyruk durumu",
+        "summary": "Queue status",
         "description": "The GPU is shared: the order and position are visible to everyone; the NAME and\nid of other projects' jobs are hidden (`restricted: true`).",
         "operationId": "queue_state_api_v1_queue_get",
         "parameters": [
@@ -8592,7 +8592,7 @@
         "tags": [
           "stream"
         ],
-        "summary": "Tek kullanimlik SSE bileti al",
+        "summary": "Get a single-use SSE ticket",
         "description": "EventSource cannot send headers; the identity is carried by this ticket.\n\nThe ticket is valid for `stream_ticket_ttl_seconds` (default 60 s), ONLY on the\nrequested stream and ONLY once. For a run stream, project access is also checked\nwhen the ticket is issued (and again on connect).\nTag `stream`: a ticket cannot be obtained with an API token.",
         "operationId": "create_stream_ticket_api_v1_stream_tickets_post",
         "parameters": [
@@ -8652,7 +8652,7 @@
         "tags": [
           "stream"
         ],
-        "summary": "Run olay akisi (SSE)",
+        "summary": "Run event stream (SSE)",
         "operationId": "stream_run_api_v1_runs__run_id__stream_get",
         "parameters": [
           {
@@ -8695,10 +8695,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Kullanimdan kalkti: bilet kullanin.",
+              "description": "Deprecated: use a ticket.",
               "title": "Token"
             },
-            "description": "Kullanimdan kalkti: bilet kullanin."
+            "description": "Deprecated: use a ticket."
           }
         ],
         "responses": {
@@ -8728,7 +8728,7 @@
         "tags": [
           "stream"
         ],
-        "summary": "Sistem olay akisi (kuyruk, GPU) (SSE)",
+        "summary": "System event stream (queue, GPU) (SSE)",
         "operationId": "stream_system_api_v1_system_stream_get",
         "parameters": [
           {
@@ -8761,10 +8761,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Kullanimdan kalkti: bilet kullanin.",
+              "description": "Deprecated: use a ticket.",
               "title": "Token"
             },
-            "description": "Kullanimdan kalkti: bilet kullanin."
+            "description": "Deprecated: use a ticket."
           }
         ],
         "responses": {
@@ -8794,7 +8794,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Model olustur",
+        "summary": "Create a model",
         "operationId": "create_model_api_v1_models_post",
         "parameters": [
           {
@@ -8851,7 +8851,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Modelleri listele",
+        "summary": "List models",
         "operationId": "list_models_api_v1_models_get",
         "parameters": [
           {
@@ -8940,7 +8940,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Model detayi",
+        "summary": "Model detail",
         "operationId": "get_model_api_v1_models__model_id__get",
         "parameters": [
           {
@@ -8999,7 +8999,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Model versiyonlari",
+        "summary": "Model versions",
         "operationId": "list_versions_api_v1_models__model_id__versions_get",
         "parameters": [
           {
@@ -9085,7 +9085,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Run'dan model versiyonu olustur",
+        "summary": "Create a model version from a run",
         "description": "A version from a completed run (or one of its checkpoints).\n\nPermission is checked on the RUN's project and the model and the run must be in\nthe same project. Only the model's project used to be checked: you could attach\nanother project's run as a version of your own model.",
         "operationId": "create_version_api_v1_model_versions_post",
         "parameters": [
@@ -9143,7 +9143,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Registry: proje genelinde model versiyonlari",
+        "summary": "Registry: model versions across the project",
         "operationId": "list_all_versions_api_v1_model_versions_get",
         "parameters": [
           {
@@ -9199,10 +9199,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Yalnizca bu kosudan uretilen versiyonlar",
+              "description": "Only versions produced by this run",
               "title": "Source Run Id"
             },
-            "description": "Yalnizca bu kosudan uretilen versiyonlar"
+            "description": "Only versions produced by this run"
           },
           {
             "name": "limit",
@@ -9273,7 +9273,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Model versiyon detayi",
+        "summary": "Model version detail",
         "operationId": "get_version_api_v1_model_versions__version_id__get",
         "parameters": [
           {
@@ -9332,7 +9332,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Gold set promote kapisini degerlendir",
+        "summary": "Evaluate the gold set promotion gate",
         "operationId": "promote_gate_api_v1_model_versions__version_id__promote_gate_get",
         "parameters": [
           {
@@ -9391,7 +9391,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Durum degistir (promote/archive)",
+        "summary": "Change the status (promote/archive)",
         "operationId": "change_status_api_v1_model_versions__version_id__status_post",
         "parameters": [
           {
@@ -9519,7 +9519,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Model card duzenle",
+        "summary": "Edit the model card",
         "operationId": "update_card_api_v1_model_versions__version_id__card_put",
         "parameters": [
           {
@@ -9590,7 +9590,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Dosya gezgini (Files sekmesi)",
+        "summary": "File browser (Files tab)",
         "operationId": "list_files_api_v1_model_versions__version_id__files_get",
         "parameters": [
           {
@@ -9649,7 +9649,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Sureli indirme URL'i + indirme komutu",
+        "summary": "Time-limited download URL and download command",
         "operationId": "download_url_api_v1_model_versions__version_id__download_url_get",
         "parameters": [
           {
@@ -9730,7 +9730,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Model versiyonunu arsivle (ad dogrulamasi gerekir)",
+        "summary": "Archive a model version (requires name confirmation)",
         "operationId": "archive_version_api_v1_model_versions__version_id__archive_post",
         "parameters": [
           {
@@ -9799,7 +9799,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Model beyanlari",
+        "summary": "Model declarations",
         "operationId": "get_declarations_api_v1_model_versions__version_id__declarations_get",
         "parameters": [
           {
@@ -9858,7 +9858,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Model beyanlarini guncelle",
+        "summary": "Update the model declarations",
         "operationId": "update_declarations_api_v1_model_versions__version_id__declarations_put",
         "parameters": [
           {
@@ -9929,7 +9929,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Uyum dosyasi (Ek XI + NIST AI RMF)",
+        "summary": "Compliance file (Annex XI + NIST AI RMF)",
         "description": "The single-piece evidence of how the model was produced.\n\nEach item carries one of five states: measured, declared, substantiated,\nmissing, out of scope. Measurement and declaration are not mixed.",
         "operationId": "get_dossier_api_v1_model_versions__version_id__dossier_get",
         "parameters": [
@@ -9991,7 +9991,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Uyum dosyasi (Markdown indirme)",
+        "summary": "Compliance file (Markdown download)",
         "operationId": "download_dossier_api_v1_model_versions__version_id__dossier_md_get",
         "parameters": [
           {
@@ -10050,7 +10050,7 @@
         "tags": [
           "models"
         ],
-        "summary": "Uyum dosyasi (kayda gecen disa aktarim, JSON)",
+        "summary": "Compliance file (recorded export, JSON)",
         "description": "The same content as `/dossier`; the difference is that taking it is audited.\n\nThe UI builds the downloaded Markdown from this response IN ITS OWN LANGUAGE\n(item titles and summaries are translated from codes). `dossier.md` keeps the\nserver's ASCII Turkish text for API clients; both leave the same record.",
         "operationId": "export_dossier_api_v1_model_versions__version_id__dossier_export_get",
         "parameters": [
@@ -10112,7 +10112,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Desteklenen export hedefleri",
+        "summary": "Supported export targets",
         "description": "Also return whether each target can run on this install.\n\nAn `available: false` target is rejected at creation time (e.g. vLLM validation\ncannot run on a host without CUDA); the UI can show this up front.",
         "operationId": "list_targets_api_v1_exports_targets_get",
         "parameters": [
@@ -10167,7 +10167,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Bu versiyon Hugging Face Hub'a yayinlanabilir mi?",
+        "summary": "Can this version be published to Hugging Face Hub?",
         "description": "Show the publishing gate IN ADVANCE.\n\nThe user sees what is missing as soon as the form opens, not after typing the\nrepo name and submitting.",
         "operationId": "publish_readiness_api_v1_exports_publish_readiness__version_id__get",
         "parameters": [
@@ -10229,7 +10229,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Export baslat",
+        "summary": "Start an export",
         "operationId": "create_export_api_v1_exports_post",
         "parameters": [
           {
@@ -10286,7 +10286,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Export listesi",
+        "summary": "List exports",
         "operationId": "list_exports_api_v1_exports_get",
         "parameters": [
           {
@@ -10411,7 +10411,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Export detayi",
+        "summary": "Export detail",
         "operationId": "get_export_api_v1_exports__export_id__get",
         "parameters": [
           {
@@ -10470,7 +10470,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Tamamlanan GGUF serisi icin model karti taslagi (yayin penceresi)",
+        "summary": "Model card draft for a finished GGUF series (publish dialog)",
         "description": "Source, file table, quality measurement, imatrix and usage; the license section\nis completed by the publisher according to the base model's terms.",
         "operationId": "hub_card_draft_api_v1_exports__export_id__hub_card_draft_get",
         "parameters": [
@@ -10545,7 +10545,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Export ciktisi icin sureli indirme URL'i + indirme komutu",
+        "summary": "Time-limited download URL and download command for an export output",
         "description": "Files of an export from a base model (untrained): it has no version, so\n`model-versions/{id}/download-url` cannot be used. The path can ONLY be an\nartifact this export recorded (no URL is made for another job's object).",
         "operationId": "export_download_url_api_v1_exports__export_id__download_url_get",
         "parameters": [
@@ -10617,7 +10617,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Export iptal et",
+        "summary": "Cancel an export",
         "operationId": "cancel_export_api_v1_exports__export_id__cancel_post",
         "parameters": [
           {
@@ -10676,7 +10676,7 @@
         "tags": [
           "exports"
         ],
-        "summary": "Export'u ve ciktilarini kalici olarak sil (ad dogrulamasi gerekir)",
+        "summary": "Permanently delete an export and its outputs (requires name confirmation)",
         "description": "Outputs in MinIO and artifact records are deleted; this is audited.\n\nA running (queued/preparing/running) export cannot be deleted: cancel it\nfirst. An export that is the source of another active publish cannot be\ndeleted either. The record of a publish to the Hugging Face Hub is not\ndeleted: the trace of weights that went outside must not be lost (the repo\nis deleted from the Hub separately).",
         "operationId": "delete_export_api_v1_exports__export_id__delete_post",
         "parameters": [
@@ -10746,7 +10746,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Degerlendirme seti olustur",
+        "summary": "Create an evaluation set",
         "operationId": "create_suite_api_v1_evaluation_suites_post",
         "parameters": [
           {
@@ -10803,7 +10803,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Setleri listele",
+        "summary": "List sets",
         "operationId": "list_suites_api_v1_evaluation_suites_get",
         "parameters": [
           {
@@ -10889,7 +10889,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Degerlendirme setini sil (kosulari ve sonuclariyla)",
+        "summary": "Delete an evaluation set (with its runs and results)",
         "description": "The suite's name is typed exactly for confirmation. A gold set and a suite\nwith a running evaluation are not deleted; the suite's dataset is not deleted.",
         "operationId": "delete_suite_api_v1_evaluation_suites__suite_id__delete_post",
         "parameters": [
@@ -10959,7 +10959,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Gold set olarak isaretle / kaldir",
+        "summary": "Mark / unmark as gold set",
         "operationId": "set_gold_api_v1_evaluation_suites__suite_id__gold_post",
         "parameters": [
           {
@@ -11028,7 +11028,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Degerlendirme baslat",
+        "summary": "Start an evaluation",
         "operationId": "create_run_api_v1_evaluation_runs_post",
         "parameters": [
           {
@@ -11085,7 +11085,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Degerlendirme listesi",
+        "summary": "List evaluations",
         "operationId": "list_runs_api_v1_evaluation_runs_get",
         "parameters": [
           {
@@ -11208,7 +11208,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Degerlendirmeyi iptal et",
+        "summary": "Cancel an evaluation",
         "operationId": "cancel_run_api_v1_evaluation_runs__eval_run_id__cancel_post",
         "parameters": [
           {
@@ -11267,7 +11267,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Degerlendirme raporu",
+        "summary": "Evaluation report",
         "operationId": "get_run_api_v1_evaluation_runs__eval_run_id__get",
         "parameters": [
           {
@@ -11326,7 +11326,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Suite'in versiyonlar boyunca trendi",
+        "summary": "Trend of the set across versions",
         "description": "A single result is not a curve.\n\nTwo evaluations could be compared, but \"how did this suite do over the last\nten versions\" had no answer; a regression is visible only when looking in order.",
         "operationId": "suite_trend_api_v1_evaluation_suites__suite_id__trend_get",
         "parameters": [
@@ -11353,10 +11353,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Bos birakilirsa birincil metrik",
+              "description": "The primary metric when left empty",
               "title": "Metric"
             },
-            "description": "Bos birakilirsa birincil metrik"
+            "description": "The primary metric when left empty"
           },
           {
             "name": "limit",
@@ -11416,7 +11416,7 @@
         "tags": [
           "evaluations"
         ],
-        "summary": "Iki degerlendirmenin ornek bazinda farki",
+        "summary": "Per-example difference between two evaluations",
         "description": "Which SAMPLES got worse.\n\nA drop in the total score does not say what broke; the average can also stay\nthe same while half improves and half gets worse.",
         "operationId": "prediction_diff_api_v1_evaluation_runs__eval_run_id__diff_get",
         "parameters": [
@@ -11437,10 +11437,10 @@
             "schema": {
               "type": "string",
               "format": "uuid",
-              "description": "Taban alinacak degerlendirme",
+              "description": "The evaluation to use as the baseline",
               "title": "Against"
             },
-            "description": "Taban alinacak degerlendirme"
+            "description": "The evaluation to use as the baseline"
           },
           {
             "name": "top_n",
@@ -11500,7 +11500,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Etiketleme projesi olustur",
+        "summary": "Create a labeling project",
         "operationId": "create_project_api_v1_labeling_projects_post",
         "parameters": [
           {
@@ -11557,7 +11557,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Etiketleme projeleri",
+        "summary": "Labeling projects",
         "operationId": "list_projects_api_v1_labeling_projects_get",
         "parameters": [
           {
@@ -11643,7 +11643,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Yargic gecerliligi icin insan referans kumesi olustur",
+        "summary": "Create a human reference set for judge validity",
         "description": "Produce a human reference set from a completed evaluation.\n\nUntil now the judge's validity rested only on its OWN internal consistency.\nA consistent, unbiased and readable judge can still be wrong - consistently\nwrong. Only an outside measure can tell that.\n\nIn the produced tasks the judge's score is NOT VISIBLE: if it were, the human's\nscore would anchor on it and kappa would measure influence, not agreement.",
         "operationId": "create_judge_reference_api_v1_labeling_judge_reference_post",
         "parameters": [
@@ -11703,7 +11703,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Insan referansiyla yargic uyumunu hesapla ve degerlendirmeye yaz",
+        "summary": "Compute judge agreement with the human reference and write it to the evaluation",
         "description": "Compute kappa and RENEW the verdict of the source evaluation.\n\nIf the verdict were not renewed, the judge would keep carrying the \"not\nmeasured\" stamp - even though the measurement was made.",
         "operationId": "compute_judge_agreement_api_v1_labeling_projects__label_project_id__judge_agreement_post",
         "parameters": [
@@ -11765,7 +11765,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Etiketleme projesi detayi",
+        "summary": "Labeling project detail",
         "operationId": "get_project_api_v1_labeling_projects__label_project_id__get",
         "parameters": [
           {
@@ -11824,7 +11824,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Gorevleri listele",
+        "summary": "List tasks",
         "operationId": "list_tasks_api_v1_labeling_projects__label_project_id__tasks_get",
         "parameters": [
           {
@@ -11926,7 +11926,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Siradaki gorev",
+        "summary": "Next task",
         "operationId": "next_task_api_v1_labeling_projects__label_project_id__next_task_get",
         "parameters": [
           {
@@ -12009,7 +12009,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Gorevi etiketle",
+        "summary": "Label a task",
         "operationId": "annotate_api_v1_labeling_tasks__task_id__annotate_post",
         "parameters": [
           {
@@ -12078,7 +12078,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Gorevi atla",
+        "summary": "Skip a task",
         "operationId": "skip_api_v1_labeling_tasks__task_id__skip_post",
         "parameters": [
           {
@@ -12137,7 +12137,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Label Studio JSON disa aktarim",
+        "summary": "Label Studio JSON export",
         "operationId": "export_label_studio_api_v1_labeling_projects__label_project_id__export_label_studio_get",
         "parameters": [
           {
@@ -12224,7 +12224,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Label Studio JSON ice aktarim",
+        "summary": "Label Studio JSON import",
         "operationId": "import_label_studio_api_v1_labeling_projects__label_project_id__import_label_studio_post",
         "parameters": [
           {
@@ -12295,7 +12295,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Etiketli ciktiyi yeni DatasetVersion olarak uret",
+        "summary": "Produce the labeled output as a new DatasetVersion",
         "operationId": "export_dataset_version_api_v1_labeling_projects__label_project_id__export_dataset_version_post",
         "parameters": [
           {
@@ -12354,7 +12354,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Transcript duzeltme gorevinin ses dosyasi (presigned yonlendirme)",
+        "summary": "Audio file of a transcript correction task (presigned redirect)",
         "operationId": "task_audio_api_v1_labeling_tasks__task_id__audio_get",
         "parameters": [
           {
@@ -12411,7 +12411,7 @@
         "tags": [
           "labeling"
         ],
-        "summary": "Transcript duzeltme gorevinin ses dosyasi icin sureli adres",
+        "summary": "Time-limited URL for the audio file of a transcript correction task",
         "description": "For the player in the browser: `<audio src>` cannot send an Authorization\nheader; a redirecting endpoint would return 401. The UI gets the address from\nthis endpoint with credentials, and the player reads directly from S3 (CSP\n`media-src`).",
         "operationId": "task_audio_url_api_v1_labeling_tasks__task_id__audio_url_get",
         "parameters": [
@@ -12473,7 +12473,7 @@
         "tags": [
           "infrastructure"
         ],
-        "summary": "GPU kartlari (kart secici)",
+        "summary": "GPU cards (card picker)",
         "description": "Cards of the machine that will take the job. The card picker in the training\nand session forms is shown only if there is more than one card (`multi_gpu`).",
         "operationId": "devices_api_v1_infrastructure_devices_get",
         "parameters": [
@@ -12525,7 +12525,7 @@
         "tags": [
           "infrastructure"
         ],
-        "summary": "Altyapi ozeti",
+        "summary": "Infrastructure summary",
         "operationId": "overview_api_v1_infrastructure_get",
         "parameters": [
           {
@@ -12576,7 +12576,7 @@
         "tags": [
           "infrastructure"
         ],
-        "summary": "GPU telemetri zaman serisi",
+        "summary": "GPU telemetry time series",
         "description": "The NEWEST `limit` samples of the window, in ascending time order.\n\nLIMIT used to be applied in ascending order: when the window held more than\n`limit` samples (60 min at 5 s intervals = 720 samples, default 500), the\nNEWEST samples were dropped and the chart did not show the last ~18 minutes.\n\nWith `after_ts` the client fetches only the samples after the last one it saw;\nthe whole window is not resent on every poll.",
         "operationId": "telemetry_api_v1_infrastructure_telemetry_get",
         "parameters": [
@@ -12640,10 +12640,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Yalnizca bu andan SONRAKI ornekler (artimli yoklama; pencere yine gecerli)",
+              "description": "Only samples AFTER this moment (incremental polling; the window still applies)",
               "title": "After Ts"
             },
-            "description": "Yalnizca bu andan SONRAKI ornekler (artimli yoklama; pencere yine gecerli)"
+            "description": "Only samples AFTER this moment (incremental polling; the window still applies)"
           },
           {
             "name": "limit",
@@ -12726,7 +12726,7 @@
         "tags": [
           "infrastructure"
         ],
-        "summary": "Orphan job'lar ve devam onerisi",
+        "summary": "Orphan jobs and resume suggestion",
         "description": "The newest `limit` orphaned jobs; the last run of each in ONE query.\n\nThe list used to be unbounded and a separate run query was sent for each job\n(N+1); the screen polls it every 30 s. Only jobs of visible projects (name,\nerror message, project id).",
         "operationId": "orphans_api_v1_infrastructure_orphans_get",
         "parameters": [
@@ -12793,7 +12793,7 @@
         "tags": [
           "infrastructure"
         ],
-        "summary": "Kaydi olmayan checkpoint nesneleri (deneme; hicbir sey silinmez)",
+        "summary": "Checkpoint objects without a record (dry run; nothing is deleted)",
         "description": "Checkpoint prefixes that are in the object store but have no database record.\n\nDeletion is a separate, confirmed step (`.../purge`): first you see what will be\ndeleted and how much space will be freed.",
         "operationId": "unregistered_checkpoints_api_v1_infrastructure_storage_unregistered_checkpoints_get",
         "parameters": [
@@ -12845,7 +12845,7 @@
         "tags": [
           "infrastructure"
         ],
-        "summary": "Onaylanan kayit disi checkpoint oneklerini sil",
+        "summary": "Delete the approved unrecorded checkpoint prefixes",
         "description": "Only prefixes that were listed in the dry run AND still have no record are deleted.",
         "operationId": "purge_unregistered_checkpoints_api_v1_infrastructure_storage_unregistered_checkpoints_purge_post",
         "parameters": [
@@ -12907,7 +12907,7 @@
         "tags": [
           "dashboard"
         ],
-        "summary": "Menu rozetleri ve sistem nabzi (hafif)",
+        "summary": "Menu badges and system pulse (lightweight)",
         "description": "A SINGLE, light request for the menu that stays open on every page.\n\nThe sidebar used to fetch the full infrastructure summary (nodes, telemetry,\nhost agent, queue list) every 10 seconds; yet the menu had no count of running\njobs or pending approvals at all. Only counts are returned here.",
         "operationId": "pulse_api_v1_dashboard_pulse_get",
         "parameters": [
@@ -12976,7 +12976,7 @@
         "tags": [
           "dashboard"
         ],
-        "summary": "Dashboard ozeti",
+        "summary": "Dashboard summary",
         "operationId": "dashboard_api_v1_dashboard_get",
         "parameters": [
           {
@@ -13044,7 +13044,7 @@
         "tags": [
           "audit"
         ],
-        "summary": "Audit kayitlari",
+        "summary": "Audit logs",
         "operationId": "list_audit_logs_api_v1_audit_logs_get",
         "parameters": [
           {
@@ -13269,7 +13269,7 @@
         "tags": [
           "audit"
         ],
-        "summary": "Denetim kaydini disa aktar (JSONL / CSV)",
+        "summary": "Export the audit log (JSONL / CSV)",
         "description": "Records are streamed in chunks, oldest to newest; they are not collected in memory.\n\nThe export ITSELF is recorded too: who took the audit log out and when is as\nimportant as the log itself.",
         "operationId": "export_audit_logs_api_v1_audit_logs_export_get",
         "parameters": [
@@ -13396,7 +13396,7 @@
         "tags": [
           "audit"
         ],
-        "summary": "Filtrelenebilir degerler ve sayilari",
+        "summary": "Filterable values and their counts",
         "description": "Values that fill the UI's filter boxes.\n\nThe list comes FROM THE SOURCE CODE (`AuditAction`), not only from what is seen\nin the database: the UI had a hand-kept copy that contained 19 of the 39\nactions; the rest could not be filtered at all. Counts come from the database,\nso it is visible which action has records.",
         "operationId": "list_facets_api_v1_audit_logs_facets_get",
         "parameters": [
@@ -13448,7 +13448,7 @@
         "tags": [
           "credentials"
         ],
-        "summary": "Kimlik bilgisi durumlari",
+        "summary": "Credential status",
         "description": "Status is readable; changing it needs admin.\n\nWithout seeing whether the token is set, a researcher cannot understand why\nthey cannot choose a gated model. The value still stays hidden.",
         "operationId": "list_credentials_api_v1_credentials_get",
         "parameters": [
@@ -13502,7 +13502,7 @@
         "tags": [
           "credentials"
         ],
-        "summary": "Kimlik bilgisini kaydet",
+        "summary": "Save a credential",
         "operationId": "set_credential_api_v1_credentials__name__put",
         "parameters": [
           {
@@ -13568,7 +13568,7 @@
         "tags": [
           "credentials"
         ],
-        "summary": "Kimlik bilgisini sil",
+        "summary": "Delete a credential",
         "operationId": "clear_credential_api_v1_credentials__name__delete",
         "parameters": [
           {
@@ -13626,7 +13626,7 @@
         "tags": [
           "credentials"
         ],
-        "summary": "Kayitli token'i servise karsi sina",
+        "summary": "Test the saved token against the service",
         "description": "Check the token against the real service (Hugging Face whoami, gated repo HEAD,\nKaggle).\n\nNothing is written or published; no weights are downloaded. The token value\ndoes not go into the response, the log or the audit record.",
         "operationId": "test_credential_api_v1_credentials__name__test_post",
         "parameters": [
@@ -13685,7 +13685,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Parcalama ayarlarini korpus olusturmadan dene",
+        "summary": "Try chunking settings without creating a corpus",
         "description": "Show what the settings would produce; NOTHING IS SAVED.\n\nChunking is a decision that cannot be undone (embeddings are produced from\nthe corpus, evaluation is tied to it). Trying the settings here first also\nprevents building an empty corpus with the wrong `text_field`.",
         "operationId": "chunk_preview_api_v1_rag_chunk_preview_post",
         "parameters": [
@@ -13745,7 +13745,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Korpus olustur",
+        "summary": "Create a corpus",
         "operationId": "create_corpus_api_v1_rag_corpora_post",
         "parameters": [
           {
@@ -13802,7 +13802,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Korpuslari listele",
+        "summary": "List corpora",
         "operationId": "list_corpora_api_v1_rag_corpora_get",
         "parameters": [
           {
@@ -13884,7 +13884,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Korpus detayi",
+        "summary": "Corpus detail",
         "operationId": "get_corpus_api_v1_rag_corpora__corpus_id__get",
         "parameters": [
           {
@@ -13941,7 +13941,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Korpusu sil (ad dogrulamasi gerekir)",
+        "summary": "Delete a corpus (requires name confirmation)",
         "description": "Permanently delete the corpus and EVERYTHING tied to it.\n\nThis endpoint was the platform's most destructive delete and the least\nprotected: archiving a project, archiving a dataset, archiving a model version\nand deleting a checkpoint require typing the name exactly, while here there was\nno confirmation at all. In the end-to-end test a corpus was deleted with the\nwrong `confirm_name` and 200 came back - because the field was never read.\n\nOn top of that, the others ARCHIVE (can be undone), this one DELETES: chunks,\nindexes, embeddings and evaluations go with the cascade. An operation that\ncannot be undone needs MORE confirmation, not less.",
         "operationId": "delete_corpus_api_v1_rag_corpora__corpus_id__delete",
         "parameters": [
@@ -14011,7 +14011,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Parcalari onizle",
+        "summary": "Preview chunks",
         "operationId": "list_chunks_api_v1_rag_corpora__corpus_id__chunks_get",
         "parameters": [
           {
@@ -14063,10 +14063,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Yalnizca bu siralardaki parcalar. Degerlendirme kirilimi getirilen ve ilgili parcalarin METNINI gostermek icin kullanir.",
+              "description": "Only the chunks at these positions. The evaluation breakdown uses it to show the TEXT of the retrieved and relevant chunks.",
               "title": "Ordinals"
             },
-            "description": "Yalnizca bu siralardaki parcalar. Degerlendirme kirilimi getirilen ve ilgili parcalarin METNINI gostermek icin kullanir."
+            "description": "Only the chunks at these positions. The evaluation breakdown uses it to show the TEXT of the retrieved and relevant chunks."
           },
           {
             "name": "authorization",
@@ -14118,7 +14118,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Indeks olustur ve kuyruga al",
+        "summary": "Create an index and queue it",
         "operationId": "create_index_api_v1_rag_corpora__corpus_id__indexes_post",
         "parameters": [
           {
@@ -14185,7 +14185,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Indeksleri listele",
+        "summary": "List indexes",
         "operationId": "list_indexes_api_v1_rag_corpora__corpus_id__indexes_get",
         "parameters": [
           {
@@ -14248,7 +14248,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Indekslemeyi iptal et",
+        "summary": "Cancel indexing",
         "operationId": "cancel_index_api_v1_rag_indexes__index_id__cancel_post",
         "parameters": [
           {
@@ -14307,7 +14307,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Sorgu kumesi olustur",
+        "summary": "Create a query set",
         "operationId": "create_query_set_api_v1_rag_corpora__corpus_id__query_sets_post",
         "parameters": [
           {
@@ -14374,7 +14374,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Sorgu kumelerini listele",
+        "summary": "List query sets",
         "operationId": "list_query_sets_api_v1_rag_corpora__corpus_id__query_sets_get",
         "parameters": [
           {
@@ -14437,7 +14437,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Belgelerle sohbet: indekste canli arama",
+        "summary": "Chat with documents: live search in the index",
         "description": "The query is embedded in the embedding session serving the model that built the\nindex; candidates are reranked if requested. For development (ADR-0016).",
         "operationId": "search_index_api_v1_rag_indexes__index_id__search_post",
         "parameters": [
@@ -14507,7 +14507,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Cevap getirilen parcalara dayaniyor mu (kelime destegi, kaynakta olmayan sayilar)",
+        "summary": "Is the answer grounded in the chunks (word support, numbers not in the source)",
         "description": "Stateless: chat with documents checks every RAG answer with this.\n\nThe end-to-end evaluation uses the same function (rag_runner); the indicator\nseen in chat is the same as the measured indicator.",
         "operationId": "check_grounding_api_v1_rag_grounding_post",
         "parameters": [
@@ -14567,7 +14567,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Sorgu kumesini bir veri setinin kolonlarindan olustur",
+        "summary": "Create a query set from the columns of a dataset",
         "description": "The relevant chunks of each question are the chunks of its source text in the corpus.\n\nPreparing relevance labels by hand is the most laborious step of RAG; QA\ndatasets often also carry the text the question was generated from (legal:\n`context`).",
         "operationId": "create_query_set_from_dataset_api_v1_rag_corpora__corpus_id__query_sets_from_dataset_post",
         "parameters": [
@@ -14637,7 +14637,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Degerlendirme baslat",
+        "summary": "Start an evaluation",
         "operationId": "create_evaluation_api_v1_rag_evaluations_post",
         "parameters": [
           {
@@ -14694,7 +14694,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Degerlendirmeleri listele",
+        "summary": "List evaluations",
         "operationId": "list_evaluations_api_v1_rag_evaluations_get",
         "parameters": [
           {
@@ -14769,7 +14769,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "RAG degerlendirmesini iptal et",
+        "summary": "Cancel a RAG evaluation",
         "operationId": "cancel_evaluation_api_v1_rag_evaluations__evaluation_id__cancel_post",
         "parameters": [
           {
@@ -14828,7 +14828,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Degerlendirme detayi",
+        "summary": "Evaluation detail",
         "operationId": "get_evaluation_api_v1_rag_evaluations__evaluation_id__get",
         "parameters": [
           {
@@ -14887,7 +14887,7 @@
         "tags": [
           "rag"
         ],
-        "summary": "Iki degerlendirmeyi karsilastir",
+        "summary": "Compare two evaluations",
         "description": "Put the base model and the fine-tuned model side by side.\n\nThis is the whole point of this endpoint: the platform trains a retriever,\nand this is the only place that says whether it is really better.",
         "operationId": "compare_api_v1_rag_evaluations_compare_post",
         "parameters": [
@@ -14949,7 +14949,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Oturum secenekleri",
+        "summary": "Session options",
         "operationId": "options_api_v1_inference_options_get",
         "parameters": [
           {
@@ -14998,7 +14998,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Oturum kapasitesi",
+        "summary": "Session capacity",
         "description": "Memory held by open sessions (estimate) and the host's measured free memory.",
         "operationId": "capacity_api_v1_inference_capacity_get",
         "parameters": [
@@ -15048,7 +15048,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Cikarim oturumu baslat (kuyruga alir)",
+        "summary": "Start an inference session (queued)",
         "operationId": "create_session_api_v1_inference_sessions_post",
         "parameters": [
           {
@@ -15105,7 +15105,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Oturumlar",
+        "summary": "Sessions",
         "operationId": "list_sessions_api_v1_inference_sessions_get",
         "parameters": [
           {
@@ -15211,7 +15211,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Ayni ayarlarla yeni oturum hazirla",
+        "summary": "Prepare a new session with the same settings",
         "description": "A NEW session with the source, engine settings and lifetime of a stopped or\nfailed session; no need to fill in the form from scratch. The old record (chat\nreport, measurements) stays as it is.",
         "operationId": "relaunch_session_api_v1_inference_sessions__session_id__relaunch_post",
         "parameters": [
@@ -15271,7 +15271,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Oturum",
+        "summary": "Session",
         "operationId": "get_session_api_v1_inference_sessions__session_id__get",
         "parameters": [
           {
@@ -15328,7 +15328,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Bitmis oturumu sil",
+        "summary": "Delete a finished session",
         "description": "Only a finished (stopped/failed) session is deleted. Measurements (evaluation,\ncapacity) carry the session's id in their own records; they are not deleted.",
         "operationId": "delete_session_api_v1_inference_sessions__session_id__delete",
         "parameters": [
@@ -15398,7 +15398,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Motor ciktisi",
+        "summary": "Engine output",
         "operationId": "session_logs_api_v1_inference_sessions__session_id__logs_get",
         "parameters": [
           {
@@ -15457,7 +15457,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Oturumu durdur",
+        "summary": "Stop a session",
         "operationId": "stop_session_api_v1_inference_sessions__session_id__stop_post",
         "parameters": [
           {
@@ -15516,7 +15516,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "OpenAI uyumlu sohbet",
+        "summary": "OpenAI-compatible chat",
         "operationId": "chat_completions_api_v1_inference_sessions__session_id__v1_chat_completions_post",
         "parameters": [
           {
@@ -15573,7 +15573,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "OpenAI uyumlu metin tamamlama",
+        "summary": "OpenAI-compatible text completion",
         "operationId": "completions_api_v1_inference_sessions__session_id__v1_completions_post",
         "parameters": [
           {
@@ -15630,7 +15630,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "OpenAI uyumlu gomme",
+        "summary": "OpenAI-compatible embeddings",
         "operationId": "embeddings_api_v1_inference_sessions__session_id__v1_embeddings_post",
         "parameters": [
           {
@@ -15687,7 +15687,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Yeniden siralama (vLLM bicimi)",
+        "summary": "Rerank (vLLM format)",
         "operationId": "rerank_api_v1_inference_sessions__session_id__v1_rerank_post",
         "parameters": [
           {
@@ -15744,7 +15744,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "OpenAI uyumlu model listesi",
+        "summary": "OpenAI-compatible model list",
         "operationId": "models_api_v1_inference_sessions__session_id__v1_models_get",
         "parameters": [
           {
@@ -15805,7 +15805,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Kapasite olcumu baslat",
+        "summary": "Start a capacity benchmark",
         "operationId": "create_benchmark_api_v1_inference_sessions__session_id__benchmarks_post",
         "parameters": [
           {
@@ -15874,7 +15874,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Kapasite olcumleri",
+        "summary": "Capacity benchmarks",
         "operationId": "list_benchmarks_api_v1_inference_benchmarks_get",
         "parameters": [
           {
@@ -15966,7 +15966,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Kapasite olcumu",
+        "summary": "Capacity benchmark",
         "operationId": "get_benchmark_api_v1_inference_benchmarks__benchmark_id__get",
         "parameters": [
           {
@@ -16025,7 +16025,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Talimat izleme sinamasi baslat",
+        "summary": "Start an instruction-following probe",
         "description": "Send the fixed probe set (language, format, length) to the session; temperature 0.",
         "operationId": "create_instruction_probe_api_v1_inference_sessions__session_id__instruction_probes_post",
         "parameters": [
@@ -16085,7 +16085,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Talimat sinamalari",
+        "summary": "Instruction probes",
         "operationId": "list_instruction_probes_api_v1_inference_instruction_probes_get",
         "parameters": [
           {
@@ -16177,7 +16177,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Talimat sinamasi",
+        "summary": "Instruction probe",
         "operationId": "get_instruction_probe_api_v1_inference_instruction_probes__run_id__get",
         "parameters": [
           {
@@ -16236,7 +16236,7 @@
         "tags": [
           "inference"
         ],
-        "summary": "Oturum raporu (zip)",
+        "summary": "Session report (zip)",
         "operationId": "session_report_api_v1_inference_sessions__session_id__report_get",
         "parameters": [
           {
@@ -16293,7 +16293,7 @@
         "tags": [
           "views"
         ],
-        "summary": "Kayitli gorunumler",
+        "summary": "Saved views",
         "operationId": "list_views_api_v1_saved_views_get",
         "parameters": [
           {
@@ -16355,7 +16355,7 @@
         "tags": [
           "views"
         ],
-        "summary": "Gorunum kaydet",
+        "summary": "Save a view",
         "description": "A record with the same name is UPDATED: when the user presses \"Save\" a second\ntime, they expect the current filter, not a second copy.",
         "operationId": "create_view_api_v1_saved_views_post",
         "parameters": [
@@ -16415,7 +16415,7 @@
         "tags": [
           "views"
         ],
-        "summary": "Gorunumu sil",
+        "summary": "Delete a view",
         "operationId": "delete_view_api_v1_saved_views__view_id__delete",
         "parameters": [
           {
@@ -16467,7 +16467,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Token kapsamlari",
+        "summary": "Token scopes",
         "operationId": "list_scopes_api_v1_api_tokens_scopes_get",
         "parameters": [
           {
@@ -16518,7 +16518,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "API token'larim",
+        "summary": "My API tokens",
         "description": "The tokens THEMSELVES are not returned; only the prefix, scope and dates.",
         "operationId": "list_tokens_api_v1_api_tokens_get",
         "parameters": [
@@ -16581,7 +16581,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "API token'i olustur",
+        "summary": "Create an API token",
         "description": "The token appears once IN THIS RESPONSE and never appears anywhere again.\n\nOnly its digest is in the database; a lost token cannot be recovered, it is\nrevoked and a new one is created.",
         "operationId": "create_token_api_v1_api_tokens_post",
         "parameters": [
@@ -16643,7 +16643,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "API token'ini iptal et",
+        "summary": "Revoke an API token",
         "operationId": "revoke_token_api_v1_api_tokens__token_id__revoke_post",
         "parameters": [
           {
@@ -16714,7 +16714,7 @@
         "tags": [
           "approvals"
         ],
-        "summary": "Onay istegi olustur",
+        "summary": "Create an approval request",
         "operationId": "create_request_api_v1_approval_requests_post",
         "parameters": [
           {
@@ -16773,7 +16773,7 @@
         "tags": [
           "approvals"
         ],
-        "summary": "Onay istekleri",
+        "summary": "Approval requests",
         "operationId": "list_requests_api_v1_approval_requests_get",
         "parameters": [
           {
@@ -16871,7 +16871,7 @@
         "tags": [
           "approvals"
         ],
-        "summary": "Onayla ve yurut",
+        "summary": "Approve and execute",
         "operationId": "approve_request_api_v1_approval_requests__request_id__approve_post",
         "parameters": [
           {
@@ -16942,7 +16942,7 @@
         "tags": [
           "approvals"
         ],
-        "summary": "Reddet",
+        "summary": "Reject",
         "operationId": "reject_request_api_v1_approval_requests__request_id__reject_post",
         "parameters": [
           {
@@ -17013,7 +17013,7 @@
         "tags": [
           "approvals"
         ],
-        "summary": "Istegi iptal et",
+        "summary": "Cancel the request",
         "operationId": "cancel_request_api_v1_approval_requests__request_id__cancel_post",
         "parameters": [
           {
@@ -17074,7 +17074,7 @@
         "tags": [
           "webhooks"
         ],
-        "summary": "Abone olunabilecek olaylar",
+        "summary": "Events you can subscribe to",
         "operationId": "list_events_api_v1_webhooks_events_get",
         "parameters": [
           {
@@ -17125,7 +17125,7 @@
         "tags": [
           "webhooks"
         ],
-        "summary": "Webhook'lar",
+        "summary": "Webhooks",
         "operationId": "list_webhooks_api_v1_webhooks_get",
         "parameters": [
           {
@@ -17194,7 +17194,7 @@
         "tags": [
           "webhooks"
         ],
-        "summary": "Webhook olustur",
+        "summary": "Create a webhook",
         "operationId": "create_webhook_api_v1_webhooks_post",
         "parameters": [
           {
@@ -17255,7 +17255,7 @@
         "tags": [
           "webhooks"
         ],
-        "summary": "Webhook guncelle",
+        "summary": "Update a webhook",
         "operationId": "update_webhook_api_v1_webhooks__webhook_id__patch",
         "parameters": [
           {
@@ -17326,7 +17326,7 @@
         "tags": [
           "webhooks"
         ],
-        "summary": "Webhook sil",
+        "summary": "Delete a webhook",
         "operationId": "delete_webhook_api_v1_webhooks__webhook_id__delete_post",
         "parameters": [
           {
@@ -17397,7 +17397,7 @@
         "tags": [
           "webhooks"
         ],
-        "summary": "Deneme bildirimi gonder",
+        "summary": "Send a test notification",
         "description": "For trying out signature verification while setting up the receiver. Produces no\nreal event.",
         "operationId": "test_webhook_api_v1_webhooks__webhook_id__test_post",
         "parameters": [
@@ -17459,7 +17459,7 @@
         "tags": [
           "webhooks"
         ],
-        "summary": "Gonderim gecmisi",
+        "summary": "Delivery history",
         "operationId": "list_deliveries_api_v1_webhooks__webhook_id__deliveries_get",
         "parameters": [
           {
@@ -17535,7 +17535,7 @@
         "tags": [
           "webhooks"
         ],
-        "summary": "Gonderimi yeniden dene",
+        "summary": "Retry a delivery",
         "operationId": "redeliver_api_v1_webhooks__webhook_id__deliveries__delivery_id__redeliver_post",
         "parameters": [
           {
@@ -19350,7 +19350,7 @@
               }
             ],
             "title": "Hint",
-            "description": "Maskeli son karakterler, ornegin '••••••••mnop'. Tam deger degildir."
+            "description": "Masked last characters, e.g. '••••••••mnop'. Not the full value."
           },
           "description": {
             "anyOf": [
@@ -19503,7 +19503,7 @@
             "type": "string",
             "maxLength": 120,
             "title": "Name",
-            "default": "Ozel donanim"
+            "default": "Custom hardware"
           },
           "backend": {
             "type": "string",
@@ -20879,7 +20879,7 @@
               }
             ],
             "title": "Rerank Top N",
-            "description": "Yeniden siralamaya girecek aday sayisi. Reranker'in KATKISI boylece ayri olculur."
+            "description": "Number of candidates that go into reranking. This way the reranker's CONTRIBUTION is measured separately."
           },
           "reranker_model_version_id": {
             "anyOf": [
@@ -20904,7 +20904,7 @@
               }
             ],
             "title": "Reranker Model Ref",
-            "description": "Hugging Face depo kimligi ('kurulus/model'). Dosya yolu veya URL kabul edilmez."
+            "description": "Hugging Face repository ID ('org/model'). A file path or URL is not accepted."
           },
           "retrieval_mode": {
             "type": "string",
@@ -21381,7 +21381,7 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Config",
-            "description": "Desteklenmiyor: bos olmali. Olcum ayarlari setin metric_config alanindadir; dolu gonderilirse 422 run_config_not_supported doner."
+            "description": "Not supported: must be empty. Measurement settings live in the set's metric_config field; a non-empty value returns 422 run_config_not_supported."
           }
         },
         "type": "object",
@@ -21860,7 +21860,7 @@
           "target"
         ],
         "title": "ExportCreate",
-        "description": "Kaynak: egitilmis bir model versiyonu YA DA katalogdaki bir taban model.\n\nTaban modelden (egitimsiz) yalnizca GGUF uretilir; is hangi projede\nkaydedilecekse `project_id` verilir (imatrix ve degerlendirme veri setleri\no projeden okunur)."
+        "description": "Source: a trained model version OR a base model from the catalog.\n\nOnly GGUF is produced from a base model (without training); `project_id`\nnames the project the job is recorded in (the imatrix and evaluation\ndatasets are read from that project)."
       },
       "ExportDeletion": {
         "properties": {
@@ -22652,18 +22652,18 @@
           "code": {
             "type": "string",
             "title": "Code",
-            "description": "Ozet cumlesinin kararli kodu (arayuz: jobFailure.<kod>)."
+            "description": "Stable code of the summary sentence (UI: jobFailure.<code>)."
           },
           "message": {
             "type": "string",
             "title": "Message",
-            "description": "Ozetin ASCII Turkce hali; ceviri yoksa gosterilir."
+            "description": "Server text of the summary; shown when there is no translation."
           },
           "detail": {
             "additionalProperties": true,
             "type": "object",
             "title": "Detail",
-            "description": "Cumlenin sayilari ve `variant`."
+            "description": "The sentence's numbers and `variant`."
           },
           "output": {
             "anyOf": [
@@ -22675,7 +22675,7 @@
               }
             ],
             "title": "Output",
-            "description": "Ham cikti (yigin izi, betigin hatasi, konteyner ciktisi). Cevrilmez."
+            "description": "Raw output (stack trace, script error, container output). Not translated."
           }
         },
         "type": "object",
@@ -23652,7 +23652,7 @@
               }
             ],
             "title": "Model Ref",
-            "description": "Hugging Face depo kimligi ('kurulus/model'). Dosya yolu veya URL kabul edilmez. base_model_id veya model_version_id verilmisse oradan turetilir."
+            "description": "Hugging Face repository ID ('org/model'). A file path or URL is not accepted. Derived from base_model_id or model_version_id when given."
           },
           "normalized": {
             "type": "boolean",
@@ -25864,13 +25864,13 @@
             "type": "number",
             "exclusiveMinimum": 0.0,
             "title": "Tokens Per Month",
-            "description": "Aylik planlanan egitim hacmi"
+            "description": "Planned monthly training volume"
           },
           "hardware_price": {
             "type": "number",
             "minimum": 0.0,
             "title": "Hardware Price",
-            "description": "Donanimin pesin bedeli"
+            "description": "Upfront price of the hardware"
           },
           "amortization_months": {
             "type": "integer",
@@ -25894,7 +25894,7 @@
               }
             ],
             "title": "Power Watts",
-            "description": "Bos birakilirsa donanim profilinden alinir"
+            "description": "Taken from the hardware profile when left empty"
           },
           "hardware_profile": {
             "anyOf": [
@@ -26214,7 +26214,7 @@
             "maxLength": 20,
             "minLength": 6,
             "title": "Code",
-            "description": "6 haneli kod ya da kurtarma kodu"
+            "description": "6-digit code or recovery code"
           }
         },
         "type": "object",
@@ -26236,7 +26236,7 @@
             "maxLength": 20,
             "minLength": 6,
             "title": "Code",
-            "description": "6 haneli kod ya da kurtarma kodu"
+            "description": "6-digit code or recovery code"
           }
         },
         "type": "object",
@@ -26416,7 +26416,7 @@
             "maxLength": 20,
             "minLength": 6,
             "title": "Code",
-            "description": "6 haneli kod ya da kurtarma kodu"
+            "description": "6-digit code or recovery code"
           }
         },
         "type": "object",
@@ -29852,7 +29852,7 @@
             "maximum": 1048576.0,
             "minimum": 256.0,
             "title": "Max Model Len",
-            "description": "Istem + yanitin en uzun boyu (token).",
+            "description": "Maximum length of prompt + response (tokens).",
             "default": 4096
           },
           "gpu_memory_utilization": {
@@ -29860,7 +29860,7 @@
             "maximum": 0.95,
             "minimum": 0.05,
             "title": "Gpu Memory Utilization",
-            "description": "vLLM'in ayirdigi bellek payi. Birlesik bellekte (DGX Spark) toplam 0,5'i gecemez; oturum acik oldukca sonraki islerin tavani bu kadar duser.",
+            "description": "Memory fraction vLLM reserves. On unified memory (DGX Spark) the total cannot exceed 0.5; while the session is open, the ceiling of later jobs drops by this much.",
             "default": 0.4
           },
           "max_num_seqs": {
@@ -29868,7 +29868,7 @@
             "maximum": 256.0,
             "minimum": 1.0,
             "title": "Max Num Seqs",
-            "description": "Es zamanli dizi sayisi.",
+            "description": "Number of concurrent sequences.",
             "default": 8
           },
           "max_num_batched_tokens": {
@@ -29926,13 +29926,13 @@
           "language_model_only": {
             "type": "boolean",
             "title": "Language Model Only",
-            "description": "Cok kipli modelde goruntu kodlayicisini yuklemez (KV icin yer acar).",
+            "description": "Does not load the image encoder of a multimodal model (frees room for KV).",
             "default": false
           },
           "trust_remote_code": {
             "type": "boolean",
             "title": "Trust Remote Code",
-            "description": "Model deposundaki Python kodunu calistirir. Yalnizca guvenilen modellerde.",
+            "description": "Runs the Python code in the model repository. Only for trusted models.",
             "default": false
           },
           "attention_backend": {
@@ -29980,7 +29980,7 @@
               }
             ],
             "title": "Speculative Mtp Tokens",
-            "description": "MTP ile tahmin edilen ek token sayisi."
+            "description": "Number of extra tokens predicted with MTP."
           },
           "load_format": {
             "type": "string",
@@ -30547,7 +30547,7 @@
             "maxLength": 200,
             "minLength": 1,
             "title": "Path",
-            "description": "Acilacak akisin yolu: `/v1/runs/{run_id}/stream` ya da `/v1/system/stream`."
+            "description": "Path of the stream to open: `/v1/runs/{run_id}/stream` or `/v1/system/stream`."
           }
         },
         "additionalProperties": false,

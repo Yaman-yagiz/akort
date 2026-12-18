@@ -14,24 +14,24 @@ const project = (id: string, name: string) => ({
   created_at: '2026-10-25T10:00:00Z',
 })
 
-describe('Proje secici', () => {
+describe('Project switcher', () => {
   afterEach(() => useUiStore.setState({ activeProjectId: null }))
 
-  it('erisilemeyen secili proje listedeki ilk projeye doner', async () => {
+  it('an inaccessible selected project falls back to the first project in the list', async () => {
     useUiStore.setState({ activeProjectId: 'eski' })
     stubApi({ '/v1/projects': page([project('p1', 'Birinci'), project('p2', 'Ikinci')]) })
     renderWithProviders(<ProjectSwitcher />)
     await waitFor(() => expect(useUiStore.getState().activeProjectId).toBe('p1'))
   })
 
-  it('hic projesi kalmayan kullanicida eski secim temizlenir (403 yagmuru olmaz)', async () => {
+  it('the old selection is cleared for a user with no projects left (no storm of 403s)', async () => {
     useUiStore.setState({ activeProjectId: 'eski' })
     stubApi({ '/v1/projects': page([]) })
     renderWithProviders(<ProjectSwitcher />)
     await waitFor(() => expect(useUiStore.getState().activeProjectId).toBeNull())
   })
 
-  it('erisilebilen secim korunur', async () => {
+  it('an accessible selection is kept', async () => {
     useUiStore.setState({ activeProjectId: 'p2' })
     const { calls } = stubApi({
       '/v1/projects': page([project('p1', 'Birinci'), project('p2', 'Ikinci')]),

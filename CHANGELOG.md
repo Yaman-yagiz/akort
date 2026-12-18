@@ -32,6 +32,22 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   Tailwind CSS and Vitest.
 - FastAPI stays on 0.136 and SQLAlchemy on 2.0 for now: FastAPI 0.137 includes routers
   lazily and SQLAlchemy 2.1 changes its typing, so both get their own migration.
+- The code base is in English: comments, docstrings, server and log messages, test names,
+  the ADRs and the docs. New English versions of the benchmark guide and the DGX Spark and
+  NVIDIA Linux hardware guides sit next to their Turkish originals. The Turkish interface,
+  the Turkish guide and the `*.tr.md` documents are unchanged.
+- API-visible text changes that came with it: server `message` fields are English (the
+  interface still builds its own text from each `code`); template names, descriptions and
+  tags are English (tags: `audio`, `classification`, `tabular`, `primary`,
+  `domain-adaptation`, `alignment`, `vision`); export job `stage` values are `preparing`,
+  `running`, `completed`, `cancelled`; a project name with no usable characters gets the
+  slug `project`; training logs print `stage:`, `ERROR` and `WARNING` instead of the
+  Turkish words. Records written before the upgrade keep their Turkish text, and job
+  failure summaries still recognise it.
+- `OIDC_PROVIDER_NAME` is empty by default; the login button then shows a localized
+  default ("Corporate SSO" / "Kurumsal SSO").
+- New installs seed the demo project as "Cybersecurity Demo"; an existing demo project
+  keeps its name and is not duplicated.
 
 ## [1.0.0] - 2026-12-17
 

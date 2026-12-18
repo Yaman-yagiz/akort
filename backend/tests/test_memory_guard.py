@@ -99,7 +99,7 @@ def test_a_failing_cap_never_stops_training(guard: Any) -> None:
     cuda = FakeCuda()
 
     def broken(*_: Any) -> None:
-        raise RuntimeError("surucu reddetti")
+        raise RuntimeError("the driver refused")
 
     cuda.set_per_process_memory_fraction = broken  # type: ignore[method-assign]
     env = {"MTP_CUDA_MEMORY_FRACTION": "0.5"}
@@ -192,7 +192,7 @@ def test_vllm_on_unified_memory_is_computed_from_free_memory(guard: Any) -> None
 
 def test_vllm_refuses_to_start_without_room(guard: Any) -> None:
     env = {"MTP_UNIFIED_MEMORY": "1", "MTP_HOST_MEMORY_RESERVE_MB": "12288"}
-    with pytest.raises(RuntimeError, match="yeterli bos bellek"):
+    with pytest.raises(RuntimeError, match="Not enough free memory"):
         guard.vllm_gpu_memory_utilization(
             env, meminfo={"MemTotal": 122_570, "MemAvailable": 13_000}
         )
@@ -214,7 +214,7 @@ def test_vllm_on_a_discrete_gpu_fits_the_free_memory(guard: Any) -> None:
 
 
 def test_vllm_on_a_full_discrete_gpu_refuses_with_a_reason(guard: Any) -> None:
-    with pytest.raises(RuntimeError, match=r"yeterli bos bellek yok \(GPU\)"):
+    with pytest.raises(RuntimeError, match=r"Not enough free memory for the vLLM check \(GPU\)"):
         guard.vllm_gpu_memory_utilization({}, meminfo={}, gpu_memory={"total": 7_884, "free": 900})
 
 
@@ -243,7 +243,7 @@ def test_the_host_ram_limit_is_written_to_the_job_log(
 ) -> None:
     """For a job ended by OOMKilled the user sees in the log which limit was exceeded."""
     assert guard.report_host_memory_limit({"MTP_HOST_MEMORY_LIMIT_MB": "7464"}) == 7464
-    assert "Host RAM siniri: 7464 MB" in capsys.readouterr().out
+    assert "Host RAM limit: 7464 MB" in capsys.readouterr().out
     for missing in ({}, {"MTP_HOST_MEMORY_LIMIT_MB": "0"}, {"MTP_HOST_MEMORY_LIMIT_MB": "x"}):
         assert guard.report_host_memory_limit(missing) is None
     assert capsys.readouterr().out == ""

@@ -81,16 +81,16 @@ function serverWith(initial: ProjectRow[]) {
   })
 }
 
-describe('Projeler: arsivleme', () => {
+describe('Projects: archiving', () => {
   afterEach(() => {
     useUiStore.setState({ activeProjectId: null })
     vi.unstubAllGlobals()
   })
 
-  describe('yonetici', () => {
+  describe('admin', () => {
     beforeEach(() => signInAsAdmin())
 
-    it('ad yazarak arsivler; proje listeden duser, etkin proje birakilir', async () => {
+    it('archives by typing the name; the project drops out of the list, the active project is released', async () => {
       useUiStore.setState({ activeProjectId: 'p-qa' })
       const { calls } = serverWith([project('p-demo', 'Demo'), project('p-qa', 'QA ui 2ea686')])
       renderWithProviders(<ProjectsPage />)
@@ -117,7 +117,7 @@ describe('Projeler: arsivleme', () => {
       expect(useUiStore.getState().activeProjectId).toBeNull()
     })
 
-    it('"Arsivlenenleri goster" arsivleneni isaretli gosterir; geri alinir', async () => {
+    it('"Show archived" shows the archived one with a marker; it can be restored', async () => {
       const { calls } = serverWith([
         project('p-demo', 'Demo'),
         project('p-old', 'Eski', { archived_at: '2026-09-01T09:00:00Z' }),
@@ -150,7 +150,7 @@ describe('Projeler: arsivleme', () => {
     })
   })
 
-  it('proje sahibi kendi projesini arsivler ve geri alir; baskasininkini degil', async () => {
+  it("a project owner archives and restores their own project; not someone else's", async () => {
     signInAsResearcher()
     // Permissions come from the server (`/auth/me`): `project:archive` on projects the user owns.
     const owner = ['project:read', 'project:archive', 'project:members']
@@ -185,13 +185,13 @@ describe('Projeler: arsivleme', () => {
     ).toBeNull()
   })
 
-  describe('olusturma ve secim', () => {
+  describe('creation and selection', () => {
     beforeEach(() => {
       signInAsAdmin()
       useToastStore.setState({ toasts: [] })
     })
 
-    it('yonetici proje olusturur: istek govdesi, bildirim, yeni proje etkin olur ve listede gorunur', async () => {
+    it('an admin creates a project: request body, notification, the new project becomes active and shows in the list', async () => {
       const rows = [project('p-demo', 'Demo')]
       const { calls } = stubApi({
         '/v1/projects': () => page(rows),
@@ -247,7 +247,7 @@ describe('Projeler: arsivleme', () => {
       ).toHaveAttribute('aria-pressed', 'true')
     })
 
-    it('olusturma reddi pencerede gorunur; kapatip yeniden acinca eski hata kalmaz', async () => {
+    it('a creation rejection shows in the dialog; after closing and reopening the old error is gone', async () => {
       stubApi({
         '/v1/projects': page([project('p-demo', 'Demo')]),
         'POST /v1/projects': apiError(409, 'project_exists_for_test', 'Bu adla proje var.'),
@@ -267,7 +267,7 @@ describe('Projeler: arsivleme', () => {
       expect(within(await screen.findByRole('dialog')).queryByText('Bu adla proje var.')).toBeNull()
     })
 
-    it('bos listede olusturma dugmesi pencereyi acar', async () => {
+    it('on an empty list the create button opens the dialog', async () => {
       stubApi({ '/v1/projects': page([]) })
       renderWithProviders(<ProjectsPage />)
       expect(await screen.findByText(t('projects.emptyTitle'))).toBeInTheDocument()
@@ -278,7 +278,7 @@ describe('Projeler: arsivleme', () => {
       expect(await screen.findByRole('dialog', { name: t('projects.create') })).toBeInTheDocument()
     })
 
-    it('Etkin yap secilen projeyi etkin proje yapar', async () => {
+    it('Make active makes the chosen project the active project', async () => {
       useUiStore.setState({ activeProjectId: 'p-demo' })
       stubApi({ '/v1/projects': page([project('p-demo', 'Demo'), project('p-qa', 'QA')]) })
       renderWithProviders(<ProjectsPage />)
@@ -296,7 +296,7 @@ describe('Projeler: arsivleme', () => {
       ).toHaveAttribute('aria-pressed', 'false')
     })
 
-    it('yonetisim dugmesi projenin yonetisim penceresini acar ve kapatir', async () => {
+    it("the governance button opens and closes the project's governance dialog", async () => {
       stubApi({
         '/v1/projects': page([project('p-demo', 'Demo', { require_two_person: true })]),
         '/v1/projects/p-demo/quota': {
@@ -321,7 +321,7 @@ describe('Projeler: arsivleme', () => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
 
-    it('liste yuklenemezse hata ve tekrar dene gorunur', async () => {
+    it('if the list fails to load an error and a retry appear', async () => {
       let attempts = 0
       const { calls } = stubApi({
         '/v1/projects': () =>
@@ -336,7 +336,7 @@ describe('Projeler: arsivleme', () => {
       expect(calls.filter((call) => call.path === '/v1/projects')).toHaveLength(2)
     })
 
-    it('arsivleme ve geri alma reddi bildirimle gosterilir; arsiv penceresi acik kalir', async () => {
+    it('archive and restore rejections are shown with a notification; the archive dialog stays open', async () => {
       stubApi({
         '/v1/projects': (call: RecordedCall) =>
           page(
@@ -380,7 +380,7 @@ describe('Projeler: arsivleme', () => {
     })
   })
 
-  it('yetki listesi gelmemis eski oturumda arastirmaci arsivleyemez', async () => {
+  it('in an old session without a permission list a researcher cannot archive', async () => {
     signInAsResearcher()
     serverWith([project('p-live', 'Canli', { created_by_id: 'u1' })])
     renderWithProviders(<ProjectsPage />)

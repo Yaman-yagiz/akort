@@ -31,6 +31,12 @@ DEMO_USERS = [
 
 _CREATED_SEED_USERS = "seed_created_user_ids"
 
+DEMO_PROJECT_NAME = "Cybersecurity Demo"
+# Slug of the demo project's earlier (Turkish) name. Installations seeded before the
+# translation keep that project; looking it up by this slug too keeps the seed from
+# creating a second demo project there.
+LEGACY_DEMO_PROJECT_SLUG = "siber-guvenlik-demo"
+
 
 async def seed_roles(session: AsyncSession) -> dict[str, Role]:
     """Built-in roles (app/core/permissions.py). Returns: global roles, by name.
@@ -115,17 +121,21 @@ async def seed_users(session: AsyncSession, roles: dict[str, Role]) -> User:
 
 
 async def seed_project(session: AsyncSession, org: Organization, admin: User) -> Project:
-    slug = slugify("Siber Guvenlik Demo")
+    slug = slugify(DEMO_PROJECT_NAME)
     project = (
-        await session.execute(select(Project).where(Project.org_id == org.id, Project.slug == slug))
+        await session.execute(
+            select(Project)
+            .where(Project.org_id == org.id, Project.slug.in_((slug, LEGACY_DEMO_PROJECT_SLUG)))
+            .limit(1)
+        )
     ).scalar_one_or_none()
     created = project is None
     if project is None:
         project = Project(
             org_id=org.id,
-            name="Siber Guvenlik Demo",
+            name=DEMO_PROJECT_NAME,
             slug=slug,
-            description=("Ornek proje: kucuk olcekli siniflandirma ve QLoRA SFT denemeleri."),
+            description="Sample project: small-scale classification and QLoRA SFT experiments.",
             domain=str(ProjectDomain.CYBERSECURITY),
             created_by_id=admin.id,
         )
@@ -190,8 +200,8 @@ async def _seed_project_role(session: AsyncSession, user: User, admin: User) -> 
 
 async def seed_compute(session: AsyncSession) -> None:
     for kind, name in (
-        (ComputeProviderKind.LOCAL_DOCKER, "Yerel Docker (NVIDIA runtime)"),
-        (ComputeProviderKind.MOCK, "Mock saglayici (GPU'suz demo)"),
+        (ComputeProviderKind.LOCAL_DOCKER, "Local Docker (NVIDIA runtime)"),
+        (ComputeProviderKind.MOCK, "Mock provider (demo without a GPU)"),
     ):
         provider = (
             await session.execute(
@@ -242,12 +252,12 @@ async def seed_secret_references(session: AsyncSession) -> None:
             "hf_token",
             "managed",
             "HF_TOKEN",
-            "Hugging Face indirme token'i. Ayarlar > Kimlik bilgileri "
-            "bolumunden girilir; depoda veya .env dosyasinda gomulu gelmez.",
+            "Hugging Face download token. It is entered under Settings > Credentials; "
+            "it never ships in the repo or in the .env file.",
         ),
-        ("minio_root_password", "env", "MINIO_ROOT_PASSWORD", "MinIO kok parolasi"),
-        ("postgres_password", "env", "POSTGRES_PASSWORD", "PostgreSQL parolasi"),
-        ("app_secret_key", "env", "SECRET_KEY", "JWT imza anahtari"),
+        ("minio_root_password", "env", "MINIO_ROOT_PASSWORD", "MinIO root password"),
+        ("postgres_password", "env", "POSTGRES_PASSWORD", "PostgreSQL password"),
+        ("app_secret_key", "env", "SECRET_KEY", "JWT signing key"),
     ]
     for name, provider, env_var, description in references:
         existing = (

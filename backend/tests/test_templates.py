@@ -127,7 +127,7 @@ def test_every_template_accepts_at_least_one_format() -> None:
     for spec in all_templates():
         if spec.key == "evaluation-only":
             continue
-        assert spec.accepted_formats, f"{spec.key} hicbir veri formati kabul etmiyor"
+        assert spec.accepted_formats, f"{spec.key} accepts no data format"
 
 
 def test_orpo_defaults_avoid_a_second_model_in_vram() -> None:

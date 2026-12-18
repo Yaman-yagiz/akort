@@ -48,7 +48,7 @@ def test_bitsandbytes_formats_are_cuda_only() -> None:
 def test_apple_silicon_training_options_are_unquantized() -> None:
     """There is no bitsandbytes on MPS; only full precision is left."""
     options = training_quantizations_for(ComputeBackend.MPS)
-    assert options, "MPS icin en az bir egitim secenegi olmalidir"
+    assert options, "There must be at least one training option for MPS"
     assert {spec.key for spec in options} <= {"none-bf16", "none-fp16", "none-fp32"}
 
 
@@ -77,7 +77,7 @@ def test_export_bytes_per_param_is_plausible(spec) -> None:  # type: ignore[no-u
 
 @pytest.mark.parametrize("spec", TRAINING_QUANTIZATIONS)
 def test_training_specs_declare_backends(spec) -> None:  # type: ignore[no-untyped-def]
-    assert spec.backends, f"{spec.key} hicbir arka uc bildirmemiş"
+    assert spec.backends, f"{spec.key} declares no backend"
     assert spec.description
 
 
@@ -87,9 +87,9 @@ def test_quantization_ladder_is_monotonic() -> None:
     sizes = []
     for key in ladder:
         spec = get_export_quantization(key)
-        assert spec is not None, f"{key} katalogda yok"
+        assert spec is not None, f"{key} not in the catalog"
         sizes.append(spec.bytes_per_param)
-    assert sizes == sorted(sizes), f"Siralama bozuk: {list(zip(ladder, sizes, strict=True))}"
+    assert sizes == sorted(sizes), f"Order is broken: {list(zip(ladder, sizes, strict=True))}"
 
 
 def test_gguf_target_lists_only_gguf() -> None:

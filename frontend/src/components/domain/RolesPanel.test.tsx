@@ -67,10 +67,10 @@ function signIn(manage: boolean): void {
   })
 }
 
-describe('Roller ve yetkiler paneli', () => {
+describe('Roles and permissions panel', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('hazir roller kilitli; ozel rol duzenlenir ve silinir (yalnizca roles:manage)', async () => {
+  it('built-in roles are locked; a custom role is edited and deleted (roles:manage only)', async () => {
     signIn(true)
     stubApi({ '/v1/roles': ROLES, '/v1/roles/permissions': [] })
     renderWithProviders(<RolesPanel />)
@@ -90,7 +90,7 @@ describe('Roller ve yetkiler paneli', () => {
     expect(within(panel).getByText(t('settings.projectRoleNames.owner'))).toBeInTheDocument()
   })
 
-  it('yeni proje rolu secilen yetkilerle olusturulur', async () => {
+  it('a new project role is created with the chosen permissions', async () => {
     signIn(true)
     const created = {
       ...ROLES[1]!,
@@ -134,7 +134,7 @@ describe('Roller ve yetkiler paneli', () => {
     )
   })
 
-  it('rol adina tiklaninca yetkileri kaynaga gore gruplanmis gorunur; salt okunur notu cikar', async () => {
+  it('clicking a role name shows its permissions grouped by resource; a read-only note appears', async () => {
     signIn(false)
     stubApi({
       '/v1/roles': [
@@ -172,7 +172,7 @@ describe('Roller ve yetkiler paneli', () => {
     ).toBeInTheDocument()
   })
 
-  it('ozel rol duzenlenir: ad ve kapsam kilitli, PATCH yalnizca degisebilen alanlari gonderir', async () => {
+  it('a custom role is edited: name and scope are locked, PATCH sends only the editable fields', async () => {
     signIn(true)
     const { calls } = stubApi({
       '/v1/roles': ROLES,
@@ -226,7 +226,7 @@ describe('Roller ve yetkiler paneli', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('gecersiz adla kaydedilmez; sunucu reddi pencerede gosterilir', async () => {
+  it('not saved with an invalid name; a server rejection is shown in the dialog', async () => {
     signIn(true)
     stubApi({
       '/v1/roles': ROLES,
@@ -254,7 +254,7 @@ describe('Roller ve yetkiler paneli', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('yetki listesi yalnizca sunucu katalogundaki kodlari sunar', async () => {
+  it('the permission list offers only the codes in the server catalog', async () => {
     signIn(true)
     stubApi({
       '/v1/roles': ROLES,
@@ -275,7 +275,7 @@ describe('Roller ve yetkiler paneli', () => {
     ).toBeNull()
   })
 
-  it('silme penceresinden vazgecilince rol silinmez', async () => {
+  it('cancelling the delete dialog does not delete the role', async () => {
     signIn(true)
     const { calls } = stubApi({ '/v1/roles': ROLES, '/v1/roles/permissions': [] })
     renderWithProviders(<RolesPanel />)
@@ -290,7 +290,7 @@ describe('Roller ve yetkiler paneli', () => {
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
   })
 
-  it('ozel rol silinir: rol adi yazdirilir, DELETE gider; ret ve basari bildirilir', async () => {
+  it('a custom role is deleted: the role name is typed, DELETE is sent; rejection and success are reported', async () => {
     signIn(true)
     let refuse = true
     const { calls } = stubApi({
@@ -333,7 +333,7 @@ describe('Roller ve yetkiler paneli', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('roles:manage olmadan yalnizca okunur', async () => {
+  it('read-only without roles:manage', async () => {
     signIn(false)
     stubApi({ '/v1/roles': ROLES, '/v1/roles/permissions': [] })
     renderWithProviders(<RolesPanel />)

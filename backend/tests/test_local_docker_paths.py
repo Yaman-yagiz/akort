@@ -75,11 +75,11 @@ class FakeDocker:
                 if ref not in outer._images:
                     import docker.errors
 
-                    raise docker.errors.ImageNotFound(f"yok: {ref}")
+                    raise docker.errors.ImageNotFound(f"missing: {ref}")
                 return types.SimpleNamespace(id="sha256:abc", attrs={})
 
             def pull(self, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover
-                raise AssertionError("imaj CEKILMEMELI")
+                raise AssertionError("the image must NOT BE PULLED")
 
         class _Containers:
             def create(self, image: str, **kwargs: Any) -> FakeContainer:
@@ -87,7 +87,7 @@ class FakeDocker:
                 return FakeContainer()
 
             def run(self, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover
-                raise AssertionError("containers.run imaji cekebilir; create kullanilmali")
+                raise AssertionError("containers.run may pull the image; create must be used")
 
             def list(self, *, filters: dict[str, str], **kwargs: Any) -> list[Any]:
                 service = filters["label"].split("=", 1)[1]
@@ -99,7 +99,7 @@ class FakeDocker:
                 if name not in outer._networks:
                     import docker.errors
 
-                    raise docker.errors.NotFound(f"ag yok: {name}")
+                    raise docker.errors.NotFound(f"no network: {name}")
                 return types.SimpleNamespace(
                     name=name, attrs={"Name": name, "Internal": outer._networks[name]}
                 )
@@ -201,7 +201,7 @@ def test_bind_mode_uses_the_same_path_and_never_creates_it(
 
 
 def test_a_workspace_outside_the_root_is_refused(workspace_root: Path) -> None:
-    with pytest.raises(ValueError, match="altinda degil"):
+    with pytest.raises(ValueError, match="is not under"):
         local_docker._workspace_mounts(str(workspace_root.parent / "baska"))
     with pytest.raises(ValueError):
         local_docker._workspace_mounts(str(workspace_root))
@@ -226,8 +226,8 @@ def test_the_allowlist_is_built_from_every_image_user() -> None:
     from app.workers.rag_runner import RAG_INDEX_IMAGE
 
     allowed = local_docker.allowed_images()
-    assert set(EXPORT_IMAGES.values()) <= allowed, "export imaji eksik (BUG-DEPLOY-5)"
-    assert RAG_INDEX_IMAGE in allowed, "RAG indeksleme imaji eksik (BUG-DEPLOY-5)"
+    assert set(EXPORT_IMAGES.values()) <= allowed, "export image missing (BUG-DEPLOY-5)"
+    assert RAG_INDEX_IMAGE in allowed, "RAG indexing image missing (BUG-DEPLOY-5)"
     assert {t.image_ref for t in all_templates()} <= allowed
 
 
@@ -256,11 +256,11 @@ async def test_launch_creates_without_pulling_and_wires_the_paths(
     assert env["WORKSPACE"] == "/workspace"
     assert env["MTP_UNIFIED_MEMORY"] == "0"
     assert "HF_XET_DISABLE_MEMORY_DERIVED_DOWNLOAD_BUFFERS" not in env
-    assert "MTP_CUDA_MEMORY_FRACTION" not in env, "kapaliyken tavan gecirilmez"
+    assert "MTP_CUDA_MEMORY_FRACTION" not in env, "no ceiling is passed while it is off"
     # Freed large buffers do not stay in the container (model loading).
     assert env["MALLOC_MMAP_THRESHOLD_"] == "131072"
     assert "mem_limit" not in created
-    assert created["device_requests"], "GPU isi GPU istemeli"
+    assert created["device_requests"], "a GPU job must request a GPU"
     # P7: no host IPC, dropped capabilities, no privilege escalation, process cap,
     # read-only root (writable: job directory, HF cache, /tmp, $HOME).
     assert created["ipc_mode"] == "private"
@@ -318,7 +318,7 @@ async def test_a_missing_image_is_an_error_not_a_pull(
 ) -> None:
     spec = _spec(workspace_root / "run-4")
     provider = _provider(monkeypatch, FakeDocker(images=set()))
-    with pytest.raises(RuntimeError, match="derlenir"):
+    with pytest.raises(RuntimeError, match="built, not pulled"):
         await provider.launch(spec)
 
 
@@ -395,7 +395,7 @@ async def test_the_memory_gate_refuses_when_the_pool_is_short(
     provider = _provider(monkeypatch, client)
     with pytest.raises(local_docker.MemoryHeadroomError, match="4096 MB"):
         await provider.launch(spec)
-    assert client.created == [], "bellek yokken konteyner yaratilmamali"
+    assert client.created == [], "no container may be created without memory"
 
 
 async def test_the_memory_gate_waits_until_memory_frees_up(
@@ -413,7 +413,7 @@ async def test_the_memory_gate_is_off_by_default(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(settings, "training_min_mem_available_mb", 0)
 
     def boom() -> int:  # pragma: no cover
-        raise AssertionError("kapali kapi bellegi okumamali")
+        raise AssertionError("a closed gate must not read memory")
 
     monkeypatch.setattr(local_docker, "available_memory_mb", boom)
     assert await local_docker.wait_for_memory_headroom() is None
@@ -521,8 +521,8 @@ class _FinishedContainer:
 @pytest.mark.parametrize(
     ("limit_bytes", "limit_mb", "message"),
     [
-        (7464 * 1024 * 1024, 7464, "Konteyner host RAM sinirini (7464 MB) asti"),
-        (0, None, "Host'un RAM'i yetmedi"),
+        (7464 * 1024 * 1024, 7464, "The container exceeded its host RAM limit (7464 MB)"),
+        (0, None, "The host ran out of RAM"),
     ],
 )
 async def test_an_oom_killed_container_is_reported_as_host_ram(
@@ -553,8 +553,8 @@ def test_the_malloc_threshold_can_be_turned_off(
 @pytest.mark.parametrize(
     ("status_code", "forced", "reason"),
     [
-        (137, True, "120 sn icinde cikmadi, zorla sonlandirildi"),
-        (143, False, "sinyal 15 ile sonlandi"),
+        (137, True, "no exit within 120 s, force-killed"),
+        (143, False, "terminated by signal 15"),
     ],
 )
 async def test_a_cancelled_container_killed_by_a_signal_is_cancelled(
@@ -595,7 +595,7 @@ async def test_a_crash_during_cancel_stays_a_failure(monkeypatch: pytest.MonkeyP
 
     assert outcome.exit_code == 1
     assert outcome.detail["during_cancel"] is True
-    assert "Iptal sirasinda egitim sureci hatayla coktu (cikis kodu 1)" in (
+    assert "The training process crashed during cancellation (exit code 1)" in (
         outcome.error_message or ""
     )
 
@@ -684,7 +684,7 @@ async def test_the_job_memory_sample_reads_one_snapshot(monkeypatch: pytest.Monk
 async def test_a_failed_job_memory_sample_is_no_measurement(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    container = _RunningContainer(RuntimeError("daemon yanit vermedi"))
+    container = _RunningContainer(RuntimeError("daemon did not respond"))
     client = types.SimpleNamespace(containers=types.SimpleNamespace(get=lambda _id: container))
     provider = _provider(monkeypatch, client)  # type: ignore[arg-type]
 

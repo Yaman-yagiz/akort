@@ -30,7 +30,7 @@ def test_revision_is_in_the_single_chain_after_0027() -> None:
     config = Config(str(BACKEND / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert len(script.get_heads()) == 1, "birden fazla head: zincir kopuk"
+    assert len(script.get_heads()) == 1, "more than one head: the chain is broken"
     assert REVISION in {revision.revision for revision in script.walk_revisions()}
     assert _migration().down_revision == "0027_secret_env_var_nullable"
 

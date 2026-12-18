@@ -42,16 +42,16 @@ router = APIRouter(prefix="/credentials", tags=["credentials"])
 # (SECRET_KEY, database password) are NOT here; they come only from the environment.
 MANAGED_SECRETS = {
     credential_service.HF_TOKEN_SECRET: (
-        "Hugging Face indirme token'i. Yalnizca kapali (gated) ya da ozel depodan model "
-        "indiren ise verilir; okuma yetkisi yeterli ve onerilir."
+        "Hugging Face download token. Given only to jobs that download a model from a gated "
+        "or private repository; read access is enough and recommended."
     ),
     credential_service.HF_PUBLISH_TOKEN_SECRET: (
-        "Hugging Face yayin token'i (yazma). Yalnizca Hub'a yayin isine verilir; egitim ve "
-        "degerlendirme konteynerleri onu gormez."
+        "Hugging Face publish token (write). Given only to the Hub publish job; training and "
+        "evaluation containers never see it."
     ),
     credential_service.KAGGLE_TOKEN_SECRET: (
-        "Kaggle API token'i. Herkese acik veri setleri token'siz iner; ozel veri "
-        "setleri icin gerekir. Yarismalar (c/...) iceri aktarilamaz."
+        "Kaggle API token. Public datasets download without a token; private datasets "
+        "need one. Competitions (c/...) cannot be imported."
     ),
 }
 
@@ -62,7 +62,7 @@ HF_SECRETS = {credential_service.HF_TOKEN_SECRET, credential_service.HF_PUBLISH_
 def _check_name(name: str) -> str:
     if name not in MANAGED_SECRETS:
         raise NotFoundError(
-            f"Yonetilebilir bir kimlik bilgisi degil: {name}",
+            f"Not a manageable credential: {name}",
             code="unknown_credential",
             detail={"available": sorted(MANAGED_SECRETS)},
         )
@@ -72,7 +72,7 @@ def _check_name(name: str) -> str:
 @router.get(
     "",
     response_model=list[CredentialStatusOut],
-    summary="Kimlik bilgisi durumlari",
+    summary="Credential status",
     dependencies=[Allow("authenticated")],
 )
 async def list_credentials(session: DbSession, _user: CurrentUser) -> list[CredentialStatusOut]:
@@ -97,7 +97,7 @@ async def list_credentials(session: DbSession, _user: CurrentUser) -> list[Crede
 @router.put(
     "/{name}",
     response_model=CredentialStatusOut,
-    summary="Kimlik bilgisini kaydet",
+    summary="Save a credential",
     dependencies=[Allow("credentials:manage")],
 )
 async def set_credential(
@@ -132,7 +132,7 @@ async def set_credential(
 @router.delete(
     "/{name}",
     response_model=CredentialStatusOut,
-    summary="Kimlik bilgisini sil",
+    summary="Delete a credential",
     dependencies=[Allow("credentials:manage")],
 )
 async def clear_credential(
@@ -157,7 +157,7 @@ async def clear_credential(
 @router.post(
     "/{name}/test",
     response_model=CredentialTestOut,
-    summary="Kayitli token'i servise karsi sina",
+    summary="Test the saved token against the service",
     dependencies=[Allow("credentials:manage")],
 )
 async def test_credential(
@@ -173,7 +173,7 @@ async def test_credential(
     result = await credential_checks.check_credential(session, name)
     if result is None:
         raise ConflictError(
-            "Bu kimlik bilgisi tanimli degil; sinanacak bir token yok.",
+            "This credential is not set; there is no token to test.",
             code="credential_not_configured",
             detail={"name": name},
         )

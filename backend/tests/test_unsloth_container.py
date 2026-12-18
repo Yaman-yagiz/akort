@@ -80,7 +80,7 @@ def _fake_unsloth(*, exact_name: bool = True, patch: bool = True) -> tuple[Modul
             def from_pretrained(
                 model_name: str, max_seq_length: int = 2048, load_in_4bit: bool = True
             ) -> tuple[Any, Any]:
-                raise AssertionError("cagrilmamaliydi")
+                raise AssertionError("should not have been called")
 
         @staticmethod
         def get_peft_model(
@@ -304,7 +304,7 @@ def test_unsloth_is_bootstrapped_before_transformers(template: str) -> None:
     assert "common.backend_bootstrap" in order, template
     bootstrap = order.index("common.backend_bootstrap")
     heavy = [name for name in order[:bootstrap] if name.split(".")[0] in HEAVY]
-    assert not heavy, f"{template}: bootstrap'tan once yuklenen {heavy}"
+    assert not heavy, f"{template}: {heavy} loaded before bootstrap"
 
 
 @pytest.mark.parametrize("template", sorted(LLM_SCRIPTS))
@@ -315,7 +315,7 @@ def test_every_llm_script_has_the_unsloth_path(template: str) -> None:
     assert (
         'bool(config.get("gradient_checkpointing", True)),\n'
         not in source.split("TrainingArguments(")[-1][:400]
-    ), "Trainer'in gradient checkpointing'i arka uca gore secilmeli"
+    ), "the Trainer's gradient checkpointing must be chosen by backend"
 
 
 def test_preference_script_patches_trl_and_sampler_switches_modes() -> None:
@@ -418,11 +418,11 @@ def test_a_consistent_image_passes_and_xformers_is_a_documented_omission(tmp_pat
 @pytest.mark.parametrize(
     ("override", "fragment"),
     [
-        ({"torch": "2.6.0"}, "torch ailesi degismemeli"),
+        ({"torch": "2.6.0"}, "the torch family must not change"),
         ({"peft": "0.14.0"}, "peft"),
         ({"trl": "0.25.0"}, "trl"),
         ({"torchao": None}, "torchao"),
-        ({"unsloth": "2026.1.1"}, "unsloth: sabit"),
+        ({"unsloth": "2026.1.1"}, "unsloth: pinned"),
     ],
 )
 def test_an_inconsistent_image_fails_the_build(

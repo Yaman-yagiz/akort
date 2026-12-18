@@ -36,7 +36,7 @@ describe('SavedViewsControl', () => {
     useToastStore.setState({ toasts: [] })
   })
 
-  it('kayitli gorunum secilince sayfanin filtreleri onunla degisir', async () => {
+  it("choosing a saved view changes the page's filters to it", async () => {
     const { calls, onApply } = mount([VIEW])
     await userEvent.click(picker())
     await userEvent.click(await screen.findByRole('option', { name: VIEW.name }))
@@ -45,7 +45,7 @@ describe('SavedViewsControl', () => {
     expect(calls[0]?.query.get('page')).toBe('runs')
   })
 
-  it('gorunum kaydedilir: sayfa, ad ve mevcut filtreler gider; bildirim cikar, yeni gorunum secili olur', async () => {
+  it('a view is saved: page, name and current filters are sent; a notification appears, the new view is selected', async () => {
     const views: SavedView[] = []
     const { calls } = mount(views, {
       'POST /v1/saved-views': (call: RecordedCall) => {
@@ -75,7 +75,7 @@ describe('SavedViewsControl', () => {
     expect(screen.getByRole('button', { name: t('views.delete') })).toBeInTheDocument()
   })
 
-  it('kaydetme reddi nedeniyle bildirilir, ad alani acik kalir', async () => {
+  it('a save rejection is reported with its reason, the name field stays open', async () => {
     mount([], {
       'POST /v1/saved-views': apiError(409, 'view_limit_for_test', 'En fazla 20 gorunum.'),
     })
@@ -92,7 +92,7 @@ describe('SavedViewsControl', () => {
     expect(screen.getByRole('textbox', { name: t('views.name') })).toHaveValue('Yeni')
   })
 
-  it('secili gorunum silinir; ret bildirilir ve secim korunur', async () => {
+  it('the selected view is deleted; a rejection is reported and the selection is kept', async () => {
     const views = [{ ...VIEW }]
     let refuse = true
     const { calls } = mount(views, {

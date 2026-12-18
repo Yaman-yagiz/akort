@@ -113,7 +113,7 @@ def test_the_report_maps_live_paths_and_flags_error_only_endpoints() -> None:
     assert not rows[("POST", "/api/v1/never")]["covered"]
     text = tool.report(list(rows.values()))
     assert "POST   /api/v1/never" in text
-    assert "Yalnizca hata kodu alan uclar" in text and "[409]" in text
+    assert "Endpoints that only got error codes" in text and "[409]" in text
 
 
 def test_the_frontend_report_lists_handlers_that_never_ran() -> None:

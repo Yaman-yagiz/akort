@@ -48,14 +48,14 @@ IGNORE_DECORATORS = [
 
 # Hooks called by name: pattern -> reason. An entry no longer needed fails the gate.
 IGNORE_NAMES = {
-    "do_GET": "http.server.BaseHTTPRequestHandler istek kancasi",
-    "do_POST": "http.server.BaseHTTPRequestHandler istek kancasi",
-    "log_message": "http.server.BaseHTTPRequestHandler gunluk kancasi",
-    "dispatch": "Starlette BaseHTTPMiddleware kancasi",
-    "on_*": "transformers TrainerCallback olay kancalari",
-    "act_*": "scripts/e2e/ui_walkthrough.py adimlari getattr ile cagirir",
-    "truncated_chunk_count": "RagIndex ozelligi; pydantic semasi (from_attributes) adla okur",
-    "truncated_ratio": "RagIndex ozelligi; pydantic semasi (from_attributes) adla okur",
+    "do_GET": "http.server.BaseHTTPRequestHandler request hook",
+    "do_POST": "http.server.BaseHTTPRequestHandler request hook",
+    "log_message": "http.server.BaseHTTPRequestHandler logging hook",
+    "dispatch": "Starlette BaseHTTPMiddleware hook",
+    "on_*": "transformers TrainerCallback event hooks",
+    "act_*": "scripts/e2e/ui_walkthrough.py calls the steps with getattr",
+    "truncated_chunk_count": "RagIndex property; the pydantic schema (from_attributes) reads it",
+    "truncated_ratio": "RagIndex property; the pydantic schema (from_attributes) reads it",
 }
 
 
@@ -63,15 +63,15 @@ IGNORE_NAMES = {
 # "file:name" -> reason. An entry no longer needed fails the gate.
 TEST_ONLY_OK = {
     "backend/app/core/totp.py:code_at": (
-        "MFA testleri RFC 6238 kodunu uretir; dogrulama (`match`) ayni `hotp`u kullanir"
+        "MFA tests generate the RFC 6238 code; verification (`match`) uses the same `hotp`"
     ),
-    "backend/app/services/host_metrics.py:reset_host_metrics_cache": "onbellek test kancasi",
+    "backend/app/services/host_metrics.py:reset_host_metrics_cache": "cache test hook",
     "backend/app/services/nvml_telemetry.py:as_dict": (
-        "arka uc ile host ajaninin ayni donanimda ayni sonucu verdigi parite testi"
+        "parity test that the backend and the host agent give the same result on the same hardware"
     ),
     "backend/app/services/training_jobs.py:preview_fingerprint_for_request": (
-        "testler isi API'nin bekledigi parmak iziyle acar; uretim "
-        "assert_preview_fingerprint ile dogrular, sapma testte yakalanir"
+        "tests open the job with the fingerprint the API expects; production verifies it "
+        "with assert_preview_fingerprint, and drift is caught in the tests"
     ),
 }
 
@@ -99,7 +99,7 @@ def _key(item: Item) -> str:
 
 
 def _line(item: Item) -> str:
-    kind = "erisilemez kod" if item.typ == "unreachable_code" else item.typ
+    kind = "unreachable code" if item.typ == "unreachable_code" else item.typ
     return f"{_relative(item)}:{item.first_lineno}: {kind} '{item.name}'"
 
 

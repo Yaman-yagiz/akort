@@ -52,8 +52,8 @@ FAILED = "failed"
 
 def two_person_error(action: str) -> ConflictError:
     return ConflictError(
-        "Bu projede bu islem iki kisi onayi gerektirir. Onay istegi olusturun; "
-        "istegi sizden baska biri onaylamalidir.",
+        "In this project this action requires two-person approval. Create an approval "
+        "request; someone other than you must approve it.",
         code="two_person_rule",
         detail={"action": action},
     )
@@ -77,7 +77,7 @@ async def create(
 ) -> ApprovalRequest:
     if action not in ACTIONS:
         raise ValidationError(
-            f"Bilinmeyen islem: '{action}'.",
+            f"Unknown action: '{action}'.",
             code="unknown_approval_action",
             detail={"allowed": sorted(ACTIONS)},
         )
@@ -93,7 +93,7 @@ async def create(
         )
         if ModelVersionStatus.PROMOTED not in allowed:
             raise ConflictError(
-                f"Versiyon '{version.status}' durumunda; terfi icin once dogrulanmalidir.",
+                f"The version is '{version.status}'; it must be validated before promotion.",
                 code="invalid_model_status_transition",
                 detail={"allowed": sorted(str(s) for s in allowed)},
             )
@@ -106,7 +106,7 @@ async def create(
             await registry._emit_gate_blocked(session, version, gate="promote", reason=gate.reason)
             raise ConflictError(
                 gate.reason
-                + ("" if not gate.requires_override else " Istege gerekce yazmalisiniz."),
+                + ("" if not gate.requires_override else " Add a justification to the request."),
                 code="promote_blocked"
                 if not gate.requires_override
                 else "promote_gate_override_required",
@@ -142,7 +142,7 @@ async def create(
         # A second pending request for the same job would lead two approvers to do
         # the same thing twice.
         raise ConflictError(
-            "Bu islem icin zaten bekleyen bir onay istegi var.",
+            "There is already a pending approval request for this action.",
             code="approval_already_pending",
             detail={"approval_request_id": str(existing.id)},
         )
@@ -165,14 +165,14 @@ async def get(session: AsyncSession, request_id: uuid.UUID) -> ApprovalRequest:
         await session.execute(select(ApprovalRequest).where(ApprovalRequest.id == request_id))
     ).scalar_one_or_none()
     if request is None:
-        raise NotFoundError("Onay istegi bulunamadi.")
+        raise NotFoundError("Approval request not found.")
     return request
 
 
 def _assert_pending(request: ApprovalRequest) -> None:
     if request.status != PENDING:
         raise ConflictError(
-            f"Istek '{request.status}' durumunda; karar verilemez.",
+            f"The request is '{request.status}'; it cannot be decided.",
             code="approval_not_pending",
         )
 
@@ -213,7 +213,8 @@ async def approve(
     _assert_pending(request)
     if request.requested_by_id == approver.id:
         raise ForbiddenError(
-            "Kendi isteginizi onaylayamazsiniz; iki kisi kurali baska birinin onayini ister.",
+            "You cannot approve your own request; the two-person rule needs someone else's "
+            "approval.",
             code="self_approval_forbidden",
         )
     request.decided_by_id = approver.id
@@ -252,11 +253,13 @@ async def reject(
     _assert_pending(request)
     if request.requested_by_id == approver.id:
         raise ForbiddenError(
-            "Kendi isteginizi reddedemezsiniz; iptal edin.", code="self_approval_forbidden"
+            "You cannot reject your own request; cancel it.", code="self_approval_forbidden"
         )
     if not (note or "").strip():
         # A rejection without a reason means the requester does not know what to fix.
-        raise ValidationError("Ret icin gerekce yazilmalidir.", code="rejection_reason_required")
+        raise ValidationError(
+            "A rejection needs a written reason.", code="rejection_reason_required"
+        )
     request.status = REJECTED
     request.decided_by_id = approver.id
     request.decided_at = utcnow()
@@ -267,7 +270,7 @@ async def reject(
 async def cancel(session: AsyncSession, request: ApprovalRequest, *, user: User) -> None:
     _assert_pending(request)
     if request.requested_by_id != user.id:
-        raise ForbiddenError("Yalnizca istek sahibi iptal edebilir.", code="not_request_owner")
+        raise ForbiddenError("Only the requester can cancel the request.", code="not_request_owner")
     request.status = CANCELLED
     request.decided_at = utcnow()
     await session.flush()

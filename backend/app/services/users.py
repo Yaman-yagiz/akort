@@ -26,7 +26,7 @@ async def _resolve_roles(session: AsyncSession, names: list[str]) -> list[Role]:
     if unknown:
         valid = (await session.execute(select(Role.name).where(Role.scope == "global"))).scalars()
         raise ValidationError(
-            f"Bilinmeyen rol: {', '.join(unknown)}",
+            f"Unknown role: {', '.join(unknown)}",
             code="unknown_role",
             detail={"valid_roles": sorted(valid)},
         )
@@ -37,7 +37,7 @@ async def create_user(session: AsyncSession, payload: UserCreate) -> User:
     email = payload.email.lower().strip()
     existing = (await session.execute(select(User).where(User.email == email))).scalar_one_or_none()
     if existing is not None:
-        raise ConflictError("Bu e-posta zaten kayitli.", code="email_taken")
+        raise ConflictError("This email is already registered.", code="email_taken")
 
     user = User(
         email=email,
@@ -57,7 +57,7 @@ async def create_user(session: AsyncSession, payload: UserCreate) -> User:
 async def get_user(session: AsyncSession, user_id: uuid.UUID) -> User:
     user = (await session.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if user is None:
-        raise NotFoundError("Kullanici bulunamadi.")
+        raise NotFoundError("User not found.")
     return user
 
 
@@ -94,7 +94,7 @@ async def assert_admin_remains(session: AsyncSession, user: User) -> None:
         return
     if await _active_admin_count(session, excluding=user.id) == 0:
         raise ConflictError(
-            "Sistemde baska aktif yonetici yok; bu hesap yoneticilikten cikarilamaz.",
+            "There is no other active admin; this account cannot lose the admin role.",
             code="last_admin",
         )
 
@@ -173,7 +173,7 @@ async def delete_user(session: AsyncSession, user: User, *, acting_user_id: uuid
     """
     if user.id == acting_user_id:
         raise ConflictError(
-            "Kendi hesabinizi silemezsiniz.",
+            "You cannot delete your own account.",
             code="cannot_delete_self",
         )
 

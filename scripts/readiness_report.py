@@ -5,8 +5,8 @@ Usage:
     readiness_report.py <http_code> <body> [.env path]             # report
     readiness_report.py --services <http_code> <body> [.env path]  # services whose logs to check
 
-run.sh used to drop the 503 body with `curl -f` and print "Son yanit: <bos>":
-the API was up and said a dependency (e.g. MLflow) was not ready, but
+run.sh used to drop the 503 body with `curl -f` and print "Son yanit: <bos>"
+("Last response: <empty>"): the API was up and said a dependency (e.g. MLflow) was not ready, but
 which one could not be seen (GitHub #1). Here the three cases are
 reported separately: the API could not be reached at all, the API answered but a
 dependency is not ready, the API gave an unexpected response.

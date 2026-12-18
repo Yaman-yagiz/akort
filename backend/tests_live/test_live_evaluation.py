@@ -141,7 +141,7 @@ def base_model_id(api: Api, key: str) -> str:
     for item in items:
         if item["key"] == key:
             return str(item["id"])
-    raise AssertionError(f"katalogda yok: {key}")
+    raise AssertionError(f"not in the catalog: {key}")
 
 
 def _upload_dataset(
@@ -189,10 +189,10 @@ def _upload_dataset(
     def ready() -> dict[str, Any] | None:
         version = api.ok(api.get(f"/v1/dataset-versions/{version_id}"))
         if version["status"] == "invalid":
-            raise AssertionError(f"veri seti gecersiz: {version.get('validation_errors_json')}")
+            raise AssertionError(f"dataset invalid: {version.get('validation_errors_json')}")
         return version if version["status"] == "ready" else None
 
-    version = wait_until(ready, timeout=600, interval=3, what=f"veri seti {name}")
+    version = wait_until(ready, timeout=600, interval=3, what=f"dataset {name}")
     return {"dataset_id": dataset["id"], "version_id": version_id, "version": version}
 
 
@@ -267,7 +267,7 @@ def version_for_job(api: Api, job: dict[str, Any]) -> dict[str, Any]:
         versions = api.ok(api.get(f"/v1/models/{model_id}/versions"))
         return next((v for v in versions if v["source_run_id"] == run_id), None)
 
-    return wait_until(probe, timeout=120, interval=3, what="model versiyonu")
+    return wait_until(probe, timeout=120, interval=3, what="model version")
 
 
 def _load_state() -> dict[str, Any] | None:
@@ -509,7 +509,7 @@ def run_evaluation(
         detail = api.ok(api.get(f"/v1/evaluation-runs/{run['id']}"))
         return detail if detail["status"] in TERMINAL_EVAL else None
 
-    detail = wait_until(done, timeout=timeout, interval=5, what=f"degerlendirme {run['id']}")
+    detail = wait_until(done, timeout=timeout, interval=5, what=f"evaluation {run['id']}")
     detail["_wall_seconds"] = round(time.monotonic() - started, 1)
     return detail
 
@@ -667,7 +667,7 @@ def test_binary_ranking_metrics_match_sklearn(clf_eval: dict[str, Any]) -> None:
     labels = sorted(
         {str(p["y_true"]) for p in predictions} | {str(p["y_pred"]) for p in predictions}
     )
-    assert len(labels) == 2, "ikili set bekleniyordu"
+    assert len(labels) == 2, "a pairwise set was expected"
     positive = results["positive_label"]
     # The positive class is NOT the alphabetically last label ('benign') but the detected event:
     # 'attack' (BUG-perf-13). The choice and its reason are written in the report.
@@ -778,7 +778,7 @@ def test_evaluation_suite_version_is_stable_and_config_sensitive(
         researcher.get("/v1/evaluation-suites", params={"project_id": qa_models["project_id"]})
     )
     gold = [s for s in suites if s["is_gold"]]
-    assert len(gold) == 1, "proje basina tek gold set"
+    assert len(gold) == 1, "one gold set per project"
     assert first.startswith("sv1-")
 
 
@@ -840,7 +840,7 @@ def test_explicit_bitsandbytes_is_rejected_on_mac(
 ) -> None:
     hardware = node_hardware(researcher, qa_models["project_id"])
     if hardware.get("supports_bitsandbytes"):
-        pytest.skip(f"bu dugumde bitsandbytes kullanilabilir ({hardware.get('backend')})")
+        pytest.skip(f"bitsandbytes is usable on this node ({hardware.get('backend')})")
     suite = create_suite(
         researcher,
         qa_models["project_id"],
@@ -898,7 +898,7 @@ def test_missing_split_is_not_silently_replaced(researcher: Api, qa_models: dict
         body = researcher.ok(researcher.get(f"/v1/evaluation-runs/{run_id}"))
         return body if body["status"] in TERMINAL_EVAL else None
 
-    body = wait_until(done, timeout=1800, interval=5, what="split denemesi")
+    body = wait_until(done, timeout=1800, interval=5, what="split trial")
     # Correct behaviour: the run must fail for a missing split (or never start).
     assert body["status"] == "failed", body["results_json"].get("evidence", {}).get("context")
 
@@ -996,7 +996,7 @@ def test_judge_summary_recomputed_from_predictions(judge_runs: list[dict[str, An
 def test_position_probe_summary(judge_runs: list[dict[str, Any]]) -> None:
     judge = judge_runs[0]["results_json"]["judge"]
     position = judge.get("position")
-    assert isinstance(position, dict), "pozisyon takasi ozeti yok"
+    assert isinstance(position, dict), "no position swap summary"
     if position.get("measured"):
         assert 0.0 <= position["first_position_rate"] <= 1.0
         assert position["underpowered"] is True  # 8 < 20 pairs
@@ -1042,7 +1042,7 @@ def test_human_agreement_kappa_matches_sklearn(
     by_id = {str(p["id"]): p for p in run["_predictions"]}
     scored = [p for p in run["_predictions"] if isinstance(p.get("judge_score"), int | float)]
     if len(scored) < 2:
-        pytest.skip("yargic yeterli ornegi puanlamadi")
+        pytest.skip("the judge did not score enough samples")
     reference = _judge_reference(researcher, run["id"], size=len(scored))
 
     # Human scores: systematically different from the judge's rounded score
@@ -1088,7 +1088,7 @@ def test_underpowered_human_agreement_is_not_passed(
     by_id = {str(p["id"]): p for p in run["_predictions"]}
     scored = [p for p in run["_predictions"] if isinstance(p.get("judge_score"), int | float)]
     if len({round(p["judge_score"]) for p in scored}) < 2:
-        pytest.skip("yargic tek puan verdi; kappa tanimsiz")
+        pytest.skip("the judge gave a single score; kappa undefined")
     reference = _judge_reference(researcher, run["id"], size=len(scored))
     # The human gives EXACTLY the same score as the judge: kappa = 1.0, but n < 20.
     _annotate_all(
@@ -1127,7 +1127,7 @@ def test_position_check_not_passed_on_mostly_unreadable_pairs(
     judge = judge_runs[0]["results_json"]["judge"]
     position = judge.get("position") or {}
     if not position.get("measured") or not position.get("underpowered"):
-        pytest.skip("takas olculmedi ya da yeterli cift var")
+        pytest.skip("swap not measured or enough pairs exist")
     check = next(c for c in judge["validity"]["checks"] if c["name"] == "position_bias")
     assert check["status"] != "passed", (check, position)
 
@@ -1139,7 +1139,7 @@ def test_per_criterion_parse_failures_are_not_hidden(
     run = judge_runs[0]
     raw = _judge_raw(researcher, qa_models["sft_version_id"], run["id"])
     if not raw.get("parse_failure_rate"):
-        pytest.skip("bu kosuda olcut bazinda okunamayan cevap yok")
+        pytest.skip("no per-criterion unreadable answer in this run")
     reported = run["results_json"]["judge"]["parse_failure_rate"]
     assert reported >= raw["parse_failure_rate"], (reported, raw["parse_failure_rate"])
 
@@ -1197,10 +1197,10 @@ def test_fully_unreadable_judge_is_still_reported() -> None:
     """BUG-evalexp-11: the judge block stays in the report (untrusted) even with no parsed score."""
     detail = WEAK_JUDGE.get("detail")
     if detail is None:
-        pytest.skip("zayif yargic kosusu yok")
+        pytest.skip("no weak judge run")
     predictions = WEAK_JUDGE["predictions"]
     if any("judge_score" in p for p in predictions):
-        pytest.skip("en az bir ornek puanlandi; tam okunamama senaryosu olusmadi")
+        pytest.skip("at least one sample was scored; the fully unreadable scenario did not occur")
     judge = detail["results_json"].get("judge")
-    assert judge is not None, "yargic kullanildi ama rapor bunu gostermiyor"
+    assert judge is not None, "the judge was used but the report does not show it"
     assert judge["validity"]["verdict"] == "untrusted"

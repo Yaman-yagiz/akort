@@ -88,9 +88,9 @@ def assert_scheme_matches(configured: str, detected: str) -> None:
     }
     if detected not in compatible.get(configured, {configured}):
         raise ValueError(
-            f"label_scheme='{configured}' secildi ama veri '{detected}' "
-            f"etiketleri tasiyor. label_scheme='{detected}' secin; aksi halde "
-            "varlik duzeyindeki F1 anlamsiz (cogunlukla 0) olur."
+            f"label_scheme='{configured}' was chosen but the data carries '{detected}' "
+            f"labels. Choose label_scheme='{detected}'; otherwise the "
+            "entity-level F1 is meaningless (mostly 0)."
         )
 
 
@@ -312,7 +312,7 @@ def main() -> int:
                 for tag in row.get("tags", []):
                     tag_counter[str(tag)] += 1
         if not tag_counter:
-            reporter.error("data_error", {"message": "Veri setinde etiket bulunamadi."})
+            reporter.error("data_error", {"message": "No labels found in the dataset."})
             return EXIT_ERROR
         detected_scheme = detect_label_scheme(set(tag_counter))
         try:
@@ -327,10 +327,10 @@ def main() -> int:
         if len(label_names) < 2:
             reporter.error(
                 "data_error",
-                {"message": "'O' disinda en az bir etiket turu gerekir."},
+                {"message": "At least one label type other than 'O' is required."},
             )
             return EXIT_ERROR
-        reporter.log(f"{len(label_names)} etiket: {', '.join(label_names[:30])}")
+        reporter.log(f"{len(label_names)} labels: {', '.join(label_names[:30])}")
 
         base_model = spec["base_model"]
         model_ref = base_model.get("local_path") or base_model.get("hf_id")
@@ -342,8 +342,8 @@ def main() -> int:
                 "config_error",
                 {
                     "message": (
-                        "Bu model icin hizli (fast) tokenizer yok; token hizalamasi "
-                        "yapilamaz. Baska bir encoder modeli secin."
+                        "This model has no fast tokenizer; tokens cannot be "
+                        "aligned. Choose another encoder model."
                     )
                 },
             )
@@ -379,7 +379,7 @@ def main() -> int:
             class_weights = torch.tensor(
                 counts.sum() / (len(label_names) * counts), dtype=torch.float32
             )
-            reporter.log(f"Dengeli etiket agirliklari: {[round(w, 3) for w in class_weights]}")
+            reporter.log(f"Balanced label weights: {[round(w, 3) for w in class_weights]}")
 
         resume_checkpoint = prepare_resume(spec, reporter)
 

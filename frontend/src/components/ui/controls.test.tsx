@@ -29,13 +29,13 @@ function ControlledSelect({ onChange }: { onChange?: (value: string) => void }) 
 }
 
 describe('Select', () => {
-  it('yerel select API si korunur: option cocuklari okunur', async () => {
+  it('the native select API is kept: option children are read', async () => {
     render(<ControlledSelect />)
     const trigger = screen.getByRole('button', { name: /Harf/ })
     expect(trigger).toHaveTextContent('Beta')
   })
 
-  it('acilinca listbox rolu ve secili oge bildirilir', async () => {
+  it('on open the listbox role and the selected item are announced', async () => {
     render(<ControlledSelect />)
     await userEvent.click(screen.getByRole('button', { name: /Harf/ }))
     const listbox = screen.getByRole('listbox')
@@ -44,7 +44,7 @@ describe('Select', () => {
     expect(options[1]).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('secim yapilinca onChange event.target.value ile cagirilir', async () => {
+  it('on selection onChange is called with event.target.value', async () => {
     const onChange = vi.fn()
     render(<ControlledSelect onChange={onChange} />)
     await userEvent.click(screen.getByRole('button', { name: /Harf/ }))
@@ -53,7 +53,7 @@ describe('Select', () => {
     expect(screen.getByRole('button', { name: /Harf/ })).toHaveTextContent('Gama')
   })
 
-  it('klavyeyle gezinilir ve Enter ile secilir', async () => {
+  it('navigated with the keyboard and selected with Enter', async () => {
     const onChange = vi.fn()
     render(<ControlledSelect onChange={onChange} />)
     const trigger = screen.getByRole('button', { name: /Harf/ })
@@ -64,7 +64,7 @@ describe('Select', () => {
     expect(onChange).toHaveBeenCalledWith('c')
   })
 
-  it('Escape ile kapanir ve odak tetikleyiciye doner', async () => {
+  it('closes with Escape and the focus returns to the trigger', async () => {
     render(<ControlledSelect />)
     const trigger = screen.getByRole('button', { name: /Harf/ })
     await userEvent.click(trigger)
@@ -74,7 +74,7 @@ describe('Select', () => {
     expect(trigger).toHaveFocus()
   })
 
-  it('uzun listelerde arama kutusu cikar ve filtreler', async () => {
+  it('long lists get a search box that filters', async () => {
     const items = Array.from({ length: 12 }, (_, index) => ({
       value: `v${index}`,
       label: `Secenek ${index}`,
@@ -88,13 +88,13 @@ describe('Select', () => {
     expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1)
   })
 
-  it('kisa listede arama kutusu gosterilmez', async () => {
+  it('no search box on a short list', async () => {
     render(<ControlledSelect />)
     await userEvent.click(screen.getByRole('button', { name: /Harf/ }))
     expect(screen.queryByLabelText('Filter options')).toBeNull()
   })
 
-  it('devre disi secenek secilemez', async () => {
+  it('a disabled option cannot be selected', async () => {
     const onChange = vi.fn()
     render(
       <Select
@@ -122,8 +122,8 @@ describe('Select', () => {
  * Fix: the list is drawn into `document.body` with a portal. The test below
  * pins this - the list must be OUTSIDE the clipping container.
  */
-describe('Select: kirpan kapsayicilar', () => {
-  it('acilan liste kaydirilabilir kapsayicinin disina cizilir', async () => {
+describe('Select: clipping containers', () => {
+  it('the open list is drawn outside a scrollable container', async () => {
     const user = userEvent.setup()
     render(
       <div data-testid="kirpan" style={{ maxHeight: 80, overflowY: 'auto' }}>
@@ -140,7 +140,7 @@ describe('Select: kirpan kapsayicilar', () => {
     expect(document.body.contains(listbox)).toBe(true)
   })
 
-  it('liste ekrana gore sabit konumlanir', async () => {
+  it('the list is positioned fixed to the screen', async () => {
     const user = userEvent.setup()
     render(<ControlledSelect />)
 
@@ -151,7 +151,7 @@ describe('Select: kirpan kapsayicilar', () => {
     expect(box.style.position).toBe('fixed')
   })
 
-  it('kapsayici disina cizilse de disari tiklayinca kapanir', async () => {
+  it('closes on an outside click even when drawn outside the container', async () => {
     const user = userEvent.setup()
     render(
       <div>
@@ -169,7 +169,7 @@ describe('Select: kirpan kapsayicilar', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
-  it('liste icine tiklamak listeyi kapatmaz, secim yapar', async () => {
+  it('clicking inside the list does not close it; it makes a selection', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(<ControlledSelect onChange={onChange} />)
@@ -182,20 +182,20 @@ describe('Select: kirpan kapsayicilar', () => {
 })
 
 describe('Switch', () => {
-  it('switch rolu ve aria-checked tasir', () => {
+  it('carries the switch role and aria-checked', () => {
     render(<Switch label="Etkin" checked onChange={() => {}} />)
     const control = screen.getByRole('switch', { name: /Etkin/ })
     expect(control).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('tiklaninca tersine cevrilmis checked degeri gonderir', async () => {
+  it('on click sends the inverted checked value', async () => {
     const onChange = vi.fn()
     render(<Switch label="Etkin" checked={false} onChange={onChange} />)
     await userEvent.click(screen.getByRole('switch', { name: /Etkin/ }))
     expect(onChange.mock.calls[0][0].target.checked).toBe(true)
   })
 
-  it('devre disiyken degismez', async () => {
+  it('does not change while disabled', async () => {
     const onChange = vi.fn()
     render(<Switch label="Kilitli" checked={false} disabled onChange={onChange} />)
     await userEvent.click(screen.getByRole('switch', { name: /Kilitli/ }))
@@ -204,7 +204,7 @@ describe('Switch', () => {
 })
 
 describe('SegmentedControl', () => {
-  it('radiogroup olarak sunulur ve secim degistirir', async () => {
+  it('is offered as a radiogroup and changes the selection', async () => {
     const onValueChange = vi.fn()
     render(
       <SegmentedControl
@@ -228,14 +228,14 @@ describe('SegmentedControl', () => {
 })
 
 describe('NumberField', () => {
-  it('artir dugmesi adim kadar artirir', async () => {
+  it('the increment button increases by one step', async () => {
     const onValueChange = vi.fn()
     render(<NumberField aria-label="Sayi" value={4} step={2} onValueChange={onValueChange} />)
     await userEvent.click(screen.getByRole('button', { name: 'Increase' }))
     expect(onValueChange).toHaveBeenCalledWith(6)
   })
 
-  it('sinirlarda dugmeler kapanir', () => {
+  it('the buttons are disabled at the limits', () => {
     const { rerender } = render(
       <NumberField aria-label="Sayi" value={10} min={1} max={10} onValueChange={() => {}} />,
     )
@@ -244,7 +244,7 @@ describe('NumberField', () => {
     expect(screen.getByRole('button', { name: 'Decrease' })).toBeDisabled()
   })
 
-  it('ondalik adim kayan nokta gurultusu birakmaz', async () => {
+  it('a decimal step leaves no floating-point noise', async () => {
     // 0.35 + 0.05 used to write 0.39999999999999997.
     const onValueChange = vi.fn()
     const { rerender } = render(
@@ -262,7 +262,7 @@ describe('NumberField', () => {
     expect(onValueChange).toHaveBeenLastCalledWith(0.00002)
   })
 
-  it('odak kaybinda deger araliga kirpilir', async () => {
+  it('on blur the value is clamped to the range', async () => {
     const seen: number[] = []
     function Controlled() {
       const [value, setValue] = useState(5)
@@ -289,8 +289,8 @@ describe('NumberField', () => {
   })
 })
 
-describe('Select erisilebilirlik', () => {
-  it('Field etiketi dugmeye erisilebilir ad verir', async () => {
+describe('Select accessibility', () => {
+  it('the Field label gives the button an accessible name', async () => {
     // The wrapper the pages use: passes on the id from the Field context.
     const { Field, Select: FieldSelect } = await import('./primitives')
     render(
@@ -307,7 +307,7 @@ describe('Select erisilebilirlik', () => {
     expect(screen.getByRole('button', { name: /Taban model/ })).toBeInTheDocument()
   })
 
-  it('acik aria-label verilirse Field etiketinin onune gecer', () => {
+  it('an explicit aria-label takes precedence over the Field label', () => {
     render(
       <Select
         aria-label="Ozel ad"

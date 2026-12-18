@@ -59,7 +59,9 @@ async def record_failure(version_id: uuid.UUID, exc: BaseException) -> None:
         stats = dict(version.stats_json or {})
         stats["audio_analysis"] = {
             "measured": False,
-            "reason": f"Analiz hatayla durdu: {type(exc).__name__}: {str(exc)[:200]}",
+            "reason": (
+                f"The analysis stopped with an error: {type(exc).__name__}: {str(exc)[:200]}"
+            ),
         }
         version.stats_json = stats
 
@@ -93,7 +95,9 @@ async def analyze_version(version_id: uuid.UUID) -> dict[str, Any]:
             stats = dict(version.stats_json or {})
             stats["audio_analysis"] = {
                 "measured": False,
-                "reason": "soundfile kutuphanesi kurulu degil; ses dosyalari okunamadi.",
+                "reason": (
+                    "The soundfile library is not installed; the audio files could not be read."
+                ),
             }
             version.stats_json = stats
             return {"status": "not_measured"}
@@ -188,8 +192,9 @@ async def analyze_version(version_id: uuid.UUID) -> dict[str, Any]:
                 {
                     "code": "broken_audio_files",
                     "message": (
-                        f"{len(broken)} ses dosyasi okunamadi veya eksik (or. {examples}). "
-                        "Bu dosyalarla egitim duser; dosyalari duzeltip yeni versiyon olusturun."
+                        f"{len(broken)} audio files could not be read or are missing (e.g. "
+                        f"{examples}). Training fails on these files; fix them and create a new "
+                        "version."
                     ),
                     "broken_count": len(broken),
                 }
@@ -199,8 +204,8 @@ async def analyze_version(version_id: uuid.UUID) -> dict[str, Any]:
                 {
                     "code": "duration_mismatch",
                     "message": (
-                        f"{len(duration_mismatch)} dosyada manifest suresi gercek "
-                        "sureyle uyusmuyor."
+                        f"In {len(duration_mismatch)} files the manifest duration does not "
+                        "match the actual duration."
                     ),
                 }
             )
@@ -210,7 +215,7 @@ async def analyze_version(version_id: uuid.UUID) -> dict[str, Any]:
             warnings.append(
                 {
                     "code": "mixed_sample_rates",
-                    "message": "Farkli sample rate'ler var; on isleme 16 kHz'e resample edecek.",
+                    "message": "Sample rates differ; preprocessing will resample to 16 kHz.",
                 }
             )
         stats["warnings"] = warnings

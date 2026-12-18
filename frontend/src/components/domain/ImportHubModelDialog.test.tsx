@@ -64,7 +64,7 @@ function stub(preview: unknown, onCreate?: (body: unknown) => void) {
 
 beforeEach(() => vi.unstubAllGlobals())
 
-it('inceleme yapilmadan kataloga eklenemez', async () => {
+it('cannot be added to the catalog without an inspection', async () => {
   stub(PREVIEW)
   renderWithProviders(<ImportHubModelDialog open onClose={() => {}} />)
 
@@ -72,7 +72,7 @@ it('inceleme yapilmadan kataloga eklenemez', async () => {
   expect(add).toBeDisabled()
 })
 
-it('inceleme sonucunu gosterir ve onaylayinca repo kimligini gonderir', async () => {
+it('shows the inspection result and sends the repo id on confirm', async () => {
   const sent: unknown[] = []
   stub(PREVIEW, (body) => sent.push(body))
   const user = userEvent.setup()
@@ -91,7 +91,7 @@ it('inceleme sonucunu gosterir ve onaylayinca repo kimligini gonderir', async ()
   expect(sent[0]).toMatchObject({ repo_id: 'Qwen/Qwen2.5-1.5B-Instruct' })
 })
 
-it('VRAM icin eksik alan varsa EKLEMEDEN once uyarir', async () => {
+it('warns BEFORE ADDING when fields for VRAM are missing', async () => {
   stub({ ...PREVIEW, hidden_size: null, missing_for_vram: ['hidden_size'] })
   const user = userEvent.setup()
   renderWithProviders(<ImportHubModelDialog open onClose={() => {}} />)
@@ -102,7 +102,7 @@ it('VRAM icin eksik alan varsa EKLEMEDEN once uyarir', async () => {
   await waitFor(() => expect(screen.getByText(/hidden_size/)).toBeInTheDocument())
 })
 
-it('kisitli repo icin token uyarisi gosterir', async () => {
+it('shows a token warning for a gated repo', async () => {
   stub({ ...PREVIEW, requires_hf_token: true })
   const user = userEvent.setup()
   renderWithProviders(<ImportHubModelDialog open onClose={() => {}} />)
@@ -115,7 +115,7 @@ it('kisitli repo icin token uyarisi gosterir', async () => {
   )
 })
 
-it('inceleme ve ekleme reddedilirse sunucunun mesaji gorunur; basarida diyalog kapanir', async () => {
+it("if inspection or adding is rejected the server's message is shown; on success the dialog closes", async () => {
   const sent: unknown[] = []
   let importRefused = true
   stubApi({
@@ -164,7 +164,7 @@ it('inceleme ve ekleme reddedilirse sunucunun mesaji gorunur; basarida diyalog k
   expect(screen.getByRole('textbox')).toHaveValue('')
 })
 
-it('vazgec dugmesi diyalogu kapatir ve yazilani temizler', async () => {
+it('the cancel button closes the dialog and clears the input', async () => {
   stub(PREVIEW)
   const onClose = vi.fn()
   renderWithProviders(<ImportHubModelDialog open onClose={onClose} />)

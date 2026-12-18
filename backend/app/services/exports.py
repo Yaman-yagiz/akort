@@ -120,9 +120,9 @@ def assert_llama_cpp_available(target: ExportTarget) -> None:
     ]
     if missing:
         raise ValidationError(
-            f"'{target}' hedefi llama.cpp gerektirir. Host uzerinde calisirken "
-            f"su ayar(lar) tanimli olmali: {', '.join(missing)}. "
-            "Kurulum: brew install llama.cpp ve llama.cpp deposunu klonlayin.",
+            f"The '{target}' target needs llama.cpp. When running on the host these "
+            f"settings must be defined: {', '.join(missing)}. "
+            "Setup: brew install llama.cpp and clone the llama.cpp repository.",
             code="llama_cpp_not_configured",
             detail={"target": str(target), "missing": missing},
         )
@@ -136,10 +136,9 @@ def assert_llama_cpp_available(target: ExportTarget) -> None:
 # `launch_failed`; GGUF had a gate at creation time, vLLM did not.
 HOST_UNSUPPORTED_REASONS: dict[ExportTarget, str] = {
     ExportTarget.VLLM_READY: (
-        "vLLM yuklenebilirlik dogrulamasi CUDA gerektirir; bu kurulum export'lari "
-        "host uzerinde (local-process) calistiriyor. Birlestirilmis model icin "
-        "'merged-safetensors' hedefini kullanin; vLLM dogrulamasini CUDA'li bir "
-        "makinede yapin."
+        "The vLLM loadability check needs CUDA; this installation runs exports on "
+        "the host (local-process). Use the 'merged-safetensors' target for a merged "
+        "model and run the vLLM check on a machine with CUDA."
     ),
 }
 
@@ -158,7 +157,7 @@ def host_support(target: ExportTarget) -> tuple[bool, str | None]:
         return True, None
     return False, HOST_UNSUPPORTED_REASONS.get(
         target,
-        f"'{target}' hedefi host uzerinde (local-process) calistirilamaz.",
+        f"The '{target}' target cannot run on the host (local-process).",
     )
 
 
@@ -243,17 +242,17 @@ async def assert_target_matches_source(
         return
     if target in ADAPTER_DEPENDENT_TARGETS and not spec.produces_adapter:
         raise ValidationError(
-            f"'{target}' hedefi bir LoRA adapter'i gerektirir; '{spec.key}' sablonu "
-            "tam model uretir. Model dosyalarini Dosyalar sekmesinden dogrudan "
-            "indirebilirsiniz.",
+            f"The '{target}' target needs a LoRA adapter; the '{spec.key}' template "
+            "produces a full model. You can download the model files directly from the "
+            "Files tab.",
             code="target_requires_adapter",
             detail={"target": str(target), "template_key": spec.key},
         )
     if target in CAUSAL_LM_TARGETS and not spec.produces_causal_lm:
         raise ValidationError(
-            f"'{target}' hedefi bir causal LM (metin uretimi) modeli gerektirir; "
-            f"'{spec.key}' sablonu '{spec.task_type}' modeli uretir. GGUF ve "
-            "birlestirme yollari modeli `AutoModelForCausalLM` ile yukler.",
+            f"The '{target}' target needs a causal LM (text generation) model; "
+            f"the '{spec.key}' template produces a '{spec.task_type}' model. The GGUF and "
+            "merge paths load the model with `AutoModelForCausalLM`.",
             code="target_requires_causal_lm",
             detail={"target": str(target), "template_key": spec.key},
         )
@@ -282,7 +281,7 @@ async def create_export_job(
         await session.execute(select(ModelVersion).where(ModelVersion.id == model_version_id))
     ).scalar_one_or_none()
     if version is None:
-        raise NotFoundError("Model versiyonu bulunamadi.")
+        raise NotFoundError("Model version not found.")
 
     readiness = None
     if target == ExportTarget.HF_HUB:
@@ -304,7 +303,7 @@ async def create_export_job(
             )
     if version.is_mock:
         raise ValidationError(
-            "Mock (DEMO) versiyonlar disa aktarilamaz.", code="mock_version_not_allowed"
+            "Mock (DEMO) versions cannot be exported.", code="mock_version_not_allowed"
         )
 
     model = (
@@ -328,7 +327,7 @@ async def create_export_job(
 
     if version.source_checkpoint_id is None:
         raise ConflictError(
-            "Bu versiyonun kaynak checkpoint'i yok; export yapilamaz.",
+            "This version has no source checkpoint; it cannot be exported.",
             code="no_source_checkpoint",
         )
     checkpoint = (
@@ -338,7 +337,8 @@ async def create_export_job(
     ).scalar_one_or_none()
     if checkpoint is None or checkpoint.deleted_at is not None:
         raise ConflictError(
-            "Kaynak checkpoint silinmis; export yapilamaz.", code="checkpoint_deleted"
+            "The source checkpoint was deleted; it cannot be exported.",
+            code="checkpoint_deleted",
         )
 
     if target == ExportTarget.HF_HUB and readiness is not None:
@@ -378,7 +378,7 @@ async def create_export_job(
     ).scalar_one_or_none()
     if duplicate is not None:
         raise ConflictError(
-            "Bu versiyon icin ayni hedefte calisan bir export zaten var.",
+            "An export to the same target is already running for this version.",
             code="export_already_running",
             detail={"export_job_id": str(duplicate.id)},
         )
@@ -423,13 +423,13 @@ async def assert_text_sources(
         ).one_or_none()
         if row is None or row[1] != project_id:
             raise NotFoundError(
-                f"'{section}' veri seti versiyonu bu projede bulunamadi.",
+                f"The '{section}' dataset version was not found in this project.",
                 code="gguf_text_source_not_found",
                 detail={"section": section},
             )
         if row[0].status != str(DatasetVersionStatus.READY):
             raise ConflictError(
-                f"'{section}' veri seti versiyonu hazir degil ({row[0].status}).",
+                f"The '{section}' dataset version is not ready ({row[0].status}).",
                 code="gguf_text_source_not_ready",
                 detail={"section": section, "status": row[0].status},
             )
@@ -438,16 +438,16 @@ async def assert_text_sources(
 def assert_base_model_exportable(base_model: BaseModelCatalog | None) -> BaseModelCatalog:
     """Is the base model suitable for an untrained GGUF conversion?"""
     if base_model is None or not base_model.is_enabled:
-        raise NotFoundError("Taban model bulunamadi.")
+        raise NotFoundError("Base model not found.")
     if base_model.weights_format != "hf" or not (base_model.hf_id or base_model.local_path):
         raise ValidationError(
-            "Yalnizca Hugging Face (safetensors) agirlikli modeller GGUF'a cevrilir; "
-            "bu model zaten GGUF.",
+            "Only models with Hugging Face (safetensors) weights are converted to GGUF; "
+            "this model is already GGUF.",
             code="base_export_not_convertible",
         )
     if base_model.modality != "text" or not set(base_model.task_types or []) & CAUSAL_LM_TASKS:
         raise ValidationError(
-            "Egitimsiz GGUF donusumu yalnizca metin ureten dil modelleri icindir.",
+            "Untrained GGUF conversion is only for text-generating language models.",
             code="base_export_not_causal_lm",
             detail={"task_types": list(base_model.task_types or [])},
         )
@@ -469,8 +469,8 @@ async def _resolve_base_publish(
     """Publishing a completed GGUF series (same model, same project) to the Hub."""
     if not await hf_publish_token_configured():
         raise ConflictError(
-            "Yayin icin yazma yetkili bir Hugging Face token'i gerekir "
-            "(Ayarlar > Kimlik bilgileri > yayin token'i).",
+            "Publishing needs a Hugging Face token with write access "
+            "(Settings > Credentials > publish token).",
             code="hf_publish_token_missing",
         )
     try:
@@ -483,7 +483,7 @@ async def _resolve_base_publish(
         source_id = uuid.UUID(str(config.get("source_export_id") or ""))
     except ValueError as exc:
         raise ValidationError(
-            "Yayinlanacak GGUF export'unu secin.", code="hub_source_export_not_found"
+            "Select the GGUF export to publish.", code="hub_source_export_not_found"
         ) from exc
     source = await session.get(ExportJob, source_id)
     if (
@@ -493,19 +493,20 @@ async def _resolve_base_publish(
         or source.target != str(ExportTarget.GGUF)
     ):
         raise NotFoundError(
-            "Bu modelin bu projede boyle bir GGUF export'u yok.",
+            "This model has no such GGUF export in this project.",
             code="hub_source_export_not_found",
         )
     if source.status != str(ExportStatus.COMPLETED):
         raise ConflictError(
-            "Kaynak GGUF export'u henuz tamamlanmadi.",
+            "The source GGUF export has not finished yet.",
             code="hub_source_not_ready",
             detail={"status": source.status},
         )
     card = str(config.get("model_card") or "").strip()
     if not card or len(card) > MAX_MODEL_CARD_CHARS:
         raise ValidationError(
-            "Model karti (README.md) gerekli; lisans ve kisitlar agirliklarla birlikte gider.",
+            "A model card (README.md) is required; the license and restrictions travel "
+            "with the weights.",
             code="hub_model_card_required",
             detail={"max_chars": MAX_MODEL_CARD_CHARS},
         )
@@ -529,7 +530,7 @@ async def create_base_model_export_job(
     publishes a completed GGUF series to the Hugging Face Hub."""
     if target not in BASE_MODEL_TARGETS_ALLOWED:
         raise ValidationError(
-            "Taban modelden (egitimsiz) yalnizca GGUF uretilir ve yayinlanir.",
+            "From a base model (untrained) only GGUF is built and published.",
             code="base_export_target_unsupported",
             detail={"supported": [str(t) for t in BASE_MODEL_TARGETS_ALLOWED]},
         )
@@ -563,7 +564,7 @@ async def create_base_model_export_job(
     ).scalar_one_or_none()
     if duplicate is not None:
         raise ConflictError(
-            "Bu taban model icin bu projede ayni hedefte calisan bir export zaten var.",
+            "An export to the same target is already running for this base model in this project.",
             code="export_already_running",
             detail={"export_job_id": str(duplicate.id)},
         )
@@ -660,7 +661,7 @@ def _text_source(section: str, value: Any) -> dict[str, Any]:
     """Source of the imatrix / evaluation text: dataset version + text field."""
     if not isinstance(value, dict) or not value.get("dataset_version_id"):
         raise ValidationError(
-            f"'{section}' icin bir veri seti versiyonu secin.",
+            f"Select a dataset version for '{section}'.",
             code="gguf_text_source_invalid",
             detail={"section": section},
         )
@@ -668,7 +669,7 @@ def _text_source(section: str, value: Any) -> dict[str, Any]:
         version_id = str(uuid.UUID(str(value["dataset_version_id"])))
     except ValueError as exc:
         raise ValidationError(
-            f"'{section}' veri seti versiyonu gecersiz.",
+            f"The '{section}' dataset version is invalid.",
             code="gguf_text_source_invalid",
             detail={"section": section},
         ) from exc
@@ -683,7 +684,7 @@ def _text_source(section: str, value: Any) -> dict[str, Any]:
     if split is not None:
         if not isinstance(split, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", split):
             raise ValidationError(
-                f"'{section}.split' gecersiz.",
+                f"'{section}.split' is invalid.",
                 code="gguf_text_source_invalid",
                 detail={"section": section, "field": "split"},
             )
@@ -692,7 +693,7 @@ def _text_source(section: str, value: Any) -> dict[str, Any]:
         raw = value.get(key, defaults[key])
         if not isinstance(raw, int) or isinstance(raw, bool) or not low <= raw <= high:
             raise ValidationError(
-                f"'{section}.{key}' {low} ile {high} arasinda bir tam sayi olmali.",
+                f"'{section}.{key}' must be an integer between {low} and {high}.",
                 code="gguf_text_source_invalid",
                 detail={"section": section, "field": key, "min": low, "max": high},
             )
@@ -705,7 +706,7 @@ def _resolve_gguf(resolved: dict[str, Any], *, from_base: bool) -> None:
     invalid = [q for q in requested if q not in GGUF_EXPORT_KEYS]
     if invalid:
         raise ValidationError(
-            f"Desteklenmeyen GGUF quantization: {', '.join(invalid)}",
+            f"Unsupported GGUF quantization: {', '.join(invalid)}",
             code="invalid_gguf_quantization",
             detail={"supported": GGUF_EXPORT_KEYS},
         )
@@ -713,7 +714,7 @@ def _resolve_gguf(resolved: dict[str, Any], *, from_base: bool) -> None:
     outtype = str(resolved.get("outtype") or ("bf16" if from_base else "f16")).lower()
     if outtype not in GGUF_OUTTYPES:
         raise ValidationError(
-            f"GGUF ara dosya tipi bf16 ya da f16 olmali: {outtype}",
+            f"The GGUF intermediate file type must be bf16 or f16: {outtype}",
             code="invalid_gguf_outtype",
             detail={"supported": list(GGUF_OUTTYPES)},
         )
@@ -721,8 +722,8 @@ def _resolve_gguf(resolved: dict[str, Any], *, from_base: bool) -> None:
     prefix = resolved.get("file_prefix")
     if prefix is not None and not GGUF_FILE_PREFIX.match(str(prefix)):
         raise ValidationError(
-            "Dosya adi oneki harf ya da rakamla baslamali; yalnizca harf, rakam, nokta, "
-            "tire ve alt cizgi icerebilir (en fazla 100 karakter).",
+            "The file name prefix must start with a letter or digit and may contain only "
+            "letters, digits, dots, hyphens and underscores (at most 100 characters).",
             code="invalid_gguf_file_prefix",
         )
     for section in ("imatrix", "evaluation"):
@@ -731,8 +732,8 @@ def _resolve_gguf(resolved: dict[str, Any], *, from_base: bool) -> None:
     needs = sorted(set(requested) & GGUF_IMATRIX_REQUIRED)
     if needs and not resolved.get("imatrix"):
         raise ValidationError(
-            f"{', '.join(needs)} onem matrisi (imatrix) olmadan uretilemez; "
-            "bir kalibrasyon veri seti secin ya da bu turleri cikarin.",
+            f"{', '.join(needs)} cannot be built without an importance matrix (imatrix); "
+            "select a calibration dataset or remove these types.",
             code="gguf_imatrix_required",
             detail={"quantizations": needs},
         )
@@ -784,8 +785,8 @@ async def assert_export_not_in_use(session: AsyncSession, job: ExportJob) -> Non
     )
     if any(str((a.config_json or {}).get("source")) == source for a in active):
         raise ConflictError(
-            "Bu export'un ciktisi calisan bir Hugging Face yayininin kaynagi; yayin "
-            "bitmeden silinemez.",
+            "This export's output is the source of a running Hugging Face publish; it "
+            "cannot be deleted before the publish finishes.",
             code="export_in_use",
         )
 
@@ -795,7 +796,7 @@ async def get_export(session: AsyncSession, export_id: uuid.UUID) -> ExportJob:
         await session.execute(select(ExportJob).where(ExportJob.id == export_id))
     ).scalar_one_or_none()
     if job is None:
-        raise NotFoundError("Export job'u bulunamadi.")
+        raise NotFoundError("Export job not found.")
     return job
 
 
@@ -1003,7 +1004,7 @@ async def build_export_spec(session: AsyncSession, job: ExportJob) -> dict[str, 
             )
             if previous is None:
                 raise ConflictError(
-                    f"'{source}' kaynagi icin tamamlanmis bir export bulunamadi.",
+                    f"No completed export was found for the '{source}' source.",
                     code="source_export_missing",
                 )
             spec["source_prefix"] = f"exports/{version.id}/{previous.target}/{previous.id}"
@@ -1089,7 +1090,7 @@ async def stage_text_sources(
         version = await session.get(DatasetVersion, uuid.UUID(source["dataset_version_id"]))
         if version is None:
             raise NotFoundError(
-                f"'{section}' veri seti versiyonu bulunamadi.",
+                f"The '{section}' dataset version was not found.",
                 code="gguf_text_source_not_found",
                 detail={"section": section},
             )
@@ -1113,7 +1114,7 @@ async def stage_text_sources(
                     break
         if not pieces:
             raise ValidationError(
-                f"'{section}' veri setinin '{source['text_field']}' alaninda metin yok.",
+                f"The '{source['text_field']}' field of the '{section}' dataset has no text.",
                 code="gguf_text_source_empty",
                 detail={"section": section, "field": source["text_field"]},
             )

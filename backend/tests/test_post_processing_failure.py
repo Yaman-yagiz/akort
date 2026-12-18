@@ -143,7 +143,7 @@ async def test_the_failure_is_also_an_event_on_the_timeline(
     job_id, run_id = await _make_running_job(seeded["project_id"])
 
     async def exploding(*args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("s3 erisilemedi")
+        raise RuntimeError("s3 unreachable")
 
     monkeypatch.setattr(runner, "_archive_logs", exploding)
     await runner._finalize(
@@ -161,7 +161,7 @@ async def test_the_failure_is_also_an_event_on_the_timeline(
     assert len(events) == 1
     payload = events[0].payload_json
     assert payload["steps"] == [runner.POST_STEP_LOG_ARCHIVE]
-    assert "s3 erisilemedi" in payload["detail"]
+    assert "s3 unreachable" in payload["detail"]
 
 
 async def test_one_failed_step_does_not_skip_the_others(
@@ -177,7 +177,7 @@ async def test_one_failed_step_does_not_skip_the_others(
     reached: list[str] = []
 
     async def exploding_repro(*args: Any, **kwargs: Any) -> None:
-        raise OSError("git yok")
+        raise OSError("no git")
 
     async def record_vram(*args: Any, **kwargs: Any) -> None:
         reached.append("vram")
@@ -213,7 +213,7 @@ async def test_the_container_error_is_not_overwritten(
     job_id, run_id = await _make_running_job(seeded["project_id"])
 
     async def exploding(*args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("arsiv yazilamadi")
+        raise RuntimeError("archive could not be written")
 
     monkeypatch.setattr(runner, "_archive_logs", exploding)
     await runner._finalize(
@@ -230,7 +230,7 @@ async def test_the_container_error_is_not_overwritten(
     assert job.status == str(JobStatus.FAILED)
     assert job.error_code == str(JobErrorCode.RUNTIME)  # the container's code is kept
     assert "device-side assert" in job.error_message
-    assert "arsiv yazilamadi" in job.error_message
+    assert "archive could not be written" in job.error_message
 
 
 async def test_the_orphan_sweeper_never_sees_a_post_processing_crash(
@@ -334,7 +334,7 @@ async def test_a_failed_step_still_ends_post_processing_and_names_the_step(
     published: list[dict[str, Any]] = []
 
     async def exploding(*args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("s3 erisilemedi")
+        raise RuntimeError("s3 unreachable")
 
     async def record_publish(channel: str, payload: dict[str, Any]) -> None:
         if channel == runner.run_channel(str(run_id)):

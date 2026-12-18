@@ -15,8 +15,8 @@ const series = (...passed: Array<[number, number]>) => [
   },
 ]
 
-describe('Talimat izleme korumasi uyarisi', () => {
-  it('koruma durdurduysa adimi ve geri yuklenen checkpointi soyler', () => {
+describe('Instruction-following guard alert', () => {
+  it('if the guard stopped training it states the step and the restored checkpoint', () => {
     renderWithProviders(
       <InstructionGuardAlert
         series={series([0, 5], [500, 4], [1000, 2])}
@@ -42,7 +42,7 @@ describe('Talimat izleme korumasi uyarisi', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('yalnizca olcuyorsa dususu ve onlemi soyler', () => {
+  it('if it only measures it states the drop and the remedy', () => {
     renderWithProviders(
       <InstructionGuardAlert
         series={series([0, 5], [500, 0])}
@@ -53,7 +53,7 @@ describe('Talimat izleme korumasi uyarisi', () => {
     expect(screen.getByText(t('training.instructionGuard.advice'))).toBeInTheDocument()
   })
 
-  it('koruma kapaliysa ya da dusus yoksa gorunmez', () => {
+  it('hidden when the guard is off or there is no drop', () => {
     const { container } = renderWithProviders(
       <InstructionGuardAlert
         series={series([0, 5], [500, 5])}

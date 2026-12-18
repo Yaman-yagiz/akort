@@ -40,7 +40,7 @@ def test_every_format_declares_whether_it_uses_assets() -> None:
     handle the check deliberately.
     """
     missing = [str(f) for f in DatasetFormat if f not in ASSET_PATH_FIELD]
-    assert not missing, f"varlik karari verilmemis format: {missing}"
+    assert not missing, f"format without an asset decision: {missing}"
 
 
 def test_text_formats_are_not_checked() -> None:
@@ -74,7 +74,7 @@ def test_the_six_rows_five_images_case_is_caught() -> None:
     assert errors[0]["code"] == "asset_not_found"
     assert errors[0]["line"] == 6
     # The user must know WHAT TO DO.
-    assert "yukleyin" in errors[0]["message"]
+    assert "Upload the missing files" in errors[0]["message"]
 
 
 def test_a_complete_dataset_raises_nothing() -> None:
@@ -147,7 +147,7 @@ def test_large_lists_are_truncated_but_counted_in_full() -> None:
     result = cross_check(dataset_format=IMAGE, rows=_rows(*names), asset_names=set())
     assert result["missing_count"] == 500
     assert len(missing_errors(result, IMAGE)) == 20
-    assert "Toplam 500 eksik dosya" in missing_errors(result, IMAGE)[0]["message"]
+    assert "500 files are missing in total" in missing_errors(result, IMAGE)[0]["message"]
 
 
 def test_rows_without_a_path_are_left_to_the_format_validator() -> None:

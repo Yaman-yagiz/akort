@@ -98,7 +98,7 @@ def test_a_hand_entered_profile_is_not_labelled_measured() -> None:
         cpu_cores=8,
     )
     assert [note.code for note in profile.notes] == ["custom_profile"]
-    assert profile.vendor == "Ozel"
+    assert profile.vendor == "Custom"
 
 
 async def test_the_measurement_beats_the_configured_profile(
@@ -164,7 +164,7 @@ def test_the_power_missing_reason_is_not_mac_only() -> None:
     from pathlib import Path
 
     text = Path(run_report.__file__).read_text(encoding="utf-8")
-    assert "güç sayacı sunmayan bazı NVIDIA" in text
+    assert "some NVIDIA cards without a power counter" in text
 
 
 def test_the_model_card_prints_the_carbon_estimate() -> None:

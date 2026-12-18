@@ -432,7 +432,7 @@ builds on the previous one.
 
 ```
 Template      : llm-sft-lora
-Dataset       : Siber Guvenlik SFT (instruction)
+Dataset       : Cybersecurity SFT (instruction)
 Base model    : Qwen2.5 0.5B Instruct
 Configuration : DO NOT CHANGE THE DEFAULTS
 ```
@@ -759,9 +759,9 @@ llama-cli -m model-Q4_K_M.gguf -p "Merhaba" -n 40 -no-cnv
 | `exit code 2` (OOM) | Not enough VRAM | Automatic downscaling tries once; then `max_seq_length` ↓, batch ↓ |
 | The GPU looks empty in Infrastructure | Telemetry cannot be read | Make sure the worker started with `--gpus all` |
 | `worker.docker_unreachable` in the worker log | The proxy (`docker-proxy`) is not running or cannot read the socket | `./scripts/compose.sh ps docker-proxy`; `./scripts/compose.sh up -d docker-proxy worker-gpu worker-cpu`; proxy log: `./scripts/compose.sh logs docker-proxy` |
-| A job fails with "Imaj bu makinede yok" (image not on this machine) | The training image was not built (images are not pulled) | `make build-training-all build-export` |
+| A job fails with "Image not found on this machine" | The training image was not built (images are not pulled) | `make build-training-all build-export` |
 | The code was updated but a job/session behaves the old way, or a vLLM session fails with `PermissionError: '/cache/engine/...'` | `compose.sh up --build` builds only the API, the workers and the web; the training, export and inference images stay old (2026-10-15: the vLLM image of 13 October had no cache directory) | If `training/**/Dockerfile*` changed, rebuild the image concerned: `make build-export` (includes vLLM), and `make build-training-all` for training. With an old, unlabelled vLLM image the platform does not mount the cache volume; the session opens without a cache |
-| A job fails with "Docker API ... en az API 1.45" (at least API 1.45) | Docker Engine < 26 | Update Docker, or use `AKORT_DATA_DIR` in `.env` |
+| A job fails with "Docker API ... needs at least API 1.45" | Docker Engine < 26 | Update Docker, or use `AKORT_DATA_DIR` in `.env` |
 | `no kernel image is available for execution on the device` | RTX 50xx (sm_120), default CUDA 12.4 base | `make build-training-all build-export TRAINING_BASE=ngc` |
 | `make up-gpu` gives `unauthorized` / `manifest unknown` for MinIO | Old compose, `quay.io/minio` image | Current repository (`pgsty/minio`), or `.env` → `MINIO_IMAGE=<mirror>` |
 | The model is downloaded again on every run | The shared HF cache is not mounted | Is `TRAINING_HF_CACHE_VOLUME` set (`docker compose ... config`), `make smoke-train-docker` |

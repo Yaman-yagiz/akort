@@ -51,10 +51,10 @@ class VisionClassificationConfig(BaseTrainingConfig):
 SPEC = register(
     TemplateSpec(
         key="vision-classification",
-        name="Gorsel Siniflandirma",
+        name="Image Classification",
         description=(
-            "ViT / SigLIP / ConvNeXt ailesi modellerle gorsel siniflandirma. "
-            "224px ve ViT-Base ile 8 GB'de rahat."
+            "Image classification with ViT / SigLIP / ConvNeXt family models. "
+            "Comfortable on 8 GB with 224px and ViT-Base."
         ),
         modality=Modality.IMAGE,
         task_type=TaskType.IMAGE_CLASSIFICATION,
@@ -62,6 +62,6 @@ SPEC = register(
         image_ref="akort/training-vision-classification:1",
         entrypoint="python -u /app/train.py",
         accepted_formats=(DatasetFormat.IMAGE_CLASSIFICATION,),
-        tags=("gorsel", "siniflandirma", "vit"),
+        tags=("vision", "classification", "vit"),
     )
 )

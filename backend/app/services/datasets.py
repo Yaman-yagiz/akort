@@ -97,9 +97,9 @@ async def _name_conflict(
         # An archived record is not shown in the list; the user used to see only
         # "name taken" and could not understand why.
         raise ConflictError(
-            f"'{name}' adi bu projede ARSIVLENMIS bir veri setinde kullaniliyor. "
-            "Arsivlenmis veri setleri adlarini korur: farkli bir ad secin ya da "
-            "bir yonetici arsivlenmis veri setini kalici olarak silsin.",
+            f"The name '{name}' is used by an ARCHIVED dataset in this project. "
+            "Archived datasets keep their names: choose a different name or have "
+            "an administrator permanently delete the archived dataset.",
             code="dataset_name_taken",
             detail={
                 "archived": True,
@@ -108,7 +108,7 @@ async def _name_conflict(
             },
         )
     raise ConflictError(
-        "Bu projede ayni isimde bir veri seti zaten var.",
+        "A dataset with the same name already exists in this project.",
         code="dataset_name_taken",
         detail={"archived": False, "dataset_id": str(existing.id)},
     )
@@ -152,7 +152,7 @@ async def get_dataset(session: AsyncSession, dataset_id: uuid.UUID) -> Dataset:
         await session.execute(select(Dataset).where(Dataset.id == dataset_id))
     ).scalar_one_or_none()
     if dataset is None:
-        raise NotFoundError("Veri seti bulunamadi.")
+        raise NotFoundError("Dataset not found.")
     return dataset
 
 
@@ -161,7 +161,7 @@ async def get_version(session: AsyncSession, version_id: uuid.UUID) -> DatasetVe
         await session.execute(select(DatasetVersion).where(DatasetVersion.id == version_id))
     ).scalar_one_or_none()
     if version is None:
-        raise NotFoundError("Veri seti versiyonu bulunamadi.")
+        raise NotFoundError("Dataset version not found.")
     return version
 
 
@@ -173,8 +173,8 @@ def assert_dataset_writable(dataset: Dataset) -> None:
     """
     if dataset.archived_at is not None:
         raise ConflictError(
-            "Veri seti arsivlenmis; salt-okunurdur. Dosya yuklenemez, dogrulanamaz ve "
-            "yeni versiyon acilamaz.",
+            "The dataset is archived and read-only. Files cannot be uploaded or validated "
+            "and no new version can be opened.",
             code="dataset_archived",
             detail={"archived_at": dataset.archived_at.isoformat()},
         )
@@ -278,7 +278,7 @@ async def inherited_split_config(
 def _assert_mutable(version: DatasetVersion) -> None:
     if version.is_immutable:
         raise ConflictError(
-            "Bu versiyon degistirilemez (immutable). Yeni bir versiyon olusturun.",
+            "This version cannot be changed (immutable). Create a new version.",
             code="version_immutable",
         )
     if version.status not in {
@@ -286,7 +286,7 @@ def _assert_mutable(version: DatasetVersion) -> None:
         str(DatasetVersionStatus.INVALID),
     }:
         raise ConflictError(
-            f"Versiyon durumu '{version.status}' iken dosya eklenemez.",
+            f"Files cannot be added while the version status is '{version.status}'.",
             code="version_not_uploading",
         )
 
@@ -298,11 +298,11 @@ def safe_filename(filename: str) -> str:
     """Strips path separators; rejects reserved and hidden names."""
     safe = filename.replace("/", "_").replace("\\", "_").strip()
     if not safe or safe.startswith("."):
-        raise ValidationError("Gecersiz dosya adi.", code="invalid_filename")
+        raise ValidationError("Invalid file name.", code="invalid_filename")
     if safe.lower() in RESERVED_FILENAMES:
         raise ValidationError(
-            f"'{safe}' ayrilmis bir addir: platform split manifest'ini bu adla yazar. "
-            "Dosyayi baska bir adla yukleyin.",
+            f"'{safe}' is a reserved name: the platform writes the split manifest under "
+            "this name. Upload the file under a different name.",
             code="reserved_filename",
             detail={"reserved": sorted(RESERVED_FILENAMES)},
         )
@@ -415,9 +415,9 @@ async def assert_upload_capacity(
     disk = await _recent_disk_status(session)
     if disk.over_threshold:
         raise ResourceExhaustedError(
-            f"Disk kullanimi %{disk.used_percent:.1f} ve esik %{disk.threshold_percent}. "
-            "Yeni veri yuklenmiyor; eski checkpoint, export ya da veri seti versiyonlarini "
-            "silerek yer acin." + disk.release_hint(),
+            f"Disk usage is {disk.used_percent:.1f}% and the threshold is "
+            f"{disk.threshold_percent}%. No new data is accepted; free up space by "
+            "deleting old checkpoints, exports or dataset versions." + disk.release_hint(),
             code="disk_threshold_exceeded",
             detail={"disk": disk.to_dict()},
         )
@@ -431,9 +431,9 @@ async def assert_upload_capacity(
     limit = float(project.quota_storage_gb) * GB
     if projected >= limit:
         raise ConflictError(
-            f"Proje depolama kotasi asilir: kullanilan {used['storage_gb']:.2f} GB + "
-            f"yuklenecek {incoming_bytes / GB:.2f} GB, kota {project.quota_storage_gb:g} GB. "
-            "Kullanilmayan veri seti versiyonlarini, export'lari veya checkpoint'leri silin.",
+            f"The project storage quota would be exceeded: {used['storage_gb']:.2f} GB used + "
+            f"{incoming_bytes / GB:.2f} GB to upload, quota {project.quota_storage_gb:g} GB. "
+            "Delete unused dataset versions, exports or checkpoints.",
             code="quota_exceeded",
             detail={"exceeded": ["storage_gb"], "usage": used, "incoming_bytes": incoming_bytes},
         )
@@ -453,7 +453,7 @@ async def init_upload(
     safe_name = safe_filename(payload.filename)
     if payload.total_size_bytes is not None and payload.total_size_bytes > MAX_TOTAL_UPLOAD_BYTES:
         raise ValidationError(
-            "Dosya tek yukleme icin cok buyuk.",
+            "The file is too large for a single upload.",
             code="file_too_large",
             detail={"max_bytes": MAX_TOTAL_UPLOAD_BYTES},
         )
@@ -497,9 +497,9 @@ def single_chunk_staging_key(upload: DatasetUpload) -> str:
 
 def _check_upload_open(upload: DatasetUpload) -> None:
     if upload.completed_at is not None:
-        raise ConflictError("Bu yukleme zaten tamamlandi.", code="upload_completed")
+        raise ConflictError("This upload is already complete.", code="upload_completed")
     if upload.aborted_at is not None:
-        raise ConflictError("Bu yukleme iptal edildi.", code="upload_aborted")
+        raise ConflictError("This upload was cancelled.", code="upload_aborted")
 
 
 async def _lock_upload(session: AsyncSession, upload: DatasetUpload) -> DatasetUpload:
@@ -530,19 +530,19 @@ async def upload_chunk(
     total = upload.total_chunks or 1
     if not 1 <= chunk_index <= total:
         raise ValidationError(
-            f"chunk_index 1 ile {total} arasinda olmalidir.", code="invalid_chunk_index"
+            f"chunk_index must be between 1 and {total}.", code="invalid_chunk_index"
         )
     if chunk_index in (upload.received_chunks or []):
-        raise ConflictError("Bu parca zaten yuklendi.", code="chunk_already_received")
+        raise ConflictError("This part was already uploaded.", code="chunk_already_received")
     if total > 1 and chunk_index < total and len(data) < MIN_PART_SIZE:
         raise ValidationError(
-            "Son parca disindaki her parca en az 5 MiB olmalidir.",
+            "Every part except the last one must be at least 5 MiB.",
             code="chunk_too_small",
             detail={"min_bytes": MIN_PART_SIZE, "received_bytes": len(data)},
         )
     if int(upload.size_bytes or 0) + len(data) > MAX_TOTAL_UPLOAD_BYTES:
         raise ValidationError(
-            "Dosya tek yukleme icin cok buyuk.",
+            "The file is too large for a single upload.",
             code="file_too_large",
             detail={"max_bytes": MAX_TOTAL_UPLOAD_BYTES},
         )
@@ -566,7 +566,7 @@ async def upload_chunk(
     if chunk_index in received:
         # The same part arrived in two requests at once. If the content is the same
         # the ETag is too (the part's MD5); the record stays single.
-        raise ConflictError("Bu parca zaten yuklendi.", code="chunk_already_received")
+        raise ConflictError("This part was already uploaded.", code="chunk_already_received")
     if etag is not None:
         locked.parts_json = [
             *(locked.parts_json or []),
@@ -587,7 +587,7 @@ async def complete_upload(
     if len(locked.received_chunks or []) != total:
         missing = sorted(set(range(1, total + 1)) - set(locked.received_chunks or []))
         raise ConflictError(
-            "Tum parcalar yuklenmeden yukleme tamamlanamaz.",
+            "The upload cannot be completed before all parts are uploaded.",
             code="chunks_missing",
             detail={"missing": missing[:20]},
         )
@@ -629,7 +629,7 @@ async def abort_upload(session: AsyncSession, upload: DatasetUpload) -> None:
     # endpoint used to say "cancelled and cleaned up" but left the file in place and
     # wrote both completed and cancelled marks to the record. A second cancel is harmless.
     if upload.completed_at is not None:
-        raise ConflictError("Bu yukleme zaten tamamlandi.", code="upload_completed")
+        raise ConflictError("This upload is already complete.", code="upload_completed")
     if upload.aborted_at is not None:
         return
     if upload.upload_id:
@@ -656,7 +656,7 @@ async def upload_single_file(
     _assert_mutable(version)
     if len(content) > MAX_SINGLE_UPLOAD_BYTES:
         raise ValidationError(
-            "Bu boyut icin parcali yukleme kullanin.",
+            "Use a multipart upload for this size.",
             code="file_too_large",
             detail={"max_bytes": MAX_SINGLE_UPLOAD_BYTES},
         )
@@ -685,7 +685,10 @@ async def delete_file(
     assert_dataset_writable(dataset)
     _assert_mutable(version)
     if file_row.role == str(DatasetFileRole.MANIFEST):
-        raise ConflictError("Split manifest'i platforma aittir; silinemez.", code="manifest_file")
+        raise ConflictError(
+            "The split manifest belongs to the platform; it cannot be deleted.",
+            code="manifest_file",
+        )
     others = int(
         (
             await session.execute(
@@ -725,7 +728,7 @@ async def request_validation(
         )
     ).scalars()
     if not list(files):
-        raise ValidationError("Once en az bir dosya yukleyin.", code="no_files")
+        raise ValidationError("Upload at least one file first.", code="no_files")
 
     # The split settings given when the version was created are KEPT if the client
     # does not send them again. `validate {}` used to silently overwrite them with
@@ -1107,16 +1110,17 @@ async def version_references(
 
 def _in_use_error(references: dict[str, list[dict[str, Any]]], what: str) -> ConflictError:
     labels = {
-        "training_jobs": "egitim isi",
-        "sweeps": "hiperparametre taramasi",
-        "evaluation_suites": "degerlendirme paketi",
-        "label_projects": "etiketleme projesi",
-        "rag_corpora": "RAG korpusu",
+        "training_jobs": "training job(s)",
+        "sweeps": "hyperparameter sweep(s)",
+        "evaluation_suites": "evaluation suite(s)",
+        "label_projects": "labeling project(s)",
+        "rag_corpora": "RAG corpus(es)",
     }
     summary = ", ".join(f"{len(items)} {labels.get(key, key)}" for key, items in references.items())
     return ConflictError(
-        f"{what} kullanimda ({summary}). Model soy agaci (hangi veriyle egitildi / "
-        "olculdu) bozulmasin diye silinemez; bunun yerine veri setini arsivleyebilirsiniz.",
+        f"{what} in use ({summary}). It cannot be deleted so that the model lineage "
+        "(which data it was trained / measured on) stays intact; you can archive the "
+        "dataset instead.",
         code="version_in_use",
         detail={"references": references},
     )
@@ -1128,7 +1132,7 @@ async def delete_version(
     """Permanently deletes the version and ALL its objects in MinIO."""
     references = await version_references(session, [version.id])
     if references:
-        raise _in_use_error(references, f"v{version.version_no}")
+        raise _in_use_error(references, f"Version v{version.version_no} is")
     count = int(
         (
             await session.execute(
@@ -1138,7 +1142,7 @@ async def delete_version(
     )
     if count <= 1:
         raise ConflictError(
-            "Veri setinin tek versiyonu silinemez; veri setinin tamamini silin.",
+            "The only version of a dataset cannot be deleted; delete the whole dataset.",
             code="last_version",
         )
     uploads = list(
@@ -1198,7 +1202,7 @@ async def delete_dataset(session: AsyncSession, dataset: Dataset) -> dict[str, A
     )
     references = await version_references(session, version_ids)
     if references:
-        raise _in_use_error(references, f"'{dataset.name}' veri setinin versiyonlari")
+        raise _in_use_error(references, f"The versions of the '{dataset.name}' dataset are")
     for upload in (
         await session.execute(
             select(DatasetUpload).where(
@@ -1307,8 +1311,8 @@ async def diff_versions(
     for version in (base, target):
         if version.status != str(DatasetVersionStatus.READY):
             raise ConflictError(
-                f"v{version.version_no} hazir (ready) degil; fark yalnizca dogrulanmis "
-                "versiyonlar arasinda hesaplanir.",
+                f"v{version.version_no} is not ready; the diff is only computed between "
+                "validated versions.",
                 code="version_not_ready",
             )
     base_keys, base_split, base_entries = _manifest_index(await read_split_manifest(session, base))

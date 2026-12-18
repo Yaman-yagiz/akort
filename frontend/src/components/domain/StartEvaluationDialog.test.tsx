@@ -65,10 +65,10 @@ function mount(props: Partial<Parameters<typeof StartEvaluationDialog>[0]> = {})
   )
 }
 
-describe('Degerlendirme baslat diyalogu', () => {
+describe('Start evaluation dialog', () => {
   beforeEach(() => signInAsResearcher())
 
-  it('onerilen varsayilanlarla dogru uca dogru govdeyi gonderir ve detaya gider', async () => {
+  it('sends the correct body to the correct endpoint with the suggested defaults and goes to the detail', async () => {
     const { calls } = routes()
     mount({ versionId: VERSION_ID, targetLabel: 'log-siniflandirici v2' })
 
@@ -90,7 +90,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     })
   })
 
-  it('checkpoint hedefi checkpoint_id ile gider, versiyon kimligi gonderilmez', async () => {
+  it('a checkpoint target goes with checkpoint_id, no version id is sent', async () => {
     const { calls } = routes()
     mount({
       checkpointId: 'ckpt-100',
@@ -108,7 +108,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     expect(body).not.toHaveProperty('model_version_id')
   })
 
-  it('uretken gorevde cogunluk baseline kapali, onceki versiyon secili; yargic setten okunur', async () => {
+  it('on a generative task the majority baseline is off and the previous version selected; the judge is read from the suite', async () => {
     routes()
     mount({ checkpointId: 'ckpt-100', targetLabel: 'sft · step-10', taskType: 'llm-sft' })
     const previous = await screen.findByRole('radio', {
@@ -119,7 +119,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     expect(screen.getByText('Qwen/Qwen2.5-0.5B')).toBeInTheDocument()
   })
 
-  it('baglamsiz acilista versiyon secilir; set yoksa set olusturma yolu gosterilir', async () => {
+  it('opening without context selects a version; without a suite the way to create one is shown', async () => {
     routes({ '/v1/evaluation-suites': [] })
     mount()
     expect(await screen.findByText(t('flows.evaluate.noSuites'))).toBeInTheDocument()
@@ -130,7 +130,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     expect(screen.getByRole('button', { name: t('evaluations.run') })).toBeDisabled()
   })
 
-  it('sunucu reddederse nedeni diyalogda soyler', async () => {
+  it('if the server rejects, the dialog states the reason', async () => {
     routes({
       'POST /v1/evaluation-runs': apiError(
         409,
@@ -145,7 +145,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     // The reason is given in the UI language (translation of the server code, `lib/api.ts`).
     expect(await screen.findByText(t('errors.version_without_checkpoint'))).toBeInTheDocument()
   })
-  it('versiyon, set ve baseline elle secilir; gorev uyusmazligi uyarilir', async () => {
+  it('version, suite and baseline are chosen by hand; a task mismatch gets a warning', async () => {
     const { calls } = routes({
       '/v1/model-versions': page([
         makeVersion(),
@@ -183,7 +183,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     })
   })
 
-  it('oturum hedefinde olculen oturum ve yargicin yeri secilir', async () => {
+  it("for a session target the measured session and the judge's place are chosen", async () => {
     const ready = (id: string, name: string, ref: string) => ({
       id,
       name,
@@ -232,7 +232,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     })
   })
 
-  it('oturum hedefi: yalnizca uretim setleri, govdede yalnizca oturum kimligi', async () => {
+  it('session target: only generation suites, only the session id in the body', async () => {
     const { calls } = routes({
       '/v1/inference/sessions': page([
         {
@@ -266,7 +266,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     expect(body.checkpoint_id).toBeUndefined()
   })
 
-  it('yargic oturumu: setin yargic modelini sunan oturum onceden secili gelir ve gonderilir', async () => {
+  it("judge session: the session serving the suite's judge model is preselected and sent", async () => {
     const { calls } = routes({
       '/v1/inference/sessions': page([
         {

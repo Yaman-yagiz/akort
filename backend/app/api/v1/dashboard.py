@@ -78,7 +78,7 @@ async def _count(session: DbSession, stmt: Select[Any]) -> int:
 
 @router.get(
     "/pulse",
-    summary="Menu rozetleri ve sistem nabzi (hafif)",
+    summary="Menu badges and system pulse (lightweight)",
     dependencies=[Allow("authenticated")],
 )
 async def pulse(
@@ -162,7 +162,7 @@ async def pulse(
     }
 
 
-@router.get("", summary="Dashboard ozeti", dependencies=[Allow("authenticated")])
+@router.get("", summary="Dashboard summary", dependencies=[Allow("authenticated")])
 async def dashboard(
     session: DbSession,
     user: CurrentUser,

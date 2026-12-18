@@ -39,22 +39,22 @@ def validate_preference(rows: list[dict[str, Any]]) -> ValidationReport:
         system = row.get("system")
 
         if not isinstance(prompt, str) or len(prompt.strip()) < MIN_TEXT_LENGTH:
-            report.add_error(line, "missing_prompt", "'prompt' bos olamaz.")
+            report.add_error(line, "missing_prompt", "'prompt' must not be empty.")
             continue
         if not isinstance(chosen, str) or not chosen.strip():
-            report.add_error(line, "missing_chosen", "'chosen' bos olamaz.")
+            report.add_error(line, "missing_chosen", "'chosen' must not be empty.")
             continue
         if not isinstance(rejected, str) or not rejected.strip():
-            report.add_error(line, "missing_rejected", "'rejected' bos olamaz.")
+            report.add_error(line, "missing_rejected", "'rejected' must not be empty.")
             continue
         if system is not None and not isinstance(system, str):
-            report.add_error(line, "invalid_system", "'system' metin veya null olmalidir.")
+            report.add_error(line, "invalid_system", "'system' must be a string or null.")
             continue
         if chosen.strip() == rejected.strip():
             report.add_error(
                 line,
                 "identical_pair",
-                "'chosen' ve 'rejected' ayni; tercih sinyali yok.",
+                "'chosen' and 'rejected' are the same; there is no preference signal.",
             )
             identical += 1
             continue
@@ -91,8 +91,8 @@ def validate_preference(rows: list[dict[str, Any]]) -> ValidationReport:
                 {
                     "code": "length_bias",
                     "message": (
-                        f"Orneklerin %{ratio * 100:.0f}'inde tercih edilen yanit daha "
-                        "uzun. Model icerik yerine uzunluk ogrenebilir."
+                        f"In {ratio * 100:.0f}% of the examples the chosen answer is the "
+                        "longer one. The model may learn length instead of content."
                     ),
                     "longer_chosen_ratio": round(ratio, 4),
                 }
@@ -111,12 +111,14 @@ def validate_raw_text(rows: list[dict[str, Any]]) -> ValidationReport:
         report.row_count += 1
         text = row.get("text")
         if not isinstance(text, str):
-            report.add_error(line, "missing_text", "'text' alani zorunludur.")
+            report.add_error(line, "missing_text", "The 'text' field is required.")
             continue
         stripped = text.strip()
         if len(stripped) < 32:
             report.add_error(
-                line, "text_too_short", "Devam egitimi icin metin en az 32 karakter olmalidir."
+                line,
+                "text_too_short",
+                "For continued pretraining the text must be at least 32 characters.",
             )
             continue
         lengths.append(len(stripped))
@@ -136,7 +138,8 @@ def validate_raw_text(rows: list[dict[str, Any]]) -> ValidationReport:
             {
                 "code": "small_corpus",
                 "message": (
-                    "Korpus 500 bin karakterin altinda; devam egitiminin etkisi sinirli olabilir."
+                    "The corpus is under 500 thousand characters; continued pretraining may "
+                    "have a limited effect."
                 ),
             }
         )
@@ -158,23 +161,23 @@ def validate_token_classification(rows: list[dict[str, Any]]) -> ValidationRepor
         row_tags = row.get("tags")
 
         if not isinstance(tokens, list) or not tokens:
-            report.add_error(line, "missing_tokens", "'tokens' bos olmayan bir dizi olmalidir.")
+            report.add_error(line, "missing_tokens", "'tokens' must be a non-empty array.")
             continue
         if not isinstance(row_tags, list):
-            report.add_error(line, "missing_tags", "'tags' dizisi zorunludur.")
+            report.add_error(line, "missing_tags", "The 'tags' array is required.")
             continue
         if len(tokens) != len(row_tags):
             report.add_error(
                 line,
                 "length_mismatch",
-                f"'tokens' ({len(tokens)}) ve 'tags' ({len(row_tags)}) ayni uzunlukta olmalidir.",
+                f"'tokens' ({len(tokens)}) and 'tags' ({len(row_tags)}) must have the same length.",
             )
             continue
         if not all(isinstance(t, str) and t for t in tokens):
-            report.add_error(line, "invalid_token", "Tum token'lar bos olmayan metin olmalidir.")
+            report.add_error(line, "invalid_token", "Every token must be non-empty text.")
             continue
         if not all(isinstance(t, str) and t for t in row_tags):
-            report.add_error(line, "invalid_tag", "Tum etiketler bos olmayan metin olmalidir.")
+            report.add_error(line, "invalid_tag", "Every tag must be non-empty text.")
             continue
 
         for tag in row_tags:
@@ -212,8 +215,8 @@ def validate_token_classification(rows: list[dict[str, Any]]) -> ValidationRepor
                 {
                     "code": "broken_bio_sequence",
                     "message": (
-                        f"{broken} adet 'I-' etiketi karsilik gelen 'B-' olmadan "
-                        "basliyor. BIO semasi tutarsiz."
+                        f"{broken} 'I-' tags start without a matching 'B-'. The BIO "
+                        "scheme is inconsistent."
                     ),
                 }
             )
@@ -241,16 +244,16 @@ def validate_rerank_pair(rows: list[dict[str, Any]]) -> ValidationReport:
         label = row.get("label")
 
         if not isinstance(query, str) or not query.strip():
-            report.add_error(line, "missing_query", "'query' bos olamaz.")
+            report.add_error(line, "missing_query", "'query' must not be empty.")
             continue
         if not isinstance(document, str) or not document.strip():
-            report.add_error(line, "missing_document", "'document' bos olamaz.")
+            report.add_error(line, "missing_document", "'document' must not be empty.")
             continue
         if not isinstance(label, int | float) or isinstance(label, bool):
-            report.add_error(line, "missing_label", "'label' sayisal olmalidir.")
+            report.add_error(line, "missing_label", "'label' must be numeric.")
             continue
         if not 0.0 <= float(label) <= 1.0:
-            report.add_error(line, "label_out_of_range", "'label' 0 ile 1 arasinda olmalidir.")
+            report.add_error(line, "label_out_of_range", "'label' must be between 0 and 1.")
             continue
 
         labels.append(float(label))
@@ -280,7 +283,7 @@ def validate_rerank_pair(rows: list[dict[str, Any]]) -> ValidationReport:
         report.warnings.append(
             {
                 "code": "no_negatives",
-                "message": "Hicbir negatif ornek yok; yeniden siralama ogrenilemez.",
+                "message": "There are no negative examples; reranking cannot be learned.",
             }
         )
     if queries and len(valid) / max(1, len(queries)) < 2:
@@ -288,7 +291,8 @@ def validate_rerank_pair(rows: list[dict[str, Any]]) -> ValidationReport:
             {
                 "code": "too_few_pairs_per_query",
                 "message": (
-                    "Sorgu basina ortalama 2'den az belge var; karsilastirmali ogrenme zayif olur."
+                    "There are fewer than 2 documents per query on average; contrastive "
+                    "learning will be weak."
                 ),
             }
         )
@@ -317,15 +321,17 @@ def validate_image_classification(rows: list[dict[str, Any]]) -> ValidationRepor
         label = row.get("label")
 
         if not isinstance(image_path, str) or not image_path.strip():
-            report.add_error(line, "missing_image_path", "'image_path' bos olamaz.")
+            report.add_error(line, "missing_image_path", "'image_path' must not be empty.")
             continue
         if image_path.startswith("/") or ".." in image_path:
             report.add_error(
-                line, "unsafe_image_path", "'image_path' veri seti koklu goreli olmalidir."
+                line,
+                "unsafe_image_path",
+                "'image_path' must be relative to the dataset root.",
             )
             continue
         if image_path in seen:
-            report.add_error(line, "duplicate_image_path", "Ayni gorsel birden fazla kez.")
+            report.add_error(line, "duplicate_image_path", "The same image appears more than once.")
             continue
         normalized: str | list[str]
         if isinstance(label, list):
@@ -334,12 +340,12 @@ def validate_image_classification(rows: list[dict[str, Any]]) -> ValidationRepor
                 report.add_error(
                     line,
                     "invalid_label_list",
-                    "Cok etiketli satirda 'label' bos olmayan metin/sayi listesi olmalidir.",
+                    "In a multi-label row 'label' must be a non-empty list of text/numbers.",
                 )
                 continue
             normalized = multi
         elif label is None or not isinstance(label, str | int):
-            report.add_error(line, "missing_label", "'label' zorunludur.")
+            report.add_error(line, "missing_label", "'label' is required.")
             continue
         else:
             normalized = str(label)
@@ -376,14 +382,14 @@ def validate_image_classification(rows: list[dict[str, Any]]) -> ValidationRepor
     }
     add_multi_label_summary(report, multi_rows=multi_rows, label_total=label_total, total=total)
     if len(labels) < 2:
-        report.warnings.append({"code": "single_class", "message": "Tek sinif var."})
+        report.warnings.append({"code": "single_class", "message": "There is only one class."})
     if labels:
         minority = min(labels.values()) / total
         if minority < 0.02:
             report.warnings.append(
                 {
                     "code": "severe_class_imbalance",
-                    "message": "Azinlik sinifi orani %2'nin altinda.",
+                    "message": "The minority class ratio is below 2%.",
                     "minority_ratio": round(minority, 5),
                 }
             )
@@ -409,11 +415,11 @@ def validate_tabular(rows: list[dict[str, Any]]) -> ValidationReport:
         payload = {k: v for k, v in row.items() if not k.startswith("__")}
         label = payload.get("label")
         if label is None:
-            report.add_error(line, "missing_label", "'label' kolonu zorunludur.")
+            report.add_error(line, "missing_label", "The 'label' column is required.")
             continue
         features = {k: v for k, v in payload.items() if k != "label"}
         if not features:
-            report.add_error(line, "no_features", "En az bir ozellik kolonu gerekir.")
+            report.add_error(line, "no_features", "At least one feature column is required.")
             continue
 
         column_sets[frozenset(features)] += 1
@@ -444,13 +450,13 @@ def validate_tabular(rows: list[dict[str, Any]]) -> ValidationReport:
             {
                 "code": "inconsistent_columns",
                 "message": (
-                    f"{len(column_sets)} farkli kolon kumesi var; eksik kolonlar "
-                    "bos deger olarak islenecek."
+                    f"There are {len(column_sets)} different column sets; missing columns "
+                    "will be treated as empty values."
                 ),
             }
         )
     if len(labels) < 2:
-        report.warnings.append({"code": "single_class", "message": "Tek sinif var."})
+        report.warnings.append({"code": "single_class", "message": "There is only one class."})
     return report
 
 

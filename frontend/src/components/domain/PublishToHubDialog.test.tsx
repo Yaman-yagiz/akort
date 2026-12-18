@@ -57,7 +57,7 @@ function open(readiness: unknown, onPost?: (body: unknown) => void) {
 describe('PublishToHubDialog', () => {
   beforeEach(() => vi.unstubAllGlobals())
 
-  it('varsayilan olarak OZEL depo secilidir', async () => {
+  it('a PRIVATE repo is selected by default', async () => {
     open(READY)
     await waitFor(() =>
       expect(screen.getByRole('radio', { name: /Private/ })).toHaveAttribute(
@@ -68,7 +68,7 @@ describe('PublishToHubDialog', () => {
     expect(screen.getByRole('button', { name: /Publish privately/ })).toBeInTheDocument()
   })
 
-  it('herkese acik secilince acik bir uyari gosterir', async () => {
+  it('shows a clear warning when public is selected', async () => {
     open(READY)
     await userEvent.click(screen.getByRole('radio', { name: /Public/ }))
     expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument()
@@ -76,7 +76,7 @@ describe('PublishToHubDialog', () => {
     expect(screen.getByRole('button', { name: /Publish publicly/ })).toBeInTheDocument()
   })
 
-  it('token yoksa engeli onceden gosterir ve gondermeyi kapatir', async () => {
+  it('without a token shows the blocker up front and disables sending', async () => {
     open(NO_TOKEN)
     // The blocker text is not the server's sentence but the code's equivalent in the UI language.
     await waitFor(() =>
@@ -86,7 +86,7 @@ describe('PublishToHubDialog', () => {
     expect(screen.getByRole('button', { name: /Publish privately/ })).toBeDisabled()
   })
 
-  it('gecersiz depo kimligiyle gonderilemez', async () => {
+  it('cannot be sent with an invalid repo id', async () => {
     open(READY)
     await waitFor(() => expect(screen.getByPlaceholderText('org/model-name')).toBeInTheDocument())
     await userEvent.type(screen.getByPlaceholderText('org/model-name'), 'sadece-depo')
@@ -94,7 +94,7 @@ describe('PublishToHubDialog', () => {
     expect(screen.getByText(/username\/model-name/)).toBeInTheDocument()
   })
 
-  it('gecerli depo kimligiyle dogru govdeyi gonderir', async () => {
+  it('sends the correct body with a valid repo id', async () => {
     const posted: unknown[] = []
     open(READY, (body) => posted.push(body))
     await waitFor(() => expect(screen.getByPlaceholderText('org/model-name')).toBeInTheDocument())
@@ -116,7 +116,7 @@ describe('PublishToHubDialog', () => {
     })
   })
 
-  it('onaylanmadan yayinlama istegi GITMEZ', async () => {
+  it('the publish request is NOT sent without confirmation', async () => {
     const posted: unknown[] = []
     open(READY, (body) => posted.push(body))
     await waitFor(() => expect(screen.getByPlaceholderText('org/model-name')).toBeInTheDocument())
@@ -131,7 +131,7 @@ describe('PublishToHubDialog', () => {
     expect(posted).toHaveLength(0)
   })
 
-  it('herkese acik GGUF yayini: uyari, kaynak, commit mesaji ve PR secimi govdeye gider', async () => {
+  it('public GGUF publish: warning, source, commit message and PR choice go into the body', async () => {
     useToastStore.setState({ toasts: [] })
     const { calls } = stubApi({
       '/v1/exports/publish-readiness/v1': {
@@ -185,7 +185,7 @@ describe('PublishToHubDialog', () => {
     })
   })
 
-  it('iki kisi kurali: yayin bir onay istegine doner', async () => {
+  it('two-person rule: the publish turns into an approval request', async () => {
     useToastStore.setState({ toasts: [] })
     const { calls } = stubApi({
       '/v1/exports/publish-readiness/v1': READY,
@@ -218,7 +218,7 @@ describe('PublishToHubDialog', () => {
     })
   })
 
-  it('sunucu iki kisi kuralini bildirirse onay istenmesi gerektigi soylenir; diger ret aynen', async () => {
+  it('if the server reports the two-person rule it says an approval must be requested; other rejections as is', async () => {
     let code = 'two_person_rule'
     stubApi({
       '/v1/exports/publish-readiness/v1': READY,
@@ -242,7 +242,7 @@ describe('PublishToHubDialog', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('vazgec diyalogu kapatir', async () => {
+  it('cancel closes the dialog', async () => {
     stub(READY)
     const onClose = vi.fn()
     renderWithProviders(<PublishToHubDialog open onClose={onClose} versionId={'v1' as never} />)
@@ -250,7 +250,7 @@ describe('PublishToHubDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('yalnizca hazir kaynaklar listelenir', async () => {
+  it('only ready sources are listed', async () => {
     stub({ ...READY, available_sources: ['adapter', 'gguf'] })
     renderWithProviders(<PublishToHubDialog open onClose={() => {}} versionId={'v1' as never} />)
     await waitFor(() => expect(screen.getByText(/What to upload/)).toBeInTheDocument())

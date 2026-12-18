@@ -35,7 +35,7 @@ def ensure_catalog(client: Any, models: list[str]) -> dict[str, str]:
         if repo in known:
             continue
         preview = client.ok(client.post("/v1/base-models/inspect", json={"repo_id": repo}))
-        print("katalog onizleme:", repo, preview.get("param_count"), preview.get("license"))
+        print("catalog preview:", repo, preview.get("param_count"), preview.get("license"))
         created = client.ok(client.post("/v1/base-models", json={"repo_id": repo}), 201)
         known[repo] = created["id"]
     return known

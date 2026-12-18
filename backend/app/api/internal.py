@@ -38,22 +38,24 @@ async def _authorize(
     session: DbSession, run_id: uuid.UUID, authorization: str | None
 ) -> tuple[TrainingRun, TrainingJob]:
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise AuthenticationError("Job token eksik.", code="missing_job_token")
+        raise AuthenticationError("Job token is missing.", code="missing_job_token")
     payload = decode_token(authorization.split(" ", 1)[1].strip(), expected_type="job")
     if str(payload.get("run_id")) != str(run_id):
-        raise ForbiddenError("Bu token baska bir run'a ait.", code="job_token_run_mismatch")
+        raise ForbiddenError("This token belongs to another run.", code="job_token_run_mismatch")
     run = (
         await session.execute(select(TrainingRun).where(TrainingRun.id == run_id))
     ).scalar_one_or_none()
     if run is None:
-        raise NotFoundError("Run bulunamadi.")
+        raise NotFoundError("Run not found.")
     job = (
         await session.execute(select(TrainingJob).where(TrainingJob.id == run.job_id))
     ).scalar_one()
     return run, job
 
 
-@router.post("/runs/{run_id}/events", summary="Egitim olayi bildir", dependencies=[Allow("public")])
+@router.post(
+    "/runs/{run_id}/events", summary="Report a training event", dependencies=[Allow("public")]
+)
 async def post_event(
     run_id: uuid.UUID,
     event: EventIn,
@@ -65,7 +67,9 @@ async def post_event(
 
 
 @router.post(
-    "/runs/{run_id}/events/batch", summary="Toplu olay bildir", dependencies=[Allow("public")]
+    "/runs/{run_id}/events/batch",
+    summary="Report events in a batch",
+    dependencies=[Allow("public")],
 )
 async def post_events(
     run_id: uuid.UUID,
@@ -82,7 +86,7 @@ async def post_events(
 
 
 @router.get(
-    "/runs/{run_id}/control", summary="Iptal istegi var mi?", dependencies=[Allow("public")]
+    "/runs/{run_id}/control", summary="Is there a cancel request?", dependencies=[Allow("public")]
 )
 async def control(
     run_id: uuid.UUID,
@@ -107,7 +111,7 @@ class AlertmanagerPayload(BaseModel):
 @router.post(
     "/alerts",
     status_code=202,
-    summary="Izleme alarmi (Alertmanager alicisi)",
+    summary="Monitoring alert (Alertmanager receiver)",
     dependencies=[Allow("public")],
 )
 async def receive_alerts(

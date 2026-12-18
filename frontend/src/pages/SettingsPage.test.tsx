@@ -89,7 +89,7 @@ describe('SettingsPage', () => {
     [true, true],
     [false, false],
   ])(
-    'API dokumantasyonu baglantisi yalnizca belgeler aciksa (/health api_docs=%s) gosterilir',
+    'the API documentation link is shown only when the docs are on (/health api_docs=%s)',
     async (apiDocs, linked) => {
       settingsApi([ADMIN], { 'GET /health': { status: 'ok', app: 'Akort', api_docs: apiDocs } })
       renderWithProviders(<SettingsPage />)
@@ -105,7 +105,7 @@ describe('SettingsPage', () => {
     },
   )
 
-  it('parola degisir: kisa parolada kaydet kapali; yeni belirtecler saklanir ve bildirim cikar', async () => {
+  it('the password changes: save is disabled for a short password; the new tokens are stored and a notification appears', async () => {
     const { calls } = settingsApi([ADMIN], {
       'POST /v1/auth/change-password': {
         access_token: 'yeni-erisim',
@@ -140,7 +140,7 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('parola reddi kendi penceresinde gorunur; kapatinca silinir, kullanici penceresine tasinmaz', async () => {
+  it('a password rejection shows in its own dialog; it is cleared on close and not carried to the user dialog', async () => {
     settingsApi([ADMIN], {
       'POST /v1/auth/change-password': apiError(400, 'wrong_password_for_test', 'Parola yanlis.'),
     })
@@ -162,7 +162,7 @@ describe('SettingsPage', () => {
     expect(within(await screen.findByRole('dialog')).queryByText('Parola yanlis.')).toBeNull()
   })
 
-  it('yonetici kullanici olusturur: istek govdesi dogru, bildirim cikar, liste tazelenir', async () => {
+  it('an admin creates a user: correct request body, a notification appears, the list refreshes', async () => {
     const users: User[] = [ADMIN]
     const { calls } = settingsApi(users, {
       'POST /v1/users': (call: RecordedCall) => {
@@ -213,7 +213,7 @@ describe('SettingsPage', () => {
     ).toHaveValue('')
   })
 
-  it('kullanici olusturma reddi pencerede gorunur ve girilenler korunur', async () => {
+  it('a user creation rejection shows in the dialog and the input is kept', async () => {
     settingsApi([ADMIN], {
       'POST /v1/users': apiError(409, 'user_exists_for_test', 'Bu e-posta zaten kayitli.'),
     })
@@ -230,7 +230,7 @@ describe('SettingsPage', () => {
     expect(lastToast()).toBeUndefined()
   })
 
-  it('satirlar rol, aktiflik ve MFA durumunu gosterir; kendi satirinda islem dugmesi yok', async () => {
+  it("rows show the role, active state and MFA status; no action buttons on one's own row", async () => {
     settingsApi([ADMIN, AYSE, CAN])
     renderWithProviders(<SettingsPage />)
     const self = await rowOf('admin@example.com')
@@ -255,7 +255,7 @@ describe('SettingsPage', () => {
     expect(screen.getByText('local-process')).toBeInTheDocument()
   })
 
-  it('kullanici silme: e-posta yazdirilir, DELETE govdesi gider; ret bildirilir, basari listeyi tazeler', async () => {
+  it('user deletion: the email is typed, the DELETE body is sent; a rejection is reported, success refreshes the list', async () => {
     const users: User[] = [ADMIN, AYSE]
     let refuse = true
     const { calls } = settingsApi(users, {
@@ -295,7 +295,7 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(screen.queryByText(AYSE.email)).toBeNull())
   })
 
-  it('son sayfadaki son kullanici silinince onceki sayfaya donulur', async () => {
+  it('deleting the last user on the last page goes back to the previous page', async () => {
     const users: User[] = [
       ADMIN,
       ...Array.from(
@@ -331,7 +331,7 @@ describe('SettingsPage', () => {
     expect(userQueries(calls).at(-1)?.query.get('offset')).toBe('0')
   })
 
-  it('silme ve MFA sifirlama onayindan vazgecilince istek gitmez; sayfa boyutu degisir', async () => {
+  it('cancelling the delete and MFA reset confirmations sends no request; the page size changes', async () => {
     const users: User[] = [
       ADMIN,
       AYSE,
@@ -363,7 +363,7 @@ describe('SettingsPage', () => {
     expect(await rowOf('kisi9@ofis.lab')).toBeInTheDocument()
   })
 
-  it('MFA sifirlama: e-posta yazdirilir, POST govdesi gider; ret ve basari bildirilir', async () => {
+  it('MFA reset: the email is typed, the POST body is sent; rejection and success are reported', async () => {
     let refuse = true
     const { calls } = settingsApi([ADMIN, AYSE], {
       [`POST /v1/users/${AYSE.id}/mfa/reset`]: () =>
@@ -397,7 +397,7 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('duzenle dugmesi kullanici penceresini acar; ad degisikligi kaydedilir ve liste tazelenir', async () => {
+  it('the edit button opens the user dialog; a name change is saved and the list refreshes', async () => {
     const users: User[] = [ADMIN, { ...AYSE }]
     const { calls } = settingsApi(users, {
       [`PATCH /v1/users/${AYSE.id}`]: (call: RecordedCall) => {
@@ -432,7 +432,7 @@ describe('SettingsPage', () => {
     expect(userQueries(calls).length).toBeGreaterThan(before)
   })
 
-  it('yalnizca okuma yetkisi olan kullanici listeyi gorur, olusturamaz ve satir islemi yapamaz', async () => {
+  it('a user with read permission only sees the list, cannot create and cannot act on rows', async () => {
     useAuthStore.setState({
       user: {
         ...ADMIN,
@@ -447,13 +447,13 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('button', { name: t('settings.createUser') })).toBeNull()
   })
 
-  describe('gorunum', () => {
+  describe('appearance', () => {
     afterEach(async () => {
       await i18n.changeLanguage('en')
       localStorage.removeItem('akort.language')
     })
 
-    it('tema, yogunluk ve dil secimi hemen uygulanir', async () => {
+    it('theme, density and language choices apply immediately', async () => {
       settingsApi([ADMIN])
       renderWithProviders(<SettingsPage />)
       await userEvent.click(screen.getByRole('button', { name: t('settings.appearance') }))

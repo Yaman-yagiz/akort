@@ -29,7 +29,7 @@ def test_every_dataset_format_has_a_validator() -> None:
 
     covered = {*VALIDATORS, *AUDIO_VALIDATORS, *EXTENDED_VALIDATORS}
     missing = [str(f) for f in DatasetFormat if f not in covered]
-    assert not missing, f"dogrulayicisi olmayan format: {missing}"
+    assert not missing, f"format without a validator: {missing}"
 
 
 @pytest.mark.parametrize("dataset_format", list(DatasetFormat))
@@ -56,7 +56,7 @@ def test_every_export_target_has_an_image() -> None:
     from app.services.exports import EXPORT_IMAGES
 
     missing = [str(t) for t in ExportTarget if t not in EXPORT_IMAGES]
-    assert not missing, f"imaji tanimsiz export hedefi: {missing}"
+    assert not missing, f"export target without an image: {missing}"
 
 
 def test_every_template_maps_to_a_local_process_directory_or_is_refused() -> None:
@@ -105,7 +105,7 @@ def test_bitsandbytes_detector_covers_every_quantization_option() -> None:
 
     options = QuantizationConfig.model_fields["quantization"].annotation
     values = set(getattr(options, "__args__", ()))
-    assert values, "quantization secenekleri okunamadi"
+    assert values, "could not read the quantization options"
 
     for value in values:
         needs = _needs_bitsandbytes({"quantization": value, "optim": "adamw_torch"})
@@ -147,7 +147,7 @@ def test_every_preview_requiring_template_has_a_renderer() -> None:
         for fmt in spec.accepted_formats:
             if str(fmt) not in PREVIEWABLE_FORMATS:
                 uncovered.append(f"{spec.key} -> {fmt}")
-    assert not uncovered, f"onizleme render'i olmayan sablon/format: {uncovered}"
+    assert not uncovered, f"template/format without a preview render: {uncovered}"
 
 
 @pytest.mark.parametrize("dataset_format", sorted(DatasetFormat), ids=str)
@@ -187,7 +187,7 @@ def test_every_task_type_is_either_evaluable_or_refused(task_type: TaskType) -> 
         return
 
     assert str(task_type) in UNSUPPORTED_EVAL_REASONS, (
-        f"'{task_type}' ne destekleniyor ne de nedeni yazilmis"
+        f"'{task_type}' is neither supported nor has a written reason"
     )
     with pytest.raises(ValidationError) as exc:
         assert_evaluable(str(task_type))
@@ -229,7 +229,7 @@ def test_evaluable_set_matches_the_runner() -> None:
             if isinstance(value, ast.Call) and value.args:
                 value = value.args[0]
             runner_llm = set(ast.literal_eval(value))
-    assert runner_llm, "EVALUABLE_LLM_TASKS bulunamadi"
+    assert runner_llm, "EVALUABLE_LLM_TASKS not found"
 
     # Everything except the two types with their own runner paths takes the LLM path.
     assert EVALUABLE_TASK_TYPES - {"text-classification", "asr"} == runner_llm
@@ -252,7 +252,7 @@ def test_every_audit_action_has_a_human_label() -> None:
     for locale in ("tr", "en"):
         source = (root / f"{locale}.ts").read_text(encoding="utf-8")
         block = re.search(r"\n    actions: \{\n(.*?)\n    \},\n", source, re.S)
-        assert block, f"{locale}: audit.actions blogu bulunamadi"
+        assert block, f"{locale}: audit.actions block not found"
         body = block.group(1)
 
         labelled: set[str] = set()
@@ -270,7 +270,7 @@ def test_every_audit_action_has_a_human_label() -> None:
                 labelled.add(f"{group}.{entry.group(1)}")
 
         missing = sorted(set(known_actions()) - labelled)
-        assert not missing, f"{locale}: etiketi olmayan denetim islemi: {missing}"
+        assert not missing, f"{locale}: audit action without a label: {missing}"
 
 
 def _training_script(spec: object) -> object | None:
@@ -307,9 +307,9 @@ def test_produces_causal_lm_matches_the_training_scripts() -> None:
         uses_causal = "AutoModelForCausalLM" in script.read_text(encoding="utf-8")  # type: ignore[attr-defined]
         if uses_causal != spec.produces_causal_lm:
             mismatched.append(
-                f"{spec.key}: bayrak={spec.produces_causal_lm} ama betik causal_lm={uses_causal}"
+                f"{spec.key}: flag={spec.produces_causal_lm} but script causal_lm={uses_causal}"
             )
-    assert not mismatched, f"produces_causal_lm gercekle ayrismis: {mismatched}"
+    assert not mismatched, f"produces_causal_lm disagrees with reality: {mismatched}"
 
 
 def test_causal_lm_targets_are_a_subset_of_adapter_or_declared() -> None:
@@ -351,9 +351,9 @@ def test_produces_adapter_matches_the_training_scripts() -> None:
         uses_peft = bool(peft.search(script.read_text(encoding="utf-8")))
         if uses_peft != spec.produces_adapter:
             mismatched.append(
-                f"{spec.key}: bayrak={spec.produces_adapter} ama betik peft={uses_peft}"
+                f"{spec.key}: flag={spec.produces_adapter} but script peft={uses_peft}"
             )
-    assert not mismatched, f"produces_adapter gercekle ayrismis: {mismatched}"
+    assert not mismatched, f"produces_adapter disagrees with reality: {mismatched}"
 
 
 @pytest.mark.parametrize("target", sorted(ExportTarget), ids=str)
@@ -406,7 +406,7 @@ def test_smoke_config_deviations_are_justified() -> None:
             # A template may have more than one scenario (ORPO/DPO/KTO).
             template = case.get("template", name)
             properties = get_template(template).config_model.model_json_schema()["properties"]
-        except KeyError:  # pragma: no cover - sablon kayitli degilse atlanir
+        except KeyError:  # pragma: no cover - skipped if the template is not registered
             continue
         config = (
             dict(case["config"]) if case.get("bare") else {**smoke.BASE_CONFIG, **case["config"]}
@@ -422,8 +422,8 @@ def test_smoke_config_deviations_are_justified() -> None:
             unjustified.append(f"{name}.{key}: {default} -> {value}")
 
     assert not unjustified, (
-        "Gerekcesi yazilmamis boolean sapma. Sapma zorunluysa "
-        "`BOOLEAN_DEVIATIONS` icine NEDENIYLE ekleyin: " + ", ".join(sorted(unjustified))
+        "Boolean deviation without a written reason. If the deviation is required, "
+        "add it to `BOOLEAN_DEVIATIONS` WITH ITS REASON: " + ", ".join(sorted(unjustified))
     )
 
 
@@ -449,12 +449,12 @@ def test_every_declared_deviation_is_real() -> None:
 
     stale: list[str] = []
     for (scope, key), reason in smoke.BOOLEAN_DEVIATIONS.items():
-        assert len(reason) > 30, f"{scope}.{key}: gerekce fazla kisa"
+        assert len(reason) > 30, f"{scope}.{key}: reason is too short"
         applies = any(k == key for _, k in actual) if scope == "*" else (scope, key) in actual
         if not applies:
             stale.append(f"{scope}.{key}")
 
-    assert not stale, f"Artik yapilmayan sapma kayitta duruyor: {stale}"
+    assert not stale, f"A deviation no longer made is still on record: {stale}"
 
 
 def test_base_model_quantizations_are_known() -> None:
@@ -475,7 +475,7 @@ def test_base_model_quantizations_are_known() -> None:
 
     catalog = {q.key for q in TRAINING_QUANTIZATIONS}
     seeds = _seed_base_models()
-    assert seeds, "seed taban modelleri okunamadi"
+    assert seeds, "could not read the seed base models"
 
     unknown: list[str] = []
     for key, values in seeds.items():
@@ -483,7 +483,7 @@ def test_base_model_quantizations_are_known() -> None:
             if value in catalog or is_unquantized(value):
                 continue
             unknown.append(f"{key}: {value}")
-    assert not unknown, f"tanimsiz quantization degeri: {unknown}"
+    assert not unknown, f"undeclared quantization value: {unknown}"
 
 
 def _seed_base_models() -> dict[str, list[str]]:
@@ -522,18 +522,18 @@ def _seed_base_models() -> dict[str, list[str]]:
 # the list is a decision and its reason must be written here; it cannot be empty.
 CONFIRMATION_EXEMPT: dict[str, str] = {
     "abort_upload": (
-        "Yarim kalan bir yuklemeyi iptal eder. Kullanicinin olusturdugu bir "
-        "varlik degil, tamamlanmamis bir islemdir; iptal edilince kaybolan "
-        "sey zaten kullanilamaz durumdaydi."
+        "Cancels an unfinished upload. It is not an asset the user created "
+        "but an incomplete operation; what is lost on cancel was unusable "
+        "anyway."
     ),
     "clear_credential": (
-        "Sir silinir, veri silinmez. Yanlislikla silinirse admin yeniden "
-        "girer; geri donusu olmayan bir kayip yoktur."
+        "The secret is deleted, no data is. If it is deleted by mistake an admin "
+        "enters it again; there is no irreversible loss."
     ),
     "delete_view": (
-        "Kayitli gorunum kullanicinin KENDI filtre kisayoludur; veri, model ya "
-        "da baskasina ait bir sey silinmez. Silinen filtre iki tikla yeniden "
-        "kaydedilir."
+        "A saved view is the user's OWN filter shortcut; no data, model or "
+        "anything belonging to someone else is deleted. A deleted filter is "
+        "saved again in two clicks."
     ),
 }
 
@@ -580,17 +580,17 @@ def test_every_destructive_endpoint_asks_for_the_name() -> None:
         annotations = {str(value) for value in route.endpoint.__annotations__.values()}
         if "DeleteConfirmation" not in annotations:
             missing.append(f"{sorted(route.methods)} {route.path} ({route.name})")
-    assert not missing, f"onay istemeyen yikici uc: {missing}"
+    assert not missing, f"destructive endpoint without confirmation: {missing}"
 
 
 def test_every_exemption_carries_a_reason() -> None:
     """The exemption list is a store of reasons, not an escape hatch."""
     for name, reason in CONFIRMATION_EXEMPT.items():
-        assert len(reason) > 40, f"{name} icin gerekce yetersiz"
+        assert len(reason) > 40, f"reason for {name} is too thin"
 
 
 def test_the_exemption_list_has_no_dead_entries() -> None:
     """If a deleted endpoint's exemption stays in the list, the rule loosens."""
     names = {route.name for route in _destructive_endpoints()}
     stale = sorted(set(CONFIRMATION_EXEMPT) - names)
-    assert not stale, f"artik var olmayan uc icin muafiyet: {stale}"
+    assert not stale, f"exemption for an endpoint that no longer exists: {stale}"

@@ -123,7 +123,7 @@ def main() -> int:
         base_model = spec["base_model"]
         model_ref = base_model.get("local_path") or base_model.get("hf_id")
         if not model_ref:
-            reporter.error("data_error", {"message": "Taban model referansi yok."})
+            reporter.error("data_error", {"message": "No base model reference."})
             return EXIT_ERROR
 
         tokenizer = AutoTokenizer.from_pretrained(
@@ -200,8 +200,8 @@ def main() -> int:
                 "chat_template_missing",
                 {
                     "message": (
-                        "Tokenizer'in sohbet sablonu yok; tercih ciftleri duz metin "
-                        "olarak egitilir (sistem istemi basa eklenir)."
+                        "The tokenizer has no chat template; preference pairs are trained "
+                        "as plain text (the system prompt is prepended)."
                     )
                 },
             )
@@ -210,7 +210,7 @@ def main() -> int:
             splits.get("validation") or [], system_prompt, conversational=conversational
         )
         if not train_rows:
-            reporter.error("data_error", {"message": "Egitim bolumu bos."})
+            reporter.error("data_error", {"message": "The training split is empty."})
             return EXIT_ERROR
 
         train_dataset = Dataset.from_list(train_rows)

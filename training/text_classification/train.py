@@ -251,9 +251,9 @@ def main() -> int:
         label_names = sorted(labels)
         label_to_id = {name: index for index, name in enumerate(label_names)}
         if len(label_names) < 2:
-            reporter.error("data_error", {"message": "En az iki sinif gerekir."})
+            reporter.error("data_error", {"message": "At least two classes are required."})
             return EXIT_ERROR
-        reporter.log(f"{len(label_names)} sinif: {', '.join(label_names[:20])}")
+        reporter.log(f"{len(label_names)} classes: {', '.join(label_names[:20])}")
 
         base_model = spec["base_model"]
         model_ref = base_model.get("local_path") or base_model.get("hf_id")
@@ -280,8 +280,8 @@ def main() -> int:
                     "freeze_unsupported",
                     {
                         "message": (
-                            "Bu mimaride encoder katman listesi bulunamadi; "
-                            "freeze_encoder_layers uygulanamadi."
+                            "No encoder layer list found in this architecture; "
+                            "freeze_encoder_layers could not be applied."
                         ),
                         "model": model_ref,
                     },
@@ -291,7 +291,7 @@ def main() -> int:
                 for layer in frozen:
                     for parameter in layer.parameters():
                         parameter.requires_grad = False
-                reporter.log(f"{len(frozen)} encoder katmani donduruldu.")
+                reporter.log(f"Froze {len(frozen)} encoder layers.")
 
         max_seq_length = int(config.get("max_seq_length", 256))
         train_dataset = ClassificationDataset(
@@ -314,7 +314,7 @@ def main() -> int:
             if multi_label:
                 reporter.warning(
                     "class_weighting_unsupported",
-                    {"message": "Dengeli sinif agirligi cok etiketli modda uygulanmaz."},
+                    {"message": "Balanced class weighting does not apply in multi-label mode."},
                 )
             else:
                 counts = np.zeros(len(label_names))
@@ -324,7 +324,7 @@ def main() -> int:
                 class_weights = torch.tensor(
                     (counts.sum() / (len(label_names) * counts)), dtype=torch.float32
                 )
-                reporter.log(f"Dengeli sinif agirliklari: {class_weights.tolist()}")
+                reporter.log(f"Balanced class weights: {class_weights.tolist()}")
 
         resume_checkpoint = prepare_resume(spec, reporter)
 

@@ -17,15 +17,15 @@ afterEach(() => {
   setFormatLocale('en')
 })
 
-describe('bicimlendirme yardimcilari', () => {
-  it('bos degerleri tire ile gosterir', () => {
+describe('formatting helpers', () => {
+  it('shows empty values as a dash', () => {
     expect(formatBytes(null)).toBe('—')
     expect(formatDecimal(undefined)).toBe('—')
     expect(formatDuration(null)).toBe('—')
     expect(shortId(null)).toBe('—')
   })
 
-  it('bayt degerlerini ikili (IEC) birimlerle olceklendirir', () => {
+  it('scales byte values with binary (IEC) units', () => {
     // The calculation is base 1024; the unit name says so too (the same number as
     // the server's `GB = 1024**3` definition, with the correct name).
     expect(formatBytes(0)).toBe('0 B')
@@ -45,33 +45,33 @@ describe('bicimlendirme yardimcilari', () => {
     setFormatLocale('en')
   })
 
-  it('VRAM degerlerini MB/GB olarak yazar', () => {
+  it('writes VRAM values as MB/GB', () => {
     expect(formatVram(512)).toBe('512 MiB')
     expect(formatVram(8188)).toContain('GiB')
     expect(formatVram(8188)).not.toMatch(/\bGB\b/)
   })
 
-  it('grafik ekseninde VRAM kisa yazilir (Spark: 124.542 MB kesiliyordu)', () => {
+  it('VRAM is written short on the chart axis (Spark: 124,542 MB was getting cut off)', () => {
     expect(formatVramTick(124542)).toBe('122 GiB')
     expect(formatVramTick(4096)).toBe('4 GiB')
     expect(formatVramTick(6144 + 512)).toBe('6.5 GiB')
     expect(formatVramTick(512)).toBe('512 MiB')
   })
 
-  it('sureyi Ingilizce birimlerle boler', () => {
+  it('splits a duration with English units', () => {
     setFormatLocale('en')
     expect(formatDuration(45)).toBe('45 sec')
     expect(formatDuration(125)).toBe('2 min 5 sec')
     expect(formatDuration(7325)).toBe('2 hr 2 min')
   })
 
-  it('sureyi Turkce birimlerle boler', () => {
+  it('splits a duration with Turkish units', () => {
     setFormatLocale('tr')
     expect(formatDuration(125)).toBe('2 dk. 5 sn.')
     expect(formatDuration(7325)).toBe('2 sa. 2 dk.')
   })
 
-  it('cok kucuk sayilari bilimsel gosterime cevirir', () => {
+  it('turns very small numbers into scientific notation', () => {
     expect(formatDecimal(0.00002)).toContain('e-')
     setFormatLocale('en')
     expect(formatDecimal(1.04e-8)).toBe('1.04e-8')
@@ -79,21 +79,21 @@ describe('bicimlendirme yardimcilari', () => {
     expect(formatDecimal(1.04e-8)).toBe('1,04e-8')
   })
 
-  it('ondalik ayiraci dile gore degisir', () => {
+  it('the decimal separator depends on the language', () => {
     setFormatLocale('en')
     expect(formatDecimal(1.23456, 3)).toBe('1.235')
     setFormatLocale('tr')
     expect(formatDecimal(1.23456, 3)).toBe('1,235')
   })
 
-  it('yuzde isaretini dilin kuralina gore yerlestirir', () => {
+  it("places the percent sign by the language's rule", () => {
     setFormatLocale('en')
     expect(formatPercent(0.856, 1)).toBe('85.6%')
     setFormatLocale('tr')
     expect(formatPercent(0.856, 1)).toBe('%85,6')
   })
 
-  it('0-100 araligindaki yuzdeler ayni kuralla yazilir', () => {
+  it('percentages in the 0-100 range are written by the same rule', () => {
     // Disk "%80.1" (dot, Turkish sign) and "80%" elsewhere stood side by side;
     // a single helper produces a consistent format in both languages.
     setFormatLocale('en')
@@ -103,7 +103,7 @@ describe('bicimlendirme yardimcilari', () => {
     expect(formatPercentPoints(null)).toBe('—')
   })
 
-  it('parametre sayisini kisaltir', () => {
+  it('abbreviates the parameter count', () => {
     expect(formatParamCount(494_000_000)).toBe('494M')
     expect(formatParamCount(1_540_000_000)).toBe('1.5B')
     expect(formatParamCount(null)).toBe('—')

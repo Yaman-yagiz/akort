@@ -115,7 +115,7 @@ def _run_subpath(workspace_path: str) -> str:
     root = os.path.abspath(settings.host_workspace_root)
     relative = os.path.relpath(os.path.abspath(workspace_path), root)
     if relative in {".", ".."} or relative.startswith(".." + os.sep):
-        raise ValueError(f"Is dizini {root} altinda degil: {workspace_path}")
+        raise ValueError(f"Job directory is not under {root}: {workspace_path}")
     return relative.replace(os.sep, "/")
 
 
@@ -189,7 +189,7 @@ def _engine_cache_mounts(spec: RunSpec, image_labels: dict[str, str] | None) -> 
         log.warning(
             "local_docker.engine_cache_skipped",
             image=spec.image_ref,
-            reason="imaj onbellek dizinini tasimiyor; yeniden derleyin (make build-export)",
+            reason="the image has no engine cache directory; rebuild it (make build-export)",
         )
         return []
     return [Mount(target=ENGINE_CACHE_DIR, source=volume, type="volume")]
@@ -403,16 +403,16 @@ def assert_session_host_memory(
     ):
         return
     if spec.template_key == TRTLLM_TEMPLATE:
-        subject = "TensorRT-LLM oturumu"
+        subject = "The TensorRT-LLM session"
     elif spec.image_ref.startswith(VLLM_EXPORT_CHECK_IMAGE_PREFIX):
-        subject = "vLLM-ready dogrulamasi"
+        subject = "The vLLM-ready check"
     else:
-        subject = "vLLM oturumu"
+        subject = "The vLLM session"
     raise HostMemoryTooLow(
-        f"{subject} ~{required} MB host RAM ister; ise verilebilecek "
-        f"bos bellek {memory_limit} MB (bos {available_mb} MB, pay "
-        f"{settings.training_job_memory_headroom_mb} MB). Diger uygulamalari kapatip "
-        "yeniden deneyin ya da TRAINING_JOB_MEMORY_LIMIT_MB ile sabit bir sinir verin."
+        f"{subject} needs ~{required} MB host RAM; free memory available to the job "
+        f"is {memory_limit} MB (free {available_mb} MB, headroom "
+        f"{settings.training_job_memory_headroom_mb} MB). Close other applications and "
+        "try again, or set a fixed limit with TRAINING_JOB_MEMORY_LIMIT_MB."
     )
 
 
@@ -557,9 +557,9 @@ async def wait_for_memory_headroom(
             return available
         if time.monotonic() >= deadline:
             raise MemoryHeadroomError(
-                f"Host'ta bos bellek {available} MB; konteyner baslatmak icin en az "
-                f"{threshold} MB gerekir (TRAINING_MIN_MEM_AVAILABLE_MB). Birlesik "
-                "bellekte calisan baska bir is (egitim, GGUF, RAG) bitince yeniden deneyin."
+                f"Free host memory is {available} MB; starting a container needs at least "
+                f"{threshold} MB (TRAINING_MIN_MEM_AVAILABLE_MB). Try again when the other "
+                "job on unified memory (training, GGUF, RAG) finishes."
             )
         log.info("local_docker.waiting_for_memory", available_mb=available, needed_mb=threshold)
         await asyncio.sleep(poll_seconds)
@@ -721,8 +721,8 @@ class LocalDockerProvider(ComputeProvider):
     async def launch(self, spec: RunSpec) -> LaunchResult:
         if spec.image_ref not in allowed_images():
             raise PermissionError(
-                f"Image allowlist'te degil: {spec.image_ref}. "
-                "Yalnizca repoda versiyonlanmis sablon image'lari calistirilabilir."
+                f"Image is not on the allowlist: {spec.image_ref}. "
+                "Only template images versioned in the repository can run."
             )
 
         client = self._docker()
@@ -903,8 +903,9 @@ class LocalDockerProvider(ComputeProvider):
             image = await self._run_sync(client.images.get, image_ref)
         except docker.errors.ImageNotFound as exc:
             raise RuntimeError(
-                f"Imaj bu makinede yok: {image_ref}. Egitim imajlari cekilmez, derlenir: "
-                "make build-training-all build-export (DGX Spark: make build-training-spark)."
+                f"Image not found on this machine: {image_ref}. Training images are built, "
+                "not pulled: make build-training-all build-export (DGX Spark: "
+                "make build-training-spark)."
             ) from exc
         attrs = getattr(image, "attrs", None) or {}
         return dict((attrs.get("Config") or {}).get("Labels") or {})
@@ -916,9 +917,9 @@ class LocalDockerProvider(ComputeProvider):
         if version is None or version < MIN_SUBPATH_API_VERSION:
             wanted = ".".join(map(str, MIN_SUBPATH_API_VERSION))
             raise RuntimeError(
-                f"Docker API {raw or 'bilinmiyor'}: named volume alt dizini (subpath) "
-                f"en az API {wanted} (Docker Engine 26) ister. Docker'i guncelleyin ya da "
-                "is dizinini host dizinine alin (infra/docker-compose.datadir.yml)."
+                f"Docker API {raw or 'unknown'}: a named volume subdirectory (subpath) "
+                f"needs at least API {wanted} (Docker Engine 26). Update Docker or move "
+                "the job directory to a host directory (infra/docker-compose.datadir.yml)."
             )
 
     async def image_fingerprint(self, image_ref: str) -> dict[str, Any]:

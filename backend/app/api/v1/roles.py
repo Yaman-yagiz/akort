@@ -68,7 +68,7 @@ class RoleUpdate(BaseModel):
 @router.get(
     "/permissions",
     response_model=list[PermissionOut],
-    summary="Yetki katalogu",
+    summary="Permission catalog",
     dependencies=[Allow("roles:read")],
 )
 async def list_permissions() -> list[PermissionOut]:
@@ -112,7 +112,7 @@ def _clean_permissions(codes: list[str], scope: perms.Scope) -> list[str]:
     "",
     response_model=RoleOut,
     status_code=201,
-    summary="Ozel rol olustur",
+    summary="Create a custom role",
     dependencies=[Allow("roles:manage")],
 )
 async def create_role(
@@ -120,7 +120,8 @@ async def create_role(
 ) -> RoleOut:
     if not NAME_RE.match(payload.name):
         raise ValidationError(
-            "Rol adi kucuk harfle baslar; harf, rakam, '-' ve '_' icerir (2-40).",
+            "A role name starts with a lowercase letter and contains letters, digits, '-' "
+            "and '_' (2-40).",
             code="invalid_role_name",
         )
     builtin = perms.BUILTIN_GLOBAL if payload.scope == perms.Scope.GLOBAL else perms.BUILTIN_PROJECT
@@ -130,10 +131,10 @@ async def create_role(
         )
     ).scalar_one_or_none()
     if payload.name in builtin or exists is not None:
-        raise ConflictError("Bu adda bir rol zaten var.", code="role_exists")
+        raise ConflictError("A role with this name already exists.", code="role_exists")
     if payload.scope == perms.Scope.PROJECT and payload.read_only:
         raise ValidationError(
-            "Salt okunur yalnizca kuresel rolde anlamlidir.", code="read_only_global_only"
+            "Read-only is meaningful only for a global role.", code="read_only_global_only"
         )
     row = Role(
         name=payload.name,
@@ -164,10 +165,11 @@ async def create_role(
 async def _custom_role(session: Any, role_id: uuid.UUID) -> Role:
     row = await session.get(Role, role_id)
     if row is None:
-        raise NotFoundError("Rol bulunamadi.")
+        raise NotFoundError("Role not found.")
     if row.is_builtin:
         raise ConflictError(
-            "Hazir roller degistirilemez ve silinemez; ozel rol olusturun.", code="role_builtin"
+            "Built-in roles cannot be changed or deleted; create a custom role.",
+            code="role_builtin",
         )
     return row
 
@@ -175,7 +177,7 @@ async def _custom_role(session: Any, role_id: uuid.UUID) -> Role:
 @router.patch(
     "/{role_id}",
     response_model=RoleOut,
-    summary="Ozel rolu guncelle",
+    summary="Update a custom role",
     dependencies=[Allow("roles:manage")],
 )
 async def update_role(
@@ -196,7 +198,7 @@ async def update_role(
     if payload.read_only is not None:
         if row.scope == perms.Scope.PROJECT and payload.read_only:
             raise ValidationError(
-                "Salt okunur yalnizca kuresel rolde anlamlidir.", code="read_only_global_only"
+                "Read-only is meaningful only for a global role.", code="read_only_global_only"
             )
         row.read_only = payload.read_only
     await record_audit(
@@ -221,7 +223,7 @@ async def update_role(
 @router.delete(
     "/{role_id}",
     response_model=RoleOut,
-    summary="Ozel rolu sil",
+    summary="Delete a custom role",
     dependencies=[Allow("roles:manage")],
 )
 async def delete_role(
@@ -234,16 +236,16 @@ async def delete_role(
     row = await _custom_role(session, role_id)
     if payload.confirm_name.strip() != row.name:
         raise ValidationError(
-            f"Onay icin rolun adini ('{row.name}') yazin.",
+            f"To confirm, type the role name ('{row.name}').",
             code="confirmation_mismatch",
             detail={"expected": row.name},
         )
     assigned = await _assigned(session, row)
     if assigned:
         raise ConflictError(
-            f"Bu rol {assigned} "
-            + ("kullaniciya" if row.scope == perms.Scope.GLOBAL else "proje uyeligine")
-            + " verilmis; once rolu onlardan alin.",
+            f"This role is assigned to {assigned} "
+            + ("user(s)" if row.scope == perms.Scope.GLOBAL else "project membership(s)")
+            + "; remove it from them first.",
             code="role_in_use",
             detail={"assigned": assigned},
         )

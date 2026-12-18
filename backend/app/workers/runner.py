@@ -265,7 +265,7 @@ async def _execute(
                 run_id,
                 node_id,
                 JobErrorCode.INFRASTRUCTURE,
-                f"Egitim konteyneri baslatilamadi: {exc}"[:1000],
+                f"The training container could not be started: {exc}"[:1000],
             )
             return {"status": "failed", "stage": "launch"}
         # From the moment it starts until it is removed, the container has a live
@@ -518,7 +518,8 @@ def _reclaim_if_orphaned(
                 "status": str(status),
                 "reason": "reclaimed_from_orphaned",
                 "detail": (
-                    "Is 'orphaned' isaretlenmisti ancak kosturucu calisiyordu; kayit duzeltildi."
+                    "The job was marked 'orphaned' but its runner was still running; "
+                    "the record was corrected."
                 ),
             },
         )
@@ -599,7 +600,8 @@ async def _issue_s3_credentials(
         scope = await _s3_scope(snapshot, run_id)
     except Exception as exc:  # no credentials either if the scope could not be set up
         raise scoped_credentials.ScopedCredentialsError(
-            f"Kisitli S3 kimliginin kapsami kurulamadi: {type(exc).__name__}: {exc}"
+            "Could not set up the scope of the restricted S3 credential: "
+            f"{type(exc).__name__}: {exc}"
         ) from exc
     return await scoped_credentials.issue(scope)
 
@@ -844,8 +846,8 @@ class RepeatedLines:
         """One summary per suppressed line (most repeated first)."""
         ordered = sorted(self.suppressed.items(), key=lambda item: -item[1])
         lines = [
-            f"[platform] Asagidaki satir {count} kez daha tekrarlandi; ilk {self.limit} "
-            f"tanesinden sonrasi kayda yazilmadi: {key[:300]}"
+            f"[platform] The following line was repeated {count} more times; repeats "
+            f"after the first {self.limit} were not recorded: {key[:300]}"
             for key, count in ordered
         ]
         self.suppressed.clear()
@@ -858,7 +860,7 @@ async def _drain_logs(log_task: asyncio.Task[None]) -> None:
     The log task used to be `cancel()`ed as soon as the process ended. At that moment
     it was usually writing a batch of 20 lines: that batch was rolled back, `finally`
     wrote the same batch again, and everything left unread in the pipe was lost. In
-    live runs the log count was always a multiple of 20; the `asama: done` line, the
+    live runs the log count was always a multiple of 20; the `stage: done` line, the
     SIGTERM line and, in failed runs, the end of the traceback did not persist
     (BUG-training-24).
 
@@ -1182,9 +1184,9 @@ async def _beat_while_preparing(run_id: uuid.UUID, node_id: uuid.UUID) -> None:
 
 # Stored summary sentence (defined in services/failure_text; the UI has two languages).
 DISK_STOP_MESSAGE = (
-    "Disk dolulugu %{percent} ile kosu sirasindaki durdurma esigini (%{threshold}, "
-    "DISK_RUNTIME_STOP_PERCENT) asti; egitim checkpoint yazilarak durduruldu. "
-    "Yer acip son checkpoint'ten devam edebilirsiniz."
+    "Disk usage reached {percent}%, above the runtime stop threshold ({threshold}%, "
+    "DISK_RUNTIME_STOP_PERCENT); training was stopped after writing a checkpoint. "
+    "Free some space and resume from the last checkpoint."
 )
 
 
@@ -1367,12 +1369,12 @@ async def _watch_cancellation(
 
 # Names of the steps AFTER the container finishes. They are shown to the user by these
 # names: saying "post-processing failed" is not enough, WHICH step must be named.
-POST_STEP_REPRO = "repro paketi"
-POST_STEP_RETENTION = "saklama politikasi"
-POST_STEP_VRAM = "VRAM profili"
-POST_STEP_MODEL_VERSION = "model versiyonu"
-POST_STEP_OOM_RETRY = "OOM yeniden deneme"
-POST_STEP_LOG_ARCHIVE = "log arsivi"
+POST_STEP_REPRO = "repro package"
+POST_STEP_RETENTION = "retention policy"
+POST_STEP_VRAM = "VRAM profile"
+POST_STEP_MODEL_VERSION = "model version"
+POST_STEP_OOM_RETRY = "OOM retry"
+POST_STEP_LOG_ARCHIVE = "log archive"
 
 
 async def _finalize(
@@ -1570,7 +1572,7 @@ async def _record_outcome(
 
 _GENERIC_FAILURE_MESSAGES = frozenset(
     message for _, message in EXIT_CODE_TO_ERROR.values() if message
-) | {"Egitim basarisiz oldu."}
+) | {"Training failed."}
 
 
 def failure_message(provider_message: str | None, reported: str | None) -> str:
@@ -1587,10 +1589,10 @@ def failure_message(provider_message: str | None, reported: str | None) -> str:
     provider_message = (provider_message or "").strip()
     reported = (reported or "").strip()
     if not reported:
-        return provider_message or "Egitim basarisiz oldu."
+        return provider_message or "Training failed."
     if not provider_message or provider_message in _GENERIC_FAILURE_MESSAGES:
         return reported[:4000]
-    return f"{provider_message} Betigin bildirdigi hata: {reported}"[:4000]
+    return f"{provider_message} Error reported by the script: {reported}"[:4000]
 
 
 # Codes the script reports that are taken AS IS as the job's error class.
@@ -1787,9 +1789,7 @@ async def _record_post_processing_failure(
     the user needs to know both.
     """
     detail = "; ".join(f"{name}: {message}" for name, message in failures)
-    note = (
-        f"Egitim tamamlandi ancak son-islem adimlari basarisiz oldu. Etkilenen adim(lar): {detail}"
-    )
+    note = f"Training finished, but the post-processing steps failed. Affected step(s): {detail}"
     async with session_scope() as session:
         job = (
             await session.execute(select(TrainingJob).where(TrainingJob.id == job_id))

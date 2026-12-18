@@ -337,7 +337,7 @@ async def test_archived_dataset_is_read_only_and_names_explain_themselves(
     )
     assert again.status_code == 409
     assert again.json()["detail"]["archived"] is True
-    assert "ARSIVLENMIS" in again.json()["message"]
+    assert "ARCHIVED" in again.json()["message"]
 
     first, _ = await _dataset(client, researcher_headers, project_id)
     second, _ = await _dataset(client, researcher_headers, project_id)
@@ -837,7 +837,7 @@ async def test_malformed_source_ref_is_422_even_when_disk_is_full(
     from app.services import datasets as dataset_service
 
     async def disk_full(*_args: Any, **_kwargs: Any) -> None:
-        raise ResourceExhaustedError("disk dolu", code="disk_threshold_exceeded")
+        raise ResourceExhaustedError("disk full", code="disk_threshold_exceeded")
 
     monkeypatch.setattr(dataset_service, "assert_upload_capacity", disk_full)
     name = f"hf-bicimsiz-{uuid.uuid4().hex[:6]}"
@@ -907,7 +907,7 @@ async def test_import_records_counts_and_provenance(
         await client.get(f"/api/v1/datasets/{body['id']}/card", headers=researcher_headers)
     ).json()
     assert "kurum/sorular" in card["generated_markdown"]
-    assert "## Koken" in card["generated_markdown"]
+    assert "## Provenance" in card["generated_markdown"]
 
 
 async def test_import_keeps_extra_columns_and_drops_duplicates(
@@ -984,7 +984,7 @@ async def test_import_keeps_extra_columns_and_drops_duplicates(
     card = (
         await client.get(f"/api/v1/datasets/{body['id']}/card", headers=researcher_headers)
     ).json()["generated_markdown"]
-    assert "Cikarilan tekrar satir" in card and "`kaynak`" in card
+    assert "Removed duplicate rows" in card and "`kaynak`" in card
 
 
 # --- Deletion and version diff ------------------------------------------------------

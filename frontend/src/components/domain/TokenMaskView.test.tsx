@@ -54,13 +54,13 @@ const PREVIEW: TokenizationPreview = {
 }
 
 describe('TokenMaskView', () => {
-  it('pad/eos token bilgisini gosterir', () => {
+  it('shows pad/eos token info', () => {
     render(<TokenMaskView preview={PREVIEW} />)
     expect(screen.getByText('<|endoftext|>')).toBeInTheDocument()
     expect(screen.getAllByText('<|im_end|>').length).toBeGreaterThan(0)
   })
 
-  it('loss maskesini token duzeyinde ayirir', () => {
+  it('separates the loss mask at the token level', () => {
     render(<TokenMaskView preview={PREVIEW} />)
     const inLoss = screen.getByTitle('#3 · id=4')
     const masked = screen.getByTitle('#2 · id=3')
@@ -68,14 +68,14 @@ describe('TokenMaskView', () => {
     expect(masked.className).toContain('bg-surface-raised')
   })
 
-  it('loss token sayisini ve oranini raporlar', () => {
+  it('reports the loss token count and ratio', () => {
     render(<TokenMaskView preview={PREVIEW} />)
     expect(screen.getByText(/Loss tokens: 3/)).toBeInTheDocument()
     expect(screen.getByText(/25.00%|Loss ratio/)).toBeInTheDocument()
   })
 })
 
-describe('TokenMaskView: uyarilar arayuz dilinde', () => {
+describe('TokenMaskView: warnings in the UI language', () => {
   // The server text is ASCII Turkish; it showed in Turkish in the English UI.
   const warned: TokenizationPreview = {
     ...PREVIEW,
@@ -104,7 +104,7 @@ describe('TokenMaskView: uyarilar arayuz dilinde', () => {
 
   afterEach(() => i18n.changeLanguage('en'))
 
-  it('Ingilizce arayuzde cevrilir, sayilar on izlemeden gelir; bilinmeyen kod sunucu metniyle', () => {
+  it('translated in the English UI, numbers come from the preview; an unknown code with the server text', () => {
     render(<TokenMaskView preview={warned} />)
     expect(
       screen.getByText(i18n.t('training.tokenization.warnings.packing_enabled', { max: '1,024' })),
@@ -131,7 +131,7 @@ describe('TokenMaskView: uyarilar arayuz dilinde', () => {
     expect(screen.queryByText('Cevap kesiliyor.')).toBeNull()
   })
 
-  it('tercih ciftinin reddedilen yanit sayisi sunucudan gelince uyari arayuz dilinde kurulur', () => {
+  it('when the server sends the rejected-answer count of a preference pair the warning is built in the UI language', () => {
     // The server sends the count in `detail.rejected_tokens` (formerly only in the Turkish text).
     const preference: TokenizationPreview = {
       ...PREVIEW,
@@ -158,7 +158,7 @@ describe('TokenMaskView: uyarilar arayuz dilinde', () => {
     expect(screen.queryByText(/Gosterilen dizi/)).toBeNull()
   })
 
-  it('Turkce arayuzde Turkce cumle kurulur', async () => {
+  it('a Turkish sentence is built in the Turkish UI', async () => {
     await i18n.changeLanguage('tr')
     render(<TokenMaskView preview={warned} />)
     expect(

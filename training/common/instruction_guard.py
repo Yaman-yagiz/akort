@@ -177,12 +177,12 @@ class InstructionGuard:
         self.baseline = int(summary["passed"])
         self.reporter.metric(METRIC, float(summary["rate"] or 0.0), step=step)
         self.reporter.log(
-            f"Talimat izleme tabani (taban model): {self.baseline}/{self.total}. "
+            f"Instruction-following baseline (base model): {self.baseline}/{self.total}. "
             + (
-                f"Kip 'stop': gecen sinama sayisi esigin ({self.floor()}) altina inerse "
-                "egitim durur."
+                "Mode 'stop': training stops if the number of passing probes falls below "
+                f"the threshold ({self.floor()})."
                 if self.mode == "stop"
-                else "Kip 'measure': yalnizca olculur."
+                else "Mode 'measure': measured only."
             )
         )
 
@@ -193,10 +193,10 @@ class InstructionGuard:
         self.history.append((step, passed))
         self.reporter.metric(METRIC, float(summary["rate"] or 0.0), step=step)
         failed = [row["key"] for row in results if not row.get("passed")]
-        base = f" (taban {self.baseline}/{self.total})" if self.baseline is not None else ""
+        base = f" (base {self.baseline}/{self.total})" if self.baseline is not None else ""
         self.reporter.log(
-            f"Talimat izleme, adim {step}: {passed}/{self.total}{base}. "
-            f"Uymayan: {', '.join(failed) or '-'}"
+            f"Instruction following, step {step}: {passed}/{self.total}{base}. "
+            f"Failed: {', '.join(failed) or '-'}"
         )
         floor = self.floor()
         if floor is None or passed >= floor:
@@ -288,7 +288,9 @@ def guard_callback(
                 guard.reporter.warning("instruction_guard_no_baseline", {"step": state.global_step})
                 return
             guard.record_baseline(results, step=int(state.global_step or 0))
-            guard.reporter.log(f"Talimat izleme olcumu {time.time() - started:.0f} sn surdu.")
+            guard.reporter.log(
+                f"Instruction-following measurement took {time.time() - started:.0f} s."
+            )
 
         def on_step_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> None:
             step = int(state.global_step)
@@ -378,7 +380,7 @@ def restore_last_good(trainer: Any, guard: InstructionGuard, checkpoints_dir: Pa
         return None
     if guard.snapshot is not None and guard.snapshot_step is not None:
         guard.apply_snapshot(trainer.model, guard.snapshot)
-        source = "bellekteki kopya"
+        source = "in-memory copy"
         step = guard.snapshot_step
     else:
         step = int(guard.last_good_saved_step or 0)
@@ -389,8 +391,8 @@ def restore_last_good(trainer: Any, guard: InstructionGuard, checkpoints_dir: Pa
         trainer._load_from_checkpoint(str(path))
         source = "checkpoint"
     guard.reporter.log(
-        f"Talimat izleme korumasi: {guard.stopped_at}. adimdaki model esigin altina dustu; "
-        f"{step}. adimdaki durum geri yuklendi ({source})."
+        f"Instruction-following guard: the model at step {guard.stopped_at} fell below the "
+        f"threshold; restored the state of step {step} ({source})."
     )
     return step
 
@@ -425,6 +427,6 @@ def persist_restored(
         extra={"restored_by": "instruction_guard", "stopped_at": guard.stopped_at},
     )
     guard.reporter.log(
-        f"Talimat izleme korumasi: {step}. adimin durumu checkpoint olarak kaydedildi."
+        f"Instruction-following guard: saved the state of step {step} as a checkpoint."
     )
     return True

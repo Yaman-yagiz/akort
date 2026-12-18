@@ -26,7 +26,7 @@ from app.models.outputs import Checkpoint
 from app.models.training import TrainingJob, TrainingRun
 
 ModelRef = tuple[str | None, str | None]
-"""(Hugging Face kimligi, katalogdaki yerel yol)"""
+"""(Hugging Face id, local path in the catalog)"""
 
 
 async def assert_models_available_offline(models: Iterable[ModelRef], *, purpose: str) -> None:

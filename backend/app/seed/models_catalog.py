@@ -90,46 +90,46 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 3910,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 2048,
                 "batch_size": 1,
                 "peak_vram_mb": 6068,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "none",
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 3704,
-                "note": "Hugging Face, tam uzunluk, 16-bit LoRA",
+                "note": "Hugging Face, full length, 16-bit LoRA",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 1716,
-                "note": "Unsloth, tam uzunluk",
+                "note": "Unsloth, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 2048,
                 "batch_size": 1,
                 "peak_vram_mb": 2896,
-                "note": "Unsloth, tam uzunluk",
+                "note": "Unsloth, full length",
             },
             {
                 "quantization": "none",
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 2220,
-                "note": "Unsloth, tam uzunluk, 16-bit LoRA",
+                "note": "Unsloth, full length, 16-bit LoRA",
             },
         ],
         "vram_profile_json": _profile(),
-        "notes": "Hizli deneme dongusu icin ideal baslangic modeli.",
+        "notes": "Ideal starter model for a fast experiment loop.",
     },
     {
         "key": "qwen2.5-1.5b-instruct",
@@ -156,18 +156,18 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 5248,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 2876,
-                "note": "Unsloth, tam uzunluk",
+                "note": "Unsloth, full length",
             },
         ],
         "vram_profile_json": _profile(),
-        "notes": "QLoRA SFT icin varsayilan onerilen model.",
+        "notes": "Default recommended model for QLoRA SFT.",
     },
     {
         "key": "llama-3.2-1b-instruct",
@@ -191,7 +191,7 @@ CATALOG: list[dict[str, Any]] = [
         "verified_gpu_model": None,
         "verified_configs_json": [],
         "vram_profile_json": _profile(),
-        "notes": "HF'te kapali depo: erisim onayi ve HF_TOKEN gerekir.",
+        "notes": "Gated repo on HF: needs access approval and HF_TOKEN.",
     },
     {
         "key": "llama-3.2-3b-instruct",
@@ -215,7 +215,7 @@ CATALOG: list[dict[str, Any]] = [
         "verified_gpu_model": None,
         "verified_configs_json": [],
         "vram_profile_json": _profile(),
-        "notes": "8 GB'de 4-bit ile rahat-orta bolgede.",
+        "notes": "On 8 GB with 4-bit, in the comfortable-to-medium zone.",
     },
     {
         "key": "mistral-7b-instruct-v0.3",
@@ -242,18 +242,18 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 512,
                 "batch_size": 1,
                 "peak_vram_mb": 6414,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 512,
                 "batch_size": 1,
                 "peak_vram_mb": 5484,
-                "note": "Unsloth, tam uzunluk",
+                "note": "Unsloth, full length",
             },
         ],
         "vram_profile_json": _profile(),
-        "notes": "8 GB'de sinirda calisir; 16-bit LoRA CALISMAZ.",
+        "notes": "Runs at the limit on 8 GB; 16-bit LoRA DOES NOT RUN.",
     },
     # 2026-10-08: accessible 1B-8B models measured on the RTX 4060 capacity ladder
     # (docs/hardware/nvidia-linux.tr.md 5.9). Some of the Unsloth rows were measured
@@ -284,20 +284,20 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 6522,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 3222,
-                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+                "note": "Unsloth, full length, old image (evaluation logits included)",
             },
         ],
         "vram_profile_json": _profile(),
         "notes": (
-            "HF'te kapali depo: erisim onayi ve HF_TOKEN gerekir. 262k sozluk: HF "
-            "yolunda 1.024 tokende kalir."
+            "Gated repo on HF: needs access approval and HF_TOKEN. 262k vocabulary: on "
+            "the HF path it stays at 1,024 tokens."
         ),
     },
     {
@@ -326,27 +326,27 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 5634,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 2681,
-                "note": "Unsloth, tam uzunluk, lora_dropout 0.05",
+                "note": "Unsloth, full length, lora_dropout 0.05",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 8192,
                 "batch_size": 1,
                 "peak_vram_mb": 3491,
-                "note": "Unsloth, tam uzunluk, lora_dropout 0.05",
+                "note": "Unsloth, full length, lora_dropout 0.05",
             },
         ],
         "vram_profile_json": _profile(),
         "notes": (
-            "Unsloth ile 8 GB kartta uzun baglam; HF yolunda 1.024 token. Uzun "
-            "baglamda sinir host RAM'dir."
+            "Long context on an 8 GB card with Unsloth; 1,024 tokens on the HF path. "
+            "With long context the limit is host RAM."
         ),
     },
     {
@@ -374,27 +374,27 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 6862,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 3924,
-                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+                "note": "Unsloth, full length, old image (evaluation logits included)",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 2048,
                 "batch_size": 1,
                 "peak_vram_mb": 4866,
-                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+                "note": "Unsloth, full length, old image (evaluation logits included)",
             },
         ],
         "vram_profile_json": _profile(),
         "notes": (
-            "Qwen Research lisansi: ticari olmayan kullanim. HF yolunda 1.024 "
-            "token; Unsloth ile daha uzun."
+            "Qwen Research license: non-commercial use. 1,024 tokens on the HF path; "
+            "longer with Unsloth."
         ),
     },
     {
@@ -422,32 +422,32 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 4462,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 4096,
                 "batch_size": 1,
                 "peak_vram_mb": 7528,
-                "note": "Hugging Face, tam uzunluk",
+                "note": "Hugging Face, full length",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 3492,
-                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+                "note": "Unsloth, full length, old image (evaluation logits included)",
             },
             {
                 "quantization": "4bit-nf4",
                 "max_seq_length": 4096,
                 "batch_size": 1,
                 "peak_vram_mb": 3916,
-                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+                "note": "Unsloth, full length, old image (evaluation logits included)",
             },
         ],
         "vram_profile_json": _profile(),
-        "notes": "32k sozluk: HF yolunda 4.096 token sigar.",
+        "notes": "32k vocabulary: 4,096 tokens fit on the HF path.",
     },
     {
         "key": "qwen3-4b-instruct-2507",
@@ -475,11 +475,11 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 1024,
                 "batch_size": 1,
                 "peak_vram_mb": 4818,
-                "note": "Unsloth, tam uzunluk, eski imaj (degerlendirme logitleri dahil)",
+                "note": "Unsloth, full length, old image (evaluation logits included)",
             },
         ],
         "vram_profile_json": _profile(),
-        "notes": "8 GB kartta Unsloth ile; HF yolunu on kontrol reddeder.",
+        "notes": "On an 8 GB card with Unsloth; the preflight check rejects the HF path.",
     },
     {
         "key": "qwen3-8b",
@@ -504,8 +504,8 @@ CATALOG: list[dict[str, Any]] = [
         "verified_configs_json": [],
         "vram_profile_json": _profile(),
         "notes": (
-            "8 GB kartta sigmaz (4-bit, 512 token bile; ayri gomme ve cikis matrisi "
-            "~1,2 GB'lik). 16 GB ve ustu kart."
+            "Does not fit on an 8 GB card (not even 4-bit at 512 tokens; the separate "
+            "embedding and output matrices are ~1.2 GB). A 16 GB or larger card."
         ),
     },
     {
@@ -531,13 +531,13 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 256,
                 "batch_size": 16,
                 "peak_vram_mb": 3796,
-                "note": "Tam uzunluk",
+                "note": "Full length",
             },
         ],
         "vram_profile_json": _profile(
             bytes_per_param={"none": 2.0, "8bit": 1.05, "4bit-nf4": 0.55},
         ),
-        "notes": "Turkce metin siniflandirma icin varsayilan.",
+        "notes": "Default for Turkish text classification.",
     },
     {
         "key": "deberta-v3-base",
@@ -562,7 +562,7 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 256,
                 "batch_size": 8,
                 "peak_vram_mb": 5880,
-                "note": "Tam uzunluk; batch 16 kartin %95'ini tuttu",
+                "note": "Full length; batch 16 held 95% of the card",
             },
         ],
         "vram_profile_json": _profile(
@@ -592,7 +592,7 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 256,
                 "batch_size": 16,
                 "peak_vram_mb": 5056,
-                "note": "Tam uzunluk; anchor, positive, negative",
+                "note": "Full length; anchor, positive, negative",
             },
         ],
         "vram_profile_json": _profile(
@@ -623,20 +623,20 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 448,
                 "batch_size": 1,
                 "peak_vram_mb": 950,
-                "note": "Demo kayitlari 3-4 sn, kisa etiketler",
+                "note": "Demo recordings 3-4 s, short labels",
             },
             {
                 "quantization": "none",
                 "max_seq_length": 448,
                 "batch_size": 4,
                 "peak_vram_mb": 1408,
-                "note": "Demo kayitlari 3-4 sn, kisa etiketler",
+                "note": "Demo recordings 3-4 s, short labels",
             },
         ],
         "vram_profile_json": _profile(
             bytes_per_param={"none": 2.0, "8bit": 1.05, "4bit-nf4": 0.55},
         ),
-        "notes": "Turkce ASR LoRA icin varsayilan.",
+        "notes": "Default for Turkish ASR LoRA.",
     },
     {
         "key": "whisper-large-v3",
@@ -662,11 +662,11 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 448,
                 "batch_size": 1,
                 "peak_vram_mb": 2446,
-                "note": "Demo kayitlari 3-4 sn, kisa etiketler",
+                "note": "Demo recordings 3-4 s, short labels",
             },
         ],
         "vram_profile_json": _profile(),
-        "notes": "8 GB'de sinirda. Once whisper-small ile deneyin.",
+        "notes": "At the limit on 8 GB. Try whisper-small first.",
     },
     {
         "key": "vit-base-patch16-224",
@@ -690,20 +690,20 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 197,
                 "batch_size": 32,
                 "peak_vram_mb": 4172,
-                "note": "224 piksel",
+                "note": "224 pixels",
             },
             {
                 "quantization": "none-bf16",
                 "max_seq_length": 197,
                 "batch_size": 16,
                 "peak_vram_mb": 2994,
-                "note": "224 piksel",
+                "note": "224 pixels",
             },
         ],
         "vram_profile_json": _profile(
             bytes_per_param={"none-bf16": 2.0, "none-fp16": 2.0, "none": 2.0}
         ),
-        "notes": "Gorsel siniflandirma icin varsayilan.",
+        "notes": "Default for image classification.",
     },
     {
         "key": "siglip-base-patch16-224",
@@ -730,13 +730,13 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 196,
                 "batch_size": 16,
                 "peak_vram_mb": 3034,
-                "note": "224 piksel",
+                "note": "224 pixels",
             },
         ],
         "vram_profile_json": _profile(
             bytes_per_param={"none-bf16": 2.0, "none-fp16": 2.0, "none": 2.0}
         ),
-        "notes": "ViT'ten guclu gorsel-dil on egitimi; siniflandirmada iyi.",
+        "notes": "Stronger vision-language pretraining than ViT; good at classification.",
     },
     {
         "key": "convnext-tiny-224",
@@ -760,17 +760,17 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 0,
                 "batch_size": 64,
                 "peak_vram_mb": 4950,
-                "note": "224 piksel",
+                "note": "224 pixels",
             },
         ],
         "vram_profile_json": _profile(
             bytes_per_param={"none-bf16": 2.0, "none-fp16": 2.0, "none": 2.0}
         ),
-        "notes": "Evrisimli mimari; kucuk veri setlerinde ViT'ten stabil.",
+        "notes": "Convolutional architecture; more stable than ViT on small datasets.",
     },
     {
         "key": "bert-base-turkish-ner",
-        "display_name": "BERTurk Base (NER icin)",
+        "display_name": "BERTurk Base (for NER)",
         "hf_id": "dbmdz/bert-base-turkish-cased",
         "family": "bert",
         "modality": "text",
@@ -791,13 +791,13 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 256,
                 "batch_size": 16,
                 "peak_vram_mb": 3812,
-                "note": "Tam uzunluk",
+                "note": "Full length",
             },
         ],
         "vram_profile_json": _profile(
             bytes_per_param={"none-bf16": 2.0, "none-fp16": 2.0, "none": 2.0}
         ),
-        "notes": "Turkce NER ve yeniden siralama icin.",
+        "notes": "For Turkish NER and reranking.",
     },
     {
         "key": "wav2vec2-base",
@@ -821,7 +821,7 @@ CATALOG: list[dict[str, Any]] = [
                 "max_seq_length": 0,
                 "batch_size": 4,
                 "peak_vram_mb": 3632,
-                "note": "Demo kayitlari 3-4 sn; 10 sn kayitta daha fazla",
+                "note": "Demo recordings 3-4 s; more with 10 s recordings",
             },
         ],
         "vram_profile_json": _profile(
@@ -834,7 +834,7 @@ CATALOG: list[dict[str, Any]] = [
     # (`verified_gpu_model` empty); the first measured run updates the profile.
     {
         "key": "bge-m3",
-        "display_name": "BGE-M3 (cok dilli gomme)",
+        "display_name": "BGE-M3 (multilingual embedding)",
         "hf_id": "BAAI/bge-m3",
         "family": "xlm-roberta",
         "modality": "text",
@@ -852,8 +852,8 @@ CATALOG: list[dict[str, Any]] = [
         "verified_configs_json": [],
         "vram_profile_json": _profile(bytes_per_param={"none": 2.0}),
         "notes": (
-            "Cok dilli RAG korpuslari icin gomme modeli (DGX Spark kilavuzu). Turkce ve "
-            "Ingilizce. Bu katalogda olculmedi."
+            "Embedding model for multilingual RAG corpora (DGX Spark guide). Turkish and "
+            "English. Not measured in this catalog."
         ),
     },
     {
@@ -876,8 +876,8 @@ CATALOG: list[dict[str, Any]] = [
         "verified_configs_json": [],
         "vram_profile_json": _profile(bytes_per_param={"none": 2.0}),
         "notes": (
-            "Cok dilli RAG icin yeniden siralayici (DGX Spark kilavuzu). Kendi alan "
-            "metinlerinizle ince ayar icin cross-encoder-rerank sablonu. Bu katalogda olculmedi."
+            "Reranker for multilingual RAG (DGX Spark guide). To fine-tune it on your own "
+            "domain texts, use the cross-encoder-rerank template. Not measured in this catalog."
         ),
     },
     # Inference only: NVFP4-quantized MoE. Cannot be trained on this stack (NVFP4 weights
@@ -885,7 +885,7 @@ CATALOG: list[dict[str, Any]] = [
     # it is served with vLLM: preset `spark-qwen36-nvfp4` (guide, Phase 8).
     {
         "key": "qwen3.6-35b-a3b-nvfp4",
-        "display_name": "Qwen3.6 35B-A3B NVFP4 (yalnizca cikarim)",
+        "display_name": "Qwen3.6 35B-A3B NVFP4 (inference only)",
         "hf_id": "nvidia/Qwen3.6-35B-A3B-NVFP4",
         "family": "qwen3.6-moe",
         "tokenizer_info_json": {"reasoning_parser": "qwen3"},
@@ -901,9 +901,9 @@ CATALOG: list[dict[str, Any]] = [
         "verified_configs_json": [],
         "vram_profile_json": _profile(bytes_per_param={"nvfp4": 0.6}),
         "notes": (
-            "MoE (35B toplam / 3B aktif), metin + goruntu. NVFP4 agirlik ~21 GB. vLLM >= 0.28 "
-            "ve Blackwell (DGX Spark GB10) ister; Mac'te acilmaz. Cikarim oturumunda "
-            "'spark-qwen36-nvfp4' hazir ayariyla sunulur."
+            "MoE (35B total / 3B active), text + image. NVFP4 weights ~21 GB. Needs vLLM >= "
+            "0.28 and Blackwell (DGX Spark GB10); does not start on a Mac. Served in an "
+            "inference session with the 'spark-qwen36-nvfp4' preset."
         ),
     },
 ]

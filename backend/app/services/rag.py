@@ -594,7 +594,7 @@ def preview_chunks(
     """
     if chunk_overlap >= chunk_size:
         raise ValidationError(
-            "Cakisma, parca boyutundan kucuk olmalidir.", code="invalid_chunk_overlap"
+            "Overlap must be smaller than the chunk size.", code="invalid_chunk_overlap"
         )
 
     total_rows = len(rows)
@@ -714,31 +714,30 @@ def preview_chunks(
 # instead of the raw key (the backend share of BUG-rag-12).
 PREVIEW_WARNING_MESSAGES: dict[str, str] = {
     "text_field_not_found": (
-        "Secilen metin alani hicbir satirda yok; mevcut alanlardan birini secin."
+        "The selected text field is in no row; pick one of the available fields."
     ),
     "text_field_missing_in_some_rows": (
-        "Bazi satirlarda metin alani yok veya metin degil; bu satirlar atlanir."
+        "Some rows have no text field or its value is not text; those rows are skipped."
     ),
-    "no_chunks": "Bu ayarlarla hicbir parca uretilmedi.",
+    "no_chunks": "These settings produced no chunks.",
     "overlap_over_half": (
-        "Cakisma ({overlap}) parca boyutunun yarisini asiyor; indeks boyutu ve gomme "
-        "maliyeti katlanir."
+        "Overlap ({overlap}) is more than half the chunk size; the index size and the "
+        "embedding cost multiply."
     ),
     "context_not_applied": (
-        "Baglam istendi ama hicbir parcaya eklenemedi: alanlar bos ya da baglam parca "
-        "butcesinin %40'ina sigmiyor."
+        "Context was requested but could not be added to any chunk: the fields are empty "
+        "or the context does not fit in 40% of the chunk budget."
     ),
     "context_dominates": (
-        "Baglam oneki parca metninin %30'undan fazlasini kapliyor; gommeler birbirine "
-        "yakinsayabilir."
+        "The context prefix takes up more than 30% of the chunk text; the embeddings may converge."
     ),
     "overlap_clamped_by_context": (
-        "Baglam oneki parca butcesini daralttigi icin cakisma {overlap} yerine en az "
-        "{applied} karakter olarak uygulandi."
+        "The context prefix narrows the chunk budget, so the overlap was applied as at "
+        "least {applied} characters instead of {overlap}."
     ),
     "overlap_ineffective": (
-        "Cakisma tam cumle tasir; belge ici sinirlarin yalnizca %{percent} kadarinda "
-        "uygulandi. Cumleler cakisma degerinden uzun."
+        "Overlap carries whole sentences; it was applied at only {percent}% of the "
+        "boundaries inside documents. The sentences are longer than the overlap value."
     ),
 }
 
@@ -763,7 +762,7 @@ async def create_corpus(
 ) -> RagCorpus:
     if chunk_overlap >= chunk_size:
         raise ValidationError(
-            "Cakisma, parca boyutundan kucuk olmalidir.", code="invalid_chunk_overlap"
+            "Overlap must be smaller than the chunk size.", code="invalid_chunk_overlap"
         )
 
     duplicate = (
@@ -772,7 +771,7 @@ async def create_corpus(
         )
     ).scalar_one_or_none()
     if duplicate is not None:
-        raise ConflictError("Bu adda bir korpus zaten var.", code="corpus_exists")
+        raise ConflictError("A corpus with this name already exists.", code="corpus_exists")
 
     chunks = build_chunks(
         rows,
@@ -784,7 +783,7 @@ async def create_corpus(
     )
     if not chunks:
         raise ValidationError(
-            f"'{text_field}' alanindan hicbir metin cikarilamadi.",
+            f"No text could be extracted from the '{text_field}' field.",
             code="empty_corpus",
             detail={"text_field": text_field, "rows": len(rows)},
         )
@@ -828,7 +827,7 @@ async def get_corpus(session: AsyncSession, corpus_id: uuid.UUID) -> RagCorpus:
         await session.execute(select(RagCorpus).where(RagCorpus.id == corpus_id))
     ).scalar_one_or_none()
     if corpus is None:
-        raise NotFoundError("Korpus bulunamadi.")
+        raise NotFoundError("Corpus not found.")
     return corpus
 
 
@@ -956,9 +955,9 @@ def validate_model_ref(value: str | None, *, field_name: str) -> None:
         or candidate.endswith((".", "-"))
     ):
         raise ValidationError(
-            f"'{field_name}' bir Hugging Face depo kimligi olmalidir (ornek: "
-            "'intfloat/multilingual-e5-small'). Dosya yolu veya URL kabul edilmez; "
-            "yerel modeller katalog uzerinden (base_model_id) kullanilir.",
+            f"'{field_name}' must be a Hugging Face repo id (example: "
+            "'intfloat/multilingual-e5-small'). File paths and URLs are not accepted; "
+            "local models are used through the catalog (base_model_id).",
             code="invalid_model_ref",
             detail={"field": field_name, "value": value[:120]},
         )
@@ -1004,7 +1003,7 @@ async def model_version_weights(
         await session.execute(select(ModelVersion).where(ModelVersion.id == version_id))
     ).scalar_one_or_none()
     if version is None:
-        raise NotFoundError("Model versiyonu bulunamadi.")
+        raise NotFoundError("Model version not found.")
     checkpoint = (
         (
             await session.execute(
@@ -1016,7 +1015,8 @@ async def model_version_weights(
     )
     if checkpoint is None or checkpoint.deleted_at is not None:
         raise ValidationError(
-            "Model versiyonunun agirliklari yok: kaynak checkpoint'i kayitli degil ya da silinmis.",
+            "The model version has no weights: its source checkpoint is not recorded or "
+            "was deleted.",
             code="model_version_weights_missing",
             detail={"model_version_id": str(version_id)},
         )
@@ -1031,9 +1031,9 @@ async def model_version_weights(
     allowed = MODEL_VERSION_TEMPLATES[purpose]
     if template_key not in allowed:
         raise ValidationError(
-            f"Bu model versiyonu '{template_key or 'bilinmeyen'}' sablonuyla egitilmis; "
-            f"{'gomme' if purpose == 'embed' else 'yeniden siralama'} icin "
-            f"{', '.join(sorted(allowed))} sablonuyla egitilmis bir versiyon gerekir.",
+            f"This model version was trained with the '{template_key or 'unknown'}' "
+            f"template; {'embedding' if purpose == 'embed' else 'reranking'} needs a "
+            f"version trained with the {', '.join(sorted(allowed))} template.",
             code="model_version_template_mismatch",
             detail={
                 "model_version_id": str(version_id),
@@ -1080,7 +1080,7 @@ async def create_index(
 ) -> RagIndex:
     if dimensions <= 0 or dimensions > MAX_EMBEDDING_DIM:
         raise ValidationError(
-            f"Gomme boyutu 1 ile {MAX_EMBEDDING_DIM} arasinda olmalidir.",
+            f"Embedding dimension must be between 1 and {MAX_EMBEDDING_DIM}.",
             code="invalid_dimensions",
         )
     await get_corpus(session, corpus_id)
@@ -1091,7 +1091,7 @@ async def create_index(
         )
     ).scalar_one_or_none()
     if duplicate is not None:
-        raise ConflictError("Bu etiketle bir indeks zaten var.", code="index_exists")
+        raise ConflictError("An index with this label already exists.", code="index_exists")
 
     index = RagIndex(
         corpus_id=corpus_id,
@@ -1133,7 +1133,7 @@ def pad_vector(vector: list[float], target: int = MAX_EMBEDDING_DIM) -> list[flo
     """
     if len(vector) > target:
         raise ValidationError(
-            f"Gomme boyutu {len(vector)}, desteklenen en buyuk boyut {target}.",
+            f"Embedding dimension is {len(vector)}; the largest supported dimension is {target}.",
             code="embedding_too_large",
         )
     if len(vector) == target:
@@ -1578,26 +1578,26 @@ def validate_queries(queries: list[dict[str, Any]], *, chunk_count: int) -> list
     exist; this silently produces zero recall and the model is thought to be bad.
     """
     if not queries:
-        raise ValidationError("Sorgu kumesi bos olamaz.", code="empty_query_set")
+        raise ValidationError("The query set cannot be empty.", code="empty_query_set")
 
     cleaned: list[dict[str, Any]] = []
     for position, entry in enumerate(queries, start=1):
         text = str(entry.get("query", "")).strip()
         if not text:
-            raise ValidationError(f"{position}. sorgu bos.", code="empty_query")
+            raise ValidationError(f"Query {position} is empty.", code="empty_query")
 
         raw = entry.get("relevant_chunk_ordinals") or []
         if not isinstance(raw, list):
             raise ValidationError(
-                f"{position}. sorguda 'relevant_chunk_ordinals' dizi olmalidir.",
+                f"Query {position}: 'relevant_chunk_ordinals' must be a list.",
                 code="invalid_relevant",
             )
         ordinals = sorted({int(value) for value in raw})
         out_of_range = [o for o in ordinals if o < 0 or o >= chunk_count]
         if out_of_range:
             raise ValidationError(
-                f"{position}. sorgu var olmayan parcalara atifta bulunuyor: {out_of_range}. "
-                f"Korpusta {chunk_count} parca var.",
+                f"Query {position} refers to chunks that do not exist: {out_of_range}. "
+                f"The corpus has {chunk_count} chunks.",
                 code="ordinal_out_of_range",
             )
         reference = str(entry.get("reference_answer") or "").strip()
@@ -1631,7 +1631,7 @@ async def create_query_set(
         )
     ).scalar_one_or_none()
     if duplicate is not None:
-        raise ConflictError("Bu adda bir sorgu kumesi zaten var.", code="query_set_exists")
+        raise ConflictError("A query set with this name already exists.", code="query_set_exists")
 
     query_set = RagQuerySet(
         corpus_id=corpus_id,
@@ -1668,10 +1668,10 @@ async def create_evaluation(
         await session.execute(select(RagIndex).where(RagIndex.id == index_id))
     ).scalar_one_or_none()
     if index is None:
-        raise NotFoundError("Indeks bulunamadi.")
+        raise NotFoundError("Index not found.")
     if index.status != "ready":
         raise ConflictError(
-            f"Indeks hazir degil (durum: {index.status}). Once indekslemeyi tamamlayin.",
+            f"The index is not ready (status: {index.status}). Finish indexing first.",
             code="index_not_ready",
         )
 
@@ -1679,16 +1679,16 @@ async def create_evaluation(
         await session.execute(select(RagQuerySet).where(RagQuerySet.id == query_set_id))
     ).scalar_one_or_none()
     if query_set is None:
-        raise NotFoundError("Sorgu kumesi bulunamadi.")
+        raise NotFoundError("Query set not found.")
     if query_set.corpus_id != index.corpus_id:
         raise ValidationError(
-            "Sorgu kumesi ve indeks ayni korpusa ait olmalidir; aksi halde "
-            "parca siralari farkli seyleri gosterir.",
+            "The query set and the index must belong to the same corpus; otherwise "
+            "the chunk ordinals point at different chunks.",
             code="corpus_mismatch",
         )
     if rerank_top_n is not None and rerank_top_n < top_k:
         raise ValidationError(
-            "Yeniden siralanacak aday sayisi, olculen k degerinden kucuk olamaz.",
+            "The number of candidates to rerank cannot be smaller than the measured k.",
             code="invalid_rerank_top_n",
         )
 
@@ -1698,16 +1698,18 @@ async def create_evaluation(
 
         record = await session.get(InferenceSession, inference_session_id)
         if record is None:
-            raise NotFoundError("Cikarim oturumu bulunamadi.", code="inference_session_not_found")
+            raise NotFoundError("Inference session not found.", code="inference_session_not_found")
         if record.project_id != project_id:
             raise ValidationError(
-                "Yanit uretecek oturum bu projede olmali.", code="target_project_mismatch"
+                "The session that generates the answers must be in this project.",
+                code="target_project_mismatch",
             )
         inference.require_ready(record)
         inference.require_engine(record, pooling=False)
         if generation and int(generation.get("context_top_n") or 0) > top_k:
             raise ValidationError(
-                "Baglama giren parca sayisi, getirilen parca sayisindan (top_k) fazla olamaz.",
+                "The number of chunks put in the context cannot exceed the number of "
+                "retrieved chunks (top_k).",
                 code="invalid_context_top_n",
             )
 
@@ -1746,7 +1748,7 @@ def request_index_cancel(index: RagIndex) -> bool:
     (`workers/rag_runner.py`).
     """
     if index.status in INDEX_TERMINAL:
-        raise ConflictError("Indeksleme zaten sonlanmis.", code="rag_terminal")
+        raise ConflictError("Indexing has already finished.", code="rag_terminal")
     index.cancel_requested_at = utcnow()
     if index.status == "running":
         return True
@@ -1756,14 +1758,14 @@ def request_index_cancel(index: RagIndex) -> bool:
 
 def mark_index_cancelled(index: RagIndex) -> None:
     index.status = "cancelled"
-    index.error_message = "Indeksleme kullanici tarafindan iptal edildi."
+    index.error_message = "Indexing was cancelled by the user."
     index.finished_at = utcnow()
 
 
 def request_evaluation_cancel(evaluation: RagEvaluation) -> bool:
     """RAG evaluation cancel request; returns whether it was running."""
     if evaluation.status in EVALUATION_TERMINAL:
-        raise ConflictError("Degerlendirme zaten sonlanmis.", code="rag_terminal")
+        raise ConflictError("The evaluation has already finished.", code="rag_terminal")
     evaluation.cancel_requested_at = utcnow()
     if evaluation.status == "running":
         return True
@@ -1773,7 +1775,7 @@ def request_evaluation_cancel(evaluation: RagEvaluation) -> bool:
 
 def mark_evaluation_cancelled(evaluation: RagEvaluation) -> None:
     evaluation.status = "cancelled"
-    evaluation.error_message = "Retrieval degerlendirmesi kullanici tarafindan iptal edildi."
+    evaluation.error_message = "Retrieval evaluation was cancelled by the user."
     evaluation.finished_at = utcnow()
 
 

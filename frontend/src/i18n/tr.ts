@@ -389,6 +389,7 @@ export const tr: TranslationSchema = {
     sso: {
       or: 'ya da',
       button: '{{provider}} ile giriş yap',
+      defaultProvider: 'Kurumsal SSO',
       failed: 'Kurumsal giriş tamamlanamadı. Tekrar deneyin.',
       errors: {
         local_models_disabled:

@@ -59,7 +59,7 @@ def sha256_file(path: Path) -> str:
 def fetch_checkpoint(spec: dict[str, Any], destination: Path) -> Path:
     prefix = spec["checkpoint"]["s3_prefix"]
     count = download_prefix(prefix, destination, bucket=ARTIFACT_BUCKET)
-    log(f"Checkpoint indirildi: {count} dosya -> {destination}")
+    log(f"Checkpoint downloaded: {count} files -> {destination}")
     adapter_config = next(destination.rglob("adapter_config.json"), None)
     return adapter_config.parent if adapter_config else destination
 
@@ -105,21 +105,21 @@ def write_license_files(target_dir: Path, spec: dict[str, Any]) -> None:
     lines = [
         f"# {model_version.get('name', 'model')} v{model_version.get('version_no', '?')}",
         "",
-        f"- Hedef: `{spec.get('target')}`",
-        f"- Kaynak run: `{spec.get('source_run_id')}`",
-        f"- Kaynak checkpoint: adim {spec.get('checkpoint', {}).get('step')}",
-        f"- Taban model: `{base_model.get('hf_id') or base_model.get('local_path')}`",
-        f"- Taban model lisansi: **{license_name or 'BELIRTILMEMIS'}**",
+        f"- Target: `{spec.get('target')}`",
+        f"- Source run: `{spec.get('source_run_id')}`",
+        f"- Source checkpoint: step {spec.get('checkpoint', {}).get('step')}",
+        f"- Base model: `{base_model.get('hf_id') or base_model.get('local_path')}`",
+        f"- Base model license: **{license_name or 'UNSPECIFIED'}**",
         "",
     ]
     if license_name:
         lines += [
-            "Taban modelin lisans kosullari bu turetilmis agirliklar icin de gecerlidir.",
-            f"Lisans kaynagi: {base_model.get('license_url') or '-'}",
+            "The base model's license terms also apply to these derived weights.",
+            f"License source: {base_model.get('license_url') or '-'}",
         ]
     else:
         lines += [
-            "> **UYARI:** Taban modelin lisans bilgisi eksik. Dagitmadan once dogrulayin.",
+            "> **WARNING:** The base model license is missing. Verify it before distributing.",
         ]
     (target_dir / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (target_dir / "LICENSE_NOTICE.txt").write_text(
@@ -206,7 +206,7 @@ def write_result(
     spec: dict[str, Any],
     extra: dict[str, Any] | None = None,
 ) -> None:
-    """`extra`: hedefe ozgu sonuc (GGUF: `quality` - kalite olcumu ve imatrix ozeti)."""
+    """`extra`: target-specific result (GGUF: `quality` - quality measurement, imatrix summary)."""
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUTPUT_DIR / "result.json").write_text(
         json.dumps(

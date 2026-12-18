@@ -188,7 +188,7 @@ def _session_completer(sleep: Any = None) -> Any:
 
     clock = types.SimpleNamespace(sleep=sleep) if sleep else time
     source = (REPO / "training/evaluation/evaluate.py").read_text(encoding="utf-8")
-    start = source.index("# Oturuma giden puanlama isteginin yeniden deneme sayisi")
+    start = source.index("# Retry count of the scoring request sent to the session")
     end = source.index("\ndef ", source.index("def _session_completer") + 10)
     namespace: dict[str, Any] = {"Any": Any, "time": clock, "Reporter": object}
     exec(compile(source[start:end], "evaluate.py", "exec"), namespace)  # noqa: S102
@@ -248,5 +248,5 @@ def test_an_unreachable_judge_session_stops_the_evaluation() -> None:
     complete = _session_completer(sleep=lambda _seconds: None)(
         {"base_url": "http://127.0.0.1:9", "model": "yargic"}, 2, None
     )
-    with pytest.raises(RuntimeError, match="Yargic oturumu yanit vermedi"):
+    with pytest.raises(RuntimeError, match="The judge session did not answer"):
         complete(["istem"], 8)

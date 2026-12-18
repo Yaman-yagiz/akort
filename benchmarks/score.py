@@ -74,7 +74,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
     parser.add_argument("--test", type=Path, required=True)
-    parser.add_argument("--adapter", action="append", default=[], help="ad=yol")
+    parser.add_argument("--adapter", action="append", default=[], help="name=path")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--max-tokens", type=int, default=256)
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.7)
@@ -108,7 +108,7 @@ def main() -> int:
         path for _name, path in arms if path and not Path(path, "adapter_config.json").exists()
     ]
     if missing:
-        raise SystemExit(f"adaptor bulunamadi: {missing}")
+        raise SystemExit(f"adapter not found: {missing}")
     results: dict[str, dict] = {}
     for number, (name, path) in enumerate(arms, 1):
         request = LoRARequest(name, number, str(path)) if path else None

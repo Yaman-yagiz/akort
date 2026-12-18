@@ -70,8 +70,8 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('ham ceviri anahtari yok (gercek verilerle)', () => {
-  it('Veri setleri: gorsel ve tablo modaliteleri cevrilir; satir sayisi cogul kuralla', async () => {
+describe('no raw translation keys (with real data)', () => {
+  it('Datasets: image and tabular modalities are translated; the row count with the plural rule', async () => {
     const version = (datasetId: string) => ({
       id: `v-${datasetId}`,
       dataset_id: datasetId,
@@ -119,7 +119,7 @@ describe('ham ceviri anahtari yok (gercek verilerle)', () => {
     expect(calls.filter((url) => url.includes('/versions'))).toEqual([])
   })
 
-  it('Etiketleme: yargic puanlama gorevi ve durum cevrilir', async () => {
+  it('Labeling: the judge scoring task and the state are translated', async () => {
     stub({
       '/v1/labeling/projects': [
         {
@@ -143,7 +143,7 @@ describe('ham ceviri anahtari yok (gercek verilerle)', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('Registry: birincil metrik gosterilir, epoch degil', async () => {
+  it('Registry: the primary metric is shown, not the epoch', async () => {
     stub({
       // The summary cards ask for the `status=promoted` total separately; this record is a draft.
       '/v1/model-versions': (url: string) =>
@@ -181,7 +181,7 @@ describe('ham ceviri anahtari yok (gercek verilerle)', () => {
   })
 })
 
-describe('Disa aktarimlar', () => {
+describe('Exports', () => {
   const EXPORTS = page([
     {
       id: 'e1',
@@ -243,7 +243,7 @@ describe('Disa aktarimlar', () => {
     },
   ])
 
-  it('hash yerine "model vN", satirda hata nedeni ve indirme dugmesi', async () => {
+  it('"model vN" instead of a hash, the failure reason and the download button in the row', async () => {
     const calls: string[] = []
     stub(
       {
@@ -270,7 +270,7 @@ describe('Disa aktarimlar', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('ayrintida hedefe gore kopyalanabilir kullanim komutu', async () => {
+  it('in the detail a copyable usage command by target', async () => {
     stub({
       '/v1/exports': EXPORTS,
       '/v1/exports/e1': {

@@ -13,7 +13,7 @@ const METRICS = {
 }
 
 describe('MetricGroupsTable', () => {
-  it('metrik adlarini sikistirmaz; buyuk sayiyi bilimsel yazar', () => {
+  it('does not squeeze metric names; writes a large number in scientific notation', () => {
     renderWithProviders(<MetricGroupsTable metrics={METRICS} primaryKey="eval/loss" />)
     const groups = screen.getByTestId('metric-groups')
     // The name cell used to become "t…" / "e…" with `max-w-0`.

@@ -47,11 +47,11 @@ function mount(audio: unknown) {
   return { api, ...view }
 }
 
-describe('Transkript oynatici', () => {
+describe('Transcript player', () => {
   beforeEach(() => signInAsResearcher())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('sesi API yonlendirmesinden degil, kimlikle alinan sureli adresten calar', async () => {
+  it('plays the audio from a time-limited address fetched with credentials, not from the API redirect', async () => {
     const { api, container } = mount({ url: SIGNED, expires_in: 900 })
     await waitFor(() => expect(container.querySelector('audio')?.getAttribute('src')).toBe(SIGNED))
     // `<audio src="/api/...">` does not send Authorization; that path is never used.
@@ -61,7 +61,7 @@ describe('Transkript oynatici', () => {
     )
   })
 
-  it('adres alinamazsa nedenini gosterir', async () => {
+  it('shows the reason when the address cannot be fetched', async () => {
     mount(() => apiError(404, 'not_found', 'Ses dosyasi veri seti versiyonunda bulunamadi.'))
     expect(
       await screen.findByText('Ses dosyasi veri seti versiyonunda bulunamadi.'),

@@ -1,42 +1,43 @@
-# Akort ile saf kütüphane kıyaslaması
+# Benchmark of Akort against the plain libraries
 
-Platformda yapılan bir ince ayarı ve sunumu, bir AI mühendisinin aynı işi doğrudan
-kütüphanelerle yapmasıyla karşılaştırır. Aynı veri, aynı tarif, aynı makine; platformun
-kattığı süre ve bellek ölçülür, sonuç kalitesi platformdan bağımsız bir puanlayıcıyla
-ölçülür. Sonuçlar ve yorum: [`docs/benchmarks.tr.md`](../docs/benchmarks.tr.md).
+Compares a fine-tune and serving done on the platform with an AI engineer doing the same
+work directly with the libraries. Same data, same recipe, same machine; the time and memory
+the platform adds are measured, and result quality is measured with a scorer independent of
+the platform. Results and discussion: [`docs/benchmarks.md`](../docs/benchmarks.md).
 
-## Kollar
+## Arms
 
-| Kol | Ne | Dosya |
+| Arm | What | File |
 |---|---|---|
-| Platform (HF / Unsloth) | Akort eğitim işi, API üzerinden | `platform_arm.py train` |
-| Düz TRL | transformers + peft + trl `SFTTrainer` | `pure_trl_sft.py` (platformun tercih imajında; TRL orada) |
-| Düz Unsloth | `FastLanguageModel` + `SFTTrainer` | `pure_unsloth_sft.py` (Unsloth imajında) |
-| Platform oturumu | Çıkarım oturumu (vLLM + LoRA): platformun kapasite ölçümü ve API vekili | `platform_arm.py serve` |
-| Düz vLLM | `vllm serve`, LoRA'lı ve birleştirilmiş | `run.sh serve-vllm` |
-| TensorRT-LLM | `trtllm-serve` (PyTorch arka ucu), birleştirilmiş | `run.sh serve-trtllm`, `trtllm_env.sh` |
-| Düz transformers | `model.generate`, sunucu yok | `hf_generate.py` |
+| Platform (HF / Unsloth) | Akort training job, through the API | `platform_arm.py train` |
+| Plain TRL | transformers + peft + trl `SFTTrainer` | `pure_trl_sft.py` (in the platform's preference image; TRL is there) |
+| Plain Unsloth | `FastLanguageModel` + `SFTTrainer` | `pure_unsloth_sft.py` (in the Unsloth image) |
+| Platform session | Inference session (vLLM + LoRA): the platform's capacity measurement and API proxy | `platform_arm.py serve` |
+| Plain vLLM | `vllm serve`, with LoRA and merged | `run.sh serve-vllm` |
+| TensorRT-LLM | `trtllm-serve` (PyTorch backend), merged | `run.sh serve-trtllm`, `trtllm_env.sh` |
+| Plain transformers | `model.generate`, no server | `hf_generate.py` |
 
-Düz kollar platformun kendi imajlarında koşar: kütüphane sürümleri aynıdır, fark yalnızca
-platform katmanıdır. Hiperparametreler platform işinin çözülmüş yapılandırmasından alınır
-(`run.sh` içindeki `recipe_flags`).
+The plain arms run in the platform's own images: the library versions are the same, the
+only difference is the platform layer. Hyperparameters come from the platform job's resolved
+configuration (`recipe_flags` in `run.sh`).
 
-## Ölçüm
+## Measurement
 
-- **Veri** (`prepare_data.py`): `atasoglu/databricks-dolly-15k-tr` (CC BY-SA 3.0), bağlamı
-  olan üç kategoriden tohum 42 ile 2.500 satır. Bölme platformun kendi işleviyle yapılır;
-  platformun `split_hash`'i ile karşılaştırılır.
-- **Kalite** (`score.py`): her adaptör aynı test kümesinde vLLM ile açgözlü üretim; ROUGE-L,
-  kelime F1, tam eşleşme platformdan bağımsız kurallarla. Kolların her sonucu hemen yazılır.
-- **Sunum** (`loadgen.py`): platformun kapasite ölçümüyle aynı protokol (eşzamanlılık 1/4/8,
-  ~460 token istem, `ignore_eos` ile 128 token çıktı).
-- **Özet** (`report.py`): bütün çıktıları `summary.json`'da toplar. Yayımlanan ölçümlerin özetleri
-  `results/` altında saklanır.
+- **Data** (`prepare_data.py`): `atasoglu/databricks-dolly-15k-tr` (CC BY-SA 3.0), 2,500 rows
+  from the three categories that have context, seed 42. The split is made with the platform's
+  own function and compared with the platform's `split_hash`.
+- **Quality** (`score.py`): greedy generation with vLLM for every adapter on the same test set;
+  ROUGE-L, word F1 and exact match with rules independent of the platform. Each arm's result
+  is written right away.
+- **Serving** (`loadgen.py`): the same protocol as the platform's capacity measurement
+  (concurrency 1/4/8, ~460-token prompt, 128 output tokens with `ignore_eos`).
+- **Summary** (`report.py`): collects all outputs in `summary.json`. The summaries of the
+  published measurements are kept under `results/`.
 
-## Çalıştırma
+## Running
 
 ```bash
-export BENCH=/srv/bench          # veri ve çıktıların yeri; büyük dosyalar burada
+export BENCH=/srv/bench          # where data and outputs go; large files live here
 benchmarks/run.sh data
 benchmarks/run.sh platform
 benchmarks/run.sh pure
@@ -45,18 +46,20 @@ benchmarks/run.sh merge
 benchmarks/run.sh serve-platform
 benchmarks/run.sh serve-vllm
 benchmarks/run.sh serve-hf
-benchmarks/run.sh serve-trtllm   # ~25 GB geçici kurulum; ölçümden sonra konteyner silinir
+benchmarks/run.sh serve-trtllm   # ~25 GB temporary install; the container is deleted after the measurement
 benchmarks/run.sh report
 ```
 
-Notlar:
+Notes:
 
-- Platform model sürümünü en iyi doğrulama kaybının kontrol noktasından alır. Düz betikler
-  son adımı kaydettiği için 2026-10-13 ölçümünde platformun son adım kontrol noktalarından da
-  sürüm oluşturuldu (`POST /api/v1/model-versions` ile `source_checkpoint_id`).
-- Masaüstü açıkken platformun otomatik host RAM sınırı eğitimin ihtiyacının altına düşebilir.
-  Eşit koşul için GPU worker'ı geçici olarak `TRAINING_JOB_MEMORY_LIMIT_MB=6144` ile
-  başlatılabilir (`.env` değiştirilmeden, kabuk değişkeniyle); düz kollar da 6 GB alır.
-- Düz kollar kendi HF önbellek birimlerini kullanır (`akort-bench-hf`); iş bitince silin.
-- DGX Spark'ta aynı betikler çalışır; imajlar `make build-training-spark` ile aarch64 derlenir.
-  TensorRT-LLM Spark'ta NVIDIA'nın Spark imajıyla kurulmalıdır.
+- The platform takes the model version from the checkpoint with the best validation loss.
+  Since the plain scripts save the last step, in the 2026-10-13 measurement versions were also
+  created from the platform's last-step checkpoints (`POST /api/v1/model-versions` with
+  `source_checkpoint_id`).
+- With a desktop session open, the platform's automatic host RAM limit can drop below what
+  training needs. For equal conditions the GPU worker can be started temporarily with
+  `TRAINING_JOB_MEMORY_LIMIT_MB=6144` (as a shell variable, without changing `.env`); the
+  plain arms get 6 GB too.
+- The plain arms use their own HF cache volumes (`akort-bench-hf`); delete them when done.
+- The same scripts run on DGX Spark; the images are built for aarch64 with
+  `make build-training-spark`. On Spark, TensorRT-LLM must be installed with NVIDIA's Spark image.

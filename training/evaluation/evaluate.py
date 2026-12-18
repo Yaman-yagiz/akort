@@ -52,7 +52,9 @@ def stop_if_cancelled(reporter: Reporter) -> None:
     and SIGKILL arrived.
     """
     if reporter.should_stop():
-        raise EvaluationCancelled("Degerlendirme iptal edildi; kalan ornekler uretilmedi.")
+        raise EvaluationCancelled(
+            "Evaluation cancelled; the remaining examples were not generated."
+        )
 
 
 def resolve_weights(spec: dict[str, Any], reporter: Reporter, *, subdir: str) -> Path | None:
@@ -81,7 +83,8 @@ def resolve_weights(spec: dict[str, Any], reporter: Reporter, *, subdir: str) ->
         # No checkpoint was requested: the base model will be measured. This
         # may be a deliberate choice (reference measurement) but it is LOGGED.
         reporter.log(
-            "Checkpoint verilmedi; TABAN MODEL olculuyor. Sonuclar ince ayarli modeli TEMSIL ETMEZ."
+            "No checkpoint given; measuring the BASE MODEL. "
+            "The results DO NOT REPRESENT the fine-tuned model."
         )
         return None
 
@@ -89,10 +92,11 @@ def resolve_weights(spec: dict[str, Any], reporter: Reporter, *, subdir: str) ->
     downloaded = download_prefix(prefix, target)
     if not downloaded or not target.exists() or not any(target.rglob("*")):
         raise RuntimeError(
-            f"Checkpoint indirilemedi: {prefix}. Degerlendirme durduruldu - "
-            "taban modele dusup baska bir modeli olcmektense hic olcmemek dogrudur."
+            f"Could not download the checkpoint: {prefix}. Evaluation stopped - "
+            "measuring nothing is better than falling back to the base model "
+            "and measuring another model."
         )
-    reporter.log(f"Checkpoint indirildi: {downloaded} dosya ({prefix}).")
+    reporter.log(f"Downloaded the checkpoint: {downloaded} files ({prefix}).")
     return target
 
 
@@ -108,7 +112,7 @@ def load_model_and_tokenizer(spec: dict[str, Any], reporter: Reporter) -> tuple[
 
     base_ref = spec.get("base_model")
     if not base_ref:
-        raise RuntimeError("Taban model referansi yok.")
+        raise RuntimeError("No base model reference.")
 
     adapter_dir = resolve_weights(spec, reporter, subdir="adapter")
 
@@ -154,10 +158,11 @@ def load_model_and_tokenizer(spec: dict[str, Any], reporter: Reporter) -> tuple[
                     dtype=torch.bfloat16,
                     device_map={"": 0} if torch.cuda.is_available() else None,
                 )
-                reporter.log(f"Tam model checkpoint'i yuklendi: {root}")
+                reporter.log(f"Loaded the full-model checkpoint: {root}")
             else:
                 raise RuntimeError(
-                    "Checkpoint indi ama ne adapter ne tam model bulundu: "
+                    "The checkpoint was downloaded but neither an adapter nor a full model "
+                    "was found: "
                     f"{sorted(p.name for p in adapter_dir.rglob('*'))[:10]}"
                 )
         else:
@@ -165,7 +170,7 @@ def load_model_and_tokenizer(spec: dict[str, Any], reporter: Reporter) -> tuple[
 
             adapter_root = configs[0].parent
             model = PeftModel.from_pretrained(model, str(adapter_root))
-            reporter.log(f"LoRA adapter yuklendi: {adapter_root}")
+            reporter.log(f"Loaded the LoRA adapter: {adapter_root}")
     model.eval()
     return model, tokenizer
 
@@ -331,7 +336,9 @@ def evaluate_llm_remote(
     config = spec.get("config") or {}
     dataset_format = (spec.get("dataset") or {}).get("format", "instruction")
     max_new_tokens = int(config.get("generation_max_new_tokens", 128))
-    reporter.log(f"Tahminler oturumdan uretiliyor: {endpoint['model']} ({endpoint['base_url']})")
+    reporter.log(
+        f"Generating predictions from the session: {endpoint['model']} ({endpoint['base_url']})"
+    )
     predictions: list[dict[str, Any]] = []
     with requests.Session() as http:
         for index, row in enumerate(rows):
@@ -351,7 +358,8 @@ def evaluate_llm_remote(
             )
             if response.status_code != 200:
                 raise RuntimeError(
-                    f"Oturum yanit vermedi (HTTP {response.status_code}): {response.text[:300]}"
+                    f"The session did not answer (HTTP {response.status_code}): "
+                    f"{response.text[:300]}"
                 )
             body = response.json()
             completion = str((body["choices"][0].get("message") or {}).get("content") or "")
@@ -442,10 +450,10 @@ def run_judge(
 
     reporter.stage("judging")
     reporter.log(
-        f"Yargic: {model_ref} | rubrik: {[c['key'] for c in criteria]} | "
-        f"olcek: {low}-{high} | parmak izi: {judge.get('fingerprint')}"
+        f"Judge: {model_ref} | rubric: {[c['key'] for c in criteria]} | "
+        f"scale: {low}-{high} | fingerprint: {judge.get('fingerprint')}"
         + (
-            f" | oturumda: {endpoint['model']} ({judge.get('concurrency', 1)} paralel istek)"
+            f" | on session: {endpoint['model']} ({judge.get('concurrency', 1)} parallel requests)"
             if endpoint
             else ""
         )
@@ -558,7 +566,7 @@ def run_judge(
     position_pairs: list[dict[str, Any]] = []
     skipped_identical = 0
     if pairwise_template and position_limit > 0 and criteria:
-        reporter.log(f"Pozisyon takasi: en fazla {position_limit} cift, her cift iki sirayla.")
+        reporter.log(f"Position swap: at most {position_limit} pairs, each pair in both orders.")
         # The swap runs with ONE criterion: bias is a property of the judge, not
         # of the criterion. Repeating it for every criterion multiplies the cost
         # by the number of criteria and gives the same signal.
@@ -603,8 +611,8 @@ def run_judge(
                 pair["second_raw"] = second_raw[:200]
             position_pairs.append(pair)
         reporter.log(
-            f"Pozisyon takasi bitti: {len(position_pairs)} cift, "
-            f"{skipped_identical} cift ayni cevap oldugu icin atlandi."
+            f"Position swap finished: {len(position_pairs)} pairs, "
+            f"{skipped_identical} pairs skipped because the answers were identical."
         )
 
     scored = [r["judge_score"] for r in predictions if "judge_score" in r]
@@ -628,8 +636,8 @@ def run_judge(
     if judge.get("runtime"):
         result["runtime"] = judge["runtime"]
     reporter.log(
-        f"Yargic bitti: {len(scored)} ornek puanlandi, "
-        f"okunamayan oran {result['parse_failure_rate']}"
+        f"Judge finished: {len(scored)} examples scored, "
+        f"unparsed rate {result['parse_failure_rate']}"
     )
     return result
 
@@ -690,7 +698,7 @@ def _local_completer(model_ref: str) -> Any:
     return complete
 
 
-# Oturuma giden puanlama isteginin yeniden deneme sayisi (gecici ag/motor hatasi).
+# Retry count of the scoring request sent to the session (transient network/engine error).
 JUDGE_SESSION_RETRIES = 3
 
 
@@ -741,12 +749,12 @@ def _session_completer(endpoint: dict[str, Any], concurrency: int, reporter: Rep
                 continue
             if response.status_code != 200:
                 raise RuntimeError(
-                    f"Yargic oturumu istegi reddetti (HTTP {response.status_code}): "
+                    f"The judge session rejected the request (HTTP {response.status_code}): "
                     f"{response.text[:300]}"
                 )
             message = (response.json().get("choices") or [{}])[0].get("message") or {}
             return str(message.get("content") or "")
-        raise RuntimeError(f"Yargic oturumu yanit vermedi: {last_error}")
+        raise RuntimeError(f"The judge session did not answer: {last_error}")
 
     pool = ThreadPoolExecutor(max_workers=max(1, concurrency))
 
@@ -767,8 +775,8 @@ def encoder_max_length(configured: int, tokenizer: Any, reporter: Reporter) -> i
     limit = getattr(tokenizer, "model_max_length", None)
     if isinstance(limit, int) and 0 < limit < configured:
         reporter.log(
-            f"max_seq_length {configured}; model en fazla {limit} konum tasiyor, "
-            f"{limit} kullanildi."
+            f"max_seq_length {configured}; the model holds at most {limit} positions, "
+            f"using {limit}."
         )
         return limit
     return configured
@@ -782,7 +790,7 @@ def evaluate_classification(
 
     weights = resolve_weights(spec, reporter, subdir="model")
     model_ref = str(weights) if weights is not None else spec["base_model"]
-    reporter.log(f"Olculen agirlik: {weights_label(weights, spec.get('base_model'))}")
+    reporter.log(f"Measured weights: {weights_label(weights, spec.get('base_model'))}")
 
     tokenizer = AutoTokenizer.from_pretrained(model_ref)
     # Weights stored in fp16 (deberta-v3) must not run in half precision on the CPU.
@@ -792,8 +800,8 @@ def evaluate_classification(
     # is a fake 0.0 - this must be SAID.
     if weights is not None and set(model.config.id2label.values()) <= {"LABEL_0", "LABEL_1"}:
         reporter.log(
-            "UYARI: checkpoint'te etiket eslemesi (id2label) yok; "
-            "tahminler LABEL_0/LABEL_1 olarak cikacak ve skorlar anlamsiz olacak.",
+            "WARNING: the checkpoint has no label mapping (id2label); "
+            "predictions will come out as LABEL_0/LABEL_1 and the scores will be meaningless.",
             level="WARNING",
         )
     model.eval()
@@ -894,8 +902,8 @@ def evaluate_asr(
     # not download, `resolve_weights` already stops.
     model_ref = spec.get("base_model") or (str(adapter_dir) if adapter_dir else None)
     if not model_ref:
-        raise RuntimeError("Ne taban model ne checkpoint verildi.")
-    reporter.log(f"Olculen agirlik: {weights_label(adapter_dir, spec.get('base_model'))}")
+        raise RuntimeError("Neither a base model nor a checkpoint was given.")
+    reporter.log(f"Measured weights: {weights_label(adapter_dir, spec.get('base_model'))}")
 
     processor = AutoProcessor.from_pretrained(model_ref)
     model = AutoModelForSpeechSeq2Seq.from_pretrained(model_ref, **full_precision_kwarg())
@@ -913,7 +921,7 @@ def evaluate_asr(
     if torch.cuda.is_available():
         model.to("cuda")
     max_new_tokens = whisper_max_new_tokens(model)
-    reporter.log(f"Uretim siniri: max_new_tokens={max_new_tokens}, aygit: {model.device}")
+    reporter.log(f"Generation limit: max_new_tokens={max_new_tokens}, device: {model.device}")
 
     predictions: list[dict[str, Any]] = []
     for index, row in enumerate(rows):
@@ -960,9 +968,9 @@ def select_split(splits: dict[str, list[dict[str, Any]]], split_name: str) -> li
         return rows
     available = ", ".join(f"{name} ({len(values)})" for name, values in splits.items() if values)
     raise ValueError(
-        f"'{split_name}' bolumu veri setinde yok ya da bos. Mevcut bolumler: "
-        f"{available or 'yok'}. Degerlendirme baska bir bolume dusmez; setin "
-        "metric_config.split alanini mevcut bir bolume ayarlayin."
+        f"The '{split_name}' split is missing from the dataset or empty. Available splits: "
+        f"{available or 'none'}. Evaluation does not fall back to another split; set the "
+        "evaluation set's metric_config.split field to an existing split."
     )
 
 
@@ -993,7 +1001,7 @@ def main() -> int:
         max_samples = config.get("max_samples")
         if max_samples:
             rows = rows[: int(max_samples)]
-        reporter.log(f"Degerlendirme: {len(rows)} ornek ({split_name} bolumu).")
+        reporter.log(f"Evaluation: {len(rows)} examples ({split_name} split).")
 
         reporter.stage("evaluating")
         task_type = spec.get("task_type", "llm-sft")
@@ -1012,8 +1020,8 @@ def main() -> int:
             predictions = evaluate_llm(spec, rows, reporter)
         else:
             raise ValueError(
-                f"'{task_type}' gorev tipi icin degerlendirme kosturucusu yok. "
-                f"Kosulabilenler: text-classification, asr, "
+                f"No evaluation runner for task type '{task_type}'. "
+                f"Runnable: text-classification, asr, "
                 f"{', '.join(sorted(EVALUABLE_LLM_TASKS))}."
             )
 
@@ -1049,7 +1057,7 @@ def main() -> int:
                 ),
                 bucket=spec.get("artifact_bucket", "artifacts"),
             )
-        reporter.log(f"{len(predictions)} tahmin yazildi.")
+        reporter.log(f"Wrote {len(predictions)} predictions.")
         reporter.stage("done")
         return EXIT_SUCCESS
 

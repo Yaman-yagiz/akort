@@ -17,10 +17,10 @@ check() {
       --python-version "$py" --implementation cp --target "$OUT/t" \
       --report "$OUT/$name.json" -q "$@" >"$OUT/$name.log" 2>&1; then
     count=$(python3 -c "import json;print(len(json.load(open('$OUT/$name.json'))['install']))")
-    echo "GECTI  $name (py$py): $count paket"
+    echo "PASS  $name (py$py): $count packages"
   else
     failed=1
-    echo "KALDI  $name (py$py): $(grep -m1 -E 'ERROR' "$OUT/$name.log")"
+    echo "FAIL  $name (py$py): $(grep -m1 -E 'ERROR' "$OUT/$name.log")"
   fi
 }
 check api 3.11 -r backend/requirements.txt

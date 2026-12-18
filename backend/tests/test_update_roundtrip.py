@@ -55,7 +55,7 @@ async def test_updating_a_project_returns_a_response(client, admin_headers) -> N
     assert updated.status_code == 200, updated.text
     body = updated.json()
     assert body["description"] == "guncellendi"
-    assert body["updated_at"], "updated_at yanitta dolu olmali"
+    assert body["updated_at"], "updated_at must be set in the response"
 
 
 @requires_docker

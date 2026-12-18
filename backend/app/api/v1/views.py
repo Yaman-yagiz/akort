@@ -48,7 +48,7 @@ class SavedViewOut(ORMModel):
 def _check_page(page: str) -> None:
     if page not in PAGES:
         raise ValidationError(
-            f"Bilinmeyen sayfa: '{page}'.",
+            f"Unknown page: '{page}'.",
             code="unknown_view_page",
             detail={"allowed": sorted(PAGES)},
         )
@@ -57,7 +57,7 @@ def _check_page(page: str) -> None:
 @router.get(
     "/saved-views",
     response_model=list[SavedViewOut],
-    summary="Kayitli gorunumler",
+    summary="Saved views",
     dependencies=[Allow("authenticated")],
 )
 async def list_views(
@@ -78,7 +78,7 @@ async def list_views(
     "/saved-views",
     response_model=SavedViewOut,
     status_code=201,
-    summary="Gorunum kaydet",
+    summary="Save a view",
     dependencies=[Allow("authenticated")],
 )
 async def create_view(
@@ -90,7 +90,7 @@ async def create_view(
 
     _check_page(payload.page)
     if len(json.dumps(payload.params)) > MAX_PARAMS_BYTES:
-        raise ValidationError("Gorunum parametreleri cok buyuk.", code="view_params_too_large")
+        raise ValidationError("The view parameters are too large.", code="view_params_too_large")
     existing = (
         await session.execute(
             select(SavedView).where(
@@ -118,7 +118,7 @@ async def create_view(
     )
     if count >= MAX_VIEWS_PER_PAGE:
         raise ConflictError(
-            f"Bu sayfada en fazla {MAX_VIEWS_PER_PAGE} gorunum kaydedilebilir.",
+            f"At most {MAX_VIEWS_PER_PAGE} views can be saved on this page.",
             code="too_many_views",
         )
     view = SavedView(
@@ -133,7 +133,7 @@ async def create_view(
     "/saved-views/{view_id}",
     status_code=204,
     response_class=Response,
-    summary="Gorunumu sil",
+    summary="Delete a view",
     dependencies=[Allow("authenticated")],
 )
 async def delete_view(view_id: uuid.UUID, session: DbSession, user: CurrentUser) -> Response:
@@ -144,7 +144,7 @@ async def delete_view(view_id: uuid.UUID, session: DbSession, user: CurrentUser)
     ).scalar_one_or_none()
     if view is None:
         # Someone else's view also returns "not found": not even its existence may leak.
-        raise NotFoundError("Gorunum bulunamadi.")
+        raise NotFoundError("View not found.")
     await session.delete(view)
     await session.commit()
     return Response(status_code=204)

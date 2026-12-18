@@ -206,7 +206,7 @@ def write_jsonl(path: Path, rows: list[dict[str, object]]) -> None:
         "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n",
         encoding="utf-8",
     )
-    print(f"{path}: {len(rows)} satir")
+    print(f"{path}: {len(rows)} rows")
 
 
 def main() -> int:

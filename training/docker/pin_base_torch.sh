@@ -16,8 +16,8 @@ python3 -m pip list --format=freeze 2>/dev/null \
     | grep -iE '^(torch|torchvision|torchaudio|triton|pytorch-triton)==' > "$out" || true
 
 if ! grep -qi '^torch==' "$out"; then
-    echo "HATA: taban imajda torch bulunamadi; bu Dockerfile PyTorch tabani ister." >&2
+    echo "ERROR: torch not found in the base image; this Dockerfile needs a PyTorch base." >&2
     exit 1
 fi
-echo "Tabandan korunan paketler ($out):"
+echo "Packages kept from the base ($out):"
 cat "$out"

@@ -67,8 +67,8 @@ def describe() -> str:
     if kind == "cuda":
         return f"cuda: {torch.cuda.get_device_name(0)}"
     if kind == "mps":
-        return "mps: Apple Metal (birlesik bellek)"
-    return f"cpu: {torch.get_num_threads()} is parcacigi"
+        return "mps: Apple Metal (unified memory)"
+    return f"cpu: {torch.get_num_threads()} threads"
 
 
 def dtype_kwarg(dtype: torch.dtype) -> dict[str, Any]:

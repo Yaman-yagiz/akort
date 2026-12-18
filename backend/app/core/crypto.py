@@ -80,7 +80,7 @@ def encrypt_secret(value: str, *, purpose: bytes = _INFO) -> bytes:
     with organization tokens).
     """
     if not value:
-        raise ValueError("Bos sir sifrelenemez.")
+        raise ValueError("An empty secret cannot be encrypted.")
     return _fernet(purpose).encrypt(value.encode("utf-8"))
 
 

@@ -38,12 +38,12 @@ log = get_logger(__name__)
 # Poll interval for a cancel request (seconds). Same as the training runner.
 CANCEL_POLL_SECONDS = 2.0
 
-# The provider's exit code messages were written for training ("Egitim calisma
-# zamani hatasiyla sonlandi"); an export user needs export wording.
+# The provider's exit code messages were written for training ("Training exited
+# with a runtime error"); an export user needs export wording.
 EXPORT_ERROR_MESSAGES = {
-    "runtime": "Disa aktarim calisma zamani hatasiyla sonlandi. Ayrinti icin log'a bakin.",
-    "oom": "Disa aktarim sirasinda bellek yetersiz kaldi (OOM).",
-    "cancelled": "Disa aktarim kullanici tarafindan iptal edildi.",
+    "runtime": "Export exited with a runtime error. See the log for details.",
+    "oom": "Memory ran out during the export (OOM).",
+    "cancelled": "Export was cancelled by the user.",
 }
 
 
@@ -51,7 +51,7 @@ def export_failure_message(outcome: RunOutcome) -> str:
     code = outcome.error_code or ""
     if code in EXPORT_ERROR_MESSAGES:
         return EXPORT_ERROR_MESSAGES[code]
-    return outcome.error_message or "Disa aktarim basarisiz oldu."
+    return outcome.error_message or "Export failed."
 
 
 def directory_artifact_size(artifact: dict[str, Any]) -> int | None:
@@ -170,7 +170,7 @@ async def _mark_cancelled(export_id: uuid.UUID, *, log_tail: str | None = None) 
         with contextlib.suppress(Exception):
             await storage.delete_prefix(settings.s3_bucket_exports, export_output_prefix(job))
         job.status = str(ExportStatus.CANCELLED)
-        job.stage = "iptal edildi"
+        job.stage = "cancelled"
         job.error_code = "cancelled"
         job.error_message = EXPORT_ERROR_MESSAGES["cancelled"]
         job.finished_at = utcnow()
@@ -193,7 +193,7 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
         if job.cancel_requested_at is not None or job.status != str(ExportStatus.QUEUED):
             return {"status": "skipped", "reason": job.status}
         job.status = str(ExportStatus.PREPARING)
-        job.stage = "hazirlik"
+        job.stage = "preparing"
         job.started_at = utcnow()
         spec_payload = await export_service.build_export_spec(session, job)
         target = ExportTarget(job.target)
@@ -220,8 +220,8 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
     workspace = Path(settings.host_workspace_root) / f"export-{export_uuid}"
     for sub in ("output", "cache/hf", "input"):
         (workspace / sub).mkdir(parents=True, exist_ok=True)
-    # GGUF imatrix / degerlendirme metni: veri setinden okunur ve calisma alanina
-    # yazilir (konteynerin veri setlerine S3 yetkisi yok).
+    # GGUF imatrix / evaluation text: read from the dataset and written to the
+    # workspace (the container has no S3 access to datasets).
     try:
         async with session_scope() as session:
             inputs = await export_service.stage_text_sources(
@@ -268,7 +268,7 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
         placement = await admission.reserve(
             kind=admission.EXPORT,
             ref_id=export_uuid,
-            label=f"disa aktarim {target}",
+            label=f"export {target}",
             memory_mb=admission.reservation_mb(need_mb),
             should_stop=lambda: _is_cancel_requested(export_uuid),
             gpu=requires_gpu,
@@ -325,9 +325,9 @@ def export_memory_need_mb(target: Any, spec_payload: dict[str, Any], *, requires
         return weights_mb * 2 + 4096 if weights_mb else 16384
     # The Ollama package also goes through the same GGUF conversion (same image, `gguf_export`).
     if target in {ExportTarget.GGUF, ExportTarget.OLLAMA_MODELFILE}:
-        # Taban modelden (egitimsiz) donusumde birlestirme yok: donusturucu tensorleri
-        # tek tek okur, llama.cpp araclari agirliklari bir kez (mmap) acar. 3 kat
-        # (birlestirme) tahmini Spark'ta 27B'yi hic baslatmazdi (154 GB).
+        # Converting a base model (no training) involves no merge: the converter reads
+        # the tensors one by one, and the llama.cpp tools open the weights once (mmap).
+        # The 3x (merge) estimate would never have started a 27B on the Spark (154 GB).
         factor = 1 if spec_payload.get("source") == "base_model" else 3
         need = max(4096, weights_mb * factor) if weights_mb else 16384
         limit = int(settings.training_cpu_job_memory_limit_mb)
@@ -347,7 +347,7 @@ async def _run_launched(
             await session.execute(select(ExportJob).where(ExportJob.id == export_uuid))
         ).scalar_one()
         job.status = str(ExportStatus.RUNNING)
-        job.stage = "calisiyor"
+        job.stage = "running"
 
     log_lines: list[str] = []
     log_task = asyncio.create_task(_collect_logs(provider, launch.container_id, log_lines))
@@ -394,7 +394,7 @@ async def _run_launched(
             await session.execute(select(ExportJob).where(ExportJob.id == export_uuid))
         ).scalar_one()
         job.tool_versions_json = result.get("tool_versions", {})
-        # GGUF kalite olcumu (KLD, perplexity, ayni token orani) ve imatrix ozeti.
+        # GGUF quality measurement (KLD, perplexity, same-token rate) and imatrix summary.
         job.quality_json = result.get("quality") or {}
         for artifact in result.get("artifacts", []):
             if is_external(artifact):
@@ -430,7 +430,7 @@ async def _run_launched(
                 },
             )
         job.status = str(ExportStatus.COMPLETED)
-        job.stage = "tamamlandi"
+        job.stage = "completed"
         job.progress_percent = 100.0
         job.finished_at = utcnow()
         job.duration_seconds = int(
@@ -438,7 +438,8 @@ async def _run_launched(
         )
         job.log_tail = tail
 
-        # Model karti versiyonundur; taban modelden (egitimsiz) export'un versiyonu yok.
+        # The model card belongs to a version; an export from a base model (no training)
+        # has no version.
         if job.model_version_id is not None:
             from app.services.registry import get_version
 

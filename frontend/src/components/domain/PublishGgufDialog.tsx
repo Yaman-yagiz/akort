@@ -20,12 +20,13 @@ import type { ExportJobDetail } from '@/lib/types'
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/
 
 /**
- * Taban modelden uretilen GGUF serisini Hugging Face Hub'a yayinlar.
+ * Publishes a GGUF series produced from a base model to the Hugging Face Hub.
  *
- * Model karti sunucunun taslagiyla dolar ve yayindan once duzenlenir: taslak
- * dosya tablosunu, olcumu ve kullanimi yazar; lisansin istedigi bildirimler ve
- * adlandirma kurallari modele ozgudur, yayinlayan tamamlar. Dosyalar sunucuda
- * tek tek akitilir (seri onlarca GB olabilir).
+ * The model card is filled with the server's draft and edited before publishing:
+ * the draft writes the file table, the measurement and the usage; the notices
+ * and naming rules the license requires are specific to the model, and the
+ * publisher completes them. The server streams the files one by one (a series
+ * can be tens of GB).
  */
 export function PublishGgufDialog({
   open,
@@ -67,7 +68,7 @@ export function PublishGgufDialog({
 
   useEffect(() => {
     if (open && !card) void loadDraft('')
-    // Taslak yalnizca ilk acilista otomatik gelir; sonra kullanicinin duzenlemesi korunur.
+    // The draft loads automatically only on first open; after that the user's edits are kept.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 

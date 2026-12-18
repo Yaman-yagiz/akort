@@ -31,15 +31,15 @@ class DiskStatus:
     checkpoint_bytes: int
     artifact_bytes: int
     source: str = "container"
-    """Karari VEREN olcumun kaynagi: host-agent | host-mount | container."""
+    """Source of the measurement that MAKES the decision: host-agent | host-mount | container."""
 
     path: str | None = None
 
     measurements: list[dict[str, Any]] = field(default_factory=list)
-    """Bakilan TUM diskler. Karar bunlarin en DOLU olanina gore verilir."""
+    """ALL disks checked. The decision follows the FULLEST of them."""
 
     recently_deleted_bytes: int = 0
-    """Son pencerede silinen ve nesne deposunun henuz iade etmemis olabilecegi alan."""
+    """Space deleted in the last window that the object store may not have returned yet."""
 
     @property
     def over_threshold(self) -> bool:
@@ -52,7 +52,7 @@ class DiskStatus:
             "free_bytes": self.free_bytes,
             "reserved_bytes": max(0, self.total_bytes - self.used_bytes - self.free_bytes),
             "used_percent": round(self.used_percent, 2),
-            "percent_definition": "used / (used + free) (df ile ayni; root rezervi haric)",
+            "percent_definition": "used / (used + free) (same as df; root reserve excluded)",
             "threshold_percent": self.threshold_percent,
             "over_threshold": self.over_threshold,
             "checkpoint_bytes": self.checkpoint_bytes,
@@ -75,8 +75,8 @@ class DiskStatus:
             return ""
         gib = self.recently_deleted_bytes / 1024**3
         return (
-            f" Son {RELEASE_WINDOW_SECONDS // 60} dakikada {gib:.2f} GiB silindi; nesne deposu "
-            "bu alani birkac dakika icinde iade eder, biraz sonra tekrar deneyin."
+            f" {gib:.2f} GiB was deleted in the last {RELEASE_WINDOW_SECONDS // 60} minutes; "
+            "the object store returns this space within a few minutes, try again shortly."
         )
 
 
@@ -109,7 +109,7 @@ def _measurement(
         # Space reserved for the root user that applications cannot use.
         "reserved_bytes": max(0, total - used - free),
         "used_percent": round(used_percent(used, free, total), 2),
-        "percent_definition": "used / (used + free) (df ile ayni; root rezervi haric)",
+        "percent_definition": "used / (used + free) (same as df; root reserve excluded)",
         "role": role,
     }
 

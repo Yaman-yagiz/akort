@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 COMPOSE_SH = REPO / "scripts" / "compose.sh"
 INIT_ENV = REPO / "scripts" / "init_env.sh"
 
-needs_compose = pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI yok")
+needs_compose = pytest.mark.skipif(shutil.which("docker") is None, reason="no docker CLI")
 
 
 def _env(env_file: Path, **extra: str) -> dict[str, str]:
@@ -132,7 +132,7 @@ def test_a_new_install_gets_a_local_model_directory(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     models = _values(env_file)["LOCAL_MODELS_DIR"]
     assert models == str(tmp_path / "volumes" / "models")
-    assert Path(models).is_dir(), "compose kaynagi yaratmaz; init_env yaratir"
+    assert Path(models).is_dir(), "compose does not create the source; init_env does"
 
 
 def test_an_existing_install_gets_the_directory_once_and_keeps_an_opt_out(
@@ -443,4 +443,4 @@ def test_run_sh_refuses_a_profile_this_machine_cannot_run_before_writing(tmp_pat
     assert result.returncode != 0
     assert "spark profile" in result.stdout + result.stderr
     after = env_file.read_text(encoding="utf-8") if env_file.exists() else None
-    assert after == before, ".env degismemeli"
+    assert after == before, ".env must not change"

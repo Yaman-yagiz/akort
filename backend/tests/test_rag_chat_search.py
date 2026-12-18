@@ -127,7 +127,7 @@ async def test_a_failed_connection_to_the_engine_is_retried_once(
     async def post(self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
         attempts.append(url)
         if len(attempts) == 1:
-            raise httpx.ConnectTimeout("baglanti kurulamadi")
+            raise httpx.ConnectTimeout("could not connect")
         return httpx.Response(200, json={"data": [{"embedding": [1.0]}]})
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
@@ -141,7 +141,7 @@ async def test_a_failed_connection_to_the_engine_is_retried_once(
 
     async def down(self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
         attempts.append(url)
-        raise httpx.ConnectError("kapali")
+        raise httpx.ConnectError("down")
 
     monkeypatch.setattr(httpx.AsyncClient, "post", down)
     from app.core.errors import ConflictError
@@ -350,7 +350,7 @@ async def test_a_live_search_embeds_with_the_index_model_and_reranks(
     out = reranked.json()
     assert out["reranked"] is True and len(out["hits"]) == 2
     rerank_call = [c for c in calls if c["path"] == "/v1/rerank"][-1]["body"]
-    assert len(rerank_call["documents"]) == 5, "rerank_top_n aday puanlanir"
+    assert len(rerank_call["documents"]) == 5, "rerank_top_n candidates are scored"
     # The fake ranker puts the last candidate on top: the order differs from the vector order.
     assert out["hits"][0]["ordinal"] != body["hits"][0]["ordinal"]
 

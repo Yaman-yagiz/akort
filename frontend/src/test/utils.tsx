@@ -51,10 +51,10 @@ export function mockApi(routes: Record<string, unknown | ((body: unknown) => unk
 }
 
 /**
- * jsdom her ogeye 0 boyut verir; sanallastirilmis liste (LogViewer) hic satir
- * cizmez. @tanstack/react-virtual 3.14.34'ten beri gorunur alan
- * clientWidth/clientHeight ile, satirlar offsetWidth/offsetHeight ile olculur;
- * ikisi de sabitlenir. Donen islev sahteleri geri alir.
+ * jsdom gives every element a size of 0, so a virtualized list (LogViewer) draws
+ * no rows. Since @tanstack/react-virtual 3.14.34 the visible area is measured
+ * with clientWidth/clientHeight and rows with offsetWidth/offsetHeight; both are
+ * pinned. The returned function restores the stubs.
  */
 export function stubElementSize(width: number, height: number): () => void {
   const spies = [

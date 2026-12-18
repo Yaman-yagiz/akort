@@ -206,7 +206,7 @@ async def test_dataset_card_is_generated(
     assert "content_hash" in markdown
     assert "split_hash" in markdown
     assert "Test verisi" in markdown
-    assert "Anonimlestirme" in markdown
+    assert "De-identification" in markdown
 
 
 async def test_restricted_dataset_gets_short_lived_url_and_audit(

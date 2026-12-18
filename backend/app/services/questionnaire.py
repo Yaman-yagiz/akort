@@ -62,7 +62,7 @@ def merge_answers(
     unknown = sorted(set(incoming) - known)
     if unknown:
         raise ValidationError(
-            f"Bilinmeyen alan(lar): {', '.join(unknown)}.",
+            f"Unknown field(s): {', '.join(unknown)}.",
             code="unknown_questionnaire_field",
             detail={"unknown": unknown, "allowed": sorted(known)},
         )
@@ -75,21 +75,21 @@ def merge_answers(
             continue
         if not isinstance(raw, dict):
             raise ValidationError(
-                f"'{key}' icin {{answer, not_applicable}} bekleniyor.",
+                f"'{key}' expects {{answer, not_applicable}}.",
                 code="invalid_questionnaire_answer",
             )
         answer = str(raw.get("answer") or "").strip()
         not_applicable = bool(raw.get("not_applicable"))
         if len(answer) > MAX_ANSWER_LENGTH:
             raise ValidationError(
-                f"'{key}' cevabi en fazla {MAX_ANSWER_LENGTH} karakter olabilir.",
+                f"The answer to '{key}' can be at most {MAX_ANSWER_LENGTH} characters.",
                 code="questionnaire_answer_too_long",
             )
         if not_applicable and not answer:
             # A "not applicable" without a justification would be a shortcut to
             # skipping a required field.
             raise ValidationError(
-                f"'{key}' uygulanmaz isaretlendiyse NEDENI yazilmalidir.",
+                f"If '{key}' is marked not applicable, the REASON must be written.",
                 code="not_applicable_requires_reason",
             )
         if not answer:

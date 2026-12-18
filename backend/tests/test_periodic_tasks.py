@@ -44,10 +44,10 @@ async def test_maintenance_keeps_running_while_the_only_job_slot_is_busy() -> No
     finally:
         await periodic.stop(handles)
         slot.release()
-    assert len(beats) >= 5, "egitim yuvayi tutarken nabiz atmaya devam etmeli"
+    assert len(beats) >= 5, "the heartbeat must keep beating while training holds the slot"
     count = len(beats)
     await asyncio.sleep(0.15)
-    assert len(beats) == count, "durdurulan dongu calismamali"
+    assert len(beats) == count, "a stopped loop must not run"
 
 
 async def test_missed_ticks_do_not_pile_up() -> None:
@@ -94,7 +94,7 @@ async def test_a_failing_or_hanging_run_does_not_stop_the_loop() -> None:
         nonlocal calls
         calls += 1
         if calls == 1:
-            raise RuntimeError("veritabani gecici olarak yok")
+            raise RuntimeError("database temporarily unavailable")
         if calls == 2:
             await asyncio.sleep(10)  # a hanging run: the timeout cuts it off
 

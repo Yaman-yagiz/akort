@@ -26,8 +26,8 @@ REPO = Path(__file__).resolve().parents[2]
 # These are not a dependency but a record of ORIGIN or an EXAMPLE.
 ALLOWED_MENTIONS = {
     "backend/app/seed/models_catalog.py": (
-        "Katalogdaki olcumlerin hangi donanimda yapildiginin kaydi. "
-        "Hedef degil, tarih: okuma aninda makineyle karsilastirilir."
+        "A record of which hardware the catalog measurements were taken on. "
+        "Not a target but history: compared with the machine when it is read."
     ),
 }
 
@@ -37,7 +37,7 @@ def test_no_profile_is_the_platform_target() -> None:
     marked = [p for p in PROFILES if p.is_fallback]
     assert len(marked) == 1
     assert marked[0] is fallback_profile()
-    assert not marked[0].vendor, "yedek belirli bir ureticinin urunu olmamali"
+    assert not marked[0].vendor, "the fallback must not be a specific vendor's product"
 
 
 def test_the_fallback_declares_itself_an_assumption() -> None:
@@ -45,7 +45,7 @@ def test_the_fallback_declares_itself_an_assumption() -> None:
     profile = fallback_profile()
     payload = profile.to_dict()
     assert payload["is_fallback"] is True
-    assert "varsayim" in " ".join(note.text for note in profile.notes).lower()
+    assert "assumption" in " ".join(note.text for note in profile.notes).lower()
 
 
 def test_settings_do_not_hardcode_a_card() -> None:
@@ -134,7 +134,7 @@ def test_no_specific_card_drives_behaviour() -> None:
                 and relative != "backend/app/services/hardware.py"
             ):
                 offenders.append(f"{relative}:{node.lineno}")
-    assert not offenders, f"kartin davranisa girdigi yer: {offenders}"
+    assert not offenders, f"places where the card drives behaviour: {offenders}"
 
 
 def test_the_catalogue_entry_is_only_an_option() -> None:
@@ -148,8 +148,8 @@ def test_the_catalogue_entry_is_only_an_option() -> None:
 
 def test_every_exemption_has_a_reason() -> None:
     for name, reason in ALLOWED_MENTIONS.items():
-        assert len(reason) > 40, f"{name} icin gerekce yetersiz"
-        assert (REPO / name).exists(), f"artik olmayan dosya muaf tutulmus: {name}"
+        assert len(reason) > 40, f"reason for {name} is too thin"
+        assert (REPO / name).exists(), f"exemption for a file that no longer exists: {name}"
 
 
 def test_the_training_image_does_not_target_one_card() -> None:

@@ -48,7 +48,7 @@ async def test_disk_status_and_message_carry_the_pending_release(
     assert body["recently_deleted_bytes"] >= 3 * 1024**3
     assert body["release_window_minutes"] == disk_release.RELEASE_WINDOW_SECONDS // 60
     hint = status.release_hint()
-    assert "GiB silindi" in hint and "tekrar deneyin" in hint
+    assert "GiB was deleted" in hint and "try again" in hint
 
 
 def test_no_hint_without_recent_deletions() -> None:
@@ -71,7 +71,7 @@ async def test_recording_never_breaks_a_delete(monkeypatch: pytest.MonkeyPatch) 
     from app.services import disk_release, queue
 
     async def broken() -> Any:
-        raise ConnectionError("redis yok")
+        raise ConnectionError("no redis")
 
     monkeypatch.setattr(queue, "get_redis", broken)
     await disk_release.record(1024)  # does not raise

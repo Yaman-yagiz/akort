@@ -129,7 +129,7 @@ class _Reader:
     def take(self, size: int) -> bytes:
         data = self.handle.read(size)
         if len(data) != size:
-            raise GgufError("GGUF basligi beklenenden once bitti (dosya kesik).")
+            raise GgufError("The GGUF header ended early (the file is truncated).")
         return data
 
     def unpack(self, fmt: str, size: int) -> Any:
@@ -144,7 +144,7 @@ class _Reader:
     def string(self) -> str:
         length = self.u64()
         if length > MAX_STRING_BYTES:
-            raise GgufError(f"GGUF basliginda asiri uzun bir metin ({length} bayt).")
+            raise GgufError(f"Overly long string in the GGUF header ({length} bytes).")
         return self.take(length).decode("utf-8", errors="replace")
 
     def skip(self, size: int) -> None:
@@ -157,19 +157,19 @@ class _Reader:
             item_kind = self.u32()
             count = self.u64()
             if count > MAX_ARRAY_ITEMS:
-                raise GgufError(f"GGUF basliginda asiri uzun bir dizi ({count} oge).")
+                raise GgufError(f"Overly long array in the GGUF header ({count} items).")
             if item_kind == _STRING:
                 items = [self.string() for _ in range(count)]
                 return items if keep_array else _ArrayLength(count)
             if item_kind not in _SCALARS:
-                raise GgufError(f"Desteklenmeyen GGUF dizi tipi: {item_kind}.")
+                raise GgufError(f"Unsupported GGUF array type: {item_kind}.")
             fmt, size = _SCALARS[item_kind]
             if not keep_array:
                 self.skip(size * count)
                 return _ArrayLength(count)
             return [struct.unpack(fmt, self.take(size))[0] for _ in range(count)]
         if kind not in _SCALARS:
-            raise GgufError(f"Desteklenmeyen GGUF deger tipi: {kind}.")
+            raise GgufError(f"Unsupported GGUF value type: {kind}.")
         fmt, size = _SCALARS[kind]
         return self.unpack(fmt, size)
 
@@ -188,14 +188,14 @@ def read_gguf(path: Path | str) -> GgufInfo:
     with open(path, "rb") as handle:
         reader = _Reader(handle)
         if reader.take(4) != MAGIC:
-            raise GgufError("Dosya GGUF degil (sihirli sozcuk 'GGUF' yok).")
+            raise GgufError("The file is not GGUF (no 'GGUF' magic word).")
         version = reader.u32()
         if version not in SUPPORTED_VERSIONS:
-            raise GgufError(f"GGUF surumu {version} desteklenmiyor (2 ya da 3 olmali).")
+            raise GgufError(f"GGUF version {version} is not supported (must be 2 or 3).")
         tensor_count = reader.u64()
         kv_count = reader.u64()
         if tensor_count > MAX_TENSORS or kv_count > MAX_KV_PAIRS:
-            raise GgufError("GGUF basligindaki sayaclar gecersiz.")
+            raise GgufError("The counters in the GGUF header are invalid.")
 
         metadata: dict[str, Any] = {}
         for _ in range(kv_count):
@@ -212,7 +212,7 @@ def read_gguf(path: Path | str) -> GgufInfo:
             reader.string()
             dims = reader.u32()
             if dims > MAX_TENSOR_DIMS:
-                raise GgufError(f"GGUF tensoru {dims} boyutlu; gecersiz.")
+                raise GgufError(f"GGUF tensor has {dims} dimensions; invalid.")
             shape = [reader.u64() for _ in range(dims)]
             reader.u32()  # type
             reader.u64()  # data offset
@@ -224,7 +224,7 @@ def read_gguf(path: Path | str) -> GgufInfo:
 def _info(version: int, tensor_count: int, param_count: int, raw: dict[str, Any]) -> GgufInfo:
     architecture = _text(raw.get("general.architecture"))
     if not architecture:
-        raise GgufError("GGUF basliginda `general.architecture` yok.")
+        raise GgufError("The GGUF header has no `general.architecture`.")
 
     def arch(name: str) -> Any:
         return raw.get(f"{architecture}.{name}")

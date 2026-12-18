@@ -143,7 +143,7 @@ def run_cell(client: Any, state: dict[str, Any], base_ids: dict[str, str], cell:
             if time.time() - started > 3 * 3600:
                 client.post(
                     f"/v1/training/jobs/{job['id']}/cancel",
-                    json={"reason": "sinir testi zaman asimi"},
+                    json={"reason": "limit test timeout"},
                 )
             time.sleep(10)
     finally:
@@ -172,7 +172,7 @@ def run_cell(client: Any, state: dict[str, Any], base_ids: dict[str, str], cell:
     )
     for other in jobs:
         if other["name"] == f"{name} (auto-downscaled)" and other["status"] not in TERMINAL:
-            client.post(f"/v1/training/jobs/{other['id']}/cancel", json={"reason": "sinir matrisi"})
+            client.post(f"/v1/training/jobs/{other['id']}/cancel", json={"reason": "limit matrix"})
             entry["downscaled_retry_cancelled"] = other["id"]
     return entry
 
@@ -181,7 +181,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", type=Path, required=True)
     parser.add_argument("--state", type=Path, required=True)
-    parser.add_argument("--only", help="yalnizca bu model (1.5b, 7b, 14b, 32b)")
+    parser.add_argument("--only", help="only this model (1.5b, 7b, 14b, 32b)")
     args = parser.parse_args()
     client = platform_arm.api(args.backend)
     state = platform_arm.load(args.state)

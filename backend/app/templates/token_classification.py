@@ -28,15 +28,15 @@ class TokenClassificationConfig(BaseTrainingConfig):
     label_all_subtokens: bool = Field(
         default=False,
         description=(
-            "False ise bir kelimenin yalnizca ilk alt-token'i etiketlenir; "
-            "digerleri -100 ile maskelenir."
+            "If False, only the first sub-token of a word is labeled; "
+            "the others are masked with -100."
         ),
     )
     metric_for_best_model: Literal["f1_macro", "f1_micro", "eval_loss"] = "f1_micro"
     class_weighting: Literal["none", "balanced"] = "none"
     ignore_outside_in_metrics: bool = Field(
         default=True,
-        description="'O' etiketi F1 hesabina dahil edilmez (seqeval davranisi).",
+        description="The 'O' label is not counted in F1 (seqeval behavior).",
     )
 
     per_device_batch_size: int = Field(default=16, ge=1, le=64)
@@ -48,10 +48,10 @@ class TokenClassificationConfig(BaseTrainingConfig):
 SPEC = register(
     TemplateSpec(
         key="token-classification",
-        name="Varlik Tanima (NER)",
+        name="Named Entity Recognition (NER)",
         description=(
-            "Token duzeyinde etiketleme. BERT/DeBERTa ailesi encoder "
-            "modelleriyle; 8 GB'de rahat calisir."
+            "Token-level labeling with BERT/DeBERTa family encoder "
+            "models; runs comfortably on 8 GB."
         ),
         modality=Modality.TEXT,
         task_type=TaskType.TOKEN_CLASSIFICATION,

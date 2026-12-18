@@ -91,7 +91,7 @@ const lastToast = () => useToastStore.getState().toasts.at(-1)
 const saveButton = () =>
   screen.getByRole('button', { name: new RegExp(`^${t('labeling.annotate')}`) })
 
-describe('Etiketleme calisma alani', () => {
+describe('Labeling workspace', () => {
   beforeEach(() => {
     signInAsMaintainer()
     useToastStore.setState({ toasts: [] })
@@ -101,7 +101,7 @@ describe('Etiketleme calisma alani', () => {
     vi.unstubAllGlobals()
   })
 
-  it('etiket tiklanir ve rakamla secilir; kaydet, belirsiz ve atla sonraki goreve gecer', async () => {
+  it('a label is clicked and chosen with a digit; save, uncertain and skip move to the next task', async () => {
     const { calls } = mount({
       'POST /v1/labeling/tasks/task-0/annotate': { ok: true },
       'POST /v1/labeling/tasks/task-1/annotate': { ok: true },
@@ -145,7 +145,7 @@ describe('Etiketleme calisma alani', () => {
     expect(calls.some((call) => call.path === '/v1/labeling/tasks/task-2/skip')).toBe(true)
   })
 
-  it('kisayollar: Enter kaydeder, U belirsiz, S atlar; cok etiketli projede rakam ac/kapa', async () => {
+  it('shortcuts: Enter saves, U uncertain, S skips; in a multi-label project a digit toggles', async () => {
     const { calls } = mount(
       {
         'POST /v1/labeling/tasks/task-0/annotate': { ok: true },
@@ -181,7 +181,7 @@ describe('Etiketleme calisma alani', () => {
     ])
   })
 
-  it('kaydetme ve atlama reddi gorevde kalir ve nedeni yazar', async () => {
+  it('save and skip rejections stay on the task and write the reason', async () => {
     const { calls } = mount({
       'POST /v1/labeling/tasks/task-0/annotate': apiError(409, 'conflict', 'Gorev kilitli'),
       'POST /v1/labeling/tasks/task-0/skip': apiError(409, 'conflict', 'Gorev baskasina atandi'),
@@ -200,7 +200,7 @@ describe('Etiketleme calisma alani', () => {
     expect(calls.filter((call) => call.path.endsWith('/skip'))).toHaveLength(1)
   })
 
-  it('yeni veri seti versiyonu uretilir; Label Studio indirilir ve ice aktarilir; retler bildirilir', async () => {
+  it('a new dataset version is produced; Label Studio is downloaded and imported; rejections are reported', async () => {
     let exports = 0
     let downloads = 0
     let imports = 0
@@ -277,7 +277,7 @@ describe('Etiketleme calisma alani', () => {
     expect(sent[1]!.body).toEqual({ tasks })
   })
 
-  it('transkript duzeltilir; metin alaninda harf kisayol degildir, Ctrl+Enter kaydeder', async () => {
+  it('the transcript is corrected; letters are not shortcuts in the text field, Ctrl+Enter saves', async () => {
     const { calls } = mount(
       { 'POST /v1/labeling/tasks/task-0/annotate': { ok: true } },
       makeProject({ kind: 'transcript-correction', label_schema_json: { language: 'tr' } }),
@@ -292,7 +292,7 @@ describe('Etiketleme calisma alani', () => {
     expect(annotations(calls)[0]).toMatchObject({ value: { text: 'duzeltilmis metin su' } })
   })
 
-  it('etiketleme yetkisi yoksa gorev istenmez ve nedeni yazar', async () => {
+  it('without labeling permission no task is requested and the reason is written', async () => {
     useAuthStore.setState({
       user: {
         id: 'u-viewer',
@@ -314,7 +314,7 @@ describe('Etiketleme calisma alani', () => {
     expect(screen.queryByRole('button', { name: t('labeling.exportDataset') })).toBeNull()
   })
 
-  it('proje ve gorev yuklenemezse "tekrar dene" yeniden ister', async () => {
+  it('if the project and task fail to load "retry" requests them again', async () => {
     let projectReads = 0
     let taskReads = 0
     mount({
@@ -332,11 +332,11 @@ describe('Etiketleme calisma alani', () => {
   })
 })
 
-describe('Yargic referansi: kisayollar ve uyum reddi', () => {
+describe('Judge reference: shortcuts and agreement rejection', () => {
   beforeEach(() => signInAsMaintainer())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('rakam olcekteki puani secer, olcek disi rakam yok sayilir; uyum reddi yazilir', async () => {
+  it('a digit picks the score on the scale, a digit outside the scale is ignored; an agreement rejection is written', async () => {
     const { calls } = mount(
       {
         'POST /v1/labeling/tasks/task-0/annotate': { ok: true },

@@ -157,17 +157,17 @@ def resolve_chat_format(spec: dict[str, Any], config: dict[str, Any]) -> str:
     if registered in CHAT_FORMATS:
         if configured and configured != registered:
             raise ValueError(
-                f"Veri seti '{registered}' formatinda kayitli, konfigurasyon "
-                f"'{configured}' diyor. Satirlar yanlis okunurdu; "
-                f"dataset_format='{registered}' secin."
+                f"The dataset is registered in '{registered}' format, but the configuration "
+                f"says '{configured}'. Rows would be read incorrectly; "
+                f"choose dataset_format='{registered}'."
             )
         return registered
     if configured in CHAT_FORMATS:
         # Stored format unknown (e.g. a hand-built workspace).
         return str(configured)
     raise ValueError(
-        f"Sohbet formati belirlenemedi (veri seti: '{registered or '-'}', "
-        f"konfigurasyon: '{configured or '-'}'). Gecerli: {', '.join(sorted(CHAT_FORMATS))}."
+        f"Could not determine the chat format (dataset: '{registered or '-'}', "
+        f"configuration: '{configured or '-'}'). Valid: {', '.join(sorted(CHAT_FORMATS))}."
     )
 
 
@@ -177,8 +177,8 @@ def build_messages(
     """Same logic as the platform's `app.services.tokenization.build_messages`."""
     if dataset_format not in CHAT_FORMATS:
         raise ValueError(
-            f"'{dataset_format}' formati sohbet mesajina cevrilemez. "
-            f"Cevrilebilenler: {', '.join(sorted(CHAT_FORMATS))}."
+            f"The '{dataset_format}' format cannot be converted to chat messages. "
+            f"Convertible: {', '.join(sorted(CHAT_FORMATS))}."
         )
     messages: list[dict[str, str]] = []
     if dataset_format == "instruction":

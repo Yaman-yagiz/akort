@@ -64,7 +64,7 @@ def test_a_dirty_working_tree_makes_the_run_not_reproducible() -> None:
     """
     verdict = _assess(git={**CLEAN_GIT, "dirty": True})
     assert verdict["verdict"] == NOT_REPRODUCIBLE
-    assert any("kirli" in blocker.lower() for blocker in verdict["blockers"])
+    assert any("dirty" in blocker.lower() for blocker in verdict["blockers"])
 
 
 def test_a_mutable_tag_alone_is_only_best_effort() -> None:
@@ -73,9 +73,9 @@ def test_a_mutable_tag_alone_is_only_best_effort() -> None:
     `akort/training-text-classification:1` can point to two different images in two
     runs. The run can be set up, but the same environment cannot be GUARANTEED.
     """
-    verdict = _assess(image={"ref": "akort/x:1", "resolved": False, "reason": "imaj bulunamadi"})
+    verdict = _assess(image={"ref": "akort/x:1", "resolved": False, "reason": "image not found"})
     assert verdict["verdict"] == BEST_EFFORT
-    assert any("etiket" in caveat.lower() for caveat in verdict["caveats"])
+    assert any("tag" in caveat.lower() for caveat in verdict["caveats"])
 
 
 def test_a_mock_run_never_claims_reproducibility() -> None:
@@ -135,7 +135,7 @@ def test_a_mismatch_lowers_the_verdict_but_does_not_block_it() -> None:
     )
     verdict = _assess(accelerator=accelerator)
     assert verdict["verdict"] == BEST_EFFORT
-    assert any("donanim" in caveat.lower() for caveat in verdict["caveats"])
+    assert any("hardware" in caveat.lower() for caveat in verdict["caveats"])
 
 
 @pytest.mark.parametrize("kind", ["mock", "local-process"])

@@ -17,7 +17,7 @@ for arg in "$@"; do
     --user-data-dir=*) profile="${arg#--user-data-dir=}" ;;
   esac
 done
-[ -n "$profile" ] || { echo "--user-data-dir verilmedi" >&2; exit 2; }
+[ -n "$profile" ] || { echo "--user-data-dir not given" >&2; exit 2; }
 mkdir -p "$profile"
 
 exec docker run --rm --network host --shm-size 1g \

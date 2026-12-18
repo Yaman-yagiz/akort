@@ -45,7 +45,7 @@ def test_the_general_share_matches_the_ratio_and_is_reproducible() -> None:
     assert count == 20  # 80 domain + 20 general = 20%
     assert len(mixed) == 100
     again, _ = sft.mix_rows(DOMAIN, GENERAL, ratio=0.2, seed=42, general_format="messages")
-    assert mixed == again, "ayni tohum, ayni kume"
+    assert mixed == again, "same seed, same set"
     assert sum(1 for row in mixed if row.get(sft.MIX_FORMAT_KEY) == "messages") == 20
     # Shuffled: general examples are not piled at the end.
     positions = [i for i, row in enumerate(mixed) if sft.MIX_FORMAT_KEY in row]
@@ -79,7 +79,7 @@ def test_an_instruction_rows_own_system_field_is_used() -> None:
 
     assert preview_messages(row, "instruction", "Genel istem") == build_messages(
         row, "instruction", "Genel istem"
-    ), "onizleme ve egitim ayni istemi gormeli"
+    ), "preview and training must see the same prompt"
 
 
 def test_backend_and_training_count_the_same_way() -> None:
@@ -265,5 +265,5 @@ async def test_the_preview_and_the_lineage_carry_the_mix(
     async with session_scope() as session:
         references = await version_references(session, [uuid.UUID(general)])
     assert job_id in {item["id"] for item in references.get("training_jobs", [])}, (
-        "karisim olarak kullanilan veri seti silinirse soy agaci kopar"
+        "deleting a dataset used as a mix breaks the lineage"
     )

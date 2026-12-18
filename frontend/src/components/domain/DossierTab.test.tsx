@@ -89,7 +89,7 @@ const DECLARATIONS = {
 describe('DossierTab', () => {
   beforeEach(() => vi.unstubAllGlobals())
 
-  it('eksik dosyayi eksik maddeleriyle birlikte EN USTTE soyler', async () => {
+  it('states the incomplete dossier with its missing items AT THE TOP', async () => {
     vi.stubGlobal(
       'fetch',
       mockApi({
@@ -108,7 +108,7 @@ describe('DossierTab', () => {
     expect(screen.queryByText(/declarations\.intended_use/)).not.toBeInTheDocument()
   })
 
-  it('olcum, beyan ve dayandirma AYRI rozetlerle gorunur', async () => {
+  it('measurement, declaration and grounding appear with SEPARATE badges', async () => {
     // With the same badge, something declared would read as if it were measured.
     vi.stubGlobal(
       'fetch',
@@ -125,7 +125,7 @@ describe('DossierTab', () => {
     }
   })
 
-  it('maddeye tiklayinca gerekliligi gosterir', async () => {
+  it('clicking an item shows its requirement', async () => {
     vi.stubGlobal(
       'fetch',
       mockApi({
@@ -138,7 +138,7 @@ describe('DossierTab', () => {
     expect(screen.getByText(i18n.t('dossierText.requirement_2e'))).toBeInTheDocument()
   })
 
-  it('override ile yapilan terfiyi gerekcesiyle gosterir', async () => {
+  it('shows a promotion made with an override together with its justification', async () => {
     vi.stubGlobal(
       'fetch',
       mockApi({
@@ -163,7 +163,7 @@ describe('DossierTab', () => {
     expect(await screen.findByText(/Pilot icin bilincli karar/)).toBeInTheDocument()
   })
 
-  it('beyan kaydedilince yalnizca DEGISEN alani gonderir', async () => {
+  it('saving a declaration sends only the CHANGED field', async () => {
     const calls: Array<{ url: string; body: unknown }> = []
     const base = mockApi({
       [`/v1/model-versions/${VERSION}/dossier`]: dossier(),
@@ -185,7 +185,7 @@ describe('DossierTab', () => {
     })
   })
 
-  it('beyan kaydi basariyla bitince "kaydedildi"; reddedilince sunucunun mesaji ve yazilan kalir', async () => {
+  it('"saved" when a declaration is saved successfully; on rejection the server\'s message and the input stay', async () => {
     useToastStore.setState({ toasts: [] })
     let refuse = false
     const { calls } = stubApi({
@@ -233,7 +233,7 @@ describe('DossierTab', () => {
     })
   })
 
-  it('sunucu metinlerini arayuz dilinde kurar; insanin beyanini cevirmez', async () => {
+  it("builds server texts in the UI language; does not translate the human's declaration", async () => {
     // The item summary, title, NIST topic and question text are ASCII Turkish on the server;
     // the English UI showed Turkish (language leak).
     await i18n.changeLanguage('en')
@@ -293,7 +293,7 @@ describe('DossierTab', () => {
     expect(screen.getByText('Annex XI 1a')).toBeInTheDocument()
   })
 
-  it('kodlu cumle kurulamazsa sunucunun butun ozetine duser', async () => {
+  it("if a coded sentence cannot be built it falls back to the server's whole summary", async () => {
     vi.stubGlobal(
       'fetch',
       mockApi({
@@ -318,7 +318,7 @@ describe('DossierTab', () => {
     expect(screen.getByText('Sunucunun tam ozeti.')).toBeInTheDocument()
   })
 
-  it('terfi kaydinin eylem kodunu insan diliyle yazar', async () => {
+  it('writes the action code of a promotion record in plain language', async () => {
     vi.stubGlobal(
       'fetch',
       mockApi({
@@ -345,7 +345,7 @@ describe('DossierTab', () => {
     ).toBeInTheDocument()
   })
 
-  it('indirilen Markdown arayuz dilinde, kayda gecen disa aktarim yanitindan', async () => {
+  it('the downloaded Markdown is in the UI language, from the recorded export response', async () => {
     // The server's dossier.md is ASCII Turkish; it downloaded in Turkish in the English UI too.
     await i18n.changeLanguage('en')
     const exported = dossier({

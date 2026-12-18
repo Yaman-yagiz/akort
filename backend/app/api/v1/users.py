@@ -27,7 +27,7 @@ router = APIRouter(prefix="/users", tags=["users"])
 @router.get(
     "",
     response_model=Page[UserOut],
-    summary="Kullanicilari listele",
+    summary="List users",
     dependencies=[Allow("users:read")],
 )
 async def list_users(
@@ -44,7 +44,7 @@ async def list_users(
     "",
     response_model=UserOut,
     status_code=201,
-    summary="Kullanici olustur",
+    summary="Create a user",
     dependencies=[Allow("users:manage")],
 )
 async def create_user(
@@ -68,7 +68,7 @@ async def create_user(
 @router.patch(
     "/{user_id}",
     response_model=UserOut,
-    summary="Kullanici guncelle",
+    summary="Update a user",
     dependencies=[Allow("users:manage")],
 )
 async def update_user(
@@ -117,7 +117,7 @@ async def update_user(
 @router.delete(
     "/{user_id}",
     response_model=MessageResponse,
-    summary="Kullaniciyi sil",
+    summary="Delete a user",
     dependencies=[Allow("users:manage")],
 )
 async def delete_user(
@@ -135,7 +135,7 @@ async def delete_user(
     user = await user_service.get_user(session, user_id)
     if payload.confirm_name != user.email:
         raise ValidationError(
-            "Onay icin kullanicinin e-posta adresini birebir yazmalisiniz.",
+            "To confirm, you must type the user's email address exactly.",
             code="confirmation_mismatch",
             detail={"expected": user.email},
         )
@@ -154,13 +154,13 @@ async def delete_user(
         user_agent=request.headers.get("user-agent"),
         detail={"email": email, "display_name": display_name, "roles": roles},
     )
-    return MessageResponse(message="Kullanici silindi.")
+    return MessageResponse(message="User deleted.")
 
 
 @router.post(
     "/{user_id}/mfa/reset",
     response_model=UserOut,
-    summary="Kullanicinin iki adimli dogrulamasini kaldir (cihaz kayboldu)",
+    summary="Remove a user's two-factor authentication (device lost)",
     dependencies=[Allow("users:manage")],
 )
 async def reset_user_mfa(
@@ -175,7 +175,7 @@ async def reset_user_mfa(
     user = await user_service.get_user(session, user_id)
     if payload.confirm_name != user.email:
         raise ValidationError(
-            "Onay icin kullanicinin e-posta adresini birebir yazmalisiniz.",
+            "To confirm, you must type the user's email address exactly.",
             code="confirmation_mismatch",
             detail={"expected": user.email},
         )

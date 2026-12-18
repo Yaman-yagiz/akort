@@ -191,7 +191,7 @@ async def test_run_evidence_does_not_invent_a_deviation_when_a_number_is_missing
     assert body["library_versions"] == {}
     assert body["vram_calibration"]["measured"] is False
     assert "error_ratio" not in body["vram_calibration"]
-    assert body["vram_calibration"]["reason"].startswith("Tahmin yok")
+    assert body["vram_calibration"]["reason"].startswith("No estimate")
 
     no_peak = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     await _update_job_of(no_peak["run_id"], vram_estimate_json={"total_mb": 4000})
@@ -200,7 +200,7 @@ async def test_run_evidence_does_not_invent_a_deviation_when_a_number_is_missing
     ).json()["vram_calibration"]
     assert calibration["estimated_mb"] == 4000
     assert calibration["measured"] is False
-    assert calibration["reason"].startswith("Tepe VRAM olculemedi")
+    assert calibration["reason"].startswith("Peak VRAM could not be measured")
 
 
 async def test_run_evidence_of_a_foreign_project_is_refused(

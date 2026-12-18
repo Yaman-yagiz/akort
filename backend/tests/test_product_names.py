@@ -37,7 +37,7 @@ def _compose_config() -> dict:
     return dict(json.loads(result.stdout))
 
 
-@pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI yok")
+@pytest.mark.skipif(shutil.which("docker") is None, reason="no docker CLI")
 def test_the_compose_project_carries_the_product_name() -> None:
     config = _compose_config()
     assert config["name"] == "akort"

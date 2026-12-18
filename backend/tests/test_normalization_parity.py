@@ -75,10 +75,10 @@ def test_the_bootstrap_uses_the_same_normalizer() -> None:
         for node in ast.walk(tree)
         if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("asr_metrics")
     ]
-    assert len(calls) == 2, "beklenen iki asr_metrics cagrisi"
+    assert len(calls) == 2, "two asr_metrics calls expected"
     for call in calls:
         keywords = {kw.arg for kw in call.keywords}
-        assert "turkish" in keywords, "cagrilardan biri bayragi tasimiyor"
+        assert "turkish" in keywords, "one of the calls does not carry the flag"
 
 
 def test_the_training_script_reads_the_same_field() -> None:

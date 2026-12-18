@@ -84,16 +84,17 @@ async def embedding_session_for(
     if requested is not None:
         record = await session.get(InferenceSession, requested)
         if record is None or record.project_id != project_id:
-            raise NotFoundError("Gomme oturumu bulunamadi.", code="inference_session_not_found")
+            raise NotFoundError("Embedding session not found.", code="inference_session_not_found")
         if not _ready_pooling([record], "embed"):
             raise ConflictError(
-                "Secilen oturum hazir bir gomme oturumu degil.",
+                "The selected session is not a ready embedding session.",
                 code="rag_embedding_session_not_ready",
             )
         if not serves_index(record, index, hf_id):
             raise ConflictError(
-                f"Secilen oturum '{(record.source_json or {}).get('label')}' sunuyor; indeks "
-                f"'{index.model_ref}' ile kuruldu. Baska modelin vektoru bu indekste anlamsizdir.",
+                f"The selected session serves '{(record.source_json or {}).get('label')}'; "
+                f"the index was built with '{index.model_ref}'. Another model's vectors are "
+                "meaningless in this index.",
                 code="rag_embedding_session_mismatch",
                 detail={"index_model": index.model_ref},
             )
@@ -114,8 +115,8 @@ async def embedding_session_for(
         if serves_index(record, index, hf_id):
             return record
     raise ConflictError(
-        f"Bu indeksin modelini ({index.model_ref}) sunan hazir bir gomme oturumu yok. "
-        "Oturumlar sayfasindan bu modelle bir oturum hazirlayin.",
+        f"No ready embedding session serves this index's model ({index.model_ref}). "
+        "Start a session with this model on the Sessions page.",
         code="rag_embedding_session_required",
         detail={
             "index_model": index.model_ref,
@@ -131,12 +132,10 @@ async def rerank_session_for(
     if requested is not None:
         record = await session.get(InferenceSession, requested)
         if record is None or record.project_id != project_id:
-            raise NotFoundError(
-                "Yeniden siralama oturumu bulunamadi.", code="inference_session_not_found"
-            )
+            raise NotFoundError("Reranking session not found.", code="inference_session_not_found")
         if not _ready_pooling([record], "rerank"):
             raise ConflictError(
-                "Secilen oturum hazir bir yeniden siralama oturumu degil.",
+                "The selected session is not a ready reranking session.",
                 code="rag_rerank_session_not_ready",
             )
         return record
@@ -155,8 +154,8 @@ async def rerank_session_for(
     found = _ready_pooling(rows, "rerank")
     if not found:
         raise ConflictError(
-            "Hazir bir yeniden siralama oturumu yok (or. bge-reranker-v2-m3). Oturumlar "
-            "sayfasindan hazirlayin ya da yeniden siralamayi kapatin.",
+            "There is no ready reranking session (e.g. bge-reranker-v2-m3). Start one on "
+            "the Sessions page or turn reranking off.",
             code="rag_rerank_session_required",
         )
     return found[0]
@@ -176,13 +175,13 @@ async def _engine_post(record: InferenceSession, path: str, body: dict[str, Any]
                 response = await client.post(url, json=payload)
     except httpx.HTTPError as exc:
         raise ConflictError(
-            f"'{record.name}' oturumunun motoruna ulasilamadi; oturum kapanmis olabilir.",
+            f"Could not reach the engine of session '{record.name}'; the session may have stopped.",
             code="inference_unreachable",
             detail={"error": type(exc).__name__},
         ) from exc
     if response.status_code != 200:
         raise ConflictError(
-            f"'{record.name}' oturumu istegi reddetti: HTTP {response.status_code}.",
+            f"Session '{record.name}' rejected the request: HTTP {response.status_code}.",
             code="inference_request_failed",
             detail={"status": response.status_code, "body": response.text[:300]},
         )
@@ -198,11 +197,13 @@ async def embed_query(record: InferenceSession, index: RagIndex, query: str) -> 
     )
     vector = ((data.get("data") or [{}])[0]).get("embedding")
     if not isinstance(vector, list) or not vector:
-        raise ConflictError("Gomme oturumu vektor dondurmedi.", code="inference_request_failed")
+        raise ConflictError(
+            "The embedding session returned no vector.", code="inference_request_failed"
+        )
     if index.dimensions and len(vector) != index.dimensions:
         raise ConflictError(
-            f"Gomme boyutu {len(vector)}, indeks {index.dimensions} boyutlu: oturum indeksi "
-            "kuran modeli sunmuyor.",
+            f"Embedding dimension is {len(vector)} but the index has {index.dimensions}: "
+            "the session does not serve the model that built the index.",
             code="rag_embedding_session_mismatch",
             detail={"session_dim": len(vector), "index_dim": index.dimensions},
         )
@@ -225,13 +226,13 @@ async def search(
     started = time.monotonic()
     index = await session.get(RagIndex, index_id)
     if index is None:
-        raise NotFoundError("Indeks bulunamadi.", code="rag_index_not_found")
+        raise NotFoundError("Index not found.", code="rag_index_not_found")
     corpus = await session.get(RagCorpus, index.corpus_id)
     if corpus is None or corpus.project_id != project_id:
-        raise NotFoundError("Indeks bulunamadi.", code="rag_index_not_found")
+        raise NotFoundError("Index not found.", code="rag_index_not_found")
     if index.status != "ready":
         raise ValidationError(
-            f"Indeks '{index.status}' durumunda; aranabilmesi icin hazir olmali.",
+            f"The index is '{index.status}'; it must be ready to be searched.",
             code="rag_index_not_ready",
         )
 

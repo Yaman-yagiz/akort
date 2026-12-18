@@ -192,7 +192,7 @@ going on a slow or unreliable line:
   applies to the next publishes after the services restart with `./run.sh`.
 - **Retries after a network error.** If uploading a file or the final commit fails with a
   network error, the job tries again after 15, 30, 60, 120 and 240 seconds; parts already sent
-  are not sent again. The log shows an `ag hatasi (...) ... yeniden denenecek` line. Client
+  are not sent again. The log shows an `network error (...) ... retrying in` line. Client
   errors such as a missing permission, a quota or an invalid request (4xx) are not retried.
 
 > **Warning:** Check the base model's licence before you publish derived weights. Some licences

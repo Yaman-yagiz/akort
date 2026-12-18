@@ -171,10 +171,12 @@ def wait_version_ready(api: Api, version_id: str, timeout: float = 600) -> dict[
     def probe() -> dict[str, Any] | None:
         version = robust_get(api, f"/v1/dataset-versions/{version_id}")
         if version["status"] in {"invalid", "failed"}:
-            raise AssertionError(f"versiyon dogrulanamadi: {version.get('validation_errors_json')}")
+            raise AssertionError(
+                f"version could not be validated: {version.get('validation_errors_json')}"
+            )
         return version if version["status"] == "ready" else None
 
-    return wait_until(probe, timeout=timeout, interval=2, what=f"versiyon {version_id} ready")
+    return wait_until(probe, timeout=timeout, interval=2, what=f"version {version_id} ready")
 
 
 def disk_status(api: Api) -> dict[str, Any]:
@@ -192,9 +194,9 @@ def guard_disk(api: Api, footprint_mb: float = 600) -> dict[str, Any]:
     limit = min(DISK_GUARD_PERCENT + 0.7, float(disk["threshold_percent"]) - 0.5 - needed)
     if disk["used_percent"] >= limit:
         pytest.skip(
-            f"Disk %{disk['used_percent']} (bu kosu icin sinir %{limit:.2f}, ayak izi "
-            f"~{footprint_mb:.0f} MB); diger ajanlarin islerini esigin ustune itmemek icin "
-            "egitim baslatilmadi."
+            f"Disk {disk['used_percent']}% (limit for this run {limit:.2f}%, footprint "
+            f"~{footprint_mb:.0f} MB); training not started so as not to push other "
+            "agents' jobs over the threshold."
         )
     return disk
 
@@ -235,7 +237,7 @@ def robust_get(api: Api, path: str, *, attempts: int = 30, **kwargs: Any) -> Any
             time.sleep(5)
             continue
         return api.ok(response)
-    raise AssertionError(f"{path} surekli erisilemez: {last}")
+    raise AssertionError(f"{path} stays unreachable: {last}")
 
 
 def token_of(api: Api) -> str:
@@ -345,7 +347,9 @@ def follow_job(
             break
         time.sleep(1.0)
     else:
-        raise AssertionError(f"is {job_id} {timeout} sn icinde bitmedi; son: {job.get('status')}")
+        raise AssertionError(
+            f"job {job_id} did not finish within {timeout} s; last: {job.get('status')}"
+        )
     if sse is not None:
         sse.join(timeout=20)
         sse.stop()
@@ -374,7 +378,9 @@ def wait_post_processing(api: Api, job: dict[str, Any], *, timeout: float = 180)
             )
         return False
 
-    wait_until(post_processed, timeout=timeout, interval=1, what="son-islem (post_processed_at)")
+    wait_until(
+        post_processed, timeout=timeout, interval=1, what="post-processing (post_processed_at)"
+    )
     if run.get("mlflow_run_id"):
 
         def mlflow_closed() -> bool:
@@ -382,7 +388,7 @@ def wait_post_processing(api: Api, job: dict[str, Any], *, timeout: float = 180)
             return info is None or info["info"]["status"] != "RUNNING"
 
         with contextlib.suppress(AssertionError):
-            wait_until(mlflow_closed, timeout=60, interval=1, what="MLflow kapanisi")
+            wait_until(mlflow_closed, timeout=60, interval=1, what="MLflow close")
     return round(time.monotonic() - started, 2)
 
 
@@ -534,7 +540,7 @@ def models(researcher: Api) -> dict[str, dict[str, Any]]:
         catalog.setdefault(item["hf_id"], item)
     for needed in (MINILM, QWEN_SMALL):
         if needed not in catalog:
-            pytest.skip(f"katalogda {needed} yok")
+            pytest.skip(f"{needed} not in the catalog")
     return catalog
 
 
@@ -793,7 +799,7 @@ def test_text_classification_best_metric_options_are_produced(researcher: Api) -
     ]["enum"]
     source = (REPO / "training" / "text_classification" / "train.py").read_text("utf-8")
     produced = set(re.findall(r'"(f1_macro|f1_micro|pr_auc|accuracy)"', source)) | {"eval_loss"}
-    assert set(options) <= produced, f"sema: {options}, betik uretir: {sorted(produced)}"
+    assert set(options) <= produced, f"schema: {options}, script produces: {sorted(produced)}"
 
 
 # ===========================================================================
@@ -881,11 +887,11 @@ def test_preflight_rejects_vram_overflow(
         if not result["can_queue"]:
             break
     else:
-        pytest.skip(f"en buyuk aday bu dugumun kapasitesine sigiyor: {result.get('vram')}")
+        pytest.skip(f"the largest candidate fits this node's capacity: {result.get('vram')}")
     codes = {i["code"]: i for i in result["issues"]}
     assert result["can_queue"] is False
     assert "vram_exceeded" in codes, codes.keys()
-    assert codes["vram_exceeded"]["detail"]["suggestions"], "oneri yok"
+    assert codes["vram_exceeded"]["detail"]["suggestions"], "no suggestion"
     # Create must be rejected at the same gate too (even with a tokenization fingerprint).
     response = researcher.post(
         "/v1/training/jobs",
@@ -905,7 +911,7 @@ def test_preflight_bitsandbytes_blocked_on_mps(
     """
     hardware = node_hardware(researcher, project["id"])
     if hardware.get("supports_bitsandbytes"):
-        pytest.skip(f"bu dugumde bitsandbytes kullanilabilir ({hardware.get('backend')})")
+        pytest.skip(f"bitsandbytes is usable on this node ({hardware.get('backend')})")
     body = {
         "project_id": project["id"],
         "template_key": "llm-sft-lora",
@@ -1402,12 +1408,12 @@ def test_tc_run_progress_and_throughput(tc_run: dict[str, Any]) -> None:
     # In unified memory "VRAM" = the training process RSS; it must have been measured.
     assert run["peak_vram_mb"] and run["peak_vram_mb"] > 50
     usage = run["resource_usage"]
-    assert usage, "resource_usage bos"
+    assert usage, "resource_usage empty"
 
 
 def test_tc_sse_stream_delivers_live_events(tc_run: dict[str, Any]) -> None:
     sse: SseListener | None = tc_run["sse"]
-    assert sse is not None, "kosu kimligi hic gorunmedi"
+    assert sse is not None, "the run id never showed up"
     assert sse.error is None or sse.events, sse.error
     names = {name for _, name, _ in sse.events}
     # During training at least progress and metric events must flow.
@@ -1434,13 +1440,13 @@ def test_tc_metrics_come_from_training_logs(researcher: Api, tc_run: dict[str, A
     for line in logs:
         for match in re.finditer(r"'loss': '?([0-9.eE+-]+)'?", line["message"]):
             logged_losses.append(float(match.group(1)))
-    assert logged_losses, "loglarda Trainer kayip satiri yok"
+    assert logged_losses, "no Trainer loss line in the logs"
     unmatched = [
         p["value"]
         for p in losses
         if not any(math.isclose(p["value"], v, rel_tol=1e-3, abs_tol=1e-4) for v in logged_losses)
     ]
-    assert not unmatched, f"loglarda olmayan kayip degerleri: {unmatched[:5]}"
+    assert not unmatched, f"loss values not in the logs: {unmatched[:5]}"
     # The loss must not be constant/made up.
     assert len({round(p["value"], 4) for p in losses}) > 3
 
@@ -1479,7 +1485,9 @@ def test_tc_checkpoints_sizes_and_retention(researcher: Api, tc_run: dict[str, A
         # The size is the sum of the uploaded objects (manifest included).
         assert abs(stored - checkpoint["size_bytes"]) < 5_000, (stored, checkpoint["size_bytes"])
     for checkpoint in deleted:
-        assert not s3_prefix_objects(checkpoint["s3_prefix"]), "retention nesneleri silmedi"
+        assert not s3_prefix_objects(checkpoint["s3_prefix"]), (
+            "retention did not delete the objects"
+        )
     PERF.setdefault("observations", {})["tc_checkpoints"] = [
         (
             c["step"],
@@ -1504,8 +1512,8 @@ def test_tc_best_checkpoint_survives_retention(researcher: Api, tc_run: dict[str
     SHARED["tc_best"] = best
     # BUG-training-14 (fixed): retention does not delete the best checkpoint.
     assert not (best and best[0]["deleted_at"]), (
-        f"retention en iyi checkpoint'i (step-{best[0]['step']}) sildi; model versiyonu "
-        "silinmis agirliklara isaret eder"
+        f"retention deleted the best checkpoint (step-{best[0]['step']}); the model version "
+        "points at deleted weights"
     )
     assert run["final_metrics_json"]
 
@@ -1537,7 +1545,7 @@ def test_tc_checkpoint_metric_is_its_own(researcher: Api, tc_run: dict[str, Any]
     _dump_perf()
     # BUG-training-6 (fixed): the checkpoint carries that step's value. Formerly a
     # mismatch counted as an "expected failure" and a match showed as "skipped".
-    assert not mismatches, f"checkpoint metrigi o adimin degerlendirmesi degil: {mismatches}"
+    assert not mismatches, f"the checkpoint metric is not that step's evaluation: {mismatches}"
 
 
 def test_tc_final_metrics_and_model_version(researcher: Api, tc_run: dict[str, Any]) -> None:
@@ -1592,7 +1600,7 @@ def test_tc_repro_package(researcher: Api, tc_run: dict[str, Any]) -> None:
         reproducibility = repro["environment"]["reproducibility"]
         assert "local-process" in (image.get("reason") or ""), image
         assert reproducibility["verdict"] != "reproducible", reproducibility
-        assert any("Imajin degismez kimligi" in c for c in reproducibility["caveats"])
+        assert any("immutable ID could not be resolved" in c for c in reproducibility["caveats"])
     SHARED["tc_repro"] = {
         "verdict": repro["environment"]["reproducibility"]["verdict"],
         "blockers": repro["environment"]["reproducibility"]["blockers"],
@@ -1627,7 +1635,7 @@ def test_tc_report(researcher: Api, tc_run: dict[str, Any]) -> None:
         f"{accuracy:.4f}"[:5] in markdown
         or f"{accuracy:.3f}" in markdown
         or str(round(accuracy, 4)) in markdown
-    ), "rapor son dogrulugu icermiyor"
+    ), "the report does not contain the final accuracy"
 
 
 def test_tc_vram_profile_written_back(
@@ -1635,18 +1643,18 @@ def test_tc_vram_profile_written_back(
 ) -> None:
     profile = researcher.ok(researcher.get(f"/v1/base-models/{models[MINILM]['id']}/vram-profile"))
     text = json.dumps(profile)
-    assert tc_run["run_id"] in text, "olculen tepe deger profile yazilmadi"
+    assert tc_run["run_id"] in text, "the measured peak was not written to the profile"
 
 
 def test_tc_mlflow_logged(tc_run: dict[str, Any]) -> None:
     mlflow_run_id = tc_run["job"]["run"]["mlflow_run_id"]
     if not MLFLOW_ON:
-        assert mlflow_run_id is None, "MLflow kapaliyken kosu MLflow kimligi tasimamali"
-        pytest.skip("MLflow kapali (MLFLOW_TRACKING_URI bos; ADR-0019)")
-    assert mlflow_run_id, "mlflow_run_id yok"
+        assert mlflow_run_id is None, "with MLflow off the run must not carry an MLflow id"
+        pytest.skip("MLflow off (MLFLOW_TRACKING_URI empty; ADR-0019)")
+    assert mlflow_run_id, "no mlflow_run_id"
     run = mlflow_run(mlflow_run_id)
     if run is None:
-        pytest.skip("MLflow'a ulasilamadi")
+        pytest.skip("MLflow unreachable")
     assert run["info"]["status"] == "FINISHED", run["info"]
     metrics = {m["key"] for m in run["data"].get("metrics", [])}
     params = {p["key"] for p in run["data"].get("params", [])}
@@ -1666,12 +1674,12 @@ def test_tc_metric_accuracy_independent(
     """
     in_image = not TRAINING_PYTHON.exists()
     if in_image and not docker_image_exists(TRAINING_IMAGE):
-        pytest.skip(f"egitim yorumlayicisi yok (training/.venv da {TRAINING_IMAGE} da)")
+        pytest.skip(f"no training interpreter (neither training/.venv nor {TRAINING_IMAGE})")
     run_id = tc_run["run_id"]
     alive = researcher.ok(researcher.get(f"/v1/runs/{run_id}/checkpoints"))
     final_step = max(c["step"] for c in alive)
     checkpoint = next(c for c in alive if c["step"] == final_step)
-    assert final_step == 12, "son adimda checkpoint yok; son metrikler karsilastirilamaz"
+    assert final_step == 12, "no checkpoint at the last step; the final metrics cannot be compared"
     target = tmp_path / "ckpt"
     assert download_prefix(checkpoint["s3_prefix"], target) > 0
 
@@ -1826,7 +1834,7 @@ def test_cancel_running_job_and_resume(
     """
     fingerprint = SHARED.get("sft_fingerprint")
     if not fingerprint:
-        pytest.skip("tokenizasyon onizlemesi alinamadi")
+        pytest.skip("could not get the tokenization preview")
     guard_disk(researcher, footprint_mb=200)
     config = llm_config(
         max_steps=60,
@@ -1850,14 +1858,14 @@ def test_cancel_running_job_and_resume(
     def has_checkpoint() -> dict[str, Any] | None:
         current = robust_get(researcher, f"/v1/training/jobs/{job['id']}")
         if current["status"] in TERMINAL:
-            raise AssertionError(f"is iptalden once bitti: {current['status']}")
+            raise AssertionError(f"the job finished before the cancel: {current['status']}")
         run = current.get("run") or {}
         if not run or (run.get("current_step") or 0) < 4:
             return None
         checkpoints = researcher.ok(researcher.get(f"/v1/runs/{run['id']}/checkpoints"))
         return current if checkpoints else None
 
-    running = wait_until(has_checkpoint, timeout=2400, interval=1, what="adim>=4 ve checkpoint")
+    running = wait_until(has_checkpoint, timeout=2400, interval=1, what="step>=4 and checkpoint")
     run_id = running["run"]["id"]
     cleanup_checkpoints.append(run_id)
     module_cleanup.append(run_id)
@@ -1901,7 +1909,7 @@ def test_cancel_running_job_and_resume(
         researcher.get(f"/v1/runs/{run_id}/checkpoints", params={"include_deleted": True})
     )
     alive = [c for c in checkpoints if not c["deleted_at"]]
-    assert alive, "iptal sonrasi canli checkpoint yok"
+    assert alive, "no live checkpoint after the cancel"
     last = max(alive, key=lambda c: c["step"])
     PERF["cancel"]["checkpoints"] = [
         (c["step"], c["size_bytes"], bool(c["deleted_at"])) for c in checkpoints
@@ -1973,26 +1981,26 @@ def test_cancel_is_a_clean_exit() -> None:
     """
     info = SHARED.get("cancel_clean")
     if info is None:
-        pytest.skip("iptal testi kosmadi")
+        pytest.skip("the cancel test did not run")
     crashed = [e for e in info["error_events"] if e]
     missing_checkpoint = info["last_checkpoint"] < info["step_at_stop"] - 1
     assert not crashed and not missing_checkpoint, (
-        f"iptal temiz degil: hata olaylari={crashed}, son ckpt={info['last_checkpoint']}, "
-        f"durus adimi={info['step_at_stop']}"
+        f"cancel not clean: error events={crashed}, last ckpt={info['last_checkpoint']}, "
+        f"stop step={info['step_at_stop']}"
     )
 
 
 def test_resume_rejected_while_source_running() -> None:
     status = SHARED.get("resume_while_running_status")
     if status is None:
-        pytest.skip("iptal testi kosmadi")
+        pytest.skip("the cancel test did not run")
     assert status == 409, status
 
 
 def test_resume_not_confused_with_oom_retry(researcher: Api) -> None:
     job_id = SHARED.get("resumed_job_id")
     if job_id is None:
-        pytest.skip("devam isi yok")
+        pytest.skip("no resume job")
     job = researcher.ok(researcher.get(f"/v1/training/jobs/{job_id}"))
     page = (REPO / "frontend" / "src" / "pages" / "RunsPage.tsx").read_text("utf-8")
     shows_downscaled_for_any_retry = "row.retry_of_job_id && <Badge" in page and (
@@ -2070,7 +2078,7 @@ def test_early_stopping_stops_training(
     """With threshold 0.5 no evaluation counts as 'improvement': patience 1 -> must stop early."""
     fingerprint = SHARED.get("sft_fingerprint")
     if not fingerprint:
-        pytest.skip("tokenizasyon onizlemesi alinamadi")
+        pytest.skip("could not get the tokenization preview")
     guard_disk(researcher, footprint_mb=100)
     job = start_job(
         researcher,
@@ -2176,10 +2184,10 @@ def test_early_stopping_with_schema_offered_metric(
 def test_failed_job_keeps_script_error_message() -> None:
     value = SHARED.get("es_f1micro_error")
     if value is None:
-        pytest.skip("f1_micro kosusu yok")
+        pytest.skip("no f1_micro run")
     status, _code, message = value
     if status == "completed":
-        pytest.skip("kosu dusmedi")
+        pytest.skip("the run did not fail")
     assert "f1_micro" in (message or ""), message
 
 
@@ -2244,7 +2252,7 @@ def _assert_common_run_outputs(researcher: Api, result: dict[str, Any], steps: i
     mlflow = mlflow_run(run["mlflow_run_id"]) if MLFLOW_ON else None
     if mlflow is not None:
         assert mlflow["info"]["status"] == "FINISHED"
-        assert mlflow["data"].get("metrics"), "MLflow'a metrik yazilmadi"
+        assert mlflow["data"].get("metrics"), "no metric written to MLflow"
 
 
 def test_llm_sft_lora_real_training(
@@ -2257,7 +2265,7 @@ def test_llm_sft_lora_real_training(
 ) -> None:
     fingerprint = SHARED.get("sft_fingerprint")
     if not fingerprint:
-        pytest.skip("tokenizasyon onizlemesi alinamadi")
+        pytest.skip("could not get the tokenization preview")
     result = _run_template(
         "llm-sft-lora",
         researcher,
@@ -2289,7 +2297,7 @@ def test_llm_sft_lora_real_training(
     SHARED["sft_run_id"] = result["run_id"]
     SHARED.setdefault("log_tail_runs", []).append(result["run_id"])
     samples = researcher.ok(researcher.get(f"/v1/runs/{result['run_id']}/samples"))
-    assert samples["steps"], "uretim ornegi yok"
+    assert samples["steps"], "no generation sample"
     assert samples["samples"][0]["prompt"].startswith("SSH")
     # A LoRA checkpoint is an adapter, not a full model.
     checkpoints = researcher.ok(researcher.get(f"/v1/runs/{result['run_id']}/checkpoints"))
@@ -2308,7 +2316,7 @@ def test_llm_sft_lora_real_training(
             },
         )
     )
-    assert candidates, "SFT versiyonu zincirleme adayi olarak listelenmedi"
+    assert candidates, "the SFT version was not listed as a chaining candidate"
     preview = researcher.ok(
         researcher.post(
             "/v1/training/run-preview",
@@ -2329,7 +2337,7 @@ def test_reported_throughput_matches_trainer_average(researcher: Api) -> None:
     """Resume run: 47 steps, log every step, save every 3 steps (save+upload in the last span)."""
     job_id = SHARED.get("resumed_job_id")
     if not job_id:
-        pytest.skip("devam kosusu yok")
+        pytest.skip("no resume run")
     run = researcher.ok(researcher.get(f"/v1/training/jobs/{job_id}"))["run"]
     reported = run["throughput_json"]["steps_per_sec"]
     average = run["final_metrics_json"]["train/train_steps_per_second"]
@@ -2342,7 +2350,7 @@ def test_sft_checkpoint_metric_is_its_own(researcher: Api) -> None:
     """In the SFT run, is checkpoint.metric_value == that step's eval/loss value."""
     run_id = SHARED.get("sft_run_id")
     if not run_id:
-        pytest.skip("SFT kosusu yok")
+        pytest.skip("no SFT run")
     series = metric_series(researcher, run_id)
     by_step: dict[int, float] = {}
     for point in series.get("eval/loss", []):
@@ -2364,13 +2372,13 @@ def test_sft_checkpoint_metric_is_its_own(researcher: Api) -> None:
     }
     _dump_perf()
     # BUG-training-6 (fixed): the checkpoint carries that step's eval_loss.
-    assert not mismatches, f"checkpoint metrigi o adimin eval_loss'u degil: {mismatches}"
+    assert not mismatches, f"the checkpoint metric is not that step's eval_loss: {mismatches}"
 
 
 def test_run_preview_shows_init_from_weights() -> None:
     if "init_from_preview" not in SHARED:
-        pytest.skip("SFT versiyonu yok")
-    assert SHARED["init_from_preview"], "onizlemede init_from_weights bos"
+        pytest.skip("no SFT version")
+    assert SHARED["init_from_preview"], "init_from_weights is empty in the preview"
 
 
 def test_llm_orpo_real_training(
@@ -2427,7 +2435,7 @@ def test_orpo_resume_continues_from_checkpoint(
 ) -> None:
     orpo = SHARED.get("orpo")
     if not orpo:
-        pytest.skip("ORPO kosusu yok")
+        pytest.skip("no ORPO run")
     cleanup_checkpoints.append(orpo["run_id"])
     guard_disk(researcher, footprint_mb=100)
     checkpoints = researcher.ok(researcher.get(f"/v1/runs/{orpo['run_id']}/checkpoints"))
@@ -2498,7 +2506,7 @@ def test_token_classification_real_training(
 def test_eval_every_zero_disables_periodic_eval() -> None:
     steps = SHARED.get("token_eval_steps")
     if steps is None:
-        pytest.skip("token siniflandirma kosusu yok")
+        pytest.skip("no token classification run")
     # Apart from the final evaluation (end of training, step 8) there must be no interim one.
     assert [s for s in steps if s < 8] == [], steps
 
@@ -2539,13 +2547,13 @@ def test_tabular_real_training(
 def test_run_logs_keep_the_tail(researcher: Api) -> None:
     run_ids = [r for r in SHARED.get("log_tail_runs", []) if r]
     if len(run_ids) < 2:
-        pytest.skip("yeterli kosu yok")
+        pytest.skip("not enough runs")
     report = {}
     for run_id in run_ids:
         logs = all_logs(researcher, run_id)
         report[run_id[:8]] = {
             "lines": len(logs),
-            "done_line": any("asama: done" in line["message"] for line in logs),
+            "done_line": any("stage: done" in line["message"] for line in logs),
             "sigterm_line": any("SIGTERM" in line["message"] for line in logs),
             "last": logs[-1]["message"][-80:] if logs else None,
         }
@@ -2558,7 +2566,7 @@ def test_run_logs_keep_the_tail(researcher: Api) -> None:
 def test_orpo_metric_names_are_consistent() -> None:
     keys = PERF.get("observations", {}).get("orpo_metric_keys")
     if not keys:
-        pytest.skip("ORPO kosusu yok")
+        pytest.skip("no ORPO run")
     bad = [k for k in keys if not k.startswith(("train/", "eval/")) and k != "epoch"]
     assert not bad, bad
 
@@ -2569,7 +2577,7 @@ def test_run_compare_training_runs(researcher: Api) -> None:
     token_job = SHARED.get("token_job_id")
     resumed_job = SHARED.get("resumed_job_id")
     if not tc_job or not token_job:
-        pytest.skip("karsilastirilacak kosular yok")
+        pytest.skip("no runs to compare")
     body = researcher.ok(
         researcher.get("/v1/runs/compare", params={"jobs": f"{tc_job},{token_job}"})
     )
@@ -2683,14 +2691,14 @@ def test_quota_zero_blocks_training_then_restored(
 def test_quota_visible_in_preflight() -> None:
     value = SHARED.get("quota_preflight_can_queue")
     if value is None:
-        pytest.skip("kota testi kosmadi")
+        pytest.skip("the quota test did not run")
     assert value is False
 
 
 def test_quota_blocks_sweep_with_error() -> None:
     value = SHARED.get("quota_sweep")
     if value is None:
-        pytest.skip("kota testi kosmadi")
+        pytest.skip("the quota test did not run")
     status, body = value
     assert status == 409, (status, body.get("status"), body.get("rejected_json"))
 

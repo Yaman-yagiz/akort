@@ -188,8 +188,8 @@ async def test_the_caller_cannot_switch_offline_mode_back_on(
 @pytest.mark.parametrize(
     ("networks", "match"),
     [
-        ({"akort_internal": False}, "yalitilmis ag yok"),
-        ({"akort_internal": False, "akort_isolated": False}, "internal DEGIL"),
+        ({"akort_internal": False}, "No isolated network"),
+        ({"akort_internal": False, "akort_isolated": False}, "is NOT internal"),
     ],
 )
 async def test_without_a_real_internal_network_the_job_is_not_started(
@@ -212,7 +212,7 @@ async def test_the_network_is_checked_before_waiting_for_memory(
     """Waiting minutes for memory and then failing on the network would make no sense."""
 
     async def never(**_: Any) -> None:  # pragma: no cover
-        raise AssertionError("ag hatasi bellek kapisindan once gelmeli")
+        raise AssertionError("the network error must come before the memory gate")
 
     monkeypatch.setattr(local_docker, "wait_for_memory_headroom", never)
     spec = _spec(bind_workspace / "run", allow_egress=False)
@@ -253,7 +253,7 @@ async def test_local_process_goes_offline_without_egress(
     env = await _process_env(monkeypatch, tmp_path, allow_egress=False)
     assert env["HF_HUB_OFFLINE"] == "1"
     assert env["TRANSFORMERS_OFFLINE"] == "1"
-    assert env["AWS_SESSION_TOKEN"], "host sureci de gecici kimlik alir"
+    assert env["AWS_SESSION_TOKEN"], "the host process gets temporary credentials too"
 
 
 async def test_local_process_with_egress_is_unchanged(
@@ -333,7 +333,7 @@ def test_preflight_says_early_that_an_uncached_model_cannot_be_fetched(tmp_path:
     assert finding.code == "egress_model_not_cached"
     assert finding.severity == "error"
     assert "Qwen/Qwen2.5-0.5B-Instruct" in finding.message
-    assert "onbelleginde yok" in finding.message
+    assert "is not in the shared HF cache" in finding.message
 
 
 def test_preflight_passes_a_cached_model(tmp_path: Path) -> None:
@@ -361,8 +361,8 @@ def test_local_process_preflight_says_isolation_is_not_enforced() -> None:
     assert finding.code == "egress_not_enforced"
     assert finding.severity == "warning"
     assert finding.message.startswith(
-        "Bu saglayicida ag kisitlamasi ag duzeyinde uygulanamaz; yalnizca Hugging Face "
-        "cevrimdisi kipine alindi."
+        "This provider cannot restrict the network at the network level; only Hugging Face "
+        "offline mode is enabled."
     )
 
 
@@ -421,7 +421,7 @@ def test_a_real_docker_network_from_compose_is_internal_and_cuts_egress() -> Non
     created is deleted at the end of the test.
     """
     if not _has_docker():  # pragma: no cover - the marker already skips
-        pytest.skip("Docker yok")
+        pytest.skip("No Docker")
     import docker
 
     client = docker.from_env()
@@ -445,7 +445,7 @@ def test_a_real_docker_network_from_compose_is_internal_and_cuts_egress() -> Non
             f"akort-test-open-{tag}", driver="bridge", labels={"akort.test": "egress"}
         )
         created_networks.append(open_net)
-        with pytest.raises(egress.IsolatedNetworkError, match="internal DEGIL"):
+        with pytest.raises(egress.IsolatedNetworkError, match="is NOT internal"):
             egress.require_isolated_network(client, open_net.name)
 
         # A "service" attached to both networks (like MinIO): found by name on the inner network.

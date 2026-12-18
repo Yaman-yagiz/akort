@@ -122,7 +122,7 @@ async def test_the_sweep_deletes_nothing_when_the_provider_cannot_list(tmp_path:
 
     class Blind(FakeProvider):
         async def list_workloads(self) -> list[Workload]:
-            raise RuntimeError("docker-proxy yanit vermedi")
+            raise RuntimeError("docker-proxy did not respond")
 
     path = _workspace(tmp_path, str(uuid.uuid4()), age=timedelta(days=2))
     assert await sweep_stale_workspaces(Blind(), root=tmp_path) == {"removed": 0, "bytes": 0}

@@ -45,7 +45,7 @@ OVERFLOW = " ".join(
 def test_carried_overlap_never_pushes_a_chunk_over_its_size() -> None:
     """BUG-rag-1: the carried overlap sentence + the next sentence exceeded chunk_size."""
     chunks = split_text(OVERFLOW, chunk_size=200, overlap=64)
-    assert chunks, "parca uretilmedi"
+    assert chunks, "no chunk produced"
     assert max(len(chunk) for chunk in chunks) <= 200, [len(c) for c in chunks]
     # No text may be lost: every sentence appears whole in at least one chunk.
     for sentence in split_sentences(OVERFLOW):
@@ -127,7 +127,7 @@ def test_character_split_has_no_redundant_tail_window() -> None:
     step = 200 - 64
     for position, chunk in enumerate(chunks):
         assert chunk == blob[position * step : position * step + 200]
-    assert chunks[-1] == blob[-len(chunks[-1]) :], "son pencere metnin sonuna ulasmali"
+    assert chunks[-1] == blob[-len(chunks[-1]) :], "the last window must reach the end of the text"
     redundant = [b for a, b in pairwise(chunks) if b in a]
     assert not redundant, [len(c) for c in chunks]
 
@@ -184,7 +184,7 @@ def test_overlap_ratio_counts_only_within_document_boundaries_and_skips_the_pref
     settings = {"text_field": "text", "chunk_size": 200, "context_fields": ["title", "section"]}
     chunks = build_chunks(rows, overlap=64, **settings)  # type: ignore[arg-type]
     real = _real_within_document_ratio(chunks)
-    assert real > 0.5, "test verisi gercek cakisma uretmeli"
+    assert real > 0.5, "the test data must produce a real overlap"
 
     result = preview_chunks(rows, chunk_overlap=64, sample_rows=10, preview_chunks=3, **settings)  # type: ignore[arg-type]
     assert abs(result["overlap_effective_ratio"] - real) < 0.05, (
@@ -222,5 +222,5 @@ def test_every_preview_warning_code_has_a_message() -> None:
 
     source = inspect.getsource(rag.preview_chunks)
     emitted = set(re.findall(r'warnings\.append\("(\w+)"\)', source))
-    assert emitted, "uyari kodu bulunamadi"
+    assert emitted, "warning code not found"
     assert emitted <= set(rag.PREVIEW_WARNING_MESSAGES), emitted - set(rag.PREVIEW_WARNING_MESSAGES)

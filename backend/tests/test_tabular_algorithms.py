@@ -52,8 +52,8 @@ def test_every_offered_algorithm_has_its_dependency_on_both_paths(algorithm: str
     }[algorithm]
     container = (REPO / "training/requirements-tabular.txt").read_text()
     host = (REPO / "training/requirements-host-mac.txt").read_text()
-    assert package in container, f"{algorithm} icin {package} konteyner listesinde yok"
-    assert package in host, f"{algorithm} icin {package} host listesinde yok"
+    assert package in container, f"{package} for {algorithm} is not in the container list"
+    assert package in host, f"{package} for {algorithm} is not in the host list"
 
 
 # --- Forgotten sibling rule ------------------------------------------------
@@ -69,7 +69,7 @@ def test_native_handling_is_refused_for_sklearn_algorithms(algorithm: str, field
     """
     with pytest.raises(ValueError) as error:
         TabularClassificationConfig(algorithm=algorithm, **{field: "native"})
-    assert "yerel olarak isleyemez" in str(error.value)
+    assert "natively" in str(error.value)
 
 
 @pytest.mark.parametrize("algorithm", ["lightgbm", "xgboost"])

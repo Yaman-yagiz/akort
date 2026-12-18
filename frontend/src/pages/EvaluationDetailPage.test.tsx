@@ -59,8 +59,8 @@ function mount(body: unknown) {
   )
 }
 
-describe('Degerlendirme detayi: sonraki adim', () => {
-  it('versiyona ve terfi kapisina gider; durum cevrili; farkin neye gore oldugu yazili', async () => {
+describe('Evaluation detail: next step', () => {
+  it('goes to the version and the promotion gate; the state is translated; what the difference is relative to is written', async () => {
     mount(detail())
     const strip = await screen.findByTestId('next-steps')
     expect(
@@ -82,7 +82,7 @@ describe('Degerlendirme detayi: sonraki adim', () => {
     ).toBeGreaterThan(0)
   })
 
-  it('pozitif sinifi, secim nedenini ve cokmus guven araligini acikca yazar', async () => {
+  it('states the positive class, the reason for the choice and a collapsed confidence interval explicitly', async () => {
     mount(
       detail({
         results_json: {
@@ -144,7 +144,7 @@ describe('Degerlendirme detayi: sonraki adim', () => {
     ).toBeInTheDocument()
   })
 
-  it('ROC/PR hesaplanamadiysa nedeni yazar', async () => {
+  it('writes the reason when ROC/PR could not be computed', async () => {
     mount(
       detail({
         results_json: {
@@ -161,7 +161,7 @@ describe('Degerlendirme detayi: sonraki adim', () => {
     expect(within(panel).getByText(/pozitif\/negatif ayrimi tanimli degil/)).toBeInTheDocument()
   })
 
-  it('tanimsiz metrigi 0 degil "tanimsiz" gosterir; kayip tanimini yazar', async () => {
+  it('shows an undefined metric as "undefined", not 0; writes the loss definition', async () => {
     mount(
       detail({
         results_json: {
@@ -170,7 +170,7 @@ describe('Degerlendirme detayi: sonraki adim', () => {
           loss_definition: { key: 'eval_loss', text: 'Ornek basina...' },
           wer_normalized: 0.12,
           undefined_metrics: {
-            wer_raw: 'Referans metin bos; hata orani tanimsiz (0 = kusursuz DEGIL).',
+            wer_raw: 'The reference text is empty; the error rate is undefined (0 is NOT perfect).',
           },
         },
         headline_metric: null,
@@ -186,17 +186,17 @@ describe('Degerlendirme detayi: sonraki adim', () => {
     expect(screen.getByText(t('evaluations.lossDefinitions.eval_loss'))).toBeInTheDocument()
   })
 
-  it('basarisiz degerlendirmede versiyona gidilir ama terfi kapisi onerilmez', async () => {
+  it('on a failed evaluation it goes to the version but does not suggest the promotion gate', async () => {
     mount(detail({ status: 'failed', error_message: 'Checkpoint silinmis.' }))
     const strip = await screen.findByTestId('next-steps')
     expect(within(strip).queryByRole('link', { name: t('flows.nextSteps.openGate') })).toBeNull()
     expect(screen.getByText(t('training.statuses.failed'))).toBeInTheDocument()
   })
 
-  it('hata ozeti arayuz dilinde; konteyner ciktisi ayri blokta ve cevrilmeden', async () => {
+  it('error summary in the UI language; container output in a separate block and untranslated', async () => {
     // Example from the live report: in the English UI "Egitim calisma zamani hatasiyla
     // sonlandi. --- son cikti --- [INFO] ..." showed as a single paragraph.
-    const output = '[INFO] asama: loading_model\n[ERROR] RuntimeError: Taban model referansi yok.'
+    const output = '[INFO] stage: loading_model\n[ERROR] RuntimeError: No base model reference.'
     mount(
       detail({
         status: 'failed',
@@ -219,8 +219,8 @@ describe('Degerlendirme detayi: sonraki adim', () => {
   })
 })
 
-describe('Degerlendirme detayi: gorev tipine gore metrikler', () => {
-  it('LLM sonucunda ROUGE-L ve tam eslesme gorunur; bos egri sekmeleri yok', async () => {
+describe('Evaluation detail: metrics by task type', () => {
+  it('an LLM result shows ROUGE-L and exact match; no empty curve tabs', async () => {
     // The results tab was empty: the server measured, but the UI showed it nowhere.
     mount(
       detail({
@@ -254,7 +254,7 @@ describe('Degerlendirme detayi: gorev tipine gore metrikler', () => {
     expect(screen.queryByText('support')).toBeNull()
   })
 
-  it('getirme sonucunda MRR ve recall@k sirali gorunur', async () => {
+  it('a retrieval result shows MRR and recall@k in order', async () => {
     mount(
       detail({
         results_json: {
@@ -279,8 +279,8 @@ describe('Degerlendirme detayi: gorev tipine gore metrikler', () => {
   })
 })
 
-describe('Degerlendirme detayi: yargic-insan referansi', () => {
-  it('olculmemis uyumda referans seti olusturulur ve etiketleme projesine gidilir', async () => {
+describe('Evaluation detail: judge-human reference', () => {
+  it('with unmeasured agreement a reference set is created and it goes to the labeling project', async () => {
     // The reference set and the agreement calculation were only in the API.
     signInAsResearcher()
     const judge = {
@@ -325,8 +325,8 @@ describe('Degerlendirme detayi: yargic-insan referansi', () => {
   })
 })
 
-describe('Degerlendirme detayi: iptal', () => {
-  it('calisan degerlendirme onayla iptal edilir; istek yurutucuye gider', async () => {
+describe('Evaluation detail: cancel', () => {
+  it('a running evaluation is cancelled with confirmation; the request goes to the executor', async () => {
     // There was no cancel path: an ASR evaluation stuck in a loop held the GPU lane for 4 h 9 min.
     signInAsResearcher()
     const { calls } = stubApi({
@@ -354,7 +354,7 @@ describe('Degerlendirme detayi: iptal', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  it('iptal istenmis kosuda dugme bekler; bitmis kosuda dugme yok', async () => {
+  it('on a run with cancellation requested the button waits; no button on a finished run', async () => {
     signInAsResearcher()
     mount(detail({ status: 'running', cancel_requested_at: '2026-10-09T10:00:00Z' }))
     expect(
@@ -362,7 +362,7 @@ describe('Degerlendirme detayi: iptal', () => {
     ).toBeDisabled()
   })
 
-  it('iptal edilen kosu hata gibi degil bilgi olarak gosterilir', async () => {
+  it('a cancelled run is shown as info, not as an error', async () => {
     signInAsResearcher()
     mount(
       detail({
@@ -384,8 +384,8 @@ describe('Degerlendirme detayi: iptal', () => {
   })
 })
 
-describe('Degerlendirme detayi: olcum hassasiyeti', () => {
-  it('QLoRA modeli sunulan bf16 tabanla olculdugunu ve nedenini soyler', async () => {
+describe('Evaluation detail: measurement precision', () => {
+  it('states that the QLoRA model was measured with the served bf16 base and why', async () => {
     // Live: QLoRA adapter 1,000 on the 4-bit base, 0,470 on the served bf16 base.
     mount(
       detail({
@@ -404,7 +404,7 @@ describe('Degerlendirme detayi: olcum hassasiyeti', () => {
     ).toBeInTheDocument()
   })
 
-  it('bf16 sigmadiysa 4-bit olculdugunu; onceki versiyon farkli olculduyse karsilastirmadigini soyler', async () => {
+  it('states it was measured in 4-bit if bf16 did not fit; that it did not compare if the previous version was measured differently', async () => {
     mount(
       detail({
         results_json: {
@@ -509,8 +509,8 @@ const ERRORS = {
   },
 }
 
-describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () => {
-  it('sinif, alarm hacmi ve alt grup tablolari; karmasiklik hucresi hata orneklerini acar', async () => {
+describe('Evaluation detail: results, curve, calibration and error tabs', () => {
+  it('class, alert volume and subgroup tables; a confusion cell opens the error samples', async () => {
     mountRoutes({
       '/v1/evaluation-runs/eval-1': detail({
         results_json: CLASSIFICATION,
@@ -551,7 +551,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('egri ve kalibrasyon sekmeleri pozitif sinifi ve esik tablosunu gosterir', async () => {
+  it('the curve and calibration tabs show the positive class and the threshold table', async () => {
     mountRoutes({ '/v1/evaluation-runs/eval-1': detail({ results_json: CLASSIFICATION }) })
     await userEvent.click(await screen.findByRole('tab', { name: t('evaluations.prAuc') }))
     const forClass = t('evaluations.binaryTask.forClass', { labels: 'attack' })
@@ -569,7 +569,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     expect(within(threshold).getByText('0.08765')).toBeInTheDocument()
   })
 
-  it('trend sekmesi: satirlar, aralik, fark rozetleri, gurultu ve mock notu', async () => {
+  it('trend tab: rows, interval, difference badges, noise and the mock note', async () => {
     mountRoutes({
       '/v1/evaluation-runs/eval-1': detail(),
       '/v1/evaluation-suites/suite-gold/trend': {
@@ -649,7 +649,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     expect(screen.getByText(t('evaluations.trendExcludedMock', { count: 1 }))).toBeInTheDocument()
   })
 
-  it('trend icin en az iki olcum yoksa bunu soyler', async () => {
+  it('says so when there are not at least two measurements for a trend', async () => {
     mountRoutes({
       '/v1/evaluation-runs/eval-1': detail(),
       '/v1/evaluation-suites/suite-gold/trend': {
@@ -665,7 +665,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     expect(await screen.findByText(t('evaluations.trendEmpty'))).toBeInTheDocument()
   })
 
-  it('fark sekmesi: karsilastirilacak olcum secilir; kotulesen ve duzelen ornekler listelenir', async () => {
+  it('difference tab: the measurement to compare is chosen; worsened and improved samples are listed', async () => {
     const { calls } = mountRoutes({
       '/v1/evaluation-runs/eval-1': detail(),
       '/v1/evaluation-runs': page([
@@ -727,7 +727,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     expect(screen.getByText(t('app.empty'))).toBeInTheDocument()
   })
 
-  it('fark okunamazsa nedeni; baska olcum yoksa secici yerine aciklama', async () => {
+  it('the reason when the difference cannot be read; an explanation instead of the picker when there is no other measurement', async () => {
     mountRoutes({
       '/v1/evaluation-runs/eval-1': detail(),
       '/v1/evaluation-runs': page([
@@ -751,13 +751,13 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
   })
 })
 
-describe('Degerlendirme detayi: yukleme hatasi ve iptal reddi', () => {
+describe('Evaluation detail: load error and cancel rejection', () => {
   beforeEach(() => {
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
   })
 
-  it('kayit yuklenemezse yeniden dene ayni kaydi ister', async () => {
+  it('if the record fails to load, retry requests the same record', async () => {
     let fail = true
     const { calls } = mountRoutes({
       '/v1/evaluation-runs/eval-1': () =>
@@ -772,7 +772,7 @@ describe('Degerlendirme detayi: yukleme hatasi ve iptal reddi', () => {
     expect(calls.filter((c) => c.path === '/v1/evaluation-runs/eval-1').length).toBeGreaterThan(1)
   })
 
-  it('iptal penceresi vazgecle kapanir; kuyruktaki is iptal edilir, ret bildirilir', async () => {
+  it('the cancel dialog closes with cancel; a queued job is cancelled, a rejection is reported', async () => {
     let refuse = false
     mountRoutes({
       '/v1/evaluation-runs/eval-1': detail({ status: 'queued', finished_at: null }),

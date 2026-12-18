@@ -49,8 +49,8 @@ def test_a_matching_env_passes_and_a_stale_one_is_named(tmp_path: Path) -> None:
     extra.write_text("yok-boyle-paket==1.0\n", encoding="utf-8")
     problems = tool.mismatches(requirements, extra)
     assert problems == [
-        f"httpx: {installed} kurulu, depo 0.0.1 sabitliyor",
-        "yok-boyle-paket: kurulu degil (beklenen 1.0)",
+        f"httpx: {installed} installed, the repository pins 0.0.1",
+        "yok-boyle-paket: not installed (expected 1.0)",
     ]
     assert tool.main(["x", str(requirements), str(extra)]) == 1
 

@@ -303,6 +303,16 @@ async def _refresh_best_checkpoint(session: AsyncSession, run: TrainingRun) -> N
     run.best_checkpoint_id = max(rows, key=lambda c: c.step).id
 
 
+def samples_artifact_name(step: Any) -> str:
+    """Name of a run's generation-samples artifact for one step.
+
+    The demo seed uses it too, so both write the same wording. Readers find samples
+    by `type == "samples"` and the step in `metadata_json`, never by this name. Rows
+    written before the English translation keep "step-N uretim ornekleri".
+    """
+    return f"step-{step} generation samples"
+
+
 async def _on_sample_generation(
     session: AsyncSession,
     run: TrainingRun,
@@ -317,7 +327,7 @@ async def _on_sample_generation(
         Artifact(
             run_id=run.id,
             type="samples",
-            name=f"step-{event.get('step', run.current_step)} uretim ornekleri",
+            name=samples_artifact_name(event.get("step", run.current_step)),
             s3_key=key,
             bucket="artifacts",
             size_bytes=int(event.get("size_bytes", 0)),

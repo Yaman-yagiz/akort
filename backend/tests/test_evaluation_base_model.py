@@ -35,7 +35,7 @@ def _spec_builder() -> ast.FunctionDef:
             if isinstance(target, ast.Name)
         }:
             return node  # type: ignore[return-value]
-    raise AssertionError("spec kurucu bulunamadi")
+    raise AssertionError("spec builder not found")
 
 
 def test_both_branches_resolve_the_base_model() -> None:
@@ -51,7 +51,7 @@ def test_both_branches_resolve_the_base_model() -> None:
         if isinstance(node, ast.If) and "model_version_id" in ast.unparse(node.test):
             branch = node
             break
-    assert branch is not None, "model_version_id dali bulunamadi"
+    assert branch is not None, "model_version_id branch not found"
 
     def assigns_base_model(body: list[ast.stmt]) -> bool:
         return any(
@@ -62,14 +62,16 @@ def test_both_branches_resolve_the_base_model() -> None:
             for target in sub.targets
         )
 
-    assert assigns_base_model(branch.body), "model versiyonu dalinda taban model cozulmuyor"
-    assert branch.orelse, "checkpoint dali yok"
+    assert assigns_base_model(branch.body), (
+        "the base model is not resolved in the model version branch"
+    )
+    assert branch.orelse, "no checkpoint branch"
     checkpoint_branch = branch.orelse[0]
     assert isinstance(checkpoint_branch, ast.If)
     assert "checkpoint_id" in ast.unparse(checkpoint_branch.test)
     assert assigns_base_model(checkpoint_branch.body), (
-        "checkpoint dalinda taban model COZULMUYOR. LoRA adaptoru tek basina "
-        "yuklenemez; is kuyruga girer ve konteyner duser."
+        "the base model is NOT RESOLVED in the checkpoint branch. A LoRA adapter cannot "
+        "be loaded on its own; the job is queued and the container crashes."
     )
 
 
@@ -82,4 +84,4 @@ def test_the_checkpoint_branch_walks_the_run_and_job_chain() -> None:
     checkpoint_section = source.split("elif eval_run.checkpoint_id:", 1)[1]
     checkpoint_section = checkpoint_section.split("# Quantization", 1)[0]
     for needle in ("TrainingRun", "TrainingJob", "base_model_id", "BaseModelCatalog"):
-        assert needle in checkpoint_section, f"zincirde {needle} yok"
+        assert needle in checkpoint_section, f"{needle} not in the chain"

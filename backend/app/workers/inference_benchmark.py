@@ -40,8 +40,8 @@ from app.services import inference as service
 log = get_logger(__name__)
 
 # Stored summary sentences (defined in services/failure_text; the UI has two languages).
-NOT_READY = "Olcum baslarken oturum hazir degildi."
-NO_SUCCESS = "Hicbir istek basarili olmadi: "
+NOT_READY = "The session was not ready when the benchmark started."
+NO_SUCCESS = "No request succeeded: "
 
 # Prompt body: a domain vocabulary (ASCII). The token count comes from `usage` in the response.
 _WORDS = [

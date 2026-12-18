@@ -42,21 +42,21 @@ SCRIPT_DIRECTORY = {
 # platform ITSELF; there is no point in sending it to the container.
 PLATFORM_SIDE_FIELDS = {
     "retention": (
-        "Checkpoint saklama politikasi. Kosu bittikten SONRA worker "
-        "uygular (services/retention.py); konteyner kendi ciktisini "
-        "silmez."
+        "Checkpoint retention policy. The worker applies it AFTER the run "
+        "ends (services/retention.py); the container does not delete its "
+        "own output."
     ),
     "max_vram_mb": (
-        "On-ucus icin yumusak sinir. Kapasite hesabi job olusturulurken "
-        "yapilir (services/capacity.py); konteynerde bir karsiligi yok."
+        "Soft limit for the preflight. The capacity calculation happens when "
+        "the job is created (services/capacity.py); it has no counterpart in the container."
     ),
     "instruction_mix_dataset_version_id": (
-        "Calistirici versiyonun dosyalarini data/mix/ altina yazar ve betige "
-        "`instruction_mix` yukuyle (dizin, bicim, pay) verir "
-        "(services/instruction_mix.py, workers/runner.py); betik config'ten okumaz."
+        "The runner writes the version's files under data/mix/ and hands them to "
+        "the script in the `instruction_mix` payload (directory, format, share) "
+        "(services/instruction_mix.py, workers/runner.py); the script does not read the config."
     ),
     "instruction_mix_ratio": (
-        "Betige `instruction_mix.ratio` olarak gider (services/instruction_mix.mix_meta)."
+        "Reaches the script as `instruction_mix.ratio` (services/instruction_mix.mix_meta)."
     ),
 }
 
@@ -105,8 +105,8 @@ def test_every_offered_field_reaches_the_training_script(key: str) -> None:
         field for field in schema if field not in read and field not in PLATFORM_SIDE_FIELDS
     )
     assert not ignored, (
-        f"{key}: formda sunulan ama betigin hic okumadigi alan(lar): {ignored}. "
-        "Ya uygulayin ya da PLATFORM_SIDE_FIELDS'e gerekcesiyle yazin."
+        f"{key}: field(s) offered in the form but never read by the script: {ignored}. "
+        "Either apply them or add them to PLATFORM_SIDE_FIELDS with a reason."
     )
 
 
@@ -114,14 +114,14 @@ def test_every_template_has_a_script_directory() -> None:
     """If a new template is added, this mapping must be updated too."""
     keys = {spec.key for spec in all_templates() if spec.key != "evaluation-only"}
     assert keys == set(SCRIPT_DIRECTORY), (
-        f"eslenmemis sablon: {sorted(keys - set(SCRIPT_DIRECTORY))}, "
-        f"artik olmayan: {sorted(set(SCRIPT_DIRECTORY) - keys)}"
+        f"unmapped template: {sorted(keys - set(SCRIPT_DIRECTORY))}, "
+        f"no longer exists: {sorted(set(SCRIPT_DIRECTORY) - keys)}"
     )
 
 
 def test_platform_side_exemptions_carry_a_reason() -> None:
     for field, reason in PLATFORM_SIDE_FIELDS.items():
-        assert len(reason) > 50, f"{field} icin gerekce yetersiz"
+        assert len(reason) > 50, f"reason for {field} is too thin"
 
 
 # --- Does the advertised feature really exist (B11) -------------------------
@@ -153,14 +153,14 @@ def test_generation_samples_are_implemented_where_they_are_promised() -> None:
             continue
         schema = spec.config_schema()["properties"]
         missing = [field for field in SAMPLING_FIELDS if field not in schema]
-        assert not missing, f"{key}: ornekleme ilan ediliyor ama alan(lar) yok: {missing}"
+        assert not missing, f"{key}: sampling is advertised but field(s) missing: {missing}"
 
         script = (_training_root() / directory / "train.py").read_text(encoding="utf-8")
         assert "build_sampler" in script, (
-            f"{key}: ornekleme ilan ediliyor ama betik ornekleyici kurmuyor"
+            f"{key}: sampling is advertised but the script does not build a sampler"
         )
         assert "sample_every_n_steps" in script, (
-            f"{key}: ornekleyici kuruluyor ama hicbir adimda cagrilmiyor"
+            f"{key}: a sampler is built but never called at any step"
         )
 
 
@@ -177,7 +177,7 @@ def test_the_sampler_lives_in_one_place() -> None:
     for directory in ("llm_sft_lora", "llm_orpo_lora"):
         script = (_training_root() / directory / "train.py").read_text(encoding="utf-8")
         assert "from common.sampling import build_sampler" in script
-        assert "def build_sampler" not in script, f"{directory}: yerel kopya geri gelmis"
+        assert "def build_sampler" not in script, f"{directory}: the local copy is back"
 
 
 def test_sampling_does_not_disturb_the_random_stream() -> None:

@@ -87,7 +87,7 @@ describe('AuditPage', () => {
     signInAsAdmin()
   })
 
-  it('denetim yetkisi olmayan kullanici yetkisiz durumu gorur, kayit istenmez', async () => {
+  it('a user without audit permission sees the forbidden state and no records are requested', async () => {
     signInAsResearcher()
     const { calls } = auditApi()
     renderWithProviders(<AuditPage />)
@@ -99,7 +99,7 @@ describe('AuditPage', () => {
     expect(calls).toHaveLength(0)
   })
 
-  it('kayitlar cevrilmis islem, nesne ve sonuc adlariyla listelenir', async () => {
+  it('records are listed with translated action, object and result names', async () => {
     auditApi({}, [
       entry(),
       entry({
@@ -131,7 +131,7 @@ describe('AuditPage', () => {
     expect(findRawKeys().filter((key) => !['auth.login', 'custom.thing'].includes(key))).toEqual([])
   })
 
-  it('filtreler sunucu sorgusuna yazilir, sayfa basa doner; temizle hepsini sifirlar', async () => {
+  it('filters are written into the server query and the page goes back to the start; clear resets them all', async () => {
     const { calls } = auditApi({}, [entry()], 120)
     renderWithProviders(<AuditPage />)
     await screen.findByText('auth.login', { selector: 'code' })
@@ -183,7 +183,7 @@ describe('AuditPage', () => {
     expect(logQueries(calls).at(-1)?.get('offset')).toBe('0')
   })
 
-  describe('disa aktarim', () => {
+  describe('export', () => {
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
     let click: { mockRestore: () => void }
     let downloads: string[]
@@ -210,7 +210,7 @@ describe('AuditPage', () => {
       URL.revokeObjectURL = original.revoke
     })
 
-    it('JSONL islem ve tarih filtresiyle indirilir, basari bildirimi cikar', async () => {
+    it('JSONL is downloaded with the action and date filter and a success notification appears', async () => {
       const { calls } = auditApi({
         'GET /v1/audit-logs/export': '{"action":"auth.login"}\n',
       })
@@ -241,7 +241,7 @@ describe('AuditPage', () => {
       expect(screen.getByRole('button', { name: 'CSV' })).toBeEnabled()
     })
 
-    it('CSV reddedilirse sunucunun nedeni bildirilir, dosya inmez', async () => {
+    it("if CSV is rejected the server's reason is reported and no file is downloaded", async () => {
       auditApi({
         'GET /v1/audit-logs/export': apiError(
           400,
@@ -264,7 +264,7 @@ describe('AuditPage', () => {
     })
   })
 
-  it('liste yuklenemezse sunucunun nedeni yazilir; "yetkiniz yok" denmez', async () => {
+  it('if the list fails to load the server\'s reason is written; it does not say "you do not have permission"', async () => {
     auditApi({
       'GET /v1/audit-logs': apiError(503, 'audit_store_for_test', 'Denetim deposu yanit vermiyor.'),
     })
@@ -273,7 +273,7 @@ describe('AuditPage', () => {
     expect(screen.queryByText(t('errors.forbidden'))).toBeNull()
   })
 
-  it('sunucu yetkiyi reddederse yetki reddi yazilir', async () => {
+  it('if the server rejects the permission a permission rejection is written', async () => {
     auditApi({
       'GET /v1/audit-logs': apiError(403, 'forbidden_for_test', 'yasak'),
     })

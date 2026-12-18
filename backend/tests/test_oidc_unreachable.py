@@ -1,8 +1,8 @@
-"""Kimlik saglayicisina ulasilamayinca SSO 500 degil, acik bir hata verir.
+"""When the identity provider is unreachable, SSO gives a clear error, not a 500.
 
-Canli (Arch, 2026-12-15): ag kopunca Kaggle aktarimi yakalanmamis
-`httpx.ConnectError` ile 500 dondurdu; OIDC kesfi ve kod degisimi ayni
-kaliptaydi.
+Live (Arch, 2026-12-15): when the network dropped, the Kaggle import returned a
+500 with an uncaught `httpx.ConnectError`; OIDC discovery and the code exchange
+followed the same pattern.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ async def test_code_exchange_failure_is_an_auth_error(
 
     monkeypatch.setattr(oidc, "discovery", discovery)
     with pytest.raises(AuthenticationError) as info:
-        await oidc._exchange_code("kod", "dogrulayici")
+        await oidc._exchange_code("code", "verifier")
     assert info.value.code == "oidc_exchange_failed"
 
 
@@ -77,4 +77,4 @@ async def test_a_reachable_idp_still_works(monkeypatch: pytest.MonkeyPatch) -> N
 
     _fake_idp(monkeypatch, handler)
     assert (await oidc.discovery())["issuer"] == ISSUER
-    assert await oidc._exchange_code("kod", "dogrulayici") == {"id_token": "x"}
+    assert await oidc._exchange_code("code", "verifier") == {"id_token": "x"}

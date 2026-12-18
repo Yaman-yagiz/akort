@@ -54,7 +54,7 @@ afterEach(() => {
 })
 
 describe('SystemPulse', () => {
-  it('hafif pulse ucunu kullanir; altyapi ozetini cekmez', async () => {
+  it('uses the light pulse endpoint; does not fetch the infrastructure summary', async () => {
     renderWithProviders(<SystemPulse />, { route: '/app' })
     await act(() => vi.advanceTimersByTimeAsync(0))
 
@@ -64,7 +64,7 @@ describe('SystemPulse', () => {
     expect(urls.some((url) => url.includes('/v1/infrastructure'))).toBe(false)
   })
 
-  it('aralik 15-30 sn arasindadir', async () => {
+  it('the interval is between 15 and 30 s', async () => {
     renderWithProviders(<SystemPulse />, { route: '/app' })
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(pulseCalls()).toBe(1)
@@ -77,7 +77,7 @@ describe('SystemPulse', () => {
     expect(pulseCalls()).toBe(2)
   })
 
-  it('sekme gizliyken yoklamaz, gorunur olunca devam eder', async () => {
+  it('does not poll while the tab is hidden, resumes when visible', async () => {
     renderWithProviders(<SystemPulse />, { route: '/app' })
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(pulseCalls()).toBe(1)
@@ -92,8 +92,8 @@ describe('SystemPulse', () => {
   })
 })
 
-describe('SystemPulse: eski olcum', () => {
-  it('isten kalan eski VRAM olcumunu "simdi" gibi gostermez', async () => {
+describe('SystemPulse: stale measurement', () => {
+  it('does not show a stale VRAM measurement left over from a job as "now"', async () => {
     const stale = {
       ...PULSE,
       vram: { used_mb: 4004, total_mb: 8188, ts: new Date(Date.now() - 30 * 60_000).toISOString() },

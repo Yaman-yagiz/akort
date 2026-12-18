@@ -50,7 +50,7 @@ def test_revision_follows_the_previous_head(
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_config())
-    assert len(script.get_heads()) == 1, "birden fazla head: zincir kopuk"
+    assert len(script.get_heads()) == 1, "more than one head: the chain is broken"
     assert script.get_revision(revision).down_revision == previous
 
 
@@ -75,7 +75,7 @@ def test_offline_sql_only_touches_old_prefixes(
 def test_the_code_registry_uses_the_product_name() -> None:
     from app.compute.local_docker import allowed_images
 
-    assert allowed_images(), "allowlist bos olamaz"
+    assert allowed_images(), "the allowlist cannot be empty"
     assert all(image.startswith("akort/") for image in allowed_images())
 
 

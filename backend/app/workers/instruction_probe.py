@@ -22,7 +22,7 @@ from app.services import instruction_probes, rag_answers
 
 log = get_logger(__name__)
 
-NOT_READY = "Oturum hazir degil; sinama baslatilamadi."
+NOT_READY = "The session is not ready; the probe could not start."
 
 
 async def run_instruction_probe(ctx: dict[str, Any], run_id: str) -> dict[str, Any]:
@@ -99,6 +99,6 @@ async def run_instruction_probe(ctx: dict[str, Any], run_id: str) -> dict[str, A
             # If no probe got an answer, there is no measurement.
             run.status = "failed" if summary["total"] == 0 else "completed"
             if summary["total"] == 0:
-                run.error_message = "Hicbir sinama yanit alamadi; motorun ciktisina bakin."
+                run.error_message = "No probe got an answer; check the engine output."
             run.finished_at = utcnow()
     return {"status": "completed", "passed": summary["passed"], "total": summary["total"]}

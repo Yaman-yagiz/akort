@@ -109,8 +109,8 @@ def test_every_metric_the_platform_produces_has_a_complete_evidence_line(task_ty
     """
     results = ALL_SCORERS[task_type]()
     block = _build(results)
-    assert block["lines"], f"{task_type}: hic metrik uretilmedi"
-    assert block["complete"], f"{task_type}: kaniti eksik metrikler var -> " + ", ".join(
+    assert block["lines"], f"{task_type}: no metric produced"
+    assert block["complete"], f"{task_type}: metrics with incomplete evidence -> " + ", ".join(
         f"{key} ({block['lines'][key]['missing']})" for key in block["incomplete_keys"]
     )
 
@@ -124,7 +124,7 @@ def test_every_metric_carries_a_confidence_interval(task_type: str) -> None:
     """
     block = _build(ALL_SCORERS[task_type]())
     without = [key for key, line in block["lines"].items() if not line["ci"]]
-    assert not without, f"{task_type}: araliksiz metrikler {without}"
+    assert not without, f"{task_type}: metrics without an interval {without}"
 
 
 def test_the_judge_score_counts_only_the_answers_it_could_read() -> None:
@@ -156,7 +156,7 @@ def test_a_metric_without_a_denominator_is_reported_as_missing_not_hidden() -> N
 
 
 def test_the_denominator_carries_a_stable_code_for_the_interface() -> None:
-    """The denominator is an ASCII Turkish sentence; the UI builds the description from the code.
+    """The denominator is the server's sentence; the UI builds the description from the code.
 
     The code is not part of the evidence contract (EVIDENCE_FIELDS): its absence
     does not make the line "incomplete evidence".
@@ -208,8 +208,8 @@ def test_completeness_is_derived_from_the_field_list_not_hand_written() -> None:
     line = block["lines"]["eval_loss"]
     assert line["complete"]
     for field in ev.EVIDENCE_FIELDS:
-        assert field in line, f"{field} kanit satirinda yok"
-        assert line[field] is not None, f"{field} tam sayilan satirda bos"
+        assert field in line, f"{field} missing from the evidence line"
+        assert line[field] is not None, f"{field} empty in a line counted as complete"
 
 
 def test_the_same_key_set_feeds_the_metric_rows_and_the_evidence_lines() -> None:
@@ -257,8 +257,8 @@ def test_a_single_computation_is_not_repeated_once_per_metric() -> None:
     # per metric it would be four times as much.
     ceiling = 1 + unc.DEFAULT_RESAMPLES
     assert calls <= ceiling, (
-        f"asr_metrics {calls} kez cagrildi, en fazla {ceiling} olmali; "
-        "tek gecis bozulmus (metrik basina yeniden hesaplaniyor)"
+        f"asr_metrics called {calls} times, must be at most {ceiling}; "
+        "the single pass is broken (recomputed per metric)"
     )
 
 

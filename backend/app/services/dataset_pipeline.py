@@ -78,8 +78,8 @@ async def _normalize_file(
             {
                 "code": "normalized_to_jsonl",
                 "message": (
-                    f"'{file_row.filename}' bir JSON dizisiydi; satir basina bir kayit olacak "
-                    "sekilde JSON Lines (jsonl) bicimine donusturuldu."
+                    f"'{file_row.filename}' was a JSON array; it was converted to JSON Lines "
+                    "(jsonl) with one record per line."
                 ),
             }
         )
@@ -88,7 +88,7 @@ async def _normalize_file(
         notes.append(
             {
                 "code": "bom_removed",
-                "message": f"'{file_row.filename}' basindaki UTF-8 BOM isareti kaldirildi.",
+                "message": f"The UTF-8 BOM at the start of '{file_row.filename}' was removed.",
             }
         )
     if not file_row.filename.lower().endswith(".jsonl"):
@@ -96,8 +96,8 @@ async def _normalize_file(
             {
                 "code": "non_jsonl_extension",
                 "message": (
-                    f"'{file_row.filename}' .jsonl uzantili degil; icerik JSON Lines (jsonl) "
-                    "olarak islendi ve egitim de ayni bicimde okur."
+                    f"'{file_row.filename}' does not have the .jsonl extension; the content was "
+                    "processed as JSON Lines (jsonl) and training reads it the same way."
                 ),
             }
         )
@@ -187,8 +187,8 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
                     "line": 0,
                     "code": "no_data_files",
                     "message": (
-                        "Versiyonda satir iceren bir veri dosyasi yok (yalnizca medya "
-                        "dosyalari ya da hic dosya). Manifest/JSONL dosyasini yukleyin."
+                        "The version has no data file with rows (only media files or no "
+                        "files at all). Upload the manifest/JSONL file."
                     ),
                 }
             ]
@@ -383,8 +383,8 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
                 {
                     "code": "split_leakage",
                     "message": (
-                        f"{leakage['pair_count']} adet train/eval yakin kopya bulundu. "
-                        "Degerlendirme sonuclari iyimser olabilir."
+                        f"{leakage['pair_count']} train/eval near-duplicates found. "
+                        "Evaluation results may be optimistic."
                     ),
                     "leaked_eval_ratio": leakage.get("leaked_eval_ratio", 0),
                 }
@@ -402,10 +402,10 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
                 {
                     "code": "empty_split",
                     "message": (
-                        f"Istenen bolum(ler) bos kaldi: {', '.join(bos)}. "
-                        "Bu veri setiyle egitim kosabilir ama DEGERLENDIRILEMEZ. "
-                        "group_by kullaniyorsaniz grup sayisi bolum sayisindan "
-                        "cok daha fazla olmalidir."
+                        f"Requested split(s) stayed empty: {', '.join(bos)}. "
+                        "Training can run with this dataset but it CANNOT BE EVALUATED. "
+                        "If you use group_by, the number of groups must be much larger "
+                        "than the number of splits."
                     ),
                     "empty_splits": bos,
                     "counts": split_summary.get("counts"),
@@ -484,9 +484,9 @@ async def mark_failed(version_id: uuid.UUID, exc: BaseException) -> bool:
                 "line": 0,
                 "code": "internal_error",
                 "message": (
-                    f"Dogrulama beklenmeyen bir hatayla durdu ({type(exc).__name__}: {detail}). "
-                    "Dosyalari kontrol edip 'Yeniden dogrula'yi deneyin; sorun surerse "
-                    "yoneticiye bildirin."
+                    f"Validation stopped with an unexpected error ({type(exc).__name__}: "
+                    f"{detail}). Check the files and try 'Revalidate'; if the problem "
+                    "persists, tell an administrator."
                 ),
             }
         ]

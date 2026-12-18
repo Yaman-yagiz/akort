@@ -103,10 +103,10 @@ def missing_errors(result: dict[str, Any], dataset_format: DatasetFormat) -> lis
             "line": int(entry.get("line", 0)),
             "code": "asset_not_found",
             "message": (
-                f"Manifest'te gecen dosya yuklenmemis: {entry[field]}. "
-                f"Toplam {result['missing_count']} eksik dosya var "
-                f"({result['asset_count']} dosya yuklendi). Eksik dosyalari "
-                "yukleyin veya bu satirlari manifest'ten cikarin."
+                f"A file named in the manifest was not uploaded: {entry[field]}. "
+                f"{result['missing_count']} files are missing in total "
+                f"({result['asset_count']} files uploaded). Upload the missing files "
+                "or remove these rows from the manifest."
             ),
         }
         for entry in result["missing"][:MAX_LISTED]
@@ -120,8 +120,8 @@ def unused_warning(result: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "code": "unused_assets",
         "message": (
-            f"{result['unused_count']} dosya yuklendi ama manifest'te hicbir satir "
-            "onlari istemiyor. Egitim bu dosyalari kullanmayacak."
+            f"{result['unused_count']} files were uploaded but no manifest row asks "
+            "for them. Training will not use these files."
         ),
         "detail": {"examples": result["unused"], "count": result["unused_count"]},
     }

@@ -12,8 +12,9 @@ rows tomorrow. This file pins three things:
 3. **Measurement accuracy** - direction of the "best" metric on the dashboard, project
    scope, the telemetry window containing the newest samples.
 
-IDs are taken READ-ONLY from the "Siber Guvenlik Demo" project; measurements that
-need writes (image dataset preview) are done in the test user's OWN
+IDs are taken READ-ONLY from the demo project ("Cybersecurity Demo", or "Siber
+Guvenlik Demo" on installs seeded before the English translation); measurements
+that need writes (image dataset preview) are done in the test user's OWN
 project. Known bugs are marked with `xfail(strict=True)`: once the fix is
 deployed the test gives XPASS and the marker is removed.
 
@@ -40,7 +41,10 @@ import pytest
 
 from tests_live.conftest import API_URL, Api
 
-DEMO_PROJECT = "Siber Guvenlik Demo"
+# The demo project's name on new installs (DEMO_PROJECT_NAME in app/seed/core.py) and,
+# as a fallback, its earlier Turkish name, which installs seeded before the English
+# translation keep.
+DEMO_PROJECT_NAMES = ("Cybersecurity Demo", "Siber Guvenlik Demo")
 SAMPLES = 5
 WARMUP = 1
 
@@ -176,10 +180,14 @@ def spec() -> dict[str, Any]:
 @pytest.fixture(scope="module")
 def demo(admin: Api) -> dict[str, str]:
     """Existing IDs of the demo project (READ-ONLY)."""
-    projects = items_of(admin.ok(admin.get("/v1/projects", params={"search": DEMO_PROJECT})))
-    project = next((p for p in projects if p["name"] == DEMO_PROJECT), None)
+    project = None
+    for name in DEMO_PROJECT_NAMES:
+        projects = items_of(admin.ok(admin.get("/v1/projects", params={"search": name})))
+        project = next((p for p in projects if p["name"] == name), None)
+        if project is not None:
+            break
     if project is None:
-        pytest.skip(f"'{DEMO_PROJECT}' projesi yok")
+        pytest.skip(f"no demo project ({' / '.join(DEMO_PROJECT_NAMES)})")
     pid = project["id"]
     ids = {"project_id": pid}
 
@@ -219,7 +227,7 @@ def fill(path: str, ids: dict[str, str]) -> str:
     for key, value in ids.items():
         path = path.replace("{" + key + "}", value)
     if "{" in path:
-        pytest.skip(f"demo projesinde kimlik yok: {path}")
+        pytest.skip(f"no id in the demo project: {path}")
     return path
 
 
@@ -326,7 +334,7 @@ def test_polled_endpoint_latency_budget(admin: Api, host_agent_active: bool, pat
     stale-while-revalidate; the warm-up call absorbs the cold measurement.
     """
     if not host_agent_active:
-        pytest.skip("host ajani yok; olcum konteynerden geliyor ve hizli")
+        pytest.skip("no host agent; the measurement comes from the container and is fast")
     ok, detail, response = within_budget(admin, path, None, POLLED_BUDGET_MS)
     admin.ok(response, 200)
     assert ok, f"{path} (ms): {detail}"
@@ -395,21 +403,21 @@ def test_paged_endpoints_honour_limit_offset_and_total(
         body = first.json()
         items = items_of(body)
         if len(items) > 2:
-            problems.append(f"{path}: limit=2 iken {len(items)} oge")
+            problems.append(f"{path}: {len(items)} items with limit=2")
         if isinstance(body, dict):
             if body.get("limit") != 2 or body.get("offset") != 0:
-                problems.append(f"{path}: limit/offset yanitta yansitilmadi: {body.get('limit')}")
+                problems.append(f"{path}: limit/offset not echoed back: {body.get('limit')}")
             total = body.get("total")
             if not isinstance(total, int) or total < len(items):
-                problems.append(f"{path}: total={total} < oge {len(items)}")
+                problems.append(f"{path}: total={total} < items {len(items)}")
             elif total > 0 and _page_beyond_total_is_empty(admin, path, base, total) is False:
-                problems.append(f"{path}: offset=total iken bos olmayan sayfa")
+                problems.append(f"{path}: non-empty page with offset=total")
         for bad in (0, (maximum or 10_000) + 1):
             status = admin.get(path, params={**base, "limit": bad}).status_code
             if status != 422:
-                problems.append(f"{path}: limit={bad} -> {status} (422 beklenirdi)")
+                problems.append(f"{path}: limit={bad} -> {status} (422 expected)")
         checked += 1
-    assert checked >= 8, f"yalnizca {checked} sayfali uc bulundu"
+    assert checked >= 8, f"only {checked} paginated endpoints found"
     assert not problems, "\n".join(problems)
 
 
@@ -423,7 +431,7 @@ def test_job_pages_are_disjoint_and_complete(admin: Api, demo: dict[str, str]) -
         page = admin.ok(admin.get("/v1/training/jobs", params={**params, "offset": offset}))
         seen.extend(item["id"] for item in page["items"])
     assert len(seen) == total
-    assert len(set(seen)) == total, "sayfalar arasinda tekrar eden is var"
+    assert len(set(seen)) == total, "a job repeats across pages"
 
 
 def _unbounded_array_endpoints(spec: dict[str, Any]) -> set[str]:
@@ -451,7 +459,7 @@ def _unbounded_array_endpoints(spec: dict[str, Any]) -> set[str]:
 def test_no_new_unbounded_list_endpoints(spec: dict[str, Any]) -> None:
     """A new array endpoint that grows with data must not be added without `limit`."""
     unexpected = _unbounded_array_endpoints(spec) - BOUNDED_CATALOGS - KNOWN_UNBOUNDED
-    assert not unexpected, f"limit parametresi olmayan yeni liste uclari: {sorted(unexpected)}"
+    assert not unexpected, f"new list endpoints without a limit parameter: {sorted(unexpected)}"
 
 
 def test_fast_growing_lists_are_bounded(spec: dict[str, Any]) -> None:
@@ -464,7 +472,7 @@ def test_run_metrics_supports_downsampling(spec: dict[str, Any]) -> None:
     """BUG-perf-3 (fixed): the number of points was unbounded; now max_points + after_step."""
     operation = spec["paths"]["/api/v1/runs/{run_id}/metrics"]["get"]
     query = {p["name"] for p in operation.get("parameters", []) if p["in"] == "query"}
-    assert query & {"max_points", "limit", "after_step"}, f"parametreler: {sorted(query)}"
+    assert query & {"max_points", "limit", "after_step"}, f"parameters: {sorted(query)}"
 
 
 # --- 3) Measurement accuracy --------------------------------------------------
@@ -476,7 +484,7 @@ def test_telemetry_window_includes_newest_samples(admin: Api) -> None:
         admin.get("/v1/infrastructure/telemetry", params={"minutes": 1440, "limit": 5000})
     )
     if len(full) <= 5:
-        pytest.skip("son 24 saatte telemetri ornegi yok denecek kadar az")
+        pytest.skip("hardly any telemetry samples in the last 24 hours")
     capped = admin.ok(
         admin.get("/v1/infrastructure/telemetry", params={"minutes": 1440, "limit": 5})
     )
@@ -486,7 +494,7 @@ def test_telemetry_window_includes_newest_samples(admin: Api) -> None:
 
 def test_telemetry_rejects_invalid_run_id_with_422(viewer: Api) -> None:
     """BUG-perf-5 (fixed): an invalid run_id returned 500."""
-    response = viewer.get("/v1/infrastructure/telemetry", params={"run_id": "gecersiz"})
+    response = viewer.get("/v1/infrastructure/telemetry", params={"run_id": "invalid"})
     assert response.status_code == 422, response.text[:200]
 
 
@@ -547,9 +555,9 @@ def test_dashboard_best_metrics_respect_direction(admin: Api, demo: dict[str, st
         if candidates:
             checked.append((key, best["value"], sorted(candidates)))
     if not checked:
-        pytest.skip("demo projesinde dusuk-iyi metrik yok")
+        pytest.skip("no lower-is-better metric in the demo project")
     wrong = [(key, shown, expected) for key, shown, expected in checked if shown not in expected]
-    assert not wrong, f"(anahtar, gosterilen, olmasi gereken): {wrong}"
+    assert not wrong, f"(key, shown, expected): {wrong}"
 
 
 # --- 4) Robustness: event loop, rate limit, preview ---------------------------
@@ -578,7 +586,7 @@ def login_flood() -> dict[str, Any]:
     def attempt() -> None:
         with httpx.Client(timeout=60) as client:
             response = client.post(
-                f"{API_URL}/v1/auth/login", json={"email": email, "password": "yanlis-parola"}
+                f"{API_URL}/v1/auth/login", json={"email": email, "password": "wrong-password"}
             )
             statuses.append(response.status_code)
 
@@ -597,7 +605,7 @@ def login_flood() -> dict[str, Any]:
 
 def test_concurrent_logins_do_not_stall_event_loop(login_flood: dict[str, Any]) -> None:
     assert login_flood["health_max_ms"] < EVENT_LOOP_STALL_MS, (
-        f"/health en kotu {login_flood['health_max_ms']:.0f} ms"
+        f"/health worst {login_flood['health_max_ms']:.0f} ms"
     )
 
 
@@ -653,7 +661,7 @@ def test_dataset_preview_cost_does_not_scale_with_assets(
         researcher, f"/v1/dataset-versions/{version_id}/preview", {"limit": 5}, DETAIL_BUDGET_MS
     )
     researcher.ok(response, 200)
-    assert ok, f"{count} gorselle onizleme (ms): {detail}"
+    assert ok, f"preview with {count} images (ms): {detail}"
 
 
 def test_unknown_paths_do_not_create_metric_series() -> None:

@@ -225,34 +225,35 @@ EXIT_CANCELLED = 3
 # (model loading, data and cache live in host RAM).
 HOST_OOM_CODE = "host_oom"
 HOST_OOM_LIMIT_MESSAGE = (
-    "Konteyner host RAM sinirini ({limit_mb} MB) asti ve durduruldu (OOMKilled)."
+    "The container exceeded its host RAM limit ({limit_mb} MB) and was stopped (OOMKilled)."
 )
-HOST_OOM_MESSAGE = "Host'un RAM'i yetmedi; cekirdek konteyneri durdurdu (OOMKilled)."
+HOST_OOM_MESSAGE = "The host ran out of RAM; the kernel stopped the container (OOMKilled)."
 
 EXIT_CODE_TO_ERROR = {
-    EXIT_GENERIC_ERROR: ("runtime", "Egitim calisma zamani hatasiyla sonlandi."),
-    EXIT_OOM: ("oom", "GPU bellegi yetersiz (OOM)."),
-    EXIT_CANCELLED: ("cancelled", "Egitim kullanici tarafindan iptal edildi."),
+    EXIT_GENERIC_ERROR: ("runtime", "Training exited with a runtime error."),
+    EXIT_OOM: ("oom", "GPU memory ran out (OOM)."),
+    EXIT_CANCELLED: ("cancelled", "Training was cancelled by the user."),
 }
 
 # The unclean end of a job with a cancel request. Both providers (process and
 # container) produce the same text; the UI recognises it with
 # `services/failure_text`.
 CANCEL_SIGNAL_MESSAGE = (
-    "Egitim iptal edildi ancak surec temiz cikis yapmadi ({reason}); iptal "
-    "anindaki checkpoint yazilmamis olabilir. Son yuklenen checkpoint gecerlidir."
+    "Training was cancelled, but the process did not exit cleanly ({reason}); the "
+    "checkpoint at cancellation may not have been written. The last uploaded checkpoint "
+    "is valid."
 )
 CANCEL_CRASH_MESSAGE = (
-    "Iptal sirasinda egitim sureci hatayla coktu (cikis kodu {code}); iptal "
-    "checkpoint'i yazilmamis olabilir."
+    "The training process crashed during cancellation (exit code {code}); the "
+    "cancellation checkpoint may not have been written."
 )
 
 
 def cancel_signal_reason(*, forced: bool, grace_seconds: int | None, signal_number: int) -> str:
     """The parenthesised part of `CANCEL_SIGNAL_MESSAGE`: forced, or by a signal."""
     if forced:
-        return f"{grace_seconds} sn icinde cikmadi, zorla sonlandirildi"
-    return f"sinyal {signal_number} ile sonlandi"
+        return f"no exit within {grace_seconds} s, force-killed"
+    return f"terminated by signal {signal_number}"
 
 
 def is_host_oom(outcome: RunOutcome) -> bool:

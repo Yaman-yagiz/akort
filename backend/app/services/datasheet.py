@@ -27,66 +27,71 @@ from app.models.dataset import Dataset, DatasetVersion
 from app.services import dataset_facts
 from app.services.questionnaire import Question, Section
 
-MOTIVATION = Section("motivation", "Motivasyon")
-COMPOSITION = Section("composition", "Bilesim")
-COLLECTION = Section("collection", "Toplama sureci")
-PREPROCESSING = Section("preprocessing", "On isleme ve etiketleme")
-USES = Section("uses", "Kullanim")
-MAINTENANCE = Section("maintenance", "Bakim")
+MOTIVATION = Section("motivation", "Motivation")
+COMPOSITION = Section("composition", "Composition")
+COLLECTION = Section("collection", "Collection process")
+PREPROCESSING = Section("preprocessing", "Preprocessing and labeling")
+USES = Section("uses", "Uses")
+MAINTENANCE = Section("maintenance", "Maintenance")
 
 QUESTIONS: tuple[Question, ...] = (
-    Question("purpose", MOTIVATION, "Veri seti hangi amacla olusturuldu?", annex_xi="2c"),
-    Question("creators", MOTIVATION, "Kim olusturdu, kimin adina?", annex_xi="2c"),
+    Question("purpose", MOTIVATION, "For what purpose was the dataset created?", annex_xi="2c"),
+    Question("creators", MOTIVATION, "Who created it, and on whose behalf?", annex_xi="2c"),
     Question(
         "instances",
         COMPOSITION,
-        "Her ornek neyi temsil ediyor (belge, olay, konusma...)?",
+        "What does each instance represent (document, event, conversation...)?",
         annex_xi="2c",
     ),
     Question(
         "sampling",
         COMPOSITION,
-        "Tum populasyon mu, bir orneklem mi? Orneklem ise nasil secildi?",
+        "Is it the whole population or a sample? If a sample, how was it selected?",
         annex_xi="2c",
     ),
     Question(
         "sensitive_content",
         COMPOSITION,
-        "Kisisel veri ya da hassas icerik (saglik, kimlik, konum...) iceriyor mu?",
+        "Does it contain personal data or sensitive content (health, identity, location...)?",
         annex_xi="2c",
     ),
     Question(
         "known_gaps",
         COMPOSITION,
-        "Bilinen eksikler neler? Hangi gruplar, durumlar ya da diller temsil edilmiyor?",
+        "What are the known gaps? Which groups, situations or languages are not represented?",
         annex_xi="2c",
     ),
     Question(
         "collection_process",
         COLLECTION,
-        "Veri nasil toplandi (kaynak, arac, kisi)?",
+        "How was the data collected (source, tool, people)?",
         annex_xi="2c",
     ),
     Question(
         "consent",
         COLLECTION,
-        "Veri sahiplerinden riza ya da baska bir hukuki dayanak var mi?",
+        "Is there consent from the data subjects or another legal basis?",
         annex_xi="2c",
     ),
-    Question("collection_period", COLLECTION, "Hangi zaman araliginda toplandi?", required=False),
+    Question(
+        "collection_period", COLLECTION, "Over what time period was it collected?", required=False
+    ),
     Question(
         "cleaning",
         PREPROCESSING,
-        "Hangi temizleme ve filtreleme adimlari uygulandi?",
+        "Which cleaning and filtering steps were applied?",
         annex_xi="2c",
     ),
     Question(
-        "labeling", PREPROCESSING, "Etiketler nasil ve kim tarafindan uretildi?", annex_xi="2c"
+        "labeling", PREPROCESSING, "How were the labels produced, and by whom?", annex_xi="2c"
     ),
-    Question("intended_uses", USES, "Hangi kullanimlar icin uygun?", required=False),
-    Question("unsuitable_uses", USES, "Hangi kullanimlar icin UYGUN DEGIL?", required=False),
+    Question("intended_uses", USES, "Which uses is it suitable for?", required=False),
+    Question("unsuitable_uses", USES, "Which uses is it NOT suitable for?", required=False),
     Question(
-        "maintainer", MAINTENANCE, "Bakimi kim yapiyor, hatalar nereye bildirilir?", required=False
+        "maintainer",
+        MAINTENANCE,
+        "Who maintains it, and where should errors be reported?",
+        required=False,
     ),
 )
 
@@ -142,7 +147,7 @@ async def labeling_provenance(session: Any, version: DatasetVersion | None) -> d
         )
     ).scalar_one_or_none()
     if project is None:
-        return {"measured": False, "reason": "Bu versiyon platformda etiketlenmedi."}
+        return {"measured": False, "reason": "This version was not labeled on the platform."}
     progress = await labeling.progress(session, project.id)
     return {
         "measured": True,

@@ -31,8 +31,8 @@ OFFLINE_ENV: dict[str, str] = {
 }
 
 PROCESS_NOT_ENFORCED_MESSAGE = (
-    "Bu saglayicida ag kisitlamasi ag duzeyinde uygulanamaz; yalnizca Hugging Face "
-    "cevrimdisi kipine alindi."
+    "This provider cannot restrict the network at the network level; only Hugging Face "
+    "offline mode is enabled."
 )
 
 
@@ -57,16 +57,17 @@ def require_isolated_network(client: Any, name: str) -> None:
         network = client.networks.get(name)
     except docker.errors.NotFound as exc:
         raise IsolatedNetworkError(
-            f"Ag cikisi kapali is icin yalitilmis ag yok: {name} "
-            "(TRAINING_ISOLATED_NETWORK). Compose olusturur (infra/docker-compose.yml, "
-            "`isolated`, internal: true): yigini guncel compose dosyasiyla yeniden "
-            "baslatin (make up / make up-gpu)."
+            f"No isolated network for an egress-disabled job: {name} "
+            "(TRAINING_ISOLATED_NETWORK). Compose creates it (infra/docker-compose.yml, "
+            "`isolated`, internal: true): restart the stack with the current compose "
+            "file (make up / make up-gpu)."
         ) from exc
     attrs = getattr(network, "attrs", None) or {}
     if attrs.get("Internal") is not True:
         raise IsolatedNetworkError(
-            f"{name} agi internal DEGIL; ag cikisi engellenemez ve is baslatilmadi. "
-            "Agi `internal: true` ile yeniden olusturun (docker network rm + make up)."
+            f"The {name} network is NOT internal; egress cannot be blocked and the job was "
+            "not started. Recreate the network with `internal: true` (docker network rm + "
+            "make up)."
         )
 
 
@@ -89,9 +90,9 @@ def require_egress_network(client: Any, name: str) -> None:
         client.networks.get(name)
     except docker.errors.NotFound as exc:
         raise IsolatedNetworkError(
-            f"Ag cikisi acik is icin ag yok: {name} (TRAINING_NETWORK). Compose olusturur "
-            "(infra/docker-compose.yml, `egress`): yigini guncel compose dosyasiyla yeniden "
-            "baslatin (make up)."
+            f"No network for an egress-enabled job: {name} (TRAINING_NETWORK). Compose "
+            "creates it (infra/docker-compose.yml, `egress`): restart the stack with the "
+            "current compose file (make up)."
         ) from exc
     for service in FORBIDDEN_ON_EGRESS:
         attached = client.containers.list(
@@ -99,9 +100,9 @@ def require_egress_network(client: Any, name: str) -> None:
         )
         if attached:
             raise IsolatedNetworkError(
-                f"{name} aginda {service} var; is konteyneri veritabanina ya da kuyruga "
-                "ulasabilirdi ve baslatilmadi. TRAINING_NETWORK'u compose'daki `egress` agina "
-                "(akort_egress) ayarlayin."
+                f"{service} is attached to the {name} network; the job container could reach "
+                "the database or the queue, so it was not started. Set TRAINING_NETWORK to "
+                "the `egress` network from compose (akort_egress)."
             )
 
 
@@ -161,8 +162,8 @@ def preflight_findings(
                 code="egress_not_enforced",
                 severity="warning",
                 message=(
-                    f"{PROCESS_NOT_ENFORCED_MESSAGE} Model host'taki HF onbelleginde "
-                    "(HOST_WORKSPACE_ROOT/hf-cache) yoksa indirme adiminda duser."
+                    f"{PROCESS_NOT_ENFORCED_MESSAGE} If the model is not in the host's HF "
+                    "cache (HOST_WORKSPACE_ROOT/hf-cache), the job fails at the download step."
                 ),
                 detail={"provider": provider, "offline_env": sorted(OFFLINE_ENV)},
             )
@@ -177,8 +178,9 @@ def preflight_findings(
                 code="egress_model_cache_missing",
                 severity="error",
                 message=(
-                    "Ag cikisi kapali (ALLOW_TRAINING_EGRESS=false) ve paylasilan HF "
-                    "onbellegi tanimli degil (TRAINING_HF_CACHE_VOLUME); model indirilemez."
+                    "Network egress is off (ALLOW_TRAINING_EGRESS=false) and no shared HF "
+                    "cache is configured (TRAINING_HF_CACHE_VOLUME); the model cannot be "
+                    "downloaded."
                 ),
                 field="base_model_id",
                 detail={"model": model_ref},
@@ -191,9 +193,9 @@ def preflight_findings(
                 code="egress_model_not_cached",
                 severity="error",
                 message=(
-                    f"Ag cikisi kapali ve '{model_ref}' modeli paylasilan HF onbelleginde "
-                    "yok; is model indirme adiminda duser. Modeli onbellege alin ya da "
-                    "ALLOW_TRAINING_EGRESS=true yapin."
+                    f"Network egress is off and model '{model_ref}' is not in the shared HF "
+                    "cache; the job will fail at the model download step. Put the model in "
+                    "the cache or set ALLOW_TRAINING_EGRESS=true."
                 ),
                 field="base_model_id",
                 detail={"model": model_ref, "hf_home": hf_home},
@@ -205,9 +207,9 @@ def preflight_findings(
                 code="egress_model_cache_unknown",
                 severity="warning",
                 message=(
-                    f"Ag cikisi kapali; '{model_ref}' modelinin paylasilan HF onbelleginde "
-                    f"olup olmadigi bu sunucudan dogrulanamadi (HF_HOME={hf_home} okunamiyor). "
-                    "Model onbellekte degilse is indirme adiminda duser."
+                    f"Network egress is off; this server could not check whether model "
+                    f"'{model_ref}' is in the shared HF cache (HF_HOME={hf_home} is not "
+                    "readable). If the model is not cached, the job fails at the download step."
                 ),
                 field="base_model_id",
                 detail={"model": model_ref, "hf_home": hf_home},

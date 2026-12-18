@@ -33,9 +33,7 @@ from app.services.audit import known_actions
 router = APIRouter(prefix="/audit-logs", tags=["audit"])
 
 
-@router.get(
-    "", response_model=Page[dict], summary="Audit kayitlari", dependencies=[Allow("audit:read")]
-)
+@router.get("", response_model=Page[dict], summary="Audit logs", dependencies=[Allow("audit:read")])
 async def list_audit_logs(
     session: DbSession,
     _admin: CurrentUser,
@@ -155,7 +153,7 @@ EXPORT_COLUMNS = (
 
 @router.get(
     "/export",
-    summary="Denetim kaydini disa aktar (JSONL / CSV)",
+    summary="Export the audit log (JSONL / CSV)",
     dependencies=[Allow("audit:export")],
 )
 async def export_audit_logs(
@@ -262,7 +260,7 @@ async def export_audit_logs(
 
 
 @router.get(
-    "/facets", summary="Filtrelenebilir degerler ve sayilari", dependencies=[Allow("audit:read")]
+    "/facets", summary="Filterable values and their counts", dependencies=[Allow("audit:read")]
 )
 async def list_facets(session: DbSession, _admin: CurrentUser) -> dict[str, Any]:
     """Values that fill the UI's filter boxes.

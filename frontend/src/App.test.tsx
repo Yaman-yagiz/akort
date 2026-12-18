@@ -95,8 +95,8 @@ afterEach(async () => {
   })
 })
 
-describe('bilinmeyen adres, oturum acik', () => {
-  it('/app altinda kabuk ICINDE 404 gosterir; landing sayfasina atmaz', async () => {
+describe('unknown address, signed in', () => {
+  it('under /app shows the 404 INSIDE the shell; does not send to the landing page', async () => {
     signIn(true)
     renderApp(['/app/olmayan-bir-yol'])
 
@@ -115,7 +115,7 @@ describe('bilinmeyen adres, oturum acik', () => {
     await waitFor(() => expect(document.title).toBe(`${en.notFound.title} · ${en.app.name}`))
   })
 
-  it('ic ice bilinmeyen alt yol da kabuk icinde 404 olur', async () => {
+  it('a nested unknown sub-path also gets the 404 inside the shell', async () => {
     signIn(true)
     renderApp(['/app/runs/abc/fazladan'])
     expect(
@@ -123,7 +123,7 @@ describe('bilinmeyen adres, oturum acik', () => {
     ).toBeInTheDocument()
   })
 
-  it('uygulama icinden gelindiyse "Geri" onceki sayfaya doner', async () => {
+  it('when navigated from inside the app, "Back" returns to the previous page', async () => {
     signIn(true)
     const user = userEvent.setup()
     renderApp(['/app/runs', '/app/yanlis'])
@@ -137,14 +137,14 @@ describe('bilinmeyen adres, oturum acik', () => {
     await waitFor(() => expect(document.title).toBe(`${en.nav.runs} · ${en.app.name}`))
   })
 
-  it('dogrudan girilen adreste "Geri" yok (siteden cikarirdi)', async () => {
+  it('no "Back" on an address entered directly (it would leave the site)', async () => {
     signIn(true)
     renderApp(['/app/yanlis'])
     await screen.findByRole('heading', { level: 1, name: en.notFound.title })
     expect(screen.queryByRole('button', { name: en.notFound.back })).not.toBeInTheDocument()
   })
 
-  it('komut paleti ipucu paleti acar', async () => {
+  it('the command palette hint opens the palette', async () => {
     signIn(true)
     const user = userEvent.setup()
     renderApp(['/app/yanlis'])
@@ -155,7 +155,7 @@ describe('bilinmeyen adres, oturum acik', () => {
     expect(await screen.findByRole('dialog', { name: en.palette.title })).toBeInTheDocument()
   })
 
-  it('kok duzeyde bilinmeyen adres panele donus sunar', async () => {
+  it('an unknown root-level address offers a way back to the dashboard', async () => {
     signIn(true)
     renderApp(['/olmayan'])
     expect(
@@ -168,8 +168,8 @@ describe('bilinmeyen adres, oturum acik', () => {
   })
 })
 
-describe('bilinmeyen adres, oturum kapali', () => {
-  it('kok duzeyde tek basina 404: ana sayfa ve giris baglantilari', async () => {
+describe('unknown address, signed out', () => {
+  it('a standalone 404 at root level: links to the home page and sign-in', async () => {
     signIn(false)
     renderApp(['/olmayan-sayfa'])
 
@@ -186,7 +186,7 @@ describe('bilinmeyen adres, oturum kapali', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('/app altindaki adres once girise yonlendirir (davranis degismedi)', async () => {
+  it('an address under /app redirects to sign-in first (behavior unchanged)', async () => {
     signIn(false)
     renderApp(['/app/olmayan'])
     expect(
@@ -196,8 +196,8 @@ describe('bilinmeyen adres, oturum kapali', () => {
   })
 })
 
-describe('sekme basligi', () => {
-  it('"Sayfa adi · Urun adi" bicimindedir ve dil degisince guncellenir', async () => {
+describe('tab title', () => {
+  it('has the form "Page name · Product name" and updates when the language changes', async () => {
     signIn(true)
     renderApp(['/app/runs'])
     await waitFor(() => expect(document.title).toBe(`${en.nav.runs} · ${en.app.name}`))
@@ -208,13 +208,13 @@ describe('sekme basligi', () => {
     await waitFor(() => expect(document.title).toBe(`${tr.nav.runs} · ${tr.app.name}`))
   })
 
-  it('karsilama sayfasi urun adini ve sloganini tasir', async () => {
+  it('the landing page carries the product name and tagline', async () => {
     signIn(false)
     renderApp(['/'])
     await waitFor(() => expect(document.title).toBe(`${en.app.tagline} · ${en.app.name}`))
   })
 
-  it('App.tsx icindeki HER rotanin bir basligi var ve anahtar iki dilde de tanimli', () => {
+  it('EVERY route in App.tsx has a title and the key is defined in both languages', () => {
     const source = readFileSync(resolve(__dirname, 'App.tsx'), 'utf-8')
     const routes = [...source.matchAll(/<Route\b([\s\S]*?)\/?>/g)].map((match) => match[1])
     // The shell route (/app) is a layout; its child routes set the title.

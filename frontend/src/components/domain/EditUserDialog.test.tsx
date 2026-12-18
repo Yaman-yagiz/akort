@@ -26,10 +26,10 @@ function mount(user: User, onSaved = vi.fn()) {
   return { onClose, onSaved }
 }
 
-describe('Kullanici duzenleme', () => {
+describe('Edit user', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('degisiklik yokken kaydet kapali; yalnizca degisen alanlar gonderilir', async () => {
+  it('save is disabled with no changes; only changed fields are sent', async () => {
     const { calls } = stubApi({ [`PATCH /v1/users/${USER.id}`]: { ...USER, is_active: false } })
     const { onClose, onSaved } = mount(USER)
     const save = screen.getByRole('button', { name: t('app.save') })
@@ -43,7 +43,7 @@ describe('Kullanici duzenleme', () => {
     expect(call?.body).toEqual({ is_active: false })
   })
 
-  it('rol ve parola sifirlama; kisa parola kaydi engeller', async () => {
+  it('role and password reset; a short password blocks saving', async () => {
     const { calls } = stubApi({ [`PATCH /v1/users/${USER.id}`]: USER })
     mount(USER)
     // Several global roles can be selected (RBAC): drop researcher, grant viewer.
@@ -61,7 +61,7 @@ describe('Kullanici duzenleme', () => {
     })
   })
 
-  it('ad degisikligi kirpilarak gonderilir; bos ad kaydi engeller', async () => {
+  it('a name change is sent trimmed; an empty name blocks saving', async () => {
     const { calls } = stubApi({ [`PATCH /v1/users/${USER.id}`]: USER })
     const { onSaved } = mount(USER)
     const name = screen.getByLabelText(`${t('settings.displayName')}*`)
@@ -73,14 +73,14 @@ describe('Kullanici duzenleme', () => {
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ display_name: 'Ayşe Kaya' })
   })
 
-  it('SSO hesabinda parola alani yok', () => {
+  it('no password field on an SSO account', () => {
     stubApi({})
     mount({ ...USER, auth_provider: 'oidc' } as User)
     expect(screen.queryByLabelText(t('settings.resetPassword'))).toBeNull()
     expect(screen.getByText(t('settings.ssoPasswordNote'))).toBeInTheDocument()
   })
 
-  it('son yonetici reddi kullaniciya gosterilir', async () => {
+  it('the last-admin rejection is shown to the user', async () => {
     stubApi({
       [`PATCH /v1/users/${USER.id}`]: () =>
         apiError(409, 'last_admin', 'Son yonetici pasife alinamaz.'),
@@ -93,7 +93,7 @@ describe('Kullanici duzenleme', () => {
     expect(onSaved).not.toHaveBeenCalled()
   })
 
-  it('ozel kuresel roller de secilir; rol kalmazsa kaydet kapali', async () => {
+  it('custom global roles can be selected too; with no role left save is disabled', async () => {
     const { calls } = stubApi({
       '/v1/roles': [
         {

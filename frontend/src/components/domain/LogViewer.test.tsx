@@ -23,7 +23,7 @@ describe('LogViewer', () => {
     vi.restoreAllMocks()
   })
 
-  it('aramada eslesen metin vurgulanir; eslesmeyen satir listeden cikar', async () => {
+  it('matching text is highlighted in a search; non-matching lines drop out of the list', async () => {
     renderWithProviders(
       <LogViewer lines={LINES} autoScroll={false} onAutoScrollChange={() => {}} />,
     )
@@ -39,7 +39,7 @@ describe('LogViewer', () => {
     expect(marks[0]!.parentElement).toHaveTextContent('CUDA OOM: out of memory')
   })
 
-  it('ilerleme cubugu satirinda yalnizca son guncelleme gosterilir ve aranir', async () => {
+  it('on a progress bar line only the last update is shown and searched', async () => {
     const progress: LogLine = {
       ts: '2026-09-27T10:00:03Z',
       level: 'INFO',
@@ -56,7 +56,7 @@ describe('LogViewer', () => {
     expect(screen.queryByText(/225\/225/)).toBeNull()
   })
 
-  it('seviye suzgeci yalnizca o seviyeyi gosterir; sayac guncellenir', async () => {
+  it('the level filter shows only that level; the counter updates', async () => {
     renderWithProviders(
       <LogViewer lines={LINES} autoScroll={false} onAutoScrollChange={() => {}} />,
     )
@@ -71,7 +71,7 @@ describe('LogViewer', () => {
     expect(counter()).toHaveTextContent('1')
   })
 
-  it('otomatik kaydirma dugmesi acar/kapatir; kullanici kaydirinca kendiliginden kapanir', async () => {
+  it('the auto-scroll button turns it on/off; it turns off by itself when the user scrolls', async () => {
     const onAutoScrollChange = vi.fn()
     const { container, rerender } = renderWithProviders(
       <LogViewer lines={LINES} autoScroll onAutoScrollChange={onAutoScrollChange} />,

@@ -531,7 +531,7 @@ Olası neden veri uyumsuzluğudur. Sınama Türkçe soruda Türkçe biçim ve uz
 | **Talimat ölçüm aralığı (adım)** (`instruction_guard_every_n_steps`) | 0 | 0–10 000 | Sınamanın kaç adımda bir koşacağı. 0: **Değerlendirme aralığı** kullanılır |
 | **İzin verilen talimat düşüşü** (`instruction_guard_max_drop`) | 2 | 0–11 | `stop` kipinde tabana göre kaybedilebilecek en çok sınama sayısı |
 
-**Ne yazar:** Her ölçüm `eval/instruction_pass_rate` metriğine (geçen sınama / 12) ve bir log satırına gider. Log satırı ölçümü, tabanı ve uymayan sınamaları sayar, ör. *"Talimat izleme, adım 1500: 1/12 (taban 5/12). Uymayan: lang-en-system, …"*. İlk nokta tabandır. Koşu sayfasında metrik grafikte görünür. Talimat izleme tabanın altına inerse sayfada bir uyarı çıkar.
+**Ne yazar:** Her ölçüm `eval/instruction_pass_rate` metriğine (geçen sınama / 12) ve bir log satırına gider. Log satırı ölçümü, tabanı ve uymayan sınamaları sayar, ör. *"Instruction following, step 1500: 1/12 (base 5/12). Failed: lang-en-system, …"*. İlk nokta tabandır. Koşu sayfasında metrik grafikte görünür. Talimat izleme tabanın altına inerse sayfada bir uyarı çıkar.
 
 **Ölçüm aralığı değerlendirmeden ayrıdır:** Ölçüm adımında doğrulama kaybı ölçülmez, yalnızca 12 sınama koşar. Böylece doğrulama kaybını 500 adımda bir ölçerken talimat izlemeyi 50 adımda bir izleyebilirsiniz.
 

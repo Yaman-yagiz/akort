@@ -72,7 +72,7 @@ def can_transition(current: str | JobStatus, target: str | JobStatus) -> bool:
 def assert_transition(current: str | JobStatus, target: str | JobStatus) -> JobStatus:
     if not can_transition(current, target):
         raise InvalidStateTransition(
-            f"Gecersiz durum gecisi: {current} -> {target}",
+            f"Invalid status transition: {current} -> {target}",
             detail={
                 "from": str(current),
                 "to": str(target),

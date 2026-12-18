@@ -82,7 +82,7 @@ def test_the_previous_encryption_key_is_accepted_during_rotation(keys) -> None: 
     keys(secret_key=OLD, encryption_key="d" * 40, encryption_key_previous=NEW)
     assert crypto.decrypt_secret(stored) == "webhook-sirri"
     keys(secret_key=OLD, encryption_key="d" * 40)
-    assert crypto.decrypt_secret(stored) is None, "onceki anahtar kaldirilinca okunamaz"
+    assert crypto.decrypt_secret(stored) is None, "unreadable once the previous key is removed"
 
 
 def test_a_wrong_key_never_corrupts_a_record(keys) -> None:  # type: ignore[no-untyped-def]
@@ -100,7 +100,7 @@ def test_session_and_job_tokens_use_separate_derived_keys(keys) -> None:  # type
     session_key = security.signing_keys("access")[0]
     job_key = security.signing_keys("job")[0]
     assert session_key != job_key
-    assert OLD not in (session_key, job_key), "ham anahtar artik imzalamaz"
+    assert OLD not in (session_key, job_key), "the raw key no longer signs"
     token = security.create_job_token("j1", "r1")
     with pytest.raises(jwt.InvalidSignatureError):
         jwt.decode(token, session_key, algorithms=[settings.jwt_algorithm])

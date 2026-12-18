@@ -83,8 +83,8 @@ def test_uploaded_checkpoints_leave_only_the_latest_and_the_best(
     for step in (100, 200, 300, 400):
         _save(callback, tmp_path, step, best=200)
     assert _local_steps(tmp_path) == [200, 400]
-    assert reporter.checkpoints == [100, 200, 300, 400], "her checkpoint yine bildirilir"
-    assert any("adim 300" in line for line in reporter.logs)
+    assert reporter.checkpoints == [100, 200, 300, 400], "every checkpoint is still reported"
+    assert any("steps 300" in line for line in reporter.logs)
 
 
 def test_a_checkpoint_with_a_failed_upload_stays_on_disk(
@@ -96,7 +96,9 @@ def test_a_checkpoint_with_a_failed_upload_stays_on_disk(
     failing_files.clear()
     _save(callback, tmp_path, 200)
     _save(callback, tmp_path, 300)
-    assert _local_steps(tmp_path) == [100, 300], "tek kopyasi yereldeki silinmez"
+    assert _local_steps(tmp_path) == [100, 300], (
+        "a checkpoint whose only copy is local is not deleted"
+    )
 
 
 def test_a_keeper_protects_its_checkpoint(tmp_path: Path, failing_files: set[str]) -> None:

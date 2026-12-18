@@ -24,7 +24,7 @@ def get_provider(kind: str | None = None) -> ComputeProvider:
 
             _instances[selected] = MockProvider()
         else:
-            raise ValueError(f"Bilinmeyen compute provider: {selected}")
+            raise ValueError(f"Unknown compute provider: {selected}")
     return _instances[selected]
 
 

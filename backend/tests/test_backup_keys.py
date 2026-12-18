@@ -18,7 +18,7 @@ import pytest
 LIB = Path(__file__).resolve().parents[2] / "scripts" / "lib_keys.sh"
 
 pytestmark = pytest.mark.skipif(
-    shutil.which("bash") is None or shutil.which("shasum") is None, reason="bash/shasum yok"
+    shutil.which("bash") is None or shutil.which("shasum") is None, reason="no bash/shasum"
 )
 
 OLD, NEW, OTHER = "a" * 40, "b" * 40, "c" * 40
@@ -72,10 +72,10 @@ def test_a_backup_from_before_key_separation_is_checked_against_secret_key() -> 
 
 
 def test_a_backup_from_before_the_rename_still_matches() -> None:
-    """DaVinci donemi yedeklerinin izi `davinci-backup-key-check:` etiketiyle alindi.
+    """Backups from the DaVinci era were fingerprinted with the `davinci-backup-key-check:` label.
 
-    Etiket Akort'a gecerken degisti; dogru anahtar .env'de olsa bile geri
-    yukleme "anahtar uyusmuyor" diyordu (Arch, 2026-11-21 yedegi).
+    The label changed with the move to Akort; even with the right key in .env the
+    restore said "anahtar uyusmuyor" (key mismatch) (Arch, 2026-11-21 backup).
     """
     import hashlib
 
@@ -85,7 +85,7 @@ def test_a_backup_from_before_the_rename_still_matches() -> None:
     assert _matches(legacy(NEW), legacy(OLD), SECRET_KEY=OLD, ENCRYPTION_KEY=NEW)
     assert _matches("", legacy(OLD), SECRET_KEY=OLD)
     assert not _matches(legacy(NEW), legacy(OLD), SECRET_KEY=OLD, ENCRYPTION_KEY=OTHER)
-    # Yeni yedekler yeni etiketi kullanir.
+    # New backups use the new label.
     assert _fingerprint(NEW) != legacy(NEW)
 
 

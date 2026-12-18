@@ -47,10 +47,10 @@ async function inspect() {
   )
 }
 
-describe('Uzak veri seti ice aktarma', () => {
+describe('Remote dataset import', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('varsayilan olarak kaynagin TAMAMI alinir ve toplam satir gosterilir', async () => {
+  it('by default ALL of the source is taken and the total row count is shown', async () => {
     // Real bug: the default silently cut at 5,000 rows; only 5,000 rows of a
     // 13,954-row dataset were trained.
     const { calls } = stubApi({
@@ -77,7 +77,7 @@ describe('Uzak veri seti ice aktarma', () => {
     expect(body.mapping).toEqual({ instruction: 'soru', output: 'cevap' })
   })
 
-  it('kapatilinca satir siniri elle girilir; ust sinirdan buyuk kaynak uyarilir', async () => {
+  it('when turned off the row limit is entered by hand; a source larger than the cap gets a warning', async () => {
     const { calls } = stubApi({
       'POST /v1/datasets/import/inspect': inspected(350000),
       'POST /v1/datasets/import': { id: 'ds-1' },
@@ -100,7 +100,7 @@ describe('Uzak veri seti ice aktarma', () => {
     ).toBe(1500)
   })
 
-  it('toplam bilinmiyorsa tumu en fazla ust sinir kadar alinir', async () => {
+  it('if the total is unknown, all means at most the cap', async () => {
     const { calls } = stubApi({
       'POST /v1/datasets/import/inspect': inspected(null),
       'POST /v1/datasets/import': { id: 'ds-1' },
@@ -117,7 +117,7 @@ describe('Uzak veri seti ice aktarma', () => {
     ).toBe(200000)
   })
 
-  it('eslenmeyen kolonlar ek alan olarak korunur, tekrarlar istenirse cikarilir', async () => {
+  it('unmapped columns are kept as extra fields; duplicates are removed on request', async () => {
     // RAG: the questions are imported with `context` (the law text) and `kaynak`;
     // they are not used in training, they stay in the row for splitting and the query set.
     const { calls } = stubApi({
@@ -153,7 +153,7 @@ describe('Uzak veri seti ice aktarma', () => {
     expect(body.mapping).toEqual({ instruction: 'soru', output: 'cevap' })
   })
 
-  it('istemi uzatan uzun bir girdi kolonu eslenince uyarir', async () => {
+  it('warns when a long input column that lengthens the prompt is mapped', async () => {
     const long = { ...inspected(13954) }
     long.rows = [{ soru: 'a', cevap: 'b', context: 'K'.repeat(6000) }]
     long.suggested_mapping = { instruction: 'soru', output: 'cevap', input: 'context' }
@@ -205,10 +205,10 @@ const startButton = () =>
 const inspections = (calls: RecordedCall[]) =>
   calls.filter((call) => call.path === '/v1/datasets/import/inspect').map((call) => call.body)
 
-describe('Uzak veri seti: kaynak secimi, esleme ve retler', () => {
+describe('Remote dataset: source choice, mapping and rejections', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('HF config/split secilir, esleme ve ad duzenlenir; ice aktarilinca veri setine gidilir', async () => {
+  it('HF config/split is chosen, mapping and name are edited; after import it goes to the dataset', async () => {
     const { calls, onClose } = mountDialog({
       'POST /v1/datasets/import/inspect': {
         ...inspected(1200),
@@ -248,7 +248,7 @@ describe('Uzak veri seti: kaynak secimi, esleme ve retler', () => {
     })
   })
 
-  it('inceleme ve ice aktarma reddi pencerede; adres degisince eski inceleme ve dosya secimi unutulur', async () => {
+  it('inspection and import rejections show in the dialog; when the address changes the old inspection and file choice are forgotten', async () => {
     let inspected_ = 0
     const { calls } = mountDialog({
       'POST /v1/datasets/import/inspect': () =>
@@ -285,7 +285,7 @@ describe('Uzak veri seti: kaynak secimi, esleme ve retler', () => {
     expect((inspections(calls)[2] as Record<string, unknown>).file).toBeUndefined()
   })
 
-  it('vazgecince pencere kapanir ve inceleme sifirlanir', async () => {
+  it('cancelling closes the dialog and resets the inspection', async () => {
     const { onClose } = mountDialog({
       'POST /v1/datasets/import/inspect': inspected(10),
     })

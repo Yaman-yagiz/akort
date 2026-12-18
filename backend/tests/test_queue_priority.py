@@ -20,7 +20,9 @@ from .conftest import requires_docker
 def test_a_more_urgent_job_scores_earlier_and_no_job_is_deferred() -> None:
     now = datetime(2026, 10, 6, 12, tzinfo=UTC)
     assert priority_time(50, now) < priority_time(PRIORITY_DEFAULT, now)
-    assert priority_time(1000, now) == now, "en dusuk oncelik bile ileriye ertelenmez"
+    assert priority_time(1000, now) == now, (
+        "even the lowest priority is not deferred into the future"
+    )
     # Arrival order is kept at equal priority.
     assert priority_time(100, now) < priority_time(100, now + timedelta(seconds=1))
     # It passes a job that arrived up to the priority difference in hours earlier, not an older one.

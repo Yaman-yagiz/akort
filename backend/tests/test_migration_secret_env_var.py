@@ -36,7 +36,7 @@ def test_revision_is_in_the_single_chain() -> None:
     config.set_main_option("script_location", str(BACKEND / "alembic"))
     script = ScriptDirectory.from_config(config)
     heads = script.get_heads()
-    assert len(heads) == 1, "birden fazla head: zincir kopuk"
+    assert len(heads) == 1, "more than one head: the chain is broken"
     chain = {revision.revision for revision in script.walk_revisions()}
     assert REVISION in chain
 

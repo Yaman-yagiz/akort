@@ -38,178 +38,201 @@ from app.schemas.dataset import DatasetCreate
 from app.services import storage
 from app.services.dataset_pipeline import process_version
 from app.services.datasets import create_dataset, upload_single_file
+from app.services.events import samples_artifact_name
 
 log = get_logger(__name__)
 
 DEMO_DATA_DIR = demo_data_dir()
 FIXTURE_DIR = fixture_dir()
 
+# Demo records are found by NAME on every seed run (RUN_SEED). Installations seeded
+# before the names were translated carry the earlier (Turkish) names; `legacy_name`
+# and the LEGACY_* constants keep the seed from creating a second copy there.
 DEMO_DATASETS: list[dict[str, Any]] = [
     {
-        "name": "Siber Guvenlik Log Siniflandirma",
+        "name": "Cybersecurity Log Classification",
+        "legacy_name": "Siber Guvenlik Log Siniflandirma",
         "file": "cyber_logs_classification.jsonl",
         "task_type": TaskType.TEXT_CLASSIFICATION,
         "dataset_format": DatasetFormat.TEXT_CLASSIFICATION,
         "description": (
-            "Web sunucu ve SSH loglarindan uretilmis, saldiri turune gore "
-            "etiketlenmis ornek veri seti. Sinif dagilimi bilincli olarak "
-            "dengesizdir."
+            "Sample dataset built from web server and SSH logs, labelled by attack "
+            "type. The class distribution is deliberately imbalanced."
         ),
         "stratify_by": "label",
     },
     {
-        "name": "Siber Guvenlik SFT (instruction)",
+        "name": "Cybersecurity SFT (instruction)",
+        "legacy_name": "Siber Guvenlik SFT (instruction)",
         "file": "cyber_sft_instruction.jsonl",
         "task_type": TaskType.LLM_SFT,
         "dataset_format": DatasetFormat.INSTRUCTION,
-        "description": "SOC analisti asistani icin talimat/yanit ciftleri.",
+        "description": "Instruction/response pairs for a SOC analyst assistant.",
         "stratify_by": None,
     },
     {
-        "name": "Siber Guvenlik Embedding Ucluleri",
+        "name": "Cybersecurity Embedding Triplets",
+        "legacy_name": "Siber Guvenlik Embedding Ucluleri",
         "file": "cyber_embedding_triplets.jsonl",
         "task_type": TaskType.EMBEDDING,
         "dataset_format": DatasetFormat.EMBEDDING_TRIPLET,
-        "description": "Ayni saldiri turundeki loglari yakinlastiran uclu ornekler.",
+        "description": "Triplets that pull together logs of the same attack type.",
         "stratify_by": None,
     },
     {
-        "name": "SOC Tercih Verisi (ORPO/DPO)",
+        "name": "SOC Preference Data (ORPO/DPO)",
+        "legacy_name": "SOC Tercih Verisi (ORPO/DPO)",
         "file": "soc_preference.jsonl",
         "task_type": TaskType.LLM_PREFERENCE,
         "dataset_format": DatasetFormat.PREFERENCE,
         "modality": Modality.TEXT,
         "description": (
-            "Ayni olaya verilen dogru ve yaniltici yanit ciftleri. Uzunluk "
-            "yanliligi bilincli olarak dengelendi: fark icerikte, uzunlukta degil."
+            "Pairs of correct and misleading answers to the same incident. Length "
+            "bias was balanced on purpose: the difference is in the content, not the "
+            "length."
         ),
         "stratify_by": None,
     },
     {
-        "name": "Guvenlik Korpusu (devam egitimi)",
+        "name": "Security Corpus (continued pretraining)",
+        "legacy_name": "Guvenlik Korpusu (devam egitimi)",
         "file": "security_corpus_raw_text.jsonl",
         "task_type": TaskType.LLM_PRETRAIN,
         "dataset_format": DatasetFormat.RAW_TEXT,
         "modality": Modality.TEXT,
         "description": (
-            "Zafiyet duyurulari ve sertlestirme notlarindan olusan ~509 bin "
-            "karakterlik alan korpusu. Talimat verisi degildir; tum token'lar "
-            "loss'a girer."
+            "A ~509k-character domain corpus of vulnerability advisories and "
+            "hardening notes. It is not instruction data; every token goes into the "
+            "loss."
         ),
         "stratify_by": None,
     },
     {
-        "name": "Guvenlik Varlik Tanima (NER)",
+        "name": "Security Entity Recognition (NER)",
+        "legacy_name": "Guvenlik Varlik Tanima (NER)",
         "file": "security_ner.jsonl",
         "task_type": TaskType.TOKEN_CLASSIFICATION,
         "dataset_format": DatasetFormat.TOKEN_CLASSIFICATION,
         "modality": Modality.TEXT,
         "description": (
-            "IP, CVE, HOST, USER, FILE, PORT ve MALWARE varliklari BIO semasiyla "
-            "etiketlenmis. Cok kelimeli varliklar (ornegin 'Cobalt Strike') "
-            "B-/I- zincirini icerir."
+            "IP, CVE, HOST, USER, FILE, PORT and MALWARE entities labelled with the "
+            "BIO scheme. Multi-word entities (for example 'Cobalt Strike') carry the "
+            "B-/I- chain."
         ),
         "stratify_by": None,
     },
     {
-        "name": "Guvenlik Bilgi Bankasi (yeniden siralama)",
+        "name": "Security Knowledge Base (reranking)",
+        "legacy_name": "Guvenlik Bilgi Bankasi (yeniden siralama)",
         "file": "security_kb_rerank.jsonl",
         "task_type": TaskType.RERANKING,
         "dataset_format": DatasetFormat.RERANK_PAIR,
         "modality": Modality.TEXT,
         "description": (
-            "15 sorgu, sorgu basina 2 ilgili ve 4 ilgisiz belge. Dereceli "
-            "etiketler (1.0 / 0.6 / 0.0) nDCG hesabini anlamli kilar."
+            "15 queries, 2 relevant and 4 irrelevant documents per query. Graded "
+            "labels (1.0 / 0.6 / 0.0) make the nDCG computation meaningful."
         ),
         "stratify_by": None,
     },
     {
-        "name": "Arayuz Ekran Goruntusu Siniflandirma",
+        "name": "UI Screenshot Classification",
+        "legacy_name": "Arayuz Ekran Goruntusu Siniflandirma",
         "file": "ui_screenshots.jsonl",
         "task_type": TaskType.IMAGE_CLASSIFICATION,
         "dataset_format": DatasetFormat.IMAGE_CLASSIFICATION,
         "modality": Modality.IMAGE,
         "description": (
-            "Dort sinifa ayrilmis 240 sentetik 64x64 ekran goruntusu. Desenler "
-            "yapisal olarak ayrilabilir; amaci gorsel hattin uctan uca "
-            "calistigini gostermektir."
+            "240 synthetic 64x64 screenshots in four classes. The patterns are "
+            "structurally separable; the point is to show that the image pipeline "
+            "works end to end."
         ),
         "stratify_by": "label",
         "assets": "screenshots",
     },
     {
-        "name": "SOC Triyaj Diyaloglari (messages)",
+        "name": "SOC Triage Dialogues (messages)",
+        "legacy_name": "SOC Triyaj Diyaloglari (messages)",
         "file": "soc_triage_messages.jsonl",
         "task_type": TaskType.LLM_SFT,
         "dataset_format": DatasetFormat.MESSAGES,
         "modality": Modality.TEXT,
         "description": (
-            "150 cok donuslu SOC triyaj diyalogu. `instruction` formati tek "
-            "soru-tek cevaptir; `messages` formatinin varlik sebebi COK "
-            "DONUStur ve veri de oyle uretildi (4-7 mesaj). Satirlarin ucte "
-            "ikisinde sistem mesaji var, ucte birinde yok."
+            "150 multi-turn SOC triage dialogues. The `instruction` format is one "
+            "question, one answer; the `messages` format exists for MULTI-TURN "
+            "conversations, and the data was generated that way (4-7 messages). Two "
+            "thirds of the rows have a system message, one third do not."
         ),
         "stratify_by": None,
     },
     {
-        "name": "Olay Mudahale Adimlari (sharegpt)",
+        "name": "Incident Response Steps (sharegpt)",
+        "legacy_name": "Olay Mudahale Adimlari (sharegpt)",
         "file": "incident_response_sharegpt.jsonl",
         "task_type": TaskType.LLM_SFT,
         "dataset_format": DatasetFormat.SHAREGPT,
         "modality": Modality.TEXT,
         "description": (
-            "120 mudahale diyalogu, ShareGPT seklinde (`conversations`, "
-            "`from`/`value`). Icerik triyaj veri setinden bilincli olarak "
-            "FARKLIDIR: iki veri seti de tek basina anlamli olsun ve format "
-            "donusumu ezber uzerinden gecmesin."
+            "120 incident response dialogues in ShareGPT form (`conversations`, "
+            "`from`/`value`). The content is deliberately DIFFERENT from the triage "
+            "dataset: each dataset makes sense on its own, and the format conversion "
+            "is not tested on memorized content."
         ),
         "stratify_by": None,
     },
     {
-        "name": "Guvenlik Sesli Rapor (ASR)",
+        "name": "Security Spoken Reports (ASR)",
+        "legacy_name": "Guvenlik Sesli Rapor (ASR)",
         "file": "security_asr_manifest.jsonl",
         "task_type": TaskType.ASR,
         "dataset_format": DatasetFormat.ASR_MANIFEST,
         "modality": Modality.AUDIO,
         "description": (
-            "15 Turkce SOC raporlama cumlesi, uc farkli konusma hizinda "
-            "seslendirilmis: 45 kayit, toplam 123 saniye. Ses GERCEKTIR "
-            "(macOS `say`, Yelda sesi); `text` alani sesin gercekten ne "
-            "soyledigini tasir. Tek konusmaci vardir ve korpus kucuktur - "
-            "amaci ASR hattinin uctan uca calistigini gostermektir."
+            "15 Turkish SOC reporting sentences spoken at three different speeds: "
+            "45 recordings, 123 seconds in total. The audio is REAL (macOS `say`, "
+            "Yelda voice); the `text` field holds what the audio actually says. There "
+            "is a single speaker and the corpus is small - the point is to show that "
+            "the ASR pipeline works end to end."
         ),
         "stratify_by": None,
         "assets": "audio",
     },
     {
-        "name": "Guvenlik Sesli Uyari Siniflandirma",
+        "name": "Security Spoken Alert Classification",
+        "legacy_name": "Guvenlik Sesli Uyari Siniflandirma",
         "file": "security_alert_audio.jsonl",
         "task_type": TaskType.AUDIO_CLASSIFICATION,
         "dataset_format": DatasetFormat.AUDIO_CLASSIFICATION,
         "modality": Modality.AUDIO,
         "description": (
-            "Dort uyari siddeti (kritik / uyari / bilgi / cozuldu), sinif "
-            "basina 12 kayit. Her sinifta DORT FARKLI cumle uc hizda "
-            "seslendirilmistir; tek cumle tekrarlansaydi model ezberlemekten "
-            "baska bir sey ogrenemezdi."
+            "Four alert severities (labels kritik / uyari / bilgi / cozuldu: critical, "
+            "warning, info, resolved), 12 recordings per class. Each class has FOUR "
+            "DIFFERENT sentences spoken at three speeds; with a single repeated "
+            "sentence the model could learn nothing but memorization."
         ),
         "stratify_by": "label",
         "assets": "audio",
     },
     {
-        "name": "Ag Akisi Saldiri Tespiti (tablo)",
+        "name": "Network Flow Attack Detection (tabular)",
+        "legacy_name": "Ag Akisi Saldiri Tespiti (tablo)",
         "file": "network_flows_tabular.jsonl",
         "task_type": TaskType.TABULAR_CLASSIFICATION,
         "dataset_format": DatasetFormat.TABULAR,
         "modality": Modality.TABULAR,
         "description": (
-            "900 ag akisi kaydi: 11 ozellik, 4 sinif. Sinif dagilimi gercekci "
-            "olarak dengesizdir (benign %73, exfiltration %4) ve eksik degerler "
-            "icerir."
+            "900 network flow records: 11 features, 4 classes. The class distribution "
+            "is realistically imbalanced (benign 73%, exfiltration 4%) and contains "
+            "missing values."
         ),
         "stratify_by": "label",
     },
 ]
+
+
+GOLD_SUITE_NAME = "Gold set - log classification"
+LEGACY_GOLD_SUITE_NAME = "Gold set - log siniflandirma"
+DEMO_RUN_NAME = "DEMO - QLoRA sample run"
+LEGACY_DEMO_RUN_NAME = "DEMO - QLoRA ornek run"
 
 
 async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User) -> None:
@@ -226,9 +249,12 @@ async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User
 
         existing = (
             await session.execute(
-                select(Dataset).where(
-                    Dataset.project_id == project.id, Dataset.name == spec["name"]
+                select(Dataset)
+                .where(
+                    Dataset.project_id == project.id,
+                    Dataset.name.in_((spec["name"], spec["legacy_name"])),
                 )
+                .limit(1)
             )
         ).scalar_one_or_none()
         if existing is not None:
@@ -253,10 +279,10 @@ async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User
                 modality=spec.get("modality", Modality.TEXT),
                 task_type=spec["task_type"],
                 dataset_format=spec["dataset_format"],
-                license="CC-BY-4.0 (sentetik demo verisi)",
-                tags=["demo", "siber-guvenlik"],
+                license="CC-BY-4.0 (synthetic demo data)",
+                tags=["demo", "cybersecurity"],
                 classification=DataClassification.INTERNAL,
-                retention_note="Sentetik demo verisi; gercek kayit icermez.",
+                retention_note="Synthetic demo data; contains no real records.",
                 deidentified=True,
             ),
             user_id=admin.id,
@@ -319,10 +345,12 @@ async def _seed_evaluation_suite(
 ) -> None:
     existing = (
         await session.execute(
-            select(EvaluationSuite).where(
+            select(EvaluationSuite)
+            .where(
                 EvaluationSuite.project_id == project.id,
-                EvaluationSuite.name == "Gold set - log siniflandirma",
+                EvaluationSuite.name.in_((GOLD_SUITE_NAME, LEGACY_GOLD_SUITE_NAME)),
             )
+            .limit(1)
         )
     ).scalar_one_or_none()
     if existing is not None:
@@ -339,10 +367,10 @@ async def _seed_evaluation_suite(
     session.add(
         EvaluationSuite(
             project_id=project.id,
-            name="Gold set - log siniflandirma",
+            name=GOLD_SUITE_NAME,
             description=(
-                "Promote kapisinda kullanilan referans set. Siber guvenlik alaninda "
-                "PR-AUC ve sabit TPR'de FPR birincil gostergelerdir."
+                "Reference set used by the promotion gate. In cybersecurity, PR-AUC and "
+                "FPR at a fixed TPR are the primary indicators."
             ),
             modality=str(Modality.TEXT),
             task_type=str(TaskType.TEXT_CLASSIFICATION),
@@ -372,10 +400,12 @@ async def _seed_mock_run(
 
     existing = (
         await session.execute(
-            select(TrainingJob).where(
+            select(TrainingJob)
+            .where(
                 TrainingJob.project_id == project.id,
-                TrainingJob.name == "DEMO - QLoRA ornek run",
+                TrainingJob.name.in_((DEMO_RUN_NAME, LEGACY_DEMO_RUN_NAME)),
             )
+            .limit(1)
         )
     ).scalar_one_or_none()
     if existing is not None:
@@ -389,8 +419,8 @@ async def _seed_mock_run(
 
     model = FineTunedModel(
         project_id=project.id,
-        name="SOC Asistani (DEMO)",
-        description="Mock saglayiciyla uretilmis ornek model. Promote edilemez.",
+        name="SOC Assistant (DEMO)",
+        description="Sample model produced by the mock provider. It cannot be promoted.",
         base_model_id=base_model.id if base_model else None,
         task_type=str(TaskType.LLM_SFT),
         modality=str(Modality.TEXT),
@@ -437,7 +467,7 @@ async def _seed_mock_run(
 
     job = TrainingJob(
         project_id=project.id,
-        name="DEMO - QLoRA ornek run",
+        name=DEMO_RUN_NAME,
         template_key="llm-sft-lora",
         template_version="1",
         config_json=config,
@@ -558,7 +588,7 @@ async def _seed_mock_run(
                 Artifact(
                     run_id=run.id,
                     type="samples",
-                    name=f"step-{step} uretim ornekleri",
+                    name=samples_artifact_name(step),
                     s3_key=key,
                     bucket=settings.s3_bucket_artifacts,
                     size_bytes=0,
@@ -595,7 +625,7 @@ async def _seed_mock_run(
             status=str(ModelVersionStatus.DRAFT),
             metrics_snapshot_json=metrics,
             is_mock=True,
-            notes="Mock run'dan turetilmistir; registry'ye promote edilemez.",
+            notes="Derived from a mock run; it cannot be promoted to the registry.",
         )
     )
     await session.flush()

@@ -60,7 +60,7 @@ def _with_verification(row: BaseModelCatalog, active_gpu: str | None) -> BaseMod
 @router.get(
     "",
     response_model=Page[BaseModelOut],
-    summary="Taban modelleri listele",
+    summary="List base models",
     dependencies=[Allow("authenticated")],
 )
 async def list_base_models(
@@ -68,9 +68,7 @@ async def list_base_models(
     _user: CurrentUser,
     modality: str | None = Query(default=None),
     task_type: str | None = Query(default=None),
-    verified_only: bool = Query(
-        default=False, description="Yalnizca bu GPU'da dogrulanmis modeller"
-    ),
+    verified_only: bool = Query(default=False, description="Only models verified on this GPU"),
     search: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -127,7 +125,7 @@ async def list_base_models(
 @router.get(
     "/{base_model_id}",
     response_model=BaseModelDetail,
-    summary="Taban model detayi",
+    summary="Base model detail",
     dependencies=[Allow("authenticated")],
 )
 async def get_base_model(
@@ -137,7 +135,7 @@ async def get_base_model(
         await session.execute(select(BaseModelCatalog).where(BaseModelCatalog.id == base_model_id))
     ).scalar_one_or_none()
     if row is None:
-        raise NotFoundError("Taban model bulunamadi.")
+        raise NotFoundError("Base model not found.")
     detail = BaseModelDetail.model_validate(row)
     verification = _with_verification(row, await active_accelerator_name())
     detail.is_verified = verification.is_verified
@@ -147,7 +145,7 @@ async def get_base_model(
 
 @router.get(
     "/{base_model_id}/vram-profile",
-    summary="Olculmus VRAM profili",
+    summary="Measured VRAM profile",
     dependencies=[Allow("authenticated")],
 )
 async def vram_profile(
@@ -157,7 +155,7 @@ async def vram_profile(
         await session.execute(select(BaseModelCatalog).where(BaseModelCatalog.id == base_model_id))
     ).scalar_one_or_none()
     if row is None:
-        raise NotFoundError("Taban model bulunamadi.")
+        raise NotFoundError("Base model not found.")
     return {
         "key": row.key,
         "profile": row.vram_profile_json or {},
@@ -173,7 +171,7 @@ async def vram_profile(
 @router.post(
     "/inspect",
     response_model=HubImportPreview,
-    summary="Hugging Face modelini incele (kataloga YAZMAZ)",
+    summary="Inspect a Hugging Face model (does NOT write to the catalog)",
     dependencies=[Allow("catalog:manage")],
 )
 async def inspect_hub_model(
@@ -202,7 +200,7 @@ async def inspect_hub_model(
     "",
     response_model=BaseModelDetail,
     status_code=201,
-    summary="Kataloga model ekle",
+    summary="Add a model to the catalog",
     dependencies=[Allow("catalog:manage")],
 )
 async def create_base_model(
@@ -224,7 +222,9 @@ async def create_base_model(
         await session.execute(select(BaseModelCatalog).where(BaseModelCatalog.key == fields["key"]))
     ).scalar_one_or_none()
     if existing is not None and not payload.overwrite:
-        raise ConflictError(f"'{fields['key']}' katalogda zaten var.", code="base_model_exists")
+        raise ConflictError(
+            f"'{fields['key']}' is already in the catalog.", code="base_model_exists"
+        )
 
     if existing is None:
         entry = BaseModelCatalog(**fields)
@@ -263,7 +263,7 @@ async def create_base_model(
 @router.delete(
     "/{base_model_id}",
     response_model=BaseModelDeleteOut,
-    summary="Yerel modeli katalogdan kaldir",
+    summary="Remove a local model from the catalog",
     dependencies=[Allow("catalog:manage")],
 )
 async def delete_base_model(
@@ -273,7 +273,8 @@ async def delete_base_model(
     session: DbSession,
     user: CurrentUser,
     delete_files: bool = Query(
-        default=False, description="Yalnizca tarayicidan yuklenen modelin dosyalari da silinir"
+        default=False,
+        description="Also delete the files (only for a model uploaded from the browser)",
     ),
 ) -> BaseModelDeleteOut:
     """An unused local record is deleted; if in use, it is disabled.
@@ -289,15 +290,15 @@ async def delete_base_model(
 
     row = await session.get(BaseModelCatalog, base_model_id)
     if row is None:
-        raise NotFoundError("Taban model bulunamadi.")
+        raise NotFoundError("Base model not found.")
     if row.source not in local_models.LOCAL_SOURCES:
         raise ConflictError(
-            "Hugging Face katalog kayitlari buradan silinmez; yalnizca yerel modeller.",
+            "Hugging Face catalog entries are not deleted here; only local models are.",
             code="base_model_not_local",
         )
     if payload.confirm_name.strip() != row.display_name:
         raise ValidationError(
-            "Onay icin modelin katalogdaki adini birebir yazin.",
+            "To confirm, type the model's catalog name exactly.",
             code="confirmation_mismatch",
             detail={"expected": row.display_name},
         )
@@ -310,7 +311,7 @@ async def delete_base_model(
     ).scalar_one()
     if serving:
         raise ConflictError(
-            f"Bu modeli sunan {serving} acik oturum var; once oturumlari durdurun.",
+            f"{serving} open session(s) serve this model; stop them first.",
             code="base_model_in_use",
             detail={"sessions": int(serving)},
         )
@@ -332,15 +333,15 @@ async def delete_base_model(
     if delete_files:
         if row.source != local_models.SOURCE_UPLOAD:
             raise ValidationError(
-                "Yalnizca tarayicidan yuklenen modelin dosyalari silinir; sunucudaki "
-                "dizine ve Ollama deposuna dokunulmaz.",
+                "Only the files of a model uploaded from the browser are deleted; a "
+                "directory on the server and the Ollama store are left alone.",
                 code="local_model_files_not_owned",
             )
         if referenced:
             raise ConflictError(
-                "Bu model bir egitimde, versiyonda ya da oturum kaydinda kullanildi; "
-                "dosyalari silinirse devam ettirme ve disa aktarma bozulur. Kayit devre "
-                "disi birakilabilir, dosyalar kalir.",
+                "This model was used by a training run, a version or a session record; "
+                "deleting its files would break resume and export. The entry can be "
+                "disabled instead and the files kept.",
                 code="base_model_in_use",
             )
         files_deleted = await local_models.delete_upload(row.local_path or "")

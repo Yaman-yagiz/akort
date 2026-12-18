@@ -124,22 +124,22 @@ def failure_message(exc: BaseException, *, limit: int = ERROR_MESSAGE_CHARS) -> 
     log = str(getattr(exc, "container_log", "") or "")
     summary = str(exc) if isinstance(exc, ContainerFailure) else f"{type(exc).__name__}: {exc}"
     cause = root_cause(log)
-    head = [f"Kok neden: {cause[:ROOT_CAUSE_CHARS]}"] if cause else []
+    head = [f"Root cause: {cause[:ROOT_CAUSE_CHARS]}"] if cause else []
     head.append(summary[: max(0, limit - sum(len(part) + 1 for part in head))])
     message = "\n".join(head)
-    marker = "\n--- konteyner ciktisinin sonu ---\n"
+    marker = "\n--- end of container output ---\n"
     room = limit - len(message) - len(marker)
     if log and room > 200:
         message += marker + log[-room:]
     return message[:limit]
 
 
-# Container exit reasons. The provider's generic message ("Egitim calisma
-# zamani hatasiyla sonlandi.") is the wrong term for an indexing job.
+# Container exit reasons. The provider's generic message ("Training exited with a
+# runtime error.") is the wrong term for an indexing job.
 _EXIT_REASONS = {
-    "runtime": "calisma zamani hatasi",
-    "oom": "bellek yetersiz (OOM)",
-    "cancelled": "iptal edildi",
+    "runtime": "runtime error",
+    "oom": "out of memory (OOM)",
+    "cancelled": "cancelled",
 }
 _GENERIC_EXIT_MESSAGES = {message for _code, message in EXIT_CODE_TO_ERROR.values()}
 
@@ -148,7 +148,7 @@ def exit_reason(outcome: RunOutcome) -> str:
     """Exit reason; if the provider has a specific message, it is kept."""
     if outcome.error_message and outcome.error_message not in _GENERIC_EXIT_MESSAGES:
         return outcome.error_message
-    return _EXIT_REASONS.get(outcome.error_code or "", outcome.error_code or "bilinmeyen hata")
+    return _EXIT_REASONS.get(outcome.error_code or "", outcome.error_code or "unknown error")
 
 
 async def download_model_version(prefix: str, target: Path) -> int:
@@ -169,14 +169,14 @@ async def download_model_version(prefix: str, target: Path) -> int:
             continue
         destination = (target / relative).resolve()
         if not destination.is_relative_to(resolved_target):
-            raise RuntimeError(f"Gecersiz nesne anahtari: {item['key']!r}")
+            raise RuntimeError(f"Invalid object key: {item['key']!r}")
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("wb") as handle:
             async for chunk in storage.iter_chunks(settings.s3_bucket_artifacts, item["key"]):
                 handle.write(chunk)
         count += 1
     if count == 0:
-        raise RuntimeError(f"Model versiyonunun agirliklari bulunamadi ({root}).")
+        raise RuntimeError(f"Model version weights not found ({root}).")
     return count
 
 
@@ -202,8 +202,8 @@ async def _run_rag_container(
     ~2.5 GB extra on every deployment. Like training, embedding generation is a heavy
     compute job and takes the same path (ADR-0012).
 
-    `purpose` is the job's name in the error message ("Indeksleme", "Degerlendirme
-    (sorgu gomme)"). `text_role` (passage | query) and `prefix_policy`
+    `purpose` is the job's name in the error message ("Indexing", "Evaluation
+    (query embedding)"). `text_role` (passage | query) and `prefix_policy`
     (auto | none | e5) determine the prefix the model expects in embedding mode.
 
     `gpu`: the container gets a GPU (the job is in the GPU lane). `cancel_requested`:
@@ -357,7 +357,7 @@ async def _run_rag_container(
             # The output is NOT EMBEDDED in the message; `failure_message` puts the root
             # cause first and appends the END of the output.
             raise ContainerFailure(
-                f"{purpose} konteyneri {outcome.exit_code} koduyla sonlandi: "
+                f"{purpose} container exited with code {outcome.exit_code}: "
                 f"{exit_reason(outcome)}.",
                 container_log=tail_of(log_lines),
             )
@@ -436,7 +436,10 @@ async def _answer_target(session_id: uuid.UUID) -> tuple[str, str]:
     async with session_scope() as session:
         record = await session.get(InferenceSession, session_id)
         if record is None or record.status != inference.READY:
-            raise RuntimeError("Yanit uretecek cikarim oturumu hazir degil; olcum durduruldu.")
+            raise RuntimeError(
+                "The inference session that generates the answers is not ready; "
+                "the measurement was stopped."
+            )
         return inference.job_base_url(record), record.served_model_name
 
 
@@ -583,7 +586,7 @@ async def build_rag_index(ctx: dict[str, Any], index_id: str) -> dict[str, Any]:
                 )
             ).all()
         if not chunk_rows:
-            raise RuntimeError("Korpusta parca yok.")
+            raise RuntimeError("The corpus has no chunks.")
 
         chunk_id_by_ordinal = {int(ordinal): chunk_id for chunk_id, ordinal, _ in chunk_rows}
         payload = [
@@ -597,7 +600,7 @@ async def build_rag_index(ctx: dict[str, Any], index_id: str) -> dict[str, Any]:
             rows=payload,
             input_name="chunks.jsonl",
             output_name="embeddings.jsonl",
-            purpose="Indeksleme",
+            purpose="Indexing",
             normalized=normalized,
             text_role="passage",
             model_source=model_source,
@@ -610,7 +613,7 @@ async def build_rag_index(ctx: dict[str, Any], index_id: str) -> dict[str, Any]:
         vectors = [(int(row["ordinal"]), [float(v) for v in row["vector"]]) for row in produced]
         dimensions = int(meta["dimensions"])
         if len(vectors) != len(payload):
-            raise RuntimeError(f"Beklenen {len(payload)} vektor, gelen {len(vectors)}.")
+            raise RuntimeError(f"Expected {len(payload)} vectors, got {len(vectors)}.")
         info = embedding_info_from_meta(meta, chunk_count=len(payload))
 
         async with session_scope() as session:
@@ -751,7 +754,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
             rows=query_rows,
             input_name="chunks.jsonl",
             output_name="embeddings.jsonl",
-            purpose="Degerlendirme (sorgu gomme)",
+            purpose="Evaluation (query embedding)",
             normalized=normalized,
             text_role="query",
             model_source=model_source,
@@ -759,7 +762,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
             gpu=gpu,
             cancel_requested=cancelled,
         )
-        remember("sorgu gomme", embed_meta)
+        remember("query embedding", embed_meta)
         vector_by_position = {
             int(row["ordinal"]): [float(v) for v in row["vector"]] for row in produced
         }
@@ -829,11 +832,11 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
                     rows=pairs,
                     input_name="pairs.jsonl",
                     output_name="scores.jsonl",
-                    purpose="Degerlendirme (yeniden siralama)",
+                    purpose="Evaluation (reranking)",
                     gpu=gpu,
                     cancel_requested=cancelled,
                 )
-                remember("yeniden siralama", rerank_meta)
+                remember("reranking", rerank_meta)
                 for row in scored:
                     rerank_scores[int(row["id"])] = float(row["score"])
 
@@ -926,7 +929,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
                 evaluation.error_message = failure_message(exc)
                 failed_log = getattr(exc, "container_log", "")
                 if failed_log:
-                    container_logs.append(f"--- dusen konteyner ---\n{failed_log}")
+                    container_logs.append(f"--- failed container ---\n{failed_log}")
                 evaluation.container_log = "\n\n".join(container_logs) or None
                 evaluation.finished_at = utcnow()
         return {"status": "failed", "error": str(exc)[:200]}

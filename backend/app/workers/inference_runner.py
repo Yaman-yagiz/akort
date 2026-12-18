@@ -54,13 +54,13 @@ LOG_REFRESH_POLLS = 5
 LOG_TAIL_LINES = 200
 STOP_GRACE_SECONDS = 20
 # Marker between the error summary and the engine output (services/failure_text.OUTPUT_MARKERS).
-OUTPUT_MARKER = "\n\n--- son cikti ---\n"
+OUTPUT_MARKER = "\n\n--- last output ---\n"
 
 # Stored summary sentences (defined in services/failure_text; the UI has two languages).
-LAUNCH_FAILED = "Cikarim motoru baslatilamadi: "
-STARTUP_TIMEOUT = "Cikarim motoru {seconds} sn icinde hazir olmadi; durduruldu."
-EXITED = "Cikarim motoru hazir olmadan kapandi. Ayrinti icin motorun ciktisina bakin."
-CRASHED = "Cikarim motoru calisirken kapandi. Ayrinti icin motorun ciktisina bakin."
+LAUNCH_FAILED = "The inference engine could not be started: "
+STARTUP_TIMEOUT = "The inference engine was not ready within {seconds} s and was stopped."
+EXITED = "The inference engine exited before it was ready. See the engine output for details."
+CRASHED = "The inference engine exited while running. See the engine output for details."
 
 STOP_USER = "user"
 STOP_EXPIRED = "ttl_expired"

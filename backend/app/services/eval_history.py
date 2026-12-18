@@ -344,19 +344,19 @@ async def prediction_diff(
     candidate = await eval_service.get_run(session, candidate_run_id)
     if base.id == candidate.id:
         raise ValidationError(
-            "Bir degerlendirme kendisiyle karsilastirilamaz.", code="same_evaluation"
+            "An evaluation cannot be compared with itself.", code="same_evaluation"
         )
     if base.suite_id != candidate.suite_id:
         # Different suite = different gold set. Example ids do not overlap, and
         # even if they do, it is NOT the same example.
         raise ValidationError(
-            "Iki degerlendirme ayni gold set uzerinde kosmamis; ornekler eslenemez.",
+            "The two evaluations did not run on the same gold set; the examples cannot be matched.",
             code="suite_mismatch",
         )
     for run in (base, candidate):
         if run.status != str(EvaluationStatus.COMPLETED):
             raise ValidationError(
-                "Yalnizca tamamlanmis degerlendirmeler karsilastirilabilir.",
+                "Only completed evaluations can be compared.",
                 code="evaluation_not_completed",
             )
 

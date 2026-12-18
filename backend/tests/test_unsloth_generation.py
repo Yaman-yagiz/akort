@@ -72,7 +72,7 @@ def test_generation_restores_the_checkpointing_mode(unsloth_active: None, mode: 
 def test_generation_restores_even_when_generation_fails(unsloth_active: None) -> None:
     model = Model(False)
     with pytest.raises(RuntimeError), training_backend.generation(model):
-        raise RuntimeError("uretim dustu")
+        raise RuntimeError("generation failed")
     assert FakeFast.calls[-1] == ("training", False)
 
 

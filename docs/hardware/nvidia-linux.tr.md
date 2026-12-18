@@ -722,9 +722,9 @@ llama-cli -m model-Q4_K_M.gguf -p "Merhaba" -n 40 -no-cnv
 | `exit code 2` (OOM) | VRAM yetmedi | Otomatik düşürme bir kez dener; sonra `max_seq_length` ↓, batch ↓ |
 | Altyapı'da GPU boş görünüyor | Telemetri okunamıyor | Worker'ın `--gpus all` ile başladığını doğrulayın |
 | Worker logunda `worker.docker_unreachable` | Vekil (`docker-proxy`) çalışmıyor ya da soketi okuyamıyor | `./scripts/compose.sh ps docker-proxy`; `./scripts/compose.sh up -d docker-proxy worker-gpu worker-cpu`; vekilin logu: `./scripts/compose.sh logs docker-proxy` |
-| İş "Imaj bu makinede yok" ile düşüyor | Eğitim imajı derlenmemiş (imajlar çekilmez) | `make build-training-all build-export` |
+| İş "Image not found on this machine" ile düşüyor | Eğitim imajı derlenmemiş (imajlar çekilmez) | `make build-training-all build-export` |
 | Kod güncellendi ama iş/oturum eski davranıyor ya da vLLM oturumu `PermissionError: '/cache/engine/...'` ile düşüyor | `compose.sh up --build` yalnızca API, worker ve web'i derler; eğitim, dışa aktarım ve çıkarım imajları eski kalır (2026-10-15: 13 Ekim'in vLLM imajında önbellek dizini yoktu) | `training/**/Dockerfile*` değiştiyse ilgili imajı yeniden derleyin: `make build-export` (vLLM dahil), eğitimde `make build-training-all`. Etiketsiz eski vLLM imajında platform önbellek birimini bağlamaz; oturum önbelleksiz açılır |
-| İş "Docker API ... en az API 1.45" ile düşüyor | Docker Engine < 26 | Docker'ı güncelleyin ya da `.env`'de `AKORT_DATA_DIR` |
+| İş "Docker API ... needs at least API 1.45" ile düşüyor | Docker Engine < 26 | Docker'ı güncelleyin ya da `.env`'de `AKORT_DATA_DIR` |
 | `no kernel image is available for execution on the device` | RTX 50xx (sm_120), varsayılan CUDA 12.4 tabanı | `make build-training-all build-export TRAINING_BASE=ngc` |
 | `make up-gpu` MinIO'da `unauthorized` / `manifest unknown` | Eski compose, `quay.io/minio` imajı | Güncel depo (`pgsty/minio`) ya da `.env` → `MINIO_IMAGE=<ayna>` |
 | Model her koşuda yeniden iniyor | Paylaşılan HF önbelleği bağlanmamış | `TRAINING_HF_CACHE_VOLUME` dolu mu (`docker compose ... config`), `make smoke-train-docker` |

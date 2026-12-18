@@ -92,7 +92,7 @@ describe('CredentialsPanel', () => {
     })
   })
 
-  it('iki ayri token: indirme ve yayin; tanimli degilken alanlar bos', async () => {
+  it('two separate tokens: download and publish; fields are empty while not set', async () => {
     stubFetch([NOT_CONFIGURED, PUBLISH_NONE])
     renderWithProviders(<CredentialsPanel />)
     await waitFor(() =>
@@ -103,7 +103,7 @@ describe('CredentialsPanel', () => {
     expect(within(publishSection()).getByPlaceholderText('hf_...')).toHaveValue('')
   })
 
-  it('kayitli token asla alana doldurulmaz; maskeli ipucu ve yetki gosterilir', async () => {
+  it('a saved token is never filled into the field; a masked hint and the permission are shown', async () => {
     stubFetch([CONFIGURED, PUBLISH_NONE])
     renderWithProviders(<CredentialsPanel />)
     const section = await waitFor(downloadSection)
@@ -112,7 +112,7 @@ describe('CredentialsPanel', () => {
     expect(within(section).getByPlaceholderText('hf_...')).toHaveValue('')
   })
 
-  it('token girisi maskeli bir parola alanidir', async () => {
+  it('the token input is a masked password field', async () => {
     stubFetch([NOT_CONFIGURED, PUBLISH_NONE])
     renderWithProviders(<CredentialsPanel />)
     await waitFor(downloadSection)
@@ -121,7 +121,7 @@ describe('CredentialsPanel', () => {
     }
   })
 
-  it('bos alanla kaydet dugmesi kapalidir', async () => {
+  it('the save button is disabled with an empty field', async () => {
     stubFetch([NOT_CONFIGURED, PUBLISH_NONE])
     renderWithProviders(<CredentialsPanel />)
     await waitFor(() =>
@@ -129,7 +129,7 @@ describe('CredentialsPanel', () => {
     )
   })
 
-  it('her token kendi adresine gonderilir', async () => {
+  it('each token is sent to its own endpoint', async () => {
     const seen: Array<[string, unknown]> = []
     stubFetch([NOT_CONFIGURED, PUBLISH_NONE], (url, body) => seen.push([url, body]))
     renderWithProviders(<CredentialsPanel />)
@@ -153,7 +153,7 @@ describe('CredentialsPanel', () => {
     expect(seen[1][1]).toEqual({ token: 'hf_yazmatokeni123456789' })
   })
 
-  it('yanlis yetkili token uyarilir (yazma yetkili indirme, okuma yetkili yayin)', async () => {
+  it('a token with the wrong permission gets a warning (write token for download, read token for publish)', async () => {
     stubFetch([
       { ...CONFIGURED, token_scope: 'write' },
       { ...PUBLISH_NONE, configured: true, source: 'managed', hint: '••••x', token_scope: 'read' },
@@ -168,7 +168,7 @@ describe('CredentialsPanel', () => {
     expect(within(publishSection()).getByText(/cannot publish to the Hub/)).toBeInTheDocument()
   })
 
-  it('Kaggle tokeni ayri bolumde girilir ve kendi adresine gider', async () => {
+  it('the Kaggle token is entered in its own section and goes to its own endpoint', async () => {
     const seen: Array<[string, unknown]> = []
     stubFetch([NOT_CONFIGURED, PUBLISH_NONE, KAGGLE_NONE], (url, body) => seen.push([url, body]))
     renderWithProviders(<CredentialsPanel />)
@@ -182,7 +182,7 @@ describe('CredentialsPanel', () => {
     expect(seen[0][1]).toEqual({ token: 'KGAT_ornektoken1234567' })
   })
 
-  it('Sina: sonuc arayuz dilinde; uyarili satir ve hesap bilgisi; token yok', async () => {
+  it('Test: result in the UI language; warning row and account info; no token', async () => {
     const result = {
       name: 'hf_token',
       ok: true,
@@ -227,7 +227,7 @@ describe('CredentialsPanel', () => {
     expect(findRawKeys(document.body)).toEqual([])
   })
 
-  it('Sina: gecersiz token sorun olarak gosterilir', async () => {
+  it('Test: an invalid token is shown as a problem', async () => {
     stubFetch([CONFIGURED, PUBLISH_NONE, KAGGLE_NONE], undefined, {
       name: 'hf_token',
       ok: false,
@@ -245,7 +245,7 @@ describe('CredentialsPanel', () => {
     expect(within(status).getByText(/The token is invalid or revoked/)).toBeInTheDocument()
   })
 
-  it('silme uyarisi panelde durmaz; Token sil penceresinde gelir ve onaylaninca siler', async () => {
+  it('the delete warning does not sit in the panel; it comes in the Delete token dialog and deletes once confirmed', async () => {
     const seen: Array<[string, unknown]> = []
     const publish = { ...CONFIGURED, name: 'hf_publish_token', env_var: null, token_scope: 'write' }
     stubFetch([CONFIGURED, publish, KAGGLE_NONE], (url, body) => seen.push([url, body]))
@@ -267,7 +267,7 @@ describe('CredentialsPanel', () => {
     expect(seen[0][0]).toMatch(/^DELETE .*\/credentials\/hf_publish_token$/)
   })
 
-  it('silme penceresinden vazgecilince token silinmez', async () => {
+  it('cancelling the delete dialog does not delete the token', async () => {
     const seen: Array<[string, unknown]> = []
     const publish = { ...CONFIGURED, name: 'hf_publish_token', env_var: null, token_scope: 'write' }
     stubFetch([CONFIGURED, publish, KAGGLE_NONE], (url, body) => seen.push([url, body]))
@@ -282,7 +282,7 @@ describe('CredentialsPanel', () => {
     expect(within(publishSection()).getByText('••••••••0123')).toBeInTheDocument()
   })
 
-  it('kayit reddedilirse neden bildirilir ve yazilan token alanda kalir', async () => {
+  it('if saving is rejected the reason is reported and the typed token stays in the field', async () => {
     useToastStore.setState({ toasts: [] })
     stubApi({
       'GET /v1/credentials': [NOT_CONFIGURED, PUBLISH_NONE, KAGGLE_NONE],
@@ -305,7 +305,7 @@ describe('CredentialsPanel', () => {
     expect(input).toHaveValue('yanlis-token')
   })
 
-  it('admin olmayan kullanici alanlari duzenleyemez', async () => {
+  it('a non-admin user cannot edit the fields', async () => {
     useAuthStore.setState({
       user: {
         id: 'u2',

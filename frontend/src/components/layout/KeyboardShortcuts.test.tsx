@@ -26,33 +26,33 @@ function Harness() {
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('kisayol eslestirici', () => {
-  it('g ardindan harf gezinme hedefini verir', () => {
+describe('shortcut matcher', () => {
+  it('g followed by a letter gives the navigation target', () => {
     const matcher = createSequenceMatcher()
     expect(matcher.handle('g', 0)).toBe('pending')
     expect(matcher.handle('r', 300)).toMatchObject({ to: '/app/runs' })
   })
 
-  it('ikinci tus gecikirse dizi dusurulur', () => {
+  it('if the second key is late the sequence is dropped', () => {
     const matcher = createSequenceMatcher(NAV_SHORTCUTS, 1000)
     matcher.handle('g', 0)
     expect(matcher.handle('r', 5000)).toBeNull()
   })
 
-  it('bilinmeyen harf bir sey yapmaz', () => {
+  it('an unknown letter does nothing', () => {
     const matcher = createSequenceMatcher()
     matcher.handle('g', 0)
     expect(matcher.handle('z', 10)).toBeNull()
   })
 
-  it('her gezinme kisayolu tekildir', () => {
+  it('every navigation shortcut is unique', () => {
     const combos = NAV_SHORTCUTS.map((item) => item.keys.join(' '))
     expect(new Set(combos).size).toBe(combos.length)
     expect(shortcutFor('/app/models')).toEqual(['g', 'm'])
     expect(shortcutFor('/app')).toEqual(['g', 'd'])
   })
 
-  it('yazma alanlari kisayol tetiklemez', () => {
+  it('typing fields do not trigger shortcuts', () => {
     const input = document.createElement('input')
     const div = document.createElement('div')
     expect(isTypingTarget(input)).toBe(true)
@@ -60,8 +60,8 @@ describe('kisayol eslestirici', () => {
   })
 })
 
-describe('global kisayollar', () => {
-  it('g r egitimlere, g m modellere gider', async () => {
+describe('global shortcuts', () => {
+  it('g r goes to trainings, g m to models', async () => {
     const user = userEvent.setup()
     renderWithProviders(<Harness />, { route: '/app' })
     await user.keyboard('gr')
@@ -70,7 +70,7 @@ describe('global kisayollar', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/app/models'))
   })
 
-  it('bir alana yazarken gezinme yapmaz', async () => {
+  it('does not navigate while typing in a field', async () => {
     const user = userEvent.setup()
     renderWithProviders(<Harness />, { route: '/app' })
     await user.click(screen.getByLabelText('alan'))
@@ -79,7 +79,7 @@ describe('global kisayollar', () => {
     expect(screen.getByTestId('where')).not.toHaveTextContent('/app/runs')
   })
 
-  it('? aranabilir kisayol penceresini acar', async () => {
+  it('? opens the searchable shortcut dialog', async () => {
     const user = userEvent.setup()
     renderWithProviders(<Harness />, { route: '/app' })
     await user.keyboard('?')
@@ -91,7 +91,7 @@ describe('global kisayollar', () => {
     expect(screen.queryByText(/go to exports|disa aktarimlar sayfasina git/i)).toBeNull()
   })
 
-  it('komut paleti sayfalarin kisayolunu ipucu olarak gosterir', async () => {
+  it("the command palette shows the pages' shortcuts as hints", async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(

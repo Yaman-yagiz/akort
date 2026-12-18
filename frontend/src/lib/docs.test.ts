@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { chapterHeadings, headingIds, headingSlug, plainHeading, searchChapters } from './docs'
 
-describe('kilavuz capalari', () => {
+describe('guide anchors', () => {
   it.each([
     ['Öğrenme oranı (learning rate)', 'ogrenme-orani-learning-rate'],
     ['İlk modeliniz — adım adım', 'ilk-modeliniz-adim-adim'],
@@ -14,14 +14,14 @@ describe('kilavuz capalari', () => {
     expect(headingSlug(text)).toBe(slug)
   })
 
-  it('basliktaki satir ici isaretler capaya girmez', () => {
+  it('inline markup in the heading does not go into the anchor', () => {
     expect(plainHeading('Sıcaklık (`temperature`) ve **top-p**')).toBe(
       'Sıcaklık (temperature) ve top-p',
     )
     expect(headingSlug(plainHeading('Sıcaklık (`temperature`)'))).toBe('sicaklik-temperature')
   })
 
-  it('kod blogundaki # satirlari baslik sayilmaz', () => {
+  it('# lines in a code block do not count as headings', () => {
     const markdown = [
       '# Bölüm',
       '## Birinci',
@@ -37,8 +37,8 @@ describe('kilavuz capalari', () => {
   })
 })
 
-describe('ayni metinli basliklar', () => {
-  it('ikinci ve sonrakiler -1, -2 alir; h1 ve h4 de sayilir', () => {
+describe('headings with the same text', () => {
+  it('the second and later ones get -1, -2; h1 and h4 count too', () => {
     const markdown = [
       '# Şablonlar',
       '## Metin',
@@ -64,14 +64,14 @@ describe('ayni metinli basliklar', () => {
   })
 })
 
-describe('kilavuz aramasi', () => {
+describe('guide search', () => {
   const texts = {
     baslangic: '# Başlarken\n\nGiriş metni.\n\n## Proje\n\nProje bir çalışma alanıdır.',
     'egitim-parametreleri':
       '# Eğitim parametreleri\n\n## Öğrenme oranı\n\nÖğrenme oranı adım büyüklüğüdür.',
   }
 
-  it('Turkce harf ve buyuk/kucuk farkini yok sayar, basliga goturur', () => {
+  it('ignores Turkish letters and case, leads to the heading', () => {
     const hits = searchChapters('OGRENME orani', texts)
     expect(hits).toHaveLength(1)
     expect(hits[0]).toMatchObject({
@@ -81,7 +81,7 @@ describe('kilavuz aramasi', () => {
     expect(hits[0].excerpt).toContain('adım büyüklüğüdür')
   })
 
-  it('tum kelimeler ayni parcada olmali', () => {
+  it('all words must be in the same passage', () => {
     expect(searchChapters('proje öğrenme', texts)).toEqual([])
     expect(searchChapters(' ', texts)).toEqual([])
   })

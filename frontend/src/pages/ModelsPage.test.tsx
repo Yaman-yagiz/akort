@@ -31,7 +31,7 @@ const MODEL = {
   created_at: '2026-09-20T10:00:00Z',
 }
 
-describe('Modeller', () => {
+describe('Models', () => {
   beforeEach(() => {
     signInAsResearcher()
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -41,7 +41,7 @@ describe('Modeller', () => {
     vi.unstubAllGlobals()
   })
 
-  it('versiyon satirinda eval/loss degil birincil metrik', async () => {
+  it('the primary metric in the version row, not eval/loss', async () => {
     stubApi({
       '/v1/models': page([{ ...MODEL, latest_version: makeVersion(), version_count: 1 }]),
     })
@@ -51,7 +51,7 @@ describe('Modeller', () => {
     expect(row).not.toHaveTextContent('eval/loss')
   })
 
-  it('satir basina versiyon istegi yok; son versiyon ve sayi liste yanitindan', async () => {
+  it('no version request per row; the latest version and the count come from the list response', async () => {
     const models = Array.from({ length: 6 }, (_, index) => ({
       ...MODEL,
       id: `model-${index}`,
@@ -67,7 +67,7 @@ describe('Modeller', () => {
     expect(calls.filter((call) => call.path === '/v1/models')).toHaveLength(1)
   })
 
-  it('bes versiyondan sonrasi kesilmez: "tumunu gor" hepsini acar, yuklenirken "yok" demez', async () => {
+  it('versions after five are not cut off: "see all" opens them all, it does not say "none" while loading', async () => {
     const versions = Array.from({ length: 7 }, (_, index) =>
       makeVersion({ id: `ver-${7 - index}`, version_no: 7 - index }),
     )
@@ -103,14 +103,14 @@ describe('Modeller', () => {
     expect(calls.filter((call) => call.path.endsWith('/versions'))).toHaveLength(1)
   })
 
-  it('versiyonu olmayan model: istek beklemeden "versiyon yok"', async () => {
+  it('a model without versions: "no versions" without waiting for a request', async () => {
     stubApi({ '/v1/models': page([{ ...MODEL, latest_version: null, version_count: 0 }]) })
     renderWithProviders(<ModelsPage />)
     expect(await screen.findByText(t('flows.models.noVersions'))).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /\(\d+\)/ })).toBeNull()
   })
 
-  it('bos durumda tamamlanmis egitimlerden versiyon olusturma yolu', async () => {
+  it('in the empty state, a way to create a version from completed trainings', async () => {
     const { calls } = stubApi({
       '/v1/models': page([]),
       '/v1/training/jobs': page([makeJob()]),
@@ -133,7 +133,7 @@ describe('Modeller', () => {
     expect(calls.some((call) => call.method === 'POST')).toBe(false)
   })
 
-  it('tum versiyonlar yuklenemezse hata ve yeniden dene; deneme listeyi getirir', async () => {
+  it('if all versions fail to load an error and retry; retrying fetches the list', async () => {
     let fail = true
     const versions = [
       makeVersion({ id: 'ver-2', version_no: 2 }),

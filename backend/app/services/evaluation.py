@@ -35,7 +35,7 @@ async def get_suite(session: AsyncSession, suite_id: uuid.UUID) -> EvaluationSui
         await session.execute(select(EvaluationSuite).where(EvaluationSuite.id == suite_id))
     ).scalar_one_or_none()
     if suite is None:
-        raise NotFoundError("Degerlendirme seti bulunamadi.")
+        raise NotFoundError("Evaluation suite not found.")
     return suite
 
 
@@ -44,7 +44,7 @@ async def get_run(session: AsyncSession, run_id: uuid.UUID) -> EvaluationRun:
         await session.execute(select(EvaluationRun).where(EvaluationRun.id == run_id))
     ).scalar_one_or_none()
     if run is None:
-        raise NotFoundError("Degerlendirme calistirmasi bulunamadi.")
+        raise NotFoundError("Evaluation run not found.")
     return run
 
 
@@ -68,7 +68,7 @@ def request_cancel(run: EvaluationRun) -> bool:
     (live, 2026-10-09).
     """
     if run.status in TERMINAL_STATUSES:
-        raise ConflictError("Degerlendirme zaten sonlanmis.", code="evaluation_terminal")
+        raise ConflictError("The evaluation has already finished.", code="evaluation_terminal")
     run.cancel_requested_at = utcnow()
     if run.status != str(EvaluationStatus.QUEUED):
         return True
@@ -78,7 +78,7 @@ def request_cancel(run: EvaluationRun) -> bool:
 
 def mark_cancelled(run: EvaluationRun) -> None:
     run.status = str(EvaluationStatus.CANCELLED)
-    run.error_message = "Degerlendirme kullanici tarafindan iptal edildi."
+    run.error_message = "The evaluation was cancelled by the user."
     run.finished_at = utcnow()
 
 
@@ -394,7 +394,7 @@ def resolve_binary_task(
 
     if len({str(p["y_true"]) for p in predictions}) < 2:
         return not_applicable(
-            "Degerlendirme setinde yalnizca tek sinif var; ROC/PR egrisi tanimsiz."
+            "The evaluation set has only one class; the ROC/PR curve is undefined."
         )
 
     positive: list[str]
@@ -402,8 +402,8 @@ def resolve_binary_task(
     if positive_label is not None:
         if str(positive_label) not in space:
             return not_applicable(
-                f"Yapilandirilan pozitif sinif '{positive_label}' ne setteki ne de modelin "
-                f"etiketlerinde var ({', '.join(space)})."
+                f"The configured positive class '{positive_label}' is in neither the set's "
+                f"nor the model's labels ({', '.join(space)})."
             )
         positive = [str(positive_label)]
         source = "config"
@@ -413,8 +413,8 @@ def resolve_binary_task(
         source = "config_negative_labels"
         if not positive or len(positive) == len(space):
             return not_applicable(
-                "negative_labels yapilandirmasi setteki etiketleri iki gruba ayirmiyor "
-                f"(etiketler: {', '.join(space)})."
+                "The negative_labels setting does not split the set's labels into two groups "
+                f"(labels: {', '.join(space)})."
             )
     elif len(labels) == 2:
         negatives = [label for label in labels if _label_key(label) in NEGATIVE_LABEL_HINTS]
@@ -444,29 +444,29 @@ def resolve_binary_task(
             source = "label_semantics"
         else:
             return not_applicable(
-                f"Cok sinifli sette ({len(labels)} sinif) pozitif/negatif ayrimi tanimli "
-                "degil. ROC-AUC, PR-AUC ve sabit TPR'de FPR icin metric_config.positive_label "
-                "(bire-karsi-hepsi) ya da metric_config.negative_labels (ornegin 'benign') "
-                "verin."
+                f"In a multi-class set ({len(labels)} classes) there is no positive/negative "
+                "split. For ROC-AUC, PR-AUC and FPR at a fixed TPR, set "
+                "metric_config.positive_label (one-vs-rest) or metric_config.negative_labels "
+                "(for example 'benign')."
             )
 
     negative = [label for label in space if label not in positive]
     y_true = [1 if str(p["y_true"]) in positive else 0 for p in predictions]
     if len(set(y_true)) < 2:
         return not_applicable(
-            "Degerlendirme setinde pozitif ve negatif siniflarin ikisi birden yok; "
-            "ROC/PR egrisi tanimsiz."
+            "The evaluation set does not have both positive and negative classes; "
+            "the ROC/PR curve is undefined."
         )
     if prob_rows is None:
         return not_applicable(
-            "Tahmin dosyasi hangi olasiligin hangi sinifa ait oldugunu soylemiyor "
-            "(probability_labels yok); pozitif sinifin skoru bilinmeden ROC/PR "
-            "hesaplanmaz."
+            "The prediction file does not say which probability belongs to which class "
+            "(no probability_labels); ROC/PR cannot be computed without the positive "
+            "class's score."
         )
     if score_source == "y_score_label" and set(prob_rows[0]) != set(positive):
         return not_applicable(
-            "Tahmin dosyasinda yalnizca tek bir sinifin olasiligi var ve bu sinif "
-            "pozitif sinif degil."
+            "The prediction file has the probability of only one class, and that class "
+            "is not the positive class."
         )
     y_score = [sum(row.get(label, 0.0) for label in positive) for row in prob_rows]
     if len(labels) == 2 and len(positive) == 1:
@@ -488,19 +488,20 @@ def resolve_binary_task(
 
 
 BINARY_SOURCE_NOTES = {
-    "config": "Pozitif sinif set yapilandirmasindan (positive_label).",
-    "config_negative_labels": "Negatif siniflar set yapilandirmasindan (negative_labels).",
+    "config": "Positive class from the suite configuration (positive_label).",
+    "config_negative_labels": "Negative classes from the suite configuration (negative_labels).",
     "label_semantics": (
-        "Pozitif sinif etiket anlamindan secildi (or. benign/normal negatif, "
-        "attack/anomaly pozitif). Farkliysa metric_config.positive_label verin."
+        "Positive class chosen from the label names (e.g. benign/normal negative, "
+        "attack/anomaly positive). If that is wrong, set metric_config.positive_label."
     ),
     "model_positive_class": (
-        "Etiketlerden anlam cikmadi; modelin pozitif sinifi (ikili modelde son sinif) "
-        "kullanildi. Farkliysa metric_config.positive_label verin."
+        "The label names did not say which class is positive; the model's positive class "
+        "(the last class of a two-class model) was used. If that is wrong, set "
+        "metric_config.positive_label."
     ),
     "minority_class": (
-        "Etiketlerden anlam cikmadi; setteki azinlik sinif pozitif sayildi. "
-        "Farkliysa metric_config.positive_label verin."
+        "The label names did not say which class is positive; the minority class of the "
+        "set was counted as positive. If that is wrong, set metric_config.positive_label."
     ),
 }
 
@@ -589,7 +590,8 @@ def score_classification(
     if task["applicable"]:
         public_task["note"] = BINARY_SOURCE_NOTES.get(task["source"], "")
         public_task["score"] = (
-            "Pozitif sinif(lar)in model olasiliklarinin toplami; esik kurali skor >= esik."
+            "Sum of the model's probabilities for the positive class(es); threshold rule "
+            "score >= threshold."
         )
     results["binary_task"] = public_task
     if task["applicable"]:
@@ -689,7 +691,7 @@ def score_classification(
     if subgroup_field:
         subgroups: dict[str, list[int]] = {}
         for index, prediction in enumerate(predictions):
-            key = str(prediction.get(subgroup_field, "bilinmiyor"))
+            key = str(prediction.get(subgroup_field, "unknown"))
             subgroups.setdefault(key, []).append(index)
         results["subgroups"] = {
             name: {
@@ -706,15 +708,15 @@ def score_classification(
             "hide_accuracy": True,
             "primary_metric": "pr_auc",
             "note": (
-                "Sinif dengesizligi nedeniyle accuracy vurgulanmaz; PR-AUC ve "
-                "sabit TPR'de FPR birincil gostergelerdir."
+                "Accuracy is not emphasized because of class imbalance; PR-AUC and "
+                "FPR at a fixed TPR are the primary indicators."
             ),
         }
     elif domain == str(ProjectDomain.HEALTH):
         results["display_policy"] = {
             "code": "health",
             "primary_metric": "recall",
-            "note": "Kalibrasyon ve duyarlilik oncelikli esik secimi gosterilir.",
+            "note": "Threshold selection that prioritizes calibration and sensitivity is shown.",
         }
     return results
 
@@ -908,7 +910,7 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
     """
     checks: list[dict[str, Any]] = []
 
-    # Each check is described in two forms: `detail` (an ASCII Turkish sentence; a
+    # Each check is described in two forms: `detail` (the server's sentence; a
     # fallback for API clients and the old UI) and `code` + `params` (the UI builds
     # the sentence in its own language, with the numbers in its own format). For a
     # check with several reasons, `parts` carries the code of each reason in order.
@@ -936,23 +938,24 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "discrimination",
             CHECK_NOT_MEASURED,
-            "Yargic hicbir ornekte okunabilir bir puan uretmedi; ayirt etme olculemedi.",
+            "The judge produced no readable score for any sample; discrimination could not "
+            "be measured.",
             "no_readable_score",
         )
     elif summary.get("degenerate"):
         add(
             "discrimination",
             CHECK_FAILED,
-            "Yargic tum orneklere ayni puani verdi; bu puan ayirt etmiyor "
-            "ve karsilastirmada kullanilamaz.",
+            "The judge gave every sample the same score; the score does not discriminate "
+            "and cannot be used for comparison.",
             "all_same_score",
         )
     elif summary.get("degenerate_criteria"):
         add(
             "discrimination",
             CHECK_FAILED,
-            "Su olcut(ler) tum orneklere ayni puani verdi ve hicbir sey "
-            f"olcmuyor: {', '.join(summary['degenerate_criteria'])}.",
+            "These criteria gave every sample the same score and measure "
+            f"nothing: {', '.join(summary['degenerate_criteria'])}.",
             "degenerate_criteria",
             {"criteria": list(summary["degenerate_criteria"])},
         )
@@ -960,7 +963,7 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "discrimination",
             CHECK_PASSED,
-            f"Puanlar {summary.get('distinct_scores')} farkli deger aldi.",
+            f"Scores took {summary.get('distinct_scores')} distinct values.",
             "distinct_scores",
             {"distinct_scores": summary.get("distinct_scores")},
         )
@@ -971,16 +974,16 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "readability",
             CHECK_NOT_MEASURED,
-            "Okunamayan cevap orani hesaplanmadi.",
+            "The unreadable-answer rate was not computed.",
             "parse_rate_unknown",
         )
     elif rate >= HIGH_PARSE_FAILURE_RATE:
         add(
             "readability",
             CHECK_FAILED,
-            f"Orneklerin %{rate * 100:.0f}'i puanlanamadi: yargic okunabilir bir "
-            "sayi uretmedi. Ortalama yalnizca ayristirilabilen azinligi temsil "
-            "eder; daha yetkin bir yargic modeli secin.",
+            f"{rate * 100:.0f}% of samples could not be scored: the judge did not produce "
+            "a readable number. The mean represents only the parseable minority; "
+            "choose a more capable judge model.",
             "parse_failures_high",
             {"unreadable_fraction": rate},
         )
@@ -988,7 +991,7 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "readability",
             CHECK_PASSED,
-            f"Okunamayan cevap orani %{rate * 100:.1f}.",
+            f"Unreadable-answer rate: {rate * 100:.1f}%.",
             "parse_failures_low",
             {"unreadable_fraction": rate},
         )
@@ -1003,7 +1006,7 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "reference_discrimination",
             CHECK_NOT_MEASURED,
-            "Referans kontrolu kosulmadi (reference_probe kapali olabilir).",
+            "The reference check was not run (reference_probe may be off).",
             "reference_not_run",
         )
     else:
@@ -1017,7 +1020,7 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
             add(
                 "reference_discrimination",
                 CHECK_PASSED,
-                f"Altin cevap modelin cevabindan {gap:.2f} puan yuksek puanlandi.",
+                f"The gold answer scored {gap:.2f} points higher than the model's answer.",
                 "reference_higher",
                 {"gap": round(gap, 2)},
             )
@@ -1025,10 +1028,11 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
             add(
                 "reference_discrimination",
                 CHECK_FAILED,
-                f"Altin cevap modelin cevabindan yuksek puanlanmadi (fark {gap:+.2f}). "
-                "Iki okumasi var: yargic ayirt etmiyor olabilir ya da model "
-                "gercekten referans duzeyinde olabilir. Her iki durumda da bu "
-                "puanlar modeli referanstan AYIRAMAZ; birkac ornege elle bakin.",
+                "The gold answer did not score higher than the model's answer "
+                f"(difference {gap:+.2f}). There are two readings: the judge may not "
+                "discriminate, or the model may truly be at reference level. Either way "
+                "these scores CANNOT separate the model from the reference; check a few "
+                "samples by hand.",
                 "reference_not_higher",
                 {"gap_delta": round(gap, 2)},
             )
@@ -1045,8 +1049,8 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "position_bias",
             CHECK_NOT_MEASURED,
-            "Pozisyon takasi kosulmadi ya da hicbir ciftte okunabilir bir tercih "
-            "olmadi; yargicin konum yanliligi bilinmiyor.",
+            "The position swap was not run, or no pair produced a readable preference; "
+            "the judge's position bias is unknown.",
             "position_not_run",
         )
     else:
@@ -1055,8 +1059,8 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         unreadable_rate = unreadable / (pair_count + unreadable) if pair_count + unreadable else 0.0
         reliable = not position.get("underpowered") and unreadable_rate < HIGH_PARSE_FAILURE_RATE
         caveat = (
-            f"Yalnizca {pair_count} okunabilir cift var "
-            f"({unreadable} cift okunamadi, en az {judge.MIN_POSITION_PROBE} gerekir)."
+            f"Only {pair_count} readable pairs "
+            f"({unreadable} unreadable; at least {judge.MIN_POSITION_PROBE} needed)."
         )
         caveat_params = {
             "pair_count": pair_count,
@@ -1091,7 +1095,8 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
             add(
                 "position_bias",
                 CHECK_NOT_MEASURED,
-                f"{caveat} Bu kadar az kanitla yanlilik yok denemez; olculmemis sayilir.",
+                f"{caveat} With this little evidence the absence of bias cannot be "
+                "claimed; it counts as not measured.",
                 "position_unreliable",
                 caveat_params,
             )
@@ -1099,8 +1104,8 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
             add(
                 "position_bias",
                 CHECK_PASSED,
-                f"Ilk konum orani {position.get('first_position_rate')} "
-                f"(tarafsiz deger 0.50), celiski orani {position.get('conflict_rate')}.",
+                f"First-slot rate {position.get('first_position_rate')} "
+                f"(unbiased value 0.50), conflict rate {position.get('conflict_rate')}.",
                 "position_passed",
                 {
                     "first_position_rate": position.get("first_position_rate"),
@@ -1118,18 +1123,18 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "human_agreement",
             CHECK_NOT_MEASURED,
-            "Insan referans kumesiyle karsilastirilmadi; yargicin gecerliligi "
-            "yalnizca kendi ic tutarliligina dayaniyor.",
+            "Not compared with a human reference set; the judge's validity rests only on "
+            "its own internal consistency.",
             "human_not_compared",
         )
     elif not human.get("meets_floor"):
         add(
             "human_agreement",
             CHECK_FAILED,
-            f"Insan uyumu kappa={human['kappa']} ({human.get('interpretation')}), "
-            f"aranan taban {human.get('floor')}. Ham eslesme %"
-            f"{(human.get('raw_agreement') or 0) * 100:.0f} gorunuyor ama "
-            f"{(human.get('inflation') or 0) * 100:.0f} puani sansa dusuyor.",
+            f"Human agreement kappa={human['kappa']} ({human.get('interpretation')}), "
+            f"required floor {human.get('floor')}. Raw agreement looks like "
+            f"{(human.get('raw_agreement') or 0) * 100:.0f}%, but "
+            f"{(human.get('inflation') or 0) * 100:.0f} points of it are due to chance.",
             "human_below_floor",
             {
                 "kappa": human["kappa"],
@@ -1145,9 +1150,9 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "human_agreement",
             CHECK_NOT_MEASURED,
-            f"Insan uyumu kappa={human['kappa']} ama yalnizca {human.get('item_count')} "
-            f"madde uzerinde (en az {human.get('minimum_items')} gerekir); bu sayida "
-            "kappa gurultudur ve olculmus sayilmaz.",
+            f"Human agreement kappa={human['kappa']}, but over only "
+            f"{human.get('item_count')} items (at least {human.get('minimum_items')} "
+            "needed); at that size kappa is noise and does not count as measured.",
             "human_underpowered",
             {
                 "kappa": human["kappa"],
@@ -1159,7 +1164,7 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         add(
             "human_agreement",
             CHECK_PASSED,
-            f"Insan uyumu kappa={human['kappa']} ({human.get('interpretation')}).",
+            f"Human agreement kappa={human['kappa']} ({human.get('interpretation')}).",
             "human_passed",
             {"kappa": human["kappa"], "interpretation": human.get("interpretation")},
         )
@@ -1204,13 +1209,13 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
 LOSS_SCOPE_COMPLETION = "completion"
 LOSS_DEFINITIONS = {
     "eval_loss": (
-        "Ornek basina, yalnizca referans yanit tokenlari uzerinde ortalama negatif "
-        "log-olabilirlik (istem tokenlari maskeli); orneklere gore ortalama. Egitimdeki "
-        "eval/loss ile ayni kapsam (bolumler farkli olabilir)."
+        "Mean negative log-likelihood per sample over the reference answer tokens only "
+        "(prompt tokens masked); averaged over samples. Same scope as eval/loss in "
+        "training (the splits may differ)."
     ),
     "eval_loss_full_sequence": (
-        "Istem DAHIL tum sohbet dizisi uzerinde ortalama kayip (eski kosturucu). "
-        "Egitimdeki eval/loss ile KARSILASTIRILAMAZ."
+        "Mean loss over the whole chat sequence INCLUDING the prompt (old runner). "
+        "NOT COMPARABLE with eval/loss in training."
     ),
 }
 
@@ -1394,8 +1399,9 @@ def score_embedding(predictions: list[dict[str, Any]], k_values: list[int]) -> d
     if relevant_counts is None:
         results["undefined_metrics"] = {
             f"{name}@{k}": (
-                "Tahmin dosyasinda sorgu basina toplam ilgili belge sayisi (relevant_count) "
-                "yok; recall ve nDCG getirilenlerden hesaplanirsa sisik cikar, raporlanmaz."
+                "The prediction file has no total relevant document count per query "
+                "(relevant_count); recall and nDCG computed from the retrieved results "
+                "would be inflated, so they are not reported."
             )
             for name in ("recall", "ndcg")
             for k in k_values
@@ -1492,7 +1498,7 @@ async def previous_version_baseline(
         return {
             "kind": "previous_version",
             "available": False,
-            "note": "Bu gold set uzerinde olculmus baska bir versiyon yok.",
+            "note": "No other version has been measured on this gold set.",
         }
     suite = await session.get(EvaluationSuite, eval_run.suite_id)
     mismatch = precision_mismatch(suite, eval_run, previous) if suite is not None else None
@@ -1501,9 +1507,9 @@ async def previous_version_baseline(
             "kind": "previous_version",
             "available": False,
             "note": (
-                "Onceki versiyon farkli bir hassasiyetle olculdu "
-                f"({mismatch['other'] or 'kayitsiz'} / bu kosu {mismatch['candidate']}); "
-                "karsilastirilamaz. Onceki versiyonu ayni setle yeniden degerlendirin."
+                "The previous version was measured at a different precision "
+                f"({mismatch['other'] or 'unrecorded'} / this run {mismatch['candidate']}); "
+                "they cannot be compared. Re-evaluate the previous version on the same suite."
             ),
             "precision_mismatch": mismatch,
             "evaluation_run_id": str(previous.id),
@@ -1518,7 +1524,7 @@ async def previous_version_baseline(
         return {
             "kind": "previous_version",
             "available": False,
-            "note": "Onceki kosuda sayisal metrik yok.",
+            "note": "The previous run has no numeric metrics.",
         }
     return {
         "kind": "previous_version",
@@ -1549,7 +1555,7 @@ def compute_baseline(
             return {
                 "kind": kind,
                 "available": False,
-                "note": f"'{kind}' bu yolda hesaplanmaz.",
+                "note": f"'{kind}' is not computed on this path.",
             }
         return {
             "kind": kind,
@@ -1560,7 +1566,7 @@ def compute_baseline(
     return {
         "kind": kind,
         "available": False,
-        "note": "Bu gorev tipi icin otomatik baseline hesaplanmaz.",
+        "note": "No automatic baseline is computed for this task type.",
     }
 
 
@@ -1643,7 +1649,7 @@ async def score_evaluation_run(session: AsyncSession, eval_run: EvaluationRun) -
     config = suite.metric_config_json or {}
     predictions = await load_predictions(eval_run.id)
     if not predictions:
-        raise ValidationError("Tahmin dosyasi bos.", code="empty_predictions")
+        raise ValidationError("The prediction file is empty.", code="empty_predictions")
 
     judge_identity = await load_judge_metadata(eval_run.id)
     raw_criteria = (judge_identity or {}).get("criteria")
@@ -1818,28 +1824,28 @@ EVALUABLE_TASK_TYPES = frozenset(
 # REASON.
 UNSUPPORTED_EVAL_REASONS: dict[str, str] = {
     str(TaskType.LLM_PREFERENCE): (
-        "Tercih verisi (prompt/chosen/rejected) tek bir referans yanit vermez; "
-        "uretim tabanli puanlama bu veriye uymuyor."
+        "Preference data (prompt/chosen/rejected) does not give a single reference "
+        "answer; generation-based scoring does not fit this data."
     ),
     str(TaskType.LLM_PRETRAIN): (
-        "Ham metinde istem/yanit ayrimi yoktur. Devam egitiminin kalitesi "
-        "perplexity ile olculur; bunu egitim kosusunun kendi metrikleri verir."
+        "Raw text has no prompt/answer split. The quality of continued pretraining is "
+        "measured with perplexity; the training run's own metrics provide it."
     ),
     str(TaskType.TOKEN_CLASSIFICATION): (
-        "Token basina etiket hizalamasi gerekir; kosturucuda bu yol yok."
+        "This needs per-token label alignment; the runner has no such path."
     ),
-    str(TaskType.IMAGE_CLASSIFICATION): "Goruntu kosturucusu degerlendirme hattinda yok.",
-    str(TaskType.TABULAR_CLASSIFICATION): "Tablo kosturucusu degerlendirme hattinda yok.",
+    str(TaskType.IMAGE_CLASSIFICATION): "The evaluation pipeline has no image runner.",
+    str(TaskType.TABULAR_CLASSIFICATION): "The evaluation pipeline has no tabular runner.",
     str(TaskType.RERANKING): (
-        "Yeniden siralama kalitesi Retrieval sayfasindan olculur (sorgu kumesi + nDCG/MRR)."
+        "Reranking quality is measured on the Retrieval page (query set + nDCG/MRR)."
     ),
     str(TaskType.EMBEDDING): (
-        "Gomme kalitesi Retrieval sayfasindan olculur. Buradaki puanlayicinin "
-        "bekledigi tahmin bicimini kosturucu uretmiyor."
+        "Embedding quality is measured on the Retrieval page. The runner does not "
+        "produce the prediction format the scorer here expects."
     ),
     str(TaskType.AUDIO_CLASSIFICATION): (
-        "Puanlayici hazir ama kosturucuda ses siniflandirma yolu yok; "
-        "metin alani arayan siniflandirici ses manifestini okuyamaz."
+        "The scorer is ready, but the runner has no audio classification path; a "
+        "classifier that looks for a text field cannot read an audio manifest."
     ),
 }
 
@@ -1851,7 +1857,7 @@ def assert_evaluable(task_type: str) -> None:
     reason = UNSUPPORTED_EVAL_REASONS.get(task_type)
     if reason is not None:
         raise ValidationError(
-            f"'{task_type}' gorev tipi icin degerlendirme kosulamaz. {reason}",
+            f"Evaluation cannot run for the '{task_type}' task type. {reason}",
             code="task_type_not_evaluable",
             detail={
                 "task_type": task_type,
@@ -1861,7 +1867,7 @@ def assert_evaluable(task_type: str) -> None:
     # Neither a supported nor a known type: `task_type` was free text and a value
     # like "muz-siniflandirma" was accepted.
     raise ValidationError(
-        f"'{task_type}' bilinen bir gorev tipi degil.",
+        f"'{task_type}' is not a known task type.",
         code="unknown_task_type",
         detail={
             "task_type": task_type,
@@ -1882,18 +1888,18 @@ def assert_judge_config(task_type: str, metric_config: dict[str, Any]) -> None:
         return
     if task_type != str(TaskType.LLM_SFT):
         raise ValidationError(
-            f"LLM-as-judge yalnizca '{TaskType.LLM_SFT}' gorevinde kullanilir; "
-            f"'{task_type}' icin dogru/yanlis zaten olculuyor.",
+            f"LLM-as-judge is only used for the '{TaskType.LLM_SFT}' task; "
+            f"for '{task_type}' right/wrong is already measured.",
             code="judge_task_unsupported",
         )
     if not raw.get("model_ref") and not raw.get("base_model_id"):
         raise ValidationError(
-            "LLM-as-judge acik ama yargic modeli secilmedi "
-            "(judge.base_model_id veya judge.model_ref).",
+            "LLM-as-judge is on but no judge model was selected "
+            "(judge.base_model_id or judge.model_ref).",
             code="judge_model_required",
         )
     # Rubric and scale validation in one place: `judge.resolve`.
-    judge.resolve({**metric_config, "judge": {**raw}}, model_ref="dogrulama")
+    judge.resolve({**metric_config, "judge": {**raw}}, model_ref="validation")
 
 
 DEFAULT_EVAL_SPLIT = "test"
@@ -1929,9 +1935,9 @@ async def assert_split_available(
     available = {name: count for name, count in counts.items() if count > 0}
     listing = ", ".join(f"{name} ({count})" for name, count in sorted(available.items()))
     raise ValidationError(
-        f"Veri setinde '{split}' bolumu yok ya da bos. Mevcut bolumler: {listing or 'yok'}. "
-        "Degerlendirme baska bir bolume SESSIZCE dusmez; metric_config.split ile mevcut "
-        "bir bolumu secin.",
+        f"The dataset has no '{split}' split, or it is empty. Available splits: "
+        f"{listing or 'none'}. Evaluation does not SILENTLY fall back to another split; "
+        "choose an available split with metric_config.split.",
         code="split_not_found",
         detail={"split": split, "available": available},
     )
@@ -1966,7 +1972,7 @@ def run_settings(metric_config: dict[str, Any]) -> dict[str, Any]:
         first = exc.errors()[0]
         field = ".".join(str(part) for part in first.get("loc", ())) or "metric_config"
         raise ValidationError(
-            f"metric_config.{field}: {first.get('msg', 'gecersiz deger')}",
+            f"metric_config.{field}: {first.get('msg', 'invalid value')}",
             code="metric_config_invalid",
             detail={"field": field},
         ) from exc
@@ -2000,7 +2006,10 @@ async def create_suite(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        raise ConflictError("Bu projede ayni isimde bir set var.", code="suite_name_taken")
+        raise ConflictError(
+            "A suite with the same name already exists in this project.",
+            code="suite_name_taken",
+        )
 
     suite = EvaluationSuite(
         project_id=project_id,
@@ -2140,10 +2149,10 @@ async def assert_quantization_runnable(session: AsyncSession, config: dict[str, 
     node = await nodes.current_node(session)
     if nodes.supports_bitsandbytes(node):
         return
-    backend = getattr(node, "backend", None) or "bilinmiyor"
+    backend = getattr(node, "backend", None) or "unknown"
     raise ConflictError(
-        f"bitsandbytes CUDA cekirdeklerine baglidir; bu makinede '{backend}' "
-        f"arka ucu var. Degerlendirme setinin quantization ayarini 'none' yapin.",
+        f"bitsandbytes depends on CUDA kernels; this machine has the '{backend}' "
+        f"backend. Set the evaluation suite's quantization to 'none'.",
         code="bitsandbytes_unavailable",
     )
 
@@ -2168,8 +2177,8 @@ async def assert_weights_present(session: AsyncSession, version: ModelVersion) -
     ).scalar_one_or_none()
     if checkpoint is None or checkpoint.deleted_at is not None:
         raise ConflictError(
-            "Bu versiyonun checkpoint'i silinmis; degerlendirilecek agirlik yok. "
-            "Kaynak kosuyu yeniden calistirin.",
+            "This version's checkpoint was deleted; there are no weights to evaluate. "
+            "Re-run the source training.",
             code="checkpoint_deleted",
         )
 
@@ -2189,10 +2198,10 @@ def assert_has_weights(version: ModelVersion) -> None:
     """
     if version.source_checkpoint_id is None:
         raise ConflictError(
-            "Bu model versiyonuna bagli bir checkpoint yok; degerlendirilecek "
-            "agirlik bulunmuyor. Kaynak kosuda checkpoint uretilmemis olabilir "
-            "(egitim bir checkpoint yazmadan bitmis) ya da checkpoint silinmis "
-            "olabilir. Kosuyu yeniden calistirin veya checkpoint'i geri alin.",
+            "No checkpoint is linked to this model version; there are no weights to "
+            "evaluate. The source run may not have produced a checkpoint (training "
+            "finished without writing one) or the checkpoint may have been deleted. "
+            "Run the training again or restore the checkpoint.",
             code="version_without_checkpoint",
         )
 
@@ -2233,28 +2242,29 @@ async def resolve_judge_session(
             and not (tasks & inference.CAUSAL_TASKS)
         ):
             raise ValidationError(
-                f"Yargic '{judge_base.display_name}' yalnizca bir cikarim oturumunda calisir; "
-                "bu modelle hazir bir oturum acip degerlendirmede yargic oturumu olarak secin.",
+                f"The judge '{judge_base.display_name}' only runs in an inference session; "
+                "open a session with this model and choose it as the judge session.",
                 code="judge_session_required",
                 detail={"judge_model": judge_base.hf_id},
             )
         return None
     if not enabled:
         raise ValidationError(
-            "Bu setin yargici kapali; yargic oturumu verilemez.",
+            "This suite's judge is off; a judge session cannot be given.",
             code="judge_session_without_judge",
         )
     if target_session_id is not None and judge_session_id == target_session_id:
         raise ValidationError(
-            "Olculen oturum kendi yargici olamaz; yargic icin ayri bir oturum secin.",
+            "The measured session cannot be its own judge; choose a separate session for "
+            "the judge.",
             code="judge_session_is_target",
         )
     record = await session.get(InferenceSession, judge_session_id)
     if record is None:
-        raise NotFoundError("Yargic oturumu bulunamadi.", code="judge_session_not_found")
+        raise NotFoundError("Judge session not found.", code="judge_session_not_found")
     if record.project_id != suite.project_id:
         raise ValidationError(
-            "Yargic oturumu ile degerlendirme seti ayni projede olmali.",
+            "The judge session and the evaluation suite must be in the same project.",
             code="judge_session_project_mismatch",
         )
     inference.require_ready(record)
@@ -2271,8 +2281,8 @@ async def resolve_judge_session(
     )
     if not serves_judge:
         raise ValidationError(
-            "Yargic oturumu setin yargic modelini sunmuyor; ayni taban modelle acilmis bir "
-            "oturum secin.",
+            "The judge session does not serve the suite's judge model; choose a session "
+            "opened with the same base model.",
             code="judge_session_model_mismatch",
             detail={
                 "judge_model": judge_base.hf_id if judge_base else model_ref,
@@ -2337,15 +2347,12 @@ async def _create_target_run(
             other_target=model_version_id is not None or checkpoint_id is not None,
         )
     if model_version_id is None and checkpoint_id is None:
-        raise ValidationError(
-            "Bir model versiyonu veya checkpoint secmelisiniz.", code="target_required"
-        )
+        raise ValidationError("Select a model version or a checkpoint.", code="target_required")
     # The mock provider cannot load a real model and produce predictions; the
     # evaluation result is not made up (Section 0.2 / 6.6).
     if settings.compute_provider == "mock":
         raise ConflictError(
-            "Degerlendirme gercek bir compute saglayici gerektirir. "
-            "COMPUTE_PROVIDER=local-docker ile calistirin.",
+            "Evaluation needs a real compute provider. Run with COMPUTE_PROVIDER=local-docker.",
             code="evaluation_requires_real_runner",
         )
 
@@ -2359,7 +2366,7 @@ async def _create_target_run(
             await session.execute(select(ModelVersion).where(ModelVersion.id == model_version_id))
         ).scalar_one_or_none()
         if version is None:
-            raise NotFoundError("Model versiyonu bulunamadi.")
+            raise NotFoundError("Model version not found.")
         await assert_weights_present(session, version)
         is_mock = version.is_mock
 
@@ -2404,22 +2411,24 @@ async def _create_session_run(
 
     if other_target:
         raise ValidationError(
-            "Oturum hedefiyle birlikte model versiyonu ya da checkpoint verilemez.",
+            "A model version or checkpoint cannot be given together with a session target.",
             code="target_ambiguous",
         )
     if suite.task_type not in SESSION_EVALUABLE_TASKS:
         raise ValidationError(
-            f"Oturum hedefi yalnizca uretim gorevlerinde olculur "
-            f"({', '.join(sorted(SESSION_EVALUABLE_TASKS))}); bu set '{suite.task_type}'.",
+            f"A session target is only measured for generation tasks "
+            f"({', '.join(sorted(SESSION_EVALUABLE_TASKS))}); this suite is "
+            f"'{suite.task_type}'.",
             code="session_target_task",
             detail={"task_type": suite.task_type},
         )
     record = await session.get(InferenceSession, inference_session_id)
     if record is None:
-        raise NotFoundError("Cikarim oturumu bulunamadi.", code="inference_session_not_found")
+        raise NotFoundError("Inference session not found.", code="inference_session_not_found")
     if record.project_id != suite.project_id:
         raise ValidationError(
-            "Oturum ile degerlendirme seti ayni projede olmali.", code="target_project_mismatch"
+            "The session and the evaluation suite must be in the same project.",
+            code="target_project_mismatch",
         )
     inference.require_ready(record)
     inference.require_engine(record, pooling=False)
@@ -2528,8 +2537,8 @@ async def delete_suite(session: AsyncSession, suite: EvaluationSuite) -> dict[st
     """
     if suite.is_gold:
         raise ConflictError(
-            "Gold set silinemez: terfi kapisi bu sete bakiyor. Once gold isaretini "
-            "kaldirin ya da baska bir seti gold yapin.",
+            "A gold suite cannot be deleted: the promotion gate looks at it. Remove the "
+            "gold mark first or make another suite gold.",
             code="suite_is_gold",
         )
     runs = list(
@@ -2540,8 +2549,8 @@ async def delete_suite(session: AsyncSession, suite: EvaluationSuite) -> dict[st
     active = [run for run in runs if run.status in ACTIVE_RUN_STATUSES]
     if active:
         raise ConflictError(
-            f"Bu setle kuyrukta ya da calisan {len(active)} degerlendirme var; bitmesini "
-            "bekleyin ya da iptal edin.",
+            f"{len(active)} evaluations with this suite are queued or running; wait for "
+            "them to finish or cancel them.",
             code="suite_runs_active",
             detail={"active_runs": len(active)},
         )

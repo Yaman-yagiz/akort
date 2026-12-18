@@ -70,7 +70,7 @@ class EngineUnreachable(AppError):
 @router.get(
     "/options",
     response_model=InferenceOptions,
-    summary="Oturum secenekleri",
+    summary="Session options",
     dependencies=[Allow("authenticated")],
 )
 async def options(session: DbSession, _user: CurrentUser) -> InferenceOptions:
@@ -80,7 +80,7 @@ async def options(session: DbSession, _user: CurrentUser) -> InferenceOptions:
 @router.get(
     "/capacity",
     response_model=InferenceCapacity,
-    summary="Oturum kapasitesi",
+    summary="Session capacity",
     dependencies=[Allow("infrastructure:read")],
 )
 async def capacity(session: DbSession, _user: CurrentUser) -> InferenceCapacity:
@@ -191,7 +191,7 @@ async def _start_session(
     "/sessions",
     response_model=SessionOut,
     status_code=201,
-    summary="Cikarim oturumu baslat (kuyruga alir)",
+    summary="Start an inference session (queued)",
     dependencies=[Allow("inference:run")],
 )
 async def create_session(
@@ -208,7 +208,7 @@ async def create_session(
     "/sessions/{session_id}/relaunch",
     response_model=SessionOut,
     status_code=201,
-    summary="Ayni ayarlarla yeni oturum hazirla",
+    summary="Prepare a new session with the same settings",
     dependencies=[Allow("inference:run")],
 )
 async def relaunch_session(
@@ -223,12 +223,12 @@ async def relaunch_session(
     previous = await _session_for(session, session_id, user)
     if previous.status not in service.TERMINAL:
         raise ConflictError(
-            "Oturum hala acik; yeniden hazirlamak icin once durdurun.",
+            "The session is still open; stop it before preparing it again.",
             code="inference_session_active",
         )
     if previous.base_model_id is None and previous.model_version_id is None:
         raise ConflictError(
-            "Oturumun modeli artik yok (silinmis); yeni oturumu formdan acin.",
+            "The session's model no longer exists (deleted); open a new session from the form.",
             code="inference_source_missing",
         )
     payload = SessionCreate(
@@ -270,7 +270,7 @@ def _previous_weights(previous: InferenceSession) -> SessionWeights:
 @router.get(
     "/sessions",
     response_model=Page[SessionOut],
-    summary="Oturumlar",
+    summary="Sessions",
     dependencies=[Allow("project:read")],
 )
 async def list_sessions(
@@ -316,7 +316,7 @@ async def _session_for(
 @router.get(
     "/sessions/{session_id}",
     response_model=SessionOut,
-    summary="Oturum",
+    summary="Session",
     dependencies=[Allow("project:read")],
 )
 async def get_session(session_id: uuid.UUID, session: DbSession, user: CurrentUser) -> SessionOut:
@@ -326,7 +326,7 @@ async def get_session(session_id: uuid.UUID, session: DbSession, user: CurrentUs
 @router.get(
     "/sessions/{session_id}/logs",
     response_model=SessionLogs,
-    summary="Motor ciktisi",
+    summary="Engine output",
     dependencies=[Allow("project:read")],
 )
 async def session_logs(session_id: uuid.UUID, session: DbSession, user: CurrentUser) -> SessionLogs:
@@ -337,7 +337,7 @@ async def session_logs(session_id: uuid.UUID, session: DbSession, user: CurrentU
 @router.post(
     "/sessions/{session_id}/stop",
     response_model=SessionOut,
-    summary="Oturumu durdur",
+    summary="Stop a session",
     dependencies=[Allow("inference:run", archived_ok=True)],
 )
 async def stop_session(
@@ -372,7 +372,7 @@ async def stop_session(
 @router.delete(
     "/sessions/{session_id}",
     response_model=MessageResponse,
-    summary="Bitmis oturumu sil",
+    summary="Delete a finished session",
     dependencies=[Allow("inference:run", archived_ok=True)],
 )
 async def delete_session(
@@ -387,13 +387,13 @@ async def delete_session(
     record = await _session_for(session, session_id, user)
     if payload.confirm_name.strip() != record.name:
         raise ValidationError(
-            "Onay icin oturumun adini birebir yazin.",
+            "To confirm, type the session name exactly.",
             code="confirmation_mismatch",
             detail={"expected": record.name},
         )
     if record.status not in service.TERMINAL:
         raise ConflictError(
-            "Acik oturum silinemez; once durdurun.",
+            "An open session cannot be deleted; stop it first.",
             code="inference_session_active",
             detail={"status": record.status},
         )
@@ -410,7 +410,7 @@ async def delete_session(
         detail={"name": record.name},
     )
     await session.delete(record)
-    return MessageResponse(message="Oturum silindi.")
+    return MessageResponse(message="Session deleted.")
 
 
 # --- OpenAI-compatible proxy --------------------------------------------------------
@@ -426,13 +426,13 @@ async def _json_body(request: Request) -> Any:
     try:
         return await request.json()
     except ValueError as exc:
-        raise ValidationError("Istek govdesi gecerli bir JSON degil.", code="invalid_body") from exc
+        raise ValidationError("The request body is not valid JSON.", code="invalid_body") from exc
 
 
 def _engine_payload(record: InferenceSession, body: dict[str, Any]) -> dict[str, Any]:
     """The client's body; `model` is pinned to the session's name, limits are checked."""
     if not isinstance(body, dict):
-        raise ValidationError("Istek govdesi bir JSON nesnesi olmali.", code="invalid_body")
+        raise ValidationError("The request body must be a JSON object.", code="invalid_body")
     payload = dict(body)
     payload["model"] = record.served_model_name
     config = SessionConfig.model_validate(record.config_json or {})
@@ -441,14 +441,14 @@ def _engine_payload(record: InferenceSession, body: dict[str, Any]) -> dict[str,
         not isinstance(max_tokens, int) or max_tokens < 1 or max_tokens > config.max_model_len
     ):
         raise ValidationError(
-            f"max_tokens 1 ile {config.max_model_len} arasinda olmali.",
+            f"max_tokens must be between 1 and {config.max_model_len}.",
             code="inference_bad_max_tokens",
             detail={"max": config.max_model_len},
         )
     choices = payload.get("n", 1)
     if not isinstance(choices, int) or not 1 <= choices <= MAX_CHOICES:
         raise ValidationError(
-            f"n 1 ile {MAX_CHOICES} arasinda olmali.", code="inference_bad_choices"
+            f"n must be between 1 and {MAX_CHOICES}.", code="inference_bad_choices"
         )
     return payload
 
@@ -464,7 +464,7 @@ async def _forward(record: InferenceSession, path: str, body: dict[str, Any]) ->
     except httpx.HTTPError as exc:
         await client.aclose()
         raise EngineUnreachable(
-            "Cikarim motoruna ulasilamadi; oturum kapanmis olabilir.",
+            "Could not reach the inference engine; the session may have closed.",
             detail={"error": type(exc).__name__},
         ) from exc
 
@@ -497,7 +497,7 @@ async def _forward(record: InferenceSession, path: str, body: dict[str, Any]) ->
 
 @router.post(
     "/sessions/{session_id}/v1/chat/completions",
-    summary="OpenAI uyumlu sohbet",
+    summary="OpenAI-compatible chat",
     dependencies=[Allow("inference:use")],
 )
 async def chat_completions(
@@ -509,7 +509,7 @@ async def chat_completions(
 
 @router.post(
     "/sessions/{session_id}/v1/completions",
-    summary="OpenAI uyumlu metin tamamlama",
+    summary="OpenAI-compatible text completion",
     dependencies=[Allow("inference:use")],
 )
 async def completions(
@@ -524,14 +524,14 @@ async def _forward_pooling(record: InferenceSession, path: str, body: Any) -> Re
     service.require_ready(record)
     service.require_engine(record, pooling=True)
     if not isinstance(body, dict):
-        raise ValidationError("Istek govdesi bir JSON nesnesi olmali.", code="invalid_body")
+        raise ValidationError("The request body must be a JSON object.", code="invalid_body")
     payload = {**body, "model": record.served_model_name}
     try:
         async with httpx.AsyncClient(timeout=PROXY_TIMEOUT) as client:
             upstream = await client.post(f"{service.api_base_url(record)}{path}", json=payload)
     except httpx.HTTPError as exc:
         raise EngineUnreachable(
-            "Cikarim motoruna ulasilamadi; oturum kapanmis olabilir.",
+            "Could not reach the inference engine; the session may have closed.",
             detail={"error": type(exc).__name__},
         ) from exc
     try:
@@ -543,7 +543,7 @@ async def _forward_pooling(record: InferenceSession, path: str, body: Any) -> Re
 
 @router.post(
     "/sessions/{session_id}/v1/embeddings",
-    summary="OpenAI uyumlu gomme",
+    summary="OpenAI-compatible embeddings",
     dependencies=[Allow("inference:use")],
 )
 async def embeddings(
@@ -555,7 +555,7 @@ async def embeddings(
 
 @router.post(
     "/sessions/{session_id}/v1/rerank",
-    summary="Yeniden siralama (vLLM bicimi)",
+    summary="Rerank (vLLM format)",
     dependencies=[Allow("inference:use")],
 )
 async def rerank(
@@ -567,7 +567,7 @@ async def rerank(
 
 @router.get(
     "/sessions/{session_id}/v1/models",
-    summary="OpenAI uyumlu model listesi",
+    summary="OpenAI-compatible model list",
     dependencies=[Allow("project:read")],
 )
 async def models(session_id: uuid.UUID, session: DbSession, user: CurrentUser) -> dict[str, Any]:
@@ -595,7 +595,7 @@ async def models(session_id: uuid.UUID, session: DbSession, user: CurrentUser) -
     "/sessions/{session_id}/benchmarks",
     response_model=BenchmarkOut,
     status_code=201,
-    summary="Kapasite olcumu baslat",
+    summary="Start a capacity benchmark",
     dependencies=[Allow("inference:run")],
 )
 async def create_benchmark(
@@ -611,8 +611,8 @@ async def create_benchmark(
     config = SessionConfig.model_validate(record.config_json or {})
     if payload.input_tokens + payload.output_tokens > config.max_model_len:
         raise ValidationError(
-            f"Istem + yanit ({payload.input_tokens + payload.output_tokens} token) oturumun "
-            f"en uzun boyunu ({config.max_model_len}) asiyor.",
+            f"Prompt + response ({payload.input_tokens + payload.output_tokens} tokens) "
+            f"exceeds the session's maximum length ({config.max_model_len}).",
             code="inference_benchmark_too_long",
             detail={"max_model_len": config.max_model_len},
         )
@@ -629,7 +629,7 @@ async def create_benchmark(
     if running:
         # If two measurements share the same engine, both are wrong.
         raise ConflictError(
-            "Bu oturumda suren bir olcum var; bitmesini bekleyin.",
+            "A benchmark is already running in this session; wait for it to finish.",
             code="inference_benchmark_running",
         )
     benchmark = InferenceBenchmark(
@@ -664,7 +664,7 @@ async def create_benchmark(
 @router.get(
     "/benchmarks",
     response_model=list[BenchmarkOut],
-    summary="Kapasite olcumleri",
+    summary="Capacity benchmarks",
     dependencies=[Allow("project:read")],
 )
 async def list_benchmarks(
@@ -687,7 +687,7 @@ async def list_benchmarks(
 @router.get(
     "/benchmarks/{benchmark_id}",
     response_model=BenchmarkOut,
-    summary="Kapasite olcumu",
+    summary="Capacity benchmark",
     dependencies=[Allow("project:read")],
 )
 async def get_benchmark(
@@ -697,7 +697,7 @@ async def get_benchmark(
     if benchmark is None:
         from app.core.errors import NotFoundError
 
-        raise NotFoundError("Olcum bulunamadi.", code="inference_benchmark_not_found")
+        raise NotFoundError("Benchmark not found.", code="inference_benchmark_not_found")
     await get_project_for_user(session, benchmark.project_id, user)
     return BenchmarkOut.model_validate(benchmark)
 
@@ -709,7 +709,7 @@ async def get_benchmark(
     "/sessions/{session_id}/instruction-probes",
     response_model=ProbeRunOut,
     status_code=201,
-    summary="Talimat izleme sinamasi baslat",
+    summary="Start an instruction-following probe",
     dependencies=[Allow("inference:run")],
 )
 async def create_instruction_probe(
@@ -736,7 +736,7 @@ async def create_instruction_probe(
     ).scalar_one()
     if running:
         raise ConflictError(
-            "Bu oturumda suren bir sinama var; bitmesini bekleyin.",
+            "A probe is already running in this session; wait for it to finish.",
             code="instruction_probe_running",
         )
     run = InstructionProbeRun(
@@ -771,7 +771,7 @@ async def create_instruction_probe(
 @router.get(
     "/instruction-probes",
     response_model=list[ProbeRunOut],
-    summary="Talimat sinamalari",
+    summary="Instruction probes",
     dependencies=[Allow("project:read")],
 )
 async def list_instruction_probes(
@@ -794,7 +794,7 @@ async def list_instruction_probes(
 @router.get(
     "/instruction-probes/{run_id}",
     response_model=ProbeRunOut,
-    summary="Talimat sinamasi",
+    summary="Instruction probe",
     dependencies=[Allow("project:read")],
 )
 async def get_instruction_probe(
@@ -804,7 +804,7 @@ async def get_instruction_probe(
     if run is None:
         from app.core.errors import NotFoundError
 
-        raise NotFoundError("Sinama bulunamadi.", code="instruction_probe_not_found")
+        raise NotFoundError("Probe not found.", code="instruction_probe_not_found")
     await get_project_for_user(session, run.project_id, user)
     return ProbeRunOut.model_validate(run)
 
@@ -815,37 +815,37 @@ async def get_instruction_probe(
 def _report_readme(record: InferenceSession, benchmarks: int, evaluations: int) -> str:
     source = record.source_json or {}
     return (
-        f"# Cikarim raporu: {record.name}\n\n"
+        f"# Inference report: {record.name}\n\n"
         f"- Model: {source.get('label')} ({source.get('base_model_ref') or '-'})\n"
-        f"- Agirlik: {_weights_line(source)}\n"
-        f"- Motor: {record.engine} ({record.provider_kind})\n"
-        f"- Yayin adi: {record.served_model_name}\n"
-        f"- Bellek payi: {record.memory_fraction:g}\n"
-        f"- Kapasite olcumu: {benchmarks}, degerlendirme: {evaluations}\n\n"
-        "Dosyalar:\n\n"
-        "- `manifest.json`: oturumun kaynagi ve motor ayarlari\n"
-        "- `serve-command.txt`: ayni ayarlarla vLLM'i baslatan komut (tek satir)\n"
-        "- `benchmarks.json`: es zamanlilik basina gecikme ve verim\n"
-        "- `evaluations.json`: bu oturuma karsi kosulan degerlendirmelerin sonuclari\n"
+        f"- Weights: {_weights_line(source)}\n"
+        f"- Engine: {record.engine} ({record.provider_kind})\n"
+        f"- Served name: {record.served_model_name}\n"
+        f"- Memory fraction: {record.memory_fraction:g}\n"
+        f"- Capacity benchmarks: {benchmarks}, evaluations: {evaluations}\n\n"
+        "Files:\n\n"
+        "- `manifest.json`: the session's source and engine settings\n"
+        "- `serve-command.txt`: the command that starts vLLM with the same settings (one line)\n"
+        "- `benchmarks.json`: latency and throughput per concurrency level\n"
+        "- `evaluations.json`: results of the evaluations run against this session\n"
     )
 
 
 def _weights_line(source: dict[str, Any]) -> str:
     weights = source.get("weights")
     if weights == "merged":
-        return f"birlestirilmis disa aktarim ({source.get('merged_prefix')})"
+        return f"merged export ({source.get('merged_prefix')})"
     if weights == "lora":
-        return f"taban + LoRA adapter ({source.get('checkpoint_prefix')})"
+        return f"base + LoRA adapter ({source.get('checkpoint_prefix')})"
     if weights == "full":
-        return f"tam model checkpoint'i ({source.get('checkpoint_prefix')})"
+        return f"full model checkpoint ({source.get('checkpoint_prefix')})"
     if source.get("checkpoint_prefix"):
         return f"checkpoint ({source.get('checkpoint_prefix')})"
-    return "taban model"
+    return "base model"
 
 
 @router.get(
     "/sessions/{session_id}/report",
-    summary="Oturum raporu (zip)",
+    summary="Session report (zip)",
     dependencies=[Allow("project:read")],
 )
 async def session_report(session_id: uuid.UUID, session: DbSession, user: CurrentUser) -> Response:

@@ -30,7 +30,7 @@ RERANK_KEY = "bge-reranker-v2-m3"
 def project(qa_project: Callable[..., dict[str, Any]], researcher: Api) -> dict[str, Any]:
     options = researcher.ok(researcher.get("/v1/inference/options"))
     if not options["supported"]:
-        pytest.skip(f"bu kurulumda cikarim yok: {options['reason']}")
+        pytest.skip(f"no inference on this install: {options['reason']}")
     return qa_project("yeni-ozellikler")
 
 
@@ -56,7 +56,7 @@ def _session(api: Api, project_id: str, key: str, name: str, **extra: Any) -> di
         assert row["status"] != "failed", f"{row['error_code']} {row['error_message']}"
         return row if row["status"] == "ready" else None
 
-    return wait_until(probe, timeout=READY_TIMEOUT, interval=3, what=f"{key} oturumu")
+    return wait_until(probe, timeout=READY_TIMEOUT, interval=3, what=f"{key} session")
 
 
 @pytest.fixture
@@ -151,7 +151,7 @@ def test_instruction_probe_runs_and_open_sessions_reserve_training_memory(
         row = researcher.ok(researcher.get(f"/v1/inference/instruction-probes/{run['id']}"))
         return row if row["status"] in {"completed", "failed"} else None
 
-    done = wait_until(finished, timeout=900, interval=5, what="talimat sinamasi")
+    done = wait_until(finished, timeout=900, interval=5, what="instruction probe")
     assert done["status"] == "completed", done.get("error_message")
     assert done["summary_json"]["total"] == 12 and done["summary_json"]["failed_requests"] == 0
 
@@ -250,11 +250,11 @@ def test_the_instruction_guard_measures_inside_training(
         for s in researcher.ok(researcher.get(f"/v1/runs/{run['id']}/metrics"))
     }
     points = series.get("eval/instruction_pass_rate") or []
-    assert len(points) >= 2, "taban ve en az bir olcum yazilmali"
+    assert len(points) >= 2, "the baseline and at least one measurement must be written"
     assert points[0]["step"] == 0
     checkpoints = researcher.ok(researcher.get(f"/v1/runs/{run['id']}/checkpoints"))
     # Whether it stopped or finished, at least one checkpoint is kept.
-    assert checkpoints, "korumali kosu checkpoint birakmadi"
+    assert checkpoints, "the protected run left no checkpoint"
 
 
 def test_a_smaller_priority_value_starts_first(researcher: Api, project: dict[str, Any]) -> None:
@@ -323,4 +323,6 @@ def test_a_smaller_priority_value_starts_first(researcher: Api, project: dict[st
     for job in done.values():
         assert job["status"] == "completed", (job["name"], job.get("error_code"))
     started = {key: datetime.fromisoformat(job["started_at"]) for key, job in done.items()}
-    assert started[urgent["id"]] < started[late["id"]], "oncelik 10 olan, 500'den sonra basladi"
+    assert started[urgent["id"]] < started[late["id"]], (
+        "the one with priority 10 started after the one with 500"
+    )

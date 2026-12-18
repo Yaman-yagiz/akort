@@ -58,7 +58,7 @@ def verify_with_vllm(model_path: str, max_model_len: int) -> dict[str, Any]:
         if kv_bytes is not None:
             extra["kv_cache_memory_bytes"] = kv_bytes
             utilization = unified_startup_utilization(utilization)
-            basis = f"{basis}, KV {kv_bytes // 2**20} MB sabit"
+            basis = f"{basis}, KV {kv_bytes // 2**20} MB fixed"
     log(f"vLLM gpu_memory_utilization={utilization} ({basis})")
     engine = LLM(
         model=model_path,
@@ -69,7 +69,7 @@ def verify_with_vllm(model_path: str, max_model_len: int) -> dict[str, Any]:
         **extra,
     )
     outputs = engine.generate(
-        ["Merhaba, kisa bir test cumlesi yaz."],
+        ["Hello, write a short test sentence."],
         SamplingParams(max_tokens=16, temperature=0.0),
     )
     text = outputs[0].outputs[0].text if outputs else ""
@@ -92,9 +92,9 @@ def run(spec: dict[str, Any]) -> None:
     config = spec.get("config") or {}
     verification: dict[str, Any] = {"loaded": False}
     if config.get("verify_load", True):
-        log("vLLM ile yuklenebilirlik dogrulamasi baslatiliyor.")
+        log("Starting the vLLM loadability check.")
         verification = verify_with_vllm(str(merged_dir), int(config.get("max_model_len", 2048)))
-        log(f"Dogrulama sonucu: {verification}")
+        log(f"Check result: {verification}")
 
     for artifact in artifacts:
         artifact["type"] = "merged-model"

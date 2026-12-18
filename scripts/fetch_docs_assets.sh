@@ -7,7 +7,7 @@
 # To change a version: update the URLs and the sha256 sums together (download
 # from two different CDNs and compare).
 set -eu
-dir="${1:?kullanim: fetch_docs_assets.sh <hedef-dizin>}"
+dir="${1:?usage: fetch_docs_assets.sh <target-dir>}"
 mkdir -p "$dir"
 cd "$dir"
 while read -r sum file url; do
@@ -30,6 +30,6 @@ LIST
 sed 's#https://cdn.redoc.ly/redoc/logo-mini.svg#data:,#' redoc.standalone.js > redoc.standalone.js.tmp
 mv redoc.standalone.js.tmp redoc.standalone.js
 if grep -q 'cdn\.redoc\.ly' redoc.standalone.js; then
-  echo "redoc.standalone.js hala cdn.redoc.ly adresi tasiyor" >&2
+  echo "redoc.standalone.js still carries the cdn.redoc.ly URL" >&2
   exit 1
 fi

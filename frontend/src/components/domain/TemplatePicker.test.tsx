@@ -27,7 +27,7 @@ afterEach(() => useAuthStore.setState({ user: null }))
 describe('TemplatePicker', () => {
   // UI navigation test: a viewer saw the "Veri seti olustur" action;
   // clicking it led to a form they were not authorized for.
-  it('salt okur role veri seti olusturma baglantisi gostermez', () => {
+  it('does not show the create dataset link to a read-only role', () => {
     setRoles(['viewer'])
     renderWithProviders(
       <TemplatePicker templates={[]} value="" onChange={() => {}} compatibleCount={() => 0} />,
@@ -37,7 +37,7 @@ describe('TemplatePicker', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('ok tuslari, Home ve End secimi kartlar arasinda gezdirir ve odagi tasir', async () => {
+  it('arrow keys, Home and End move the selection between cards and move the focus', async () => {
     setRoles(['researcher'])
     const templates = ['text-classification', 'token-classification', 'llm-sft-lora'].map(
       (key) => ({
@@ -93,7 +93,7 @@ describe('TemplatePicker', () => {
     expect(screen.getAllByText(en.trainingForm.noCompatible).length).toBe(1)
   })
 
-  it('arastirmaci baglantiyi gorur', () => {
+  it('a researcher sees the link', () => {
     setRoles(['researcher'])
     renderWithProviders(
       <TemplatePicker templates={[]} value="" onChange={() => {}} compatibleCount={() => 0} />,

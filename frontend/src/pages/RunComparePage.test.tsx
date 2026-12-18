@@ -100,10 +100,10 @@ const ROUTES: Record<string, unknown> = {
   },
 }
 
-describe('Deney karsilastirma akisi', () => {
+describe('Experiment comparison flow', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('farkli lora_r degerlerini vurgular ve uretim orneklerini yan yana gosterir', async () => {
+  it('highlights different lora_r values and shows generation samples side by side', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -159,7 +159,7 @@ describe('Deney karsilastirma akisi', () => {
     )
   }
 
-  it('varsayilan olarak yalnizca farkli parametreler; anahtarla hepsi', async () => {
+  it('only differing parameters by default; all of them with the switch', async () => {
     stubRoutes()
     const user = userEvent.setup()
     renderWithProviders(<RunComparePage />, { route: `/app/runs/compare?jobs=${JOB_A},${JOB_B}` })
@@ -173,7 +173,7 @@ describe('Deney karsilastirma akisi', () => {
     expect(screen.getByText(/^(2 runs|2 egitim)$/)).toBeInTheDocument()
   })
 
-  it('bos durumda son kosulardan secici sunar ve secim karsilastirmayi acar', async () => {
+  it('in the empty state offers a picker from recent runs and the selection opens the comparison', async () => {
     stubRoutes({
       '/v1/training/jobs?': {
         items: [
@@ -262,10 +262,10 @@ function mountCompare(extra: Record<string, unknown> = {}) {
   return api
 }
 
-describe('Deney karsilastirma: taban ve hatalar', () => {
+describe('Experiment comparison: baseline and errors', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('baska kosu taban yapilinca adres ve karsilastirma istegi degisir; ornek adimlari sirali', async () => {
+  it('making another run the baseline changes the address and the comparison request; sample steps are in order', async () => {
     const { calls } = mountCompare({
       [`GET /v1/runs/${RUN_B}/samples`]: {
         run_id: RUN_B,
@@ -295,7 +295,7 @@ describe('Deney karsilastirma: taban ve hatalar', () => {
     expect(text.indexOf('r16 ciktisi')).toBeLessThan(text.indexOf('son adim'))
   })
 
-  it('kosulardan biri yuklenemezse hata gosterilir; tekrar dene hepsini yeniden ister', async () => {
+  it('if one of the runs fails to load an error is shown; retry requests them all again', async () => {
     let reads = 0
     mountCompare({
       [`GET /v1/training/jobs/${JOB_B}`]: () =>
@@ -306,7 +306,7 @@ describe('Deney karsilastirma: taban ve hatalar', () => {
     expect(reads).toBe(2)
   })
 
-  it('karsilastirma ozeti yuklenemezse sayfa calisir, ozet hatasi yeniden denenir', async () => {
+  it('if the comparison summary fails to load the page works and the summary error is retried', async () => {
     let reads = 0
     mountCompare({
       'GET /v1/runs/compare': () =>

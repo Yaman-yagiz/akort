@@ -72,7 +72,7 @@ def test_a_session_estimate_follows_parameters_and_dtype() -> None:
     assert qwen_15b is not None and 4000 < qwen_15b < 5000  # ~2.9 GB weights + overhead
     fp32 = estimate_session_mb({"param_count": 1_540_000_000}, {"dtype": "float32"})
     assert fp32 is not None and fp32 > 1.9 * qwen_15b - 800
-    assert estimate_session_mb({}, {}) is None, "parametre sayisi yoksa tahmin uydurulmaz"
+    assert estimate_session_mb({}, {}) is None, "no estimate is invented without a parameter count"
 
 
 async def test_a_mac_session_that_does_not_fit_is_refused_with_its_numbers(
@@ -96,7 +96,7 @@ async def test_a_mac_session_that_does_not_fit_is_refused_with_its_numbers(
         body = refused.json()
         assert body["code"] == "inference_memory_insufficient"
         assert body["detail"]["available_mb"] == 6000 and body["detail"]["reserve_mb"] == 4915
-        assert not local_process, "reddedilen oturum kuyruga girmez"
+        assert not local_process, "a refused session is not queued"
     finally:
         await _drop_node(node)
 
@@ -165,7 +165,7 @@ async def test_a_stale_measurement_does_not_decide(
             },
             headers=researcher_headers,
         )
-        assert created.status_code == 201, "10 dk onceki olcumle karar verilmez"
+        assert created.status_code == 201, "no decision on a 10-minute-old measurement"
     finally:
         await _drop_node(node)
         await _close_queued(seeded["project_id"])
@@ -353,7 +353,7 @@ def test_the_vllm_estimate_matches_the_measured_sessions() -> None:
     assert 2900 < medium.weights_mb < 3100
     # Qwen2.5-1.5B: 28 layers x 2 KV heads x 128 x 2 bytes x 2 (K, V) = 28 KB/token.
     assert medium.kv_cache_mb == 56
-    assert large.fraction > 0.9, "bf16 3B 8 GB'ta oturumda sunulamaz"
+    assert large.fraction > 0.9, "bf16 3B cannot be served in a session on 8 GB"
 
 
 def test_the_vllm_estimate_follows_context_cache_dtype_and_card() -> None:
@@ -384,7 +384,7 @@ def test_the_required_fraction_rounds_up_to_the_slider_step() -> None:
     def fraction(needed_mb: int) -> float:
         return VllmEstimate(1, 1, 1, needed_mb=needed_mb, total_mb=1000).fraction
 
-    assert fraction(500) == 0.5, "tam adim yukari kaymaz"
+    assert fraction(500) == 0.5, "an exact step is not rounded up"
     assert fraction(501) == 0.55
     assert fraction(10) == 0.05
 
@@ -483,7 +483,7 @@ async def test_a_vllm_session_gets_the_share_its_model_needs(
         # bf16 3B on 8 GB: does not fit even the cap share.
         large = await open_session("qwen2.5-3b-instruct")
         assert large.status_code == 422 and large.json()["code"] == "inference_model_too_large"
-        assert not queued, "reddedilen oturum kuyruga girmez"
+        assert not queued, "a refused session is not queued"
 
         # A sufficient hand-set share stays as it is.
         kept = await open_session(

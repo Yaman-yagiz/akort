@@ -46,10 +46,10 @@ function mount(body: unknown) {
   renderWithProviders(<InfrastructurePage />)
 }
 
-describe('Altyapi: paylasimli kuyruk', () => {
+describe('Infrastructure: shared queue', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('baska projenin isini adsiz ve baglantisiz "baska bir projenin isi" olarak gosterir', async () => {
+  it('shows another project\'s job without name or link as "another project\'s job"', async () => {
     mount(
       overview({
         active_job: {
@@ -99,7 +99,7 @@ describe('Altyapi: paylasimli kuyruk', () => {
     expect(screen.getByText(t('infrastructure.restrictedJobHint'))).toBeInTheDocument()
   })
 
-  it('kisitli is yoksa aciklama gosterilmez', async () => {
+  it('no explanation is shown when there is no restricted job', async () => {
     mount(
       overview({
         queue: [
@@ -118,7 +118,7 @@ describe('Altyapi: paylasimli kuyruk', () => {
     expect(screen.queryByText(t('infrastructure.restrictedJobHint'))).toBeNull()
   })
 
-  it('silinen alan iade beklerken bunu soyler', async () => {
+  it('says so while deleted space is waiting to be released', async () => {
     mount(
       overview({
         disk: {
@@ -140,7 +140,7 @@ describe('Altyapi: paylasimli kuyruk', () => {
   })
 })
 
-describe('Altyapi: eski telemetri', () => {
+describe('Infrastructure: stale telemetry', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   function node(minutesAgo: number) {
@@ -168,20 +168,20 @@ describe('Altyapi: eski telemetri', () => {
     }
   }
 
-  it('isten kalan eski olcumu "son olcum" diye yazar, kisma uyarisi gostermez', async () => {
+  it('writes a stale measurement left from a job as "last measurement" and shows no throttling warning', async () => {
     mount(overview({ nodes: [node(30)] }))
     expect(await screen.findAllByTestId('telemetry-stale')).not.toHaveLength(0)
     expect(screen.queryByText(t('infrastructure.throttlingActive'))).not.toBeInTheDocument()
   })
 
-  it('taze olcumde kisma uyarisi gorunur', async () => {
+  it('the throttling warning shows with a fresh measurement', async () => {
     mount(overview({ nodes: [node(0)] }))
     expect(await screen.findByText(t('infrastructure.throttlingActive'))).toBeInTheDocument()
     expect(screen.queryByTestId('telemetry-stale')).not.toBeInTheDocument()
   })
 })
 
-describe('Altyapi: coklu yuva ve bellek defteri', () => {
+describe('Infrastructure: multiple slots and the memory ledger', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   const ledgerEntry = (overrides: Record<string, unknown>) => ({
@@ -198,7 +198,7 @@ describe('Altyapi: coklu yuva ve bellek defteri', () => {
     ...overrides,
   })
 
-  it('kosan butun isleri ve defterde bekleyenin nedenini gosterir', async () => {
+  it('shows all running jobs and why the one in the ledger is waiting', async () => {
     mount(
       overview({
         gpu_concurrency: 6,
@@ -234,7 +234,7 @@ describe('Altyapi: coklu yuva ve bellek defteri', () => {
           waiting: [
             ledgerEntry({
               kind: 'export',
-              label: 'disa aktarim vllm-ready',
+              label: 'export vllm-ready',
               status: 'waiting',
               memory_mb: 34_000,
               admitted_at: null,
@@ -259,7 +259,7 @@ describe('Altyapi: coklu yuva ve bellek defteri', () => {
     // The name of another project's training is hidden in the ledger too.
     expect(within(ledger).getByText(t('infrastructure.restrictedJob'))).toBeInTheDocument()
     const waiting = within(ledger).getByTestId('memory-ledger-waiting')
-    expect(within(waiting).getByText('disa aktarim vllm-ready')).toBeInTheDocument()
+    expect(within(waiting).getByText('export vllm-ready')).toBeInTheDocument()
     const reason = t('infrastructure.ledger.waitingReason', {
       needed: formatVram(34_000),
       free: formatVram(27_120),
@@ -267,14 +267,14 @@ describe('Altyapi: coklu yuva ve bellek defteri', () => {
     expect(within(waiting).getByText((text) => text.startsWith(reason))).toBeInTheDocument()
   })
 
-  it('tek yuvada defter paneli cizilmez', async () => {
+  it('the ledger panel is not drawn with a single slot', async () => {
     mount(overview({ memory_ledger: null }))
     expect(await screen.findByText(t('infrastructure.noQueue'))).toBeInTheDocument()
     expect(screen.queryByTestId('memory-ledger')).toBeNull()
   })
 })
 
-describe('Altyapi: birden fazla GPU karti', () => {
+describe('Infrastructure: several GPU cards', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   const card = (index: number, name: string, total: number, used: number) => ({
@@ -318,7 +318,7 @@ describe('Altyapi: birden fazla GPU karti', () => {
     },
   })
 
-  it('her kartin olcumunu ayri satirda, kosan isin kartini gosterir', async () => {
+  it("shows each card's measurement on its own row and the card of the running job", async () => {
     mount(
       overview({
         nodes: [node(twoCards)],
@@ -349,7 +349,7 @@ describe('Altyapi: birden fazla GPU karti', () => {
     expect(screen.getByTestId('chart-device-select')).toBeInTheDocument()
   })
 
-  it('tek kartli makinede kart paneli ve grafik secicisi cizilmez', async () => {
+  it('the card panel and the chart picker are not drawn on a single-card machine', async () => {
     mount(overview({ nodes: [node([twoCards[0]])] }))
     expect(
       await screen.findByText(t('infrastructure.nodes'), { selector: 'h2' }),
@@ -360,7 +360,7 @@ describe('Altyapi: birden fazla GPU karti', () => {
     expect(screen.queryByTestId('chart-device-select')).toBeNull()
   })
 
-  it('defter her kartin butcesini ayri cizer ve ayirmanin kartini yazar', async () => {
+  it("the ledger draws each card's budget separately and writes the allocation's card", async () => {
     mount(
       overview({
         nodes: [node(twoCards)],
@@ -432,7 +432,7 @@ describe('Altyapi: birden fazla GPU karti', () => {
   })
 })
 
-describe('Altyapi: kullanici eylemleri', () => {
+describe('Infrastructure: user actions', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     useToastStore.setState({ toasts: [] })
@@ -459,7 +459,7 @@ describe('Altyapi: kullanici eylemleri', () => {
     message: null,
   }
 
-  it('genel bakis yuklenemezse neden ve tekrar dene gorunur', async () => {
+  it('if the overview fails to load the reason and a retry appear', async () => {
     let attempts = 0
     const { calls } = stubApi({
       '/v1/infrastructure': () =>
@@ -476,13 +476,13 @@ describe('Altyapi: kullanici eylemleri', () => {
     expect(calls.filter((call) => call.path === '/v1/infrastructure')).toHaveLength(2)
   })
 
-  it('disk esigi arayuz dilinde yuzde olarak yazilir', async () => {
+  it('the disk threshold is written as a percentage in the UI language', async () => {
     mount(overview())
     expect(await screen.findByText(formatPercentPoints(85, 0))).toBeInTheDocument()
     expect(screen.queryByText('%85')).toBeNull()
   })
 
-  it('birden fazla kartta grafik secilen kartin olcumlerini cizer', async () => {
+  it("with several cards the chart draws the chosen card's measurements", async () => {
     // `vi.unstubAllGlobals` also removes the ResizeObserver mock from setup;
     // the chart (recharts) cannot be drawn without it.
     vi.stubGlobal(
@@ -556,7 +556,7 @@ describe('Altyapi: kullanici eylemleri', () => {
     expect(telemetry.query.get('minutes')).toBe('60')
   })
 
-  it('kopan is surdurulur ve kapatilir; ret nedeniyle bildirilir', async () => {
+  it('a disconnected job is resumed and closed; a rejection is reported with its reason', async () => {
     let refuse = true
     const orphans = [ORPHAN]
     const { calls } = stubApi({
@@ -611,12 +611,12 @@ describe('Altyapi: kullanici eylemleri', () => {
     )
     expect(
       calls.filter((call) => call.path === '/v1/training/jobs/job-kopan/cancel').at(-1)?.body,
-    ).toEqual({ reason: 'baglantisi kopan is kapatildi' })
+    ).toEqual({ reason: 'disconnected job closed' })
     // A closed job drops off the list.
     expect(await screen.findByText(t('infrastructure.noOrphans'))).toBeInTheDocument()
   })
 
-  it('egitim yetkisi olmayan kullanici kopan isi gorur ama islem yapamaz', async () => {
+  it('a user without training permission sees the disconnected job but cannot act on it', async () => {
     useAuthStore.setState({
       user: {
         id: 'u-viewer',

@@ -24,14 +24,14 @@ _TR_MAP = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
 
 def slugify(value: str) -> str:
     base = _SLUG_CLEAN.sub("-", value.translate(_TR_MAP).lower()).strip("-")
-    return base or "proje"
+    return base or "project"
 
 
 async def get_default_org(session: AsyncSession) -> Organization:
     org = (await session.execute(select(Organization).limit(1))).scalar_one_or_none()
     if org is None:
         raise NotFoundError(
-            "Organizasyon bulunamadi. Once seed betigini calistirin.",
+            "Organization not found. Run the seed script first.",
             code="org_missing",
         )
     return org
@@ -48,7 +48,7 @@ async def create_project(
     ).scalar_one_or_none()
     if existing is not None:
         raise ConflictError(
-            f"'{slug}' slug'i bu organizasyonda zaten kullaniliyor.",
+            f"The slug '{slug}' is already used in this organization.",
             code="project_slug_taken",
             detail={"slug": slug},
         )

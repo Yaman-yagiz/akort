@@ -83,8 +83,8 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version="1.0.0",
         description=(
-            "Ofis ici model egitim platformu; egitim yalnizca versiyonlanmis "
-            "sablonlar uzerinden tetiklenir ve ayri is konteynerlerinde kosar."
+            "In-house model training platform; training is triggered only through "
+            "versioned templates and runs in separate job containers."
         ),
         # Schema and docs pages use our own routes (app/api/docs_pages.py): FastAPI's
         # built-in pages depended on a CDN and an inline script; the schema
@@ -158,7 +158,7 @@ def _register_exception_handlers(app: FastAPI) -> None:
             content=_error_body(
                 request,
                 "validation_error",
-                "Gonderilen veri gecerli degil.",
+                "The submitted data is not valid.",
                 {"errors": _safe_errors(exc.errors())},
             ),
         )
@@ -175,7 +175,7 @@ def _register_exception_handlers(app: FastAPI) -> None:
         log.exception("app.unhandled_error", error=str(exc))
         return JSONResponse(
             status_code=500,
-            content=_error_body(request, "internal_error", "Beklenmeyen bir hata olustu."),
+            content=_error_body(request, "internal_error", "An unexpected error occurred."),
         )
 
 

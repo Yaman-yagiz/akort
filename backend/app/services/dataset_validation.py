@@ -101,10 +101,10 @@ def _encoding_hint(raw: bytes) -> str:
     try:
         guess = raw.decode("cp1254")
     except UnicodeDecodeError:
-        return "Dosya baska bir kodlamayla (or. UTF-16) kaydedilmis gorunuyor."
+        return "The file seems to be saved in another encoding (e.g. UTF-16)."
     if _TURKISH_LETTERS & set(guess):
-        return "Dosya buyuk olasilikla Windows-1254 (Turkce) kodlamasiyla kaydedilmis."
-    return "Dosya UTF-8 disi bir kodlamayla (or. Windows-1252/Latin-1) kaydedilmis gorunuyor."
+        return "The file was most likely saved in the Windows-1254 (Turkish) encoding."
+    return "The file seems to be saved in a non-UTF-8 encoding (e.g. Windows-1252/Latin-1)."
 
 
 def decode_content(content: bytes) -> tuple[str | None, bool, RowError | None]:
@@ -134,9 +134,9 @@ def decode_content(content: bytes) -> tuple[str | None, bool, RowError | None]:
                 line,
                 "invalid_encoding",
                 (
-                    f"Dosya UTF-8 kodlamasinda degil (encoding): satir {line}'de gecersiz "
-                    f"bayt 0x{byte:02x}. {_encoding_hint(raw)} Dosyayi UTF-8 olarak "
-                    "kaydedip yeniden yukleyin (Excel: 'CSV UTF-8', Not Defteri: 'UTF-8')."
+                    f"The file is not UTF-8 encoded: invalid byte 0x{byte:02x} on line "
+                    f"{line}. {_encoding_hint(raw)} Save the file as UTF-8 and upload it "
+                    "again (Excel: 'CSV UTF-8', Notepad: 'UTF-8')."
                 ),
             ),
         )
@@ -147,7 +147,7 @@ def _loads(text: str) -> tuple[Any, RowError | None]:
     try:
         return json.loads(text), None
     except json.JSONDecodeError as exc:
-        return None, RowError(0, "invalid_json", f"Gecersiz JSON: {exc.msg}")
+        return None, RowError(0, "invalid_json", f"Invalid JSON: {exc.msg}")
     except RecursionError:
         # A single malicious (or corrupt) line used to raise RecursionError in the
         # worker and leave the version in `validating` forever. Now it is only that
@@ -155,11 +155,11 @@ def _loads(text: str) -> tuple[Any, RowError | None]:
         return None, RowError(
             0,
             "too_deeply_nested",
-            "JSON cok derin ic ice (yuzlerce seviye); bu satir islenemez.",
+            "The JSON is nested too deeply (hundreds of levels); this line cannot be processed.",
         )
     except ValueError as exc:
         # For example integers longer than 4300 digits.
-        return None, RowError(0, "invalid_json", f"Gecersiz JSON: {exc}")
+        return None, RowError(0, "invalid_json", f"Invalid JSON: {exc}")
 
 
 def _try_json_array(text: str) -> list[Any] | None:
@@ -197,7 +197,7 @@ def parse_rows(content: bytes) -> ParsedContent:
                         RowError(
                             index,
                             "not_an_object",
-                            f"JSON dizisinin {index}. ogesi bir JSON nesnesi olmalidir.",
+                            f"Item {index} of the JSON array must be a JSON object.",
                         )
                     )
                 continue
@@ -223,9 +223,7 @@ def _parse_lines(text: str) -> tuple[list[dict[str, Any]], list[RowError]]:
             continue
         if not isinstance(parsed, dict):
             if len(errors) < MAX_REPORTED_ERRORS:
-                errors.append(
-                    RowError(index, "not_an_object", "Her satir bir JSON nesnesi olmalidir.")
-                )
+                errors.append(RowError(index, "not_an_object", "Every line must be a JSON object."))
             continue
         parsed["__line__"] = index
         rows.append(parsed)
@@ -323,8 +321,8 @@ def add_multi_label_summary(
         {
             "code": "multi_label",
             "message": (
-                f"{multi_rows} satir birden fazla etiket tasiyor (cok etiketli veri). "
-                "Egitimde 'problem_type = multi_label' secilmelidir."
+                f"{multi_rows} rows carry more than one label (multi-label data). "
+                "Choose 'problem_type = multi_label' for training."
             ),
             "multi_label_rows": multi_rows,
         }
@@ -346,7 +344,7 @@ def validate_text_classification(rows: list[dict[str, Any]]) -> ValidationReport
         text = row.get("text")
         label = row.get("label")
         if not isinstance(text, str):
-            report.add_error(line, "missing_text", "'text' alani zorunlu ve metin olmalidir.")
+            report.add_error(line, "missing_text", "The 'text' field is required and must be text.")
             continue
         normalized_label: str | list[str]
         if isinstance(label, list):
@@ -355,13 +353,13 @@ def validate_text_classification(rows: list[dict[str, Any]]) -> ValidationReport
                 report.add_error(
                     line,
                     "invalid_label_list",
-                    "Cok etiketli satirda 'label' bos olmayan metin/sayi listesi olmalidir.",
+                    "In a multi-label row 'label' must be a non-empty list of text/numbers.",
                 )
                 continue
             normalized_label = multi
         elif label is None or (not isinstance(label, str | int | bool)):
             report.add_error(
-                line, "missing_label", "'label' alani zorunlu (metin veya sayi) olmalidir."
+                line, "missing_label", "The 'label' field is required (text or number)."
             )
             continue
         else:
@@ -369,7 +367,9 @@ def validate_text_classification(rows: list[dict[str, Any]]) -> ValidationReport
         stripped = text.strip()
         if len(stripped) < MIN_TEXT_LENGTH:
             report.add_error(
-                line, "text_too_short", f"Metin en az {MIN_TEXT_LENGTH} karakter olmalidir."
+                line,
+                "text_too_short",
+                f"The text must be at least {MIN_TEXT_LENGTH} characters.",
             )
             continue
         if isinstance(normalized_label, list):
@@ -396,7 +396,9 @@ def validate_text_classification(rows: list[dict[str, Any]]) -> ValidationReport
     add_multi_label_summary(report, multi_rows=multi_rows, label_total=label_total, total=total)
 
     if len(labels) < 2:
-        report.warnings.append({"code": "single_class", "message": "Veri setinde tek sinif var."})
+        report.warnings.append(
+            {"code": "single_class", "message": "The dataset has only one class."}
+        )
     if labels:
         minority = min(labels.values()) / total
         if minority < 0.01:
@@ -404,8 +406,8 @@ def validate_text_classification(rows: list[dict[str, Any]]) -> ValidationReport
                 {
                     "code": "severe_class_imbalance",
                     "message": (
-                        "Azinlik sinifi orani %1'in altinda. Accuracy yerine "
-                        "PR-AUC ve sabit TPR'de FPR raporlanacak."
+                        "The minority class ratio is below 1%. PR-AUC and FPR at a "
+                        "fixed TPR will be reported instead of accuracy."
                     ),
                     "minority_ratio": round(minority, 5),
                 }
@@ -426,13 +428,13 @@ def _validate_instruction(rows: list[dict[str, Any]]) -> ValidationReport:
         output = row.get("output")
         extra_input = row.get("input")
         if not isinstance(instruction, str) or not instruction.strip():
-            report.add_error(line, "missing_instruction", "'instruction' bos olamaz.")
+            report.add_error(line, "missing_instruction", "'instruction' must not be empty.")
             continue
         if not isinstance(output, str) or not output.strip():
-            report.add_error(line, "missing_output", "'output' bos olamaz.")
+            report.add_error(line, "missing_output", "'output' must not be empty.")
             continue
         if extra_input is not None and not isinstance(extra_input, str):
-            report.add_error(line, "invalid_input", "'input' metin veya null olmalidir.")
+            report.add_error(line, "invalid_input", "'input' must be a string or null.")
             continue
         if extra_input:
             with_input += 1
@@ -462,7 +464,7 @@ def _normalize_messages(
     messages: list[dict[str, str]] = []
     for item in raw:
         if not isinstance(item, dict):
-            report.add_error(line, "invalid_message", "Mesaj bir nesne olmalidir.")
+            report.add_error(line, "invalid_message", "A message must be an object.")
             return None
         role = item.get("role")
         content = item.get("content")
@@ -470,11 +472,11 @@ def _normalize_messages(
             report.add_error(
                 line,
                 "invalid_role",
-                f"Gecersiz rol: {role!r}. Izin verilen: {sorted(VALID_MESSAGE_ROLES)}",
+                f"Invalid role: {role!r}. Allowed: {sorted(VALID_MESSAGE_ROLES)}",
             )
             return None
         if not isinstance(content, str) or not content.strip():
-            report.add_error(line, "empty_content", f"'{role}' mesajinin icerigi bos.")
+            report.add_error(line, "empty_content", f"The '{role}' message is empty.")
             return None
         messages.append({"role": str(role), "content": content})
     return messages
@@ -485,24 +487,28 @@ def _check_role_order(messages: list[dict[str, str]], line: int, report: Validat
     the last message must be assistant (SFT target)."""
     roles = [m["role"] for m in messages]
     if not roles:
-        report.add_error(line, "empty_conversation", "Konusma bos.")
+        report.add_error(line, "empty_conversation", "The conversation is empty.")
         return False
     if "system" in roles[1:]:
-        report.add_error(line, "system_not_first", "'system' yalnizca ilk mesaj olabilir.")
+        report.add_error(line, "system_not_first", "'system' can only be the first message.")
         return False
     body = [r for r in roles if r != "system"]
     if not body:
-        report.add_error(line, "no_turns", "system disinda mesaj yok.")
+        report.add_error(line, "no_turns", "There are no messages besides system.")
         return False
     if body[0] != "user":
-        report.add_error(line, "must_start_with_user", "Konusma 'user' ile baslamalidir.")
+        report.add_error(line, "must_start_with_user", "The conversation must start with 'user'.")
         return False
     if body[-1] != "assistant":
-        report.add_error(line, "must_end_with_assistant", "Konusma 'assistant' ile bitmelidir.")
+        report.add_error(
+            line, "must_end_with_assistant", "The conversation must end with 'assistant'."
+        )
         return False
     for previous, current in itertools.pairwise(body):
         if previous == current and current in {"user", "assistant"}:
-            report.add_error(line, "consecutive_same_role", f"Ard arda iki '{current}' mesaji var.")
+            report.add_error(
+                line, "consecutive_same_role", f"There are two '{current}' messages in a row."
+            )
             return False
     return True
 
@@ -518,7 +524,7 @@ def _validate_messages(rows: list[dict[str, Any]]) -> ValidationReport:
         report.row_count += 1
         raw = row.get("messages")
         if not isinstance(raw, list) or not raw:
-            report.add_error(line, "missing_messages", "'messages' bos olmayan bir dizi olmalidir.")
+            report.add_error(line, "missing_messages", "'messages' must be a non-empty array.")
             continue
         messages = _normalize_messages(raw, line, report)
         if messages is None:
@@ -561,24 +567,24 @@ def _validate_sharegpt(rows: list[dict[str, Any]]) -> ValidationReport:
         raw = row.get("conversations")
         if not isinstance(raw, list) or not raw:
             report.add_error(
-                line, "missing_conversations", "'conversations' bos olmayan bir dizi olmalidir."
+                line, "missing_conversations", "'conversations' must be a non-empty array."
             )
             continue
         messages: list[dict[str, str]] = []
         broken = False
         for item in raw:
             if not isinstance(item, dict):
-                report.add_error(line, "invalid_turn", "Her donus bir nesne olmalidir.")
+                report.add_error(line, "invalid_turn", "Every turn must be an object.")
                 broken = True
                 break
             source = item.get("from")
             value = item.get("value")
             if source not in VALID_SHAREGPT_ROLES:
-                report.add_error(line, "invalid_role", f"Gecersiz 'from' degeri: {source!r}")
+                report.add_error(line, "invalid_role", f"Invalid 'from' value: {source!r}")
                 broken = True
                 break
             if not isinstance(value, str) or not value.strip():
-                report.add_error(line, "empty_content", "Bos 'value' alani.")
+                report.add_error(line, "empty_content", "Empty 'value' field.")
                 broken = True
                 break
             messages.append({"role": _SHAREGPT_ROLE_MAP[str(source)], "content": value})
@@ -613,13 +619,13 @@ def validate_embedding(rows: list[dict[str, Any]]) -> ValidationReport:
         positive = row.get("positive")
         negative = row.get("negative")
         if not isinstance(anchor, str) or not anchor.strip():
-            report.add_error(line, "missing_anchor", "'anchor' bos olamaz.")
+            report.add_error(line, "missing_anchor", "'anchor' must not be empty.")
             continue
         if not isinstance(positive, str) or not positive.strip():
-            report.add_error(line, "missing_positive", "'positive' bos olamaz.")
+            report.add_error(line, "missing_positive", "'positive' must not be empty.")
             continue
         if negative is not None and (not isinstance(negative, str) or not negative.strip()):
-            report.add_error(line, "invalid_negative", "'negative' metin veya null olmalidir.")
+            report.add_error(line, "invalid_negative", "'negative' must be a string or null.")
             continue
         if negative:
             with_negative += 1
@@ -643,7 +649,7 @@ def validate_embedding(rows: list[dict[str, Any]]) -> ValidationReport:
         report.warnings.append(
             {
                 "code": "no_hard_negatives",
-                "message": "Hicbir ornekte negatif yok; MNR loss kullanilmali.",
+                "message": "No example has a negative; MNR loss should be used.",
             }
         )
     return report
@@ -676,7 +682,7 @@ def validate_parsed(parsed: ParsedContent, dataset_format: DatasetFormat) -> Val
     )
     if validator is None:
         report = ValidationReport(format=str(dataset_format))
-        report.add_error(0, "unsupported_format", f"Desteklenmeyen format: {dataset_format}")
+        report.add_error(0, "unsupported_format", f"Unsupported format: {dataset_format}")
         return report
 
     report = validator(rows)
@@ -692,8 +698,8 @@ def validate_parsed(parsed: ParsedContent, dataset_format: DatasetFormat) -> Val
         report.add_error(
             0,
             "empty_file",
-            "Dosya bos: hic kayit yok (bos satirlar sayilmaz). Dogru dosyayi yuklediginizden "
-            "emin olun.",
+            "The file is empty: no records (blank lines do not count). Make sure you uploaded "
+            "the right file.",
         )
     return report
 

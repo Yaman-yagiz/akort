@@ -70,7 +70,7 @@ def test_an_image_built_from_a_dirty_tree_still_blocks_reproducibility(
 
     verdict = _assess(git=git)
     assert verdict["verdict"] == repro.NOT_REPRODUCIBLE
-    assert any("kirli" in blocker.lower() for blocker in verdict["blockers"])
+    assert any("dirty" in blocker.lower() for blocker in verdict["blockers"])
 
 
 def test_an_image_without_a_revision_still_reports_the_missing_commit(
@@ -90,7 +90,7 @@ def test_the_repository_wins_when_the_worker_runs_on_the_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     if shutil.which("git") is None:
-        pytest.skip("git yok")
+        pytest.skip("no git")
     monkeypatch.setenv(build_info.REVISION_ENV, "f" * 40)
     monkeypatch.chdir(REPO)
     info = repro._git_info()
@@ -148,7 +148,7 @@ def test_a_training_image_without_a_revision_label_is_a_caveat() -> None:
     dirty = {**RESOLVED_IMAGE, "revision_dirty": True}
     verdict = _assess(image=dirty)
     assert verdict["verdict"] == repro.BEST_EFFORT
-    assert any("kirli" in caveat.lower() for caveat in verdict["caveats"])
+    assert any("dirty" in caveat.lower() for caveat in verdict["caveats"])
 
 
 # --- Build paths ---------------------------------------------------------------
@@ -198,7 +198,7 @@ def test_every_platform_image_carries_its_revision() -> None:
     assert f'ENV {build_info.REVISION_ENV}="${{GIT_REVISION}}"' in api
 
 
-@pytest.mark.skipif(shutil.which("make") is None, reason="make yok")
+@pytest.mark.skipif(shutil.which("make") is None, reason="no make")
 def test_every_make_image_build_passes_the_revision() -> None:
     targets = ("build-training-all", "build-export", "build-training-unsloth")
     output = _make_dry_run(*targets, "GIT_REVISION=" + SHA)

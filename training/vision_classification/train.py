@@ -305,13 +305,13 @@ def freeze_backbone(model: Any, count: int, reporter: Reporter) -> None:
     if layers is None:
         reporter.warning(
             "freeze_unsupported",
-            {"message": "Bu mimaride katman dondurme noktasi bulunamadi; atlaniyor."},
+            {"message": "No layer freeze point found in this architecture; skipping."},
         )
         return
     for layer in list(layers)[:count]:
         for parameter in layer.parameters():
             parameter.requires_grad = False
-    reporter.log(f"{min(count, len(list(layers)))} omurga katmani donduruldu.")
+    reporter.log(f"Froze {min(count, len(list(layers)))} backbone layers.")
 
 
 def position_kwargs(model: Any, image_size: int, reporter: Reporter) -> dict[str, Any]:
@@ -332,8 +332,8 @@ def position_kwargs(model: Any, image_size: int, reporter: Reporter) -> dict[str
     if "interpolate_pos_encoding" not in parameters:
         return {}
     reporter.log(
-        f"Egitim cozunurlugu {image_size}px, model {native}px icin egitilmis; "
-        "konum gommeleri enterpolasyonla uyarlaniyor."
+        f"Training resolution is {image_size}px, the model was trained for {native}px; "
+        "adapting the position embeddings by interpolation."
     )
     return {"interpolate_pos_encoding": True}
 
@@ -363,9 +363,9 @@ def main() -> int:
         label_names = sorted(counter)
         label_to_id = {name: index for index, name in enumerate(label_names)}
         if len(label_names) < 2:
-            reporter.error("data_error", {"message": "En az iki sinif gerekir."})
+            reporter.error("data_error", {"message": "At least two classes are required."})
             return EXIT_ERROR
-        reporter.log(f"{len(label_names)} sinif: {', '.join(label_names[:20])}")
+        reporter.log(f"{len(label_names)} classes: {', '.join(label_names[:20])}")
 
         base_model = spec["base_model"]
         model_ref = base_model.get("local_path") or base_model.get("hf_id")
@@ -412,7 +412,7 @@ def main() -> int:
             class_weights = torch.tensor(
                 counts.sum() / (len(label_names) * counts), dtype=torch.float32
             )
-            reporter.log(f"Dengeli sinif agirliklari: {[round(w, 3) for w in class_weights]}")
+            reporter.log(f"Balanced class weights: {[round(w, 3) for w in class_weights]}")
 
         resume_checkpoint = prepare_resume(spec, reporter)
 

@@ -26,7 +26,7 @@ def _makefile_builds() -> dict[str, str]:
     builds: dict[str, str] = {}
     for dockerfile, tag in BUILD_LINE.findall(text):
         builds[tag] = dockerfile
-    assert builds, "Makefile'da docker build satiri bulunamadi"
+    assert builds, "no docker build line found in the Makefile"
     return builds
 
 
@@ -39,7 +39,7 @@ def test_every_allowed_image_has_a_build_target() -> None:
 
     built = set(_makefile_builds())
     missing = sorted(allowed_images() - built)
-    assert not missing, f"allowlist'te olup Makefile'da derlenmeyen imaj: {missing}"
+    assert not missing, f"image in the allowlist but not built by the Makefile: {missing}"
 
 
 def test_every_built_runtime_image_is_allowed() -> None:
@@ -49,13 +49,13 @@ def test_every_built_runtime_image_is_allowed() -> None:
     extra = sorted(
         tag for tag in _makefile_builds() if _name(tag) not in BASE_IMAGES and tag not in allowed
     )
-    assert not extra, f"derlenen ama calistirilamayan imaj: {extra}"
+    assert not extra, f"image built but not allowed to run: {extra}"
     assert not any(_name(tag) in BASE_IMAGES for tag in allowed)
 
 
 def test_every_dockerfile_in_the_makefile_is_in_the_repository() -> None:
     missing = [path for path in set(_makefile_builds().values()) if not (REPO / path).is_file()]
-    assert not missing, f"Makefile'in derledigi ama depoda olmayan Dockerfile: {missing}"
+    assert not missing, f"Dockerfile built by the Makefile but missing from the repo: {missing}"
     if shutil.which("git") is None:
         return
     ignored = subprocess.run(
@@ -64,4 +64,4 @@ def test_every_dockerfile_in_the_makefile_is_in_the_repository() -> None:
         capture_output=True,
         check=False,
     )
-    assert ignored.returncode == 1, "Dockerfile.gguf .gitignore tarafindan yutuluyor"
+    assert ignored.returncode == 1, "Dockerfile.gguf is swallowed by .gitignore"

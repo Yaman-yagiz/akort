@@ -64,8 +64,8 @@ class _CompletionModel:
         max_tokens = int(body.get("max_tokens", 3))
         if len(input_ids) + max_tokens > self.max_model_len:
             raise _openai_http().RequestError(
-                f"Istem ({len(input_ids)}) + max_tokens ({max_tokens}) en uzun boyu "
-                f"({self.max_model_len}) asiyor."
+                f"Prompt ({len(input_ids)}) + max_tokens ({max_tokens}) exceeds the maximum "
+                f"length ({self.max_model_len})."
             )
         return {"prompt": len(input_ids), "max": max_tokens}
 
@@ -262,10 +262,10 @@ async def test_engine_errors_on_text_completion_keep_their_status_and_message(
         )
         assert overflow.status_code == 400
         assert overflow.json()["error"]["type"] == "invalid_request_error"
-        assert "en uzun boyu (32) asiyor" in overflow.json()["error"]["message"]
+        assert "exceeds the maximum length (32)" in overflow.json()["error"]["message"]
         empty = await client.post(url(session_id), json={"prompt": ""}, headers=headers)
         assert empty.status_code == 400
-        assert empty.json()["error"]["message"] == "prompt bos olmayan bir metin olmali."
+        assert empty.json()["error"]["message"] == "prompt must be a non-empty string."
         crashed = await client.post(url(session_id), json={"prompt": "coktur"}, headers=headers)
         assert crashed.status_code == 500
         assert crashed.json()["error"] == {
@@ -386,7 +386,7 @@ async def test_rerank_is_relayed_to_a_reranking_session_with_the_session_model(
             url, json={"query": "x", "documents": "tek metin"}, headers=team["contributor"]
         )
         assert invalid.status_code == 400
-        assert invalid.json()["error"]["message"] == "'documents' bir metin listesi olmali."
+        assert invalid.json()["error"]["message"] == "'documents' must be a list of strings."
         not_object = await client.post(url, json=[request], headers=team["contributor"])
         assert not_object.status_code == 422 and not_object.json()["code"] == "invalid_body"
 
@@ -427,7 +427,7 @@ async def test_rerank_is_refused_on_a_generation_session_and_by_an_embedding_eng
         )
         assert embedding.status_code == 400
         assert embedding.json()["error"]["message"] == (
-            "Bu oturum gomme modeli sunar; /v1/embeddings kullanin."
+            "This session serves an embedding model; use /v1/embeddings."
         )
         assert embed_bodies == [{**request, "model": "bge-embed"}]
         down = await client.post(
@@ -452,7 +452,7 @@ async def test_session_logs_show_the_engine_output_to_members_only(
     team = await _team(client, admin_headers)
     project_id = uuid.UUID(team["project_id"])
     failed = await _ready_session(project_id, 1, name="coken oturum")
-    tail = "[serve] Model yukleniyor\n[serve] Hata: CUDA out of memory"
+    tail = "[serve] Loading the model\n[serve] Error: CUDA out of memory"
     await _set_session(failed, status="failed", log_tail=tail)
     quiet = await _ready_session(project_id, 1, name="sessiz oturum")
     await _set_session(quiet, status="stopped", log_tail=None)

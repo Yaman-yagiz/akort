@@ -75,8 +75,13 @@ a development install, never against data you care about.
 
 - Python: ruff (lint and format) and mypy with `disallow_untyped_defs`. TypeScript:
   `strict`, eslint and prettier.
-- Write new comments, commit messages and documentation in English. Older comments are
-  in Turkish; translate them when you touch the code around them.
+- Code-level text is English: comments, docstrings, server and log messages, test names
+  and messages, commit messages and documentation. Turkish belongs only in the Turkish
+  interface (`frontend/src/i18n/tr.ts`), the Turkish guide (`frontend/src/content/kilavuz/`),
+  the `*.tr.md` documents and Turkish sample data (Turkish text that the platform processes,
+  such as RAG stopwords or the instruction probes).
+- Every error code the API can return needs a text in both interface languages
+  (`errors.<code>`); `backend/tests/test_error_code_texts.py` checks it.
 - The interface is bilingual. Every new string goes into both
   `frontend/src/i18n/en.ts` and `frontend/src/i18n/tr.ts`; a test checks that the two
   have the same keys.

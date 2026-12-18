@@ -132,7 +132,7 @@ def validate_repo_id(value: str) -> str:
     candidate = value.strip()
     if not REPO_ID_PATTERN.match(candidate):
         raise ValidationError(
-            "Gecersiz repo kimligi. Beklenen bicim: 'kullanici/model-adi'.",
+            "Invalid repo id. Expected format: 'user/model-name'.",
             code="invalid_repo_id",
         )
     return candidate
@@ -229,15 +229,15 @@ def _raise_unknown(model_type: str, config: dict[str, Any]) -> NoReturn:
     installed = _installed_transformers_version()
     if required and _version_tuple(required) > _version_tuple(installed):
         raise ConflictError(
-            f"'{model_type}' mimarisi transformers {required} ile yazilmis; "
-            f"platform {installed} kullaniyor ve bu mimariyi tanimiyor. "
-            "Ayni aileden daha eski bir surum deneyin.",
+            f"The '{model_type}' architecture was written with transformers {required}; "
+            f"the platform uses {installed}, which does not know this architecture. "
+            "Try an older release of the same family.",
             code="transformers_too_old",
             detail={"required": required, "installed": installed},
         )
     raise ConflictError(
-        f"'{model_type or 'bilinmeyen'}' mimarisi platformun sablonlariyla "
-        "egitilemiyor; katalog disinda birakildi.",
+        f"The '{model_type or 'unknown'}' architecture cannot be trained with the "
+        "platform's templates; it was left out of the catalog.",
         code="unsupported_architecture",
         detail={"installed_transformers": installed},
     )
@@ -263,9 +263,9 @@ def resolve_support(
     if model_type not in CONFIG_MAPPING_NAMES:
         if _has_vision_tower(config):
             raise ConflictError(
-                f"'{model_type}' bir gorsel-dil modeli. Platformun metin sablonlari "
-                "yalnizca metin veri setleriyle calisir ve goruntu kulesini "
-                "egitemez; katalog disinda birakildi.",
+                f"'{model_type}' is a vision-language model. The platform's text templates "
+                "only work with text datasets and cannot train the vision tower; it was "
+                "left out of the catalog.",
                 code="multimodal_unsupported",
             )
         _raise_unknown(model_type, config)
@@ -275,17 +275,17 @@ def resolve_support(
 
     if _has_vision_tower(config):
         raise ConflictError(
-            f"'{model_type}' bir gorsel-dil modeli. Platformun metin sablonlari "
-            "yalnizca metin veri setleriyle calisir ve goruntu kulesini "
-            "egitemez; katalog disinda birakildi.",
+            f"'{model_type}' is a vision-language model. The platform's text templates "
+            "only work with text datasets and cannot train the vision tower; it was "
+            "left out of the catalog.",
             code="multimodal_unsupported",
         )
 
     if model_type in NON_ATTENTION_TYPES:
         raise ConflictError(
-            f"'{model_type}' klasik dikkat yerine durum-uzayi/lineer dikkat "
-            "kullaniyor. VRAM hesaplayicisi KV cache formulune dayandigi icin "
-            "bu mimaride yanlis sonuc uretir; katalog disinda birakildi.",
+            f"'{model_type}' uses state-space/linear attention instead of classic "
+            "attention. The VRAM calculator relies on the KV cache formula and gives "
+            "wrong results for this architecture; it was left out of the catalog.",
             code="non_attention_architecture",
         )
 
@@ -421,16 +421,15 @@ def _gated_error(repo_id: str, token: str | None) -> ConflictError:
     link = f"https://huggingface.co/{repo_id}"
     if not token:
         return ConflictError(
-            f"'{repo_id}' kisitli (gated) bir depo ve tanimli bir Hugging Face "
-            "token'i yok. Ayarlar > Kimlik bilgileri bolumunden okuma yetkili "
-            "bir token girin.",
+            f"'{repo_id}' is a gated repository and no Hugging Face token is set. "
+            "Enter a token with read access under Settings > Credentials.",
             code="gated_repo",
             detail={"repo_id": repo_id, "url": link, "reason": "token_missing"},
         )
     return ConflictError(
-        f"'{repo_id}' kisitli (gated) bir depo ve tanimli token bu depoya "
-        f"erisemiyor. Erisim depo sahibinin onayina baglidir: {link} "
-        "adresinden istekte bulunun. Onay verildikten sonra tekrar deneyin.",
+        f"'{repo_id}' is a gated repository and the configured token cannot access "
+        f"it. Access depends on the repository owner's approval: request it at {link}. "
+        "Try again once access is granted.",
         code="gated_repo_access_denied",
         detail={"repo_id": repo_id, "url": link, "reason": "not_authorized"},
     )
@@ -527,12 +526,12 @@ def _hub_call(repo_id: str, call: Any) -> Any:
                 time.sleep(HUB_RETRY_DELAY_SECONDS)
                 continue
             raise AppError(
-                "Hugging Face'e ulasilamadi; ag baglantisini kontrol edip yeniden deneyin.",
+                "Hugging Face could not be reached; check the network connection and try again.",
                 code="hub_unreachable",
                 status_code=502,
                 detail={"repo_id": repo_id, "error": type(exc).__name__},
             ) from exc
-    raise AssertionError("ulasilmaz")  # pragma: no cover
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 async def fetch_model_metadata(repo_id: str, token: str | None) -> dict[str, Any]:
@@ -553,7 +552,7 @@ async def fetch_model_metadata(repo_id: str, token: str | None) -> dict[str, Any
         except GatedRepoError as exc:
             raise _gated_error(repo_id, token) from exc
         except RepositoryNotFoundError as exc:
-            raise NotFoundError(f"Hugging Face'te '{repo_id}' bulunamadi.") from exc
+            raise NotFoundError(f"'{repo_id}' was not found on Hugging Face.") from exc
 
         try:
             config_path = _hub_call(
@@ -561,7 +560,8 @@ async def fetch_model_metadata(repo_id: str, token: str | None) -> dict[str, Any
             )
         except EntryNotFoundError as exc:
             raise ConflictError(
-                "Repoda `config.json` yok; mimari okunamadigi icin VRAM hesabi yapilamaz.",
+                "The repo has no `config.json`; the architecture cannot be read, so the VRAM "
+                "calculation is not possible.",
                 code="config_missing",
             ) from exc
         except GatedRepoError as exc:
@@ -571,7 +571,7 @@ async def fetch_model_metadata(repo_id: str, token: str | None) -> dict[str, Any
             # (an unexpected error occurred).
             raise _gated_error(repo_id, token) from exc
         except RepositoryNotFoundError as exc:
-            raise NotFoundError(f"Hugging Face'te '{repo_id}' bulunamadi.") from exc
+            raise NotFoundError(f"'{repo_id}' was not found on Hugging Face.") from exc
 
         with open(config_path, encoding="utf-8") as handle:
             config = json.load(handle)

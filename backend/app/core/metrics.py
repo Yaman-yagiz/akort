@@ -26,32 +26,32 @@ UNMATCHED_PATH_LABEL = "unmatched"
 
 http_requests_total = Counter(
     "akort_http_requests_total",
-    "HTTP istek sayisi",
+    "Number of HTTP requests",
     ["method", "path", "status"],
 )
 
 http_request_duration_seconds = Histogram(
     "akort_http_request_duration_seconds",
-    "HTTP istek suresi",
+    "HTTP request duration",
     ["method", "path"],
     buckets=(0.005, 0.025, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
 )
 
 queue_length_gauge = Gauge(
     "akort_queue_length",
-    "Kuyruktaki is sayisi",
+    "Number of queued jobs",
     ["queue"],
 )
 
 jobs_total = Counter(
     "akort_jobs_total",
-    "Sonuclanan job sayisi",
+    "Number of finished jobs",
     ["template_key", "status"],
 )
 
 job_duration_seconds = Histogram(
     "akort_job_duration_seconds",
-    "Job suresi (saniye)",
+    "Job duration (seconds)",
     ["template_key"],
     buckets=(30, 120, 300, 900, 1800, 3600, 7200, 21600),
 )
@@ -62,26 +62,26 @@ job_duration_seconds = Histogram(
 # the worker runs in a container or on the host. (GPU telemetry is mirrored the same way.)
 jobs_by_outcome = Gauge(
     "akort_jobs_by_outcome",
-    "Sonuclanan job sayisi (veritabanindan)",
+    "Number of finished jobs (from the database)",
     ["template_key", "status"],
 )
 
 job_duration_p90_seconds = Gauge(
     "akort_job_duration_p90_seconds",
-    "Tamamlanan job suresinin 90. yuzdeligi (saniye)",
+    "90th percentile of completed job duration (seconds)",
     ["template_key"],
 )
 
-gpu_vram_used_mb = Gauge("akort_gpu_vram_used_mb", "Kullanilan VRAM (MB)", ["node"])
-gpu_vram_total_mb = Gauge("akort_gpu_vram_total_mb", "Toplam VRAM (MB)", ["node"])
-gpu_utilization_percent = Gauge("akort_gpu_utilization_percent", "GPU kullanimi", ["node"])
-gpu_temperature_celsius = Gauge("akort_gpu_temperature_celsius", "GPU sicakligi", ["node"])
+gpu_vram_used_mb = Gauge("akort_gpu_vram_used_mb", "Used VRAM (MB)", ["node"])
+gpu_vram_total_mb = Gauge("akort_gpu_vram_total_mb", "Total VRAM (MB)", ["node"])
+gpu_utilization_percent = Gauge("akort_gpu_utilization_percent", "GPU utilization", ["node"])
+gpu_temperature_celsius = Gauge("akort_gpu_temperature_celsius", "GPU temperature", ["node"])
 
-disk_usage_percent = Gauge("akort_disk_usage_percent", "Disk doluluk orani")
-checkpoint_bytes = Gauge("akort_checkpoint_bytes", "Checkpoint'lerin kapladigi alan")
+disk_usage_percent = Gauge("akort_disk_usage_percent", "Disk usage ratio")
+checkpoint_bytes = Gauge("akort_checkpoint_bytes", "Space used by checkpoints")
 
-active_runs = Gauge("akort_active_runs", "Calisan run sayisi")
-sse_connections = Gauge("akort_sse_connections", "Acik SSE baglantisi sayisi")
+active_runs = Gauge("akort_active_runs", "Number of running runs")
+sse_connections = Gauge("akort_sse_connections", "Number of open SSE connections")
 
 
 @lru_cache(maxsize=8)
@@ -116,7 +116,9 @@ async def require_metrics_access(request: Request) -> None:
         except ValueError:
             address = None
         if not networks or address is None or not any(address in net for net in networks):
-            raise ForbiddenError("Metriklere bu agdan erisilemez.", code="metrics_forbidden")
+            raise ForbiddenError(
+                "Metrics cannot be reached from this network.", code="metrics_forbidden"
+            )
 
     token = settings.metrics_token.get_secret_value() if settings.metrics_token else ""
     if token:
@@ -124,5 +126,5 @@ async def require_metrics_access(request: Request) -> None:
         supplied = header.split(" ", 1)[1].strip() if header.lower().startswith("bearer ") else ""
         if not hmac.compare_digest(supplied.encode(), token.encode()):
             raise AuthenticationError(
-                "Metrikler icin gecerli bir token gerekir.", code="metrics_unauthorized"
+                "A valid token is required for metrics.", code="metrics_unauthorized"
             )

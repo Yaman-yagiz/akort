@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Button } from './primitives'
 
 describe('Button', () => {
-  it('form icindeki siradan dugme formu gondermez; gonderen dugme acikca submit yazar', async () => {
+  it('a plain button inside a form does not submit it; a submitting button says submit explicitly', async () => {
     // In HTML a button's default type is `submit`: the MFA key copy button
     // submitted the code form with an empty code.
     const onSubmit = vi.fn((event: FormEvent) => event.preventDefault())

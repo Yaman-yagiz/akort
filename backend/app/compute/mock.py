@@ -56,8 +56,8 @@ def fixture_dir() -> Path:
     resolved = find_fixture_dir()
     if resolved is None:
         raise FileNotFoundError(
-            "Mock fixture dizini bulunamadi. MOCK_FIXTURE_DIR tanimlayin veya "
-            "scripts/record_mock_fixture.py ile uretin."
+            "Mock fixture directory not found. Set MOCK_FIXTURE_DIR or create it "
+            "with scripts/record_mock_fixture.py."
         )
     return resolved
 
@@ -70,7 +70,7 @@ def fixture_for_template(template_key: str) -> Path:
     if fallback.exists():
         return fallback
     raise FileNotFoundError(
-        f"Mock fixture bulunamadi: {path}. scripts/record_mock_fixture.py ile uretin."
+        f"Mock fixture not found: {path}. Create it with scripts/record_mock_fixture.py."
     )
 
 
@@ -162,7 +162,7 @@ class MockProvider(ComputeProvider):
             {
                 "mock": True,
                 "step": step,
-                "note": "DEMO checkpoint - gercek agirlik icermez.",
+                "note": "DEMO checkpoint - contains no real weights.",
             },
             ensure_ascii=False,
         ).encode()
@@ -264,7 +264,7 @@ class MockProvider(ComputeProvider):
             run.outcome = RunOutcome(
                 exit_code=EXIT_CANCELLED,
                 error_code="cancelled",
-                error_message="Mock calistirma iptal edildi.",
+                error_message="Mock run cancelled.",
             )
             raise
         except Exception as exc:
@@ -292,7 +292,7 @@ class MockProvider(ComputeProvider):
         run.outcome = RunOutcome(
             exit_code=EXIT_CANCELLED, error_code=error_code, error_message=message
         )
-        await run.log_queue.put("[mock] SIGTERM alindi, checkpoint yazildi, exit 3.")
+        await run.log_queue.put("[mock] SIGTERM received, checkpoint written, exit 3.")
 
     # --- Interface ---------------------------------------------------------
 
@@ -306,7 +306,7 @@ class MockProvider(ComputeProvider):
         return {
             "ref": image_ref,
             "resolved": False,
-            "reason": "mock saglayici konteyner calistirmaz",
+            "reason": "the mock provider runs no containers",
         }
 
     async def stream_logs(self, container_id: str) -> AsyncIterator[str]:
@@ -322,7 +322,7 @@ class MockProvider(ComputeProvider):
     async def wait(self, container_id: str) -> RunOutcome:
         run = self._runs.get(container_id)
         if run is None:
-            return RunOutcome(exit_code=1, error_code="runtime", error_message="Run bulunamadi.")
+            return RunOutcome(exit_code=1, error_code="runtime", error_message="Run not found.")
         if run.task is not None:
             # A cancelled task is normal; the result is carried in `outcome`.
             with contextlib.suppress(asyncio.CancelledError):

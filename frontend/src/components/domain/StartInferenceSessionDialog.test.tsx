@@ -121,11 +121,11 @@ async function pickModel(name: RegExp) {
   await userEvent.click(await screen.findByRole('option', { name }))
 }
 
-describe('Cikarim oturumu acma diyalogu', () => {
+describe('Open inference session dialog', () => {
   beforeEach(() => signInAsResearcher())
   afterEach(() => vi.unstubAllGlobals())
 
-  it('Mac (transformers): yalnizca sunulabilir modeller, bellek payi yok, govde dogru', async () => {
+  it('Mac (transformers): only servable models, no memory share, correct body', async () => {
     const { calls } = routes(options())
     mount()
     await userEvent.type(
@@ -159,7 +159,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     })
   })
 
-  it('gomme modeli secilince motor ayarlarinin uygulanmadigini soyler', async () => {
+  it('choosing an embedding model says the engine settings do not apply', async () => {
     routes(
       options({
         servable_tasks: [
@@ -181,7 +181,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     expect(screen.getByText(t('inference.form.transformersNote'))).toBeInTheDocument()
   })
 
-  it('"Hazirla": oturum kuyruga alinir, kullanici bulundugu yerde kalir', async () => {
+  it('"Prepare": the session is queued, the user stays where they are', async () => {
     const { calls } = routes(options())
     mount()
     await userEvent.type(
@@ -198,7 +198,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     expect(screen.queryByText('oturum sayfasi')).toBeNull()
   })
 
-  it('ayni model acik bir oturumdaysa uyarir ve o oturuma baglanti verir', async () => {
+  it('warns when the same model is in an open session and links to that session', async () => {
     routes(options(), [
       {
         id: 'sess-1',
@@ -234,7 +234,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     expect(screen.getByRole('button', { name: t('inference.form.prepare') })).toBeEnabled()
   })
 
-  it('yalnizca vLLM ile sunulan model Mac kurulumunda baslatilamaz', async () => {
+  it('a model served only by vLLM cannot start on a Mac install', async () => {
     routes(options())
     mount()
     await userEvent.type(
@@ -246,7 +246,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     expect(screen.getByRole('button', { name: t('inference.form.submit') })).toBeDisabled()
   })
 
-  it('vLLM: dokunulmayan pay gonderilmez, sunucu yukselttiyse soylenir', async () => {
+  it('vLLM: an untouched share is not sent; it says so if the server raised it', async () => {
     // Live (2026-10-08, RTX 4060 8 GB): the 1.5B could not start with the default share.
     // The server raises the share to what the model needs; for that the form sends no share.
     useToastStore.setState({ toasts: [] })
@@ -275,7 +275,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     )
   })
 
-  it('vLLM: elle secilen pay oldugu gibi gonderilir', async () => {
+  it('vLLM: a share chosen by hand is sent as is', async () => {
     const { calls } = routes(options({ engine: 'vllm' }))
     mount()
     await userEvent.type(
@@ -298,7 +298,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     })
   })
 
-  it('birlestirilmis disa aktarimi olan versiyonda agirlik secilir', async () => {
+  it('weights are chosen on a version with a merged export', async () => {
     // Benchmark (2026-10-13): serving without LoRA is 17% faster at 8 concurrent requests.
     const exportsFor = (call: { query: URLSearchParams }) =>
       page(
@@ -366,7 +366,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     expect(post?.body).toMatchObject({ model_version_id: 'ver-merged', weights: 'adapter' })
   })
 
-  it('otomatik agirlik secimi gonderilmez (eski sunucuyla uyumlu)', async () => {
+  it('the automatic weight choice is not sent (compatible with an old server)', async () => {
     const { calls } = stubApi({
       '/v1/inference/options': options({ engine: 'vllm' }),
       '/v1/inference/sessions': page([]),
@@ -408,7 +408,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     expect(post?.body).not.toHaveProperty('weights')
   })
 
-  it('TensorRT-LLM imaji varsa motor secilir; vLLM ayarlari gizlenir, govdeye motor gider', async () => {
+  it('with a TensorRT-LLM image the engine is chosen; vLLM settings are hidden, the engine goes into the body', async () => {
     const { calls } = routes(options({ engine: 'vllm', engines: ['vllm', 'tensorrt-llm'] }))
     mount()
     await userEvent.type(
@@ -441,7 +441,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     })
   })
 
-  it('TensorRT-LLM imaji yoksa motor secimi gorunmez ve gonderilmez', async () => {
+  it('without a TensorRT-LLM image the engine choice is hidden and not sent', async () => {
     const { calls } = routes(options({ engine: 'vllm', engines: ['vllm'] }))
     mount()
     await userEvent.type(
@@ -460,7 +460,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     expect(post?.body).not.toHaveProperty('engine')
   })
 
-  it('birlesik bellekte tavani asan pay gonderilemez', async () => {
+  it('a share above the cap on unified memory cannot be sent', async () => {
     routes(
       options({
         engine: 'vllm',
@@ -484,7 +484,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     )
   })
 
-  it('coklu yuvada kosan islerin ayirdigi bellek de oturum payindan dusulur', async () => {
+  it('with multiple slots the memory held by running jobs is also subtracted from the session share', async () => {
     routes(
       options({
         engine: 'vllm',
@@ -512,7 +512,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     )
   })
 
-  it('birden fazla GPU kartinda pay secilen kartin dolulugundan, kart istekle gider', async () => {
+  it("with several GPU cards the share comes from the chosen card's usage; the card goes with the request", async () => {
     const { calls } = routes(
       options({
         engine: 'vllm',
@@ -566,7 +566,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     )
   })
 
-  describe('yerel GGUF modeli (llama.cpp)', () => {
+  describe('local GGUF model (llama.cpp)', () => {
     const GGUF = {
       ...baseModel('bm-gguf', 'XiYan SQL', ['inference'], ''),
       hf_id: null,
@@ -588,7 +588,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
       })
     }
 
-    it('NVIDIA: llama.cpp ile acilir; vLLM payi, motor secimi ve dtype gizli, govdede motor yok', async () => {
+    it('NVIDIA: opens with llama.cpp; the vLLM share, engine choice and dtype are hidden, no engine in the body', async () => {
       const { calls } = ggufRoutes(
         options({ engine: 'vllm', engines: ['vllm', 'tensorrt-llm', 'llama.cpp'] }),
       )
@@ -617,7 +617,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
       expect(call?.body).not.toHaveProperty('engine')
     })
 
-    it('motor yoksa nedenini soyler ve oturum acilamaz', async () => {
+    it('without an engine the reason is stated and the session cannot be opened', async () => {
       ggufRoutes(options({ engine: 'vllm', engines: ['vllm'] }))
       mount()
       await userEvent.type(
@@ -631,7 +631,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
       expect(screen.getByRole('button', { name: t('inference.form.submit') })).toBeDisabled()
     })
 
-    it("Mac: host'ta llama-server varsa 'yalnizca vLLM' engeli GGUF'a uygulanmaz", async () => {
+    it("Mac: with llama-server on the host the 'vLLM only' block does not apply to GGUF", async () => {
       ggufRoutes(options({ engine: 'transformers', engines: ['transformers', 'llama.cpp'] }))
       mount()
       await userEvent.type(
@@ -644,7 +644,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
       expect(screen.getByRole('button', { name: t('inference.form.submit') })).toBeEnabled()
     })
 
-    it('katalog yoneticisi yerel model ekleme baglantisini gorur, arastirmaci gormez', async () => {
+    it('a catalog admin sees the link to add a local model, a researcher does not', async () => {
       ggufRoutes(options())
       const { unmount } = mount()
       await screen.findByRole('button', { name: new RegExp(t('inference.form.baseModel')) })
@@ -669,7 +669,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     })
   })
 
-  it('tek kartta kart secicisi yok ve istek kart tasimaz', async () => {
+  it('no card picker on a single card and the request carries no card', async () => {
     const { calls } = routes(options({ engine: 'vllm' }))
     mount()
     await userEvent.type(
@@ -710,7 +710,7 @@ const SPARK_CONFIG: InferenceSessionConfig = {
   max_num_seqs: 4,
 }
 
-describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
+describe('Inference session: preset and engine settings', () => {
   beforeEach(() => {
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
@@ -731,7 +731,7 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
     ],
   })
 
-  it('hazir ayar modelini secer; elle degistirilen her ayar govdeye gider', async () => {
+  it('the preset chooses the model; every setting changed by hand goes into the body', async () => {
     const { calls } = routes(SPARK_OPTIONS)
     mount()
     await userEvent.type(
@@ -837,7 +837,7 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
     })
   })
 
-  it('hazir ayar degisince elle yapilan degisiklikler sifirlanir', async () => {
+  it('changing the preset resets the manual changes', async () => {
     routes(SPARK_OPTIONS)
     mount()
     await pickModel(/Qwen2.5 0.5B/)
@@ -850,7 +850,7 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
     expect(context()).toHaveValue(4096)
   })
 
-  it('TensorRT-LLM: yalnizca dusunme ayiricisi secilir ve govdeye gider', async () => {
+  it('TensorRT-LLM: only the reasoning parser is chosen and goes into the body', async () => {
     const { calls } = routes(options({ engine: 'vllm', engines: ['vllm', 'tensorrt-llm'] }))
     mount()
     await userEvent.type(
@@ -878,7 +878,7 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
     )
   })
 
-  it('sunucu reddederse neden diyalogda gorunur; yonlendirme olmaz', async () => {
+  it('if the server rejects, the reason shows in the dialog; no redirect', async () => {
     const { calls } = stubApi({
       '/v1/inference/options': options({ engine: 'vllm' }),
       '/v1/inference/sessions': page([]),

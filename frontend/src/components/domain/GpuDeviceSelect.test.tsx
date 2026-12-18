@@ -13,14 +13,14 @@ const CARDS = [
 ]
 
 describe('GpuDeviceSelect', () => {
-  it('tek kartli makinede hic cizilmez (Arch RTX 4060, Spark GB10)', () => {
+  it('is not drawn at all on a single-card machine (Arch RTX 4060, Spark GB10)', () => {
     const { container } = render(
       <GpuDeviceSelect devices={[CARDS[0]!]} value={null} onChange={() => {}} />,
     )
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('Otomatik ve her karti adi, bellegi ve kullanimiyla sunar', async () => {
+  it('offers Automatic and each card with its name, memory and utilization', async () => {
     const onChange = vi.fn()
     render(<GpuDeviceSelect devices={CARDS} value={null} onChange={onChange} />)
     const trigger = screen.getByRole('button')
@@ -40,7 +40,7 @@ describe('GpuDeviceSelect', () => {
     expect(onChange).toHaveBeenLastCalledWith(1)
   })
 
-  it('kart secimini geri Otomatik yapar', async () => {
+  it('sets the card choice back to Automatic', async () => {
     const onChange = vi.fn()
     render(<GpuDeviceSelect devices={CARDS} value={1} onChange={onChange} />)
     await userEvent.click(screen.getByRole('button'))

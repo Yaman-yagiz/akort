@@ -47,8 +47,8 @@ function preview(noLoss: number, sampled: number): TokenizationPreview {
   } as unknown as TokenizationPreview
 }
 
-describe('Tokenizasyon onizlemesi: ogrenilemez satirlar', () => {
-  it('cogunluk ogrenilemezse egitimin baslamayacagini arayuz dilinde soyler', () => {
+describe('Tokenization preview: unlearnable rows', () => {
+  it('if most rows are unlearnable it says in the UI language that training will not start', () => {
     renderWithProviders(<TokenMaskView preview={preview(1642, 2000)} />)
     expect(screen.getByText(t('training.tokenization.noLossBlocked'))).toBeInTheDocument()
     expect(screen.getByText(/1,642 of 2,000 inspected rows \(82.1%\)/)).toBeInTheDocument()
@@ -56,7 +56,7 @@ describe('Tokenizasyon onizlemesi: ogrenilemez satirlar', () => {
     expect(screen.queryByText(/ASCII sunucu metni/)).toBeNull()
   })
 
-  it('az sayida satir yalnizca uyarilir (egitimden cikarilir)', () => {
+  it('a few rows only get a warning (they are dropped from training)', () => {
     renderWithProviders(<TokenMaskView preview={preview(12, 2000)} />)
     expect(screen.queryByText(t('training.tokenization.noLossBlocked'))).toBeNull()
     expect(screen.getByText(/12 of 2,000 inspected rows/)).toBeInTheDocument()

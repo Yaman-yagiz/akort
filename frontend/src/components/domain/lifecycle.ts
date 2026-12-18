@@ -108,7 +108,7 @@ export const GUIDED_ERROR_CODES = [
 
 /**
  * Error codes of failed runs that can resume from a checkpoint. For these the
- * server message says "Son checkpoint'ten devam edebilirsiniz" (timeout,
+ * server message says "You can resume from the last checkpoint" (timeout,
  * executor error, disk filled during the run); the button used to exist only
  * on `orphaned` and `cancelled` jobs.
  */

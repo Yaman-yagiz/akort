@@ -37,7 +37,7 @@ export default tseslint.config(
         'warn',
         {
           selector: 'JSXText[value=/[a-zA-ZçğıöşüÇĞİÖŞÜ]{4,}/]',
-          message: 'Metinleri t() ile ceviri dosyasindan alin (i18n).',
+          message: 'Take UI text from the translation file with t() (i18n).',
         },
       ],
     },

@@ -219,24 +219,24 @@ def rag_scope(job_id: uuid.UUID | str) -> S3Scope:
 def _checked_prefix(grant: Grant) -> str:
     """Normalizes the prefix to the `a/b/` form; rejects a prefix that could widen access."""
     if not _BUCKET_PATTERN.match(grant.bucket or ""):
-        raise ScopedCredentialsError(f"Gecersiz kova adi: {grant.bucket!r}")
+        raise ScopedCredentialsError(f"Invalid bucket name: {grant.bucket!r}")
     raw = str(grant.prefix or "")
     if _UNSAFE_PREFIX_CHARS.search(raw):
         raise ScopedCredentialsError(
-            f"Guvenli olmayan S3 oneki reddedildi ({grant.bucket}/{raw!r}): joker ya da "
-            "politika degiskeni iceriyor."
+            f"Unsafe S3 prefix rejected ({grant.bucket}/{raw!r}): it contains a wildcard "
+            "or a policy variable."
         )
     parts = raw.strip("/").split("/")
     if not raw.strip("/") or any(part in {"", ".", ".."} for part in parts):
         raise ScopedCredentialsError(
-            f"Guvenli olmayan S3 oneki reddedildi ({grant.bucket}/{raw!r}): bos ya da "
-            "goreli yol parcasi iceriyor."
+            f"Unsafe S3 prefix rejected ({grant.bucket}/{raw!r}): it contains an empty "
+            "or relative path segment."
         )
     prefix = "/".join(parts) + "/"
     if grant.within is not None and not prefix.startswith(grant.within):
         raise ScopedCredentialsError(
-            f"S3 oneki beklenen kokun disinda ({grant.bucket}/{prefix}, beklenen "
-            f"{grant.within}); baska bir kosunun verisine yetki verilmez."
+            f"S3 prefix is outside the expected root ({grant.bucket}/{prefix}, expected "
+            f"{grant.within}); no access is granted to another run's data."
         )
     return prefix
 
@@ -267,7 +267,9 @@ def build_policy(scope: S3Scope) -> dict[str, Any]:
         if grant.access in ("write", "readwrite"):
             writes.append(arn)
     if not writes and not reads:
-        raise ScopedCredentialsError(f"{scope.kind} isi icin S3 kapsami bos; kimlik verilmez.")
+        raise ScopedCredentialsError(
+            f"The S3 scope of the {scope.kind} job is empty; no credentials are issued."
+        )
 
     statements: list[dict[str, Any]] = []
     if reads:
@@ -290,8 +292,8 @@ def policy_json(scope: S3Scope) -> str:
     text = json.dumps(build_policy(scope), separators=(",", ":"))
     if len(text) > MAX_POLICY_CHARS:
         raise ScopedCredentialsError(
-            f"{scope.kind} isinin S3 oturum politikasi {len(text)} karakter; MinIO en fazla "
-            f"{MAX_POLICY_CHARS} kabul eder."
+            f"The S3 session policy of the {scope.kind} job is {len(text)} characters; "
+            f"MinIO accepts at most {MAX_POLICY_CHARS}."
         )
     return text
 
@@ -327,8 +329,8 @@ def warn_root_mode() -> None:
     log.warning(
         "scoped_credentials.root_mode",
         detail=(
-            "S3_CREDENTIAL_MODE=root: is konteynerleri MinIO ROOT kimligini aliyor; tek bir "
-            "is tum projelerin verisini okuyup silebilir. Onerilen: scoped."
+            "S3_CREDENTIAL_MODE=root: job containers get the MinIO ROOT credentials; a "
+            "single job can read and delete the data of every project. Recommended: scoped."
         ),
     )
 
@@ -359,8 +361,8 @@ def process_environment(credentials: S3Credentials | None) -> dict[str, str]:
             "AWS_SECRET_ACCESS_KEY": settings.minio_root_password.get_secret_value(),
         }
     raise ScopedCredentialsError(
-        "Ise gecici S3 kimligi verilmedi (S3_CREDENTIAL_MODE=scoped). Guvenlik geregi is "
-        "MinIO root kimligiyle BASLATILMADI."
+        "The job was given no temporary S3 credentials (S3_CREDENTIAL_MODE=scoped). For "
+        "security the job was NOT STARTED with the MinIO root credentials."
     )
 
 
@@ -408,10 +410,10 @@ async def issue(scope: S3Scope) -> S3Credentials:
         response = await _assume_role(policy, name=session_name(scope), seconds=seconds)
     except Exception as exc:
         raise ScopedCredentialsError(
-            f"Is icin kisitli S3 kimligi alinamadi (MinIO STS AssumeRole, "
-            f"{settings.s3_endpoint}): {_failure_reason(exc)[:300]}. Guvenlik geregi is "
-            "MinIO root kimligiyle BASLATILMADI. MinIO'nun erisilebilir oldugunu ve STS'yi "
-            "destekledigini denetleyin; eski davranis bilincli olarak isteniyorsa "
+            f"Could not obtain restricted S3 credentials for the job (MinIO STS AssumeRole, "
+            f"{settings.s3_endpoint}): {_failure_reason(exc)[:300]}. For security the job "
+            "was NOT STARTED with the MinIO root credentials. Check that MinIO is reachable "
+            "and supports STS; if the old behaviour is wanted on purpose, set "
             "S3_CREDENTIAL_MODE=root."
         ) from exc
     raw = response.get("Credentials") or {}
@@ -425,7 +427,7 @@ async def issue(scope: S3Scope) -> S3Credentials:
         )
     except KeyError as exc:
         raise ScopedCredentialsError(
-            f"MinIO STS yaniti eksik ({exc.args[0]}); is baslatilmadi."
+            f"The MinIO STS response is incomplete ({exc.args[0]}); the job was not started."
         ) from exc
     log.info(
         "scoped_credentials.issued",

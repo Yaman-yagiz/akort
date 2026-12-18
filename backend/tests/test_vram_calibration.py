@@ -63,14 +63,14 @@ def test_an_underestimate_is_named_as_such() -> None:
     assert report["direction"] == "under"
     assert report["within_tolerance"] is False
     assert report["error_mb"] == 2000
-    assert "iyimser" in report["note"].lower()
+    assert "optimistic" in report["note"].lower()
 
 
 def test_an_overestimate_suggests_there_is_room_left() -> None:
     report = calibration_report(estimate=ESTIMATE, peak_vram_mb=2000, config=CONFIG)
     assert report["direction"] == "over"
     assert report["error_mb"] == -2000
-    assert "daha buyuk batch" in report["note"].lower()
+    assert "a larger batch" in report["note"].lower()
 
 
 def test_a_close_estimate_is_within_tolerance() -> None:
@@ -103,7 +103,7 @@ def test_a_missing_measurement_is_not_reported_as_a_perfect_prediction() -> None
 def test_a_run_from_before_this_field_existed_says_so() -> None:
     report = calibration_report(estimate=None, peak_vram_mb=4200, config=CONFIG)
     assert report["measured"] is False
-    assert "Tahmin yok" in report["reason"]
+    assert "No estimate" in report["reason"]
 
 
 def test_the_host_ram_estimate_and_peak_travel_together() -> None:

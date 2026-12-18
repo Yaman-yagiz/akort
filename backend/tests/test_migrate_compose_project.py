@@ -49,7 +49,7 @@ def _migrate(source: str, target: str, *extra: str) -> subprocess.CompletedProce
 @pytest.fixture
 def prefixes() -> Iterator[tuple[str, str]]:
     if _docker("image", "inspect", HELPER, check=False).returncode != 0:
-        pytest.skip(f"{HELPER} imaji yerelde yok (test imaj cekmez)")
+        pytest.skip(f"{HELPER} image not present locally (the test does not pull images)")
     token = uuid.uuid4().hex[:8]
     source, target = f"migsrc{token}", f"migdst{token}"
     yield source, target

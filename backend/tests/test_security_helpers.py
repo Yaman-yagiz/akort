@@ -100,6 +100,6 @@ def test_rate_limit_keys_do_not_contain_raw_identifiers() -> None:
 
 
 def test_rate_limited_error_carries_retry_after() -> None:
-    error = RateLimitedError("cok", retry_after=0)
+    error = RateLimitedError("too many", retry_after=0)
     assert error.status_code == 429
     assert error.headers == {"Retry-After": "1"}

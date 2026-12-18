@@ -80,15 +80,15 @@ def assert_available(config: dict[str, Any], *, has_eval_dataset: bool) -> None:
         return
     if not has_eval_dataset:
         raise EarlyStoppingUnavailable(
-            "Erken durdurma bir dogrulama bolumu gerektirir; bu veri "
-            "setinde validation split yok. Split oranlarini duzeltin ya "
-            "da `early_stopping_patience` degerini 0 yapin."
+            "Early stopping requires a validation split; this dataset "
+            "has no validation split. Fix the split ratios or "
+            "set `early_stopping_patience` to 0."
         )
     if not eval_interval(config):
         raise EarlyStoppingUnavailable(
-            "Erken durdurma periyodik degerlendirme gerektirir; "
-            "`eval_every_n_steps` 0. Bir deger verin ya da "
-            "`early_stopping_patience` degerini 0 yapin."
+            "Early stopping requires periodic evaluation; "
+            "`eval_every_n_steps` is 0. Set a value or "
+            "set `early_stopping_patience` to 0."
         )
 
 
@@ -128,8 +128,8 @@ def resolve_metric(
     available = {str(name) for name in produced} | {"loss"}
     if bare not in available:
         raise MetricNotProduced(
-            f"`metric_for_best_model`='{choice}' bu egitim betigi tarafindan uretilmiyor. "
-            f"Uretilen metrikler: {', '.join(sorted(available))}."
+            f"`metric_for_best_model`='{choice}' is not produced by this training script. "
+            f"Produced metrics: {', '.join(sorted(available))}."
         )
     return trainer_name
 

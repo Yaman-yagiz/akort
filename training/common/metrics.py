@@ -296,7 +296,7 @@ def retrieval_metrics(
     """
     out: dict[str, float] = {}
     if relevant_counts is not None and len(relevant_counts) != len(ranked_relevance):
-        raise ValueError("relevant_counts, ranked_relevance ile ayni uzunlukta olmali.")
+        raise ValueError("relevant_counts must have the same length as ranked_relevance.")
     totals: list[int] | None = None
     if relevant_counts is not None and all(isinstance(c, int) for c in relevant_counts):
         totals = [
@@ -466,7 +466,8 @@ def asr_metrics(
     undefined = [key for key, value in values.items() if value is None]
     if undefined:
         result["undefined_metrics"] = dict.fromkeys(
-            undefined, "Referans metin bos; hata orani tanimsiz (0 = kusursuz DEGIL)."
+            undefined,
+            "The reference text is empty; the error rate is undefined (0 is NOT perfect).",
         )
     if audio_seconds and processing_seconds:
         result["rtf"] = round(processing_seconds / audio_seconds, 6)

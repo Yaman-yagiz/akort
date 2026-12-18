@@ -58,9 +58,9 @@ def usage_markdown(spec: dict[str, Any]) -> str:
     loader = loader_for(task_type)
     lines = [
         "",
-        "## Kullanim",
+        "## Usage",
         "",
-        "Arsivi acin; `model/` dizini dogrudan `from_pretrained` ile yuklenir.",
+        "Extract the archive; the `model/` directory loads directly with `from_pretrained`.",
         "",
     ]
     if loader == "SentenceTransformer":
@@ -89,19 +89,19 @@ def usage_markdown(spec: dict[str, Any]) -> str:
         # Unknown task type: writing a made-up loader name is worse than
         # writing none.
         lines += [
-            f"> Bu gorev tipi (`{task_type or 'bilinmiyor'}`) icin standart bir",
-            "> yukleyici sinifi tanimli degil. `model/config.json` icindeki",
-            "> `architectures` alanina bakin.",
+            "> No standard loader class is defined for this task type",
+            f"> (`{task_type or 'unknown'}`). See the `architectures` field",
+            "> in `model/config.json`.",
         ]
     lines += [
         "",
-        "## Icerik",
+        "## Contents",
         "",
-        "- `model/` — agirliklar ve konfigurasyon",
-        "- `MANIFEST.json` — her dosyanin boyutu ve sha256'si",
-        "- `metrics.json` — kosunun nihai metrikleri",
-        "- `training_config.json` — egitimi ureten konfigurasyon",
-        "- `LICENSE_NOTICE.txt` — taban model lisansi",
+        "- `model/` — weights and configuration",
+        "- `MANIFEST.json` — size and sha256 of every file",
+        "- `metrics.json` — final metrics of the run",
+        "- `training_config.json` — the configuration that produced the training",
+        "- `LICENSE_NOTICE.txt` — base model license",
         "",
     ]
     return "\n".join(lines)
@@ -131,12 +131,12 @@ def run(spec: dict[str, Any]) -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(path.read_bytes())
         copied += 1
-    log(f"Pakete alinan dosya: {copied} (egitim durumu atlandi: {skipped})")
+    log(f"Files packaged: {copied} (training state skipped: {skipped})")
 
     if copied == 0:
         raise RuntimeError(
-            "Checkpoint'te paketlenecek dosya bulunamadi. Agirliklar silinmis "
-            "olabilir (saklama politikasi) veya checkpoint bos yazilmis."
+            "No files to package in the checkpoint. The weights may have been deleted "
+            "(retention policy) or the checkpoint was written empty."
         )
 
     write_license_files(staging, spec)
@@ -183,7 +183,7 @@ def run(spec: dict[str, Any]) -> None:
         for path in sorted(staging.rglob("*")):
             if path.is_file():
                 bundle.write(path, path.relative_to(staging).as_posix())
-    log(f"Arsiv olusturuldu: {archive.name} ({human_size(archive.stat().st_size)})")
+    log(f"Archive created: {archive.name} ({human_size(archive.stat().st_size)})")
 
     artifact = upload_artifact_file(
         archive,

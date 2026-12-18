@@ -29,7 +29,7 @@ import {
  * built in the UI language from the server's code and numbers; if the
  * translation cannot be built, the server's own text is shown.
  */
-describe('sunucu metinleri', () => {
+describe('server texts', () => {
   afterEach(async () => {
     await i18n.changeLanguage('en')
   })
@@ -40,7 +40,7 @@ describe('sunucu metinleri', () => {
     detail: { used_percent: 87.5, threshold_percent: 85 },
   }
 
-  it('on-ucus sorununu arayuz dilinde ve sayilari dile gore bicimli kurar', async () => {
+  it('builds a preflight issue in the UI language with numbers formatted for the language', async () => {
     await i18n.changeLanguage('en')
     expect(issueText(disk)).toBe(
       'Disk usage is 87.5% against a threshold of 85%. New jobs are not queued; clean up old checkpoints.',
@@ -50,7 +50,7 @@ describe('sunucu metinleri', () => {
     expect(issueText(disk)).toContain('Disk kullanımı %87,5, eşik %85.')
   })
 
-  it('bellek MB degerlerini VRAM bicimiyle yazar', () => {
+  it('writes memory MB values in the VRAM format', () => {
     const text = issueText({
       code: 'vram_exceeded',
       message: 'Tahmini VRAM 9123 MB, kapasite 7700 MB.',
@@ -61,7 +61,7 @@ describe('sunucu metinleri', () => {
     )
   })
 
-  it('0-1 araligindaki orani yuzde olarak yazar', () => {
+  it('writes a 0-1 ratio as a percentage', () => {
     const text = issueText({
       code: 'vram_tight',
       message: "Tahmini VRAM kapasitenin %92'i.",
@@ -70,26 +70,26 @@ describe('sunucu metinleri', () => {
     expect(text).toContain('92% of capacity')
   })
 
-  it('cevirisi olmayan kod sunucunun metnine duser', () => {
+  it("a code without a translation falls back to the server's text", () => {
     expect(issueText({ code: 'gelecekte_eklenen', message: 'Sunucu metni.' })).toBe('Sunucu metni.')
   })
 
-  it('sayisi gelmeyen (eski sunucu) sorunda yarim cumle yerine sunucu metni', () => {
+  it('an issue without counts (old server) gets the server text instead of half a sentence', () => {
     expect(issueText({ ...disk, detail: {} })).toBe(disk.message)
   })
 
-  it('API hatasinin kodunu tasiyan sorunda errors cevirisini kullanir', () => {
+  it('an issue carrying an API error code uses the errors translation', () => {
     // Quota and "start from the previous version" issues carry API error codes.
     expect(
       issueText({
         code: 'quota_exceeded',
-        message: 'Proje kotasi asildi: ...',
+        message: 'Project quota exceeded: ...',
         detail: { exceeded: ['storage_gb'] },
       }),
     ).toBe(i18n.t('errors.quota_exceeded'))
   })
 
-  it('variant ayni kodun farkli cumlesini secer', () => {
+  it('variant chooses a different sentence for the same code', () => {
     const base = { code: 'bitsandbytes_unavailable', message: 'x' }
     expect(issueText({ ...base, detail: { backend: 'mps', variant: 'fixable' } })).toContain(
       "quantization='none'",
@@ -99,7 +99,7 @@ describe('sunucu metinleri', () => {
     )
   })
 
-  it('liste degerlerini virgulle, isaretli farki isaretle yazar', () => {
+  it('writes list values with commas and a signed difference with its sign', () => {
     expect(serverParams({ supported: ['4bit-nf4', 'none'], gap_delta: 0.12 })).toEqual({
       supported: '4bit-nf4, none',
       gap_delta: '+0.12',
@@ -108,7 +108,7 @@ describe('sunucu metinleri', () => {
     expect(serverParams({ variant: 'x', count: 3 })).toEqual({})
   })
 
-  it('VRAM onerisini onerilen degerle kurar', async () => {
+  it('builds the VRAM suggestion with the suggested value', async () => {
     const suggestion = {
       code: 'reduce_seq_len',
       message: "max_seq_length'i 768'e dusurun.",
@@ -120,12 +120,12 @@ describe('sunucu metinleri', () => {
   })
 })
 
-describe('yargic metinleri', () => {
+describe('judge texts', () => {
   afterEach(async () => {
     await i18n.changeLanguage('en')
   })
 
-  it('kontrol gerekcesini koddan kurar', async () => {
+  it("builds the check's justification from the code", async () => {
     const check = {
       detail: "Orneklerin %38'i puanlanamadi.",
       code: 'parse_failures_high',
@@ -136,13 +136,13 @@ describe('yargic metinleri', () => {
     expect(judgeCheckText(check)).toMatch(/^Örneklerin %37,5 kadarı puanlanamadı/)
   })
 
-  it('kodu olmayan (eski) kontrolde sunucu metni kalir', () => {
+  it('the server text stays for a check without a code (old)', () => {
     expect(judgeCheckText({ detail: 'Puanlar 3 farkli deger aldi.' })).toBe(
       'Puanlar 3 farkli deger aldi.',
     )
   })
 
-  it('cok gerekceli kontrolu parca parca kurar; biri eksikse tumu sunucu metni', () => {
+  it('builds a check with several justifications piece by piece; if one is missing all of it is the server text', () => {
     const parts = [
       { code: 'position_biased', params: { variant: 'first', first_position_rate: 0.78 } },
       { code: 'position_inconsistent', params: { conflict_rate: 0.55 } },
@@ -159,7 +159,7 @@ describe('yargic metinleri', () => {
     ).toBe('sunucu')
   })
 
-  it('kappa etiketini cevirir, yer tutucuda da kullanir', async () => {
+  it('translates the kappa label and also uses it in the placeholder', async () => {
     expect(kappaLabel('iyi')).toBe('substantial')
     expect(kappaLabel('yok denecek kadar az')).toBe('slight')
     expect(kappaLabel('bilinmeyen etiket')).toBe('bilinmeyen etiket')
@@ -173,12 +173,12 @@ describe('yargic metinleri', () => {
   })
 })
 
-describe('donanim, kapasite ve kanit metinleri', () => {
+describe('hardware, capacity and evidence texts', () => {
   afterEach(async () => {
     await i18n.changeLanguage('en')
   })
 
-  it('profil notlarini koddan kurar; kodsuz sunucuda duz notlar', () => {
+  it('builds the profile notes from codes; plain notes on a server without codes', () => {
     const note = {
       code: 'measured_profile',
       message: 'Bu profil makinenizden OLCULEN degerlerden uretildi.',
@@ -189,17 +189,17 @@ describe('donanim, kapasite ve kanit metinleri', () => {
     expect(hardwareNotes({ notes: [note.message] })).toEqual([note.message])
   })
 
-  it('kapasite engelini variant ile secer', () => {
+  it('chooses the capacity blocker with variant', () => {
     expect(
       capacityBlockerText({
         code: 'unknown_quantization',
-        message: "Bilinmeyen quantization 'q9'; bf16 varsayildi.",
+        message: "Unknown quantization 'q9'; bf16 assumed.",
         detail: { quantization: 'q9', variant: 'assumed_bf16' },
       }),
     ).toBe('Unknown quantization (q9); bf16 was assumed.')
   })
 
-  it('metrik paydasini tanim kodundan kurar; eski blokta anahtardan cikarir', async () => {
+  it('builds the metric denominator from the definition code; in an old block derives it from the key', async () => {
     const accuracy = {
       key: 'accuracy',
       denominator: 'dogru tahmin / toplam ornek',
@@ -217,7 +217,7 @@ describe('donanim, kapasite ve kanit metinleri', () => {
   })
 })
 
-describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
+describe('job failures, compliance dossier, promotion gate and declaration form', () => {
   afterEach(async () => {
     await i18n.changeLanguage('en')
   })
@@ -229,10 +229,10 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
     code: 'runtime',
     message: 'Egitim calisma zamani hatasiyla sonlandi.',
     detail: {},
-    output: '[INFO] asama: loading_model\n[ERROR] RuntimeError: Taban model referansi yok.',
+    output: '[INFO] stage: loading_model\n[ERROR] RuntimeError: No base model reference.',
   }
 
-  it('is hatasinin ozetini arayuz dilinde kurar; ciktiyi cevirmez', async () => {
+  it('builds the job failure summary in the UI language; does not translate the output', async () => {
     expect(failureSummary(evaluationFailure)).toBe('The container exited with a runtime error.')
     expect(failureOutput(evaluationFailure)).toBe(evaluationFailure.output)
     await i18n.changeLanguage('tr')
@@ -240,7 +240,7 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
     expect(failureOutput(evaluationFailure)).toBe(evaluationFailure.output)
   })
 
-  it('cikis kodunu ve nedeni (variant) cumleye tasir', () => {
+  it('carries the exit code and the reason (variant) into the sentence', () => {
     expect(
       failureSummary({
         code: 'rag_indexing_exit',
@@ -259,7 +259,7 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
     ).toContain('did not exit within 30 sec')
   })
 
-  it('failure yoksa (eski sunucu) error_message; bilinmeyen kodda sunucu metni', () => {
+  it('without failure (old server) error_message; the server text for an unknown code', () => {
     expect(failureSummary(null, 'Eski sunucu metni')).toBe('Eski sunucu metni')
     expect(failureSummary(undefined, null)).toBe('')
     expect(
@@ -268,7 +268,7 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
     expect(failureOutput({ ...evaluationFailure, output: '  ' })).toBeNull()
   })
 
-  it('kodlu cumlelerden biri kurulamazsa sunucunun butun metni', () => {
+  it("if one of the coded sentences cannot be built, the server's whole text", () => {
     const parts = [
       { code: 'first_promote', params: {} },
       { code: 'dossier_incomplete', params: { missing_items: '1a, 2c', variant: 'also' } },
@@ -282,7 +282,7 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
     expect(codedPartsText('promoteGate', [], 'sunucu')).toBe('sunucu')
   })
 
-  it('terfi kapisinin gerekcesini sayilari dile gore bicimli kurar', async () => {
+  it("builds the promotion gate's justification with numbers formatted for the language", async () => {
     const gate = {
       reason: "Gold set 'f1_macro' metriginde mevcut versiyondan iyi (0.8125 / 0.75).",
       reason_parts: [
@@ -298,7 +298,7 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
     expect(gateReasonText({ reason: 'Eski sunucu' })).toBe('Eski sunucu')
   })
 
-  it('uyum dosyasi ozeti: tarih, sure ve FLOP son eklerle bicimlenir; beyan cevrilmez', async () => {
+  it('compliance dossier summary: date, duration and FLOPs formatted with suffixes; the declaration is not translated', async () => {
     expect(
       dossierSummaryText({
         summary: 'x',
@@ -333,13 +333,13 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
     ).toBe('Enerji ölçülemedi.')
   })
 
-  it('madde kimligi ve NIST alt kategorisi ayni kuralla anahtara doner', () => {
+  it('an item id and a NIST subcategory map to a key by the same rule', () => {
     expect(dossierKey('2c-bias')).toBe('2c_bias')
     expect(dossierKey('s2-1')).toBe('s2_1')
     expect(dossierKey('MEASURE 2.11')).toBe('measure_2_11')
   })
 
-  it('soru ve bolum metnini anahtardan kurar; bilinmeyende sunucu metni', async () => {
+  it('builds question and section text from the key; the server text for an unknown one', async () => {
     const question = {
       key: 'intended_uses',
       question: 'Hangi kullanimlar icin uygun?',
@@ -355,12 +355,12 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
   })
 })
 
-describe('Hub engelleri, token kapsamlari ve gosterim notu', () => {
+describe('Hub blockers, token scopes and the display note', () => {
   afterEach(async () => {
     await i18n.changeLanguage('en')
   })
 
-  it('Hub yayin engelini koddan ve ayrintidan kurar', async () => {
+  it('builds the Hub publish blocker from the code and the detail', async () => {
     const blocker = {
       code: 'dossier_incomplete',
       message: 'Uyum dosyasi eksik: 1a, 2c. Yayinlamadan once eksik maddeleri tamamlayin.',
@@ -377,14 +377,14 @@ describe('Hub engelleri, token kapsamlari ve gosterim notu', () => {
     expect(hubBlockerText(blocker)).toContain('Uyum dosyası eksik: 1a, 2c.')
   })
 
-  it('token kapsamini `:` iceren anahtardan cevirir', () => {
+  it('translates a token scope from a key containing `:`', () => {
     expect(tokenScopeText({ key: 'datasets:write', description: 'Veri seti yukleme' })).toBe(
       'Dataset upload, validation, datasheet and labeling.',
     )
     expect(tokenScopeText({ key: 'yeni:kapsam', description: 'Sunucu' })).toBe('Sunucu')
   })
 
-  it('gosterim notu kodla; kodsuz eski sonucta birincil metrikten', () => {
+  it('display note from the code; from the primary metric on an old result without a code', () => {
     const note = 'Sinif dengesizligi nedeniyle accuracy vurgulanmaz.'
     const expected = i18n.t('displayPolicy.cybersecurity')
     expect(displayPolicyNote({ code: 'cybersecurity', note })).toBe(expected)

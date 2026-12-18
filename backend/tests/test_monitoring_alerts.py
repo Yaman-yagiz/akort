@@ -14,7 +14,7 @@ TOKEN = "t" * 32
 FIRING = {
     "status": "firing",
     "labels": {"alertname": "GpuSicaklikYuksek", "severity": "warning", "node": "spark"},
-    "annotations": {"summary": "GPU sicakligi yuksek (86 C)"},
+    "annotations": {"summary": "GPU temperature high (86 C)"},
     "startsAt": "2026-10-17T10:00:00Z",
     "endsAt": "0001-01-01T00:00:00Z",
     "fingerprint": "abc123",
@@ -27,8 +27,8 @@ def test_an_alert_becomes_a_webhook_event() -> None:
     event, data = describe(FIRING)
     assert event == "alert.firing"
     assert data["alert"] == "GpuSicaklikYuksek" and data["severity"] == "warning"
-    assert data["summary"].startswith("GPU sicakligi")
-    assert data["ends_at"] is None, "tetiklenen alarmin bitisi yok"
+    assert data["summary"].startswith("GPU temperature")
+    assert data["ends_at"] is None, "a fired alert has no end"
     assert data["labels"] == {"node": "spark"}
     event, data = describe({**FIRING, "status": "resolved", "endsAt": "2026-10-17T10:20:00Z"})
     assert event == "alert.resolved" and data["ends_at"] == "2026-10-17T10:20:00Z"
@@ -96,5 +96,7 @@ async def test_the_receiver_needs_its_token_and_forwards(
     assert accepted.status_code == 202, accepted.text
     assert accepted.json() == {"alerts": 1, "deliveries": 1}
     assert emitted[0][0] == "alert.firing"
-    assert emitted[0][1] is None, "alarm kurulum genelidir; proje kapsamli webhook'a gitmez"
+    assert emitted[0][1] is None, (
+        "an alert is install-wide; it does not go to a project-scoped webhook"
+    )
     assert emitted[0][2]["alert"] == "GpuSicaklikYuksek"

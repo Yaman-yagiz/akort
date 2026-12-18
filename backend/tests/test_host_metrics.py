@@ -105,8 +105,8 @@ def test_container_source_is_never_trusted() -> None:
 def test_container_reading_warns_that_values_may_be_wrong() -> None:
     metrics = _from_container()
     assert metrics.source == MetricsSource.CONTAINER
-    assert metrics.warnings, "Konteyner olcumu uyari tasimalidir"
-    assert any("konteyner" in warning.lower() for warning in metrics.warnings)
+    assert metrics.warnings, "A container measurement must carry a warning"
+    assert any("container" in warning.lower() for warning in metrics.warnings)
 
 
 def test_the_container_warning_points_linux_servers_to_the_host_mount() -> None:
@@ -146,7 +146,7 @@ async def test_agent_request_carries_the_bearer_token(agent_stub) -> None:  # ty
 
 async def test_unreachable_agent_falls_back_without_raising(agent_stub) -> None:  # type: ignore[no-untyped-def]
     def refuse(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("baglanti reddedildi", request=request)
+        raise httpx.ConnectError("connection refused", request=request)
 
     agent_stub(refuse)
     assert await _from_agent() is None
@@ -213,7 +213,7 @@ def _counting_agent(agent_stub, delay: float = 0.0) -> dict[str, int]:  # type: 
 async def test_concurrent_requests_share_one_agent_call(agent_stub) -> None:  # type: ignore[no-untyped-def]
     calls = _counting_agent(agent_stub, delay=0.05)
     results = await asyncio.gather(*(collect_host_metrics() for _ in range(10)))
-    assert calls["n"] == 1, "10 esanli istek tek olcumu paylasmali"
+    assert calls["n"] == 1, "10 concurrent requests must share one measurement"
     assert {r.cpu_usage_percent for r in results} == {1}
 
 
@@ -244,9 +244,9 @@ async def test_stale_measurement_is_served_and_refreshed_in_background(
     monkeypatch.setattr(module._cache, "measured_at", module._cache.measured_at - 10)
 
     stale = await asyncio.wait_for(collect_host_metrics(), timeout=0.04)
-    assert stale.cpu_usage_percent == 1, "bayat deger beklemeden donmeli"
+    assert stale.cpu_usage_percent == 1, "the stale value must be returned without waiting"
     await asyncio.sleep(0.1)
-    assert calls["n"] == 2, "arka planda TEK tazeleme yapilmali"
+    assert calls["n"] == 2, "exactly ONE refresh must run in the background"
     fresh = await collect_host_metrics()
     assert fresh.cpu_usage_percent == 2
 
@@ -277,7 +277,7 @@ async def test_callers_get_a_private_copy(agent_stub) -> None:  # type: ignore[n
     first.disks.clear()
     second = await collect_host_metrics()
     assert "cagiranin eklemesi" not in second.warnings
-    assert second.disks, "onbellekteki olcum cagiranin degisikliginden etkilenmemeli"
+    assert second.disks, "the cached measurement must not be affected by the caller's change"
 
 
 async def test_payload_carries_measurement_time(agent_stub) -> None:  # type: ignore[no-untyped-def]
@@ -303,7 +303,7 @@ async def test_disk_status_reuses_the_callers_measurement(agent_stub) -> None:  
             return _Result()
 
     status = await disk.disk_status(_Session(), host=host, max_age=0)  # type: ignore[arg-type]
-    assert calls["n"] == 1, "disk durumu verilen olcumu kullanmali"
+    assert calls["n"] == 1, "the disk status must use the given measurement"
     assert any(m["role"] == "host" for m in status.measurements)
 
 

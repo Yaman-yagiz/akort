@@ -270,8 +270,8 @@ def main() -> int:
             )
             eval_dataset = PackedTextDataset(eval_blocks) if eval_blocks else None
             reporter.log(
-                f"Paketleme acik: {len(blocks)} blok x {max_seq_length} token "
-                f"= ~{len(blocks) * max_seq_length:,} token"
+                f"Packing on: {len(blocks)} blocks x {max_seq_length} tokens "
+                f"= ~{len(blocks) * max_seq_length:,} tokens"
             )
         else:
             train_dataset = PlainTextDataset(splits["train"], tokenizer, max_seq_length, append_eos)
@@ -282,7 +282,7 @@ def main() -> int:
             )
 
         if len(train_dataset) == 0:
-            reporter.error("data_error", {"message": "Egitim bolumu bos."})
+            reporter.error("data_error", {"message": "The training split is empty."})
             return EXIT_ERROR
 
         resume_checkpoint = prepare_resume(spec, reporter)

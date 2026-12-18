@@ -33,7 +33,7 @@ ENV PYTHONUNBUFFERED=1 \
 # Installing tensorrt_llm replaces torch with PyPI's CUDA 12.8 build; the
 # CUDA 13 build is reinstalled afterwards (found in the 2026-10-13 benchmark).
 RUN if python3 -m pip show tensorrt_llm >/dev/null 2>&1; then \
-        echo "TensorRT-LLM tabanda hazir; pip kurulumu atlandi."; \
+        echo "TensorRT-LLM is in the base; pip install skipped."; \
     else \
         apt-get update -qq \
         && apt-get install -y -qq --no-install-recommends python3.12-venv python3-dev \

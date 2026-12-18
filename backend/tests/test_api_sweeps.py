@@ -94,11 +94,11 @@ async def test_the_plan_shows_every_trial_verdict_and_writes_nothing(
     assert 0 < fits["vram_mb"] <= fits["vram_capacity_mb"] <= 8188
     assert too_big["can_queue"] is False
     assert "vram_exceeded" in {issue["code"] for issue in too_big["issues"]}
-    assert plan["common_issues"] == [], "yalnizca bir denemeyi dusuren neden ortak degildir"
+    assert plan["common_issues"] == [], "a cause that fails only one trial is not common"
     assert plan["metric_key"] == "eval/loss" and plan["lower_is_better"] is True
     assert plan["metric_options"][0] == "eval/loss"
     assert plan["requires_tokenization_preview"] is True
-    assert await _counts(body["name"]) == (0, 0), "plan hicbir kayit yazmamali"
+    assert await _counts(body["name"]) == (0, 0), "plan must not write any record"
 
 
 async def test_the_plan_names_a_problem_shared_by_every_trial_once(
@@ -215,7 +215,7 @@ async def test_a_sweep_is_cancelled_in_one_step_and_can_be_re_ranked(
     assert cancelled.status_code == 200, cancelled.text
     detail = cancelled.json()
     assert {trial["status"] for trial in detail["summary"]["trials"]} == {"cancelled"}
-    assert detail["status"] == "failed", "hicbir deneme tamamlanmadan karara baglanir"
+    assert detail["status"] == "failed", "decided without any trial completing"
 
     again = await client.post(
         f"/api/v1/training/sweeps/{sweep['id']}/cancel", json={}, headers=researcher_headers
@@ -297,7 +297,9 @@ async def test_a_trial_without_the_metric_is_reported_as_missing(
         await client.get(f"/api/v1/training/sweeps/{sweep['id']}", headers=researcher_headers)
     ).json()
     assert detail["summary"]["metric_missing"] is True
-    assert detail["summary"]["reported_metrics"] == [], "yalnizca `eval/` onekli kalite metrikleri"
+    assert detail["summary"]["reported_metrics"] == [], (
+        "only quality metrics with the `eval/` prefix"
+    )
     assert "eval/loss" in detail["summary"]["metric_options"]
 
 
@@ -383,7 +385,7 @@ async def test_deleting_a_stopped_sweep_removes_trials_that_never_ran(
                 select(func.count(FineTunedModel.id)).where(FineTunedModel.name == sweep["name"])
             )
         ).scalar_one()
-    assert (jobs, models) == (0, 0), "kosmamis denemeler ve bos model kaydi kalmamali"
+    assert (jobs, models) == (0, 0), "no unrun trials and no empty model record may remain"
 
 
 async def test_trials_that_ran_are_kept_as_ordinary_runs(
@@ -436,7 +438,7 @@ async def test_trials_that_ran_are_kept_as_ordinary_runs(
                 select(TrainingJob.sweep_id).where(TrainingJob.id == uuid.UUID(first))
             )
         ).scalar_one()
-    assert detached is None, "kalan egitim silinen taramaya baglanmamali"
+    assert detached is None, "the remaining training must not be linked to the deleted sweep"
     removed = await client.get(f"/api/v1/training/jobs/{second}", headers=researcher_headers)
     assert removed.status_code == 404
 

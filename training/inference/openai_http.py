@@ -91,14 +91,14 @@ def make_handler(engine: Engine) -> type[BaseHTTPRequestHandler]:
                     },
                 )
             else:
-                self._error(404, "Bulunamadi.")
+                self._error(404, "Not found.")
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
-                    raise RequestError("Govde bir JSON nesnesi olmali.")
+                    raise RequestError("The body must be a JSON object.")
                 if self.path == "/v1/chat/completions":
                     input_ids = engine.encode_chat(body.get("messages"))
                     self._complete(body, input_ids, chat=True)
@@ -107,14 +107,14 @@ def make_handler(engine: Engine) -> type[BaseHTTPRequestHandler]:
                     if isinstance(prompt, list):
                         prompt = prompt[0] if prompt else ""
                     if not isinstance(prompt, str) or not prompt:
-                        raise RequestError("prompt bos olmayan bir metin olmali.")
+                        raise RequestError("prompt must be a non-empty string.")
                     self._complete(body, engine.encode_text(prompt), chat=False)
                 else:
-                    self._error(404, "Bulunamadi.")
+                    self._error(404, "Not found.")
             except (RequestError, ValueError) as exc:
                 self._error(400, str(exc))
             except Exception as exc:  # engine error: 500 to the client, process lives on
-                log(f"Hata: {type(exc).__name__}: {exc}")
+                log(f"Error: {type(exc).__name__}: {exc}")
                 self._error(500, f"{type(exc).__name__}: {exc}")
 
         def _complete(self, body: dict[str, Any], input_ids: Any, *, chat: bool) -> None:
@@ -182,7 +182,7 @@ def make_handler(engine: Engine) -> type[BaseHTTPRequestHandler]:
                 # The header is sent: no new HTTP response can be written. The
                 # error is reported inside the stream (same format as vLLM), then
                 # the stream closes.
-                log(f"Hata (akis): {type(exc).__name__}: {exc}")
+                log(f"Error (stream): {type(exc).__name__}: {exc}")
                 status = 400 if isinstance(exc, RequestError | ValueError) else 500
                 emit(_error_body(status, f"{type(exc).__name__}: {exc}"))
                 self.wfile.write(b"data: [DONE]\n\n")

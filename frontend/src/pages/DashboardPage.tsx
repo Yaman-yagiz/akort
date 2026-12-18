@@ -543,8 +543,8 @@ export default function DashboardPage() {
     },
   ]
 
-  // The header action follows the lifecycle: with no data, "Egitim baslat"
-  // took the user to an empty form.
+  // The header action follows the lifecycle: with no data, "Egitim baslat" (start
+  // training) took the user to an empty form.
   const next = roadmap && !roadmap.complete ? roadmap.next : null
   const headerAction =
     canAddData && next?.key === 'data' ? (

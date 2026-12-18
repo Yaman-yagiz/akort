@@ -222,10 +222,10 @@ def assert_vllm_fraction(
     required = estimate.fraction
     if required > cap + 1e-9:
         raise ValidationError(
-            f"'{label}' bu GPU'da oturumda sunulamaz: tahmini {estimate.needed_mb} MB gerekiyor "
-            f"(agirlik {estimate.weights_mb} MB), oturumlara ayrilabilen en fazla "
-            f"{int(cap * estimate.total_mb)} MB (%{round(cap * 100)}). Daha kucuk bir model "
-            "secin ya da modeli GGUF olarak disa aktarip baska bir aracla calistirin.",
+            f"'{label}' cannot be served in a session on this GPU: an estimated "
+            f"{estimate.needed_mb} MB is needed (weights {estimate.weights_mb} MB); sessions can "
+            f"be given at most {int(cap * estimate.total_mb)} MB ({round(cap * 100)}%). Choose a "
+            "smaller model, or export the model as GGUF and run it with another tool.",
             code="inference_model_too_large",
             detail={
                 "model": label,
@@ -240,10 +240,10 @@ def assert_vllm_fraction(
         return requested
     if explicit:
         raise ValidationError(
-            f"Bellek payi %{round(requested * 100)} bu model icin yetmiyor: '{label}' icin "
-            f"tahmini {estimate.needed_mb} MB (agirlik {estimate.weights_mb} MB, KV onbellegi "
-            f"{estimate.kv_cache_mb} MB, calisma alani {estimate.runtime_mb} MB) gerekiyor; "
-            f"payi en az %{round(required * 100)} yapin.",
+            f"A memory share of {round(requested * 100)}% is not enough for this model: "
+            f"'{label}' needs an estimated {estimate.needed_mb} MB (weights "
+            f"{estimate.weights_mb} MB, KV cache {estimate.kv_cache_mb} MB, workspace "
+            f"{estimate.runtime_mb} MB); set the share to at least {round(required * 100)}%.",
             code="inference_fraction_too_small",
             detail={
                 "model": label,
@@ -358,9 +358,9 @@ async def assert_host_capacity(
     free_after = memory.available_mb - pending - memory.reserve_mb
     if needed > free_after:
         raise ConflictError(
-            f"Bu oturum bellege sigmiyor: tahmini {needed} MB gerekiyor, olculen bos bellek "
-            f"{memory.available_mb} MB (yuklenmekte olan oturumlar {pending} MB, sistem payi "
-            f"{memory.reserve_mb} MB). Acik bir oturumu durdurun ya da daha kucuk bir model secin.",
+            f"This session does not fit in memory: an estimated {needed} MB is needed, measured "
+            f"free memory is {memory.available_mb} MB (sessions loading {pending} MB, system "
+            f"reserve {memory.reserve_mb} MB). Stop an open session or choose a smaller model.",
             code="inference_memory_insufficient",
             detail={
                 "needed_mb": needed,

@@ -1,6 +1,6 @@
 {
   "uid": "akort-overview",
-  "title": "Model Egitim Platformu - Genel Bakis",
+  "title": "Model Training Platform - Overview",
   "tags": [
     "mtp"
   ],
@@ -14,7 +14,7 @@
   "panels": [
     {
       "type": "timeseries",
-      "title": "GPU VRAM kullanimi (MB)",
+      "title": "GPU VRAM usage (MB)",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -30,17 +30,17 @@
       "targets": [
         {
           "expr": "akort_gpu_vram_used_mb",
-          "legendFormat": "kullanilan"
+          "legendFormat": "used"
         },
         {
           "expr": "akort_gpu_vram_total_mb",
-          "legendFormat": "toplam"
+          "legendFormat": "total"
         }
       ]
     },
     {
       "type": "timeseries",
-      "title": "GPU kullanimi (%) ve sicaklik (C)",
+      "title": "GPU utilization (%) and temperature (C)",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -50,17 +50,17 @@
       "targets": [
         {
           "expr": "akort_gpu_utilization_percent",
-          "legendFormat": "kullanim %"
+          "legendFormat": "utilization %"
         },
         {
           "expr": "akort_gpu_temperature_celsius",
-          "legendFormat": "sicaklik C"
+          "legendFormat": "temperature C"
         }
       ]
     },
     {
       "type": "stat",
-      "title": "Disk doluluk (%)",
+      "title": "Disk usage (%)",
       "gridPos": {
         "h": 5,
         "w": 6,
@@ -98,7 +98,7 @@
     },
     {
       "type": "stat",
-      "title": "Checkpoint alani",
+      "title": "Checkpoint space",
       "gridPos": {
         "h": 5,
         "w": 6,
@@ -119,7 +119,7 @@
     },
     {
       "type": "stat",
-      "title": "Kuyruk uzunlugu (gpu)",
+      "title": "Queue length (gpu)",
       "gridPos": {
         "h": 5,
         "w": 6,
@@ -134,7 +134,7 @@
     },
     {
       "type": "stat",
-      "title": "Calisan run sayisi",
+      "title": "Running runs",
       "gridPos": {
         "h": 5,
         "w": 6,
@@ -149,7 +149,7 @@
     },
     {
       "type": "timeseries",
-      "title": "HTTP istek orani (durum koduna gore)",
+      "title": "HTTP request rate (by status code)",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -165,7 +165,7 @@
     },
     {
       "type": "timeseries",
-      "title": "HTTP gecikme p95 (sn)",
+      "title": "HTTP latency p95 (s)",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -187,7 +187,7 @@
     },
     {
       "type": "barchart",
-      "title": "Job sonuclari (sablona gore)",
+      "title": "Job results (by template)",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -203,7 +203,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Job suresi p90 (sn)",
+      "title": "Job duration p90 (s)",
       "gridPos": {
         "h": 8,
         "w": 12,

@@ -71,11 +71,11 @@ def apply_cuda_memory_limit(
         torch.cuda.set_per_process_memory_fraction(fraction, device)
         total_mb = torch.cuda.get_device_properties(device).total_memory / (1024 * 1024)
     except Exception as exc:  # a safety measure does not stop training
-        print(f"[memory_guard] CUDA bellek tavani uygulanamadi: {exc}", flush=True)
+        print(f"[memory_guard] Could not apply the CUDA memory cap: {exc}", flush=True)
         return None
     print(
-        f"[memory_guard] CUDA bellek tavani: oran {fraction:g} "
-        f"(~{int(total_mb * fraction)} / {int(total_mb)} MB). Asim OOM (exit 2) olur.",
+        f"[memory_guard] CUDA memory cap: fraction {fraction:g} "
+        f"(~{int(total_mb * fraction)} / {int(total_mb)} MB). Exceeding it is an OOM (exit 2).",
         flush=True,
     )
     return fraction
@@ -118,8 +118,8 @@ def prefer_pread_loading(
     safe_open._mtp_pread = True  # type: ignore[attr-defined]
     module.safe_open = safe_open
     print(
-        "[memory_guard] Birlesik bellek: agirliklar safetensors'tan pread ile okunur "
-        "(mmap yolu yukleme boyunca modelin bir kopyasini CPU'da tutar).",
+        "[memory_guard] Unified memory: weights are read from safetensors with pread "
+        "(the mmap path keeps a copy of the model on the CPU during loading).",
         flush=True,
     )
     return True
@@ -140,8 +140,8 @@ def report_host_memory_limit(env: Mapping[str, str] | None = None) -> int | None
     if limit <= 0:
         return None
     print(
-        f"[memory_guard] Host RAM siniri: {limit} MB (cgroup). Asimda konteyner "
-        "durdurulur (OOMKilled).",
+        f"[memory_guard] Host RAM limit: {limit} MB (cgroup). Exceeding it stops the "
+        "container (OOMKilled).",
         flush=True,
     )
     return limit
@@ -306,11 +306,11 @@ def vllm_gpu_memory_utilization(
             if computed < value:
                 value, basis = computed, "ayrik-gpu-bos-alan"
     if value < MIN_UTILIZATION:
-        where = "birlesik bellek" if basis == "birlesik-bellek-bos-alan" else "GPU"
+        where = "unified memory" if basis == "birlesik-bellek-bos-alan" else "GPU"
         raise RuntimeError(
-            f"vLLM dogrulamasi icin yeterli bos bellek yok ({where}). "
-            "Calisan egitimin ya da oturumun bitmesini bekleyin ya da dogrulamayi "
-            "kapatin (verify_load)."
+            f"Not enough free memory for the vLLM check ({where}). "
+            "Wait for the running training or session to finish, or turn off "
+            "the check (verify_load)."
         )
     return round(value, 3), basis
 

@@ -21,10 +21,10 @@ function stubHealth(response: () => Promise<Response>, apiDocs = true) {
   return fetch
 }
 
-describe('Tanitim sayfasi', () => {
+describe('Landing page', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('canli durum her kontrolu kendi rozetiyle gosterir; giris baglantilari girise gider', async () => {
+  it('live status shows each check with its own badge; sign-in links go to sign-in', async () => {
     const fetch = stubHealth(
       async () =>
         new Response(
@@ -51,7 +51,7 @@ describe('Tanitim sayfasi', () => {
     expect(findRawKeys()).toEqual([])
   })
 
-  it('belgeler kapaliysa (prod) API dokumantasyonu baglantisi gosterilmez', async () => {
+  it('no API documentation link when the docs are off (prod)', async () => {
     const fetch = stubHealth(
       async () => json({ status: 'ready', checks: { database: true } }),
       false,
@@ -62,7 +62,7 @@ describe('Tanitim sayfasi', () => {
     expect(screen.queryByRole('link', { name: t('settings.apiDocs') })).toBeNull()
   })
 
-  it('saglik ucuna ulasilamazsa "yukleniyor"da takili kalmaz, ulasilamadigini soyler', async () => {
+  it('if the health endpoint is unreachable it does not get stuck on "loading", it says it is unreachable', async () => {
     stubHealth(async () => {
       throw new TypeError('Failed to fetch')
     })
@@ -71,7 +71,7 @@ describe('Tanitim sayfasi', () => {
     expect(screen.queryByText(t('app.loading'))).toBeNull()
   })
 
-  it('beklenmeyen yanit bicimi de ulasilamaz sayilir, sayfa calismaya devam eder', async () => {
+  it('an unexpected response format also counts as unreachable; the page keeps working', async () => {
     stubHealth(
       async () =>
         new Response('<html>502 Bad Gateway</html>', {

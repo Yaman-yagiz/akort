@@ -80,8 +80,8 @@ async def ensure_bucket_encryption(client: Any, bucket: str) -> bool:
     except ClientError as exc:
         code = exc.response.get("Error", {}).get("Code", "")
         raise RuntimeError(
-            f"'{bucket}' kovasina sifreleme kurulamadi ({code}). S3_ENCRYPTION=sse-s3 "
-            "ama MinIO'ya KMS anahtari verilmemis olabilir (MINIO_KMS_SECRET_KEY)."
+            f"Could not set up encryption on bucket '{bucket}' ({code}). S3_ENCRYPTION=sse-s3 "
+            "but MinIO may not have been given a KMS key (MINIO_KMS_SECRET_KEY)."
         ) from exc
     log.info("s3.bucket_encryption_enabled", bucket=bucket)
     return True

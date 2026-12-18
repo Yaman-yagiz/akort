@@ -29,16 +29,16 @@ class SplitConfig:
     def validate(self) -> None:
         total = self.train_ratio + self.validation_ratio + self.test_ratio
         if abs(total - 1.0) > 1e-6:
-            raise ValueError("Split oranlarinin toplami 1.0 olmalidir.")
+            raise ValueError("The split ratios must add up to 1.0.")
         for name, value in (
             ("train_ratio", self.train_ratio),
             ("validation_ratio", self.validation_ratio),
             ("test_ratio", self.test_ratio),
         ):
             if not 0.0 <= value <= 1.0:
-                raise ValueError(f"{name} 0 ile 1 arasinda olmalidir.")
+                raise ValueError(f"{name} must be between 0 and 1.")
         if self.train_ratio <= 0:
-            raise ValueError("train_ratio sifirdan buyuk olmalidir.")
+            raise ValueError("train_ratio must be greater than zero.")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -117,7 +117,8 @@ def assert_split_field_exists(rows: list[dict[str, Any]], field: str | None, opt
         return
     available = sorted({name for row in rows[:50] for name in _field_names(row)})
     raise ValueError(
-        f"'{option}={field}' veride bulunamadi. Mevcut alanlar: {', '.join(available) or 'yok'}"
+        f"'{option}={field}' was not found in the data. Available fields: "
+        f"{', '.join(available) or 'none'}"
     )
 
 

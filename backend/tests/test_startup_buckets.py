@@ -63,7 +63,7 @@ async def test_startup_keeps_trying_until_storage_is_up(monkeypatch: pytest.Monk
     async def flaky() -> None:
         attempts.append(1)
         if len(attempts) < 3:
-            raise ConnectionError("MinIO henuz ayakta degil")
+            raise ConnectionError("MinIO is not up yet")
 
     monkeypatch.setattr(storage, "ensure_buckets", flaky)
     assert await storage.ensure_buckets_with_retry(attempts=5, base_delay=0.01) is True
@@ -74,7 +74,7 @@ async def test_unreachable_storage_is_logged_not_raised(monkeypatch: pytest.Monk
     from app.services import storage
 
     async def down() -> None:
-        raise ConnectionError("baglanti reddedildi")
+        raise ConnectionError("connection refused")
 
     errors: list[dict[str, Any]] = []
     monkeypatch.setattr(storage, "ensure_buckets", down)
@@ -83,7 +83,7 @@ async def test_unreachable_storage_is_logged_not_raised(monkeypatch: pytest.Monk
     )
     assert await storage.ensure_buckets_with_retry(attempts=3, base_delay=0.01) is False
     assert errors and errors[0]["event"] == "s3.buckets_unavailable"
-    assert "baglanti reddedildi" in errors[0]["error"]
+    assert "connection refused" in errors[0]["error"]
 
 
 async def test_a_slow_start_does_not_block_serving(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -156,7 +156,7 @@ async def test_missing_buckets_are_created_idempotently(
 # --- compose ---------------------------------------------------------------------
 
 
-@pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI yok")
+@pytest.mark.skipif(shutil.which("docker") is None, reason="no docker CLI")
 def test_compose_has_no_init_container_and_waits_for_healthy_storage() -> None:
     env = {k: v for k, v in os.environ.items() if k != "COMPOSE_PROJECT_NAME"}
     env["SECRET_KEY"] = "test"

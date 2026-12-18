@@ -1,4 +1,4 @@
-# Uygulama sunucusunun govdesi: HTTP (TLS kapali) ve HTTPS sunuculari ortak kullanir.
+# Body of the app server: shared by the HTTP (TLS off) and HTTPS servers.
 
 root /usr/share/nginx/html;
 index index.html;
@@ -8,10 +8,10 @@ gzip on;
 gzip_types text/css application/javascript application/json image/svg+xml;
 gzip_min_length 1024;
 
-# `add_header` iceren her `location` ust duzeydeki basliklari DEVRALMAZ; bu
-# yuzden basliklar ayri dosyada ve her yerde yeniden dahil edilir. Eskiden
-# `/assets/` kendi Cache-Control basligini ekleyince nosniff, X-Frame-Options
-# ve Referrer-Policy o yolda dusuyordu.
+# Every `location` that contains `add_header` does NOT INHERIT the top-level
+# headers; so the headers live in a separate file and are included again
+# everywhere. Before, when `/assets/` added its own Cache-Control header,
+# nosniff, X-Frame-Options and Referrer-Policy were dropped on that path.
 include /etc/nginx/conf.d/akort/security-headers.conf;
 
 location = /nginx-health {
@@ -20,8 +20,8 @@ location = /nginx-health {
     return 200 "ok\n";
 }
 
-# SPA: bilinmeyen yollar index.html'e duser. index.html onbelleklenmez: yeni
-# surumde eski paket adlarini isaret etmesin.
+# SPA: unknown paths fall back to index.html. index.html is not cached, so that
+# after a new release it does not point to the old bundle names.
 location / {
     try_files $uri $uri/ /index.html;
 }
@@ -43,7 +43,7 @@ location = /api/v1/auth/login {
     include /etc/nginx/conf.d/akort/api-proxy.conf;
 }
 
-# API belgeleri: kendi CSP'leriyle (docs-headers.conf'ta neden yazili).
+# API docs: with their own CSP (the reason is written in docs-headers.conf).
 location ~ ^/api/(docs|redoc)$ {
     include /etc/nginx/conf.d/akort/api-proxy.conf;
     include /etc/nginx/conf.d/akort/docs-headers.conf;
@@ -54,13 +54,13 @@ location /api/ {
 }
 
 location /internal/ {
-    # Ic API yalnizca konteyner agindan erisilir; disaridan kapali.
+    # The internal API is reachable only from the container network; closed from outside.
     deny all;
 }
 
-# Landing sayfasi giris yapmadan altyapi nabzini okur (Bolum 14.2).
+# The landing page reads the infrastructure pulse without signing in (Section 14.2).
 location /health {
-    # Ad istek aninda cozulur (api-proxy.conf ile ayni neden); yol oldugu gibi gecer.
+    # The name is resolved per request (same reason as api-proxy.conf); the path passes as is.
     set $akort_api http://api:8000;
     proxy_pass $akort_api;
     proxy_set_header Host $host;

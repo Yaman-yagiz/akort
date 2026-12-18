@@ -84,7 +84,7 @@ async def _last_deliveries(
 
 
 @router.get(
-    "/events", summary="Abone olunabilecek olaylar", dependencies=[Allow("webhooks:manage")]
+    "/events", summary="Events you can subscribe to", dependencies=[Allow("webhooks:manage")]
 )
 async def list_events(_admin: CurrentUser) -> dict[str, Any]:
     return {
@@ -98,7 +98,7 @@ async def list_events(_admin: CurrentUser) -> dict[str, Any]:
     }
 
 
-@router.get("", summary="Webhook'lar", dependencies=[Allow("webhooks:manage")])
+@router.get("", summary="Webhooks", dependencies=[Allow("webhooks:manage")])
 async def list_webhooks(
     session: DbSession, _admin: CurrentUser, project_id: uuid.UUID | None = Query(default=None)
 ) -> list[dict[str, Any]]:
@@ -111,7 +111,7 @@ async def list_webhooks(
 
 
 @router.post(
-    "", status_code=201, summary="Webhook olustur", dependencies=[Allow("webhooks:manage")]
+    "", status_code=201, summary="Create a webhook", dependencies=[Allow("webhooks:manage")]
 )
 async def create_webhook(
     payload: WebhookCreate, request: Request, session: DbSession, admin: CurrentUser
@@ -121,7 +121,7 @@ async def create_webhook(
             await session.execute(select(Project.id).where(Project.id == payload.project_id))
         ).scalar_one_or_none()
         if exists is None:
-            raise NotFoundError("Proje bulunamadi.")
+            raise NotFoundError("Project not found.")
     hook = await webhooks.create(
         session,
         name=payload.name,
@@ -136,7 +136,7 @@ async def create_webhook(
     return webhooks.describe(hook)
 
 
-@router.patch("/{webhook_id}", summary="Webhook guncelle", dependencies=[Allow("webhooks:manage")])
+@router.patch("/{webhook_id}", summary="Update a webhook", dependencies=[Allow("webhooks:manage")])
 async def update_webhook(
     webhook_id: uuid.UUID,
     payload: WebhookUpdate,
@@ -160,7 +160,9 @@ async def update_webhook(
     return webhooks.describe(hook)
 
 
-@router.post("/{webhook_id}/delete", summary="Webhook sil", dependencies=[Allow("webhooks:manage")])
+@router.post(
+    "/{webhook_id}/delete", summary="Delete a webhook", dependencies=[Allow("webhooks:manage")]
+)
 async def delete_webhook(
     webhook_id: uuid.UUID,
     payload: DeleteConfirmation,
@@ -170,7 +172,7 @@ async def delete_webhook(
 ) -> dict[str, Any]:
     hook = await webhooks.get(session, webhook_id)
     if payload.confirm_name.strip() != hook.name:
-        raise ValidationError("Onay icin webhook'un adini yazin.", code="confirmation_mismatch")
+        raise ValidationError("To confirm, type the webhook name.", code="confirmation_mismatch")
     await _audit(
         session, request, admin, AuditAction.WEBHOOK_DELETE, hook, {"reason": payload.reason}
     )
@@ -182,7 +184,7 @@ async def delete_webhook(
 @router.post(
     "/{webhook_id}/test",
     status_code=202,
-    summary="Deneme bildirimi gonder",
+    summary="Send a test notification",
     dependencies=[Allow("webhooks:manage")],
 )
 async def test_webhook(
@@ -195,7 +197,7 @@ async def test_webhook(
         session,
         hook,
         webhooks.TEST_EVENT,
-        {"message": "Akort deneme bildirimi", "requested_by": admin.email},
+        {"message": "Akort test notification", "requested_by": admin.email},
     )
     await session.commit()
     await webhooks.enqueue_delivery(delivery.id)
@@ -203,7 +205,7 @@ async def test_webhook(
 
 
 @router.get(
-    "/{webhook_id}/deliveries", summary="Gonderim gecmisi", dependencies=[Allow("webhooks:manage")]
+    "/{webhook_id}/deliveries", summary="Delivery history", dependencies=[Allow("webhooks:manage")]
 )
 async def list_deliveries(
     webhook_id: uuid.UUID,
@@ -226,7 +228,7 @@ async def list_deliveries(
 @router.post(
     "/{webhook_id}/deliveries/{delivery_id}/redeliver",
     status_code=202,
-    summary="Gonderimi yeniden dene",
+    summary="Retry a delivery",
     dependencies=[Allow("webhooks:manage")],
 )
 async def redeliver(
@@ -240,7 +242,7 @@ async def redeliver(
         )
     ).scalar_one_or_none()
     if delivery is None:
-        raise NotFoundError("Gonderim bulunamadi.")
+        raise NotFoundError("Delivery not found.")
     await webhooks.redeliver(session, delivery)
     await session.commit()
     await webhooks.enqueue_delivery(delivery.id)

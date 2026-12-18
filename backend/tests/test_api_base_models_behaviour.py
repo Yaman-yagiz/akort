@@ -75,7 +75,7 @@ class FakeHub:
         elif filename == "tokenizer_config.json":
             target.write_text(json.dumps({"chat_template": THINKING_TEMPLATE}), encoding="utf-8")
         else:
-            raise FileNotFoundError(f"{repo_id} deposunda {filename} yok")
+            raise FileNotFoundError(f"{filename} not in repo {repo_id}")
         return str(target)
 
 

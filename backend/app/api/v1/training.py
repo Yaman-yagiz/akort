@@ -79,7 +79,7 @@ router = APIRouter(tags=["training"])
 @router.get(
     "/templates",
     response_model=list[TemplateOut],
-    summary="Egitim sablonlari",
+    summary="Training templates",
     dependencies=[Allow("authenticated")],
 )
 async def list_templates(session: DbSession, _user: CurrentUser) -> list[TemplateOut]:
@@ -126,7 +126,7 @@ async def list_templates(session: DbSession, _user: CurrentUser) -> list[Templat
 @router.post(
     "/training/preflight",
     response_model=PreflightResult,
-    summary="VRAM ve konfigurasyon on-ucus kontrolu",
+    summary="VRAM and configuration preflight check",
     # The calculation writes no record: everyone who reads the project sees the preflight.
     dependencies=[Allow("project:read")],
 )
@@ -154,7 +154,7 @@ async def _assert_dataset_in_project(
 
 @router.post(
     "/training/run-preview",
-    summary="Konteynere gonderilecek config.json onizlemesi",
+    summary="Preview of the config.json sent to the container",
     dependencies=[Allow("project:read")],
 )
 async def run_preview(
@@ -198,7 +198,7 @@ async def run_preview(
 
 @router.post(
     "/training/tokenization-preview",
-    summary="Tokenizasyon ve label-mask onizlemesi (SFT icin zorunlu)",
+    summary="Tokenization and label-mask preview (required for SFT)",
     dependencies=[Allow("training:run")],
 )
 async def tokenization_preview(
@@ -209,7 +209,7 @@ async def tokenization_preview(
     spec = get_template(payload.template_key)
     if not spec.requires_tokenization_preview:
         raise ValidationError(
-            f"'{spec.key}' sablonu tokenizasyon onizlemesi kullanmaz.",
+            f"The '{spec.key}' template does not use a tokenization preview.",
             code="preview_not_applicable",
         )
     # The fingerprint must match the resolution in job creation: missing fields
@@ -237,8 +237,8 @@ async def tokenization_preview(
         str(fmt) for fmt in spec.accepted_formats
     }:
         raise ValidationError(
-            f"'{spec.key}' sablonu '{dataset.dataset_format}' formatini kabul etmiyor. "
-            f"Kabul edilenler: {', '.join(str(f) for f in spec.accepted_formats)}.",
+            f"The '{spec.key}' template does not accept the '{dataset.dataset_format}' "
+            f"format. Accepted: {', '.join(str(f) for f in spec.accepted_formats)}.",
             code="format_mismatch",
             detail={
                 "dataset_format": dataset.dataset_format,
@@ -252,11 +252,11 @@ async def tokenization_preview(
         )
     ).scalar_one_or_none()
     if base_model is None:
-        raise NotFoundError("Taban model bulunamadi.")
+        raise NotFoundError("Base model not found.")
     model_ref = base_model.local_path or base_model.hf_id
     if not model_ref:
         raise ValidationError(
-            "Taban modelin hf_id veya local_path'i yok.", code="model_ref_missing"
+            "The base model has no hf_id or local_path.", code="model_ref_missing"
         )
 
     # Only row files, streamed, and the first 2000 rows: media assets (PNG/WAV) are
@@ -266,7 +266,7 @@ async def tokenization_preview(
     )
 
     if not rows:
-        raise ValidationError("Veri setinde okunabilir satir yok.", code="empty_dataset")
+        raise ValidationError("The dataset has no readable rows.", code="empty_dataset")
 
     preview = await build_preview(
         model_ref=model_ref,
@@ -306,7 +306,7 @@ async def tokenization_preview(
     "/training/jobs",
     response_model=JobDetail,
     status_code=201,
-    summary="Egitim baslat",
+    summary="Start a training run",
     dependencies=[Allow("training:run")],
 )
 async def create_job(
@@ -342,7 +342,7 @@ async def create_job(
     "/training/sweeps",
     response_model=SweepOut,
     status_code=201,
-    summary="Hiperparametre taramasi baslat",
+    summary="Start a hyperparameter sweep",
     dependencies=[Allow("training:run")],
 )
 async def create_sweep(
@@ -385,7 +385,7 @@ async def create_sweep(
 @router.post(
     "/training/sweeps/plan",
     response_model=SweepPlan,
-    summary="Tarama plani (olusturmadan on-ucus)",
+    summary="Sweep plan (preflight without creating)",
     dependencies=[Allow("project:read")],
 )
 async def plan_sweep(payload: SweepPlanRequest, session: DbSession, user: CurrentUser) -> SweepPlan:
@@ -401,7 +401,7 @@ async def plan_sweep(payload: SweepPlanRequest, session: DbSession, user: Curren
 
 @router.get(
     "/training/init-from-candidates",
-    summary="Zincirlenebilir model versiyonlari",
+    summary="Chainable model versions",
     dependencies=[Allow("project:read")],
 )
 async def init_from_candidates(
@@ -466,7 +466,7 @@ async def init_from_candidates(
 @router.get(
     "/training/sweeps",
     response_model=list[SweepOut],
-    summary="Taramalar",
+    summary="Sweeps",
     dependencies=[Allow("project:read")],
 )
 async def list_sweeps(
@@ -494,7 +494,7 @@ async def _load_sweep(session: DbSession, sweep_id: uuid.UUID, user: Any) -> Hyp
         await session.execute(select(HyperparameterSweep).where(HyperparameterSweep.id == sweep_id))
     ).scalar_one_or_none()
     if sweep is None:
-        raise NotFoundError("Tarama bulunamadi.")
+        raise NotFoundError("Sweep not found.")
     await get_project_for_user(session, sweep.project_id, user)
     return sweep
 
@@ -557,7 +557,7 @@ async def _sweep_detail(session: DbSession, sweep: HyperparameterSweep) -> Sweep
 @router.get(
     "/training/sweeps/{sweep_id}",
     response_model=SweepDetail,
-    summary="Tarama sonuclari (liderlik tablosu)",
+    summary="Sweep results (leaderboard)",
     dependencies=[Allow("project:read")],
 )
 async def get_sweep(sweep_id: uuid.UUID, session: DbSession, user: CurrentUser) -> SweepDetail:
@@ -568,7 +568,7 @@ async def get_sweep(sweep_id: uuid.UUID, session: DbSession, user: CurrentUser) 
 @router.patch(
     "/training/sweeps/{sweep_id}",
     response_model=SweepDetail,
-    summary="Taramanin siralama metrigini degistir",
+    summary="Change the sweep's ranking metric",
     dependencies=[Allow("training:run")],
 )
 async def update_sweep(
@@ -613,7 +613,7 @@ async def update_sweep(
 @router.post(
     "/training/sweeps/{sweep_id}/cancel",
     response_model=SweepDetail,
-    summary="Taramanin bekleyen ve kosan denemelerini iptal et",
+    summary="Cancel the pending and running trials of a sweep",
     dependencies=[Allow("training:run", archived_ok=True)],
 )
 async def cancel_sweep(
@@ -641,7 +641,7 @@ async def cancel_sweep(
     ]
     if not active:
         raise ConflictError(
-            "Taramanin iptal edilecek bekleyen ya da kosan denemesi yok.",
+            "The sweep has no pending or running trial to cancel.",
             code="sweep_not_active",
         )
     for job in active:
@@ -666,7 +666,7 @@ async def cancel_sweep(
 @router.post(
     "/training/sweeps/{sweep_id}/delete",
     response_model=SweepDeleteResult,
-    summary="Taramayi sil (ad dogrulamasi gerekir)",
+    summary="Delete a sweep (requires name confirmation)",
     dependencies=[Allow("training:delete", archived_ok=True)],
 )
 async def delete_sweep(
@@ -684,7 +684,7 @@ async def delete_sweep(
     sweep = await _load_sweep(session, sweep_id, user)
     if payload.confirm_name != sweep.name:
         raise ValidationError(
-            "Onay icin tarama adini birebir yazmalisiniz.",
+            "To confirm, you must type the sweep name exactly.",
             code="confirmation_mismatch",
             detail={"expected": sweep.name},
         )
@@ -709,7 +709,7 @@ async def delete_sweep(
 @router.get(
     "/training/jobs",
     response_model=Page[JobOut],
-    summary="Job listesi",
+    summary="List jobs",
     dependencies=[Allow("project:read")],
 )
 async def list_jobs(
@@ -774,7 +774,7 @@ async def list_jobs(
 @router.get(
     "/training/jobs/{job_id}",
     response_model=JobDetail,
-    summary="Job detayi",
+    summary="Job detail",
     dependencies=[Allow("project:read")],
 )
 async def get_job(job_id: uuid.UUID, session: DbSession, user: CurrentUser) -> JobDetail:
@@ -808,7 +808,7 @@ async def get_job(job_id: uuid.UUID, session: DbSession, user: CurrentUser) -> J
 @router.post(
     "/training/jobs/{job_id}/cancel",
     response_model=JobOut,
-    summary="Egitimi iptal et",
+    summary="Cancel a training run",
     dependencies=[Allow("training:run", archived_ok=True)],
 )
 async def cancel_job(
@@ -844,7 +844,7 @@ async def cancel_job(
 @router.post(
     "/training/jobs/{job_id}/delete",
     response_model=JobDeleteResult,
-    summary="Bitmis egitimi sil (ad dogrulamasi gerekir)",
+    summary="Delete a finished training run (requires name confirmation)",
     dependencies=[Allow("training:delete", archived_ok=True)],
 )
 async def delete_job(
@@ -863,7 +863,7 @@ async def delete_job(
     await get_project_for_user(session, job.project_id, user)
     if payload.confirm_name.strip() != job.name:
         raise ValidationError(
-            "Onay icin egitimin adini birebir yazin.",
+            "To confirm, type the training run name exactly.",
             code="confirmation_mismatch",
             detail={"expected": job.name},
         )
@@ -888,14 +888,14 @@ async def delete_job(
             **result,
         },
     )
-    return JobDeleteResult(message="Egitim silindi.", **result)
+    return JobDeleteResult(message="Training run deleted.", **result)
 
 
 @router.post(
     "/training/jobs/{job_id}/resume",
     response_model=JobOut,
     status_code=201,
-    summary="Checkpoint'ten devam et",
+    summary="Resume from a checkpoint",
     dependencies=[Allow("training:run")],
 )
 async def resume_job(
@@ -939,7 +939,7 @@ async def _run_with_access(session: DbSession, run_id: uuid.UUID, user: CurrentU
         await session.execute(select(TrainingRun).where(TrainingRun.id == run_id))
     ).scalar_one_or_none()
     if run is None:
-        raise NotFoundError("Run bulunamadi.")
+        raise NotFoundError("Run not found.")
     await get_project_for_user(session, run.project_id, user)
     return run
 
@@ -969,7 +969,7 @@ async def _run_out(session: Any, run: Any) -> RunOut:
 @router.get(
     "/runs",
     response_model=Page[RunOut],
-    summary="Run listesi",
+    summary="List runs",
     dependencies=[Allow("project:read")],
 )
 async def list_runs(
@@ -1002,13 +1002,13 @@ async def list_runs(
 
 @router.get(
     "/runs/compare",
-    summary="Kosu karsilastirmasi: fark gercek mi",
+    summary="Run comparison: is the difference real",
     dependencies=[Allow("project:read")],
 )
 async def compare_runs(
     session: DbSession,
     user: CurrentUser,
-    jobs: str = Query(min_length=1, max_length=400, description="Virgulle ayrilmis is kimlikleri"),
+    jobs: str = Query(min_length=1, max_length=400, description="Comma-separated job IDs"),
     baseline: uuid.UUID | None = Query(default=None),
 ) -> dict[str, Any]:
     """Compare two or more runs on the SAME measurement.
@@ -1025,17 +1025,17 @@ async def compare_runs(
     try:
         job_ids = [uuid.UUID(part) for part in jobs.split(",") if part.strip()]
     except ValueError as exc:
-        raise ValidationError("Gecersiz is kimligi.", code="invalid_job_id") from exc
+        raise ValidationError("Invalid job ID.", code="invalid_job_id") from exc
     if not 2 <= len(job_ids) <= 5:
         raise ValidationError(
-            "Karsilastirma 2 ile 5 kosu arasinda yapilir.", code="compare_count_invalid"
+            "A comparison takes between 2 and 5 runs.", code="compare_count_invalid"
         )
     for job_id in job_ids:
         job = (
             await session.execute(select(TrainingJob).where(TrainingJob.id == job_id))
         ).scalar_one_or_none()
         if job is None:
-            raise NotFoundError("Is bulunamadi.")
+            raise NotFoundError("Job not found.")
         await get_project_for_user(session, job.project_id, user)
     return await comparison.build(session, job_ids, baseline_job_id=baseline)
 
@@ -1043,7 +1043,7 @@ async def compare_runs(
 @router.get(
     "/runs/{run_id}",
     response_model=RunOut,
-    summary="Run detayi",
+    summary="Run detail",
     dependencies=[Allow("project:read")],
 )
 async def get_run(run_id: uuid.UUID, session: DbSession, user: CurrentUser) -> RunOut:
@@ -1051,7 +1051,7 @@ async def get_run(run_id: uuid.UUID, session: DbSession, user: CurrentUser) -> R
 
 
 @router.get(
-    "/runs/{run_id}/report", summary="Kosu raporu (Markdown)", dependencies=[Allow("project:read")]
+    "/runs/{run_id}/report", summary="Run report (Markdown)", dependencies=[Allow("project:read")]
 )
 async def run_report(run_id: uuid.UUID, session: DbSession, user: CurrentUser) -> dict[str, Any]:
     """A single-piece report of a single run.
@@ -1074,7 +1074,7 @@ async def run_report(run_id: uuid.UUID, session: DbSession, user: CurrentUser) -
 
 @router.get(
     "/runs/{run_id}/evidence",
-    summary="Kosu kaniti: ortam ve on-ucus kalibrasyonu",
+    summary="Run evidence: environment and preflight calibration",
     dependencies=[Allow("project:read")],
 )
 async def run_evidence(run_id: uuid.UUID, session: DbSession, user: CurrentUser) -> dict[str, Any]:
@@ -1117,7 +1117,7 @@ async def run_evidence(run_id: uuid.UUID, session: DbSession, user: CurrentUser)
 @router.get(
     "/runs/{run_id}/metrics",
     response_model=list[MetricSeries],
-    summary="Run metrikleri",
+    summary="Run metrics",
     dependencies=[Allow("project:read")],
 )
 async def run_metrics(
@@ -1130,12 +1130,12 @@ async def run_metrics(
         ge=metric_sampling.MIN_POINTS,
         le=metric_sampling.MAX_POINTS_LIMIT,
         description=(
-            "Anahtar basina en fazla nokta. Fazlasi min/max kovalariyla seyreltilir; "
-            "ilk ve son nokta her zaman dahildir."
+            "Maximum points per key. Extra points are thinned with min/max buckets; "
+            "the first and last points are always included."
         ),
     ),
     after_step: int | None = Query(
-        default=None, ge=-1, description="Yalnizca bu adimdan SONRAKI noktalar (artimli cekim)"
+        default=None, ge=-1, description="Only points AFTER this step (incremental fetch)"
     ),
 ) -> list[MetricSeries]:
     """Run metrics; at most `max_points` points per series.
@@ -1192,7 +1192,7 @@ async def run_metrics(
 @router.get(
     "/runs/{run_id}/logs",
     response_model=list[LogLine],
-    summary="Run loglari",
+    summary="Run logs",
     dependencies=[Allow("project:read")],
 )
 async def run_logs(
@@ -1217,7 +1217,7 @@ async def run_logs(
 @router.get(
     "/runs/{run_id}/events",
     response_model=list[JobEventOut],
-    summary="Run zaman cizelgesi",
+    summary="Run timeline",
     dependencies=[Allow("project:read")],
 )
 async def run_events(
@@ -1229,7 +1229,7 @@ async def run_events(
         default=None,
         alias="type",
         max_length=20,
-        description="Yalnizca bu olay turleri (or. status, stage, checkpoint, error)",
+        description="Only these event types (e.g. status, stage, checkpoint, error)",
     ),
 ) -> list[JobEventOut]:
     """Status/stage/checkpoint/error events, newest first.
@@ -1249,7 +1249,7 @@ async def run_events(
 @router.get(
     "/runs/{run_id}/checkpoints",
     response_model=list[CheckpointOut],
-    summary="Run checkpoint'leri",
+    summary="Run checkpoints",
     dependencies=[Allow("project:read")],
 )
 async def run_checkpoints(
@@ -1269,7 +1269,7 @@ async def run_checkpoints(
 @router.post(
     "/checkpoints/{checkpoint_id}/protect",
     response_model=CheckpointOut,
-    summary="Checkpoint'i retention'dan koru",
+    summary="Protect a checkpoint from retention",
     dependencies=[Allow("training:run", archived_ok=True)],
 )
 async def protect_checkpoint(
@@ -1282,7 +1282,7 @@ async def protect_checkpoint(
         await session.execute(select(Checkpoint).where(Checkpoint.id == checkpoint_id))
     ).scalar_one_or_none()
     if checkpoint is None:
-        raise NotFoundError("Checkpoint bulunamadi.")
+        raise NotFoundError("Checkpoint not found.")
     run = await _run_with_access(session, checkpoint.run_id, user)
     assert run is not None
     checkpoint.is_protected = protect
@@ -1293,7 +1293,7 @@ async def protect_checkpoint(
 @router.post(
     "/checkpoints/{checkpoint_id}/delete",
     response_model=MessageResponse,
-    summary="Checkpoint sil (ad dogrulamasi gerekir)",
+    summary="Delete a checkpoint (requires name confirmation)",
     dependencies=[Allow("training:delete", archived_ok=True)],
 )
 async def delete_checkpoint(
@@ -1305,8 +1305,8 @@ async def delete_checkpoint(
     allow_best: bool = Query(
         default=False,
         description=(
-            "Kosunun EN IYI checkpoint'ini de sil. Varsayilan olarak reddedilir; "
-            "arsivlenmis bir versiyonun agirlik alanini geri almak icin acikca verilir."
+            "Also delete the run's BEST checkpoint. Rejected by default; given "
+            "explicitly to reclaim the weight space of an archived version."
         ),
     ),
 ) -> MessageResponse:
@@ -1314,20 +1314,21 @@ async def delete_checkpoint(
         await session.execute(select(Checkpoint).where(Checkpoint.id == checkpoint_id))
     ).scalar_one_or_none()
     if checkpoint is None:
-        raise NotFoundError("Checkpoint bulunamadi.")
+        raise NotFoundError("Checkpoint not found.")
     run = await _run_with_access(session, checkpoint.run_id, user)
     expected = f"step-{checkpoint.step}"
     if payload.confirm_name != expected:
         raise ValidationError(
-            f"Onay icin '{expected}' yazmalisiniz.",
+            f"To confirm, you must type '{expected}'.",
             code="confirmation_mismatch",
             detail={"expected": expected},
         )
     if checkpoint.deleted_at is not None:
-        raise ConflictError("Checkpoint zaten silinmis.", code="checkpoint_deleted")
+        raise ConflictError("The checkpoint is already deleted.", code="checkpoint_deleted")
     if checkpoint.is_protected:
         raise ConflictError(
-            "Korunan checkpoint silinemez; once korumayi kaldirin.", code="checkpoint_protected"
+            "A protected checkpoint cannot be deleted; remove the protection first.",
+            code="checkpoint_protected",
         )
     # This checkpoint is the model version's weights: if it is deleted, the version's
     # evaluation and export fail with "no weights". Only protection used to be
@@ -1350,9 +1351,9 @@ async def delete_checkpoint(
     if bound:
         names = [f"{name} v{version_no}" for name, version_no in bound]
         raise ConflictError(
-            f"Bu checkpoint su model versiyonlarinin agirliklaridir: {', '.join(names)}; "
-            "silinirse versiyon degerlendirilemez ve disa aktarilamaz. Once bu "
-            "versiyonlari arsivleyin.",
+            f"This checkpoint holds the weights of these model versions: {', '.join(names)}; "
+            "if it is deleted, the versions can no longer be evaluated or exported. "
+            "Archive those versions first.",
             code="checkpoint_in_use",
             detail={"model_versions": names},
         )
@@ -1360,8 +1361,8 @@ async def delete_checkpoint(
     # evaluation use it; the retention policy never deletes it either.
     if (checkpoint.is_best or run.best_checkpoint_id == checkpoint.id) and not allow_best:
         raise ConflictError(
-            "En iyi checkpoint silinemez: kosudan versiyon olusturma ve degerlendirme "
-            "bu agirliklari kullanir.",
+            "The best checkpoint cannot be deleted: creating a version from the run and "
+            "evaluation use these weights.",
             code="checkpoint_best",
         )
     await retention.delete_checkpoint(session, checkpoint, reason="manual")
@@ -1383,8 +1384,8 @@ async def delete_checkpoint(
     )
     return MessageResponse(
         message=(
-            "Checkpoint silindi. Nesne deposu diski gecikmeli bosaltabilir; "
-            "bos alan hemen artmayabilir."
+            "Checkpoint deleted. The object store may free the disk with a delay; "
+            "free space may not grow right away."
         )
     )
 
@@ -1392,7 +1393,7 @@ async def delete_checkpoint(
 @router.get(
     "/runs/{run_id}/samples",
     response_model=GenerationSamplesOut,
-    summary="Uretim (generation) ornekleri",
+    summary="Generation samples",
     dependencies=[Allow("project:read")],
 )
 async def run_samples(
@@ -1439,7 +1440,7 @@ async def run_samples(
 
 @router.get(
     "/runs/{run_id}/repro-url",
-    summary="Reprodüksiyon paketi indirme URL'i",
+    summary="Reproduction bundle download URL",
     dependencies=[Allow("project:read")],
 )
 async def repro_url(
@@ -1452,7 +1453,7 @@ async def repro_url(
         )
     ).scalar_one_or_none()
     if artifact is None:
-        raise NotFoundError("Bu run icin reprodüksiyon paketi yok.")
+        raise NotFoundError("There is no reproduction bundle for this run.")
     url = await storage.presigned_get_url(
         artifact.bucket, artifact.s3_key, filename=f"repro-{run_id}.json"
     )
@@ -1470,7 +1471,7 @@ async def repro_url(
     return {"url": url, "expires_in": settings.presigned_url_ttl_seconds}
 
 
-@router.get("/queue", summary="Kuyruk durumu", dependencies=[Allow("infrastructure:read")])
+@router.get("/queue", summary="Queue status", dependencies=[Allow("infrastructure:read")])
 async def queue_state(session: DbSession, user: CurrentUser) -> dict[str, Any]:
     """The GPU is shared: the order and position are visible to everyone; the NAME and
     id of other projects' jobs are hidden (`restricted: true`)."""

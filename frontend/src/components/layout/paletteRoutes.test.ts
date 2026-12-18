@@ -42,18 +42,18 @@ function targets(source: string): string[] {
   return [...new Set(literal)]
 }
 
-describe('palet ve menu adresleri', () => {
-  it('komut paletinin her hedefi tanimli bir rotadir', () => {
+describe('palette and menu addresses', () => {
+  it('every command palette target is a defined route', () => {
     const missing = targets(palette).filter((target) => !resolves(target))
     expect(missing).toEqual([])
   })
 
-  it('yan menunun her ogesi tanimli bir rotadir', () => {
+  it('every side menu item is a defined route', () => {
     const missing = targets(shell).filter((target) => !resolves(target))
     expect(missing).toEqual([])
   })
 
-  it('yan menudeki her sayfa palette de var', () => {
+  it('every page in the side menu is also in the palette', () => {
     const inPalette = new Set(targets(palette))
     const menu = [...shell.matchAll(/to: '(\/app[^']*)'/g)].map((match) => match[1])
     // An empty list would silently pass the test: the menu must really be read.
@@ -61,7 +61,7 @@ describe('palet ve menu adresleri', () => {
     expect(menu.filter((target) => !inPalette.has(target))).toEqual([])
   })
 
-  it('her klavye kisayolu tanimli bir rotaya gider', () => {
+  it('every keyboard shortcut goes to a defined route', () => {
     const missing = targets(shortcuts).filter((target) => !resolves(target))
     expect(targets(shortcuts).length).toBeGreaterThan(8)
     expect(missing).toEqual([])

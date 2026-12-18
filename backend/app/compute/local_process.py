@@ -73,8 +73,8 @@ def _training_root() -> Path:
     root = find_directory("training")
     if root is None:
         raise FileNotFoundError(
-            "training/ dizini bulunamadi. local-process saglayicisi repo kokunden "
-            "calistirilmalidir."
+            "training/ directory not found. The local-process provider must be run from "
+            "the repository root."
         )
     return root
 
@@ -101,15 +101,15 @@ def _assert_llama_cpp_paths(template_key: str) -> None:
     ]
     if missing:
         raise FileNotFoundError(
-            f"GGUF export'u llama.cpp gerektirir; su yol(lar) bulunamadi: "
-            f"{', '.join(missing)}. Kurulum: brew install llama.cpp ve "
-            "llama.cpp deposunu klonlayip .env icinde yollari bildirin."
+            f"GGUF export requires llama.cpp; these path(s) were not found: "
+            f"{', '.join(missing)}. Setup: brew install llama.cpp, clone the "
+            "llama.cpp repository and set the paths in .env."
         )
     converter = Path(settings.llama_cpp_dir) / "convert_hf_to_gguf.py"
     if not converter.is_file():
         raise FileNotFoundError(
-            f"llama.cpp deposunda donusturucu yok: {converter}. "
-            "LLAMA_CPP_DIR, llama.cpp KAYNAK deposunu gostermelidir."
+            f"No converter in the llama.cpp repository: {converter}. "
+            "LLAMA_CPP_DIR must point to the llama.cpp SOURCE repository."
         )
 
 
@@ -122,27 +122,27 @@ def _resolve_entrypoint(spec: RunSpec) -> list[str]:
     parts = shlex.split(spec.entrypoint)
     if not parts or parts[0] != "python":
         raise PermissionError(
-            f"Desteklenmeyen entrypoint: {spec.entrypoint!r}. "
-            "Yalnizca sablon registry'sindeki python giris noktalari calistirilir."
+            f"Unsupported entrypoint: {spec.entrypoint!r}. "
+            "Only python entry points from the template registry are run."
         )
     script = parts[-1]
     if not script.startswith("/app/") or ".." in script:
-        raise PermissionError(f"Gecersiz betik yolu: {script!r}")
+        raise PermissionError(f"Invalid script path: {script!r}")
 
     filename = Path(script).name
     root = _training_root()
     template_dir = _TEMPLATE_DIRECTORIES.get(spec.template_key)
     if template_dir is None:
         raise PermissionError(
-            f"'{spec.template_key}' sablonu local-process ile calistirilamaz "
-            "(dizin eslemesi tanimli degil)."
+            f"Template '{spec.template_key}' cannot run with local-process "
+            "(no directory mapping defined)."
         )
     resolved = (root / template_dir / filename).resolve()
     if not resolved.is_file():
-        raise FileNotFoundError(f"Egitim betigi bulunamadi: {resolved}")
+        raise FileNotFoundError(f"Training script not found: {resolved}")
     _assert_llama_cpp_paths(spec.template_key)
     if root.resolve() not in resolved.parents:
-        raise PermissionError("Betik yolu training/ disina cikiyor.")
+        raise PermissionError("Script path points outside training/.")
     return [_training_python(), "-u", str(resolved)]
 
 
@@ -179,8 +179,8 @@ def _training_python() -> str:
     candidate = Path(configured).expanduser()
     if not candidate.is_file() or not os.access(candidate, os.X_OK):
         raise FileNotFoundError(
-            f"TRAINING_PYTHON calistirilabilir degil: {candidate}. "
-            "Apple Silicon kurulumu icin: make setup-training-host"
+            f"TRAINING_PYTHON is not executable: {candidate}. "
+            "For the Apple Silicon setup: make setup-training-host"
         )
     return str(candidate)
 
@@ -312,7 +312,7 @@ def outcome_for_exit(run: _ProcessRun, exit_code: int) -> RunOutcome:
         )
     if exit_code < 0 and message is None:
         # Killed by a signal without a cancel request (e.g. the OS out-of-memory killer).
-        message = f"Egitim sureci sinyal {-exit_code} ile sonlandi."
+        message = f"The training process was terminated by signal {-exit_code}."
     return RunOutcome(
         exit_code=exit_code, error_code=error_code, error_message=message, detail=detail
     )
@@ -450,8 +450,8 @@ class LocalProcessProvider(ComputeProvider):
     async def launch(self, spec: RunSpec) -> LaunchResult:
         if _in_container():
             raise RuntimeError(
-                "local-process saglayicisi konteyner icinde calistirilamaz. "
-                "Worker'i host uzerinde baslatin: make worker-host"
+                "The local-process provider cannot run inside a container. "
+                "Start the worker on the host: make worker-host"
             )
 
         # File system operations are blocking: run in a worker thread.
@@ -569,7 +569,7 @@ class LocalProcessProvider(ComputeProvider):
         return {
             "ref": image_ref,
             "resolved": False,
-            "reason": "local-process saglayici imaj kullanmaz; egitim host surecinde kosar",
+            "reason": "the local-process provider uses no image; training runs in a host process",
         }
 
     async def stream_logs(self, container_id: str) -> AsyncIterator[str]:
@@ -589,9 +589,7 @@ class LocalProcessProvider(ComputeProvider):
     async def wait(self, container_id: str) -> RunOutcome:
         run = self._runs.get(container_id)
         if run is None:
-            return RunOutcome(
-                exit_code=1, error_code="runtime", error_message="Process bulunamadi."
-            )
+            return RunOutcome(exit_code=1, error_code="runtime", error_message="Process not found.")
         exit_code = await _main_exit(run.process)
         # The main process exited; orphaned child processes (workers) left in the group
         # must not hold memory or the stdout pipe. If the pipe does not close, the log

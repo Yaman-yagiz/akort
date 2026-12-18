@@ -55,7 +55,7 @@ function mount(tokens: ApiTokenInfo[], routes: Record<string, unknown> = {}) {
 
 const lastToast = () => useToastStore.getState().toasts.at(-1)
 
-describe('ApiTokensPanel: olusturma, kopyalama ve iptal', () => {
+describe('ApiTokensPanel: create, copy and revoke', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     useToastStore.setState({ toasts: [] })
@@ -65,7 +65,7 @@ describe('ApiTokensPanel: olusturma, kopyalama ve iptal', () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
   })
 
-  it('secilen kapsam ve sureyle token olusturulur; tek seferlik token kopyalanir', async () => {
+  it('a token is created with the chosen scope and lifetime; the one-time token is copied', async () => {
     const writeText = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const tokens: ApiTokenInfo[] = []
@@ -109,7 +109,7 @@ describe('ApiTokensPanel: olusturma, kopyalama ve iptal', () => {
     expect(await screen.findByText('training:write')).toBeInTheDocument()
   })
 
-  it('kopyalanamazsa "kopyalandi" denmez, uyari cikar', async () => {
+  it('if copying fails it does not say "copied" and shows a warning', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
     Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
     mount([], {
@@ -130,7 +130,7 @@ describe('ApiTokensPanel: olusturma, kopyalama ve iptal', () => {
     )
   })
 
-  it('olusturma reddi pencerede gosterilir; kapsam secilmeden olusturulamaz', async () => {
+  it('a create rejection is shown in the dialog; nothing can be created without a scope', async () => {
     mount([], {
       'POST /v1/api-tokens': apiError(409, 'token_limit_for_test', 'En fazla 10 token.'),
     })
@@ -148,7 +148,7 @@ describe('ApiTokensPanel: olusturma, kopyalama ve iptal', () => {
     expect(within(dialog).getByLabelText(`${t('enterprise.tokens.name')}*`)).toHaveValue('ci')
   })
 
-  it('salt okunur hesap yalnizca okuma kapsamini secebilir', async () => {
+  it('a read-only account can only choose the read scope', async () => {
     useAuthStore.setState({ user: { ...RESEARCHER, roles: ['viewer'] } as User })
     mount([])
     await userEvent.click(
@@ -161,7 +161,7 @@ describe('ApiTokensPanel: olusturma, kopyalama ve iptal', () => {
     expect(within(dialog).getByRole('switch', { name: /^read/ })).toBeEnabled()
   })
 
-  it('iptal penceresinden vazgecilince token etkin kalir', async () => {
+  it('cancelling the revoke dialog keeps the token active', async () => {
     const { calls } = mount([token()])
     await userEvent.click(
       await screen.findByRole('button', { name: t('enterprise.tokens.revoke') }),
@@ -173,7 +173,7 @@ describe('ApiTokensPanel: olusturma, kopyalama ve iptal', () => {
     expect(screen.getByText(t('enterprise.tokens.active'))).toBeInTheDocument()
   })
 
-  it('satir durumlari; etkin token ad yazilarak iptal edilir, ret bildirilir', async () => {
+  it('row states; an active token is revoked by typing its name, a rejection is reported', async () => {
     const tokens = [
       token(),
       token({ id: 't2', name: 'eski', active: false, revoked_at: '2026-10-02T10:00:00Z' }),

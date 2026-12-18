@@ -158,8 +158,8 @@ def measure_release(
         "disk_freed_bytes": actual,
         "deferred": objects_removed > 0 and actual <= 0,
         "note": (
-            "Nesneler silindi ancak disk henuz bosalmadi: nesne deposu alani "
-            "gecikmeli iade ediyor. Bir sure sonra kendiliginden geri gelir."
+            "The objects were deleted but the disk space is not free yet: the object "
+            "store returns space with a delay. It comes back on its own shortly."
             if objects_removed > 0 and actual <= 0
             else None
         ),

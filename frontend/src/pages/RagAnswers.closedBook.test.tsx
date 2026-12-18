@@ -22,8 +22,8 @@ const ANSWERS: RagAnswerMetrics = {
   max_tokens: 256,
 }
 
-describe('Kapali kitap taban cizgisi', () => {
-  it('baglamsiz olcum "0 parca" diye degil kapali kitap diye etiketlenir', () => {
+describe('Closed-book baseline', () => {
+  it('a measurement without context is labeled closed book, not "0 chunks"', () => {
     render(<AnswerMetricsPanel answers={ANSWERS} />)
     expect(
       screen.getByText(
@@ -32,7 +32,7 @@ describe('Kapali kitap taban cizgisi', () => {
     ).toBeInTheDocument()
   })
 
-  it('baglamli olcum parca sayisini soyler', () => {
+  it('a measurement with context states the chunk count', () => {
     render(<AnswerMetricsPanel answers={{ ...ANSWERS, context_top_n: 5, closed_book: false }} />)
     expect(
       screen.getByText(

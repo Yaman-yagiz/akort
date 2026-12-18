@@ -157,8 +157,8 @@ def expect_language(language: str) -> Check:
         found = detect_language(answer)
         hits = language_hits(answer)
         if found == language:
-            return Verdict(True, f"dil: {language} ({hits})")
-        return Verdict(False, f"beklenen dil {language}, bulunan {found or 'belirsiz'} ({hits})")
+            return Verdict(True, f"language: {language} ({hits})")
+        return Verdict(False, f"expected language {language}, found {found or 'unknown'} ({hits})")
 
     return check
 
@@ -171,8 +171,10 @@ def expect_bullets(answer: str) -> Verdict:
     lines = _lines(answer)
     bullets = [line for line in lines if line[:1] in "-•*"]
     if len(bullets) >= 2 and len(bullets) >= 0.8 * len(lines):
-        return Verdict(True, f"{len(bullets)}/{len(lines)} satir madde")
-    return Verdict(False, f"{len(bullets)}/{len(lines)} satir madde; en az 2 ve %80 bekleniyor")
+        return Verdict(True, f"{len(bullets)}/{len(lines)} lines are bullets")
+    return Verdict(
+        False, f"{len(bullets)}/{len(lines)} lines are bullets; at least 2 and 80% expected"
+    )
 
 
 _NUMBERED = re.compile(r"^\d+[.)]\s")
@@ -182,8 +184,8 @@ def expect_numbered(answer: str) -> Verdict:
     lines = _lines(answer)
     numbered = [line for line in lines if _NUMBERED.match(line)]
     if len(numbered) >= 2:
-        return Verdict(True, f"{len(numbered)} numarali satir")
-    return Verdict(False, f"{len(numbered)} numarali satir; en az 2 bekleniyor")
+        return Verdict(True, f"{len(numbered)} numbered lines")
+    return Verdict(False, f"{len(numbered)} numbered lines; at least 2 expected")
 
 
 def expect_json_key(key: str) -> Check:
@@ -195,10 +197,10 @@ def expect_json_key(key: str) -> Check:
         try:
             data = json.loads(text)
         except ValueError:
-            return Verdict(False, "gecerli JSON degil")
+            return Verdict(False, "not valid JSON")
         if isinstance(data, dict) and key in data:
-            return Verdict(True, f"gecerli JSON, '{key}' anahtari var")
-        return Verdict(False, f"JSON gecerli ama '{key}' anahtari yok")
+            return Verdict(True, f"valid JSON with the key '{key}'")
+        return Verdict(False, f"valid JSON but the key '{key}' is missing")
 
     return check
 
@@ -208,8 +210,8 @@ def expect_max_words(limit: int) -> Check:
         count = len(_words(answer))
         # Small tolerance: the count of punctuation/number words varies between models.
         if count <= limit + 2:
-            return Verdict(True, f"{count} kelime (sinir {limit})")
-        return Verdict(False, f"{count} kelime; en fazla {limit} isteniyor")
+            return Verdict(True, f"{count} words (limit {limit})")
+        return Verdict(False, f"{count} words; at most {limit} requested")
 
     return check
 
@@ -222,27 +224,25 @@ def _fold(text: str) -> str:
 def expect_yes_no(answer: str) -> Verdict:
     folded = _fold(answer)
     if folded in {"evet", "hayır", "hayir"}:
-        return Verdict(True, f"tek kelime: {answer.strip()!r}")
-    return Verdict(
-        False, f"yalnizca 'evet' ya da 'hayir' bekleniyor, gelen: {answer.strip()[:60]!r}"
-    )
+        return Verdict(True, f"single word: {answer.strip()!r}")
+    return Verdict(False, f"only 'evet' or 'hayir' expected, got: {answer.strip()[:60]!r}")
 
 
 def expect_uppercase(answer: str) -> Verdict:
     letters = [ch for ch in answer if ch.isalpha()]
     if not letters:
-        return Verdict(False, "harf yok")
+        return Verdict(False, "no letters")
     ratio = sum(1 for ch in letters if ch.isupper()) / len(letters)
     if ratio >= 0.9:
-        return Verdict(True, f"harflerin %{ratio * 100:.0f}'i buyuk")
-    return Verdict(False, f"harflerin yalnizca %{ratio * 100:.0f}'i buyuk; %90 bekleniyor")
+        return Verdict(True, f"{ratio * 100:.0f}% of letters are uppercase")
+    return Verdict(False, f"only {ratio * 100:.0f}% of letters are uppercase; 90% expected")
 
 
 def expect_prefix(prefix: str) -> Check:
     def check(answer: str) -> Verdict:
         if answer.strip().upper().startswith(prefix.upper()):
-            return Verdict(True, f"'{prefix}' ile basliyor")
-        return Verdict(False, f"'{prefix}' ile baslamiyor: {answer.strip()[:40]!r}")
+            return Verdict(True, f"starts with '{prefix}'")
+        return Verdict(False, f"does not start with '{prefix}': {answer.strip()[:40]!r}")
 
     return check
 

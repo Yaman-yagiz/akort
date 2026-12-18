@@ -8,7 +8,7 @@ mkdir -p "$dir"
 if [ "${AKORT_TLS:-0}" = "1" ]; then
   for file in server.crt server.key; do
     if [ ! -s "/etc/nginx/tls/$file" ]; then
-      echo "[akort] TLS acik ama /etc/nginx/tls/$file yok. Sunucuda: make certs" >&2
+      echo "[akort] TLS is on but /etc/nginx/tls/$file is missing. On the server: make certs" >&2
       exit 1
     fi
   done
@@ -34,9 +34,9 @@ CONF
       >> "$dir/$headers"
   done
   cp /etc/nginx/akort-tls/tls-servers.conf "$dir/tls-servers.conf"
-  echo "[akort] HTTPS acik (arayuz :443 -> host $port, S3 :9443)"
+  echo "[akort] HTTPS on (UI :443 -> host $port, S3 :9443)"
 else
   printf 'include %s/app.conf;\n' "$dir" > "$dir/http-mode.conf"
   : > "$dir/tls-servers.conf"
-  echo "[akort] HTTP kipi (TLS kapali)"
+  echo "[akort] HTTP mode (TLS off)"
 fi

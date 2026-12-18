@@ -139,8 +139,8 @@ async def ensure_buckets_with_retry(
         "s3.buckets_unavailable",
         attempts=attempts,
         error=last_error,
-        hint="S3_ENDPOINT ve MinIO kimlik bilgilerini denetleyin; kovalar ilk "
-        "basarili baglantida (API ya da CPU worker acilisi) olusturulur.",
+        hint="Check S3_ENDPOINT and the MinIO credentials; the buckets are created on "
+        "the first successful connection (API or CPU worker startup).",
     )
     return False
 

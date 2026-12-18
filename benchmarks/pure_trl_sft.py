@@ -46,7 +46,7 @@ def main() -> int:
     parser.add_argument("--optim", default="adamw_torch")
     parser.add_argument("--eval-steps", type=int, default=50)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--max-steps", type=int, default=-1, help="olcum icin kisa kosu")
+    parser.add_argument("--max-steps", type=int, default=-1, help="short run for measurement")
     parser.add_argument("--no-gradient-checkpointing", action="store_true")
     args = parser.parse_args()
 

@@ -54,13 +54,13 @@ function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
 
 const lastToast = () => useToastStore.getState().toasts.at(-1)
 
-describe('ApprovalBanner: versiyon sayfasindaki istekler', () => {
+describe('ApprovalBanner: requests on the version page', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     useAuthStore.setState({ user: APPROVER, isReady: true })
   })
 
-  it('versiyonun bekleyen istekleri gerekce ile listelenir', async () => {
+  it("the version's pending requests are listed with their justification", async () => {
     const { calls } = stubApi({ 'GET /v1/approval-requests': [request()] })
     renderWithProviders(<ApprovalBanner projectId="p1" versionId="v1abcdef-0000" />)
     expect(
@@ -72,7 +72,7 @@ describe('ApprovalBanner: versiyon sayfasindaki istekler', () => {
     expect(query.get('object_id')).toBe('v1abcdef-0000')
   })
 
-  it('en son istek basarisizsa nedeni gosterilir; sonradan yurutulen istek varsa gosterilmez', async () => {
+  it('if the latest request failed its reason is shown; not shown if a later request was executed', async () => {
     stubApi({
       'GET /v1/approval-requests': [
         request({ id: 'a2', status: 'failed', result: { message: 'Dosya eksik: veri kaynagi.' } }),
@@ -98,13 +98,13 @@ describe('ApprovalBanner: versiyon sayfasindaki istekler', () => {
   })
 })
 
-describe('PendingApproval: karar ve iptal', () => {
+describe('PendingApproval: decision and cancel', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     useToastStore.setState({ toasts: [] })
   })
 
-  it('onaylayici notla onaylar: istek gider, bildirim cikar, pencere kapanir', async () => {
+  it('the approver approves with a note: the request is sent, a notification appears, the dialog closes', async () => {
     useAuthStore.setState({ user: APPROVER, isReady: true })
     const { calls } = stubApi({ 'POST /v1/approval-requests/a1/approve': request() })
     renderWithProviders(<PendingApproval item={request()} showObject />)
@@ -127,7 +127,7 @@ describe('PendingApproval: karar ve iptal', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('onay penceresi Escape ile kapanir, karar gonderilmez', async () => {
+  it('the approve dialog closes with Escape and no decision is sent', async () => {
     useAuthStore.setState({ user: APPROVER, isReady: true })
     const { calls } = stubApi({})
     renderWithProviders(<PendingApproval item={request()} />)
@@ -138,7 +138,7 @@ describe('PendingApproval: karar ve iptal', () => {
     expect(calls.some((call) => call.method === 'POST')).toBe(false)
   })
 
-  it('ret gerekceyle gonderilir; vazgecince istek gitmez', async () => {
+  it('a rejection is sent with a reason; cancelling sends no request', async () => {
     useAuthStore.setState({ user: APPROVER, isReady: true })
     const { calls } = stubApi({ 'POST /v1/approval-requests/a1/reject': request() })
     renderWithProviders(<PendingApproval item={request()} />)
@@ -162,7 +162,7 @@ describe('PendingApproval: karar ve iptal', () => {
     })
   })
 
-  it('onay aninda kapi duserse sunucunun nedeni bildirilir', async () => {
+  it("if the gate fails at approval time the server's reason is reported", async () => {
     useAuthStore.setState({ user: APPROVER, isReady: true })
     stubApi({
       'POST /v1/approval-requests/a1/approve': apiError(
@@ -187,7 +187,7 @@ describe('PendingApproval: karar ve iptal', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('istek sahibi istegini iptal eder; basari ve ret bildirilir', async () => {
+  it('the requester cancels their request; success and rejection are reported', async () => {
     useAuthStore.setState({ user: REQUESTER, isReady: true })
     let refuse = true
     const { calls } = stubApi({

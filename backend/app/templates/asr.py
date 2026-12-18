@@ -47,7 +47,7 @@ SPEC = register(
     TemplateSpec(
         key="asr-whisper-lora",
         name="Whisper LoRA (ASR)",
-        description="Whisper ailesi modellerle konusma tanima ince ayari.",
+        description="Speech recognition fine-tuning with Whisper family models.",
         modality=Modality.AUDIO,
         task_type=TaskType.ASR,
         config_model=AsrWhisperLoraConfig,
@@ -55,6 +55,6 @@ SPEC = register(
         image_ref="akort/training-asr:1",
         entrypoint="python -u /app/train.py",
         accepted_formats=(DatasetFormat.ASR_MANIFEST,),
-        tags=("ses", "asr", "whisper"),
+        tags=("audio", "asr", "whisper"),
     )
 )

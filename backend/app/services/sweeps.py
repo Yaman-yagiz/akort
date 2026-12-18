@@ -49,7 +49,7 @@ def _number(field: str, spec: dict[str, Any], key: str) -> float:
     value = spec.get(key)
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise ValidationError(
-            f"'{field}' araliginda {key} bir sayi olmalidir.",
+            f"In the '{field}' range, {key} must be a number.",
             code="sweep_range_invalid",
             detail={"field": field},
         )
@@ -66,8 +66,8 @@ def _range_values(field: str, spec: dict[str, Any]) -> list[Any]:
     unknown = sorted(set(spec) - RANGE_KEYS)
     if unknown:
         raise ValidationError(
-            f"'{field}' araliginda taninmayan anahtar(lar): {', '.join(unknown)}. "
-            f"Kabul edilenler: {', '.join(sorted(RANGE_KEYS))}.",
+            f"Unknown key(s) in the '{field}' range: {', '.join(unknown)}. "
+            f"Accepted: {', '.join(sorted(RANGE_KEYS))}.",
             code="sweep_space_invalid",
             detail={"field": field},
         )
@@ -79,40 +79,40 @@ def _range_values(field: str, spec: dict[str, Any]) -> list[Any]:
         or raw_count != int(raw_count)
     ):
         raise ValidationError(
-            f"'{field}' araliginda count bir tam sayi olmalidir.",
+            f"In the '{field}' range, count must be an integer.",
             code="sweep_range_invalid",
             detail={"field": field},
         )
     count = int(raw_count)
     if count < 2:
         raise ValidationError(
-            f"'{field}' araliginda count en az 2 olmalidir.",
+            f"In the '{field}' range, count must be at least 2.",
             code="sweep_range_invalid",
             detail={"field": field},
         )
     if count > MAX_VALUES_PER_FIELD:
         raise ValidationError(
-            f"'{field}' icin en fazla {MAX_VALUES_PER_FIELD} deger denenebilir; {count} istendi.",
+            f"At most {MAX_VALUES_PER_FIELD} values can be tried for '{field}'; {count} requested.",
             code="sweep_space_too_wide",
             detail={"field": field},
         )
     if not low < high:
         raise ValidationError(
-            f"'{field}' araliginda min < max olmalidir.",
+            f"In the '{field}' range, min must be less than max.",
             code="sweep_range_invalid",
             detail={"field": field},
         )
     scale = spec.get("scale", "linear")
     if scale not in {"linear", "log"}:
         raise ValidationError(
-            f"'{field}' araliginda scale 'linear' ya da 'log' olmalidir.",
+            f"In the '{field}' range, scale must be 'linear' or 'log'.",
             code="sweep_space_invalid",
             detail={"field": field},
         )
     if scale == "log":
         if low <= 0:
             raise ValidationError(
-                f"'{field}' logaritmik araliginda min sifirdan buyuk olmalidir.",
+                f"In the logarithmic '{field}' range, min must be greater than zero.",
                 code="sweep_range_invalid",
                 detail={"field": field},
             )
@@ -142,19 +142,19 @@ def _values(field: str, spec: Any) -> list[Any]:
         values = _range_values(field, spec)
     else:
         raise ValidationError(
-            f"'{field}' icin arama uzayi bir liste ya da {{min, max, count}} olmalidir.",
+            f"The search space for '{field}' must be a list or {{min, max, count}}.",
             code="sweep_space_invalid",
             detail={"field": field},
         )
 
     if not values:
         raise ValidationError(
-            f"'{field}' icin deger verilmedi.", code="sweep_space_empty", detail={"field": field}
+            f"No values given for '{field}'.", code="sweep_space_empty", detail={"field": field}
         )
     if len(values) > MAX_VALUES_PER_FIELD:
         raise ValidationError(
-            f"'{field}' icin en fazla {MAX_VALUES_PER_FIELD} deger denenebilir; "
-            f"{len(values)} verildi.",
+            f"At most {MAX_VALUES_PER_FIELD} values can be tried for '{field}'; "
+            f"{len(values)} given.",
             code="sweep_space_too_wide",
             detail={"field": field},
         )
@@ -165,7 +165,7 @@ def _values(field: str, spec: Any) -> list[Any]:
         key = json.dumps(value, sort_keys=True, default=str)
         if key in seen:
             raise ValidationError(
-                f"'{field}' icin {key} degeri birden fazla kez verildi.",
+                f"The value {key} was given more than once for '{field}'.",
                 code="sweep_duplicate_values",
                 detail={"field": field, "value": key},
             )
@@ -189,8 +189,8 @@ def assert_fields_exist(template_key: str, search_space: dict[str, Any]) -> None
     unknown = sorted(set(search_space) - allowed)
     if unknown:
         raise ValidationError(
-            f"'{template_key}' sablonunda olmayan alan(lar) taranamaz: {', '.join(unknown)}. "
-            f"Kabul edilen alanlar: {', '.join(sorted(allowed))}",
+            f"Fields the '{template_key}' template does not have cannot be swept: "
+            f"{', '.join(unknown)}. Accepted fields: {', '.join(sorted(allowed))}",
             code="sweep_unknown_field",
             detail={"unknown": unknown, "available": sorted(allowed)},
         )
@@ -277,7 +277,7 @@ def assert_values_valid(template_key: str, search_space: dict[str, Any]) -> None
                 reason = exc.errors()[0].get("msg", "") if exc.errors() else str(exc)
                 shown = json.dumps(value, default=str)
                 raise ValidationError(
-                    f"'{field}' icin {shown} degeri gecersiz: {reason}",
+                    f"The value {shown} is invalid for '{field}': {reason}",
                     code="sweep_value_invalid",
                     detail={"field": field, "value": shown},
                 ) from exc
@@ -296,7 +296,7 @@ def assert_base_config(template_key: str, base_config: dict[str, Any]) -> None:
     unknown = sorted(set(base_config) - set(spec.config_model.model_fields))
     if unknown:
         raise ValidationError(
-            f"Sabit ayarlarda '{template_key}' sablonunda olmayan alan(lar) var: "
+            f"The fixed settings contain field(s) the '{template_key}' template does not have: "
             f"{', '.join(unknown)}.",
             code="sweep_base_config_invalid",
             detail={"unknown": unknown},
@@ -319,9 +319,9 @@ def assert_not_preview_bound(template_key: str, search_space: dict[str, Any]) ->
     bound = sorted(set(search_space) & set(PREVIEW_BINDING_FIELDS))
     if bound:
         raise ValidationError(
-            "Tokenizasyon onizlemesini belirleyen alanlar taranamaz: "
-            f"{', '.join(bound)}. Bu alanlari sabit ayarlarda belirleyin; tek onizleme "
-            "onayi butun denemeleri kapsar.",
+            "Fields that determine the tokenization preview cannot be swept: "
+            f"{', '.join(bound)}. Set them in the fixed settings; a single preview "
+            "approval covers all trials.",
             code="sweep_preview_bound_field",
             detail={"fields": bound},
         )
@@ -447,8 +447,8 @@ def normalize_metric_key(template_key: str, key: str | None) -> str:
     ):
         return candidate
     raise ValidationError(
-        f"'{raw}' metrigi '{template_key}' sablonunun raporladigi metrikler arasinda degil. "
-        f"Secenekler: {', '.join(options)}.",
+        f"The '{raw}' metric is not one the '{template_key}' template reports. "
+        f"Options: {', '.join(options)}.",
         code="sweep_metric_unknown",
         detail={"metric": raw, "available": ", ".join(options)},
     )
@@ -492,14 +492,14 @@ def expand(
     """
     if strategy not in STRATEGIES:
         raise ValidationError(
-            f"Bilinmeyen strateji: '{strategy}'. Secenekler: {', '.join(sorted(STRATEGIES))}.",
+            f"Unknown strategy: '{strategy}'. Options: {', '.join(sorted(STRATEGIES))}.",
             code="sweep_strategy_unknown",
         )
     if not search_space:
-        raise ValidationError("Arama uzayi bos.", code="sweep_space_empty")
+        raise ValidationError("The search space is empty.", code="sweep_space_empty")
     if not 1 <= max_trials <= MAX_TRIALS:
         raise ValidationError(
-            f"max_trials 1 ile {MAX_TRIALS} arasinda olmalidir.", code="sweep_trials_invalid"
+            f"max_trials must be between 1 and {MAX_TRIALS}.", code="sweep_trials_invalid"
         )
 
     fields = sorted(search_space)
@@ -511,8 +511,8 @@ def expand(
     if strategy == "grid":
         if total > max_trials:
             raise ValidationError(
-                f"Tam capraz carpim {total} deneme uretir, sinir {max_trials}. "
-                "Arama uzayini daraltin ya da strategy='random' secin.",
+                f"The full cartesian product yields {total} trials; the limit is {max_trials}. "
+                "Narrow the search space or choose strategy='random'.",
                 code="sweep_grid_too_large",
             )
         combinations = list(itertools.product(*grids))
@@ -710,9 +710,9 @@ def summarize(
         )
         if summary["margin_is_narrow"]:
             summary["margin_note"] = (
-                f"Kazananin farki ({margin:.6g}) denemeler arasi yayiliminin "
-                f"({value_range:.6g}) %{NARROW_MARGIN_RATIO * 100:.0f}'inden kucuk. "
-                "Bu siralama bir sonraki seed'de degisebilir; kazanani kalici "
-                "bir karar olarak almayin."
+                f"The winner's margin ({margin:.6g}) is less than "
+                f"{NARROW_MARGIN_RATIO * 100:.0f}% of the spread across trials "
+                f"({value_range:.6g}). This ranking may change with the next seed; "
+                "do not treat the winner as a final decision."
             )
     return summary
