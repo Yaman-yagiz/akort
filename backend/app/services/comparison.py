@@ -13,22 +13,29 @@ Three decisions, in order
 1. **Are they comparable?** Two results are compared directly only if they
    were measured on the SAME set version and the SAME split. Otherwise the
    verdict is `not_comparable` and NO winner is named.
-2. **Is there an interval?** A number without a confidence interval is a
-   number of unknown uncertainty. Verdict `no_interval`.
-3. **Do the intervals overlap?** If they do not, the difference can be told
-   apart with this data (`distinguishable`) and only then is a winner named.
-   If they overlap, `indistinguishable`.
+2. **Is the per-sample difference told apart from zero?** Both results were
+   measured on the same samples, so the interval of the PAIRED difference is
+   the right test (`paired.py`). If it excludes zero the verdict is
+   `distinguishable` and only then is a winner named; otherwise
+   `indistinguishable`. `method` is `paired_bootstrap`.
+3. **Otherwise, do the two intervals overlap?** For a metric without
+   per-sample scores (ROUGE-L, WER, AUC...) or rows that cannot be matched,
+   the older rule stays: a winner only when the intervals do not overlap,
+   `no_interval` without them. `method` is `interval_overlap` and
+   `paired_unavailable` says why the paired test was not possible.
 
-Overlap is a CONSERVATIVE criterion: two 95% intervals not overlapping means
-the difference is significant at roughly p < 0.006. Overlapping, however, does
-not prove that there is NO difference; it only says it cannot be told apart
-with this data. The UI does not mix the two up: it says "cannot be told
-apart", not "no difference".
+The overlap rule is CONSERVATIVE: it treats the two results as independent
+and ignores that a hard sample is hard for both models, so it misses most
+real differences (see `paired.py` for the measurement). Neither rule proves
+that there is NO difference when it says `indistinguishable`; the UI says
+"cannot be told apart", not "no difference".
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+from app.services import paired
 
 NOT_COMPARABLE = "not_comparable"
 NO_INTERVAL = "no_interval"
@@ -69,11 +76,15 @@ def compare_metric(
     baseline: dict[str, Any] | None,
     candidate: dict[str, Any] | None,
     metric: str,
+    *,
+    paired_result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Verdict between the candidate and the reference run on a single metric.
 
     `baseline` and `candidate` are each an evaluation result
     (`results_json`). Without an evidence row the verdict is `no_interval`.
+    `paired_result` is `paired.paired_difference` for this metric; when it is
+    available it decides, otherwise the interval-overlap rule does.
     """
     left = evidence_line(baseline or {}, metric)
     right = evidence_line(candidate or {}, metric)
@@ -104,22 +115,42 @@ def compare_metric(
         return result
 
     overlap = intervals_overlap(left.get("ci"), right.get("ci"))
+    if overlap is not None:
+        result["intervals_overlap"] = overlap
+
+    if paired_result is not None and paired_result.get("available"):
+        result.update(
+            {
+                "method": paired.METHOD_PAIRED,
+                "difference_ci": paired_result["ci"],
+                "pairs": paired_result["pairs"],
+            }
+        )
+        if not paired_result["distinguishable"]:
+            result["verdict"] = INDISTINGUISHABLE
+            return result
+        result["verdict"] = DISTINGUISHABLE
+        result["candidate_better"] = _better(metric, float(paired_result["difference"]))
+        return result
+
+    result["method"] = paired.METHOD_OVERLAP
+    if paired_result is not None:
+        result["paired_unavailable"] = paired_result.get("reason")
     if overlap is None:
         result["verdict"] = NO_INTERVAL
         return result
-    result["intervals_overlap"] = overlap
     if overlap:
         result["verdict"] = INDISTINGUISHABLE
         return result
 
     result["verdict"] = DISTINGUISHABLE
-    better = (
-        float(right["value"]) < float(left["value"])
-        if lower_is_better(metric)
-        else float(right["value"]) > float(left["value"])
-    )
-    result["candidate_better"] = better
+    result["candidate_better"] = _better(metric, float(right["value"]) - float(left["value"]))
     return result
+
+
+def _better(metric: str, difference: float) -> bool:
+    """Is `candidate - baseline = difference` an improvement on this metric?"""
+    return difference < 0 if lower_is_better(metric) else difference > 0
 
 
 def pick_common_evaluations(
@@ -274,6 +305,22 @@ async def build(
         return results_by_eval.get(evaluation["eval_run_id"]) if evaluation else None
 
     baseline_results = results_for(baseline_id) if baseline_id else None
+
+    # Per-sample rows for the paired test. Only for runs measured on the
+    # baseline's suite version: for any other run the verdict is
+    # `not_comparable` anyway and its prediction file is not read.
+    rows_by_job: dict[str, dict[str, Any] | str] = {}
+    baseline_evaluation = chosen.get(baseline_id) if baseline_id else None
+    if baseline_evaluation is not None:
+        for entry in runs:
+            evaluation = chosen.get(entry["job_id"])
+            if evaluation is not None and (
+                evaluation.get("suite_version") == baseline_evaluation.get("suite_version")
+            ):
+                rows_by_job[entry["job_id"]] = await paired.load_indexed_rows(
+                    evaluation["eval_run_id"]
+                )
+
     metric_keys: set[str] = set()
     for entry in runs:
         results = results_for(entry["job_id"]) or {}
@@ -295,13 +342,26 @@ async def build(
             if entry["job_id"] == baseline_id:
                 cell["verdict"] = BASELINE
             else:
-                verdict = compare_metric(baseline_results, candidate_results, key)
+                base_rows = rows_by_job.get(baseline_id) if baseline_id else None
+                cand_rows = rows_by_job.get(entry["job_id"])
+                paired_result = (
+                    paired.paired_difference(base_rows, cand_rows, key)
+                    if base_rows is not None and cand_rows is not None
+                    else None
+                )
+                verdict = compare_metric(
+                    baseline_results, candidate_results, key, paired_result=paired_result
+                )
                 cell.update(
                     {
                         "verdict": verdict["verdict"],
                         "candidate_better": verdict.get("candidate_better"),
                         "difference": verdict.get("difference"),
                         "reason": verdict.get("reason"),
+                        "method": verdict.get("method"),
+                        "difference_ci": verdict.get("difference_ci"),
+                        "pairs": verdict.get("pairs"),
+                        "paired_unavailable": verdict.get("paired_unavailable"),
                     }
                 )
                 summary[verdict["verdict"]] = summary.get(verdict["verdict"], 0) + 1

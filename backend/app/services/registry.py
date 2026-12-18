@@ -19,6 +19,7 @@ from app.models.evaluation import EvaluationRun, EvaluationSuite
 from app.models.model import FineTunedModel, ModelVersion
 from app.models.training import TrainingRun
 from app.schemas.model import PromoteGateResult
+from app.services import paired
 
 log = get_logger(__name__)
 
@@ -147,16 +148,26 @@ def _latency_delta(candidate: dict[str, Any], incumbent: dict[str, Any]) -> dict
 
 
 def _significance(
-    candidate: dict[str, Any], incumbent: dict[str, Any], metric: str
+    candidate: dict[str, Any],
+    incumbent: dict[str, Any],
+    metric: str,
+    *,
+    paired_result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Is the difference between two results larger than the measurement uncertainty?
 
-    Two signals are given together:
+    The signals:
 
-      - `intervals_overlap`: if the confidence intervals overlap, the difference
-        alone is not evidence.
-      - `below_detectable`: if the gold set is too small to tell apart a
-        difference of this size, the difference is noise either way.
+      - `paired`: the interval of the per-sample difference, candidate minus
+        incumbent, over the SAME gold set samples (`paired.py`). Both versions
+        answered the same questions, so this is the test that decides when it
+        exists: the difference is noise exactly when the interval holds zero.
+      - `intervals_overlap` and `below_detectable`: the older signals, which
+        treat the two results as independent. They decide only when no paired
+        result is possible (`paired_unavailable` says why); they are
+        conservative and miss most real differences.
+
+    `noise` is the ONE answer the gate and the promote dialog both read.
 
     The decision is NOT changed - the gate still works on the primary metric.
     What happens here is TELLING the user how reliable the difference is.
@@ -203,6 +214,16 @@ def _significance(
         result["incumbent_interval"] = right
         result["intervals_overlap"] = overlap
 
+    if paired_result is not None and paired_result.get("available"):
+        result["paired"] = {
+            key: paired_result[key]
+            for key in ("method", "difference", "ci", "pairs", "level", "distinguishable")
+        }
+        result["noise"] = not paired_result["distinguishable"]
+    else:
+        if paired_result is not None:
+            result["paired_unavailable"] = paired_result.get("reason")
+        result["noise"] = bool(result.get("below_detectable") or result.get("intervals_overlap"))
     return result
 
 
@@ -396,7 +417,16 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
         # without SAYING whether the gap between them was larger than the
         # measurement uncertainty. On a 51-sample gold set a 5% difference cannot be
         # told apart; the gate counted it as "better" and promoted.
-        "significance": _significance(candidate_metrics, incumbent_metrics, primary_key),
+        "significance": _significance(
+            candidate_metrics,
+            incumbent_metrics,
+            primary_key,
+            paired_result=paired.paired_difference(
+                await paired.load_indexed_rows(incumbent_run.id),
+                await paired.load_indexed_rows(candidate_run.id),
+                primary_key,
+            ),
+        ),
     }
 
     if candidate_value is None or incumbent_value is None:
@@ -416,9 +446,7 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
     # If the difference is smaller than the measurement uncertainty, this is SAID.
     # Promotion is still possible; what is blocked is silently calling it "better".
     significance = comparison["significance"]
-    noise = isinstance(significance, dict) and bool(
-        significance.get("below_detectable") or significance.get("intervals_overlap")
-    )
+    noise = isinstance(significance, dict) and bool(significance.get("noise"))
     caveat = (
         " However, the difference is smaller than the measurement uncertainty: on this "
         "gold set a difference this size cannot be told apart from noise."

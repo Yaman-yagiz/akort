@@ -19,6 +19,11 @@ function verdictKey(cell: Cell): string {
   return cell.verdict as CompareVerdict
 }
 
+function signed(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  return `${value > 0 ? '+' : ''}${formatDecimal(value, 3)}`
+}
+
 /**
  * Confidence intervals of all runs on the SAME scale: overlap is visible.
  *
@@ -82,8 +87,11 @@ function IntervalStrip({ cells, order }: { cells: Cell[]; order: string[] }) {
  *
  * For each metric, a verdict against the reference run: distinguishable
  * (better / worse), indistinguishable, not comparable, no interval.
- * A winner is named ONLY when the intervals do not overlap. "Indistinguishable"
- * does not mean "no difference"; it says this data cannot separate them.
+ * A winner is named ONLY when the interval of the paired (per-sample)
+ * difference excludes zero; that interval is shown under the verdict. A metric
+ * without per-sample scores keeps the older rule (intervals must not overlap)
+ * and the verdict's tooltip says why. "Indistinguishable" does not mean
+ * "no difference"; it says this data cannot separate them.
  */
 export function ComparisonVerdicts({
   data,
@@ -184,10 +192,28 @@ export function ComparisonVerdicts({
                         <Badge
                           tone={verdictTone(cell)}
                           className="mt-1"
-                          title={cell.reason ?? undefined}
+                          title={
+                            cell.reason ??
+                            (cell.paired_unavailable
+                              ? t(`compare.pairedUnavailable.${cell.paired_unavailable}`)
+                              : undefined)
+                          }
                         >
                           {t(`compare.verdict.${verdictKey(cell)}`)}
                         </Badge>
+                        {cell.method === 'paired_bootstrap' && cell.difference_ci && (
+                          <div
+                            className="mt-1 tabular-nums text-2xs text-ink-muted"
+                            title={t('compare.pairedHint', { count: cell.pairs ?? 0 })}
+                            data-testid={`paired-${metric.metric}-${cell.job_id}`}
+                          >
+                            {t('compare.pairedDifference', {
+                              difference: signed(cell.difference),
+                              low: signed(cell.difference_ci[0]),
+                              high: signed(cell.difference_ci[1]),
+                            })}
+                          </div>
+                        )}
                       </td>
                     ))}
                     <td className="px-2 py-2">

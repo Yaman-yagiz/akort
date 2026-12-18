@@ -110,6 +110,60 @@ describe('ComparisonVerdicts', () => {
     expect(badge.getAttribute('title')).toContain('Different suite version')
   })
 
+  it('a paired verdict shows the interval of the per-sample difference', () => {
+    // The two intervals overlap; the paired interval excludes zero and decides.
+    render(
+      <ComparisonVerdicts
+        data={comparison([
+          baselineCell,
+          {
+            job_id: 'b',
+            value: 0.89,
+            ci: [0.84, 0.93],
+            sample_count: 51,
+            verdict: 'distinguishable',
+            candidate_better: true,
+            difference: 0.05,
+            method: 'paired_bootstrap',
+            difference_ci: [0.02, 0.08],
+            pairs: 51,
+          },
+        ])}
+        names={{}}
+        onBaselineChange={() => {}}
+      />,
+    )
+    expect(screen.getByText(i18n.t('compare.verdict.better'))).toBeInTheDocument()
+    const line = screen.getByTestId('paired-f1_macro-b')
+    expect(line).toHaveTextContent('Δ +0.05')
+    expect(line).toHaveTextContent('[+0.02 – +0.08]')
+    expect(line.getAttribute('title')).toBe(i18n.t('compare.pairedHint', { count: 51 }))
+  })
+
+  it('an overlap verdict says why no paired test was possible', () => {
+    render(
+      <ComparisonVerdicts
+        data={comparison([
+          baselineCell,
+          {
+            job_id: 'b',
+            value: 0.86,
+            ci: [0.8, 0.91],
+            sample_count: 51,
+            verdict: 'indistinguishable',
+            method: 'interval_overlap',
+            paired_unavailable: 'no_sample_ids',
+          },
+        ])}
+        names={{}}
+        onBaselineChange={() => {}}
+      />,
+    )
+    const badge = screen.getByText(i18n.t('compare.verdict.indistinguishable'))
+    expect(badge.getAttribute('title')).toBe(i18n.t('compare.pairedUnavailable.no_sample_ids'))
+    expect(screen.queryByTestId('paired-f1_macro-b')).toBeNull()
+  })
+
   it('a run can be chosen to change the reference', async () => {
     const onBaselineChange = vi.fn()
     render(

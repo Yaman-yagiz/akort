@@ -131,9 +131,13 @@ accuracy, lower for loss or WER.
 
 The gate does not only compare two numbers; it also says whether the difference is real or noise:
 
-- If the confidence intervals overlap, the difference alone is not evidence.
-- If the gold set is too small to detect a difference of this size (the minimum detectable
-  difference), the difference counts as noise.
+- Both versions answered the same gold set examples, so the gate computes the 95% interval
+  of the per-example (paired) difference, candidate minus promoted. If the interval holds
+  zero, the difference counts as noise. The promote window shows it in the **Paired
+  difference (95%)** row.
+- Only when no paired result is possible (a metric without per-example scores, such as
+  ROUGE-L or WER, or prediction files that cannot be matched) do the older signals decide:
+  overlapping confidence intervals, or a difference below the minimum detectable difference.
 
 On a gold set of 51 examples, for example, a difference of 5 percentage points may not be
 distinguishable from noise. If the candidate is better, promotion is still allowed, but the gate

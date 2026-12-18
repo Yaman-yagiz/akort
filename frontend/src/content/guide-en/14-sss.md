@@ -293,8 +293,9 @@ See [Evaluation](/app/docs/degerlendirme).
 
 ### The comparison says the results are indistinguishable
 
-The 95% confidence intervals of the two results overlap: with this data, the difference cannot be
-shown to be real. That does not mean there is no difference. Your options: grow the gold set (see
+The 95% interval of the per-example difference between the two results holds zero (for a metric
+without per-example scores, such as ROUGE-L, the two 95% intervals overlap): with this data, the
+difference cannot be shown to be real. That does not mean there is no difference. Your options: grow the gold set (see
 the table in "How many examples do I need?" above), look at which examples changed on the
 **Example diff** tab, or decide on a second criterion such as latency. The promotion gate works the
 same way: if the candidate is better but the difference is at noise level, it allows the promotion

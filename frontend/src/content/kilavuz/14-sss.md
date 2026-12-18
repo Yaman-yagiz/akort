@@ -178,7 +178,7 @@ Bkz. [Değerlendirme](/app/docs/degerlendirme).
 
 ### Karşılaştırma "ayırt edilemiyor" diyor; ne yapmalıyım?
 
-İki sonucun %95 güven aralıkları örtüşüyor: bu veriyle farkın gerçek olduğu gösterilemiyor. Bu "fark yok" demek değildir. Seçenekler: gold seti büyütmek (yukarıdaki "Kaç örnek gerekir?" tablosu), **Örnek farkı** sekmesinde hangi örneklerin yer değiştirdiğine bakmak ya da karar için gecikme gibi ikinci bir ölçütü kullanmak. Terfi kapısı da aynı mantıkla çalışır: aday daha iyi ama fark gürültü düzeyindeyse terfiye izin verir ve bunu açıkça not düşer; aday daha kötü ya da eşitse fark ne kadar küçük olursa olsun gerekçe ister.
+İki sonuç arasındaki örnek bazındaki farkın %95 aralığı sıfırı içeriyor (ROUGE-L gibi örnek bazında puanı olmayan bir metrikte iki %95 aralık örtüşüyor): bu veriyle farkın gerçek olduğu gösterilemiyor. Bu "fark yok" demek değildir. Seçenekler: gold seti büyütmek (yukarıdaki "Kaç örnek gerekir?" tablosu), **Örnek farkı** sekmesinde hangi örneklerin yer değiştirdiğine bakmak ya da karar için gecikme gibi ikinci bir ölçütü kullanmak. Terfi kapısı da aynı mantıkla çalışır: aday daha iyi ama fark gürültü düzeyindeyse terfiye izin verir ve bunu açıkça not düşer; aday daha kötü ya da eşitse fark ne kadar küçük olursa olsun gerekçe ister.
 
 ### Yargıç "Güvenilir değil" diyor
 

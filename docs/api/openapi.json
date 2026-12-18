@@ -7580,7 +7580,7 @@
           "training"
         ],
         "summary": "Run comparison: is the difference real",
-        "description": "Compare two or more runs on the SAME measurement.\n\nFor every metric a verdict is given relative to the reference run:\ndistinguishable, indistinguishable, incomparable, no interval. A winner is\nnamed ONLY when the intervals do not overlap.\n\nThe screen used to put in-training metrics side by side; which one was higher\nwas visible, whether the difference was noise was not.",
+        "description": "Compare two or more runs on the SAME measurement.\n\nFor every metric a verdict is given relative to the reference run:\ndistinguishable, indistinguishable, incomparable, no interval. A winner is\nnamed ONLY when the 95% interval of the paired (per-sample) difference\nexcludes zero; for a metric without per-sample scores, only when the two\nintervals do not overlap (`method` says which rule decided).\n\nThe screen used to put in-training metrics side by side; which one was higher\nwas visible, whether the difference was noise was not.",
         "operationId": "compare_runs_api_v1_runs_compare_get",
         "parameters": [
           {

@@ -685,21 +685,39 @@ two models cannot be proven with this data.
 
 ### Deciding whether a difference is real
 
-When the platform compares two results, it asks three questions in order
-(`services/comparison.py`):
+When the platform compares two results, it asks these questions in order
+(`services/comparison.py`, `services/paired.py`):
 
 1. Are they comparable? If the two results were not measured with the same suite version
    and the same split hash, the verdict is _not comparable_ and no winner is named.
-2. Is there an interval? If not, the verdict is _no interval_.
-3. Do the intervals overlap? If they do not, the difference can be told apart with this
-   data, and only then is the verdict _better_ or _worse_. If they overlap, the verdict is
-   _indistinguishable_.
+2. Is the per-example difference told apart from zero? Both models answered the same
+   examples, so the platform matches the two prediction files by example id, resamples the
+   examples together (a paired bootstrap: 1000 draws, fixed seed) and computes the 95%
+   interval of the difference. If that interval excludes zero, the verdict is _better_ or
+   _worse_; otherwise it is _indistinguishable_. The comparison shows the interval under
+   the verdict, for example `Δ +0.05 [+0.02 – +0.08]`.
+3. Otherwise, do the intervals overlap? The paired test covers accuracy, F1 (macro, micro,
+   weighted), exact match (raw and normalized), the judge score, eval loss and perplexity.
+   For the other metrics (ROUGE-L, WER, ROC-AUC, nDCG and so on) and when the examples
+   cannot be matched, the older rule decides: the verdict is _better_ or _worse_ only when
+   the two intervals do not overlap, and _no interval_ when there are none. The verdict's
+   tooltip says why the paired test was not possible.
 
-Interval overlap is a conservative test: two 95% intervals that do not overlap correspond
-roughly to a difference significant at p < 0.006. Overlap, on the other hand, does not
-prove that there is no difference; it only says this data cannot tell them apart. The
-platform has no paired significance test (such as McNemar or a paired bootstrap); for
-per-example differences, use the [Example diff
+Why paired: an example that is hard for one model is usually hard for the other. Two
+separate intervals each carry that shared difficulty; the per-example difference cancels
+it. In a simulation with 500 shared examples, a true gap of about 4.5 points and the two
+models' correctness correlated at about 0.4, the overlap rule found the gap in 3.5% of 400
+trials and the paired interval in 56%. With no true gap, the paired interval named a winner
+in 3.3% of the trials, within the 5% its 95% level allows.
+
+The examples are matched only when both prediction files hold exactly the same example ids
+and the metric has a value for every example on both sides. A judge score with unreadable
+answers on one side, or a run evaluated on only part of the suite, falls back to the overlap
+rule. ROUGE-L also falls back: its per-example score is too slow to recompute while the page
+loads.
+
+Neither rule proves that there is no difference when it says _indistinguishable_; it only
+says this data cannot tell them apart. To see which examples changed, use the [Example diff
 tab](/app/docs/degerlendirme#the-example-diff-tab).
 
 > **Tip:** When "indistinguishable" comes up often, building a larger gold set is usually
@@ -1043,9 +1061,10 @@ on them.
 The promotion gate on the model version page compares the gold set results of the
 candidate and of the currently promoted version on the primary metric. If the candidate
 was never evaluated on the gold set, promotion is blocked. If the candidate is better,
-promotion is allowed; when the difference is below the smallest detectable difference or
-the confidence intervals overlap, a warning that "the difference is smaller than the
-measurement uncertainty" is added to the justification. If the candidate is not better
+promotion is allowed; when the 95% interval of the paired, per-example difference holds
+zero (or, without a paired result, when the difference is below the smallest detectable
+difference or the confidence intervals overlap), a warning that "the difference is smaller
+than the measurement uncertainty" is added to the justification. If the candidate is not better
 (worse, exactly equal, or different only at the noise level), promotion is blocked and can
 only go ahead with a written justification. Details are in [Models and
 publishing](/app/docs/modeller).

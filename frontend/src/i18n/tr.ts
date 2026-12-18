@@ -1055,6 +1055,9 @@ export const tr: TranslationSchema = {
       noDifference: 'Fark yok',
       overlap: 'aralıklar örtüşüyor',
       noOverlap: 'aralıklar örtüşmüyor',
+      pairedDifference: 'Eşleştirilmiş fark (%95)',
+      pairedExcludesZero: '{{count}} ortak örnekte sıfırı içermiyor',
+      pairedIncludesZero: '{{count}} ortak örnekte sıfırı içeriyor',
       latency: {
         title: 'Gecikme',
         p50_ms: 'Gecikme p50 (ms)',
@@ -2413,7 +2416,22 @@ export const tr: TranslationSchema = {
   },
   compare: {
     title: 'Fark gerçek mi?',
-    hint: 'Her metrik referans koşuya göre değerlendirilir. Kazanan yalnızca güven aralıkları örtüşmediğinde söylenir.',
+    hint: 'Her metrik aynı örnekler üzerinde referans koşuya göre değerlendirilir. Kazanan yalnızca örnek bazındaki (eşleştirilmiş) farkın %95 aralığı sıfırı içermediğinde söylenir; örnek bazında skoru olmayan metriklerde (ROUGE-L, WER, AUC…) güven aralıkları örtüşmediğinde.',
+    pairedDifference: 'Δ {{difference}} [{{low}} – {{high}}]',
+    pairedHint:
+      'Aynı {{count}} örnek üzerinde örnek bazındaki farkın aralığı (%95, eşleştirilmiş bootstrap).',
+    pairedUnavailable: {
+      unsupported_metric:
+        'Bu metriğin burada örnek bazında skoru yok; hüküm güven aralıklarının örtüşüp örtüşmediğine göre verildi.',
+      no_sample_ids:
+        'Tahmin satırlarında örnek kimliği yok, iki koşu eşleştirilemedi; hüküm aralıkların örtüşüp örtüşmediğine göre verildi.',
+      different_samples:
+        'İki koşu aynı örnekler üzerinde ölçülmemiş; hüküm aralıkların örtüşüp örtüşmediğine göre verildi.',
+      missing_values:
+        'Bazı örneklerde bu metriğin değeri yok (örneğin okunamayan bir judge cevabı); hüküm aralıkların örtüşüp örtüşmediğine göre verildi.',
+      predictions_unavailable:
+        'Bir tahmin dosyası okunamadı; hüküm aralıkların örtüşüp örtüşmediğine göre verildi.',
+    },
     sameSplit: 'aynı bölünme',
     differentSplit: 'farklı bölünme',
     noCommonSuite: 'ortak set sürümü yok',

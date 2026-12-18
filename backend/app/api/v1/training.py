@@ -1015,7 +1015,9 @@ async def compare_runs(
 
     For every metric a verdict is given relative to the reference run:
     distinguishable, indistinguishable, incomparable, no interval. A winner is
-    named ONLY when the intervals do not overlap.
+    named ONLY when the 95% interval of the paired (per-sample) difference
+    excludes zero; for a metric without per-sample scores, only when the two
+    intervals do not overlap (`method` says which rule decided).
 
     The screen used to put in-training metrics side by side; which one was higher
     was visible, whether the difference was noise was not.

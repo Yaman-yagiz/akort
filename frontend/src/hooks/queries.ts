@@ -1602,7 +1602,9 @@ export function useCompareRagEvaluations() {
 
 /**
  * Run comparison: a verdict for each metric against the reference. A winner
- * is named only when the confidence intervals do not overlap.
+ * is named only when the interval of the paired (per-sample) difference excludes
+ * zero, or, for a metric without per-sample scores, when the confidence
+ * intervals do not overlap.
  */
 export function useRunComparison(jobIds: Uuid[], baseline: Uuid | null) {
   return useQuery({

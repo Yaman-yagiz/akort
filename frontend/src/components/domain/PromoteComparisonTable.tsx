@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui'
 import { formatDecimal, formatPercent } from '@/lib/format'
 import { metricLabel } from '@/lib/metrics'
+import type { PairedUnavailableReason } from '@/lib/types'
 
 interface LatencyCell {
   candidate: number
@@ -27,6 +28,16 @@ export interface GateComparison {
     candidate_interval?: [number, number] | null
     incumbent_interval?: [number, number] | null
     intervals_overlap?: boolean
+    /** Interval of candidate − promoted over the same gold set samples (backend `paired.py`). */
+    paired?: {
+      difference: number
+      ci: [number, number]
+      pairs: number
+      distinguishable: boolean
+    }
+    paired_unavailable?: PairedUnavailableReason
+    /** The backend's one answer to "is the difference noise?"; older gate results lack it. */
+    noise?: boolean
   }
 }
 
@@ -45,15 +56,17 @@ function interval(value: [number, number] | null | undefined): string {
  * The comparison in the promote dialog, as a readable table (R12a).
  *
  * It used to print `JSON.stringify(gate.comparison)`. The verdict says
- * "better/worse" only if the confidence intervals DO NOT OVERLAP; if the
- * difference is below the measurement uncertainty it says so (product
- * principle: is the difference real).
+ * "better/worse" only if the difference is told apart from noise; otherwise it
+ * says so (product principle: is the difference real). The backend decides
+ * (`significance.noise`): by the interval of the paired, per-sample difference
+ * when there is one, else by the older overlap and detectable-difference signals.
  */
 export function PromoteComparisonTable({ comparison }: { comparison: GateComparison }) {
   const { t } = useTranslation()
   if (!comparison.primary_metric) return null
   const significance = comparison.significance ?? {}
-  const noise = Boolean(significance.below_detectable || significance.intervals_overlap)
+  const noise =
+    significance.noise ?? Boolean(significance.below_detectable || significance.intervals_overlap)
   const verdict =
     comparison.is_better === undefined
       ? null
@@ -129,6 +142,22 @@ export function PromoteComparisonTable({ comparison }: { comparison: GateCompari
                     : significance.intervals_overlap
                       ? t('flows.promote.overlap')
                       : t('flows.promote.noOverlap')}
+                </td>
+              </tr>
+            )}
+            {significance.paired && (
+              <tr data-testid="promote-paired">
+                <th scope="row" className="px-3 py-2 text-left font-normal text-ink-muted">
+                  {t('flows.promote.pairedDifference')}
+                </th>
+                <td colSpan={2} className="px-3 py-2 text-right">
+                  {interval(significance.paired.ci)}
+                </td>
+                <td className="px-3 py-2 text-right">{signed(significance.paired.difference)}</td>
+                <td className="px-3 py-2 font-sans text-ink-muted">
+                  {significance.paired.distinguishable
+                    ? t('flows.promote.pairedExcludesZero', { count: significance.paired.pairs })
+                    : t('flows.promote.pairedIncludesZero', { count: significance.paired.pairs })}
                 </td>
               </tr>
             )}

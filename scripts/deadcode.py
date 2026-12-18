@@ -66,6 +66,10 @@ TEST_ONLY_OK = {
         "MFA tests generate the RFC 6238 code; verification (`match`) uses the same `hotp`"
     ),
     "backend/app/services/host_metrics.py:reset_host_metrics_cache": "cache test hook",
+    "backend/app/services/paired.py:whole_file_value": (
+        "parity test that each paired statistic gives the scorer's number on the whole file; "
+        "the product path (`paired_difference`) runs the same statistic with weights"
+    ),
     "backend/app/services/nvml_telemetry.py:as_dict": (
         "parity test that the backend and the host agent give the same result on the same hardware"
     ),

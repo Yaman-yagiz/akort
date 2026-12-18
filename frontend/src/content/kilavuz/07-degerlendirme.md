@@ -416,13 +416,17 @@ Bu formülle `n = 51` için MDD ≈ 0,20; `n = 200` için ≈ 0,10; `n = 1000` i
 
 ### İki sonuç arasındaki fark gerçek mi?
 
-Platform iki sonucu karşılaştırırken üç soruyu sırayla sorar (`services/comparison.py`):
+Platform iki sonucu karşılaştırırken şu soruları sırayla sorar (`services/comparison.py`, `services/paired.py`):
 
 1. **Karşılaştırılabilir mi?** İki sonuç aynı set sürümünde ve aynı split hash'inde ölçülmediyse hüküm *karşılaştırılamaz*'dır ve kazanan söylenmez.
-2. **Aralık var mı?** Yoksa hüküm *aralık yok*'tur.
-3. **Aralıklar örtüşüyor mu?** Örtüşmüyorsa fark bu veriyle ayırt edilebilir ve yalnızca o zaman *daha iyi* ya da *daha kötü* denir. Örtüşüyorsa hüküm *ayırt edilemiyor*'dur.
+2. **Örnek bazındaki fark sıfırdan ayrılıyor mu?** İki model aynı örnekleri cevapladığı için platform iki tahmin dosyasını örnek kimliğine göre eşleştirir, örnekleri birlikte yeniden örnekler (eşleştirilmiş bootstrap: 1000 çekiliş, sabit tohum) ve farkın %95 aralığını hesaplar. Aralık sıfırı içermiyorsa hüküm *daha iyi* ya da *daha kötü*'dür; içeriyorsa *ayırt edilemiyor*. Karşılaştırma bu aralığı hükmün altında gösterir, örneğin `Δ +0,05 [+0,02 – +0,08]`.
+3. **Değilse, aralıklar örtüşüyor mu?** Eşleştirilmiş test accuracy, F1 (macro, micro, weighted), tam eşleşme (ham ve normalize), judge puanı, eval loss ve perplexity için yapılır. Diğer metriklerde (ROUGE-L, WER, ROC-AUC, nDCG vb.) ve örnekler eşleştirilemediğinde eski kural karar verir: iki aralık örtüşmüyorsa *daha iyi* ya da *daha kötü*, aralık yoksa *aralık yok*. Hükmün ipucu eşleştirilmiş testin neden yapılamadığını söyler.
 
-Aralık örtüşmesi muhafazakâr bir ölçüttür: iki %95 aralığın örtüşmemesi, farkın kabaca p < 0,006 düzeyinde anlamlı olmasına karşılık gelir. Örtüşmeleri ise farkın **olmadığını** kanıtlamaz; yalnızca bu veriyle ayırt edilemediğini söyler. Platformda eşleştirilmiş bir anlamlılık testi (ör. McNemar ya da eşleştirilmiş bootstrap) yoktur; örnek bazında farklar için [Örnek farkı sekmesi](/app/docs/degerlendirme#ornek-farki-sekmesi) kullanılır.
+Neden eşleştirilmiş: bir model için zor olan örnek genellikle öteki için de zordur. İki ayrı aralık bu ortak zorluğu ayrı ayrı taşır; örnek bazındaki fark onu götürür. 500 ortak örnek, yaklaşık 4,5 puanlık gerçek bir fark ve iki modelin doğruluğu arasında yaklaşık 0,4 korelasyon olan bir simülasyonda, 400 denemenin %3,5'inde aralık örtüşmesi kuralı farkı buldu, eşleştirilmiş aralık %56'sında. Gerçek fark yokken eşleştirilmiş aralık denemelerin %3,3'ünde kazanan söyledi; bu, %95 düzeyinin izin verdiği %5'in içindedir.
+
+Örnekler yalnızca iki tahmin dosyası tam olarak aynı örnek kimliklerini taşıyorsa ve metriğin iki tarafta da her örnekte değeri varsa eşleştirilir. Bir tarafta okunamayan cevapları olan judge puanı ya da setin yalnızca bir kısmında değerlendirilmiş bir koşu aralık örtüşmesi kuralına düşer. ROUGE-L de düşer: örnek bazındaki puanı sayfa yüklenirken yeniden hesaplanamayacak kadar yavaştır.
+
+İki kural da *ayırt edilemiyor* dediğinde farkın **olmadığını** kanıtlamaz; yalnızca bu veriyle ayırt edilemediğini söyler. Hangi örneklerin değiştiğini görmek için [Örnek farkı sekmesi](/app/docs/degerlendirme#ornek-farki-sekmesi) kullanılır.
 
 > **İpucu:** "Ayırt edilemiyor" sonucu sık çıkıyorsa daha büyük bir gold set kurmak, daha fazla model denemekten genellikle daha değerlidir.
 
@@ -630,7 +634,7 @@ Ekranda bu dört kart vardır. Değişmeyen örneklerin sayısı (sürekli metri
 
 ### Terfi kapısı
 
-Model versiyonu sayfasındaki terfi kapısı, adayın ve mevcut terfi etmiş versiyonun **gold set** sonuçlarını birincil metrikte karşılaştırır. Aday gold sette hiç değerlendirilmemişse terfi engellenir. Aday daha iyiyse terfiye izin verilir; fark ayırt edilebilir en küçük farkın altındaysa ya da güven aralıkları örtüşüyorsa bu, gerekçeye "fark ölçüm belirsizliğinden küçük" uyarısı olarak eklenir. Aday daha iyi değilse (daha kötü, birebir eşit ya da farkı gürültü düzeyinde) terfi engellenir ve ancak gerekçe yazılarak geçilebilir. Ayrıntılar [Modeller, registry, dışa aktarım ve yayın](/app/docs/modeller) bölümündedir.
+Model versiyonu sayfasındaki terfi kapısı, adayın ve mevcut terfi etmiş versiyonun **gold set** sonuçlarını birincil metrikte karşılaştırır. Aday gold sette hiç değerlendirilmemişse terfi engellenir. Aday daha iyiyse terfiye izin verilir; örnek bazındaki (eşleştirilmiş) farkın %95 aralığı sıfırı içeriyorsa (eşleştirilmiş sonuç yoksa: fark ayırt edilebilir en küçük farkın altındaysa ya da güven aralıkları örtüşüyorsa) bu, gerekçeye "fark ölçüm belirsizliğinden küçük" uyarısı olarak eklenir. Aday daha iyi değilse (daha kötü, birebir eşit ya da farkı gürültü düzeyinde) terfi engellenir ve ancak gerekçe yazılarak geçilebilir. Ayrıntılar [Modeller, registry, dışa aktarım ve yayın](/app/docs/modeller) bölümündedir.
 
 ## Sık tuzaklar
 

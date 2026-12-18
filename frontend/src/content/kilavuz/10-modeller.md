@@ -90,8 +90,8 @@ Kapı, adayın ve yayındaki versiyonun gold set üzerindeki en son tamamlanmı�
 
 Kapı yalnızca iki sayıyı karşılaştırmaz, farkın gerçek mi yoksa gürültü mü olduğunu da söyler:
 
-- Güven aralıkları örtüşüyorsa fark tek başına kanıt değildir.
-- Gold set, bu büyüklükte bir farkı ayırt edemeyecek kadar küçükse (en küçük saptanabilir fark, *minimum detectable difference*), fark gürültü sayılır.
+- İki versiyon aynı gold set örneklerini cevapladığı için kapı, örnek bazındaki (eşleştirilmiş) farkın, yani aday eksi yayındakinin, %95 aralığını hesaplar. Aralık sıfırı içeriyorsa fark gürültü sayılır. Terfi penceresi bu aralığı **Eşleştirilmiş fark (%95)** satırında gösterir.
+- Eşleştirilmiş sonuç yapılamıyorsa (ROUGE-L ya da WER gibi örnek bazında puanı olmayan bir metrik, ya da eşleştirilemeyen tahmin dosyaları) eski işaretler karar verir: güven aralıklarının örtüşmesi ya da farkın en küçük saptanabilir farkın (*minimum detectable difference*) altında kalması.
 
 Örneğin 51 örneklik bir gold sette yüzde 5'lik bir fark gürültüden ayrılamayabilir. Aday daha iyiyse terfi yine serbesttir ama kapı "fark ölçüm belirsizliğinden küçük" notunu ekler; aday daha kötü, eşit ya da farkı gürültü düzeyinde ve iyileşme gösterilemiyorsa terfi gerekçe ister. Pencere aday ile yayındaki versiyonu metrik metrik bir tabloda gösterir; ikisinde de ölçüldüyse **gecikme** farkı (p50, p95, ortalama) da tablodadır: kalite artarken gecikme de artmış olabilir.
 

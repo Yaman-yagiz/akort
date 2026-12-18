@@ -1063,6 +1063,9 @@ export const en = {
       noDifference: 'No difference',
       overlap: 'intervals overlap',
       noOverlap: 'intervals do not overlap',
+      pairedDifference: 'Paired difference (95%)',
+      pairedExcludesZero: 'excludes 0 over {{count}} shared samples',
+      pairedIncludesZero: 'includes 0 over {{count}} shared samples',
       latency: {
         title: 'Latency',
         p50_ms: 'Latency p50 (ms)',
@@ -2428,7 +2431,22 @@ export const en = {
   },
   compare: {
     title: 'Is the difference real?',
-    hint: 'Each metric is judged against the baseline run. A winner is named only when the confidence intervals do not overlap.',
+    hint: 'Each metric is judged against the baseline run on the same samples. A winner is named only when the 95% interval of the per-sample (paired) difference excludes zero; for metrics without per-sample scores (ROUGE-L, WER, AUC…), only when the confidence intervals do not overlap.',
+    pairedDifference: 'Δ {{difference}} [{{low}} – {{high}}]',
+    pairedHint:
+      'Interval of the per-sample difference over the same {{count}} samples (95%, paired bootstrap).',
+    pairedUnavailable: {
+      unsupported_metric:
+        'This metric has no per-sample score here; the verdict comes from whether the confidence intervals overlap.',
+      no_sample_ids:
+        'The prediction rows carry no sample id, so the two runs could not be matched; the verdict comes from whether the intervals overlap.',
+      different_samples:
+        'The two runs were not measured on the same samples; the verdict comes from whether the intervals overlap.',
+      missing_values:
+        'Some samples have no value for this metric (for example an unreadable judge answer); the verdict comes from whether the intervals overlap.',
+      predictions_unavailable:
+        'A prediction file could not be read; the verdict comes from whether the intervals overlap.',
+    },
     sameSplit: 'same split',
     differentSplit: 'different split',
     noCommonSuite: 'no common suite version',

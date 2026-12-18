@@ -160,8 +160,9 @@ default preset; the transformers engine handles requests one at a time anyway. S
 
 **Confidence interval**: the range a measured value would most likely fall in if the data were
 sampled again. Akort writes a 95% interval next to every metric, with the Wilson method for
-proportions and bootstrap for the rest. If the intervals of two results overlap, the difference
-alone is not evidence. See [Evaluation](/app/docs/degerlendirme).
+proportions and bootstrap for the rest. Two results measured on the same examples are compared
+by the interval of their **paired difference**, not by whether their two intervals overlap. See
+[Evaluation](/app/docs/degerlendirme).
 
 **Confusion matrix**: a table whose rows are the true classes and whose columns are the predicted
 classes; it shows which class is mistaken for which. On the **Results** tab of an evaluation report,
@@ -620,6 +621,12 @@ wastes less space on padding. In Akort, **Pack samples** (`packing`, off by defa
 cannot be on together with **Train on completions only**. In continued pretraining with packing on,
 the lengths in the preview are per document, not per block. See
 [Training parameters](/app/docs/egitim-parametreleri).
+
+**Paired difference**: the difference between two results computed example by example, when both
+were measured on the same examples. Akort resamples the examples together (paired bootstrap) and
+names a winner only when the 95% interval of the difference excludes zero. Because a hard example
+is hard for both models, this interval is narrower than two separate intervals suggest. See
+[Evaluation](/app/docs/degerlendirme).
 
 **Permission**: the right to one action, in the form `resource:action` (for example
 `training:run`, `dataset:delete`). Every API endpoint requires a permission; a request without it

@@ -2516,6 +2516,20 @@ export interface MakeOrBuyResult {
 export type CompareVerdict =
   'baseline' | 'distinguishable' | 'indistinguishable' | 'not_comparable' | 'no_interval'
 
+/**
+ * Which rule decided a comparison verdict (backend `paired.py`): the interval of
+ * the per-sample difference, or, without per-sample scores, interval overlap.
+ */
+export type CompareMethod = 'paired_bootstrap' | 'interval_overlap'
+
+/** Why no paired (per-sample) test was possible; the overlap rule decided instead. */
+export type PairedUnavailableReason =
+  | 'unsupported_metric'
+  | 'no_sample_ids'
+  | 'different_samples'
+  | 'missing_values'
+  | 'predictions_unavailable'
+
 export interface RunComparison {
   baseline_job_id: Uuid | null
   suite_version: string | null
@@ -2547,6 +2561,11 @@ export interface RunComparison {
       candidate_better?: boolean | null
       difference?: number | null
       reason?: string | null
+      method?: CompareMethod | null
+      /** 95% interval of candidate − baseline over the same samples (paired). */
+      difference_ci?: [number, number] | null
+      pairs?: number | null
+      paired_unavailable?: PairedUnavailableReason | null
     }>
   }>
   summary: Partial<Record<CompareVerdict, number>>

@@ -9,6 +9,20 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Changed
+
+- Run comparison and the promotion gate decide whether a difference is real with a paired
+  test. Both results were measured on the same examples, so the two prediction files are
+  matched by example id and the 95% interval of the per-example difference decides
+  (paired bootstrap, 1000 draws, fixed seed); a winner is named only when it excludes zero.
+  The comparison used to require two separate intervals not to overlap, which ignores that
+  a hard example is hard for both models: in a simulation with 500 shared examples and a
+  true gap of about 4.5 points it found the gap in 3.5% of the trials, the paired interval
+  in 56%. With no true gap the paired interval named a winner in 3.3% of the trials. The
+  paired test covers accuracy, F1, exact match, the judge score, eval loss and perplexity;
+  other metrics (ROUGE-L, WER, AUC, nDCG) and files that cannot be matched keep the overlap
+  rule, and the verdict says why. The promote window shows a "Paired difference (95%)" row.
+
 ### Fixed
 
 - The train/test leakage scan missed Turkish rows that differed from a training row only

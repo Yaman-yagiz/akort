@@ -122,6 +122,8 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Erken durdurma** (early stopping) — Doğrulama metriği belirli sayıda ölçüm boyunca iyileşmezse eğitimi durdurmak. Platformda **Erken durdurma sabrı** (`early_stopping_patience`, 0 = kapalı); periyodik değerlendirme ve dolu bir validation bölümü gerektirir, yoksa iş kuyruğa alınmaz. Bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri).
 
+**Eşleştirilmiş fark** (paired difference) — Aynı örneklerde ölçülmüş iki sonucun örnek örnek hesaplanan farkı. Platform örnekleri birlikte yeniden örnekler (eşleştirilmiş bootstrap) ve kazananı yalnızca farkın %95 aralığı sıfırı içermediğinde söyler. Zor bir örnek iki model için de zor olduğundan bu aralık, iki ayrı aralığın düşündürdüğünden daha dardır. Bkz. [Değerlendirme](/app/docs/degerlendirme).
+
 **Eşzamanlı dizi** (`max_num_seqs`) — vLLM motorunun aynı anda işlediği en fazla istek. Artırmak toplam verimi yükseltir ama her dizi KV cache'ten pay alır. Varsayılan hazır ayarda 8; transformers motorunda istekler zaten sırayla işlenir. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
 
 **Etiketleme** (labeling) — Ham veriden etiketli veri üretmek. [Etiketleme](/app/labeling) sayfasında metin sınıflandırma ve transcript düzeltme görevleri yapılır; çıktı yeni ve değiştirilemez bir veri seti versiyonudur. Bkz. [Veri setleri ve etiketleme](/app/docs/veri).
@@ -160,7 +162,7 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Greedy** (açgözlü çözümleme) — Her adımda en olası token'ı seçen üretim; aynı girdi her zaman aynı çıktıyı verir. Sohbette **Sıcaklık** 0 yapıldığında bu davranış elde edilir; LLM yargıcı puanlarını tekrarlanabilir olsun diye örneklemesiz üretir. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
 
-**Güven aralığı** (confidence interval) — Ölçülen bir değerin, veri yeniden örneklense büyük olasılıkla düşeceği aralık. Platform her metriğin yanına %95 aralığı yazar: oranlarda Wilson, diğerlerinde bootstrap yöntemiyle. İki sonucun aralıkları örtüşüyorsa fark tek başına kanıt değildir. Bkz. [Değerlendirme](/app/docs/degerlendirme).
+**Güven aralığı** (confidence interval) — Ölçülen bir değerin, veri yeniden örneklense büyük olasılıkla düşeceği aralık. Platform her metriğin yanına %95 aralığı yazar: oranlarda Wilson, diğerlerinde bootstrap yöntemiyle. Aynı örneklerde ölçülmüş iki sonuç, iki aralığın örtüşüp örtüşmediğine göre değil **eşleştirilmiş farkın** aralığına göre karşılaştırılır. Bkz. [Değerlendirme](/app/docs/degerlendirme).
 
 ## H
 

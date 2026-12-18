@@ -80,6 +80,49 @@ describe('Promotion comparison table', () => {
     expect(row).toHaveTextContent('+2.0')
   })
 
+  it('the paired difference decides even when the intervals overlap', () => {
+    // Overlapping intervals and below the (unpaired) detectable difference, yet the
+    // per-sample difference over the same gold set excludes zero.
+    render(
+      <PromoteComparisonTable
+        comparison={{
+          ...BASE,
+          significance: {
+            ...BASE.significance,
+            paired: { difference: 0.04, ci: [0.015, 0.065], pairs: 51, distinguishable: true },
+            noise: false,
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText(t('flows.promote.better'))).toBeInTheDocument()
+    expect(screen.queryByText(t('flows.promote.noise'))).toBeNull()
+    const row = screen.getByTestId('promote-paired')
+    expect(row).toHaveTextContent('0.015 – 0.065')
+    expect(row).toHaveTextContent(t('flows.promote.pairedExcludesZero', { count: 51 }))
+  })
+
+  it('a paired interval holding zero is noise', () => {
+    render(
+      <PromoteComparisonTable
+        comparison={{
+          ...BASE,
+          significance: {
+            ...BASE.significance,
+            below_detectable: false,
+            intervals_overlap: false,
+            paired: { difference: 0.04, ci: [-0.01, 0.09], pairs: 51, distinguishable: false },
+            noise: true,
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText(t('flows.promote.noise'))).toBeInTheDocument()
+    expect(screen.getByTestId('promote-paired')).toHaveTextContent(
+      t('flows.promote.pairedIncludesZero', { count: 51 }),
+    )
+  })
+
   it('draws nothing without a primary metric', () => {
     const { container } = render(<PromoteComparisonTable comparison={{}} />)
     expect(container).toBeEmptyDOMElement()
