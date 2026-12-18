@@ -318,7 +318,7 @@ async def test_a_missing_image_is_an_error_not_a_pull(
 ) -> None:
     spec = _spec(workspace_root / "run-4")
     provider = _provider(monkeypatch, FakeDocker(images=set()))
-    with pytest.raises(RuntimeError, match="built, not pulled"):
+    with pytest.raises(RuntimeError, match="worker never pulls images"):
         await provider.launch(spec)
 
 

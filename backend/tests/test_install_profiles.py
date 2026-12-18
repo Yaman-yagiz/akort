@@ -444,3 +444,239 @@ def test_run_sh_refuses_a_profile_this_machine_cannot_run_before_writing(tmp_pat
     assert "spark profile" in result.stdout + result.stderr
     after = env_file.read_text(encoding="utf-8") if env_file.exists() else None
     assert after == before, ".env must not change"
+
+
+# --- scripts/images.sh: prebuilt images, or a build here ----------------------------
+
+IMAGES_SH = REPO / "scripts" / "images.sh"
+REGISTRY = "ghcr.io/yaman-yagiz/akort"
+# Every Makefile target the job images come from (what a full local build runs).
+ALL_JOB_TARGETS = {
+    "build-training-base",
+    "build-training",
+    "build-training-audio",
+    "build-training-preference",
+    "build-training-encoder",
+    "build-training-vision",
+    "build-training-tabular",
+    "build-export",
+    "build-inference-llamacpp",
+}
+
+
+def _list(group: str) -> list[str]:
+    result = subprocess.run(
+        ["bash", str(IMAGES_SH), "--list", group],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return result.stdout.split()
+
+
+def _fake_tools(
+    tmp_path: Path, failing: str = "", machine: str = "", compute_cap: str = ""
+) -> tuple[Path, Path]:
+    """`docker` and `make` that only record their calls. `docker pull` fails for the
+    images named in `failing` (a glob: `*` fails every pull)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True)
+    log = tmp_path / "calls.log"
+    log.touch()
+    tools = {
+        "docker": (
+            f'set -f\necho "docker $*" >> "{log}"\n'
+            'if [ "$1" = pull ]; then\n'
+            "  for ref; do :; done\n"
+            f"  for bad in {failing or '__none__'}; do\n"
+            '    case "$ref" in *-$bad:*) echo "manifest unknown" >&2; exit 1 ;; esac\n'
+            "  done\n"
+            "fi\n"
+        ),
+        "make": f'echo "make $*" >> "{log}"\n',
+    }
+    if machine:
+        tools["uname"] = f'case "$1" in -m) echo {machine} ;; *) echo Linux ;; esac\n'
+    if compute_cap:
+        tools["nvidia-smi"] = f"printf '%s\\n' {compute_cap}\n"
+    for name, body in tools.items():
+        path = bin_dir / name
+        path.write_text("#!/bin/sh\n" + body + "exit 0\n", encoding="utf-8")
+        path.chmod(0o755)
+    return bin_dir, log
+
+
+def _images(
+    tmp_path: Path,
+    *args: str,
+    failing: str = "",
+    machine: str = "",
+    compute_cap: str = "",
+    **extra: str,
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    bin_dir, log = _fake_tools(tmp_path, failing, machine, compute_cap)
+    settings = {"AKORT_PROFILE": "nvidia", "AKORT_IMAGE_TAG": "sha-abc", "TRAINING_BASE": ""}
+    result = _run(
+        IMAGES_SH,
+        tmp_path / ".env",
+        *args,
+        **{**settings, **extra, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+    )
+    return result, log.read_text(encoding="utf-8").splitlines()
+
+
+def _pulls(calls: list[str]) -> list[str]:
+    return [call.split()[-1] for call in calls if call.startswith("docker pull ")]
+
+
+def _make_targets(calls: list[str]) -> list[str]:
+    runs = [call.split()[1:] for call in calls if call.startswith("make ")]
+    assert len(runs) <= 1, runs
+    return [arg for arg in runs[0] if not arg.startswith("-")] if runs else []
+
+
+def test_every_job_image_is_pulled_and_tagged_with_the_name_the_code_runs(
+    tmp_path: Path,
+) -> None:
+    result, calls = _images(tmp_path, "jobs")
+    assert result.returncode == 0, result.stdout + result.stderr
+    jobs = _list("jobs")
+    assert _pulls(calls) == [f"{REGISTRY}-{name}:sha-abc" for name in jobs]
+    for name in jobs:
+        assert f"docker tag {REGISTRY}-{name}:sha-abc akort/{name}:1" in calls, name
+    assert _make_targets(calls) == [], "nothing is built when every pull works"
+
+
+def test_the_services_are_pulled_and_built_only_when_the_pull_fails(tmp_path: Path) -> None:
+    result, calls = _images(tmp_path, "services")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _pulls(calls) == [f"{REGISTRY}-api:sha-abc", f"{REGISTRY}-web:sha-abc"]
+    assert f"docker tag {REGISTRY}-api:sha-abc akort/api:1" in calls
+    assert not any(call.startswith("docker compose") and call.endswith(" build") for call in calls)
+
+    result, calls = _images(tmp_path / "unpublished", "services", failing="api")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "manifest unknown" in result.stdout
+    # The previous behaviour: compose builds the API and web images from this checkout.
+    assert any(call.startswith("docker compose") and call.endswith(" build") for call in calls)
+
+
+@pytest.mark.parametrize("missing", _list("jobs")[1:])
+def test_an_image_missing_from_the_release_builds_only_its_family(
+    tmp_path: Path, missing: str
+) -> None:
+    result, calls = _images(tmp_path, "jobs", failing=missing)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(_pulls(calls)) == len(_list("jobs")), "the other images are still pulled"
+    targets = _make_targets(calls)
+    assert targets and set(targets) < ALL_JOB_TARGETS, targets
+    if shutil.which("make") is None:
+        return
+    dry_run = subprocess.run(
+        ["make", "-n", *targets, "CUDA_ARCHITECTURES=89"],  # noqa: S607
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert f"-t akort/{missing}:1 ." in dry_run.stdout.replace("\\\n", " "), targets
+
+
+def test_an_unreachable_registry_is_tried_once_then_everything_is_built(tmp_path: Path) -> None:
+    """Air-gapped without AKORT_BUILD_IMAGES, or a commit between releases: one failed pull
+    is enough, not twenty timeouts."""
+    result, calls = _images(tmp_path, "jobs", failing="*")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(_pulls(calls)) == 1
+    make = next(call for call in calls if call.startswith("make "))
+    assert " -k " in f" {make} ", "one image that fails to build must not stop the others"
+    assert set(_make_targets(calls)) == ALL_JOB_TARGETS
+
+
+def test_building_on_request_never_pulls(tmp_path: Path) -> None:
+    result, calls = _images(tmp_path, "services", "jobs", AKORT_BUILD_IMAGES="1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _pulls(calls) == []
+    assert any(call.startswith("docker compose") and call.endswith(" build") for call in calls)
+    assert set(_make_targets(calls)) == ALL_JOB_TARGETS
+    # The same from .env (an air-gapped install keeps it there).
+    env_file = tmp_path / "saved" / ".env"
+    env_file.parent.mkdir()
+    env_file.write_text("AKORT_BUILD_IMAGES=1\n", encoding="utf-8")
+    result = _run(IMAGES_SH, env_file, "--tag", AKORT_IMAGE_TAG="sha-abc")
+    assert result.stdout.strip() == ""
+
+
+@pytest.mark.parametrize("profile", ["mac", "demo"])
+def test_profiles_without_job_containers_get_no_job_images(tmp_path: Path, profile: str) -> None:
+    result, calls = _images(tmp_path, "jobs", AKORT_PROFILE=profile)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _pulls(calls) == [] and _make_targets(calls) == []
+
+
+@pytest.mark.parametrize(
+    ("training_base", "compute_cap"),
+    [("ngc", ""), ("", "12.0"), ("", "8.9 12.0")],
+)
+def test_rtx_50xx_on_x86_builds_the_ngc_images_here(
+    tmp_path: Path, training_base: str, compute_cap: str
+) -> None:
+    """The x86_64 release images are on the CUDA 12.4 base, which has no Blackwell kernels."""
+    result, calls = _images(
+        tmp_path, "jobs", machine="x86_64", compute_cap=compute_cap, TRAINING_BASE=training_base
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _pulls(calls) == []
+    make = next(call for call in calls if call.startswith("make "))
+    assert make.endswith("TRAINING_BASE=ngc")
+    # An Ada card alone keeps the prebuilt images.
+    _, calls = _images(tmp_path / "ada", "jobs", machine="x86_64", compute_cap="8.9")
+    assert len(_pulls(calls)) == len(_list("jobs"))
+
+
+def test_the_checkout_tag_is_its_commit_and_local_changes_are_built(tmp_path: Path) -> None:
+    root = tmp_path / "akort"
+    (root / "scripts").mkdir(parents=True)
+    for name in ("images.sh", "git_revision.sh"):
+        shutil.copy2(REPO / "scripts" / name, root / "scripts" / name)
+
+    def git(*args: str) -> str:
+        result = subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],  # noqa: S607
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        return result.stdout.strip()
+
+    def tag(**extra: str) -> str:
+        result = _run(root / "scripts" / "images.sh", root / ".env", "--tag", **extra)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
+
+    assert tag() == "", "no git history: the version is unknown"
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "release")
+    assert tag() == f"sha-{git('rev-parse', 'HEAD')}"
+    assert tag(AKORT_IMAGE_TAG="1.0.1") == "1.0.1"
+    (root / "notes.txt").write_text("not committed\n", encoding="utf-8")
+    assert tag() == "", "local changes are not in the prebuilt images"
+
+
+def test_run_sh_pulls_before_it_starts_and_builds_on_request() -> None:
+    text = (REPO / "run.sh").read_text(encoding="utf-8")
+    assert re.search(r"--build\)\s+export AKORT_BUILD_IMAGES=1", text)
+    assert "./run.sh --build" in text, "the flag is in the help text"
+    services = text.index("./scripts/images.sh services")
+    assert services < text.index("dc up -d\n"), "the images are there before compose starts"
+    # Only development mode builds through compose; everything else goes through images.sh.
+    assert "up -d --build" not in text
+    assert "./scripts/images.sh jobs" in text
+    makefile = (REPO / "Makefile").read_text(encoding="utf-8")
+    up = makefile.split("\nup: ", 1)[1].split("\n\n", 1)[0]
+    assert "./scripts/images.sh services" in up and "up -d --build" not in up

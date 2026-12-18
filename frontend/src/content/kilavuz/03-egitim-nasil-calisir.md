@@ -220,7 +220,7 @@ Bu bölüm `local-docker` içindir; `local-process` farkları ayrıca belirtilir
 
 ### İmaj
 
-Her şablonun sabit bir imajı vardır (örneğin `akort/training-llm-sft-lora:1`; Unsloth arka ucu seçildiyse aynı adın `-unsloth` eki almış hali). Worker yalnızca allowlist'teki imajları başlatır ve imajı **asla çekmez (pull)**: imaj makinede derlenmiş olmalıdır. Yoksa iş `infrastructure` hatasıyla düşer ve mesaj derleme komutunu söyler (`make build-training-all build-export`, DGX Spark'ta `make build-training-spark`).
+Her şablonun sabit bir imajı vardır (örneğin `akort/training-llm-sft-lora:1`; Unsloth arka ucu seçildiyse aynı adın `-unsloth` eki almış hali). Worker yalnızca allowlist'teki imajları başlatır ve imajı **asla çekmez (pull)**: imaj makinede hazır olmalıdır. NVIDIA ve DGX Spark'ta `./run.sh` çalışılan sürümün hazır imajlarını çekip bu adlarla etiketler, çekemediğini makinede derler. İmaj yoksa iş `infrastructure` hatasıyla düşer ve mesaj ne yapılacağını söyler (`./run.sh`; elle derlemek için `make build-training-all build-export`, DGX Spark'ta `make build-training-spark`).
 
 ### İş dizini ve config.json
 

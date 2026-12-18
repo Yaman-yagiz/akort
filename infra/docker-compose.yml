@@ -8,7 +8,8 @@
 #   Monitoring: --profile monitoring
 #
 # Every pulled image is published for linux/amd64 and linux/arm64 (checked with
-# docker manifest inspect); training images are built locally (Makefile).
+# docker manifest inspect). The akort/* images come from a release (scripts/images.sh
+# pulls them and tags these names) or are built locally (Makefile).
 
 # The project name matches the product: containers akort-<service>-N, network
 # akort_internal, volumes akort_<name>. For the data of an old `mtp` install:

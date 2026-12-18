@@ -1,0 +1,301 @@
+name: Release images
+
+# Builds every image an install needs and publishes it to the GitHub Container Registry,
+# so `./run.sh` pulls instead of building ~20 images (scripts/images.sh):
+#
+#   ghcr.io/<owner>/akort-<name>:sha-<commit>   what ./run.sh pulls for a checkout
+#   ghcr.io/<owner>/akort-<name>:<version>      from the tag: v1.0.1 -> 1.0.1
+#   ghcr.io/<owner>/akort-<name>:<channel>      the tag the code runs (akort/<name>:1);
+#                                               not moved by pre-releases (1.1.0-rc.1)
+#
+# Each image is built natively per architecture (no emulation) and pushed under a staging
+# tag (sha-<commit>-amd64 / -arm64); `publish` joins the architectures into one multi-arch
+# tag set and signs it with cosign (keyless). The CUDA images are PyTorch-based on amd64
+# and NGC-based on arm64 (DGX Spark), as `make build-training-all build-export` builds
+# them on each machine. One failed image does not stop the others: an install builds
+# what it cannot pull. Not published (built on request only): the Unsloth images
+# (AGPL-3.0 files) and TensorRT-LLM (25-60 GB, more than a runner's disk).
+#
+# A manual run (workflow_dispatch) on a branch publishes only the sha-<commit> tags; on a
+# release tag it publishes that release again.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Read-only by default; only the jobs that push get `packages: write`.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Tags
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      prefix: ${{ steps.tags.outputs.prefix }}
+      stage: ${{ steps.tags.outputs.stage }}
+      version: ${{ steps.tags.outputs.version }}
+      tags: ${{ steps.tags.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Tags
+        id: tags
+        run: |
+          # GHCR names are lower case.
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/akort"
+          stage="sha-$GITHUB_SHA"
+          version=""
+          tags="$stage"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+              echo "::error::$GITHUB_REF_NAME is not a release tag (vMAJOR.MINOR.PATCH)"
+              exit 1
+            fi
+            tags="$version $tags"
+            [[ "$version" == *-* ]] || tags="$tags $(./scripts/images.sh --channel)"
+          fi
+          {
+            echo "prefix=$prefix"
+            echo "stage=$stage"
+            echo "version=$version"
+            echo "tags=$tags"
+          } >> "$GITHUB_OUTPUT"
+          echo "Tags: $tags" >> "$GITHUB_STEP_SUMMARY"
+
+  # Images that start from a public base and run as they are.
+  build:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    needs: plan
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ matrix.timeout || 90 }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, web, export-vllm-check, inference-llamacpp]
+        arch: [amd64, arm64]
+        include:
+          - image: api
+            dockerfile: backend/Dockerfile
+          - image: web
+            dockerfile: frontend/Dockerfile
+          # vLLM check and inference session: one build, two names (Makefile build-export).
+          - image: export-vllm-check
+            also: inference-vllm
+            dockerfile: training/export/Dockerfile.vllm
+            free-disk: true
+            args: VLLM_BASE_IMAGE=vllm/vllm-openai:v0.28.0
+          # llama.cpp for a fixed list instead of the build machine's card: Ampere (80, 86),
+          # Ada (89), Hopper (90), Blackwell (100, 120) and DGX Spark GB10 (121).
+          - image: inference-llamacpp
+            dockerfile: training/inference/Dockerfile.llamacpp
+            free-disk: true
+            timeout: 240
+            args: |
+              LLAMACPP_BASE_IMAGE=nvcr.io/nvidia/cuda:13.0.1-devel-ubuntu24.04
+              CUDA_ARCHITECTURES=80;86;89;90;100;120;121
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-image
+        with:
+          image: ${{ matrix.image }}
+          also: ${{ matrix.also }}
+          dockerfile: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.args }}
+          arch: ${{ matrix.arch }}
+          prefix: ${{ needs.plan.outputs.prefix }}
+          stage: ${{ needs.plan.outputs.stage }}
+          version: ${{ needs.plan.outputs.version }}
+          free-disk: ${{ matrix.free-disk || false }}
+
+  # Bases of the job images (never run themselves). A job of its own so the derived
+  # images do not wait for the llama.cpp compile above.
+  bases:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    needs: plan
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [training-base, training-base-cpu]
+        arch: [amd64, arm64]
+        include:
+          # The PyTorch base has no arm64 build; on arm64 (DGX Spark) it is NVIDIA's NGC
+          # base (Makefile TRAINING_BASE). Same values as the Makefile.
+          - image: training-base
+            dockerfile: training/Dockerfile.base
+            free-disk: true
+            args: |
+              TORCH_BASE_IMAGE=pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+              TRAIN_REQUIREMENTS=requirements-train.txt
+            args-arm64: |
+              TORCH_BASE_IMAGE=nvcr.io/nvidia/pytorch:25.11-py3
+              TRAIN_REQUIREMENTS=requirements-train-ngc.txt
+          - image: training-base-cpu
+            dockerfile: training/Dockerfile.base-cpu
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-image
+        with:
+          image: ${{ matrix.image }}
+          dockerfile: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.arch == 'arm64' && matrix.args-arm64 || matrix.args }}
+          arch: ${{ matrix.arch }}
+          prefix: ${{ needs.plan.outputs.prefix }}
+          stage: ${{ needs.plan.outputs.stage }}
+          version: ${{ needs.plan.outputs.version }}
+          free-disk: ${{ matrix.free-disk || false }}
+
+  # Images built on one of the bases, pulled back from the registry by its staging tag.
+  # Runs even if a base failed: only the images of that base fail then.
+  derived:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    needs: [plan, bases]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - training-llm-sft-lora
+          - training-text-classification
+          - training-embedding
+          - training-evaluation
+          - training-asr
+          - training-audio-classification
+          - training-llm-orpo-lora
+          - training-llm-continued-pretrain
+          - training-token-classification
+          - training-cross-encoder-rerank
+          - training-vision-classification
+          - training-tabular-classification
+          - export-merge
+          - export-gguf
+          - export-hf-hub
+          - rag-index
+        arch: [amd64, arm64]
+        include:
+          - {image: training-llm-sft-lora, base: training-base, dockerfile: training/llm_sft_lora/Dockerfile}
+          - {image: training-text-classification, base: training-base, dockerfile: training/text_classification/Dockerfile}
+          - {image: training-embedding, base: training-base, dockerfile: training/embedding/Dockerfile}
+          - {image: training-evaluation, base: training-base, dockerfile: training/evaluation/Dockerfile}
+          - {image: training-asr, base: training-base, dockerfile: training/asr/Dockerfile}
+          - {image: training-audio-classification, base: training-base, dockerfile: training/audio_classification/Dockerfile}
+          - {image: training-llm-orpo-lora, base: training-base, dockerfile: training/llm_orpo_lora/Dockerfile}
+          - {image: training-llm-continued-pretrain, base: training-base, dockerfile: training/llm_continued_pretrain/Dockerfile}
+          - {image: training-token-classification, base: training-base, dockerfile: training/token_classification/Dockerfile}
+          - {image: training-cross-encoder-rerank, base: training-base, dockerfile: training/cross_encoder_rerank/Dockerfile}
+          - {image: training-vision-classification, base: training-base, dockerfile: training/vision_classification/Dockerfile}
+          - {image: training-tabular-classification, base: training-base-cpu, dockerfile: training/tabular_classification/Dockerfile}
+          - {image: export-merge, base: training-base, dockerfile: training/export/Dockerfile.merge}
+          - {image: export-gguf, base: training-base, dockerfile: training/export/Dockerfile.gguf}
+          - {image: export-hf-hub, base: training-base-cpu, dockerfile: training/export/Dockerfile.hfhub}
+          - {image: rag-index, base: training-base, dockerfile: training/rag_index/Dockerfile}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-image
+        with:
+          image: ${{ matrix.image }}
+          dockerfile: ${{ matrix.dockerfile }}
+          build-args: >-
+            BASE_IMAGE=${{ needs.plan.outputs.prefix }}-${{ matrix.base }}:${{ needs.plan.outputs.stage }}-${{ matrix.arch }}
+          arch: ${{ matrix.arch }}
+          prefix: ${{ needs.plan.outputs.prefix }}
+          stage: ${{ needs.plan.outputs.stage }}
+          version: ${{ needs.plan.outputs.version }}
+          free-disk: ${{ matrix.base == 'training-base' }}
+
+  # One multi-arch tag set per image from the staging tags that exist, then a keyless
+  # signature on it. An image missing an architecture is still published for the other
+  # one (that architecture builds it locally) and fails this job, so it is seen.
+  publish:
+    name: Tags and signatures
+    needs: [plan, build, bases, derived]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # cosign keyless signing (Sigstore, GitHub OIDC)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: sigstore/cosign-installer@v4
+
+      - name: Join the architectures, tag and sign
+        env:
+          PREFIX: ${{ needs.plan.outputs.prefix }}
+          STAGE: ${{ needs.plan.outputs.stage }}
+          TAGS: ${{ needs.plan.outputs.tags }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          incomplete=""
+          {
+            echo "| Image | Architectures | Tags |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The bases are published too, for derived images of your own.
+          for name in $(./scripts/images.sh --list all) training-base training-base-cpu; do
+            sources=() archs=()
+            for arch in amd64 arm64; do
+              if docker buildx imagetools inspect "$PREFIX-$name:$STAGE-$arch" >/dev/null 2>&1; then
+                sources+=("$PREFIX-$name:$STAGE-$arch")
+                archs+=("$arch")
+              fi
+            done
+            if [ "${#archs[@]}" -lt 2 ]; then
+              incomplete="$incomplete $name(${archs[*]:-none})"
+            fi
+            if [ "${#sources[@]}" -eq 0 ]; then
+              echo "| $name | none | not published |" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            args=()
+            for tag in $TAGS; do args+=(--tag "$PREFIX-$name:$tag"); done
+            docker buildx imagetools create "${args[@]}" \
+              --annotation "index:org.opencontainers.image.source=$SOURCE" \
+              --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
+              --annotation "index:org.opencontainers.image.description=Akort $name image ($SOURCE)" \
+              "${sources[@]}"
+            digest="$(docker buildx imagetools inspect "$PREFIX-$name:$STAGE" --format '{{json .Manifest}}' | jq -r .digest)"
+            cosign sign --yes "$PREFIX-$name@$digest" || incomplete="$incomplete $name(unsigned)"
+            echo "| $name | ${archs[*]} | $TAGS |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          if [ -n "$incomplete" ]; then
+            echo "::error::Incomplete images:$incomplete. Installs on the missing architecture build them locally."
+            exit 1
+          fi

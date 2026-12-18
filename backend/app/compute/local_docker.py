@@ -6,8 +6,9 @@ mounted ONLY into the worker container; the API container has no Docker access.
 Security: the container command does not come from the user. `image_ref` and
 `entrypoint` are read from the template registry versioned in the repo and validated
 here against an allowlist. The image is NEVER pulled: the names on the allowlist
-are local build tags, and an image with the same name in a registry may belong
-to someone else.
+are local tags (built here, or pulled by the install from the project's release
+registry and retagged: scripts/images.sh), and an image with the same name in a
+registry may belong to someone else.
 
 Docker-out-of-Docker: the worker is itself a container and writes the job directory
 to its own file system; the daemon that starts the training container, however, sees
@@ -903,8 +904,9 @@ class LocalDockerProvider(ComputeProvider):
             image = await self._run_sync(client.images.get, image_ref)
         except docker.errors.ImageNotFound as exc:
             raise RuntimeError(
-                f"Image not found on this machine: {image_ref}. Training images are built, "
-                "not pulled: make build-training-all build-export (DGX Spark: "
+                f"Image not found on this machine: {image_ref}. The worker never pulls "
+                "images: on the host, ./run.sh pulls this version's prebuilt images or "
+                "builds them (by hand: make build-training-all build-export; DGX Spark: "
                 "make build-training-spark)."
             ) from exc
         attrs = getattr(image, "attrs", None) or {}
@@ -928,11 +930,9 @@ class LocalDockerProvider(ComputeProvider):
         There are two separate identities, and both are recorded:
 
         - `image_id`: sha256 of the image configuration. It also exists for
-          locally built images; since the template images in this repo are not
-          pushed to a registry, this is usually the only immutable identity AT
-          HAND.
+          locally built images, where it is the only immutable identity at hand.
         - `repo_digest`: the digest in the registry. Present only if the image
-          was pushed/pulled.
+          was pushed/pulled (the prebuilt release images: scripts/images.sh).
         """
         try:
             client = self._docker()

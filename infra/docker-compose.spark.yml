@@ -5,9 +5,9 @@
 #     -f infra/docker-compose.gpu.yml -f infra/docker-compose.spark.yml up -d
 #   (make up-spark; data in host directories: make up-spark DATADIR=1)
 #
-# Prerequisite: the training/export images must be built on the NGC arm64 base
-# (make build-training-spark). Details and the verification checklist:
-# docs/hardware/dgx-spark.tr.md.
+# Prerequisite: the training/export images on the NGC arm64 base. ./run.sh pulls the
+# prebuilt ones (scripts/images.sh); make build-training-spark builds them here.
+# Details and the verification checklist: docs/hardware/dgx-spark.tr.md.
 #
 # This file is the "pilot: everything on one Spark" layout. For enterprise use the
 # control plane (Postgres/Redis/S3/MLflow/API/Web) is recommended on a separate x86

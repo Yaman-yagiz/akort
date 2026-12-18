@@ -20,7 +20,8 @@ the NVIDIA container runtime → `spark` on aarch64, `nvidia` on x86_64; anythin
 ## Requirements
 
 - Docker Engine 26+ (Docker Desktop on macOS) with Compose v2.
-- About 20 GB of free disk for the services, plus about 40 GB for the CUDA training images.
+- About 20 GB of free disk for the services, plus about 45 GB (x86_64) or 55 GB (DGX Spark)
+  for the CUDA job images ([Prebuilt images](#prebuilt-images)).
 - For `nvidia` and `spark`: an NVIDIA driver (580 or newer for RTX 50xx and DGX Spark)
   and the NVIDIA Container Toolkit.
 - For `mac` and for development: Python 3.11 or 3.12, Node.js 22+ and `make`.
@@ -40,11 +41,21 @@ The first run:
   and Grafana passwords) and the first admin password at random. The password is
   printed once and kept in `.env` as `SEED_ADMIN_PASSWORD`. The admin account is
   `admin@example.com`; change the password after the first login (Settings → Password);
+- pulls the prebuilt images of the checked-out release, or builds them
+  ([Prebuilt images](#prebuilt-images));
 - applies the database migrations and creates the template catalog, a demo project and
   a recorded demo run;
 - waits until every service is healthy and prints the addresses.
 
 Running `./run.sh` again updates an install; it never overwrites secrets.
+
+Prebuilt images exist for releases. A clone of the default branch is usually a few commits
+past the last release; `./run.sh` then builds the images instead. To use the prebuilt ones,
+check out the latest release first:
+
+```bash
+git checkout "$(git describe --tags --abbrev=0)"
+```
 
 The `mac` and `demo` profiles also create two demo accounts with known passwords for
 local development: `researcher@example.com` / `researcher12345` and
@@ -64,23 +75,19 @@ local development: `researcher@example.com` / `researcher12345` and
    Reboot after a driver update; until then containers fail with
    `Driver/library version mismatch`.
 
-2. Build the training and export images (large; run once, and again after updates that
-   touch `training/`):
-
-   ```bash
-   make build-training-all build-export
-   ```
-
-   The default base is PyTorch 2.6 with CUDA 12.4 for Ampere and Ada cards (RTX 30xx,
-   40xx). For RTX 50xx (Blackwell) use the NGC base:
-   `make build-training-all build-export TRAINING_BASE=ngc`.
-
-3. Start:
+2. Start:
 
    ```bash
    ./run.sh --nvidia            # only this machine can reach it (default)
    ./run.sh --nvidia --lan      # or serve the office network, like a server
    ```
+
+   Once the services are up, `./run.sh` gets the training, export and inference images
+   (about 20 GB to download the first time). Their base is PyTorch 2.6 with CUDA 12.4,
+   for Ampere and Ada cards (RTX 30xx, 40xx). RTX 50xx and other Blackwell cards need the
+   NGC base, which has no prebuilt x86_64 variant: `./run.sh` sees the card and builds
+   the job images here with `TRAINING_BASE=ngc` (an hour or more). By hand:
+   `make build-training-all build-export TRAINING_BASE=ngc`.
 
 Detailed notes for Arch Linux, written on an RTX 4060:
 [hardware/nvidia-linux.md](hardware/nvidia-linux.md).
@@ -88,9 +95,12 @@ Detailed notes for Arch Linux, written on an RTX 4060:
 ## NVIDIA DGX Spark (`spark`)
 
 ```bash
-make build-training-spark        # training and export images on the NGC arm64 base
-./run.sh --spark                 # generates .env, starts, waits until healthy
+./run.sh --spark                 # generates .env, starts, waits until healthy, gets the images
 ```
+
+The arm64 job images are built on NVIDIA's NGC PyTorch base, like
+`make build-training-spark` builds them on the machine (`./run.sh --spark --build` does
+that instead of pulling).
 
 The `spark` profile treats the machine as a team server:
 
@@ -165,6 +175,7 @@ real run, and every demo item is labelled as such
 | Task | Command |
 |---|---|
 | Start or update | `./run.sh` (profile from `.env`) |
+| Get the images without starting | `make images` (`make images BUILD=1` builds them) |
 | Stop (data is kept) | `./run.sh --stop` |
 | Status | `./run.sh --status` |
 | Logs | `make logs` |
@@ -183,16 +194,23 @@ service follow.
 
 ## Upgrading
 
+To the next release, with prebuilt images:
+
 ```bash
-git pull
+git fetch --tags
+git checkout v1.0.1          # the new release
 ./run.sh
 ```
 
-`./run.sh` rebuilds the API and web images and applies new migrations on start. If jobs
+Following the default branch instead (`git pull`, then `./run.sh`) builds the images on
+the machine.
+
+`./run.sh` pulls (or builds) the API and web images, applies new migrations on start,
+then gets the job images of the new version; an upgrade downloads only the layers that
+changed. `docker image prune` afterwards frees the previous version's images. If jobs
 are running, it asks first: stopping a worker stops its job container (training writes a
 cancel checkpoint) and marks the job `orphaned`; the run page then offers to resume from
-the last checkpoint. Rebuild the training images too when `training/` changed
-(`make build-training-all build-export`, or `build-training-spark`).
+the last checkpoint.
 
 ### Upgrading from DaVinci
 
@@ -234,6 +252,65 @@ Three names that other systems see also changed:
   dashboards and alerts use the new names; update your own queries.
 - The web UI keeps its session and settings under new browser keys, so everyone signs in
   once more and chooses the language again.
+
+## Prebuilt images
+
+Each release publishes every image an install needs to the GitHub Container Registry,
+for linux/amd64 and linux/arm64, with an SBOM, a provenance attestation and a keyless
+cosign signature. Approximate sizes (download / on disk):
+
+| Images | x86_64 | arm64 (DGX Spark; Mac: API and web only) |
+|---|---|---|
+| API (also the workers) and web | 0.5 / 1.7 GB | 0.5 / 1.7 GB |
+| Training, evaluation, export and RAG: 16 images on one shared CUDA base | 6 / 13 GB, PyTorch 2.6 + CUDA 12.4 | 12 / 25 GB, NGC PyTorch 25.11 |
+| vLLM (export check and inference sessions) | 9 / 20 GB | 10 / 20 GB |
+| llama.cpp (GGUF sessions; Ampere and newer) | 4 / 9 GB | 4 / 9 GB |
+
+`./run.sh` pulls the images of the checked-out commit
+(`ghcr.io/yaman-yagiz/akort-<name>:sha-<commit>`) and tags them with the names the
+platform runs (`akort/<name>:1`), so the allowlist, the image labels and the
+reproducibility records work as for a local build. Workers still never pull: they start
+only allowlisted images that are already on the machine. The `mac` and `demo` profiles
+need only the API and web images.
+
+`./run.sh` builds the images on the machine instead, as it always did, when:
+
+- you ask for it: `./run.sh --build`, or `AKORT_BUILD_IMAGES=1` in `.env`. Air-gapped
+  installs use this; the build still needs the public base images (Python, Node.js,
+  nginx, PyTorch or NGC, vLLM, CUDA), from a mirror;
+- the checkout has local changes, or is a commit between releases;
+- the registry cannot be reached, or an image is missing for this architecture. One
+  missing image builds only its own family of images.
+
+Building takes from a few minutes (API and web) to over an hour for the job images
+(llama.cpp compiles its CUDA kernels). Two images are never prebuilt: the Unsloth images
+(AGPL-3.0 files, see [hardware/nvidia-linux.md](hardware/nvidia-linux.md);
+`make build-training-unsloth`) and TensorRT-LLM (25–60 GB; `make build-inference-trtllm`).
+
+Other settings: `AKORT_IMAGE_REGISTRY` points to an organisation mirror (images are
+named `<prefix>-<name>`, default prefix `ghcr.io/yaman-yagiz/akort`), and
+`AKORT_IMAGE_TAG=1.0.1 ./run.sh` pulls a given tag once. To check a signature:
+
+```bash
+cosign verify ghcr.io/yaman-yagiz/akort-api:1.0.1 \
+  --certificate-identity-regexp '^https://github.com/Yaman-yagiz/akort/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+### Publishing the images (maintainers and forks)
+
+Pushing a `v*` tag runs [the release workflow](../.github/workflows/release.yml). It builds
+each image natively on GitHub's x86_64 and arm64 runners (about 45 jobs, 2–3 hours, mostly
+llama.cpp and the NGC base) and publishes `<version>`, the channel tag `1` (not for
+pre-releases) and `sha-<commit>`. A manual run (Actions → Release images → Run workflow)
+publishes `sha-<commit>` for a branch. A failed image does not stop the others; the last
+job lists what is incomplete, and installs build what they cannot pull.
+
+Packages pushed from a personal account start private. After the first run, open each
+package once (your profile → Packages → `akort-<name>` → Package settings → Change
+visibility → Public): `akort-api`, `akort-web`, the 19 job images that
+`scripts/images.sh --list jobs` prints, `akort-training-base` and `akort-training-base-cpu`.
+Until then pulls fail and installs build the images themselves.
 
 ## Data on another disk
 

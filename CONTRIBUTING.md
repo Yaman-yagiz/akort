@@ -126,7 +126,9 @@ existing template.
    success, `1` error, `2` out of memory, `3` cancelled.
 4. **Dockerfile:** `training/<key>/Dockerfile`, based on `akort/training-base:1`
    (or `akort/training-base-cpu:1` when the template does not need a GPU), and add it to
-   the matching `build-training-*` target in the `Makefile`.
+   the matching `build-training-*` target in the `Makefile`. So that releases publish
+   it, add it to the `derived` matrix in `.github/workflows/release.yml` and to `JOBS`
+   (and its build target) in `scripts/images.sh`; the tests say what is missing.
 5. **macOS:** to run it on Apple Silicon, add the template key to
    `_TEMPLATE_DIRECTORIES` in `backend/app/compute/local_process.py`.
 6. **Verify:** `make ci`, then `./scripts/compose.sh exec api python -m app.cli sync-templates`

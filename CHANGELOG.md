@@ -11,6 +11,14 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ### Added
 
+- Prebuilt images. Each release publishes every image an install needs, the API, web and
+  worker images and the training, export and inference images, to the GitHub Container
+  Registry for x86_64 and arm64 (the arm64 CUDA images on NVIDIA's NGC base, as on a DGX
+  Spark), with an SBOM, provenance and a cosign signature. `./run.sh` pulls the images of
+  the checked-out release instead of building about 20 images, and builds them as before
+  with `--build` (air-gapped installs), on a commit between releases or when a pull fails.
+  The Unsloth and TensorRT-LLM images stay build-on-request. See the install guide,
+  "Prebuilt images".
 - A documentation website, <https://yaman-yagiz.github.io/akort/>, in English and Turkish
   with full-text search: the in-app guide, the install and hardware guides, operations,
   architecture, contracts, decision records and every HTTP API endpoint. It is built from
@@ -31,6 +39,13 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ### Changed
 
+- `./run.sh` on NVIDIA and DGX Spark now also gets the training, export and inference images
+  (pulled, or built with `make`) after the services are up; `make build-training-all
+  build-export` is no longer a separate install step. `make up` pulls the API and web
+  images too. The prebuilt llama.cpp engine covers Ampere and newer cards; a local build
+  still targets the machine's own card.
+- The llama.cpp engine image no longer recompiles on every commit: the commit label is set
+  after the compile step.
 - Backend dependencies: Starlette 1.10, Uvicorn 0.56, Pydantic 2.14, SQLAlchemy 2.0.59,
   Alembic 1.20, asyncpg 0.32, arq 0.28, pgvector 0.5, MLflow client 2.22 and other minor
   and patch updates. Tooling: ruff 0.17 (the code is reformatted and checked with its newer

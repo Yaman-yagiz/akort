@@ -20,7 +20,8 @@ Profil verilmezse Akort makineye bakarak seçer: arm64 macOS → `mac`; NVIDIA k
 ## Gereksinimler
 
 - Compose v2 ile Docker Engine 26+ (macOS'ta Docker Desktop).
-- Servisler için yaklaşık 20 GB, CUDA eğitim imajları için ayrıca yaklaşık 40 GB boş disk.
+- Servisler için yaklaşık 20 GB, CUDA iş imajları için ayrıca yaklaşık 45 GB (x86_64) ya
+  da 55 GB (DGX Spark) boş disk ([Hazır imajlar](#hazır-imajlar)).
 - `nvidia` ve `spark` için: NVIDIA sürücüsü (RTX 50xx ve DGX Spark için 580 ya da üstü)
   ve NVIDIA Container Toolkit.
 - `mac` ve geliştirme için: Python 3.11 ya da 3.12, Node.js 22+ ve `make`.
@@ -40,11 +41,21 @@ cd akort
   Grafana parolaları) ve ilk yönetici parolasını rastgele üretir. Parola bir kez ekrana
   yazılır ve `.env`'de `SEED_ADMIN_PASSWORD` olarak saklanır. Yönetici hesabı
   `admin@example.com`'dur; ilk girişten sonra parolayı değiştirin (Ayarlar → Parola);
+- çalışılan sürümün hazır imajlarını çeker ya da imajları derler
+  ([Hazır imajlar](#hazır-imajlar));
 - veritabanı migration'larını uygular; şablon kataloğunu, bir demo projesini ve kayıtlı
   bir demo koşusunu oluşturur;
 - bütün servisler sağlıklı olana kadar bekler ve adresleri yazar.
 
 `./run.sh`'i yeniden çalıştırmak kurulumu günceller; sırların üzerine hiçbir zaman yazmaz.
+
+Hazır imajlar sürümler (release) için yayımlanır. Varsayılan dalın klonu genellikle son
+sürümün birkaç commit ilerisindedir; `./run.sh` o zaman imajları derler. Hazır imajları
+kullanmak için önce son sürüme geçin:
+
+```bash
+git checkout "$(git describe --tags --abbrev=0)"
+```
 
 `mac` ve `demo` profilleri yerel geliştirme için bilinen parolalı iki demo hesap da açar:
 `researcher@example.com` / `researcher12345` ve `viewer@example.com` / `viewer12345`.
@@ -64,23 +75,19 @@ Sunucu profilleri açmaz.
    Sürücü güncellemesinden sonra makineyi yeniden başlatın; aksi halde konteynerler
    `Driver/library version mismatch` ile düşer.
 
-2. Eğitim ve dışa aktarım imajlarını derleyin (büyüktür; bir kez, `training/` değişen
-   güncellemelerden sonra da yeniden):
-
-   ```bash
-   make build-training-all build-export
-   ```
-
-   Varsayılan taban, Ampere ve Ada kartlar (RTX 30xx, 40xx) için PyTorch 2.6 + CUDA
-   12.4'tür. RTX 50xx (Blackwell) için NGC tabanını kullanın:
-   `make build-training-all build-export TRAINING_BASE=ngc`.
-
-3. Başlatın:
+2. Başlatın:
 
    ```bash
    ./run.sh --nvidia            # yalnızca bu makine erişir (varsayılan)
    ./run.sh --nvidia --lan      # ya da sunucu gibi ofis ağına açın
    ```
+
+   Servisler açıldıktan sonra `./run.sh` eğitim, dışa aktarım ve çıkarım imajlarını
+   getirir (ilk seferde yaklaşık 20 GB indirme). Tabanları, Ampere ve Ada kartlar
+   (RTX 30xx, 40xx) için PyTorch 2.6 + CUDA 12.4'tür. RTX 50xx ve diğer Blackwell kartlar
+   NGC tabanını ister; onun hazır x86_64 sürümü yoktur: `./run.sh` kartı görür ve iş
+   imajlarını burada `TRAINING_BASE=ngc` ile derler (bir saat ya da daha uzun). Elle:
+   `make build-training-all build-export TRAINING_BASE=ngc`.
 
 RTX 4060 üzerinde yazılmış ayrıntılı Arch Linux notları:
 [hardware/nvidia-linux.tr.md](hardware/nvidia-linux.tr.md).
@@ -88,9 +95,12 @@ RTX 4060 üzerinde yazılmış ayrıntılı Arch Linux notları:
 ## NVIDIA DGX Spark (`spark`)
 
 ```bash
-make build-training-spark        # NGC arm64 tabanlı eğitim ve dışa aktarım imajları
-./run.sh --spark                 # .env'i üretir, başlatır, sağlıklı olana kadar bekler
+./run.sh --spark                 # .env'i üretir, başlatır, sağlıklı olana kadar bekler, imajları getirir
 ```
+
+arm64 iş imajları NVIDIA'nın NGC PyTorch tabanı üzerine kuruludur; `make
+build-training-spark`'ın makinede derlediğiyle aynıdır (`./run.sh --spark --build`
+çekmek yerine böyle derler).
 
 `spark` profili makineyi ekip sunucusu olarak kurar:
 
@@ -163,6 +173,7 @@ Gerçek eğitim yapılmaz. Bütün arayüz, gerçek bir koşudan kaydedilmiş ol
 | İş | Komut |
 |---|---|
 | Başlat ya da güncelle | `./run.sh` (profil `.env`'den okunur) |
+| İmajları başlatmadan getir | `make images` (`make images BUILD=1` derler) |
 | Durdur (veri korunur) | `./run.sh --stop` |
 | Durum | `./run.sh --status` |
 | Loglar | `make logs` |
@@ -181,16 +192,23 @@ gelir.
 
 ## Güncelleme
 
+Hazır imajlarıyla bir sonraki sürüme:
+
 ```bash
-git pull
+git fetch --tags
+git checkout v1.0.1          # yeni sürüm
 ./run.sh
 ```
 
-`./run.sh` API ve web imajlarını yeniden derler ve açılışta yeni migration'ları uygular.
-Koşan iş varsa önce sorar: worker'ı durdurmak iş konteynerini de durdurur (eğitim iptal
+Bunun yerine varsayılan dalı izlemek (`git pull`, ardından `./run.sh`) imajları makinede
+derler.
+
+`./run.sh` API ve web imajlarını çeker (ya da derler), açılışta yeni migration'ları
+uygular, ardından yeni sürümün iş imajlarını getirir; güncelleme yalnızca değişen
+katmanları indirir. Sonrasında `docker image prune` önceki sürümün imajlarını siler. Koşan
+iş varsa önce sorar: worker'ı durdurmak iş konteynerini de durdurur (eğitim iptal
 checkpoint'ini yazar) ve işi `orphaned` yapar; koşu sayfası son checkpoint'ten devam
-etmeyi önerir. `training/` değiştiyse eğitim imajlarını da yeniden derleyin
-(`make build-training-all build-export` ya da `build-training-spark`).
+etmeyi önerir.
 
 ### DaVinci'den yükseltme
 
@@ -232,6 +250,65 @@ Başka sistemlerin gördüğü üç ad da değişti:
   panoları ve uyarılar yeni adları kullanır; kendi sorgularınızı güncelleyin.
 - Web arayüzü oturumu ve ayarları yeni tarayıcı anahtarlarında tutar; herkes bir kez
   daha giriş yapar ve dili yeniden seçer.
+
+## Hazır imajlar
+
+Her sürüm, bir kurulumun ihtiyaç duyduğu bütün imajları linux/amd64 ve linux/arm64 için
+GitHub Container Registry'de yayımlar; her imajın SBOM'u, provenance kaydı ve anahtarsız
+cosign imzası vardır. Yaklaşık boyutlar (indirme / diskte):
+
+| İmajlar | x86_64 | arm64 (DGX Spark; Mac'te yalnızca API ve web) |
+|---|---|---|
+| API (worker'lar da) ve web | 0,5 / 1,7 GB | 0,5 / 1,7 GB |
+| Eğitim, değerlendirme, dışa aktarım ve RAG: ortak CUDA tabanlı 16 imaj | 6 / 13 GB, PyTorch 2.6 + CUDA 12.4 | 12 / 25 GB, NGC PyTorch 25.11 |
+| vLLM (dışa aktarım kontrolü ve çıkarım oturumları) | 9 / 20 GB | 10 / 20 GB |
+| llama.cpp (GGUF oturumları; Ampere ve sonrası) | 4 / 9 GB | 4 / 9 GB |
+
+`./run.sh` çalışılan commit'in imajlarını çeker
+(`ghcr.io/yaman-yagiz/akort-<ad>:sha-<commit>`) ve platformun çalıştırdığı adlarla
+etiketler (`akort/<ad>:1`); allowlist, imaj etiketleri ve tekrarlanabilirlik kayıtları
+yerel derlemedeki gibi çalışır. Worker'lar yine hiçbir imajı çekmez: yalnızca makinede
+hazır olan, allowlist'teki imajları başlatır. `mac` ve `demo` profilleri yalnızca API ve
+web imajlarını kullanır.
+
+`./run.sh` imajları şu durumlarda, eskiden olduğu gibi makinede derler:
+
+- siz isterseniz: `./run.sh --build` ya da `.env`'de `AKORT_BUILD_IMAGES=1`. İnternetsiz
+  (air-gapped) kurulumlar bunu kullanır; derleme yine açık taban imajlarını (Python,
+  Node.js, nginx, PyTorch ya da NGC, vLLM, CUDA) bir aynadan ister;
+- çalışma ağacında yerel değişiklik varsa ya da commit iki sürüm arasındaysa;
+- registry'ye ulaşılamazsa ya da bu mimari için bir imaj eksikse. Eksik tek bir imaj
+  yalnızca kendi imaj ailesinin derlenmesine yol açar.
+
+Derleme, birkaç dakikadan (API ve web) iş imajları için bir saatin üzerine kadar sürer
+(llama.cpp CUDA çekirdeklerini derler). İki imaj hiçbir zaman hazır yayımlanmaz: Unsloth
+imajları (AGPL-3.0 dosyalar, bkz. [hardware/nvidia-linux.tr.md](hardware/nvidia-linux.tr.md);
+`make build-training-unsloth`) ve TensorRT-LLM (25–60 GB; `make build-inference-trtllm`).
+
+Diğer ayarlar: `AKORT_IMAGE_REGISTRY` bir kurum aynasını gösterir (imaj adları
+`<önek>-<ad>`, varsayılan önek `ghcr.io/yaman-yagiz/akort`); `AKORT_IMAGE_TAG=1.0.1
+./run.sh` belirli bir etiketi bir kez çeker. İmzayı doğrulamak için:
+
+```bash
+cosign verify ghcr.io/yaman-yagiz/akort-api:1.0.1 \
+  --certificate-identity-regexp '^https://github.com/Yaman-yagiz/akort/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+### İmajları yayımlamak (bakımcılar ve fork'lar)
+
+Bir `v*` etiketi göndermek [sürüm iş akışını](../.github/workflows/release.yml) çalıştırır.
+Her imajı GitHub'ın x86_64 ve arm64 runner'larında yerel mimaride derler (yaklaşık 45 iş,
+2–3 saat; çoğu llama.cpp ve NGC tabanı) ve `<sürüm>`, kanal etiketi `1` (ön sürümlerde
+değil) ile `sha-<commit>` etiketlerini yayımlar. Elle çalıştırma (Actions → Release images
+→ Run workflow) bir dal için `sha-<commit>` yayımlar. Başarısız bir imaj diğerlerini
+durdurmaz; son iş eksik olanları listeler, kurulumlar çekemediklerini derler.
+
+Kişisel hesaptan gönderilen paketler özel (private) başlar. İlk çalıştırmadan sonra her
+paketi bir kez açın (profiliniz → Packages → `akort-<ad>` → Package settings → Change
+visibility → Public): `akort-api`, `akort-web`, `scripts/images.sh --list jobs`'un yazdığı
+19 iş imajı, `akort-training-base` ve `akort-training-base-cpu`. O zamana kadar çekme
+başarısız olur ve kurulumlar imajları kendileri derler.
 
 ## Kalıcı veri başka bir diskte
 

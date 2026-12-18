@@ -53,7 +53,8 @@ active sessions to end one by one.
 
 - The API never runs training and never executes a command it receives. Jobs start only
   from templates versioned in this repository; the image list is an allowlist and images
-  are never pulled on demand.
+  are never pulled on demand. Only the install (`./run.sh`) pulls, from the project's
+  release registry by commit, and retags the images to the allowlisted local names.
 - Workers reach Docker only through a socket proxy that exposes containers, images,
   networks, volumes and info; exec, build, swarm and system calls are closed. The API
   container has no Docker access at all.
@@ -93,8 +94,12 @@ flow, and no scan of weights for personal data before publishing.
 - CI scans the API and web images with Trivy (fails on fixable critical issues) and keeps
   CycloneDX SBOMs. A weekly workflow runs `pip-audit` and `npm audit` and checks
   end-of-life dates.
-- Images are built from source on the install machine and not signed.
-- Optional Unsloth images contain AGPL-3.0 files and are not built by default.
+- Release images are built by a workflow on GitHub-hosted runners and published to the
+  GitHub Container Registry with an SBOM, a provenance attestation (`mode=max`) and a
+  keyless cosign signature ([install.md](install.md#prebuilt-images)). An install pulls
+  them by commit; `./run.sh --build` builds everything from source on the machine instead.
+- Optional Unsloth images contain AGPL-3.0 files and are neither published nor built by
+  default.
 
 ## Monitoring and audit
 

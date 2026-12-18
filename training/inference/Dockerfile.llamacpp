@@ -24,7 +24,6 @@ ARG CUDA_ARCHITECTURES=89
 # Number of build jobs; empty = number of cores. nvcc needs 1-2 GB RAM per job: keep
 # it low on a machine with little memory (8-16 GB desktop) (Makefile LLAMACPP_BUILD_JOBS).
 ARG BUILD_JOBS=
-ARG GIT_REVISION=unknown
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -63,6 +62,10 @@ COPY training/common /app/common
 COPY training/inference /app/inference
 RUN sh /usr/local/bin/ensure_trainer_user.sh
 
+# Source commit (scripts/git_revision.sh). Declared this late on purpose: a build arg
+# that changes reruns every RUN after it, and the commit changes with every build; the
+# llama.cpp compile above (up to an hour) stays cached.
+ARG GIT_REVISION=unknown
 LABEL org.opencontainers.image.revision="${GIT_REVISION}" \
       org.akort.base-image="${LLAMACPP_BASE_IMAGE}" \
       org.akort.llama-cpp="${LLAMA_CPP_REF}" \

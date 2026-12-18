@@ -440,7 +440,7 @@ Mac'te eğitim `local-process` sağlayıcısıyla host üzerinde ayrı bir süre
 DGX Spark (GB10 Grace Blackwell) iki bakımdan ayrık GPU'dan farklıdır:
 
 1. **Bellek paylaşılır.** Ürün 128 GB'tır, işletim sisteminin gördüğü toplam DGX OS 7.6'da ~121,6 GiB'tir (124.542 MiB; eski çekirdekte ~119,7 GiB). Tek iş için kullanılabilir pay %75'tir (~93.406 MiB; süreç başına CUDA tavanıyla aynı).
-2. **CPU aarch64'tür.** Varsayılan eğitim imajları `linux/amd64`'tür; Spark'ta NGC tabanlı arm64 imajları derlenmelidir: `make build-training-spark`.
+2. **CPU aarch64'tür.** Spark'a NGC tabanlı arm64 imajlar gerekir: `./run.sh --spark` hazır imajların arm64 sürümünü çeker; makinede derlemek için `make build-training-spark`.
 
 En önemli risk şudur: birleşik bellekte CUDA tahsisleri Docker'ın bellek sınırına (cgroup) sayılmaz. Belleği taşıran bir eğitim Python'da düzgün bir `OutOfMemoryError` üretmek yerine **makineyi kilitleyebilir** (SSH dahil her şey donar). Platform bunu süreç başına CUDA tavanıyla önler: eğitim betiği model yüklenmeden önce `torch.cuda.set_per_process_memory_fraction(TRAINING_CUDA_MEMORY_FRACTION)` uygular; aşım normal bir OOM'a (çıkış kodu 2) dönüşür ve otomatik düşürme devreye girer. Tavan yalnızca torch'un ayırıcısını kapsar; cuBLAS/cuDNN çalışma alanları gibi tahsisler dışarıda kalır, bu yüzden oran %100'e yakın seçilmez.
 

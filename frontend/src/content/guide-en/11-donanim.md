@@ -88,8 +88,9 @@ inference uses transformers instead of vLLM. Start with models of 0.5–1.5B par
 The GB10 shares about 121 GiB between CPU and GPU. On unified memory, CUDA allocations do not
 count against Docker's memory limit, so a job that overflows could freeze the whole machine.
 Akort caps each training process's CUDA memory, turning an overflow into a normal OOM that the
-automatic retry can handle. Training images for Spark are built from NVIDIA's arm64 images
-(`make build-training-spark`).
+automatic retry can handle. Training images for Spark are built on NVIDIA's arm64 images:
+`./run.sh --spark` pulls the prebuilt ones, `make build-training-spark` builds them on the
+machine.
 
 ## The model catalog
 

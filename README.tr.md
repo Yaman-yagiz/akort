@@ -74,11 +74,12 @@ anda tarayıcıdan kullanır.
 ## Hızlı başlangıç
 
 Docker Engine 26+ (macOS'ta Docker Desktop), Compose v2 ve yaklaşık 20 GB boş disk gerekir;
-NVIDIA'da gerçek eğitim için CUDA eğitim imajlarına yaklaşık 40 GB daha ayırın.
+NVIDIA'da gerçek eğitim için CUDA iş imajlarına yaklaşık 45 GB daha ayırın.
 
 ```bash
 git clone https://github.com/Yaman-yagiz/akort.git
 cd akort
+git checkout "$(git describe --tags --abbrev=0)"   # son sürüm: hazır imajlar
 ./run.sh --demo      # GPU'suz her makinede: arayüzü kayıtlı bir eğitimle deneyin
 ```
 
@@ -89,15 +90,22 @@ saklar. Yönetici hesabı `admin@example.com`'dur.
 Gerçek eğitim için makinenizin profilini başlatın:
 
 ```bash
-./run.sh --nvidia    # Linux + NVIDIA GPU; önce eğitim imajlarını derleyin (kurulum rehberine bakın)
+./run.sh --nvidia    # Linux + NVIDIA GPU
 ./run.sh --spark     # NVIDIA DGX Spark; ofis ağına HTTPS ile açılır
 ./run.sh --mac       # Apple Silicon: servisler Docker'da, eğitim host'ta (MPS)
 ```
 
-`./run.sh`'i yeniden çalıştırmak kurulumu yerinde günceller: değişeni yeniden derler,
+Her sürüm imajlarını x86_64 ve arm64 için GitHub Container Registry'de yayımlar.
+`./run.sh` çalışılan sürümün imajlarını derlemek yerine çeker (NVIDIA ve DGX Spark'ta
+eğitim, dışa aktarım ve çıkarım imajlarını da: ilk seferde yaklaşık 20–26 GB). İsterseniz
+(`./run.sh --build`, internetsiz kurulumlar için), iki sürüm arasındaki bir commit'te ya da
+çekme başarısız olursa imajları makinede derler.
+
+`./run.sh`'i yeniden çalıştırmak kurulumu yerinde günceller: yeni imajları getirir,
 veritabanı migration'larını uygular ve her servis sağlıklı olana kadar bekler.
-[Kurulum rehberi](docs/install.tr.md) her profil için sürücüleri, eğitim imajlarını, TLS'i,
-yedekleri ve güncellemeyi anlatır.
+[Kurulum rehberi](docs/install.tr.md) her profil için sürücüleri,
+[hazır imajları](docs/install.tr.md#hazır-imajlar), TLS'i, yedekleri ve güncellemeyi
+anlatır.
 
 ## Özellikler
 

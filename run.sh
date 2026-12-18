@@ -9,6 +9,7 @@
 #   ./run.sh --demo       no GPU; mock provider (no real training)
 #   ./run.sh --lan [--host name]  open to the LAN (web + S3 API); --local: this machine only
 #   ./run.sh --tls | --no-tls     turn HTTPS on / off (on by default for a LAN install)
+#   ./run.sh --build      build the images here instead of pulling the prebuilt ones
 #   ./run.sh --dev        hot-reload development mode (runs in the foreground)
 #   ./run.sh --fresh      delete the volumes and install from scratch (DATA LOSS)
 #   ./run.sh --no-seed    do not create demo data
@@ -19,6 +20,10 @@
 # `make` targets and backup/restore use the same profile (scripts/compose.sh).
 # Without a profile flag it is detected from the machine. Details:
 # docs/install.md.
+#
+# Images: a release publishes every image; this script pulls the ones of the
+# checked-out commit and builds what it cannot pull (scripts/images.sh). Air-gapped
+# installs: --build, or AKORT_BUILD_IMAGES=1 in .env.
 #
 # The script is idempotent: running it again upgrades the install without
 # breaking it. No step is skipped silently; every step is printed.
@@ -59,6 +64,7 @@ while [[ $# -gt 0 ]]; do
     --host)           EXPOSURE_ARGS=(--host "${2:-}"); shift ;;
     --tls)            TLS_ARGS=(--tls) ;;
     --no-tls)         TLS_ARGS=(--no-tls) ;;
+    --build)          export AKORT_BUILD_IMAGES=1 ;;
     --dev)            DEV=1 ;;
     --fresh)          FRESH=1 ;;
     --no-seed)        SEED=0 ;;
@@ -226,10 +232,26 @@ start_services() {
     fi
   fi
 
-  step "Building images and starting services"
-  info "On the first run this step can take a few minutes."
-  dc up -d --build
+  step "Getting the API and web images"
+  ./scripts/images.sh services || fail "Could not get the API and web images (see above)."
+
+  step "Starting services"
+  dc up -d
   ok "Containers are up"
+}
+
+# Training, export and inference images (nvidia and spark). After the services: the web
+# interface is already usable while they download or build.
+get_job_images() {
+  [[ "$PROFILE" == nvidia || "$PROFILE" == spark ]] || return 0
+  step "Getting the job images (training, export, inference)"
+  info "The web interface is already up: $(web_url)"
+  if ./scripts/images.sh jobs; then
+    ok "Job images ready"
+  else
+    warn "Some job images are missing; jobs that need them fail until they exist."
+    warn "Try again with ./run.sh, or build by hand: make build-training-all build-export"
+  fi
 }
 
 wait_for_health() {
@@ -393,7 +415,8 @@ print_summary() {
     printf '  %sFor real training use --nvidia / --spark on a GPU machine, or --mac on a Mac.%s\n' "$DIM" "$RESET"
   fi
   if [[ "$PROFILE" == "nvidia" || "$PROFILE" == "spark" ]]; then
-    printf '  %sTraining images: make build-training-all build-export%s\n' "$DIM" "$RESET"
+    printf '  %sOptional images: make build-training-unsloth (Unsloth), make build-inference-trtllm (TensorRT-LLM)%s\n' \
+      "$DIM" "$RESET"
   fi
 
   printf '\n  %sEnter Hugging Face tokens in the web UI: Settings -> Credentials.%s\n' \
@@ -433,4 +456,5 @@ wait_for_web
 run_migrations
 run_seed
 sync_templates
+get_job_images
 print_summary

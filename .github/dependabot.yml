@@ -6,7 +6,8 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    # The workflows and the release workflow's composite action.
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: monthly
     groups:

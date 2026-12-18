@@ -72,11 +72,12 @@ several people use it at once from their browsers.
 ## Quick start
 
 You need Docker Engine 26+ (Docker Desktop on macOS) with Compose v2 and about 20 GB of
-free disk; real training on NVIDIA needs about 40 GB more for the CUDA training images.
+free disk; real training on NVIDIA needs about 45 GB more for the CUDA job images.
 
 ```bash
 git clone https://github.com/Yaman-yagiz/akort.git
 cd akort
+git checkout "$(git describe --tags --abbrev=0)"   # the latest release: prebuilt images
 ./run.sh --demo      # any machine, no GPU: try the interface with a recorded run
 ```
 
@@ -87,15 +88,22 @@ administrator password, prints the password once and keeps it in `.env` as
 For real training, start the profile of your machine:
 
 ```bash
-./run.sh --nvidia    # Linux + NVIDIA GPU(s); build the training images first (see the install guide)
+./run.sh --nvidia    # Linux + NVIDIA GPU(s)
 ./run.sh --spark     # NVIDIA DGX Spark, serving the office network over HTTPS
 ./run.sh --mac       # Apple Silicon: services in Docker, training on the host (MPS)
 ```
 
-Running `./run.sh` again upgrades an install in place: it rebuilds what changed, applies
+Each release publishes its images for x86_64 and arm64 to the GitHub Container Registry.
+`./run.sh` pulls the ones of the checked-out release (on NVIDIA and DGX Spark also the
+training, export and inference images: about 20–26 GB the first time) instead of building
+them. It builds them on the machine when you ask (`./run.sh --build`, for air-gapped
+installs), on a commit between releases, or when a pull fails.
+
+Running `./run.sh` again upgrades an install in place: it gets the new images, applies
 database migrations and waits until every service is healthy. The
-[install guide](docs/install.md) covers drivers, the training images, TLS, backups and
-upgrades for each profile.
+[install guide](docs/install.md) covers drivers, the
+[prebuilt images](docs/install.md#prebuilt-images), TLS, backups and upgrades for each
+profile.
 
 ## Features
 

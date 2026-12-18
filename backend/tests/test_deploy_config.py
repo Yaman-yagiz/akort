@@ -552,3 +552,269 @@ def test_prometheus_mounts_every_rule_file_it_loads() -> None:
     for path in config.get("rule_files") or []:
         local = INFRA / "prometheus" / Path(path).name
         assert local.exists(), local
+
+
+# --- Release images (.github/workflows/release.yml) --------------------------------
+
+RELEASE = REPO / ".github" / "workflows" / "release.yml"
+BUILD_ACTION = REPO / ".github" / "actions" / "build-image" / "action.yml"
+IMAGES_SH = REPO / "scripts" / "images.sh"
+BASES = {"training-base", "training-base-cpu"}
+# Images the code can launch that a release does not publish: an install builds them
+# only when asked. A new image must be published or listed here with its reason.
+NOT_PUBLISHED = {
+    "training-llm-sft-lora-unsloth": "AGPL-3.0 files in unsloth; an install opts in",
+    "training-llm-orpo-lora-unsloth": "AGPL-3.0 files in unsloth; an install opts in",
+    "training-llm-continued-pretrain-unsloth": "AGPL-3.0 files in unsloth; an install opts in",
+    "inference-trtllm": "25 GB (x86_64) to 60 GB (NGC): more than a CI runner's disk",
+}
+
+
+@cache
+def _release() -> dict[str, Any]:
+    import yaml
+
+    return dict(yaml.safe_load(RELEASE.read_text(encoding="utf-8")))
+
+
+def _release_builds() -> dict[str, dict[str, Any]]:
+    """Image name -> its matrix entry (dockerfile, args, base); second names included."""
+    builds: dict[str, dict[str, Any]] = {}
+    for job in ("build", "bases", "derived"):
+        matrix = _release()["jobs"][job]["strategy"]["matrix"]
+        entries = {entry["image"]: entry for entry in matrix["include"]}
+        assert sorted(entries) == sorted(matrix["image"]), f"{job}: image list and entries differ"
+        assert matrix["arch"] == ["amd64", "arm64"], job
+        for name, entry in entries.items():
+            builds[name] = {**entry, "job": job}
+            if entry.get("also"):
+                builds[entry["also"]] = {**entry, "job": job}
+    return builds
+
+
+def _image_name(ref: str) -> str:
+    return ref.split("/", 1)[1].split(":", 1)[0]
+
+
+def _args(text: str | None) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in (text or "").split() if "=" in line)
+
+
+def _images_sh(*args: str) -> str:
+    result = subprocess.run(
+        ["bash", str(IMAGES_SH), *args],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return result.stdout
+
+
+def _makefile_default(name: str, prefix: str = "") -> str:
+    text = (REPO / "Makefile").read_text(encoding="utf-8")
+    match = re.search(rf"^{name} \?= ({re.escape(prefix)}\S+)$", text, re.MULTILINE)
+    assert match, name
+    return match.group(1)
+
+
+def test_every_image_the_code_can_launch_is_published_or_built_on_request() -> None:
+    from app.compute.local_docker import allowed_images
+
+    allowed = {_image_name(ref) for ref in allowed_images()}
+    published = set(_release_builds()) - BASES
+    assert allowed - published == set(NOT_PUBLISHED), "publish it, or say why not"
+    assert published - allowed == {"api", "web"}
+
+
+def test_an_install_pulls_exactly_what_a_release_publishes() -> None:
+    """scripts/images.sh pulls (and the publish step tags) the same list the matrices build."""
+    services = _images_sh("--list", "services").split()
+    jobs = _images_sh("--list", "jobs").split()
+    assert services == ["api", "web"]
+    assert sorted(services + jobs) == sorted(set(_release_builds()) - BASES)
+    assert _images_sh("--list", "all").split() == services + jobs
+
+
+def test_the_pulled_images_get_the_tag_the_code_runs() -> None:
+    from app.compute.local_docker import allowed_images
+
+    channel = _images_sh("--channel").strip()
+    assert all(ref == f"akort/{_image_name(ref)}:{channel}" for ref in allowed_images())
+    compose = (INFRA / "docker-compose.yml").read_text(encoding="utf-8")
+    for service in ("api", "web"):
+        assert f"image: akort/{service}:{channel}\n" in compose, service
+
+
+def test_the_release_builds_each_image_from_the_same_dockerfile_as_a_local_build() -> None:
+    import yaml
+
+    text = (REPO / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")
+    local = {
+        _image_name(tag): dockerfile
+        for dockerfile, tag in re.findall(r"docker build\b[^\n]*?-f (\S+)[^\n]*?-t (\S+) \.", text)
+    }
+    compose = yaml.safe_load((INFRA / "docker-compose.yml").read_text(encoding="utf-8"))
+    for service in ("api", "web"):
+        local[service] = compose["services"][service]["build"]["dockerfile"]
+    for name, entry in _release_builds().items():
+        assert entry["dockerfile"] == local[name], name
+        if entry["job"] == "derived":
+            # The base the Dockerfile starts from by default is the one the release builds on.
+            dockerfile = (REPO / entry["dockerfile"]).read_text(encoding="utf-8")
+            assert f"ARG BASE_IMAGE=akort/{entry['base']}:1\n" in dockerfile, name
+            assert entry["base"] in BASES
+
+
+def test_the_release_uses_the_makefile_bases_on_each_architecture() -> None:
+    """amd64: the PyTorch base (Ampere, Ada). arm64: the NGC base, as on a DGX Spark."""
+    builds = _release_builds()
+    base = builds["training-base"]
+    assert _args(base["args"]) == {
+        "TORCH_BASE_IMAGE": _makefile_default("TORCH_BASE_IMAGE", "pytorch/"),
+        "TRAIN_REQUIREMENTS": "requirements-train.txt",
+    }
+    assert _args(base["args-arm64"]) == {
+        "TORCH_BASE_IMAGE": _makefile_default("NGC_PYTORCH_IMAGE"),
+        "TRAIN_REQUIREMENTS": "requirements-train-ngc.txt",
+    }
+    vllm = _args(builds["export-vllm-check"]["args"])
+    assert vllm["VLLM_BASE_IMAGE"] == _makefile_default("VLLM_BASE_IMAGE")
+    assert builds["export-vllm-check"]["also"] == "inference-vllm"
+    llamacpp = _args(builds["inference-llamacpp"]["args"])
+    assert llamacpp["LLAMACPP_BASE_IMAGE"] == _makefile_default("LLAMACPP_BASE_IMAGE")
+
+
+def test_the_prebuilt_llamacpp_runs_on_every_supported_gpu() -> None:
+    """Built for a fixed list, not the build machine's card: Ampere and newer."""
+    args = _args(_release_builds()["inference-llamacpp"]["args"])
+    architectures = {int(item) for item in args["CUDA_ARCHITECTURES"].split(";")}
+    # Ampere, Ada, Hopper, Blackwell (data centre, RTX 50xx) and DGX Spark GB10.
+    assert {80, 86, 89, 90, 100, 120, 121} <= architectures
+    assert min(architectures) >= 80
+
+
+def test_each_image_is_built_natively_and_fails_alone() -> None:
+    jobs = _release()["jobs"]
+    for name in ("build", "bases", "derived"):
+        job = jobs[name]
+        assert job["strategy"]["fail-fast"] is False, name
+        assert "matrix.arch == 'arm64'" in job["runs-on"], name
+        assert "ubuntu-24.04-arm" in job["runs-on"], name
+    # Derived images and the tags still go ahead when one build failed; the derived images
+    # wait only for their bases.
+    for name in ("derived", "publish"):
+        assert "!cancelled()" in jobs[name]["if"], name
+    assert jobs["derived"]["needs"] == ["plan", "bases"]
+    assert set(jobs["publish"]["needs"]) == {"plan", "build", "bases", "derived"}
+    text = RELEASE.read_text(encoding="utf-8") + BUILD_ACTION.read_text(encoding="utf-8")
+    assert "setup-qemu-action" not in text, "no emulation: the NGC arm64 base is ~20 GB"
+
+
+def test_only_the_release_jobs_that_push_can_write_packages() -> None:
+    import yaml
+
+    workflow = _release()
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    writers = {name for name, job in jobs.items() if job.get("permissions", {}).get("packages")}
+    assert writers == {"build", "bases", "derived", "publish"}
+    signers = {name for name, job in jobs.items() if job.get("permissions", {}).get("id-token")}
+    assert signers == {"publish"}
+    for name in ("ci.yml", "security.yml"):
+        other = yaml.safe_load((RELEASE.parent / name).read_text(encoding="utf-8"))
+        assert other["permissions"] == {"contents": "read"}, name
+        for job in other["jobs"].values():
+            assert "permissions" not in job, name
+
+
+def test_release_actions_are_pinned_like_the_other_workflows() -> None:
+    text = RELEASE.read_text(encoding="utf-8") + BUILD_ACTION.read_text(encoding="utf-8")
+    uses = re.findall(r"uses:\s*(\S+)", text)
+    assert "./.github/actions/build-image" in uses
+    for ref in uses:
+        if not ref.startswith("./"):
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+@v\d+", ref), ref
+    ci = (RELEASE.parent / "ci.yml").read_text(encoding="utf-8")
+    checkout = re.search(r"uses: (actions/checkout@v\d+)", ci)
+    assert checkout and checkout.group(1) in uses
+
+
+def test_release_images_carry_the_commit_an_sbom_provenance_and_a_signature() -> None:
+    import yaml
+
+    action = yaml.safe_load(BUILD_ACTION.read_text(encoding="utf-8"))
+    build = next(
+        step["with"]
+        for step in action["runs"]["steps"]
+        if step.get("uses", "").startswith("docker/build-push-action@")
+    )
+    assert build["push"] is True and build["sbom"] is True
+    assert build["provenance"] == "mode=max"
+    assert build["platforms"] == "linux/${{ inputs.arch }}"
+    # The commit goes in as a build argument, as in a local build: the bases stay without it.
+    assert "GIT_REVISION=${{ github.sha }}" in build["build-args"]
+    assert "org.opencontainers.image.source=" in build["labels"]
+    assert "org.opencontainers.image.revision" not in build["labels"]
+    publish = "\n".join(step.get("run", "") for step in _release()["jobs"]["publish"]["steps"])
+    assert "cosign sign --yes" in publish
+    assert "imagetools create" in publish
+
+
+@pytest.mark.skipif(
+    subprocess.run(
+        ["bash", "-c", "(( BASH_VERSINFO[0] >= 4 ))"],  # noqa: S607
+        check=False,
+    ).returncode
+    != 0,
+    reason="the runner's bash 5 is needed (${var,,})",
+)
+@pytest.mark.parametrize(
+    ("ref", "tags"),
+    [
+        ("refs/tags/v1.0.1", "1.0.1 sha-abc 1"),
+        # A pre-release does not move the channel.
+        ("refs/tags/v1.1.0-rc.1", "1.1.0-rc.1 sha-abc"),
+        # A manual run on a branch: only the commit.
+        ("refs/heads/main", "sha-abc"),
+    ],
+)
+def test_release_tags_are_the_version_the_channel_and_the_commit(
+    tmp_path: Path, ref: str, tags: str
+) -> None:
+    step = next(s for s in _release()["jobs"]["plan"]["steps"] if s.get("id") == "tags")
+    output, summary = tmp_path / "output", tmp_path / "summary"
+    env = {
+        **os.environ,
+        "GITHUB_REF": ref,
+        "GITHUB_REF_NAME": ref.rsplit("/", 1)[-1],
+        "GITHUB_SHA": "abc",
+        "GITHUB_REPOSITORY_OWNER": "Yaman-yagiz",
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_STEP_SUMMARY": str(summary),
+    }
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", step["run"]],  # noqa: S607
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    assert values["tags"] == tags
+    assert values["prefix"] == "ghcr.io/yaman-yagiz/akort", "GHCR names are lower case"
+    assert values["stage"] == "sha-abc"
+    env["GITHUB_REF"], env["GITHUB_REF_NAME"] = "refs/tags/v1.0", "v1.0"
+    refused = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", step["run"]],  # noqa: S607
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert refused.returncode == 1 and "not a release tag" in refused.stdout

@@ -123,7 +123,8 @@ setup-frontend: ## Install frontend dependencies
 .PHONY: up
 up: env ## Start the services with the active profile (see make profile)
 	@if grep -qE '^AKORT_TLS=1$$' .env; then ./scripts/make_certs.sh; fi
-	$(COMPOSE) up -d --build
+	./scripts/images.sh services
+	$(COMPOSE) up -d
 	@echo "Web:  $$(grep -E '^CORS_ORIGINS=' .env | cut -d= -f2- | awk -F, '{print $$NF}')"
 	@if [ "$$($(COMPOSE) --print-profile)" = mac ]; then \
 		echo "Training runs on the host; in separate terminals: make worker-host q=gpu / q=cpu"; fi
@@ -225,7 +226,8 @@ agent-once: agent-check ## Measure the hardware once and print it (without start
 
 .PHONY: up-hostmetrics
 up-hostmetrics: env ## Linux: start with the host /proc and root mounted read-only (permanent: .env AKORT_HOST_METRICS=1)
-	AKORT_HOST_METRICS=1 $(COMPOSE) up -d --build
+	./scripts/images.sh services
+	AKORT_HOST_METRICS=1 $(COMPOSE) up -d
 
 # --- GPU worker on the host (Apple Silicon / MPS) ----------------------------
 # Docker Desktop runs a separate Linux VM on macOS; the Metal (MPS) device
@@ -342,6 +344,16 @@ restore-drill: ## Restore a backup into a temporary install and check it: make r
 	@test -n "$(b)" || { echo "Usage: make restore-drill b=backups/<time>"; exit 2; }
 	scripts/restore.sh --drill $(b)
 
+# --- Prebuilt images ----------------------------------------------------------
+# A release publishes every image below except Unsloth and TensorRT-LLM to the GitHub
+# Container Registry (.github/workflows/release.yml). scripts/images.sh pulls the images
+# of the checked-out commit and tags them akort/<name>:1; what it cannot pull it builds
+# with the targets below. ./run.sh and `make up` use it. BUILD=1: build everything here.
+
+.PHONY: images
+images: env ## Get this version's images: pull the prebuilt ones, build the rest [BUILD=1]
+	$(if $(filter 1,$(BUILD)),AKORT_BUILD_IMAGES=1 )./scripts/images.sh services jobs
+
 # --- Training images --------------------------------------------------------
 
 # Image tags MUST MATCH `backend/app/compute/local_docker.allowed_images()`
@@ -439,6 +451,7 @@ build-inference-trtllm: ## Optional: TensorRT-LLM inference engine (~25 GB; NGC 
 # GGUF session engine (local models, GitHub #4). The CUDA architecture is read from
 # this machine's card (nvidia-smi): RTX 4060 = 89, DGX Spark GB10 = 121. For another
 # target, pass it by hand: make build-inference-llamacpp CUDA_ARCHITECTURES="89;121"
+# The prebuilt image covers Ampere and newer: CUDA_ARCHITECTURES="80;86;89;90;100;120;121".
 LLAMACPP_BASE_IMAGE ?= nvcr.io/nvidia/cuda:13.0.1-devel-ubuntu24.04
 # Empty = core count; on a low-memory machine: make build-inference-llamacpp LLAMACPP_BUILD_JOBS=4
 LLAMACPP_BUILD_JOBS ?=
