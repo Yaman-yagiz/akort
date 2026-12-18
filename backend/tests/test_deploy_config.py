@@ -732,9 +732,13 @@ def test_release_actions_are_pinned_like_the_other_workflows() -> None:
     text = RELEASE.read_text(encoding="utf-8") + BUILD_ACTION.read_text(encoding="utf-8")
     uses = re.findall(r"uses:\s*(\S+)", text)
     assert "./.github/actions/build-image" in uses
+    # A major tag (@v4) where the action publishes one; some (sigstore/cosign-installer)
+    # publish only full versions, and a major tag that does not exist stops the job
+    # before its first step, which is how the 1.1.0 images went unpublished.
     for ref in uses:
         if not ref.startswith("./"):
-            assert re.fullmatch(r"[\w.-]+/[\w.-]+@v\d+", ref), ref
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+@v\d+(\.\d+\.\d+)?", ref), ref
+    assert "sigstore/cosign-installer@v4" not in uses
     ci = (RELEASE.parent / "ci.yml").read_text(encoding="utf-8")
     checkout = re.search(r"uses: (actions/checkout@v\d+)", ci)
     assert checkout and checkout.group(1) in uses

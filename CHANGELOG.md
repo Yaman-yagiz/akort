@@ -9,6 +9,32 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-18
+
+### Fixed
+
+- The 1.1.0 images were built but not published: the signing step named a version of the
+  cosign installer that does not exist, so the release tags were never created and
+  `./run.sh` fell back to building locally. The release workflow now pins an existing
+  version, and 1.1.1 publishes the images.
+- In the English interface, six "Read more" links (overfitting, instruction mix and guard,
+  chat with documents, instruction probe) opened the guide chapter at the top instead of the
+  section. Guide links now pick the section anchor for the interface language.
+- The note on tabular algorithms said those runs use the CPU queue; every training run
+  waits in the training queue. The note on missing bitsandbytes now says the model loads in
+  fp32.
+
+### Changed
+
+- The English in-app guide covers everything the Turkish one does, and statements in the
+  Turkish guide that no longer matched the code were corrected (memory estimates, the
+  preflight note on open inference sessions, defaults, the model catalog, quoted messages).
+- The architecture, operations, backup and security docs, the contracts and the decision
+  records are available in Turkish. Decision records have English file names.
+- A new "Test environments" page names the three machines the measurements in the docs
+  come from (a Linux workstation with an 8 GB RTX 4060, an NVIDIA DGX Spark and a MacBook
+  Pro), and each measured value names its machine.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
@@ -139,6 +165,7 @@ The first public release.
 - i18next 26.7.2 in the web interface.
 - The dependency audit in CI now covers every pinned training requirement.
 
-[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/Yaman-yagiz/akort/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Yaman-yagiz/akort/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Yaman-yagiz/akort/releases/tag/v1.0.0

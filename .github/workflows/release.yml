@@ -254,7 +254,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - uses: sigstore/cosign-installer@v4
+      # No floating major tag exists for this action; pin the release.
+      - uses: sigstore/cosign-installer@v4.1.4
 
       - name: Join the architectures, tag and sign
         env:
