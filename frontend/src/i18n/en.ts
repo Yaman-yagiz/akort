@@ -5497,6 +5497,132 @@ export const en = {
     mfa_setup_required:
       'Two-step verification is required for your role; sign in again to set it up.',
     validationFields: 'The submitted data is not valid: {{fields}}.',
+    base_model_in_use:
+      'This model is still in use: open sessions serve it, or a training run, version or session record used it. Stop its sessions first; a model that was used can be disabled, but its files are kept.',
+    base_model_not_found: 'Base model not found.',
+    base_model_not_local:
+      'Hugging Face catalog entries cannot be deleted here; only local models can.',
+    base_license_unknown:
+      'The base model’s license is unknown. Verify the license before distributing derived weights.',
+    dossier_incomplete:
+      'The compliance dossier is incomplete; complete the missing items before publishing.',
+    gguf_not_embeddable:
+      'A GGUF model cannot build an index; choose an embedding model with a Hugging Face (safetensors) folder.',
+    gpu_device_not_applicable: 'Sessions on the {{engine}} engine cannot pick a GPU card.',
+    gpu_device_unknown:
+      'GPU {{requested}} is not on this machine, or the machine’s cards are not known yet. Leave the card on Automatic.',
+    hf_publish_token_missing:
+      'No Hugging Face publish token is configured. Enter a token with write permission under Settings > Credentials > Publish token; the download token is not used for publishing.',
+    hub_unreachable: 'Could not reach Hugging Face; check the network connection and try again.',
+    inference_bad_choices: 'The number of answers (n) is outside the allowed range.',
+    inference_bad_max_tokens: 'max_tokens must be between 1 and {{max}}.',
+    inference_benchmark_not_found: 'Benchmark not found.',
+    inference_benchmark_running:
+      'A benchmark is already running in this session; wait for it to finish.',
+    inference_benchmark_too_long:
+      'The prompt and the answer together are longer than the session’s maximum length ({{max_model_len}} tokens).',
+    inference_engine_mismatch:
+      'This model can only be served with vLLM (NVIDIA, local-docker), which this installation does not use.',
+    inference_engine_needs_full_model:
+      'TensorRT-LLM serves full models, but this version opens as a base model with a LoRA adapter. Make a merged export of the version or choose vLLM.',
+    inference_engine_needs_gguf:
+      'llama.cpp serves only GGUF models from the catalog; this model opens with {{available}}. Leave the engine on Automatic.',
+    inference_engine_needs_llamacpp:
+      'A GGUF model is served only by llama.cpp; {{engine}} cannot open GGUF. Choose Automatic or llama.cpp.',
+    inference_engine_setting_unsupported:
+      'These settings have no TensorRT-LLM equivalent: {{fields}}. Reset them to the default or choose vLLM.',
+    inference_engine_unavailable:
+      'The {{engine}} engine is not available for this session on this installation (engines here: {{available}}). The Inference chapter of the guide explains how to add an engine.',
+    inference_memory_cap:
+      'Open sessions together would exceed the memory share allowed for sessions on this GPU. Stop a session or lower this session’s memory share.',
+    inference_memory_reserved:
+      'Open inference sessions hold so much memory that this job does not fit. Stop a session or lower its memory share.',
+    inference_model_not_servable:
+      'This model cannot be served in a session: sessions serve text-generating (LLM) models that have a Hugging Face repository or a local path.',
+    inference_no_merged_export:
+      'This version has no finished merged export. Run a Merged safetensors or vLLM-ready export first, or open the session with the adapter.',
+    inference_no_weights:
+      'The model version has no source checkpoint, so there are no weights to serve.',
+    inference_not_ready: 'The session is not ready (status: {{status}}).',
+    inference_not_supported:
+      'Inference sessions cannot be opened with the demo (mock) provider, because no real model is loaded. Use local-docker (vLLM) on NVIDIA or local-process on a Mac.',
+    inference_session_not_found: 'Session not found.',
+    inference_ttl_too_long: 'A session can live for at most {{max}} minutes.',
+    inference_unknown_preset: 'Unknown preset. Available presets: {{known}}.',
+    inference_weights_not_applicable:
+      'Choosing weights does not apply here: it is only for LoRA versions in text-generation sessions.',
+    instruction_probe_not_found: 'Instruction probe not found.',
+    instruction_probe_running:
+      'An instruction probe is already running in this session; wait for it to finish.',
+    invalid_body: 'The request body must be a valid JSON object.',
+    invalid_context_top_n:
+      'The number of chunks in the context cannot be greater than the number of retrieved chunks (top_k).',
+    invalid_role_name:
+      'A role name starts with a lowercase letter and contains only letters, digits, “-” and “_” (2–40 characters).',
+    judge_session_is_target:
+      'The session being measured cannot be its own judge; choose a separate session for the judge.',
+    judge_session_model_mismatch:
+      'The judge session does not serve the set’s judge model ({{judge_model}}); choose a session opened with that base model.',
+    judge_session_not_found: 'Judge session not found.',
+    judge_session_project_mismatch:
+      'The judge session and the evaluation set must be in the same project.',
+    judge_session_required:
+      'The judge {{judge_model}} runs only in an inference session: open a ready session with this model and choose it as the evaluation’s judge session.',
+    judge_session_without_judge:
+      'This set’s judge is turned off, so a judge session cannot be given.',
+    last_project_owner:
+      'The project’s last owner cannot be removed or demoted; make another member an owner first.',
+    local_model_files_not_owned:
+      'Only the files of a model uploaded from the browser are deleted; the server directory and the Ollama store are not touched.',
+    local_model_not_found: 'The path does not exist.',
+    local_model_path_invalid: 'The path must be absolute.',
+    local_model_path_outside:
+      'The path is outside the configured local model directories ({{roots}}), or it contains a symbolic link that leads outside them.',
+    local_model_unrecognized:
+      'This path is not a model Akort can read. Choose a Hugging Face folder (config.json and .safetensors files) or a .gguf file (for a split GGUF, its first part).',
+    local_models_disabled:
+      'No local model directory is configured: set LOCAL_MODELS_DIR in .env to an absolute path and restart the services (docs/install.md).',
+    local_upload_bad_layout:
+      'These files cannot be uploaded as one model. Choose a Hugging Face folder (config.json and at least one .safetensors file) or a single .gguf file, each file once.',
+    local_upload_bad_name: 'Invalid file name.',
+    local_upload_bad_type:
+      '“{{file}}” cannot be uploaded: only model files are accepted. Pickle weights and .py files are refused for security.',
+    local_upload_chunk_too_large: 'The upload chunk is too large.',
+    local_upload_disk_full:
+      'Not enough free disk space for this upload; a safety margin must stay free.',
+    local_upload_exists: 'The target directory already exists.',
+    local_upload_incomplete: 'The upload is not complete. Missing: {{missing}}.',
+    local_upload_not_found: 'The upload, or this file in it, was not found.',
+    local_upload_offset_mismatch:
+      'The chunk does not continue where the file stops ({{received_bytes}} bytes received so far).',
+    local_upload_size_mismatch: 'The chunk goes past the file’s declared size.',
+    local_upload_too_large: 'The upload is too large.',
+    memory_budget_full:
+      'This needs about {{requested_mb}} MB, but the memory budget ({{budget_mb}} MB) is taken: running jobs hold {{held_mb}} MB and open sessions {{sessions_mb}} MB. Try again when a job finishes.',
+    no_publishable_source:
+      'This version comes from a template that produces a full model; Hub publishing currently supports a LoRA adapter or a completed merge/GGUF export. You can download the model files from the Files tab or with the “Packaged archive (zip)” export.',
+    permission_scope_mismatch:
+      'A project role can carry only project permissions; these are not: {{outside}}.',
+    project_archived: 'The project is archived; unarchive it before making changes.',
+    rag_index_not_found: 'Index not found.',
+    read_only_global_only: 'Read-only applies only to global roles.',
+    role_builtin: 'Built-in roles cannot be changed or deleted; create a custom role.',
+    role_exists: 'A role with this name already exists.',
+    role_in_use:
+      'This role is still assigned ({{assigned}}); take it away from those users or project memberships first.',
+    route_permission_missing: 'This endpoint has no permission definition, so access is closed.',
+    session_target_task:
+      'A session can be measured only on generation tasks; this set is “{{task_type}}”.',
+    stream_query_token_disabled:
+      'Tokens in the query string are not accepted; use a stream ticket.',
+    stream_ticket_invalid: 'The stream ticket is invalid, expired or already used.',
+    stream_ticket_scope_mismatch: 'This stream ticket was issued for a different stream.',
+    target_ambiguous: 'A session target cannot be combined with a model version or checkpoint.',
+    unknown_permission: 'Unknown permission: {{unknown}}.',
+    unknown_project_role: 'Unknown project role. Valid roles: {{valid_roles}}.',
+    unknown_stream_path: 'Unknown stream path.',
+    memory_budget_too_small:
+      'This needs about {{needed_mb}} MB of memory, but the job budget is {{budget_mb}} MB (after the operating system and platform share). Choose a smaller model or quantization.',
   },
   /**
    * Server explanations rebuilt in the interface language (lib/serverText.ts).

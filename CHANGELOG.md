@@ -17,6 +17,10 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   decide).
 - A Hub publish retries an upload or the final commit after a network error instead of
   failing the whole job; parts already sent are not sent again.
+- The English interface showed the server's Turkish message for 80 error codes (inference
+  sessions, local model uploads, roles, judge sessions and more). Every code the API returns
+  now has a text in English and Turkish, and a test fails when a new code arrives without
+  one.
 
 ### Changed
 

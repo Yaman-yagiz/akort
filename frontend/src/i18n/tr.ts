@@ -5456,6 +5456,126 @@ export const tr: TranslationSchema = {
     mfa_challenge_invalid: 'Doğrulama süresi doldu; yeniden giriş yapın.',
     mfa_setup_required: 'Rolünüz için iki adımlı doğrulama zorunlu; yeniden giriş yapıp kurun.',
     validationFields: 'Gönderilen veri geçerli değil: {{fields}}.',
+    base_model_in_use:
+      'Bu model hâlâ kullanımda: açık oturumlar onu sunuyor ya da bir eğitim, versiyon veya oturum kaydı onu kullandı. Önce oturumlarını durdurun; kullanılmış bir model devre dışı bırakılabilir ama dosyaları silinmez.',
+    base_model_not_found: 'Taban model bulunamadı.',
+    base_model_not_local:
+      'Hugging Face katalog kayıtları buradan silinemez; yalnızca yerel modeller silinebilir.',
+    base_license_unknown:
+      'Taban modelin lisansı bilinmiyor. Türetilmiş ağırlıkları dağıtmadan önce lisansı doğrulayın.',
+    dossier_incomplete: 'Uyum dosyası eksik; yayından önce eksik maddeleri tamamlayın.',
+    gguf_not_embeddable:
+      'GGUF modeliyle indeks oluşturulamaz; Hugging Face klasörü (safetensors) olan bir gömme modeli seçin.',
+    gpu_device_not_applicable: '{{engine}} motoruyla açılan oturumlarda GPU kartı seçilemez.',
+    gpu_device_unknown:
+      'GPU {{requested}} bu makinede yok ya da makinenin kartları henüz bilinmiyor. Kart seçimini Otomatik bırakın.',
+    hf_publish_token_missing:
+      'Hugging Face yayın token’ı tanımlı değil. Ayarlar > Kimlik bilgileri > Yayın token’ı alanına yazma (write) yetkili bir token girin; indirme token’ı yayın için kullanılmaz.',
+    hub_unreachable: 'Hugging Face’e ulaşılamadı; ağ bağlantısını kontrol edip yeniden deneyin.',
+    inference_bad_choices: 'Yanıt sayısı (n) izin verilen aralığın dışında.',
+    inference_bad_max_tokens: 'max_tokens 1 ile {{max}} arasında olmalı.',
+    inference_benchmark_not_found: 'Ölçüm bulunamadı.',
+    inference_benchmark_running: 'Bu oturumda süren bir ölçüm var; bitmesini bekleyin.',
+    inference_benchmark_too_long:
+      'İstem ile yanıtın toplamı oturumun en uzun boyunu ({{max_model_len}} token) aşıyor.',
+    inference_engine_mismatch:
+      'Bu model yalnızca vLLM ile sunulur (NVIDIA, local-docker); bu kurulum vLLM kullanmıyor.',
+    inference_engine_needs_full_model:
+      'TensorRT-LLM tam model sunar; bu versiyon taban model ve LoRA adapter’ı ile açılıyor. Versiyonun birleştirilmiş dışa aktarımını alın ya da vLLM seçin.',
+    inference_engine_needs_gguf:
+      'llama.cpp yalnızca katalogdaki GGUF modellerini sunar; bu model {{available}} ile açılır. Motoru Otomatik bırakın.',
+    inference_engine_needs_llamacpp:
+      'GGUF modeli yalnızca llama.cpp ile sunulur; {{engine}} GGUF açamaz. Motoru Otomatik ya da llama.cpp seçin.',
+    inference_engine_setting_unsupported:
+      'Bu ayarların TensorRT-LLM’de karşılığı yok: {{fields}}. Varsayılana alın ya da vLLM seçin.',
+    inference_engine_unavailable:
+      '{{engine}} motoru bu kurulumda bu oturum için kullanılamıyor (buradaki motorlar: {{available}}). Bir motorun nasıl ekleneceğini kılavuzun Çıkarım bölümü anlatır.',
+    inference_memory_cap:
+      'Açık oturumlar birlikte bu GPU’da oturumlara ayrılan bellek payını aşar. Bir oturumu durdurun ya da bu oturumun bellek payını düşürün.',
+    inference_memory_reserved:
+      'Açık çıkarım oturumları belleğin büyük kısmını tutuyor; bu iş için yer kalmadı. Bir oturumu durdurun ya da oturumun bellek payını düşürün.',
+    inference_model_not_servable:
+      'Bu model oturumda sunulamaz: oturumlar, Hugging Face deposu ya da yerel yolu olan metin üreten (LLM) modelleri sunar.',
+    inference_no_merged_export:
+      'Bu versiyonun tamamlanmış birleştirilmiş dışa aktarımı yok. Önce Birleştirilmiş safetensors ya da vLLM’e hazır dışa aktarımını alın ya da oturumu adapter ile açın.',
+    inference_no_weights:
+      'Model versiyonunun kaynak checkpoint’i yok; sunulacak ağırlık bulunamadı.',
+    inference_not_ready: 'Oturum hazır değil (durum: {{status}}).',
+    inference_not_supported:
+      'Demo (mock) sağlayıcısında çıkarım oturumu açılamaz: gerçek bir model yüklenmez. NVIDIA’da local-docker (vLLM), Mac’te local-process gerekir.',
+    inference_session_not_found: 'Oturum bulunamadı.',
+    inference_ttl_too_long: 'Oturum ömrü en fazla {{max}} dakika olabilir.',
+    inference_unknown_preset: 'Bilinmeyen hazır ayar. Kullanılabilenler: {{known}}.',
+    inference_weights_not_applicable:
+      'Burada ağırlık seçimi yapılamaz: yalnızca metin üreten oturumlarda, LoRA versiyonları için geçerlidir.',
+    instruction_probe_not_found: 'Talimat sınaması bulunamadı.',
+    instruction_probe_running: 'Bu oturumda süren bir talimat sınaması var; bitmesini bekleyin.',
+    invalid_body: 'İstek gövdesi geçerli bir JSON nesnesi olmalı.',
+    invalid_context_top_n:
+      'Bağlama giren parça sayısı, getirilen parça sayısından (top_k) fazla olamaz.',
+    invalid_role_name:
+      'Rol adı küçük harfle başlar; yalnızca harf, rakam, “-” ve “_” içerir (2–40 karakter).',
+    judge_session_is_target:
+      'Ölçülen oturum kendi yargıcı olamaz; yargıç için ayrı bir oturum seçin.',
+    judge_session_model_mismatch:
+      'Yargıç oturumu setin yargıç modelini ({{judge_model}}) sunmuyor; bu taban modelle açılmış bir oturum seçin.',
+    judge_session_not_found: 'Yargıç oturumu bulunamadı.',
+    judge_session_project_mismatch: 'Yargıç oturumu ile değerlendirme seti aynı projede olmalı.',
+    judge_session_required:
+      'Yargıç {{judge_model}} yalnızca bir çıkarım oturumunda çalışır: bu modelle hazır bir oturum açıp değerlendirmede yargıç oturumu olarak seçin.',
+    judge_session_without_judge: 'Bu setin yargıcı kapalı; yargıç oturumu verilemez.',
+    last_project_owner:
+      'Projenin son sahibi çıkarılamaz ya da rolü düşürülemez; önce başka bir üyeyi sahip yapın.',
+    local_model_files_not_owned:
+      'Yalnızca tarayıcıdan yüklenen modelin dosyaları silinir; sunucudaki dizine ve Ollama deposuna dokunulmaz.',
+    local_model_not_found: 'Yol bulunamadı.',
+    local_model_path_invalid: 'Yol mutlak olmalı.',
+    local_model_path_outside:
+      'Yol tanımlı yerel model dizinlerinin ({{roots}}) dışında ya da dışarı çıkan bir sembolik bağ içeriyor.',
+    local_model_unrecognized:
+      'Bu yol Akort’un okuyabildiği bir model değil. Hugging Face klasörü (config.json ve .safetensors dosyaları) ya da bir .gguf dosyası seçin (parçalı GGUF’ta ilk parça).',
+    local_models_disabled:
+      'Yerel model dizini tanımlı değil: .env’de LOCAL_MODELS_DIR’i mutlak bir yola ayarlayın ve servisleri yeniden başlatın (docs/install.md).',
+    local_upload_bad_layout:
+      'Bu dosyalar tek bir model olarak yüklenemez. Hugging Face klasörü (config.json ve en az bir .safetensors dosyası) ya da tek bir .gguf dosyası seçin; her dosya bir kez.',
+    local_upload_bad_name: 'Geçersiz dosya adı.',
+    local_upload_bad_type:
+      '“{{file}}” yüklenemez: yalnızca model dosyaları kabul edilir. Pickle ağırlıklar ve .py dosyaları güvenlik nedeniyle reddedilir.',
+    local_upload_chunk_too_large: 'Yükleme parçası çok büyük.',
+    local_upload_disk_full:
+      'Bu yükleme için diskte yeterli yer yok; bir güvenlik payı boş kalmalı.',
+    local_upload_exists: 'Hedef dizin zaten var.',
+    local_upload_incomplete: 'Yükleme tamamlanmadı. Eksik: {{missing}}.',
+    local_upload_not_found: 'Yükleme ya da içindeki bu dosya bulunamadı.',
+    local_upload_offset_mismatch:
+      'Parça dosyanın kaldığı yerden devam etmiyor (şu ana kadar {{received_bytes}} bayt alındı).',
+    local_upload_size_mismatch: 'Parça dosyanın bildirilen boyutunu aşıyor.',
+    local_upload_too_large: 'Yükleme çok büyük.',
+    memory_budget_full:
+      'Bunun için ~{{requested_mb}} MB gerekiyor, ama bellek bütçesi ({{budget_mb}} MB) dolu: çalışan işler {{held_mb}} MB, açık oturumlar {{sessions_mb}} MB tutuyor. Bir iş bitince yeniden deneyin.',
+    no_publishable_source:
+      'Bu versiyon tam model üreten bir şablondan geliyor; Hub’a yayın şu an LoRA adapter’ı ya da tamamlanmış bir birleştirme/GGUF export’u için desteklenir. Model dosyalarını Dosyalar sekmesinden ya da “Paketli arşiv (zip)” export’uyla indirebilirsiniz.',
+    permission_scope_mismatch:
+      'Proje rolü yalnızca proje yetkisi taşır; bunlar proje yetkisi değil: {{outside}}.',
+    project_archived: 'Proje arşivlenmiş; arşivden çıkarılmadan değişiklik yapılamaz.',
+    rag_index_not_found: 'İndeks bulunamadı.',
+    read_only_global_only: 'Salt okunur yalnızca küresel rolde anlamlıdır.',
+    role_builtin: 'Hazır roller değiştirilemez ve silinemez; özel bir rol oluşturun.',
+    role_exists: 'Bu adda bir rol zaten var.',
+    role_in_use:
+      'Bu rol hâlâ verilmiş durumda ({{assigned}}); önce o kullanıcılardan ya da proje üyeliklerinden alın.',
+    route_permission_missing: 'Bu ucun yetki tanımı yok; erişim kapalı.',
+    session_target_task:
+      'Oturum hedefi yalnızca üretim görevlerinde ölçülür; bu set “{{task_type}}”.',
+    stream_query_token_disabled: 'Sorgu dizesinde token kabul edilmiyor; akış bileti kullanın.',
+    stream_ticket_invalid: 'Akış bileti geçersiz, süresi dolmuş ya da kullanılmış.',
+    stream_ticket_scope_mismatch: 'Bu akış bileti başka bir akış için alınmış.',
+    target_ambiguous: 'Oturum hedefiyle birlikte model versiyonu ya da checkpoint verilemez.',
+    unknown_permission: 'Bilinmeyen yetki: {{unknown}}.',
+    unknown_project_role: 'Bilinmeyen proje rolü. Geçerli roller: {{valid_roles}}.',
+    unknown_stream_path: 'Bilinmeyen akış yolu.',
+    memory_budget_too_small:
+      'Bunun için ~{{needed_mb}} MB bellek gerekiyor; iş bütçesi {{budget_mb}} MB (işletim sistemi ve platform payı düşülmüş). Daha küçük bir model ya da nicemleme seçin.',
   },
   /**
    * Sunucu aciklamalarinin arayuz dilindeki karsiligi (lib/serverText.ts).
