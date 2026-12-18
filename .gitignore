@@ -26,6 +26,8 @@ coverage/
 # Data & artifacts
 /data/
 /volumes/
+# Job workspaces of tests run from backend/ (HOST_WORKSPACE_ROOT=./volumes/workspaces).
+backend/volumes/
 # make scan-images output (SBOM of the images; regenerated on every scan).
 /sbom/
 *.gguf
