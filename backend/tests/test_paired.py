@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+import uuid
 from typing import Any
 
 import pytest
@@ -11,6 +12,8 @@ from app.services import comparison as cmp
 from app.services import paired
 from app.services import uncertainty as unc
 from app.services.evaluation import LOSS_SCOPE_COMPLETION, score_classification, score_llm
+
+from .conftest import requires_docker
 
 
 def _llm_rows(
@@ -345,3 +348,158 @@ def test_the_gate_keeps_the_old_signals_without_a_paired_result() -> None:
     assert "paired" not in significance
     assert significance["paired_unavailable"] == paired.NO_SAMPLE_IDS
     assert significance["noise"] is True
+
+
+# --- End to end: prediction files in object storage --------------------------------
+
+
+@requires_docker
+@pytest.mark.integration
+async def test_gate_and_comparison_read_the_prediction_files(seeded: dict[str, Any]) -> None:
+    """400 gold examples; the candidate solves the incumbent's 280 and 20 more.
+
+    The Wilson intervals overlap and the gap is below the (unpaired) detectable
+    difference, so the old signals called it noise. The gate and the comparison
+    screen both read the two prediction files from storage and find the gap.
+    """
+    import json
+
+    from app.core.config import settings
+    from app.db.base import utcnow
+    from app.db.session import session_scope
+    from app.models.dataset import Dataset, DatasetVersion
+    from app.models.evaluation import EvaluationRun, EvaluationSuite
+    from app.models.identity import Project
+    from app.models.model import FineTunedModel, ModelVersion
+    from app.models.training import TrainingJob, TrainingRun
+    from app.services import registry, storage
+    from app.services.evaluation import predictions_key
+    from sqlalchemy import select
+
+    n = 400
+    suite_version = "sv-paired-e2e"
+
+    async with session_scope() as session:
+        org_id = (await session.execute(select(Project.org_id).limit(1))).scalar_one()
+        suffix = uuid.uuid4().hex[:6]
+        project = Project(org_id=org_id, name=f"paired-{suffix}", slug=f"paired-{suffix}")
+        session.add(project)
+        await session.flush()
+        dataset = Dataset(
+            project_id=project.id,
+            name="altin",
+            modality="text",
+            task_type="text-classification",
+            dataset_format="text-classification",
+            classification="internal",
+        )
+        session.add(dataset)
+        await session.flush()
+        dataset_version = DatasetVersion(
+            dataset_id=dataset.id,
+            version_no=1,
+            status="ready",
+            row_count=n,
+            content_hash="c-paired",
+            split_hash="s-paired",
+        )
+        session.add(dataset_version)
+        await session.flush()
+        suite = EvaluationSuite(
+            project_id=project.id,
+            name="altin set",
+            modality="text",
+            task_type="text-classification",
+            dataset_version_id=dataset_version.id,
+            metric_config_json={"primary_metric": "accuracy"},
+            is_gold=True,
+        )
+        model = FineTunedModel(
+            project_id=project.id, name="sinif", task_type="text-classification", modality="text"
+        )
+        session.add_all([suite, model])
+        await session.flush()
+
+        async def version(no: int, status: str, correct: int) -> tuple[TrainingJob, ModelVersion]:
+            job = TrainingJob(
+                project_id=project.id,
+                name=f"kosu-{no}",
+                template_key="text-classification",
+                dataset_version_id=dataset_version.id,
+                status="succeeded",
+            )
+            session.add(job)
+            await session.flush()
+            run = TrainingRun(job_id=job.id, project_id=project.id)
+            session.add(run)
+            await session.flush()
+            model_version = ModelVersion(
+                fine_tuned_model_id=model.id,
+                version_no=no,
+                status=status,
+                source_run_id=run.id,
+                is_mock=False,
+            )
+            session.add(model_version)
+            await session.flush()
+            accuracy = correct / n
+            ci = list(unc.wilson_interval(correct, n))
+            evaluation = EvaluationRun(
+                suite_id=suite.id,
+                project_id=project.id,
+                model_version_id=model_version.id,
+                status="completed",
+                results_json={
+                    "accuracy": accuracy,
+                    "confidence": {
+                        "sample_count": n,
+                        "minimum_detectable_difference": unc.minimum_detectable_difference(n),
+                        "intervals": {"accuracy": ci},
+                    },
+                    "evidence": {
+                        "context": {"suite_version": suite_version},
+                        "lines": {
+                            "accuracy": {
+                                "value": accuracy,
+                                "ci": ci,
+                                "sample_count": n,
+                                "suite_version": suite_version,
+                                "split_hash": "s-paired",
+                            }
+                        },
+                    },
+                },
+                finished_at=utcnow(),
+            )
+            session.add(evaluation)
+            await session.flush()
+            rows = _correct_rows(set(range(correct)), n)
+            payload = "\n".join(json.dumps(row) for row in rows.values()).encode("utf-8")
+            await storage.put_bytes(
+                settings.s3_bucket_artifacts, predictions_key(evaluation.id), payload
+            )
+            return job, model_version
+
+        incumbent_job, _ = await version(1, "promoted", correct=280)
+        candidate_job, candidate = await version(2, "validated", correct=300)
+
+        gate = await registry._evaluate_gold_gate(session, candidate)
+        significance = gate.comparison["significance"]
+        assert significance["intervals_overlap"] is True
+        assert significance["below_detectable"] is True
+        assert significance["paired"]["pairs"] == n
+        assert significance["paired"]["ci"][0] > 0
+        assert significance["noise"] is False
+        assert gate.allowed is True
+        assert [part["code"] for part in gate.reason_parts] == ["better"]
+
+        built = await cmp.build(
+            session, [incumbent_job.id, candidate_job.id], baseline_job_id=incumbent_job.id
+        )
+        (accuracy_row,) = [m for m in built["metrics"] if m["metric"] == "accuracy"]
+        cell = next(c for c in accuracy_row["cells"] if c["job_id"] == str(candidate_job.id))
+        assert cell["verdict"] == cmp.DISTINGUISHABLE
+        assert cell["candidate_better"] is True
+        assert cell["method"] == paired.METHOD_PAIRED
+        assert cell["pairs"] == n
+        assert cell["difference_ci"][0] > 0
