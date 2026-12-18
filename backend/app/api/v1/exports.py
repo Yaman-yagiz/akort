@@ -467,14 +467,27 @@ async def hub_card_draft(
     session: DbSession,
     user: CurrentUser,
     repo_id: str = Query(default="", max_length=200),
+    append: bool = Query(
+        default=False,
+        description="A series published in parts: also list the files already in the repository.",
+    ),
 ) -> dict[str, str]:
     """Source, file table, quality measurement, imatrix and usage; the license section
     is completed by the publisher according to the base model's terms."""
+    from app.services import hub_publish, hub_series
     from app.services.gguf_card import draft_card
 
     job = await service.get_export(session, export_id)
     await get_project_for_user(session, job.project_id, user)
-    return {"markdown": await draft_card(session, job, repo_id=repo_id.strip() or None)}
+    repo = repo_id.strip() or None
+    existing = None
+    if append and repo is not None:
+        try:
+            repo = hub_publish.validate_repo_id(repo)
+        except hub_publish.PublishConfigError as exc:
+            raise ValidationError(str(exc), code=exc.code, detail=exc.detail) from exc
+        existing = await hub_series.existing_series(repo)
+    return {"markdown": await draft_card(session, job, repo_id=repo, existing=existing)}
 
 
 @router.get(

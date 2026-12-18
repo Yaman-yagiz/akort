@@ -496,3 +496,129 @@ async def test_a_card_draft_needs_a_finished_base_model_gguf(
     )
     assert draft.status_code == 409
     assert draft.json()["code"] == "hub_card_not_available"
+
+
+async def test_a_large_model_is_built_in_parts(
+    client: Any,
+    researcher_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.config import settings
+
+    base_id = await _catalog_id("Qwen/Qwen2.5-0.5B-Instruct")
+    project_id = await _project(client, researcher_headers)
+
+    released_alone = await client.post(
+        "/api/v1/exports",
+        json=_body(base_id, project_id, release_series=True),
+        headers=researcher_headers,
+    )
+    assert released_alone.status_code == 422
+    assert released_alone.json()["code"] == "gguf_series_release_needs_keep"
+
+    monkeypatch.setattr(settings, "compute_provider", "local-docker")
+    monkeypatch.setattr(settings, "training_hf_cache_volume", "")
+    no_cache = await client.post(
+        "/api/v1/exports",
+        json=_body(base_id, project_id, keep_series=True),
+        headers=researcher_headers,
+    )
+    assert no_cache.status_code == 422
+    assert no_cache.json()["code"] == "gguf_series_needs_shared_cache"
+
+    monkeypatch.setattr(settings, "training_hf_cache_volume", "akort_hf-cache")
+    part = await client.post(
+        "/api/v1/exports",
+        json=_body(base_id, project_id, quantizations=["Q8_0", "Q4_K_M"], keep_series=True),
+        headers=researcher_headers,
+    )
+    assert part.status_code == 201, part.text
+    detail = await client.get(f"/api/v1/exports/{part.json()['id']}", headers=researcher_headers)
+    assert detail.json()["config_json"]["keep_series"] is True
+    assert detail.json()["config_json"]["release_series"] is False
+
+
+async def test_a_part_of_a_series_is_added_to_the_published_repository(
+    client: Any,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import exports as service
+    from app.services import hub_series
+
+    base_id = await _catalog_id("Qwen/Qwen2.5-0.5B-Instruct")
+    project_id = await _project(client, admin_headers)
+    source_id = await _completed_gguf(base_id, project_id)
+    repo = "someone/Akort-Qwen2.5-0.5B-GGUF"
+    asked: list[str] = []
+
+    async def published(repo_id: str) -> dict[str, Any]:
+        asked.append(repo_id)
+        return {
+            "files": {
+                "Akort-Qwen2.5-0.5B-Q8_0.gguf": 531_000_000,
+                "Akort-Qwen2.5-0.5B.imatrix.gguf": 1_000_000,
+                "Akort-Qwen2.5-0.5B.quality.json": 1_200,
+                "LICENSE": 11_000,
+            },
+            "quality": {"quantizations": {"Q8_0": {"kld_mean": 0.0021, "same_top_p": 97.25}}},
+        }
+
+    monkeypatch.setattr(hub_series, "existing_series", published)
+    draft = await client.get(
+        f"/api/v1/exports/{source_id}/hub-card-draft",
+        params={"repo_id": repo, "append": "true"},
+        headers=admin_headers,
+    )
+    assert draft.status_code == 200, draft.text
+    assert asked == [repo]
+    card = draft.json()["markdown"]
+    # The part already published and this one are both in the table, largest first.
+    q8 = card.index(
+        "| [Akort-Qwen2.5-0.5B-Q8_0.gguf](./Akort-Qwen2.5-0.5B-Q8_0.gguf) | Q8_0 | 0.53 GB"
+    )
+    q4 = card.index(
+        "| [Akort-Qwen2.5-0.5B-Q4_K_M.gguf](./Akort-Qwen2.5-0.5B-Q4_K_M.gguf) | Q4_K_M |"
+    )
+    assert q8 < q4
+    assert "0.0021" in card and "97.2 %" in card
+    assert "imatrix.gguf" not in card.split("## Files", 1)[1].split("Also in the repository")[0]
+
+    # Without `append` the repository is not read.
+    plain = await client.get(
+        f"/api/v1/exports/{source_id}/hub-card-draft",
+        params={"repo_id": repo},
+        headers=admin_headers,
+    )
+    assert plain.status_code == 200 and asked == [repo]
+    bad = await client.get(
+        f"/api/v1/exports/{source_id}/hub-card-draft",
+        params={"repo_id": "no-slash", "append": "true"},
+        headers=admin_headers,
+    )
+    assert bad.status_code == 422
+
+    async def configured() -> bool:
+        return True
+
+    monkeypatch.setattr(service, "hf_publish_token_configured", configured)
+    body = {
+        "base_model_id": base_id,
+        "project_id": project_id,
+        "target": "huggingface-hub",
+        "config": {
+            "repo_id": repo,
+            "source_export_id": source_id,
+            "model_card": card,
+            "private": True,
+            "append": "yes",
+        },
+    }
+    wrong = await client.post("/api/v1/exports", json=body, headers=admin_headers)
+    assert wrong.status_code == 422
+    assert wrong.json()["code"] == "invalid_publish_config"
+    body["config"]["append"] = True
+    created = await client.post("/api/v1/exports", json=body, headers=admin_headers)
+    assert created.status_code == 201, created.text
+    detail = await client.get(f"/api/v1/exports/{created.json()['id']}", headers=admin_headers)
+    assert detail.json()["config_json"]["append"] is True

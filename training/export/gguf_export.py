@@ -14,12 +14,16 @@ downloaded from the Hub). Two optional steps:
 
 Disk: each type is produced, measured, uploaded and its local copy deleted
 right away; a 9B model's full series (~100 GB) does not pile up in the workspace.
+A larger model is built in parts (`keep_series`, see gguf_series): the reference,
+the importance matrix and the reference probabilities are kept between the parts.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -30,6 +34,7 @@ sys.path.insert(0, "/app")
 
 from common.reporter import OUTPUT_DIR, WORKSPACE
 
+from export import gguf_series
 from export.common import (
     human_size,
     llama_cpp_commit,
@@ -123,39 +128,87 @@ def _threads() -> int:
     return int(os.environ.get("LLAMA_THREADS") or os.cpu_count() or 4)
 
 
-def _base_model_dir(spec: dict[str, Any]) -> Path:
-    """Untrained conversion: the base model's HF folder (local or downloaded from the Hub)."""
+def _snapshot_complete(path: Path) -> bool:
+    """Does a cached snapshot hold every weight shard its index lists?"""
+    index = path / "model.safetensors.index.json"
+    if index.is_file():
+        try:
+            shards = set(json.loads(index.read_text(encoding="utf-8"))["weight_map"].values())
+        except (OSError, ValueError, KeyError):
+            return False
+        return all((path / shard).is_file() for shard in shards)
+    return any(path.glob("*.safetensors"))
+
+
+def _base_model_dir(
+    spec: dict[str, Any], *, scratch: Path | None = None
+) -> tuple[Path, Path | None]:
+    """Untrained conversion: the base model's HF folder (local or downloaded from the Hub).
+
+    Returns the folder and, when the download went to `scratch`, the directory to delete
+    once the conversion is done. With `scratch` (a series in parts) a model that is not
+    already complete in the shared cache is downloaded into the job workspace instead:
+    the kept reference replaces it, so 55 GB of a 27B model do not stay in the cache.
+    """
     base_model = spec["base_model"]
     if base_model.get("local_path"):
         path = Path(base_model["local_path"])
         if not (path / "config.json").is_file():
             raise RuntimeError(f"No config.json in the local model folder: {path}")
-        return path
+        return path, None
     from huggingface_hub import snapshot_download
 
+    token = os.environ.get("HF_TOKEN") or None
+    if scratch is not None:
+        try:
+            cached = Path(
+                snapshot_download(
+                    repo_id=base_model["hf_id"],
+                    token=token,
+                    allow_patterns=SNAPSHOT_PATTERNS,
+                    local_files_only=True,
+                )
+            )
+        except Exception:
+            cached = None
+        if cached is not None and _snapshot_complete(cached):
+            log(f"The base model is already in the shared cache: {cached}")
+            return cached, None
     log(f"Downloading the base model: {base_model['hf_id']}")
     started = time.time()
     path = Path(
         snapshot_download(
             repo_id=base_model["hf_id"],
-            token=os.environ.get("HF_TOKEN") or None,
+            token=token,
             allow_patterns=SNAPSHOT_PATTERNS,
+            **({"cache_dir": str(scratch)} if scratch is not None else {}),
         )
     )
     log(f"Downloaded: {path} ({time.time() - started:.0f} s)")
-    return path
+    return path, scratch
 
 
-def _license_artifacts(source_dir: Path, spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """The base model's license and notice files are stored as separate artifacts."""
+def _log_free_space(label: str, path: Path) -> None:
+    with contextlib.suppress(OSError):
+        free = shutil.disk_usage(path).free
+        log(f"Free disk ({label}): {human_size(free)}")
+
+
+def _license_paths(source_dir: Path) -> list[Path]:
+    """The base model's license and notice files (LICENSE_PATTERNS, each name once)."""
     seen: set[str] = set()
-    artifacts: list[dict[str, Any]] = []
+    paths: list[Path] = []
     for pattern in LICENSE_PATTERNS:
         for path in sorted(source_dir.glob(pattern)):
             if path.is_file() and path.name not in seen:
                 seen.add(path.name)
-                artifacts.append(upload_artifact_file(path, spec, "license", {}))
-    return artifacts
+                paths.append(path)
+    return paths
+
+
+def _license_artifacts(paths: list[Path], spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """The license and notice files are stored as separate artifacts."""
+    return [upload_artifact_file(path, spec, "license", {}) for path in paths]
 
 
 def _display_name(spec: dict[str, Any], prefix: str) -> str:
@@ -251,20 +304,49 @@ def _write_modelfile(spec: dict[str, Any], gguf_name: str) -> Path:
     return path
 
 
+# Types produced straight from the reference: the importance matrix does not apply.
+NO_IMATRIX_TYPES = frozenset({"F32", "F16", "BF16", "Q8_0"})
+
+
 def run(spec: dict[str, Any]) -> None:
     config = spec.get("config") or {}
-    quantizations = list(config.get("quantizations") or ["Q4_K_M"])
     from_base = spec.get("source") == "base_model"
     reference_type = str(config.get("outtype") or ("bf16" if from_base else "f16")).upper()
     prefix = str(config.get("file_prefix") or "model")
-    display_name = _display_name(spec, prefix)
-    threads = _threads()
+    series = (
+        gguf_series.open_series(spec, reference_type, prefix)
+        if from_base and config.get("keep_series")
+        else None
+    )
+    try:
+        _export(spec, series=series, reference_type=reference_type, prefix=prefix)
+    finally:
+        if series is not None:
+            series.close()
 
+
+def _convert(
+    spec: dict[str, Any],
+    *,
+    series: gguf_series.Series | None,
+    reference: Path,
+    reference_type: str,
+    display_name: str,
+    gguf_dir: Path,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """Converts the source to the reference GGUF; returns license artifacts and source info."""
+    from_base = spec.get("source") == "base_model"
     artifacts: list[dict[str, Any]] = []
     source_info: dict[str, Any] | None = None
+    downloaded: Path | None = None
     if from_base:
-        source_dir = _base_model_dir(spec)
-        artifacts += _license_artifacts(source_dir, spec)
+        scratch = WORKSPACE / "download" if series is not None else None
+        source_dir, downloaded = _base_model_dir(spec, scratch=scratch)
+        licenses = _license_paths(source_dir)
+        if series is not None:
+            series.keep_license_files(licenses)
+            licenses = series.license_files()
+        artifacts += _license_artifacts(licenses, spec)
         base_model = spec.get("base_model") or {}
         # The Hub snapshot's directory name is the commit (`.../snapshots/<sha>`).
         source_info = {
@@ -274,10 +356,6 @@ def run(spec: dict[str, Any]) -> None:
     else:
         source_dir = _merged_model_dir(spec)
         write_license_files(source_dir, spec)
-
-    gguf_dir = OUTPUT_DIR / "gguf"
-    gguf_dir.mkdir(parents=True, exist_ok=True)
-    reference = gguf_dir / f"{prefix}-{reference_type}.gguf"
 
     started = time.time()
     metadata = gguf_dir / "metadata.json"
@@ -297,15 +375,68 @@ def run(spec: dict[str, Any]) -> None:
             str(metadata),
         ]
     )
-    log(
-        f"{reference_type} GGUF produced: {human_size(reference.stat().st_size)} "
-        f"({time.time() - started:.1f} s)"
-    )
+    seconds = time.time() - started
+    log(f"{reference_type} GGUF produced: {human_size(reference.stat().st_size)} ({seconds:.1f} s)")
+    if series is not None:
+        series.record_reference(
+            source=source_info, llama_cpp_commit=llama_cpp_commit(), seconds=seconds
+        )
+    if downloaded is not None:
+        # The kept reference replaces the download; the next part does not need it.
+        shutil.rmtree(downloaded, ignore_errors=True)
+        log("Downloaded weights removed from the workspace (the kept reference replaces them).")
+        _log_free_space("after the conversion", gguf_dir)
+    return artifacts, source_info
+
+
+def _export(
+    spec: dict[str, Any],
+    *,
+    series: gguf_series.Series | None,
+    reference_type: str,
+    prefix: str,
+) -> None:
+    config = spec.get("config") or {}
+    quantizations = list(config.get("quantizations") or ["Q4_K_M"])
+    display_name = _display_name(spec, prefix)
+    threads = _threads()
+    artifacts: list[dict[str, Any]] = []
+
+    gguf_dir = OUTPUT_DIR / "gguf"
+    gguf_dir.mkdir(parents=True, exist_ok=True)
+    _log_free_space("at the start", gguf_dir)
+
+    # --- reference (converted, or kept from an earlier part) -----------------
+    if series is not None and series.reference_ready(llama_cpp_commit()):
+        reference = series.reference_path
+        source_info = series.source
+        artifacts += _license_artifacts(series.license_files(), spec)
+        log(
+            f"Reusing the kept {reference_type} reference from an earlier part: "
+            f"{human_size(reference.stat().st_size)}"
+        )
+    else:
+        if series is not None:
+            series.reset()
+        reference = (
+            series.reference_path
+            if series is not None
+            else gguf_dir / f"{prefix}-{reference_type}.gguf"
+        )
+        license_artifacts, source_info = _convert(
+            spec,
+            series=series,
+            reference=reference,
+            reference_type=reference_type,
+            display_name=display_name,
+            gguf_dir=gguf_dir,
+        )
+        artifacts += license_artifacts
 
     def quantize(quantization: str, imatrix: Path | None) -> Path:
         target = gguf_dir / f"{prefix}-{quantization}.gguf"
         command = [str(QUANTIZE_BIN)]
-        if imatrix is not None:
+        if imatrix is not None and quantization not in NO_IMATRIX_TYPES:
             command += ["--imatrix", str(imatrix)]
         command += [str(reference), str(target), quantization, str(threads)]
         quant_started = time.time()
@@ -316,33 +447,50 @@ def run(spec: dict[str, Any]) -> None:
         )
         return target
 
+    inputs = spec.get("inputs") or {}
+
     # --- imatrix (on Q8_0) --------------------------------------------------
     imatrix_cfg = config.get("imatrix")
     imatrix_file: Path | None = None
     imatrix_info: dict[str, Any] | None = None
     q8_path: Path | None = None
     if imatrix_cfg:
-        q8_path = quantize("Q8_0", None)
-        imatrix_file = gguf_dir / f"{prefix}.imatrix.gguf"
-        imatrix_started = time.time()
-        _run(
-            imatrix_command(
-                IMATRIX_BIN,
-                q8_path,
-                _text_input(spec, "imatrix"),
-                imatrix_file,
-                chunks=int(imatrix_cfg["chunks"]),
-                context=int(imatrix_cfg["context"]),
-                threads=threads,
+        staged = inputs.get("imatrix") or {}
+        kept = series.kept_imatrix(staged, imatrix_cfg) if series is not None else None
+        if kept is not None:
+            assert series is not None
+            imatrix_file, imatrix_info = series.imatrix_path, kept
+            log("Reusing the kept importance matrix (same calibration text and settings).")
+        else:
+            q8_path = quantize("Q8_0", None)
+            imatrix_file = (
+                series.imatrix_path if series is not None else gguf_dir / f"{prefix}.imatrix.gguf"
             )
-        )
-        imatrix_info = {
-            **((spec.get("inputs") or {}).get("imatrix") or {}),
-            "chunks": int(imatrix_cfg["chunks"]),
-            "context": int(imatrix_cfg["context"]),
-            "computed_on": "Q8_0",
-            "seconds": round(time.time() - imatrix_started, 1),
-        }
+            imatrix_started = time.time()
+            _run(
+                imatrix_command(
+                    IMATRIX_BIN,
+                    q8_path,
+                    _text_input(spec, "imatrix"),
+                    imatrix_file,
+                    chunks=int(imatrix_cfg["chunks"]),
+                    context=int(imatrix_cfg["context"]),
+                    threads=threads,
+                )
+            )
+            imatrix_info = {
+                **staged,
+                "chunks": int(imatrix_cfg["chunks"]),
+                "context": int(imatrix_cfg["context"]),
+                "computed_on": "Q8_0",
+                "seconds": round(time.time() - imatrix_started, 1),
+            }
+            if series is not None:
+                series.record_imatrix(imatrix_info)
+            if "Q8_0" not in quantizations:
+                # Not part of this series: a 27B Q8_0 is 29 GB of disk until the end.
+                q8_path.unlink(missing_ok=True)
+                q8_path = None
         artifacts.append(upload_artifact_file(imatrix_file, spec, "imatrix", {}))
 
     # --- reference probabilities -------------------------------------------
@@ -351,26 +499,36 @@ def run(spec: dict[str, Any]) -> None:
     reference_info: dict[str, Any] = {"type": reference_type}
     evaluation_info: dict[str, Any] | None = None
     if eval_cfg:
-        logits = gguf_dir / "reference-logits.bin"
-        eval_started = time.time()
-        output = _run(
-            reference_command(
-                PERPLEXITY_BIN,
-                reference,
-                _text_input(spec, "evaluation"),
-                logits,
-                chunks=int(eval_cfg["chunks"]),
-                context=int(eval_cfg["context"]),
-                threads=threads,
+        staged = inputs.get("evaluation") or {}
+        kept_eval = series.kept_evaluation(staged, eval_cfg) if series is not None else None
+        if kept_eval is not None:
+            assert series is not None
+            logits = series.logits_path
+            reference_info["ppl"], evaluation_info = kept_eval
+            log("Reusing the kept reference probabilities (same evaluation text and settings).")
+        else:
+            logits = series.logits_path if series is not None else gguf_dir / "reference-logits.bin"
+            eval_started = time.time()
+            output = _run(
+                reference_command(
+                    PERPLEXITY_BIN,
+                    reference,
+                    _text_input(spec, "evaluation"),
+                    logits,
+                    chunks=int(eval_cfg["chunks"]),
+                    context=int(eval_cfg["context"]),
+                    threads=threads,
+                )
             )
-        )
-        reference_info["ppl"] = parse_final_ppl(output)
-        evaluation_info = {
-            **((spec.get("inputs") or {}).get("evaluation") or {}),
-            "chunks": int(eval_cfg["chunks"]),
-            "context": int(eval_cfg["context"]),
-            "reference_seconds": round(time.time() - eval_started, 1),
-        }
+            reference_info["ppl"] = parse_final_ppl(output)
+            evaluation_info = {
+                **staged,
+                "chunks": int(eval_cfg["chunks"]),
+                "context": int(eval_cfg["context"]),
+                "reference_seconds": round(time.time() - eval_started, 1),
+            }
+            if series is not None:
+                series.record_evaluation(reference_info["ppl"], evaluation_info)
 
     # --- types: produce, measure, upload, delete ----------------------------
     rows: dict[str, dict[str, Any]] = {}
@@ -403,9 +561,12 @@ def run(spec: dict[str, Any]) -> None:
             path.unlink(missing_ok=True)
             if path == q8_path:
                 q8_path = None
-    for leftover in (q8_path, logits, reference):
-        if leftover is not None:
-            leftover.unlink(missing_ok=True)
+    if q8_path is not None:
+        q8_path.unlink(missing_ok=True)
+    if series is None:
+        for leftover in (logits, reference):
+            if leftover is not None:
+                leftover.unlink(missing_ok=True)
 
     quality: dict[str, Any] = {}
     if imatrix_info or evaluation_info:
@@ -429,6 +590,14 @@ def run(spec: dict[str, Any]) -> None:
             upload_artifact_file(modelfile, spec, "modelfile", {"gguf": primary["name"]})
         )
 
+    if series is not None:
+        if config.get("release_series"):
+            series.release()
+        else:
+            log(
+                f"Kept for the next part: {human_size(series.size_bytes())} in {series.dir}. "
+                "The last part deletes them (release_series)."
+            )
     write_result(
         artifacts,
         tool_versions({"llama_cpp_commit": llama_cpp_commit()}),

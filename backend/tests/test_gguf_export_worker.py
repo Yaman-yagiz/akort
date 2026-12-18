@@ -117,7 +117,7 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
         return {"name": path.name, "type": kind, "s3_key": f"x/{path.name}", **extra}
 
     monkeypatch.setattr(worker, "_run", fake_run)
-    monkeypatch.setattr(worker, "_base_model_dir", lambda spec: source)
+    monkeypatch.setattr(worker, "_base_model_dir", lambda spec, scratch=None: (source, None))
     monkeypatch.setattr(worker, "upload_artifact_file", fake_upload)
     monkeypatch.setattr(worker, "llama_cpp_commit", lambda: "b13355")
     monkeypatch.setattr(worker, "_threads", lambda: 8)
@@ -243,3 +243,293 @@ def test_tool_output_is_streamed_and_returned(
     assert "Final estimate: PPL = 6.2340" in output
     with pytest.raises(RuntimeError, match="exit 3"):
         worker._run([sys.executable, "-c", "import sys; print('boom'); sys.exit(3)"])
+
+
+# --- A large model in parts (keep_series) ---------------------------------
+
+
+class FakeTools:
+    """Fake llama.cpp tools that record the calls and write the files the worker expects."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+        self.q8_on_disk_during_quantize: list[bool] = []
+
+    def __call__(self, command: list[str]) -> str:
+        self.calls.append(command)
+        tool = Path(command[0]).name
+        if command[1].endswith("convert_hf_to_gguf.py"):
+            Path(command[command.index("--outfile") + 1]).write_bytes(b"r" * 100)
+            return ""
+        if tool == "llama-quantize":
+            target = Path(command[-3])
+            q8 = target.with_name(target.name.rsplit("-", 1)[0] + "-Q8_0.gguf")
+            self.q8_on_disk_during_quantize.append(q8.exists())
+            target.write_bytes(b"q" * 10)
+            return ""
+        if tool == "llama-imatrix":
+            Path(command[command.index("-o") + 1]).write_bytes(b"i")
+            return ""
+        if tool == "llama-perplexity":
+            if "--kl-divergence" in command:
+                return KLD_OUTPUT
+            Path(command[command.index("--kl-divergence-base") + 1]).write_bytes(b"l")
+            return "Final estimate: PPL = 6.2340 +/- 0.03768"
+        raise AssertionError(command)
+
+    def tools(self) -> list[str]:
+        return [
+            "convert" if c[1].endswith(".py") else Path(c[0]).name.removeprefix("llama-")
+            for c in self.calls
+        ]
+
+
+@pytest.fixture
+def series_env(worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A shared model cache outside the job workspace, a downloaded model and fake tools."""
+    shared = tmp_path.parent / f"{tmp_path.name}-shared-hf"
+    monkeypatch.setenv("HF_HOME", str(shared))
+    source = tmp_path / "download" / "snapshot"
+    source.mkdir(parents=True)
+    (source / "config.json").write_text("{}", encoding="utf-8")
+    for name in ("LICENSE", "NOTICE", "BILGE_ADDITIONAL_TERMS.txt", "prohibited_use_policy.md"):
+        (source / name).write_text(name, encoding="utf-8")
+    inputs = tmp_path / "input"
+    inputs.mkdir()
+    (inputs / "imatrix.txt").write_text("calibration", encoding="utf-8")
+    (inputs / "evaluation.txt").write_text("evaluation", encoding="utf-8")
+
+    downloads: list[Path | None] = []
+
+    def fake_base_model_dir(spec: dict[str, Any], scratch: Path | None = None) -> Any:
+        downloads.append(scratch)
+        if scratch is not None:
+            scratch.mkdir(parents=True, exist_ok=True)
+            (scratch / "weights.safetensors").write_bytes(b"w" * 50)
+        return source, scratch
+
+    uploaded: list[tuple[str, str]] = []
+
+    def fake_upload(path: Path, spec: dict[str, Any], kind: str, extra: dict[str, Any]) -> Any:
+        assert path.exists()
+        uploaded.append((path.name, kind))
+        return {"name": path.name, "type": kind, "s3_key": f"x/{path.name}", **extra}
+
+    monkeypatch.setattr(worker, "_base_model_dir", fake_base_model_dir)
+    monkeypatch.setattr(worker, "upload_artifact_file", fake_upload)
+    monkeypatch.setattr(worker, "llama_cpp_commit", lambda: "b13355")
+    monkeypatch.setattr(worker, "_threads", lambda: 8)
+    return {"shared": shared, "downloads": downloads, "uploaded": uploaded}
+
+
+def _part(quantizations: list[str], **options: Any) -> dict[str, Any]:
+    evaluation_sha = options.pop("evaluation_sha", "b" * 64)
+    return {
+        "target": "gguf",
+        "source": "base_model",
+        "output_prefix": "exports/base-models/b/gguf/j",
+        "base_model": {"hf_id": "BILGEM-AI/Bilge-gemma3-27b-translate", "license": "gemma"},
+        "config": {
+            "quantizations": quantizations,
+            "outtype": "bf16",
+            "file_prefix": "Akort-Bilge-gemma3-27b-translate",
+            "imatrix": {"dataset_version_id": "v", "chunks": 160, "context": 512},
+            "evaluation": {"dataset_version_id": "w", "chunks": 20, "context": 512},
+            "keep_series": True,
+            **options,
+        },
+        "inputs": {
+            "imatrix": {"file": "imatrix.txt", "rows": 3, "sha256": "a" * 64},
+            "evaluation": {"file": "evaluation.txt", "rows": 2, "sha256": evaluation_sha},
+        },
+    }
+
+
+def _series_dir(shared: Path) -> Path:
+    (directory,) = (shared / "akort-gguf-series").iterdir()
+    return directory
+
+
+def _quality(tmp_path: Path) -> dict[str, Any]:
+    result = json.loads((tmp_path / "output" / "result.json").read_text(encoding="utf-8"))
+    return dict(result["quality"])
+
+
+def test_a_series_in_parts_converts_once_and_reuses_the_kept_files(
+    worker: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    series_env: dict[str, Any],
+) -> None:
+    tools = FakeTools()
+    monkeypatch.setattr(worker, "_run", tools)
+
+    # Part 1: download, convert, Q8_0 for the imatrix, imatrix, reference, then the types.
+    worker.run(_part(["Q8_0", "Q4_K_M"]))
+    assert tools.tools() == [
+        "convert",
+        "quantize",
+        "imatrix",
+        "perplexity",
+        "perplexity",
+        "quantize",
+        "perplexity",
+    ]
+    kept = _series_dir(series_env["shared"])
+    assert kept.name.startswith("Akort-Bilge-gemma3-27b-translate-BF16-")
+    reference = kept / "Akort-Bilge-gemma3-27b-translate-BF16.gguf"
+    assert reference.is_file()
+    assert (kept / "Akort-Bilge-gemma3-27b-translate.imatrix.gguf").is_file()
+    assert (kept / "reference-logits.bin").is_file()
+    # The download went to the workspace and is gone once the reference exists.
+    assert series_env["downloads"] == [tmp_path / "download"]
+    assert not (tmp_path / "download").exists()
+    # Nothing but the kept files remains: the types were uploaded and deleted.
+    assert not list((tmp_path / "output" / "gguf").glob("*-Q*.gguf"))
+    meta = json.loads((kept / "series.json").read_text(encoding="utf-8"))
+    assert meta["reference"]["llama_cpp_commit"] == "b13355"
+    assert meta["source"]["hf_id"] == "BILGEM-AI/Bilge-gemma3-27b-translate"
+    assert sorted(meta["license_files"]) == [
+        "BILGE_ADDITIONAL_TERMS.txt",
+        "LICENSE",
+        "NOTICE",
+        "prohibited_use_policy.md",
+    ]
+    first = _quality(tmp_path)
+    assert first["reference"] == {"type": "BF16", "ppl": 6.234}
+
+    # Part 2: no download, conversion, imatrix or reference run; only its own type.
+    series_env["uploaded"].clear()
+    tools.calls.clear()
+    worker.run(_part(["Q6_K"]))
+    assert tools.tools() == ["quantize", "perplexity"]
+    quantize = tools.calls[0]
+    assert quantize[quantize.index("--imatrix") + 1] == str(
+        kept / "Akort-Bilge-gemma3-27b-translate.imatrix.gguf"
+    )
+    assert quantize[-4] == str(reference)
+    kld = tools.calls[1]
+    assert kld[kld.index("--kl-divergence-base") + 1] == str(kept / "reference-logits.bin")
+    assert series_env["downloads"] == [tmp_path / "download"]
+    names = [name for name, _kind in series_env["uploaded"]]
+    # Every part carries the license files and the importance matrix.
+    assert "LICENSE" in names and "BILGE_ADDITIONAL_TERMS.txt" in names
+    assert "Akort-Bilge-gemma3-27b-translate.imatrix.gguf" in names
+    second = _quality(tmp_path)
+    assert second["reference"] == first["reference"]
+    assert second["imatrix"] == first["imatrix"]
+    assert second["evaluation"] == first["evaluation"]
+    assert second["source"] == first["source"]
+    assert list(second["quantizations"]) == ["Q6_K"]
+    assert reference.is_file()
+
+    # Last part: reuses the kept files, then deletes them.
+    tools.calls.clear()
+    worker.run(_part(["IQ2_M"], release_series=True))
+    assert tools.tools() == ["quantize", "perplexity"]
+    assert not kept.exists()
+
+
+def test_a_kept_file_is_rebuilt_when_its_inputs_change(
+    worker: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    series_env: dict[str, Any],
+) -> None:
+    tools = FakeTools()
+    monkeypatch.setattr(worker, "_run", tools)
+    worker.run(_part(["Q4_K_M"]))
+
+    # Another evaluation text: the reference probabilities are measured again,
+    # the conversion and the importance matrix are reused.
+    tools.calls.clear()
+    worker.run(_part(["Q5_K_M"], evaluation_sha="c" * 64))
+    assert tools.tools() == ["perplexity", "quantize", "perplexity"]
+
+    # Another llama.cpp build: everything is rebuilt from a fresh download.
+    tools.calls.clear()
+    monkeypatch.setattr(worker, "llama_cpp_commit", lambda: "b14000")
+    worker.run(_part(["Q5_K_M"]))
+    assert tools.tools()[:4] == ["convert", "quantize", "imatrix", "perplexity"]
+    assert len(series_env["downloads"]) == 2
+
+
+def test_q8_0_is_deleted_after_the_imatrix_when_the_series_does_not_include_it(
+    worker: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    series_env: dict[str, Any],
+) -> None:
+    tools = FakeTools()
+    monkeypatch.setattr(worker, "_run", tools)
+    worker.run(_part(["Q4_K_M", "IQ2_M"]))
+    # The first quantize call makes Q8_0 for the imatrix; by the time the series types
+    # are made it is gone (a 27B Q8_0 is 29 GB of disk).
+    assert tools.q8_on_disk_during_quantize[1:] == [False, False]
+    names = [name for name, _kind in series_env["uploaded"]]
+    assert not any(name.endswith("-Q8_0.gguf") for name in names)
+
+
+def test_keeping_files_needs_a_shared_model_cache(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "cache" / "hf"))
+    with pytest.raises(RuntimeError, match="shared model cache"):
+        worker.run(_part(["Q4_K_M"]))
+
+
+def test_two_exports_cannot_use_the_same_kept_files(
+    worker: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    series_env: dict[str, Any],
+) -> None:
+    from export import gguf_series
+
+    holder = gguf_series.open_series(_part(["Q4_K_M"]), "BF16", "Akort-Bilge-gemma3-27b-translate")
+    try:
+        with pytest.raises(RuntimeError, match="Another export is using the kept files"):
+            worker.run(_part(["Q4_K_M"]))
+    finally:
+        holder.close()
+
+
+def test_a_series_downloads_into_the_workspace_unless_the_cache_is_complete(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached = tmp_path / "shared" / "snapshots" / "abc"
+    cached.mkdir(parents=True)
+    (cached / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"a": "model-1.safetensors", "b": "model-2.safetensors"}}),
+        encoding="utf-8",
+    )
+    (cached / "model-1.safetensors").write_bytes(b"1")
+    calls: list[dict[str, Any]] = []
+
+    def fake_snapshot_download(**kwargs: Any) -> str:
+        calls.append(kwargs)
+        if kwargs.get("local_files_only") or "cache_dir" not in kwargs:
+            return str(cached)
+        return str(Path(kwargs["cache_dir"]) / "snapshots" / "abc")
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", fake_snapshot_download)
+    spec = {"base_model": {"hf_id": "BILGEM-AI/Bilge-gemma3-27b-translate"}}
+    scratch = tmp_path / "download"
+
+    # One shard is missing from the shared cache: the model is downloaded into the workspace.
+    path, downloaded = worker._base_model_dir(spec, scratch=scratch)
+    assert downloaded == scratch
+    assert calls[-1]["cache_dir"] == str(scratch)
+    assert path == scratch / "snapshots" / "abc"
+
+    # Complete in the shared cache: used as it is, nothing to delete afterwards.
+    (cached / "model-2.safetensors").write_bytes(b"2")
+    calls.clear()
+    path, downloaded = worker._base_model_dir(spec, scratch=scratch)
+    assert (path, downloaded) == (cached, None)
+    assert len(calls) == 1 and calls[0]["local_files_only"] is True
+
+    # Without a series the shared cache is used as before.
+    calls.clear()
+    worker._base_model_dir(spec)
+    assert "cache_dir" not in calls[0] and "local_files_only" not in calls[0]

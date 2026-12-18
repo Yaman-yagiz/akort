@@ -131,5 +131,38 @@ describe('GGUF from base model dialog', () => {
       context: 512,
     })
     expect(body.config).not.toHaveProperty('evaluation')
+    // A single export by default: nothing is kept for a next part.
+    expect(body.config).not.toHaveProperty('keep_series')
+  })
+
+  it('a large model is made in parts: the first keeps the conversion, the last deletes it', async () => {
+    const { calls } = routes()
+    renderWithProviders(
+      <BaseModelGgufDialog open onClose={() => {}} projectId="p-1" onCreated={() => {}} />,
+    )
+    await waitFor(async () =>
+      expect((await optionsOf(t('exports.baseGguf.model'))).join(' ')).toMatch(/Bilge-9B-base/),
+    )
+    await choose(t('exports.baseGguf.model'), /Bilge-9B-base/)
+    // The release option only appears once keeping is on.
+    expect(screen.queryByLabelText(t('exports.baseGguf.series.release'))).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText(t('exports.baseGguf.series.keep')))
+    expect(screen.getByText(t('exports.baseGguf.series.keepHint'))).toBeInTheDocument()
+
+    const start = screen.getByRole('button', { name: /^Start|başlat$/ })
+    await userEvent.click(start)
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true))
+    const first = calls.filter((call) => call.method === 'POST').at(-1)?.body as {
+      config: Record<string, unknown>
+    }
+    expect(first.config).toMatchObject({ keep_series: true, release_series: false })
+
+    await userEvent.click(screen.getByLabelText(t('exports.baseGguf.series.release')))
+    await userEvent.click(start)
+    await waitFor(() => expect(calls.filter((call) => call.method === 'POST')).toHaveLength(2))
+    const last = calls.filter((call) => call.method === 'POST').at(-1)?.body as {
+      config: Record<string, unknown>
+    }
+    expect(last.config).toMatchObject({ keep_series: true, release_series: true })
   })
 })

@@ -2291,6 +2291,9 @@ export const tr: TranslationSchema = {
       redraft: 'Taslağı bu depo adıyla yeniden oluştur',
       streamed:
         'Dosyalar sunucuda tek tek indirilip yüklenir ve silinir; seri onlarca GB olsa da disk ikinci bir kopya kadar dolmaz.',
+      append: 'Var olan depoya ekle (parça parça seri)',
+      appendHint:
+        'Bu parçanın dosyalarını deponun içindekilere ekler. Sağlama toplamı listesi ve kalite raporu birleştirilir; başka bir metinle ölçülmüş bir parça reddedilir. Kartı yeniden taslaklayın ki depodaki bütün dosyaları listelesin.',
     },
     baseGguf: {
       button: 'Taban modelden GGUF',
@@ -2325,6 +2328,12 @@ export const tr: TranslationSchema = {
       },
       sameText:
         'Kalibrasyon ve değerlendirme aynı metni kullanıyor; ölçüm iyimser çıkar. Farklı bir veri seti ya da bölüm seçin.',
+      series: {
+        keep: 'Dönüşümü sonraki parça için sakla',
+        keepHint:
+          'Bütün serisi diske bir seferde sığmayan bir model için: her dışa aktarımda bir ya da iki tür üretin. Dönüştürülmüş referans, önem matrisi ve referans ölçümü model önbelleğinde kalır; bu modelin sonraki dışa aktarımı yalnızca kendi türlerini üretir.',
+        release: 'Son parça: bitince saklanan dosyaları sil',
+      },
       start_one: '{{count}} türü başlat',
       start_other: '{{count}} türü başlat',
       started: 'GGUF dönüşümü kuyruğa alındı.',
@@ -5054,6 +5063,15 @@ export const tr: TranslationSchema = {
       'Model kartı taslağı yalnızca tamamlanmış, taban modelden GGUF dışa aktarımı içindir.',
     hub_model_card_required:
       'Model kartı (README.md) gerekli: lisans ve kısıtlar ağırlıklarla birlikte gider.',
+    invalid_gguf_series_option: 'Parçalar arasında dosya saklama açık ya da kapalı olmalı.',
+    gguf_series_needs_base_model:
+      'Dışa aktarımlar arasında dosya saklama yalnızca taban modelden üretilen GGUF serisi içindir.',
+    gguf_series_release_needs_keep:
+      'Son parça önceki parçalardan saklanan dosyaları siler; bu yüzden onun da dosya saklaması açık olmalı.',
+    gguf_series_needs_shared_cache:
+      'Parçalar arasında dosya saklamak için ortak model önbelleği (TRAINING_HF_CACHE_VOLUME) gerekir; bu kurulumda her işin kendi önbelleği var.',
+    hub_series_unreadable:
+      'Hub’daki depo okunamadı; bu yüzden kart, daha önce yayımlanan dosyaları listeleyemiyor. Depo adını ve bağlantıyı kontrol edip kartı yeniden taslaklayın.',
     notFoundHint: 'Adres hatalı olabilir ya da kayıt silinmiş veya başka bir projeye ait olabilir.',
     backTo: '{{page}} sayfasına dön',
     admin_required: 'Hazır (doğrulanmış) bir versiyonu yalnızca yönetici silebilir.',

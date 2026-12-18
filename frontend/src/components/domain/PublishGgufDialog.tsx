@@ -43,6 +43,7 @@ export function PublishGgufDialog({
   const [repoId, setRepoId] = useState('')
   const [isPrivate, setIsPrivate] = useState(true)
   const [gated, setGated] = useState(false)
+  const [append, setAppend] = useState(false)
   const [card, setCard] = useState('')
   const [loadingDraft, setLoadingDraft] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -56,7 +57,7 @@ export function PublishGgufDialog({
     try {
       const draft = await api.get<{ markdown: string }>(
         `/v1/exports/${source.id}/hub-card-draft`,
-        repo ? { repo_id: repo } : {},
+        repo ? { repo_id: repo, ...(append ? { append: true } : {}) } : {},
       )
       setCard(draft.markdown)
     } catch (exception) {
@@ -85,6 +86,7 @@ export function PublishGgufDialog({
           source_export_id: source.id,
           private: isPrivate,
           gated: !isPrivate && gated,
+          append,
           model_card: card,
         },
       })
@@ -157,6 +159,12 @@ export function PublishGgufDialog({
               />
             </>
           )}
+          <Switch
+            checked={append}
+            onChange={(event) => setAppend(event.target.checked)}
+            label={t('exports.publishGguf.append')}
+            description={t('exports.publishGguf.appendHint')}
+          />
           <Field label={t('exports.publishGguf.card')} hint={t('exports.publishGguf.cardHint')}>
             <Textarea
               value={card}

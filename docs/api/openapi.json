@@ -10496,6 +10496,18 @@
             }
           },
           {
+            "name": "append",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "A series published in parts: also list the files already in the repository.",
+              "default": false,
+              "title": "Append"
+            },
+            "description": "A series published in parts: also list the files already in the repository."
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,

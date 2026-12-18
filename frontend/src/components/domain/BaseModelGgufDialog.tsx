@@ -224,6 +224,8 @@ export function BaseModelGgufDialog({
   }
   const [imatrix, setImatrix] = useState<TextSourceState>(empty)
   const [evaluation, setEvaluation] = useState<TextSourceState>({ ...empty, chunks: 40 })
+  const [keepSeries, setKeepSeries] = useState(false)
+  const [releaseSeries, setReleaseSeries] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const create = useCreateExport()
 
@@ -256,6 +258,7 @@ export function BaseModelGgufDialog({
           ...(prefix.trim() ? { file_prefix: prefix.trim() } : {}),
           ...(textSource(imatrix) ? { imatrix: textSource(imatrix) } : {}),
           ...(textSource(evaluation) ? { evaluation: textSource(evaluation) } : {}),
+          ...(keepSeries ? { keep_series: true, release_series: releaseSeries } : {}),
         },
       })
       onCreated(job)
@@ -362,6 +365,21 @@ export function BaseModelGgufDialog({
             />
           </>
         )}
+        <fieldset className="space-y-2 rounded-panel border border-line p-3">
+          <Checkbox
+            checked={keepSeries}
+            onChange={(event) => setKeepSeries(event.target.checked)}
+            label={t('exports.baseGguf.series.keep')}
+          />
+          <p className="text-2xs text-ink-faint">{t('exports.baseGguf.series.keepHint')}</p>
+          {keepSeries && (
+            <Checkbox
+              checked={releaseSeries}
+              onChange={(event) => setReleaseSeries(event.target.checked)}
+              label={t('exports.baseGguf.series.release')}
+            />
+          )}
+        </fieldset>
         {imatrixOn &&
           evaluation.enabled &&
           imatrix.versionId === evaluation.versionId &&

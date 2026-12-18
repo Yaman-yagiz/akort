@@ -151,3 +151,49 @@ def test_provider_ignores_non_gguf_templates(monkeypatch: pytest.MonkeyPatch) ->
     _configure(monkeypatch, "", "")
     _assert_llama_cpp_paths("llm-sft-lora")
     _assert_llama_cpp_paths("export-adapter-only")
+
+
+# --- A large base model built in parts (keep_series / release_series) -----
+
+
+def test_series_options_are_only_for_base_model_series() -> None:
+    from app.services.exports import _resolve_config
+
+    # Trained version: no series; absent options leave the config as it was.
+    plain = _resolve_config(ExportTarget.GGUF, {"quantizations": ["Q4_K_M"]})
+    assert "keep_series" not in plain and "release_series" not in plain
+    with pytest.raises(ValidationError) as exc:
+        _resolve_config(ExportTarget.GGUF, {"keep_series": True})
+    assert exc.value.code == "gguf_series_needs_base_model"
+
+    # Base model: kept, released, and the rules between the two.
+    kept = _resolve_config(ExportTarget.GGUF, {"keep_series": True}, from_base=True)
+    assert (kept["keep_series"], kept["release_series"]) == (True, False)
+    last = _resolve_config(
+        ExportTarget.GGUF, {"keep_series": True, "release_series": True}, from_base=True
+    )
+    assert last["release_series"] is True
+    off = _resolve_config(ExportTarget.GGUF, {"keep_series": False}, from_base=True)
+    assert "keep_series" not in off
+    with pytest.raises(ValidationError) as exc:
+        _resolve_config(ExportTarget.GGUF, {"release_series": True}, from_base=True)
+    assert exc.value.code == "gguf_series_release_needs_keep"
+    with pytest.raises(ValidationError) as exc:
+        _resolve_config(ExportTarget.GGUF, {"keep_series": "yes"}, from_base=True)
+    assert exc.value.code == "invalid_gguf_series_option"
+
+
+def test_keeping_files_needs_the_shared_model_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import settings
+    from app.services.exports import assert_series_cache_available
+
+    monkeypatch.setattr(settings, "compute_provider", "local-docker")
+    monkeypatch.setattr(settings, "training_hf_cache_volume", "akort_hf-cache")
+    assert_series_cache_available()
+    monkeypatch.setattr(settings, "training_hf_cache_volume", " ")
+    with pytest.raises(ValidationError) as exc:
+        assert_series_cache_available()
+    assert exc.value.code == "gguf_series_needs_shared_cache"
+    # On the host path the model cache is the host's own, shared by every job.
+    monkeypatch.setattr(settings, "compute_provider", "local-process")
+    assert_series_cache_available()

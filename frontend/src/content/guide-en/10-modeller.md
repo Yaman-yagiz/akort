@@ -504,6 +504,50 @@ when the two-person rule is on.
   and `SHA256SUMS`.
 - The server downloads, uploads and deletes the files one at a time, so a series of tens of GB
   does not need disk room for a second copy.
+- The repository's visibility follows the publish. Publishing to an existing private repository
+  with **Public** chosen opens it.
+
+### A large model in parts
+
+A model's whole series does not always fit on the disk at once. For a 27B model, the download
+(55 GB), the BF16 reference (55 GB) and eight finished types in the object store (about 140 GB)
+add up to roughly 300 GB. Such a model is made in parts of one or two types:
+
+1. Start the first part with **Keep the conversion for the next part** turned on. It downloads
+   and converts the model, computes the importance matrix and the reference probabilities, and
+   makes its types. The BF16 reference, the importance matrix and the reference probabilities
+   stay in the shared model cache, under `akort-gguf-series/`. The downloaded weights are deleted
+   as soon as the reference exists, because the reference replaces them.
+2. Publish the part with **Add to the existing repository** turned on (below), check the
+   repository, then delete the export to free its space in the object store.
+3. Start the next part of the same model with the same settings and the same file name prefix,
+   with keeping turned on again. It reuses the kept files and only makes, measures and uploads its
+   own types.
+4. In the last part, also turn on **Last part: delete the kept files when it is done**.
+
+A kept file is used again only while it still fits: the same model, intermediate type and file
+name prefix, the same llama.cpp build, and for the importance matrix and the reference
+probabilities the same text with the same chunk settings. Anything else makes it again, so every
+file in a series comes from the same inputs. Two exports cannot use the same kept files at once;
+the second one stops with a message. Keeping files needs the shared model cache
+(`TRAINING_HF_CACHE_VOLUME`, set by default); an installation where every job has its own cache
+refuses the option.
+
+The kept files take about the size of the BF16 reference (55 GB for a 27B model) until the last
+part deletes them. If you give up on a series, run one last part with the delete option, or
+remove the model's folder under `akort-gguf-series/` in the `akort_hf-cache` volume.
+
+With **Add to the existing repository**, a publish adds the part's files to what the repository
+already holds:
+
+- `SHA256SUMS` keeps the earlier entries and gets the new ones.
+- The quality report (`<prefix>.quality.json`) gets this part's rows. A part measured against
+  another reference, on another text or from another revision of the original model is refused
+  before any large file is uploaded.
+- With the option on, **Redraft with this repository name** reads the repository, so the card
+  lists every file and every measured row in it.
+- If the repository does not exist yet, the first part creates it private. Keep the earlier parts
+  private, and choose **Public** (and the access gate) for the last one.
 
 ### vLLM-ready
 

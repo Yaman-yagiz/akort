@@ -9,6 +9,7 @@ object store are fakes.
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -128,7 +129,11 @@ def test_files_are_streamed_one_by_one_and_committed_once(
     assert license_op.path_or_fileobj == b"Apache-2.0 + additional terms"
     sums = hub.commits[0][-1].path_or_fileobj.decode()
     assert f"{hashlib.sha256(big).hexdigest()}  Akort-Bilge-9B-base-Q4_K_M.gguf" in sums
-    assert hub.settings == {"repo_id": "someone/Akort-Bilge-9B-base-GGUF", "gated": "auto"}
+    assert hub.settings == {
+        "repo_id": "someone/Akort-Bilge-9B-base-GGUF",
+        "private": False,
+        "gated": "auto",
+    }
     assert hub.repos[0]["private"] is False
 
 
@@ -143,7 +148,8 @@ def test_a_private_repo_is_not_gated_and_a_bad_checksum_stops_the_publish(
     monkeypatch.setattr(worker, "tool_versions", lambda extra: extra)
 
     worker.run(_spec(objects, private=True))
-    assert hub.settings == {}
+    # The visibility follows the publish; a private repository gets no gate.
+    assert hub.settings == {"repo_id": "someone/Akort-Bilge-9B-base-GGUF", "private": True}
 
     spec = _spec(objects, private=True)
     spec["source_files"][0]["sha256"] = "0" * 64
@@ -217,3 +223,164 @@ def test_an_http_4xx_is_not_retried_and_a_lasting_outage_gives_up(
     with pytest.raises(ConnectionError):
         _flaky_run(worker, tmp_path, monkeypatch, outage, waits)
     assert waits == list(worker.RETRY_WAITS_SECONDS)
+
+
+# --- A series built in parts: append to the repository ----------------------
+
+
+class SeriesHub(FakeHub):
+    """A Hub repository that already holds earlier parts of the series."""
+
+    def __init__(self, staging: Path, files: dict[str, bytes] | None) -> None:
+        super().__init__(staging)
+        self.files = files
+
+    def repo_exists(self, repo_id: str, **_: Any) -> bool:
+        return self.files is not None
+
+    def list_repo_files(self, repo_id: str, **_: Any) -> list[str]:
+        assert self.files is not None
+        return list(self.files)
+
+    def hf_hub_download(self, *, repo_id: str, filename: str, local_dir: str, **_: Any) -> str:
+        assert self.files is not None
+        path = Path(local_dir) / filename
+        path.write_bytes(self.files[filename])
+        return str(path)
+
+
+def _quality(rows: dict[str, Any], *, evaluation_sha: str = "e" * 64) -> bytes:
+    report = {
+        "reference": {"type": "BF16", "ppl": 9.5},
+        "evaluation": {"sha256": evaluation_sha, "chunks": 20, "context": 512},
+        "imatrix": {"sha256": "i" * 64, "chunks": 160, "context": 512},
+        "quantizations": rows,
+        "source": {"hf_id": "BILGEM-AI/Bilge-gemma3-27b-translate", "revision": "e9e6fcf"},
+    }
+    return json.dumps(report).encode()
+
+
+PREFIX = "Akort-Bilge-gemma3-27b-translate"
+
+
+def _append_spec(objects: dict[str, bytes], *, private: bool) -> dict[str, Any]:
+    spec = _spec(objects, private=private)
+    spec["config"]["repo_id"] = f"someone/{PREFIX}-GGUF"
+    spec["config"]["append"] = True
+    for item in spec["source_files"]:
+        if item["name"].endswith(".quality.json"):
+            item["type"] = "quality-report"
+    return spec
+
+
+def _part_two(big: bytes, *, evaluation_sha: str = "e" * 64) -> dict[str, bytes]:
+    return {
+        "exports/base-models/b/gguf/k/LICENSE": b"Gemma Terms of Use",
+        f"exports/base-models/b/gguf/k/{PREFIX}-Q6_K.gguf": big,
+        f"exports/base-models/b/gguf/k/{PREFIX}.quality.json": _quality(
+            {"Q6_K": {"kld_mean": 0.01}}, evaluation_sha=evaluation_sha
+        ),
+    }
+
+
+def _repo_after_part_one() -> dict[str, bytes]:
+    q8 = b"8" * 10
+    quality = _quality({"Q8_0": {"kld_mean": 0.002}})
+    sums = (
+        f"{hashlib.sha256(b'Gemma Terms of Use').hexdigest()}  LICENSE\n"
+        f"{hashlib.sha256(q8).hexdigest()}  {PREFIX}-Q8_0.gguf\n"
+        f"{hashlib.sha256(quality).hexdigest()}  {PREFIX}.quality.json\n"
+    )
+    return {
+        "LICENSE": b"Gemma Terms of Use",
+        f"{PREFIX}-Q8_0.gguf": q8,
+        f"{PREFIX}.quality.json": quality,
+        "README.md": b"# old card",
+        "SHA256SUMS": sums.encode(),
+    }
+
+
+def test_a_part_is_added_and_the_checksums_and_quality_are_merged(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    big = b"G" * (worker.SMALL_FILE_BYTES + 1)
+    objects = _part_two(big)
+    hub = SeriesHub(tmp_path / "output" / "hub", _repo_after_part_one())
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr("common.reporter.s3_client", lambda: FakeS3(objects))
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token: hub)
+    monkeypatch.setattr(worker, "tool_versions", lambda extra: extra)
+
+    worker.run(_append_spec(objects, private=True))
+
+    # The existing repository is not created again; the part goes into one commit.
+    assert hub.repos == []
+    (operations,) = hub.commits
+    by_name = {op.path_in_repo: op for op in operations}
+    # The quality report is handled first (it decides whether the part fits).
+    assert operations[0].path_in_repo == f"{PREFIX}.quality.json"
+    merged = json.loads(by_name[f"{PREFIX}.quality.json"].path_or_fileobj)
+    assert set(merged["quantizations"]) == {"Q8_0", "Q6_K"}
+    sums = by_name["SHA256SUMS"].path_or_fileobj.decode()
+    # The earlier part's file keeps its entry; the merged report gets its new checksum.
+    assert f"{hashlib.sha256(b'8' * 10).hexdigest()}  {PREFIX}-Q8_0.gguf" in sums
+    assert f"{hashlib.sha256(big).hexdigest()}  {PREFIX}-Q6_K.gguf" in sums
+    merged_bytes = by_name[f"{PREFIX}.quality.json"].path_or_fileobj
+    assert f"{hashlib.sha256(merged_bytes).hexdigest()}  {PREFIX}.quality.json" in sums
+    assert sums.count(f"{PREFIX}.quality.json") == 1
+    assert "README.md" not in sums
+    assert hub.settings == {"repo_id": f"someone/{PREFIX}-GGUF", "private": True}
+
+
+def test_a_part_measured_on_other_text_is_refused_before_the_large_files(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    big = b"G" * (worker.SMALL_FILE_BYTES + 1)
+    objects = _part_two(big, evaluation_sha="f" * 64)
+    hub = SeriesHub(tmp_path / "output" / "hub", _repo_after_part_one())
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr("common.reporter.s3_client", lambda: FakeS3(objects))
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token: hub)
+
+    with pytest.raises(RuntimeError, match="evaluation settings differ"):
+        worker.run(_append_spec(objects, private=True))
+    assert hub.preuploaded == [] and hub.commits == []
+
+
+def test_the_first_part_creates_a_private_repository_and_the_last_opens_it(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    big = b"G" * (worker.SMALL_FILE_BYTES + 1)
+    objects = _part_two(big)
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr("common.reporter.s3_client", lambda: FakeS3(objects))
+    monkeypatch.setattr(worker, "tool_versions", lambda extra: extra)
+
+    new_repo = SeriesHub(tmp_path / "output" / "hub", None)
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token: new_repo)
+    worker.run(_append_spec(objects, private=True))
+    assert new_repo.repos[0]["private"] is True
+    sums = {op.path_in_repo: op for op in new_repo.commits[0]}["SHA256SUMS"]
+    assert sums.path_or_fileobj.decode().count("\n") == 3
+
+    # The last part asks for a public, gated repository: the settings follow it.
+    last = SeriesHub(tmp_path / "output" / "hub", _repo_after_part_one())
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token: last)
+    worker.run(_append_spec(objects, private=False))
+    assert last.settings == {
+        "repo_id": f"someone/{PREFIX}-GGUF",
+        "private": False,
+        "gated": "auto",
+    }
+
+
+def test_merging_refuses_another_revision_of_the_original(worker: Any) -> None:
+    existing = json.loads(_quality({"Q8_0": {}}))
+    new = json.loads(_quality({"Q6_K": {}}))
+    new["source"]["revision"] = "0000000"
+    with pytest.raises(RuntimeError, match="revision 0000000"):
+        worker.merge_quality(existing, new)
+    assert worker.parse_checksums("abc  a.gguf\n\nbad line\ndef  b.gguf\n") == {
+        "a.gguf": "abc",
+        "b.gguf": "def",
+    }

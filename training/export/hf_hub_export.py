@@ -17,6 +17,7 @@ Security notes:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -158,6 +159,79 @@ def _with_retries(what: str, call: Any) -> Any:
     raise AssertionError("unreachable")
 
 
+# What has to match for two parts of a series to share one quality report: the
+# reference type and the exact evaluation and calibration text and chunk settings.
+QUALITY_IDENTITY = {
+    "reference": ("type",),
+    "evaluation": ("sha256", "chunks", "context"),
+    "imatrix": ("sha256", "chunks", "context"),
+}
+CHECKSUMS_NAME = "SHA256SUMS"
+
+
+def merge_quality(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """The repository's quality report plus this part's rows.
+
+    The rows are only comparable if every part was measured against the same reference
+    on the same text; a part that was not is refused rather than mixed in.
+    """
+    for section, keys in QUALITY_IDENTITY.items():
+        old, current = existing.get(section), new.get(section)
+        if (old is None) != (current is None) or (
+            old is not None and any(old.get(k) != current.get(k) for k in keys)
+        ):
+            raise RuntimeError(
+                f"This part's {section} settings differ from the series already in the "
+                "repository, so its measurements cannot be compared with the others. Build "
+                "the part with the same settings, or publish it to a new repository."
+            )
+    old_revision = (existing.get("source") or {}).get("revision")
+    new_revision = (new.get("source") or {}).get("revision")
+    if old_revision and new_revision and old_revision != new_revision:
+        raise RuntimeError(
+            f"This part was converted from revision {new_revision} of the original model, "
+            f"the repository holds files from revision {old_revision}. Publish it to a new "
+            "repository."
+        )
+    rows = {**(existing.get("quantizations") or {}), **(new.get("quantizations") or {})}
+    return {**existing, "quantizations": rows}
+
+
+def parse_checksums(text: str) -> dict[str, str]:
+    """`<sha256>  <name>` lines (sha256sum format) as {name: sha256}."""
+    sums: dict[str, str] = {}
+    for line in text.splitlines():
+        digest, _, name = line.strip().partition("  ")
+        if digest and name:
+            sums[name] = digest
+    return sums
+
+
+def _repo_text(api: Any, repo_id: str, name: str, existing: set[str]) -> str | None:
+    """A small text file from the repository, or None if it is not there."""
+    if name not in existing:
+        return None
+    target = OUTPUT_DIR / "hub-existing"
+    target.mkdir(parents=True, exist_ok=True)
+    path = _with_retries(
+        name,
+        lambda: api.hf_hub_download(
+            repo_id=repo_id, filename=name, repo_type="model", local_dir=str(target)
+        ),
+    )
+    return Path(path).read_text(encoding="utf-8")
+
+
+def _existing_series(api: Any, repo_id: str) -> tuple[set[str], dict[str, str]]:
+    """Files already in the repository and their checksums (empty for a new repository)."""
+    if not _with_retries("repository check", lambda: api.repo_exists(repo_id, repo_type="model")):
+        return set(), {}
+    existing = set(_with_retries("file list", lambda: api.list_repo_files(repo_id)))
+    sums_text = _repo_text(api, repo_id, CHECKSUMS_NAME, existing)
+    log(f"Adding to the existing repository: {len(existing)} files already there")
+    return existing, parse_checksums(sums_text or "")
+
+
 def _stream_publish(
     api: Any,
     spec: dict[str, Any],
@@ -165,12 +239,17 @@ def _stream_publish(
     repo_id: str,
     commit_message: str,
     create_pr: bool,
+    append: bool = False,
 ) -> tuple[Any, list[dict[str, Any]]]:
     """Downloads the source files one by one, pre-uploads them to the Hub and deletes
     them; makes a single commit.
 
     If a GGUF series produced from a base model (9B: ~70 GB) were first downloaded
     to the workspace in full, the disk would fill by a second copy.
+
+    `append` (a series built in parts): the files are added to what the repository
+    already holds; `SHA256SUMS` keeps the earlier entries and the quality report is
+    merged (`merge_quality`, checked before any large file is uploaded).
     """
     from common.reporter import s3_client
     from huggingface_hub import CommitOperationAdd
@@ -178,18 +257,36 @@ def _stream_publish(
     staging = OUTPUT_DIR / "hub"
     staging.mkdir(parents=True, exist_ok=True)
     client = s3_client()
+    existing, sums = _existing_series(api, repo_id) if append else (set(), {})
+    items = [
+        item
+        for item in spec["source_files"]
+        if not (
+            str(item["name"]) in SKIP_NAMES
+            or Path(str(item["name"])).suffix in SKIP_SUFFIXES
+            or "/" in str(item["name"])
+        )
+    ]
+    # The quality report is small and decides whether this part fits the series:
+    # it is handled first, so a mismatch stops the publish before the large files.
+    items.sort(key=lambda item: item.get("type") != "quality-report")
     operations: list[Any] = []
     files: list[dict[str, Any]] = []
-    for item in spec["source_files"]:
+    for item in items:
         name = str(item["name"])
-        if name in SKIP_NAMES or Path(name).suffix in SKIP_SUFFIXES or "/" in name:
-            continue
         local = staging / name
         client.download_file(EXPORT_BUCKET, item["s3_key"], str(local))
         size = local.stat().st_size
         digest = sha256_file(local)
         if item.get("sha256") and item["sha256"] != digest:
             raise RuntimeError(f"Checksum mismatch, publishing stopped: {name}")
+        if append and item.get("type") == "quality-report":
+            current = _repo_text(api, repo_id, name, existing)
+            if current is not None:
+                merged = merge_quality(json.loads(current), json.loads(local.read_text("utf-8")))
+                local.write_text(json.dumps(merged, indent=2, ensure_ascii=False), "utf-8")
+                size, digest = local.stat().st_size, sha256_file(local)
+                log(f"  quality report merged: {len(merged['quantizations'])} types in total")
         if size < SMALL_FILE_BYTES:
             operation = CommitOperationAdd(path_in_repo=name, path_or_fileobj=local.read_bytes())
         else:
@@ -210,8 +307,11 @@ def _stream_publish(
         raise RuntimeError(
             "No model card; the license and restrictions must travel with the weights."
         )
-    sums = "".join(f"{f['sha256']}  {f['name']}\n" for f in files)
-    for name, body in (("README.md", card), ("SHA256SUMS", sums)):
+    sums.update({f["name"]: f["sha256"] for f in files})
+    sums.pop("README.md", None)
+    sums.pop(CHECKSUMS_NAME, None)
+    body_sums = "".join(f"{digest}  {name}\n" for name, digest in sums.items())
+    for name, body in (("README.md", card), (CHECKSUMS_NAME, body_sums)):
         data = body.encode("utf-8")
         operations.append(CommitOperationAdd(path_in_repo=name, path_or_fileobj=data))
         files.append({"name": name, "size_bytes": len(data), "sha256": None})
@@ -319,6 +419,7 @@ def _run_streamed(
     """Publishes a GGUF series produced from a base model (files are streamed one by one)."""
     config = spec.get("config") or {}
     total = sum(int(item.get("size_bytes") or 0) for item in spec["source_files"])
+    append = bool(config.get("append"))
     log(f"Repository: {repo_id} ({'private' if private else 'PUBLIC'})")
     count = len(spec["source_files"])
     log(f"Uploading {count} files + README.md + SHA256SUMS, ~{human_size(total)} in total")
@@ -327,14 +428,29 @@ def _run_streamed(
 
     api = HfApi(token=token)
     started = time.time()
-    api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
+    if not append:
+        api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
+    elif not _with_retries("repository check", lambda: api.repo_exists(repo_id, repo_type="model")):
+        # The first part of a series made with `append`: the repository is created
+        # private and opened by the part that asks for it.
+        api.create_repo(repo_id=repo_id, repo_type="model", private=True, exist_ok=True)
     commit, files = _stream_publish(
-        api, spec, repo_id=repo_id, commit_message=commit_message, create_pr=create_pr
+        api,
+        spec,
+        repo_id=repo_id,
+        commit_message=commit_message,
+        create_pr=create_pr,
+        append=append,
     )
     gated = bool(config.get("gated")) and not private
+    # The repository's visibility follows this publish: `create_repo(exist_ok=True)`
+    # leaves an existing repository as it was, so a series built privately in parts
+    # would otherwise never open. Whoever downloads a gated repository accepts the
+    # terms (the license and restrictions in the model card).
+    settings: dict[str, Any] = {"private": private}
     if gated:
-        # Whoever downloads accepts the terms (the license and restrictions in the model card).
-        api.update_repo_settings(repo_id=repo_id, gated="auto")
+        settings["gated"] = "auto"
+    api.update_repo_settings(repo_id=repo_id, **settings)
     commit_url = getattr(commit, "commit_url", None) or str(commit)
     pr_url = getattr(commit, "pr_url", None)
     log(f"Uploaded: {commit_url}")

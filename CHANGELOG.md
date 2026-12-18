@@ -9,7 +9,28 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Added
+
+- A GGUF series of a large base model can be made in parts. A 27B model's download (55 GB),
+  BF16 reference (55 GB) and eight finished types (~140 GB) do not fit on a workstation disk
+  at once. With "Keep the conversion for the next part", an export keeps the BF16 reference,
+  the importance matrix and the reference probabilities in the shared model cache and deletes
+  the download once the reference exists; the next export of the same model reuses them and
+  only makes, measures and uploads its own types. A kept file is reused only for the same
+  model, intermediate type, file prefix and llama.cpp build, and the same text and chunk
+  settings; otherwise it is made again. The last part deletes the kept files.
+- Publishing a GGUF series to the Hub can add a part to an existing repository: the
+  `SHA256SUMS` list keeps the earlier entries, the quality report is merged, and a part
+  measured against another reference, on another text or from another revision of the
+  original model is refused before any large file is uploaded. The card draft can read the
+  repository and list every file in it.
+
 ### Changed
+
+- A GGUF export that computes an importance matrix deletes its Q8_0 right after the matrix
+  when Q8_0 is not one of the requested types (29 GB for a 27B model).
+- The visibility of a Hub repository follows the publish: publishing to an existing private
+  repository with "Public" chosen opens it. It used to stay as it was.
 
 - Run comparison and the promotion gate decide whether a difference is real with a paired
   test. Both results were measured on the same examples, so the two prediction files are

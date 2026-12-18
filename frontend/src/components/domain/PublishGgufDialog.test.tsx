@@ -69,8 +69,44 @@ describe('Publishing a GGUF series to the Hub', () => {
         source_export_id: 'gguf-1',
         private: false,
         gated: true,
+        append: false,
         model_card: '# card for example-user/Akort-Bilge-9B-base-GGUF',
       },
+    })
+  })
+
+  it('a part of a series is added to the repository; its card lists what is already there', async () => {
+    const { calls } = stubApi({
+      'GET /v1/exports/gguf-1/hub-card-draft': (call: { query: URLSearchParams }) => ({
+        markdown: `# card${call.query.get('append') === 'true' ? ' with the earlier parts' : ''}`,
+      }),
+      'POST /v1/exports': { id: 'pub-2', status: 'queued' },
+    })
+    const close = vi.fn()
+    renderWithProviders(<PublishGgufDialog open onClose={close} source={SOURCE} />)
+    const card = await screen.findByDisplayValue('# card')
+
+    await userEvent.type(
+      screen.getByPlaceholderText('username/Akort-Bilge-9B-base-GGUF'),
+      'example-user/Akort-Bilge-9B-base-GGUF',
+    )
+    await userEvent.click(
+      screen.getByRole('switch', { name: new RegExp(escape(t('exports.publishGguf.append'))) }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: t('exports.publishGguf.redraft') }))
+    await waitFor(() => expect(card).toHaveValue('# card with the earlier parts'))
+    const draft = calls.filter((call) => call.path === '/v1/exports/gguf-1/hub-card-draft').at(-1)
+    expect(draft?.query.get('repo_id')).toBe('example-user/Akort-Bilge-9B-base-GGUF')
+
+    await userEvent.click(screen.getByRole('button', { name: t('exports.publish.submit') }))
+    const confirm = await screen.findByRole('dialog', { name: t('exports.publish.submit') })
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: t('exports.publish.submit') }),
+    )
+    await waitFor(() => expect(close).toHaveBeenCalled())
+    const post = calls.find((call) => call.method === 'POST' && call.path === '/v1/exports')
+    expect(post?.body).toMatchObject({
+      config: { private: true, gated: false, append: true },
     })
   })
 })

@@ -2306,6 +2306,9 @@ export const en = {
       redraft: 'Redraft with this repository name',
       streamed:
         'The server downloads, uploads and deletes the files one at a time, so a series of tens of GB does not need room for a second copy.',
+      append: 'Add to the existing repository (a series in parts)',
+      appendHint:
+        'Adds this part’s files to what the repository already holds. The checksum list and the quality report are merged, and a part measured on other text is refused. Redraft the card so it lists every file in the repository.',
     },
     baseGguf: {
       button: 'GGUF from a base model',
@@ -2340,6 +2343,12 @@ export const en = {
       },
       sameText:
         'Calibration and evaluation use the same text, so the measurement is optimistic. Choose another dataset or split.',
+      series: {
+        keep: 'Keep the conversion for the next part',
+        keepHint:
+          'For a model whose whole series does not fit on the disk at once: make one or two types per export. The converted reference, the importance matrix and the reference measurement stay in the model cache, and the next export of this model only makes its own types.',
+        release: 'Last part: delete the kept files when it is done',
+      },
       start_one: 'Start {{count}} type',
       start_other: 'Start {{count}} types',
       started: 'GGUF conversion queued.',
@@ -5081,6 +5090,15 @@ export const en = {
       'A model card draft is only for a finished GGUF export from a base model.',
     hub_model_card_required:
       'A model card (README.md) is required: the license and restrictions travel with the weights.',
+    invalid_gguf_series_option: 'Keeping files between parts must be on or off.',
+    gguf_series_needs_base_model:
+      'Keeping files between exports is only for a GGUF series made from a base model.',
+    gguf_series_release_needs_keep:
+      'The last part deletes the files kept from the earlier parts, so it has to keep files too.',
+    gguf_series_needs_shared_cache:
+      'Keeping files between parts needs the shared model cache (TRAINING_HF_CACHE_VOLUME); in this installation each job has its own cache.',
+    hub_series_unreadable:
+      'The repository on the Hub could not be read, so the card cannot list the files already published. Check the repository name and the connection, then draft the card again.',
     notFoundHint:
       'The address may be wrong, or the record was deleted or belongs to another project.',
     backTo: 'Back to {{page}}',

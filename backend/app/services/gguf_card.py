@@ -76,8 +76,18 @@ async def _dataset_label(session: AsyncSession, version_id: str | None) -> str:
     return f'"{row[0]}" v{row[1]}' if row else version_id
 
 
-async def draft_card(session: AsyncSession, job: ExportJob, *, repo_id: str | None) -> str:
-    """README.md draft for a completed GGUF export built from a base model (untrained)."""
+async def draft_card(
+    session: AsyncSession,
+    job: ExportJob,
+    *,
+    repo_id: str | None,
+    existing: dict[str, Any] | None = None,
+) -> str:
+    """README.md draft for a completed GGUF export built from a base model (untrained).
+
+    `existing` (a series published in parts, see hub_series): the files and quality
+    rows already in the repository are listed together with this export's.
+    """
     if (
         job.base_model_id is None
         or job.target != str(ExportTarget.GGUF)
@@ -102,16 +112,24 @@ async def draft_card(session: AsyncSession, job: ExportJob, *, repo_id: str | No
     )
     config = job.config_json or {}
     quality = job.quality_json or {}
-    rows: dict[str, dict[str, Any]] = quality.get("quantizations") or {}
+    published: dict[str, int] = dict((existing or {}).get("files") or {})
+    published_rows = ((existing or {}).get("quality") or {}).get("quantizations") or {}
+    rows: dict[str, dict[str, Any]] = {**published_rows, **(quality.get("quantizations") or {})}
     prefix = str(config.get("file_prefix") or "model")
     source = base.hf_id or base.display_name
     repo = repo_id or f"<namespace>/{prefix}-GGUF"
     title = repo.split("/", 1)[-1]
     commit = str((job.tool_versions_json or {}).get("llama_cpp_commit") or "unknown")
     revision = (quality.get("source") or {}).get("revision")
-    ggufs = [a for a in artifacts if a.type == "gguf"]
-    ggufs.sort(key=lambda a: -a.size_bytes)
-    names = {a.name for a in artifacts}
+    # (name, size): files already in the repository, then this export's (same name wins).
+    sizes = {
+        name: size
+        for name, size in published.items()
+        if name.endswith(".gguf") and not name.endswith(".imatrix.gguf")
+    }
+    sizes.update({a.name: a.size_bytes for a in artifacts if a.type == "gguf"})
+    ggufs = sorted(sizes.items(), key=lambda item: -item[1])
+    names = {a.name for a in artifacts} | set(published)
     license_files = [a.name for a in artifacts if a.type == "license"]
     imatrix = quality.get("imatrix")
     evaluation = quality.get("evaluation")
@@ -151,12 +169,12 @@ async def draft_card(session: AsyncSession, job: ExportJob, *, repo_id: str | No
         "| File | Type | Size | KLD (mean) ↓ | Same top token ↑ | Notes |",
         "|---|---|---|---|---|---|",
     ]
-    for artifact in ggufs:
-        quant = str(artifact.name.rsplit("-", 1)[-1].removesuffix(".gguf"))
+    for name, size in ggufs:
+        quant = str(name.rsplit("-", 1)[-1].removesuffix(".gguf"))
         row = rows.get(quant, {})
         top = row.get("same_top_p")
         lines.append(
-            f"| [{artifact.name}](./{artifact.name}) | {quant} | {_gb(artifact.size_bytes)} | "
+            f"| [{name}](./{name}) | {quant} | {_gb(size)} | "
             f"{_num(row.get('kld_mean'), 4)} | {'—' if top is None else f'{top:.1f} %'} | "
             f"{GUIDE.get(quant, '')} |"
         )
@@ -203,8 +221,8 @@ async def draft_card(session: AsyncSession, job: ExportJob, *, repo_id: str | No
             f"`{str(imatrix.get('sha256', ''))[:16]}…`). The calibration text is separate "
             "from the evaluation text.",
         ]
-    q4 = next((a.name for a in ggufs if a.name.endswith("-Q4_K_M.gguf")), None)
-    example = q4 or (ggufs[len(ggufs) // 2].name if ggufs else f"{prefix}-Q4_K_M.gguf")
+    q4 = next((name for name, _size in ggufs if name.endswith("-Q4_K_M.gguf")), None)
+    example = q4 or (ggufs[len(ggufs) // 2][0] if ggufs else f"{prefix}-Q4_K_M.gguf")
     tag = example.rsplit("-", 1)[-1].removesuffix(".gguf")
     lines += [
         "",

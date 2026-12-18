@@ -514,6 +514,16 @@ async def _resolve_base_publish(
     resolved["model_card"] = card
     # A gate (gated) only makes sense on a public repo: the downloader accepts the terms.
     resolved["gated"] = bool(config.get("gated", False)) and not resolved["private"]
+    # A series built in parts: this part's files are added to the repository; the
+    # checksum list and the quality report are merged with what is already there.
+    append = config.get("append", False)
+    if not isinstance(append, bool):
+        raise ValidationError(
+            "'append' must be true or false.",
+            code="invalid_publish_config",
+            detail={"field": "append"},
+        )
+    resolved["append"] = append
     return resolved
 
 
@@ -541,6 +551,8 @@ async def create_base_model_export_job(
         resolved = _resolve_config(target, config, from_base=True)
         resolved.setdefault("file_prefix", _default_file_prefix(base_model))
         await assert_text_sources(session, project_id, resolved)
+        if resolved.get("keep_series"):
+            assert_series_cache_available()
 
         assert_target_runs_here(target)
         assert_llama_cpp_available(target)
@@ -729,6 +741,7 @@ def _resolve_gguf(resolved: dict[str, Any], *, from_base: bool) -> None:
     for section in ("imatrix", "evaluation"):
         if resolved.get(section) is not None:
             resolved[section] = _text_source(section, resolved[section])
+    _resolve_series_options(resolved, from_base=from_base)
     needs = sorted(set(requested) & GGUF_IMATRIX_REQUIRED)
     if needs and not resolved.get("imatrix"):
         raise ValidationError(
@@ -736,6 +749,54 @@ def _resolve_gguf(resolved: dict[str, Any], *, from_base: bool) -> None:
             "select a calibration dataset or remove these types.",
             code="gguf_imatrix_required",
             detail={"quantizations": needs},
+        )
+
+
+def _resolve_series_options(resolved: dict[str, Any], *, from_base: bool) -> None:
+    """A large base model built in parts (training/export/gguf_series).
+
+    `keep_series` keeps the converted reference, the importance matrix and the reference
+    probabilities for the next export of the same model and reuses them if they exist;
+    `release_series` deletes them at the end (the last part).
+    """
+    keep = resolved.get("keep_series", False)
+    release = resolved.get("release_series", False)
+    for key, value in (("keep_series", keep), ("release_series", release)):
+        if not isinstance(value, bool):
+            raise ValidationError(
+                f"'{key}' must be true or false.",
+                code="invalid_gguf_series_option",
+                detail={"field": key},
+            )
+    resolved.pop("keep_series", None)
+    resolved.pop("release_series", None)
+    if not (keep or release):
+        return
+    if not from_base:
+        raise ValidationError(
+            "Keeping files between exports is only for a GGUF series built from a base model.",
+            code="gguf_series_needs_base_model",
+        )
+    if release and not keep:
+        raise ValidationError(
+            "The last part deletes the files kept from the earlier parts; it has to use them "
+            "too. Turn on keeping files between exports.",
+            code="gguf_series_release_needs_keep",
+        )
+    resolved["keep_series"] = True
+    resolved["release_series"] = release
+
+
+def assert_series_cache_available() -> None:
+    """The kept files live in the shared model cache; a job-local cache keeps nothing."""
+    if (
+        settings.compute_provider == "local-docker"
+        and not settings.training_hf_cache_volume.strip()
+    ):
+        raise ValidationError(
+            "Keeping files between exports needs the shared model cache "
+            "(TRAINING_HF_CACHE_VOLUME); in this installation each job has its own cache.",
+            code="gguf_series_needs_shared_cache",
         )
 
 

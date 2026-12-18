@@ -314,6 +314,27 @@ Tamamlanan bir seri, iş ayrıntısındaki **Hugging Face’e yayınla** düğme
 - Herkese açık depoda **erişim kapısı (gated)** açılabilir: indirenler önce koşulları kabul eder.
 - Depoya GGUF dosyaları, lisans dosyaları, imatrix, kalite raporu, kart ve `SHA256SUMS` gider.
 - Dosyalar sunucuda tek tek indirilip yüklenir ve silinir. Seri onlarca GB olsa da disk ikinci bir kopya kadar dolmaz.
+- Deponun görünürlüğü yayına uyar. Var olan özel bir depoya **Herkese açık** seçilerek yayın yapılırsa depo açılır.
+
+### Büyük bir model, parça parça
+
+Bir modelin bütün serisi diske her zaman bir seferde sığmaz. 27B'lik bir modelde indirme (55 GB), BF16 referans (55 GB) ve nesne deposundaki sekiz hazır tür (~140 GB) toplamda ~300 GB eder. Böyle bir model, her biri bir ya da iki türden oluşan parçalarla üretilir:
+
+1. İlk parçayı **Dönüşümü sonraki parça için sakla** açık başlatın. Bu parça modeli indirip dönüştürür, önem matrisini ve referans olasılıklarını hesaplar, kendi türlerini üretir. BF16 referans, önem matrisi ve referans olasılıkları ortak model önbelleğinde, `akort-gguf-series/` altında kalır. İndirilen ağırlıklar referans oluşur oluşmaz silinir; onların yerini referans tutar.
+2. Parçayı **Var olan depoya ekle** açık yayımlayın (aşağıda), depoyu kontrol edin, sonra dışa aktarımı silip nesne deposundaki yerini boşaltın.
+3. Aynı modelin sonraki parçasını aynı ayarlar ve aynı dosya adı önekiyle, saklama yine açık başlatın. Bu parça saklanan dosyaları kullanır; yalnızca kendi türlerini üretir, ölçer ve yükler.
+4. Son parçada **Son parça: bitince saklanan dosyaları sil** seçeneğini de açın.
+
+Saklanan bir dosya ancak hâlâ uyuyorsa yeniden kullanılır: aynı model, ara tür ve dosya adı öneki, aynı llama.cpp sürümü; önem matrisi ve referans olasılıkları için de aynı metin ve aynı parça ayarları. Bunlardan biri farklıysa dosya yeniden üretilir; böylece serideki her dosya aynı girdilerden çıkar. İki dışa aktarım aynı saklanan dosyaları aynı anda kullanamaz; ikincisi bir mesajla durur. Dosya saklamak ortak model önbelleğini (`TRAINING_HF_CACHE_VOLUME`, varsayılan olarak tanımlı) gerektirir; her işin kendi önbelleği olan bir kurulum bu seçeneği reddeder.
+
+Saklanan dosyalar son parça silene kadar BF16 referans kadar yer tutar (27B'de 55 GB). Bir seriden vazgeçerseniz silme seçeneği açık son bir parça çalıştırın ya da `akort_hf-cache` biriminde `akort-gguf-series/` altındaki model klasörünü silin.
+
+**Var olan depoya ekle** açıkken yayın, parçanın dosyalarını deponun içindekilere ekler:
+
+- `SHA256SUMS` önceki satırları korur, yenileri eklenir.
+- Kalite raporuna (`<önek>.quality.json`) bu parçanın satırları eklenir. Başka bir referansa karşı, başka bir metinle ya da özgün modelin başka bir revizyonundan ölçülmüş bir parça, hiçbir büyük dosya yüklenmeden reddedilir.
+- Seçenek açıkken **Taslağı bu depo adıyla yeniden oluştur** depoyu okur; kart depodaki bütün dosyaları ve ölçülen bütün satırları listeler.
+- Depo henüz yoksa ilk parça onu özel olarak oluşturur. Önceki parçaları özel tutun; son parçada **Herkese açık** (ve erişim kapısı) seçin.
 
 ### vLLM’e hazır
 
