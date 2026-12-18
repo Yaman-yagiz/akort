@@ -18,6 +18,7 @@ import { ApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import type { InferenceSession, ProbeResult, ProbeRun, ProbeTally } from '@/lib/types'
 import { useAuthStore } from '@/store/auth'
+import { guidePath } from '@/lib/guideSections'
 
 const percent = (tally: ProbeTally | undefined) =>
   tally && tally.total ? `${tally.passed}/${tally.total}` : '—'
@@ -29,7 +30,7 @@ const percent = (tally: ProbeTally | undefined) =>
  * did. The same set is run on both models and compared.
  */
 export function InstructionProbePanel({ session }: { session: InferenceSession }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const canRun = useAuthStore((state) => state.can('inference:run', session.project_id))
   const { data: runs } = useInstructionProbes(session.project_id)
   const create = useCreateInstructionProbe(session.id)
@@ -159,7 +160,7 @@ export function InstructionProbePanel({ session }: { session: InferenceSession }
           <p className="text-2xs text-ink-faint">
             {t('inference.probe.howItWorks')}{' '}
             <Link
-              to="/app/docs/cikarim#talimat-izleme-sinamasi"
+              to={guidePath('instructionProbe', i18n.language)}
               className="text-signal hover:underline"
             >
               {t('docs.readMore')}

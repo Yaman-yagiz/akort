@@ -7,8 +7,6 @@
 export const MIX_VERSION_FIELD = 'instruction_mix_dataset_version_id'
 export const MIX_RATIO_FIELD = 'instruction_mix_ratio'
 export const MIX_FORMATS = new Set(['instruction', 'messages', 'sharegpt'])
-export const INSTRUCTION_MIX_GUIDE =
-  '/app/docs/egitim-parametreleri#talimat-koruma-karisimi-instruction-mix'
 
 /** Python's `round`: halves go to EVEN (2,5 -> 2). `Math.round` rounds up. */
 export function roundHalfEven(value: number): number {

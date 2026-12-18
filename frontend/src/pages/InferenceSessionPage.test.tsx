@@ -4,6 +4,7 @@ import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useToastStore } from '@/components/ui/feedback'
 import i18n from '@/i18n'
+import { guidePath } from '@/lib/guideSections'
 import { renderWithProviders } from '@/test/utils'
 import { formatNumber, formatVram } from '@/lib/format'
 import { findRawKeys } from '@/test/rawKeys'
@@ -239,7 +240,9 @@ describe('Inference session page', () => {
       screen
         .getAllByRole('link', { name: t('docs.readMore') })
         .map((link) => link.getAttribute('href')),
-    ).toEqual(expect.arrayContaining(['/app/docs/cikarim', '/app/docs/rag#belgelerle-sohbet']))
+    ).toEqual(
+      expect.arrayContaining(['/app/docs/cikarim', guidePath('chatWithDocuments', i18n.language)]),
+    )
 
     const topP = screen.getByRole('spinbutton', { name: t('inference.playground.topP') })
     fireEvent.change(topP, { target: { value: '0.9' } })

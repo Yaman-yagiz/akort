@@ -5,14 +5,9 @@ import { Link } from 'react-router-dom'
 import { Field, NumberField, Select } from '@/components/ui'
 import { useDatasetVersion, useDatasetVersions, useDatasets } from '@/hooks/queries'
 import { formatNumber } from '@/lib/format'
-import {
-  INSTRUCTION_MIX_GUIDE,
-  MIX_FORMATS,
-  MIX_RATIO_FIELD,
-  MIX_VERSION_FIELD,
-  mixCount,
-} from '@/lib/instructionMix'
+import { MIX_FORMATS, MIX_RATIO_FIELD, MIX_VERSION_FIELD, mixCount } from '@/lib/instructionMix'
 import type { DatasetVersionDetail, Uuid } from '@/lib/types'
+import { guidePath } from '@/lib/guideSections'
 
 /** Rows actually used in training: the train split (otherwise the total). */
 function trainRows(version: DatasetVersionDetail): number {
@@ -40,7 +35,7 @@ export function InstructionMixPanel({
   values: Record<string, unknown>
   onChange: (key: string, value: unknown) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { data: datasets } = useDatasets({ project_id: projectId ?? undefined, limit: 100 })
   const candidates = (datasets?.items ?? []).filter((item) => MIX_FORMATS.has(item.dataset_format))
   const [datasetId, setDatasetId] = useState('')
@@ -65,7 +60,10 @@ export function InstructionMixPanel({
           <p className="text-xs font-semibold text-ink">{t('trainingForm.instructionMix.title')}</p>
           <p className="text-2xs leading-relaxed text-ink-muted">
             {t('trainingForm.instructionMix.description')}{' '}
-            <Link to={INSTRUCTION_MIX_GUIDE} className="text-signal hover:underline">
+            <Link
+              to={guidePath('instructionMix', i18n.language)}
+              className="text-signal hover:underline"
+            >
               {t('docs.readMore')}
             </Link>
           </p>

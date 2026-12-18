@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
 import { renderWithProviders } from '@/test/utils'
 import { findRawKeys } from '@/test/rawKeys'
-import { GUARD_GUIDE, GUARD_METRIC, PROBE_COUNT } from '@/lib/instructionGuard'
+import { guidePath } from '@/lib/guideSections'
+import { GUARD_METRIC, PROBE_COUNT } from '@/lib/instructionGuard'
 import { InstructionGuardAlert } from './InstructionGuardAlert'
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
@@ -38,7 +39,10 @@ describe('Instruction-following guard alert', () => {
     expect(
       screen.getByText(t('training.instructionGuard.restored', { step: 500 })),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link')).toHaveAttribute('href', GUARD_GUIDE)
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      guidePath('instructionGuard', i18n.language),
+    )
     expect(findRawKeys(document.body)).toEqual([])
   })
 

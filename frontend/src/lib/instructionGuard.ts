@@ -11,8 +11,6 @@ type MetricPoint = ChartSeries['points'][number]
 export const GUARD_METRIC = 'eval/instruction_pass_rate'
 export const GUARD_FIELD = 'instruction_guard'
 export const GUARD_DROP_FIELD = 'instruction_guard_max_drop'
-export const GUARD_GUIDE =
-  '/app/docs/egitim-parametreleri#talimat-izleme-korumasi-instruction-guard'
 /**
  * Number of probes in the set (backend/app/services/instruction_probes.PROBES).
  * `backend/tests/test_instruction_guard.py` checks that this value matches the set.

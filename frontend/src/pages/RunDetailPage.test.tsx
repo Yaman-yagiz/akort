@@ -6,6 +6,7 @@ import RunDetailPage from './RunDetailPage'
 import { CommandPalette } from '@/components/layout/CommandPalette'
 import { useToastStore } from '@/components/ui/feedback'
 import i18n from '@/i18n'
+import { guidePath } from '@/lib/guideSections'
 import { formatVram } from '@/lib/format'
 import { renderWithProviders, stubElementSize } from '@/test/utils'
 import {
@@ -336,7 +337,7 @@ describe('Run detail: overfitting warning', () => {
     expect(alert).toHaveTextContent(t('training.overfit.advice', { bestStep: 20 }))
     expect(within(alert as HTMLElement).getByRole('link')).toHaveAttribute(
       'href',
-      '/app/docs/egitim-parametreleri#dogrulama-kaybi-yukseliyor-asiri-ogrenme',
+      guidePath('overfitting', i18n.language),
     )
   })
 

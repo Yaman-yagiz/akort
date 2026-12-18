@@ -6,6 +6,7 @@ import { Alert, Button, Field, Panel, PanelBody, PanelHeader, Textarea } from '@
 import { ApiError, api } from '@/lib/api'
 import type { InferenceSession } from '@/lib/types'
 import { useAuthStore } from '@/store/auth'
+import { guidePath } from '@/lib/guideSections'
 
 function cosine(a: number[], b: number[]): number {
   let dot = 0
@@ -24,7 +25,7 @@ function cosine(a: number[], b: number[]): number {
  * documents uses this session (embedding the query, scoring the candidates).
  */
 export function PoolingPlayground({ session }: { session: InferenceSession }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const mode = session.source_json?.pooling_mode === 'rerank' ? 'rerank' : 'embed'
   const canUse = useAuthStore((state) => state.can('inference:use', session.project_id))
   const [first, setFirst] = useState('')
@@ -80,7 +81,10 @@ export function PoolingPlayground({ session }: { session: InferenceSession }) {
       <PanelBody className="space-y-3">
         <p className="text-2xs text-ink-faint">
           {t('inference.pooling.usedBy')}{' '}
-          <Link to="/app/docs/rag#belgelerle-sohbet" className="text-signal hover:underline">
+          <Link
+            to={guidePath('chatWithDocuments', i18n.language)}
+            className="text-signal hover:underline"
+          >
             {t('docs.readMore')}
           </Link>
         </p>

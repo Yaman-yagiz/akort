@@ -4,10 +4,7 @@ import { Link } from 'react-router-dom'
 import { type ChartSeries } from '@/components/charts/MetricChart'
 import { Alert } from '@/components/ui/feedback'
 import { detectOverfit } from '@/lib/overfit'
-
-/** Guide section: "Dogrulama kaybi yukseliyor (asiri ogrenme)". */
-export const OVERFIT_GUIDE_PATH =
-  '/app/docs/egitim-parametreleri#dogrulama-kaybi-yukseliyor-asiri-ogrenme'
+import { guidePath } from '@/lib/guideSections'
 
 const loss = (value: number) => value.toFixed(4)
 
@@ -22,7 +19,7 @@ export function OverfitAlert({
   series: ChartSeries[]
   earlyStoppingPatience: number
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const signal = useMemo(() => {
     const points = (key: string) => series.find((item) => item.key === key)?.points ?? []
     return detectOverfit(points('eval/loss'), points('train/loss'))
@@ -33,7 +30,10 @@ export function OverfitAlert({
       tone="warn"
       title={t('training.overfit.title')}
       actions={
-        <Link to={OVERFIT_GUIDE_PATH} className="text-xs font-medium text-signal hover:underline">
+        <Link
+          to={guidePath('overfitting', i18n.language)}
+          className="text-xs font-medium text-signal hover:underline"
+        >
           {t('training.overfit.guide')}
         </Link>
       }

@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { detectOverfit, type MetricPoint } from './overfit'
-import { headingIds } from './docs'
-import parametreler from '@/content/kilavuz/04-egitim-parametreleri.md?raw'
-import { OVERFIT_GUIDE_PATH } from '@/components/domain/OverfitAlert'
 
 /** Training loss every 10 steps: linear from `from` to `to`. */
 function trainLine(fromStep: number, toStep: number, from: number, to: number): MetricPoint[] {
@@ -67,10 +64,5 @@ describe('overfitting signal', () => {
     ]
     expect(detectOverfit(evals, trainLine(10, 300, 1.2, 0.8))).toBeNull()
     expect(detectOverfit([], [])).toBeNull()
-  })
-
-  it('the guide link goes to an existing heading', () => {
-    const anchor = OVERFIT_GUIDE_PATH.split('#')[1]
-    expect(headingIds(parametreler).map((heading) => heading.id)).toContain(anchor)
   })
 })

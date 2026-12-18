@@ -6,11 +6,11 @@ import { Alert } from '@/components/ui/feedback'
 import {
   GUARD_DROP_FIELD,
   GUARD_FIELD,
-  GUARD_GUIDE,
   GUARD_METRIC,
   PROBE_COUNT,
   guardSignal,
 } from '@/lib/instructionGuard'
+import { guidePath } from '@/lib/guideSections'
 
 /**
  * Result of the instruction-following guard: if the guard stopped training, at
@@ -24,7 +24,7 @@ export function InstructionGuardAlert({
   series: ChartSeries[]
   config: Record<string, unknown> | null | undefined
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const mode = typeof config?.[GUARD_FIELD] === 'string' ? String(config[GUARD_FIELD]) : 'off'
   const maxDrop = Number(config?.[GUARD_DROP_FIELD] ?? 2)
   const signal = useMemo(
@@ -49,7 +49,10 @@ export function InstructionGuardAlert({
           : t('training.instructionGuard.droppedTitle')
       }
       actions={
-        <Link to={GUARD_GUIDE} className="text-xs font-medium text-signal hover:underline">
+        <Link
+          to={guidePath('instructionGuard', i18n.language)}
+          className="text-xs font-medium text-signal hover:underline"
+        >
           {t('training.instructionGuard.guide')}
         </Link>
       }

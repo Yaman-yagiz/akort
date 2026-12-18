@@ -5,6 +5,7 @@ import { Field, NumberField, Select, Switch } from '@/components/ui'
 import { useRagCorpora, useRagIndexes } from '@/hooks/queries'
 import type { Uuid } from '@/lib/types'
 import { DEFAULT_RAG, type ChatRagSettings } from '@/store/inferenceChat'
+import { guidePath } from '@/lib/guideSections'
 
 /**
  * Chat-with-documents settings (ADR-0016): when a RAG index is selected, the
@@ -21,7 +22,7 @@ export function ChatRagSettingsPanel({
   value: ChatRagSettings | undefined
   onChange: (next: ChatRagSettings) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const rag = value ?? DEFAULT_RAG
   const enabled = Boolean(rag.indexId)
   const { data: corpora } = useRagCorpora(projectId)
@@ -37,7 +38,10 @@ export function ChatRagSettingsPanel({
           <p className="text-xs font-semibold text-ink">{t('inference.rag.title')}</p>
           <p className="text-2xs leading-relaxed text-ink-muted">
             {t('inference.rag.description')}{' '}
-            <Link to="/app/docs/rag#belgelerle-sohbet" className="text-signal hover:underline">
+            <Link
+              to={guidePath('chatWithDocuments', i18n.language)}
+              className="text-signal hover:underline"
+            >
               {t('docs.readMore')}
             </Link>
           </p>
