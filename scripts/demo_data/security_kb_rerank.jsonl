@@ -1,90 +1,90 @@
-{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "SSH icin parola kimlik dogrulamasini kapatip yalnizca acik anahtar kullanmak, kaba kuvvet denemelerini etkisiz kilar.", "label": 1.0}
-{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "fail2ban, belirli sayida basarisiz denemeden sonra kaynak adresi gecici olarak engelleyerek deneme hizini dusurur.", "label": 0.6}
-{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "TLS sertifikasi yenileme adimlari ve otomatik yenileme yapilandirmasi.", "label": 0.0}
-{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "PostgreSQL baglanti havuzu boyutunu ayarlama rehberi.", "label": 0.0}
-{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "Konteyner image boyutunu kucultmek icin cok asamali derleme.", "label": 0.0}
-{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Web sunucusu kullanicisinin yazma yetkisiyle olusturdugu betik dosyalari, yukleme dizinlerinde duzenli olarak taranmalidir.", "label": 1.0}
-{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Web sunucusu surecinden turemis kabuk surecleri, web kabugu calistirildiginin guclu gostergesidir.", "label": 0.6}
-{"query": "web kabugu (web shell) nasil tespit edilir", "document": "DNS kayit tiplerinin ozeti ve TTL secimi.", "label": 0.0}
-{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Yedekleme saklama suresinin maliyet analizi.", "label": 0.0}
-{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Kubernetes yatay olceklendirme metrigi secimi.", "label": 0.0}
-{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "Kisa surede tek bir dis hedefe giden buyuk hacimli cikis trafigi, veri sizintisinin klasik gostergesidir; aktarimi yapan surec belirlenmelidir.", "label": 1.0}
-{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "Ag akis kayitlarinda hedef adresin itibari ve baglantinin suresi, yedekleme trafigi ile sizintiyi ayirt etmeye yarar.", "label": 0.6}
-{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "SMTP kuyruk boyutu izleme esikleri.", "label": 0.0}
-{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "Disk G/C gecikmesini olcmek icin kullanilan araclar.", "label": 0.0}
-{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "Sertifika saydamligi (CT) loglarinin okunmasi.", "label": 0.0}
-{"query": "log4j zafiyeti azaltma adimlari", "document": "Log4j 2.x surumlerinde JNDI aramasini devre disi birakmak, yama uygulanana kadar istismari onler.", "label": 1.0}
-{"query": "log4j zafiyeti azaltma adimlari", "document": "Etkilenen surumu 2.17.1 veya uzerine yukseltmek kalici cozumdur; gecici azaltmalar tum saldiri yollarini kapatmaz.", "label": 0.6}
-{"query": "log4j zafiyeti azaltma adimlari", "document": "Redis kalicilik secenekleri arasindaki farklar.", "label": 0.0}
-{"query": "log4j zafiyeti azaltma adimlari", "document": "Git alt modullerinin surum sabitleme yontemleri.", "label": 0.0}
-{"query": "log4j zafiyeti azaltma adimlari", "document": "Prometheus kayit kurallari yazma rehberi.", "label": 0.0}
-{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "Fidye yazilimi tespitinde ilk adim yayilmayi durdurmaktir: etkilenen sistemleri agdan izole edin, kapatmayin; bellekteki anahtarlar kurtarma icin degerli olabilir.", "label": 1.0}
-{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "Yedeklerin bozulmadigini dogrulamadan geri yukleme baslatmayin; cogu fidye yazilimi once yedekleri hedefler.", "label": 0.6}
-{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "CI derleme suresini kisaltmak icin onbellek stratejileri.", "label": 0.0}
-{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "REST ve GraphQL arasindaki performans karsilastirmasi.", "label": 0.0}
-{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "Mobil uygulama magaza yayin surecinin adimlari.", "label": 0.0}
-{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "E-posta basliklarindaki Received zinciri, mesajin gercek kaynagini gosterir; goruntulenen gonderen adresi kolayca taklit edilebilir.", "label": 1.0}
-{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Baglantilari tiklamadan once URL'yi yalitilmis bir ortamda cozun; kisaltilmis adresler hedefi gizler.", "label": 0.6}
-{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Veritabani indeks secimi ve sorgu plani okuma.", "label": 0.0}
-{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Tasarim sisteminde renk kontrasti erisilebilirlik esikleri.", "label": 0.0}
-{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Nesne depolamada cok parcali yukleme sinirlari.", "label": 0.0}
-{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Konteynerleri kok olmayan kullaniciyla ve salt okunur kok dosya sistemiyle calistirmak, kacis zafiyetlerinin etkisini belirgin azaltir.", "label": 1.0}
-{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Docker soketinin konteynere baglanmasi, konteyneri ele geciren saldirgana host uzerinde tam yetki verir.", "label": 0.6}
-{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Kubernetes ingress yonlendirme kurallari yazimi.", "label": 0.0}
-{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Node.js bellek sizintisi profil cikarma araclari.", "label": 0.0}
-{"query": "konteyner kacis zafiyetleri ve korunma", "document": "Terraform durum dosyasi kilitleme secenekleri.", "label": 0.0}
-{"query": "dns tunelleme tespiti", "document": "DNS tunellemede sorgu adlari olagandisi uzun olur ve ayni alan adina yuksek frekansli TXT sorgulari gonderilir.", "label": 1.0}
-{"query": "dns tunelleme tespiti", "document": "Tek bir istemciden gelen benzersiz alt alan adi sayisindaki ani artis, veri cikarma amacli tunellemenin guclu gostergesidir.", "label": 0.6}
-{"query": "dns tunelleme tespiti", "document": "SMTP DKIM anahtar dondurme periyodu.", "label": 0.0}
-{"query": "dns tunelleme tespiti", "document": "Grafana pano degiskenleri ve sablon kullanimi.", "label": 0.0}
-{"query": "dns tunelleme tespiti", "document": "Python paket surum sabitleme stratejileri.", "label": 0.0}
-{"query": "ayricalik yukseltme belirtileri linux", "document": "SUID bitli beklenmeyen ikili dosyalar ve yazilabilir sistem dizinleri, yerel yetki yukseltmenin en sik kullanilan yollaridir.", "label": 1.0}
-{"query": "ayricalik yukseltme belirtileri linux", "document": "sudoers dosyasindaki NOPASSWD girdileri ve calistirilabilir wildcard kurallari duzenli olarak denetlenmelidir.", "label": 0.6}
-{"query": "ayricalik yukseltme belirtileri linux", "document": "Nginx gzip sikistirma seviyesi secimi.", "label": 0.0}
-{"query": "ayricalik yukseltme belirtileri linux", "document": "Redis anahtar sona erme politikalari.", "label": 0.0}
-{"query": "ayricalik yukseltme belirtileri linux", "document": "Git rebase ve merge arasindaki farklar.", "label": 0.0}
-{"query": "guvenlik olay kaydi saklama suresi", "document": "Olay mudahalesinde kullanilacak loglarin saklama suresi, tipik tespit gecikmesinden uzun olmalidir; aksi halde olay fark edildiginde kanit silinmis olur.", "label": 1.0}
-{"query": "guvenlik olay kaydi saklama suresi", "document": "Saklama suresi yasal yukumluluk ve depolama maliyeti arasinda bir dengedir; kritik kaynaklarda daha uzun tutulmalidir.", "label": 0.6}
-{"query": "guvenlik olay kaydi saklama suresi", "document": "Frontend durum yonetimi kutuphaneleri karsilastirmasi.", "label": 0.0}
-{"query": "guvenlik olay kaydi saklama suresi", "document": "PostgreSQL vacuum ayarlarinin etkisi.", "label": 0.0}
-{"query": "guvenlik olay kaydi saklama suresi", "document": "Docker image katman sayisinin indirme suresine etkisi.", "label": 0.0}
-{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "Yama yokken savunma, saldiri yuzeyini daraltmaya ve tespiti guclendirmeye kayar: etkilenen bileseni devre disi birakin veya erisimi kisitlayin.", "label": 1.0}
-{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "Sifirinci gun bildirimlerinde once varlik envanterinden etkilenen sistemleri cikarin; hangi sistemlerin etkilendigini bilmeden onceliklendirme yapilamaz.", "label": 0.6}
-{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "Websocket baglanti havuzu boyutlandirma.", "label": 0.0}
-{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "CSS grid ve flexbox secim olcutleri.", "label": 0.0}
-{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "S3 cok bolgeli cogaltma gecikmesi.", "label": 0.0}
-{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Yanal hareket, kimlik dogrulama loglari ile ag akis kayitlarinin iliskilendirilmesiyle gorunur hale gelir; tek basina hicbiri yeterli degildir.", "label": 1.0}
-{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Windows ortaminda 4624 ve 4648 olaylari, servis hesaplarinin beklenmeyen makinelerde oturum acmasini ortaya cikarir.", "label": 0.6}
-{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Elasticsearch parca sayisi belirleme rehberi.", "label": 0.0}
-{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Go modul surum secimi ve minimal surum secimi.", "label": 0.0}
-{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Tailwind ozellestirme ve tema degiskenleri.", "label": 0.0}
-{"query": "tedarik zinciri saldirisi risk azaltma", "document": "Bagimlilik surumlerini hash ile sabitlemek ve imza dogrulamak, bozulmus bir paketin sessizce girmesini onler.", "label": 1.0}
-{"query": "tedarik zinciri saldirisi risk azaltma", "document": "Yazilim malzeme listesi (SBOM) uretmek, bir zafiyet duyuruldugunda etkilenip etkilenmediginizi dakikalar icinde yanitlamanizi saglar.", "label": 0.6}
-{"query": "tedarik zinciri saldirisi risk azaltma", "document": "Veri ambarinda yildiz sema tasarimi.", "label": 0.0}
-{"query": "tedarik zinciri saldirisi risk azaltma", "document": "Mobil itme bildirimi teslim orani olcumu.", "label": 0.0}
-{"query": "tedarik zinciri saldirisi risk azaltma", "document": "GPU bellek bant genisligi kiyaslama araclari.", "label": 0.0}
-{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.", "label": 1.0}
-{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "Oturum kaydi ve komut denetimi, ayricalikli erisimi geri izlenebilir kilar ve ic tehdit incelemesini mumkun kilar.", "label": 0.6}
-{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "Sunucusuz fonksiyon soguk baslama suresi olcumu.", "label": 0.0}
-{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "CDN onbellek gecersiz kilma stratejileri.", "label": 0.0}
-{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "Protobuf ve JSON serilestirme boyut karsilastirmasi.", "label": 0.0}
-{"query": "ayricalikli hesap izleme politikasi", "document": "Ayricalikli hesaplarin kullanimi, calisma saatleri ve kaynak adres bazinda ayri bir kuralla izlenmelidir.", "label": 1.0}
-{"query": "ayricalikli hesap izleme politikasi", "document": "Servis hesaplarinin etkilesimli oturum acmasi beklenmez; bu durum tek basina inceleme gerektirir.", "label": 0.6}
-{"query": "ayricalikli hesap izleme politikasi", "document": "Front-end paket boyutunu kucultme teknikleri.", "label": 0.0}
-{"query": "ayricalikli hesap izleme politikasi", "document": "S3 yasam dongusu kurallarinin maliyet etkisi.", "label": 0.0}
-{"query": "ayricalikli hesap izleme politikasi", "document": "Zaman serisi veritabani secimi karsilastirmasi.", "label": 0.0}
-{"query": "ssh kaba kuvvet saldirisi nasil engellenir", "document": "Konteynerleri kok olmayan kullaniciyla ve salt okunur kok dosya sistemiyle calistirmak, kacis zafiyetlerinin etkisini belirgin azaltir.", "label": 0.0}
-{"query": "web kabugu (web shell) nasil tespit edilir", "document": "Fidye yazilimi tespitinde ilk adim yayilmayi durdurmaktir: etkilenen sistemleri agdan izole edin, kapatmayin; bellekteki anahtarlar kurtarma icin degerli olabilir.", "label": 0.0}
-{"query": "veri sizintisi supheli buyuk cikis trafigi", "document": "E-posta basliklarindaki Received zinciri, mesajin gercek kaynagini gosterir; goruntulenen gonderen adresi kolayca taklit edilebilir.", "label": 0.0}
-{"query": "log4j zafiyeti azaltma adimlari", "document": "Konteynerleri kok olmayan kullaniciyla ve salt okunur kok dosya sistemiyle calistirmak, kacis zafiyetlerinin etkisini belirgin azaltir.", "label": 0.0}
-{"query": "ransomware saldirisi sonrasi ilk mudahale", "document": "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.", "label": 0.0}
-{"query": "kimlik avi e-postasi nasil analiz edilir", "document": "Log4j 2.x surumlerinde JNDI aramasini devre disi birakmak, yama uygulanana kadar istismari onler.", "label": 0.0}
-{"query": "konteyner kacis zafiyetleri ve korunma", "document": "DNS tunellemede sorgu adlari olagandisi uzun olur ve ayni alan adina yuksek frekansli TXT sorgulari gonderilir.", "label": 0.0}
-{"query": "dns tunelleme tespiti", "document": "SUID bitli beklenmeyen ikili dosyalar ve yazilabilir sistem dizinleri, yerel yetki yukseltmenin en sik kullanilan yollaridir.", "label": 0.0}
-{"query": "ayricalik yukseltme belirtileri linux", "document": "Log4j 2.x surumlerinde JNDI aramasini devre disi birakmak, yama uygulanana kadar istismari onler.", "label": 0.0}
-{"query": "guvenlik olay kaydi saklama suresi", "document": "SSH icin parola kimlik dogrulamasini kapatip yalnizca acik anahtar kullanmak, kaba kuvvet denemelerini etkisiz kilar.", "label": 0.0}
-{"query": "sifirinci gun zafiyeti nasil ele alinir", "document": "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.", "label": 0.0}
-{"query": "yanal hareket tespiti icin hangi loglar gerekir", "document": "Yama yokken savunma, saldiri yuzeyini daraltmaya ve tespiti guclendirmeye kayar: etkilenen bileseni devre disi birakin veya erisimi kisitlayin.", "label": 0.0}
-{"query": "tedarik zinciri saldirisi risk azaltma", "document": "SSH icin parola kimlik dogrulamasini kapatip yalnizca acik anahtar kullanmak, kaba kuvvet denemelerini etkisiz kilar.", "label": 0.0}
-{"query": "ayricalikli erisim yonetimi (PAM) uygulama", "document": "SUID bitli beklenmeyen ikili dosyalar ve yazilabilir sistem dizinleri, yerel yetki yukseltmenin en sik kullanilan yollaridir.", "label": 0.0}
-{"query": "ayricalikli hesap izleme politikasi", "document": "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.", "label": 0.0}
+{"query": "how to block ssh brute force attacks", "document": "Turning off password authentication for SSH and allowing only public keys makes brute-force attempts ineffective.", "label": 1.0}
+{"query": "how to block ssh brute force attacks", "document": "fail2ban slows attempts down by temporarily blocking the source address after a set number of failed attempts.", "label": 0.6}
+{"query": "how to block ssh brute force attacks", "document": "Steps for renewing a TLS certificate and configuring automatic renewal.", "label": 0.0}
+{"query": "how to block ssh brute force attacks", "document": "A guide to sizing the PostgreSQL connection pool.", "label": 0.0}
+{"query": "how to block ssh brute force attacks", "document": "Multi-stage builds for shrinking container images.", "label": 0.0}
+{"query": "how to detect a web shell", "document": "Script files created with the web server user's write permission should be scanned regularly in upload directories.", "label": 1.0}
+{"query": "how to detect a web shell", "document": "Shell processes spawned by the web server process are a strong sign that a web shell was executed.", "label": 0.6}
+{"query": "how to detect a web shell", "document": "An overview of DNS record types and choosing a TTL.", "label": 0.0}
+{"query": "how to detect a web shell", "document": "A cost analysis of backup retention periods.", "label": 0.0}
+{"query": "how to detect a web shell", "document": "Choosing a metric for Kubernetes horizontal scaling.", "label": 0.0}
+{"query": "suspicious large outbound traffic data exfiltration", "document": "A large volume of outbound traffic to a single external destination in a short time is the classic sign of data exfiltration; identify the process doing the transfer.", "label": 1.0}
+{"query": "suspicious large outbound traffic data exfiltration", "document": "In network flow records, the reputation of the destination and the length of the connection help tell backup traffic from exfiltration.", "label": 0.6}
+{"query": "suspicious large outbound traffic data exfiltration", "document": "Monitoring thresholds for the SMTP queue size.", "label": 0.0}
+{"query": "suspicious large outbound traffic data exfiltration", "document": "Tools for measuring disk I/O latency.", "label": 0.0}
+{"query": "suspicious large outbound traffic data exfiltration", "document": "How to read Certificate Transparency (CT) logs.", "label": 0.0}
+{"query": "log4j vulnerability mitigation steps", "document": "Disabling JNDI lookups in Log4j 2.x prevents exploitation until a patch is applied.", "label": 1.0}
+{"query": "log4j vulnerability mitigation steps", "document": "Upgrading the affected version to 2.17.1 or later is the permanent fix; temporary mitigations do not close every attack path.", "label": 0.6}
+{"query": "log4j vulnerability mitigation steps", "document": "The differences between Redis persistence options.", "label": 0.0}
+{"query": "log4j vulnerability mitigation steps", "document": "Ways to pin the versions of Git submodules.", "label": 0.0}
+{"query": "log4j vulnerability mitigation steps", "document": "A guide to writing Prometheus recording rules.", "label": 0.0}
+{"query": "first response after a ransomware attack", "document": "When ransomware is detected, the first step is to stop it spreading: isolate the affected systems from the network but do not shut them down; keys in memory can be valuable for recovery.", "label": 1.0}
+{"query": "first response after a ransomware attack", "document": "Do not start a restore before confirming that the backups are intact; most ransomware goes after the backups first.", "label": 0.6}
+{"query": "first response after a ransomware attack", "document": "Caching strategies for shorter CI build times.", "label": 0.0}
+{"query": "first response after a ransomware attack", "document": "A performance comparison of REST and GraphQL.", "label": 0.0}
+{"query": "first response after a ransomware attack", "document": "The steps of the mobile app store release process.", "label": 0.0}
+{"query": "how to analyze a phishing email", "document": "The Received chain in the email headers shows where the message really came from; the displayed sender address is easy to spoof.", "label": 1.0}
+{"query": "how to analyze a phishing email", "document": "Resolve URLs in an isolated environment before clicking any link; shortened addresses hide the destination.", "label": 0.6}
+{"query": "how to analyze a phishing email", "document": "Choosing database indexes and reading query plans.", "label": 0.0}
+{"query": "how to analyze a phishing email", "document": "Color contrast accessibility thresholds in a design system.", "label": 0.0}
+{"query": "how to analyze a phishing email", "document": "Multipart upload limits in object storage.", "label": 0.0}
+{"query": "container escape vulnerabilities and protection", "document": "Running containers as a non-root user with a read-only root file system markedly reduces the impact of escape vulnerabilities.", "label": 1.0}
+{"query": "container escape vulnerabilities and protection", "document": "Mounting the Docker socket into a container gives an attacker who takes over the container full control of the host.", "label": 0.6}
+{"query": "container escape vulnerabilities and protection", "document": "Writing Kubernetes ingress routing rules.", "label": 0.0}
+{"query": "container escape vulnerabilities and protection", "document": "Profiling tools for Node.js memory leaks.", "label": 0.0}
+{"query": "container escape vulnerabilities and protection", "document": "Terraform state file locking options.", "label": 0.0}
+{"query": "dns tunneling detection", "document": "With DNS tunneling, query names are unusually long and high-frequency TXT queries go to the same domain.", "label": 1.0}
+{"query": "dns tunneling detection", "document": "A sudden rise in the number of unique subdomains queried by a single client is a strong sign of tunneling for data exfiltration.", "label": 0.6}
+{"query": "dns tunneling detection", "document": "How often to rotate SMTP DKIM keys.", "label": 0.0}
+{"query": "dns tunneling detection", "document": "Grafana dashboard variables and templating.", "label": 0.0}
+{"query": "dns tunneling detection", "document": "Version pinning strategies for Python packages.", "label": 0.0}
+{"query": "signs of privilege escalation on linux", "document": "Unexpected binaries with the SUID bit and writable system directories are the most common paths to local privilege escalation.", "label": 1.0}
+{"query": "signs of privilege escalation on linux", "document": "NOPASSWD entries and executable wildcard rules in the sudoers file should be audited regularly.", "label": 0.6}
+{"query": "signs of privilege escalation on linux", "document": "Choosing the Nginx gzip compression level.", "label": 0.0}
+{"query": "signs of privilege escalation on linux", "document": "Redis key expiration policies.", "label": 0.0}
+{"query": "signs of privilege escalation on linux", "document": "The differences between Git rebase and merge.", "label": 0.0}
+{"query": "security event log retention period", "document": "Logs used for incident response must be kept longer than the typical detection delay; otherwise the evidence is gone by the time the incident is noticed.", "label": 1.0}
+{"query": "security event log retention period", "document": "The retention period balances legal obligations against storage cost; keep critical sources longer.", "label": 0.6}
+{"query": "security event log retention period", "document": "A comparison of frontend state management libraries.", "label": 0.0}
+{"query": "security event log retention period", "document": "The effect of PostgreSQL vacuum settings.", "label": 0.0}
+{"query": "security event log retention period", "document": "How the number of Docker image layers affects download time.", "label": 0.0}
+{"query": "how to handle a zero-day vulnerability", "document": "Without a patch, defense shifts to shrinking the attack surface and strengthening detection: disable the affected component or restrict access to it.", "label": 1.0}
+{"query": "how to handle a zero-day vulnerability", "document": "For a zero-day notice, first pull the affected systems from the asset inventory; you cannot prioritize without knowing which systems are affected.", "label": 0.6}
+{"query": "how to handle a zero-day vulnerability", "document": "Sizing a WebSocket connection pool.", "label": 0.0}
+{"query": "how to handle a zero-day vulnerability", "document": "Criteria for choosing between CSS grid and flexbox.", "label": 0.0}
+{"query": "how to handle a zero-day vulnerability", "document": "S3 cross-region replication latency.", "label": 0.0}
+{"query": "which logs are needed to detect lateral movement", "document": "Lateral movement becomes visible when authentication logs are correlated with network flow records; neither is enough on its own.", "label": 1.0}
+{"query": "which logs are needed to detect lateral movement", "document": "In Windows environments, events 4624 and 4648 reveal service accounts logging on to unexpected machines.", "label": 0.6}
+{"query": "which logs are needed to detect lateral movement", "document": "A guide to choosing the number of Elasticsearch shards.", "label": 0.0}
+{"query": "which logs are needed to detect lateral movement", "document": "Go module versions and minimal version selection.", "label": 0.0}
+{"query": "which logs are needed to detect lateral movement", "document": "Tailwind customization and theme variables.", "label": 0.0}
+{"query": "reducing supply chain attack risk", "document": "Pinning dependency versions by hash and verifying signatures keeps a tampered package from slipping in silently.", "label": 1.0}
+{"query": "reducing supply chain attack risk", "document": "Producing a software bill of materials (SBOM) lets you answer within minutes whether you are affected when a vulnerability is announced.", "label": 0.6}
+{"query": "reducing supply chain attack risk", "document": "Star schema design in a data warehouse.", "label": 0.0}
+{"query": "reducing supply chain attack risk", "document": "Measuring the delivery rate of mobile push notifications.", "label": 0.0}
+{"query": "reducing supply chain attack risk", "document": "Benchmarking tools for GPU memory bandwidth.", "label": 0.0}
+{"query": "implementing privileged access management (PAM)", "document": "Granting time-limited access when it is needed (just-in-time) instead of standing privileges narrows the attack window.", "label": 1.0}
+{"query": "implementing privileged access management (PAM)", "document": "Session recording and command auditing make privileged access traceable and make insider threat investigations possible.", "label": 0.6}
+{"query": "implementing privileged access management (PAM)", "document": "Measuring the cold start time of serverless functions.", "label": 0.0}
+{"query": "implementing privileged access management (PAM)", "document": "CDN cache invalidation strategies.", "label": 0.0}
+{"query": "implementing privileged access management (PAM)", "document": "Comparing Protobuf and JSON serialization sizes.", "label": 0.0}
+{"query": "privileged account monitoring policy", "document": "The use of privileged accounts should be monitored by a separate rule based on working hours and source address.", "label": 1.0}
+{"query": "privileged account monitoring policy", "document": "Service accounts are not expected to log on interactively; that alone calls for an investigation.", "label": 0.6}
+{"query": "privileged account monitoring policy", "document": "Techniques for reducing the front-end bundle size.", "label": 0.0}
+{"query": "privileged account monitoring policy", "document": "The cost impact of S3 lifecycle rules.", "label": 0.0}
+{"query": "privileged account monitoring policy", "document": "Comparing time series database options.", "label": 0.0}
+{"query": "how to block ssh brute force attacks", "document": "Running containers as a non-root user with a read-only root file system markedly reduces the impact of escape vulnerabilities.", "label": 0.0}
+{"query": "how to detect a web shell", "document": "When ransomware is detected, the first step is to stop it spreading: isolate the affected systems from the network but do not shut them down; keys in memory can be valuable for recovery.", "label": 0.0}
+{"query": "suspicious large outbound traffic data exfiltration", "document": "The Received chain in the email headers shows where the message really came from; the displayed sender address is easy to spoof.", "label": 0.0}
+{"query": "log4j vulnerability mitigation steps", "document": "Running containers as a non-root user with a read-only root file system markedly reduces the impact of escape vulnerabilities.", "label": 0.0}
+{"query": "first response after a ransomware attack", "document": "Granting time-limited access when it is needed (just-in-time) instead of standing privileges narrows the attack window.", "label": 0.0}
+{"query": "how to analyze a phishing email", "document": "Disabling JNDI lookups in Log4j 2.x prevents exploitation until a patch is applied.", "label": 0.0}
+{"query": "container escape vulnerabilities and protection", "document": "With DNS tunneling, query names are unusually long and high-frequency TXT queries go to the same domain.", "label": 0.0}
+{"query": "dns tunneling detection", "document": "Unexpected binaries with the SUID bit and writable system directories are the most common paths to local privilege escalation.", "label": 0.0}
+{"query": "signs of privilege escalation on linux", "document": "Disabling JNDI lookups in Log4j 2.x prevents exploitation until a patch is applied.", "label": 0.0}
+{"query": "security event log retention period", "document": "Turning off password authentication for SSH and allowing only public keys makes brute-force attempts ineffective.", "label": 0.0}
+{"query": "how to handle a zero-day vulnerability", "document": "Granting time-limited access when it is needed (just-in-time) instead of standing privileges narrows the attack window.", "label": 0.0}
+{"query": "which logs are needed to detect lateral movement", "document": "Without a patch, defense shifts to shrinking the attack surface and strengthening detection: disable the affected component or restrict access to it.", "label": 0.0}
+{"query": "reducing supply chain attack risk", "document": "Turning off password authentication for SSH and allowing only public keys makes brute-force attempts ineffective.", "label": 0.0}
+{"query": "implementing privileged access management (PAM)", "document": "Unexpected binaries with the SUID bit and writable system directories are the most common paths to local privilege escalation.", "label": 0.0}
+{"query": "privileged account monitoring policy", "document": "Granting time-limited access when it is needed (just-in-time) instead of standing privileges narrows the attack window.", "label": 0.0}

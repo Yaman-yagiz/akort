@@ -276,7 +276,7 @@ describe('Evaluation suite creation and list actions', () => {
       '/v1/evaluation-suites': [makeSuite()],
       'POST /v1/evaluation-suites': post,
       '/v1/evaluation-runs': page([]),
-      '/v1/datasets': page([{ id: 'ds-1', name: 'soc-loglari', project_id: PROJECT_ID }]),
+      '/v1/datasets': page([{ id: 'ds-1', name: 'soc-logs', project_id: PROJECT_ID }]),
       '/v1/datasets/ds-1/versions': [
         { id: 'dsv-1', version_no: 1, status: 'ready' },
         { id: 'dsv-2', version_no: 2, status: 'processing' },
@@ -337,7 +337,7 @@ describe('Evaluation suite creation and list actions', () => {
     const create = within(dialog).getByRole('button', { name: t('app.create') })
     expect(create).toBeDisabled()
     await userEvent.type(nameInput(dialog), 'soc-dogrulama')
-    await pickIn(dialog, t('datasets.title'), 'soc-loglari')
+    await pickIn(dialog, t('datasets.title'), 'soc-logs')
     // Only ready versions can be selected.
     await userEvent.click(
       within(dialog).getByRole('button', {
@@ -412,7 +412,7 @@ describe('Evaluation suite creation and list actions', () => {
     const dialog = await openCreate()
     await userEvent.type(nameInput(dialog), 'destek-yanitlari')
     await pickIn(dialog, t('datasets.taskType'), 'llm-sft')
-    await pickIn(dialog, t('datasets.title'), 'soc-loglari')
+    await pickIn(dialog, t('datasets.title'), 'soc-logs')
     await pickIn(dialog, t('datasets.version'), 'v1')
     await userEvent.type(
       within(dialog).getByRole('textbox', { name: t('evaluations.suiteSettings.systemPrompt') }),

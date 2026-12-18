@@ -48,6 +48,16 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   default ("Corporate SSO" / "Kurumsal SSO").
 - New installs seed the demo project as "Cybersecurity Demo"; an existing demo project
   keeps its name and is not duplicated.
+- The demo content is English: the demo datasets (instructions, preference pairs, the
+  security corpus, NER, reranking, triage and incident response dialogues, spoken alerts
+  with the labels `critical`, `warning`, `info`, `resolved`), the log lines and sample
+  generations of the recorded DEMO run (its numbers and timing are unchanged) and the
+  default sample prompts of `llm-sft-lora`. One dataset stays Turkish on purpose to show
+  multilingual support: the ASR sample, now named "Turkish Spoken SOC Reports (ASR
+  sample)". An existing install keeps the demo data it was seeded with under its current
+  names; re-seeding creates no duplicates.
+- The DEMO run of a new install points at the instruction dataset it was recorded on; it
+  used to point at the ShareGPT dataset.
 
 ## [1.0.0] - 2026-12-17
 

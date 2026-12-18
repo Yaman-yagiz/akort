@@ -20,16 +20,14 @@ import { createTestQueryClient } from '@/test/utils'
 
 const DATASET_ID = '22222222-2222-2222-2222-222222222222'
 const LONG_DESCRIPTION =
-  'Web sunucu ve SSH loglarindan uretilmis, saldiri turune gore etiketlenmis ornek veri seti. '.repeat(
-    4,
-  )
+  'Sample dataset built from web server and SSH logs, labelled by attack type. '.repeat(4)
 
 function respond(url: string): unknown {
   if (url.endsWith(`/v1/datasets/${DATASET_ID}`)) {
     return {
       id: DATASET_ID,
       project_id: 'p1',
-      name: 'Log siniflandirma',
+      name: 'Log classification',
       description: LONG_DESCRIPTION,
       modality: 'text',
       task_type: 'text-classification',
@@ -206,12 +204,12 @@ describe('Dataset actions', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Delete dataset permanently' })
     const confirm = within(dialog).getByRole('button', { name: 'Confirm' })
     expect(confirm).toBeDisabled()
-    await userEvent.type(within(dialog).getByRole('textbox'), 'Log siniflandirma')
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Log classification')
     await userEvent.click(confirm)
 
     expect(await screen.findByText('dataset listesi')).toBeInTheDocument()
     const deletion = calls.find((call) => call.url.endsWith(`/v1/datasets/${DATASET_ID}/delete`))
-    expect(deletion?.body).toMatchObject({ confirm_name: 'Log siniflandirma' })
+    expect(deletion?.body).toMatchObject({ confirm_name: 'Log classification' })
   })
 
   it('a researcher cannot delete a ready version; an admin deletes it by typing "<name> vN"', async () => {
@@ -236,8 +234,8 @@ describe('Dataset actions', () => {
     await userEvent.click(await screen.findByRole('tab', { name: 'Versions' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete version v1' }))
     const dialog = await screen.findByRole('dialog', { name: 'Delete v1' })
-    expect(within(dialog).getByText('Log siniflandirma v1')).toBeInTheDocument()
-    await userEvent.type(within(dialog).getByRole('textbox'), 'Log siniflandirma v1')
+    expect(within(dialog).getByText('Log classification v1')).toBeInTheDocument()
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Log classification v1')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
     await vi.waitFor(() =>
       expect(calls.some((call) => call.url.endsWith(`/v1/dataset-versions/${V1}/delete`))).toBe(
@@ -626,7 +624,7 @@ describe('Dataset file and validation actions', () => {
 
     await userEvent.click(remove)
     dialog = await screen.findByRole('dialog')
-    await userEvent.type(within(dialog).getByRole('textbox'), 'Log siniflandirma v1')
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Log classification v1')
     const confirm = within(dialog).getByRole('button', { name: tr('app.confirm') })
     await userEvent.click(confirm)
     await waitFor(() =>
@@ -643,7 +641,7 @@ describe('Dataset file and validation actions', () => {
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(posts(calls, `/v1/dataset-versions/${V1}/delete`).at(-1)?.body).toEqual({
-      confirm_name: 'Log siniflandirma v1',
+      confirm_name: 'Log classification v1',
       reason: null,
     })
     // The deleted version was active: the selection returns to the newest version.
@@ -686,7 +684,7 @@ describe('Dataset file and validation actions', () => {
 
     await userEvent.click(screen.getByRole('button', { name: tr('dataOps.archive') }))
     dialog = await screen.findByRole('dialog', { name: tr('dataOps.archiveTitle') })
-    await userEvent.type(within(dialog).getByRole('textbox'), 'Log siniflandirma')
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Log classification')
     const confirm = within(dialog).getByRole('button', { name: tr('app.confirm') })
     await userEvent.click(confirm)
     await waitFor(() =>
@@ -697,7 +695,7 @@ describe('Dataset file and validation actions', () => {
     await waitFor(() => expect(lastToast()?.title).toBe(tr('dataOps.archived')))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(posts(calls, `/v1/datasets/${DATASET_ID}/archive`).at(-1)?.body).toEqual({
-      confirm_name: 'Log siniflandirma',
+      confirm_name: 'Log classification',
       reason: null,
     })
   })
@@ -753,7 +751,7 @@ describe('Dataset file and validation actions', () => {
     renderPage()
 
     await userEvent.click(await screen.findByRole('button', { name: tr('app.retry') }))
-    expect(await screen.findByRole('heading', { name: 'Log siniflandirma' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Log classification' })).toBeInTheDocument()
     expect(reads).toBe(2)
   })
 })

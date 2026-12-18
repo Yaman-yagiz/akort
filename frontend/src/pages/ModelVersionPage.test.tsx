@@ -85,7 +85,7 @@ function mount({
     '/v1/exports/targets': targets,
     '/v1/evaluation-runs': page(evaluations),
     '/v1/evaluation-suites': [makeSuite()],
-    [`/v1/projects/${PROJECT_ID}`]: { id: PROJECT_ID, name: 'Siber', require_two_person: false },
+    [`/v1/projects/${PROJECT_ID}`]: { id: PROJECT_ID, name: 'Cyber', require_two_person: false },
     [`/v1/runs/${RUN_ID}`]: { id: RUN_ID, job_id: JOB_ID, project_id: PROJECT_ID },
     [`/v1/training/jobs/${JOB_ID}`]: makeJob(),
     '/v1/dataset-versions/dsv-1': { id: 'dsv-1', dataset_id: 'ds-1', version_no: 1 },
@@ -191,7 +191,7 @@ describe('Model version: decision center', () => {
     const lineage = await screen.findByTestId('lineage')
     const run = await within(lineage).findByRole('link', { name: /log-siniflandirici/ })
     expect(run).toHaveAttribute('href', `/app/runs/${JOB_ID}`)
-    expect(await within(lineage).findByRole('link', { name: /SOC loglari v1/ })).toHaveAttribute(
+    expect(await within(lineage).findByRole('link', { name: /SOC logs v1/ })).toHaveAttribute(
       'href',
       '/app/datasets/ds-1',
     )

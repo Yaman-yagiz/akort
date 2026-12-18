@@ -9,6 +9,12 @@ is trained with real gradient descent on the demo datasets. Loss values
 are measured, not made up. (On a machine with a GPU, `--from-run <run_id>` can also
 export the event stream of a real QLoRA run; see --help.)
 
+The committed `llm-sft-lora.jsonl` was recorded on the earlier, Turkish demo data.
+When the demo data became English its numbers and timing were kept: the log lines
+were translated, and the sample generations were replaced by those of an English
+re-recording (this script, same seeds) at the same steps. Running the script again
+records everything from the English data.
+
 Usage:
     python scripts/record_mock_fixture.py
     python scripts/record_mock_fixture.py --from-run <run_id> \
@@ -253,10 +259,11 @@ def record_llm_sft(
     virtual_time += 6.0
     recorder.add({"type": "stage", "stage": "training"}, at=virtual_time)
 
+    # The demo SFT instructions, lowercased and tokenized the way the model sees them.
     seed_prompts = [
-        "asagidaki log satirinda hangi saldiri turu var ?",
-        "bu uyari icin bir soc analistine ilk adimi anlat .",
-        "verilen olayi kisa bir olay kaydi olarak ozetle .",
+        "which attack type does the following log line show ?",
+        "describe the first step a soc analyst should take for this alert .",
+        "summarize the given event as a short incident note .",
     ]
     token_index = {token: i for i, token in enumerate(vocab)}
 

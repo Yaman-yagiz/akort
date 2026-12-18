@@ -54,7 +54,7 @@ function mount(version: ModelVersionDetail, gate: PromoteGateResult) {
     '/v1/exports/targets': [],
     '/v1/evaluation-runs': page([]),
     '/v1/evaluation-suites': [makeSuite()],
-    [`/v1/projects/${PROJECT_ID}`]: { id: PROJECT_ID, name: 'Siber', require_two_person: false },
+    [`/v1/projects/${PROJECT_ID}`]: { id: PROJECT_ID, name: 'Cyber', require_two_person: false },
     [`/v1/runs/${RUN_ID}`]: { id: RUN_ID, job_id: JOB_ID, project_id: PROJECT_ID },
     [`/v1/training/jobs/${JOB_ID}`]: makeJob(),
     '/v1/dataset-versions/dsv-1': { id: 'dsv-1', dataset_id: 'ds-1', version_no: 1 },

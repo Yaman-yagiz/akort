@@ -15,8 +15,8 @@ const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, option
 const PROJECT: Project = {
   id: PROJECT_ID,
   org_id: 'org-1',
-  name: 'Siber',
-  slug: 'siber',
+  name: 'Cyber',
+  slug: 'cyber',
   description: null,
   domain: 'cybersecurity',
   created_at: '2026-09-20T10:00:00Z',
@@ -438,7 +438,7 @@ describe('Governance dialog: project roles (RBAC)', () => {
     await userEvent.click(within(confirmDialog).getByRole('button', { name: t('app.cancel') }))
     expect(screen.queryByRole('dialog', { name: t('enterprise.members.remove') })).toBeNull()
     expect(
-      screen.getByRole('dialog', { name: t('enterprise.governance.title', { name: 'Siber' }) }),
+      screen.getByRole('dialog', { name: t('enterprise.governance.title', { name: 'Cyber' }) }),
     ).toBeInTheDocument()
     expect(calls.some((call) => call.path.endsWith('/remove'))).toBe(false)
   })

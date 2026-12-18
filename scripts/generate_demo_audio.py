@@ -1,25 +1,34 @@
-"""Generates the demo audio datasets: REAL Turkish speech, from text.
+"""Generates the demo audio datasets: REAL speech, from text.
+
+- `security_alert_audio.jsonl`: spoken alerts in English (voice `en-us`), labelled by
+  severity (`critical`, `warning`, `info`, `resolved`).
+- `security_asr_manifest.jsonl`: SOC reporting sentences in TURKISH (voice `tr`). This
+  is on purpose: it is the demo's one non-English dataset and shows that the platform
+  handles other languages (the manifest's `language` field is `tr`, which is also the
+  ASR template's default language).
 
 Why speech and not a synthetic tone: in the `asr-manifest` format the `text` field
-claims WHAT the audio says. Writing "SIEM uyarisi dogrulandi" next to a sine wave
+claims WHAT the audio says. Writing "SIEM alert confirmed" next to a sine wave
 would be made-up data. For images a synthetic PNG is fine, because the label is
 the colour itself; for audio the label is the content of the speech.
 
-Synthesis uses espeak-ng (Turkish voice `tr`). espeak-ng is GPL-3.0 software, but
-the audio it produces is not covered by that license, so the WAV files can ship in
-this repository under its Apache-2.0 license. (Earlier versions used the macOS
-`say` voice "Yelda"; Apple licenses its system voices for personal, non-commercial
-use only, so those files could not be redistributed and were replaced.)
+Synthesis uses espeak-ng. espeak-ng is GPL-3.0 software, but the audio it produces is
+not covered by that license, so the WAV files can ship in this repository under its
+Apache-2.0 license. (Earlier versions used the macOS `say` voice "Yelda"; Apple
+licenses its system voices for personal, non-commercial use only, so those files
+could not be redistributed and were replaced.)
 
 The WAV files are committed, so Linux and CI never need to regenerate them.
 
 Usage (needs espeak-ng and ffmpeg):
     brew install espeak-ng ffmpeg           # or: apt-get install espeak-ng ffmpeg
-    python scripts/generate_demo_audio.py
+    python scripts/generate_demo_audio.py                  # both datasets
+    python scripts/generate_demo_audio.py --only alerts    # or: --only asr
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import shutil
 import subprocess
@@ -30,14 +39,17 @@ from pathlib import Path
 DEMO = Path(__file__).resolve().parent / "demo_data"
 AUDIO_DIR = DEMO / "audio"
 SAMPLE_RATE = 16_000
-VOICE = "tr"
+# The ASR sample is Turkish; the alert classification set is English.
+ASR_VOICE = "tr"
+ASR_LANGUAGE = "tr"
 SPEAKER_ID = "espeak-ng-tr"
+ALERT_VOICE = "en-us"
 
 # Speaking rate (words per minute). The same sentence at another rate has another
 # length and acoustics: some variety within a class from a single voice.
 RATES = (150, 175, 200)
 
-# --- ASR: SOC reporting sentences -------------------------------------------
+# --- ASR: SOC reporting sentences (Turkish sample) --------------------------
 ASR_SENTENCES = [
     "Guvenlik operasyon merkezine yeni bir uyari dustu.",
     "Kaynak adres kara listede goruluyor.",
@@ -60,29 +72,29 @@ ASR_SENTENCES = [
 # Each class has MORE THAN ONE sentence; otherwise all examples of a class
 # would be the same file and the model would learn nothing but memorization.
 ALERT_CLASSES: dict[str, list[str]] = {
-    "kritik": [
-        "Kritik seviye uyari, hemen mudahale gerekiyor.",
-        "Sistem tehlikede, acil eylem plani baslatildi.",
-        "Yetkisiz erisim dogrulandi, hatti kapatin.",
-        "Fidye yazilimi tespit edildi, sunucuyu izole edin.",
+    "critical": [
+        "Critical alert, immediate response required.",
+        "System compromised, emergency plan activated.",
+        "Unauthorized access confirmed, cut the connection.",
+        "Ransomware detected, isolate the server.",
     ],
-    "uyari": [
-        "Dikkat, supheli bir hareket gozlendi.",
-        "Esik degeri asildi, kontrol edin.",
-        "Bu davranis olagan disi, incelenmeli.",
-        "Birden fazla basarisiz giris denemesi var.",
+    "warning": [
+        "Attention, suspicious activity observed.",
+        "Threshold exceeded, please check.",
+        "This behavior is unusual and should be reviewed.",
+        "Multiple failed login attempts detected.",
     ],
-    "bilgi": [
-        "Gunluk rapor olusturuldu.",
-        "Planli bakim penceresi basladi.",
-        "Yeni kural kumesi yayina alindi.",
-        "Sistem durumu normal seyrediyor.",
+    "info": [
+        "Daily report generated.",
+        "Scheduled maintenance window has started.",
+        "New rule set deployed.",
+        "System status is normal.",
     ],
-    "cozuldu": [
-        "Olay kapatildi, sistem normale dondu.",
-        "Sorun giderildi, servis calisiyor.",
-        "Mudahale tamamlandi, tehdit ortadan kalkti.",
-        "Dogrulama bitti, alarm kapatildi.",
+    "resolved": [
+        "Incident closed, system back to normal.",
+        "Issue fixed, service is running again.",
+        "Response complete, threat removed.",
+        "Verification finished, alarm cleared.",
     ],
 }
 
@@ -97,12 +109,12 @@ def _require_tools() -> None:
         )
 
 
-def _synthesize(text: str, rate: int, target: Path) -> float:
+def _synthesize(text: str, rate: int, target: Path, *, voice: str) -> float:
     """Writes the text as 16 kHz mono WAV and returns its length in seconds."""
     with tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp) / "raw.wav"
         subprocess.run(
-            ["espeak-ng", "-v", VOICE, "-s", str(rate), "-w", str(raw), text],
+            ["espeak-ng", "-v", voice, "-s", str(rate), "-w", str(raw), text],
             check=True,
             capture_output=True,
         )
@@ -143,14 +155,14 @@ def build_asr() -> list[dict[str, object]]:
     for index, sentence in enumerate(ASR_SENTENCES):
         for rate in RATES:
             name = f"asr_{index:03d}_{rate}.wav"
-            duration = _synthesize(sentence, rate, AUDIO_DIR / name)
+            duration = _synthesize(sentence, rate, AUDIO_DIR / name, voice=ASR_VOICE)
             rows.append(
                 {
                     "audio_path": name,
                     "text": sentence,
                     "duration": duration,
                     "sample_rate": SAMPLE_RATE,
-                    "language": "tr",
+                    "language": ASR_LANGUAGE,
                     # A single synthetic voice; say so instead of hiding it.
                     "speaker_id": SPEAKER_ID,
                 }
@@ -164,7 +176,7 @@ def build_classification() -> list[dict[str, object]]:
         for index, sentence in enumerate(sentences):
             for rate in RATES:
                 name = f"alert_{label}_{index:02d}_{rate}.wav"
-                duration = _synthesize(sentence, rate, AUDIO_DIR / name)
+                duration = _synthesize(sentence, rate, AUDIO_DIR / name, voice=ALERT_VOICE)
                 rows.append(
                     {
                         "audio_path": name,
@@ -184,10 +196,23 @@ def _write(rows: list[dict[str, object]], path: Path) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Generates the demo audio datasets.")
+    parser.add_argument(
+        "--only",
+        choices=("asr", "alerts"),
+        help="regenerate one dataset and leave the other's files untouched",
+    )
+    args = parser.parse_args()
     _require_tools()
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-    _write(build_asr(), DEMO / "security_asr_manifest.jsonl")
-    _write(build_classification(), DEMO / "security_alert_audio.jsonl")
+    if args.only in (None, "asr"):
+        _write(build_asr(), DEMO / "security_asr_manifest.jsonl")
+    if args.only in (None, "alerts"):
+        # Files of labels that no longer exist (the alert labels used to be Turkish)
+        # would otherwise stay in the folder and be uploaded with the dataset.
+        for stale in AUDIO_DIR.glob("alert_*.wav"):
+            stale.unlink()
+        _write(build_classification(), DEMO / "security_alert_audio.jsonl")
     size = sum(f.stat().st_size for f in AUDIO_DIR.glob("*.wav"))
     print(f"audio/: {len(list(AUDIO_DIR.glob('*.wav')))} files, {size / 1e6:.1f} MB")
 

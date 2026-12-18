@@ -417,7 +417,7 @@ Sözleşme §17 altı kriter sayıyor. Sırayla geçin; her biri bir öncekine d
 
 ```
 Şablon      : llm-sft-lora
-Veri seti   : Siber Guvenlik SFT (instruction)
+Veri seti   : Cybersecurity SFT (instruction)
 Taban model : Qwen2.5 0.5B Instruct
 Konfigürasyon: VARSAYILANLARI BOZMAYIN
 ```
@@ -740,8 +740,9 @@ llama-cli -m model-Q4_K_M.gguf -p "Merhaba" -n 40 -no-cnv
 | `local-docker` yolu | İlk kez uçtan uca koşmuş |
 | DGX Spark'a hazırlık | Aynı sözleşme; NGC arm64 tabanı ve birleşik bellek korumaları hazır — `dgx-spark.tr.md` |
 
-Ses (Faz 7) macOS'ta tamamlandı: iki demo veri seti (gerçek Türkçe konuşma)
-ve 11 eğitim şablonunu kapsayan smoke testi var. Arch'ta doğrulanacak olan,
+Ses (Faz 7) macOS'ta tamamlandı: iki demo ses veri seti (gerçek konuşma:
+İngilizce uyarılar ve Türkçe bir ASR örneği) ve 11 eğitim şablonunu kapsayan
+smoke testi var. Arch'ta doğrulanacak olan,
 bunların **konteyner içinde** de koştuğudur — imajları
 `make build-training-audio` ile derlenir.
 

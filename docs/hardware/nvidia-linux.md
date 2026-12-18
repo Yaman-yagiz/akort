@@ -777,8 +777,9 @@ llama-cli -m model-Q4_K_M.gguf -p "Merhaba" -n 40 -no-cnv
 | `local-docker` path | Run end to end for the first time |
 | Readiness for DGX Spark | Same contract; the NGC arm64 base and unified memory guards are ready — `dgx-spark.md` |
 
-Audio (Phase 7) was completed on macOS: there are two demo datasets (real
-Turkish speech) and a smoke test that covers 11 training templates. What
+Audio (Phase 7) was completed on macOS: there are two demo audio datasets (real
+speech: English alerts and a Turkish ASR sample) and a smoke test that covers 11
+training templates. What
 remains to verify on Arch is that they also run **inside a container** — their
 images are built with `make build-training-audio`.
 

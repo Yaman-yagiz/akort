@@ -47,7 +47,7 @@ function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
 }
 
 function projectDetail(requireTwoPerson: boolean) {
-  return { id: 'p1', name: 'Siber', slug: 'siber', require_two_person: requireTwoPerson }
+  return { id: 'p1', name: 'Cyber', slug: 'cyber', require_two_person: requireTwoPerson }
 }
 
 const approvalQueries = (calls: RecordedCall[]) =>

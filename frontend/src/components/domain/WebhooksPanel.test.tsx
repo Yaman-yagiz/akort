@@ -102,7 +102,7 @@ const CATALOG = {
   min_secret_length: 16,
 }
 
-const PROJECT = { id: '11111111-2222-3333-4444-555555555555', name: 'SOC loglari' }
+const PROJECT = { id: '11111111-2222-3333-4444-555555555555', name: 'SOC logs' }
 
 function hook(overrides: Partial<WebhookInfo> = {}): WebhookInfo {
   return {

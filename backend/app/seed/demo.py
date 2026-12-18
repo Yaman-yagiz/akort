@@ -1,8 +1,9 @@
 """Demo datasets, a sample mock run and an evaluation set (Section 16).
 
-Demo data is produced with `scripts/generate_demo_datasets.py`; the sample run is
-built from the REAL event stream in `training/fixtures/llm-sft-lora.jsonl` and
-marked `is_mock=true`.
+Demo data is produced with `scripts/generate_demo_datasets.py`,
+`scripts/generate_demo_datasets_v2.py` and `scripts/generate_demo_audio.py`; the
+sample run is built from the REAL event stream in
+`training/fixtures/llm-sft-lora.jsonl` and marked `is_mock=true`.
 """
 
 from __future__ import annotations
@@ -46,12 +47,17 @@ DEMO_DATA_DIR = demo_data_dir()
 FIXTURE_DIR = fixture_dir()
 
 # Demo records are found by NAME on every seed run (RUN_SEED). Installations seeded
-# before the names were translated carry the earlier (Turkish) names; `legacy_name`
-# and the LEGACY_* constants keep the seed from creating a second copy there.
+# earlier carry earlier names (first Turkish, then a few English names that changed
+# since); `legacy_names` and the LEGACY_* constants keep the seed from creating a
+# second copy there. An existing record is never renamed or refilled: an older
+# install keeps the demo content it was seeded with, new installs get this content.
+#
+# The demo content is English, with ONE deliberate exception that shows multilingual
+# support: the ASR sample is Turkish speech and is labelled as such.
 DEMO_DATASETS: list[dict[str, Any]] = [
     {
         "name": "Cybersecurity Log Classification",
-        "legacy_name": "Siber Guvenlik Log Siniflandirma",
+        "legacy_names": ("Siber Guvenlik Log Siniflandirma",),
         "file": "cyber_logs_classification.jsonl",
         "task_type": TaskType.TEXT_CLASSIFICATION,
         "dataset_format": DatasetFormat.TEXT_CLASSIFICATION,
@@ -63,7 +69,7 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "Cybersecurity SFT (instruction)",
-        "legacy_name": "Siber Guvenlik SFT (instruction)",
+        "legacy_names": ("Siber Guvenlik SFT (instruction)",),
         "file": "cyber_sft_instruction.jsonl",
         "task_type": TaskType.LLM_SFT,
         "dataset_format": DatasetFormat.INSTRUCTION,
@@ -72,7 +78,7 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "Cybersecurity Embedding Triplets",
-        "legacy_name": "Siber Guvenlik Embedding Ucluleri",
+        "legacy_names": ("Siber Guvenlik Embedding Ucluleri",),
         "file": "cyber_embedding_triplets.jsonl",
         "task_type": TaskType.EMBEDDING,
         "dataset_format": DatasetFormat.EMBEDDING_TRIPLET,
@@ -81,7 +87,7 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "SOC Preference Data (ORPO/DPO)",
-        "legacy_name": "SOC Tercih Verisi (ORPO/DPO)",
+        "legacy_names": ("SOC Tercih Verisi (ORPO/DPO)",),
         "file": "soc_preference.jsonl",
         "task_type": TaskType.LLM_PREFERENCE,
         "dataset_format": DatasetFormat.PREFERENCE,
@@ -95,13 +101,13 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "Security Corpus (continued pretraining)",
-        "legacy_name": "Guvenlik Korpusu (devam egitimi)",
+        "legacy_names": ("Guvenlik Korpusu (devam egitimi)",),
         "file": "security_corpus_raw_text.jsonl",
         "task_type": TaskType.LLM_PRETRAIN,
         "dataset_format": DatasetFormat.RAW_TEXT,
         "modality": Modality.TEXT,
         "description": (
-            "A ~509k-character domain corpus of vulnerability advisories and "
+            "A ~500k-character domain corpus of vulnerability advisories and "
             "hardening notes. It is not instruction data; every token goes into the "
             "loss."
         ),
@@ -109,7 +115,7 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "Security Entity Recognition (NER)",
-        "legacy_name": "Guvenlik Varlik Tanima (NER)",
+        "legacy_names": ("Guvenlik Varlik Tanima (NER)",),
         "file": "security_ner.jsonl",
         "task_type": TaskType.TOKEN_CLASSIFICATION,
         "dataset_format": DatasetFormat.TOKEN_CLASSIFICATION,
@@ -123,7 +129,7 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "Security Knowledge Base (reranking)",
-        "legacy_name": "Guvenlik Bilgi Bankasi (yeniden siralama)",
+        "legacy_names": ("Guvenlik Bilgi Bankasi (yeniden siralama)",),
         "file": "security_kb_rerank.jsonl",
         "task_type": TaskType.RERANKING,
         "dataset_format": DatasetFormat.RERANK_PAIR,
@@ -136,7 +142,7 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "UI Screenshot Classification",
-        "legacy_name": "Arayuz Ekran Goruntusu Siniflandirma",
+        "legacy_names": ("Arayuz Ekran Goruntusu Siniflandirma",),
         "file": "ui_screenshots.jsonl",
         "task_type": TaskType.IMAGE_CLASSIFICATION,
         "dataset_format": DatasetFormat.IMAGE_CLASSIFICATION,
@@ -151,7 +157,7 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "SOC Triage Dialogues (messages)",
-        "legacy_name": "SOC Triyaj Diyaloglari (messages)",
+        "legacy_names": ("SOC Triyaj Diyaloglari (messages)",),
         "file": "soc_triage_messages.jsonl",
         "task_type": TaskType.LLM_SFT,
         "dataset_format": DatasetFormat.MESSAGES,
@@ -166,7 +172,7 @@ DEMO_DATASETS: list[dict[str, Any]] = [
     },
     {
         "name": "Incident Response Steps (sharegpt)",
-        "legacy_name": "Olay Mudahale Adimlari (sharegpt)",
+        "legacy_names": ("Olay Mudahale Adimlari (sharegpt)",),
         "file": "incident_response_sharegpt.jsonl",
         "task_type": TaskType.LLM_SFT,
         "dataset_format": DatasetFormat.SHAREGPT,
@@ -180,41 +186,44 @@ DEMO_DATASETS: list[dict[str, Any]] = [
         "stratify_by": None,
     },
     {
-        "name": "Security Spoken Reports (ASR)",
-        "legacy_name": "Guvenlik Sesli Rapor (ASR)",
+        "name": "Turkish Spoken SOC Reports (ASR sample)",
+        "legacy_names": ("Security Spoken Reports (ASR)", "Guvenlik Sesli Rapor (ASR)"),
         "file": "security_asr_manifest.jsonl",
         "task_type": TaskType.ASR,
         "dataset_format": DatasetFormat.ASR_MANIFEST,
         "modality": Modality.AUDIO,
         "description": (
-            "15 Turkish SOC reporting sentences spoken at three different speeds: "
-            "45 recordings, 123 seconds in total. The audio is REAL (macOS `say`, "
-            "Yelda voice); the `text` field holds what the audio actually says. There "
-            "is a single speaker and the corpus is small - the point is to show that "
-            "the ASR pipeline works end to end."
+            "The demo's one non-English dataset, here to show multilingual support: "
+            "15 SOC reporting sentences in TURKISH, each spoken at three speeds - 45 "
+            "recordings, 131 seconds in total. The manifest's `language` field is "
+            "`tr`. The audio is real synthesized speech (espeak-ng, Turkish voice) and "
+            "the `text` field holds what the audio actually says. There is a single "
+            "speaker and the corpus is small - the point is to show that the ASR "
+            "pipeline works end to end."
         ),
         "stratify_by": None,
         "assets": "audio",
+        "tags": ["turkish"],
     },
     {
         "name": "Security Spoken Alert Classification",
-        "legacy_name": "Guvenlik Sesli Uyari Siniflandirma",
+        "legacy_names": ("Guvenlik Sesli Uyari Siniflandirma",),
         "file": "security_alert_audio.jsonl",
         "task_type": TaskType.AUDIO_CLASSIFICATION,
         "dataset_format": DatasetFormat.AUDIO_CLASSIFICATION,
         "modality": Modality.AUDIO,
         "description": (
-            "Four alert severities (labels kritik / uyari / bilgi / cozuldu: critical, "
-            "warning, info, resolved), 12 recordings per class. Each class has FOUR "
-            "DIFFERENT sentences spoken at three speeds; with a single repeated "
-            "sentence the model could learn nothing but memorization."
+            "Spoken English alerts in four severities (critical, warning, info, "
+            "resolved), 12 recordings per class. Each class has FOUR DIFFERENT "
+            "sentences spoken at three speeds; with a single repeated sentence the "
+            "model could learn nothing but memorization."
         ),
         "stratify_by": "label",
         "assets": "audio",
     },
     {
         "name": "Network Flow Attack Detection (tabular)",
-        "legacy_name": "Ag Akisi Saldiri Tespiti (tablo)",
+        "legacy_names": ("Ag Akisi Saldiri Tespiti (tablo)",),
         "file": "network_flows_tabular.jsonl",
         "task_type": TaskType.TABULAR_CLASSIFICATION,
         "dataset_format": DatasetFormat.TABULAR,
@@ -229,6 +238,12 @@ DEMO_DATASETS: list[dict[str, Any]] = [
 ]
 
 
+# The mock run replays a recording made on the instruction dataset, and the gold set
+# scores the log classifier: both are tied to their dataset by file, not by task type
+# (three demo datasets share the `llm-sft` task type).
+MOCK_RUN_DATASET_FILE = "cyber_sft_instruction.jsonl"
+GOLD_SUITE_DATASET_FILE = "cyber_logs_classification.jsonl"
+
 GOLD_SUITE_NAME = "Gold set - log classification"
 LEGACY_GOLD_SUITE_NAME = "Gold set - log siniflandirma"
 DEMO_RUN_NAME = "DEMO - QLoRA sample run"
@@ -240,7 +255,7 @@ async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User
         log.warning("seed.demo_data_missing", path=str(DEMO_DATA_DIR))
         return
 
-    versions: dict[str, DatasetVersion] = {}
+    versions: dict[str, DatasetVersion] = {}  # by demo file name
     for spec in DEMO_DATASETS:
         source = DEMO_DATA_DIR / str(spec["file"])
         if not source.exists():
@@ -252,7 +267,7 @@ async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User
                 select(Dataset)
                 .where(
                     Dataset.project_id == project.id,
-                    Dataset.name.in_((spec["name"], spec["legacy_name"])),
+                    Dataset.name.in_((spec["name"], *spec["legacy_names"])),
                 )
                 .limit(1)
             )
@@ -267,7 +282,7 @@ async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User
                 )
             ).scalar_one_or_none()
             if latest is not None:
-                versions[str(spec["task_type"])] = latest
+                versions[str(spec["file"])] = latest
             continue
 
         dataset, version = await create_dataset(
@@ -280,7 +295,7 @@ async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User
                 task_type=spec["task_type"],
                 dataset_format=spec["dataset_format"],
                 license="CC-BY-4.0 (synthetic demo data)",
-                tags=["demo", "cybersecurity"],
+                tags=["demo", "cybersecurity", *spec.get("tags", [])],
                 classification=DataClassification.INTERNAL,
                 retention_note="Synthetic demo data; contains no real records.",
                 deidentified=True,
@@ -329,10 +344,10 @@ async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User
         result = await process_version(version.id)
         log.info("seed.dataset_processed", name=spec["name"], **{"status": result.get("status")})
         await session.refresh(version)
-        versions[str(spec["task_type"])] = version
+        versions[str(spec["file"])] = version
 
-    sft_version = versions.get(str(TaskType.LLM_SFT))
-    classification_version = versions.get(str(TaskType.TEXT_CLASSIFICATION))
+    sft_version = versions.get(MOCK_RUN_DATASET_FILE)
+    classification_version = versions.get(GOLD_SUITE_DATASET_FILE)
 
     if classification_version is not None:
         await _seed_evaluation_suite(session, project, classification_version, admin)

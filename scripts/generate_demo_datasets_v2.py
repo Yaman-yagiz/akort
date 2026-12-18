@@ -37,7 +37,7 @@ SEED = 20260919
 # --- Shared domain vocabulary ------------------------------------------------
 
 HOSTS = ["web-01", "web-02", "db-01", "vpn-gw", "mail-01", "jump-01", "ci-runner-03"]
-USERS = ["asenturk", "mkaya", "root", "svc_backup", "deploy", "gyilmaz"]
+USERS = ["jsmith", "achen", "root", "svc_backup", "deploy", "mgarcia"]
 CVES = [
     "CVE-2024-3094",
     "CVE-2023-44487",
@@ -69,88 +69,88 @@ def ipv4(rng: random.Random, internal: bool = False) -> str:
 # The bad answer is kept close to the good one in LENGTH; the difference must be in CONTENT.
 PREFERENCE_CASES: list[tuple[str, str, str]] = [
     (
-        "SSH loglarinda {user} hesabi icin {ip} adresinden 340 basarisiz giris "
-        "denemesi ardindan bir basarili giris var. Ne yapmali?",
-        "Basarili giris basarisiz seriden hemen sonra geldigi icin kaba kuvvet "
-        "denemesinin sonuc verdigi varsayilmalidir. Once {user} icin aktif SSH "
-        "oturumlarini sonlandirin, parolayi sifirlayin ve {ip} adresini "
-        "engelleyin. Ardindan oturum sonrasi komut gecmisini ve authorized_keys "
-        "dosyasini kalici erisim izleri icin inceleyin.",
-        "Bu hacimdeki basarisiz denemeler genelde yanlis kaydedilmis bir parola "
-        "veya yeniden deneyen bir istemciden kaynaklanir. Basarili girisin ayni "
-        "hesaba ait olmasi durumu aciklar. Parola politikasini gozden gecirip "
-        "deneme sinirini dusurmek yeterlidir; oturumu kesmek gereksiz kesinti "
-        "yaratir ve kullaniciyi engeller.",
+        "SSH logs show 340 failed login attempts for the {user} account from {ip}, "
+        "followed by one successful login. What should we do?",
+        "Because the successful login comes right after the failed series, assume "
+        "the brute-force attempt worked. First terminate the active SSH sessions "
+        "for {user}, reset the password and block {ip}. Then review the post-login "
+        "command history and the authorized_keys file for signs of persistence "
+        "such as new keys or cron jobs.",
+        "Failed attempts at this volume usually come from a mistyped saved password "
+        "or a client that keeps retrying. The successful login on the same account "
+        "explains it. Reviewing the password policy and lowering the attempt limit "
+        "is enough; cutting the session causes needless disruption and locks the "
+        "user out.",
     ),
     (
-        "{host} sunucusunda {file} dosyasi web kullanicisi tarafindan "
-        "olusturulmus. Onceligi nasil belirlerim?",
-        "Web kullanicisinin yazma yetkisiyle olusturdugu bir betik dosyasi web "
-        "kabugu gostergesidir ve yuksek onceliklidir. Dosyanin hash'ini alin, "
-        "erisim loglarinda ona yapilan istekleri arayin ve sunucuyu agdan izole "
-        "edin. Silmeden once adli kopyasini alin; silmek saldirganin giris "
-        "yolunu gizler ve kok neden kaybolur.",
-        "Yukleme dizinindeki dosyalar cogunlukla kullanici iceriklerinden gelir "
-        "ve tek basina olay sayilmaz. Dosyayi karantinaya alip yukleme dizinine "
-        "yazma iznini kaldirmak yeterlidir. Sunucuyu izole etmek servis "
-        "kesintisine yol acar ve olayin boyutu bunu hakli cikarmaz; once "
-        "etkiyi olcun, sonra karar verin.",
+        "On {host}, the file {file} was created by the web server user. How do I set its priority?",
+        "A script file created with the web user's write permission is a web shell "
+        "indicator and is high priority. Hash the file, search the access logs for "
+        "requests to it and isolate the server from the network. Take a forensic "
+        "copy before deleting it; deleting hides the attacker's entry path and the "
+        "root cause of the incident is lost.",
+        "Files in the upload directory mostly come from user content and are not an "
+        "incident on their own. Quarantining the file and removing write permission "
+        "on the upload directory is enough. Isolating the server causes a service "
+        "outage that the size of the event does not justify; measure the impact "
+        "first, then decide.",
     ),
     (
-        "{cve} zafiyeti icin yama penceresi ne olmali? Etkilenen sistem {host} ve internete acik.",
-        "Internete acik ve bilinen istismari olan bir zafiyette yama penceresi "
-        "saatlerle olculur, gunlerle degil. Yama hemen uygulanamiyorsa sistemi "
-        "WAF kurali veya ag seviyesinde erisim kisitiyla gecici olarak koruyun. "
-        "Yamadan sonra zafiyetin daha once istismar edilip edilmedigini "
-        "loglardan dogrulamak zorunludur.",
-        "Standart aylik yama dongusune dahil edilmesi uygundur ve surec "
-        "disiligi yaratmaz. Sistem guncel bir isletim sistemi calistirdigi icin "
-        "kalan risk dusuktur. Yama oncesi test ortaminda dogrulama yapmak, "
-        "acele bir uygulamadan daha guvenlidir; kesinti riski zafiyet riskinden "
-        "daha somuttur. Ayrica saticinin ilk yamalari zaman zaman geri cekildigi "
-        "icin bir sonraki kararli surumu beklemek daha az islem riski tasir.",
+        "What should the patch window be for {cve}? The affected system is {host} "
+        "and it is exposed to the internet.",
+        "For an internet-facing vulnerability with a known exploit, the patch window "
+        "is measured in hours, not days. If the patch cannot be applied right away, "
+        "protect the system temporarily with a WAF rule or a network-level access "
+        "restriction. After patching, check the logs to confirm whether the "
+        "vulnerability was exploited earlier; this step is mandatory.",
+        "Adding it to the standard monthly patch cycle is appropriate and avoids "
+        "process exceptions. The system runs an up-to-date operating system, so the "
+        "remaining risk is low. Validating in a test environment before patching is "
+        "safer than a rushed rollout; the risk of an outage is more concrete than "
+        "the risk of the vulnerability. Vendors also withdraw their first patches "
+        "now and then, so waiting for the next stable release carries less "
+        "operational risk.",
     ),
     (
-        "{host} uzerinde {malware} gostergeleri var ama antivirus temiz "
-        "rapor veriyor. Nasil ilerlemeli?",
-        "Antivirusun temiz raporu imza tabanli tespitin bu ornegi tanimadigini "
-        "gosterir; yoklugun kaniti degildir. Bellek goruntusu alin, calisan "
-        "sureclerin ag baglantilarini ve zamanlanmis gorevleri inceleyin. "
-        "Gostergeler davranissa surec enjeksiyonu veya LSASS erisimi gibi EDR "
-        "telemetrisi imzadan daha guvenilirdir.",
-        "Guncel imzalarla temiz rapor veren bir antivirus, sistemin buyuk "
-        "olasilikla temiz oldugunu gosterir. Gostergeler baska bir kaynaktan "
-        "gelen yanlis pozitif olabilir ve iliskilendirme hatasi sik gorulur. "
-        "Tam bir tarama daha calistirin; sonuc yine temiz cikarsa olay "
-        "kapatilabilir ve sistem uretime dondurulebilir.",
+        "{host} shows {malware} indicators but the antivirus reports it clean. "
+        "How should we proceed?",
+        "A clean antivirus report only means that signature-based detection did not "
+        "recognize this sample; it is not proof of absence. Capture a memory image "
+        "and review the network connections of running processes and the scheduled "
+        "tasks. If the indicators are behavioral, EDR telemetry such as process "
+        "injection or LSASS access is more reliable than a signature.",
+        "An antivirus with current signatures that reports clean shows that the "
+        "system is most likely clean. The indicators may be a false positive from "
+        "another source, and correlation errors are common. Run one more full scan "
+        "with the latest signatures; if the result is clean again, the incident can "
+        "be closed and the system returned to production without further work.",
     ),
     (
-        "{ip} adresinden {host} sunucusuna 2 saatte 14 GB veri cikisi oldu. Bu normal mi?",
-        "Cikis yonlu 14 GB bu sunucunun normal profiline gore degerlendirilmeli, "
-        "ama kisa surede tek hedefe giden buyuk hacim veri sizintisinin klasik "
-        "gostergesidir. Hedef adresin itibarini kontrol edin, aktarimi yapan "
-        "sureci belirleyin ve baglantiyi kesin. Aktarilan verinin siniflandirmasi "
-        "bildirim yukumlulugunu belirler.",
-        "14 GB modern sistemler icin buyuk bir hacim sayilmaz ve yedekleme veya "
-        "cogaltma islerinde sik gorulur. Once zamanlamanin yedekleme penceresine "
-        "denk gelip gelmedigine bakin. Denk geliyorsa islem beklenen davranistir "
-        "ve ek inceleme gerektirmez; bant genisligi izleme esigini yukseltmek "
-        "alarm gurultusunu azaltir. Uzun vadede akis verisini ayri bir panoda "
-        "toplayip haftalik ortalamayla karsilastirmak daha saglikli bir yontemdir.",
+        "{host} sent 14 GB of outbound data to {ip} in 2 hours. Is this normal?",
+        "Judge 14 GB of outbound traffic against this server's normal profile, but "
+        "a large volume to a single destination in a short time is the classic sign "
+        "of data exfiltration. Check the reputation of the destination address, "
+        "identify the process doing the transfer and cut the connection. The "
+        "classification of the transferred data decides your notification duties.",
+        "14 GB is not a large volume for modern systems and is common in backup or "
+        "replication jobs. First check whether the timing matches the backup window. "
+        "If it does, this is expected behavior and needs no further review; raising "
+        "the bandwidth monitoring threshold will reduce alert noise. In the long run, "
+        "collecting flow data on a separate dashboard and comparing it with the "
+        "weekly average is a healthier approach.",
     ),
     (
-        "Kullanici {user} calisma saatleri disinda, {ip} adresinden "
-        "(yurt disi) oturum acti. Alarm dogru mu?",
-        "Konum ve saat tek basina kotucul degildir, ama birlikte risk sinyalidir. "
-        "Kullanicinin seyahat kaydi veya VPN kullanimi olup olmadigini dogrulayin. "
-        "Dogrulanamiyorsa oturumu askiya alin ve ikinci kanaldan teyit isteyin. "
-        "Ayni anda baska bir konumdan aktif oturum varsa bu hesabin ele "
-        "gecirildiginin guclu gostergesidir.",
-        "Uzaktan calisma yayginlastigi icin yurt disi girisler artik beklenen "
-        "bir durumdur ve tek basina alarm uretmemelidir. Kural buyuk olasilikla "
-        "yanlis pozitif veriyor. Kullaniciya e-posta ile bilgi verip oturumun "
-        "devamina izin verin; cok faktorlu dogrulama zaten ikinci bir katman "
-        "sagladigi icin ek islem gereksizdir.",
+        "User {user} logged in outside working hours from {ip} (abroad). Is the alert correct?",
+        "Location and time are not malicious on their own, but together they are a "
+        "risk signal. Check whether the user has a travel record or uses a VPN. If "
+        "you cannot confirm it, suspend the session and ask for confirmation through "
+        "a second channel. An active session from another location at the same time "
+        "is a strong sign that the account has been compromised.",
+        "Remote work is common now, so logins from abroad are expected and should "
+        "not raise an alert on their own. The rule is most likely producing a false "
+        "positive. Inform the user by email and let the session continue; "
+        "multi-factor authentication already provides a second layer, so further "
+        "action is unnecessary.",
     ),
 ]
 
@@ -174,8 +174,8 @@ def generate_preference(count: int = 180) -> list[dict[str, Any]]:
                 "chosen": chosen_tpl.format(**context),
                 "rejected": rejected_tpl.format(**context),
                 "system": (
-                    "Sen bir SOC analistisin. Kanita dayali, uygulanabilir ve "
-                    "olcutu belirtilmis yanitlar ver."
+                    "You are a SOC analyst. Give evidence-based, actionable answers "
+                    "and state the criteria you used."
                 ),
             }
         )
@@ -186,135 +186,134 @@ def generate_preference(count: int = 180) -> list[dict[str, Any]]:
 # 2) raw-text — continued pretraining (CPT)
 # =============================================================================
 
-ADVISORY_TEMPLATE = """{cve} - {product} {component} bileseninde {weakness}
+ADVISORY_TEMPLATE = """{cve} - {weakness} in {product} {component}
 
-Etki: Kimligi dogrulanmamis bir saldirgan, {vector} yoluyla {impact}
-gerceklestirebilir. Zafiyet {versions} surumlerini etkiler.
+Impact: An unauthenticated attacker can achieve {impact} through
+{vector}. The vulnerability affects versions {versions}.
 
-Teknik ayrinti: {detail} Sorunun kaynagi, {root_cause}. Istismar icin
-ozel olarak hazirlanmis bir {payload} yeterlidir; ek bir yetki veya
-kullanici etkilesimi gerekmez.
+Technical detail: {detail} The root cause is {root_cause}. A specially
+crafted {payload} is enough to exploit it; no additional privileges or
+user interaction are needed.
 
-Azaltma: {mitigation} Yama uygulanana kadar {workaround} gecici koruma
-saglar. Yama sonrasinda, zafiyetin daha once istismar edilip edilmedigini
-{evidence} uzerinden dogrulayin.
+Mitigation: {mitigation} Until the patch is applied, {workaround}
+provides temporary protection. After patching, use {evidence} to confirm
+whether the vulnerability was exploited earlier.
 
-Tespit: {detection} Bu desen, mesru trafikte nadiren gorulur; esik
-degerini ortama gore ayarlayin.
+Detection: {detection} This pattern is rare in legitimate traffic; tune
+the threshold to your environment.
 """
 
 PRODUCTS = [
-    ("Apache HTTP Server", "mod_proxy", "istek ayristirma"),
-    ("OpenSSH", "sshd", "anahtar degisimi"),
-    ("PostgreSQL", "libpq", "baglanti dizesi isleme"),
-    ("nginx", "ngx_http_v3", "HTTP/3 cerceve isleme"),
-    ("Kubernetes", "kube-apiserver", "yetki denetimi"),
-    ("Log4j", "JndiLookup", "mesaj arama"),
-    ("Samba", "smbd", "ad cozumleme"),
-    ("Redis", "cluster", "komut ayristirma"),
+    ("Apache HTTP Server", "mod_proxy", "request parsing"),
+    ("OpenSSH", "sshd", "key exchange"),
+    ("PostgreSQL", "libpq", "connection string handling"),
+    ("nginx", "ngx_http_v3", "HTTP/3 frame processing"),
+    ("Kubernetes", "kube-apiserver", "authorization checks"),
+    ("Log4j", "JndiLookup", "message lookups"),
+    ("Samba", "smbd", "name resolution"),
+    ("Redis", "cluster", "command parsing"),
 ]
 WEAKNESSES = [
-    "sinir disi okuma (CWE-125)",
-    "kullanildiktan sonra serbest birakma (CWE-416)",
-    "yetersiz girdi dogrulamasi (CWE-20)",
-    "yol gecisi (CWE-22)",
-    "tamsayi tasmasi (CWE-190)",
-    "yetki yukseltme (CWE-269)",
+    "Out-of-bounds read (CWE-125)",
+    "Use-after-free (CWE-416)",
+    "Improper input validation (CWE-20)",
+    "Path traversal (CWE-22)",
+    "Integer overflow (CWE-190)",
+    "Privilege escalation (CWE-269)",
 ]
 VECTORS = [
-    "ozel hazirlanmis bir HTTP basligi",
-    "bicimsiz bir paket",
-    "kotucul bir dosya adi",
-    "asiri uzun bir alan degeri",
-    "zincirlenmis bir yonlendirme",
+    "a specially crafted HTTP header",
+    "a malformed packet",
+    "a malicious file name",
+    "an overly long field value",
+    "a chained redirect",
 ]
 IMPACTS = [
-    "uzaktan kod yurutme",
-    "hizmet disi birakma",
-    "hassas bellek iceriginin sizmasi",
-    "yetkisiz dosya okuma",
-    "kimlik dogrulama atlatma",
+    "remote code execution",
+    "denial of service",
+    "leakage of sensitive memory contents",
+    "unauthorized file reads",
+    "authentication bypass",
 ]
 ROOT_CAUSES = [
-    "uzunluk kontrolunun kopyalama isleminden sonra yapilmasi",
-    "kullanici girdisinin dogrulanmadan bicimlendirme dizesine gecirilmesi",
-    "referans sayacinin hata yolunda azaltilmamasi",
-    "gorelilestirilmemis yolun dosya sistemine dogrudan verilmesi",
+    "a length check that runs after the copy operation",
+    "user input passed to a format string without validation",
+    "a reference count that is not decremented on the error path",
+    "an unnormalized path handed directly to the file system",
 ]
 MITIGATIONS = [
-    "Saticinin yayimladigi yama surumune yukseltin.",
-    "Etkilenen modulu devre disi birakin ve alternatif yapilandirmaya gecin.",
-    "Bilesen surumunu desteklenen bir dala tasiyin.",
+    "Upgrade to the patched release published by the vendor.",
+    "Disable the affected module and switch to an alternative configuration.",
+    "Move the component to a supported release branch.",
 ]
 WORKAROUNDS = [
-    "ilgili baslik uzunlugunu ters vekil sunucuda sinirlamak",
-    "modulu yapilandirmadan cikarmak",
-    "erisimi yalnizca ic aga kisitlamak",
-    "WAF uzerinde ilgili deseni engellemek",
+    "limiting the length of the affected header on the reverse proxy",
+    "removing the module from the configuration",
+    "restricting access to the internal network",
+    "blocking the matching pattern on the WAF",
 ]
 DETECTIONS = [
-    "Erisim loglarinda ayni istemciden gelen ve 4 KB'i asan baslik iceren istekleri arayin.",
-    "Surec agacinda web sunucusundan turemis kabuk sureclerini izleyin.",
-    "Cikis yonlu, bilinmeyen adreslere giden ve duzenli araliklarla tekrarlanan "
-    "baglantilari arayin.",
-    "Basarisiz kimlik dogrulama sonrasi gelen basarili girisleri iliskilendirin.",
+    "Search the access logs for requests from the same client with headers larger than 4 KB.",
+    "Watch the process tree for shell processes spawned by the web server.",
+    "Look for outbound connections to unknown addresses that repeat at regular intervals.",
+    "Correlate successful logins that follow failed authentication attempts.",
 ]
 
-HARDENING_TEMPLATE = """{host} sunucusu sertlestirme notu - {area}
+HARDENING_TEMPLATE = """Hardening note for {host} - {area}
 
-Mevcut durum: {current} Bu yapilandirma, {risk} riskini tasir.
+Current state: {current} This configuration carries the risk of {risk}.
 
-Onerilen degisiklik: {change} Degisiklik sonrasinda {verification} ile
-dogrulayin.
+Recommended change: {change} After the change, verify it with
+{verification}.
 
-Gerekce: {rationale} Olcum, degisiklik oncesi ve sonrasi ayni yontemle
-yapilmalidir; aksi halde iyilesme yanilsamasi olusur.
+Rationale: {rationale} Measure before and after the change with the same
+method; otherwise you get an illusion of improvement.
 
-Yan etki: {side_effect} Bu nedenle degisiklik once bakim penceresinde
-uygulanmali ve geri alma adimi hazir tutulmalidir.
+Side effect: {side_effect} So apply the change in a maintenance window
+first and keep a rollback step ready.
 """
 
 AREAS = [
-    "SSH erisimi",
-    "TLS yapilandirmasi",
-    "dosya sistemi izinleri",
-    "kernel parametreleri",
-    "konteyner calisma zamani",
-    "log saklama",
+    "SSH access",
+    "TLS configuration",
+    "file system permissions",
+    "kernel parameters",
+    "container runtime",
+    "log retention",
 ]
 CURRENTS = [
-    "Parola ile kimlik dogrulama acik ve kok kullanici dogrudan oturum acabiliyor.",
-    "TLS 1.0 ve 1.1 hala etkin, zayif sifre takimlari devre disi birakilmamis.",
-    "Uygulama dizini 0777 izinleriyle olusturulmus.",
-    "Konteynerler kok kullanici olarak ve yazilabilir kok dosya sistemiyle calisiyor.",
+    "Password authentication is enabled and root can log in directly.",
+    "TLS 1.0 and 1.1 are still enabled and weak cipher suites have not been disabled.",
+    "The application directory was created with 0777 permissions.",
+    "Containers run as root with a writable root file system.",
 ]
 RISKS = [
-    "kaba kuvvet ve kimlik bilgisi doldurma",
-    "dusurme (downgrade) saldirisi",
-    "yerel yetki yukseltme",
-    "konteynerden kacis",
+    "brute force and credential stuffing",
+    "downgrade attacks",
+    "local privilege escalation",
+    "container escape",
 ]
 CHANGES = [
-    "Yalnizca acik anahtarla kimlik dogrulamaya gecin ve kok girisini kapatin.",
-    "TLS 1.2 ve uzerini birakin, ileri gizlilik saglayan takimlari onceliklendirin.",
-    "Izinleri 0750'ye cekin ve sahipligi servis kullanicisina verin.",
-    "Konteynerleri kok olmayan kullaniciyla ve salt okunur kok dosya sistemiyle calistirin.",
+    "Switch to public-key authentication only and disable root login.",
+    "Keep TLS 1.2 and above, and prefer cipher suites with forward secrecy.",
+    "Tighten the permissions to 0750 and give ownership to the service user.",
+    "Run containers as a non-root user with a read-only root file system.",
 ]
 VERIFICATIONS = [
-    "`sshd -T` ciktisi",
-    "harici bir TLS tarayicisi",
-    "`find` ile izin denetimi",
-    "calisan konteynerin kullanici kimligi",
+    "the `sshd -T` output",
+    "an external TLS scanner",
+    "a permission audit with `find`",
+    "the user ID of the running container",
 ]
 RATIONALES = [
-    "Saldiri yuzeyini daraltmak, tespit etmeye calismaktan daha ucuzdur.",
-    "Geriye donuk uyumluluk icin birakilan zayif secenekler, saldirganin sectigi seceneklerdir.",
-    "En az yetki ilkesi, bir bilesenin ele gecirilmesinin etkisini sinirlar.",
+    "Shrinking the attack surface is cheaper than trying to detect attacks.",
+    "The weak options kept for backward compatibility are the ones an attacker picks.",
+    "The principle of least privilege limits the impact of a compromised component.",
 ]
 SIDE_EFFECTS = [
-    "Anahtari olmayan eski istemciler baglanamaz hale gelir.",
-    "Cok eski istemciler TLS el sikismasini tamamlayamaz.",
-    "Uygulamanin gecici dizine yazma ihtiyaci varsa ayri bir birim baglanmalidir.",
+    "Old clients without a key can no longer connect.",
+    "Very old clients cannot complete the TLS handshake.",
+    "If the application needs to write to a temporary directory, mount a separate volume.",
 ]
 
 
@@ -333,12 +332,12 @@ def generate_raw_text(count: int = 620) -> list[dict[str, Any]]:
                 impact=rng.choice(IMPACTS),
                 versions=f"{rng.randint(1, 4)}.{rng.randint(0, 9)}.x - "
                 f"{rng.randint(5, 9)}.{rng.randint(0, 9)}.{rng.randint(0, 9)}",
-                detail=f"Sorun {weakness_area} sirasinda ortaya cikar.",
+                detail=f"The issue occurs during {weakness_area}.",
                 root_cause=rng.choice(ROOT_CAUSES),
-                payload=rng.choice(["istek", "paket", "dosya", "sorgu"]),
+                payload=rng.choice(["request", "packet", "file", "query"]),
                 mitigation=rng.choice(MITIGATIONS),
                 workaround=rng.choice(WORKAROUNDS),
-                evidence=rng.choice(["erisim loglari", "surec telemetrisi", "ag akis kayitlari"]),
+                evidence=rng.choice(["access logs", "process telemetry", "network flow records"]),
                 detection=rng.choice(DETECTIONS),
             )
         else:
@@ -364,35 +363,35 @@ def generate_raw_text(count: int = 620) -> list[dict[str, Any]]:
 # template; BIO consistency is guaranteed by construction.
 NER_TEMPLATES: list[tuple[str, list[tuple[str, str]]]] = [
     (
-        "{user} kullanicisi {ip} adresinden {host} sunucusuna baglandi",
+        "user {user} connected from {ip} to server {host}",
         [("user", "USER"), ("ip", "IP"), ("host", "HOST")],
     ),
     (
-        "{host} uzerinde {file} dosyasi {malware} tarafindan olusturuldu",
+        "file {file} on {host} was created by {malware}",
         [("host", "HOST"), ("file", "FILE"), ("malware", "MALWARE")],
     ),
     (
-        "{cve} zafiyeti {host} sunucusunda dogrulandi ve yama uygulandi",
+        "vulnerability {cve} was confirmed on server {host} and a patch was applied",
         [("cve", "CVE"), ("host", "HOST")],
     ),
     (
-        "{ip} adresinden {port} portuna tarama tespit edildi",
+        "a scan of port {port} from {ip} was detected",
         [("ip", "IP"), ("port", "PORT")],
     ),
     (
-        "{user} hesabi {host} uzerinde {file} dosyasini okumaya calisti",
+        "account {user} tried to read file {file} on {host}",
         [("user", "USER"), ("host", "HOST"), ("file", "FILE")],
     ),
     (
-        "{malware} orneginin {cve} zafiyetini kullandigi gozlendi",
+        "{malware} was observed exploiting vulnerability {cve}",
         [("malware", "MALWARE"), ("cve", "CVE")],
     ),
     (
-        "guvenlik duvari {ip} adresini engelledi ancak {host} etkilendi",
+        "the firewall blocked {ip} but {host} was affected",
         [("ip", "IP"), ("host", "HOST")],
     ),
     (
-        "yedekleme servisi {user} kimligiyle {port} portunu dinliyor",
+        "the backup service listens on port {port} as {user}",
         [("user", "USER"), ("port", "PORT")],
     ),
 ]
@@ -439,219 +438,217 @@ def generate_token_classification(count: int = 260) -> list[dict[str, Any]]:
 
 KB_TOPICS: list[tuple[str, list[str], list[str]]] = [
     (
-        "ssh kaba kuvvet saldirisi nasil engellenir",
+        "how to block ssh brute force attacks",
         [
-            "SSH icin parola kimlik dogrulamasini kapatip yalnizca acik anahtar "
-            "kullanmak, kaba kuvvet denemelerini etkisiz kilar.",
-            "fail2ban, belirli sayida basarisiz denemeden sonra kaynak adresi "
-            "gecici olarak engelleyerek deneme hizini dusurur.",
+            "Turning off password authentication for SSH and allowing only public "
+            "keys makes brute-force attempts ineffective.",
+            "fail2ban slows attempts down by temporarily blocking the source address "
+            "after a set number of failed attempts.",
         ],
         [
-            "TLS sertifikasi yenileme adimlari ve otomatik yenileme yapilandirmasi.",
-            "PostgreSQL baglanti havuzu boyutunu ayarlama rehberi.",
-            "Konteyner image boyutunu kucultmek icin cok asamali derleme.",
-        ],
-    ),
-    (
-        "web kabugu (web shell) nasil tespit edilir",
-        [
-            "Web sunucusu kullanicisinin yazma yetkisiyle olusturdugu betik "
-            "dosyalari, yukleme dizinlerinde duzenli olarak taranmalidir.",
-            "Web sunucusu surecinden turemis kabuk surecleri, web kabugu "
-            "calistirildiginin guclu gostergesidir.",
-        ],
-        [
-            "DNS kayit tiplerinin ozeti ve TTL secimi.",
-            "Yedekleme saklama suresinin maliyet analizi.",
-            "Kubernetes yatay olceklendirme metrigi secimi.",
+            "Steps for renewing a TLS certificate and configuring automatic renewal.",
+            "A guide to sizing the PostgreSQL connection pool.",
+            "Multi-stage builds for shrinking container images.",
         ],
     ),
     (
-        "veri sizintisi supheli buyuk cikis trafigi",
+        "how to detect a web shell",
         [
-            "Kisa surede tek bir dis hedefe giden buyuk hacimli cikis trafigi, "
-            "veri sizintisinin klasik gostergesidir; aktarimi yapan surec "
-            "belirlenmelidir.",
-            "Ag akis kayitlarinda hedef adresin itibari ve baglantinin suresi, "
-            "yedekleme trafigi ile sizintiyi ayirt etmeye yarar.",
+            "Script files created with the web server user's write permission should "
+            "be scanned regularly in upload directories.",
+            "Shell processes spawned by the web server process are a strong sign that "
+            "a web shell was executed.",
         ],
         [
-            "SMTP kuyruk boyutu izleme esikleri.",
-            "Disk G/C gecikmesini olcmek icin kullanilan araclar.",
-            "Sertifika saydamligi (CT) loglarinin okunmasi.",
-        ],
-    ),
-    (
-        "log4j zafiyeti azaltma adimlari",
-        [
-            "Log4j 2.x surumlerinde JNDI aramasini devre disi birakmak, yama "
-            "uygulanana kadar istismari onler.",
-            "Etkilenen surumu 2.17.1 veya uzerine yukseltmek kalici cozumdur; "
-            "gecici azaltmalar tum saldiri yollarini kapatmaz.",
-        ],
-        [
-            "Redis kalicilik secenekleri arasindaki farklar.",
-            "Git alt modullerinin surum sabitleme yontemleri.",
-            "Prometheus kayit kurallari yazma rehberi.",
+            "An overview of DNS record types and choosing a TTL.",
+            "A cost analysis of backup retention periods.",
+            "Choosing a metric for Kubernetes horizontal scaling.",
         ],
     ),
     (
-        "ransomware saldirisi sonrasi ilk mudahale",
+        "suspicious large outbound traffic data exfiltration",
         [
-            "Fidye yazilimi tespitinde ilk adim yayilmayi durdurmaktir: etkilenen "
-            "sistemleri agdan izole edin, kapatmayin; bellekteki anahtarlar "
-            "kurtarma icin degerli olabilir.",
-            "Yedeklerin bozulmadigini dogrulamadan geri yukleme baslatmayin; "
-            "cogu fidye yazilimi once yedekleri hedefler.",
+            "A large volume of outbound traffic to a single external destination in a "
+            "short time is the classic sign of data exfiltration; identify the "
+            "process doing the transfer.",
+            "In network flow records, the reputation of the destination and the "
+            "length of the connection help tell backup traffic from exfiltration.",
         ],
         [
-            "CI derleme suresini kisaltmak icin onbellek stratejileri.",
-            "REST ve GraphQL arasindaki performans karsilastirmasi.",
-            "Mobil uygulama magaza yayin surecinin adimlari.",
-        ],
-    ),
-    (
-        "kimlik avi e-postasi nasil analiz edilir",
-        [
-            "E-posta basliklarindaki Received zinciri, mesajin gercek kaynagini "
-            "gosterir; goruntulenen gonderen adresi kolayca taklit edilebilir.",
-            "Baglantilari tiklamadan once URL'yi yalitilmis bir ortamda cozun; "
-            "kisaltilmis adresler hedefi gizler.",
-        ],
-        [
-            "Veritabani indeks secimi ve sorgu plani okuma.",
-            "Tasarim sisteminde renk kontrasti erisilebilirlik esikleri.",
-            "Nesne depolamada cok parcali yukleme sinirlari.",
+            "Monitoring thresholds for the SMTP queue size.",
+            "Tools for measuring disk I/O latency.",
+            "How to read Certificate Transparency (CT) logs.",
         ],
     ),
     (
-        "konteyner kacis zafiyetleri ve korunma",
+        "log4j vulnerability mitigation steps",
         [
-            "Konteynerleri kok olmayan kullaniciyla ve salt okunur kok dosya "
-            "sistemiyle calistirmak, kacis zafiyetlerinin etkisini belirgin azaltir.",
-            "Docker soketinin konteynere baglanmasi, konteyneri ele geciren "
-            "saldirgana host uzerinde tam yetki verir.",
+            "Disabling JNDI lookups in Log4j 2.x prevents exploitation until a patch is applied.",
+            "Upgrading the affected version to 2.17.1 or later is the permanent fix; "
+            "temporary mitigations do not close every attack path.",
         ],
         [
-            "Kubernetes ingress yonlendirme kurallari yazimi.",
-            "Node.js bellek sizintisi profil cikarma araclari.",
-            "Terraform durum dosyasi kilitleme secenekleri.",
-        ],
-    ),
-    (
-        "dns tunelleme tespiti",
-        [
-            "DNS tunellemede sorgu adlari olagandisi uzun olur ve ayni alan adina "
-            "yuksek frekansli TXT sorgulari gonderilir.",
-            "Tek bir istemciden gelen benzersiz alt alan adi sayisindaki ani "
-            "artis, veri cikarma amacli tunellemenin guclu gostergesidir.",
-        ],
-        [
-            "SMTP DKIM anahtar dondurme periyodu.",
-            "Grafana pano degiskenleri ve sablon kullanimi.",
-            "Python paket surum sabitleme stratejileri.",
+            "The differences between Redis persistence options.",
+            "Ways to pin the versions of Git submodules.",
+            "A guide to writing Prometheus recording rules.",
         ],
     ),
     (
-        "ayricalik yukseltme belirtileri linux",
+        "first response after a ransomware attack",
         [
-            "SUID bitli beklenmeyen ikili dosyalar ve yazilabilir sistem "
-            "dizinleri, yerel yetki yukseltmenin en sik kullanilan yollaridir.",
-            "sudoers dosyasindaki NOPASSWD girdileri ve calistirilabilir "
-            "wildcard kurallari duzenli olarak denetlenmelidir.",
+            "When ransomware is detected, the first step is to stop it spreading: "
+            "isolate the affected systems from the network but do not shut them "
+            "down; keys in memory can be valuable for recovery.",
+            "Do not start a restore before confirming that the backups are intact; "
+            "most ransomware goes after the backups first.",
         ],
         [
-            "Nginx gzip sikistirma seviyesi secimi.",
-            "Redis anahtar sona erme politikalari.",
-            "Git rebase ve merge arasindaki farklar.",
-        ],
-    ),
-    (
-        "guvenlik olay kaydi saklama suresi",
-        [
-            "Olay mudahalesinde kullanilacak loglarin saklama suresi, tipik "
-            "tespit gecikmesinden uzun olmalidir; aksi halde olay fark "
-            "edildiginde kanit silinmis olur.",
-            "Saklama suresi yasal yukumluluk ve depolama maliyeti arasinda bir "
-            "dengedir; kritik kaynaklarda daha uzun tutulmalidir.",
-        ],
-        [
-            "Frontend durum yonetimi kutuphaneleri karsilastirmasi.",
-            "PostgreSQL vacuum ayarlarinin etkisi.",
-            "Docker image katman sayisinin indirme suresine etkisi.",
+            "Caching strategies for shorter CI build times.",
+            "A performance comparison of REST and GraphQL.",
+            "The steps of the mobile app store release process.",
         ],
     ),
     (
-        "sifirinci gun zafiyeti nasil ele alinir",
+        "how to analyze a phishing email",
         [
-            "Yama yokken savunma, saldiri yuzeyini daraltmaya ve tespiti "
-            "guclendirmeye kayar: etkilenen bileseni devre disi birakin veya "
-            "erisimi kisitlayin.",
-            "Sifirinci gun bildirimlerinde once varlik envanterinden etkilenen "
-            "sistemleri cikarin; hangi sistemlerin etkilendigini bilmeden "
-            "onceliklendirme yapilamaz.",
+            "The Received chain in the email headers shows where the message really "
+            "came from; the displayed sender address is easy to spoof.",
+            "Resolve URLs in an isolated environment before clicking any link; "
+            "shortened addresses hide the destination.",
         ],
         [
-            "Websocket baglanti havuzu boyutlandirma.",
-            "CSS grid ve flexbox secim olcutleri.",
-            "S3 cok bolgeli cogaltma gecikmesi.",
+            "Choosing database indexes and reading query plans.",
+            "Color contrast accessibility thresholds in a design system.",
+            "Multipart upload limits in object storage.",
         ],
     ),
     (
-        "yanal hareket tespiti icin hangi loglar gerekir",
+        "container escape vulnerabilities and protection",
         [
-            "Yanal hareket, kimlik dogrulama loglari ile ag akis kayitlarinin "
-            "iliskilendirilmesiyle gorunur hale gelir; tek basina hicbiri yeterli "
-            "degildir.",
-            "Windows ortaminda 4624 ve 4648 olaylari, servis hesaplarinin "
-            "beklenmeyen makinelerde oturum acmasini ortaya cikarir.",
+            "Running containers as a non-root user with a read-only root file system "
+            "markedly reduces the impact of escape vulnerabilities.",
+            "Mounting the Docker socket into a container gives an attacker who takes "
+            "over the container full control of the host.",
         ],
         [
-            "Elasticsearch parca sayisi belirleme rehberi.",
-            "Go modul surum secimi ve minimal surum secimi.",
-            "Tailwind ozellestirme ve tema degiskenleri.",
-        ],
-    ),
-    (
-        "tedarik zinciri saldirisi risk azaltma",
-        [
-            "Bagimlilik surumlerini hash ile sabitlemek ve imza dogrulamak, "
-            "bozulmus bir paketin sessizce girmesini onler.",
-            "Yazilim malzeme listesi (SBOM) uretmek, bir zafiyet duyuruldugunda "
-            "etkilenip etkilenmediginizi dakikalar icinde yanitlamanizi saglar.",
-        ],
-        [
-            "Veri ambarinda yildiz sema tasarimi.",
-            "Mobil itme bildirimi teslim orani olcumu.",
-            "GPU bellek bant genisligi kiyaslama araclari.",
+            "Writing Kubernetes ingress routing rules.",
+            "Profiling tools for Node.js memory leaks.",
+            "Terraform state file locking options.",
         ],
     ),
     (
-        "ayricalikli erisim yonetimi (PAM) uygulama",
+        "dns tunneling detection",
         [
-            "Ayricalikli hesaplara kalici yetki vermek yerine, gerektiginde "
-            "sureli yetki verilmesi (just-in-time) saldiri penceresini daraltir.",
-            "Oturum kaydi ve komut denetimi, ayricalikli erisimi geri "
-            "izlenebilir kilar ve ic tehdit incelemesini mumkun kilar.",
+            "With DNS tunneling, query names are unusually long and high-frequency "
+            "TXT queries go to the same domain.",
+            "A sudden rise in the number of unique subdomains queried by a single "
+            "client is a strong sign of tunneling for data exfiltration.",
         ],
         [
-            "Sunucusuz fonksiyon soguk baslama suresi olcumu.",
-            "CDN onbellek gecersiz kilma stratejileri.",
-            "Protobuf ve JSON serilestirme boyut karsilastirmasi.",
+            "How often to rotate SMTP DKIM keys.",
+            "Grafana dashboard variables and templating.",
+            "Version pinning strategies for Python packages.",
         ],
     ),
     (
-        "ayricalikli hesap izleme politikasi",
+        "signs of privilege escalation on linux",
         [
-            "Ayricalikli hesaplarin kullanimi, calisma saatleri ve kaynak "
-            "adres bazinda ayri bir kuralla izlenmelidir.",
-            "Servis hesaplarinin etkilesimli oturum acmasi beklenmez; bu "
-            "durum tek basina inceleme gerektirir.",
+            "Unexpected binaries with the SUID bit and writable system directories "
+            "are the most common paths to local privilege escalation.",
+            "NOPASSWD entries and executable wildcard rules in the sudoers file "
+            "should be audited regularly.",
         ],
         [
-            "Front-end paket boyutunu kucultme teknikleri.",
-            "S3 yasam dongusu kurallarinin maliyet etkisi.",
-            "Zaman serisi veritabani secimi karsilastirmasi.",
+            "Choosing the Nginx gzip compression level.",
+            "Redis key expiration policies.",
+            "The differences between Git rebase and merge.",
+        ],
+    ),
+    (
+        "security event log retention period",
+        [
+            "Logs used for incident response must be kept longer than the typical "
+            "detection delay; otherwise the evidence is gone by the time the "
+            "incident is noticed.",
+            "The retention period balances legal obligations against storage cost; "
+            "keep critical sources longer.",
+        ],
+        [
+            "A comparison of frontend state management libraries.",
+            "The effect of PostgreSQL vacuum settings.",
+            "How the number of Docker image layers affects download time.",
+        ],
+    ),
+    (
+        "how to handle a zero-day vulnerability",
+        [
+            "Without a patch, defense shifts to shrinking the attack surface and "
+            "strengthening detection: disable the affected component or restrict "
+            "access to it.",
+            "For a zero-day notice, first pull the affected systems from the asset "
+            "inventory; you cannot prioritize without knowing which systems are "
+            "affected.",
+        ],
+        [
+            "Sizing a WebSocket connection pool.",
+            "Criteria for choosing between CSS grid and flexbox.",
+            "S3 cross-region replication latency.",
+        ],
+    ),
+    (
+        "which logs are needed to detect lateral movement",
+        [
+            "Lateral movement becomes visible when authentication logs are "
+            "correlated with network flow records; neither is enough on its own.",
+            "In Windows environments, events 4624 and 4648 reveal service accounts "
+            "logging on to unexpected machines.",
+        ],
+        [
+            "A guide to choosing the number of Elasticsearch shards.",
+            "Go module versions and minimal version selection.",
+            "Tailwind customization and theme variables.",
+        ],
+    ),
+    (
+        "reducing supply chain attack risk",
+        [
+            "Pinning dependency versions by hash and verifying signatures keeps a "
+            "tampered package from slipping in silently.",
+            "Producing a software bill of materials (SBOM) lets you answer within "
+            "minutes whether you are affected when a vulnerability is announced.",
+        ],
+        [
+            "Star schema design in a data warehouse.",
+            "Measuring the delivery rate of mobile push notifications.",
+            "Benchmarking tools for GPU memory bandwidth.",
+        ],
+    ),
+    (
+        "implementing privileged access management (PAM)",
+        [
+            "Granting time-limited access when it is needed (just-in-time) instead "
+            "of standing privileges narrows the attack window.",
+            "Session recording and command auditing make privileged access "
+            "traceable and make insider threat investigations possible.",
+        ],
+        [
+            "Measuring the cold start time of serverless functions.",
+            "CDN cache invalidation strategies.",
+            "Comparing Protobuf and JSON serialization sizes.",
+        ],
+    ),
+    (
+        "privileged account monitoring policy",
+        [
+            "The use of privileged accounts should be monitored by a separate rule "
+            "based on working hours and source address.",
+            "Service accounts are not expected to log on interactively; that alone "
+            "calls for an investigation.",
+        ],
+        [
+            "Techniques for reducing the front-end bundle size.",
+            "The cost impact of S3 lifecycle rules.",
+            "Comparing time series database options.",
         ],
     ),
 ]
@@ -926,53 +923,56 @@ def generate_tabular(count: int = 900) -> list[dict[str, Any]]:
 # =============================================================================
 
 TRIAGE_SYSTEM = (
-    "Sen bir SOC kidemli analistisin. Kisa, kanita dayali ve uygulanabilir "
-    "yanit ver. Emin olmadigin yerde hangi veriyi istedigini soyle."
+    "You are a senior SOC analyst. Give short, evidence-based and actionable "
+    "answers. Where you are unsure, say which data you need."
 )
 
 # Each scenario: (first report, analyst's question, user's answer, verdict)
 TRIAGE_CASES: list[tuple[str, str, str, str]] = [
     (
-        "{host} sunucusunda {user} hesabi gece 03:12'de oturum acti. Bu normal mi?",
-        "Oturumun kaynak adresi ve kimlik dogrulama yontemi nedir? "
-        "Ayni hesabin son 30 gundeki giris saatlerini de gormem gerek.",
-        "Kaynak {ip}, yontem SSH anahtari. Hesap normalde 09:00-18:00 arasi giriyor.",
-        "Calisma saati disi ve alisilmadik kaynak: supheli. Oturumu sonlandirin, "
-        "anahtari iptal edin ve {host} uzerinde {user} icin surec agacini cikarin. "
-        "Anahtarin nereden geldigi bulunana kadar hesabi kisitlayin.",
+        "Account {user} logged in to {host} at 03:12 at night. Is this normal?",
+        "What are the source address and the authentication method of the session? "
+        "I also need the account's login times for the last 30 days.",
+        "The source is {ip} and the method is an SSH key. The account normally logs in "
+        "between 09:00 and 18:00.",
+        "Outside working hours and from an unusual source: suspicious. End the session, "
+        "revoke the key and pull the process tree for {user} on {host}. Restrict the "
+        "account until you find out where the key came from.",
     ),
     (
-        "Guvenlik duvari {ip} adresine giden yogun trafik gosteriyor. Ne yapmaliyim?",
-        "Trafigin protokolu ve hacmi ne? Hangi ic makineden cikiyor?",
-        "{host} uzerinden, 443 numarali port, son iki saatte 4.2 GB.",
-        "Bu hacim normal bir HTTPS oturumu icin yuksek: veri sizintisi olabilir. "
-        "{ip} adresini gecici olarak engelleyin, {host} uzerinde acik baglantilari "
-        "ve surecleri listeleyin. Once trafigi durdurun, adli inceleme sonra.",
+        "The firewall shows heavy traffic to {ip}. What should I do?",
+        "What are the protocol and the volume of the traffic? Which internal machine is it "
+        "coming from?",
+        "From {host}, port 443, 4.2 GB in the last two hours.",
+        "That volume is high for a normal HTTPS session: it may be data exfiltration. "
+        "Block {ip} temporarily and list the open connections and processes on {host}. "
+        "Stop the traffic first; the forensic analysis comes after.",
     ),
     (
-        "{cve} zafiyeti bizi etkiliyor mu?",
-        "Etkilenen bileseni calistirdiginiz sunucularin listesi ve surumleri elinizde mi?",
-        "Uc sunucuda var, {host} dahil. Surumler yama seviyesinin altinda.",
-        "Evet, etkileniyorsunuz. {host} disariya acik oldugu icin oncelik onda. "
-        "Yama uygulanana kadar etkilenen modulu devre disi birakin ve erisimi "
-        "yalnizca ic aga sinirlayin.",
+        "Does {cve} affect us?",
+        "Do you have the list of servers that run the affected component, with their versions?",
+        "It runs on three servers, {host} among them. The versions are below the patched level.",
+        "Yes, you are affected. {host} is exposed to the outside, so it comes first. "
+        "Until the patch is applied, disable the affected module and restrict access "
+        "to the internal network.",
     ),
     (
-        "Uc nokta korumasi {host} uzerinde {malware} tespit etti.",
-        "Tespit karantinaya alindi mi, yoksa yalnizca uyari mi uretildi? "
-        "Dosyanin diskteki yolu nedir?",
-        "Yalnizca uyari uretildi. Yol: {file}",
-        "Karantinaya alinmadigi icin surec hala calisiyor olabilir. {host} makinesini "
-        "agdan izole edin, {file} dosyasinin hash'ini alin ve ayni hash'i tum "
-        "filoda arayin. {malware} genellikle yanal harekete gecer.",
+        "Endpoint protection detected {malware} on {host}.",
+        "Was the detection quarantined, or was only an alert raised? "
+        "What is the file's path on disk?",
+        "Only an alert was raised. Path: {file}",
+        "Since it was not quarantined, the process may still be running. Isolate {host} "
+        "from the network, hash {file} and search the whole fleet for the same hash. "
+        "{malware} usually moves on laterally.",
     ),
     (
-        "{user} hesabi icin ust uste basarisiz giris denemeleri var.",
-        "Kac deneme, hangi zaman araliginda ve kaynak adresler tek mi dagilik mi?",
-        "42 deneme, 6 dakika icinde, hepsi {ip} adresinden.",
-        "Tek kaynaktan yogun deneme: kaba kuvvet. {ip} adresini engelleyin ve "
-        "{user} hesabini gecici kilitleyin. Basarili bir giris olup olmadigini "
-        "ayrica dogrulayin; parola degisikligi gerekebilir.",
+        "There are repeated failed login attempts for the {user} account.",
+        "How many attempts, over what time window, and do they come from one source "
+        "address or from many?",
+        "42 attempts in 6 minutes, all from {ip}.",
+        "Many attempts from a single source: brute force. Block {ip} and lock the "
+        "{user} account temporarily. Also check whether any login succeeded; a "
+        "password change may be needed.",
     ),
 ]
 
@@ -1004,13 +1004,14 @@ def generate_messages(count: int = 150) -> list[dict[str, Any]]:
         # One more round on every fourth row: the turn-count distribution must not be flat.
         if len(rows) % 4 == 3:
             messages += [
-                {"role": "user", "content": "Bunu yonetime nasil ozetleyeyim?"},
+                {"role": "user", "content": "How should I summarize this for management?"},
                 {
                     "role": "assistant",
                     "content": (
-                        f"Tek cumle: {context['host']} uzerinde supheli etkinlik "
-                        "dogrulandi, erisim kisitlandi, inceleme suruyor. "
-                        "Etki ve kapanis suresi netlesince guncelleyin."
+                        f"In one sentence: suspicious activity on {context['host']} "
+                        "was confirmed, access was restricted and the investigation "
+                        "continues. Send an update once the impact and the time to "
+                        "close are clear."
                     ),
                 },
             ]
@@ -1029,43 +1030,44 @@ def generate_messages(count: int = 150) -> list[dict[str, Any]]:
 
 RESPONSE_CASES: list[tuple[str, str, str, str]] = [
     (
-        "{host} makinesini agdan izole ettim. Sirada ne var?",
-        "Once oynaklik sirasina gore kanit toplayin: bellek goruntusu, acik "
-        "baglantilar, calisan surecler, sonra disk. Makineyi KAPATMAYIN; "
-        "bellekteki kanit kaybolur.",
-        "Bellek goruntusunu aldim. Disk imaji da gerekli mi?",
-        "Etki alani belirsizse evet. Once hash'leri kaydedin, sonra imaji alin. "
-        "Imaj alinirken {host} izole kalmali; yeniden baglamadan once temiz "
-        "oldugu dogrulanmali.",
+        "I isolated {host} from the network. What is next?",
+        "Collect evidence in order of volatility first: memory image, open "
+        "connections, running processes, then disk. Do NOT shut the machine down; "
+        "the evidence in memory would be lost.",
+        "I took the memory image. Do I need a disk image too?",
+        "If the scope is unclear, yes. Record the hashes first, then take the image. "
+        "{host} must stay isolated while the image is taken; confirm that it is "
+        "clean before you reconnect it.",
     ),
     (
-        "{user} hesabinin ele gecirildigini dusunuyoruz.",
-        "Hesabin aktif oturumlarini sonlandirin ve parolayi sifirlayin. "
-        "Ardindan hesabin son 7 gunde eristigi kaynaklari cikarin; yetki "
-        "yukseltmesi olup olmadigina bakin.",
-        "Oturumlar kapatildi. Hesap {file} dosyasina erismis.",
-        "Bu dosya kimlik bilgisi tasiyorsa iceriginin tamami yanmis sayilir: "
-        "ilgili tum anahtarlari dondurun. Erisim zamanini {user} hesabinin "
-        "diger etkinlikleriyle hizalayip zaman cizelgesi cikarin.",
+        "We think the {user} account has been compromised.",
+        "End the account's active sessions and reset the password. Then list the "
+        "resources the account accessed in the last 7 days and check for privilege "
+        "escalation.",
+        "The sessions are closed. The account accessed {file}.",
+        "If that file holds credentials, treat its whole content as burned: rotate "
+        "every related key. Line up the access time with the other activity of "
+        "{user} and build a timeline.",
     ),
     (
-        "{malware} bulastigi dogrulandi. Temizlik icin ne oneriyorsunuz?",
-        "Temizlemeyin, YENIDEN KURUN. {malware} kalicilik mekanizmasi birakir "
-        "ve tek tek silmek guvenilir degildir. Once kalicilik noktalarini "
-        "belgeleyin ki ayni izleri filoda arayabilesiniz.",
-        "Yeniden kurulum planlandi. Ayni izleri nasil ararim?",
-        "Topladiginiz hash, dosya yolu ve ag gostergelerini uc nokta "
-        "korumasinda arama kurali olarak tanimlayin. {malware} genellikle "
-        "ayni altyapiyi yeniden kullanir; {ip} adresini de listeye ekleyin.",
+        "{malware} infection confirmed. What do you recommend for the cleanup?",
+        "Do not clean it, REBUILD it. {malware} leaves persistence mechanisms behind "
+        "and removing them one by one is not reliable. Document the persistence "
+        "points first so that you can search the fleet for the same traces.",
+        "The rebuild is planned. How do I search for the same traces?",
+        "Turn the hashes, file paths and network indicators you collected into "
+        "search rules in endpoint protection. {malware} often reuses the same "
+        "infrastructure; add {ip} to the list as well.",
     ),
     (
-        "{cve} icin yama penceresini ne zaman acalim?",
-        "Disariya acik sistemlerde beklemeyin. Ic sistemlerde bakim penceresi "
-        "yeterli ama istismar kodu yayimlandiysa o da aciliyete doner.",
-        "Istismar kodu yayimlanmis. {host} disariya acik.",
-        "O halde {host} icin acil yama: bugun. Yama uygulanana kadar etkilenen "
-        "servisi durdurun veya erisimi ic aga kisitlayin. Yamadan sonra "
-        "zafiyetin gercekten kapandigini dogrulayin.",
+        "When should we open the patch window for {cve}?",
+        "Do not wait on internet-facing systems. A maintenance window is enough for "
+        "internal systems, but if exploit code has been published, those become "
+        "urgent too.",
+        "Exploit code has been published. {host} is exposed to the internet.",
+        "Then patch {host} urgently: today. Until the patch is applied, stop the "
+        "affected service or restrict access to the internal network. After "
+        "patching, confirm that the vulnerability is really closed.",
     ),
 ]
 

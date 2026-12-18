@@ -66,7 +66,7 @@ function stub(body: unknown) {
       const payload = url.includes('/v1/dashboard')
         ? body
         : url.includes('/projects')
-          ? { items: [{ id: 'p1', name: 'Siber Guvenlik Demo' }], total: 1, limit: 100, offset: 0 }
+          ? { items: [{ id: 'p1', name: 'Cybersecurity Demo' }], total: 1, limit: 100, offset: 0 }
           : { items: [], total: 0 }
       return new Response(JSON.stringify(payload), {
         status: 200,

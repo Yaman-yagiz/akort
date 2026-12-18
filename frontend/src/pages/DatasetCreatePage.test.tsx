@@ -375,7 +375,7 @@ describe('Dataset creation: details, upload and rejections', () => {
     const name = screen.getByRole('textbox', { name: named(t('datasets.name')) })
     expect(name).toHaveValue('soc')
     await userEvent.clear(name)
-    await userEvent.type(name, 'SOC loglari')
+    await userEvent.type(name, 'SOC logs')
     await userEvent.type(
       screen.getByRole('textbox', { name: t('datasets.description') }),
       'Web logu',
@@ -405,7 +405,7 @@ describe('Dataset creation: details, upload and rejections', () => {
     const post = (path: string) => calls.find((call) => call.path === path)
     expect(post('/v1/datasets')?.body).toEqual({
       project_id: PROJECT_ID,
-      name: 'SOC loglari',
+      name: 'SOC logs',
       description: 'Web logu',
       modality: 'text',
       task_type: 'text-classification',

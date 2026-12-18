@@ -23,16 +23,16 @@ pytestmark = [pytest.mark.integration, requires_docker]
 
 SFT_ROWS = [
     {
-        "instruction": "Bu log satirinda hangi saldiri turu var?",
+        "instruction": "Which attack type does this log line show?",
         "input": f"GET /admin?id={i} OR 1=1 HTTP/1.1 200",
-        "output": "SQL enjeksiyonu belirtisi var.",
+        "output": "Verdict: SQL injection.",
     }
     for i in range(60)
 ] + [
     {
-        "instruction": "Bu olayi ozetle.",
+        "instruction": "Summarize this event.",
         "input": f"POST /login HTTP/1.1 401 attempt={i}",
-        "output": "Kaba kuvvet denemesi gorunuyor.",
+        "output": "This looks like a brute-force attempt.",
     }
     for i in range(60)
 ]
@@ -42,7 +42,7 @@ async def _upload_dataset(client: Any, headers: dict[str, str], project_id: str)
     payload = {
         "project_id": project_id,
         "name": f"e2e-sft-{uuid.uuid4().hex[:6]}",
-        "description": "Uctan uca test veri seti",
+        "description": "End-to-end test dataset",
         "modality": "text",
         "task_type": "llm-sft",
         "dataset_format": "instruction",

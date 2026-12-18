@@ -71,56 +71,56 @@ CLASS_WEIGHTS = {
 
 SFT_TOPICS = [
     (
-        "Asagidaki log satirinda hangi saldiri turu var?",
+        "Which attack type does the following log line show?",
         "{log}",
-        "{label_tr} belirtisi var. {explanation}",
+        "Verdict: {label_name}. {explanation}",
     ),
     (
-        "Bu uyari icin bir SOC analistine ilk adimi anlat.",
+        "Describe the first step a SOC analyst should take for this alert.",
         "{alert}",
         "{first_step}",
     ),
     (
-        "Verilen olayi kisa bir olay kaydi (incident note) olarak ozetle.",
+        "Summarize the given event as a short incident note.",
         "{alert}",
         "{summary}",
     ),
 ]
 
-LABEL_TR = {
-    "sql_injection": "SQL enjeksiyonu",
-    "brute_force": "Kaba kuvvet (brute force) denemesi",
-    "path_traversal": "Dizin gecisi (path traversal)",
-    "xss": "Siteler arasi betik calistirma (XSS)",
-    "benign": "Zararsiz trafik",
+LABEL_NAMES = {
+    "sql_injection": "SQL injection",
+    "brute_force": "Brute-force attempt",
+    "path_traversal": "Path traversal",
+    "xss": "Cross-site scripting (XSS)",
+    "benign": "Benign traffic",
 }
 
 EXPLANATIONS = {
-    "sql_injection": "Sorgu parametresinde SQL sozdizimi enjekte edilmis.",
-    "brute_force": "Kisa surede ayni kaynaktan cok sayida basarisiz kimlik dogrulama var.",
-    "path_traversal": "Istek yolu, uygulama kokunun disina cikmaya calisiyor.",
-    "xss": "Girdi alanina calistirilabilir betik yerlestirilmis.",
-    "benign": "Beklenen durum kodu ve normal istek deseni goruluyor.",
+    "sql_injection": "SQL syntax was injected into a query parameter.",
+    "brute_force": "Many failed authentications came from the same source in a short time.",
+    "path_traversal": "The request path tries to escape the application root.",
+    "xss": "An executable script was placed in an input field.",
+    "benign": "The status code is expected and the request pattern looks normal.",
 }
 
 FIRST_STEPS = {
     "sql_injection": (
-        "Once etkilenen endpoint'e gelen istekleri WAF kuralilya gecici olarak engelleyin, "
-        "ardindan uygulama loglarindan basarili sorgu var mi dogrulayin."
+        "First block requests to the affected endpoint with a temporary WAF rule, "
+        "then check the application logs for any query that succeeded."
     ),
     "brute_force": (
-        "Kaynak IP'yi gecici olarak engelleyin ve hedeflenen hesaplarda basarili giris "
-        "olup olmadigini kontrol edin."
+        "Block the source IP temporarily and check whether any of the targeted "
+        "accounts had a successful login."
     ),
     "path_traversal": (
-        "Sunucudaki dosya erisim loglarini inceleyin ve hassas dosyalarin okunup "
-        "okunmadigini dogrulayin."
+        "Review the file access logs on the server and confirm whether any "
+        "sensitive files were read."
     ),
     "xss": (
-        "Etkilenen sayfada cikti kodlamasini dogrulayin ve oturum cerezlerinin "
-        "HttpOnly olarak isaretlendigini kontrol edin."
+        "Check the output encoding on the affected page and confirm that the "
+        "session cookies are marked HttpOnly."
     ),
-    "benign": ("Ek islem gerekmiyor; olayi bilgi amacli kaydedip esik degerlerini gozden gecirin."),
+    "benign": "No action needed; log the event for reference and review the thresholds.",
 }
 
 
@@ -164,18 +164,18 @@ def generate_sft(count: int = 200) -> list[dict[str, object]]:
         label = rng.choice(labels)
         log_line = _log_line(rng, label)
         instruction, input_template, output_template = rng.choice(SFT_TOPICS)
-        alert = f"{LABEL_TR[label]} suphesi - kaynak log: {log_line}"
+        alert = f"Alert: {LABEL_NAMES[label]} - source log: {log_line}"
         rows.append(
             {
                 "instruction": instruction,
                 "input": input_template.format(log=log_line, alert=alert),
                 "output": output_template.format(
-                    label_tr=LABEL_TR[label],
+                    label_name=LABEL_NAMES[label],
                     explanation=EXPLANATIONS[label],
                     first_step=FIRST_STEPS[label],
                     summary=(
-                        f"{LABEL_TR[label]} kategorisinde bir olay gozlendi. "
-                        f"{EXPLANATIONS[label]} Onerilen ilk adim: {FIRST_STEPS[label]}"
+                        f"An event in the {LABEL_NAMES[label]} category was observed. "
+                        f"{EXPLANATIONS[label]} Recommended first step: {FIRST_STEPS[label]}"
                     ),
                 ),
             }

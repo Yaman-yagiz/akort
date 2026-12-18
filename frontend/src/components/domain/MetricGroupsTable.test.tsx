@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { MetricGroupsTable } from './MetricGroupsTable'
 import { renderWithProviders } from '@/test/utils'
 
-// The version from the screenshot (Qwen2.5-1.5B SOC Triyaj v1).
+// The version from the screenshot (Qwen2.5-1.5B SOC Triage v1).
 const METRICS = {
   'eval/loss': 0.017060138285160065,
   'train/loss': 0.0003,

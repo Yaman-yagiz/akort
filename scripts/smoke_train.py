@@ -167,7 +167,8 @@ CASES: dict[str, dict[str, Any]] = {
         },
     },
     # --- Audio (Phase 7) ----------------------------------------------------
-    # The data is REAL Turkish speech (`scripts/generate_demo_audio.py`).
+    # The data is REAL speech (`scripts/generate_demo_audio.py`): Turkish for ASR,
+    # English for the alert classifier.
     # No synthetic tone was used: in the `asr-manifest` format the `text` field
     # claims WHAT THE AUDIO SAYS; writing a sentence for a sine wave
     # would be fabricating data.

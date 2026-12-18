@@ -19,7 +19,7 @@ import { renderWithProviders } from '@/test/utils'
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 
-const DATASET = { id: 'ds-1', project_id: PROJECT_ID, name: 'SOC loglari' }
+const DATASET = { id: 'ds-1', project_id: PROJECT_ID, name: 'SOC logs' }
 const VERSIONS = [
   { id: 'dsv-2', dataset_id: 'ds-1', version_no: 2, status: 'validating' },
   { id: 'dsv-1', dataset_id: 'ds-1', version_no: 1, status: 'ready' },
@@ -83,7 +83,7 @@ describe('Labeling projects', () => {
     expect(create).toBeDisabled()
 
     await userEvent.type(within(dialog).getByLabelText(named(t('labeling.projectName'))), 'Etiket')
-    await choose(t('datasets.title'), 'SOC loglari')
+    await choose(t('datasets.title'), 'SOC logs')
     await userEvent.click(screen.getByRole('button', { name: named(t('labeling.sourceVersion')) }))
     // A version that is being validated cannot be a source for labeling.
     expect(screen.queryByRole('option', { name: 'v2' })).toBeNull()
@@ -131,7 +131,7 @@ describe('Labeling projects', () => {
     await userEvent.type(within(dialog).getByLabelText(named(t('labeling.projectName'))), 'Ses')
     await choose(t('labeling.kind'), t('labeling.kinds.transcript-correction'))
     expect(within(dialog).queryByPlaceholderText('benign, sql_injection, xss')).toBeNull()
-    await choose(t('datasets.title'), 'SOC loglari')
+    await choose(t('datasets.title'), 'SOC logs')
     await choose(t('labeling.sourceVersion'), 'v1')
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.create') }))
     expect(await within(dialog).findByText('Bu adla bir proje var')).toBeInTheDocument()

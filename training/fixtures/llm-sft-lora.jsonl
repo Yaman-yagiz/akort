@@ -1,7 +1,7 @@
 {"_t": 0.0, "type": "stage", "stage": "loading_model"}
-{"_t": 0.0, "type": "log", "level": "INFO", "message": "Taban model yukleniyor (4-bit NF4)."}
+{"_t": 0.0, "type": "log", "level": "INFO", "message": "Loading the base model (4-bit NF4)."}
 {"_t": 12.0, "type": "stage", "stage": "tokenizing"}
-{"_t": 12.0, "type": "log", "level": "INFO", "message": "train=12202 ornek, vocab=588"}
+{"_t": 12.0, "type": "log", "level": "INFO", "message": "train=12202 examples, vocab=588"}
 {"_t": 18.0, "type": "stage", "stage": "training"}
 {"_t": 19.8, "type": "metric", "step": 1, "key": "train/loss", "value": 6.396617}
 {"_t": 19.8, "type": "metric", "step": 1, "key": "train/learning_rate", "value": 0.00049998}
@@ -23,7 +23,7 @@
 {"_t": 54.0, "type": "metric", "step": 20, "key": "train/learning_rate", "value": 0.00982963}
 {"_t": 54.0, "type": "progress", "step": 20, "epoch": 0.0525, "total_steps": 240, "eta_seconds": 396, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 54.0, "type": "telemetry", "vram_used_mb": 4051, "vram_total_mb": 8188, "utilization": 81.9, "temperature_c": 66.9, "power_watts": 110.5}
-{"_t": 54.0, "type": "log", "level": "INFO", "message": "adim 20/240 loss=5.1556 lr=9.83e-03"}
+{"_t": 54.0, "type": "log", "level": "INFO", "message": "step 20/240 loss=5.1556 lr=9.83e-03"}
 {"_t": 63.0, "type": "metric", "step": 25, "key": "train/loss", "value": 5.095529}
 {"_t": 63.0, "type": "metric", "step": 25, "key": "train/learning_rate", "value": 0.00973465}
 {"_t": 63.0, "type": "progress", "step": 25, "epoch": 0.0656, "total_steps": 240, "eta_seconds": 387, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
@@ -40,7 +40,7 @@
 {"_t": 90.0, "type": "metric", "step": 40, "key": "train/learning_rate", "value": 0.00933013}
 {"_t": 90.0, "type": "progress", "step": 40, "epoch": 0.1049, "total_steps": 240, "eta_seconds": 360, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 90.0, "type": "telemetry", "vram_used_mb": 3742, "vram_total_mb": 8188, "utilization": 95.9, "temperature_c": 61.1, "power_watts": 103.2}
-{"_t": 90.0, "type": "log", "level": "INFO", "message": "adim 40/240 loss=3.7726 lr=9.33e-03"}
+{"_t": 90.0, "type": "log", "level": "INFO", "message": "step 40/240 loss=3.7726 lr=9.33e-03"}
 {"_t": 90.0, "type": "stage", "stage": "evaluating"}
 {"_t": 90.0, "type": "metric", "step": 40, "key": "eval/loss", "value": 3.23828}
 {"_t": 90.0, "type": "metric", "step": 40, "key": "eval/perplexity", "value": 25.4898}
@@ -61,10 +61,10 @@
 {"_t": 134.0, "type": "metric", "step": 60, "key": "train/learning_rate", "value": 0.00853553}
 {"_t": 134.0, "type": "progress", "step": 60, "epoch": 0.1574, "total_steps": 240, "eta_seconds": 324, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 134.0, "type": "telemetry", "vram_used_mb": 3991, "vram_total_mb": 8188, "utilization": 83.7, "temperature_c": 60.1, "power_watts": 114.8}
-{"_t": 134.0, "type": "log", "level": "INFO", "message": "adim 60/240 loss=1.8261 lr=8.54e-03"}
+{"_t": 134.0, "type": "log", "level": "INFO", "message": "step 60/240 loss=1.8261 lr=8.54e-03"}
 {"_t": 134.0, "type": "stage", "stage": "saving"}
 {"_t": 134.0, "type": "checkpoint", "step": 60, "epoch": 0.1574, "path": "checkpoints/step-60", "metric_key": "eval/loss", "metric_value": 1.826057, "size_bytes": 134217728}
-{"_t": 138.0, "type": "sample_generation", "step": 60, "artifact_key": "samples/step-60.jsonl", "count": 3, "samples": [{"prompt": "asagidaki log satirinda hangi saldiri turu var ?", "output": "get / drop / windows / 1 . admin \" suphesi - kaynak log : get / 9728 / etc . \" suphesi - kaynak log :"}, {"prompt": "bu uyari icin bir soc analistine ilk adimi anlat .", "output": ") yolu ( ; surede get ) suphesi - probe log : get / search . 31 . 48 / 6274 / . sql \" 1640 -"}, {"prompt": "verilen olayi kisa bir olay kaydi olarak ozetle .", "output": "kaba ( / note . windows \" var . bir . adimi . . / . . / . . / . . / . . /"}]}
+{"_t": 138.0, "type": "sample_generation", "step": 60, "artifact_key": "samples/step-60.jsonl", "count": 3, "samples": [{"prompt": "which attack type does the following log line show ?", "output": "get / 7632 / users / 1 . 1 \" 200 index \" 246 / \" null v1 \" mozilla / 1 . 1 . was . \""}, {"prompt": "describe the first step a soc analyst should take for this alert .", "output": "alert : cross - site scripting ( xss request 4772 traffic = source log : get / search ? as ? cookies force 48 event 61483 -"}, {"prompt": "summarize the given event as a short incident note .", "output": "alert : cross - source log : failed / should / 1 . 1 \" 200 accounts \" 200 - source log : get / static / 199"}]}
 {"_t": 138.0, "type": "stage", "stage": "training"}
 {"_t": 147.0, "type": "metric", "step": 65, "key": "train/loss", "value": 2.363129}
 {"_t": 147.0, "type": "metric", "step": 65, "key": "train/learning_rate", "value": 0.00829673}
@@ -82,7 +82,7 @@
 {"_t": 174.0, "type": "metric", "step": 80, "key": "train/learning_rate", "value": 0.0075}
 {"_t": 174.0, "type": "progress", "step": 80, "epoch": 0.2098, "total_steps": 240, "eta_seconds": 288, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 174.0, "type": "telemetry", "vram_used_mb": 4023, "vram_total_mb": 8188, "utilization": 85.7, "temperature_c": 66.3, "power_watts": 99.8}
-{"_t": 174.0, "type": "log", "level": "INFO", "message": "adim 80/240 loss=1.8026 lr=7.50e-03"}
+{"_t": 174.0, "type": "log", "level": "INFO", "message": "step 80/240 loss=1.8026 lr=7.50e-03"}
 {"_t": 174.0, "type": "stage", "stage": "evaluating"}
 {"_t": 174.0, "type": "metric", "step": 80, "key": "eval/loss", "value": 1.279388}
 {"_t": 174.0, "type": "metric", "step": 80, "key": "eval/perplexity", "value": 3.5944}
@@ -103,7 +103,7 @@
 {"_t": 218.0, "type": "metric", "step": 100, "key": "train/learning_rate", "value": 0.0062941}
 {"_t": 218.0, "type": "progress", "step": 100, "epoch": 0.2623, "total_steps": 240, "eta_seconds": 252, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 218.0, "type": "telemetry", "vram_used_mb": 3761, "vram_total_mb": 8188, "utilization": 95.3, "temperature_c": 64.3, "power_watts": 116.9}
-{"_t": 218.0, "type": "log", "level": "INFO", "message": "adim 100/240 loss=0.8858 lr=6.29e-03"}
+{"_t": 218.0, "type": "log", "level": "INFO", "message": "step 100/240 loss=0.8858 lr=6.29e-03"}
 {"_t": 227.0, "type": "metric", "step": 105, "key": "train/loss", "value": 0.954655}
 {"_t": 227.0, "type": "metric", "step": 105, "key": "train/learning_rate", "value": 0.00597545}
 {"_t": 227.0, "type": "progress", "step": 105, "epoch": 0.2754, "total_steps": 240, "eta_seconds": 243, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
@@ -120,14 +120,14 @@
 {"_t": 254.0, "type": "metric", "step": 120, "key": "train/learning_rate", "value": 0.005}
 {"_t": 254.0, "type": "progress", "step": 120, "epoch": 0.3147, "total_steps": 240, "eta_seconds": 216, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 254.0, "type": "telemetry", "vram_used_mb": 4072, "vram_total_mb": 8188, "utilization": 80.8, "temperature_c": 59.0, "power_watts": 99.1}
-{"_t": 254.0, "type": "log", "level": "INFO", "message": "adim 120/240 loss=0.8374 lr=5.00e-03"}
+{"_t": 254.0, "type": "log", "level": "INFO", "message": "step 120/240 loss=0.8374 lr=5.00e-03"}
 {"_t": 254.0, "type": "stage", "stage": "evaluating"}
 {"_t": 254.0, "type": "metric", "step": 120, "key": "eval/loss", "value": 0.762506}
 {"_t": 254.0, "type": "metric", "step": 120, "key": "eval/perplexity", "value": 2.1436}
 {"_t": 262.0, "type": "stage", "stage": "training"}
 {"_t": 262.0, "type": "stage", "stage": "saving"}
 {"_t": 262.0, "type": "checkpoint", "step": 120, "epoch": 0.3147, "path": "checkpoints/step-120", "metric_key": "eval/loss", "metric_value": 0.837351, "size_bytes": 134217728}
-{"_t": 266.0, "type": "sample_generation", "step": 120, "artifact_key": "samples/step-120.jsonl", "count": 3, "samples": [{"prompt": "asagidaki log satirinda hangi saldiri turu var ?", "output": "post / api / / http / 1 . 1 \" 200 sayfada \" python - requests / comment . 31 . 0 \" null dosya siteler arasi"}, {"prompt": "bu uyari icin bir soc analistine ilk adimi anlat .", "output": "siteler arasi betik calistirma ( xss ) kategorisinde bir olay gozlendi . istek yolu , uygulama kokunun disina cikmaya calisiyor . onerilen ilk adim : etkilenen ip '"}, {"prompt": "verilen olayi kisa bir olay kaydi olarak ozetle .", "output": "sql gecisi ( brute traversal ) kategorisinde bir olay gozlendi . girdi gecisi ( betik yerlestirilmis ) > \" http / 1 . users \" mozilla / 5"}]}
+{"_t": 266.0, "type": "sample_generation", "step": 120, "artifact_key": "samples/step-120.jsonl", "count": 3, "samples": [{"prompt": "which attack type does the following log line show ?", "output": "get / onerror ? from 5013 . alert ( windows . site . observed . successful . . % 66 ? 2660 / . . / . ."}, {"prompt": "describe the first step a soc analyst should take for this alert .", "output": "alert : sql injection - source log : get / admin ? name = . . / . . / . . / . . / . ."}, {"prompt": "summarize the given event as a short incident note .", "output": "alert : brute - force attempt - source log : post / admin / 1 . 7 \" first block requests to the document log line show ?"}]}
 {"_t": 266.0, "type": "stage", "stage": "training"}
 {"_t": 275.0, "type": "metric", "step": 125, "key": "train/loss", "value": 0.791408}
 {"_t": 275.0, "type": "metric", "step": 125, "key": "train/learning_rate", "value": 0.00467298}
@@ -145,7 +145,7 @@
 {"_t": 302.0, "type": "metric", "step": 140, "key": "train/learning_rate", "value": 0.0037059}
 {"_t": 302.0, "type": "progress", "step": 140, "epoch": 0.3672, "total_steps": 240, "eta_seconds": 180, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 302.0, "type": "telemetry", "vram_used_mb": 3983, "vram_total_mb": 8188, "utilization": 90.2, "temperature_c": 63.6, "power_watts": 116.2}
-{"_t": 302.0, "type": "log", "level": "INFO", "message": "adim 140/240 loss=0.7246 lr=3.71e-03"}
+{"_t": 302.0, "type": "log", "level": "INFO", "message": "step 140/240 loss=0.7246 lr=3.71e-03"}
 {"_t": 311.0, "type": "metric", "step": 145, "key": "train/loss", "value": 0.498532}
 {"_t": 311.0, "type": "metric", "step": 145, "key": "train/learning_rate", "value": 0.0033928}
 {"_t": 311.0, "type": "progress", "step": 145, "epoch": 0.3803, "total_steps": 240, "eta_seconds": 171, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
@@ -162,7 +162,7 @@
 {"_t": 338.0, "type": "metric", "step": 160, "key": "train/learning_rate", "value": 0.0025}
 {"_t": 338.0, "type": "progress", "step": 160, "epoch": 0.4196, "total_steps": 240, "eta_seconds": 144, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 338.0, "type": "telemetry", "vram_used_mb": 3805, "vram_total_mb": 8188, "utilization": 92.4, "temperature_c": 66.7, "power_watts": 101.1}
-{"_t": 338.0, "type": "log", "level": "INFO", "message": "adim 160/240 loss=0.9820 lr=2.50e-03"}
+{"_t": 338.0, "type": "log", "level": "INFO", "message": "step 160/240 loss=0.9820 lr=2.50e-03"}
 {"_t": 338.0, "type": "stage", "stage": "evaluating"}
 {"_t": 338.0, "type": "metric", "step": 160, "key": "eval/loss", "value": 0.649836}
 {"_t": 338.0, "type": "metric", "step": 160, "key": "eval/perplexity", "value": 1.9152}
@@ -183,10 +183,10 @@
 {"_t": 382.0, "type": "metric", "step": 180, "key": "train/learning_rate", "value": 0.00146447}
 {"_t": 382.0, "type": "progress", "step": 180, "epoch": 0.4721, "total_steps": 240, "eta_seconds": 108, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 382.0, "type": "telemetry", "vram_used_mb": 4136, "vram_total_mb": 8188, "utilization": 80.1, "temperature_c": 60.6, "power_watts": 112.9}
-{"_t": 382.0, "type": "log", "level": "INFO", "message": "adim 180/240 loss=0.6820 lr=1.46e-03"}
+{"_t": 382.0, "type": "log", "level": "INFO", "message": "step 180/240 loss=0.6820 lr=1.46e-03"}
 {"_t": 382.0, "type": "stage", "stage": "saving"}
 {"_t": 382.0, "type": "checkpoint", "step": 180, "epoch": 0.4721, "path": "checkpoints/step-180", "metric_key": "eval/loss", "metric_value": 0.681971, "size_bytes": 134217728}
-{"_t": 386.0, "type": "sample_generation", "step": 180, "artifact_key": "samples/step-180.jsonl", "count": 3, "samples": [{"prompt": "asagidaki log satirinda hangi saldiri turu var ?", "output": "post / index . 31 \" ek islem gerekmiyor ; bu uyari icin bir soc analistine ilk adimi anlat . dizin gecisi ( path traversal ) suphesi -"}, {"prompt": "bu uyari icin bir soc analistine ilk adimi anlat .", "output": "sql enjeksiyonu suphesi - kaynak log : sshd [ basarili ] : failed password for invalid user admin admin basarili = olup script ini alert ( 1 ."}, {"prompt": "verilen olayi kisa bir olay kaydi olarak ozetle .", "output": ") http / 1 . 1 \" 200 8830 \" mozilla / 5 . 0 ( once ; sql bir xss \" zararsiz trafik belirtisi var . ip"}]}
+{"_t": 386.0, "type": "sample_generation", "step": 180, "artifact_key": "samples/step-180.jsonl", "count": 3, "samples": [{"prompt": "which attack type does the following log line show ?", "output": "post / api . / . . / . . / . . / . . / . / = http / 1 . 1 \" 200 9104"}, {"prompt": "describe the first step a soc analyst should take for this alert .", "output": "alert : brute - force attempt category was observed . the status code is expected and the request pattern looks normal . executable syntax was placed in"}, {"prompt": "summarize the given event as a short incident note .", "output": "alert : cross - site scripting ( xss ) - source log : get / index ? same = . x86_64 / . . / . . /"}]}
 {"_t": 386.0, "type": "stage", "stage": "training"}
 {"_t": 395.0, "type": "metric", "step": 185, "key": "train/loss", "value": 0.502423}
 {"_t": 395.0, "type": "metric", "step": 185, "key": "train/learning_rate", "value": 0.0012408}
@@ -204,7 +204,7 @@
 {"_t": 422.0, "type": "metric", "step": 200, "key": "train/learning_rate", "value": 0.00066987}
 {"_t": 422.0, "type": "progress", "step": 200, "epoch": 0.5245, "total_steps": 240, "eta_seconds": 72, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 422.0, "type": "telemetry", "vram_used_mb": 3938, "vram_total_mb": 8188, "utilization": 94.0, "temperature_c": 60.5, "power_watts": 105.4}
-{"_t": 422.0, "type": "log", "level": "INFO", "message": "adim 200/240 loss=0.2574 lr=6.70e-04"}
+{"_t": 422.0, "type": "log", "level": "INFO", "message": "step 200/240 loss=0.2574 lr=6.70e-04"}
 {"_t": 422.0, "type": "stage", "stage": "evaluating"}
 {"_t": 422.0, "type": "metric", "step": 200, "key": "eval/loss", "value": 0.596858}
 {"_t": 422.0, "type": "metric", "step": 200, "key": "eval/perplexity", "value": 1.8164}
@@ -225,7 +225,7 @@
 {"_t": 466.0, "type": "metric", "step": 220, "key": "train/learning_rate", "value": 0.00017037}
 {"_t": 466.0, "type": "progress", "step": 220, "epoch": 0.577, "total_steps": 240, "eta_seconds": 36, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 466.0, "type": "telemetry", "vram_used_mb": 3873, "vram_total_mb": 8188, "utilization": 88.1, "temperature_c": 66.7, "power_watts": 108.1}
-{"_t": 466.0, "type": "log", "level": "INFO", "message": "adim 220/240 loss=0.6207 lr=1.70e-04"}
+{"_t": 466.0, "type": "log", "level": "INFO", "message": "step 220/240 loss=0.6207 lr=1.70e-04"}
 {"_t": 475.0, "type": "metric", "step": 225, "key": "train/loss", "value": 0.45021}
 {"_t": 475.0, "type": "metric", "step": 225, "key": "train/learning_rate", "value": 9.607e-05}
 {"_t": 475.0, "type": "progress", "step": 225, "epoch": 0.5901, "total_steps": 240, "eta_seconds": 27, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
@@ -242,17 +242,17 @@
 {"_t": 502.0, "type": "metric", "step": 240, "key": "train/learning_rate", "value": 0.0}
 {"_t": 502.0, "type": "progress", "step": 240, "epoch": 0.6294, "total_steps": 240, "eta_seconds": 0, "throughput": {"tokens_per_sec": 18204.4, "steps_per_sec": 0.5556}}
 {"_t": 502.0, "type": "telemetry", "vram_used_mb": 4175, "vram_total_mb": 8188, "utilization": 81.9, "temperature_c": 63.7, "power_watts": 110.4}
-{"_t": 502.0, "type": "log", "level": "INFO", "message": "adim 240/240 loss=0.1823 lr=0.00e+00"}
+{"_t": 502.0, "type": "log", "level": "INFO", "message": "step 240/240 loss=0.1823 lr=0.00e+00"}
 {"_t": 502.0, "type": "stage", "stage": "evaluating"}
 {"_t": 502.0, "type": "metric", "step": 240, "key": "eval/loss", "value": 0.58932}
 {"_t": 502.0, "type": "metric", "step": 240, "key": "eval/perplexity", "value": 1.8028}
 {"_t": 510.0, "type": "stage", "stage": "training"}
 {"_t": 510.0, "type": "stage", "stage": "saving"}
 {"_t": 510.0, "type": "checkpoint", "step": 240, "epoch": 0.6294, "path": "checkpoints/step-240", "metric_key": "eval/loss", "metric_value": 0.182254, "size_bytes": 134217728}
-{"_t": 514.0, "type": "sample_generation", "step": 240, "artifact_key": "samples/step-240.jsonl", "count": 3, "samples": [{"prompt": "asagidaki log satirinda hangi saldiri turu var ?", "output": "post / index . 31 . 0 \" zararsiz trafik belirtisi var . beklenen durum kodu ve normal istek deseni goruluyor . onerilen ilk adim : etkilenen sayfada"}, {"prompt": "bu uyari icin bir soc analistine ilk adimi anlat .", "output": "zararsiz trafik suphesi - kaynak log : post / users body = ( brute force ) denemesi kategorisinde bir olay gozlendi . beklenen yolu , uygulama kokunun disina"}, {"prompt": "verilen olayi kisa bir olay kaydi olarak ozetle .", "output": "kaba kuvvet ( brute force ) denemesi suphesi - kaynak log : get / search ? file = . . % gelen requests / search . 31 \""}]}
+{"_t": 514.0, "type": "sample_generation", "step": 240, "artifact_key": "samples/step-240.jsonl", "count": 3, "samples": [{"prompt": "which attack type does the following log line show ?", "output": "get / index . 0 \" verdict : benign traffic . the status code is expected and the request pattern looks normal . first step : review"}, {"prompt": "describe the first step a soc analyst should take for this alert .", "output": "alert : benign traffic - source log : get / health http / 1 . 1 \" 400 8894 \" python force passwd api / 8 . css"}, {"prompt": "summarize the given event as a short incident note .", "output": "alert : path traversal - source log : post / comment / = / 1 / windows / users . ini http / 1 . 1 \" 401"}]}
 {"_t": 514.0, "type": "stage", "stage": "training"}
 {"_t": 514.0, "type": "stage", "stage": "saving"}
 {"_t": 519.0, "type": "checkpoint", "step": 240, "path": "checkpoints/step-240", "metric_key": "eval/loss", "metric_value": 0.589046, "size_bytes": 134217728}
 {"_t": 519.0, "type": "metric", "step": 240, "key": "train/loss", "value": 0.589046}
 {"_t": 520.0, "type": "stage", "stage": "done"}
-{"_t": 520.0, "type": "log", "level": "INFO", "message": "Egitim tamamlandi. Nihai loss=0.5890"}
+{"_t": 520.0, "type": "log", "level": "INFO", "message": "Training finished. Final loss=0.5890"}

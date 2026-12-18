@@ -628,7 +628,7 @@ Taban modelin sohbet şablonu yoksa önizleme `missing_chat_template` hatası ve
 
 **Platform nasıl uygular:** Her istem [sistem istemi, varsa] + kullanıcı mesajı olarak eğitimdeki sohbet şablonuyla biçimlenir (`add_generation_prompt=True`) ve en fazla **Örnek üretim uzunluğu** kadar token üretilir. **Örnek sıcaklığı** 0 ise açgözlü (deterministik) üretim yapılır; 0'dan büyükse o sıcaklıkla örnekleme yapılır. Üretimden önce rastgelelik durumu kaydedilir ve sonra geri yüklenir; örnekleme eğitimin kendisini değiştirmez.
 
-**İstemler:** **Örnek istemler** (`sample_prompts`) gelişmiş ayarlarda, satır başına bir istemdir. SFT varsayılan olarak üç hazır siber güvenlik istemiyle örnek üretir; kendi alanınızın istemlerini yazabilirsiniz. Örnekleme açıkken istem listesi boş olamaz.
+**İstemler:** **Örnek istemler** (`sample_prompts`) gelişmiş ayarlarda, satır başına bir istemdir. SFT varsayılan olarak üç hazır, İngilizce siber güvenlik istemiyle örnek üretir; kendi alanınızın ve dilinizin istemlerini yazabilirsiniz. Örnekleme açıkken istem listesi boş olamaz.
 
 **Maliyet:** Her örnekleme turu, istem sayısı × üretim uzunluğu kadar ek üretim demektir; kısa koşularda aralığı büyütmek ya da 0 yapmak süreyi kısaltır.
 

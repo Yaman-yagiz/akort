@@ -67,7 +67,7 @@ const EVAL_TEMPLATE = { ...TC_TEMPLATE, key: 'evaluation-only', name: 'Evaluatio
 const DATASET = {
   id: DATASET_ID,
   project_id: PROJECT_ID,
-  name: 'Log siniflandirma',
+  name: 'Log classification',
   description: null,
   modality: 'text',
   task_type: 'text-classification',
@@ -455,7 +455,7 @@ describe('New sweep: form actions', () => {
     await pickTextClassification()
 
     await choose(screen.getByRole('button', { name: named(t('datasets.title')) }), (name) =>
-      name.startsWith('Log siniflandirma'),
+      name.startsWith('Log classification'),
     )
     const versionSelect = screen.getByRole('button', { name: named(t('datasets.version')) })
     await waitFor(() => expect(versionSelect).toHaveTextContent('v1'))

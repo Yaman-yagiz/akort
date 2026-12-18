@@ -1,260 +1,260 @@
-{"tokens": ["gyilmaz", "kullanicisi", "187.93.27.130", "adresinden", "jump-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["jump-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasi", "XMRig", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2022-22965", "zafiyeti", "mail-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["53.100.44.75", "adresinden", "3389", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["gyilmaz", "hesabi", "db-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Cobalt", "Strike", "orneginin", "CVE-2024-3094", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "I-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "137.218.6.46", "adresini", "engelledi", "ancak", "ci-runner-03", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "mkaya", "kimligiyle", "3389", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["root", "kullanicisi", "23.14.86.164", "adresinden", "db-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["ci-runner-03", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "Cobalt", "Strike", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "I-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2021-44228", "zafiyeti", "web-02", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["10.160.121.151", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["asenturk", "hesabi", "web-01", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Emotet", "orneginin", "CVE-2024-3094", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "39.114.21.5", "adresini", "engelledi", "ancak", "db-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "mkaya", "kimligiyle", "5432", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["svc_backup", "kullanicisi", "209.150.129.116", "adresinden", "vpn-gw", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "Emotet", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2023-44487", "zafiyeti", "web-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["5.98.68.58", "adresinden", "8080", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["gyilmaz", "hesabi", "db-01", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2024-21413", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "27.109.43.93", "adresini", "engelledi", "ancak", "jump-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "mkaya", "kimligiyle", "8080", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["deploy", "kullanicisi", "208.132.134.69", "adresinden", "mail-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "AsyncRAT", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "mail-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["138.102.190.73", "adresinden", "22", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["svc_backup", "hesabi", "web-01", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["XMRig", "orneginin", "CVE-2024-3094", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "134.44.76.12", "adresini", "engelledi", "ancak", "web-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "gyilmaz", "kimligiyle", "8080", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "85.219.60.101", "adresinden", "ci-runner-03", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-02", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "Mimikatz", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2023-44487", "zafiyeti", "mail-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["94.189.39.162", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["deploy", "hesabi", "ci-runner-03", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "2.33.25.109", "adresini", "engelledi", "ancak", "jump-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "asenturk", "kimligiyle", "8080", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "109.77.82.128", "adresinden", "db-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasi", "Cobalt", "Strike", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "I-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2022-22965", "zafiyeti", "db-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["139.111.43.219", "adresinden", "3389", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["root", "hesabi", "jump-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["AsyncRAT", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "51.7.140.124", "adresini", "engelledi", "ancak", "ci-runner-03", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "root", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["root", "kullanicisi", "84.134.176.134", "adresinden", "jump-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-02", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "Mimikatz", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "jump-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["183.48.79.106", "adresinden", "3389", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["asenturk", "hesabi", "web-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Cobalt", "Strike", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "I-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "179.170.35.71", "adresini", "engelledi", "ancak", "db-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "gyilmaz", "kimligiyle", "3389", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["root", "kullanicisi", "74.18.86.121", "adresinden", "ci-runner-03", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "AsyncRAT", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2022-22965", "zafiyeti", "web-02", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["212.175.187.112", "adresinden", "8080", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["asenturk", "hesabi", "ci-runner-03", "uzerinde", "/var/www/uploads/shell.php", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Cobalt", "Strike", "orneginin", "CVE-2024-21413", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "I-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "73.38.127.192", "adresini", "engelledi", "ancak", "web-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "root", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["asenturk", "kullanicisi", "96.214.90.127", "adresinden", "web-02", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["jump-01", "uzerinde", "/etc/shadow", "dosyasi", "Emotet", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2022-22965", "zafiyeti", "ci-runner-03", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["17.55.220.191", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["mkaya", "hesabi", "vpn-gw", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Emotet", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "19.211.130.206", "adresini", "engelledi", "ancak", "web-02", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "deploy", "kimligiyle", "443", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["svc_backup", "kullanicisi", "11.155.215.49", "adresinden", "web-02", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["jump-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasi", "AsyncRAT", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "mail-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["95.125.156.131", "adresinden", "8080", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["root", "hesabi", "db-01", "uzerinde", "/etc/shadow", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["XMRig", "orneginin", "CVE-2024-21413", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "20.166.88.58", "adresini", "engelledi", "ancak", "mail-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "deploy", "kimligiyle", "443", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["svc_backup", "kullanicisi", "41.81.203.30", "adresinden", "web-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["ci-runner-03", "uzerinde", "/tmp/.x11-unix/rk", "dosyasi", "XMRig", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-21413", "zafiyeti", "vpn-gw", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["154.153.215.188", "adresinden", "80", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["deploy", "hesabi", "db-01", "uzerinde", "/etc/shadow", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["XMRig", "orneginin", "CVE-2024-21413", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "123.121.122.28", "adresini", "engelledi", "ancak", "db-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "root", "kimligiyle", "443", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "193.25.142.69", "adresinden", "ci-runner-03", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["jump-01", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "Mimikatz", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "mail-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["19.188.7.144", "adresinden", "3389", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["svc_backup", "hesabi", "db-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["AsyncRAT", "orneginin", "CVE-2022-22965", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "95.128.203.170", "adresini", "engelledi", "ancak", "web-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "svc_backup", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["deploy", "kullanicisi", "122.147.217.31", "adresinden", "db-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["mail-01", "uzerinde", "/etc/shadow", "dosyasi", "Mimikatz", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "web-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["183.65.70.114", "adresinden", "80", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["root", "hesabi", "vpn-gw", "uzerinde", "/etc/shadow", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2024-21413", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "35.57.141.62", "adresini", "engelledi", "ancak", "jump-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "svc_backup", "kimligiyle", "5432", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "180.91.149.160", "adresinden", "web-02", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["jump-01", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "XMRig", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "db-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["157.85.148.34", "adresinden", "22", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["deploy", "hesabi", "mail-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2022-22965", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "45.4.167.181", "adresini", "engelledi", "ancak", "vpn-gw", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "svc_backup", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["root", "kullanicisi", "206.165.1.11", "adresinden", "web-02", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["vpn-gw", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "Mimikatz", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2021-44228", "zafiyeti", "web-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["122.212.96.126", "adresinden", "443", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["deploy", "hesabi", "jump-01", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["XMRig", "orneginin", "CVE-2022-22965", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "26.178.96.176", "adresini", "engelledi", "ancak", "jump-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "mkaya", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["asenturk", "kullanicisi", "204.181.98.15", "adresinden", "web-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasi", "Emotet", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-21413", "zafiyeti", "ci-runner-03", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["164.27.162.34", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["svc_backup", "hesabi", "web-02", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Cobalt", "Strike", "orneginin", "CVE-2023-44487", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "I-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "15.131.179.161", "adresini", "engelledi", "ancak", "web-02", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "gyilmaz", "kimligiyle", "3389", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["mkaya", "kullanicisi", "22.27.38.63", "adresinden", "jump-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-02", "uzerinde", "/etc/shadow", "dosyasi", "XMRig", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-21413", "zafiyeti", "db-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["123.217.60.35", "adresinden", "8080", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["root", "hesabi", "ci-runner-03", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["XMRig", "orneginin", "CVE-2024-21413", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "171.215.12.5", "adresini", "engelledi", "ancak", "jump-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "deploy", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["asenturk", "kullanicisi", "159.82.50.131", "adresinden", "mail-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-01", "uzerinde", "/etc/shadow", "dosyasi", "Cobalt", "Strike", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "I-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2022-22965", "zafiyeti", "db-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["205.179.145.133", "adresinden", "80", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["gyilmaz", "hesabi", "web-01", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["AsyncRAT", "orneginin", "CVE-2022-22965", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "210.117.203.116", "adresini", "engelledi", "ancak", "ci-runner-03", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "root", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["asenturk", "kullanicisi", "87.29.138.162", "adresinden", "ci-runner-03", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["ci-runner-03", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "XMRig", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "mail-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["169.145.12.8", "adresinden", "80", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["mkaya", "hesabi", "jump-01", "uzerinde", "/var/www/uploads/shell.php", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["XMRig", "orneginin", "CVE-2024-3094", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "24.16.119.31", "adresini", "engelledi", "ancak", "db-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "mkaya", "kimligiyle", "8080", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "147.199.100.101", "adresinden", "web-02", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["ci-runner-03", "uzerinde", "/etc/shadow", "dosyasi", "XMRig", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2023-44487", "zafiyeti", "db-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["170.170.146.223", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["mkaya", "hesabi", "web-01", "uzerinde", "/var/www/uploads/shell.php", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["AsyncRAT", "orneginin", "CVE-2024-3094", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "153.197.151.66", "adresini", "engelledi", "ancak", "mail-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "mkaya", "kimligiyle", "443", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["mkaya", "kullanicisi", "200.175.2.163", "adresinden", "jump-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["ci-runner-03", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "AsyncRAT", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2023-44487", "zafiyeti", "db-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["219.97.17.180", "adresinden", "22", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["mkaya", "hesabi", "web-02", "uzerinde", "/var/www/uploads/shell.php", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "102.33.218.15", "adresini", "engelledi", "ancak", "vpn-gw", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "svc_backup", "kimligiyle", "443", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["deploy", "kullanicisi", "181.121.83.206", "adresinden", "ci-runner-03", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "Emotet", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2022-22965", "zafiyeti", "ci-runner-03", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["14.15.172.147", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["deploy", "hesabi", "mail-01", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2023-44487", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "193.181.163.5", "adresini", "engelledi", "ancak", "mail-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "asenturk", "kimligiyle", "443", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["svc_backup", "kullanicisi", "58.140.138.170", "adresinden", "jump-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["jump-01", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "XMRig", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2023-44487", "zafiyeti", "web-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["32.74.167.127", "adresinden", "3389", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["root", "hesabi", "ci-runner-03", "uzerinde", "/etc/shadow", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "25.153.77.192", "adresini", "engelledi", "ancak", "web-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "asenturk", "kimligiyle", "8080", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["asenturk", "kullanicisi", "90.138.73.48", "adresinden", "mail-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasi", "Emotet", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "web-02", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["194.217.155.25", "adresinden", "443", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["root", "hesabi", "db-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["AsyncRAT", "orneginin", "CVE-2022-22965", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "193.119.11.200", "adresini", "engelledi", "ancak", "vpn-gw", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "svc_backup", "kimligiyle", "5432", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["root", "kullanicisi", "17.163.83.52", "adresinden", "vpn-gw", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-02", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasi", "Cobalt", "Strike", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "I-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2022-22965", "zafiyeti", "jump-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["144.165.206.147", "adresinden", "22", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["asenturk", "hesabi", "web-02", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Cobalt", "Strike", "orneginin", "CVE-2023-44487", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "I-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "47.30.33.4", "adresini", "engelledi", "ancak", "jump-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "svc_backup", "kimligiyle", "443", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "97.117.25.208", "adresinden", "web-02", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["ci-runner-03", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "Cobalt", "Strike", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "I-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2021-44228", "zafiyeti", "web-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["95.123.25.115", "adresinden", "22", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["gyilmaz", "hesabi", "ci-runner-03", "uzerinde", "/etc/shadow", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "164.131.212.80", "adresini", "engelledi", "ancak", "db-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "gyilmaz", "kimligiyle", "80", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["root", "kullanicisi", "95.192.40.123", "adresinden", "ci-runner-03", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-01", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "Cobalt", "Strike", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "I-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "jump-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["173.200.2.181", "adresinden", "3389", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["asenturk", "hesabi", "ci-runner-03", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Cobalt", "Strike", "orneginin", "CVE-2022-22965", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "I-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "124.27.166.87", "adresini", "engelledi", "ancak", "ci-runner-03", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "mkaya", "kimligiyle", "3389", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "112.57.125.170", "adresinden", "web-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasi", "Emotet", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2021-44228", "zafiyeti", "ci-runner-03", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["205.116.152.210", "adresinden", "80", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["root", "hesabi", "db-01", "uzerinde", "/tmp/.x11-unix/rk", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Emotet", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "165.2.215.54", "adresini", "engelledi", "ancak", "db-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "gyilmaz", "kimligiyle", "8080", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["mkaya", "kullanicisi", "182.60.129.64", "adresinden", "web-02", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-01", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "Cobalt", "Strike", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "I-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "ci-runner-03", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["30.135.99.125", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["gyilmaz", "hesabi", "db-01", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Emotet", "orneginin", "CVE-2023-44487", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "218.130.139.129", "adresini", "engelledi", "ancak", "vpn-gw", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "gyilmaz", "kimligiyle", "3389", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["deploy", "kullanicisi", "215.141.163.203", "adresinden", "web-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-02", "uzerinde", "/home/deploy/.ssh/authorized_keys", "dosyasi", "Mimikatz", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2023-44487", "zafiyeti", "vpn-gw", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["219.115.53.27", "adresinden", "3389", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["gyilmaz", "hesabi", "web-01", "uzerinde", "/etc/shadow", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["Mimikatz", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "60.149.189.201", "adresini", "engelledi", "ancak", "web-01", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "svc_backup", "kimligiyle", "5432", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["root", "kullanicisi", "144.208.46.60", "adresinden", "jump-01", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-01", "uzerinde", "/etc/shadow", "dosyasi", "Emotet", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "web-02", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["171.214.150.107", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["svc_backup", "hesabi", "web-01", "uzerinde", "/etc/shadow", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["XMRig", "orneginin", "CVE-2022-22965", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "3.210.13.93", "adresini", "engelledi", "ancak", "ci-runner-03", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "deploy", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "201.21.104.192", "adresinden", "vpn-gw", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["db-01", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "AsyncRAT", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2024-3094", "zafiyeti", "mail-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["179.18.106.136", "adresinden", "5432", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
-{"tokens": ["gyilmaz", "hesabi", "mail-01", "uzerinde", "C:\\Windows\\Temp\\svc.exe", "dosyasini", "okumaya", "calisti"], "tags": ["B-USER", "O", "B-HOST", "O", "B-FILE", "O", "O", "O"]}
-{"tokens": ["XMRig", "orneginin", "CVE-2021-44228", "zafiyetini", "kullandigi", "gozlendi"], "tags": ["B-MALWARE", "O", "B-CVE", "O", "O", "O"]}
-{"tokens": ["guvenlik", "duvari", "38.47.64.23", "adresini", "engelledi", "ancak", "web-02", "etkilendi"], "tags": ["O", "O", "B-IP", "O", "O", "O", "B-HOST", "O"]}
-{"tokens": ["yedekleme", "servisi", "deploy", "kimligiyle", "22", "portunu", "dinliyor"], "tags": ["O", "O", "B-USER", "O", "B-PORT", "O", "O"]}
-{"tokens": ["gyilmaz", "kullanicisi", "8.40.194.156", "adresinden", "web-02", "sunucusuna", "baglandi"], "tags": ["B-USER", "O", "B-IP", "O", "B-HOST", "O", "O"]}
-{"tokens": ["web-02", "uzerinde", "/var/www/uploads/shell.php", "dosyasi", "Emotet", "tarafindan", "olusturuldu"], "tags": ["B-HOST", "O", "B-FILE", "O", "B-MALWARE", "O", "O"]}
-{"tokens": ["CVE-2022-22965", "zafiyeti", "mail-01", "sunucusunda", "dogrulandi", "ve", "yama", "uygulandi"], "tags": ["B-CVE", "O", "B-HOST", "O", "O", "O", "O", "O"]}
-{"tokens": ["212.116.2.213", "adresinden", "8080", "portuna", "tarama", "tespit", "edildi"], "tags": ["B-IP", "O", "B-PORT", "O", "O", "O", "O"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "187.93.27.130", "to", "server", "jump-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/tmp/.x11-unix/rk", "on", "jump-01", "was", "created", "by", "XMRig"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2022-22965", "was", "confirmed", "on", "server", "mail-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "3389", "from", "53.100.44.75", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "mgarcia", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "db-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Cobalt", "Strike", "was", "observed", "exploiting", "vulnerability", "CVE-2024-3094"], "tags": ["B-MALWARE", "I-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "137.218.6.46", "but", "ci-runner-03", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "3389", "as", "achen"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "root", "connected", "from", "23.14.86.164", "to", "server", "db-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "ci-runner-03", "was", "created", "by", "Cobalt", "Strike"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE", "I-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2021-44228", "was", "confirmed", "on", "server", "web-02", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "10.160.121.151", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "jsmith", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "web-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Emotet", "was", "observed", "exploiting", "vulnerability", "CVE-2024-3094"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "39.114.21.5", "but", "db-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "5432", "as", "achen"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "svc_backup", "connected", "from", "209.150.129.116", "to", "server", "vpn-gw"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "db-01", "was", "created", "by", "Emotet"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2023-44487", "was", "confirmed", "on", "server", "web-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "8080", "from", "5.98.68.58", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "mgarcia", "tried", "to", "read", "file", "/home/deploy/.ssh/authorized_keys", "on", "db-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2024-21413"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "27.109.43.93", "but", "jump-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "8080", "as", "achen"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "deploy", "connected", "from", "208.132.134.69", "to", "server", "mail-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "db-01", "was", "created", "by", "AsyncRAT"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "mail-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "22", "from", "138.102.190.73", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "svc_backup", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "web-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["XMRig", "was", "observed", "exploiting", "vulnerability", "CVE-2024-3094"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "134.44.76.12", "but", "web-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "8080", "as", "mgarcia"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "85.219.60.101", "to", "server", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "web-02", "was", "created", "by", "Mimikatz"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2023-44487", "was", "confirmed", "on", "server", "mail-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "94.189.39.162", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "deploy", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "2.33.25.109", "but", "jump-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "8080", "as", "jsmith"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "109.77.82.128", "to", "server", "db-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "C:\\Windows\\Temp\\svc.exe", "on", "db-01", "was", "created", "by", "Cobalt", "Strike"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE", "I-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2022-22965", "was", "confirmed", "on", "server", "db-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "3389", "from", "139.111.43.219", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "root", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "jump-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["AsyncRAT", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "51.7.140.124", "but", "ci-runner-03", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "root"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "root", "connected", "from", "84.134.176.134", "to", "server", "jump-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "web-02", "was", "created", "by", "Mimikatz"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "jump-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "3389", "from", "183.48.79.106", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "jsmith", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "web-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Cobalt", "Strike", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "I-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "179.170.35.71", "but", "db-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "3389", "as", "mgarcia"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "root", "connected", "from", "74.18.86.121", "to", "server", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "db-01", "was", "created", "by", "AsyncRAT"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2022-22965", "was", "confirmed", "on", "server", "web-02", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "8080", "from", "212.175.187.112", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "jsmith", "tried", "to", "read", "file", "/var/www/uploads/shell.php", "on", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Cobalt", "Strike", "was", "observed", "exploiting", "vulnerability", "CVE-2024-21413"], "tags": ["B-MALWARE", "I-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "73.38.127.192", "but", "web-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "root"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "jsmith", "connected", "from", "96.214.90.127", "to", "server", "web-02"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/etc/shadow", "on", "jump-01", "was", "created", "by", "Emotet"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2022-22965", "was", "confirmed", "on", "server", "ci-runner-03", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "17.55.220.191", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "achen", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "vpn-gw"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Emotet", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "19.211.130.206", "but", "web-02", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "443", "as", "deploy"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "svc_backup", "connected", "from", "11.155.215.49", "to", "server", "web-02"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/tmp/.x11-unix/rk", "on", "jump-01", "was", "created", "by", "AsyncRAT"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "mail-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "8080", "from", "95.125.156.131", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "root", "tried", "to", "read", "file", "/etc/shadow", "on", "db-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["XMRig", "was", "observed", "exploiting", "vulnerability", "CVE-2024-21413"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "20.166.88.58", "but", "mail-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "443", "as", "deploy"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "svc_backup", "connected", "from", "41.81.203.30", "to", "server", "web-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/tmp/.x11-unix/rk", "on", "ci-runner-03", "was", "created", "by", "XMRig"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-21413", "was", "confirmed", "on", "server", "vpn-gw", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "80", "from", "154.153.215.188", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "deploy", "tried", "to", "read", "file", "/etc/shadow", "on", "db-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["XMRig", "was", "observed", "exploiting", "vulnerability", "CVE-2024-21413"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "123.121.122.28", "but", "db-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "443", "as", "root"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "193.25.142.69", "to", "server", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "jump-01", "was", "created", "by", "Mimikatz"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "mail-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "3389", "from", "19.188.7.144", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "svc_backup", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "db-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["AsyncRAT", "was", "observed", "exploiting", "vulnerability", "CVE-2022-22965"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "95.128.203.170", "but", "web-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "svc_backup"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "deploy", "connected", "from", "122.147.217.31", "to", "server", "db-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/etc/shadow", "on", "mail-01", "was", "created", "by", "Mimikatz"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "web-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "80", "from", "183.65.70.114", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "root", "tried", "to", "read", "file", "/etc/shadow", "on", "vpn-gw"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2024-21413"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "35.57.141.62", "but", "jump-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "5432", "as", "svc_backup"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "180.91.149.160", "to", "server", "web-02"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "jump-01", "was", "created", "by", "XMRig"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "db-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "22", "from", "157.85.148.34", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "deploy", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "mail-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2022-22965"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "45.4.167.181", "but", "vpn-gw", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "svc_backup"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "root", "connected", "from", "206.165.1.11", "to", "server", "web-02"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "vpn-gw", "was", "created", "by", "Mimikatz"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2021-44228", "was", "confirmed", "on", "server", "web-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "443", "from", "122.212.96.126", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "deploy", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "jump-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["XMRig", "was", "observed", "exploiting", "vulnerability", "CVE-2022-22965"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "26.178.96.176", "but", "jump-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "achen"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "jsmith", "connected", "from", "204.181.98.15", "to", "server", "web-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "C:\\Windows\\Temp\\svc.exe", "on", "db-01", "was", "created", "by", "Emotet"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-21413", "was", "confirmed", "on", "server", "ci-runner-03", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "164.27.162.34", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "svc_backup", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "web-02"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Cobalt", "Strike", "was", "observed", "exploiting", "vulnerability", "CVE-2023-44487"], "tags": ["B-MALWARE", "I-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "15.131.179.161", "but", "web-02", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "3389", "as", "mgarcia"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "achen", "connected", "from", "22.27.38.63", "to", "server", "jump-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/etc/shadow", "on", "web-02", "was", "created", "by", "XMRig"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-21413", "was", "confirmed", "on", "server", "db-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "8080", "from", "123.217.60.35", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "root", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["XMRig", "was", "observed", "exploiting", "vulnerability", "CVE-2024-21413"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "171.215.12.5", "but", "jump-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "deploy"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "jsmith", "connected", "from", "159.82.50.131", "to", "server", "mail-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/etc/shadow", "on", "web-01", "was", "created", "by", "Cobalt", "Strike"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE", "I-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2022-22965", "was", "confirmed", "on", "server", "db-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "80", "from", "205.179.145.133", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "mgarcia", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "web-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["AsyncRAT", "was", "observed", "exploiting", "vulnerability", "CVE-2022-22965"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "210.117.203.116", "but", "ci-runner-03", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "root"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "jsmith", "connected", "from", "87.29.138.162", "to", "server", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "ci-runner-03", "was", "created", "by", "XMRig"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "mail-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "80", "from", "169.145.12.8", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "achen", "tried", "to", "read", "file", "/var/www/uploads/shell.php", "on", "jump-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["XMRig", "was", "observed", "exploiting", "vulnerability", "CVE-2024-3094"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "24.16.119.31", "but", "db-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "8080", "as", "achen"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "147.199.100.101", "to", "server", "web-02"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/etc/shadow", "on", "ci-runner-03", "was", "created", "by", "XMRig"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2023-44487", "was", "confirmed", "on", "server", "db-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "170.170.146.223", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "achen", "tried", "to", "read", "file", "/var/www/uploads/shell.php", "on", "web-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["AsyncRAT", "was", "observed", "exploiting", "vulnerability", "CVE-2024-3094"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "153.197.151.66", "but", "mail-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "443", "as", "achen"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "achen", "connected", "from", "200.175.2.163", "to", "server", "jump-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "ci-runner-03", "was", "created", "by", "AsyncRAT"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2023-44487", "was", "confirmed", "on", "server", "db-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "22", "from", "219.97.17.180", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "achen", "tried", "to", "read", "file", "/var/www/uploads/shell.php", "on", "web-02"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "102.33.218.15", "but", "vpn-gw", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "443", "as", "svc_backup"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "deploy", "connected", "from", "181.121.83.206", "to", "server", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "db-01", "was", "created", "by", "Emotet"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2022-22965", "was", "confirmed", "on", "server", "ci-runner-03", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "14.15.172.147", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "deploy", "tried", "to", "read", "file", "/home/deploy/.ssh/authorized_keys", "on", "mail-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2023-44487"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "193.181.163.5", "but", "mail-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "443", "as", "jsmith"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "svc_backup", "connected", "from", "58.140.138.170", "to", "server", "jump-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "jump-01", "was", "created", "by", "XMRig"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2023-44487", "was", "confirmed", "on", "server", "web-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "3389", "from", "32.74.167.127", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "root", "tried", "to", "read", "file", "/etc/shadow", "on", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "25.153.77.192", "but", "web-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "8080", "as", "jsmith"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "jsmith", "connected", "from", "90.138.73.48", "to", "server", "mail-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/tmp/.x11-unix/rk", "on", "db-01", "was", "created", "by", "Emotet"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "web-02", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "443", "from", "194.217.155.25", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "root", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "db-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["AsyncRAT", "was", "observed", "exploiting", "vulnerability", "CVE-2022-22965"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "193.119.11.200", "but", "vpn-gw", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "5432", "as", "svc_backup"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "root", "connected", "from", "17.163.83.52", "to", "server", "vpn-gw"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "C:\\Windows\\Temp\\svc.exe", "on", "web-02", "was", "created", "by", "Cobalt", "Strike"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE", "I-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2022-22965", "was", "confirmed", "on", "server", "jump-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "22", "from", "144.165.206.147", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "jsmith", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "web-02"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Cobalt", "Strike", "was", "observed", "exploiting", "vulnerability", "CVE-2023-44487"], "tags": ["B-MALWARE", "I-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "47.30.33.4", "but", "jump-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "443", "as", "svc_backup"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "97.117.25.208", "to", "server", "web-02"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "ci-runner-03", "was", "created", "by", "Cobalt", "Strike"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE", "I-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2021-44228", "was", "confirmed", "on", "server", "web-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "22", "from", "95.123.25.115", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "mgarcia", "tried", "to", "read", "file", "/etc/shadow", "on", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "164.131.212.80", "but", "db-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "80", "as", "mgarcia"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "root", "connected", "from", "95.192.40.123", "to", "server", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "web-01", "was", "created", "by", "Cobalt", "Strike"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE", "I-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "jump-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "3389", "from", "173.200.2.181", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "jsmith", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "ci-runner-03"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Cobalt", "Strike", "was", "observed", "exploiting", "vulnerability", "CVE-2022-22965"], "tags": ["B-MALWARE", "I-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "124.27.166.87", "but", "ci-runner-03", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "3389", "as", "achen"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "112.57.125.170", "to", "server", "web-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/tmp/.x11-unix/rk", "on", "db-01", "was", "created", "by", "Emotet"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2021-44228", "was", "confirmed", "on", "server", "ci-runner-03", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "80", "from", "205.116.152.210", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "root", "tried", "to", "read", "file", "/tmp/.x11-unix/rk", "on", "db-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Emotet", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "165.2.215.54", "but", "db-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "8080", "as", "mgarcia"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "achen", "connected", "from", "182.60.129.64", "to", "server", "web-02"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "web-01", "was", "created", "by", "Cobalt", "Strike"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE", "I-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "ci-runner-03", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "30.135.99.125", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "mgarcia", "tried", "to", "read", "file", "/home/deploy/.ssh/authorized_keys", "on", "db-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Emotet", "was", "observed", "exploiting", "vulnerability", "CVE-2023-44487"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "218.130.139.129", "but", "vpn-gw", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "3389", "as", "mgarcia"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "deploy", "connected", "from", "215.141.163.203", "to", "server", "web-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/home/deploy/.ssh/authorized_keys", "on", "web-02", "was", "created", "by", "Mimikatz"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2023-44487", "was", "confirmed", "on", "server", "vpn-gw", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "3389", "from", "219.115.53.27", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "mgarcia", "tried", "to", "read", "file", "/etc/shadow", "on", "web-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["Mimikatz", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "60.149.189.201", "but", "web-01", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "5432", "as", "svc_backup"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "root", "connected", "from", "144.208.46.60", "to", "server", "jump-01"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/etc/shadow", "on", "web-01", "was", "created", "by", "Emotet"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "web-02", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "171.214.150.107", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "svc_backup", "tried", "to", "read", "file", "/etc/shadow", "on", "web-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["XMRig", "was", "observed", "exploiting", "vulnerability", "CVE-2022-22965"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "3.210.13.93", "but", "ci-runner-03", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "deploy"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "201.21.104.192", "to", "server", "vpn-gw"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "db-01", "was", "created", "by", "AsyncRAT"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2024-3094", "was", "confirmed", "on", "server", "mail-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "5432", "from", "179.18.106.136", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}
+{"tokens": ["account", "mgarcia", "tried", "to", "read", "file", "C:\\Windows\\Temp\\svc.exe", "on", "mail-01"], "tags": ["O", "B-USER", "O", "O", "O", "O", "B-FILE", "O", "B-HOST"]}
+{"tokens": ["XMRig", "was", "observed", "exploiting", "vulnerability", "CVE-2021-44228"], "tags": ["B-MALWARE", "O", "O", "O", "O", "B-CVE"]}
+{"tokens": ["the", "firewall", "blocked", "38.47.64.23", "but", "web-02", "was", "affected"], "tags": ["O", "O", "O", "B-IP", "O", "B-HOST", "O", "O"]}
+{"tokens": ["the", "backup", "service", "listens", "on", "port", "22", "as", "deploy"], "tags": ["O", "O", "O", "O", "O", "O", "B-PORT", "O", "B-USER"]}
+{"tokens": ["user", "mgarcia", "connected", "from", "8.40.194.156", "to", "server", "web-02"], "tags": ["O", "B-USER", "O", "O", "B-IP", "O", "O", "B-HOST"]}
+{"tokens": ["file", "/var/www/uploads/shell.php", "on", "web-02", "was", "created", "by", "Emotet"], "tags": ["O", "B-FILE", "O", "B-HOST", "O", "O", "O", "B-MALWARE"]}
+{"tokens": ["vulnerability", "CVE-2022-22965", "was", "confirmed", "on", "server", "mail-01", "and", "a", "patch", "was", "applied"], "tags": ["O", "B-CVE", "O", "O", "O", "O", "B-HOST", "O", "O", "O", "O", "O"]}
+{"tokens": ["a", "scan", "of", "port", "8080", "from", "212.116.2.213", "was", "detected"], "tags": ["O", "O", "O", "O", "B-PORT", "O", "B-IP", "O", "O"]}

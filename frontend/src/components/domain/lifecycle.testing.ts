@@ -191,7 +191,7 @@ export function makeJob(overrides: Partial<JobDetail> = {}): JobDetail {
     config_json: {},
     vram_estimate_json: {},
     queue_position: null,
-    dataset_name: 'SOC loglari v1',
+    dataset_name: 'SOC logs v1',
     base_model_name: 'BERTurk Base',
     run: {
       id: RUN_ID,

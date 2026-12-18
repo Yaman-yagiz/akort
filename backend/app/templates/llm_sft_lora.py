@@ -23,9 +23,9 @@ from app.templates.common_config import (
 )
 
 DEFAULT_SAMPLE_PROMPTS = [
-    "Asagidaki guvenlik uyarisini tek cumlede ozetle: 'SSH brute force denemesi tespit edildi.'",
-    "Bir SOC analistine phishing e-postasini nasil dogrulayacagini kisaca anlat.",
-    "Verilen log satirinda hangi saldiri turu var? 'GET /admin?id=1 OR 1=1'",
+    "Summarize the following security alert in one sentence: 'SSH brute-force attempt detected.'",
+    "Briefly explain to a SOC analyst how to verify a phishing email.",
+    "Which attack type does this log line show? 'GET /admin?id=1 OR 1=1'",
 ]
 
 

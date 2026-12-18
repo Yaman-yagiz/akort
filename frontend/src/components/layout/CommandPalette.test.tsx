@@ -12,7 +12,7 @@ import { renderWithProviders } from '@/test/utils'
  */
 
 const DATASETS = {
-  items: [{ id: 'd1', name: 'Siber Guvenlik Loglari', dataset_format: 'text-classification' }],
+  items: [{ id: 'd1', name: 'Cybersecurity Logs', dataset_format: 'text-classification' }],
   total: 1,
 }
 
@@ -114,9 +114,9 @@ it("finds the user's own records", async () => {
   renderWithProviders(<CommandPalette />)
   await openPalette(user)
 
-  await user.type(screen.getByRole('combobox'), 'siber')
+  await user.type(screen.getByRole('combobox'), 'cyber')
 
-  await waitFor(() => expect(screen.getByText('Siber Guvenlik Loglari')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('Cybersecurity Logs')).toBeInTheDocument())
 })
 
 it('the selected item is announced to the screen reader', async () => {

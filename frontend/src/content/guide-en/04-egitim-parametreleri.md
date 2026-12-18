@@ -52,7 +52,7 @@ LoRA trains small adapter matrices next to frozen base weights; QLoRA does the s
 | `train_on_completions_only` | on | Loss only on the assistant's answers, not on the prompt |
 | `chat_template_source` | `base_model` | Or `custom` with your own Jinja template |
 | `packing` | off | Packs short examples into one sequence; faster, but examples can see each other's context |
-| `sample_prompts` | a few examples | Generated during training so you can read the model's answers as it learns |
+| `sample_prompts` | three cybersecurity prompts | Generated during training so you can read the model's answers as it learns; write prompts in your own domain and language |
 
 Preference tuning adds the method (ORPO, DPO or KTO) and its beta; KTO needs a batch size
 of at least 2. Continued pretraining trains on `raw-text`.
