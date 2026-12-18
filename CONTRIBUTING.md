@@ -91,6 +91,26 @@ a development install, never against data you care about.
   every chapter and that every internal link resolves.
 - Keep error messages concrete: say what happened and what to do next.
 
+## Documentation website
+
+The [documentation website](https://yaman-yagiz.github.io/akort/) is built with Astro
+Starlight from the files the repository and the app already use: `docs/` (a `*.tr.md` file
+is the Turkish version of its `*.md` twin) and the in-app guide. Edit those; `docs-site/`
+holds only the site's configuration, its landing pages (`docs-site/authored/`) and the sync
+script that converts the sources at build time. You need Node.js 22.23.4 or newer.
+
+```bash
+make docs-site-dev                # live preview on http://localhost:4321/akort/, follows your edits
+make docs-site                    # what CI runs: transform tests, build with link check, search index
+cd docs-site && npm run preview   # serve that build; search works here, not in the dev server
+```
+
+Link between documents with relative paths (`[backups](backup.md)`, `../install.md#tls`),
+and from the guide with in-app routes (`/app/docs/<chapter>#<anchor>`); the sync turns them
+into site URLs, and a link that leads nowhere fails the build. A new file under `docs/`
+also needs a place in the sidebar (`docs-site/scripts/lib/sidebar.mjs`); the sync fails
+until it has one.
+
 ## Adding a training template
 
 Templates are code, not user input. A user only fills in the validated parameters of an

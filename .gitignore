@@ -18,6 +18,13 @@ dist/
 .vite/
 coverage/
 
+# Documentation website: Astro's cache and what docs-site/scripts/sync-content.mjs
+# generates from docs/, the in-app guide and docs-site/authored/ (edit those instead).
+docs-site/.astro/
+docs-site/src/content/docs/
+docs-site/src/assets/generated/
+docs-site/public/
+
 # Env & secrets
 .env
 .env.local

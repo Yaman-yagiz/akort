@@ -1,0 +1,30 @@
+---
+title: HTTP API
+description: The OpenAPI schema of Akort's HTTP API and where to browse it.
+editUrl: https://github.com/Yaman-yagiz/akort/edit/main/docs-site/authored/reference/api.mdx
+---
+
+Everything the web interface does goes through Akort's HTTP API under `/api/v1`. The API is
+described by an OpenAPI 3.1 schema that is generated from the backend code, so it always
+matches the release it ships with.
+
+- **Download:** [openapi.json](/akort/openapi.json) (the schema of the `main` branch).
+- **Source:** [`docs/api/openapi.json`](https://github.com/Yaman-yagiz/akort/blob/main/docs/api/openapi.json)
+  in the repository. After an API change, `make openapi` regenerates it; CI fails when it
+  is out of date (`make openapi-check`).
+- **On your install:** Swagger UI at `/api/docs`, ReDoc at `/api/redoc` and the live schema
+  at `/api/openapi.json`. They are on in development and off in production
+  (`ENVIRONMENT=prod`); set `API_DOCS_ENABLED=true` in `.env` to turn them on for your
+  developers.
+
+## Authentication
+
+Scripts send a personal API token (`akt_…`) in the `Authorization: Bearer <token>` header.
+Create one in the interface under **Settings → API tokens**, with the scopes and lifetime
+it needs; see [API tokens](/akort/guide/yonetim/#api-tokens) in the guide.
+
+## Errors
+
+Every error response has the same shape: a stable `code`, a human-readable `message`, a
+`detail` object and the `request_id` that ties it to the server logs. The guide's
+[FAQ and troubleshooting](/akort/guide/sss/) chapter explains the common codes.

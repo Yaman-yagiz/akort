@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="https://yaman-yagiz.github.io/akort/tr/">Belgeler</a> ·
   <a href="#hızlı-başlangıç">Hızlı başlangıç</a> ·
   <a href="docs/install.tr.md">Kurulum rehberi</a> ·
   <a href="docs/architecture.md">Mimari</a> ·

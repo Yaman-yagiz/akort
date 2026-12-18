@@ -630,6 +630,22 @@ openapi: ## Write the OpenAPI schema to docs/api
 openapi-check: ## Is the OpenAPI snapshot in the repo the same as the live schema?
 	cd $(BACKEND) && $(BIN)python -m app.cli export-openapi ../docs/api/openapi.json --check
 
+# Documentation website (Astro Starlight, Node 22.23.4+), built from docs/ and the in-app
+# guide; .github/workflows/docs-site.yml publishes it to GitHub Pages. Dependencies are
+# reinstalled only when docs-site/package-lock.json changes.
+DOCS_SITE := docs-site
+
+$(DOCS_SITE)/node_modules/.package-lock.json: $(DOCS_SITE)/package-lock.json
+	cd $(DOCS_SITE) && $(NPM) ci
+
+.PHONY: docs-site
+docs-site: $(DOCS_SITE)/node_modules/.package-lock.json ## Build the docs website into docs-site/dist (tests, link check, search index)
+	cd $(DOCS_SITE) && $(NPM) test && $(NPM) run build && $(NPM) run check
+
+.PHONY: docs-site-dev
+docs-site-dev: $(DOCS_SITE)/node_modules/.package-lock.json ## Docs website with live reload: http://localhost:4321/akort/ (search: make docs-site, then npm run preview)
+	cd $(DOCS_SITE) && $(NPM) run dev
+
 .PHONY: demo-data
 demo-data: ## Generate the demo datasets
 	python3 scripts/generate_demo_datasets.py

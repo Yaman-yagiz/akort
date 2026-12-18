@@ -32,6 +32,8 @@ frontend/dist
 frontend/.vite
 frontend/coverage
 **/*.tsbuildinfo
+# The documentation website is not part of any image.
+docs-site/
 
 # Model weights and large binary files (not in the repo either, see .gitignore)
 **/*.gguf

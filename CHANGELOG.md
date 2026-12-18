@@ -9,6 +9,13 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Added
+
+- A documentation website, <https://yaman-yagiz.github.io/akort/>, in English and Turkish
+  with full-text search: the in-app guide, the install and hardware guides, operations,
+  architecture, contracts, decision records and every HTTP API endpoint. It is built from
+  `docs/` and the guide on each push to `main` (`make docs-site` builds it locally).
+
 ### Fixed
 
 - Publishing to the Hugging Face Hub no longer stalls on a slow or shared uplink. The upload

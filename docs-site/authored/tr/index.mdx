@@ -1,0 +1,100 @@
+---
+title: Akort
+description: Kendi yapay zekâ modellerinizi kendi donanımınızda, ekipçe eğitin, değerlendirin ve yayına hazırlayın.
+template: splash
+editUrl: https://github.com/Yaman-yagiz/akort/edit/main/docs-site/authored/tr/index.mdx
+hero:
+  title: Akort
+  image:
+    alt: ''
+    dark: ../../../assets/generated/logo-tile.svg
+    light: ../../../assets/generated/logo-mark.svg
+  tagline: Kendi yapay zekâ modellerinizi kendi donanımınızda, ekipçe eğitin, değerlendirin ve yayına hazırlayın.
+  actions:
+    - text: Kılavuzu okuyun
+      link: /akort/tr/guide/baslangic/
+      icon: right-arrow
+    - text: Kurulum
+      link: /akort/tr/install/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/Yaman-yagiz/akort
+      variant: minimal
+      icon: external
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components'
+
+Akort, küçük ve orta ölçekli bir modelin bütün yaşamını tek yerden yöneten, kendi
+sunucunuza kurduğunuz bir web platformudur: veri setleri ve etiketleme, eğitim,
+hiperparametre taramaları, değerlendirme, model kaydı, dışa aktarım, deneme çıkarım
+oturumları ve RAG değerlendirmesi. Tek bir makinede çalışır (NVIDIA GPU'lu bir Linux
+sunucu, NVIDIA DGX Spark ya da Apple Silicon Mac) ve birkaç kişi aynı anda tarayıcıdan
+kullanır.
+
+<img
+  class="akort-screenshot"
+  src="/akort/screenshots/tr/run-detail.webp"
+  alt="Akort'ta tamamlanmış bir eğitim: aşamalar, adım sayısı, loss, en yüksek GPU belleği ve eğitim/doğrulama loss eğrileri"
+  width="2160"
+  height="1350"
+  loading="lazy"
+/>
+
+## Hızlı başlangıç
+
+Compose v2 ile Docker gerekir. GPU'suz bir makinede arayüzü kayıtlı bir eğitimle deneyin:
+
+```bash
+git clone https://github.com/Yaman-yagiz/akort.git
+cd akort
+./run.sh --demo
+```
+
+`http://localhost:8080` adresini açın ve `admin@example.com` ile, ilk çalıştırmanın ekrana
+yazdığı parolayla girin (parola `.env`'de `SEED_ADMIN_PASSWORD` olarak da saklanır). Gerçek
+eğitim için makinenizin profilini başlatın:
+
+```bash
+./run.sh --nvidia    # Linux + NVIDIA GPU; önce eğitim imajlarını derleyin
+./run.sh --spark     # NVIDIA DGX Spark
+./run.sh --mac       # Apple Silicon: servisler Docker'da, eğitim host'ta (MPS)
+```
+
+[Kurulum rehberi](/akort/tr/install/) her profil için sürücüleri, eğitim imajlarını,
+TLS'i, yedekleri ve güncellemeyi anlatır.
+
+## Belgeler
+
+<CardGrid>
+  <LinkCard
+    title="Kılavuz"
+    description="İlk veri setinizden yayımlanmış bir modele kadar Akort'un kullanımı."
+    href="/akort/tr/guide/baslangic/"
+  />
+  <LinkCard
+    title="Kurulum rehberi"
+    description="Kurulum profilleri, sürücüler, eğitim imajları, TLS ve güncelleme."
+    href="/akort/tr/install/"
+  />
+  <LinkCard
+    title="Donanım rehberleri"
+    description="NVIDIA GPU'lu Linux'ta ve NVIDIA DGX Spark'ta adım adım kurulum."
+    href="/akort/tr/hardware/nvidia-linux/"
+  />
+  <LinkCard
+    title="İşletim"
+    description="İşletim el kitabı, yedekleme ve geri yükleme tatbikatı, güvenlik modeli (İngilizce)."
+    href="/akort/tr/operations/"
+  />
+  <LinkCard
+    title="Başvuru"
+    description="Mimari, konteyner ve veri sözleşmeleri, kıyaslamalar, HTTP API (İngilizce)."
+    href="/akort/tr/architecture/"
+  />
+  <LinkCard
+    title="Kararlar"
+    description="Mimari karar kayıtları: neyin neden seçildiği (İngilizce)."
+    href="/akort/tr/adr/"
+  />
+</CardGrid>

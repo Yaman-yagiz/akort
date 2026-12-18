@@ -10,6 +10,7 @@ on:
       - 'backend/requirements*.txt'
       - 'training/requirements*.txt'
       - 'frontend/package-lock.json'
+      - 'docs-site/package-lock.json'
       - 'scripts/eol_data.json'
       - '.github/workflows/security.yml'
 
@@ -72,4 +73,9 @@ jobs:
       # included: they never reach the browser but they run in builds and CI.
       - name: npm audit
         working-directory: frontend
+        run: npm audit --audit-level=high
+
+      # The documentation website: build-time only, nothing of it runs on an install.
+      - name: npm audit (docs site)
+        working-directory: docs-site
         run: npm audit --audit-level=high
