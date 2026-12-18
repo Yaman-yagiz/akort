@@ -8,7 +8,7 @@ yedekler) aynı compose dosyalarını kullanır.
 
 | Profil | Makine | Tipik kullanım | Eğitim nerede koşar |
 |---|---|---|---|
-| `spark` | NVIDIA DGX Spark (GB10, aarch64, 128 GB birleşik bellek) | Ofis ağındaki ekip sunucusu | GPU erişimli konteynerlerde |
+| `spark` | NVIDIA DGX Spark (GB10, aarch64, 128 GB birleşik bellek) | Yerel ağdaki ekip sunucusu | GPU erişimli konteynerlerde |
 | `nvidia` | NVIDIA GPU'lu x86_64 Linux | İş istasyonu ya da ikinci sunucu | GPU erişimli konteynerlerde |
 | `mac` | Apple Silicon Mac | Geliştirme, küçük modeller | MPS ile host süreçlerinde |
 | `demo` | GPU'suz herhangi bir makine | Arayüzü denemek, arayüz geliştirme | Eğitim yok: kayıtlı bir koşu oynatılır |
@@ -16,6 +16,10 @@ yedekler) aynı compose dosyalarını kullanır.
 Profil verilmezse Akort makineye bakarak seçer: arm64 macOS → `mac`; NVIDIA konteyner
 çalışma zamanı olan Linux → aarch64'te `spark`, x86_64'te `nvidia`; diğerleri → `demo`.
 `make profile` etkin profili ve compose dosyalarını gösterir.
+
+`nvidia`, `spark` ve `mac` profillerinin her biri bir referans makinede denendi; makineler
+[Test ortamları](test-environments.tr.md) sayfasında anlatılır. Bu sayfadaki süreler ve
+boyutlar yaklaşıktır, donanımınıza ve ağınıza göre değişir.
 
 ## Gereksinimler
 
@@ -79,7 +83,7 @@ Sunucu profilleri açmaz.
 
    ```bash
    ./run.sh --nvidia            # yalnızca bu makine erişir (varsayılan)
-   ./run.sh --nvidia --lan      # ya da sunucu gibi ofis ağına açın
+   ./run.sh --nvidia --lan      # ya da sunucu gibi yerel ağa açın
    ```
 
    Servisler açıldıktan sonra `./run.sh` eğitim, dışa aktarım ve çıkarım imajlarını
@@ -89,7 +93,8 @@ Sunucu profilleri açmaz.
    imajlarını burada `TRAINING_BASE=ngc` ile derler (bir saat ya da daha uzun). Elle:
    `make build-training-all build-export TRAINING_BASE=ngc`.
 
-RTX 4060 üzerinde yazılmış ayrıntılı Arch Linux notları:
+Daha fazla ayrıntı (sürücü ve Docker kurulumu, imajlar için disk alanı, ilk çalıştırma
+kontrol listesi, 8 GB'lık bir kartın neyi eğitebileceği):
 [hardware/nvidia-linux.tr.md](hardware/nvidia-linux.tr.md).
 
 ## NVIDIA DGX Spark (`spark`)
@@ -104,7 +109,7 @@ build-training-spark`'ın makinede derlediğiyle aynıdır (`./run.sh --spark --
 
 `spark` profili makineyi ekip sunucusu olarak kurar:
 
-- Ofis ağına HTTPS ile açılır: arayüz `https://<sunucu>`, S3 API
+- Yerel ağa HTTPS ile açılır: arayüz `https://<sunucu>`, S3 API
   `https://<sunucu>:9443`. Kurum içi bir sertifika otoritesi (CA) ve sunucu sertifikası
   üretir (`volumes/tls/`); CA'yı her ekip bilgisayarına bir kez ekleyin ([TLS](#tls)).
   Sunucu adı `hostname -f`'ten alınır; başka bir ad için
@@ -121,7 +126,7 @@ Ayrıntılı notlar (sürücü, birleşik bellek, doğrulama listesi):
 ## Mac (Apple Silicon, `mac`)
 
 macOS'taki Docker, Metal cihazını konteynere geçiremez; bu yüzden eğitim host
-süreçlerinde koşar ([ADR-0008](ADR/0008-local-process-saglayicisi.md)):
+süreçlerinde koşar ([ADR-0008](ADR/0008-local-process-provider.tr.md)):
 
 ```bash
 make setup                   # backend ve frontend ortamları
@@ -166,7 +171,7 @@ güncellemeden sonra `make setup-backend setup-training-host` çalıştırın.
 
 Gerçek eğitim yapılmaz. Bütün arayüz, gerçek bir koşudan kaydedilmiş olay akışıyla
 çalışır ve her demo öğesi öyle işaretlenir
-([ADR-0005](ADR/0005-compute-provider-soyutlamasi.md)).
+([ADR-0005](ADR/0005-compute-provider-interface.tr.md)).
 
 ## Günlük komutlar
 
@@ -178,7 +183,7 @@ Gerçek eğitim yapılmaz. Bütün arayüz, gerçek bir koşudan kaydedilmiş ol
 | Durum | `./run.sh --status` |
 | Loglar | `make logs` |
 | İzleme (Prometheus, Alertmanager, Grafana) | `make up-monitoring` |
-| Yedek | `make backup` (bkz. [backup.md](backup.md)) |
+| Yedek | `make backup` (bkz. [backup.md](backup.tr.md)) |
 | Profil ve compose dosyaları | `make profile` |
 | Herhangi bir compose komutu | `./scripts/compose.sh <komut>`, ör. `./scripts/compose.sh exec api bash` |
 
@@ -423,13 +428,13 @@ ssh -L 9001:127.0.0.1:9001 -L 3000:127.0.0.1:3000 siz@<sunucu>
 ## Tek oturum açma (isteğe bağlı)
 
 Kurumunuzda bir OpenID Connect sağlayıcısı varsa (Entra ID, Keycloak, …) `.env`'deki
-`OIDC_*` ayarlarıyla bağlayın ([ADR-0013](ADR/0013-oidc-sso.md)). Yerel hesaplar
+`OIDC_*` ayarlarıyla bağlayın ([ADR-0013](ADR/0013-oidc-sso.tr.md)). Yerel hesaplar
 çalışmaya devam eder; SSO hiçbir zaman zorunlu değildir.
 
 ## MLflow (isteğe bağlı)
 
 MLflow'da koşu takibi varsayılan olarak kapalıdır
-([ADR-0019](ADR/0019-mlflow-istege-bagli.md)). Koşuları MLflow'a yansıtmak için
+([ADR-0019](ADR/0019-optional-mlflow.tr.md)). Koşuları MLflow'a yansıtmak için
 `.env`'de `MLFLOW_TRACKING_URI=http://mlflow:5000` yazın. MLflow'da kimlik doğrulaması
 yoktur ve artifact'ları nesne deposunun root kimliğiyle sunar; bu yüzden yalnızca
 `127.0.0.1`'i dinler.

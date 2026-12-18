@@ -5,6 +5,10 @@ work directly with the libraries. Same data, same recipe, same machine; the time
 the platform adds are measured, and result quality is measured with a scorer independent of
 the platform. Results and discussion: [`docs/benchmarks.md`](../docs/benchmarks.md).
 
+The published results were measured on the 8 GB reference workstation (RTX 4060, 15 GB RAM)
+described on [Test environments](../docs/test-environments.md). Absolute times and speeds
+depend on the card; run the harness on your own machine to get numbers for it.
+
 ## Arms
 
 | Arm | What | File |
@@ -53,13 +57,13 @@ benchmarks/run.sh report
 Notes:
 
 - The platform takes the model version from the checkpoint with the best validation loss.
-  Since the plain scripts save the last step, in the 2026-10-13 measurement versions were also
-  created from the platform's last-step checkpoints (`POST /api/v1/model-versions` with
-  `source_checkpoint_id`).
+  The plain scripts save the last step, so for the published measurement (2026-10-13)
+  versions were also created from the platform's last-step checkpoints
+  (`POST /api/v1/model-versions` with `source_checkpoint_id`).
 - With a desktop session open, the platform's automatic host RAM limit can drop below what
   training needs. For equal conditions the GPU worker can be started temporarily with
   `TRAINING_JOB_MEMORY_LIMIT_MB=6144` (as a shell variable, without changing `.env`); the
   plain arms get 6 GB too.
 - The plain arms use their own HF cache volumes (`akort-bench-hf`); delete them when done.
-- The same scripts run on DGX Spark; the images are built for aarch64 with
-  `make build-training-spark`. On Spark, TensorRT-LLM must be installed with NVIDIA's Spark image.
+- The same scripts run on a DGX Spark; the images are built for aarch64 with
+  `make build-training-spark`. On a Spark, install TensorRT-LLM from NVIDIA's Spark image.

@@ -5,13 +5,14 @@
 Please do not report security problems in public issues, discussions or pull requests.
 
 Use GitHub's private vulnerability reporting instead: open the **Security** tab of this
-repository and choose **Report a vulnerability**. Include what you found, the version or
-commit, how to reproduce it, and the impact you expect.
+repository and choose **Report a vulnerability**
+([direct link](https://github.com/Yaman-yagiz/akort/security/advisories/new)). Include
+what you found, the version or commit, how to reproduce it, and the impact you expect.
 
 Akort is maintained by one person in their own time. You can expect an
-acknowledgement within a week. Please give a reasonable time to ship a fix before you
-disclose the issue publicly; we will agree on a date together and credit you in the
-release notes unless you prefer otherwise.
+acknowledgement within a week. Please allow a reasonable time for a fix before you
+disclose the issue publicly. We agree on a disclosure date together, and you are credited
+in the release notes unless you prefer otherwise.
 
 ## Supported versions
 

@@ -75,9 +75,9 @@ describe('link resolution', () => {
     assert.deepEqual(en.resolve('ADR/'), { href: '/akort/adr/' })
     const tr = resolverFor('docs/hardware/dgx-spark.tr.md')
     assert.deepEqual(tr.resolve('../install.tr.md#tls'), { href: '/akort/tr/install/#tls' })
-    // No Turkish version: the Turkish reader stays under /tr/ (Starlight's fallback page).
-    assert.deepEqual(tr.resolve('../ADR/0019-mlflow-istege-bagli.md'), {
-      href: '/akort/tr/adr/0019-mlflow-istege-bagli/',
+    // A link to the English file keeps the Turkish reader under /tr/.
+    assert.deepEqual(tr.resolve('../ADR/0019-optional-mlflow.md'), {
+      href: '/akort/tr/adr/0019-optional-mlflow/',
     })
   })
 

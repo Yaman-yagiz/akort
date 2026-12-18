@@ -1,0 +1,35 @@
+---
+title: HTTP API
+description: Akort'un HTTP API'sinin OpenAPI şeması ve nerede incelenebileceği.
+editUrl: https://github.com/Yaman-yagiz/akort/edit/main/docs-site/authored/tr/reference/api.mdx
+---
+
+Web arayüzünün yaptığı her şey Akort'un `/api/v1` altındaki HTTP API'sinden geçer. API,
+backend kodundan üretilen bir OpenAPI 3.1 şemasıyla tanımlanır; bu yüzden şema her zaman
+birlikte yayımlandığı sürümle uyuşur. Kenar çubuğundaki **API endpoints** sayfaları da aynı
+şemadan, her uç nokta için bir sayfa olarak üretilir (İngilizce).
+
+## Şemayı nerede bulursunuz
+
+- Bu sitede: [openapi.json](/akort/openapi.json), `main` dalının şeması.
+- Depoda:
+  [`docs/api/openapi.json`](https://github.com/Yaman-yagiz/akort/blob/main/docs/api/openapi.json).
+  API değiştiğinde `make openapi` dosyayı yeniden üretir; dosya güncel değilse CI başarısız
+  olur (`make openapi-check`).
+- Kendi kurulumunuzda: Swagger UI `/api/docs`, ReDoc `/api/redoc`, canlı şema
+  `/api/openapi.json` adresindedir. Bu sayfalar geliştirme ortamında açık, üretimde
+  (`ENVIRONMENT=prod`) kapalıdır; geliştiricileriniz için açmak isterseniz `.env`'de
+  `API_DOCS_ENABLED=true` yapın.
+
+## Kimlik doğrulama
+
+Betikler kişisel bir API token'ını (`akt_…`) `Authorization: Bearer <token>` başlığıyla
+gönderir. Token'ı arayüzde **Ayarlar → API tokenları** bölümünden, ihtiyaç duyduğu
+kapsamlar ve ömürle oluşturun. Kılavuzdaki [API token'ları](/akort/tr/guide/yonetim/#api-token-lari)
+bölümü kapsamları, sınırları ve bir token'ın yapamadıklarını anlatır.
+
+## Hatalar
+
+Her hata yanıtı aynı biçimdedir: değişmeyen bir `code`, okunabilir bir `message`, bir
+`detail` nesnesi ve yanıtı sunucu günlükleriyle eşleştiren `request_id`. Kılavuzun
+[SSS ve sorun giderme](/akort/tr/guide/sss/) bölümü sık görülen kodları açıklar.

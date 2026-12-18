@@ -8,7 +8,7 @@ uses the same set of compose files.
 
 | Profile | Machine | Typical use | Training runs in |
 |---|---|---|---|
-| `spark` | NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory) | Team server on the office network | Containers with GPU access |
+| `spark` | NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory) | Team server on your local network | Containers with GPU access |
 | `nvidia` | x86_64 Linux with an NVIDIA GPU | Workstation, or a second server | Containers with GPU access |
 | `mac` | Apple Silicon Mac | Development, small models | Host processes with MPS |
 | `demo` | Any machine without a GPU | Trying the interface, UI work | Nothing: a recorded run is replayed |
@@ -16,6 +16,10 @@ uses the same set of compose files.
 Without a profile, Akort picks one from the machine: macOS on arm64 → `mac`; Linux with
 the NVIDIA container runtime → `spark` on aarch64, `nvidia` on x86_64; anything else →
 `demo`. `make profile` shows the active profile and its compose files.
+
+The `nvidia`, `spark` and `mac` profiles were each tested on one reference machine,
+described on [Test environments](test-environments.md). Times and sizes on this page
+are approximate and depend on your hardware and network.
 
 ## Requirements
 
@@ -79,7 +83,7 @@ local development: `researcher@example.com` / `researcher12345` and
 
    ```bash
    ./run.sh --nvidia            # only this machine can reach it (default)
-   ./run.sh --nvidia --lan      # or serve the office network, like a server
+   ./run.sh --nvidia --lan      # or serve your local network, like a server
    ```
 
    Once the services are up, `./run.sh` gets the training, export and inference images
@@ -89,8 +93,8 @@ local development: `researcher@example.com` / `researcher12345` and
    the job images here with `TRAINING_BASE=ngc` (an hour or more). By hand:
    `make build-training-all build-export TRAINING_BASE=ngc`.
 
-Detailed notes for Arch Linux, written on an RTX 4060:
-[hardware/nvidia-linux.md](hardware/nvidia-linux.md).
+More detail (driver and Docker setup, disk space for the images, a first-run checklist,
+what an 8 GB card can train): [hardware/nvidia-linux.md](hardware/nvidia-linux.md).
 
 ## NVIDIA DGX Spark (`spark`)
 
@@ -104,7 +108,7 @@ that instead of pulling).
 
 The `spark` profile treats the machine as a team server:
 
-- It serves the office network over HTTPS: the interface at `https://<server>` and the
+- It serves your local network over HTTPS: the interface at `https://<server>` and the
   S3 API at `https://<server>:9443`. It creates an internal certificate authority and a
   server certificate (`volumes/tls/`); add the CA to each team computer once (see
   [TLS](#tls)). The server name comes from `hostname -f`; use
@@ -122,7 +126,7 @@ Detailed notes (driver, unified memory, verification checklist):
 ## Mac (Apple Silicon, `mac`)
 
 Docker on macOS cannot pass the Metal device into a container, so training runs as host
-processes ([ADR-0008](ADR/0008-local-process-saglayicisi.md)):
+processes ([ADR-0008](ADR/0008-local-process-provider.md)):
 
 ```bash
 make setup                   # backend and frontend environments
@@ -168,7 +172,7 @@ to start when they differ; run `make setup-backend setup-training-host` after up
 
 No real training happens. The whole interface works with the event stream of a recorded
 real run, and every demo item is labelled as such
-([ADR-0005](ADR/0005-compute-provider-soyutlamasi.md)).
+([ADR-0005](ADR/0005-compute-provider-interface.md)).
 
 ## Day-to-day commands
 
@@ -431,7 +435,7 @@ keep working; SSO is never required.
 
 ## MLflow (optional)
 
-Run tracking in MLflow is off by default ([ADR-0019](ADR/0019-mlflow-istege-bagli.md)).
+Run tracking in MLflow is off by default ([ADR-0019](ADR/0019-optional-mlflow.md)).
 To mirror runs into MLflow, set `MLFLOW_TRACKING_URI=http://mlflow:5000` in `.env`.
 MLflow has no authentication and serves artifacts with the object store's root
 credentials, so it only listens on `127.0.0.1`.

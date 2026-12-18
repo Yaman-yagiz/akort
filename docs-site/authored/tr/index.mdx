@@ -25,12 +25,14 @@ hero:
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components'
 
-Akort, küçük ve orta ölçekli bir modelin bütün yaşamını tek yerden yöneten, kendi
-sunucunuza kurduğunuz bir web platformudur: veri setleri ve etiketleme, eğitim,
-hiperparametre taramaları, değerlendirme, model kaydı, dışa aktarım, deneme çıkarım
-oturumları ve RAG değerlendirmesi. Tek bir makinede çalışır (NVIDIA GPU'lu bir Linux
-sunucu, NVIDIA DGX Spark ya da Apple Silicon Mac) ve birkaç kişi aynı anda tarayıcıdan
-kullanır.
+Akort, küçük ve orta ölçekli bir modeli ham veri setinden indirilebilir, sunulabilir ya da
+yayımlanabilir bir modele kadar götüren, kendi sunucunuza kurduğunuz bir web platformudur:
+veri setleri ve etiketleme, eğitim, hiperparametre taramaları, değerlendirme, model kaydı,
+dışa aktarım, deneme çıkarım oturumları ve RAG değerlendirmesi. Tek bir makinede çalışır
+(NVIDIA GPU'lu bir Linux sunucu, NVIDIA DGX Spark ya da Apple Silicon Mac) ve birkaç kişi
+aynı anda tarayıcıdan kullanır. Kendi modellerini kendi denetimindeki donanımda eğitip
+kullanmak isteyenler için yapıldı: tek iş istasyonuyla çalışan bir araştırmacıdan bir GPU
+sunucusunu paylaşan bir ekibe kadar.
 
 <img
   class="akort-screenshot"
@@ -43,26 +45,30 @@ kullanır.
 
 ## Hızlı başlangıç
 
-Compose v2 ile Docker gerekir. GPU'suz bir makinede arayüzü kayıtlı bir eğitimle deneyin:
+Docker Engine 26+ (macOS'ta Docker Desktop), Compose v2 ve yaklaşık 20 GB boş disk
+gerekir. GPU'suz bir makinede arayüzü kayıtlı bir eğitimle deneyin:
 
 ```bash
 git clone https://github.com/Yaman-yagiz/akort.git
 cd akort
+git checkout "$(git describe --tags --abbrev=0)"   # son sürüm: hazır imajlar
 ./run.sh --demo
 ```
 
 `http://localhost:8080` adresini açın ve `admin@example.com` ile, ilk çalıştırmanın ekrana
-yazdığı parolayla girin (parola `.env`'de `SEED_ADMIN_PASSWORD` olarak da saklanır). Gerçek
-eğitim için makinenizin profilini başlatın:
+yazdığı parolayla giriş yapın (parola `.env`'de `SEED_ADMIN_PASSWORD` olarak da saklanır).
+Gerçek eğitim için makinenizin profilini başlatın:
 
 ```bash
-./run.sh --nvidia    # Linux + NVIDIA GPU; önce eğitim imajlarını derleyin
+./run.sh --nvidia    # Linux + NVIDIA GPU
 ./run.sh --spark     # NVIDIA DGX Spark
 ./run.sh --mac       # Apple Silicon: servisler Docker'da, eğitim host'ta (MPS)
 ```
 
-[Kurulum rehberi](/akort/tr/install/) her profil için sürücüleri, eğitim imajlarını,
-TLS'i, yedekleri ve güncellemeyi anlatır.
+`./run.sh`, çalıştığınız sürümün hazır imajlarını çeker. NVIDIA ve DGX Spark'ta buna
+eğitim, dışa aktarım ve çıkarım imajları da dahildir ve ilk seferde yaklaşık 20–26 GB
+tutar. [Kurulum rehberi](/akort/tr/install/) her profil için sürücüleri, imajları, TLS'i,
+yedekleri ve güncellemeyi anlatır.
 
 ## Belgeler
 
@@ -84,17 +90,17 @@ TLS'i, yedekleri ve güncellemeyi anlatır.
   />
   <LinkCard
     title="İşletim"
-    description="İşletim el kitabı, yedekleme ve geri yükleme tatbikatı, güvenlik modeli (İngilizce)."
+    description="İşletim el kitabı, yedekleme ve geri yükleme tatbikatı, güvenlik modeli."
     href="/akort/tr/operations/"
   />
   <LinkCard
     title="Başvuru"
-    description="Mimari, konteyner ve veri sözleşmeleri, kıyaslamalar, HTTP API (İngilizce)."
-    href="/akort/tr/architecture/"
+    description="HTTP API ve uç noktaları, kıyaslamalar ve ölçümlerin alındığı makineler."
+    href="/akort/tr/reference/api/"
   />
   <LinkCard
-    title="Kararlar"
-    description="Mimari karar kayıtları: neyin neden seçildiği (İngilizce)."
-    href="/akort/tr/adr/"
+    title="Katkıda bulunanlar için"
+    description="Mimari, konteyner ve veri sözleşmeleri, mimari karar kayıtları ve yazım ilkeleri."
+    href="/akort/tr/architecture/"
   />
 </CardGrid>

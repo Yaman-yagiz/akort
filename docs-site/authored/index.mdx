@@ -1,6 +1,6 @@
 ---
 title: Akort
-description: Train, evaluate and ship your own AI models on your own hardware — as a team.
+description: Train, evaluate and ship your own AI models on your own hardware, as a team.
 template: splash
 editUrl: https://github.com/Yaman-yagiz/akort/edit/main/docs-site/authored/index.mdx
 hero:
@@ -9,7 +9,7 @@ hero:
     alt: ''
     dark: ../../assets/generated/logo-tile.svg
     light: ../../assets/generated/logo-mark.svg
-  tagline: Train, evaluate and ship your own AI models on your own hardware — as a team.
+  tagline: Train, evaluate and ship your own AI models on your own hardware, as a team.
   actions:
     - text: Read the guide
       link: /akort/guide/baslangic/
@@ -25,11 +25,14 @@ hero:
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components'
 
-Akort is a self-hosted web platform for the whole life of a small or mid-sized model:
-datasets and labeling, training, hyperparameter sweeps, evaluation, a model registry,
-exports, test inference sessions and retrieval (RAG) evaluation. It runs on one machine — a
-Linux server with NVIDIA GPUs, an NVIDIA DGX Spark or an Apple Silicon Mac — and several
-people use it at once from their browsers.
+Akort is a self-hosted web platform that takes a small or mid-sized model from a raw
+dataset to a model you can download, serve or publish: datasets and labeling, training,
+hyperparameter sweeps, evaluation, a model registry, exports, test inference sessions and
+retrieval (RAG) evaluation. It runs on one machine (a Linux server with NVIDIA GPUs, an
+NVIDIA DGX Spark or an Apple Silicon Mac), and several people use it at the same time from
+their browsers. It is built for people who want to train and use their own models on
+hardware they control, from a researcher with one workstation to a team sharing a GPU
+server.
 
 <img
   class="akort-screenshot"
@@ -42,11 +45,13 @@ people use it at once from their browsers.
 
 ## Quick start
 
-You need Docker with Compose v2. Without a GPU, try the interface with a recorded run:
+You need Docker Engine 26+ (Docker Desktop on macOS) with Compose v2 and about 20 GB of
+free disk. Without a GPU, try the interface with a recorded run:
 
 ```bash
 git clone https://github.com/Yaman-yagiz/akort.git
 cd akort
+git checkout "$(git describe --tags --abbrev=0)"   # the latest release: prebuilt images
 ./run.sh --demo
 ```
 
@@ -55,12 +60,14 @@ start prints (it is also kept in `.env` as `SEED_ADMIN_PASSWORD`). For real trai
 the profile of your machine:
 
 ```bash
-./run.sh --nvidia    # Linux + NVIDIA GPU(s); build the training images first
+./run.sh --nvidia    # Linux + NVIDIA GPU(s)
 ./run.sh --spark     # NVIDIA DGX Spark
 ./run.sh --mac       # Apple Silicon: services in Docker, training on the host (MPS)
 ```
 
-The [install guide](/akort/install/) covers drivers, training images, TLS, backups and
+`./run.sh` pulls the prebuilt images of the release you checked out. On NVIDIA and DGX
+Spark that includes the training, export and inference images, about 20–26 GB the first
+time. The [install guide](/akort/install/) covers drivers, the images, TLS, backups and
 upgrades for each profile.
 
 ## Documentation
@@ -88,12 +95,12 @@ upgrades for each profile.
   />
   <LinkCard
     title="Reference"
-    description="Architecture, container and data contracts, benchmarks, the HTTP API."
-    href="/akort/architecture/"
+    description="The HTTP API and its endpoints, benchmarks and the machines they were measured on."
+    href="/akort/reference/api/"
   />
   <LinkCard
-    title="Decisions"
-    description="Architecture decision records: what was chosen and why."
-    href="/akort/adr/"
+    title="For contributors"
+    description="Architecture, container and data contracts, decision records and the writing style."
+    href="/akort/architecture/"
   />
 </CardGrid>

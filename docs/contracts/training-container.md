@@ -1,12 +1,16 @@
-# Training Container Contract
+# Training container contract
 
-Every training image follows this contract. Do not rewrite the contract by hand:
+[Türkçe](training-container.tr.md)
+
+Every training image follows this contract. Do not implement it again by hand:
 `training/common/reporter.py` (plain PyTorch) and `training/common/callbacks.py`
-(HuggingFace `Trainer`) implement it for you.
+(Hugging Face `Trainer`) already do it for you. The events the container sends are
+described in the [event contract](events.md).
 
 ## Input
 
-**Mount:** `/workspace` (prepared by the worker; the container has `rw` access)
+The worker prepares `/workspace` and mounts it into the container with read-write
+(`rw`) access:
 
 ```
 /workspace/config.json      schema-validated config produced by the platform
@@ -16,7 +20,7 @@ Every training image follows this contract. Do not rewrite the contract by hand:
 /workspace/logs/            rotated log chunks
 ```
 
-**Environment variables:**
+Environment variables:
 
 | Variable | Description |
 |---|---|
@@ -29,7 +33,7 @@ Every training image follows this contract. Do not rewrite the contract by hand:
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_BUCKET_DATASETS`, `S3_BUCKET_CACHE` | MinIO |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | MinIO credentials |
 | `HF_HOME` | `/workspace/cache/hf` |
-| `HF_TOKEN` | Only if needed; **not written to the log** |
+| `HF_TOKEN` | Only if needed; **never written to the log** |
 
 ### `config.json` structure
 
@@ -62,53 +66,55 @@ Every training image follows this contract. Do not rewrite the contract by hand:
 
 ### `resume_from_checkpoint` vs. `init_from_weights`
 
-The two fields are **not the same thing** and are never both set:
+The two fields mean **different things**, and they are never both set:
 
 | Field | What is loaded | Template | Step counter |
 |---|---|---|---|
 | `resume_from_checkpoint` | The training **state**: optimizer, scheduler, trainer state | Must be the same template | Continues where it stopped |
 | `init_from_weights` | Only the **weights** (LoRA adapter) | Can differ (SFT → DPO) | Starts from 0 |
 
-If the second one is requested and cannot be downloaded, the script **raises an
-error**: silently starting from scratch would mean running the training the user
-thinks they chained from the beginning.
+If `init_from_weights` is set and the weights cannot be downloaded, the script **fails
+with an error**. Starting from scratch silently would give the user a run they believe
+builds on earlier training, when it actually starts from the base model.
 
-The adapter is loaded with `is_trainable=True`; otherwise it comes frozen and the
-training learns nothing — the loss seems to go down, but the weights do not
-change.
+The adapter is loaded with `is_trainable=True`. Without it the adapter is frozen and
+training learns nothing: the loss seems to go down, but the weights do not change.
 
 ### `training_backend`: Hugging Face or Unsloth
 
-The platform decides when the job is created and writes it to the job's record
-(`backend/app/services/training_backend.py`). The container only reads it:
+The platform decides the backend when the job is created and writes it to the job's
+record (`backend/app/services/training_backend.py`). The container only reads it:
 
-- **`hf`:** Transformers `AutoModelForCausalLM`, bitsandbytes and PEFT
-  `get_peft_model`. All templates that offer no choice take this path.
-- **`unsloth`:** only the LLM LoRA templates (`llm-sft-lora`, `llm-orpo-lora`,
-  `llm-continued-pretrain`). The job runs in a separate image:
+- `hf`: Transformers `AutoModelForCausalLM`, bitsandbytes and PEFT `get_peft_model`.
+  Every template that offers no choice takes this path.
+- `unsloth`: only the LLM LoRA templates (`llm-sft-lora`, `llm-orpo-lora`,
+  `llm-continued-pretrain`). The job runs in a separate image,
   `akort/training-<template>-unsloth:1`. The base model is loaded with Unsloth's
-  `FastLanguageModel`, and LoRA is set up with its `get_peft_model`.
-  - Gradient checkpointing is Unsloth's; the Trainer's is turned off.
+  `FastLanguageModel`, and LoRA is set up with Unsloth's `get_peft_model`.
+  - Gradient checkpointing is Unsloth's; the Trainer's own is turned off.
   - TRL preference trainers are patched with `PatchDPOTrainer`.
-  - Generation sampling in the middle of training switches between `for_inference` / `for_training`.
+  - Generation sampling during training switches between `for_inference` and
+    `for_training`.
 
 What stays **the same** on both paths:
-- The tokenizer (`AutoTokenizer`; the tokenization preview stays valid) and data processing.
+
+- The tokenizer (`AutoTokenizer`, so the tokenization preview stays valid) and data
+  processing.
 - Events, checkpoints and early stopping.
 - The format of the saved adapter (standard PEFT). The evaluation and export images
   load an Unsloth adapter unchanged.
 
-Two parameters are forced on Unsloth:
-- **`use_exact_model_name=True`:** the model in the catalogue is not redirected to
-  another repository (`unsloth/…-bnb-4bit`).
-- **`fix_tokenizer=False`:** Unsloth does not touch the tokenizer.
+Two parameters are always set for Unsloth:
 
-On an Unsloth version that does not know these parameters, training does not start.
+- `use_exact_model_name=True`: the model in the catalogue is not redirected to another
+  repository (`unsloth/…-bnb-4bit`).
+- `fix_tokenizer=False`: Unsloth does not touch the tokenizer.
 
-Unsloth must be imported **before** `transformers`, `peft` and `trl`.
-The LLM scripts do this with `import common.backend_bootstrap` at the very top.
-Which backend ran is written in `output/versions.json` (`training_backend`,
-`unsloth`, `unsloth_zoo`).
+With an Unsloth version that does not know these parameters, training does not start.
+
+Unsloth must be imported **before** `transformers`, `peft` and `trl`. The LLM scripts
+do this with `import common.backend_bootstrap` at the very top. The backend that ran is
+written to `output/versions.json` (`training_backend`, `unsloth`, `unsloth_zoo`).
 
 ## Output
 
@@ -132,26 +138,26 @@ Which backend ran is written in `output/versions.json` (`training_backend`,
 ## Cancellation
 
 The worker sends `SIGTERM`. The container finishes the current step, writes a checkpoint
-and exits with exit 3. If it does not exit within 120 seconds, `SIGKILL` is applied
-(`job_container_stop_grace_seconds`).
+and exits with code 3. If it has not exited after 120 seconds
+(`job_container_stop_grace_seconds`), it gets `SIGKILL`.
 
-`SIGTERM` goes **only to the main process** (in the `local-process` provider too; Docker
-`stop` sends it to PID 1 anyway). DataLoader workers are the main process's
-responsibility: the signal used to go to the process group, the workers died, and the
-main process crashed with `DataLoader worker ... killed by signal` while writing the
-cancellation checkpoint. If the time runs out, the whole group is terminated with
-`SIGKILL`.
+`SIGTERM` goes **only to the main process**. This holds for the `local-process`
+provider too; Docker `stop` sends it to PID 1 anyway. Shutting down the DataLoader
+workers is the main process's job. If the signal went to the whole process group, the
+workers would die first and the main process would crash with
+`DataLoader worker ... killed by signal` while writing the cancellation checkpoint. When
+the grace period runs out, the whole group gets `SIGKILL`.
 
-Exit codes after cancellation are NOT HIDDEN:
+A cancelled job still reports how its process ended:
 
 | Situation | Result |
 |---|---|
-| exit 3 (or 0) | `cancelled` (0: finished before the cancellation was seen → `completed`) |
-| Death by signal (time ran out / signal not caught) | `cancelled`, the message says "did not exit cleanly; the cancellation checkpoint may not have been written" |
-| Any other non-zero code | `failed` (`runtime`), the message says "crashed during cancellation" + the script's own error |
+| exit 3 (or 0) | `cancelled` (0: the job finished before it saw the cancellation → `completed`) |
+| Killed by a signal (grace period ran out, or the signal was not handled) | `cancelled`; the message says "did not exit cleanly; the cancellation checkpoint may not have been written" |
+| Any other non-zero code | `failed` (`runtime`); the message says "crashed during cancellation", followed by the script's own error |
 
-If the script reported an error with an `error` event (`detail.message`), that specific
-text is written to the job's `error_message` field; the generic "runtime error" sentence
+If the script reported an error with an `error` event (`detail.message`), that text is
+written to the job's `error_message` field, and the generic "runtime error" sentence
 does not overwrite it.
 
 ## Resume
@@ -159,27 +165,29 @@ does not overwrite it.
 The script of every template with `supports_resume=True` calls
 `common.resume.prepare_resume(spec, reporter)` and passes the result to
 `trainer.train(resume_from_checkpoint=...)`. If the checkpoint cannot be downloaded or
-is not a Trainer checkpoint (no `trainer_state.json`), the script STOPS; it does not
-silently train from scratch. The contract is checked statically by
-`backend/tests/test_template_script_contract.py`.
+is not a Trainer checkpoint (it has no `trainer_state.json`), the script **stops with an
+error** instead of silently training from scratch.
+`backend/tests/test_template_script_contract.py` checks this contract statically.
 
 ## Checkpoint metric
 
 `checkpoint.metric_value` is the value measured at the checkpoint's **own step**. If no
-evaluation ran at that step, it is `null` ("best so far" is not written); the last
-evaluation is kept separately in `manifest.last_eval`. The metric direction (whether
-lower is better) comes from `common.metric_semantics`; this file is a copy of the single
-source in the backend (`make sync-metrics`).
+evaluation ran at that step, it is `null`; the best value so far is not copied in. The
+last evaluation is kept separately in `manifest.last_eval`. The metric direction
+(whether lower is better) comes from `common.metric_semantics`, a copy of the single
+source in the backend (`make sync-metrics` updates it).
 
 `Reporter.should_stop()` reports SIGTERM, and `Reporter.poll_control()` reports a
-cancellation request on the platform. `PlatformCallback` passes this to the Trainer as
+cancellation requested on the platform. `PlatformCallback` passes both to the Trainer as
 `control.should_training_stop` and `control.should_save`.
 
 ## Network
 
-The training container runs on the `akort_egress` network (`akort_isolated` if network egress is off): it reaches only MinIO, MLflow and the API; Postgres and Redis are not on these networks.
-If a model download is needed, this is **a deliberate configuration** and is shown in the
-UI (`allow_model_download`). The container does not run as root (uid 1000, `trainer`).
+The training container runs on the `akort_egress` network, or on `akort_isolated` when
+network egress is off. From there it reaches only MinIO, MLflow and the API; PostgreSQL
+and the queue (Redis protocol) are not on these networks. Downloading a model during the
+job has to be allowed on purpose (`allow_model_download`), and the interface shows when
+it is. The container does not run as root (uid 1000, `trainer`).
 
 ## Minimal example (plain PyTorch)
 
@@ -205,7 +213,7 @@ finally:
     reporter.close()
 ```
 
-## With the HuggingFace Trainer
+## With the Hugging Face Trainer
 
 ```python
 from common.callbacks import PlatformCallback
@@ -223,6 +231,6 @@ callback = PlatformCallback(
 trainer = Trainer(..., callbacks=[callback])
 ```
 
-`PlatformCallback` does the following automatically: metrics + progress + ETA +
-throughput at `logging_steps`, a checkpoint event and upload to MinIO at `save_steps`, a
-clean stop when SIGTERM arrives, and generation sampling at `sample_every_n_steps`.
+`PlatformCallback` takes care of the rest: metrics, progress, ETA and throughput at
+`logging_steps`; a checkpoint event and the upload to MinIO at `save_steps`; a clean stop
+when SIGTERM arrives; and generation sampling at `sample_every_n_steps`.

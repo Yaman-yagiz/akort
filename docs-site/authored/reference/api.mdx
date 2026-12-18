@@ -6,14 +6,18 @@ editUrl: https://github.com/Yaman-yagiz/akort/edit/main/docs-site/authored/refer
 
 Everything the web interface does goes through Akort's HTTP API under `/api/v1`. The API is
 described by an OpenAPI 3.1 schema that is generated from the backend code, so it always
-matches the release it ships with.
+matches the release it ships with. The **API endpoints** pages in the sidebar are built
+from the same schema, one page per endpoint.
 
-- **Download:** [openapi.json](/akort/openapi.json) (the schema of the `main` branch).
-- **Source:** [`docs/api/openapi.json`](https://github.com/Yaman-yagiz/akort/blob/main/docs/api/openapi.json)
-  in the repository. After an API change, `make openapi` regenerates it; CI fails when it
-  is out of date (`make openapi-check`).
-- **On your install:** Swagger UI at `/api/docs`, ReDoc at `/api/redoc` and the live schema
-  at `/api/openapi.json`. They are on in development and off in production
+## Where to find the schema
+
+- On this site: [openapi.json](/akort/openapi.json), the schema of the `main` branch.
+- In the repository:
+  [`docs/api/openapi.json`](https://github.com/Yaman-yagiz/akort/blob/main/docs/api/openapi.json).
+  After an API change, `make openapi` regenerates it; CI fails when it is out of date
+  (`make openapi-check`).
+- On your install: Swagger UI at `/api/docs`, ReDoc at `/api/redoc` and the live schema at
+  `/api/openapi.json`. They are on in development and off in production
   (`ENVIRONMENT=prod`); set `API_DOCS_ENABLED=true` in `.env` to turn them on for your
   developers.
 
@@ -21,7 +25,8 @@ matches the release it ships with.
 
 Scripts send a personal API token (`akt_…`) in the `Authorization: Bearer <token>` header.
 Create one in the interface under **Settings → API tokens**, with the scopes and lifetime
-it needs; see [API tokens](/akort/guide/yonetim/#api-tokens) in the guide.
+it needs. [API tokens](/akort/guide/yonetim/#api-tokens) in the guide lists the scopes and
+limits, and what a token cannot do.
 
 ## Errors
 

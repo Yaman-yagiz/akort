@@ -8,8 +8,8 @@ For security problems, do **not** open a public issue; follow [SECURITY.md](SECU
 
 ## Ground rules
 
-These come from the project's founding contract. A pull request that breaks one of them
-will not be merged, however useful it is otherwise.
+A pull request that breaks one of these rules will not be merged, however useful it is
+otherwise.
 
 1. **No simulated training.** No `time.sleep()` progress, no random loss or accuracy, no
    placeholder metrics. Every number comes from a real run. The mock provider replays a
@@ -29,7 +29,7 @@ will not be merged, however useful it is otherwise.
 
 ## Development setup
 
-You need Docker 24+ with Compose v2, Python 3.11 or 3.12, Node.js 22 or newer
+You need Docker 26+ with Compose v2, Python 3.11 or 3.12, Node.js 22 or newer
 (`.nvmrc` pins 24) and `make`.
 
 ```bash
@@ -42,7 +42,7 @@ make setup          # backend/.venv, frontend/node_modules and the pre-commit ho
 Without a GPU, `./run.sh --demo` runs the whole interface with a recorded training run.
 On Apple Silicon, `./run.sh --mac` plus `make setup-training-host` and two
 `make worker-host` terminals run real training on MPS (see the
-[install guide](docs/install.md#mac-apple-silicon)).
+[install guide](docs/install.md#mac-apple-silicon-mac)).
 
 ## Checks
 
@@ -90,6 +90,14 @@ a development install, never against data you care about.
   (Turkish, more detailed). `frontend/src/content/guide.test.ts` checks that both have
   every chapter and that every internal link resolves.
 - Keep error messages concrete: say what happened and what to do next.
+
+## Writing documentation
+
+Documentation fixes are welcome, from a typo to a new page. Before you write, read
+[docs/writing-style.md](docs/writing-style.md) ([Türkçe](docs/writing-style.tr.md)): it
+describes the readers, the voice, what to leave out and how to quote measured numbers.
+When a page has a Turkish version (a `*.tr.md` twin, or the Turkish guide), change both in
+the same pull request so they keep saying the same things.
 
 ## Documentation website
 

@@ -2,9 +2,11 @@
 
 [English](benchmarks.md)
 
-**Tarih:** 2026-10-13 · **Makine:** Arch Linux, RTX 4060 8 GB (Ada, sm_89), 15 GB RAM, masaüstü açık · **Düzenek:** [`benchmarks/`](../benchmarks/README.md)
+**Tarih:** 2026-10-13 · **Makine:** 8 GB'lık referans iş istasyonu (Arch Linux, RTX 4060 8 GB, Ada, sm_89; 15 GB RAM; masaüstü oturumu açık), [Test ortamları](test-environments.tr.md) sayfasında anlatılır · **Düzenek:** [`benchmarks/`](../benchmarks/README.md)
 
 Soru: Bir AI mühendisinin aynı işi doğrudan kütüphanelerle (TRL, Unsloth, vLLM, TensorRT-LLM, transformers) yapmasına göre platform ne kazandırıyor, ne kaybettiriyor? Aynı veri, aynı tarif, aynı makine kullanıldı. Kalite platformdan bağımsız bir puanlayıcıyla ölçüldü.
+
+**Başka donanımda.** Bu sayfadaki mutlak sayılar (saniye, saniyedeki token, megabayt) küçük bir tüketici kartına aittir ve sizin makinenizde farklı çıkar: bellek bant genişliği yüksek bir kart daha hızlı üretir, belleği büyük bir kart daha uzun dizilere yer açar. Taşınabilen şey karşılaştırmadır. Bütün kollar aynı makinede, aynı kütüphanelerle koştu; aralarındaki farklar (platform katmanının eklediği süre, LoRA adaptörünü birleştirilmiş model yerine sunmanın maliyeti, API vekilinin gecikmesi, kalite farkı) kartın ne yapabildiğini değil, Akort'un düz kütüphanelerin üstüne ne eklediğini gösterir. Kıyaslamanın bulduğu sorunların listesi her kurulum için geçerlidir. Kendi sayılarınız için düzeneği kendi makinenizde çalıştırın (aşağıda, *Tekrar etmek*).
 
 Eğitim PyTorch üstünde Hugging Face transformers + PEFT ya da isteğe bağlı Unsloth ile yapılır. vLLM ve TensorRT-LLM eğitim değil sunum (çıkarım) motorlarıdır; kıyaslamada eğitilen modeli sunmak için ölçüldüler.
 
@@ -15,9 +17,9 @@ Eğitim PyTorch üstünde Hugging Face transformers + PEFT ya da isteğe bağlı
 | Kalite | Platformun eğittiği modeller düz TRL / Unsloth modelleriyle aynı: ROUGE-L farkları %95 güven aralığında sıfırı içeriyor. İnce ayar, tabana göre +0,08 ROUGE-L getiriyor ([+0,05, +0,11]) |
 | Eğitim hızı | HF yolu: platform 649 s, düz TRL 691 s. Unsloth yolu: platform 546 s, düz Unsloth 524 s (%4 yavaş) |
 | Eğitim belleği | Kıyaslama bir fark buldu ve düzeltildi: platform aynı eğitimde ~1,1 GB fazla VRAM kullanıyordu. Parçalı kayıpla işin payı 5,45 → 4,41 GB (düz TRL 4,20 GB) |
-| Platformun ek süresi | Gönderimden bitişe 671 s; saf eğitim 649 s. Fark ~21 s (%3): kuyruk, konteyner açılışı, veri hazırlığı, kayıt, kontrol noktası yükleme, sürüm oluşturma |
+| Platformun ek süresi | Gönderimden bitişe 671 s; saf eğitim 649 s. Fark ~21 s (%3): kuyruk, konteyner açılışı, veri hazırlığı, kayıt, checkpoint yükleme, versiyon oluşturma |
 | Sunum | Platform oturumu düz vLLM kadar hızlı (aynı motor, aynı ayar). API vekili ilk token'a ~20 ms ekliyor. LoRA'lı sunum, birleştirilmiş modele göre 8 eşzamanlı istekte %17 yavaş |
-| TensorRT-LLM | Bu kartta, bu ayarlarla vLLM'den %6 yavaş (birleştirilmiş model, 8 istek: 464'e karşı 493 token/s). Kurulumu ağır: ~25 GB, çekirdek derlemesi için CUDA derleyicisi. Platforma eklenmedi |
+| TensorRT-LLM | Bu kartta, bu ayarlarla vLLM'den %6 yavaş (birleştirilmiş model, 8 istek: 464'e karşı 493 token/s). Kurulumu ağır: ~25 GB, çekirdek derlemesi için CUDA derleyicisi. Kıyaslamadan sonra isteğe bağlı bir oturum motoru olarak eklendi (aşağıda, *Motor seçimi*) |
 | Düz transformers | Tek istekte vLLM'e yakın (65 token/s), eşzamanlılık olmadığı için toplam verim orada kalıyor; vLLM 8 istekte 493 |
 
 ## Yöntem
@@ -68,9 +70,9 @@ Referansların ortalaması 37,7 kelimedir.
 | Platform HF, parçalı kayıp − eski kayıp | +0,002 | [−0,013, +0,018] |
 | Platform HF − taban | +0,082 | [+0,054, +0,112] |
 
-**Kontrol noktası seçimi.** Platform model sürümünü varsayılan olarak en iyi doğrulama kaybının kontrol noktasından alır: burada 200. adım (1,1211), son adımdan (254, 1,1215) yalnızca 0,0004 iyi. 200. adımın modelleri daha kısa yanıt üretti (27-28 kelime) ve ROUGE-L'leri 0,315 / 0,317 çıktı. Yukarıdaki tablo, düz betiklerle aynı olsun diye 254. adımı kullanır. Fark gürültü düzeyindedir.
+**Checkpoint seçimi.** Platform model versiyonunu varsayılan olarak en iyi doğrulama kaybına sahip checkpoint'ten alır: burada 200. adım (1,1211), son adımdan (254, 1,1215) yalnızca 0,0004 iyi. 200. adımın modelleri daha kısa yanıt üretti (27-28 kelime) ve ROUGE-L'leri 0,315 / 0,317 çıktı. Yukarıdaki tablo, düz betiklerle aynı olsun diye 254. adımı kullanır. Fark gürültü düzeyindedir.
 
-**Platformun kendi değerlendirmesi** aynı test kümesinde (254. adım sürümü, 1.024 token istem, 256 token üretim): tam eşleşme 0,0405 (bağımsız puanlayıcıyla aynı), doğrulama kaybı 1,169, perplexity 3,22. Ham ROUGE-L 0,270 çıktı: platform metni yalnızca boşluktan bölüyor, büyük/küçük harfe ve noktalamaya duyarlı ("Ankara." ile "ankara" eşleşmiyor). Değerlendirme sonuçlarına artık normalize ROUGE-L ve tam eşleşme de ayrı yazılır (aşağıda).
+**Platformun kendi değerlendirmesi** aynı test kümesinde (254. adım versiyonu, 1.024 token istem, 256 token üretim): tam eşleşme 0,0405 (bağımsız puanlayıcıyla aynı), doğrulama kaybı 1,169, perplexity 3,22. Ham ROUGE-L 0,270 çıktı: platform metni yalnızca boşluktan bölüyor, büyük/küçük harfe ve noktalamaya duyarlı ("Ankara." ile "ankara" eşleşmiyor). Değerlendirme sonuçlarına artık normalize ROUGE-L ve tam eşleşme de ayrı yazılır (aşağıda).
 
 ## Sunum
 
@@ -89,7 +91,7 @@ Referansların ortalaması 37,7 kelimedir.
 - API vekili (kimlik doğrulama, yetki, oturum kaydı) ilk token'a ~20 ms ekler, 8 istekte verimi ~%4 düşürür.
 - LoRA'yı çalışırken uygulamanın maliyeti 8 istekte %17'dir. Platform oturumu artık LoRA versiyonunun birleştirilmiş dışa aktarımı varsa onu sunar (aşağıda, *Birleştirilmiş modelden oturum*).
 - vLLM oturumu yüklenirken ve çalışırken ~2,96 GB host RAM kullanır.
-- TensorRT-LLM için hazır imaj (sıkıştırılmış ~21 GB) bu diske sığmadığından NVIDIA'nın pip yolu kullanıldı. Aşılan engeller: `tensorrt_llm` torch'u CUDA 12.8 yapısıyla değiştirdi (CUDA 13 yapısı yeniden kuruldu); FlashInfer çekirdekleri çalışırken derlendiği için nvcc ve CUDA geliştirme başlıkları gerekti; transformers 5.17'nin kaydettiği tokenizer'ı TRT-LLM'nin transformers 4.57'si okuyamadı (özgün depodan verildi). Derlenmiş TensorRT motoru (`trtllm-build`) denenmedi; 1.x'in varsayılanı PyTorch arka ucudur.
+- TensorRT-LLM için hazır imaj (sıkıştırılmış ~21 GB) referans iş istasyonunun diskine sığmadığından NVIDIA'nın pip yolu kullanıldı. Aşılan engeller: `tensorrt_llm` torch'u CUDA 12.8 yapısıyla değiştirdi (CUDA 13 yapısı yeniden kuruldu); FlashInfer çekirdekleri çalışırken derlendiği için nvcc ve CUDA geliştirme başlıkları gerekti; transformers 5.17'nin kaydettiği tokenizer'ı TRT-LLM'nin transformers 4.57'si okuyamadı (özgün depodan verildi). Derlenmiş TensorRT motoru (`trtllm-build`) denenmedi; 1.x'in varsayılanı PyTorch arka ucudur.
 
 ## Birleştirilmiş modelden oturum
 
@@ -101,7 +103,7 @@ Kıyaslamanın ardından platform oturumu ağırlık seçimiyle açılır (`weig
 | Taban + LoRA (`adapter`) | 66,6 | 245,8 | 440,2 | 79 / 343 ms | 81 s |
 | Fark | +%13 | +%11 | +%11 | −%11 / −%22 | −12 s |
 
-Birleştirilmiş oturum düz vLLM'in birleştirilmiş modeldeki hızına (493 token/s) ulaşıyor. `vllm-ready` dışa aktarımı (birleştirme ve vLLM ile yükleme doğrulaması) 90 saniye sürdü. Bu ölçüm bir hata da buldu: `vllm-ready` bu kartta hiç tamamlanamıyordu. Birleştirilmiş model aynı süreçte GPU'da kalıyordu (PyTorch önbelleği, cuBLAS çalışma alanı bloğu tuttuğu için boşaltılamıyordu) ve vLLM doğrulaması CUDA OOM ile düşüyordu. Düzeltmeden sonra birleştirmeden sonra ayrılmış bellek 2.944 MB'tan 0 MB'a iniyor.
+Birleştirilmiş oturum düz vLLM'in birleştirilmiş modeldeki hızına (493 token/s) ulaşıyor. `vllm-ready` dışa aktarımı (birleştirme ve vLLM ile yükleme doğrulaması) 90 saniye sürdü. Bu ölçüm bir hata da buldu: `vllm-ready` bu kartta hiç tamamlanamıyordu. Birleştirilmiş model aynı süreçte GPU'da kalıyordu (PyTorch önbelleği, cuBLAS çalışma alanı bloğu tuttuğu için boşaltılamıyordu) ve vLLM doğrulaması CUDA OOM ile düşüyordu. Düzeltmeden sonra, birleştirme bittiğinde ayrılmış bellek 2.944 MB'tan 0 MB'a iniyor.
 
 ## Motor seçimi: vLLM ve TensorRT-LLM platformda
 
@@ -147,7 +149,7 @@ Düz yolda bunların her biri elle yazılır ya da hiç yapılmaz:
 
 - **Bellek ön kontrolü:** VRAM ve host RAM tahmini; `auto` ile sığarsa bf16 LoRA, sığmazsa QLoRA. GPU OOM'da küçültülmüş otomatik yeniden deneme.
 - **İzlenebilirlik:** veri setinin içerik ve bölme özetleri (`content_hash`, `split_hash`), sızıntı uyarısı, tokenizasyon önizlemesi; her koşuda kanıt paketi, kütüphane sürümleri, imajın commit'i; MLflow; denetim kaydı.
-- **Kontrol noktaları:** yüklenir, eskiler yerelde temizlenir, saklama politikası uygulanır; iptal, zaman aşımı, disk dolması ya da worker kaybında son kontrol noktasından devam edilir.
+- **Checkpoint'ler:** yüklenir, eskiler yerelde temizlenir, saklama politikası uygulanır; iptal, zaman aşımı, disk dolması ya da worker kaybında son checkpoint'ten devam edilir.
 - **Değerlendirme:** baseline, güven aralıkları, sunulan hassasiyetle ölçüm, altın set ve terfi kapısı (farklı hassasiyetle ölçülmüş koşuları karşılaştırmaz).
 - **Sunum ve dışa aktarım:** süreli çıkarım oturumu, OpenAI uyumlu vekil, kapasite ölçümü; birleştirilmiş, GGUF ve vLLM'e hazır dışa aktarım.
 - **Kurumsal katman:** çok kullanıcı, roller ve proje yetkisi, iki kişilik onay, işe özel süreli S3 kimliği, ağ yalıtımı, sıkılaştırılmış iş konteynerleri.
@@ -156,8 +158,8 @@ Bunun bedeli bu ölçümde eğitim başına ~21 saniye (%3) ve API vekilinin ~20
 
 ## Sınırlar
 
-- Tek makine (8 GB kart, masaüstü açık), tek model (1,5B), tek veri seti, tek tohum. Kollar arası küçük farklar (±%5 süre, ±0,015 ROUGE-L) bu düzenekte gürültüden ayırt edilemez.
-- TensorRT-LLM yalnızca PyTorch arka ucuyla ölçüldü; derlenmiş motor ve FP8/NVFP4 nicemleme denenmedi. Blackwell'de (DGX Spark) sonuç farklı olabilir; [hardware/dgx-spark.tr.md](hardware/dgx-spark.tr.md) yol haritası N1.
+- Tek makine (8 GB'lık referans kart, masaüstü açık), tek model (1,5B), tek veri seti, tek tohum. Kollar arası küçük farklar (±%5 süre, ±0,015 ROUGE-L) bu düzenekte gürültüden ayırt edilemez.
+- TensorRT-LLM yalnızca PyTorch arka ucuyla ölçüldü; derlenmiş motor ve FP8/NVFP4 nicemleme denenmedi. Blackwell'de (DGX Spark) sonuç farklı olabilir; bkz. [hardware/dgx-spark.tr.md](hardware/dgx-spark.tr.md), *Henüz yapılmayanlar*.
 - Düz Unsloth betiği Unsloth'un kendi veri hazırlığını kullandı (bir örnek fazla); platformla aynı satırlar değil.
 - DGX Spark'ta bu kıyaslama henüz koşmadı. Betikler aarch64'te aynı çalışır; bütün bağımlılık yığınları aarch64 tekerlekleriyle çözülüyor (`scripts/check_arm64_wheels.sh`).
 
@@ -174,4 +176,4 @@ benchmarks/run.sh serve-hf && benchmarks/run.sh serve-trtllm
 benchmarks/run.sh report      # $BENCH/summary.json
 ```
 
-Bu ölçümün `report.py` özeti [`benchmarks/results/2026-10-13-rtx4060.json`](../benchmarks/results/2026-10-13-rtx4060.json) dosyasındadır (eğitim, kalite ve sunum sonuçlarının hepsi). Ara dosyalar, birleştirilmiş model ve adaptörler ölçümden sonra makineden silindi. Platform tarafı "Kiyaslama: Akort ve saf kutuphaneler" projesindedir.
+Bu ölçümün `report.py` özeti [`benchmarks/results/2026-10-13-rtx4060.json`](../benchmarks/results/2026-10-13-rtx4060.json) dosyasındadır (eğitim, kalite ve sunum sonuçlarının hepsi). Ara dosyalar, birleştirilmiş model ve adaptörler yayımlanmaz; yalnızca bu özet yayımlanır.

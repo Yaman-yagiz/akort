@@ -1,22 +1,25 @@
 # Security model and known limits
 
-Akort runs on one machine for one team, inside a trusted network. This page lists the
-protections that exist, where they live in the code, and what is deliberately left out.
-Read it before you open an install beyond a workstation or an office network. To report
-a vulnerability, see [SECURITY.md](../SECURITY.md).
+[Türkçe](security.tr.md)
+
+Akort is built to run on one machine for one team, inside a trusted network. This page
+lists the protections that exist, where they live in the code, and what is deliberately
+left out. Read it before you make an install reachable from anywhere other than a
+workstation or an office network. To report a vulnerability, see
+[SECURITY.md](../SECURITY.md).
 
 ## Deployment model
 
 - One machine, one organisation. There is no multi-tenant isolation beyond projects and
-  roles, and no high availability ([ADR-0014](ADR/0014-ofis-ici-tek-makine-ve-kurulum-profilleri.md)).
+  roles, and no high availability ([ADR-0014](ADR/0014-single-machine-and-install-profiles.md)).
 - Only nginx is reachable from the network: the interface (443, or 8080 without TLS) and
   the S3 API for signed downloads (9443). The API, MinIO console, Prometheus, Grafana and
   MLflow bind to `127.0.0.1`.
 - `ENVIRONMENT=prod` (set by the `spark` profile and `--lan`) refuses to start with a
   default or weak secret, with demo accounts, or with `CORS_ORIGINS=*`, and turns off the
   API documentation pages unless `API_DOCS_ENABLED=true`.
-- Akort is not hardened for the public internet. Put it behind a VPN or an
-  authenticating reverse proxy if it must be reachable from outside.
+- Akort is not hardened for the public internet. If it must be reachable from outside,
+  put it behind a VPN or an authenticating reverse proxy.
 
 ## Identity and access
 
@@ -24,7 +27,7 @@ a vulnerability, see [SECURITY.md](../SECURITY.md).
 |---|---|
 | Passwords | Argon2; unknown e-mails take the same time as wrong passwords |
 | Login rate limiting | Per IP and e-mail in Valkey, plus nginx `limit_req` |
-| MFA | TOTP with ten one-time recovery codes; can be required per role (`MFA_REQUIRED_ROLES`); five wrong codes lock the second step for 15 minutes ([ADR-0015](ADR/0015-iki-adimli-dogrulama.md)) |
+| MFA | TOTP with ten one-time recovery codes; can be required per role (`MFA_REQUIRED_ROLES`); five wrong codes lock the second step for 15 minutes ([ADR-0015](ADR/0015-two-step-verification.md)) |
 | Single sign-on | OpenID Connect with state, nonce and PKCE ([ADR-0013](ADR/0013-oidc-sso.md)) |
 | Sessions | Rotating refresh tokens; reuse of a rotated token revokes the session; a password change ends every other session; logout revokes the access token too |
 | Roles | Permission catalogue (`resource:action`), global roles and per-project roles, custom roles. Every route declares its permission; a route without one is closed, and a test enforces it ([ADR-0017](ADR/0017-rbac.md)) |
@@ -66,12 +69,13 @@ active sessions to end one by one.
   an `internal` network.
 - Every container has a live supervisor; when a worker stops or dies, its containers are
   stopped within a minute.
-- Webhooks resolve and check every address (no loopback, link-local or, by default,
-  private ranges), pin the IP, do not follow redirects and are HMAC-signed.
+- Webhooks resolve and check every target address (no loopback or link-local addresses,
+  and by default no private ranges), pin the IP, do not follow redirects and are
+  HMAC-signed.
 
-Known limit: the socket proxy does not inspect the body of a container-create request.
-Someone who takes over a worker could ask for a privileged container. Rootless Docker or
-a separate runner host would close this.
+Known limit: the socket proxy does not inspect the body of a container-create request,
+so someone who takes over a worker could ask for a privileged container. Rootless Docker
+or a separate runner host would close this gap.
 
 ## Data
 

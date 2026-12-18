@@ -39,21 +39,32 @@ export function buildSidebar(chapters, { apiGroup } = {}) {
       label: 'Reference',
       translations: { tr: 'Başvuru' },
       items: [
-        { slug: 'architecture', translations: { tr: 'Mimari' } },
-        {
-          label: 'Contracts',
-          translations: { tr: 'Sözleşmeler' },
-          items: [{ autogenerate: { directory: 'contracts' } }],
-        },
+        { slug: 'test-environments', translations: { tr: 'Test ortamları' } },
         { slug: 'benchmarks' },
         { slug: 'reference/api', translations: { tr: 'HTTP API' } },
         ...(apiGroup ? [apiGroup] : []),
       ],
     },
     {
-      label: 'Decisions',
-      translations: { tr: 'Kararlar' },
-      items: [{ autogenerate: { directory: 'adr' } }],
+      // Background for people who change the code: why it is built the way it is.
+      label: 'For contributors',
+      translations: { tr: 'Katkıda bulunanlar için' },
+      collapsed: true,
+      items: [
+        { slug: 'architecture', translations: { tr: 'Mimari' } },
+        {
+          label: 'Contracts',
+          translations: { tr: 'Sözleşmeler' },
+          items: [{ autogenerate: { directory: 'contracts' } }],
+        },
+        {
+          label: 'Architecture decisions',
+          translations: { tr: 'Mimari kararlar' },
+          collapsed: true,
+          items: [{ autogenerate: { directory: 'adr' } }],
+        },
+        { slug: 'writing-style', translations: { tr: 'Yazım ilkeleri' } },
+      ],
     },
   ]
 }

@@ -1,8 +1,12 @@
-# Event Contract
+# Event contract
 
-The training container reports progress with `POST /internal/runs/{run_id}/events` (or in
-bulk with `/events/batch`). Authentication: the job-specific `PLATFORM_JOB_TOKEN`. The
-token can write only to its own `run_id`.
+[Türkçe](events.tr.md)
+
+The training container reports its progress with `POST /internal/runs/{run_id}/events`,
+or several events at once with `/events/batch`. It authenticates with the job's own
+`PLATFORM_JOB_TOKEN`, which can write only to its own `run_id`. The
+[training container contract](training-container.md) describes the helpers that send
+these events for you.
 
 ## Types
 
@@ -44,9 +48,9 @@ token can write only to its own `run_id`.
 
 | Type | Backend behaviour |
 |---|---|
-| `progress` | `TrainingRun.current_step/epoch/eta/throughput` is updated. In `throughput`, the unlabelled keys (`steps_per_sec`, `tokens_per_sec`...) are an **average** over the steps this process itself has run; `*_recent` is the last log window. The ETA is computed from the average. |
+| `progress` | `TrainingRun.current_step/epoch/eta/throughput` is updated. In `throughput`, the keys without a suffix (`steps_per_sec`, `tokens_per_sec`, …) are an **average** over the steps this process itself has run; the `*_recent` keys cover the last logging window. The ETA is computed from the average. |
 | `metric` | A `TrainingMetric` row is written; `final_metrics_json` is updated |
-| `final_metrics` | If the best checkpoint was restored at the end of training (`best_step` ≠ `step`), the measurement of **the saved model**. Only `final_metrics_json` (the summary, the primary metric) is updated; no point is added to the time series. The chart shows each step's own measurement. |
+| `final_metrics` | The measurement of **the saved model**, which differs from the last step's when the best checkpoint was restored at the end of training (`best_step` ≠ `step`). Only `final_metrics_json` (the summary, the primary metric) is updated; no point is added to the time series, so the chart keeps showing each step's own measurement. |
 | `checkpoint` | A `Checkpoint` row; the best checkpoint is recomputed |
 | `sample_generation` | An `Artifact(type="samples")` record |
 | `stage` | `TrainingJob.stage` is updated (valid stages only) |
@@ -56,28 +60,31 @@ token can write only to its own `run_id`.
 | `heartbeat` | `last_heartbeat_at` is refreshed (for orphan detection) |
 
 Every event refreshes `last_heartbeat_at`. Events other than `log`, `telemetry`,
-`heartbeat` and `metric` are also written to the `JobEvent` timeline (audit).
+`heartbeat` and `metric` are also written to the `JobEvent` timeline, which serves as
+the job's audit trail.
 
-`GET /runs/{run_id}/metrics` returns **one** point per step per series (the first
-measurement at that step). This way the second point that older runners wrote at the last
-step (a re-measurement of the best checkpoint) does not enter the chart; that value is in
+`GET /runs/{run_id}/metrics` returns **one** point per step per series: the first
+measurement at that step. Older training scripts wrote a second point at the last step,
+a re-measurement of the best checkpoint; it stays out of the chart, and its value is in
 the run's summary.
 
-All events are published to the `run:{run_id}:events` channel with Redis pub/sub; the
-frontend receives them through `GET /api/v1/runs/{run_id}/stream` (SSE).
+All events are published to the `run:{run_id}:events` channel with Redis pub/sub. The
+interface receives them through `GET /api/v1/runs/{run_id}/stream` (server-sent
+events).
 
 ## Secret redaction
 
-Text fields in the event body go through a redaction filter in the backend: known secret
-values (tokens, passwords, keys) are masked. On the container side, `redact()` does the
-same for stdout.
+Text fields in the event body pass through a redaction filter in the backend, which
+masks known secret values (tokens, passwords, keys). Inside the container, `redact()`
+does the same for stdout.
 
 ## Cancellation check
 
-The container can ask for a cancellation request with `GET /internal/runs/{run_id}/control`:
+The container can ask whether cancellation was requested with
+`GET /internal/runs/{run_id}/control`:
 
 ```json
 {"cancel_requested": true, "status": "running"}
 ```
 
-This is a safety net in addition to SIGTERM; `PlatformCallback` asks every 25 steps.
+This is a safety net in addition to SIGTERM. `PlatformCallback` asks every 25 steps.

@@ -65,6 +65,7 @@ export default defineConfig({
         tr: { label: 'Türkçe', lang: 'tr' },
       },
       sidebar: buildSidebar(readChapters(), { apiGroup }),
+      routeMiddleware: './src/routeData.ts',
       customCss: ['./src/styles/brand.css'],
       expressiveCode: {
         // Languages the docs use that Shiki does not know.

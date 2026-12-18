@@ -1,7 +1,10 @@
-# Reproduction Package
+# Reproduction bundle
 
-Every `TrainingRun` carries the following information, packaged as a single artifact
-(`TrainingRun.repro_json` + `runs/{run_id}/repro/` in MinIO):
+[Türkçe](reproduction.tr.md)
+
+Every `TrainingRun` records what you need to repeat it, packaged as a single artifact:
+`TrainingRun.repro_json` in the database and `runs/{run_id}/repro/` in MinIO. The run
+page offers it for download as the **Reproduction bundle**.
 
 ```
 repro/repro.json       all information (structure below)
@@ -38,34 +41,37 @@ repro/pip-freeze.txt   pip freeze output taken inside the container
 }
 ```
 
+The values above are an example; your bundle carries the versions, hardware and
+measurements of your own run.
+
 ## Reproducing a run
 
-1. `git checkout <commit>` (if the package says `dirty: true`, the working tree was not
-   clean; an exact reproduction cannot be guaranteed).
-2. Prepare the same `image_ref` with `docker pull` / `make build-training`.
+1. `git checkout <commit>`. If the bundle says `dirty: true`, the working tree had
+   uncommitted changes, and an exact reproduction cannot be guaranteed.
+2. Prepare the same `image_ref` with `docker pull` or `make build-training`.
 3. Select the same dataset version by `dataset.content_hash` and `split_hash`. If the
    hashes do not match, the data has changed.
-4. Give `config.json` to a new job as is (including `seed`).
-5. If it was run with `deterministic: true`, `torch.use_deterministic_algorithms` was on;
-   this improves bit-level reproducibility of the results but slows training down.
+4. Give `config.json` to a new job unchanged, including `seed`.
+5. If the run used `deterministic: true`, `torch.use_deterministic_algorithms` was on.
+   This makes bit-level reproduction more likely but slows training down.
 
 ## Comparison warnings
 
 The experiment comparison (`GET /api/v1/runs/compare`, `services/comparison.py`)
-compares the runs' data hashes and returns two fields:
+compares the data hashes of the runs and returns two fields:
 
 - `same_data`: all runs have the same `content_hash`. If `false`, the runs used
   different datasets and the comparison is misleading.
-- `same_split`: the `content_hash` and `split_hash` pair is also the same. If `false`,
+- `same_split`: the pair of `content_hash` and `split_hash` is the same too. If `false`,
   the metrics cannot be compared directly.
 
-If a run has no recorded hash, both return `false`. The comparison screen shows the
-`same_split` value with a badge.
+If a run has no recorded hash, both fields are `false`. The comparison screen shows the
+`same_split` value as a badge.
 
 ## Limits
 
-- Because of the order of atomic additions in GPU kernels, even the same seed does not
-  give a bit-identical result while `deterministic` is off. Reproducibility is expected
-  at the metric level, not at the bit level.
-- `pip freeze` is taken inside the container; if the base image is updated, versions can
-  drift. So `image_ref` tags are fixed (`:1`); `latest` is not used.
+- GPU kernels do not add numbers in a fixed order, so even the same seed does not give a
+  bit-identical result while `deterministic` is off. Expect reproducibility at the
+  metric level, not at the bit level.
+- `pip freeze` is taken inside the container, and versions can drift if the base image
+  is updated. This is why `image_ref` tags are fixed (`:1`) and `latest` is never used.

@@ -2,9 +2,11 @@
 
 [Türkçe](benchmarks.tr.md)
 
-**Date:** 2026-10-13 · **Machine:** Arch Linux, RTX 4060 8 GB (Ada, sm_89), 15 GB RAM, desktop session open · **Harness:** [`benchmarks/`](../benchmarks/README.md)
+**Date:** 2026-10-13 · **Machine:** the 8 GB reference workstation (Arch Linux, RTX 4060 8 GB, Ada, sm_89; 15 GB RAM; desktop session open), described on [Test environments](test-environments.md) · **Harness:** [`benchmarks/`](../benchmarks/README.md)
 
 Question: compared with an AI engineer doing the same work directly with the libraries (TRL, Unsloth, vLLM, TensorRT-LLM, transformers), what does the platform gain and what does it cost? The same data, the same recipe and the same machine were used. Quality was measured with a scorer that is independent of the platform.
+
+**On other hardware.** The absolute numbers on this page (seconds, tokens per second, megabytes) belong to one small consumer card and will be different on yours: a card with more memory bandwidth decodes faster, and a larger card fits longer sequences. What carries over is the comparison. Every arm ran on the same machine with the same libraries, so the gaps between them (the time the platform layer adds, the cost of serving a LoRA adapter instead of a merged model, the latency of the API proxy, the quality difference) show what Akort adds on top of the plain libraries, not what the card can do. The list of problems the benchmark found applies to every install. To get your own numbers, run the harness on your machine (see *Reproducing* below).
 
 Training is done on PyTorch with Hugging Face transformers + PEFT, or optionally with Unsloth. vLLM and TensorRT-LLM are serving (inference) engines, not training engines; in the benchmark they were measured for serving the trained model.
 
@@ -17,7 +19,7 @@ Training is done on PyTorch with Hugging Face transformers + PEFT, or optionally
 | Training memory | The benchmark found a gap, and it was fixed: the platform used ~1.1 GB more VRAM for the same training. With chunked loss the job's share went 5.45 → 4.41 GB (plain TRL 4.20 GB) |
 | Platform overhead | 671 s from submission to finish; 649 s of pure training. The gap is ~21 s (3%): queue, container start, data preparation, logging, checkpoint upload, version creation |
 | Serving | A platform session is as fast as plain vLLM (same engine, same settings). The API proxy adds ~20 ms to the first token. Serving with LoRA is 17% slower than a merged model at 8 concurrent requests |
-| TensorRT-LLM | On this card, with these settings, 6% slower than vLLM (merged model, 8 requests: 464 vs. 493 tokens/s). Heavy to install: ~25 GB, plus a CUDA compiler for kernel compilation. Not added to the platform |
+| TensorRT-LLM | On this card, with these settings, 6% slower than vLLM (merged model, 8 requests: 464 vs. 493 tokens/s). Heavy to install: ~25 GB, plus a CUDA compiler for kernel compilation. Added after the benchmark as an optional session engine (see *Engine choice* below) |
 | Plain transformers | Close to vLLM for a single request (65 tokens/s); with no concurrency, total throughput stays there; vLLM reaches 493 at 8 requests |
 
 ## Method
@@ -89,7 +91,7 @@ The measured speed is total output tokens/s; time to first token (TTFT) is p50, 
 - The API proxy (authentication, permissions, session record) adds ~20 ms to the first token and lowers throughput by ~4% at 8 requests.
 - Applying LoRA at run time costs 17% at 8 requests. A platform session now serves the merged export of a LoRA version if one exists (see *Session from a merged model* below).
 - The vLLM session uses ~2.96 GB of host RAM while loading and running.
-- The ready-made TensorRT-LLM image (~21 GB compressed) did not fit on this disk, so NVIDIA's pip path was used. Obstacles overcome: `tensorrt_llm` replaced torch with its CUDA 12.8 build (the CUDA 13 build was reinstalled); FlashInfer kernels are compiled at run time, so nvcc and the CUDA development headers were needed; TRT-LLM's transformers 4.57 could not read the tokenizer saved by transformers 5.17 (it was given the one from the original repository). The compiled TensorRT engine (`trtllm-build`) was not tried; the default in 1.x is the PyTorch backend.
+- The ready-made TensorRT-LLM image (~21 GB compressed) did not fit on the reference workstation's disk, so NVIDIA's pip path was used. Obstacles overcome: `tensorrt_llm` replaced torch with its CUDA 12.8 build (the CUDA 13 build was reinstalled); FlashInfer kernels are compiled at run time, so nvcc and the CUDA development headers were needed; TRT-LLM's transformers 4.57 could not read the tokenizer saved by transformers 5.17 (it was given the one from the original repository). The compiled TensorRT engine (`trtllm-build`) was not tried; the default in 1.x is the PyTorch backend.
 
 ## Session from a merged model
 
@@ -156,8 +158,8 @@ The cost of this in this measurement is ~21 seconds (3%) per training run and th
 
 ## Limits
 
-- One machine (8 GB card, desktop open), one model (1.5B), one dataset, one seed. Small differences between arms (±5% time, ±0.015 ROUGE-L) cannot be told apart from noise in this setup.
-- TensorRT-LLM was measured only with the PyTorch backend; the compiled engine and FP8/NVFP4 quantization were not tried. The result may differ on Blackwell (DGX Spark); see roadmap item N1 in [hardware/dgx-spark.md](hardware/dgx-spark.md).
+- One machine (the 8 GB reference card, desktop open), one model (1.5B), one dataset, one seed. Small differences between arms (±5% time, ±0.015 ROUGE-L) cannot be told apart from noise in this setup.
+- TensorRT-LLM was measured only with the PyTorch backend; the compiled engine and FP8/NVFP4 quantization were not tried. The result may differ on Blackwell (DGX Spark); see *Not done yet* in [hardware/dgx-spark.md](hardware/dgx-spark.md#11-not-done-yet).
 - The plain Unsloth script used Unsloth's own data preparation (one more example); not the same rows as the platform.
 - This benchmark has not run on the DGX Spark yet. The scripts work the same on aarch64; all dependency stacks resolve with aarch64 wheels (`scripts/check_arm64_wheels.sh`).
 
@@ -174,4 +176,4 @@ benchmarks/run.sh serve-hf && benchmarks/run.sh serve-trtllm
 benchmarks/run.sh report      # $BENCH/summary.json
 ```
 
-The `report.py` summary of this measurement is in [`benchmarks/results/2026-10-13-rtx4060.json`](../benchmarks/results/2026-10-13-rtx4060.json) (all of the training, quality and serving results). The intermediate files, the merged model and the adapters were deleted from the machine after the measurement. The platform side is in the project "Kiyaslama: Akort ve saf kutuphaneler" (Benchmark: Akort and plain libraries).
+The `report.py` summary of this measurement is in [`benchmarks/results/2026-10-13-rtx4060.json`](../benchmarks/results/2026-10-13-rtx4060.json) (all of the training, quality and serving results). The intermediate files, the merged model and the adapters are not published; only this summary is.
