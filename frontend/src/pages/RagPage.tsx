@@ -950,7 +950,7 @@ export default function RagPage() {
                           <div>
                             <p className="label-caps">{t('rag.contextShare')}</p>
                             <p className="font-mono text-sm text-ink-muted">
-                              %{(preview.context_ratio * 100).toFixed(0)}
+                              {formatPercent(preview.context_ratio, 0)}
                             </p>
                           </div>
                         )}

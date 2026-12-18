@@ -17,6 +17,7 @@ import { tooltipName, tooltipNumber } from '@/lib/chartTooltip'
 import {
   formatDecimal,
   formatNumber,
+  formatPercent,
   formatTime,
   formatTimeWithSeconds,
   formatVram,
@@ -337,7 +338,7 @@ export function DistributionBar({
             <span className={cn('h-2 w-2 rounded-xs', colors[index % colors.length])} aria-hidden />
             <span className="text-ink">{label}</span>
             <span className="font-mono text-ink-faint">
-              {formatNumber(value)} · %{((value / total) * 100).toFixed(1)}
+              {formatNumber(value)} · {formatPercent(value / total)}
             </span>
           </span>
         ))}
