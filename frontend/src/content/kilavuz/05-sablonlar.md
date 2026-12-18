@@ -37,7 +37,7 @@ Erken durdurma alanları, **Erken durdurma sabrı** (`early_stopping_patience`, 
 | `embedding-finetune` | **Embedding İnce Ayarı** | Benzer metinleri vektör uzayında yakınlaştırmayı | `embedding-triplet` | Multilingual E5 Small, BGE-M3 | Sentence-transformers modeli | recall@k, MRR |
 | `cross-encoder-rerank` | **Yeniden Sıralama (Cross-Encoder)** | Sorgu–belge çiftine uygunluk puanı vermeyi | `rerank-pair` | BGE Reranker v2 M3, BERTurk Base (NER için) | Tam model (tek skor çıkışı) | nDCG@k, MRR@k |
 | `tabular-classification` | **Tablo Sınıflandırma (Gradient Boosting)** | Kolonlu tablo verisinden sınıf tahminini | `tabular` | Taban model gerekmez | `model.joblib` + ön işleme dosyaları | PR-AUC, ROC-AUC, F1, logloss |
-| `llm-sft-lora` | **LLM SFT (QLoRA/LoRA)** | Bir dil modeline talimata uygun yanıt vermeyi | `instruction` · `messages` · `sharegpt` | Qwen2.5 0.5B/1.5B, Llama 3.2 1B/3B, Mistral 7B (Instruct) | LoRA adaptörü | Doğrulama kaybı |
+| `llm-sft-lora` | **LLM SFT (QLoRA/LoRA)** | Bir dil modeline talimata uygun yanıt vermeyi | `instruction` · `messages` · `sharegpt` | Qwen2.5 0.5B, 1.5B ve 3B Instruct, Qwen3 1.7B, Qwen3 4B Instruct 2507, Qwen3 8B, Llama 3.2 1B ve 3B Instruct, Gemma 3 1B IT, Phi-3.5 mini Instruct, Mistral 7B Instruct v0.3 | LoRA adaptörü | Doğrulama kaybı |
 | `llm-orpo-lora` | **LLM Tercih Optimizasyonu (ORPO / DPO / KTO)** | İki yanıttan tercih edileni seçmeyi | `preference` | LLM SFT ile aynı | LoRA adaptörü | Tercih doğruluğu, ödül marjı, kayıp |
 | `llm-continued-pretrain` | **LLM Sürekli Ön-Eğitim (CPT)** | Modelin alan diline uyum sağlamasını | `raw-text` | LLM SFT ile aynı | LoRA adaptörü | Perplexity, kayıp |
 | `evaluation-only` | **Yalnızca Değerlendirme** | Hiçbir şey; mevcut bir modeli ölçer | Değerlendirme setinin verisi | Gerekmez | Değerlendirme raporu | Görev türüne göre |
@@ -48,12 +48,12 @@ Erken durdurma alanları, **Erken durdurma sabrı** (`early_stopping_patience`, 
 
 Aşağıdaki kurallar şablondan bağımsızdır; her şablonun bölümünde tekrar etmiyoruz.
 
-- **Eğitim sırasındaki ölçüm doğrulama (validation) bölümünde yapılır.** Veri setinin train/doğrulama/test bölünmesi veri seti versiyonu oluşturulurken bir kez hesaplanır ([Veri setleri ve etiketleme](/app/docs/veri)). Eğitim betikleri train bölümüyle eğitir, doğrulama bölümüyle ölçer. Test bölümüne eğitimde dokunulmaz; o, [Değerlendirme](/app/docs/degerlendirme) içindir. Doğrulama bölümü yoksa doğrulama metrikleri (`eval/...`) üretilmez.
+- Eğitim sırasındaki ölçüm doğrulama (validation) bölümünde yapılır. Veri setinin train/doğrulama/test bölünmesi veri seti versiyonu oluşturulurken bir kez hesaplanır ([Veri setleri ve etiketleme](/app/docs/veri)). Eğitim betikleri train bölümüyle eğitir, doğrulama bölümüyle ölçer. Test bölümüne eğitimde dokunulmaz; o, [Değerlendirme](/app/docs/degerlendirme) içindir. Doğrulama bölümü yoksa doğrulama metrikleri (`eval/...`) üretilmez.
 - **En iyi model metriği** (`metric_for_best_model`) sunan şablonlarda bu alan, hangi checkpoint'in "en iyi" sayılacağını belirler. Taslak model versiyonu bu checkpoint'ten oluşturulur, saklama politikası da en iyileri bu metriğe göre tutar. Erken durdurma açıksa aynı metrik izlenir ve eğitim sonunda en iyi checkpoint geri yüklenir. Metriğin yönünü (yüksek mi iyi, düşük mü) siz seçmezsiniz; platform metrik adından belirler (ör. `loss`, `logloss`, `wer`, `cer`, `perplexity` için düşük iyidir).
-- **Seçilen metrik betiğin ürettiği metriklerden biri değilse** iş, eğitimin başında ne olduğunu söyleyen bir hatayla durur. Ortada sessizce boş kalan bir checkpoint metriği olmaz.
-- **İkili sınıflandırmada pozitif sınıf,** etiketler alfabetik sıralandığında **ikinci** olandır (metin sınıflandırmada PR-AUC, tablo sınıflandırmada PR-AUC ve ROC-AUC buna göre hesaplanır). `benign` / `malicious` için pozitif `malicious`, `0` / `1` için `1` olur.
-- **Hassasiyet:** sınıflandırma, NER, görsel, ses, ASR, embedding ve cross-encoder betiklerinde `bf16` yalnızca CUDA varsa açılır. Apple Silicon'da (MPS) ve CPU'da model fp32 yüklenir ve eğitilir. Mac'te **bf16 hesaplama** ayarını değiştirmek bu şablonlarda bir şey değiştirmez.
-- **Başarılı her eğitim**, formda **Üretilecek model adı** verildiyse, o modelin altında taslak (`draft`) bir model versiyonu oluşturur. Onay ve dışa aktarım [Modeller, registry, dışa aktarım ve yayın](/app/docs/modeller) bölümünde.
+- Seçilen metrik betiğin ürettiği metriklerden biri değilse iş, eğitimin başında ne olduğunu söyleyen bir hatayla durur. Ortada sessizce boş kalan bir checkpoint metriği olmaz.
+- İkili sınıflandırmada pozitif sınıf, etiketler alfabetik sıralandığında **ikinci** olandır (metin sınıflandırmada PR-AUC, tablo sınıflandırmada PR-AUC ve ROC-AUC buna göre hesaplanır). `benign` / `malicious` için pozitif `malicious`, `0` / `1` için `1` olur.
+- Hassasiyet: sınıflandırma, NER, görsel, ses, ASR, embedding ve cross-encoder betiklerinde `bf16` yalnızca CUDA varsa açılır. Apple Silicon'da (MPS) ve CPU'da model fp32 yüklenir ve eğitilir. Mac'te **bf16 hesaplama** ayarını değiştirmek bu şablonlarda bir şey değiştirmez.
+- Başarılı her eğitim, formda **Üretilecek model adı** verildiyse, o modelin altında taslak (`draft`) bir model versiyonu oluşturur. Onay ve dışa aktarım [Modeller, registry, dışa aktarım ve yayın](/app/docs/modeller) bölümünde.
 
 ## Metin sınıflandırma (`text-classification`)
 
@@ -85,7 +85,7 @@ JSONL, satır başına bir örnek. `label` tek etiketli veride metin, çok etike
 {"text": "Ek: fatura.pdf.exe — lütfen hemen açın", "label": ["kimlik_avi", "kotu_amacli_ek"]}
 ```
 
-En az iki farklı sınıf gerekir; yoksa iş eğitimin başında `En az iki sinif gerekir.` hatasıyla durur.
+En az iki farklı sınıf gerekir; yoksa iş eğitimin başında `At least two classes are required.` hatasıyla durur.
 
 #### Parametreler
 
@@ -118,9 +118,9 @@ Doğrulama bölümünde her değerlendirmede şunlar üretilir:
 
 #### Mac ve Spark notları
 
-- Şablon kodundaki nota göre bu boyuttaki encoder modeller 8 GB'de rahat sığar; varsayılanlar (batch 16, gradyan checkpoint kapalı, quantization yok) buna göre seçilmiştir.
+- Bu boyuttaki encoder modeller 8 GB'lık bir karta rahat sığar; varsayılanlar (batch 16, gradyan checkpoint kapalı, quantization yok) buna göre seçildi.
 - Mac'te eğitim fp32 koşar; aynı batch CUDA'ya göre daha çok bellek kullanır. Bellek yetmezse önce batch'i düşürün.
-- Spark'ta (CUDA) bf16 açılır.
+- CUDA'lı makinelerde (NVIDIA kartlar, DGX Spark) bf16 açılır.
 
 ## Varlık tanıma (`token-classification`)
 
@@ -187,11 +187,11 @@ Platform verideki etiketlerin şemasını kendisi tespit eder ve **Etiket şemas
 | `eval/accuracy` | Etiketli alt-token'lar üzerinde token düzeyi doğruluk (`O` dahil) | Tek başına anlamsıza yakındır: token'ların çoğu `O` olduğu için hep `O` diyen model bile yüksek alır |
 | `eval/loss` | Doğrulama kaybı | Aşırı öğrenme göstergesi |
 
-> **Not:** Kodun kendi notuna göre bu hesap seqeval'in varlık düzeyi davranışını izler: varlık, türü ve sınırları birebir tuttuğunda doğru sayılır. Kütüphane çağrılmaz; aynı mantık betikte yazılıdır.
+> **Not:** Bu hesap seqeval'in varlık düzeyi davranışını izler: varlık, türü ve sınırları birebir tuttuğunda doğru sayılır. seqeval kütüphanesi çağrılmaz; aynı mantık eğitim betiğinde yazılıdır.
 
 #### Mac ve Spark notları
 
-Metin sınıflandırmayla aynıdır: küçük encoder, Mac'te fp32, Spark'ta bf16.
+Metin sınıflandırmayla aynıdır: küçük encoder, Mac'te fp32, CUDA'da bf16.
 
 ## Görsel sınıflandırma (`vision-classification`)
 
@@ -272,9 +272,9 @@ Bir görsel birden çok etiket taşıyorsa `label` bir listedir:
 
 #### Mac ve Spark notları
 
-- Görsel veride darboğaz çoğu zaman GPU değil, görselleri çözen CPU'dur (şablon kodundaki not). GPU kullanımı düşükse önce **Veri yükleyici işçi sayısı**'nı artırın.
-- Şablon açıklamasına göre 224 px ve ViT-Base ile 8 GB'de rahat çalışır; quantization gerekmez.
-- Mac'te fp32, Spark'ta bf16.
+- Görsel veride darboğaz çoğu zaman GPU değil, görselleri çözen CPU'dur. GPU kullanımı düşükse önce **Veri yükleyici işçi sayısı**'nı artırın.
+- 224 px ve ViT-Base ile 8 GB'lık bir kartta rahat çalışır; quantization gerekmez.
+- Mac'te fp32, CUDA'da bf16.
 
 ## Ses sınıflandırma (`audio-classification`)
 
@@ -330,7 +330,7 @@ Bu şablonda **Gradyan checkpoint** ortak varsayılanda (açık) kalır.
 #### Mac ve Spark notları
 
 - Ses yükleme ve yeniden örnekleme CPU'da yapılır. **Özellik önbelleği** açıkken aynı veri ve aynı ön işleme ayarlarıyla yapılan sonraki koşular bu adımı tekrarlamaz, önbellekten okur.
-- Mac'te fp32, Spark'ta bf16.
+- Mac'te fp32, CUDA'da bf16.
 
 ## Konuşma tanıma (`asr-whisper-lora`)
 
@@ -396,7 +396,7 @@ Normalleştirme: Unicode NFKC, küçük harf, noktalamanın temizlenmesi, fazla 
 #### Mac ve Spark notları
 
 - Mac'te bitsandbytes olmadığı için platform, formu açarken bu makinede varsayılanı `quantization = none` ve `optim = adamw_torch` yapar (bf16 değil, Mac'te fp32 LoRA). 4-bit seçmek ön-uçuşta engellenir.
-- Spark'ta (CUDA) 4-bit QLoRA varsayılanı korunur ve bf16 açılır.
+- CUDA'lı makinelerde (NVIDIA kartlar, DGX Spark) 4-bit QLoRA varsayılanı korunur ve bf16 açılır.
 - Whisper Large v3 büyük bir modeldir; önce Whisper Small ile deneyin.
 
 ## Embedding ince ayarı (`embedding-finetune`)
@@ -474,7 +474,7 @@ Bir sorgu ile bir belgeyi **birlikte** okuyup tek bir uygunluk puanı veren mode
 
 #### Nasıl çalışır
 
-Embedding modeli (bi-encoder) sorgu ve belgeyi **ayrı ayrı** kodlar; hızlıdır ama ikisi arasındaki kelime düzeyindeki etkileşimi göremez. Cross-encoder ikisini tek girdi olarak (`[CLS] sorgu [SEP] belge [SEP]`) aynı ileri geçişe verir ve tek bir skor üretir. Daha doğrudur, ama her çift için ayrı hesap gerektirdiği için milyonlarca belgeyi taramak yerine az sayıda adayı sıralamakta kullanılır (şablon kodundaki tasarım notu).
+Embedding modeli (bi-encoder) sorgu ve belgeyi **ayrı ayrı** kodlar; hızlıdır ama ikisi arasındaki kelime düzeyindeki etkileşimi göremez. Cross-encoder ikisini tek girdi olarak (`[CLS] sorgu [SEP] belge [SEP]`) aynı ileri geçişe verir ve tek bir skor üretir. Daha doğrudur, ama her çift için ayrı hesap gerektirdiği için milyonlarca belgeyi taramak yerine az sayıda adayı sıralamakta kullanılır.
 
 - Model, tek çıkışlı bir sınıflandırma başlığıyla kurulur (`num_labels = 1`).
 - Uzunluk aşılırsa **sorgu korunur, belge kesilir**.
@@ -543,7 +543,7 @@ Satırları sayısal ve kategorik kolonlardan oluşan tablo verisinde sınıf ta
 - Dolandırıcılık, kayıp müşteri (churn), risk skorlama.
 - Laboratuvar değerlerinden tanı sınıfı tahmini.
 
-Veriniz zaten bir tabloysa (her kolon bir özellik) bu şablonla başlayın. Şablon kodundaki not: bu boyuttaki yapılandırılmış problemlerde gradient boosting derin öğrenmeden hem hızlı hem doğrudur ve GPU gerektirmez.
+Veriniz zaten bir tabloysa (her kolon bir özellik) bu şablonla başlayın. Genel bilgi: bu boyuttaki yapılandırılmış problemlerde gradient boosting derin öğrenmeden hem daha hızlı hem daha isabetlidir; GPU da gerektirmez.
 
 #### Nasıl çalışır
 
@@ -618,7 +618,7 @@ Hem train hem doğrulama bölümünde aynı metrikler hesaplanır (`train/...` v
 
 | Metrik | Nasıl okunur |
 |---|---|
-| `pr_auc` | Ortalama kesinlik. İkilide pozitif sınıf için, çok sınıflıda sınıf başına bire-karşı-hepsi ve makro ortalama. Şablon kodundaki not: %99.9'u negatif olan veride ROC-AUC iyimser görünür, PR-AUC görünmez. Varsayılan metrik budur |
+| `pr_auc` | Ortalama kesinlik. İkilide pozitif sınıf için, çok sınıflıda sınıf başına bire-karşı-hepsi ve makro ortalama. Genel bilgi: %99,9'u negatif olan veride ROC-AUC iyimser görünür, PR-AUC görünmez. Varsayılan metrik budur |
 | `roc_auc` | Rastgele seçilen bir pozitifin rastgele bir negatiften yüksek puan alma olasılığı. 0.5 rastgele |
 | `f1_macro`, `f1_micro`, `accuracy` | En olası sınıfa göre (eşik 0.5 değil, en yüksek olasılık) |
 | `logloss` | Olasılıkların kalitesi; düşük iyi. Aşırı emin yanlış tahminleri sert cezalandırır |
@@ -631,7 +631,7 @@ Hem train hem doğrulama bölümünde aynı metrikler hesaplanır (`train/...` v
 
 - GPU kullanmaz; konteynere GPU verilmez. Yine de iş, diğer eğitimler gibi **`gpu` kuyruğuna** girer ve sıradaki GPU işlerini bekler.
 - Bu şablon devam ettirmeyi (resume) desteklemez ve taban model istemez.
-- Betik `torch`'u içe aktarmaz: macOS'ta torch ile LightGBM'in aynı süreçte iki ayrı OpenMP kütüphanesi yüklemesi çökmeye yol açıyordu.
+- Betik `torch`'u içe aktarmaz: macOS'ta torch ile LightGBM'in aynı süreçte iki ayrı OpenMP kütüphanesi yüklemesi çökmeye yol açar.
 
 ## LLM şablonları
 
@@ -639,7 +639,7 @@ Hem train hem doğrulama bölümünde aynı metrikler hesaplanır (`train/...` v
 
 Üçünde de ortak olanlar:
 
-- **Tokenizasyon önizlemesi zorunludur.** Hangi token'ların kayba girdiğini gösteren önizlemeyi onaylamadan iş kuyruğa alınmaz.
+- Tokenizasyon önizlemesi zorunludur: hangi token'ların kayba girdiğini gösteren önizlemeyi onaylamadan iş kuyruğa alınmaz.
 - **Önceki bir versiyondan başla** yalnızca bu üç şablonda vardır (ör. SFT çıktısının üstüne tercih eğitimi). Kaynak versiyon aynı taban modelden ve aynı projeden olmalıdır.
 - Kaynağın adaptörü kendi ayarlarıyla yüklenir: `lora_r`, `lora_alpha`, `lora_dropout` ve hedef katmanlar kaynaktan gelir, iş kaydına ve VRAM tahminine de onlar yazılır. Formda farklı bir değer girdiyseniz ön-uçuş hangi alanın kaynaktan alındığını bir notla söyler (`init_from_adapter_settings`); diğer alanlar (öğrenme oranı, epoch, batch…) formdan gelir.
 - **Eğitim arka ucu** (`auto` · `hf` · `unsloth`) yalnızca bu üç şablonda vardır. NVIDIA düğümünde Unsloth imajı hazırsa `auto` Unsloth'u seçebilir; Mac'te her zaman Hugging Face yolu kullanılır.
@@ -663,9 +663,9 @@ Talimat ya da sohbet verisiyle bir dil modelini istediğiniz biçimde yanıt ver
 SFT sonrasındaki hizalama adımıdır: aynı istem için iki yanıttan hangisinin tercih edildiğini öğretir (ton, güvenlik, format, ret davranışı).
 
 - **Veri:** `preference` (`prompt`, `chosen`, `rejected`, isteğe bağlı `system`).
-- **Yöntem** (`method`): `orpo` (varsayılan; referans model gerektirmez, tek model bellekte tutulur), `dpo` (varsayılanda referanssız koşar; referanslı DPO bellek maliyetini artırır), `kto` (her çift iki ayrı "istenen / istenmeyen" örneğe açılır; **Cihaz başına batch** en az 2 olmalıdır).
+- **Yöntem** (`method`): `orpo` (varsayılan; referans model gerektirmez, tek model bellekte tutulur), `dpo` (referans, adaptörü kapatılmış taban modelin kendisidir; ikinci bir model yüklenmez ve referans olasılıkları varsayılan olarak eğitimden önce hesaplanır), `kto` (her çift iki ayrı "istenen / istenmeyen" örneğe açılır; **Cihaz başına batch** en az 2 olmalıdır).
 - **Ortak alanların farklı varsayılanları:** öğrenme oranı 5e-6 (1e-7 – 1e-3), epoch 1.0 (0.1–10).
-- **Azami dizi uzunluğu** (`max_seq_length`): varsayılan 1024, aralık 128–1.048.576. Eskiden 4.096'da kesiliyordu; gerçek sınırı modelin bağlamı ve bellek tahmini belirler. Tercih eğitiminde istem iki yanıtla birlikte işlendiği için bellek SFT'dekinin yaklaşık iki katıdır.
+- **Azami dizi uzunluğu** (`max_seq_length`): varsayılan 1024, aralık 128–1.048.576; gerçek sınırı modelin bağlamı ve bellek tahmini belirler. Tercih eğitiminde istem iki yanıtla birlikte işlendiği için bellek SFT'dekinin yaklaşık iki katıdır.
 - **Metrikler:** TRL'nin yönteme göre raporladığı tercih metrikleri; ör. `eval/rewards/accuracies` (seçilen yanıtın reddedilenden yüksek ödül aldığı çift oranı), `eval/rewards/margins`, `eval/loss`.
 
 ```json
@@ -708,11 +708,11 @@ Bu şablon eğitim yapmaz: platformun **değerlendirme hattının** konteynerini
 | **Üretim uzunluğu (token)** (`generation_max_new_tokens`) | 128 | 16–1024 | Üretken modellerde yanıt uzunluğu |
 | **Azami örnek sayısı** (`max_samples`) | — | 1–1 000 000 | Değerlendirilecek örnek üst sınırı |
 | **Azami dizi uzunluğu (token)** (`max_seq_length`) | 256 | 32–1.048.576 | Girdi uzunluk sınırı; kodlayıcıda modelin konum tablosuyla sınırlanır |
-| **Cihaz başına batch** (`per_device_batch_size`) | 1 | 1–32 | Değerlendirme batch'i |
+| **Cihaz başına batch** (`per_device_batch_size`) | 8 | 1–64 | Değerlendirme batch'i |
 | **Quantization** (`quantization`) | `auto` | auto · 4bit-nf4 · 8bit · none | Modelin yüklenme hassasiyeti; `auto` sunulan hassasiyet (bf16), bellek yetmezse 4-bit |
 | **Seed** (`seed`) | 42 | 0 – 2³¹−1 | Rastgelelik tohumu |
 
-> **Dikkat:** Değerlendirme konteyneri bu alanları değerlendirme setinin ayarından okur; ayarda olmayan alanda kendi varsayılanını kullanır ve bu, şemadaki varsayılanla aynı olmayabilir. Hangi ayarın gerçekten uygulandığını değerlendirme raporundan okuyun. Ayrıntı: [Değerlendirme](/app/docs/degerlendirme).
+> **Not:** Değerlendirme bu alanları değerlendirme setinin ayarından okur. Çalıştırma ayarları (seed, azami dizi uzunluğu, batch, azami örnek sayısı, üretim uzunluğu, alt grup alanı) set oluşturulurken bu şemaya göre doğrulanır; koşu gerçekten kullandığı değerleri kaydeder, böylece raporda neyin uygulandığı görünür. Ayrıntı: [Değerlendirme](/app/docs/degerlendirme).
 
 ## Hangi şablonu seçmeliyim?
 
@@ -734,10 +734,10 @@ Bu şablon eğitim yapmaz: platformun **değerlendirme hattının** konteynerini
 
 Kararsız kaldığınız durumlar için birkaç genel öneri (genel ML pratiği, platform kuralı değil):
 
-- **Sınıflandırma için LLM mi, encoder mı?** Çıktı sabit bir etiket kümesiyse önce `text-classification`'ı deneyin. Daha az bellek ister, daha hızlı eğitilir ve F1/PR-AUC ile doğrudan ölçülür. Çıktı serbest metinse (açıklama, özet) SFT gerekir.
-- **Embedding mi, cross-encoder mı?** Çoğu zaman ikisi birlikte: embedding geniş havuzdan aday getirir, cross-encoder sıralar. Yalnızca birini eğitecekseniz ve aday havuzunuz büyükse embedding'den başlayın.
-- **Tablo verisini metne çevirip LLM'e vermek** genelde gradient boosting'den hem pahalı hem zayıftır; tabloysa `tabular-classification` ile başlayın.
-- **Etiketli veriniz yoksa** önce etiketleyin: [Veri setleri ve etiketleme](/app/docs/veri).
+- Sınıflandırma için LLM mi, encoder mı? Çıktı sabit bir etiket kümesiyse önce `text-classification`'ı deneyin. Daha az bellek ister, daha hızlı eğitilir ve F1/PR-AUC ile doğrudan ölçülür. Çıktı serbest metinse (açıklama, özet) SFT gerekir.
+- Embedding mi, cross-encoder mı? Çoğu zaman ikisi birlikte: embedding geniş havuzdan aday getirir, cross-encoder sıralar. Yalnızca birini eğitecekseniz ve aday havuzunuz büyükse embedding'den başlayın.
+- Tablo verisini metne çevirip LLM'e vermek genelde gradient boosting'den hem pahalı hem zayıftır; tabloysa `tabular-classification` ile başlayın.
+- Etiketli veriniz yoksa önce etiketleyin: [Veri setleri ve etiketleme](/app/docs/veri).
 
 ## Kontrol listesi
 

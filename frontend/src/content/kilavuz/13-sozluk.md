@@ -12,7 +12,7 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **AdamW** — Adam optimizer'ının ağırlık azaltmayı gradyandan ayrı uygulayan sürümü; LLM ince ayarında yaygın standarttır. Her parametre için gradyanın ve karesinin hareketli ortalamasını tutar; fp32'de bu, parametre başına yaklaşık 8 bayt ek bellek demektir. Platformda **Optimizer** (`optim`) alanında `adamw_torch`, `adamw_8bit` ve `paged_adamw_8bit` olarak bulunur. Bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri).
 
-**Adaptör** (adapter) — Taban modelin ağırlıklarına dokunmadan eklenen küçük, eğitilebilir katmanlar; LoRA'nın ürettiği şey. LoRA kullanan şablonların checkpoint'i bir adaptördür ve **Yalnızca adapter** dışa aktarım hedefiyle `adapter_config.json` dosyasıyla birlikte paketlenir. Adaptör yalnızca eğitildiği taban modelin üzerine yüklenebilir. Bkz. [Modeller ve yayın](/app/docs/modeller).
+**Adaptör** (adapter) — Taban modelin ağırlıklarına dokunmadan eklenen küçük, eğitilebilir katmanlar; LoRA'nın ürettiği şey. LoRA kullanan şablonların checkpoint'i bir adaptördür; **Yalnızca adapter** dışa aktarım hedefi onu `adapter_config.json` dosyasıyla birlikte paketler. Adaptör yalnızca eğitildiği taban modelin üzerine yüklenebilir. Bkz. [Modeller ve yayın](/app/docs/modeller).
 
 **Ağırlık azaltma** (weight decay) — Her adımda ağırlıkları sıfıra doğru küçük bir oranda çeken düzenlileştirme: `w ← w − lr × weight_decay × w`. Büyük ağırlıkları cezalandırarak aşırı öğrenmeyi azaltır. Platformda **Ağırlık azaltma** (`weight_decay`) alanı; varsayılan 0.0, aralık 0–1. Bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri).
 
@@ -24,9 +24,9 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Altın örnek** (golden example) — Etiketlemede doğru cevabı önceden bilinen görev. Kuyruğa sıradan görevlerden ayırt edilemeyecek biçimde karışır; isabet oranı etiketleyicinin dikkatini ya da yönergenin belirsizliğini ölçer. Bkz. [Veri setleri ve etiketleme](/app/docs/veri).
 
-**Anahtar kelime araması** (keyword search) — Sorgudaki kelimeleri belgede birebir arayan getirme yöntemi. Platformda Retrieval değerlendirmesindeki **Arama stratejisi** seçeneklerinden biridir; PostgreSQL tam metin aramasıyla (`ts_rank_cd`) ve Türkçe harf katlamasıyla çalışır. Kimlik ve kod sorgularında (ör. `CVE-2024-3094`) güçlü, eş anlamlılarda zayıftır. Bkz. [RAG — Bilgi erişimi](/app/docs/rag).
+**Anahtar kelime araması** (keyword search) — Sorgudaki kelimeleri belgede birebir arayan getirme yöntemi. Platformda Retrieval değerlendirmesindeki **Arama stratejisi** seçeneklerinden biridir; PostgreSQL tam metin aramasıyla (`ts_rank_cd`) ve Türkçe harf katlamasıyla çalışır. Kimlik ve kod sorgularında (ör. `CVE-2024-3094`) iyi sonuç verir, eş anlamlı kelimelerde zayıf kalır. Bkz. [RAG — Bilgi erişimi](/app/docs/rag).
 
-**API token'ı** (API token) — Betiklerin ve CI hatlarının platforma parolasız erişmesi için kapsamlı, süreli anahtar; `akt_` ile başlar. **Ayarlar → API tokenları** panelinde oluşturulur, yalnızca bir kez gösterilir, en fazla 365 gün geçerlidir. Kapsamları `read`, `datasets:write`, `training:write`, `models:write`; token hiçbir zaman yönetici yetkisi taşımaz. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
+**API token'ı** (API token) — Betiklerin ve CI hatlarının platforma parolasız erişmesi için kapsamı sınırlı, süreli anahtar; `akt_` ile başlar. **Ayarlar → API tokenları** panelinde oluşturulur, yalnızca bir kez gösterilir, en fazla 365 gün geçerlidir. Kapsamları `read`, `datasets:write`, `training:write`, `models:write`; token hiçbir zaman yönetici yetkisi taşımaz. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
 
 **Araç çağrısı** (tool calling, function calling) — Modelin bir yanıt yerine yapılandırılmış bir "şu aracı şu argümanlarla çağır" isteği üretmesi. Çıkarım oturumunda **Araç çağrısı ayrıştırıcı** bu çıktıyı OpenAI biçimine çevirir; **Otomatik araç seçimi** açıksa model tanımlı aracı kendisi çağırabilir. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
 
@@ -36,13 +36,13 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Bağlam penceresi** (context window) — Modelin tek seferde görebildiği en fazla token: sistem istemi, konuşmanın tamamı ve üretilecek yanıt buna sığmalıdır. Çıkarım oturumunda **Bağlam uzunluğu (token)** (`max_model_len`, varsayılan hazır ayarda 4096) ile, eğitimde **Azami dizi uzunluğu (token)** (`max_seq_length`, SFT'de varsayılan 1024, aralık 128–32768) ile belirlenir. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
 
-**Bağlantı koptu** (orphaned) — Eğitimi yürüten worker'dan 90 saniye kalp atışı gelmediğinde işin aldığı durum. İş kaybolmaz: son checkpoint'ten **Checkpoint'ten devam et** ya da [Altyapı](/app/infrastructure) sayfasındaki **Devam ettir** ile sürdürülür. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
+**Bağlantı koptu** (orphaned) — Eğitimi yürüten worker'dan 90 saniye kalp atışı gelmediğinde işin aldığı durum. İş kaybolmaz: koşu sayfasındaki **Checkpoint’ten devam et** ya da [Altyapı](/app/infrastructure) sayfasındaki **Devam ettir** ile son checkpoint'ten sürdürülür. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
 **Baseline** (karşılaştırma tabanı) — Bir sonucun karşılaştırıldığı referans. Değerlendirme başlatırken **Çoğunluk sınıfı**, **Rastgele**, **Önceki versiyon** ya da **Yok** seçilir; ilk ikisi yalnızca sınıflandırmada hesaplanır. Baseline'sız bir sayı "iyi mi kötü mü" sorusunu yanıtlamaz. Bkz. [Değerlendirme](/app/docs/degerlendirme).
 
 **Batch** (batch size) — Bir ileri/geri geçişte birlikte işlenen örnek sayısı. Platformda **Cihaz başına batch** (`per_device_batch_size`, varsayılan 1, aralık 1–8); etkin batch `per_device_batch_size × gradient_accumulation_steps` formülüyle hesaplanır (varsayılanla 1 × 8 = 8). Bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri).
 
-**Bellek payı** (`gpu_memory_utilization`) — vLLM motorunun bir çıkarım oturumu için ayırdığı GPU belleği oranı (ağırlıklar + KV cache). Oturum açık kaldıkça bu payı tutar ve sonraki işler o kadar az bellekle başlar; bir işe en az %15 kalmalıdır. Oturumların toplam payı birleşik bellekte %50'yi aşamaz. Mac'teki transformers motorunda pay uygulanmaz. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
+**Bellek payı** (`gpu_memory_utilization`) — vLLM motorunun bir çıkarım oturumu için ayırdığı GPU belleği oranı (ağırlıklar + KV cache). Oturum açık kaldıkça bu payı tutar ve sonraki işler o kadar az bellekle başlar; bir işe en az %15 kalmalıdır. Oturumların toplam payı birleşik bellekte %50'yi aşamaz; bellek defteri açıksa (DGX Spark profilinin varsayılanı) bu dış sınır %80'dir ve asıl sınırı defterin bütçesi koyar. Mac'teki transformers motorunda pay uygulanmaz. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
 
 **bf16 / fp16** (bfloat16, float16) — 16 bitlik kayan noktalı sayı biçimleri. bf16, fp32 ile aynı üs aralığını korur ve taşma riski düşüktür; fp16 daha hassastır ama dar aralıklıdır. Platformda **bf16 hesaplama** (`bf16`) varsayılan açıktır; birleştirilmiş dışa aktarım `bfloat16` ya da `float16` yazar. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
@@ -50,7 +50,7 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Birincil metrik** (primary metric) — Bir koşunun, versiyonun ya da değerlendirme setinin "esas" kabul edilen metriği ve yönü (düşük mü iyi, yüksek mi). Sunucu belirler; arayüzde **Birincil** rozetiyle işaretlenir. Değerlendirme setinde sınıflandırma için `f1_macro`, diğer görevlerde `eval_loss` varsayılandır. Bkz. [Değerlendirme](/app/docs/degerlendirme).
 
-**Birleşik bellek** (unified memory) — CPU ile GPU'nun aynı fiziksel belleği paylaşması (Apple Silicon, DGX Spark). Eğitim, çıkarım oturumu ve işletim sistemi aynı havuzdan beslenir; taşma bir Python OOM hatası yerine makinenin kilitlenmesi olarak gelebilir. Platform bu yüzden oturum paylarını sınırlar ve Spark'ta konteyner işlerini tek sırada koşturur. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
+**Birleşik bellek** (unified memory) — CPU ile GPU'nun aynı fiziksel belleği paylaşması (Apple Silicon, DGX Spark). Eğitim, çıkarım oturumu ve işletim sistemi aynı havuzdan beslenir; taşma bir Python OOM hatası yerine makinenin kilitlenmesiyle sonuçlanabilir. Platform bu yüzden oturum paylarını sınırlar ve DGX Spark'ta konteyner işlerini ancak ortak bellek bütçesine sığdıklarında başlatır (bellek defteri). Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
 **bitsandbytes** — 4-bit ve 8-bit quantization ile 8-bit optimizer'ları sağlayan kütüphane; CUDA (ve ROCm) çekirdeklerine bağlıdır. Apple Silicon'da yoktur; bu yüzden Mac'te `4bit-nf4`, `8bit` ve `paged_*`/`*8bit` optimizer'lar ön-uçuşta `bitsandbytes_unavailable` ile engellenir. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
@@ -64,7 +64,7 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Chat template** (sohbet şablonu) — Sistem/kullanıcı/asistan mesajlarını modelin eğitimde gördüğü özel token'larla tek bir metne çeviren kalıp. Yanlış şablon, modelin sohbet biçimini bozar. Platformda **Sohbet şablonu kaynağı** (`chat_template_source`: `base_model`, `custom`); sonucu tokenizasyon önizlemesinde **Uygulanmış template** olarak görürsünüz. Bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri).
 
-**Checkpoint** — Eğitimin belirli bir adımında kaydedilen ağırlıklar (ve devam için gereken optimizer durumu). Platformda **Checkpoint aralığı (adım)** (`save_every_n_steps`, varsayılan 100) ile yazılır; koşu sayfasının **Checkpoint'ler** sekmesinde **En iyi** ve **Korumalı** rozetleriyle listelenir. Model versiyonu bir checkpoint'ten oluşturulur. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
+**Checkpoint** — Eğitimin belirli bir adımında kaydedilen ağırlıklar (ve devam için gereken optimizer durumu). Platformda **Checkpoint aralığı (adım)** (`save_every_n_steps`, varsayılan 100) ile yazılır; koşu sayfasının **Checkpoint’ler** sekmesinde **En iyi** ve **Korumalı** rozetleriyle listelenir. Model versiyonu bir checkpoint'ten oluşturulur. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
 **Cohen kappa** — İki puanlayıcının uyumunu şansa göre düzelten ölçü. Platformda LLM yargıcının insan referans kümesiyle uyumunu ölçer; sıralı ölçekte ağırlıklı hesaplanır. Pratik taban 0.60, kritik alanlarda 0.85 kabul edilir. Bkz. [Değerlendirme](/app/docs/degerlendirme).
 
@@ -76,7 +76,7 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Çıkarım** (inference) — Eğitilmiş bir modeli yeni girdiler üzerinde çalıştırıp çıktı almak; eğitimin tersine ağırlıklar değişmez. Platformda **Çıkarım** sayfası ([Çıkarım](/app/inference)) bunun geliştirme amaçlı yeridir. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
 
-**Çıkarım oturumu** (inference session) — Bir taban modeli ya da model versiyonunu süreli olarak açan geliştirme ortamı: sohbet, kapasite ölçümü, OpenAI uyumlu uç ve rapor. NVIDIA'da vLLM, Mac'te transformers motoruyla çalışır; DEMO kurulumda açılamaz. Durumlar: Kuyrukta → Yükleniyor → Hazır → Duruyor → Durduruldu / Başarısız. Kurumlara sürekli servis değildir. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
+**Çıkarım oturumu** (inference session) — Bir taban modeli ya da model versiyonunu süreli olarak açan geliştirme ortamı: sohbet, kapasite ölçümü, OpenAI uyumlu uç ve rapor. NVIDIA'da vLLM, Mac'te transformers motoruyla çalışır; DEMO kurulumda açılamaz. Durumlar: Kuyrukta → Yükleniyor → Hazır → Duruyor → Durduruldu / Başarısız. Kurumlara sürekli hizmet veren bir servis değildir. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
 
 **Çift quantization** (double quantization) — 4-bit quantization'da her blok için tutulan ölçek sabitlerinin de quantize edilmesi; QLoRA makalesine göre parametre başına yaklaşık 0,4 bit kazandırır. Platformda **Çift quantization** (`bnb_4bit_use_double_quant`) varsayılan açıktır. Bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri).
 
@@ -92,9 +92,9 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Devam eğitimi** (continued pretraining) — Bir modeli etiketsiz ham metinle, sohbet şablonu olmadan, bir alanın dilini öğrenmesi için eğitmeye devam etmek. Platformda `llm-continued-pretrain` şablonu `raw-text` formatıyla çalışır ve tüm token'lar kayba girer. Bkz. [Eğitim şablonları](/app/docs/sablonlar).
 
-**Devam ettirme** (resume) — Yarıda kalan bir eğitimi checkpoint'teki ağırlık, optimizer, zamanlayıcı ve adım sayacıyla aynen sürdürmek; aynı şablonu ister. Önceki bir versiyondan başlamaktan (zincirleme) farklıdır. Platformda **Checkpoint'ten devam et**. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
+**Devam ettirme** (resume) — Yarıda kalan bir eğitimi checkpoint'teki ağırlık, optimizer, zamanlayıcı ve adım sayacıyla aynen sürdürmek; aynı şablonu ister. Önceki bir versiyondan başlamaktan (zincirleme) farklıdır. Platformda **Checkpoint’ten devam et**. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
-**Dışa aktarım** (export) — Model versiyonunu platform dışında kullanılacak biçime çevirmek: **Yalnızca adapter**, **Birleştirilmiş safetensors**, **GGUF (llama.cpp)**, **vLLM'e hazır**, **Ollama Modelfile**, **Paketli arşiv (zip)** ve **Hugging Face Hub**. Her biri ayrı bir iştir ve [Dışa Aktarımlar](/app/exports) sayfasında izlenir. Bkz. [Modeller ve yayın](/app/docs/modeller).
+**Dışa aktarım** (export) — Model versiyonunu platform dışında kullanılacak biçime çevirmek: **Yalnızca adapter**, **Birleştirilmiş safetensors**, **GGUF (llama.cpp)**, **vLLM’e hazır**, **Ollama Modelfile**, **Paketli arşiv (zip)** ve **Hugging Face Hub**. Her biri ayrı bir iştir ve [Dışa Aktarımlar](/app/exports) sayfasında izlenir. Bkz. [Modeller ve yayın](/app/docs/modeller).
 
 **Disk eşiği** — Veri diskinin doluluk sınırı (varsayılan %85). Aşılınca yeni işler ve yüklemeler `disk_threshold_exceeded` ile reddedilir; çalışan iş kesilmez. Durum [Altyapı](/app/infrastructure) sayfasındaki disk kartında görünür. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
@@ -130,7 +130,7 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **F1 skoru** — Kesinlik ve duyarlılığın harmonik ortalaması: `F1 = 2 × P × R / (P + R)`. *Makro* F1 sınıf başına F1'lerin düz ortalamasıdır ve nadir sınıfı da eşit sayar; *mikro* tüm tahminleri birlikte sayar; *ağırlıklı* sınıf büyüklüğüyle ağırlıklandırır. Sınıflandırma setlerinde birincil metrik `f1_macro`'dur. Bkz. [Değerlendirme](/app/docs/degerlendirme).
 
-**FLOP** (floating point operation) — Kayan noktalı işlem sayısı; bir eğitimin hesaplama miktarının ölçüsü. Koşu sayfasının **Rapor** sekmesinde **Toplam FLOP** olarak eğitim kütüphanesinin kendi sayacından (`train/total_flos`) gelir; enerji ölçülemeyen makinede uyum dosyası buna dayanır. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
+**FLOP** (floating point operation) — Kayan noktalı işlem sayısı; bir eğitimin hesaplama miktarının ölçüsü. Koşu sayfasının **Rapor** sekmesindeki **Toplam FLOP** değeri eğitim kütüphanesinin kendi sayacından (`train/total_flos`) gelir; enerjinin ölçülemediği makinede uyum dosyası bu değere dayanır. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
 **Format** (veri formatı) — Veri seti satırlarının yapısı: `text-classification`, `instruction`, `messages`, `sharegpt`, `preference`, `raw-text`, `embedding-triplet`, `rerank-pair`, `tabular`, `token-classification`, `asr-manifest`, `audio-classification`, `image-classification`. Hangi şablonları kullanabileceğinizi format belirler; eğitim formu yalnızca uyumlu veri setlerini listeler. Bkz. [Veri setleri ve etiketleme](/app/docs/veri).
 
@@ -178,7 +178,7 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Host ajanı** (host agent) — Makinenin gerçek CPU, RAM, disk ve GPU değerlerini ölçen küçük süreç (`make agent`). Konteyner içinden yapılan ölçüm macOS'ta Docker VM'ini gösterir; ajan gerçek makineyi ölçer. Sonuç [Donanım](/app/hardware) sayfasının **Ölçülen donanım** sekmesindedir. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
-**Hugging Face Hub** — Model ve veri setlerinin paylaşıldığı çevrimiçi depo. Platform modelleri oradan indirir, veri setlerini [Veri Setleri](/app/datasets) sayfasındaki **İçeri aktar** ile çeker ve model versiyonlarını **Hugging Face Hub'a yayınla** ile oraya yükler; bu, ağ dışına çıkan tek dışa aktarım hedefidir. Bkz. [Modeller ve yayın](/app/docs/modeller).
+**Hugging Face Hub** — Model ve veri setlerinin paylaşıldığı çevrimiçi depo. Platform modelleri oradan indirir, veri setlerini [Veri Setleri](/app/datasets) sayfasındaki **İçeri aktar** ile çeker ve model versiyonlarını **Hugging Face Hub’a yayınla** ile oraya yükler; bu, ağ dışına çıkan tek dışa aktarım hedefidir. Bkz. [Modeller ve yayın](/app/docs/modeller).
 
 ## I
 
@@ -216,13 +216,13 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Kesinlik** (precision) — Pozitif dediklerinizin ne kadarının gerçekten pozitif olduğu: `TP / (TP + FP)`. Yanlış alarmın pahalı olduğu işlerde öne çıkar. Değerlendirme raporunda sınıf bazında gösterilir. Bkz. [Değerlendirme](/app/docs/degerlendirme).
 
-**Kimlik bilgileri** (credentials) — Platformun dış servislere erişmek için kullandığı token'lar: **Hugging Face indirme token'ı**, **Hugging Face yayın token'ı** ve **Kaggle token'ı**. **Ayarlar → Kimlik bilgileri** panelinde yönetici ve platform operatörü (`credentials:manage`) yazar; kaydedilen değer şifreli saklanır ve bir daha hiç kimseye gösterilmez. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
+**Kimlik bilgileri** (credentials) — Platformun dış servislere erişmek için kullandığı token'lar: **Hugging Face indirme token’ı**, **Hugging Face yayın token’ı** ve **Kaggle token’ı**. **Ayarlar → Kimlik bilgileri** panelinde yönetici ve platform operatörü (`credentials:manage`) yazar; kaydedilen değer şifreli saklanır ve bir daha hiç kimseye gösterilmez. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
 
 **Klonlama** — Bir koşunun ayarlarını yeni eğitim formuna taşıyıp değiştirerek yeniden başlatmak. Başarısız koşunun kartında **Klonla ve düzelt** düğmesiyle yapılır. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
 **Komut paleti** (command palette) — ⌘K (Windows/Linux'ta Ctrl+K) ile açılan arama kutusu: sayfalar, eylemler ve kayıtlar arasında hızlı geçiş. Bkz. [Başlarken](/app/docs/baslangic).
 
-**Konteyner sıkılaştırma** (container hardening) — İş konteynerlerinin dar yetkiyle çalıştırılması: tüm Linux yetkileri düşürülür (`cap_drop ALL`), yetki yükseltmesi kapalıdır (`no-new-privileges`), kök dosya sistemi salt okunurdur, süreç sayısı sınırlıdır ve IPC host'la paylaşılmaz. Hub'dan gelen bir modelin konteynerde kod çalıştırma riskine karşı alınır; Mac'teki host süreçlerine uygulanamaz. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
+**Konteyner sıkılaştırma** (container hardening) — İş konteynerlerinin dar yetkiyle çalıştırılması: tüm Linux yetkileri düşürülür (`cap_drop ALL`), yetki yükseltmesi kapalıdır (`no-new-privileges`), kök dosya sistemi salt okunurdur, süreç sayısı sınırlıdır ve IPC host'la paylaşılmaz. Hub'dan gelen bir modelin konteynerde kod çalıştırması riskine karşı bir önlemdir; Mac'teki host süreçlerine uygulanamaz. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
 
 **Korpus** (corpus) — RAG için parçalara bölünmüş belge koleksiyonu. Hazır bir veri seti versiyonundan, metin alanı ve parçalama ayarlarıyla oluşturulur. Bkz. [RAG — Bilgi erişimi](/app/docs/rag).
 
@@ -236,7 +236,7 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Kurtarma kodu** (recovery code) — İki adımlı doğrulamada telefonunuza erişemediğinizde kullanılan tek kullanımlık kod. MFA açılırken 10 tane bir kez gösterilir; sunucu yalnızca özetlerini saklar. Girişte **Kurtarma kodu kullan** ile girilir. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
 
-**Kuyruk** (queue) — İşlerin sırasını tutan yapı (Redis üzerinde arq). `gpu` kuyruğunun eşzamanlılığı 1'dir: eğitimler, değerlendirmeler ve oturum başlatmaları tek tek koşar. `cpu` kuyruğu veri doğrulama, RAG ve diğer hafif işleri yürütür. Kuyruk durumu [Altyapı](/app/infrastructure) sayfasında görünür. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
+**Kuyruk** (queue) — İşlerin sırasını tutan yapı (Redis üzerinde arq). `gpu` kuyruğunun eşzamanlılığı (`GPU_WORKER_MAX_JOBS`) varsayılan kurulumda 1'dir: eğitimler, değerlendirmeler ve oturum başlatmaları tek tek koşar. DGX Spark profilinde 6 yuva vardır ve işler bellek defterinin bütçesine sığdıkça yan yana koşar. `cpu` kuyruğu veri doğrulama, RAG ve diğer hafif işleri yürütür. Kuyruk durumu [Altyapı](/app/infrastructure) sayfasında görünür. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
 **KV cache** — Üretim sırasında önceki token'ların dikkat anahtar ve değerlerinin saklandığı bellek; her yeni token'da yeniden hesaplanmalarını önler. Boyutu bağlam uzunluğu ve eşzamanlı istek sayısıyla büyür. Çıkarım oturumunda **KV cache tipi** (`fp8` belleği yarıya indirir); Donanım sayfasının çıkarım hesabında ayrı kalemdir. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
@@ -446,17 +446,17 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 **Veri seti versiyonu** (dataset version) — Bir veri setinin değiştirilemez anlık görüntüsü; içerik ve bölme hash'leri taşır. Durumlar: Yükleniyor → Doğrulanıyor → **Hazır** ya da **Geçersiz**; eğitim ve değerlendirmede yalnızca **Hazır** versiyonlar kullanılır. Veriyi değiştirmek yeni versiyon üretir; böylece eski versiyonla eğitilmiş modelin kökeni bozulmaz. Bkz. [Veri setleri ve etiketleme](/app/docs/veri).
 
-**vLLM** — Yüksek verimli LLM sunucu motoru (sayfalanmış KV cache, toplu işleme). Platformda NVIDIA kurulumunda (`local-docker`) çıkarım oturumlarının motorudur ve **vLLM'e hazır** dışa aktarımı modelin vLLM ile yüklenebildiğini doğrular. CUDA ister; Mac'te çalışmaz. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
+**vLLM** — Yüksek verimli LLM sunucu motoru (sayfalanmış KV cache, toplu işleme). Platformda NVIDIA kurulumunda (`local-docker`) çıkarım oturumlarının motorudur ve **vLLM’e hazır** dışa aktarımı modelin vLLM ile yüklenebildiğini doğrular. CUDA ister; Mac'te çalışmaz. Bkz. [Çıkarım oturumları](/app/docs/cikarim).
 
 **VRAM** — GPU'nun belleği; birleşik bellekli makinelerde sistem belleğinin GPU'ya ayrılabilen kısmı. Eğitimde ağırlıklar, gradyanlar, optimizer durumu, aktivasyonlar ve ek yükle dolar. Ön-uçuş tahmini **Güvenli**, **Sınırda** ya da **Kapasiteyi aşıyor** der; sonuncusu işi engeller. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
 ## W
 
-**Webhook** — Bir olay olduğunda platformun belirlediğiniz adrese imzalı bir HTTP isteği göndermesi. Olaylar: `run.completed`, `run.failed`, `run.time_limit_risk`, `run.auto_resumed`, `gate.blocked`, `disk.threshold`, `approval.requested`, `approval.decided`. Yönetici ya da platform operatörü (`webhooks:manage`) **Ayarlar**'dan tanımlar. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
+**Webhook** — Bir olay olduğunda platformun belirlediğiniz adrese imzalı bir HTTP isteği göndermesi. Olaylar: `run.completed`, `run.failed`, `run.time_limit_risk`, `run.auto_resumed`, `gate.blocked`, `disk.threshold`, `approval.requested`, `approval.decided` ve izleme alarmları `alert.firing` ile `alert.resolved`. Yönetici ya da platform operatörü (`webhooks:manage`) **Ayarlar**'dan tanımlar. Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
 
 **WER** (word error rate, kelime hata oranı) — Konuşma tanımada `(değiştirme + silme + ekleme) / referans kelime sayısı`. Platform ham (`wer_raw`) ve normalize (`wer_normalized`) iki değer raporlar; düşük daha iyidir ve 1'i aşabilir. Bkz. [Değerlendirme](/app/docs/degerlendirme).
 
-**Worker** — Kuyruktaki işleri alıp yürüten arka plan süreci. GPU worker'ı tek seferde bir iş koşturur, CPU worker'ı birkaç işi birlikte koşturabilir. Mac'te worker'lar host'ta `make worker-host q=gpu` ve `make worker-host q=cpu` ile başlatılır. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
+**Worker** — Kuyruktaki işleri alıp yürüten arka plan süreci. GPU worker'ı varsayılan kurulumda tek seferde bir iş koşturur (DGX Spark profilinde bellek bütçesine sığdıkça birkaç iş); CPU worker'ı birkaç işi birlikte koşturabilir. Mac'te worker'lar host'ta `make worker-host q=gpu` ve `make worker-host q=cpu` ile başlatılır. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
 ## Y
 
@@ -468,4 +468,4 @@ Terimler Türkçe alfabe sırasındadır. Türkçede olmayan Q ve W harfleri Lat
 
 ## Z
 
-**Zincirleme** (önceki versiyondan başlama) — Yeni bir eğitimi başka bir model versiyonunun ağırlıklarıyla başlatmak (ör. önce SFT, sonra DPO). Devam ettirmeden farkı: optimizer sıfırdan kurulur, adım sayacı 0'dan başlar ve şablon farklı olabilir. Eğitim formunda **Önceki bir versiyondan başla**; bugün yalnızca `llm-sft-lora`, `llm-orpo-lora` ve `llm-continued-pretrain` zincirlenir ve taban model aynı olmalıdır. Bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri).
+**Zincirleme** (önceki versiyondan başlama) — Yeni bir eğitimi başka bir model versiyonunun ağırlıklarıyla başlatmak (ör. önce SFT, sonra DPO). Devam ettirmeden farkı: optimizer sıfırdan kurulur, adım sayacı 0'dan başlar ve şablon farklı olabilir. Eğitim formunda **Önceki bir versiyondan başla**; yalnızca `llm-sft-lora`, `llm-orpo-lora` ve `llm-continued-pretrain` zincirlenir ve taban model aynı olmalıdır. Bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri).

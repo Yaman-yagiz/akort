@@ -25,9 +25,9 @@ Kayıt `mock` compute sağlayıcısıyla üretilmiştir: bu kurulumda gerçek e�
 
 Üç olası neden vardır:
 
-- **Proje rolünüz yetmiyor:** İzleyici ve Onaylayıcı yazamaz; Katkıcı silemez, aşama yükseltemez, onaylayamaz. Rolünüzü proje sahibi **Yönetişim → Üyeler** sekmesinden değiştirir. Hesabınız salt okunursa (**Gözlemci**, **Güvenlik denetçisi**) proje rolünden bağımsız yazamazsınız.
-- **Küresel yetki gereken alanlar:** [Denetim Kayıtları](/app/audit) yönetici ve güvenlik denetçisine; kullanıcı yönetimi yalnızca yöneticiye; webhook'lar, kimlik bilgilerinin yazılması, model kataloğu ve altyapı işlemleri yönetici ile platform operatörüne açıktır.
-- **Proje üyeliği:** yalnızca üyesi olduğunuz projeleri görürsünüz. Proje sahibi ya da yönetici sizi projenin **Yönetişim → Üyeler** sekmesinden ekler.
+- Proje rolünüz yetmiyor olabilir. İzleyici ve Onaylayıcı yazamaz; Katkıcı silemez, aşama yükseltemez, onaylayamaz. Rolünüzü proje sahibi **Yönetişim → Üyeler** sekmesinden değiştirir. Hesabınız salt okunursa (**Gözlemci**, **Güvenlik denetçisi**) proje rolünüz ne olursa olsun yazamazsınız.
+- Alan küresel bir yetki istiyor olabilir. [Denetim Kayıtları](/app/audit) yönetici ve güvenlik denetçisine, kullanıcı yönetimi yalnızca yöneticiye açıktır; webhook'lar, kimlik bilgilerinin yazılması, model kataloğu ve altyapı işlemleri yönetici ile platform operatörüne açıktır.
+- Projenin üyesi olmayabilirsiniz. Yalnızca üyesi olduğunuz projeleri görürsünüz; proje sahibi ya da yönetici sizi projenin **Yönetişim → Üyeler** sekmesinden ekler.
 
 Reddedilen bir işlemin hata mesajı eksik yetkiyi adıyla söyler (ör. *"Bu işlem için yetkiniz yok: Aşama yükseltme (production)."*).
 
@@ -45,7 +45,7 @@ Bkz. [Yönetim ve güvenlik](/app/docs/yonetim).
 | Unsloth | Yok | İmaj derlendiyse |
 | Ağ yalıtımı | Uygulanamaz | `ALLOW_TRAINING_EGRESS=false` ile |
 
-DGX Spark'ta bellek CPU ile GPU arasında paylaşılır; bu yüzden platform konteyner başlatan işleri tek sırada koşturur ve oturumların bellek payını sınırlar. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
+DGX Spark'ta bellek CPU ile GPU arasında paylaşılır. Bu yüzden platform konteyner başlatan işleri ancak ortak bellek bütçesine sığdıklarında başlatır (bellek defteri) ve oturumların toplam bellek payını sınırlar. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
 ## Veri
 
@@ -53,11 +53,11 @@ DGX Spark'ta bellek CPU ile GPU arasında paylaşılır; bu yüzden platform kon
 
 Platform eğitim verisi için sabit bir alt sınır dayatmaz; yeterliliği görev ve kalite belirler. Aşağıdakiler platform kuralı değil, uygulamada yaygın başlangıç noktalarıdır:
 
-- **Metin sınıflandırma:** sınıf başına en az birkaç yüz örnek; nadir sınıfı olan veride **Etikete göre tabakala** açın.
-- **LLM SFT (LoRA):** birkaç yüz ile birkaç bin özenli örnek; az sayıda temiz örnek, çok sayıda gürültülü örnekten iyidir. Arayüzdeki ipucuna göre ~2 bin satırın altındaki talimat setlerinde aşırı öğrenme genelde 2–3. epoch'ta görünür.
-- **Tercih (ORPO/DPO/KTO):** birkaç yüz ile birkaç bin çift.
+- Metin sınıflandırma: sınıf başına en az birkaç yüz örnek. Nadir sınıfı olan veride **Etikete göre tabakala** seçeneğini açın.
+- LLM SFT (LoRA): birkaç yüz ile birkaç bin özenli örnek. Az sayıda temiz örnek, çok sayıda gürültülü örnekten iyidir. Arayüzdeki ipucuna göre ~2 bin satırın altındaki talimat setlerinde aşırı öğrenme genelde 2–3. epoch'ta görünür.
+- Tercih (ORPO/DPO/KTO): birkaç yüz ile birkaç bin çift.
 
-Değerlendirme seti için ise platformun kendi hesabı yol gösterir. Rapor ve terfi kapısı, setin büyüklüğüyle **ayırt edilebilecek en küçük farkı** hesaplar (%95 güven, %80 güç, 0.85 civarında bir oran için). Bu formülle:
+Değerlendirme setinin kaç örnek olması gerektiğini ise platformun kendi hesabı gösterir. Rapor ve terfi kapısı, setin büyüklüğüne göre ayırt edilebilecek en küçük farkı hesaplar (%95 güven, %80 güç, 0.85 civarında bir oran için). Bu formülle:
 
 | Örnek sayısı | Ayırt edilebilen en küçük fark |
 |---|---|
@@ -72,7 +72,7 @@ Yani 100 örneklik bir gold sette iki model arasındaki 0.05'lik (5 puanlık) fa
 
 ### Veri setim eğitim formunda neden listelenmiyor?
 
-Form yalnızca **seçili şablonun kabul ettiği formattaki** ve **Hazır** durumdaki versiyonları listeler. Uyumlu veri yoksa form bunu kabul edilen formatlarla birlikte söyler. Kontrol edin: doğru proje seçili mi, versiyon doğrulandı mı, format şablona uyuyor mu (ör. `llm-sft-lora` yalnızca `instruction`, `messages` ve `sharegpt` kabul eder). Bkz. [Eğitim şablonları](/app/docs/sablonlar).
+Form yalnızca seçili şablonun kabul ettiği formattaki ve **Hazır** durumdaki versiyonları listeler. Uyumlu veri yoksa form bunu kabul edilen formatlarla birlikte söyler. Kontrol edin: doğru proje seçili mi, versiyon doğrulandı mı, format şablona uyuyor mu (ör. `llm-sft-lora` yalnızca `instruction`, `messages` ve `sharegpt` kabul eder). Bkz. [Eğitim şablonları](/app/docs/sablonlar).
 
 ### Veri setim neden Geçersiz oldu?
 
@@ -80,7 +80,7 @@ Doğrulama bir satırı okuyamadı ya da zorunlu bir alan eksik. Versiyon sayfas
 
 ### Yüklediğim veriyi sonradan düzeltebilir miyim?
 
-Versiyonun kendisini değil. Veri seti versiyonları değiştirilemez (`version_immutable`): bir versiyonla eğitilmiş modelin kökeni bozulmasın diye. Düzeltilmiş veriyi **Yeni versiyon** olarak yükleyin; eski versiyon ve ona bağlı koşular olduğu gibi kalır.
+Versiyonun kendisini düzeltemezsiniz. Veri seti versiyonları değiştirilemez (`version_immutable`); böylece bir versiyonla eğitilmiş modelin kökeni bozulmaz. Düzeltilmiş veriyi **Yeni versiyon** olarak yükleyin; eski versiyon ve ona bağlı koşular olduğu gibi kalır.
 
 ### Sızıntı uyarısı ne anlama geliyor?
 
@@ -92,29 +92,29 @@ Eğitim bölümüyle doğrulama/test bölümü arasında yakın kopya satırlar 
 
 Sırayla şu dört soruyu yanıtlayın:
 
-1. **Görev:** şablon hangi model türünü istiyor? LLM şablonları metin üreten (causal LM) bir model ister; sınıflandırma şablonları kodlayıcı (BERT türü) modeller kullanır. LLM şablonuna metin üretmeyen bir model seçilirse ön-uçuş `model_template_mismatch` ile engeller.
-2. **Donanım:** [Donanım](/app/hardware) sayfasının **Model uyumluluğu** sekmesi katalogdaki her modelin bu makinede eğitilip eğitilemeyeceğini gösterir; ön-uçuş VRAM tahmini son sözü söyler. İlk denemeyi küçük bir modelle (0.5B–1.5B) yapın.
-3. **Dil ve alan:** Türkçe iş için çok dilli ya da Türkçe ön eğitimli modelleri tercih edin (katalogda Türkçe sınıflandırma için BERTurk vardır).
-4. **Lisans ve erişim:** kurulumla gelen katalogda Qwen2.5 ve Mistral Apache-2.0 lisanslıdır; Llama 3.2 kendi topluluk lisansıyla gelir ve kapalı depodadır (aşağıdaki soruya bakın).
+1. Görev: şablon hangi model türünü istiyor? LLM şablonları metin üreten (causal LM) bir model ister; sınıflandırma şablonları kodlayıcı (BERT türü) modeller kullanır. LLM şablonuna metin üretmeyen bir model seçilirse ön-uçuş `model_template_mismatch` ile engeller.
+2. Donanım: [Donanım](/app/hardware) sayfasının **Model uyumluluğu** sekmesi katalogdaki her modelin bu makinede eğitilip eğitilemeyeceğini gösterir; son sözü ön-uçuşun VRAM tahmini söyler. İlk denemeyi küçük bir modelle (0.5B–1.5B) yapın.
+3. Dil ve alan: Türkçe bir iş için çok dilli ya da Türkçe ön eğitimli modelleri tercih edin (katalogda Türkçe sınıflandırma için BERTurk vardır).
+4. Lisans ve erişim: kurulumla gelen katalogda Qwen2.5 ve Mistral Apache-2.0 lisanslıdır; Llama 3.2 kendi topluluk lisansıyla gelir ve kapalı depodadır (aşağıdaki soruya bakın).
 
 **Yalnızca bu makinede doğrulanmış modeller** kutusu listeyi bu GPU'da gerçekten koşmuş modellerle sınırlar. Sohbet ya da talimat modeli eğitecekseniz adında "Instruct" geçen sürümü seçin: sohbet şablonu hazırdır. Bkz. [Eğitim şablonları](/app/docs/sablonlar).
 
 ### Eğitimim neden kuyrukta bekliyor?
 
-GPU kuyruğu varsayılan kurulumda aynı anda **bir** iş koşturur; DGX Spark'ta işler bellek bütçesine sığdıkça yan yana koşar. Bekleme nedenleri:
+GPU kuyruğu varsayılan kurulumda aynı anda bir iş koşturur; DGX Spark'ta işler bellek bütçesine sığdıkça yan yana koşar. Bekleme nedenleri:
 
-- **Önünüzde iş var:** başka bir eğitim, bir değerlendirme ya da yüklenmekte olan bir çıkarım oturumu. DGX Spark'ta dışa aktarım ve RAG işleri de aynı sıraya girer. Koşu sayfasında **Kuyruk sırası** görünür; ön-uçuş bunu `queue_not_empty` notuyla önceden söyler.
-- **Bellek bütçesi dolu (çok yuvada):** iş `preparing` durumunda, **Bellek bekliyor** aşamasındadır. Koşan işler ve açık oturumlar bütçeyi tutuyor. [Altyapı](/app/infrastructure) sayfasındaki **Bellek defteri** paneli işin ne kadar istediğini, bütçede ne kadar boş yer olduğunu ve önünde uzun bekleyen bir iş olup olmadığını söyler. Yer açılınca iş kendiliğinden başlar; ön-uçuş bunu `memory_wait` notuyla önceden söyler.
-- **GPU worker'ı çalışmıyor:** [Altyapı](/app/infrastructure) sayfasında düğüm **Çevrimdışı** görünür. Mac'te worker host üzerinde ayrıca başlatılır: `make worker-host q=gpu`. Depo güncellendikten sonra worker başlamıyorsa, host ortamı depodaki sürümlerin gerisinde kalmıştır: `make setup-backend` ve `make setup-training-host` çalıştırın.
-- **Kuyruk kaydı kayboldu:** Redis yeniden başladıysa iş veritabanında kuyrukta görünür ama hiçbir worker onu almaz. Platform bunu 3 dakika sonra fark edip işi bir kez yeniden kuyruğa alır; ikinci kez kaybolursa iş `queue_lost` ile başarısız olur.
+- Önünüzde iş var: başka bir eğitim, bir değerlendirme ya da yüklenmekte olan bir çıkarım oturumu. DGX Spark'ta dışa aktarım ve RAG işleri de aynı sıraya girer. Koşu sayfasında **Kuyruk sırası** görünür; ön-uçuş bunu `queue_not_empty` notuyla önceden söyler.
+- Bellek bütçesi dolu (çok yuvalı kurulumda): iş `preparing` durumunda, **Bellek bekliyor** aşamasındadır, çünkü bütçeyi koşan işler ve açık oturumlar tutuyor. [Altyapı](/app/infrastructure) sayfasındaki **Bellek defteri** paneli işin ne kadar istediğini, bütçede ne kadar boş yer olduğunu ve önünde uzun süredir bekleyen bir iş olup olmadığını gösterir. Yer açılınca iş kendiliğinden başlar; ön-uçuş bunu `memory_wait` notuyla önceden söyler.
+- GPU worker'ı çalışmıyor: [Altyapı](/app/infrastructure) sayfasında düğüm **Çevrimdışı** görünür. Mac'te worker host üzerinde ayrıca başlatılır: `make worker-host q=gpu`. Depo güncellendikten sonra worker başlamıyorsa host ortamı depodaki sürümlerin gerisinde kalmıştır: `make setup-backend` ve `make setup-training-host` çalıştırın.
+- Kuyruk kaydı kayboldu: Redis yeniden başladıysa iş veritabanında kuyrukta görünür ama hiçbir worker onu almaz. Platform bunu 3 dakika sonra fark edip işi bir kez yeniden kuyruğa alır; kayıt ikinci kez kaybolursa iş `queue_lost` ile başarısız olur.
 
-Kota ve disk eşiği bekletmez: iş oluşturulurken reddeder. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
+Kota ve disk eşiği işi bekletmez, iş oluşturulurken reddeder. Bkz. [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
 ### Mac'te neden 4-bit seçemiyorum?
 
-4-bit ve 8-bit quantization ile `paged_*` ve `*8bit` optimizer'lar bitsandbytes kütüphanesine bağlıdır ve bu kütüphane CUDA (ya da ROCm) çekirdekleri ister. Apple Silicon'da yoktur. Bu ayarlarla kuyruğa almaya çalışırsanız ön-uçuş `bitsandbytes_unavailable` ile engeller ve düzeltmeyi önerir: `quantization='none'` ve `optim='adamw_torch'` (bf16 LoRA). Model katalogda yalnızca 4/8-bit olarak işaretliyse quantization'sız çalışan daha küçük bir model seçin.
+4-bit ve 8-bit quantization ile `paged_*` ve `*8bit` optimizer'lar bitsandbytes kütüphanesine bağlıdır ve bu kütüphane CUDA (ya da ROCm) çekirdekleri ister. Apple Silicon'da yoktur. Bu ayarlarla kuyruğa almaya çalışırsanız ön-uçuş `bitsandbytes_unavailable` ile engeller ve düzeltmeyi önerir: `quantization='none'` ve `optim='adamw_torch'`, yani quantization'sız LoRA. Model katalogda yalnızca 4/8-bit olarak işaretliyse quantization'sız çalışan daha küçük bir model seçin.
 
-> **Not:** Quantization'sız eğitimde ağırlıklar parametre başına 2 bayt yer kaplar; 4-bit'e göre yaklaşık dört kat. Mac'te küçük modellerle (0.5B–1.5B) başlayın. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
+> **Not:** Quantization'sız eğitimde ağırlıklar CUDA'da parametre başına 2 bayt (bf16) yer kaplar, 4-bit'in yaklaşık dört katı. Mac'te model fp32 yüklendiği için bu 4 bayta, yani yaklaşık sekiz kata çıkar. Mac'te küçük modellerle (0.5B–1.5B) başlayın. Bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
 ### Llama gibi kapalı bir modeli nasıl kullanırım?
 
@@ -122,7 +122,7 @@ Kapalı (gated) bir depoyu indirmek için Hugging Face hesabınızın o depoya e
 
 1. Hugging Face'te modelin sayfasını açın (ör. `meta-llama/Llama-3.2-1B-Instruct`), lisans koşullarını kabul edip erişim isteyin. Meta gibi bazı sahipler isteği elle onaylar; onay gelene kadar erişiminiz yoktur.
 2. `huggingface.co/settings/tokens` adresinden **okuma (Read)** yetkili bir token oluşturun. Token, erişim izni alan hesaba ait olmalıdır.
-3. Bir yönetici ya da platform operatörü bu token'ı **Ayarlar → Kimlik bilgileri → Hugging Face indirme token'ı** alanına kaydeder.
+3. Bir yönetici ya da platform operatörü bu token'ı **Ayarlar → Kimlik bilgileri → Hugging Face indirme token’ı** alanına kaydeder.
 4. Model katalogda yoksa bir yönetici ya da platform operatörü [Donanım](/app/hardware) sayfasındaki **Hugging Face'ten model ekle** ile ekler; inceleme de aynı token'ı kullanır.
 5. Eğitimi ya da oturumu başlatın.
 
@@ -134,7 +134,7 @@ Platform kapalı bir modelle işi **kuyruğa almadan önce** tanımlı token'ın
 | Token var ama depoya erişim izni yok | `gated_repo_access_denied` ve erişim isteme adresi |
 | Hub'a ulaşılamıyor | Engellenmez; model önbellekte olabilir, karar indirme anına kalır |
 
-> **Teknik ayrıntı:** Erişim sonucu sunucuda 10 dakika önbelleklenir (Hub'a ulaşılamadıysa 1 dakika). Onay geldikten hemen sonra hâlâ `gated_repo_access_denied` görüyorsanız birkaç dakika bekleyin. Önbellek anahtarı token'a bağlıdır; yeni bir token kaydetmek eski sonucu kullanmaz. İndirme token'ı yalnızca kapalı ya da özel depodan model indiren işe verilir; açık modellerle çalışan işler hiçbir token görmez.
+> **Teknik ayrıntı:** Erişim sonucu sunucuda 10 dakika önbelleklenir (Hub'a ulaşılamadıysa 1 dakika). Onay geldikten hemen sonra hâlâ `gated_repo_access_denied` görüyorsanız birkaç dakika bekleyin. Önbellek anahtarı token'a bağlıdır; yeni bir token kaydederseniz eski sonuç kullanılmaz. İndirme token'ı yalnızca kapalı ya da özel depodan model indiren işe verilir; açık modellerle çalışan işler hiçbir token görmez.
 
 ### Ön-uçuş "Sınırda" diyor; yine de başlatabilir miyim?
 
@@ -142,7 +142,7 @@ Evet. `vram_tight` bir uyarıdır, işi engellemez; yalnızca **Kapasiteyi aşı
 
 ### Eğitimde kayıp 0 görünüyor, gradyan normu `nan`; bu iyi bir şey mi?
 
-Hayır, eğitim bozulmuştur. Hugging Face, NaN olan kayıpları kayda geçirmeden atlar; bütün kayıplar NaN olunca geriye 0 kalır. Gradyan normu `nan` ise ağırlıklar bozulmuştur ve geri dönmez. Platform artık bu durumda eğitimi o adımda `non_finite_loss` hatasıyla durdurur. En sık neden, istem azami dizi uzunluğunu doldurduğu için cevabı tümüyle kesilen örneklerdir: tokenizasyon önizlemesindeki uyarıya bakın, `max_seq_length`'i artırın ya da istemi uzatan alanı (ör. uzun bağlam metnini) eşlemeden çıkarın. Ayrıntı: [Eğitim parametreleri](/app/docs/egitim-parametreleri).
+Hayır, eğitim bozulmuştur. Hugging Face, NaN olan kayıpları kayda geçirmeden atlar; bütün kayıplar NaN olunca geriye 0 kalır. Gradyan normu `nan` ise ağırlıklar bozulmuştur ve düzelmez. Platform bu durumda eğitimi o adımda `non_finite_loss` hatasıyla durdurur. En sık neden, istem azami dizi uzunluğunu doldurduğu için cevabı tümüyle kesilen örneklerdir: tokenizasyon önizlemesindeki uyarıya bakın, `max_seq_length`'i artırın ya da istemi uzatan alanı (ör. uzun bağlam metnini) eşlemeden çıkarın. Ayrıntı: [Eğitim parametreleri](/app/docs/egitim-parametreleri).
 
 ### Eğitim OOM ile düştü; ne yapmalıyım?
 
@@ -156,7 +156,7 @@ Hayır, eğitim bozulmuştur. Hugging Face, NaN olan kayıpları kayda geçirmed
 
 ### Durum "Bağlantı koptu" oldu; emeğim gitti mi?
 
-Hayır. Worker 90 saniye boyunca kalp atışı göndermediğinde iş bu duruma geçer; yazılmış checkpoint'ler yerindedir. Koşu sayfasındaki **Checkpoint'ten devam et** ya da [Altyapı](/app/infrastructure) sayfasındaki **Devam ettir** ile son checkpoint'ten sürdürün; işe artık gerek yoksa Altyapı sayfasındaki **İşi kapat** onu iptal eder ve listeden düşürür (sonra silinebilir). Worker güncelleme ya da yeniden başlatma nedeniyle durduysa iş `worker_stopped`, 24 saatlik süre sınırını aştıysa `training_timeout` ile kapanır; ikisinde de devam edebilirsiniz.
+Hayır. Worker 90 saniye boyunca kalp atışı göndermediğinde iş bu duruma geçer; yazılmış checkpoint'ler yerindedir. Koşu sayfasındaki **Checkpoint’ten devam et** ya da [Altyapı](/app/infrastructure) sayfasındaki **Devam ettir** ile son checkpoint'ten sürdürün; işe artık gerek yoksa Altyapı sayfasındaki **İşi kapat** onu iptal eder ve listeden düşürür (sonra silinebilir). Worker güncelleme ya da yeniden başlatma nedeniyle durduysa iş `worker_stopped`, 24 saatlik süre sınırını aştıysa `training_timeout` ile kapanır; ikisinde de devam edebilirsiniz.
 
 ### Tokenizasyon önizlemesini neden yeniden onaylamam isteniyor?
 
@@ -207,9 +207,9 @@ Oturumun süresi dolduysa ya da durdurulduysa sohbet okunabilir kalır ama yeni 
 
 ### Oturum açılmıyor: bellek payı hatası alıyorum
 
-- `inference_memory_cap`: açık oturumların bellek payları ile istediğiniz pay toplamı tavanı aşıyor (birleşik bellekte bellek defteri etkinse, Spark varsayılanında %80, defter kapalıysa %50; ayrık GPU'da %90). Başka bir oturumu durdurun ya da **Bellek payı**'nı düşürün. Mesajda "model bu payı gerektiriyor" yazıyorsa pay modele göre yükseltilmiştir; düşürmek işe yaramaz, başka bir oturumu durdurun.
+- `inference_memory_cap`: açık oturumların bellek payları ile istediğiniz payın toplamı tavanı aşıyor. Tavan birleşik bellekte bellek defteri açıksa %80 (DGX Spark profilinin varsayılanı), kapalıysa %50; ayrık GPU'da %90'dır. Başka bir oturumu durdurun ya da **Bellek payı**'nı düşürün. Mesajda "model bu payı gerektiriyor" yazıyorsa pay modele göre yükseltilmiştir; düşürmek işe yaramaz, başka bir oturumu durdurun.
 - `inference_fraction_too_small`: elle seçtiğiniz pay modelin ağırlık, KV cache ve çalışma alanı ihtiyacına yetmiyor. Mesajdaki en küçük payı seçin ya da kaydırıcıya dokunmadan açın; pay kendiliğinden yükseltilir.
-- `inference_model_too_large`: model bu kartta oturumların ayırabileceği en büyük paya bile sığmıyor (ör. 8 GB'ta bf16 3B). Daha küçük bir model seçin.
+- `inference_model_too_large`: model bu kartta oturumların ayırabileceği en büyük paya bile sığmıyor (ör. 8 GB'lık bir kartta bf16 bir 3B model). Daha küçük bir model seçin.
 - `inference_memory_reserved`: bu hata oturumda değil, oturum açıkken başlayan **işte** görülür. Oturumun payından sonra işe %15'ten az bellek kalmıştır; oturumu durdurun ya da payını düşürüp yeniden açın.
 
 Bkz. [Çıkarım oturumları](/app/docs/cikarim).
@@ -246,20 +246,20 @@ Gerekçe yazarak geçilen terfi denetim kaydına **Zorlamalı terfi** olarak iş
 
 Yayın diyaloğu engelleri **Yayınlanamaz** başlığı altında sayar:
 
-- **Yayın token'ı yok** (`hf_publish_token_missing`): yönetici ya da platform operatörü **Ayarlar → Kimlik bilgileri → Hugging Face yayın token'ı** alanına yazma (Write) yetkili bir token girmeli. İndirme token'ı yayın için kullanılmaz.
-- **Uyum dosyası eksik** (`dossier_incomplete`): terfiden farklı olarak gerekçeyle geçilemez; ağırlıklar bir kez dışarı çıkınca dosyayı tamamlamanın anlamı kalmaz.
-- **Taban model lisansı bilinmiyor** (`base_license_unknown`).
-- **Kaynak hazır değil** (`hub_source_not_ready`): birleştirilmiş model ya da GGUF yayınlamak için önce o dışa aktarımı tamamlayın. LoRA adaptörü checkpoint'ten doğrudan yayınlanır.
-- **DEMO versiyon** ya da **checkpoint'i olmayan versiyon**.
+- Yayın token'ı yok (`hf_publish_token_missing`): yönetici ya da platform operatörü **Ayarlar → Kimlik bilgileri → Hugging Face yayın token’ı** alanına yazma (Write) yetkili bir token girmeli. İndirme token'ı yayın için kullanılmaz.
+- Uyum dosyası eksik (`dossier_incomplete`): terfiden farklı olarak gerekçeyle geçilemez, çünkü ağırlıklar bir kez dışarı çıkınca dosyayı sonradan tamamlamanın anlamı kalmaz.
+- Taban modelin lisansı bilinmiyor (`base_license_unknown`).
+- Kaynak hazır değil (`hub_source_not_ready`): birleştirilmiş model ya da GGUF yayınlamak için önce o dışa aktarımı tamamlayın. LoRA adaptörü checkpoint'ten doğrudan yayınlanır.
+- Versiyon DEMO'dur ya da checkpoint'i yoktur.
 
 Versiyonun **Doğrulandı** ya da **Yayında** olmaması engel değil uyarıdır. **Herkese açık** yayın geri alınamaz; varsayılan **Özel**'dir.
 
 ### Checkpoint'i neden silemiyorum?
 
-- **Korumalı** (`checkpoint_protected`): önce **Korumayı kaldır**.
-- **En iyi checkpoint** (`checkpoint_best`): versiyon oluşturma ve değerlendirme onu kullanır; bilinçli olarak **Yine de sil** ile silinebilir.
-- **Bir model versiyonunun ağırlığı** (`checkpoint_in_use`): önce o versiyonları arşivleyin.
-- **Onay metni yanlış** (`confirmation_mismatch`): silmek için `step-N` biçimindeki adı birebir yazın.
+- Checkpoint **Korumalı** (`checkpoint_protected`): önce **Korumayı kaldır**.
+- Koşunun en iyi checkpoint'i (`checkpoint_best`): versiyon oluşturma ve değerlendirme onu kullanır. Bunu bilerek silmek isterseniz **Yine de sil** deyin.
+- Checkpoint bir model versiyonunun ağırlığı (`checkpoint_in_use`): önce o versiyonları arşivleyin.
+- Onay metni yanlış (`confirmation_mismatch`): silmek için `step-N` biçimindeki adı birebir yazın.
 
 Silinen alan nesne deposunda birkaç dakika gecikmeyle boşalır.
 
@@ -275,9 +275,9 @@ Silinen alan nesne deposunda birkaç dakika gecikmeyle boşalır.
 
 Hangi token olduğuna bağlı:
 
-- **Hugging Face indirme/yayın token'ı ya da Kaggle token'ı:** yönetici ya da platform operatörü **Ayarlar → Kimlik bilgileri** panelinde ilgili satırda **Token'ı değiştir** der ve yenisini kaydeder. Eski değer bir daha okunamaz; yalnızca son karakterleri maskeli ipucu olarak görünür. Hugging Face tarafında da eski token'ı iptal edin.
-- **API token'ı:** yerinde değiştirilemez. **Ayarlar → API tokenları** panelinden yenisini oluşturup betiklerinizi güncelleyin, sonra eskisini **Tokenı iptal et** ile kapatın (token adını birebir yazarak). İptal anında etkilidir.
-- **Parola:** **Ayarlar → Hesap → Parola değiştir** (en az 8 karakter). Diğer cihazlardaki oturumlar kapanır.
+- Hugging Face indirme ya da yayın token'ı ve Kaggle token'ı: yönetici ya da platform operatörü **Ayarlar → Kimlik bilgileri** panelinde ilgili satırda **Token’ı değiştir** der ve yenisini kaydeder. Eski değer bir daha okunamaz; yalnızca son karakterleri maskeli bir ipucu olarak görünür. Eski token'ı Hugging Face tarafında da iptal edin.
+- API token'ı yerinde değiştirilemez. **Ayarlar → API tokenları** panelinden yenisini oluşturup betiklerinizi güncelleyin, sonra eskisini **Tokenı iptal et** ile kapatın (token adını birebir yazarak). İptal hemen geçerli olur.
+- Parola: **Ayarlar → Hesap → Parola değiştir** (en az 8 karakter). Diğer cihazlardaki oturumlar kapanır.
 
 ### Token'ım çalışıyor mu, nasıl anlarım?
 
@@ -349,12 +349,12 @@ API hatası her zaman aynı biçimde döner: `code` (sabit kod), `message` (aç�
 | `runtime` | Konteyner çalışma zamanı hatasıyla bitti | **Ham çıktı**'daki son istisna satırını okuyun; ayarı düzeltip klonlayın |
 | `data_error` | Eğitim betiği veriyi okuyamadı ya da örneklerin çoğunda cevap kesiliyor | Mesajı okuyun: hatalı satırları düzeltin; cevap kesiliyorsa `max_seq_length`'i artırın ya da istemi uzatan alanı eşlemeden çıkarın |
 | `non_finite_loss` | Kayıp ya da gradyan NaN oldu; eğitim durduruldu | Önizlemede cevabı kesilen örnek uyarısına bakın; öğrenme oranını düşürün, bf16 kullanın |
-| `orphaned` | Worker'ın kalp atışı kesildi | **Checkpoint'ten devam et**; tekrarlarsa Altyapı sayfasına bakın |
+| `orphaned` | Worker'ın kalp atışı kesildi | **Checkpoint’ten devam et**; tekrarlarsa Altyapı sayfasına bakın |
 | `worker_stopped` | Worker yeniden başlatıldı ya da güncellendi | Son checkpoint'ten devam edin |
 | `training_timeout` | İş 24 saatlik süre sınırını aştı (`TRAINING_JOB_TIMEOUT_HOURS`) | Platform son checkpoint'ten kendiliğinden devam eder (`TRAINING_AUTO_RESUME_MAX`, varsayılan 3); devam edilmediyse nedeni sayfada yazar, elle devam edin |
 | `queue_lost` | İş kuyruk kaydını iki kez kaybetti | Redis ve GPU worker'ını kontrol edip işi yeniden başlatın |
 | `training_launch_failed` | Eğitim konteyneri başlatılamadı | Ham çıktıyı okuyun; imaj, disk ve worker durumunu kontrol edin |
-| `post_processing` | Eğitim bitti, sonraki adım (versiyon, rapor, log arşivi) düştü | Ağırlıklar sağlam; eksik versiyonu **Checkpoint'ler** sekmesinden oluşturun |
+| `post_processing` | Eğitim bitti, sonraki adım (versiyon, rapor, log arşivi) düştü | Ağırlıklar sağlam; eksik versiyonu **Checkpoint’ler** sekmesinden oluşturun |
 | `infrastructure` | Altyapı hatası (ör. depolama kimliği alınamadı) | Altyapı sayfasında disk ve düğüm durumunu kontrol edip klonlayın |
 
 ### Değerlendirme
@@ -441,16 +441,16 @@ API hatası her zaman aynı biçimde döner: `code` (sabit kod), `message` (aç�
 
 ### Hatayı nerede görürsünüz
 
-- **Ön-uçuş paneli:** iş başlamadan önceki engeller ve uyarılar, her biri kendi koduyla.
-- **Başarısız koşu kartı:** **Olası neden**, **Ne yapmalı**, **Log: son hata satırları** ve çevrilmeden duran **Ham çıktı** bloğu; altında **Tüm loglar** ve **Klonla ve düzelt**.
-- **Loglar sekmesi:** koşunun canlı çıktısı; seviye filtresi ve log içinde arama vardır.
-- **Dışa aktarım ayrıntısı:** **Son loglar** ve **Kullanılan araçlar**.
-- **Çıkarım oturumu:** **Motor** sekmesinde **Motor çıktısı**.
+- Ön-uçuş paneli: iş başlamadan önceki engeller ve uyarılar, her biri kendi koduyla.
+- Başarısız koşu kartı: **Olası neden**, **Ne yapmalı**, **Log: son hata satırları** ve çevrilmeden duran **Ham çıktı** bloğu; altında **Tüm loglar** ve **Klonla ve düzelt**.
+- Koşu sayfasının **Loglar** sekmesi: koşunun canlı çıktısı; seviye filtresi ve log içinde arama vardır.
+- Dışa aktarım ayrıntısı: **Son loglar** ve **Kullanılan araçlar**.
+- Çıkarım oturumu: **Motor** sekmesinde **Motor çıktısı**.
 
 ### Logları okumak
 
 1. Önce özet cümleye ve koda bakın; çoğu durumda ne yapılacağı oradadır.
-2. Ham çıktıda bir yığın izi varsa **en alttaki** istisna satırı asıl nedendir; üstündeki satırlar çağrı zinciridir.
+2. Ham çıktıda bir yığın izi varsa asıl neden en alttaki istisna satırıdır; üstündeki satırlar çağrı zinciridir.
 3. Loglar sekmesinde seviye filtresiyle yalnızca hata ve uyarıları gösterin; "error", "out of memory" gibi kelimelerle arayın.
 4. Bir ayarın adı geçiyorsa (bir metrik ya da alan adı) koşuyu klonlayıp o ayarı değiştirin.
 
@@ -458,11 +458,11 @@ API hatası her zaman aynı biçimde döner: `code` (sabit kod), `message` (aç�
 
 ### Destek isterken ne paylaşmalı
 
-- **Adres:** koşu, değerlendirme ya da oturum sayfasının adresi; iş kimliği adresin içindedir (ör. `/app/runs/<iş-kimliği>`).
-- **Kod ve mesaj:** ekrandaki hata metni ve kodu; API kullanıyorsanız yanıttaki `request_id`.
-- **Ham çıktının son satırları:** yığın izinin en alt kısmı yeterlidir.
-- **Bağlam:** şablon, taban model, veri seti versiyonu, değiştirdiğiniz ayarlar ve ön-uçuşun ne dediği; kurulum türü (**Ayarlar → Sistem → Compute sağlayıcı**).
-- **Rapor:** koşu sayfasındaki **Rapor** sekmesinden **Markdown indir** ya da **Konfigürasyon** sekmesinden **Reprodüksiyon paketi**; çıkarım için **Rapor (zip)**. Bu paketler sır içermez.
+- Adres: koşu, değerlendirme ya da oturum sayfasının adresi; iş kimliği adresin içindedir (ör. `/app/runs/<iş-kimliği>`).
+- Kod ve mesaj: ekrandaki hata metni ve kodu; API kullanıyorsanız yanıttaki `request_id`.
+- Ham çıktının son satırları: yığın izinin en alt kısmı yeterlidir.
+- Bağlam: şablon, taban model, veri seti versiyonu, değiştirdiğiniz ayarlar ve ön-uçuşun ne dediği; kurulum türü (**Ayarlar → Sistem → Compute sağlayıcı**).
+- Rapor: koşu sayfasındaki **Rapor** sekmesinden **Markdown indir** ya da **Konfigürasyon** sekmesinden **Reprodüksiyon paketi**; çıkarım için **Rapor (zip)**. Bu paketler sır içermez.
 
 > **Dikkat:** Raporlar ve paketler yapılandırmanızı içerir; sistem istemi ve örnek istemler gibi alanlar iş bilgisi taşıyabilir. Paylaşmadan önce gözden geçirin.
 
@@ -474,7 +474,7 @@ API hatası her zaman aynı biçimde döner: `code` (sabit kod), `message` (aç�
 - Süreli indirme bağlantıları: bağlantıyı alan herkes süre dolana kadar dosyayı indirebilir.
 - Kısıtlı ya da Gizli sınıflı veri setlerinden satırlar ve kişisel veri.
 
-> **Not:** Platform sırları zaten gizler: "Arkada gerçekte ne çalışıyor" panelinde ortam değişkenlerinin yalnızca adı görünür, kayıtlı token'lar maskelenir. Risk, terminal çıktısını ya da yapılandırma dosyalarını kopyalarken ortaya çıkar.
+> **Not:** Platform sırları arayüzde göstermez: **Arkada gerçekte ne çalışıyor** panelinde ortam değişkenlerinin yalnızca adı görünür, kayıtlı token'lar maskelenir. Risk, terminal çıktısını ya da yapılandırma dosyalarını kopyalarken ortaya çıkar.
 
 ## Kontrol listesi
 

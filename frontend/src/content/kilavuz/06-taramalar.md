@@ -12,11 +12,11 @@ Tarama, bu belirsizliği deneyerek gidermektir: birkaç aday değer seçer, her 
 
 ## Platformda tarama nasıl çalışır
 
-**Ayrı bir tarama koşturucusu yoktur. Her deneme sıradan bir eğitim işidir.** Tarama, arama uzayındaki her birleşim için normal bir eğitim işi oluşturur. Bu yüzden her deneme ön-uçuş, VRAM kapısı, disk eşiği, kuyruk ve checkpoint saklama kurallarından aynen geçer. Tek başına başlattığınız bir eğitimden farklı davranmaz.
+Ayrı bir tarama koşturucusu yoktur; her deneme sıradan bir eğitim işidir. Tarama, arama uzayındaki her birleşim için normal bir eğitim işi oluşturur. Bu yüzden her deneme ön-uçuş, VRAM kapısı, disk eşiği, kuyruk ve checkpoint saklama kurallarından aynen geçer. Tek başına başlattığınız bir eğitimden farklı davranmaz.
 
 Sonuçları:
 
-- **Denemeler GPU kuyruğunun yuvaları el verdikçe koşar;** taramanın kendi paralellik ayarı yoktur. NVIDIA ve Mac profillerinde GPU işçisinin varsayılan olarak tek yuvası vardır (`GPU_WORKER_MAX_JOBS=1`): denemeler sırayla koşar ve 8 denemelik bir tarama en az 8 eğitimin arka arkaya süresi kadar sürer. DGX Spark profilinde en fazla 6 yuva vardır (`GPU_WORKER_MAX_JOBS=6`) ve **bellek defteri** her denemeyi tahmini belleği bütçeye sığıyorsa kabul eder; sığan denemeler yan yana koşar, gerisi bellek boşalınca başlar. Kuyrukta başka işler varsa onlar da aynı yuvaları ve bütçeyi paylaşır.
+- Denemeler GPU kuyruğunun yuvaları el verdikçe koşar; taramanın kendi paralellik ayarı yoktur. NVIDIA ve Mac profillerinde GPU işçisinin varsayılan olarak tek yuvası vardır (`GPU_WORKER_MAX_JOBS=1`): denemeler sırayla koşar ve 8 denemelik bir tarama en az 8 eğitimin arka arkaya süresi kadar sürer. DGX Spark profilinde en fazla 6 yuva vardır (`GPU_WORKER_MAX_JOBS=6`) ve **bellek defteri** her denemeyi tahmini belleği bütçeye sığıyorsa kabul eder; sığan denemeler yan yana koşar, gerisi bellek boşalınca başlar. Kuyrukta başka işler varsa onlar da aynı yuvaları ve bütçeyi paylaşır.
 - Denemeler **Eğitimler** sayfasında da görünür: adları `<tarama adı> #1`, `#2`… biçimindedir ve `sweep` etiketi taşırlar.
 - Başarıyla biten her deneme, **Üretilecek model adı** altında (boşsa tarama adıyla) taslak bir model versiyonu oluşturur. Kazananın versiyonu tarama biter bitmez hazırdır.
 - Taramanın sıralamada kullandığı değer, denemenin o metrik için **en son raporladığı** değerdir. Bu, eğitim sonundaki doğrulama ölçümüdür. Erken durdurma en iyi checkpoint'i geri yüklediyse, geri yüklenen modelin ölçümüdür.
@@ -40,7 +40,7 @@ Hangisi ne zaman (genel pratik):
 
 ### Platformda neden Bayesian arama yok
 
-Optuna (TPE) gibi Bayesian yöntemler, önceki denemelerden bir vekil model (surrogate) kurup bir sonraki denemeyi ona göre seçer; genelde daha az denemeyle iyi bir sonuca ulaşır. Platform bunu bilinçli olarak eklemedi. Kodun gerekçesi: vekil model bir tahmin yürütür ve onu eklemek, eklenen şeyin ne kadar güvenilir olduğunu ayrıca ölçmeyi gerektirir. Ayrı bir arama döngüsü, platformun kapılarını (ön-uçuş, VRAM, kuyruk) ikinci bir yoldan uygulamak zorunda kalırdı. Bugünkü ızgara ve rastgele arama, neyi nasıl bulduğunu açıklayabilir.
+Optuna (TPE) gibi Bayesian yöntemler, önceki denemelerden bir vekil model (surrogate) kurup bir sonraki denemeyi ona göre seçer; genelde daha az denemeyle iyi bir sonuca ulaşır. Platform bunu bilinçli olarak eklemedi. Gerekçe: vekil model bir tahmin yürütür ve onu eklemek, eklenen şeyin ne kadar güvenilir olduğunu ayrıca ölçmeyi gerektirir. Ayrı bir arama döngüsü, platformun kapılarını (ön-uçuş, VRAM, kuyruk) ikinci bir yoldan uygulamak zorunda kalırdı. Izgara ve rastgele arama ise neyi nasıl bulduğunu açıklayabilir.
 
 ## Arama uzayını tanımlama
 
@@ -99,7 +99,7 @@ Arama uzayı **tıklama anında** doğrulanır ve sorun değerin kendisindeyse t
 | **En fazla deneme** (rastgele) | varsayılan 8, 1–50 | Çapraz çarpımdan bu kadar birleşim seçilir |
 | Alan başına değer | en fazla 10 | Üç alan × 5 değer = 125 birleşim; çarpım hızla büyür |
 | Aralıkta **Adet** | 2–10 | — |
-| Eşzamanlı deneme | NVIDIA ve Mac profillerinde varsayılan 1; Spark'ta en fazla 6 | Taramanın ayrı bir sınırı yoktur; GPU kuyruğunun yuva sayısı (`GPU_WORKER_MAX_JOBS`) ve Spark'ta bellek defterinin bütçesi belirler |
+| Eşzamanlı deneme | NVIDIA ve Mac profillerinde varsayılan 1; DGX Spark profilinde en fazla 6 | Taramanın ayrı bir sınırı yoktur; GPU kuyruğunun yuva sayısı (`GPU_WORKER_MAX_JOBS`) ve DGX Spark profilinde bellek defterinin bütçesi belirler |
 | Disk eşiği | %85 (varsayılan yapılandırma) | Aşılmışsa tarama oluşturulmaz (`disk_threshold_exceeded`) |
 | Proje kotası (tanımlıysa) | Aylık GPU-saat ve depolama | Aşılmışsa tarama oluşturulmaz |
 
@@ -136,7 +136,7 @@ LLM şablonlarında **Tokenizasyon ve label mask önizlemesi** panelinde **Öniz
 | `llm-continued-pretrain` | `eval/perplexity` | loss |
 | `llm-orpo-lora` | `eval/rewards/accuracies` | rewards/margins, loss, nll_loss |
 
-- **Yönü siz seçmezsiniz.** Platform metrik adından belirler ve formda yazar ("Bu metrikte düşük değer daha iyidir."). `loss`, `logloss`, `perplexity`, `wer`, `cer` gibi metriklerde düşük, F1, accuracy, AUC, nDCG, MRR, recall'da yüksek değer iyidir.
+- Metriğin yönünü siz seçmezsiniz. Platform yönü metrik adından belirler ve formda yazar ("Bu metrikte düşük değer daha iyidir."). `loss`, `logloss`, `perplexity`, `wer`, `cer` gibi metriklerde düşük, F1, accuracy, AUC, nDCG, MRR, recall'da yüksek değer iyidir.
 - `f1_macro`, `eval_f1_macro` ve `eval/f1_macro` aynı metriktir. Şablonun raporlamadığı bir ad reddedilir (`sweep_metric_unknown`).
 - Metriği tarama bittikten sonra da değiştirebilirsiniz: detaydaki **Sıralama metriği** denemeleri yeniden koşturmaz, yalnızca yeniden sıralar.
 - Tamamlanan denemelerin hiçbiri seçilen metriği üretmediyse tablonun üstünde uyarı çıkar ve denemelerin gerçekten ürettiği metrikler listelenir.
@@ -164,7 +164,7 @@ LLM şablonlarında **Tokenizasyon ve label mask önizlemesi** panelinde **Öniz
 
 **Bütçe ve tekrarlanabilirlik** paneli toplam süreyi, deneme başına ortalamayı, en uzun denemeyi, stratejiyi, seed'i ve kuyruğa alınan / istenen deneme sayısını gösterir. Düşen denemeler hata kodlarına göre sayılır.
 
-> **Dikkat:** Yarısı OOM ile düşmüş bir taramanın kazananı aramanın değil, **ayakta kalanların** kazananıdır. Düşen denemelerin hangi bölgede (ör. büyük batch, büyük rank) toplandığına bakın. Ayrıca OOM ile düşen bir deneme, platformun OOM sonrası kuralıyla küçültülmüş bir konfigürasyonla bir kez yeniden kuyruğa alınabilir. Yeniden deneme taramanın parçasıdır: liderlik tablosunda **küçültülmüş yeniden deneme** etiketiyle görünür ve sonucu sıralamaya girer. Yapılandırması taramanın ürettiği değil, küçültülmüş ayardır (ör. batch yarıya inmiş, birikim iki katı). Düşen ilk deneme de tabloda kalır. Yeniden deneme bitene kadar tarama **çalışıyor** görünür; bitmiş sayılmış bir tarama yeniden açılır. Eğitimler sayfasında `(auto-downscaled)` ekiyle görünür.
+> **Dikkat:** Yarısı OOM ile düşmüş bir taramanın kazananı aramanın değil, **ayakta kalanların** kazananıdır. Düşen denemelerin hangi bölgede (ör. büyük batch, büyük rank) toplandığına bakın. Ayrıca OOM ile düşen bir deneme, platformun OOM sonrası kuralıyla küçültülmüş bir konfigürasyonla bir kez yeniden kuyruğa alınabilir. Yeniden deneme taramanın parçasıdır: liderlik tablosunda **küçültülmüş yeniden deneme** etiketiyle görünür ve sonucu sıralamaya girer. Yapılandırması taramanın ürettiği değil, küçültülmüş ayardır (ör. batch yarıya inmiş, birikim iki katı). Düşen ilk deneme de tabloda kalır. Yeniden deneme bitene kadar tarama **Sürüyor** görünür; bitmiş sayılmış bir tarama yeniden açılır. Eğitimler sayfasında `(auto-downscaled)` ekiyle görünür.
 
 **Hiperparametre etkisi** grafiği bir paralel koordinat çizimidir: her çizgi bir deneme, her dikey eksen taranan bir alan, son eksen metriktir. On kattan geniş pozitif aralıklar (öğrenme oranı gibi) log eksende çizilir. Renk metriğin büyüklüğünü taşır; metriği olmayan deneme kesikli çizilir. İyi denemelerin hangi eksende aynı bölgeden geçtiğine bakın: o alan etkilidir.
 
@@ -189,11 +189,11 @@ Eğrilerde şunlara bakın: kazananın doğrulama kaybı sonda yükseliyor mu (a
 
 ## En iyi denemeyi seçmek
 
-1. **Liderlik tablosuna bakın**, ama tek başına karar vermeyin. **Kazananın farkı dar** uyarısı varsa ilk birkaç deneme pratikte ayırt edilemiyor demektir.
-2. **Düşen denemeleri sayın.** Arama uzayının hangi bölümü hiç ölçülmedi?
-3. **Eğrileri Karşılaştır sayfasında inceleyin.** Kazanan sonda kararsız mı, yoksa düzgün mü yakınsıyor?
-4. **Fark darsa seed ile tekrarlayın.** İlk 2–3 konfigürasyonu farklı seed'lerle yeniden koşun ve ortalamaya bakın.
-5. **Kazananı bir kez test bölümünde değerlendirin.** Kazananın taslak model versiyonu hazırdır; [Değerlendirmeler](/app/evaluations) sayfasında değerlendirip onay sürecine alın ([Modeller, registry, dışa aktarım ve yayın](/app/docs/modeller)).
+1. Liderlik tablosuna bakın, ama tek başına karar vermeyin. **Kazananın farkı dar** uyarısı varsa ilk birkaç deneme pratikte ayırt edilemiyor demektir.
+2. Düşen denemeleri sayın. Arama uzayının hangi bölümü hiç ölçülmedi?
+3. Eğrileri **Karşılaştır** sayfasında inceleyin. Kazanan sonda kararsız mı, yoksa düzgün mü yakınsıyor?
+4. Fark darsa seed ile tekrarlayın. İlk 2–3 konfigürasyonu farklı seed'lerle yeniden koşun ve ortalamaya bakın.
+5. Kazananı bir kez test bölümünde değerlendirin. Kazananın taslak model versiyonu hazırdır; [Değerlendirmeler](/app/evaluations) sayfasında değerlendirip onay sürecine alın ([Modeller, registry, dışa aktarım ve yayın](/app/docs/modeller)).
 
 ## Tarama ile aşırı uyum: test setine göre seçme hatası
 
@@ -269,12 +269,12 @@ Kazananın farkı darsa:
 
 ## Sık hatalar
 
-- **Dar farkla kazanan ilan etmek.** Uyarıyı görmezden gelmeyin; seed tarifiyle doğrulayın.
-- **Metrik uyuşmazlığı.** Tarama F1'e göre sıralarken **En iyi model metriği** kayıpsa, kazananın model versiyonu sıralamadaki değeri taşıyan checkpoint olmayabilir.
-- **Doğrulama bölümü olmayan veri seti.** Bütün denemeler "sonuç yok" olur.
-- **Erken durdurmayı açıp `eval_every_n_steps`'i 0 bırakmak.** Her deneme tıklama anında reddedilir.
-- **Çok büyük ızgara.** 50'yi aşan çarpım reddedilir; ya alan sayısını azaltın ya rastgele stratejiye geçin.
-- **LLM'de sohbet şablonunu ya da `packing`'i taramaya çalışmak.** Önizlemeyi belirleyen alanlar taranamaz; ayrı taramalar kurun.
+- Dar farkla kazanan ilan etmek: uyarıyı görmezden gelmeyin, seed tarifiyle doğrulayın.
+- Metrik uyuşmazlığı: tarama F1'e göre sıralarken **En iyi model metriği** kayıpsa, kazananın model versiyonu sıralamadaki değeri taşıyan checkpoint olmayabilir.
+- Doğrulama bölümü olmayan veri seti: bütün denemeler "sonuç yok" olur.
+- Erken durdurmayı açıp `eval_every_n_steps`'i 0 bırakmak: her deneme tıklama anında reddedilir.
+- Çok büyük ızgara: 50'yi aşan çarpım reddedilir; ya alan sayısını azaltın ya rastgele stratejiye geçin.
+- LLM'de sohbet şablonunu ya da `packing`'i taramaya çalışmak: önizlemeyi belirleyen alanlar taranamaz; ayrı taramalar kurun.
 
 ## Kontrol listesi
 

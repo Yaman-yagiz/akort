@@ -59,19 +59,19 @@ Format, verinin satır yapısını ve **hangi eğitim şablonuyla kullanılabile
 
 Üç format da aynı şablona (LLM SFT) girer; fark, verinin ne kadar yapılandırıldığıdır.
 
-**`instruction`** — tek tur soru-cevap. `input` varsa talimatın altına boş bir satırla eklenir ve ikisi birlikte kullanıcı mesajı olur.
+**`instruction`**: tek tur soru-cevap. `input` varsa talimatın altına boş bir satırla eklenir ve ikisi birlikte kullanıcı mesajı olur.
 
 ```json
 {"instruction": "Bu log satırındaki saldırı türünü söyle.", "input": "GET /admin?id=1 OR 1=1", "output": "SQL enjeksiyonu denemesi."}
 ```
 
-**`messages`** — çok turlu sohbet, OpenAI biçiminde. İzinli roller: `system`, `user`, `assistant`, `tool`.
+**`messages`**: çok turlu sohbet, OpenAI biçiminde. İzinli roller: `system`, `user`, `assistant`, `tool`.
 
 ```json
 {"messages": [{"role": "system", "content": "Kısa yanıt veren bir SOC asistanısın."}, {"role": "user", "content": "Phishing e-postasını nasıl doğrularım?"}, {"role": "assistant", "content": "Gönderen alan adını, SPF/DKIM sonucunu ve bağlantıların gerçek hedefini kontrol edin."}]}
 ```
 
-**`sharegpt`** — aynı yapı, farklı alan adları. `from` değerleri `human`/`user` → kullanıcı, `gpt`/`assistant` → asistan, `function`/`tool` → araç, `system` → sistem olarak çevrilir.
+**`sharegpt`**: aynı yapı, farklı alan adları. `from` değerleri `human`/`user` → kullanıcı, `gpt`/`assistant` → asistan, `function`/`tool` → araç, `system` → sistem olarak çevrilir.
 
 ```json
 {"conversations": [{"from": "human", "value": "Brute force nedir?"}, {"from": "gpt", "value": "Parolayı olası tüm değerleri deneyerek bulma saldırısıdır."}]}
@@ -184,10 +184,10 @@ Manifestte geçip yüklenmemiş her dosya bir hatadır (`asset_not_found`) ve ve
 
 [Veri seti oluştur](/app/datasets/new) sayfası dört adımlıdır:
 
-1. **1 · Dosya** — Dosyayı seçin ya da sürükleyin. Dosyanın yalnızca başı okunur ve format tespiti için sunucuya gönderilir; asıl yükleme formu gönderdiğinizde yapılır.
-2. **2 · Format** — Tespit edilen formatla dolar. Elle değiştirirseniz ve tespitle çelişirse uyarı görürsünüz.
-3. **3 · Bilgiler** — **Veri seti adı**, **Açıklama**, **Sınıflandırma** (gizlilik sınıfı), **Lisans**, **Saklama notu**, **Anonimleştirme yapıldı**.
-4. **4 · Bölme (split)** — **Eğitim oranı**, **Doğrulama oranı**, **Test oranı**, **Seed** ve formata göre **Etikete göre tabakala** ya da **Konuşmacıya göre grupla**. Ayrıntı: [Bölme](/app/docs/veri#bolme-train-validation-test).
+1. **1 · Dosya**: Dosyayı seçin ya da sürükleyin. Dosyanın yalnızca başı okunur ve format tespiti için sunucuya gönderilir; asıl yükleme formu gönderdiğinizde yapılır.
+2. **2 · Format**: Tespit edilen formatla dolar. Elle değiştirirseniz ve tespitle çelişirse uyarı görürsünüz.
+3. **3 · Bilgiler**: **Veri seti adı**, **Açıklama**, **Sınıflandırma** (gizlilik sınıfı), **Lisans**, **Saklama notu**, **Anonimleştirme yapıldı**.
+4. **4 · Bölme (split)**: **Eğitim oranı**, **Doğrulama oranı**, **Test oranı**, **Seed** ve formata göre **Etikete göre tabakala** ya da **Konuşmacıya göre grupla**. Ayrıntı: [Bölme](/app/docs/veri#bolme-train-validation-test).
 
 **Doğrulamayı başlat** düğmesi veri setini ve `v1`'i oluşturur, dosyayı yükler ve doğrulamayı kuyruğa alır. Veri seti oluşturmak ve düzenlemek projede `dataset:write` yetkisi ister (**Katkıcı** ve üstü).
 
@@ -398,7 +398,7 @@ Model metni karakter ya da kelime olarak değil, **token** olarak görür. Token
 Önizleme şunları gösterir:
 
 - **Uygulanmış template:** sohbet şablonu uygulanmış ham metin.
-- **Token'lar:** her token; **Loss'a dahil** olanlar, **Maskeli (loss dışı)** olanlar ve **Özel token**'lar ayrı işaretlenir.
+- **Token'lar:** her token; **Loss’a dahil** olanlar, **Maskeli (loss dışı)** olanlar ve **Özel token**'lar ayrı işaretlenir.
 - Örnek başına **Token sayısı**, **Loss token sayısı**, **Loss oranı** ve **Kesilecek** işareti.
 - **Token uzunluğu dağılımı:** en fazla 2.000 satır üzerinde min, max, ortalama, p50/p90/p95/p99 ve **max_seq_length üzerinde** kalan satır sayısı.
 
@@ -441,7 +441,7 @@ Transcript düzeltmede ses oynatıcısı, **Orijinal metin** ve düzenlenebilir 
 
 **Etiketleme yönergesi** çalışma alanının en üstünde görünür. Yazılı olmayan bir yönerge, her etiketleyicinin kafasındaki farklı bir yönergedir; etiketler arası tutarsızlığın en yaygın kaynağı budur.
 
-**Altın örnekler**, doğru cevabı bilinen görevlerdir ve kuyruğa sıradan görevlerden ayırt edilemeyecek şekilde karışır. **Altın örnek isabeti** ilerleme çubuğunun altında görünür; yanlış cevaplanan örnekler tek tek listelenir. Yanlışlar farklı örneklere dağılmışsa sorun dikkattir; herkes **aynı** örnekte yanılıyorsa sorun yönergededir: o örnek yönergeden çıkarılamayan bir karar istiyordur.
+**Altın örnekler**, doğru cevabı bilinen görevlerdir ve kuyruğa sıradan görevlerden ayırt edilemeyecek şekilde karışır. **Altın örnek isabeti** ilerleme çubuğunun altında görünür; yanlış cevaplanan örnekler tek tek listelenir. Yanlışlar farklı örneklere dağılmışsa sorun etiketleyicilerin dikkatindedir; herkes **aynı** örnekte yanılıyorsa sorun yönergededir: o örnek, yönergeden çıkarılamayan bir karar istiyordur.
 
 Yönerge (`guideline_md`, en fazla 20.000 karakter) ve altın örnekler (`golden_examples`, en fazla 200) şu an proje oluşturma penceresinde değil, API ile verilir: `POST /api/v1/labeling/projects`. Altın örneğin beklenen cevabı şemadan geçmek zorundadır.
 
@@ -453,7 +453,7 @@ Uyum ölçüsü platformda **yargıç–insan** karşılaştırmasında kullanı
 
 `κ = (p_gözlenen − p_şans) / (1 − p_şans)`
 
-Ham eşleşme oranı, iki tarafın rastgele de aynı cevabı verebileceğini yok sayar; kappa şansa düşen kısmı çıkarır. 0 "şanstan iyi değil", 1 "tam uyum", negatif "şanstan kötü" demektir. Puan ölçeği sıralı olduğu için **doğrusal ağırlıklı** kappa kullanılır: 4 yerine 5 demek, 1 yerine 5 demekten daha küçük bir anlaşmazlık sayılır. 20 örneğin altında sonuç "yetersiz örnek" olarak işaretlenir; pratik taban 0.60, kritik alanlarda 0.85'tir. **Emin değilim** bir puan değildir ve hesaba katılmaz. Ayrıntılar [Değerlendirme](/app/docs/degerlendirme) bölümündedir.
+Ham eşleşme oranı, iki tarafın rastgele de aynı cevabı verebileceğini yok sayar; kappa şansa düşen kısmı çıkarır. 0 "şanstan iyi değil", 1 "tam uyum", negatif "şanstan kötü" demektir. Puan ölçeği sıralı olduğu için **doğrusal ağırlıklı** kappa kullanılır: 4 yerine 5 demek, 1 yerine 5 demekten daha küçük bir anlaşmazlık sayılır. 20 örneğin altında sonuç "yetersiz örnek" olarak işaretlenir; pratik taban 0,60, kritik alanlarda 0,85'tir. **Belirsiz** olarak işaretlenen bir puanlama puan sayılmaz ve hesaba katılmaz. Ayrıntılar [Değerlendirme](/app/docs/degerlendirme) bölümündedir.
 
 ### Label Studio ile alışveriş
 
@@ -503,7 +503,7 @@ Bu bölümdeki sayılar platform kuralı değil, **genel ML bilgisidir**; görev
 
 | Görev | Kaba başlangıç noktası (genel bilgi) | Platformun uyarısı |
 |---|---|---|
-| LLM SFT (LoRA) | Birkaç yüz ile birkaç bin özenli örnek; biçim ve üslup öğretmek için çoğu zaman yeterli. Literatürde (LIMA, 2023) yaklaşık 1.000 seçilmiş örnekle güçlü sonuçlar raporlanmıştır | — |
+| LLM SFT (LoRA) | Birkaç yüz ile birkaç bin özenli örnek; biçim ve üslup öğretmek için çoğu zaman yeterli. Literatürde (LIMA, 2023) yaklaşık 1.000 seçilmiş örnekle iyi sonuçlar raporlanmıştır | — |
 | Tercih optimizasyonu | Birkaç yüz ile birkaç bin çift | `length_bias` |
 | Devam eğitimi | Milyonlarca token mertebesi; az veriyle etkisi zayıftır | 500 bin karakterin altında `small_corpus` |
 | Metin / görsel / ses sınıflandırma | Sınıf başına en az birkaç yüz örnek iyi bir hedeftir; kolay görevlerde daha azı yetebilir | Azınlık sınıfı %1 (metin) / %2 (görsel) altında `severe_class_imbalance` |

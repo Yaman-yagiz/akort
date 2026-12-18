@@ -1,6 +1,6 @@
 # RAG — Bilgi erişimi
 
-Bu bölümde RAG'in (Retrieval-Augmented Generation, getirmeyle zenginleştirilmiş üretim) ne olduğunu, ne zaman ince ayarın yerine ya da yanında kullanıldığını ve Akort'un **Retrieval** sayfasında bir RAG boru hattını uçtan uca nasıl kurup ölçeceğinizi öğreneceksiniz. Parçalama, gömme, arama stratejileri, yeniden sıralama, yanıt üretimi ve retrieval metrikleri tek tek, platformdaki varsayılanlarıyla anlatılıyor.
+Bu bölüm RAG'i (Retrieval-Augmented Generation, getirmeyle zenginleştirilmiş üretim), ince ayarın yerine ya da yanında ne zaman kullanıldığını ve Akort'un **Retrieval** sayfasında bir RAG boru hattını uçtan uca nasıl kurup ölçeceğinizi anlatır. Parçalama, gömme, arama stratejileri, yeniden sıralama, yanıt üretimi ve retrieval metrikleri platformdaki varsayılanlarıyla birlikte tek tek ele alınır.
 
 ## RAG nedir?
 
@@ -25,13 +25,13 @@ Bu tablo genel ML pratiğini özetler; platforma özgü bir kural değildir.
 | Biçim, ton, görev davranışı (ör. belirli bir şablonda yanıt) | Zayıf | Uygun |
 | Alanın jargonunu "anlamak" (ör. arama modelinin) | Gömme modelini ince ayarlayarak | Uygun |
 
-> **Not:** Ölçülmüş bir örnek (hukuk, Qwen2.5 1.5B, 200 test sorusu): RAG ile taban modelin ROUGE-L'i 0,301, aynı veriyle 3 epoch ince ayarlanmış modelinki 0,309 çıktı; fark gürültü içinde. Kapalı kitapta ince ayar belirgin fark yarattı: 0,107'ye karşı 0,243. Aynı ince ayar talimat izlemeyi 12 sınamada 5'ten 0'a düşürdü. RAG kullanılacaksa taban model, talimatlara uyarak aynı kalitede cevap verdi. Ayrıntı: [Talimat koruma karışımı](/app/docs/egitim-parametreleri#talimat-koruma-karisimi-instruction-mix) ve [Talimat izleme koruması](/app/docs/egitim-parametreleri#talimat-izleme-korumasi-instruction-guard).
+> **Not:** Ölçülmüş bir örnek (Türkçe hukuk soru-cevap verisi, Qwen2.5 1.5B, 200 test sorusu): RAG ile taban modelin ROUGE-L'i 0,301, aynı veriyle 3 epoch ince ayarlanmış modelinki 0,309 çıktı; fark gürültü düzeyinde. Kapalı kitapta ince ayar belirgin fark yarattı: 0,107'ye karşı 0,243. Aynı ince ayar, 12 talimat izleme sınamasında geçilen sayısını 5'ten 0'a düşürdü. RAG ile kullanılan taban model ise talimatlara uymayı sürdürerek aynı kalitede cevap verdi. Ayrıntı: [Talimat koruma karışımı](/app/docs/egitim-parametreleri#talimat-koruma-karisimi-instruction-mix) ve [Talimat izleme koruması](/app/docs/egitim-parametreleri#talimat-izleme-korumasi-instruction-guard).
 
 Çoğu gerçek sistemde ikisi birlikte kullanılır: üretici model görev davranışı için ince ayarlanır, bilgi RAG ile verilir; getirme bileşenleri (gömme modeli ve yeniden sıralayıcı) ise kendi verinizle ince ayarlanabilir. Akort bu getirme bileşenlerinin ikisini de eğitir (bkz. [Kendi embedding ve reranker modelinizi eğitmek](/app/docs/rag#kendi-embedding-ve-reranker-modelinizi-egitmek)).
 
 ## Platformda RAG'in kapsamı
 
-> **Not:** Retrieval sayfası **ölçümdür.** Kurduğunuz indeksi denemek için çıkarım oturumunun sohbet ekranında **Belgelerle sohbet** vardır (bkz. [Belgelerle sohbet](/app/docs/rag#belgelerle-sohbet)). İkisi de geliştirme amaçlıdır: kurumlara açık, sürekli çalışan bir RAG servisi yoktur (ADR-0012, ADR-0016).
+> **Not:** Retrieval sayfası bir ölçüm aracıdır. Kurduğunuz indeksi denemek için çıkarım oturumunun sohbet ekranında **Belgelerle sohbet** vardır (bkz. [Belgelerle sohbet](/app/docs/rag#belgelerle-sohbet)). İkisi de geliştirme amaçlıdır: kurumlara açık, sürekli çalışan bir RAG servisi yoktur.
 
 Sayfanın yanıtladığı soru şudur: *"İnce ayarladığım gömme modeli (ya da seçtiğim arama stratejisi, parçalama ayarı, yeniden sıralayıcı) bu korpusta gerçekten daha iyi getiriyor mu?"*
 
@@ -63,12 +63,12 @@ Korpus oluşturulunca parçalar veritabanına yazılır ve her parçaya 0'dan ba
 
 ### Parçalama nasıl çalışır?
 
-Neden parçalıyoruz? Gömme modelleri sınırlı uzunlukta metin okur ve uzun bir belgenin tek bir vektörü, içindeki pek çok konunun ortalaması olur. Küçük, tek konulu parçalar hem modelin sınırına sığar hem de daha keskin vektörler üretir.
+Belgeleri parçalamanın nedeni şudur: gömme modelleri sınırlı uzunlukta metin okur ve uzun bir belgenin tek bir vektörü, içindeki pek çok konunun ortalaması olur. Küçük, tek konulu parçalar hem modelin sınırına sığar hem de daha keskin vektörler üretir.
 
 Platformun parçalayıcısı (`services/rag.py · split_text`):
 
 1. Belge parça boyutuna sığıyorsa tek parça olur.
-2. Sığmıyorsa metin **cümlelere** ve paragraflara bölünür. Cümle sınırı, `.`, `!` ya da `?` işaretinden sonra gelen ve küçük harfle devam etmeyen boşluktur; boş satır (iki satır sonu) her zaman sınırdır.
+2. Sığmıyorsa metin cümlelere ve paragraflara bölünür. Cümle sınırı, `.`, `!` ya da `?` işaretinden sonra gelen ve küçük harfle devam etmeyen boşluktur; boş satır (iki satır sonu) her zaman sınırdır.
 3. Cümleler, parça boyutunu aşmayacak şekilde art arda eklenir.
 4. Tek başına parça boyutunu aşan bir cümle (ya da cümle sınırı olmayan uzun blok) karakter bazında kayan pencereyle bölünür.
 5. Hiçbir parça, bağlam öneki dahil, parça boyutunu aşmaz.
@@ -79,7 +79,7 @@ Cümle bölücü Türkçeye uyarlanmıştır: sıra sayıları (`"Bu 2. cümledi
 
 - **Ne yapar:** Parça başına azami **karakter** sayısı (token değil).
 - **Varsayılan / aralık:** 512; 64–4000 (arayüzde 64'lük adımlarla).
-- **Artırırsanız:** Her parça daha fazla bağlam taşır, parça sayısı ve indeks maliyeti düşer; ama vektör birden çok konunun ortalamasına dönüşür ve gömme modelinin azami uzunluğunu aşan kısım **kesilir** (modelin hiç görmediği metin olur).
+- **Artırırsanız:** Her parça daha fazla bağlam taşır, parça sayısı ve indeks maliyeti düşer; ama vektör birden çok konunun ortalamasına dönüşür ve gömme modelinin azami uzunluğunu aşan kısım kesilir (model o metni hiç görmez).
 - **Azaltırsanız:** Vektörler keskinleşir; ama bir yanıt iki parçaya bölünebilir ve tek parça yanıtı taşımaz hale gelir.
 - **Tipik değerler (genel pratik):** Kısa SSS ve kayıt metinleri için 256–512, uzun teknik belgeler için 512–1500 karakter. Platformun token tahmini `karakter / 4`'tür; gerçek token sayısı modelin tokenizer'ına göre değişir.
 - **Ne zaman değiştirilir:** İndeks ayrıntısında **Kesilen parçalar** sıfırdan büyükse küçültün; sorgu bazında kırılımda yanıtın sistematik olarak iki parçaya bölündüğünü görüyorsanız büyütün ya da çakışmayı artırın.
@@ -98,15 +98,15 @@ Bir parça tek başına alındığında hangi belgeden geldiği kaybolabilir: "A
 - **Bağlam alanları** (`context_fields`): Satırdaki alan adları, virgülle (ör. `title, section`); en fazla 5 alan.
 - **Belge başlığını her parçaya ekle** (`context_from_heading`): Belgenin ilk satırını başlık sayar (ilk satır 200 karakterden uzunsa başlık sayılmaz).
 
-Önek, parça bütçesinden yer yer: içerik payı `parça boyutu − önek uzunluğu` olur ve önek parça boyutunun en fazla %40'ını kaplayabilir (sığmayan bağlam parçası atılır, yarım kesilmez). Önek bütçeyi daraltınca çakışma da en fazla daralan bütçenin yarısına indirilir (`overlap_clamped_by_context`).
+Önek, parçanın bütçesinden yer kaplar: içerik payı `parça boyutu − önek uzunluğu` olur ve önek parça boyutunun en fazla %40'ını kaplayabilir (sığmayan bağlam parçası atılır, yarım kesilmez). Önek bütçeyi daraltınca çakışma da en fazla daralan bütçenin yarısına indirilir (`overlap_clamped_by_context`).
 
-İkisi de varsayılan olarak **kapalıdır**, çünkü bedava değildir: aynı önek çok sayıda parçada tekrarlandığında o parçaların gömmeleri birbirine yakınsar ve anlamsal arama hangisinin daha ilgili olduğunu ayırt edemez (*bağlam seyrelmesi*). Platform geliştirilirken sentetik bir güvenlik korpusunda yapılan ölçümde başlık eklemek anlamsal nDCG'yi 0,166'dan 0,067'ye düşürmüş, anahtar kelime aramasını değiştirmemiştir. Bu sonuç korpusa bağlıdır; kendi korpusunuzda iki korpus kurup ölçün.
+İkisi de varsayılan olarak kapalıdır, çünkü bir bedeli vardır: aynı önek çok sayıda parçada tekrarlandığında o parçaların gömmeleri birbirine yakınsar ve anlamsal arama hangisinin daha ilgili olduğunu ayırt edemez (*bağlam seyrelmesi*). Sentetik bir güvenlik korpusunda yapılan bir ölçümde başlık eklemek anlamsal nDCG'yi 0,166'dan 0,067'ye düşürdü, anahtar kelime aramasını değiştirmedi. Bu sonuç korpusa bağlıdır; kendi korpusunuzda iki korpus kurup ölçün.
 
 > **İpucu:** Bağlam zenginleştirme özellikle anahtar kelime ve hibrit aramada işe yarayabilir: başlıktaki bir kimlik (ör. bir CVE numarası) her parçada aranabilir hale gelir. Önizlemedeki **Bağlam payı** %30'u geçiyorsa (`context_dominates`) önek parçaya baskın çıkıyor demektir.
 
 ### Parça önizlemesi ve uyarılar
 
-Korpus formunun yanındaki **Parça önizlemesi**, ayarları değiştirdiğiniz anda versiyonun ilk 200 satırını aynı parçalama fonksiyonundan geçirir ve ilk 8 parçayı gösterir. **Hiçbir şey kaydedilmez.** Gösterilenler: parça sayısı (örnek tüm veriyi kapsamıyorsa tahmini toplam), **Ort. karakter**, **Token / parça**, **Bağlam payı**, **Örnek satır**.
+Korpus formunun yanındaki **Parça önizlemesi**, ayarları değiştirdiğiniz anda versiyonun ilk 200 satırını aynı parçalama fonksiyonundan geçirir ve ilk 8 parçayı gösterir; hiçbir şey kaydedilmez. Gösterilenler: parça sayısı (örnek tüm veriyi kapsamıyorsa tahmini toplam), **Ort. karakter**, **Token / parça**, **Bağlam payı**, **Örnek satır**.
 
 | Uyarı | Anlamı | Ne yapmalı |
 |---|---|---|
@@ -121,7 +121,7 @@ Korpus formunun yanındaki **Parça önizlemesi**, ayarları değiştirdiğiniz 
 
 ## İndeks: gömme (embedding)
 
-Gömme modeli, bir metni sabit uzunlukta bir sayı vektörüne çevirir; anlamca yakın metinlerin vektörleri birbirine yakın düşer. İndeks, bir korpusun bütün parçalarının **tek bir modelle** üretilmiş vektörleridir. Aynı korpus birden çok modelle indekslenebilir; karşılaştırmanın bütün anlamı da budur.
+Gömme modeli, bir metni sabit uzunlukta bir sayı vektörüne çevirir; anlamca yakın metinlerin vektörleri birbirine yakın düşer. İndeks, bir korpusun bütün parçalarının tek bir modelle üretilmiş vektörleridir. Aynı korpus birden çok modelle indekslenebilir; karşılaştırmanın bütün anlamı da budur.
 
 ### İndeks oluşturma
 
@@ -130,7 +130,7 @@ Gömme modeli, bir metni sabit uzunlukta bir sayı vektörüne çevirir; anlamca
 - **Etiket:** Bu indekse verdiğiniz ad ("taban model", "v3 ince ayarlı"). Korpus içinde benzersiz olmalı.
 - **Gömme modeli:** Listeden katalogdaki bir gömme modeli, bu projede eğittiğiniz bir gömme modeli versiyonu ya da **Hugging Face kimliği gir…** (varsayılan `sentence-transformers/all-MiniLM-L6-v2`). Elle kimlikte dosya yolu, URL, `..` ya da `~` kabul edilmez (`invalid_model_ref`).
 
-İndeks **Bekliyor → Çalışıyor → Hazır / Başarısız / İptal edildi** durumlarından geçer. Tabloda boyut, gömülen parça sayısı ve gömmenin çalıştığı cihaz (**GPU** / **CPU**) görünür; bir satıra tıklayınca **İndeks ayrıntısı** paneli açılır.
+İndeks **Bekliyor** → **Çalışıyor** → **Hazır** / **Başarısız** / **İptal edildi** durumlarından geçer. Tabloda boyut, gömülen parça sayısı ve gömmenin çalıştığı cihaz (**GPU** / **CPU**) görünür; bir satıra tıklayınca **İndeks ayrıntısı** paneli açılır.
 
 Süren bir indekslemeyi ya da değerlendirmeyi durum sütunundaki **İptal et** durdurur. Kuyruktaki iş hemen iptal edilir; çalışan işin konteyneri birkaç saniye içinde durdurulur ve sonuç yazılmaz. İptal edilen yeniden indekslemede indeksin önceki vektörleri silinmez. API: `POST /api/v1/rag/indexes/<indeks>/cancel` ve `POST /api/v1/rag/evaluations/<değerlendirme>/cancel`; bitmiş işte `409 rag_terminal`.
 
@@ -151,14 +151,14 @@ Arayüzdeki varsayılan `all-MiniLM-L6-v2` hızlı bir başlangıç noktasıdır
 
 ### Önek mantığı (e5: `query:` / `passage:`)
 
-Bazı model aileleri, eğitildikleri biçim gereği belge ve sorguyu farklı öneklerle bekler. e5 ailesinde belge `"passage: "`, sorgu `"query: "` ile başlamalıdır; önek verilmezse model olduğundan kötü ölçülür (platform geliştirilirken bir e5-base ölçümünde recall@10 öneksiz 0,888, önekle 0,912 çıkmıştır).
+Bazı model aileleri, eğitildikleri biçim gereği belge ve sorguyu farklı öneklerle bekler. e5 ailesinde belge `"passage: "`, sorgu `"query: "` ile başlamalıdır; önek verilmezse model olduğundan kötü ölçülür (bir e5-base ölçümünde recall@10 öneksiz 0,888, önekle 0,912 çıktı).
 
 Platform öneki **otomatik** seçer:
 
 - Model adı ayrı bir `e5` parçası içeriyorsa (ör. `intfloat/multilingual-e5-small`, `intfloat/e5-base-v2`) **e5** politikası uygulanır: parçalara `"passage: "`, sorgulara `"query: "`.
 - Adında `instruct` geçen e5 sürümleri öneksiz kalır; onların istediği görev tanımlı biçim uydurulmaz.
 - Diğer bütün modeller (BGE-M3, MiniLM dahil) öneksizdir.
-- İnce ayarlı bir model versiyonunda politika, versiyonun **taban modelinin** adından çıkarılır.
+- İnce ayarlı bir model versiyonunda politika, versiyonun taban modelinin adından çıkarılır.
 
 Uygulanan politika indeks kaydına yazılır ve sorgular değerlendirmede **aynı** politikanın sorgu tarafıyla gömülür. İndeks ayrıntısındaki **Önek politikası**, **Parça öneki** ve **Sorgu öneki** alanları bunu gösterir.
 
@@ -174,7 +174,7 @@ Normalize vektörlerde kosinüs benzerliği iç çarpıma eşittir (genel bilgi)
 
 ### Kesme (truncation) ölçümü
 
-Her gömme modelinin bir azami dizi uzunluğu (token) vardır; bunu aşan metin **sessizce kesilir** ve sonu gömmeye hiç girmez. Platform, gömmeden önce her parçanın token sayısını modelin kendi tokenizer'ıyla sayar ve indeks ayrıntısında gösterir:
+Her gömme modelinin bir azami dizi uzunluğu (token) vardır; bunu aşan metin uyarısız kesilir ve sonu gömmeye hiç girmez. Platform, gömmeden önce her parçanın token sayısını modelin kendi tokenizer'ıyla sayar ve indeks ayrıntısında gösterir:
 
 - **Modelin azami dizi uzunluğu (token)**
 - **Kesilen parçalar:** Kaç parçanın bu sınırı aştığı.
@@ -184,9 +184,9 @@ Kesilen parça varsa panel bir uyarı gösterir: daha küçük parça ya da daha
 
 ### Vektör deposu: pgvector
 
-Vektörler platformun zaten çalışan PostgreSQL'inde, `pgvector` eklentisiyle saklanır (ADR-0012: tek makine için ayrı bir vektör veritabanı servisi gereksiz bulundu). Desteklenen en büyük gömme boyutu **1536**'dır; daha büyük vektör üreten model `embedding_too_large` ile reddedilir. Daha küçük vektörler 1536'ya sıfırla doldurulur; bu kosinüs benzerliğini birebir korur.
+Vektörler platformun zaten çalışan PostgreSQL'inde, `pgvector` eklentisiyle saklanır; tek makinelik bir kurulumda ayrı bir vektör veritabanı servisine gerek yoktur. Desteklenen en büyük gömme boyutu **1536**'dır; daha büyük vektör üreten model `embedding_too_large` ile reddedilir. Daha küçük vektörler 1536'ya sıfırla doldurulur; bu kosinüs benzerliğini birebir korur.
 
-> **Teknik ayrıntı:** Değerlendirmede arama **tam (exact)** kosinüs aramasıdır, yaklaşık (ANN/HNSW) değil. Önce indeksin satırları süzülür, sonra hepsinin uzaklığı hesaplanıp sıralanır; eşit uzaklıkta sıra parça numarasıyla belirlenir. Yaklaşık arama, ölçülen modelden bağımsız bir gürültü ekler: geliştirme sırasında aynı model iki kez ölçüldüğünde recall@10'un 0,774 ile 0,850 arasında oynadığı görülmüştür. Ölçümde kesinlik zorunlu olduğu için ANN yolu bilinçli olarak yoktur.
+> **Teknik ayrıntı:** Değerlendirmede arama tam (exact) kosinüs aramasıdır, yaklaşık (ANN/HNSW) değil. Önce indeksin satırları süzülür, sonra hepsinin uzaklığı hesaplanıp sıralanır; eşit uzaklıkta sıra parça numarasıyla belirlenir. Yaklaşık arama, ölçülen modelden bağımsız bir gürültü ekler: yaklaşık aramayla aynı model iki kez ölçüldüğünde recall@10 0,774 ile 0,850 arasında oynadı. Ölçümde kesinlik zorunlu olduğu için ANN yolu bilinçli olarak yoktur.
 
 ## Sorgu kümesi (gold set)
 
@@ -210,9 +210,9 @@ Sorgu kümesi, retrieval ölçümünün doğru cevap anahtarıdır: her sorgu i�
 | `reference_answer` | Hayır | En fazla 8000 karakter | Uçtan uca ölçümde yanıtın karşılaştırılacağı referans |
 | `note` | Hayır | En fazla 500 karakter | Kendi notunuz |
 
-- Kümede en fazla **2000** sorgu olabilir. Küme adı korpus içinde benzersizdir.
+- Kümede en fazla 2000 sorgu olabilir. Küme adı korpus içinde benzersizdir.
 - Korpusta bulunmayan bir numara verilirse küme reddedilir (`ordinal_out_of_range`); sessizce sıfır recall üretmez.
-- Sorgu kümesi **bir korpusa aittir**. Bir değerlendirmede indeks ile sorgu kümesi aynı korpustan olmalıdır (`corpus_mismatch`).
+- Sorgu kümesi bir korpusa aittir. Bir değerlendirmede indeks ile sorgu kümesi aynı korpustan olmalıdır (`corpus_mismatch`).
 - İlgili parçası olmayan sorgular retrieval metriklerinin ortalamasına girmez (recall onlar için tanımsızdır); yanıtları yine üretilebilir.
 
 > **İpucu:** RAG'in ne kazandırdığını ölçmek için aynı sorgu kümesini aynı oturumla iki kez değerlendirin: bir kez **Bağlama giren parça** 5 ile, bir kez 0 ile (kapalı kitap). Getirilen parçalar ikisinde de ölçülür; yalnızca yanıt isteminin bağlamı değişir. Getirme hiçbir parça bulamadıysa bu kapalı kitap sayılmaz: model boş bağlamla sorulur ve "bağlamda yok" demesi beklenir.
@@ -226,16 +226,16 @@ Soru-cevap veri setleri çoğu zaman sorunun üretildiği kaynak metni de taşı
 | **Bölüm** | `test` | Hangi bölümün soruları alınır. İnce ayarlı bir modeli ölçecekseniz `test` seçin: eğitimde görülen sorular ezberden cevaplanır ve ölçüm şişer. |
 | **Soru kolonu** | `instruction` | Sorgu metni |
 | **Kaynak metin kolonu** | `context` | Korpusun kurulduğu metinle **aynı** metni taşıyan kolon (boşluk farkları önemsizdir) |
-| **Referans cevap kolonu** | `output` | Uçtan uca ölçümde yanıtın karşılaştırılacağı cevap (isteğe bağlı) |
+| **Referans cevap kolonu (isteğe bağlı)** | `output` | Uçtan uca ölçümde yanıtın karşılaştırılacağı cevap |
 | **En fazla sorgu** | 2000 | Eşleşen satır daha fazlaysa sabit tohumla (seed 42) kararlı bir örneklem alınır |
 
-Panel sonuçta bir döküm gösterir: kaç satır okundu, kaçı eşleşti, kaçının kaynak metni korpusta bulunamadı ve kaç belgeye bağlandı. Hiçbir satır eşleşmezse küme kurulmaz (`no_matching_queries`). Parçalar kaynak satırlarıyla artık örtüşmüyorsa, örneğin korpusun kaynağı değiştiyse, küme yanlış etiketlerle kurulmaz (`corpus_rows_mismatch`). Bir belge 200'den fazla parçaya bölünmüşse o sorular kesilmiş etiketle değil, hiç alınmaz.
+Panel sonuçta bir döküm gösterir: kaç satır okundu, kaçı eşleşti, kaçının kaynak metni korpusta bulunamadı ve kaç belgeye bağlandı. Hiçbir satır eşleşmezse küme kurulmaz (`no_matching_queries`). Parçalar kaynak satırlarıyla artık örtüşmüyorsa, örneğin korpusun kaynağı değiştiyse, küme yanlış etiketlerle kurulmaz (`corpus_rows_mismatch`). Bir belge 200'den fazla parçaya bölünmüşse o belgeye dayanan sorular eksik etiketle alınmaz, kümeye hiç girmez.
 
 Tipik akış (hukuk veri seti örneği):
 
-1. **Korpus için:** Veri setini `raw-text` olarak içe aktarın, `text` alanını `context`'e eşleyin, `kaynak` kolonunu **Ek kolonları koru** ile alın ve **Tekrarlayan satırları çıkar**'ı açın. 13.954 sorunun dayandığı 240 kanun metni 240 satır olarak gelir.
+1. Korpus için veri setini `raw-text` olarak içe aktarın, `text` alanını `context`'e eşleyin, `kaynak` kolonunu **Ek kolonları koru** ile alın ve **Tekrarlayan satırları çıkar**'ı açın. 13.954 sorunun dayandığı 240 kanun metni 240 satır olarak gelir.
 2. Korpusu bu versiyondan kurun ve **Bağlam alanları**'na `kaynak` yazın. Her parça hangi kanundan geldiğini taşır.
-3. **Sorular için:** Eğitimdeki eşlemeyle (`instruction` ← `soru`, `output` ← `cevap`) yeniden içe aktarın ve `context` kolonunu koruyun. Bölme, eğitimdeki veri setiyle aynı olur.
+3. Sorular için veri setini eğitimdeki eşlemeyle (`instruction` ← `soru`, `output` ← `cevap`) yeniden içe aktarın ve `context` kolonunu koruyun. Bölme, eğitimdeki veri setiyle aynı olur.
 4. **Veri setinden oluştur** ile `test` bölümünden sorgu kümesini kurun.
 
 > **İpucu:** Parça numaralarını bulmak için korpusun parçalarını `GET /api/v1/rag/corpora/<korpus>/chunks?limit=200&offset=0` ile listeleyebilirsiniz; arayüzde kurulmuş bir korpusun parçalarını gezmek için ayrı bir ekran yoktur. Sorguları, korpusu bilen birinin yazması ve ilgili parçaları gerçekten okuyarak işaretlemesi ölçümün kalitesini belirler.
@@ -255,11 +255,11 @@ PostgreSQL tam metin araması. Gömme modeli kullanılmaz. Türkçeye göre ayar
 1. Türkçe harfler katlanır (`ı, İ → i`, `ğ → g`, `ş → s`, `ç → c`, `ö → o`, `ü → u`, şapkalı harfler düz harfe) ve küçük harfe çevrilir; belge ve sorgu aynı kuralla işlenir.
 2. Kesme işaretinden sonraki ek atılır (`Iğdır'ın` → `Iğdır`).
 3. Soru ve işlev kelimeleri (`ne`, `nasıl`, `hangi`, `mi`, `ve`, `ile`, `için`; karışık korpuslar için İngilizce `the`, `what`, `how` vb.) ve tek harfler atılır.
-4. Kalan her kelimenin **ilk 5 harfi** önek olarak aranır (`baslar` → `basla:*`). Bu, eklemeli dilde "hasat/hasadı", "kuruldu/kurulur" gibi çekimleri yakalamak için bilinen basit bir kök bulma yöntemidir (F5).
+4. Kalan her kelimenin ilk 5 harfi önek olarak aranır (`baslar` → `basla:*`). Bu, eklemeli dilde "hasat/hasadı", "kuruldu/kurulur" gibi çekimleri yakalamak için bilinen basit bir kök bulma yöntemidir (F5).
 5. İki harfli kelimeler (`AB`, `ay`) ve rakam içeren kelimeler (`XK-4471`, `1923`, `v2.6`) **tam** eşlenir; `XK-4471`, `XK-4472` ile eşleşmez.
 6. Terimler **VEYA** ile birleştirilir ve `ts_rank_cd` puanıyla sıralanır.
 
-Kimlik ve numara sorgularında güçlüdür; eş anlamlıları kaçırır. Kırılımda görünen puan `ts_rank_cd` değeridir ve kosinüs benzerliğiyle aynı ölçekte değildir.
+Kimlik ve numara sorgularında iyi sonuç verir; eş anlamlıları kaçırır. Kırılımda görünen puan `ts_rank_cd` değeridir ve kosinüs benzerliğiyle aynı ölçekte değildir.
 
 ### Hibrit (`hybrid`, RRF)
 
@@ -271,11 +271,11 @@ RRF_puanı(d) = Σ  1 / (60 + sıra_s(d))      (s: her bir sıralama; d o sıral
 
 RRF yalnızca **sıraları** kullanır; kosinüs benzerliği ile `ts_rank_cd` gibi farklı ölçekteki puanları normalize etmek gerekmez. `k = 60` literatürdeki yaygın varsayılandır ve platformda sabittir.
 
-Platformun geliştirme makinesinde yapılan bir ölçümde tam kimlik sorgularında (`CVE-2024-3094` gibi) anahtar kelime araması, doğal dil sorgularında ise anlamsal arama açık ara öndeydi; hibrit, kimlik sorgularında ikisinin arasında kaldı, doğal dil sorgularında anlamsal aramayla aynı sonucu verdi. Bu bir garanti değil, tek bir korpustaki gözlemdir: kendi sorgu karışımınızda ölçün.
+Bir test korpusunda yapılan ölçümde tam kimlik sorgularında (`CVE-2024-3094` gibi) anahtar kelime araması, doğal dil sorgularında ise anlamsal arama açık ara öndeydi; hibrit, kimlik sorgularında ikisinin arasında kaldı, doğal dil sorgularında anlamsal aramayla aynı sonucu verdi. Bu bir garanti değil, tek bir korpustaki gözlemdir: kendi sorgu karışımınızda ölçün.
 
 ### Yeniden sıralama (cross-encoder)
 
-Bi-encoder (gömme modeli) sorguyu ve parçayı **ayrı ayrı** vektöre çevirir; hızlıdır ama ikisi arasındaki ince etkileşimi göremez. Cross-encoder sorgu ile parçayı **aynı ileri geçişte** okuyup tek bir ilgililik puanı üretir; daha isabetlidir ama her aday için ayrı hesap gerekir. Tipik desen: bi-encoder geniş bir aday kümesi getirir, cross-encoder bunları yeniden sıralar.
+Bi-encoder (gömme modeli) sorguyu ve parçayı ayrı ayrı vektöre çevirir; hızlıdır ama ikisi arasındaki ince etkileşimi göremez. Cross-encoder sorgu ile parçayı aynı ileri geçişte okuyup tek bir ilgililik puanı üretir; daha isabetlidir ama her aday için ayrı hesap gerekir. Tipik desen: bi-encoder geniş bir aday kümesi getirir, cross-encoder bunları yeniden sıralar.
 
 Değerlendirme formundaki **Yeniden sıralayıcı (isteğe bağlı)** alanından katalogdaki bir yeniden sıralama modelini (ör. `BAAI/bge-reranker-v2-m3`) ya da bu projede `cross-encoder-rerank` şablonuyla eğitilmiş bir versiyonu seçersiniz. Arşivlenmiş versiyonlar listelenmez. Seçince **Yeniden sıralanacak aday** alanı açılır; varsayılanı 30'dur ve **İlk K**'dan küçük olamaz. Tabloda yeniden sıralanan değerlendirmeler "yeniden sıralandı · N aday" rozetiyle görünür. Aynı ayar API'de şöyle verilir:
 
@@ -305,7 +305,7 @@ Projede **hazır** bir çıkarım oturumu varsa değerlendirme formunda **Yanıt
 
 | Alan | Varsayılan | Aralık | Ne yapar |
 |---|---|---|---|
-| **Bağlama giren parça** (`context_top_n`) | 5 | 0–50, en fazla **İlk K** | Yanıt istemine giren parça sayısı. **0**: kapalı kitap taban çizgisi; soru bağlamsız ve sistem istemi olmadan sorulur |
+| **Bağlama giren parça** (`context_top_n`) | 5 | 0–50, en fazla **İlk K** | Yanıt istemine giren parça sayısı. **0**: kapalı kitap taban çizgisi; soru bağlamsız ve varsayılan sistem istemi olmadan sorulur (kendi sistem isteminizi yazdıysanız o gönderilir) |
 | **Yanıt (token)** (`max_tokens`) | 256 | 1–8192 | Yanıtın azami token sayısı |
 | **Sistem istemi** (`system_prompt`) | Aşağıdaki varsayılan | En fazla 4000 karakter | Modelin davranış talimatı |
 
@@ -342,7 +342,7 @@ Uçtan uca değerlendirmede her cevap, modele verilen parçalarla karşılaştı
 
 **Yanıt kalitesi** paneli ortalama desteği ve kaynakta olmayan sayı içeren cevap sayısını gösterir; kırılımda her cevabın kendi değerleri yazar. Belgelerle sohbet de aynı fonksiyonu kullanır (`POST /api/v1/rag/grounding`).
 
-Ölçünün anlamlı olduğu kayıtlı hukuk değerlendirmelerinde (200 soru) sınandı:
+Göstergeler, hukuk verisiyle yapılmış dört kayıtlı değerlendirmede (200 soru) sınandı:
 
 | Değerlendirme | Kaynak desteği (ort.) | Kaynakta olmayan sayı içeren cevap |
 |---|---|---|
@@ -371,15 +371,15 @@ ROUGE-L kelime örtüşmesini ölçer; doğru ama farklı ifade edilmiş yanıtl
 
 ## Belgelerle sohbet
 
-Uçtan uca değerlendirme bir sorgu kümesini toplu ölçer. **Belgelerle sohbet** aynı boru hattını tek tek sorularla dener: bir çıkarım oturumunun sohbet ekranında bir indeks seçersiniz, her mesajda o indeksten ilgili parçalar getirilir ve isteme konur, cevabın altında hangi parçaların kullanıldığı görünür. Geliştirme amaçlıdır (ADR-0016): indeksin ve modelin gerçek sorularda nasıl davrandığını görmek için.
+Uçtan uca değerlendirme bir sorgu kümesini toplu ölçer. **Belgelerle sohbet** aynı boru hattını tek tek sorularla dener: bir çıkarım oturumunun sohbet ekranında bir indeks seçersiniz, her mesajda o indeksten ilgili parçalar getirilir ve isteme konur, cevabın altında hangi parçaların kullanıldığı görünür. Geliştirme amaçlıdır: indeksin ve modelin gerçek sorularda nasıl davrandığını görmek içindir.
 
 ### Gereken oturumlar
 
 | Oturum | Ne yapar | Ne zaman gerekir |
 |---|---|---|
-| **Sohbet oturumu** (metin üreten model) | Cevabı yazar | Her zaman; sohbet bu oturumun ekranındadır |
-| **Gömme oturumu** (indeksi kuran model, ör. `BAAI/bge-m3`) | Sorguyu vektöre çevirir | **Yalnız vektör** ya da **Hibrit** aramada |
-| **Yeniden sıralama oturumu** (ör. `BAAI/bge-reranker-v2-m3`) | Adayları puanlar | **Yeniden sırala** açıksa |
+| Sohbet oturumu (metin üreten model) | Cevabı yazar | Her zaman; sohbet bu oturumun ekranındadır |
+| Gömme oturumu (indeksi kuran model, ör. `BAAI/bge-m3`) | Sorguyu vektöre çevirir | **Yalnız vektör** ya da **Hibrit (vektör + kelime)** aramada |
+| Yeniden sıralama oturumu (ör. `BAAI/bge-reranker-v2-m3`) | Adayları puanlar | **Yeniden sırala** açıksa |
 
 Sorgu, indeksi kuran modelle **aynı model** tarafından gömülmelidir. Başka bir modelin vektörü bu indekste anlamsızdır: arama hata vermez ama ilgisiz parça getirir. Platform bu yüzden indeksin modelini sunmayan gömme oturumunu reddeder (`rag_embedding_session_mismatch`) ve vektör boyutu tutmazsa aramayı durdurur. Gömme oturumu indekslemeyle aynı kütüphaneyle (sentence-transformers) çalışır; sohbetteki sorgu vektörü değerlendirmedekiyle aynı yoldan üretilir.
 
@@ -406,13 +406,13 @@ Varsayılanlar ölçümden gelir. Hukuk korpusunda (1.392 soru, bge-m3 indeksi) 
 | Hibrit | 0,695 | 0,898 |
 | Hibrit + yeniden sıralama (30 aday, bge-reranker-v2-m3) | 0,879 | 0,968 |
 
-Sohbetteki arama değerlendirmeyle aynı sonucu verir: aynı 150 soruda üç yolun üçünde de ilk 10 parçanın sırası kayıtlı değerlendirmeyle birebir aynı çıktı (Mac, MPS). Arama süresi (p50) yalnız vektörde 39 ms, hibritte 135 ms, hibrit + 30 adayın yeniden sıralanmasında 1,2 sn'dir; cevabın üretimi buna eklenir.
+Sohbetteki arama değerlendirmeyle aynı sonucu verir: aynı 150 soruda üç yolun üçünde de ilk 10 parçanın sırası kayıtlı değerlendirmeyle birebir aynı çıktı. Test için kullanılan Mac'te (M5 Pro, 48 GB, MPS; bkz. [test ortamları](https://github.com/Yaman-yagiz/akort/blob/main/docs/test-environments.tr.md)) arama süresi (p50) yalnız vektörde 39 ms, hibritte 135 ms, hibrit + 30 adayın yeniden sıralanmasında 1,2 sn oldu; cevabın üretimi buna eklenir.
 
-Yeniden sıralama olmadan vektör araması hibritten iyidir; bu korpusta kelime araması tek başına gürültü katıyor. En iyi kurgu hibrit + yeniden sıralamadır, ama ikinci bir oturum ister; bu yüzden varsayılan kapalıdır. Kendi korpusunuzda sırayı [Retrieval değerlendirmesi](/app/docs/rag#retrieval-degerlendirmesi-metrikler) ile ölçün.
+Bu korpusta yeniden sıralama olmadan vektör araması hibritten iyi çıktı; kelime araması tek başına gürültü kattı. En iyi kurgu hibrit + yeniden sıralamadır, ama ikinci bir oturum ister; bu yüzden varsayılan kapalıdır. Kendi korpusunuzda sırayı [Retrieval değerlendirmesi](/app/docs/rag#retrieval-degerlendirmesi-metrikler) ile ölçün.
 
 ### İstem
 
-Her mesajda istem, uçtan uca değerlendirmedeki [istem şablonu](/app/docs/rag#istem-sablonu) ile **aynı fonksiyondan** kurulur: sistem istemi "yalnızca verilen bağlamdaki bilgilere dayanarak yanıtla", kullanıcı mesajı numaralı parçalar ve soru. Böylece sohbette gördüğünüz davranış ölçtüğünüz davranışla aynıdır.
+Her mesajda istem, uçtan uca değerlendirmedeki [istem şablonu](/app/docs/rag#istem-sablonu) ile aynı fonksiyondan kurulur: sistem istemi "yalnızca verilen bağlamdaki bilgilere dayanarak yanıtla", kullanıcı mesajı numaralı parçalar ve soru. Böylece sohbette gördüğünüz davranış ölçtüğünüz davranışla aynıdır.
 
 - **Sistem istemi** alanına bir şey yazarsanız varsayılan sistem isteminin yerine o gider.
 - Ekranda sorunuz yalın görünür; modele giden metin parçaları da içerir.
@@ -426,7 +426,7 @@ Cevap korpusta yoksa model bunu her zaman söylemez. Hukuk korpusunda olmayan bi
 
 Düşük puan da "cevap korpusta yok" demek değildir. Hukuk sorgu kümesinde (1.392 soru, hepsinin cevabı korpusta) en iyi yeniden sıralama puanı 0,2'nin altında kalan 36 sorunun 29'unda doğru parça ilk 5'te geldi. Platform bu yüzden puana göre uyarı göstermez.
 
-> **Not:** Sohbet oturumu ince ayarlı bir modelse, model eğitim verisindeki kalıbı sistem isteminden güçlü izleyebilir. Hukuk SFT modelinde "yalnızca bağlamdan yanıtla" talimatı taban modele göre daha zayıf izlendi. Modelin talimat izleme durumunu [Talimat izleme sınaması](/app/docs/cikarim#talimat-izleme-sinamasi) ile ölçün.
+> **Not:** Sohbet oturumu ince ayarlı bir modelse, model sistem isteminden çok eğitim verisindeki kalıbı izleyebilir. Hukuk SFT modelinde "yalnızca bağlamdan yanıtla" talimatı taban modele göre daha zayıf izlendi. Modelin talimat izleme durumunu [Talimat izleme sınaması](/app/docs/cikarim#talimat-izleme-sinamasi) ile ölçün.
 
 ### API
 
@@ -467,8 +467,8 @@ Yanıt `hits` (parça numarası, puan, metin, bağlam, kaynak satırı), `prompt
 | Gömme boyutu | Modelden | ≤ 1536 | Vektör boyutu | — |
 | **İlk K** (`top_k`) | 10 | 1–100 | Getirilip ölçülen parça sayısı | Yanıta kaç parça gireceğine göre |
 | **Arama stratejisi** (`retrieval_mode`) | Anlamsal | Anlamsal / Anahtar kelime / Hibrit (RRF) | Getirme yöntemi | Sorgu tipine göre; ölçerek |
-| `rerank_top_n` | Yok | 1–200, ≥ `top_k` | Yeniden sıralanacak aday sayısı | Yalnızca API |
-| `reranker_model_ref` / `reranker_model_version_id` | Yok | HF kimliği ya da versiyon | Cross-encoder | **Yeniden sıralayıcı** listesinden (katalog ya da proje versiyonu) |
+| **Yeniden sıralanacak aday** (`rerank_top_n`) | Yeniden sıralayıcı seçilince formda 30; API'de yok | 1–200, ≥ `top_k` | Yeniden sıralanacak aday sayısı | İlgili parça ilk K sıranın biraz altında kalıyorsa |
+| `reranker_model_ref` / `reranker_model_version_id` | Yok | HF kimliği ya da versiyon | Cross-encoder | **Yeniden sıralayıcı (isteğe bağlı)** listesinden (katalog ya da proje versiyonu) |
 | **Bağlama giren parça** (`context_top_n`) | 5 | 0–50, ≤ `top_k` | Yanıt istemine giren parça | Modelin bağlam penceresine göre; 0 ile RAG'siz taban çizgisi |
 | **Yanıt (token)** (`max_tokens`) | 256 | 1–8192 | Yanıt uzunluğu | Uzun yanıt bekleniyorsa |
 | **Sistem istemi** | Yukarıdaki varsayılan | ≤ 4000 karakter | Yanıt davranışı | Atıf ya da biçim istiyorsanız |
@@ -506,9 +506,9 @@ ndcg@5      = 1,062 / 1,631 ≈ 0,651
 recall@1    = 0,   hit_rate@1 = 0,   mrr@1 = 0
 ```
 
-Değerlendirmeler tablosu her ölçüm için **recall@10** ve **nDCG@10**'u gösterir; İlk K 10'dan küçükse ölçülen en büyük k gösterilir ve yanında *"top_k=5 ile ölçüldü"* gibi bir not durur.
+Değerlendirmeler tablosu her ölçüm için recall@10 ve nDCG@10'u gösterir; İlk K 10'dan küçükse ölçülen en büyük k gösterilir ve yanında *"top_k=5 ile ölçüldü"* gibi bir not durur.
 
-> **Not:** Değerlendirmeler sayfasındaki metriklerden farklı olarak Retrieval metrikleri **güven aralığı taşımaz**. 30 sorguluk bir kümede recall@10'daki 0,05'lik fark büyük olasılıkla gürültüdür (bkz. [Değerlendirme](/app/docs/degerlendirme) bölümündeki belirsizlik anlatımı). Karar vermeden önce sorgu sayısını artırın ve sorgu bazında kırılıma bakın.
+> **Not:** Değerlendirmeler sayfasındaki metriklerden farklı olarak Retrieval metrikleri güven aralığı taşımaz. 30 sorguluk bir kümede recall@10'daki 0,05'lik fark büyük olasılıkla gürültüdür (bkz. [Değerlendirme](/app/docs/degerlendirme) bölümündeki belirsizlik anlatımı). Karar vermeden önce sorgu sayısını artırın ve sorgu bazında kırılıma bakın.
 
 ### Sorgu bazında kırılım
 
@@ -546,26 +546,26 @@ Yeniden sıralayıcı için aynı akışı yeniden sıralamasız / yeniden sıra
 
 1. **Sorgu bazında** kırılımda kaçırılan (**Iskaladı**) parçayı ve ilk sıraya çıkan parçayı okuyun. İlgili parça gerçekten soruyu yanıtlıyor mu? Etiketleme hatası, düşündüğünüzden sık görülür.
 2. İndeks ayrıntısında **Kesilen parçalar**'a bakın. İlgili bilgi parçanın sonundaysa ve parça kesiliyorsa, model o kısmı hiç görmemiştir.
-3. Model e5 ailesindense **Önek politikası** "e5" mi? Eski (bu özellikten önce kurulmuş) indeksler öneksiz olabilir; yeniden indeksleyin.
+3. Model e5 ailesindense **Önek politikası** "e5" mi? Önek desteğinden önce kurulmuş indeksler öneksiz olabilir; yeniden indeksleyin.
 4. Sorgular kimlik, kod ya da numara içeriyorsa **Anahtar kelime** ya da **Hibrit (RRF)** stratejisini deneyin.
-5. İlgili parça ilk 20–50 adayda ama ilk 10'da değilse yeniden sıralayıcı deneyin (API).
+5. İlgili parça ilk 20–50 adayda ama ilk 10'da değilse yeniden sıralayıcı deneyin.
 6. Hepsi yetmiyorsa gömme modelini kendi verinizle ince ayarlayın.
 
 ### Parça çok büyük ya da çok küçük
 
-- **Çok büyük:** Kesilen parça sayısı yüksek; bir parça birden çok konuyu kapsıyor ve doğru parça getirilse bile yanıt bağlamda boğuluyor; precision@k düşük. **Parça boyutu**'nu küçültün ya da daha uzun bağlamlı bir model seçin.
-- **Çok küçük:** Yanıt iki parçaya bölünüyor; sorguyla eşleşen parça yanıtın kendisini taşımıyor; hit rate iyi ama uçtan uca yanıt kötü. **Parça boyutu**'nu büyütün ya da **Parça çakışması**'nı cümle boyunun üstüne çıkarın.
+- Parça çok büyükse kesilen parça sayısı yüksektir; bir parça birden çok konuyu kapsar ve doğru parça getirilse bile yanıt bağlamda kaybolur; precision@k düşüktür. **Parça boyutu**'nu küçültün ya da daha uzun bağlamlı bir model seçin.
+- Parça çok küçükse yanıt iki parçaya bölünür; sorguyla eşleşen parça yanıtın kendisini taşımaz; hit rate iyi ama uçtan uca yanıt kötüdür. **Parça boyutu**'nu büyütün ya da **Parça çakışması**'nı cümle boyunun üstüne çıkarın.
 
 Parçalama ayarlarını karşılaştırmak için her ayar için ayrı bir korpus kurmanız gerekir. Parça numaraları korpusa özgü olduğundan her korpus için ilgili parçaları yeniden işaretlenmiş ayrı bir sorgu kümesi gerekir ve karşılaştırma sekmesi bu ikisini yan yana koymaz; sayıları siz karşılaştırırsınız. Bu durumda ilgililik etiketleri de korpustan korpusa değiştiği için farkı temkinli yorumlayın.
 
-> **İpucu:** Parçalama karşılaştırmasında recall@k'yı, aynı **karakter bütçesine** denk gelecek k'larda karşılaştırmak daha adildir (ör. 512 karakterlik parçada k=10 ile 1024 karakterlik parçada k=5 aynı bağlam uzunluğunu verir). Bu genel bir ölçüm önerisidir; platform bu dönüşümü kendisi yapmaz.
+> **İpucu:** Parçalama karşılaştırmasında recall@k'yı, aynı karakter bütçesine denk gelecek k'larda karşılaştırmak daha adildir (ör. 512 karakterlik parçada k=10 ile 1024 karakterlik parçada k=5 aynı bağlam uzunluğunu verir). Bu genel bir ölçüm önerisidir; platform bu dönüşümü kendisi yapmaz.
 
 ### Türkçe metinde embedding seçimi
 
 - Arayüzdeki varsayılan `all-MiniLM-L6-v2` İngilizce ağırlıklıdır (genel bilgi). Türkçe korpusta en az bir çok dilli modeli de indeksleyip karşılaştırın: katalogda `intfloat/multilingual-e5-small` (küçük, hızlı, e5 önekleri otomatik) ve `BAAI/bge-m3` (daha büyük, 8192 token bağlam) vardır.
 - Model seçimini sezgiyle değil, kendi sorgu kümenizle yapın: aynı korpus, aynı sorgu kümesi, farklı indeksler.
 - Türkçenin eklemeli yapısı anahtar kelime aramasını zorlaştırır; platformun anahtar kelime araması bu yüzden Türkçe harf katlama ve 5 harflik önek eşlemesi kullanır. Anlamsal modeliniz Türkçede zayıfsa **Hibrit (RRF)** iyi bir dengeleyici olabilir.
-- Büyük bir model (ör. bge-m3) CPU'da yavaş indeksler: bu makinede bge-m3 indeksi CPU'da 48 dakika sürdü, bge-reranker-v2-m3 ile 19.470 çiftin yeniden sıralanması CPU'da 6 saati aştı, GPU'da 19 dakika sürdü. GPU boşken başlatılan iş GPU'da koşar; CPU kuyruğunun süre sınırı `CPU_JOB_TIMEOUT_HOURS`'tur ([Donanım, bellek ve kapasite](/app/docs/donanim)).
+- Büyük bir model (ör. bge-m3) CPU'da yavaş indeksler. Test için kullanılan Linux iş istasyonunda (16 çekirdekli CPU, 8 GB'lık RTX 4060) bge-m3 indeksi CPU'da 48 dakika sürdü; bge-reranker-v2-m3 ile 19.470 çiftin yeniden sıralanması CPU'da 6 saati aştı, GPU'da 19 dakika sürdü. GPU boşken başlatılan iş GPU'da koşar; CPU kuyruğunun süre sınırı `CPU_JOB_TIMEOUT_HOURS`'tur ([Donanım, bellek ve kapasite](/app/docs/donanim)).
 
 ### Bütün sorgularda recall sıfır ya da çok düşük
 
@@ -595,7 +595,7 @@ Başarısız indeks ve değerlendirmelerde kırmızı kutu, kök nedeni (konteyn
 - Korpus doğru **Metin alanı**ndan kuruldu mu; önizlemede kırmızı uyarı kalmadı mı?
 - İndeks ayrıntısında **Kesilen parçalar** sıfır ya da kabul edilebilir mi; e5 modellerinde önek politikası "e5" mi?
 - Sorgu kümesi, korpusu bilen biri tarafından, ilgili parçalar okunarak hazırlandı mı; yeterince sorgu var mı (metrikler güven aralığı taşımaz)?
-- Taban model ile aday model **aynı korpus, aynı sorgu kümesi, aynı İlk K ve aynı strateji** ile mi ölçüldü?
+- Taban model ile aday model aynı korpus, aynı sorgu kümesi, aynı İlk K ve aynı stratejiyle mi ölçüldü?
 - Anlamsal, anahtar kelime ve hibrit stratejiler kendi sorgu karışımınızda denendi mi?
 - Yeniden sıralayıcı kullanılıyorsa katkısı ayrı bir değerlendirmeyle ölçüldü mü?
 - Uçtan uca ölçümde referans yanıtlar yazıldı mı; normalize ROUGE-L ile birlikte birkaç yanıt elle okundu mu?

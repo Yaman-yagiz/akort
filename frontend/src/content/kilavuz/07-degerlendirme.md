@@ -6,10 +6,10 @@ Bu bölümde bir modeli eğitimden bağımsız, sabit bir veri üzerinde nasıl 
 
 Eğitim sırasında gördüğünüz kayıp (loss) eğrisi, modelin **eğitim hedefini** ne kadar iyi optimize ettiğini söyler; işinizi ne kadar iyi yaptığını söylemez. İkisi birçok nedenle ayrışır:
 
-- **Kayıp, görev metriği değildir.** Bir sınıflandırıcının çapraz entropisi düşerken makro F1'i yerinde sayabilir; bir dil modelinin perplexity'si iyileşirken talimatlara uyması kötüleşebilir.
-- **Doğrulama verisi artık "temiz" değildir.** Erken durdurma ve en iyi checkpoint seçimi doğrulama bölümüne bakarak yapılır. O bölümde ölçülen sayı, seçim yüzünden iyimser çıkar (genel ML bilgisi: *seçim yanlılığı*).
-- **Üretim kalitesi kayıpta görünmez.** Kayıp, referans yanıtın olasılığını ölçer; modelin kendi ürettiği metnin ne kadar doğru olduğunu ölçmez.
-- **Karşılaştırma için sabit bir ölçüt gerekir.** "v3, v2'den iyi mi?" sorusu ancak ikisi aynı veri, aynı bölüm ve aynı metrik ayarıyla ölçüldüyse yanıtlanabilir.
+- Kayıp, görev metriği değildir. Bir sınıflandırıcının çapraz entropisi düşerken makro F1'i yerinde sayabilir; bir dil modelinin perplexity'si iyileşirken talimatlara uyması kötüleşebilir.
+- Doğrulama verisi artık "temiz" değildir. Erken durdurma ve en iyi checkpoint seçimi doğrulama bölümüne bakarak yapılır. O bölümde ölçülen sayı, seçim yüzünden iyimser çıkar (genel ML bilgisi: *seçim yanlılığı*).
+- Üretim kalitesi kayıpta görünmez. Kayıp, referans yanıtın olasılığını ölçer; modelin kendi ürettiği metnin ne kadar doğru olduğunu ölçmez.
+- Karşılaştırma için sabit bir ölçüt gerekir. "v3, v2'den iyi mi?" sorusu ancak ikisi aynı veri, aynı bölüm ve aynı metrik ayarıyla ölçüldüyse yanıtlanabilir.
 
 Akort'ta değerlendirme bu yüzden ayrı bir iştir: model, sabitlenmiş bir **değerlendirme setinin** test bölümünde tahmin üretir; puanlar tek bir yerde hesaplanır ve her sonuç bir baseline'a karşı, güven aralığıyla raporlanır.
 
@@ -146,13 +146,13 @@ Bir değerlendirmenin kuyruğa girip dakikalar sonra anlamsız bir hatayla düş
 
 `llm-sft` değerlendirmesinde model yüklenirken quantization uygulanabilir:
 
-- Sette `quantization` **verilmemişse** (ya da `auto` ise) taban, modelin **sunulduğu** hassasiyetle, yani bf16 (`none`) yüklenir. Bf16 taban bu kartta sığmıyorsa (ağırlıklar × 1,2 + 1 GB, açık oturumların tuttuğu bellek düşülmüş kapasiteyi aşıyorsa) `4bit-nf4` kullanılır. Bitsandbytes olmayan makinede (ör. Apple Silicon Mac) her zaman `none`.
+- Sette `quantization` **verilmemişse** (ya da `auto` ise) taban, modelin **sunulduğu** hassasiyetle, yani bf16 (`none`) yüklenir. Bf16 taban makinedeki karta sığmıyorsa (ağırlıklar × 1,2 + 1 GB, açık oturumların tuttuğu bellek düşülmüş kapasiteyi aşıyorsa) `4bit-nf4` kullanılır. Bitsandbytes olmayan makinede (ör. Apple Silicon Mac) her zaman `none`.
 - Seçilen hassasiyet, nedeni ve modelin hangi quantization ile eğitildiği koşuya yazılır. Rapor sayfası bunu **Ölçüm hassasiyeti** kutusunda söyler. Model QLoRA ile eğitilip bf16 tabanla ölçüldüyse bu da yazılır.
 - Sette **açıkça** `4bit-nf4` ya da `8bit` seçtiyseniz ve makinede bitsandbytes yoksa iş `bitsandbytes_unavailable` ile reddedilir. Açık seçiminiz sessizce değiştirilmez; aksi halde başka bir şeyi ölçmüş olurdunuz.
 
 `4bit-nf4` belleği azaltır ama ölçülen model artık sunulan model değildir. Farklı hassasiyetle ölçülmüş iki koşu karşılaştırılmaz: terfi kapısı aday ile mevcut versiyonun hassasiyeti farklıysa (ya da mevcut versiyonun hassasiyeti kayıtlı değilse) kararı vermez ve mevcut versiyonu aynı setle yeniden değerlendirmenizi ister (gerekçe yazarak geçilebilir). **Önceki versiyon** baseline'ı da aynı nedenle kullanılmaz. Bellek etkisi için [Donanım, bellek ve kapasite](/app/docs/donanim) bölümüne bakın.
 
-> **Dikkat:** QLoRA ile, yani 4-bit tabanla eğitilen bir adaptör, 4-bit tabanla ölçülünce en iyi sonucunu verir. Oysa çıkarım oturumu (vLLM), birleştirilmiş safetensors ve GGUF dışa aktarımı adaptörü **bf16** tabana takar. Canlı ölçüm (RTX 4060, 2026-10-09, Qwen2.5 1.5B, aynı tarif, altın set ROUGE-L): QLoRA adaptörü 4-bit tabanla 1,000, bf16 tabanla 0,470, vLLM oturumunda 0,408; bf16 LoRA üçünde de 1,000. Varsayılan ölçüm bu yüzden bf16'dır; eğitim varsayılanı da bf16 LoRA'dır (bellek yetmezse QLoRA).
+> **Dikkat:** QLoRA ile, yani 4-bit tabanla eğitilen bir adaptör, 4-bit tabanla ölçülünce en iyi sonucunu verir. Oysa çıkarım oturumu (vLLM), birleştirilmiş safetensors ve GGUF dışa aktarımı adaptörü **bf16** tabana takar. 8 GB'lık referans kartta (RTX 4060, bkz. [Test ortamları](https://github.com/Yaman-yagiz/akort/blob/main/docs/test-environments.tr.md)) Qwen2.5 1.5B ile aynı tarifle eğitilen adaptörlerin altın setteki ROUGE-L değerleri: QLoRA adaptörü 4-bit tabanla 1,000, bf16 tabanla 0,470, vLLM oturumunda 0,408; bf16 LoRA üçünde de 1,000. Varsayılan ölçüm bu yüzden bf16'dır; eğitim varsayılanı da bf16 LoRA'dır (bellek yetmezse QLoRA).
 
 > **Teknik ayrıntı:** `4bit-nf4`, `BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=bfloat16, bnb_4bit_use_double_quant=True)` ile yüklenir; `8bit` için `load_in_8bit=True`. Sınıflandırma ve ASR yolları modeli quantization olmadan yükler. Değerlendirme işleri GPU kuyruğuna alınır.
 
@@ -243,18 +243,18 @@ Olasılık tabanlı metrikler (ROC-AUC, PR-AUC, sabit TPR'de FPR, alarm hacmi, k
 3. İki sınıflı modelde modelin son sınıfı.
 4. Setteki azınlık sınıfı.
 
-Çok sınıflı bir sette yalnızca "olayın yokluğunu" anlatan bir sınıf (ör. `benign`) varsa diğerleri birlikte pozitif sayılır; yoksa bu metrikler hesaplanmaz ve rapor `positive_label` ya da `negative_labels` vermenizi ister. Pozitif skor, pozitif sınıf(lar)ın model olasılıklarının toplamıdır.
+Çok sınıflı bir sette "olayın yokluğunu" anlatan bir ya da daha fazla sınıf (ör. `benign`, `normal`) varsa geri kalan sınıfların hepsi birlikte pozitif sayılır; yoksa bu metrikler hesaplanmaz ve rapor `positive_label` ya da `negative_labels` vermenizi ister. Pozitif skor, pozitif sınıf(lar)ın model olasılıklarının toplamıdır.
 
 - **ROC-AUC:** Eşik taranırken `TPR = TP / P` ile `FPR = FP / N` arasındaki eğrinin altındaki alan. 0,5 rastgele, 1,0 kusursuz sıralamadır. Negatif sınıf çok büyükse iyimser görünebilir (genel ML bilgisi).
 - **PR-AUC:** Kesinlik-duyarlılık eğrisinin özeti; platform bunu *ortalama kesinlik* olarak hesaplar: `AP = Σ (R_n − R_(n−1)) × P_n`. Rastgele bir modelin PR-AUC'si pozitif sınıfın oranına eşittir; dengesiz verilerde ROC-AUC'den daha bilgilendiricidir.
 
 **PR-AUC** sekmesi iki eğriyi de çizer. Eğriler en fazla 500 noktayla saklanır; nokta seçimi eşit aralıklıdır ve ilk/son nokta korunur.
 
-> **Teknik ayrıntı:** Eşit skorlar tek bir eşikte gruplanır; böylece eğrideki her (FPR, TPR) noktası `skor ≥ eşik` kuralıyla gerçekten elde edilebilir. Gruplanmadığında aynı veri karıştırılınca AUC değişebiliyordu.
+> **Teknik ayrıntı:** Eşit skorlar tek bir eşikte gruplanır; böylece eğrideki her (FPR, TPR) noktası `skor ≥ eşik` kuralıyla gerçekten elde edilebilir. Gruplanmasaydı, aynı veri farklı sırayla verildiğinde AUC değişebilirdi.
 
 #### Sabit TPR'de FPR ve alarm hacmi
 
-"Saldırıların %95'ini yakalamak istiyorsam kaç yanlış alarm öderim?" sorusunun yanıtıdır. **Sabit TPR'de FPR** tablosu, her hedef TPR (varsayılan 0,90 / 0,95 / 0,99) için bu hedefi sağlayan **en yüksek eşiği**, o eşikteki gerçek TPR ve FPR'yi gösterir. **Alarm hacmi (1000 örnek başına)**, o eşikte 1000 örnekten kaçının pozitif işaretleneceğidir: `alarm hacmi = (skor ≥ eşik olan örnek / toplam) × 1000`. Eşik yuvarlanmaz; yuvarlanmış bir eşik raporlanan noktayı elde edilemez kılabilirdi.
+"Saldırıların %95'ini yakalamak istiyorsam kaç yanlış alarm öderim?" sorusunun yanıtıdır. **Sabit TPR’de FPR** tablosu, her hedef TPR (varsayılan 0,90 / 0,95 / 0,99) için bu hedefi sağlayan **en yüksek eşiği**, o eşikteki gerçek TPR ve FPR'yi gösterir. **Alarm hacmi (1000 örnek başına)**, o eşikte 1000 örnekten kaçının pozitif işaretleneceğidir: `alarm hacmi = (skor ≥ eşik olan örnek / toplam) × 1000`. Eşik yuvarlanmaz; yuvarlanmış bir eşik raporlanan noktayı elde edilemez kılabilirdi.
 
 #### Kalibrasyon: Brier, ECE ve güvenilirlik diyagramı
 
@@ -280,8 +280,6 @@ Sette `subgroup_field` verildiyse (ör. `cinsiyet`, `hastane`), **Sonuçlar** se
 
 Model her örnekte **son asistan yanıtını** üretir; istem, o yanıta kadarki konuşmanın tamamıdır. Çok turlu bir `messages` satırında önceki asistan yanıtları istemde kalır. Referans son asistan yanıtıdır. Konteyner ve oturum yolu aynı kuralı kullanır.
 
-> **Not:** 9 Ekim 2026'dan önceki koşturucu istemden bütün asistan mesajlarını atıyordu. Çok turlu veride model art arda kullanıcı mesajları görüyor, kendi önceki yanıtlarını görmüyordu. O tarihten önceki çok turlu ölçümlerin ROUGE-L ve tam eşleşmesi bugünkülerle karşılaştırılamaz; kayıp aynı kalır.
-
 #### Değerlendirme kaybı ve perplexity
 
 **Değerlendirme loss**, her örnekte yalnızca **referans yanıt token'ları** üzerindeki ortalama negatif log-olabilirliktir; istem token'ları maskelenir ve sonuç örneklere göre ortalanır. Bu, eğitimdeki `eval/loss` ile aynı kapsamdır (varsayılan `train_on_completions_only` maskesi), ama farklı bölümlerde ölçüldükleri için birebir aynı sayı beklemeyin.
@@ -306,15 +304,13 @@ P = LCS / yanıttaki kelime    R = LCS / referanstaki kelime    ROUGE-L = 2PR / 
 
 #### Ham ve normalize puan
 
-Ham **Tam eşleşme** ve **ROUGE-L** büyük/küçük harfe ve noktalamaya duyarlıdır: "Ankara." ile "ankara" eşleşmez. **ROUGE-L (normalize)** ve **Tam eşleşme (normalize)** aynı hesabı normalize metinde yapar: NFKC, I/İ/ı'nin hepsi "i", küçük harf, noktalama boşluğa döner, boşluklar teke iner. RAG yanıt metrikleri de aynı kuralı kullanır. ASR'deki ham ve normalize WER gibi ikisi ayrı raporlanır; ham puanların hesabı değişmedi, eski sonuçlarla karşılaştırma bozulmaz. `llm-sft` setinin birincil metriği arayüzde `eval_loss`'tur; API'de `metric_config.primary_metric: "rouge_l_normalized"` ile normalize ROUGE-L seçilebilir. Literatürdeki ROUGE de metni normalize eder; başka çalışmalarla karşılaştırırken normalize puanı kullanın. Ölçüm (2026-10-13, Türkçe Dolly, 222 örnek): ham ROUGE-L 0,270, normalize yaklaşık 0,32.
+Ham **Tam eşleşme** ve **ROUGE-L** büyük/küçük harfe ve noktalamaya duyarlıdır: "Ankara." ile "ankara" eşleşmez. **ROUGE-L (normalize)** ve **Tam eşleşme (normalize)** aynı hesabı normalize metinde yapar: NFKC, I/İ/ı'nin hepsi "i", küçük harf, noktalama boşluğa döner, boşluklar teke iner. RAG yanıt metrikleri de aynı kuralı kullanır. ASR'deki ham ve normalize WER gibi ikisi ayrı raporlanır. `llm-sft` setinin birincil metriği arayüzde `eval_loss`'tur; API'de `metric_config.primary_metric: "rouge_l_normalized"` ile normalize ROUGE-L seçilebilir. Literatürdeki ROUGE de metni normalize eder; başka çalışmalarla karşılaştırırken normalize puanı kullanın. Farkın büyüklüğüne bir örnek: Türkçe Dolly verisinin 222 örneğinde ham ROUGE-L 0,270, normalize ROUGE-L yaklaşık 0,32 çıktı.
 
 > **Not:** Platformda BLEU, chrF, METEOR ya da BERTScore yoktur. Üretken görevlerde kelime örtüşmesinin ötesine geçmek için [LLM-as-a-judge](/app/docs/degerlendirme#llm-as-a-judge) kullanılır.
 
 ### Konuşma tanıma (`asr`)
 
 Model, NVIDIA kurulumunda GPU'da çalışır. Üretim her satırın `language` alanıyla ve `transcribe` göreviyle zorlanır, yani eğitimdeki `<|dil|><|transcribe|>` önekiyle aynıdır; Whisper dili kendisi tahmin etmez.
-
-> **Not:** 9 Ekim 2026'dan önceki ASR ölçümlerinde model CPU'da çalışıyor ve dil tahmin ediliyordu. Ayrıca o tarihten önce eğitilen Whisper LoRA modelleri bir belirteç kaymış etiketlerle eğitilmişti: kayıp düşerken üretim döngüye girebiliyordu. Bu tür modelleri yeniden eğitin.
 
 #### WER ve CER
 
@@ -438,7 +434,7 @@ Yargıç da bir modeldir: kendi önyargısı ve hatası vardır. Bir sayı üret
 
 ### Yapılandırma
 
-Yargıç yalnızca `llm-sft` setlerinde açılabilir (sınıflandırmada doğru/yanlış zaten vardır; rubrik eklemek gürültü olur). **Değerlendirme seti oluştur** penceresinde görev tipi `llm-sft` iken **LLM-as-a-judge (yargıç)** anahtarı açılır: yargıç modeli katalogdaki metin üreten modellerden seçilir, rubriğe 1–6 ölçüt (anahtar + açıklama) yazılır, ölçek alt ve üst sınırı verilir. Eksik ya da sunucunun reddedeceği bir ayar (model yok, yarım ölçüt, tekrarlanan anahtar, geçersiz ölçek) pencerede söylenir ve oluşturmayı kilitler. API'de karşılığı `metric_config.judge`'dır:
+Yargıç yalnızca `llm-sft` setlerinde açılabilir (sınıflandırmada doğru/yanlış zaten vardır; rubrik eklemek gürültü olur). **Set oluştur** penceresinde görev tipi `llm-sft` iken **LLM-as-a-judge (yargıç)** anahtarı açılır: yargıç modeli katalogdaki metin üreten modellerden seçilir, rubriğe 1–6 ölçüt (anahtar + açıklama) yazılır, ölçek alt ve üst sınırı verilir. Eksik ya da sunucunun reddedeceği bir ayar (model yok, yarım ölçüt, tekrarlanan anahtar, geçersiz ölçek) pencerede söylenir ve oluşturmayı kilitler. API'de karşılığı `metric_config.judge`'dır:
 
 ```json
 {
@@ -558,7 +554,7 @@ ilk konum oranı = ilk sıradaki cevabın seçildiği karar sayısı / (2 × çi
 Yargıç tutarlı, tarafsız ve okunabilir olup yine de **tutarlı biçimde yanlış** olabilir. Bunu ancak dışarıdan bir ölçüt söyler: aynı örneklere bir insanın verdiği puan.
 
 1. Tamamlanmış, yargıçlı bir değerlendirmenin **Yargıç** sekmesinde, uyum henüz ölçülmediyse **İnsan referans seti oluştur (50 örnek)** düğmesi referans kümesini üretir ve etiketleme projesini açar (API: `POST /api/v1/labeling/judge-reference`, `eval_run_id`, varsayılan 50 örnek, sabit tohum 42). Yalnızca yargıcın puanladığı örnekler seçilir.
-2. Küme, bir etiketleme projesi olarak açılır. Etiketleyici ölçütü, soruyu, beklenen cevabı ve modelin cevabını görür ve yargıcınkiyle aynı ölçekte bir puan seçer (klavyede 1–9, 10 için 0); **yargıcın puanını görmez**. Görseydi puanı ona demirlenir ve ölçüm uyumu değil etkiyi ölçerdi. Emin olunamayan görevler "emin değilim" olarak işaretlenir ve uyuma katılmaz. Etiketleme için [Veri setleri ve etiketleme](/app/docs/veri) bölümüne bakın.
+2. Küme, bir etiketleme projesi olarak açılır. Etiketleyici ölçütü, soruyu, beklenen cevabı ve modelin cevabını görür ve yargıcınkiyle aynı ölçekte bir puan seçer (klavyede 1–9, 10 için 0); **yargıcın puanını görmez**. Görseydi puanı ona demirlenir ve ölçüm uyumu değil etkiyi ölçerdi. Emin olunamayan görevler **Belirsiz işaretle** ile işaretlenir ve uyuma katılmaz. Etiketleme için [Veri setleri ve etiketleme](/app/docs/veri) bölümüne bakın.
 3. Etiketleme bitince projenin üstündeki **Yargıç uyumunu hesapla** düğmesi (API: `POST /api/v1/labeling/projects/<proje>/judge-agreement`) uyumu hesaplar, kaynak değerlendirmenin hükmünü yeniler ve değerlendirmeye döner.
 
 **İnsan referansıyla uyum** paneli üç sayı gösterir:
@@ -590,11 +586,11 @@ Literatürde bilinen başlıca yargıç önyargıları ve platformdaki karşıl�
 
 ### Neden yerel yargıç?
 
-Platformda yargıç her zaman katalogdan ya da Hugging Face kimliğiyle seçilen ve değerlendirme konteynerinde **yerel olarak** yüklenen bir modeldir; harici bir API'yi yargıç olarak çağıran bir yol yoktur. Bunun gerekçeleri:
+Platformda yargıç her zaman katalogdan ya da Hugging Face kimliğiyle seçilen ve kendi makinenizde çalışan bir modeldir: ya değerlendirme konteynerinde yüklenir ya da çıkarım oturumlarınızdan biri onu sunar. Harici bir API'yi yargıç olarak çağıran bir yol yoktur. Bunun gerekçeleri:
 
-- **Veri ofiste kalır.** Yargıç her örneğin sorusunu, referansını ve modelin cevabını görür; değerlendirme verisi çoğu zaman eğitim verisi kadar hassastır.
-- **Kimlik sabittir.** Parmak izi, model kimliği değişmediği sürece anlamlıdır. Uzak bir API'nin arkasındaki model aynı ad altında sessizce değişebilir; parmak izi bunu göremez ve trend grafiği elma ile armudu karşılaştırır.
-- **Tekrarlanabilirlik.** Örneklemesiz yerel üretim, aynı girdiye aynı puanı verir.
+- Veri makinenizden çıkmaz: yargıç her örneğin sorusunu, referansını ve modelin cevabını görür; değerlendirme verisi çoğu zaman eğitim verisi kadar hassastır.
+- Yargıcın kimliği sabit kalır: parmak izi, model kimliği değişmediği sürece anlamlıdır. Uzak bir API'nin arkasındaki model aynı ad altında sessizce değişebilir; parmak izi bunu göremez ve trend grafiği elma ile armudu karşılaştırır.
+- Tekrarlanabilirlik: örneklemesiz yerel üretim, aynı girdiye aynı puanı verir.
 
 Bedeli: yerel yargıç GPU belleği tüketir ve küçük modeller zayıf yargıçtır. Bunu gizlemek yerine geçerlilik kontrolleri görünür kılar.
 

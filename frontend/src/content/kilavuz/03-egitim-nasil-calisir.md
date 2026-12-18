@@ -151,19 +151,19 @@ Platform tek makine için tasarlanmıştır ve kuyruk olarak Redis üzerinde **a
 | Kuyruk | Worker | Eşzamanlılık | Ne koşar |
 |---|---|---|---|
 | `gpu` | `worker-gpu` | `GPU_WORKER_MAX_JOBS` (varsayılan **1**; DGX Spark'ta 6, bellek defteriyle) | Tüm eğitimler (GPU istemeyen şablonlar dahil), değerlendirmeler, GPU isteyen dışa aktarımlar (`merged-safetensors`, `vllm-ready`), çıkarım oturumunun başlatılması; GPU şeridi boşken başlatılan RAG indeksleme ve değerlendirmesi |
-| `cpu` | `worker-cpu` | `CPU_WORKER_MAX_JOBS` (varsayılan 4) | Veri doğrulama ve içe aktarma, diğer dışa aktarımlar, GPU meşgulken başlatılan RAG işleri, çıkarım oturumunu durdurma ve kapasite ölçümü, webhook |
+| `cpu` | `worker-cpu` | `CPU_WORKER_MAX_JOBS` (varsayılan 4; DGX Spark kurulum profilinde 1) | Veri doğrulama ve içe aktarma, ses analizi, diğer dışa aktarımlar, GPU meşgulken başlatılan RAG işleri, çıkarım oturumunu durdurma ve kapasite ölçümü, talimat izleme sınaması, webhook |
 
 Bir işin en uzun süresi GPU kuyruğunda `TRAINING_JOB_TIMEOUT_HOURS` (varsayılan 24), CPU kuyruğunda `CPU_JOB_TIMEOUT_HOURS` (varsayılan 6) saattir. Süreyi aşan işin konteyneri durdurulur ve iş `failed` olur.
 
-RAG işinin kuyruğunu `RAG_DEVICE` belirler. `auto` (varsayılan) seçildiğinde iş, eğitim, değerlendirme, GPU dışa aktarımı ya da açık çıkarım oturumu yoksa GPU kuyruğuna gider ve gömme konteyneri GPU alır; GPU meşgulse CPU kuyruğuna gider. `cpu` her zaman CPU kuyruğudur. `gpu` CUDA düğümü varsa her zaman GPU kuyruğudur; iş, koşan eğitimin bitmesini bekler. Kayıt, işin gerçekten çalıştığı cihazı (`device`) taşır. Canlı ölçüm (RTX 4060, 2026-10-09): bge-reranker-v2-m3 ile 19.470 çifti CPU'da yeniden sıralamak 6 saati aşmıştı.
+RAG işinin kuyruğunu `RAG_DEVICE` belirler. `auto` (varsayılan) seçildiğinde iş, eğitim, değerlendirme, GPU dışa aktarımı ya da açık çıkarım oturumu yoksa GPU kuyruğuna gider ve gömme konteyneri GPU alır; GPU meşgulse CPU kuyruğuna gider. `cpu` her zaman CPU kuyruğudur. `gpu` CUDA düğümü varsa her zaman GPU kuyruğudur; iş, koşan eğitimin bitmesini bekler. Kayıt, işin gerçekten çalıştığı cihazı (`device`) taşır. Fark büyüktür: 8 GB'lık referans kartlı iş istasyonunda (RTX 4060, bkz. [Test ortamları](https://github.com/Yaman-yagiz/akort/blob/main/docs/test-environments.tr.md)) bge-reranker-v2-m3 ile 19.470 sorgu-parça çiftini yeniden sıralamak CPU'da 6 saatlik iş sınırını aştı, GPU'da 19 dakika sürdü.
 
 Beklenmedik bir hatayla düşen yürütücünün konteyneri durdurulur, iş nedeniyle kapanır (`runner_error`). Yürütücünün silemediği iş dizinlerini CPU worker 10 dakikada bir siler: dizinin kaydı bitmiş ve bir saatten eski olmalı, dizine ait bir konteyner de olmamalı.
 
-Periyodik bakım işleri (sahipsiz iş taraması dakikada bir, checkpoint GC saatte bir, düğüm kalp atışı 15 saniyede bir, gözetim süpürmesi dakikada bir, sahipsiz iş dizini temizliği 10 dakikada bir) bu iki worker'ın içinde zamanlanmış görev (cron) olarak koşar. Kodda `maintenance` adlı bir kuyruk sabiti vardır ve altyapı API'si onun uzunluğunu da raporlar, ama ona bağlı ayrı bir worker yoktur.
+Sık yapılan bakım işleri iki worker sürecinin içinde, kendi döngülerinde koşar ve iş yuvası tutmaz; bu yüzden uzun bir eğitim sürerken de çalışır: sahipsiz iş taraması (dakikada bir), düğüm kalp atışı (15 saniyede bir), sistem durumu (10 saniyede bir), gözetim süpürmesi (dakikada bir), çıkarım oturumlarının kira denetimi (30 saniyede bir) ve sahipsiz iş dizini temizliği (10 dakikada bir). Seyrek işler CPU worker'da arq zamanlanmış görevi (cron) olarak koşar ve o sırada çalışan bir iş bitene kadar gecikebilir: checkpoint GC saatte bir; yarım kalmış yüklemelerin temizliği ve denetim kaydı saklama süresinin uygulanması günde bir. Kodda `maintenance` adlı bir kuyruk sabiti vardır ve altyapı API'si onun uzunluğunu da raporlar, ama ona bağlı ayrı bir worker yoktur.
 
 Varsayılan kurulumda GPU kuyruğunun eşzamanlılığı 1'dir: ikinci eğitim, birincisi bitene kadar `queued` bekler. `GPU_WORKER_MAX_JOBS` 1'den büyükse işler bellek defterinin izin verdiği kadar yan yana koşar; sığmayan iş `preparing` durumunda, **Bellek bekliyor** aşamasında bekler ve yer açılınca kendiliğinden başlar. Hiperparametre taramalarının denemeleri de normal eğitim işleridir ve aynı kuyruktan geçer ([Hiperparametre taramaları](/app/docs/taramalar)).
 
-> **Not:** Birleşik bellekli makinede (DGX Spark) `UNIFIED_MEMORY_SINGLE_LANE=true` iken konteyner başlatan **her** iş (dışa aktarım ve RAG dahil) GPU kuyruğuna gider. Neden: eğitim, GGUF dönüşümü ve gömme üretimi aynı bellek havuzunu kullanır; hepsi aynı bellek defterinden geçer ve CPU kuyruğu defterin dışında havuzu tüketemez. Spark katmanı GPU kuyruğuna 6 yuva verir: sığan işler yan yana koşar, sığmayan bekler. Ayrıntı: [Donanım, bellek ve kapasite](/app/docs/donanim#dgx-spark-birlesik-bellek).
+> **Not:** Birleşik bellekli makinede (DGX Spark) `UNIFIED_MEMORY_SINGLE_LANE=true` iken konteyner başlatan **her** iş (dışa aktarım ve RAG dahil) GPU kuyruğuna gider. Neden: eğitim, GGUF dönüşümü ve gömme üretimi aynı bellek havuzunu kullanır; hepsi aynı bellek defterinden geçer ve CPU kuyruğu defterin dışında havuzu tüketemez. DGX Spark kurulum profili GPU kuyruğuna 6 yuva verir: sığan işler yan yana koşar, sığmayan bekler. Ayrıntı: [Donanım, bellek ve kapasite](/app/docs/donanim#dgx-spark-birlesik-bellek).
 
 ### GPU kartı
 
@@ -198,7 +198,7 @@ Worker konteyneri doğrudan başlatmaz; bir **ComputeProvider** arayüzü üzeri
 
 | Sağlayıcı | Kurulum profili | Eğitim nerede koşar | GPU | Ne zaman |
 |---|---|---|---|---|
-| `local-docker` | `--spark`, `--nvidia` | Allowlist'teki imajdan başlatılan Docker konteyneri | NVIDIA (CUDA) | Hedef makine. Ağ yalıtımı, kapsamlı kimlik ve konteyner sıkılaştırması tam uygulanır |
+| `local-docker` | `--spark`, `--nvidia` | Allowlist'teki imajdan başlatılan Docker konteyneri | NVIDIA (CUDA) | NVIDIA kartlı Linux makineler ve DGX Spark. Ağ yalıtımı, kapsamlı kimlik ve konteyner sıkılaştırması tam uygulanır |
 | `local-process` | `--mac` | Host üzerinde ayrı bir Python süreci (`make worker-host`) | Apple Silicon (MPS) ya da CPU | Docker macOS'ta Metal cihazını konteynere geçiremediği için (ADR-0008) |
 | `mock` | demo; `COMPUTE_PROVIDER` boşsa varsayılan | Hiçbir model eğitilmez; kayıtlı bir olay akışı oynatılır | Yok | GPU'suz makinede arayüzü ve orkestrasyonu uçtan uca denemek, testler |
 
@@ -220,7 +220,7 @@ Bu bölüm `local-docker` içindir; `local-process` farkları ayrıca belirtilir
 
 ### İmaj
 
-Her şablonun sabit bir imajı vardır (örneğin `akort/training-llm-sft-lora:1`; Unsloth arka ucu seçildiyse aynı adın `-unsloth` eki almış hali). Worker yalnızca allowlist'teki imajları başlatır ve imajı **asla çekmez (pull)**: imaj makinede hazır olmalıdır. NVIDIA ve DGX Spark'ta `./run.sh` çalışılan sürümün hazır imajlarını çekip bu adlarla etiketler, çekemediğini makinede derler. İmaj yoksa iş `infrastructure` hatasıyla düşer ve mesaj ne yapılacağını söyler (`./run.sh`; elle derlemek için `make build-training-all build-export`, DGX Spark'ta `make build-training-spark`).
+Her şablonun sabit bir imajı vardır (örneğin `akort/training-llm-sft-lora:1`; Unsloth arka ucu seçildiyse aynı adın `-unsloth` eki almış hali). Worker yalnızca allowlist'teki imajları başlatır ve imajı **asla çekmez (pull)**: imaj makinede hazır olmalıdır. NVIDIA kartlı makinelerde ve DGX Spark'ta `./run.sh`, kurulu sürümün hazır imajlarını çekip bu adlarla etiketler; çekemediğini makinede derler. İmaj yoksa iş `infrastructure` hatasıyla düşer ve mesaj ne yapılacağını söyler (`./run.sh`; elle derlemek için `make build-training-all build-export`, DGX Spark'ta `make build-training-spark`).
 
 ### İş dizini ve config.json
 
@@ -268,9 +268,9 @@ Ağ yoksa ya da koşulları tutmuyorsa (isolated ağ `internal` değilse, egress
 
 Kayıtlı Hugging Face token'ı her işe verilmez. Karar iş başlarken verilir (`services/hf_access.py`):
 
-- Taban model katalogda kapalı (`requires_hf_token`) ve yerel yolu yoksa işe **indirme token'ı** `HF_TOKEN` olarak verilir.
+- Taban model katalogda kapalı (`requires_hf_token`) ve yerel yolu yoksa işe **indirme token’ı** `HF_TOKEN` olarak verilir.
 - Herkese açık modelle çalışan eğitim hiçbir token görmez.
-- **Yayın token'ı** yalnızca Hub'a yayın işine verilir; eğitim konteyneri onu hiç görmez.
+- **Yayın token’ı** yalnızca Hub'a yayın işine verilir; eğitim konteyneri onu hiç görmez.
 
 Gerekçe: konteyner kullanıcının seçtiği modeli işler ve Hub'dan gelen bir model teorik olarak kod çalıştırıp ortamdaki token'ı okuyabilir. Eğitim betikleri modeli ayrıca `trust_remote_code=False` ile yükler. Token ayarları için [Yönetim ve güvenlik](/app/docs/yonetim) bölümüne bakın.
 
@@ -290,7 +290,7 @@ Her iş konteyneri şu Docker seçenekleriyle başlar (`job_container_hardening`
 
 Yazılabilir yerler yalnızca bağlı iş dizini, HF önbelleği, `/tmp` ve `$HOME`'dur. Konteyner `trainer` (uid 1000) kullanıcısıyla koşar. GPU isteyen şablonlara tüm GPU'lar aygıt olarak bağlanır; GPU istemeyen şablonlara (örneğin tablo sınıflandırma) bağlanmaz.
 
-> **Dikkat:** Bir şablon kök dosya sisteminde bir yere yazmaya çalışıp *"Read-only file system"* hatasıyla düşerse geçici çözüm `JOB_READ_ONLY_ROOTFS=false`'tur; bunu yaptıysanız durumu bildirin.
+> **Dikkat:** Bir şablon kök dosya sisteminde bir yere yazmaya çalışıp *"Read-only file system"* hatasıyla düşerse geçici çözüm `JOB_READ_ONLY_ROOTFS=false`'tur. Şablonların böyle bir yere yazması beklenmez; bu ayarı kullanmak zorunda kaldıysanız hangi şablonun nereye yazmaya çalıştığını projeye bir hata kaydıyla (GitHub issue) bildirin.
 
 ### Bellek korumaları
 
@@ -298,8 +298,8 @@ Bellek tavanları konteyner başlamadan önce ve model yüklenmeden önce kurulu
 
 - **Süreç başına CUDA tavanı:** `TRAINING_CUDA_MEMORY_FRACTION` sıfırdan büyükse eğitim betiği model yüklenmeden önce `torch.cuda.set_per_process_memory_fraction(oran)` uygular (`training/common/memory_guard.py`). Aşım, sürücüye gitmeden `OutOfMemoryError` olur, betik 2 koduyla çıkar ve platform OOM yolunu işletir. Varsayılan 0 (kapalı); DGX Spark profilinde 0.75.
 - **Başlatma kapısı:** `TRAINING_MIN_MEM_AVAILABLE_MB` sıfırdan büyükse host'ta bu kadar boş bellek yoksa konteyner başlatılmaz; en fazla `TRAINING_MEMORY_WAIT_SECONDS` beklenir, sonra iş nedeniyle `failed` olur.
-- **Host RAM sınırı:** her iş konteyneri (eğitim, değerlendirme, dışa aktarım, RAG, çıkarım oturumu) başlarken host'un o anki boş belleği (MemAvailable) eksi 1,5 GB kadar cgroup sınırı alır, en az 2 GB (`TRAINING_JOB_MEMORY_LIMIT_MB=-1`, varsayılan; pay `TRAINING_JOB_MEMORY_HEADROOM_MB`). Sabit bir değer verilebilir, `0` sınırı kapatır. Aşımda çekirdek host'u değil konteyneri durdurur (`OOMKilled`) ve iş **Host RAM'i yetersiz** (`host_oom`) ile kapanır. Bu GPU OOM'u değildir: batch küçültülerek yeniden denenmez, çünkü model yüklemesi ve veri host RAM'indedir. Sınır iş günlüğünün başında `[memory_guard] Host RAM siniri` satırında yazar. İş konteynerine glibc'nin `MALLOC_MMAP_THRESHOLD_` değişkeni de verilir (`TRAINING_JOB_MALLOC_MMAP_THRESHOLD`, varsayılan 131072 bayt, `0` kapalı). Bu değişkenle büyük tahsisler `mmap` ile yapılır ve serbest kalınca hemen geri verilir. Olmazsa, 4-bit modeli bf16 checkpoint'ten yüklerken açılan tamponlar serbest kalsa da konteynerin belleğinde kalır. Qwen3-1.7B'de Unsloth işinin anonim belleği 3,6 GB'tan 1,7 GB'a indi; boş belleği 5 GB olan makinede iş artık `host_oom` ile durmuyor. Birleşik bellekte (DGX Spark) GPU işlerine uygulanmaz: orada CUDA tahsisi cgroup'a sayılmaz ve yukarıdaki CUDA tavanı geçerlidir.
-- **GPU istemeyen işlerin sabit RAM sınırı:** `TRAINING_CPU_JOB_MEMORY_LIMIT_MB` verilmişse (Spark'ta 48 GB) bu işlerde otomatik sınırın yerine geçer.
+- **Host RAM sınırı:** her iş konteyneri (eğitim, değerlendirme, dışa aktarım, RAG, çıkarım oturumu) başlarken host'un o anki boş belleği (MemAvailable) eksi 1,5 GB kadar cgroup sınırı alır, en az 2 GB (`TRAINING_JOB_MEMORY_LIMIT_MB=-1`, varsayılan; pay `TRAINING_JOB_MEMORY_HEADROOM_MB`). Sabit bir değer verilebilir, `0` sınırı kapatır. Aşımda çekirdek host'u değil konteyneri durdurur (`OOMKilled`) ve iş **Host RAM’i yetersiz (OOMKilled)** (`host_oom`) ile kapanır. Bu GPU OOM'u değildir: batch küçültülerek yeniden denenmez, çünkü model yüklemesi ve veri host RAM'indedir. Sınır iş günlüğünün başında `[memory_guard] Host RAM limit: … MB (cgroup)` satırında yazar. İş konteynerine glibc'nin `MALLOC_MMAP_THRESHOLD_` değişkeni de verilir (`TRAINING_JOB_MALLOC_MMAP_THRESHOLD`, varsayılan 131072 bayt, `0` kapalı). Bu değişkenle büyük tahsisler `mmap` ile yapılır ve serbest kalınca hemen geri verilir. Değişken olmadan, 4-bit modeli bf16 checkpoint'ten yüklerken açılan tamponlar serbest kalsa da konteynerin belleğinde kalır. Aynı referans iş istasyonunda Qwen3-1.7B ile koşan Unsloth işinin anonim belleği bu ayarla 3,6 GB yerine 1,7 GB oldu; ayar kapalıyken iş, 5 GB boş belleği olan bu makinede `host_oom` ile duruyordu. Birleşik bellekte (DGX Spark) GPU işlerine uygulanmaz: orada CUDA tahsisi cgroup'a sayılmaz ve yukarıdaki CUDA tavanı geçerlidir.
+- **GPU istemeyen işlerin sabit RAM sınırı:** `TRAINING_CPU_JOB_MEMORY_LIMIT_MB` verilmişse (DGX Spark profilinde 48 GB) bu işlerde otomatik sınırın yerine geçer.
 - **Çıkarım oturumu payı:** açık bir vLLM oturumu belleğin bir payını tutuyorsa sonraki işin CUDA tavanı o pay kadar düşer; yer kalmadıysa iş başlatılmaz.
 
 Neden ve ne zaman gerektiği [Donanım, bellek ve kapasite](/app/docs/donanim#dgx-spark-birlesik-bellek) bölümündedir.
@@ -346,13 +346,13 @@ Hız ve ETA bu sürecin kendi koştuğu adımlardan hesaplanır: `adım/sn` sür
 
 Her checkpoint `output/checkpoints/checkpoint-N` altına yazılır, yanına bir `manifest.json` (adım, epoch, metrik, dosya listesi, iptal checkpoint'i mi) eklenir ve `artifacts/runs/<run_id>/checkpoints/step-N/` önekine yüklenir. Checkpoint'e yalnızca **kendi adımında ölçülmüş** metrik yazılır; o adımda değerlendirme yapılmadıysa değer boş kalır.
 
-Yüklemesi eksiksiz biten eski checkpoint'lerin **yerel kopyası** eğitim sürerken silinir; iş dizininde yalnızca son checkpoint, en iyisi (erken durdurma sonunda geri yüklenir) ve talimat izleme korumasının geri döneceği son iyi checkpoint kalır. Böylece uzun bir tam ince ayar diski doldurmaz (eskiden 16 checkpoint × 1,3 GB iş bitene kadar kalıyordu). Bir dosyası yüklenemeyen checkpoint silinmez. Saklama politikası (`keep_best_n`, `keep_last_n`) bundan bağımsızdır ve MinIO'daki kopyalara uygulanır.
+Yüklemesi eksiksiz biten eski checkpoint'lerin **yerel kopyası** eğitim sürerken silinir; iş dizininde yalnızca son checkpoint, en iyisi (erken durdurma sonunda geri yüklenir) ve talimat izleme korumasının geri döneceği son iyi checkpoint kalır. Böylece uzun bir tam ince ayar diski doldurmaz; aksi halde örneğin 16 checkpoint × 1,3 GB iş bitene kadar diskte kalırdı. Bir dosyası yüklenemeyen checkpoint silinmez. Saklama politikası (`keep_best_n`, `keep_last_n`) bundan bağımsızdır ve MinIO'daki kopyalara uygulanır.
 
 API, gelen checkpoint yolunun koşunun kendi öneki (`runs/<run_id>/`) altında olduğunu doğrular; değilse kaydı reddeder. **En iyi** rozeti ölçüme dayanır: metriğin yönüne göre (loss'ta düşük, F1'de yüksek iyi) en iyi değerli checkpoint seçilir. Hiç metrik yoksa rozet takılmaz ama koşu yine de **son** checkpoint'e bağlanır; model versiyonu ve değerlendirme bu checkpoint'i kullanır.
 
 ### 6. Bitiş
 
-Adım tabanlı değerlendirmede son adım, son checkpoint kaydedilmeden **önce** ölçülür; böylece son checkpoint de kendi metriğini taşır ve **en iyi** seçilebilir. Eskiden son checkpoint metriksiz kalıyordu ve rozet daha önceki bir adımda kalıyordu. Aşama `saving` olur, son model iş dizinine kaydedilir, validation varsa ve iş iptal edilmediyse son bir değerlendirme yapılır (son adımda zaten ölçüldüyse aynı model ikinci kez ölçülmez; erken durdurmada en iyi checkpoint geri yüklenmişse bu ölçüm `final_metrics` olayıyla özet olarak gider, grafiğe nokta eklemez) ve aşama `done` olur. Betik çıkış kodunu döndürür: iptal edildiyse 3, başarılıysa 0. OOM istisnası yakalanırsa `oom` hatası bildirilip 2, diğer istisnalarda yığın izi log'a yazılıp 1 döner.
+Adım tabanlı değerlendirmede son adım, son checkpoint kaydedilmeden **önce** ölçülür; böylece son checkpoint de kendi metriğini taşır ve **en iyi** seçilebilir; aksi halde son checkpoint metriksiz kalırdı ve rozet daha önceki bir adımda takılı kalırdı. Aşama `saving` olur, son model iş dizinine kaydedilir, validation varsa ve iş iptal edilmediyse son bir değerlendirme yapılır (son adımda zaten ölçüldüyse aynı model ikinci kez ölçülmez; erken durdurmada en iyi checkpoint geri yüklenmişse bu ölçüm `final_metrics` olayıyla özet olarak gider, grafiğe nokta eklemez) ve aşama `done` olur. Betik çıkış kodunu döndürür: iptal edildiyse 3, başarılıysa 0. OOM istisnası yakalanırsa `oom` hatası bildirilip 2, diğer istisnalarda yığın izi log'a yazılıp 1 döner.
 
 > **Not:** İş dizini koşu bitince silinir. Kalıcı ağırlıklar MinIO'ya yüklenmiş checkpoint'lerdir; model versiyonu, değerlendirme ve dışa aktarım bunları kullanır.
 
@@ -395,7 +395,7 @@ Worker her koşu için `project-<proje_id>` deneyinde, iş adıyla bir MLflow ru
 | **En iyi çaba** | İmaj kimliği çözülemedi ya da kayıt defterine itilmemiş, eğitim imajında commit etiketi yok ya da imaj kirli ağaçtan derlenmiş, deterministik kip kapalı, beyan edilen ve ölçülen hızlandırıcı farklı, split hash'i yok |
 | **Tekrarlanamaz** | Mock koşu, git commit'i saptanamadı, çalışma ağacı kirli, veri setinin içerik hash'i yok, konteyner sürümlerini bildirmedi |
 
-Commit konteyner içinde depodan okunamaz (imajda `.git` yok); imajlar derlenirken yazılır. `make up`, `./run.sh` ve `make build-training*` commit'i (çalışma ağacı kirliyse sonuna `-dirty`) imajın `org.opencontainers.image.revision` etiketine koyar. **Kanıt** sekmesi iki commit gösterir: **Commit** platformun (API ve worker imajı), **Eğitim imajı commit'i** eğitim kodunun derlendiği commit. İmajlar ayrı derlendiği için ikisi farklı olabilir; bu bir sorun değildir, ikisi de kayıtlıdır. Bu sürümden önce derlenmiş imajlarda etiket yoktur: koşu *Tekrarlanamaz* (commit saptanamadı) ya da *En iyi çaba* (eğitim imajında etiket yok) çıkar; imajları yeniden derleyin. Kirli ağaçtan derlenmiş platform imajı *Tekrarlanamaz* verir: değişiklikleri commit edip yeniden derleyin.
+Commit konteyner içinde depodan okunamaz (imajda `.git` yok); imajlar derlenirken yazılır. `make up`, `./run.sh` ve `make build-training*` commit'i (çalışma ağacı kirliyse sonuna `-dirty`) imajın `org.opencontainers.image.revision` etiketine koyar. **Kanıt** sekmesi iki commit gösterir: **Commit** platformun (API ve worker imajı), **Eğitim imajı commit’i** eğitim kodunun derlendiği commit. İmajlar ayrı derlendiği için ikisi farklı olabilir; bu bir sorun değildir, ikisi de kayıtlıdır. Bu etiketi taşımayan eski imajlarla koşu *Tekrarlanamaz* (commit saptanamadı) ya da *En iyi çaba* (eğitim imajında etiket yok) çıkar; imajları yeniden derleyin. Kirli ağaçtan derlenmiş platform imajı *Tekrarlanamaz* verir: değişiklikleri commit edip yeniden derleyin.
 
 Mac'te (`local-process`) imaj kullanılmadığı için imaj kimliği hiçbir zaman çözülmez; hüküm en iyi ihtimalle *En iyi çaba* olur. Orada worker depodan çalıştığı için commit doğrudan git'ten okunur. **Rapor** sekmesindeki koşu raporu ise bunları ve kaynak tüketimini tek parça Markdown'da toplar; yeni bir sayı üretmez, kayıtlı olmayan alan için *"ölçülmedi"* yazar.
 
@@ -409,7 +409,7 @@ Eğitim detay sayfası ([Eğitimler](/app/runs) → bir koşu) yoklama yapmaz; s
 
 ### Loglar
 
-Konteynerin stdout/stderr çıktısını worker da okur: satırlar 20'lik gruplar halinde ya da en geç 1 saniyede bir kaydedilir. İçinde `traceback`, `error`, `exception` ya da `cuda out of memory` geçen satırlar `ERROR` seviyesinde işaretlenir. Veritabanında koşu başına son 2000 satır tutulur (**Loglar** sekmesi); tamamı koşu bitince MinIO'daki arşive yazılır. tqdm gibi ilerleme çubuklarının yalnızca son hali kaydedilir. Birebir aynı satır en fazla 5 kez kaydedilir. Sonrakiler sayılır ve akışın sonuna tek bir özet satırı düşülür: *"[platform] Aşağıdaki satır N kez daha tekrarlandı; ilk 5 tanesinden sonrası kayda yazılmadı: …"*. Örneğin 8-bit QLoRA'da bitsandbytes her matris çarpımında bir uyarı basar: 45 adımlık bir eğitim 235 bin satır üretmişti ve hepsini yazmak işi geciktiriyordu.
+Konteynerin stdout/stderr çıktısını worker da okur: satırlar 20'lik gruplar halinde ya da en geç 1 saniyede bir kaydedilir. İçinde `traceback`, `error`, `exception` ya da `cuda out of memory` geçen satırlar `ERROR` seviyesinde işaretlenir. Veritabanında koşu başına son 2000 satır tutulur (**Loglar** sekmesi); tamamı koşu bitince MinIO'daki arşive yazılır. tqdm gibi ilerleme çubuklarının yalnızca son hali kaydedilir. Birebir aynı satır en fazla 5 kez kaydedilir. Sonrakiler sayılır ve akışın sonuna tek bir özet satırı düşülür: *"[platform] Aşağıdaki satır N kez daha tekrarlandı; ilk 5 tanesinden sonrası kayda yazılmadı: …"*. Bu kuralın nedeni: 8-bit QLoRA'da bitsandbytes her matris çarpımında bir uyarı basar; 45 adımlık bir eğitim 235 bin log satırı üretebilir ve hepsini kaydetmek işi yavaşlatır.
 
 ### Metrikler
 
@@ -435,9 +435,9 @@ Konteyner, onu başlatan koşucudan bağımsız yaşar. Sahipsiz bir konteynerin
 
 GPU kuyruğundaki bir işin en uzun süresi `TRAINING_JOB_TIMEOUT_HOURS`'tur (varsayılan 24 saat). Sınır takılan işi yakalayan bir güvenlik ağıdır; uzun bir eğitimin yarım kalması için bir neden değildir:
 
-- **Erken uyarı.** Ön-uçuş, ölçüme dayalı süre tahmini sınırı aşıyorsa uyarır ve kaç kez devam gerekeceğini söyler. Ölçüm yoksa (model bu donanımda ilk kez koşuyorsa) sayı uydurulmaz; bunun yerine koşu sırasında worker dakikada bir ETA'ya bakar ve sınır aşılacaksa koşu sayfasına bir kez *"Eğitim süre sınırını aşacak"* uyarısı düşer: kaç saat süreceği ve yaklaşık hangi adımda duracağı yazar. Aynı anda `run.time_limit_risk` webhook olayı gönderilir.
-- **Sınır dolunca otomatik devam.** Eğitim sınırda checkpoint yazarak durur ve iş `failed` / `infrastructure` olur (*"Eğitim 24 saatlik süre sınırını aştı ve durduruldu"*). Ardından platform aynı **Checkpoint'ten devam et** yolundan yeni bir iş açıp kuyruğa alır; kaynak işin sayfasında *"Otomatik devam"* bilgisi ve devam işine bağlantı görünür, `run.auto_resumed` webhook olayı gönderilir. Arka arkaya en fazla `TRAINING_AUTO_RESUME_MAX` (varsayılan 3) otomatik devam yapılır; elle açılan bir devam sayacı sıfırlar, `0` özelliği kapatır.
-- **Devam edilmeyen durumlar.** Son devamdan bu yana yeni checkpoint yazılmadıysa (eğitim takılmış olabilir), checkpoint eğitim durumunu (`trainer_state.json`) taşımıyorsa, şablon devamı desteklemiyorsa ya da sınıra ulaşıldıysa devam açılmaz ve nedeni kaynak işin sayfasında yazar. Worker kapanışı (`orphaned`) otomatik devam ettirilmez; arayüz elle devam önerir.
+- **Erken uyarı:** Ön-uçuş, ölçüme dayalı süre tahmini sınırı aşıyorsa uyarır ve kaç kez devam gerekeceğini söyler. Ölçüm yoksa (model bu donanımda ilk kez koşuyorsa) sayı uydurulmaz; bunun yerine koşu sırasında worker dakikada bir ETA'ya bakar ve sınır aşılacaksa koşu sayfasına bir kez *"Eğitim süre sınırını aşacak"* uyarısı düşer: kaç saat süreceği ve yaklaşık hangi adımda duracağı yazar. Aynı anda `run.time_limit_risk` webhook olayı gönderilir.
+- **Sınır dolunca otomatik devam:** Eğitim sınırda checkpoint yazarak durur ve iş `failed` / `infrastructure` olur (*"Eğitim 24 saatlik süre sınırını aştı ve durduruldu"*). Ardından platform aynı **Checkpoint’ten devam et** yolundan yeni bir iş açıp kuyruğa alır; kaynak işin sayfasında *"Otomatik devam"* bilgisi ve devam işine bağlantı görünür, `run.auto_resumed` webhook olayı gönderilir. Arka arkaya en fazla `TRAINING_AUTO_RESUME_MAX` (varsayılan 3) otomatik devam yapılır; elle açılan bir devam sayacı sıfırlar, `0` özelliği kapatır.
+- **Devam edilmeyen durumlar:** Son devamdan bu yana yeni checkpoint yazılmadıysa (eğitim takılmış olabilir), checkpoint eğitim durumunu (`trainer_state.json`) taşımıyorsa, şablon devamı desteklemiyorsa ya da sınıra ulaşıldıysa devam açılmaz ve nedeni kaynak işin sayfasında yazar. Worker kapanışı (`orphaned`) otomatik devam ettirilmez; arayüz elle devam önerir.
 
 ## İptal, devam ve yeniden deneme
 
@@ -446,7 +446,7 @@ GPU kuyruğundaki bir işin en uzun süresi `TRAINING_JOB_TIMEOUT_HOURS`'tur (va
 **Eğitimi iptal et** düğmesi eğitimin adını birebir yazmanızı ve bir gerekçe girmenizi ister. Sonra:
 
 1. İş kuyruktaysa hemen `cancelled` olur (*"Kuyruktayken iptal edildi."*).
-2. Koşuyorsa worker iki saniye içinde isteği görür ve konteynere SIGTERM gönderir. Betik bayrağı bir sonraki adımda okur, eğitimi durdurur, bir **iptal checkpoint'i** yazar ve 3 koduyla çıkar.
+2. Koşuyorsa worker iki saniye içinde isteği görür ve konteynere SIGTERM gönderir. Betik bayrağı bir sonraki adımda okur, eğitimi durdurur, bir **iptal checkpoint’i** yazar ve 3 koduyla çıkar.
 3. Konteyner `JOB_CONTAINER_STOP_GRACE_SECONDS` (varsayılan 120 saniye) içinde çıkmazsa zorla sonlandırılır. İş yine `cancelled` olur; mesaj iptal checkpoint'inin yazılmamış olabileceğini ve son yüklenen checkpoint'in geçerli olduğunu söyler. Süreç iptal sırasında kendi hatasıyla çökerse (3 dışında bir çıkış kodu) iş `failed` olur ve mesaj çöküşün iptal sırasında olduğunu yazar. İptal istenmiş iş OOM ile bitse de küçültülerek yeniden denenmez.
 
 İptal edilen koşuya da saklama politikası uygulanır; checkpoint'ler kalır ve devam edilebilir.
@@ -466,7 +466,7 @@ Soy ağacı korunur, bu yüzden şunlar silinmez:
 
 ### Checkpoint'ten devam
 
-**Checkpoint'ten devam et** düğmesi bağlantısı kopan (`orphaned`), iptal edilen ve devam önerilen nedenle başarısız olan (`disk_full`; süre sınırı ya da yürütücü hatasıyla `infrastructure`) işlerde görünür. Bir eğitimi duraklatmak için iptal edin: eğitim checkpoint yazarak durur, sonra bu düğmeyle sürdürülür. Koşunun silinmemiş en son checkpoint'inden başlayan **yeni bir iş** açar (adı `… (resume @adım)`, etiketi `resumed`; zincirde ad uzamaz, yalnızca son adım yazar); API üzerinden belirli bir checkpoint de seçilebilir. Optimizer durumu ve adım sayacı checkpoint'ten geri yüklenir. Kaynak iş hâlâ kuyrukta ya da koşuyorsa devam açılmaz; aynı checkpoint'ten zaten bekleyen bir devam işi varsa ikincisi açılmaz. Bağlantısı kopan işler için [Altyapı](/app/infrastructure) sayfasındaki **Bağlantısı kopan job'lar** listesinde **Devam ettir** düğmesi de vardır.
+**Checkpoint’ten devam et** düğmesi bağlantısı kopan (`orphaned`), iptal edilen ve devam önerilen nedenle başarısız olan (`disk_full`; süre sınırı ya da yürütücü hatasıyla `infrastructure`) işlerde görünür. Bir eğitimi duraklatmak için iptal edin: eğitim checkpoint yazarak durur, sonra bu düğmeyle sürdürülür. Koşunun silinmemiş en son checkpoint'inden başlayan **yeni bir iş** açar (adı `… (resume @adım)`, etiketi `resumed`; zincirde ad uzamaz, yalnızca son adım yazar); API üzerinden belirli bir checkpoint de seçilebilir. Optimizer durumu ve adım sayacı checkpoint'ten geri yüklenir. Kaynak iş hâlâ kuyrukta ya da koşuyorsa devam açılmaz; aynı checkpoint'ten zaten bekleyen bir devam işi varsa ikincisi açılmaz. Bağlantısı kopan işler için [Altyapı](/app/infrastructure) sayfasındaki **Bağlantısı kopan job’lar** listesinde **Devam ettir** düğmesi de vardır.
 
 Devam ile **Önceki bir versiyondan başla** farklıdır: ikincisinde yalnızca ağırlıklar alınır, optimizer sıfırdan kurulur ve adım sayacı 0'dan başlar. İkisi aynı işte birlikte istenemez.
 
@@ -483,7 +483,7 @@ batch zaten 1 ise:              max_seq_length × 0.75, 8'in katına aşağı yu
 ikisi de mümkün değilse:        yeniden deneme yapılmaz
 ```
 
-Bellek **model yüklenirken** (ilk adımdan önce) yetmediyse yukarıdaki kural uygulanmaz: batch ve dizi uzunluğu yüklemeyi küçültmez. Bu durumda yeniden deneme yalnızca nicemleme açılarak yapılır: `quantization` `none` ise `4bit-nf4` olur, diğer ayarlar korunur. Model zaten nicemliyse, şablonda nicemleme alanı yoksa ya da makine 4-bit'i (bitsandbytes) desteklemiyorsa yeniden deneme açılmaz. Ayrıntı: [Eğitim parametreleri](/app/docs/egitim-parametreleri).
+Bellek **model yüklenirken** (ilk adımdan önce) yetmediyse yukarıdaki kural uygulanmaz: batch ve dizi uzunluğu yüklemeyi küçültmez. Bu durumda yeniden deneme yalnızca quantization açılarak yapılır: `quantization` `none` ise `4bit-nf4` olur, diğer ayarlar korunur. Model zaten quantize edilmişse, şablonda quantization alanı yoksa ya da makine 4-bit'i (bitsandbytes) desteklemiyorsa yeniden deneme açılmaz. Ayrıntı: [Eğitim parametreleri](/app/docs/egitim-parametreleri).
 
 Yeniden deneme kaynak işin başlangıç noktasını korur (aynı checkpoint ya da aynı versiyonun ağırlıkları). Yeniden denemenin kendisi OOM'a düşerse ikinci bir deneme yapılmaz. Koşu sayfasında **Otomatik düşürme uygulandı** rozeti görünür; koşu raporu da istediğiniz değil, sığan ayarlarla eğitildiğini yazar.
 
@@ -501,7 +501,7 @@ Her başarısız işin yanında kararlı bir **özet kodu** ve ayrı bir **Ham �
 | Eğitim konteyneri başlatılamadı | İmaj yok, Docker'a erişilemiyor, ağ yok, bellek kapısı, oturum payı | Ham çıktıdaki nedeni izleyin; imajı derleyin ya da açık oturumu durdurun |
 | İş bir altyapı hatası nedeniyle tamamlanamadı | Örneğin işe özel S3 kimliği alınamadı | MinIO'nun ve worker'ın durumuna bakın |
 | Eğitim … saatlik süre sınırını aştı ve durduruldu | `TRAINING_JOB_TIMEOUT_HOURS` doldu | Son checkpoint'ten devam edin ya da süre sınırını yükseltin |
-| Worker'ın kalp atışı kesildi | Worker düştü, makine uyudu, ağ koptu | Worker'ı başlatın; **Checkpoint'ten devam et** |
+| Worker'ın kalp atışı kesildi | Worker düştü, makine uyudu, ağ koptu | Worker'ı başlatın; **Checkpoint’ten devam et** |
 | Eğitimi yürüten worker yoktu; sahipsiz kalan eğitim durduruldu | Worker zorla öldü ya da makine yeniden başladı; konteyner kirasız kaldı | Son checkpoint'ten devam edin |
 | Eğitim tamamlandı ancak son işlem adımları başarısız oldu | Eğitim bitti; örneğin versiyon ya da repro paketi yazılamadı | Mesajdaki adım adına bakın; checkpoint'ler yerindedir |
 | İş, kuyruk kaydını ikinci kez kaybetti | Redis ya da GPU worker'ı işi almıyor | Redis'i ve GPU worker'ını kontrol edip işi yeniden başlatın |

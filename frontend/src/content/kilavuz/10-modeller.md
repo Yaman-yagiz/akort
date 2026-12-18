@@ -1,6 +1,6 @@
 # Modeller, registry, dışa aktarım ve yayın
 
-Eğitim bittikten sonra ağırlıklar bir **model versiyonu** olarak kayda geçer; versiyon doğrulanır, kapılardan geçerek terfi eder, ihtiyaç duyulan biçimde dışa aktarılır ve gerekirse Hugging Face Hub'a yayınlanır. Bu bölümde versiyon durumlarını, terfi kapılarını (gold set ve uyum dosyası), iki kişi onayını, model kartını, her dışa aktarım hedefinin ne zaman kullanılacağını, LoRA birleştirmeyi, GGUF quantization seviyelerini, Hub yayınının kurallarını ve indirilen dosyaların nasıl doğrulanacağını öğreneceksiniz.
+Eğitim bittikten sonra ağırlıklar bir **model versiyonu** olarak kayda geçer; versiyon doğrulanır, kapılardan geçerek terfi eder, ihtiyaç duyulan biçimde dışa aktarılır ve gerekirse Hugging Face Hub'a yayınlanır. Bu bölüm versiyon durumlarını, terfi kapılarını (gold set ve uyum dosyası), iki kişi onayını, model kartını, hangi dışa aktarım hedefinin ne zaman kullanılacağını, LoRA birleştirmeyi, GGUF quantization seviyelerini, Hub yayınının kurallarını ve indirilen dosyaların nasıl doğrulanacağını anlatır.
 
 ## Model ve model versiyonu
 
@@ -9,14 +9,14 @@ Eğitim bittikten sonra ağırlıklar bir **model versiyonu** olarak kayda geçe
 
 Versiyonun "ağırlığı" kaynak checkpoint'tir. Değerlendirme, çıkarım oturumu, dışa aktarım ve yayın hep bu checkpoint'i kullanır; checkpoint silinmişse bu işlemler yapılamaz.
 
-> **Not:** Model kayıtları ve terfi akışı platformun kendi veritabanında tutulur; MLflow yalnızca deney takibi için kullanılır, MLflow Model Registry kullanılmaz (ADR-0003).
+> **Not:** Model kayıtları ve terfi akışı platformun kendi veritabanında tutulur; MLflow yalnızca deney takibi için kullanılır, MLflow Model Registry kullanılmaz.
 
 ### Versiyon nasıl oluşur
 
 İki yol vardır:
 
-1. **Otomatik:** [Yeni eğitim](/app/runs/new) formunda **Üretilecek model adı** alanını doldurduysanız, eğitim başarıyla bittiğinde en iyi checkpoint'ten **Taslak** durumunda bir versiyon kendiliğinden oluşur. Alan boş bırakılırsa versiyon oluşturulmaz. Hiperparametre taramalarında her denemenin versiyonu tarama formundaki model adıyla (boşsa tarama adıyla) kaydedilir.
-2. **Elle:** eğitimin sayfasında **Versiyon oluştur** düğmesiyle. Pencerede **Mevcut model** ya da **Yeni model** seçilir, **Kaynak checkpoint** listesinden bir checkpoint (en iyisi işaretlidir) ve isteğe bağlı **Notlar** girilir. Model ile koşu aynı projede olmalıdır; silinmiş bir checkpoint'ten versiyon oluşturulamaz.
+1. Otomatik: [Yeni eğitim](/app/runs/new) formunda **Üretilecek model adı** alanını doldurduysanız, eğitim başarıyla bittiğinde en iyi checkpoint'ten **Taslak** durumunda bir versiyon kendiliğinden oluşur. Alan boş bırakılırsa versiyon oluşturulmaz. Hiperparametre taramalarında her denemenin versiyonu tarama formundaki model adıyla (boşsa tarama adıyla) kaydedilir.
+2. Elle: eğitimin sayfasındaki **Versiyon oluştur** düğmesiyle. Pencerede **Mevcut model** ya da **Yeni model** seçilir, **Kaynak checkpoint** listesinden bir checkpoint (en iyisi işaretlidir) ve isteğe bağlı **Notlar** girilir. Model ile koşu aynı projede olmalıdır; silinmiş bir checkpoint'ten versiyon oluşturulamaz.
 
 Elle yol, en iyi checkpoint yerine başka bir adımı (ör. aşırı uyum başlamadan önceki checkpoint'i) kayda geçirmek için kullanışlıdır.
 
@@ -72,7 +72,7 @@ Doğrulanmış bir versiyonda **Promote et** düğmesi **Promote kapısı** penc
 
 **Gold set**, projede "altın standart" olarak işaretlenmiş tek değerlendirme setidir (bir projede en fazla bir tane). Kapı şu soruyu sorar: *bu versiyon, şu an yayındaki versiyondan gold sette daha mı iyi?* Gold set'i tanımlamak ve değerlendirme koşmak için [Değerlendirme](/app/docs/degerlendirme) bölümüne bakın.
 
-Kapı, adayın ve yayındaki versiyonun gold set üzerindeki **en son tamamlanmış** değerlendirmesini alır ve setin birincil metriğini (setin ayarında belirtilen; yoksa sonuçtan çıkarılan) karşılaştırır. "Daha iyi"nin yönü metriğe göre belirlenir: doğrulukta büyük, kayıpta ya da WER'de küçük değer iyidir.
+Kapı, adayın ve yayındaki versiyonun gold set üzerindeki en son tamamlanmış değerlendirmesini alır ve setin birincil metriğini (setin ayarında belirtilen; yoksa sonuçtan çıkarılan) karşılaştırır. "Daha iyi"nin yönü metriğe göre belirlenir: doğrulukta büyük, kayıpta ya da WER'de küçük değer iyidir.
 
 | Durum | Sonuç |
 |---|---|
@@ -88,7 +88,7 @@ Kapı, adayın ve yayındaki versiyonun gold set üzerindeki **en son tamamlanm�
 | Aday daha kötü | Gerekçe ister |
 | DEMO (mock) versiyon | Kesin engel |
 
-**Fark gerçek mi?** Kapı yalnızca iki sayıyı karşılaştırmaz, farkın gürültü olup olmadığını da söyler:
+Kapı yalnızca iki sayıyı karşılaştırmaz, farkın gerçek mi yoksa gürültü mü olduğunu da söyler:
 
 - Güven aralıkları örtüşüyorsa fark tek başına kanıt değildir.
 - Gold set, bu büyüklükte bir farkı ayırt edemeyecek kadar küçükse (en küçük saptanabilir fark, *minimum detectable difference*), fark gürültü sayılır.
@@ -97,7 +97,7 @@ Kapı, adayın ve yayındaki versiyonun gold set üzerindeki **en son tamamlanm�
 
 ### Kanıt kapısı: uyum dosyası
 
-İkinci kapı, versiyonun **nasıl üretildiğinin belgelenip belgelenmediğini** denetler. Versiyon sayfasındaki **Uyum dosyası** sekmesi (teknik dosya), AB Yapay Zekâ Yasası Ek XI'in yapısını izleyen 15 madde içerir ve her madde beş durumdan birindedir:
+İkinci kapı, versiyonun nasıl üretildiğinin belgelenip belgelenmediğini denetler. Versiyon sayfasındaki **Uyum dosyası** sekmesi (teknik dosya), AB Yapay Zekâ Yasası Ek XI'in yapısını izleyen 15 madde içerir ve her madde beş durumdan birindedir:
 
 | Durum | Anlamı |
 |---|---|
@@ -120,7 +120,7 @@ Eksik maddeler varsa terfi engellenir ve pencerede maddeler adıyla, tamamlanaca
 
 **Uyum dosyası** sekmesinde dosya **Markdown indir** ile indirilebilir; kimin indirdiği denetim kaydına geçer. Sekmenin altında **Terfi kaydı** durur. Dosya Ek XI'in yapısını izler ve kanıtları gösterir; hukuki bir uygunluk değerlendirmesi değildir.
 
-> **Not:** Kanıt kapısı terfide gerekçeyle geçilebilir, Hub yayınında **geçilemez**: ağırlıklar bir kez dışarı çıktıktan sonra dosyayı tamamlamanın anlamı kalmaz.
+> **Not:** Kanıt kapısı terfide gerekçeyle geçilebilir, Hub yayınında geçilemez: ağırlıklar bir kez dışarı çıktıktan sonra dosyayı tamamlamanın anlamı kalmaz.
 
 ### Gerekçeyle geçme (override)
 
@@ -140,10 +140,10 @@ Yönetici bir proje için **İki kişi kuralı**'nı açabilir ([Projeler](/app/
 1. Versiyon sayfasında düğme **Promote et** yerine **Onay iste** olur. Kapı gerekçe istiyorsa gerekçe **istekte** yazılır ve onaylayana gösterilir.
 2. İstek oluşturulurken kapı denetlenir: kesin engeli olan (ör. DEMO versiyon, taslak durum, Hub yayınında eksik uyum dosyası) bir istek **oluşturulmaz**; onaylayan kişi yürütülemeyecek bir işle karşılaşmaz. Aynı işlem için ikinci bir bekleyen istek açılamaz.
 3. İstek [Onaylar](/app/approvals) sayfasına düşer (kenar çubuğunda **Yönetim** bölümü).
-4. Projede `model:approve` yetkisi olan, isteyenden başka biri (**Onaylayıcı**, **Bakımcı**, **Sahip** ya da yönetici) **Onayla ve yürüt** der. Hub yayınını onaylamak ayrıca `export:publish` ister (**Bakımcı**, **Sahip**, yönetici); **Onaylayıcı** yayın isteğini yalnızca reddedebilir. Kapı **o anda yeniden** değerlendirilir: arada dosya eksildiyse ya da daha iyi bir versiyon terfi ettiyse istek **Başarısız** kapanır ve nedeni yazılır.
+4. Projede `model:approve` yetkisi olan, isteyenden başka biri (**Onaylayıcı**, **Bakımcı**, **Sahip** ya da yönetici) **Onayla ve yürüt** der. Hub yayınını onaylamak ayrıca `export:publish` ister (**Bakımcı**, **Sahip**, yönetici); **Onaylayıcı** yayın isteğini yalnızca reddedebilir. Kapı onay anında yeniden değerlendirilir: arada dosya eksildiyse ya da daha iyi bir versiyon terfi ettiyse istek **Başarısız** kapanır ve nedeni yazılır.
 5. Onaylanan terfi hemen yürütülür; onaylanan Hub yayını dışa aktarım kuyruğuna alınır.
 
-Kurallar: kendi isteğinizi onaylayamaz ya da reddedemezsiniz (yalnızca **İsteği iptal et** diyebilirsiniz); **Reddet** için not zorunludur; onay **API token'ıyla yapılamaz**. İstek durumları: **Bekliyor**, **Yürütüldü**, **Reddedildi**, **İptal edildi**, **Başarısız**.
+Kurallar: kendi isteğinizi onaylayamaz ya da reddedemezsiniz (yalnızca **İsteği iptal et** diyebilirsiniz); **Reddet** için not zorunludur; onay API token'ıyla verilemez. İstek durumları: **Bekliyor**, **Yürütüldü**, **Reddedildi**, **İptal edildi**, **Başarısız**.
 
 ### DEMO (mock) versiyonlar
 
@@ -160,9 +160,9 @@ Versiyon sayfasında DEMO versiyon için değerlendirme, dışa aktarım ve yay�
 
 **Model kartı** sekmesi, versiyonun otomatik üretilmiş kartını gösterir. Kart iki yerde kullanılır: arayüzde ve Hub yayınında deponun `README.md` dosyası olarak. Bu yüzden Hugging Face kart biçimindedir: YAML ön bilgisi (lisans, taban model, etiketler, değerlendirildiyse `model-index`) ve İngilizce gövde (Hub'ın ortak dili).
 
-Kartta yer alan bölümler: model ayrıntıları, kullanım örneği, eğitim yöntemi ve hiperparametreler, eğitim sırasında ölçülenler ve kütüphane sürümleri, değerlendirme sonuçları, eğitim verisi, sınırlar ve amaçlanan kullanım, ölçülmüş hata kipleri, **ölçülmeyenler**, mevcut dışa aktarım biçimleri ve lisans.
+Kartta yer alan bölümler: model ayrıntıları, kullanım örneği, eğitim yöntemi ve hiperparametreler, eğitim sırasında ölçülenler ve kütüphane sürümleri, değerlendirme sonuçları, eğitim verisi, sınırlar ve amaçlanan kullanım, ölçülmüş hata kipleri, ölçülmeyenler, mevcut dışa aktarım biçimleri ve lisans.
 
-**Doğruluk kuralı:** karta yalnızca gerçekten ölçülmüş ya da kayıtlı değerler yazılır; bilinmeyen alan "bilinmiyor" olarak işaretlenir. Değerlendirilmemiş bir model için `model-index` bölümü hiç üretilmez; boş bir metrik listesi Hub'da "değerlendirilmiş" gibi görünürdü.
+Karta yalnızca gerçekten ölçülmüş ya da kayıtlı değerler yazılır; bilinmeyen alan "bilinmiyor" olarak işaretlenir. Değerlendirilmemiş bir model için `model-index` bölümü hiç üretilmez; boş bir metrik listesi Hub'da "değerlendirilmiş" gibi görünürdü.
 
 Kart her görüntülemede ve her dışa aktarımda güncel kayıtlardan yeniden üretilir; yeni bir değerlendirme ya da dışa aktarım karta kendiliğinden yansır. Yazma yetkiniz varsa sekmedeki **Kartı düzenle** düğmesi metni otomatik kartla açar; **Kartı kaydet** düzenlemeyi saklar, **Otomatik karta dön** düzenlemeyi kaldırır. Sekme başlığının altında kartın **Otomatik üretilen** mi **Düzenlenmiş** mi olduğu yazar. API ucu: `PUT /api/v1/model-versions/{id}/card` (`edited_markdown`; boş metin otomatik karta döner).
 
@@ -172,7 +172,7 @@ Kart, Hub yayınında `README.md` olur ve **Paketli arşiv (zip)** içinde `MODE
 
 ## Dışa aktarım
 
-Platform üretim servisi sunmaz; model **dışa aktarılır ve indirilir**. Dışa aktarım ayrı bir iştir: kuyruğa girer, kendi konteynerinde (Mac'te host üzerinde bir süreç olarak) koşar ve API'yi bekletmez. Versiyon sayfasında **Dışa aktarım başlat** düğmesi **Hedef** seçtiğiniz pencereyi açar; işler [Dışa Aktarımlar](/app/exports) sayfasında listelenir. Hugging Face Hub bu listede yoktur: depo, kaynak ve görünürlük sorulduğu için kendi **Hub'a yayınla** penceresinden başlatılır.
+Platform üretim servisi sunmaz; model **dışa aktarılır ve indirilir**. Dışa aktarım ayrı bir iştir: kuyruğa girer, kendi konteynerinde (Mac'te host üzerinde bir süreç olarak) koşar ve API'yi bekletmez. Versiyon sayfasında **Dışa aktarım başlat** düğmesi **Hedef** seçtiğiniz pencereyi açar; işler [Dışa Aktarımlar](/app/exports) sayfasında listelenir. Hugging Face Hub bu listede yoktur: depo, kaynak ve görünürlük sorulduğu için versiyon sayfasındaki **Hugging Face Hub’a yayınla** penceresinden başlatılır.
 
 ### Hedefler
 
@@ -188,9 +188,9 @@ Platform üretim servisi sunmaz; model **dışa aktarılır ve indirilir**. Dı�
 
 "GPU kuyruğu" sütunu birleştirme ve vLLM yüklemesi gibi bellek isteyen adımları gösterir; detayda **GPU kuyruğunu kullanır** olarak yazar. DGX Spark gibi birleşik bellekli kurulumlarda bütün konteyner işleri zaten tek GPU kuyruğundan geçer.
 
-**vLLM’e hazır** doğrulaması, modeli çıkarım oturumuyla aynı motorda açar ve onunla aynı host RAM'i (~3.200 MB) ister. Otomatik sınır (boş bellek eksi 1,5 GB) bunun altındaysa konteyner hiç başlatılmaz. İş `launch_failed` ile kapanır; metin gereken ve verilebilecek belleği söyler. Masaüstü açık bir iş istasyonunda diğer uygulamaları kapatıp yeniden deneyin. Eskiden doğrulama 2 GB sınırla başlatılıyor, bir süre sonra yalnızca "bellek yetersiz (OOM)" diyerek düşüyordu.
+**vLLM’e hazır** doğrulaması, modeli çıkarım oturumuyla aynı motorda açar ve onunla aynı host RAM'i (~3.200 MB) ister. Otomatik sınır (boş bellek eksi 1,5 GB) bunun altındaysa konteyner hiç başlatılmaz. İş `launch_failed` ile kapanır; metin gereken ve verilebilecek belleği söyler. Masaüstü açık bir iş istasyonunda diğer uygulamaları kapatıp yeniden deneyin. Bu ön kontrol sayesinde iş, yarı yolda nedeni belirsiz bir "bellek yetersiz (OOM)" hatasıyla düşmez.
 
-**Hangi hedef hangi model için?** İlk beş hedef bir **LoRA adaptörü** ve **metin üreten (causal LM)** bir model ister; dönüştürme betikleri modeli `AutoModelForCausalLM` ile yükler. Tam model üreten şablonlardan (sınıflandırıcı, embedding, görüntü ya da ses modelleri, tam ince ayar) gelen bir versiyon için bu hedefler oluşturma anında reddedilir:
+Tablodaki ilk beş hedef, LoRA adaptörü olan ve metin üreten (causal LM) bir model ister; dönüştürme betikleri modeli `AutoModelForCausalLM` ile yükler. Tam model üreten şablonlardan (sınıflandırıcı, embedding, görüntü ya da ses modelleri, tam ince ayar) gelen bir versiyon için bu hedefler oluşturma anında reddedilir:
 
 - `target_requires_adapter`: hedef LoRA adaptörü ister, şablon tam model üretir.
 - `target_requires_causal_lm`: hedef metin üreten model ister, şablon başka bir görev tipi üretir.
@@ -220,7 +220,7 @@ W: taban ağırlık (d × k)   B: d × r   A: r × k   r: LoRA rank'ı
 
 Ne zaman hangisi: aynı taban modeli zaten kullanan bir ortama göndereceksiniz ya da birden çok görev adaptörü tutacaksanız **Yalnızca adapter**; modeli PEFT bilmeyen bir araçta (llama.cpp, Ollama, standart bir transformers betiği) kullanacaksanız ya da GGUF'a çevirecekseniz birleştirilmiş model.
 
-> **Not:** Genel bilgi olarak, 4-bit quantize edilmiş bir taban üzerinde (QLoRA) eğitilen adaptör, 16 bitlik tabana birleştirildiğinde eğitimdekiyle birebir aynı sayıları üretmez; fark genelde küçüktür. Kalite kritikse birleştirilmiş modeli de değerlendirin. Eğitim sırasındaki quantization ile dışa aktarım quantization'ı ayrı şeylerdir: ilki ağırlıkların eğitimde belleğe nasıl yükleneceğini, ikincisi eğitimden sonra üretilen dosyanın biçimini belirler (ADR-0009, bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri)).
+> **Not:** Genel bilgi olarak, 4-bit quantize edilmiş bir taban üzerinde (QLoRA) eğitilen adaptör, 16 bitlik tabana birleştirildiğinde eğitimdekiyle birebir aynı sayıları üretmez; fark genelde küçüktür. Kalite kritikse birleştirilmiş modeli de değerlendirin. Eğitim sırasındaki quantization ile dışa aktarım quantization'ı ayrı şeylerdir: ilki ağırlıkların eğitimde belleğe nasıl yükleneceğini, ikincisi eğitimden sonra üretilen dosyanın biçimini belirler (bkz. [Eğitim parametreleri](/app/docs/egitim-parametreleri)).
 
 ### Yalnızca adapter
 
@@ -264,7 +264,7 @@ Gerçek boyut, bazı tensörler farklı hassasiyette tutulduğu için bundan bir
 
 Eğitilmiş bir versiyonun dışa aktarımında arayüz bir işte tek seviye seçtirir; API (`config.quantizations`) ve **Taban modelden GGUF** penceresi tek işte birden çok türe izin verir. İmatrix ve kalite ölçümü de API'de eğitilmiş versiyonlar için kullanılabilir. Her GGUF çıktısının boyutu, sha256'sı ve onu üreten llama.cpp sürümü (`llama_cpp_commit`) kaydedilir.
 
-**Mac'te kurulum:** konteyner yolunda llama.cpp imajla gelir. Mac'te (`local-process`) llama.cpp'nin nerede olduğunu `.env`'de bildirmeniz gerekir; bildirilmemişse iş kuyruğa alınmadan `llama_cpp_not_configured` ile reddedilir:
+Konteyner yolunda llama.cpp imajla gelir. Mac'te (`local-process`) ise llama.cpp'nin nerede olduğunu `.env`'de bildirmeniz gerekir; bildirilmemişse iş kuyruğa alınmadan `llama_cpp_not_configured` ile reddedilir:
 
 ```bash
 brew install llama.cpp                            # llama-quantize
@@ -280,14 +280,14 @@ LLAMA_QUANTIZE=/opt/homebrew/bin/llama-quantize
 
 ### Taban modelden GGUF (eğitimsiz)
 
-Katalogdaki bir dil modelini eğitmeden GGUF serisine çevirmek için **Dışa aktarımlar → Taban modelden GGUF** düğmesini kullanın. Açık bir modelin kendi GGUF serisini yayınlamak ya da bir modeli llama.cpp ve Ollama ile denemek için uygundur. İş, üst çubukta seçili projede kaydedilir. Kalibrasyon ve değerlendirme veri setleri de o projeden seçilir.
+Katalogdaki bir dil modelini eğitmeden GGUF serisine çevirmek için [Dışa Aktarımlar](/app/exports) sayfasındaki **Taban modelden GGUF** düğmesini kullanın. Açık bir modelin kendi GGUF serisini yayınlamak ya da bir modeli llama.cpp ve Ollama ile denemek için uygundur. İş, üst çubukta seçili projede kaydedilir. Kalibrasyon ve değerlendirme veri setleri de o projeden seçilir.
 
 Adımlar:
 
 1. Model Hugging Face'ten indirilir (kapılı modellerde indirme token'ı kullanılır) ya da yerel klasörden okunur. Ağırlıklar paylaşılan HF önbelleğine iner.
 2. `convert_hf_to_gguf.py` ile **BF16** bir referans GGUF üretilir; F16 da seçilebilir. Açık modellerin çoğu BF16 yayınlanır.
 3. İstenirse **önem matrisi (imatrix)** hesaplanır. Seçilen veri setinin metin alanından alınan kalibrasyon metni `Q8_0` üzerinde `llama-imatrix` ile işlenir. imatrix, düşük bitli türlerde hangi ağırlıkların daha önemli olduğunu söyler ve kaliteyi belirgin artırır. `IQ1_S`, `IQ1_M`, `IQ2_XXS`, `IQ2_XS` ve `IQ2_S` onsuz üretilemez; arayüz bunları imatrix açılana kadar engeller.
-4. İstenirse **kalite ölçülür**. Referansın token olasılıkları değerlendirme metninde kaydedilir; sonra her tür aynı metinde `llama-perplexity --kl-divergence` ile karşılaştırılır.
+4. İstenirse kalite ölçülür. Referansın token olasılıkları değerlendirme metninde kaydedilir; sonra her tür aynı metinde `llama-perplexity --kl-divergence` ile karşılaştırılır.
 5. Her tür sırayla üretilir, ölçülür, yüklenir ve yerel kopyası silinir. 9B'lik bir modelin tam serisi (~100 GB) çalışma alanında birikmez; nesne deposunda yer olması yeterlidir.
 
 Hazır seriler: **Önerilen** dört türdür (`Q8_0`, `Q6_K`, `Q5_K_M`, `Q4_K_M`). **Tam seri** yaygın topluluk serilerini izler: BF16'dan `IQ2_S`'ye 19 tür. Eski nesil `Q4_1`/`Q5_x` ve yalnızca deneysel `IQ1` türleri bu serinin dışındadır, ama elle seçilebilir.
@@ -305,9 +305,9 @@ Kalite tablosu (iş ayrıntısında):
 
 Her çıktının yanında taban modelin lisans ve bildirim dosyaları (`LICENSE`, `NOTICE`, varsa `TRADEMARK.md` ve ek koşullar), `<önek>.imatrix.gguf` ve `<önek>.quality.json` da kaydedilir. Kalite raporu kalibrasyon ve değerlendirme metninin satır sayısını ve SHA-256 özetini içerir; yayında hangi metinle ölçüldüğü belgelenmiş olur. Dosya adı öneki boş bırakılırsa depo adı kullanılır. Bir modeli yeniden dağıtacaksanız lisansın adlandırma kuralına uyun: bazı lisanslar türetilmiş modelin adının sizin adınızla başlamasını ister.
 
-**Mac'te:** `llama-imatrix` ve `llama-perplexity`, `LLAMA_QUANTIZE` ile aynı dizinde aranır (Homebrew üçünü de `bin` altına kurar).
+Mac'te `llama-imatrix` ve `llama-perplexity`, `LLAMA_QUANTIZE` ile aynı dizinde aranır (Homebrew üçünü de `bin` altına kurar).
 
-**Hub'a yayın:** Tamamlanan bir seri, iş ayrıntısındaki **Hugging Face'e yayınla** düğmesiyle bir depoya yüklenir. Bunun için yayın token'ı ve `export:publish` yetkisi gerekir; iki kişi kuralı açıksa onay istenir.
+Tamamlanan bir seri, iş ayrıntısındaki **Hugging Face’e yayınla** düğmesiyle bir Hub deposuna yüklenir. Bunun için yayın token'ı ve `export:publish` yetkisi gerekir; iki kişi kuralı açıksa onay istenir.
 
 - Model kartı (README.md) sunucunun taslağıyla gelir. Taslakta YAML üst bilgisi (`base_model_relation: quantized`), kalite sütunlu dosya tablosu, ölçüm ve imatrix yöntemi, llama.cpp ve Ollama ile kullanım ile kaynak bilgisi bulunur.
 - Lisansın istediği bildirimleri ve adlandırma kurallarını siz tamamlarsınız; taslaktaki "Before publishing" notu bunu hatırlatır.
@@ -319,7 +319,7 @@ Her çıktının yanında taban modelin lisans ve bildirim dosyaları (`LICENSE`
 
 Birleştirilmiş safetensors çıktısını üretir, ardından vLLM ile modeli gerçekten yükleyip tek bir kısa istem (16 token, sıcaklık 0) üreterek doğrular. Doğrulama `bfloat16`, CUDA graph'sız (eager) ve varsayılan olarak `max_model_len` 2048 ile yapılır; API'den `max_model_len` ve `verify_load` değiştirilebilir. Doğrulama başarısız olursa iş **Başarısız** olur. Sonuç (yüklendi mi, yükleme süresi, örnek çıktı) dışa aktarım detayında **Kullanılan araçlar** altında görünür.
 
-vLLM'in bellek payı (`gpu_memory_utilization`) kartın **o anki** boş belleğine göre ayarlanır. Üst sınır `VLLM_GPU_MEMORY_UTILIZATION`'dır. Ayrık GPU'da pay (boş bellek − 768 MB) / toplam bellekten, birleşik bellekte (boş RAM − işletim sistemi payı) / toplam bellekten büyük olamaz. Masaüstü, açık bir çıkarım oturumu ya da başka bir iş kartın bir kısmını tutuyorsa pay kendiliğinden küçülür. Hiç yer yoksa iş "yeterli boş bellek yok (GPU)" diye açık bir hatayla durur; payın neye göre seçildiği dışa aktarım günlüğünde yazar.
+vLLM'in bellek payı (`gpu_memory_utilization`) kartın **o anki** boş belleğine göre ayarlanır. Üst sınır `VLLM_GPU_MEMORY_UTILIZATION`'dır. Ayrık GPU'da pay (boş bellek − 768 MB) / toplam bellekten, birleşik bellekte (boş RAM − işletim sistemi payı) / toplam bellekten büyük olamaz. Masaüstü, açık bir çıkarım oturumu ya da başka bir iş kartın bir kısmını tutuyorsa pay kendiliğinden küçülür. Hiç yer yoksa iş açık bir hatayla durur (`Not enough free memory for the vLLM check (GPU)`): koşan eğitimin ya da oturumun bitmesini bekleyin ya da denetimi `verify_load` ile kapatın. Payın neye göre seçildiği dışa aktarım günlüğünde yazar.
 
 Ne zaman: modeli bir vLLM sunucusunda açacaksanız ve "bu dosyalar bu vLLM sürümünde açılıyor mu?" sorusunun cevabını teslimden önce istiyorsanız. Doğrulama, çıkarım oturumlarıyla aynı imajda (vLLM `v0.28.0`) yapılır. CUDA gerektirdiği için Mac'te çalışmaz; orada **Birleştirilmiş safetensors**'ı kullanıp doğrulamayı CUDA'lı bir makinede yapın.
 
@@ -333,7 +333,7 @@ PARAMETER temperature 0.7
 # Base model: <taban model> (<lisans>)
 ```
 
-`Modelfile`, seçilen F16 olmayan ilk GGUF dosyasını gösterir. Sıcaklık varsayılan 0,7'dir; API'den `temperature` ve `system_prompt` (verilirse `SYSTEM` satırı eklenir) ayarlanabilir. İki dosyayı aynı dizine indirip Ollama'da genel kullanım şudur: `ollama create benim-modelim -f Modelfile`, ardından `ollama run benim-modelim`.
+`Modelfile`, seçilen GGUF dosyalarından F16 olmayan ilkini gösterir. Sıcaklık varsayılan olarak 0,7'dir; API'den `temperature` ve `system_prompt` (verilirse `SYSTEM` satırı eklenir) ayarlanabilir. İki dosyayı aynı dizine indirdikten sonra Ollama'da genellikle şöyle kullanılır: `ollama create benim-modelim -f Modelfile`, ardından `ollama run benim-modelim`.
 
 ### Paketli arşiv (zip)
 
@@ -357,16 +357,16 @@ Eğitim durumu dosyaları pakete girmez. Zip sıkıştırmasız (STORED) yazıl�
 
 [Dışa Aktarımlar](/app/exports) sayfasında bir satıra tıklayınca detay açılır: süre, taban model lisansı, GPU kuyruğu kullanıp kullanmadığı, **Kullanılan araçlar** (kütüphane sürümleri, llama.cpp sürümü, vLLM doğrulaması), **Çıktılar** ve **Son loglar**. Detayın adresi paylaşılabilir (**Bağlantıyı kopyala**).
 
-- **İptal:** kuyruktaki iş hemen iptal edilir; çalışan işte konteyner durdurulur ve yarım çıktılar silinir.
-- **Silme (Dışa aktarımı sil):** iş ve nesne deposundaki çıktıları kalıcı olarak silinir. Onay için `<hedef>-<kimliğin ilk 8 karakteri>` (ör. `gguf-1a2b3c4d`) yazılır. Çalışan bir iş silinemez, önce iptal edilir. Çalışan bir Hub yayınının kaynağı olan ya da kuyrukta bekleyen veya yüklenmekte olan bir çıkarım oturumunun indireceği dışa aktarım (`export_in_use`) ve tamamlanmış bir Hub yayınının kaydı (`publication_record_protected`) silinemez.
+- İptal: kuyruktaki iş hemen iptal edilir; çalışan işte konteyner durdurulur ve yarım çıktılar silinir.
+- Silme: **Dışa aktarımı sil**, işi ve nesne deposundaki çıktılarını kalıcı olarak siler. Onay için `<hedef>-<kimliğin ilk 8 karakteri>` (ör. `gguf-1a2b3c4d`) yazılır. Çalışan bir iş silinemez, önce iptal edilir. Çalışan bir Hub yayınının kaynağı olan ya da kuyrukta bekleyen veya yüklenmekte olan bir çıkarım oturumunun indireceği dışa aktarım (`export_in_use`) ve tamamlanmış bir Hub yayınının kaydı (`publication_record_protected`) silinemez.
 
 ## Hugging Face Hub'a yayın
 
-Hub yayını, ağırlıkları ve model kartını bir Hugging Face deposuna yükleyen dışa aktarım hedefidir (`huggingface-hub`). Platformdan **ağ dışına çıkan tek** dışa aktarımdır ve geri alınamaz: depo sonradan silinse bile ağırlıklar indirilmiş, önbelleklenmiş ya da indekslenmiş olabilir. Bu yüzden diğer hedeflerden sıkı kuralları vardır (ADR-0011). Yayın konteyneri hiçbir şey hesaplamaz; platformun zaten ürettiği dosyaları yükler.
+Hub yayını, ağırlıkları ve model kartını bir Hugging Face deposuna yükleyen dışa aktarım hedefidir (`huggingface-hub`). Ağırlıkları platformun dışına, ağ üzerinden çıkaran tek dışa aktarımdır ve geri alınamaz: depo sonradan silinse bile ağırlıklar indirilmiş, önbelleklenmiş ya da indekslenmiş olabilir. Bu yüzden kuralları diğer hedeflerinkinden sıkıdır. Yayın konteyneri hiçbir şey hesaplamaz; platformun zaten ürettiği dosyaları yükler.
 
 ### Yayın token'ı
 
-Yayın, indirme token'ından **ayrı**, yazma (Write) yetkili bir Hugging Face token'ıyla yapılır. Yönetici ya da platform operatörü bunu [Ayarlar](/app/settings) sayfasında **Kimlik bilgileri** altındaki **Hugging Face yayın token’ı** alanına girer.
+Yayın, indirme token'ından ayrı, yazma (Write) yetkili bir Hugging Face token'ıyla yapılır. Yönetici ya da platform operatörü bunu [Ayarlar](/app/settings) sayfasında **Kimlik bilgileri** altındaki **Hugging Face yayın token’ı** alanına girer.
 
 - Token şifreli saklanır ve geri gösterilmez. Yalnızca Hub yayın işine verilir; eğitim ve değerlendirme konteynerleri onu görmez. Yayın konteynerinde de `config.json`'a yazılmaz ve loglara düşmez.
 - Kapalı modelleri indirmek için kullanılan **Hugging Face indirme token’ı** yayın için kullanılmaz; indirme token'ı okuma yetkili tutulabilsin diye ikisi ayrıdır.
@@ -406,7 +406,7 @@ Depoya yüklenmeyenler: eğitim durumu dosyaları (`optimizer.pt`, `scheduler.pt
 
 Varsayılan **Özel**'dir; yanlışlıkla herkese açmak geri alınamayan tek hatadır. **Herkese açık** seçildiğinde pencere kırmızı bir uyarı gösterir (*"Herkes bu ağırlıkları indirebilecek. Depoyu sonradan silmek, daha önce indirilmiş, önbelleklenmiş veya indekslenmiş kopyaları geri getirmez."*), düğmenin metni **Herkese açık yayınla** olur ve onay penceresi bir kez daha sorar.
 
-> **Dikkat:** Platform depoyu "varsa kullan" kipinde oluşturur. Hugging Face API'sinin davranışı gereği görünürlük ayarı yalnızca **yeni oluşturulan** depoya uygulanır; zaten var olan herkese açık bir depoya **Özel** seçerek yüklemek onu özel yapmaz. Var olan bir depoya yüklemeden önce görünürlüğünü Hub'da kontrol edin.
+> **Dikkat:** Platform depoyu "varsa kullan" kipinde oluşturur. Hugging Face API'sinin davranışı gereği görünürlük ayarı yalnızca yeni oluşturulan depoya uygulanır; zaten var olan herkese açık bir depoya **Özel** seçerek yüklemek onu özel yapmaz. Var olan bir depoya yüklemeden önce görünürlüğünü Hub'da kontrol edin.
 
 ### Adım adım yayın
 
@@ -423,10 +423,10 @@ Yayın kaydı (depo adresi, commit ve varsa pull request adresi, görünürlük,
 
 ### Yükleme hızı ve ağ kopmaları
 
-Büyük bir yayın (örneğin 9B'lik bir GGUF serisi, ~70 GB) saatler sürebilir. Yavaş ya da kopan bir bağlantıda da bitmesi için iki önlem vardır:
+Büyük bir yayın (örneğin 9B'lik bir modelin GGUF serisi, ~70 GB) saatler sürebilir. Yavaş ya da kopan bir bağlantıda da tamamlanabilmesi için iki önlem vardır:
 
-- **Bağlantı sayısı sabit.** Yükleme istemcisi dosyaları parçalara bölüp birden çok bağlantıdan gönderir. Kendi haline bırakılırsa onlarca bağlantı açabilir; yavaş ya da paylaşılan bir hatta (ofis Wi-Fi'ı, birkaç MB/s) bu bağlantılar zaman aşımına uğrar ve yükleme neredeyse durur. Bu yüzden yayın aynı anda `HUB_UPLOAD_CONCURRENCY` kadar bağlantı açar (varsayılan **4**). Hızlı bir hatta (gigabit, veri merkezi) yayın yavaş geliyorsa platform operatörü değeri `.env`'de yükseltebilir; `0` sabitlemeyi kaldırır ve seçimi istemciye bırakır. Yeni değer `./run.sh` ile servisler yeniden başlatılınca, sonraki yayınlara uygulanır.
-- **Ağ kopmasında yeniden deneme.** Bir dosyanın yüklenmesi ya da son commit ağ hatasıyla düşerse iş 15, 30, 60, 120 ve 240 saniye arayla yeniden dener; önceden gönderilmiş parçalar tekrar gönderilmez. Logda `ag hatasi (...) ... yeniden denenecek` satırı olarak görünür. Yetki, kota ya da geçersiz istek gibi 4xx hataları yeniden denenmez.
+- Bağlantı sayısı sabittir. Yükleme istemcisi dosyaları parçalara bölüp birden çok bağlantıdan gönderir. Kendi haline bırakılırsa onlarca bağlantı açabilir; yavaş ya da paylaşılan bir hatta (ör. birkaç MB/s'lik bir Wi-Fi) bu bağlantılar zaman aşımına uğrar ve yükleme neredeyse durur. Bu yüzden yayın aynı anda en fazla `HUB_UPLOAD_CONCURRENCY` kadar bağlantı açar (varsayılan 4). Hızlı bir hatta (gigabit, veri merkezi) yayın yavaş geliyorsa platform operatörü değeri `.env`'de yükseltebilir; `0` sabitlemeyi kaldırır ve seçimi istemciye bırakır. Yeni değer, servisler `./run.sh` ile yeniden başlatıldıktan sonraki yayınlara uygulanır.
+- Ağ koptuğunda yükleme yeniden denenir. Bir dosyanın yüklenmesi ya da son commit ağ hatasıyla düşerse iş 15, 30, 60, 120 ve 240 saniye arayla yeniden dener; önceden gönderilmiş parçalar tekrar gönderilmez. Her deneme loga `network error (...): ...; retrying in 30 s (2/5)` gibi bir satır yazar; satırda hata, bekleme süresi ve deneme sırası görünür. Yetki, kota ya da geçersiz istek gibi 4xx hataları yeniden denenmez.
 
 ## İndirme ve doğrulama
 
@@ -435,7 +435,7 @@ Büyük bir yayın (örneğin 9B'lik bir GGUF serisi, ~70 GB) saatler sürebilir
 - **Dosyalar** sekmesi (versiyon sayfası): kaynak checkpoint'in dosyaları ve versiyona bağlı kayıtlı çıktılar; kayıtlı çıktılarda boyut ve **SHA256** sütunu.
 - [Dışa Aktarımlar](/app/exports): tamamlanmış tek dosyalık çıktılarda (GGUF, zip) listede **İndir** düğmesi vardır. Klasör çıktılarında (adaptör, birleştirilmiş model) düğme detayı açar; detaydaki **Çıktılar** tablosunda yol, boyut, SHA256 ve **İndir** bulunur.
 
-İndirme düğmesi, nesne deposundan **süreli bir indirme bağlantısı** üretir (varsayılan ömür 3600 saniye, `PRESIGNED_URL_TTL_SECONDS`) ve yeni sekmede açar. Versiyon sayfasında aynı anda bir `curl` komutu panoya kopyalanır. 2 GB'tan büyük dosyalarda uyarı çıkar. Her bağlantı üretimi denetim kaydına yazılır; yalnızca o versiyonun kendi nesneleri (checkpoint, dışa aktarım çıktıları, değerlendirme çıktıları) için bağlantı üretilir.
+İndirme düğmesi, nesne deposundan süreli bir indirme bağlantısı üretir (varsayılan ömür 3600 saniye, `PRESIGNED_URL_TTL_SECONDS`) ve yeni sekmede açar. Versiyon sayfasında aynı anda bir `curl` komutu panoya kopyalanır. 2 GB'tan büyük dosyalarda uyarı çıkar. Her bağlantı üretimi denetim kaydına yazılır; yalnızca o versiyonun kendi nesneleri (checkpoint, dışa aktarım çıktıları, değerlendirme çıktıları) için bağlantı üretilir.
 
 Klasör çıktılarında tabloda `_manifest.json` görünür: klasördeki her dosyanın adını, boyutunu ve sha256'sını listeler. Klasördeki tek tek dosyalar da API'nin aynı ucuyla indirilebilir (`read` kapsamlı bir API token'ı yeter):
 
@@ -490,10 +490,10 @@ for item in manifest["files"]:
 
 Hash, dosyanın bozulmadan geldiğini gösterir; modelin beklendiği gibi çalıştığını göstermez. Teslimden önce genel araçlarla kısa bir deneme yapın:
 
-- **Birleştirilmiş model / zip içindeki `model/`:** transformers ile `AutoModelForCausalLM.from_pretrained("<dizin>")` ve kısa bir üretim.
-- **Yalnızca adapter:** taban modeli yükleyip `peft.PeftModel.from_pretrained(taban, "<adapter-dizini>")`.
-- **GGUF:** llama.cpp ile `llama-cli -m model-Q4_K_M.gguf -p "Merhaba"`.
-- **vLLM:** `vllm serve <dizin>`; **vLLM’e hazır** hedefi bu denemeyi sizin yerinize zaten yapmıştır.
+- Birleştirilmiş model ya da zip içindeki `model/`: transformers ile `AutoModelForCausalLM.from_pretrained("<dizin>")` ve kısa bir üretim.
+- Yalnızca adapter: taban modeli yükleyip `peft.PeftModel.from_pretrained(taban, "<adapter-dizini>")`.
+- GGUF: llama.cpp ile `llama-cli -m model-Q4_K_M.gguf -p "Merhaba"`.
+- vLLM: `vllm serve <dizin>`; **vLLM’e hazır** hedefi bu denemeyi sizin yerinize zaten yapmıştır.
 
 Platform içinde modeli denemek için versiyonu bir çıkarım oturumunda açabilirsiniz; oturum dışa aktarılan dosyayı değil, versiyonun kaynak checkpoint'ini yükler (bkz. [Çıkarım oturumları](/app/docs/cikarim)). Quantize edilmiş bir GGUF'un kalitesini ölçmek istiyorsanız aynı istemleri hem oturumda hem GGUF dosyasında deneyip karşılaştırın.
 

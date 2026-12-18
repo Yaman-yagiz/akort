@@ -4,7 +4,7 @@ Bu sayfa Akort'u hiç kullanmamış biri için yazıldı. Platformun ne işe yar
 
 ## Akort nedir
 
-Akort, ofis içinde tek bir makinede çalışan bir **model eğitim laboratuvarıdır**; arayüzdeki alt başlığı da *Model Eğitim Laboratuvarı*'dır. Hazır bir modeli kendi verinizle ince ayarlar (fine-tune), sonucu ölçer, öncekilerle karşılaştırır ve laboratuvar dışında kullanılabilecek bir dosyaya dönüştürürsünüz. Bu işlerin hepsi kurumun kendi donanımında yapılır.
+Akort, tek bir makinede çalışan bir model eğitim laboratuvarıdır (arayüzdeki alt başlık: *Model Eğitim Laboratuvarı*). Hazır bir modeli kendi verinizle ince ayarlar (fine-tune), sonucu ölçer, önceki sonuçlarla karşılaştırır ve modeli laboratuvar dışında kullanılabilecek bir dosyaya dönüştürürsünüz. Bu işlerin hepsi kendi donanımınızda yapılır.
 
 Platformun kapsadıkları:
 
@@ -23,13 +23,13 @@ Dışarıyla temas eden adımlar bellidir ve hepsi sizin bir eyleminizle başlar
 - **Hugging Face Hub'a yayın:** Ağırlıklar ve model kartı makineden çıkar. Onay penceresi bunu açıkça yazar. Projede iki kişi kuralı açıksa yayın ikinci bir kişinin onayını da bekler.
 - **Uzak kaynaktan veri alma (Hugging Face, Kaggle) ve taban model indirme:** Bu adımlarda veri dışarıdan içeri gelir. Yönetici eğitim işlerinin ağ çıkışını kapatabilir (`ALLOW_TRAINING_EGRESS=false`). Bu durumda modelin önceden önbellekte olması gerekir; değilse ön-uçuş kontrolü bunu söyler.
 
-> **Teknik ayrıntı:** İşlerin nasıl koşacağını kurulumdaki `COMPUTE_PROVIDER` belirler. `local-docker` NVIDIA makinelerde ve DGX Spark'ta kullanılır ve her işi kendi konteynerinde çalıştırır. `local-process` Apple Silicon geliştirme makinesi içindir: Docker macOS'ta GPU'ya erişemediği için iş, host üzerinde bir alt süreç olarak koşar. `mock` ise demo kipidir. GPU kuyruğu varsayılan kurulumda aynı anda bir iş çalıştırır, diğerleri sırasını bekler. DGX Spark'ta altı yuva vardır: işler bellek bütçesine sığdıkça yan yana koşar. Hangi sağlayıcının etkin olduğunu [Altyapı](/app/infrastructure) sayfasında görebilirsiniz.
+> **Teknik ayrıntı:** İşlerin nasıl koşacağını kurulumdaki `COMPUTE_PROVIDER` belirler. `local-docker` NVIDIA kartlı makinelerde ve DGX Spark'ta kullanılır; her işi kendi konteynerinde çalıştırır. `local-process` Apple Silicon Mac'ler içindir: Docker macOS'ta GPU'ya erişemediği için iş, host üzerinde bir alt süreç olarak koşar. `mock` demo kipidir. Varsayılan kurulumda GPU kuyruğu aynı anda bir iş çalıştırır, diğerleri sıra bekler. DGX Spark kurulum profilinde altı yuva vardır: işler bellek bütçesine sığdıkça yan yana koşar. Hangi sağlayıcının etkin olduğunu [Altyapı](/app/infrastructure) sayfasında görebilirsiniz.
 
 ### Bilinçli sınırlar: platform ne yapmaz
 
 | Yapmaz | Neden, yerine ne var |
 |---|---|
-| Modeli kurumlara sürekli açık bir uçla **servis etmez**. | Üretim servisi kapsam dışıdır. Model dışa aktarılır ve üretimde ayrı bir sistemde çalıştırılır. Denemek için süreli bir **çıkarım oturumu** açabilirsiniz (varsayılan ömrü 120 dakika). Bkz. [Çıkarım oturumları](/app/docs/cikarim). |
+| Modeli sürekli açık bir uç üzerinden **servis etmez**. | Üretim servisi kapsam dışıdır. Model dışa aktarılır ve üretimde ayrı bir sistemde çalıştırılır. Denemek için süreli bir **çıkarım oturumu** açabilirsiniz (varsayılan ömrü 120 dakika). Bkz. [Çıkarım oturumları](/app/docs/cikarim). |
 | **Retrieval** sayfası bir arama servisi değildir. | Orası bir ölçüm ve geliştirme yeridir; arama ucu yalnızca Akort API'si üzerinden, yetkiyle ve belgelerle sohbet için çağrılır. Eğittiğiniz retriever'ın getirmeyi gerçekten iyileştirip iyileştirmediğini orada ölçersiniz. Bkz. [RAG](/app/docs/rag). |
 | Sizin yazdığınız kodu ya da komutu **çalıştırmaz**. | Yalnızca sürümlü 12 şablon vardır ve siz bunların parametrelerini doldurursunuz. Konteyner imajı ve giriş noktası şablon kaydından gelir. Kullanıcıdan gelen hiçbir metin komut olarak çalıştırılmaz. Bkz. [Şablonlar](/app/docs/sablonlar). |
 | **Sahte metrik üretmez.** | Sayılar gerçek koşulardan gelir. Demo (`mock`) kipinde gerçek bir koşudan kaydedilmiş olaylar yeniden oynatılır. Bu koşular her yerde **DEMO** rozetiyle görünür ve registry'ye terfi edilemez. Demo kipinde değerlendirme de başlatılamaz. |
@@ -40,6 +40,8 @@ Dışarıyla temas eden adımlar bellidir ve hepsi sizin bir eyleminizle başlar
 | **Bayesian hiperparametre araması** yapmaz. | Grid ve random tarama vardır. Bkz. [Taramalar](/app/docs/taramalar). |
 
 Bazı yetenekler donanıma bağlıdır. Örneğin 4-bit/8-bit quantization `bitsandbytes` kütüphanesini, o da CUDA'yı gerektirir; Apple Silicon makinede ön-uçuş kontrolü bu ayarı engeller. Ayrıntılar [Donanım, bellek ve kapasite](/app/docs/donanim) bölümünde.
+
+Kılavuzda geçen ölçümler (süreler, bellek kullanımı, saniyedeki token sayısı) Akort'un geliştirildiği üç test makinesinden birinde alındı ve metin hangisi olduğunu söyler: 8 GB'lık RTX 4060 kartlı bir Linux iş istasyonu, bir NVIDIA DGX Spark ve bir Apple Silicon MacBook Pro. Donanımları [Test ortamları](https://github.com/Yaman-yagiz/akort/blob/main/docs/test-environments.tr.md) sayfasında listelenir. Bu sayılar o makinede ne olduğunu gösterir; sizin donanımınızda sonuç farklı olabilir.
 
 ## Büyük resim: bir modelin yaşam döngüsü
 
@@ -158,7 +160,7 @@ Okurken şu kurallar geçerlidir:
 - **Kalın** yazılmış düğme ve alan adları ekranda gördüğünüz metnin aynısıdır.
 - `Kod biçimindeki` adlar API alanları, yapılandırma anahtarları ya da şablon anahtarlarıdır.
 - Kutucukların dört türü vardır: **İpucu** pratik bir öneridir. **Dikkat** veri ya da emek kaybı riskini gösterir. **Not** yan bilgidir. **Teknik ayrıntı** arka planda ne olduğunu mühendis gözüyle anlatır.
-- Platform davranışı koddan doğrulanarak yazılır. Genel makine öğrenmesi bilgisi verilen yerlerde bu ayrıca belirtilir.
+- Platformun davranışını anlatan cümleler kodla karşılaştırılarak yazıldı. Genel makine öğrenmesi bilgisi verilen yerlerde bu ayrıca belirtilir.
 
 ## Roller ve yetkiler
 
@@ -304,7 +306,7 @@ Hazır olduğunuzda **Kuyruğa al**'a basın (ya da `Ctrl/⌘ + Enter`). *"Eğit
 
 Koşu sayfasının üstünde durum, aşama ve özet sayılar bulunur.
 
-- **Durum:** **Kuyrukta**, **Hazırlanıyor**, **Çalışıyor**, **Duraklatıldı**, **Tamamlandı**, **Başarısız**, **İptal edildi** ya da **Bağlantı koptu**. Kuyruktaysa **Kuyruk sırası** yazar.
+- **Durum:** **Kuyrukta**, **Hazırlanıyor**, **Çalışıyor**, **Tamamlandı**, **Başarısız**, **İptal edildi** ya da **Bağlantı koptu**. Kuyruktaysa **Kuyruk sırası** yazar.
 - **Aşamalar:** Model yükleniyor → Tokenize ediliyor → Ön işleme → Eğitiliyor → Değerlendiriliyor → Kaydediliyor → Tamamlandı.
 - **Sayılar:** Çalışırken **Adım** (ilerleme çubuğuyla), **Tahmini kalan süre**, epoch ve **İşlem hızı** görünür. Koşu bitince bunların yerini **Toplam süre** ve **Birincil metrik** alır. **Tepe VRAM** ve ortalama GPU kullanımı her durumda gösterilir; işin host RAM tepesi ölçüldüyse onların altında durur.
 
@@ -374,7 +376,7 @@ Değerlendirmeyi koşu sayfasındaki **Değerlendir** düğmesinden, versiyon sa
 Değerlendirme raporunun üstünde başlık metrikleri bulunur. Her metriğin altında iki satır yer alır:
 
 - **Baseline farkı:** *"Δ Çoğunluk sınıfı karşısında +…"* biçiminde yazar. Model, her satıra en sık sınıfı söyleyen basit bir kuralı ne kadar geçiyor, onu gösterir. Fark küçükse model veriden pek bir şey öğrenmemiş olabilir.
-- **Kanıt satırı:** Örneğin `n=51 ornek · %95 GA [0.414, 0.677] · olculdu`. Sayının kaç örnek üzerinde ölçüldüğünü ve güven aralığını gösterir. Aralık genişse iki versiyon arasındaki küçük bir fark gürültü olabilir.
+- **Kanıt satırı:** Örneğin `n=51 örnek · %95 GA [0,414, 0,677] · ölçüldü`. Sayının kaç örnek üzerinde ölçüldüğünü ve güven aralığını gösterir. Aralık genişse iki versiyon arasındaki küçük bir fark gürültü olabilir.
 
 Sekmeler: **Sonuçlar** (karışıklık matrisi ile sınıf bazında **Kesinlik**, **Duyarlılık**, **F1**), **PR-AUC**, **Kalibrasyon**, **Hata analizi**, **Trend**, **Örnek farkı** ve yargıç kullanıldıysa **Yargıç**. **PR-AUC** ve **Kalibrasyon** sekmeleri yalnızca ilgili veri varsa görünür. İlk okumada karışıklık matrisine bakın: hangi sınıflar birbirine karışıyor? Bir hücreye tıklayınca o hücredeki örnekler açılır. Ardından **Hata analizi** sekmesindeki **En yanlış örnekler** listesini (gerçek etiket, tahmin, skor) okuyun. Genel deneyim şudur: en yüksek skorla yapılan yanlışlar çoğu zaman modelden çok veri ya da etiket sorununa işaret eder.
 
@@ -391,8 +393,8 @@ Aynı yol bir dil modeli için de geçerlidir. Değişen noktalar şunlardır:
   ```
 
 - **Taban model:** Katalogdaki küçük bir model, örneğin *Qwen2.5 0.5B Instruct*. Model kapalı (gated) bir Hugging Face deposundaysa yöneticinin **Ayarlar → Kimlik bilgileri** bölümüne bir Hugging Face token'ı girmesi gerekir; yoksa ön-uçuş bunu söyler.
-- **Tokenizasyon önizlemesi zorunludur** (`llm-sft-lora`, `llm-orpo-lora` ve `llm-continued-pretrain` şablonlarında). **Tokenizasyon ve label mask önizlemesi** bölümünde **Önizlemeyi oluştur**'a basın. Uygulanan sohbet şablonunu, token'ları ve loss'a dahil edilen kısımları inceleyin, ardından **Önizlemeyi onayla**'ya basın. Ayarlarda bir şeyi değiştirdiğinizde onay düşer ve önizlemeyi yeniden onaylamanız gerekir.
-- **VRAM daha kritiktir.** Apple Silicon makinede 4-bit/8-bit quantization kullanılamaz ve sunucu varsayılanları buna göre ayarlar. Formdaki bilgi kutusu neyin neden değiştiğini yazar.
+- **Tokenizasyon önizlemesi:** `llm-sft-lora`, `llm-orpo-lora` ve `llm-continued-pretrain` şablonlarında zorunludur. **Tokenizasyon ve label mask önizlemesi** bölümünde **Önizlemeyi oluştur**'a basın. Uygulanan sohbet şablonunu, token'ları ve loss'a dahil edilen kısımları inceleyin, ardından **Önizlemeyi onayla**'ya basın. Ayarlarda bir şeyi değiştirdiğinizde onay düşer ve önizlemeyi yeniden onaylamanız gerekir.
+- **Bellek:** VRAM burada daha belirleyicidir. Apple Silicon makinede 4-bit/8-bit quantization kullanılamaz ve sunucu varsayılanları buna göre ayarlar. Formdaki bilgi kutusu neyin neden değiştiğini yazar.
 - **Değerlendirme:** Seti `llm-sft` görev tipiyle oluşturun. Birincil metrik `eval_loss`'tur. **Çoğunluk sınıfı** ve **Rastgele** baseline'ları yalnızca sınıflandırmada hesaplanır, burada **Önceki versiyon** ile karşılaştırın.
 
 > **Teknik ayrıntı:** Önizleme onayı yalnızca arayüzde tutulmaz. Sunucu, iş kuyruğa alınırken önizlemenin parmak izinin bu şablon, veri versiyonu, taban model ve konfigürasyon için kendi ürettiği önizlemeyle eşleştiğini doğrular. Eşleşmeyen bir parmak izi kabul edilmez.

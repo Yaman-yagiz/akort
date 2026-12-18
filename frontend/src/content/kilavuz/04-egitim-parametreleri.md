@@ -69,7 +69,7 @@ Genel bilgi: Birkaç yüz ile birkaç bin satırlık talimat setlerinde aşırı
 
 ### İnce ayar ve sıfırdan eğitim
 
-Sıfırdan eğitim, rastgele ağırlıklardan başlayıp bir dil modelini çok büyük bir metin yığınıyla eğitmektir; ofis donanımında LLM için gerçekçi değildir. **İnce ayar** (fine-tuning) ise zaten dil bilen bir *taban modeli* kendi verinizle, küçük bir bütçeyle uyarlamaktır.
+Sıfırdan eğitim, rastgele ağırlıklardan başlayıp bir dil modelini çok büyük bir metin yığınıyla eğitmektir; tek bir iş istasyonunda ya da küçük bir sunucuda bir LLM için gerçekçi değildir. **İnce ayar** (fine-tuning) ise zaten dil bilen bir *taban modeli* kendi verinizle, küçük bir bütçeyle uyarlamaktır.
 
 Platformdaki üç LLM şablonu da katalogdan seçtiğiniz bir taban modelden başlar ve tam model değil bir **LoRA adaptörü** üretir. Sıfırdan dil modeli ön-eğitimi platformda yoktur.
 
@@ -102,7 +102,7 @@ B : d_out × r      eğitilen
 |---|---|---|---|
 | **LLM SFT (QLoRA/LoRA)**, `llm-sft-lora` | Bir isteme belirli bir biçim ve içerikte yanıt vermeyi | `instruction`, `messages`, `sharegpt` | Neredeyse her zaman ilk adım: görev, biçim, üslup, alan terminolojisi |
 | **LLM Tercih Optimizasyonu (ORPO / DPO / KTO)**, `llm-orpo-lora` | İki yanıttan hangisinin tercih edildiğini | `preference` (`prompt`, `chosen`, `rejected`) | Model doğru biçimde yanıt veriyor ama üslubu, güvenliği ya da kalitesi tutarsızsa; genelde SFT'den sonra |
-| **LLM Devam Eğitimi (CPT)**, `llm-continued-pretrain` | Alanın dilini: sözcük dağılımını, terimleri, yazım kalıplarını | `raw-text` (ham belge) | Elinizde çok miktarda etiketsiz alan metni varsa; ardından genelde SFT gelir |
+| **LLM Sürekli Ön-Eğitim (CPT)**, `llm-continued-pretrain` | Alanın dilini: sözcük dağılımını, terimleri, yazım kalıplarını | `raw-text` (ham belge) | Elinizde çok miktarda etiketsiz alan metni varsa; ardından genelde SFT gelir |
 
 Zincirleme: SFT ile eğittiğiniz bir model versiyonunu tercih optimizasyonunun başlangıç noktası yapabilirsiniz (**Önceki bir versiyondan başla** alanı). Bu yalnızca ağırlıkları alır; optimizer sıfırdan kurulur ve adım sayacı 0'dan başlar. Ayrıntı: [Eğitim nasıl çalışır](/app/docs/egitim-nasil-calisir).
 
@@ -284,7 +284,7 @@ Bu alanlar tüm sinir ağı şablonlarında ortaktır. Aşağıdaki varsayılanl
 
 **Sık hata:** Çok sık değerlendirme ile sabır 1'i birleştirmek. Doğrulama kaybındaki küçük bir oynama eğitimi erken keser.
 
-> **Not:** Erken durdurma yalnızca doğrulama kaybına bakar. Tek kalıplı alan verisiyle eğitilen model talimatlara uymayı unutabilir ve bu sırada doğrulama kaybı iyileşmeye devam eder. Hukuk SFT'sinde kayıp sonuna kadar düştü, talimat sınaması ise 12'de 5'ten 0'a indi. Bunu yakalamak için metin üreten LLM şablonlarında (SFT, tercih optimizasyonu, sürekli ön-eğitim) [Talimat izleme koruması](#talimat-izleme-korumasi-instruction-guard) vardır.
+> **Not:** Erken durdurma yalnızca doğrulama kaybına bakar. Tek kalıplı alan verisiyle eğitilen model talimatlara uymayı unutabilir ve bu sırada doğrulama kaybı iyileşmeye devam eder. Türkçe hukuk soru-cevaplarıyla yapılan bir SFT denemesinde doğrulama kaybı sonuna kadar düştü, talimat sınamasında geçen sayı ise 12'de 5'ten 0'a indi. Bunu yakalamak için metin üreten LLM şablonlarında (SFT, tercih optimizasyonu, sürekli ön-eğitim) [Talimat izleme koruması](#talimat-izleme-korumasi-instruction-guard) vardır.
 
 ### Seed (`seed`) ve deterministik çalıştırma (`deterministic`)
 
@@ -365,7 +365,7 @@ Bu alanlar tüm sinir ağı şablonlarında ortaktır. Aşağıdaki varsayılanl
 
 ### Tam eğitilecek modüller (`modules_to_save`)
 
-**Ne yapar:** Adaptörle birlikte *tamamı* eğitilen ve adaptörün içine kaydedilen modüller; tipik olarak gömme katmanı (`embed_tokens`) ve çıkış başlığı (`lm_head`). Formda yoktur, API ile en fazla 8 modül verilebilir.
+**Ne yapar:** Adaptörle birlikte *tamamı* eğitilen ve adaptörün içine kaydedilen modüller; tipik olarak gömme katmanı (`embed_tokens`) ve çıkış başlığı (`lm_head`). Gelişmiş ayarlarda bir liste alanıdır (satır başına bir modül adı) ve en fazla 8 modül alır; API ile de verilebilir.
 
 **Ne zaman (genel bilgi):** Tokenizer'a yeni token eklendiğinde ya da alan sözlüğü taban modelin çok kötü böldüğü terimlerden oluştuğunda. Bu modüller için tam parametre belleği ve optimizer durumu harcanır; büyük sözlüklü modellerde bu ciddi bir maliyettir. Devam eğitimindeki **Gömmeleri de eğit** alanı bu iki modülü otomatik ekler.
 
@@ -373,7 +373,7 @@ Bu alanlar tüm sinir ağı şablonlarında ortaktır. Aşağıdaki varsayılanl
 
 | Arayüzdeki adı | Alan | Varsayılan | Seçenekler |
 |---|---|---|---|
-| **Quantization** | `quantization` | `auto` (sığarsa bf16 LoRA, sığmazsa 4-bit NF4; bitsandbytes olmayan makinede `none`) | **otomatik**, **4-bit NF4**, **8-bit**, **yok (quantize edilmez)** |
+| **Quantization** | `quantization` | `auto` (sığarsa bf16 LoRA, sığmazsa 4-bit NF4; bitsandbytes olmayan makinede `none`) | **otomatik (sığarsa bf16 LoRA, sığmazsa 4-bit QLoRA)**, **4-bit NF4**, **8-bit**, **yok (quantize edilmez)** |
 | **4-bit hesap hassasiyeti** | `bnb_4bit_compute_dtype` | `bfloat16` | `bfloat16`, `float16` |
 | **Çift quantization** | `bnb_4bit_use_double_quant` | açık | açık / kapalı |
 | **Optimizer** | `optim` | `paged_adamw_8bit` (bitsandbytes olmayan makinede `adamw_torch`) | `paged_adamw_8bit`, `adamw_torch`, `adamw_8bit`, `adafactor` |
@@ -398,9 +398,9 @@ Bu alanlar tüm sinir ağı şablonlarında ortaktır. Aşağıdaki varsayılanl
 - **`auto` nasıl karar verir:** Ön kontrol önce bf16 LoRA'nın VRAM tahminini yapar. Tahmin **Kapasiteyi aşıyor** ise QLoRA'ya geçer ve tahmini 4-bit'le yeniden yapar; **Sınırda** ise bf16 LoRA'da kalır (OOM olursa otomatik yeniden deneme batch'i küçültür). Model yalnızca quantize kataloglanmışsa (ör. Mistral 7B) tahmine bakmadan 4-bit, bitsandbytes olmayan makinede `none` seçilir. Karar ön kontrolde bir bilgi satırıyla yazılır (`quantization_auto`; tahmin ve kapasiteyle) ve işin kaydına `auto` değil seçilen değer geçer. Önizleme de aynı kararı gösterir.
 - Katalogdaki her taban modelin desteklediği quantization'lar kayıtlıdır. Seçiminiz o modelde yoksa ön-uçuş `quantization_unsupported` hatası verir ve önce 4-bit, sonra 8-bit, sonra `none` sırasıyla hem modelin desteklediği hem bu makinede çalışan ilk seçeneği önerir. Model yalnızca 4-bit/8-bit kataloglanmışsa ve makinede bitsandbytes yoksa yapılandırmayla çözüm yoktur; daha küçük bir model seçmeniz gerekir.
 
-> **Dikkat:** Model sunulurken (çıkarım oturumu, birleştirilmiş safetensors, GGUF) adaptör **bf16** tabana takılır. QLoRA adaptörü 4-bit tabanın yuvarlama hatasını da öğrenir; bf16 tabanda bu düzeltmeler oturmaz. Ölçülen (RTX 4060, Qwen2.5 1.5B, aynı tarif, altın set ROUGE-L): QLoRA 4-bit tabanda 1,000, bf16 tabanda 0,470, vLLM oturumunda 0,408; bf16 LoRA üç yolda da 1,000. 8-bit LoRA arada kaldı (bf16'da 0,951). Varsayılanın `auto` olmasının nedeni budur.
+> **Dikkat:** Model sunulurken (çıkarım oturumu, birleştirilmiş safetensors, GGUF) adaptör **bf16** tabana takılır. QLoRA adaptörü 4-bit tabanın yuvarlama hatasını da öğrenir; bf16 tabanda bu düzeltmeler oturmaz. 8 GB'lık referans kartta (RTX 4060, bkz. [Test ortamları](https://github.com/Yaman-yagiz/akort/blob/main/docs/test-environments.tr.md)) Qwen2.5 1.5B ile aynı tarifle eğitilen adaptörlerin altın setteki ROUGE-L değerleri: QLoRA 4-bit tabanda 1,000, bf16 tabanda 0,470, vLLM oturumunda 0,408; bf16 LoRA üç yolda da 1,000. 8-bit LoRA arada kaldı (bf16'da 0,951). Varsayılanın `auto` olmasının nedeni budur.
 
-**Ne zaman değiştirmeli:** Çoğu durumda `auto`'yu bırakın. Bellek yettiği halde QLoRA istiyorsanız (ör. daha büyük batch ya da bağlam için) `4bit-nf4`'ü elle seçin; bu durumda değerlendirme sunulan bf16 tabanla ölçer ve sonuç 4-bit tabandakinden düşük çıkabilir. Bu kartta bf16 LoRA 1.5B'de QLoRA'dan da hızlıydı (96 sn'ye 116 sn): 4-bit ağırlıkları açmak da hesap ister.
+**Ne zaman değiştirmeli:** Çoğu durumda `auto`'yu bırakın. Bellek yettiği halde QLoRA istiyorsanız (ör. daha büyük batch ya da bağlam için) `4bit-nf4`'ü elle seçin; bu durumda değerlendirme sunulan bf16 tabanla ölçer ve sonuç 4-bit tabandakinden düşük çıkabilir. Aynı referans kartta 1.5B modelde bf16 LoRA, QLoRA'dan da hızlıydı (116 sn yerine 96 sn): 4-bit ağırlıkları her hesapta açmak da zaman alır.
 
 > **Teknik ayrıntı:** CUDA dışında model fp32 yüklendiği hâlde analitik VRAM formülü `none` için parametre başına 2 bayt varsayar (modelin bellek profili bu değeri ezmiyorsa). Bu makinelerde ağırlık payını alt sınır olarak okuyun. Apple Silicon'un birleşik belleğindeki ayrıntılar için bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
@@ -433,7 +433,7 @@ Bu alanlar tüm sinir ağı şablonlarında ortaktır. Aşağıdaki varsayılanl
 
 | Değer | Arayüzdeki adı | Davranış |
 |---|---|---|
-| `auto` | **otomatik (mümkünse NVIDIA'da Unsloth)** | Aşağıdaki koşulların hepsi sağlanıyorsa Unsloth, değilse Hugging Face; nedenler ön-uçuşta bilgi olarak yazılır |
+| `auto` | **otomatik (mümkünse NVIDIA’da Unsloth)** | Aşağıdaki koşulların hepsi sağlanıyorsa Unsloth, değilse Hugging Face; nedenler ön-uçuşta bilgi olarak yazılır |
 | `hf` | **Hugging Face (Transformers + PEFT)** | Her zaman Hugging Face |
 | `unsloth` | **Unsloth (yalnızca NVIDIA)** | Koşullardan biri sağlanmıyorsa iş kuyruğa alınmaz |
 
@@ -457,7 +457,7 @@ Unsloth'un seçilebilmesi için:
 | Arayüzdeki adı | Alan | Varsayılan | İzin verilen aralık |
 |---|---|---|---|
 | **Veri formatı** | `dataset_format` | veri setinden | `instruction`, `messages`, `sharegpt` |
-| **Azami dizi uzunluğu (token)** | `max_seq_length` | 1024 | 128–32768 |
+| **Azami dizi uzunluğu (token)** | `max_seq_length` | 1024 | 128–1 048 576 |
 | **Yalnızca yanıttan öğren** | `train_on_completions_only` | açık | açık / kapalı |
 | **Örnekleri paketle** | `packing` | kapalı | açık / kapalı |
 | **Sistem istemi** | `system_prompt` | boş | en fazla 4000 karakter |
@@ -544,11 +544,11 @@ Olası neden veri uyumsuzluğudur. Sınama Türkçe soruda Türkçe biçim ve uz
 
 Kip `stop` iken checkpoint aralığı, ölçüm aralığının katı değilse ona eşitlenir. Erken durdurma da açıksa değerlendirme aralığıyla ölçüm aralığının ortak katına eşitlenir. Böylece kaydedilen her checkpoint korumayı geçmiş bir ölçüm adımıdır.
 
-**Maliyet:** Her ölçüm 12 cevap üretir (en çok 256 token). Apple Silicon'da 1.5B modelle yaklaşık 40 saniye sürer. Bellekteki kopya ihmal edilebilir sürede alınır. Ölçüm, eğitimin rastgele sayı akışını değiştirmez.
+**Maliyet:** Her ölçüm 12 cevap üretir (en çok 256 token). Apple Silicon test makinesinde (M5 Pro) 1.5B modelle yaklaşık 40 saniye sürdü. Bellekteki kopya ihmal edilebilir sürede alınır. Ölçüm, eğitimin rastgele sayı akışını değiştirmez.
 
 **Ön koşul:** **Talimat ölçüm aralığı** ile **Değerlendirme aralığı** ikisi birden 0 olamaz; şema yapılandırmayı reddeder.
 
-**Ölçülen sonuç (hukuk SFT'si, 1.5B):** Talimat izleme, eğitimin ilk 100 adımında çöktü. Bu yaklaşık 800 örnek demek ve öğrenme oranı henüz ısınma aşamasındaydı.
+**Ölçülen sonuç (Türkçe hukuk verisiyle SFT, Qwen2.5 1.5B, Apple Silicon test makinesi):** Talimat izleme, eğitimin ilk 100 adımında çöktü. Bu yaklaşık 800 örnek demektir; öğrenme oranı o sırada henüz ısınma aşamasındaydı.
 
 | Ölçüm / değerlendirme / kayıt aralığı | Ne oldu |
 |---|---|
@@ -560,11 +560,11 @@ Adım 50 modeli RAG ile tam eğitilmiş modelle aynı düzeyde cevap verdi (ROUG
 
 **`stop` kipini kullanırken:** Çöküş erken olabileceği için **Talimat ölçüm aralığı**'nı küçük tutun (ör. 50). Değerlendirme ve checkpoint aralığını olağan değerlerinde bırakın. Yalnızca eğriyi görmek istiyorsanız `measure` kipini kullanın.
 
-**Sınırlar:** Eğitim sırasındaki ölçüm, oturumdaki sınamadan bir iki sınama farklı çıkabilir. Hukuk denemesinde aynı taban model eğitimde 4/12, oturumda 5/12 aldı. Model eğitimde başka bir veri tipiyle yüklenir; oturum Mac'te bf16 kullanır. Koruma her zaman kendi tabanıyla, aynı koşullarda karşılaştırır. Sınama 12 sorudan oluşur. Geçen sayı küçük ağırlık değişimleriyle bir iki sınama oynayabilir; bu yüzden varsayılan düşüş payı 2'dir. Koruma talimat izlemeyi ölçer, alan kalitesini ölçmez. Durdurulan model, karışımsız eğitimin sonundaki modelden daha az alan verisi görmüştür; ikisini uçtan uca değerlendirmeyle karşılaştırın. Bellekteki kopya yalnızca adaptörlü (LoRA) eğitimde alınır; adaptörsüz modelde korumayı geçen son checkpoint kullanılır.
+**Sınırlar:** Eğitim sırasındaki ölçüm, oturumdaki sınamadan bir iki sınama farklı çıkabilir. Bu denemede aynı taban model eğitimde 4/12, oturumda 5/12 aldı: model eğitimde başka bir veri tipiyle yüklenir (Apple Silicon'da fp32), oturum ise bf16 kullanır. Koruma her zaman kendi tabanıyla, aynı koşullarda karşılaştırır. Sınama 12 sorudan oluşur. Geçen sayı küçük ağırlık değişimleriyle bir iki sınama oynayabilir; bu yüzden varsayılan düşüş payı 2'dir. Koruma talimat izlemeyi ölçer, alan kalitesini ölçmez. Durdurulan model, karışımsız eğitimin sonundaki modelden daha az alan verisi görmüştür; ikisini uçtan uca değerlendirmeyle karşılaştırın. Bellekteki kopya yalnızca adaptörlü (LoRA) eğitimde alınır; adaptörsüz modelde korumayı geçen son checkpoint kullanılır.
 
 ### Azami dizi uzunluğu (`max_seq_length`)
 
-**Ne yapar:** Örnek başına token bütçesi.
+**Ne yapar:** Örnek başına token bütçesi. Üç LLM şablonunda da şemadaki üst sınır 1 048 576'dır; gerçek sınırı modelin bağlamı ve bellek belirler. Modelin bağlamından uzun bir değerde ön-uçuş `seq_exceeds_model_context` uyarısı verir.
 
 **Platform nasıl uygular (SFT):** Konuşmanın tamamı sohbet şablonuyla metne çevrilip tokenize edilir, sonra **sağdan** `max_seq_length`'te kesilir; girdiler ve etiketler birlikte kısalır. Sonuç olarak uzun bir örnekte yanıtın sonu, dönüş sonunu bildiren token dahil, kaybolur. İstemin kendisi sınırı aşıyorsa örnekte kayba giren hiç token kalmaz.
 
@@ -605,8 +605,9 @@ Adım 50 modeli RAG ile tam eğitilmiş modelle aynı düzeyde cevap verdi (ROUG
 **Sohbet şablonu kaynağı** (`chat_template_source`):
 
 - `base_model` (varsayılan): Taban modelin tokenizer'ındaki sohbet şablonu.
-- (Eski `dataset` seçeneği 2026-10-08'de kaldırıldı: veri seti kendi şablonunu taşıyamadığı için `base_model` ile aynı sonucu veriyordu. Eski işlerdeki değer `base_model` olarak okunur.)
 - `custom`: **Özel sohbet şablonu** (Jinja) kullanılır; bu seçenekte alan zorunludur. Özel şablon veri işlemede, üretim örneklerinde ve modelle birlikte kaydedilen tokenizer'da kullanılır; böylece çıkarım da aynı biçimi görür.
+
+Eski yapılandırmalarda görülebilecek `dataset` değeri artık yoktur: veri seti kendi şablonunu taşıyamadığı için `base_model` ile aynı sonucu veriyordu. Bu değer `base_model` olarak okunur.
 
 Taban modelin sohbet şablonu yoksa önizleme `missing_chat_template` hatası verir; `custom` seçip bir şablon girmeniz gerekir.
 
@@ -644,7 +645,7 @@ Taban modelin sohbet şablonu yoksa önizleme `missing_chat_template` hatası ve
 | **Beta (tercih ağırlığı)** | `beta` | 0.1 | 0.001–1.0 |
 | **Referans olasılıklarını önceden hesapla** | `precompute_ref_log_probs` | açık | açık / kapalı |
 | **Etiket yumuşatma** | `label_smoothing` | 0.0 | 0–0.5 |
-| **Azami dizi uzunluğu (token)** | `max_seq_length` | 1024 | 128–4096 |
+| **Azami dizi uzunluğu (token)** | `max_seq_length` | 1024 | 128–1 048 576 |
 | **Sohbet şablonu kaynağı** | `chat_template_source` | `base_model` | `base_model`, `custom` |
 | **Üretim örneği aralığı (adım)** | `sample_every_n_steps` | 0 (kapalı) | 0–10 000 |
 
@@ -655,7 +656,7 @@ Ortak alanlardaki farklar: **Öğrenme oranı** 5e-6 (1e-7–1e-3), **Epoch say�
 ### Yöntem (`method`)
 
 - **`orpo`** (varsayılan): Referans model gerektirmez. Genel bilgi: ORPO, tercih edilen yanıt üzerindeki olağan SFT kaybına, tercih edilen yanıtın olasılık oranını (odds) reddedilenin üzerine iten bir terim ekler; tek aşamada hem biçimi hem tercihi öğretir. Referanssız bir tercih eğitimi istiyorsanız yöntem budur.
-- **`dpo`**: Genel bilgi: Modelin tercih edilen ve reddedilen yanıta verdiği log-olasılık farkını, bir referans modelinkine göre büyütür. Referans, adaptörü devre dışı bırakılmış aynı taban modeldir; ayrı bir ikinci model yüklenmez. TRL 1.x referanssız DPO'yu kaldırdı: eski sürümde varsayılan *referanssız DPO*'ydu; böyle bir işi kopyalarsanız ön kontrol uyarır ve iş referansla koşar.
+- **`dpo`**: Genel bilgi: Modelin tercih edilen ve reddedilen yanıta verdiği log-olasılık farkını, bir referans modelinkine göre büyütür. Referans, adaptörü devre dışı bırakılmış aynı taban modeldir; ayrı bir ikinci model yüklenmez. TRL 1.x referanssız DPO'yu kaldırdı. Referanssız DPO ayarı (`reference_free`) taşıyan bir yapılandırma gönderirseniz ön kontrol bunu söyler ve iş referansla koşar; referanssız bir tercih eğitimi için ORPO'yu seçin.
 - **`kto`**: Çift yerine tek tek "istenen / istenmeyen" etiketiyle çalışır. Platform her tercih çiftini iki örneğe çevirir: (istem, tercih edilen, istenen) ve (istem, reddedilen, istenmeyen). **Cihaz başına batch** en az 2 olmalıdır; KTO'nun KL terimi batch içindeki diğer örneklere göre hesaplanır.
 
 > **Not:** KTO'da her çift iki örneğe dönüştüğü için gerçek adım sayısı, ön-uçuştaki **Tahmini adım**'ın yaklaşık iki katıdır.
@@ -677,7 +678,7 @@ Ortak alanlardaki farklar: **Öğrenme oranı** 5e-6 (1e-7–1e-3), **Epoch say�
 
 ### Uzunluk (`max_seq_length`)
 
-**Azami dizi uzunluğu (token)** istem ve yanıtın toplam bütçesidir (TRL'de `max_length`). Bütçeyi aşan örneği TRL sondan kırpar: istem korunur, yanıtın sonu kesilir. İstemleriniz uzunsa bu değeri artırın; aksi hâlde yanıtın büyük kısmı kaybın dışında kalır. TRL 1.x ayrı bir istem bütçesi (`max_prompt_length`) almaz; bu alanı taşıyan eski işlerde ön kontrol bilgi verir.
+**Azami dizi uzunluğu (token)** istem ve yanıtın toplam bütçesidir (TRL'de `max_length`). Bütçeyi aşan örneği TRL sondan kırpar: istem korunur, yanıtın sonu kesilir. İstemleriniz uzunsa bu değeri artırın; aksi hâlde yanıtın büyük kısmı kaybın dışında kalır. TRL 1.x ayrı bir istem bütçesi (`max_prompt_length`) almaz; bu alanı taşıyan bir yapılandırmada ön kontrol bilgi verir.
 
 **Bellek (genel bilgi):** TRL tercih eğiticileri her istem için hem tercih edilen hem reddedilen yanıtı işler; aynı uzunlukta bir SFT örneğine göre aktivasyon belleği belirgin artar. Platformun VRAM formülü bu farkı ayrıca modellemez; tahmini bu şablonda iyimser okuyun.
 
@@ -689,11 +690,11 @@ Ortak alanlardaki farklar: **Öğrenme oranı** 5e-6 (1e-7–1e-3), **Epoch say�
 
 ## Devam eğitimine özgü alanlar
 
-Şablon: **LLM Devam Eğitimi (CPT)**, `llm-continued-pretrain`. Veri `raw-text` formatındadır: her satırın `text` alanı bir belgedir. Sohbet şablonu kullanılmaz ve **tüm token'lar kayba girer**; önizleme bunu `all_tokens_in_loss` uyarısıyla söyler.
+Şablon: **LLM Sürekli Ön-Eğitim (CPT)**, `llm-continued-pretrain`. Veri `raw-text` formatındadır: her satırın `text` alanı bir belgedir. Sohbet şablonu kullanılmaz ve **tüm token'lar kayba girer**; önizleme bunu `all_tokens_in_loss` uyarısıyla söyler.
 
 | Arayüzdeki adı | Alan | Varsayılan | İzin verilen aralık |
 |---|---|---|---|
-| **Azami dizi uzunluğu (token)** | `max_seq_length` | 1024 | 128–32768 |
+| **Azami dizi uzunluğu (token)** | `max_seq_length` | 1024 | 128–1 048 576 |
 | **Örnekleri paketle** | `packing` | açık | açık / kapalı |
 | **Belge sonuna EOS ekle** | `append_eos` | açık | açık / kapalı |
 | **Gömmeleri de eğit** | `train_embeddings` | kapalı | açık / kapalı |
@@ -740,7 +741,7 @@ Aralık dışı değerler ve birbiriyle çelişen birleşimler şablon yapıland
 | **Erken durdurma sabrı** 0'dan büyük ve **Değerlendirme aralığı** 0 | ortak alanları kullanan tüm şablonlar | Bir değerlendirme aralığı verin ya da sabrı 0 yapın |
 | **Örnekleri paketle** ve **Yalnızca yanıttan öğren** birlikte açık | SFT | Birini kapatın |
 | **Sohbet şablonu kaynağı** `custom` ama **Özel sohbet şablonu** boş | SFT, tercih | Şablonu girin |
-| **Üretim örneği aralığı** 0'dan büyük ama `sample_prompts` boş | SFT, tercih | İstemleri API ile verin ya da aralığı 0 yapın |
+| **Üretim örneği aralığı** 0'dan büyük ama `sample_prompts` boş | SFT, tercih | **Örnek istemler** alanına istem yazın ya da aralığı 0 yapın |
 | **Yöntem** `kto` ve **Cihaz başına batch** 2'den küçük | tercih | Batch'i en az 2 yapın |
 | **Eğitim arka ucu** `unsloth` ve **Quantization** `8bit` | LLM şablonları | `4bit-nf4` ya da `none` seçin, veya `hf` |
 | Şemada olmayan bir alan adı | tüm şablonlar (API) | Alan adını düzeltin; bilinmeyen alan sessizce yok sayılmaz |
@@ -806,7 +807,7 @@ Eğitim satırı, veri seti versiyonunun yalnızca **train** bölümüdür; doğ
 >
 > Logit terimi büyük sözlüklü modellerde baskın olabilir: sözlüğü 150 000 civarında olan bir modelde batch 1 ve 1024 token için tam tensör ~1,8 GB eder. SFT ve sürekli ön eğitimde Hugging Face yolu kaybı parçalı hesaplar: `lm_head` yalnızca kayba giren token'larda, 256'lık parçalarla çalışır ve tepe logit belleği ~445 MB'ta sabit kalır (`training/common/chunked_loss.py`; kayıp ve gradyan standart kayıpla aynıdır). Tercih eğitimi (ORPO, DPO, KTO) TRL'in kendi kaybıyla tam tensörü kullanır; orada **Azami dizi uzunluğu**'nu düşürmenin VRAM'e etkisi büyüktür.
 
-**Unsloth arka ucunda** formül farklıdır, çünkü Unsloth'un gradyan checkpoint'i (`use_gradient_checkpointing="unsloth"`) katman sınırlarını GPU yerine **host RAM**'de tutar ve kaybı tam logit tensörü olmadan, parça parça hesaplar. Hugging Face formülü Unsloth'ta 4-16 kat fazla çıkıyordu: 8 GB'lık kart Qwen3-1.7B'yi 16.384 tokende eğitirken ön-uçuş 3.072'yi reddediyordu.
+**Unsloth arka ucunda** formül farklıdır, çünkü Unsloth'un gradyan checkpoint'i (`use_gradient_checkpointing="unsloth"`) katman sınırlarını GPU yerine **host RAM**'de tutar ve kaybı tam logit tensörü olmadan, parça parça hesaplar. Hugging Face formülü Unsloth işleri için 4-16 kat fazla tahmin eder: 8 GB'lık referans kart Qwen3-1.7B'yi 16.384 token'da eğitebildiği hâlde o formülle ön-uçuş 3.072 token'ı bile reddederdi.
 
 > **Teknik ayrıntı:** Unsloth formülü (yalnızca dil modeli LoRA'sı):
 >
@@ -822,11 +823,11 @@ Eğitim satırı, veri seti versiyonunun yalnızca **train** bölümüdür; doğ
 >
 > LoRA, gradyan, optimizer ve ek yük Hugging Face'teki gibidir; toplam yine 1,15 ile çarpılır. Checkpoint kapalıyken katmanlar GPU'da kalır: aktivasyon Hugging Face formülüdür (logit terimi yerine kayıp parçası), host RAM yalnızca 2.300 MB'tır. Gömme ile çıkış katmanının paylaşılıp paylaşılmadığı (`tie_word_embeddings`) model kaydından gelir. Hugging Face'ten içe aktarmada `config.json`'dan okunur; yazılı değilse mimarinin varsayılanı kullanılır.
 >
-> Belleği en çok `lora_dropout` belirler: 0 iken Unsloth birleşik LoRA çekirdeklerini kullanır. Dropout 0'dan büyükse (ör. Hugging Face varsayılanı 0,05) çekirdekler kapanır ve token başına GPU maliyeti 2,5-3,6 kat artar. RTX 4060'ta ölçülen: Qwen3-1.7B 16.384 tokende dropout 0 ile 3,0 GB, 0,05 ile 5,2 GB. Boş bırakılan dropout Unsloth'ta zaten 0 olur. Elle 0'dan büyük verilmişse ve tahmin sınırdaysa ilk öneri `lora_dropout`'u 0 yapmaktır. Katsayılar RTX 4060'ta ölçüldü (batch 1, tam uzunlukta dizi). Platform üzerinden 10 adımlık işlerde tahmin kartta görülen tepenin 1,5-1,7 katıydı; hiçbir ölçümde altında kalmadı.
+> Belleği en çok `lora_dropout` belirler: 0 iken Unsloth birleşik LoRA çekirdeklerini kullanır. Dropout 0'dan büyükse (ör. Hugging Face varsayılanı 0,05) çekirdekler kapanır ve token başına GPU maliyeti 2,5-3,6 kat artar. 8 GB'lık referans kartta (RTX 4060) ölçülen: Qwen3-1.7B 16.384 token'da dropout 0 ile 3,0 GB, 0,05 ile 5,2 GB. Boş bırakılan dropout Unsloth'ta zaten 0 olur. Elle 0'dan büyük verilmişse ve tahmin sınırdaysa ilk öneri `lora_dropout`'u 0 yapmaktır. Katsayılar aynı kartta ölçüldü (batch 1, tam uzunlukta dizi). Platform üzerinden 10 adımlık işlerde tahmin kartta görülen tepenin 1,5-1,7 katıydı; hiçbir ölçümde altında kalmadı.
 >
 > Host RAM'de katman sınırları, katman başına bir pinned bellek tamponunda tutulur. PyTorch her tamponu bir sonraki 2'nin kuvvetine yuvarlar: Qwen3-4B'de 4.096 ve 6.144 token aynı 32 MB'lık tamponu tutar. 2,3 GB'lık taban sürecin kendisidir (torch, Unsloth, derlenen çekirdekler, veri). Platform işleriyle denendi: ön-uçuşun host RAM uyarısı verdiği dört işin dördü de host RAM'i yetmediği için durduruldu. Tahminin altında kalan iki iş tamamlandı; tahmin gerçek tepenin %4-6 üstündeydi.
 >
-> Hugging Face yolunda dil modeli LoRA eğitiminin host RAM'i bağlamdan bağımsızdır: süreç (torch, CUDA bağlamı, tokenizer, bellekteki veri), değerlendirme ve örnekleme, ~2.400 MB (`HF_LLM_HOST_BASE_MB`; ölçüm 2026-10-13, Qwen2.5 1.5B: 40 adımda 1.914 MB, tam koşuda 2.344 MB). Koşuların host RAM tepesi bu tahmini de yalnızca yükselterek kalibre eder. Masaüstü açık bir makinede otomatik sınır bunun altına düşebilir; ön-uçuş o zaman `host_ram_tight` uyarısı verir.
+> Hugging Face yolunda dil modeli LoRA eğitiminin host RAM'i bağlamdan bağımsızdır: süreç (torch, CUDA bağlamı, tokenizer, bellekteki veri), değerlendirme ve örnekleme, ~2.400 MB (`HF_LLM_HOST_BASE_MB`; referans iş istasyonunda Qwen2.5 1.5B ile ölçüldü: 40 adımda 1.914 MB, tam koşuda 2.344 MB). Koşuların host RAM tepesi bu tahmini de yalnızca yükselterek kalibre eder. Masaüstü açık bir makinede otomatik sınır bunun altına düşebilir; ön-uçuş o zaman `host_ram_tight` uyarısı verir.
 >
 > Birleşik bellekli makinelerde (DGX Spark) host'a taşınan katman sınırları aynı bellek havuzundadır ve aktivasyona eklenir. Ayrı GPU'lu makinede ön-uçuş host RAM ihtiyacını iş konteynerinin sınırıyla karşılaştırır (`training_job_memory_limit_mb`). Sabit bir sınır aşılıyorsa `host_ram_exceeded` hatası çıkar. Otomatik sınır işin başladığı andaki boş belleğe bağlıdır; aşılıyorsa `host_ram_tight` uyarısı çıkar. İkisinde de host RAM'e sığan en uzun `max_seq_length` düzeltme olarak önerilir. Özet kartında **Tahmini host RAM (Unsloth)** satırı bu sayıyı gösterir.
 
@@ -858,7 +859,7 @@ Eğitim bellek yetmezliğiyle (çıkış kodu 2) biterse platform işi **bir kez
 3. Yeni iş "(auto-downscaled)" ekli adla ve `auto-downscaled` etiketiyle oluşturulur; başlangıç noktası (devam edilen checkpoint ya da önceki versiyon) korunur. [Eğitimler](/app/runs) listesinde yeni iş **Otomatik düşürme uygulandı** rozetiyle görünür; bellek yetmeyen koşunun sayfasında da aynı başlıklı bir uyarı çıkar. Hangi değerin değiştiğini görmek için iki koşuyu [karşılaştırma](/app/runs/compare) sayfasındaki **Parametre farkları** ile yan yana koyun.
 4. Yeniden denemenin kendisi de bellek yetmezliğiyle biterse tekrar denenmez.
 
-Bellek **model yüklenirken** (ilk adımdan önce) yetmediyse batch ya da dizi uzunluğu yüklemeyi küçültmez. Bu durumda yeniden deneme yalnızca nicemleme açılarak yapılır: `quantization` `none` ise `4bit-nf4` olur, diğer ayarlar korunur. Model zaten nicemliyse ya da düğüm 4-bit'i desteklemiyorsa yeniden deneme açılmaz; daha küçük bir model seçin. (DGX Spark'ta 12 GB'lık CUDA tavanıyla 7B bf16 yüklenirken düştü; eski kural dizi uzunluğunu kısaltıp aynı hatayla bir daha düşüyordu.)
+Bellek **model yüklenirken** (ilk adımdan önce) yetmediyse batch ya da dizi uzunluğu yüklemeyi küçültmez. Bu durumda yeniden deneme yalnızca quantization açılarak yapılır: `quantization` `none` ise `4bit-nf4` olur, diğer ayarlar korunur. Model zaten quantize edilmişse ya da düğüm 4-bit'i desteklemiyorsa yeniden deneme açılmaz; daha küçük bir model seçin. Örnek: test için kullanılan DGX Spark'ta 12 GB'lık CUDA tavanıyla 7B bir model bf16 yüklenirken bellek yetmedi; bu durumda dizi uzunluğunu kısaltmak aynı hatayı tekrarlatır.
 
 > **Dikkat:** Platform varsayılanında batch zaten 1 olduğu için otomatik düşürme çoğunlukla **Azami dizi uzunluğu**'nu kısaltır. Bu, daha fazla örneğin kesilmesi demektir. Yeniden denenen işin sonuçlarını yorumlamadan önce yeni uzunluğun verinize yetip yetmediğini önizlemeden kontrol edin.
 
@@ -868,9 +869,9 @@ Her tarifte önce neye bakacağınız, sonra hangi parametreye nasıl dokunacağ
 
 ### Birkaç yüz örnekle bir LLM'i alana uyarlamak
 
-1. **Doğrulama bölümü olduğundan emin olun.** Değerlendirme ve erken durdurma ona bağlıdır. Birkaç yüz satırda bile birkaç düzine doğrulama örneği eğrinin anlamlı olmasını sağlar.
-2. **Önce küçük bir modelle başlayın.** Döngü hızlanır; ayarlar oturunca büyük modele geçersiniz.
-3. **Önizlemeyi okuyun.** Kayba yalnızca yanıtların girdiğini ve örneklerin kesilmediğini görün; **Azami dizi uzunluğu**'nu p95'in biraz üstüne ayarlayın.
+1. Doğrulama bölümü olduğundan emin olun. Değerlendirme ve erken durdurma ona bağlıdır. Birkaç yüz satırda bile birkaç düzine doğrulama örneği eğrinin anlamlı olmasını sağlar.
+2. Önce küçük bir modelle başlayın. Döngü hızlanır; ayarlar oturunca büyük modele geçersiniz.
+3. Önizlemeyi okuyun. Kayba yalnızca yanıtların girdiğini ve örneklerin kesilmediğini görün; **Azami dizi uzunluğu**'nu p95'in biraz üstüne ayarlayın.
 4. **Ayarlar:**
 
 | Alan | Öneri | Neden |
@@ -884,30 +885,30 @@ Her tarifte önce neye bakacağınız, sonra hangi parametreye nasıl dokunacağ
 | **Erken durdurma sabrı** | 2–3 | Doğrulama kaybı yükselmeye başlayınca dursun |
 | **Isınma oranı** | 0.1 (toplam adım 100'ün altındaysa) | Birkaç adımlık gerçek bir ısınma |
 
-5. **Adım sayısını hesaplayın.** Örneğin 320 eğitim satırı ve etkin batch 8 ile epoch başına 40, üç epoch'ta 120 adım. Bu sayıyı **Tahmini adım** ile karşılaştırın.
-6. **Örneklere bakın.** Kendi alanınızın istemlerini API ile verin (varsayılan istemler siber güvenlik içindir) ve **Örnek sıcaklığı**'nı 0 yapın.
-7. **Değerlendirin.** Doğrulama kaybı tek başına kaliteyi söylemez; bkz. [Değerlendirme](/app/docs/degerlendirme).
+5. Adım sayısını hesaplayın. Örneğin 320 eğitim satırı ve etkin batch 8 ile epoch başına 40, üç epoch'ta 120 adım. Bu sayıyı **Tahmini adım** ile karşılaştırın.
+6. Örneklere bakın. Kendi alanınızın istemlerini **Örnek istemler** alanına yazın (varsayılan istemler siber güvenlik içindir) ve **Örnek sıcaklığı**'nı 0 yapın.
+7. Değerlendirin. Doğrulama kaybı tek başına kaliteyi söylemez; bkz. [Değerlendirme](/app/docs/degerlendirme).
 
 ### Kayıp düşmüyor
 
-1. **Önce veriyi eleyin.** Önizlemede `no_loss_tokens`, `empty_content` ya da `uniform_token_length` uyarıları varsa sorun parametre değil veridir: alan adları formatla uyuşmuyor ya da yanıtlar kesiliyordur.
-2. **Kayıp baştan düşük ve düz mü?** Model bu görevi zaten biliyor olabilir ya da yanıtlar çok kısa ve kolaydır. Üretim örneklerine bakın; sorun yoksa eğitim gereksiz olabilir.
-3. **Öğrenme oranı eğrisine bakın.** Oran gerçekten tepe değere çıkıyor mu? Isınma çok uzunsa koşunun büyük kısmı düşük oranla geçer.
-4. **Öğrenme oranı düşük mü?** SFT'de 1e-5 ve altı LoRA için çoğu zaman yetersizdir; 1e-4–2e-4 deneyin. Sezgi: Adaptör sıfırdan başlar; küçük adımlarla anlamlı bir büyüklüğe ulaşamaz.
-5. **Adım sayısı yeterli mi?** Küçük veride büyük etkin batch epoch başına çok az adım bırakır; biriktirmeyi azaltın ya da epoch'u artırın.
-6. **Kapasite yeterli mi?** `attention` yerine `attention+mlp`, ya da rank 32 deneyin.
-7. **Kayıp sıçrıyor ya da NaN mı?** Bu ters durumdur: öğrenme oranını düşürün, **Gradyan kırpma eşiği**'ni 0.5 yapın, CUDA'da **bf16 hesaplama**'nın açık olduğundan emin olun.
+1. Önce veriyi eleyin. Önizlemede `no_loss_tokens`, `empty_content` ya da `uniform_token_length` uyarıları varsa sorun parametre değil veridir: alan adları formatla uyuşmuyor ya da yanıtlar kesiliyordur.
+2. Kayıp baştan düşük ve düz mü? Model bu görevi zaten biliyor olabilir ya da yanıtlar çok kısa ve kolaydır. Üretim örneklerine bakın; sorun yoksa eğitim gereksiz olabilir.
+3. Öğrenme oranı eğrisine bakın. Oran gerçekten tepe değere çıkıyor mu? Isınma çok uzunsa koşunun büyük kısmı düşük oranla geçer.
+4. Öğrenme oranı düşük mü? SFT'de 1e-5 ve altı LoRA için çoğu zaman yetersizdir; 1e-4–2e-4 deneyin. Sezgi: Adaptör sıfırdan başlar; küçük adımlarla anlamlı bir büyüklüğe ulaşamaz.
+5. Adım sayısı yeterli mi? Küçük veride büyük etkin batch epoch başına çok az adım bırakır; biriktirmeyi azaltın ya da epoch'u artırın.
+6. Kapasite yeterli mi? `attention` yerine `attention+mlp`, ya da rank 32 deneyin.
+7. Kayıp sıçrıyor ya da NaN mı? Bu ters durumdur: öğrenme oranını düşürün, **Gradyan kırpma eşiği**'ni 0.5 yapın, CUDA'da **bf16 hesaplama**'nın açık olduğundan emin olun.
 
 ### Doğrulama kaybı yükseliyor (aşırı öğrenme)
 
-Koşu sayfası bunu kendisi fark eder: doğrulama kaybı en iyi değerinden sonra art arda en az iki değerlendirmede iyileşmezse, en iyiden en az %0,5 kötüyse ve aynı sürede eğitim kaybı düştüyse **Aşırı öğrenme işareti** uyarısı çıkar. Uyarı koşu sürerken de görünür. Tek seferlik bir yükseliş uyarı üretmez: gerçek bir hukuk SFT koşusunda 3000. adımda kayıp 1,074'ten 1,082'ye çıktı, sonra 1,069 ile yeni dibe indi. Bu gürültüydü.
+Koşu sayfası bunu kendisi fark eder: doğrulama kaybı en iyi değerinden sonra art arda en az iki değerlendirmede iyileşmezse, en iyiden en az %0,5 kötüyse ve aynı sürede eğitim kaybı düştüyse **Aşırı öğrenme işareti** uyarısı çıkar. Uyarı koşu sürerken de görünür. Tek seferlik bir yükseliş uyarı üretmez: Türkçe hukuk verisiyle yapılan gerçek bir SFT koşusunda doğrulama kaybı 3000. adımda 1,074'ten 1,082'ye çıktı, sonra 1,069 ile yeni bir dibe indi; bu yükseliş gürültüydü.
 
-1. **Erken durdurmayı açın** (sabır 2–3). Model versiyonu zaten kendi adımında ölçülmüş en düşük `eval_loss`'lu checkpoint'e bağlanır; erken durdurma ayrıca boşa giden GPU saatini keser.
-2. **Epoch sayısını azaltın.** Doğrulama kaybının dibe vurduğu adım, kaç epoch'un yettiğini söyler.
-3. **Öğrenme oranını düşürün.** Model aynı noktaya daha yavaş ve daha düzgün yaklaşır.
-4. **Kapasiteyi kısın.** Daha küçük rank, `attention` katmanları. Sezgi: Ezberlemek için de kapasite gerekir.
-5. **Düzenlileştirin.** **LoRA dropout** 0.1; SFT'de **NEFTune gürültüsü** 5.
-6. **Veriyi gözden geçirin.** Daha fazla ve çeşitli örnek en kalıcı çözümdür. Ön-uçuştaki `split_leakage` uyarısı train ile doğrulama arasında yakın kopyalar olduğunu söyler; bu durumda doğrulama kaybı gerçekte olduğundan iyimserdir.
+1. Erken durdurmayı açın (sabır 2–3). Model versiyonu zaten kendi adımında ölçülmüş en düşük `eval_loss`'lu checkpoint'e bağlanır; erken durdurma ayrıca boşa giden GPU saatini keser.
+2. Epoch sayısını azaltın. Doğrulama kaybının dibe vurduğu adım, kaç epoch'un yettiğini söyler.
+3. Öğrenme oranını düşürün. Model aynı noktaya daha yavaş ve daha düzgün yaklaşır.
+4. Kapasiteyi kısın. Daha küçük rank, `attention` katmanları. Sezgi: Ezberlemek için de kapasite gerekir.
+5. Düzenlileştirin. **LoRA dropout** 0.1; SFT'de **NEFTune gürültüsü** 5.
+6. Veriyi gözden geçirin. Daha fazla ve çeşitli örnek en kalıcı çözümdür. Ön-uçuştaki `split_leakage` uyarısı train ile doğrulama arasında yakın kopyalar olduğunu söyler; bu durumda doğrulama kaybı gerçekte olduğundan iyimserdir.
 
 > **Not:** Genel bilgi: SFT'de doğrulama kaybı hafifçe yükselirken üretim kalitesi bir süre daha iyileşmeye devam edebilir. Kararı yalnızca kayba bakarak vermeyin; üretim örneklerine ve ayrı bir değerlendirmeye bakın.
 
@@ -915,34 +916,34 @@ Koşu sayfası bunu kendisi fark eder: doğrulama kaybı en iyi değerinden sonr
 
 Platform zaten bir kez otomatik düşürme dener. Kendiniz ayarlıyorsanız ucuzdan pahalıya şu sırayla ilerleyin:
 
-1. **Batch'i 1'e indirin, biriktirmeyi aynı oranda artırın.** Etkin batch ve öğrenme dinamiği korunur; yalnızca adım biraz uzar.
-2. **Azami dizi uzunluğu'nu düşürün**, önizlemedeki p95'e kadar. Aktivasyon ve logit belleği doğrudan düşer.
-3. **Gradyan checkpoint'i açın.** Süre karşılığında aktivasyon belleği büyük ölçüde azalır.
-4. **CUDA'daysanız 4-bit NF4'e geçin.** Taban ağırlıkların payı 16-bit'e göre kabaca dörtte bire iner. `auto` bunu bf16 sığmadığında kendisi yapar; sınırda kalan bir bf16 yapılandırmasında elle geçebilirsiniz (sunulan bf16 modelin kalitesi düşebilir).
-5. **CUDA'daysanız 8-bit optimizer kullanın** (`paged_adamw_8bit`).
-6. **Adaptörü küçültün.** `attention` katmanları ya da rank 8–16.
-7. **NVIDIA'daysanız Unsloth'u deneyin** (`auto` ya da `unsloth`); daha az bellekle çalışır.
-8. **Daha küçük bir taban model seçin.**
+1. Batch'i 1'e indirin, biriktirmeyi aynı oranda artırın. Etkin batch ve öğrenme dinamiği korunur; yalnızca adım biraz uzar.
+2. **Azami dizi uzunluğu**'nu önizlemedeki p95'e kadar düşürün. Aktivasyon ve logit belleği doğrudan düşer.
+3. **Gradyan checkpoint**'i açın. Süre karşılığında aktivasyon belleği büyük ölçüde azalır.
+4. CUDA'daysanız 4-bit NF4'e geçin. Taban ağırlıkların payı 16-bit'e göre kabaca dörtte bire iner. `auto` bunu bf16 sığmadığında kendisi yapar; sınırda kalan bir bf16 yapılandırmasında elle geçebilirsiniz (sunulan bf16 modelin kalitesi düşebilir).
+5. CUDA'daysanız 8-bit optimizer kullanın (`paged_adamw_8bit`).
+6. Adaptörü küçültün. `attention` katmanları ya da rank 8–16.
+7. NVIDIA'daysanız Unsloth'u deneyin (`auto` ya da `unsloth`); daha az bellekle çalışır.
+8. Daha küçük bir taban model seçin.
 
 Şablona özgü: Tercih optimizasyonunda **Azami dizi uzunluğu**'nu düşürün; KTO'da batch 2'nin altına inemez. Devam eğitiminde **Gömmeleri de eğit**'i kapatın. Apple Silicon ve DGX Spark gibi birleşik bellekli makinelerde bellek davranışı için bkz. [Donanım, bellek ve kapasite](/app/docs/donanim).
 
 ### Model cevap biçimini öğrenmedi
 
-1. **Üretim örneklerini adım adım izleyin.** Biçim hiç mi gelmiyor, yoksa geliyor ama tutarsız mı?
-2. **Önizlemede yanıtın tamamının kayba girdiğini doğrulayın**, dönüş sonu token'ı dahil. Kesilen örneklerde model yanıtın sonunu ve durmayı öğrenemez.
-3. **Yalnızca yanıttan öğren açık olsun.** Aksi hâlde kapasitenin bir kısmı soruları öğrenmeye gider.
-4. **Eğitimdeki ve çıkarımdaki biçim aynı olmalı.** Aynı sohbet şablonu ve aynı sistem istemi. Özel şablonla eğittiyseniz şablon modelle birlikte kaydedilir; çıkarımda başka bir şablon kullanmayın.
-5. **Veri tutarlı mı?** Genel bilgi: Örneklerin bir kısmı bir biçimde, bir kısmı başka biçimdeyse model ikisinin ortalamasını üretir.
-6. **Yeterince öğrendi mi?** Kayıp hâlâ düşüyorsa epoch'u ya da öğrenme oranını artırın.
-7. **Model durmuyor mu?** Yanıtların sonu kesiliyorsa uzunluğu artırın; devam eğitiminde **Belge sonuna EOS ekle**'yi açık tutun; taban modelin sohbet şablonu yoksa (ham taban model) bir özel şablon verin.
+1. Üretim örneklerini adım adım izleyin. Biçim hiç mi gelmiyor, yoksa geliyor ama tutarsız mı?
+2. Önizlemede yanıtın tamamının kayba girdiğini doğrulayın, dönüş sonu token'ı dahil. Kesilen örneklerde model yanıtın sonunu ve durmayı öğrenemez.
+3. **Yalnızca yanıttan öğren** açık olsun. Aksi hâlde kapasitenin bir kısmı soruları öğrenmeye gider.
+4. Eğitimdeki ve çıkarımdaki biçim aynı olmalı. Aynı sohbet şablonu ve aynı sistem istemi. Özel şablonla eğittiyseniz şablon modelle birlikte kaydedilir; çıkarımda başka bir şablon kullanmayın.
+5. Veri tutarlı mı? Genel bilgi: Örneklerin bir kısmı bir biçimde, bir kısmı başka biçimdeyse model ikisinin ortalamasını üretir.
+6. Yeterince öğrendi mi? Kayıp hâlâ düşüyorsa epoch'u ya da öğrenme oranını artırın.
+7. Model durmuyor mu? Yanıtların sonu kesiliyorsa uzunluğu artırın; devam eğitiminde **Belge sonuna EOS ekle**'yi açık tutun; taban modelin sohbet şablonu yoksa (ham taban model) bir özel şablon verin.
 
 ### Eğitim çok yavaş
 
-1. **Bellek varsa gradyan checkpoint'i kapatın.**
-2. **Batch'i artırıp biriktirmeyi azaltın** (etkin batch aynı kalsın).
-3. **NVIDIA'da Unsloth'u kullanın**; CUDA'da bellek yetiyorsa `none` (16-bit LoRA) 4-bit'in açma maliyetinden kurtarır.
-4. **Değerlendirmeyi ve örneklemeyi seyreltin.** Büyük bir doğrulama bölümünü çok sık gezmek ve sık üretim örneği almak toplam sürenin önemli kısmını yiyebilir.
-5. **Azami dizi uzunluğu'nu veriye göre ayarlayın.** Devam eğitiminde paketlemeyi açık tutun.
+1. Bellek varsa **Gradyan checkpoint**'i kapatın.
+2. Batch'i artırıp biriktirmeyi azaltın (etkin batch aynı kalsın).
+3. NVIDIA'da Unsloth'u kullanın; CUDA'da bellek yetiyorsa `none` (16-bit LoRA) 4-bit'in açma maliyetinden kurtarır.
+4. Değerlendirmeyi ve örneklemeyi seyreltin. Büyük bir doğrulama bölümünü çok sık gezmek ve sık üretim örneği almak toplam sürenin önemli kısmını yiyebilir.
+5. **Azami dizi uzunluğu**'nu veriye göre ayarlayın. Devam eğitiminde paketlemeyi açık tutun.
 
 ## Metrik grafiklerini okumak
 
