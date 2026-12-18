@@ -55,6 +55,8 @@ TEXT_SOURCE_DEFAULTS = {
     "evaluation": {"chunks": 40, "context": 512},
 }
 CAUSAL_LM_TASKS = frozenset({"llm-sft", "llm-preference", "llm-pretrain"})
+# Catalog rows that are served and converted but not trained (services/hf_import).
+INFERENCE_ONLY_TASK = "inference"
 
 EXPORT_IMAGES = {
     ExportTarget.ADAPTER_ONLY: "akort/export-merge:1",
@@ -445,7 +447,11 @@ def assert_base_model_exportable(base_model: BaseModelCatalog | None) -> BaseMod
             "this model is already GGUF.",
             code="base_export_not_convertible",
         )
-    if base_model.modality != "text" or not set(base_model.task_types or []) & CAUSAL_LM_TASKS:
+    # Inference-only (a vision-language model kept for its language model): llama.cpp
+    # converts the language model. A local GGUF model is refused above (weights_format).
+    if base_model.modality != "text" or not set(base_model.task_types or []) & (
+        CAUSAL_LM_TASKS | {INFERENCE_ONLY_TASK}
+    ):
         raise ValidationError(
             "Untrained GGUF conversion is only for text-generating language models.",
             code="base_export_not_causal_lm",

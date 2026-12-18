@@ -538,6 +538,8 @@ Token yalnızca kapalı ya da özel depodan model indiren işe verilir; açık m
 
 Mimari, kurulu `transformers` sürümünün tanıdığı ve şablonların eğitebildiği mimarilerle sınırlıdır. Reddin nedeni ayırt edilir: görsel-dil modeli (`multimodal_unsupported`; metin şablonları görüntü kulesini eğitemez), kurulu sürümden yeni bir mimari (`transformers_too_old`), dikkat yerine durum-uzayı kullanan mimari (`non_attention_architecture`; Mamba, RWKV gibi; bellek formülü KV cache'e dayanır) ya da bilinmeyen mimari (`unsupported_architecture`). Dil modelleri ve Whisper gibi konuşma tanıma modelleri için desteklenen quantization'lar `4bit-nf4`, `8bit`, `none`; görsel modeller için `none-bf16`, `none-fp16`; diğerleri için `none` olarak kaydedilir. Depo kapalı ya da özelse kayıt `requires_hf_token` ile işaretlenir.
 
+Dil modelini platformun tanıdığı bir görsel-dil modeli reddedilmez. Örneğin Gemma 3 27B, `gemma3_text` dil modeli olan bir `gemma3` modelidir. Böyle bir model, yerel bir GGUF modeli gibi yalnızca çıkarım için kataloğa girer ve kaydında bunu söyleyen bir not bulunur. GGUF'a çevrilebilir (llama.cpp dil modelini alır) ve vLLM ile metin istemlerine yanıt verebilir, ama hiçbir eğitim şablonu onu sunmaz; şablonlar görüntü kulesini eğitemez. Dil modeli tanınmayan bir görsel-dil modeli yine `multimodal_unsupported` ile reddedilir.
+
 ### Yerel model ekleme
 
 Makinede zaten duran bir modeli de kataloğa ekleyebilirsiniz: LM Studio ya da Ollama'nın indirdiği bir GGUF, başka bir yerde eğitilmiş bir Hugging Face klasörü ya da platformun kendi GGUF dışa aktarımı. `catalog:manage` yetkisi olanlar **Model** panelindeki **Yerel model** düğmesiyle **Yerel modeller** penceresini açar. Pencerenin üç sekmesi vardır:

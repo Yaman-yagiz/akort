@@ -350,6 +350,25 @@ def reasoning_parser_for_template(template: str | None) -> str | None:
     return "deepseek_r1" if "<｜Assistant｜>" in template else "qwen3"
 
 
+# A catalog row that can be served and converted, but no training template offers it
+# (the same pseudo task as a local GGUF model, services/local_models).
+INFERENCE_ONLY_TASK = "inference"
+VISION_LANGUAGE_NOTE = (
+    "Vision-language model. The catalog keeps its language model: it can be served and "
+    "converted to GGUF (text only); the training templates do not offer it, because they "
+    "cannot train the vision tower."
+)
+
+
+def _language_model_is_known(config: dict[str, Any]) -> bool:
+    """Is the language model of a vision-language model a text LLM the platform knows?"""
+    text_config = config.get("text_config")
+    if not isinstance(text_config, dict):
+        return False
+    support = ARCHITECTURE_SUPPORT.get(str(text_config.get("model_type") or "").lower())
+    return support is not None and support[0] is Modality.TEXT and TaskType.LLM_SFT in support[1]
+
+
 def build_catalog_fields(
     repo_id: str,
     config: dict[str, Any],
@@ -357,9 +376,24 @@ def build_catalog_fields(
     *,
     chat_template: str | None = None,
 ) -> dict[str, Any]:
-    """Turns `config.json` + repo info into a catalog row."""
+    """Turns `config.json` + repo info into a catalog row.
+
+    A vision-language model whose language model is a known text LLM (Gemma 3 27B,
+    for example: `gemma3` with a `gemma3_text` language model) enters the catalog
+    inference-only. llama.cpp converts its language model to GGUF and an inference
+    server can answer text prompts; training would need the vision tower, which the
+    templates cannot train, so they do not offer it.
+    """
     model_type = str(config.get("model_type") or "").lower()
-    modality, task_types = resolve_support(model_type, config)
+    notes: str | None = None
+    try:
+        modality, task_types = resolve_support(model_type, config)
+        tasks = [str(task) for task in task_types]
+    except ConflictError as exc:
+        if exc.code != "multimodal_unsupported" or not _language_model_is_known(config):
+            raise
+        modality, task_types, tasks = Modality.TEXT, (), [INFERENCE_ONLY_TASK]
+        notes = VISION_LANGUAGE_NOTE
 
     heads = _first_int(config, _HEAD_KEYS)
     # Without GQA the KV head count equals the attention head count; the KV cache
@@ -372,7 +406,7 @@ def build_catalog_fields(
         "hf_id": repo_id,
         "family": model_type,
         "modality": str(modality),
-        "task_types": [str(task) for task in task_types],
+        "task_types": tasks,
         "param_count": int(info.get("param_count") or 0),
         "context_length": _first_int(config, _CONTEXT_KEYS) or 0,
         "hidden_size": _first_int(config, _HIDDEN_KEYS),
@@ -397,7 +431,7 @@ def build_catalog_fields(
             else {}
         ),
         "vram_profile_json": {},
-        "notes": None,
+        "notes": notes,
     }
 
 

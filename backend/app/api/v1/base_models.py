@@ -216,7 +216,9 @@ async def create_base_model(
     fields.pop("hub", None)
     if payload.display_name:
         fields["display_name"] = payload.display_name
-    fields["notes"] = payload.notes
+    # The platform's own note (a vision-language model kept for its language model)
+    # stays next to the user's.
+    fields["notes"] = "\n\n".join(n for n in (fields.get("notes"), payload.notes) if n) or None
 
     existing = (
         await session.execute(select(BaseModelCatalog).where(BaseModelCatalog.key == fields["key"]))

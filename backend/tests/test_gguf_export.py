@@ -197,3 +197,27 @@ def test_keeping_files_needs_the_shared_model_cache(monkeypatch: pytest.MonkeyPa
     # On the host path the model cache is the host's own, shared by every job.
     monkeypatch.setattr(settings, "compute_provider", "local-process")
     assert_series_cache_available()
+
+
+def test_an_inference_only_language_model_can_be_converted() -> None:
+    """A vision-language model kept for its language model is converted; a GGUF is not."""
+    from app.models.model import BaseModelCatalog
+    from app.services.exports import assert_base_model_exportable
+
+    def row(**fields: object) -> BaseModelCatalog:
+        defaults: dict[str, object] = {
+            "is_enabled": True,
+            "weights_format": "hf",
+            "hf_id": "BILGEM-AI/Bilge-gemma3-27b-translate",
+            "modality": "text",
+            "task_types": ["inference"],
+        }
+        return BaseModelCatalog(**{**defaults, **fields})
+
+    assert_base_model_exportable(row())
+    with pytest.raises(ValidationError) as exc:
+        assert_base_model_exportable(row(weights_format="gguf", hf_id=None, local_path="/m.gguf"))
+    assert exc.value.code == "base_export_not_convertible"
+    with pytest.raises(ValidationError) as exc:
+        assert_base_model_exportable(row(task_types=["embedding"]))
+    assert exc.value.code == "base_export_not_causal_lm"

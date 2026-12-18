@@ -403,3 +403,43 @@ def test_the_reasoning_parser_hint_comes_from_the_chat_template_not_the_family()
     plain = build_catalog_fields("x/y", QWEN, INFO, chat_template=QWEN3_INSTRUCT_TEMPLATE)
     assert hybrid["tokenizer_info_json"] == {REASONING_PARSER_KEY: "qwen3"}
     assert plain["tokenizer_info_json"] == {}
+
+
+def test_a_vision_language_model_with_a_known_llm_is_kept_inference_only() -> None:
+    """BİLGE 27B translate is Gemma 3 27B (`gemma3` with a `gemma3_text` language model).
+
+    llama.cpp converts its language model to GGUF and an inference server answers text
+    prompts, so it enters the catalog; no training template offers it, because the
+    templates cannot train the vision tower.
+    """
+    from app.services.hf_import import build_catalog_fields
+
+    config = {
+        "architectures": ["Gemma3ForConditionalGeneration"],
+        "model_type": "gemma3",
+        "text_config": {
+            "model_type": "gemma3_text",
+            "hidden_size": 5376,
+            "num_hidden_layers": 62,
+            "num_attention_heads": 32,
+            "num_key_value_heads": 16,
+        },
+        "vision_config": {"model_type": "siglip_vision_model", "hidden_size": 1152},
+    }
+    fields = build_catalog_fields(
+        "BILGEM-AI/Bilge-gemma3-27b-translate",
+        config,
+        {"param_count": 27_432_406_640, "license": "gemma", "gated": True},
+    )
+    assert fields["modality"] == "text"
+    assert fields["task_types"] == ["inference"]
+    assert fields["hidden_size"] == 5376 and fields["num_layers"] == 62
+    assert fields["supported_quantizations"] == ["none"]
+    assert "Vision-language model" in str(fields["notes"])
+    assert fields["requires_hf_token"] is True
+
+    # A vision-language model whose language model the platform does not know stays out.
+    unknown = {**config, "text_config": {"model_type": "something_new"}}
+    with pytest.raises(AppError) as exc:
+        build_catalog_fields("x/y", unknown, {"param_count": 1})
+    assert exc.value.code == "multimodal_unsupported"

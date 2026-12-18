@@ -1014,6 +1014,13 @@ quantizations are recorded as `4bit-nf4`, `8bit` and `none` for language models 
 recognition models such as Whisper; `none-bf16` and `none-fp16` for vision models; and `none` for
 the rest. If the repository is gated or private, the record is marked with `requires_hf_token`.
 
+A vision-language model whose language model the platform knows is not refused: Gemma 3 27B, for
+example, is `gemma3` with a `gemma3_text` language model. It enters the catalog inference-only,
+like a local GGUF model, with a note that says so. It can be converted to GGUF (llama.cpp keeps
+the language model) and served by vLLM for text prompts, but no training template offers it,
+because the templates cannot train the vision tower. A vision-language model with an unknown
+language model is still refused with `multimodal_unsupported`.
+
 ### Adding a local model
 
 You can also add a model that is already on the machine: a GGUF downloaded by LM Studio or Ollama,

@@ -24,6 +24,10 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   measured against another reference, on another text or from another revision of the
   original model is refused before any large file is uploaded. The card draft can read the
   repository and list every file in it.
+- A vision-language model whose language model the platform knows (Gemma 3 27B: `gemma3`
+  with a `gemma3_text` language model) enters the catalog inference-only instead of being
+  refused. It can be converted to GGUF and served by vLLM for text prompts; no training
+  template offers it, because the templates cannot train the vision tower.
 
 ### Changed
 
