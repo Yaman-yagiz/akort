@@ -13,7 +13,7 @@ trl==1.13.0
 # the Unsloth adapter loads as is in the evaluation and export images.
 # Dockerfile.unsloth drops the datasets line from the base's constraints; the
 # vulnerability is accepted in these images (security.yml).
-datasets==4.8.5
+datasets==5.0.1
 tyro==1.0.16
 hf_transfer==0.1.9
 # diffusers 0.40.0: hub>=1.23,<2.0 and safetensors>=0.8; compatible with the shared
