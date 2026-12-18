@@ -1,12 +1,12 @@
-"""Cevabi kesilen ornekler ve NaN kayip: egitim bozulmadan once durur.
+"""Samples with a truncated answer and NaN loss: training stops before it is corrupted.
 
-Canli hata (2026-10-03, "hukuk veri seti egitim"): kanun metni `input`a
-eslenmisti; istem medyan 2.338 token, `max_seq_length` 1024. Orneklerin %81'inde
-cevabin hicbir token'i kalmadi -> kayip 0/0 = NaN -> LoRA agirliklari ilk
-adimlarda bozuldu. Trainer NaN kayiplari kayda gecirmeden atladigi icin
-arayuzde kayip 0.0 gorundu; NaN metrik olay paketini dusurdu; egitim 6+ saat
-bozuk agirliklarla surecekti. Onizleme yalnizca "uzunluk siniri asan" oranini
-bilgi olarak gosteriyordu.
+Live bug (2026-10-03, "hukuk veri seti egitim"): the law text was mapped to
+`input`; median prompt 2,338 tokens, `max_seq_length` 1024. In 81% of the
+samples not a single answer token was left -> loss 0/0 = NaN -> the LoRA weights
+were corrupted in the first steps. Because the Trainer skipped NaN losses
+without logging them, the UI showed loss 0.0; the NaN metric dropped the event
+batch; training would have gone on for 6+ hours with corrupted weights. The
+preview only showed the "exceeds the length limit" ratio as information.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from common.reporter import _json_safe  # noqa: E402
 
 
 class CharTokenizer:
-    """Karakter duzeyinde tokenizer: her karakter bir token (testler icin)."""
+    """Character-level tokenizer: every character is one token (for tests)."""
 
     pad_token = "<pad>"
     eos_token = "<eos>"
@@ -69,7 +69,7 @@ OPTIONS = {
 }
 
 
-# --- Ogrenilemez ornek ---------------------------------------------------------
+# --- Unlearnable sample --------------------------------------------------------
 
 
 def test_an_answer_cut_away_by_the_length_limit_has_no_label() -> None:
@@ -79,7 +79,7 @@ def test_an_answer_cut_away_by_the_length_limit_has_no_label() -> None:
     assert sft.is_learnable(short)
     assert len(long["input_ids"]) == 120
     assert not sft.is_learnable(long), "istem 120 token'i doldurdu; cevaptan token kalmadi"
-    # Maskesiz egitimde her token kayba girer: ornek her zaman ogrenilebilir.
+    # Without masking every token enters the loss: the sample is always learnable.
     plain = sft.encode_example(tok, LONG, **{**OPTIONS, "train_on_completions_only": False})
     assert sft.is_learnable(plain)
 
@@ -96,7 +96,7 @@ def test_a_majority_of_unlearnable_examples_stops_training(
         assert f"{dropped}/{total}" in message and "max_seq_length" in message
 
 
-# --- NaN korumasi ----------------------------------------------------------------
+# --- NaN guard -------------------------------------------------------------------
 
 
 class _Reporter:
@@ -133,23 +133,23 @@ def test_a_nan_gradient_stops_training_with_the_root_cause() -> None:
     reporter = _Reporter()
     callback = PlatformCallback(reporter, artifact_prefix="runs/x")  # type: ignore[arg-type]
     _log(callback, 5, {"loss": 2.1, "grad_norm": 0.8})
-    # Trainer NaN kaybi kayda gecirmez: kayip 0.0, gradyan normu NaN.
+    # The Trainer does not log a NaN loss: loss 0.0, gradient norm NaN.
     with pytest.raises(NonFiniteLossError):
         _log(callback, 10, {"loss": 0.0, "grad_norm": float("nan")})
     code, detail = reporter.errors[-1]
     assert code == "non_finite_loss"
     assert detail["step"] == 10 and detail["keys"] == ["grad_norm"]
     assert "max_seq_length" in detail["message"]
-    # NaN zaman serisine yazilmaz.
+    # NaN is not written to the time series.
     assert all(math.isfinite(value) for _, value in reporter.metrics)
 
 
 def test_a_short_inf_streak_is_tolerated_but_a_long_one_is_not() -> None:
-    """fp16 olcekleyicisi ilk adimlarda gecici `inf` uretebilir."""
+    """The fp16 scaler can produce a transient `inf` in the first steps."""
     reporter = _Reporter()
     callback = PlatformCallback(reporter, artifact_prefix="runs/x")  # type: ignore[arg-type]
     _log(callback, 5, {"grad_norm": float("inf")})
-    _log(callback, 10, {"grad_norm": 1.0})  # seri sifirlanir
+    _log(callback, 10, {"grad_norm": 1.0})  # the series is reset
     _log(callback, 15, {"grad_norm": float("inf")})
     _log(callback, 20, {"grad_norm": float("inf")})
     with pytest.raises(NonFiniteLossError):
@@ -163,7 +163,7 @@ def test_a_nan_eval_loss_also_stops_training() -> None:
         _log(callback, 50, {"eval_loss": float("nan"), "eval_runtime": 293.0})
 
 
-# --- Raporlayici ----------------------------------------------------------------
+# --- Reporter -------------------------------------------------------------------
 
 
 def test_one_nan_no_longer_drops_the_whole_event_batch() -> None:
@@ -176,7 +176,7 @@ def test_one_nan_no_longer_drops_the_whole_event_batch() -> None:
     assert safe[1]["value"] == 1.5
     import json
 
-    json.dumps(safe, allow_nan=False)  # artik JSON'a donusur
+    json.dumps(safe, allow_nan=False)  # now converts to JSON
 
 
 def test_the_root_cause_is_not_overwritten_by_the_generic_runtime_error(
@@ -193,7 +193,7 @@ def test_the_root_cause_is_not_overwritten_by_the_generic_runtime_error(
     reporter.error("runtime", {"message": "NonFiniteLossError: NaN"})
     assert [event["code"] for event in sent] == ["non_finite_loss"]
     assert sent[0]["detail"]["x"] is None
-    # Ozel hata yoksa runtime yine gider.
+    # Without the specific error, runtime still applies.
     other = reporter_module.Reporter.__new__(reporter_module.Reporter)
     other._root_error = None
     monkeypatch.setattr(other, "emit", sent.append, raising=False)
@@ -212,7 +212,7 @@ def test_the_job_keeps_the_scripts_error_class() -> None:
     assert "NaN" in failure_text.code_text("non_finite_loss")
 
 
-# --- Tokenizasyon onizlemesi ------------------------------------------------------
+# --- Tokenization preview ---------------------------------------------------------
 
 
 async def test_the_preview_counts_rows_whose_answer_is_cut_away(
@@ -244,7 +244,7 @@ async def test_the_preview_counts_rows_whose_answer_is_cut_away(
     assert warning["detail"] == {"rows": 7, "sampled": 10, "ratio": 0.7, "max_seq_length": 120}
 
 
-# --- Ice aktarma: toplam satir ----------------------------------------------------
+# --- Import: total rows -----------------------------------------------------------
 
 
 def test_csv_rows_are_counted_with_quoted_line_breaks() -> None:

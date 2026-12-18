@@ -1,4 +1,4 @@
-"""`audio-classification` - ses siniflandirma (Faz 7)."""
+"""`audio-classification` - audio classification (Phase 7)."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from app.templates.common_config import BaseTrainingConfig
 class AudioClassificationConfig(BaseTrainingConfig):
     model_config = ConfigDict(extra="forbid")
 
-    # Erken durdurma: iyilesme durunca GPU saati harcamayi birak.
-    # 0 = kapali. Periyodik degerlendirme ve bir validation bolumu
-    # gerektirir; yoksa is TIKLAMA ANINDA degil, konteyner basinda
-    # acik bir hatayla reddedilir (bkz. common/early_stop.py).
+    # Early stopping: stop spending GPU hours once improvement stops.
+    # 0 = off. Needs periodic evaluation and a validation split;
+    # otherwise the job is rejected with a clear error at container start,
+    # not AT CLICK TIME (see common/early_stop.py).
     early_stopping_patience: int = Field(default=0, ge=0, le=50)
     early_stopping_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
 

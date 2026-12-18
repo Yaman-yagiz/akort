@@ -1,13 +1,13 @@
-"""Uzak kaynaklardan veri seti cekme (Hugging Face, Kaggle).
+"""Pulling datasets from remote sources (Hugging Face, Kaggle).
 
-Tasarim karari: cekilen veri platformun KENDI dogrulama hattina girer.
-Uzak kaynak yalnizca satirlari saglar; format dogrulamasi, split, sizinti
-taramasi ve dataset card ayni kod yolundan gecer. Boylece "disaridan gelen
-veri" ayricalikli bir yol acmaz.
+Design decision: pulled data enters the platform's OWN validation pipeline.
+The remote source only supplies rows; format validation, split, leakage
+scan and dataset card go through the same code path. This way "data coming
+from outside" does not open a privileged path.
 
-Bagimlilik notu: `datasets` kutuphanesi KULLANILMAZ (pyarrow ile birlikte
-API imajini birkac yuz MB sismanlatirdi). Hugging Face icin resmi
-datasets-server REST API'si, Kaggle icin de resmi indirme ucu yeterlidir.
+Dependency note: the `datasets` library is NOT USED (together with pyarrow it
+would bloat the API image by a few hundred MB). The official datasets-server
+REST API is enough for Hugging Face, and the official download endpoint for Kaggle.
 """
 
 from __future__ import annotations
@@ -29,29 +29,29 @@ from app.models.enums import DatasetFormat
 log = get_logger(__name__)
 
 HF_DATASETS_SERVER = "https://datasets-server.huggingface.co"
-# datasets-server hiz siniri: canli (2026-10-04) 4.000 satirlik OpenOrca
-# aktarimi 31. sayfada 429 aldi ve is tumden dustu. Gecici yanitlar
-# (429, 502-504) `Retry-After`'a uyularak, yoksa artan beklemeyle yeniden
-# denenir; toplam bekleme ~2 dakikayi gecmez.
+# datasets-server rate limit: live (2026-10-04) a 4,000-row OpenOrca import got
+# 429 on page 31 and the whole job failed. Transient responses (429, 502-504)
+# are retried honouring `Retry-After`, otherwise with increasing backoff;
+# the total wait does not exceed ~2 minutes.
 HF_RETRY_STATUSES = frozenset({429, 502, 503, 504})
 HF_RETRY_DELAYS = (2.0, 4.0, 8.0, 16.0, 32.0, 60.0)
 HF_RETRY_AFTER_MAX = 60.0
 _sleep = asyncio.sleep
 KAGGLE_API = "https://www.kaggle.com/api/v1"
 
-# `namespace/name`. Hugging Face'te ad alansiz eski takma adlar
-# (`imdb` gibi) datasets-server'da 404 doner; tam ad zorunlu tutulur.
+# `namespace/name`. On Hugging Face, old aliases without a namespace (like
+# `imdb`) return 404 on datasets-server; the full name is required.
 REMOTE_REF_PATTERN = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
 )
 
 PREVIEW_ROW_LIMIT = 20
-# Tek seferde cekilecek ust sinir: bir import isi diski doldurmamali.
+# Upper limit pulled at once: an import job must not fill the disk.
 MAX_IMPORT_ROWS = 200_000
 HF_PAGE_SIZE = 100
 
-# Platform formatlarinin ZORUNLU alanlari. Esleme bu alanlari doldurmak
-# zorundadir; eksikse import baslamadan reddedilir.
+# REQUIRED fields of platform formats. The mapping must fill these fields;
+# if any is missing the import is rejected before it starts.
 REQUIRED_FIELDS: dict[DatasetFormat, tuple[str, ...]] = {
     DatasetFormat.TEXT_CLASSIFICATION: ("text", "label"),
     DatasetFormat.INSTRUCTION: ("instruction", "output"),
@@ -62,15 +62,15 @@ REQUIRED_FIELDS: dict[DatasetFormat, tuple[str, ...]] = {
     DatasetFormat.TABULAR: ("label",),
 }
 
-# Bu formatlarda eslenmeyen kolonlar OLDUGU GIBI aktarilir: tablo verisinde
-# ozellik kolonlarinin adlari onceden bilinemez ve her birini tek tek
-# eslemek anlamsiz olurdu. Dogrulayici en az bir ozellik kolonu bekler.
+# In these formats unmapped columns are carried over AS IS: in table data the
+# names of feature columns cannot be known in advance and mapping each one
+# individually would be pointless. The validator expects at least one feature column.
 PASSTHROUGH_FORMATS = frozenset({DatasetFormat.TABULAR})
 
-# Alan eslemesi TANIMLI OLMAYAN formatlar ve nedenleri. Sessizce bos satir
-# uretmek yerine acikca reddedilirler: `map_rows` bu formatlarda eslemesiz
-# calisinca her satir `{}` oluyordu ve hata ancak dogrulama hattinda,
-# nedeni belirsiz bicimde goruluyordu.
+# Formats with NO field mapping DEFINED, and why. They are rejected explicitly
+# instead of silently producing empty rows: when `map_rows` ran without a mapping
+# on these formats every row became `{}` and the error only showed up in the
+# validation pipeline, with an unclear cause.
 UNSUPPORTED_IMPORT_REASONS: dict[DatasetFormat, str] = {
     DatasetFormat.MESSAGES: (
         "Ic ice sohbet yapisi ister; duz kolon eslemesiyle uretilemez. "
@@ -94,7 +94,7 @@ UNSUPPORTED_IMPORT_REASONS: dict[DatasetFormat, str] = {
 
 
 def assert_importable(target: DatasetFormat) -> None:
-    """Format uzak import ile uretilebilir mi? Degilse NEDENINI soyler."""
+    """Can the format be produced by a remote import? If not, says WHY."""
     reason = UNSUPPORTED_IMPORT_REASONS.get(target)
     if reason is not None:
         raise ValidationError(
@@ -103,8 +103,8 @@ def assert_importable(target: DatasetFormat) -> None:
             detail={"dataset_format": str(target)},
         )
     if target not in REQUIRED_FIELDS:
-        # Yeni bir format eklenip buraya yazilmadiysa sessizce bos satir
-        # uretmek yerine durulur.
+        # If a new format was added and not listed here, stop instead of silently
+        # producing empty rows.
         raise ValidationError(
             f"'{target}' formati icin alan eslemesi tanimli degil.",
             code="format_not_importable",
@@ -112,14 +112,14 @@ def assert_importable(target: DatasetFormat) -> None:
         )
 
 
-# Zorunlu olmayan ama desteklenen alanlar.
+# Supported fields that are not required.
 OPTIONAL_FIELDS: dict[DatasetFormat, tuple[str, ...]] = {
     DatasetFormat.INSTRUCTION: ("input", "system"),
     DatasetFormat.TEXT_CLASSIFICATION: ("tags",),
 }
 
-# Uzak kolon adi -> platform alani icin ipuclari. Yalnizca ONERI uretir;
-# kullanici eslemeyi arayuzde degistirebilir.
+# Hints for remote column name -> platform field. Only produces SUGGESTIONS;
+# the user can change the mapping in the UI.
 FIELD_HINTS: dict[str, tuple[str, ...]] = {
     "text": (
         "text",
@@ -158,8 +158,8 @@ FIELD_HINTS: dict[str, tuple[str, ...]] = {
         "komut",
     ),
     "input": ("input", "context", "passage", "girdi", "baglam"),
-    # Talimat koruma karisimi (services/instruction_mix.py) satirin kendi sistem
-    # istemini kullanir; OpenOrca `system_prompt` kolonuyla gelir.
+    # The instruction-preservation mix (services/instruction_mix.py) uses the row's
+    # own system prompt; OpenOrca comes with a `system_prompt` column.
     "system": ("system", "system_prompt", "system_message", "sistem", "sistem_istemi"),
     "output": (
         "output",
@@ -185,11 +185,11 @@ _TURKISH_ASCII = str.maketrans("çğıöşüâîûÇĞİÖŞÜ", "cgiosuaiucgios
 
 
 def _column_key(name: str) -> str:
-    """Eslestirme anahtari: Turkce harfler ASCII'ye, kucuk harf, bosluk/tire -> `_`.
+    """Matching key: Turkish letters to ASCII, lower case, space/dash -> `_`.
 
-    "Soru", "SORU", "yanıt", "Cevap Metni" gibi Turkce kolon adlari da ipuclariyla
-    eslesir; eskiden yalnizca Ingilizce adlar taniniyordu ve Turkce veri setinde
-    zorunlu alanlar bos onerilirken yalnizca `context` -> `input` oneriliyordu.
+    Turkish column names like "Soru", "SORU", "yanıt", "Cevap Metni" also match the
+    hints; previously only English names were recognised, and for a Turkish dataset
+    the required fields were suggested empty while only `context` -> `input` was suggested.
     """
     return "_".join(name.translate(_TURKISH_ASCII).lower().replace("-", " ").split())
 
@@ -205,11 +205,11 @@ def validate_remote_ref(value: str) -> str:
 
 
 def suggest_mapping(columns: list[str], target: DatasetFormat) -> dict[str, str]:
-    """Uzak kolon adlarindan platform alanlarina ON ONERI uretir.
+    """Produces a PRE-SUGGESTION from remote column names to platform fields.
 
-    Tam esitlik once denenir; bulunamazsa ipucu listesindeki adlar aranir.
-    Emin olunamayan alan BOS birakilir - yanlis bir esleme sessizce
-    kabul edilmektense kullaniciya sorulur.
+    Exact equality is tried first; if not found, the names in the hint list are
+    searched. A field that cannot be determined with confidence is left EMPTY -
+    the user is asked rather than silently accepting a wrong mapping.
     """
     lowered: dict[str, str] = {}
     for column in columns:
@@ -230,11 +230,11 @@ def suggest_mapping(columns: list[str], target: DatasetFormat) -> dict[str, str]
 def check_keep_columns(
     keep_columns: list[str], *, mapping: dict[str, str], target: DatasetFormat
 ) -> list[str]:
-    """Korunacak kolonlar: tekrarsiz, eslenmemis, sema alaniyla cakismayan.
+    """Columns to keep: unique, unmapped, not clashing with a schema field.
 
-    Sema alani adini tasiyan bir kolon (or. `output`) korunursa eslenen
-    degerin USTUNE yazilirdi; eslenmis bir kolon korunursa ayni metin iki
-    kez yazilirdi. Ikisi de sessiz bir veri bozulmasi olurdu, bu yuzden reddedilir.
+    If a column carrying a schema field name (e.g. `output`) were kept it would
+    overwrite the mapped value; if a mapped column were kept the same text would be
+    written twice. Both would be silent data corruption, so they are rejected.
     """
     schema = set(REQUIRED_FIELDS.get(target, ())) | set(OPTIONAL_FIELDS.get(target, ()))
     used = {column for column in mapping.values() if column}
@@ -258,11 +258,11 @@ def check_keep_columns(
 
 
 def drop_duplicate_rows(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
-    """Birebir ayni satirlarin ilkini tutar; cikarilan sayisini doner.
+    """Keeps the first of identical rows; returns how many were removed.
 
-    Ornek: hukuk veri setinde 13.954 soru yalnizca 240 kanun metnine dayanir;
-    `context` kolonundan korpus kurarken her metin ortalama 58 kez gelirdi ve
-    arama ilk 5 sonucu ayni metnin kopyalarina harcardi.
+    Example: in the law dataset 13,954 questions rest on only 240 law texts;
+    when building a corpus from the `context` column each text would appear 58
+    times on average and the search would spend the top 5 results on copies of the same text.
     """
     seen: set[str] = set()
     unique: list[dict[str, Any]] = []
@@ -282,11 +282,12 @@ def map_rows(
     target: DatasetFormat,
     keep_columns: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Uzak satirlari platform formatina cevirir.
+    """Converts remote rows to the platform format.
 
-    Zorunlu alani bos kalan satir ATLANIR ve sayisi bildirilir: bos alanla
-    yazmak dogrulama hattinda anlamsiz hata yigini uretirdi. `keep_columns`
-    kolonlari kendi adlariyla ek alan olarak kopyalanir (bkz. `check_keep_columns`).
+    A row with an empty required field is SKIPPED and the count is reported: writing
+    it with an empty field would produce a pile of meaningless errors in the
+    validation pipeline. `keep_columns` columns are copied as extra fields under their
+    own names (see `check_keep_columns`).
     """
     assert_importable(target)
     required = REQUIRED_FIELDS.get(target, ())
@@ -309,8 +310,8 @@ def map_rows(
                 {
                     key: value
                     for key, value in row.items()
-                    # Eslenmis kolonlar asagida hedef adiyla yazilir;
-                    # ikisini birden tutmak kolonu iki kez sayardi.
+                    # Mapped columns are written below under the target name;
+                    # keeping both would count the column twice.
                     if key not in used_columns and not key.startswith("__")
                 }
             )
@@ -340,7 +341,7 @@ def _hf_headers(token: str | None) -> dict[str, str]:
 
 
 def _retry_after(response: httpx.Response, fallback: float) -> float:
-    """`Retry-After` (saniye) varsa o, ust sinirla; yoksa artan bekleme."""
+    """`Retry-After` (seconds) if present, capped; otherwise increasing backoff."""
     raw = response.headers.get("Retry-After", "")
     try:
         return min(max(float(raw), 0.0), HF_RETRY_AFTER_MAX)
@@ -349,10 +350,10 @@ def _retry_after(response: httpx.Response, fallback: float) -> float:
 
 
 async def _hf_request(client: httpx.AsyncClient, url: str, token: str | None) -> httpx.Response:
-    """Tek istek. Baglanti hatasi (`httpx.TransportError`) `_hf_get`'te yeniden denenir.
+    """A single request. Connection errors (`httpx.TransportError`) are retried in `_hf_get`.
 
-    Canli (2026-10-06): 300 satirlik bir aktarim ilk istekte `ConnectError`
-    ile dustu; kullaniciya yalnizca "ConnectError" yaziyordu.
+    Live (2026-10-06): a 300-row import failed on the first request with `ConnectError`;
+    the user only saw "ConnectError".
     """
     return await client.get(url, headers=_hf_headers(token), timeout=60)
 
@@ -364,7 +365,7 @@ async def _hf_get(client: httpx.AsyncClient, path: str, token: str | None) -> di
     for delay in (*HF_RETRY_DELAYS, None):
         try:
             response, error = await _hf_request(client, url, token), None
-        except httpx.TransportError as exc:  # baglanti, zaman asimi
+        except httpx.TransportError as exc:  # connection, timeout
             response, error = None, exc
         if response is not None and response.status_code not in HF_RETRY_STATUSES:
             break
@@ -400,10 +401,11 @@ async def _hf_get(client: httpx.AsyncClient, path: str, token: str | None) -> di
         )
     if response.status_code in (401, 403):
         if not token or response.status_code == 401:
-            # 401 belirsizdir: Hugging Face olmayan depo icin de 401 doner (token'siz
-            # istekte, ve kapsami dar bir token'la da: Mac, 2026-10-25; Spark ayni ada
-            # 404 aliyordu). Yazim hatali bir ada "veri seti kisitli" deniyordu; iki
-            # olasilik birden soylenir. 403 ise token gecerli ama erisim yok demektir.
+            # 401 is ambiguous: Hugging Face also returns 401 for a repo that does not
+            # exist (on a request without a token, and also with a narrowly scoped token:
+            # Mac, 2026-10-25; Spark got 404 for the same name). A misspelled name was
+            # told "dataset is restricted"; both possibilities are stated. 403 means the
+            # token is valid but has no access.
             raise ConflictError(
                 "Hugging Face veri seti bulunamadi ya da kisitli. Once adi kontrol edin "
                 "(bicim: sahip/veri-seti); kisitli bir depoysa Ayarlar > Kimlik bilgileri "
@@ -422,12 +424,12 @@ async def _hf_get(client: httpx.AsyncClient, path: str, token: str | None) -> di
 def choose_hf_split(
     splits: list[dict[str, Any]], *, config: str | None, split: str | None
 ) -> dict[str, Any]:
-    """Istenen config/split'i secer; YOKSA acik hata verir.
+    """Selects the requested config/split; raises a clear error if it DOES NOT EXIST.
 
-    Eskiden olmayan bir split (or. `validation`) istendiginde sessizce ilk
-    split'e (`train`) dusuluyordu: kullanici baska bir veriyi incelediginin
-    farkinda olmuyordu. Belirtilmeyen alan icin secim inspect ve import'ta
-    AYNIDIR: config yoksa ilk config, split yoksa `train` (yoksa ilki).
+    Previously, when a split that does not exist (e.g. `validation`) was requested,
+    it silently fell back to the first split (`train`): the user did not notice they
+    were looking at different data. For an unspecified field the choice is the SAME
+    in inspect and import: no config -> first config, no split -> `train` (else the first).
     """
     if not splits:
         raise ConflictError("Veri setinde okunabilir bir split yok.", code="no_splits")
@@ -457,10 +459,10 @@ def choose_hf_split(
 async def _hf_split_rows(
     client: httpx.AsyncClient, ref: str, chosen: dict[str, str], token: str | None
 ) -> int | None:
-    """Secilen config/split'in toplam satir sayisi (datasets-server `/size`).
+    """Total row count of the selected config/split (datasets-server `/size`).
 
-    Ice aktarma diyalogu "tumunu al" secenegini bu sayiyla sunar. Uc
-    yanit vermezse (eski ya da buyuk veri seti) None: diyalog sayisiz calisir.
+    The import dialog offers the "take all" option with this number. If the
+    endpoint does not answer (old or large dataset), None: the dialog works without a count.
     """
     try:
         payload = await _hf_get(client, f"/size?dataset={ref}", token)
@@ -476,7 +478,7 @@ async def _hf_split_rows(
 async def inspect_huggingface(
     ref: str, *, config: str | None, split: str | None, token: str | None
 ) -> dict[str, Any]:
-    """Split listesini, kolonlari ve ornek satirlari doner. Indirme yapmaz."""
+    """Returns the split list, columns and sample rows. Does not download."""
     ref = validate_remote_ref(ref)
     async with httpx.AsyncClient() as client:
         splits_payload = await _hf_get(client, f"/splits?dataset={ref}", token)
@@ -507,10 +509,10 @@ async def inspect_huggingface(
 async def fetch_huggingface_rows(
     ref: str, *, config: str | None, split: str | None, limit: int, token: str | None
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
-    """Satirlari sayfa sayfa ceker. `datasets` kutuphanesi gerektirmez.
+    """Pulls rows page by page. Does not need the `datasets` library.
 
-    Donen ikinci deger GERCEKTEN kullanilan config/split'tir: kart ve koken
-    kaydi tahmini degil, cekilen kaynagi yazar.
+    The second returned value is the config/split ACTUALLY used: the card and the
+    provenance record write the source that was pulled, not a guess.
     """
     collected: list[dict[str, Any]] = []
     limit = min(limit, MAX_IMPORT_ROWS)
@@ -537,21 +539,21 @@ async def fetch_huggingface_rows(
 
 
 def _kaggle_headers(token: str | None) -> dict[str, str]:
-    # Kaggle'in herkese acik veri setleri token'siz de iner; token yalnizca
-    # ozel veri setleri ve yarismalar icin gereklidir.
+    # Kaggle's public datasets also download without a token; a token is only
+    # needed for private datasets and competitions.
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
-# Kaggle yarisma kimlikleri (`c/<ad>` ya da `competitions/<ad>`).
+# Kaggle competition ids (`c/<name>` or `competitions/<name>`).
 _KAGGLE_COMPETITION_OWNERS = frozenset({"c", "competitions"})
 
 
 async def _kaggle_download(ref: str, token: str | None) -> bytes:
     ref = validate_remote_ref(ref)
     if ref.split("/", 1)[0].lower() in _KAGGLE_COMPETITION_OWNERS:
-        # Kod yalnizca `datasets/download` cagirir; yarismalarin indirme
-        # yolu ve kurallari farklidir. Token girilse de calismaz - bunu
-        # soylemek, kullaniciyi token aramaya yollamaktan iyidir.
+        # The code only calls `datasets/download`; competitions have a different
+        # download path and rules. It does not work even if a token is entered -
+        # saying so is better than sending the user off to find a token.
         raise ConflictError(
             "Kaggle yarismalari (c/...) iceri aktarilamiyor; yalnizca Kaggle veri setleri "
             "(sahip/veri-seti) desteklenir. Token girmek bunu degistirmez: yarisma "
@@ -580,9 +582,9 @@ async def _kaggle_download(ref: str, token: str | None) -> bytes:
         )
     if response.status_code in (401, 403):
         if not token:
-            # Kaggle token'siz isteklere hem olmayan hem ozel veri setleri
-            # icin 403 doner: iki olasilik da soylenir, yalnizca "token
-            # girin" demek yazim hatasi yapan kullaniciyi yaniltiyordu.
+            # Kaggle returns 403 for requests without a token both for datasets that
+            # do not exist and for private ones: both possibilities are stated; saying
+            # only "enter a token" misled a user who made a typo.
             raise ConflictError(
                 f"Kaggle'da '{ref}' bulunamadi ya da ozel. Once kimligi kontrol edin "
                 "(bicim: sahip/veri-seti); ozel bir veri setiyse Ayarlar > Kimlik "
@@ -610,10 +612,10 @@ _FLOAT_PATTERN = re.compile(r"^[+-]?(?:(?:0|[1-9]\d*)(?:\.\d+)?|\.\d+)(?:[eE][+-
 
 
 def _column_kind(values: list[str]) -> str:
-    """Bir kolonun bos olmayan TUM degerleri sayi mi?
+    """Are ALL non-empty values of a column numbers?
 
-    Bastaki sifirlar (posta kodu "01234", kimlik "007") metin kalir: sayiya
-    cevirmek bilgi kaybidir.
+    Leading zeros (postal code "01234", id "007") stay text: converting them to a
+    number loses information.
     """
     present = [value.strip() for value in values if value.strip()]
     if not present:
@@ -626,11 +628,11 @@ def _column_kind(values: list[str]) -> str:
 
 
 def _infer_types(columns: list[str], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """CSV hucrelerini tipine cevirir: sayilar sayi, bos hucre None.
+    """Converts CSV cells to their type: numbers become numbers, an empty cell None.
 
-    Eskiden tum degerler metin kaliyordu: tablo sablonu `Age`, `Fare` gibi
-    kolonlari KATEGORIK sayiyor ("22" bir kategori), bos hucreyi de eksik
-    deger yerine "" diye bir kategori olarak ogreniyordu.
+    Previously all values stayed text: the table template treated columns like
+    `Age`, `Fare` as CATEGORICAL ("22" a category) and learned an empty cell as a
+    category "" instead of a missing value.
     """
     kinds = {
         column: _column_kind([str(row.get(column) or "") for row in rows]) for column in columns
@@ -640,7 +642,7 @@ def _infer_types(columns: list[str], rows: list[dict[str, Any]]) -> list[dict[st
         entry: dict[str, Any] = {}
         for key, value in row.items():
             if key is None:
-                # Basliktan fazla hucre: csv modulu `None` anahtarina toplar.
+                # More cells than the header: the csv module collects them under the `None` key.
                 continue
             text = "" if value is None else str(value)
             if not text.strip():
@@ -658,7 +660,7 @@ def _infer_types(columns: list[str], rows: list[dict[str, Any]]) -> list[dict[st
 
 
 def _detect_delimiter(text: str, filename: str | None) -> str:
-    """Ayirici: `.tsv` sekme; degilse baslik satirindaki en sik aday."""
+    """Delimiter: tab for `.tsv`; otherwise the most frequent candidate in the header line."""
     if filename and filename.lower().endswith(".tsv"):
         return "\t"
     header = text.split("\n", 1)[0]
@@ -682,14 +684,14 @@ def _read_csv(
 
 
 def _count_csv_rows(data: bytes, *, filename: str | None = None) -> int:
-    """CSV'deki veri satiri sayisi (baslik haric; tirnak icindeki satir sonlari tek satir)."""
+    """Number of data rows in the CSV (header excluded; line breaks inside quotes are one row)."""
     text = data.decode("utf-8-sig", errors="replace")
     reader = csv.reader(io.StringIO(text), delimiter=_detect_delimiter(text, filename))
     return max(0, sum(1 for _ in reader) - 1)
 
 
 def _pick_csv(archive: zipfile.ZipFile, filename: str | None) -> str:
-    """Arsivden okunacak CSV/TSV. Belirtilmemisse ilki (inspect ve import ayni)."""
+    """CSV/TSV to read from the archive. If not specified, the first (inspect and import alike)."""
     all_files = [name for name in archive.namelist() if not name.endswith("/")]
     names = [name for name in all_files if name.lower().endswith((".csv", ".tsv"))]
     if not names:
@@ -734,10 +736,10 @@ async def inspect_kaggle(ref: str, *, filename: str | None, token: str | None) -
 async def fetch_kaggle_rows(
     ref: str, *, filename: str | None, limit: int, token: str | None
 ) -> tuple[list[dict[str, Any]], str]:
-    """Satirlari ve GERCEKTEN okunan dosya adini doner.
+    """Returns the rows and the name of the file ACTUALLY read.
 
-    `filename` bossa inspect'teki ile ayni dosya (ilk CSV) secilir; eskiden
-    import arsivde `''` adli dosyayi arayip dusuyordu.
+    If `filename` is empty the same file as in inspect (the first CSV) is chosen;
+    import used to look for a file named `''` in the archive and fail.
     """
     payload = await _kaggle_download(ref, token)
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
@@ -747,10 +749,10 @@ async def fetch_kaggle_rows(
     return rows, chosen
 
 
-# `json.dumps(..., ensure_ascii=False)` bu uc karakteri HAM birakir; oysa
-# bircok okuyucu (Python'un `str.splitlines()` dahil) onlari satir sonu
-# sayar ve gecerli bir JSONL satirini ikiye boler. Yazarken kacisli
-# bicime cevrilirler; icerik degismez, yalnizca gosterimi guvenli olur.
+# `json.dumps(..., ensure_ascii=False)` leaves these three characters RAW; but
+# many readers (including Python's `str.splitlines()`) treat them as line breaks
+# and split a valid JSONL line in two. They are escaped when written; the
+# content does not change, only its representation becomes safe.
 _LINE_SEPARATORS = {"\u0085": "\\u0085", "\u2028": "\\u2028", "\u2029": "\\u2029"}
 
 

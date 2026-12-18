@@ -4,9 +4,9 @@ import { PageBody } from './AppShell'
 
 describe('PageBody', () => {
   it('mutlak konumlu alt ogeleri kendi kaydirma alaninda tutar', () => {
-    // Konumlanmis ata olmadan `sr-only` metinler (birincil metrik hucresi)
-    // kaydirma alaninin disina tasiyor, belgeyi uzatiyordu: icerik bittikten
-    // sonra dis sayfa kaymaya devam ediyordu.
+    // Without a positioned ancestor, `sr-only` texts (primary metric cell)
+    // overflowed the scroll area and lengthened the document: after the content
+    // ended, the outer page kept scrolling.
     const { container } = render(
       <PageBody>
         <span className="sr-only">yüksek daha iyi</span>

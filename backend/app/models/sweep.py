@@ -1,13 +1,13 @@
-"""Hiperparametre taramasi (Bolum 18 kapsam karari kullanici tarafindan acildi).
+"""Hyperparameter sweep (the Section 18 scope decision was opened by the user).
 
-Bir tarama, bir ARAMA UZAYINDAN uretilmis egitim islerinin kumesidir.
-Ayri bir kosturucu yoktur: her deneme normal bir `TrainingJob`'dir ve
-on-ucus, VRAM kapisi, kuyruk, retention ve degerlendirme dahil butun
-kurallardan aynen gecer. Tek-GPU kisiti da boylece kendiliginden
-korunur; denemeler kuyrukta sirayla kosar.
+A sweep is a set of training jobs generated from a SEARCH SPACE.
+There is no separate runner: every trial is a normal `TrainingJob` and goes
+through all the rules unchanged, including preflight, the VRAM gate, the
+queue, retention and evaluation. The single-GPU constraint is thus kept
+automatically; trials run in turn in the queue.
 
-Kaydin var olma sebebi tekrarlanabilirliktir: arama uzayi, strateji ve
-seed yazili olmadan "bu sonuclari nasil urettim" sorusu yanitlanamaz.
+The record exists for reproducibility: without the search space, strategy and
+seed written down, "how did I produce these results" cannot be answered.
 """
 
 from __future__ import annotations
@@ -42,14 +42,14 @@ class HyperparameterSweep(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     search_space_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     base_config_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
 
-    # Siralamanin yapilacagi metrik. Yon `registry.is_better` ile
-    # belirlenir; loss'ta dusuk, f1'de yuksek iyidir.
+    # The metric to rank by. The direction is decided by `registry.is_better`;
+    # for loss lower is better, for f1 higher.
     metric_key: Mapped[str] = mapped_column(String(80), nullable=False, default="eval/loss")
 
     requested_trials: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     queued_trials: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # On-ucusun reddettigi kombinasyonlar SESSIZCE atilmaz; sayisi ve
-    # gerekceleri burada durur.
+    # Combinations rejected by preflight are NOT dropped SILENTLY; their count and
+    # reasons are kept here.
     rejected_json: Mapped[list[Any]] = mapped_column(default=list)
 
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")

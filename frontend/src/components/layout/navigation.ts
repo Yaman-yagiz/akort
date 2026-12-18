@@ -20,13 +20,13 @@ import {
 import type { ComponentType } from 'react'
 
 /**
- * Yan menunun yapisi (tek kaynak).
+ * Structure of the side menu (single source).
  *
- * Eskiden 16 oge uc gruba bolunmustu ve "Model" grubunda deney, olcum,
- * varlik ve yonetisim karisikti. Yeni sira yasam dongusunu izler:
- * Veri -> Deney -> Olcum -> Model; yonetim isleri katlanabilir bir gruptadir.
- * Rotalar DEGISMEDI: Registry, Modeller'in "Tum versiyonlar" gorunumudur;
- * Taramalar ve Karsilastir, Egitimler'in alt ogeleridir.
+ * There used to be 16 items in three groups, and the "Model" group mixed
+ * experiments, measurement, assets and governance. The new order follows the lifecycle:
+ * Data -> Experiment -> Measurement -> Model; management tasks are in a collapsible group.
+ * Routes DID NOT CHANGE: Registry is the "Tum versiyonlar" (all versions) view of
+ * Models; Sweeps and Compare are child items of Trainings.
  */
 
 export type NavBadgeKind = 'running' | 'pendingApprovals'
@@ -35,20 +35,20 @@ export interface NavItem {
   to: string
   labelKey: string
   icon: ComponentType<{ className?: string }>
-  /** Ogeyi gormek icin gereken kuresel yetki (RBAC). */
+  /** Global permission needed to see the item (RBAC). */
   permission?: string
-  /** Bu ogeyi etkin sayan baska rotalar (ayni verinin ikinci gorunumu). */
+  /** Other routes that make this item active (a second view of the same data). */
   aliases?: string[]
   badge?: NavBadgeKind
-  /** Ikincil alt ogeler: ayri bir birincil oge sayilmaz. */
+  /** Secondary child items: not counted as separate primary items. */
   children?: NavItem[]
 }
 
 export interface NavSection {
   key: string
-  /** Baslik yoksa bolum basliksiz cizilir (Panel). */
+  /** Without a title the section is drawn without a header (Dashboard). */
   titleKey?: string
-  /** Katlanabilir bolumun durumu kullanici tercihinde saklanir. */
+  /** The collapsible section's state is stored in the user's preferences. */
   collapsible?: boolean
   items: NavItem[]
 }
@@ -93,7 +93,7 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: 'nav.models',
         icon: Boxes,
         aliases: ['/app/registry'],
-        // Gelistirme amacli cikarim: modeli bir oturumda deneme ve olcme.
+        // Inference for development: trying and measuring the model in a session.
         children: [{ to: '/app/inference', labelKey: 'nav.inference', icon: MessageSquareText }],
       },
       { to: '/app/exports', labelKey: 'nav.exports', icon: PackageOpen },
@@ -119,7 +119,7 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ]
 
-/** Menudeki tum ogeler (alt ogeler dahil), duz liste. */
+/** All items in the menu (child items included), as a flat list. */
 export function flattenNav(sections: NavSection[] = NAV_SECTIONS): NavItem[] {
   return sections.flatMap((section) =>
     section.items.flatMap((item) => [item, ...(item.children ?? [])]),
@@ -127,17 +127,17 @@ export function flattenNav(sections: NavSection[] = NAV_SECTIONS): NavItem[] {
 }
 
 function matches(pathname: string, route: string): boolean {
-  // Panel yalnizca kendisiyle eslesir (sondaki egik cizgi yok sayilir).
+  // The dashboard only matches itself (a trailing slash is ignored).
   if (route === '/app') return pathname.replace(/\/+$/, '') === route
   return pathname === route || pathname.startsWith(`${route}/`)
 }
 
 /**
- * Etkin menu ogesi: EN UZUN eslesen rota kazanir.
+ * Active menu item: the LONGEST matching route wins.
  *
- * `NavLink` ile `/app/runs` hem `/app/runs/compare` hem kendisi icin etkin
- * gorunuyordu; ust ve alt oge ayni anda vurgulaniyordu. Takma adlar
- * (ornegin `/app/registry` -> Modeller) da burada cozulur.
+ * With `NavLink`, `/app/runs` looked active both for `/app/runs/compare` and for
+ * itself; the parent and child items were highlighted at the same time. Aliases
+ * (e.g. `/app/registry` -> Models) are resolved here too.
  */
 export function activeNavTarget(
   pathname: string,
@@ -154,7 +154,7 @@ export function activeNavTarget(
   return best?.to ?? null
 }
 
-/** Etkin oge bu bolumde mi? Katli bolum etkin ogeyi gizlememeli. */
+/** Is the active item in this section? A collapsed section must not hide the active item. */
 export function sectionContains(section: NavSection, target: string | null): boolean {
   if (!target) return false
   return section.items.some(
@@ -162,7 +162,7 @@ export function sectionContains(section: NavSection, target: string | null): boo
   )
 }
 
-/** Birincil (ust duzey) oge sayisi; katli bolum TEK oge sayilir. */
+/** Number of primary (top-level) items; a collapsed section counts as ONE item. */
 export function primaryItemCount(sections: NavSection[] = NAV_SECTIONS): number {
   return sections.reduce(
     (total, section) => total + (section.collapsible ? 1 : section.items.length),

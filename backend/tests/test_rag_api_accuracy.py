@@ -1,11 +1,11 @@
-"""RAG API: kullanicinin verdigi model referansi dogrulanir (BUG-rag-16).
+"""RAG API: the model reference given by the user is validated (BUG-rag-16).
 
-`model_ref` serbest bir dizeydi; canli QA'da bir HOST YOLU
-(`/var/folders/.../wide-1600`) model olarak kabul edilip worker'a yukletildi.
-Worker'in okuyabildigi her dizin (baska projelerin checkpoint'leri,
-`volumes/...`) proje yalitimi disinda yuklenebilirdi. Kullanicinin verdigi
-referans yalnizca bir Hugging Face depo kimligi olabilir; katalogdaki taban
-model (yonetici tanimli, `local_path` olabilir) izinli kalir.
+`model_ref` was a free string; in live QA a HOST PATH
+(`/var/folders/.../wide-1600`) was accepted as a model and loaded by the worker.
+Any directory the worker could read (other projects' checkpoints, `volumes/...`)
+could be loaded outside project isolation. A reference given by the user can only
+be a Hugging Face repo ID; the base model in the catalog (admin-defined, may have
+a `local_path`) stays allowed.
 """
 
 from __future__ import annotations
@@ -121,7 +121,7 @@ async def test_index_with_a_host_path_is_refused(
         assert accepted.status_code == 201, accepted.text
         body = accepted.json()
         assert body["model_ref"] == "intfloat/multilingual-e5-small"
-        # Kurulmadan once olcum yok: None, uydurma sifir degil.
+        # No measurement before the build: None, not a made-up zero.
         assert body["truncated_chunk_count"] is None and body["prefix_policy"] is None
     finally:
         await _delete(corpus_id)
@@ -130,7 +130,7 @@ async def test_index_with_a_host_path_is_refused(
 async def test_catalog_model_with_a_local_path_stays_allowed(
     client: Any, admin_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Katalog yoneticinin tanimidir; `local_path` kullanici girdisi degildir."""
+    """The catalog is the admin's definition; `local_path` is not user input."""
     from app.db.session import session_scope
     from app.models.model import BaseModelCatalog
     from sqlalchemy import delete

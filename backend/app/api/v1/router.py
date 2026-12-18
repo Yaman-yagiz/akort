@@ -1,4 +1,4 @@
-"""v1 router toplayicisi."""
+"""v1 router aggregator."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ api_router.include_router(users.router)
 api_router.include_router(roles.router)
 api_router.include_router(projects.router)
 api_router.include_router(datasets.router)
-# Yerel modeller `/base-models/{id}`'den ONCE: aksi halde `local` UUID diye ayristirilir.
+# Local models BEFORE `/base-models/{id}`: otherwise `local` is parsed as a UUID.
 api_router.include_router(local_models.router)
 api_router.include_router(base_models.router)
 api_router.include_router(hardware.router)

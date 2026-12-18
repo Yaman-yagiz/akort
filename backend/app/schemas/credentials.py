@@ -1,7 +1,7 @@
-"""Kimlik bilgisi semasi.
+"""Credential schema.
 
-Dikkat: bu modulde sirrin DUZ METNINI donduren hicbir alan yoktur.
-`CredentialIn` yalnizca GIRIS icindir; hicbir response modelinde kullanilmaz.
+Note: no field in this module returns the secret's PLAIN TEXT.
+`CredentialIn` is for INPUT only; it is not used in any response model.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
 class CredentialStatusOut(BaseModel):
-    """Bir sirrin durumu. Deger yerine yalnizca maskeli ipucu doner."""
+    """Status of a secret. Only a masked hint is returned instead of the value."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -27,15 +27,15 @@ class CredentialStatusOut(BaseModel):
     description: str | None = None
     env_var: str | None = None
     rotated_at: datetime | None = None
-    # Hugging Face token'lari icin Hub'dan okunan yetki (deger gosterilmez):
-    # `read` / `write`; Hub'a ulasilamazsa bos.
+    # For Hugging Face tokens, the scope read from the Hub (the value is not shown):
+    # `read` / `write`; empty if the Hub cannot be reached.
     token_scope: Literal["read", "write"] | None = None
     rotated_by_email: str | None = None
     editable: bool = True
 
 
 class CredentialCheckOut(BaseModel):
-    """Tek bir sinama sonucu: metni arayuz `credentialCheck.<code>` ile kurar."""
+    """A single check result: the UI builds the text with `credentialCheck.<code>`."""
 
     code: str
     status: Literal["ok", "warn", "fail", "unknown"]
@@ -43,7 +43,7 @@ class CredentialCheckOut(BaseModel):
 
 
 class CredentialTestOut(BaseModel):
-    """Token'in gercek servise karsi sinanmasi. Token degeri yer almaz."""
+    """Test of the token against the real service. The token value is not included."""
 
     name: str
     ok: bool
@@ -57,5 +57,5 @@ class CredentialTestOut(BaseModel):
 class CredentialIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # SecretStr: yanlislikla loglanirsa '**********' olarak gorunur.
+    # SecretStr: shows as '**********' if logged by mistake.
     token: SecretStr = Field(min_length=1, max_length=400)

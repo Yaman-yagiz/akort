@@ -52,7 +52,7 @@ describe('Tokenizasyon onizlemesi: ogrenilemez satirlar', () => {
     renderWithProviders(<TokenMaskView preview={preview(1642, 2000)} />)
     expect(screen.getByText(t('training.tokenization.noLossBlocked'))).toBeInTheDocument()
     expect(screen.getByText(/1,642 of 2,000 inspected rows \(82.1%\)/)).toBeInTheDocument()
-    // Ayni uyari sunucunun ASCII metniyle ikinci kez gosterilmez.
+    // The same warning is not shown a second time with the server's ASCII text.
     expect(screen.queryByText(/ASCII sunucu metni/)).toBeNull()
   })
 

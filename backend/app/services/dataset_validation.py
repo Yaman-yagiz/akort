@@ -1,7 +1,7 @@
-"""Veri seti format dogrulayicilari (Bolum 6.3).
+"""Dataset format validators (Section 6.3).
 
-Dogrulama YUKLEME ANINDA yapilir, egitim baslarken degil. Her sablonun
-kabul ettigi format acikca bildirilir ve ayri bir validator'i vardir.
+Validation is done AT UPLOAD TIME, not when training starts. The format each
+template accepts is declared explicitly and has its own validator.
 """
 
 from __future__ import annotations
@@ -40,10 +40,10 @@ class ValidationReport:
     warnings: list[dict[str, Any]] = field(default_factory=list)
     stats: dict[str, Any] = field(default_factory=dict)
     rows: list[dict[str, Any]] = field(default_factory=list)
-    # Dosyanin fiziksel bicimi: "jsonl" ya da "json-array". Hat, JSON
-    # dizisini tek bicime (JSON Lines) normalize etmek icin buna bakar.
+    # Physical form of the file: "jsonl" or "json-array". The pipeline looks at
+    # this to normalise a JSON array to a single format (JSON Lines).
     layout: str = "jsonl"
-    # Dosya UTF-8 BOM ile basliyordu (kabul edilir, hat onu kaldirir).
+    # The file started with a UTF-8 BOM (accepted; the pipeline removes it).
     had_bom: bool = False
 
     @property
@@ -67,29 +67,29 @@ class ValidationReport:
 
 
 def split_jsonl_lines(text: str) -> list[str]:
-    """JSONL'i YALNIZCA satir besleme karakterinden boler.
+    """Splits JSONL ONLY on the line feed character.
 
-    `str.splitlines()` kullanilamaz: o, U+0085 (NEL), U+2028 ve U+2029 gibi
-    Unicode ayiricilari da satir sonu sayar. Bu karakterler dogal metinde
-    gecer (ornegin IMDB yorumlarinda U+0085 var) ve `json.dumps(...,
-    ensure_ascii=False)` onlari HAM birakir - yani gecerli bir JSONL
-    dosyasinin tek bir satiri ikiye bolunur ve "Unterminated string"
-    hatasi verir. JSONL sozlesmesi satirlari `\n` ile ayirir.
+    `str.splitlines()` cannot be used: it also treats Unicode separators such as
+    U+0085 (NEL), U+2028 and U+2029 as line breaks. These characters occur in
+    natural text (e.g. IMDB reviews contain U+0085) and `json.dumps(...,
+    ensure_ascii=False)` leaves them RAW - so a single line of a valid JSONL
+    file is split in two and gives an "Unterminated string" error. The JSONL
+    contract separates lines with `\n`.
     """
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
 UTF8_BOM = b"\xef\xbb\xbf"
 
-# Turkceye ozgu harfler (s, g, i cedilla/breve/noktasiz). UTF-8 olarak
-# cozulemeyen bir dosya cp1254 ile cozulup bunlari iceriyorsa buyuk
-# olasilikla Windows-1254 kodludur.
+# Letters specific to Turkish (s, g, i with cedilla/breve/dotless). If a file that
+# cannot be decoded as UTF-8 is decoded with cp1254 and contains these, it is most
+# likely Windows-1254 encoded.
 _TURKISH_LETTERS = frozenset(chr(code) for code in (0x15F, 0x15E, 0x11F, 0x11E, 0x131, 0x130))
 
 
 @dataclass(slots=True)
 class ParsedContent:
-    """Ham dosyanin cozulmus hali (henuz formata gore dogrulanmamis)."""
+    """Decoded form of the raw file (not yet validated against the format)."""
 
     rows: list[dict[str, Any]]
     errors: list[RowError]
@@ -108,17 +108,17 @@ def _encoding_hint(raw: bytes) -> str:
 
 
 def decode_content(content: bytes) -> tuple[str | None, bool, RowError | None]:
-    """Icerigi KATI UTF-8 ile cozer: (metin, bom_vardi, hata).
+    """Decodes the content with STRICT UTF-8: (text, had_bom, error).
 
-    Eskiden `errors="replace"` kullaniliyordu: cp1254 kodlu bir dosyada
-    Turkce etiket sessizce U+FFFD'li bir dizeye donusuyor, veri seti
-    `ready` gorunuyor ve egitim ayni dosyayi kati UTF-8 ile acarken
-    ORTASINDA UnicodeDecodeError ile dusuyordu. Dogrulamanin kabul
-    ettigini egitim de okuyabilmeli; bu yuzden burada da kati cozulur ve
-    hata SATIR numarasiyla soylenir.
+    `errors="replace"` used to be used: in a cp1254-encoded file a Turkish label
+    silently turned into a string with U+FFFD, the dataset looked `ready`, and
+    training, opening the same file with strict UTF-8, failed in the MIDDLE with
+    UnicodeDecodeError. Training must be able to read what validation accepts;
+    so decoding is strict here too and the error is reported with the LINE
+    number.
 
-    UTF-8 BOM kabul edilir (Windows araclari yazar); egitim de `utf-8-sig`
-    ile okur ve hat dosyayi BOM'suz bicime normalize eder.
+    A UTF-8 BOM is accepted (Windows tools write it); training also reads with
+    `utf-8-sig` and the pipeline normalises the file to a form without BOM.
     """
     had_bom = content.startswith(UTF8_BOM)
     raw = content[len(UTF8_BOM) :] if had_bom else content
@@ -143,27 +143,27 @@ def decode_content(content: bytes) -> tuple[str | None, bool, RowError | None]:
 
 
 def _loads(text: str) -> tuple[Any, RowError | None]:
-    """Tek bir JSON degeri cozer: (deger, hata). Hata varsa deger None'dir."""
+    """Decodes a single JSON value: (value, error). If there is an error, value is None."""
     try:
         return json.loads(text), None
     except json.JSONDecodeError as exc:
         return None, RowError(0, "invalid_json", f"Gecersiz JSON: {exc.msg}")
     except RecursionError:
-        # Kotu niyetli (ya da bozuk) tek bir satir eskiden worker'da
-        # RecursionError firlatip versiyonu sonsuza dek `validating`de
-        # birakiyordu. Artik yalnizca o satirin hatasidir.
+        # A single malicious (or corrupt) line used to raise RecursionError in the
+        # worker and leave the version in `validating` forever. Now it is only that
+        # line's error.
         return None, RowError(
             0,
             "too_deeply_nested",
             "JSON cok derin ic ice (yuzlerce seviye); bu satir islenemez.",
         )
     except ValueError as exc:
-        # Ornegin 4300 basamaktan uzun tam sayilar.
+        # For example integers longer than 4300 digits.
         return None, RowError(0, "invalid_json", f"Gecersiz JSON: {exc}")
 
 
 def _try_json_array(text: str) -> list[Any] | None:
-    """Tum dosya TEK bir JSON dizisi mi? Degilse None (JSON Lines varsayilir)."""
+    """Is the whole file a SINGLE JSON array? If not, None (JSON Lines is assumed)."""
     if not text.lstrip().startswith("["):
         return None
     value, error = _loads(text)
@@ -171,15 +171,15 @@ def _try_json_array(text: str) -> list[Any] | None:
 
 
 def parse_rows(content: bytes) -> ParsedContent:
-    """Dosyayi satirlara cozer: JSON Lines ya da tek bir JSON dizisi.
+    """Decodes the file into rows: JSON Lines or a single JSON array.
 
-    `.json` uzantili dosyalar cogu zaman `[{...}, {...}]` bicimindedir.
-    Eskiden bunlar satir satir cozulmeye calisilip anlamsiz hatalar
-    uretiyor, JSON Lines iceren `.json` dosyalari ise `ready` olup
-    egitimde hic okunmuyordu. Iki bicim de burada okunur; hat JSON
-    dizisini tek bicime (JSON Lines) normalize eder. Dizi ogelerinin
-    `__line__` degeri 1'den baslayan sirasidir; normalize edilmis dosyada
-    ayni sayi satir numarasi olur.
+    Files with a `.json` extension are often in the `[{...}, {...}]` form.
+    These used to be parsed line by line, producing meaningless errors, while
+    `.json` files containing JSON Lines became `ready` and were never read in
+    training. Both forms are read here; the pipeline normalises a JSON array
+    to a single format (JSON Lines). The `__line__` value of array items is
+    their 1-based position; in the normalised file the same number becomes the
+    line number.
     """
     text, had_bom, encoding_error = decode_content(content)
     if encoding_error is not None or text is None:
@@ -233,7 +233,7 @@ def _parse_lines(text: str) -> tuple[list[dict[str, Any]], list[RowError]]:
 
 
 def parse_jsonl(content: bytes) -> tuple[list[dict[str, Any]], list[RowError]]:
-    """JSONL'i (ya da tek bir JSON dizisini) cozer; bozuk satirlari hata olarak toplar."""
+    """Decodes JSONL (or a single JSON array); collects broken lines as errors."""
     parsed = parse_rows(content)
     return parsed.rows, parsed.errors
 
@@ -284,16 +284,16 @@ def _histogram(values: list[int], bins: int = 12) -> list[dict[str, Any]]:
     ]
 
 
-# --- Format bazli dogrulayicilar -------------------------------------------
+# --- Per-format validators -------------------------------------------------
 
 
 def _multi_label_value(label: list[Any]) -> list[str] | None:
-    """Cok etiketli satirin etiket listesi; gecersizse None.
+    """Label list of a multi-label row; None if invalid.
 
-    Etiketleme ciktisi (multi_label proje) `"label": ["a", "b"]` yazar ve
-    egitim sablonu (`problem_type=multi_label`) bu bicimi okur. Eskiden
-    dogrulayici listeyi reddediyordu: cok etiketli etiketlemenin ciktisi
-    HIC kullanilamiyordu.
+    The labeling output (multi_label project) writes `"label": ["a", "b"]` and
+    the training template (`problem_type=multi_label`) reads this form. The
+    validator used to reject the list: the output of multi-label labeling
+    could NEVER be used.
     """
     if not label or not all(
         isinstance(item, str | int) and not isinstance(item, bool) for item in label
@@ -302,17 +302,17 @@ def _multi_label_value(label: list[Any]) -> list[str] | None:
     values = [str(item).strip() for item in label]
     if any(not value for value in values):
         return None
-    # Sira korunur, tekrar atilir: ["a", "a"] tek etikettir.
+    # Order is kept, duplicates dropped: ["a", "a"] is a single label.
     return list(dict.fromkeys(values))
 
 
 def add_multi_label_summary(
     report: ValidationReport, *, multi_rows: int, label_total: int, total: int
 ) -> None:
-    """Cok etiketli satir varsa istatistige ve uyarilara yazar.
+    """If there are multi-label rows, writes them to the statistics and warnings.
 
-    On kontrol `aggregate.multi_label`a bakar: cok etiketli veriyle
-    `problem_type = single_label` egitim betiginde KeyError ile coker.
+    The pre-check looks at `aggregate.multi_label`: with multi-label data,
+    `problem_type = single_label` crashes the training script with KeyError.
     """
     if not multi_rows:
         return
@@ -332,7 +332,7 @@ def add_multi_label_summary(
 
 
 def validate_text_classification(rows: list[dict[str, Any]]) -> ValidationReport:
-    """JSONL: {"text": str, "label": str | [str, ...]} (liste = cok etiketli)"""
+    """JSONL: {"text": str, "label": str | [str, ...]} (list = multi-label)"""
     report = ValidationReport(format=str(DatasetFormat.TEXT_CLASSIFICATION))
     labels: Counter[str] = Counter()
     lengths: list[int] = []
@@ -481,8 +481,8 @@ def _normalize_messages(
 
 
 def _check_role_order(messages: list[dict[str, str]], line: int, report: ValidationReport) -> bool:
-    """Rol sirasi gecerliligi: system yalnizca basta, user/assistant donusumlu,
-    son mesaj assistant olmalidir (SFT hedefi)."""
+    """Role order validity: system only at the start, user/assistant alternating,
+    the last message must be assistant (SFT target)."""
     roles = [m["role"] for m in messages]
     if not roles:
         report.add_error(line, "empty_conversation", "Konusma bos.")
@@ -659,12 +659,12 @@ VALIDATORS = {
 
 
 def validate_content(content: bytes, dataset_format: DatasetFormat) -> ValidationReport:
-    """Ham dosya icerigini verilen formata gore dogrular."""
+    """Validates raw file content against the given format."""
     return validate_parsed(parse_rows(content), dataset_format)
 
 
 def validate_parsed(parsed: ParsedContent, dataset_format: DatasetFormat) -> ValidationReport:
-    """Cozulmus icerigi formata gore dogrular (hat ham satirlari da kullanir)."""
+    """Validates decoded content against the format (the pipeline also uses the raw rows)."""
     from app.services.audio_validation import AUDIO_VALIDATORS
     from app.services.dataset_validators_ext import EXTENDED_VALIDATORS
 
@@ -687,8 +687,8 @@ def validate_parsed(parsed: ParsedContent, dataset_format: DatasetFormat) -> Val
         report.errors = (parse_errors + report.errors)[:MAX_REPORTED_ERRORS]
         report.row_count += len(parse_errors)
     elif not rows:
-        # Bos dosya eskiden `invalid` oluyor ama hata listesi BOS kaliyordu:
-        # arayuz nedeni gosteremiyor, kullanici ne yapacagini bilemiyordu.
+        # An empty file used to become `invalid` but the error list stayed EMPTY:
+        # the UI could not show the reason and the user did not know what to do.
         report.add_error(
             0,
             "empty_file",
@@ -698,13 +698,13 @@ def validate_parsed(parsed: ParsedContent, dataset_format: DatasetFormat) -> Val
     return report
 
 
-# Normalize satirda formatin sema alanlari disinda kalan alanlar burada
-# tasinir. Anahtar `__` ile basladigi icin `row_key` / `content_hash` ona
-# bakmaz: ek alanlar yuzunden hash ve split atamasi degismez.
+# Fields of a normalised row outside the format's schema fields are carried here.
+# Since the key starts with `__`, `row_key` / `content_hash` ignore it: extra
+# fields do not change the hash or the split assignment.
 META_KEY = "__meta__"
 
-# Dogrulayicinin baska bir ada donusturdugu kaynak alanlar: ek alan
-# sayilmazlar (sharegpt `conversations` -> normalize `messages`).
+# Source fields the validator renames: they do not count as extra fields
+# (sharegpt `conversations` -> normalised `messages`).
 _CONSUMED_FIELDS: dict[DatasetFormat, frozenset[str]] = {
     DatasetFormat.SHAREGPT: frozenset({"conversations"}),
 }
@@ -716,13 +716,13 @@ def attach_metadata(
     *,
     consumed: frozenset[str] = frozenset(),
 ) -> None:
-    """Dogrulayicinin attigi ek alanlari (kaynak_belge, kullanici...) korur.
+    """Keeps the extra fields the validator drops (source_document, user...).
 
-    Dogrulayicilar satiri sema alanlarina indirger. `group_by` / `stratify_by`
-    ise tam da bu ek alanlari (kaynak belge, konusmaci, kullanici) gosterir:
-    alan veride VAR iken "veride bulunamadi" hatasi veriliyordu. Egitim ham
-    dosyayi okudugu icin bu alanlar orada zaten mevcuttur; burada yalnizca
-    hattin split adimi icin gorunur kilinirlar.
+    Validators reduce a row to the schema fields. `group_by` / `stratify_by`,
+    however, point exactly to these extra fields (source document, speaker, user):
+    the error "not found in data" was given while the field DID exist in the
+    data. Since training reads the raw file, these fields are already there; here
+    they are only made visible for the pipeline's split step.
     """
     by_line = {int(row.get("__line__", 0)): row for row in raw_rows}
     for row in normalized:

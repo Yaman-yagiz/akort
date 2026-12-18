@@ -1,14 +1,15 @@
-"""Erken durdurma: iyilesme durunca GPU saati harcamayi birakmak.
+"""Early stopping: stop spending GPU hours once improvement stops.
 
-Platformda erken durdurma YALNIZCA tabular sablonunda vardi (LightGBM ve
-XGBoost'un kendi mekanizmasi). Transformer tabanli on sablonun hicbirinde
-yoktu: iyilesme onuncu adimda dursa bile kosu sonuna kadar surer ve GPU
-saati bosa giderdi.
+On the platform early stopping existed ONLY in the tabular template (the own
+mechanism of LightGBM and XGBoost). None of the ten transformer-based templates
+had it: even if improvement stopped at step ten, the run went on to the end and
+GPU hours were wasted.
 
-`EarlyStoppingCallback` tek basina yetmez: `load_best_model_at_end`,
-`metric_for_best_model` ve kaydetme/degerlendirme hizasi olmadan Trainer
-kosu BASINDA hata verir. Kosul saglanamiyorsa sessizce atlanmaz -
-kullanici alani acikca actiysa calismadigini bilmelidir (B9'un dersi).
+`EarlyStoppingCallback` alone is not enough: without `load_best_model_at_end`,
+`metric_for_best_model` and save/eval alignment the Trainer errors at the START
+of the run. If the condition cannot be met it is not silently skipped - if the
+user explicitly turned the field on, they must know it is not working (the
+lesson of B9).
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ sys.path.insert(0, str(REPO / "training"))
 
 from common import early_stop  # noqa: E402
 
-# Erken durdurmayi SUNMAYAN sablonlar ve nedeni.
+# Templates that do NOT OFFER early stopping, and why.
 WITHOUT_EARLY_STOPPING = {
     "tabular-classification": (
         "LightGBM ve XGBoost'un kendi `early_stopping_rounds` mekanizmasi "
@@ -34,7 +35,7 @@ WITHOUT_EARLY_STOPPING = {
 }
 
 
-# --- Kapsam ------------------------------------------------------------------
+# --- Coverage ----------------------------------------------------------------
 
 
 def test_every_trainer_template_offers_early_stopping() -> None:
@@ -55,13 +56,13 @@ def test_exemptions_carry_a_reason() -> None:
 
 
 def test_tabular_keeps_its_native_mechanism() -> None:
-    """Ayni seyi iki yerde tutmak, birinin unutulmasi demektir."""
+    """Keeping the same thing in two places means one of them gets forgotten."""
     schema = get_template("tabular-classification").config_schema()["properties"]
     assert "early_stopping_rounds" in schema
     assert "early_stopping_patience" not in schema
 
 
-# --- Kapali durum ------------------------------------------------------------
+# --- Off state ---------------------------------------------------------------
 
 
 def test_zero_means_off() -> None:
@@ -76,23 +77,23 @@ def test_zero_means_off() -> None:
 
 
 def test_a_missing_field_means_off() -> None:
-    """Alani tasimayan sablonlarda sessizce calismamalidir."""
+    """It must silently do nothing in templates that do not carry the field."""
     assert early_stop.requested_patience({}) == 0
 
 
 def test_a_boolean_is_not_a_patience() -> None:
-    """`True` Python'da 1'dir; sabir olarak okunmasi sessiz bir hata olurdu."""
+    """`True` is 1 in Python; reading it as patience would be a silent bug."""
     assert early_stop.requested_patience({"early_stopping_patience": True}) == 0
 
 
-# --- On kosullar -------------------------------------------------------------
+# --- Preconditions -----------------------------------------------------------
 
 
 def test_without_a_validation_split_it_is_refused() -> None:
     config = {"early_stopping_patience": 3, "eval_every_n_steps": 10}
     with pytest.raises(early_stop.EarlyStoppingUnavailable) as error:
         early_stop.assert_available(config, has_eval_dataset=False)
-    # Kullanici NE YAPACAGINI ogrenmeli.
+    # The user must learn WHAT TO DO.
     assert "validation" in str(error.value)
     assert "0 yapin" in str(error.value)
 
@@ -105,11 +106,11 @@ def test_without_periodic_evaluation_it_is_refused() -> None:
 
 
 def test_when_off_the_preconditions_do_not_apply() -> None:
-    """Kapaliyken degerlendirme yoklugu bir hata degildir."""
+    """When off, the lack of evaluation is not an error."""
     early_stop.assert_available({"early_stopping_patience": 0}, has_eval_dataset=False)
 
 
-# --- Acik durum --------------------------------------------------------------
+# --- On state ----------------------------------------------------------------
 
 
 def test_the_overrides_make_the_trainer_accept_the_callback() -> None:
@@ -121,7 +122,7 @@ def test_the_overrides_make_the_trainer_accept_the_callback() -> None:
 
 
 def test_loss_is_lower_is_better() -> None:
-    """Yon metrikten turetilir; ters yon sessizce yanlis modeli secerdi."""
+    """The direction is derived from the metric; the reverse would silently pick the wrong model."""
     config = {"early_stopping_patience": 2, "eval_every_n_steps": 10}
     assert (
         early_stop.training_argument_overrides(config, metric_key="eval_loss")["greater_is_better"]
@@ -134,10 +135,10 @@ def test_loss_is_lower_is_better() -> None:
 
 
 def test_save_steps_are_aligned_with_evaluation() -> None:
-    """Trainer, en iyi modeli yukleyebilmek icin hizalama ister.
+    """The Trainer needs alignment to be able to load the best model.
 
-    Kullanicinin verdigi `save_every_n_steps` degerlendirmeye bolunmuyorsa
-    Trainer kosu BASINDA hata verir; kaydetme degerlendirmeye hizalanir.
+    If the user's `save_every_n_steps` is not divisible by the evaluation interval
+    the Trainer errors at the START of the run; saving is aligned to evaluation.
     """
     misaligned = {"early_stopping_patience": 2, "eval_every_n_steps": 10, "save_every_n_steps": 25}
     assert early_stop.aligned_save_steps(misaligned) == 10
@@ -146,18 +147,18 @@ def test_save_steps_are_aligned_with_evaluation() -> None:
 
 
 def test_alignment_only_applies_when_early_stopping_is_on() -> None:
-    """Kapaliyken kullanicinin verdigi deger DEGISTIRILMEZ."""
+    """When off, the user's value is NOT CHANGED."""
     config = {"early_stopping_patience": 0, "eval_every_n_steps": 10, "save_every_n_steps": 25}
     assert early_stop.aligned_save_steps(config) == 25
 
 
 def test_the_save_value_comes_from_exactly_one_place() -> None:
-    """Ayni degeri iki yoldan vermek cakisma uretti.
+    """Passing the same value by two routes produced a conflict.
 
-    Canli yasandi: hem betigin `save_steps=` parametresi hem de
-    `**training_argument_overrides(...)` ayni anahtari veriyordu ve
-    kosu "got multiple values for keyword argument 'save_steps'" ile
-    dustu. Override artik `save_steps` DONDURMEZ.
+    It happened live: both the script's `save_steps=` parameter and
+    `**training_argument_overrides(...)` passed the same key and the run
+    failed with "got multiple values for keyword argument 'save_steps'".
+    The override NO LONGER RETURNS `save_steps`.
     """
     overrides = early_stop.training_argument_overrides(
         {"early_stopping_patience": 2, "eval_every_n_steps": 10}, metric_key="eval_loss"
@@ -165,14 +166,14 @@ def test_the_save_value_comes_from_exactly_one_place() -> None:
     assert "save_steps" not in overrides
     for script in SCRIPTS:
         source = (REPO / "training" / script / "train.py").read_text(encoding="utf-8")
-        # ORPO argumanlari sozluk olarak kurar; digerleri anahtar-deger.
+        # ORPO builds its arguments as a dict; the others as keyword arguments.
         assert "early_stop.aligned_save_steps(config)" in source, script
         assert 'config.get("save_every_n_steps"' not in source.replace(
             "early_stop.aligned_save_steps", ""
         ), f"{script}: hizalanmamis save_steps kalmis"
 
 
-# --- Betiklere baglanmis mi --------------------------------------------------
+# --- Is it wired into the scripts --------------------------------------------
 
 
 SCRIPTS = (
@@ -191,10 +192,10 @@ SCRIPTS = (
 
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_the_script_wires_all_three_pieces(script: str) -> None:
-    """Callback, argument override ve on kosul kontrolu BIRLIKTE gerekir.
+    """The callback, the argument override and the precondition check are needed TOGETHER.
 
-    Yalnizca callback eklemek, kosu basinda `EarlyStoppingCallback
-    requires load_best_model_at_end = True` hatasi verirdi.
+    Adding only the callback would give the error `EarlyStoppingCallback
+    requires load_best_model_at_end = True` at the start of the run.
     """
     source = (REPO / "training" / script / "train.py").read_text(encoding="utf-8")
     assert "early_stop.callbacks(config)" in source, "callback eksik"
@@ -203,21 +204,21 @@ def test_the_script_wires_all_three_pieces(script: str) -> None:
 
 
 def test_the_helper_lives_in_one_place() -> None:
-    """On betikte kopyalamak, bu projede defalarca ayrisma uretti."""
+    """Copying into ten scripts has produced drift again and again in this project."""
     for script in SCRIPTS:
         source = (REPO / "training" / script / "train.py").read_text(encoding="utf-8")
         assert "EarlyStoppingCallback(" not in source, f"{script}: yerel kopya"
 
 
-# --- gradient checkpointing reentrant olmamali -----------------------------------
+# --- gradient checkpointing must not be reentrant --------------------------------
 
 
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_gradient_checkpointing_is_never_reentrant(script: str) -> None:
-    """transformers'in varsayilani reentrant checkpointing'dir. wav2vec2 ses
-    siniflandirmasi bu yuzden hic ogrenmiyordu (kayip ln 4'te sabit, Arch,
-    RTX 4060, 2026-10-07); ayni kurulum non-reentrant ile ogrenir. Trainer'a
-    checkpointing veren her betik non-reentrant'i acikca ister."""
+    """transformers defaults to reentrant checkpointing. That is why wav2vec2 audio
+    classification never learned (loss stuck at ln 4, Arch, RTX 4060, 2026-10-07);
+    the same setup learns with non-reentrant. Every script that gives the Trainer
+    checkpointing explicitly asks for non-reentrant."""
     source = (REPO / "training" / script / "train.py").read_text(encoding="utf-8")
     if "gradient_checkpointing=" not in source:
         return

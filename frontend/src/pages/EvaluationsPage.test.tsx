@@ -108,7 +108,7 @@ describe('Degerlendirmeler listesi', () => {
   })
 
   it('uretken sette yargic ve gelismis ayarlar pencereden verilir', async () => {
-    // Yargic ve gelismis metric_config eskiden yalnizca API'deydi.
+    // The judge and the advanced metric_config used to be only in the API.
     const { calls } = stubApi({
       '/v1/evaluation-suites': [makeSuite()],
       'POST /v1/evaluation-suites': makeSuite({ id: 'suite-new' }),
@@ -212,7 +212,7 @@ describe('Degerlendirme setleri: gold ve silme', () => {
     const { calls } = mountSuites({ 'POST /v1/evaluation-suites/suite-copy/gold': COPY })
     await screen.findByText('SOC gold (yinelenen 2)')
     expect(screen.queryByRole('button', { name: t('evaluations.deleteSuite') })).toBeNull()
-    // Gold set "kaldir", digeri "gold yap" sunar.
+    // The gold set offers "kaldir", the other one "gold yap".
     expect(screen.getByRole('button', { name: t('evaluations.unsetGold') })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: t('evaluations.setGold') }))
     await waitFor(() => {
@@ -242,7 +242,7 @@ describe('Degerlendirme setleri: gold ve silme', () => {
     })
     await screen.findByText('SOC gold (yinelenen 2)')
     const deletes = screen.getAllByRole('button', { name: t('evaluations.deleteSuite') })
-    // Gold set icin dugme kapali ve nedeni yazili.
+    // For the gold set the button is disabled and the reason is written.
     const goldDelete = deletes.find(
       (b) => b.getAttribute('title') === t('evaluations.deleteGoldBlocked'),
     )
@@ -338,7 +338,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     expect(create).toBeDisabled()
     await userEvent.type(nameInput(dialog), 'soc-dogrulama')
     await pickIn(dialog, t('datasets.title'), 'soc-loglari')
-    // Yalnizca hazir versiyonlar secilebilir.
+    // Only ready versions can be selected.
     await userEvent.click(
       within(dialog).getByRole('button', {
         name: new RegExp(`^${escapeRe(t('datasets.version'))}`),
@@ -363,7 +363,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     await userEvent.click(gold)
     expect(gold).toHaveAttribute('aria-checked', 'true')
 
-    // Ilk deneme reddedilir: neden diyalogda, diyalog acik.
+    // The first attempt is rejected: the reason is in the dialog, the dialog stays open.
     await userEvent.click(create)
     expect(
       await within(dialog).findByText('Veri setinde validation bolumu yok.'),
@@ -398,7 +398,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
       is_gold: true,
     })
 
-    // Yeniden acilan diyalogda ad ve gelismis ayarlar sifirlanmis gelir.
+    // In the reopened dialog the name and advanced settings come back reset.
     dialog = await openCreate()
     expect(nameInput(dialog)).toHaveValue('')
     expect(
@@ -436,7 +436,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     await userEvent.type(description(1), 'Yanit dogru mu?')
     expect(problem()).toBeNull()
 
-    // Ayni anahtar reddedilir, yarim satir eksik sayilir.
+    // A duplicate key is rejected; a half-filled row counts as missing.
     await addCriterion()
     await userEvent.type(key(2), 'dogruluk')
     expect(problem()).toHaveTextContent(t('evaluations.suiteSettings.rubricIncomplete'))
@@ -458,7 +458,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
       }),
     ).toBeNull()
 
-    // Olcek: alt sinir ust sinirdan kucuk olmali.
+    // Scale: the lower bound must be smaller than the upper bound.
     const scaleMin = within(dialog).getByRole('spinbutton', {
       name: t('evaluations.suiteSettings.scaleMin'),
     })
@@ -508,7 +508,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
     })
     mountPage()
     await screen.findByText(t('evaluations.emptyTitle'))
-    // Baslikta ve bos durumda birer dugme; ikincisi bos durumunki.
+    // One button in the header and one in the empty state; the second is the empty state's.
     const startButtons = screen.getAllByRole('button', { name: t('evaluations.run') })
     expect(startButtons).toHaveLength(2)
     await userEvent.click(startButtons[1]!)
@@ -589,7 +589,7 @@ describe('Degerlendirme seti olusturma ve liste eylemleri', () => {
         title: 'Bu set calisan bir degerlendirmede kullaniliyor.',
       }),
     )
-    // Reddedilen silmede diyalog acik kalir: kullanici nedeni okuyup vazgecebilir.
+    // On a rejected deletion the dialog stays open: the user can read the reason and cancel.
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

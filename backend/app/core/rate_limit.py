@@ -1,10 +1,10 @@
-"""Redis tabanli kayan pencere (sliding window) hiz siniri.
+"""Redis-based sliding window rate limit.
 
-Pencere, Redis sorted set'inde zaman damgali girdilerle tutulur: sabit
-pencerenin ("dakika basina 10") sinirda iki kat denemeye izin verme sorunu
-yoktur. Kontrol ve ekleme TEK bir Lua betiginde atomik yapilir; esanli
-istekler ayni anda "9" gorup hepsi birden gecemez (canli testte 24 esanli
-giris denemesi boyle ayni anda kontrolu geciyordu).
+The window is kept as timestamped entries in a Redis sorted set: it does not
+have the fixed-window ("10 per minute") problem of allowing twice the attempts
+at the boundary. Check and insert are done atomically in ONE Lua script;
+concurrent requests cannot all see "9" at the same time and pass together (in a
+live test, 24 concurrent login attempts passed the check at once like this).
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-# KEYS[1] anahtar; ARGV: simdi (ms), pencere (ms), sinir, eklenecek uye
-# ("" = yalnizca kontrol). Donus: {izinli (1/0), sayi, tekrar deneme (ms)}.
+# KEYS[1] key; ARGV: now (ms), window (ms), limit, member to add
+# ("" = check only). Returns: {allowed (1/0), count, retry after (ms)}.
 _SLIDING_WINDOW_LUA = """
 local key = KEYS[1]
 local now = tonumber(ARGV[1])
@@ -48,13 +48,13 @@ class WindowDecision:
 
 
 def hashed_key(prefix: str, *parts: str) -> str:
-    """Anahtar: on ek + parcalarin ozeti. E-posta ve adres Redis'te acik durmaz."""
+    """Key: prefix + digest of the parts. Email and address are not stored in clear in Redis."""
     digest = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:32]
     return f"{prefix}:{digest}"
 
 
 class SlidingWindowLimiter:
-    """`limit` <= 0 ise sinir KAPALIDIR (her zaman izin verir)."""
+    """If `limit` <= 0 the limit is OFF (always allows)."""
 
     def __init__(self, *, limit: int, window_seconds: int) -> None:
         self.limit = int(limit)
@@ -79,15 +79,15 @@ class SlidingWindowLimiter:
         )
 
     async def hit(self, redis: Any, key: str) -> WindowDecision:
-        """Sinir asilmamissa bu denemeyi sayar (atomik kontrol + ekleme)."""
+        """Count this attempt if the limit is not exceeded (atomic check + insert)."""
         return await self._run(redis, key, f"{time.time_ns()}-{uuid.uuid4().hex[:8]}")
 
     async def check(self, redis: Any, key: str) -> WindowDecision:
-        """Yalnizca kontrol: pencere dolu mu?"""
+        """Check only: is the window full?"""
         return await self._run(redis, key, "")
 
     async def add(self, redis: Any, key: str) -> None:
-        """Bir olayi (ornegin basarisiz giris) kosulsuz kaydeder."""
+        """Record an event (for example a failed login) unconditionally."""
         if not self.enabled:
             return
         now_ms = int(time.time() * 1000)

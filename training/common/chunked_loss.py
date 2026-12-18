@@ -1,27 +1,27 @@
-"""Parcali dil modeli kaybi: `lm_head` yalnizca kayba giren token'larda hesaplanir.
+"""Chunked language-model loss: `lm_head` runs only on the tokens that enter the loss.
 
-Standart yol (`ForCausalLMLoss`) dizinin TAMAMI icin `[token, sozluk]` logit
-tensorunu uretir ve fp32'ye yukseltir. Qwen2.5'in 151.936'lik sozlugunde 1.024
-token icin bu tek basina ~620 MB'tir; geri yayilimda gradyani ve ara kopyalari
-da vardir. SFT'de istem token'lari kayba girmez (`labels == -100`): Turkce
-Dolly kiyaslamasinda token'larin yalnizca %18'i etiketliydi.
+The standard path (`ForCausalLMLoss`) builds the `[token, vocab]` logit tensor for
+the WHOLE sequence and upcasts it to fp32. With Qwen2.5's 151,936-token vocabulary
+and 1,024 tokens this alone is ~620 MB; backprop adds its gradient and
+intermediate copies. In SFT the prompt tokens do not enter the loss
+(`labels == -100`): in the Turkish Dolly benchmark only 18% of tokens were labelled.
 
-Kiyaslama (2026-10-13, RTX 4060, Qwen2.5-1.5B bf16 LoRA, ayni veri ve tarif):
-duz TRL betigi isin payi 4,2 GB, platform betigi 5,45 GB. Fark TRL 1.13'un
-varsayilan `chunked_nll` kaybiydi. Bu modul ayni matematigi uygular (TRL,
-Apache-2.0, `trl/trainer/sft_trainer.py` tasarimi):
+Benchmark (2026-10-13, RTX 4060, Qwen2.5-1.5B bf16 LoRA, same data and recipe):
+the plain TRL script's share of work was 4.2 GB, the platform script 5.45 GB. The
+difference was TRL 1.13's default `chunked_nll` loss. This module applies the same
+math (TRL, Apache-2.0, `trl/trainer/sft_trainer.py` design):
 
-1. Govde (`base_model`) son gizli durumlari uretir; `lm_head` cagrilmaz.
-2. Etiketli konumlar one toplanir, `CHUNK_TOKENS`'lik parcalara bolunur.
-3. Her parcanin logit'i yalnizca kendi ileri/geri adiminda yasar
-   (gradient checkpointing); tepe logit bellegi `CHUNK_TOKENS x sozluk`.
-4. Kayip toplami Trainer'in `num_items_in_batch`'ine bolunur: gradyan
-   biriktirmede standart kayiptan farksizdir.
+1. The backbone (`base_model`) produces the last hidden states; `lm_head` is not called.
+2. Labelled positions are gathered to the front and split into `CHUNK_TOKENS` chunks.
+3. Each chunk's logits live only in its own forward/backward step
+   (gradient checkpointing); peak logit memory is `CHUNK_TOKENS x vocab`.
+4. The loss sum is divided by the Trainer's `num_items_in_batch`: with gradient
+   accumulation it matches the standard loss.
 
-Etiketsiz cagri (uretim, ornekleme, talimat sinamasi) asil forward'a gider.
-`lm_head` bir adaptorle sarildiysa (hedef modullerde `lm_head`,
-`modules_to_save`'de gomme) yama UYGULANMAZ: agirligi dogrudan okumak
-adaptorun katkisini atlardi.
+Calls without labels (generation, sampling, instruction probe) go to the original
+forward. If `lm_head` is wrapped by an adapter (`lm_head` in the target modules,
+embeddings in `modules_to_save`) the patch is NOT applied: reading the weight
+directly would skip the adapter's contribution.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ import torch
 import torch.utils.checkpoint
 from torch.nn import functional
 
-# Parca basina token: tepe logit bellegi bununla dogrusal (256 x 152k x 4 B ~ 155 MB).
+# Tokens per chunk: peak logit memory is linear in this (256 x 152k x 4 B ~ 155 MB).
 CHUNK_TOKENS = 256
 IGNORE_INDEX = -100
 NAME = "chunked_nll"
@@ -48,7 +48,7 @@ def _chunk_loss(
     logit_scale: float,
     softcap: float | None,
 ) -> torch.Tensor:
-    # Izdusum hesap dtype'inda, softmax fp32'de (lm_head ve ForCausalLMLoss gibi).
+    # Projection in the compute dtype, softmax in fp32 (like lm_head and ForCausalLMLoss).
     logits = (hidden @ weight.to(hidden.dtype).t()).float()
     if bias is not None:
         logits = logits + bias.float()
@@ -70,13 +70,13 @@ def chunked_cross_entropy(
     logit_scale: float = 1.0,
     softcap: float | None = None,
 ) -> torch.Tensor:
-    """Bir sonraki token kaybi; `(B, S, H)` gizli durum ve `(B, S)` etiketten."""
+    """Next-token loss from `(B, S, H)` hidden states and `(B, S)` labels."""
     hidden = hidden_states[..., :-1, :].reshape(-1, hidden_states.size(-1))
     targets = labels[..., 1:].reshape(-1).to(hidden.device)
     valid = targets != IGNORE_INDEX
     count = int(valid.sum())
-    # En az bir parca kosar: tamamen maskeli batch'te de kayip butun egitilen
-    # parametrelere (sifir gradyanla) ulasmali.
+    # At least one chunk runs: even in a fully masked batch the loss must reach
+    # every trained parameter (with zero gradient).
     keep = valid.nonzero(as_tuple=True)[0] if count else torch.arange(1, device=hidden.device)
     hidden = hidden.index_select(0, keep)
     targets = targets.index_select(0, keep)
@@ -100,20 +100,20 @@ def chunked_cross_entropy(
 
 
 def _adapted(module: Any) -> bool:
-    """`lm_head` bir PEFT katmani ya da `modules_to_save` kopyasi mi."""
+    """Whether `lm_head` is a PEFT layer or a `modules_to_save` copy."""
     try:
         from peft.tuners.tuners_utils import BaseTunerLayer
         from peft.utils.other import ModulesToSaveWrapper
-    except ImportError:  # pragma: no cover - peft her LLM imajinda var
+    except ImportError:  # pragma: no cover - peft is in every LLM image
         return False
     return isinstance(module, BaseTunerLayer | ModulesToSaveWrapper)
 
 
 def enable(model: Any) -> str | None:
-    """Modelin forward'ini parcali kayipla sarar; uygulanamazsa nedenini doner.
+    """Wrap the model's forward with the chunked loss; return the reason if it cannot.
 
-    PEFT modelinde ic nedensel model yamalanir: LoRA katmanlari modul
-    agacinda oldugu icin `PeftModel.forward` atlansa da calisir.
+    On a PEFT model the inner causal model is patched: the LoRA layers are in
+    the module tree, so it works even though `PeftModel.forward` is skipped.
     """
     target = model.get_base_model() if hasattr(model, "get_base_model") else model
     config = getattr(target, "config", None)
@@ -131,9 +131,9 @@ def enable(model: Any) -> str | None:
     logit_scale = 1.0 if logit_scale is None else float(logit_scale)
     original = target.forward
 
-    # Asil imza korunur: `generate` girdileri forward'in imzasina gore denetler.
-    # Bagli metodun degil bagsiz fonksiyonun imzasi sarilir; `MethodType` ilk
-    # parametreyi (`self`) dogru yerden dusursun.
+    # The original signature is kept: `generate` checks its inputs against forward's
+    # signature. The unbound function's signature is wrapped, not the bound method's,
+    # so `MethodType` drops the first parameter (`self`) from the right place.
     @functools.wraps(getattr(original, "__func__", original))
     def forward(
         self: Any,
@@ -168,7 +168,7 @@ def enable(model: Any) -> str | None:
 
 
 def apply(model: Any, reporter: Any) -> str:
-    """`enable`i dener, sonucu gunluge yazar; kullanilan kayip adini doner."""
+    """Try `enable`, log the outcome and return the name of the loss in use."""
     reason = enable(model)
     if reason is None:
         reporter.log(

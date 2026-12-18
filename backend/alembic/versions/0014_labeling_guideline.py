@@ -1,15 +1,15 @@
-"""Etiketleme yonergesi, altin ornekler ve yargic referans kumesi.
+"""Labeling guideline, golden examples and the judge reference set.
 
-Uc sey ekler:
+Adds three things:
 
-- `label_projects.guideline_md`: etiketleyiciye gosterilen yonerge.
-  Yazili olmayan bir yonerge, her etiketleyicinin kafasindaki farkli
-  bir yonergedir.
-- `label_tasks.is_golden` + `expected_value_json`: dogru cevabi bilinen
-  gorevler. Kuyruga siradan ayirt edilemeyecek sekilde karisir.
-- `label_projects.source_eval_run_id`: yargic gecerliligi icin uretilen
-  projelerin hangi degerlendirmeden geldigi. Kappa'nin AYNI ornekler
-  uzerinde hesaplanabilmesi icin gereklidir.
+- `label_projects.guideline_md`: the guideline shown to the labeler.
+  A guideline that is not written down is a different guideline in each
+  labeler's head.
+- `label_tasks.is_golden` + `expected_value_json`: tasks whose correct answer
+  is known. They are mixed into the queue so they cannot be told apart.
+- `label_projects.source_eval_run_id`: which evaluation the projects created
+  for judge validity came from. Needed so Kappa can be computed on the SAME
+  examples.
 
 Revision ID: 0014_labeling_guideline
 """
@@ -45,8 +45,8 @@ def upgrade() -> None:
         ondelete="SET NULL",
     )
 
-    # Mevcut satirlar icin varsayilan sunucu tarafinda verilir; sonra
-    # kaldirilir ki uygulama katmani tek dogruluk kaynagi kalsin.
+    # For existing rows the default is set on the server side; it is removed
+    # afterwards so the application layer stays the single source of truth.
     op.add_column(
         "label_tasks",
         sa.Column("is_golden", sa.Boolean(), nullable=False, server_default=sa.false()),

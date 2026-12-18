@@ -6,7 +6,7 @@ import { commandModifierLabel } from '@/lib/commandPalette'
 import { NAV_SHORTCUTS } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 
-/** Tus rozeti: palet ve pencere ayni gorunumu kullanir. */
+/** Key badge: the palette and the dialog share the same look. */
 export function Kbd({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <kbd
@@ -39,10 +39,10 @@ interface Row {
 }
 
 /**
- * "?" ile acilan, aranabilir kisayol penceresi (Linear kalibi).
+ * Searchable shortcuts dialog opened with "?" (Linear pattern).
  *
- * Satirlar `lib/shortcuts.ts` tablosundan uretilir; palet ve global
- * dinleyici de ayni tabloyu kullanir.
+ * Rows are generated from the `lib/shortcuts.ts` table; the palette and the global
+ * listener use the same table.
  */
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation()

@@ -2,15 +2,15 @@ import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 
 /**
- * Sayfaya ozgu komut paleti eylemleri.
+ * Page-specific command palette actions.
  *
- * Palet bugune kadar agirlikla gezinmeydi: "bu versiyonu terfi et" demek
- * icin once sayfaya gidip dugmeyi bulmak gerekiyordu. Bir sayfa, kendi
- * baglaminda anlamli eylemleri (terfi kapisini calistir, disa aktar, uyum
- * dosyasini indir) buraya kaydeder; palet onlari EN USTTE gosterir.
+ * Until now the palette was mostly navigation: to "promote this version" you
+ * first had to go to the page and find the button. A page registers the
+ * actions that make sense in its own context here (run the promotion gate,
+ * export, download the compliance dossier); the palette shows them AT THE TOP.
  *
- * Sayfa kapaninca eylemleri de gider: baska bir sayfadayken "bu versiyonu
- * terfi et" gormek yaniltici olurdu.
+ * When the page closes its actions go too: seeing "promote this version"
+ * while on another page would be misleading.
  */
 export interface ContextCommand {
   id: string
@@ -36,14 +36,15 @@ export const usePaletteContextStore = create<PaletteContextState>((set) => ({
     }),
 }))
 
-/** Sayfanin eylemlerini kaydeder; bilesen ayrilinca siler. */
+/** Registers the page's actions; removes them when the component unmounts. */
 export function useContextCommands(owner: string, commands: ContextCommand[] | null) {
   const setCommands = usePaletteContextStore((state) => state.set)
   const clear = usePaletteContextStore((state) => state.clear)
-  // Kimlik ve etiketler degismedikce yeniden kaydedilmez; kayitli `run` ise
-  // her zaman SON render'in kapanisini cagirir. Eskiden ilk kaydin kapanisi
-  // kaliyordu: kosu sayfasinda versiyon checkpoint'lerden sonra gelince
-  // paletteki "Degerlendir" hala checkpoint'i hedefliyordu (dugme versiyonu).
+  // Not re-registered unless the ids and labels change; the registered `run`
+  // always calls the closure of the LATEST render. Previously the first
+  // registration's closure stuck: on the run page, when the version arrived after
+  // the checkpoints, "Degerlendir" in the palette still targeted the checkpoint
+  // (the button targeted the version).
   const latest = useRef(commands)
   latest.current = commands
   const signature = commands?.map((command) => `${command.id}:${command.label}`).join('|') ?? ''

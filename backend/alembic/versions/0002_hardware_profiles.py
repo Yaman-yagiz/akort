@@ -1,10 +1,10 @@
-"""donanim profili, GQA ve gercek olcum alanlari
+"""hardware profile, GQA and real measurement fields
 
-- `base_models.num_key_value_heads`: GQA kafa sayisi (KV cache hesabi icin)
-- `compute_nodes.*`: hesaplama arka ucu, birlesik bellek, olcum kaynagi
-- `training_jobs.hardware_profile_key`: kapasite hesabinin yapildigi donanim
+- `base_models.num_key_value_heads`: number of GQA heads (for the KV cache estimate)
+- `compute_nodes.*`: compute backend, unified memory, measurement source
+- `training_jobs.hardware_profile_key`: the hardware the capacity estimate was made for
 
-Geri alinabilir: tum degisiklikler kolon ekleme.
+Reversible: all changes are column additions.
 
 Revision ID: 76bdc1a7dd53
 Revises: 0001_initial
@@ -27,7 +27,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column('base_models', sa.Column('num_key_value_heads', sa.Integer(), nullable=True))
-    # Mevcut satirlar icin server_default zorunlu; sonra kaldirilir.
+    # server_default is required for existing rows; it is removed afterwards.
     op.add_column(
         'compute_nodes',
         sa.Column('backend', sa.String(length=16), nullable=False, server_default='cuda'),

@@ -1,29 +1,29 @@
-"""Kosu karsilastirmasi: "bu fark gercek mi?"
+"""Run comparison: "is this difference real?"
 
-Neden bu modul var
-------------------
-Karsilastirma ekrani iki kosunun egitim ici metriklerini yan yana
-koyuyordu: `eval/f1_macro 0.8412` ile `0.8390`. Hangisinin yukarida
-oldugu gorunuyordu; farkin olcum belirsizliginden buyuk olup olmadigi
-gorunmuyordu. 51 orneklik bir degerlendirmede bu fark gurultudur ama
-ekran onu "kazanan" gibi sunuyordu.
+Why this module exists
+----------------------
+The comparison screen put the in-training metrics of two runs side by side:
+`eval/f1_macro 0.8412` vs. `0.8390`. You could see which one was higher; you
+could not see whether the difference was larger than the measurement
+uncertainty. In a 51-sample evaluation this difference is noise, but the
+screen presented it as the "winner".
 
-Uc karar, sirayla
------------------
-1. **Karsilastirilabilir mi?** Iki sonuc ancak AYNI set surumunde ve
-   AYNI bolunmede olculduyse dogrudan karsilastirilir. Aksi halde hukum
-   `not_comparable`'dir ve kazanan SOYLENMEZ.
-2. **Aralik var mi?** Guven araligi olmayan bir sayi, belirsizligi
-   bilinmeyen bir sayidir. Hukum `no_interval`.
-3. **Araliklar ortusuyor mu?** Ortusmuyorsa fark bu veriyle ayirt
-   edilebilir (`distinguishable`) ve yalnizca o zaman kazanan soylenir.
-   Ortusuyorsa `indistinguishable`.
+Three decisions, in order
+-------------------------
+1. **Are they comparable?** Two results are compared directly only if they
+   were measured on the SAME set version and the SAME split. Otherwise the
+   verdict is `not_comparable` and NO winner is named.
+2. **Is there an interval?** A number without a confidence interval is a
+   number of unknown uncertainty. Verdict `no_interval`.
+3. **Do the intervals overlap?** If they do not, the difference can be told
+   apart with this data (`distinguishable`) and only then is a winner named.
+   If they overlap, `indistinguishable`.
 
-Ortusme MUHAFAZAKAR bir olcuttur: iki %95 araligin ortusmemesi, farkin
-yaklasik p < 0.006 duzeyinde anlamli olmasi demektir. Ortusmeleri ise
-farkin OLMADIGINI kanitlamaz; yalnizca bu veriyle ayirt edilemedigini
-soyler. Arayuz bu ikisini karistirmaz: "fark yok" degil "ayirt
-edilemiyor" der.
+Overlap is a CONSERVATIVE criterion: two 95% intervals not overlapping means
+the difference is significant at roughly p < 0.006. Overlapping, however, does
+not prove that there is NO difference; it only says it cannot be told apart
+with this data. The UI does not mix the two up: it says "cannot be told
+apart", not "no difference".
 """
 
 from __future__ import annotations
@@ -38,11 +38,11 @@ BASELINE = "baseline"
 
 
 def intervals_overlap(left: Any, right: Any) -> bool | None:
-    """Iki aralik kesisiyor mu. Biri yoksa None.
+    """Do two intervals intersect? None if either is missing.
 
-    Terfi kapisi ve karsilastirma ekrani AYNI tanimi kullanir; iki ayri
-    "ortusuyor mu" hesabi olsaydi ayni iki sonuc icin iki ekran farkli
-    hukum verebilirdi.
+    The promotion gate and the comparison screen use the SAME definition; with
+    two separate "do they overlap" calculations, two screens could give
+    different verdicts for the same two results.
     """
     if not (
         isinstance(left, list | tuple)
@@ -70,10 +70,10 @@ def compare_metric(
     candidate: dict[str, Any] | None,
     metric: str,
 ) -> dict[str, Any]:
-    """Tek bir metrikte aday ile referans kosu arasindaki hukum.
+    """Verdict between the candidate and the reference run on a single metric.
 
-    `baseline` ve `candidate` birer degerlendirme sonucudur
-    (`results_json`). Kanit satiri yoksa hukum `no_interval`dir.
+    `baseline` and `candidate` are each an evaluation result
+    (`results_json`). Without an evidence row the verdict is `no_interval`.
     """
     left = evidence_line(baseline or {}, metric)
     right = evidence_line(candidate or {}, metric)
@@ -125,20 +125,20 @@ def compare_metric(
 def pick_common_evaluations(
     candidates: dict[str, list[dict[str, Any]]],
 ) -> tuple[str | None, dict[str, dict[str, Any] | None]]:
-    """Her kosu icin, TUM kosularda ortak olan set surumundeki degerlendirme.
+    """For each run, the evaluation on the set version common to ALL runs.
 
-    `candidates`: kosu kimligi -> o kosunun tamamlanmis degerlendirmeleri
-    (en yenisi once), her biri `suite_version` tasir.
+    `candidates`: run id -> that run's completed evaluations
+    (newest first), each carrying `suite_version`.
 
-    Ortak surum varsa en yeni ortak surum secilir. Yoksa her kosunun en
-    yeni degerlendirmesi dondurulur ve karsilastirma zaten
-    `not_comparable` hukmu verecektir - sessizce farkli seyleri yan
-    yana koymak yerine.
+    If there is a common version, the newest common version is chosen.
+    Otherwise each run's newest evaluation is returned and the comparison
+    will give a `not_comparable` verdict anyway - instead of silently
+    putting different things side by side.
     """
-    # Hic degerlendirilmemis kosu kesisime KATILMAZ. Katilsaydi tek bir
-    # degerlendirilmemis kosu, digerlerinin ortak surumunu da silerdi -
-    # canli dogrulamada tam olarak bu goruldu: iki kosu ayni setteydi,
-    # ucuncusu degerlendirilmemisti ve ekran "ortak surum yok" diyordu.
+    # A run that was never evaluated does NOT TAKE PART in the intersection. If it
+    # did, a single unevaluated run would also erase the others' common version -
+    # exactly this was seen in live verification: two runs were on the same set,
+    # the third was not evaluated and the screen said "no common version".
     versions_per_run = [
         versions
         for versions in (
@@ -149,7 +149,7 @@ def pick_common_evaluations(
     ]
     common = set.intersection(*versions_per_run) if versions_per_run else set()
     if common:
-        # En yeni ortak surum: herhangi bir kosuda en son gorulen.
+        # Newest common version: the one seen most recently in any run.
         latest = None
         latest_time = ""
         for evaluations in candidates.values():
@@ -172,7 +172,7 @@ def pick_common_evaluations(
 async def build(
     session: Any, job_ids: list[Any], *, baseline_job_id: Any | None = None
 ) -> dict[str, Any]:
-    """Karsilastirma ekraninin tamami: veri kimligi, ortak degerlendirme, hukumler."""
+    """The whole comparison screen: data identity, common evaluation, verdicts."""
     from sqlalchemy import or_, select
 
     from app.models.dataset import DatasetVersion
@@ -204,8 +204,8 @@ async def build(
         content_hash = dataset_block.get("content_hash")
         split_hash = dataset_block.get("split_hash")
         if (not content_hash or not split_hash) and job.dataset_version_id:
-            # Repro paketi yazilmadan once dusen kosular: veri kimligi
-            # versiyon kaydindan okunur.
+            # Runs that failed before the repro package was written: the data
+            # identity is read from the version record.
             version = (
                 await session.execute(
                     select(DatasetVersion).where(DatasetVersion.id == job.dataset_version_id)

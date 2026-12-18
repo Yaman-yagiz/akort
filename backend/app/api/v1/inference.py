@@ -1,9 +1,9 @@
-"""Gelistirme amacli cikarim: oturumlar, OpenAI uyumlu vekil, kapasite olcumu, rapor.
+"""Development inference: sessions, OpenAI-compatible proxy, capacity measurement, report.
 
-OpenAI uyumlu istemciler `base_url` olarak
-`<Akort>/api/v1/inference/sessions/<id>/v1` ve API belirteci kullanir
-(`Authorization: Bearer akt_...`). Motorun kendi adresi disariya hic
-verilmez; istekler bu uclardan gecer (kimlik, proje yetkisi, `model` adi).
+OpenAI-compatible clients use `<Akort>/api/v1/inference/sessions/<id>/v1` as
+`base_url` and an API token (`Authorization: Bearer akt_...`). The engine's own
+address is never exposed; requests go through these endpoints (identity,
+project permission, `model` name).
 """
 
 from __future__ import annotations
@@ -56,9 +56,9 @@ from app.services.queue import QUEUE_CPU, QUEUE_GPU, container_queue, enqueue, q
 
 router = APIRouter(prefix="/inference", tags=["inference"])
 
-# Motor uzun yanitlar uretebilir; okuma zaman asimi buna gore.
+# The engine can produce long responses; the read timeout is set accordingly.
 PROXY_TIMEOUT = httpx.Timeout(connect=10.0, read=600.0, write=60.0, pool=30.0)
-# Istemcinin istekte gonderebilecegi en fazla secenek sayisi (`n`).
+# Maximum number of choices (`n`) a client can send in a request.
 MAX_CHOICES = 4
 
 
@@ -84,14 +84,14 @@ async def options(session: DbSession, _user: CurrentUser) -> InferenceOptions:
     dependencies=[Allow("infrastructure:read")],
 )
 async def capacity(session: DbSession, _user: CurrentUser) -> InferenceCapacity:
-    """Acik oturumlarin tuttugu bellek (tahmin) ve host'un olculen bos bellegi."""
+    """Memory held by open sessions (estimate) and the host's measured free memory."""
     from app.services.inference_capacity import capacity as summarize
 
     engine = service.engine_for(settings.compute_provider)
     return InferenceCapacity.model_validate(await summarize(session, engine=engine))
 
 
-# Kuyrugun basinda calisan isin turu (arayuz cevirir).
+# Kind of the job running at the head of the queue (the UI translates it).
 _RUNNING_KINDS = {
     "run_training_job": "training",
     "start_inference_session": "session_start",
@@ -103,7 +103,7 @@ _RUNNING_KINDS = {
 
 
 async def _running_label(session: DbSession, function: str | None, args: list[Any]) -> str | None:
-    """Calisan isin kullaniciya taninir adi (egitim adi, oturum adi)."""
+    """User-recognizable name of the running job (training name, session name)."""
     if not args:
         return None
     try:
@@ -122,7 +122,7 @@ async def _running_label(session: DbSession, function: str | None, args: list[An
 
 
 async def _with_queue(session: DbSession, record: InferenceSession) -> SessionOut:
-    """Oturum; kuyruktaysa kacinci sirada ve onunde ne calistigi ile."""
+    """The session; if queued, with its position and what is running ahead of it."""
     out = SessionOut.model_validate(record)
     if record.status != service.QUEUED:
         return out
@@ -217,9 +217,9 @@ async def relaunch_session(
     session: DbSession,
     user: CurrentUser,
 ) -> SessionOut:
-    """Durmus ya da basarisiz bir oturumun kaynagi, motor ayarlari ve omruyle
-    YENI bir oturum; formu bastan doldurmak gerekmez. Eski kayit (sohbet
-    raporu, olcumler) oldugu gibi kalir."""
+    """A NEW session with the source, engine settings and lifetime of a stopped or
+    failed session; no need to fill in the form from scratch. The old record (chat
+    report, measurements) stays as it is."""
     previous = await _session_for(session, session_id, user)
     if previous.status not in service.TERMINAL:
         raise ConflictError(
@@ -236,7 +236,7 @@ async def relaunch_session(
         name=previous.name,
         base_model_id=None if previous.model_version_id else previous.base_model_id,
         model_version_id=previous.model_version_id,
-        # Eski kayitta artik olmayan alan varsa atlanir (sema `extra=forbid`).
+        # A field that no longer exists in the old record is skipped (schema `extra=forbid`).
         config=SessionConfig.model_validate(
             {
                 key: value
@@ -245,8 +245,8 @@ async def relaunch_session(
             }
         ),
         ttl_minutes=previous.ttl_minutes,
-        # Agirlik secimi korunur; `auto` yeniden cozulur (bu arada birlestirilmis
-        # disa aktarim alinmis ya da silinmis olabilir).
+        # The weights choice is kept; `auto` is resolved again (a merged export may
+        # have been created or deleted in the meantime).
         weights=_previous_weights(previous),
         engine=_previous_engine(previous),
     )
@@ -254,7 +254,8 @@ async def relaunch_session(
 
 
 def _previous_engine(previous: InferenceSession) -> EngineChoice:
-    """Motor secimi korunur; `auto` yeniden cozulur (bu arada olcum eklenmis olabilir)."""
+    """The engine choice is kept; `auto` is resolved again (a measurement may have been
+    added in the meantime)."""
     requested = ((previous.source_json or {}).get("engine_decision") or {}).get("requested")
     return requested if requested in ("vllm", "tensorrt-llm") else "auto"
 
@@ -361,7 +362,8 @@ async def stop_session(
         user_agent=request.headers.get("user-agent"),
     )
     await session.commit()
-    # Hazir oturum hemen durdurulur; baslayan oturumu baslatan gorev durdurur.
+    # A ready session is stopped right away; a starting session is stopped by the task
+    # that starts it.
     await enqueue("stop_inference_session", str(record.id), queue=QUEUE_CPU)
     await session.refresh(record)
     return SessionOut.model_validate(record)
@@ -380,8 +382,8 @@ async def delete_session(
     session: DbSession,
     user: CurrentUser,
 ) -> MessageResponse:
-    """Yalnizca bitmis (durmus/basarisiz) oturum silinir. Olcumler (degerlendirme,
-    kapasite) oturumun kimligini kendi kayitlarinda tasir; silinmez."""
+    """Only a finished (stopped/failed) session is deleted. Measurements (evaluation,
+    capacity) carry the session's id in their own records; they are not deleted."""
     record = await _session_for(session, session_id, user)
     if payload.confirm_name.strip() != record.name:
         raise ValidationError(
@@ -411,15 +413,15 @@ async def delete_session(
     return MessageResponse(message="Oturum silindi.")
 
 
-# --- OpenAI uyumlu vekil ------------------------------------------------------------
+# --- OpenAI-compatible proxy --------------------------------------------------------
 
 
 async def _json_body(request: Request) -> Any:
-    """Istemcinin JSON govdesi; bozuk govde istemcinin hatasidir (422 `invalid_body`).
+    """The client's JSON body; a broken body is the client's error (422 `invalid_body`).
 
-    Eskiden `request.json()` dogrudan cagriliyordu: bozuk ya da bos govde
-    yakalanmayan bir istisnaydi, OpenAI istemcisi 500 `internal_error` aliyor
-    ve sunucu kaydina yigin izi dusuyordu.
+    `request.json()` used to be called directly: a broken or empty body was an
+    uncaught exception, the OpenAI client got 500 `internal_error` and a stack
+    trace landed in the server log.
     """
     try:
         return await request.json()
@@ -428,7 +430,7 @@ async def _json_body(request: Request) -> Any:
 
 
 def _engine_payload(record: InferenceSession, body: dict[str, Any]) -> dict[str, Any]:
-    """Istemcinin govdesi; `model` oturumun adina sabitlenir, sinirlar denetlenir."""
+    """The client's body; `model` is pinned to the session's name, limits are checked."""
     if not isinstance(body, dict):
         raise ValidationError("Istek govdesi bir JSON nesnesi olmali.", code="invalid_body")
     payload = dict(body)
@@ -518,7 +520,7 @@ async def completions(
 
 
 async def _forward_pooling(record: InferenceSession, path: str, body: Any) -> Response:
-    """Gomme/yeniden siralama istegi: govde oldugu gibi, `model` oturuma sabit."""
+    """Embedding/reranking request: the body as is, `model` pinned to the session."""
     service.require_ready(record)
     service.require_engine(record, pooling=True)
     if not isinstance(body, dict):
@@ -586,7 +588,7 @@ async def models(session_id: uuid.UUID, session: DbSession, user: CurrentUser) -
     }
 
 
-# --- Kapasite olcumu ----------------------------------------------------------------
+# --- Capacity measurement -----------------------------------------------------------
 
 
 @router.post(
@@ -625,7 +627,7 @@ async def create_benchmark(
         )
     ).scalar_one()
     if running:
-        # Iki olcum ayni motoru paylasirsa ikisi de yanlis olur.
+        # If two measurements share the same engine, both are wrong.
         raise ConflictError(
             "Bu oturumda suren bir olcum var; bitmesini bekleyin.",
             code="inference_benchmark_running",
@@ -654,7 +656,7 @@ async def create_benchmark(
         detail=payload.model_dump(),
     )
     await session.commit()
-    # Istemci yalnizca HTTP'dir; GPU'yu motor kullanir. CPU kuyrugunda kosar.
+    # The client is only HTTP; the engine uses the GPU. Runs in the CPU queue.
     await enqueue("run_inference_benchmark", str(benchmark.id), queue=QUEUE_CPU)
     return BenchmarkOut.model_validate(benchmark)
 
@@ -700,7 +702,7 @@ async def get_benchmark(
     return BenchmarkOut.model_validate(benchmark)
 
 
-# --- Talimat izleme sinamasi -------------------------------------------------------
+# --- Instruction-following probe ---------------------------------------------------
 
 
 @router.post(
@@ -716,7 +718,7 @@ async def create_instruction_probe(
     session: DbSession,
     user: CurrentUser,
 ) -> ProbeRunOut:
-    """Sabit sinama setini (dil, bicim, uzunluk) oturuma gonderir; sicaklik 0."""
+    """Send the fixed probe set (language, format, length) to the session; temperature 0."""
     from app.services.instruction_probes import PROBE_SET_VERSION
 
     record = await _session_for(session, session_id, user)
@@ -807,7 +809,7 @@ async def get_instruction_probe(
     return ProbeRunOut.model_validate(run)
 
 
-# --- Rapor --------------------------------------------------------------------------
+# --- Report -------------------------------------------------------------------------
 
 
 def _report_readme(record: InferenceSession, benchmarks: int, evaluations: int) -> str:

@@ -1,8 +1,8 @@
-"""Model listesi son versiyonun ozetini ve versiyon sayisini tasir (BUG-ui-11).
+"""The model list carries the latest version's summary and the version count (BUG-ui-11).
 
-Modeller sayfasi her kart icin `/models/{id}/versions` cagiriyordu (20
-modelde 21 istek), yalnizca ilk bes versiyonu gosterip gerisini sessizce
-kesiyordu. Liste artik ozetle gelir; sorgu sayisi model sayisiyla BUYUMEZ.
+The Models page called `/models/{id}/versions` for every card (21 requests for 20
+models), showed only the first five versions and silently cut the rest. The list
+now comes with the summary; the query count does NOT GROW with the model count.
 """
 
 from __future__ import annotations
@@ -91,11 +91,11 @@ async def test_list_carries_latest_version_and_count(
     assert response.status_code == 200, response.text
     items = {item["id"]: item for item in response.json()["items"]}
 
-    # Bes versiyondan sonrasi kesilmez: sayi sunucudan gelir.
+    # Nothing is cut after five versions: the count comes from the server.
     assert items[many]["version_count"] == 7
     latest = items[many]["latest_version"]
     assert latest["version_no"] == 7
-    # Birincil metrik sunucuda belirlenir (siniflandiricida eval/loss degil).
+    # The primary metric is decided on the server (not eval/loss for a classifier).
     assert latest["primary_metric"]["key"] == "eval/f1_macro"
 
     assert items[none]["version_count"] == 0
@@ -113,7 +113,7 @@ async def test_query_count_does_not_grow_with_the_number_of_models(
         await _model_with_versions(project_id, 2)
     more = await _count_queries(client, admin_headers, project_id)
 
-    # Sayac gercekten istegin sorgularini gormeli (bos sayac testi anlamsizlastirir).
+    # The counter must really see the request's queries (an empty counter makes the test pointless).
     assert few > 0
     assert more == few
 
@@ -121,7 +121,7 @@ async def test_query_count_does_not_grow_with_the_number_of_models(
 async def test_version_list_is_bounded_and_pages_newest_first(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """BUG-perf-2: versiyon listesi sinirsizdi. limit/offset, en yeni once."""
+    """BUG-perf-2: the version list was unbounded. limit/offset, newest first."""
     project_id = await _project(client, admin_headers)
     model_id = await _model_with_versions(project_id, 5)
     path = f"/api/v1/models/{model_id}/versions"

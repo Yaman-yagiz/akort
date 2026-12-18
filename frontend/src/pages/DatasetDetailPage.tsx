@@ -46,7 +46,7 @@ import { formatBytes, formatDateTime, formatNumber, formatPercent, shortId } fro
 import { useAuthStore } from '@/store/auth'
 import type { Dataset, DatasetFile, DatasetVersion } from '@/lib/types'
 
-/** Arsiv bilgisi API'de var; ortak tipte henuz yok. */
+/** Archive info exists in the API; the shared type does not have it yet. */
 type DatasetWithArchive = Dataset & { archived_at?: string | null }
 
 const CLASSIFICATIONS = ['public', 'internal', 'confidential', 'restricted'] as const
@@ -62,7 +62,7 @@ export default function DatasetDetailPage() {
   const { datasetId } = useParams<{ datasetId: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  // `?tab=` derin baglanti: listeden "tum versiyonlar", terfi kapisindan "datasheet".
+  // `?tab=` deep link: "all versions" from the list, "datasheet" from the promote gate.
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(() => {
     const requested = searchParams.get('tab') ?? ''
@@ -79,8 +79,8 @@ export default function DatasetDetailPage() {
 
   const { data: rawDataset, isLoading, error, refetch: refetchDataset } = useDataset(datasetId)
   const dataset = rawDataset as DatasetWithArchive | undefined
-  // Yetkiler veri setinin projesinde (RBAC). Duzenleme `dataset:write`; veri seti
-  // ve hazir versiyon silme, arsivleme `dataset:delete` (bakimci, sahip).
+  // Permissions are in the dataset's project (RBAC). Editing needs `dataset:write`; deleting
+  // the dataset or a ready version, and archiving, need `dataset:delete` (maintainer, owner).
   const canEditData = useAuthStore((state) => state.can('dataset:write', dataset?.project_id))
   const isAdmin = useAuthStore((state) => state.can('dataset:delete', dataset?.project_id))
   const canTrain = useAuthStore((state) => state.can('training:run', dataset?.project_id))
@@ -99,7 +99,7 @@ export default function DatasetDetailPage() {
       (query.state.data?.status === 'validating' ? 3000 : false) as number | false,
   })
   const { data: card } = useDatasetCard(datasetId)
-  // Hook'lar erken donusten ONCE cagirilmali (React kurallari).
+  // Hooks must be called BEFORE the early return (rules of React).
   const { paged: pagedErrors, pagination: errorPagination } = usePagedRows(
     version?.validation_errors_json ?? [],
     25,
@@ -201,9 +201,9 @@ export default function DatasetDetailPage() {
             variant="ghost"
             aria-label={`${t('app.download')} ${row.filename}`}
             onClick={async () => {
-              // Imzali adres alinamazsa (yetki reddi, silinmis nesne) neden
-              // gosterilir; eskiden ret yakalanmiyor, dugme sessizce hicbir sey
-              // yapmiyordu.
+              // If the signed URL cannot be fetched (permission denied, deleted
+              // object) the reason is shown; the rejection used to go uncaught and
+              // the button silently did nothing.
               try {
                 const result = await api.get<{ url: string; expires_in: number }>(
                   `/v1/dataset-versions/${activeVersionId}/files/${row.id}/download-url`,
@@ -221,7 +221,8 @@ export default function DatasetDetailPage() {
           >
             <Download className="h-3.5 w-3.5" />
           </Button>
-          {/* Hazir olmayan versiyonda hatali dosya kaldirilabilir; manifest platforma aittir. */}
+          {/* A faulty file can be removed from a version that is not ready; the manifest
+              belongs to the platform. */}
           {canEdit && versionMutable && row.role !== 'manifest' && (
             <Button
               size="sm"
@@ -283,8 +284,8 @@ export default function DatasetDetailPage() {
       header: '',
       align: 'right',
       cell: (row) => {
-        // Tek versiyon silinmez (veri setinin tamami silinir); hazir versiyon
-        // `dataset:delete` ister.
+        // The only version is not deleted (the whole dataset is deleted instead); a ready
+        // version needs `dataset:delete`.
         if (!canEditData || (versions?.length ?? 0) <= 1) return null
         const needsAdmin = row.status === 'ready' && !isAdmin
         return (
@@ -305,8 +306,8 @@ export default function DatasetDetailPage() {
 
   return (
     <>
-      {/* Uzun aciklama basligi sisiriyordu: baslikta tutulmaz, govdenin
-          basinda iki satirda kesilir ve "devami" ile acilir (R21). */}
+      {/* A long description bloated the header: it is not kept in the header; it is cut
+          to two lines at the top of the body and expands with "devami" (R21). */}
       <PageHeader
         title={dataset.name}
         badge={
@@ -330,8 +331,8 @@ export default function DatasetDetailPage() {
                 {t('datasets.newVersion')}
               </Button>
             )}
-            {/* Birincil eylem: veri setini inceleyen kullanici egitime menuye
-                donmeden gecer; form bu veri setini kabul eden sablonla acilir. */}
+            {/* Primary action: a user inspecting the dataset goes to training without going
+                back to the menu; the form opens with a template that accepts this dataset. */}
             {canTrain && !archived && (
               <Link
                 to={`/app/runs/new?dataset=${dataset.id}`}
@@ -365,8 +366,8 @@ export default function DatasetDetailPage() {
         }
       />
       <PageBody className="space-y-4">
-        {/* Versiyon listesi ya da ayrintisi alinamazsa neden ve "tekrar dene";
-            eskiden sekmeler sessizce bos kaliyordu. */}
+        {/* If the version list or details cannot be fetched, the reason and "tekrar dene";
+            the tabs used to stay silently empty. */}
         {((versionsError && !versions) || (versionError && !version)) && (
           <PageError
             error={versionsError ?? versionError}
@@ -441,8 +442,8 @@ export default function DatasetDetailPage() {
               rows={pagedErrors}
               rowKey={(row) => `${row.file}-${row.line}-${row.code}`}
             />
-            {/* Onceden ilk 100 satir gosterilip gerisi SESSIZCE atiliyordu;
-                artik tum hatalar sayfalanarak gorulebilir. */}
+            {/* Previously the first 100 rows were shown and the rest were SILENTLY dropped;
+                now all errors can be seen, paginated. */}
             <Pagination {...errorPagination} />
           </Panel>
         )}
@@ -692,7 +693,7 @@ function cnDescription(expanded: boolean): string {
     : 'line-clamp-2 text-xs leading-relaxed text-ink-muted'
 }
 
-/** Yeni (bos) versiyon: dosyalari Dosyalar sekmesinden yuklenir. */
+/** New (empty) version: its files are uploaded from the Files tab. */
 function NewVersionDialog({
   open,
   datasetId,
@@ -754,7 +755,7 @@ function NewVersionDialog({
   )
 }
 
-/** Hazir olmayan versiyona dosya yukleme ve dogrulamayi baslatma. */
+/** Uploading files to a version that is not ready, and starting validation. */
 function UploadPanel({
   versionId,
   versionNo,
@@ -849,7 +850,7 @@ function UploadPanel({
   )
 }
 
-/** Gizlilik sinifi, arsivleme ve kalici silme. */
+/** Privacy class, archiving and permanent deletion. */
 function ManagePanel({
   dataset,
   canEdit,
@@ -859,7 +860,7 @@ function ManagePanel({
   onDeleted,
 }: {
   dataset: DatasetWithArchive
-  /** Gizlilik sinifini degistirmek `dataset:write` ister. */
+  /** Changing the privacy class needs `dataset:write`. */
   canEdit: boolean
   isAdmin: boolean
   archived: boolean
@@ -972,4 +973,4 @@ function ManagePanel({
   )
 }
 
-/** Dataset card: otomatik uretilen metin elle duzenlenebilir (duzenleme korunur). */
+/** Dataset card: the auto-generated text can be edited by hand (the edit is kept). */

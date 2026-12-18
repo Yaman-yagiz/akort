@@ -1,10 +1,9 @@
-"""Yap/satin al hesabi, referans bulut fiyatlari ve export hedef katalogu.
+"""Make-or-buy calculation, reference cloud prices and the export target catalog.
 
-Yap/satin al sayilari elle hesaplanmis degerlerle karsilastirilir (servis
-kendisiyle degil). Olculen hiz platformun kendi tamamlanmis, mock olmayan ve
-BU karttaki kosularindan gelir. Export katalogu, olusturmanin kabul ettigi
-hedeflerle ayni olmalidir: `available: false` denen hedef olusturmada da
-reddedilir.
+Make-or-buy numbers are compared with hand-calculated values (not with the service
+itself). The measured speed comes from the platform's own completed, non-mock
+runs on THIS card. The export catalog must match the targets creation accepts:
+a target listed as `available: false` is rejected at creation too.
 """
 
 from __future__ import annotations
@@ -18,9 +17,9 @@ from .conftest import login, requires_docker
 
 pytestmark = [pytest.mark.integration, requires_docker]
 
-# Elle hesap: 1000 token/sn, ayda 50M token, 2000 bedel / 24 ay, 0,2/kWh, 300 W.
-#   saat = 50e6 / 3.6e6 = 13,889      amortisman = 83,33     marjinal = 0,3 x 0,2 = 0,06
-#   elektrik = 13,889 x 0,06 = 0,83   toplam = 84,17          1M token = 84,17 / 50
+# By hand: 1000 tokens/s, 50M tokens a month, price 2000 / 24 months, 0.2/kWh, 300 W.
+#   hours = 50e6 / 3.6e6 = 13.889      depreciation = 83.33   marginal = 0.3 x 0.2 = 0.06
+#   electricity = 13.889 x 0.06 = 0.83   total = 84.17         1M tokens = 84.17 / 50
 BASE_INPUT = {
     "tokens_per_month": 50_000_000,
     "hardware_price": 2000,
@@ -96,7 +95,7 @@ async def test_make_or_buy_numbers_match_a_hand_calculation(
         "tokens_per_month": 50_000_000,
         "hours_per_month": 13.9,
         "exceeds_capacity": False,
-        # 3,6M token/saat x 730 saat x %70 pratik doluluk
+        # 3.6M tokens/hour x 730 hours x 70% practical utilization
         "practical_capacity_tokens_per_month": 1_839_600_000,
     }
     assert body["own"] == {
@@ -107,7 +106,7 @@ async def test_make_or_buy_numbers_match_a_hand_calculation(
         "cost_per_million_tokens": 1.6833,
     }
     cloud = {row["key"]: row for row in body["cloud"]}
-    # Saatlik kira: 13,889 saat x 1,29 = 17,92; basabas 83,33 / (1,29 - 0,06) = 67,75 saat.
+    # Hourly rent: 13.889 hours x 1.29 = 17.92; break-even 83.33 / (1.29 - 0.06) = 67.75 hours.
     a100 = cloud["a100-40gb"]
     assert a100["cloud_cost_per_hour"] == 1.29
     assert a100["cloud_cost_per_month"] == 17.92
@@ -116,12 +115,12 @@ async def test_make_or_buy_numbers_match_a_hand_calculation(
     assert a100["breakeven_hours_per_month"] == 67.8
     assert a100["breakeven_tokens_per_month"] == 243_902_439
     assert a100["breakeven_reachable"] is True
-    # Token fiyatli: 0,48 / 1M token x 3,6M token/saat = 1,728 / saat; ay = 24,00.
+    # Per-token price: 0.48 / 1M tokens x 3.6M tokens/hour = 1.728 / hour; month = 24.00.
     together = cloud["together-lora-16b"]
     assert together["cloud_cost_per_hour"] == 1.728
     assert together["cloud_cost_per_month"] == 24.0
     assert together["delta_per_month"] == -60.17
-    # 3,00 / 1M token: ayda 150; kendi makine 84,17 ile daha ucuz.
+    # 3.00 / 1M tokens: 150 a month; the own machine is cheaper at 84.17.
     assert cloud["openai-4o-mini"]["cloud_cost_per_month"] == 150.0
     assert cloud["openai-4o-mini"]["own_is_cheaper"] is True
 
@@ -146,7 +145,7 @@ async def test_without_a_power_value_the_profile_tdp_is_used_and_named(
     source = body["throughput_source"]
     assert source["power_source"] == "profile_tdp" and source["power_watts"] == 115.0
     assert source["power_profile"] == "NVIDIA GeForce RTX 4060 (8 GB)"
-    # 0,115 kW x 0,2 = 0,023 / saat; 13,889 saat = 0,32.
+    # 0.115 kW x 0.2 = 0.023 / hour; 13.889 hours = 0.32.
     assert body["own"]["marginal_cost_per_hour"] == 0.023
     assert body["own"]["electricity_per_month"] == 0.32
     assert body["own"]["total_per_month"] == 83.65
@@ -174,7 +173,7 @@ async def test_a_profile_without_a_known_power_needs_a_typed_value(
 async def test_without_measured_runs_nothing_is_calculated(
     client: Any, researcher_headers: dict[str, str]
 ) -> None:
-    """Bu taban modelin hic kosusu yok: hiz uydurulmaz, hesap yapilmaz."""
+    """This base model has no runs at all: no speed is invented, no calculation is made."""
     response = await _make_or_buy(
         client, researcher_headers, power_watts=300, base_model_id=str(uuid.uuid4())
     )
@@ -207,7 +206,7 @@ async def test_invalid_make_or_buy_input_is_refused(
 
 
 async def _measured_runs(project_id: str, gpu_model: str) -> None:
-    """Bu kartta iki tamamlanmis kosu ve sayilmamasi gereken uc kosu."""
+    """Two completed runs on this card and three runs that must not be counted."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.enums import JobStatus, TrainingStage
@@ -226,9 +225,9 @@ async def _measured_runs(project_id: str, gpu_model: str) -> None:
         cases = [
             (400.0, JobStatus.COMPLETED, False, node.id),
             (800.0, JobStatus.COMPLETED, False, node.id),
-            (9000.0, JobStatus.FAILED, False, node.id),  # yarida kalan kosu
-            (9000.0, JobStatus.COMPLETED, True, node.id),  # mock kosu
-            (9000.0, JobStatus.COMPLETED, False, None),  # baska kart / dugumsuz
+            (9000.0, JobStatus.FAILED, False, node.id),  # run stopped halfway
+            (9000.0, JobStatus.COMPLETED, True, node.id),  # mock run
+            (9000.0, JobStatus.COMPLETED, False, None),  # other card / no node
         ]
         for tokens_per_sec, status, is_mock, node_id in cases:
             job = TrainingJob(
@@ -295,10 +294,10 @@ async def test_the_measured_speed_is_the_median_of_this_cards_completed_runs(
     assert source["run_count"] == 2
     assert source["min"] == 400.0 and source["max"] == 800.0
     assert source["gpu_model"] == gpu_model
-    # 50M token / (600 x 3600) = 23,15 saat.
+    # 50M tokens / (600 x 3600) = 23.15 hours.
     assert body["demand"]["hours_per_month"] == 23.1
 
-    # Baska bir kartta bu kosular sayilmaz.
+    # On another card these runs are not counted.
     monkeypatch.setattr(settings, "gpu_name", f"Baska GPU {uuid.uuid4().hex[:6]}")
     other = await _make_or_buy(client, headers, project_id=project_id, power_watts=300)
     assert other.status_code == 422 and other.json()["code"] == "throughput_not_measured"
@@ -340,7 +339,7 @@ async def test_every_export_target_is_listed_once_with_its_real_routing(
     for target in ExportTarget:
         row = by_target[str(target)]
         assert row["name"] and row["description"], target
-        # Arayuz "GPU kuyrugunu kullanir" der: isi GPU kuyruguna yollayan kumeyle ayni.
+        # The UI says "uses the GPU queue": same set as the one that sends the job to the GPU queue.
         assert row["requires_gpu"] is (target in exports.GPU_TARGETS), target
         if row["requires_gpu"]:
             assert exports.queue_for_target(target) == "gpu", target

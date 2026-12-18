@@ -1,29 +1,29 @@
-"""Egitim arka ucu (konteyner tarafi): Hugging Face ya da Unsloth.
+"""Training backend (container side): Hugging Face or Unsloth.
 
-Platform secer (`backend/app/services/training_backend.py`) ve config.json'un
-ust duzeyine `training_backend` olarak yazar. Unsloth, transformers / peft /
-trl'den ONCE import edilmelidir; aksi halde yamalarinin bir kismi
-uygulanmaz. Bu yuzden secim surec basinda `common/backend_bootstrap.py`
-tarafindan okunur ve Unsloth orada yuklenir.
+The platform chooses it (`backend/app/services/training_backend.py`) and writes
+it to the top level of config.json as `training_backend`. Unsloth must be
+imported BEFORE transformers / peft / trl; otherwise some of its patches are
+not applied. So the choice is read at process start by
+`common/backend_bootstrap.py`, and Unsloth is loaded there.
 
-Iki arka ucta AYNI kalanlar: tokenizer (AutoTokenizer; platformdaki
-tokenizasyon onizlemesiyle ayni), veri isleme ve label maskesi, Trainer,
-PlatformCallback, checkpoint/erken durdurma/ornekleme ve kaydedilen adaptor
-bicimi (PEFT). Degisen yalnizca taban modelin yuklenmesi ve LoRA
-katmanlarinin kurulmasidir.
+What stays the SAME in both backends: the tokenizer (AutoTokenizer; same as
+the platform's tokenization preview), data processing and the label mask,
+Trainer, PlatformCallback, checkpoint/early stopping/sampling and the saved
+adapter format (PEFT). Only loading the base model and setting up the LoRA
+layers differ.
 
-Unsloth'a iki sey ZORLA verilir:
+Two things are FORCED on Unsloth:
 
-  - `use_exact_model_name=True`: Unsloth varsayilan olarak model adini kendi
-    onceden quantize edilmis deposuna (`unsloth/...-bnb-4bit`) yonlendirir.
-    Bu, katalogdaki modelden BASKA bir depoyu indirmek olurdu: cevrimdisi
-    onbellek bozulur, model kokeni ve lisans kaydi yanlis olur, adaptorun
-    `base_model_name_or_path` alani baska bir depoyu gosterir.
-  - `fix_tokenizer=False`: tokenizer platformunkidir; Unsloth'un tokenizer
-    duzeltmesi modele dokunmasin (gomme boyutu degismesin).
+  - `use_exact_model_name=True`: by default Unsloth redirects the model name
+    to its own pre-quantized repo (`unsloth/...-bnb-4bit`). That would
+    download a DIFFERENT repo from the catalog model: the offline cache
+    breaks, the model provenance and license record are wrong, and the
+    adapter's `base_model_name_or_path` field points to another repo.
+  - `fix_tokenizer=False`: the tokenizer is the platform's; Unsloth's
+    tokenizer fix must not touch the model (the embedding size must not change).
 
-Bu iki parametreyi tanimayan bir Unsloth surumunde egitim BASLAMAZ; sessizce
-baska bir model egitmek yerine acik bir hatayla durur.
+With an Unsloth version that does not know these two parameters, training does
+NOT START; it stops with a clear error instead of silently training another model.
 """
 
 from __future__ import annotations
@@ -40,12 +40,12 @@ from typing import Any
 HF = "hf"
 UNSLOTH = "unsloth"
 
-# `all-linear` PEFT'in anahtar kelimesidir; Unsloth acik liste ister. Unsloth'un
-# destekledigi decoder mimarilerinde dogrusal projeksiyonlar bunlardir
-# (lm_head haric - PEFT'in `all-linear` tanimi da onu disarida birakir).
+# `all-linear` is a PEFT keyword; Unsloth wants an explicit list. These are the
+# linear projections in the decoder architectures Unsloth supports
+# (excluding lm_head - PEFT's `all-linear` definition leaves it out too).
 ALL_LINEAR = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 
-# Unsloth'un `from_pretrained`inde ZORUNLU parametreler (bkz. modul aciklamasi).
+# REQUIRED parameters of Unsloth's `from_pretrained` (see the module docstring).
 REQUIRED_LOAD_PARAMETERS = frozenset(
     {"model_name", "max_seq_length", "load_in_4bit", "use_exact_model_name"}
 )
@@ -57,7 +57,7 @@ _state: dict[str, Any] = {"backend": HF, "module": None, "error": None}
 
 
 def configured_backend(config_path: Path) -> str:
-    """config.json'daki arka uc; okunamazsa ya da tanimsizsa `hf`."""
+    """The backend in config.json; `hf` if unreadable or unknown."""
     try:
         payload = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -67,10 +67,10 @@ def configured_backend(config_path: Path) -> str:
 
 
 def bootstrap(config_path: Path | None = None) -> str:
-    """Surec basinda: arka ucu oku, Unsloth ise transformers'tan ONCE yukle.
+    """At process start: read the backend; if Unsloth, load it BEFORE transformers.
 
-    Yukleme hatasi burada firlatilmaz (henuz Reporter yok); betik
-    `require_unsloth()` ile acik bir hata olarak raporlar.
+    A load error is not raised here (there is no Reporter yet); the script
+    reports it as a clear error via `require_unsloth()`.
     """
     if config_path is None:
         workspace = Path(os.environ.get("WORKSPACE", "/workspace"))
@@ -80,7 +80,7 @@ def bootstrap(config_path: Path | None = None) -> str:
     if backend == UNSLOTH:
         try:
             _state["module"] = importlib.import_module("unsloth")
-        except Exception as exc:  # GPU yok, paket yok, surum uyumsuz...
+        except Exception as exc:  # no GPU, no package, version mismatch...
             _state["error"] = f"{type(exc).__name__}: {exc}"[:500]
     return backend
 
@@ -90,11 +90,11 @@ def active() -> str:
 
 
 def lora_dropout(config: dict[str, Any]) -> float:
-    """LoRA dropout: bos (None) ise arka uca gore, platformun on kontroluyle ayni kural.
+    """LoRA dropout: if empty (None), set by backend, same rule as the platform pre-check.
 
-    On kontrol degeri doldurur (`services/training_backend.fill_backend_defaults`);
-    ondan gecmeyen bir config (duman testi, elle kosu) `float(None)` ile
-    cokuyordu. Unsloth'ta 0 (birlesik LoRA cekirdekleri), Hugging Face'te 0.05.
+    The pre-check fills the value (`services/training_backend.fill_backend_defaults`);
+    a config that skipped it (smoke test, manual run) crashed with
+    `float(None)`. 0 on Unsloth (fused LoRA kernels), 0.05 on Hugging Face.
     """
     value = config.get("lora_dropout")
     if value is None:
@@ -103,7 +103,7 @@ def lora_dropout(config: dict[str, Any]) -> float:
 
 
 def require_unsloth() -> Any:
-    """Yuklenmis `unsloth` modulu; yoksa nedeniyle birlikte hata."""
+    """The loaded `unsloth` module; if missing, an error with the reason."""
     module = _state["module"]
     if module is None:
         reason = _state["error"] or "on yukleme calismadi (backend_bootstrap import edilmedi)"
@@ -121,17 +121,18 @@ def version() -> str | None:
 
 
 def loss_only_eval(trainer_cls: Any) -> Any:
-    """Degerlendirmede yalnizca kayip hesaplayan Trainer sinifi.
+    """Trainer class that computes only the loss during evaluation.
 
-    Platform degerlendirmeden yalnizca `eval_loss` okur (`compute_metrics`
-    yok); HF Trainer bu durumda `prediction_loss_only=True` ile cagirir.
-    Unsloth ise `Trainer.prediction_step`'i yamalayip degerlendirme suresince
-    `UNSLOTH_RETURN_LOGITS=1` yapar: birlesik kayip yolu kapanir ve tam logit
-    tensoru olusur. Arch'ta (RTX 4060, Qwen3-1.7B) egitim adimi 4.096 tokende
-    2,35 GB iken `trainer.evaluate()` 5,17 GB'a cikti (token basina ~0,9 MB,
-    152k sozluk x 6 bayt); uzun baglamda sinir egitim degil degerlendirme
-    oluyordu. Burada kayip dogrudan hesaplanir; Unsloth'ta logit olusmaz, HF
-    yolunda davranis ayni kalir. Logit isteyen cagri (metrik) eski yoldan gider.
+    The platform reads only `eval_loss` from evaluation (no `compute_metrics`);
+    in that case the HF Trainer calls with `prediction_loss_only=True`.
+    Unsloth, however, patches `Trainer.prediction_step` and sets
+    `UNSLOTH_RETURN_LOGITS=1` during evaluation: the fused loss path turns off
+    and the full logit tensor is built. On Arch (RTX 4060, Qwen3-1.7B) a training
+    step at 4,096 tokens took 2.35 GB while `trainer.evaluate()` rose to 5.17 GB
+    (~0.9 MB per token, 152k vocab x 6 bytes); with long context the limit was
+    evaluation, not training. Here the loss is computed directly; on Unsloth no
+    logits are built, and the HF path behaves the same. A call that wants
+    logits (metrics) takes the old path.
     """
 
     class LossOnlyEval(trainer_cls):  # type: ignore[misc,valid-type]
@@ -154,11 +155,11 @@ def loss_only_eval(trainer_cls: Any) -> Any:
 
 
 def trainer_gradient_checkpointing(config: dict[str, Any]) -> bool:
-    """`TrainingArguments(gradient_checkpointing=...)` degeri.
+    """The `TrainingArguments(gradient_checkpointing=...)` value.
 
-    Unsloth kendi gradient checkpointing'ini LoRA kurulumunda acar
-    (`use_gradient_checkpointing="unsloth"`); Trainer'inki de acilirsa iki
-    mekanizma ayni katmanlari sarar.
+    Unsloth turns on its own gradient checkpointing during LoRA setup
+    (`use_gradient_checkpointing="unsloth"`); if the Trainer's is also on, two
+    mechanisms wrap the same layers.
     """
     if active() == UNSLOTH:
         return False
@@ -166,10 +167,10 @@ def trainer_gradient_checkpointing(config: dict[str, Any]) -> bool:
 
 
 def _kwargs_for(function: Any, wanted: dict[str, Any], required: frozenset[str]) -> dict[str, Any]:
-    """Fonksiyonun ACIKCA tanidigi parametreler; zorunlu olan yoksa hata.
+    """Parameters the function EXPLICITLY accepts; error if a required one is missing.
 
-    `**kwargs` alan fonksiyona tanimadigi anahtar gecirilmez: Unsloth onlari
-    transformers'a iletir ve orada anlamsiz ya da hatali olurlar.
+    Unknown keys are not passed to a function that takes `**kwargs`: Unsloth
+    forwards them to transformers, where they are meaningless or wrong.
     """
     parameters = inspect.signature(function).parameters
     missing = sorted(name for name in required if name not in parameters)
@@ -195,11 +196,11 @@ def load_lora_model(
     build_peft_model: Any,
     modules_to_save: list[str] | None = None,
 ) -> Any:
-    """Taban modeli Unsloth ile yukler ve LoRA katmanlarini kurar.
+    """Loads the base model with Unsloth and sets up the LoRA layers.
 
-    `build_peft_model` (common/peft_init.py) onceki bir versiyonun
-    adaptorunden baslamayi (`init_from_weights`) HF yoluyla ayni kuralla
-    yapar; burada yalnizca adaptorun nasil KURULACAGI Unsloth'a gecer.
+    `build_peft_model` (common/peft_init.py) handles starting from an earlier
+    version's adapter (`init_from_weights`) with the same rule as the HF path;
+    only HOW the adapter is SET UP is handed to Unsloth here.
     """
     fast = require_unsloth().FastLanguageModel
     quantization = str(config.get("quantization") or "none")
@@ -261,9 +262,9 @@ def load_lora_model(
         get_peft_model=lambda base, _config: fast.get_peft_model(base, **lora_kwargs),
     )
     if spec.get("init_from_weights"):
-        # Onceki adaptor PEFT ile yuklendi; Unsloth'un hizli LoRA yolu ona
-        # sonradan uygulanir. Uygulanamazsa egitim dogru kosar ama yavas:
-        # bu, kanitta gorunsun diye uyari olarak raporlanir.
+        # The earlier adapter was loaded with PEFT; Unsloth's fast LoRA path is
+        # applied to it afterwards. If that fails, training runs correctly but
+        # slowly: this is reported as a warning so it shows in the evidence.
         patch = getattr(fast, "patch_peft_model", None)
         if patch is None:
             reporter.warning(
@@ -281,7 +282,7 @@ def load_lora_model(
 
 
 def patch_preference_trainers() -> None:
-    """TRL tercih egiticileri (DPO/ORPO/KTO) icin Unsloth yamasi."""
+    """Unsloth patch for the TRL preference trainers (DPO/ORPO/KTO)."""
     if active() != UNSLOTH:
         return
     patch = getattr(require_unsloth(), "PatchDPOTrainer", None)
@@ -290,7 +291,7 @@ def patch_preference_trainers() -> None:
 
 
 def _checkpointing_mode(model: Any) -> Any:
-    """Katmanlardaki gradient checkpointing kipi ("unsloth", True ya da False)."""
+    """The gradient checkpointing mode on the layers ("unsloth", True or False)."""
     modules = model.modules() if hasattr(model, "modules") else []
     return next(
         (v for v in (getattr(m, "gradient_checkpointing", False) for m in modules) if v), False
@@ -299,14 +300,14 @@ def _checkpointing_mode(model: Any) -> Any:
 
 @contextlib.contextmanager
 def generation(model: Any) -> Iterator[None]:
-    """Egitim ortasinda uretim: Unsloth modeli once cikarim kipine alinmali.
+    """Generation mid-training: the Unsloth model must first switch to inference mode.
 
-    Donuste kurulumdaki gradient checkpointing kipi geri yuklenir. `for_training`
-    varsayilaniyla (True) cagrilirsa checkpointing'i KAPALI kurulmus modelin
-    katmanlari `gradient_checkpointing=True` olur ama `_gradient_checkpointing_func`
-    hic tanimlanmamistir: sonraki adim AttributeError ile duser (Arch, RTX 4060:
-    Qwen2.5-0.5B SFT, sample_every_n_steps ile). Unsloth'un kendi generate
-    sarmalayicisi da kipi ayni bicimde saklar.
+    On return the gradient checkpointing mode from setup is restored. If
+    `for_training` is called with its default (True), the layers of a model set
+    up with checkpointing OFF get `gradient_checkpointing=True` but
+    `_gradient_checkpointing_func` was never defined: the next step fails with
+    AttributeError (Arch, RTX 4060: Qwen2.5-0.5B SFT, with sample_every_n_steps).
+    Unsloth's own generate wrapper keeps the mode the same way.
     """
     if active() != UNSLOTH:
         yield

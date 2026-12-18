@@ -21,7 +21,7 @@ const queryClient = new QueryClient({
   },
 })
 
-// Baslangic dilinin sozlugu inmeden cizilmez (yoksa once Ingilizce gorunurdu).
+// Nothing is drawn before the start language's dictionary loads (otherwise English showed first).
 void i18nReady.then(() =>
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

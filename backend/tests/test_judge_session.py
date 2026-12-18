@@ -1,8 +1,8 @@
-"""Yargic bir cikarim oturumunda: secim kurallari, spec, parmak izi, HTTP tamamlayici.
+"""The judge in an inference session: selection rules, spec, fingerprint, HTTP completer.
 
-Neden: yargic yalnizca degerlendirme konteynerinde transformers ile bf16 yukleniyordu.
-Spark'a en uygun modeller (Qwen3.6-35B NVFP4) yargic olamiyordu ve 32B bf16 yargic
-her degerlendirmede 65 GB yeniden yukleniyordu (2026-10-14, 60 ornek 10-26 dk).
+Why: the judge was only loaded in bf16 with transformers inside the evaluation container.
+The models best suited to Spark (Qwen3.6-35B NVFP4) could not be judges, and a 32B bf16 judge
+was reloaded (65 GB) for every evaluation (2026-10-14, 60 samples 10-26 min).
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ async def test_a_judge_session_runs_the_suite_judge_and_changes_its_identity(
             headers=researcher_headers,
         )
 
-    # Transformers NVFP4'u yukleyemez: oturumsuz kosu konteynerde duserdi.
+    # Transformers cannot load NVFP4: a run without a session would fail in the container.
     refused = await start()
     assert refused.status_code == 422 and refused.json()["code"] == "judge_session_required"
 
@@ -130,7 +130,8 @@ async def test_a_judge_session_runs_the_suite_judge_and_changes_its_identity(
     assert judge["endpoint"] == {"base_url": "http://127.0.0.1:45114", "model": "qwen-test"}
     assert judge["concurrency"] >= 1
     assert judge["runtime"]["kind"] == "inference_session"
-    # Ayni model, ayni rubrik: oturumdaki yargic konteynerdekiyle ayni kimlik degildir.
+    # Same model, same rubric: the judge in a session is not the same identity as the one in
+    # a container.
     local = judge_service.resolve(
         {"judge": {"enabled": True, "rubric": RUBRIC}}, model_ref=judge["model_ref"]
     )
@@ -158,7 +159,7 @@ async def test_a_judge_session_needs_an_enabled_judge(
 
 
 def test_the_container_judge_keeps_its_old_fingerprint() -> None:
-    """Oturum alani yokken parmak izi degismez: gecmis puanlar karsilastirilabilir kalir."""
+    """Without a session field the fingerprint does not change: past scores stay comparable."""
     from app.services import judge as judge_service
 
     config = {"judge": {"enabled": True, "rubric": RUBRIC}}
@@ -207,7 +208,7 @@ def test_the_session_judge_scores_in_parallel_in_order_and_without_thinking() ->
             with lock:
                 seen.append(body)
             if "chat_template_kwargs" in body:
-                # Alani tanimayan motor: istemci alansiz tekrarlamali.
+                # An engine that does not know the field: the client must retry without it.
                 self.send_response(400)
                 self.end_headers()
                 self.wfile.write(b'{"error": "unknown field chat_template_kwargs"}')
@@ -235,14 +236,15 @@ def test_the_session_judge_scores_in_parallel_in_order_and_without_thinking() ->
     first = seen[0]
     assert first["temperature"] == 0 and first["max_tokens"] == 8
     assert first["chat_template_kwargs"] == {"enable_thinking": False}
-    # Her istem sonunda alansiz yanitlandi; alan bir kez reddedilince bir daha gonderilmez.
+    # Every prompt was finally answered without the field; once rejected, the field is not
+    # sent again.
     answered = [body for body in seen if "chat_template_kwargs" not in body]
     assert len(answered) == len(texts)
     assert len(seen) - len(answered) <= 4
 
 
 def test_an_unreachable_judge_session_stops_the_evaluation() -> None:
-    """Oturum kapandiysa yargic sessizce 'okunamadi' saymaz."""
+    """If the session closed, the judge does not silently count it as 'unreadable'."""
     complete = _session_completer(sleep=lambda _seconds: None)(
         {"base_url": "http://127.0.0.1:9", "model": "yargic"}, 2, None
     )

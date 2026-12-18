@@ -1,34 +1,34 @@
-"""Yap/satin al: bu donanim kendini amorti eder mi?
+"""Make or buy: does this hardware pay for itself?
 
-Neden tek kosunun fiyati degil
-------------------------------
-"Bu kosu $0.14'e mal oldu" dogru ama karar verdirmeyen bir cumledir;
-elektrik parasi bu olcekte gurultudur. Para birimi cinsinden kiyasin
-ISE YARAR hali tek bir kosu degil, TEKRARLAYAN hacimdir: "ayda 50M token
-egitiyorsam kendi makinem mi bulut mu".
+Why not the price of a single run
+---------------------------------
+"This run cost $0.14" is true but does not drive a decision;
+electricity cost is noise at this scale. The USEFUL form of a comparison in
+currency is not a single run but RECURRING volume: "if I train 50M tokens a
+month, my own machine or the cloud".
 
-Fark sudur: kendi donanimda maliyetin BUYUK kismi pesin ve batiktir
-(kart parasi), marjinal kismi kucuktur (elektrik). Bulutta tam tersi:
-pesin maliyet sifir, marjinal maliyet yuksek. Iki dogru bir noktada
-kesisir ve karari veren o nokta ile senin hacmindir.
+The difference: on own hardware the BULK of the cost is upfront and sunk
+(the card), the marginal part is small (electricity). In the cloud it is the
+opposite: zero upfront cost, high marginal cost. The two lines cross at a
+point, and that point together with your volume makes the decision.
 
-    kendi  = amortisman/ay + saat x (guc_kW x elektrik_fiyati)
-    bulut  = saat x saatlik_kira            (GPU kiralama)
-             veya token x token_fiyati      (yonetilen ince ayar API'si)
+    own    = depreciation/month + hours x (power_kW x electricity_price)
+    cloud  = hours x hourly_rent            (GPU rental)
+             or tokens x token_price        (managed fine-tuning API)
 
-Basabas noktasi: amortisman / (bulutun saatlik maliyeti - kendi saatlik
-marjinal maliyetin).
+Break-even point: depreciation / (cloud hourly cost - own hourly
+marginal cost).
 
-Neyi bu modul uydurmaz
-----------------------
-Fiyatlar makineye, ulkeye ve tarihe gore degisir; bu yuzden elektrik
-fiyati ve donanim bedeli KULLANICIDAN alinir. Throughput ise uydurulmaz:
-platformun kendi kosularindan OLCULUR. Olculmemisse hesap yapilmaz,
-"olculmedi" denir.
+What this module does not make up
+---------------------------------
+Prices vary by machine, country and date; so the electricity price and
+the hardware cost are taken FROM THE USER. Throughput is not made up: it is
+MEASURED from the platform's own runs. If it has not been measured, no
+calculation is made and "not measured" is reported.
 
-Referans bulut fiyatlari asagida tarihiyle birlikte durur. Bunlar bir
-FIYAT TEKLIFI degil, buyukluk mertebesi isaretidir; kullanici kendi
-teklifini gecebilir.
+Reference cloud prices are below, together with their date. They are not a
+PRICE QUOTE but an order-of-magnitude marker; the user can override them
+with their own quote.
 """
 
 from __future__ import annotations
@@ -38,18 +38,18 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Literal
 
-# Ayda kag saat. 365/12 x 24 = 730.
+# Hours per month. 365/12 x 24 = 730.
 HOURS_PER_MONTH = 730.0
 
-# Pratikte bir makine ayin tamamini egitimle gecirmez: sogutma, bakim,
-# veri hazirligi ve kullanim disi saatler vardir. Bu oranin ustundeki
-# talep "mumkun ama gercekci degil" diye isaretlenir.
+# In practice a machine does not spend the whole month training: cooling,
+# maintenance, data preparation and idle hours exist. Demand above this
+# ratio is flagged as "possible but not realistic".
 PRACTICAL_DUTY_CYCLE = 0.70
 
 
 @dataclass(frozen=True, slots=True)
 class CloudOption:
-    """Karsilastirilan bulut secenegi."""
+    """The cloud option being compared."""
 
     key: str
     name: str
@@ -61,7 +61,7 @@ class CloudOption:
     as_of: str
 
 
-# Referans fiyatlar. Degisir; `as_of` bu yuzden zorunlu alandir.
+# Reference prices. They change; that is why `as_of` is a required field.
 CLOUD_OPTIONS: list[CloudOption] = [
     CloudOption(
         key="rtx-4090-community",
@@ -107,19 +107,19 @@ CLOUD_OPTIONS: list[CloudOption] = [
 CLOUD_INDEX = {o.key: o for o in CLOUD_OPTIONS}
 
 
-# Kiralanan GPU bizim makinemizden hizli olabilir ve isi daha kisa
-# surede bitirir. O hizi OLCMEDIGIMIZ icin varsayilan 1.0'dir: hesap,
-# bulutun ayni surede kostugunu varsayar. Bu varsayim buluta ONYARGILIDIR
-# (gercekte daha az saat, daha az para) ve yanitta acikca soylenir.
+# A rented GPU may be faster than our machine and finish the job in less
+# time. Since we have NOT MEASURED that speed the default is 1.0: the
+# calculation assumes the cloud runs for the same time. This assumption is BIASED
+# toward the cloud (in reality fewer hours, less money) and is stated openly in the reply.
 DEFAULT_CLOUD_RELATIVE_SPEED = 1.0
 
 
 def _per_hour_cost(option: CloudOption, tokens_per_second: float) -> float:
-    """Secenegin SAATLIK maliyeti.
+    """HOURLY cost of the option.
 
-    Token fiyatli secenekler olculen hizla saate cevrilir: bu makinede bir
-    saatte kac token isleniyorsa, bulutta o kadar token'in fiyati odenir.
-    Kiyas ancak ayni ISIN maliyeti uzerinden yapilabilir.
+    Token-priced options are converted to hours with the measured speed: as many
+    tokens as this machine processes in an hour, that many tokens are paid for in
+    the cloud. A comparison is only possible on the cost of the same JOB.
     """
     if option.kind == "per_hour":
         return option.price
@@ -139,10 +139,10 @@ def analyze(
     currency: str = "USD",
     cloud_relative_speed: float = DEFAULT_CLOUD_RELATIVE_SPEED,
 ) -> dict[str, Any]:
-    """Basabas hesabi.
+    """Break-even calculation.
 
-    `tokens_per_second` platformun kendi kosularindan OLCULMUS olmalidir;
-    uydurulmus bir hiz tum tabloyu yanlis yapar.
+    `tokens_per_second` must be MEASURED from the platform's own runs;
+    a made-up speed makes the whole table wrong.
     """
     if tokens_per_second <= 0:
         raise ValueError("Olculmus throughput gerekli.")
@@ -160,21 +160,21 @@ def analyze(
 
     comparisons: list[dict[str, Any]] = []
     for option in options:
-        # Saatlik kiralamada hiz farki SURESI kisaltir; token fiyatinda
-        # fark etmez (token basina odenir).
+        # With hourly rental a speed difference shortens the DURATION; with token
+        # pricing it makes no difference (paid per token).
         speed = cloud_relative_speed if option.kind == "per_hour" else 1.0
         cloud_hours = (hours_needed or 0.0) / speed
         cloud_per_hour = _per_hour_cost(option, tokens_per_second)
         cloud_total = cloud_hours * cloud_per_hour
-        # Kendi makinemiz hizlanmaz: karsilastirma ayni ISI temel alir,
-        # bu yuzden marj bizim saatimize gore olculur.
+        # Our own machine does not get faster: the comparison is based on the same JOB,
+        # so the margin is measured against our hours.
         margin = cloud_per_hour / speed - own_per_hour
         if margin > 0:
             breakeven_hours = monthly_amortization / margin
             breakeven_tokens = breakeven_hours * tokens_per_hour
         else:
-            # Bulutun marjinal maliyeti elektrikten ucuz: hangi hacimde
-            # olursa olsun donanim kendini amorti ETMEZ.
+            # The cloud's marginal cost is cheaper than electricity: at any
+            # volume the hardware does NOT pay for itself.
             breakeven_hours = None
             breakeven_tokens = None
         comparisons.append(
@@ -207,8 +207,8 @@ def analyze(
     capacity_tokens = tokens_per_hour * HOURS_PER_MONTH * PRACTICAL_DUTY_CYCLE
     return {
         "currency": currency,
-        # Hesabin bilinen onyargisi. Okuyan kisi bunu gormeden sonuca
-        # guvenmemeli; kiralanan kart daha hizliysa bulut daha ucuzdur.
+        # Known bias of the calculation. A reader should not trust the result
+        # without seeing it; if the rented card is faster the cloud is cheaper.
         "assumptions": {
             "cloud_relative_speed": cloud_relative_speed,
             "cloud_speed_is_measured": False,
@@ -230,8 +230,8 @@ def analyze(
         "demand": {
             "tokens_per_month": int(tokens_per_month),
             "hours_per_month": round(hours_needed, 1) if hours_needed is not None else None,
-            # Talep makinenin gercekci kapasitesini asiyorsa hesap degil
-            # DONANIM yetersizdir; bu, fiyattan once soylenmesi gereken sey.
+            # If demand exceeds the machine's realistic capacity, the problem is the
+            # HARDWARE, not the math; that must be said before the price.
             "exceeds_capacity": (
                 hours_needed is not None and hours_needed > HOURS_PER_MONTH * PRACTICAL_DUTY_CYCLE
             ),
@@ -259,16 +259,16 @@ async def measured_throughput(
     base_model_id: uuid.UUID | None = None,
     gpu_model: str | None = None,
 ) -> dict[str, Any]:
-    """Platformun KENDI kosularindan olculmus token/saniye.
+    """Tokens/second MEASURED from the platform's OWN runs.
 
-    Medyan kullanilir: tek bir hizli veya yavas kosu ortalamayi bozar.
-    Olcum yoksa deger uretilmez; cagiran taraf kullaniciya "once bir
-    egitim kosun" demelidir.
+    The median is used: a single fast or slow run skews the average.
+    Without a measurement no value is produced; the caller should tell the
+    user "run a training first".
 
-    Hiz modele ve karta baglidir: `base_model_id` verilirse yalnizca o
-    modelin, `gpu_model` verilirse yalnizca o kartta kosan islerin kosulari
-    sayilir. Eskiden butun projelerin, butun modellerin ve makinelerin
-    medyani aliniyordu (0,5B ile 32B karisik).
+    Speed depends on the model and the card: if `base_model_id` is given only
+    runs of that model, if `gpu_model` is given only runs of jobs on that card
+    are counted. Previously the median over all projects, all models and machines
+    was taken (0.5B mixed with 32B).
     """
     from sqlalchemy import select
 
@@ -280,8 +280,8 @@ async def measured_throughput(
         select(TrainingRun.throughput_json, TrainingRun.peak_vram_mb)
         .join(TrainingJob, TrainingJob.id == TrainingRun.job_id)
         .where(TrainingRun.is_mock.is_(False))
-        # Yalnizca tamamlanan kosular: yarida kesilen ya da dusen kosunun hizi
-        # isinma ve yukleme payini tasir (arayuz de "tamamlanmis kosular" der).
+        # Only completed runs: the speed of an interrupted or failed run carries
+        # warm-up and loading overhead (the UI also says "completed runs").
         .where(TrainingJob.status == str(JobStatus.COMPLETED))
     )
     if project_id is not None:

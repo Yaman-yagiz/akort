@@ -1,4 +1,4 @@
-"""Proje semalari."""
+"""Project schemas."""
 
 from __future__ import annotations
 
@@ -41,21 +41,21 @@ class ProjectOut(ORMModel):
     slug: str
     description: str | None = None
     domain: str
-    # Uyeligi yonetici ya da proje sahibi degistirir; arayuz dugmeyi buna
-    # gore gosterir.
+    # Membership is changed by an admin or the project owner; the UI shows the
+    # button accordingly.
     created_by_id: uuid.UUID | None = None
     require_two_person: bool = False
     quota_gpu_hours_month: float | None = None
     quota_storage_gb: float | None = None
-    # Arsivlenen proje varsayilan listeden duser; `include_archived` ile
-    # listelendiginde arayuz onu "arsivlendi" olarak isaretler.
+    # An archived project drops out of the default list; when listed with
+    # `include_archived`, the UI marks it as "archived".
     archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class ProjectGovernance(BaseModel):
-    """Yalnizca yonetici degistirir: kurali, kuralin bagladigi kisi kapatamaz."""
+    """Only an admin changes this: the person a rule binds cannot turn it off."""
 
     require_two_person: bool
     quota_gpu_hours_month: float | None = Field(default=None, ge=0, le=100_000)

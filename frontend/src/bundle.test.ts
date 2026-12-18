@@ -5,13 +5,13 @@ import { build, type Rollup } from 'vite'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 /**
- * Uretim derlemesinin parca (chunk) grafigi.
+ * Chunk graph of the production build.
  *
- * Gercek hata (BUG-ui-12): `manualChunks` nesne bicimi `clsx`'i recharts
- * uzerinden `charts` parcasina cekti; giris parcasi `cn()` icin onu import
- * etti ve 417 KB'lik grafik parcasi /login dahil HER sayfada indi
- * (index.html onu modulepreload ediyordu). Bu test gercek bir derleme yapar
- * (diske yazmadan) ve giris zincirinde grafik kodu olmadigini sabitler.
+ * Real bug (BUG-ui-12): the object form of `manualChunks` pulled `clsx` into
+ * the `charts` chunk through recharts; the entry chunk imported it for `cn()`
+ * and the 417 KB chart chunk was downloaded on EVERY page, /login included
+ * (index.html modulepreloaded it). This test runs a real build (without
+ * writing to disk) and pins that the entry chain contains no chart code.
  */
 
 const root = resolve(__dirname, '..')
@@ -27,7 +27,7 @@ function byFile(fileName: string): Rollup.OutputChunk {
   return chunk
 }
 
-/** Bir parcanin STATIK import kapanisi (tarayicinin hemen indirecegi her sey). */
+/** The STATIC import closure of a chunk (everything the browser downloads right away). */
 function staticClosure(start: Rollup.OutputChunk[]): Rollup.OutputChunk[] {
   const seen = new Map<string, Rollup.OutputChunk>()
   const stack = [...start]
@@ -95,7 +95,7 @@ describe('uretim parcalari', () => {
     expect(staticClosure(entry).filter(isTurkish)).toEqual([])
     const turkish = chunks.filter(isTurkish)
     expect(turkish).toHaveLength(1)
-    // Dinamik import ile ayri parcadir.
+    // A dynamic import makes it a separate chunk.
     expect(entry.some((chunk) => chunk.dynamicImports.includes(turkish[0].fileName))).toBe(true)
   })
 

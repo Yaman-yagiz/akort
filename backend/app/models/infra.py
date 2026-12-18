@@ -1,4 +1,4 @@
-"""Altyapi varliklari (Bolum 5.6)."""
+"""Infrastructure entities (Section 5.6)."""
 
 from __future__ import annotations
 
@@ -43,14 +43,14 @@ class ComputeNode(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     ram_total_mb: Mapped[int | None] = mapped_column(Integer)
     driver_version: Mapped[str | None] = mapped_column(String(60))
     cuda_version: Mapped[str | None] = mapped_column(String(60))
-    # Hesaplama arka ucu: cuda | mps | rocm | cpu
+    # Compute backend: cuda | mps | rocm | cpu
     backend: Mapped[str] = mapped_column(String(16), nullable=False, default="cuda")
-    # Apple Silicon gibi birlesik bellekli donanimlarda True
+    # True on hardware with unified memory, such as Apple Silicon
     unified_memory: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     accelerator_memory_mb: Mapped[int | None] = mapped_column(Integer)
     platform: Mapped[str | None] = mapped_column(String(160))
     hardware_profile_key: Mapped[str | None] = mapped_column(String(80))
-    # Olcumun nereden geldigi: host-agent | host-mount | container | unknown
+    # Where the measurement came from: host-agent | host-mount | container | unknown
     metrics_source: Mapped[str] = mapped_column(String(20), nullable=False, default="container")
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="offline")
@@ -73,12 +73,13 @@ class ResourceReservation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class MemoryReservation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bellek defteri: ayni anda kosan islerin ayirdigi bellek (services/admission).
+    """Memory ledger: memory reserved by jobs running at the same time (services/admission).
 
-    Bir is (egitim, degerlendirme, disa aktarim, RAG) konteyneri baslatmadan once
-    tahmini kadar bellek ister; koşanlarin ayirdiklari ve acik oturumlarin paylari
-    butceye sigiyorsa `held`, sigmiyorsa `waiting` kalir. Is bitince `released`.
-    `ref_id` isin kendi kaydidir (tur `kind`'a gore); yabanci anahtar yoktur.
+    A job (training, evaluation, export, RAG) requests its estimated memory before
+    starting its container; if the reservations of running jobs and the shares of
+    open sessions fit the budget it is `held`, otherwise it stays `waiting`. When
+    the job ends: `released`. `ref_id` is the job's own record (type by `kind`);
+    there is no foreign key.
     """
 
     __tablename__ = "memory_reservations"
@@ -90,8 +91,8 @@ class MemoryReservation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     memory_mb: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="waiting")
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
-    # Istenen kart (bos = Otomatik) ve defterin yerlestirdigi kart. Bekleyen
-    # otomatik ayirmada `device_index` bostur; kabulde yazilir.
+    # The requested card (empty = Automatic) and the card the ledger placed it on.
+    # For a waiting automatic reservation `device_index` is empty; it is written on admission.
     requested_device_index: Mapped[int | None] = mapped_column(Integer)
     device_index: Mapped[int | None] = mapped_column(Integer)
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

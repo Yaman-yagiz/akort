@@ -22,13 +22,13 @@ import { ConfirmActionDialog } from './ConfirmDialog'
 import type { Uuid } from '@/lib/types'
 
 /**
- * Hugging Face Hub'a yayinlama.
+ * Publishing to the Hugging Face Hub.
  *
- * Yayinlama geri alinamaz bir disariya acma islemidir: depo silinse bile
- * agirliklar indirilmis ve onbelleklenmis olabilir. Bu yuzden form:
- *  - engelleri ONCEDEN gosterir (token yok, lisans bilinmiyor, mock surum),
- *  - varsayilan olarak OZEL depo secer,
- *  - herkese acik secimi acik bir uyariyla ister.
+ * Publishing is an irreversible exposure: even if the repo is deleted, the
+ * weights may already have been downloaded and cached. So the form:
+ *  - shows the blockers BEFOREHAND (no token, unknown license, mock version),
+ *  - selects a PRIVATE repo by default,
+ *  - asks for the public choice with an explicit warning.
  */
 export function PublishToHubDialog({
   open,
@@ -41,7 +41,7 @@ export function PublishToHubDialog({
   onClose: () => void
   versionId: Uuid
   defaultRepoName?: string
-  /** Proje iki kisi kuraliyla korunuyorsa yayin bir ONAY ISTEGI olur. */
+  /** If the project has the two-person rule, the publish becomes an APPROVAL REQUEST. */
   twoPerson?: boolean
 }) {
   const { t } = useTranslation()
@@ -71,7 +71,7 @@ export function PublishToHubDialog({
   const repoValid = useMemo(() => /^[\w.-]+\/[\w.-]+$/.test(repoId.trim()), [repoId])
   const canSubmit = Boolean(readiness?.can_publish) && repoValid && !createExport.isPending
 
-  /** Ag disina cikan ve geri alinamayan tek islem; ikinci bir onay ister. */
+  /** The only action that leaves the network and is irreversible; needs a second confirmation. */
   async function submit() {
     setError(null)
     setConfirmOpen(false)

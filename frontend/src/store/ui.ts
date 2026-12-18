@@ -3,10 +3,10 @@ import { persist } from 'zustand/middleware'
 
 export type Theme = 'dark' | 'light'
 /**
- * Tablo yogunlugu. Rahat (~36 px satir) varsayilandir; siki, uzun listeleri
- * tarayan kullanici icindir. Bir tablo `dense` ile kendi yogunlugunu
- * acikca istiyorsa (donanim ayrintilari gibi) tercih onu ezmez: her
- * baglama ayni yogunluk uygulanmaz.
+ * Table density. Comfortable (~36 px rows) is the default; compact is for
+ * users scanning long lists. If a table explicitly asks for its own density
+ * with `dense` (such as hardware details), the preference does not override
+ * it: not every context gets the same density.
  */
 export type Density = 'comfortable' | 'compact'
 
@@ -16,9 +16,9 @@ interface UiState {
   activeProjectId: string | null
   logAutoScroll: boolean
   density: Density
-  /** Yan menudeki katlanabilir "Yonetim" grubu acik mi (tercih hatirlanir). */
+  /** Is the collapsible "Yonetim" side-menu group open (the preference is remembered). */
   adminNavOpen: boolean
-  /** Panel yol haritasi karti proje basina gizlenebilir. */
+  /** The dashboard roadmap card can be hidden per project. */
   roadmapHidden: Record<string, boolean>
   setAdminNavOpen: (open: boolean) => void
   setRoadmapHidden: (projectId: string, hidden: boolean) => void

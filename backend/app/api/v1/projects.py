@@ -1,4 +1,4 @@
-"""Proje CRUD."""
+"""Project CRUD."""
 
 from __future__ import annotations
 
@@ -49,8 +49,8 @@ async def list_projects(
     search: str | None = Query(default=None, max_length=160),
     include_archived: bool = Query(default=False),
 ) -> Page[ProjectOut]:
-    # Yalnizca uyesi/sahibi olunan projeler (yonetici: hepsi). Eskiden liste
-    # herkese TUM projeleri (ad, aciklama, alan) gosteriyordu.
+    # Only projects you are a member/owner of (admin: all). The list used to show
+    # ALL projects (name, description, domain) to everyone.
     rows, total = await project_service.list_projects(
         session,
         limit=limit,
@@ -162,10 +162,10 @@ async def archive_project(
             detail={"expected": project.name},
         )
     if project.archived_at is not None:
-        # Ikinci arsivleme ilk tarihi ezip denetim kaydini cogaltiyordu.
+        # A second archive overwrote the first date and duplicated the audit record.
         raise ConflictError("Proje zaten arsivlenmis.", code="project_already_archived")
     await project_service.archive_project(session, project)
-    # Projenin acik cikarim oturumlari bellegi TTL'e kadar tutmasin.
+    # So that the project's open inference sessions do not hold memory until their TTL.
     stopping = await inference_service.request_stop_for_project(session, project_id)
     await record_audit(
         session,
@@ -177,7 +177,7 @@ async def archive_project(
         project_id=project_id,
         ip=client_ip(request),
         user_agent=request.headers.get("user-agent"),
-        # Kayit silme degil arsivlemedir; ayrim detayda acikca yazilir.
+        # Not record deletion but archiving; the distinction is stated explicitly in the detail.
         detail={
             "change": "archive",
             "reason": payload.reason,
@@ -185,7 +185,7 @@ async def archive_project(
         },
     )
     if stopping:
-        # Durdurma gorevi istegi okuyabilsin diye once kayit islenir.
+        # The record is committed first so that the stop task can read the request.
         await session.commit()
         for session_id in stopping:
             await enqueue("stop_inference_session", str(session_id), queue=QUEUE_CPU)
@@ -209,14 +209,13 @@ async def unarchive_project(
     user: CurrentUser,
     payload: UnarchiveRequest | None = None,
 ) -> ProjectOut:
-    """Arsivleme geri alinabilir; kalici silme bilincli olarak YOKTUR.
+    """Archiving can be undone; permanent deletion deliberately DOES NOT EXIST.
 
-    Proje; veri setleri, kosular, model versiyonlari, disa aktarimlar ve
-    denetim kayitlarini baglar. Arsivleme yalnizca projeyi listelerden
-    kaldirir, hicbir veriyi silmez; bu yuzden geri alma guvenlidir ve
-    yikici bir onay (ad yazma) gerektirmez.
+    A project ties together datasets, runs, model versions, exports and audit
+    records. Archiving only removes the project from lists and deletes no data;
+    so undoing it is safe and needs no destructive confirmation (typing the name).
     """
-    # `project:archive`: proje sahibi ve yonetici (eskiden olusturan ya da yonetici).
+    # `project:archive`: project owner and admin (it used to be the creator or admin).
     project = await get_project_for_user(session, project_id, user)
     if project.archived_at is None:
         raise ConflictError("Proje arsivlenmemis.", code="project_not_archived")
@@ -283,13 +282,13 @@ async def update_governance(
     return ProjectOut.model_validate(project)
 
 
-# --- Uyelik ------------------------------------------------------------------
+# --- Membership --------------------------------------------------------------
 
 
 class MemberAdd(BaseModel):
     email: str = Field(min_length=3, max_length=320)
-    # Proje rolu (sahip, bakimci, katkici, onaylayici, izleyici ya da ozel rol).
-    # Verilmezse katkici; salt okunur hesaba izleyici.
+    # Project role (owner, maintainer, contributor, approver, viewer or a custom role).
+    # If not given, contributor; viewer for a read-only account.
     role: str | None = Field(default=None, max_length=40)
 
 
@@ -298,17 +297,18 @@ class MemberRoleUpdate(BaseModel):
 
 
 async def _member_manager(session: Any, project_id: uuid.UUID, user: User) -> Any:
-    """Uyeligi `project:members` yetkisi olan (sahip, yonetici) degistirir."""
+    """Membership is changed by someone with the `project:members` permission (owner, admin)."""
     return await get_project_for_user(session, project_id, user)
 
 
 async def _assignable_role(
     session: Any, project_id: uuid.UUID, user: User, role: str, request: Request
 ) -> str:
-    """Verilecek proje rolu var mi ve veren bu yetkilerin hepsine sahip mi.
+    """Does the project role to give exist, and does the giver have all its permissions?
 
-    Yetki yukseltme yok: uyelik yoneten, kendinde olmayan bir yetkiyi (ornegin
-    yalnizca yoneticideki iki kisi kurali) tasiyan rolu veremez.
+    No privilege escalation: a membership manager cannot give a role carrying a
+    permission they do not have (for example the two-person rule, which only the
+    admin has).
     """
     from app.api.deps import current_grants
     from app.core import permissions as perms
@@ -335,7 +335,7 @@ async def _assignable_role(
 
 
 async def _default_member_role(session: Any, target: User) -> str:
-    """Salt okunur hesaba (yalnizca izleyici ya da denetci) izleyici, digerlerine katkici."""
+    """Viewer for a read-only account (only viewer or auditor), contributor for others."""
     from app.core import permissions as perms
     from app.services import rbac
 
@@ -349,7 +349,7 @@ async def _default_member_role(session: Any, target: User) -> str:
 async def _assert_owner_remains(
     session: Any, project_id: uuid.UUID, member: ProjectMember, new_role: str | None
 ) -> None:
-    """Projenin son sahibi cikarilamaz ya da dusurulemez (yonetimsiz proje kalmaz)."""
+    """The project's last owner cannot be removed or demoted (no project is left unmanaged)."""
     from sqlalchemy import func
 
     if member.role != "owner" or new_role == "owner":
@@ -373,9 +373,9 @@ async def _assert_owner_remains(
 async def list_members(
     project_id: uuid.UUID, session: DbSession, user: CurrentUser
 ) -> list[dict[str, Any]]:
-    """Uyelik tablosu vardi ve erisim onu okuyordu; ama onu yonetecek bir
-    uc YOKTU. Yonetici olmayan bir kullanici - SSO ile gelenler dahil -
-    ancak projeyi kendisi olusturduysa ona erisebiliyordu."""
+    """There was a membership table and access read it; but there was NO endpoint
+    to manage it. A non-admin user - including those coming through SSO - could
+    access a project only if they had created it themselves."""
     await get_project_for_user(session, project_id, user)
     rows = (
         await session.execute(
@@ -391,7 +391,7 @@ async def list_members(
             "email": member_user.email,
             "display_name": member_user.display_name,
             "roles": member_user.role_names,
-            # Bu projedeki rolu (RBAC; app/core/permissions.py).
+            # Their role in this project (RBAC; app/core/permissions.py).
             "project_role": member.role,
             "auth_provider": member_user.auth_provider,
             "added_at": member.created_at.isoformat(),
@@ -418,7 +418,7 @@ async def add_member(
         await session.execute(select(User).where(User.email == payload.email.strip().lower()))
     ).scalar_one_or_none()
     if target is None:
-        # SSO kullanicisi ILK GIRISINDE olusur; once giris yapmasi gerekir.
+        # An SSO user is created on FIRST LOGIN; they must log in first.
         raise NotFoundError(
             "Bu e-postayla bir kullanici yok. SSO kullanicilari ilk girislerinde olusur."
         )

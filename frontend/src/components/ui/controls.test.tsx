@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { NumberField, SegmentedControl, Select, Switch } from './controls'
 
 /**
- * Bu bilesenler elle yazildi (hazir bir kutuphane kullanilmadi), bu yuzden
- * erisilebilirlik ve klavye davranisinin testle sabitlenmesi gerekir:
- * yerel `<select>`'in bedava verdigi her seyi burada biz sagliyoruz.
+ * These components were written by hand (no ready-made library), so their
+ * accessibility and keyboard behaviour must be pinned by tests: everything
+ * the native `<select>` gives for free, we provide here.
  */
 
 function ControlledSelect({ onChange }: { onChange?: (value: string) => void }) {
@@ -58,7 +58,7 @@ describe('Select', () => {
     render(<ControlledSelect onChange={onChange} />)
     const trigger = screen.getByRole('button', { name: /Harf/ })
     trigger.focus()
-    await userEvent.keyboard('{ArrowDown}') // acar, aktif = secili (Beta)
+    await userEvent.keyboard('{ArrowDown}') // opens, active = selected (Beta)
     await userEvent.keyboard('{ArrowDown}') // Gama
     await userEvent.keyboard('{Enter}')
     expect(onChange).toHaveBeenCalledWith('c')
@@ -114,13 +114,13 @@ describe('Select', () => {
 })
 
 /**
- * Gercek sikayet: "Start export" modal'inda select acilinca liste
- * GORUNMUYORDU. Neden: liste `absolute` konumlaniyordu ve Dialog govdesi
- * `max-h-[70vh] overflow-y-auto` ile bir kirpma baglami kuruyordu. Ayni
- * sorun `PageBody` icindeki her select icin de gecerliydi.
+ * Real complaint: in the "Start export" modal, opening a select did NOT SHOW
+ * the list. Cause: the list was positioned `absolute` and the Dialog body set up
+ * a clipping context with `max-h-[70vh] overflow-y-auto`. The same
+ * problem applied to every select inside `PageBody`.
  *
- * Cozum: liste `document.body` altina portal ile cizilir. Asagidaki test
- * bunu sabitler - liste, kirpan kapsayicinin DISINDA olmali.
+ * Fix: the list is drawn into `document.body` with a portal. The test below
+ * pins this - the list must be OUTSIDE the clipping container.
  */
 describe('Select: kirpan kapsayicilar', () => {
   it('acilan liste kaydirilabilir kapsayicinin disina cizilir', async () => {
@@ -135,7 +135,7 @@ describe('Select: kirpan kapsayicilar', () => {
     const listbox = screen.getByRole('listbox')
     const clipper = screen.getByTestId('kirpan')
 
-    // Kirpan kutu listeyi ICERMEMELI; icerseydi tasan kismi gorunmezdi.
+    // The clipping box must NOT CONTAIN the list; if it did, the overflow would be invisible.
     expect(clipper.contains(listbox)).toBe(false)
     expect(document.body.contains(listbox)).toBe(true)
   })
@@ -147,7 +147,7 @@ describe('Select: kirpan kapsayicilar', () => {
     await user.click(screen.getByRole('button', { name: /Harf/ }))
     const box = screen.getByRole('listbox').parentElement as HTMLElement
 
-    // `fixed` olmazsa kapsayicinin kaydirmasiyla birlikte kayardi.
+    // Without `fixed` it would scroll along with the container.
     expect(box.style.position).toBe('fixed')
   })
 
@@ -163,8 +163,8 @@ describe('Select: kirpan kapsayicilar', () => {
     await user.click(screen.getByRole('button', { name: /Harf/ }))
     expect(screen.getByRole('listbox')).toBeTruthy()
 
-    // Liste artik `rootRef` icinde degil; disari tiklama denetimi hem koku
-    // hem listeyi gozetmezse ilk tiklamada kapanirdi.
+    // The list is no longer inside `rootRef`; if the outside-click check did not
+    // watch both the root and the list, it would close on the first click.
     await user.click(screen.getByRole('button', { name: 'baska' }))
     expect(screen.queryByRole('listbox')).toBeNull()
   })
@@ -245,7 +245,7 @@ describe('NumberField', () => {
   })
 
   it('ondalik adim kayan nokta gurultusu birakmaz', async () => {
-    // 0.35 + 0.05 eskiden 0.39999999999999997 yaziyordu.
+    // 0.35 + 0.05 used to write 0.39999999999999997.
     const onValueChange = vi.fn()
     const { rerender } = render(
       <NumberField aria-label="Oran" value={0.35} step={0.05} onValueChange={onValueChange} />,
@@ -284,14 +284,14 @@ describe('NumberField', () => {
     await userEvent.clear(input)
     await userEvent.type(input, '99')
     await userEvent.tab()
-    // Yazarken serbest, odak kaybinda ust sinira kirpilir.
+    // Free while typing, clamped to the upper bound on blur.
     expect(seen.at(-1)).toBe(8)
   })
 })
 
 describe('Select erisilebilirlik', () => {
   it('Field etiketi dugmeye erisilebilir ad verir', async () => {
-    // Sayfalarin kullandigi sarmalayici: Field baglamindaki id'yi aktarir.
+    // The wrapper the pages use: passes on the id from the Field context.
     const { Field, Select: FieldSelect } = await import('./primitives')
     render(
       <Field label="Taban model">
@@ -302,8 +302,8 @@ describe('Select erisilebilirlik', () => {
         />
       </Field>,
     )
-    // `<label for>` tek basina bir dugmeye her yerde baglanmaz; bilesen
-    // `aria-labelledby` ile bagi acikca kurar.
+    // `<label for>` alone does not attach to a button everywhere; the component
+    // sets the link explicitly with `aria-labelledby`.
     expect(screen.getByRole('button', { name: /Taban model/ })).toBeInTheDocument()
   })
 

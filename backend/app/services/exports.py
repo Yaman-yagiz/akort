@@ -1,10 +1,10 @@
-"""Export job'lari (Bolum 9).
+"""Export jobs (Section 9).
 
-Serving YOKTUR; model disa aktarilir ve indirilir. Export ayri bir job
-tipidir, kuyruga girer ve API'yi bloklamaz.
+There is NO serving; the model is exported and downloaded. Export is a separate
+job type, goes into the queue and does not block the API.
 
-Kuyruk secimi: CPU agirlikli adimlar `cpu` kuyrugunda; VRAM gerektiren
-`merge` adimi `gpu` kuyrugunda calisir (Bolum 2.3).
+Queue choice: CPU-heavy steps run on the `cpu` queue; the `merge` step, which
+needs VRAM, runs on the `gpu` queue (Section 2.3).
 """
 
 from __future__ import annotations
@@ -34,22 +34,22 @@ from app.services.retention import export_output_prefix
 
 log = get_logger(__name__)
 
-# Bu hedefler VRAM gerektirir (merge_and_unload, vLLM dry-run load).
+# These targets need VRAM (merge_and_unload, vLLM dry-run load).
 GPU_TARGETS = {ExportTarget.MERGED_SAFETENSORS, ExportTarget.VLLM_READY}
 
-# Egitilmis modelin export penceresinde varsayilan olarak sunulan turler.
+# Types offered by default in the export window of a trained model.
 GGUF_QUANTIZATIONS = ["F16", "Q8_0", "Q5_K_M", "Q4_K_M"]
-# Secilebilen butun turler: kapasite listesindeki llama.cpp turleri. F32 yalnizca
-# ara formattir; ternary TQ turleri yalnizca ternary egitilmis modellerde anlamlidir.
+# All selectable types: the llama.cpp types in the capacity list. F32 is only an
+# intermediate format; the ternary TQ types only make sense for ternary-trained models.
 GGUF_EXPORT_KEYS = [key for key in GGUF_KEYS if key not in {"F32", "TQ1_0", "TQ2_0"}]
-# llama-quantize bunlari onem matrisi (imatrix) olmadan uretmeyi reddeder.
+# llama-quantize refuses to produce these without an importance matrix (imatrix).
 GGUF_IMATRIX_REQUIRED = frozenset({"IQ1_S", "IQ1_M", "IQ2_XXS", "IQ2_XS", "IQ2_S"})
-# Donusumun ara dosyasi. Taban modeller BF16 yayinlanir (F16 tasabilir);
-# CPU'da birlestirilen adapter'li model zaten float16'dir.
+# Intermediate file of the conversion. Base models are published in BF16 (F16 can
+# overflow); a model with an adapter merged on the CPU is already float16.
 GGUF_OUTTYPES = ("bf16", "f16")
-# Uretilen dosyalarin adi: `<onek>-Q4_K_M.gguf`.
+# Name of the produced files: `<prefix>-Q4_K_M.gguf`.
 GGUF_FILE_PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
-# imatrix ve degerlendirme metni: veri setinden okunan parca sayisi ve boyu.
+# imatrix and evaluation text: number and size of the chunks read from the dataset.
 TEXT_SOURCE_DEFAULTS = {
     "imatrix": {"chunks": 200, "context": 512},
     "evaluation": {"chunks": 40, "context": 512},
@@ -63,17 +63,17 @@ EXPORT_IMAGES = {
     ExportTarget.VLLM_READY: "akort/export-vllm-check:1",
     ExportTarget.OLLAMA_MODELFILE: "akort/export-gguf:1",
     ExportTarget.HF_HUB: "akort/export-hf-hub:1",
-    # Merge imaji yeterli: paketleme yalnizca dosya kopyalama, hash ve
-    # zip yapar. Yeni bir imaj, bakilacak yeni bir Dockerfile demektir.
+    # The merge image is enough: packaging only copies files, hashes and
+    # zips. A new image means a new Dockerfile to maintain.
     ExportTarget.BUNDLE_ZIP: "akort/export-merge:1",
 }
 
 
 def export_environment(target: ExportTarget) -> dict[str, str]:
-    """Hedefe ozel ortam degiskenleri; konteynere de host surecine de gider.
+    """Target-specific environment variables; they go to the container and the host process.
 
-    Hub yayini: Xet yukleme baglantisi sayisi sabitlenir (HUB_UPLOAD_CONCURRENCY,
-    0 = hf_xet kendisi ayarlar). Degisken adi hf_xet 1.6 ve 1.8'de aynidir.
+    Hub publish: the number of Xet upload connections is pinned (HUB_UPLOAD_CONCURRENCY,
+    0 = hf_xet sets it itself). The variable name is the same in hf_xet 1.6 and 1.8.
     """
     if target == ExportTarget.HF_HUB and settings.hub_upload_concurrency > 0:
         return {"HF_XET_FIXED_UPLOAD_CONCURRENCY": str(settings.hub_upload_concurrency)}
@@ -84,12 +84,12 @@ def queue_for_target(target: ExportTarget) -> str:
     return QUEUE_GPU if target in GPU_TARGETS else container_queue(QUEUE_CPU)
 
 
-# Adapter'i GEREKTIREN export hedefleri. `adapter-only` adapter'in
-# kendisini paketler; `merged-safetensors` (ve ona bagli olanlar) adapter'i
-# taban modele birlestirir. Tam model ureten bir sablonun ciktisinda ikisi
-# de yapilamaz.
-# llama.cpp'ye bagli hedefler. Konteyner yolunda llama.cpp imajla gelir;
-# `local-process` yolunda host'ta nerede oldugu bildirilmek zorundadir.
+# Export targets that REQUIRE the adapter. `adapter-only` packages the adapter
+# itself; `merged-safetensors` (and the ones that depend on it) merges the adapter
+# into the base model. Neither can be done on the output of a template that
+# produces a full model.
+# Targets that depend on llama.cpp. On the container path llama.cpp comes with the
+# image; on the `local-process` path its location on the host must be configured.
 LLAMA_CPP_TARGETS = frozenset(
     {
         ExportTarget.GGUF,
@@ -99,17 +99,17 @@ LLAMA_CPP_TARGETS = frozenset(
 
 
 def assert_llama_cpp_available(target: ExportTarget) -> None:
-    """GGUF kuyruga alinmadan once llama.cpp'nin yerini bildigimizden emin ol.
+    """Make sure we know where llama.cpp is before GGUF is queued.
 
-    Eskiden bu hedefler host yolunda hic calistirilamiyordu. Artik
-    calisabiliyorlar, ama llama.cpp'nin NEREDE oldugu makineye gore degisir
-    ve tahmin edilemez. Bildirilmemisse is kuyruga alinmaz; kullanici ne
-    yapacagini burada ogrenir, konteyner logunda degil.
+    Previously these targets could not run on the host path at all. Now they
+    can, but WHERE llama.cpp lives depends on the machine and cannot be
+    guessed. If it is not configured the job is not queued; the user learns
+    what to do here, not in the container log.
     """
     if target not in LLAMA_CPP_TARGETS:
         return
     if settings.compute_provider != "local-process":
-        # Konteyner yolunda llama.cpp imajin icindedir.
+        # On the container path llama.cpp is inside the image.
         return
     directory = (settings.llama_cpp_dir or "").strip()
     binary = (settings.llama_quantize or "").strip()
@@ -126,15 +126,14 @@ def assert_llama_cpp_available(target: ExportTarget) -> None:
             code="llama_cpp_not_configured",
             detail={"target": str(target), "missing": missing},
         )
-    # Yolun GERCEKTEN var olup olmadigi burada DOGRULANAMAZ: bu kod API
-    # konteynerinde kosar, yollar ise host'a aittir. Varlik kontrolu
-    # `local_process` saglayicisinda, yani host uzerinde yapilir.
+    # Whether the path REALLY exists CANNOT BE VERIFIED here: this code runs in
+    # the API container, while the paths belong to the host. The existence check
+    # is done in the `local_process` provider, i.e. on the host.
 
 
-# Host yolunda (local-process) kosamayan hedeflerin nedeni. Eslemesi
-# olmayan hedef eskiden 201 ile kuyruga aliniyor ve launch'ta
-# `launch_failed` ile dusuyordu; GGUF icin olusturma aninda kapi vardi,
-# vLLM icin yoktu.
+# Why targets cannot run on the host path (local-process). A target without a
+# mapping used to be queued with 201 and then fail at launch with
+# `launch_failed`; GGUF had a gate at creation time, vLLM did not.
 HOST_UNSUPPORTED_REASONS: dict[ExportTarget, str] = {
     ExportTarget.VLLM_READY: (
         "vLLM yuklenebilirlik dogrulamasi CUDA gerektirir; bu kurulum export'lari "
@@ -150,7 +149,7 @@ def export_template_key(target: ExportTarget) -> str:
 
 
 def host_support(target: ExportTarget) -> tuple[bool, str | None]:
-    """Hedef bu kurulumda (saglayicida) calistirilabilir mi? (evet/hayir, neden)."""
+    """Can the target run in this installation (provider)? (yes/no, reason)."""
     if settings.compute_provider != "local-process":
         return True, None
     from app.compute.local_process import _TEMPLATE_DIRECTORIES
@@ -173,28 +172,28 @@ def assert_target_runs_here(target: ExportTarget) -> None:
         )
 
 
-# Adapter'i GEREKTIREN hedefler: ya adapter'in kendisini paketler ya da
-# taban modele birlestirirler.
+# Targets that REQUIRE the adapter: they either package the adapter itself or
+# merge it into the base model.
 ADAPTER_DEPENDENT_TARGETS = frozenset(
     {
         ExportTarget.ADAPTER_ONLY,
         ExportTarget.MERGED_SAFETENSORS,
         ExportTarget.GGUF,
         ExportTarget.OLLAMA_MODELFILE,
-        # vllm-ready de adapter'i taban modelle birlestirir (vllm_export ->
-        # export_merged); listede yokken adapter'siz bir versiyon kuyruga
-        # alinip konteynerde dusebilirdi.
+        # vllm-ready also merges the adapter with the base model (vllm_export ->
+        # export_merged); while it was missing from the list, a version without an
+        # adapter could be queued and fail in the container.
         ExportTarget.VLLM_READY,
     }
 )
 
-# CAUSAL LM gerektiren hedefler. Betikler ciktiyi `AutoModelForCausalLM`
-# ile yukler; BERT siniflandiricisi veya Whisper bu yoldan gecmez.
+# Targets that require a CAUSAL LM. The scripts load the output with
+# `AutoModelForCausalLM`; a BERT classifier or Whisper does not go this way.
 #
-# `produces_adapter` tek basina YETMEZ: ASR sablonu adapter uretir ama
-# causal LM degildir; GGUF hedefi de adapter listesinde HIC YOKTU ve bu
-# yuzden bir text-classification modeli icin kuyruga alinip konteynerde
-# "adapter_config.json yok" ile dusuyordu.
+# `produces_adapter` alone is NOT ENOUGH: the ASR template produces an adapter but
+# is not a causal LM; the GGUF target was NOT in the adapter list AT ALL, so it
+# was queued for a text-classification model and failed in the container with
+# "no adapter_config.json".
 CAUSAL_LM_TARGETS = frozenset(
     {
         ExportTarget.MERGED_SAFETENSORS,
@@ -206,7 +205,7 @@ CAUSAL_LM_TARGETS = frozenset(
 
 
 async def source_template(session: AsyncSession, version: ModelVersion) -> Any | None:
-    """Versiyonu ureten egitim sablonu (bilinmiyorsa None)."""
+    """The training template that produced the version (None if unknown)."""
     if version.source_run_id is None:
         return None
 
@@ -230,12 +229,12 @@ async def source_template(session: AsyncSession, version: ModelVersion) -> Any |
 async def assert_target_matches_source(
     session: AsyncSession, version: ModelVersion, target: ExportTarget
 ) -> None:
-    """Hedef, bu versiyonu ureten sablonun ciktisina uyuyor mu?
+    """Does the target fit the output of the template that produced this version?
 
-    Eskiden uymayan bir hedef kuyruga aliniyor, konteyner
-    "adapter_config.json yok" ile dusuyor ve kullanici `error_message`
-    alaninda yalnizca genel bir mesaj goruyordu. Kontrol kosturucuda
-    VARDI, olusturma yolunda YOKTU.
+    Previously a target that did not fit was queued, the container failed with
+    "no adapter_config.json" and the user saw only a generic message in the
+    `error_message` field. The check EXISTED in the runner but NOT in the
+    creation path.
     """
     if target not in ADAPTER_DEPENDENT_TARGETS and target not in CAUSAL_LM_TARGETS:
         return
@@ -260,7 +259,7 @@ async def assert_target_matches_source(
         )
 
 
-# Taban modeli yukleyen hedefler (training/export: merge_export, gguf_export, vllm_export).
+# Targets that load the base model (training/export: merge_export, gguf_export, vllm_export).
 BASE_MODEL_TARGETS = frozenset(
     {
         ExportTarget.MERGED_SAFETENSORS,
@@ -287,11 +286,11 @@ async def create_export_job(
 
     readiness = None
     if target == ExportTarget.HF_HUB:
-        # Yayinlama geri alinamaz; kapilari tek yerde toplayan modul karar
-        # verir ve HER SEYDEN ONCE: asagidaki genel denetimler (mock,
-        # checkpoint) hazirlik listesinde de var. Onlar once calisinca
-        # kullanici engelleri tek tek goruyor ve kapi bildirimi hic
-        # uretilmiyordu.
+        # Publishing cannot be undone; the module that gathers the gates in one
+        # place decides, and BEFORE ANYTHING ELSE: the generic checks below (mock,
+        # checkpoint) are also in the readiness list. When they ran first, the
+        # user saw the blockers one by one and the gate report was never
+        # produced.
         readiness = await publish_readiness(session, version)
         errors = [b for b in readiness.blockers if b.severity == "error"]
         if errors:
@@ -357,8 +356,8 @@ async def create_export_job(
 
     assert_target_runs_here(target)
     assert_llama_cpp_available(target)
-    # Birlestiren hedefler taban modeli yukler; ag cikisi kapaliyken model
-    # onbellekte yoksa is kuyruga girmez (adapter-only ve paket yuklemez).
+    # Merging targets load the base model; with network egress off, the job is not queued
+    # if the model is not cached (adapter-only and the bundle do not load it).
     if target in BASE_MODEL_TARGETS and base_model is not None:
         from app.services import egress_gate
 
@@ -406,10 +405,10 @@ async def create_export_job(
 async def assert_text_sources(
     session: AsyncSession, project_id: uuid.UUID, config: dict[str, Any]
 ) -> None:
-    """imatrix / degerlendirme veri setleri bu projede ve hazir mi?
+    """Are the imatrix / evaluation datasets in this project and ready?
 
-    Metin isci tarafinda (export_runner) konteyner baslamadan okunur; burada
-    yanlis proje ya da hazir olmayan versiyon kuyruga girmeden reddedilir.
+    The text is read on the worker side (export_runner) before the container starts;
+    here a wrong project or a version that is not ready is rejected before queueing.
     """
     for section in ("imatrix", "evaluation"):
         source = config.get(section)
@@ -437,7 +436,7 @@ async def assert_text_sources(
 
 
 def assert_base_model_exportable(base_model: BaseModelCatalog | None) -> BaseModelCatalog:
-    """Egitimsiz GGUF donusumu icin taban model uygun mu?"""
+    """Is the base model suitable for an untrained GGUF conversion?"""
     if base_model is None or not base_model.is_enabled:
         raise NotFoundError("Taban model bulunamadi.")
     if base_model.weights_format != "hf" or not (base_model.hf_id or base_model.local_path):
@@ -455,9 +454,9 @@ def assert_base_model_exportable(base_model: BaseModelCatalog | None) -> BaseMod
     return base_model
 
 
-# Taban modelden (egitimsiz): GGUF uretilir ve tamamlanan GGUF serisi Hub'a yayinlanir.
+# From a base model (untrained): GGUF is built and a completed GGUF series goes to the Hub.
 BASE_MODEL_TARGETS_ALLOWED = (ExportTarget.GGUF, ExportTarget.HF_HUB)
-# Yayin penceresinde duzenlenen model karti (README.md) icin ust sinir.
+# Upper limit for the model card (README.md) edited in the publish window.
 MAX_MODEL_CARD_CHARS = 200_000
 
 
@@ -467,7 +466,7 @@ async def _resolve_base_publish(
     project_id: uuid.UUID,
     config: dict[str, Any],
 ) -> dict[str, Any]:
-    """Tamamlanmis bir GGUF serisinin (ayni model, ayni proje) Hub'a yayini."""
+    """Publishing a completed GGUF series (same model, same project) to the Hub."""
     if not await hf_publish_token_configured():
         raise ConflictError(
             "Yayin icin yazma yetkili bir Hugging Face token'i gerekir "
@@ -512,7 +511,7 @@ async def _resolve_base_publish(
         )
     resolved["source_export_id"] = str(source.id)
     resolved["model_card"] = card
-    # Kapi (gated) yalnizca herkese acik depoda anlamlidir: indiren kosullari kabul eder.
+    # A gate (gated) only makes sense on a public repo: the downloader accepts the terms.
     resolved["gated"] = bool(config.get("gated", False)) and not resolved["private"]
     return resolved
 
@@ -526,8 +525,8 @@ async def create_base_model_export_job(
     config: dict[str, Any],
     user_id: uuid.UUID,
 ) -> ExportJob:
-    """Katalogdaki bir taban modeli egitim olmadan GGUF serisine cevirir ya da
-    tamamlanan GGUF serisini Hugging Face Hub'a yayinlar."""
+    """Converts a catalog base model to a GGUF series without training, or
+    publishes a completed GGUF series to the Hugging Face Hub."""
     if target not in BASE_MODEL_TARGETS_ALLOWED:
         raise ValidationError(
             "Taban modelden (egitimsiz) yalnizca GGUF uretilir ve yayinlanir.",
@@ -588,7 +587,7 @@ async def create_base_model_export_job(
 
 
 def _default_file_prefix(base_model: BaseModelCatalog) -> str:
-    """`BILGEM-AI/Bilge-9B-base` -> `Bilge-9B-base` (dosya adina uygun)."""
+    """`BILGEM-AI/Bilge-9B-base` -> `Bilge-9B-base` (safe for a file name)."""
     name = (base_model.hf_id or base_model.display_name or "model").rsplit("/", 1)[-1]
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-._") or "model"
     return cleaned[:100]
@@ -597,7 +596,7 @@ def _default_file_prefix(base_model: BaseModelCatalog) -> str:
 async def publish_readiness(
     session: AsyncSession, version: ModelVersion
 ) -> hub_publish.PublishReadiness:
-    """Bir versiyonun Hub'a yayinlanmaya hazir olup olmadigini hesaplar."""
+    """Computes whether a version is ready to be published to the Hub."""
     model = (
         await session.execute(
             select(FineTunedModel).where(FineTunedModel.id == version.fine_tuned_model_id)
@@ -634,22 +633,22 @@ async def publish_readiness(
 
     from app.services import dossier as dossier_service
 
-    # Yayin, terfiden AYRI bir yoldur: `validated` bir versiyon terfi
-    # kapisindan hic gecmeden yayinlanabiliyordu. Kanit kapisi bu yolda
-    # da uygulanir - bir yolda olan korumanin kardesinde olmamasi bu
-    # depoda tekrar eden hata sinifidir.
+    # Publishing is a SEPARATE path from promotion: a `validated` version could be
+    # published without ever going through the promotion gate. The evidence gate
+    # is applied on this path too - a protection on one path missing from its
+    # sibling is the recurring bug class in this repository.
     dossier_gate = dossier_service.gate(await dossier_service.build(session, version))
 
-    # Tam model ureten bir sablonun (siniflandirici, Whisper tam ince ayar...)
-    # checkpoint'inde adapter YOKTUR; 'adapter' kaynagi hazir gosterilirse
-    # yayin konteynerde "adapter_config.json yok" ile duser.
+    # The checkpoint of a template that produces a full model (classifier, Whisper
+    # full fine-tune...) has NO adapter; if the 'adapter' source is shown as ready,
+    # publishing fails in the container with "no adapter_config.json".
     spec = await source_template(session, version)
     return hub_publish.evaluate_readiness(
         is_mock=version.is_mock,
         status=version.status,
         base_license=base_model.license if base_model else None,
         has_checkpoint=has_checkpoint,
-        # P8: yayin AYRI yazma token'iyla yapilir; indirme token'i kullanilmaz.
+        # P8: publishing uses a SEPARATE write token; the download token is not used.
         token_configured=await hf_publish_token_configured(),
         completed_export_targets=completed,
         dossier_gaps=dossier_gate["missing_items"],
@@ -658,7 +657,7 @@ async def publish_readiness(
 
 
 def _text_source(section: str, value: Any) -> dict[str, Any]:
-    """imatrix / degerlendirme metninin kaynagi: veri seti versiyonu + metin alani."""
+    """Source of the imatrix / evaluation text: dataset version + text field."""
     if not isinstance(value, dict) or not value.get("dataset_version_id"):
         raise ValidationError(
             f"'{section}' icin bir veri seti versiyonu secin.",
@@ -677,7 +676,7 @@ def _text_source(section: str, value: Any) -> dict[str, Any]:
     resolved: dict[str, Any] = {
         "dataset_version_id": version_id,
         "text_field": str(value.get("text_field") or "text").strip() or "text",
-        # Ayni veri setinden kalibrasyon ve degerlendirme: ayri split'ler secilir.
+        # Calibration and evaluation from the same dataset: separate splits are chosen.
         "split": None,
     }
     split = value.get("split")
@@ -756,11 +755,12 @@ def _resolve_config(
 
 
 async def assert_export_not_in_use(session: AsyncSession, job: ExportJob) -> None:
-    """Aktif bir Hub yayini bu export'un ciktisini kaynak olarak kullaniyor mu?
+    """Does an active Hub publish use this export's output as its source?
 
-    `huggingface-hub` hedefi merged/GGUF kaynagini tamamlanmis bir export'un
-    ciktisindan indirir; o sirada kaynak silinirse yayin yarida duser. Ayni
-    kural, birlestirilmis modeli yukleyen cikarim oturumu icin de gecerli.
+    The `huggingface-hub` target downloads the merged/GGUF source from the output
+    of a completed export; if the source is deleted meanwhile, the publish fails
+    halfway. The same rule applies to an inference session that loads the merged
+    model.
     """
     if job.target in {str(ExportTarget.MERGED_SAFETENSORS), str(ExportTarget.VLLM_READY)}:
         from app.services.inference import assert_export_not_loading
@@ -809,7 +809,7 @@ async def list_exports(
     offset: int,
     project_ids: list[uuid.UUID] | None = None,
 ) -> tuple[list[ExportJob], int]:
-    """`project_ids`: erisim kapsami (None = daraltma yok, yalnizca yonetici)."""
+    """`project_ids`: access scope (None = no narrowing, admin only)."""
     stmt = select(ExportJob)
     count_stmt = select(func.count(ExportJob.id))
     if project_id is not None:
@@ -834,7 +834,7 @@ async def list_exports(
 
 
 async def _base_model_spec(session: AsyncSession, job: ExportJob) -> dict[str, Any]:
-    """Egitimsiz GGUF donusumu: checkpoint ve birlestirme yok, kaynak taban model."""
+    """Untrained GGUF conversion: no checkpoint and no merge, the source is the base model."""
     base_model = (
         await session.execute(
             select(BaseModelCatalog).where(BaseModelCatalog.id == job.base_model_id)
@@ -862,7 +862,7 @@ async def _base_model_spec(session: AsyncSession, job: ExportJob) -> dict[str, A
 
 
 async def _base_publish_spec(session: AsyncSession, job: ExportJob) -> dict[str, Any]:
-    """Hub yayini: kaynak GGUF export'unun dosyalari (tek tek akitilir) ve model karti."""
+    """Hub publish: files of the source GGUF export (streamed one by one) and the model card."""
     if job.target != str(ExportTarget.HF_HUB):
         return {}
     source = (
@@ -902,7 +902,7 @@ async def _base_publish_spec(session: AsyncSession, job: ExportJob) -> dict[str,
 
 
 async def build_export_spec(session: AsyncSession, job: ExportJob) -> dict[str, Any]:
-    """Export container'ina verilecek config.json icerigini uretir."""
+    """Builds the config.json content to give to the export container."""
     if job.base_model_id is not None:
         return await _base_model_spec(session, job)
     version = (
@@ -952,7 +952,7 @@ async def build_export_spec(session: AsyncSession, job: ExportJob) -> dict[str, 
             "license": base_model.license if base_model else None,
             "license_url": base_model.license_url if base_model else None,
             "family": base_model.family if base_model else None,
-            # Bellek defteri (services/admission) icin agirlik boyutu.
+            # Weight size for the memory ledger (services/admission).
             "param_count": base_model.param_count if base_model else None,
         },
         "training_config": training_job.config_json,
@@ -961,10 +961,10 @@ async def build_export_spec(session: AsyncSession, job: ExportJob) -> dict[str, 
     }
 
     if job.target in {str(ExportTarget.HF_HUB), str(ExportTarget.BUNDLE_ZIP)}:
-        # Model card ve gorev tipi agirliklarla birlikte yolculuk eder.
-        # Hub'a yayinda README.md olur; paketli arsivde MODEL_CARD.md.
-        # Ikisinde de amac ayni: lisans ve kisitlar agirliklardan
-        # ayrilmasin.
+        # The model card and task type travel together with the weights.
+        # When published to the Hub it becomes README.md; in the bundle archive
+        # MODEL_CARD.md. The goal is the same in both: the license and
+        # restrictions must not be separated from the weights.
         from app.services.model_card import card_payload
 
         card = await card_payload(session, version)
@@ -974,15 +974,15 @@ async def build_export_spec(session: AsyncSession, job: ExportJob) -> dict[str, 
         spec["template_key"] = training_job.template_key
 
     if job.target == str(ExportTarget.BUNDLE_ZIP):
-        # Metrikler pakete girer: agirliklari alan kisi, onlarin NE
-        # kadar iyi oldugunu da gormeli.
+        # Metrics go into the bundle: whoever gets the weights should also see
+        # HOW good they are.
         spec["metrics"] = dict(version.metrics_snapshot_json or {}) or dict(
             run.final_metrics_json or {}
         )
 
     if job.target == str(ExportTarget.HF_HUB):
-        # Yuklenecek dosyalarin kaynagi: adapter dogrudan checkpoint'ten,
-        # merged/gguf daha once tamamlanmis export'un ciktisindan gelir.
+        # Source of the files to upload: the adapter comes straight from the
+        # checkpoint, merged/gguf from the output of an earlier completed export.
         source = str(job.config_json.get("source", "adapter"))
         if source != "adapter":
             target_name = "merged-safetensors" if source == "merged" else "gguf"
@@ -1023,7 +1023,7 @@ async def register_artifact(
     artifact_type: str,
     metadata: dict[str, Any],
 ) -> Artifact:
-    """Bolum 9.2: her export ciktisi icin zorunlu metadata ile kaydeder."""
+    """Section 9.2: registers each export output with the mandatory metadata."""
     artifact = Artifact(
         export_job_id=job.id,
         model_version_id=job.model_version_id,
@@ -1046,15 +1046,15 @@ async def register_artifact(
     return artifact
 
 
-# Metin butcesi: llama.cpp parca sayisi kadar pencere okur. Turkce/Ingilizce icin
-# token basina ~4 karakter kaba bir ust tahmindir; iki kat pay birakilir.
+# Text budget: llama.cpp reads as many windows as the chunk count. For Turkish/English
+# ~4 characters per token is a rough upper estimate; a 2x margin is left.
 CHARS_PER_TOKEN = 4
 TEXT_BUDGET_FACTOR = 2
 MAX_STAGED_CHARS = 64 * 1024 * 1024
 
 
 def _row_text(value: Any) -> str:
-    """Bir satirin metin alani: duz metin ya da sohbet mesajlarinin icerikleri."""
+    """Text field of a row: plain text or the contents of chat messages."""
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, list):
@@ -1069,10 +1069,11 @@ def _row_text(value: Any) -> str:
 async def stage_text_sources(
     session: AsyncSession, config: dict[str, Any], input_dir: Any
 ) -> dict[str, dict[str, Any]]:
-    """imatrix / degerlendirme metnini konteyner baslamadan calisma alanina yazar.
+    """Writes the imatrix / evaluation text to the workspace before the container starts.
 
-    Donen ozet (dosya, satir ve karakter sayisi, SHA-256) is tanimina girer ve
-    kalite raporunda kalir: yayinda hangi metinle olculdugu belgelenir.
+    The returned summary (file, row and character counts, SHA-256) goes into the job
+    spec and stays in the quality report: the publication records which text it was
+    measured with.
     """
     import contextlib
     import hashlib
@@ -1118,7 +1119,7 @@ async def stage_text_sources(
             )
         body = "\n\n".join(pieces)
         name = f"{section}.txt"
-        # En fazla 64 MB: olay dongusu (isci heartbeat'i) beklemesin.
+        # At most 64 MB, so the event loop (the worker heartbeat) does not wait.
         await asyncio.to_thread(Path(input_dir, name).write_text, body, encoding="utf-8")
         staged[section] = {
             "file": name,

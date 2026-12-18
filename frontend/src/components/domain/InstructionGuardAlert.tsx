@@ -13,9 +13,9 @@ import {
 } from '@/lib/instructionGuard'
 
 /**
- * Talimat izleme korumasinin sonucu: koruma egitimi durdurduysa hangi adimda
- * ve hangi checkpoint'in geri yuklendigi; yalnizca olcuyorsa dususun kendisi.
- * Kosu surerken de gosterilir: kullanici erken mudahale edebilsin.
+ * Result of the instruction-following guard: if the guard stopped training, at
+ * which step and which checkpoint was restored; if it only measures, the drop itself.
+ * Also shown while the run is in progress, so the user can step in early.
  */
 export function InstructionGuardAlert({
   series,

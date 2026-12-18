@@ -1,4 +1,4 @@
-"""Egitim job'i olusturma, on-ucus kontrolu ve yasam dongusu."""
+"""Training job creation, preflight check and lifecycle."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ from app.templates.common_config import LoraConfig, resolve_target_modules
 
 log = get_logger(__name__)
 
-# Etkin modaliteler. Ses Faz 7'de, gorsel ve tablo Faz 9'da acildi.
+# Enabled modalities. Audio was enabled in Phase 7, vision and tabular in Phase 9.
 ENABLED_MODALITIES = {
     Modality.TEXT,
     Modality.AUDIO,
@@ -105,10 +105,10 @@ def _config_target_modules(config: Any) -> list[str]:
 
 
 def _adapts_lm_head(config: Any) -> bool:
-    """Cikis katmani (`lm_head`) adaptorle ya da `modules_to_save` ile egitiliyor mu.
+    """Whether the output layer (`lm_head`) is trained by the adapter or via `modules_to_save`.
 
-    Oyleyse parcali kayip uygulanmaz (training/common/chunked_loss.py): tam
-    logit tahmini gecerlidir.
+    If so, the chunked loss is not applied (training/common/chunked_loss.py):
+    the full-logit estimate applies.
     """
     modules = {*_config_target_modules(config), *(getattr(config, "modules_to_save", None) or [])}
     return "lm_head" in modules
@@ -123,13 +123,13 @@ def estimate_total_steps(
 
 
 def train_row_count(version: DatasetVersion) -> int:
-    """Egitimde GERCEKTEN kullanilan satir sayisi: yalnizca train bolumu.
+    """Number of rows REALLY used in training: only the train split.
 
-    Adim tahmini eskiden versiyonun TOPLAM satir sayisini (validation ve
-    test dahil) kullaniyordu; `max_steps` verilmemis bir kosuda tahmin
-    ~%25 fazla cikiyor, ETA ve ilerleme cubugu buna gore yaniliyordu.
-    Bolum sayilari biliniyorsa train kullanilir; bilinmiyorsa toplam
-    (eski davranis) - uydurma bir oran uygulanmaz.
+    The step estimate used to use the version's TOTAL row count (validation and
+    test included); in a run without `max_steps` the estimate came out ~25% too
+    high, and the ETA and progress bar were wrong accordingly. If split counts
+    are known, train is used; if not, the total (old behaviour) - no made-up
+    ratio is applied.
     """
     counts = ((version.stats_json or {}).get("split") or {}).get("counts") or {}
     train = counts.get("train")
@@ -138,20 +138,20 @@ def train_row_count(version: DatasetVersion) -> int:
     return int(version.row_count or 0)
 
 
-# Bir sablonun config'inde `dataset_format` alani varsa (SFT) ve istemci
-# bu alani GONDERMEDIYSE, deger veri setinin KAYITLI formatindan gelir.
+# If a template's config has a `dataset_format` field (SFT) and the client did
+# NOT SEND it, the value comes from the dataset's STORED format.
 def resolve_dataset_format(
     spec: Any, raw_config: dict[str, Any], resolved: dict[str, Any], dataset_format: str
 ) -> None:
-    """Config'teki `dataset_format`i veri setinin kayitli formatina baglar.
+    """Ties the config's `dataset_format` to the dataset's stored format.
 
-    Canli yasandi (BUG-22): `messages` bicimli bir veri seti, varsayilan
-    config (`dataset_format="instruction"`) ile on-ucustan geciyordu;
-    egitim betigi satirlari `instruction` diye okuyup BOS istem/yanitlarla
-    egitiyordu. Veri setinin formati dogrulamada bir kez belirlenmistir ve
-    tek dogru kaynaktir: istemci alani hic gondermediyse o kullanilir.
-    Istemci ACIKCA farkli bir deger gonderdiyse on-ucus bunu hata olarak
-    bildirir (`dataset_format_config_mismatch`); sessizce duzeltilmez.
+    Happened live (BUG-22): a dataset in `messages` format passed preflight
+    with the default config (`dataset_format="instruction"`); the training
+    script read the rows as `instruction` and trained on EMPTY prompts/answers.
+    The dataset's format is determined once at validation and is the single
+    source of truth: if the client did not send the field at all, that is used.
+    If the client EXPLICITLY sent a different value, preflight reports it as
+    an error (`dataset_format_config_mismatch`); it is not fixed silently.
     """
     if "dataset_format" not in spec.config_model.model_fields:
         return
@@ -170,10 +170,10 @@ def preview_fingerprint_for_request(
     dataset_format: str,
     node: Any | None = None,
 ) -> str:
-    """Ham istek config'inden, onizleme ucunun uretecegi parmak izi.
+    """The fingerprint the preview endpoint would produce, from the raw request config.
 
-    Onizleme ucu ile `create_job` ayni cozumlemeyi (sema varsayilanlari +
-    veri seti formati) uygular; bu yardimci ikisini tek cagriya toplar.
+    The preview endpoint and `create_job` apply the same resolution (schema
+    defaults + dataset format); this helper gathers both into one call.
     """
     from app.services.tokenization import preview_fingerprint
 
@@ -191,18 +191,19 @@ def preview_fingerprint_for_request(
 
 
 def _is_full_finetune(config: Any) -> bool:
-    """Sablon LoRA adaptoru degil TUM agirliklari mi egitiyor."""
+    """Whether the template trains ALL weights rather than a LoRA adapter."""
     return not isinstance(config, LoraConfig) and not hasattr(config, "lora_r")
 
 
 async def _node_capacity_mb(node: Any | None) -> tuple[int, str]:
-    """On-ucusun karsilastirdigi bellek kapasitesi ve kaynagi (M6).
+    """Memory capacity preflight compares against, and its source (M6).
 
-    TEK kaynak `services/hardware.usable_memory_mb`: Donanim sayfasi ayni
-    orani kullanir. Isi alacak dugumun olculen bellegi biliniyorsa o;
-    bilinmiyorsa etkin donanim profili (secim -> olcum -> acikca isaretli
-    yedek). Eskiden yedek `settings.gpu_vram_total_mb` (8188) idi ve
-    kapasite sayfasiyla celisebiliyordu (BUG-DEPLOY-6).
+    The SINGLE source is `services/hardware.usable_memory_mb`: the Hardware page
+    uses the same ratio. If the measured memory of the node that will take the
+    job is known, that is used; otherwise the active hardware profile
+    (selection -> measurement -> explicitly marked fallback). The fallback used
+    to be `settings.gpu_vram_total_mb` (8188) and could contradict the
+    capacity page (BUG-DEPLOY-6).
     """
     total = int(getattr(node, "vram_total_mb", 0) or 0) if node is not None else 0
     if total > 0:
@@ -216,12 +217,13 @@ async def _node_capacity_mb(node: Any | None) -> tuple[int, str]:
 async def _device_capacity(
     session: AsyncSession, node: Any | None, requested: int | None
 ) -> tuple[int, str, int, int, int | None]:
-    """On kontrolun kapasitesi, oturumlarin tuttugu bellek ve kart.
+    """Preflight capacity, memory held by sessions, and the card.
 
-    Doner: (kullanilabilir bellek, kaynak, oturumlarin tuttugu MB, oturum sayisi,
-    kart). Tek kartta dugumun bellegi (eskisi gibi). Birden fazla kartta istenen
-    kartin; Otomatik iste oturumlar dusuldukten sonra en cok yeri kalan kartin
-    bellegi: kosucu da isi oraya yerlestirir (services/gpu_devices).
+    Returns: (usable memory, source, MB held by sessions, session count, card).
+    With a single card, the node's memory (as before). With several cards, the
+    requested card's memory; for an Automatic job, the memory of the card with
+    the most room left after subtracting sessions: the runner also places the
+    job there (services/gpu_devices).
     """
     from app.services.inference_capacity import reserved_by_sessions_mb
 
@@ -272,37 +274,37 @@ async def _load_base_model(session: AsyncSession, base_model_id: uuid.UUID) -> B
     return model
 
 
-# bitsandbytes CUDA cekirdeklerine baglidir. Bu secenekler onsuz
-# calismaz; `paged_*` ve `*_8bit` optimizer'lari da ayni pakete baglidir.
-# Tek kaynak `app.services.nodes`: ayni kontrol kapasite hesabi, egitim
-# on-ucusu ve degerlendirmede kullanilir. Eski adlar korunuyor ki bu
-# modulu iceriden kullanan cagrilar degismesin.
+# bitsandbytes depends on CUDA kernels. These options do not work without it;
+# the `paged_*` and `*_8bit` optimizers depend on the same package too.
+# The single source is `app.services.nodes`: the same check is used in the
+# capacity calculation, training preflight and evaluation. The old names are
+# kept so that callers using this module internally do not change.
 BITSANDBYTES_QUANTIZATIONS = nodes.BITSANDBYTES_QUANTIZATIONS
 _needs_bitsandbytes = nodes.needs_bitsandbytes
 _current_node = nodes.current_node
 
 
 def _quantization_allowed(quantization: str, supported: list[str]) -> bool:
-    """Secilen quantization bu taban modelde kullanilabilir mi?
+    """Can the selected quantization be used with this base model?
 
-    Katalogda IKI kelime dagarcigi karisik duruyor. Sablon enum'lari
-    "quantization yok" icin `none` der; egitim quantization katalogu ayni
-    seyi dtype'iyle birlikte soyler: `none-bf16`, `none-fp16`, `none-fp32`.
-    18 taban modelin 11'i `none`, 4'u `none-bf16/fp16` tasiyor.
+    TWO vocabularies are mixed in the catalog. Template enums say `none` for
+    "no quantization"; the training quantization catalog says the same thing
+    together with its dtype: `none-bf16`, `none-fp16`, `none-fp32`. 11 of the
+    18 base models carry `none`, 4 carry `none-bf16/fp16`.
 
-    Ikisi ayni seyi anlattigi icin karsilastirmada denk sayilirlar. Veriyi
-    tek dagarciga cevirmek daha temiz olurdu ama mevcut kayitlari
-    migration'la degistirmek gerekirdi; esdeglik burada kurulur ve
-    `test_base_model_quantizations_are_known` her iki dagarcigin da
-    disina cikilmasini engeller.
+    Since both mean the same thing, they are treated as equal in comparison.
+    Converting the data to a single vocabulary would be cleaner but would
+    require changing existing records with a migration; the equivalence is
+    established here and `test_base_model_quantizations_are_known` prevents
+    going outside both vocabularies.
     """
     return training_defaults.quantization_allowed(quantization, supported)
 
 
-# Kayit defterinde olan ama EGITIM isi olarak kuyruga alinamayan sablonlar.
-# `evaluation-only` degerlendirme hattinin kosturucusudur; egitim isi olarak
-# gonderildiginde `evaluate.py` `eval_run_id` arayip her seferinde KeyError
-# ile dusuyordu (BUG-23).
+# Templates that are in the registry but cannot be queued as a TRAINING job.
+# `evaluation-only` is the runner of the evaluation pipeline; when it was
+# submitted as a training job, `evaluate.py` looked for `eval_run_id` and
+# failed every time with a KeyError (BUG-23).
 NON_TRAINING_TEMPLATES: dict[str, str] = {
     "evaluation-only": (
         "'evaluation-only' bir egitim sablonu degildir; degerlendirme "
@@ -312,7 +314,7 @@ NON_TRAINING_TEMPLATES: dict[str, str] = {
 
 
 async def _quota_issue(session: AsyncSession, project_id: uuid.UUID) -> PreflightIssue | None:
-    """Kota asildiysa on-ucus hatasi; kural `quotas.assert_within`te tek yerde."""
+    """Preflight error if the quota is exceeded; the rule lives in `quotas.assert_within`."""
     from app.services import quotas
 
     try:
@@ -342,10 +344,10 @@ EARLY_STOPPING_WITHOUT_VALIDATION = (
 def early_stopping_issue(
     resolved: dict[str, Any], version: DatasetVersion
 ) -> PreflightIssue | None:
-    """Erken durdurma istenmis ama dogrulama bolumu yok (BUG-9).
+    """Early stopping requested but there is no validation split (BUG-9).
 
-    Bu kontrol yalnizca is olustururken vardi: on-ucus "Baslat"i yesil
-    gosteriyor, tiklayinca 422 geliyordu. Iki yol ayni kurali kullanir.
+    This check existed only at job creation: preflight showed "Start" as green,
+    and clicking it returned 422. Both paths use the same rule.
     """
     if not int(resolved.get("early_stopping_patience") or 0):
         return None
@@ -370,18 +372,20 @@ async def host_ram_issue(
     seq_len: int,
     config_fields: set[str],
 ) -> PreflightIssue | None:
-    """Isin host RAM ihtiyaci is konteynerinin sinirina sigiyor mu.
+    """Whether the job's host RAM need fits the job container's limit.
 
-    Unsloth checkpointing'i katman sinirlarini host RAM'e tasir: uzun baglamda
-    sinir GPU degil host RAM'dir (Arch, 15 GB RAM, 8 GB kart: Qwen3-1.7B 16K
-    tokende GPU'nun yarisini kullanirken 24K'da konteyner OOMKilled oldu).
-    Hugging Face yolunda ihtiyac baglamdan bagimsizdir (`HF_LLM_HOST_BASE_MB`);
-    masaustunde otomatik sinir onun altina dusebilir (2026-10-13: is 4,5
-    dakika sonra OOMKilled oldu). O yolda duzeltme onerisi yoktur.
-    Sinir ayardan gelir (`local_docker.configured_job_memory_limit_mb`):
-    sabit sinir asiliyorsa is kesin durdurulur (hata); otomatik sinir is
-    baslarken gorulen bos bellege baglidir (uyari). Birlesik bellekte bu pay
-    GPU tahminine eklenir; ayrica denetlenmez.
+    Unsloth checkpointing offloads layer boundaries to host RAM: with a long
+    context the limit is host RAM, not the GPU (Arch, 15 GB RAM, 8 GB card:
+    Qwen3-1.7B used half the GPU at 16K tokens while the container was
+    OOMKilled at 24K). On the Hugging Face path the need does not depend on
+    the context (`HF_LLM_HOST_BASE_MB`); on a desktop the automatic limit can
+    drop below it (2026-10-13: the job was OOMKilled after 4.5 minutes). That
+    path has no fix suggestion.
+    The limit comes from the settings (`local_docker.configured_job_memory_limit_mb`):
+    if a fixed limit is exceeded the job is stopped for sure (error); the
+    automatic limit depends on the free memory seen when the job starts
+    (warning). On unified memory this share is added to the GPU estimate; it
+    is not checked separately.
     """
     if estimate.host_ram_mb is None:
         return None
@@ -389,7 +393,7 @@ async def host_ram_issue(
 
     try:
         available: int | None = await asyncio.to_thread(local_docker.available_memory_mb)
-    except Exception:  # psutil okunamadi: olcum yok, uyari yok
+    except Exception:  # psutil could not be read: no measurement, no warning
         available = None
     limit, source = local_docker.configured_job_memory_limit_mb(available)
     budget = limit if limit is not None else (available if source == "kapali" else None)
@@ -400,8 +404,8 @@ async def host_ram_issue(
     unsloth = estimate.backend == "unsloth"
     fix = None
     if unsloth:
-        # Formul olcumle yukseltildiyse (kalibrasyon) butce ayni oranla kuculur;
-        # aksi halde onerilen uzunluk yine sigmaz.
+        # If the formula was raised by measurement (calibration) the budget shrinks
+        # by the same ratio; otherwise the suggested length would still not fit.
         fitting_seq = unsloth_host_seq_limit(
             shape, budget_mb=budget / estimate.host_ram_ratio, batch_size=batch_size
         )
@@ -454,11 +458,11 @@ async def host_ram_issue(
 def context_length_issue(
     shape: ModelShape, *, seq_len: int, config_fields: set[str]
 ) -> PreflightIssue | None:
-    """Dizi uzunlugu modelin destekledigi baglami asiyor mu (uyari).
+    """Whether the sequence length exceeds the context the model supports (warning).
 
-    Konum kodlamasi egitimde gorulmemis uzunluklara genellenmez; sema siniri
-    32K'ya cikinca kucuk baglamli bir modelde bu ayar sessizce kalite kaybi
-    olurdu.
+    Position encoding does not generalize to lengths unseen in training; once
+    the schema limit went up to 32K, this setting would silently lose quality
+    on a model with a small context.
     """
     if shape.context_length <= 0 or seq_len <= shape.context_length:
         return None
@@ -477,20 +481,21 @@ def context_length_issue(
     )
 
 
-# RoBERTa ailesinde konum tablosu dolgu ofsetiyle baslar: 514 konumun 512'si
-# dizi icindir (`padding_idx + 1`).
+# In the RoBERTa family the position table starts with a padding offset: 512 of
+# the 514 positions are for the sequence (`padding_idx + 1`).
 _POSITION_OFFSET_FAMILIES = frozenset({"roberta", "xlm-roberta", "camembert"})
 
 
 def encoder_positions_issue(
     base_model: BaseModelCatalog, *, seq_len: int, config_fields: set[str]
 ) -> PreflightIssue | None:
-    """Kodlayicida dizi uzunlugu modelin konum tablosunu asiyor mu (HATA).
+    """Whether the sequence length exceeds the encoder's position table (ERROR).
 
-    Causal LM'de bu bir uyaridir (konum kodlamasi uzun diziye genellenmeyebilir).
-    Mutlak konum tablolu kodlayicida (BERT, RoBERTa) tablo disindaki konum
-    egitimi indeks hatasiyla cokertir; sema siniri 8.192'ye cikinca (GitHub #3)
-    512 konumlu bir modelde bu ancak konteynerde gorulurdu.
+    For a causal LM this is a warning (position encoding may not generalize to
+    long sequences). In an encoder with an absolute position table (BERT,
+    RoBERTa) a position outside the table crashes training with an index
+    error; once the schema limit went up to 8,192 (GitHub #3), on a model with
+    512 positions this would only show up in the container.
     """
     positions = int(base_model.context_length or 0)
     if positions <= 0:
@@ -512,25 +517,26 @@ def encoder_positions_issue(
     )
 
 
-# Metin ureten (causal LM) sablonlarin bekledigi katalog gorevleri.
+# Catalog tasks expected by text-generating (causal LM) templates.
 _CAUSAL_TASKS = frozenset({"llm-sft", "llm-preference", "llm-pretrain"})
 
 
 def model_template_issues(spec: Any, base_model: BaseModelCatalog) -> list[PreflightIssue]:
-    """Taban model bu sablonla egitilebilir mi (BUG-3).
+    """Can the base model be trained with this template (BUG-3)?
 
-    Katalogda her modelin modalitesi ve gorev turleri yazili; on-ucus bunlara
-    bakmiyordu. Bir encoder (MiniLM) `llm-sft-lora` icin kuyruga aliniyor,
-    model yuklenirken ya da ilk adimda dusuyordu.
+    The catalog lists each model's modality and task types; preflight did not
+    look at them. An encoder (MiniLM) was queued for `llm-sft-lora` and failed
+    while loading the model or at the first step.
 
-    Kesin uyumsuzluk HATA'dir (modalite farkli; metin ureten sablona metin
-    uretmeyen model). Katalogda o gorev icin isaretlenmemis ama mimari
-    olarak calisabilecek model yalnizca UYARI alir: katalog eksik olabilir.
+    A definite mismatch is an ERROR (different modality; a non-generating
+    model for a text-generating template). A model not marked for that task
+    in the catalog but architecturally able to work gets only a WARNING: the
+    catalog may be incomplete.
     """
     issues: list[PreflightIssue] = []
     if base_model.weights_format == "gguf":
-        # GGUF nicemlenmis bir cikarim bicimidir (llama.cpp gradyan hesaplamaz,
-        # ADR-0009); yerel GGUF katalogda yalnizca oturum icin durur (GitHub #4).
+        # GGUF is a quantized inference format (llama.cpp does not compute gradients,
+        # ADR-0009); a local GGUF sits in the catalog only for sessions (GitHub #4).
         return [
             PreflightIssue(
                 code="gguf_not_trainable",
@@ -609,11 +615,12 @@ def model_template_issues(spec: Any, base_model: BaseModelCatalog) -> list[Prefl
 async def egress_preflight_issues(
     session: AsyncSession, base_model_id: uuid.UUID | None
 ) -> list[PreflightIssue]:
-    """ALLOW_TRAINING_EGRESS=false iken is kosabilir mi (compute/egress.py).
+    """Can the job run while ALLOW_TRAINING_EGRESS=false (compute/egress.py)?
 
-    local-docker: model paylasilan HF onbelleginde yoksa is indirme adiminda
-    duser; bu is kuyruga girmeden soylenir. local-process: ag duzeyinde
-    yalitim yapilamaz; bu acikca uyari olarak yazilir.
+    local-docker: if the model is not in the shared HF cache, the job fails at
+    the download step; this is said before the job is queued. local-process:
+    network-level isolation is not possible; this is written explicitly as a
+    warning.
     """
     import asyncio
 
@@ -646,11 +653,12 @@ async def egress_preflight_issues(
 def removed_field_issue(
     template_key: str, requested: dict[str, Any] | None
 ) -> PreflightIssue | None:
-    """Sablondan kalkan alanlar istekte varsa ne degistigini soyler.
+    """Tells what changed if the request has fields removed from the template.
 
-    Eski islerin config'leri ve kopyalari bu alanlari tasir; sablon onlari
-    okurken atar. Sessizce atmak, kullanicinin sectigini sandigi davranisi
-    gizlerdi: eski varsayilan referanssiz DPO'ydu, artik referansla kosar.
+    Configs and copies of old jobs carry these fields; the template drops them
+    when reading. Dropping them silently would hide the behaviour the user
+    thought they chose: the old default was DPO without a reference, now it
+    runs with a reference.
     """
     if template_key != "llm-orpo-lora" or not requested:
         return None
@@ -677,19 +685,20 @@ def removed_field_issue(
 async def _memory_budget_issue(
     session: AsyncSession, estimate_mb: float | int | None, device_index: int | None = None
 ) -> PreflightIssue | None:
-    """Coklu yuvada: is bellek butcesine hic sigmiyor mu, su an sigiyor mu.
+    """With multiple slots: does the job never fit the memory budget, does it fit now.
 
-    Kosucu ayni karari baslarken verir (services/admission); on kontrol onu
-    onceden soyler. Tek yuvada (defter kapali) sessizdir. Birden fazla kartta
-    istenen kartin (Otomatik: en cok bos yeri olan kartin) butcesi.
+    The runner makes the same decision at start (services/admission); preflight
+    says it in advance. With a single slot (ledger off) it is silent. With
+    several cards, the budget of the requested card (Automatic: the card with
+    the most free room).
     """
     from app.services import admission
 
     if not admission.enabled() or not estimate_mb:
         return None
     budget = await admission.snapshot(session, device_index=device_index)
-    # Ayrik GPU'da butce kartin kullanilabilir kismidir; ona sigmayan tahmini
-    # VRAM denetimi zaten hata olarak soyler.
+    # On a discrete GPU the budget is the usable part of the card; the VRAM
+    # check already reports an estimate that does not fit it as an error.
     if float(estimate_mb) > budget.budget_mb:
         if not budget.unified_memory:
             return None
@@ -725,18 +734,19 @@ async def _memory_budget_issue(
 
 
 async def preflight(session: AsyncSession, payload: PreflightRequest) -> PreflightResult:
-    """Egitim oncesi tum kontroller (Bolum 8.1).
+    """All checks before training (Section 8.1).
 
-    Kapasiteyi asan konfigurasyon kuyruga ALINMAZ; somut oneri uretilir.
+    A configuration that exceeds capacity is NOT queued; concrete suggestions
+    are produced.
     """
 
     issues: list[PreflightIssue] = []
     spec = get_template(payload.template_key)
-    # Isi alacak dugum. Duzeltme yamalari ve sure tahmini buna gore kurulur;
-    # bilinmiyorsa hicbir sey tahminle engellenmez.
+    # The node that will take the job. Fix patches and the duration estimate are
+    # built for it; if unknown, nothing is blocked on a guess.
     node = await _current_node(session)
     if payload.device_index is not None:
-        # Birden fazla GPU'lu makinede secilen kart bu makinede olmali.
+        # On a machine with several GPUs the selected card must be on this machine.
         try:
             gpu_devices.validate_request(node, payload.device_index)
         except ValidationError as exc:
@@ -749,19 +759,20 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     detail=exc.detail,
                 )
             )
-    # Gonderilmeyen alanlar `/templates`'in gosterdigi dugum varsayilaniyla.
+    # Fields not sent get the node default shown by `/templates`.
     config = spec.parse_config(training_defaults.fill_hardware_defaults(spec, payload.config, node))
     resolved = config.model_dump()
     config_fields = set(spec.config_model.model_fields)
-    # `auto` quantization (LLM sablonlari): aday bf16 LoRA; taban model ve
-    # bellek tahmini bilinince kesinlesir. Arka uc karari, dogrulama ve is
-    # kaydi somut degeri gorur; `auto` hicbir yere yazilmaz.
+    # `auto` quantization (LLM templates): the candidate is bf16 LoRA; it becomes
+    # final once the base model and the memory estimate are known. The backend
+    # decision, validation and job record see the concrete value; `auto` is
+    # written nowhere.
     auto_quantization = resolved.get("quantization") == training_defaults.AUTO_QUANTIZATION
     auto_reason: str | None = None
     if auto_quantization:
         resolved["quantization"] = training_defaults.UNQUANTIZED
-    # Onceki versiyondan baslayan iste adaptor ayarlari kaynaktan gelir; VRAM
-    # tahmini ve is kaydi gercekte kosacak degerleri gorur.
+    # In a job starting from a previous version the adapter settings come from the
+    # source; the VRAM estimate and the job record see the values that will really run.
     adapter_changes: dict[str, dict[str, Any]] = {}
     if payload.init_from_model_version_id is not None:
         source_config = await source_adapter_config(session, payload.init_from_model_version_id)
@@ -772,13 +783,13 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                 config_fields=config_fields,
                 requested=set(payload.config or {}),
             )
-    # Egitim arka ucu (Hugging Face / Unsloth). Taban model bilinince
-    # mimarisine gore yeniden karar verilir; is kaydina bu karar yazilir.
+    # Training backend (Hugging Face / Unsloth). Once the base model is known it is
+    # decided again by its architecture; this decision is written to the job record.
     backend_decision = training_backend.decide(
         template_key=spec.key, config=resolved, node=node, family=None
     )
 
-    # --- Sablon bir egitim sablonu mu ---------------------------------------
+    # --- Is the template a training template --------------------------------
     if spec.key in NON_TRAINING_TEMPLATES:
         issues.append(
             PreflightIssue(
@@ -789,10 +800,10 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             )
         )
 
-    # --- Kota --------------------------------------------------------------
-    # Kota eskiden yalnizca is OLUSTURULURKEN denetleniyordu: on-ucus
-    # "kuyruga alinabilir" deyip ardindan POST 409 `quota_exceeded` donuyordu
-    # (BUG-11). Tek kaynak `quotas.assert_within`; burada hata olarak gosterilir.
+    # --- Quota -------------------------------------------------------------
+    # The quota used to be checked only when the job was CREATED: preflight said
+    # "can be queued" and then POST returned 409 `quota_exceeded` (BUG-11). The
+    # single source is `quotas.assert_within`; here it is shown as an error.
     quota_issue = await _quota_issue(session, payload.project_id)
     if quota_issue is not None:
         issues.append(quota_issue)
@@ -839,10 +850,10 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     },
                 )
             )
-        # Sablon formati config'te de tasiyorsa (SFT: instruction/messages/
-        # sharegpt) ikisi ayni olmali. Egitim betigi satirlari config'teki
-        # formata gore okur; "messages" veri setiyle varsayilan
-        # "instruction" kalirsa her satir yanlis ayristirilirdi.
+        # If the template also carries the format in the config (SFT:
+        # instruction/messages/sharegpt) the two must match. The training script
+        # reads rows according to the format in the config; if a "messages"
+        # dataset kept the default "instruction", every row would be parsed wrong.
         format_options = training_defaults.enum_options(spec.config_model, "dataset_format")
         configured_format = resolved.get("dataset_format")
         if (
@@ -900,8 +911,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             and "problem_type" in config_fields
             and resolved.get("problem_type") == "single_label"
         ):
-            # Egitim betigi tek etiketli yolda listeyi sozluk anahtari yapar
-            # ve KeyError ile coker; kuyruga almadan once soylenir.
+            # The training script uses the list as a dict key on the single-label
+            # path and crashes with a KeyError; this is said before queueing.
             issues.append(
                 PreflightIssue(
                     code="multi_label_data",
@@ -942,7 +953,7 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             )
         )
 
-    # --- Taban model ve VRAM ---------------------------------------------
+    # --- Base model and VRAM ---------------------------------------------
     vram_payload: dict[str, Any] = {}
     if spec.requires_base_model:
         if payload.base_model_id is None:
@@ -964,14 +975,14 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             backend_decision = training_backend.decide(
                 template_key=spec.key, config=resolved, node=node, family=base_model.family
             )
-            # Bos birakilan alanlar (lora_dropout) kosacak arka ucun degerini
-            # alir; VRAM tahmini ve is kaydi somut degeri gorur.
+            # Fields left empty (lora_dropout) get the value of the backend that
+            # will run; the VRAM estimate and job record see the concrete value.
             training_backend.fill_backend_defaults(resolved, backend_decision.backend)
-            # Sablon quantization SECIMI sunmuyorsa (encoder ince ayari,
-            # tablo, gorsel) dogrulanacak bir sey de yoktur. Eskiden burada
-            # varsayilan olarak "none" konuluyor ve katalogu `none-bf16`
-            # diyen modellerde on-ucus HATA veriyordu: ayni sablon, secilen
-            # BERT'e gore calisiyor ya da calismiyordu.
+            # If the template offers no quantization CHOICE (encoder fine-tuning,
+            # tabular, vision) there is nothing to validate either. Previously
+            # "none" was put here as a default and preflight gave an ERROR on
+            # models whose catalog says `none-bf16`: the same template worked or
+            # not depending on the selected BERT.
             offers_choice = "quantization" in spec.config_model.model_fields
             quantization = str(resolved.get("quantization", ""))
             supported = [str(q) for q in (base_model.supported_quantizations or [])]
@@ -1015,8 +1026,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     )
                 )
             elif base_model.requires_hf_token and base_model.hf_id and not base_model.local_path:
-                # Token var ama bu depoya erisim izni olmayabilir (or. Meta'nin
-                # onayi): is kuyruga girip indirmede dusmesin.
+                # There is a token but it may not have access to this repo (e.g.
+                # Meta's approval): the job must not get queued and fail at download.
                 denied = await hf_import.gated_access_error(base_model.hf_id, await get_hf_token())
                 if denied is not None:
                     issues.append(
@@ -1031,16 +1042,16 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                             },
                         )
                     )
-            # Dogrulama bir GPU'ya baglidir. Seed kayitlari RTX 4060 icin
-            # yazilmistir; baska bir makinede "dogrulandi" demek olculmemis
-            # bir guven satmak olur, bu yuzden hangi GPU oldugu soylenir.
+            # Verification is tied to a GPU. The seed records were written for an
+            # RTX 4060; saying "verified" on another machine would sell unmeasured
+            # confidence, so which GPU it was is stated.
             current_gpu = node.gpu_model if node else None
 
-            # bitsandbytes CUDA'ya baglidir. Kapasite hesaplayicisi bunu
-            # zaten soyluyordu ama EGITIM on-ucusu bakmiyordu: Apple
-            # Silicon'da varsayilan konfigurasyon (4bit-nf4 +
-            # paged_adamw_8bit) kuyruga aliniyor, model yuklenirken
-            # `PackageNotFoundError` ile dusuyordu. Engel burada kurulur.
+            # bitsandbytes depends on CUDA. The capacity calculator already said
+            # so, but TRAINING preflight did not check: on Apple Silicon the
+            # default configuration (4bit-nf4 + paged_adamw_8bit) was queued and
+            # failed with `PackageNotFoundError` while loading the model. The
+            # block is set up here.
             bnb_fields = _needs_bitsandbytes(resolved)
             if bnb_fields and node is not None and node.backend not in {"cuda", "rocm"}:
                 bnb_fix = training_defaults.bitsandbytes_fix(bnb_fields, supported)
@@ -1059,8 +1070,8 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                             )
                         ),
                         field=bnb_fields[0],
-                        # `variant`: arayuz iki cumleden hangisini kuracagini
-                        # buradan okur (yama var / model yalnizca 4-8 bit).
+                        # `variant`: the UI reads from here which of the two
+                        # sentences to build (patch exists / model only 4-8 bit).
                         detail={
                             "backend": node.backend,
                             "fields": bnb_fields,
@@ -1094,15 +1105,15 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                     )
                 )
 
-            # Tam ince ayarda (LoRA'siz encoder sablonlari) HER parametrenin
-            # gradyani ve optimizer durumu vardir. Eskiden `full_finetune`
-            # gecilmiyordu; LoRA formulu q/v icin minik bir sayi uretiyordu
-            # (MiniLM: gradyan 0.3 MB, gercekte ~90 MB) ve 800 MB sabit ek
-            # yuk hatayi kucuk modelde gizliyordu (BUG-2). Bu sablonlarda
-            # optimizer secimi yoktur: Trainer varsayilani AdamW (fp32 durum).
+            # In full fine-tuning (encoder templates without LoRA) EVERY parameter
+            # has a gradient and optimizer state. `full_finetune` used to not be
+            # passed; the LoRA formula produced a tiny number for q/v (MiniLM:
+            # gradient 0.3 MB, really ~90 MB) and the 800 MB fixed overhead hid
+            # the error on small models (BUG-2). These templates have no optimizer
+            # choice: the Trainer default AdamW (fp32 state).
             full_finetune = _is_full_finetune(config)
-            # Acik cikarim oturumlarinin tuttugu bellek egitime kalmaz. Birden
-            # fazla kartta kapasite isin kartinin (Otomatik: en uygun kartin).
+            # Memory held by open inference sessions is not left for training. With
+            # several cards the capacity is the job's card (Automatic: the best card).
             (
                 capacity_mb,
                 capacity_source,
@@ -1143,36 +1154,36 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                 "capacity_mb": capacity_mb,
                 "profile": base_model.vram_profile_json or {},
                 "full_finetune": full_finetune,
-                # Sozcuk dagarcigi boyutunda logit yalnizca metin/konusma
-                # URETEN modellerde vardir; encoder'in basligi sinif sayisi
-                # kadardir.
+                # Logits of vocabulary size exist only in models that GENERATE
+                # text/speech; an encoder's head is as large as the class
+                # count.
                 "vocab_logits": spec.produces_causal_lm or spec.task_type == TaskType.ASR,
-                # Olculen tepe degerler arka uca gore ayrilir: Unsloth olcumu
-                # Hugging Face tahminini (ve tersi) kalibre etmez.
+                # Measured peak values are separated by backend: an Unsloth
+                # measurement does not calibrate the Hugging Face estimate (and vice versa).
                 "backend": backend_decision.backend,
-                # CUDA disinda egitim fp32'dir (training/common/device.py).
+                # Outside CUDA training is fp32 (training/common/device.py).
                 "device": str(getattr(node, "backend", "") or "cuda"),
-                # Goruntu ve seste `max_seq_length` yoktur: konumlar yamadan,
-                # ses suresinden ve etiket uzunlugundan gelir.
+                # Images and audio have no `max_seq_length`: positions come from
+                # patches, audio duration and label length.
                 "activation": activation_shape(
                     str(spec.task_type),
                     resolved,
                     seq_len=int(resolved.get("max_seq_length", 512)),
                     causal_lm=spec.produces_causal_lm,
                 ),
-                # Birlesik bellekte Unsloth'un host'a tasidigi pay ayni havuzdadir.
+                # On unified memory the share Unsloth offloads to the host is in the same pool.
                 "unified_memory": unified_memory,
-                # SFT ve CPT'de HF yolu parcali kayip kullanir: logit tensoru tek
-                # parca kadardir (lm_head adaptorle egitilmiyorsa).
+                # In SFT and CPT the HF path uses a chunked loss: the logit tensor is
+                # one chunk (unless lm_head is trained by the adapter).
                 "chunked_logits": spec.key in CHUNKED_LOSS_TEMPLATES
                 and backend_decision.backend == "hf"
                 and not _adapts_lm_head(config),
-                # HF yolunda dil modeli LoRA'sinin host RAM'i de tahmin edilir:
-                # otomatik is siniri masaustunde ihtiyacin altina dusebilir.
+                # On the HF path the host RAM of language model LoRA is estimated too:
+                # on a desktop the automatic job limit can drop below the need.
                 "hf_host_ram": spec.produces_causal_lm
                 and backend_decision.backend == "hf"
                 and not full_finetune,
-                # Unsloth'ta dropout birlesik LoRA cekirdeklerini kapatir.
+                # With Unsloth, dropout turns off the fused LoRA kernels.
                 "lora_dropout": (
                     float(resolved["lora_dropout"])
                     if isinstance(resolved.get("lora_dropout"), int | float)
@@ -1210,25 +1221,25 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                         },
                     )
                 )
-            # Oneri motoru donanimi ve sablonu bilmez; burada uygulanabilir
-            # olanlar ayiklanir (MPS'te "4-bit'e gecin" onerilmez).
+            # The suggestion engine knows neither the hardware nor the template; the
+            # applicable ones are filtered here ("switch to 4-bit" is not suggested on MPS).
             estimate.suggestions = training_defaults.usable_suggestions(
                 estimate.suggestions,
                 config_fields=config_fields,
                 node=node,
                 supported_quantizations=supported,
             )
-            # Her oneri kendi config yamasini tasir (`fix`): gostergedeki
-            # "Uygula" batch'i 1 yaparken birikimi de ayni oranda artirir.
-            # Eskiden yalnizca `field`/`value` uygulaniyordu; efektif batch
-            # sessizce kuculuyordu.
+            # Each suggestion carries its own config patch (`fix`): the "Uygula"
+            # (apply) in the indicator sets batch to 1 and raises accumulation by
+            # the same ratio. Previously only `field`/`value` was applied; the
+            # effective batch shrank silently.
             for suggestion in estimate.suggestions:
                 patch = training_defaults.suggestion_fix([suggestion], resolved, config_fields)
                 if patch is not None:
                     suggestion["fix"] = patch
             vram_payload = estimate.to_dict()
             vram_payload["capacity_source"] = capacity_source
-            # Birden fazla kartta kapasitenin hangi karttan geldigi.
+            # With several cards, which card the capacity comes from.
             if gpu_devices.is_multi_gpu(node):
                 vram_payload["device_index"] = capacity_device
             vram_payload["reserved_by_sessions_mb"] = reserved_mb
@@ -1313,10 +1324,10 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
                 if positions_issue is not None:
                     issues.append(positions_issue)
 
-    # --- Onceki versiyonun agirliklarindan baslama -----------------------
-    # Is olusturulurken ayni kontrol ozgul hata kodlariyla yapilir; on-ucus
-    # ayni sonucu tiklamadan ONCE gosterir (BUG-10: alan eskiden hic
-    # okunmuyordu).
+    # --- Starting from a previous version's weights ----------------------
+    # The same check runs at job creation with specific error codes; preflight
+    # shows the same result BEFORE the click (BUG-10: the field used to not be
+    # read at all).
     if payload.init_from_model_version_id is not None:
         try:
             await resolve_init_from_version(
@@ -1372,7 +1383,7 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
         for finding in backend_decision.findings
     )
 
-    # --- Modalite kapisi ---------------------------------------------------
+    # --- Modality gate -----------------------------------------------------
     if spec.modality not in ENABLED_MODALITIES:
         issues.append(
             PreflightIssue(
@@ -1383,7 +1394,7 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             )
         )
 
-    # --- Disk esigi --------------------------------------------------------
+    # --- Disk threshold ----------------------------------------------------
     disk = await disk_status(session)
     if disk.over_threshold:
         issues.append(
@@ -1402,7 +1413,7 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             )
         )
 
-    # --- Kuyruk durumu -----------------------------------------------------
+    # --- Queue status ------------------------------------------------------
     active = int(
         (
             await session.execute(
@@ -1451,7 +1462,7 @@ async def preflight(session: AsyncSession, payload: PreflightRequest) -> Preflig
             max_steps=resolved.get("max_steps"),
         )
 
-    # Taban model secilmemisse arka uc karari ilk karardir.
+    # If no base model is selected, the backend decision is the initial decision.
     training_backend.fill_backend_defaults(resolved, backend_decision.backend)
     duration = await estimate_duration(
         session,
@@ -1512,17 +1523,18 @@ async def create_job(
             code="tokenization_preview_required",
         )
 
-    # Kota IS OLUSTURULURKEN: kuyruga girmis bir isi yarida kesmek
-    # harcanan GPU saatini bosa atardi.
+    # Quota AT JOB CREATION: cutting off a job already in the queue would waste
+    # the GPU hours spent.
     from app.services import quotas
 
     await quotas.assert_within(session, payload.project_id)
 
-    # Erken durdurma bir dogrulama bolumu ister. Bunu konteynere
-    # birakmak, kullaniciyi kuyruga girip dusen bir isle bekletirdi:
-    # bolum sayilari zaten veri seti versiyonunda yazili. On-ucus da ayni
-    # kurali `early_stopping_issue` ile gosterir; burada ozgul kodla (422)
-    # reddedilir ki istemci nedeni genel `preflight_failed`ten ayirabilsin.
+    # Early stopping needs a validation split. Leaving this to the container
+    # would make the user wait for a job that gets queued and fails: the split
+    # counts are already written in the dataset version. Preflight shows the
+    # same rule via `early_stopping_issue`; here it is rejected with a specific
+    # code (422) so the client can tell the reason apart from the generic
+    # `preflight_failed`.
     if int(payload.config.get("early_stopping_patience") or 0) and payload.dataset_version_id:
         dataset_version = (
             await session.execute(
@@ -1537,11 +1549,11 @@ async def create_job(
                 detail={"counts": counts},
             )
 
-    # Onceki bir versiyonun agirliklarindan baslamak (SFT -> DPO).
-    # Devam etmekle AYNI ANDA istenemez: biri egitim durumunu geri
-    # yukler, digeri sifirdan baslar. Ikisini birden kabul etmek,
-    # hangisinin kazandigini konteynere birakmak olurdu. On-ucustan ONCE
-    # denetlenir ki istemci genel `preflight_failed` yerine ozgul kodu alsin.
+    # Starting from a previous version's weights (SFT -> DPO).
+    # It cannot be requested AT THE SAME TIME as resuming: one restores the
+    # training state, the other starts from scratch. Accepting both would
+    # leave it to the container to decide which wins. Checked BEFORE preflight
+    # so the client gets the specific code instead of the generic `preflight_failed`.
     if payload.init_from_model_version_id is not None:
         if payload.resume_from_checkpoint_id is not None:
             raise ValidationError(
@@ -1566,8 +1578,8 @@ async def create_job(
             dataset_version_id=payload.dataset_version_id,
             base_model_id=payload.base_model_id,
             device_index=payload.device_index,
-            # Adaptor ayarlari kaynak versiyondan alinir; is kaydi ve VRAM
-            # tahmini gercekte kosacak degerleri gorur (on-ucusla ayni).
+            # Adapter settings are taken from the source version; the job record and
+            # the VRAM estimate see the values that will really run (same as preflight).
             init_from_model_version_id=payload.init_from_model_version_id,
         ),
     )
@@ -1576,9 +1588,10 @@ async def create_job(
         if any(i.code == "disk_threshold_exceeded" for i in errors):
             from app.services import webhooks
 
-            # Isi reddeden surec diski DOGRU yerden olcer (verinin yasadigi
-            # disk). Host'ta calisan bir worker'in GC olcumu baska bir diske
-            # bakabilir; alarm yalnizca ona bagli olsaydi hic calmazdi.
+            # The process that rejects the job measures the disk at the RIGHT place
+            # (the disk where the data lives). The GC measurement of a worker running
+            # on the host may look at another disk; an alarm tied only to it would
+            # never fire.
             await webhooks.notify_disk_state(result.disk or {})
             raise ResourceExhaustedError(
                 errors[0].message,
@@ -1606,10 +1619,10 @@ async def create_job(
             user_id=user_id,
         )
 
-    # Tokenizasyon onizlemesi SUNUCUDA dogrulanir (BUG-5): parmak izi, bu
-    # veri seti + taban model + render ayarlari icin sunucunun urettigi
-    # onizlemeden gelmelidir. Eskiden herhangi bir dize ("bogus") kabul
-    # ediliyordu; "zorunlu onizleme" yalnizca istemci tarafindaydi.
+    # The tokenization preview is verified ON THE SERVER (BUG-5): the fingerprint
+    # must come from a preview the server produced for this dataset + base model
+    # + render settings. Previously any string ("bogus") was accepted; the
+    # "required preview" existed only on the client side.
     if spec.requires_tokenization_preview:
         from app.services.tokenization import assert_preview_fingerprint
 
@@ -1621,9 +1634,9 @@ async def create_job(
             config=result.resolved_config,
         )
 
-    # Devam edilecek checkpoint TIKLAMA ANINDA dogrulanir. Bu koruma
-    # "Devam ettir" yolunda vardi, burada yoktu: yabanci bir sablonun
-    # checkpoint'i 201 ile kabul ediliyordu.
+    # The checkpoint to resume from is validated AT CLICK TIME. This guard existed
+    # on the "Devam ettir" (resume) path but not here: a checkpoint of a foreign
+    # template was accepted with 201.
     if payload.resume_from_checkpoint_id is not None:
         await assert_resume_checkpoint_usable(
             session,
@@ -1656,7 +1669,7 @@ async def create_job(
         tags=list(payload.tags),
         resume_from_checkpoint_id=payload.resume_from_checkpoint_id,
         init_from_model_version_id=payload.init_from_model_version_id,
-        # On-ucusun karari; kosucu imaji buradan secer (Unsloth ya da HF).
+        # Preflight's decision; the runner picks the image from here (Unsloth or HF).
         training_backend=result.training_backend.get("backend") or None,
         requested_device_index=payload.device_index,
         created_by_id=user_id,
@@ -1736,9 +1749,9 @@ async def latest_run(session: AsyncSession, job_id: uuid.UUID) -> TrainingRun | 
 
 
 async def queue_position(session: AsyncSession, job: TrainingJob) -> int | None:
-    """Kuyruktaki sira: arq'in kullandigi puanla ayni kural (queue.priority_time).
+    """Position in the queue: same rule as the score arq uses (queue.priority_time).
 
-    Puan `kuyruga girme - (1000 - oncelik) saat`; kucuk puan once calisir.
+    Score is `enqueue time - (1000 - priority) hours`; a smaller score runs first.
     """
     from sqlalchemy import literal_column
 
@@ -1780,11 +1793,12 @@ async def request_cancel(
             payload_json={"cancel_requested": True, "reason": reason},
         )
     )
-    # Henuz baslamamis job'i ve kosucusu kalmamis (baglantisi kopmus) job'i
-    # dogrudan iptal et. Eskiden kopmus is ne iptal ediliyor (durum degismiyordu)
-    # ne de siliniyordu ("once iptal edin"): "Baglantisi kopan isler" listesinde
-    # sonsuza dek kaliyordu. Is hala bir yerde yasiyorsa kosucusu iptal istegini
-    # gorur ve konteyneri durdurur.
+    # Cancel a job that has not started yet, or one whose runner is gone (lost
+    # connection), directly. A disconnected job used to be neither cancelled (its
+    # status did not change) nor deleted ("cancel it first"): it stayed forever
+    # in the "Baglantisi kopan isler" (disconnected jobs) list. If the job is
+    # still alive somewhere, its runner sees the cancel request and stops the
+    # container.
     if job.status in {str(JobStatus.QUEUED), str(JobStatus.ORPHANED)}:
         orphaned = job.status == str(JobStatus.ORPHANED)
         job.status = str(job_state.assert_transition(job.status, JobStatus.CANCELLED))
@@ -1805,7 +1819,7 @@ async def request_cancel(
 
 
 def _common_issues(issue_lists: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Her denemede ortak olan on-ucus sorunlari (koda gore), ilk gorulen haliyle."""
+    """Preflight issues common to every trial (by code), as first seen."""
     if not issue_lists or any(not issues for issues in issue_lists):
         return []
     shared = set.intersection(*({issue["code"] for issue in issues} for issues in issue_lists))
@@ -1813,12 +1827,12 @@ def _common_issues(issue_lists: list[list[dict[str, Any]]]) -> list[dict[str, An
 
 
 async def plan_sweep(session: AsyncSession, payload: Any) -> dict[str, Any]:
-    """Taramayi OLUSTURMADAN her denemenin on-ucus sonucunu dondurur.
+    """Returns the preflight result of each trial WITHOUT CREATING the sweep.
 
-    Kullanici "Tarama baslat"a basmadan once hangi kombinasyonun kuyruga
-    girecegini, hangisinin neden reddedilecegini ve tahmini VRAM/sureyi
-    gorur. Kurallar `create_job`in on-ucusuyla AYNIDIR (ayni `preflight`
-    cagrisi); hicbir kayit yazilmaz.
+    Before pressing "Tarama baslat" (start sweep), the user sees which
+    combination will be queued, which will be rejected and why, and the
+    estimated VRAM/duration. The rules are the SAME as `create_job`'s preflight
+    (the same `preflight` call); no record is written.
     """
     from app.services import sweeps as sweep_service
     from app.services.metric_semantics import lower_is_better
@@ -1855,8 +1869,8 @@ async def plan_sweep(session: AsyncSession, payload: Any) -> dict[str, Any]:
                 ),
             )
         except ValidationError as error:
-            # Alanlar arasi kural (or. lora_alpha / lora_r) tek tek degerde
-            # degil, kombinasyonda bozulur.
+            # A cross-field rule (e.g. lora_alpha / lora_r) breaks on the
+            # combination, not on a single value.
             issues.append(
                 PreflightIssue(
                     code=error.code,
@@ -1913,8 +1927,8 @@ async def plan_sweep(session: AsyncSession, payload: Any) -> dict[str, Any]:
         "lower_is_better": lower_is_better(metric_key),
         "metric_options": sweep_service.metric_options(spec.key),
         "requires_tokenization_preview": spec.requires_tokenization_preview,
-        # Sure yalnizca OLCULMUS denemelerden toplanir; olculmeyen varsa
-        # toplam eksik sayilir, uydurulmaz.
+        # Duration is summed only from MEASURED trials; if any is unmeasured the
+        # total counts as incomplete, it is not made up.
         "estimated_seconds": sum(durations) if durations else None,
         "estimated_trials": len(durations),
     }
@@ -1926,19 +1940,19 @@ async def create_sweep(
     *,
     user_id: uuid.UUID,
 ) -> tuple[Any, list[Any]]:
-    """Arama uzayini denemelere acar ve her birini NORMAL is olarak kurar.
+    """Expands the search space into trials and sets each one up as a NORMAL job.
 
-    Her deneme `create_job`tan gecer: on-ucus, VRAM kapisi, disk esigi,
-    tokenizasyon onizlemesi. On-ucusun reddettigi kombinasyon sessizce
-    atilmaz; gerekcesiyle birlikte taramaya yazilir. Boylece "8 deneme
-    istedim, 5'i kosuyor" durumu aciklanabilir kalir.
+    Each trial goes through `create_job`: preflight, VRAM gate, disk threshold,
+    tokenization preview. A combination rejected by preflight is not dropped
+    silently; it is written to the sweep together with its reason. So the
+    case "I asked for 8 trials, 5 are running" stays explainable.
     """
     from app.models.sweep import HyperparameterSweep
     from app.schemas.training import JobCreate
     from app.services import sweeps as sweep_service
 
-    # Alan adlari, degerler ve sabit ayarlar ONCE dogrulanir: sorun degerin
-    # kendisindeyse tarama hic olusturulmaz ve hangi alan oldugu soylenir.
+    # Field names, values and fixed settings are validated FIRST: if the problem is
+    # in the value itself, the sweep is not created at all and the field is named.
     combinations = sweep_service.prepare(
         payload.template_key,
         payload.search_space,
@@ -1949,10 +1963,10 @@ async def create_sweep(
     )
     metric_key = sweep_service.normalize_metric_key(payload.template_key, payload.metric_key)
 
-    # TARAMA CAPINDAKI kosullar denemeye gore degismez; her denemeyi tek
-    # tek "reddedildi" diye yazmak yerine tarama hic olusturulmaz (409).
-    # Canli yasandi (BUG-12): kota 0 iken tarama 201 + `failed` ile
-    # olusuyor, her deneme `quota_exceeded` ile "reddediliyordu".
+    # SWEEP-WIDE conditions do not vary per trial; instead of writing every trial
+    # as "rejected" one by one, the sweep is not created at all (409).
+    # Happened live (BUG-12): with quota 0 the sweep was created with 201 +
+    # `failed`, and every trial was "rejected" with `quota_exceeded`.
     from app.services import quotas
 
     not_trainable = NON_TRAINING_TEMPLATES.get(payload.template_key)
@@ -2012,17 +2026,16 @@ async def create_sweep(
             tokenization_preview_fingerprint=payload.tokenization_preview_fingerprint,
         )
         try:
-            # Her deneme kendi SAVEPOINT'inde kurulur: reddedilen bir
-            # denemenin yarim kalan yazimlari (or. model kaydi) oturumu
-            # kirletmez.
+            # Each trial is set up in its own SAVEPOINT: the half-done writes of a
+            # rejected trial (e.g. the model record) do not pollute the session.
             async with session.begin_nested():
                 job = await create_job(session, create, user_id=user_id)
         except (ValidationError, ConflictError, PreconditionError) as error:
-            # Denemeye OZGU red (VRAM'i asan kombinasyon, gecersiz deger,
-            # erken durdurma kosulu...). Eskiden `PreconditionError`
-            # (on-ucus reddi) burada yakalanmiyordu: tek bir kombinasyonun
-            # VRAM'i asmasi TUM taramayi 409 ile dusuruyor, gecerli
-            # denemeler de kosmuyordu (BUG-19).
+            # Trial-SPECIFIC rejection (combination exceeding VRAM, invalid value,
+            # early stopping condition...). Previously `PreconditionError`
+            # (preflight rejection) was not caught here: a single combination
+            # exceeding VRAM failed the WHOLE sweep with 409, and valid trials did
+            # not run either (BUG-19).
             detail = dict(getattr(error, "detail", None) or {})
             rejected.append(
                 {
@@ -2030,8 +2043,8 @@ async def create_sweep(
                     "code": getattr(error, "code", None),
                     "reason": str(error),
                     "issues": list(detail.pop("issues", None) or []),
-                    # Kodun metnindeki sayilar (or. sablon adi) arayuzde
-                    # cevrilerek kurulur.
+                    # Numbers in the code's text (e.g. the template name) are
+                    # built in the UI with translation.
                     "detail": {
                         key: value
                         for key, value in detail.items()
@@ -2044,17 +2057,17 @@ async def create_sweep(
         jobs.append(job)
 
     if not jobs:
-        # Hicbir deneme kuyruga giremiyorsa tarama OLUSTURULMAZ: 201 +
-        # `failed` donmek, kullaniciya "tarama basladi" dedirtip bitmeyecek
-        # bir kayit birakmakti. Her denemenin reddedilme nedeni yanitta.
+        # If no trial can be queued, the sweep is NOT CREATED: returning 201 +
+        # `failed` made the user think "the sweep started" and left a record that
+        # would never finish. The rejection reason of each trial is in the response.
         raise PreconditionError(
             "Taramanin hicbir denemesi kuyruga alinamadi; tarama olusturulmadi.",
             code="sweep_no_viable_trials",
             detail={
                 "rejected": rejected,
                 "requested": len(combinations),
-                # Butun denemeleri dusuren ORTAK neden (or. veri seti secilmedi):
-                # denemeye degil taramanin kendisine aittir, bir kez soylenir.
+                # The COMMON reason that failed all trials (e.g. no dataset selected):
+                # it belongs to the sweep itself, not to a trial, and is said once.
                 "issues": _common_issues(
                     [
                         entry["issues"]
@@ -2079,18 +2092,19 @@ async def create_sweep(
 
 
 async def delete_sweep(session: AsyncSession, sweep: Any) -> dict[str, int]:
-    """Taramayi siler; KOSMUS deneme verisi kaybolmaz.
+    """Deletes the sweep; data of trials that RAN is not lost.
 
-    - Bekleyen ya da kosan denemesi olan tarama silinmez: once durdurulur.
-      Aksi halde kuyruktaki is sahibi olmayan bir deneme olarak kosardi.
-    - Hic kosmamis denemeler (kuyruktayken iptal, on-ucusta dusen) yalnizca
-      liste kalabaligidir; taramayla birlikte silinir.
-    - Kosmus denemelerin checkpoint'leri, metrikleri, model versiyonlari ve
-      degerlendirmeleri vardir. Silinmezler: taramadan ayrilir ve Egitimler
-      sayfasinda siradan egitim olarak kalir; yonetimleri (checkpoint silme,
-      saklama politikasi) oradan yapilir.
-    - Tarama icin acilan ve hic versiyonu olmayan model kaydi da silinir;
-      taramadan ONCE var olan model (ayni ad yeniden kullanildiysa) korunur.
+    - A sweep with pending or running trials is not deleted: stop it first.
+      Otherwise the queued job would run as a trial without an owner.
+    - Trials that never ran (cancelled while queued, failed at preflight) are
+      only list clutter; they are deleted with the sweep.
+    - Trials that ran have checkpoints, metrics, model versions and
+      evaluations. They are not deleted: they are detached from the sweep and
+      stay on the Trainings page as ordinary trainings; they are managed from
+      there (checkpoint deletion, retention policy).
+    - The model record opened for the sweep that has no versions is deleted
+      too; a model that existed BEFORE the sweep (if the same name was reused)
+      is kept.
     """
     from app.models.model import ModelVersion
     from app.models.sweep import HyperparameterSweep
@@ -2116,7 +2130,7 @@ async def delete_sweep(session: AsyncSession, sweep: Any) -> dict[str, int]:
     never_ran = [job_id for job_id in job_ids if job_id not in ran]
     model_ids = {job.fine_tuned_model_id for job in jobs if job.fine_tuned_model_id}
 
-    # Toplu silme: olaylar ve kaynak ayirmalari veritabaninda cascade ile gider.
+    # Bulk delete: events and resource allocations go with the cascade in the database.
     if never_ran:
         await session.execute(delete(TrainingJob).where(TrainingJob.id.in_(never_ran)))
     if ran:
@@ -2155,12 +2169,12 @@ async def delete_sweep(session: AsyncSession, sweep: Any) -> dict[str, int]:
 
 
 def time_limit_issue(duration: dict[str, Any]) -> PreflightIssue | None:
-    """Olculmus sure tahmini is suresi sinirini asiyorsa uyari.
+    """Warning if the measured duration estimate exceeds the job duration limit.
 
-    Canli (2026-10-21): ~34 saatlik egitim 24 saatlik sinirla kuyruga girdi,
-    on-ucus hicbir sey soylemedi. Olcum yoksa (bu model bu donanimda ilk kez)
-    sayi uydurulmaz; kosu sirasindaki izleyici ilk dakikalarda uyarir
-    (`runner._watch_deadline`).
+    Live (2026-10-21): a ~34-hour training was queued with a 24-hour limit and
+    preflight said nothing. Without a measurement (first time for this model
+    on this hardware) no number is made up; the watcher during the run warns
+    in the first minutes (`runner._watch_deadline`).
     """
     if not duration.get("measured"):
         return None
@@ -2199,7 +2213,7 @@ def time_limit_issue(duration: dict[str, Any]) -> PreflightIssue | None:
     )
 
 
-# Devam isinin adina eklenen ek(ler): zincirde yalnizca sonuncusu kalir.
+# Suffix(es) added to the resume job's name: only the last one stays in the chain.
 _RESUME_SUFFIX = re.compile(r"(?: \(devam @\d+\))+$")
 
 
@@ -2212,10 +2226,11 @@ async def create_resume_job(
     name_suffix: str | None = None,
     auto: bool = False,
 ) -> TrainingJob:
-    """Checkpoint'ten devam icin yeni bir job olusturur (Bolum 15.1).
+    """Creates a new job to resume from a checkpoint (Section 15.1).
 
-    `user_id` None: sistemin actigi devam (sure siniri sonrasi otomatik devam,
-    services/auto_resume.py); `auto` olayda isaretlenir ve zincir sayilir.
+    `user_id` None: a resume opened by the system (automatic resume after the
+    duration limit, services/auto_resume.py); `auto` is marked in the event
+    and the chain is counted.
     """
     spec = get_template(job.template_key)
     if not spec.supports_resume:
@@ -2223,9 +2238,9 @@ async def create_resume_job(
             f"'{spec.key}' sablonu checkpoint'ten devami desteklemiyor.",
             code="resume_unsupported",
         )
-    # Kaynak is hala kuyrukta/kosuyorsa devam ettirmek IKINCI bir kopya
-    # yaratir: kaynak bitince iki is ayni checkpoint'ten egitir (BUG-7).
-    # Once kaynagin bitmesi (ya da iptali) beklenir.
+    # If the source job is still queued/running, resuming creates a SECOND copy:
+    # when the source finishes, two jobs train from the same checkpoint (BUG-7).
+    # We first wait for the source to finish (or be cancelled).
     if job_state.is_active(job.status):
         raise ConflictError(
             f"Is hala '{job.status}' durumunda; devam ettirmek icin once bitmesini "
@@ -2235,8 +2250,8 @@ async def create_resume_job(
         )
 
     checkpoint = await _resolve_resume_checkpoint(session, job, checkpoint_id)
-    # Ayni checkpoint'ten zaten bekleyen/kosan bir devam isi varsa ikincisi
-    # acilmaz: cift tiklama ya da iki sekme ayni egitimi iki kez kosturmasin.
+    # If a resume job from the same checkpoint is already pending/running, a second
+    # one is not opened: a double click or two tabs must not run the same training twice.
     duplicate = (
         await session.execute(
             select(TrainingJob.id).where(
@@ -2252,8 +2267,9 @@ async def create_resume_job(
             detail={"job_id": str(duplicate[0])},
         )
     suffix = name_suffix or f"devam @{checkpoint.step}"
-    # Zincirde ad uzamaz: "x (devam @2000) (devam @4000)" yerine "x (devam @4000)".
-    # Ad alani 200 karakter; uzun bir ad + ek sigmazsa ad kirpilir, ek kalir.
+    # The name does not grow in the chain: "x (devam @4000)" instead of
+    # "x (devam @2000) (devam @4000)". The name field is 200 characters; if a long
+    # name + suffix does not fit, the name is trimmed and the suffix stays.
     base = _RESUME_SUFFIX.sub("", job.name)
     tail = f" ({suffix})"
     resumed = TrainingJob(
@@ -2275,16 +2291,16 @@ async def create_resume_job(
         is_mock=job.is_mock,
         tags=[*(job.tags or []), *(["resumed"] if "resumed" not in (job.tags or []) else [])],
         resume_from_checkpoint_id=checkpoint.id,
-        # Devam, checkpoint'i yazan arka ucla surer: optimizer durumu ve LoRA
-        # katmanlari ayni kurulumla geri yuklenir.
+        # The resume continues with the backend that wrote the checkpoint: the
+        # optimizer state and LoRA layers are restored with the same setup.
         training_backend=job.training_backend,
-        # Devam ayni kart isteğiyle (Otomatik ya da secilen kart).
+        # The resume uses the same card request (Automatic or the selected card).
         requested_device_index=job.requested_device_index,
-        # `retry_of_job_id` BILEREK bos: o alan "OOM sonrasi otomatik
-        # kucultulmus yeniden deneme" demektir. Devam isinde dolu olunca
-        # liste "otomatik kucultuldu" rozeti basiyor ve devam isi OOM'a
-        # duserse otomatik kucultme hic yapilmiyordu (BUG-8). Kaynak is,
-        # checkpoint uzerinden (ve asagidaki olayda) izlenebilir.
+        # `retry_of_job_id` is left empty ON PURPOSE: that field means "automatic
+        # shrunk retry after OOM". When it was set on a resume job, the list showed
+        # the "auto-shrunk" badge, and if the resume job hit OOM no automatic
+        # shrinking was done at all (BUG-8). The source job can be traced through
+        # the checkpoint (and the event below).
         created_by_id=user_id,
     )
     session.add(resumed)
@@ -2307,9 +2323,9 @@ async def create_resume_job(
     return resumed
 
 
-# Onceki versiyonun adaptoru KENDI ayarlariyla yuklenir
+# The previous version's adapter is loaded with ITS OWN settings
 # (training/common/peft_init.py: `PeftModel.from_pretrained`): rank, alpha,
-# dropout ve hedef katmanlar kaynaktan gelir. Formdaki degerler uygulanamaz.
+# dropout and target layers come from the source. Form values cannot be applied.
 ADAPTER_FIELDS: Final[tuple[str, ...]] = (
     "lora_r",
     "lora_alpha",
@@ -2323,7 +2339,7 @@ ADAPTER_FIELDS: Final[tuple[str, ...]] = (
 async def source_adapter_config(
     session: AsyncSession, version_id: uuid.UUID
 ) -> dict[str, Any] | None:
-    """Model versiyonunu ureten isin konfigurasyonu (adaptor ayarlari icin); yoksa None."""
+    """Config of the job that produced the model version (for adapter settings); else None."""
     from app.models.model import ModelVersion
 
     version = await session.get(ModelVersion, version_id)
@@ -2346,10 +2362,11 @@ def adopt_source_adapter(
     config_fields: set[str],
     requested: set[str],
 ) -> dict[str, dict[str, Any]]:
-    """Kaynagin adaptor ayarlarini `resolved`e yazar; acikca istenip degisenleri doner.
+    """Writes the source's adapter settings into `resolved`; returns requested ones that changed.
 
-    Eskiden formdaki LoRA alanlari is kaydina yaziliyor ama konteynerde hic
-    uygulanmiyordu: kayit ve VRAM tahmini gercekte kosandan farkliydi.
+    The LoRA fields in the form used to be written to the job record but were
+    never applied in the container: the record and the VRAM estimate differed
+    from what really ran.
     """
     changes: dict[str, dict[str, Any]] = {}
     for field in ADAPTER_FIELDS:
@@ -2370,21 +2387,21 @@ async def resolve_init_from_version(
     template_key: str,
     base_model_id: uuid.UUID | None,
 ) -> tuple[Any, str]:
-    """Onceki bir model versiyonundan BASLAMA istegini dogrular.
+    """Validates a request to START from a previous model version.
 
-    Donus: (checkpoint, s3_prefix).
+    Returns: (checkpoint, s3_prefix).
 
-    SFT -> DPO, LLM hattinin standart adimidir; platformda iki sablon da
-    vardi ama birlestirilemiyordu. Bu yol onu acar.
+    SFT -> DPO is a standard step of the LLM pipeline; the platform had both
+    templates but they could not be chained. This path enables it.
 
-    Devam etmekten (resume) farki kasitli ve korunmalidir: burada
-    yalnizca AGIRLIKLAR alinir. Optimizer sifirdan kurulur, adim sayaci
-    0'dan baslar, sablon farkli olabilir. Kullaniciya "devam ediyorum"
-    dedirtip sifirdan egitim kosturmak yanlis olurdu.
+    The difference from resuming is deliberate and must be kept: here only
+    the WEIGHTS are taken. The optimizer is built from scratch, the step
+    counter starts from 0, and the template may differ. Making the user say
+    "I am resuming" while running training from scratch would be wrong.
 
-    Bugun yalnizca adaptor ureten causal LM sablonlari zincirlenebilir:
-    LoRA adaptoru belirli bir mimarinin uzerine oturur. Digerleri
-    SESSIZCE gecilmez, NEDENIYLE reddedilir.
+    Today only causal LM templates that produce an adapter can be chained:
+    a LoRA adapter sits on top of a specific architecture. Others are not
+    skipped SILENTLY; they are rejected WITH THE REASON.
     """
     from app.models.model import ModelVersion
     from app.services.evaluation import assert_weights_present
@@ -2413,8 +2430,8 @@ async def resolve_init_from_version(
             code="init_from_mock_version",
         )
 
-    # Agirliklarin GERCEKTEN var oldugunu dogrular: checkpoint'i silinmis
-    # bir versiyondan baslamak, sessizce taban modelden baslamak olurdu.
+    # Verifies the weights REALLY exist: starting from a version whose checkpoint
+    # was deleted would silently mean starting from the base model.
     await assert_weights_present(session, version)
 
     source_job = (
@@ -2463,22 +2480,22 @@ async def assert_resume_checkpoint_usable(
     template_key: str,
     base_model_id: uuid.UUID | None,
 ) -> Checkpoint:
-    """Devam edilecek checkpoint bu ise gercekten UYGUN mu.
+    """Is the checkpoint to resume from really VALID for this job?
 
-    Bu kontrol "Devam ettir" yolunda (`create_resume_job`) vardi,
-    kardesi olan dogrudan job olusturma yolunda YOKTU: `POST
-    /training/jobs` govdesindeki `resume_from_checkpoint_id` hicbir
-    dogrulamadan gecmeden kaydediliyordu.
+    This check existed on the "Devam ettir" (resume) path
+    (`create_resume_job`) but NOT on its sibling, the direct job creation
+    path: `resume_from_checkpoint_id` in the `POST /training/jobs` body was
+    saved without any validation.
 
-    Canli dogrulandi: bir `text-classification` checkpoint'i
-    `audio-classification` isine baslangic olarak verildi ve API
-    **201** dondu. Konteyner ya cokerdi ya da - daha kotusu - yanlis
-    bir baslangic noktasindan sessizce egitirdi.
+    Verified live: a `text-classification` checkpoint was given as the
+    starting point of an `audio-classification` job and the API returned
+    **201**. The container would either crash or - worse - silently train
+    from a wrong starting point.
 
-    Kontrol edilenler: checkpoint var mi, silinmis mi, ayni projede mi,
-    ayni sablondan mi uretildi, ayni taban modelle mi. Sonuncusu
-    olmadan LoRA adaptoru baska bir mimarinin uzerine yuklenmeye
-    calisilirdi.
+    Checked: does the checkpoint exist, is it deleted, is it in the same
+    project, was it produced from the same template, with the same base
+    model. Without the last one, a LoRA adapter would be loaded on top of
+    another architecture.
     """
     checkpoint = (
         await session.execute(select(Checkpoint).where(Checkpoint.id == checkpoint_id))
@@ -2551,16 +2568,16 @@ async def _resolve_resume_checkpoint(
 async def create_downscaled_retry(
     session: AsyncSession, job: TrainingJob, *, during_load: bool = False
 ) -> TrainingJob | None:
-    """OOM sonrasi otomatik dusurme ile bir kez yeniden kuyruga alir (Bolum 8.3).
+    """Requeues once with automatic downgrade after OOM (Section 8.3).
 
-    `during_load`: bellek model yuklenirken yetmedi (ilk adimdan once); yeniden
-    deneme yalnizca 4-bit yuklemeyle anlamlidir (bkz. `downscale_config`).
+    `during_load`: memory ran out while loading the model (before the first
+    step); a retry only makes sense with 4-bit loading (see `downscale_config`).
     """
     if job.retry_of_job_id is not None:
         log.info("training_job.retry_limit_reached", job_id=str(job.id))
         return None
-    # Iptal istenmis is OOM ile bitse de (or. iptal checkpoint'ini yazarken)
-    # yeniden kuyruga alinmaz: kullanici isi durdurmak istedi.
+    # A job whose cancellation was requested is not requeued even if it ends with
+    # OOM (e.g. while writing the cancel checkpoint): the user wanted to stop it.
     if job.cancel_requested_at is not None:
         log.info("training_job.retry_skipped_cancelled", job_id=str(job.id))
         return None
@@ -2592,20 +2609,21 @@ async def create_downscaled_retry(
         queued_at=utcnow(),
         provider_kind=job.provider_kind,
         is_mock=job.is_mock,
-        # Kucultulmus ayar kaynaktan az bellek ister; kaynagin tahmini ust bir
-        # sinirdir. Bos kalirsa bellek defteri isin ne kadar istedigini bilemezdi.
+        # The shrunk setting needs less memory than the source; the source's
+        # estimate is an upper bound. If left empty, the memory ledger could not
+        # know how much the job asks for.
         estimated_vram_mb=job.estimated_vram_mb,
         tags=[*(job.tags or []), "auto-downscaled"],
         retry_of_job_id=job.id,
-        # Taramanin denemesiyse yeniden deneme de ayni taramadadir: sonucu
-        # siralamaya girer ve tarama o bitmeden "bitti" sayilmaz.
+        # If it is a sweep trial, the retry is in the same sweep: its result enters
+        # the ranking and the sweep is not counted "done" before it finishes.
         sweep_id=job.sweep_id,
         training_backend=job.training_backend,
         requested_device_index=job.requested_device_index,
-        # Yeniden deneme, kaynak isin BASLANGIC noktasini korur: devam
-        # isiyse ayni checkpoint'ten, zincirleme isse ayni versiyonun
-        # agirliklarindan. Aksi halde OOM sonrasi deneme sessizce sifirdan
-        # (taban modelden) egitirdi.
+        # The retry keeps the source job's STARTING point: from the same
+        # checkpoint if it is a resume job, from the same version's weights if it
+        # is a chained job. Otherwise the post-OOM retry would silently train from
+        # scratch (from the base model).
         resume_from_checkpoint_id=job.resume_from_checkpoint_id,
         init_from_model_version_id=job.init_from_model_version_id,
         created_by_id=job.created_by_id,
@@ -2640,7 +2658,7 @@ async def list_jobs(
     search: str | None = None,
     project_ids: list[uuid.UUID] | None = None,
 ) -> tuple[list[TrainingJob], int]:
-    """`project_ids`: erisim kapsami (None = daraltma yok, yalnizca yonetici)."""
+    """`project_ids`: access scope (None = no narrowing, admin only)."""
     stmt = select(TrainingJob)
     count_stmt = select(func.count(TrainingJob.id))
     if project_id is not None:
@@ -2671,20 +2689,20 @@ async def list_jobs(
 
 
 async def delete_job(session: AsyncSession, job: TrainingJob) -> dict[str, int]:
-    """Bitmis bir egitimi koşulari, metrikleri, loglari ve dosyalariyla siler.
+    """Deletes a finished training with its runs, metrics, logs and files.
 
-    Eskiden egitim silinemiyordu; bozuk ya da iptal edilmis bir egitim, kullandigi
-    veri setini de silinemez birakiyordu (soy agaci korumasi). Silinmez:
+    Training used to be undeletable; a broken or cancelled training also left
+    the dataset it used undeletable (lineage protection). Not deleted:
 
-    - bekleyen ya da kosan is (`job_active`): once iptal;
-    - bir taramanin denemesi (`job_in_sweep`): taramayla birlikte yonetilir;
-    - model versiyonu uretmis is (`job_has_model_versions`): versiyonun hangi
-      egitimden geldigi kaybolurdu;
-    - checkpoint'i degerlendirilmis is (`job_has_evaluations`): degerlendirme
-      sonuclari cascade ile giderdi.
+    - a pending or running job (`job_active`): cancel it first;
+    - a sweep trial (`job_in_sweep`): it is managed together with the sweep;
+    - a job that produced model versions (`job_has_model_versions`): which
+      training the version came from would be lost;
+    - a job whose checkpoint was evaluated (`job_has_evaluations`): the
+      evaluation results would go with the cascade.
 
-    Bu isle acilan ve baska kullanimi olmayan (versiyonu ve baska isi yok)
-    model kaydi da silinir.
+    The model record opened by this job that has no other use (no versions and
+    no other jobs) is deleted too.
     """
     from app.models.evaluation import EvaluationRun
     from app.models.model import ModelVersion

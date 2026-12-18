@@ -1,4 +1,4 @@
-"""Registry: ince ayarli modeller, versiyonlar, model card, dosya gezgini."""
+"""Registry: fine-tuned models, versions, model card, file browser."""
 
 from __future__ import annotations
 
@@ -84,11 +84,11 @@ async def create_model(
 
 
 class ModelListItem(FineTunedModelOut):
-    """Liste satiri: son versiyonun ozeti ve versiyon sayisi.
+    """List row: summary of the latest version and the version count.
 
-    Eskiden Modeller sayfasi her kart icin ayri bir versiyon listesi
-    cekiyordu (20 modelde 21 istek), yalnizca ilk bes versiyonu gosterip
-    gerisini sessizce kesiyordu ve istek bitene kadar "Kayit yok" diyordu.
+    The Models page used to fetch a separate version list for every card (21
+    requests for 20 models), showed only the first five versions, silently cut
+    the rest and said "No records" until the request finished.
     """
 
     latest_version: ModelVersionOut | None = None
@@ -96,10 +96,10 @@ class ModelListItem(FineTunedModelOut):
 
 
 async def _attach_version_summaries(session: DbSession, items: list[ModelListItem]) -> None:
-    """Sayfadaki modellerin son versiyonu ve versiyon sayisi: TEK sorgu.
+    """Latest version and version count of the models on the page: ONE query.
 
-    Pencere fonksiyonlari model basina siralar ve sayar; yalnizca her
-    modelin en yuksek numarali versiyonu okunur (N+1 yok).
+    Window functions rank and count per model; only the highest-numbered version
+    of each model is read (no N+1).
     """
     if not items:
         return
@@ -149,7 +149,7 @@ async def list_models(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> Page[ModelListItem]:
-    # Proje secilmeden cagrilinca yalnizca gorulebilir projeler (BUG-evalexp-5).
+    # Called without a project: only visible projects (BUG-evalexp-5).
     scope = await resolve_project_scope(session, user, project_id)
     stmt = scope_to_projects(
         select(FineTunedModel).where(FineTunedModel.archived_at.is_(None)),
@@ -200,8 +200,9 @@ async def list_versions(
     model_id: uuid.UUID,
     session: DbSession,
     user: CurrentUser,
-    # Her egitimden yeni versiyon dogar; liste sinirsizdi (BUG-perf-2).
-    # Yanit bicimi (dizi) degismez; toplam `/models` ozetindeki version_count.
+    # Every training run produces a new version; the list was unbounded (BUG-perf-2).
+    # The response shape (array) does not change; the total is version_count in the
+    # `/models` summary.
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> list[ModelVersionOut]:
@@ -236,11 +237,11 @@ async def create_version(
     session: DbSession,
     user: CurrentUser,
 ) -> ModelVersionOut:
-    """Tamamlanmis bir kosudan (ya da bir checkpoint'inden) versiyon.
+    """A version from a completed run (or one of its checkpoints).
 
-    Yetki KOSUNUN projesi uzerinden denetlenir ve model ile kosu ayni projede
-    olmak zorundadir. Eskiden yalnizca modelin projesine bakiliyordu: baska
-    bir projenin kosusunu kendi modelinize versiyon olarak baglayabilirdiniz.
+    Permission is checked on the RUN's project and the model and the run must be in
+    the same project. Only the model's project used to be checked: you could attach
+    another project's run as a version of your own model.
     """
     run = (
         await session.execute(select(TrainingRun).where(TrainingRun.id == payload.source_run_id))
@@ -257,9 +258,9 @@ async def create_version(
         ).scalar_one_or_none()
         if model is None:
             raise NotFoundError("Model bulunamadi.")
-        # Versiyon MODELIN projesine yazilir: oraya da erisim gerekir.
+        # The version is written to the MODEL's project: access there is needed too.
         await get_project_for_user(session, model.project_id, user)
-        # Model ve kosu ayni projede olmali (yonetici acikca baglayabilir).
+        # The model and the run must be in the same project (an admin can link explicitly).
         await assert_same_project(
             session,
             user,
@@ -279,8 +280,8 @@ async def create_version(
         ).scalar_one_or_none()
         if checkpoint is None or checkpoint.run_id != run.id:
             raise ValidationError("Checkpoint bu kosuya ait degil.", code="checkpoint_run_mismatch")
-        # Silinmis checkpoint'ten versiyon, agirliksiz bir versiyondur:
-        # degerlendirme ve disa aktarim ancak tiklandiginda duser.
+        # A version from a deleted checkpoint is a version without weights:
+        # evaluation and export would fail only when clicked.
         if checkpoint.deleted_at is not None:
             raise ConflictError(
                 "Bu checkpoint silinmis; versiyon olusturulamaz.", code="checkpoint_deleted"
@@ -312,12 +313,12 @@ async def create_version(
 async def _model_for_run(
     session: DbSession, run: TrainingRun, *, name: str, user: CurrentUser
 ) -> FineTunedModel:
-    """Adla model: varsa o, yoksa kosunun sablonundan yeni model.
+    """Model by name: the existing one, otherwise a new model from the run's template.
 
-    Egitim formundaki "uretilecek model adi" ile AYNI kural
-    (`training_jobs._get_or_create_model`): gorev tipi ve modalite sablondan,
-    taban model kosunun isinden gelir. Iki yol ayri kural izleseydi ayni ad
-    iki farkli gorev tipiyle kayda gecebilirdi.
+    The SAME rule as "model name to produce" in the training form
+    (`training_jobs._get_or_create_model`): task type and modality come from the
+    template, the base model from the run's job. If the two paths followed separate
+    rules, the same name could be recorded with two different task types.
     """
     from app.services.training_jobs import _get_or_create_model
     from app.templates import get_template
@@ -426,7 +427,7 @@ _VersionT = TypeVar("_VersionT", bound=ModelVersionOut)
 
 
 def _with_primary(out: _VersionT, task_type: str | None) -> _VersionT:
-    """Versiyonun birincil metrigini sunucuda belirler (metric_semantics)."""
+    """Decide the version's primary metric on the server (metric_semantics)."""
     from app.services.metric_semantics import primary_metric
 
     out.primary_metric = primary_metric(out.metrics_snapshot_json, template_key=task_type)
@@ -513,8 +514,8 @@ async def change_status(
 ) -> ModelVersionOut:
     version, model = await _version_with_access(session, version_id, user)
     previous = version.status
-    # Rota arsivde acik, cunku versiyonu arsivlemek temizliktir. Dogrulama,
-    # yukseltme ve taslaga donus arsivlenmis projede yapilmaz.
+    # The route is open in an archive, because archiving a version is cleanup.
+    # Validation, promotion and return to draft are not done in an archived project.
     if payload.status != ModelVersionStatus.ARCHIVED:
         project = await session.get(Project, model.project_id)
         if project is not None and project.archived_at is not None:
@@ -523,15 +524,16 @@ async def change_status(
                 code="project_archived",
                 detail={"project_id": str(project.id), "permission": "model:write"},
             )
-    # Asama yukseltme `model:promote`, arsivleme `model:delete` ister (bakimci,
-    # sahip); dogrulama ve taslaga donus `model:write` (katkici). Eskiden her
-    # arastirmaci kalite kapisini gerekce yazarak asabiliyordu.
+    # Promotion needs `model:promote`, archiving `model:delete` (maintainer,
+    # owner); validation and return to draft `model:write` (contributor). Every
+    # researcher used to be able to bypass the quality gate by writing a reason.
     if payload.status == ModelVersionStatus.PROMOTED:
         from app.services import approvals
 
-        # Iki kisi kurali: uc isi SESSIZCE istege cevirmez; reddeder ve
-        # istemci acik bir onay istegi olusturur (katkici da istek acabilir;
-        # bu yuzden kural yetkiden once soylenir).
+        # Two-person rule: the endpoint does not turn the job into a request SILENTLY;
+        # it rejects it and the client creates an explicit approval request (a
+        # contributor can also open a request; that is why the rule is stated before
+        # the permission).
         if await approvals.project_requires_approval(session, model.project_id):
             raise approvals.two_person_error(approvals.PROMOTE)
     extra = {
@@ -549,9 +551,9 @@ async def change_status(
         user_id=user.id,
         override_reason=payload.override_reason,
     )
-    # Islem HEDEF DURUMDAN turetilir. Eskiden varsayilan MODEL_ARCHIVE'di
-    # ve yalnizca `promoted` icin degistiriliyordu; `validated` ve `draft`
-    # gecisleri denetime "Model arsivleme" diye yaziliyordu.
+    # The action is derived from the TARGET STATUS. The default used to be
+    # MODEL_ARCHIVE and was changed only for `promoted`; the `validated` and `draft`
+    # transitions were written to the audit log as "Model archive".
     if payload.status == ModelVersionStatus.PROMOTED:
         action = (
             AuditAction.MODEL_PROMOTE_OVERRIDE
@@ -650,8 +652,8 @@ async def list_files(version_id: uuid.UUID, session: DbSession, user: CurrentUse
             )
         ).scalar_one_or_none()
         if checkpoint is not None and checkpoint.deleted_at is None:
-            # Sondaki "/" sart: "step-5" oneki "step-50/..." nesnelerini de
-            # listeliyordu (baska checkpoint'in dosyalari).
+            # The trailing "/" is required: the "step-5" prefix also listed
+            # "step-50/..." objects (another checkpoint's files).
             for item in await storage.list_objects(
                 settings.s3_bucket_artifacts, _checkpoint_prefix(checkpoint.s3_prefix)
             ):
@@ -678,7 +680,7 @@ def _checkpoint_prefix(s3_prefix: str) -> str:
 
 
 def _is_safe_key(path: str) -> bool:
-    """Mutlak, geri giden (`..`), bos parcali ya da kontrol karakterli yol yok."""
+    """No absolute, backward (`..`), empty-segment or control-character paths."""
     if not path or path.startswith("/") or "\\" in path:
         return False
     if any(ord(char) < 32 for char in path):
@@ -689,14 +691,14 @@ def _is_safe_key(path: str) -> bool:
 async def _is_version_object(
     session: DbSession, version: ModelVersion, *, bucket: str, path: str
 ) -> bool:
-    """Nesne bu versiyonun KENDI nesnesi mi?
+    """Is the object this version's OWN object?
 
-    Izinli olanlar (Dosyalar sekmesi ve export sayfasinin gosterdikleri):
-    1. versiyona ya da versiyonun export'larina bagli kayitli artifact'ler
-       (bucket + anahtar birebir),
-    2. versiyonun kaynak checkpoint'inin (silinmemis) oneki altindaki nesneler,
-    3. bu versiyonun degerlendirmelerinin ciktilari (`evaluations/<id>/...`),
-    4. bu versiyonun export islerinin cikti oneki altindaki nesneler.
+    Allowed (what the Files tab and the export page show):
+    1. registered artifacts tied to the version or the version's exports
+       (bucket + key exactly),
+    2. objects under the prefix of the version's (not deleted) source checkpoint,
+    3. outputs of this version's evaluations (`evaluations/<id>/...`),
+    4. objects under the output prefix of this version's export jobs.
     """
     from sqlalchemy import or_
 
@@ -723,11 +725,11 @@ async def _is_version_object(
     if artifact is not None:
         return True
     if bucket == settings.s3_bucket_exports:
-        # 4. Bu versiyonun export islerinin cikti oneki altindaki nesneler:
-        #    `exports/<versiyon>/<hedef>/<is>/...`. Klasordeki her dosya
-        #    (ornegin adapter/LICENSE_NOTICE.txt) ayri artifact olarak
-        #    kaydedilmez; yalnizca kayitlilara izin vermek versiyonun KENDI
-        #    export ciktilarini indirilemez yapiyordu.
+        # 4. Objects under the output prefix of this version's export jobs:
+        #    `exports/<version>/<target>/<job>/...`. Not every file in the folder
+        #    (for example adapter/LICENSE_NOTICE.txt) is recorded as a separate
+        #    artifact; allowing only registered ones made the version's OWN
+        #    export outputs impossible to download.
         parts = path.split("/")
         if len(parts) < 5 or parts[0] != "exports" or parts[1] != str(version.id):
             return False
@@ -796,9 +798,9 @@ async def download_url(
     target_bucket = bucket or settings.s3_bucket_artifacts
     if target_bucket not in {settings.s3_bucket_artifacts, settings.s3_bucket_exports}:
         raise ValidationError("Gecersiz bucket.", code="invalid_bucket")
-    # Yol YALNIZCA bu versiyonun kendi nesnelerinden biri olabilir. Eskiden
-    # herhangi bir anahtar icin sureli URL uretiliyordu: kendi versiyonunuz
-    # uzerinden baska projenin agirliklari ve tahmin dosyalari indirilebiliyordu.
+    # The path may ONLY be one of this version's own objects. A presigned URL used
+    # to be produced for any key: through your own version, another project's
+    # weights and prediction files could be downloaded.
     if not await _is_version_object(session, version, bucket=target_bucket, path=path):
         raise NotFoundError("Dosya bu versiyona ait degil.", code="file_not_in_version")
 
@@ -871,7 +873,7 @@ async def archive_version(
     return MessageResponse(message="Model versiyonu arsivlendi.")
 
 
-# --- Beyanlar ve uyum dosyasi (Ek XI) ---------------------------------------
+# --- Declarations and compliance file (Annex XI) ----------------------------
 
 
 @router.get(
@@ -941,10 +943,10 @@ async def update_declarations(
 async def get_dossier(
     version_id: uuid.UUID, session: DbSession, user: CurrentUser
 ) -> dict[str, Any]:
-    """Modelin nasil uretildiginin tek parca kaniti.
+    """The single-piece evidence of how the model was produced.
 
-    Her madde bes durumdan birini tasir: olculdu, beyan, dayandirildi,
-    eksik, kapsam disi. Olcum ile beyan karistirilmaz.
+    Each item carries one of five states: measured, declared, substantiated,
+    missing, out of scope. Measurement and declaration are not mixed.
     """
     from app.services import dossier
 
@@ -987,11 +989,11 @@ async def export_dossier(
     session: DbSession,
     user: CurrentUser,
 ) -> dict[str, Any]:
-    """`/dossier` ile ayni icerik; fark, alinmasinin denetim kaydina gecmesi.
+    """The same content as `/dossier`; the difference is that taking it is audited.
 
-    Arayuz indirilen Markdown'i bu yanittan KENDI DILINDE kurar (madde
-    basliklari ve ozetleri koddan cevrilir). `dossier.md` sunucunun ASCII
-    Turkce metniyle API istemcileri icin durur; ikisi de ayni kaydi birakir.
+    The UI builds the downloaded Markdown from this response IN ITS OWN LANGUAGE
+    (item titles and summaries are translated from codes). `dossier.md` keeps the
+    server's ASCII Turkish text for API clients; both leave the same record.
     """
     version, model = await _version_with_access(session, version_id, user)
     return await _exported_dossier(session, request, user, version, model, fmt="json")
@@ -1006,7 +1008,7 @@ async def _exported_dossier(
     *,
     fmt: str,
 ) -> dict[str, Any]:
-    """Dosya disari cikan bir belgedir; kimin ne zaman aldigi kayda gecer."""
+    """The file is a document that goes outside; who took it and when is recorded."""
     from app.services import dossier
 
     built = await dossier.build(session, version)

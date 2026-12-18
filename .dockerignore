@@ -1,10 +1,10 @@
-# Docker derleme baglami depo kokudur (compose `context: ..`, Makefile `.`).
-# Bu dosya yokken her derleme volumes/ (bir gelistirme makinesinde 21 GB),
-# sanal ortamlar ve node_modules'u daemon'a gonderiyordu (BUG-DEPLOY-14).
-# `frontend/.dockerignore` baglam kok oldugu icin devrede DEGILDI: host'un
-# node_modules'u `COPY frontend/ ./` ile imajdakinin ustune yaziliyordu.
-# Dockerfile'lar yalnizca acikca adlandirdiklari yollari kopyalar; asagidakilerin
-# hicbiri bir imaja girmemeli.
+# The Docker build context is the repo root (compose `context: ..`, Makefile `.`).
+# Without this file every build sent volumes/ (21 GB on one dev machine),
+# the virtual environments and node_modules to the daemon (BUG-DEPLOY-14).
+# `frontend/.dockerignore` was NOT in effect because the context is the root: the
+# host's node_modules overwrote the image's copy through `COPY frontend/ ./`.
+# Dockerfiles copy only the paths they name explicitly; none of the paths below
+# should end up in an image.
 .git
 .github
 .claude/
@@ -15,12 +15,12 @@ backups/
 .env.*
 !.env.example
 
-# Sanal ortamlar ve bagimlilik dizinleri (imaj icinde yeniden kurulur)
+# Virtual environments and dependency directories (reinstalled inside the image)
 **/.venv
 **/venv
 **/node_modules
 
-# Derleme / test artiklari
+# Build / test leftovers
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
@@ -33,16 +33,16 @@ frontend/.vite
 frontend/coverage
 **/*.tsbuildinfo
 
-# Model agirliklari ve buyuk ikili dosyalar (depoya da girmez, bkz. .gitignore)
+# Model weights and large binary files (not in the repo either, see .gitignore)
 **/*.gguf
 **/*.safetensors
 **/*.bin
-# `*.gguf` kalibi export Dockerfile'ini da yakalar.
+# The `*.gguf` pattern also catches the export Dockerfile.
 !training/export/Dockerfile.gguf
 
-# API belge dosyalari imajda indirilir ve dogrulanir (scripts/fetch_docs_assets.sh).
-# Gelistirmede `make docs-assets` ile inen kopyalar `COPY backend/app` ile
-# imajdakilerin ustune yazilmasin (yamasiz eski kopya, 2026-10-17).
+# API docs files are downloaded and verified in the image (scripts/fetch_docs_assets.sh).
+# Copies fetched in development with `make docs-assets` must not overwrite the image's
+# copies through `COPY backend/app` (old unpatched copy, 2026-10-17).
 backend/app/static/docs/swagger-ui-bundle.js
 backend/app/static/docs/swagger-ui.css
 backend/app/static/docs/redoc.standalone.js

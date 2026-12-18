@@ -1,25 +1,25 @@
-# akort/export-hf-hub:1 — egitilmis modeli Hugging Face Hub'a yayinlar.
+# akort/export-hf-hub:1 — publishes the trained model to the Hugging Face Hub.
 #
-# Bu, ag disina cikan TEK export hedefidir. Bu yuzden CUDA temel image'i
-# yerine kucuk bir CPU image'i kullanilir: yukleme ag baglidir, GPU
-# gerektirmez ve saldiri yuzeyi kucuk kalir.
+# This is the ONLY export target that goes outside the network. That is why a
+# small CPU image is used instead of the CUDA base image: the upload is
+# network-bound, needs no GPU, and the attack surface stays small.
 ARG BASE_IMAGE=akort/training-base-cpu:1
 FROM ${BASE_IMAGE}
 
 USER root
-# hf_xet sabit: platform yukleme baglantisi sayisini onun ortam degiskeniyle
-# (HF_XET_FIXED_UPLOAD_CONCURRENCY, HUB_UPLOAD_CONCURRENCY ayari) verir; bu
-# surumde canli denendi (2026-12-17).
+# hf_xet is pinned: the platform sets the number of upload connections through
+# its environment variable (HF_XET_FIXED_UPLOAD_CONCURRENCY, the
+# HUB_UPLOAD_CONCURRENCY setting); tested live with this version (2026-12-17).
 RUN pip install --no-cache-dir "huggingface_hub[hf_transfer]==0.36.2" hf_xet==1.8.2 boto3==1.35.36
 
-# Buyuk dosyalarda paralel yukleme.
+# Parallel upload for large files.
 ENV HF_HUB_ENABLE_HF_TRANSFER=1
 
 COPY training/export /app/export
 RUN cp /app/export/export.py /app/export.py && chown -R trainer:trainer /app/export /app/export.py
 USER trainer
 
-# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+# Source commit (scripts/git_revision.sh); the repro bundle reads it from the label.
 ARG GIT_REVISION=unknown
 LABEL org.opencontainers.image.revision="${GIT_REVISION}"
 

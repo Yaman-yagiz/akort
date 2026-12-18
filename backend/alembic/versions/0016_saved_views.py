@@ -1,7 +1,7 @@
-"""Kayitli gorunumler.
+"""Saved views.
 
-Bir kullanicinin adlandirdigi filtre ve siralama (Kosular listesi,
-karsilastirma referansi). Kullaniciya ozeldir.
+A filter and sort order that a user has named (Runs list,
+comparison reference). Private to that user.
 
 Revision ID: 0016_saved_views
 """

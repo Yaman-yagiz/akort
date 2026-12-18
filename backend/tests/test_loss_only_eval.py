@@ -1,10 +1,10 @@
-"""Degerlendirmede yalnizca kayip: Unsloth'un zorla urettigi logit tensoru olusmaz.
+"""Loss-only evaluation: the logit tensor that Unsloth forces is never built.
 
-Canli (Arch, RTX 4060, Qwen3-1.7B, Unsloth): egitim adimi 4.096 tokende
-2,35 GB iken `trainer.evaluate()` 5,17 GB'a cikti. Unsloth
-`Trainer.prediction_step`'i yamalayip degerlendirmede
-`UNSLOTH_RETURN_LOGITS=1` yapiyor; platform ise yalnizca `eval_loss` okur.
-Sarmalayici ile degerlendirme tepesi 2,20 GB, kayip ayni (11,047 / 11,046).
+Live (Arch, RTX 4060, Qwen3-1.7B, Unsloth): a training step at 4,096 tokens
+used 2.35 GB while `trainer.evaluate()` rose to 5.17 GB. Unsloth patches
+`Trainer.prediction_step` and sets `UNSLOTH_RETURN_LOGITS=1` during
+evaluation; the platform only reads `eval_loss`.
+With the wrapper the evaluation peak is 2.20 GB, loss unchanged (11.047 / 11.046).
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class FakeLoss:
 
 
 class BaseTrainer:
-    """HF Trainer'in sarmalayicinin dokundugu kadari."""
+    """The part of HF Trainer that the wrapper touches."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -43,7 +43,7 @@ class BaseTrainer:
     def prediction_step(
         self, model: Any, inputs: Any, prediction_loss_only: bool, ignore_keys=None
     ):  # type: ignore[no-untyped-def]
-        self.calls.append("yamali-yol")  # Unsloth burada logitleri zorlar
+        self.calls.append("yamali-yol")  # Unsloth forces the logits here
         return ("logitli", "logits", "labels")
 
     def _prepare_inputs(self, inputs: dict[str, Any]) -> dict[str, Any]:

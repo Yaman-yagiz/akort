@@ -102,7 +102,7 @@ describe('Egitimler tablosu', () => {
 
     await user.click(screen.getByRole('checkbox', { name: /kosu-0/ }))
     const bar = screen.getByRole('region', { name: /1/ })
-    // Tek secimde karsilastirma yapilamaz: dugme bunu soyler.
+    // Comparison is not possible with a single selection: the button says so.
     expect(within(bar).getByRole('button', { name: /one more|bir egitim daha/i })).toBeDisabled()
 
     await user.click(screen.getByRole('checkbox', { name: /kosu-1/ }))
@@ -155,7 +155,7 @@ describe('Egitimler tablosu', () => {
   })
 })
 
-/* ------------------------------ Filtre eylemleri ------------------------------ */
+/* ------------------------------ Filter actions ------------------------------ */
 
 const t = (key: string, options?: Record<string, unknown>) => String(i18n.t(key, options))
 
@@ -216,7 +216,7 @@ describe('Egitimler: filtreler ve gezinme', () => {
     const { calls } = mountRuns()
     await screen.findByText('kosu-0')
 
-    // Ikinci sayfaya gecilir; filtre degisince ilk sayfaya donulur.
+    // Goes to the second page; when the filter changes it goes back to the first page.
     await userEvent.click(screen.getAllByRole('button', { name: t('app.next') })[0]!)
     await waitFor(() => expect(lastQuery(calls).get('offset')).toBe('25'))
 
@@ -225,7 +225,7 @@ describe('Egitimler: filtreler ve gezinme', () => {
     expect(lastQuery(calls).get('offset')).toBe('0')
     expect(screen.getByTestId('where')).toHaveTextContent('/app/runs?status=failed')
 
-    // Sablon secenekleri arayuz dilinde (sunucunun ASCII Turkce adi degil).
+    // Template options in the UI language (not the server's ASCII Turkish name).
     await userEvent.click(screen.getByRole('button', { name: t('insights.runs.template') }))
     expect(screen.queryByRole('option', { name: 'Metin Siniflandirma' })).toBeNull()
     await userEvent.click(

@@ -1,13 +1,13 @@
-"""RAG uclarinin davranisi: korpus listesi, detayi ve silmesi; sorgu kumeleri; degerlendirmeler.
+"""Behaviour of the RAG endpoints: corpus list, detail and delete; query sets; evaluations.
 
-Korpus silme geri donussuzdur: parcalar, indeksler, gommeler, sorgu kumeleri ve
-degerlendirmeler veritabanindan, indeks ve degerlendirme nesneleri nesne
-deposundan gider; ayni projedeki baska korpusa dokunulmaz. Silme
-`dataset:delete` ister (bakimci, sahip); katkici 403 alir. Degerlendirme
-kuyruga dogru indeks ve sorgu kumesiyle girer (kuyruk cagrisi kaydedilir,
-is kosturulmaz). Karsilastirma yalnizca IKISINDE de bulunan sayisal metrikleri
-verir. Projesine erisimi olmayan kullanici hicbir kaydi goremez; hata mesaji
-da kaydin durumunu sizdirmaz.
+Deleting a corpus is irreversible: chunks, indexes, embeddings, query sets and
+evaluations go from the database, index and evaluation objects from the object
+store; another corpus in the same project is not touched. Deletion needs
+`dataset:delete` (maintainer, owner); a contributor gets 403. An evaluation enters
+the queue with the right index and query set (the queue call is recorded, the job
+is not run). The comparison gives only numeric metrics present in BOTH. A user
+without access to the project can see no record; the error message does not leak
+the record's state either.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ async def _project(client: Any, headers: dict[str, str]) -> str:
 
 
 async def _team(client: Any, admin: dict[str, str]) -> dict[str, Any]:
-    """Sahip, bakimci, katkici, proje izleyicisi ve uye olmayan bir arastirmaci."""
+    """Owner, maintainer, contributor, project viewer and a researcher who is not a member."""
     team: dict[str, Any] = {}
     for role in ("owner", "maintainer", "contributor", "viewer", "outsider"):
         team[f"{role}_email"], team[role] = await _user(client, admin)
@@ -68,7 +68,7 @@ async def _corpus(
     index_status: str = "ready",
     created_at: datetime | None = None,
 ) -> dict[str, Any]:
-    """Parcalari, hazir bir indeksi (gommeleriyle) ve bir sorgu kumesi olan korpus."""
+    """A corpus with chunks, a ready index (with its embeddings) and a query set."""
     from app.db.session import session_scope
     from app.models.rag import RagChunk, RagCorpus, RagEmbedding, RagIndex, RagQuerySet
 
@@ -202,7 +202,7 @@ async def test_corpora_are_listed_newest_first_with_a_total_for_members_only(
             created_at=start + timedelta(minutes=offset),
         )
         names.append(built["name"])
-    # Baska projenin korpusu listeye girmez.
+    # Another project's corpus does not enter the list.
     foreign = await _corpus(await _project(client, admin_headers), name="yabanci-korpus")
 
     url = "/api/v1/rag/corpora"
@@ -219,7 +219,7 @@ async def test_corpora_are_listed_newest_first_with_a_total_for_members_only(
     assert [item["name"] for item in window.json()["items"]] == [names[1]]
     assert window.json()["total"] == 3
 
-    # Projede salt okuma rolu listeyi gorur; uye olmayan goremez.
+    # A read-only role in the project sees the list; a non-member does not.
     viewer = await client.get(url, params={"project_id": project_id}, headers=team["viewer"])
     assert viewer.status_code == 200
     assert len(viewer.json()["items"]) == 3
@@ -348,7 +348,7 @@ async def test_deleting_a_corpus_needs_its_exact_name_and_removes_its_rows_and_o
     assert contributor.json()["detail"]["permission"] == "dataset:delete"
     outsider = await delete(team["outsider"], built["name"])
     assert outsider.status_code == 403
-    # Reddedilen isteklerden sonra hicbir sey eksilmedi.
+    # After the refused requests nothing is missing.
     assert await _row_counts(built, evaluation_id) == before
     for prefix, keys in own.items():
         assert await _objects(prefix) == keys
@@ -358,7 +358,7 @@ async def test_deleting_a_corpus_needs_its_exact_name_and_removes_its_rows_and_o
     assert await _row_counts(built, evaluation_id) == dict.fromkeys(before, 0)
     for prefix in own:
         assert await _objects(prefix) == [], prefix
-    # Ayni projedeki komsu korpusun kayitlari ve nesneleri yerinde.
+    # The neighbouring corpus's records and objects in the same project are in place.
     for prefix, keys in kept.items():
         assert await _objects(prefix) == keys
     assert (
@@ -371,7 +371,7 @@ async def test_deleting_a_corpus_needs_its_exact_name_and_removes_its_rows_and_o
     detail = records[0].detail_json
     assert records[0].actor_email == team["maintainer_email"]
     assert detail["name"] == built["name"] and detail["reason"] == "deneme bitti"
-    # Denetim kaydi kaybolan HER SEYI sayar; elle hazirlanan sorgu kumeleri dahil.
+    # The audit record counts EVERYTHING lost, hand-made query sets included.
     assert detail["destroyed"] == {
         "chunks": CHUNKS,
         "indexes": 1,
@@ -422,7 +422,7 @@ async def test_a_query_set_is_cleaned_and_checked_against_the_corpus_chunks(
     body = created.json()
     assert body["corpus_id"] == built["corpus_id"]
     assert (body["name"], body["description"], body["query_count"]) == ("elle", "iki soru", 2)
-    # Siralar tekillestirilip siralanir; bosluklar kirpilir; bos cevap "yok"tur.
+    # Ordinals are deduplicated and sorted; whitespace is trimmed; a blank answer is None.
     assert await _stored_queries(body["id"]) == [
         {
             "query": "madde 3 ne diyor",
@@ -443,7 +443,7 @@ async def test_a_query_set_is_cleaned_and_checked_against_the_corpus_chunks(
     async def refused(payload: dict[str, Any], headers: dict[str, str]) -> Any:
         return await client.post(url, json=payload, headers=headers)
 
-    # Korpusta 6 parca var (0-5): 6 ve -1 var olmayan parcalardir.
+    # The corpus has 6 chunks (0-5): 6 and -1 are chunks that do not exist.
     for ordinals in ([2, CHUNKS], [-1]):
         bad = await refused(
             {
@@ -467,7 +467,7 @@ async def test_a_query_set_is_cleaned_and_checked_against_the_corpus_chunks(
 
     listed = await client.get(url, headers=team["viewer"])
     assert listed.status_code == 200
-    # Yalnizca gecerli istekler kayit birakti (kurulumdaki "altin" ve "elle").
+    # Only the valid requests left a record (the setup's "altin" and "elle").
     assert [row["name"] for row in listed.json()] == ["altin", "elle"]
 
 
@@ -488,7 +488,7 @@ async def test_query_sets_are_listed_per_corpus_in_creation_order_for_members_on
     assert [row["id"] for row in rows] == [built["query_set_id"], second, third]
     assert {row["corpus_id"] for row in rows} == {built["corpus_id"]}
     assert rows[0]["query_count"] == 1
-    # Sorgularin kendisi (ilgi etiketleri) listede yok.
+    # The queries themselves (relevance labels) are not in the list.
     assert "queries_json" not in rows[0]
 
     outsider = await client.get(url, headers=team["outsider"])
@@ -505,7 +505,7 @@ async def test_query_sets_are_listed_per_corpus_in_creation_order_for_members_on
 
 @pytest.fixture
 def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, tuple[Any, ...], dict[str, Any]]]:
-    """Kuyruk cagrilari kaydedilir; is kosturulmaz. Serit belirli: tek serit (GPU)."""
+    """Queue calls are recorded; the job is not run. The lane is fixed: a single lane (GPU)."""
     from app.api.v1 import rag as rag_api
     from app.core.config import settings
 
@@ -562,7 +562,7 @@ async def test_an_evaluation_is_queued_with_the_index_and_query_set_it_names(
     assert (body["index_id"], body["query_set_id"]) == (built["index_id"], built["query_set_id"])
     assert (body["top_k"], body["rerank_top_n"], body["retrieval_mode"]) == (3, 5, "hybrid")
     assert body["reranker_model_ref"] is None
-    # Oturum verilmedi: yalnizca getirme olculur, uretim ayari yazilmaz.
+    # No session given: only retrieval is measured, no generation setting is written.
     assert body["inference_session_id"] is None and body["generation_json"] == {}
     assert body["results_json"] == {} and body["started_at"] is None
     assert queued == [("run_rag_evaluation", (body["id"],), {"queue": QUEUE_GPU})]
@@ -601,7 +601,7 @@ async def test_an_evaluation_whose_inputs_do_not_fit_is_refused_before_queueing(
             409,
             "index_not_ready",
         ),
-        # Baska korpusun sorgu kumesi: parca siralari baska metinleri gosterir.
+        # Another corpus's query set: the chunk ordinals point to other texts.
         ({**base, "query_set_id": other["query_set_id"]}, 422, "corpus_mismatch"),
         ({**base, "rerank_top_n": 3}, 422, "invalid_rerank_top_n"),
         ({**base, "index_id": str(uuid.uuid4())}, 404, "not_found"),
@@ -650,7 +650,7 @@ async def _session(project_id: str, *, engine: str = "transformers", status: str
 
 
 async def _stop_sessions(session_ids: list[str]) -> None:
-    """Acik birakilan oturum GPU seridini ve bellek payini dolu gosterirdi."""
+    """A session left open would show the GPU lane and memory share as taken."""
     from app.db.session import session_scope
     from app.models.inference import InferenceSession
     from sqlalchemy import update
@@ -699,7 +699,7 @@ async def test_an_end_to_end_evaluation_takes_the_generation_settings_of_a_ready
             headers=team["contributor"],
         )
         assert chosen.status_code == 201, chosen.text
-        # 0: kapali kitap taban cizgisi; sessizce 5'e cevrilmez.
+        # 0: closed-book baseline; not silently turned into 5.
         assert chosen.json()["generation_json"] == {
             "context_top_n": 0,
             "max_tokens": 64,
@@ -812,11 +812,11 @@ async def test_two_finished_evaluations_are_compared_on_the_metrics_both_have(
     body = response.json()
     assert body["baseline"] == {"id": baseline, "metrics": BASELINE}
     assert body["candidate"] == {"id": candidate, "metrics": CANDIDATE}
-    # Yalnizca ikisinde de bulunan sayilar; sorgu sayisi, bayraklar ve gecikme disarida.
+    # Only numbers present in both; query count, flags and latency are left out.
     assert body["comparison"] == {
         "recall@1": {"baseline": 0.5, "candidate": 0.75, "delta": 0.25, "relative": 0.5},
         "mrr@3": {"baseline": 0.4, "candidate": 0.3, "delta": -0.1, "relative": -0.25},
-        # Taban sifirken goreli degisim tanimsizdir; 0 yazilir.
+        # When the baseline is zero the relative change is undefined; 0 is written.
         "ndcg@3": {"baseline": 0.0, "candidate": 0.2, "delta": 0.2, "relative": 0.0},
         "answer_rouge_l": {"baseline": 0.3, "candidate": 0.45, "delta": 0.15, "relative": 0.5},
     }
@@ -870,10 +870,10 @@ async def test_an_outsider_learns_nothing_about_evaluations_from_a_comparison(
             json={"baseline_evaluation_id": baseline, "candidate_evaluation_id": candidate},
             headers=team["outsider"],
         )
-        # Erisim, durumdan once denetlenir: "failed" ya da metrikler sizmaz.
+        # Access is checked before status: "failed" or the metrics do not leak.
         assert response.status_code == 403, (baseline, candidate, response.text)
         assert "failed" not in response.text and "recall" not in response.text
-    # Kendi projesindeki iki degerlendirmeyi karsilastirabilir.
+    # They can compare two evaluations in their own project.
     second = await _evaluation(outsider_project, own_built, results=BASELINE)
     allowed = await client.post(
         url,

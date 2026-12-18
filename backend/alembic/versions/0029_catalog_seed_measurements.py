@@ -1,17 +1,17 @@
-"""Katalogdaki kurgusal VRAM "olcumleri" kalibrasyondan cikarilir.
+"""Fictional VRAM "measurements" in the catalog are removed from calibration.
 
-Ilk surumden (2026-09-19) beri tohum katalogu bazi modellere "RTX 4060'ta
-olculmus" tepe bellek yaziyordu; platform o tarihte hicbir NVIDIA kartta
-kosmamisti. Bu kayitlar `vram_profile_json.measured_peaks` icinde gercek
-olcum gibi kalibrasyona girdi. Ornek: Qwen2.5-0.5B icin "4-bit, 2048 token,
-batch 2 -> 2600 MB"; ayni ayar tam uzunlukta 8 GB karta sigmiyor (Arch, RTX
-4060, 2026-10-07, olculdu).
+Since the first version (2026-09-19) the seed catalog wrote a peak memory
+"measured on an RTX 4060" for some models; at that time the platform had never
+run on any NVIDIA card. These records entered calibration in
+`vram_profile_json.measured_peaks` as if they were real measurements. Example:
+for Qwen2.5-0.5B "4-bit, 2048 tokens, batch 2 -> 2600 MB"; the same setting at
+full length does not fit on an 8 GB card (Arch, RTX 4060, 2026-10-07, measured).
 
-Seed mevcut satirlarda `vram_profile_json`'u ezmez (kosularin olcumleri
-orada birikir); bu yuzden kayitlar burada silinir. Yalnizca tohumun yazdigi,
-`run_id` TASIMAYAN ve degerleri birebir eslesen kayitlar gider; kosulardan
-gelen olcumler korunur. Dogrulanmis yapilandirmalar (`verified_configs_json`)
-seed tarafindan gercek olcumlerle guncellenir.
+The seed does not overwrite `vram_profile_json` on existing rows (the runs'
+measurements accumulate there); so the records are deleted here. Only records
+written by the seed, which carry NO `run_id` and whose values match exactly, are
+removed; measurements from runs are kept. Verified configurations
+(`verified_configs_json`) are updated by the seed with real measurements.
 
 Revision ID: 0029_catalog_seed_measurements
 """
@@ -28,7 +28,7 @@ down_revision: str | None = "0028_instruction_probe_runs"
 branch_labels = None
 depends_on = None
 
-# Model anahtari -> tohumun yazdigi (quantization, seq, batch, peak_mb).
+# Model key -> what the seed wrote (quantization, seq, batch, peak_mb).
 _SEEDED = {
     "qwen2.5-0.5b-instruct": ("4bit-nf4", 2048, 2, 2600),
     "qwen2.5-1.5b-instruct": ("4bit-nf4", 1024, 1, 4100),
@@ -81,5 +81,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Kurgusal kayitlar geri yazilmaz.
+    # The fictional records are not written back.
     pass

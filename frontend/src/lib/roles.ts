@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { RoleRecord } from '@/lib/types'
 
-/** Hazir roller (backend `app/core/permissions.py`). */
+/** Built-in roles (backend `app/core/permissions.py`). */
 export const BUILTIN_GLOBAL_ROLES = [
   'admin',
   'security_auditor',
@@ -20,7 +20,7 @@ export const BUILTIN_PROJECT_ROLES = [
 const GLOBAL = new Set<string>(BUILTIN_GLOBAL_ROLES)
 const PROJECT = new Set<string>(BUILTIN_PROJECT_ROLES)
 
-/** Rolun arayuzdeki adi: hazir rolde ceviri, ozel rolde yoneticinin verdigi baslik. */
+/** The role's UI name: translation for a built-in role, the admin's title for a custom one. */
 export function roleTitle(
   t: TFunction,
   scope: 'global' | 'project',
@@ -33,7 +33,7 @@ export function roleTitle(
   return custom?.title ?? name
 }
 
-/** Secicide sunulacak proje rolleri: hazirlar once, sonra ozel roller. */
+/** Project roles offered in the picker: built-in ones first, then custom roles. */
 export function projectRoleOptions(roles: readonly RoleRecord[] | undefined): string[] {
   const custom = (roles ?? [])
     .filter((role) => role.scope === 'project' && !role.is_builtin)

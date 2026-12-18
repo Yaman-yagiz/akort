@@ -21,9 +21,9 @@ import type { RagQuerySetBuildStats, Uuid } from '@/lib/types'
 const SPLITS = ['test', 'validation', 'train'] as const
 
 /**
- * Sorgu kumesini bir soru-cevap veri setinden kurar: ilgi, sorunun kaynak
- * metninden (or. hukuk veri setinin `context` kolonu) gelir. Elle ilgi
- * etiketi hazirlamak RAG'in en zahmetli adimiydi.
+ * Builds the query set from a question-answer dataset: relevance comes from the
+ * question's source text (e.g. the `context` column of the law dataset). Preparing
+ * relevance labels by hand was the most laborious step of RAG.
  */
 export function QuerySetFromDatasetPanel({
   corpusId,

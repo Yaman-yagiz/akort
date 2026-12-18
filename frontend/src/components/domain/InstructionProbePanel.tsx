@@ -23,10 +23,10 @@ const percent = (tally: ProbeTally | undefined) =>
   tally && tally.total ? `${tally.passed}/${tally.total}` : '—'
 
 /**
- * Talimat izleme sinamasi: sabit sinama setini (dil, bicim, uzunluk) oturuma
- * gonderir ve her cevabi kuralla denetler. Canli: ince ayarli hukuk modeli
- * "Answer in English." talimatina hic uymadi; taban model uyuyordu. Ayni set
- * iki modelde kosulup karsilastirilir.
+ * Instruction-following probe: sends the fixed probe set (language, format,
+ * length) to the session and checks each answer with a rule. Live: the
+ * fine-tuned legal model never followed "Answer in English."; the base model
+ * did. The same set is run on both models and compared.
  */
 export function InstructionProbePanel({ session }: { session: InferenceSession }) {
   const { t } = useTranslation()

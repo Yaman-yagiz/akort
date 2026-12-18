@@ -1,24 +1,25 @@
-"""Egitim arka ucu: Hugging Face (Transformers + PEFT) ya da Unsloth.
+"""Training backend: Hugging Face (Transformers + PEFT) or Unsloth.
 
-Unsloth, LoRA/QLoRA egitimini NVIDIA GPU'larda kendi Triton cekirdekleriyle
-hizlandirir ve bellegi azaltir. Platformun sozlesmesi DEGISMEZ:
+Unsloth speeds up LoRA/QLoRA training on NVIDIA GPUs with its own Triton
+kernels and reduces memory. The platform contract does NOT CHANGE:
 
-  - tokenizer, veri isleme ve label maskesi iki arka ucta ayni kod
-    (tokenizasyon onizlemesi Unsloth kosusunda da gecerlidir);
-  - Trainer, olaylar, checkpoint, erken durdurma, ornekleme ayni;
-  - kaydedilen adaptor standart PEFT bicimindedir: degerlendirme, birlestirme,
-    GGUF ve vLLM export'u degismeden calisir.
+  - tokenizer, data processing and label masking are the same code in both
+    backends (the tokenization preview also holds for an Unsloth run);
+  - Trainer, events, checkpoints, early stopping and sampling are the same;
+  - the saved adapter is in standard PEFT format: evaluation, merging,
+    GGUF and vLLM export work unchanged.
 
-Degisen yalnizca taban modelin yuklenmesi ve LoRA katmanlarinin kurulmasidir
-(`training/common/training_backend.py`). Unsloth ayri bir imajda gelir
-(`<sablon imaji>-unsloth`); bagimlilik surumleri HF imajiyla AYNIDIR
-(peft, trl, transformers, datasets ortak sabitlerden).
+Only loading the base model and building the LoRA layers change
+(`training/common/training_backend.py`). Unsloth comes in a separate image
+(`<template image>-unsloth`); dependency versions are the SAME as in the HF
+image (peft, trl, transformers, datasets from shared pins).
 
-Secim is OLUSTURULURKEN yapilir ve isin kaydina yazilir
-(`TrainingJob.training_backend`): kosucu hangi imaji baslatacagini, kanit
-hangi arka ucun kostugunu buradan okur. `auto` NVIDIA dugumunde imaj hazir ve
-konfigurasyon uygunsa Unsloth'u, degilse Hugging Face'i secer ve nedenini
-soyler; `unsloth` acikca istenmisse ve kosamayacaksa is kuyruga ALINMAZ.
+The choice is made when the job is CREATED and written to the job record
+(`TrainingJob.training_backend`): the runner reads from there which image to
+start, and the evidence which backend ran. `auto` picks Unsloth on an NVIDIA
+node if the image is ready and the configuration fits, otherwise Hugging Face,
+and gives the reason; if `unsloth` was requested explicitly and cannot run,
+the job is NOT queued.
 """
 
 from __future__ import annotations
@@ -33,32 +34,31 @@ HF: Final = "hf"
 UNSLOTH: Final = "unsloth"
 AUTO: Final = "auto"
 
-# Unsloth'un hizlandirdigi sablonlar: LoRA/QLoRA ile causal LM egitimi.
+# Templates Unsloth speeds up: causal LM training with LoRA/QLoRA.
 UNSLOTH_TEMPLATES = frozenset({"llm-sft-lora", "llm-orpo-lora", "llm-continued-pretrain"})
 
-# Unsloth 4-bit (bitsandbytes NF4) ve 16-bit LoRA'yi hizlandirir. 8-bit yolu
-# platformda HF ile kosar; ayni isin iki arka ucta farkli quantization
-# semantigiyle kosmasi kanitlanamaz bir fark yaratirdi.
+# Unsloth speeds up 4-bit (bitsandbytes NF4) and 16-bit LoRA. The 8-bit path
+# runs with HF on the platform; running the same job with different quantization
+# semantics in the two backends would create a difference that cannot be proven.
 UNSLOTH_QUANTIZATIONS = frozenset({"4bit-nf4", "none"})
 
-# Unsloth'un hizlandirilmis yolu olan mimariler (HF `model_type`; katalogda
-# `family`). Listede olmayan mimaride Unsloth ya calismaz ya da hizlanmaz;
-# "Unsloth ile kostu" demek yaniltici olurdu.
+# Architectures that have an accelerated Unsloth path (HF `model_type`; `family`
+# in the catalog). On an architecture not in the list Unsloth either does not
+# work or does not speed up; saying "ran with Unsloth" would be misleading.
 UNSLOTH_FAMILIES = frozenset(
     {"llama", "mistral", "qwen2", "qwen3", "gemma", "gemma2", "gemma3_text", "phi3", "cohere"}
 )
 
-# Unsloth 2018 ve sonrasi NVIDIA GPU'lari destekler (Volta, sm_70+).
+# Unsloth supports NVIDIA GPUs from 2018 onwards (Volta, sm_70+).
 UNSLOTH_MIN_COMPUTE_CAPABILITY = (7, 0)
 
-# Dugumun bildirdigi hazir Unsloth imajlari (`ComputeNode.meta_json`).
+# Ready Unsloth images reported by the node (`ComputeNode.meta_json`).
 NODE_META_IMAGES = "unsloth_images"
 
-# Bos birakilan alanin arka uca gore degeri. `lora_dropout` > 0 Unsloth'un
-# birlesik LoRA cekirdeklerini kapatir: RTX 4060'ta token basina GPU
-# bellegi ~3 kat artti (Qwen3-1.7B 16K: dropout 0 ile 3,0 GB, 0,05 ile
-# 5,2 GB). Hugging Face yolunda boyle bir bedel yok; PEFT'in yaygin 0.05'i
-# korunur.
+# Value of a field left empty, per backend. `lora_dropout` > 0 turns off
+# Unsloth's fused LoRA kernels: on an RTX 4060 GPU memory per token grew ~3x
+# (Qwen3-1.7B 16K: 3.0 GB with dropout 0, 5.2 GB with 0.05). The Hugging Face
+# path has no such cost; PEFT's common 0.05 is kept.
 BACKEND_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     "lora_dropout": {HF: 0.05, UNSLOTH: 0.0},
 }
@@ -77,7 +77,7 @@ def unsloth_images() -> set[str]:
 
 
 def image_for(template_key: str, backend: str | None) -> str:
-    """Isin kosacagi imaj. Kosucu ve tekrarlanabilirlik kaydi ayni kurali kullanir."""
+    """Image the job will run in. The runner and the reproducibility record use the same rule."""
     from app.templates import get_template
 
     image = get_template(template_key).image_ref
@@ -91,11 +91,11 @@ def offers_choice(template_key: str) -> bool:
 
 
 def fill_backend_defaults(config: dict[str, Any], backend: str) -> dict[str, Any]:
-    """Bos (None) birakilan alanlari isin kosacagi arka ucun degeriyle doldurur.
+    """Fills fields left empty (None) with the value of the backend the job runs on.
 
-    Karar verildikten SONRA cagrilir; is kaydina ve konteynere giden config
-    somut degeri tasir. Kullanicinin verdigi deger DEGISMEZ. Yerinde
-    degistirir ve ayni sozlugu dondurur.
+    Called AFTER the decision; the config going to the job record and the
+    container carries the concrete value. A value the user gave does NOT
+    CHANGE. Modifies in place and returns the same dict.
     """
     for name, values in BACKEND_DEFAULTS.items():
         if name in config and config[name] is None:
@@ -105,7 +105,7 @@ def fill_backend_defaults(config: dict[str, Any], backend: str) -> dict[str, Any
 
 @dataclasses.dataclass(slots=True)
 class Finding:
-    """On-ucusta gosterilen neden. `code` arayuz metninin anahtari."""
+    """Reason shown in preflight. `code` is the key of the UI text."""
 
     code: str
     severity: Literal["error", "warning", "info"]
@@ -120,7 +120,7 @@ class Decision:
     requested: str
     backend: Backend
     findings: list[Finding]
-    # Unsloth'un secilmeme nedenleri (bulgu olarak gosterilmese de).
+    # Reasons Unsloth was not chosen (even if they are not shown as findings).
     reason_codes: list[str] = dataclasses.field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -143,7 +143,7 @@ def _unavailable(
     family: str | None,
     provider: str,
 ) -> list[Finding]:
-    """Unsloth'un bu iste KOSAMAMA nedenleri (bos: kosabilir)."""
+    """Reasons Unsloth CANNOT RUN for this job (empty: it can run)."""
     reasons: list[Finding] = []
     if provider != "local-docker":
         reasons.append(
@@ -249,11 +249,11 @@ def decide(
     family: str | None,
     provider: str | None = None,
 ) -> Decision:
-    """Isin hangi arka ucla kosacagi ve neden.
+    """Which backend the job will run with, and why.
 
-    `auto`: kosabiliyorsa Unsloth, degilse Hugging Face (nedenler bilgi
-    olarak). `unsloth`: kosamiyorsa nedenler HATA olur; is kuyruga alinmaz.
-    `hf`: her zaman Hugging Face.
+    `auto`: Unsloth if it can run, otherwise Hugging Face (reasons as
+    information). `unsloth`: if it cannot run, the reasons become ERRORS; the
+    job is not queued. `hf`: always Hugging Face.
     """
     if not offers_choice(template_key):
         return Decision(requested=HF, backend=HF, findings=[])
@@ -281,8 +281,8 @@ def decide(
     if reasons:
         codes = [reason.code for reason in reasons]
         if codes == ["unsloth_provider"]:
-            # Bu kurulumda (or. macOS host worker) Unsloth hic mumkun degil;
-            # her on-ucusta not dusmek gurultu olurdu. Neden kararda kalir.
+            # Unsloth is not possible at all in this setup (e.g. macOS host worker);
+            # a note on every preflight would be noise. The reason stays in the decision.
             return Decision(requested=requested, backend=HF, findings=[], reason_codes=codes)
         summary = Finding(
             code="training_backend_auto_hf",
@@ -293,7 +293,7 @@ def decide(
             ),
             detail={"reason_count": len(codes)},
         )
-        # Her neden ayri satir: arayuz her birini kendi metniyle yazar.
+        # Each reason on its own line: the UI writes each one with its own text.
         details = [dataclasses.replace(reason, severity="info") for reason in reasons]
         return Decision(
             requested=requested, backend=HF, findings=[summary, *details], reason_codes=codes
@@ -312,7 +312,7 @@ def _selected_notes(config: dict[str, Any]) -> list[Finding]:
             ),
         )
     ]
-    # Bos dropout Unsloth'ta 0 olur (BACKEND_DEFAULTS).
+    # Empty dropout becomes 0 with Unsloth (BACKEND_DEFAULTS).
     dropout = float(config.get("lora_dropout") or 0.0)
     if dropout > 0:
         notes.append(

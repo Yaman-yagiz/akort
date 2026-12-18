@@ -1,13 +1,13 @@
 #!/bin/sh
-# Docker'daki Chromium: makinede Chrome kurulu degilse (Arch) arayuz gezintisine
-# CHROME_BIN olarak verilir:
+# Chromium in Docker: if Chrome is not installed on the machine (Arch), pass this to
+# the UI walkthrough as CHROME_BIN:
 #
 #   CHROME_BIN=scripts/e2e/chrome_docker.sh backend/.venv/bin/python scripts/e2e/ui_walkthrough.py
 #
-# Gezinti Chrome'u bir hata ayiklama portuyla baslatir ve profil dizinini
-# kendisi yaratip siler; konteyner host agini kullanir (port ve platformun
-# localhost adresi ayni kalir) ve profil dizini ayni yolla baglanir. Gezinti
-# sureci sonlandirinca `docker run` sinyali Chromium'a iletir, konteyner silinir.
+# The walkthrough starts Chrome with a debugging port and creates and deletes the
+# profile dir itself; the container uses the host network (the port and the platform's
+# localhost address stay the same) and mounts the profile dir at the same path. When
+# the walkthrough stops it, `docker run` forwards the signal to Chromium; the container is deleted.
 set -eu
 
 image="${CHROME_DOCKER_IMAGE:-zenika/alpine-chrome:with-puppeteer}"

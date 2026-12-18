@@ -1,13 +1,13 @@
 """gpu_telemetry.utilization_percent nullable
 
-Birlesik bellekli host'lar (Apple Silicon) GPU mesguliyet yuzdesini
-ayricalik olmadan raporlamaz. Sutun NOT NULL DEFAULT 0 oldugu surece
-olculemeyen her ornek "GPU %0" olarak kaydediliyor ve grafikte gercek
-bir olcum gibi gorunuyordu; bu, Bolum 0.2'nin yasakladigi uydurma
-metriktir. Olculemeyen deger artik bos kalir.
+Hosts with unified memory (Apple Silicon) do not report the GPU busy
+percentage without privileges. While the column was NOT NULL DEFAULT 0,
+every sample that could not be measured was stored as "GPU 0%" and looked
+like a real measurement in the chart; that is a made-up metric, which
+Section 0.2 forbids. A value that cannot be measured now stays empty.
 
-Geri alinirken bos degerler 0'a cevrilir (sutun yeniden NOT NULL olur);
-bu kayipli bir donusumdur ama sema kisitini saglar.
+On downgrade, empty values become 0 (the column is NOT NULL again);
+this is a lossy conversion but it satisfies the schema constraint.
 
 Revision ID: 0005_gpu_util
 Revises: 0004_rag

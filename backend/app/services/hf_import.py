@@ -1,18 +1,19 @@
-"""Hugging Face Hub'dan taban model katalogu icin metadata cekme.
+"""Fetching metadata from the Hugging Face Hub for the base model catalog.
 
-Neden var: kapasite hesaplayici ve on-ucus kontrolu modelin MIMARISINI
-bilmek zorunda (`hidden_size`, `num_layers`, KV kafa sayisi, `vocab_size`).
-Katalogda yalnizca bir repo adi tutmak yetmez; o alanlar olmadan VRAM
-tahmini uretilemez. Bunlarin hepsi repodaki `config.json` icindedir ve
-AGIRLIKLAR INDIRILMEDEN okunabilir (birkac KB).
+Why it exists: the capacity calculator and the preflight check must know the
+model's ARCHITECTURE (`hidden_size`, `num_layers`, KV head count, `vocab_size`).
+Keeping only a repo name in the catalog is not enough; without those fields no
+VRAM estimate can be produced. All of them are in the repo's `config.json` and
+can be read WITHOUT DOWNLOADING THE WEIGHTS (a few KB).
 
-Guvenlik sinirlari:
-  - Repo kimligi bir KOMUT DEGIL, veridir. Egitim betikleri onu yalnizca
-    `from_pretrained(...)` cagrisinda kullanir ve `trust_remote_code=False`
-    ile calisir; yani HF'ten gelen bir repo KOD CALISTIRAMAZ.
-  - `model_type` allowlist'e karsi dogrulanir: platformun sablonlarinin
-    egitemeyecegi bir mimari kataloga hic girmez.
-  - Cekilen tek dosya `config.json`'dur. Ne agirlik ne de betik indirilir.
+Security boundaries:
+  - The repo id is data, NOT A COMMAND. The training scripts use it only in the
+    `from_pretrained(...)` call and run with `trust_remote_code=False`; so a repo
+    from HF CANNOT RUN CODE.
+  - `model_type` is validated against an allowlist: an architecture the
+    platform's templates cannot train never enters the catalog.
+  - The only file fetched is `config.json`. Neither weights nor scripts are
+    downloaded.
 """
 
 from __future__ import annotations
@@ -30,18 +31,18 @@ from app.models.enums import Modality, TaskType
 
 log = get_logger(__name__)
 
-# `namespace/name` veya tek parcali resmi repo adi.
+# `namespace/name` or a single-part official repo name.
 REPO_ID_PATTERN = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}(/[A-Za-z0-9][A-Za-z0-9._-]{0,95})?$"
 )
 
-# HF `model_type` -> (modality, platformun bu mimariyi egitebildigi gorevler).
+# HF `model_type` -> (modality, tasks the platform can train this architecture for).
 #
-# Liste SABLONLARIN gercekten destekledigi mimarilerle sinirlidir. Buraya
-# eklenmemis bir mimari kataloga giremez: "eklendi ama egitim duser" durumu
-# yarim teslim edilmis bir ozelliktir.
+# The list is limited to the architectures the TEMPLATES really support. An
+# architecture not added here cannot enter the catalog: "added but training
+# fails" is a half-delivered feature.
 ARCHITECTURE_SUPPORT: dict[str, tuple[Modality, tuple[TaskType, ...]]] = {
-    # --- Causal LM (SFT / tercih / devam egitimi) ---
+    # --- Causal LM (SFT / preference / continued pre-training) ---
     **dict.fromkeys(
         (
             "llama",
@@ -63,7 +64,7 @@ ARCHITECTURE_SUPPORT: dict[str, tuple[Modality, tuple[TaskType, ...]]] = {
         ),
         (Modality.TEXT, (TaskType.LLM_SFT, TaskType.LLM_PREFERENCE, TaskType.LLM_PRETRAIN)),
     ),
-    # --- Encoder (siniflandirma / NER / yeniden siralama / gomme) ---
+    # --- Encoder (classification / NER / reranking / embedding) ---
     **dict.fromkeys(
         (
             "bert",
@@ -87,19 +88,19 @@ ARCHITECTURE_SUPPORT: dict[str, tuple[Modality, tuple[TaskType, ...]]] = {
             ),
         ),
     ),
-    # --- Gorme ---
+    # --- Vision ---
     **dict.fromkeys(
         ("vit", "convnext", "convnextv2", "swin", "siglip", "deit", "dinov2"),
         (Modality.IMAGE, (TaskType.IMAGE_CLASSIFICATION,)),
     ),
-    # --- Ses ---
+    # --- Audio ---
     "whisper": (Modality.AUDIO, (TaskType.ASR,)),
     **dict.fromkeys(
         ("wav2vec2", "hubert", "wavlm", "ast"), (Modality.AUDIO, (TaskType.AUDIO_CLASSIFICATION,))
     ),
 }
 
-# Bu alan adlari mimariden mimariye degisir; ilk bulunan kullanilir.
+# These field names differ from architecture to architecture; the first one found is used.
 _HIDDEN_KEYS = ("hidden_size", "d_model", "n_embd", "hidden_dim")
 _LAYER_KEYS = ("num_hidden_layers", "num_layers", "n_layer", "encoder_layers")
 _HEAD_KEYS = ("num_attention_heads", "n_head", "encoder_attention_heads")
@@ -117,7 +118,7 @@ def _first_int(config: dict[str, Any], keys: tuple[str, ...]) -> int | None:
         value = config.get(key)
         if isinstance(value, int) and value > 0:
             return value
-    # Bazi modeller (ornegin whisper) alanlari alt sozlukte tutar.
+    # Some models (for example whisper) keep the fields in a nested dict.
     for nested_key in ("text_config", "encoder", "decoder"):
         nested = config.get(nested_key)
         if isinstance(nested, dict):
@@ -143,15 +144,15 @@ def slug_from_repo(repo_id: str) -> str:
     return re.sub(r"[^a-z0-9._-]+", "-", name).strip("-")[:160]
 
 
-# `QuantizationConfig` yalnizca bu gorevlerin sablonlarinda vardir. Encoder
-# (siniflandirma, NER, gomme, yeniden siralama), gorme ve ses siniflandirma
-# sablonlari quantization ALMAZ; onlara 4-bit sunmak, egitim formunda
-# secilemeyen bir secenek gostermek olurdu.
+# `QuantizationConfig` exists only in the templates of these tasks. The encoder
+# (classification, NER, embedding, reranking), vision and audio classification
+# templates do NOT TAKE quantization; offering them 4-bit would show an option
+# that cannot be selected in the training form.
 QUANTIZABLE_TASKS = frozenset(
     {TaskType.LLM_SFT, TaskType.LLM_PREFERENCE, TaskType.LLM_PRETRAIN, TaskType.ASR}
 )
 
-# Gorme sablonlari hassasiyeti quantization yerine dtype olarak secer.
+# Vision templates choose precision as a dtype instead of quantization.
 VISION_PRECISIONS = ["none-bf16", "none-fp16"]
 
 
@@ -163,9 +164,9 @@ def _quantizations_for(modality: Modality, task_types: tuple[TaskType, ...]) -> 
     return ["none"]
 
 
-# Bu mimariler egitilebilir ama VRAM hesabimiz onlarda YANLIS olur:
-# dikkat (attention) yerine durum-uzayi/lineer dikkat kullanirlar, yani
-# KV cache formulu gecersizdir. Kataloga alinmazlar.
+# These architectures can be trained but our VRAM calculation would be WRONG for
+# them: they use state-space/linear attention instead of attention, so the KV
+# cache formula does not apply. They are not added to the catalog.
 NON_ATTENTION_TYPES = frozenset({"mamba", "mamba2", "falcon_mamba", "rwkv", "recurrent_gemma"})
 
 
@@ -176,11 +177,11 @@ def _installed_transformers_version() -> str:
 
 
 def _auto_mapping_support(model_type: str) -> tuple[Modality, tuple[TaskType, ...]] | None:
-    """Destegi transformers'IN KENDISINDEN turetir.
+    """Derives support from transformers ITSELF.
 
-    Elle tutulan liste kacinilmaz olarak geride kalir: kutuphane 91 causal
-    mimari taniyor, listede 20 tanesi vardi. Bu fonksiyon kurulu surumun
-    auto-mapping'lerine bakar, boylece liste ile gerceklik ayrisamaz.
+    A hand-maintained list inevitably falls behind: the library knows 91 causal
+    architectures, the list had 20 of them. This function looks at the installed
+    version's auto-mappings, so the list and reality cannot drift apart.
     """
     from transformers.models.auto.modeling_auto import (
         MODEL_FOR_CAUSAL_LM_MAPPING_NAMES,
@@ -218,11 +219,11 @@ def _version_tuple(value: str) -> tuple[int, ...]:
 
 
 def _raise_unknown(model_type: str, config: dict[str, Any]) -> NoReturn:
-    """Mimari bilinmiyor. Sebebi ayirt edip SOYLER.
+    """The architecture is unknown. Tells the reason apart and SAYS it.
 
-    Cogu zaman sebep surum farkidir: repo daha yeni bir transformers ile
-    yazilmistir. "Desteklenmiyor" demek kullaniciyi "neden" sorusuyla bas
-    basa birakiyordu.
+    Most of the time the reason is a version difference: the repo was written with
+    a newer transformers. Saying "not supported" left the user alone with the
+    question "why".
     """
     required = str(config.get("transformers_version") or "").strip()
     installed = _installed_transformers_version()
@@ -245,18 +246,19 @@ def _raise_unknown(model_type: str, config: dict[str, Any]) -> NoReturn:
 def resolve_support(
     model_type: str, config: dict[str, Any]
 ) -> tuple[Modality, tuple[TaskType, ...]]:
-    """Mimariyi modalite + gorevlere cozer; cozemezse NEDENINI soyler.
+    """Resolves the architecture to modality + tasks; if it cannot, it says WHY.
 
-    Tek bir "desteklenmiyor" mesaji kullaniciya yardimci olmuyordu. Uc
-    farkli durum ayri ayri raporlanir: gorsel-dil modeli, kurulu
-    transformers'tan yeni mimari, ve gercekten bilinmeyen mimari.
+    A single "not supported" message did not help the user. Three different
+    cases are reported separately: a vision-language model, an architecture newer
+    than the installed transformers, and a truly unknown architecture.
     """
     from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES
 
-    # Curated liste yalnizca GOREV/MODALITE eslemesini keskinlestirir; destegi
-    # O VERMEZ. Kurulu transformers mimariyi tanimiyorsa model kataloga
-    # girmemelidir: `qwen3` elle listeye eklenmisti ama 4.47.1 onu tanimiyor,
-    # yani kataloga girip egitim aninda duserdi. Kapi burasi.
+    # The curated list only sharpens the TASK/MODALITY mapping; it does NOT GRANT
+    # support. If the installed transformers does not know the architecture, the
+    # model must not enter the catalog: `qwen3` had been added to the list by hand
+    # but 4.47.1 does not know it, so it would enter the catalog and fail at
+    # training time. This is the gate.
     curated = ARCHITECTURE_SUPPORT.get(model_type)
     if model_type not in CONFIG_MAPPING_NAMES:
         if _has_vision_tower(config):
@@ -294,8 +296,8 @@ def resolve_support(
     _raise_unknown(model_type, config)
 
 
-# `tie_word_embeddings` config'te yazili degilse transformers'in mimari
-# varsayilani gecerlidir (Gemma'nin config.json'u alani hic yazmaz).
+# If `tie_word_embeddings` is not set in the config, the transformers architecture
+# default applies (Gemma's config.json does not write the field at all).
 _TIE_DEFAULTS = {
     "gemma": True,
     "gemma2": True,
@@ -311,11 +313,11 @@ _TIE_DEFAULTS = {
 
 
 def _tie_word_embeddings(config: dict[str, Any]) -> bool | None:
-    """Gomme ve cikis katmani paylasiliyor mu; bilinmiyorsa None.
+    """Whether the embedding and output layers are shared; None if unknown.
 
-    Once config (ya da cok kipli modelde `text_config`), sonra bilinen
-    mimarinin varsayilani. Bilinmeyen mimaride tahmin edilmez: bellek
-    tahmini cikis katmanini ayri sayar (yuksek tarafta kalir).
+    First the config (or `text_config` in a multimodal model), then the known
+    architecture's default. No guess for an unknown architecture: the memory
+    estimate counts the output layer separately (stays on the high side).
     """
     text_config = config.get("text_config")
     sources = [config, text_config] if isinstance(text_config, dict) else [config]
@@ -330,18 +332,18 @@ def _tie_word_embeddings(config: dict[str, Any]) -> bool | None:
     return None
 
 
-# Katalogda `tokenizer_info_json` icindeki anahtar: sohbet sablonu dusunme modunu
-# destekliyorsa oturumun varsayilan dusunce ayristiricisi (services/inference).
+# Key in the catalog's `tokenizer_info_json`: if the chat template supports thinking
+# mode, the session's default reasoning parser (services/inference).
 REASONING_PARSER_KEY = "reasoning_parser"
 
 
 def reasoning_parser_for_template(template: str | None) -> str | None:
-    """Sohbet sablonu dusunme blogu (`<think>`) uretiyorsa vLLM ayristiricisi; yoksa None.
+    """The vLLM parser if the chat template produces a thinking block (`<think>`); else None.
 
-    Aile adi yetmez: Qwen3-8B'nin sablonu dusunme blogu yazar, ayni ailedeki
-    Qwen3-4B-Instruct-2507'ninki yazmaz. Ayristirici etiketsiz cevabin tamamini
-    dusunce sayar (Spark, 2026-10-14: Instruct-2507'de cevap bos kaldi); bu yuzden
-    yalnizca sablonu etiket iceren modellere onerilir.
+    The family name is not enough: Qwen3-8B's template writes a thinking block,
+    Qwen3-4B-Instruct-2507's in the same family does not. The parser counts the whole
+    untagged answer as reasoning (Spark, 2026-10-14: the answer was empty on
+    Instruct-2507); so it is suggested only for models whose template has the tag.
     """
     if not template or "<think>" not in template:
         return None
@@ -355,13 +357,13 @@ def build_catalog_fields(
     *,
     chat_template: str | None = None,
 ) -> dict[str, Any]:
-    """`config.json` + repo bilgisini katalog satirina cevirir."""
+    """Turns `config.json` + repo info into a catalog row."""
     model_type = str(config.get("model_type") or "").lower()
     modality, task_types = resolve_support(model_type, config)
 
     heads = _first_int(config, _HEAD_KEYS)
-    # GQA yoksa KV kafa sayisi dikkat kafasi sayisina esittir; KV cache
-    # hesabi bu varsayimla dogru sonuc verir.
+    # Without GQA the KV head count equals the attention head count; the KV cache
+    # calculation gives the correct result with this assumption.
     kv_heads = _first_int(config, _KV_HEAD_KEYS) or heads
 
     return {
@@ -381,12 +383,12 @@ def build_catalog_fields(
         "tie_word_embeddings": _tie_word_embeddings(config),
         "license": info.get("license"),
         "license_url": f"https://huggingface.co/{repo_id}",
-        # Ozel (private) depo da token ister; ise token yalnizca bu bayrakla
-        # verilir (P8, services/hf_access).
+        # A private repo needs a token too; the token is given to the job only with
+        # this flag (P8, services/hf_access).
         "requires_hf_token": bool(info.get("gated")) or bool(info.get("private")),
         "supported_quantizations": _quantizations_for(modality, task_types),
-        # Bu makinede olculmedi: dogrulama yalnizca gercek bir kosudan sonra
-        # true olur, yoksa kullaniciya olculmemis bir guven satilmis olur.
+        # Not measured on this machine: verification becomes true only after a real
+        # run, otherwise the user would be sold unmeasured confidence.
         "is_verified_on_this_gpu": False,
         "verified_configs_json": [],
         "tokenizer_info_json": (
@@ -399,9 +401,9 @@ def build_catalog_fields(
     }
 
 
-# VRAM tahmini bu alanlar olmadan uretilemez. Eksikse kullanici bunu
-# KATALOGA EKLEMEDEN once gorur; sonradan "hesaplayici calismiyor" demek
-# yerine.
+# No VRAM estimate can be produced without these fields. If they are missing the
+# user sees it BEFORE ADDING TO THE CATALOG, instead of saying "the calculator
+# does not work" later.
 VRAM_REQUIRED_FIELDS = ("hidden_size", "num_layers", "num_attention_heads", "vocab_size")
 
 
@@ -410,11 +412,11 @@ def missing_vram_fields(fields: dict[str, Any]) -> list[str]:
 
 
 def _gated_error(repo_id: str, token: str | None) -> ConflictError:
-    """Kisitli depo icin NEDENE gore ayrilmis mesaj.
+    """Message for a gated repo, split by REASON.
 
-    Iki farkli durum ayni hataya duser ve cozumleri baskadir:
-    token hic yoksa girilmeli; token varsa depo sahibinden erisim
-    ISTENMELIDIR (Llama gibi depolarda onay gerekir).
+    Two different cases end in the same error and have different fixes:
+    if there is no token at all, one must be entered; if there is a token,
+    access MUST BE REQUESTED from the repo owner (repos like Llama need approval).
     """
     link = f"https://huggingface.co/{repo_id}"
     if not token:
@@ -434,15 +436,16 @@ def _gated_error(repo_id: str, token: str | None) -> ConflictError:
     )
 
 
-# Kapali depoya erisim sonucu kisa sure tutulur: egitim formu on-ucusu sik
-# cagirilir; her seferinde Hub'a gidilmez. Hub'a ulasilamayan sonuc daha kisa.
+# The result of access to a gated repo is kept for a short time: the training form
+# preflight is called often; it does not go to the Hub every time. A result where
+# the Hub could not be reached is kept shorter.
 _ACCESS_TTL_SECONDS = 600.0
 _UNKNOWN_TTL_SECONDS = 60.0
 _access_cache: dict[tuple[str, str], tuple[float, bool | None]] = {}
 
 
 def _probe_access(repo_id: str, token: str) -> bool | None:
-    """`config.json` icin HEAD istegi (indirme yok). None: Hub'a ulasilamadi."""
+    """HEAD request for `config.json` (no download). None: the Hub could not be reached."""
     from huggingface_hub import get_hf_file_metadata, hf_hub_url
     from huggingface_hub.utils import GatedRepoError
 
@@ -450,19 +453,19 @@ def _probe_access(repo_id: str, token: str) -> bool | None:
         get_hf_file_metadata(hf_hub_url(repo_id, "config.json"), token=token, timeout=10)
     except GatedRepoError:
         return False
-    except Exception:  # ag/Hub hatasi: karar verilemez, engellenmez
+    except Exception:  # network/Hub error: no decision can be made, not blocked
         return None
     return True
 
 
 async def gated_access_error(repo_id: str, token: str | None) -> ConflictError | None:
-    """Kapali depoya bu token'la erisilemiyorsa nedeni; erisilebiliyorsa None.
+    """The reason if this token cannot access the gated repo; None if it can.
 
-    Canli testte bulundu: erisim izni olmayan kapali modelle (Llama 3.2) oturum
-    ve egitim kuyruga giriyor, indirme sirasinda dusuyordu; kullanici yalnizca
-    "motor hazir olmadan kapandi" goruyordu. Simdi baslatilmadan once soylenir.
-    Hub'a ulasilamazsa (kapali ag, kesinti) engellenmez: model onbellekte
-    olabilir; karar indirme anina kalir.
+    Found in a live test: with a gated model without access permission (Llama 3.2)
+    the session and training entered the queue and failed during the download; the
+    user only saw "closed before the engine was ready". Now it is said before
+    starting. If the Hub cannot be reached (closed network, outage) it is not
+    blocked: the model may be in the cache; the decision is left to download time.
     """
     if not token:
         return _gated_error(repo_id, None)
@@ -479,12 +482,12 @@ async def gated_access_error(repo_id: str, token: str | None) -> ConflictError |
     return _gated_error(repo_id, token) if allowed is False else None
 
 
-# Hub'a giden istekteki gecici ag kopmalari (Wi-Fi, Hub'in baglantiyi
-# kapatmasi, 5xx). Eskiden yakalanmiyordu: inceleme "Beklenmeyen bir hata"
-# (500) donuyordu (Arch, 2026-10-07: `RemoteDisconnected`). Indirmede ag
-# kopunca huggingface_hub `LocalEntryNotFoundError` atar; o
-# `EntryNotFoundError`un alt sinifi oldugu icin "repoda config.json yok"
-# diye yanlis raporlaniyordu. Bir kez yeniden denenir; olmazsa acik bir 502.
+# Transient network drops in requests to the Hub (Wi-Fi, the Hub closing the
+# connection, 5xx). They used to be uncaught: the lookup returned "Beklenmeyen bir
+# hata" (500) (Arch, 2026-10-07: `RemoteDisconnected`). When the network drops during
+# a download, huggingface_hub raises `LocalEntryNotFoundError`; since it is a subclass
+# of `EntryNotFoundError`, it was wrongly reported as "no config.json in the repo".
+# It is retried once; if that fails, a clear 502.
 HUB_ATTEMPTS = 2
 HUB_RETRY_DELAY_SECONDS = 1.0
 
@@ -494,8 +497,8 @@ def _is_transient_hub_error(exc: BaseException) -> bool:
     import requests
     from huggingface_hub.utils import HfHubHTTPError, LocalEntryNotFoundError
 
-    # huggingface_hub 1.x istekleri httpx ile yapar (0.x requests ile yapiyordu;
-    # requests hatalari baska kutuphanelerden gelebilir diye taninmaya devam eder).
+    # huggingface_hub 1.x makes requests with httpx (0.x used requests; requests
+    # errors are still recognised since they can come from other libraries).
     network = (
         LocalEntryNotFoundError,
         httpx.TimeoutException,
@@ -513,7 +516,7 @@ def _is_transient_hub_error(exc: BaseException) -> bool:
 
 
 def _hub_call(repo_id: str, call: Any) -> Any:
-    """Hub cagrisi; gecici ag hatasinda bir kez yeniden dener."""
+    """Hub call; retries once on a transient network error."""
     for attempt in range(HUB_ATTEMPTS):
         try:
             return call()
@@ -533,7 +536,7 @@ def _hub_call(repo_id: str, call: Any) -> Any:
 
 
 async def fetch_model_metadata(repo_id: str, token: str | None) -> dict[str, Any]:
-    """HF'ten `config.json` ve repo bilgisini ceker. Agirlik indirilmez."""
+    """Fetches `config.json` and repo info from HF. No weights are downloaded."""
     repo_id = validate_repo_id(repo_id)
 
     def _fetch() -> tuple[dict[str, Any], dict[str, Any]]:
@@ -562,10 +565,10 @@ async def fetch_model_metadata(repo_id: str, token: str | None) -> dict[str, Any
                 code="config_missing",
             ) from exc
         except GatedRepoError as exc:
-            # Kisitli depoda `model_info` GECER (ust veri herkese acik) ama
-            # dosya indirme 403 doner. Ayni hata ust cagrida yakalaniyordu,
-            # burada yakalanmiyordu: kullanici "Beklenmeyen bir hata olustu"
-            # goruyordu.
+            # On a gated repo `model_info` SUCCEEDS (the metadata is public) but a
+            # file download returns 403. The same error was caught in the upper
+            # call but not here: the user saw "Beklenmeyen bir hata olustu"
+            # (an unexpected error occurred).
             raise _gated_error(repo_id, token) from exc
         except RepositoryNotFoundError as exc:
             raise NotFoundError(f"Hugging Face'te '{repo_id}' bulunamadi.") from exc
@@ -593,15 +596,15 @@ async def fetch_model_metadata(repo_id: str, token: str | None) -> dict[str, Any
 
 
 def _chat_template(repo_id: str, token: str | None, download: Any) -> str | None:
-    """Deponun sohbet sablonu (`chat_template.jinja` ya da `tokenizer_config.json`).
+    """The repo's chat template (`chat_template.jinja` or `tokenizer_config.json`).
 
-    Yalnizca dusunce ayristiricisi ipucu icin okunur; okunamazsa ipucu verilmez
-    ve katalog eklemesi durmaz.
+    Read only for the reasoning parser hint; if it cannot be read no hint is given
+    and adding to the catalog does not stop.
     """
     for filename in ("chat_template.jinja", "tokenizer_config.json"):
         try:
             path = download(repo_id, filename, token=token)
-        except Exception as exc:  # dosya yok ya da erisim yok: sonraki aday
+        except Exception as exc:  # no file or no access: next candidate
             log.info(
                 "hf_import.chat_template_missing",
                 repo_id=repo_id,
@@ -617,7 +620,7 @@ def _chat_template(repo_id: str, token: str | None, download: Any) -> str | None
             template = json.loads(text).get("chat_template")
         except ValueError:
             return None
-        if isinstance(template, list):  # adlandirilmis sablonlar
+        if isinstance(template, list):  # named templates
             template = next(
                 (t.get("template") for t in template if t.get("name") == "default"), None
             )

@@ -1,9 +1,9 @@
-"""Proje arsivleme ve geri alma.
+"""Project archiving and restoring.
 
-Gercek sorun: arsivleme ucu vardi ama arayuzde yoktu ve geri alinamiyordu;
-QA projeleri birikiyordu. Arsivleme hicbir veriyi silmez: proje varsayilan
-listeden duser, `include_archived` ile gorunur ve geri alinabilir. Kalici
-silme bilincli olarak yoktur.
+The real problem: the archive endpoint existed but not in the UI, and it could not
+be undone; QA projects piled up. Archiving deletes no data: the project drops out
+of the default list, shows with `include_archived` and can be restored. Permanent
+deletion deliberately does not exist.
 """
 
 from __future__ import annotations
@@ -61,11 +61,11 @@ async def test_archive_requires_the_exact_name_and_hides_the_project(
     archived = await _archive(client, project, admin_headers)
     assert archived.status_code == 200, archived.text
 
-    # Varsayilan liste arsivlenmisi gostermez; `include_archived` gosterir.
+    # The default list does not show archived ones; `include_archived` does.
     assert project["id"] not in await _listed(client, admin_headers)
     everything = await _listed(client, admin_headers, include_archived=True)
     assert everything[project["id"]]["archived_at"] is not None
-    # Arsivlenmemis projeler de listede kalir.
+    # Non-archived projects stay in the list too.
     assert any(item["archived_at"] is None for item in everything.values())
 
     again = await _archive(client, project, admin_headers)
@@ -101,12 +101,12 @@ async def test_unarchive_restores_the_project_and_is_audited(
     changes = [row.detail_json.get("change") for row in rows if row.detail_json]
     assert "archive" in changes
     assert "unarchive" in changes
-    # Arsiv veri silmez: denetimde silme gibi degil kendi eylemiyle gorunur.
+    # Archiving deletes no data: it shows in the audit log as its own action, not as a deletion.
     actions = {row.action for row in rows}
     assert {"project.archive", "project.unarchive"} <= actions
     assert "project.delete" not in actions
 
-    # Arsivlenmemis projeyi geri almak anlamsiz: 409, sessiz basari degil.
+    # Restoring a non-archived project makes no sense: 409, not a silent success.
     twice = await client.post(f"/api/v1/projects/{project['id']}/unarchive", headers=admin_headers)
     assert twice.status_code == 409
     assert twice.json()["code"] == "project_not_archived"
@@ -118,10 +118,10 @@ async def test_owner_can_unarchive_but_other_members_and_viewers_cannot(
     researcher_headers: dict[str, str],
     viewer_headers: dict[str, str],
 ) -> None:
-    # Sahibi arastirmaci olan proje: yonetici arsivler, sahibi geri alir.
+    # A project owned by a researcher: the admin archives, the owner restores.
     owned = await _create(client, researcher_headers)
     assert (await _archive(client, owned, admin_headers)).status_code == 200
-    # Sahibi arsivlenmis kendi projesini `include_archived` ile gorur.
+    # The owner sees their own archived project with `include_archived`.
     assert owned["id"] in await _listed(client, researcher_headers, include_archived=True)
     assert owned["id"] not in await _listed(client, researcher_headers)
     restored = await client.post(
@@ -129,7 +129,7 @@ async def test_owner_can_unarchive_but_other_members_and_viewers_cannot(
     )
     assert restored.status_code == 200, restored.text
 
-    # Yoneticinin projesi: arastirmaci uye olsa da sahibi degildir.
+    # The admin's project: the researcher is a member but not the owner.
     foreign = await _create(client, admin_headers)
     added = await client.post(
         f"/api/v1/projects/{foreign['id']}/members",
@@ -142,18 +142,18 @@ async def test_owner_can_unarchive_but_other_members_and_viewers_cannot(
         f"/api/v1/projects/{foreign['id']}/unarchive", headers=researcher_headers
     )
     assert denied.status_code == 403
-    # Uye katkici: arsiv `project:archive` ister (sahip ve yonetici).
+    # Member contributor: archiving needs `project:archive` (owner and admin).
     assert denied.json()["code"] == "permission_denied"
     assert denied.json()["detail"]["permission"] == "project:archive"
 
-    # Izleyici yazma yapamaz.
+    # A viewer cannot write.
     viewer = await client.post(
         f"/api/v1/projects/{foreign['id']}/unarchive", headers=viewer_headers
     )
     assert viewer.status_code == 403
 
-    # Proje sahibi kendi projesini arsivler (RBAC: `project:archive` sahiptedir;
-    # eskiden yalnizca yoneticideydi). Katkici uye arsivleyemez.
+    # The project owner archives their own project (RBAC: owner has `project:archive`;
+    # it used to be admin only). A contributor member cannot archive.
     own = await _create(client, researcher_headers)
     assert (await _archive(client, own, researcher_headers)).status_code == 200
     refused = await _archive(client, foreign, researcher_headers)

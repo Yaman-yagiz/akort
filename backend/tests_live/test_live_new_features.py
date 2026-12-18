@@ -1,12 +1,12 @@
-"""Canli: Ekim 2026'da eklenen ozellikler, kurulumdan bagimsiz (Mac ve DGX Spark).
+"""Live: features added in October 2026, independent of the install (Mac and DGX Spark).
 
-`make spark-check` bu modulu Spark'ta da kosar (docs/hardware/dgx-spark.tr.md §8 E).
-Mac'te gecti; NVIDIA'da farkli olan motor yollaridir:
-  - gomme / yeniden siralama oturumu: Mac'te yerel surec, NVIDIA'da
-    `akort/rag-index:1` konteyneri (ADR-0016)
-  - talimat sinamasi: Mac'te transformers, NVIDIA'da vLLM oturumu
-  - talimat izleme korumasi: egitim icinde uretim, CUDA'da bf16 / 4-bit
-  - kuyruk onceligi: tek GPU yuvasinda bekleyenlerin baslama sirasi
+`make spark-check` also runs this module on the Spark (docs/hardware/dgx-spark.tr.md §8 E).
+It passed on the Mac; what differs on NVIDIA are the engine paths:
+  - embedding / reranking session: a local process on the Mac, on NVIDIA the
+    `akort/rag-index:1` container (ADR-0016)
+  - instruction probe: transformers on the Mac, a vLLM session on NVIDIA
+  - instruction-following guard: generation inside training, bf16 / 4-bit on CUDA
+  - queue priority: start order of the jobs waiting for the single GPU slot
 """
 
 from __future__ import annotations
@@ -95,7 +95,7 @@ def test_embedding_and_reranking_sessions_serve_their_engines(
     ]
     assert len(vectors[0]) == 1024
     assert _cosine(vectors[0], vectors[1]) > _cosine(vectors[0], vectors[2])
-    # Gomme oturumu metin uretmez.
+    # An embedding session does not generate text.
     chat = researcher.post(
         f"/v1/inference/sessions/{embed['id']}/v1/chat/completions",
         json={"messages": [{"role": "user", "content": "x"}]},
@@ -155,7 +155,7 @@ def test_instruction_probe_runs_and_open_sessions_reserve_training_memory(
     assert done["status"] == "completed", done.get("error_message")
     assert done["summary_json"]["total"] == 12 and done["summary_json"]["failed_requests"] == 0
 
-    # Oturum acikken egitim on kontrolu tuttugu bellegi kapasiteden duser.
+    # While a session is open, the training preflight subtracts the memory it holds.
     version_id = _dataset(
         researcher,
         project["id"],
@@ -184,9 +184,9 @@ def test_instruction_probe_runs_and_open_sessions_reserve_training_memory(
 def test_the_instruction_guard_measures_inside_training(
     researcher: Api, project: dict[str, Any]
 ) -> None:
-    """Uretim egitim surecinde calisir; dusus olursa elde korumayi gecen durum kalir."""
+    """Generation runs in the training process; on a drop, the state that passed the guard stays."""
     base = _base_model(researcher, BASE_KEY)["id"]
-    # Tek kalipli, talimat icermeyen veri: yuksek ogrenme oraniyla talimat izleme bozulur.
+    # Single-pattern data without instructions: a high learning rate breaks instruction following.
     version_id = _dataset(
         researcher,
         project["id"],
@@ -253,12 +253,12 @@ def test_the_instruction_guard_measures_inside_training(
     assert len(points) >= 2, "taban ve en az bir olcum yazilmali"
     assert points[0]["step"] == 0
     checkpoints = researcher.ok(researcher.get(f"/v1/runs/{run['id']}/checkpoints"))
-    # Durduysa da bittiyse de elde en az bir checkpoint kalir.
+    # Whether it stopped or finished, at least one checkpoint is kept.
     assert checkpoints, "korumali kosu checkpoint birakmadi"
 
 
 def test_a_smaller_priority_value_starts_first(researcher: Api, project: dict[str, Any]) -> None:
-    """GPU yuvasi tektir (max_jobs=1): kuyrukta bekleyenlerden onceligi kucuk olan once baslar."""
+    """There is one GPU slot (max_jobs=1): of the queued jobs, the smaller priority starts first."""
     base = _base_model(researcher, BASE_KEY)["id"]
     version_id = _dataset(
         researcher,
@@ -307,7 +307,7 @@ def test_a_smaller_priority_value_starts_first(researcher: Api, project: dict[st
         )
         return job
 
-    # Ilk is yuvayi tutar; sonraki ikisi onun arkasinda bekler.
+    # The first job holds the slot; the next two wait behind it.
     first = start("qa-oncelik-yuva", 100)
     late = start("qa-oncelik-500", 500)
     urgent = start("qa-oncelik-10", 10)

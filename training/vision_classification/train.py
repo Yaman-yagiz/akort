@@ -1,14 +1,14 @@
-"""Gorsel siniflandirma egitimi (ViT / SigLIP / ConvNeXt).
+"""Image classification training (ViT / SigLIP / ConvNeXt).
 
-Metin siniflandirmadan farki veri tarafindadir: girdi disk uzerinde ayri
-dosyalardir ve on isleme CPU'da yapilir. 8 GB VRAM'de ViT-Base 224px ile
-darbogaz cogu zaman GPU degil, veri yuklemedir; `dataloader_workers` bu
-yuzden ayri bir hiperparametredir.
+The difference from text classification is on the data side: inputs are separate
+files on disk and preprocessing runs on the CPU. With 8 GB VRAM and ViT-Base 224px
+the bottleneck is usually data loading, not the GPU; that is why
+`dataloader_workers` is a separate hyperparameter.
 
-Veri artirma (augmentation) kucuk veri setlerinde asiri ogrenmeyi belirgin
-azaltir, ancak yalnizca EGITIM bolumune uygulanir. Dogrulama ve testte
-deterministik yeniden boyutlandirma + merkez kirpma kullanilir; aksi halde
-olculen basari her calistirmada degisir.
+Data augmentation clearly reduces overfitting on small datasets, but it is
+applied ONLY to the TRAINING split. Validation and test use deterministic
+resizing + center crop; otherwise the measured score would change on every
+run.
 """
 
 from __future__ import annotations
@@ -54,12 +54,12 @@ from common.reporter import (
 )
 from common.resume import prepare_resume
 
-# Degerlendirmede URETILEN metrikler (`loss` her zaman var); semadaki
-# `metric_for_best_model` secenekleri bunun alt kumesi olmali.
+# Metrics PRODUCED during evaluation (`loss` is always present); the
+# `metric_for_best_model` options in the schema must be a subset of these.
 EVAL_METRICS = ("f1_macro", "accuracy")
 
-# Artirma siddeti onayarlari. Acik bayraklar (flip/crop/jitter) bunlarin
-# uzerine yazar; boylece hem hazir profil hem ince ayar mumkun olur.
+# Augmentation strength presets. Explicit flags (flip/crop/jitter) override
+# them; this allows both a ready-made profile and fine tuning.
 AUGMENTATION_PRESETS: dict[str, dict[str, float]] = {
     "none": {"scale_min": 1.0, "jitter": 0.0, "rotation": 0.0},
     "light": {"scale_min": 0.8, "jitter": 0.1, "rotation": 0.0},
@@ -73,7 +73,7 @@ def build_transforms(
 ) -> Any:
     normalize = transforms.Normalize(mean=mean, std=std)
     if not train:
-        # Deterministik: olcup merkezden kirp.
+        # Deterministic: resize, then center crop.
         return transforms.Compose(
             [
                 transforms.Resize(int(image_size * 1.14)),
@@ -167,7 +167,7 @@ def build_metrics(label_names: list[str], multi_label: bool) -> Any:
                 )
             return {
                 "f1_macro": float(np.mean(f1_scores)),
-                # Cok etiketlide dogruluk: tum etiketlerin birden dogru oldugu ornek orani.
+                # In multi-label, accuracy: share of samples where all labels are correct at once.
                 "accuracy": float((predictions == true).all(axis=1).mean()),
             }
 
@@ -192,11 +192,11 @@ def build_metrics(label_names: list[str], multi_label: bool) -> Any:
 
 
 class VisionTrainer(Trainer):
-    """Mixup / CutMix ve agirlikli kayip.
+    """Mixup / CutMix and weighted loss.
 
-    Mixup iki gorseli piksel duzeyinde harmanlar, CutMix birinden dikdortgen
-    bir parcayi digerinin uzerine yapistirir. Her ikisi de hedefi ayni oranda
-    karistirir; bu yuzden kayip iki etiketin agirlikli toplamidir.
+    Mixup blends two images at pixel level, CutMix pastes a rectangular patch
+    from one onto the other. Both mix the target in the same proportion;
+    so the loss is the weighted sum of the two labels.
     """
 
     def __init__(
@@ -244,8 +244,8 @@ class VisionTrainer(Trainer):
             y1, y2 = max(center_y - cut_h // 2, 0), min(center_y + cut_h // 2, height)
             x1, x2 = max(center_x - cut_w // 2, 0), min(center_x + cut_w // 2, width)
             pixels[:, :, y1:y2, x1:x2] = pixels[permutation, :, y1:y2, x1:x2]
-            # Gercek kesilen alan yuvarlamalar yuzunden hedeflenenden farkli
-            # olabilir; lam olculen alandan yeniden hesaplanir.
+            # Because of rounding, the area actually cut can differ from the target
+            # area; lam is recomputed from the measured area.
             lam = 1.0 - ((y2 - y1) * (x2 - x1) / (height * width))
         else:
             pixels = lam * pixels + (1.0 - lam) * pixels[permutation]
@@ -282,7 +282,7 @@ class VisionTrainer(Trainer):
 
 
 def freeze_backbone(model: Any, count: int, reporter: Reporter) -> None:
-    """Ilk N transformer blogunu dondurur (ConvNeXt'te ilk N asama)."""
+    """Freezes the first N transformer blocks (the first N stages in ConvNeXt)."""
     if count <= 0:
         return
     layers: Any = None
@@ -293,8 +293,8 @@ def freeze_backbone(model: Any, count: int, reporter: Reporter) -> None:
         encoder = getattr(module, "encoder", None)
         if encoder is None:
             continue
-        # ViT/SigLIP: `layer`/`layers`; ConvNeXt: `stages` (eskiden
-        # aranmiyordu ve ConvNeXt'te dondurma sessizce atlaniyordu - S9).
+        # ViT/SigLIP: `layer`/`layers`; ConvNeXt: `stages` (this used not to be
+        # looked up, and freezing was silently skipped on ConvNeXt - S9).
         layers = (
             getattr(encoder, "layer", None)
             or getattr(encoder, "layers", None)
@@ -315,13 +315,13 @@ def freeze_backbone(model: Any, count: int, reporter: Reporter) -> None:
 
 
 def position_kwargs(model: Any, image_size: int, reporter: Reporter) -> dict[str, Any]:
-    """Egitim cozunurlugu modelin on-egitim cozunurlugunden farkliysa konum gommeleri.
+    """Position embeddings when the training resolution differs from the pretraining one.
 
-    ViT/SigLIP sabit sayida yama icin konum gommesi tasir; `image_size`
-    224 disinda secildiginde ileri gecis boyut uyusmazligiyla dusuyordu
-    (S9). Bu modeller `interpolate_pos_encoding=True` ile gommeyi yeni
-    cozunurluge enterpolasyonla uyarlar. Desteklemeyen mimaride (ConvNeXt
-    gibi evrisimli modeller zaten her cozunurlukte calisir) arguman verilmez.
+    ViT/SigLIP carry position embeddings for a fixed number of patches; when `image_size`
+    was set to anything other than 224, the forward pass failed with a size mismatch
+    (S9). With `interpolate_pos_encoding=True` these models interpolate the embedding
+    to the new resolution. For architectures that do not support it (convolutional
+    models such as ConvNeXt work at any resolution anyway) the argument is not passed.
     """
     import inspect
 
@@ -380,8 +380,8 @@ def main() -> int:
             problem_type="multi_label_classification"
             if multi_label
             else "single_label_classification",
-            # Onceden egitilmis siniflandirma basligi farkli sinif sayisina
-            # sahip olabilir; yeniden baslatilir.
+            # The pretrained classification head may have a different number of
+            # classes; it is re-initialised.
             ignore_mismatched_sizes=True,
             token=token,
         )
@@ -420,9 +420,9 @@ def main() -> int:
         checkpoints_dir.mkdir(parents=True, exist_ok=True)
         batch_size = int(config.get("per_device_batch_size", 16))
         accumulation = int(config.get("gradient_accumulation_steps", 1))
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop.assert_available(config, has_eval_dataset=eval_dataset is not None)
         arguments = TrainingArguments(
             output_dir=str(checkpoints_dir),
@@ -433,7 +433,7 @@ def main() -> int:
             max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
             learning_rate=float(config.get("learning_rate", 5e-5)),
             lr_scheduler_type=config.get("lr_scheduler", "cosine"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.03)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
@@ -499,7 +499,7 @@ def main() -> int:
             json.dumps(label_names, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
-        # Son degerlendirme; metrikler `PlatformCallback.on_log` ile TEK yoldan yazilir.
+        # Final evaluation; metrics are written through ONE path, `PlatformCallback.on_log`.
         if eval_dataset and not callback.cancelled:
             early_stop.final_evaluation(trainer)
         reporter.stage("done")

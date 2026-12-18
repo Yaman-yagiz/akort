@@ -1,8 +1,8 @@
-"""Ses on isleme ve feature cache (Bolum 11.3).
+"""Audio preprocessing and feature cache (Section 11.3).
 
-16 kHz mono'ya resample, opsiyonel VAD/trim, feature cache uretimi.
-Cache MinIO'da `cache` bucket'inda versiyonlanir ve her run'da yeniden
-hesaplanmaz. Cache anahtari = dataset content_hash + on isleme config hash.
+Resample to 16 kHz mono, optional VAD/trim, feature cache generation.
+The cache is versioned in MinIO's `cache` bucket and is not recomputed on
+every run. Cache key = dataset content_hash + preprocessing config hash.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def preprocessing_cache_key(content_hash: str, preprocessing: dict[str, Any]) ->
 
 
 def load_and_resample(path: Path, *, target_sr: int = TARGET_SAMPLE_RATE) -> np.ndarray:
-    """Ses dosyasini 16 kHz mono float32 olarak yukler."""
+    """Load an audio file as 16 kHz mono float32."""
     import librosa
     import soundfile as sf
 
@@ -47,15 +47,15 @@ def trim_silence(waveform: np.ndarray, *, top_db: int = 30) -> np.ndarray:
 
 
 class FeatureCache:
-    """MinIO'daki `cache` bucket'inda versiyonlanan ozellik onbellegi."""
+    """Feature cache versioned in MinIO's `cache` bucket."""
 
     def __init__(self, cache_key: str, local_root: Path | None = None) -> None:
         self.cache_key = cache_key
         self.bucket = os.environ.get("S3_BUCKET_CACHE", "cache")
-        # Yol WORKSPACE'ten TUREMELI, sabit olmamali. `local-process`
-        # saglayicisi host uzerinde kosar ve orada `/workspace` yoktur;
-        # sabit yol "Read-only file system: '/workspace'" ile duserdi.
-        # Ayni hata daha once HF_HOME'da yasandi ve orada duzeltilmisti.
+        # The path must DERIVE from WORKSPACE, not be fixed. The `local-process`
+        # provider runs on the host, where there is no `/workspace`; a fixed
+        # path would fail with "Read-only file system: '/workspace'".
+        # The same bug happened before with HF_HOME and was fixed there.
         self.local_root = local_root or (WORKSPACE / "cache" / "audio")
         self.local_root.mkdir(parents=True, exist_ok=True)
         self._client = s3_client()

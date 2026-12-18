@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Alert, Button, Dialog, Field, Input, Textarea } from '@/components/ui'
 
 /**
- * Yikici islemler icin dogrulama akisi (Bolum 13.2):
- * kaynak adinin elle yazilmasi + gerekce.
+ * Confirmation flow for destructive actions (Section 13.2):
+ * typing the resource name by hand + a reason.
  */
 export function ConfirmDeleteDialog({
   open,
@@ -30,8 +30,8 @@ export function ConfirmDeleteDialog({
   const [reason, setReason] = useState('')
   const matches = value === expectedName
 
-  // Diyalog kapaninca alanlar temizlenir. Bilesen kapaliyken de MONTELI
-  // kaldigi icin, vazgecip yeniden acan kullanici eski yazdigini buluyordu.
+  // The fields are cleared when the dialog closes. Since the component stays MOUNTED
+  // while closed, a user who cancelled and reopened found what they had typed before.
   useEffect(() => {
     if (open) return
     setValue('')
@@ -39,8 +39,8 @@ export function ConfirmDeleteDialog({
   }, [open])
 
   return (
-    // Aciklama yalnizca uyari kutusunda: basliga da verildiginde ayni
-    // paragraf pencerede iki kez okunuyordu.
+    // The description only goes in the warning box: when it was also given to the
+    // title, the same paragraph was read twice in the dialog.
     <Dialog
       open={open}
       onClose={onClose}
@@ -90,12 +90,12 @@ export function ConfirmDeleteDialog({
 }
 
 /**
- * Ad yazdirmadan onay. Geri alinamaz ama "hangi kayit" sorusu olmayan
- * islemler icin: token silme, herkese acik yayinlama gibi.
+ * Confirmation without typing the name. For actions that cannot be undone but
+ * have no "which record" question: deleting a token, publishing publicly, etc.
  *
- * `window.confirm` yerine bunun kullanilmasinin sebebi yalnizca gorunum
- * degil: yerel diyalog temaya uymaz, ceviriye girmez, uzun aciklamayi
- * bicimlendiremez ve sonucun ne oldugunu anlatamaz.
+ * Using this instead of `window.confirm` is not only about looks: the native
+ * dialog does not follow the theme, is not translated, cannot format a long
+ * description and cannot explain what the result is.
  */
 export function ConfirmActionDialog({
   open,
@@ -112,7 +112,7 @@ export function ConfirmActionDialog({
   onConfirm: () => void
   title: string
   description: string
-  /** Islemden SONRA ne olacagi. Kullanici bunu bilerek onaylamali. */
+  /** What happens AFTER the action. The user should confirm knowing this. */
   consequence?: string
   confirmLabel?: string
   loading?: boolean

@@ -1,11 +1,11 @@
-"""`llm-continued-pretrain` — ham metin uzerinde devam egitimi (CPT).
+"""`llm-continued-pretrain` — continued pretraining on raw text (CPT).
 
-Alan adaptasyonu icin: siber guvenlik raporlari, klinik notlar gibi alana
-ozgu korpuslarla taban modelin dil dagilimini kaydirmak. Talimat verisi
-gerekmez; yalnizca duz metin.
+For domain adaptation: shifting the base model's language distribution with
+domain-specific corpora such as cybersecurity reports or clinical notes. No
+instruction data is needed; only plain text.
 
-8 GB'de buyuk modellerde QLoRA ile calisir (quantization `auto`). SFT'den
-farki: label maskesi YOKTUR, tum token'lar loss'a girer.
+On 8 GB it works with QLoRA for large models (quantization `auto`). The
+difference from SFT: there is NO label mask, all tokens go into the loss.
 """
 
 from __future__ import annotations
@@ -35,16 +35,16 @@ class LlmContinuedPretrainConfig(
 ):
     model_config = ConfigDict(extra="forbid")
 
-    # Erken durdurma: iyilesme durunca GPU saati harcamayi birak.
-    # 0 = kapali. Periyodik degerlendirme ve bir validation bolumu
-    # gerektirir; yoksa is TIKLAMA ANINDA degil, konteyner basinda
-    # acik bir hatayla reddedilir (bkz. common/early_stop.py).
+    # Early stopping: stop spending GPU hours once improvement stops.
+    # 0 = off. Needs periodic evaluation and a validation split;
+    # otherwise the job is rejected with a clear error at container start,
+    # not AT CLICK TIME (see common/early_stop.py).
     early_stopping_patience: int = Field(default=0, ge=0, le=50)
     early_stopping_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
 
-    # Sinir semayi korur; sigip sigmadigini on kontrol soyler (bkz. llm_sft_lora).
+    # The limit protects the schema; preflight says whether it fits (see llm_sft_lora).
     max_seq_length: int = Field(default=1024, ge=128, le=CAUSAL_LM_MAX_SEQ_LENGTH)
-    # Kisa belgeleri birlestirerek GPU'yu bos beklemekten kurtarir.
+    # Packing short documents together keeps the GPU from waiting idle.
     packing: bool = Field(
         default=True,
         description=(
@@ -53,7 +53,7 @@ class LlmContinuedPretrainConfig(
         ),
     )
     append_eos: bool = Field(default=True, description="Her belgenin sonuna eos_token eklenir.")
-    # Katastrofik unutmayi azaltmak icin gomme katmanlarini da egit.
+    # Also train the embedding layers to reduce catastrophic forgetting.
     train_embeddings: bool = Field(
         default=False,
         description=(

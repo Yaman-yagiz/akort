@@ -1,9 +1,9 @@
-"""Hiperparametre taramasi: tarama kaydi ve denemelerin baglantisi.
+"""Hyperparameter sweep: the sweep record and the link to its trials.
 
-Bolum 18 hiperparametre optimizasyonunu kapsam disi birakiyordu; bu
-karar kullanici tarafindan acikca acildi. Ayri bir kosturucu
-EKLENMIYOR: her deneme normal bir egitim isidir ve mevcut on-ucus,
-kuyruk ve VRAM kapilarindan gecer.
+Section 18 left hyperparameter optimization out of scope; the user
+explicitly reopened that decision. NO separate runner is
+added: every trial is a normal training job and goes through the existing
+preflight, queue and VRAM gates.
 """
 
 from collections.abc import Sequence
@@ -91,8 +91,8 @@ def upgrade() -> None:
         "hyperparameter_sweeps",
         ["project_id"],
     )
-    # Deneme = normal egitim isi. Tarama kaydina baglanir; silinirse
-    # isler kalir ama baglanti kopar (tarama bir gruplama, sahiplik degil).
+    # Trial = normal training job. It is linked to the sweep record; if the sweep
+    # is deleted the jobs stay but the link is cut (a sweep groups, it does not own).
     op.add_column(
         "training_jobs", sa.Column("sweep_id", sa.Uuid(as_uuid=True), nullable=True)
     )

@@ -1,4 +1,4 @@
-"""Egitim cekirdegi integration testleri (Faz 3 kabul kriterleri)."""
+"""Training core integration tests (Phase 3 acceptance criteria)."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ async def _ready_dataset(client: Any, headers: dict[str, str], project_id: str) 
 def preview_fingerprint(
     config: dict[str, Any], version_id: str, base_model_id: str, dataset_format: str = "instruction"
 ) -> str:
-    """Onizleme ucunun bu istek icin uretecegi (sunucuda dogrulanan) parmak izi."""
+    """The fingerprint the preview endpoint produces for this request (verified on the server)."""
     from app.services.training_jobs import preview_fingerprint_for_request
 
     return preview_fingerprint_for_request(
@@ -109,7 +109,7 @@ async def test_templates_endpoint_exposes_schema(
 async def test_oversized_config_is_not_queued(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Faz 3 kabul 4: kapasiteyi asan konfigurasyon kuyruga ALINMAZ."""
+    """Phase 3 acceptance 4: a configuration that exceeds capacity is NOT queued."""
     from app.db.session import session_scope
     from app.models.model import BaseModelCatalog
     from sqlalchemy import select
@@ -145,10 +145,10 @@ async def test_oversized_config_is_not_queued(
     body = preflight.json()
     assert body["can_queue"] is False
     assert body["vram"]["zone"] == "red"
-    # Somut oneri sunulur (Bolum 8.1).
+    # A concrete suggestion is offered (Section 8.1).
     suggestions = {s["code"]: s for s in body["vram"]["suggestions"]}
     assert {"use_4bit", "reduce_batch"} <= set(suggestions)
-    # Gostergedeki "Uygula" bu yamayi yazar: efektif batch (4 x 2) korunur.
+    # "Apply" in the gauge writes this patch: the effective batch (4 x 2) is kept.
     assert suggestions["reduce_batch"]["fix"] == {
         "per_device_batch_size": 1,
         "gradient_accumulation_steps": 8,
@@ -183,7 +183,7 @@ async def test_cancel_and_resume_flow(
     seeded: dict[str, Any],
     live_server: str,
 ) -> None:
-    """Faz 3 kabul 2-3: iptal -> checkpoint -> checkpoint'ten devam."""
+    """Phase 3 acceptance 2-3: cancel -> checkpoint -> resume from the checkpoint."""
     from app.workers.runner import run_training_job
 
     project_id = str(seeded["project_id"])
@@ -226,13 +226,13 @@ async def test_cancel_and_resume_flow(
     assert resumed.status_code == 201, resumed.text
     resumed_job = resumed.json()
     assert resumed_job["status"] == "queued"
-    # Devam isi bir "OOM sonrasi kucultulmus yeniden deneme" DEGILDIR (BUG-8):
-    # o alan dolunca liste "otomatik kucultuldu" rozeti basiyordu.
+    # A resume job is NOT a "reduced retry after OOM" (BUG-8): when that field was
+    # set the list showed an "auto-reduced" badge.
     assert resumed_job["retry_of_job_id"] is None
     assert "resumed" in resumed_job["tags"]
 
-    # Ayni checkpoint'ten ikinci devam isi acilmaz (BUG-7): cift tiklama
-    # ayni egitimi iki kez kosturmasin.
+    # A second resume job from the same checkpoint is not opened (BUG-7): a double
+    # click must not run the same training twice.
     duplicate = await client.post(
         f"/api/v1/training/jobs/{job['id']}/resume",
         json={},
@@ -248,7 +248,7 @@ async def test_cancel_and_resume_flow(
 async def test_orphan_detection_and_resume_offer(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Faz 3 kabul 5: bayat heartbeat -> orphaned ve devam onerisi."""
+    """Phase 3 acceptance 5: stale heartbeat -> orphaned and a resume suggestion."""
     from datetime import timedelta
 
     from app.db.base import utcnow
@@ -264,7 +264,7 @@ async def test_orphan_detection_and_resume_offer(
         client, researcher_headers, project_id, version_id, str(seeded["base_model_id"])
     )
 
-    # Worker calisirken oldugu senaryoyu kur: running + bayat heartbeat.
+    # Set up the scenario where the worker died while running: running + stale heartbeat.
     async with session_scope() as db_session:
         row = (
             await db_session.execute(
@@ -297,8 +297,8 @@ async def test_orphan_detection_and_resume_offer(
     ).json()
     assert any(item["job_id"] == job["id"] for item in orphans)
 
-    # Kopmus is iptal edilebilir ve listeden duser; sonra silinebilir. Eskiden
-    # iptal durumu degistirmiyor, silme "once iptal edin" diyordu (Spark, 2026-10-15).
+    # An orphaned job can be cancelled and drops off the list; then it can be deleted. Cancel
+    # used to not change the status and delete said "cancel it first" (Spark, 2026-10-15).
     cancelled = await client.post(
         f"/api/v1/training/jobs/{job['id']}/cancel",
         json={"reason": "artik gerekmiyor"},
@@ -314,7 +314,7 @@ async def test_orphan_detection_and_resume_offer(
 async def test_oom_triggers_single_downscaled_retry(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Bolum 8.3: OOM sonrasi BIR KEZ otomatik dusurulmus retry."""
+    """Section 8.3: a retry reduced automatically ONCE after OOM."""
     from app.db.session import session_scope
     from app.models.training import TrainingJob
     from app.services.training_jobs import create_downscaled_retry
@@ -342,11 +342,11 @@ async def test_oom_triggers_single_downscaled_retry(
         assert retry.config_json["per_device_batch_size"] == 2
         assert retry.config_json["gradient_accumulation_steps"] == 8
         assert "auto-downscaled" in retry.tags
-        # Bellek defteri yeniden denemenin ne kadar istedigini bilmeli (kaynagin tahmini).
+        # The memory ledger must know how much the retry asks for (the source's estimate).
         assert retry.estimated_vram_mb == row.estimated_vram_mb
         retry_id = retry.id
 
-    # Ikinci kez denenmez: retry'nin retry'si olusmaz.
+    # Not tried a second time: no retry of a retry is created.
     async with session_scope() as db_session:
         retry_row = (
             await db_session.execute(select(TrainingJob).where(TrainingJob.id == retry_id))

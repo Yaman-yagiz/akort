@@ -1,13 +1,13 @@
-"""Token duzeyinde siniflandirma (NER) egitimi.
+"""Token-level classification (NER) training.
 
-Metin siniflandirmadan iki noktada ayrilir:
+It differs from text classification in two ways:
 
-1. Etiketler kelime duzeyindedir, model ise alt-token (subword) gorur.
-   Bir kelime birden fazla parcaya bolundugunde yalnizca ilk parca
-   etiketlenir; kalanlar -100 ile maskelenir (`label_all_subtokens=False`).
-2. Basari token dogrulugu ile olculmez. "Ankara'da" kelimesinin ilk
-   parcasini bulup ikincisini kacirmak varligi bulmus saymaz; bu yuzden
-   metrikler varlik duzeyinde (seqeval davranisi) hesaplanir.
+1. Labels are word-level, while the model sees subword tokens.
+   When a word is split into several pieces, only the first piece is
+   labelled; the rest are masked with -100 (`label_all_subtokens=False`).
+2. Success is not measured by token accuracy. Finding the first piece of
+   "Ankara'da" and missing the second does not count as finding the entity;
+   so metrics are computed at entity level (seqeval behaviour).
 """
 
 from __future__ import annotations
@@ -52,18 +52,18 @@ from common.resume import prepare_resume
 
 IGNORE_INDEX = -100
 
-# Degerlendirmede URETILEN metrikler (bkz. `build_metrics`; `loss` her zaman var).
+# Metrics PRODUCED during evaluation (see `build_metrics`; `loss` is always present).
 EVAL_METRICS = ("f1_micro", "f1_macro", "precision", "recall", "accuracy")
 
 _SCHEME_PREFIXES = {"B", "I", "E", "S"}
 
 
 def detect_label_scheme(tags: set[str]) -> str:
-    """Verideki etiketlerin semasi: `flat`, `BIO` ya da `BIOES`.
+    """Scheme of the labels in the data: `flat`, `BIO` or `BIOES`.
 
-    `label_scheme` eskiden veriyle karsilastirilmiyordu (S4): duz etiketli
-    veri (`IP`, `URL`) varsayilan BIO ile egitildiginde varlik cikarimi hic
-    varlik bulamiyor ve F1 HEP 0 raporlaniyordu - model ogrense bile.
+    `label_scheme` used not to be compared with the data (S4): when flat-labelled
+    data (`IP`, `URL`) was trained with the default BIO, entity extraction found no
+    entities at all and F1 was ALWAYS reported as 0 - even if the model learned.
     """
     prefixes = set()
     for tag in tags:
@@ -79,11 +79,11 @@ def detect_label_scheme(tags: set[str]) -> str:
 
 
 def assert_scheme_matches(configured: str, detected: str) -> None:
-    """Semada secilen etiket semasi veriyle uyusuyor mu; uyusmuyorsa DUR."""
+    """Check that the label scheme chosen in the schema matches the data; STOP if not."""
     compatible = {
         "flat": {"flat"},
         "BIO": {"BIO"},
-        # BIOES kod cozucusu BIO etiketlerini de dogru okur.
+        # The BIOES decoder also reads BIO labels correctly.
         "BIOES": {"BIO", "BIOES"},
     }
     if detected not in compatible.get(configured, {configured}):
@@ -95,7 +95,7 @@ def assert_scheme_matches(configured: str, detected: str) -> None:
 
 
 class TokenClassificationDataset(TorchDataset):
-    """Kelime listelerini alt-token'lara cevirip etiketleri hizalar."""
+    """Converts word lists to subword tokens and aligns the labels."""
 
     def __init__(
         self,
@@ -129,13 +129,13 @@ class TokenClassificationDataset(TorchDataset):
         previous_word: int | None = None
         for word_id in word_ids:
             if word_id is None:
-                # [CLS] / [SEP] / dolgu: kayba girmez.
+                # [CLS] / [SEP] / padding: not part of the loss.
                 labels.append(IGNORE_INDEX)
             elif word_id != previous_word:
                 labels.append(self.label_to_id[tags[word_id]])
             elif self.label_all_subtokens:
-                # Devam parcasi: B- etiketi I-'ye cevrilir, aksi halde
-                # model her alt-token'da yeni varlik baslatmayi ogrenir.
+                # Continuation piece: a B- label becomes I-, otherwise
+                # the model learns to start a new entity at every subword token.
                 tag = tags[word_id]
                 continuation = f"I-{tag[2:]}" if tag.startswith("B-") else tag
                 labels.append(self.label_to_id.get(continuation, self.label_to_id[tag]))
@@ -147,7 +147,7 @@ class TokenClassificationDataset(TorchDataset):
 
 
 def extract_entities(tags: list[str], scheme: str) -> set[tuple[str, int, int]]:
-    """Etiket dizisinden (tur, baslangic, bitis) varlik kumesi cikarir."""
+    """Extracts the set of (type, start, end) entities from a label sequence."""
     entities: set[tuple[str, int, int]] = set()
     if scheme == "flat":
         return entities
@@ -178,7 +178,7 @@ def _prf(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
 
 
 def build_metrics(label_names: list[str], scheme: str, ignore_outside: bool) -> Any:
-    """Varlik duzeyinde (mumkunse) ya da token duzeyinde F1."""
+    """F1 at entity level (when possible) or at token level."""
 
     def compute(eval_prediction: Any) -> dict[str, float]:
         logits, labels = eval_prediction
@@ -205,7 +205,7 @@ def build_metrics(label_names: list[str], scheme: str, ignore_outside: bool) -> 
         )
 
         if scheme == "flat":
-            # Varlik sinirinin tanimi yok; token duzeyinde hesaplanir.
+            # Entity boundaries are undefined; computed at token level.
             considered = [n for n in label_names if not (ignore_outside and n == "O")]
             per_type: dict[str, tuple[int, int, int]] = {}
             for name in considered:
@@ -265,7 +265,7 @@ def build_metrics(label_names: list[str], scheme: str, ignore_outside: bool) -> 
 
 
 class WeightedTokenTrainer(Trainer):
-    """'O' etiketinin ezici cogunlugu icin agirlikli kayip (Bolum 12.2)."""
+    """Weighted loss for the overwhelming majority of the 'O' label (Section 12.2)."""
 
     def __init__(self, *args: Any, class_weights: torch.Tensor | None = None, **kwargs: Any):
         super().__init__(*args, **kwargs)
@@ -321,7 +321,7 @@ def main() -> int:
             reporter.error("data_error", {"message": str(exc)})
             return EXIT_ERROR
 
-        # 'O' her zaman 0 indeksinde; geri kalani alfabetik.
+        # 'O' is always at index 0; the rest is alphabetical.
         label_names = ["O", *sorted(name for name in tag_counter if name != "O")]
         label_to_id = {name: index for index, name in enumerate(label_names)}
         if len(label_names) < 2:
@@ -337,7 +337,7 @@ def main() -> int:
         token = os.environ.get("HF_TOKEN") or None
         tokenizer = AutoTokenizer.from_pretrained(model_ref, token=token)
         if not tokenizer.is_fast:
-            # word_ids() yalnizca hizli tokenizer'da vardir; hizalama onsuz yapilamaz.
+            # word_ids() exists only on fast tokenizers; alignment is impossible without it.
             reporter.error(
                 "config_error",
                 {
@@ -387,9 +387,9 @@ def main() -> int:
         checkpoints_dir.mkdir(parents=True, exist_ok=True)
         batch_size = int(config.get("per_device_batch_size", 16))
         accumulation = int(config.get("gradient_accumulation_steps", 1))
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop.assert_available(config, has_eval_dataset=eval_dataset is not None)
         arguments = TrainingArguments(
             output_dir=str(checkpoints_dir),
@@ -400,7 +400,7 @@ def main() -> int:
             max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
             learning_rate=float(config.get("learning_rate", 3e-5)),
             lr_scheduler_type=config.get("lr_scheduler", "linear"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.03)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
@@ -460,7 +460,7 @@ def main() -> int:
             json.dumps(label_names, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
-        # Son degerlendirme; metrikler `PlatformCallback.on_log` ile TEK yoldan yazilir.
+        # Final evaluation; metrics are written through ONE path, `PlatformCallback.on_log`.
         if eval_dataset and not callback.cancelled:
             early_stop.final_evaluation(trainer)
         reporter.stage("done")

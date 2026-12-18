@@ -1,14 +1,14 @@
-"""Donanima uygun varsayilanlar, on-ucus yamalari, sure tahmini, format tespiti.
+"""Hardware-appropriate defaults, preflight fixes, duration estimate, format detection.
 
-Saf fonksiyon testleri: veritabani ve Docker gerektirmez.
+Pure function tests: no database and no Docker needed.
 
-Gercek sikayetler (UX arastirmasi R6, R7, R20, R23):
-- Apple Silicon'da yeni egitim formu varsayilan `4bit-nf4` ile aciliyor
-  ve ilk denemede on-ucustan dusuyordu; mesaj cozumu yaziyordu ama
-  "Uygula" yoktu.
-- VRAM onerileri donanimi bilmiyordu: MPS'te "4-bit NF4'e gecin" deniyordu.
-- Sure tahmini yoktu; olculmemis bir sayi uydurmak da ilkeye aykiri.
-- Veri seti formatini kullanici dosyaya bakmadan secmek zorundaydi.
+Real complaints (UX research R6, R7, R20, R23):
+- On Apple Silicon the new training form opened with the default `4bit-nf4`
+  and failed preflight on the first try; the message described the fix but
+  there was no "Uygula".
+- VRAM suggestions did not know the hardware: on MPS they said "switch to 4-bit NF4".
+- There was no duration estimate; making up an unmeasured number is against the principle too.
+- The user had to choose the dataset format without looking at the file.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ MPS = StubNode("mps", "Apple M5 Pro")
 CUDA = StubNode("cuda", "NVIDIA Test GPU")
 
 
-# --- Donanima gore varsayilanlar ----------------------------------------
+# --- Defaults by hardware ------------------------------------------------
 
 
 def test_llm_defaults_are_portable_where_bitsandbytes_is_absent() -> None:
@@ -47,7 +47,7 @@ def test_llm_defaults_are_portable_where_bitsandbytes_is_absent() -> None:
 
 @pytest.mark.parametrize("node", [CUDA, None], ids=["cuda", "bilinmiyor"])
 def test_defaults_are_untouched_on_cuda_or_unknown_node(node: Any) -> None:
-    """Dugum bilinmiyorsa tahminle ayar DEGISTIRILMEZ."""
+    """If the node is unknown, settings are NOT CHANGED based on a guess."""
     spec = get_template("llm-sft-lora")
     assert training_defaults.hardware_defaults(spec, node) == {}
 
@@ -57,7 +57,7 @@ def test_templates_without_bitsandbytes_fields_need_no_override() -> None:
 
 
 def test_every_mps_default_passes_the_bitsandbytes_gate() -> None:
-    """Hicbir sablon MPS'te bitsandbytes gerektiren bir varsayilanla acilmaz."""
+    """No template opens on MPS with a default that needs bitsandbytes."""
     from app.services import nodes
 
     for spec in all_templates():
@@ -76,7 +76,7 @@ def test_schema_patch_does_not_mutate_the_source() -> None:
     assert schema["properties"]["quantization"]["default"] == "auto"
 
 
-# --- On-ucus yamalari ----------------------------------------------------
+# --- Preflight fixes -----------------------------------------------------
 
 
 def test_bitsandbytes_fix_switches_both_fields() -> None:
@@ -85,7 +85,7 @@ def test_bitsandbytes_fix_switches_both_fields() -> None:
 
 
 def test_no_fix_when_the_model_only_ships_quantized() -> None:
-    """7B yalnizca NF4 ile kataloglanmis: config degistirmek cozum degil."""
+    """7B is catalogued only with NF4: changing the config is not a fix."""
     assert training_defaults.bitsandbytes_fix(["quantization"], ["4bit-nf4"]) is None
 
 
@@ -95,18 +95,18 @@ def test_optimizer_only_fix() -> None:
 
 def test_quantization_fix_respects_model_and_hardware() -> None:
     options = ["4bit-nf4", "8bit", "none"]
-    # CUDA: model yalnizca NF4 destekliyor.
+    # CUDA: the model supports only NF4.
     assert training_defaults.quantization_fix(
         template_options=options, supported=["4bit-nf4"], node=CUDA, config={}
     ) == {"quantization": "4bit-nf4"}
-    # MPS: kataloğun `none-bf16` dagarcigi `none` ile denk; paged optimizer da birakilir.
+    # MPS: the catalogue's `none-bf16` repertoire equals `none`; the paged optimizer is dropped too.
     assert training_defaults.quantization_fix(
         template_options=options,
         supported=["none-bf16"],
         node=MPS,
         config={"optim": "paged_adamw_8bit"},
     ) == {"quantization": "none", "optim": "adamw_torch"}
-    # MPS'te calisan bir secenek yoksa yama yok.
+    # No fix if no option works on MPS.
     assert (
         training_defaults.quantization_fix(
             template_options=options, supported=["4bit-nf4"], node=MPS, config={}
@@ -128,7 +128,7 @@ def test_vram_suggestions_are_filtered_for_the_node_and_template() -> None:
     )
     assert [s["code"] for s in kept] == ["reduce_batch", "smaller_model"]
 
-    # Sablonda olmayan alana deger yazan oneri de elenir (config gecersiz olurdu).
+    # A suggestion that sets a field the template lacks is dropped too (invalid config).
     kept = training_defaults.usable_suggestions(
         suggestions[:1],
         config_fields={"per_device_batch_size"},
@@ -156,7 +156,7 @@ def test_informational_suggestion_is_not_a_fix() -> None:
     )
 
 
-# --- Sure tahmini --------------------------------------------------------
+# --- Duration estimate ---------------------------------------------------
 
 
 CONFIG = {
@@ -169,7 +169,7 @@ CONFIG = {
 
 
 def test_no_history_means_no_number() -> None:
-    """Olculmemis sure uydurulmaz."""
+    """An unmeasured duration is not made up."""
     result = summarize([], total_steps=100, config=CONFIG)
     assert result == {"measured": False, "reason": "no_history", "n": 0}
 
@@ -186,7 +186,7 @@ def test_measured_runs_with_the_same_config() -> None:
     assert result["n"] == 3
     assert result["config_matched"] is True
     assert result["steps_per_second"] == 2.0
-    # Olculen hazirlik payi: 70-50, 120-100, 45-25 -> medyan 20 sn.
+    # Measured setup overhead: 70-50, 120-100, 45-25 -> median 20 s.
     assert result["overhead_seconds"] == 20
     assert result["seconds_p50"] == 100 + 20
     assert result["seconds_low"] == 50 + 20
@@ -194,16 +194,16 @@ def test_measured_runs_with_the_same_config() -> None:
 
 
 def test_other_configs_are_scaled_and_flagged() -> None:
-    """Farkli batch ile olculmus kosu olceklenir ve bu yanitta yazar."""
+    """A run measured with a different batch is scaled, and this response says so."""
     other = {**CONFIG, "gradient_accumulation_steps": 4}
     result = summarize([RunSample(2.0, other, None, None)], total_steps=100, config=CONFIG)
     assert result["config_matched"] is False
-    # Efektif batch 4 -> 8: adim hizi yariya iner.
+    # Effective batch 4 -> 8: the step rate halves.
     assert result["steps_per_second"] == 1.0
     assert result["seconds_p50"] == 100
 
 
-# --- Format tespiti ------------------------------------------------------
+# --- Format detection ----------------------------------------------------
 
 
 DEMO = Path(__file__).resolve().parents[2] / "scripts" / "demo_data"
@@ -236,14 +236,14 @@ def test_every_demo_file_is_detected(filename: str, expected: str) -> None:
 
     assert result["detected"] == expected
     top = result["candidates"][0]
-    # Ayni dogrulama hatti: onizlemede gecerli olan yuklemede de gecerli.
+    # The same validation pipeline: what is valid in the preview is valid on upload.
     assert top["valid_rows"] == top["checked_rows"] == len(lines)
     assert top["templates"], "formati kabul eden bir sablon gosterilmeli"
     assert 0 < len(result["preview"]) <= 5
 
 
 def test_specific_signature_beats_generic_one() -> None:
-    """{text,label} ham metin ve tabloya da uyar; siniflandirma kazanir."""
+    """{text,label} also fits raw text and table; classification wins."""
     result = detect('{"text": "merhaba dunya", "label": "a"}\n{"text": "iyi gunler", "label": "b"}')
     formats = [c["format"] for c in result["candidates"]]
     assert formats[0] == "text-classification"

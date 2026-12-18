@@ -1,11 +1,11 @@
-"""Paralel oturum ve yuk testleri (platform uzerinden).
+"""Parallel session and load tests (via the platform).
 
-  doldur: verilen modellerden oturumlar tavan (inference_memory_cap) dolana dek
-          sirayla acilir; sonra hepsine AYNI ANDA yuk verilir (her birine 8
-          eszamanli istek). Kaydedilen: her oturumun payi, hazir olma suresi, bos
-          bellekteki dusus; tek tek ve toplam token/s.
-  egri:   tek oturumda eszamanlilik 1 -> 64 (max_num_seqs 64): token/s ve TTFT.
-  bekle:  bir egitim koserken yeni oturum istenir; kuyrukta ne kadar bekledigi.
+  doldur: sessions from the given models are opened one by one until the cap
+          (inference_memory_cap) is full; then all of them get load AT THE SAME
+          TIME (8 concurrent requests each). Recorded: each session's share, time
+          to ready, the drop in free memory; per-session and total tokens/s.
+  egri:   concurrency 1 -> 64 on a single session (max_num_seqs 64): tokens/s and TTFT.
+  bekle:  a new session is requested while a training runs; how long it waits in the queue.
 
   python sessions_load.py --backend backend --bench $BENCH doldur --name a \\
       --models Qwen/Qwen2.5-0.5B-Instruct,Qwen/Qwen2.5-0.5B-Instruct,...
@@ -100,7 +100,7 @@ def loadgen_process(
     requests: int,
 ) -> subprocess.Popen:
     token = client.client.headers["Authorization"].split(" ", 1)[1]
-    return subprocess.Popen(  # noqa: S603  sabit arguman listesi, kabuk yok
+    return subprocess.Popen(  # noqa: S603  fixed argument list, no shell
         [
             sys.executable,
             str(Path(__file__).with_name("loadgen.py")),

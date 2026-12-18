@@ -1,10 +1,10 @@
-"""0029: tohum katalogunun kurgusal VRAM "olcumleri" kalibrasyondan cikar.
+"""0029: the fictional VRAM "measurements" of the seed catalog leave the calibration.
 
-Ilk surumden beri katalog bazi modellere "RTX 4060'ta olculmus" tepe bellek
-yaziyordu; platform o tarihte hicbir NVIDIA kartta kosmamisti. Qwen2.5-0.5B
-icin "4-bit, 2048 token, batch 2 -> 2600 MB" kaydi ayni ayardaki tahmini
-asagi cekiyordu; o ayar tam uzunlukta 8 GB karta sigmiyor (olculdu).
-Kosulardan gelen olcumler (`run_id`) korunmali.
+Since the first release the catalog wrote a peak memory "measured on an RTX 4060" for
+some models; at that time the platform had not run on any NVIDIA card. For
+Qwen2.5-0.5B the record "4-bit, 2048 tokens, batch 2 -> 2600 MB" pulled down the
+estimate for the same setting; that setting does not fit an 8 GB card at full
+length (measured). Measurements that come from runs (`run_id`) must be kept.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ FROM_A_RUN = {
     "backend": "hf",
     "device": "cuda",
 }
-# Ayni degerler ama bir kosudan: kosu olcumu silinmez.
+# Same values but from a run: the run measurement is not deleted.
 SAME_VALUES_FROM_A_RUN = {**FICTIONAL, "run_id": "13a1c0de-0000-4000-8000-000000000000"}
 
 

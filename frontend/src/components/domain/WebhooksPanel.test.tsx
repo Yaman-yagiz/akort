@@ -86,7 +86,7 @@ describe('Webhook imza sirri uretimi', () => {
   })
 })
 
-/* ---------------------------- Yonetim akislari ---------------------------- */
+/* ---------------------------- Management flows ---------------------------- */
 
 const CATALOG = {
   events: [
@@ -189,7 +189,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     )
     const secret = within(dialog).getByLabelText(`${t('enterprise.webhooks.secret')}*`)
     await userEvent.type(secret, 'kisa')
-    // Sir en az 16 karakter olmali.
+    // The secret must be at least 16 characters.
     expect(create).toBeDisabled()
     await userEvent.type(secret, '-ama-artik-yeterli')
     await userEvent.click(within(dialog).getByRole('switch', { name: /^run\.failed/ }))
@@ -211,7 +211,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     expect(within(row).getByText(PROJECT.name)).toBeInTheDocument()
     expect(within(row).getByText('gate.blocked')).toBeInTheDocument()
 
-    // Yeniden acilan form bos gelir.
+    // The reopened form comes empty.
     await userEvent.click(screen.getByRole('button', { name: t('enterprise.webhooks.create') }))
     const again = await screen.findByRole('dialog')
     expect(within(again).getByLabelText(`${t('enterprise.webhooks.name')}*`)).toHaveValue('')
@@ -265,7 +265,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     const scoped = screen.getByText('Proje kanali').closest('tr')!
     expect(within(scoped).getByText(PROJECT.name)).toBeInTheDocument()
     expect(within(scoped).getByText(t('enterprise.webhooks.status.failed'))).toBeInTheDocument()
-    // Listede olmayan proje kimliginin kisa hali yazilir.
+    // The short form of a project id not in the list is written.
     const orphan = screen.getByText('Eski proje').closest('tr')!
     expect(within(orphan).getByText('abcdef12')).toBeInTheDocument()
   })
@@ -320,7 +320,7 @@ describe('WebhooksPanel: yonetim akislari', () => {
     const delivered = within(history)
       .getByText(`${t('enterprise.webhooks.status.delivered')} · 200`)
       .closest('tr')!
-    // Yalnizca basarisiz teslimat yeniden gonderilebilir.
+    // Only a failed delivery can be resent.
     expect(
       within(delivered).queryByRole('button', { name: t('enterprise.webhooks.redeliver') }),
     ).toBeNull()

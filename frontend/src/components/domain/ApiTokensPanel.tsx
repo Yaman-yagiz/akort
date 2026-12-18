@@ -33,16 +33,16 @@ import { useAuthStore } from '@/store/auth'
 import { ConfirmDeleteDialog } from './ConfirmDialog'
 
 /**
- * CI ve betikler icin kapsamli token'lar.
+ * Scoped tokens for CI and scripts.
  *
- * Token olusturulduktan sonra YALNIZCA bir kez gosterilir: sunucu yalnizca
- * ozetini saklar ve bir daha dondurmez. Diyalog kapaninca token bellekten
- * de silinir; "sonra kopyalarim" diye bir yol birakmak, kullaniciyi token'i
- * kaybetmeye ya da ekran goruntusune almaya iter.
+ * A token is shown ONLY ONCE after it is created: the server stores only its
+ * hash and never returns it again. When the dialog closes the token is also
+ * cleared from memory; leaving an "I'll copy it later" path pushes the user
+ * to lose the token or take a screenshot of it.
  */
 export function ApiTokensPanel() {
   const { t } = useTranslation()
-  // Salt okunur hesap (izleyici, denetci) yalnizca okuma kapsamli token alir.
+  // A read-only account (viewer, auditor) only gets read-scoped tokens.
   const isViewerOnly = useAuthStore((state) =>
     state.user?.permissions ? state.user.permissions.read_only : !state.hasRole('researcher'),
   )
@@ -233,8 +233,8 @@ export function ApiTokensPanel() {
               {t('enterprise.tokens.scopes')}
             </legend>
             {(scopes?.scopes ?? []).map((scope) => {
-              // Izleyici rolunun token'i ondan fazla yetki tasiyamaz; sunucu
-              // da reddeder, secenegi hic sunmamak daha durust.
+              // A viewer's token cannot carry more permissions than the role; the server
+              // rejects it too, and not offering the option at all is more honest.
               const locked = isViewerOnly && scope.key !== 'read'
               return (
                 <Switch
@@ -257,8 +257,8 @@ export function ApiTokensPanel() {
             })}
           </fieldset>
           <Field label={t('enterprise.tokens.lifetime')} hint={t('enterprise.tokens.lifetimeHint')}>
-            {/* NumberField Field'in kimligini almaz; etiket olmadan alan
-                ekran okuyucuda adsizdi. */}
+            {/* NumberField does not take the Field's id; without the label the field
+                had no name in screen readers. */}
             <NumberField
               value={days}
               min={1}

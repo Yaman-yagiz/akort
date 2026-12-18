@@ -1,7 +1,7 @@
-"""Dataset card uretimi (Bolum 5.2).
+"""Dataset card generation (Section 5.2).
 
-Otomatik uretilir, kullanici elle duzenleyebilir. Duzenlenmis metin
-`edited_markdown` alaninda saklanir ve otomatik uretim onu ezmez.
+Generated automatically; the user can edit it by hand. The edited text is
+stored in the `edited_markdown` field and automatic generation does not overwrite it.
 """
 
 from __future__ import annotations
@@ -40,11 +40,11 @@ _SOURCE_LABELS = {
 
 
 def _provenance_section(dataset: Dataset, version: DatasetVersion) -> list[str]:
-    """Verinin nereden geldigi: uzak kaynak, turetildigi versiyon, etiketleme.
+    """Where the data comes from: remote source, version it was derived from, labeling.
 
-    Model yorumu (`models/dataset.py`) kokenin karta yazilacagini soyluyordu
-    ama kart hic yazmiyordu: HF'ten alinmis bir veri setinin kartinda kaynak
-    depo gorunmuyordu.
+    The model comment (`models/dataset.py`) said the provenance would be written
+    to the card, but the card never wrote it: the card of a dataset taken from HF
+    did not show the source repo.
     """
     rows: list[tuple[str, str]] = []
     source_type = dataset.source_type or "upload"
@@ -86,7 +86,7 @@ def _provenance_section(dataset: Dataset, version: DatasetVersion) -> list[str]:
 
 
 def generate_dataset_card(dataset: Dataset, version: DatasetVersion) -> str:
-    # Olculmus olgular tek okuyucudan gelir (bkz. dataset_facts).
+    # Measured facts come from a single reader (see dataset_facts).
     stats: dict[str, Any] = version.stats_json or {}
     aggregate: dict[str, Any] = dataset_facts.aggregate(version)
     split: dict[str, Any] = stats.get("split") or {}
@@ -201,9 +201,9 @@ def generate_dataset_card(dataset: Dataset, version: DatasetVersion) -> str:
         )
         parts += ["## Sizinti taramasi", "", status, ""]
 
-    # Datasheet: BEYAN edilen yari. Olculenlerden ayri bir baslik altinda
-    # durur ki okuyan kisi hangisinin olcum hangisinin beyan oldugunu
-    # karistirmasin.
+    # Datasheet: the DECLARED half. It sits under a heading separate from the
+    # measured facts so that the reader does not confuse which is measurement
+    # and which is declaration.
     from app.services import datasheet, questionnaire
 
     answers = dict(dataset.datasheet_json or {})

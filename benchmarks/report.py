@@ -1,6 +1,6 @@
-"""Kiyaslama ciktilarini tek bir JSON ozete ve Markdown tablolarina toplar.
+"""Collects the benchmark outputs into a single JSON summary and Markdown tables.
 
-python report.py --bench <dizin> --out ozet.json
+python report.py --bench <dir> --out summary.json
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def platform_arm(entry: dict[str, Any]) -> dict[str, Any]:
         "submit_to_done_seconds": round(entry["returned_wall"] - entry["submitted_wall"], 1),
         "queue_seconds": _seconds(job.get("created_at"), job.get("started_at")),
         "run_seconds": _seconds(job.get("started_at"), job.get("finished_at")),
-        # Trainer'in ozeti: tum adimlarin ortalama kaybi (TRL'in `train_loss`u ile ayni).
+        # The Trainer's summary: mean loss over all steps (same as TRL's `train_loss`).
         "train_runtime": _round(final.get("train/train_runtime")),
         "train_loss": _round(final.get("train/train_loss"), 4),
         "eval_loss": _round(final.get("eval/loss"), 4),

@@ -1,13 +1,13 @@
-"""`local-process` iptali: GERCEK alt surecle (BUG-training-27).
+"""`local-process` cancellation: with a REAL child process (BUG-training-27).
 
-Canli yasandi: iptal SIGTERM'i surec GRUBUNA gonderiyordu; DataLoader
-iscileri de oluyordu ve ana surec iptal checkpoint'ini yazarken
-"DataLoader worker (pid ...) is killed by signal: Terminated" ile
-cokuyordu. Cikis kodu 1 oldugu halde saglayici onu 3'e ("iptal edildi")
-ceviriyordu: cokme gizleniyordu.
+This happened live: cancel sent SIGTERM to the process GROUP; the DataLoader
+workers died too, and the main process crashed with
+"DataLoader worker (pid ...) is killed by signal: Terminated" while writing the
+cancel checkpoint. Although the exit code was 1, the provider turned it into 3
+("cancelled"): the crash was hidden.
 
-Bu testler sahte degil: gercek bir Python sureci, gercek bir alt sureci
-(isci) ve gercek sinyaller kullanilir. Docker gerekmez.
+These tests are not fakes: a real Python process, a real child process
+(worker) and real signals are used. Docker is not needed.
 """
 
 from __future__ import annotations
@@ -24,11 +24,11 @@ import pytest
 from app.compute.base import EXIT_CANCELLED, RunSpec
 from app.compute.local_process import LocalProcessProvider, _ProcessRun
 
-# Ana surec bir isci baslatir (DataLoader iscisini taklit eder: ayni surec
-# grubunda, SIGTERM'e varsayilan eylemle olen bir alt surec). SIGTERM gelince
-# ana surec "checkpoint" yazmadan once iscinin hala yasadigini denetler -
-# gercek egitimde checkpoint yazimi sirasinda iscinin olmesi cokmeye yol
-# aciyordu. Isci oldurulduyse 1 ile cikar (cokme), yasiyorsa 3 ile.
+# The main process starts a worker (mimics a DataLoader worker: a child process in the
+# same process group that dies on SIGTERM with the default action). On SIGTERM the
+# main process checks, before writing the "checkpoint", whether the worker is still
+# alive - in real training the worker dying while the checkpoint was written led to
+# a crash. If the worker was killed it exits with 1 (crash), if alive with 3.
 _TRAINER = textwrap.dedent(
     """
     import os, signal, subprocess, sys, time
@@ -104,7 +104,7 @@ async def _start(
 
 
 async def _finish(provider: LocalProcessProvider, container_id: str, run: _ProcessRun) -> None:
-    """Grubu temizler ve borunun kapanmasini bekler (tasima nesnesi duzgun kapanir)."""
+    """Cleans up the group and waits for the pipe to close (the transport object closes cleanly)."""
     await provider.cleanup(container_id)
     await asyncio.wait_for(run.process.wait(), timeout=10)
 
@@ -114,8 +114,8 @@ def _alive(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    # Init'siz konteynerde (PID 1 cocuk toplamaz) oldurulen surec zombi kalir;
-    # sinyale hala yanit verir ama calismiyordur.
+    # In a container without init (PID 1 does not reap children) a killed process
+    # stays a zombie; it still responds to signals but is not running.
     try:
         with open(f"/proc/{pid}/stat", encoding="ascii") as stat:
             return stat.read().rsplit(")", 1)[1].split()[0] != "Z"

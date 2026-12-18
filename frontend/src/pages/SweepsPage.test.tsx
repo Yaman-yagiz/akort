@@ -12,17 +12,17 @@ import { useAuthStore } from '@/store/auth'
 import { useUiStore } from '@/store/ui'
 
 /**
- * Metinler i18n uzerinden cozulur, elle YAZILMAZ. Testler varsayilan
- * dilde (Ingilizce) kosar; ceviriyi sabit yazmak testi dile baglar ve
- * dil degisince kirilir. Ilk yazdigim hali tam olarak boyleydi.
+ * Texts are resolved through i18n, NOT WRITTEN by hand. Tests run in the
+ * default language (English); hard-coding the translation ties the test to
+ * the language and breaks when the language changes. My first version was exactly that.
  */
 const label = (key: string) => i18n.t(key)
 
 /**
- * Yukler CANLI API'den alindi (`GET /v1/training/sweeps/{id}`), elle
- * uydurulmadi. Arayuzun sunucunun gercekte donduruguyle calistigini
- * gostermenin tek yolu budur; uydurma bir sekil uzerinde gecen test,
- * sunucu baska bir sey donduruyorsa hicbir sey kanitlamaz.
+ * Payloads were taken from the LIVE API (`GET /v1/training/sweeps/{id}`), not
+ * made up by hand. It is the only way to show the UI works with what the
+ * server really returns; a test that passes on a made-up shape proves
+ * nothing if the server returns something else.
  */
 const PROJECT_ID = '5ff64ac4-b56b-405a-9a5a-592c2674ed01'
 const SWEEP_ID = 'd403b2a2-6aff-4cb4-a193-37bbaa6250f4'
@@ -127,15 +127,15 @@ describe('Tarama sayfasi', () => {
   it('liderlik tablosunu sirayla gosterir', async () => {
     mount()
     await waitFor(() => expect(screen.getByText('qa-tarama-lr')).toBeInTheDocument())
-    // Kazananin degeri ekranda.
+    // The winner's value is on screen.
     await waitFor(() => expect(screen.getAllByText('0.180103').length).toBeGreaterThan(0))
     expect(screen.getAllByText('0.009524').length).toBeGreaterThan(0)
   })
 
   it('YALNIZCA taramanin degistirdigi alanlari gosterir', async () => {
     mount()
-    // `config` cozumlenmis konfigurasyonun TAMAMIDIR. Degismeyen
-    // alanlari da basmak, degisen degeri onlarin arasinda kaybederdi.
+    // `config` is the WHOLE resolved configuration. Printing the unchanged
+    // fields too would lose the changed value among them.
     await waitFor(() => expect(screen.getAllByText(/learning_rate=/).length).toBeGreaterThan(0))
     expect(screen.getAllByText(/class_weighting=/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/max_vram_mb=/)).not.toBeInTheDocument()
@@ -148,11 +148,11 @@ describe('Tarama sayfasi', () => {
       summary: { ...SWEEP.summary, margin: 0.0004, range: 0.17, margin_is_narrow: true },
     }
     mount(narrow)
-    // Kullanici once tabloyu gorup sonra uyariyi okursa, karar coktan
-    // verilmis olur; uyari en ustte durmali.
+    // If the user sees the table first and reads the warning later, the decision
+    // is already made; the warning must be at the top.
     const warning = await screen.findByText(label('sweeps.narrowMargin'))
-    // Sayfada iki tablo var (tarama listesi + liderlik tablosu);
-    // uyari LIDERLIK TABLOSUNDAN once olmali.
+    // The page has two tables (sweep list + leaderboard);
+    // the warning must come before the LEADERBOARD.
     const leaderboard = screen.getAllByRole('table').at(-1)!
     expect(
       warning.compareDocumentPosition(leaderboard) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -179,10 +179,10 @@ describe('Tarama sayfasi', () => {
       },
     }
     mount(withUnscored)
-    // "Kotu sonuc" ile "sonuc yok" ayni sey degildir; ikincisi 0 olarak
-    // gosterilirse siralamada en kotu deneme gibi okunur.
-    // Ayni ifade paralel koordinat lejantinda da gecer; iddia liderlik
-    // tablosunun HUCRESI icin kurulur.
+    // "Bad result" and "no result" are not the same thing; if the second is
+    // shown as 0, it reads as the worst trial in the ranking.
+    // The same phrase also appears in the parallel coordinates legend; the assertion
+    // is made for the leaderboard CELL.
     const cells = await screen.findAllByText(label('sweeps.noMetric'))
     expect(cells.some((element) => element.closest('td'))).toBe(true)
   })
@@ -223,15 +223,15 @@ describe('Tarama sayfasi', () => {
     mount(rejected)
     expect(await screen.findByText('Sablon konfigurasyonu gecersiz.')).toBeInTheDocument()
     expect(screen.getByText('template_config_invalid')).toBeInTheDocument()
-    // Reddedilen KOMBINASYON gorunmeli: kullanici hangi deger yuzunden
-    // reddedildigini bilmeli.
+    // The rejected COMBINATION must be visible: the user must know which value
+    // caused the rejection.
     expect(screen.getByText(/uydurma_alan/)).toBeInTheDocument()
   })
 
   it('on-ucus reddini sorunlariyla ve arayuz dilinde gosterir', async () => {
-    // Gerekce eskiden yalnizca sunucunun genel ASCII Turkce cumlesiydi
-    // ("Konfigurasyon on-ucus kontrolunden gecmedi"); hangi sorunun
-    // denemeyi dusurdugu gorunmuyordu.
+    // The reason used to be only the server's generic ASCII Turkish sentence
+    // ("Konfigurasyon on-ucus kontrolunden gecmedi"); which problem dropped
+    // the trial was not visible.
     const rejected = {
       ...SWEEP,
       rejected_json: [
@@ -262,8 +262,8 @@ describe('Tarama sayfasi', () => {
   })
 
   it('siralama metrigini uretmeyen taramayi soyler ve metrigi yeniden secer', async () => {
-    // Tablo sablonu `eval/loss` uretmez; eski varsayilanla acilan tarama
-    // hicbir denemeyi siralamadan bitiyordu ve duzeltmenin yolu yoktu.
+    // The table template does not produce `eval/loss`; a sweep opened with the old default
+    // finished without ranking any trial and there was no way to fix it.
     const missing = {
       ...SWEEP,
       metric_key: 'eval/loss',
@@ -378,7 +378,7 @@ describe('Tarama sayfasi', () => {
   it('durmus taramayi ad onayiyla siler ve kalan egitim sayisini soyler', async () => {
     const calls: Array<{ method: string; path: string; body: unknown }> = []
     useUiStore.setState({ activeProjectId: PROJECT_ID })
-    // Silme `training:delete` ister (bakimci, sahip).
+    // Deleting needs `training:delete` (maintainer, owner).
     useAuthStore.setState({ user: MAINTAINER as never, isReady: true })
     vi.stubGlobal(
       'fetch',
@@ -402,7 +402,7 @@ describe('Tarama sayfasi', () => {
     )
     renderWithProviders(<SweepsPage />)
 
-    // Bekleyen denemesi olmayan taramada durdurma yerine silme sunulur.
+    // A sweep with no pending trial offers delete instead of stop.
     await userEvent.click(await screen.findByRole('button', { name: label('sweeps.delete') }))
     expect(screen.queryByRole('button', { name: label('sweeps.cancel') })).toBeNull()
     const dialog = screen.getByRole('dialog')
@@ -416,7 +416,7 @@ describe('Tarama sayfasi', () => {
         calls.find((call) => call.path.endsWith(`/v1/training/sweeps/${SWEEP_ID}/delete`))?.body,
       ).toEqual({ confirm_name: 'qa-tarama-lr' }),
     )
-    // Kac denemenin silindigi, kacinin egitim olarak kaldigi soylenir.
+    // It says how many trials were deleted and how many remain as trainings.
     await waitFor(() =>
       expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
         tone: 'ok',
@@ -425,7 +425,7 @@ describe('Tarama sayfasi', () => {
       }),
     )
     await waitFor(() => expect(screen.getByText(label('sweeps.empty'))).toBeInTheDocument())
-    // Silinen tarama yeniden istenmez (eski liste onu tekrar sectirmez).
+    // A deleted sweep is not requested again (the stale list does not reselect it).
     const afterDelete = calls.findIndex((call) => call.path.endsWith('/delete'))
     expect(
       calls
@@ -435,7 +435,7 @@ describe('Tarama sayfasi', () => {
   })
 
   it('yeni olusturulan taramayi liste tazelenene kadar bekler, baskasini acmaz', async () => {
-    // Olusturma sayfasi `?sweep=<yeni>` ile gelir; onbellekteki liste eski olabilir.
+    // The create page arrives with `?sweep=<new>`; the cached list may be stale.
     const other = { ...SWEEP, id: 'baska-tarama', name: 'eski-tarama' }
     let listCalls = 0
     useUiStore.setState({ activeProjectId: PROJECT_ID })
@@ -459,12 +459,12 @@ describe('Tarama sayfasi', () => {
         screen.getByRole('button', { name: new RegExp(label('sweeps.rankBy')) }),
       ).toBeInTheDocument(),
     )
-    // Detay paneli istenen taramayi gosterir.
+    // The detail panel shows the requested sweep.
     expect(screen.getAllByText('qa-tarama-lr').length).toBeGreaterThanOrEqual(2)
   })
 })
 
-/* -------------------------- Secim, gezinme ve retler -------------------------- */
+/* -------------------------- Selection, navigation and rejections -------------------------- */
 
 const OTHER_ID = 'tarama-2'
 
@@ -526,7 +526,7 @@ describe('Tarama sayfasi: secim, gezinme ve retler', () => {
     await waitFor(() =>
       expect(calls.some((call) => call.path === `/v1/training/sweeps/${OTHER_ID}`)).toBe(true),
     )
-    // Taranan alanlar yalnizca liderlik tablosunun satirlarinda yazar.
+    // Swept fields are written only in the leaderboard rows.
     await waitFor(() => expect(screen.getAllByText(/learning_rate=/)).toHaveLength(1))
     await userEvent.click(screen.getByText(/learning_rate=/).closest('tr')!)
     expect(await screen.findByTestId('where')).toHaveTextContent('/app/runs/job-ikinci')
@@ -565,7 +565,7 @@ describe('Tarama sayfasi: secim, gezinme ve retler', () => {
       [`GET /v1/training/sweeps/${SWEEP_ID}`]: withFacts,
     })
     expect(await screen.findByText(i18n.t('sweeps.failedTrials', { count: 2 }))).toBeInTheDocument()
-    // Bilinen kod arayuz dilinde, bilinmeyen kod kendi adiyla.
+    // A known code in the UI language, an unknown code by its own name.
     expect(
       screen.getByText(`${i18n.t('training.errorCodes.oom')}: 1 · ozel_hata: 1`),
     ).toBeInTheDocument()
@@ -646,7 +646,7 @@ describe('Tarama sayfasi: secim, gezinme ve retler', () => {
       expect(useToastStore.getState().toasts.at(-1)?.title).toBe(label('sweeps.cancelled')),
     )
 
-    // Durmus taramada silme: vazgecilir, ret bildirilir ve pencere acik kalir.
+    // Delete on a stopped sweep: cancelled, the rejection is reported and the dialog stays open.
     const remove = await screen.findByRole('button', { name: label('sweeps.delete') })
     await userEvent.click(remove)
     dialog = await screen.findByRole('dialog', { name: label('sweeps.deleteTitle') })

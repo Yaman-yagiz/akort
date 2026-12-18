@@ -1,18 +1,19 @@
-# API ve worker'in calisma zamaninda ihtiyac duydugu, requirements.txt'te
-# olmayan paketler. Hem Docker imaji hem de host uzerindeki sanal ortam
-# (make setup-backend) AYNI dosyadan kurar: host worker'i konteynerden
-# farkli bir transformers surumuyle calistirmak, tokenizasyon onizlemesinin
-# gercek kosudan sapmasina yol acardi.
+# Packages the API and the worker need at runtime that are not in
+# requirements.txt. Both the Docker image and the virtual env on the host
+# (make setup-backend) install from the SAME file: running the host worker with
+# a different transformers version than the container would make the
+# tokenization preview drift from the real run.
 #
-# torch YOKTUR: burada yalnizca tokenizer/sablon katmani kullanilir.
-# Egitim bagimliliklari training/requirements-*.txt icindedir.
+# There is NO torch: only the tokenizer/template layer is used here.
+# Training dependencies are in training/requirements-*.txt.
 transformers==5.17.0
 tokenizers==0.23.2
 huggingface_hub==1.33.0
-# SentencePiece tabanli tokenizer'lar (Mistral 7B v0.3, Llama 2 ailesi) hizli
-# surume cevrilirken ister; yoksa tokenizasyon onizlemesi "Cannot instantiate
-# this tokenizer from a slow version" ile duser ve egitim baslatilamaz (Arch,
-# 2026-10-07). Surum egitim imajlariyla ayni (training/requirements-train.txt).
+# SentencePiece-based tokenizers (Mistral 7B v0.3, Llama 2 family) need it when
+# they are converted to the fast version; without it the tokenization preview fails
+# with "Cannot instantiate this tokenizer from a slow version" and training cannot
+# start (Arch, 2026-10-07). Same version as the training images
+# (training/requirements-train.txt).
 sentencepiece==0.2.1
 jinja2>=3.1.6
 soundfile==0.12.1

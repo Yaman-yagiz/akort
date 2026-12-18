@@ -139,7 +139,7 @@ describe('ApprovalsPage', () => {
     expect(
       within(published).getByText(t('enterprise.approvals.status.executed')),
     ).toBeInTheDocument()
-    // Gecmis istegi durum suzgeci olmadan atilir.
+    // The history request is sent without a status filter.
     await waitFor(() => expect(approvalQueries(calls).at(-1)?.get('status')).toBeNull())
   })
 

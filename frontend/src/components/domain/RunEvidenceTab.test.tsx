@@ -68,8 +68,8 @@ describe('RunEvidenceTab', () => {
   })
 
   it('kirli calisma agacinda hukmu dusurur ve NEDENINI yazar', async () => {
-    // Canli olculdu: `git.dirty: true` kaydediliyor ve hicbir yerde bir
-    // sey soylemiyordu.
+    // Measured live: `git.dirty: true` was recorded and nothing anywhere
+    // mentioned it.
     const payload = evidence({
       git: { commit: 'a'.repeat(40), dirty: true, branch: 'main' },
       environment: {
@@ -107,8 +107,8 @@ describe('RunEvidenceTab', () => {
   })
 
   it('tahmin ile olculen tepe degeri KOSULLARIYLA birlikte gosterir', async () => {
-    // Farkli seq uzunlugunda farkli sapma normaldir; kosullar olmadan
-    // sapmanin buyuklugu tek basina bir sey soylemez.
+    // A different deviation at a different seq length is normal; without the
+    // conditions, the size of the deviation alone says nothing.
     renderTab(evidence())
     await waitFor(() => expect(screen.getByText('4bit-nf4')).toBeInTheDocument())
     expect(screen.getByText('1024')).toBeInTheDocument()
@@ -131,8 +131,8 @@ describe('RunEvidenceTab', () => {
         },
       }),
     )
-    // Sunucunun cumlesi ASCII Turkce'dir; neden yapisal alanlardan (tahmin
-    // var, tepe yok) arayuz dilinde kurulur.
+    // The server's sentence is ASCII Turkish; the reason is built in the UI language
+    // from structured fields (estimate present, no peak).
     expect(await screen.findByText(i18n.t('vramCalibration.peak_unmeasured'))).toBeInTheDocument()
     expect(screen.queryByText(/Tepe VRAM olculemedi/)).not.toBeInTheDocument()
     expect(screen.queryByText(i18n.t('evidence.deviation'))).not.toBeInTheDocument()
@@ -158,7 +158,7 @@ describe('RunEvidenceTab', () => {
         i18n.t('evidence.zoneShifted', { predicted: 'green', measured: 'yellow' }),
       ),
     ).toBeInTheDocument()
-    // Tahmin olculenden dusuk (`direction: under`): not arayuz dilinde.
+    // Estimate below the measurement (`direction: under`): the note is in the UI language.
     expect(screen.getByText(i18n.t('vramCalibration.under'))).toBeInTheDocument()
     expect(screen.queryByText('Tahmin OLCULENDEN DUSUKTU.')).not.toBeInTheDocument()
   })

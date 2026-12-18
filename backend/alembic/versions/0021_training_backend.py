@@ -1,12 +1,12 @@
-"""Isin egitim arka ucu: Hugging Face ya da Unsloth (`training_jobs.training_backend`).
+"""The job's training backend: Hugging Face or Unsloth (`training_jobs.training_backend`).
 
-Unsloth, LLM LoRA/QLoRA egitimini NVIDIA GPU'larda hizlandiran ayri bir
-imajda kosar. Hangi arka ucun secildigi is olusturulurken cozulur ve bu
-kolona yazilir; kosucu hangi imaji baslatacagini, kanit ve VRAM kalibrasyonu
-hangi arka ucun kostugunu buradan okur.
+Unsloth runs in a separate image that speeds up LLM LoRA/QLoRA training on
+NVIDIA GPUs. The chosen backend is resolved when the job is created and written
+to this column; the runner reads from here which image to start, and the
+evidence and the VRAM calibration read which backend ran.
 
-Mevcut LLM isleri Hugging Face ile kostu; kayitlari `hf` olarak doldurulur.
-Arka ucu olmayan sablonlarda (siniflandirma, gomme...) NULL kalir.
+Existing LLM jobs ran with Hugging Face; their records are filled in as `hf`.
+Templates without a backend (classification, embedding...) stay NULL.
 
 Revision ID: 0021_training_backend
 """

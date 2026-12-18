@@ -1,16 +1,15 @@
-"""Platform belirli bir GPU'ya bagli OLMAMALI.
+"""The platform must NOT be tied to a specific GPU.
 
-Eskiden RTX 4060 ayricalikliydi: `is_reference=True` ile profil listesinde
-hedef sayiliyor, `DEFAULT_HARDWARE_PROFILE` ve `GPU_NAME` varsayilanlari
-o karti gosteriyor, katalogdaki dogrulama kayitlari o karta sabitleniyordu.
+The RTX 4060 used to be privileged: with `is_reference=True` it counted as the
+target in the profile list, the `DEFAULT_HARDWARE_PROFILE` and `GPU_NAME` defaults
+pointed to that card, and the verification records in the catalog were pinned to it.
 
-Baska bir makinede calisan kullanici, kendi kartinin degil bir baskasinin
-kapasitesini goruyordu - ve "bu GPU'da dogrulandi" rozetini kendi
-guvencesi saniyordu. Olculmemis bir guven satmak, uydurma metrikle ayni
-siniftadir.
+A user on another machine saw the capacity of someone else's card, not their own -
+and took the "verified on this GPU" badge as their own guarantee. Selling
+unmeasured confidence is in the same class as a made-up metric.
 
-Donanim artik OLCULUR. Olcum yoksa yedek profil kullanilir ve bunun bir
-VARSAYIM oldugu yanitta gorunur.
+Hardware is now MEASURED. Without a measurement the fallback profile is used, and
+the response shows that it is an ASSUMPTION.
 """
 
 from __future__ import annotations
@@ -23,8 +22,8 @@ from app.services.hardware import PROFILES, fallback_profile
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Belirli bir kart adinin GECMESI mesru olan yerler ve nedeni.
-# Bunlar bir bagimlilik degil, KOKEN veya ORNEK kaydidir.
+# Places where mentioning a specific card name is legitimate, and why.
+# These are not a dependency but a record of ORIGIN or an EXAMPLE.
 ALLOWED_MENTIONS = {
     "backend/app/seed/models_catalog.py": (
         "Katalogdaki olcumlerin hangi donanimda yapildiginin kaydi. "
@@ -34,7 +33,7 @@ ALLOWED_MENTIONS = {
 
 
 def test_no_profile_is_the_platform_target() -> None:
-    """Yalnizca YEDEK profil isaretli; hicbir urun ayricalikli degil."""
+    """Only the FALLBACK profile is marked; no product is privileged."""
     marked = [p for p in PROFILES if p.is_fallback]
     assert len(marked) == 1
     assert marked[0] is fallback_profile()
@@ -42,7 +41,7 @@ def test_no_profile_is_the_platform_target() -> None:
 
 
 def test_the_fallback_declares_itself_an_assumption() -> None:
-    """Varsayim, olcummus gibi sunulamaz."""
+    """An assumption cannot be presented as if it were measured."""
     profile = fallback_profile()
     payload = profile.to_dict()
     assert payload["is_fallback"] is True
@@ -50,14 +49,14 @@ def test_the_fallback_declares_itself_an_assumption() -> None:
 
 
 def test_settings_do_not_hardcode_a_card() -> None:
-    """Varsayilanlar bos: bos = olc, sabitleme."""
+    """Defaults are empty: empty = measure, do not pin."""
     defaults = Settings.model_fields
     assert defaults["gpu_name"].default == ""
     assert defaults["default_hardware_profile"].default == ""
 
 
 def test_the_active_profile_is_resolved_at_runtime() -> None:
-    """Cozumleme sirasi kodda yazili olmali: secim -> olcum -> yedek."""
+    """The resolution order must be written in code: choice -> measurement -> fallback."""
     import inspect
 
     from app.services import hardware
@@ -66,15 +65,15 @@ def test_the_active_profile_is_resolved_at_runtime() -> None:
     assert "configured" in source
     assert "detected_profile" in source
     assert '"fallback"' in source
-    # Sira onemli: acik secim olcumden, olcum yedekten once gelmeli.
+    # Order matters: an explicit choice must come before measurement, measurement before fallback.
     assert source.index("configured") < source.index("detected_profile")
     assert source.index("detected_profile") < source.index('"fallback"')
 
 
 def test_verification_is_computed_against_the_live_machine() -> None:
-    """ "Bu GPU'da dogrulandi" kayitta SAKLANMAZ, hesaplanir.
+    """ "Verified on this GPU" is NOT STORED in the record; it is computed.
 
-    Saklanmis bir bayrak, makine degistiginde sessizce yanlis olur.
+    A stored flag silently becomes wrong when the machine changes.
     """
     import inspect
 
@@ -86,10 +85,10 @@ def test_verification_is_computed_against_the_live_machine() -> None:
 
 
 def _docstrings(tree: ast.AST) -> set[int]:
-    """Docstring dugumlerinin kimlikleri.
+    """IDs of docstring nodes.
 
-    Yorum ve aciklama metninde bir kart adinin GECMESI serbesttir -
-    orada tarihi anlatiyoruz. Yasak olan, kartin DAVRANISA girmesidir.
+    MENTIONING a card name in comment and docstring text is allowed -
+    there we tell the history. What is forbidden is the card entering BEHAVIOUR.
     """
     found: set[int] = set()
     for node in ast.walk(tree):
@@ -106,13 +105,13 @@ def _docstrings(tree: ast.AST) -> set[int]:
 
 
 def test_no_specific_card_drives_behaviour() -> None:
-    """Belirli bir kart adi KOD icinde dize olarak gecmemeli.
+    """A specific card name must not appear as a string in CODE.
 
-    Yorumlar ve docstring'ler haric: orada gecmisi anlatmak mesrudur.
-    Yasak olan, kartin bir karar, varsayilan veya kullaniciya gosterilen
-    metin icinde yasamasidir.
+    Comments and docstrings excepted: telling the history there is legitimate.
+    What is forbidden is the card living in a decision, a default or text
+    shown to the user.
 
-    Muafiyet listesi gerekce tasir; bos birakilamaz.
+    The exemption list carries a rationale; it cannot be left empty.
     """
     offenders: list[str] = []
     for path in (REPO / "backend" / "app").rglob("*.py"):
@@ -130,8 +129,8 @@ def test_no_specific_card_drives_behaviour() -> None:
                 and isinstance(node.value, str)
                 and "4060" in node.value
                 and id(node) not in docs
-                # Profil katalogu bir SECENEK listesidir: kartin orada
-                # bulunmasi bagimlilik degil, desteklenen donanimdir.
+                # The profile catalog is a list of OPTIONS: the card being there
+                # is not a dependency but supported hardware.
                 and relative != "backend/app/services/hardware.py"
             ):
                 offenders.append(f"{relative}:{node.lineno}")
@@ -139,7 +138,7 @@ def test_no_specific_card_drives_behaviour() -> None:
 
 
 def test_the_catalogue_entry_is_only_an_option() -> None:
-    """Katalogdaki 4060 kaydi ayricalik tasimamali."""
+    """The 4060 record in the catalog must carry no privilege."""
     from app.services.hardware import get_profile
 
     profile = get_profile("rtx-4060-8gb")
@@ -154,14 +153,14 @@ def test_every_exemption_has_a_reason() -> None:
 
 
 def test_the_training_image_does_not_target_one_card() -> None:
-    """Imaj mimari ailesine baglidir, tek bir urune degil."""
+    """The image is tied to the architecture family, not to a single product."""
     dockerfile = (REPO / "training" / "Dockerfile.base").read_text(encoding="utf-8")
     assert "4060" not in dockerfile
     assert "sm_80" in dockerfile or "CUDA" in dockerfile
 
 
 def test_the_profile_catalogue_still_offers_real_cards() -> None:
-    """Bagimliligi kaldirmak, secenekleri kaldirmak DEGILDIR."""
+    """Removing the dependency is NOT removing the options."""
     keys = {p.key for p in PROFILES}
     assert {"rtx-4060-8gb", "rtx-4090-24gb"} <= keys
     backends = {str(p.backend) for p in PROFILES}
@@ -169,7 +168,7 @@ def test_the_profile_catalogue_still_offers_real_cards() -> None:
 
 
 def test_the_fallback_is_listed_like_any_other_profile() -> None:
-    """Kullanici neyin varsayildigini listede gorebilmeli."""
+    """The user must be able to see in the list what is assumed."""
     tree = ast.parse((REPO / "backend/app/schemas/hardware.py").read_text(encoding="utf-8"))
     fields = {
         node.target.id

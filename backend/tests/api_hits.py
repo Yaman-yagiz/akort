@@ -1,13 +1,13 @@
-"""Testlerin cagirdigi API uclari (uc kapsama olcumu, scripts/api_coverage.py).
+"""API endpoints called by the tests (endpoint coverage, scripts/api_coverage.py).
 
-`AKORT_API_HITS=<dosya>` verilince test uygulamasina bir ASGI ara katmani
-eklenir: her HTTP istegi bittikten sonra eslesen rotanin yontemi ve yol
-SABLONU (`/api/v1/runs/{run_id}/logs`) kaydedilir; oturum sonunda dosyaya
-yazilir. Urun koduna dokunulmaz; degisken yoksa hicbir sey eklenmez.
+When `AKORT_API_HITS=<file>` is set, an ASGI middleware is added to the test
+app: after each HTTP request finishes, the matched route's method and path
+TEMPLATE (`/api/v1/runs/{run_id}/logs`) are recorded and written to the file at
+session end. Product code is not touched; without the variable nothing is added.
 
-Kayit yolu degil sablonu tutar: ayni ucun farkli kimliklerle cagrilmasi tek
-kayittir. Yanit kodu da tutulur; "uc hic basarili cagrilmadi" ile "uc hic
-cagrilmadi" ayri gorulur.
+A record holds the template, not the path: calling the same endpoint with
+different IDs is one record. The response code is kept too, so "the endpoint was
+never called successfully" and "the endpoint was never called" are told apart.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ def enabled() -> bool:
 
 
 class RouteRecorder:
-    """Saf ASGI ara katmani; yaniti degistirmez, yalnizca kodu dinler."""
+    """Pure ASGI middleware; does not change the response, only listens to the status code."""
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -51,7 +51,7 @@ class RouteRecorder:
 
 
 def write(source: str) -> None:
-    """Kayitlari dosyaya ekler (birden fazla oturum ayni dosyayi buyutur)."""
+    """Appends the records to the file (several sessions grow the same file)."""
     target = Path(os.environ["AKORT_API_HITS"]).expanduser()
     existing: dict[str, Any] = {}
     if target.is_file():

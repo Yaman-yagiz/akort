@@ -1,9 +1,9 @@
-"""Model kartinin DOGRULUGU ve yan etkisizligi.
+"""ACCURACY of the model card and freedom from side effects.
 
-BUG-evalexp-3: baseline tablosu `available | +1.0000` ve ham sozluk yaziyordu.
-BUG-evalexp-18: hiperparametrelerde `max_steps` yoktu (20 adimlik kosu "3 epoch").
-BUG-evalexp-26: `GET .../card` her okumada karti yeniden uretip YAZIYORDU.
-BUG-evalexp-27: egitim sonunda otomatik olusan versiyonda kart/denetim yoktu.
+BUG-evalexp-3: the baseline table wrote `available | +1.0000` and a raw dict.
+BUG-evalexp-18: hyperparameters had no `max_steps` (a 20-step run showed "3 epoch").
+BUG-evalexp-26: `GET .../card` regenerated and WROTE the card on every read.
+BUG-evalexp-27: the version created automatically at the end of training had no card/audit.
 """
 
 from __future__ import annotations
@@ -132,10 +132,10 @@ async def test_reading_the_card_does_not_write_it(
         )
         assert response.status_code == 200
         assert response.json()["generated_markdown"]
-    # Okuma bir kart satiri OLUSTURMAZ.
+    # Reading does NOT CREATE a card row.
     assert await _card_rows(version_id) == 0
 
-    # Duzenleme ise kaydeder ve etkin metin duzenlenmis olandir.
+    # Editing does save, and the active text is the edited one.
     edited = await client.put(
         f"/api/v1/model-versions/{version_id}/card",
         json={"edited_markdown": "elle duzenlendi"},

@@ -1,5 +1,5 @@
-// Akort UI gezintisi: sayfaya enjekte edilen yardimcilar (scripts/e2e/ui_walkthrough.py).
-// __KEYS__ vb. yer tutucular Python tarafinda i18n sozlugunden doldurulur.
+// Akort UI walkthrough: helpers injected into the page (scripts/e2e/ui_walkthrough.py).
+// Placeholders such as __KEYS__ are filled in on the Python side from the i18n dictionary.
 (() => {
   if (window.__qa) return;
   const perf = (window.__qaPerf = { lcp: null, cls: 0, longTasks: 0, longTaskMs: 0 });
@@ -24,9 +24,9 @@
     if (!el || el.nodeType !== 1 || !el.getClientRects().length) return false;
     const s = getComputedStyle(el);
     if (s.visibility === 'hidden' || s.display === 'none') return false;
-    // Kapali <details> icerigi cizilmez (Chrome: content-visibility) ama kutusu
-    // vardir; innerText bos doner. Eskiden yeni egitim sihirbazinin kapali
-    // "Calisma onizlemesi" panelindeki dugmeler "adsiz kontrol" sayiliyordu.
+    // The content of a closed <details> is not painted (Chrome: content-visibility) but
+    // it has a box; innerText returns empty. The buttons in the new training wizard's closed
+    // "Calisma onizlemesi" panel used to count as "unnamed control".
     const closed = el.closest('details:not([open])');
     if (closed && !el.closest('summary')) return false;
     if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ contentVisibilityAuto: true })) return false;
@@ -157,7 +157,7 @@
     return Math.max(document.documentElement.scrollHeight, innerHeight + extra);
   };
 
-  // ---- kontrast ----
+  // ---- contrast ----
   const parse = (c) => {
     if (!c) return null;
     let m = c.match(/^rgba?\(([^)]+)\)$/);
@@ -199,8 +199,8 @@
       if (!el || seen.has(el) || !Q.norm(walker.currentNode.nodeValue)) continue;
       seen.add(el);
       if (!Q.visible(el) || el.closest('svg,script,style')) continue;
-      // Dekoratif ve gorunmez metin olculmez: kilavuz basligindaki "#" baglantisi
-      // aria-hidden ve opacity 0 (yalnizca imlecle belirir) iken 1:1 sayiliyordu.
+      // Decorative and invisible text is not measured: the "#" link in a guide heading
+      // counted as 1:1 while aria-hidden and at opacity 0 (it only appears on hover).
       if (el.closest('[aria-hidden=true]')) continue;
       let faded = false;
       for (let node = el; node && node !== document.body; node = node.parentElement) {
@@ -277,7 +277,7 @@
     for (const [el, t] of leaves) {
       if (cfg.userName && t === cfg.userName) continue;
       if (!el.closest('code')) for (const k of keyLike(t)) res.rawKeys.push({ key: k, el: Q.desc(el).slice(0, 80) });
-      // Kod icindeki deger (or. quantization `none`) arayuz metni degildir.
+      // A value inside code (e.g. quantization `none`) is not UI text.
       if (t.length >= 4 && other.has(t) && !el.closest('code')) res.otherLang.push({ text: t.slice(0, 80), el: Q.desc(el).slice(0, 80) });
       if (RAW.has(t)) res.rawStatus.push({ text: t, el: Q.desc(el).slice(0, 80) });
       if (!isData(el) && /(\bundefined\b|\bNaN\b|\[object Object\]|Invalid Date|\{\{)/.test(t)) res.suspicious.push({ text: t.slice(0, 80), el: Q.desc(el).slice(0, 80) });
@@ -296,7 +296,7 @@
         if (keys.length || leak) res.attrIssues.push({ attr, value: v.slice(0, 80), kind: keys.length ? 'raw-key' : 'other-lang', el: Q.desc(el).slice(0, 70) });
       }
     }
-    // Tasma: sayfa duzeyinde yatay kaydirma + gorunur alan disina cikan ogeler.
+    // Overflow: page-level horizontal scroll + elements that leave the viewport.
     res.docOverflowPx = Math.max(0, document.documentElement.scrollWidth - vw);
     const offenders = [];
     for (const el of scope.querySelectorAll('*')) {
@@ -319,13 +319,13 @@
       samples: trunc.slice(0, 6).map((el) => Q.norm(el.innerText).slice(0, 60)) };
     res.unnamed = [...scope.querySelectorAll('button,a[href],[role=button],input:not([type=hidden]),textarea,[role=tab],[role=switch],[role=combobox]')]
       .filter((el) => Q.visible(el) || (el.tagName === 'INPUT' && el.closest('label') && Q.visible(el.closest('label'))))
-      // Secici tek basina dugmeyi bulmaya yetmiyordu: HTML'in basi da yazilir.
+      // The selector alone could not identify the button: the start of the HTML is written too.
       .filter((el) => !Q.norm(accName(el))).slice(0, 12).map((el) => `${Q.desc(el).slice(0, 90)} ${el.outerHTML.slice(0, 200)}`);
     const writeLabels = (cfg.writeLabels || []).map((w) => w.toLowerCase());
     res.writeControls = [...scope.querySelectorAll('button,a')].filter(Q.visible)
       .filter((el) => !el.disabled)
       .map((el) => Q.norm(el.innerText || el.getAttribute('aria-label') || '').toLowerCase())
-      // Kelime siniri: "promoted 0" (sayac) "promote" yazma dugmesi sayiliyordu.
+      // Word boundary: "promoted 0" (a counter) used to count as the "promote" write button.
       .filter((t) => t && writeLabels.some((w) => t === w || (t.startsWith(w) && !/[\p{L}\p{N}]/u.test(t.charAt(w.length)))));
     res.alerts = [...scope.querySelectorAll('[role=alert]')].filter(Q.visible).map((el) => ({
       tone: /danger/.test(el.className) ? 'danger' : /warn/.test(el.className) ? 'warn' : /ok/.test(el.className) ? 'ok' : 'info',
@@ -342,7 +342,7 @@
     return res;
   };
 
-  // Sirlar (API token, HF token) ekran goruntusune girmesin: gorunur ogeleri bulaniklastir.
+  // Secrets (API token, HF token) must not get into screenshots: blur the visible elements.
   Q.maskSecrets = () => {
     const secret = /(dvt_|hf_)[A-Za-z0-9_-]{8,}/;
     let masked = 0;

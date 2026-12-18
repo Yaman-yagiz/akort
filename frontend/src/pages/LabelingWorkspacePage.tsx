@@ -33,7 +33,7 @@ export default function LabelingWorkspacePage() {
     refetch: refetchProject,
   } = useLabelProject(labelProjectId)
   const [afterIndex, setAfterIndex] = useState<number | undefined>(undefined)
-  // Etiketlemek `labeling:annotate`; disa/ice aktarim ve uyum hesabi `labeling:manage`.
+  // Labeling needs `labeling:annotate`; export/import and agreement calculation `labeling:manage`.
   const canAnnotate = useAuthStore((state) => state.can('labeling:annotate', project?.project_id))
   const canManage = useAuthStore((state) => state.can('labeling:manage', project?.project_id))
   const {
@@ -53,7 +53,7 @@ export default function LabelingWorkspacePage() {
   const navigate = useNavigate()
   const [agreementBusy, setAgreementBusy] = useState(false)
 
-  /** Insan puanlariyla yargic uyumu (kappa) hesaplanir ve kaynak degerlendirmeye yazilir. */
+  /** Judge agreement (kappa) with human scores is computed and written to the source evaluation. */
   async function computeAgreement() {
     if (!project) return
     setAgreementBusy(true)
@@ -77,7 +77,7 @@ export default function LabelingWorkspacePage() {
   }
   const labels = useMemo(() => project?.label_schema_json.labels ?? [], [project])
   const multiLabel = Boolean(project?.label_schema_json.multi_label)
-  // Yargic referansi: insan, yargicin puanini GORMEDEN ayni olcekte puanlar.
+  // Judge reference: the human scores on the same scale WITHOUT SEEING the judge's score.
   const isJudge = project?.kind === 'judge-score'
   const scores = useMemo(() => {
     const [low, high] = project?.label_schema_json.scale ?? [1, 5]
@@ -87,7 +87,7 @@ export default function LabelingWorkspacePage() {
     )
   }, [project])
   const [score, setScore] = useState<number | null>(null)
-  // Belirsiz isareti de gecerli bir cevap ister (sunucu kurali); kaydetmekle ayni kosul.
+  // The uncertain flag also needs a valid answer (server rule); same condition as saving.
   const answerMissing =
     (isTextClassification && selected.length === 0) || (isJudge && score === null)
 
@@ -138,8 +138,8 @@ export default function LabelingWorkspacePage() {
   const skip = useCallback(async () => {
     if (!task) return
     setError(null)
-    // Reddedilen atlama (or. gorev baskasina atandi) gorunur; eskiden ret
-    // yakalanmiyor, "Atla" ve S kisayolu sessizce hicbir sey yapmiyordu.
+    // A rejected skip (e.g. the task was assigned to someone else) is visible; the rejection
+    // used to go uncaught and "Atla" and the S shortcut silently did nothing.
     try {
       await api.post(`/v1/labeling/tasks/${task.id}/skip`)
       setAfterIndex(task.order_index)
@@ -149,7 +149,7 @@ export default function LabelingWorkspacePage() {
     }
   }, [task, refetchTask, refetchProject, t])
 
-  // Klavye kisayollari (Bolum 10.1): 1-9 etiket, Enter kaydet, S atla, U belirsiz.
+  // Keyboard shortcuts (Section 10.1): 1-9 label, Enter save, S skip, U uncertain.
   useEffect(() => {
     function handler(event: KeyboardEvent) {
       if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
@@ -199,7 +199,7 @@ export default function LabelingWorkspacePage() {
   }
 
   async function exportLabelStudio() {
-    // Indirme reddi (yetki, sunucu hatasi) bildirilir; eskiden yakalanmiyordu.
+    // A rejected download (permission, server error) is reported; it used to go uncaught.
     try {
       const payload = await api.get<unknown>(
         `/v1/labeling/projects/${labelProjectId}/export/label-studio`,
@@ -223,7 +223,7 @@ export default function LabelingWorkspacePage() {
     } catch {
       tasks = null
     }
-    // Bozuk ya da liste olmayan dosya "beklenmeyen hata" yerine nedeniyle soylenir.
+    // A broken or non-list file is reported with its reason instead of "beklenmeyen hata".
     if (!Array.isArray(tasks)) {
       toast('danger', t('labeling.importInvalid'))
       return
@@ -252,7 +252,8 @@ export default function LabelingWorkspacePage() {
     )
   if (!project) return <LoadingPanel rows={6} className="m-6" />
 
-  // Yargic projesi veri seti versiyonu uretmez; sonucu uyum hesabiyla degerlendirmeye yazilir.
+  // A judge project does not produce a dataset version; its result is written to the
+  // evaluation via the agreement calculation.
   const primaryAction =
     project.kind === 'judge-score' ? (
       <Button
@@ -306,7 +307,7 @@ export default function LabelingWorkspacePage() {
                   className="sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0]
-                    // Ayni dosya duzeltilip yeniden secilebilsin (aksi halde change olmaz).
+                    // So the same file can be fixed and picked again (else no change event).
                     event.target.value = ''
                     if (file) void importLabelStudio(file)
                   }}
@@ -318,9 +319,9 @@ export default function LabelingWorkspacePage() {
         }
       />
       <PageBody className="mx-auto max-w-4xl space-y-4">
-        {/* Yonerge EN USTTE ve acik. Yazili olmayan bir yonerge, her
-            etiketleyicinin kafasindaki FARKLI bir yonergedir; etiketler
-            arasindaki tutarsizligin en yaygin kaynagi budur. */}
+        {/* The guideline is AT THE TOP and open. An unwritten guideline is a DIFFERENT
+            guideline in each annotator's head; this is the most common source of
+            inconsistency between labels. */}
         {project.guideline_md && (
           <details className="panel px-4 py-3" open>
             <summary className="cursor-pointer text-xs font-medium text-ink">
@@ -354,8 +355,8 @@ export default function LabelingWorkspacePage() {
               </span>
             </div>
 
-            {/* Altin ornek isabeti. Olculen sey etiketleyicinin dikkati
-                degil, YONERGENIN anlasilir olup olmadigidir. */}
+            {/* Gold sample hit rate. What is measured is not the annotator's attention
+                but whether the GUIDELINE is understandable. */}
             {project.progress.golden?.measured && (
               <div className="flex flex-wrap items-center gap-3 border-t border-line/50 pt-2 text-2xs">
                 <span className="text-ink-faint">{t('labeling.goldenAccuracy')}</span>
@@ -552,8 +553,9 @@ export default function LabelingWorkspacePage() {
 }
 
 /**
- * `<audio src>` Authorization basligi gonderemez: API'nin yonlendiren ucu 401
- * donerdi. Sureli adres kimlikle alinir; oynatici S3'ten dogrudan okur.
+ * `<audio src>` cannot send an Authorization header: the API's redirecting endpoint
+ * would return 401. A time-limited URL is fetched with credentials; the player reads
+ * directly from S3.
  */
 function TaskAudio({ taskId }: { taskId: string }) {
   const { t } = useTranslation()
@@ -565,7 +567,7 @@ function TaskAudio({ taskId }: { taskId: string }) {
         undefined,
         signal,
       ),
-    // Adres suresi dolmadan yenilenir.
+    // The URL is renewed before it expires.
     staleTime: 4 * 60_000,
     refetchInterval: (query) =>
       query.state.data ? Math.max(60, query.state.data.expires_in - 60) * 1000 : false,

@@ -1,8 +1,8 @@
-"""Arch (x86_64 + NVIDIA) ve DGX Spark dagitim yapilandirmasi.
+"""Arch (x86_64 + NVIDIA) and DGX Spark deployment configuration.
 
-Compose birlesimleri `docker compose config` ile cozulur (imaj cekilmez,
-konteyner calistirilmaz); Docker CLI yoksa o testler atlanir. Kalanlar
-dosya icerigi ve ayar dogrulamasidir.
+Compose merges are resolved with `docker compose config` (no image is pulled,
+no container is run); without the Docker CLI those tests are skipped. The rest
+check file contents and settings.
 """
 
 from __future__ import annotations
@@ -55,10 +55,10 @@ def _compose(*overlays: str, data_dir: str = "") -> dict[str, Any]:
 
 
 def test_no_unpullable_minio_image_is_referenced() -> None:
-    """BUG-DEPLOY-1: quay.io/minio/* ve minio/* anonim cekilemiyor (401)."""
+    """BUG-DEPLOY-1: quay.io/minio/* and minio/* cannot be pulled anonymously (401)."""
     offenders = []
     for path in [*INFRA.rglob("*.yml"), *(REPO / "scripts").glob("*.sh"), REPO / "Makefile"]:
-        # Yorumlar tarihi anlatir; yalnizca gercek referanslar sayilir.
+        # Comments tell the history; only real references count.
         text = "\n".join(
             line
             for line in path.read_text(encoding="utf-8").splitlines()
@@ -75,7 +75,8 @@ def test_backup_and_restore_no_longer_need_mc() -> None:
         assert "MC_IMAGE" not in text and "mc mirror" not in text, name
         assert "s3_mirror" in text, name
     lib = (REPO / "scripts" / "lib_s3.sh").read_text(encoding="utf-8")
-    # Imaj ve ag adi compose'tan (tek kaynak); kimlik komut satirinda degil.
+    # Image and network name come from compose (single source); credentials are not on
+    # the command line.
     assert "compose_image" in lib and "compose_network" in lib
     assert "-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY" in lib
 
@@ -89,13 +90,13 @@ def test_minio_is_pinned_multi_arch_and_health_checked_over_http() -> None:
     assert "/minio/health/live" in minio["healthcheck"]["test"][-1]
 
 
-# --- M2/M3/M4: konteyner worker'dan egitim ---------------------------------
+# --- M2/M3/M4: training from the container worker --------------------------
 
 
 @needs_compose
 def test_workers_reach_docker_only_through_the_proxy() -> None:
-    """Worker'i ele geceren soketle host'u ele gecirirdi; artik yalnizca
-    vekilin actigi API bolumlerini gorur. Soket yalnizca vekilde, salt okunur."""
+    """Whoever took over the worker took over the host through the socket; now it only
+    sees the API sections the proxy opens. The socket is only in the proxy, read-only."""
     config = _compose()
     services = config["services"]
     for name in ("worker-gpu", "worker-cpu"):
@@ -113,7 +114,7 @@ def test_workers_reach_docker_only_through_the_proxy() -> None:
         assert env[section] == "1", section
     for section in ("EXEC", "BUILD", "SYSTEM", "EVENTS"):
         assert env[section] == "0", section
-    # Vekile yalnizca worker'lar ulasir; API ve is aglari disarida.
+    # Only the workers reach the proxy; the API and the job networks stay outside.
     assert config["networks"]["docker-api"]["internal"] is True
     assert "docker-api" not in services["api"].get("networks", [])
     assert "ports" not in proxy
@@ -134,7 +135,7 @@ def test_training_volumes_have_stable_names_matching_the_settings() -> None:
 
 @needs_compose
 def test_the_gpu_overlay_makes_every_container_launcher_real() -> None:
-    """worker-cpu (export, RAG) eskiden GPU modunda bile mock kaliyordu."""
+    """worker-cpu (export, RAG) used to stay mock even in GPU mode."""
     services = _compose("docker-compose.gpu.yml")["services"]
     for name in ("api", "worker-gpu", "worker-cpu"):
         assert services[name]["environment"]["COMPUTE_PROVIDER"] == "local-docker", name
@@ -169,8 +170,8 @@ def test_the_spark_overlay_sets_unified_memory_guards() -> None:
     assert int(env["TRAINING_CPU_JOB_MEMORY_LIMIT_MB"]) > 0
     assert env["CPU_WORKER_MAX_JOBS"] == "1"
     assert env["UNIFIED_MEMORY_SINGLE_LANE"] == "true"
-    # Bellek defteri: GPU kuyrugu cok yuvali; API de ayni degeri gormeli (on-ucus,
-    # oturum formu ve olay islemcisi defterin etkin oldugunu buradan bilir).
+    # Memory ledger: the GPU queue has multiple slots; the API must see the same value
+    # (preflight, the session form and the event processor learn from it that the ledger is on).
     assert int(env["GPU_WORKER_MAX_JOBS"]) > 1
     assert services["api"]["environment"]["GPU_WORKER_MAX_JOBS"] == env["GPU_WORKER_MAX_JOBS"]
     assert int(env["GPU_VRAM_TOTAL_MB"]) > 80_000, "eski le=80000 sinirini asan butce"
@@ -185,10 +186,10 @@ def test_base_defaults_do_not_change_discrete_gpu_behaviour() -> None:
     assert env["TRAINING_MIN_MEM_AVAILABLE_MB"] == "0"
     assert env["TRAINING_CPU_JOB_MEMORY_LIMIT_MB"] == "0"
     assert env["VLLM_GPU_MEMORY_UTILIZATION"] == "0.85"
-    # Ayrik GPU'da GPU kuyrugu tek yuvali kalir; bellek defteri kapali.
+    # On a discrete GPU the GPU queue keeps a single slot; the memory ledger is off.
     assert env["GPU_WORKER_MAX_JOBS"] == "1"
-    # Her is konteyneri baslarken bos bellege gore host RAM siniri alir
-    # (kucuk RAM'li is istasyonu: sinirsiz is host'u bellek baskisina sokar).
+    # Each job container gets a host RAM limit based on free memory at start
+    # (workstation with little RAM: an unlimited job puts the host under memory pressure).
     assert env["TRAINING_JOB_MEMORY_LIMIT_MB"] == "-1"
 
 
@@ -205,7 +206,7 @@ def test_a_budget_above_the_limit_fails_at_startup() -> None:
 
 
 def test_blank_env_values_mean_defaults() -> None:
-    """`.env`'de `ANAHTAR=` bos kalabilir; baslangici bozmamali."""
+    """`KEY=` may stay empty in `.env`; it must not break startup."""
     from app.core.config import Settings
 
     settings = Settings(
@@ -219,7 +220,7 @@ def test_blank_env_values_mean_defaults() -> None:
 
 
 def test_the_training_schema_accepts_a_spark_budget() -> None:
-    """Eskiden `le=80_000`: GPU_VRAM_TOTAL_MB=91927 her gonderimi 422 yapiyordu."""
+    """Previously `le=80_000`: GPU_VRAM_TOTAL_MB=91927 made every submission 422."""
     from app.templates import get_template
 
     spec = get_template("llm-sft-lora")
@@ -235,7 +236,7 @@ def test_the_cpu_queue_concurrency_comes_from_settings() -> None:
     assert settings.cpu_worker_max_jobs == WorkerSettings.max_jobs
 
 
-# --- Imajlar -----------------------------------------------------------------
+# --- Images ------------------------------------------------------------------
 
 
 def _make_dry_run(*args: str) -> str:
@@ -256,17 +257,17 @@ def test_the_training_base_follows_the_architecture() -> None:
     assert "pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime" in x86
     assert "TRAIN_REQUIREMENTS=requirements-train.txt" in x86
     spark = _make_dry_run("build-training-base", "ARCH=aarch64")
-    # Host CUDA'si (DGX OS 7.5: 13.0.2) ve NVIDIA'nin Spark PyTorch playbook'u ile ayni.
+    # Same as the host CUDA (DGX OS 7.5: 13.0.2) and NVIDIA's Spark PyTorch playbook.
     assert "nvcr.io/nvidia/pytorch:25.11-py3" in spark
     assert "requirements-train-ngc.txt" in spark
-    # RTX 50xx (sm_120) x86'da NGC tabani ister.
+    # RTX 50xx (sm_120) on x86 needs the NGC base.
     blackwell = _make_dry_run("build-export", "ARCH=x86_64", "TRAINING_BASE=ngc")
     assert "Dockerfile.gguf" in blackwell
-    # vLLM: DGX Spark devreye alma kilavuzunun sabitledigi surum, her mimaride.
+    # vLLM: the version pinned by the DGX Spark deployment guide, on every architecture.
     export_x86 = _make_dry_run("build-export", "ARCH=x86_64")
     for build in (blackwell, export_x86, _make_dry_run("build-export", "ARCH=aarch64")):
         assert "VLLM_BASE_IMAGE=vllm/vllm-openai:v0.28.0" in build
-        # Ayni derleme cikarim oturumunun imajidir (ikinci etiket).
+        # The same build is the inference session's image (second tag).
         assert "-t akort/inference-vllm:1" in build
 
 
@@ -285,9 +286,10 @@ def test_the_ngc_requirements_fit_aarch64() -> None:
 
 
 def test_the_x86_training_pins_a_pyarrow_that_imports_with_its_numpy() -> None:
-    """pyarrow 26 NumPy 2 ister ama bunu paket bilgisinde belirtmez; sabitlenmeyen
-    pyarrow temiz derlemede en yenisine cikiyor ve x86 egitim imajinda her egitim
-    ilk import'ta dusuyordu (Arch, 2026-11-22, make smoke-train-docker)."""
+    """pyarrow 26 needs NumPy 2 but does not declare it in the package metadata; an
+    unpinned pyarrow moved to the newest release on a clean build and every training in
+    the x86 training image failed on the first import (Arch, 2026-11-22,
+    make smoke-train-docker)."""
     text = (REPO / "training/requirements-train.txt").read_text(encoding="utf-8")
     pins = dict(
         re.match(r"([A-Za-z0-9_.-]+)==(\S+)", line).groups()  # type: ignore[union-attr]
@@ -299,16 +301,16 @@ def test_the_x86_training_pins_a_pyarrow_that_imports_with_its_numpy() -> None:
     assert int(pins["pyarrow"].split(".")[0]) < 26, "pyarrow 26+ NumPy 2 ister"
 
 
-# Yalnizca host'ta (make worker-host) anlamli olan ayarlar: konteyner kullanmaz.
+# Settings that only matter on the host (make worker-host): the container does not use them.
 HOST_ONLY_SETTINGS = frozenset({"TRAINING_PYTHON"})
 
 
 def test_every_documented_setting_reaches_the_containers() -> None:
-    """.env.example'da belgelenen her ayar compose ile konteynere gecirilir.
+    """Every setting documented in .env.example is passed to the container by compose.
 
-    MFA eklenirken bulundu: 23 ayar (METRICS_TOKEN, giris hiz siniri, oturum
-    sureleri...) belgelenmis ama `x-backend-env`'de yoktu; .env'e yazilsalar da
-    konteynerde sessizce uygulanmiyordu.
+    Found while adding MFA: 23 settings (METRICS_TOKEN, login rate limit, session
+    durations...) were documented but missing from `x-backend-env`; even when written to
+    .env they were silently not applied in the container.
     """
     from app.core.config import Settings
 
@@ -329,9 +331,9 @@ def test_a_blank_metrics_token_means_no_token() -> None:
 
 
 def test_the_backend_image_brings_libsndfile_on_every_architecture() -> None:
-    """soundfile 0.12.1'in aarch64 tekerlegi libsndfile icermez: Spark'ta ses
-    analizi `cannot load library 'libsndfile.so'` ile cokuyordu (x86_64
-    tekerlegi kutuphaneyi icinde getirdigi icin orada gorunmuyordu)."""
+    """The aarch64 wheel of soundfile 0.12.1 does not include libsndfile: on Spark audio
+    analysis crashed with `cannot load library 'libsndfile.so'` (it did not show on x86_64
+    because that wheel bundles the library)."""
     dockerfile = (REPO / "backend" / "Dockerfile").read_text(encoding="utf-8")
     apt = re.search(r"apt-get install[^&]*", dockerfile)
     assert apt is not None and "libsndfile1" in apt.group(0).split()
@@ -340,8 +342,8 @@ def test_the_backend_image_brings_libsndfile_on_every_architecture() -> None:
 
 
 def test_the_api_tokenizes_sentencepiece_models_like_the_training_images() -> None:
-    """Mistral 7B v0.3'un tokenizer'i API'de yuklenemiyordu (sentencepiece yok);
-    tokenizasyon onizlemesi zorunlu oldugu icin egitim hic baslatilamiyordu."""
+    """The Mistral 7B v0.3 tokenizer could not be loaded in the API (no sentencepiece);
+    since the tokenization preview is mandatory, training could not start at all."""
     pin = re.compile(r"^sentencepiece==([\w.]+)$", re.MULTILINE)
     extra = pin.search((REPO / "backend" / "requirements-extra.txt").read_text(encoding="utf-8"))
     train = pin.search((REPO / "training" / "requirements-train.txt").read_text(encoding="utf-8"))
@@ -360,18 +362,20 @@ def test_the_base_image_protects_its_torch_and_trainer_uid() -> None:
 
 
 def test_the_gguf_image_does_not_replace_the_cuda_torch() -> None:
-    """BUG-DEPLOY-13: donusturucu gereksinimleri torch'u 2.2.1+cpu'ya indiriyordu."""
+    """BUG-DEPLOY-13: the converter requirements downgraded torch to 2.2.1+cpu."""
     dockerfile = (REPO / "training/export/Dockerfile.gguf").read_text(encoding="utf-8")
-    assert "requirements-convert_hf_to_gguf.txt" not in dockerfile.split("KURULMAZ")[-1]
+    marker = "is NOT INSTALLED"
+    assert marker in dockerfile, "the comment explaining the skipped requirements is gone"
+    assert "requirements-convert_hf_to_gguf.txt" not in dockerfile.split(marker)[-1]
     assert "gguf-py" in dockerfile
     assert "ARG LLAMA_CPP_REF=" in dockerfile
 
 
 def test_export_and_inference_images_use_the_same_llama_cpp() -> None:
-    """Export'un urettigi GGUF, cikarim motorunda acilmali.
+    """The GGUF that export produces must open in the inference engine.
 
-    Export b4453'te (2025-01) kalmisti: Qwen3/Gemma 3 donusturulemiyordu ve
-    motor yeni on-tokenizer'lari (BILGE: `bilge`) okuyamazdi.
+    Export was stuck at b4453 (2025-01): Qwen3/Gemma 3 could not be converted and
+    the engine could not read new pre-tokenizers (BILGE: `bilge`).
     """
 
     def ref(path: str) -> int:
@@ -383,21 +387,21 @@ def test_export_and_inference_images_use_the_same_llama_cpp() -> None:
     export = ref("training/export/Dockerfile.gguf")
     inference = ref("training/inference/Dockerfile.llamacpp")
     assert export == inference
-    assert export >= 13263  # BILGE on-tokenizer'i (ggml-org/llama.cpp#34408)
+    assert export >= 13263  # BILGE pre-tokenizer (ggml-org/llama.cpp#34408)
     gguf = (REPO / "training/export/Dockerfile.gguf").read_text(encoding="utf-8")
     for tool in ("llama-quantize", "llama-imatrix", "llama-perplexity"):
         assert tool in gguf, tool
 
 
 def test_the_build_context_is_trimmed() -> None:
-    """BUG-DEPLOY-14: volumes/ (21 GB), sanal ortamlar, node_modules baglama gidiyordu."""
+    """BUG-DEPLOY-14: volumes/ (21 GB), virtual envs, node_modules went into the build context."""
     lines = (REPO / ".dockerignore").read_text(encoding="utf-8").splitlines()
     for pattern in ("volumes/", "backups/", "**/.venv", "**/node_modules", ".git", ".env"):
         assert pattern in lines, pattern
     assert "!training/export/Dockerfile.gguf" in lines
 
 
-# --- Ofis sunucusu: varsayilan sirlarla acilmama ------------------------------
+# --- Office server: refuse to start with default secrets ----------------------
 
 
 def _prod(**overrides: object) -> object:
@@ -412,7 +416,7 @@ def _prod(**overrides: object) -> object:
         "redis_password": "rd-" + "d" * 30,
         "cors_origins": "http://akort.ofis:8080",
     }
-    # Depodaki .env (gelistirme makinesi) testi etkilemesin.
+    # The repo's .env (development machine) must not affect the test.
     return Settings(_env_file=None, **{**good, **overrides})  # type: ignore[call-arg]
 
 
@@ -428,7 +432,7 @@ def test_an_office_server_with_generated_secrets_starts() -> None:
         ("seed_admin_password", "admin12345", "SEED_ADMIN_PASSWORD"),
         ("postgres_password", "change-me-postgres", "POSTGRES_PASSWORD"),
         ("minio_root_password", "mtp-minio", "MINIO_ROOT_PASSWORD"),
-        # Kuyruk parolasiz kalamaz: ayni agdaki bir konteyner is yazabilirdi.
+        # The queue cannot be passwordless: a container on the same network could write jobs.
         ("redis_password", "", "REDIS_PASSWORD"),
         ("redis_password", "kisa", "REDIS_PASSWORD"),
         ("seed_demo_users", True, "SEED_DEMO_USERS"),
@@ -452,11 +456,11 @@ def test_development_keeps_the_convenient_defaults() -> None:
 
 @needs_compose
 def test_every_spark_job_fits_alone_and_jobs_never_overlap() -> None:
-    """Birlesik bellek butcesi: tek serit + her tavan tek basina sigar.
+    """Unified memory budget: single lane + each cap fits on its own.
 
-    Eskiden egitim tavani (0.75 x bellek) ile CPU kuyrugundaki GGUF
-    konteynerinin siniri (48 GB) ayni anda kosabiliyordu; toplamlari GB10'un
-    bellegini asiyordu ve bu, Python OOM'u yerine host kilitlenmesi demekti.
+    Previously the training cap (0.75 x memory) and the limit of the GGUF container
+    in the CPU queue (48 GB) could run at the same time; their sum exceeded the GB10's
+    memory, and that meant a host lockup instead of a Python OOM.
     """
     from app.services.hardware import PROFILES
 
@@ -495,7 +499,7 @@ def test_single_lane_routes_every_container_job_to_one_queue(
 
 
 def test_the_single_lane_worker_can_run_every_container_job() -> None:
-    """Tek seritte RAG isleri GPU kuyruguna gelir; orada kayitli olmalari gerekir."""
+    """In single lane RAG jobs come to the GPU queue; they must be registered there."""
     from app.workers import cpu_worker, gpu_worker
 
     def names(settings_cls: object) -> set[str]:
@@ -513,10 +517,10 @@ def test_the_single_lane_worker_can_run_every_container_job() -> None:
 
 
 def test_every_service_and_job_container_rotates_its_log() -> None:
-    """Docker'in varsayilan json-file surucusu logu sinirsiz buyutur.
+    """Docker's default json-file driver grows the logs without limit.
 
-    Daemon'da (`/etc/docker/daemon.json`) dondurme ayari yoktu; aylarca acik
-    kalan API, worker ya da gunlerce acik bir cikarim oturumu diski doldurur.
+    The daemon (`/etc/docker/daemon.json`) had no rotation setting; an API or worker
+    running for months, or an inference session open for days, fills the disk.
     """
     from app.compute.local_docker import job_log_config
 
@@ -533,7 +537,7 @@ def test_every_service_and_job_container_rotates_its_log() -> None:
 
 
 def test_prometheus_mounts_every_rule_file_it_loads() -> None:
-    """`rule_files` konteynerde olmayan yolu hata vermeden atlar: Alerts sayfasi bos kalirdi."""
+    """`rule_files` silently skips a path missing in the container: the Alerts page stayed empty."""
     import yaml
 
     config = yaml.safe_load((INFRA / "prometheus" / "prometheus.yml").read_text(encoding="utf-8"))

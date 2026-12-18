@@ -1,8 +1,8 @@
-"""Kosunun host RAM tepesi: is konteynerinin cgroup anon + shmem bellegi.
+"""The run's host RAM peak: the job container's cgroup anon + shmem memory.
 
-Unsloth checkpointing'i katman sinirlarini host RAM'e tasir; uzun baglamda
-sinir GPU degil host RAM'dir. Olculen tepe VRAM gibi taban model profiline
-yazilir ve host RAM tahminini kalibre eder. Bos (None) = olculmedi.
+Unsloth checkpointing moves layer boundaries to host RAM; with a long context
+the limit is host RAM, not the GPU. The measured peak is written to the base
+model profile like VRAM and calibrates the host RAM estimate. Empty (None) = not measured.
 
 Revision ID: 0031_run_peak_host_ram
 """

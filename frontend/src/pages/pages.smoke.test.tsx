@@ -4,8 +4,8 @@ import { findRawKeys } from '@/test/rawKeys'
 import { renderWithProviders } from '@/test/utils'
 
 /**
- * Duman testi: her sayfa modulu ice aktarilabilir ve bos bir API yaniti ile
- * (veya hata ile) carpmadan render edilir. Beyaz ekran hatalarini yakalar.
+ * Smoke test: every page module can be imported and renders without crashing
+ * with an empty API response (or an error). Catches white-screen bugs.
  */
 
 const PAGES = [
@@ -56,8 +56,8 @@ const EMPTY_DISK = {
 }
 
 function emptyResponse(url: string): unknown {
-  // Dizi donduren uclar: sayfa yaniti beklemek bos durumlari da cizer,
-  // bu yuzden sekil gercek API ile ayni olmali.
+  // Endpoints that return arrays: waiting for the page response also draws empty
+  // states, so the shape must match the real API.
   if (/\/(saved-views|api-tokens|webhooks|approval-requests|members)(\?|$)/.test(url)) return []
   if (url.includes('/infrastructure/orphans') || url.includes('/infrastructure/telemetry')) {
     return []
@@ -177,12 +177,12 @@ describe('Sayfa duman testleri', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   /**
-   * Liste elle tutuluyor ve elle tutulan listeler bu projede defalarca
-   * kaynaktan geri kaldi. Yeni bir sayfa eklenip listeye yazilmazsa
-   * duman testi onu HIC gormez: test yesil kalir, sayfa korumasizdir.
+   * The list is kept by hand, and hand-kept lists in this project fell behind
+   * the source many times. If a new page is added but not written into the
+   * list, the smoke test NEVER sees it: the test stays green, the page is unguarded.
    *
-   * Bu kontrol listeyi dosya sistemine baglar; ucuncu bir secenek
-   * (sessizce kapsam disinda kalmak) yoktur.
+   * This check ties the list to the file system; there is no third option
+   * (silently staying out of scope).
    */
   it('listede eksik sayfa yok', () => {
     const onDisk = Object.keys(MODULES)
@@ -220,14 +220,14 @@ describe('Sayfa duman testleri', () => {
 
     const { container } = renderWithProviders(<Page />)
     await waitFor(() => expect(container.firstChild).not.toBeNull())
-    // Hicbir sayfa React hata siniri metnini gostermemeli.
+    // No page should show the React error boundary text.
     expect(screen.queryByText(/Minified React error/)).toBeNull()
   })
 
   /**
-   * Hicbir sayfa ham ceviri anahtari (`datasets.modalities.image` gibi)
-   * render etmemeli. Istekler cozulene kadar beklenir: bos durum metinleri
-   * ancak yanit geldikten sonra cizilir.
+   * No page should render a raw translation key (such as `datasets.modalities.image`).
+   * It waits until the requests resolve: empty-state texts are drawn only
+   * after the response arrives.
    */
   it.each(PAGES)('%s ham ceviri anahtari gostermez', async (name) => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -242,7 +242,7 @@ describe('Sayfa duman testleri', () => {
     const Page = module.default
     const { container } = renderWithProviders(<Page />)
     await waitFor(() => expect(container.firstChild).not.toBeNull())
-    // Yanitlarin islenmesi icin birkac mikro gorev dongusu.
+    // A few microtask loops for the responses to be processed.
     for (let index = 0; index < 5; index += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0))
     }

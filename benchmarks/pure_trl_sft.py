@@ -1,11 +1,11 @@
-"""Saf kutuphane kolu: bir AI muhendisinin TRL ile yazacagi LoRA SFT betigi.
+"""Plain library arm: the LoRA SFT script an AI engineer would write with TRL.
 
-Platform yok: transformers + peft + trl, TRL belgelerindeki standart yol
-(`SFTTrainer`, konusma bicimli istem/tamamlama verisi, yalnizca tamamlamada
-kayip). Hiperparametreler komut satirindan gelir; kiyaslamada platform isinin
-cozulmus yapilandirmasiyla birebir ayni verilir.
+No platform: transformers + peft + trl, the standard path from the TRL docs
+(`SFTTrainer`, conversational prompt/completion data, loss only on the
+completion). Hyperparameters come from the command line; in the benchmark they are
+set exactly to the platform job's resolved configuration.
 
-Cikti: `--out/adapter` (LoRA) ve `--out/metrics.json`.
+Output: `--out/adapter` (LoRA) and `--out/metrics.json`.
 """
 
 from __future__ import annotations

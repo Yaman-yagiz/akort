@@ -1,17 +1,17 @@
-"""`mock` ComputeProvider (Bolum 6.6).
+"""`mock` ComputeProvider (Section 6.6).
 
-Gercek runner'in YERINE GECMEZ; ayri ve esdeger kalitede bir
-implementasyondur. Amaci: GPU'suz makinede UI ve orkestrasyon akisini uctan
-uca test edebilmek.
+It does NOT REPLACE the real runner; it is a separate implementation of equal
+quality. Purpose: to test the UI and orchestration flow end to end on a machine
+without a GPU.
 
-- Onceden kaydedilmis, gercek bir run'dan alinmis olay akisini (fixture JSONL)
-  zaman olcekli oynatir.
-- Olaylari gercek konteynerle AYNI sozlesme uzerinden gonderir:
+- Replays, time-scaled, a pre-recorded event stream taken from a real run
+  (fixture JSONL).
+- Sends events over the SAME contract as the real container:
   `POST {PLATFORM_API_URL}/internal/runs/{run_id}/events`, Bearer job token.
-- Checkpoint'leri MinIO'ya gercekten yazar; boylece retention, indirme ve
-  export akislari da test edilebilir.
-- Uretilen run'lar `is_mock=true` isaretlenir, UI'da "DEMO" rozetiyle gosterilir
-  ve registry'ye promote EDILEMEZ.
+- Really writes checkpoints to MinIO, so retention, download and
+  export flows can be tested too.
+- The runs it produces are marked `is_mock=true`, shown with a "DEMO" badge in the
+  UI, and CANNOT be promoted to the registry.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ log = get_logger(__name__)
 
 FIXTURE_ENV_VAR = "MOCK_FIXTURE_DIR"
 
-# Fixture gercek zamaninda degil, hizlandirilmis oynatilir.
+# The fixture is replayed sped up, not in real time.
 DEFAULT_TIME_SCALE = 0.02
 MIN_STEP_DELAY = 0.01
 
@@ -75,7 +75,7 @@ def fixture_for_template(template_key: str) -> Path:
 
 
 class _MockRun:
-    """Tek bir mock calistirmasinin durumu."""
+    """State of a single mock run."""
 
     def __init__(self, spec: RunSpec, events: list[dict[str, Any]], time_scale: float) -> None:
         self.spec = spec
@@ -137,10 +137,10 @@ class MockProvider(ComputeProvider):
             detail={"fixture": path.name, "event_count": len(events)},
         )
 
-    # --- Oynatma -----------------------------------------------------------
+    # --- Playback ----------------------------------------------------------
 
     async def _post_event(self, spec: RunSpec, payload: dict[str, Any]) -> None:
-        """Gercek konteynerle ayni sozlesme uzerinden olay gonderir."""
+        """Sends events over the same contract as the real container."""
         url = f"{settings.platform_api_url}/internal/runs/{spec.run_id}/events"
         headers = {"Authorization": f"Bearer {spec.job_token}"}
         try:
@@ -156,7 +156,7 @@ class MockProvider(ComputeProvider):
             log.warning("mock.event_post_failed", error=str(exc))
 
     async def _write_checkpoint(self, spec: RunSpec, step: int) -> dict[str, Any]:
-        """MinIO'ya gercek (kucuk) bir checkpoint yazar."""
+        """Writes a real (small) checkpoint to MinIO."""
         prefix = f"runs/{spec.run_id}/checkpoints/step-{step}"
         adapter_bytes = json.dumps(
             {
@@ -187,7 +187,7 @@ class MockProvider(ComputeProvider):
         return {"prefix": prefix, "size_bytes": len(adapter_bytes) + 200}
 
     async def _write_samples(self, spec: RunSpec, step: int, samples: list[dict[str, Any]]) -> str:
-        """Uretim orneklerini artifact olarak yazar (Bolum 7.3c)."""
+        """Writes generation samples as artifacts (Section 7.3c)."""
         key = f"runs/{spec.run_id}/samples/step-{step}.jsonl"
         payload = "\n".join(
             json.dumps({"step": step, **sample}, ensure_ascii=False) for sample in samples
@@ -238,15 +238,15 @@ class MockProvider(ComputeProvider):
                     payload["size_bytes"] = written["size_bytes"]
 
                 if event_type == "sample_generation":
-                    # Fixture'daki gercek uretim orneklerini MinIO'ya yazar.
+                    # Writes the real generation samples from the fixture to MinIO.
                     samples = payload.pop("samples", [])
                     key = await self._write_samples(spec, int(payload.get("step", 0)), samples)
                     payload["artifact_key"] = key
                     payload["count"] = len(samples)
 
                 if event_type == "metric" and spec.mlflow_run_id:
-                    # Gercek konteyner metrikleri MLflow'a kendisi yazar; mock
-                    # de ayni izleri birakir (Bolum 6.6).
+                    # The real container writes metrics to MLflow itself; the mock
+                    # leaves the same traces (Section 6.6).
                     await log_metric(
                         spec.mlflow_run_id,
                         str(payload.get("key", "metric")),
@@ -274,7 +274,7 @@ class MockProvider(ComputeProvider):
             await run.log_queue.put(None)
 
     async def _emit_cancellation(self, run: _MockRun) -> None:
-        """Iptal sozlesmesi: son checkpoint yazilir, exit 3 ile cikilir."""
+        """Cancel contract: the last checkpoint is written, then exit with code 3."""
         step = run.spec.config.get("_last_step", 0)
         written = await self._write_checkpoint(run.spec, int(step) or 1)
         await self._post_event(
@@ -294,14 +294,14 @@ class MockProvider(ComputeProvider):
         )
         await run.log_queue.put("[mock] SIGTERM alindi, checkpoint yazildi, exit 3.")
 
-    # --- Arayuz ------------------------------------------------------------
+    # --- Interface ---------------------------------------------------------
 
     async def image_fingerprint(self, image_ref: str) -> dict[str, Any]:
-        """Mock hicbir imaj calistirmaz; cozulecek bir kimlik YOKTUR.
+        """The mock runs no image; there is NO identity to resolve.
 
-        Uydurma bir digest dondurmek, tekrarlanabilirlik hukmunu yanlis
-        yonde etkilerdi: mock bir kosu "tekrarlanabilir" damgasi alirdi.
-        Cozulemedigi soylenir ve hukum buna gore verilir.
+        Returning a made-up digest would skew the reproducibility verdict the wrong
+        way: a mock run would get the "reproducible" stamp.
+        It says the identity cannot be resolved, and the verdict follows from that.
         """
         return {
             "ref": image_ref,
@@ -324,7 +324,7 @@ class MockProvider(ComputeProvider):
         if run is None:
             return RunOutcome(exit_code=1, error_code="runtime", error_message="Run bulunamadi.")
         if run.task is not None:
-            # Iptal edilen gorev normaldir; sonuc `outcome` icinde tasinir.
+            # A cancelled task is normal; the result is carried in `outcome`.
             with contextlib.suppress(asyncio.CancelledError):
                 await run.task
         return run.outcome or RunOutcome(exit_code=EXIT_SUCCESS)
@@ -339,7 +339,7 @@ class MockProvider(ComputeProvider):
                 async with asyncio.timeout(grace_seconds):
                     await asyncio.shield(run.task)
             except TimeoutError:
-                # 120 sn icinde cikmazsa zorla sonlandir (Bolum 6.1).
+                # Force-stop if it does not exit within 120 s (Section 6.1).
                 log.warning("mock.grace_expired_killing", container_id=container_id)
                 run.task.cancel()
             except asyncio.CancelledError:
@@ -349,7 +349,7 @@ class MockProvider(ComputeProvider):
         self._runs.pop(container_id, None)
 
     async def sample_gpu(self, device_index: int | None = None) -> GpuSample | None:
-        # En son baslatilan aktif run'in telemetrisini yansit.
+        # Mirror the telemetry of the most recently started active run.
         active = [r for r in self._runs.values() if r.outcome is None]
         used = active[-1].vram_used_mb if active else 0
         utilization = active[-1].utilization if active else 0.0

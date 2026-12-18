@@ -1,8 +1,9 @@
-"""Talimat izleme sinamasi (cpu kuyrugu): sabit sinama setini oturuma gonderir.
+"""Instruction-following probe (cpu queue): sends the fixed probe set to the session.
 
-Istemci yalnizca HTTP'dir; modeli motor calistirir. Sinamalar SIRAYLA gider
-(transformers motoru istekleri zaten sirayla isler; vLLM'de de olcum
-birbirini etkilemesin). Sicaklik 0: ayni model ayni sonucu verir.
+The client is only HTTP; the engine runs the model. Probes go IN SEQUENCE
+(the transformers engine handles requests in sequence anyway; on vLLM, so that the
+measurements do not affect each other). Temperature 0: the same model gives the same
+result.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ async def run_instruction_probe(ctx: dict[str, Any], run_id: str) -> dict[str, A
                     max_tokens=instruction_probes.MAX_TOKENS,
                 )
                 if reply.get("answer") is None:
-                    # Yanitsiz sinama puanlanmaz; "uymadi" saymak yanlis olurdu.
+                    # An unanswered probe is not scored; "did not follow" would be wrong.
                     results.append(
                         {
                             "key": probe.key,
@@ -74,7 +75,7 @@ async def run_instruction_probe(ctx: dict[str, Any], run_id: str) -> dict[str, A
                             "latency_ms": reply.get("latency_ms"),
                         }
                     )
-                # Ilerleme: arayuz sinama sinama gorur.
+                # Progress: the UI sees it probe by probe.
                 async with session_scope() as session:
                     run = await session.get(InstructionProbeRun, run_uuid)
                     if run is not None:
@@ -95,7 +96,7 @@ async def run_instruction_probe(ctx: dict[str, Any], run_id: str) -> dict[str, A
         if run is not None:
             run.results_json = results
             run.summary_json = summary
-            # Hicbir sinama yanit alamadiysa olcum yoktur.
+            # If no probe got an answer, there is no measurement.
             run.status = "failed" if summary["total"] == 0 else "completed"
             if summary["total"] == 0:
                 run.error_message = "Hicbir sinama yanit alamadi; motorun ciktisina bakin."

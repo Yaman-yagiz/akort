@@ -1,8 +1,8 @@
-"""Parola hash'leme ve JWT uretimi/dogrulamasi.
+"""Password hashing and JWT creation/verification.
 
-Keycloak yerine uygulama ici JWT kullanilir (ADR-0004). Kimlik dogrulama
-mantigi `AuthProvider` arayuzu arkasinda soyutlanmistir; bu surumde tek
-implementasyon `LocalAuthProvider`'dir (bkz. `app/services/auth_provider.py`).
+In-app JWT is used instead of Keycloak (ADR-0004). Authentication logic is
+abstracted behind the `AuthProvider` interface; in this version the only
+implementation is `LocalAuthProvider` (see `app/services/auth_provider.py`).
 """
 
 from __future__ import annotations
@@ -23,14 +23,14 @@ from app.core.errors import AuthenticationError
 
 TokenType = Literal["access", "refresh", "job", "mfa"]
 
-# 8 GB RAM'i olan bir ev makinesi icin makul maliyet parametreleri.
+# Reasonable cost parameters for a home machine with 8 GB of RAM.
 _hasher = PasswordHasher(time_cost=2, memory_cost=64 * 1024, parallelism=2)
 
-# argon2 kasten YAVAS ve bellek yiyen bir islemdir (~30-60 ms, 64 MB).
-# Async isleyicide dogrudan cagrilinca olay dongusunu durduruyordu: 40
-# esanli hatali giris sirasinda /health 2,1 sn bekledi. Dogrulama bu ayri
-# ve KUCUK havuzda kosar: olay dongusu serbest kalir, esanli argon2 sayisi
-# (ve bellegi, 4 x 64 MB) sinirli olur; fazlasi havuz kuyrugunda bekler.
+# argon2 is deliberately SLOW and memory hungry (~30-60 ms, 64 MB).
+# Called directly in an async handler it blocked the event loop: during 40
+# concurrent failed logins /health waited 2.1 s. Verification runs in this
+# separate, SMALL pool: the event loop stays free, the number of concurrent
+# argon2 runs (and their memory, 4 x 64 MB) is bounded; the rest wait in the pool queue.
 _ARGON2_WORKERS = 4
 _argon2_pool = ThreadPoolExecutor(max_workers=_ARGON2_WORKERS, thread_name_prefix="argon2")
 
@@ -51,12 +51,12 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def _timing_dummy_hash() -> str:
-    """Olmayan kullanici icin dogrulanacak sabit hash (bir kez uretilir).
+    """Fixed hash to verify against for a non-existent user (created once).
 
-    Eskiden her istekte `hash_password + verify` (IKI argon2) calisiyordu;
-    var olan kullanicida tek argon2 vardi. Sure farki (65 ms / 34 ms)
-    e-postanin kayitli olup olmadigini soyluyordu. Ayni parametrelerle
-    uretilmis tek bir hash'e karsi TEK dogrulama, iki yolu esitler.
+    Each request used to run `hash_password + verify` (TWO argon2 runs); an
+    existing user had a single argon2. The time difference (65 ms / 34 ms)
+    revealed whether the email was registered. A SINGLE verification against
+    one hash made with the same parameters makes both paths equal.
     """
     global _dummy_hash
     if _dummy_hash is None:
@@ -67,16 +67,16 @@ def _timing_dummy_hash() -> str:
 
 
 def verify_dummy_password(password: str) -> bool:
-    """Zamanlama esitleyici: gercek bir dogrulama kadar surer, her zaman False."""
+    """Timing equalizer: takes as long as a real verification, always False."""
     verify_password(password, _timing_dummy_hash())
     return False
 
 
 async def verify_password_async(password: str, password_hash: str | None) -> bool:
-    """`verify_password`'un olay dongusunu bloklamayan hali.
+    """Version of `verify_password` that does not block the event loop.
 
-    `password_hash` None ise (kullanici yok, pasif, SSO) sahte hash'e karsi
-    ayni maliyetle dogrulanir ve False doner.
+    If `password_hash` is None (no user, inactive, SSO) it verifies against the
+    dummy hash at the same cost and returns False.
     """
     loop = asyncio.get_running_loop()
     if password_hash is None:
@@ -97,17 +97,17 @@ def needs_rehash(password_hash: str) -> bool:
 
 
 def signing_keys(token_type: str) -> list[str]:
-    """Belirtec imza anahtarlari: once guncel (imzalayan), sonra kabul edilenler.
+    """Token signing keys: the current one first (signs), then the accepted ones.
 
-    Oturum ve is belirtecleri `SECRET_KEY`'den HKDF ile turetilen AYRI alt
-    anahtarlarla imzalanir; eskiden ikisi de ham `SECRET_KEY`'le imzalaniyordu.
-    `SECRET_KEY_PREVIOUS` dondurmede eski oturumlari bir sure gecerli tutar;
-    `accept_legacy_token_signatures` gecis sirasinda ham anahtarla imzali
-    belirtecleri (calisan islerin belirtecleri dahil) kabul eder.
+    Session and job tokens are signed with SEPARATE subkeys derived from
+    `SECRET_KEY` with HKDF; both used to be signed with the raw `SECRET_KEY`.
+    `SECRET_KEY_PREVIOUS` keeps old sessions valid for a while during rotation;
+    `accept_legacy_token_signatures` accepts tokens signed with the raw key
+    during the transition (including tokens of running jobs).
     """
     from app.core.crypto import hkdf
 
-    kind = "job" if token_type == "job" else "session"  # noqa: S105 - belirtec turu, sir degil
+    kind = "job" if token_type == "job" else "session"  # noqa: S105 - token type, not a secret
     masters = [
         value
         for value in (
@@ -139,9 +139,9 @@ def create_access_token(
         "type": "access",
         "roles": roles,
         "iat": int(now.timestamp()),
-        # Milisaniyelik verilis ani: oturumlar kapatildiginda (parola
-        # degisikligi) ayni saniyede once ve sonra verilmis belirtecler
-        # ayirt edilir (`issued_before`). `iat` saniyedir.
+        # Issue time in milliseconds: when sessions are closed (password
+        # change), tokens issued before and after in the same second can be
+        # told apart (`issued_before`). `iat` is in seconds.
         "iat_ms": int(now.timestamp() * 1000),
         "exp": int((now + timedelta(minutes=settings.access_token_ttl_minutes)).timestamp()),
         "jti": uuid.uuid4().hex,
@@ -152,10 +152,10 @@ def create_access_token(
 
 
 def issued_before(payload: dict[str, Any], moment: datetime) -> bool:
-    """Erisim belirteci `moment`'ten once mi verildi.
+    """Whether the access token was issued before `moment`.
 
-    `iat_ms` yoksa (eski belirtec) saniyelik `iat` kullanilir ve kesir
-    atilmis sayilir: o saniyede verilmis eski belirtec de reddedilir.
+    Without `iat_ms` (old token) the `iat` in seconds is used and the fraction is
+    treated as dropped: an old token issued in that same second is also rejected.
     """
     issued_ms = payload.get("iat_ms")
     if issued_ms is None:
@@ -164,7 +164,7 @@ def issued_before(payload: dict[str, Any], moment: datetime) -> bool:
 
 
 def create_refresh_token(subject: str) -> tuple[str, str, datetime]:
-    """(token, jti, expires_at) dondurur. jti DB'de saklanir, rotasyon icin."""
+    """Return (token, jti, expires_at). The jti is stored in the DB, for rotation."""
     now = datetime.now(UTC)
     expires_at = now + timedelta(days=settings.refresh_token_ttl_days)
     jti = uuid.uuid4().hex
@@ -181,9 +181,9 @@ def create_refresh_token(subject: str) -> tuple[str, str, datetime]:
 
 
 def create_job_token(job_id: str, run_id: str) -> str:
-    """Training container'in yalnizca kendi run'ina olay yazmasini saglayan
-    token (Bolum 6.1). Omru en az isin zaman asimi kadardir
-    (`settings.job_token_ttl`): konteyner belirtecini yenileyemez."""
+    """Token that lets a training container write events only to its own run
+    (Section 6.1). Its lifetime is at least the job timeout
+    (`settings.job_token_ttl`): the container cannot refresh its token."""
     now = datetime.now(UTC)
     return _encode(
         {
@@ -199,11 +199,10 @@ def create_job_token(job_id: str, run_id: str) -> str:
 
 
 def create_mfa_token(subject: str, *, purpose: Literal["verify", "setup"]) -> str:
-    """Parola dogrulandi, ikinci adim bekleniyor: kisa omurlu ara belirtec.
+    """Password verified, second step pending: short-lived intermediate token.
 
-    Oturum DEGILDIR (erisim belirteci olarak kabul edilmez): yalnizca
-    `/auth/mfa/verify` (kod) ya da zorunlu kurulum uclarinda (`setup`)
-    gecerlidir.
+    It is NOT a session (not accepted as an access token): it is valid only for
+    `/auth/mfa/verify` (code) or the mandatory setup endpoints (`setup`).
     """
     now = datetime.now(UTC)
     return _encode(
@@ -226,10 +225,10 @@ def decode_token(token: str, *, expected_type: TokenType) -> dict[str, Any]:
             payload = jwt.decode(token, key, algorithms=[settings.jwt_algorithm])
             break
         except jwt.InvalidSignatureError:
-            # Baska bir (onceki ya da gecis) anahtarla imzalanmis olabilir.
+            # It may be signed with another (previous or transition) key.
             continue
         except jwt.ExpiredSignatureError as exc:
-            # Imza dogrulandiktan SONRA atilir: belirtec bizim, suresi dolmus.
+            # Raised AFTER the signature is verified: the token is ours and has expired.
             raise AuthenticationError("Oturum suresi doldu.", code="token_expired") from exc
         except jwt.InvalidTokenError as exc:
             raise AuthenticationError("Gecersiz kimlik bilgisi.", code="invalid_token") from exc

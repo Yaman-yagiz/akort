@@ -1,13 +1,13 @@
-"""dogrulamanin HANGI GPU'da yapildigi
+"""on WHICH GPU the verification was done
 
-`is_verified_on_this_gpu` global bir bayrakti ve seed'den geliyordu.
-Sonuc: Apple Silicon bir makinede arayuz 14 model icin "bu GPU'da
-dogrulandi" diyordu - oysa o dogrulama RTX 4060 icin yazilmisti ve bu
-makinede hicbir olcum yapilmamisti. Olculmemis bir guven satmak, Bolum
-0.2'nin yasakladigi uydurma metrikle ayni sinifta.
+`is_verified_on_this_gpu` was a global flag and came from the seed.
+Result: on an Apple Silicon machine the UI said "verified on this GPU"
+for 14 models - yet that verification was written for an RTX 4060 and no
+measurement had been made on this machine. Selling unmeasured confidence is
+in the same class as the made-up metric that Section 0.2 forbids.
 
-Dogrulama artik bir GPU adina baglanir; "bu GPU" iddiasi yalnizca ad
-eslestiginde kurulur.
+Verification is now tied to a GPU name; the "this GPU" claim is only made
+when the name matches.
 
 Revision ID: 0007_verified_gpu
 Revises: 0006_ds_source
@@ -33,8 +33,8 @@ def upgrade() -> None:
         "base_models",
         sa.Column("verified_gpu_model", sa.String(length=120), nullable=True),
     )
-    # Mevcut "dogrulanmis" kayitlar seed'den geliyordu ve hedef makine
-    # RTX 4060'ti; iddia o donanima baglanir.
+    # Existing "verified" records came from the seed and the target machine
+    # was an RTX 4060; the claim is tied to that hardware.
     op.execute(
         "UPDATE base_models SET verified_gpu_model = 'NVIDIA GeForce RTX 4060' "
         "WHERE is_verified_on_this_gpu IS TRUE"

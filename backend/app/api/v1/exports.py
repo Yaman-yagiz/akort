@@ -1,4 +1,4 @@
-"""Export job'lari (Bolum 9)."""
+"""Export jobs (Section 9)."""
 
 from __future__ import annotations
 
@@ -34,23 +34,23 @@ from app.services.retention import EXTERNAL_BUCKET
 
 router = APIRouter(prefix="/exports", tags=["exports"])
 
-# Dizin ciktilari (adapter, birlestirilmis model) nesne deposunda bir
-# `_manifest.json` ile temsil edilir; tek dosya olarak indirilemezler.
+# Directory outputs (adapter, merged model) are represented in the object store
+# by a `_manifest.json`; they cannot be downloaded as a single file.
 _MANIFEST_SUFFIX = "/_manifest.json"
 
-# --- Log metninde host yollari --------------------------------------------
+# --- Host paths in log text -----------------------------------------------
 #
-# `local-process` saglayicisinda disa aktarim host uzerinde calisir ve log
-# satirlari mutlak host yollarini tasir: kullanicinin ev dizini, depo konumu,
-# llama.cpp ve sanal ortamin yeri (`/Users/<ad>/Desktop/.../volumes/
-# workspaces/export-<id>/output/merged`). Bunlar arayuze ve denetim disina
-# sizmamali; ayrica okuyana bir sey anlatmazlar. Sunucu yanit verirken:
-#   - isin calisma alani (host ya da konteyner `/workspace`) -> `<workspace>`
-#   - `site-packages` altindaki yol -> `<site-packages>/paket/dosya.py`
-#   - kalan mutlak yollar -> yalnizca dosya adi
-# Eski kayitlar da kapsansin diye temizlik OKUMADA yapilir.
+# With the `local-process` provider the export runs on the host and the log
+# lines carry absolute host paths: the user's home directory, the repo location,
+# where llama.cpp and the virtual environment are (`/Users/<name>/Desktop/.../volumes/
+# workspaces/export-<id>/output/merged`). These must not leak into the UI or out of
+# the audit; they also tell the reader nothing. When the server responds:
+#   - the job's workspace (host or container `/workspace`) -> `<workspace>`
+#   - a path under `site-packages` -> `<site-packages>/package/file.py`
+#   - remaining absolute paths -> only the file name
+# The cleanup is done ON READ so that old records are covered too.
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-# Yol bir kelimenin, URL'nin (`http://`) ya da baska bir yolun devami degilse.
+# If the path is not the continuation of a word, a URL (`http://`) or another path.
 _PATH_START = r"(?<![\w/.:~<>@-])"
 _SEGMENT = r"[^\s/'\"(),:;<>`]+"
 _WORKSPACE_RE = re.compile(
@@ -62,7 +62,7 @@ _ABSOLUTE_PATH_RE = re.compile(rf"{_PATH_START}/(?:{_SEGMENT}/)+({_SEGMENT})")
 
 
 def scrub_host_paths(text: str | None) -> str | None:
-    """Log/hata metnindeki mutlak host yollarini goreli ve etiketli yapar."""
+    """Make absolute host paths in log/error text relative and labeled."""
     if not text:
         return text
     cleaned = _WORKSPACE_RE.sub("<workspace>", text)
@@ -72,7 +72,7 @@ def scrub_host_paths(text: str | None) -> str | None:
 
 
 class ExportDownload(BaseModel):
-    """Listeden dogrudan indirilebilecek ana dosya."""
+    """The main file that can be downloaded directly from the list."""
 
     name: str
     path: str
@@ -82,10 +82,10 @@ class ExportDownload(BaseModel):
 
 
 class ExportListItem(ExportJobOut):
-    """Liste satiri: hash yerine "model adi vN" ve indirme bilgisi.
+    """List row: "model name vN" instead of a hash, and download info.
 
-    Eskiden liste yalnizca versiyon kimligini veriyordu; kullanici hangi
-    modelin disa aktarimi oldugunu bir UUID'den cikarmaya calisiyordu.
+    The list used to give only the version id; the user tried to work out from a
+    UUID which model the export belonged to.
     """
 
     model_name: str | None = None
@@ -98,7 +98,7 @@ class ExportListItem(ExportJobOut):
 
 
 async def _enrich(session: DbSession, jobs: list[ExportJob]) -> list[ExportListItem]:
-    """Sayfadaki isler icin model adlarini ve ciktilari TEK seferde okur (N+1 yok)."""
+    """Read model names and outputs for the jobs on the page in ONE go (no N+1)."""
     items = [ExportListItem.model_validate(job) for job in jobs]
     if not jobs:
         return items
@@ -119,7 +119,7 @@ async def _enrich(session: DbSession, jobs: list[ExportJob]) -> list[ExportListI
         )
     ).all():
         names[version_id] = (model_name, version_no, hf_id or key)
-    # Taban modelden (egitimsiz) export: ad katalog kaydindan, versiyon yok.
+    # Export from a base model (untrained): name from the catalog entry, no version.
     base_names: dict[uuid.UUID, tuple[str, str | None]] = {}
     base_ids = {job.base_model_id for job in jobs if job.base_model_id is not None}
     if base_ids:
@@ -154,14 +154,14 @@ async def _enrich(session: DbSession, jobs: list[ExportJob]) -> list[ExportListI
             item.model_name, item.base_model_ref = base_name
         produced = artifacts.get(item.id, [])
         item.artifact_count = len(produced)
-        # Disari yayinin kaydi (Hub) diskte yer kaplamaz ve indirilemez.
+        # The record of an outside publish (Hub) takes no disk space and cannot be downloaded.
         stored = [a for a in produced if a.bucket != EXTERNAL_BUCKET]
         item.total_size_bytes = sum(a.size_bytes for a in stored)
         files = [a for a in stored if not a.s3_key.endswith(_MANIFEST_SUFFIX)]
         item.directory_artifacts = len(stored) - len(files)
         if files:
-            # En buyuk dosya asil ciktidir (GGUF, zip); Modelfile gibi yan
-            # dosyalar ayrintida listelenir.
+            # The largest file is the main output (GGUF, zip); side files such as the
+            # Modelfile are listed in the details.
             main = max(files, key=lambda a: a.size_bytes)
             item.download = ExportDownload(
                 name=main.name,
@@ -177,10 +177,10 @@ async def _enrich(session: DbSession, jobs: list[ExportJob]) -> list[ExportListI
     "/targets", summary="Desteklenen export hedefleri", dependencies=[Allow("authenticated")]
 )
 async def list_targets(_user: CurrentUser) -> list[dict[str, object]]:
-    """Her hedefin bu kurulumda calistirilip calistirilamayacagi da doner.
+    """Also return whether each target can run on this install.
 
-    `available: false` hedef olusturma aninda reddedilir (or. vLLM dogrulamasi
-    host uzerinde CUDA olmadan kosamaz); arayuz bunu once gosterebilir.
+    An `available: false` target is rejected at creation time (e.g. vLLM validation
+    cannot run on a host without CUDA); the UI can show this up front.
     """
     items = _target_catalog()
     for item in items:
@@ -273,10 +273,10 @@ def _target_catalog() -> list[dict[str, object]]:
 async def publish_readiness(
     version_id: uuid.UUID, session: DbSession, user: CurrentUser
 ) -> dict[str, object]:
-    """Yayinlama kapisini ONCEDEN gosterir.
+    """Show the publishing gate IN ADVANCE.
 
-    Kullanici depo adini yazip gonderdikten sonra degil, formu acar acmaz
-    neyin eksik oldugunu gorur.
+    The user sees what is missing as soon as the form opens, not after typing the
+    repo name and submitting.
     """
     from app.services.registry import project_id_for_version
 
@@ -285,8 +285,8 @@ async def publish_readiness(
     ).scalar_one_or_none()
     if version is None:
         raise NotFoundError("Model versiyonu bulunamadi.")
-    # Lisans, uyum dosyasi eksikleri ve export gecmisi projenin bilgisidir
-    # (BUG-evalexp-6: erisim denetimi yoktu).
+    # The license, compliance file gaps and export history are the project's
+    # information (BUG-evalexp-6: there was no access check).
     await get_project_for_user(session, await project_id_for_version(session, version), user)
     readiness = await service.publish_readiness(session, version)
     return readiness.to_dict()
@@ -306,7 +306,7 @@ async def create_export(
 
     if payload.base_model_id is not None:
         return await _create_base_model_export(payload, request, session, user)
-    assert payload.model_version_id is not None  # ExportCreate: tam olarak bir kaynak
+    assert payload.model_version_id is not None  # ExportCreate: exactly one source
     version = await get_version(session, payload.model_version_id)
     project_id = await project_id_for_version(session, version)
     await get_project_for_user(session, project_id, user)
@@ -341,14 +341,14 @@ async def create_export(
 async def _assert_may_publish(
     session: DbSession, project_id: uuid.UUID, user: CurrentUser, request: Request
 ) -> None:
-    """Hub'a yayin: disari cikis geri alinamaz (versiyon ve taban model icin ayni kural)."""
+    """Hub publish: going outside cannot be undone (same rule for versions and base models)."""
     from app.models.identity import Project
     from app.services import approvals
 
-    # Kural aciksa dort goz ister (istek acilir).
+    # If the rule is on, it needs four eyes (a request is opened).
     if await approvals.project_requires_approval(session, project_id):
         raise approvals.two_person_error(approvals.PUBLISH)
-    # Hub'a yayin `export:publish` ister (bakimci, sahip, yonetici).
+    # Publishing to the Hub needs `export:publish` (maintainer, owner, admin).
     project = await session.get(Project, project_id)
     assert project is not None
     await require_project_permission(session, user, project, "export:publish", request=request)
@@ -357,7 +357,7 @@ async def _assert_may_publish(
 async def _create_base_model_export(
     payload: ExportCreate, request: Request, session: DbSession, user: CurrentUser
 ) -> ExportJobOut:
-    """Katalogdaki taban modeli egitimsiz GGUF'a cevirir; is verilen projede kaydedilir."""
+    """Converts a catalog base model to GGUF without training; job saved in the given project."""
     assert payload.base_model_id is not None and payload.project_id is not None
     await get_project_for_user(session, payload.project_id, user)
     if payload.target == ExportTarget.HF_HUB:
@@ -468,8 +468,8 @@ async def hub_card_draft(
     user: CurrentUser,
     repo_id: str = Query(default="", max_length=200),
 ) -> dict[str, str]:
-    """Kaynak, dosya tablosu, kalite olcumu, imatrix ve kullanim; lisans bolumu
-    taban modelin kosullarina gore yayinlayan tarafindan tamamlanir."""
+    """Source, file table, quality measurement, imatrix and usage; the license section
+    is completed by the publisher according to the base model's terms."""
     from app.services.gguf_card import draft_card
 
     job = await service.get_export(session, export_id)
@@ -489,9 +489,9 @@ async def export_download_url(
     user: CurrentUser,
     path: str = Query(max_length=600),
 ) -> dict[str, Any]:
-    """Taban modelden (egitimsiz) export'un dosyalari: versiyonu olmadigi icin
-    `model-versions/{id}/download-url` kullanilamaz. Yol YALNIZCA bu export'un
-    kaydettigi bir artifact olabilir (baska isin nesnesine URL uretilmez)."""
+    """Files of an export from a base model (untrained): it has no version, so
+    `model-versions/{id}/download-url` cannot be used. The path can ONLY be an
+    artifact this export recorded (no URL is made for another job's object)."""
     from app.core.config import settings
     from app.services import storage
 
@@ -590,7 +590,7 @@ class ExportDeletion(BaseModel):
 
 
 def export_confirmation_name(job: ExportJob) -> str:
-    """Onay metni: hedef + kimligin ilk 8 karakteri (or. `gguf-1a2b3c4d`)."""
+    """Confirmation text: target + the first 8 characters of the id (e.g. `gguf-1a2b3c4d`)."""
     return f"{job.target}-{str(job.id)[:8]}"
 
 
@@ -607,12 +607,13 @@ async def delete_export(
     session: DbSession,
     user: CurrentUser,
 ) -> ExportDeletion:
-    """MinIO'daki ciktilar ve artifact kayitlari silinir; denetime yazilir.
+    """Outputs in MinIO and artifact records are deleted; this is audited.
 
-    Calisan (kuyrukta/hazirlanan/calisan) export silinemez: once iptal
-    edilir. Baska bir aktif yayinin kaynagi olan export da silinemez.
-    Hugging Face Hub'a yapilmis bir yayin kaydi silinmez: disari cikmis
-    agirliklarin izi kaybolmamali (depo Hub'dan ayrica silinir).
+    A running (queued/preparing/running) export cannot be deleted: cancel it
+    first. An export that is the source of another active publish cannot be
+    deleted either. The record of a publish to the Hugging Face Hub is not
+    deleted: the trace of weights that went outside must not be lost (the repo
+    is deleted from the Hub separately).
     """
     job = await service.get_export(session, export_id)
     await get_project_for_user(session, job.project_id, user)

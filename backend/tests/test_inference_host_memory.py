@@ -1,9 +1,9 @@
-"""vLLM oturumu host RAM'i: otomatik sinira sigmiyorsa baslatilmaz; olduruldu ise soylenir.
+"""vLLM session host RAM: not started if it does not fit the automatic limit; said if killed.
 
-Canli (2026-10-13, Arch, masaustu acik): bos bellek 3.778 MB, otomatik sinir
-2.242 MB. vLLM (Qwen2.5-1.5B + LoRA) yuklenirken 2.958 MB'a cikti ve 50 sn
-sonra OOMKilled oldu; kayit yalnizca "Cikarim motoru hazir olmadan kapandi"
-diyordu.
+Live (2026-10-13, Arch, desktop running): free memory 3,778 MB, automatic limit
+2,242 MB. vLLM (Qwen2.5-1.5B + LoRA) rose to 2,958 MB while loading and was
+OOMKilled 50 s later; the record only said "Cikarim motoru hazir olmadan
+kapandi".
 """
 
 from __future__ import annotations
@@ -42,10 +42,10 @@ def test_a_session_that_cannot_load_under_the_automatic_limit_is_not_started() -
 
 
 def test_the_vllm_ready_export_check_is_held_to_the_same_rule() -> None:
-    """Disa aktarim dogrulamasi ayni motoru acar; kural yalnizca oturumdaydi.
+    """Export verification opens the same engine; the rule existed only for sessions.
 
-    Canli (Arch, 2026-10-25): bos bellek 3.399 MB, otomatik sinir 2.048 MB; konteyner
-    baslatildi ve bellek yetersizliginden dustu ("OOM" disinda neden yazilmadi).
+    Live (Arch, 2026-10-25): free memory 3,399 MB, automatic limit 2,048 MB; the container
+    was started and failed for lack of memory (no reason beyond "OOM" was written).
     """
     spec = _spec(image="akort/export-vllm-check:1", template="export-vllm-ready")
     with pytest.raises(HostMemoryTooLow) as caught:
@@ -59,8 +59,8 @@ def test_the_vllm_ready_export_check_is_held_to_the_same_rule() -> None:
 @pytest.mark.parametrize(
     ("spec", "limit", "source"),
     [
-        (_spec(), 3500, "otomatik"),  # sigar
-        (_spec(), 2242, "sabit"),  # yoneticinin karari
+        (_spec(), 3500, "otomatik"),  # fits
+        (_spec(), 2242, "sabit"),  # the admin's decision
         (_spec(), None, "kapali"),
         (_spec(image="akort/rag-index:1", template="inference-pooling"), 1500, "otomatik"),
         (_spec(image="akort/training-llm-sft-lora:1", template="llm-sft-lora"), 1500, "otomatik"),
@@ -94,7 +94,7 @@ async def test_an_engine_killed_at_the_host_limit_says_so() -> None:
     )
     plain = RunOutcome(exit_code=1, error_code="runtime", error_message="", detail={})
     assert await _host_oom_message(_Exited(plain), "h") is None  # type: ignore[arg-type]
-    # Durum okunamazsa uydurulmaz: genel "kapandi" cumlesi kalir.
+    # If the state cannot be read nothing is made up: the generic "kapandi" sentence stays.
     assert await _host_oom_message(_Exited(None), "h") is None  # type: ignore[arg-type]
 
 
@@ -107,7 +107,7 @@ def test_the_session_host_oom_sentence_is_translated() -> None:
 
 
 def test_a_trtllm_session_needs_room_for_its_weights_in_host_ram() -> None:
-    """TensorRT-LLM agirliklari once CPU bellegine yukler (canli 2026-10-13: isci OOMKilled)."""
+    """TensorRT-LLM loads weights into CPU memory first (live 2026-10-13: worker OOMKilled)."""
     from app.schemas.inference import SessionConfig
     from app.services import inference_engines
 
@@ -120,7 +120,7 @@ def test_a_trtllm_session_needs_room_for_its_weights_in_host_ram() -> None:
         assert_session_host_memory(spec, 4126, "otomatik", 5626)
     assert f"TensorRT-LLM oturumu ~{needed} MB" in str(caught.value)
     assert_session_host_memory(spec, needed + 100, "otomatik", 8000)
-    # Model boyutu bilinmiyorsa TensorRT-LLM icin sabit uydurulmaz.
+    # If the model size is unknown, no fixed value is made up for TensorRT-LLM.
     assert_session_host_memory(
         _spec(image="akort/inference-trtllm:1", template="inference-tensorrt-llm"),
         1500,

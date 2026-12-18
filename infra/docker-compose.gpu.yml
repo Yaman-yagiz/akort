@@ -1,26 +1,26 @@
 # NVIDIA runtime override (Linux + nvidia-container-toolkit).
-# Kullanim:
+# Usage:
 #   docker compose -f infra/docker-compose.yml -f infra/docker-compose.gpu.yml up -d
-#   (make up-gpu ya da ./run.sh --gpu)
-# DGX Spark icin ek olarak: -f infra/docker-compose.spark.yml (make up-spark)
+#   (make up-gpu or ./run.sh --gpu)
+# For DGX Spark, also add: -f infra/docker-compose.spark.yml (make up-spark)
 #
-# Onkosul (Arch; ayrinti docs/hardware/nvidia-linux.tr.md):
+# Prerequisites (Arch; details in docs/hardware/nvidia-linux.tr.md):
 #   sudo pacman -S nvidia-open nvidia-utils nvidia-container-toolkit docker docker-compose
-#   (Pascal ve alti kartlar icin AUR: nvidia-580xx-dkms)
+#   (for Pascal and older cards, from AUR: nvidia-580xx-dkms)
 #   sudo nvidia-ctk runtime configure --runtime=docker
 #   sudo systemctl restart docker
 #   docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
 #
-# Docker soketi: worker'lar uid 1000 ile calisir ve soketin grubuna
-# (DOCKER_GID) eklenir; `make env` ve ./run.sh Linux'ta degeri bulur.
+# Docker socket: workers run as uid 1000 and are added to the socket's group
+# (DOCKER_GID); `make env` and ./run.sh find the value on Linux.
 
 services:
   worker-gpu:
     environment:
       COMPUTE_PROVIDER: local-docker
       NVIDIA_VISIBLE_DEVICES: all
-      # utility: NVML (telemetri, dugum bilgisi). Egitim konteynerleri GPU'yu
-      # kendi device request'leriyle alir.
+      # utility: NVML (telemetry, node info). Training containers get the GPU
+      # through their own device requests.
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
     deploy:
       resources:
@@ -30,10 +30,10 @@ services:
               count: all
               capabilities: [gpu]
 
-  # Export (adapter, GGUF, HF Hub, paket) ve RAG indeksleme `cpu` kuyrugunda
-  # kosar ve konteyner BASLATIR. Eskiden burada saglayici ayarlanmiyordu:
-  # .env'de COMPUTE_PROVIDER=mock kaldiysa GPU modunda bile bu isler gercek
-  # konteyner yerine mock saglayiciya (kayitli olay oynatma) gidiyordu.
+  # Export (adapter, GGUF, HF Hub, package) and RAG indexing run in the `cpu` queue
+  # and START containers. The provider used not to be set here: if .env still had
+  # COMPUTE_PROVIDER=mock, even in GPU mode these jobs went to the mock provider
+  # (recorded event replay) instead of a real container.
   worker-cpu:
     environment:
       COMPUTE_PROVIDER: local-docker

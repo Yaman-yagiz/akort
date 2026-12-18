@@ -1,7 +1,7 @@
-"""Checkpoint saklama politikasi ve GC (Bolum 2.4).
+"""Checkpoint retention policy and GC (Section 2.4).
 
-Run bazinda `keep_best_n` (varsayilan 1) ve `keep_last_n` (varsayilan 2).
-Politika disi checkpoint'ler run bitiminde otomatik silinir.
+Per run `keep_best_n` (default 1) and `keep_last_n` (default 2).
+Checkpoints outside the policy are deleted automatically when the run ends.
 """
 
 from __future__ import annotations
@@ -29,14 +29,14 @@ log = get_logger(__name__)
 
 
 def checkpoint_object_prefix(checkpoint: Checkpoint) -> str:
-    """Checkpoint nesnelerinin oneki; sondaki `/` sart.
+    """Object prefix of a checkpoint; the trailing `/` is required.
 
-    Kayittaki `s3_prefix` `runs/<id>/checkpoints/step-10` bicimindedir (sonda
-    `/` yok) ve nesne deposu oneki dizgi olarak eslestirir: `step-10` oneki
-    `step-100/...` ve `step-1000/...` nesnelerini de kapsar. Eskiden step-10'u
-    silmek (elle, saklama politikasiyla ya da cop toplamada) ayni kosunun
-    step-100 checkpoint'inin agirliklarini da siliyordu; o checkpoint genelde
-    en iyisi ve model versiyonunun kaynagidir.
+    The stored `s3_prefix` has the form `runs/<id>/checkpoints/step-10` (no
+    trailing `/`) and the object store matches prefixes as strings: the prefix
+    `step-10` also covers `step-100/...` and `step-1000/...` objects. Deleting
+    step-10 (by hand, by the retention policy or in garbage collection) used
+    to delete the weights of the same run's step-100 checkpoint as well; that
+    checkpoint is often the best one and the source of the model version.
     """
     return checkpoint.s3_prefix.rstrip("/") + "/"
 
@@ -51,7 +51,7 @@ def _policy(job: TrainingJob) -> tuple[int, int]:
 def select_survivors(
     checkpoints: list[Checkpoint], *, keep_best_n: int, keep_last_n: int
 ) -> set[uuid.UUID]:
-    """Politikaya gore korunacak checkpoint kimliklerini dondurur."""
+    """Returns the checkpoint ids to keep according to the policy."""
     alive = [c for c in checkpoints if c.deleted_at is None]
     survivors: set[uuid.UUID] = {c.id for c in alive if c.is_protected}
 
@@ -67,7 +67,7 @@ def select_survivors(
         )
         survivors.update(c.id for c in ordered[:keep_best_n])
     elif keep_best_n > 0:
-        # Metrik yoksa en iyi olarak isaretlenmisi koru.
+        # Without a metric, keep the one marked as best.
         survivors.update(c.id for c in alive if c.is_best)
     return survivors
 
@@ -75,17 +75,17 @@ def select_survivors(
 async def apply_retention(
     session: AsyncSession, run: TrainingRun, job: TrainingJob
 ) -> dict[str, Any]:
-    """Run bitiminde politika disi checkpoint'leri siler."""
+    """Deletes the checkpoints outside the policy when the run ends."""
     keep_best_n, keep_last_n = _policy(job)
     checkpoints = list(
         (await session.execute(select(Checkpoint).where(Checkpoint.run_id == run.id))).scalars()
     )
     survivors = select_survivors(checkpoints, keep_best_n=keep_best_n, keep_last_n=keep_last_n)
-    # Kosunun KULLANILAN checkpoint'i (model versiyonunun kaynagi) politika
-    # disinda kalsa da silinmez. `keep_best_n=0` iken en iyi checkpoint son
-    # checkpoint degilse siliniyor, ardindan olusturulan model versiyonu
-    # silinmis agirliklara isaret ediyordu; degerlendirme ve export "agirlik
-    # yok" ile dusuyordu (BUG-training-14).
+    # The run's USED checkpoint (the source of the model version) is not deleted
+    # even if it falls outside the policy. With `keep_best_n=0`, the best checkpoint
+    # was deleted when it was not the last one, and the model version created
+    # afterwards pointed to deleted weights; evaluation and export failed with "no
+    # weights" (BUG-training-14).
     if run.best_checkpoint_id is not None:
         survivors.add(run.best_checkpoint_id)
 
@@ -112,9 +112,9 @@ async def apply_retention(
     return {
         "kept": len(survivors),
         "deleted": deleted,
-        # DIKKAT: bu, silinen checkpoint'lerin KAYITLI boyutlarinin
-        # toplamidir - diskin gercekten ne kadar bosaldigi DEGIL. Nesne
-        # deposu alani gecikmeli iade eder (bkz. measure_release).
+        # CAUTION: this is the sum of the RECORDED sizes of the deleted
+        # checkpoints - NOT how much disk was actually freed. The object
+        # store returns space with a delay (see measure_release).
         "freed_bytes": freed_bytes,
         "keep_best_n": keep_best_n,
         "keep_last_n": keep_last_n,
@@ -136,20 +136,20 @@ async def delete_checkpoint(session: AsyncSession, checkpoint: Checkpoint, *, re
 def measure_release(
     *, used_before: int, used_after: int, objects_removed: int, bookkeeping_bytes: int
 ) -> dict[str, Any]:
-    """Silmenin diske YANSIYAN etkisini olcer.
+    """Measures the effect of deletion as REFLECTED on disk.
 
-    Bu ayrim uctan uca testte olculdu: 11 checkpoint silindi, platform
-    "8 GB bosaldi" dedi, `runs/` gercekten 19 GB'dan 11 GB'a dustu - ama
-    dosya sisteminde bos alan 5,2 GB'dan 4,8 GB'a GERILEDI. Baytlar
-    MinIO'nun `.minio.sys/tmp/.trash` dizinine tasinmisti ve oradan
-    yaklasik 20 dakika sonra gercekten silindi.
+    This distinction was measured in an end-to-end test: 11 checkpoints were
+    deleted, the platform said "8 GB freed", `runs/` really dropped from 19 GB
+    to 11 GB - but free space on the file system FELL from 5.2 GB to 4.8 GB.
+    The bytes had been moved to MinIO's `.minio.sys/tmp/.trash` directory and
+    were really deleted from there about 20 minutes later.
 
-    Bu, silme hatasi degildir; nesne deposunun davranisidir. Hata,
-    platformun defter degerini disk gercegiymis gibi sunmasidir. Diski
-    doldugu icin egitim baslatamayan bir kullanici "8 GB bosaldi" okur,
-    yine baslatamaz ve nedenini OGRENEMEZ.
+    This is not a deletion bug; it is how the object store behaves. The bug
+    is the platform presenting the book value as if it were the disk reality.
+    A user who cannot start training because the disk is full reads "8 GB
+    freed", still cannot start, and CANNOT FIND OUT why.
 
-    `deferred`: nesneler silindi ama disk henuz bosalmadi.
+    `deferred`: the objects were deleted but the disk has not been freed yet.
     """
     actual = used_before - used_after
     return {
@@ -167,7 +167,7 @@ def measure_release(
 
 
 async def collect_orphan_artifacts(session: AsyncSession) -> dict[str, Any]:
-    """Silinmis checkpoint'lerin MinIO'da kalan kalintilarini temizler."""
+    """Cleans up the leftovers of deleted checkpoints in MinIO."""
     stale = list(
         (
             await session.execute(
@@ -190,11 +190,11 @@ async def collect_orphan_artifacts(session: AsyncSession) -> dict[str, Any]:
     return {"checked": len(stale), "objects_removed": cleaned}
 
 
-# --- Kayit disi checkpoint nesneleri ----------------------------------------
+# --- Unrecorded checkpoint objects ------------------------------------------
 
-# `runs/<run_id>/checkpoints/step-<n>/...`: egitim surecinin checkpoint yukledigi yer.
+# `runs/<run_id>/checkpoints/step-<n>/...`: where the training process uploads checkpoints.
 _CHECKPOINT_KEY = re.compile(r"^(runs/([0-9a-f-]{36})/checkpoints/step-\d+)/")
-# Kayit olayi yolda olabilir: bu sureden yeni nesnelere dokunulmaz.
+# The record event may be on its way: objects newer than this are not touched.
 UNREGISTERED_GRACE = timedelta(hours=1)
 _ACTIVE_JOB_STATUSES = (JobStatus.QUEUED, JobStatus.PREPARING, JobStatus.RUNNING)
 
@@ -224,16 +224,18 @@ class UnregisteredCheckpoint:
 async def scan_unregistered_checkpoints(
     session: AsyncSession, *, grace: timedelta | None = None
 ) -> list[UnregisteredCheckpoint]:
-    """Veritabaninda HIC kaydi olmayan checkpoint nesnelerini bulur; SILMEZ.
+    """Finds checkpoint objects with NO record in the database; does NOT delete them.
 
-    Egitim sureci checkpoint'i once nesne deposuna yukler, sonra olayla
-    kaydettirir. Olay ulasmazsa (API yeniden baslarken, is yetim kalinca)
-    nesneler satirsiz kalir. `collect_orphan_artifacts` yalnizca satiri
-    olan silinmis checkpoint'lere bakiyordu; bunlar hic silinmiyordu (canli
-    yiginda tek bir yetim kosu 2.5 GB birakti ve disk esigi asildi).
+    The training process first uploads a checkpoint to the object store, then
+    registers it with an event. If the event does not arrive (while the API
+    restarts, when the job is orphaned) the objects are left without rows.
+    `collect_orphan_artifacts` only looked at deleted checkpoints that had a
+    row; these were never deleted (on the live stack a single orphaned run left
+    2.5 GB and the disk threshold was exceeded).
 
-    Aday sayilmayanlar: satiri olan (silinmis olsa bile) onekler, kosusu
-    hala kuyrukta/calisan isler ve son `grace` icinde yazilmis nesneler.
+    Not counted as candidates: prefixes that have a row (even if deleted),
+    jobs whose run is still queued/running, and objects written within the
+    last `grace`.
     """
     from app.models.training import TrainingJob, TrainingRun
 
@@ -301,11 +303,11 @@ async def scan_unregistered_checkpoints(
 async def purge_unregistered_checkpoints(
     session: AsyncSession, prefixes: list[str], *, grace: timedelta | None = None
 ) -> dict[str, Any]:
-    """Onaylanan onekleri siler; her biri silmeden hemen once YENIDEN denetlenir.
+    """Deletes the approved prefixes; each one is checked AGAIN right before deletion.
 
-    Deneme (scan) ile onay arasinda durum degismis olabilir: kayit olayi
-    gelmis, is yeniden baslamis. Yalnizca HALA aday olan onekler silinir;
-    digerleri `skipped` olarak doner.
+    The state may have changed between the scan and the approval: the record
+    event arrived, the job restarted. Only prefixes that are STILL candidates
+    are deleted; the others are returned as `skipped`.
     """
     requested = list(dict.fromkeys(prefix.rstrip("/") for prefix in prefixes))
     current = {
@@ -334,18 +336,18 @@ async def purge_unregistered_checkpoints(
     }
 
 
-# --- Export saklama ---------------------------------------------------------
+# --- Export retention -------------------------------------------------------
 
-# Disari yayinin kaydi (Hugging Face Hub): nesne deposunda karsiligi yoktur.
+# Record of an external publish (Hugging Face Hub): it has no counterpart in the object store.
 EXTERNAL_BUCKET = "external"
 
 
 def export_output_prefix(job: ExportJob) -> str:
-    """Export ciktilarinin nesne deposundaki oneki (sondaki `/` sart).
+    """Object store prefix of export outputs (the trailing `/` is required).
 
-    Export betikleri tum ciktiyi `exports/<versiyon>/<hedef>/<is>/` altina
-    yazar (bkz. `exports.build_export_spec`, `training/export/common.py`).
-    Taban modelden (egitimsiz) export: `exports/base-models/<model>/<hedef>/<is>/`.
+    Export scripts write all output under `exports/<version>/<target>/<job>/`
+    (see `exports.build_export_spec`, `training/export/common.py`).
+    Export from a base model (untrained): `exports/base-models/<model>/<target>/<job>/`.
     """
     if job.base_model_id is not None:
         return f"exports/base-models/{job.base_model_id}/{job.target}/{job.id}/"
@@ -353,26 +355,26 @@ def export_output_prefix(job: ExportJob) -> str:
 
 
 async def purge_export_outputs(session: AsyncSession, job: ExportJob) -> dict[str, Any]:
-    """Export'un MinIO'daki ciktilarini ve artifact kayitlarini siler.
+    """Deletes an export's outputs in MinIO and its artifact records.
 
-    Merged 1 GB, GGUF 0,4 GB: her deneme MinIO'da birikiyordu ve silmenin
-    tek yolu nesneleri elle kaldirmakti (kayitlar ise "indirilebilir"
-    gorunmeye devam ediyordu). Disari yayin kaydi (Hub) nesne silmez.
+    Merged 1 GB, GGUF 0.4 GB: every attempt piled up in MinIO and the only way
+    to delete them was to remove the objects by hand (while the records kept
+    looking "downloadable"). An external publish record (Hub) deletes no objects.
     """
     artifacts = list(
         (await session.execute(select(Artifact).where(Artifact.export_job_id == job.id))).scalars()
     )
     prefix = export_output_prefix(job)
-    # Onek disina yazilmis (eski) ciktilar tek tek silinir.
+    # (Old) outputs written outside the prefix are deleted one by one.
     stray = [
         (a.bucket, a.s3_key)
         for a in artifacts
         if a.bucket != EXTERNAL_BUCKET and not a.s3_key.startswith(prefix)
     ]
     freed = sum(int(a.size_bytes or 0) for a in artifacts if a.bucket != EXTERNAL_BUCKET)
-    # Once kayitlar: "indirilebilir" gorunen ama dosyasi olmayan kayit
-    # kalmasin. Nesne silme basarisiz olursa en kotu ihtimalle sahipsiz
-    # nesne kalir (sonraki silme / GC toplar).
+    # Records first: no record should be left that looks "downloadable" but has
+    # no file. If object deletion fails, at worst ownerless objects are left
+    # (the next deletion / GC collects them).
     await session.execute(delete(Artifact).where(Artifact.export_job_id == job.id))
     await session.flush()
     removed = 0

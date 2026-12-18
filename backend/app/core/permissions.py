@@ -1,32 +1,34 @@
-"""Yetki katalogu, hazir roller ve etkin yetkinin hesabi (RBAC).
+"""Permission catalog, built-in roles and computation of effective permissions (RBAC).
 
-Neden
------
-Platformda uc kuresel rol vardi (admin, researcher, viewer) ve uclar yalnizca
-`RequireAdmin` / `RequireResearcher` ile ayriliyordu. Proje uyeliginin `role`
-alani yetkide hic okunmuyordu: bir projenin uyesi o projede her seyi
-yapabiliyordu; denetci, operator ya da onaylayici gibi roller tanimlanamiyordu.
+Why
+---
+The platform had three global roles (admin, researcher, viewer) and endpoints
+were separated only with `RequireAdmin` / `RequireResearcher`. The `role` field
+of a project membership was never read for authorization: a member of a project
+could do anything in that project; roles such as auditor, operator or approver
+could not be defined.
 
 Model
 -----
-- **Yetki** `kaynak:eylem` bicimindedir ve bir kapsami vardir: `global`
-  (kullanicilar, roller, denetim, sirlar, altyapi) ya da `project` (veri,
-  egitim, degerlendirme, model, disa aktarim, oturum, onay).
-- **Kuresel rol** kullaniciya verilir (`UserRole`). Kuresel yetkileri ve, butun
-  projelerde gecerli olmak uzere, proje yetkileri olabilir (yonetici her seyi,
-  guvenlik denetcisi her projeyi okur).
-- **Proje rolu** uyelige verilir (`ProjectMember.role`) ve yalnizca o projede
-  gecerlidir.
-- **Salt okunur hesap:** kuresel rollerinin hepsi `read_only` olan kullanici
-  (izleyici, guvenlik denetcisi) proje rolu ne olursa olsun yalnizca okuma
-  yetkilerini alir. Eski "izleyici yazamaz" kurali boylece korunur.
-- **Ozel rol:** yonetici arayuzden kuresel ya da proje rolu tanimlar; hazir
-  roller degistirilemez. Rol kaydi `roles` tablosundadir (`permissions`).
+- A **permission** has the form `resource:action` and has a scope: `global`
+  (users, roles, audit, secrets, infrastructure) or `project` (data,
+  training, evaluation, model, export, session, approval).
+- A **global role** is given to a user (`UserRole`). It can have global
+  permissions and project permissions that apply in all projects (the admin
+  can do everything, the security auditor reads every project).
+- A **project role** is given to a membership (`ProjectMember.role`) and applies
+  only in that project.
+- **Read-only account:** a user whose global roles are all `read_only`
+  (viewer, security auditor) gets only read permissions, whatever the project
+  role. This keeps the old "a viewer cannot write" rule.
+- **Custom role:** an admin defines a global or project role in the UI; built-in
+  roles cannot be changed. Roles are stored in the `roles` table (`permissions`).
 
-Etkin yetki = kuresel rollerin yetkileri (proje yetkileri her projede) +
-uyelik rolunun yetkileri (o projede); salt okunur hesapta okuma disindakiler
-dusulur. API token'i hicbir zaman yonetici degildir: token ile gelen istekte
-kuresel roller yalnizca okuma yetkilerini verir (services/api_tokens).
+Effective permissions = permissions of the global roles (project permissions in
+every project) + permissions of the membership role (in that project); for a
+read-only account, everything except reads is removed. An API token is never an
+admin: for a request with a token, global roles grant only read permissions
+(services/api_tokens).
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ class Permission:
     code: str
     scope: Scope
     description: str
-    # Yalnizca okuma: salt okunur hesaba ve API token'inin `read` kapsamina gecer.
+    # Read-only: applies to read-only accounts and to the `read` scope of an API token.
     read: bool = False
 
 
@@ -56,7 +58,7 @@ def _p(code: str, scope: Scope, description: str, *, read: bool = False) -> Perm
 G, P = Scope.GLOBAL, Scope.PROJECT
 
 CATALOG: tuple[Permission, ...] = (
-    # --- Kuresel ------------------------------------------------------------------------
+    # --- Global -------------------------------------------------------------------------
     _p("users:read", G, "Kullanicilari ve rollerini listeleme", read=True),
     _p("users:manage", G, "Kullanici olusturma, guncelleme, silme, MFA sifirlama"),
     _p("roles:read", G, "Rolleri ve yetki katalogunu gorme", read=True),
@@ -72,7 +74,7 @@ CATALOG: tuple[Permission, ...] = (
     _p("projects:read_all", G, "Uyesi olmadigi projeleri de okuma", read=True),
     _p("governance:manage", G, "Kurum geneli yonetisim ayarlari"),
     _p("api_tokens:use", G, "Kendi API token'larini olusturma"),
-    # --- Proje --------------------------------------------------------------------------
+    # --- Project ------------------------------------------------------------------------
     _p("project:read", P, "Projeyi ve kayitlarini okuma", read=True),
     _p("project:update", P, "Proje bilgilerini guncelleme"),
     _p("project:archive", P, "Projeyi arsivleme ve arsivden cikarma"),
@@ -106,8 +108,8 @@ PROJECT_CODES = frozenset(p.code for p in CATALOG if p.scope == Scope.PROJECT)
 READ_CODES = frozenset(p.code for p in CATALOG if p.read)
 ALL_CODES = frozenset(BY_CODE)
 
-# Rota bildirimleri: yetki istemeyen uclar (saglik, giris) ve yalnizca oturum
-# isteyen uclar (kendi profilim, kendi token'larim).
+# Route declarations: endpoints that need no permission (health, login) and
+# endpoints that need only a session (my own profile, my own tokens).
 PUBLIC = "public"
 AUTHENTICATED = "authenticated"
 ROUTE_MARKERS = frozenset({PUBLIC, AUTHENTICATED})
@@ -120,7 +122,7 @@ class BuiltinRole:
     title: str
     description: str
     permissions: frozenset[str]
-    # Kuresel rol: hepsi salt okunur olan hesap proje rolunden yazma alamaz.
+    # Global role: an account whose roles are all read-only gets no writes from a project role.
     read_only: bool = False
 
 
@@ -154,9 +156,9 @@ _MAINTAINER = _CONTRIBUTOR | frozenset(
         "export:publish",
     }
 )
-# Iki kisi kurali ve kota (`project:governance`) proje sahibinde YOKTUR: sahip kendi
-# projesinde dort goz denetimini kapatabilseydi denetim anlamsiz olurdu. Yonetici
-# (ya da ozel rol) verir.
+# The two-person rule and quotas (`project:governance`) are NOT given to the project
+# owner: if the owner could turn off four-eyes control in their own project, the control
+# would be meaningless. An admin (or a custom role) grants them.
 _OWNER = _MAINTAINER | frozenset({"project:archive", "project:delete", "project:members"})
 
 GLOBAL_ROLES: tuple[BuiltinRole, ...] = (
@@ -257,12 +259,12 @@ BUILTIN_GLOBAL = {r.name: r for r in GLOBAL_ROLES}
 BUILTIN_PROJECT = {r.name: r for r in PROJECT_ROLES}
 DEFAULT_PROJECT_ROLE = "contributor"
 CREATOR_PROJECT_ROLE = "owner"
-# Eski uyelik degerleri (0037 oncesi): `researcher`, `member` katkici, `admin` sahip.
+# Old membership values (before 0037): `researcher`, `member` -> contributor, `admin` -> owner.
 LEGACY_PROJECT_ROLES = {"researcher": "contributor", "member": "contributor", "admin": "owner"}
 
 
 def validate_codes(codes: list[str] | set[str] | frozenset[str], scope: Scope) -> list[str]:
-    """Rol icin yetki listesi: bilinmeyen kod ya da kapsam disi kod hatadir."""
+    """Permission list for a role: an unknown code or an out-of-scope code is an error."""
     from app.core.errors import ValidationError
 
     unknown = sorted(set(codes) - ALL_CODES)
@@ -282,17 +284,17 @@ def validate_codes(codes: list[str] | set[str] | frozenset[str], scope: Scope) -
             )
     result = set(codes)
     if scope == Scope.PROJECT:
-        # Her proje rolu projeyi okur: okuyamadigi projede yazmak anlamsizdir.
+        # Every project role reads the project: writing to a project you cannot read is pointless.
         result.add("project:read")
     return sorted(result)
 
 
 @dataclass(slots=True)
 class Grants:
-    """Bir istegin etkin yetkileri: kuresel ve proje basina."""
+    """Effective permissions of a request: global and per project."""
 
     global_codes: frozenset[str] = field(default_factory=frozenset)
-    # Kuresel rollerden gelen ve her projede gecerli proje yetkileri.
+    # Project permissions from global roles that apply in every project.
     everywhere: frozenset[str] = field(default_factory=frozenset)
     projects: dict[str, frozenset[str]] = field(default_factory=dict)
     read_only: bool = False
@@ -327,17 +329,17 @@ def compute_grants(
     memberships: dict[str, frozenset[str]],
     via_api_token: bool = False,
 ) -> Grants:
-    """Etkin yetki.
+    """Effective permissions.
 
-    `global_roles`: (rolun yetkileri, salt okunur mu) listesi.
-    `memberships`: proje kimligi -> uyelik rolunun yetkileri.
+    `global_roles`: list of (the role's permissions, is it read-only).
+    `memberships`: project id -> permissions of the membership role.
     """
     codes: set[str] = set()
     for permissions, _read_only in global_roles:
         codes |= set(permissions)
     read_only = bool(global_roles) and all(read_only for _codes, read_only in global_roles)
     if via_api_token:
-        # Token hicbir zaman yonetici degildir: kuresel rollerden yalnizca okuma.
+        # A token is never an admin: only reads from the global roles.
         codes &= READ_CODES | {"api_tokens:use"}
         codes.discard("projects:read_all")
     global_codes = frozenset(codes & GLOBAL_CODES)
@@ -351,7 +353,7 @@ def compute_grants(
     if read_only:
         everywhere = everywhere & READ_CODES
     if via_api_token:
-        # Yonetici ya da denetcinin token'i bile yalnizca uyesi oldugu projeleri gorur.
+        # Even an admin's or auditor's token sees only the projects it is a member of.
         everywhere = frozenset()
     return Grants(
         global_codes=global_codes,

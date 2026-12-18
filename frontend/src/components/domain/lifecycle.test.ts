@@ -56,7 +56,7 @@ describe('asama rayi', () => {
   })
 
   it('bellek bekleyen is model yuklemeye gecmis gorunmez', () => {
-    // Coklu yuvada is `preparing` durumunda bellek defterinde yer bekler.
+    // With multiple slots, a job in `preparing` waits for room in the memory ledger.
     expect(stageStates('waiting_for_memory', 'preparing').indexOf('active')).toBe(0)
   })
 
@@ -86,7 +86,7 @@ describe('basarisiz kosu', () => {
     expect(errorGuideKey('oom', 'failed')).toBe('oom')
     expect(errorGuideKey(null, 'orphaned')).toBe('orphaned')
     expect(errorGuideKey('something_new', 'failed')).toBe('unknown')
-    // Rehberin her iki dilde de metni var.
+    // The guide has text in both languages.
     for (const key of ['oom', 'data_error', 'post_processing', 'runtime', 'orphaned', 'unknown']) {
       expect(i18n.exists(`flows.failure.guide.${key}.cause`)).toBe(true)
       expect(i18n.exists(`flows.failure.guide.${key}.fix`)).toBe(true)
@@ -129,7 +129,7 @@ describe('degerlendirme varsayilanlari', () => {
   it('gorev tipine uyan gold set onerilir', () => {
     expect(recommendSuite([plain, llm, gold], 'text-classification')?.id).toBe('suite-gold')
     expect(recommendSuite([plain, llm, gold], 'llm-sft')?.id).toBe('suite-llm')
-    // Uyan set yoksa gold set; uyumsuzluk diyalogda soylenir.
+    // If no set matches, the gold set; the mismatch is stated in the dialog.
     expect(recommendSuite([gold], 'llm-sft')?.id).toBe('suite-gold')
     expect(recommendSuite([], 'llm-sft')).toBeUndefined()
   })
@@ -215,7 +215,7 @@ describe('versiyon karar merkezi', () => {
   })
 
   it('birincil eylem yalnizca o eylemin yetkisi varsa sunulur', () => {
-    // Katkici: degerlendirir ve dogrular, dogrudan yukseltemez (`model:promote` yok).
+    // Contributor: evaluates and validates, cannot promote directly (no `model:promote`).
     const contributor = { evaluate: true, validate: true, promote: false, export: true }
     const validated = makeVersion({ status: 'validated' })
     expect(primaryActionFor(validated, true, contributor)).toBeNull()
@@ -249,7 +249,7 @@ describe('versiyon karar merkezi', () => {
     expect(byKey.license.state).toBe('ok')
     expect(byKey.exports.optional).toBe(true)
     expect(byKey.approval.state).toBe('info')
-    // Istege bagli ve bilgi maddeleri sayaca girmez.
+    // Optional and info items do not count.
     expect(readinessScore(items)).toEqual({ passed: 1, total: 5 })
   })
 })
@@ -269,11 +269,11 @@ describe('erken durdurma ve kaydedilen model', () => {
     const best = [{ ...ckpt50!, is_best: true, metric_key: 'eval_f1_macro', metric_value: 0.7 }]
     const primary = { key: 'eval/f1_macro', value: 0.7 }
     expect(savedModelStep(primary, best, 100, 2)).toBe(50)
-    // Erken durdurma kapaliyken son adimin modeli kaydedilir.
+    // With early stopping off, the model of the last step is saved.
     expect(savedModelStep(primary, best, 100, 0)).toBeNull()
-    // Deger tutmuyorsa kaynak iddia edilmez.
+    // If the value does not match, no source is claimed.
     expect(savedModelStep({ ...primary, value: 0.9 }, best, 100, 2)).toBeNull()
-    // En iyi checkpoint son adimsa ayrica soylenecek bir sey yok.
+    // If the best checkpoint is the last step, there is nothing extra to say.
     expect(
       savedModelStep(primary, [{ ...ckpt100!, is_best: true, metric_value: 0.7 }], 100, 2),
     ).toBeNull()

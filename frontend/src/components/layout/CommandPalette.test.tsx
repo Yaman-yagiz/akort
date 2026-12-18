@@ -6,9 +6,9 @@ import { openCommandPalette } from '@/lib/commandPalette'
 import { renderWithProviders } from '@/test/utils'
 
 /**
- * 14 menu ve 24 rota arasinda fareyle gezinmek yavas. Bu testler paletin
- * klavyeyle calistigini ve kullanicinin KENDI kayitlarini bulabildigini
- * sabitler.
+ * Navigating 14 menus and 24 routes with the mouse is slow. These tests pin
+ * that the palette works with the keyboard and that users can find their OWN
+ * records.
  */
 
 const DATASETS = {
@@ -76,35 +76,35 @@ it('kisa sorguda sunucuya istek ATMAZ', async () => {
   urls.length = 0
   await user.type(screen.getByRole('combobox'), 'a')
 
-  // Tek harf esik altinda: palet her tusta ag trafigi uretmemeli.
+  // One letter is below the threshold: the palette must not cause network traffic on every key.
   await waitFor(() => expect(screen.getAllByRole('option').length).toBeGreaterThan(0))
   expect(urls.filter((url) => url.includes('search='))).toHaveLength(0)
 })
 
 it('kapaliyken ve kisa sorguda HIC istek atmaz; limit=0 hic gonderilmez', async () => {
-  // Eski davranis: palet her sayfada gorunmez halde durup `limit=0` ile
-  // 3 istek atiyordu; sunucu hepsine 422 donuyordu (nginx: 201 istek, hepsi 422).
+  // Old behaviour: the palette sat invisible on every page and sent 3 requests
+  // with `limit=0`; the server answered all with 422 (nginx: 201 requests, all 422).
   const urls: string[] = []
   stub((url) => urls.push(url))
   const user = userEvent.setup()
   renderWithProviders(<CommandPalette />)
 
-  // Kapali palet: istek yok.
+  // Closed palette: no request.
   await new Promise((resolve) => setTimeout(resolve, 350))
   expect(urls).toEqual([])
 
-  // Acik ama bos/kisa sorgu: istek yok.
+  // Open but empty/short query: no request.
   await openPalette(user)
   await user.type(screen.getByRole('combobox'), 's')
   await new Promise((resolve) => setTimeout(resolve, 350))
   expect(urls).toEqual([])
 
-  // Yeterli sorgu: sinirli arama istekleri, hicbiri limit=0 degil.
+  // Long enough query: limited search requests, none with limit=0.
   await user.type(screen.getByRole('combobox'), 'iber')
   await waitFor(() => expect(urls.length).toBeGreaterThan(0))
   expect(urls.every((url) => url.includes('limit=5'))).toBe(true)
   expect(urls.some((url) => url.includes('limit=0'))).toBe(false)
-  // Yazma bitince (gecikmeli) tek tur arama: tus basina 3 istek degil.
+  // One search round when typing stops (debounced): not 3 requests per key.
   expect(urls.filter((url) => url.includes('/projects')).length).toBeLessThanOrEqual(1)
 })
 
@@ -140,7 +140,7 @@ it('ust cubuktaki arama alani paleti acar', async () => {
   )
 
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
-  // Tetikleyici bir DUGME; onceki cozum sahte bir KeyboardEvent uretiyordu.
+  // The trigger is a BUTTON; the previous solution generated a fake KeyboardEvent.
   await user.click(screen.getByRole('button', { name: /ara|search/i }))
 
   await waitFor(() => expect(screen.getByRole('combobox')).toBeInTheDocument())
@@ -150,7 +150,7 @@ it('kisayol tetikleyicide ilan edilir', () => {
   stub()
   renderWithProviders(<GlobalSearchTrigger />)
 
-  // Ekran okuyucu kisayolu bilmeli; kbd rozeti yalnizca gorsel.
+  // Screen readers must know the shortcut; the kbd badge is only visual.
   expect(screen.getByRole('button')).toHaveAttribute('aria-keyshortcuts')
 })
 
@@ -169,10 +169,10 @@ it('arama alaninda odak halkasi cizilmez', async () => {
   renderWithProviders(<CommandPalette />)
   const input = await openPalette(user)
 
-  // Genel `:focus-visible` kurali sinyal renginde bir halka cizer ve
-  // acilista odak dogrudan buraya gittigi icin arama alani "kutu icinde
-  // kutu" gorunuyordu. Palet zaten modal bir diyalog; odagin nerede
-  // oldugu belirsiz degil.
+  // The global `:focus-visible` rule draws a ring in the signal colour, and since
+  // focus goes straight here on open, the search field looked like a "box inside
+  // a box". The palette is already a modal dialog; where the focus is is not
+  // unclear.
   expect(input.className).toContain('focus-visible:ring-0')
   expect(input.className).toContain('focus-visible:ring-offset-0')
 })
@@ -183,8 +183,8 @@ it('listedeki secim yine de gorunur kalir', async () => {
   renderWithProviders(<CommandPalette />)
   await openPalette(user)
 
-  // Halka kaldirildi ama secim gostergesi kaldirilmadi: kullanici
-  // Enter'a bastiginda ne olacagini gormeli.
+  // The ring was removed but the selection indicator was not: the user must
+  // see what will happen when they press Enter.
   expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true')
 })
 

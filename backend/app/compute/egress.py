@@ -1,18 +1,18 @@
-"""`allow_egress=false`: is surecinin internete cikisi (BUG-DEPLOY-17).
+"""`allow_egress=false`: internet egress of the job process (BUG-DEPLOY-17).
 
-Eskiden `allow_egress` yalnizca bir konteyner ETIKETIYDI; ag duzeyinde hicbir
-sey uygulanmiyordu. Simdi:
+`allow_egress` used to be only a container LABEL; nothing was enforced at the
+network level. Now:
 
-- local-docker: is `internal: true` bir Docker aginda kosar
-  (`TRAINING_ISOLATED_NETWORK`, compose'ta `isolated`). O agda yalnizca isin
-  ihtiyac duydugu servisler vardir (MinIO, MLflow, olay bildirimi icin API);
-  varsayilan ag gecidi olmadigi icin internete cikis yoktur. Ag yoksa ya da
-  internal degilse is BASLATILMAZ (guvenli taraf).
-- local-process (macOS host worker): ag duzeyinde yalitim YAPILAMAZ. Surec
-  Hugging Face cevrimdisi kipine alinir ve on-ucus bunu acikca soyler.
+- local-docker: the job runs on an `internal: true` Docker network
+  (`TRAINING_ISOLATED_NETWORK`, `isolated` in compose). That network holds only the
+  services the job needs (MinIO, MLflow, the API for event reporting); it has no
+  default gateway, so there is no internet egress. If the network is missing or
+  not internal, the job is NOT STARTED (safe side).
+- local-process (macOS host worker): network-level isolation is NOT POSSIBLE. The
+  process is put into Hugging Face offline mode and the preflight says so plainly.
 
-Iki saglayicida da model indirme kapalidir: model paylasilan HF onbelleginde
-olmalidir. On-ucus bunu is kuyruga girmeden soyler (`preflight_findings`).
+On both providers model download is off: the model must be in the shared HF
+cache. The preflight says so before the job is queued (`preflight_findings`).
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ import dataclasses
 from pathlib import Path
 from typing import Any, Literal
 
-# Hugging Face kutuphaneleri bu degiskenlerle ag istegi YAPMAZ; model ve veri
-# yalnizca yerel onbellekten okunur. Onbellekte olmayan model acik bir
-# "offline mode" hatasiyla duser (baglanti zaman asimi beklenmez).
+# With these variables the Hugging Face libraries make NO network requests; models and
+# data are read only from the local cache. A model missing from the cache fails with a
+# clear "offline mode" error (no connection timeout to wait for).
 OFFLINE_ENV: dict[str, str] = {
     "HF_HUB_OFFLINE": "1",
     "TRANSFORMERS_OFFLINE": "1",
@@ -37,7 +37,7 @@ PROCESS_NOT_ENFORCED_MESSAGE = (
 
 
 class IsolatedNetworkError(RuntimeError):
-    """Ag cikisi kapali is icin guvenli bir ag yok; is baslatilmaz."""
+    """No safe network for an egress-disabled job; the job is not started."""
 
 
 def offline_environment(allow_egress: bool) -> dict[str, str]:
@@ -45,11 +45,11 @@ def offline_environment(allow_egress: bool) -> dict[str, str]:
 
 
 def require_isolated_network(client: Any, name: str) -> None:
-    """Ag var ve `internal: true` mi. Degilse is BASLATILMAZ.
+    """Does the network exist and is it `internal: true`? If not, the job is NOT STARTED.
 
-    Ag worker tarafindan YARATILMAZ: MinIO/MLflow/API'ye bagli olmayan bir ag
-    internete cikisi keser ama isi de platformdan koparir; hata "S3'e
-    baglanilamadi" diye cok sonra ve yaniltici bicimde gelirdi.
+    The worker does NOT CREATE the network: a network not attached to MinIO/MLflow/API
+    cuts internet egress but also cuts the job off from the platform; the error would
+    come much later and misleadingly, as "could not connect to S3".
     """
     import docker.errors
 
@@ -70,18 +70,18 @@ def require_isolated_network(client: Any, name: str) -> None:
         )
 
 
-# Ag cikisi ACIK isin agina bagli OLMAMASI gereken servisler (compose servis
-# adlari). Veritabani ve kuyruk: is konteynerindeki kod (trust_remote_code,
-# pickle agirlik) buraya ulasirsa kuyruga is yazabilir ya da veriyi okuyabilir.
+# Services that must NOT be attached to the network of an egress-ENABLED job (compose
+# service names). Database and queue: if code in the job container (trust_remote_code,
+# pickle weights) reaches them, it can write jobs to the queue or read the data.
 FORBIDDEN_ON_EGRESS = ("postgres", "redis")
 
 
 def require_egress_network(client: Any, name: str) -> None:
-    """Ag cikisi acik isin agi var mi ve veritabani/kuyruk ona bagli degil mi.
+    """Does the egress-enabled job network exist, with the database/queue kept off it?
 
-    Eskiden bu isler worker'in kendi agina (`akort_internal`) baglaniyordu;
-    Postgres ve sifresiz Redis oradaydi. Ag yanlis ayarlanirsa (eski
-    TRAINING_NETWORK) is BASLATILMAZ.
+    These jobs used to attach to the worker's own network (`akort_internal`);
+    Postgres and password-less Redis were there. If the network is misconfigured (the
+    old TRAINING_NETWORK), the job is NOT STARTED.
     """
     import docker.errors
 
@@ -105,7 +105,7 @@ def require_egress_network(client: Any, name: str) -> None:
             )
 
 
-# --- On-ucus -------------------------------------------------------------------
+# --- Preflight -----------------------------------------------------------------
 
 
 @dataclasses.dataclass(slots=True)
@@ -118,15 +118,15 @@ class EgressFinding:
 
 
 def hf_cache_model_dir(hf_home: str | Path, repo_id: str) -> Path:
-    """HF hub onbelleginde bir modelin dizini (`hub/models--org--ad`)."""
+    """Directory of a model in the HF hub cache (`hub/models--org--name`)."""
     return Path(hf_home) / "hub" / f"models--{repo_id.replace('/', '--')}"
 
 
 def model_cached(hf_home: str | Path, repo_id: str) -> bool | None:
-    """Model paylasilan onbellekte mi. None: bu surec onbellegi GOREMIYOR.
+    """Is the model in the shared cache? None: this process CANNOT SEE the cache.
 
-    Onbellek koku (HF_HOME) bu surecte yoksa hicbir hukum verilmez; varsa ve
-    icinde modelin en az bir dolu anlik goruntusu yoksa model YOKTUR.
+    If the cache root (HF_HOME) does not exist in this process, no verdict is given; if
+    it exists and holds no populated snapshot of the model, the model is ABSENT.
     """
     root = Path(hf_home)
     try:
@@ -149,9 +149,9 @@ def preflight_findings(
     model_ref: str | None,
     local_path: str | None = None,
 ) -> list[EgressFinding]:
-    """Ag cikisi kapaliyken is kosabilir mi; kosamayacaksa ERKENDEN soyle.
+    """Can the job run with egress disabled? If it cannot, say so EARLY.
 
-    Bloklayici dosya sistemi cagrisi yapar; async kodda is parcacigina alinir.
+    Makes blocking file system calls; async code runs it in a worker thread.
     """
     if allow_egress:
         return []
@@ -168,8 +168,8 @@ def preflight_findings(
             )
         ]
     if provider != "local-docker" or not model_ref or local_path:
-        # Yerel yoldaki model indirilmez; model istemeyen sablon (tablo)
-        # icin onbellek sorusu yoktur.
+        # A model at a local path is not downloaded; a template that takes no model
+        # (tabular) has no cache question.
         return []
     if not shared_cache.strip():
         return [

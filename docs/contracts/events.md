@@ -1,10 +1,10 @@
-# Olay (Event) Sözleşmesi
+# Event Contract
 
-Eğitim konteyneri ilerlemeyi `POST /internal/runs/{run_id}/events` (veya toplu hâlde
-`/events/batch`) ile bildirir. Kimlik doğrulama: job'a özel `PLATFORM_JOB_TOKEN`.
-Token yalnızca kendi `run_id`'sine yazabilir.
+The training container reports progress with `POST /internal/runs/{run_id}/events` (or in
+bulk with `/events/batch`). Authentication: the job-specific `PLATFORM_JOB_TOKEN`. The
+token can write only to its own `run_id`.
 
-## Tipler
+## Types
 
 ```json
 {"type": "progress", "step": 120, "epoch": 0.8, "total_steps": 500,
@@ -40,43 +40,44 @@ Token yalnızca kendi `run_id`'sine yazabilir.
 {"type": "heartbeat"}
 ```
 
-## İşleme kuralları
+## Processing rules
 
-| Tip | Backend davranışı |
+| Type | Backend behaviour |
 |---|---|
-| `progress` | `TrainingRun.current_step/epoch/eta/throughput` güncellenir. `throughput`ta etiketsiz anahtarlar (`steps_per_sec`, `tokens_per_sec`...) bu sürecin kendi koştuğu adımlar üzerinden **ortalamadır**; `*_recent` son log penceresidir. ETA ortalamadan hesaplanır. |
-| `metric` | `TrainingMetric` satırı yazılır; `final_metrics_json` güncellenir |
-| `final_metrics` | Eğitim sonunda en iyi checkpoint geri yüklendiyse (`best_step` ≠ `step`) **kaydedilen modelin** ölçümü. Yalnızca `final_metrics_json` (özet, birincil metrik) güncellenir; zaman serisine nokta eklenmez. Grafik her adımın kendi ölçümünü gösterir. |
-| `checkpoint` | `Checkpoint` satırı; en iyi checkpoint yeniden hesaplanır |
-| `sample_generation` | `Artifact(type="samples")` kaydı |
-| `stage` | `TrainingJob.stage` güncellenir (yalnızca geçerli aşamalar) |
-| `warning` / `error` | Loglanır; `error` job'ın `error_code`/`error_message` alanlarını doldurur |
-| `log` | `TrainingLog` (son N satır); tamamı MinIO'ya arşivlenir |
-| `telemetry` | `GpuTelemetry` satırı; `peak_vram_mb` güncellenir |
-| `heartbeat` | `last_heartbeat_at` tazelenir (orphan tespiti için) |
+| `progress` | `TrainingRun.current_step/epoch/eta/throughput` is updated. In `throughput`, the unlabelled keys (`steps_per_sec`, `tokens_per_sec`...) are an **average** over the steps this process itself has run; `*_recent` is the last log window. The ETA is computed from the average. |
+| `metric` | A `TrainingMetric` row is written; `final_metrics_json` is updated |
+| `final_metrics` | If the best checkpoint was restored at the end of training (`best_step` ≠ `step`), the measurement of **the saved model**. Only `final_metrics_json` (the summary, the primary metric) is updated; no point is added to the time series. The chart shows each step's own measurement. |
+| `checkpoint` | A `Checkpoint` row; the best checkpoint is recomputed |
+| `sample_generation` | An `Artifact(type="samples")` record |
+| `stage` | `TrainingJob.stage` is updated (valid stages only) |
+| `warning` / `error` | Logged; `error` fills the job's `error_code`/`error_message` fields |
+| `log` | `TrainingLog` (last N lines); the full log is archived to MinIO |
+| `telemetry` | A `GpuTelemetry` row; `peak_vram_mb` is updated |
+| `heartbeat` | `last_heartbeat_at` is refreshed (for orphan detection) |
 
-Her olay `last_heartbeat_at`'i tazeler. `log`, `telemetry`, `heartbeat` ve `metric` dışındaki
-olaylar ayrıca `JobEvent` zaman çizelgesine yazılır (audit).
+Every event refreshes `last_heartbeat_at`. Events other than `log`, `telemetry`,
+`heartbeat` and `metric` are also written to the `JobEvent` timeline (audit).
 
-`GET /runs/{run_id}/metrics` seri başına adım başına **tek** nokta döner (aynı adımdaki ilk
-ölçüm). Eski koşucuların son adıma yazdığı ikinci nokta (en iyi checkpoint'in yeniden
-ölçümü) böylece grafiğe girmez; o değer koşunun özetindedir.
+`GET /runs/{run_id}/metrics` returns **one** point per step per series (the first
+measurement at that step). This way the second point that older runners wrote at the last
+step (a re-measurement of the best checkpoint) does not enter the chart; that value is in
+the run's summary.
 
-Tüm olaylar Redis pub/sub ile `run:{run_id}:events` kanalına yayınlanır; frontend bunları
-`GET /api/v1/runs/{run_id}/stream` (SSE) üzerinden alır.
+All events are published to the `run:{run_id}:events` channel with Redis pub/sub; the
+frontend receives them through `GET /api/v1/runs/{run_id}/stream` (SSE).
 
-## Sır redaksiyonu
+## Secret redaction
 
-Olay gövdesindeki metin alanları backend'de redaksiyon filtresinden geçer: bilinen sır
-değerleri (token, parola, anahtar) maskelenir. Konteyner tarafında da `redact()` aynı işi
-stdout için yapar.
+Text fields in the event body go through a redaction filter in the backend: known secret
+values (tokens, passwords, keys) are masked. On the container side, `redact()` does the
+same for stdout.
 
-## İptal kontrolü
+## Cancellation check
 
-Konteyner `GET /internal/runs/{run_id}/control` ile iptal isteğini sorabilir:
+The container can ask for a cancellation request with `GET /internal/runs/{run_id}/control`:
 
 ```json
 {"cancel_requested": true, "status": "running"}
 ```
 
-Bu, SIGTERM'e ek bir güvenlik ağıdır; `PlatformCallback` her 25 adımda bir sorar.
+This is a safety net in addition to SIGTERM; `PlatformCallback` asks every 25 steps.

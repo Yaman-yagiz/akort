@@ -1,11 +1,11 @@
-"""degerlendirmenin hangi arama stratejisiyle kosuldugu
+"""which search strategy the evaluation was run with
 
-Retrieval yalnizca anlamsal aramaya dayaniyordu. Anahtar kelime ve hibrit
-secenekleri eklendi; hangi strateji ile olculdugu kaydedilmezse iki
-degerlendirme KARSILASTIRILAMAZ - fark modelden mi stratejiden mi geldigi
-bilinmez.
+Retrieval relied only on semantic search. Keyword and hybrid options were
+added; if the strategy a measurement used is not recorded, two
+evaluations CANNOT BE COMPARED - it is unknown whether the difference comes
+from the model or from the strategy.
 
-Mevcut kayitlar anlamsal arama ile uretildi; `vector` olarak isaretlenir.
+Existing records were produced with semantic search; they are marked `vector`.
 
 Revision ID: 0009_retrieval_mode
 Revises: 0008_rag_keyword

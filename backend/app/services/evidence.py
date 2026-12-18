@@ -1,40 +1,42 @@
-"""Kanit satiri: bir sayinin yaninda durmasi gereken her sey.
+"""Evidence row: everything that must stand next to a number.
 
-Neden bu modul var
-------------------
-Platform dogru sayilar uretiyordu ama sayinin BAGLAMI dagilmisti. Canli
-bir degerlendirmede olculdu: `rouge_l`, `eval_loss`, `perplexity`,
-`exact_match`, `judge_score` vardi; guven araligi blogu da vardi. Ama
-sonucun icinde `split_hash` ve suite kimligi YOKTU.
+Why this module exists
+----------------------
+The platform produced correct numbers, but the CONTEXT of the number was
+scattered. Measured in a live evaluation: `rouge_l`, `eval_loss`, `perplexity`,
+`exact_match`, `judge_score` were there; the confidence interval block was
+there too. But `split_hash` and the suite identity were NOT in the result.
 
-Sonuc su: iki degerlendirmeyi yan yana koydugunuzda ayni veriyle
-olculdukleri KANITLANAMIYORDU. "Bu model oncekinden iyi" cumlesi
-kurulabiliyor, arkasi doldurulamiyordu.
+The consequence: when you put two evaluations side by side, it COULD NOT BE
+PROVEN that they were measured on the same data. The sentence "this model is
+better than the previous one" could be said, but not backed up.
 
-Kanit satiri bunu tek bir sozlesmeye baglar. Her metrik su alanlari
-tasir:
+The evidence row ties this to a single contract. Every metric carries these
+fields:
 
-    deger | n | birim | payda | CI yontemi | CI araligi |
-    split hash | suite surumu | kaynak (olculdu / turetildi)
+    value | n | unit | denominator | CI method | CI interval |
+    split hash | suite version | source (measured / derived)
 
-Biri eksikse satir EKSIK isaretlenir ve arayuz "eksik kanit" gosterir.
-Eksigi gizlemek, olculmemis bir sayiyi olculmus gibi sunmakla ayni
-seydir.
+If one is missing the row is marked INCOMPLETE and the UI shows "missing
+evidence". Hiding the gap is the same as presenting an unmeasured number as
+measured.
 
-Iki alan neden ayri: `n` ile `payda`
-------------------------------------
-`n` yeniden orneklenen/sayilan birim sayisidir; `payda` metrigin KENDI
-oranidir. WER'de ikisi farklidir: n sozce sayisi, payda referans kelime
-sayisidir. `judge_score`'da n toplam ornek DEGIL, puanlanabilen ornek
-sayisidir - yargic okunamayan cevaplar uretmisse ortalama yalnizca
-ayristirilabilen azinligi temsil eder ve bunun gorunmesi gerekir.
+Why two separate fields: `n` and `denominator`
+----------------------------------------------
+`n` is the number of resampled/counted units; `denominator` is the metric's OWN
+ratio. They differ for WER: n is the number of utterances, the denominator is
+the number of reference words. For `judge_score` n is NOT the total number of
+examples but the number of scorable examples - if the judge produced unreadable
+answers, the average represents only the parseable minority, and that must be
+visible.
 
-Yeni bir metrik eklendiginde
-----------------------------
-Tablo eksik kalirsa metrik SESSIZCE kaybolmaz: paydasi bilinmeyen her
-sayi eksik kanitli bir satir uretir ve arayuzde isaretlenir. Bu bilincli
-bir secimdir - bu depoda tekrar eden hata sinifi, elle tutulan bir
-eslemenin semadan sapmasidir. Burada sapma GORUNUR olur.
+When a new metric is added
+--------------------------
+If the table is not updated the metric does NOT disappear SILENTLY: every
+number with an unknown denominator produces a row with incomplete evidence and
+is flagged in the UI. This is a deliberate choice - the recurring bug class in
+this repository is a hand-maintained mapping drifting from the schema. Here the
+drift becomes VISIBLE.
 """
 
 from __future__ import annotations
@@ -44,8 +46,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-# Kanit satirinin sozlesmesi. Tamlik bu demetten hesaplanir: buraya bir
-# alan eklenince tum eksik satirlar kendiliginden eksik isaretlenir.
+# The evidence row contract. Completeness is computed from this tuple: when a
+# field is added here, all rows missing it are marked incomplete automatically.
 EVIDENCE_FIELDS = (
     "value",
     "sample_count",
@@ -62,9 +64,9 @@ SOURCE_MEASURED = "measured"
 SOURCE_DERIVED = "derived"
 SOURCE_ESTIMATED = "estimated"
 
-# Olcum degil, olcumun KENDISINI tarif eden alanlar. Bunlar metrik
-# sayilmaz: model hakkinda bir sey soylemezler, kac ornege bakildigini
-# soylerler.
+# Fields that describe the measurement ITSELF, not a measurement. They do not
+# count as metrics: they say nothing about the model, they say how many
+# examples were looked at.
 BOOKKEEPING_KEYS = frozenset(
     {
         "support",
@@ -78,12 +80,12 @@ BOOKKEEPING_KEYS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class MetricSpec:
-    """Bir metrigin ne oldugu: neyi sayar, neye boler, nereden gelir."""
+    """What a metric is: what it counts, what it divides by, where it comes from."""
 
     unit: str
     denominator: str
     source: str = SOURCE_MEASURED
-    # `n` hangi alandan okunur. Noktali yol; varsayilan toplam ornek.
+    # Which field `n` is read from. Dotted path; defaults to the total example count.
     n_from: str = "support"
 
 
@@ -92,7 +94,7 @@ _SOZCE = "sozce"
 _SORGU = "sorgu"
 
 METRIC_SPECS: dict[str, MetricSpec] = {
-    # --- Siniflandirma ---
+    # --- Classification ---
     "accuracy": MetricSpec(_ORNEK, "dogru tahmin / toplam ornek"),
     "f1_micro": MetricSpec(
         _ORNEK, "2TP / (2TP + FP + FN), siniflar uzerinden (etiket disi tahmin yoksa = accuracy)"
@@ -105,13 +107,13 @@ METRIC_SPECS: dict[str, MetricSpec] = {
     "expected_calibration_error": MetricSpec(
         _ORNEK, "bin basina |guven - dogruluk| farkinin agirlikli ortalamasi"
     ),
-    # --- Uretim / LLM ---
+    # --- Generation / LLM ---
     "eval_loss": MetricSpec(
         _ORNEK, "ornek basina yanit-token kaybinin ortalamasi (istem tokenlari maskeli)"
     ),
     "perplexity": MetricSpec(_ORNEK, "exp(eval_loss)", source=SOURCE_DERIVED),
-    # Eski kosturucunun kaybi: istem DAHIL tum dizi. Egitimdeki eval/loss
-    # ile karsilastirilamaz; bu yuzden ayni adi TASIMAZ.
+    # The old runner's loss: the whole sequence INCLUDING the prompt. Not comparable
+    # with eval/loss from training, so it does NOT CARRY the same name.
     "eval_loss_full_sequence": MetricSpec(
         _ORNEK, "ornek basina tum dizi (istem dahil) kaybinin ortalamasi"
     ),
@@ -126,8 +128,8 @@ METRIC_SPECS: dict[str, MetricSpec] = {
     "rouge_l_normalized": MetricSpec(
         _ORNEK, "normalize metinde ornek basina ROUGE-L F1'in ortalamasi"
     ),
-    # Yargic puani TOPLAM ornege degil, PUANLANABILEN ornege boluner.
-    # Okunamayan cevaplar ortalamaya girmez; n bunu gostermelidir.
+    # The judge score is divided by the SCORABLE examples, not the TOTAL examples.
+    # Unreadable answers are left out of the average; n must show this.
     "judge_score": MetricSpec(
         "puanlanan ornek",
         "rubrik puanlarinin ortalamasi",
@@ -143,14 +145,14 @@ METRIC_SPECS: dict[str, MetricSpec] = {
         _SOZCE, "duzenleme mesafesi / referans karakter sayisi (normalize metin)"
     ),
     "rtf": MetricSpec(_SOZCE, "toplam isleme suresi / toplam ses suresi"),
-    # --- Getirme / gomme ---
+    # --- Retrieval / embedding ---
     "mrr": MetricSpec(
         _SORGU, "ilk ilgili sonucun sira sayisinin tersi, sorgular uzerinde ortalama"
     ),
 }
 
-# `recall@5`, `ndcg@10` gibi k'ya bagli anahtarlar. Tam eslesme
-# tablosuna yazilamaz cunku k kullanici tarafindan secilir.
+# Keys that depend on k, such as `recall@5`, `ndcg@10`. They cannot go in the
+# exact-match table because k is chosen by the user.
 PREFIX_SPECS: tuple[tuple[str, MetricSpec], ...] = (
     (
         "recall@",
@@ -182,11 +184,11 @@ def spec_for(key: str) -> MetricSpec | None:
 
 
 def spec_code(key: str) -> str | None:
-    """Metrik tanimini (payda aciklamasini) adlandiran kararli kod.
+    """Stable code that names the metric definition (the denominator description).
 
-    `denominator` ASCII Turkce bir cumledir; arayuz aciklamayi bu koddan
-    kendi dilinde kurar. Tam eslesmede kod metrik anahtaridir; k'ya bagli
-    anahtarlarda (`recall@5`) onek + `_at_k` (`recall_at_k`).
+    `denominator` is an ASCII Turkish sentence; the UI builds the description in
+    its own language from this code. On an exact match the code is the metric key;
+    for k-dependent keys (`recall@5`) it is the prefix + `_at_k` (`recall_at_k`).
     """
     if key in METRIC_SPECS:
         return key
@@ -197,11 +199,11 @@ def spec_code(key: str) -> str | None:
 
 
 def metric_keys(results: dict[str, Any]) -> list[str]:
-    """Rapordaki METRIK anahtarlari.
+    """The METRIC keys in the report.
 
-    Kanit satirlarinin ve veritabanina yazilan `EvaluationMetric`
-    satirlarinin kaynagi ayni olmali; aksi halde biri digerinden sapar ve
-    arayuzde kaniti olmayan bir metrik gorunur.
+    The evidence rows and the `EvaluationMetric` rows written to the database
+    must have the same source; otherwise one drifts from the other and a metric
+    without evidence shows up in the UI.
     """
     return [
         key
@@ -231,16 +233,16 @@ def suite_version(
     dataset_version_id: str | None,
     metric_config: dict[str, Any] | None,
 ) -> str:
-    """Suite'in KIMLIGI: ayni surum, karsilastirilabilir sonuc demektir.
+    """The suite's IDENTITY: the same version means comparable results.
 
-    Elle artirilan bir surum numarasi degil, icerikten hesaplanan bir
-    parmak izidir. Nedeni bu depoda tekrarlanan hata sinifi: elle tutulan
-    bir alan, temsil ettigi seyden sapar. Biri gold set'in metrik
-    yapilandirmasini degistirip surumu artirmayi unutursa, iki farkli
-    olcum ayni surumu tasir ve karsilastirilabilir SANILIR.
+    It is not a hand-incremented version number but a fingerprint computed from
+    the content. The reason is the recurring bug class in this repository: a
+    hand-maintained field drifts from what it represents. If someone changes the
+    gold set's metric configuration and forgets to bump the version, two
+    different measurements carry the same version and are ASSUMED comparable.
 
-    Parmak izi degisirse sonuclar karsilastirilamaz; bu, bir kusur degil
-    dogru cevaptir.
+    If the fingerprint changes, the results are not comparable; that is not a
+    flaw but the correct answer.
     """
     payload = json.dumps(
         {
@@ -265,7 +267,7 @@ def build_line(
     split_hash: str | None,
     suite_version_value: str | None,
 ) -> dict[str, Any]:
-    """Tek bir metrigin kanit satiri."""
+    """Evidence row of a single metric."""
     spec = spec_for(key)
     confidence = results.get("confidence")
     confidence = confidence if isinstance(confidence, dict) else {}
@@ -289,8 +291,8 @@ def build_line(
         "sample_count": sample_count,
         "unit": spec.unit if spec else None,
         "denominator": spec.denominator if spec else None,
-        # `denominator`in makine okunur karsiligi; kanit sozlesmesinin
-        # (EVIDENCE_FIELDS) parcasi degildir, tamligi etkilemez.
+        # Machine-readable counterpart of `denominator`; not part of the evidence
+        # contract (EVIDENCE_FIELDS), does not affect completeness.
         "denominator_code": spec_code(key) if spec else None,
         "ci_method": methods.get(key) if interval else None,
         "ci": list(interval) if interval else None,
@@ -316,12 +318,12 @@ def build(
     split_row_count: int | None = None,
     evaluated_count: int | None = None,
 ) -> dict[str, Any]:
-    """Raporun tamamina ait kanit blogu.
+    """Evidence block for the whole report.
 
-    `results["evidence"]` olarak saklanir; arayuz ve disa aktarim ayni
-    blogu okur. `split`: OLCULEN bolumun adi; `split_row_count` o bolumun
-    satir sayisi, `evaluated_count` olculen ornek sayisi (max_samples ile
-    kisaltilmis olabilir).
+    Stored as `results["evidence"]`; the UI and the export read the same block.
+    `split`: the name of the MEASURED split; `split_row_count` is that split's
+    row count, `evaluated_count` the number of measured examples (may be
+    truncated by max_samples).
     """
     lines = {
         key: build_line(

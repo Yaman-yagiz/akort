@@ -1,9 +1,9 @@
-"""Veri seti dogrulama ve hazirlama hatti (CPU worker'inda calisir).
+"""Dataset validation and preparation pipeline (runs on the CPU worker).
 
-Adimlar: dosyalari indir -> formati dogrula -> (gerekirse) tek bicime
-normalize et -> istatistik cikar -> deterministik split ata -> `split_hash`
-hesapla -> sizinti tara -> split manifest'ini MinIO'ya yaz -> versiyonu
-`ready` / `invalid` yap.
+Steps: download files -> validate format -> (if needed) normalise to a single
+format -> compute statistics -> assign deterministic split -> compute
+`split_hash` -> leakage scan -> write the split manifest to MinIO -> set the
+version to `ready` / `invalid`.
 """
 
 from __future__ import annotations
@@ -40,13 +40,13 @@ from app.services.datasets import MANIFEST_FILENAME, get_or_create_card, version
 
 log = get_logger(__name__)
 
-# Ses dosyalarinin gercek analizi (sure, sample rate, kirik dosya) ayri bir
-# gorevde yapilir; hat bu formatlarda onu kuyruga alir.
+# The real analysis of audio files (duration, sample rate, broken files) is done
+# in a separate task; the pipeline enqueues it for these formats.
 AUDIO_FORMATS = frozenset({DatasetFormat.ASR_MANIFEST, DatasetFormat.AUDIO_CLASSIFICATION})
 
 
 def _canonical_jsonl(parsed: ParsedContent) -> bytes:
-    """JSON dizisini satir basina bir kayit (JSON Lines) bicimine cevirir."""
+    """Converts a JSON array to one record per line (JSON Lines)."""
     from app.services.dataset_import import to_jsonl
 
     return to_jsonl(
@@ -61,12 +61,12 @@ async def _normalize_file(
     parsed: ParsedContent,
     report: ValidationReport,
 ) -> list[dict[str, Any]]:
-    """Dosyayi egitimin okudugu TEK bicime getirir: BOM'suz UTF-8 JSON Lines.
+    """Brings the file to the ONE format training reads: UTF-8 JSON Lines without BOM.
 
-    Dogrulamanin kabul ettigi her bicimi egitim de okuyabilmeli. `.json`
-    dizisi ve BOM'lu dosya burada kanonik JSON Lines'a yazilir; satir
-    numaralari degismez (dizinin N. ogesi N. satir olur, BOM satir eklemez).
-    Donen liste dosya raporuna eklenecek bilgilendirme uyarilaridir.
+    Training must be able to read every format validation accepts. A `.json` array
+    and a file with a BOM are written here as canonical JSON Lines; line numbers do
+    not change (the Nth array item becomes line N, the BOM adds no line).
+    The returned list holds informational warnings to add to the file report.
     """
     notes: list[dict[str, Any]] = []
     if report.errors:
@@ -129,7 +129,7 @@ def _invalid(
 
 
 async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
-    """Bir DatasetVersion'i bastan sona dogrular ve hazirlar."""
+    """Validates and prepares a DatasetVersion from start to finish."""
     async with session_scope() as session:
         version = (
             await session.execute(select(DatasetVersion).where(DatasetVersion.id == version_id))
@@ -141,8 +141,8 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
         dataset = (
             await session.execute(select(Dataset).where(Dataset.id == version.dataset_id))
         ).scalar_one()
-        # Sira KARARLIDIR: manifest'teki `index` bu siraya gore yazilir ve
-        # egitim dosyalari ayni sirayla okur.
+        # The order is STABLE: `index` in the manifest is written in this order and
+        # training reads the files in the same order.
         all_files = list(
             (
                 await session.execute(
@@ -155,9 +155,9 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
                 )
             ).scalars()
         )
-        # Medya varliklari (PNG, WAV...) satir icermez; JSONL olarak
-        # ayristirilmaya calisilirsa her biri yuzlerce sahte "gecersiz JSON"
-        # hatasi uretir ve veri seti hatali sekilde gecersiz isaretlenir.
+        # Media assets (PNG, WAV...) contain no rows; if they were parsed as JSONL
+        # each would produce hundreds of fake "invalid JSON" errors and the dataset
+        # would be wrongly marked invalid.
         asset_files = [f for f in all_files if f.role == str(DatasetFileRole.ASSET)]
         files = [f for f in all_files if f.role != str(DatasetFileRole.ASSET)]
 
@@ -174,9 +174,9 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
         )
 
         if not files:
-            # Veri dosyasi yok (yalnizca medya ya da hic dosya). Basarisiz
-            # bir import'un nedeni burada SILINMEMELI: eskiden "yeniden
-            # dogrula" hata listesini bos bir listeyle degistiriyordu.
+            # No data file (media only, or no files at all). The reason of a failed
+            # import must NOT BE ERASED here: "revalidate" used to replace the error
+            # list with an empty one.
             kept = [
                 e
                 for e in (version.validation_errors_json or [])
@@ -201,7 +201,7 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
             await session.flush()
             return {"status": "invalid", "errors": len(no_file_errors)}
 
-        # 1) Dosyalari indir, dogrula ve tek bicime getir ----------------------
+        # 1) Download files, validate and normalise to one format --------------
         all_rows: list[dict[str, Any]] = []
         row_files: list[str] = []
         file_reports: list[dict[str, Any]] = []
@@ -218,7 +218,7 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
         )
 
         for file_row in asset_files:
-            # Varlik dosyalari yalnizca sayilir; icerikleri indirilmez.
+            # Asset files are only counted; their content is not downloaded.
             file_row.row_count = 0
 
         for file_row in files:
@@ -240,10 +240,10 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
                 )
                 preassigned.extend([split_name] * len(report.rows))
 
-        # 1b) Manifest <-> varlik capraz kontrolu ----------------------------
-        # Eksik dosya eskiden egitimin ORTASINDA `FileNotFoundError`
-        # olarak cikiyordu. Dosyanin var olup olmadigi GPU'ya hic
-        # dokunmadan bilinebilir.
+        # 1b) Manifest <-> asset cross-check ---------------------------------
+        # A missing file used to surface in the MIDDLE of training as a
+        # `FileNotFoundError`. Whether the file exists can be known without
+        # touching the GPU at all.
         asset_check = dataset_assets.cross_check(
             dataset_format=dataset_format,
             rows=all_rows,
@@ -274,7 +274,7 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
             )
             return {"status": "invalid", "errors": len(errors)}
 
-        # 2) Split atamasi ---------------------------------------------------
+        # 2) Split assignment ------------------------------------------------
         if has_explicit_splits and len(preassigned) == len(all_rows):
             assignments = preassigned
             split_summary: dict[str, Any] = {
@@ -288,10 +288,10 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
             try:
                 assignments, split_summary = assign_splits(all_rows, split_config)
             except ValueError as error:
-                # Split yapilandirmasi veriyle uyumsuz (ornegin `group_by`
-                # veride olmayan bir alani gosteriyor). Bu bir KULLANICI
-                # hatasidir; gorevi dusurmek versiyonu `validating`de
-                # asili birakir ve kullanici nedenini HIC ogrenemez.
+                # The split configuration does not fit the data (e.g. `group_by`
+                # points to a field not in the data). This is a USER error;
+                # failing the task would leave the version stuck in `validating`
+                # and the user would NEVER learn why.
                 _invalid(
                     version,
                     [{"code": "split_config_invalid", "message": str(error)}],
@@ -310,16 +310,16 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
         content_hash = compute_content_hash(all_rows)
         split_hash = compute_split_hash(all_rows, assignments, split_config)
 
-        # 3) Sizinti taramasi -------------------------------------------------
+        # 3) Leakage scan -----------------------------------------------------
         leakage = scan_leakage(
             all_rows, assignments, threshold=leakage_threshold, dataset_format=str(dataset_format)
         )
         duplicates = scan_internal_duplicates(all_rows, dataset_format=str(dataset_format))
 
-        # 4) Split manifest'i -------------------------------------------------
-        # `file` + `line` satiri kesin olarak bulur. Yalnizca `line` ile
-        # eslemek cok dosyali versiyonda ikinci dosyanin 1. satirina
-        # birinci dosyanin 1. satirinin split'ini veriyordu (onizleme).
+        # 4) Split manifest ---------------------------------------------------
+        # `file` + `line` locates the row exactly. Matching by `line` alone gave,
+        # in a multi-file version, row 1 of the second file the split of row 1 of
+        # the first file (preview).
         manifest_lines = [
             json.dumps(
                 {
@@ -375,7 +375,7 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
             existing_manifest.sha256 = manifest_sha
             existing_manifest.row_count = len(all_rows)
 
-        # 5) Toplu istatistikler ----------------------------------------------
+        # 5) Aggregate statistics ---------------------------------------------
         merged_stats = _merge_stats(file_reports)
         warnings = [w for r in file_reports for w in r.get("warnings", [])]
         if leakage.get("pair_count", 0) > 0:
@@ -390,11 +390,11 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
                 }
             )
 
-        # Istenen ama BOS kalan bolumler. `group_by` ile az sayida grup
-        # varken tum gruplar ayni tarafa dusebilir; sonuc "ready" gorunen
-        # ama DEGERLENDIRILEMEYEN bir veri setidir. Sessiz kalirsa zincir
-        # asagi dogru isliyor: eval kosmaz -> checkpoint metriksiz kalir
-        # -> "en iyi" isaretlenmez -> model versiyonu agirliksiz olusur.
+        # Splits that were requested but stayed EMPTY. With `group_by` and few
+        # groups, all groups may fall on the same side; the result is a dataset
+        # that looks "ready" but CANNOT BE EVALUATED. If kept silent the chain runs
+        # downward: eval does not run -> checkpoint has no metrics -> "best" is not
+        # marked -> the model version is created without weights.
         raw_empty = split_summary.get("empty_requested_splits")
         bos = [str(x) for x in raw_empty] if isinstance(raw_empty, list) else []
         if bos:
@@ -412,9 +412,9 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
                 }
             )
 
-        # Yuklenip hicbir satirin istemedigi dosyalar: hata degil, ama
-        # sessiz kalinacak bir sey de degil. Ya yanlis dosya yuklenmistir
-        # ya manifest eksiktir.
+        # Files uploaded but requested by no row: not an error, but not something
+        # to keep quiet about either. Either the wrong file was uploaded or the
+        # manifest is incomplete.
         unused = dataset_assets.unused_warning(asset_check)
         if unused is not None:
             warnings.append(unused)
@@ -434,8 +434,8 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
             "leakage": leakage,
             "duplicates": duplicates,
             "warnings": warnings,
-            # Gorsel/ses veri setlerinde satir sayisi kadar dosya sayisi da
-            # anlamlidir: eksik bir varlik dosyasi egitimde patlar.
+            # In image/audio datasets the file count matters as much as the row
+            # count: a missing asset file blows up in training.
             "asset_count": len(asset_files),
             "asset_bytes": sum(int(f.size_bytes or 0) for f in asset_files),
             "assets": asset_check,
@@ -459,17 +459,17 @@ async def process_version(version_id: uuid.UUID) -> dict[str, Any]:
             "content_hash": content_hash,
             "split_hash": split_hash,
             "leakage_pairs": leakage.get("pair_count", 0),
-            # Ses formatlarinda dosyalarin GERCEK analizi (kirik WAV, sure
-            # uyusmazligi) ayri gorevde yapilir; cagiran onu kuyruga alir.
+            # For audio formats the REAL analysis of the files (broken WAV, duration
+            # mismatch) is done in a separate task; the caller enqueues it.
             "audio_analysis_needed": dataset_format in AUDIO_FORMATS and bool(asset_files),
         }
 
 
 async def mark_failed(version_id: uuid.UUID, exc: BaseException) -> bool:
-    """Beklenmeyen bir hatada versiyonu okunur bir hatayla `invalid` yapar.
+    """On an unexpected error, sets the version to `invalid` with a readable error.
 
-    Eskiden gorev dustugunde versiyon sonsuza dek `validating`de kaliyordu:
-    `revalidate` yalnizca `invalid` kabul ettigi icin kurtarma yolu yoktu.
+    Previously, when the task failed the version stayed in `validating` forever:
+    since `revalidate` only accepts `invalid`, there was no recovery path.
     """
     async with session_scope() as session:
         version = (
@@ -496,7 +496,7 @@ async def mark_failed(version_id: uuid.UUID, exc: BaseException) -> bool:
 
 
 def _merge_stats(file_reports: list[dict[str, Any]]) -> dict[str, Any]:
-    """Dosya bazli istatistikleri veri seti duzeyinde birlestirir."""
+    """Combines per-file statistics at dataset level."""
     merged: dict[str, Any] = {}
     label_totals: dict[str, int] = {}
     for report in file_reports:

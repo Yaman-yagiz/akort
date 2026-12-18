@@ -1,7 +1,7 @@
-"""Retrieval degerlendirmesi API'si (ADR-0012).
+"""Retrieval evaluation API (ADR-0012).
 
-Yanitladigi soru: "Ince ayarladigim gomme modeli gercekten daha iyi
-getiriyor mu?" Sohbet veya uretim ucu YOKTUR; platform serving yapmaz.
+The question it answers: "Does the embedding model I fine-tuned really retrieve
+better?" There is NO chat or generation endpoint; the platform does not serve.
 """
 
 from __future__ import annotations
@@ -62,17 +62,17 @@ from app.services.queue import enqueue
 router = APIRouter(prefix="/rag", tags=["rag"])
 
 
-# Hugging Face depo kimligi: `ad` ya da `sahip/ad`. Her parca harf/rakamla
-# baslar; yalnizca harf, rakam, `.`, `_`, `-`. Mutlak/goreli dosya yolu
-# (`/`, `~`, `.` ile baslayan, `..`, ters bolu, ikiden fazla parca) ve
+# Hugging Face repo id: `name` or `owner/name`. Each part starts with a letter or
+# digit; only letters, digits, `.`, `_`, `-`. An absolute/relative file path
+# (starting with `/`, `~`, `.`, `..`, a backslash, more than two parts) and
 def _hub_model_ref(value: str | None, *, field: str) -> str | None:
-    """Serbest model referansini dogrular (BUG-rag-16); kural tek yerde.
+    """Validate a free-form model reference (BUG-rag-16); the rule is in one place.
 
-    Worker bu dizeyi `SentenceTransformer`/`CrossEncoder`'a verir; bunlar
-    once YEREL yolu dener. Host yolu kabul edildiginde worker'in okuyabildigi
-    her dizin (baska projelerin checkpoint'leri dahil) proje sinirinin
-    disindan yuklenebiliyordu. Yerel model gerekiyorsa yonetici onu
-    kataloga (`local_path`) ekler ve `base_model_id` ile secilir.
+    The worker passes this string to `SentenceTransformer`/`CrossEncoder`; these
+    try a LOCAL path first. When a host path was accepted, every directory the
+    worker can read (including other projects' checkpoints) could be loaded from
+    outside the project boundary. If a local model is needed, an admin adds it to
+    the catalog (`local_path`) and it is chosen with `base_model_id`.
     """
     if value is None or not value.strip():
         return None
@@ -80,17 +80,17 @@ def _hub_model_ref(value: str | None, *, field: str) -> str | None:
     return value
 
 
-# --- Korpus ------------------------------------------------------------------
+# --- Corpus ------------------------------------------------------------------
 
 
 async def _load_version_rows(
     session: Any, dataset_version_id: uuid.UUID
 ) -> tuple[DatasetVersion, list[dict]]:
-    """Dogrulanmis bir versiyonun JSONL satirlarini okur.
+    """Read the JSONL rows of a validated version.
 
-    Hem korpus olusturma hem de parcalama onizlemesi ayni satirlari gorur;
-    onizlemenin gercek sonuctan sapmamasi icin tek kod yolundan gecer.
-    Medya varliklari ve manifest atlanir.
+    Both corpus creation and the chunking preview see the same rows; they go
+    through a single code path so that the preview does not drift from the real
+    result. Media assets and the manifest are skipped.
     """
     version = (
         await session.execute(select(DatasetVersion).where(DatasetVersion.id == dataset_version_id))
@@ -131,21 +131,21 @@ async def _load_version_rows(
     "/chunk-preview",
     response_model=ChunkPreviewOut,
     summary="Parcalama ayarlarini korpus olusturmadan dene",
-    # Salt okuma (kayit yazmaz): izleyici de kendi projesinde dener.
+    # Read only (writes no record): a viewer can also try it in their own project.
     dependencies=[Allow("project:read")],
 )
 async def chunk_preview(
     payload: ChunkPreviewRequest, session: DbSession, user: CurrentUser
 ) -> ChunkPreviewOut:
-    """Ayarlarin ne uretecegini gosterir; HICBIR SEY KAYDEDILMEZ.
+    """Show what the settings would produce; NOTHING IS SAVED.
 
-    Parcalama geri alinamaz bir karardir (korpustan gomme uretilir,
-    degerlendirme ona baglanir). Ayarlari once burada denemek, yanlis
-    `text_field` ile bos bir korpus kurmayi da onler.
+    Chunking is a decision that cannot be undone (embeddings are produced from
+    the corpus, evaluation is tied to it). Trying the settings here first also
+    prevents building an empty corpus with the wrong `text_field`.
     """
     await get_project_for_user(session, payload.project_id, user)
-    # Versiyon bu projenin olmali (BUG-rag-11): aksi halde erisilemeyen
-    # projenin metni onizlemede donuyordu.
+    # The version must belong to this project (BUG-rag-11): otherwise the text of an
+    # inaccessible project was returned in the preview.
     await assert_dataset_version_in_project(
         session, user, project_id=payload.project_id, version_id=payload.dataset_version_id
     )
@@ -283,8 +283,8 @@ async def list_chunks(
     await get_project_for_user(session, corpus.project_id, user)
     stmt = select(RagChunk).where(RagChunk.corpus_id == corpus_id)
     if ordinals:
-        # Belirli siralar istendiginde sayfalama anlamsizdir: istenen kume
-        # zaten sinirlidir ve tamami dondurulur.
+        # When specific ordinals are requested, pagination is meaningless: the
+        # requested set is already bounded and is returned in full.
         stmt = stmt.where(RagChunk.ordinal.in_(ordinals[:200]))
     else:
         stmt = stmt.limit(limit).offset(offset)
@@ -292,7 +292,7 @@ async def list_chunks(
     return [ChunkOut.model_validate(row) for row in rows]
 
 
-# --- Indeks ------------------------------------------------------------------
+# --- Index -------------------------------------------------------------------
 
 
 @router.post(
@@ -309,9 +309,9 @@ async def create_index(
     session: DbSession,
     user: CurrentUser,
 ) -> IndexOut:
-    # Girdi dogrulamasi kayit aramasindan ONCE: serbest `model_ref` YALNIZCA
-    # bir Hugging Face kimligi olabilir (BUG-rag-16: host dosya yolu da kabul
-    # ediliyordu). Model katalogdan ya da kayitli bir versiyondan da gelebilir.
+    # Input validation BEFORE the record lookup: a free-form `model_ref` may ONLY
+    # be a Hugging Face id (BUG-rag-16: a host file path was accepted too). The
+    # model can also come from the catalog or a registered version.
     model_ref = _hub_model_ref(payload.model_ref, field="model_ref")
     corpus = await service.get_corpus(session, corpus_id)
     await get_project_for_user(session, corpus.project_id, user)
@@ -324,7 +324,7 @@ async def create_index(
         if base is None:
             raise NotFoundError("Taban model bulunamadi.")
         if base.weights_format == "gguf":
-            # Gomme `sentence-transformers` ile uretilir; GGUF'u yalnizca llama.cpp acar.
+            # Embeddings are produced with `sentence-transformers`; only llama.cpp opens GGUF.
             raise ValidationError(
                 f"'{base.display_name}' bir GGUF modeli; indeks icin Hugging Face "
                 "klasoru (safetensors) olan bir gomme modeli secin.",
@@ -339,7 +339,7 @@ async def create_index(
         ).scalar_one_or_none()
         if version is None:
             raise NotFoundError("Model versiyonu bulunamadi.")
-        # Versiyon korpusun projesinde olmali (BUG-rag-9).
+        # The version must be in the corpus's project (BUG-rag-9).
         await assert_same_project(
             session,
             user,
@@ -352,7 +352,7 @@ async def create_index(
             raise ValidationError(
                 "DEMO (mock) versiyonlar indekslenemez.", code="mock_version_not_allowed"
             )
-        # Agirliklar ve sablon kuyruga almadan ONCE denetlenir (BUG-rag-8).
+        # Weights and template are checked BEFORE queueing (BUG-rag-8).
         await service.model_version_weights(session, version.id, purpose="embed")
         model_ref = f"{service.MODEL_VERSION_REF_PREFIX}{version.id}"
     if not model_ref:
@@ -360,8 +360,8 @@ async def create_index(
             "base_model_id, model_version_id veya model_ref verilmelidir.",
             code="model_reference_required",
         )
-    # Ag cikisi kapaliyken hub modeli onbellekte yoksa indeks kuyruga girmez.
-    # Model versiyonunun agirliklari nesne deposundan iner; kapi uygulanmaz.
+    # With network egress off, the index is not queued if the hub model is not cached.
+    # A model version's weights come from the object store; the gate does not apply.
     if service.model_version_id_from_ref(model_ref) is None:
         from app.services import egress_gate
 
@@ -374,16 +374,16 @@ async def create_index(
         corpus_id=corpus_id,
         label=payload.label,
         model_ref=model_ref,
-        # Gercek boyut indeksleme sirasinda modelden okunur; burada bir
-        # yer tutucu yazilir ve worker gunceller.
+        # The real dimension is read from the model during indexing; a placeholder is
+        # written here and the worker updates it.
         dimensions=384,
         base_model_id=payload.base_model_id,
         model_version_id=payload.model_version_id,
         normalized=payload.normalized,
         user_id=user.id,
     )
-    # Gomme konteyneri baslatir: GPU seridi bostaysa orada (GPU alir), Spark'ta
-    # egitimle ayni tek seritte (services/rag.rag_queue).
+    # Starts the embedding container: there if the GPU lane is free (gets the GPU),
+    # on Spark in the same single lane as training (services/rag.rag_queue).
     queue, lane_reason = await service.rag_queue(session)
     await session.commit()
     await enqueue("build_rag_index", str(index.id), queue=queue)
@@ -463,7 +463,7 @@ async def list_indexes(
     return [IndexOut.model_validate(row) for row in rows]
 
 
-# --- Sorgu kumesi ------------------------------------------------------------
+# --- Query set ---------------------------------------------------------------
 
 
 @router.post(
@@ -516,8 +516,8 @@ async def search_index(
     session: DbSession,
     user: CurrentUser,
 ) -> RagSearchOut:
-    """Sorgu, indeksi kuran modeli sunan gomme oturumunda gomulur; istenirse
-    adaylar yeniden siralanir. Gelistirme amaclidir (ADR-0016)."""
+    """The query is embedded in the embedding session serving the model that built the
+    index; candidates are reranked if requested. For development (ADR-0016)."""
     from app.services import rag_search
 
     index = await session.get(RagIndex, index_id)
@@ -547,10 +547,10 @@ async def search_index(
     dependencies=[Allow("rag:run")],
 )
 async def check_grounding(payload: GroundingRequest, user: CurrentUser) -> GroundingOut:
-    """Durumsuz: belgelerle sohbet her RAG cevabini bununla denetler.
+    """Stateless: chat with documents checks every RAG answer with this.
 
-    Uctan uca degerlendirme ayni fonksiyonu kullanir (rag_runner); sohbette
-    gorulen gosterge olculen gostergeyle aynidir.
+    The end-to-end evaluation uses the same function (rag_runner); the indicator
+    seen in chat is the same as the measured indicator.
     """
     from app.services import rag_grounding
 
@@ -572,10 +572,11 @@ async def create_query_set_from_dataset(
     session: DbSession,
     user: CurrentUser,
 ) -> QuerySetBuildOut:
-    """Her sorunun ilgili parcalari, kaynak metninin korpustaki parcalaridir.
+    """The relevant chunks of each question are the chunks of its source text in the corpus.
 
-    Elle ilgi etiketi hazirlamak RAG'in en zahmetli adimidir; soru-cevap veri
-    setleri cogu zaman sorunun uretildigi metni de tasir (hukuk: `context`).
+    Preparing relevance labels by hand is the most laborious step of RAG; QA
+    datasets often also carry the text the question was generated from (legal:
+    `context`).
     """
     from app.services.datasets import iter_rows_with_split
 
@@ -674,7 +675,7 @@ async def list_query_sets(
     return [QuerySetOut.model_validate(row) for row in rows]
 
 
-# --- Degerlendirme -----------------------------------------------------------
+# --- Evaluation --------------------------------------------------------------
 
 
 @router.post(
@@ -690,7 +691,7 @@ async def create_evaluation(
     session: DbSession,
     user: CurrentUser,
 ) -> EvaluationOut:
-    # Girdi dogrulamasi kayit aramasindan ONCE (BUG-rag-16).
+    # Input validation BEFORE the record lookup (BUG-rag-16).
     reranker_ref = _hub_model_ref(payload.reranker_model_ref, field="reranker_model_ref")
     index = (
         await session.execute(select(RagIndex).where(RagIndex.id == payload.index_id))
@@ -815,8 +816,8 @@ async def list_evaluations(
         (
             await session.execute(
                 select(RagEvaluation)
-                # Sorgu basina dokum (1000 sorguda ~50 KB/satir) listede yok;
-                # ekran bu listeyi 4 sn'de bir yokluyor.
+                # The per-query breakdown (~50 KB/row at 1000 queries) is not in the list;
+                # the screen polls this list every 4 s.
                 .options(defer(RagEvaluation.per_query_json))
                 .where(RagEvaluation.project_id == project_id)
                 .order_by(RagEvaluation.created_at.desc())
@@ -858,10 +859,10 @@ async def get_evaluation(
 async def compare(
     payload: ComparisonRequest, session: DbSession, user: CurrentUser
 ) -> dict[str, object]:
-    """Taban model ile ince ayarli modeli yan yana koyar.
+    """Put the base model and the fine-tuned model side by side.
 
-    Bu ucun tum anlami budur: platform bir retriever egitiyor ve bu, onun
-    gercekten daha iyi olup olmadigini soyleyen tek yerdir.
+    This is the whole point of this endpoint: the platform trains a retriever,
+    and this is the only place that says whether it is really better.
     """
     evaluations = {}
     for role, identifier in (
@@ -873,10 +874,10 @@ async def compare(
         ).scalar_one_or_none()
         if row is None:
             raise NotFoundError(f"Degerlendirme bulunamadi: {role}")
-        # Projeye erisim durumdan ONCE denetlenir (yanit ikisinin sonuclarini
-        # tasir). Eskiden durum once okunuyordu: uye olmayan kullanici baska
-        # projenin bitmemis degerlendirmesi icin 403 yerine 422 ve mesajda
-        # kaydin durumunu ("failed", "running") goruyordu.
+        # Project access is checked BEFORE the status (the response carries the results
+        # of both). The status used to be read first: a non-member user saw 422 instead
+        # of 403 for another project's unfinished evaluation, and the record's status
+        # ("failed", "running") in the message.
         await get_project_for_user(session, row.project_id, user)
         if row.status != "completed":
             raise ValidationError(
@@ -915,17 +916,17 @@ async def delete_corpus(
     session: DbSession,
     user: CurrentUser,
 ) -> MessageResponse:
-    """Korpusu ve ona bagli HER SEYI kalici olarak siler.
+    """Permanently delete the corpus and EVERYTHING tied to it.
 
-    Bu uc, platformun en yikici silme islemiydi ve en az korunani:
-    proje arsivlemek, veri seti arsivlemek, model versiyonu arsivlemek
-    ve checkpoint silmek adin birebir yazilmasini isterken burada
-    hicbir onay yoktu. Uctan uca testte yanlis `confirm_name` ile korpus
-    silindi ve 200 dondu - cunku alan hic okunmuyordu.
+    This endpoint was the platform's most destructive delete and the least
+    protected: archiving a project, archiving a dataset, archiving a model version
+    and deleting a checkpoint require typing the name exactly, while here there was
+    no confirmation at all. In the end-to-end test a corpus was deleted with the
+    wrong `confirm_name` and 200 came back - because the field was never read.
 
-    Ustelik digerleri ARSIVLER (geri alinabilir), bu SILER: parcalar,
-    indeksler, gommeler ve degerlendirmeler cascade ile gider. Geri
-    donusu olmayan islem, daha az degil DAHA COK onay ister.
+    On top of that, the others ARCHIVE (can be undone), this one DELETES: chunks,
+    indexes, embeddings and evaluations go with the cascade. An operation that
+    cannot be undone needs MORE confirmation, not less.
     """
     corpus = await service.get_corpus(session, corpus_id)
     await get_project_for_user(session, corpus.project_id, user)
@@ -935,7 +936,7 @@ async def delete_corpus(
             code="confirmation_mismatch",
             detail={"expected": corpus.name},
         )
-    # Kullanici neyi kaybettigini sonradan degil, denetim kaydinda gorsun.
+    # So the user sees what was lost in the audit record, not after the fact.
     destroyed = await service.count_corpus_dependents(session, corpus_id)
     await service.purge_corpus_artifacts(session, corpus_id)
     await session.delete(corpus)

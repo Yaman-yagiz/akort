@@ -1,8 +1,8 @@
-"""Ag cikisi kapaliyken degerlendirme, export ve RAG islerinin olusturma kapisi.
+"""Creation gate for evaluation, export and RAG jobs when network egress is off.
 
-Egitim on-ucusu, model internetsiz yuklenemeyecekse bunu soyluyordu; diger
-isler ise kuyruga girip konteynerde "model indirilemedi" diye dusuyordu.
-Ayni kural artik is OLUSTURULMADAN uygulanir.
+The training preflight said so when the model could not be loaded without
+internet; the other jobs were queued and failed in the container with "model
+could not be downloaded". The same rule is now applied BEFORE the job is CREATED.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ async def test_uncached_model_is_rejected_and_cached_one_passes(
     await egress_gate.assert_models_available_offline(
         [("org/onbellekte-var", None)], purpose="evaluation"
     )
-    # Katalogdaki yerel yol indirilmez; kapi uygulanmaz.
+    # A local path in the catalog is not downloaded; the gate does not apply.
     await egress_gate.assert_models_available_offline(
         [("org/onbellekte-yok", "/srv/modeller/x")], purpose="export"
     )
@@ -71,7 +71,7 @@ async def test_gate_is_a_no_op_when_egress_is_allowed(monkeypatch: pytest.Monkey
 
 
 def test_base_model_targets_match_the_export_handlers() -> None:
-    """Taban modeli yukleyen export betikleri ile kapinin hedef listesi ayni kalmali."""
+    """The export scripts that load the base model and the gate's target list must stay equal."""
     from app.services.exports import BASE_MODEL_TARGETS
 
     tree = ast.parse((ROOT / "training/export/export.py").read_text(encoding="utf-8"))
@@ -88,8 +88,8 @@ def test_base_model_targets_match_the_export_handlers() -> None:
     loads_base = set()
     for target, module in handlers.items():
         source = (ROOT / "training" / (module.replace(".", "/") + ".py")).read_text("utf-8")
-        # adapter-only da merge_export'tadir ama taban modeli yuklemez; vllm_export
-        # taban modeli export_merged uzerinden (dolayli) yukler.
+        # adapter-only is also in merge_export but does not load the base model; vllm_export
+        # loads the base model via export_merged (indirectly).
         uses_base = 'spec["base_model"]' in source or "export_merged(" in source
         if uses_base and target != "adapter-only":
             loads_base.add(target)

@@ -1,8 +1,8 @@
 /**
- * Talimat izleme korumasi (training/common/instruction_guard.py): egitim
- * sirasinda her degerlendirme adiminda oturumdaki talimat sinamasinin aynisi.
- * Sonuc `eval/instruction_pass_rate` metrigidir; ilk nokta tabandir (adaptoru
- * kapatilmis taban model).
+ * Instruction-following guard (training/common/instruction_guard.py): the same
+ * instruction probe as in the session, at every evaluation step during training.
+ * The result is the `eval/instruction_pass_rate` metric; the first point is the
+ * baseline (the base model with the adapter disabled).
  */
 import type { ChartSeries } from '@/components/charts/MetricChart'
 
@@ -14,8 +14,8 @@ export const GUARD_DROP_FIELD = 'instruction_guard_max_drop'
 export const GUARD_GUIDE =
   '/app/docs/egitim-parametreleri#talimat-izleme-korumasi-instruction-guard'
 /**
- * Setteki sinama sayisi (backend/app/services/instruction_probes.PROBES).
- * `backend/tests/test_instruction_guard.py` bu degerin setle ayni oldugunu denetler.
+ * Number of probes in the set (backend/app/services/instruction_probes.PROBES).
+ * `backend/tests/test_instruction_guard.py` checks that this value matches the set.
  */
 export const PROBE_COUNT = 12
 
@@ -24,18 +24,18 @@ export interface GuardSignal {
   latest: number
   latestStep: number
   floor: number
-  /** 'stop' kipi tetiklendi: tabanin altindaki ilk olcum. */
+  /** The 'stop' mode triggered: the first measurement below the baseline. */
   stoppedAt: number | null
-  /** Durdurmada geri yuklenen (korumayi gecen son) adim. */
+  /** The step restored on stop (the last one that passed the guard). */
   restoredStep: number | null
 }
 
 const count = (rate: number) => Math.round(rate * PROBE_COUNT)
 
 /**
- * Talimat izleme tabanin altina indiyse sinyal; inmediyse ya da olcum yoksa null.
- * Durdurma kipinde tabanin altindaki ilk olcum durdurma adimidir (koruma o
- * adimi kaydetmeden durur).
+ * A signal if instruction following dropped below the baseline; null if it did not
+ * or there is no measurement. In stop mode the first measurement below the baseline
+ * is the stop step (the guard stops without saving that step).
  */
 export function guardSignal(
   points: MetricPoint[],

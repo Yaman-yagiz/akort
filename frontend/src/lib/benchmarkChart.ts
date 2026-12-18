@@ -2,9 +2,9 @@ import { tooltipNumber } from '@/lib/chartTooltip'
 import { formatDecimal } from '@/lib/format'
 
 /**
- * Kapasite olcumu grafiginin ipucu metinleri. Recharts bunlari yalnizca imlec
- * cubugun uzerindeyken cagirir; ayri tutulur ki test edilebilsin (jsdom'da
- * grafigin boyutu sifirdir).
+ * Tooltip texts of the capacity benchmark chart. Recharts calls these only while
+ * the cursor is over a bar; they are kept separate so they can be tested (in jsdom
+ * the chart's size is zero).
  */
 export function throughputTooltip(t: (key: string) => string) {
   return {

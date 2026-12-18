@@ -1,8 +1,8 @@
-"""Async engine ve session yonetimi.
+"""Async engine and session management.
 
-Engine, calisan event loop'a gore ayrilir: API, arq worker ve testlerdeki
-yardimci sunucular ayni process icinde FARKLI loop'lar kullanabilir ve
-asyncpg baglantilari loop'lar arasinda paylasilamaz.
+The engine is kept per running event loop: the API, the arq worker and helper
+servers in tests can use DIFFERENT loops in the same process, and asyncpg
+connections cannot be shared between loops.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def get_engine() -> AsyncEngine:
             kwargs["pool_size"] = settings.db_pool_size
             kwargs["max_overflow"] = settings.db_max_overflow
         engine = create_async_engine(url, **kwargs)
-        # Motor dongu basina olusur; izleme aciksa her biri enstrumante edilir.
+        # One engine per loop; when tracing is on, each one is instrumented.
         from app.core import telemetry
 
         telemetry.instrument_engine(engine)
@@ -59,7 +59,7 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency: istek basina bir session."""
+    """FastAPI dependency: one session per request."""
     async with get_sessionmaker()() as session:
         try:
             yield session
@@ -71,7 +71,7 @@ async def get_db() -> AsyncIterator[AsyncSession]:
 
 @asynccontextmanager
 async def session_scope() -> AsyncIterator[AsyncSession]:
-    """Worker ve betikler icin transaction kapsami."""
+    """Transaction scope for workers and scripts."""
     async with get_sessionmaker()() as session:
         try:
             yield session
@@ -82,7 +82,7 @@ async def session_scope() -> AsyncIterator[AsyncSession]:
 
 
 async def dispose_engine() -> None:
-    """Yalnizca mevcut loop'a ait engine'i kapatir."""
+    """Close only the engine that belongs to the current loop."""
     key = _loop_key()
     engine = _engines.pop(key, None)
     _sessionmakers.pop(key, None)

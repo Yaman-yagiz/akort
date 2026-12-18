@@ -8,8 +8,8 @@ import { GROUP_ORDER } from './lifecycle'
 import { planRunCharts } from './runCharts'
 
 /**
- * Tek noktali seri cizgi olarak gorunmez (kisa kosularda son degerlendirme
- * tek olcumdur). Bos grafik yerine olculen deger yazilir.
+ * A single-point series does not show as a line (on short runs the last evaluation
+ * is a single measurement). The measured value is written instead of an empty chart.
  */
 function SeriesView({
   series,
@@ -51,10 +51,10 @@ function SeriesView({
 }
 
 /**
- * Kosu grafikleri, gruplu (R8a): birincil metrik basta ve vurgulu;
- * Degerlendirme / Egitim / Sistem ayri paneller, Sistem varsayilan kapali.
- * Her grup kucuk coklu grafik: olcek farki olan seriler ayni eksene
- * sikistirilmaz.
+ * Run charts, grouped (R8a): primary metric first and highlighted;
+ * Evaluation / Training / System as separate panels, System closed by default.
+ * Each group is small multiples: series with different scales are not squeezed
+ * onto the same axis.
  */
 export function RunMetricPanels({
   series,
@@ -132,7 +132,7 @@ export function RunMetricPanels({
             >
               {charts.map((chart) => {
                 const caption = chart.map((item) => item.key).join(' · ')
-                // Ayni olcekteki birden cok seri (0..1 oranlar) genis grafik.
+                // Several series on the same scale (0..1 ratios) get a wide chart.
                 const wide = chart.length > 1
                 return (
                   <figure

@@ -1,4 +1,4 @@
-"""Kurumsal katman: API token'lari, iki kisi onayi, webhook'lar."""
+"""Enterprise layer: API tokens, two-person approval, webhooks."""
 
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class ApiToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Kapsamli, suresi olan, iptal edilebilen API token'i.
+    """Scoped, expiring, revocable API token.
 
-    Token'in KENDISI saklanmaz; yalnizca SHA-256 ozeti. Olusturulurken
-    bir kez gosterilir ve bir daha hicbir yanitta yer almaz - veritabani
-    sizsa bile token'lar kullanilamaz.
+    The token ITSELF is not stored; only its SHA-256 digest. It is shown once
+    on creation and never appears in any response again - even if the database
+    leaks, the tokens cannot be used.
     """
 
     __tablename__ = "api_tokens"
@@ -26,7 +26,7 @@ class ApiToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    # Listede tanimak icin: `akt_ab12cd34`. Gizli degil, cozulemez.
+    # For recognizing it in the list: `akt_ab12cd34`. Not secret, cannot be reversed.
     prefix: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     scopes: Mapped[list[Any]] = mapped_column(default=list)
@@ -36,7 +36,7 @@ class ApiToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class ApprovalRequest(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Iki kisi kurali: bir islemi isteyen kisi onu onaylayamaz."""
+    """Two-person rule: the person who requests an action cannot approve it."""
 
     __tablename__ = "approval_requests"
 
@@ -60,7 +60,7 @@ class ApprovalRequest(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class Webhook(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Olay bildirimi. Imza sirri SIFRELI saklanir ve hicbir yanitta donmez."""
+    """Event notification. The signing secret is stored ENCRYPTED and never returned."""
 
     __tablename__ = "webhooks"
 
@@ -68,9 +68,9 @@ class Webhook(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    # Slack/Teams gibi servislerde URL'nin KENDISI bir sirdir (yol icinde
-    # token tasir). Tam URL sifreli saklanir; yanitlarda yalnizca maskeli
-    # ipucu (`https://hooks.slack.com/...a1b2`) doner.
+    # In services such as Slack/Teams the URL ITSELF is a secret (it carries a
+    # token in the path). The full URL is stored encrypted; responses return only
+    # a masked hint (`https://hooks.slack.com/...a1b2`).
     url_hint: Mapped[str] = mapped_column(String(300), nullable=False)
     url_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
     events: Mapped[list[Any]] = mapped_column(default=list)
@@ -82,7 +82,7 @@ class Webhook(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class WebhookDelivery(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Her gonderim denemesi: basari da basarisizlik da kayda gecer."""
+    """Every delivery attempt: both success and failure are recorded."""
 
     __tablename__ = "webhook_deliveries"
 

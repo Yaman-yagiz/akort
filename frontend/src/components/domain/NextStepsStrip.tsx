@@ -4,12 +4,12 @@ import { Panel } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
 /**
- * "Sonraki adim" seridi: bitmis bir isin ardindan yapilabilecekler.
+ * "Next step" strip: what can be done after a finished job.
  *
- * Tamamlanan kosudan versiyona, degerlendirmeye, karsilastirmaya gecis
- * yoktu; kullanici menude aramak zorundaydi. Serit yalnizca DUZENI verir;
- * hangi eylemlerin gosterilecegine sayfa, isin durumuna gore karar verir.
- * Kural: en fazla bir birincil eylem.
+ * There was no way from a finished run to a version, an evaluation or a
+ * comparison; the user had to search the menu. The strip only provides the
+ * LAYOUT; the page decides which actions to show, based on the job's state.
+ * Rule: at most one primary action.
  */
 export function NextStepsStrip({
   children,

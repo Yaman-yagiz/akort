@@ -1,11 +1,11 @@
 import { ApiError } from './api'
 
 /**
- * Iki adimli dogrulama yardimcilari (bilesen disi): kod alaninin
- * gonderilebilirligi ve hata metni.
+ * Two-step verification helpers (outside components): whether the code field
+ * can be submitted, and the error text.
  */
 
-/** 6 haneli dogrulayici kodu ya da 10 karakterli kurtarma kodu (tire/bosluk serbest). */
+/** A 6-digit authenticator code or a 10-character recovery code (dashes/spaces allowed). */
 export function codeReady(code: string, recovery: boolean): boolean {
   const cleaned = code.replace(/[\s-]/g, '')
   return recovery ? cleaned.length === 10 : /^\d{6}$/.test(cleaned)

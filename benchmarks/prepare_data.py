@@ -1,15 +1,16 @@
-"""Kiyaslama verisi: Turkce Dolly'den baglamli 2.500 ornek (messages bicimi).
+"""Benchmark data: 2,500 examples with context from Turkish Dolly (messages format).
 
-Kaynak: atasoglu/databricks-dolly-15k-tr (CC BY-SA 3.0; databricks-dolly-15k'nin
-Turkce cevirisi). Yalnizca baglami olan, cevabi baglamdan cikan kategoriler
-alinir (closed_qa, information_extraction, summarization): ROUGE-L ile olculen
-kalite anlamli olsun diye. Secim ve bolme deterministiktir; platform ayni
-satirlari ayni bolmeye koyar (`app.services.dataset_split`, tohum 42).
+Source: atasoglu/databricks-dolly-15k-tr (CC BY-SA 3.0; the Turkish translation of
+databricks-dolly-15k). Only categories that have a context and whose answer comes
+from the context are taken (closed_qa, information_extraction, summarization), so
+that the quality measured with ROUGE-L is meaningful. Selection and splitting are
+deterministic; the platform puts the same rows in the same split
+(`app.services.dataset_split`, seed 42).
 
-Cikti (`--out` altinda):
-  dataset.jsonl            platforma yuklenen dosya
-  train.jsonl / validation.jsonl / test.jsonl   saf betiklerin okudugu bolmeler
-  manifest.json            sayilar, icerik ve bolme ozetleri
+Output (under `--out`):
+  dataset.jsonl            the file uploaded to the platform
+  train.jsonl / validation.jsonl / test.jsonl   the splits the plain scripts read
+  manifest.json            counts, content and split summaries
 """
 
 from __future__ import annotations
@@ -27,15 +28,15 @@ SOURCE = (
     "databricks-dolly-15k-tr.jsonl"
 )
 CATEGORIES = {"closed_qa", "information_extraction", "summarization"}
-# Qwen2.5 tokenizer'inda Turkce ~3,5 karakter/token: 2.800 karakter 1.024
-# token'a sigar (istem + cevap + sohbet sablonu).
+# With the Qwen2.5 tokenizer Turkish is ~3.5 characters/token: 2,800 characters fit
+# in 1,024 tokens (prompt + answer + chat template).
 MAX_CHARS = 2800
 ROWS = 2500
 SEED = 42
 
 
 def read_objects(text: str) -> list[dict[str, str]]:
-    """Kaynak dosyada her 1.000 satirda iki nesne ayni satira bitisik (`}{`)."""
+    """In the source file, about every 1,000 lines two objects are glued on one line (`}{`)."""
     decoder = json.JSONDecoder()
     items: list[dict[str, str]] = []
     position = 0
@@ -74,7 +75,7 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     raw_path = args.out / "source.jsonl"
     if not raw_path.exists():
-        urllib.request.urlretrieve(SOURCE, raw_path)  # noqa: S310  sabit https adresi
+        urllib.request.urlretrieve(SOURCE, raw_path)  # noqa: S310  fixed https URL
     source_sha = hashlib.sha256(raw_path.read_bytes()).hexdigest()
     items = read_objects(raw_path.read_text(encoding="utf-8"))
     eligible = [

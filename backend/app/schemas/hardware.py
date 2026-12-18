@@ -1,4 +1,4 @@
-"""Donanim, quantization ve kapasite semalari."""
+"""Hardware, quantization and capacity schemas."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 
 class ProfileNoteOut(BaseModel):
-    """Profil notu: arayuz metni `code` + `detail`'den kendi dilinde kurar."""
+    """Profile note: the UI builds the text in its own language from `code` + `detail`."""
 
     code: str
     message: str
@@ -24,7 +24,7 @@ class HardwareProfileOut(BaseModel):
     hardware_class: str
     accelerator_memory_mb: int
     usable_memory_mb: int
-    # Katalogdaki ayrik kart profilinde None: kart makineyi tanimlamaz.
+    # None for a discrete card profile in the catalog: the card does not define the machine.
     system_ram_mb: int | None
     cpu_cores: int | None
     unified_memory: bool
@@ -34,15 +34,15 @@ class HardwareProfileOut(BaseModel):
     tdp_watts: int | None = None
     vendor: str
     is_fallback: bool
-    # ASCII Turkce metin (API istemcileri icin yedek); `note_items` ayni
-    # notlari ayni sirayla makine okunur kodla tasir.
+    # ASCII Turkish text (fallback for API clients); `note_items` carries the same
+    # notes in the same order with machine-readable codes.
     notes: list[str] = Field(default_factory=list)
     note_items: list[ProfileNoteOut] = Field(default_factory=list)
     capabilities: dict[str, bool] = Field(default_factory=dict)
 
 
 class CustomHardwareIn(BaseModel):
-    """Kullanicinin elle tanimladigi veya olculen donanim."""
+    """Hardware defined by hand by the user, or measured."""
 
     name: str = Field(default="Ozel donanim", max_length=120)
     backend: Literal["cuda", "mps", "rocm", "cpu"] = "cuda"
@@ -81,16 +81,16 @@ class ExportQuantizationOut(BaseModel):
 
 
 class CapacityRequest(BaseModel):
-    """Kapasite hesabi girdisi.
+    """Input of the capacity calculation.
 
-    Donanim ya katalog anahtariyla (`hardware_profile`) ya da elle
-    (`custom_hardware`) verilir; ikisi de yoksa varsayilan profil kullanilir.
+    Hardware is given either by catalog key (`hardware_profile`) or by hand
+    (`custom_hardware`); if neither is given, the default profile is used.
     """
 
     hardware_profile: str | None = None
     custom_hardware: CustomHardwareIn | None = None
     base_model_id: uuid.UUID | None = None
-    # Katalogda olmayan bir model icin dogrudan sekil verilebilir.
+    # For a model not in the catalog, the shape can be given directly.
     param_count: int | None = Field(default=None, ge=1_000_000, le=2_000_000_000_000)
     hidden_size: int | None = Field(default=None, ge=64, le=32_768)
     num_layers: int | None = Field(default=None, ge=1, le=512)
@@ -108,7 +108,7 @@ class CapacityRequest(BaseModel):
     optim: str = "paged_adamw_8bit"
     full_finetune: bool = False
 
-    # Inference tarafi
+    # Inference side
     inference_quantization: str = "Q4_K_M"
     inference_context_tokens: int = Field(default=4096, ge=128, le=10_000_000)
     concurrent_sequences: int = Field(default=1, ge=1, le=256)
@@ -202,21 +202,21 @@ class HostMetricsOut(BaseModel):
     suggested_profile: dict[str, Any] | None = None
     agent_version: str | None = None
     warnings: list[str] = Field(default_factory=list)
-    # Olcumun yapildigi an; yanit onbellekten gelebilir (birkac sn - 1 dk).
+    # When the measurement was made; the response may come from cache (a few s - 1 min).
     measured_at: datetime | None = None
 
 
 class MakeOrBuyRequest(BaseModel):
-    """Yap/satin al hesabinin girdileri.
+    """Inputs of the make-or-buy calculation.
 
-    Throughput ISTENMEZ: platformun kendi kosularindan olculur. Fiyatlar
-    ise makineye, ulkeye ve tarihe gore degisir; bu yuzden kullanicidan
-    alinir ve varsayilan uydurulmaz.
+    Throughput is NOT ASKED for: it is measured from the platform's own runs.
+    Prices depend on the machine, country and date; so they are taken from the
+    user and no default is made up.
     """
 
     project_id: uuid.UUID | None = None
-    # Olculen hiz modele baglidir (0,5B ile 32B'nin hizi 20 kat farklidir):
-    # verilirse yalnizca bu taban modelin kosulari sayilir.
+    # The measured speed depends on the model (0.5B and 32B differ 20x in speed):
+    # if given, only runs of this base model are counted.
     base_model_id: uuid.UUID | None = None
     tokens_per_month: float = Field(gt=0, description="Aylik planlanan egitim hacmi")
     hardware_price: float = Field(ge=0, description="Donanimin pesin bedeli")
@@ -227,12 +227,12 @@ class MakeOrBuyRequest(BaseModel):
     )
     hardware_profile: str | None = None
     currency: str = Field(default="USD", max_length=8)
-    # Kullanici kendi teklifini gecebilsin diye: bos birakilirsa referans
-    # katalog kullanilir.
+    # So the user can enter their own quote: if left empty, the reference
+    # catalog is used.
     tokens_per_second_override: float | None = Field(default=None, gt=0)
-    # Kiralanan GPU bu makineden kac kat hizli? Olculmedigi icin
-    # varsayilan 1.0'dir ve hesap bu haliyle kendi donanimin lehine
-    # onyargilidir; kullanici kendi olcumunu gecebilir.
+    # How many times faster is the rented GPU than this machine? Since it is not
+    # measured, the default is 1.0 and the calculation as is is biased in favour
+    # of your own hardware; the user can enter their own measurement.
     cloud_relative_speed: float = Field(default=1.0, gt=0, le=50)
 
 

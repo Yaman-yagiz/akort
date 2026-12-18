@@ -1,18 +1,18 @@
-"""Olcume dayali egitim suresi tahmini (R23).
+"""Measurement-based training duration estimate (R23).
 
-Tek kaynak: AYNI sablon + AYNI taban model + AYNI donanimda tamamlanmis
-(mock olmayan) gecmis kosularin OLCULEN adim/sn degeri. Analitik bir
-"FLOP / teorik hiz" hesabi yapilmaz; o sayi bu platformun ilkesine gore
-uydurmadir.
+Single source: the MEASURED steps/s of completed (non-mock) past runs on the SAME
+template + SAME base model + SAME hardware. No analytical "FLOP / theoretical
+speed" calculation is made; by this platform's principle that number would be
+made up.
 
-Gecmis yoksa sayi uretilmez: `measured=False` ve bir neden kodu doner.
-Arayuz bunu "olculmedi - ilk kosu olcecek" diye yazar.
+Without history no number is produced: `measured=False` and a reason code are
+returned. The UI writes this as "not measured - the first run will measure it".
 
-Belirsizlik saklanmaz:
-- `n`: kac kosudan olculdu,
-- `seconds_low` / `seconds_high`: en hizli ve en yavas kosunun karsiligi,
-- `config_matched`: gecmis kosular ayni seq/batch/quantization ile mi
-  olculdu. Degilse efektif batch'e gore olceklenir ve bu yanitta yazar.
+Uncertainty is not hidden:
+- `n`: how many runs it was measured from,
+- `seconds_low` / `seconds_high`: the equivalent of the fastest and slowest run,
+- `config_matched`: were the past runs measured with the same seq/batch/
+  quantization? If not, it is scaled by effective batch and the response says so.
 """
 
 from __future__ import annotations
@@ -29,10 +29,10 @@ from app.models.enums import JobStatus
 from app.models.infra import ComputeNode
 from app.models.training import TrainingJob, TrainingRun
 
-# Cok eski kosular bugunku yazilim/surucuyu temsil etmeyebilir.
+# Very old runs may not represent today's software/driver.
 HISTORY_LIMIT = 20
 
-# Adim hizini belirleyen ayarlar. Bunlar ayniysa olcum dogrudan kullanilir.
+# Settings that determine step speed. If these match, the measurement is used directly.
 _SPEED_KEYS = (
     "max_seq_length",
     "per_device_batch_size",
@@ -67,7 +67,7 @@ def _not_measured(reason: str) -> dict[str, Any]:
 def summarize(
     samples: list[RunSample], *, total_steps: int, config: dict[str, Any]
 ) -> dict[str, Any]:
-    """Olculen kosulardan bu is icin sure araligi (saf fonksiyon)."""
+    """Duration range for this job from measured runs (pure function)."""
     usable = [sample for sample in samples if sample.steps_per_second > 0]
     if not usable:
         return _not_measured("no_history")
@@ -82,11 +82,11 @@ def summarize(
         if matched:
             rates.append(sample.steps_per_second)
         else:
-            # Ornek/sn sabit varsayilir: efektif batch buyurse adim yavaslar.
+            # Samples/s is assumed constant: if the effective batch grows, steps slow down.
             rates.append(sample.steps_per_second * _effective_batch(sample.config) / current_batch)
 
-    # Hazirlik (model yukleme, tokenizasyon) ve degerlendirme gecisleri de
-    # olculur: toplam sure - adimlarin olculen suresi.
+    # Preparation (model loading, tokenisation) and evaluation passes are also
+    # measured: total duration - measured duration of the steps.
     overheads = [
         max(0.0, float(sample.duration_seconds) - sample.total_steps / sample.steps_per_second)
         for sample in basis
@@ -119,11 +119,11 @@ async def estimate_duration(
     config: dict[str, Any],
     node: Any | None,
 ) -> dict[str, Any]:
-    """Bu kurulum icin olcume dayali sure tahmini ya da olculmedi nedeni."""
+    """Measurement-based duration estimate for this setup, or the reason it is not measured."""
     if not total_steps:
         return _not_measured("no_steps")
     if node is None:
-        # Hangi donanimda kosulacagi bilinmiyorsa "ayni donanim" kurulamaz.
+        # If it is unknown which hardware it will run on, "same hardware" cannot be established.
         return _not_measured("unknown_hardware")
 
     stmt = (

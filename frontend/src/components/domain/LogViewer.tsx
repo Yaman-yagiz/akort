@@ -18,8 +18,8 @@ const LEVEL_COLORS: Record<string, string> = {
 }
 
 /**
- * Sanallastirilmis log listesi (Bolum 3.1 / 14.4).
- * Binlerce satirda bile akici kalir; otomatik kaydirma kilitlenebilir.
+ * Virtualized log list (Section 3.1 / 14.4).
+ * Stays smooth even with thousands of lines; auto-scroll can be locked.
  */
 export function LogViewer({
   lines,
@@ -39,7 +39,7 @@ export function LogViewer({
   const [search, setSearch] = useState('')
   const parentRef = useRef<HTMLDivElement>(null)
 
-  // Arama ile vurgu ayni kural: listede kalan her satirda eslesme isaretlidir.
+  // Search and highlight use the same rule: every line left in the list has its match marked.
   const pattern = useMemo(() => searchPattern(search), [search])
   const filtered = useMemo(
     () =>
@@ -52,9 +52,9 @@ export function LogViewer({
     [lines, level, pattern],
   )
 
-  // Uzun satir (traceback, metrik sozlugu) kaydirilarak birden fazla satira
-  // kirilir: satir yuksekligi sabit 20px varsayilirsa alttaki satirlarin
-  // ustune biniyordu. Her satir cizildikten sonra olculur.
+  // A long line (traceback, metric dict) wraps onto several lines: with a fixed
+  // row height of 20px it overlapped the lines below. Each row is measured
+  // after it is drawn.
   const virtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => parentRef.current,

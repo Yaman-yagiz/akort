@@ -1,24 +1,25 @@
-"""Erken durdurma, degerlendirme takvimi ve "en iyi" metrik secimi.
+"""Early stopping, evaluation schedule and "best" metric selection.
 
-Platformda erken durdurma YALNIZCA tabular sablonunda vardi (LightGBM ve
-XGBoost'un kendi `early_stopping_rounds` mekanizmasi). Transformer tabanli
-on sablonun hicbirinde yoktu: iyilesme onuncu adimda dursa bile kosu
-sonuna kadar surer ve GPU saati bosa giderdi.
+Early stopping used to exist ONLY in the tabular template (the built-in
+`early_stopping_rounds` mechanism of LightGBM and XGBoost). None of the ten
+transformer-based templates had it: even if improvement stopped at step ten, the run
+went on to the end and GPU hours were wasted.
 
-`EarlyStoppingCallback` HER Trainer ile calisir ama uc SART ister:
+`EarlyStoppingCallback` works with EVERY Trainer but needs three CONDITIONS:
 
-  1. Degerlendirme acik olmali (`eval_strategy != "no"`),
+  1. Evaluation must be on (`eval_strategy != "no"`),
   2. `load_best_model_at_end=True`,
-  3. `save_strategy` ile `eval_strategy` AYNI olmali.
+  3. `save_strategy` and `eval_strategy` must be the SAME.
 
-Ucu de saglanamiyorsa erken durdurma SESSIZCE atlanmaz: kullanici
-alani acikca actiysa, calismadigini bilmelidir (B9'un dersi).
+If all three cannot be met, early stopping is NOT skipped SILENTLY: if the user
+explicitly turned the field on, they must know it does not work (lesson of B9).
 
-Metrik YONU (dusuk mu iyi) burada tahmin EDILMEZ: `common.metric_semantics`
-backend'deki tek kaynagin kopyasidir (`make sync-metrics`). Eskiden burada
-alt-dizgi kurali yaziliydi ("loss" iceriyor mu, wer/cer ile bitiyor mu); `eval_wer_normalized`
-bu kurala uymadigi icin ASR'de erken durdurma iyilesmeyi kotulesme sayiyor
-ve `load_best_model_at_end` en KOTU modeli yukluyordu (BUG-training-13).
+Metric DIRECTION (is lower better) is NOT guessed here: `common.metric_semantics`
+is a copy of the single source in the backend (`make sync-metrics`). A substring
+rule used to live here ("does it contain loss", "does it end with wer/cer");
+`eval_wer_normalized` did not match that rule, so in ASR early stopping counted
+improvement as degradation and `load_best_model_at_end` loaded the WORST model
+(BUG-training-13).
 """
 
 from __future__ import annotations
@@ -32,15 +33,15 @@ from common.metric_semantics import lower_is_better
 
 
 class EarlyStoppingUnavailable(RuntimeError):
-    """Erken durdurma istendi ama on kosullari saglanmiyor."""
+    """Early stopping was requested but its preconditions are not met."""
 
 
 class MetricNotProduced(RuntimeError):
-    """Secilen metrik bu betigin urettigi metrikler arasinda yok."""
+    """The selected metric is not among the metrics this script produces."""
 
 
 def requested_patience(config: dict[str, Any]) -> int:
-    """Kullanicinin istedigi sabir. 0 = kapali."""
+    """Patience requested by the user. 0 = off."""
     value = config.get("early_stopping_patience")
     if not isinstance(value, int) or isinstance(value, bool):
         return 0
@@ -48,7 +49,7 @@ def requested_patience(config: dict[str, Any]) -> int:
 
 
 def eval_interval(config: dict[str, Any]) -> int:
-    """Periyodik degerlendirme araligi (adim). 0 = periyodik degerlendirme YOK."""
+    """Periodic evaluation interval (steps). 0 = NO periodic evaluation."""
     value = config.get("eval_every_n_steps")
     if value is None:
         return 0
@@ -56,12 +57,12 @@ def eval_interval(config: dict[str, Any]) -> int:
 
 
 def evaluation_arguments(config: dict[str, Any], *, has_eval_dataset: bool) -> dict[str, Any]:
-    """`TrainingArguments` icin degerlendirme takvimi.
+    """Evaluation schedule for `TrainingArguments`.
 
-    `eval_every_n_steps=0` "periyodik degerlendirme yok" demektir. Eskiden
-    HF'ye `eval_strategy="steps", eval_steps=None` gidiyordu; HF bunu
-    `logging_steps`'e esitliyor ve HER log adiminda degerlendirme yapiyordu -
-    ASR'de her 5 adimda uretimli degerlendirme (BUG-training-15).
+    `eval_every_n_steps=0` means "no periodic evaluation". HF used to receive
+    `eval_strategy="steps", eval_steps=None`; HF set it equal to
+    `logging_steps` and evaluated at EVERY log step -
+    in ASR, a generative evaluation every 5 steps (BUG-training-15).
     """
     interval = eval_interval(config)
     if has_eval_dataset and interval:
@@ -70,10 +71,10 @@ def evaluation_arguments(config: dict[str, Any], *, has_eval_dataset: bool) -> d
 
 
 def assert_available(config: dict[str, Any], *, has_eval_dataset: bool) -> None:
-    """Erken durdurma kosullari saglaniyor mu.
+    """Check whether the early stopping conditions are met.
 
-    Kosul saglanmiyorken sessizce gecmek, kullanicinin actigini sandigi
-    bir korumayi vermemek olurdu.
+    Passing silently when a condition is not met would mean withholding a
+    protection the user believes they turned on.
     """
     if not requested_patience(config):
         return
@@ -92,9 +93,9 @@ def assert_available(config: dict[str, Any], *, has_eval_dataset: bool) -> None:
 
 
 def trainer_metric_name(name: str) -> str:
-    """Semadaki metrik adi -> Trainer'in `compute_metrics` sonrasi adi.
+    """Metric name in the schema -> the Trainer's name after `compute_metrics`.
 
-    `f1_macro` -> `eval_f1_macro`; `eval_loss` zaten onekli.
+    `f1_macro` -> `eval_f1_macro`; `eval_loss` is already prefixed.
     """
     name = str(name).strip()
     if name.startswith("eval_"):
@@ -110,16 +111,16 @@ def resolve_metric(
     produced: Iterable[str],
     default: str,
 ) -> str:
-    """Secilen "en iyi" metriginin Trainer adini dondurur; URETILMIYORSA durur.
+    """Return the Trainer name of the selected "best" metric; stop if it is NOT PRODUCED.
 
-    `produced`: betigin degerlendirmede GERCEKTEN urettigi metrikler
-    (onek olmadan; `loss` her zaman uretilir). Eskiden sema
-    `f1_micro`/`pr_auc` sunuyordu, betik yalnizca `f1_macro`/`accuracy`
-    uretiyordu: is ilk degerlendirmede `KeyError: eval_f1_micro` ile
-    dusuyor, erken durdurma kapaliyken checkpoint metrigi hep bos kaliyordu
-    (BUG-training-1). Artik kosu basinda, ne oldugunu soyleyen bir hatayla
-    durulur; sema ile betik arasindaki tutarlilik ayrica statik testle
-    korunur (`backend/tests/test_template_script_contract.py`).
+    `produced`: the metrics the script ACTUALLY produces in evaluation
+    (without prefix; `loss` is always produced). The schema used to offer
+    `f1_micro`/`pr_auc` while the script produced only `f1_macro`/`accuracy`:
+    the job failed at the first evaluation with `KeyError: eval_f1_micro`, and
+    with early stopping off the checkpoint metric always stayed empty
+    (BUG-training-1). Now the run stops at the start with an error that says
+    what happened; consistency between schema and script is also guarded by a
+    static test (`backend/tests/test_template_script_contract.py`).
     """
     choice = str(config.get("metric_for_best_model") or default)
     trainer_name = trainer_metric_name(choice)
@@ -134,11 +135,11 @@ def resolve_metric(
 
 
 def training_argument_overrides(config: dict[str, Any], *, metric_key: str) -> dict[str, Any]:
-    """`TrainingArguments`a eklenecek alanlar. Kapaliysa bos sozluk.
+    """Fields to add to `TrainingArguments`. Empty dict when off.
 
-    `metric_key` Trainer'in bildigi ad olmalidir (`eval_` onekli ya da
-    `eval_loss`). Yon `metric_semantics`ten gelir: backend'in checkpoint
-    secimi, saklama politikasi ve panelle AYNI kural.
+    `metric_key` must be the name the Trainer knows (`eval_`-prefixed or
+    `eval_loss`). Direction comes from `metric_semantics`: the SAME rule as the
+    backend's checkpoint selection, retention policy and dashboard.
     """
     if not requested_patience(config):
         return {}
@@ -150,7 +151,7 @@ def training_argument_overrides(config: dict[str, Any], *, metric_key: str) -> d
 
 
 def is_improvement(metric_key: str, candidate: float, incumbent: float | None) -> bool:
-    """`candidate`, `incumbent`ten DAHA IYI mi (yon metric_semantics'ten)."""
+    """Is `candidate` BETTER than `incumbent` (direction from metric_semantics)."""
     if incumbent is None:
         return True
     if lower_is_better(metric_key):
@@ -159,25 +160,25 @@ def is_improvement(metric_key: str, candidate: float, incumbent: float | None) -
 
 
 def aligned_save_steps(config: dict[str, Any], default: int = 100) -> int:
-    """`save_steps`: erken durdurma acikken degerlendirmeye HIZALANMIS.
+    """`save_steps`: ALIGNED to evaluation when early stopping is on.
 
-    Trainer, en iyi modeli yukleyebilmek icin kaydetme ve degerlendirme
-    adimlarinin ortusmesini ister; ortusmezse kosu basinda hata verir.
+    To load the best model, the Trainer needs save and evaluation steps to
+    coincide; if they do not, it fails at the start of the run.
 
-    Bu deger tek yerden uretilir. Ilk yazdigim halde hizalamayi
-    `training_argument_overrides` iceriden donduruyordu ve betiklerin
-    kendi `save_steps` parametresiyle CAKISIYORDU:
-    "got multiple values for keyword argument 'save_steps'". Ayni
-    degeri iki yoldan vermek, tam da bu projede kovalanan hata sinifi.
+    This value is produced in one place. In my first version
+    `training_argument_overrides` returned the alignment from inside and it
+    CLASHED with the scripts' own `save_steps` parameter:
+    "got multiple values for keyword argument 'save_steps'". Passing the same
+    value through two paths is exactly the bug class this project hunts.
     """
     save_steps = int(config.get("save_every_n_steps") or default)
     units = []
     if requested_patience(config) and eval_interval(config):
         units.append(eval_interval(config))
-    # Talimat izleme korumasi 'stop' kipinde de: her kayit bir olcum adimi
-    # olmali ki kaydedilen her checkpoint korumayi gecmis olsun
-    # (`common/instruction_guard.py`). Olcum araligi degerlendirmeden ayri
-    # olabilir; kayit ikisinin ortak kati olur.
+    # Instruction-following guard, also in 'stop' mode: every save must be a
+    # measurement step so that every saved checkpoint has passed the guard
+    # (`common/instruction_guard.py`). The measurement interval may differ from
+    # evaluation; saves fall on the common multiple of the two.
     if instruction_guard.requires_aligned_saves(config) and instruction_guard.interval(config):
         units.append(instruction_guard.interval(config))
     if not units:
@@ -187,14 +188,14 @@ def aligned_save_steps(config: dict[str, Any], default: int = 100) -> int:
 
 
 def best_step(trainer: Any) -> int | None:
-    """`load_best_model_at_end` ile geri yuklenen checkpoint'in adimi."""
+    """Step of the checkpoint restored by `load_best_model_at_end`."""
     best = str(getattr(trainer.state, "best_model_checkpoint", None) or "").rstrip("/")
     tail = best.rsplit("checkpoint-", 1)[-1] if "checkpoint-" in best else ""
     return int(tail) if tail.isdigit() else None
 
 
 def model_swapped(trainer: Any) -> bool:
-    """Egitim sonunda SON adimdan farkli bir checkpoint mi yuklendi."""
+    """Was a checkpoint other than the LAST step loaded at the end of training."""
     if not getattr(trainer.args, "load_best_model_at_end", False):
         return False
     step = int(trainer.state.global_step or 0)
@@ -203,27 +204,28 @@ def model_swapped(trainer: Any) -> bool:
 
 
 def final_evaluation(trainer: Any, *, restored_step: int | None = None) -> dict[str, Any]:
-    """Egitim sonu degerlendirmesi: ayni modeli IKINCI KEZ olcmez.
+    """End-of-training evaluation: does not measure the same model a SECOND TIME.
 
-    Son adimda periyodik degerlendirme zaten yapildiysa ve model degismediyse
-    (`load_best_model_at_end` baska bir checkpoint'i yuklemediyse) sonuc
-    log gecmisinden okunur. Eskiden her durumda `trainer.evaluate()`
-    cagriliyordu: ayni adimda ayni metrikler (ve `eval/runtime` gibi
-    zamanlamalar farkli degerlerle) ikinci kez yaziliyordu (BUG-training-17).
+    If periodic evaluation already ran at the last step and the model did not
+    change (`load_best_model_at_end` did not load another checkpoint), the
+    result is read from the log history. `trainer.evaluate()` used to be
+    called in every case: the same metrics at the same step (and timings such
+    as `eval/runtime` with different values) were written twice (BUG-training-17).
 
-    En iyi checkpoint geri yuklendiyse olculen sey SON ADIM degil, KAYDEDILEN
-    modeldir. Bu sonuc eskiden son adima ikinci bir nokta olarak yaziliyordu
-    ve grafik o adimin gercek degerinin yerine en iyi checkpoint'in degerini
-    gosteriyordu (6. adimda PR-AUC 0.79 iken 0.75). Artik ayri bir
-    `final_metrics` olayi olarak gider: ozet (kaydedilen model) gunceller,
-    zaman serisine nokta eklemez.
+    If the best checkpoint was restored, what is measured is the SAVED model,
+    not the LAST STEP. This result used to be written as a second point at the
+    last step, and the chart showed the best checkpoint's value instead of that
+    step's real value (0.75 while PR-AUC was 0.79 at step 6). Now it goes out
+    as a separate `final_metrics` event: it updates the summary (saved model)
+    and adds no point to the time series.
 
-    Metrikler `PlatformCallback.on_log` ile TEK yoldan raporlanir; bu
-    fonksiyon yalnizca sonucu (or. perplexity turetmek icin) dondurur.
+    Metrics are reported through ONE path, `PlatformCallback.on_log`; this
+    function only returns the result (e.g. to derive perplexity).
 
-    `restored_step`: talimat izleme korumasi son iyi checkpoint'i geri
-    yukledi (`instruction_guard.restore_last_good`). Olculen model o adimin
-    modelidir; `load_best_model_at_end` ile ayni yoldan `final_metrics` olur.
+    `restored_step`: the instruction-following guard restored the last good
+    checkpoint (`instruction_guard.restore_last_good`). The measured model is
+    that step's model; it becomes `final_metrics` the same way as with
+    `load_best_model_at_end`.
     """
     state = trainer.state
     step = int(state.global_step or 0)
@@ -243,7 +245,7 @@ def final_evaluation(trainer: Any, *, restored_step: int | None = None) -> dict[
 
 
 def _evaluate_saved_model(trainer: Any, *, best: int | None, step: int) -> dict[str, Any]:
-    """Son adimdan farkli, kaydedilen modelin olcumu: zaman serisine nokta eklemez."""
+    """Measure the saved model (not the last step): adds no point to the time series."""
     hooks = [
         callback
         for callback in trainer.callback_handler.callbacks
@@ -261,12 +263,12 @@ def _evaluate_saved_model(trainer: Any, *, best: int | None, step: int) -> dict[
 def report_perplexity(
     reporter: Any, trainer: Any, metrics: dict[str, Any], *, restored_step: int | None = None
 ) -> None:
-    """Son degerlendirmenin kaybindan `eval/perplexity` (= exp(eval_loss)).
+    """`eval/perplexity` (= exp(eval_loss)) from the loss of the final evaluation.
 
-    Perplexity kayiptan turetildigi icin siralamasi kayipla aynidir; ama
-    tarama ve karsilastirma ekranlari onu ayri bir metrik olarak sunar.
-    Eskiden yalnizca surekli on-egitim raporluyordu: SFT taramasinda
-    `eval/perplexity` secilince hicbir deneme siralanamiyordu ("metrik yok").
+    Perplexity is derived from the loss, so it ranks the same as the loss; but
+    the sweep and comparison screens show it as a separate metric. Only
+    continued pretraining used to report it: in an SFT sweep, choosing
+    `eval/perplexity` left no trial rankable ("metric missing").
     """
     loss = metrics.get("eval_loss")
     if not isinstance(loss, int | float):
@@ -276,7 +278,7 @@ def report_perplexity(
     perplexity = float(math.exp(min(20.0, float(loss))))
     step = int(trainer.state.global_step)
     if restored_step is not None or model_swapped(trainer):
-        # Kayip en iyi (ya da geri yuklenen) checkpoint'ten; son adimin noktasi degil.
+        # The loss is from the best (or restored) checkpoint, not the last step's point.
         reporter.final_metrics(
             {"eval/perplexity": perplexity},
             step=step,
@@ -287,7 +289,7 @@ def report_perplexity(
 
 
 def callbacks(config: dict[str, Any]) -> list[Any]:
-    """Erken durdurma callback'i. Kapaliysa bos liste."""
+    """Early stopping callback. Empty list when off."""
     patience = requested_patience(config)
     if not patience:
         return []

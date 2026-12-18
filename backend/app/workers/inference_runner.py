@@ -1,19 +1,19 @@
-"""Cikarim oturumu: motoru baslatir, hazir olmasini bekler, canli tutar, durdurur.
+"""Inference session: starts the engine, waits until it is ready, keeps it alive, stops it.
 
-Yasam dongusu (services/inference.py):
+Lifecycle (services/inference.py):
 
   queued -> starting -> ready -> stopping -> stopped
-                 \\-> failed (baslatilamadi / hazir olmadi / calisirken kapandi)
+                 \\-> failed (could not start / never became ready / closed while running)
 
-- `start_inference_session` (GPU kuyrugu): motoru baslatir ve saglik ucu
-  cevap verene kadar bekler. Bu sirada isin kirasini kendisi tutar; hazir
-  olunca kirayi `keep_inference_sessions`'a DEVREDER ve doner. Oturum GPU
-  seridini kilitlemez; bellegin payini tutar (`memory_fraction`).
-- `keep_inference_sessions` (CPU worker, 30 sn): hazir oturumlarin kirasini
-  yeniler, suresi dolani ya da durdurulmasi isteneni durdurur, kapanmis
-  motoru `failed` yapar ve log kuyrugunu gunceller. Bu cron yoksa (CPU worker
-  coktu) kira duser ve sahipsiz is temizleyicisi motoru durdurur.
-- `stop_inference_session` (CPU kuyrugu): kullanici durdurdugunda hemen.
+- `start_inference_session` (GPU queue): starts the engine and waits until the health
+  endpoint answers. Meanwhile it holds the job's lease itself; once ready it HANDS
+  the lease OVER to `keep_inference_sessions` and returns. The session does not lock
+  the GPU lane; it holds its share of memory (`memory_fraction`).
+- `keep_inference_sessions` (CPU worker, 30 s): renews the lease of ready sessions,
+  stops those that expired or were asked to stop, marks a closed engine
+  `failed` and updates the log tail. Without this cron (the CPU worker
+  crashed) the lease expires and the orphaned job cleaner stops the engine.
+- `stop_inference_session` (CPU queue): immediately when the user stops it.
 """
 
 from __future__ import annotations
@@ -46,17 +46,17 @@ from app.workers import supervision
 log = get_logger(__name__)
 
 ENTRYPOINT = "python -u /app/inference/serve.py"
-# Gomme/yeniden siralama: rag-index imajinda (indeksle ayni kutuphane).
+# Embedding/reranking: in the rag-index image (the same library as indexing).
 POOLING_ENTRYPOINT = "python -u /app/serve_pooling.py"
 POOLING_IMAGE = "akort/rag-index:1"
 HEALTH_POLL_SECONDS = 3.0
 LOG_REFRESH_POLLS = 5
 LOG_TAIL_LINES = 200
 STOP_GRACE_SECONDS = 20
-# Hata ozeti ile motor ciktisini ayiran isaret (services/failure_text.OUTPUT_MARKERS).
+# Marker between the error summary and the engine output (services/failure_text.OUTPUT_MARKERS).
 OUTPUT_MARKER = "\n\n--- son cikti ---\n"
 
-# Kaydedilen ozet cumleleri (services/failure_text'te tanimli; arayuz iki dilde).
+# Stored summary sentences (defined in services/failure_text; the UI has two languages).
 LAUNCH_FAILED = "Cikarim motoru baslatilamadi: "
 STARTUP_TIMEOUT = "Cikarim motoru {seconds} sn icinde hazir olmadi; durduruldu."
 EXITED = "Cikarim motoru hazir olmadan kapandi. Ayrinti icin motorun ciktisina bakin."
@@ -67,11 +67,11 @@ STOP_EXPIRED = "ttl_expired"
 
 
 class _StartFailed(Exception):
-    """Motor hazir olmadi; kayit kapatildi, konteyner durduruldu."""
+    """The engine did not become ready; the record was closed, the container stopped."""
 
 
 def _free_port() -> int:
-    """Host'ta bos bir port (local-process). Yalnizca 127.0.0.1."""
+    """A free port on the host (local-process). Only 127.0.0.1."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
@@ -87,12 +87,12 @@ def _with_output(message: str, tail: str) -> str:
 
 
 async def _workload(provider: ComputeProvider, handle: str | None) -> Workload | bool | None:
-    """Motorun is kaydi; yoksa None. Saglayiciya ulasilamiyorsa True (karar verilmez)."""
+    """Engine job record; None if absent. True if the provider is unreachable (no verdict)."""
     if not handle:
         return None
     try:
         workloads = await provider.list_workloads()
-    except Exception as exc:  # saglayiciya ulasilamiyorsa karar verilmez
+    except Exception as exc:  # provider unreachable: no verdict is made
         log.warning("inference.list_failed", error=str(exc))
         return True
     return next((w for w in workloads if w.handle == handle), None)
@@ -106,11 +106,11 @@ async def _alive(provider: ComputeProvider, handle: str | None) -> bool:
 
 
 async def _child_oom(provider: ComputeProvider, handle: str | None) -> str | None:
-    """Konteyner ayaktayken bir sureci cgroup sinirinda olduruldu mu; oyleyse cumle.
+    """Was a process killed at the cgroup limit while the container is up? If so, the sentence.
 
-    Motorun yardimci sureci (TensorRT-LLM'in MPI iscisi) olunce ana surec
-    ayakta kalir ve saglik ucu hic cevap vermez; beklemek yalnizca baslatma
-    suresini doldurur.
+    When the engine's helper process (TensorRT-LLM's MPI worker) dies, the main process
+    stays up and the health endpoint never answers; waiting only uses up the start
+    timeout.
     """
     from app.compute.base import HOST_OOM_LIMIT_MESSAGE, HOST_OOM_MESSAGE
 
@@ -123,13 +123,13 @@ async def _child_oom(provider: ComputeProvider, handle: str | None) -> str | Non
 
 
 async def _host_oom_message(provider: ComputeProvider, handle: str) -> str | None:
-    """Duran konteyner OOMKilled ise kaydedilecek cumle; degilse ya da okunamazsa None."""
+    """Sentence to record if the stopped container was OOMKilled; None if not or unreadable."""
     from app.compute.base import host_oom_message
 
     try:
         async with asyncio.timeout(10):
             outcome = await provider.wait(handle)
-    except Exception as exc:  # okunamadi: genel "kapandi" cumlesi kalir
+    except Exception as exc:  # unreadable: the generic "closed" sentence stays
         log.warning("inference.exit_state_failed", error=str(exc)[:200])
         return None
     return host_oom_message(outcome)
@@ -182,14 +182,14 @@ async def _credentials(
 
 
 def merged_weights(source: dict[str, Any]) -> tuple[str, str] | None:
-    """Birlestirilmis disa aktarimdan sunuluyorsa (onek, kova); degilse None."""
+    """(prefix, bucket) if served from a merged export; otherwise None."""
     if source.get("weights") != "merged" or not source.get("merged_prefix"):
         return None
     bucket = source.get("merged_bucket") or settings.s3_bucket_exports
     return str(source["merged_prefix"]), str(bucket)
 
 
-# --- Baslatma ----------------------------------------------------------------------
+# --- Start -------------------------------------------------------------------------
 
 
 async def start_inference_session(ctx: dict[str, Any], session_id: str) -> dict[str, Any]:
@@ -213,7 +213,7 @@ async def start_inference_session(ctx: dict[str, Any], session_id: str) -> dict[
         local = record.provider_kind == "local-process"
         record.endpoint_port = _free_port() if local else service.CONTAINER_PORT
         engine = record.engine
-        # Oturumun karti (services/gpu_devices); konteyner yalnizca onu gorur.
+        # The session's card (services/gpu_devices); the container sees only that one.
         device_index = record.device_index
         source = dict(record.source_json or {})
         config = SessionConfig.model_validate(record.config_json or {})
@@ -224,23 +224,23 @@ async def start_inference_session(ctx: dict[str, Any], session_id: str) -> dict[
             "engine": engine,
             "served_model_name": record.served_model_name,
             "base_model_ref": source.get("base_model_ref"),
-            # Indirilecek agirlik: birlestirilmis disa aktarimin dizini (tam
-            # model, LoRA yok) ya da versiyonun checkpoint'i.
+            # Weights to download: the merged export's directory (full
+            # model, no LoRA) or the version's checkpoint.
             "checkpoint_prefix": merged[0] if merged else source.get("checkpoint_prefix"),
             "weights_bucket": merged[1] if merged else settings.s3_bucket_artifacts,
-            # Host'taki motor yalnizca bu makineye; konteynerdeki motor kendi
-            # agina (yayinlanmis port YOK).
+            # An engine on the host listens only on this machine; an engine in a
+            # container on its own network (NO published port).
             "host": "127.0.0.1" if local else "0.0.0.0",
             "port": record.endpoint_port,
             "max_model_len": config.max_model_len,
             "dtype": config.dtype,
             "trust_remote_code": config.trust_remote_code,
             "vllm_args": service.vllm_args(config) if engine == inference_engines.VLLM else [],
-            # Birlesik bellekte vLLM'in KV onbellegi (bayt); konteyner olcum yapmaz.
+            # vLLM's KV cache on unified memory (bytes); the container does not measure.
             "kv_cache_bytes": decision.get("kv_cache_bytes")
             if engine == inference_engines.VLLM
             else None,
-            # TensorRT-LLM: komut satiri bayraklari ve LLM API ayarlari (YAML).
+            # TensorRT-LLM: command-line flags and LLM API settings (YAML).
             **(
                 {
                     "host_memory_min_mb": inference_engines.trtllm_host_mb(source, config),
@@ -254,7 +254,7 @@ async def start_inference_session(ctx: dict[str, Any], session_id: str) -> dict[
             ),
             "pooling_mode": source.get("pooling_mode"),
             "artifact_bucket": settings.s3_bucket_artifacts,
-            # llama.cpp (GGUF): `llama-server` bayraklari; host'ta ikilinin yolu.
+            # llama.cpp (GGUF): `llama-server` flags; path to the binary on the host.
             **(
                 {
                     "llamacpp_args": service.llamacpp_args(config),
@@ -289,7 +289,7 @@ async def start_inference_session(ctx: dict[str, Any], session_id: str) -> dict[
         workspace_path=str(workspace),
         job_token="",
         reports_events=False,
-        # Gomme modeli GPU'da hizlidir (NVIDIA); Mac'te host sureci MPS'i kullanir.
+        # The embedding model is fast on the GPU (NVIDIA); on a Mac the host process uses MPS.
         gpu_required=engine
         in {
             *inference_engines.GENERATION_ENGINES,
@@ -297,8 +297,8 @@ async def start_inference_session(ctx: dict[str, Any], session_id: str) -> dict[
             inference_engines.LLAMACPP,
         },
         allow_egress=settings.allow_training_egress,
-        # P8: oturumun taban modeli kapali/ozel bir depodaysa indirme token'i.
-        # Birlestirilmis model platformun deposundan iner; Hub'a gerek yok.
+        # P8: the download token if the session's base model is in a gated/private repo.
+        # A merged model downloads from the platform's storage; no Hub needed.
         hf_access=await hf_access.for_refs([] if merged else [source.get("base_model_ref")]),
         s3_credentials=credentials,
         log_file=str(workspace / "engine.log") if payload["host"] == "127.0.0.1" else None,
@@ -315,7 +315,7 @@ async def start_inference_session(ctx: dict[str, Any], session_id: str) -> dict[
 
     started = time.monotonic()
     try:
-        # Kira bu gorev surdukce burada; hazir olunca cron'a devredilir.
+        # The lease stays here while this task lasts; once ready it is handed to the cron.
         async with supervision.supervise(
             provider,
             launch.container_id,
@@ -355,7 +355,7 @@ async def start_inference_session(ctx: dict[str, Any], session_id: str) -> dict[
 
 
 async def _wait_until_ready(provider: ComputeProvider, session_uuid: uuid.UUID, handle: str) -> str:
-    """'ready' ya da 'stop'. Hazir olmazsa kaydi kapatir ve `_StartFailed`."""
+    """'ready' or 'stop'. If not ready, closes the record and raises `_StartFailed`."""
     deadline = time.monotonic() + settings.inference_startup_timeout_seconds
     polls = 0
     async with session_scope() as session:
@@ -377,8 +377,8 @@ async def _wait_until_ready(provider: ComputeProvider, session_uuid: uuid.UUID, 
                 raise _StartFailed("host_oom")
             if not await _alive(provider, handle):
                 tail = await provider.tail_logs(handle, lines=LOG_TAIL_LINES)
-                # Konteyner host RAM sinirinda olduruldu mu (OOMKilled): cikti
-                # bunu soylemez, yalnizca kesilir.
+                # Was the container killed at the host RAM limit (OOMKilled)? The output
+                # does not say so; it just stops.
                 host_oom = await _host_oom_message(provider, handle)
                 await provider.terminate(handle, grace_seconds=0)
                 if host_oom is not None:
@@ -399,13 +399,13 @@ async def _wait_until_ready(provider: ComputeProvider, session_uuid: uuid.UUID, 
                 raise _StartFailed("timeout")
             polls += 1
             if polls % LOG_REFRESH_POLLS == 0:
-                # Yukleme dakikalar surebilir: arayuz ilerlemeyi loglardan gorur.
+                # Loading can take minutes: the UI sees the progress from the logs.
                 tail = await provider.tail_logs(handle, lines=LOG_TAIL_LINES)
                 await _update(session_uuid, log_tail=tail or None)
             await asyncio.sleep(HEALTH_POLL_SECONDS)
 
 
-# --- Durdurma ve canli tutma ---------------------------------------------------------
+# --- Stop and keep-alive -------------------------------------------------------------
 
 
 async def _stop(provider: ComputeProvider, session_uuid: uuid.UUID, reason: str) -> bool:
@@ -419,7 +419,7 @@ async def _stop(provider: ComputeProvider, session_uuid: uuid.UUID, reason: str)
             record.stopped_at = utcnow()
             return True
         if record.status == service.STARTING:
-            # Baslatan gorev istegi gorur ve motoru kendisi durdurur.
+            # The starting task sees the request and stops the engine itself.
             return False
         record.status = service.STOPPING
         handle = record.container_id
@@ -445,7 +445,7 @@ async def stop_inference_session(ctx: dict[str, Any], session_id: str) -> dict[s
 
 
 async def keep_inference_sessions(ctx: dict[str, Any]) -> dict[str, int]:
-    """Hazir oturumlarin kirasini yeniler; suresi doldu/durduruldu/kapandi ise kapatir."""
+    """Renews the lease of ready sessions; closes those expired, stopped or closed."""
     provider = get_provider()
     async with session_scope() as session:
         rows = list(
@@ -472,7 +472,7 @@ async def keep_inference_sessions(ctx: dict[str, Any]) -> dict[str, int]:
         tail = await provider.tail_logs(handle, lines=LOG_TAIL_LINES) if handle else ""
         child_oom = await _child_oom(provider, handle)
         if child_oom is not None and handle:
-            # Calisirken bir sureci olduruldu: motor yarim kalmis olabilir.
+            # A process was killed while running: the engine may be left half working.
             with contextlib.suppress(Exception):
                 await provider.terminate(handle, grace_seconds=0)
                 await supervision.release_lease(handle)

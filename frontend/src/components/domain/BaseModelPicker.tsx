@@ -7,21 +7,21 @@ import type { CatalogModel, FormTemplate } from '@/lib/trainingForm'
 import type { Page } from '@/lib/types'
 
 /**
- * Taban model secimi (R7 / UX-3 / UX-4).
+ * Base model selection (R7 / UX-3 / UX-4).
  *
- * Iki cikmaz vardi:
- * 1. "Yalnizca dogrulanmis" varsayilan acikti; dogrulama baska donanimda
- *    yapildiysa (katalog RTX olcumleri, makine Apple Silicon) liste BOS
- *    kaliyor ve neden bos oldugu yazmiyordu (BUG-ui-2). Artik varsayilan
- *    SUNUCUNUN soyledigine gore secilir: bu makinede dogrulanmis model
- *    varsa acik, yoksa kapali (nedeni yazilir). Kullanici filtreyi acip
- *    bos liste gorurse "filtreyi kapat" ipucu tek tikla kapatir.
- * 2. Liste yalnizca modaliteye gore suzuluyordu: LLM SFT seciliyken BERT
- *    de listeleniyordu. API'nin `task_type` parametresi kullanilir; gorev
- *    icin isaretli model yoksa modalitedeki tum modellere dusulur.
+ * There were two dead ends:
+ * 1. "Verified only" was on by default; if verification ran on other
+ *    hardware (catalogue RTX measurements, machine Apple Silicon) the list
+ *    stayed EMPTY and did not say why (BUG-ui-2). Now the default follows
+ *    what the SERVER says: on if there is a verified model on this
+ *    machine, otherwise off (with the reason). If the user turns the filter
+ *    on and sees an empty list, the "turn off filter" hint turns it off in one click.
+ * 2. The list was filtered only by modality: with LLM SFT selected, BERT
+ *    was listed too. The API's `task_type` parameter is used; if no model
+ *    is marked for the task, it falls back to all models of the modality.
  *
- * Her satir, dogrulamanin HANGI donanimda yapildigini soyler; baska bir
- * makinedeki olcum "bu makinede dogrulandi" diye sunulmaz.
+ * Each row says on WHICH hardware the verification was done; a measurement
+ * from another machine is not presented as "verified on this machine".
  */
 export function BaseModelPicker({
   template,
@@ -33,8 +33,8 @@ export function BaseModelPicker({
   onChange: (id: string) => void
 }) {
   const { t } = useTranslation()
-  // null = kullanici secmedi; varsayilan dogrulanmis model olup olmadigina
-  // gore belirlenir.
+  // null = the user has not chosen; the default depends on whether there is a
+  // verified model.
   const [verifiedPreference, setVerifiedPreference] = useState<boolean | null>(null)
   const base = { modality: template.modality, limit: 100 }
   const verified = useBaseModels({ ...base, task_type: template.task_type, verified_only: true })
@@ -48,22 +48,22 @@ export function BaseModelPicker({
   const taskItems = items(forTask.data)
   const modalityItems = items(forModality.data)
 
-  // Gorev icin isaretli model yoksa modalitedeki tum modeller.
+  // If no model is marked for the task, all models of the modality.
   const taskFallback = forTask.isSuccess && taskItems.length === 0 && modalityItems.length > 0
   const allItems = taskFallback ? modalityItems : taskItems
 
-  // Varsayilan: bu makinede dogrulanmis model varsa filtre acik, yoksa
-  // kapali. Liste gelene kadar kapali sayilir; bos bir secici gosterilmez.
+  // Default: filter on if there is a verified model on this machine, otherwise
+  // off. Until the list arrives it counts as off; an empty picker is not shown.
   const verifiedEmpty = verified.isSuccess && verifiedItems.length === 0
   const verifiedAvailable = verified.isSuccess && verifiedItems.length > 0
   const selectedOutsideVerified =
     Boolean(value) && !verifiedItems.some((model) => model.id === value)
   const filterOn = verifiedPreference ?? verifiedAvailable
-  // Liste disinda kalan bir secim (klon, onceki secim) filtreyi kapali tutar;
-  // aksi halde secili model secicide gorunmezdi.
+  // A selection outside the list (clone, earlier selection) keeps the filter off;
+  // otherwise the selected model would not show in the picker.
   const useVerified = filterOn && !(selectedOutsideVerified && verifiedPreference === null)
-  // Kullanici filtreyi acikca acti ama bu makinede dogrulanmis model yok:
-  // bos liste nedeniyle birlikte gosterilir, tek tikla kapatilir.
+  // The user explicitly turned the filter on but there is no verified model on this
+  // machine: the empty list is shown with its reason and can be turned off in one click.
   const filterEmpty = useVerified && verifiedEmpty
   const models = useVerified ? verifiedItems : allItems
 
@@ -99,8 +99,8 @@ export function BaseModelPicker({
       <Checkbox
         checked={useVerified}
         onChange={(event) => {
-          // Dogrulanmis listeye donerken liste disinda kalan secim birakilir;
-          // aksi halde secicide gorunmeyen bir model secili kalirdi.
+          // Returning to the verified list drops a selection outside the list;
+          // otherwise a model not visible in the picker would stay selected.
           if (event.target.checked && selectedOutsideVerified) onChange('')
           setVerifiedPreference(event.target.checked)
         }}

@@ -1,4 +1,4 @@
-"""Is hata ozeti semasi (bkz. `app.services.failure_text`)."""
+"""Job error summary schema (see `app.services.failure_text`)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from app.services.failure_text import describe
 
 
 class FailureOut(BaseModel):
-    """`error_message`in kodlu ozeti ve AYRI ham ciktisi.
+    """Coded summary of `error_message` and the SEPARATE raw output.
 
-    `error_message` degismez; bu alan arayuzun ozeti kendi dilinde kurmasi
-    ve konteyner ciktisini ayri gostermesi icindir.
+    `error_message` is unchanged; this field lets the UI build the summary in its
+    own language and show the container output separately.
     """
 
     code: str = Field(description="Ozet cumlesinin kararli kodu (arayuz: jobFailure.<kod>).")

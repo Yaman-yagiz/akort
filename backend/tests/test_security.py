@@ -1,4 +1,4 @@
-"""Guvenlik testleri: parola, token, redaksiyon (Bolum 13)."""
+"""Security tests: password, token, redaction (Section 13)."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def test_refresh_token_has_unique_jti() -> None:
 
 
 def test_job_token_is_bound_to_run() -> None:
-    """Job token yalnizca kendi run'ina yazabilir (Bolum 6.1)."""
+    """A job token can only write to its own run (Section 6.1)."""
     token = create_job_token("job-1", "run-1")
     payload = decode_token(token, expected_type="job")
     assert payload["job_id"] == "job-1"

@@ -1,38 +1,38 @@
-"""Uyum dosyasi: AB Yapay Zeka Yasasi Ek XI yapisinda teknik dosya.
+"""Compliance dossier: a technical file in the structure of EU AI Act Annex XI.
 
-Neden bu modul var
-------------------
-Platform bir modelin nasil uretildigine dair kanitlarin cogunu zaten
-OLCUYORDU: hesaplama (FLOP), sure, enerji, veri hash'leri, sizinti
-taramasi, guven araliklari, yargic gecerliligi, tekrarlanabilirlik
-hukmu. Ama bunlar sekiz ekrana dagilmisti. Bir denetciye, musteriye ya
-da duzenleyiciye "bu model nasil uretildi" sorusunun cevabini TEK
-PARCA halinde vermenin yolu yoktu.
+Why this module exists
+----------------------
+The platform already MEASURED most of the evidence on how a model was
+produced: compute (FLOP), duration, energy, data hashes, leakage scan,
+confidence intervals, judge validity, reproducibility verdict. But these
+were spread over eight screens. There was no way to give an auditor,
+customer or regulator the answer to "how was this model produced" in ONE
+PIECE.
 
-AB Yapay Zeka Yasasi Ek XI tam olarak bu parcayi istiyor ve genel
-amacli modeller icin yukumlulukler 2 Agustos 2025'ten, yaptirimlar 2
-Agustos 2026'dan beri uygulanabiliyor.
+EU AI Act Annex XI asks for exactly this piece, and for general-purpose
+models the obligations apply since 2 August 2025 and the penalties since
+2 August 2026.
 
-Bes durum, karistirilmadan
---------------------------
-Her madde bes durumdan birini tasir:
+Five states, not mixed up
+-------------------------
+Each item carries one of five states:
 
-- `measured`: platform bunu KENDISI olctu (FLOP, sure, hash, metrik).
-- `declared`: bir insan beyan etti (lisans, amaclanan kullanim). Beyan
-  olcum degildir; dosya onu olcum gibi gostermez.
-- `derived`: dogrudan olculemedi; yonetmeligin KENDI izin verdigi
-  baska bir olcume dayandirildi. Tek ornegi 2(e): "enerji tuketimi
-  bilinmiyorsa, kullanilan hesaplama kaynaklarina dayandirilabilir."
-  Sayi UYDURULMAZ; dayanak gosterilir.
-- `missing`: gerekli ama yok. Kanit kapisi bunu gecirmez.
-- `out_of_scope`: bu platformun kapsaminda degil ve NEDENI yazili.
+- `measured`: the platform measured this ITSELF (FLOP, duration, hash, metric).
+- `declared`: a human declared it (license, intended use). A declaration is
+  not a measurement; the dossier does not show it as one.
+- `derived`: could not be measured directly; based on another measurement
+  the regulation ITSELF allows. The only example is 2(e): "where the energy
+  consumption is unknown, it may be based on the computational resources used."
+  The number is NOT MADE UP; the basis is shown.
+- `missing`: required but absent. The evidence gate does not let it pass.
+- `out_of_scope`: not within this platform's scope, and the REASON is written.
 
-"Olculmedi" ile "olculdu" ayni sey degildir; ikisini ayni rozetle
-gostermek, bu projenin kactigi hata sinifidir.
+"Not measured" and "measured" are not the same thing; showing both with the
+same badge is the class of bug this project avoids.
 
-Bu dosya hukuki bir uygunluk degerlendirmesi DEGILDIR. Ek XI'in
-YAPISINI izler ve her maddenin kanitini gosterir; yukumlulugun
-kimde oldugu (saglayici mi, alt kullanici mi) ayri bir sorudur.
+This dossier is NOT a legal conformity assessment. It follows the
+STRUCTURE of Annex XI and shows the evidence for each item; who holds the
+obligation (provider or downstream user) is a separate question.
 """
 
 from __future__ import annotations
@@ -58,12 +58,12 @@ DERIVED = "derived"
 MISSING = "missing"
 OUT_OF_SCOPE = "out_of_scope"
 
-# Kapiyi GECEN durumlar. `missing` gecmez; `out_of_scope` gecer cunku
-# gerekcesi yazilidir.
+# States that PASS the gate. `missing` does not pass; `out_of_scope` passes because
+# its reason is written.
 FILLED = frozenset({MEASURED, DECLARED, DERIVED, OUT_OF_SCOPE})
 
-# Sistemik risk esigi: kumulatif egitim hesaplamasi. Yalnizca BAGLAM
-# icin gosterilir; bu dosya hukuki siniflandirma yapmaz.
+# Systemic risk threshold: cumulative training compute. Shown only for
+# CONTEXT; this dossier makes no legal classification.
 SYSTEMIC_RISK_FLOP_THRESHOLD = 1e25
 
 DISCLAIMER = (
@@ -86,7 +86,7 @@ ENERGY_REASONS = {
 }
 
 
-# --- Model beyanlari --------------------------------------------------------
+# --- Model declarations -----------------------------------------------------
 
 USE = Section("use", "Kullanim")
 LIMITATIONS = Section("limitations", "Sinirlar")
@@ -210,9 +210,9 @@ ITEMS: tuple[AnnexItem, ...] = (
     ),
 )
 
-# NIST AI RMF 1.0 eslemesi. Yalnizca kaynagindan dogrulanabilen alt
-# kategoriler kullanilir; emin olunmayan bir kimlik yazmak, dosyanin
-# kendisinin guvenilirligini dusururdu.
+# NIST AI RMF 1.0 mapping. Only subcategories that can be verified from their
+# source are used; writing an id we are not sure of would lower the
+# credibility of the dossier itself.
 NIST_MAP: tuple[dict[str, Any], ...] = (
     {
         "function": "GOVERN",
@@ -271,7 +271,7 @@ NIST_MAP: tuple[dict[str, Any], ...] = (
 
 
 def _part(code: str, **params: Any) -> dict[str, Any]:
-    """Ozetin kodlu bir cumlesi: arayuz `dossierSummary.<kod>`dan kurar."""
+    """A coded sentence of the summary: the UI builds it from `dossierSummary.<code>`."""
     return {"code": code, "params": params}
 
 
@@ -291,11 +291,11 @@ def _item(
         "title": spec.title,
         "requirement": spec.requirement,
         "status": status,
-        # `summary` ASCII Turkce yedektir. `summary_parts` ayni ozetin kodlu
-        # cumleleri; BOS ise ozet bir insanin beyanidir (cevrilmez).
+        # `summary` is the ASCII Turkish fallback. `summary_parts` are the coded sentences of
+        # the same summary; if EMPTY, the summary is a human's declaration (not translated).
         "summary": summary,
         "summary_parts": parts or [],
-        # Maddeyi neyin destekledigi: olcum mu, beyan mi, ikisi mi.
+        # What supports the item: measurement, declaration, or both.
         "basis": basis or ([status] if status in {MEASURED, DECLARED, DERIVED} else []),
         "gaps": gaps or [],
         "details": details or {},
@@ -314,7 +314,7 @@ def _answer(answers: dict[str, Any], key: str) -> str | None:
 
 
 async def _promotion_record(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
-    """Terfinin kaydi: kim, ne zaman, kapi uygulandi mi, override edildi mi."""
+    """Record of the promotion: who, when, was the gate applied, was it overridden."""
     rows = list(
         (
             await session.execute(
@@ -347,7 +347,7 @@ async def _promotion_record(session: AsyncSession, version: ModelVersion) -> dic
 
 
 async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
-    """Model versiyonunun uyum dosyasi."""
+    """Compliance dossier of the model version."""
     context = await card_service.load_context(session, version)
     job, run = context.job, context.run
     dataset, dataset_version = context.dataset, context.dataset_version
@@ -362,7 +362,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
 
     items: list[dict[str, Any]] = []
 
-    # --- 1(a) Gorevler ----------------------------------------------------
+    # --- 1(a) Tasks -------------------------------------------------------
     intended = _answer(declarations, "intended_use")
     task_facts = {
         "task_type": dataset.task_type if dataset else None,
@@ -380,7 +380,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         )
     )
 
-    # --- 1(b) Kabul edilebilir kullanim ------------------------------------
+    # --- 1(b) Acceptable use -----------------------------------------------
     policy = _answer(declarations, "acceptable_use_policy")
     items.append(
         _item(
@@ -392,7 +392,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         )
     )
 
-    # --- 1(c) Yayin ve dagitim --------------------------------------------
+    # --- 1(c) Release and distribution ------------------------------------
     exports = [
         {
             "target": export.target,
@@ -427,7 +427,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         )
     )
 
-    # --- 1(d) Mimari ve parametreler --------------------------------------
+    # --- 1(d) Architecture and parameters ---------------------------------
     param_count = getattr(base, "param_count", None) if base is not None else None
     adapter = context.is_adapter
     architecture = {
@@ -462,7 +462,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
                         "architecture",
                         family=str(architecture["family"] or "?"),
                         param_count=int(param_count),
-                        # Ince ayar bicimi cumleyi secer (LoRA adaptoru / tam agirlik).
+                        # The fine-tuning form picks the sentence (LoRA adapter / full weights).
                         variant="adapter" if adapter else "full",
                     )
                 ],
@@ -470,7 +470,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
 
-    # --- 1(e) Modalite ve bicim -------------------------------------------
+    # --- 1(e) Modality and format -----------------------------------------
     if dataset is None:
         items.append(
             _item(
@@ -504,7 +504,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
 
-    # --- 1(f) Lisans -------------------------------------------------------
+    # --- 1(f) License ------------------------------------------------------
     base_license = getattr(base, "license", None) if base is not None else None
     data_license = dataset.license if dataset is not None else None
     license_gaps = [
@@ -529,7 +529,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         )
     )
 
-    # --- 2(a) Entegrasyon araclari ----------------------------------------
+    # --- 2(a) Integration tools -------------------------------------------
     versions = dict(repro.get("library_versions") or {})
     integration = {
         "loader": "PEFT adaptoru + taban model" if adapter else "transformers",
@@ -565,7 +565,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
 
-    # --- 2(b) Tasarim ve egitim yontemi -----------------------------------
+    # --- 2(b) Design and training method ----------------------------------
     if job is None:
         items.append(
             _item(
@@ -612,7 +612,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
                         "design",
                         template_key=job.template_key,
                         template_version=str(job.template_version),
-                        # Kimlik gibi okunur: binlik ayiriciyla bicimlenmesin.
+                        # Read like an id: must not be formatted with a thousands separator.
                         seed=str(design["seed"]) if design["seed"] is not None else "?",
                     )
                 ],
@@ -620,7 +620,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
 
-    # --- 2(c) Veri ---------------------------------------------------------
+    # --- 2(c) Data ---------------------------------------------------------
     if dataset is None or dataset_version is None:
         items.append(
             _item(
@@ -667,7 +667,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
                 )
             )
 
-    # --- 2(c) Uygunsuzluk ve yanlilik tespiti ------------------------------
+    # --- 2(c) Unsuitability and bias detection -----------------------------
     leak = dataset_facts.leakage(dataset_version)
     balance = dataset_facts.class_balance(dataset_version)
     subgroup_runs = [
@@ -728,14 +728,14 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
 
-    # --- 2(d) Hesaplama kaynaklari ----------------------------------------
+    # --- 2(d) Computational resources -------------------------------------
     accelerator = (environment.get("accelerator") or {}).get("effective")
     compute = {
         "total_flops": usage.get("total_flops"),
         "duration_seconds": usage.get("duration_seconds"),
         "gpu_hours": usage.get("gpu_hours"),
         "peak_vram_mb": usage.get("peak_vram_mb"),
-        # Sayinin NEYI olctugu (MPS'te surec RSS'i, CUDA'da GPU bellegi).
+        # WHAT the number measures (process RSS on MPS, GPU memory on CUDA).
         "peak_memory": usage.get("peak_memory"),
         "peak_host_ram_mb": usage.get("peak_host_ram_mb"),
         "gpu_hours_definition": usage.get("gpu_hours_definition"),
@@ -780,7 +780,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
 
-    # --- 2(e) Enerji -------------------------------------------------------
+    # --- 2(e) Energy -------------------------------------------------------
     energy = usage.get("energy") or {}
     if energy.get("measured"):
         carbon = energy.get("carbon") or {}
@@ -810,8 +810,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
     elif compute["duration_seconds"]:
-        # Yonetmeligin KENDI izni: "bilinmiyorsa hesaplama kaynaklarina
-        # dayandirilabilir". Bir kWh sayisi URETILMEZ; dayanak gosterilir.
+        # The regulation's OWN allowance: "where unknown, it may be based on the
+        # computational resources". No kWh number is PRODUCED; the basis is shown.
         reason_code = str(energy.get("reason"))
         reason = ENERGY_REASONS.get(reason_code, "Enerji olculemedi.")
         items.append(
@@ -821,8 +821,8 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
                 f"{reason} Ek XI 2(e) geregi hesaplama kaynaklarina dayandirildi "
                 "(bkz. 2d); kWh degeri uretilmedi.",
                 parts=[
-                    # Nedenin cumlesi `variant` ile secilir; bilinmeyen neden
-                    # genel cumleye (`energy_reason`) duser.
+                    # The reason's sentence is chosen by `variant`; an unknown reason
+                    # falls back to the generic sentence (`energy_reason`).
                     _part("energy_reason", variant=reason_code)
                     if reason_code in ENERGY_REASONS
                     else _part("energy_reason"),
@@ -843,7 +843,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
 
-    # --- Bolum 2.1 Degerlendirme ------------------------------------------
+    # --- Section 2.1 Evaluation -------------------------------------------
     evaluations = []
     for evaluation, suite in context.evaluations:
         if evaluation.is_mock:
@@ -894,7 +894,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
             )
         )
 
-    # --- Bolum 2.2 / 2.3 --------------------------------------------------
+    # --- Section 2.2 / 2.3 ------------------------------------------------
     items.append(
         _item(
             _spec("s2-2"),
@@ -929,9 +929,9 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
         if entry.get("out_of_scope"):
             status = OUT_OF_SCOPE
         elif "promotion" in entry["items"]:
-            # Denetim kaydi her terfiyi yazar. Terfi edilmis ama kaydi
-            # olmayan bir versiyon tutarsizliktir; henuz terfi edilmemis
-            # bir versiyon icin kayit olmamasi ise dogrudur.
+            # The audit log records every promotion. A promoted version without a
+            # record is an inconsistency; no record for a version not yet promoted
+            # is correct.
             status = (
                 MISSING if version.status == "promoted" and not promotion["events"] else MEASURED
             )
@@ -973,7 +973,7 @@ async def build(session: AsyncSession, version: ModelVersion) -> dict[str, Any]:
 
 
 def gate(dossier: dict[str, Any]) -> dict[str, Any]:
-    """Kanit kapisi icin ozet: eksik madde var mi, hangileri."""
+    """Summary for the evidence gate: are any items missing, and which."""
     summary = dossier.get("summary") or {}
     return {
         "complete": bool(summary.get("complete")),
@@ -983,7 +983,7 @@ def gate(dossier: dict[str, Any]) -> dict[str, Any]:
 
 
 def render_markdown(dossier: dict[str, Any]) -> str:
-    """Dosyanin okunabilir bicimi. JSON ile AYNI veriden uretilir."""
+    """Readable form of the dossier. Produced from the SAME data as the JSON."""
     labels = {
         MEASURED: "OLCULDU",
         DECLARED: "BEYAN",

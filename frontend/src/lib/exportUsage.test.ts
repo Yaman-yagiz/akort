@@ -71,7 +71,7 @@ describe('donanim: uyumsuzluk kapasite asimi degildir', () => {
 describe('grafik: seyrek seriler', () => {
   it('seyrek seri (her N adimda bir degerlendirme) nokta ile cizilir', () => {
     expect(needsDots({ key: 'a', label: 'a', points: [{ step: 8, value: 0.4 }] })).toBe(true)
-    // Uc olcum arasina yumusak egri cekmek olculmemis ara degerler uyduruyordu.
+    // Drawing a smooth curve between three measurements made up unmeasured in-between values.
     expect(
       needsDots({
         key: 'b',

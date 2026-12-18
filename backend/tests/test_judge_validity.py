@@ -1,11 +1,11 @@
-"""Yargicin GECERLILIGI: pozisyon yanliligi ve uc degerli hukum.
+"""The judge's VALIDITY: position bias and a three-valued verdict.
 
-Determinizm olculuyordu ve tutuyordu. Ama 21 yargic, 9 saglayici ve
-yaklasik 541.000 yargi uzerinde yapilan calisma (arXiv 2606.19544)
-sunu buldu: tekrar-testi guvenilirligi >0.95 olan IKI URETIM
-yargicinda, ciddi pozisyon yanliligi (>0.10) ayni anda bulunuyor.
+Determinism was measured and it held. But a study of 21 judges, 9 providers and
+about 541,000 judgements (arXiv 2606.19544) found: in TWO PRODUCTION judges
+with test-retest reliability >0.95, serious position bias (>0.10) is present
+at the same time.
 
-Bizim olctugumuz sey tam olarak tekrar-testi guvenilirligiydi.
+What we measured was exactly test-retest reliability.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def _verdict(**overrides: Any) -> dict[str, Any]:
     return apply_judge_validity({**MEASURED_BASE, **overrides})["validity"]
 
 
-# --- Pozisyon takasinin matematigi ----------------------------------------
+# --- The math of position swapping ----------------------------------------
 
 
 def _pairs(first: int | None, second: int | None, count: int = 40) -> list[dict[str, Any]]:
@@ -55,10 +55,10 @@ def _pairs(first: int | None, second: int | None, count: int = 40) -> list[dict[
 
 
 def test_a_content_driven_judge_shows_no_position_preference() -> None:
-    """Icerige bakan yargic, ayni icerigi iki sirada da secer.
+    """A judge that looks at content picks the same content in both orders.
 
-    Cevap 1 = model, cevap 2 = altin. Altin her iki sirada da
-    kazanirsa ilk konum orani tam 0.50 cikar.
+    Answer 1 = model, answer 2 = gold. If gold wins in both orders the
+    first-position rate comes out at exactly 0.50.
     """
     summary = judge.summarize_position_probe(_pairs(2, 1))
     assert summary is not None
@@ -74,13 +74,13 @@ def test_a_judge_that_always_picks_the_first_slot_is_caught() -> None:
     assert summary["first_position_rate"] == 1.0
     assert summary["position_bias"] == 0.5
     assert summary["position_biased"] is True
-    # Ayni cift iki sirada iki farkli icerik secmis: celiski.
+    # The same pair picked two different contents in the two orders: a conflict.
     assert summary["conflict_rate"] == 1.0
     assert summary["inconsistent"] is True
 
 
 def test_a_judge_that_always_picks_the_second_slot_is_caught_too() -> None:
-    """Yanlilik iki yone de olabilir; mutlak sapma olculur."""
+    """Bias can go either way; the absolute deviation is measured."""
     summary = judge.summarize_position_probe(_pairs(2, 2))
     assert summary is not None
     assert summary["first_position_rate"] == 0.0
@@ -89,9 +89,9 @@ def test_a_judge_that_always_picks_the_second_slot_is_caught_too() -> None:
 
 
 def test_unreadable_decisions_are_counted_not_treated_as_a_preference() -> None:
-    """Okunamayan karar bir tercih DEGILDIR.
+    """An unreadable decision is NOT a preference.
 
-    Orana katmak, yargicin sessizligini bir yargi saymak olurdu.
+    Counting it in the rate would treat the judge's silence as a judgement.
     """
     mixed = _pairs(2, 1, count=30) + _pairs(None, None, count=10)
     summary = judge.summarize_position_probe(mixed)
@@ -115,7 +115,7 @@ def test_a_small_probe_is_marked_underpowered() -> None:
     assert any("cift karsilastirildi" in w for w in summary["warnings"])
 
 
-# --- Uc degerli hukum ------------------------------------------------------
+# --- Three-valued verdict --------------------------------------------------
 
 
 def test_all_checks_measured_and_passed_is_trusted() -> None:
@@ -126,11 +126,11 @@ def test_all_checks_measured_and_passed_is_trusted() -> None:
 
 
 def test_an_unmeasured_check_never_counts_as_a_pass() -> None:
-    """Bu, fazin tum noktasi.
+    """This is the whole point of the phase.
 
-    Once `trustworthy` olculen iki seye bakip "guvenilir" diyordu.
-    Simdi olculmeyen her sey adiyla listelenir ve hukum yukariya
-    yuvarlanmaz.
+    Before, `trustworthy` looked at the two measured things and said "trustworthy".
+    Now everything unmeasured is listed by name and the verdict is not
+    rounded up.
     """
     verdict = _verdict(position=None, human_agreement=None, reference_mean=None)
     assert verdict["verdict"] == "unverified"
@@ -143,7 +143,7 @@ def test_an_unmeasured_check_never_counts_as_a_pass() -> None:
 
 
 def test_position_bias_alone_makes_the_judge_untrusted() -> None:
-    """Diger butun kontroller gecse bile."""
+    """Even if all other checks pass."""
     biased = {
         **MEASURED_BASE["position"],
         "position_biased": True,
@@ -168,31 +168,31 @@ def test_a_kappa_below_the_floor_makes_the_judge_untrusted() -> None:
     )
     assert verdict["verdict"] == "untrusted"
     assert verdict["failed"] == ["human_agreement"]
-    # Ham eslesmenin ne kadar sistigi mesajda YAZAR: %72 gorunen uyumun
-    # 41 puani sansa dusuyor.
+    # The message SAYS how inflated the raw agreement is: of the apparent 72%
+    # agreement, 41 points are due to chance.
     detail = next(c["detail"] for c in verdict["checks"] if c["name"] == "human_agreement")
     assert "41" in detail and "72" in detail
 
 
 def test_the_reference_check_is_actually_performed_now() -> None:
-    """Modul aciklamasi bu kontrolu VAAT EDIYORDU ama yapilmiyordu.
+    """The module description PROMISED this check but it was not done.
 
-    `reference_mean` hesaplaniyor, ekranda gosteriliyor ve modelin
-    ortalamasiyla hic karsilastirilmiyordu.
+    `reference_mean` was computed and shown on screen, and never compared
+    with the model's mean.
     """
-    # Altin cevap modelin cevabindan yuksek puanlanmis: gecer.
+    # The gold answer scored higher than the model's answer: passes.
     assert _verdict(reference_mean=4.5)["verdict"] == "trusted"
-    # Ayni puanlanmis: yargic ikisini AYIRAMIYOR.
+    # Scored the same: the judge CANNOT TELL the two apart.
     verdict = _verdict(reference_mean=3.2)
     assert verdict["verdict"] == "untrusted"
     assert verdict["failed"] == ["reference_discrimination"]
 
 
 def test_the_reference_failure_names_both_readings() -> None:
-    """Iki okumasi var ve ikisi de yazilmali.
+    """There are two readings and both must be written.
 
-    Yargic ayirt etmiyor OLABILIR; model gercekten referans duzeyinde
-    de OLABILIR. Tek okumayi yazmak, digerini gizlemek olurdu.
+    The judge MAY not discriminate; the model MAY also really be at reference
+    level. Writing only one reading would hide the other.
     """
     verdict = _verdict(reference_mean=3.0)
     detail = next(c["detail"] for c in verdict["checks"] if c["name"] == "reference_discrimination")
@@ -201,7 +201,7 @@ def test_the_reference_failure_names_both_readings() -> None:
 
 
 def test_every_check_appears_with_a_status_and_a_reason() -> None:
-    """Gerekcesiz hukum, hukum degildir."""
+    """A verdict without reasons is not a verdict."""
     verdict = _verdict(position=None)
     names = {c["name"] for c in verdict["checks"]}
     assert names == {
@@ -217,11 +217,11 @@ def test_every_check_appears_with_a_status_and_a_reason() -> None:
 
 
 def test_every_check_carries_a_code_and_the_numbers_of_its_sentence() -> None:
-    """Arayuz cumleyi kendi dilinde kurar; sunucunun metni ASCII Turkce yedektir.
+    """The UI builds the sentence in its own language; the server text is an ASCII Turkish fallback.
 
-    Eskiden yalnizca `detail` vardi ("Orneklerin %38'i puanlanamadi") ve
-    Ingilizce arayuzde de Turkce gorunuyordu; sayi da dile gore
-    bicimlenemiyordu.
+    There used to be only `detail` ("Orneklerin %38'i puanlanamadi"), and it
+    showed in Turkish in the English UI too; the number could not be
+    formatted per language either.
     """
     verdict = _verdict(parse_failure_rate=0.375)
     by_name = {check["name"]: check for check in verdict["checks"]}
@@ -231,7 +231,7 @@ def test_every_check_carries_a_code_and_the_numbers_of_its_sentence() -> None:
     readability = by_name["readability"]
     assert readability["code"] == "parse_failures_high"
     assert readability["params"] == {"unreadable_fraction": 0.375}
-    assert "%38" in readability["detail"]  # eski metin yedek olarak kalir
+    assert "%38" in readability["detail"]  # the old text stays as a fallback
     assert by_name["discrimination"]["params"] == {"distinct_scores": 3}
     assert by_name["human_agreement"]["params"]["interpretation"] == "iyi"
 
@@ -239,8 +239,8 @@ def test_every_check_carries_a_code_and_the_numbers_of_its_sentence() -> None:
 def test_a_failed_position_check_names_each_reason_by_code() -> None:
     position = judge.summarize_position_probe(_pairs(1, 1, count=8))
     assert position is not None
-    # Her iki sirada da ilk konumu secen yargic: yanli, celiskili ve 8 cift
-    # az. Uyari metinleri ve kodlari ayni sirada uretilir.
+    # A judge that picks the first position in both orders: biased, conflicting,
+    # and 8 pairs are too few. Warning texts and codes are produced in the same order.
     assert [item["code"] for item in position["warning_items"]] == [
         "position_biased",
         "position_inconsistent",
@@ -257,13 +257,13 @@ def test_a_failed_position_check_names_each_reason_by_code() -> None:
     assert check["code"] == "position_failed"
     codes = [part["code"] for part in check["parts"]]
     assert codes[: len(position["warning_items"])] == [i["code"] for i in position["warning_items"]]
-    # 8 cift en az 20'nin altinda: gerekcenin sonunda cekince var.
+    # 8 pairs is below the minimum of 20: the reasoning ends with a caveat.
     assert codes[-1] == "position_caveat"
     assert check["parts"][-1]["params"]["minimum_pairs"] == judge.MIN_POSITION_PROBE
 
 
 def test_a_legacy_position_block_without_codes_keeps_the_server_sentence() -> None:
-    """Kodsuz (eski) pozisyon blogunda gerekceler kurulamaz; `parts` bos kalir."""
+    """In an old position block without codes no reasons can be built; `parts` stays empty."""
     legacy = {
         **MEASURED_BASE["position"],
         "position_biased": True,
@@ -281,14 +281,14 @@ def test_an_unreadable_position_probe_carries_a_reason_code() -> None:
     summary = judge.summarize_position_probe(_pairs(None, None, count=5))
     assert summary is not None
     assert summary["reason_code"] == "position_no_decision"
-    assert summary["reason"]  # ASCII Turkce yedek
+    assert summary["reason"]  # ASCII Turkish fallback
 
 
 def test_applying_the_verdict_twice_gives_the_same_answer() -> None:
-    """Fonksiyon gozlemler gelmeden once ve sonra cagirilir.
+    """The function is called before and after observations arrive.
 
-    Idempotent olmasaydi ikinci cagri birinciden farkli bir hukum
-    uretebilir ve hangisinin gecerli oldugu belirsiz olurdu.
+    If it were not idempotent, the second call could produce a different
+    verdict from the first and it would be unclear which one is valid.
     """
     once = apply_judge_validity(dict(MEASURED_BASE))
     twice = apply_judge_validity(once)
@@ -297,11 +297,11 @@ def test_applying_the_verdict_twice_gives_the_same_answer() -> None:
 
 
 def test_the_pairwise_prompt_is_not_part_of_the_fingerprint() -> None:
-    """Parmak izi PUANLARIN karsilastirilabilirligini isaretler.
+    """The fingerprint marks the comparability of SCORES.
 
-    Takas istemi puan uretmez, yargicin kendisini olcer. Iceri
-    alinsaydi bu olcumun eklenmesi TUM gecmis puanlari
-    karsilastirilamaz gosterirdi - oysa puanlar degismedi.
+    The swap prompt produces no score, it measures the judge itself. Had it
+    been included, adding this measurement would have shown ALL past scores as
+    not comparable - although the scores did not change.
     """
     rubric = [{"key": "dogruluk", "description": "Cevap dogru mu"}]
     config = {"judge": {"enabled": True, "rubric": rubric}}

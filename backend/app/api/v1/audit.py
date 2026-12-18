@@ -1,9 +1,9 @@
-"""Audit log goruntuleme ve disa aktarma (Bolum 13.3).
+"""Audit log viewing and export (Section 13.3).
 
-Audit kayitlari DEGISTIRILEMEZ: bu router yalnizca okuma ve disa aktarma
-sunar; guncelleme veya silme endpoint'i yoktur. Tek silme yolu
-yapilandirilmis saklama suresidir (`AUDIT_RETENTION_DAYS`, CPU worker'in
-gunluk isi) ve o temizligin kendisi de denetim kaydina yazilir.
+Audit records are IMMUTABLE: this router offers only reading and exporting;
+there is no update or delete endpoint. The only deletion path is the configured
+retention period (`AUDIT_RETENTION_DAYS`, a daily job of the CPU worker), and
+that cleanup itself is also written to the audit log.
 """
 
 from __future__ import annotations
@@ -92,10 +92,10 @@ def _filters(
     until: datetime | None,
     search: str | None,
 ) -> list[Any]:
-    """Liste ve disa aktarma AYNI filtreleri kullanir.
+    """The list and the export use the SAME filters.
 
-    Iki ayri filtre kodu olsaydi ekranda gorulen ile indirilen dosya
-    ayrisabilirdi - denetci iki farkli gercek gorurdu.
+    With two separate filter codes, what is seen on screen and the downloaded file
+    could diverge - the auditor would see two different truths.
     """
     filters: list[Any] = []
     if action:
@@ -168,10 +168,10 @@ async def export_audit_logs(
     since: datetime | None = Query(default=None),
     until: datetime | None = Query(default=None),
 ) -> StreamingResponse:
-    """Kayitlar parca parca, eskiden yeniye akitilir; bellege toplanmaz.
+    """Records are streamed in chunks, oldest to newest; they are not collected in memory.
 
-    Disa aktarimin KENDISI de kayda gecer: denetim kaydini kimin ne zaman
-    disari aldigi, kaydin kendisi kadar onemlidir.
+    The export ITSELF is recorded too: who took the audit log out and when is as
+    important as the log itself.
     """
     from app.services.audit import AuditAction, record_audit
 
@@ -209,13 +209,13 @@ async def export_audit_logs(
             writer = csv.writer(buffer)
             writer.writerow(EXPORT_COLUMNS)
             yield buffer.getvalue()
-        # Istegin oturumu yanit akarken kapanmis olabilir (bagimlilik
-        # cikisi yanittan once calisir); akis kendi oturumunu acar.
+        # The request's session may be closed while the response streams (the
+        # dependency teardown runs before the response); the stream opens its own session.
         from app.db.session import session_scope
 
-        # Keyset sayfalama: her parti son gorulen (ts, id)'den devam eder.
-        # Eskiden OFFSET kullaniliyordu; her parti o ana kadarki TUM satirlari
-        # yeniden tariyordu (1M satirda disa aktarma O(n^2): ~250 sn).
+        # Keyset pagination: each batch continues from the last seen (ts, id).
+        # OFFSET used to be used; each batch rescanned ALL rows up to that point
+        # (export on 1M rows was O(n^2): ~250 s).
         cursor: tuple[datetime, uuid.UUID] | None = None
         while True:
             stmt = select(AuditLog)
@@ -223,7 +223,7 @@ async def export_audit_logs(
                 stmt = stmt.where(condition)
             if cursor is not None:
                 last_ts, last_id = cursor
-                # `ts >= x` indeksi kullanir; ayni ts'deki esitlik id ile cozulur.
+                # `ts >= x` uses the index; ties on the same ts are broken by id.
                 stmt = stmt.where(
                     AuditLog.ts >= last_ts,
                     or_(AuditLog.ts > last_ts, AuditLog.id > last_id),
@@ -265,12 +265,12 @@ async def export_audit_logs(
     "/facets", summary="Filtrelenebilir degerler ve sayilari", dependencies=[Allow("audit:read")]
 )
 async def list_facets(session: DbSession, _admin: CurrentUser) -> dict[str, Any]:
-    """Arayuzun filtre kutularini dolduran degerler.
+    """Values that fill the UI's filter boxes.
 
-    Liste KAYNAK KODDAN gelir (`AuditAction`), yalnizca veritabaninda
-    gorulenlerden degil: arayuzde elle tutulan bir kopya vardi ve 39
-    islemin 19'unu iceriyordu; kalanlar hic filtrelenemiyordu. Sayilar
-    veritabanindan gelir, boylece hangi islemin kaydi oldugu gorulur.
+    The list comes FROM THE SOURCE CODE (`AuditAction`), not only from what is seen
+    in the database: the UI had a hand-kept copy that contained 19 of the 39
+    actions; the rest could not be filtered at all. Counts come from the database,
+    so it is visible which action has records.
     """
     action_counts = {
         row[0]: int(row[1])
@@ -296,8 +296,8 @@ async def list_facets(session: DbSession, _admin: CurrentUser) -> dict[str, Any]
     }
 
     known = known_actions()
-    # Kodda olmayan ama kayitta bulunan bir islem gizlenmez: eski bir surum
-    # yazmis olabilir ve denetim kaydi degistirilemez.
+    # An action that is in the records but not in the code is not hidden: an older
+    # version may have written it and the audit log cannot be changed.
     extra = sorted(set(action_counts) - set(known))
 
     return {

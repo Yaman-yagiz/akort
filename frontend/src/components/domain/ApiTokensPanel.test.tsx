@@ -103,7 +103,7 @@ describe('ApiTokensPanel: olusturma, kopyalama ve iptal', () => {
     expect(writeText).toHaveBeenCalledWith('akt_ab12cd34_gizli')
     expect(lastToast()).toMatchObject({ tone: 'ok', title: t('app.copied') })
 
-    // Pencere kapaninca token bellekte kalmaz; listede yalnizca onek gorunur.
+    // When the dialog closes the token does not stay in memory; the list shows only the prefix.
     await userEvent.click(within(created).getByRole('button', { name: t('app.close') }))
     expect(screen.queryByText('akt_ab12cd34_gizli')).toBeNull()
     expect(await screen.findByText('training:write')).toBeInTheDocument()

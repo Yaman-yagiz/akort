@@ -1,12 +1,12 @@
 /**
- * Klavye kisayollari: TEK kaynak.
+ * Keyboard shortcuts: the SINGLE source.
  *
- * Ayni tablo hem `?` penceresinde hem komut paletinde ipucu olarak
- * gosterilir ve global dinleyici de buradan calisir; uc ayri liste
- * birbirinden habersiz ayrisirdi.
+ * The same table is shown both in the `?` window and as hints in the command
+ * palette, and the global listener also works from it; three separate lists
+ * would drift apart unaware of each other.
  *
- * Gezinme "g" + harf (Linear/GitHub kalibi): once `g`, sonra kisa sure
- * icinde harf. Tek tuslu gezinme yazarken yanlislikla tetiklenirdi.
+ * Navigation is "g" + letter (the Linear/GitHub pattern): first `g`, then a
+ * letter shortly after. Single-key navigation fired by accident while typing.
  */
 
 export interface NavShortcut {
@@ -34,17 +34,17 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { keys: ['g', 's'], to: '/app/settings', labelKey: 'nav.settings' },
 ]
 
-/** Bir rotanin kisayolu (palet ipucu icin). */
+/** A route's shortcut (for the palette hint). */
 export function shortcutFor(to: string): string[] | undefined {
   return NAV_SHORTCUTS.find((item) => item.to === to)?.keys
 }
 
-/** Ikinci tus icin beklenen en uzun sure. */
+/** Longest time to wait for the second key. */
 export const SEQUENCE_TIMEOUT_MS = 1200
 
 /**
- * "g" + harf dizisini cozer. Saf fonksiyon: zaman disaridan verilir, bu
- * yuzden test edilebilir.
+ * Resolves a "g" + letter sequence. Pure function: the time is passed in, so
+ * it can be tested.
  */
 export function createSequenceMatcher(
   shortcuts: NavShortcut[] = NAV_SHORTCUTS,
@@ -52,7 +52,7 @@ export function createSequenceMatcher(
 ) {
   let pending: { key: string; at: number } | null = null
   return {
-    /** `pending`: ilk tus alindi; `NavShortcut`: dizi tamamlandi; `null`: eslesme yok. */
+    /** `pending`: first key received; `NavShortcut`: sequence complete; `null`: no match. */
     handle(key: string, now: number): NavShortcut | 'pending' | null {
       const lowered = key.toLowerCase()
       if (pending && now - pending.at <= timeoutMs) {
@@ -75,8 +75,8 @@ export function createSequenceMatcher(
 }
 
 /**
- * Kullanici bir alana yaziyorsa kisayol calismaz: "g" harfi bir arama
- * kutusunda sayfa degistirmemeli.
+ * Shortcuts do not fire while the user is typing in a field: the letter "g" in
+ * a search box must not change the page.
  */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!target || typeof (target as HTMLElement).closest !== 'function') return false
@@ -89,7 +89,7 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   )
 }
 
-/** Kisayol penceresini uygulamanin herhangi bir yerinden acmak icin. */
+/** To open the shortcuts window from anywhere in the app. */
 export const SHORTCUTS_OPEN_EVENT = 'akort:open-shortcuts'
 
 export function openShortcuts() {

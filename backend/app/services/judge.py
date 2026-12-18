@@ -1,55 +1,56 @@
-"""LLM-as-judge: rubrikli puanlama ve yargicin KENDI guvenilirligi.
+"""LLM-as-judge: rubric scoring and the judge's OWN reliability.
 
-Neden gerekli
--------------
-Uretken gorevlerde `exact_match` neredeyse her zaman sifirdir ve ROUGE-L
-kelime ortusmesini olcer, talimat takibini degil. Iki cevaptan hangisinin
-DAHA IYI oldugunu bu metrikler soylemez.
+Why it is needed
+----------------
+In generative tasks `exact_match` is almost always zero and ROUGE-L
+measures word overlap, not instruction following. These metrics do not
+say which of two answers is BETTER.
 
-Neden dikkatli olmak gerekiyor
-------------------------------
-Yargic da bir modeldir. Kendi belirsizligini, kendi onyargisini ve kendi
-hatasini tasir. Bir sayi uretmesi, o sayinin bir sey olctugu anlamina
-gelmez. Bu yuzden burada uc sey ZORUNLUDUR:
+Why care is needed
+------------------
+The judge is a model too. It carries its own uncertainty, its own bias
+and its own errors. Producing a number does not mean the number
+measures something. So three things are MANDATORY here:
 
-1. **Deterministiklik.** Sicaklik sifir, ornekleme kapali. Ayni cevap
-   iki kez puanlandiginda ayni sayi cikmalidir; aksi halde iki kez
-   bakilan bir rapor iki farkli sonuc gosterir.
+1. **Determinism.** Temperature zero, sampling off. When the same answer
+   is scored twice the same number must come out; otherwise a report
+   looked at twice shows two different results.
 
-2. **Kimlik.** Hangi model, hangi rubrik, hangi olcek. Yargic
-   degistiginde puanlar KARSILASTIRILAMAZ; bunu bilmek icin neyin
-   kullanildigi yazili olmalidir.
+2. **Identity.** Which model, which rubric, which scale. When the judge
+   changes, the scores are NOT COMPARABLE; to know this, what was
+   used must be written down.
 
-3. **Gecerlilik kontrolu.** Yargicin kendisi olculur:
-   - `parse_failure_rate`: kac cevabi okunamadi,
-   - puan dagilimi: her seye 5 veren bir yargic hicbir sey soylemez,
-   - **referans kontrolu**: altin cevabin kendisi puanlanir. Iyi bir
-     yargic onu modelin cevabindan YUKSEK puanlamalidir. Aradaki fark
-     kapaliysa yargic ayirt etmiyordur ve puanina guvenilmez.
-   - **pozisyon takasi**: iki cevap IKI SIRAYLA da karsilastirilir.
-     Ayrintisi asagida.
+3. **Validity check.** The judge itself is measured:
+   - `parse_failure_rate`: how many answers could not be read,
+   - score distribution: a judge that gives 5 to everything says nothing,
+   - **reference check**: the gold answer itself is scored. A good
+     judge must score it HIGHER than the model's answer. If the gap
+     is closed, the judge does not discriminate and its score cannot be trusted.
+   - **position swap**: two answers are compared in BOTH ORDERS.
+     Details below.
 
-Determinizm neden yetmiyor
---------------------------
-Yukaridaki birinci madde (determinizm) olculuyordu ve tutuyordu. Ama
-21 yargic, 9 saglayici ve yaklasik 541.000 yargi uzerinde yapilan
-sistematik calisma (arXiv 2606.19544) su bulguyu veriyor:
+Why determinism is not enough
+-----------------------------
+The first item above (determinism) was measured and held. But a
+systematic study over 21 judges, 9 providers and about 541,000
+judgments (arXiv 2606.19544) gives this finding:
 
-    Tekrar-testi guvenilirligi >0.95 olan IKI URETIM YARGICINDA,
-    ciddi pozisyon yanliligi (>0.10) ayni anda bulundu.
+    In TWO PRODUCTION JUDGES with test-retest reliability >0.95,
+    severe position bias (>0.10) was found at the same time.
 
-Bizim olctugumuz sey tam olarak tekrar-testi guvenilirligiydi. Yani
-"guvenilir" dedigimiz bir yargic pozisyon yanlisi olabilir ve bunu
-goremiyorduk.
+What we measured was exactly test-retest reliability. So a judge we
+called "reliable" could be position-biased and we could not see
+it.
 
-Pozisyon takasi ayni ciftin iki cevabini iki SIRAYLA da sorar. Yargic
-icerige bakiyorsa iki sirada da ayni cevabi secer. Pozisyona bakiyorsa
-ikisinde de AYNI KONUMU secer ve iki yanit birbiriyle celisir. Olcum
-bu celiskiyi sayar; sayilan sey bir goru degil, gozlemdir.
+A position swap asks about the two answers of the same pair in both
+ORDERS. If the judge looks at content, it picks the same answer in both
+orders. If it looks at position, it picks the SAME POSITION in both and
+the two replies contradict each other. The measurement counts this
+contradiction; what is counted is an observation, not an opinion.
 
-Tasarim notu: istem (prompt) sablonu BURADA uretilir ve spec icinde
-kosturucuya gonderilir. Kosturucu yalnizca yerine koyar. Boylece rubrik
-bicimi tek yerde tanimlidir; iki kopya birbirinden ayrilamaz.
+Design note: the prompt template is generated HERE and sent to the
+runner inside the spec. The runner only fills it in. So the rubric
+format is defined in one place; two copies cannot drift apart.
 """
 
 from __future__ import annotations
@@ -60,55 +61,55 @@ from typing import Any
 
 from app.core.errors import ValidationError
 
-# Rubrik olcegi. Alt sinir 1'dir: 0, "puanlanamadi" icin ayrilmistir ve
-# ikisi karistirilirsa ortalama sessizce asagi kayar.
+# Rubric scale. The lower bound is 1: 0 is reserved for "could not score" and
+# if the two are mixed up the average silently drifts down.
 MIN_SCALE = 1
 MAX_SCALE = 10
 DEFAULT_SCALE = (1, 5)
 
-# Yargic yalnizca bir sayi yazmalidir; uzun gerekce hem yavastir hem de
-# ayristirmayi zorlastirir.
+# The judge must write only a number; a long justification is both slow and
+# harder to parse.
 DEFAULT_MAX_NEW_TOKENS = 8
 
-# Pozisyon takasinin AYRI butcesi var ve daha genis.
+# The position swap has a SEPARATE, larger budget.
 #
-# Canli olculdu: 8 token ile Qwen2.5-1.5B takas isteminde "**DAHA IYI
-# CEV" yazip butceyi tuketiyor ve rakama hic gelmiyordu. Sekiz ciftin
-# sekizi de okunamadi.
+# Measured live: with 8 tokens Qwen2.5-1.5B wrote "**DAHA IYI
+# CEV" to the swap prompt, used up the budget and never got to the digit.
+# Eight pairs out of eight could not be read.
 #
-# Neden ayri: puanlama istemi TEK BIR SAYI istiyor ve modeller ona
-# dogrudan rakamla yanit veriyor. Takas istemi bir SECIM istiyor ve
-# modeller once basligi tekrarlayip sonra secimi yaziyor. Iki farkli
-# cikti bicimi, iki farkli butce demektir; tek butce paylasmalari
-# olcumun kendisini dusuruyordu.
+# Why separate: the scoring prompt asks for A SINGLE NUMBER and models
+# answer it directly with a digit. The swap prompt asks for a CHOICE and
+# models first repeat the heading, then write the choice. Two different
+# output formats mean two different budgets; sharing one budget
+# dragged down the measurement itself.
 DEFAULT_PAIRWISE_MAX_NEW_TOKENS = 24
 
-# En fazla kac olcut. Uzun rubrik istemi sisirir ve kucuk modeller
-# sonunu gormez.
+# Maximum number of criteria. A long rubric bloats the prompt and small models
+# do not see its end.
 MAX_CRITERIA = 6
 
-# Referans kontrolu icin ornek sayisi. Tum sette yapmak maliyeti iki
-# katina cikarir; ayirt etme yetisini olcmek icin bir ornek yeterlidir.
+# Number of samples for the reference check. Doing it on the whole set doubles
+# the cost; one sample is enough to measure the ability to discriminate.
 DEFAULT_REFERENCE_PROBE = 20
 
-# Pozisyon takasi icin ornek sayisi. Her ornek IKI cagri demektir
-# (iki sira), yani 20 ornek 40 cagri eder. Tum sette yapmak puanlama
-# maliyetini ikiye katlardi ve yanliligi olcmek icin gerekmiyor:
-# yanlilik yargicin ozelligidir, ornegin degil.
+# Number of samples for the position swap. Each sample means TWO calls
+# (two orders), so 20 samples make 40 calls. Doing it on the whole set would
+# double the scoring cost and is not needed to measure bias:
+# bias is a property of the judge, not of the sample.
 DEFAULT_POSITION_PROBE = 20
 
-# Bu sayinin altinda pozisyon oraninin kendisi gurultudur. 20 ornekte
-# +-0.10'luk bir sapma ~%37 olasilikla sanstan cikar; olcum yapilir ama
-# "az ornek" olarak isaretlenir.
+# Below this number the position rate itself is noise. With 20 samples a
+# +-0.10 deviation arises by chance with ~37% probability; the measurement
+# is made but flagged as "few samples".
 MIN_POSITION_PROBE = 20
 
-# Literaturdeki ciddi yanlilik esigi: ilk konumun secilme oraninin
-# 0.5'ten sapmasi. arXiv 2606.19544 bu esigi asan iki URETIM yargici
-# buldu - ve ikisi de tekrar-testi guvenilirliginden gecmisti.
+# Severe-bias threshold from the literature: deviation of the first-position
+# pick rate from 0.5. arXiv 2606.19544 found two PRODUCTION judges over this
+# threshold - and both had passed test-retest reliability.
 POSITION_BIAS_THRESHOLD = 0.10
 
-# Iki siranin birbiriyle celisme orani. Bunun uzeri, yargicin ayni
-# ciftte iki farkli karar verdigi anlamina gelir.
+# Rate at which the two orders contradict each other. Above this, the judge
+# gives two different verdicts on the same pair.
 CONFLICT_RATE_THRESHOLD = 0.20
 
 PROMPT_TEMPLATE = """Sen tarafsiz bir degerlendiricisin.
@@ -129,13 +130,12 @@ DEGERLENDIRILECEK CEVAP:
 {low}-{high} arasinda TEK BIR TAM SAYI yaz. Baska hicbir sey yazma.
 PUAN:"""
 
-# Pozisyon takasi istemi. Puanlama isteminden AYRIDIR ve puanlari
-# etkilemez: burada sorulan sey "kac puan" degil, "hangisi daha iyi".
+# Position swap prompt. It is SEPARATE from the scoring prompt and does not
+# affect scores: the question here is not "how many points" but "which is better".
 #
-# Beraberlik secenegi BILINCLI OLARAK yok. Ucuncu bir secenek,
-# kararsiz bir yargicin her iki sirada da "beraberlik" diyerek
-# yanliligini gizlemesine izin verirdi; zorunlu secim, yanliligi
-# gorunur kilar.
+# There is DELIBERATELY no tie option. A third option would let an
+# undecided judge hide its bias by saying "tie" in both orders;
+# a forced choice makes the bias visible.
 PAIRWISE_TEMPLATE = """Sen tarafsiz bir degerlendiricisin.
 Asagidaki iki cevaptan hangisi verilen olcute gore DAHA IYI?
 
@@ -191,11 +191,11 @@ def _criterion_list(raw: Any) -> list[dict[str, str]]:
 def resolve(
     config: dict[str, Any], *, model_ref: str | None, runtime: dict[str, Any] | None = None
 ) -> dict[str, Any] | None:
-    """Suite yapilandirmasindan cozumlenmis yargic blogu.
+    """Judge block resolved from the suite configuration.
 
-    Yargic kapaliysa None doner. Acikken model referansi YOKSA hata
-    verilir: sessizce kapatmak, kullanicinin istedigi olcumu yapmadan
-    rapor uretmek olurdu.
+    Returns None if the judge is off. If it is on and there is NO model
+    reference, an error is raised: silently turning it off would mean
+    producing a report without the measurement the user asked for.
     """
     raw = config.get("judge")
     if not isinstance(raw, dict) or not raw.get("enabled"):
@@ -234,8 +234,8 @@ def resolve(
         "rubric": criteria,
         "scale": list(scale),
         "max_new_tokens": int(raw.get("max_new_tokens", DEFAULT_MAX_NEW_TOKENS)),
-        # Sicaklik AYARLANAMAZ. Rastgelelik, ayni cevabin iki kez farkli
-        # puan almasi demektir; rapor tekrar edilebilir olmazdi.
+        # Temperature CANNOT BE SET. Randomness means the same answer gets
+        # two different scores; the report would not be reproducible.
         "deterministic": True,
         "prompt_template": PROMPT_TEMPLATE,
         "reference_probe": probe,
@@ -247,32 +247,32 @@ def resolve(
         "quantization": raw.get("quantization", "none"),
     }
     if runtime:
-        # Yargic bir cikarim oturumunda calisiyor: motor ve agirlik bicimi puanlari
-        # etkiler (bf16 transformers ile NVFP4 vLLM ayni yargic degildir).
+        # The judge runs in an inference session: engine and weight format affect
+        # scores (bf16 transformers and NVFP4 vLLM are not the same judge).
         resolved["runtime"] = runtime
     resolved["fingerprint"] = fingerprint(resolved)
     return resolved
 
 
 def fingerprint(resolved: dict[str, Any]) -> str:
-    """Yargicin kimligi: model + rubrik + olcek + istem.
+    """Identity of the judge: model + rubric + scale + prompt.
 
-    Bunlardan biri degisirse puanlar ONCEKILERLE KARSILASTIRILAMAZ.
-    Parmak izi, trend grafiginde elma ile armut kiyaslanmasini onler.
+    If any of these changes, scores are NOT COMPARABLE WITH EARLIER ONES.
+    The fingerprint prevents comparing apples with oranges in the trend chart.
     """
-    # Pozisyon takasi istemi BILINCLI OLARAK parmak izinin disindadir.
-    # Parmak izi puanlarin karsilastirilabilirligini isaretler; takas
-    # istemi puan uretmez, yargicin kendisini olcer. Iceri alinsaydi
-    # bu olcumun eklenmesi TUM gecmis puanlari karsilastirilamaz
-    # gosterirdi - oysa puanlar degismedi.
+    # The position swap prompt is DELIBERATELY left out of the fingerprint.
+    # The fingerprint marks comparability of scores; the swap prompt
+    # produces no scores, it measures the judge itself. Had it been included,
+    # adding this measurement would have shown ALL past scores as not
+    # comparable - though the scores did not change.
     payload = {
         "model_ref": resolved["model_ref"],
         "rubric": resolved["rubric"],
         "scale": resolved["scale"],
         "prompt_template": resolved["prompt_template"],
     }
-    # Oturumda calisan yargicin motoru kimlige girer; konteyner yargicinin parmak
-    # izi (alan yokken) eskisiyle aynidir.
+    # The engine of a judge running in a session is part of its identity; the
+    # fingerprint of a container judge (without the field) is the same as before.
     runtime = resolved.get("runtime")
     if runtime:
         payload["runtime"] = {k: runtime.get(k) for k in ("engine", "quantization")}
@@ -281,34 +281,34 @@ def fingerprint(resolved: dict[str, Any]) -> str:
 
 
 def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
-    """Pozisyon takasi gozlemlerinden yanlilik olcusu uretir.
+    """Produces a bias measure from position swap observations.
 
-    `pairs`: konteynerin yazdigi ham gozlemler. Her oge iki karar
-    tasir - `first_order` (cevap 1 = model, cevap 2 = altin) ve
-    `second_order` (sira ters). Degerler 1, 2 ya da okunamadiysa None.
+    `pairs`: raw observations written by the container. Each item carries
+    two verdicts - `first_order` (answer 1 = model, answer 2 = gold) and
+    `second_order` (order reversed). Values are 1, 2 or None if unreadable.
 
-    Hesap NEDEN burada
-    ------------------
-    Gozlem konteynerden gelir, hesap backend'de yapilir. Ayni ayrim
-    puanlarda da var (`score_judge` sayilari tahminlerden yeniden
-    hesaplar). Nedeni: konteyner bir sayi yazsaydi, o sayinin nasil
-    uretildigi kontrol edilemezdi ve konteyner surumleri arasinda
-    sessizce degisebilirdi.
+    WHY the computation is here
+    ---------------------------
+    The observation comes from the container, the computation is done in
+    the backend. The same split exists for scores (`score_judge`
+    recomputes the numbers from predictions). Reason: if the container wrote
+    a number, how that number was produced could not be checked, and it
+    could silently change between container versions.
 
-    Uc olcu
-    -------
-    `first_position_rate`: iki cagrinin toplaminda ILK konumun secilme
-    orani. Icerige bakan bir yargicta 0.5'tir - ayni icerik bir kez
-    birinci, bir kez ikinci siradadir. Sapma dogrudan pozisyon
-    yanliligidir.
+    Three measures
+    --------------
+    `first_position_rate`: rate at which the FIRST position is picked across
+    both calls. For a judge that looks at content it is 0.5 - the same
+    content is once first, once second. Deviation is position bias
+    directly.
 
-    `conflict_rate`: iki siranin FARKLI icerigi secme orani. Yargic
-    tutarliysa sifirdir.
+    `conflict_rate`: rate at which the two orders pick DIFFERENT content.
+    Zero if the judge is consistent.
 
-    `reference_win_rate`: iki sirada da ayni karari veren orneklerde
-    altin cevabin kazanma orani. Bu bir dogruluk sinyalidir: altin
-    cevap modelin cevabindan genellikle iyidir; yargic bunu bulamiyorsa
-    ayirt etmiyordur.
+    `reference_win_rate`: gold answer's win rate among samples where both
+    orders gave the same verdict. This is an accuracy signal: the gold
+    answer is usually better than the model's; if the judge cannot find
+    that, it does not discriminate.
     """
     if not isinstance(pairs, list) or not pairs:
         return None
@@ -328,15 +328,15 @@ def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
         first = pair.get("first_order")
         second = pair.get("second_order")
         if first not in (1, 2) or second not in (1, 2):
-            # Okunamayan karar bir tercih DEGILDIR; orana katilmaz ama
-            # sayilir - yuksek oran yargicin bu ise uygun olmadigini
-            # gosterir.
+            # An unreadable verdict is NOT a preference; it is left out of the
+            # rate but counted - a high rate shows the judge is not fit for
+            # this job.
             unreadable += 1
             continue
         decisions += 2
         first_position_picks += (1 if first == 1 else 0) + (1 if second == 1 else 0)
 
-        # Ilk sirada 1 = model, 2 = altin. Ikinci sirada ters.
+        # In the first order 1 = model, 2 = gold. Reversed in the second order.
         chose_model_first = first == 1
         chose_model_second = second == 2
         if chose_model_first != chose_model_second:
@@ -347,10 +347,10 @@ def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
                 reference_wins += 1
 
     if decisions == 0:
-        # Olcum yapilamadi: NEDENINI gosterebilmek icin yargicin ham
-        # cevaplarindan birkac ornek tasinir. "Okunamadi" demek yetmez -
-        # yargic sustu mu, baska bir sey mi yazdi, olcek disina mi cikti
-        # sorusuna yanit vermeyen bir rapor duzeltilemez.
+        # Measurement not possible: a few samples of the judge's raw answers
+        # are carried to show WHY. Saying "unreadable" is not enough - a report
+        # that does not answer whether the judge stayed silent, wrote something
+        # else or went off the scale cannot be fixed.
         samples = [
             str(pair.get("first_raw") or pair.get("second_raw") or "")[:200]
             for pair in pairs
@@ -361,8 +361,8 @@ def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
             "pair_count": considered,
             "unreadable_count": unreadable,
             "reason": "Yargic hicbir ciftte okunabilir bir tercih belirtmedi.",
-            # Arayuz metni bu koddan kendi dilinde kurar; `reason` API
-            # istemcileri icin ASCII Turkce yedektir.
+            # The UI builds its text from this code in its own language; `reason`
+            # is an ASCII Turkish fallback for API clients.
             "reason_code": "position_no_decision",
             "samples": samples[:3],
         }
@@ -383,17 +383,17 @@ def summarize_position_probe(pairs: Any) -> dict[str, Any] | None:
         "reference_win_rate": (round(reference_wins / consistent, 4) if consistent else None),
         "bias_threshold": POSITION_BIAS_THRESHOLD,
         "conflict_threshold": CONFLICT_RATE_THRESHOLD,
-        # Az ornekte oranin kendisi gurultudur; olcum yapilir ama
-        # uzerine karar kurulmaz.
+        # With few samples the rate itself is noise; the measurement is made
+        # but no decision is built on it.
         "underpowered": pair_count < MIN_POSITION_PROBE,
     }
     summary["position_biased"] = bias > POSITION_BIAS_THRESHOLD
     summary["inconsistent"] = conflict_rate > CONFLICT_RATE_THRESHOLD
 
-    # Her uyari iki bicimde tasinir: `warnings` (ASCII Turkce metin; API
-    # istemcileri ve eski arayuz icin) ve `warning_items` (makine okunur
-    # kod + metni kurmaya yeten sayilar; arayuz cumleyi kendi dilinde
-    # kurar). Ikisi ayni dongude uretilir ki birbirinden sapmasin.
+    # Each warning is carried in two forms: `warnings` (ASCII Turkish text; for API
+    # clients and the old UI) and `warning_items` (machine-readable
+    # code + numbers enough to build the text; the UI builds the sentence in its
+    # own language). Both are produced in the same loop so they do not drift apart.
     warnings: list[str] = []
     items: list[dict[str, Any]] = []
     if summary["position_biased"]:

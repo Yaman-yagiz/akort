@@ -1,12 +1,12 @@
-"""Manifest ile medya dosyalarinin capraz kontrolu (B10).
+"""Cross-check of the manifest against the media files (B10).
 
-Uctan uca testte 6 satirlik bir manifest ve 5 gorselle olusturulan
-versiyon `ready` oldu. Eksik gorsel egitimin ORTASINDA, 5/10. adimda
-`FileNotFoundError` olarak cikti (`qa-gorsel-vit`).
+In the end-to-end test a version created with a 6-row manifest and 5 images
+became `ready`. The missing image surfaced in the MIDDLE of training, at step
+5/10, as a `FileNotFoundError` (`qa-gorsel-vit`).
 
-Platformun kendi ilkesi bunun tersini soyluyor: "OOM'u uc saat sonra
-degil tiklama aninda ogrenmek." Bir dosyanin var olup olmadigi GPU'ya
-hic dokunmadan bilinebilir.
+The platform's own principle says the opposite: "learn about the OOM at click
+time, not three hours later." Whether a file exists can be known without
+touching the GPU at all.
 """
 
 from __future__ import annotations
@@ -30,14 +30,14 @@ def _rows(*names: str) -> list[dict[str, object]]:
     ]
 
 
-# --- Kapsam: her format bir KARAR tasimali ---------------------------------
+# --- Coverage: every format must carry a DECISION ---------------------------
 
 
 def test_every_format_declares_whether_it_uses_assets() -> None:
-    """Listede olmamak bir karar degil, bir unutmadir.
+    """Not being on the list is not a decision, it is an omission.
 
-    Yeni bir medya formati eklenirse bu test duser ve gelistirici
-    kontrolu bilincli olarak ele almak zorunda kalir.
+    If a new media format is added this test fails and the developer has to
+    handle the check deliberately.
     """
     missing = [str(f) for f in DatasetFormat if f not in ASSET_PATH_FIELD]
     assert not missing, f"varlik karari verilmemis format: {missing}"
@@ -57,11 +57,11 @@ def test_media_formats_name_their_field() -> None:
     assert asset_field_for(DatasetFormat.AUDIO_CLASSIFICATION) == "audio_path"
 
 
-# --- Yasanan olay -----------------------------------------------------------
+# --- The incident -----------------------------------------------------------
 
 
 def test_the_six_rows_five_images_case_is_caught() -> None:
-    """Gercek olayin birebir tekrari."""
+    """An exact replay of the real incident."""
     result = cross_check(
         dataset_format=IMAGE,
         rows=_rows("a.png", "b.png", "c.png", "d.png", "e.png", "f.png"),
@@ -73,12 +73,12 @@ def test_the_six_rows_five_images_case_is_caught() -> None:
     errors = missing_errors(result, IMAGE)
     assert errors[0]["code"] == "asset_not_found"
     assert errors[0]["line"] == 6
-    # Kullanici NE YAPACAGINI bilmeli.
+    # The user must know WHAT TO DO.
     assert "yukleyin" in errors[0]["message"]
 
 
 def test_a_complete_dataset_raises_nothing() -> None:
-    """Regresyon kalkani: kontrol saglam veri setini reddetmemeli."""
+    """Regression shield: the check must not reject a sound dataset."""
     result = cross_check(
         dataset_format=IMAGE,
         rows=_rows("a.png", "b.png"),
@@ -89,16 +89,17 @@ def test_a_complete_dataset_raises_nothing() -> None:
     assert unused_warning(result) is None
 
 
-# --- Yol esleme kurali ------------------------------------------------------
+# --- Path matching rule -----------------------------------------------------
 
 
 def test_paths_are_matched_by_their_last_segment() -> None:
-    """Egitim calisma alaninda dosyalar duz yazilir.
+    """Files are written flat in the training workspace.
 
-    `workers/runner._prepare_workspace` her varligi `data/<filename>`
-    olarak yazar; manifest'teki `gorseller/kedi.png` yolunun yalnizca
-    SON PARCASI eslesir. Kontrol ayni kurali kullanmazsa gecer ama
-    egitim yine duserdi - kontrol var sanilir, koruma yoktur.
+    `workers/runner._prepare_workspace` writes every asset as
+    `data/<filename>`; only the LAST PART of the manifest path
+    `gorseller/kedi.png` matches. If the check did not use the same rule it
+    would pass but training would still fail - the check is assumed to exist,
+    yet there is no protection.
     """
     result = cross_check(
         dataset_format=IMAGE,
@@ -117,14 +118,14 @@ def test_a_missing_nested_file_is_still_missing() -> None:
     assert result["missing_count"] == 1
 
 
-# --- Ters yon: kullanilmayan dosyalar ---------------------------------------
+# --- Reverse direction: unused files ----------------------------------------
 
 
 def test_unused_files_are_a_warning_not_an_error() -> None:
-    """Fazladan dosya egitimi durdurmaz ama sessizce gecilmez.
+    """An extra file does not stop training but is not silently ignored.
 
-    Ya yanlis dosya yuklenmistir ya manifest eksiktir; ikisi de
-    kullanicinin bilmesi gereken seylerdir.
+    Either the wrong file was uploaded or the manifest is incomplete; both are
+    things the user needs to know.
     """
     result = cross_check(
         dataset_format=IMAGE,
@@ -141,7 +142,7 @@ def test_unused_files_are_a_warning_not_an_error() -> None:
 
 
 def test_large_lists_are_truncated_but_counted_in_full() -> None:
-    """Binlerce eksik dosyada mesaj okunmaz olmamali; sayi tam kalmali."""
+    """With thousands of missing files the message must stay readable; the count must stay exact."""
     names = [f"img{i}.png" for i in range(500)]
     result = cross_check(dataset_format=IMAGE, rows=_rows(*names), asset_names=set())
     assert result["missing_count"] == 500
@@ -150,10 +151,10 @@ def test_large_lists_are_truncated_but_counted_in_full() -> None:
 
 
 def test_rows_without_a_path_are_left_to_the_format_validator() -> None:
-    """Bos `image_path` zaten `missing_image_path` ile reddediliyor.
+    """An empty `image_path` is already rejected with `missing_image_path`.
 
-    Ayni satiri iki kez raporlamak, kullaniciya iki farkli sorun varmis
-    gibi gosterir.
+    Reporting the same row twice would look to the user like two different
+    problems.
     """
     result = cross_check(
         dataset_format=IMAGE,
@@ -164,7 +165,7 @@ def test_rows_without_a_path_are_left_to_the_format_validator() -> None:
 
 
 def test_the_pipeline_checks_before_declaring_the_version_ready() -> None:
-    """Kontrol `ready` kararindan ONCE yapilmali."""
+    """The check must run BEFORE the `ready` decision."""
     import inspect
 
     from app.services import dataset_pipeline

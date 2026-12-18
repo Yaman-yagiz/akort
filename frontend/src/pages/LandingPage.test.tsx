@@ -10,7 +10,7 @@ const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, option
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-/** `/health/ready` testin yanitini, `/health` (canlilik) belge bayragini doner. */
+/** `/health/ready` returns the test's response, `/health` (liveness) the docs flag. */
 function stubHealth(response: () => Promise<Response>, apiDocs = true) {
   const fetch = vi.fn(async (input: RequestInfo | URL) =>
     String(input) === '/health'

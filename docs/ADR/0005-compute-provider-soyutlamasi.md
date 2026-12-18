@@ -1,41 +1,42 @@
-# ADR-0005: ComputeProvider arayüzü ve mock runner
+# ADR-0005: The ComputeProvider interface and the mock runner
 
-**Durum:** Kabul · **Tarih:** 2026-09
+**Status:** Accepted · **Date:** 2026-09
 
-## Bağlam
+## Context
 
-Eğitim, ayrı bir Docker konteynerinde çalışmalı. Ancak geliştirme ve test çoğu zaman
-GPU'suz makinelerde yapılıyor; CI'da da GPU yok. Uzak GPU (DGX/Slurm/K8s) bu sürümün
-kapsamı dışında, ama mimari onu dışlamamalı.
+Training must run in a separate Docker container. However, development and testing are
+often done on machines without a GPU, and CI has no GPU either. A remote GPU
+(DGX/Slurm/K8s) is out of scope for this version, but the architecture should not rule
+it out.
 
-## Karar
+## Decision
 
-`ComputeProvider` soyut arayüzü tanımlanır: `describe_node`, `launch`, `stream_logs`,
-`wait`, `cancel`, `cleanup`, `sample_gpu`. İki implementasyon vardır:
+An abstract `ComputeProvider` interface is defined: `describe_node`, `launch`,
+`stream_logs`, `wait`, `cancel`, `cleanup`, `sample_gpu`. There are two implementations:
 
-- **`local-docker`** — gerçek runner. Yerel Docker daemon'ı üzerinde allowlist'teki
-  image'ı çalıştırır, NVIDIA runtime'ı talep eder, `pynvml` ile telemetri okur.
-- **`mock`** — gerçek runner'ın **yerine geçmez**; ayrı ve eşdeğer kalitede bir
-  implementasyondur.
+- **`local-docker`** — the real runner. It runs an allowlisted image on the local Docker
+  daemon, requests the NVIDIA runtime and reads telemetry with `pynvml`.
+- **`mock`** — it **does not replace** the real runner; it is a separate implementation
+  of equal quality.
 
-## Mock runner kuralları
+## Mock runner rules
 
-- Önceden kaydedilmiş, **gerçek bir eğitim çalıştırmasından** alınmış olay akışını
-  (fixture JSONL) zaman ölçekli oynatır. Fixture `scripts/record_mock_fixture.py` ile
-  üretilir; loss değerleri gerçek gradyan inişinden ölçülür, uydurulmaz.
-- Olayları gerçek konteynerle **aynı sözleşme** üzerinden gönderir:
-  `POST /internal/runs/{id}/events`, Bearer job token. Metrikleri MLflow'a da yazar.
-- Checkpoint'leri MinIO'ya gerçekten yazar; böylece retention, indirme ve export akışları
-  da test edilebilir.
-- Üretilen run'lar `is_mock=true` işaretlenir, UI'da **DEMO** rozetiyle gösterilir,
-  registry'ye promote **edilemez** ve dışa aktarılamaz.
-- Testlerde varsayılan sağlayıcı mock'tur.
+- It replays, time-scaled, a pre-recorded event stream (fixture JSONL) taken from a
+  **real training run**. The fixture is produced with `scripts/record_mock_fixture.py`;
+  loss values are measured from real gradient descent, not made up.
+- It sends events over the **same contract** as the real container:
+  `POST /internal/runs/{id}/events`, Bearer job token. It also writes metrics to MLflow.
+- It really writes checkpoints to MinIO, so the retention, download and export flows can
+  be tested too.
+- The runs it produces are marked `is_mock=true`, shown with a **DEMO** badge in the UI,
+  **cannot** be promoted to the registry and cannot be exported.
+- The mock is the default provider in tests.
 
-## Sonuçlar
+## Consequences
 
-- GPU'suz bir makinede tüm akış (veri seti → eğitim → metrik → checkpoint → karşılaştırma)
-  uçtan uca çalışır ve test edilir.
-- `time.sleep()` ile sahte ilerleme veya rastgele üretilmiş metrik **yoktur**; oynatılan
-  akış gerçek bir çalıştırmanın kaydıdır.
-- Remote provider (DGX/Slurm/K8s) bu sürümde implement edilmez; arayüz ince tutulduğu için
-  eklenebilir.
+- On a machine without a GPU, the whole flow (dataset → training → metrics → checkpoint →
+  comparison) runs and is tested end to end.
+- There is **no** fake progress with `time.sleep()` and no randomly generated metric; the
+  replayed stream is the recording of a real run.
+- A remote provider (DGX/Slurm/K8s) is not implemented in this version; because the
+  interface is kept thin, it can be added.

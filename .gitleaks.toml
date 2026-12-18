@@ -1,7 +1,7 @@
-# gitleaks: varsayilan kurallar + bu depodaki bilinen yanlis alarmlar.
-# Gercek sir depoya girmez: kurulum sirlari .env'de (gitignore), HF token'lari
-# veritabaninda sifreli. Asagidaki izinler GEREKCELIDIR; yenisi eklenirken
-# gerekcesi de yazilir.
+# gitleaks: default rules + the known false alarms in this repo.
+# No real secret enters the repo: install secrets live in .env (gitignored), HF tokens
+# are encrypted in the database. Each allowance below HAS A REASON; when adding a new
+# one, write its reason too.
 title = "Akort gitleaks"
 
 [extend]
@@ -9,8 +9,8 @@ useDefault = true
 
 [allowlist]
 description = "Testlerdeki sahte kimlik bilgileri ve katalog anahtarlari"
-# Testler bilincli olarak sahte parola, token ve anahtar kullanir (giris,
-# MFA, webhook imzasi, HF token kapsami). Hicbiri gercek bir sisteme ait degil.
+# Tests deliberately use fake passwords, tokens and keys (login,
+# MFA, webhook signature, HF token scope). None of them belongs to a real system.
 paths = [
   '''^backend/tests/''',
   '''^backend/tests_live/''',
@@ -19,10 +19,10 @@ paths = [
 ]
 regexTarget = "match"
 regexes = [
-  # Model katalogu anahtarlari ("key": "qwen2.5-3b-instruct") sir degil, ad.
+  # Model catalog keys ("key": "qwen2.5-3b-instruct") are names, not secrets.
   '''key"\s*:\s*"[a-z0-9][a-z0-9._-]*"''',
   '''BaseModelCatalog\.key\s*==\s*"[a-z0-9][a-z0-9._-]*"''',
-  # Nesne deposu anahtari degiskeni (s3_key) ve aciklama metni.
+  # Object storage key variable (s3_key) and description text.
   '''s3_key,\s*[a-z_]+''',
   '''token tahmini:\s*\S+''',
 ]

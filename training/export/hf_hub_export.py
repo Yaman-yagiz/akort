@@ -1,18 +1,18 @@
-"""Hugging Face Hub'a yayinlama (`huggingface-hub` hedefi).
+"""Publishing to the Hugging Face Hub (`huggingface-hub` target).
 
-Bu konteyner **hicbir sey hesaplamaz**: platformun zaten urettigi
-agirliklari ve model card'i alir ve Hub'a yukler. Yeni bir agirlik uretmek
-merge/gguf export'larinin isidir.
+This container **computes nothing**: it takes the weights and model card the
+platform already produced and uploads them to the Hub. Producing new weights
+is the job of the merge/gguf exports.
 
-Guvenlik notlari:
+Security notes:
 
-- Token ortam degiskeninden (`HF_TOKEN`) gelir; config.json'a YAZILMAZ ve
-  hicbir log satirina dusmez.
-- Depo kimligi platformda dogrulanmistir (`app.services.hub_publish`);
-  burada ikinci kez bicim kontrolu yapilir, cunku bu konteyner ag disina
-  cikan tek export hedefidir.
-- Yukleme oncesi dosya listesi yazdirilir. Kullanici neyin disariya
-  cikacagini islem bitmeden gorur.
+- The token comes from an environment variable (`HF_TOKEN`); it is NOT
+  written to config.json and never ends up in a log line.
+- The repo id was validated in the platform (`app.services.hub_publish`);
+  its format is checked a second time here, because this container is the
+  only export target that leaves the network.
+- The file list is printed before upload. The user sees what will leave
+  before the job ends.
 """
 
 from __future__ import annotations
@@ -44,14 +44,14 @@ from export.common import (
 
 REPO_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 
-# Depoya YUKLENMEYECEK dosyalar. Liste export/common.py'de tek yerde
-# tanimlidir: adapter paketiyle HF deposunun ayni kurali uygulamasi gerekir.
+# Files that will NOT be uploaded to the repo. The list is defined in one place,
+# export/common.py: the adapter package and the HF repo must apply the same rule.
 SKIP_NAMES = TRAINING_STATE_NAMES | PLATFORM_METADATA_NAMES
 SKIP_SUFFIXES = {".lock", ".tmp"}
 
 
 def _staging_from_source(spec: dict[str, Any]) -> Path:
-    """Yuklenecek dosyalari tek bir dizinde toplar."""
+    """Gather the files to upload into a single directory."""
     config = spec.get("config") or {}
     source = str(config.get("source", "adapter"))
     staging = OUTPUT_DIR / "hub"
@@ -60,7 +60,7 @@ def _staging_from_source(spec: dict[str, Any]) -> Path:
     staging.mkdir(parents=True, exist_ok=True)
 
     if source == "adapter":
-        # Adapter agirliklari dogrudan checkpoint'ten gelir.
+        # Adapter weights come directly from the checkpoint.
         adapter_dir = fetch_checkpoint(spec, OUTPUT_DIR / "checkpoint")
         for path in sorted(adapter_dir.rglob("*")):
             if not path.is_file():
@@ -76,7 +76,7 @@ def _staging_from_source(spec: dict[str, Any]) -> Path:
                 "Tam model yayinlamak icin once 'merged-safetensors' export'unu calistirin."
             )
     else:
-        # merged / gguf: daha once tamamlanmis export'un ciktisi indirilir.
+        # merged / gguf: the output of a previously completed export is downloaded.
         prefix = spec.get("source_prefix")
         if not prefix:
             raise RuntimeError(f"'{source}' kaynagi icin export onegi (source_prefix) verilmedi.")
@@ -281,8 +281,8 @@ def run(spec: dict[str, Any]) -> None:
     artifact = {
         "name": "huggingface-hub",
         "type": "hub-publication",
-        # Hub'a yuklenen dosyalar MinIO'ya kopyalanmaz; artifact kaydi
-        # yayinin nereye gittigini belgeler.
+        # Files uploaded to the Hub are not copied to MinIO; the artifact record
+        # documents where the publication went.
         "s3_key": None,
         "bucket": None,
         "size_bytes": total_bytes,

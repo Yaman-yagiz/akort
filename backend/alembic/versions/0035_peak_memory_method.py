@@ -1,10 +1,11 @@
-"""Kosunun tepe bellegi NASIL olculdu.
+"""HOW the run's peak memory was measured.
 
-`peak_vram_mb` uc farkli olcumden gelebiliyordu ve arayuz hepsine "Tepe VRAM"
-diyordu: tek yuvada cihaz kullanimindaki artis (NVML; birlesik bellekte sistem
-belleginin artisi), cok yuvada egitim surecinin kendi bildirimi (torch ayiricisi
-+ RSS) ve Mac'te surec agacinin RSS'i. Olcum yontemi artik kosuya yazilir; rapor
-ve arayuz sayinin neyi olctugunu buradan soyler.
+`peak_vram_mb` could come from three different measurements and the UI called all
+of them "Tepe VRAM": the rise in device usage with a single slot (NVML; on unified
+memory the rise in system memory), the training process's own report with several
+slots (torch allocator + RSS) and the RSS of the process tree on Mac. The
+measurement method is now written to the run; the report and the UI say from
+here what the number measures.
 
 Revision ID: 0035_peak_memory_method
 """

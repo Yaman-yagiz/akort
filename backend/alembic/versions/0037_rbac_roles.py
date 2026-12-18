@@ -1,15 +1,16 @@
-"""RBAC: yetki tabanli roller, proje rolleri ve ozel roller (app/core/permissions.py).
+"""RBAC: permission-based roles, project roles and custom roles (app/core/permissions.py).
 
-- `roles`: `scope` (global | project), `title`, `permissions` (ozel rolun yetkileri;
-  hazir rollerin yetkileri koddadir), `is_builtin`, `read_only`. Ad artik kapsam
-  icinde tekildir (`viewer` hem kuresel hem proje rolu).
-- Hazir roller eklenir: kuresel admin, security_auditor, operator, researcher,
-  viewer; proje owner, maintainer, contributor, approver, viewer.
-- `project_members.role`: eski degerler proje rollerine cevrilir. `admin` sahip;
-  `researcher` / `member` katkici, ancak kuresel rolleri yalnizca izleyici olan
-  hesap izleyici (eskiden yazamiyordu, yazamamaya devam eder).
-- Projeyi olusturan ve uyeligi olmayan kullaniciya sahip uyeligi yazilir (eskiden
-  erisimi `created_by_id` ile taniniyordu).
+- `roles`: `scope` (global | project), `title`, `permissions` (the custom role's
+  permissions; the permissions of built-in roles are in code), `is_builtin`,
+  `read_only`. The name is now unique within a scope (`viewer` is both a global and
+  a project role).
+- Built-in roles are added: global admin, security_auditor, operator, researcher,
+  viewer; project owner, maintainer, contributor, approver, viewer.
+- `project_members.role`: old values are converted to project roles. `admin` becomes
+  owner; `researcher` / `member` becomes contributor, but an account whose global
+  roles are only viewer becomes viewer (it could not write before and still cannot).
+- A user who created a project and has no membership gets an owner membership
+  (their access used to be recognized through `created_by_id`).
 
 Revision ID: 0037_rbac_roles
 """
@@ -28,8 +29,8 @@ down_revision: str | None = "0036_gpu_device_placement"
 branch_labels = None
 depends_on = None
 
-# Hazir roller (ad, kapsam, baslik, aciklama, salt okunur). Yetkileri
-# app/core/permissions.py'dedir; burada yalnizca kayitlari acilir.
+# Built-in roles (name, scope, title, description, read only). Their permissions
+# are in app/core/permissions.py; only their records are created here.
 BUILTIN = (
     ("admin", "global", "Yonetici", "Butun yetkiler, butun projelerde.", False),
     (
@@ -114,8 +115,8 @@ def upgrade() -> None:
         "roles", sa.Column("read_only", sa.Boolean(), nullable=False, server_default=sa.false())
     )
     bind = op.get_bind()
-    # Adin tekilligi kaldirilir; kisitin adi kurulumdan kuruluma degisebilir
-    # (adlandirma kurali `uq_roles_name`, eski veritabaninda `roles_name_key`).
+    # Name uniqueness is dropped; the constraint's name can differ between installs
+    # (naming convention `uq_roles_name`, `roles_name_key` in an old database).
     inspector = sa.inspect(bind)
     for constraint in inspector.get_unique_constraints("roles"):
         if constraint["column_names"] == ["name"] and constraint["name"]:
@@ -173,8 +174,8 @@ def upgrade() -> None:
                 )
             )
 
-    # Eski uyelik degerleri -> proje rolleri. Kuresel rolleri yalnizca izleyici
-    # olan hesap (eskiden yazamiyordu) izleyici olur.
+    # Old membership values -> project roles. An account whose global roles are
+    # only viewer (it could not write before) becomes viewer.
     bind.execute(
         sa.text(
             """
@@ -194,14 +195,14 @@ def upgrade() -> None:
         )
     )
     bind.execute(sa.text("UPDATE project_members SET role = 'owner' WHERE role = 'admin'"))
-    # Bilinmeyen eski deger kalmasin: katkici.
+    # No unknown old value may remain: contributor.
     bind.execute(
         sa.text(
             "UPDATE project_members SET role = 'contributor' WHERE role NOT IN "
             "('owner', 'maintainer', 'contributor', 'approver', 'viewer')"
         )
     )
-    # Olusturana sahip uyeligi (eskiden erisim `created_by_id` ile taniniyordu).
+    # Owner membership for the creator (access used to be recognized via `created_by_id`).
     for row in bind.execute(
         sa.text(
             """
@@ -233,7 +234,7 @@ def downgrade() -> None:
             "WHERE role IN ('maintainer', 'contributor', 'approver', 'viewer')"
         )
     )
-    # Kullaniciya verilmis ozel ve yeni kuresel roller eski semada yoktur.
+    # Custom and new global roles granted to users do not exist in the old schema.
     bind.execute(
         sa.text(
             "DELETE FROM user_roles WHERE role_id IN (SELECT id FROM roles WHERE "

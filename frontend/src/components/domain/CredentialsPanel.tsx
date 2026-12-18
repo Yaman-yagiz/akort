@@ -40,16 +40,16 @@ const HF_PUBLISH_TOKEN = 'hf_publish_token'
 const KAGGLE_TOKEN = 'kaggle_token'
 
 /**
- * Kimlik bilgileri. Hugging Face token'lari (P8) iki AYRI token'dir; Kaggle
- * token'i yalnizca ozel Kaggle veri setlerini ice aktarirken kullanilir.
+ * Credentials. Hugging Face tokens (P8) are two SEPARATE tokens; the Kaggle
+ * token is only used when importing private Kaggle datasets.
  *
- * - Indirme token'i: yalnizca kapali/ozel depodan model indiren ise verilir;
- *   okuma yetkisi yeterli ve onerilir.
- * - Yayin token'i: yalnizca Hub'a yayin isine verilir; yazma yetkisi gerekir.
+ * - Download token: given only to jobs that download a model from a gated/private
+ *   repo; read permission is enough and recommended.
+ * - Publish token: given only to Hub publish jobs; needs write permission.
  *
- * Token KAYDEDILDIKTEN sonra geri okunamaz; API yalnizca "tanimli mi",
- * maskeli son karakterleri ve Hub'dan okunan yetkiyi (okuma/yazma) dondurur.
- * Alan bu yuzden her zaman bos acilir.
+ * A token cannot be read back after it is SAVED; the API only returns "is it set",
+ * the masked last characters and the permission read from the Hub (read/write).
+ * That is why the field always opens empty.
  */
 export function CredentialsPanel() {
   const { t } = useTranslation()
@@ -128,14 +128,14 @@ function TokenSection({
   clearConsequence: string
 }) {
   const { t } = useTranslation()
-  // Sir yazma, silme ve deneme `credentials:manage` ister (operator, yonetici).
+  // Writing, deleting and testing a secret require `credentials:manage` (operator, admin).
   const isAdmin = useAuthStore((state) => state.can('credentials:manage', null))
   const setCredential = useSetCredential()
   const clearCredential = useClearCredential()
   const testCredential = useTestCredential()
   const [token, setToken] = useState('')
   const [confirmClear, setConfirmClear] = useState(false)
-  // Son sinama sonucu yalnizca bu ekranda tutulur; token degeri icermez.
+  // The last test result is kept only on this screen; it contains no token value.
   const [testResult, setTestResult] = useState<CredentialTestResult | null>(null)
 
   async function test() {
@@ -194,7 +194,7 @@ function TokenSection({
               <PlugZap className="h-3.5 w-3.5" aria-hidden />
               {t('settings.credentials.test')}
             </Button>
-            {/* Geri alinamaz islem: uyari ve sonucu yalnizca onay penceresinde. */}
+            {/* Irreversible action: the warning and its result only in the confirm dialog. */}
             {status.source === 'managed' && (
               <Button
                 size="sm"
@@ -306,7 +306,7 @@ const CHECK_ICON: Record<CredentialCheck['status'], { icon: typeof CheckCircle2;
   unknown: { icon: CircleHelp, cls: 'text-ink-faint' },
 }
 
-/** Sinama sonucu: her satir sunucunun koduyla arayuz dilinde kurulur. */
+/** Test result: each row is built in the UI language from the server's code. */
 function TestResultView({ result }: { result: CredentialTestResult }) {
   const { t, i18n } = useTranslation()
   const state = overall(result)

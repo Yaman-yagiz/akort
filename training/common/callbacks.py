@@ -1,4 +1,4 @@
-"""HuggingFace Trainer icin platform callback'i (Bolum 6.1)."""
+"""Platform callback for the HuggingFace Trainer (Section 6.1)."""
 
 from __future__ import annotations
 
@@ -27,12 +27,12 @@ from common.reporter import (
 
 
 def platform_metric_name(key: str) -> str:
-    """Trainer log anahtari -> platform metrik adi. TEK kural.
+    """Trainer log key -> platform metric name. The ONLY rule.
 
-    Degerlendirme metrikleri `eval/`, egitim metrikleri `train/` onekini
-    alir. Eskiden kural "`/` iceren anahtara dokunma" idi; TRL'nin
-    `eval_logits/chosen` ve `logits/chosen` anahtarlari boylece oneksiz ya
-    da yarim onekli kaliyordu ve ayni metrik uc farkli adla yaziliyordu
+    Evaluation metrics get the `eval/` prefix, training metrics `train/`.
+    The old rule was "do not touch a key that contains `/`"; TRL's
+    `eval_logits/chosen` and `logits/chosen` keys were thus left unprefixed
+    or half-prefixed, and the same metric was written under three names
     (`eval/logits/chosen`, `eval_logits/chosen`, `logits/chosen`) -
     BUG-training-25.
     """
@@ -46,15 +46,15 @@ def platform_metric_name(key: str) -> str:
     return f"train/{key}"
 
 
-# Bu log anahtarlarindan biri sonlu degilse egitim bozulmustur.
+# If any of these log keys is not finite, training is broken.
 NON_FINITE_KEYS = ("loss", "grad_norm", "eval_loss", "train_loss")
-# `inf` (NaN degil) fp16 olcekleyicisinin ilk adimlarinda gecici olabilir;
-# art arda bu kadar log satirinda surerse bozulma sayilir. NaN hemen sayilir.
+# `inf` (not NaN) can be transient in the fp16 scaler's first steps; if it
+# lasts this many consecutive log lines it counts as broken. NaN counts at once.
 INF_TOLERANCE = 3
 
 
 class NonFiniteLossError(RuntimeError):
-    """Kayip ya da gradyan normu NaN/inf: egitim durdurulur (kok neden bildirilir)."""
+    """Loss or gradient norm is NaN/inf: training stops (the root cause is reported)."""
 
 
 def non_finite_values(logs: dict[str, Any]) -> dict[str, float]:
@@ -69,11 +69,11 @@ def non_finite_values(logs: dict[str, Any]) -> dict[str, float]:
 
 
 class PlatformCallback(TrainerCallback):
-    """Trainer olaylarini platform sozlesmesine cevirir.
+    """Translates Trainer events into the platform contract.
 
-    - her `logging_steps`'te progress + metric
-    - her `save_steps`'te checkpoint olayi ve MinIO'ya yukleme
-    - SIGTERM geldiginde `control.should_training_stop = True` (temiz cikis)
+    - progress + metric at every `logging_steps`
+    - checkpoint event and upload to MinIO at every `save_steps`
+    - on SIGTERM, `control.should_training_stop = True` (clean exit)
     """
 
     def __init__(
@@ -102,20 +102,20 @@ class PlatformCallback(TrainerCallback):
         self._last_step = 0
         self._throughput: dict[str, Any] = {}
         self._reported: dict[tuple[str, int], float] = {}
-        # (adim, deger): son degerlendirmenin sonucu. Checkpoint'e YALNIZCA
-        # kendi adiminda olculmus deger yazilir (bkz. `on_save`).
+        # (step, value): result of the last evaluation. A checkpoint gets ONLY
+        # the value measured at its own step (see `on_save`).
         self._last_eval: tuple[int, float] | None = None
         self.cancelled = False
-        # MinIO'ya EKSIKSIZ yuklenmis checkpoint adimlari: yalnizca bunlarin
-        # yerel kopyasi silinebilir (`_prune_local_checkpoints`).
+        # Checkpoint steps uploaded to MinIO COMPLETELY: only these may have
+        # their local copy deleted (`_prune_local_checkpoints`).
         self._uploaded_steps: set[int] = set()
-        # Yerel kopyasi tutulmasi gereken baska adimlari soyleyenler (or.
-        # talimat izleme korumasinin geri yukleyecegi son iyi checkpoint).
+        # Callers that name other steps whose local copy must be kept (e.g.
+        # the last good checkpoint the instruction-following guard restores).
         self.local_keepers: list[Callable[[], int | None]] = []
         self._inf_streak = 0
         self.best_metric: float | None = None
-        # En iyi checkpoint geri yuklendikten sonraki degerlendirme: metrikler
-        # zaman serisine degil `final_metrics` olayina gider.
+        # Evaluation after the best checkpoint is restored: metrics go to the
+        # `final_metrics` event, not to the time series.
         self._final: dict[str, Any] | None = None
 
     def on_train_begin(
@@ -125,13 +125,13 @@ class PlatformCallback(TrainerCallback):
         control: TrainerControl,
         **kwargs: Any,
     ) -> None:
-        # Trainer'in KENDI hesabi esastir; betigin tahmini yalnizca yedektir.
-        # Betikler adim/epoch'u asagi yuvarliyordu (`len // batch`), Trainer
-        # yukari yuvarlar: 11.143 satir / 8 -> 1.393 adim. Canli kosuda
-        # ilerleme 4.179/4.176 gosterdi.
+        # The Trainer's OWN count wins; the script's estimate is only a fallback.
+        # Scripts rounded steps/epoch down (`len // batch`), the Trainer rounds
+        # up: 11,143 rows / 8 -> 1,393 steps. In a live run progress showed
+        # 4,179/4,176.
         self.total_steps = int(state.max_steps or 0) or self.total_steps or None
-        # Hiz ve ETA bu surecin KENDI kostugu adimlardan hesaplanir: devam
-        # eden bir kosuda sayac onceki adimlardan baslar.
+        # Speed and ETA come from the steps THIS process ran: in a resumed run
+        # the counter starts from the earlier steps.
         now = time.time()
         self._started = now
         self._start_step = int(state.global_step or 0)
@@ -140,13 +140,13 @@ class PlatformCallback(TrainerCallback):
         self.reporter.stage("training")
 
     def _throughput_for(self, step: int, now: float) -> dict[str, Any]:
-        """Hiz: kosu ortalamasi (esas) ve son pencere - ikisi de ACIK etiketli.
+        """Speed: run average (primary) and recent window - both CLEARLY labelled.
 
-        Eskiden tek sayi vardi ve son log araliginin anlik hiziydi: bir SFT
-        devam kosusunda 0.0376 adim/sn raporlaniyordu, Trainer ortalamasi
-        1.468 idi (39 kat). ETA ve kaynak ozeti bu sayiyi kullaniyor
-        (BUG-training-21). `steps_per_sec` artik bu surecin baslangicindan
-        beri ortalamadir; son pencere `*_recent` anahtarlarindadir.
+        There used to be a single number, the instant speed of the last log
+        interval: a resumed SFT run reported 0.0376 steps/s while the Trainer
+        average was 1.468 (39x). ETA and the resource summary use this number
+        (BUG-training-21). `steps_per_sec` is now the average since this
+        process started; the recent window is in the `*_recent` keys.
         """
         if step <= self._last_step:
             return self._throughput
@@ -172,12 +172,12 @@ class PlatformCallback(TrainerCallback):
         return throughput
 
     def _guard_non_finite(self, logs: dict[str, Any], step: int) -> None:
-        """NaN kayip/gradyan: egitimi kok nedeniyle durdurur.
+        """NaN loss/gradient: stops training with the root cause.
 
-        Gercek hata: gradyan normu ilk adimlardan itibaren NaN'di; Trainer NaN
-        kayiplari kayda gecirmeden atladigi icin arayuzde kayip 0.0 gorundu ve
-        egitim 6+ saat bozuk agirliklarla surecekti. Bir kez NaN olan agirlik
-        geri donmez: devam etmek yalnizca zaman ve disk harcar.
+        Real bug: the gradient norm was NaN from the first steps; because the
+        Trainer skips NaN losses without logging them, the UI showed loss 0.0
+        and training would have run 6+ hours with broken weights. A weight that
+        becomes NaN never recovers: continuing only wastes time and disk.
         """
         bad = non_finite_values(logs)
         if not bad:
@@ -215,14 +215,14 @@ class PlatformCallback(TrainerCallback):
             if not isinstance(value, int | float) or isinstance(value, bool):
                 continue
             if not math.isfinite(float(value)):
-                continue  # zaman serisine NaN/inf yazilmaz (JSON'a da donusmez)
+                continue  # NaN/inf is not written to the time series (nor to JSON)
             name = platform_metric_name(key)
             if self._final is not None and name.startswith("eval/"):
                 self._final["metrics"][name] = float(value)
                 continue
-            # Ayni adimda ayni deger ikinci kez yazilmaz: periyodik
-            # degerlendirme + son `evaluate()` + `epoch` her log satirinda
-            # tekrar ediyordu (BUG-training-17).
+            # The same value at the same step is not written twice: periodic
+            # evaluation + the final `evaluate()` + `epoch` repeated on every
+            # log line (BUG-training-17).
             if self._reported.get((name, step)) == float(value):
                 continue
             self._reported[(name, step)] = float(value)
@@ -248,7 +248,7 @@ class PlatformCallback(TrainerCallback):
         self._check_cancel(control)
 
     def begin_final_evaluation(self, best_step: int | None) -> None:
-        """`early_stop.final_evaluation`: en iyi checkpoint yeniden olculuyor."""
+        """`early_stop.final_evaluation`: the best checkpoint is being measured again."""
         self._final = {"best_step": best_step, "metrics": {}}
 
     def end_final_evaluation(self, step: int) -> None:
@@ -271,14 +271,15 @@ class PlatformCallback(TrainerCallback):
         **kwargs: Any,
     ) -> None:
         if self._final is not None:
-            # Kaydedilen modelin olcumu; checkpoint secimini ve `_last_eval`i
-            # (checkpoint'e yazilan adim degeri) etkilemez.
+            # Measurement of the saved model; it does not affect checkpoint
+            # selection or `_last_eval` (the step value written to checkpoints).
             return
         self.reporter.stage("evaluating")
         if metrics and self.metric_key in metrics:
             value = float(metrics[self.metric_key])
             self._last_eval = (int(getattr(state, "global_step", 0) or 0), value)
-            # Yon `metric_semantics`ten (backend ile ayni kural): WER'de dusuk iyi.
+            # Direction comes from `metric_semantics` (same rule as the backend):
+            # lower is better for WER.
             if is_improvement(self.metric_key, value, self.best_metric):
                 self.best_metric = value
         elif metrics:
@@ -299,12 +300,12 @@ class PlatformCallback(TrainerCallback):
         local = Path(args.output_dir) / f"checkpoint-{step}"
         if not local.exists():
             return
-        # Checkpoint'in metrigi KENDI adiminda olculen degerdir. Eskiden
-        # "o ana kadarki en iyi" yaziliyordu: degerlendirme ve kayit
-        # adimlari hizali degilse ya da metrik monoton degilse bir
-        # checkpoint hic ulasmadigi bir skoru tasiyordu ("en iyi" rozeti
-        # ve `keep_best_n` siralamasi yaniliyordu - BUG-training-6).
-        # Bu adimda degerlendirme yapilmadiysa deger BILINMIYOR'dur.
+        # A checkpoint's metric is the value measured at its OWN step. It used
+        # to be "the best so far": if evaluation and save steps were not
+        # aligned or the metric was not monotonic, a checkpoint carried a
+        # score it never reached (the "best" badge and the `keep_best_n`
+        # ordering were wrong - BUG-training-6).
+        # If no evaluation ran at this step, the value is UNKNOWN.
         own_value = (
             self._last_eval[1]
             if self._last_eval is not None and self._last_eval[0] == step
@@ -318,15 +319,15 @@ class PlatformCallback(TrainerCallback):
     def _prune_local_checkpoints(
         self, output_dir: Path, state: TrainerState, *, current: int
     ) -> None:
-        """MinIO'ya yuklenmis eski checkpoint'lerin yerel kopyasini siler.
+        """Deletes the local copy of old checkpoints already uploaded to MinIO.
 
-        Her checkpoint kaydedilince yuklenir; yerel kopya eskiden is bitene
-        kadar kaliyordu (`save_total_limit=None`). Canli (2026-10-09): BERTurk
-        yeniden siralayicida 16 x 1,3 GB = 20,7 GB; disk kosu sirasinda %85
-        esigini asti. Devam MinIO'dan indirir; yerelde yalnizca egitimin
-        kendisinin geri okuyacaklari kalir: son checkpoint, en iyisi
-        (`load_best_model_at_end`) ve `local_keepers`in soyledikleri.
-        Yuklemesi eksik kalan checkpoint silinmez.
+        Each checkpoint is uploaded when saved; the local copy used to stay
+        until the job finished (`save_total_limit=None`). Live (2026-10-09):
+        the BERTurk reranker had 16 x 1.3 GB = 20.7 GB; the disk crossed the
+        85% threshold during the run. Resume downloads from MinIO; locally only
+        what training itself reads back is kept: the last checkpoint, the best
+        one (`load_best_model_at_end`) and those named by `local_keepers`.
+        A checkpoint whose upload is incomplete is not deleted.
         """
         keep = {current, *(keeper() for keeper in self.local_keepers)}
         best = str(getattr(state, "best_model_checkpoint", None) or "").rstrip("/")
@@ -363,11 +364,11 @@ class PlatformCallback(TrainerCallback):
         metric_value: float | None,
         extra: dict[str, Any] | None = None,
     ) -> None:
-        """Checkpoint dizinini yukler ve platforma bildirir.
+        """Uploads the checkpoint directory and reports it to the platform.
 
-        Trainer'in kaydettigi checkpoint'ler (`on_save`) ve egitim sonunda
-        talimat izleme korumasinin bellekten geri yukleyip kaydettigi
-        checkpoint (`instruction_guard.persist_restored`) ayni yoldan gider.
+        Checkpoints saved by the Trainer (`on_save`) and the checkpoint the
+        instruction-following guard restores from memory and saves at the end
+        of training (`instruction_guard.persist_restored`) take the same path.
         """
         self.reporter.stage("saving")
         prefix = f"{self.artifact_prefix}/checkpoints/step-{step}"
@@ -415,10 +416,10 @@ class PlatformCallback(TrainerCallback):
             and step > 0
             and step % self.sample_every_n_steps == 0
         ):
-            # transformers 4.46'dan itibaren callback'e `tokenizer` yerine
-            # `processing_class` geciyor. Yalnizca `tokenizer` okunursa
-            # ornekleyici SESSIZCE hic calismaz: konfigurasyonda ornekleme
-            # acik gorunur ama hicbir ornek uretilmez. Iki isim de denenir.
+            # Since transformers 4.46 the callback receives `processing_class`
+            # instead of `tokenizer`. If only `tokenizer` is read, the sampler
+            # SILENTLY never runs: sampling looks enabled in the config but no
+            # sample is produced. Both names are tried.
             tokenizer = kwargs.get("processing_class") or kwargs.get("tokenizer")
             model = kwargs.get("model")
             if model is None or tokenizer is None:
@@ -431,8 +432,8 @@ class PlatformCallback(TrainerCallback):
                 self.sampler(step, model, tokenizer)
             except Exception as exc:
                 self.reporter.warning("sample_generation_failed", {"error": str(exc)[:300]})
-        # SIGTERM bayragi her adimda okunur (ucuz): eskiden yalnizca log
-        # adimlarinda bakiliyordu ve iptal 5-7 adim gecikiyordu.
+        # The SIGTERM flag is read at every step (cheap): it used to be checked
+        # only at log steps and cancellation lagged by 5-7 steps.
         self._check_cancel(control)
         if not self.cancelled and step % 25 == 0 and self.reporter.poll_control():
             self.cancelled = True
@@ -443,22 +444,23 @@ class PlatformCallback(TrainerCallback):
     def _evaluate_before_final_save(
         self, args: TrainingArguments, state: TrainerState, control: TrainerControl
     ) -> None:
-        """Son adimda degerlendirmeyi checkpoint KAYDINDAN ONCE yaptirir.
+        """On the last step, runs evaluation BEFORE the checkpoint is SAVED.
 
-        Trainer son adimda checkpoint'i kaydeder ama son adim `eval_steps`in
-        kati degilse degerlendirmez; betigin egitim sonu `evaluate()`i kayittan
-        SONRA gelir. Son checkpoint bu yuzden metriksiz kaydediliyor ve hicbir
-        zaman "en iyi" secilemiyordu; `load_best_model_at_end` de onu
-        karsilastiramiyordu. Canli: hukuk SFT'de son adim 1,06662 olculdu ama
-        rozet 1,06682'lik 4000. adimda kaldi ve oturum o checkpoint'le acildi.
-        Ayni olcum zaten yapiliyordu, yalnizca sirasi degisir:
-        `early_stop.final_evaluation` sonucu log gecmisinden okur.
+        The Trainer saves a checkpoint at the last step but does not evaluate
+        unless the last step is a multiple of `eval_steps`; the script's
+        end-of-training `evaluate()` comes AFTER the save. The last checkpoint
+        was therefore saved without a metric and could never be chosen as
+        "best"; `load_best_model_at_end` could not compare it either. Live: in
+        the legal SFT the last step measured 1.06662 but the badge stayed on
+        step 4000 at 1.06682 and the session opened with that checkpoint.
+        The same measurement already ran; only its order changes:
+        `early_stop.final_evaluation` reads the result from the log history.
         """
         step = int(state.global_step)
         if self.cancelled or step < int(state.max_steps or 0):
             return
-        # Yalnizca adim tabanli degerlendirmede: epoch tabanlida Trainer son
-        # epoch'un sonunda zaten degerlendirir (ikinci bir olcum olurdu).
+        # Only for step-based evaluation: with epoch-based evaluation the Trainer
+        # already evaluates at the end of the last epoch (it would be a second run).
         if getattr(args, "eval_strategy", "no") != "steps":
             return
         if self._last_eval is not None and self._last_eval[0] == step:

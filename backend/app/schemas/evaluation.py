@@ -1,4 +1,4 @@
-"""Degerlendirme semalari."""
+"""Evaluation schemas."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ class SuiteOut(ORMModel):
     metric_config_json: dict[str, Any] = Field(default_factory=dict)
     is_gold: bool
     created_at: datetime
-    # Bu setle kosulmus degerlendirme sayisi (silme onayinda soylenir).
+    # Number of evaluations run with this set (stated in the delete confirmation).
     run_count: int = 0
 
 
@@ -49,11 +49,11 @@ class EvaluationRunCreate(BaseModel):
     suite_id: uuid.UUID
     model_version_id: uuid.UUID | None = None
     checkpoint_id: uuid.UUID | None = None
-    # Hedef bir cikarim oturumu olabilir (tahminler oturumun ucundan).
+    # The target can be an inference session (predictions from the session's endpoint).
     inference_session_id: uuid.UUID | None = None
-    # Yargic bir cikarim oturumunda calisabilir (setin yargic modelini sunan,
-    # hazir bir oturum): puanlama oturumun ucuna paralel gider, yargic konteynerde
-    # yuklenmez. Yalnizca cikarim icin kataloglanmis yargic (or. NVFP4) bunu ister.
+    # The judge can run in an inference session (a ready session serving the set's
+    # judge model): scoring goes to the session's endpoint in parallel, the judge is not
+    # loaded in the container. Only a judge cataloged for inference only (e.g. NVFP4) needs this.
     judge_session_id: uuid.UUID | None = None
     baseline: Literal["majority", "random", "previous_version", "none"] = "majority"
     config: dict[str, Any] = Field(
@@ -72,28 +72,28 @@ class EvaluationRunOut(ORMModel):
     model_version_id: uuid.UUID | None = None
     checkpoint_id: uuid.UUID | None = None
     inference_session_id: uuid.UUID | None = None
-    # Olculen hedefin olusturma anindaki kimligi (oturum hedefinde dolu).
+    # Identity of the measured target at creation time (set for a session target).
     target_json: dict[str, Any] = Field(default_factory=dict)
     status: str
     baseline_kind: str | None = None
     is_mock: bool
     started_at: datetime | None = None
     finished_at: datetime | None = None
-    # Calisan kosuda iptal istendi: yurutucu konteyneri durduruyor.
+    # Cancel requested for a running run: the executor is stopping the container.
     cancel_requested_at: datetime | None = None
     error_message: str | None = None
     created_at: datetime
-    # Degerlendirilen versiyonun okunur adi ("model v2"). Liste eskiden
-    # neyin degerlendirildigini gostermiyordu; kisa UUID bir cevap degildi.
+    # Readable name of the evaluated version ("model v2"). The list used to not
+    # show what was evaluated; a short UUID was not an answer.
     model_name: str | None = None
-    # Baslik metrigi {key, value, lower_is_better}: terfi kapisi ve trend ile
-    # AYNI kural (setin `primary_metric`'i, yoksa gorev tipinin dogal metrigi).
+    # Headline metric {key, value, lower_is_better}: the SAME rule as the promotion
+    # gate and the trend (the set's `primary_metric`, else the task type's natural metric).
     headline_metric: dict[str, Any] | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def failure(self) -> FailureOut | None:
-        """Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez)."""
+        """Code of the error summary and the SEPARATE raw output (`error_message` is unchanged)."""
         return failure_out(EVALUATION, self.error_message)
 
 
@@ -106,7 +106,7 @@ class EvaluationRunDetail(EvaluationRunOut):
 
 
 class TrendPoint(BaseModel):
-    """Bir suite'in tek bir andaki puani."""
+    """A suite's score at a single moment."""
 
     eval_run_id: str
     finished_at: str | None = None
@@ -119,11 +119,11 @@ class TrendPoint(BaseModel):
     underpowered: bool = False
     minimum_detectable_difference: float | None = None
     is_mock: bool = False
-    # Bir onceki noktaya gore. Ilk noktada yoktur.
+    # Relative to the previous point. Absent for the first point.
     delta: float | None = None
     improved: bool | None = None
-    # Fark olcum belirsizliginin altindaysa cizgideki hareket GERCEK
-    # DEGILDIR; grafige bakan kisi bunu bilmelidir.
+    # If the difference is below the measurement uncertainty, the movement on the
+    # line is NOT REAL; whoever looks at the chart must know that.
     noise: bool | None = None
 
 
@@ -136,10 +136,10 @@ class SuiteTrend(BaseModel):
     points: list[TrendPoint] = Field(default_factory=list)
     best: float | None = None
     latest: float | None = None
-    # Mock versiyondan tureyen degerlendirmeler egriye alinmaz; sayilari
-    # burada durur ki disarida birakildiklari GORULSUN. Bu alan semada
-    # yoksa Pydantic anahtari SESSIZCE duserir ve kullanici hicbir sey
-    # bilmez - testi bu yuzden semanin kendisini kontrol eder.
+    # Evaluations derived from a mock version are not put on the curve; their count
+    # is kept here so that their exclusion is VISIBLE. If this field were missing
+    # from the schema, Pydantic would SILENTLY drop the key and the user would know
+    # nothing - that is why its test checks the schema itself.
     excluded_mock: int = 0
 
 

@@ -106,8 +106,8 @@ export default function ModelVersionPage() {
   const [evaluateOpen, setEvaluateOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
-  // Gerekce hatasi yalnizca gonderme denemesinden ya da alana dokunulduktan
-  // sonra: diyalog acilir acilmaz "gerekce yazmalisiniz" diye bagirmaz.
+  // The justification error only after a submit attempt or after the field is touched:
+  // the dialog does not shout "gerekce yazmalisiniz" as soon as it opens.
   const [overrideTouched, setOverrideTouched] = useState(false)
   const overrideRef = useRef<HTMLTextAreaElement>(null)
   const [exportTarget, setExportTarget] = useState('adapter-only')
@@ -116,11 +116,11 @@ export default function ModelVersionPage() {
 
   const { data: version, isLoading, error: versionError, refetch } = useModelVersion(versionId)
   const { data: files } = useModelFiles(versionId)
-  // Birlestirilmis modellerde onlarca safetensors parcasi olabilir.
+  // Merged models can have dozens of safetensors shards.
   const { paged: pagedFiles, pagination: filePagination } = usePagedRows(files?.files ?? [], 25)
   const { data: card } = useModelCard(versionId)
-  // Terfi kapisi sayfa acilir acilmaz okunur (GET, yan etkisiz): hazirlik
-  // eskiden ancak "Promote et"e basinca, bir diyalogun icinde gorunuyordu.
+  // The promote gate is read as soon as the page opens (GET, no side effects): readiness
+  // used to show only after pressing "Promote et", inside a dialog.
   const { data: gate, isLoading: gateLoading } = usePromoteGate(versionId)
   const { data: exportJobs } = useExports(
     { model_version_id: versionId },
@@ -131,29 +131,29 @@ export default function ModelVersionPage() {
     []) as EvaluationRunSummary[]
   const { data: suites } = useSuites(version?.project_id ?? undefined)
   const { data: targets } = useExportTargets()
-  // Hub yayini kendi penceresindedir (depo, kaynak, gorunurluk sorulur); bu
-  // listede secilince bos yapilandirmayla `hub_repo_id_empty` donuyordu.
+  // Hub publishing has its own dialog (repo, source and visibility are asked); when chosen
+  // in this list it returned `hub_repo_id_empty` with an empty configuration.
   const exportTargets = (Array.isArray(targets) ? targets : []).filter(
     (target) => target.target !== 'huggingface-hub',
   )
   const selectedTarget = exportTargets.find((target) => target.target === exportTarget)
-  /** Sunucu metni ASCII Turkcedir; ceviri varsa arayuz dilinde gosterilir. */
+  /** The server text is ASCII Turkish; shown in the UI language if there is a translation. */
   const translated = (key: string, fallback: string) =>
     i18n.exists(key) ? String(t(key as never)) : fallback
   const changeStatus = useChangeModelStatus()
   const createExport = useCreateExport()
   const requestApproval = useRequestApproval()
   const { data: project, refetch: refetchProject } = useProject(version?.project_id ?? undefined)
-  // Koken zinciri: kisa UUID yerine adlar ve baglantilar.
+  // Lineage chain: names and links instead of short UUIDs.
   const { data: sourceRun } = useRun(version?.source_run_id ?? undefined)
   const { data: sourceJob } = useJob(sourceRun?.job_id)
   const { data: datasetVersion } = useDatasetVersion(sourceJob?.dataset_version_id ?? undefined)
   const { data: runCheckpoints } = useRunCheckpoints(version?.source_run_id ?? undefined)
-  // Kural aciksa terfi dugmesi DOGRUDAN onay ister: 409 alip sonra
-  // "onay isteyin" demek, kullaniciya bir adim fazla hata gosterirdi.
+  // If the rule is on, the promote button asks for approval DIRECTLY: getting a 409 and
+  // then saying "ask for approval" would show the user one more error step.
   const twoPerson = Boolean(project?.require_two_person)
-  // Dugmeler versiyonun projesindeki yetkiye gore (RBAC); karar sunucudadir.
-  // Iki kisi kurali aciksa yukseltme ve Hub yayini istek acar (`model:write`).
+  // Buttons follow the permissions in the version's project (RBAC); the server decides.
+  // With the two-person rule on, promotion and Hub publishing open a request (`model:write`).
   const versionProjectId = version?.project_id
   const canEvaluateRun = useAuthStore((state) => state.can('evaluation:run', versionProjectId))
   const canModelWrite = useAuthStore((state) => state.can('model:write', versionProjectId))
@@ -176,13 +176,13 @@ export default function ModelVersionPage() {
 
   const completedEvaluations = evaluations.filter((item) => item.status === 'completed')
   const goldSuiteId = gate?.gold_suite_id ?? suites?.find((suite) => suite.is_gold)?.id ?? null
-  // Gold set varsa "degerlendirildi" onun sonucudur: terfi kapisi da ona bakar.
+  // If there is a gold set, "evaluated" is its result: the promote gate checks it too.
   const evaluated = goldSuiteId
     ? completedEvaluations.some((item) => item.suite_id === goldSuiteId)
     : completedEvaluations.length > 0
   const primaryAction = version ? primaryActionFor(version, evaluated, can) : null
 
-  // Baska sayfadan eylemle gelinir: ?action=export|promote|evaluate.
+  // Arriving from another page with an action: ?action=export|promote|evaluate.
   const requestedAction = searchParams.get('action')
   useEffect(() => {
     if (!requestedAction || !version) return
@@ -198,12 +198,12 @@ export default function ModelVersionPage() {
     )
   }, [requestedAction, version, setSearchParams])
 
-  // Her acilista gerekce alani "dokunulmamis" baslar.
+  // On every open the justification field starts as "untouched".
   useEffect(() => {
     if (promoteOpen) setOverrideTouched(false)
   }, [promoteOpen])
 
-  // Komut paleti: bu versiyonla ilgili eylemler "Bu sayfada" grubunda.
+  // Command palette: actions for this version are in the "Bu sayfada" group.
   useContextCommands(
     'model-version',
     version
@@ -307,7 +307,7 @@ export default function ModelVersionPage() {
               path: row.path,
               bucket: row.bucket,
             })
-            // Indirme her durumda acilir; komut yalnizca kopyalandiysa soylenir.
+            // The download opens in every case; the command is mentioned only if it was copied.
             const copied = await copyText(result.curl)
             if (result.large_file_warning) toast('warn', t('models.largeFileWarning'))
             else if (copied) toast('ok', t('app.copied'), t('models.downloadCommand'))
@@ -366,7 +366,7 @@ export default function ModelVersionPage() {
     }
   }
 
-  // Arsivleme agirliklari silmez; versiyon taslaga geri alinabilir
+  // Archiving does not delete the weights; the version can be moved back to draft
   // (registry.TRANSITIONS: archived -> draft).
   async function handleArchive(target: 'archived' | 'draft') {
     setError(null)
@@ -409,7 +409,7 @@ export default function ModelVersionPage() {
       void refetch()
     } catch (exception) {
       if (exception instanceof ApiError && exception.code === 'two_person_rule') {
-        // Kural bu sayfa acikken acilmis olabilir.
+        // The rule may have been turned on while this page was open.
         void refetchProject()
         setError(t('enterprise.approvals.ruleActive'))
         return
@@ -492,7 +492,7 @@ export default function ModelVersionPage() {
     }
   }
 
-  // Ikincil eylemler: birincil olmayan ve bu durumda anlamli olanlar.
+  // Secondary actions: the non-primary ones that make sense in this state.
   const secondary: VersionAction[] = (
     [
       version.status !== 'archived' ? 'evaluate' : null,
@@ -720,7 +720,7 @@ export default function ModelVersionPage() {
                   key: 'target',
                   header: t('exports.target'),
                   cell: (row) => (
-                    // Derin baglanti: satirin ayrintisi acik gelir (BUG-ui-17).
+                    // Deep link: the row's details come open (BUG-ui-17).
                     <Link
                       to={`/app/exports?export=${row.id}`}
                       className="font-mono text-xs text-ink hover:text-signal"
@@ -788,8 +788,8 @@ export default function ModelVersionPage() {
             <Button variant="ghost" onClick={() => setPromoteOpen(false)}>
               {t('app.cancel')}
             </Button>
-            {/* Gerekce eksikse dugme kilitlenmez: basinca alan isaretlenir
-                ve odak ona gider (neden basilamadigi sessiz kalmaz). */}
+            {/* If the justification is missing, the button is not locked: pressing it marks
+                the field and moves focus to it (why it cannot be pressed does not stay silent). */}
             <Button
               variant="primary"
               loading={changeStatus.isPending || requestApproval.isPending}
@@ -829,8 +829,9 @@ export default function ModelVersionPage() {
           )}
           {error && <Alert tone="danger">{error}</Alert>}
           {gate && (
-            // "Engellendi" deyip ayni anda gerekceyle gecmeyi sunmak celiskiliydi:
-            // gerekceyle gecilebilen kapi uyari, gecilemeyen kapi hata tonunda.
+            // Saying "Engellendi" while offering to pass with a justification was contradictory:
+            // a gate passable with a justification uses the warning tone, one that is not uses
+            // the error tone.
             <Alert
               tone={gate.allowed ? 'ok' : gate.requires_override ? 'warn' : 'danger'}
               title={
@@ -844,9 +845,9 @@ export default function ModelVersionPage() {
               {gateReasonText(gate)}
             </Alert>
           )}
-          {/* Kanit kapisi: hangi maddeler eksik. Gerekce yazan kisi neyi
-              atladigini gormeden karar vermemeli. Ham kod (`datasheet.cleaning`)
-              yerine insan diliyle ve tamamlanacagi yere baglantiyla. */}
+          {/* Evidence gate: which items are missing. The person writing the justification should
+              not decide without seeing what they skip. In plain language instead of the raw code
+              (`datasheet.cleaning`), with a link to where it is completed. */}
           {gate?.dossier && gate.dossier.complete === false && (
             <Alert tone="warn" title={t('dossier.gateTitle')}>
               {t('dossier.gateHint')}
@@ -872,7 +873,7 @@ export default function ModelVersionPage() {
               />
             </Alert>
           )}
-          {/* Karsilastirma artik okunur tablo (R12a); JSON dokumu degil. */}
+          {/* The comparison is now a readable table (R12a), not a JSON dump. */}
           {gate?.comparison && Object.keys(gate.comparison).length > 0 && (
             <PromoteComparisonTable comparison={gate.comparison as GateComparison} />
           )}
@@ -950,12 +951,13 @@ export default function ModelVersionPage() {
         }
       >
         <div className="space-y-4">
-          {/* Ret nedeni diyalogun icinde: diyalog acik kaldigi icin sayfadaki
-              uyari kaplamanin arkasinda kaliyor, kullanici hicbir sey gormuyordu. */}
+          {/* The rejection reason is inside the dialog: since the dialog stayed open, the warning
+              on the page stayed behind the overlay and the user saw nothing. */}
           {error && <Alert tone="danger">{error}</Alert>}
           <Field label={t('exports.target')} required>
             <Select value={exportTarget} onChange={(event) => setExportTarget(event.target.value)}>
-              {/* Bu kurulumda calismayan hedef secilemez (sunucu zaten reddederdi). */}
+              {/* A target that does not work in this installation cannot be selected (the server
+                  would reject it anyway). */}
               {exportTargets.map((target) => (
                 <option
                   key={target.target}
@@ -1019,9 +1021,9 @@ export default function ModelVersionPage() {
   )
 }
 
-/* ------------------------------ Yardimcilar ------------------------------ */
+/* ------------------------------ Helpers ------------------------------ */
 
-/** Uyum dosyasi eksik kodu (`dataset.license`) -> i18n anahtari (`dataset_license`). */
+/** Compliance file missing code (`dataset.license`) -> i18n key (`dataset_license`). */
 function gapItemKey(code: string): string {
   return `models.gateGaps.items.${code.replace(/\./g, '_')}`
 }
@@ -1029,9 +1031,9 @@ function gapItemKey(code: string): string {
 const gapLinkClass = 'text-2xs font-medium text-signal hover:underline'
 
 /**
- * Terfi kapisindaki uyum dosyasi eksikleri, insan diliyle ve tamamlanacagi
- * yere baglantiyla (BUG-ui-7). Eskiden ham kodlar (`datasheet.cleaning`)
- * tek tek yaziliyordu; datasheet ve beyan sorulari gruplanir.
+ * Compliance file gaps at the promote gate, in plain language and with a link to
+ * where they are completed (BUG-ui-7). The raw codes (`datasheet.cleaning`) used to
+ * be written one by one; datasheet and declaration questions are grouped.
  */
 function DossierGapList({
   gaps,
@@ -1205,7 +1207,7 @@ function DecisionPanel({
         </div>
         {comparison?.primary_metric &&
           comparison.incumbent != null &&
-          // Yayindaki versiyonun kendisiyle karsilastirilmasi bir sey soylemez.
+          // Comparing the live version with itself says nothing.
           comparison.incumbent_version_no !== version.version_no && (
             <div className="space-y-1.5">
               <p className="label-caps">{t('flows.decision.vsIncumbent')}</p>

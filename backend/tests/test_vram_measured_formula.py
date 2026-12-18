@@ -1,10 +1,10 @@
-"""Bellek tahmini olcumlerle tutarli: gercegin altinda kalmaz, absurd ustunde de degil.
+"""The memory estimate is consistent with measurements: never below reality, not absurdly above.
 
-Olcum (Arch, 8 GB NVIDIA, 2026-10-07): Qwen2.5-0.5B-Instruct, bf16, LoRA r4
-(q,k,v,o), AdamW, 512 token, rastgele girdi, bir egitim adimi;
-torch.cuda.max_memory_allocated. Eski formul bu noktalarin hepsinde gercegin
-yarisindan azini soyluyordu; on kontrol 6,1 GB dedigi isi kuyruga aldi ve is
-OOM ile dustu.
+Measurement (Arch, 8 GB NVIDIA, 2026-10-07): Qwen2.5-0.5B-Instruct, bf16, LoRA r4
+(q,k,v,o), AdamW, 512 tokens, random input, one training step;
+torch.cuda.max_memory_allocated. At every one of these points the old formula
+said less than half of reality; preflight queued a job it estimated at 6.1 GB
+and the job failed with OOM.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ QWEN_05B = ModelShape(
     num_key_value_heads=2,
 )
 
-# (gradient_checkpointing, batch, olculen tepe MB)
+# (gradient_checkpointing, batch, measured peak MB)
 MEASURED = [
     (False, 1, 2549),
     (False, 2, 4177),
@@ -53,8 +53,8 @@ def test_the_estimate_covers_the_measured_peak(
         capacity_mb=7_696,
     )
     assert estimate.total_mb >= measured_mb, (estimate.total_mb, measured_mb)
-    # Olcum CUDA baglamini (~300-500 MB) icermez; tahmin onun icin sabit pay
-    # (BASE_OVERHEAD_MB) ekler. Ust sinir bu payi ayri tutar.
+    # The measurement excludes the CUDA context (~300-500 MB); the estimate adds a
+    # fixed margin for it (BASE_OVERHEAD_MB). The upper bound keeps this margin apart.
     assert estimate.total_mb <= measured_mb * 1.6 + BASE_OVERHEAD_MB, (
         estimate.total_mb,
         measured_mb,
@@ -62,7 +62,7 @@ def test_the_estimate_covers_the_measured_peak(
 
 
 def test_the_per_token_slope_matches_the_measurement() -> None:
-    """Batch'e gore artis (MB/token): CUDA baglami ve sabit paylar dusulmus hali."""
+    """Increase per batch (MB/token): with the CUDA context and fixed margins subtracted."""
 
     def total(checkpointing: bool, batch: int) -> float:
         return estimate_vram(
@@ -88,16 +88,17 @@ def test_logits_cost_twelve_bytes_in_half_and_full_precision() -> None:
     assert logit_bytes(4.0) == 12.0
 
 
-# --- Encoder ve medya sablonlari -------------------------------------------
+# --- Encoder and media templates -------------------------------------------
 #
-# Olcum (Arch, 8 GB NVIDIA, 2026-10-07): egitim imajlarinda, betiklerle ayni
-# kurulum. Tam ince ayar fp32 agirlik + bf16 autocast + AdamW; ASR'de 4-bit
-# NF4 + LoRA r16 (dikkat) + paged AdamW 8-bit + checkpointing. Rastgele girdi,
-# ikinci egitim adimi, torch.cuda.max_memory_allocated. Eskiden goruntu ve
-# seste `max_seq_length` (yok, 512'ye dusuyordu) ve dil modeli katsayisi
-# kullaniliyordu: ViT-base'in varsayilan ayari (batch 16, gercekte 2,4 GB)
-# 8 GB kartta "8,4 GB" diye reddediliyordu; wav2vec2'de ise ham dalganin
-# evrisim katmanlari hic sayilmiyordu (tahmin gercegin altinda).
+# Measurement (Arch, 8 GB NVIDIA, 2026-10-07): in the training images, same
+# setup as the scripts. Full fine-tuning with fp32 weights + bf16 autocast +
+# AdamW; for ASR 4-bit NF4 + LoRA r16 (attention) + paged AdamW 8-bit +
+# checkpointing. Random input, second training step,
+# torch.cuda.max_memory_allocated. Image and audio used to use
+# `max_seq_length` (absent, fell back to 512) and the language model
+# coefficient: ViT-base's default setting (batch 16, really 2.4 GB) was
+# rejected on an 8 GB card as "8.4 GB"; for wav2vec2 the convolution layers
+# over the raw waveform were not counted at all (estimate below reality).
 
 VIT_BASE = ModelShape(param_count=86_600_000, hidden_size=768, num_layers=12, context_length=197)
 CONVNEXT_TINY = ModelShape(param_count=28_600_000, hidden_size=768, num_layers=12)
@@ -106,7 +107,7 @@ BERT_BASE = ModelShape(param_count=110_000_000, hidden_size=768, num_layers=12)
 WHISPER_SMALL = ModelShape(
     param_count=244_000_000, hidden_size=768, num_layers=12, vocab_size=51_865
 )
-# DeBERTa'nin ayrik dikkati SDPA'siz (eager): kafa x seq^2 matrisleri tutulur.
+# DeBERTa's disentangled attention runs without SDPA (eager): head x seq^2 matrices are kept.
 DEBERTA_BASE = ModelShape(
     param_count=184_000_000,
     hidden_size=768,
@@ -116,7 +117,7 @@ DEBERTA_BASE = ModelShape(
 )
 E5_SMALL = ModelShape(param_count=118_000_000, hidden_size=384, num_layers=12)
 
-# (ad, gorev, yapilandirma, sekil, batch, checkpointing, olculen tepe MB)
+# (name, task, configuration, shape, batch, checkpointing, measured peak MB)
 ENCODER_MEASURED = [
     ("vit-b16", "image-classification", {"image_size": 224}, VIT_BASE, 16, False, 2364),
     ("vit-b32", "image-classification", {"image_size": 224}, VIT_BASE, 32, False, 3520),
@@ -188,11 +189,11 @@ ENCODER_MEASURED = [
         False,
         6618,
     ),
-    # Gomme: MNRL, ornek basina uc metin (anchor, positive, negative).
+    # Embedding: MNRL, three texts per sample (anchor, positive, negative).
     ("e5-mnrl-b8", "embedding", {"max_seq_length": 256}, E5_SMALL, 8, False, 2637),
     ("e5-mnrl-b16", "embedding", {"max_seq_length": 256}, E5_SMALL, 16, False, 3811),
     ("e5-mnrl-b32", "embedding", {"max_seq_length": 256}, E5_SMALL, 32, False, 6129),
-    # Cosine kaybi: ornek bir cift (iki metin).
+    # Cosine loss: a sample is one pair (two texts).
     (
         "e5-cosine-b16",
         "embedding",
@@ -213,7 +214,7 @@ ENCODER_MEASURED = [
     ),
 ]
 
-# (etiket uzunlugu, batch, olculen tepe MB) - whisper-small, 4-bit LoRA.
+# (label length, batch, measured peak MB) - whisper-small, 4-bit LoRA.
 WHISPER_MEASURED = [(448, 1, 681), (448, 4, 1589), (64, 1, 474), (64, 4, 862)]
 
 
@@ -272,7 +273,7 @@ def test_the_asr_estimate_covers_the_measured_peak(
 
 
 def test_the_default_vision_config_fits_an_eight_gigabyte_card() -> None:
-    """ViT-base, batch 16, 224 piksel: olculen 2,4 GB; eskiden reddediliyordu."""
+    """ViT-base, batch 16, 224 pixels: measured 2.4 GB; it used to be rejected."""
     assert (
         _encoder_estimate("image-classification", {"image_size": 224}, VIT_BASE, 16, False) < 7_696
     )
@@ -292,7 +293,7 @@ def test_activation_positions_follow_the_template_input() -> None:
     )
     assert audio.positions == 500 and audio.extra_mb > 0
     asr = activation_shape("asr", {"max_label_length": 448}, seq_len=512, causal_lm=False)
-    # Kodlayici her ornegi 30 sn'ye doldurur; logit yalnizca etiketlerde.
+    # The encoder pads every sample to 30 s; logits only on the labels.
     assert (asr.positions, asr.logit_positions) == (1500 + 448, 448)
     text = activation_shape("text-classification", {}, seq_len=256, causal_lm=False)
     assert (text.positions, text.logit_positions) == (256, 0)
@@ -308,13 +309,13 @@ def test_an_embedding_example_is_several_encoded_texts() -> None:
     assert pairs.sequences == 2
 
 
-# --- Hugging Face 4-bit QLoRA yolu --------------------------------------------
+# --- Hugging Face 4-bit QLoRA path --------------------------------------------
 #
-# Olcum: egitim imajinda betikle ayni kurulum (4-bit NF4, cift nicemleme,
-# `prepare_model_for_kbit_training`, LoRA r16 attention+mlp, checkpointing,
-# paged AdamW 8-bit), tam uzunlukta girdi. Gomme matrisi fp32'ye cevrildigi
-# icin eski tahmin Qwen2.5 1.5B'de gercegin altindaydi (4.204 MB toplam,
-# 4.049 MB yalnizca tahsis).
+# Measurement: in the training image, same setup as the script (4-bit NF4,
+# double quantization, `prepare_model_for_kbit_training`, LoRA r16
+# attention+mlp, checkpointing, paged AdamW 8-bit), full-length input. Because
+# the embedding matrix is cast to fp32, the old estimate was below reality for
+# Qwen2.5 1.5B (4,204 MB total, 4,049 MB allocation only).
 QWEN_15B = ModelShape(
     param_count=1_540_000_000,
     hidden_size=1536,
@@ -325,7 +326,7 @@ QWEN_15B = ModelShape(
 )
 ATTENTION_MLP = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 
-# (ad, sekil, seq, batch, olculen tepe MB)
+# (name, shape, seq, batch, measured peak MB)
 QLORA_MEASURED = [
     ("qwen05-1024-b1", QWEN_05B, 1024, 1, 2895),
     ("qwen05-1024-b2", QWEN_05B, 1024, 2, 4766),
@@ -367,10 +368,10 @@ MISTRAL_7B = ModelShape(
     num_key_value_heads=8,
 )
 
-# Platform uzerinden gercek egitim (HF arka ucu, 10 adim, ornekler tam
-# uzunlukta): kosunun kartta tuttugu tepe (NVML), masaustu payi dusulmus.
-# CUDA baglamini ve ayiricinin payini da icerir; tahmin bunun altinda
-# kalmamali. (ad, sekil, seq, olculen MB) - batch 1.
+# Real training through the platform (HF backend, 10 steps, full-length
+# samples): the peak the run held on the card (NVML), desktop share subtracted.
+# It includes the CUDA context and the allocator's share; the estimate must not
+# fall below it. (name, shape, seq, measured MB) - batch 1.
 JOB_MEASURED_HF = [
     ("qwen05-1024", QWEN_05B, 1024, 3910),
     ("qwen05-2048", QWEN_05B, 2048, 6068),

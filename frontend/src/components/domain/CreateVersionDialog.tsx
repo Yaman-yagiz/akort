@@ -25,17 +25,18 @@ interface Props {
   open: boolean
   onClose: () => void
   jobId: Uuid
-  /** Onceden secili checkpoint (checkpoint satirindan acildiysa). */
+  /** Preselected checkpoint (if opened from a checkpoint row). */
   checkpointId?: Uuid | null
 }
 
 /**
- * Kosudan model versiyonu olustur (R4).
+ * Create a model version from a run (R4).
  *
- * Versiyon yalnizca egitimden ONCE "uretilecek model adi" yazildiysa
- * olusuyordu; adi bos birakan kullanicinin tamamlanmis kosusu registry'ye
- * giremiyordu. Model yoksa ad yazilir, sunucu modeli kosunun sablonundan
- * (gorev tipi, taban model) olusturur. En iyi checkpoint varsayilan secilidir.
+ * A version was only created if the "name of the model to produce" was written
+ * BEFORE training; a user who left the name empty could not get their finished
+ * run into the registry. If there is no model a name is typed, and the server
+ * creates the model from the run's template (task type, base model). The best
+ * checkpoint is selected by default.
  */
 export function CreateVersionDialog(props: Props) {
   if (!props.open) return null
@@ -51,7 +52,7 @@ function CreateVersionForm({ onClose, jobId, checkpointId }: Props) {
   const { data: checkpoints, isLoading: checkpointsLoading } = useRunCheckpoints(runId, {
     enabled: Boolean(runId),
   })
-  // Diyalog genelde kosu sayfasindan acilir; is onbellekte hazirdir.
+  // The dialog usually opens from the run page; the job is already in the cache.
   const { data: models } = useModels({ project_id: job?.project_id, limit: 200 })
   const projectModels = useMemo(
     () => (job ? (models?.items ?? []).filter((model) => model.project_id === job.project_id) : []),

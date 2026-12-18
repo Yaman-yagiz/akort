@@ -1,26 +1,26 @@
-# Unsloth'un (2026.10.2) ve unsloth_zoo'nun (2026.10.2) calisma zamani
-# bagimliliklari - torch ailesi, triton, xformers ve platformun ortak
-# sabitleri (transformers, peft, trl, datasets, bitsandbytes, accelerate)
-# HARIC. Ortak sabitler sablon imajindan gelir; burada tekrar yazilmaz ki iki
-# arka uc ayni surumle kossun.
+# Runtime dependencies of Unsloth (2026.10.2) and unsloth_zoo (2026.10.2) -
+# EXCEPT the torch family, triton, xformers and the platform's shared pins
+# (transformers, peft, trl, datasets, bitsandbytes, accelerate). The shared
+# pins come from the template image; they are not repeated here so both
+# backends run with the same versions.
 #
-# trl: SFT ve devam egitimi imajlarinda yoktur ama `import unsloth` onu yukler.
-# Tercih imajindakiyle (requirements-preference.txt) AYNI surum (Unsloth
-# 2026.10 en cok 1.13.0 kabul eder).
+# trl: not in the SFT and continued-pretraining images, but `import unsloth`
+# loads it. The SAME version as in the preference image
+# (requirements-preference.txt) (Unsloth 2026.10 accepts at most 1.13.0).
 trl==1.13.0
-# Bilincli TEK sapma: Unsloth 2026.10 datasets<5 ister; tabanda 5.1.0
-# (PYSEC-2026-3716 duzeltmesi). datasets adaptor bicimini etkilemez; Unsloth
-# adaptoru degerlendirme ve export imajlarinda aynen yuklenir. Dockerfile.unsloth
-# tabanin kisitindan datasets satirini cikarir; acik bu imajlarda kabul edilir
-# (security.yml).
+# The ONE deliberate deviation: Unsloth 2026.10 needs datasets<5; the base has
+# 5.1.0 (fix for PYSEC-2026-3716). datasets does not affect the adapter format;
+# the Unsloth adapter loads as is in the evaluation and export images.
+# Dockerfile.unsloth drops the datasets line from the base's constraints; the
+# vulnerability is accepted in these images (security.yml).
 datasets==4.8.5
 tyro==1.0.16
 hf_transfer==0.1.9
-# diffusers 0.40.0: hub>=1.23,<2.0 ve safetensors>=0.8; ortak sabitlerle (hub
-# 1.33, safetensors 0.8) uyumlu. 0.37.1'deki uc acik (PYSEC-2026-40/41/2446)
-# 0.38'de kapandi. Eskiden 0.40 transformers 4.57 ile uyusmuyor ve pip
-# transformers'i sessizce yukseltiyordu (Arch'ta verify_unsloth yakaladi);
-# yukseltmeden once verify_unsloth ile denetleyin.
+# diffusers 0.40.0: hub>=1.23,<2.0 and safetensors>=0.8; compatible with the shared
+# pins (hub 1.33, safetensors 0.8). The three vulnerabilities in 0.37.1
+# (PYSEC-2026-40/41/2446) were fixed in 0.38. Earlier, 0.40 did not match
+# transformers 4.57 and pip silently upgraded transformers (verify_unsloth
+# caught it on Arch); check with verify_unsloth before upgrading.
 diffusers==0.40.0
 typer==0.27.2
 nest-asyncio==1.6.0
@@ -29,9 +29,9 @@ click==8.5.0
 rich==15.0.0
 msgspec==0.21.1
 pydantic==2.11.7
-# unsloth_zoo `packaging>=24.1`, ikisi de `wheel>=0.42.0` ister; tabanlarinki eski olabilir.
+# unsloth_zoo needs `packaging>=24.1`, both need `wheel>=0.42.0`; the bases' may be older.
 packaging==24.2
 wheel==0.46.3
-# Saf Python tekerlekler; torch surumunu degistirmez (PIP_CONSTRAINT korur).
+# Pure Python wheels; they do not change the torch version (PIP_CONSTRAINT protects it).
 torchao==0.13.0
 cut-cross-entropy==25.1.1

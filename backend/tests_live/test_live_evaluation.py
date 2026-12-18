@@ -1,15 +1,15 @@
-"""Canli degerlendirme testleri: metrik dogrulugu, guven araligi, LLM yargic.
+"""Live evaluation tests: metric correctness, confidence interval, LLM judge.
 
-Bu dosya ayrica `test_live_registry.py` ve `test_live_exports.py` tarafindan
-kullanilan paylasimli `qa_models` fixture'ini tanimlar: kendi projesinde iki
-GERCEK egitim kosturur (text-classification + llm-sft-lora) ve model
-versiyonlarini dondurur.
+This file also defines the shared `qa_models` fixture used by
+`test_live_registry.py` and `test_live_exports.py`: it runs two REAL trainings
+in its own project (text-classification + llm-sft-lora) and returns the model
+versions.
 
-Gelistirme kolayligi: `AKORT_QA_STATE=/yol/state.json` verilirse hazirlanan
-kaynaklar dosyaya yazilir ve sonraki kosularda (hala geceriliyse) yeniden
-kullanilir; boylece her kosuda yeniden egitim yapilmaz.
+Development convenience: with `AKORT_QA_STATE=/path/state.json`, the prepared
+resources are written to the file and reused in later runs (while still
+valid); so training is not repeated on every run.
 
-Calistirma:
+Running:
     cd backend && .venv/bin/python -m pytest tests_live/test_live_evaluation.py -q
 """
 
@@ -36,7 +36,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEMO_DATA = REPO_ROOT / "scripts" / "demo_data"
 STATE_PATH = os.environ.get("AKORT_QA_STATE")
 
-# Katalog anahtarlari (base-models). Kucuk modeller: disk butcesi dar.
+# Catalog keys (base-models). Small models: the disk budget is tight.
 CLF_BASE_KEY = "all-minilm-l6-v2"
 SFT_BASE_KEY = "qwen2.5-0.5b-instruct"
 JUDGE_BASE_KEY = "qwen2.5-1.5b-instruct"
@@ -63,14 +63,14 @@ DECLARATION_ANSWERS = {
 }
 
 
-# --- Dayaniklilik: uzun oturumlar ------------------------------------------
+# --- Resilience: long sessions ------------------------------------------
 #
-# Oturum boyu paylasilan istemcilerin JWT'si 30 dakikada doluyor ve API
-# konteyneri test sirasinda (baska surecler tarafindan) yeniden
-# baslatilabiliyor. Canli testler saatlerce GPU kuyrugu bekleyebildigi icin
-# istemci: 401'de yeniden giris yapar, GET'lerde baglanti hatasini bekleyip
-# tekrar dener. POST'lar yalnizca BAGLANTI kurulamadiysa tekrarlanir (yan
-# etki cift olmasin).
+# The JWT of the session-wide shared clients expires in 30 minutes and the API
+# container can be restarted during the test (by other processes). Since live
+# tests can wait for the GPU queue for hours, the client logs in again on 401,
+# and on GETs waits out a connection error and retries. POSTs are retried
+# only if the CONNECTION could not be made (so side effects do not
+# happen twice).
 
 
 class ResilientClient(httpx.Client):
@@ -132,7 +132,7 @@ def _resilient_clients(admin: Api, researcher: Api, viewer: Api) -> None:
     harden(admin, researcher, viewer)
 
 
-# --- Yardimcilar -------------------------------------------------------------
+# --- Helpers -------------------------------------------------------------
 
 
 def base_model_id(api: Api, key: str) -> str:
@@ -197,11 +197,11 @@ def _upload_dataset(
 
 
 def classification_rows() -> list[dict[str, Any]]:
-    """Ikili (benign / attack) siniflandirma verisi: PR-AUC ve ROC icin.
+    """Binary (benign / attack) classification data: for PR-AUC and ROC.
 
-    Demo verisi kolaydir (kisa egitimde bile accuracy 1.0); o durumda metrik
-    dogrulamasi anlamsizlasir. Etiketlerin %20'si sabit tohumla cevrilir ki
-    tahminler kusursuz olmasin ve metrikler/araliklar gercekten sinansin.
+    Demo data is easy (accuracy 1.0 even after short training); then metric
+    validation becomes meaningless. 20% of the labels are flipped with a fixed seed
+    so that predictions are not perfect and metrics/intervals are really tested.
     """
     rng = random.Random(20260926)
     rows = []
@@ -284,7 +284,7 @@ def _state_valid(api: Api, state: dict[str, Any]) -> bool:
         response = api.get(f"/v1/model-versions/{state.get(key)}")
         if response.status_code != 200:
             return False
-    # Checkpoint'ler silinmisse (onceki oturumun temizligi) yeniden egitilir.
+    # If the checkpoints were deleted (cleanup of a previous session), train again.
     for key in ("clf_run_id", "sft_run_id"):
         body = api.ok(api.get(f"/v1/runs/{state[key]}/checkpoints"))
         items = body["items"] if isinstance(body, dict) else body
@@ -294,7 +294,7 @@ def _state_valid(api: Api, state: dict[str, Any]) -> bool:
 
 
 def delete_checkpoints(admin: Api, state: dict[str, Any]) -> list[str]:
-    """Bu oturumun egitimlerinin checkpoint'lerini siler (disk butcesi)."""
+    """Deletes the checkpoints of this session's trainings (disk budget)."""
     deleted = []
     for key in ("clf_run_id", "sft_run_id"):
         if not state.get(key):
@@ -326,7 +326,7 @@ def _save_state(state: dict[str, Any]) -> None:
 
 
 def build_models(researcher: Api, qa_project: Callable[..., dict[str, Any]]) -> dict[str, Any]:
-    """Proje + iki veri seti + iki gercek egitim. Sonuc: kimlikler sozlugu."""
+    """Project + two datasets + two real trainings. Result: a dict of ids."""
     project = qa_project("evaluation-export", domain="general")
     project_id = project["id"]
     state: dict[str, Any] = {"project_id": project_id, "project_name": project["name"]}
@@ -429,13 +429,13 @@ def build_models(researcher: Api, qa_project: Callable[..., dict[str, Any]]) -> 
     return state
 
 
-# Diger test modulleri bu fixture'i ice aktarir; pytest her modulde ayri bir
-# fixture tanimi gorur. Egitimin iki kez kosmamasi icin sonuc modulde tutulur.
+# Other test modules import this fixture; pytest sees a separate fixture
+# definition in each module. The result is kept in the module so training runs only once.
 _MODELS: dict[str, Any] = {}
 
 
 def ensure_models(researcher: Api, qa_project: Callable[..., dict[str, Any]]) -> dict[str, Any]:
-    """Egitilmis versiyonlar; oturum boyunca bir kez hazirlanir."""
+    """Trained versions; prepared once per session."""
     if _MODELS:
         return _MODELS
     state = _load_state()
@@ -458,7 +458,7 @@ def qa_models(
     return models
 
 
-# --- Degerlendirme yardimcilari ---------------------------------------------
+# --- Evaluation helpers ---------------------------------------------
 
 
 def create_suite(
@@ -515,7 +515,7 @@ def run_evaluation(
 
 
 def fetch_predictions(api: Api, version_id: str, eval_run_id: str) -> list[dict[str, Any]]:
-    """Ornek bazinda tahminler: versiyonun sureli indirme ucu uzerinden."""
+    """Per-sample predictions: through the version's time-limited download endpoint."""
     link = api.ok(
         api.get(
             f"/v1/model-versions/{version_id}/download-url",
@@ -540,7 +540,7 @@ def percentile_bootstrap(
     return values[int(0.025 * len(values))], values[int(0.975 * len(values)) - 1]
 
 
-# --- Fixture'lar -------------------------------------------------------------
+# --- Fixtures -------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -594,10 +594,10 @@ def judge_suite(researcher: Api, qa_models: dict[str, Any]) -> dict[str, Any]:
 def judge_runs(
     researcher: Api, qa_models: dict[str, Any], judge_suite: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    """Ayni suite + ayni versiyon, IKI kez: determinizm icin.
+    """Same suite + same version, TWICE: for determinism.
 
-    `AKORT_QA_STATE` ile onceki oturumun tamamlanmis yargic kosulari yeniden
-    kullanilir (her biri CPU'da ~4-5 dk).
+    With `AKORT_QA_STATE` the completed judge runs of the previous session are
+    reused (each ~4-5 min on CPU).
     """
     runs = []
     reuse = list(qa_models.get("judge_run_ids") or [])
@@ -621,7 +621,7 @@ def judge_runs(
     return runs
 
 
-# --- Siniflandirma: metrik dogrulugu ----------------------------------------
+# --- Classification: metric correctness ----------------------------------------
 
 
 def test_classification_metrics_match_sklearn(clf_eval: dict[str, Any]) -> None:
@@ -669,14 +669,14 @@ def test_binary_ranking_metrics_match_sklearn(clf_eval: dict[str, Any]) -> None:
     )
     assert len(labels) == 2, "ikili set bekleniyordu"
     positive = results["positive_label"]
-    # Pozitif sinif alfabetik son etiket ('benign') DEGIL, tespit edilen olay:
-    # 'attack' (BUG-perf-13). Secim ve nedeni raporda yazar.
+    # The positive class is NOT the alphabetically last label ('benign') but the detected event:
+    # 'attack' (BUG-perf-13). The choice and its reason are written in the report.
     assert positive == "attack"
     assert results["binary_task"]["negative_labels"] == ["benign"]
     assert results["binary_task"]["source"] == "label_semantics"
     truth = [1 if str(p["y_true"]) == positive else 0 for p in predictions]
-    # Skor POZITIF sinifin olasiligidir; hangi olasiligin hangi sinifa ait
-    # oldugu `probability_labels` ile yazilir (BUG-evalexp-23).
+    # The score is the probability of the POSITIVE class; which probability belongs to which
+    # class is written in `probability_labels` (BUG-evalexp-23).
     score = [
         float(p["probabilities"][p["probability_labels"].index(positive)]) for p in predictions
     ]
@@ -699,7 +699,7 @@ def test_classification_confidence_intervals_are_sane(clf_eval: dict[str, Any]) 
         assert low <= results[key] + 1e-9 <= high + 2e-9, (key, low, results[key], high)
         assert 0.0 <= low <= high <= 1.0
 
-    # Accuracy: Wilson. Elle hesap.
+    # Accuracy: Wilson. Computed by hand.
     correct = sum(1 for p in predictions if str(p["y_true"]) == str(p["y_pred"]))
     p_hat, z = correct / n, 1.96
     center = (p_hat + z * z / (2 * n)) / (1 + z * z / n)
@@ -708,7 +708,7 @@ def test_classification_confidence_intervals_are_sane(clf_eval: dict[str, Any]) 
     assert math.isclose(intervals["accuracy"][1], min(1.0, center + spread), abs_tol=1e-4)
     assert confidence["methods"]["accuracy"] == "wilson"
 
-    # F1 makro: bagimsiz bir bootstrap ile genislik ayni mertebede olmali.
+    # Macro F1: with an independent bootstrap the width must be of the same order.
     from sklearn import metrics as skm
 
     labels = sorted(
@@ -728,7 +728,7 @@ def test_classification_confidence_intervals_are_sane(clf_eval: dict[str, Any]) 
     reported = intervals["f1_macro"]
     width, expected_width = reported[1] - reported[0], high - low
     assert expected_width * 0.6 <= width <= expected_width * 1.6, (reported, (low, high))
-    # n < 200: kucuk orneklem uyarisi.
+    # n < 200: small-sample warning.
     assert confidence.get("underpowered") is (n < 200)
 
 
@@ -736,7 +736,7 @@ def test_classification_report_blocks(clf_eval: dict[str, Any]) -> None:
     detail = clf_eval["detail"]
     results = detail["results_json"]
     predictions = clf_eval["predictions"]
-    # Baseline (cogunluk sinifi) ve deltalar.
+    # Baseline (majority class) and deltas.
     baseline = detail["baseline_comparison_json"]
     assert baseline["kind"] == "majority" and baseline["available"] is True
     majority = collections.Counter(str(p["y_true"]) for p in predictions).most_common(1)[0][1]
@@ -746,7 +746,7 @@ def test_classification_report_blocks(clf_eval: dict[str, Any]) -> None:
         results["accuracy"] - baseline["metrics"]["accuracy"],
         abs_tol=1e-5,
     )
-    # Hata analizi: yanlis ornek sayisi ve hucre dagilimi dogru mu.
+    # Error analysis: are the count of wrong samples and the cell distribution correct.
     analysis = detail["error_analysis_json"]
     wrong = [p for p in predictions if str(p["y_true"]) != str(p["y_pred"])]
     assert analysis["error_count"] == len(wrong)
@@ -755,25 +755,25 @@ def test_classification_report_blocks(clf_eval: dict[str, Any]) -> None:
     assert {k: len(v) for k, v in analysis["by_cell"].items()} == {
         k: min(v, 20) for k, v in cells.items()
     }
-    # Kanit satiri: her metrik n, CI, split hash, set surumu tasir.
+    # Evidence line: every metric carries n, CI, split hash, set version.
     evidence = results["evidence"]
     assert evidence["context"]["suite_version"].startswith("sv1-")
     assert evidence["context"]["split_hash"]
     assert evidence["complete"], evidence.get("incomplete_keys")
-    # Gecikme olculdu.
+    # Latency was measured.
     assert results["latency"]["measured"] is True
-    # Kalibrasyon blogu (compute_calibration=True).
+    # Calibration block (compute_calibration=True).
     assert "reliability_diagram" in results and "expected_calibration_error" in results
 
 
 def test_evaluation_suite_version_is_stable_and_config_sensitive(
     researcher: Api, qa_models: dict[str, Any], clf_eval: dict[str, Any]
 ) -> None:
-    """Set surumu yapilandirmadan hesaplanir: ayni ayar ayni surum, farkli ayar farkli."""
+    """The set version is computed from the config: same settings, same version; else different."""
     first = clf_eval["detail"]["results_json"]["evidence"]["context"]["suite_version"]
     trend = researcher.ok(researcher.get(f"/v1/evaluation-suites/{clf_eval['suite']['id']}/trend"))
     assert trend["points"] and trend["metric"]
-    # Ayni suite'in tanimi degismedi; surum ayni kalmali.
+    # The definition of the same suite did not change; the version must stay the same.
     suites = researcher.ok(
         researcher.get("/v1/evaluation-suites", params={"project_id": qa_models["project_id"]})
     )
@@ -791,7 +791,7 @@ def test_prediction_diff_against_itself_is_rejected(
     assert "same_evaluation" in response.text
 
 
-# --- Negatif: set olusturma ve baslatma kapilari ----------------------------
+# --- Negative: set creation and start gates ----------------------------
 
 
 def test_suite_rejects_unsupported_task_and_judge_misconfig(
@@ -867,10 +867,10 @@ def test_viewer_cannot_start_evaluation(
 
 
 def test_missing_split_is_not_silently_replaced(researcher: Api, qa_models: dict[str, Any]) -> None:
-    """BUG-evalexp-14: olmayan bolum SESSIZCE validation/train ile degistirilmemeli.
+    """BUG-evalexp-14: a missing split must not be SILENTLY replaced with validation/train.
 
-    Bolum sayilari biliniyorsa set olusturma 422 `split_not_found` ile reddedilir;
-    bilinmiyorsa kosu olusturma ya da kosturucu durur.
+    If the split counts are known, set creation is refused with 422 `split_not_found`;
+    if not, run creation or the runner stops.
     """
     created = researcher.post(
         "/v1/evaluation-suites",
@@ -884,14 +884,14 @@ def test_missing_split_is_not_silently_replaced(researcher: Api, qa_models: dict
     )
     if created.status_code == 422:
         assert "split_not_found" in created.text, created.text
-        return  # set olusturma aninda reddedildi: dogru davranis
+        return  # refused at set creation: correct behaviour
     suite = researcher.ok(created, 201)
     response = researcher.post(
         "/v1/evaluation-runs",
         json={"suite_id": suite["id"], "model_version_id": qa_models["clf_version_id"]},
     )
     if response.status_code in (409, 422):
-        return  # olusturma aninda reddedildi: dogru davranis
+        return  # refused at creation: correct behaviour
     run_id = response.json()["id"]
 
     def done() -> dict[str, Any] | None:
@@ -899,11 +899,11 @@ def test_missing_split_is_not_silently_replaced(researcher: Api, qa_models: dict
         return body if body["status"] in TERMINAL_EVAL else None
 
     body = wait_until(done, timeout=1800, interval=5, what="split denemesi")
-    # Dogru davranis: olmayan bolum icin kosu basarisiz olmali (ya da hic baslamamali).
+    # Correct behaviour: the run must fail for a missing split (or never start).
     assert body["status"] == "failed", body["results_json"].get("evidence", {}).get("context")
 
 
-# --- LLM degerlendirmesi ve yargic ------------------------------------------
+# --- LLM evaluation and judge ------------------------------------------
 
 
 def _rouge_l(reference: str, hypothesis: str) -> float:
@@ -957,7 +957,7 @@ def test_judge_is_deterministic(judge_runs: list[dict[str, Any]]) -> None:
         == second["results_json"]["judge"]["fingerprint"]
     )
     assert first["results_json"].get("judge_score") == second["results_json"].get("judge_score")
-    # Model ciktilari da deterministik (ornekleme kapali).
+    # The model outputs are deterministic too (sampling off).
     assert [p["y_pred"] for p in first["_predictions"]] == [
         p["y_pred"] for p in second["_predictions"]
     ]
@@ -973,11 +973,11 @@ def test_judge_summary_recomputed_from_predictions(judge_runs: list[dict[str, An
     if scored:
         mean = sum(p["judge_score"] for p in scored) / len(scored)
         assert math.isclose(judge["mean"], mean, abs_tol=1e-3)
-    # Kimlik alanlari rapora tasindi.
+    # The identity fields were carried into the report.
     for key in ("model_ref", "fingerprint", "scale", "criteria"):
         assert key in judge
     assert judge["criteria"] == [c["key"] for c in JUDGE_RUBRIC]
-    # Hukum uc degerli ve kontrol listesi bes kalemli.
+    # The verdict has three values and the checklist has five items.
     validity = judge["validity"]
     assert validity["verdict"] in {"trusted", "unverified", "untrusted"}
     names = [c["name"] for c in validity["checks"]]
@@ -988,7 +988,7 @@ def test_judge_summary_recomputed_from_predictions(judge_runs: list[dict[str, An
         "position_bias",
         "human_agreement",
     ]
-    # Insan uyumu henuz olculmedi -> "trusted" olamaz.
+    # Human agreement not measured yet -> cannot be "trusted".
     assert validity["verdict"] != "trusted"
     assert judge["trustworthy"] is (validity["verdict"] == "trusted")
 
@@ -999,7 +999,7 @@ def test_position_probe_summary(judge_runs: list[dict[str, Any]]) -> None:
     assert isinstance(position, dict), "pozisyon takasi ozeti yok"
     if position.get("measured"):
         assert 0.0 <= position["first_position_rate"] <= 1.0
-        assert position["underpowered"] is True  # 8 < 20 cift
+        assert position["underpowered"] is True  # 8 < 20 pairs
         assert position["pair_count"] <= 8
     else:
         assert position.get("reason")
@@ -1023,7 +1023,7 @@ def _annotate_all(
     tasks = researcher.ok(researcher.get(f"/v1/labeling/projects/{label_project_id}/tasks"))
     for task in tasks:
         payload = task["payload_json"]
-        # Yargic puani gorev yukunde GORUNMEMELI (bagimsizlik).
+        # The judge score must NOT BE VISIBLE in the task payload (independence).
         assert "judge_score" not in payload and "judge_scores" not in payload
         researcher.ok(
             researcher.post(
@@ -1045,8 +1045,8 @@ def test_human_agreement_kappa_matches_sklearn(
         pytest.skip("yargic yeterli ornegi puanlamadi")
     reference = _judge_reference(researcher, run["id"], size=len(scored))
 
-    # Insan puanlari: yargicin yuvarlanmis puanindan sistematik olarak farkli
-    # ama iliskili (id'ye gore +-1) - kappa ne 1 ne 0 cikar.
+    # Human scores: systematically different from the judge's rounded score
+    # but correlated (+-1 by id) - kappa comes out neither 1 nor 0.
     def human(payload: dict[str, Any]) -> int:
         judge_value = round(by_id[str(payload["prediction_id"])]["judge_score"])
         shift = 1 if int(payload["prediction_id"]) % 2 else 0
@@ -1070,7 +1070,7 @@ def test_human_agreement_kappa_matches_sklearn(
         assert report["kappa"] is None
     else:
         assert math.isclose(report["kappa"], expected, abs_tol=1e-4), (report, expected)
-    assert report["underpowered"] is True  # < 20 ornek
+    assert report["underpowered"] is True  # < 20 samples
     detail = researcher.ok(researcher.get(f"/v1/evaluation-runs/{run['id']}"))
     human_check = next(
         c
@@ -1083,14 +1083,14 @@ def test_human_agreement_kappa_matches_sklearn(
 def test_underpowered_human_agreement_is_not_passed(
     researcher: Api, judge_runs: list[dict[str, Any]]
 ) -> None:
-    """BUG-evalexp-2: MIN_ITEMS=20 altinda kappa 'olculdu' (passed) sayilmaz."""
+    """BUG-evalexp-2: below MIN_ITEMS=20, kappa does not count as 'measured' (passed)."""
     run = judge_runs[1]
     by_id = {str(p["id"]): p for p in run["_predictions"]}
     scored = [p for p in run["_predictions"] if isinstance(p.get("judge_score"), int | float)]
     if len({round(p["judge_score"]) for p in scored}) < 2:
         pytest.skip("yargic tek puan verdi; kappa tanimsiz")
     reference = _judge_reference(researcher, run["id"], size=len(scored))
-    # Insan, yargicla BIREBIR ayni puani verir: kappa = 1.0, ama n < 20.
+    # The human gives EXACTLY the same score as the judge: kappa = 1.0, but n < 20.
     _annotate_all(
         researcher,
         reference["id"],
@@ -1110,7 +1110,7 @@ def test_underpowered_human_agreement_is_not_passed(
 
 
 def _judge_raw(api: Api, version_id: str, eval_run_id: str) -> dict[str, Any]:
-    """Konteynerin yazdigi ham yargic dosyasi (judge.json)."""
+    """Raw judge file written by the container (judge.json)."""
     link = api.ok(
         api.get(
             f"/v1/model-versions/{version_id}/download-url",
@@ -1123,7 +1123,7 @@ def _judge_raw(api: Api, version_id: str, eval_run_id: str) -> dict[str, Any]:
 def test_position_check_not_passed_on_mostly_unreadable_pairs(
     judge_runs: list[dict[str, Any]],
 ) -> None:
-    """BUG-evalexp-9: az / cogu okunamayan ciftle pozisyon kontrolu 'gecti' demez."""
+    """BUG-evalexp-9: with few / mostly unparseable pairs the position check never says 'passed'."""
     judge = judge_runs[0]["results_json"]["judge"]
     position = judge.get("position") or {}
     if not position.get("measured") or not position.get("underpowered"):
@@ -1135,7 +1135,7 @@ def test_position_check_not_passed_on_mostly_unreadable_pairs(
 def test_per_criterion_parse_failures_are_not_hidden(
     researcher: Api, qa_models: dict[str, Any], judge_runs: list[dict[str, Any]]
 ) -> None:
-    """BUG-evalexp-10: okunamama orani cagri (ornek x olcut) bazinda raporlanir."""
+    """BUG-evalexp-10: the parse-failure rate is reported per call (sample x criterion)."""
     run = judge_runs[0]
     raw = _judge_raw(researcher, qa_models["sft_version_id"], run["id"])
     if not raw.get("parse_failure_rate"):
@@ -1145,8 +1145,8 @@ def test_per_criterion_parse_failures_are_not_hidden(
 
 
 def test_weak_judge_parse_failures_are_reported(researcher: Api, qa_models: dict[str, Any]) -> None:
-    """Zayif yargic + olcek disi cevaplar: okunamayanlar ortalamaya SIFIR olarak girmez
-    ve rapor yargicin kullanildigini GIZLEMEZ."""
+    """Weak judge + out-of-scale answers: unparseable ones do not enter the mean as ZERO
+    and the report does NOT HIDE that the judge was used."""
     suite = create_suite(
         researcher,
         qa_models["project_id"],
@@ -1161,7 +1161,7 @@ def test_weak_judge_parse_failures_are_reported(researcher: Api, qa_models: dict
                 "enabled": True,
                 "base_model_id": base_model_id(researcher, WEAK_JUDGE_BASE_KEY),
                 "rubric": JUDGE_RUBRIC,
-                # Olcek disi cevaplar (ornegin '5' ya da '1-5') okunamaz sayilir.
+                # Out-of-scale answers (e.g. '5' or '1-5') count as unparseable.
                 "scale": [7, 9],
                 "max_new_tokens": 4,
                 "reference_probe": 0,
@@ -1178,7 +1178,7 @@ def test_weak_judge_parse_failures_are_reported(researcher: Api, qa_models: dict
     for p in predictions:
         for value in (p.get("judge_scores") or {}).values():
             assert 7 <= value <= 9
-    # Ortalama yalnizca puanlanan orneklerden; okunamayan 0 sayilmaz.
+    # The mean is only over scored samples; an unparseable one does not count as 0.
     scored = [p["judge_score"] for p in predictions if "judge_score" in p]
     judge = detail["results_json"].get("judge")
     if scored:
@@ -1194,7 +1194,7 @@ WEAK_JUDGE: dict[str, Any] = {}
 
 
 def test_fully_unreadable_judge_is_still_reported() -> None:
-    """BUG-evalexp-11: hic puan okunamasa da yargic blogu raporda kalir (untrusted)."""
+    """BUG-evalexp-11: the judge block stays in the report (untrusted) even with no parsed score."""
     detail = WEAK_JUDGE.get("detail")
     if detail is None:
         pytest.skip("zayif yargic kosusu yok")

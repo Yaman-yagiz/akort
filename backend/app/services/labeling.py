@@ -1,8 +1,8 @@
-"""Etiketleme (Bolum 10).
+"""Labeling (Section 10).
 
-Minimal, in-house, yalnizca iki goreve odakli: metin siniflandirma ve
-transcript duzeltme. Etiketli cikti YENI ve IMMUTABLE bir DatasetVersion
-uretir; kaynak versiyonun uzerine yazmaz.
+Minimal, in-house, focused on only two tasks: text classification and
+transcript correction. Labeled output produces a NEW and IMMUTABLE
+DatasetVersion; it does not overwrite the source version.
 """
 
 from __future__ import annotations
@@ -50,31 +50,31 @@ async def create_label_project(
     rows: list[dict[str, Any]] | None = None,
     source_eval_run_id: uuid.UUID | None = None,
 ) -> LabelProject:
-    """Etiketleme projesi olusturur ve gorev kuyrugunu doldurur.
+    """Creates a labeling project and fills the task queue.
 
-    `guideline_md`: etiketleyiciye gosterilen yonerge. Yazili olmayan
-    bir yonerge, her etiketleyicinin kafasindaki FARKLI bir yonergedir;
-    etiketler arasindaki tutarsizligin en yaygin kaynagi budur.
+    `guideline_md`: the guideline shown to the labeler. An unwritten
+    guideline is a DIFFERENT guideline in each labeler's head;
+    this is the most common source of inconsistency between labels.
 
-    `golden_examples`: dogru cevabi bilinen gorevler,
-    `{"source_row_index": int, "expected": {...}}` biciminde. Kuyruga
-    siradan gorevlerden ayirt edilemeyecek sekilde karisirlar. Olculen
-    sey etiketleyicinin dikkati degil, YONERGENIN anlasilir olup
-    olmadigidir: herkesin ayni altin ornekte yanildigi bir proje, kotu
-    etiketleyicilere degil belirsiz bir yonergeye isaret eder.
+    `golden_examples`: tasks whose correct answer is known, in the form
+    `{"source_row_index": int, "expected": {...}}`. They are mixed into the
+    queue so they cannot be told apart from ordinary tasks. What is measured
+    is not the labeler's attention but whether the GUIDELINE is
+    understandable: a project where everyone gets the same golden sample wrong
+    points to an ambiguous guideline, not to bad labelers.
 
-    `rows` verilirse kaynak versiyondan okuma YAPILMAZ. Yargic referans
-    kumesi boyle uretilir: gorevler veri seti satirlarindan degil, bir
-    degerlendirmenin tahminlerinden gelir.
+    If `rows` is given, the source version is NOT read. The judge reference
+    set is generated this way: tasks come not from dataset rows but from the
+    predictions of an evaluation.
     """
     version = await dataset_service.get_version(session, source_dataset_version_id)
     if version.status != str(DatasetVersionStatus.READY):
         raise ConflictError("Kaynak versiyon 'ready' degil.", code="source_version_not_ready")
     _validate_schema(kind, label_schema)
     if rows is None:
-        # Gorevler kaynak satirlardan uretilecekse format gorev tipine
-        # uymalidir. Eskiden instruction verisinden metin siniflandirma
-        # projesi aciliyor ve her gorev BOS metinle geliyordu.
+        # If tasks are generated from source rows, the format must match the
+        # task type. Previously a text classification project could be opened
+        # on instruction data and every task came with EMPTY text.
         source_dataset = await dataset_service.get_dataset(session, version.dataset_id)
         assert_kind_matches_format(kind, source_dataset.dataset_format)
 
@@ -116,8 +116,8 @@ async def create_label_project(
                 f"Altin ornek satir {index} kaynakta yok (0..{len(rows) - 1}).",
                 code="golden_example_out_of_range",
             )
-        # Beklenen cevap semadan gecmelidir; gecmeyen bir altin ornek,
-        # etiketleyiciyi ASLA gecemeyecegi bir olcute karsi olcerdi.
+        # The expected answer must pass the schema; a golden sample that fails
+        # it would measure the labeler against a bar they can NEVER pass.
         _validate_annotation(kind, label_schema, expected)
         expected_by_index[index] = expected
 
@@ -143,9 +143,9 @@ async def create_label_project(
     return label_project
 
 
-# Gorev tipi -> kaynak olarak kabul edilen veri seti formatlari. Etiketli
-# cikti AYNI veri setine yeni versiyon olarak yazilir; bu yuzden formatin
-# ciktiyi tasiyabilmesi (text + label / audio_path + text) gerekir.
+# Task type -> dataset formats accepted as the source. The labeled
+# output is written to the SAME dataset as a new version; so the format
+# must be able to carry the output (text + label / audio_path + text).
 KIND_SOURCE_FORMATS: dict[LabelTaskKind, frozenset[str]] = {
     LabelTaskKind.TEXT_CLASSIFICATION: frozenset({"text-classification"}),
     LabelTaskKind.TRANSCRIPT_CORRECTION: frozenset({"asr-manifest"}),
@@ -194,9 +194,9 @@ def _validate_schema(kind: LabelTaskKind, schema: dict[str, Any]) -> None:
                 "'scale' [alt, ust] biciminde iki tam sayi olmalidir.",
                 code="invalid_label_schema",
             )
-        # Olcek yargicinkiyle AYNI olmalidir; kappa ancak ayni kategori
-        # kumesi uzerinde hesaplanabilir. Farkli olcek, iki tarafi
-        # karsilastirilamaz kilar.
+        # The scale must be the SAME as the judge's; kappa can only be computed
+        # over the same set of categories. A different scale makes the two
+        # sides incomparable.
         if not isinstance(schema.get("criterion"), str) or not schema["criterion"].strip():
             raise ValidationError(
                 "'criterion' alani zorunludur: insan hangi olcute gore puanliyor.",
@@ -205,18 +205,18 @@ def _validate_schema(kind: LabelTaskKind, schema: dict[str, Any]) -> None:
 
 
 async def _read_source_rows(session: AsyncSession, version: DatasetVersion) -> list[dict[str, Any]]:
-    # Yalnizca satir dosyalari okunur: medya varliklari (WAV/PNG) eskiden
-    # tek tek indirilip JSONL diye cozuluyordu. Ust sinirin bir fazlasi
-    # okunur ki "cok fazla satir" hatasi tum dosyayi okumadan verilsin.
+    # Only row files are read: media assets (WAV/PNG) used to be downloaded
+    # one by one and parsed as JSONL. One more than the limit is
+    # read so the "too many rows" error is raised without reading the whole file.
     return await dataset_service.read_version_rows(session, version, limit=MAX_TASKS + 1)
 
 
 def _task_payload(kind: LabelTaskKind, row: dict[str, Any]) -> dict[str, Any]:
     clean = {k: v for k, v in row.items() if not k.startswith("__")}
     if kind == LabelTaskKind.JUDGE_SCORE:
-        # Yargicin puani BILINCLI OLARAK yuke konmaz. Insana gosterilseydi
-        # verdigi puan ona demirlenir ve iki taraf bagimsiz olmazdi;
-        # kappa o durumda uyum degil, etkiyi olcerdi.
+        # The judge's score is DELIBERATELY not put in the payload. If shown to
+        # the human, their score would anchor on it and the two sides would not
+        # be independent; kappa would then measure influence, not agreement.
         return {
             "text": str(clean.get("text", "")),
             "reference": str(clean.get("y_true", "")),
@@ -338,10 +338,10 @@ def _validate_annotation(
 
 
 async def skip_task(session: AsyncSession, task: LabelTask) -> LabelTask:
-    # Atlama, etiketleme ile ayni kurallara uyar. Eskiden kapanmis (disa
-    # aktarilmis) projede de gorevler degisiyordu; etiketlenmis bir gorev
-    # atlaninca ilerleme onu "atlandi" sayiyor, disa aktarim etiketini yine
-    # aliyordu.
+    # Skipping follows the same rules as labeling. Previously tasks changed
+    # even in a closed (exported) project; when a labeled task was
+    # skipped, progress counted it as "skipped" while the export still took
+    # its label.
     label_project = (
         await session.execute(select(LabelProject).where(LabelProject.id == task.label_project_id))
     ).scalar_one()
@@ -380,19 +380,19 @@ async def progress(session: AsyncSession, label_project_id: uuid.UUID) -> dict[s
 
 
 async def golden_accuracy(session: AsyncSession, label_project_id: uuid.UUID) -> dict[str, Any]:
-    """Altin orneklerde etiketleyicilerin isabeti.
+    """Accuracy of labelers on golden samples.
 
-    Dusuk isabet iki sey anlatabilir ve ikisi de rapor edilir cunku
-    ayrimi yapan sey SAYININ KENDISI degildir:
+    Low accuracy can mean two things and both are reported because
+    what tells them apart is NOT THE NUMBER ITSELF:
 
-    - Etiketleyiciler farkli altin orneklerde yaniliyorsa sorun
-      dikkattir.
-    - Herkes AYNI altin ornekte yaniliyorsa sorun yonergededir; o ornek
-      yonergeden cikarilamayan bir karar isteyen ornektir.
+    - If labelers get different golden samples wrong, the problem is
+      attention.
+    - If everyone gets the SAME golden sample wrong, the problem is the
+      guideline; that sample asks for a decision that cannot be derived from it.
 
-    Ikinci durum daha onemlidir ve daha sik goz ardi edilir: kotu
-    etiketleyici aranirken belirsiz yonerge gozden kacar. Bu yuzden
-    yanlis cevap alan ornekler TEK TEK dondurulur.
+    The second case matters more and is overlooked more often: while
+    looking for a bad labeler the ambiguous guideline gets missed. So
+    samples with wrong answers are returned ONE BY ONE.
     """
     pairs = (
         await session.execute(
@@ -451,18 +451,18 @@ async def golden_accuracy(session: AsyncSession, label_project_id: uuid.UUID) ->
         "answered": answered,
         "correct": correct,
         "accuracy": round(correct / answered, 4),
-        # Yanlis cevaplanan ornekler tek tek durur: hepsi AYNI ornekse
-        # sorun yonergededir, dagilmissa dikkattedir.
+        # Wrongly answered samples are kept one by one: if they are all the SAME
+        # sample the problem is the guideline, if spread out it is attention.
         "misses": misses[:50],
     }
 
 
 def _values_match(expected: dict[str, Any], actual: dict[str, Any]) -> bool:
-    """Beklenen cevapla verilen cevap ayni mi.
+    """Is the given answer the same as the expected one.
 
-    Etiket listelerinde SIRA onemsizdir: `["a","b"]` ile `["b","a"]`
-    ayni cevaptir. Duz esitlik bunu yanlis sayar ve isabeti oldugundan
-    dusuk gosterirdi.
+    In label lists ORDER does not matter: `["a","b"]` and `["b","a"]`
+    are the same answer. Plain equality counts this as wrong and would show
+    accuracy lower than it is.
     """
     for key, want in expected.items():
         got = actual.get(key)
@@ -474,7 +474,7 @@ def _values_match(expected: dict[str, Any], actual: dict[str, Any]) -> bool:
     return True
 
 
-# --- Label Studio uyumlulugu (Bolum 10.3) ----------------------------------
+# --- Label Studio compatibility (Section 10.3) -----------------------------
 
 
 async def export_label_studio(
@@ -484,7 +484,7 @@ async def export_label_studio(
     limit: int = MAX_TASKS,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Label Studio JSON formatinda disa aktarim (sayfalanabilir)."""
+    """Export in Label Studio JSON format (paginated)."""
     tasks = list(
         (
             await session.execute(
@@ -565,7 +565,7 @@ async def import_label_studio(
     *,
     user_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """Label Studio JSON'undan annotation'lari ice aktarir."""
+    """Imports annotations from Label Studio JSON."""
     tasks = {
         task.order_index: task
         for task in (
@@ -616,16 +616,16 @@ async def import_label_studio(
     return {"imported": imported, "skipped": skipped, "errors": errors[:50]}
 
 
-# --- Etiketli cikti -> yeni DatasetVersion ---------------------------------
+# --- Labeled output -> new DatasetVersion ----------------------------------
 
 
 async def export_to_dataset_version(
     session: AsyncSession, label_project: LabelProject, *, user_id: uuid.UUID
 ) -> DatasetVersion:
-    """Etiketli ciktiyi yeni, immutable bir DatasetVersion olarak uretir.
+    """Produces the labeled output as a new, immutable DatasetVersion.
 
-    Proje bir kez disa aktarilinca `completed` olur ve etiketleme kapanir;
-    ikinci disa aktarim AYNI icerikte kopya bir versiyon uretirdi.
+    Once a project is exported it becomes `completed` and labeling closes;
+    a second export would produce a duplicate version with the SAME content.
     """
     kind = LabelTaskKind(label_project.kind)
     if kind == LabelTaskKind.JUDGE_SCORE:
@@ -681,17 +681,18 @@ async def export_to_dataset_version(
         if annotation is None or annotation.is_uncertain:
             continue
         payload = task.payload_json or {}
-        # Kaynak satirin ek alanlari (kaynak belge, kullanici...) korunur:
-        # kaynak versiyonun `group_by` ayari yeni versiyona da tasinir ve
-        # alan yoksa dogrulama "veride bulunamadi" ile duserdi.
+        # Extra fields of the source row (source document, user...) are kept:
+        # the source version's `group_by` setting carries over to the new version
+        # and without the field validation would fail with "veride bulunamadi"
+        # (not found in data).
         raw = dict(payload.get("raw") or {})
         row: dict[str, Any]
         if kind == LabelTaskKind.TEXT_CLASSIFICATION:
             labels = [str(label) for label in annotation.value_json.get("labels", [])]
             if not labels:
                 continue
-            # Cok etiketli projede `label` bir listedir; dogrulayici ve
-            # egitim sablonu (`problem_type=multi_label`) bu bicimi okur.
+            # In a multi-label project `label` is a list; the validator and the
+            # training template (`problem_type=multi_label`) read this form.
             multi = bool(label_project.label_schema_json.get("multi_label"))
             row = {**raw, "text": payload.get("text", ""), "label": labels if multi else labels[0]}
         else:
@@ -732,9 +733,9 @@ async def export_to_dataset_version(
         content=content,
     )
     if referenced_assets:
-        # Transcript duzeltmenin ciktisi ses dosyalariyla birlikte egitilebilir
-        # olmali. Eskiden yalnizca `labeled.jsonl` yaziliyordu ve yeni versiyon
-        # `asset_not_found` ile gecersiz kaliyordu. Kopya sunucu tarafindadir.
+        # The output of transcript correction must be trainable together with the
+        # audio files. Previously only `labeled.jsonl` was written and the new version
+        # stayed invalid with `asset_not_found`. The copy is done server-side.
         await _copy_assets(session, dataset, source_version, new_version, referenced_assets)
     new_version.split_config_json = {
         **(source_version.split_config_json or {}),
@@ -760,7 +761,7 @@ async def _copy_assets(
     target: DatasetVersion,
     names: set[str],
 ) -> int:
-    """Kaynak versiyondaki medya dosyalarini yeni versiyona kopyalar."""
+    """Copies the media files of the source version into the new version."""
     prefix = dataset_service.version_prefix(dataset.project_id, dataset.id, target.version_no)
     copied = 0
     for file_row in await dataset_service.version_files(session, source.id):

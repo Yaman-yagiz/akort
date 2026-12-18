@@ -5,12 +5,11 @@ import { formatDecimal } from '@/lib/format'
 import type { ResourceUsage, Uuid } from '@/lib/types'
 
 /**
- * Bitmis bir kosunun hukumleri, tek satirda ve sekmelerin USTUNDE.
+ * Verdicts of a finished run, on one line and ABOVE the tabs.
  *
- * Tekrarlanabilirlik, on-ucus kalibrasyonu ve enerji uc ayri sekmede
- * duruyordu; kullanici bir kosunun "saglam" olup olmadigini anlamak icin
- * uc yere bakmak zorundaydi. Ayrintilar Kanit sekmesinde kalir; burada
- * yalnizca hukum durur.
+ * Reproducibility, preflight calibration and energy sat in three separate tabs;
+ * to tell whether a run was "sound" the user had to look in three places.
+ * Details stay in the Evidence tab; only the verdict is shown here.
  */
 export function RunSummaryStrip({ runId, usage }: { runId: Uuid; usage?: ResourceUsage }) {
   const { t } = useTranslation()

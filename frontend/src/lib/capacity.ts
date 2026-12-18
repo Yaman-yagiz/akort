@@ -1,15 +1,15 @@
 import type { CapacityBlocker, CapacityZone } from './types'
 
 /**
- * Kapasite hukmunu ikiye ayirir: BELLEK (sigar mi) ve DESTEK (calisir mi).
+ * Splits the capacity verdict in two: MEMORY (does it fit) and SUPPORT (does it run).
  *
- * Sunucu, engelleyici bir sorun (ornegin bitsandbytes'in Apple Silicon'da
- * olmamasi) varsa bolgeyi "red" yapar. Arayuz bunu "Kapasiteyi asiyor"
- * diye yaziyordu; yaninda "Doluluk %2,9" dururken. Asil neden bellek degil
- * uyumsuzluktur ve ayri bir rozetle gosterilir.
+ * The server sets the zone to "red" if there is a blocking issue (for example
+ * bitsandbytes missing on Apple Silicon). The UI wrote this as "Kapasiteyi asiyor"
+ * while "Doluluk %2,9" stood next to it. The real cause is an incompatibility,
+ * not memory, and it is shown with a separate badge.
  */
 
-/** Sunucudaki `capacity._zone` ile ayni esikler. */
+/** Same thresholds as `capacity._zone` on the server. */
 export const YELLOW_THRESHOLD = 0.85
 
 export function memoryZone(utilization: number): CapacityZone {
@@ -28,7 +28,7 @@ export function capacityVerdict(result: {
   blockers: CapacityBlocker[]
 }): { unsupported: boolean; zone: CapacityZone } {
   const unsupported = isUnsupported(result.blockers)
-  // Engel yoksa sunucunun bolgesi aynen kullanilir; engel varsa bellek
-  // bolgesi olculen dolulugun kendisinden hesaplanir.
+  // Without a blocker the server's zone is used as is; with a blocker the memory
+  // zone is computed from the measured usage itself.
   return { unsupported, zone: unsupported ? memoryZone(result.utilization) : result.zone }
 }

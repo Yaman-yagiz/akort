@@ -8,12 +8,12 @@ import { formatDuration, formatNumber } from '@/lib/format'
 import type { DurationEstimate, FixableIssue, TrainingPreflight } from '@/lib/trainingForm'
 
 /**
- * Yeni egitim formunun yapiskan ozeti: secilenler, tahmini VRAM, adim ve
- * sure, on-ucus kontrol listesi ve "Kuyruga al" (R5).
+ * Sticky summary of the new training form: the selections, estimated VRAM, steps
+ * and duration, the preflight checklist and "Kuyruga al" (queue) (R5).
  *
- * Sure YALNIZCA olcumden gelir (R23): ayni sablon + model + donanimdaki
- * gecmis kosularin olculen adim/sn'i. Gecmis yoksa sayi yerine "olculmedi"
- * ve nedeni yazilir.
+ * The duration comes ONLY from measurement (R23): measured steps/s of past runs
+ * on the same template + model + hardware. Without history, "olculmedi" (not
+ * measured) and the reason are written instead of a number.
  */
 export function TrainingSummaryCard({
   rows,
@@ -33,7 +33,7 @@ export function TrainingSummaryCard({
 }: {
   rows: Array<{ label: string; value: ReactNode }>
   preflight: TrainingPreflight | null
-  /** Sablon VRAM tahmini uretir mi (taban model gerektiren sablonlar). */
+  /** Does the template produce a VRAM estimate (templates that need a base model). */
   vramExpected: boolean
   onApplySuggestion: (changes: Record<string, unknown>) => void
   checklist: ChecklistItem[]

@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""Faz 9 sablonlari icin demo veri setleri.
+"""Demo datasets for the Phase 9 templates.
 
-Uretilen veri SENTETIKTIR ve bunu gizlemez: amaci gercek bir korpusun yerini
-almak degil, her sablonun uctan uca calistigini gosterebilecek kadar
-GERCEKCI ve OGRENILEBILIR olmaktir.
+The generated data is SYNTHETIC and does not hide it: the aim is not to replace
+a real corpus but to be REALISTIC and LEARNABLE enough to show that each
+template works end to end.
 
-Kalite kurallari (hepsi dogrulayicilarin yakaladigi gercek sorunlar):
+Quality rules (all are real problems that the validators catch):
 
-- **Sinyal var.** Etiket, girdiden gercekten cikarilabilir olmali; rastgele
-  etiketlenmis veri egitimi sessizce anlamsiz kilar.
-- **Uzunluk yanliligi yok.** Tercih verisinde kazanan yanit sistematik olarak
-  uzun olursa model icerigi degil uzunlugu ogrenir (`length_bias`).
-- **BIO tutarli.** `I-` etiketi kendi turunde bir `B-` olmadan baslamaz
+- **There is a signal.** The label must really be derivable from the input;
+  randomly labelled data silently makes training meaningless.
+- **No length bias.** If the winning answer in preference data is
+  systematically longer, the model learns length, not content (`length_bias`).
+- **Consistent BIO.** An `I-` tag never starts without a `B-` of its own type
   (`broken_bio_sequence`).
-- **Negatif var.** Yeniden siralamada her sorgunun hem ilgili hem ilgisiz
-  belgesi olmali (`no_negatives`).
-- **Dengesizlik bilincli.** Siber guvenlikte sinif dengesizligi kuraldir;
-  veri bunu yansitir ama azinlik sinifi ogrenilemeyecek kadar kuculmez.
-- **Deterministik.** Sabit seed; ayni girdi hep ayni dosyayi uretir.
+- **There are negatives.** In reranking every query must have both a relevant
+  and an irrelevant document (`no_negatives`).
+- **Deliberate imbalance.** Class imbalance is the rule in cybersecurity; the
+  data reflects it, but the minority class never gets too small to learn.
+- **Deterministic.** Fixed seed; the same input always produces the same file.
 
-Kullanim: python scripts/generate_demo_datasets_v2.py [cikti-dizini]
+Usage: python scripts/generate_demo_datasets_v2.py [output-dir]
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from typing import Any
 
 SEED = 20260919
 
-# --- Ortak alan sozlugu ------------------------------------------------------
+# --- Shared domain vocabulary ------------------------------------------------
 
 HOSTS = ["web-01", "web-02", "db-01", "vpn-gw", "mail-01", "jump-01", "ci-runner-03"]
 USERS = ["asenturk", "mkaya", "root", "svc_backup", "deploy", "gyilmaz"]
@@ -50,7 +50,7 @@ FILES = [
     "/etc/shadow",
     "/var/www/uploads/shell.php",
     "C:\\Windows\\Temp\\svc.exe",
-    "/tmp/.x11-unix/rk",  # noqa: S108 - sentetik veri; gercek bir dosya kullanimi degil
+    "/tmp/.x11-unix/rk",  # noqa: S108 - synthetic data; not a real file in use
     "/home/deploy/.ssh/authorized_keys",
 ]
 
@@ -65,8 +65,8 @@ def ipv4(rng: random.Random, internal: bool = False) -> str:
 # 1) preference — ORPO / DPO / KTO
 # =============================================================================
 
-# Her senaryo: (istem, iyi yanit, kotu yanit).
-# Kotu yanit UZUNLUK olarak iyiye yakin tutulur; fark ICERIKTE olmali.
+# Each scenario: (prompt, good answer, bad answer).
+# The bad answer is kept close to the good one in LENGTH; the difference must be in CONTENT.
 PREFERENCE_CASES: list[tuple[str, str, str]] = [
     (
         "SSH loglarinda {user} hesabi icin {ip} adresinden 340 basarisiz giris "
@@ -183,7 +183,7 @@ def generate_preference(count: int = 180) -> list[dict[str, Any]]:
 
 
 # =============================================================================
-# 2) raw-text — devam egitimi (CPT)
+# 2) raw-text — continued pretraining (CPT)
 # =============================================================================
 
 ADVISORY_TEMPLATE = """{cve} - {product} {component} bileseninde {weakness}
@@ -357,11 +357,11 @@ def generate_raw_text(count: int = 620) -> list[dict[str, Any]]:
 
 
 # =============================================================================
-# 3) token-classification — varlik tanima (NER)
+# 3) token-classification — named entity recognition (NER)
 # =============================================================================
 
-# Her sablon, kelime listesi ve etiket listesi uretir. Etiketler sablonda
-# tanimlidir; BIO tutarliligi yapisal olarak garanti edilir.
+# Each template produces a word list and a tag list. Tags are defined in the
+# template; BIO consistency is guaranteed by construction.
 NER_TEMPLATES: list[tuple[str, list[tuple[str, str]]]] = [
     (
         "{user} kullanicisi {ip} adresinden {host} sunucusuna baglandi",
@@ -408,7 +408,7 @@ def generate_token_classification(count: int = 260) -> list[dict[str, Any]]:
             "host": rng.choice(HOSTS),
             "ip": ipv4(rng),
             "cve": rng.choice(CVES),
-            # Cok parcali varliklar bilincli: B-/I- zincirini test eder.
+            # Multi-token entities are deliberate: they test the B-/I- chain.
             "malware": rng.choice(MALWARE),
             "file": rng.choice(FILES),
             "port": str(rng.choice([22, 80, 443, 3389, 5432, 8080])),
@@ -421,7 +421,7 @@ def generate_token_classification(count: int = 260) -> list[dict[str, Any]]:
             if word.startswith("{") and word.endswith("}"):
                 key = word[1:-1]
                 entity = entity_of[key]
-                # Deger birden fazla kelimeden olusabilir ("Cobalt Strike").
+                # A value can span more than one word ("Cobalt Strike").
                 parts = values[key].split()
                 for position, part in enumerate(parts):
                     tokens.append(part)
@@ -434,7 +434,7 @@ def generate_token_classification(count: int = 260) -> list[dict[str, Any]]:
 
 
 # =============================================================================
-# 4) rerank-pair — cross-encoder yeniden siralama
+# 4) rerank-pair — cross-encoder reranking
 # =============================================================================
 
 KB_TOPICS: list[tuple[str, list[str], list[str]]] = [
@@ -658,11 +658,11 @@ KB_TOPICS: list[tuple[str, list[str], list[str]]] = [
 
 
 def generate_rerank(_count: int = 0) -> list[dict[str, Any]]:
-    """Her sorgu icin 2 ilgili + 3 ilgisiz belge.
+    """2 relevant + 3 irrelevant documents per query.
 
-    `label` dereceli: birebir yanit veren belge 1.0, konuyla ilgili ama
-    dolayli olan 0.6, ilgisiz 0.0. Ikili (0/1) etiket de gecerlidir ama
-    dereceli etiket nDCG'yi anlamli kilar.
+    `label` is graded: a document that answers directly is 1.0, one on the
+    topic but indirect is 0.6, an irrelevant one 0.0. A binary (0/1) label is
+    also valid, but a graded label makes nDCG meaningful.
     """
     rng = random.Random(SEED + 4)
     rows: list[dict[str, Any]] = []
@@ -672,9 +672,9 @@ def generate_rerank(_count: int = 0) -> list[dict[str, Any]]:
         for document in negatives:
             rows.append({"query": query, "document": document, "label": 0.0})
 
-    # Ayni belge havuzundan capraz negatifler: baska bir sorgunun pozitifi,
-    # bu sorgu icin negatiftir. Gercek bir yeniden siralama probleminde en
-    # zor negatifler boyle olusur.
+    # Cross negatives from the same document pool: another query's positive
+    # is a negative for this query. In a real reranking problem the hardest
+    # negatives arise this way.
     for query, _positives, _negatives in KB_TOPICS:
         others = [t for t in KB_TOPICS if t[0] != query]
         donor = rng.choice(others)
@@ -683,7 +683,7 @@ def generate_rerank(_count: int = 0) -> list[dict[str, Any]]:
 
 
 # =============================================================================
-# 5) image-classification — sentetik ama ogrenilebilir
+# 5) image-classification — synthetic but learnable
 # =============================================================================
 
 IMAGE_CLASSES = ["terminal", "login_form", "error_dialog", "file_listing"]
@@ -691,10 +691,10 @@ IMAGE_SIZE = 64
 
 
 def _png(pixels: list[list[tuple[int, int, int]]]) -> bytes:
-    """Minimal PNG kodlayici (yalnizca stdlib).
+    """Minimal PNG encoder (stdlib only).
 
-    Pillow bir bagimlilik olarak eklenmesin diye elle yazildi: demo veri
-    ureteci, calistirmak icin ek kurulum istememeli.
+    Written by hand so that Pillow is not added as a dependency: the demo data
+    generator must not need an extra install to run.
     """
     height = len(pixels)
     width = len(pixels[0])
@@ -717,17 +717,17 @@ def _png(pixels: list[list[tuple[int, int, int]]]) -> bytes:
 
 
 def _render(label: str, rng: random.Random) -> list[list[tuple[int, int, int]]]:
-    """Sinifa ozgu YAPISAL desen uretir.
+    """Generates a class-specific STRUCTURAL pattern.
 
-    Desenler bilincli olarak birbirinden ayrilabilir: rastgele gurultuyle
-    etiketlenmis goruntuler modelin ogrenemeyecegi bir veri seti olurdu ve
-    egitimin calistigini gostermezdi.
+    The patterns are deliberately separable: images labelled with random
+    noise would make a dataset the model cannot learn and would not show that
+    training works.
     """
     size = IMAGE_SIZE
-    noise = lambda: rng.randint(-8, 8)  # noqa: E731 - kisa yardimci
+    noise = lambda: rng.randint(-8, 8)  # noqa: E731 - short helper
 
     if label == "terminal":
-        # Koyu zemin, ust kenarda baslik cubugu, sol hizali kisa satirlar.
+        # Dark background, title bar at the top edge, short left-aligned lines.
         base = (18, 20, 24)
         grid = [
             [(base[0] + noise(), base[1] + noise(), base[2] + noise()) for _ in range(size)]
@@ -741,7 +741,7 @@ def _render(label: str, rng: random.Random) -> list[list[tuple[int, int, int]]]:
             for x in range(4, 4 + width):
                 grid[line][x] = (120, 220, 140)
     elif label == "login_form":
-        # Acik zemin, ortada iki yatay giris kutusu ve bir dugme.
+        # Light background, two horizontal input boxes and a button in the middle.
         base = (238, 240, 244)
         grid = [
             [(base[0] + noise(), base[1] + noise(), base[2] + noise()) for _ in range(size)]
@@ -757,7 +757,7 @@ def _render(label: str, rng: random.Random) -> list[list[tuple[int, int, int]]]:
             for x in range(12, 52):
                 grid[y][x] = (60, 110, 220)
     elif label == "error_dialog":
-        # Acik zemin, ortada kirmizi baslikli kucuk pencere.
+        # Light background, a small window with a red title in the middle.
         base = (224, 226, 232)
         grid = [
             [(base[0] + noise(), base[1] + noise(), base[2] + noise()) for _ in range(size)]
@@ -773,7 +773,7 @@ def _render(label: str, rng: random.Random) -> list[list[tuple[int, int, int]]]:
             for x in range(16, 16 + rng.randint(16, 30)):
                 grid[y][x] = (120, 120, 128)
     else:  # file_listing
-        # Acik zemin, esit arali yatay satirlar ve sol tarafta ikon sutunu.
+        # Light background, evenly spaced horizontal rows and an icon column on the left.
         base = (246, 246, 248)
         grid = [
             [(base[0] + noise(), base[1] + noise(), base[2] + noise()) for _ in range(size)]
@@ -795,8 +795,8 @@ def generate_images(output_dir: Path, per_class: int = 60) -> list[dict[str, Any
     rows: list[dict[str, Any]] = []
     for label in IMAGE_CLASSES:
         for index in range(per_class):
-            # Duz dosya adi: platform veri seti dosyalarini /workspace/data
-            # altina DUZ kopyalar; ic ice klasor yolu cozulmez.
+            # Flat file name: the platform copies dataset files FLAT under
+            # /workspace/data; a nested folder path does not resolve.
             name = f"{label}_{index:03d}.png"
             pixels = _render(label, rng)
             (image_dir / name).write_bytes(_png([[tuple(p) for p in row] for row in pixels]))
@@ -813,11 +813,11 @@ def generate_images(output_dir: Path, per_class: int = 60) -> list[dict[str, Any
 
 
 # =============================================================================
-# 6) tabular — ag akisi saldiri tespiti
+# 6) tabular — attack detection on network flows
 # =============================================================================
 
 TABULAR_PROFILES: dict[str, dict[str, Any]] = {
-    # (ortalama, sapma) ciftleri; sinyal buradan gelir.
+    # (mean, deviation) pairs; the signal comes from here.
     "benign": {
         "weight": 0.72,
         "duration_ms": (2400, 1500),
@@ -880,8 +880,8 @@ def generate_tabular(count: int = 900) -> list[dict[str, Any]]:
         profile = TABULAR_PROFILES[label]
 
         def gauss(key: str, minimum: float = 0.0, profile: dict[str, Any] = profile) -> float:
-            # `profile` acikca baglanir: dongude tanimlanan kapanislar
-            # varsayilan olarak son degeri yakalar ve bu sessiz bir hatadir.
+            # `profile` is bound explicitly: closures defined in a loop capture
+            # the last value by default, and that is a silent bug.
             mean, deviation = profile[key]
             return max(minimum, rng.gauss(mean, deviation))
 
@@ -898,12 +898,12 @@ def generate_tabular(count: int = 900) -> list[dict[str, Any]]:
             "protocol": rng.choice(profile["protocol"]),
             "service": rng.choice(profile["service"]),
             "flag": rng.choice(profile["flag"]),
-            # Turetilmis ozellik: oran, tek basina hacimden daha ayirt edici.
+            # Derived feature: the ratio is more discriminative than volume alone.
             "bytes_ratio": round(src / max(dst, 1.0), 3),
             "bytes_per_second": round((src + dst) / max(duration / 1000.0, 0.001), 1),
             "label": label,
         }
-        # Gercek veri eksiksiz olmaz: %3 oraninda bir alan bilinmiyor.
+        # Real data is never complete: in 3% of rows one field is unknown.
         if rng.random() < 0.03:
             row[rng.choice(["service", "flag", "distinct_ports"])] = None
         rows.append(row)
@@ -914,15 +914,15 @@ def generate_tabular(count: int = 900) -> list[dict[str, Any]]:
 
 
 # =============================================================================
-# 7) messages — cok donuslu SOC triyaj diyalogu
+# 7) messages — multi-turn SOC triage dialogue
 #
-# `instruction` formati tek soru-tek cevaptir. `messages` formatinin varlik
-# sebebi COK DONUS: modelin baglami donuslar boyunca tasimasi. Bu yuzden
-# veri de cok donuslu uretilir; tek donuslu satirlar formati sinamis olmaz.
+# The `instruction` format is one question, one answer. The `messages` format
+# exists for MULTIPLE TURNS: the model carrying context across turns. So the
+# data is multi-turn too; single-turn rows would not test the format.
 #
-# Dogrulayici kurallari (Bolum 6.3): `system` yalnizca ilk mesaj olabilir,
-# govde `user` ile baslar, `assistant` ile biter ve ayni rol ard arda
-# gelemez.
+# Validator rules (Section 6.3): `system` can only be the first message, the
+# body starts with `user`, ends with `assistant`, and the same role cannot
+# appear twice in a row.
 # =============================================================================
 
 TRIAGE_SYSTEM = (
@@ -930,7 +930,7 @@ TRIAGE_SYSTEM = (
     "yanit ver. Emin olmadigin yerde hangi veriyi istedigini soyle."
 )
 
-# Her senaryo: (ilk bildirim, analistin sorusu, kullanicinin yaniti, karar)
+# Each scenario: (first report, analyst's question, user's answer, verdict)
 TRIAGE_CASES: list[tuple[str, str, str, str]] = [
     (
         "{host} sunucusunda {user} hesabi gece 03:12'de oturum acti. Bu normal mi?",
@@ -991,8 +991,8 @@ def generate_messages(count: int = 150) -> list[dict[str, Any]]:
             "file": rng.choice(FILES),
         }
         messages: list[dict[str, str]] = []
-        # Satirlarin ucte ikisinde sistem mesaji var: dogrulayici "system
-        # yalnizca basta" kuralini da, sistemsiz satiri da gormeli.
+        # Two thirds of the rows have a system message: the validator must see both
+        # the "system only at the start" rule and rows without a system message.
         if len(rows) % 3 != 2:
             messages.append({"role": "system", "content": TRIAGE_SYSTEM})
         messages += [
@@ -1001,7 +1001,7 @@ def generate_messages(count: int = 150) -> list[dict[str, Any]]:
             {"role": "user", "content": answer.format(**context)},
             {"role": "assistant", "content": decision.format(**context)},
         ]
-        # Her dorduncu satirda bir tur daha: donus sayisi dagilimi duz olmasin.
+        # One more round on every fourth row: the turn-count distribution must not be flat.
         if len(rows) % 4 == 3:
             messages += [
                 {"role": "user", "content": "Bunu yonetime nasil ozetleyeyim?"},
@@ -1019,12 +1019,12 @@ def generate_messages(count: int = 150) -> list[dict[str, Any]]:
 
 
 # =============================================================================
-# 8) sharegpt — ayni sozlesme, FARKLI sekil
+# 8) sharegpt — same contract, DIFFERENT shape
 #
-# ShareGPT `conversations` listesi tutar ve rolleri `from` alaninda
-# `human`/`gpt` olarak yazar. Icerik bilincli olarak `messages` veri
-# setinden FARKLIDIR (triyaj degil, mudahale adimlari): iki veri seti de
-# tek basina anlamli olsun ve format donusumu ezber uzerinden gecmesin.
+# ShareGPT holds a `conversations` list and writes roles in the `from` field
+# as `human`/`gpt`. The content is deliberately DIFFERENT from the `messages`
+# dataset (response steps, not triage): each dataset should make sense on its
+# own, and the format conversion should not pass through memorization.
 # =============================================================================
 
 RESPONSE_CASES: list[tuple[str, str, str, str]] = [
@@ -1084,7 +1084,7 @@ def generate_sharegpt(count: int = 120) -> list[dict[str, Any]]:
             "file": rng.choice(FILES),
         }
         conversations: list[dict[str, str]] = []
-        # Yarisinda sistem mesaji: `from: system` yolu da sinanmis olsun.
+        # Half have a system message, so the `from: system` path is tested too.
         if len(rows) % 2 == 0:
             conversations.append({"from": "system", "value": TRIAGE_SYSTEM})
         conversations += [

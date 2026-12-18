@@ -1,14 +1,14 @@
-# Unsloth arka ucu: cekirdek paketler. `--no-deps` kurulur (Dockerfile.unsloth):
-# kendi bildirimleri torch ailesini ve (x86'da) xformers'i cekerdi; torch
-# tabanin parcasidir, xformers tabana gore ayri secilir (Makefile
-# UNSLOTH_XFORMERS). Diger calisma zamani bagimliliklari:
-# requirements-unsloth-deps.txt. Surum uyumu build sirasinda
-# training/docker/verify_unsloth.py ile denetlenir.
+# Unsloth backend: core packages. Installed with `--no-deps` (Dockerfile.unsloth):
+# their own metadata would pull in the torch family and (on x86) xformers; torch
+# is part of the base, xformers is chosen separately per base (Makefile
+# UNSLOTH_XFORMERS). Other runtime dependencies:
+# requirements-unsloth-deps.txt. Version compatibility is checked at build time
+# by training/docker/verify_unsloth.py.
 #
-# Lisans: unsloth paketi Apache-2.0 ile birlikte AGPL-3.0-only dosyalar icerir
-# (or. models/_custom_dtype.py, dataset_num_proc.py, kernels/moe); unsloth_zoo
-# LGPL-3.0-or-later (pad_token.py AGPL-3.0-only). Studio ve CLI (AGPL-3.0) imajdan
-# silinir. Kurumsal kullanim hukuk onayina baglidir; imaj bu yuzden istege
-# baglidir (make build-training-unsloth).
+# License: the unsloth package contains AGPL-3.0-only files alongside Apache-2.0
+# (e.g. models/_custom_dtype.py, dataset_num_proc.py, kernels/moe); unsloth_zoo is
+# LGPL-3.0-or-later (pad_token.py AGPL-3.0-only). Studio and the CLI (AGPL-3.0) are
+# deleted from the image. Corporate use needs legal approval; that is why the image
+# is optional (make build-training-unsloth).
 unsloth==2026.10.2
 unsloth_zoo==2026.10.2

@@ -1,12 +1,12 @@
 import type { TFunction } from 'i18next'
 import { formatVram } from '@/lib/format'
 
-/** Secicinin gosterdigi kart; egitim (envanter) ve oturum (doluluk) ayni seklini kullanir. */
+/** The card shown by the picker; training (inventory) and session (usage) use the same shape. */
 export interface GpuDeviceChoice {
   index: number
   name: string
   memory_total_mb: number | null
-  /** Son nabzin olctugu kullanim; bilinmiyorsa gosterilmez. */
+  /** Usage measured by the last pulse; not shown if unknown. */
   memory_used_mb?: number | null
 }
 

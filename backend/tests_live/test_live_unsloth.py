@@ -1,24 +1,24 @@
-"""Unsloth arka ucu: NVIDIA makinesinde uctan uca, GERCEK egitimle.
+"""Unsloth backend: end to end on an NVIDIA machine, with REAL training.
 
-Kosul: CUDA'li bir dugum ve Unsloth imajlari (`make build-training-unsloth`).
-Kosul saglanmiyorsa modul ATLANIR ve nedeni on-ucusun `training_backend`
-kararindan yazilir (or. `unsloth_provider` - macOS host worker,
-`unsloth_image_missing` - imaj derlenmemis).
+Requirement: a node with CUDA and the Unsloth images (`make build-training-unsloth`).
+If the requirement is not met the module is SKIPPED and the reason is taken from
+the preflight's `training_backend` decision (e.g. `unsloth_provider` - macOS host
+worker, `unsloth_image_missing` - image not built).
 
-Dogrulananlar:
+What is checked:
 
-  - is Unsloth ile kosar ve bunu kanitlar (versions.json: training_backend,
-    unsloth, unsloth_zoo; isin kaydi; rozet);
-  - katalog modeli BASKA bir depoya yonlendirilmez (adaptorun
-    `base_model_name_or_path`i katalogdaki model);
-  - kayip duser ve ayni konfigurasyonun Hugging Face kosusuyla ayni bantta kalir
-    (hiz ve tepe bellek PERF'e yazilir, uydurulmaz);
-  - Unsloth'un kaydettigi adaptor standart export imajlarinca birlestirilir;
-  - tercih (ORPO) ve devam egitimi Unsloth'la kosar; ORPO onceki SFT
-    versiyonunun agirliklarindan baslar (init_from_weights yolu);
-  - `auto` bu dugumde Unsloth'u secer.
+  - the job runs with Unsloth and proves it (versions.json: training_backend,
+    unsloth, unsloth_zoo; the job record; badge);
+  - the catalog model is not redirected to ANOTHER repo (the adapter's
+    `base_model_name_or_path` is the catalog model);
+  - the loss falls and stays in the same band as a Hugging Face run of the same
+    config (speed and peak memory are written to PERF, never made up);
+  - the adapter Unsloth saved is merged by the standard export images;
+  - preference (ORPO) and continued training run with Unsloth; ORPO starts from
+    the weights of the earlier SFT version (the init_from_weights path);
+  - `auto` picks Unsloth on this node.
 
-Calistirma (NVIDIA makinesi, yigin ayakta):
+Run (NVIDIA machine, stack up):
     cd backend && .venv/bin/python -m pytest tests_live/test_live_unsloth.py -q
 """
 
@@ -60,7 +60,7 @@ def _dump_perf() -> None:
 
 
 def qlora_config(**overrides: Any) -> dict[str, Any]:
-    """NVIDIA QLoRA: 4-bit NF4 + paged optimizer; Unsloth'un hizli yolu (dropout 0)."""
+    """NVIDIA QLoRA: 4-bit NF4 + paged optimizer; Unsloth's fast path (dropout 0)."""
     config = {
         "training_backend": "unsloth",
         "quantization": "4bit-nf4",
@@ -145,10 +145,10 @@ def fingerprint(researcher: Api, datasets: dict[str, Any], model: dict[str, Any]
 def unsloth_ready(
     researcher: Api, project: dict[str, Any], model: dict[str, Any]
 ) -> dict[str, Any]:
-    """Bu dugumde Unsloth kosabilir mi; kosamiyorsa NEDENIYLE ve veri yaratmadan atla.
+    """Can Unsloth run on this node; if not, skip WITH THE REASON and without creating data.
 
-    Karar veri setinden bagimsizdir (dugum, imaj, quantization, mimari);
-    veri seti olmadan on-ucus `dataset_required` der ama karari yine dondurur.
+    The decision does not depend on the dataset (node, image, quantization, architecture);
+    without a dataset the preflight says `dataset_required` but still returns the decision.
     """
     result = researcher.ok(
         researcher.post(
@@ -215,7 +215,7 @@ def _preview(
     dataset_version_id: str,
     model_id: str,
 ) -> str:
-    """SFT, ORPO ve devam egitimi onizlemesiz kuyruga girmez (tokenization_preview_required)."""
+    """SFT, ORPO and continued training need a preview to queue (tokenization_preview_required)."""
     preview = researcher.ok(
         researcher.post(
             "/v1/training/tokenization-preview",
@@ -284,7 +284,7 @@ def test_unsloth_sft_qlora_trains_and_is_evidenced(
     assert len(losses) >= 10, losses
     assert min(losses[-5:]) < losses[0], losses
 
-    # Unsloth `unsloth/...-bnb-4bit` deposuna yonlendirmedi.
+    # Unsloth did not redirect to the `unsloth/...-bnb-4bit` repo.
     checkpoints = researcher.ok(researcher.get(f"/v1/runs/{run_id}/checkpoints"))
     assert checkpoints, "checkpoint yok"
     assert _adapter_base(checkpoints[0]["s3_prefix"]) == QWEN_SMALL
@@ -300,7 +300,7 @@ def test_the_same_config_with_hugging_face_lands_in_the_same_band(
     model: dict[str, Any],
     fingerprint: str,
 ) -> None:
-    """Unsloth egitimin anlamini degistirmemeli: ayni veri, ayni seed, benzer kayip."""
+    """Unsloth must not change what training means: same data, same seed, similar loss."""
     unsloth = SHARED.get("sft_job")
     if not unsloth:
         pytest.skip("Unsloth SFT kosusu yok")
@@ -349,7 +349,7 @@ def test_the_unsloth_adapter_is_merged_by_the_standard_export(
         purge_export(export)
 
 
-# --- Tercih ve devam egitimi --------------------------------------------------------
+# --- Preference and continued training ---------------------------------------------
 
 
 def test_unsloth_orpo_starts_from_the_sft_version(
@@ -376,7 +376,7 @@ def test_unsloth_orpo_starts_from_the_sft_version(
     assert job["status"] == "completed", job.get("error_message")
     assert job["training_backend"] == "unsloth"
     events = researcher.ok(researcher.get(f"/v1/runs/{job['run']['id']}/events"))
-    # patch_peft_model yoksa uyari olarak raporlanir; burada olmamali.
+    # A missing patch_peft_model is reported as a warning; there must be none here.
     assert not [
         e for e in events if (e.get("payload_json") or {}).get("code") == "unsloth_lora_not_patched"
     ]

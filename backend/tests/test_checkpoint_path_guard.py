@@ -1,8 +1,9 @@
-"""Konteynerin bildirdigi checkpoint yolu kendi kosusunun onekinde olmali.
+"""The checkpoint path a container reports must be under its own run's prefix.
 
-Yol olaydan gelir ve sunucu onu sonra root kimligiyle kullanir (saklama
-politikasi siler, devam ettirme okur). Dogrulanmazsa ele gecirilmis bir
-konteyner baska bir projenin onekini kendi checkpoint'i gibi kaydettirebilirdi.
+The path comes from the event and the server later uses it with root identity
+(the retention policy deletes it, resume reads it). Without validation a
+compromised container could register another project's prefix as its own
+checkpoint.
 """
 
 from __future__ import annotations
@@ -21,11 +22,11 @@ def test_own_prefix_is_accepted() -> None:
     assert own_checkpoint_prefix(RUN, f"runs/{RUN}/checkpoints/step-5", 5) == (
         f"runs/{RUN}/checkpoints/step-5"
     )
-    # Sondaki egik cizgi zararsizdir.
+    # A trailing slash is harmless.
     assert own_checkpoint_prefix(RUN, f"runs/{RUN}/checkpoints/step-5/", 5) == (
         f"runs/{RUN}/checkpoints/step-5"
     )
-    # Yol bildirilmezse varsayilan yine kendi onekidir.
+    # If no path is reported, the default is still its own prefix.
     assert own_checkpoint_prefix(RUN, None, 7) == f"runs/{RUN}/checkpoints/step-7"
 
 

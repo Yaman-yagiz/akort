@@ -173,8 +173,8 @@ const TURKISH: Record<string, string> = {
 }
 
 /**
- * Baslik metninden capa: kucuk harf, Turkce harfler ASCII'ye, harf/rakam
- * disi her sey tek `-`. Yazarlar baglantilari ayni kurala gore yazar.
+ * Anchor from heading text: lower case, Turkish letters to ASCII, everything
+ * other than letters/digits becomes a single `-`. Authors write links by the same rule.
  */
 export function headingSlug(text: string): string {
   return text
@@ -215,10 +215,10 @@ export interface DocHeading {
 }
 
 /**
- * Ayni metinli basliklar (or. her sablonda "Parametreler") ayni capayi
- * uretmesin: ikinci ve sonrakiler `-1`, `-2` alir (GitHub kurali). Sayac
- * belge sirasiyla TUM basliklari (h1-h4) sayar; sayfa (rehype eklentisi) ve
- * icindekiler ayni sirayi gorur.
+ * Headings with the same text (e.g. "Parametreler" in every template) must not
+ * produce the same anchor: the second and later ones get `-1`, `-2` (GitHub rule).
+ * The counter counts ALL headings (h1-h4) in document order; the page (rehype
+ * plugin) and the table of contents see the same order.
  */
 export class HeadingSlugger {
   private counts = new Map<string, number>()
@@ -231,7 +231,7 @@ export class HeadingSlugger {
   }
 }
 
-/** Kod bloklari disindaki butun basliklar (h1-h4), belge sirasiyla. */
+/** All headings (h1-h4) outside code blocks, in document order. */
 export function headingIds(
   markdown: string,
 ): (DocHeading | { depth: 1 | 4; text: string; id: string })[] {
@@ -253,7 +253,7 @@ export function headingIds(
   return result
 }
 
-/** Sayfa ici icindekiler: `##`/`###` basliklari. */
+/** In-page table of contents: `##`/`###` headings. */
 export function chapterHeadings(markdown: string): DocHeading[] {
   return headingIds(markdown).filter(
     (heading): heading is DocHeading => heading.depth === 2 || heading.depth === 3,
@@ -273,7 +273,7 @@ function hastText(node: HastNode): string {
   return (node.children ?? []).map(hastText).join('')
 }
 
-/** react-markdown icin: basliklara tekil `id` verir (`headingIds` ile ayni sira). */
+/** For react-markdown: gives headings unique `id`s (same order as `headingIds`). */
 export function rehypeHeadingIds() {
   return (tree: HastNode) => {
     const slugger = new HeadingSlugger()
@@ -287,7 +287,7 @@ export function rehypeHeadingIds() {
   }
 }
 
-/** Basliktaki satir ici Markdown isaretleri olmadan duz metin. */
+/** Plain text of the heading without inline Markdown markers. */
 export function plainHeading(text: string): string {
   return text
     .replace(/`([^`]*)`/g, '$1')
@@ -305,9 +305,9 @@ export interface DocSearchHit {
 }
 
 /**
- * Basit tam metin arama: her bolum basliklara gore parcalara bolunur;
- * sorgunun tum kelimeleri parcada geciyorsa eslesir. Turkce buyuk/kucuk
- * harf ve aksan farki yok sayilir.
+ * Simple full-text search: each chapter is split into pieces by headings;
+ * a piece matches if all words of the query appear in it. Turkish upper/lower
+ * case and accent differences are ignored.
  */
 export function searchChapters(
   query: string,
@@ -356,8 +356,8 @@ function sections(markdown: string): { heading: DocHeading | null; body: string 
       current.lines.push(line)
       continue
     }
-    // Her baslik sayaca girer (capalar sayfadakiyle ayni olsun); parcalara
-    // yalnizca `##`/`###` boler, bolum basligi (h1) metne girmez.
+    // Every heading goes into the counter (so anchors match the page); only
+    // `##`/`###` split pieces, and the chapter title (h1) is not part of the text.
     const text = plainHeading(match[2])
     const id = slugger.slug(text)
     const depth = match[1].length

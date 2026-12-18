@@ -1,12 +1,12 @@
-"""Yerel modeller: taban model katalogunda kaynak, agirlik bicimi ve boyutu (GitHub #4).
+"""Local models: source, weights format and size in the base model catalog (GitHub #4).
 
-- `source`: hf (Hugging Face Hub; var olan butun kayitlar) | local (sunucudaki
-  model dizini) | ollama (Ollama deposu) | upload (tarayicidan yuklenen).
-- `weights_format`: hf (safetensors klasoru) | gguf (llama.cpp ile sunulur).
-- `weights_bytes`: agirlik dosyalarinin toplam boyutu; GGUF'ta oturumun bellek
-  tahmini buradan yapilir (nicemlenmis agirligin bayt/parametre degeri sabit degil).
-- `weights_quantization`: GGUF'un nicemlemesi (Q4_K_M ...) ya da HF klasorunun
-  `quantization_config` yontemi.
+- `source`: hf (Hugging Face Hub; all existing records) | local (model directory
+  on the server) | ollama (Ollama store) | upload (uploaded from the browser).
+- `weights_format`: hf (safetensors folder) | gguf (served with llama.cpp).
+- `weights_bytes`: total size of the weight files; for GGUF the session's memory
+  estimate is made from it (bytes per parameter of quantized weights are not fixed).
+- `weights_quantization`: the GGUF quantization (Q4_K_M ...) or the
+  `quantization_config` method of the HF folder.
 
 Revision ID: 0038_local_models
 """
@@ -31,7 +31,7 @@ def upgrade() -> None:
         "base_models",
         sa.Column("weights_format", sa.String(length=16), nullable=False, server_default="hf"),
     )
-    # Mevcut satirlar icin server_default zorunlu; sonra kaldirilir (ORM varsayilani yazar).
+    # server_default is needed for existing rows; removed afterwards (the ORM writes the default).
     op.alter_column("base_models", "source", server_default=None)
     op.alter_column("base_models", "weights_format", server_default=None)
     op.add_column("base_models", sa.Column("weights_bytes", sa.BigInteger(), nullable=True))

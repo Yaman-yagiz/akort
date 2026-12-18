@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Akort Host Agent — makinenin GERCEK donanim olcumlerini sunar.
+"""Akort Host Agent — serves the machine's REAL hardware measurements.
 
-Neden gerekli: Docker konteyneri host'un donanimini goremez. macOS ve
-Windows'ta Docker ayri bir Linux VM'dir; konteyner icinden okunan CPU, RAM ve
-disk degerleri o VM'e aittir, gercek makineye degil. Bu ajan host uzerinde
-dogrudan calisir ve olcumleri platforma sunar.
+Why it is needed: a Docker container cannot see the host's hardware. On macOS and
+Windows Docker is a separate Linux VM; the CPU, RAM and disk values read inside a
+container belong to that VM, not to the real machine. This agent runs directly
+on the host and serves the measurements to the platform.
 
-Bagimlilik: `psutil` (zorunlu), `pynvml` (NVIDIA varsa, istege bagli).
+Dependencies: `psutil` (required), `pynvml` (optional, when NVIDIA is present).
 
-Kullanim:
-    export AKORT_AGENT_TOKEN="<.env icindeki AGENT_TOKEN>"
+Usage:
+    export AKORT_AGENT_TOKEN="<AGENT_TOKEN from .env>"
     python3 agent/host_agent.py --port 9109 --disk-path /
 
-Guvenlik: varsayilan olarak yalnizca 127.0.0.1'e baglanir ve Bearer token
-ister. Geri donus disi bir adrese (Linux'ta docker0 kopru adresi) token
-olmadan baglanmayi REDDEDER. Yalnizca OKUMA yapar; hicbir komut calistirmaz.
+Security: by default it binds only to 127.0.0.1 and requires a Bearer token.
+It REFUSES to bind to a non-loopback address (the docker0 bridge address on
+Linux) without a token. It only READS; it runs no commands.
 
-NVIDIA DGX Spark (GB10): NVML GPU bellegini raporlamaz ("Not Supported");
-GPU birlesik bellekli sayilir ve bellek sistemden okunur (bkz. _nvidia_device).
+NVIDIA DGX Spark (GB10): NVML does not report GPU memory ("Not Supported");
+the GPU counts as unified memory and memory is read from the system (see _nvidia_device).
 """
 
 from __future__ import annotations
@@ -47,10 +47,10 @@ except ImportError:  # pragma: no cover
     raise SystemExit(2) from None
 
 
-# --- GPU tespiti -------------------------------------------------------------
+# --- GPU detection -----------------------------------------------------------
 
 
-# NVML "deger yok" isareti; surec bellegi bu degerle gelebilir.
+# NVML "no value" marker; process memory may come with this value.
 NVML_VALUE_NOT_AVAILABLE = 2**64 - 1
 # nvml.h: NVML_ERROR_NOT_SUPPORTED
 NVML_ERROR_NOT_SUPPORTED = 3
@@ -61,7 +61,7 @@ def _text(value: Any) -> str:
 
 
 def _nvml_not_supported(pynvml: Any, exc: BaseException) -> bool:
-    """Hata NVML'in "bu cihazda desteklenmiyor" yaniti mi."""
+    """Whether the error is NVML's "not supported on this device" answer."""
     not_supported = getattr(pynvml, "NVMLError_NotSupported", None)
     if isinstance(not_supported, type) and isinstance(exc, not_supported):
         return True
@@ -70,7 +70,7 @@ def _nvml_not_supported(pynvml: Any, exc: BaseException) -> bool:
 
 
 def _process_memory_mb(pynvml: Any, handle: Any) -> int | None:
-    """GPU'daki hesap sureclerinin bellek toplami (GB10'da tek bellek bilgisi)."""
+    """Total memory of the compute processes on the GPU (the only memory figure on GB10)."""
     try:
         processes = list(pynvml.nvmlDeviceGetComputeRunningProcesses(handle) or [])
     except Exception:
@@ -86,17 +86,17 @@ def _process_memory_mb(pynvml: Any, handle: Any) -> int | None:
 
 
 def _nvidia_device(pynvml: Any, index: int, driver: str | None) -> dict[str, Any]:
-    """Tek cihaz. Her alan AYRI denenir: biri desteklenmiyorsa digerleri kalir.
+    """A single device. Each field is tried SEPARATELY: if one is not supported the others stay.
 
-    NVIDIA DGX Spark (GB10) ayrik framebuffer'a sahip degildir;
-    `nvmlDeviceGetMemoryInfo` "Not Supported" atar. Eskiden tum dongu tek
-    `try` icindeydi ve bu tek hata GPU'yu TAMAMEN kaybettiriyordu: profil
-    "Yalnizca CPU" cikiyor, 4-bit egitim engelleniyordu (BUG-DEPLOY-8).
-    Bellek sorgusu desteklenmiyorsa GPU birlesik bellekli sayilir; toplam ve
-    kullanim sistem bellegidir (MemTotal / MemTotal - MemAvailable) ve
-    kaynagi `memory_source` alaninda acikca yazilir. Baska bir hata birlesik
-    bellek SAYILMAZ; bellek bilinmiyor kalir.
-    Ayni kural backend'de: backend/app/services/nvml_telemetry.py.
+    NVIDIA DGX Spark (GB10) has no discrete framebuffer;
+    `nvmlDeviceGetMemoryInfo` raises "Not Supported". The whole loop used to be in
+    one `try`, and this single error made the GPU disappear COMPLETELY: the profile
+    came out as "Yalnizca CPU" and 4-bit training was blocked (BUG-DEPLOY-8).
+    If the memory query is not supported, the GPU counts as unified memory; total
+    and used are system memory (MemTotal / MemTotal - MemAvailable) and the
+    source is stated explicitly in the `memory_source` field. Any other error does
+    NOT count as unified memory; the memory stays unknown.
+    The same rule in the backend: backend/app/services/nvml_telemetry.py.
     """
     handle = pynvml.nvmlDeviceGetHandleByIndex(index)
     try:
@@ -194,20 +194,20 @@ def _nvidia_gpus() -> list[dict[str, Any]]:
         try:
             gpus.append(_nvidia_device(pynvml, index, driver))
         except Exception as exc:
-            # Handle alinamayan cihaz atlanir; digerleri kaybolmaz.
+            # A device whose handle cannot be obtained is skipped; the others are kept.
             print(f"UYARI: GPU {index} okunamadi: {exc}", file=sys.stderr)
     return gpus
 
 
 @lru_cache(maxsize=1)
 def _apple_gpu_static() -> dict[str, Any] | None:
-    """Apple Silicon GPU bilgisi (degismez kisim, bir kez okunur)."""
+    """Apple Silicon GPU info (the static part, read once)."""
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         return None
     try:
         raw = subprocess.run(
-            # Tam yol: PATH uzerinden cozmek, ortama bagli bir
-            # calistirilabilir secmek demektir.
+            # Full path: resolving via PATH would mean picking an executable
+            # that depends on the environment.
             ["/usr/sbin/system_profiler", "-json", "SPDisplaysDataType"],
             capture_output=True,
             text=True,
@@ -240,8 +240,8 @@ def _apple_gpu() -> list[dict[str, Any]]:
     if static is None:
         return []
     memory = psutil.virtual_memory()
-    # Birlesik bellek: GPU'ya ayrilabilen pay isletim sistemi tarafindan
-    # sinirlanir (Apple varsayilani ~%75).
+    # Unified memory: the share that can be given to the GPU is limited by the
+    # operating system (Apple default ~75%).
     return [
         {
             "index": 0,
@@ -273,17 +273,17 @@ def detect_gpus() -> list[dict[str, Any]]:
     return _apple_gpu()
 
 
-# --- Bellek bant genisligi olcumu -------------------------------------------
+# --- Memory bandwidth measurement ------------------------------------------
 
 
 def measure_memory_bandwidth(size_mb: int = 256, repeats: int = 5) -> dict[str, Any] | None:
-    """Sistem bellek bant genisligini OLCER (tahmin etmez).
+    """MEASURES system memory bandwidth (does not estimate it).
 
-    STREAM-benzeri kopyalama testi. Ulasilabilir (achievable) bant genisligini
-    verir; uretici katalogundaki tepe degerin altindadir. Birlesik bellekli
-    makinelerde (Apple Silicon) GPU da ayni havuzu kullandigi icin token/sn
-    tahmini icin makul bir vekildir; ayrik GPU'larda VRAM bant genisligi
-    bundan cok daha yuksektir ve bu olcum kullanilmaz.
+    A STREAM-like copy test. It gives the achievable bandwidth, which is below
+    the peak value in the vendor's catalog. On unified-memory machines (Apple
+    Silicon) the GPU uses the same pool, so it is a reasonable proxy for the
+    tokens/s estimate; on discrete GPUs the VRAM bandwidth is much higher than
+    this and this measurement is not used.
     """
     try:
         import numpy as np
@@ -294,7 +294,7 @@ def measure_memory_bandwidth(size_mb: int = 256, repeats: int = 5) -> dict[str, 
     source = np.ones(elements, dtype=np.float64)
     destination = np.empty_like(source)
 
-    # Isitma
+    # Warm-up
     np.copyto(destination, source)
 
     best_seconds = float("inf")
@@ -306,7 +306,7 @@ def measure_memory_bandwidth(size_mb: int = 256, repeats: int = 5) -> dict[str, 
 
     if best_seconds <= 0:
         return None
-    # Kopyalama: 1 okuma + 1 yazma
+    # Copy: 1 read + 1 write
     moved_bytes = source.nbytes * 2
     gbps = moved_bytes / best_seconds / 1e9
     return {
@@ -321,7 +321,7 @@ def measure_memory_bandwidth(size_mb: int = 256, repeats: int = 5) -> dict[str, 
     }
 
 
-# --- Sistem olcumleri --------------------------------------------------------
+# --- System measurements -----------------------------------------------------
 
 
 def cpu_info() -> dict[str, Any]:
@@ -342,7 +342,7 @@ def cpu_info() -> dict[str, Any]:
     }
 
 
-# ARM cekirdek kimlikleri (`CPU part`, uretici 0x41); backend'de ayni tablo:
+# ARM core IDs (`CPU part`, implementer 0x41); the same table in the backend:
 # backend/app/services/host_metrics.py ARM_CPU_PARTS.
 ARM_CPU_PARTS = {
     "0xd0c": "Neoverse-N1",
@@ -360,7 +360,7 @@ ARM_CPU_PARTS = {
 
 
 def cpu_model() -> str | None:
-    """Islemci modeli: Linux'ta /proc/cpuinfo (ARM'da cekirdek turleri), macOS'ta sysctl."""
+    """CPU model: /proc/cpuinfo on Linux (core types on ARM), sysctl on macOS."""
     try:
         with open("/proc/cpuinfo", encoding="utf-8") as handle:
             text = handle.read()
@@ -449,7 +449,7 @@ def suggest_profile(
     memory: dict[str, Any],
     bandwidth: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Olculen donanima gore kapasite profili onerir."""
+    """Suggest a capacity profile from the measured hardware."""
     if not gpus:
         return {
             "backend": "cpu",
@@ -466,8 +466,8 @@ def suggest_profile(
         "unified_memory": unified,
         "name": gpu["name"],
         "compute_capability": gpu.get("compute_capability"),
-        # Ayrik GPU'da VRAM bant genisligi sistem bellegininkinden farklidir;
-        # olculen deger yalnizca birlesik bellekte anlamlidir.
+        # On a discrete GPU the VRAM bandwidth differs from system memory's;
+        # the measured value only means something on unified memory.
         "memory_bandwidth_gbps": (bandwidth["measured_gbps"] if (bandwidth and unified) else None),
     }
 
@@ -490,7 +490,7 @@ def collect(disk_paths: list[str], *, benchmark: bool = False) -> dict[str, Any]
     }
 
 
-# --- HTTP sunucusu -----------------------------------------------------------
+# --- HTTP server -------------------------------------------------------------
 
 
 class AgentHandler(BaseHTTPRequestHandler):
@@ -527,7 +527,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return
         try:
             payload = collect(self.disk_paths)
-            # Bant genisligi olcumu pahalidir: bir kez olculup onbellege alinir.
+            # Measuring bandwidth is expensive: it is measured once and cached.
             if AgentHandler.benchmark_on_start:
                 if AgentHandler._bandwidth_cache is None:
                     AgentHandler._bandwidth_cache = measure_memory_bandwidth()
@@ -540,11 +540,11 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json({"error": "collect_failed", "detail": str(exc)}, status=500)
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        return  # erisim loglarini bastir
+        return  # suppress access logs
 
 
 def is_loopback(host: str) -> bool:
-    """Adres yalnizca bu makineden erisilebilir mi (127.0.0.0/8, ::1, localhost)."""
+    """Whether the address is reachable only from this machine (127.0.0.0/8, ::1, localhost)."""
     import ipaddress
 
     if host == "localhost":
@@ -557,10 +557,10 @@ def is_loopback(host: str) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Akort host donanim olcum ajani")
-    # Linux + Docker: konteyner ajana `host.docker.internal` (docker0 kopru
-    # adresi, or. 172.17.0.1) uzerinden gelir; 127.0.0.1'e gelen istek
-    # yalnizca host'tandir (BUG-DEPLOY-10). `make agent` Linux'ta docker0
-    # adresini secer. macOS/Windows'ta Docker Desktop loopback'e yonlendirir.
+    # Linux + Docker: the container reaches the agent through `host.docker.internal`
+    # (the docker0 bridge address, e.g. 172.17.0.1); a request to 127.0.0.1
+    # comes only from the host (BUG-DEPLOY-10). `make agent` picks the docker0
+    # address on Linux. On macOS/Windows Docker Desktop forwards to loopback.
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9109)
     parser.add_argument(
@@ -591,8 +591,8 @@ def main() -> int:
     AgentHandler.benchmark_on_start = args.benchmark
     if not AgentHandler.token:
         if not is_loopback(args.host):
-            # docker0 adresi ayni makinedeki her konteynere aciktir; token'siz
-            # dinlemek donanim bilgisini herkese acmak olurdu.
+            # The docker0 address is open to every container on the same machine;
+            # listening without a token would expose the hardware info to everyone.
             print(
                 f"HATA: {args.host} geri donus (loopback) adresi degil; "
                 "AKORT_AGENT_TOKEN (.env HOST_AGENT_TOKEN) tanimlanmadan dinlenmez.",

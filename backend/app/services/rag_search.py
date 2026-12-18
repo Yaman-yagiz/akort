@@ -1,15 +1,16 @@
-"""Belgelerle sohbet: bir RAG indeksinde canli arama (ADR-0016).
+"""Chat with documents: live search in a RAG index (ADR-0016).
 
-Sorgu, indeksi kuran modelle AYNI modeli sunan bir gomme oturumunda gomulur
-(training/rag_index/serve_pooling.py; indeksle ayni kutuphane). Baska bir
-modelin vektoru indeksle karsilastirilamaz: arama hata vermez ama anlamsiz
-sonuc getirir. Bu yuzden eslesmeyen oturum reddedilir.
+The query is embedded in an embedding session that serves the SAME model that
+built the index (training/rag_index/serve_pooling.py; same library as the
+index). Another model's vector cannot be compared with the index: the search
+does not fail but returns meaningless results. So a non-matching session is
+rejected.
 
-Arama yollari RAG degerlendirmesiyle aynidir (`services/rag.py`): tam
-vektor aramasi, Postgres tam metin aramasi ve RRF ile hibrit. Istenirse
-adaylar bir yeniden siralama oturumunda puanlanir. Olculen en iyi kurgu
-(hukuk korpusu, 1.392 soru): hibrit + bge-reranker-v2-m3, 30 aday;
-hit@1 0,879, hit@5 0,968.
+Search paths are the same as in RAG evaluation (`services/rag.py`): exact
+vector search, Postgres full-text search and hybrid with RRF. Optionally the
+candidates are scored in a reranking session. Best measured setup (law
+corpus, 1,392 questions): hybrid + bge-reranker-v2-m3, 30 candidates;
+hit@1 0.879, hit@5 0.968.
 """
 
 from __future__ import annotations
@@ -62,7 +63,7 @@ async def _index_hf_id(session: AsyncSession, index: RagIndex) -> str | None:
 
 
 def serves_index(record: InferenceSession, index: RagIndex, hf_id: str | None) -> bool:
-    """Oturum, indeksi kuran modeli mi sunuyor (versiyon, katalog ya da Hub kimligi)."""
+    """Whether the session serves the model that built the index (version, catalog or Hub id)."""
     source = record.source_json or {}
     if index.model_version_id is not None:
         return str(record.model_version_id) == str(index.model_version_id)
@@ -78,7 +79,7 @@ async def embedding_session_for(
     project_id: uuid.UUID,
     requested: uuid.UUID | None,
 ) -> InferenceSession:
-    """Indeksin modelini sunan hazir gomme oturumu; yoksa nedeniyle 409."""
+    """Ready embedding session serving the index's model; otherwise 409 with the reason."""
     hf_id = await _index_hf_id(session, index)
     if requested is not None:
         record = await session.get(InferenceSession, requested)
@@ -169,9 +170,9 @@ async def _engine_post(record: InferenceSession, path: str, body: dict[str, Any]
             try:
                 response = await client.post(url, json=payload)
             except (httpx.ConnectError, httpx.ConnectTimeout):
-                # Canli (2026-10-04, Mac): 900 aramada bir kez baglanti 10 sn'de
-                # kurulamadi, motor saglikliydi. Istek henuz gitmedi ve gomme /
-                # puanlama yan etkisizdir; bir kez yeniden denenir.
+                # Live (2026-10-04, Mac): once in 900 searches the connection could not be
+                # opened within 10 s although the engine was healthy. The request was not
+                # sent yet and embedding / scoring has no side effects; retried once.
                 response = await client.post(url, json=payload)
     except httpx.HTTPError as exc:
         raise ConflictError(
@@ -190,7 +191,7 @@ async def _engine_post(record: InferenceSession, path: str, body: dict[str, Any]
 
 
 async def embed_query(record: InferenceSession, index: RagIndex, query: str) -> list[float]:
-    """Indeksin sorgu onekiyle ve normalizasyonuyla (indeksleme ile ayni kural)."""
+    """With the index's query prefix and normalization (same rule as indexing)."""
     prefix = str((index.embedding_info or {}).get("query_prefix") or "")
     data = await _engine_post(
         record, "/v1/embeddings", {"input": [f"{prefix}{query}"], "normalize": index.normalized}
@@ -301,8 +302,8 @@ async def search(
         )
         for ordinal, score in scored[:top_k]
     ]
-    # Istem, uctan uca degerlendirmedeki ile AYNI fonksiyondan: sohbette gorulen
-    # davranis olculen davranisin aynisi olsun.
+    # The prompt comes from the SAME function as in end-to-end evaluation: behaviour
+    # seen in chat is the same as the measured behaviour.
     messages = rag_answers.build_messages(query, [hit.text for hit in hits], None)
     return {
         "hits": [hit.__dict__ for hit in hits],

@@ -3,15 +3,15 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * Komut paletinin gittigi her adres gercek bir rota olmali.
+ * Every address the command palette goes to must be a real route.
  *
- * Gercek hata: "Yeni egitim" eylemi `/app/training/new` adresine gidiyordu;
- * rota `/app/runs/new`. Bilinmeyen adres `*` rotasina dusup kullaniciyi
- * sessizce karsilama sayfasina atiyordu. Elle tutulan iki liste (rotalar ve
- * palet) birbirinden habersiz ayrisir; bu test onlari baglar.
+ * Real bug: the "Yeni egitim" (new training) action went to `/app/training/new`;
+ * the route is `/app/runs/new`. The unknown address fell to the `*` route and
+ * silently sent the user to the landing page. Two hand-kept lists (routes and
+ * palette) drift apart without knowing about each other; this test ties them.
  *
- * Menu yapisi `navigation.ts` icine tasindi; kabuk (AppShell) ve menu
- * birlikte "yan menu" sayilir. Klavye kisayollari da ayni rotalara gider.
+ * The menu structure moved into `navigation.ts`; the shell (AppShell) and the menu
+ * together count as the "side menu". Keyboard shortcuts go to the same routes too.
  */
 const root = resolve(__dirname, '../..')
 const app = readFileSync(resolve(root, 'App.tsx'), 'utf-8')
@@ -56,7 +56,7 @@ describe('palet ve menu adresleri', () => {
   it('yan menudeki her sayfa palette de var', () => {
     const inPalette = new Set(targets(palette))
     const menu = [...shell.matchAll(/to: '(\/app[^']*)'/g)].map((match) => match[1])
-    // Bos bir liste testi sessizce gecirirdi: menu gercekten okunmali.
+    // An empty list would silently pass the test: the menu must really be read.
     expect(menu.length).toBeGreaterThan(8)
     expect(menu.filter((target) => !inPalette.has(target))).toEqual([])
   })

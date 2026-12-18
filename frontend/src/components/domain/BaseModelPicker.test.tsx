@@ -30,7 +30,7 @@ const MODEL = {
   verified_gpu_model: 'RTX 3060',
 }
 
-/** Bu makinede dogrulanmis model yok; gorev listesinde bir model var. */
+/** No verified model on this machine; the task list has one model. */
 function mount(initial: string) {
   const api = stubApi({
     '/v1/base-models': (call: RecordedCall) =>
@@ -55,7 +55,7 @@ describe('BaseModelPicker: dogrulanmis filtresi', () => {
 
   it('dogrulanmis model yoksa liste tumune duser; filtre acilinca neden ve kapatma dugmesi gorunur', async () => {
     mount('bm-1')
-    // Varsayilan: dogrulanmis model yok, filtre kapali ve nedeni yazar.
+    // Default: no verified model, the filter is off and the reason is shown.
     expect(
       await screen.findByText(
         t('trainingForm.model.fallbackAll', { machine: 'RTX 4060 Laptop', gpus: 'RTX 3060' }),
@@ -67,7 +67,7 @@ describe('BaseModelPicker: dogrulanmis filtresi', () => {
       screen.getByRole('button', { name: new RegExp(`^${t('training.baseModel')}`) }),
     ).toHaveTextContent('BERTurk Base')
 
-    // Filtre acilinca liste disinda kalan secim birakilir; bos liste nedeniyle soylenir.
+    // Turning the filter on drops a selection outside the list; the empty list is explained.
     await userEvent.click(filter)
     expect(filter).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByTestId('value')).toBeEmptyDOMElement()
@@ -80,7 +80,7 @@ describe('BaseModelPicker: dogrulanmis filtresi', () => {
     )
     expect(filter).toHaveAttribute('aria-checked', 'false')
 
-    // Model secilir.
+    // A model is selected.
     await userEvent.click(
       screen.getByRole('button', { name: new RegExp(`^${t('training.baseModel')}`) }),
     )

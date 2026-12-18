@@ -74,8 +74,8 @@ describe('Kapasite olcumu', () => {
   beforeEach(() => {
     signInAsResearcher()
     useToastStore.setState({ toasts: [] })
-    // `unstubAllGlobals` kurulumdaki ResizeObserver taklidini de kaldirir;
-    // sonuc grafigi (ResponsiveContainer) onu ister.
+    // `unstubAllGlobals` also removes the ResizeObserver mock from the setup;
+    // the result chart (ResponsiveContainer) needs it.
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -177,7 +177,7 @@ describe('Kapasite olcumu', () => {
       name: new RegExp(t('inference.benchmark.statuses.completed')),
     })
     expect(history).toHaveLength(2)
-    // Ilk satir varsayilan secili.
+    // The first row is selected by default.
     expect(history[0]).toHaveAttribute('aria-current', 'true')
     expect(within(screen.getByTestId('benchmark-result')).getByText('40.0')).toBeInTheDocument()
     await userEvent.click(history[1]!)

@@ -82,8 +82,8 @@ local development: `researcher@example.com` / `researcher12345` and
    ./run.sh --nvidia --lan      # or serve the office network, like a server
    ```
 
-Detailed notes for Arch Linux, written on an RTX 4060 (Turkish):
-[hardware/nvidia-linux.tr.md](hardware/nvidia-linux.tr.md).
+Detailed notes for Arch Linux, written on an RTX 4060:
+[hardware/nvidia-linux.md](hardware/nvidia-linux.md).
 
 ## NVIDIA DGX Spark (`spark`)
 
@@ -106,8 +106,8 @@ The `spark` profile treats the machine as a team server:
   others wait in the **Waiting for memory** stage. Open inference sessions take their
   share from the same budget.
 
-Detailed notes (driver, unified memory, verification checklist, Turkish):
-[hardware/dgx-spark.tr.md](hardware/dgx-spark.tr.md).
+Detailed notes (driver, unified memory, verification checklist):
+[hardware/dgx-spark.md](hardware/dgx-spark.md).
 
 ## Mac (Apple Silicon, `mac`)
 

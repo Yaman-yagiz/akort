@@ -1,10 +1,10 @@
-"""Host RAM'ini asan is (OOMKilled) GPU OOM'undan ayri kapanir ve kucultulmez.
+"""A job exceeding host RAM (OOMKilled) closes separately from GPU OOM and is not shrunk.
 
-Docker `OOMKilled` bayragini host RAM'i asildiginda koyar (cgroup siniri ya
-da host'un kendi OOM'u). Eskiden bu da "GPU bellegi yetersiz" diye yaziliyor
-ve batch'i yariya indiren yeniden deneme olusturuluyordu: host RAM'inde
-model yuklemesi ve veri durdugu icin yeniden deneme de ayni yerde duser,
-kullanici da yanlis seyi (VRAM) duzeltmeye calisir.
+Docker sets the `OOMKilled` flag when host RAM is exceeded (cgroup limit or the
+host's own OOM). This used to be written as "GPU bellegi yetersiz" too, and a
+retry halving the batch was created: since model loading and data sit in host
+RAM, the retry fails at the same place, and the user tries to fix the wrong
+thing (VRAM).
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ async def test_host_oom_is_its_own_error_and_is_not_downscaled(
     assert "host RAM sinirini (7464 MB)" in (job.error_message or "")
     assert "GPU" not in (job.error_message or "")
     assert retried == []
-    # Arayuz ozeti koddan kurar; sinir sayisi ayrintida gelir.
+    # The UI builds the summary from the code; the limit number comes in the detail.
     failure = failure_out("training", job.error_message, job.error_code)
     assert failure is not None
     assert failure.code == "host_oom"
@@ -83,7 +83,7 @@ async def test_a_gpu_oom_still_gets_the_single_downscaled_retry(
 
 
 async def test_a_cancelled_job_is_never_downscaled_and_retried(seeded: dict[str, Any]) -> None:
-    """Iptal checkpoint'ini yazarken GPU OOM'u gelen is yeniden kuyruga girmez."""
+    """A job hitting GPU OOM while writing the cancel checkpoint is not requeued."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.training import TrainingJob
@@ -120,5 +120,5 @@ async def test_a_job_that_ran_out_while_loading_retries_in_4bit(seeded: dict[str
         retry = await create_downscaled_retry(session, job, during_load=True)
         assert retry is not None
         assert retry.config_json["quantization"] == "4bit-nf4"
-        # Batch'e dokunulmaz: yuklemede batch'in etkisi yoktur.
+        # The batch is left untouched: batch has no effect on loading.
         assert retry.config_json["per_device_batch_size"] == 2

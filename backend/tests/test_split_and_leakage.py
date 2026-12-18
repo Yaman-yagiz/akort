@@ -1,4 +1,4 @@
-"""Split determinizmi ve sizinti taramasi testleri (Bolum 6.5)."""
+"""Split determinism and leakage scan tests (Section 6.5)."""
 
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ def test_normalization_and_shingles() -> None:
 
 
 def test_leakage_detects_injected_duplicate() -> None:
-    """Kasitli train/test cakismasi uyari uretir (Faz 2 kabul kriteri)."""
+    """A deliberate train/test overlap produces a warning (Phase 2 acceptance criterion)."""
     data = rows(40)
     duplicate = dict(data[0])
     data.append(duplicate)

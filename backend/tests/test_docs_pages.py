@@ -1,4 +1,4 @@
-"""API belgeleri: dosyalar imajin icinde, sayfa CDN'e ve satir ici betige baglanmaz."""
+"""API docs: files are inside the image, the page loads no CDN and no inline script."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def test_the_pages_load_only_local_assets(
         assert response.status_code == 200, path
         html = response.text
         assert "cdn." not in html and "https://" not in html, path
-        # Her betik dosyadan gelir: siki CSP (`script-src 'self'`) satir ici betigi engeller.
+        # Every script comes from a file: a strict CSP (`script-src 'self'`) blocks inline scripts.
         assert all("src=" in tag for tag in _scripts(html)), path
         assert "/api/docs-assets/" in html
 
@@ -65,14 +65,14 @@ def test_the_image_fetches_pinned_and_verified_assets() -> None:
         "swagger-ui.css",
         "redoc.standalone.js",
     }
-    # Surum sabit: `@5` gibi kayan etiket yok.
+    # The version is pinned: no floating tag like `@5`.
     assert all(re.search(r"@\d+\.\d+\.\d+/", url) for _, _, url in lines)
     assert "sha256sum -c" in script
-    # ReDoc'un tek harici adresi (Redocly logosu) dogrulamadan sonra bosaltilir.
+    # ReDoc's only external address (the Redocly logo) is emptied after verification.
     assert "s#https://cdn.redoc.ly/redoc/logo-mini.svg#data:,#" in script
     dockerfile = (REPO / "backend/Dockerfile").read_text(encoding="utf-8")
     assert "fetch_docs_assets.sh /srv/app/static/docs" in dockerfile
-    # Yerelde inen kopyalar imajdakilerin ustune yazilmaz.
+    # Locally downloaded copies do not overwrite the ones in the image.
     ignore = (REPO / ".dockerignore").read_text(encoding="utf-8")
     for name in ("swagger-ui-bundle.js", "swagger-ui.css", "redoc.standalone.js"):
         assert f"backend/app/static/docs/{name}" in ignore, name

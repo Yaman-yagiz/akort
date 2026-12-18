@@ -1,9 +1,9 @@
-"""Gelistirme amacli cikarim: oturumlar ve kapasite olcumleri.
+"""Development inference: sessions and capacity measurements.
 
-Bir oturum, kayit defterindeki bir model versiyonunu ya da katalogdaki bir
-taban modeli gecici bir OpenAI uyumlu sunucuda (NVIDIA'da vLLM, Mac'te
-transformers) acar. Ekip modeli dener, degerlendirir ve kapasitesini olcer.
-Kurumlara servis DEGILDIR (ADR-0014).
+A session opens a model version from the registry or a base model from the
+catalog on a temporary OpenAI-compatible server (vLLM on NVIDIA, transformers
+on Mac). The team tries the model, evaluates it and measures its capacity.
+It is NOT a service for organizations (ADR-0014).
 """
 
 from __future__ import annotations
@@ -25,22 +25,22 @@ class InferenceSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
-    # Kaynak: katalogdaki taban model YA DA kayit defterindeki versiyon.
+    # Source: a base model from the catalog OR a version from the registry.
     base_model_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("base_models.id", ondelete="SET NULL")
     )
     model_version_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("model_versions.id", ondelete="SET NULL"), index=True
     )
-    # Olusturma anindaki cozulmus kaynak (silinse de okunur kalir):
-    # taban model deposu, checkpoint oneki, adapter mi tam model mi.
+    # Resolved source at creation time (stays readable even if deleted):
+    # base model repo, checkpoint prefix, adapter or full model.
     source_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # `vllm` (NVIDIA) ya da `transformers` (Mac, MPS).
+    # `vllm` (NVIDIA) or `transformers` (Mac, MPS).
     engine: Mapped[str] = mapped_column(String(20), nullable=False)
     provider_kind: Mapped[str] = mapped_column(String(40), nullable=False)
-    # Dogrulanmis motor ayarlari (schemas/inference.SessionConfig).
+    # Validated engine settings (schemas/inference.SessionConfig).
     config_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # Istemcilerin `model` alani: sunucu bu adla yayinlar.
+    # The `model` field of clients: the server publishes under this name.
     served_model_name: Mapped[str] = mapped_column(String(200), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued", index=True)
     ttl_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -49,14 +49,14 @@ class InferenceSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     stop_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Saglayicinin is kimligi (konteyner ya da `process-<pid>`) ve motorun
-    # adresi. Adres disariya verilmez; API ve isler kendi taraflarindan kurar.
+    # The provider's job id (container or `process-<pid>`) and the engine's
+    # address. The address is not exposed; the API and jobs build it on their side.
     container_id: Mapped[str | None] = mapped_column(String(120))
     endpoint_port: Mapped[int | None] = mapped_column(Integer)
-    # Oturumun KALICI tuttugu bellek: sonraki islerin tavani bu kadar duser.
+    # Memory the session holds PERMANENTLY: later jobs' cap drops by this much.
     memory_fraction: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    # Birden fazla GPU'lu makinede istenen kart (bos = Otomatik) ve yerlesim.
-    # `memory_fraction` bu kartin bellegine gore bir paydir.
+    # On a machine with more than one GPU, the requested card (empty = Automatic)
+    # and placement. `memory_fraction` is a share of this card's memory.
     requested_device_index: Mapped[int | None] = mapped_column(Integer)
     device_index: Mapped[int | None] = mapped_column(Integer)
     load_seconds: Mapped[float | None] = mapped_column(Float)
@@ -69,7 +69,7 @@ class InferenceSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class InferenceBenchmark(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bir oturumun kapasite olcumu: es zamanlilik basina gecikme ve verim."""
+    """Capacity measurement of a session: latency and throughput per concurrency."""
 
     __tablename__ = "inference_benchmarks"
 
@@ -79,8 +79,8 @@ class InferenceBenchmark(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     session_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("inference_sessions.id", ondelete="SET NULL"), index=True
     )
-    # Olcum anindaki oturum (model, motor, ayarlar): oturum silinse de
-    # sonucun hangi kurulumdan geldigi bellidir.
+    # The session at measurement time (model, engine, settings): even if the session
+    # is deleted, it is clear which setup the result came from.
     session_snapshot_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     config_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
@@ -94,7 +94,7 @@ class InferenceBenchmark(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class InstructionProbeRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bir oturuma karsi talimat izleme sinamasi (services/instruction_probes.py)."""
+    """Instruction-following probe against a session (services/instruction_probes.py)."""
 
     __tablename__ = "instruction_probe_runs"
 
@@ -104,11 +104,12 @@ class InstructionProbeRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     session_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("inference_sessions.id", ondelete="SET NULL"), index=True
     )
-    # Sinama anindaki oturum: oturum silinse de sonucun hangi modelden geldigi bellidir.
+    # The session at probe time: even if it is deleted, it is clear which model
+    # the result came from.
     session_snapshot_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     probe_set_version: Mapped[str] = mapped_column(String(40), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
-    # Sinama basina: talimat, soru, cevap, gecti/kaldi ve nedeni.
+    # Per probe: instruction, question, answer, pass/fail and reason.
     results_json: Mapped[list[Any]] = mapped_column(default=list)
     summary_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     error_message: Mapped[str | None] = mapped_column(Text)

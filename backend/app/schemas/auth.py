@@ -1,4 +1,4 @@
-"""Kimlik dogrulama semalari."""
+"""Authentication schemas."""
 
 from __future__ import annotations
 
@@ -26,21 +26,21 @@ class UserOut(ORMModel):
     is_active: bool
     last_login_at: datetime | None = None
     roles: list[str] = Field(default_factory=list)
-    # `local` (parola) ya da `oidc` (SSO; MFA'yi kimlik saglayici yurutur).
+    # `local` (password) or `oidc` (SSO; MFA is handled by the identity provider).
     auth_provider: str = "local"
     mfa_enabled: bool = False
 
 
 class UserPermissions(BaseModel):
-    """Oturumdaki kullanicinin etkin yetkileri (app/core/permissions.py)."""
+    """Effective permissions of the signed-in user (app/core/permissions.py)."""
 
-    # Kuresel yetkiler.
+    # Global permissions.
     global_: list[str] = Field(default_factory=list, alias="global")
-    # Butun projelerde gecerli proje yetkileri (yonetici, denetci).
+    # Project permissions that apply in all projects (admin, auditor).
     all_projects: list[str] = Field(default_factory=list)
-    # Proje kimligi -> o projedeki yetkiler.
+    # Project id -> permissions in that project.
     projects: dict[str, list[str]] = Field(default_factory=dict)
-    # Salt okunur hesap: proje rolunden bagimsiz yazamaz.
+    # Read-only account: cannot write, whatever the project role.
     read_only: bool = False
 
     model_config = {"populate_by_name": True}
@@ -48,14 +48,14 @@ class UserPermissions(BaseModel):
 
 class MeOut(UserOut):
     permissions: UserPermissions
-    # Proje kimligi -> uyelik rolu (sahip, bakimci, katkici, onaylayici, izleyici, ozel).
+    # Project id -> membership role (owner, maintainer, contributor, approver, viewer, custom).
     project_roles: dict[str, str] = Field(default_factory=dict)
 
 
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
-    token_type: str = "bearer"  # noqa: S105 - sir degil, OAuth2 token tipi
+    token_type: str = "bearer"  # noqa: S105 - not a secret, the OAuth2 token type
     expires_in: int
     user: UserOut
 
@@ -79,17 +79,17 @@ class PasswordChange(BaseModel):
     new_password: str = Field(min_length=8, max_length=256)
 
 
-# --- Iki adimli dogrulama -------------------------------------------------------
+# --- Two-step verification ------------------------------------------------------
 
 MfaCode = Field(min_length=6, max_length=20, description="6 haneli kod ya da kurtarma kodu")
 
 
 class MfaChallengeResponse(BaseModel):
-    """Parola dogru; oturum ikinci adimdan sonra acilir.
+    """Password is correct; the session opens after the second step.
 
-    `purpose=verify`: kod istenir (`POST /auth/mfa/verify`).
-    `purpose=setup`: rol icin MFA zorunlu ve kurulmamis; once kurulur
-    (`/auth/mfa/enroll/start` ve `/finish`).
+    `purpose=verify`: a code is required (`POST /auth/mfa/verify`).
+    `purpose=setup`: MFA is mandatory for the role and not set up; set it up first
+    (`/auth/mfa/enroll/start` and `/finish`).
     """
 
     mfa_required: bool = True
@@ -121,7 +121,7 @@ class MfaDisableRequest(BaseModel):
 
 
 class MfaSetupOut(BaseModel):
-    """Kimlik dogrulayici uygulamaya girilecek sir: YALNIZCA kurulumda bir kez."""
+    """Secret to enter in the authenticator app: ONLY once, during setup."""
 
     secret: str
     otpauth_uri: str
@@ -138,12 +138,12 @@ class MfaStatusOut(BaseModel):
 
 
 class MfaRecoveryCodesOut(BaseModel):
-    """Kurtarma kodlari YALNIZCA bu yanitta gorunur; saklanmaz."""
+    """Recovery codes appear ONLY in this response; they are not stored."""
 
     recovery_codes: list[str]
 
 
 class MfaEnabledResponse(TokenResponse):
-    """MFA acildi: diger oturumlar kapandi, bu oturum yeni belirtecle surer."""
+    """MFA turned on: other sessions were closed, this session continues with a new token."""
 
     recovery_codes: list[str]

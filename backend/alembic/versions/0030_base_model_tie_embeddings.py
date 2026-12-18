@@ -1,9 +1,9 @@
-"""Taban modelde `tie_word_embeddings`: gomme ile cikis katmani paylasiliyor mu.
+"""`tie_word_embeddings` on the base model: whether the embedding and output layers are shared.
 
-Unsloth'un bellek tahmini icin gerekli. Buyuk sozluklu modelde ayri cikis
-matrisi 1 GB'i asar (Qwen3-8B: gomme ve cikis ayri, her biri ~1,2 GB);
-paylasiliyor varsayilirsa tahmin karta sigmayan modeli kabul eder. Bos (None)
-= bilinmiyor; tohum katalog ve Hugging Face ice aktarmasi doldurur.
+Needed for Unsloth's memory estimate. In a model with a large vocabulary a separate
+output matrix exceeds 1 GB (Qwen3-8B: embedding and output are separate, ~1.2 GB
+each); if it is assumed to be shared, the estimate accepts a model that does not fit
+on the card. Empty (None) = unknown; the seed catalog and the Hugging Face import fill it.
 
 Revision ID: 0030_base_model_tie_embeddings
 """

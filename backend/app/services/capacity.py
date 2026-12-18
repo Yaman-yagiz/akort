@@ -1,13 +1,13 @@
-"""Donanim kapasite hesaplayicisi.
+"""Hardware capacity calculator.
 
-"Bu donanimda hangi modeli egitebilirim, hangisini calistirabilirim?"
-sorusunu yanitlar. Iki ayri hesap yapar:
+Answers "Which model can I train, which one can I run on this hardware?".
+It does two separate calculations:
 
-- **Egitim**: agirliklar + LoRA + gradyan + optimizer durumu + aktivasyon.
-- **Inference**: agirliklar + KV cache + calisma alani.
+- **Training**: weights + LoRA + gradients + optimizer state + activations.
+- **Inference**: weights + KV cache + workspace.
 
-Hesap kaba analitiktir ve boyle etiketlenir. `BaseModel.vram_profile_json`
-icindeki OLCULMUS degerler varsa tahmin onlarla kalibre edilir (bkz. `vram.py`).
+The calculation is roughly analytical and is labelled as such. If MEASURED values
+exist in `BaseModel.vram_profile_json`, the estimate is calibrated with them (see `vram.py`).
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ def _zone(utilization: float) -> Zone:
 
 
 def check_quantization_support(profile: HardwareProfile, quantization: str) -> list[Blocker]:
-    """Quantization bu donanimda GERCEKTEN calisir mi?"""
+    """Does the quantization REALLY work on this hardware?"""
     spec = get_training_quantization(quantization)
     if spec is None:
         return [
@@ -178,11 +178,11 @@ def kv_cache_mb(
     batch_size: int = 1,
     bytes_per_element: float = 2.0,
 ) -> float:
-    """KV cache boyutu.
+    """KV cache size.
 
-    2 (K ve V) x katman x kv_head x head_dim x token x batch x bayt.
-    Grouped-query attention'da `num_key_value_heads` kullanilir; bu deger
-    bilinmiyorsa dikkat kafasi sayisina esit varsayilir (MHA).
+    2 (K and V) x layers x kv_head x head_dim x tokens x batch x bytes.
+    With grouped-query attention `num_key_value_heads` is used; if this value
+    is unknown it is assumed equal to the number of attention heads (MHA).
     """
     head_dim = shape.hidden_size // max(1, shape.num_attention_heads)
     kv_heads = shape.num_key_value_heads or shape.num_attention_heads
@@ -206,7 +206,7 @@ def evaluate_training(
     vram_profile: dict[str, Any] | None = None,
     full_finetune: bool = False,
 ) -> TrainingFeasibility:
-    """Verilen donanimda bu egitim konfigurasyonu calisir mi?"""
+    """Does this training configuration work on the given hardware?"""
     blockers = check_quantization_support(profile, quantization)
     capabilities = profile.capabilities
 
@@ -248,7 +248,7 @@ def evaluate_training(
         profile=profile_data,
         full_finetune=full_finetune,
         device=str(profile.backend),
-        # Kapasite LLM LoRA SFT icindir: HF yolunda kayip parcalidir.
+        # Capacity is for LLM LoRA SFT: on the HF path the loss is piecewise.
         chunked_logits=not full_finetune,
     )
 
@@ -270,14 +270,14 @@ def evaluate_training(
 
 
 def decode_efficiency(profile: HardwareProfile) -> float:
-    """Tek istekte decode'un ulastigi bant genisligi orani (olculdu).
+    """Fraction of bandwidth that decode reaches with a single request (measured).
 
-    Olcum (platform oturumu, vLLM, bf16, tek istek, 2026-10-13/15):
-    - RTX 4060 (GDDR6, 272 GB/s): Qwen2.5-1.5B 75 token/s -> ~0,85.
-    - DGX Spark (LPDDR5X birlesik, 273 GB/s): 1,5B 54 token/s -> ~0,61;
-      7B 12 token/s -> ~0,67.
-    Eskiden her CUDA cihazina 0,75 uygulaniyordu: Spark'ta iyimser, ayrik
-    kartta kotumser.
+    Measurement (platform session, vLLM, bf16, single request, 2026-10-13/15):
+    - RTX 4060 (GDDR6, 272 GB/s): Qwen2.5-1.5B 75 tokens/s -> ~0.85.
+    - DGX Spark (LPDDR5X unified, 273 GB/s): 1.5B 54 tokens/s -> ~0.61;
+      7B 12 tokens/s -> ~0.67.
+    Previously 0.75 was applied to every CUDA device: optimistic on Spark,
+    pessimistic on a discrete card.
     """
     if profile.backend != ComputeBackend.CUDA:
         return 0.60
@@ -293,7 +293,7 @@ def evaluate_inference(
     batch_size: int = 1,
     concurrent_sequences: int = 1,
 ) -> InferenceFeasibility:
-    """Verilen donanimda bu model calistirilabilir mi (inference)?"""
+    """Can this model be run on the given hardware (inference)?"""
     blockers: list[Blocker] = []
 
     export_spec = get_export_quantization(quantization)
@@ -309,8 +309,8 @@ def evaluate_inference(
                 code="unknown_quantization",
                 severity="warning",
                 message=f"Bilinmeyen quantization '{quantization}'; bf16 varsayildi.",
-                # Ayni kod egitimde hata, burada uyaridir; `variant` arayuze
-                # bf16 varsayildigini soyleyen cumleyi sectirir.
+                # The same code is an error in training and a warning here; `variant`
+                # makes the UI choose the sentence saying bf16 was assumed.
                 detail={"quantization": quantization, "variant": "assumed_bf16"},
             )
         )
@@ -339,7 +339,7 @@ def evaluate_inference(
             pass
 
     weights = shape.param_count * bytes_per_param / (1024 * 1024)
-    # KV cache genelde fp16 tutulur, agirlik quantization'indan bagimsizdir.
+    # The KV cache is usually kept in fp16, independent of the weight quantization.
     cache = kv_cache_mb(
         shape,
         context_tokens=context_tokens,
@@ -352,7 +352,7 @@ def evaluate_inference(
     utilization = total / max(1, usable)
     zone = _zone(utilization)
 
-    # Kalan bellekle acilabilecek en buyuk baglam.
+    # The largest context that can be opened with the remaining memory.
     remaining_mb = max(0.0, usable - weights - overhead)
     per_token_mb = (
         kv_cache_mb(shape, context_tokens=1, batch_size=batch_size * concurrent_sequences) or 1e-9
@@ -360,12 +360,12 @@ def evaluate_inference(
     max_context = int(remaining_mb / per_token_mb) if per_token_mb > 0 else 0
     max_context = max(0, min(max_context, shape.context_length or max_context))
 
-    # Decode hizi bellek bant genisligine baglidir (bellek-sinirli rejim).
-    # Bant genisligi bilinmiyorsa TAHMIN URETILMEZ; UI "olculmedi" gosterir.
+    # Decode speed depends on memory bandwidth (memory-bound regime).
+    # If the bandwidth is unknown NO ESTIMATE IS PRODUCED; the UI shows "not measured".
     tokens_per_sec: float | None = None
     if profile.memory_bandwidth_gbps and weights > 0:
-        # Bant genisligi ondalik GB/s'dir; agirlik MiB. Eskiden GiB'ye
-        # bolunuyordu (~%7 iyimser).
+        # Bandwidth is in decimal GB/s; weights in MiB. It used to be divided
+        # by GiB (~7% optimistic).
         weights_gb = weights * 1024 * 1024 / 1e9
         tokens_per_sec = profile.memory_bandwidth_gbps * decode_efficiency(profile) / weights_gb
     elif weights > 0:
@@ -398,14 +398,14 @@ def evaluate_inference(
     )
 
 
-# --- Otomatik konfigurasyon arama -------------------------------------------
+# --- Automatic configuration search -----------------------------------------
 
-# EN AZ agresif olan once denenir: quantization bedava degildir, kalite
-# kaybi getirir. Liste eskiden tersti ve quantization DIS dongudeydi; bu,
-# siğan ilk secenegin her zaman 4-bit olmasi demekti. 8 GB'lik referans
-# makinede fark edilmiyordu cunku orada zaten baska secenek yok. Buyuk
-# bellekli bir makinede (DGX Spark 128 GB) sonuc sacmaydi: 96 GB'in
-# %7.9'u kullanilarak 4-bit oneriliyordu.
+# The LEAST aggressive option is tried first: quantization is not free, it
+# costs quality. The list used to be reversed and quantization was in the OUTER
+# loop; that meant the first option that fit was always 4-bit. It went unnoticed
+# on the 8 GB reference machine because there is no other option there anyway.
+# On a machine with large memory (DGX Spark 128 GB) the result was absurd: 4-bit
+# was recommended while using 7.9% of 96 GB.
 SEARCH_QUANTIZATIONS_CUDA = ["none-bf16", "8bit", "4bit-nf4"]
 SEARCH_QUANTIZATIONS_OTHER = ["none-bf16"]
 SEARCH_SEQ_LENGTHS = [2048, 1024, 512, 256]
@@ -421,20 +421,20 @@ def find_feasible_training_config(
     vram_profile: dict[str, Any] | None = None,
     min_seq_length: int = 256,
 ) -> dict[str, Any] | None:
-    """Bu donanimda siğan EN IYI konfigurasyonu arar.
+    """Searches for the BEST configuration that fits on this hardware.
 
-    Arama sirasi, hangi odunun once verilecegini belirler:
+    The search order decides which trade-off is made first:
 
-      1. baglam uzunlugu (uzun -> kisa)
-      2. quantization    (az agresif -> cok agresif)
-      3. lora_r, batch   (buyuk -> kucuk)
+      1. context length (long -> short)
+      2. quantization    (less aggressive -> more aggressive)
+      3. lora_r, batch   (large -> small)
 
-    Baglam DISTA olmasinin sebebi: kisa baglam gorevi bozar, quantization
-    ise yalnizca kaliteyi bir miktar dusurur. Once ulasilabilir en uzun
-    baglam sabitlenir, sonra o baglamda SIGAN EN IYI quantization secilir.
+    Why the context is OUTERMOST: a short context breaks the task, while
+    quantization only lowers quality somewhat. First the longest reachable
+    context is fixed, then the BEST quantization that FITS at that context is chosen.
 
-    Eskiden quantization dis dongudeydi ve listenin basinda 4-bit vardi;
-    bu, bol bellekli makinelerde bedava kalite kaybi demekti.
+    Quantization used to be in the outer loop with 4-bit at the head of the list;
+    that meant needless quality loss on machines with plenty of memory.
     """
     quantizations = (
         SEARCH_QUANTIZATIONS_CUDA
@@ -484,9 +484,9 @@ def find_feasible_training_config(
                             }
         return None
 
-    # Once rahat (yesil) bir konfigurasyon aranir; bulunamazsa sinirdaki
-    # (sari) konfigurasyon `tight=True` isaretiyle dondurulur — Bolum 8.1'e
-    # gore sari bolgede kullanici uyarilarak devam edebilir.
+    # First a comfortable (green) configuration is searched for; if none is found
+    # the borderline (yellow) configuration is returned marked `tight=True` — per
+    # Section 8.1 the user may continue in the yellow zone after a warning.
     return _search(accept_yellow=False) or _search(accept_yellow=True)
 
 
@@ -500,7 +500,7 @@ def summarize_quantization_options(
     batch_size: int,
     vram_profile: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Her egitim quantization'i icin bu donanimdaki durumu ozetler."""
+    """Summarises the status on this hardware for each training quantization."""
     from app.services.quantization import TRAINING_QUANTIZATIONS
 
     optim = "paged_adamw_8bit" if profile.capabilities.paged_optimizers else "adamw_torch"

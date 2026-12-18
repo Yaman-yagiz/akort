@@ -41,7 +41,7 @@ function labelProject(overrides: Record<string, unknown> = {}) {
   }
 }
 
-/** Sunucu durumu: olusturulan proje listeye eklenir. */
+/** Server state: the created project is added to the list. */
 function mount(create: (call: RecordedCall) => unknown = () => labelProject()) {
   const projects: unknown[] = []
   const api = stubApi({
@@ -85,7 +85,7 @@ describe('Etiketleme projeleri', () => {
     await userEvent.type(within(dialog).getByLabelText(named(t('labeling.projectName'))), 'Etiket')
     await choose(t('datasets.title'), 'SOC loglari')
     await userEvent.click(screen.getByRole('button', { name: named(t('labeling.sourceVersion')) }))
-    // Dogrulanmakta olan versiyon etiketlemeye kaynak olamaz.
+    // A version that is being validated cannot be a source for labeling.
     expect(screen.queryByRole('option', { name: 'v2' })).toBeNull()
     await userEvent.click(await screen.findByRole('option', { name: 'v1' }))
     await userEvent.type(
@@ -108,7 +108,7 @@ describe('Etiketleme projeleri', () => {
       source_dataset_version_id: 'dsv-1',
       label_schema: { labels: ['benign', 'xss'], multi_label: true, version: '1' },
     })
-    // Liste tazelenir: kart, cevrilmis durum ve etiketlerle gelir.
+    // The list refreshes: the card comes with the translated status and labels.
     expect(await screen.findByText('Saldiri etiketleri')).toBeInTheDocument()
     expect(screen.getByText(t('labeling.statuses.active'))).toBeInTheDocument()
     expect(screen.getByText('xss')).toBeInTheDocument()
@@ -142,7 +142,7 @@ describe('Etiketleme projeleri', () => {
     dialog = await screen.findByRole('dialog', { name: t('labeling.create') })
     expect(within(dialog).queryByText('Bu adla bir proje var')).toBeNull()
 
-    // Pencere durumu korunur (ad, tur, versiyon): yeniden denenir.
+    // The dialog state is kept (name, type, version): it is retried.
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.create') }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls.filter((call) => call.method === 'POST').at(-1)?.body).toMatchObject({
@@ -176,7 +176,7 @@ describe('Etiketleme projeleri', () => {
     renderWithProviders(<LabelingPage />)
     expect(await screen.findByText(t('labeling.statuses.completed'))).toBeInTheDocument()
     expect(screen.getByText(t('labeling.statuses.archived'))).toBeInTheDocument()
-    // Bilinmeyen durum ve tur ham degeriyle (ceviri anahtari degil) gorunur.
+    // An unknown status and type show as the raw value (not a translation key).
     expect(screen.getByText('paused')).toBeInTheDocument()
     expect(screen.getByText('yeni-tur')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t('labeling.create') })).toBeNull()

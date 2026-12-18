@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Omru bitmis (EOL) calisma ortamlari ve terk edilmis bagimliliklar.
+"""End-of-life (EOL) runtimes and abandoned dependencies.
 
-`make eol-check` (make ci'de testlerden once). Ne denetlenir:
+`make eol-check` (in make ci, before the tests). What is checked:
 
-1. Dockerfile, compose ve CI'da sabitlenen calisma ortamlari (Python, Debian,
+1. Runtimes pinned in Dockerfiles, compose and CI (Python, Debian,
    Node, nginx, PostgreSQL, Valkey, Ubuntu, Grafana, Prometheus):
-   endoflife.date verisinin depodaki kopyasina (`scripts/eol_data.json`) gore
-   omru bittiyse HATA, `WARN_DAYS` icinde bitecekse UYARI.
-2. Imaj envanteri: Dockerfile ve compose'daki her imaj ya bir kurala baglidir
-   ya da `UNTRACKED`'ta nedeniyle listelenir. Yeni bir imaj sessizce gecmez.
-3. npm: dogrudan bagimlilik `deprecated` ise HATA, dolayli ise UYARI
-   (package-lock'taki `deprecated` alani).
+   per the repository copy of the endoflife.date data (`scripts/eol_data.json`),
+   ERROR if past end of life, WARNING if it ends within `WARN_DAYS`.
+2. Image inventory: every image in Dockerfiles and compose is either bound to a rule
+   or listed in `UNTRACKED` with a reason. A new image does not slip through silently.
+3. npm: a `deprecated` direct dependency is an ERROR, an indirect one a WARNING
+   (the `deprecated` field in package-lock).
 
-`WAIVERS`: bilinen bir sorun, bitis tarihli ve gerekceli kabul edilebilir;
-tarih gecince yeniden HATA olur. Kapi veriyi cevrimdisi okur. `--refresh`
-endoflife.date'ten tazeler (haftalik guvenlik is akisi); ag yoksa hata verir,
-eski veriyle "gecti" demez.
+`WAIVERS`: a known problem can be accepted with an end date and a reason;
+once the date passes it is an ERROR again. The gate reads the data offline. `--refresh`
+refreshes it from endoflife.date (weekly security workflow); without network it fails,
+it does not say "passed" with old data.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def _debian(codename: str, _cycles: list[dict[str, Any]]) -> str:
 
 
 def _newest_in_major(value: str, cycles: list[dict[str, Any]]) -> str:
-    """`valkey:8` gibi kayan etiket: o ana surumun en yeni dongusu."""
+    """Floating tag such as `valkey:8`: the newest cycle of that major version."""
     if "." in value:
         return value
     majors = [c["cycle"] for c in cycles if str(c["cycle"]).split(".")[0] == value]
@@ -88,7 +88,7 @@ RULES = (
     Rule("prometheus", COMPOSE, r"image: prom/prometheus:v(\d+\.\d+)"),
 )
 PRODUCTS = sorted({rule.product for rule in RULES})
-# Kurallarin kapsadigi imaj depolari.
+# Image repositories covered by the rules.
 TRACKED_IMAGES = {
     "python",
     "node",
@@ -96,12 +96,12 @@ TRACKED_IMAGES = {
     "pgvector/pgvector",
     "valkey/valkey",
     "nvidia/cuda",
-    # Ayni CUDA imajinin NGC aynasi (llama.cpp tabani; Spark'ta yerelde var).
+    # NGC mirror of the same CUDA image (llama.cpp base; present locally on Spark).
     "nvcr.io/nvidia/cuda",
     "grafana/grafana",
     "prom/prometheus",
 }
-# endoflife.date'in izlemedigi imajlar: depo -> neden. Gereksiz kalan kayit HATA.
+# Images endoflife.date does not track: repository -> reason. An entry no longer needed is an ERROR.
 UNTRACKED = {
     "akort/*": "the platform's own images; their bases are checked separately",
     "pgsty/minio": "not on endoflife.date; pinned by dated release (RELEASE.*) and digest",
@@ -113,7 +113,7 @@ UNTRACKED = {
     "nvcr.io/nvidia/pytorch": "monthly NGC releases; no official EOL schedule (Spark base)",
     "aquasec/trivy": "scanning tool; pinned by digest",
 }
-# Bilinen sorunun suresi sinirli kabulu: anahtar -> (son gun, neden).
+# Time-limited acceptance of a known problem: key -> (last day, reason).
 WAIVERS: dict[str, tuple[str, str]] = {}
 
 

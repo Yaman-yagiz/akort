@@ -1,9 +1,9 @@
-"""Disa aktarim listesi: hash yerine model adi ve indirilebilir ana dosya.
+"""Export list: model name instead of a hash, and a downloadable main file.
 
-Gercek sorun: liste yalnizca versiyon UUID'sini veriyordu; arayuz satirda
-`f42ff9e3` yaziyordu ve kullanici hangi modelin disa aktarimi oldugunu
-anlayamiyordu. Indirme ise yalnizca satir acilip ayrinti yuklenince
-mumkundu.
+The real problem: the list only gave the version UUID; the UI showed
+`f42ff9e3` in the row and the user could not tell which model the export
+was for. Downloading was only possible after opening the row and loading
+the details.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ async def _export_with_artifacts(project_id: uuid.UUID, version_id: str) -> str:
                     bucket="exports",
                     size_bytes=100,
                 ),
-                # Dizin ciktisi: tek dosya olarak indirilemez.
+                # Directory output: cannot be downloaded as a single file.
                 Artifact(
                     export_job_id=job.id,
                     type="merged-model",
@@ -85,7 +85,7 @@ async def test_export_list_names_the_model_and_offers_the_main_file(
     assert item["artifact_count"] == 3
     assert item["directory_artifacts"] == 1
     assert item["total_size_bytes"] == 94100
-    # Ana dosya: dizin manifestosu degil, en buyuk GERCEK dosya.
+    # Main file: not the directory manifest, the largest REAL file.
     assert item["download"]["name"] == "model-Q4_K_M.gguf"
     assert item["download"]["bucket"] == "exports"
 

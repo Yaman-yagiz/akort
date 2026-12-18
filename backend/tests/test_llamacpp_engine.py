@@ -1,9 +1,9 @@
-"""GGUF oturum motoru (llama.cpp, GitHub #4): motor secimi, bellek, komut, baslatici.
+"""GGUF session engine (llama.cpp, GitHub #4): engine choice, memory, command, launcher.
 
-Yerel GGUF modeli katalogda yalnizca cikarim modelidir ve yalnizca llama.cpp ile
-acilir. NVIDIA'da motor imajdir (`akort/inference-llamacpp:1`), Mac'te host'taki
-`llama-server`. Bellek payi vLLM'deki gibi kaydiricidan degil, GGUF + KV
-tahmininden gelir.
+A local GGUF model is an inference-only model in the catalog and opens only with
+llama.cpp. On NVIDIA the engine is an image (`akort/inference-llamacpp:1`), on a Mac the
+host's `llama-server`. The memory share comes from a GGUF + KV estimate, not from a
+slider as in vLLM.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def _serve() -> ModuleType:
-    """training/inference/serve.py (gercek common.reporter ile; sys.modules kirletilmez)."""
+    """training/inference/serve.py (with the real common.reporter; sys.modules is not polluted)."""
     from .test_inference_engines import _serve_module
 
     return _serve_module()
@@ -105,7 +105,7 @@ def test_the_memory_estimate_counts_the_file_the_kv_cache_and_the_logits() -> No
         XIYAN_GGUF, {"max_model_len": 4096, "max_num_seqs": 8}, total_mb=8188
     )
     assert estimate is not None
-    # f16 KV: 2 (K,V) x 36 katman x 2 KV kafasi x 128 boyut x 2 bayt, 32.768 token.
+    # f16 KV: 2 (K,V) x 36 layers x 2 KV heads x 128 dims x 2 bytes, 32,768 tokens.
     kv_mb = 2 * 36 * 2 * 128 * 2 * 4096 * 8 / MIB
     weights_mb = XIYAN_GGUF["weights_bytes"] / MIB
     runtime_mb = LLAMACPP_RUNTIME_MB + LLAMACPP_UBATCH * 151_936 * 4 / MIB
@@ -113,7 +113,7 @@ def test_the_memory_estimate_counts_the_file_the_kv_cache_and_the_logits() -> No
     assert estimate.kv_cache_mb == round(kv_mb)
     assert abs(estimate.needed_mb - (weights_mb + kv_mb + runtime_mb) * VLLM_ESTIMATE_MARGIN) <= 1
     assert estimate.context_tokens == 4096 * 8
-    # Dosya boyutu bilinmiyorsa tahmin uydurulmaz.
+    # If the file size is unknown, no estimate is made up.
     assert estimate_llamacpp_session({**XIYAN_GGUF, "weights_bytes": None}, {}, total_mb=1) is None
 
 
@@ -126,7 +126,7 @@ def test_the_host_check_uses_the_gguf_size_not_parameters_times_dtype() -> None:
     assert gguf < bf16, "Q4_K_M dosyasi bf16 agirligin cok altinda"
 
 
-# --- Motor secimi (API) -----------------------------------------------------------
+# --- Engine choice (API) ----------------------------------------------------------
 
 
 async def _node(
@@ -246,7 +246,7 @@ async def test_a_gguf_session_opens_with_llama_cpp_and_reserves_what_it_needs(
         "config": {"max_model_len": 2048, "max_num_seqs": 2},
     }
 
-    # Imaj yoksa neden ve cozum soylenir.
+    # If the image is missing, the reason and the fix are given.
     await gguf_node(images=[settings.inference_vllm_image])
     missing = await client.post(
         "/api/v1/inference/sessions", json=payload, headers=researcher_headers
@@ -270,7 +270,7 @@ async def test_a_gguf_session_opens_with_llama_cpp_and_reserves_what_it_needs(
     assert body["engine"] == "llama.cpp"
     assert body["source_json"]["engine_decision"]["reason"] == "gguf_weights"
     assert body["source_json"]["base_model_ref"] == gguf_model["local_path"]
-    # Pay kaydiricidan (0,5) degil, GGUF + KV ihtiyacindan: kucuk dosya, kucuk pay.
+    # The share comes from the GGUF + KV need, not the slider (0.5): small file, small share.
     assert 0.05 <= body["memory_fraction"] < 0.5
     assert body["config_json"]["gpu_memory_utilization"] == body["memory_fraction"]
 
@@ -336,7 +336,7 @@ async def test_on_a_mac_the_host_llama_server_decides(
     assert created.status_code == 201, created.text
     body = created.json()
     await _stop(body["id"])
-    # Mac'te pay ayrilmaz; olculen bos bellege gore kabul edilir.
+    # On a Mac no share is reserved; acceptance is based on the measured free memory.
     assert body["engine"] == "llama.cpp" and body["memory_fraction"] == 0.0
 
 
@@ -389,7 +389,7 @@ async def test_the_starter_launches_llama_server_with_the_gguf(
     assert spec.config["base_model_ref"] == gguf and not spec.config["checkpoint_prefix"]
     args = spec.config["llamacpp_args"]
     assert args[args.index("--ctx-size") + 1] == "4096"
-    # Host'taki ikili yalnizca local-process'te gecirilir.
+    # The host binary is passed only in local-process.
     assert spec.config["llama_server_bin"] == "/opt/homebrew/bin/llama-server"
     await provider.terminate(provider.handle, grace_seconds=0)
     async with session_scope() as session:

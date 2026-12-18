@@ -1,11 +1,11 @@
-"""Datasheet ve model beyanlari.
+"""Datasheet and model declarations.
 
-- `datasets.datasheet_json`: veri setinin BEYAN edilen yarisi (amac,
-  koken, riza, kisisel veri, bilinen eksikler). Olculen yarisi
-  versiyon istatistiklerinden gelir.
-- `model_versions.declarations_json`: amaclanan kullanim ve kabul
-  edilebilir kullanim politikasi. Ek XI 1(a)/1(b) bunlari ister;
-  olculemezler, beyan edilirler.
+- `datasets.datasheet_json`: the DECLARED half of the dataset (purpose,
+  origin, consent, personal data, known gaps). The measured half
+  comes from the version statistics.
+- `model_versions.declarations_json`: intended use and the acceptable
+  use policy. Annex XI 1(a)/1(b) requires these;
+  they cannot be measured, they are declared.
 
 Revision ID: 0015_datasheet_declarations
 """

@@ -1,12 +1,12 @@
-"""Etiketleme alani: canli uctan uca testler.
+"""Labeling area: live end-to-end tests.
 
-Kapsam: proje olusturma kurallari, gorev akisi (siradaki gorev, kaydet,
-atla, belirsiz), yonerge ve altin ornekler (isabet olcumu), Label Studio
-disa/ice aktarim, etiketli ciktinin yeni veri seti versiyonu olmasi,
-transcript duzeltme (ses yonlendirmesi), rol/uyelik kontrolleri ve
-buyuk kuyrukta performans.
+Scope: project creation rules, task flow (next task, save, skip, uncertain),
+guideline and golden examples (accuracy measurement), Label Studio
+export/import, labeled output becoming a new dataset version,
+transcript correction (audio routing), role/membership checks and
+performance on a large queue.
 
-Calistirma:
+Run:
     cd backend && .venv/bin/python -m pytest tests_live/test_live_labeling.py -q
 """
 
@@ -38,7 +38,7 @@ from tests_live.test_live_datasets import (
 )
 
 LABELS = ["normal", "saldiri", "belirsiz_olay"]
-# Ardisik testler arasinda paylasilan kimlikler (dosya sirasi korunur).
+# IDs shared between consecutive tests (file order is kept).
 SHARED: dict[str, str] = {}
 
 
@@ -75,7 +75,7 @@ def annotate(api: Api, task_id: str, labels: list[str], **extra: Any) -> httpx.R
     )
 
 
-# --- Fixture'lar --------------------------------------------------------------
+# --- Fixtures -----------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -100,7 +100,7 @@ def source(researcher: Api, project: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def foreign(admin: Api) -> dict[str, Any]:
-    """Yoneticinin projesi ve hazir veri seti: arastirmaci UYE DEGIL."""
+    """The admin's project and a ready dataset: the researcher is NOT A MEMBER."""
     project = admin.ok(
         admin.post(
             "/v1/projects",
@@ -128,7 +128,7 @@ def foreign(admin: Api) -> dict[str, Any]:
     }
 
 
-# --- Olusturma kurallari ------------------------------------------------------
+# --- Creation rules -----------------------------------------------------------
 
 
 def test_create_validation_rules(
@@ -177,7 +177,7 @@ def test_create_validation_rules(
     assert create_label_project(viewer, project["id"], version_id).status_code == 403
 
 
-# --- Ana akis -----------------------------------------------------------------
+# --- Main flow ----------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -217,7 +217,7 @@ def test_task_flow_golden_and_progress(
     )
     assert [t["order_index"] for t in tasks] == list(range(12))
     assert [t["payload_json"]["text"] for t in tasks] == [r["text"] for r in source["rows"]]
-    # Altin ornekler sirandan ayirt edilemez: ayni alanlar, is_golden/expected yok.
+    # Golden examples look like ordinary ones: same fields, no is_golden/expected.
     assert all(set(t) == set(tasks[0]) for t in tasks)
     assert not any("is_golden" in t or "expected_value_json" in t for t in tasks)
 
@@ -239,13 +239,13 @@ def test_task_flow_golden_and_progress(
 
     golden_2 = next_task(researcher, lp_id)
     assert golden_2["order_index"] == 3
-    researcher.ok(annotate(researcher, golden_2["id"], ["saldiri"]))  # bilerek yanlis
+    researcher.ok(annotate(researcher, golden_2["id"], ["saldiri"]))  # wrong on purpose
 
     unsure = next_task(researcher, lp_id)
     researcher.ok(annotate(researcher, unsure["id"], ["normal"], is_uncertain=True))
     assert next_task(researcher, lp_id, after_index=8)["order_index"] == 9
 
-    # Gecersiz etiketler
+    # Invalid labels
     sixth = next_task(researcher, lp_id)
     two = annotate(researcher, sixth["id"], ["normal", "saldiri"])
     assert two.status_code == 422 and two.json()["code"] == "single_label_required"
@@ -254,8 +254,8 @@ def test_task_flow_golden_and_progress(
     assert annotate(researcher, sixth["id"], []).status_code == 422
     assert next_task(researcher, lp_id)["id"] == sixth["id"], "gecersiz kayit gorevi tuketmemeli"
 
-    # Gozlemci (uye) projeyi okur ama etiketleme kuyruguna giremez: siradaki gorev
-    # `labeling:annotate` ister (RBAC, 0037); arayuz de bu istegi gozlemciye gondermez.
+    # A viewer (member) reads the project but cannot enter the labeling queue: next task
+    # needs `labeling:annotate` (RBAC, 0037); the UI does not send this request for a viewer.
     assert viewer.ok(viewer.get(f"/v1/labeling/projects/{lp_id}"))["id"] == lp_id
     assert viewer.get(f"/v1/labeling/projects/{lp_id}/next-task").status_code == 403
     assert annotate(viewer, sixth["id"], ["normal"]).status_code == 403
@@ -271,7 +271,7 @@ def test_task_flow_golden_and_progress(
     assert [m["order_index"] for m in golden["misses"]] == [3]
     assert golden["misses"][0]["expected"] == {"labels": ["normal"]}
 
-    # Tekrar etiketleme mevcut kaydi gunceller (ikinci kayit acmaz).
+    # Labeling again updates the existing record (no second record).
     again = researcher.ok(annotate(researcher, golden_2["id"], ["normal"]))
     assert again["value_json"] == {"labels": ["normal"]}
     progress = researcher.ok(researcher.get(f"/v1/labeling/projects/{lp_id}"))["progress"]
@@ -292,13 +292,13 @@ def test_tasks_pagination_is_server_side(researcher: Api, flow: dict[str, Any]) 
 
 
 def test_label_studio_export_import(researcher: Api, admin: Api, flow: dict[str, Any]) -> None:
-    """Akis testinden SONRA kosar (dosya sirasi); onun biraktigi durumu kullanir."""
+    """Runs AFTER the flow test (file order); uses the state it left behind."""
     lp_id = flow["label_project"]["id"]
     exported = researcher.ok(researcher.get(f"/v1/labeling/projects/{lp_id}/export/label-studio"))
     assert len(exported) == 12
     assert [item["id"] for item in exported] == list(range(1, 13))
     annotated = [item for item in exported if item["annotations"]]
-    assert len(annotated) == 4  # 3 etiketli + 1 belirsiz; atlanan gorevde kayit yok
+    assert len(annotated) == 4  # 3 labeled + 1 uncertain; no record on the skipped task
     first = exported[0]["annotations"][0]["result"][0]
     assert first == {
         "from_name": "label",
@@ -316,7 +316,7 @@ def test_label_studio_export_import(researcher: Api, admin: Api, flow: dict[str,
     edited[7]["annotations"] = [{"result": [{"value": {"choices": ["semada_yok"]}}]}]
     edited.append({"id": 999, "annotations": [{"result": [{"value": {"choices": ["normal"]}}]}]})
     edited.append({"id": "abc"})
-    payload = [edited[6], edited[7], edited[-2], edited[-1], edited[8]]  # 9. gorevde annotation yok
+    payload = [edited[6], edited[7], edited[-2], edited[-1], edited[8]]  # task 9 has no annotation
     result = researcher.ok(
         researcher.post(
             f"/v1/labeling/projects/{lp_id}/import/label-studio", json={"tasks": payload}
@@ -392,9 +392,9 @@ def test_completed_project_cannot_export_twice(
 def test_annotation_overwrite_no_multi_annotator(
     researcher: Api, admin: Api, project: dict[str, Any], source: dict[str, Any]
 ) -> None:
-    """Ikinci etiketleyici ilkinin kaydini EZER: etiketleyiciler arasi uyum olculemez.
+    """The second annotator OVERWRITES the first's record: no inter-annotator agreement.
 
-    Bu testin gecmesi mevcut davranisi belgeler (eksik ozellik raporda).
+    This test passing documents the current behaviour (missing feature is in the report).
     """
     lp = researcher.ok(
         create_label_project(researcher, project["id"], source["version"]["id"]), 201
@@ -435,7 +435,7 @@ def test_multi_label_export_is_valid(
 def test_cross_project_source_version_is_rejected(
     researcher: Api, project: dict[str, Any], foreign: dict[str, Any]
 ) -> None:
-    """Arastirmaci UYESI OLMADIGI projenin versiyonunu kendi projesine kaynak yapamaz."""
+    """A researcher cannot use a NON-MEMBER project's version as a source in their own project."""
     assert researcher.get(f"/v1/dataset-versions/{foreign['version']['id']}").status_code == 403
     response = create_label_project(researcher, project["id"], foreign["version"]["id"])
     assert response.status_code in (
@@ -459,7 +459,7 @@ def test_foreign_label_project_is_denied(
         ]
         assert [r.status_code for r in reads] == [403] * len(reads), api.email
     assert foreign["label_project"]["progress"]["total"] == 12
-    # Gorev kimligi bilinse bile yazilamaz.
+    # It cannot be written even when the task ID is known.
     task = next_task(admin, lp_id)
     writes = [
         annotate(researcher, task["id"], ["normal"]),
@@ -511,7 +511,7 @@ def test_transcript_correction_audio_redirect(researcher: Api, project: dict[str
         ),
         201,
     )
-    # Varlik dosyalari (WAV) gorev olarak acilmamali: yalnizca manifest satirlari.
+    # Asset files (WAV) must not become tasks: only manifest rows.
     assert lp["progress"]["total"] == 4, lp["progress"]
     task = next_task(researcher, lp["id"])
     assert task["payload_json"]["audio_path"] == manifest[0]["audio_path"]

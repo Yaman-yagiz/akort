@@ -37,7 +37,7 @@ SPEAKER_ID = "espeak-ng-tr"
 # length and acoustics: some variety within a class from a single voice.
 RATES = (150, 175, 200)
 
-# --- ASR: SOC raporlama cumleleri -------------------------------------------
+# --- ASR: SOC reporting sentences -------------------------------------------
 ASR_SENTENCES = [
     "Guvenlik operasyon merkezine yeni bir uyari dustu.",
     "Kaynak adres kara listede goruluyor.",
@@ -56,9 +56,9 @@ ASR_SENTENCES = [
     "Olay mudahale ekibi bilgilendirildi.",
 ]
 
-# --- Siniflandirma: uyari siddeti -------------------------------------------
-# Her sinifta BIRDEN FAZLA cumle var; aksi halde bir sinifin butun ornekleri
-# ayni dosya olurdu ve model ezberlemekten baska bir sey ogrenmezdi.
+# --- Classification: alert severity -----------------------------------------
+# Each class has MORE THAN ONE sentence; otherwise all examples of a class
+# would be the same file and the model would learn nothing but memorization.
 ALERT_CLASSES: dict[str, list[str]] = {
     "kritik": [
         "Kritik seviye uyari, hemen mudahale gerekiyor.",
@@ -136,9 +136,9 @@ def _synthesize(text: str, rate: int, target: Path) -> float:
 
 
 def build_asr() -> list[dict[str, object]]:
-    # `audio_path` DUZ dosya adidir: platform medya dosyalarini
-    # /workspace/data altina duz kopyalar (bkz. `seed/demo.py`). Alt dizinli
-    # bir yol egitim betiginde bulunamazdi.
+    # `audio_path` is a FLAT file name: the platform copies media files flat
+    # under /workspace/data (see `seed/demo.py`). A path with a subdirectory
+    # would not be found by the training script.
     rows: list[dict[str, object]] = []
     for index, sentence in enumerate(ASR_SENTENCES):
         for rate in RATES:

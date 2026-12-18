@@ -1,4 +1,4 @@
-"""Checkpoint saklama politikasi testleri (Bolum 2.4)."""
+"""Checkpoint retention policy tests (Section 2.4)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class FakeCheckpoint:
 def test_keeps_last_n_and_best_n() -> None:
     checkpoints = [
         FakeCheckpoint(step=100, metric_value=0.9),
-        FakeCheckpoint(step=200, metric_value=0.4),  # en iyi (loss dusuk)
+        FakeCheckpoint(step=200, metric_value=0.4),  # best (low loss)
         FakeCheckpoint(step=300, metric_value=0.7),
         FakeCheckpoint(step=400, metric_value=0.8),
     ]

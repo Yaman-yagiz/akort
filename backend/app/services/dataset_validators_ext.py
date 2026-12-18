@@ -1,7 +1,7 @@
-"""Ek veri seti format dogrulayicilari (Faz 9 sablonlari).
+"""Additional dataset format validators (Phase 9 templates).
 
-Metin/ses disindaki modaliteler ve yeni gorev tipleri icin. Ana kayit
-`dataset_validation.VALIDATORS` icinden bu modul de taranir.
+For modalities other than text/audio and for new task types. The main registry
+`dataset_validation.VALIDATORS` also picks up this module.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from app.services.dataset_validation import (
 def validate_preference(rows: list[dict[str, Any]]) -> ValidationReport:
     """JSONL: {"prompt": str, "chosen": str, "rejected": str, "system": str|null}
 
-    ORPO/DPO/KTO icin tercih verisi.
+    Preference data for ORPO/DPO/KTO.
     """
     report = ValidationReport(format=str(DatasetFormat.PREFERENCE))
     chosen_lengths: list[int] = []
@@ -82,7 +82,7 @@ def validate_preference(rows: list[dict[str, Any]]) -> ValidationReport:
         ),
     }
 
-    # Uzunluk yanliligi: model "uzun olani sec" diye ogrenebilir.
+    # Length bias: the model may learn "pick the longer one".
     if valid:
         longer = sum(1 for c, r in zip(chosen_lengths, rejected_lengths, strict=True) if c > r)
         ratio = longer / len(valid)
@@ -101,7 +101,7 @@ def validate_preference(rows: list[dict[str, Any]]) -> ValidationReport:
 
 
 def validate_raw_text(rows: list[dict[str, Any]]) -> ValidationReport:
-    """JSONL: {"text": str} — devam egitimi (continued pretraining) icin."""
+    """JSONL: {"text": str} — for continued pretraining."""
     report = ValidationReport(format=str(DatasetFormat.RAW_TEXT))
     lengths: list[int] = []
     valid: list[dict[str, Any]] = []
@@ -128,7 +128,7 @@ def validate_raw_text(rows: list[dict[str, Any]]) -> ValidationReport:
     report.stats = {
         "char_length": _length_stats(lengths),
         "total_characters": total_chars,
-        # Kaba tahmin: Turkce/Ingilizce karisik metinde ~3.5 karakter/token.
+        # Rough estimate: ~3.5 characters/token in mixed Turkish/English text.
         "approx_tokens": int(total_chars / 3.5),
     }
     if total_chars < 500_000:
@@ -144,7 +144,7 @@ def validate_raw_text(rows: list[dict[str, Any]]) -> ValidationReport:
 
 
 def validate_token_classification(rows: list[dict[str, Any]]) -> ValidationReport:
-    """JSONL: {"tokens": [str], "tags": [str]} — NER ve benzeri."""
+    """JSONL: {"tokens": [str], "tags": [str]} — NER and similar."""
     report = ValidationReport(format=str(DatasetFormat.TOKEN_CLASSIFICATION))
     tags: Counter[str] = Counter()
     lengths: list[int] = []
@@ -196,7 +196,7 @@ def validate_token_classification(rows: list[dict[str, Any]]) -> ValidationRepor
         "outside_ratio": round(tags.get("O", 0) / max(1, sum(tags.values())), 4),
     }
 
-    # BIO tutarliligi: I- etiketi kendi turunde bir B- ile baslamalidir.
+    # BIO consistency: an I- tag must start with a B- of its own type.
     if scheme == "BIO":
         broken = 0
         for row in valid:
@@ -223,8 +223,8 @@ def validate_token_classification(rows: list[dict[str, Any]]) -> ValidationRepor
 def validate_rerank_pair(rows: list[dict[str, Any]]) -> ValidationReport:
     """JSONL: {"query": str, "document": str, "label": float|int}
 
-    Cross-encoder yeniden siralama. `label` ikili (0/1) veya dereceli
-    (0.0-1.0) olabilir.
+    Cross-encoder reranking. `label` can be binary (0/1) or graded
+    (0.0-1.0).
     """
     report = ValidationReport(format=str(DatasetFormat.RERANK_PAIR))
     labels: list[float] = []
@@ -298,9 +298,9 @@ def validate_rerank_pair(rows: list[dict[str, Any]]) -> ValidationReport:
 def validate_image_classification(rows: list[dict[str, Any]]) -> ValidationReport:
     """JSONL: {"image_path": str, "label": str | [str, ...], "width": int?, "height": int?}
 
-    Liste etiket cok etiketlidir (`problem_type = multi_label`); egitim
-    betigi bu bicimi okur. Eskiden liste reddediliyordu: sablonda secilebilen
-    cok etiketli gorsel siniflandirma hic kullanilamiyordu.
+    A list label is multi-label (`problem_type = multi_label`); the training
+    script reads this form. The list used to be rejected: multi-label image
+    classification, selectable in the template, could not be used at all.
     """
     report = ValidationReport(format=str(DatasetFormat.IMAGE_CLASSIFICATION))
     labels: Counter[str] = Counter()
@@ -391,10 +391,10 @@ def validate_image_classification(rows: list[dict[str, Any]]) -> ValidationRepor
 
 
 def validate_tabular(rows: list[dict[str, Any]]) -> ValidationReport:
-    """JSONL: {"<ozellik>": sayi|metin, ..., "label": str|int}
+    """JSONL: {"<feature>": number|text, ..., "label": str|int}
 
-    Tablo verisi. Ozellik kolonlari satirlardan cikarilir; tum satirlarin ayni
-    kolon kumesini tasimasi beklenir.
+    Table data. Feature columns are derived from the rows; all rows are expected
+    to carry the same set of columns.
     """
     report = ValidationReport(format=str(DatasetFormat.TABULAR))
     labels: Counter[str] = Counter()

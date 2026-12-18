@@ -103,7 +103,7 @@ describe('buildSearchSpace', () => {
       e: 'empty',
       f: 'field',
     })
-    // `d` ilk gecerli learning_rate satiri; ikinci ayni alan satiri olsaydi reddedilirdi.
+    // `d` is the first valid learning_rate row; a second row for the same field would be rejected.
     expect(built.space).toEqual({ learning_rate: [1e-4] })
   })
 

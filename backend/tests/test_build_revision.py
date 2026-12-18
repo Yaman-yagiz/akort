@@ -1,10 +1,10 @@
-"""Imajlarin kaynak commit'i ve repro paketi.
+"""Source commit of the images, and the repro bundle.
 
-Repro paketi commit'i konteyner icinde `git rev-parse` ile soruyordu; imajda
-`.git` yoktu. Canlida 191 repro paketinin hepsinde `git.commit: null` vardi ve
-her kosu "Git commit'i saptanamadi" engeliyle tekrarlanamaz hukmu aliyordu.
-Commit artik derlemede imaja yazilir (OCI revision etiketi, API/worker'da
-`AKORT_GIT_REVISION`).
+The repro bundle asked for the commit with `git rev-parse` inside the container; the
+image had no `.git`. Live, all 191 repro bundles had `git.commit: null` and every run
+was judged not reproducible with the "Git commit'i saptanamadi" (Git commit could not be
+determined) blocker. The commit is now written into the image at build time (OCI
+revision label, `AKORT_GIT_REVISION` in the API/worker).
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def test_the_repository_wins_when_the_worker_runs_on_the_host(
     assert info["commit"] != "f" * 40
 
 
-# --- Egitim imajinin etiketi ---------------------------------------------------
+# --- Training image label ------------------------------------------------------
 
 
 class _FakeImages:
@@ -151,7 +151,7 @@ def test_a_training_image_without_a_revision_label_is_a_caveat() -> None:
     assert any("kirli" in caveat.lower() for caveat in verdict["caveats"])
 
 
-# --- Derleme yollari -----------------------------------------------------------
+# --- Build paths ---------------------------------------------------------------
 
 
 def test_the_revision_script_prints_a_commit_or_unknown() -> None:
@@ -165,9 +165,9 @@ def test_the_revision_script_prints_a_commit_or_unknown() -> None:
     assert re.fullmatch(r"([0-9a-f]{40}(-dirty)?|unknown)", result.stdout.strip())
 
 
-# Hicbir zaman kosmayan taban imajlar. Her commit'te degisen etiket tabanin
-# kimligini degistirir ve butun alt imajlarin pip katmanlarini yeniden
-# kurdururdu (canli: tablo imaji xgboost'u her derlemede yeniden indirdi).
+# Base images that never run. A label that changes with every commit changes the base's
+# identity and would make all child images reinstall their pip layers
+# (live: the tabular image re-downloaded xgboost on every build).
 BASES = {"Dockerfile.base", "Dockerfile.base-cpu"}
 
 
@@ -188,7 +188,7 @@ def test_base_images_do_not_carry_a_revision() -> None:
 
 
 def test_every_platform_image_carries_its_revision() -> None:
-    """Etiket SON asamada olmali: once gelen asama son imaja tasinmaz."""
+    """The label must be in the LAST stage: an earlier stage is not carried into the final image."""
     for dockerfile in _dockerfiles():
         text = dockerfile.read_text(encoding="utf-8")
         last_stage = text[text.rindex("\nFROM ") :] if "\nFROM " in text else text
@@ -233,7 +233,7 @@ def test_the_api_image_is_built_by_one_service_only() -> None:
 
 @needs_compose
 def test_dev_hot_reload_does_not_claim_the_image_commit() -> None:
-    """Gelistirmede kod bind mount ile gelir; imajdaki commit kosan kod degildir."""
+    """In dev, the code comes via a bind mount; the image's commit is not the running code."""
     services = _compose("docker-compose.dev.yml")["services"]
     for name in ("api", "worker-gpu", "worker-cpu"):
         assert services[name]["environment"][build_info.REVISION_ENV] == "", name

@@ -1,18 +1,18 @@
 /**
- * Log satirinin terminalde gorunen hali.
+ * How a log line looks in a terminal.
  *
- * tqdm gibi ilerleme cubuklari satiri `\r` ile bastan yazar; satir sonu
- * (`\n`) yalnizca cubuk kapaninca gelir. Host surecinde (local-process)
- * yakalanan satir bu yuzden yuzlerce guncellemeyi `\r` ile arka arkaya
- * tasir; dogrudan basilinca guncellemeler ust uste biner. Terminal gibi
- * yalnizca SON guncelleme gosterilir. Sunucu yeni satirlari zaten boyle
- * kaydeder; bu, eski kayitlar icindir.
+ * Progress bars such as tqdm rewrite the line from the start with `\r`; the
+ * newline (`\n`) only arrives when the bar closes. A line captured in the host
+ * process (local-process) therefore carries hundreds of updates back to back,
+ * separated by `\r`; printed as is, the updates pile on top of each other. Like
+ * a terminal, only the LAST update is shown. The server already stores new
+ * lines this way; this is for old records.
  */
-// eslint-disable-next-line no-control-regex -- kacis dizisi tam da ESC karakteridir
+// eslint-disable-next-line no-control-regex -- the escape sequence is exactly the ESC character
 const ANSI_ESCAPE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]/g
 
 export function terminalLine(raw: string): string {
-  // Imlec/renk kacis dizileri (tqdm'in `ESC[A`si) ekranda "[A" diye gorunur.
+  // Cursor/colour escape sequences (tqdm's `ESC[A`) show up on screen as "[A".
   const message = raw.includes('\x1b') ? raw.replace(ANSI_ESCAPE, '') : raw
   if (!message.includes('\r')) return message
   const segments = message.split('\r')

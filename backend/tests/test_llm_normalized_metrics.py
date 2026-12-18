@@ -1,10 +1,10 @@
-"""LLM degerlendirmesinde ham ve normalize ROUGE-L / tam eslesme AYRI raporlanir.
+"""In LLM evaluation, raw and normalized ROUGE-L / exact match are reported SEPARATELY.
 
-Kiyaslama (2026-10-13, Turkce Dolly, 222 ornek): platformun ham ROUGE-L'si
-0,270, bagimsiz puanlayicinin (kucuk harf, noktalama ayri) 0,323 idi. Ham puan
-bosluktan boler ve buyuk/kucuk harfe duyarlidir: "Ankara." ile "ankara"
-eslesmez. RAG yanit metrikleri ikisini zaten ayri veriyordu; degerlendirme
-setleri yalnizca hami veriyordu.
+Comparison (2026-10-13, Turkish Dolly, 222 examples): the platform's raw ROUGE-L was
+0.270, an independent scorer's (lowercase, punctuation split) 0.323. The raw score
+splits on whitespace and is case-sensitive: "Ankara." and "ankara" do not
+match. RAG answer metrics already gave both separately; evaluation sets gave
+only the raw one.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def test_case_and_punctuation_only_change_the_normalized_scores() -> None:
         )
     )
     assert results["exact_match"] == round(1 / 3, 6)
-    # "İ" ve "I" ayni katlanir; noktalama bosluga doner (Boğazı'ndadır -> boğazi ndadir).
+    # "İ" and "I" fold the same; punctuation becomes a space (Boğazı'ndadır -> boğazi ndadir).
     assert results["exact_match_normalized"] == round(2 / 3, 6)
     assert results["rouge_l_normalized"] > results["rouge_l"]
     intervals = results["confidence"]["intervals"]

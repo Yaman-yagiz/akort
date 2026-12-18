@@ -34,12 +34,12 @@ import type { BaseModel, LocalModelCandidate, LocalModelPreview } from '@/lib/ty
 type Tab = 'server' | 'upload' | 'added'
 
 /**
- * Yerel modeller (GitHub #4): sunucudaki model dizini ve Ollama deposu,
- * bilgisayardan yukleme, kataloga eklenmis yerel modeller.
+ * Local models (GitHub #4): the model directory and the Ollama store on the
+ * server, upload from the computer, local models added to the catalogue.
  *
- * Hugging Face ice aktarimiyla ayni iki adim: once INCELENIR (agirlik
- * okunmaz), kullanici ne yazilacagini gorur, sonra kataloga eklenir. GGUF
- * yalnizca cikarim oturumunda (llama.cpp) kullanilir.
+ * The same two steps as the Hugging Face import: first it is INSPECTED (no
+ * weights are read), the user sees what will be written, then it is added to
+ * the catalogue. GGUF is only used in inference sessions (llama.cpp).
  */
 export function LocalModelsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
@@ -499,7 +499,7 @@ function UploadModel({
 
 function AddedModels() {
   const { t } = useTranslation()
-  // Sekme acikken cekilir (pencere kapaliyken bilesen hic cizilmez).
+  // Fetched while the tab is open (while the dialog is closed the component is not drawn).
   const models = useBaseModels({ limit: 200 })
   const local = useMemo(
     () => (models.data?.items ?? []).filter((model) => model.source && model.source !== 'hf'),
@@ -524,7 +524,7 @@ function AddedRow({ model }: { model: BaseModel }) {
   const remove = useDeleteBaseModel()
   const [confirming, setConfirming] = useState(false)
   const [deleteFiles, setDeleteFiles] = useState(false)
-  // Yikici islem: kaydin adi elle yazilir (Bolum 13.2; sunucu da denetler).
+  // Destructive action: the record's name is typed by hand (Section 13.2; the server checks too).
   const [typed, setTyped] = useState('')
   const uploaded = model.source === 'upload'
   return (

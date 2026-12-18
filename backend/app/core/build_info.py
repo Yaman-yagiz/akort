@@ -1,13 +1,13 @@
-"""Calisan kodun kaynak commit'i.
+"""Source commit of the running code.
 
-Imajlar `scripts/git_revision.sh`'in ciktisiyla derlenir: 40 haneli commit,
-calisma agaci kirliyse sonuna `-dirty`. Deger iki yere yazilir: OCI
-`org.opencontainers.image.revision` etiketi (docker inspect) ve API/worker
-imajinda `AKORT_GIT_REVISION` ortam degiskeni.
+Images are built with the output of `scripts/git_revision.sh`: the 40-character
+commit, with `-dirty` appended if the working tree is dirty. The value is written
+in two places: the OCI `org.opencontainers.image.revision` label (docker inspect)
+and the `AKORT_GIT_REVISION` environment variable in the API/worker image.
 
-Eskiden repro paketi commit'i konteyner icinde `git rev-parse` ile soruyordu;
-imajda `.git` olmadigi icin canlidaki her kosu "commit saptanamadi" ile
-tekrarlanamaz hukmu aliyordu.
+The repro package used to ask for the commit with `git rev-parse` inside the
+container; since the image has no `.git`, every live run got the verdict
+"not reproducible" with "commit could not be determined".
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ DIRTY_SUFFIX = "-dirty"
 
 
 def parse_revision(value: str | None) -> dict[str, Any]:
-    """`<commit>` ya da `<commit>-dirty` -> {commit, dirty}. Bilinmiyorsa commit None."""
+    """`<commit>` or `<commit>-dirty` -> {commit, dirty}. Unknown -> commit None."""
     raw = (value or "").strip()
     if not raw or raw == "unknown":
         return {"commit": None, "dirty": False}
@@ -30,5 +30,5 @@ def parse_revision(value: str | None) -> dict[str, Any]:
 
 
 def image_revision() -> dict[str, Any]:
-    """Bu surecin calistigi imajin derlendigi commit."""
+    """The commit this process's image was built from."""
     return parse_revision(os.environ.get(REVISION_ENV))

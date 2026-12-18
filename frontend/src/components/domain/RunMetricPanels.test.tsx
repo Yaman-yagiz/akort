@@ -16,7 +16,7 @@ const series = (key: string, values: number[]): ChartSeries => ({
   points: values.map((value, index) => ({ step: (index + 1) * 10, value })),
 })
 
-/** Tamamlanan bir HF kosusunun gercek anahtarlari (canli kosu, BUG-ui-10). */
+/** Real keys of a completed HF run (live run, BUG-ui-10). */
 const RUN = [
   series('eval/f1_macro', [0.5, 0.7, 0.81]),
   series('eval/accuracy', [0.6, 0.7, 0.8]),
@@ -56,12 +56,12 @@ describe('kosu grafikleri: hangi seri hangi grafige', () => {
     const plan = planRunCharts(RUN, 'eval/f1_macro')
     expect(plan.primary?.key).toBe('eval/f1_macro')
     expect(plan.loss.map((item) => item.key)).toEqual(['eval/loss', 'train/loss'])
-    // Oranlar birlikte; perplexity (0..1 disi) kendi grafiginde.
+    // Ratios together; perplexity (outside 0..1) in its own chart.
     expect(keysOf(plan.charts.evaluation)).toEqual([
       ['eval/accuracy', 'eval/precision_macro'],
       ['eval/perplexity'],
     ])
-    // Her sistem metrigi TEK basina: total_flos hicbir seriyle eksen paylasmaz.
+    // Each system metric ALONE: total_flos shares an axis with no series.
     for (const chart of plan.charts.system) expect(chart).toHaveLength(1)
     const allCharts = [
       ...plan.charts.evaluation,
@@ -117,7 +117,7 @@ describe('eksen etiketleri', () => {
     expect(formatAxisNumber(0)).toBe('0')
     await i18n.changeLanguage('tr')
     expect(formatAxisNumber(1.2e15)).toBe('1,2e15')
-    // Hicbir etiket 7 karakteri gecmez (eksen 56 px).
+    // No label is longer than 7 characters (axis is 56 px).
     for (const value of [1.2e15, 8.2e14, 123456, 99999, 1234.5, 0.00012]) {
       expect(formatAxisNumber(value).length).toBeLessThanOrEqual(7)
     }

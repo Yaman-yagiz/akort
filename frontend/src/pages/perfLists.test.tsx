@@ -10,8 +10,8 @@ import { useAuthStore } from '@/store/auth'
 import { useUiStore } from '@/store/ui'
 
 /**
- * Sayilar ve listeler SUNUCUDAN: istemci yalnizca gordugu sayfayi saymaz,
- * sunucu varsayilaninda (50) kesilen listeyi tam sanmaz.
+ * Counts and lists come FROM THE SERVER: the client does not count only the page
+ * it sees, and does not take a list cut at the server default (50) as complete.
  */
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
@@ -61,7 +61,7 @@ describe('Ayarlar: kullanici listesi', () => {
     expect(first.query.get('offset')).toBe('0')
 
     const pager = screen.getAllByRole('navigation', { name: t('app.page') }).at(-1)!
-    // Son sayfaya git: 51-60 (eskiden hic gorunmuyordu).
+    // Go to the last page: 51-60 (they never showed before).
     await userEvent.click(within(pager).getByRole('button', { name: t('app.lastPage') }))
     expect(await screen.findByText('kisi60@example.com')).toBeInTheDocument()
     expect(
@@ -108,7 +108,7 @@ describe('Registry: ozet kartlari', () => {
           const withMock = call.query.get('include_mock') === 'true'
           return { ...page([]), total: withMock ? 120 : 100 }
         }
-        // Gorunen sayfa: 25 taslak, hicbiri terfi edilmemis, hicbiri demo degil.
+        // Visible page: 25 drafts, none promoted, none demo.
         return {
           items: Array.from({ length: 25 }, (_, i) => draft(i + 1, false)),
           total: 120,

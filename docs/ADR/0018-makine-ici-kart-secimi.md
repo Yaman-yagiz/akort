@@ -1,52 +1,60 @@
-# ADR-0018: Birden fazla GPU: makine içinde kart seçimi; makineler arası birleştirme yok
+# ADR-0018: Several GPUs: card selection within a machine; no pooling across machines
 
-**Durum:** Kabul · **Tarih:** 2026-10-15
+**Status:** Accepted · **Date:** 2026-10-15
 
-## Bağlam
+## Context
 
-Kullanıcı iki senaryo sordu: birden fazla ekran kartını algılayıp gerektiğinde birlikte
-kullanmak, gerekmediğinde işi seçilen kartta koşturmak. İnceleme, bunun iki ayrı soru
-olduğunu gösterdi.
+The user asked about two scenarios: detecting several graphics cards and using them
+together when needed, and running a job on a selected card when not. A review showed that
+these are two separate questions.
 
-- **Makine içi.** İş konteyneri makinedeki bütün kartları alıyordu. Eğitim betiği modeli 0.
-  karta sabitliyordu (`device_map={"": 0}`). Bellek defteri, telemetri ve ön kontrol de tek
-  kart varsayıyordu. İki kartlı makinede ikinci kart boş kalıyor, ayrıca aynı anda koşan iki
-  iş aynı karta binip OOM ile düşüyordu.
-- **Makineler arası (Spark + Arch).** Ofisteki iki makine Wi-Fi ile bağlı. Ölçüm: ortalama
-  28 ms, en kötü 88 ms gecikme; ~27 MB/s hız. İşlemci mimarileri farklı (arm64 GB10, x86
-  masaüstü). Masaüstünde 15 GB RAM var ve kullanıcının günlük makinesi. Veri paralel eğitim
-  her adımda gradyan eşitler; 1,5B bir modelde bu adım başına yüzlerce MB demektir. Bu
-  bağlantıda iki makine, tek makineden yavaş eğitir.
+- **Within a machine.** The job container got all the cards in the machine. The training
+  script pinned the model to card 0 (`device_map={"": 0}`). The memory ledger, telemetry
+  and preflight also assumed a single card. On a two-card machine the second card stayed
+  idle, and two jobs running at the same time landed on the same card and failed with
+  OOM.
+- **Across machines (Spark + Arch).** The two machines in the office are connected over
+  Wi-Fi. Measurement: 28 ms average and 88 ms worst-case latency; ~27 MB/s throughput. The
+  CPU architectures differ (arm64 GB10, x86 desktop). The desktop has 15 GB of RAM and is
+  the user's daily machine. Data-parallel training syncs gradients at every step; for a
+  1.5B model this means hundreds of MB per step. Over this link two machines train more
+  slowly than one.
 
-## Karar
+## Decision
 
-1. **Makineler arası birleştirme yapılmaz.**
-   - Yeniden ele almak için gerekenler: en az 10 GbE (tercihen InfiniBand/RoCE) kablolu
-     bağlantı, aynı mimari, ortak ağdan Postgres/Redis/S3 ve uzak worker kurulum katmanı.
-   - DGX Spark için doğal yol, iki Spark'ın ConnectX-7 ile bağlanmasıdır (docs/hardware/dgx-spark.tr.md N4).
-2. **Makine içinde kart seçimi yapılır** (`services/gpu_devices.py`):
-   - **Envanter:** nabız (15 sn) her kartı `compute_nodes.meta_json["devices"]` alanına yazar
-     (dizin, UUID, bellek, anlık kullanım).
-   - **İstek:** eğitim ve çıkarım oturumu `device_index` ister; boş bırakılırsa Otomatik.
-     Değerlendirme, dışa aktarım ve RAG otomatik yerleşir. Olmayan kart ön kontrolde
-     `gpu_device_unknown` alır.
-   - **Bütçe:** bellek defteri her kart için ayrı bütçe tutar. Otomatik iş sığdığı kartlardan
-     en boşuna gider; kart istenen iş o kartta bekler. Defter kapalıyken (tek yuva) Otomatik
-     iş, oturumların en az yer tuttuğu karta gider. Oturum payı ve ön kontrol kapasitesi
-     kartın belleğine göredir.
-   - **Konteyner:** yalnızca kendi kartını görür (`DeviceRequest(device_ids=[UUID])`; içeride
-     `cuda:0`). Eğitim betikleri değişmez.
-   - **Telemetri:** telemetri ve tepe bellek işin kartından okunur (`gpu_telemetry.device_index`).
-3. **Tek işi iki karta bölmek (DDP/FSDP, vLLM tensör paralelliği) bu sürümde sunulmaz.** Bu
-   yollar iki kartlı bir makinede doğrulanmadan açılmayacak.
+1. **No pooling across machines.**
+   - What it would take to revisit this: a wired link of at least 10 GbE (preferably
+     InfiniBand/RoCE), the same architecture, Postgres/Redis/S3 over a shared network and
+     an install layer for remote workers.
+   - For the DGX Spark the natural path is two Sparks connected with ConnectX-7
+     (docs/hardware/dgx-spark.md N4).
+2. **Card selection within a machine** (`services/gpu_devices.py`):
+   - **Inventory:** the heartbeat (15 s) writes each card to
+     `compute_nodes.meta_json["devices"]` (index, UUID, memory, current usage).
+   - **Request:** training and inference sessions take a `device_index`; if left empty,
+     Automatic. Evaluation, export and RAG are placed automatically. A card that does not
+     exist gets `gpu_device_unknown` in preflight.
+   - **Budget:** the memory ledger keeps a separate budget for each card. An Automatic job
+     goes to the emptiest of the cards it fits on; a job that asks for a card waits on that
+     card. While the ledger is off (one slot), an Automatic job goes to the card where
+     sessions take the least space. The session share and the preflight capacity are
+     based on the card's memory.
+   - **Container:** it sees only its own card (`DeviceRequest(device_ids=[UUID])`;
+     `cuda:0` inside). The training scripts do not change.
+   - **Telemetry:** telemetry and peak memory are read from the job's card
+     (`gpu_telemetry.device_index`).
+3. **Splitting one job across two cards (DDP/FSDP, vLLM tensor parallelism) is not
+   offered in this version.** These paths will not be opened until they are verified on a
+   two-card machine.
 
-## Sonuçlar
+## Consequences
 
-- Tek kartlı makinede (Arch RTX 4060, Spark GB10) davranış aynı kalır; seçici görünmez. Tek
-  fark, konteynerin kartı UUID ile almasıdır. Bu iki makinede canlı doğrulandı: Otomatik ve
-  "GPU 0" eğitimleri ile bir vLLM oturumu.
-- Çok kart davranışı sahte iki kartlı NVML (24 GB + 12 GB) ile test edilir. İlk gerçek iki
-  kartlı makinede canlı doğrulama yapılmalıdır.
-- Migration 0036: `requested_device_index` / `device_index` alanları; bunlar
-  `memory_reservations`, `training_jobs`, `training_runs`, `inference_sessions` ve
-  `gpu_telemetry` tablolarına eklenir.
+- On a single-card machine (Arch RTX 4060, Spark GB10) the behaviour stays the same; the
+  selector is not shown. The only difference is that the container gets the card by
+  UUID. This was verified live on both machines: Automatic and "GPU 0" training runs and a
+  vLLM session.
+- Multi-card behaviour is tested with a fake two-card NVML (24 GB + 12 GB). Live
+  verification should be done on the first real two-card machine.
+- Migration 0036: the `requested_device_index` / `device_index` fields; they are added to
+  the `memory_reservations`, `training_jobs`, `training_runs`, `inference_sessions` and
+  `gpu_telemetry` tables.

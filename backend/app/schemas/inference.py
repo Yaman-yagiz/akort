@@ -1,9 +1,9 @@
-"""Gelistirme amacli cikarim: oturum ayarlari, oturumlar ve kapasite olcumleri.
+"""Development inference: session settings, sessions and capacity measurements.
 
-Motor ayarlari BEYAZ LISTELIDIR ve tiplidir: kullanicidan hicbir komut dizesi
-ya da serbest bayrak alinmaz. Her alan `services/inference.vllm_args` icinde
-bilinen bir vLLM bayragina cevrilir; konteyner ayrica bayrak listesini
-denetler (training/inference/serve.py).
+Engine settings are ALLOWLISTED and typed: no command string or free-form flag
+is taken from the user. Each field is converted to a known vLLM flag in
+`services/inference.vllm_args`; the container also checks the flag list
+(training/inference/serve.py).
 """
 
 from __future__ import annotations
@@ -19,13 +19,13 @@ from app.schemas.failure import FailureOut, failure_out
 from app.services.failure_text import INFERENCE
 
 Engine = Literal["vllm", "tensorrt-llm", "transformers", "pooling", "llama.cpp"]
-# NVIDIA'da metin ureten oturumun motoru (services/inference_engines.py).
-# `auto`: iki motor da ayni modelde olculduyse daha hizlisi, yoksa vLLM.
+# Engine of a text-generating session on NVIDIA (services/inference_engines.py).
+# `auto`: the faster one if both engines were measured on the same model, otherwise vLLM.
 EngineChoice = Literal["auto", "vllm", "tensorrt-llm", "llama.cpp"]
-# Model versiyonunun hangi agirlikla sunulacagi (services/inference.resolve_source).
-# `auto`: LoRA versiyonunun tamamlanmis birlestirilmis disa aktarimi varsa o,
-# yoksa adapter. `adapter`: her zaman taban + LoRA. `merged`: birlestirilmis
-# disa aktarim sart; yoksa oturum acilmaz.
+# Which weights a model version is served with (services/inference.resolve_source).
+# `auto`: the completed merged export of the LoRA version if there is one,
+# otherwise the adapter. `adapter`: always base + LoRA. `merged`: a merged
+# export is required; without it the session does not open.
 SessionWeights = Literal["auto", "adapter", "merged"]
 
 
@@ -34,7 +34,7 @@ REASONING_PARSERS: tuple[str, ...] = get_args(ReasoningParser)
 
 
 class SessionConfig(BaseModel):
-    """Motor ayarlari. Alanlarin cogu yalnizca vLLM'de anlamlidir."""
+    """Engine settings. Most fields are meaningful only for vLLM."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -96,7 +96,7 @@ class PresetOut(BaseModel):
 
 
 class DeviceOption(BaseModel):
-    """Oturum formundaki kart secenegi (services/gpu_devices)."""
+    """Card option in the session form (services/gpu_devices)."""
 
     index: int
     name: str
@@ -107,30 +107,31 @@ class DeviceOption(BaseModel):
 
 
 class InferenceOptions(BaseModel):
-    """Bu kurulumda oturumun nasil acilacagi (arayuz formu buna gore kurulur)."""
+    """How a session is opened on this install (the UI form is built from this)."""
 
     supported: bool
     engine: Engine | None
     reason: str | None = None
     unified_memory: bool
-    # Birlesik bellekte oturumlarin toplam payi bu orani asamaz.
+    # With unified memory, the total share of sessions cannot exceed this ratio.
     memory_fraction_cap: float
     resident_fraction: float
     default_ttl_minutes: int
     max_ttl_minutes: int
     presets: list[PresetOut]
-    # Metin ureten oturumun acilabilecegi motorlar (TensorRT-LLM imaji varsa o da).
+    # Engines a text-generating session can open with (TensorRT-LLM too if its image exists).
     engines: list[Engine] = Field(default_factory=list)
-    # Oturumda sunulabilen taban modellerin gorev tipleri (secici buna gore suzer).
+    # Task types of base models that can be served in a session (the picker filters by this).
     servable_tasks: list[str] = Field(default_factory=list)
-    # Oturum acikken bir isin baslayabilmesi icin kalmasi gereken en kucuk pay.
+    # Smallest share that must remain for a job to start while a session is open.
     min_job_fraction: float = 0.15
-    # Coklu yuvada (bellek defteri): kosan islerin ayirdigi bellek ve islere
-    # ayrilabilir butce, havuzun orani olarak. Tek yuvada None.
+    # With multiple slots (memory ledger): memory reserved by running jobs and the
+    # budget available to jobs, as a ratio of the pool. None with a single slot.
     jobs_reserved_fraction: float | None = None
     memory_budget_fraction: float | None = None
-    # Birden fazla GPU'lu makinede kartlar ve her birinin dolulugu; tek kartta
-    # bos (kart secici gorunmez). Ust alanlar Otomatik secimin kartina aittir.
+    # On a machine with more than one GPU, the cards and how full each one is; empty
+    # with a single card (the card picker is hidden). The top fields belong to the
+    # card of the Automatic choice.
     devices: list[DeviceOption] = Field(default_factory=list)
 
 
@@ -146,7 +147,7 @@ class SessionCreate(BaseModel):
     ttl_minutes: int | None = Field(default=None, ge=5)
     weights: SessionWeights = "auto"
     engine: EngineChoice = "auto"
-    # Birden fazla GPU'lu makinede kart (NVML dizini); bos = Otomatik
+    # On a machine with more than one GPU, the card (NVML index); empty = Automatic
     # (services/gpu_devices).
     device_index: int | None = Field(default=None, ge=0, le=63)
 
@@ -162,14 +163,14 @@ class SessionCreate(BaseModel):
 
 
 class QueueRunning(BaseModel):
-    """Kuyrugun basinda CALISAN is: tur (egitim, oturum baslatma...) ve adi."""
+    """The job RUNNING at the head of the queue: kind (training, session start...) and name."""
 
     kind: str
     label: str | None = None
 
 
 class QueueStanding(BaseModel):
-    """Kuyruktaki oturumun yeri: 1 = siradaki; 0 = baslatma isi calisiyor."""
+    """Position of the session in the queue: 1 = next; 0 = the start job is running."""
 
     position: int
     ahead: int
@@ -195,20 +196,20 @@ class SessionOut(ORMModel):
     stopped_at: datetime | None
     stop_requested_at: datetime | None
     memory_fraction: float
-    # Istenen kart (bos = Otomatik) ve oturumun yerlestigi kart.
+    # The requested card (empty = Automatic) and the card the session was placed on.
     requested_device_index: int | None = None
     device_index: int | None = None
     load_seconds: float | None
     error_code: str | None
     error_message: str | None
     created_at: datetime
-    # Yalnizca `queued` oturumda ve kuyruk kaydi okunabildiyse.
+    # Only for a `queued` session and if the queue record could be read.
     queue: QueueStanding | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def base_path(self) -> str:
-        """OpenAI uyumlu istemcilerin `base_url`'i (Akort API'si uzerinden)."""
+        """`base_url` for OpenAI-compatible clients (through the Akort API)."""
         return f"/api/v1/inference/sessions/{self.id}/v1"
 
     @computed_field  # type: ignore[prop-decorator]
@@ -227,7 +228,7 @@ BENCHMARK_LEVELS = (1, 2, 4, 8, 16, 32, 64)
 
 
 class BenchmarkCreate(BaseModel):
-    """Kapasite olcumu (DGX Spark kilavuzu Faz 5 ile ayni sorular)."""
+    """Capacity measurement (the same questions as Phase 5 of the DGX Spark guide)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -235,8 +236,8 @@ class BenchmarkCreate(BaseModel):
     requests_per_level: int = Field(default=16, ge=1, le=256)
     input_tokens: int = Field(default=512, ge=16, le=131_072)
     output_tokens: int = Field(default=128, ge=1, le=8192)
-    # Ayni on-ek her istekte tekrarlanirsa on-ek onbellegi olcumu iyilestirir.
-    # Varsayilan: her istek farkli (en kotu durum).
+    # If the same prefix repeats in every request, the prefix cache improves the
+    # measurement. Default: every request is different (worst case).
     shared_prefix: bool = False
 
     @field_validator("concurrency_levels")
@@ -251,7 +252,7 @@ class BenchmarkCreate(BaseModel):
 
 
 class ProbeRunOut(ORMModel):
-    """Talimat izleme sinamasi: sinama basina cevap, karar ve neden; ozet."""
+    """Instruction-following probe: per-probe answer, verdict and reason; summary."""
 
     id: uuid.UUID
     project_id: uuid.UUID
@@ -274,7 +275,7 @@ class ProbeRunOut(ORMModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def probe_count(self) -> int:
-        """Setteki sinama sayisi: arayuz ilerlemeyi bununla gosterir."""
+        """Number of probes in the set: the UI shows progress with this."""
         from app.services.instruction_probes import PROBES
 
         return len(PROBES)
@@ -304,7 +305,7 @@ class CapacitySession(BaseModel):
     name: str
     status: str
     engine: str
-    # transformers: tahmini bellek (MB). vLLM: ayrilan pay (`memory_fraction`).
+    # transformers: estimated memory (MB). vLLM: the reserved share (`memory_fraction`).
     estimate_mb: int | None = None
     memory_fraction: float = 0.0
 
@@ -319,7 +320,7 @@ class HostMemoryOut(BaseModel):
 
 
 class InferenceCapacity(BaseModel):
-    """Oturumlarin tuttugu bellek: olculen (host) ve tahmin edilen ayri."""
+    """Memory held by sessions: measured (host) and estimated, separately."""
 
     engine: Engine | None
     unified_memory: bool
@@ -328,5 +329,5 @@ class InferenceCapacity(BaseModel):
     estimated_mb: int
     reserved_fraction: float
     fraction_cap: float
-    # Yalnizca transformers motorunda ve olcum taze ise.
+    # Only for the transformers engine and if the measurement is fresh.
     host: HostMemoryOut | None = None

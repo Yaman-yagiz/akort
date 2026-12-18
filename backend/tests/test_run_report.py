@@ -1,10 +1,10 @@
-"""Kosu raporunun uyari bolumu.
+"""Warnings section of the run report.
 
-Raporun bicim disinda ekledigi tek sey bu bolumdur: ekran sayilari
-gosterir, rapor o sayilardan CIKARILAN seyi soyler. Otomatik kuculme
-yapildiysa kullanici istedigi ayarlarla egitmemistir; enerji olculmediyse
-kWh yoktur; degerlendirme yapilmadiysa loss egrisi modelin iyi oldugunu
-gostermez.
+This section is the only thing the report adds besides formatting: the screen
+shows the numbers, the report says what FOLLOWS from them. If automatic
+shrinking happened, the user did not train with the settings they asked for;
+if energy was not measured, there is no kWh; if no evaluation ran, the loss
+curve does not show that the model is good.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def test_a_clean_run_produces_no_warnings() -> None:
 
 
 def test_auto_downscale_is_surfaced() -> None:
-    """Kullanici istedigi ayarlarla EGITMEMISTIR; bunu bilmeli."""
+    """The user did NOT TRAIN with the settings they asked for; they must know."""
     context = _context()
     context.run.auto_downscaled = True
     context.run.downscale_note = "batch 8 -> 2"
@@ -65,7 +65,7 @@ def test_auto_downscale_is_surfaced() -> None:
 
 
 def test_the_retry_says_it_trained_with_reduced_settings() -> None:
-    """OOM sonrasi yeniden deneme: kullanici istedigi ayarlarla EGITMEMISTIR."""
+    """Retry after OOM: the user did NOT TRAIN with the settings they asked for."""
     context = _context()
     context.job.retry_of_job_id = "kaynak-is"
     context.run.auto_downscaled = True
@@ -75,7 +75,7 @@ def test_the_retry_says_it_trained_with_reduced_settings() -> None:
 
 
 def test_the_run_that_hit_oom_does_not_claim_reduced_training() -> None:
-    """OOM ile duran kosu kucultulmus ayarlarla EGITILMEDI; yeniden kuyruga alindi."""
+    """A run stopped by OOM was NOT TRAINED with shrunk settings; it was requeued."""
     context = _context()
     context.job.retry_of_job_id = None
     context.run.auto_downscaled = True
@@ -93,7 +93,7 @@ def test_mock_run_is_the_first_thing_said() -> None:
 
 
 def test_unmeasured_energy_says_why() -> None:
-    """Sessiz bir bosluk degil, NEDENI yazili bir bosluk."""
+    """Not a silent gap, but a gap with its REASON written out."""
     context = _context()
     context.resource_usage = {
         "energy": {"measured": False, "reason": "power_not_reported", "coverage_ratio": None}
@@ -112,7 +112,7 @@ def test_partial_energy_coverage_names_the_percentage() -> None:
 
 
 def test_a_run_without_evaluation_is_called_out() -> None:
-    """Loss dusuyor olmasi modelin iyi oldugunu GOSTERMEZ."""
+    """A falling loss does NOT SHOW that the model is good."""
     context = _context()
     context.evaluations = []
     notes = run_report.warnings(context)
@@ -128,7 +128,7 @@ def test_a_run_without_a_model_version_is_called_out() -> None:
 
 
 def test_a_small_gold_set_reports_its_resolution() -> None:
-    """51 ornekte ancak 0.198'lik bir fark ayirt edilebilir."""
+    """With 51 samples only a difference of 0.198 can be distinguished."""
     context = _context()
     context.evaluations = [
         (
@@ -158,11 +158,11 @@ def test_a_failed_run_carries_its_error() -> None:
 
 
 def test_a_successful_run_is_not_called_a_failure() -> None:
-    """Raporun ilk surumunde gercek bir hata.
+    """A real bug in the first version of the report.
 
-    Basari durumu elle "succeeded" diye yazilmisti; enum'daki deger
-    `completed`. Sonuc: BASARIYLA biten her kosu "hatali bitti" diye
-    isaretlendi. Durum kumeleri artik enum'dan turetilir.
+    The success status was written by hand as "succeeded"; the enum value is
+    `completed`. Result: every run that finished SUCCESSFULLY was marked as
+    "finished with an error". Status sets are now derived from the enum.
     """
     for status in (str(JobStatus.COMPLETED), "completed"):
         context = _context()
@@ -171,7 +171,7 @@ def test_a_successful_run_is_not_called_a_failure() -> None:
 
 
 def test_status_sets_come_from_the_enum_not_hand_written_strings() -> None:
-    """Elle yazilan dizge, enum degisince sessizce yanlis olur."""
+    """A hand-written string silently goes wrong when the enum changes."""
     values = {str(s) for s in JobStatus}
     assert values.issuperset(run_report.FAILED_STATUSES)
     assert values.issuperset(run_report.TERMINAL_STATUSES)
@@ -193,13 +193,13 @@ def test_missing_split_hash_breaks_reproducibility() -> None:
 
 
 def test_unknown_values_are_named_not_left_blank() -> None:
-    """Bos hucre "sifir" izlenimi verir; rapor bunun yerine yazar."""
+    """An empty cell suggests "zero"; the report writes the reason instead."""
     assert run_report._fmt(None) == run_report.UNKNOWN
     assert run_report._duration(None) == run_report.UNKNOWN
     assert run_report._moment(None) == run_report.UNKNOWN
 
 
-# --- Tekrarlanan degerlendirmeler -----------------------------------------
+# --- Repeated evaluations ---------------------------------------------------
 
 
 def _pair(suite_id: str, score: float) -> Any:
@@ -210,11 +210,11 @@ def _pair(suite_id: str, score: float) -> Any:
 
 
 def test_only_the_newest_evaluation_per_suite_is_written() -> None:
-    """Ayni set ayni versiyonda defalarca kosturulabilir.
+    """The same suite can be run many times on the same version.
 
-    Ilk surumde bes kosunun besi de tam tabloyla yazildi ve rapor
-    okunmaz hale geldi. Ustelik eski kosular belirsizlik blogunu
-    tasimadigi icin DAHA AZ bilgi veriyorlardi.
+    In the first version all five of five runs were written with a full table
+    and the report became unreadable. Moreover, old runs carried LESS
+    information because they had no uncertainty block.
     """
     evaluations = [_pair("a", 0.1), _pair("a", 0.2), _pair("a", 0.3), _pair("b", 0.9)]
     latest, repeats = run_report._latest_per_suite(evaluations)

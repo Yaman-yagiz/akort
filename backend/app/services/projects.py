@@ -1,4 +1,4 @@
-"""Proje is mantigi."""
+"""Project business logic."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ async def create_project(
     )
     session.add(project)
     await session.flush()
-    # Olusturan projenin sahibidir (RBAC; app/core/permissions.py).
+    # The creator is the project's owner (RBAC; app/core/permissions.py).
     from app.core.permissions import CREATOR_PROJECT_ROLE
     from app.models.identity import ProjectMember
 
@@ -100,7 +100,7 @@ async def list_projects(
     search: str | None = None,
     project_ids: Sequence[uuid.UUID] | None = None,
 ) -> tuple[list[Project], int]:
-    """`project_ids`: gorulebilir projeler (None = hepsi, yalnizca yonetici)."""
+    """`project_ids`: visible projects (None = all, admin only)."""
     stmt = select(Project)
     count_stmt = select(func.count(Project.id))
     if project_ids is not None:

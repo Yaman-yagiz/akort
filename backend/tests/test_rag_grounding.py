@@ -1,9 +1,10 @@
-"""RAG cevabinin kaynaga dayanmasi: kelime destegi ve kaynakta olmayan sayilar.
+"""Grounding of the RAG answer in the source: word support and numbers not in the source.
 
-Canli (2026-10-04): korpusta olmayan soruda iki model de "cayma hakki 8 yil"
-diye uydurdu; platform sadakati olcmuyordu. Kayitli degerlendirmelerde olcu
-anlamli cikti: RAG cevaplarinin destegi 0,83-0,88, kapali kitapta 0,48-0,67;
-kaynakta olmayan sayi iceren cevap RAG'de 1-16/200, kapali kitapta 26-91/200.
+Live (2026-10-04): on a question not covered by the corpus both models made up
+"cayma hakki 8 yil"; the platform did not measure faithfulness. On stored
+evaluations the measure was meaningful: support of RAG answers 0.83-0.88, closed
+book 0.48-0.67; answers with a number not in the source 1-16/200 with RAG,
+26-91/200 closed book.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ def test_an_answer_built_from_the_source_is_supported() -> None:
         "Kiracı sözleşmesini feshedebilir; fesih bildirimi 30 gün önceden yazılı yapılır.",
         [CONTEXT],
     )
-    # "sözleşmesini" ~ "sözleşmelerinde": ilk 5 harf eslesir.
+    # "sözleşmesini" ~ "sözleşmelerinde": the first 5 letters match.
     assert check["support"] == 1.0
     assert check["unsupported_numbers"] == []
 
@@ -47,7 +48,7 @@ def test_thousand_separators_do_not_count_as_a_new_number() -> None:
 
 
 def test_function_words_and_short_answers_are_handled() -> None:
-    # Yalnizca sik kullanilan kelimeler: olculecek icerik yok.
+    # Only frequent words: no content to measure.
     assert rag_grounding.grounding("ve bu da", [CONTEXT])["support"] is None
     assert rag_grounding.content_words("Ve bu, KİRACI için!") == ["kiraci"]
 
@@ -94,7 +95,7 @@ async def test_the_end_to_end_runner_records_grounding(monkeypatch: pytest.Monke
             uuid.uuid4(),
             generation,
         )
-        # Kapali kitapta da cevap ayni sayidaki getirilen parcaya karsi denetlenir.
+        # In closed book too, the answer is checked against the same number of retrieved chunks.
         assert per_query[0]["unsupported_numbers"] == ["45"]
         assert per_query[0]["answer_support"] is not None
         assert result["answers_with_unsupported_numbers"] == 1

@@ -1,21 +1,21 @@
-"""Canli: egitim sablonlari, on-ucus, gercek kisa egitimler ve kosu yasam dongusu.
+"""Live: training templates, preflight, real short trainings and the run lifecycle.
 
-Bu dosya CALISAN yigina (API + host GPU worker'i, Apple Silicon/MPS) karsi
-gercek egitim kosturur. Hicbir ilerleme ya da metrik simule edilmez.
+This file runs real trainings against the RUNNING stack (API + host GPU worker, Apple
+Silicon/MPS). No progress or metric is simulated.
 
-Tasarim notlari
----------------
-- Butun egitimler kucuk konfigurasyonla kosar (max_steps <= ~20, kisa seq).
-  Taban modeller host egitim onbelleginde (`volumes/workspaces/hf-cache`)
-  zaten bulunan en kucuk modellerdir: `sentence-transformers/all-MiniLM-L6-v2`
-  (22M) ve `Qwen/Qwen2.5-0.5B-Instruct`.
-- GPU kuyrugu tek is calistirir ve diger ajanlarla paylasilir: bekleme
-  sureleri uzun olabilir, zaman asimlari buna gore cömert tutuldu.
-- Docker diski sinirlidir: her kosudan sonra checkpoint'ler silinir
-  (`cleanup_checkpoints`) ve disk esigine yakinsa egitim testleri ATLANIR -
-  baskalarinin islerini esigin ustune itmemek icin.
-- Bir test GERCEK bir hata yuzunden dusuyorsa dogru davranisi bekler ve
-  `xfail(strict=True, reason="BUG-training-<n>: ...")` ile isaretlidir.
+Design notes
+------------
+- All trainings run with a small configuration (max_steps <= ~20, short seq).
+  The base models are the smallest ones already present in the host training cache
+  (`volumes/workspaces/hf-cache`): `sentence-transformers/all-MiniLM-L6-v2`
+  (22M) and `Qwen/Qwen2.5-0.5B-Instruct`.
+- The GPU queue runs one job and is shared with other agents: waits can be
+  long, so the timeouts are generous.
+- The Docker disk is limited: checkpoints are deleted after every run
+  (`cleanup_checkpoints`), and training tests are SKIPPED when the disk is near the
+  threshold - so as not to push other people's jobs over it.
+- A test that fails because of a REAL bug expects the correct behaviour and is marked
+  with `xfail(strict=True, reason="BUG-training-<n>: ...")`.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ TRAINING_IMAGE = "akort/training-base:1"
 
 
 def _mlflow_url() -> str:
-    """MLflow'un HOST adresi. macOS'ta 5000 AirPlay'e aittir; compose MLFLOW_PORT'u kullanir."""
+    """MLflow's HOST address. On macOS 5000 belongs to AirPlay; compose uses MLFLOW_PORT."""
     if os.environ.get("AKORT_MLFLOW_URL"):
         return os.environ["AKORT_MLFLOW_URL"]
     port = "5000"
@@ -74,8 +74,8 @@ MLFLOW_URL = _mlflow_url()
 
 
 def _mlflow_mirrors() -> bool:
-    """MLflow istege bagli bir aynadir (ADR-0019; Spark'ta kapali): kapaliysa kosu
-    `mlflow_run_id` tasimaz. Hazirlik denetimi `mlflow`u yalnizca aciksa listeler."""
+    """MLflow is an optional mirror (ADR-0019; off on the Spark): when off, the run carries
+    no `mlflow_run_id`. The readiness check lists `mlflow` only when it is on."""
     try:
         ready = httpx.get(API_URL.removesuffix("/api") + "/health/ready", timeout=10).json()
     except (httpx.HTTPError, ValueError):
@@ -88,11 +88,11 @@ MLFLOW_ON = _mlflow_mirrors()
 MINILM = "sentence-transformers/all-MiniLM-L6-v2"
 QWEN_SMALL = "Qwen/Qwen2.5-0.5B-Instruct"
 
-# Diger ajanlarin islerini esigin (%85) ustune itmemek icin egitim bu
-# degerin ustunde BASLATILMAZ. MinIO silmeyi ~20 dk geciktirdigi icin pay birakilir.
+# So as not to push other agents' jobs over the threshold (85%), training does NOT START
+# above this value. Margin is left because MinIO delays deletion by ~20 min.
 DISK_GUARD_PERCENT = float(os.environ.get("AKORT_DISK_GUARD", "83.8"))
 
-# Test oturumu boyunca olculen sayilar (bulgu dosyasina aktarilir).
+# Numbers measured during the test session (copied into the findings file).
 PERF: dict[str, Any] = {}
 PERF_PATH = os.environ.get("AKORT_TRAINING_PERF_OUT")
 
@@ -103,7 +103,7 @@ def _dump_perf() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Yardimcilar
+# Helpers
 # ---------------------------------------------------------------------------
 
 
@@ -124,7 +124,7 @@ def make_dataset(
     split: tuple[float, float, float] = (0.8, 0.1, 0.1),
     validate: bool = True,
 ) -> dict[str, Any]:
-    """Veri seti + ilk versiyon olusturur, dosyayi yukler ve dogrulamayi baslatir."""
+    """Creates a dataset + first version, uploads the file and starts validation."""
     detail = api.ok(
         api.post(
             "/v1/datasets",
@@ -182,10 +182,10 @@ def disk_status(api: Api) -> dict[str, Any]:
 
 
 def guard_disk(api: Api, footprint_mb: float = 600) -> dict[str, Any]:
-    """Kosunun yazacagi tahmini bayt, disk esigini (%85) zorlamiyorsa devam eder.
+    """Continues if the estimated bytes the run will write do not strain the disk threshold (85%).
 
-    MinIO silmeyi ~20 dk geciktirir: silinen checkpoint'ler de bir sure yer tutar.
-    Bu yuzden kosunun ayak izi + %0.5 pay esigin altinda kalmali.
+    MinIO delays deletion by ~20 min: deleted checkpoints also take space for a while.
+    So the run's footprint + 0.5% margin must stay below the threshold.
     """
     disk = disk_status(api)
     needed = footprint_mb * 1024 * 1024 / max(1, disk["total_bytes"]) * 100
@@ -200,7 +200,7 @@ def guard_disk(api: Api, footprint_mb: float = 600) -> dict[str, Any]:
 
 
 def delete_run_checkpoints(admin: Api, run_id: str) -> int:
-    """`cleanup_checkpoints` ile ayni mantik; modul sonunda guvenlik agi olarak."""
+    """Same logic as `cleanup_checkpoints`; as a safety net at the end of the module."""
     response = admin.get(f"/v1/runs/{run_id}/checkpoints")
     if response.status_code != 200:
         return 0
@@ -217,10 +217,10 @@ def delete_run_checkpoints(admin: Api, run_id: str) -> int:
 
 
 def robust_get(api: Api, path: str, *, attempts: int = 30, **kwargs: Any) -> Any:
-    """GET + JSON; API gecici olarak yeniden baslarsa (baska ajanlar) bekleyip tekrar dener.
+    """GET + JSON; if the API restarts temporarily (other agents), waits and retries.
 
-    Uzun egitim izlemesi sirasinda API konteyneri yeniden baslatildi ve yoklama
-    `Connection reset by peer` ile dustu; kosu ise sahipsiz devam etti.
+    During a long training watch the API container was restarted and the poll
+    failed with `Connection reset by peer`; the run itself went on without an owner.
     """
     last: Exception | None = None
     for _ in range(attempts):
@@ -247,10 +247,10 @@ def parse_ts(value: str) -> datetime:
 
 
 class SseListener(threading.Thread):
-    """`/runs/{id}/stream` akisini ayri bir is parcaciginda dinler.
+    """Listens to the `/runs/{id}/stream` stream in a separate thread.
 
-    Her olay icin (alinma zamani, olay adi, govde) kaydedilir. Terminal
-    durum olayi gelince ya da `stop()` cagrilinca biter.
+    For every event it records (receive time, event name, body). It ends when a terminal
+    status event arrives or `stop()` is called.
     """
 
     def __init__(self, run_id: str, token: str) -> None:
@@ -295,10 +295,10 @@ class SseListener(threading.Thread):
                             data = {"raw": raw}
                         self.events.append((datetime.now(UTC), event_name, data))
                         if event_name == "status" and data.get("status") in TERMINAL:
-                            # Son-islem sonrasi ikinci status yayini icin kisa bekleme yok:
-                            # hukum geldiyse akis amacina ulasti.
+                            # No short wait for the second status broadcast after
+                            # post-processing: once the verdict arrived the stream did its job.
                             return
-        except Exception as exc:  # zaman asimi vb. - kayda gecer, testi dusurmez
+        except Exception as exc:  # timeout etc. - gets recorded, does not fail the test
             self.error = f"{type(exc).__name__}: {exc}"
 
 
@@ -328,7 +328,7 @@ def start_job(
 def follow_job(
     api: Api, job_id: str, *, timeout: float = 2400, with_sse: bool = True
 ) -> dict[str, Any]:
-    """Isi terminal duruma kadar izler; durum gecislerini ve SSE akisini kaydeder."""
+    """Watches the job until a terminal status; records status transitions and the SSE stream."""
     seen: list[tuple[str, float]] = []
     sse: SseListener | None = None
     deadline = time.monotonic() + timeout
@@ -353,13 +353,13 @@ def follow_job(
 
 
 def wait_post_processing(api: Api, job: dict[str, Any], *, timeout: float = 180) -> float:
-    """`completed` hukmu yazildiktan SONRA son-islem (repro, retention, versiyon, VRAM
-    profili, log arsivi, MLflow kapanisi) ayri adimlarda kosar; bittigini kosunun
-    `post_processed_at` alani soyler. Eskiden isaret yoktu, repro paketi beklenirdi:
-    versiyon ve retention ondan sonra geldigi icin testler yarisa giriyordu (canli,
-    Arch ve Spark 2026-10-25).
+    """AFTER the `completed` verdict is written, post-processing (repro, retention, version, VRAM
+    profile, log archive, MLflow close) runs in separate steps; the run's `post_processed_at`
+    field says when it is done. Formerly there was no marker and the repro bundle was awaited:
+    since the version and retention came after it, the tests raced (live,
+    Arch and Spark 2026-10-25).
 
-    Donus: hukumden sonra son-islemin gorunur hale gelmesine kadar gecen sure (sn).
+    Returns: the time (s) from the verdict until post-processing became visible.
     """
     run = job.get("run") or {}
     if not run or job["status"] not in {"completed", "cancelled", "failed"}:
@@ -399,7 +399,7 @@ def all_logs(api: Api, run_id: str) -> list[dict[str, Any]]:
 
 
 def s3_client() -> Any:
-    """MinIO istemcisi. Kimlik bilgisi backend ayarlarindan CALISMA ANINDA okunur."""
+    """MinIO client. Credentials are read from the backend settings AT RUN TIME."""
     import boto3
     from app.core.config import settings
     from botocore.config import Config
@@ -441,7 +441,7 @@ def download_prefix(prefix: str, target: Path) -> int:
 
 
 def record_perf(name: str, job: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
-    """Kuyruk bekleme, hazirlik, toplam sure ve throughput."""
+    """Queue wait, preparation, total time and throughput."""
     run = job.get("run") or {}
     queued = parse_ts(job["queued_at"]) if job.get("queued_at") else None
     started = parse_ts(job["started_at"]) if job.get("started_at") else None
@@ -517,7 +517,7 @@ def mlflow_run(mlflow_run_id: str) -> dict[str, Any] | None:
 
 
 # ---------------------------------------------------------------------------
-# Fixture'lar
+# Fixtures
 # ---------------------------------------------------------------------------
 
 
@@ -540,7 +540,7 @@ def models(researcher: Api) -> dict[str, dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def datasets(researcher: Api, project: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Bu modulun butun veri setleri (hepsi bu projeye ait, kucuk)."""
+    """All datasets of this module (all belong to this project, small)."""
     pid = project["id"]
     specs = {
         "tc": {
@@ -549,7 +549,7 @@ def datasets(researcher: Api, project: dict[str, Any]) -> dict[str, dict[str, An
             "dataset_format": "text-classification",
             "rows": read_jsonl(DEMO / "cyber_logs_classification.jsonl"),
         },
-        # Dogrulama bolumu OLMAYAN versiyon: erken durdurma reddi icin.
+        # A version WITHOUT a validation split: for the early-stopping rejection.
         "tc_noval": {
             "modality": "text",
             "task_type": "text-classification",
@@ -592,10 +592,10 @@ def datasets(researcher: Api, project: dict[str, Any]) -> dict[str, dict[str, An
 
 
 def cancel_and_clean_project(researcher: Api, admin: Api, project_id: str) -> None:
-    """Projede yarim kalan isleri iptal eder ve TUM kosularin checkpoint'lerini siler.
+    """Cancels unfinished jobs in the project and deletes the checkpoints of ALL runs.
 
-    Bir test ortasinda duserse (orn. API yeniden baslar) kuyrukta kalan is sahipsiz
-    kosar ve checkpoint'leri diskte kalir; bu guvenlik agi ikisini de temizler.
+    If a test fails midway (e.g. the API restarts), the job left in the queue runs without
+    an owner and its checkpoints stay on disk; this safety net cleans up both.
     """
     with contextlib.suppress(Exception):
         jobs = robust_get(
@@ -617,7 +617,7 @@ def cancel_and_clean_project(researcher: Api, admin: Api, project_id: str) -> No
 
 @pytest.fixture(scope="module")
 def module_cleanup(admin: Api, researcher: Api, project: dict[str, Any]) -> Iterator[list[str]]:
-    """Guvenlik agi: modul sonunda yarim isleri iptal eder, kalan checkpoint'leri siler."""
+    """Safety net: at module end, cancels unfinished jobs and deletes leftover checkpoints."""
     run_ids: list[str] = []
     yield run_ids
     for run_id in run_ids:
@@ -630,7 +630,7 @@ SHARED: dict[str, Any] = {}
 
 
 def tc_config(**overrides: Any) -> dict[str, Any]:
-    """Hizli bir metin siniflandirma konfigurasyonu (MiniLM, MPS)."""
+    """A fast text classification configuration (MiniLM, MPS)."""
     config = {
         "max_steps": 12,
         "per_device_batch_size": 16,
@@ -641,7 +641,7 @@ def tc_config(**overrides: Any) -> dict[str, Any]:
         "save_every_n_steps": 6,
         "logging_every_n_steps": 1,
         "warmup_ratio": 0.0,
-        # Disk butcesi: yalnizca son checkpoint kalir (retention'in kendisi de test edilir).
+        # Disk budget: only the last checkpoint is kept (retention itself is tested too).
         "retention": {"keep_best_n": 0, "keep_last_n": 1},
     }
     config.update(overrides)
@@ -649,7 +649,7 @@ def tc_config(**overrides: Any) -> dict[str, Any]:
 
 
 def llm_config(**overrides: Any) -> dict[str, Any]:
-    """Apple Silicon icin gecerli LoRA konfigurasyonu (bitsandbytes yok)."""
+    """A valid LoRA configuration for Apple Silicon (no bitsandbytes)."""
     config = {
         "quantization": "none",
         "optim": "adamw_torch",
@@ -672,7 +672,7 @@ def llm_config(**overrides: Any) -> dict[str, Any]:
 
 
 # ===========================================================================
-# 1. Sablon katalogu
+# 1. Template catalog
 # ===========================================================================
 
 
@@ -690,14 +690,14 @@ def test_template_catalog_shape(researcher: Api) -> None:
     for template in templates:
         schema = template["config_schema"]
         assert schema.get("type") == "object" and schema.get("properties"), template["key"]
-        # Sema, sablonun gercekten kabul ettigi alanlari listeler: bilinmeyen alan reddedilir.
+        # The schema lists the fields the template really accepts: an unknown field is rejected.
         assert schema.get("additionalProperties") is False, template["key"]
         if template["key"] != "evaluation-only":
             assert template["accepted_formats"], template["key"]
 
 
 def test_template_schema_defaults_validate(researcher: Api, project: dict[str, Any]) -> None:
-    """Semadaki varsayilanlar kendi dogrulamasindan gecmeli (bos config == varsayilanlar)."""
+    """The defaults in the schema must pass its own validation (empty config == defaults)."""
     templates = researcher.ok(researcher.get("/v1/templates"))
     for template in templates:
         response = researcher.post(
@@ -710,13 +710,13 @@ def test_template_schema_defaults_validate(researcher: Api, project: dict[str, A
             if "default" not in prop:
                 continue
             if prop["default"] == "auto" and name == "quantization":
-                # `auto` kayda hic yazilmaz; on kontrol somut degere cozer
-                # (sigarsa bf16 LoRA `none`, sigmazsa QLoRA; 4795dc1).
+                # `auto` is never written to the record; the preflight resolves it to a concrete
+                # value (bf16 LoRA `none` if it fits, QLoRA otherwise; 4795dc1).
                 allowed = set(prop.get("enum") or []) - {"auto"}
                 assert resolved.get(name) in allowed, (template["key"], name, resolved.get(name))
                 continue
             if prop["default"] is None and name in BACKEND_DEFAULTS:
-                # Bos varsayilan isin arka ucuna gore doldurulur
+                # An empty default is filled from the job's backend
                 # (training_backend.fill_backend_defaults; Unsloth 0, HF 0.05).
                 allowed = set(BACKEND_DEFAULTS[name].values())
                 assert resolved.get(name) in allowed, (template["key"], name, resolved.get(name))
@@ -725,7 +725,7 @@ def test_template_schema_defaults_validate(researcher: Api, project: dict[str, A
 
 
 def test_template_schema_bounds_enforced(researcher: Api, project: dict[str, Any]) -> None:
-    """Sema sinirlarinin (minimum/maximum) API'de uygulandigini dogrula."""
+    """Verify that the schema limits (minimum/maximum) are enforced in the API."""
     templates = {t["key"]: t for t in researcher.ok(researcher.get("/v1/templates"))}
     schema = templates["text-classification"]["config_schema"]["properties"]
     checked = 0
@@ -797,7 +797,7 @@ def test_text_classification_best_metric_options_are_produced(researcher: Api) -
 
 
 # ===========================================================================
-# 2. On-ucus, run preview, tokenizasyon onizlemesi
+# 2. Preflight, run preview, tokenization preview
 # ===========================================================================
 
 
@@ -820,7 +820,7 @@ def test_preflight_ok_for_small_classifier(
     assert result["vram"]["zone"] in {"green", "yellow"}
     assert result["vram"]["capacity_mb"] > 0 and result["vram"]["total_mb"] > 0
     assert result["disk"]["threshold_percent"] == 85
-    # max_steps verildiginde tahmini adim sayisi ona esit olmali.
+    # When max_steps is given, the estimated step count must equal it.
     assert result["estimated_total_steps"] == 12
     SHARED["preflight_tc"] = result
 
@@ -842,7 +842,7 @@ def test_preflight_vram_counts_full_finetune_state(
     )
     breakdown = result["vram"]["breakdown"]
     params = models[MINILM]["param_count"]
-    # Tam ince ayarda her parametrenin gradyani (>=2 bayt) ve Adam durumu (>=8 bayt) vardir.
+    # In full fine-tuning every parameter has a gradient (>=2 bytes) and Adam state (>=8 bytes).
     expected_min_mb = params * 10 / (1024 * 1024)
     counted = breakdown["gradients_mb"] + breakdown["optimizer_state_mb"]
     assert counted >= expected_min_mb * 0.8, (counted, expected_min_mb, breakdown)
@@ -851,19 +851,19 @@ def test_preflight_vram_counts_full_finetune_state(
 def test_preflight_rejects_vram_overflow(
     researcher: Api, project: dict[str, Any], datasets: dict[str, Any], models: dict[str, Any]
 ) -> None:
-    """Kapasiteyi asan konfigurasyon kuyruga alinmaz; somut oneri uretilir.
+    """A configuration that exceeds capacity is not queued; a concrete suggestion is produced.
 
-    Kapasite isi alacak dugumun olculen belleginden gelir (birlesik bellekli
-    bir Mac'te 36 GB'a kadar). Sabit bir yapilandirma bir makinede asar,
-    digerinde sigar; test, sunucunun bildirdigi kapasiteyi GERCEKTEN asan ilk
-    adayi kullanir.
+    Capacity comes from the measured memory of the node that will take the job (up to
+    36 GB on a unified-memory Mac). A fixed configuration exceeds it on one machine and
+    fits on another; the test uses the first candidate that REALLY exceeds the capacity
+    the server reports.
     """
     config = llm_config(max_seq_length=4096, per_device_batch_size=8, gradient_checkpointing=False)
     candidates = [models[QWEN_SMALL]["id"]]
     listing = researcher.ok(researcher.get("/v1/base-models", params={"limit": 100}))
     rows = listing["items"] if isinstance(listing, dict) else listing
     by_hf = {row.get("hf_id"): row["id"] for row in rows}
-    # Tahmin katalogdaki parametre sayisindan yapilir; model indirilmez.
+    # The estimate uses the parameter count in the catalog; the model is not downloaded.
     for hf_id in ("Qwen/Qwen2.5-1.5B-Instruct", "mistralai/Mistral-7B-Instruct-v0.3"):
         if hf_id in by_hf:
             candidates.append(by_hf[hf_id])
@@ -886,7 +886,7 @@ def test_preflight_rejects_vram_overflow(
     assert result["can_queue"] is False
     assert "vram_exceeded" in codes, codes.keys()
     assert codes["vram_exceeded"]["detail"]["suggestions"], "oneri yok"
-    # Olusturma da ayni kapida reddedilmeli (tokenizasyon parmak izi olsa bile).
+    # Create must be rejected at the same gate too (even with a tokenization fingerprint).
     response = researcher.post(
         "/v1/training/jobs",
         json={**body, "name": "qa-vram-overflow", "tokenization_preview_fingerprint": "x" * 16},
@@ -898,10 +898,10 @@ def test_preflight_rejects_vram_overflow(
 def test_preflight_bitsandbytes_blocked_on_mps(
     researcher: Api, project: dict[str, Any], datasets: dict[str, Any], models: dict[str, Any]
 ) -> None:
-    """ACIKCA secilen QLoRA (4bit + paged_adamw_8bit) Apple Silicon'da reddedilmeli.
+    """EXPLICITLY chosen QLoRA (4bit + paged_adamw_8bit) must be rejected on Apple Silicon.
 
-    Alan gonderilmezse ise dugum varsayilani (bf16 LoRA) uygulanir ve is
-    reddedilmez: `/templates`'in bu makinede gosterdigi varsayilanla ayni.
+    If the field is not sent, the node default (bf16 LoRA) applies and the job is not
+    rejected: the same as the default `/templates` shows on this machine.
     """
     hardware = node_hardware(researcher, project["id"])
     if hardware.get("supports_bitsandbytes"):
@@ -949,7 +949,7 @@ def test_preflight_format_and_modality_mismatch(
     assert response.status_code == 409
     assert response.json()["code"] == "preflight_failed"
 
-    # Tablo verisi metin sablonuna: hem format hem modalite uyusmaz.
+    # Tabular data for a text template: both format and modality mismatch.
     result = researcher.ok(
         researcher.post(
             "/v1/training/preflight",
@@ -974,7 +974,7 @@ def test_preflight_missing_dataset_version(
     assert response.status_code == 404
     response = researcher.post("/v1/training/jobs", json={**body, "name": "qa-missing-dataset"})
     assert response.status_code == 404
-    # Veri seti hic verilmezse on-ucus bir HATA uretmeli.
+    # If no dataset is given at all, the preflight must produce an ERROR.
     result = researcher.ok(
         researcher.post("/v1/training/preflight", json={**body, "dataset_version_id": None})
     )
@@ -1046,13 +1046,13 @@ def test_run_preview_matches_resolved_config(
     payload = preview["config_json"]
     assert payload["template"] == "text-classification"
     assert payload["config"]["max_steps"] == 12
-    # Semanin varsayilanlari doldurulmus olmali (ham form degil).
+    # The schema defaults must be filled in (not the raw form).
     assert payload["config"]["metric_for_best_model"] == "f1_macro"
     assert payload["dataset"]["split_hash"] == datasets["tc"]["version"]["split_hash"]
     assert payload["dataset"]["content_hash"]
     assert payload["base_model"]["hf_id"] == MINILM
     assert payload["total_steps"] == 12
-    # Sir degerleri gosterilmez.
+    # Secret values are not shown.
     for entry in preview["environment"]:
         if entry.get("secret"):
             assert entry["value"] is None, entry["name"]
@@ -1074,7 +1074,7 @@ def test_run_preview_queue_matches_real_enqueue(
         )
     )
     source = (REPO / "backend" / "app" / "api" / "v1" / "training.py").read_text("utf-8")
-    # Oncelik (priority=job.priority) gibi ek argumanlar kuyrugu degistirmez.
+    # Extra arguments such as the priority (priority=job.priority) do not change the queue.
     real_queue = (
         "gpu"
         if re.search(
@@ -1111,7 +1111,7 @@ def test_tokenization_preview_sft(
 def test_tokenization_preview_negative(
     researcher: Api, project: dict[str, Any], datasets: dict[str, Any], models: dict[str, Any]
 ) -> None:
-    # Onizleme kullanmayan sablon.
+    # A template that does not use the preview.
     response = researcher.post(
         "/v1/training/tokenization-preview",
         json={
@@ -1123,7 +1123,7 @@ def test_tokenization_preview_negative(
     )
     assert response.status_code == 422
     assert response.json()["code"] == "preview_not_applicable"
-    # Uyumsuz format.
+    # Incompatible format.
     response = researcher.post(
         "/v1/training/tokenization-preview",
         json={
@@ -1167,10 +1167,10 @@ def test_sft_rejects_bogus_fingerprint(
         "base_model_id": models[QWEN_SMALL]["id"],
         "tokenization_preview_fingerprint": "bogus",
     }
-    # On-ucus gecmezse (disk vb.) bu test anlamsizdir.
+    # If the preflight does not pass (disk etc.), this test is meaningless.
     response = researcher.post("/v1/training/jobs", json=body)
     if response.status_code == 201:
-        # Hata dogrulandi: is kuyruga girdi. GPU'yu bosa harcamamak icin hemen iptal.
+        # Bug confirmed: the job was queued. Cancel at once so as not to waste the GPU.
         researcher.post(
             f"/v1/training/jobs/{response.json()['id']}/cancel", json={"reason": "qa: bogus"}
         )
@@ -1190,7 +1190,7 @@ def test_sft_dataset_format_comes_from_the_dataset(
         rows=read_jsonl(DEMO / "soc_triage_messages.jsonl", 30),
     )
     wait_version_ready(researcher, messages["version_id"])
-    config = llm_config()  # dataset_format verilmedi -> sema varsayilani 'instruction'
+    config = llm_config()  # no dataset_format given -> schema default 'instruction'
     preview = researcher.ok(
         researcher.post(
             "/v1/training/tokenization-preview",
@@ -1218,8 +1218,8 @@ def test_sft_dataset_format_comes_from_the_dataset(
             },
         )
     )
-    # BUG-training-22 (duzeltildi): format verilmezse veri setinin KAYITLI formati
-    # kullanilir; betik, on-ucus ve onizleme ayni kurali uygular.
+    # BUG-training-22 (fixed): if no format is given, the dataset's RECORDED format is
+    # used; the script, the preflight and the preview apply the same rule.
     assert result["resolved_config"]["dataset_format"] == "messages", result["resolved_config"]
     blocking = {i["code"] for i in result["issues"] if i["severity"] == "error"}
     assert not blocking & {"format_mismatch", "dataset_format_config_mismatch"}, result["issues"]
@@ -1257,7 +1257,7 @@ def test_viewer_cannot_start_training(
     datasets: dict[str, Any],
     models: dict[str, Any],
 ) -> None:
-    # Viewer'i projeye uye yap ki 403 gercekten ROLDEN gelsin, uyelikten degil.
+    # Make the viewer a project member so the 403 really comes from the ROLE, not membership.
     added = researcher.post(f"/v1/projects/{project['id']}/members", json={"email": viewer.email})
     assert added.status_code in {200, 201, 409}, added.text[:300]
     body = {
@@ -1270,7 +1270,7 @@ def test_viewer_cannot_start_training(
     }
     response = viewer.post("/v1/training/jobs", json=body)
     assert response.status_code == 403, response.text[:300]
-    # Viewer on-ucus ve onizleme gibi salt-okur islemleri yapabilir.
+    # The viewer can do read-only operations such as preflight and preview.
     assert viewer.post("/v1/training/preflight", json=body).status_code == 200
     sweep = viewer.post(
         "/v1/training/sweeps",
@@ -1285,7 +1285,7 @@ def test_viewer_cannot_start_training(
 
 
 # ===========================================================================
-# 3. Gercek egitim: metin siniflandirma (ana kosu)
+# 3. Real training: text classification (main run)
 # ===========================================================================
 
 
@@ -1298,9 +1298,9 @@ def tc_run(
     models: dict[str, Any],
     module_cleanup: list[str],
 ) -> dict[str, Any]:
-    """Ana metin siniflandirma kosusu (iki kisi kurali ACIKKEN baslatilir)."""
+    """Main text classification run (started WHILE the two-person rule is on)."""
     disk_before = guard_disk(researcher)
-    # Iki kisi kurali terfi/yayin icindir; egitimi ENGELLEMEMELI.
+    # The two-person rule is for promotion/publishing; it must NOT BLOCK training.
     admin.ok(
         admin.put(
             f"/v1/projects/{project['id']}/governance",
@@ -1363,7 +1363,7 @@ def tc_run(
 def test_tc_job_created_queued(researcher: Api, tc_run: dict[str, Any]) -> None:
     created = tc_run["created"]
     assert created["status"] == "queued"
-    # Mac'te local-process, NVIDIA kurulumunda local-docker: kurulumun saglayicisi.
+    # local-process on the Mac, local-docker on an NVIDIA install: the install's provider.
     provider = researcher.ok(researcher.get("/v1/infrastructure"))["compute_provider"]
     assert created["provider_kind"] == provider
     assert created["is_mock"] is False
@@ -1374,7 +1374,7 @@ def test_tc_completed_with_state_transitions(tc_run: dict[str, Any]) -> None:
     job = tc_run["job"]
     assert job["status"] == "completed", (job["error_code"], job["error_message"])
     statuses = [s for s, _ in tc_run["seen"]]
-    # Yoklama 1 sn araliklidir; kisa hazirlik penceresi gorulmeyebilir. Ama sira bozulmamali.
+    # Polling is every 1 s; a short preparation window may be missed. But the order must hold.
     order = ["queued", "preparing", "running", "completed"]
     positions = [order.index(s) for s in statuses if s in order]
     assert positions == sorted(positions), statuses
@@ -1399,7 +1399,7 @@ def test_tc_run_progress_and_throughput(tc_run: dict[str, Any]) -> None:
     throughput = run["throughput_json"]
     assert throughput.get("steps_per_sec", 0) > 0
     assert throughput.get("samples_per_sec", 0) > 0
-    # Birlesik bellekte "VRAM" = egitim surecinin RSS'i; olculmus olmali.
+    # In unified memory "VRAM" = the training process RSS; it must have been measured.
     assert run["peak_vram_mb"] and run["peak_vram_mb"] > 50
     usage = run["resource_usage"]
     assert usage, "resource_usage bos"
@@ -1410,7 +1410,7 @@ def test_tc_sse_stream_delivers_live_events(tc_run: dict[str, Any]) -> None:
     assert sse is not None, "kosu kimligi hic gorunmedi"
     assert sse.error is None or sse.events, sse.error
     names = {name for _, name, _ in sse.events}
-    # Egitim sirasinda en azindan ilerleme ve metrik olaylari akmali.
+    # During training at least progress and metric events must flow.
     assert {"progress", "metric"} <= names, names
     terminal = [d for _, n, d in sse.events if n == "status" and d.get("status") in TERMINAL]
     assert terminal and terminal[-1]["status"] == "completed"
@@ -1424,7 +1424,7 @@ def test_tc_sse_rejects_bad_token(tc_run: dict[str, Any]) -> None:
 
 
 def test_tc_metrics_come_from_training_logs(researcher: Api, tc_run: dict[str, Any]) -> None:
-    """Metrik serisi, egitim surecinin stdout'undaki Trainer satirlariyla ayni olmali."""
+    """The metric series must match the Trainer lines in the training process stdout."""
     series = metric_series(researcher, tc_run["run_id"])
     assert "train/loss" in series and "eval/f1_macro" in series and "eval/accuracy" in series
     losses = series["train/loss"]
@@ -1441,12 +1441,12 @@ def test_tc_metrics_come_from_training_logs(researcher: Api, tc_run: dict[str, A
         if not any(math.isclose(p["value"], v, rel_tol=1e-3, abs_tol=1e-4) for v in logged_losses)
     ]
     assert not unmatched, f"loglarda olmayan kayip degerleri: {unmatched[:5]}"
-    # Kayip sabit/uydurma olmamali.
+    # The loss must not be constant/made up.
     assert len({round(p["value"], 4) for p in losses}) > 3
 
 
 def test_tc_metric_points_not_duplicated(researcher: Api, tc_run: dict[str, Any]) -> None:
-    """Ayni adimda ayni metrik iki kez yazilmamali (son degerlendirme tekrar ediyor mu)."""
+    """The same metric must not be written twice at the same step (does the final eval repeat?)."""
     series = metric_series(researcher, tc_run["run_id"])
     duplicates = {
         key: [p["step"] for p in points]
@@ -1459,7 +1459,7 @@ def test_tc_metric_points_not_duplicated(researcher: Api, tc_run: dict[str, Any]
 
 
 def test_tc_checkpoints_sizes_and_retention(researcher: Api, tc_run: dict[str, Any]) -> None:
-    """keep_best_n=0, keep_last_n=1: step-6 silinmeli, step-12 kalmali; boyutlar MinIO ile ayni."""
+    """keep_best_n=0, keep_last_n=1: step-6 deleted, step-12 kept; sizes match MinIO."""
     run_id = tc_run["run_id"]
     alive = researcher.ok(researcher.get(f"/v1/runs/{run_id}/checkpoints"))
     everything = researcher.ok(
@@ -1476,7 +1476,7 @@ def test_tc_checkpoints_sizes_and_retention(researcher: Api, tc_run: dict[str, A
         stored = sum(o["Size"] for o in objects)
         names = {o["Key"].rsplit("/", 1)[-1] for o in objects}
         assert {"model.safetensors", "manifest.json", "trainer_state.json"} <= names, names
-        # Boyut yuklenen nesnelerin toplamidir (manifest dahil).
+        # The size is the sum of the uploaded objects (manifest included).
         assert abs(stored - checkpoint["size_bytes"]) < 5_000, (stored, checkpoint["size_bytes"])
     for checkpoint in deleted:
         assert not s3_prefix_objects(checkpoint["s3_prefix"]), "retention nesneleri silmedi"
@@ -1495,14 +1495,14 @@ def test_tc_checkpoints_sizes_and_retention(researcher: Api, tc_run: dict[str, A
 
 
 def test_tc_best_checkpoint_survives_retention(researcher: Api, tc_run: dict[str, Any]) -> None:
-    """Kosunun 'en iyi' checkpoint'i (model versiyonunun kaynagi) retention'dan sag cikmali."""
+    """The run's 'best' checkpoint (source of the model version) must survive retention."""
     run = researcher.ok(researcher.get(f"/v1/runs/{tc_run['run_id']}"))
     everything = researcher.ok(
         researcher.get(f"/v1/runs/{tc_run['run_id']}/checkpoints", params={"include_deleted": True})
     )
     best = [c for c in everything if c["is_best"]]
     SHARED["tc_best"] = best
-    # BUG-training-14 (duzeltildi): retention en iyi checkpoint'i silmez.
+    # BUG-training-14 (fixed): retention does not delete the best checkpoint.
     assert not (best and best[0]["deleted_at"]), (
         f"retention en iyi checkpoint'i (step-{best[0]['step']}) sildi; model versiyonu "
         "silinmis agirliklara isaret eder"
@@ -1511,10 +1511,10 @@ def test_tc_best_checkpoint_survives_retention(researcher: Api, tc_run: dict[str
 
 
 def test_tc_checkpoint_metric_is_its_own(researcher: Api, tc_run: dict[str, Any]) -> None:
-    """Checkpoint'in metrik degeri, O ADIMDAKI degerlendirme sonucu olmali.
+    """A checkpoint's metric value must be the evaluation result AT THAT STEP.
 
-    PlatformCallback checkpoint'e `best_metric` (o ana kadarki en iyi) yaziyor.
-    Degerlendirme monoton degilse checkpoint baska bir adimin skorunu tasir.
+    PlatformCallback writes `best_metric` (the best so far) to the checkpoint.
+    If the evaluation is not monotonic, the checkpoint carries another step's score.
     """
     run_id = tc_run["run_id"]
     series = metric_series(researcher, run_id)
@@ -1535,8 +1535,8 @@ def test_tc_checkpoint_metric_is_its_own(researcher: Api, tc_run: dict[str, Any]
         "mismatches": mismatches,
     }
     _dump_perf()
-    # BUG-training-6 (duzeltildi): checkpoint o adimin degerini tasir. Eskiden
-    # uyusmazlik "beklenen hata" sayiliyor, uyusma "atlandi" gorunuyordu.
+    # BUG-training-6 (fixed): the checkpoint carries that step's value. Formerly a
+    # mismatch counted as an "expected failure" and a match showed as "skipped".
     assert not mismatches, f"checkpoint metrigi o adimin degerlendirmesi degil: {mismatches}"
 
 
@@ -1546,7 +1546,7 @@ def test_tc_final_metrics_and_model_version(researcher: Api, tc_run: dict[str, A
     for key in ("eval/f1_macro", "eval/accuracy", "eval/loss", "train/loss"):
         assert key in final, final.keys()
     assert 0.0 <= final["eval/accuracy"] <= 1.0
-    # fine_tuned_model_name verildi: taslak versiyon en iyi checkpoint'e bagli olusmali.
+    # fine_tuned_model_name given: a draft version tied to the best checkpoint must be created.
     job = tc_run["job"]
     assert job["fine_tuned_model_id"]
     versions = researcher.ok(researcher.get(f"/v1/models/{job['fine_tuned_model_id']}/versions"))
@@ -1575,8 +1575,9 @@ def test_tc_repro_package(researcher: Api, tc_run: dict[str, Any]) -> None:
     versions = repro.get("library_versions") or {}
     assert versions.get("torch") and versions.get("transformers"), versions
     assert versions.get("accelerator") in {"mps", "cuda", "cpu"}
-    # Konteynerde `.git` yok: commit derlemede imaja yazilir (core/build_info.py).
-    # Eskiden canlidaki her paket "commit saptanamadi" ile tekrarlanamazdi.
+    # The container has no `.git`: the commit is written into the image at build
+    # (core/build_info.py). Formerly every live bundle was unreproducible with
+    # "commit saptanamadi" (commit could not be determined).
     git = repro.get("git") or {}
     assert re.fullmatch(r"[0-9a-f]{40}", git.get("commit") or ""), git
     blockers = repro["environment"]["reproducibility"]["blockers"]
@@ -1585,8 +1586,9 @@ def test_tc_repro_package(researcher: Api, tc_run: dict[str, Any]) -> None:
     if image.get("resolved"):
         assert "revision" in image, image
     else:
-        # Host yolu (local-process, Mac): imaj yoktur ve bu acikca yazilir; ortamin
-        # kimligi kutuphane surumleri ile pip freeze'dedir, karar "reproducible" olamaz.
+        # Host path (local-process, Mac): there is no image and this is stated explicitly; the
+        # environment's identity is in the library versions and pip freeze, the verdict cannot
+        # be "reproducible".
         reproducibility = repro["environment"]["reproducibility"]
         assert "local-process" in (image.get("reason") or ""), image
         assert reproducibility["verdict"] != "reproducible", reproducibility
@@ -1657,10 +1659,10 @@ def test_tc_mlflow_logged(tc_run: dict[str, Any]) -> None:
 def test_tc_metric_accuracy_independent(
     researcher: Api, tc_run: dict[str, Any], datasets: dict[str, Any], tmp_path: Path
 ) -> None:
-    """Son checkpoint'i ayri bir surecte yukleyip dogrulama bolumunde dogrulugu yeniden hesapla.
+    """Load the last checkpoint in a separate process and recompute validation-split accuracy.
 
-    Mac'te host egitim ortami (training/.venv); NVIDIA kurulumunda egitim taban
-    imaji, agsiz, is konteynerlerinin HF onbellegi bagli.
+    On the Mac, the host training environment (training/.venv); on an NVIDIA install the
+    training base image, no network, with the job containers' HF cache mounted.
     """
     in_image = not TRAINING_PYTHON.exists()
     if in_image and not docker_image_exists(TRAINING_IMAGE):
@@ -1729,7 +1731,7 @@ print(json.dumps({"accuracy": float((preds == true).mean()), "f1_all": f1(range(
             "HF_HOME": str(HOST_HF_CACHE),
             **offline,
         }
-    completed = subprocess.run(  # noqa: S603 - sabit yorumlayici ya da docker
+    completed = subprocess.run(  # noqa: S603 - fixed interpreter or docker
         command,
         input=json.dumps(
             {
@@ -1785,10 +1787,11 @@ def test_tc_checkpoint_delete_requires_confirmation(admin: Api, tc_run: dict[str
 def test_tc_contributor_cannot_delete_checkpoint(
     researcher: Api, contributor: Api, project: dict[str, Any], tc_run: dict[str, Any]
 ) -> None:
-    """Silme (`training:delete`) bakimci ve sahipte; katkici kosuyu gorur, silemez.
+    """Deletion (`training:delete`) belongs to maintainer and owner; a contributor sees the run
+    but cannot delete it.
 
-    Projeyi acan arastirmaci sahiptir (RBAC, 0037): reddi o hesapla sinamak
-    yanlisti (silme yetkisi oldugu icin 409 `checkpoint` kurallarina takiliyordu)."""
+    The researcher who opened the project is the owner (RBAC, 0037): testing the rejection with
+    that account was wrong (with the delete permission it hit the 409 `checkpoint` rules)."""
     add_member(researcher, project["id"], contributor)
     alive = contributor.ok(contributor.get(f"/v1/runs/{tc_run['run_id']}/checkpoints"))
     response = contributor.post(
@@ -1803,7 +1806,7 @@ def test_tc_cleanup(cleanup_checkpoints: list[str], tc_run: dict[str, Any]) -> N
 
 
 # ===========================================================================
-# 4. Yasam dongusu: iptal, devam, erken durdurma
+# 4. Lifecycle: cancel, resume, early stopping
 # ===========================================================================
 
 
@@ -1817,9 +1820,9 @@ def test_cancel_running_job_and_resume(
     cleanup_checkpoints: list[str],
     module_cleanup: list[str],
 ) -> None:
-    """Calisan SFT isini iptal et, temiz durdugunu dogrula, checkpoint'ten devam et.
+    """Cancel a running SFT job, verify that it stops cleanly, resume from the checkpoint.
 
-    SFT (LoRA) secildi: adaptor checkpoint'leri birkac MB'dir, disk butcesini korur.
+    SFT (LoRA) was chosen: adapter checkpoints are a few MB, which protects the disk budget.
     """
     fingerprint = SHARED.get("sft_fingerprint")
     if not fingerprint:
@@ -1859,14 +1862,14 @@ def test_cancel_running_job_and_resume(
     cleanup_checkpoints.append(run_id)
     module_cleanup.append(run_id)
 
-    # Viewer iptal EDEMEZ.
+    # The viewer CANNOT cancel.
     assert viewer.post(f"/v1/training/jobs/{job['id']}/cancel", json={}).status_code == 403
 
-    # Is hala KOSARKEN "devam ettir": ayni checkpoint'ten ikinci bir kopya acilmamali.
+    # "Resume" while the job is still RUNNING: no second copy may start from the same checkpoint.
     premature = researcher.post(f"/v1/training/jobs/{job['id']}/resume", json={})
     SHARED["resume_while_running_status"] = premature.status_code
     if premature.status_code == 201:
-        # GPU mesgul; kopya kuyrukta beklerken iptal edilir (GPU harcanmaz).
+        # The GPU is busy; the copy is cancelled while it waits in the queue (no GPU spent).
         researcher.post(
             f"/v1/training/jobs/{premature.json()['id']}/cancel", json={"reason": "qa temizlik"}
         )
@@ -1893,7 +1896,7 @@ def test_cancel_running_job_and_resume(
     step_at_cancel = final["run"]["current_step"]
     assert 4 <= step_at_cancel < 60, step_at_cancel
 
-    # Temiz cikis: iptal ANINDA (duzenli kayit adimi disinda) bir checkpoint yazilmali.
+    # Clean exit: a checkpoint must be written AT cancel time (outside the regular save steps).
     checkpoints = researcher.ok(
         researcher.get(f"/v1/runs/{run_id}/checkpoints", params={"include_deleted": True})
     )
@@ -1905,7 +1908,7 @@ def test_cancel_running_job_and_resume(
     ]
     _dump_perf()
     assert last["size_bytes"] > 0
-    # "Temiz cikis" ayri testte degerlendirilir (yarisli; BUG-27): burada yalnizca kayit.
+    # "Clean exit" is judged in a separate test (racy; BUG-27): here only the record.
     error_events = [
         e["payload_json"] for e in run_events(researcher, run_id) if e["type"] == "error"
     ]
@@ -1915,16 +1918,16 @@ def test_cancel_running_job_and_resume(
         "error_events": error_events,
     }
     PERF["cancel"]["error_events"] = error_events
-    # Iptalde de retention uygulanir: keep_last_n=2 + keep_best_n=1 -> en fazla 3 canli.
-    # Sayim `post_processed_at`tan sonradir (wait_post_processing); eskiden repro
-    # paketi beklenirdi ve retention sayimdan sonra bitiyordu (canli, Spark 2026-10-25).
+    # Retention also applies on cancel: keep_last_n=2 + keep_best_n=1 -> at most 3 live.
+    # The count comes after `post_processed_at` (wait_post_processing); formerly the repro
+    # bundle was awaited and retention finished after the count (live, Spark 2026-10-25).
     assert len(alive) <= 3, [c["step"] for c in alive]
     logs = all_logs(researcher, run_id)
-    # SIGTERM satiri stdout'un SONUNDADIR; log pompasi kuyrugu kaybedebiliyor (BUG-24).
+    # The SIGTERM line is at the END of stdout; the log pump could lose the tail (BUG-24).
     PERF["cancel"]["sigterm_line_in_logs"] = any("SIGTERM" in line["message"] for line in logs)
     SHARED.setdefault("log_tail_runs", []).append(run_id)
 
-    # Devam: yeni is ayni checkpoint'ten baslar ve kalan adimlari kosar.
+    # Resume: the new job starts from the same checkpoint and runs the remaining steps.
     guard_disk(researcher, footprint_mb=100)
     resumed = researcher.ok(
         researcher.post(
@@ -1932,8 +1935,8 @@ def test_cancel_running_job_and_resume(
         ),
         201,
     )
-    # Devam isi `retry_of_job_id` TASIMAZ (o alan otomatik kucultmeli yeniden
-    # denemedir; BUG-training-8); kaynagi checkpoint'tir.
+    # The resume job does NOT CARRY `retry_of_job_id` (that field is the automatic
+    # shrink-and-retry; BUG-training-8); its source is the checkpoint.
     assert resumed["retry_of_job_id"] is None
     assert resumed["resume_from_checkpoint_id"] == last["id"]
     assert "resumed" in resumed["tags"]
@@ -1958,13 +1961,15 @@ def test_cancel_running_job_and_resume(
 
 
 def test_cancel_is_a_clean_exit() -> None:
-    """Iptal: surec mevcut adimi bitirir, checkpoint yazar, hatasiz cikar (KILAVUZ 5.6).
+    """Cancel: the process finishes the current step, writes a checkpoint, exits without error
+    (GUIDE 5.6).
 
-    Yarisli bir hata: platform SIGTERM'i surec GRUBUNA gonderiyor; SFT'nin DataLoader
-    isci surecleri (dataloader_num_workers=2) da oluyor ve ana surec iptal checkpoint'ini
-    yazarken `RuntimeError: DataLoader worker ... killed by signal: Terminated` ile dusuyor.
-    Cikis kodu 1 olsa da saglayici iptal edilmis isin kodunu 3'e cevirdigi icin is yine
-    'cancelled' gorunur. Duzeltildi (BUG-training-27): artik yalnizca ana surece sinyal gider.
+    A racy bug: the platform sent SIGTERM to the process GROUP; SFT's DataLoader
+    worker processes (dataloader_num_workers=2) died too, and the main process failed while
+    writing the cancel checkpoint with `RuntimeError: DataLoader worker ... killed by signal:
+    Terminated`. Even with exit code 1 the job still shows 'cancelled', because the provider
+    maps a cancelled job's code to 3. Fixed (BUG-training-27): now only the main process
+    gets the signal.
     """
     info = SHARED.get("cancel_clean")
     if info is None:
@@ -1999,11 +2004,11 @@ def test_resume_not_confused_with_oom_retry(researcher: Api) -> None:
 def test_resume_unsupported_template_rejected(
     researcher: Api, project: dict[str, Any], datasets: dict[str, Any]
 ) -> None:
-    """Tablo sablonu devam desteklemez.
+    """The tabular template does not support resume.
 
-    Gercek isin reddi (409 `resume_unsupported`) `test_tabular_real_training`
-    icinde dogrulanir. Burada ondan ONCE kosan bir kopyasi vardi; tablo isi
-    henuz olmadigi icin her kosuda atlaniyordu.
+    The rejection of the real job (409 `resume_unsupported`) is verified in
+    `test_tabular_real_training`. There used to be a copy here that ran BEFORE it; since the
+    tabular job did not exist yet, it was skipped on every run.
     """
     templates = {t["key"]: t for t in researcher.ok(researcher.get("/v1/templates"))}
     assert templates["tabular-classification"]["supports_resume"] is False
@@ -2023,7 +2028,7 @@ def test_early_stopping_requires_validation_split(
     response = researcher.post("/v1/training/jobs", json=body)
     assert response.status_code == 422, response.text[:300]
     assert response.json()["code"] == "early_stopping_without_validation"
-    # eval_every_n_steps=0 ile erken durdurma sema dogrulamasinda reddedilir.
+    # With eval_every_n_steps=0, early stopping is rejected by schema validation.
     response = researcher.post(
         "/v1/training/preflight",
         json={
@@ -2062,7 +2067,7 @@ def test_early_stopping_stops_training(
     cleanup_checkpoints: list[str],
     module_cleanup: list[str],
 ) -> None:
-    """Esik 0.5 iken hicbir degerlendirme 'iyilesme' sayilmaz: sabir 1 -> erken durmali."""
+    """With threshold 0.5 no evaluation counts as 'improvement': patience 1 -> must stop early."""
     fingerprint = SHARED.get("sft_fingerprint")
     if not fingerprint:
         pytest.skip("tokenizasyon onizlemesi alinamadi")
@@ -2140,9 +2145,9 @@ def test_early_stopping_with_schema_offered_metric(
     _dump_perf()
     assert final["status"] == "completed", final["error_message"]
 
-    # Ozet = kaydedilen model; grafik = her adimin kendi olcumu. En iyi
-    # checkpoint geri yuklendiyse olcumu `final_metrics` olayi olarak gelir
-    # ve son adima ikinci bir nokta olarak YAZILMAZ.
+    # Summary = the saved model; chart = each step's own measurement. If the best
+    # checkpoint was restored, its measurement arrives as a `final_metrics` event
+    # and is NOT WRITTEN as a second point on the last step.
     run_id = final["run"]["id"]
     series = metric_series(researcher, run_id)
     summary = final["run"]["final_metrics_json"]
@@ -2155,7 +2160,7 @@ def test_early_stopping_with_schema_offered_metric(
         for key, value in payload["metrics"].items():
             assert summary[key] == pytest.approx(value), key
         points = {p["step"]: p["value"] for p in series["eval/f1_micro"]}
-        # Ayni model, ayni veri: en iyi adimin olcumu kaydedilen modelinkiyle ayni.
+        # Same model, same data: the best step's measurement equals the saved model's.
         assert points[best_step] == pytest.approx(payload["metrics"]["eval/f1_micro"], abs=1e-6)
         observed["last_step_value"] = points.get(last_step)
     else:
@@ -2165,9 +2170,9 @@ def test_early_stopping_with_schema_offered_metric(
     _dump_perf()
 
 
-# BUG-training-20 (duzeltildi, `runner.failure_message`): betigin bildirdigi ozgul hata
-# eskiden genel "calisma zamani hatasi" metniyle eziliyordu. Isaret kaldirilmamisti:
-# kosu dustugunde test "beklenmedik gecis" ile kirmizi olurdu.
+# BUG-training-20 (fixed, `runner.failure_message`): the specific error reported by the script
+# used to be overwritten by the generic "runtime error" text. The marker had not been removed:
+# when the run failed, the test would go red with an "unexpected pass".
 def test_failed_job_keeps_script_error_message() -> None:
     value = SHARED.get("es_f1micro_error")
     if value is None:
@@ -2179,7 +2184,7 @@ def test_failed_job_keeps_script_error_message() -> None:
 
 
 # ===========================================================================
-# 5. Diger sablonlar: SFT, tercih (ORPO), token siniflandirma, tablo
+# 5. Other templates: SFT, preference (ORPO), token classification, tabular
 # ===========================================================================
 
 
@@ -2258,8 +2263,8 @@ def test_llm_sft_lora_real_training(
         researcher,
         project=project,
         template_key="llm-sft-lora",
-        # Yuksek LR + her adimda eval/kayit: eval_loss dalgalanir; checkpoint metrigi
-        # (BUG-training-6) gozlemlenebilir. LoRA checkpoint'leri birkac MB'dir.
+        # High LR + eval/save on every step: eval_loss fluctuates; the checkpoint metric
+        # (BUG-training-6) becomes observable. LoRA checkpoints are a few MB.
         config=llm_config(
             max_steps=6,
             learning_rate=1e-3,
@@ -2286,13 +2291,13 @@ def test_llm_sft_lora_real_training(
     samples = researcher.ok(researcher.get(f"/v1/runs/{result['run_id']}/samples"))
     assert samples["steps"], "uretim ornegi yok"
     assert samples["samples"][0]["prompt"].startswith("SSH")
-    # LoRA checkpoint'i adaptordur, tam model degil.
+    # A LoRA checkpoint is an adapter, not a full model.
     checkpoints = researcher.ok(researcher.get(f"/v1/runs/{result['run_id']}/checkpoints"))
     names = {o["Key"].rsplit("/", 1)[-1] for o in s3_prefix_objects(checkpoints[0]["s3_prefix"])}
     assert "adapter_config.json" in names, names
     SHARED["sft_job"] = result["job"]
-    # Zincirleme adayi ve run-preview init_from kontrolu BURADA yapilir: test sonunda
-    # checkpoint'ler silinir ve silinmis agirlikli versiyon aday listesinden duser.
+    # The chaining candidate and the run-preview init_from check are done HERE: at the end of
+    # the test the checkpoints are deleted and a version with deleted weights drops off the list.
     candidates = researcher.ok(
         researcher.get(
             "/v1/training/init-from-candidates",
@@ -2321,7 +2326,7 @@ def test_llm_sft_lora_real_training(
 
 
 def test_reported_throughput_matches_trainer_average(researcher: Api) -> None:
-    """Devam kosusu: 47 adim, her adimda log, 3 adimda bir kayit (son aralikta kayit+yukleme)."""
+    """Resume run: 47 steps, log every step, save every 3 steps (save+upload in the last span)."""
     job_id = SHARED.get("resumed_job_id")
     if not job_id:
         pytest.skip("devam kosusu yok")
@@ -2334,7 +2339,7 @@ def test_reported_throughput_matches_trainer_average(researcher: Api) -> None:
 
 
 def test_sft_checkpoint_metric_is_its_own(researcher: Api) -> None:
-    """SFT kosusunda checkpoint.metric_value == o adimin eval/loss degeri mi."""
+    """In the SFT run, is checkpoint.metric_value == that step's eval/loss value."""
     run_id = SHARED.get("sft_run_id")
     if not run_id:
         pytest.skip("SFT kosusu yok")
@@ -2358,7 +2363,7 @@ def test_sft_checkpoint_metric_is_its_own(researcher: Api) -> None:
         "mismatches": mismatches,
     }
     _dump_perf()
-    # BUG-training-6 (duzeltildi): checkpoint o adimin eval_loss'unu tasir.
+    # BUG-training-6 (fixed): the checkpoint carries that step's eval_loss.
     assert not mismatches, f"checkpoint metrigi o adimin eval_loss'u degil: {mismatches}"
 
 
@@ -2402,7 +2407,7 @@ def test_llm_orpo_real_training(
         ),
         dataset_version_id=datasets["pref"]["version_id"],
         base_model_id=models[QWEN_SMALL]["id"],
-        # Checkpoint'ler devam testinde (test_orpo_resume_...) silinir.
+        # The checkpoints are deleted in the resume test (test_orpo_resume_...).
         cleanup=[],
         module_cleanup=module_cleanup,
         tokenization_preview_fingerprint=preview["fingerprint"],
@@ -2459,7 +2464,7 @@ def test_token_classification_real_training(
         researcher,
         project=project,
         template_key="token-classification",
-        # eval_every_n_steps=0 bilincli: sema "0 = periyodik degerlendirme yok" der.
+        # eval_every_n_steps=0 on purpose: the schema says "0 = no periodic evaluation".
         config={
             "max_steps": 8,
             "per_device_batch_size": 16,
@@ -2494,7 +2499,7 @@ def test_eval_every_zero_disables_periodic_eval() -> None:
     steps = SHARED.get("token_eval_steps")
     if steps is None:
         pytest.skip("token siniflandirma kosusu yok")
-    # Son degerlendirme (egitim sonu, adim 8) disinda ara degerlendirme olmamali.
+    # Apart from the final evaluation (end of training, step 8) there must be no interim one.
     assert [s for s in steps if s < 8] == [], steps
 
 
@@ -2525,7 +2530,7 @@ def test_tabular_real_training(
     _dump_perf()
     assert bool(job["run"]["mlflow_run_id"]) is MLFLOW_ON
     assert researcher.ok(researcher.get(f"/v1/runs/{result['run_id']}/repro-url"))["url"]
-    # Devam desteklenmez: acik bir hatayla reddedilmeli.
+    # Resume is not supported: it must be rejected with a clear error.
     response = researcher.post(f"/v1/training/jobs/{job['id']}/resume", json={})
     assert response.status_code == 409
     assert response.json()["code"] == "resume_unsupported"
@@ -2559,7 +2564,7 @@ def test_orpo_metric_names_are_consistent() -> None:
 
 
 def test_run_compare_training_runs(researcher: Api) -> None:
-    """Karsilastirma: ortak degerlendirme seti yoksa hukum uretilmez, veri kimligi yazilir."""
+    """Comparison: without a shared eval set no verdict is produced; data identity is written."""
     tc_job = SHARED.get("tc_job_id")
     token_job = SHARED.get("token_job_id")
     resumed_job = SHARED.get("resumed_job_id")
@@ -2576,8 +2581,8 @@ def test_run_compare_training_runs(researcher: Api) -> None:
     assert body["same_data"] is False and body["same_split"] is False
     observations = {"different_data": {k: body[k] for k in ("same_data", "same_split", "summary")}}
     if resumed_job and SHARED.get("resumed_source_job_id"):
-        # Devam isi `retry_of_job_id` tasimaz (BUG-training-8); kaynak is
-        # iptal testinde kaydedilir.
+        # The resume job does not carry `retry_of_job_id` (BUG-training-8); the source job
+        # is recorded in the cancel test.
         source = SHARED["resumed_source_job_id"]
         same = researcher.ok(
             researcher.get(
@@ -2590,7 +2595,7 @@ def test_run_compare_training_runs(researcher: Api) -> None:
         observations["same_data"] = {k: same[k] for k in ("same_data", "same_split", "summary")}
     PERF.setdefault("observations", {})["compare"] = observations
     _dump_perf()
-    # Negatifler.
+    # Negatives.
     assert researcher.get("/v1/runs/compare", params={"jobs": tc_job}).status_code == 422
     assert researcher.get("/v1/runs/compare", params={"jobs": "x,y"}).status_code == 422
     six = ",".join(str(uuid.uuid4()) for _ in range(6))
@@ -2600,7 +2605,7 @@ def test_run_compare_training_runs(researcher: Api) -> None:
 
 
 # ===========================================================================
-# 6. Kota ve yonetisim
+# 6. Quota and governance
 # ===========================================================================
 
 
@@ -2619,7 +2624,7 @@ def test_quota_zero_blocks_training_then_restored(
         "dataset_version_id": datasets["tc"]["version_id"],
         "base_model_id": models[MINILM]["id"],
     }
-    # Governance yalnizca yoneticiye acik.
+    # Governance is open only to admins.
     denied = researcher.put(
         f"/v1/projects/{project['id']}/governance",
         json={"require_two_person": False, "quota_gpu_hours_month": 0, "quota_storage_gb": None},
@@ -2691,7 +2696,7 @@ def test_quota_blocks_sweep_with_error() -> None:
 
 
 # ===========================================================================
-# 7. Statik: yon (lower-is-better) tutarliligi ve orphan
+# 7. Static: direction (lower-is-better) consistency and orphans
 # ===========================================================================
 
 
@@ -2714,8 +2719,8 @@ def test_training_side_wer_direction_is_lower_is_better() -> None:
     )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
-    # early_stop.py metrik yonunu `common.metric_semantics`'ten alir (tek kaynak);
-    # betik konteynerde /app altinda calisir, burada training/ yola eklenir.
+    # early_stop.py takes the metric direction from `common.metric_semantics` (single source);
+    # the script runs under /app in the container, here training/ is added to the path.
     sys.path.insert(0, str(REPO / "training"))
     try:
         spec.loader.exec_module(module)
@@ -2737,7 +2742,7 @@ def test_training_side_wer_direction_is_lower_is_better() -> None:
             "    cb.on_evaluate(None, None, None, metrics={'eval_wer_normalized': wer})\n"
             "print(cb.best_metric)\n"
         )
-        completed = subprocess.run(  # noqa: S603 - sabit yorumlayici
+        completed = subprocess.run(  # noqa: S603 - fixed interpreter
             [str(TRAINING_PYTHON), "-c", script],
             capture_output=True,
             text=True,
@@ -2756,10 +2761,10 @@ def test_training_side_wer_direction_is_lower_is_better() -> None:
 
 
 def test_backend_wer_direction_is_lower_is_better() -> None:
-    """Sunucu tarafi (retention + en iyi checkpoint secimi) WER'i dusuk-iyi saymali.
+    """The server side (retention + best checkpoint selection) must treat WER as lower-is-better.
 
-    Not: 136f3ba (metric_semantics) ile duzeltildi; calisan yigin daha eski kodla
-    ayaga kalktiysa canli davranis farkli olabilir.
+    Note: fixed by 136f3ba (metric_semantics); if the running stack came up with older
+    code, the live behaviour may differ.
     """
     from types import SimpleNamespace
 

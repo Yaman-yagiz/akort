@@ -1,4 +1,4 @@
-"""Dashboard verileri (Bolum 14.4)."""
+"""Dashboard data (Section 14.4)."""
 
 from __future__ import annotations
 
@@ -39,21 +39,21 @@ _SelectT = TypeVar("_SelectT", bound=Select[Any])
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
-# Panelde "dikkat gerektirenler" icin geriye bakilan pencere.
+# Look-back window for "needs attention" on the dashboard.
 ATTENTION_WINDOW = timedelta(days=7)
 
 
 class _Scope:
-    """Sorgulari secili (ya da gorulebilir) projelere daraltir."""
+    """Narrow queries to the selected (or visible) projects."""
 
     def __init__(self, project_id: uuid.UUID | None, visible: list[uuid.UUID] | None) -> None:
         self.project_id = project_id
         self.visible = visible
 
     def __call__(self, stmt: _SelectT, column: Any) -> _SelectT:
-        """Donus tipi girdiyle AYNI tutulur (TypeVar). `Any` dondurulurse
-        `select(TrainingRun)` sonrasi satirlarin tipi kayboluyor ve
-        `run.job_id` gibi erisimler sessizce denetlenmeden geciyordu.
+        """The return type is kept the SAME as the input (TypeVar). If `Any` were
+        returned, the row type would be lost after `select(TrainingRun)` and
+        accesses such as `run.job_id` would silently pass unchecked.
         """
         if self.project_id is not None:
             return stmt.where(column == self.project_id)
@@ -63,9 +63,9 @@ class _Scope:
 
 
 async def _scope_for(session: DbSession, user: CurrentUser, project_id: uuid.UUID | None) -> _Scope:
-    # Proje secildiyse erisim denetlenir; secilmediyse kullanicinin
-    # gorebildigi projelerle sinirlanir. Eskiden ikisi de yoktu: herhangi
-    # bir kullanici baska projelerin sayilarini ve kosu adlarini goruyordu.
+    # If a project was chosen, access is checked; if not, it is limited to the
+    # projects the user can see. Neither used to exist: any user could see
+    # other projects' counts and run names.
     if project_id is not None:
         await get_project_for_user(session, project_id, user)
         return _Scope(project_id, None)
@@ -86,11 +86,11 @@ async def pulse(
     user: CurrentUser,
     project_id: uuid.UUID | None = Query(default=None),
 ) -> dict[str, Any]:
-    """Her sayfada acik duran menu icin TEK ve hafif istek.
+    """A SINGLE, light request for the menu that stays open on every page.
 
-    Eskiden kenar cubugu her 10 saniyede tam altyapi ozetini (dugumler,
-    telemetri, host ajani, kuyruk listesi) cekiyordu; menude calisan is ve
-    bekleyen onay sayisi ise hic yoktu. Burada yalnizca sayilar doner.
+    The sidebar used to fetch the full infrastructure summary (nodes, telemetry,
+    host agent, queue list) every 10 seconds; yet the menu had no count of running
+    jobs or pending approvals at all. Only counts are returned here.
     """
     scoped = await _scope_for(session, user, project_id)
     running = await _count(
@@ -118,16 +118,16 @@ async def pulse(
             ApprovalRequest.project_id,
         ),
     )
-    # Makine duzeyindeki kuyruk: Altyapi sayfasindaki listeyle ayni kaynak
-    # (veritabani), egitim + export. Proje kapsami yok; kuyruk ortaktir.
+    # Machine-level queue: the same source (database) as the list on the
+    # Infrastructure page, training + export. No project scope; the queue is shared.
     queue_total = await _count(
         session, select(func.count(TrainingJob.id)).where(TrainingJob.status == JobStatus.QUEUED)
     ) + await _count(
         session, select(func.count(ExportJob.id)).where(ExportJob.status == ExportStatus.QUEUED)
     )
-    # En son ornek = dugumlerin son orneklerinin en yenisi. Tum tabloyu
-    # `ts`'e gore siralamak (her sekmede 20 sn'de bir) 1M ornekte ~70 ms
-    # tam tarama demekti; dugum basina `(node_id, ts)` indeksi tek satir okur.
+    # Latest sample = the newest of the nodes' latest samples. Sorting the whole
+    # table by `ts` (every 20 s in every tab) meant a ~70 ms full scan with 1M
+    # samples; the per-node `(node_id, ts)` index reads a single row.
     nodes = {node.id: node for node in (await session.execute(select(ComputeNode))).scalars()}
     latest = max(
         (await latest_telemetry_by_node(session, list(nodes))).values(),
@@ -146,14 +146,14 @@ async def pulse(
             "threshold_percent": disk.threshold_percent,
             "over_threshold": disk.over_threshold,
         },
-        # Olculmemisse None: arayuz tahmin uretmez. `ts` ile arayuz eski olcumu
-        # (is bittikten sonra kalan son ornek) "simdi" gibi gostermez.
+        # None if not measured: the UI produces no estimate. With `ts` the UI does not
+        # show an old measurement (the last sample left after a job ended) as "now".
         "vram": (
             {
                 "used_mb": latest.vram_used_mb,
                 "total_mb": latest.vram_total_mb,
                 "ts": latest.ts,
-                # Birlesik bellekte deger sistemin bellek kullanimidir.
+                # With unified memory the value is the system's memory usage.
                 "unified_memory": bool(getattr(sampled_node, "unified_memory", False)),
             }
             if latest is not None
@@ -199,8 +199,8 @@ async def dashboard(
             )
         ).scalar_one()
     )
-    # Versiyonun projesi modelden gelir; eskiden bu sayi projeye kapsanmiyordu
-    # (bos projede "Promote versiyon: 3").
+    # The version's project comes from the model; this count used to not be scoped
+    # to the project ("Promoted versions: 3" in an empty project).
     promoted_count = int(
         (
             await session.execute(
@@ -230,7 +230,7 @@ async def dashboard(
             )
         ).scalars()
     )
-    # Her aktif isin son kosusu TEK sorguda (eskiden is basina bir sorgu).
+    # The last run of every active job in ONE query (it used to be one query per job).
     active_runs: dict[uuid.UUID, TrainingRun] = {}
     if active_jobs:
         active_runs = {
@@ -263,7 +263,7 @@ async def dashboard(
             }
         )
 
-    # Tek sorgu: eskiden her kosu icin ayri bir is sorgusu atiliyordu (N+1).
+    # One query: a separate job query used to be sent for each run (N+1).
     recent_rows = (
         await session.execute(
             scoped(
@@ -301,9 +301,9 @@ async def dashboard(
             }
         )
 
-    # Toplam GPU saati: kota ile AYNI kosu basina tanim
-    # (`resources.GPU_HOURS_DEFINITION`). Eskiden demo kosulari dahil,
-    # sahipsiz kosular haric ham sure toplamiydi.
+    # Total GPU hours: the SAME per-run definition as the quota
+    # (`resources.GPU_HOURS_DEFINITION`). It used to be a raw sum of durations,
+    # including demo runs and excluding orphaned runs.
     total_seconds = int(
         (
             await session.execute(
@@ -318,12 +318,12 @@ async def dashboard(
         or 0
     )
 
-    # En iyi sonuclar: son 30 gun, SABLON BASINA birincil metrige gore.
-    # Eskiden her anahtar ayri ayri "en iyi" seciliyordu; `learning_rate`,
-    # `epoch` gibi kalite olmayan sayilar da "en iyi metrik" diye listeleniyordu
-    # ve farkli gorevlerin metrikleri birbirine karisiyordu.
-    # Yalnizca gereken kolonlar: pencere binlerce kosu icerebilir ve eskiden
-    # her biri icin kosu + is nesnesi (repro_json, config_json ...) yukleniyordu.
+    # Best results: last 30 days, by primary metric PER TEMPLATE.
+    # The "best" used to be chosen separately for every key; numbers that are not
+    # quality, such as `learning_rate` and `epoch`, were also listed as "best
+    # metric", and metrics of different tasks were mixed together.
+    # Only the needed columns: the window can contain thousands of runs and a run +
+    # job object (repro_json, config_json ...) used to be loaded for each one.
     since = utcnow() - timedelta(days=30)
     best_metrics: dict[str, Any] = {}
     for run_id, final_metrics, job_id, template_key, job_name, preferred in (
@@ -368,9 +368,9 @@ async def dashboard(
         ).scalar_one()
     )
 
-    # Bu kurulumda GERCEKTEN is alan dugum: aktif saglayiciya bagli, en son
-    # nabiz gonderen. Pano yalnizca .env'deki hedef GPU'yu gosterirse,
-    # MacBook uzerinde "NVIDIA GeForce RTX 4060" yazar.
+    # The node that REALLY takes jobs on this install: bound to the active provider,
+    # the last to send a heartbeat. If the dashboard showed only the target GPU from
+    # .env, it would say "NVIDIA GeForce RTX 4060" on a MacBook.
     detected_node = (
         await session.execute(
             select(ComputeNode)
@@ -382,7 +382,7 @@ async def dashboard(
         )
     ).scalar_one_or_none()
 
-    # On-ucusla AYNI dugum ve AYNI kapasite kurali.
+    # The SAME node and the SAME capacity rule as preflight.
     from app.services import nodes
     from app.services.training_jobs import _node_capacity_mb
 
@@ -408,21 +408,21 @@ async def dashboard(
         "attention": attention,
         "disk": disk.to_dict(),
         "gpu": {
-            # Yapilandirilan degerler PLANLAMA BUTCESIDIR: on-ucus ve
-            # kapasite hesabi bunlari kullanir ve hedef makineyi tarif
-            # eder. Uzerinde calisilan makine baska olabilir.
+            # The configured values are the PLANNING BUDGET: preflight and the
+            # capacity calculation use them and they describe the target
+            # machine. The machine being worked on may be a different one.
             "name": settings.gpu_name,
             "vram_total_mb": settings.gpu_vram_total_mb,
             "provider": settings.compute_provider,
-            # Bu makinede gercekten raporlanan dugum. Yoksa None kalir;
-            # tahmin uretilmez.
+            # The node actually reported on this machine. Stays None if absent;
+            # no estimate is produced.
             "detected_name": detected_node.gpu_model if detected_node else None,
             "detected_vram_total_mb": (detected_node.vram_total_mb if detected_node else None),
             "detected_hostname": detected_node.hostname if detected_node else None,
-            # On-ucusun GERCEKTEN karsilastirdigi kapasite ve kaynagi: olculen
-            # dugum, yoksa etkin donanim profili (tek kaynak, BUG-DEPLOY-6).
-            # `vram_total_mb` yalnizca yapilandirma degeridir; eskiden panel onu
-            # "planlama butcesi" diye gosteriyordu (36 GB'lik makinede 8 GiB).
+            # The capacity preflight REALLY compares against and its source: the
+            # measured node, otherwise the active hardware profile (single source,
+            # BUG-DEPLOY-6). `vram_total_mb` is only the configured value; the dashboard
+            # used to show it as the "planning budget" (8 GiB on a 36 GB machine).
             "capacity_mb": capacity_mb,
             "capacity_source": capacity_source,
         },
@@ -430,11 +430,11 @@ async def dashboard(
 
 
 async def _lifecycle(session: DbSession, scoped: _Scope) -> dict[str, int]:
-    """Ilk model yolunun adimlari icin GERCEK sayilar.
+    """REAL counts for the steps of the first-model path.
 
-    Panel'deki yol haritasi bunlardan hesaplanir; sahte ilerleme yoktur.
-    "Veri seti" adimi icin veri setinin varligi yetmez: egitim ancak HAZIR
-    (dogrulanmis) bir versiyonla baslar.
+    The roadmap on the dashboard is computed from these; there is no fake progress.
+    For the "Dataset" step the existence of a dataset is not enough: training
+    starts only with a READY (validated) version.
     """
     ready_datasets = await _count(
         session,
@@ -488,8 +488,8 @@ async def _lifecycle(session: DbSession, scoped: _Scope) -> dict[str, int]:
 
 
 async def _attention(session: DbSession, scoped: _Scope) -> dict[str, Any]:
-    """Eyleme donuk ogeler: basarisiz kosular, bekleyen onaylar, kopan isler
-    ve disk icin en cok yer tutan (korunmayan) checkpoint'ler."""
+    """Actionable items: failed runs, pending approvals, orphaned jobs and the
+    (unprotected) checkpoints that take the most disk space."""
     since = utcnow() - ATTENTION_WINDOW
     failed_filter = (
         TrainingJob.status == JobStatus.FAILED,
@@ -559,8 +559,8 @@ async def _attention(session: DbSession, scoped: _Scope) -> dict[str, Any]:
         "failed_runs_total": failed_total,
         "pending_approvals": pending_approvals,
         "orphaned_jobs": orphaned,
-        # Silinebilir alan: korunan checkpoint'ler (en iyi / versiyona bagli)
-        # sayilmaz, cunku onlar temizlikle geri kazanilmaz.
+        # Reclaimable space: protected checkpoints (best / tied to a version) are
+        # not counted, because cleanup does not reclaim them.
         "checkpoint_heavy_runs": [
             {
                 "job_id": str(job_id),

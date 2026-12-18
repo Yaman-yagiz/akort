@@ -1,12 +1,12 @@
-"""ComputeProvider arayuzu (Bolum 4.1 / 6.6).
+"""ComputeProvider interface (Section 4.1 / 6.6).
 
-Soyut arayuz; ilk ve tek gercek implementasyon `local-docker`. Ek olarak
-GPU'suz makinelerde UI ve orkestrasyon akisini uctan uca test edebilmek icin
-`mock` implementasyonu vardir. Ikisi de tam implement edilir; mock gercek
-runner'in YERINE GECMEZ.
+Abstract interface; the first and only real implementation is `local-docker`. There is
+also a `mock` implementation for testing the UI and orchestration flow end to end on
+machines without a GPU. Both are fully implemented; mock does NOT REPLACE the real
+runner.
 
-Remote provider (DGX/Slurm/K8s) bu surumde IMPLEMENT EDILMEZ (Bolum 18);
-arayuz ince tutulmustur.
+A remote provider (DGX/Slurm/K8s) is NOT IMPLEMENTED in this version (Section 18);
+the interface is kept thin.
 """
 
 from __future__ import annotations
@@ -24,14 +24,13 @@ _ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]")
 
 
 def terminal_line(text: str) -> str:
-    """Satirin terminalde gorunen hali.
+    """How the line looks in a terminal.
 
-    tqdm gibi ilerleme cubuklari satiri `\r` ile bastan yazar; `\n` yalnizca
-    cubuk kapaninca gelir. Satir oldugu gibi kaydedilince yuzlerce guncelleme
-    tek kayitta ust uste biniyordu (host sureci) ya da her guncelleme ayri bir
-    log satiri oluyordu (Docker). Terminal gibi yalnizca son guncelleme kalir.
-    Imlec/renk kacis dizileri (tqdm'in ic ice cubuklarda yazdigi `ESC[A`)
-    ekranda "[A" diye gorundugu icin atilir.
+    Progress bars such as tqdm rewrite the line from the start with `\r`; `\n` comes only
+    when the bar closes. Storing the line as is piled hundreds of updates into one
+    record (host process) or turned every update into a separate log line (Docker). As
+    in a terminal, only the last update is kept. Cursor/color escape sequences (the
+    `ESC[A` tqdm writes for nested bars) are dropped because they show up on screen as "[A".
     """
     if "\x1b" in text:
         text = _ANSI_ESCAPE.sub("", text)
@@ -44,13 +43,12 @@ def terminal_line(text: str) -> str:
 
 
 class LineAssembler:
-    """Parca parca gelen cikti akisindan satir kurar.
+    """Builds lines from an output stream that arrives in chunks.
 
-    Docker log cercevesi satir sinirina denk gelmez: bir satir iki parcada
-    gelebilir, bir parca birden cok satir tasiyabilir, cok baytli bir UTF-8
-    karakteri ikiye bolunebilir. Kapanmamis ilerleme cubugunun yalnizca son
-    guncellemesi tutulur; `\n` hic gelmezse satir `limit` karakterde kesilir,
-    bellek sinirli kalir.
+    Docker log frames do not align with line boundaries: a line can arrive in two
+    chunks, a chunk can carry several lines, and a multi-byte UTF-8 character can be
+    split in two. Only the last update of an unclosed progress bar is kept; if `\n`
+    never arrives, the line is cut at `limit` characters, so memory stays bounded.
     """
 
     def __init__(self, limit: int = 1024 * 1024) -> None:
@@ -78,10 +76,10 @@ class LineAssembler:
 
 @dataclass(frozen=True, slots=True)
 class S3Credentials:
-    """Bir ise ozel GECICI S3 kimligi (MinIO STS, bkz. services/scoped_credentials.py).
+    """Job-scoped TEMPORARY S3 credentials (MinIO STS, see services/scoped_credentials.py).
 
-    Degerler hicbir `repr`'e, loga, API yanitina ya da config.json'a girmez;
-    yalnizca saglayicinin kurdugu surec ortamina (AWS_*) yazilir.
+    The values never go into any `repr`, log, API response or config.json; they are
+    written only into the process environment the provider sets up (AWS_*).
     """
 
     access_key_id: str = field(repr=False)
@@ -90,7 +88,7 @@ class S3Credentials:
     expires_at: datetime | None = None
 
     def environment(self) -> dict[str, str]:
-        """Is surecinin ortamina girecek AWS degiskenleri."""
+        """AWS variables for the job process environment."""
         return {
             "AWS_ACCESS_KEY_ID": self.access_key_id,
             "AWS_SECRET_ACCESS_KEY": self.secret_access_key,
@@ -100,7 +98,7 @@ class S3Credentials:
 
 @dataclass(slots=True)
 class RunSpec:
-    """Bir egitim calistirmasinin platformdan gelen tam tanimi."""
+    """Full definition of a training run as it comes from the platform."""
 
     job_id: uuid.UUID
     run_id: uuid.UUID
@@ -112,40 +110,40 @@ class RunSpec:
     job_token: str
     mlflow_run_id: str | None = None
     env: dict[str, str] = field(default_factory=dict)
-    # Konteyner platforma OLAY bildirecek mi. Egitim kosulari bildirir;
-    # RAG gomme uretimi gibi isler bildirmez cunku arkalarinda bir
-    # `TrainingRun` YOKTUR ve olay ucu onlari 404 ile reddeder.
+    # Will the container report EVENTS to the platform? Training runs do;
+    # jobs such as RAG embedding generation do not, because there is NO
+    # `TrainingRun` behind them and the event endpoint rejects them with 404.
     #
-    # Yanlis olan reddedilmesi degildi - yanlis olan, kullanamayacagi bir
-    # ucu konteynere vermekti. Her olay grubu icin
-    # "[reporter] olay reddedildi: 404 · Run bulunamadi" basiliyor ve
-    # gercek hata bu gurultunun icinde kayboluyordu. B7 (reranker hic
-    # calismiyordu) tam bu yuzden gec fark edildi.
+    # The rejection was not the problem - the problem was giving the container an
+    # endpoint it could not use. For every event batch
+    # "[reporter] olay reddedildi: 404 · Run bulunamadi" was printed and the
+    # real error got lost in that noise. B7 (the reranker never
+    # ran) was noticed late for exactly this reason.
     reports_events: bool = True
     gpu_required: bool = True
-    # Bellek defterindeki ayirma (MB, services/admission). Doluysa CUDA tavani buna
-    # gore konur: tahminini asan is yalnizca kendisi OOM ile duser.
+    # Reservation in the memory ledger (MB, services/admission). If set, the CUDA cap is
+    # derived from it: a job that exceeds its estimate is the only one to fail with OOM.
     memory_reservation_mb: int | None = None
-    # Isin kartinin NVML dizini (services/gpu_devices). Konteyner yalnizca bu
-    # karti gorur; icerde kart `cuda:0`dir. None: kart bilinmiyor, konteyner
-    # butun kartlari alir (eski davranis).
+    # NVML index of the job's card (services/gpu_devices). The container sees only this
+    # card; inside it the card is `cuda:0`. None: card unknown, the container
+    # gets all cards (old behaviour).
     device_index: int | None = None
-    # Model indirme gerekiyorsa aga cikis bilincli bir konfigurasyondur (13.1).
-    # False: local-docker isi `internal: true` agda (TRAINING_ISOLATED_NETWORK)
-    # kosar; her iki saglayicida Hugging Face cevrimdisi kipe alinir.
+    # If a model download is needed, network egress is a deliberate configuration (13.1).
+    # False: the local-docker job runs on an `internal: true` network
+    # (TRAINING_ISOLATED_NETWORK); on both providers Hugging Face is put into offline mode.
     allow_egress: bool = False
-    # Hugging Face token'i (P8, services/hf_access): `none` verilmez,
-    # `download` indirme token'i (kapali/ozel model), `publish` yayin token'i
-    # (yalnizca Hub'a yayin). Eskiden her ise kayitli token veriliyordu.
+    # Hugging Face token (P8, services/hf_access): `none` gives no token, `download` the
+    # download token (gated/private model), `publish` the publish token
+    # (Hub publishing only). Every job used to get the stored token.
     hf_access: str = "none"
     timeout_seconds: int | None = None
-    # Ise ozel gecici S3 kimligi. None: `S3_CREDENTIAL_MODE=root` (acik
-    # secim) ya da kimlik gerektirmeyen saglayici (mock). `scoped` kipte
-    # gercek saglayici kimliksiz spec'i REDDEDER; root'a sessizce dusmez.
+    # Job-scoped temporary S3 credentials. None: `S3_CREDENTIAL_MODE=root` (an explicit
+    # choice) or a provider that needs no credentials (mock). In `scoped` mode the real
+    # provider REJECTS a spec without credentials; it does not silently fall back to root.
     s3_credentials: S3Credentials | None = field(default=None, repr=False)
-    # Uzun omurlu is (cikarim oturumu): ciktisi bu dosyaya yazilir, boruya
-    # degil. Baslatan kosucu donunce boruyu okuyan kalmaz; dolan boru sureci
-    # kilitlerdi. Konteyner saglayicisi kendi log deposunu kullanir.
+    # Long-lived job (inference session): its output is written to this file, not to the
+    # pipe. Once the starting runner returns nobody reads the pipe; a full pipe would
+    # block the process. The container provider uses its own log store.
     log_file: str | None = None
 
 
@@ -181,25 +179,25 @@ class NodeInfo:
 class GpuSample:
     vram_used_mb: int
     vram_total_mb: int
-    # None = bu host kullanim yuzdesini olcemiyor (ornegin macOS, ayricalik
-    # olmadan GPU mesguliyetini raporlamaz). 0.0 yazmak uydurma metrik olur.
+    # None = this host cannot measure the utilization percent (e.g. macOS does not
+    # report GPU utilization without privileges). Writing 0.0 would be a made-up metric.
     utilization_percent: float | None
     temperature_c: float | None = None
     power_watts: float | None = None
     throttling: bool = False
-    # "Kullanim" neyin olcumu: nvml (kartin bellegi), unified-system-memory
-    # (birlesik bellekte sistem belleginin kullanimi), process_rss (Mac: surec
-    # agacinin RSS'i). Tepe bellegin etiketi buradan kurulur.
+    # What "usage" measures: nvml (the card's memory), unified-system-memory
+    # (system memory usage on unified memory), process_rss (Mac: RSS of the process
+    # tree). The peak memory label is built from this.
     memory_source: str | None = None
 
 
 @dataclass(slots=True)
 class Workload:
-    """Saglayicinin baslattigi ve hala var olan bir is (konteyner ya da surec).
+    """A job (container or process) that the provider started and that still exists.
 
-    Gozetim (`app/workers/supervision.py`) bunlari kosucusu yasayan islerle
-    karsilastirir: kosucusu olmayan is bellegi tutar ve Spark'in paylasilan
-    belleginde bir sonraki isle birlikte makineyi kilitleyebilir.
+    Supervision (`app/workers/supervision.py`) compares these with jobs whose runner is
+    alive: a job without a runner holds memory and, in Spark's shared memory, can lock
+    up the machine together with the next job.
     """
 
     handle: str
@@ -208,23 +206,23 @@ class Workload:
     template_key: str | None
     running: bool
     started_at: datetime | None
-    # Konteynerin bir sureci cgroup sinirinda olduruldu (ana surec yasasa da).
-    # Canli (2026-10-13): TensorRT-LLM'in MPI isci sureci olunce sunucu ayakta
-    # kaldi, oturum baslatma suresi dolana kadar bekleyecekti.
+    # A process of the container was killed at the cgroup limit (even if the main one lives).
+    # Live (2026-10-13): when TensorRT-LLM's MPI worker process died the server stayed
+    # up and would have waited until the session start timeout ran out.
     oom_killed: bool = False
     memory_limit_mb: int | None = None
 
 
-# Exit code sozlesmesi (Bolum 6.1)
+# Exit code contract (Section 6.1)
 EXIT_SUCCESS = 0
 EXIT_GENERIC_ERROR = 1
 EXIT_OOM = 2
 EXIT_CANCELLED = 3
 
-# Konteyner host RAM'ini asinca (cgroup siniri ya da host'un kendi OOM'u)
-# cekirdek sureci oldurur; Docker bunu `OOMKilled` ile bildirir. GPU OOM'undan
-# (cikis 2, betik yakalar) ayridir: batch'i kucultmek cogu zaman yetmez
-# (model yuklemesi, veri ve onbellek host RAM'indedir).
+# When a container exceeds host RAM (the cgroup limit or the host's own OOM) the
+# kernel kills the process; Docker reports this as `OOMKilled`. It differs from a GPU OOM
+# (exit 2, caught by the script): shrinking the batch is often not enough
+# (model loading, data and cache live in host RAM).
 HOST_OOM_CODE = "host_oom"
 HOST_OOM_LIMIT_MESSAGE = (
     "Konteyner host RAM sinirini ({limit_mb} MB) asti ve durduruldu (OOMKilled)."
@@ -237,9 +235,9 @@ EXIT_CODE_TO_ERROR = {
     EXIT_CANCELLED: ("cancelled", "Egitim kullanici tarafindan iptal edildi."),
 }
 
-# Iptal istenmis bir isin temiz olmayan sonu. Iki saglayici (surec ve
-# konteyner) ayni metni uretir; arayuz bunlari `services/failure_text`
-# ile tanir.
+# The unclean end of a job with a cancel request. Both providers (process and
+# container) produce the same text; the UI recognises it with
+# `services/failure_text`.
 CANCEL_SIGNAL_MESSAGE = (
     "Egitim iptal edildi ancak surec temiz cikis yapmadi ({reason}); iptal "
     "anindaki checkpoint yazilmamis olabilir. Son yuklenen checkpoint gecerlidir."
@@ -251,19 +249,19 @@ CANCEL_CRASH_MESSAGE = (
 
 
 def cancel_signal_reason(*, forced: bool, grace_seconds: int | None, signal_number: int) -> str:
-    """`CANCEL_SIGNAL_MESSAGE`'in parantez ici: zorla mi, sinyalle mi."""
+    """The parenthesised part of `CANCEL_SIGNAL_MESSAGE`: forced, or by a signal."""
     if forced:
         return f"{grace_seconds} sn icinde cikmadi, zorla sonlandirildi"
     return f"sinyal {signal_number} ile sonlandi"
 
 
 def is_host_oom(outcome: RunOutcome) -> bool:
-    """Konteyneri cekirdek mi durdurdu (host RAM'i, GPU degil)."""
+    """Did the kernel stop the container (host RAM, not the GPU)?"""
     return bool((getattr(outcome, "detail", None) or {}).get("host_oom"))
 
 
 def host_oom_message(outcome: RunOutcome) -> str | None:
-    """Host RAM'i asiminin ozeti; asim yoksa None."""
+    """Summary of a host RAM overrun; None if there was none."""
     if not is_host_oom(outcome):
         return None
     limit = (getattr(outcome, "detail", None) or {}).get("memory_limit_mb")
@@ -271,77 +269,77 @@ def host_oom_message(outcome: RunOutcome) -> str | None:
 
 
 class ComputeProvider(ABC):
-    """Egitim konteynerlerinin yasam dongusunu yoneten saglayici."""
+    """Provider that manages the lifecycle of training containers."""
 
     kind: str
 
     @abstractmethod
     async def describe_node(self) -> NodeInfo:
-        """Bu node'un donanim bilgisi."""
+        """Hardware info of this node."""
 
     @abstractmethod
     async def launch(self, spec: RunSpec) -> LaunchResult:
-        """Egitim konteynerini baslatir."""
+        """Starts the training container."""
 
     @abstractmethod
     def stream_logs(self, container_id: str) -> AsyncIterator[str]:
-        """Konteyner stdout/stderr satirlarini akitir (async generator)."""
+        """Streams the container's stdout/stderr lines (async generator)."""
 
     @abstractmethod
     async def wait(self, container_id: str) -> RunOutcome:
-        """Konteyner bitene kadar bekler ve sonucu dondurur."""
+        """Waits until the container finishes and returns the result."""
 
     @abstractmethod
     async def cancel(self, container_id: str, *, grace_seconds: int) -> None:
-        """SIGTERM gonderir; sure dolarsa SIGKILL (Bolum 6.1)."""
+        """Sends SIGTERM; SIGKILL if the grace period runs out (Section 6.1)."""
 
     @abstractmethod
     async def cleanup(self, container_id: str) -> None:
-        """Konteyner kaynaklarini temizler."""
+        """Cleans up container resources."""
 
     @abstractmethod
     async def sample_gpu(self, device_index: int | None = None) -> GpuSample | None:
-        """Anlik GPU telemetrisi; GPU yoksa None."""
+        """Instant GPU telemetry; None if there is no GPU."""
 
     async def sample_job_memory(self, container_id: str) -> int | None:
-        """Isin anlik host bellegi (MB); olculemiyorsa None.
+        """Current host memory of the job (MB); None if it cannot be measured.
 
-        Geri kazanilabilir dosya onbellegi sayilmaz: is konteynerinin RAM
-        sinirini dolduran anonim ve paylasimli bellektir. Varsayilan: olcum
-        yok (mock ve yerel surec saglayicisi).
+        Reclaimable file cache is not counted: what fills the job container's RAM
+        limit is anonymous and shared memory. Default: no measurement
+        (mock and local process providers).
         """
         return None
 
     @abstractmethod
     async def image_fingerprint(self, image_ref: str) -> dict[str, Any]:
-        """Calistirilan imajin DEGISMEZ kimligi.
+        """The IMMUTABLE identity of the image that ran.
 
-        `image_ref` bir ETIKETTIR (`akort/training-text-classification:1`) ve
-        etiketler tasinir: ayni etiket iki kosuda iki farkli imaji
-        gosterebilir. Repro paketi yalnizca etiketi tasidigi surece
-        "ayni ortamda kostum" iddiasi DOGRULANAMAZ.
+        `image_ref` is a TAG (`akort/training-text-classification:1`) and
+        tags move: the same tag can point to two different images in two runs.
+        As long as the repro bundle carries only the tag, the claim "I ran in the
+        same environment" CANNOT BE VERIFIED.
 
-        Donen sozluk en az `ref` ve `resolved` tasir. `resolved` False ise
-        `reason` neden cozulemedigini soyler - bu bir hata degildir, ama
-        kaydedilmesi gerekir: tekrarlanabilirlik hukmu buna bakar.
+        The returned dict carries at least `ref` and `resolved`. If `resolved` is
+        False, `reason` says why it could not be resolved - this is not an error, but
+        it must be recorded: the reproducibility verdict depends on it.
         """
 
     async def list_workloads(self) -> list[Workload]:
-        """Bu saglayicinin baslattigi ve hala var olan isler.
+        """Jobs this provider started that still exist.
 
-        Varsayilan: hic (mock saglayici gercek surec baslatmaz).
+        Default: none (the mock provider starts no real process).
         """
         return []
 
     async def tail_logs(self, handle: str, *, lines: int = 200) -> str:
-        """Isin ciktisinin sonu (cikarim oturumlari icin). Varsayilan: yok."""
+        """Tail of the job's output (for inference sessions). Default: none."""
         return ""
 
     async def terminate(self, handle: str, *, grace_seconds: int) -> None:
-        """Isi durdurur ve kaynaklarini birakir (SIGTERM, sure dolunca SIGKILL).
+        """Stops the job and releases its resources (SIGTERM, SIGKILL on timeout).
 
-        Isi baslatan kosucu artik yoksa da calismalidir (baska bir worker
-        sureci, yeniden baslatilmis worker).
+        Must work even when the runner that started the job is gone (another worker
+        process, a restarted worker).
         """
         await self.cancel(handle, grace_seconds=grace_seconds)
         await self.cleanup(handle)

@@ -1,10 +1,10 @@
-"""Tarama: olusturmadan plan, degerin kendisindeki hata, ortak neden, iptal ve yeniden siralama.
+"""Sweep: plan without creating, error in the value itself, shared cause, cancel and re-ranking.
 
-Canli denemede "tarama yapamadim" sikayetinin arkasindaki durumlar:
-gecersiz bir aralik 500 donuyordu, her denemeyi dusuren ORTAK neden (veri
-seti secilmedi) yanitta gorunmuyordu, varsayilan `eval/loss` metrigi tablo
-sablonunda hic uretilmiyordu ve taramayi durdurmanin yolu her denemeyi tek
-tek iptal etmekti.
+The situations behind the "I could not run a sweep" complaint in a live trial:
+an invalid range returned 500, the SHARED cause that failed every trial (no
+dataset selected) did not show in the response, the default `eval/loss` metric
+was never produced by the tabular template, and the only way to stop a sweep
+was to cancel every trial one by one.
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ from .test_training_pipeline_fixes import _EightGbCudaNode, _model_id
 
 pytestmark = [pytest.mark.integration, requires_docker]
 
-# Checkpointing acik (platform varsayilani): Mistral 7B 4-bit 256 token 8 GB'a
-# sigar, 4096 token sigmaz. Eskiden kapali yaziliydi; 256 token yalnizca
-# katalogdaki kurgusal "olcum" tahmini asagi cektigi icin sigiyordu.
+# Checkpointing on (platform default): Mistral 7B 4-bit with 256 tokens fits in 8 GB,
+# 4096 tokens does not. It used to be written as off; 256 tokens only fit because
+# the fictional "measurement" in the catalog pulled the estimate down.
 BASE_CONFIG = {
     "quantization": "4bit-nf4",
     "per_device_batch_size": 1,
@@ -33,7 +33,7 @@ BASE_CONFIG = {
 
 @pytest.fixture
 def eight_gb_node(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kapasite isi alacak dugumden gelir; test makinesinden bagimsiz 8 GB CUDA."""
+    """Capacity comes from the node taking the job; 8 GB CUDA regardless of the test machine."""
     from app.services import nodes, training_jobs
 
     async def fake_current_node(_session: Any) -> _EightGbCudaNode:
@@ -90,7 +90,7 @@ async def test_the_plan_shows_every_trial_verdict_and_writes_nothing(
     assert (plan["requested"], plan["viable"]) == (2, 1)
     fits, too_big = plan["trials"]
     assert fits["overrides"] == {"max_seq_length": 256} and fits["can_queue"] is True
-    # Kapasite dugumun belleginden (sistem payi dusulerek) gelir.
+    # Capacity comes from the node's memory (with the system share subtracted).
     assert 0 < fits["vram_mb"] <= fits["vram_capacity_mb"] <= 8188
     assert too_big["can_queue"] is False
     assert "vram_exceeded" in {issue["code"] for issue in too_big["issues"]}
@@ -113,7 +113,7 @@ async def test_the_plan_names_a_problem_shared_by_every_trial_once(
     assert plan["viable"] == 0
     assert "dataset_required" in {issue["code"] for issue in plan["common_issues"]}
 
-    # Olusturma da ayni ortak nedeni yanitinda tasir.
+    # Creation carries the same shared cause in its response too.
     created = await client.post("/api/v1/training/sweeps", json=body, headers=researcher_headers)
     assert created.status_code == 409, created.text
     assert created.json()["code"] == "sweep_no_viable_trials"
@@ -184,7 +184,7 @@ async def test_the_metric_defaults_to_what_the_template_reports(
     assert created.status_code == 201, created.text
     assert created.json()["metric_key"] == "eval/loss"
 
-    # `perplexity` ile `eval/perplexity` ayni metriktir.
+    # `perplexity` and `eval/perplexity` are the same metric.
     renamed = await client.post(
         "/api/v1/training/sweeps",
         json={**body, "name": f"{body['name']}-p", "metric_key": "perplexity"},
@@ -244,7 +244,7 @@ async def test_a_sweep_is_cancelled_in_one_step_and_can_be_re_ranked(
 async def test_a_trial_without_the_metric_is_reported_as_missing(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any], eight_gb_node: None
 ) -> None:
-    """Eski taramada metrik yanlis secilmisse arayuz bunu soyler ve secenekleri verir."""
+    """If an old sweep picked the wrong metric, the UI says so and offers the options."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.training import TrainingJob, TrainingRun
@@ -280,7 +280,7 @@ async def test_a_trial_without_the_metric_is_reported_as_missing(
     detail = (
         await client.get(f"/api/v1/training/sweeps/{sweep['id']}", headers=researcher_headers)
     ).json()
-    # `eval_loss` (alt cizgili) de `eval/loss` sayilir: deneme siralanir.
+    # `eval_loss` (with an underscore) also counts as `eval/loss`: the trial is ranked.
     assert detail["summary"]["best"]["metric_value"] == 1.25
     assert detail["summary"]["metric_missing"] is False
 
@@ -335,7 +335,7 @@ async def test_a_sweep_with_pending_trials_is_not_deleted(
     assert wrong.status_code == 422
     assert wrong.json()["code"] == "confirmation_mismatch"
 
-    # Kuyruktaki deneme sahipsiz kalip kosardi: once durdurulmali.
+    # A queued trial would be left without an owner and run: it must be stopped first.
     active = await client.post(path, json={"confirm_name": sweep["name"]}, headers=admin_headers)
     assert active.status_code == 409, active.text
     assert active.json()["code"] == "sweep_active"
@@ -393,7 +393,7 @@ async def test_trials_that_ran_are_kept_as_ordinary_runs(
     seeded: dict[str, Any],
     eight_gb_node: None,
 ) -> None:
-    """Checkpoint, metrik ve versiyon tasiyan deneme silinmez; taramadan ayrilir."""
+    """A trial with a checkpoint, metrics or a version is not deleted; it leaves the sweep."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.training import TrainingJob, TrainingRun
@@ -424,7 +424,7 @@ async def test_trials_that_ran_are_kept_as_ordinary_runs(
         headers=admin_headers,
     )
     assert deleted.status_code == 200, deleted.text
-    # Model kaydi, kalan egitim ona bagli oldugu icin korunur.
+    # The model record is kept because the remaining training is bound to it.
     assert deleted.json() == {"deleted_trials": 1, "kept_trials": 1, "deleted_models": 0}
 
     kept = await client.get(f"/api/v1/training/jobs/{first}", headers=researcher_headers)
@@ -480,9 +480,9 @@ async def test_a_model_that_existed_before_the_sweep_is_kept(
 async def test_a_downscaled_retry_stays_in_the_sweep_and_reopens_it(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any], eight_gb_node: None
 ) -> None:
-    """OOM sonrasi yeniden deneme taramaya baglanmiyor, siralamaya girmiyordu.
+    """A retry after OOM was not bound to the sweep and did not enter the ranking.
 
-    Hukum yazilirken tarama "bitti" sayilir; yeniden deneme onu yeniden acar.
+    While the verdict is written the sweep counts as "finished"; the retry reopens it.
     """
     from app.db.base import utcnow
     from app.db.session import session_scope

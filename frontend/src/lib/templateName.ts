@@ -1,11 +1,11 @@
 import i18n from '@/i18n'
 
 /**
- * Sablonun arayuz dilindeki adi (`trainingForm.templateNames.<key>`).
+ * The template's name in the UI language (`trainingForm.templateNames.<key>`).
  *
- * Sunucu adi ASCII Turkce'dir ("Metin Siniflandirma") ve Ingilizce arayuzde
- * de Turkce gorunuyordu (docs/security.md, kilavuz denetimi). Cevirisi olmayan
- * yeni sablon sunucunun adiyla gorunur.
+ * The server name is ASCII Turkish ("Metin Siniflandirma") and showed up in
+ * Turkish in the English UI too (docs/security.md, guide review). A new template
+ * without a translation shows the server's name.
  */
 export function templateName(template: { key: string; name: string }): string {
   const key = `trainingForm.templateNames.${template.key}`

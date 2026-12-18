@@ -1,30 +1,30 @@
-"""Kurumsal SSO: OpenID Connect, Authorization Code + PKCE.
+"""Enterprise SSO: OpenID Connect, Authorization Code + PKCE.
 
-Neden bu modul var
+Why this module exists
+----------------------
+ADR-0004 kept identity inside the application (JWT + argon2) and deliberately
+left OIDC out: on a single machine with a few users, the operating cost of
+Keycloak outweighed the gain. That decision was right at its own scale.
+
+An enterprise security review, however, asks: "Is the access of an employee
+who leaves closed the moment their account is disabled in the IdP?" With local
+passwords the answer is no. This module turns that answer into yes. The decision
+was opened in ADR-0013.
+
+Security decisions
 ------------------
-ADR-0004 kimligi uygulama icinde tuttu (JWT + argon2) ve OIDC'yi bilincli
-olarak disarida birakti: tek makinede, birkac kullaniciyla Keycloak'in
-isletme maliyeti kazanimdan buyuktu. O karar kendi olceginde dogruydu.
-
-Kurumsal bir guvenlik incelemesi ise su soruyu sorar: "Isten ayrilan bir
-calisanin erisimi, IdP'de hesabi kapatildigi anda kapaniyor mu?" Yerel
-parolalarla cevap hayir. Bu modul o soruyu evet yapar. Karar
-ADR-0013'te acildi.
-
-Guvenlik kararlari
-------------------
-- **Sunucu tarafi akis + PKCE.** Kod degisimi backend'de yapilir;
-  istemci sirri tarayiciya hic gitmez.
-- **state ve nonce tek kullanimlik.** Redis'te 10 dakika tutulur ve
-  okunur okunmaz silinir; tekrar oynatma (replay) calismaz.
-- **ID token imzasi IdP'nin JWKS'iyle dogrulanir.** iss, aud, exp ve
-  nonce kontrol edilir. Imzasiz ya da "none" algoritmali token reddedilir.
-- **Platform token'lari URL'ye YAZILMAZ.** Geri donuste arayuze 60 saniye
-  gecerli, tek kullanimlik bir devir kodu verilir; token'lar ayri bir POST
-  ile alinir. URL'deki token tarayici gecmisine ve sunucu loglarina duserdi.
-- **Var olan yerel hesaba otomatik baglanma YOK** (varsayilan). IdP'de
-  e-postasini degistirebilen biri, ayni e-postali yerel yonetici hesabini
-  ele gecirebilirdi.
+- **Server-side flow + PKCE.** The code exchange happens in the backend;
+  the client secret never reaches the browser.
+- **state and nonce are single-use.** Kept in Redis for 10 minutes and
+  deleted as soon as they are read; replay does not work.
+- **The ID token signature is verified with the IdP's JWKS.** iss, aud, exp and
+  nonce are checked. An unsigned token or one with the "none" algorithm is rejected.
+- **Platform tokens are NOT WRITTEN to the URL.** On return the UI gets a
+  single-use handoff code valid for 60 seconds; the tokens are fetched with a
+  separate POST. A token in the URL would end up in browser history and server logs.
+- **NO automatic linking to an existing local account** (default). Someone who
+  can change their e-mail in the IdP could take over a local admin account
+  with the same e-mail.
 """
 
 from __future__ import annotations
@@ -74,8 +74,8 @@ async def discovery() -> dict[str, Any]:
     if cached and now - float(_discovery_cache["at"]) < DISCOVERY_TTL_SECONDS:
         return dict(cached)
     url = settings.oidc_issuer.rstrip("/") + "/.well-known/openid-configuration"
-    # IdP'ye ulasilamazsa (DNS, baglanti, zaman asimi) ya da yanit JSON degilse
-    # 500 yerine ayni acik hata: Kaggle aktariminda canli gorulen hatanin esi.
+    # If the IdP is unreachable (DNS, connection, timeout) or the response is not JSON,
+    # the same clear error instead of a 500: twin of the error seen live in Kaggle import.
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             response = await client.get(url)
@@ -87,8 +87,8 @@ async def discovery() -> dict[str, Any]:
         raise AuthenticationError(
             "Kimlik saglayicisinin yapilandirmasi okunamadi.", code="oidc_discovery_failed"
         )
-    # Kesif belgesinin issuer'i yapilandirilanla AYNI olmali: aksi halde
-    # baska bir saglayici kendini bu saglayici gibi tanitabilirdi.
+    # The discovery document's issuer must be the SAME as the configured one:
+    # otherwise another provider could present itself as this provider.
     if str(doc.get("issuer", "")).rstrip("/") != settings.oidc_issuer.rstrip("/"):
         raise AuthenticationError(
             "Kimlik saglayicisinin issuer'i yapilandirmayla uyusmuyor.",
@@ -107,7 +107,7 @@ def _pkce_pair() -> tuple[str, str]:
 
 
 async def start_login() -> str:
-    """IdP'nin yetkilendirme adresi. state/nonce/PKCE Redis'te saklanir."""
+    """The IdP's authorization URL. state/nonce/PKCE are stored in Redis."""
     _require_enabled()
     from app.services.queue import get_redis
 
@@ -167,7 +167,7 @@ async def _exchange_code(code: str, verifier: str) -> dict[str, Any]:
     except (httpx.TransportError, ValueError) as exc:
         body, status = None, type(exc).__name__
     if not isinstance(body, dict):
-        # IdP'nin hata govdesi loga yazilmaz; kullaniciya genel mesaj gider.
+        # The IdP's error body is not logged; the user gets a generic message.
         log.warning("oidc.token_exchange_failed", status=status)
         raise AuthenticationError(
             "Kimlik saglayicisi kodu kabul etmedi.", code="oidc_exchange_failed"
@@ -179,8 +179,8 @@ async def verify_id_token(id_token: str, *, nonce: str) -> dict[str, Any]:
     doc = await discovery()
     jwks = jwt.PyJWKClient(doc["jwks_uri"])
     try:
-        # JWKS senkron HTTP ile cekilir; olay dongusunu kilitlememesi icin
-        # ayri is parcaciginda.
+        # JWKS is fetched with synchronous HTTP; in a separate thread so it does
+        # not block the event loop.
         signing_key = await asyncio.to_thread(jwks.get_signing_key_from_jwt, id_token)
         claims: dict[str, Any] = jwt.decode(
             id_token,
@@ -203,12 +203,12 @@ async def verify_id_token(id_token: str, *, nonce: str) -> dict[str, Any]:
 
 
 def _mapped_roles(claims: dict[str, Any]) -> list[str] | None:
-    """IdP'nin soyledigi roller. None = IdP bu konuda bir sey SOYLEMEDI.
+    """Roles the IdP states. None = the IdP SAID nothing about this.
 
-    Claim yapilandirilmis ve token'da VARSA IdP yetkili kaynaktir: eslenen
-    bir grup yoksa kullanici varsayilan role duser. Eskiden eslesme bossa
-    mevcut roller korunuyordu - eslenmis bir gruptan cikarilan kisi
-    rolunu SAKLIYORDU.
+    If the claim is configured and PRESENT in the token, the IdP is the authority:
+    with no mapped group the user falls back to the default role. Previously, if
+    the mapping was empty the existing roles were kept - a person removed from a
+    mapped group KEPT their role.
     """
     if not settings.oidc_role_claim or settings.oidc_role_claim not in claims:
         return None
@@ -220,7 +220,7 @@ def _mapped_roles(claims: dict[str, Any]) -> list[str] | None:
 
 
 async def _set_roles(session: AsyncSession, user: User, role_names: list[str]) -> None:
-    # Yalnizca kuresel roller (hazir ya da ozel); ayni adli proje rolu (`viewer`) degil.
+    # Only global roles (built-in or custom); not a project role with the same name (`viewer`).
     roles = list(
         (
             await session.execute(
@@ -228,8 +228,8 @@ async def _set_roles(session: AsyncSession, user: User, role_names: list[str]) -
             )
         ).scalars()
     )
-    # Iliskiyi TEMBEL yuklemek async oturumda calismaz; mevcut roller
-    # sorguyla silinir.
+    # LAZY loading of the relationship does not work in an async session; existing
+    # roles are deleted with a query.
     await session.execute(delete(UserRole).where(UserRole.user_id == user.id))
     await session.flush()
     for role in roles:
@@ -239,7 +239,7 @@ async def _set_roles(session: AsyncSession, user: User, role_names: list[str]) -
 
 
 async def resolve_user(session: AsyncSession, claims: dict[str, Any]) -> User:
-    """ID token'dan platform kullanicisini bulur ya da olusturur."""
+    """Finds or creates the platform user from the ID token."""
     issuer = str(claims["iss"])
     subject = str(claims["sub"])
     email = str(claims.get("email") or "").strip().lower()
@@ -281,7 +281,7 @@ async def resolve_user(session: AsyncSession, claims: dict[str, Any]) -> User:
         else:
             user = User(
                 email=email,
-                # Kullanilabilir parola YOK: rastgele bir degerin hash'i.
+                # NO usable password: the hash of a random value.
                 password_hash=hash_password(secrets.token_urlsafe(48)),
                 display_name=str(claims.get("name") or email.split("@")[0])[:120],
                 auth_provider="oidc",
@@ -295,14 +295,14 @@ async def resolve_user(session: AsyncSession, claims: dict[str, Any]) -> User:
     if not user.is_active:
         raise AuthenticationError("Hesap pasif.", code="user_inactive")
     if mapped is not None and sorted(user.role_names) != mapped:
-        # IdP rol kaynagidir: grubundan cikarilan kisi bir sonraki
-        # giriste rolunu kaybeder.
+        # The IdP is the role source: a person removed from their group loses
+        # the role on the next login.
         await _set_roles(session, user, mapped)
     return user
 
 
 async def finish_login(code: str, state: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Geri donus: state'i tuketir, kodu degistirir, ID token'i dogrular."""
+    """Callback: consumes the state, exchanges the code, verifies the ID token."""
     _require_enabled()
     stored = await _pop(f"oidc:state:{state}")
     if stored is None:

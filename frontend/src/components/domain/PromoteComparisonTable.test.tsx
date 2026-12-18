@@ -5,7 +5,7 @@ import { PromoteComparisonTable, type GateComparison } from './PromoteComparison
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 
-/** `registry.evaluate_promote_gate` ciktisinin `comparison` blogu. */
+/** The `comparison` block of the `registry.evaluate_promote_gate` output. */
 const BASE: GateComparison = {
   primary_metric: 'f1_macro',
   candidate: 0.84,

@@ -1,23 +1,23 @@
-# akort/export-gguf:1 - llama.cpp ile GGUF donusumu ve quantization
+# akort/export-gguf:1 - GGUF conversion and quantization with llama.cpp
 #
-# Bu dosya `.gitignore`daki `*.gguf` kalibina takildigi icin depoya hic
-# girmemisti; `make build-export` temiz bir klonda "Dockerfile.gguf yok"
-# ile duser, GGUF ve Ollama hedefleri allowlist'te olup imaji olmadan
-# kaliyordu. (`.gitignore` artik bu dosyayi acikca haric tutar.)
+# This file was caught by the `*.gguf` pattern in `.gitignore` and never made it
+# into the repository; `make build-export` failed on a clean clone with
+# "Dockerfile.gguf missing", and the GGUF and Ollama targets were on the
+# allowlist without an image. (`.gitignore` now excludes this file explicitly.)
 #
-# Egitim tabanindan turetilir: her iki mimaride (x86_64, aarch64/DGX Spark)
-# ayni tabanla derlenir; `llama-quantize` CPU uzerinde, hedef mimaride
-# derlenir (GGML_NATIVE=OFF: derleyen makinenin CPU'suna ozgu komut
-# kullanilmaz).
+# Derived from the training base: built from the same base on both
+# architectures (x86_64, aarch64/DGX Spark); `llama-quantize` is built on the
+# CPU for the target architecture (GGML_NATIVE=OFF: no instructions specific to
+# the build machine's CPU are used).
 ARG BASE_IMAGE=akort/training-base:1
 FROM ${BASE_IMAGE}
 
 USER root
-# Surum sabittir: donusturucu ile quantize ikilisi ayni commit'ten gelmeli.
-# Cikarim motoru (training/inference/Dockerfile.llamacpp) ayni surumu kullanir:
-# burada uretilen GGUF orada acilir. b4453 (2025-01) Qwen3 ve Gemma 3'u
-# tanimiyordu; katalogdaki Qwen3/Gemma 3 modellerinin GGUF export'u dusuyordu.
-# b13263 ve sonrasi BILGE'nin on-tokenizer'ini (`bilge`) tanir.
+# The version is pinned: the converter and the quantize binary must come from
+# the same commit. The inference engine (training/inference/Dockerfile.llamacpp)
+# uses the same version: a GGUF produced here is opened there. b4453 (2025-01)
+# did not recognize Qwen3 and Gemma 3; GGUF export of the catalog's Qwen3/Gemma 3
+# models failed. b13263 and later recognize BILGE's pre-tokenizer (`bilge`).
 ARG LLAMA_CPP_REF=b13355
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake git \
@@ -29,19 +29,21 @@ RUN git clone --depth 1 --branch ${LLAMA_CPP_REF} \
     && cmake --build /opt/llama.cpp/build \
         --target llama-quantize llama-imatrix llama-perplexity llama-simple -j"$(nproc)" \
     && git config --system --add safe.directory /opt/llama.cpp
-# (safe.directory: `trainer` kullanicisi root sahipli depoda commit'i
-# okuyabilsin; artifact'e yazilan llama.cpp surumu "unknown" kalmasin.)
-# llama-simple: uretilen GGUF'un AYNI llama.cpp ile yuklenip yanit urettigi
-# bu imajla denetlenir (kabul kriteri; host'ta llama.cpp gerekmez).
-# llama-imatrix: dusuk bitli quantization icin onem matrisi (IQ1/IQ2 onsuz
-# uretilemez). llama-perplexity: her quantization'in BF16'ya gore sapmasi (KLD).
+# (safe.directory: lets the `trainer` user read the commit in the root-owned
+# repo, so the llama.cpp version written to the artifact is not "unknown".)
+# llama-simple: this image checks that the produced GGUF loads with the SAME
+# llama.cpp and generates a reply (acceptance criterion; no llama.cpp needed
+# on the host).
+# llama-imatrix: importance matrix for low-bit quantization (IQ1/IQ2 cannot be
+# produced without it). llama-perplexity: each quantization's divergence from
+# BF16 (KLD).
 
-# Donusturucunun gereksinim dosyasi KURULMAZ (BUG-DEPLOY-13): o dosya
-# `--extra-index-url .../whl/cpu`, `torch~=2.2.1` ve `protobuf<5` ister ve
-# tabandaki CUDA'li torch'u sessizce CPU surumuyle degistirirdi. Donusturucu
-# torch/transformers/sentencepiece/numpy'yi tabandan kullanir; eksik olan
-# yalnizca llama.cpp'nin kendi `gguf` paketidir. Tabanin kisit dosyasi
-# (PIP_CONSTRAINT) torch ailesini ayrica korur.
+# The converter's requirements file is NOT INSTALLED (BUG-DEPLOY-13): that file
+# asks for `--extra-index-url .../whl/cpu`, `torch~=2.2.1` and `protobuf<5`
+# and would silently replace the base's CUDA torch with the CPU build. The
+# converter uses torch/transformers/sentencepiece/numpy from the base; the only
+# missing piece is llama.cpp's own `gguf` package. The base's constraints file
+# (PIP_CONSTRAINT) also protects the torch family.
 RUN python3 -m pip install --no-cache-dir /opt/llama.cpp/gguf-py
 
 ENV LLAMA_CPP_DIR=/opt/llama.cpp \
@@ -55,7 +57,7 @@ RUN cp /app/export/export.py /app/export.py
 RUN chown -R trainer:trainer /app/export
 USER trainer
 
-# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+# Source commit (scripts/git_revision.sh); the repro bundle reads it from the label.
 ARG GIT_REVISION=unknown
 LABEL org.opencontainers.image.revision="${GIT_REVISION}"
 

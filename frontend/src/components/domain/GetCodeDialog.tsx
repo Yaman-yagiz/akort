@@ -7,12 +7,12 @@ import { copyText } from '@/lib/clipboard'
 import { apiRoot, curlSnippet, pythonSnippet } from '@/lib/trainingForm'
 
 /**
- * "Kodu al" (R25): formdaki kurulumun API karsiligi.
+ * "Kodu al" (R25): the API equivalent of the setup in the form.
  *
- * Govde, "Kuyruga al" dugmesinin gonderdigi nesnenin AYNISIDIR
- * (`buildJobBody`); arayuz ile API arasinda ayrisma olmaz. Token DEGERI
- * hicbir parcacikta yer almaz: `$AKORT_TOKEN` ortam degiskeninden okunur
- * ve token'in nereden olusturulacagi baglantiyla gosterilir.
+ * The body is the SAME object the "Kuyruga al" button sends (`buildJobBody`);
+ * the UI and the API cannot drift apart. The token VALUE appears in no
+ * snippet: it is read from the `$AKORT_TOKEN` environment variable, and a
+ * link shows where to create the token.
  */
 export function GetCodeDialog({
   open,

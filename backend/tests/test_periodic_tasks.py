@@ -1,10 +1,10 @@
-"""Periyodik bakim gorevleri is yuvasi tutmaz, birikmez, kopyalarda tek calisir.
+"""Periodic maintenance tasks hold no job slot, do not pile up, run once across replicas.
 
-Canli (2026-10-03, hukuk SFT): bakim gorevleri arq cron'uydu ve GPU worker'in
-TEK yuvasini bekliyordu. 3 sa 51 dk'lik egitim boyunca calisamadilar; kuyrukta
-1.146 kayit birikti (417 nabiz, 625 sistem durumu, 104 supurme) ve egitimden
-hemen sonra acilan cikarim oturumu bu yiginin arkasinda 20+ dk "kuyrukta"
-bekledi.
+Live (2026-10-03, legal SFT): maintenance tasks were arq crons and waited for the
+GPU worker's SINGLE slot. They could not run during a 3 h 51 min training; 1,146
+entries piled up in the queue (417 pulse, 625 system status, 104 sweep) and the
+inference session opened right after training waited 20+ min "in queue" behind
+that pile.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from app.workers import periodic
 
 
 class _Redis:
-    """`SET NX PX`in davranisi; iki worker kopyasi ayni ornegi paylasir."""
+    """Behaviour of `SET NX PX`; two worker replicas share the same instance."""
 
     def __init__(self) -> None:
         self._keys: dict[str, float] = {}
@@ -36,7 +36,7 @@ async def test_maintenance_keeps_running_while_the_only_job_slot_is_busy() -> No
     async def heartbeat(_ctx: dict[str, Any]) -> None:
         beats.append(time.monotonic())
 
-    slot = asyncio.Lock()  # GPU worker'in tek yuvasi: uzun bir egitim tutuyor
+    slot = asyncio.Lock()  # the GPU worker's single slot: held by a long training
     await slot.acquire()
     handles = periodic.start({}, [periodic.PeriodicTask(heartbeat, every_seconds=0.05)])
     try:
@@ -51,7 +51,7 @@ async def test_maintenance_keeps_running_while_the_only_job_slot_is_busy() -> No
 
 
 async def test_missed_ticks_do_not_pile_up() -> None:
-    """Gorev araliktan uzun surerse kacirilan tetikler sonradan topluca KOSMAZ."""
+    """If a task runs longer than its interval, missed triggers do NOT RUN in a batch later."""
     runs: list[float] = []
 
     async def slow(_ctx: dict[str, Any]) -> None:
@@ -63,7 +63,7 @@ async def test_missed_ticks_do_not_pile_up() -> None:
         await asyncio.sleep(0.5)
     finally:
         await periodic.stop(handles)
-    # 0.5 sn'de 25 tetik olurdu; her calisma 0.2 sn surdugu icin en fazla 3.
+    # 0.5 s would mean 25 triggers; each run takes 0.2 s, so at most 3.
     assert 2 <= len(runs) <= 3, runs
 
 
@@ -83,7 +83,7 @@ async def test_an_exclusive_task_runs_once_per_interval_across_replicas() -> Non
         await asyncio.sleep(0.5)
     finally:
         await periodic.stop(first + second)
-    # Uc aralik (0, 0.2, 0.4): her birinde iki kopyadan YALNIZCA biri.
+    # Three intervals (0, 0.2, 0.4): in each, ONLY one of the two replicas.
     assert 2 <= len(calls) <= 3, calls
 
 
@@ -96,7 +96,7 @@ async def test_a_failing_or_hanging_run_does_not_stop_the_loop() -> None:
         if calls == 1:
             raise RuntimeError("veritabani gecici olarak yok")
         if calls == 2:
-            await asyncio.sleep(10)  # asili kalan calisma: zaman asimi keser
+            await asyncio.sleep(10)  # a hanging run: the timeout cuts it off
 
     task = periodic.PeriodicTask(flaky, every_seconds=0.02, timeout_seconds=0.05)
     handles = periodic.start({}, [task])
@@ -108,14 +108,15 @@ async def test_a_failing_or_hanging_run_does_not_stop_the_loop() -> None:
 
 
 async def test_a_single_cancel_stops_the_loop_even_as_a_run_finishes() -> None:
-    """`stop()` gorevi bir kez iptal eder; dongu her an durabilmeli.
+    """`stop()` cancels the task once; the loop must be able to stop at any moment.
 
-    Python 3.11'in `asyncio.wait_for`'u, sardigi is tam bittigi anda gelen
-    iptali yutar (CPython gh-86296, 3.12'de duzeldi): `run_once` normal doner,
-    dongu surer, `stop()` sonsuza kadar bekler. 2026-10-21'de kapsama olcumlu
-    takim bir ustteki testte boyle 26 dk asili kaldi; worker kapanisi da ayni
-    sekilde takilabilirdi. Iptal, dongunun her adiminda (n kez sira verildikten
-    sonra) denenir; boylece yaris ani zamanlamaya bagli kalmadan yakalanir.
+    Python 3.11's `asyncio.wait_for` swallows a cancellation that arrives just as
+    the wrapped work finishes (CPython gh-86296, fixed in 3.12): `run_once` returns
+    normally, the loop continues, `stop()` waits forever. On 2026-10-21 the
+    coverage-measured suite hung like this for 26 min in the test above; worker
+    shutdown could get stuck the same way. Cancellation is tried at every step of
+    the loop (after yielding n times), so the race is caught without depending on
+    timing.
     """
 
     async def quick(_ctx: dict[str, Any]) -> None:
@@ -131,14 +132,14 @@ async def test_a_single_cancel_stops_the_loop_even_as_a_run_finishes() -> None:
         await asyncio.wait({handle}, timeout=1)
         if not handle.done():
             still_running.append(yields)
-            while not handle.done():  # testten sizan gorev kalmasin
+            while not handle.done():  # no task may leak out of the test
                 handle.cancel()
                 await asyncio.sleep(0.01)
     assert still_running == []
 
 
 def test_frequent_maintenance_is_no_longer_an_arq_cron() -> None:
-    """Sik gorevler yuvasiz dongude; seyrek gorevler cron olarak kalir."""
+    """Frequent tasks are in the slotless loop; infrequent tasks stay as crons."""
     from app.workers import cpu_worker, gpu_worker
     from app.workers.inference_runner import keep_inference_sessions
     from app.workers.tasks import (
@@ -172,7 +173,7 @@ def test_frequent_maintenance_is_no_longer_an_arq_cron() -> None:
         gc_workspaces,
     }
     assert gc_checkpoints in {job.coroutine for job in cpu_worker.WorkerSettings.cron_jobs}
-    # Dugume ozgu gorevler her surecte; paylasilan durum tek kopyada.
+    # Node-specific tasks run in every process; shared state in a single replica.
     exclusive = {t.name for w in (gpu_worker, cpu_worker) for t in w.PERIODIC if t.exclusive}
     assert exclusive == {
         "publish_system_state",

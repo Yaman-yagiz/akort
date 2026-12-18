@@ -99,7 +99,7 @@ describe('Panel: ne yapmaliyim', () => {
     const card = await screen.findByRole('region', { name: /five steps|5 adim/i })
     const current = card.querySelector('[data-state="current"]')!
     expect(current).toHaveAttribute('data-step', 'data')
-    // Tek birincil eylem: ilk eksik adimda.
+    // A single primary action: on the first missing step.
     const ctas = within(card).getAllByRole('button')
     expect(
       ctas.filter((button) =>
@@ -107,7 +107,7 @@ describe('Panel: ne yapmaliyim', () => {
       ),
     ).toHaveLength(1)
     expect(within(card).queryByRole('button', { name: /start training|egitim baslat/i })).toBeNull()
-    // Baslik eylemi de ayni yolu izler.
+    // The header action follows the same path too.
     expect(
       screen.getAllByRole('button', { name: /create (a )?dataset|veri seti olustur/i }),
     ).toHaveLength(2)
@@ -176,7 +176,7 @@ describe('Panel: ne yapmaliyim', () => {
       screen.getByRole('link', { name: /show failed runs|basarisiz egitimleri goster/i }),
     ).toHaveAttribute('href', '/app/runs?status=failed')
     expect(screen.getByText(/2 approvals|2 onay/i)).toBeInTheDocument()
-    // "Esige X puan" ve checkpoint temizleme yolu.
+    // "Esige X puan" and the checkpoint cleanup path.
     expect(screen.getByText(/3[.,]4 points|3[.,]4 puan/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Faz4 uzun kosu' })).toHaveAttribute(
       'href',
@@ -197,7 +197,7 @@ describe('Panel: ne yapmaliyim', () => {
             job_id: 'j1',
             name: 'Faz4 uzun kosu',
           },
-          // Eski bicim (sunucu guncellenmemisse): gosterilmez.
+          // Old format (if the server is not updated): not shown.
           'train/learning_rate': { value: 0.0085, run_id: 'r2' },
         },
         recent_runs: [
@@ -286,14 +286,14 @@ describe('Panel: kosan egitimler ve hata', () => {
       ),
     ).toBeInTheDocument()
     expect(within(card).getByText(formatDuration(125))).toBeInTheDocument()
-    // Tepe bellek 0 iken "0" ya da 0 MiB yazilmaz.
+    // With peak memory 0, neither "0" nor 0 MiB is written.
     expect(within(card).queryByTitle(i18n.t('training.peakMemory'))).toBeNull()
     expect(screen.getByText(i18n.t('insights.dashboard.queue', { count: 2 }))).toBeInTheDocument()
   })
 
   it('panel verisi yuklenemezse neden ve tekrar dene gorunur', async () => {
     let attempts = 0
-    // Panel disindaki istekler bos liste doner (diger testlerdeki `stub` gibi).
+    // Requests other than the dashboard's return an empty list (like `stub` in other tests).
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {

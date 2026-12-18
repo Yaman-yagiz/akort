@@ -1,8 +1,8 @@
 /**
- * Yeni egitim formunun saf yardimcilari: sunucu yanitlarinin ek alanlari,
- * on-ucus sorunlarinin siniflandirilmasi, gorev gruplari ve "Kodu al"
- * parcaciklari. Bilesenlerden ayri tutulur ki davranis birim testle
- * dogrulanabilsin.
+ * Pure helpers of the new training form: extra fields of server responses,
+ * classification of preflight issues, task groups and the "Kodu al" (Get code)
+ * snippets. Kept apart from the components so the behaviour can be verified
+ * with unit tests.
  */
 import { BASE_URL } from '@/lib/api'
 import type {
@@ -13,12 +13,12 @@ import type {
   Uuid,
 } from '@/lib/types'
 
-/* ------------------------------ Sunucu tipleri ----------------------------- */
+/* ------------------------------ Server types ------------------------------- */
 
-/** On-ucus sorunu + (varsa) sorunu gideren yapisal config yamasi. */
+/** Preflight issue + (if any) the structured config patch that fixes it. */
 export type FixableIssue = PreflightIssue & { fix?: Record<string, unknown> | null }
 
-/** Olcume dayali sure tahmini. `measured=false` ise sayi YOKTUR. */
+/** Duration estimate based on measurements. If `measured=false` there is NO number. */
 export interface DurationEstimate {
   measured: boolean
   /** no_history | no_steps | unknown_hardware */
@@ -39,11 +39,11 @@ export interface PreflightHardware {
   supports_bitsandbytes?: boolean
 }
 
-/** Egitim arka ucu karari (sunucu: services/training_backend.py). */
+/** Training backend decision (server: services/training_backend.py). */
 export interface TrainingBackendDecision {
   requested?: 'auto' | 'hf' | 'unsloth'
   backend?: 'hf' | 'unsloth'
-  /** Unsloth'un secilmeme nedenleri (kodlar). */
+  /** Reasons why Unsloth was not chosen (codes). */
   reasons?: string[]
 }
 
@@ -54,7 +54,7 @@ export type TrainingPreflight = Omit<PreflightResult, 'issues'> & {
   training_backend?: TrainingBackendDecision
 }
 
-/** Sunucunun bu makine icin degistirdigi varsayilanlar ve nedeni. */
+/** Defaults the server changed for this machine, and why. */
 export interface HardwareDefaults {
   overrides?: Record<string, unknown>
   backend?: string
@@ -64,15 +64,15 @@ export interface HardwareDefaults {
 
 export type FormTemplate = TrainingTemplate & { hardware_defaults?: HardwareDefaults }
 
-/** `is_verified`: herhangi bir donanimda olcum var; hangisi `verified_gpu_model`. */
+/** `is_verified`: there is a measurement on some hardware; which one is `verified_gpu_model`. */
 export type CatalogModel = BaseModel & { is_verified?: boolean }
 
-/* ----------------------------- On-ucus sorunlari ---------------------------- */
+/* ----------------------------- Preflight issues ----------------------------- */
 
 /**
- * Kullanici henuz SECMEDIGI icin olusan "sorunlar". Bunlar hata degil,
- * eksiktir: kirmizi "Kuyruga alinamaz" yerine notr kontrol listesinde
- * gosterilir (R5a).
+ * "Issues" that exist only because the user has NOT CHOSEN yet. These are not
+ * errors but gaps: they are shown in a neutral checklist instead of the red
+ * "Kuyruga alinamaz" (cannot be queued) (R5a).
  */
 export const MISSING_ISSUE_CODES = new Set(['dataset_required', 'base_model_required'])
 
@@ -90,14 +90,14 @@ export function splitIssues(issues: FixableIssue[]) {
   return { missing, blocking, warnings, infos }
 }
 
-/** Yamanin okunur ozeti: `quantization = none · optim = adamw_torch`. */
+/** Readable summary of the patch: `quantization = none · optim = adamw_torch`. */
 export function describeFix(fix: Record<string, unknown>): string {
   return Object.entries(fix)
     .map(([key, value]) => `${key} = ${String(value)}`)
     .join(' · ')
 }
 
-/* ------------------------------- Gorev gruplari ----------------------------- */
+/* ------------------------------- Task groups -------------------------------- */
 
 export const TEMPLATE_GROUPS = ['llm', 'text', 'audio', 'image', 'tabular', 'evaluation'] as const
 export type TemplateGroup = (typeof TEMPLATE_GROUPS)[number] | 'other'
@@ -122,7 +122,7 @@ export function groupTemplates<T extends Pick<TrainingTemplate, 'key' | 'task_ty
   return order.filter((group) => groups.has(group)).map((group) => [group, groups.get(group)!])
 }
 
-/** Sablon bu veri setini kabul ediyor mu (modalite + format). */
+/** Whether the template accepts this dataset (modality + format). */
 export function acceptsDataset(
   template: Pick<TrainingTemplate, 'modality' | 'accepted_formats'>,
   dataset: { modality: string; dataset_format: string },
@@ -133,7 +133,7 @@ export function acceptsDataset(
     : template.accepted_formats.includes(dataset.dataset_format)
 }
 
-/* --------------------------------- Kodu al --------------------------------- */
+/* -------------------------------- Get code --------------------------------- */
 
 export interface JobDraft {
   projectId: Uuid
@@ -145,13 +145,13 @@ export interface JobDraft {
   initFromVersionId: string
   modelName: string
   previewFingerprint: string | null
-  /** Kuyruk onceligi 1-1000; kucuk deger daha acil. Verilmezse sunucunun varsayilani (100). */
+  /** Queue priority 1-1000; smaller is more urgent. If omitted, the server default (100). */
   priority?: number
-  /** Birden fazla GPU'lu makinede kart; null/verilmezse Otomatik. */
+  /** The card on a machine with several GPUs; null/omitted means Automatic. */
   deviceIndex?: number | null
 }
 
-/** `POST /v1/training/jobs` govdesi. Arayuz ve "Kodu al" AYNI nesneyi kullanir. */
+/** `POST /v1/training/jobs` body. The UI and "Kodu al" (Get code) use the SAME object. */
 export function buildJobBody(draft: JobDraft): Record<string, unknown> {
   return {
     project_id: draft.projectId,
@@ -168,7 +168,7 @@ export function buildJobBody(draft: JobDraft): Record<string, unknown> {
   }
 }
 
-/** API kokunun tam adresi (goreli `/api` ise sayfanin kokenine eklenir). */
+/** Full address of the API root (a relative `/api` is appended to the page origin). */
 export function apiRoot(base: string = BASE_URL, origin?: string): string {
   if (/^https?:\/\//.test(base)) return base.replace(/\/$/, '')
   const host = origin ?? (typeof window === 'undefined' ? '' : window.location.origin)
@@ -177,17 +177,17 @@ export function apiRoot(base: string = BASE_URL, origin?: string): string {
 
 export interface SnippetOptions {
   apiRoot: string
-  /** Sablon onayli tokenizasyon onizlemesi istiyor ve henuz onaylanmadi. */
+  /** The template wants an approved tokenization preview and it is not approved yet. */
   previewPending: boolean
-  /** Token olusturma talimati (yorum satiri; dile gore). */
+  /** Token creation instruction (a comment line; per language). */
   tokenHint: string
   previewHint: string
 }
 
 /**
- * curl karsiligi. Token DEGERI yazilmaz: `$AKORT_TOKEN` ortam
- * degiskeninden okunur. Govde heredoc ile verilir; JSON icindeki tek
- * tirnak kabuk alintisini bozmaz.
+ * curl equivalent. The token VALUE is not written: it is read from the
+ * `$AKORT_TOKEN` environment variable. The body is passed via a heredoc; a
+ * single quote inside the JSON does not break the shell quoting.
  */
 export function curlSnippet(body: Record<string, unknown>, options: SnippetOptions): string {
   const lines = [
@@ -212,7 +212,7 @@ function pythonString(value: string): string {
   return JSON.stringify(value)
 }
 
-/** JSON degerini Python literaline cevirir (true -> True, null -> None). */
+/** Converts a JSON value to a Python literal (true -> True, null -> None). */
 export function toPythonLiteral(value: unknown, indent = 0): string {
   const pad = ' '.repeat(indent)
   const inner = ' '.repeat(indent + 4)
@@ -233,7 +233,7 @@ export function toPythonLiteral(value: unknown, indent = 0): string {
   return `{\n${items.join('\n')}\n${pad}}`
 }
 
-/** Python (httpx) karsiligi; token yine ortam degiskeninden okunur. */
+/** Python (httpx) equivalent; the token is again read from the environment variable. */
 export function pythonSnippet(body: Record<string, unknown>, options: SnippetOptions): string {
   const lines = [
     'import os',
@@ -275,9 +275,9 @@ export function pythonSnippet(body: Record<string, unknown>, options: SnippetOpt
   return lines.join('\n')
 }
 
-/* ------------------- Donanim sayfasindan on doldurma ------------------- */
+/* ------------------- Prefill from the hardware page -------------------- */
 
-/** Donanim sayfasinin onerdigi ve Yeni egitime tasinabilen alanlar. */
+/** Fields the hardware page suggests that can be carried over to New training. */
 export const PREFILL_CONFIG_KEYS = [
   'quantization',
   'max_seq_length',
@@ -291,15 +291,16 @@ export const PREFILL_CONFIG_KEYS = [
 ] as const
 
 /**
- * Katalogun quantization kelimesi -> sablonunki. Kapasite aramasi `none-bf16`
- * der, LLM sablonu yalnizca `none` kabul eder; eskiden oneri forma oldugu gibi
- * tasiniyor ve on kontrol sema hatasiyla reddediyordu.
+ * Catalogue quantization word -> the template's. The capacity search says
+ * `none-bf16`, the LLM template only accepts `none`; previously the suggestion
+ * was carried into the form as is and the preflight rejected it with a schema
+ * error.
  */
 function templateQuantization(value: unknown): unknown {
   return typeof value === 'string' && value.startsWith('none-') ? 'none' : value
 }
 
-/** Onerilen konfigurasyonla Yeni egitim adresi (SFT; taban model onceden secili). */
+/** New training address with the suggested configuration (SFT; base model preselected). */
 export function newTrainingLink(
   baseModelId: string,
   recommended: Partial<Record<(typeof PREFILL_CONFIG_KEYS)[number], unknown>>,
@@ -320,8 +321,8 @@ export function newTrainingLink(
 }
 
 /**
- * Adresteki on doldurmayi okur. Yalnizca bilinen alanlar ve ilkel degerler
- * alinir; bozuk JSON yok sayilir (form varsayilanla acilir).
+ * Reads the prefill from the address. Only known fields and primitive values
+ * are taken; broken JSON is ignored (the form opens with defaults).
  */
 export function prefillFromSearch(params: URLSearchParams): {
   templateKey: string | null
@@ -336,7 +337,7 @@ export function prefillFromSearch(params: URLSearchParams): {
       if (['string', 'number', 'boolean'].includes(typeof value)) config[key] = value
     }
   } catch {
-    // Bozuk adres: on doldurma yok.
+    // Broken address: no prefill.
   }
   return {
     templateKey: params.get('template'),

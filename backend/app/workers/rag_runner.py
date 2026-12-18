@@ -1,14 +1,14 @@
-"""Retrieval indeksleme ve degerlendirme gorevleri (ADR-0012).
+"""Retrieval indexing and evaluation tasks (ADR-0012).
 
-Bu gorevler CPU kuyrugunda calisir. Gomme uretimi GPU'dan fayda saglar ama
-zorunlu degildir; kucuk encoder modelleri (bert-tiny'den e5-base'e) CPU'da
-kabul edilebilir hizda calisir ve VRAM'i egitime birakir.
+These tasks run on the CPU queue. Embedding generation benefits from a GPU but does
+not require one; small encoder models (from bert-tiny to e5-base) run at an
+acceptable speed on the CPU and leave the VRAM to training.
 
-Modeller ayri bir yorumlayicida degil, worker surecinde yuklenir: bu bir
-EGITIM degil, cikarim islemidir; konteyner sozlesmesi (Bolum 6.1) egitim
-icin gecerlidir. Yine de kullanicidan gelen hicbir dize komut olarak
-yurutulmez; model referansi platform katalogundan veya kayitli bir model
-versiyonundan gelir.
+Models are loaded in the worker process, not in a separate interpreter: this is an
+inference job, not TRAINING; the container contract (Section 6.1) applies to
+training. Still, no string from the user is ever executed as a command; the model
+reference comes from the platform catalog or a registered model
+version.
 """
 
 from __future__ import annotations
@@ -46,47 +46,47 @@ from app.workers import supervision
 
 log = get_logger(__name__)
 
-# Bir seferde gomulen parca sayisi. Bellek ile verim arasindaki denge;
-# kucuk encoder'larda 64 makul.
+# Number of chunks embedded at once. A trade-off between memory and throughput;
+# 64 is reasonable for small encoders.
 EMBED_BATCH = 64
 
 
 RAG_INDEX_IMAGE = "akort/rag-index:1"
 RAG_INDEX_ENTRYPOINT = "python -u /app/embed.py"
-# Model versiyonu agirliklarinin calisma alaninda indirildigi alt dizin.
-# Konteynere goreli ad olarak verilir; betik yalnizca calisma alani icindeki
-# bu dizini yukler (bkz. embed.resolve_model_reference).
+# Subdirectory in the workspace where the model version's weights are downloaded.
+# It is passed to the container as a relative name; the script loads only this
+# directory inside the workspace (see embed.resolve_model_reference).
 MODEL_VERSION_DIR = "model"
 
-# Saklanan konteyner ciktisinin siniri. Tam log MinIO'ya yazilmaz cunku
-# bu kisa omurlu bir cikarim isidir; teshis icin son satirlar yeter.
+# Limit of the stored container output. The full log is not written to MinIO because
+# this is a short-lived inference job; the last lines are enough for diagnosis.
 CONTAINER_LOG_LINES = 60
 CONTAINER_LOG_CHARS = 8000
-# Surec bittikten sonra cikti akisinin bosalmasi icin beklenen en uzun sure.
+# Longest wait for the output stream to drain after the process ends.
 LOG_DRAIN_SECONDS = 5.0
-# Calisan isin iptal istegi bu aralikla okunur.
+# The cancel request of a running job is read at this interval.
 CANCEL_POLL_SECONDS = 2.0
-# Bellek defterindeki payi (coklu yuvada): gomme/yeniden siralama modelleri
-# kucuktur (e5, bge); konteyner, torch ve veri ile birlikte birkac GB.
+# Its share in the memory ledger (with multiple slots): embedding/reranking models
+# are small (e5, bge); a few GB together with the container, torch and data.
 RAG_MEMORY_MB = 6144
 
 CancelCheck = Callable[[], Awaitable[bool]]
 
 
 class RagCancelled(Exception):
-    """Kullanici isi iptal etti; yarim cikti yazilmaz."""
+    """The user cancelled the job; partial output is not written."""
 
 
 def tail_of(lines: list[str]) -> str:
-    """Konteyner ciktisinin saklanacak son parcasi."""
+    """The last part of the container output to keep."""
     return "\n".join(lines[-CONTAINER_LOG_LINES:]).strip()[-CONTAINER_LOG_CHARS:]
 
 
 class ContainerFailure(RuntimeError):
-    """Konteyner dustu; ciktisi da hatayla BIRLIKTE tasinir.
+    """The container failed; its output is carried TOGETHER with the error.
 
-    Duz `RuntimeError` ile ciktiyi yalnizca mesajin icine gomuyorduk ve
-    mesaj 4000 karaktere kirpilinca once cikti gidiyordu.
+    With a plain `RuntimeError` we only embedded the output inside the message, and
+    when the message was trimmed to 4000 characters the output went first.
     """
 
     def __init__(self, message: str, *, container_log: str = "") -> None:
@@ -94,13 +94,13 @@ class ContainerFailure(RuntimeError):
         self.container_log = container_log
 
 
-# Kayitli hata mesajinin siniri (arayuz yalnizca bunu gosterir).
+# Limit of the stored error message (the UI shows only this).
 ERROR_MESSAGE_CHARS = 4000
-# Kok neden satirinin siniri: bazi istisnalar (agirlik listeleri) cok uzun.
+# Limit of the root cause line: some exceptions (weight lists) are very long.
 ROOT_CAUSE_CHARS = 1000
 
-# Python yigin izinin istisna satiri: "OSError: ...", "huggingface_hub.errors.
-# HFValidationError: ...". Reporter'in "[ERROR] " oneki de kabul edilir.
+# The exception line of a Python stack trace: "OSError: ...", "huggingface_hub.errors.
+# HFValidationError: ...". The Reporter's "[ERROR] " prefix is accepted too.
 _EXCEPTION_LINE = re.compile(
     r"^(?:\[[A-Z]+\]\s+)?((?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception)\b(?::.*)?)$",
     re.MULTILINE,
@@ -108,18 +108,18 @@ _EXCEPTION_LINE = re.compile(
 
 
 def root_cause(log: str) -> str | None:
-    """Ciktidaki SON istisna satiri: zincirli hatada en son firlatilan."""
+    """The LAST exception line in the output: in a chained error, the one raised last."""
     matches = _EXCEPTION_LINE.findall(log or "")
     return matches[-1].strip() if matches else None
 
 
 def failure_message(exc: BaseException, *, limit: int = ERROR_MESSAGE_CHARS) -> str:
-    """Kayitli hata mesaji: once KOK NEDEN, sonra ozet, sonra ciktinin SONU.
+    """Stored error message: the ROOT CAUSE first, then the summary, then the output END.
 
-    Onceki surum `f"{exc}"[:4000]` yaziyordu; mesaj konteyner ciktisinin
-    son 60 satirini tasidigi icin kesme BASI tutuyor, son satirdaki asil
-    istisna ("OSError: ... is not a valid model identifier") gidiyordu.
-    Arayuz yalnizca bu mesaji gosterir (BUG-rag-14).
+    The previous version wrote `f"{exc}"[:4000]`; since the message carried the last
+    60 lines of container output, trimming kept the START and dropped the real
+    exception on the last line ("OSError: ... is not a valid model identifier").
+    The UI shows only this message (BUG-rag-14).
     """
     log = str(getattr(exc, "container_log", "") or "")
     summary = str(exc) if isinstance(exc, ContainerFailure) else f"{type(exc).__name__}: {exc}"
@@ -134,8 +134,8 @@ def failure_message(exc: BaseException, *, limit: int = ERROR_MESSAGE_CHARS) -> 
     return message[:limit]
 
 
-# Konteyner cikis nedenleri. Saglayicinin genel mesaji ("Egitim calisma
-# zamani hatasiyla sonlandi.") bir indeksleme isi icin yanlis terimdir.
+# Container exit reasons. The provider's generic message ("Egitim calisma
+# zamani hatasiyla sonlandi.") is the wrong term for an indexing job.
 _EXIT_REASONS = {
     "runtime": "calisma zamani hatasi",
     "oom": "bellek yetersiz (OOM)",
@@ -145,18 +145,18 @@ _GENERIC_EXIT_MESSAGES = {message for _code, message in EXIT_CODE_TO_ERROR.value
 
 
 def exit_reason(outcome: RunOutcome) -> str:
-    """Cikis nedeni; saglayicinin ozgul bir mesaji varsa o korunur."""
+    """Exit reason; if the provider has a specific message, it is kept."""
     if outcome.error_message and outcome.error_message not in _GENERIC_EXIT_MESSAGES:
         return outcome.error_message
     return _EXIT_REASONS.get(outcome.error_code or "", outcome.error_code or "bilinmeyen hata")
 
 
 async def download_model_version(prefix: str, target: Path) -> int:
-    """Model versiyonunun agirliklarini (kaynak checkpoint oneki) indirir.
+    """Downloads the model version's weights (source checkpoint prefix).
 
-    Nesne anahtari onekten sonra goreli yola donusturulur; `..` ya da mutlak
-    parca iceren anahtar calisma alaninin disina yazilmasin diye reddedilir.
-    Donus: indirilen dosya sayisi.
+    The object key is turned into a relative path after the prefix; a key containing
+    `..` or an absolute part is rejected so nothing is written outside the workspace.
+    Returns: the number of files downloaded.
     """
     root = prefix.rstrip("/") + "/"
     objects = await storage.list_objects(settings.s3_bucket_artifacts, root)
@@ -196,22 +196,22 @@ async def _run_rag_container(
     gpu: bool = False,
     cancel_requested: CancelCheck | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Gomme uretimini konteynerde calistirir ve vektorleri geri okur.
+    """Runs embedding generation in a container and reads the vectors back.
 
-    API ve worker ayni image'i paylasir; oraya torch eklemek her dagitimda
-    ~2.5 GB ek maliyet demekti. Gomme uretimi de egitim gibi agir bir hesap
-    isidir ve ayni yoldan gecer (ADR-0012).
+    The API and the worker share the same image; adding torch there would mean
+    ~2.5 GB extra on every deployment. Like training, embedding generation is a heavy
+    compute job and takes the same path (ADR-0012).
 
-    `purpose` hata mesajinda isin adidir ("Indeksleme", "Degerlendirme
-    (sorgu gomme)"). `text_role` (passage | query) ve `prefix_policy`
-    (auto | none | e5) gomme kipinde modelin bekledigi onegi belirler.
+    `purpose` is the job's name in the error message ("Indeksleme", "Degerlendirme
+    (sorgu gomme)"). `text_role` (passage | query) and `prefix_policy`
+    (auto | none | e5) determine the prefix the model expects in embedding mode.
 
-    `gpu`: konteyner GPU alir (is GPU seridinde). `cancel_requested`: calisan
-    konteyner iptal istenince durdurulur ve `RagCancelled` firlatilir.
+    `gpu`: the container gets a GPU (the job is in the GPU lane). `cancel_requested`:
+    the running container is stopped on a cancel request and `RagCancelled` is raised.
     """
     provider = get_provider()
-    # Konteyner yalnizca kendi log onegine yazar; root kimligi verilmez.
-    # Alinamazsa `ScopedCredentialsError` isi nedeniyle `failed` yapar.
+    # The container writes only to its own log prefix; no root credentials are given.
+    # If none can be obtained, `ScopedCredentialsError` fails the job with the reason.
     s3_credentials = (
         await scoped_credentials.issue(scoped_credentials.rag_scope(job_id))
         if scoped_credentials.wanted(getattr(provider, "kind", None))
@@ -225,10 +225,10 @@ async def _run_rag_container(
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
-    # Ince ayarli model versiyonu (BUG-rag-8): agirliklar calisma alanina
-    # indirilir, konteynere goreli dizin adi verilir. Onek politikasi (e5
-    # "query:"/"passage:") versiyonun TABAN modelinden cikarilir; dizin adi
-    # model ailesini soylemez.
+    # Fine-tuned model version (BUG-rag-8): the weights are downloaded into the
+    # workspace and the container gets the relative directory name. The prefix policy (e5
+    # "query:"/"passage:") is derived from the version's BASE model; the directory name
+    # says nothing about the model family.
     prefix_model_ref: str | None = None
     version_id = rag_service.model_version_id_from_ref(model_ref)
     if version_id is not None:
@@ -245,8 +245,8 @@ async def _run_rag_container(
         "normalize": normalized,
         "batch_size": EMBED_BATCH,
         "seed": 42,
-        # `hub`: konteyner referansi yerel yol olarak YUKLEMEZ; yalnizca
-        # katalogdan gelen (yoneticinin tanimladigi) yol muaftir.
+        # `hub`: the container does NOT LOAD the reference as a local path; only a
+        # path from the catalog (defined by the admin) is exempt.
         "model_source": model_source,
     }
     if text_role is not None:
@@ -278,18 +278,18 @@ async def _run_rag_container(
         config=spec_payload,
         workspace_path=str(workspace),
         job_token=create_job_token(str(job_id), str(job_id)),
-        # Gomme uretimi GPU'dan fayda saglar ama zorunlu degildir. Is GPU
-        # seridindeyse (serit bos ya da Spark'in tek seridi) GPU alir; CPU
-        # seridinde VRAM egitime birakilir.
+        # Embedding generation benefits from a GPU but does not require one. If the
+        # job is in the GPU lane (the lane is idle, or Spark's single lane) it gets a
+        # GPU; in the CPU lane the VRAM is left to training.
         gpu_required=gpu,
         allow_egress=settings.allow_training_egress,
-        # P8: gomme/yeniden siralama modeli kapali/ozel bir depodaysa.
+        # P8: if the embedding/reranking model is in a gated/private repo.
         hf_access=await hf_access.for_refs([model_ref, prefix_model_ref]),
         s3_credentials=s3_credentials,
-        # Bu isin arkasinda `TrainingRun` YOK. Olay ucunu vermek, her olay
-        # grubu icin "404 · Run bulunamadi" basilmasina yol aciyordu ve
-        # gercek hatalar o gurultunun icinde kayboluyordu. Konteynerin
-        # soyledikleri asagida `container_log` olarak saklanir.
+        # There is NO `TrainingRun` behind this job. Giving it the event endpoint made
+        # "404 · Run bulunamadi" print for every event batch, and the
+        # real errors got lost in that noise. What the container
+        # says is stored below as `container_log`.
         reports_events=False,
     )
 
@@ -297,7 +297,7 @@ async def _run_rag_container(
     reservation_id: uuid.UUID | None = None
     try:
         try:
-            # Birden fazla kartta otomatik yerlesir (services/gpu_devices).
+            # With more than one card it is placed automatically (services/gpu_devices).
             placement = await admission.reserve(
                 kind=admission.RAG,
                 ref_id=job_id,
@@ -311,7 +311,7 @@ async def _run_rag_container(
         reservation_id = placement.reservation_id
         run_spec.device_index = placement.device_index
         launch = await provider.launch(run_spec)
-        # Konteynerin yasayan bir kosucusu olur (workers/supervision.py).
+        # The container gets a live runner (workers/supervision.py).
         async with supervision.supervise(
             provider,
             launch.container_id,
@@ -322,8 +322,8 @@ async def _run_rag_container(
                 async for line in provider.stream_logs(launch.container_id):
                     log_lines.append(line)
 
-            # Konteyner ciktisi olmadan bir hata "bilinmeyen hata" olarak kalir;
-            # kullaniciya hicbir sey soylemez.
+            # Without the container output an error stays an "unknown error";
+            # it tells the user nothing.
             collector = asyncio.create_task(_collect())
             watcher = (
                 asyncio.create_task(
@@ -334,10 +334,10 @@ async def _run_rag_container(
             )
             try:
                 outcome = await provider.wait(launch.container_id)
-                # Surec bittiginde ciktinin son satirlari hala akista olabilir ve
-                # asil istisna tam da oradadir (yigin izinin son satiri). Toplayici
-                # hemen iptal edilirse kok neden kaybolur; akisin kendiliginden
-                # bitmesi kisa bir sure beklenir.
+                # When the process ends, the last output lines may still be in the
+                # stream, and the real exception is right there (the last line of the
+                # stack trace). If the collector is cancelled at once the root cause is
+                # lost; the stream gets a short wait to end on its own.
                 with contextlib.suppress(TimeoutError):
                     async with asyncio.timeout(LOG_DRAIN_SECONDS):
                         await asyncio.shield(collector)
@@ -351,11 +351,11 @@ async def _run_rag_container(
 
             await provider.cleanup(launch.container_id)
         if cancel_requested is not None and await cancel_requested():
-            # Konteyner sinyalden once bitmis olsa bile sonuc yazilmaz.
+            # Even if the container finished before the signal, the result is not written.
             raise RagCancelled
         if outcome.exit_code != EXIT_SUCCESS:
-            # Cikti mesaja GOMULMEZ; `failure_message` kok nedeni one alip
-            # ciktinin SONUNU ekler.
+            # The output is NOT EMBEDDED in the message; `failure_message` puts the root
+            # cause first and appends the END of the output.
             raise ContainerFailure(
                 f"{purpose} konteyneri {outcome.exit_code} koduyla sonlandi: "
                 f"{exit_reason(outcome)}.",
@@ -369,9 +369,9 @@ async def _run_rag_container(
                 line = line.strip()
                 if line:
                     produced.append(json.loads(line))
-        # Basarili kosuda da saklanir: konteyner uyari uretmis olabilir
-        # (ornegin reranker yuklenemedi ve sessizce atlandi). Ciktiyi
-        # yalnizca hata halinde tutmak, uyarilari gorunmez kilar.
+        # Stored on a successful run too: the container may have produced warnings
+        # (e.g. the reranker failed to load and was silently skipped). Keeping the
+        # output only on failure makes warnings invisible.
         meta["container_log"] = tail_of(log_lines)
         return produced, meta
     finally:
@@ -382,7 +382,7 @@ async def _run_rag_container(
 async def _watch_cancellation(
     provider: Any, container_id: str, cancel_requested: CancelCheck
 ) -> None:
-    """Iptal istegini izler; geldiginde konteyneri durdurur (SIGTERM, sonra SIGKILL)."""
+    """Watches for a cancel request; on one, stops the container (SIGTERM, then SIGKILL)."""
     while True:
         await asyncio.sleep(CANCEL_POLL_SECONDS)
         if await cancel_requested():
@@ -412,7 +412,7 @@ def _evaluation_cancel_check(evaluation_id: uuid.UUID) -> CancelCheck:
 
 
 async def use_gpu(ctx: dict[str, Any]) -> bool:
-    """Is GPU seridinde ve dugum CUDA ise konteyner GPU alir."""
+    """If the job is in the GPU lane and the node is CUDA, the container gets a GPU."""
     if ctx.get("lane") != QUEUE_GPU:
         return False
     from app.services.nodes import current_node
@@ -423,13 +423,13 @@ async def use_gpu(ctx: dict[str, Any]) -> bool:
 
 
 def reported_device(meta: dict[str, Any]) -> str | None:
-    """Konteynerin bildirdigi cihaz (`cuda:0` -> `cuda`); bildirmediyse None."""
+    """Device the container reported (`cuda:0` -> `cuda`); None if it did not report."""
     value = str(meta.get("device") or "").split(":", 1)[0].strip()
     return value[:8] or None
 
 
 async def _answer_target(session_id: uuid.UUID) -> tuple[str, str]:
-    """Yanit uretecek oturumun adresi ve yayin adi; hazir degilse hata."""
+    """Address and served name of the session that will answer; an error if not ready."""
     from app.models.inference import InferenceSession
     from app.services import inference
 
@@ -449,20 +449,20 @@ async def _answer_queries(
     generation: dict[str, Any],
     cancel_requested: CancelCheck | None = None,
 ) -> dict[str, Any]:
-    """Her sorgu icin ilk N parcayla oturumdan yanit; `per_query`'ye yazar."""
+    """An answer from the session for each query with its top N chunks; writes `per_query`."""
     import httpx
 
     from app.services import rag_answers, rag_grounding
 
     base_url, model = target
-    # 0 gecerli bir degerdir (kapali kitap); `or` onu sessizce 5'e cevirirdi.
+    # 0 is a valid value (closed book); `or` would silently turn it into 5.
     configured = generation.get("context_top_n")
     top_n = rag_answers.DEFAULT_CONTEXT_TOP_N if configured is None else int(configured)
     max_tokens = int(generation.get("max_tokens") or rag_answers.DEFAULT_MAX_TOKENS)
     system_prompt = generation.get("system_prompt") or None
-    # Kaynaga dayanma (rag_grounding): cevap modele verilen parcalarla
-    # karsilastirilir; kapali kitapta model parca gormez, cevap yine ayni
-    # sayidaki getirilen parcaya (kaynaga) karsi denetlenir.
+    # Grounding (rag_grounding): the answer is compared with the chunks given to the
+    # model; in closed book the model sees no chunks, and the answer is still checked
+    # against the same number of retrieved chunks (the source).
     check_n = top_n or rag_answers.DEFAULT_CONTEXT_TOP_N
     needed = {
         ordinal
@@ -526,12 +526,12 @@ async def _answer_queries(
 
 
 def embedding_info_from_meta(meta: dict[str, Any], *, chunk_count: int) -> dict[str, Any]:
-    """Konteynerin bildirdigi gomme bilgisini indeks kaydinin bicimine cevirir.
+    """Turns the embedding info the container reported into the index record's format.
 
-    Vektorlerin NASIL uretildigi (onek politikasi) ve modelin kac parcayi
-    KESTIGI indeks kaydinda durur; aksi halde bir indeksin sayilari
-    yorumlanamaz. Onek politikasi bildirmeyen eski konteyner oneksiz gomer
-    ("none"); kesme olculmemisse degerler None kalir ("olculmedi").
+    HOW the vectors were produced (prefix policy) and how many chunks the model
+    TRUNCATED are kept in the index record; otherwise an index's numbers cannot be
+    interpreted. An old container that reports no prefix policy embeds without a
+    prefix ("none"); if truncation was not measured the values stay None ("not measured").
     """
     truncation = meta.get("truncation") or {}
     prefixes = meta.get("prefixes") or {}
@@ -549,7 +549,7 @@ def embedding_info_from_meta(meta: dict[str, Any], *, chunk_count: int) -> dict[
 
 
 async def build_rag_index(ctx: dict[str, Any], index_id: str) -> dict[str, Any]:
-    """Korpusun tum parcalarini secilen modelle gomer."""
+    """Embeds all chunks of the corpus with the chosen model."""
     supervision.start_clock(ctx)
     index_uuid = uuid.UUID(index_id)
 
@@ -564,7 +564,7 @@ async def build_rag_index(ctx: dict[str, Any], index_id: str) -> dict[str, Any]:
         index.status = "running"
         index.started_at = utcnow()
         index.error_message = None
-        # Yeniden kurulumda eski olcum bilgisi yeni vektorleri tarif etmez.
+        # On a rebuild the old measurement info does not describe the new vectors.
         index.embedding_info = {}
         corpus_id = index.corpus_id
         model_ref = index.model_ref
@@ -601,8 +601,8 @@ async def build_rag_index(ctx: dict[str, Any], index_id: str) -> dict[str, Any]:
             normalized=normalized,
             text_role="passage",
             model_source=model_source,
-            # Politika model ailesinden konteynerde cikarilir ve meta'da
-            # geri bildirilir; kaydedilen, UYGULANAN politikadir.
+            # The policy is derived from the model family in the container and reported
+            # back in meta; what is recorded is the policy APPLIED.
             prefix_policy="auto",
             gpu=gpu,
             cancel_requested=cancelled,
@@ -614,15 +614,15 @@ async def build_rag_index(ctx: dict[str, Any], index_id: str) -> dict[str, Any]:
         info = embedding_info_from_meta(meta, chunk_count=len(payload))
 
         async with session_scope() as session:
-            # Yeniden indeksleme: eski vektorler temizlenir, aksi halde iki
-            # modelin vektorleri ayni indekste karisirdi.
+            # Re-indexing: old vectors are cleared, otherwise the vectors of two
+            # models would mix in the same index.
             await rag_service.clear_index(session, index_uuid)
             session.add_all(
                 [
                     RagEmbedding(
                         index_id=index_uuid,
                         chunk_id=chunk_id_by_ordinal[ordinal],
-                        # Sabit boyutlu kolon: kosinus korunarak doldurulur.
+                        # Fixed-size column: padded while preserving cosine.
                         embedding=rag_service.pad_vector(vector),
                     )
                     for ordinal, vector in vectors
@@ -659,24 +659,24 @@ async def build_rag_index(ctx: dict[str, Any], index_id: str) -> dict[str, Any]:
                 await session.execute(select(RagIndex).where(RagIndex.id == index_uuid))
             ).scalar_one_or_none()
             if index is not None and index.cancel_requested_at is not None:
-                # Iptal istenmisti: konteynerin durdurulmasi hata degildir.
-                # Onceki vektorler (yeniden indeksleme) silinmedi.
+                # Cancellation was requested: stopping the container is not an error.
+                # The previous vectors (re-indexing) were not deleted.
                 rag_service.mark_index_cancelled(index)
                 return {"status": "cancelled"}
             if index is not None:
                 index.status = "failed"
                 index.error_message = failure_message(exc)
-                # Hata mesaji kirpilsa bile cikti ayri sutunda tam kalir.
+                # Even if the error message is trimmed, the full output stays in its own column.
                 index.container_log = getattr(exc, "container_log", None) or index.container_log
                 index.finished_at = utcnow()
         return {"status": "failed", "error": str(exc)[:200]}
 
 
 async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[str, Any]:
-    """Sorgu kumesini indekse karsi calistirir ve metrikleri hesaplar.
+    """Runs the query set against the index and computes the metrics.
 
-    Model yukleme yine konteynerde yapilir; worker yalnizca vektor aramasi
-    (saf SQL) ve metrik hesabi yapar.
+    Model loading is still done in the container; the worker only does the vector
+    search (plain SQL) and the metric computation.
     """
     supervision.start_clock(ctx)
     evaluation_uuid = uuid.UUID(evaluation_id)
@@ -705,25 +705,25 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
         normalized = index.normalized
         index_id = index.id
         corpus_id = index.corpus_id
-        # Sorgular, parcalarin gomuldugu onek politikasinin SORGU tarafiyla
-        # gomulur. Kaydi olmayan (bu surumden once kurulmus) indeks oneksiz
-        # gomulmustur; sorgular da oneksiz gomulur ki iki taraf tutarli olsun.
+        # Queries are embedded with the QUERY side of the prefix policy the chunks were
+        # embedded with. An index without a record (built before this version) was
+        # embedded without a prefix; queries are too, so both sides stay consistent.
         query_prefix_policy = str((index.embedding_info or {}).get("prefix_policy") or "none")
         top_k = evaluation.top_k
-        # Oturum kapandiktan sonra okunursa `MissingGreenlet` verir:
-        # `session_scope` cikista commit eder ve SQLAlchemy nitelikleri
-        # gecersiz kilar. Deger burada, oturum acikken alinir.
+        # Reading it after the session closes raises `MissingGreenlet`:
+        # `session_scope` commits on exit and SQLAlchemy expires the
+        # attributes. The value is taken here, while the session is open.
         mode = str(evaluation.retrieval_mode or "vector")
         rerank_top_n = evaluation.rerank_top_n
         reranker_ref = evaluation.reranker_model_ref
         queries = list(query_set.queries_json or [])
-        # Uctan uca: getirilen parcalarla bir cikarim oturumu yanit uretir.
+        # End to end: an inference session generates an answer from the retrieved chunks.
         generation = dict(evaluation.generation_json or {})
         answer_session_id = evaluation.inference_session_id
 
-    # Degerlendirme IKI konteyner calistirabilir (gomme + yeniden
-    # siralama). Ikisinin de ciktisi saklanir: reranker'in hic
-    # calismadigi (B7) yalnizca ikinci konteynerin ciktisinda goruluyordu.
+    # Evaluation can run TWO containers (embedding + reranking). The
+    # output of both is stored: that the reranker never
+    # ran (B7) was visible only in the second container's output.
     container_logs: list[str] = []
 
     devices: list[str] = []
@@ -739,7 +739,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
     cancelled = _evaluation_cancel_check(evaluation_uuid)
     try:
         gpu = await use_gpu(ctx)
-        # 1) Sorgulari gom (konteyner).
+        # 1) Embed the queries (container).
         query_rows = [
             {"ordinal": position, "text": str(entry["query"])}
             for position, entry in enumerate(queries)
@@ -764,7 +764,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
             int(row["ordinal"]): [float(v) for v in row["vector"]] for row in produced
         }
 
-        # 2) Ara (saf SQL, model gerekmez).
+        # 2) Search (plain SQL, no model needed).
         candidate_k = rerank_top_n or top_k
         hits_by_position: dict[int, list[tuple[int, float]]] = {}
         async with session_scope() as session:
@@ -794,7 +794,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
                         session, index_id=index_id, query_vector=vector, top_k=candidate_k
                     )
 
-        # 3) Istenmisse yeniden sirala (konteyner).
+        # 3) Rerank if requested (container).
         rerank_scores: dict[int, float] = {}
         if reranker_ref:
             async with session_scope() as session:
@@ -846,7 +846,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
                     items.sort(key=lambda item: item[1], reverse=True)
                     hits_by_position[position] = items
 
-        # 4) Metrikler.
+        # 4) Metrics.
         outcomes: list[rag_service.QueryOutcome] = []
         per_query: list[dict[str, Any]] = []
         for position, entry in enumerate(queries):
@@ -876,7 +876,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
             rag_service.retrieval_metrics(outcomes, rag_service.metric_k_values(top_k))
         )
 
-        # 5) Istenmisse yanit uret (cikarim oturumu, HTTP).
+        # 5) Generate answers if requested (inference session, HTTP).
         if answer_session_id is not None:
             if await cancelled():
                 raise RagCancelled
@@ -900,7 +900,7 @@ async def run_rag_evaluation(ctx: dict[str, Any], evaluation_id: str) -> dict[st
             evaluation.results_json = metrics
             evaluation.per_query_json = per_query
             evaluation.container_log = "\n\n".join(container_logs) or None
-            # Birden cok konteyner: biri CPU'da kosmussa kayit CPU der.
+            # Several containers: if one ran on the CPU, the record says CPU.
             evaluation.device = "cpu" if "cpu" in devices else (devices[0] if devices else None)
             evaluation.finished_at = utcnow()
 

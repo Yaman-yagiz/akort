@@ -1,15 +1,16 @@
-"""Disa aktarim logu host yollarini sizdirmaz (BUG-ui-17).
+"""The export log does not leak host paths (BUG-ui-17).
 
-Canli kayit (local-process, GGUF):
+Live record (local-process, GGUF):
 
     [export] Checkpoint indirildi: 16 dosya -> /Users/<ad>/Desktop/akort/volumes/
     workspaces/export-<id>/output/checkpoint
     [export] /Users/<ad>/Desktop/akort/training/.venv/bin/python /Users/<ad>/llama.cpp/
     convert_hf_to_gguf.py ...
 
-Ev dizini, depo konumu ve arac yerleri arayuzde gorunuyordu. Sunucu yanit
-verirken calisma alanini `<workspace>` olarak etiketler, diger mutlak yollari
-dosya adina indirir. Eski kayitlar da kapsansin diye temizlik okumada yapilir.
+The home directory, the repo location and tool locations were visible in the
+UI. When responding, the server labels the workspace as `<workspace>` and
+reduces other absolute paths to the file name. Cleaning happens on read so
+that old records are covered too.
 """
 
 from __future__ import annotations
@@ -48,15 +49,15 @@ def test_workspace_and_tool_paths_are_labelled() -> None:
     assert "/Users/" not in cleaned
     assert "/opt/homebrew" not in cleaned
     assert "someone" not in cleaned
-    # Calisma alani etiketlenir; icindeki goreli yol okunur kalir.
+    # The workspace is labelled; the relative path inside it stays readable.
     assert "-> <workspace>/output/checkpoint" in cleaned
     assert "--outfile <workspace>/output/gguf/model-f16.gguf" in cleaned
-    # Arac yollari dosya adina iner; komut hala anlasilir.
+    # Tool paths are reduced to the file name; the command is still understandable.
     assert "[export] python convert_hf_to_gguf.py <workspace>/output/merged" in cleaned
     assert "[export] llama-quantize <workspace>/output/gguf/model-f16.gguf Q4_K_M" in cleaned
-    # Yigin izi paket icindeki yeri korur.
+    # The stack trace keeps the location inside the package.
     assert '"<site-packages>/transformers/modeling_utils.py", line 12' in cleaned
-    # Model kimligi (org/ad) ve olculen satirlar dokunulmaz.
+    # The model id (org/name) and the measured lines are left untouched.
     assert "Qwen/Qwen2.5-0.5B-Instruct" in cleaned
 
 

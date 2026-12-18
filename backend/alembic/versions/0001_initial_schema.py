@@ -1,7 +1,7 @@
-"""v1 baslangic semasi
+"""v1 initial schema
 
-Bolum 5'teki tum varliklar tek bir baslangic migration'inda olusturulur.
-Sonraki fazlar semayi ek migration'larla genisletir.
+All entities from Section 5 are created in a single initial migration.
+Later phases extend the schema with additional migrations.
 
 Revision ID: b73905cf15c1
 Revises: 

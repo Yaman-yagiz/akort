@@ -1,8 +1,8 @@
-"""Retrieval degerlendirmesi (ADR-0012).
+"""Retrieval evaluation (ADR-0012).
 
-Bu testlerin en onemlisi metrik testleridir: `recall@5` yanlis
-hesaplanirsa kullanici ince ayarin ise yaradigini sanir ya da tersi.
-Beklenen degerler ELLE hesaplandi ve yorumda gosterildi.
+The most important of these tests are the metric tests: if `recall@5` is
+computed wrongly, the user thinks fine-tuning helped, or the opposite.
+The expected values were computed BY HAND and shown in the comments.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from app.services.rag import (
     validate_queries,
 )
 
-# --- Parcalama --------------------------------------------------------------
+# --- Chunking ---------------------------------------------------------------
 
 
 def test_short_text_is_one_chunk() -> None:
@@ -32,29 +32,29 @@ def test_empty_text_yields_nothing() -> None:
 
 
 def test_split_prefers_sentence_boundaries() -> None:
-    """Cumle ortasindan bolmek parcanin gommesini anlamsizlastirir."""
+    """Splitting mid-sentence makes the chunk embedding meaningless."""
     text = " ".join(f"Bu {index}. cumledir ve yeterince uzundur." for index in range(20))
     chunks = split_text(text, chunk_size=120, overlap=20)
     assert len(chunks) > 1
-    # Hicbir parca bir cumleyi ortasindan kesmemis olmali.
+    # No chunk may cut a sentence in the middle.
     for chunk in chunks[:-1]:
         assert chunk.rstrip().endswith(".") or chunk.rstrip().endswith("uzundur")
 
 
 def test_oversized_sentence_is_split_by_characters() -> None:
-    """Cumle siniri yoksa bolme yine de yapilmali, sonsuz parca olmamali."""
+    """Without a sentence boundary splitting must still happen, with no endless chunks."""
     text = "a" * 1000
     chunks = split_text(text, chunk_size=100, overlap=10)
     assert len(chunks) > 1
     assert all(len(chunk) <= 100 for chunk in chunks)
-    assert "".join(chunks).count("a") >= 1000  # cakisma yuzunden >=
+    assert "".join(chunks).count("a") >= 1000  # >= because of the overlap
 
 
 def test_overlap_carries_context_forward() -> None:
     text = " ".join(f"Cumle {index} burada." for index in range(40))
     with_overlap = split_text(text, chunk_size=150, overlap=50)
     without = split_text(text, chunk_size=150, overlap=0)
-    # Cakisma parca sayisini artirir veya esit birakir, azaltmaz.
+    # Overlap increases the chunk count or leaves it equal, never reduces it.
     assert len(with_overlap) >= len(without)
 
 
@@ -66,25 +66,25 @@ def test_build_chunks_tracks_source_row() -> None:
     assert all(chunk.token_estimate > 0 for chunk in chunks)
 
 
-# --- Metrikler --------------------------------------------------------------
+# --- Metrics ----------------------------------------------------------------
 
 
 def test_metrics_match_hand_computed_values() -> None:
-    """Elle hesaplanmis beklenen degerler.
+    """Expected values computed by hand.
 
-    Sorgu A: ilgili = {1, 7}, getirilen = [1, 3, 5, 7, 9]
+    Query A: relevant = {1, 7}, retrieved = [1, 3, 5, 7, 9]
       recall@5    = 2/2 = 1.0        precision@5 = 2/5 = 0.4
       mrr@5       = 1/1 = 1.0        hit@5       = 1
       ndcg@5: DCG = 1/log2(2) + 1/log2(5) = 1.0 + 0.430677 = 1.430677
               IDCG = 1/log2(2) + 1/log2(3) = 1.0 + 0.630930 = 1.630930
               -> 1.430677 / 1.630930 = 0.877216
-    Sorgu B: ilgili = {2}, getirilen = [4, 6, 2, 8, 0]
+    Query B: relevant = {2}, retrieved = [4, 6, 2, 8, 0]
       recall@5    = 1/1 = 1.0        precision@5 = 1/5 = 0.2
       mrr@5       = 1/3 = 0.333333   hit@5       = 1
       ndcg@5: DCG = 1/log2(4) = 0.5  IDCG = 1.0   -> 0.5
 
-    Ortalama: recall 1.0, precision 0.3, mrr 0.666667,
-              ndcg = (0.877216 + 0.5) / 2 = 0.688608
+    Mean: recall 1.0, precision 0.3, mrr 0.666667,
+          ndcg = (0.877216 + 0.5) / 2 = 0.688608
     """
     outcomes = [
         QueryOutcome(query="A", relevant={1, 7}, retrieved=[1, 3, 5, 7, 9]),
@@ -109,10 +109,10 @@ def test_smaller_k_reduces_recall_when_hit_is_late() -> None:
 
 
 def test_queries_without_relevant_docs_are_skipped_not_zeroed() -> None:
-    """Ilgili belgesi olmayan sorgu icin recall TANIMSIZDIR.
+    """For a query with no relevant document, recall is UNDEFINED.
 
-    Sifir saymak ortalamayi haksizca dusurur ve modeli oldugundan kotu
-    gosterir.
+    Counting it as zero unfairly lowers the mean and makes the model look worse
+    than it is.
     """
     outcomes = [
         QueryOutcome(query="A", relevant={1}, retrieved=[1, 2, 3]),
@@ -124,7 +124,7 @@ def test_queries_without_relevant_docs_are_skipped_not_zeroed() -> None:
 
 
 def test_no_usable_queries_returns_empty_not_zeros() -> None:
-    """Bos sonuc, 'her sey sifir' demekten daha durusttur."""
+    """An empty result is more honest than saying 'everything is zero'."""
     outcomes = [QueryOutcome(query="x", relevant=set(), retrieved=[1])]
     assert retrieval_metrics(outcomes, [5]) == {}
 
@@ -145,7 +145,7 @@ def test_comparison_reports_delta_and_relative_change() -> None:
     assert comparison["recall@5"]["delta"] == pytest.approx(0.25)
     assert comparison["recall@5"]["relative"] == pytest.approx(0.5)
     assert comparison["ndcg@5"]["delta"] == 0.0
-    # Sorgu sayisi bir metrik degil; karsilastirmaya girmez.
+    # The query count is not a metric; it is not part of the comparison.
     assert "evaluated_queries" not in comparison
 
 
@@ -155,7 +155,7 @@ def test_comparison_ignores_metrics_missing_from_baseline() -> None:
 
 
 def test_comparison_includes_answer_scores_and_skips_nested_blocks() -> None:
-    """Uctan uca olcumde `answers` ic ice bir bloktur; yalnizca puanlari karsilastirilir."""
+    """In an end-to-end measurement `answers` is a nested block; only its scores are compared."""
     baseline = {
         "recall@5": 0.5,
         "answers": {"answer_rouge_l": 0.4, "answer_exact_match": 0.0, "model": "a"},
@@ -167,11 +167,11 @@ def test_comparison_includes_answer_scores_and_skips_nested_blocks() -> None:
     comparison = compare_metrics(baseline, candidate)
     assert set(comparison) == {"recall@5", "answer_rouge_l"}
     assert comparison["answer_rouge_l"]["delta"] == pytest.approx(0.1)
-    # Yalnizca birinde yanit olan iki olcum: yanit satiri yok, hata da yok.
+    # Two measurements where only one has answers: no answer row, and no error.
     assert set(compare_metrics({"recall@5": 0.5}, candidate)) == {"recall@5"}
 
 
-# --- Sorgu kumesi dogrulamasi ----------------------------------------------
+# --- Query set validation ---------------------------------------------------
 
 
 def test_valid_query_set_is_normalised() -> None:
@@ -180,14 +180,14 @@ def test_valid_query_set_is_normalised() -> None:
         chunk_count=10,
     )
     assert cleaned[0]["query"] == "ssh saldirisi"
-    # Tekrarlar temizlenir ve siralanir.
+    # Duplicates are removed and sorted.
     assert cleaned[0]["relevant_chunk_ordinals"] == [1, 3]
     assert cleaned[0]["note"] is None
     assert cleaned[0]["reference_answer"] is None
 
 
 def test_reference_answers_survive_normalisation() -> None:
-    """Canli kosuda bulundu: referans yanit atiliyordu, uctan uca olcum hic puanlamiyordu."""
+    """Found in a live run: the reference answer was dropped, end-to-end never scored."""
     cleaned = validate_queries(
         [
             {"query": "q1", "relevant_chunk_ordinals": [0], "reference_answer": "  Ankara "},
@@ -199,7 +199,7 @@ def test_reference_answers_survive_normalisation() -> None:
 
 
 def test_out_of_range_ordinal_is_refused() -> None:
-    """En sik hata: var olmayan parcaya atif. Sessizce sifir recall uretir."""
+    """The most common mistake: citing a chunk that does not exist. Silently yields zero recall."""
     with pytest.raises(ValidationError, match="var olmayan"):
         validate_queries([{"query": "x", "relevant_chunk_ordinals": [99]}], chunk_count=10)
 
@@ -220,21 +220,21 @@ def test_empty_query_set_is_refused() -> None:
 
 
 def test_query_without_relevant_docs_is_allowed() -> None:
-    """Etiketsiz sorgu kabul edilir; metrik hesabinda atlanir."""
+    """An unlabelled query is accepted; it is skipped in the metric calculation."""
     cleaned = validate_queries([{"query": "henuz etiketlenmedi"}], chunk_count=10)
     assert cleaned[0]["relevant_chunk_ordinals"] == []
 
 
-# --- Kuyruga alma ------------------------------------------------------------
+# --- Enqueueing --------------------------------------------------------------
 
 
 def test_enqueue_is_called_with_the_right_argument_order() -> None:
-    """`enqueue(fonksiyon, *args, queue=...)` — kuyruk ILK argüman DEGIL.
+    """`enqueue(function, *args, queue=...)` - the queue is NOT the FIRST argument.
 
-    Ilk yazimda kuyruk adi ilk argüman olarak gecirilmisti; arq bunu
-    fonksiyon adi sanip "cpu" adinda bir is kuyruga aldi ve hicbir worker
-    onu almadi. Is sessizce kayboldu; indeks sonsuza kadar `pending`
-    kaldi. Hicbir hata da loglanmadi.
+    The first version passed the queue name as the first argument; arq took it
+    for the function name, enqueued a job named "cpu" and no worker ever picked
+    it up. The job vanished silently; the index stayed `pending` forever.
+    No error was logged either.
     """
     import inspect
 
@@ -247,10 +247,10 @@ def test_enqueue_is_called_with_the_right_argument_order() -> None:
 
 
 def test_every_enqueue_call_names_its_queue() -> None:
-    """Kuyruk varsayilani GPU'dur; CPU isleri bunu acikca belirtmeli.
+    """The queue default is GPU; CPU jobs must state it explicitly.
 
-    Basit bir regex `str(index.id)` icindeki parantezde durur; bu yuzden
-    satir bazinda bakilir.
+    A simple regex stops at the parenthesis inside `str(index.id)`; so the check
+    is done line by line.
     """
     import inspect
 
@@ -262,15 +262,15 @@ def test_every_enqueue_call_names_its_queue() -> None:
         assert "queue=" in line, f"kuyruk belirtilmemis: {line.strip()}"
 
 
-# --- Vektor boyutu -----------------------------------------------------------
+# --- Vector dimension -------------------------------------------------------
 
 
 def test_padding_preserves_cosine_similarity_exactly() -> None:
-    """Sifirla doldurma kosinusu BIREBIR korumali.
+    """Zero padding must preserve cosine EXACTLY.
 
-    pgvector kolonu sabit boyutludur; 384 boyutlu bir model 1536'lik
-    kolona ancak doldurularak yazilir. Bu islem benzerligi bozsaydi tum
-    olcum anlamsiz olurdu.
+    The pgvector column has a fixed dimension; a 384-dimensional model can only
+    be written to a 1536 column by padding. If this broke similarity, the whole
+    measurement would be meaningless.
     """
     import math
     import random
@@ -309,7 +309,7 @@ def test_already_sized_vector_is_returned_unchanged() -> None:
 
 
 def test_oversized_vector_is_refused() -> None:
-    """Sessizce kirpmak, vektorun anlamini degistirirdi."""
+    """Silently truncating would change the meaning of the vector."""
     from app.models.rag import MAX_EMBEDDING_DIM
     from app.services.rag import pad_vector
 
@@ -317,15 +317,15 @@ def test_oversized_vector_is_refused() -> None:
         pad_vector([0.1] * (MAX_EMBEDDING_DIM + 1))
 
 
-# --- Parcalama onizlemesi ---------------------------------------------------
+# --- Chunking preview -------------------------------------------------------
 
 
 def test_chunk_preview_reacts_to_chunk_size() -> None:
-    """Ayar degistiginde onizleme DEGISMELI.
+    """The preview MUST CHANGE when the setting changes.
 
-    Arayuzde parca boyutu ve cakisma kutulari vardi ama yandaki onizleme
-    zaten kurulmus bir korpusun parcalarini gosteriyordu: ayarlar sonucu
-    hic etkilemiyordu.
+    The UI had chunk size and overlap boxes, but the preview next to them showed
+    the chunks of an already built corpus: the settings did not affect the result
+    at all.
     """
     from app.services.rag import preview_chunks
 
@@ -342,7 +342,7 @@ def test_chunk_preview_reacts_to_chunk_size() -> None:
 
 
 def test_chunk_preview_persists_nothing() -> None:
-    """Onizleme saf bir hesaptir: oturum almaz, kayit yazmaz."""
+    """The preview is a pure calculation: it takes no session and writes no record."""
     import inspect
 
     from app.services.rag import preview_chunks
@@ -353,7 +353,7 @@ def test_chunk_preview_persists_nothing() -> None:
 
 
 def test_chunk_preview_reports_a_wrong_text_field() -> None:
-    """Yanlis alan adi sessiz bos korpus yerine acik uyari uretmeli."""
+    """A wrong field name must produce an explicit warning instead of a silent empty corpus."""
     from app.services.rag import preview_chunks
 
     result = preview_chunks(
@@ -404,7 +404,7 @@ def test_chunk_preview_rejects_overlap_at_or_above_chunk_size() -> None:
 
 
 def test_chunk_preview_warns_on_expensive_overlap() -> None:
-    """Cakisma parca boyutunun yarisini gecerse indeks maliyeti katlanir."""
+    """If the overlap exceeds half the chunk size, the index cost multiplies."""
     from app.services.rag import preview_chunks
 
     result = preview_chunks(
@@ -418,15 +418,15 @@ def test_chunk_preview_warns_on_expensive_overlap() -> None:
     assert "overlap_over_half" in result["warnings"]
 
 
-# --- Chunk'lama: cakisma tam cumle tasimali --------------------------------
+# --- Chunking: overlap must carry whole sentences ---------------------------
 
 
 def test_overlap_carries_whole_sentences_not_character_slices() -> None:
-    """Ham karakter dilimi, parcayi kelime ortasindan baslatiyordu.
+    """A raw character slice started the chunk in the middle of a word.
 
-    Olculdu: `"uzde 60'i gecerse garanti gecersiz olur. ..."` - ilk
-    token'lar anlamsiz bir kirik. Gomme modeli parcanin basindaki bu
-    kirigi de temsil etmeye calisir.
+    Measured: `"uzde 60'i gecerse garanti gecersiz olur. ..."` - the first
+    tokens are a meaningless fragment. The embedding model also tries to
+    represent this fragment at the start of the chunk.
     """
     from app.services.rag import split_text
 
@@ -441,7 +441,7 @@ def test_overlap_carries_whole_sentences_not_character_slices() -> None:
     assert len(chunks) > 1
     for chunk in chunks[1:]:
         first_word = chunk.split()[0]
-        # Tasinan kuyruk tam cumleyle baslar; kelime ortasindan degil.
+        # The carried tail starts with a whole sentence, not mid-word.
         assert first_word in text.split(), f"kirik baslangic: {chunk[:40]!r}"
 
 
@@ -455,7 +455,7 @@ def test_no_chunk_ends_mid_sentence_when_sentences_fit() -> None:
 
 
 def test_overlap_smaller_than_a_sentence_is_reported() -> None:
-    """Yarim cumle tasimaktansa hic tasimamak yeglenir - ama SESSIZ kalmaz."""
+    """Carrying nothing is preferred over carrying half a sentence - but it is NOT SILENT."""
     from app.services.rag import preview_chunks
 
     long_sentences = " ".join(
@@ -465,7 +465,7 @@ def test_overlap_smaller_than_a_sentence_is_reported() -> None:
         [{"text": long_sentences}],
         text_field="text",
         chunk_size=120,
-        chunk_overlap=8,  # tipik cumleden cok kucuk
+        chunk_overlap=8,  # much smaller than a typical sentence
         sample_rows=10,
         preview_chunks=10,
     )
@@ -489,11 +489,11 @@ def test_effective_overlap_is_not_reported_as_a_problem() -> None:
     assert "overlap_ineffective" not in result["warnings"]
 
 
-# --- Hibrit arama: RRF -----------------------------------------------------
+# --- Hybrid search: RRF ----------------------------------------------------
 
 
 def test_rrf_ranks_items_found_by_both_systems_first() -> None:
-    """Iki sistemin de bulduğu oge, tek sistemin bulduğundan once gelir."""
+    """An item found by both systems comes before one found by a single system."""
     from app.services.rag import reciprocal_rank_fusion
 
     semantic = [10, 20, 30]
@@ -504,35 +504,35 @@ def test_rrf_ranks_items_found_by_both_systems_first() -> None:
 
 
 def test_rrf_needs_no_score_normalisation() -> None:
-    """Kosinus benzerligi ile ts_rank karsilastirilamaz; RRF SIRA kullanir."""
+    """Cosine similarity and ts_rank are not comparable; RRF uses RANK."""
     import inspect
 
     from app.services.rag import reciprocal_rank_fusion
 
     parameters = inspect.signature(reciprocal_rank_fusion).parameters
     assert "rankings" in parameters
-    # Puan almaz: yalnizca sirali kimlik listeleri.
+    # Takes no scores: only ordered ID lists.
     assert reciprocal_rank_fusion([[1, 2]], top_k=2)[0][0] == 1
 
 
 def test_rrf_keeps_items_a_narrow_window_would_drop() -> None:
-    """Alt siralardan yukari cikan ogeler korunmali."""
+    """Items that rise from lower ranks must be kept."""
     from app.services.rag import reciprocal_rank_fusion
 
     semantic = [1, 2, 3, 4, 99]
     lexical = [5, 6, 7, 8, 99]
     fused = reciprocal_rank_fusion([semantic, lexical], top_k=3)
 
-    # 99 her iki listede de 5. sirada; tek basina hicbirinde top-3'te degil
-    # ama iki katkinin toplami onu yukari tasir.
+    # 99 is 5th in both lists; on its own it is in neither top-3, but
+    # the sum of the two contributions lifts it up.
     assert 99 in [ordinal for ordinal, _ in fused]
 
 
 def test_ordinal_numbers_are_not_sentence_boundaries() -> None:
-    """Turkcede sira sayisi cok yaygin: "3. madde", "2024. yilinda".
+    """Ordinal numbers are very common in Turkish: "3. madde", "2024. yilinda".
 
-    Nokta bir rakamdan sonra gelince cumle bitmis saniliyordu ve parcalar
-    CUMLE ORTASINDAN kesiliyordu - yazinin tarif ettigi hatanin ta kendisi.
+    A period after a digit was taken as a sentence end and chunks were cut
+    MID-SENTENCE - exactly the bug the text describes.
     """
     from app.services.rag import split_text
 
@@ -546,12 +546,12 @@ def test_ordinal_numbers_are_not_sentence_boundaries() -> None:
 
     parts = split_text(text, chunk_size=60, overlap=0)
     for part in parts:
-        # Hicbir parca sira sayisiyla bitmemeli ("... bir 2.").
+        # No chunk may end with an ordinal number ("... bir 2.").
         assert not re.search(r"\b\d+\.$", part.strip()), part
 
 
 def test_overlap_measurement_is_positional_not_content_search() -> None:
-    """Tekrarli metinde cakisma YOKKEN cakisma raporlanmamali."""
+    """In repetitive text, no overlap must be reported when there is NO overlap."""
     from app.services.rag import Chunk, measure_document_overlap
 
     def chunks(*bodies: str, rows: tuple[int, ...] | None = None) -> list[Chunk]:
@@ -568,20 +568,20 @@ def test_overlap_measurement_is_positional_not_content_search() -> None:
         ]
 
     repeated = "Ayni cumle tekrar ediyor burada."
-    # Ardisik parcalar ayni cumleyi iceriyor ama biri digerinin
-    # DEVAMI degil: cakisma yok.
+    # Consecutive chunks contain the same sentence, but one is not the
+    # CONTINUATION of the other: no overlap.
     assert measure_document_overlap(chunks(f"A. {repeated}", f"B. {repeated}")) == (0.0, 1)
-    # Gercek cakisma: ikinci parca birincinin sonuyla basliyor. Baglam
-    # oneki degil govde karsilastirilir (onek her parcanin basinda).
+    # Real overlap: the second chunk starts with the end of the first. The body
+    # is compared, not the context prefix (the prefix starts every chunk).
     real = chunks("bir iki uc dort bes alti", "dort bes alti yedi sekiz")
     assert measure_document_overlap(real) == (1.0, 1)
-    # Farkli belgelerin siniri sayilmaz.
+    # Boundaries between different documents do not count.
     assert measure_document_overlap(
         chunks("bir iki uc dort bes alti", "dort bes alti yedi sekiz", rows=(0, 1))
     ) == (0.0, 0)
 
 
-# --- Ust baglam ------------------------------------------------------------
+# --- Parent context ---------------------------------------------------------
 
 DOCUMENT = (
     "CVE-2024-3094 - nginx bileseninde kullanildiktan sonra serbest birakma\n"
@@ -595,7 +595,7 @@ DOCUMENT = (
 
 
 def test_chunks_lose_their_document_identity_without_context() -> None:
-    """Sorunun kaniti: ikinci parca neyin hakkinda oldugunu SOYLEMIYOR."""
+    """Evidence of the problem: the second chunk does NOT SAY what it is about."""
     from app.services.rag import build_chunks
 
     chunks = build_chunks([{"text": DOCUMENT}], text_field="text", chunk_size=160, overlap=0)
@@ -618,7 +618,7 @@ def test_heading_context_makes_every_chunk_self_describing() -> None:
 
 
 def test_explicit_fields_are_used_when_the_dataset_has_them() -> None:
-    """HF veri setlerinde `title`/`section` yaygindir."""
+    """`title`/`section` are common in HF datasets."""
     from app.services.rag import build_chunks
 
     row = {"body": "Garanti suresi 24 aydir. Kapali alanda kullanilmalidir.", "title": "XK-4471"}
@@ -630,7 +630,7 @@ def test_explicit_fields_are_used_when_the_dataset_has_them() -> None:
 
 
 def test_context_is_not_duplicated_on_the_first_chunk() -> None:
-    """Ilk parca zaten baslikla basliyor; ikinci kez eklenmez."""
+    """The first chunk already starts with the title; it is not added twice."""
     from app.services.rag import build_chunks
 
     chunks = build_chunks(
@@ -644,7 +644,7 @@ def test_context_is_not_duplicated_on_the_first_chunk() -> None:
 
 
 def test_context_is_charged_against_the_chunk_budget() -> None:
-    """Onek parca butcesinden yer yer; yapilandirilan boyut asilmaz."""
+    """The prefix takes room from the chunk budget; the configured size is not exceeded."""
     from app.services.rag import build_chunks
 
     size = 200
@@ -655,13 +655,13 @@ def test_context_is_charged_against_the_chunk_budget() -> None:
         overlap=0,
         context_from_heading=True,
     )
-    # Cumle sinirina yuvarlama payi disinda butce korunur.
+    # The budget holds apart from the rounding margin to a sentence boundary.
     for chunk in chunks:
         assert len(chunk.text) <= size + len(chunk.context or "") + 2
 
 
 def test_a_paragraph_is_not_mistaken_for_a_heading() -> None:
-    """Ilk satir cok uzunsa baslik degildir; yanlis baglam eklenmez."""
+    """If the first line is very long it is not a title; no wrong context is added."""
     from app.services.rag import derive_heading
 
     assert derive_heading("Kisa baslik\n\ngovde") == "Kisa baslik"
@@ -670,7 +670,7 @@ def test_a_paragraph_is_not_mistaken_for_a_heading() -> None:
 
 
 def test_datasets_without_context_behave_exactly_as_before() -> None:
-    """Baglam kapaliyken ve alan yokken davranis DEGISMEZ."""
+    """With context off and no field, the behaviour does NOT CHANGE."""
     from app.services.rag import build_chunks
 
     plain = build_chunks([{"text": DOCUMENT}], text_field="text", chunk_size=160, overlap=0)
@@ -685,10 +685,10 @@ def test_datasets_without_context_behave_exactly_as_before() -> None:
 
 
 def test_dominant_context_is_reported() -> None:
-    """Ayni onek cok parcada tekrarlaninca gommeler yakinsar.
+    """When the same prefix repeats across many chunks, the embeddings converge.
 
-    Olculdu: baslik eklemek anlamsal nDCG'yi 0.166'dan 0.067'ye dusurdu.
-    Kullanici bu riski ONIZLEMEDE gormeli.
+    Measured: adding the title dropped semantic nDCG from 0.166 to 0.067.
+    The user must see this risk in the PREVIEW.
     """
     from app.services.rag import preview_chunks
 
@@ -708,7 +708,7 @@ def test_dominant_context_is_reported() -> None:
 
 
 def test_context_requested_but_not_applied_is_reported() -> None:
-    """Baslik parca butcesine sigmazsa baglam eklenmez - SESSIZ kalmaz."""
+    """If the title does not fit the chunk budget, no context is added - NOT SILENTLY."""
     from app.services.rag import preview_chunks
 
     heading = "Bu baslik parca butcesine sigmayacak kadar uzundur ve elenir"
@@ -716,7 +716,7 @@ def test_context_requested_but_not_applied_is_reported() -> None:
     result = preview_chunks(
         [{"text": f"{heading}\n\n{body}"}],
         text_field="text",
-        chunk_size=120,  # baglam siniri 48 < baslik
+        chunk_size=120,  # context limit 48 < title
         chunk_overlap=0,
         sample_rows=5,
         preview_chunks=5,
@@ -727,10 +727,10 @@ def test_context_requested_but_not_applied_is_reported() -> None:
 
 
 def test_vector_wider_than_the_column_is_rejected_with_a_clear_error() -> None:
-    """1536'dan genis gomme (ornegin 1600 boyutlu model) sessizce kesilmez.
+    """An embedding wider than 1536 (for example a 1600-dimensional model) is not silently cut.
 
-    Canli testte bu durum host yolundan yuklenen yerel bir modelle olculuyordu;
-    host yolu artik kabul edilmedigi icin kural burada dogrulanir.
+    In the live test this was measured with a local model loaded from a host path;
+    since host paths are no longer accepted, the rule is verified here.
     """
     from app.core.errors import ValidationError
     from app.models.rag import MAX_EMBEDDING_DIM

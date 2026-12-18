@@ -1,10 +1,10 @@
-"""Sistem olay akisinin davranisi (SSE): bilet, yayinlanan olay, baska projelerin is adlari.
+"""Behaviour of the system event stream (SSE): ticket, published event, other projects' job names.
 
-Kuyruk ve GPU paylasimlidir: `system_state` olayindaki her is herkese gorunur
-(kullanici neden bekledigini bilmeli), baska projenin isinin kimligi ve adi
-ise gizlenir; yonetici hepsini gorur. Bilet tek kullanimliktir ve yalnizca
-alindigi akista gecerlidir. Akis uygulamaya dogrudan ASGI ile baglanir
-(`httpx.ASGITransport` yaniti uygulama bitene kadar tamponlar; bkz.
+Queue and GPU are shared: every job in a `system_state` event is visible to everyone
+(the user must know why they are waiting), while another project's job id and name
+are hidden; an admin sees everything. A ticket is single-use and only valid on the
+stream it was issued for. The stream connects to the app directly over ASGI
+(`httpx.ASGITransport` buffers the response until the app finishes; see
 test_api_runs_behaviour).
 """
 
@@ -31,8 +31,8 @@ SYSTEM_PATH = "/v1/system/stream"
 def _own_exit_event(monkeypatch: pytest.MonkeyPatch) -> None:
     from sse_starlette.sse import AppStatus
 
-    # sse_starlette'in kapanis olayi ilk bekleyen olay dongusune baglanir; canli
-    # sunucu testleri baska bir dongude bekleyebilir. Her test kendi olayini kullanir.
+    # sse_starlette's shutdown event binds to the first event loop that waits on it; live
+    # server tests may wait in another loop. Each test uses its own event.
     monkeypatch.setattr(AppStatus, "should_exit_event", None)
 
 
@@ -47,7 +47,7 @@ async def _project(client: Any, headers: dict[str, str]) -> str:
 
 
 async def _job(project_id: str, name: str) -> str:
-    """Bitmis bir is: yalnizca is -> proje eslemesi icin (kuyruga hic girmez)."""
+    """A finished job: only for the job -> project mapping (it never enters the queue)."""
     from app.db.session import session_scope
     from app.models.training import TrainingJob
 
@@ -77,14 +77,14 @@ async def _ticket(client: Any, headers: dict[str, str], path: str = SYSTEM_PATH)
 async def _receive(
     client: Any, query: str, payload: dict[str, Any], match: Callable[[dict[str, Any]], bool]
 ) -> dict[str, str]:
-    """Akisi acar, `payload`i abonelik kurulana kadar yayinlar; eslesen ilk olayi doner."""
+    """Opens the stream, publishes `payload` until subscribed; returns the first matching event."""
     from app.services import events
     from app.services.queue import system_channel
 
     stop = asyncio.Event()
 
     async def publisher() -> None:
-        # Abonelik akis baslayinca kurulur; o ana kadar yayinlananlar kaybolur.
+        # The subscription is set up when the stream starts; anything published before is lost.
         for _ in range(100):
             if stop.is_set():
                 return
@@ -121,7 +121,7 @@ async def _refused(
 
 
 def _state(marker: str, own_job: str, foreign_job: str) -> dict[str, Any]:
-    """`publish_system_state` ile ayni bicimde bir sistem durumu."""
+    """A system state in the same shape as `publish_system_state`."""
 
     def item(job_id: str, name: str, status: str) -> dict[str, Any]:
         return {
@@ -164,11 +164,11 @@ async def test_the_system_stream_delivers_the_state_and_hides_foreign_job_names(
     assert data["queues"] == {"gpu": 2, "cpu": 0}
     own, foreign, broken = data["active"]
     assert own == payload["active"][0]
-    # Isin varligi, durumu ve ilerlemesi gorunur; kimligi ve adi gizlenir.
+    # The job's existence, status and progress are visible; its id and name are hidden.
     assert foreign == {**payload["active"][1], "job_id": None, "name": None, "restricted": True}
     assert broken == {**payload["active"][2], "job_id": None, "name": None, "restricted": True}
 
-    # Bilet tek kullanimliktir.
+    # A ticket is single-use.
     status, body = await _refused(client, f"ticket={ticket}")
     assert status == 401 and body["code"] == "stream_ticket_invalid"
 
@@ -189,7 +189,7 @@ async def test_an_admin_sees_every_job_and_other_system_events_pass_unchanged(
     )
     admin_active = json.loads(admin_event["data"])["active"]
     assert admin_active[:2] == payload["active"][:2]
-    # Kimligi cozulemeyen is yoneticiye de oldugu gibi gider (gizlenecek proje yok).
+    # A job whose id cannot be resolved goes to the admin as is too (no project to hide).
     assert admin_active[2] == payload["active"][2]
 
     _, researcher = await _user(client, admin_headers)
@@ -217,7 +217,7 @@ async def test_the_system_stream_needs_its_own_ticket_or_a_session(
 
     status, body = await _refused(client, f"ticket={run_ticket}")
     assert status == 401 and body["code"] == "stream_ticket_scope_mismatch"
-    # Yanlis akista denenen bilet de tukenir; kendi akisinda artik gecersiz.
+    # A ticket tried on the wrong stream is used up too; it is no longer valid on its own stream.
     driver = _AsgiStream(client._transport.app, f"/api{run_path}", f"ticket={run_ticket}")
     async with driver as stream:
         run_status, _ = await stream.start()
@@ -233,7 +233,7 @@ async def test_the_system_stream_needs_its_own_ticket_or_a_session(
     )
     assert unknown.status_code == 422 and unknown.json()["code"] == "unknown_stream_path"
 
-    # Baslikla gelen oturum da akisi acar (EventSource disindaki istemciler).
+    # A session sent in a header opens the stream too (clients other than EventSource).
     token = owner["Authorization"].encode()
     driver = _AsgiStream(client._transport.app, f"/api{SYSTEM_PATH}", "")
     driver.scope["headers"].append((b"authorization", token))

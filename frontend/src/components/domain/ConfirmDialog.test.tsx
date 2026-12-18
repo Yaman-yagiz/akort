@@ -8,7 +8,7 @@ import { renderWithProviders } from '@/test/utils'
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 
-/** Kapatilip yeniden acilabilen sarmalayici: alanlarin temizlendigini gormek icin. */
+/** Wrapper that can be closed and reopened: to see that the fields are cleared. */
 function DeleteHarness({ onConfirm }: { onConfirm: (name: string, reason: string) => void }) {
   const [open, setOpen] = useState(true)
   return (
@@ -42,13 +42,13 @@ describe('Ad yazdirarak onay diyalogu', () => {
       within(dialog).getByRole('textbox', { name: new RegExp(t('training.cancelReason')) }),
     ]
     await userEvent.type(nameInput, 'log-sinif')
-    // Yanlis ad: uyari gorunur, dugme kapali kalir.
+    // Wrong name: the warning shows, the button stays disabled.
     expect(within(dialog).getByText(t('validation.nameMismatch'))).toBeInTheDocument()
     expect(confirm).toBeDisabled()
 
     await userEvent.type(nameInput, 'landirici')
     expect(within(dialog).queryByText(t('validation.nameMismatch'))).toBeNull()
-    // Ad dogru ama gerekce bos (yalnizca bosluk da sayilmaz).
+    // The name is right but the reason is empty (whitespace alone does not count either).
     await userEvent.type(reasonInput, '   ')
     expect(confirm).toBeDisabled()
     await userEvent.type(reasonInput, 'yanlis veri seti')

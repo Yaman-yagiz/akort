@@ -101,12 +101,12 @@ describe('FormatDetector', () => {
     expect(
       screen.getByText(t('trainingForm.dataset.otherCandidates', { formats: 'instruction' })),
     ).toBeInTheDocument()
-    // Onizleme ilk 6 kolonu gosterir; nesne ve bos degerler okunur bicimde.
+    // The preview shows the first 6 columns; objects and empty values in readable form.
     expect(
       screen.getByText(t('trainingForm.dataset.moreColumns', { count: 1 })),
     ).toBeInTheDocument()
     expect(screen.getByText('{"ic":1}')).toBeInTheDocument()
-    // Sablon adi arayuz dilinde.
+    // The template name is in the UI language.
     expect(
       screen.getByText(t('trainingForm.templateNames.text-classification')),
     ).toBeInTheDocument()

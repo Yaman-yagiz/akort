@@ -6,8 +6,9 @@ import { useProjects } from '@/hooks/queries'
 import { useUiStore } from '@/store/ui'
 
 /**
- * Proje baglami. "Tum projeler" baglantisi buradadir: proje bir sayfa degil
- * baglamdir (Vercel/Linear kalibi); yonetim ekrani Yonetim grubunda da durur.
+ * Project context. The "Tum projeler" (all projects) link is here: a project is a
+ * context, not a page (Vercel/Linear pattern); the management screen is also in the
+ * Management group.
  */
 export function ProjectSwitcher() {
   const { t } = useTranslation()
@@ -22,9 +23,9 @@ export function ProjectSwitcher() {
     if (!activeProjectId && projects.length > 0) {
       setActiveProject(projects[0]!.id)
     }
-    // Erisilemeyen proje (uyelikten cikarilan, silinen) secili kalmaz. Eskiden
-    // kullanicinin hic projesi kalmayinca eski kimlik kaliyordu: her sayfa ve her
-    // menu yoklamasi 403 aliyor, her ret denetime "erisim reddi" yaziliyordu.
+    // An inaccessible project (membership removed, deleted) does not stay selected. When
+    // the user had no projects left, the old id used to remain: every page and every
+    // menu poll got a 403, and every rejection wrote an "access denied" audit entry.
     if (activeProjectId && !projects.some((p) => p.id === activeProjectId)) {
       setActiveProject(projects[0]?.id ?? null)
     }

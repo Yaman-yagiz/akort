@@ -1,8 +1,9 @@
-"""Ofis ici TLS: sertifika betigi (scripts/make_certs.sh) ve nginx yapilandirmasi.
+"""In-office TLS: the certificate script (scripts/make_certs.sh) and the nginx configuration.
 
-Sertifikalar gecici bir dizinde uretilir (AKORT_TLS_DIR); depodaki
-volumes/tls'e dokunulmaz. nginx yapilandirmasi resmi imajda `nginx -t` ile iki
-kipte (HTTP, HTTPS) denetlenir; imaj yerelde yoksa o testler atlanir.
+Certificates are generated in a temporary directory (AKORT_TLS_DIR); the repo's
+volumes/tls is not touched. The nginx configuration is checked with `nginx -t` in the
+official image in two modes (HTTP, HTTPS); if the image is not available locally,
+those tests are skipped.
 """
 
 from __future__ import annotations
@@ -73,12 +74,12 @@ def test_make_certs_creates_a_constrained_ca_and_a_verified_server_certificate(
     ca_text = _openssl("x509", "-in", str(ca), "-noout", "-text").stdout
     assert "Name Constraints: critical" in ca_text and "DNS:akort.ofis" in ca_text
 
-    # Anahtarlar yalnizca sahibine; CA anahtari nginx'e baglanan dizinde degil.
+    # Keys are for the owner only; the CA key is not in the directory mounted into nginx.
     assert (key.stat().st_mode & 0o077) == 0
     assert ((tls / "ca" / "ca.key").stat().st_mode & 0o077) == 0
     assert (tls / "ca").stat().st_mode & 0o077 == 0
     assert sorted(p.name for p in (tls / "server").iterdir()) == ["server.crt", "server.key"]
-    # Ekip tarayicisinin kabul ettigi omur (ozel CA: en fazla 825 gun).
+    # The lifetime the team's browser accepts (private CA: at most 825 days).
     end = _openssl("x509", "-in", str(server), "-noout", "-enddate").stdout.strip().split("=", 1)[1]
     expires = dt.datetime.strptime(end, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=dt.UTC)
     assert (expires - dt.datetime.now(dt.UTC)).days <= 825
@@ -86,8 +87,8 @@ def test_make_certs_creates_a_constrained_ca_and_a_verified_server_certificate(
 
 @needs_openssl
 def test_the_ca_cannot_vouch_for_any_other_site(tmp_path: Path) -> None:
-    """CA anahtari ele gecirilse bile ekibin tarayicisinda baska bir site adina
-    gecerli sertifika uretilemez (nameConstraints)."""
+    """Even if the CA key is stolen, no certificate valid for another site can be
+    issued in the team's browser (nameConstraints)."""
     tls = tmp_path / "tls"
     assert _certs(tls).returncode == 0
     ca_key, ca_crt = tls / "ca" / "ca.key", tls / "ca" / "ca.crt"
@@ -141,7 +142,7 @@ def test_make_certs_is_idempotent_and_keeps_extra_names(tmp_path: Path) -> None:
     assert "is valid" in again.stdout
     assert (tls / "server" / "server.crt").read_bytes() == first
 
-    # Yenileme --host ile eklenen adi dusurmez; CA ayni kalir.
+    # Renewal does not drop a name added with --host; the CA stays the same.
     ca = (tls / "ca" / "ca.crt").read_bytes()
     assert _certs(tls, "--renew").returncode == 0
     assert (tls / "server" / "server.crt").read_bytes() != first
@@ -183,7 +184,7 @@ def test_the_organisations_own_certificate_is_never_overwritten(tmp_path: Path) 
         "-days",
         "10",
     )
-    if made.returncode != 0:  # LibreSSL: -pkeyopt yok
+    if made.returncode != 0:  # LibreSSL: no -pkeyopt
         _openssl(
             "ecparam",
             "-name",
@@ -229,8 +230,8 @@ def _locations(conf: str) -> dict[str, str]:
 
 
 def test_every_location_that_adds_a_header_repeats_the_security_headers() -> None:
-    """nginx'te `add_header` iceren bir location ust duzeydeki basliklari
-    DEVRALMAZ. Eskiden /assets/ nosniff ve X-Frame-Options'i kaybediyordu."""
+    """In nginx a location that contains `add_header` does NOT INHERIT the top-level
+    headers. /assets/ used to lose nosniff and X-Frame-Options."""
     app = _template("app")
     assert "include /etc/nginx/conf.d/akort/security-headers.conf;" in app.split("\nlocation")[0]
     for location, body in _locations(app).items():
@@ -239,8 +240,8 @@ def test_every_location_that_adds_a_header_repeats_the_security_headers() -> Non
 
 
 def test_the_api_docs_get_their_own_headers_and_nothing_else_does() -> None:
-    """Belge sayfalarinin kendi baslik seti var (ReDoc worker'i icin `worker-src`);
-    diger basliklar uygulamanin setiyle ayni kalir."""
+    """The docs pages have their own header set (`worker-src` for the ReDoc worker);
+    the other headers stay the same as the app's set."""
     app = _template("app")
     docs = [loc for loc, body in _locations(app).items() if "docs-headers.conf" in body]
     assert docs == ["~ ^/api/(docs|redoc)$"], docs
@@ -252,9 +253,9 @@ def test_the_api_docs_get_their_own_headers_and_nothing_else_does() -> None:
             if line.startswith("add_header") and "Content-Security-Policy" not in line
         ]
 
-    # Diger basliklar ayni kalir (nosniff, X-Frame-Options, Referrer-Policy...).
+    # The other headers stay the same (nosniff, X-Frame-Options, Referrer-Policy...).
     assert base("docs-headers") == base("security-headers")
-    # Belge dosyalari imajda (2026-10-17): genis CSP kalmadi, yalnizca ReDoc'un worker'i.
+    # Doc files are in the image (2026-10-17): no broad CSP left, only ReDoc's worker.
     csp = re.search(r'Content-Security-Policy "([^"]+)"', _template("docs-headers"))
     assert csp is not None
     assert "script-src 'self';" in csp.group(1)
@@ -277,7 +278,7 @@ def test_the_content_security_policy_forbids_inline_and_foreign_scripts() -> Non
     assert directives["object-src"] == "'none'"
     assert directives["frame-ancestors"] == "'none'"
     assert directives["base-uri"] == "'none'"
-    # Onizleme ve oynaticinin imzali S3 adresleri.
+    # Signed S3 URLs of the preview and the player.
     assert "${AKORT_S3_ORIGIN}" in directives["media-src"]
     index = (REPO / "frontend" / "index.html").read_text(encoding="utf-8")
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", index), "satir ici betik CSP'ye takilir"
@@ -291,7 +292,7 @@ def test_the_proxy_overwrites_client_supplied_address_headers() -> None:
 
 
 def test_the_s3_proxy_keeps_the_signed_host_header() -> None:
-    """Imzali adresin imzasi Host basligini icerir: degistirilirse MinIO 403 doner."""
+    """The signature of a signed URL covers the Host header: if it changes, MinIO returns 403."""
     tls = (NGINX / "tls" / "tls-servers.conf").read_text(encoding="utf-8")
     s3 = tls[tls.index("listen 9443") :]
     assert "proxy_set_header Host $http_host;" in s3
@@ -305,7 +306,7 @@ def test_the_web_image_ships_the_templates_and_mode_scripts() -> None:
     assert "infra/nginx/templates/ /etc/nginx/templates/" in dockerfile
     assert "/docker-entrypoint.d/" in dockerfile
     assert "NGINX_ENVSUBST_FILTER=^AKORT_" in dockerfile
-    # TLS kipinde / yonlendirir; saglik denetimi ayri uctan.
+    # In TLS mode / redirects; the health check uses a separate endpoint.
     assert "http://127.0.0.1/nginx-health" in dockerfile
     for script in (NGINX / "entrypoint.d").iterdir():
         assert os.access(script, os.X_OK), script
@@ -379,7 +380,7 @@ def test_nginx_accepts_the_http_mode_and_puts_the_s3_origin_in_the_csp() -> None
 def test_nginx_accepts_the_https_mode_with_a_generated_certificate(tmp_path: Path) -> None:
     tls = tmp_path / "tls"
     assert _certs(tls).returncode == 0
-    # Konteynerdeki root anahtari okur; test kullanicisinin dosyasi 600.
+    # Root in the container reads the key; the test user's file is 600.
     result = _nginx(
         "AKORT_TLS=1",
         "AKORT_WEB_TLS_PORT=8443",
@@ -405,8 +406,8 @@ def test_nginx_refuses_https_without_a_certificate() -> None:
 
 
 def test_upstream_names_are_resolved_per_request() -> None:
-    """Statik `proxy_pass http://api:8000` adi acilista cozuyordu: API yeniden
-    olusturulup yeni IP alinca nginx eski adrese gidip 502 donuyordu."""
+    """A static `proxy_pass http://api:8000` resolved the name at startup: when the API was
+    recreated and got a new IP, nginx went to the old address and returned 502."""
     default = (NGINX / "templates" / "default.conf.template").read_text(encoding="utf-8")
     assert re.search(r"^resolver 127\.0\.0\.11 ", default, re.M)
     sources = [

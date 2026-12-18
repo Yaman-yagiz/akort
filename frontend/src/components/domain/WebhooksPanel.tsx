@@ -50,11 +50,11 @@ function randomSecret(): string {
 }
 
 /**
- * Olay bildirimleri (yalnizca yonetici).
+ * Event notifications (admin only).
  *
- * Imza sirri ve tam URL sunucuda sifreli durur ve bir daha GORUNMEZ; liste
- * yalnizca maskeli URL ipucunu gosterir. Slack/Teams URL'lerinin yolu
- * kendisi bir sirdir.
+ * The signing secret and the full URL are stored encrypted on the server and are
+ * NEVER SHOWN again; the list shows only a masked URL hint. The path of
+ * Slack/Teams URLs is itself a secret.
  */
 export function WebhooksPanel() {
   const { t } = useTranslation()
@@ -70,8 +70,8 @@ export function WebhooksPanel() {
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [secret, setSecret] = useState('')
-  // Uretilen sir panoya kopyalanamazsa (HTTP) alanda gosterilir: aksi halde
-  // alici tarafa yazilacak sir hic gorulemezdi.
+  // If the generated secret cannot be copied to the clipboard (HTTP) it is shown in the
+  // field: otherwise the secret for the receiving side could never be seen.
   const [showSecret, setShowSecret] = useState(false)
   const [projectId, setProjectId] = useState('')
   const [events, setEvents] = useState<string[]>(['run.completed', 'run.failed'])
@@ -213,8 +213,8 @@ export function WebhooksPanel() {
                   aria-label={t('enterprise.webhooks.active')}
                   checked={row.is_active}
                   onChange={(event) =>
-                    // Ret (or. yetki) eskiden sessizce yutuluyordu: anahtar eski
-                    // haline donuyor, kullanici nedenini hic goremiyordu.
+                    // A rejection (e.g. permission) used to be swallowed silently: the switch
+                    // went back to its old state and the user never saw why.
                     void update
                       .mutateAsync({ id: row.id, is_active: event.target.checked })
                       .catch(failToast)
@@ -474,7 +474,7 @@ function DeliveryHistoryDialog({
                       void redeliver
                         .mutateAsync({ webhookId: hook.id, deliveryId: row.id })
                         .then(() => toast('ok', t('enterprise.webhooks.testQueued')))
-                        // Ret eskiden yakalanmiyordu: tiklama hicbir sey yapmamis gibi gorunurdu.
+                        // A rejection used to go uncaught: the click looked like it did nothing.
                         .catch((exception: unknown) =>
                           toast(
                             'danger',

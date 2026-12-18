@@ -5,9 +5,9 @@ import { Button, Field, Panel, PanelBody, PanelHeader, Textarea, toast } from '@
 import { ApiError } from '@/lib/api'
 
 /**
- * Otomatik uretilen ve elle duzenlenebilen Markdown kart (veri seti karti,
- * model karti). Duzenleme otomatik metnin USTUNE yazilir; bos kaydetmek
- * otomatik karta doner.
+ * Markdown card that is generated automatically and can be edited by hand
+ * (dataset card, model card). The edit is written ON TOP of the automatic text;
+ * saving it empty returns to the automatic card.
  */
 export function MarkdownCardPanel({
   title,
@@ -20,7 +20,7 @@ export function MarkdownCardPanel({
   generated: string
   edited: string | null
   canEdit: boolean
-  /** Duzenlenmis metni kaydeder; bos metin duzenlemeyi kaldirir. */
+  /** Saves the edited text; an empty text removes the edit. */
   onSave: (markdown: string) => Promise<void>
 }) {
   const { t } = useTranslation()

@@ -1,10 +1,10 @@
-"""Kosunun tepe VRAM'i isin kendi payidir; kalibrasyon kayip yontemine gore ayrilir.
+"""A run's peak VRAM is the job's own share; calibration is split by loss method.
 
-Kiyaslama (2026-10-13, RTX 4060): tepe cihazin TOPLAM kullanimiydi. Masaustunun
-~870 MB'i (ya da acik bir cikarim oturumunun payi) kosuya sayiliyordu ve bu
-sayi VRAM tahminini kalibre ediyordu (oran yalnizca yukseltir). Ayni gun
-SFT/CPT'nin HF yolu parcali kayba gecti: tam logitli eski olcumler yeni
-tahmini kalibre etmemeli.
+Benchmark (2026-10-13, RTX 4060): the peak was the device's TOTAL usage. The
+desktop's ~870 MB (or the share of an open inference session) was counted
+toward the run, and this number calibrated the VRAM estimate (the ratio only
+raises it). The same day the HF path of SFT/CPT switched to chunked loss: old
+measurements with full logits must not calibrate the new estimate.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def fast_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _node_for(job_id: Any) -> uuid.UUID:
-    """Telemetri yalnizca bir dugume bagli iste yazilir."""
+    """Telemetry is written only for a job bound to a node."""
     from app.core.config import settings
     from app.db.base import utcnow
     from app.db.session import session_scope
@@ -123,14 +123,14 @@ def test_a_full_logit_measurement_does_not_calibrate_the_chunked_estimate() -> N
     old = {"quantization": "none", "seq": 1024, "batch": 1, "peak_mb": 6943}
     chunked = _estimate({"measured_peaks": [old]}, chunked=True)
     assert chunked.method == "analytic"
-    # Eski yontemin tahmini eski olcumle kalibre edilmeye devam eder.
+    # The old method's estimate keeps being calibrated with the old measurement.
     assert _estimate({"measured_peaks": [old]}, chunked=False).method == "calibrated"
     tagged = {**old, "peak_mb": 6500, "loss": "chunked_nll"}
     assert _estimate({"measured_peaks": [tagged]}, chunked=True).method == "calibrated"
 
 
 def test_the_chunked_estimate_is_far_below_the_full_logit_one() -> None:
-    """Olculdu: tam uzunlukta 2048 x 2 SFT isin payi 4.848 MB; eski formul 13,4 GB."""
+    """Measured: the job's share of a full-length 2048 x 2 SFT is 4,848 MB; old formula 13.4 GB."""
     full = _estimate({}, chunked=False)
     chunked = _estimate({}, chunked=True)
     assert chunked.breakdown.activations_mb < full.breakdown.activations_mb / 2

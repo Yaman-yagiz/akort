@@ -4,15 +4,15 @@ import { Alert } from '@/components/ui/feedback'
 import { translateCode } from '@/lib/serverText'
 import type { JobEventEntry } from '@/lib/types'
 
-/** Bilgi tonunda gosterilen kodlar; digerleri uyaridir. */
+/** Codes shown in the info tone; the others are warnings. */
 const INFO_CODES = new Set(['auto_resumed'])
 
 /**
- * Kosunun zaman cizelgesindeki uyarilar: sure siniri riski (ETA olculdu),
- * sure dolunca otomatik devam ya da neden devam edilmedigi.
+ * Warnings on the run timeline: time limit risk (ETA measured), automatic
+ * continuation when time runs out, or why it was not continued.
  *
- * Her koddan yalnizca en yenisi gosterilir. Cevirisi olmayan kod gosterilmez:
- * ham bir sunucu kodu kullaniciya bir sey anlatmaz.
+ * Only the newest of each code is shown. A code without a translation is not shown:
+ * a raw server code tells the user nothing.
  */
 export function RunWarningAlerts({ events }: { events: JobEventEntry[] | undefined }) {
   const { t } = useTranslation()

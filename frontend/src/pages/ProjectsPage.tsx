@@ -38,18 +38,18 @@ import { useUiStore } from '@/store/ui'
 const DOMAINS = ['cybersecurity', 'health', 'general'] as const
 
 /**
- * Projeler.
+ * Projects.
  *
- * Arsivleme (yalnizca yonetici, ad yazarak onay) projeyi listelerden
- * kaldirir ama HICBIR veriyi silmez; "Arsivlenenleri goster" ile gorunur ve
- * yonetici ya da proje sahibi geri alabilir. Kalici silme bilincli olarak
- * yoktur: proje veri setlerini, kosulari, model versiyonlarini, disa
- * aktarimlari ve denetim kayitlarini baglar; tek tikla geri donusu olmayan
- * bir kayip olurdu.
+ * Archiving (admin only, confirmed by typing the name) removes the project
+ * from lists but deletes NO data; it shows with "Arsivlenenleri goster" and
+ * an admin or the project owner can restore it. Permanent deletion is left
+ * out on purpose: a project ties together datasets, runs, model versions,
+ * exports and audit records; it would be an irreversible one-click
+ * loss.
  */
 export default function ProjectsPage() {
   const { t } = useTranslation()
-  // Proje olusturma kuresel `projects:create`; arsiv/geri alma projede `project:archive`.
+  // Project creation: global `projects:create`; archive/restore: `project:archive` on the project.
   const canWrite = useAuthStore((state) => state.can('projects:create', null))
   const can = useAuthStore((state) => state.can)
   useAuthStore((state) => state.user)
@@ -58,7 +58,7 @@ export default function ProjectsPage() {
   const [showArchived, setShowArchived] = useState(false)
   const { data, isLoading, error, refetch } = useProjects(
     { limit: 100, ...(showArchived ? { include_archived: true } : {}) },
-    // Anahtar degisirken onceki liste ekranda kalir (kartlar yanip sonmez).
+    // While the key changes, the previous list stays on screen (cards do not flicker).
     { placeholderData: (previous) => previous },
   )
   const createProject = useCreateProject()
@@ -73,8 +73,8 @@ export default function ProjectsPage() {
   const [governed, setGoverned] = useState<Project | null>(null)
   const [toArchive, setToArchive] = useState<ProjectListItem | null>(null)
 
-  // Kapatinca onceki denemenin hatasi silinir; eskiden yeniden acilan
-  // pencerede eski ret mesaji duruyordu.
+  // Closing clears the previous attempt's error; the old rejection message
+  // used to stay in the reopened dialog.
   const closeCreate = () => {
     setOpen(false)
     setFormError(null)
@@ -98,7 +98,7 @@ export default function ProjectsPage() {
     try {
       await archiveProject.mutateAsync({ id: project.id, confirmName })
       toast('ok', t('projects.archived'), project.name)
-      // Arsivlenen proje etkin kalirsa diger sayfalar gorunmeyen projeyi suzerdi.
+      // If an archived project stayed active, other pages would filter by an invisible project.
       if (activeProjectId === project.id) setActiveProject(null)
       setToArchive(null)
     } catch (exception) {
@@ -255,10 +255,10 @@ export default function ProjectsPage() {
                               <Archive className="h-4 w-4" />
                             </Button>
                           )}
-                          {/* Etkin projenin dugmesi eskiden "Tumu" yaziyordu ama
-                              tiklaninca hicbir sey yapmiyordu (ayni proje yeniden
-                              seciliyordu); "Detay" da sayfa acmiyordu. Dugme bir
-                              secim anahtaridir ve durumunu soyler. */}
+                          {/* The active project's button used to say "Tumu" but
+                              did nothing when clicked (the same project was selected
+                              again); "Detay" did not open a page either. The button is
+                              a selection toggle and states its status. */}
                           <Button
                             size="sm"
                             variant={project.id === activeProjectId ? 'primary' : 'ghost'}

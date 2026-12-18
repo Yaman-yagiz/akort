@@ -1,22 +1,22 @@
-"""Cikarim oturumunun kapasite olcumu (DGX Spark kilavuzu Faz 5).
+"""Capacity measurement of an inference session (DGX Spark guide Phase 5).
 
-Kilavuzun sorusu: es zamanlilik 1 -> 4 -> 8 iken TOPLAM verim nasil
-degisir? MoE modelde istekler farkli uzmanlari actigi icin toplu islemenin
-kazanci yogun modeldekinden dusuk olabilir; kapasite plani tahminle degil bu
-olcumle yapilir.
+The guide's question: how does TOTAL throughput change as concurrency goes 1 -> 4 -> 8?
+In an MoE model the requests activate different experts, so the gain from batching
+may be lower than in a dense model; capacity planning is done with this measurement,
+not with guesses.
 
-Her seviye icin `requests_per_level` istek, en fazla `concurrency` kadari
-ayni anda, akisla gonderilir. Olculen:
+For each level, `requests_per_level` requests are sent streaming, at most
+`concurrency` of them at once. Measured:
 
-- ilk token suresi (TTFT), uctan uca gecikme (p50/p95, ms),
-- akis basina cozumleme hizi: (uretilen token - 1) / (gecikme - TTFT),
-- toplam verim: seviyede uretilen token / seviyenin duvar suresi,
-- 1'e gore hizlanma (toplam verim orani).
+- time to first token (TTFT), end-to-end latency (p50/p95, ms),
+- per-stream decode speed: (generated tokens - 1) / (latency - TTFT),
+- total throughput: tokens generated at the level / the level's wall time,
+- speedup relative to 1 (total throughput ratio).
 
-Istek sayilari yanittaki `usage`'dan gelir (tahmin degil). `ignore_eos`
-ile her istek tam `output_tokens` uretir; boylece seviyeler karsilastirilir.
-Olcum worker'da kosar (konteyner yok): GPU'yu motor kullanir, istemci
-yalnizca HTTP'dir.
+The counts come from `usage` in the response (not estimates). With `ignore_eos`
+every request generates exactly `output_tokens`, so the levels are comparable.
+The measurement runs in the worker (no container): the engine uses the GPU, the
+client is only HTTP.
 """
 
 from __future__ import annotations
@@ -39,11 +39,11 @@ from app.services import inference as service
 
 log = get_logger(__name__)
 
-# Kaydedilen ozet cumleleri (services/failure_text'te tanimli; arayuz iki dilde).
+# Stored summary sentences (defined in services/failure_text; the UI has two languages).
 NOT_READY = "Olcum baslarken oturum hazir degildi."
 NO_SUCCESS = "Hicbir istek basarili olmadi: "
 
-# Istem govdesi: alan sozlugu (ASCII). Token sayisini yanittaki `usage` verir.
+# Prompt body: a domain vocabulary (ASCII). The token count comes from `usage` in the response.
 _WORDS = [
     "oturum",
     "erisim",
@@ -95,13 +95,13 @@ _WORDS = [
 
 
 def prompt_text(index: int, input_tokens: int, *, shared_prefix: bool, salt: str) -> str:
-    """Yaklasik `input_tokens` uzunlukta istem. Gercek uzunluk `usage`'dan okunur.
+    """A prompt of roughly `input_tokens` length. The real length is read from `usage`.
 
-    Paylasilan on-ek yoksa her istek EN BASTAN farklidir: on-ek onbellegi
-    olcumu iyilestiremez (en kotu durum).
+    Without a shared prefix every request differs FROM THE VERY START: the prefix
+    cache cannot improve the measurement (worst case).
     """
-    # Sozlukteki sozcukler ~3 token (olculdu: Qwen2.5 tokenizer'i); gercek uzunluk
-    # her istekte `usage.prompt_tokens`'tan okunur ve raporlanir.
+    # Vocabulary words are ~3 tokens (measured: Qwen2.5 tokenizer); the real length
+    # is read from `usage.prompt_tokens` on every request and reported.
     words = max(4, input_tokens // 3)
     body = " ".join(_WORDS[(position * 7 + 3) % len(_WORDS)] for position in range(words))
     head = "" if shared_prefix else f"[{salt}-{index}] "
@@ -109,7 +109,7 @@ def prompt_text(index: int, input_tokens: int, *, shared_prefix: bool, salt: str
 
 
 def percentile(values: list[float], fraction: float) -> float | None:
-    """En yakin sira yontemi; bos listede None."""
+    """Nearest-rank method; None for an empty list."""
     if not values:
         return None
     ordered = sorted(values)
@@ -135,7 +135,7 @@ async def _one_request(
         "temperature": 0,
         "stream": True,
         "stream_options": {"include_usage": True},
-        # vLLM ve transformers motoru: EOS'ta durma, tam `max_tokens` uret.
+        # vLLM and the transformers engine: do not stop at EOS, generate exactly `max_tokens`.
         "ignore_eos": True,
     }
     started = time.monotonic()
@@ -217,7 +217,7 @@ def summarize_level(
 
 
 def with_speedup(levels: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Her seviyenin toplam veriminin es zamanlilik 1'e orani (olculduyse)."""
+    """Each level's total throughput as a ratio to concurrency 1 (if measured)."""
     base = next(
         (level["output_tok_s_total"] for level in levels if level["concurrency"] == 1), None
     )
@@ -283,7 +283,7 @@ async def run_inference_benchmark(ctx: dict[str, Any], benchmark_id: str) -> dic
         async with httpx.AsyncClient(timeout=timeout, limits=limits) as client:
             for concurrency in config.concurrency_levels:
                 levels.append(await _run_level(client, base_url, model, concurrency, config, salt))
-                # Ilerleme: her seviye bitince kaydedilir (arayuz seviye seviye gorur).
+                # Progress: recorded as each level finishes (the UI sees it level by level).
                 async with session_scope() as session:
                     benchmark = await session.get(InferenceBenchmark, benchmark_uuid)
                     if benchmark is not None:

@@ -1,8 +1,8 @@
-"""On-ucus kalibrasyonu: tahmin tuttu mu.
+"""Preflight calibration: did the estimate hold.
 
-Tahmin kosudan once uretiliyor, tepe deger kosu sirasinda olculuyor ve
-olcum bir sonraki tahmini kalibre etmek icin geri yaziliyordu. Dongu
-calisiyordu ama kullanici tahminin tutup tutmadigini goremiyordu.
+The estimate was produced before the run, the peak was measured during the
+run and the measurement was written back to calibrate the next estimate. The
+loop worked, but the user could not see whether the estimate held.
 """
 
 from __future__ import annotations
@@ -28,10 +28,11 @@ CONFIG: dict[str, Any] = {
 
 
 def test_the_conditions_travel_with_the_numbers() -> None:
-    """Iki sapma ancak AYNI kosulda karsilastirilabilir.
+    """Two deviations can only be compared under the SAME conditions.
 
-    Farkli seq uzunlugunda farkli sapma normaldir; seq/batch/quantization
-    raporda olmazsa sapmanin buyuklugu tek basina bir sey soylemez.
+    A different deviation at a different seq length is normal; if
+    seq/batch/quantization is not in the report, the size of the deviation
+    alone says nothing.
     """
     report = calibration_report(estimate=ESTIMATE, peak_vram_mb=4200, config=CONFIG)
     assert report["conditions"] == {
@@ -44,10 +45,10 @@ def test_the_conditions_travel_with_the_numbers() -> None:
 
 
 def test_a_dimension_the_template_does_not_have_is_left_out_not_invented() -> None:
-    """Ses ve gorsel sablonlarinda `max_seq_length` YOKTUR.
+    """Audio and vision templates have NO `max_seq_length`.
 
-    None yazmak profili okunamaz hale getirir (ayni kural
-    `runner._write_back_vram_profile` icinde de gecerli).
+    Writing None makes the profile unreadable (the same rule applies in
+    `runner._write_back_vram_profile`).
     """
     report = calibration_report(
         estimate=ESTIMATE, peak_vram_mb=4200, config={"quantization": "none"}
@@ -57,7 +58,7 @@ def test_a_dimension_the_template_does_not_have_is_left_out_not_invented() -> No
 
 
 def test_an_underestimate_is_named_as_such() -> None:
-    """Tahmin dustuyse gosterilen bolge IYIMSERDI; bu soylenmeli."""
+    """If the estimate fell short, the zone shown was OPTIMISTIC; this must be said."""
     report = calibration_report(estimate=ESTIMATE, peak_vram_mb=6000, config=CONFIG)
     assert report["direction"] == "under"
     assert report["within_tolerance"] is False
@@ -79,8 +80,8 @@ def test_a_close_estimate_is_within_tolerance() -> None:
 
 
 def test_a_zone_shift_is_reported_because_the_promise_was_wrong() -> None:
-    """Yesil gosterilen bir yapilandirma saride kostuysa, kullaniciya
-    verilen guvence yanlisti. Sapmanin kendisinden onemlidir."""
+    """If a configuration shown green ran in yellow, the assurance given to the
+    user was wrong. More important than the deviation itself."""
     report = calibration_report(estimate=ESTIMATE, peak_vram_mb=7500, config=CONFIG)
     assert report["predicted_zone"] == "green"
     assert report["measured_zone"] == "yellow"
@@ -88,10 +89,10 @@ def test_a_zone_shift_is_reported_because_the_promise_was_wrong() -> None:
 
 
 def test_a_missing_measurement_is_not_reported_as_a_perfect_prediction() -> None:
-    """Sifir yazmak "tahmin tam tuttu" demek olurdu.
+    """Writing zero would mean "the estimate was exactly right".
 
-    Bazi host'lar (macOS) GPU bellegini raporlamaz; olculmeyen deger
-    uydurulmaz.
+    Some hosts (macOS) do not report GPU memory; an unmeasured value is not
+    made up.
     """
     report = calibration_report(estimate=ESTIMATE, peak_vram_mb=None, config=CONFIG)
     assert report["measured"] is False
@@ -120,7 +121,7 @@ def test_the_host_ram_estimate_and_peak_travel_together() -> None:
 
 
 def test_a_host_peak_without_an_estimate_has_no_deviation() -> None:
-    """Hugging Face yolunda host RAM tahmini yoktur; olcum yine gosterilir."""
+    """The Hugging Face path has no host RAM estimate; the measurement is still shown."""
     report = calibration_report(
         estimate=ESTIMATE, peak_vram_mb=4200, config=CONFIG, peak_host_ram_mb=2100
     )

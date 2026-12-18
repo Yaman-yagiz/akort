@@ -1,9 +1,9 @@
-"""Testlerden once kosan kod hijyeni kapilari: kullanilmayan kod ve omur sonu.
+"""Code hygiene gates that run before the tests: unused code and end of life.
 
-`scripts/deadcode.py` (vulture) ve `scripts/check_eol.py` gecici dizinlerde,
-gercek araclarla sinanir: kapinin bulmasi gerekeni buldugu, bulmamasi
-gerekeni (cerceve kancasi, testte kullanilan kod) raporlamadigi ve izin/kabul
-listelerinin curumedigi.
+`scripts/deadcode.py` (vulture) and `scripts/check_eol.py` are tested in temporary
+directories with the real tools: the gate finds what it should, does not report what
+it should not (framework hooks, code used in tests), and the allow/accept lists do
+not rot.
 """
 
 from __future__ import annotations
@@ -27,12 +27,12 @@ def _load(name: str) -> ModuleType:
     )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclass alanlari modulu adiyla arar
+    sys.modules[spec.name] = module  # dataclass fields look the module up by name
     spec.loader.exec_module(module)
     return module
 
 
-# --- kullanilmayan kod (vulture) ----------------------------------------------
+# --- unused code (vulture) ----------------------------------------------------
 
 
 @pytest.fixture
@@ -77,7 +77,7 @@ def test_deadcode_reports_unused_and_test_only_definitions(
     out = capsys.readouterr().out
 
     assert _flagged(out, "UNUSED") == {"unused", "Orphan"}, out
-    # Yalnizca testte cagrilan: test urunun calistirmadigi yolu sinar.
+    # Called only in tests: the test exercises a path the product does not run.
     assert _flagged(out, "TEST-ONLY") == {"tested_only"}, out
     assert "hook_ping" not in out, "izinli kanca raporlanmaz"
 
@@ -131,9 +131,9 @@ def test_deadcode_passes_on_the_repository() -> None:
 
 
 def test_deadcode_skips_local_virtualenvs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kok dizindeki sanal ortam kaynak degildir. Mac'te host egitimi icin kurulan
-    training/.venv taraniyor, vulture sympy'nin bir dosyasinda RecursionError ile
-    dusuyordu (2026-11-22)."""
+    """A virtual environment in the root directory is not source. training/.venv, set up
+    on the Mac for host training, was scanned and vulture failed with a RecursionError
+    in a sympy file (2026-11-22)."""
     pytest.importorskip("vulture")
     deadcode = _load("deadcode")
     root = tmp_path.resolve()
@@ -148,7 +148,7 @@ def test_deadcode_skips_local_virtualenvs(tmp_path: Path, monkeypatch: pytest.Mo
     assert names == {"unused_helper"}
 
 
-# --- omur sonu (EOL) ------------------------------------------------------------
+# --- end of life (EOL) ----------------------------------------------------------
 
 TODAY = date(2026, 10, 21)
 DATA: dict[str, Any] = {

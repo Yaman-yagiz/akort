@@ -1,7 +1,7 @@
-"""Degerlendirme yurutucusu (Bolum 12).
+"""Evaluation runner (Section 12).
 
-Konteyner yalnizca tahminleri uretir (`predictions.jsonl`); puanlama
-backend'de `app.services.evaluation` icinde yapilir.
+The container only produces the predictions (`predictions.jsonl`); scoring is done
+in the backend, in `app.services.evaluation`.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from app.workers import supervision
 
 log = get_logger(__name__)
 
-# Calisan kosuda iptal isteginin yoklama araligi (export ile ayni).
+# Poll interval for a cancel request on a running run (same as export).
 CANCEL_POLL_SECONDS = 2.0
 
 
@@ -68,8 +68,8 @@ async def run_evaluation(ctx: dict[str, Any], eval_run_id: str) -> dict[str, Any
             else None
         )
 
-    # Konteynere root degil, yalnizca bu degerlendirmenin oneklerine yetkili
-    # gecici bir S3 kimligi verilir. Alinamazsa is BASLATILMAZ.
+    # The container gets not root but temporary S3 credentials scoped only to this
+    # evaluation's prefixes. If they cannot be obtained, the job is NOT STARTED.
     try:
         s3_credentials = await scoped_credentials.issue(s3_scope) if s3_scope else None
     except scoped_credentials.ScopedCredentialsError as exc:
@@ -85,7 +85,7 @@ async def run_evaluation(ctx: dict[str, Any], eval_run_id: str) -> dict[str, Any
         json.dumps(spec_payload, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
-    # Hazirlik sirasinda gelen iptal: konteyner hic baslatilmaz.
+    # A cancel that arrives during preparation: the container is never started.
     if await _is_cancel_requested(run_uuid):
         await _mark_cancelled(run_uuid)
         shutil.rmtree(workspace, ignore_errors=True)
@@ -101,11 +101,11 @@ async def run_evaluation(ctx: dict[str, Any], eval_run_id: str) -> dict[str, Any
         config=spec_payload,
         workspace_path=str(workspace),
         job_token=create_job_token(str(run_uuid), str(run_uuid)),
-        # Oturum hedefinde model oturumda yuklu: GPU yalnizca yargic icin; yargic
-        # da bir oturumdaysa konteyner GPU istemez.
+        # With a session target the model is loaded in the session: the GPU is only for
+        # the judge; if the judge is in a session too, the container asks for no GPU.
         gpu_required=not spec_payload.get("endpoint") or _judge_loads_locally(spec_payload),
         allow_egress=settings.allow_training_egress,
-        # P8: taban model ya da yargic kapali/ozel bir depodaysa indirme token'i.
+        # P8: the download token if the base model or the judge is in a gated/private repo.
         hf_access=await hf_access.for_refs(
             [
                 spec_payload.get("base_model"),
@@ -117,10 +117,10 @@ async def run_evaluation(ctx: dict[str, Any], eval_run_id: str) -> dict[str, Any
         s3_credentials=s3_credentials,
     )
 
-    # Bellek defteri (coklu yuvada): modelin ve yerel yargicin bellegi ayrilir.
+    # Memory ledger (with multiple slots): memory for the model and the local judge is reserved.
     reserve_mb = admission.reservation_mb(await _memory_need_mb(spec_payload))
     try:
-        # Birden fazla kartta otomatik yerlesir (services/gpu_devices).
+        # With more than one card it is placed automatically (services/gpu_devices).
         placement = await admission.reserve(
             kind=admission.EVALUATION,
             ref_id=run_uuid,
@@ -148,8 +148,8 @@ async def run_evaluation(ctx: dict[str, Any], eval_run_id: str) -> dict[str, Any
             await _fail(run_uuid, str(exc)[:1000])
             shutil.rmtree(workspace, ignore_errors=True)
             return {"status": "failed"}
-        # Konteynerin yasayan bir kosucusu olur (workers/supervision.py): arq bu
-        # kosucuyu iptal ederse konteyner durdurulur ve degerlendirme kapanir.
+        # The container gets a live runner (workers/supervision.py): if arq cancels this
+        # runner, the container is stopped and the evaluation closes.
         async with supervision.supervise(
             provider,
             launch.container_id,
@@ -162,16 +162,16 @@ async def run_evaluation(ctx: dict[str, Any], eval_run_id: str) -> dict[str, Any
         await admission.release(reservation_id)
 
 
-# Degerlendirme konteynerinin model disi payi (Python, tokenizer, veri, CUDA baglami).
+# Non-model share of the evaluation container (Python, tokenizer, data, CUDA context).
 EVALUATION_BASE_MB = 2400
 
 
 async def _memory_need_mb(spec_payload: dict[str, Any]) -> int:
-    """Degerlendirmenin bellek ihtiyaci: model ile yerel yargicin buyugu + taban.
+    """Memory need of the evaluation: the larger of the model and the local judge + a base.
 
-    Model ve yargic ayni anda bellekte tutulmaz (yargic, model serbest kaldiktan
-    sonra yuklenir). Oturum hedefinde model oturumdadir; yargic da oturumdaysa
-    konteyner yalnizca istemci kosar.
+    The model and the judge are not held in memory at the same time (the judge is loaded
+    after the model is freed). With a session target the model is in the session; if
+    the judge is in a session too, the container runs only the client.
     """
     from app.models.model import BaseModelCatalog
 
@@ -185,7 +185,7 @@ async def _memory_need_mb(spec_payload: dict[str, Any]) -> int:
                 + service.EVAL_RUNTIME_MB
             )
         if not model_mb and admission.enabled():
-            # Modelin boyu bilinmiyor: kucuk sanilip dar bir CUDA tavanina sikismasin.
+            # Model size unknown: do not assume small and squeeze it under a tight CUDA cap.
             return await admission.unknown_estimate_mb()
     judge_mb = 0
     judge = spec_payload.get("judge") or {}
@@ -218,8 +218,8 @@ async def _run_launched(
                 await task
 
     if await _is_cancel_requested(run_uuid):
-        # Iptal edilen kosu `cancelled` kapanir; konteyner sinyalden once
-        # bitmis olsa bile yarim tahminler puanlanmaz, depoda birakilmaz.
+        # A cancelled run closes as `cancelled`; even if the container finished before
+        # the signal, partial predictions are not scored and are not left in storage.
         await _mark_cancelled(run_uuid)
         await provider.cleanup(launch.container_id)
         shutil.rmtree(workspace, ignore_errors=True)
@@ -235,10 +235,10 @@ async def _run_launched(
         shutil.rmtree(workspace, ignore_errors=True)
         return {"status": "failed", "exit_code": outcome.exit_code}
 
-    # Konteyner ciktilarini MinIO'ya yazamadiysa workspace'ten yukle.
-    # `judge.json` de ayni yedegi alir: kardes dosyalardan yalnizca
-    # birine yedek koymak, bu projede defalarca gorulen sapmanin
-    # tam kendisi olurdu.
+    # If the container could not write its outputs to MinIO, upload them from the workspace.
+    # `judge.json` gets the same fallback: putting a fallback on only one of the
+    # sibling files would be exactly the drift seen again and again in this
+    # project.
     for local_name, key, content_type in (
         ("predictions.jsonl", service.predictions_key(run_uuid), "application/x-ndjson"),
         ("judge.json", service.judge_metadata_key(run_uuid), "application/json"),
@@ -276,11 +276,11 @@ async def _precision(
     eval_config: dict[str, Any],
     base_model: BaseModelCatalog | None,
 ) -> dict[str, Any]:
-    """Olcumun hassasiyeti (`service.resolve_precision`) bu dugum ve model icin."""
+    """Precision of the measurement (`service.resolve_precision`) for this node and model."""
     from app.services.inference_capacity import reserved_by_sessions_mb
 
     if eval_run.inference_session_id is not None:
-        # Tahminler oturumdan: hassasiyet oturumun kendisidir (bf16, NVFP4...).
+        # Predictions from the session: the precision is the session's own (bf16, NVFP4...).
         return {"quantization": None, "reason": "session", "trained_quantization": None}
     node = await nodes.current_node(session)
     total_mb = int(
@@ -301,7 +301,7 @@ async def _precision(
 
 
 async def _trained_quantization(session: AsyncSession, eval_run: EvaluationRun) -> str | None:
-    """Olculen agirliklari ureten egitimin quantization'i (QLoRA mi bf16 mi)."""
+    """Quantization of the training that produced the measured weights (QLoRA or bf16)."""
     checkpoint_id = eval_run.checkpoint_id
     if checkpoint_id is None and eval_run.model_version_id is not None:
         version = await session.get(ModelVersion, eval_run.model_version_id)
@@ -316,18 +316,18 @@ async def _trained_quantization(session: AsyncSession, eval_run: EvaluationRun) 
 
 
 def _judge_loads_locally(spec_payload: dict[str, Any]) -> bool:
-    """Yargic konteynerde mi yuklenecek (oturumda calismiyorsa)."""
+    """Is the judge loaded in the container (if it does not run in a session)?"""
     judge = spec_payload.get("judge") or {}
     return bool(judge) and not judge.get("endpoint")
 
 
 async def _resolve_judge_model(session: AsyncSession, config: dict[str, Any]) -> str | None:
-    """Yargic modelinin calistirilabilir referansi.
+    """Runnable reference of the judge model.
 
-    Katalogdan secilebilir (`base_model_id`) ya da dogrudan bir Hub
-    kimligi verilebilir (`model_ref`). Ikisi de yoksa None doner ve
-    `judge.resolve` bunu HATA olarak bildirir - yargici sessizce kapatip
-    rapor uretmek, kullanicinin istedigi olcumu yapmamak olurdu.
+    It can be chosen from the catalog (`base_model_id`) or given directly as a Hub
+    id (`model_ref`). If neither is set, returns None and
+    `judge.resolve` reports it as an ERROR - silently turning the judge off and
+    producing a report would mean not making the measurement the user asked for.
     """
     raw = config.get("judge")
     if not isinstance(raw, dict) or not raw.get("enabled"):
@@ -405,21 +405,21 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
             await session.execute(select(Checkpoint).where(Checkpoint.id == eval_run.checkpoint_id))
         ).scalar_one()
         checkpoint_prefix = checkpoint.s3_prefix
-        # Taban model BU YOLDA cozulmuyordu.
+        # The base model was NOT resolved ON THIS PATH.
         #
-        # Model versiyonu uzerinden degerlendirme yapildiginda taban
-        # model bulunuyor (yukaridaki dal), checkpoint uzerinden
-        # yapildiginda bulunmuyordu. LoRA adaptoru tek basina bir model
-        # DEGILDIR; uzerine bindigi taban model olmadan yuklenemez.
-        # Sonuc: API 201 donuyor, is kuyruga giriyor ve konteyner
-        # "Taban model referansi yok." ile dusuyordu.
+        # When evaluating through a model version the base
+        # model was found (the branch above); through a checkpoint
+        # it was not. A LoRA adapter on its own is NOT a
+        # model; it cannot be loaded without the base model it sits on.
+        # Result: the API returned 201, the job was queued and the container
+        # failed with "Taban model referansi yok.".
         #
-        # Canli yasandi: Faz 2 dogrulamasinda ilk yargic kosusu tam
-        # bu sekilde dustu. Ayni hata sinifi Faz 0'da
-        # `resume_from_checkpoint_id` icin de gorulmustu - bir yolda
-        # olan cozumun kardesinde olmamasi.
+        # Seen live: the first judge run of the Phase 2 validation failed in exactly
+        # this way. The same class of bug was seen in Phase 0 for
+        # `resume_from_checkpoint_id` too - a fix present on one path
+        # but missing on its sibling.
         #
-        # Zincir: checkpoint -> run -> job -> base_model_id.
+        # Chain: checkpoint -> run -> job -> base_model_id.
         run = (
             await session.execute(select(TrainingRun).where(TrainingRun.id == checkpoint.run_id))
         ).scalar_one_or_none()
@@ -440,21 +440,21 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
                 base_model_ref = base_model.local_path or base_model.hf_id
                 base_model_row = base_model
 
-    # Quantization HER ZAMAN acikca yazilir (betik kendi varsayilanina
-    # dusmez). Varsayilan sunulan hassasiyettir (bf16); bellek yetmezse 4-bit.
-    # Secim ve nedeni kosuya yazilir: puanlama set kimligine katar, rapor
-    # gosterir. Kullanicinin acik secimi korunur.
+    # Quantization is ALWAYS written explicitly (the script does not fall back to its own
+    # default). The default is the served precision (bf16); 4-bit if memory is short.
+    # The choice and its reason are written on the run: scoring adds it to the set
+    # identity, the report shows it. The user's explicit choice is kept.
     eval_config = dict(suite.metric_config_json or {})
-    # Betigin calisma ayarlari etkin degerleriyle yazilir (betik kendi
-    # varsayilanina sessizce dusmez; config.json neyle olculdugunu soyler).
+    # The script's run settings are written with their effective values (the script does
+    # not silently fall back to its own default; config.json says what it measured with).
     eval_config.update(service.run_settings(eval_config))
     precision = await _precision(session, eval_run, suite, eval_config, base_model_row)
     eval_config["quantization"] = precision["quantization"] or service.SERVED_QUANTIZATION
     eval_run.target_json = {**(eval_run.target_json or {}), "precision": precision}
 
-    # LLM-as-judge: acikken yargic modeli spec'e KIMLIGIYLE yazilir.
-    # Yargicin kendisi de bir modeldir; hangisinin kullanildigi
-    # bilinmeden puanlari karsilastirmak anlamsizdir.
+    # LLM-as-judge: when on, the judge model is written into the spec WITH ITS IDENTITY.
+    # The judge is a model too; comparing scores without knowing which
+    # one was used is meaningless.
     judge_session = (eval_run.target_json or {}).get(service.JUDGE_SESSION_KEY)
     judge_endpoint = None
     if judge_session:
@@ -464,7 +464,7 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
         judge_record = await session.get(InferenceSession, uuid.UUID(judge_session["session_id"]))
         if judge_record is None:
             raise NotFoundError("Yargic oturumu bulunamadi.", code="judge_session_not_found")
-        # Kuyrukta beklerken kapanmis olabilir: puanlama baslamadan acikca soylenir.
+        # It may have closed while waiting in the queue: say so plainly before scoring.
         inference.require_ready(judge_record)
         judge_endpoint = {
             "base_url": inference.job_base_url(judge_record),
@@ -489,8 +489,8 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
         judge_block["endpoint"] = judge_endpoint
         judge_block["concurrency"] = settings.evaluation_judge_session_concurrency
 
-    # Hedef bir cikarim oturumuysa tahminler oturumun ucundan uretilir; konteyner
-    # model yuklemez (yargic acikken yalnizca yargic modelini yukler).
+    # If the target is an inference session, predictions come from the session's endpoint;
+    # the container loads no model (with the judge on, it loads only the judge model).
     endpoint = None
     if eval_run.inference_session_id is not None:
         from app.models.inference import InferenceSession
@@ -514,7 +514,7 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
             "format": dataset.dataset_format,
             "content_hash": version.content_hash,
             "split_hash": version.split_hash,
-            # Tek kaynak: kanit baglamina yazilan bolum ile ayni fonksiyon.
+            # Single source: the same function as the section written to the evidence context.
             "eval_split": service.eval_split(suite.metric_config_json),
             "files": [{"filename": f.filename, "role": f.role, "s3_key": f.s3_key} for f in files],
         },
@@ -522,8 +522,9 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
         "checkpoint_prefix": checkpoint_prefix,
         "config": eval_config,
         "judge": judge_block,
-        # Bellek defteri icin modelin gereken bellegi (on kontrolle ayni hesap) ve
-        # hassasiyet bunu vermediyse (acik nicemleme, bitsandbytes yok) parametre sayisi.
+        # For the memory ledger: the memory the model needs (same computation as the
+        # pre-check) and, if the precision did not give it (explicit quantization, no
+        # bitsandbytes), the parameter count.
         "memory_required_mb": precision.get("required_mb"),
         "memory_param_count": (
             int(base_model_row.param_count)
@@ -531,9 +532,9 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
             else None
         ),
         "predictions_key": service.predictions_key(eval_run.id),
-        # Yolu konteynerde dize degistirerek turetmek, iki tarafin
-        # birbirinden habersiz ayni kurali tekrarlamasi demekti. Anahtar
-        # ACIKCA gonderilir; boylece tek dogruluk kaynagi backend olur.
+        # Deriving the path in the container by string replacement meant both sides
+        # repeating the same rule without knowing about each other. The key is
+        # sent EXPLICITLY, so the backend is the single source of truth.
         "judge_metadata_key": service.judge_metadata_key(eval_run.id),
         "artifact_bucket": settings.s3_bucket_artifacts,
         "output_dir": "/workspace/output",
@@ -544,7 +545,7 @@ async def _build_spec(session: Any, eval_run: EvaluationRun) -> dict[str, Any]:
 async def _checkpoint_ref(
     session: AsyncSession, eval_run: EvaluationRun
 ) -> scoped_credentials.CheckpointRef | None:
-    """Olculen checkpoint ve AIT OLDUGU kosu (`_build_spec` ile ayni secim sirasi)."""
+    """The measured checkpoint and the run it BELONGS TO (same selection order as `_build_spec`)."""
     checkpoint_id = eval_run.checkpoint_id
     if eval_run.model_version_id:
         version = await session.get(ModelVersion, eval_run.model_version_id)
@@ -570,7 +571,7 @@ async def _is_cancel_requested(eval_run_id: uuid.UUID) -> bool:
 
 
 async def _watch_cancellation(provider: Any, container_id: str, eval_run_id: uuid.UUID) -> None:
-    """Iptal istegini izler; geldiginde konteyneri durdurur (SIGTERM, sonra SIGKILL)."""
+    """Watches for a cancel request; on one, stops the container (SIGTERM, then SIGKILL)."""
     while True:
         await asyncio.sleep(CANCEL_POLL_SECONDS)
         if await _is_cancel_requested(eval_run_id):
@@ -582,7 +583,7 @@ async def _watch_cancellation(provider: Any, container_id: str, eval_run_id: uui
 
 
 async def _mark_cancelled(eval_run_id: uuid.UUID) -> None:
-    """Iptal edilen kosuyu kapatir ve yarim ciktilarini (tahminler, yargic) siler."""
+    """Closes the cancelled run and deletes its partial outputs (predictions, judge)."""
     with contextlib.suppress(Exception):
         await storage.delete_prefix(settings.s3_bucket_artifacts, f"evaluations/{eval_run_id}/")
     async with session_scope() as session:
@@ -601,10 +602,10 @@ async def _collect(provider: Any, container_id: str, sink: list[str]) -> None:
         return
 
 
-# Basarisiz bir degerlendirmede konteynerin son ciktisi. Eskiden toplanan
-# satirlar HICBIR YERE yazilmiyordu: kullanici "Degerlendirme basarisiz oldu"
-# disinda hicbir sey gormuyor, calisma alani da siliniyordu. Hata bu yuzden
-# teshis edilemiyordu.
+# The container's last output in a failed evaluation. The collected lines used to be
+# written NOWHERE: the user saw nothing but "Degerlendirme basarisiz oldu",
+# and the workspace was deleted too. That is why the error could not
+# be diagnosed.
 FAILURE_LOG_LINES = 40
 FAILURE_LOG_CHARS = 4000
 
@@ -624,7 +625,7 @@ async def _fail(eval_run_id: uuid.UUID, message: str, log_lines: list[str] | Non
             await session.execute(select(EvaluationRun).where(EvaluationRun.id == eval_run_id))
         ).scalar_one()
         if eval_run.cancel_requested_at is not None:
-            # Iptal istenmisti (or. baslatma sirasinda): sonuc `cancelled`.
+            # Cancellation was requested (e.g. during startup): the result is `cancelled`.
             service.mark_cancelled(eval_run)
             return
         eval_run.status = str(EvaluationStatus.FAILED)

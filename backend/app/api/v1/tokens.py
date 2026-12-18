@@ -1,4 +1,4 @@
-"""API token yonetimi. Bu uclar token ile CAGRILAMAZ (etiket: auth)."""
+"""API token management. These endpoints CANNOT be CALLED with a token (tag: auth)."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ async def list_scopes(_user: CurrentUser) -> dict[str, Any]:
 async def list_tokens(
     session: DbSession, user: CurrentUser, all_users: bool = Query(default=False, alias="all")
 ) -> list[dict[str, Any]]:
-    """Token'larin KENDISI donmez; yalnizca onek, kapsam ve tarihler."""
+    """The tokens THEMSELVES are not returned; only the prefix, scope and dates."""
     stmt = select(ApiToken, User.email).join(User, User.id == ApiToken.user_id)
     if all_users:
         grants = await current_grants(session, user)
@@ -69,12 +69,13 @@ async def list_tokens(
 async def create_token(
     payload: TokenCreate, request: Request, session: DbSession, user: CurrentUser
 ) -> dict[str, Any]:
-    """Token BU YANITTA bir kez gorunur ve bir daha hicbir yerde gorunmez.
+    """The token appears once IN THIS RESPONSE and never appears anywhere again.
 
-    Veritabaninda yalnizca ozeti durur; kaybedilen token geri
-    getirilemez, iptal edilip yenisi olusturulur.
+    Only its digest is in the database; a lost token cannot be recovered, it is
+    revoked and a new one is created.
     """
-    # Salt okunur hesabin (izleyici, denetci) token'i ondan fazla yetki tasiyamaz.
+    # The token of a read-only account (viewer, auditor) cannot carry more permissions
+    # than the account.
     viewer_only = (await current_grants(session, user)).read_only
     if viewer_only and set(payload.scopes) - {api_tokens.READ}:
         raise ValidationError(

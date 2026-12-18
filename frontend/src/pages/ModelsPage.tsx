@@ -38,8 +38,8 @@ function VersionRow({ version }: { version: ModelVersion }) {
           <ModelStatusBadge status={version.status} />
           {version.is_mock && <MockBadge />}
         </span>
-        {/* Birincil metrik sunucuda belirlenir (R11); siniflandiricida
-            eval/loss degil f1_macro gorunur. */}
+        {/* The primary metric is decided on the server (R11); a classifier shows
+            f1_macro, not eval/loss. */}
         <span className="truncate font-mono text-2xs text-ink-faint">
           {version.primary_metric
             ? `${metricLabel(version.primary_metric.key)} ${formatDecimal(
@@ -54,8 +54,8 @@ function VersionRow({ version }: { version: ModelVersion }) {
 }
 
 /**
- * Tum versiyonlar: yalnizca kullanici isteyince, tek istekle. Istek
- * bitene kadar iskelet gorunur ("versiyon yok" DENMEZ).
+ * All versions: only when the user asks, with a single request. Until the
+ * request finishes a skeleton is shown ("versiyon yok" is NOT said).
  */
 function AllVersions({ modelId }: { modelId: string }) {
   const { data, isLoading, error, refetch } = useModelVersions(modelId)
@@ -71,9 +71,9 @@ function AllVersions({ modelId }: { modelId: string }) {
 }
 
 /**
- * Son versiyon liste yanitiyla gelir (satir basina istek yok, BUG-ui-11).
- * Birden cok versiyon varsa sayisi yazilir ve "tumunu gor" ile hepsi acilir;
- * eskiden ilk beste sessizce kesiliyordu.
+ * The latest version comes with the list response (no request per row, BUG-ui-11).
+ * If there are several versions, the count is written and "tumunu gor" opens them all;
+ * the list used to be silently cut after the first five.
  */
 function VersionSummary({ model }: { model: ModelListItem }) {
   const { t } = useTranslation()
@@ -112,9 +112,9 @@ function VersionSummary({ model }: { model: ModelListItem }) {
 }
 
 /**
- * Bos durumun eylemi: tamamlanmis egitimlerden versiyon olusturma yolu.
- * Metin eskiden "tamamlanmis bir egitimden versiyon olusturun" diyordu ama
- * bunu yapan bir dugme yoktu.
+ * Empty-state action: the path to creating a version from completed trainings.
+ * The text used to say "tamamlanmis bir egitimden versiyon olusturun" but
+ * there was no button that did it.
  */
 function CompletedRunsPath({ projectId }: { projectId: string | null }) {
   const { t } = useTranslation()

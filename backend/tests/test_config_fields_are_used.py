@@ -1,19 +1,18 @@
-"""Formda gorunen her alan bir ise yaramali (B9).
+"""Every field shown in the form must do something (B9).
 
-Uctan uca testte `max_steps` iki sablonda konfigurasyon SEMASINDA
-sunuluyordu - arayuzde form alani cikiyordu - ama egitim betikleri o
-alani hic okumuyordu. Kullanici "50 adim kos" der, 400 adim koser ve
-platform hicbir sey soylemez.
+In the end-to-end test `max_steps` was offered in the configuration SCHEMA
+of two templates - a form field appeared in the UI - but the training scripts
+never read that field. The user says "run 50 steps", 400 steps run and the
+platform says nothing.
 
-Tarama bunun iki ornek olmadigini gosterdi: yedi sablonda on dokuz alan
-ayni durumdaydi. `packing`, `reference_free`, `class_weighting`,
-`turkish_normalization`... hepsi formda vardi, hicbiri egitime
-ulasmiyordu. Sessizce yok sayilan bir hiperparametre, yanlis bir
-hiperparametreden daha kotudur: kullanici denedigini sanir ve sonuca
-gore karar verir.
+A scan showed these were not just two examples: nineteen fields in seven
+templates were in the same state. `packing`, `reference_free`, `class_weighting`,
+`turkish_normalization`... all were in the form, none reached training. A
+silently ignored hyperparameter is worse than a wrong hyperparameter: the user
+thinks they tried it and decides based on the result.
 
-Kural: bir alan ya betik tarafindan OKUNUR ya da asagida GEREKCESIYLE
-platform tarafi olarak isaretlenir. Ucuncu secenek yoktur.
+Rule: a field is either READ by the script or marked below, WITH A REASON, as
+platform-side. There is no third option.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ from pathlib import Path
 import pytest
 from app.templates import all_templates
 
-# Sablon anahtari -> `training/` altindaki dizin.
+# Template key -> directory under `training/`.
 SCRIPT_DIRECTORY = {
     "text-classification": "text_classification",
     "llm-sft-lora": "llm_sft_lora",
@@ -39,8 +38,8 @@ SCRIPT_DIRECTORY = {
     "tabular-classification": "tabular_classification",
 }
 
-# Betigin OKUMADIGI ama bunun dogru oldugu alanlar. Her biri platformun
-# KENDISI tarafindan uygulanir; konteynere gitmesinin anlami yoktur.
+# Fields the script does NOT READ, and rightly so. Each one is applied by the
+# platform ITSELF; there is no point in sending it to the container.
 PLATFORM_SIDE_FIELDS = {
     "retention": (
         "Checkpoint saklama politikasi. Kosu bittikten SONRA worker "
@@ -67,11 +66,11 @@ def _training_root() -> Path:
 
 
 def _keys_read_by(directory: str) -> set[str]:
-    """Betiklerin `config` sozlugunden okudugu anahtarlar.
+    """Keys the scripts read from the `config` dict.
 
-    `config.get("x")` ve `config["x"]` bicimlerini toplar. Ortak modul
-    de (`training/common`) config okur; oradan okunan alanlar her sablon
-    icin gecerlidir.
+    Collects both the `config.get("x")` and `config["x"]` forms. The shared module
+    (`training/common`) also reads config; fields read there apply to every
+    template.
     """
     keys: set[str] = set()
     for base in (_training_root() / directory, _training_root() / "common"):
@@ -112,7 +111,7 @@ def test_every_offered_field_reaches_the_training_script(key: str) -> None:
 
 
 def test_every_template_has_a_script_directory() -> None:
-    """Yeni bir sablon eklenirse bu esleme de guncellenmeli."""
+    """If a new template is added, this mapping must be updated too."""
     keys = {spec.key for spec in all_templates() if spec.key != "evaluation-only"}
     assert keys == set(SCRIPT_DIRECTORY), (
         f"eslenmemis sablon: {sorted(keys - set(SCRIPT_DIRECTORY))}, "
@@ -125,9 +124,9 @@ def test_platform_side_exemptions_carry_a_reason() -> None:
         assert len(reason) > 50, f"{field} icin gerekce yetersiz"
 
 
-# --- Ilan edilen ozellik gercekten var mi (B11) -----------------------------
+# --- Does the advertised feature really exist (B11) -------------------------
 
-# Uretim ornekleme sozlesmesi: bu alanlar OLMADAN ozellik calisamaz.
+# Generation sampling contract: the feature cannot work WITHOUT these fields.
 SAMPLING_FIELDS = (
     "sample_every_n_steps",
     "sample_prompts",
@@ -137,14 +136,14 @@ SAMPLING_FIELDS = (
 
 
 def test_generation_samples_are_implemented_where_they_are_promised() -> None:
-    """`supports_generation_samples=True` bir VAATTIR.
+    """`supports_generation_samples=True` is a PROMISE.
 
-    `llm-orpo-lora` bunu ilan ediyordu; konfigurasyonunda `sample_prompts`
-    alani YOKTU, betiginde ornekleme kodu YOKTU. "Uretim ornekleri"
-    sekmesi o sablonda kalici olarak bostu.
+    `llm-orpo-lora` advertised it; its configuration had NO `sample_prompts`
+    field and its script had NO sampling code. The "Generation samples" tab was
+    permanently empty for that template.
 
-    Vaat edilip verilmeyen ozellik, hic olmayan ozellikten kotudur:
-    kullanici onu bekler ve boslugu kendi hatasi sanir.
+    A promised but undelivered feature is worse than a missing feature: the user
+    expects it and thinks the gap is their own mistake.
     """
     from app.templates import get_template
 
@@ -166,11 +165,11 @@ def test_generation_samples_are_implemented_where_they_are_promised() -> None:
 
 
 def test_the_sampler_lives_in_one_place() -> None:
-    """Iki sablon ayni ozelligi ILAN ediyor; kod tek yerde olmali.
+    """Two templates ADVERTISE the same feature; the code must live in one place.
 
-    Kopyalamak bu projede defalarca ayni sonucu verdi: biri duzeltilir,
-    digeri eski halde kalir ve fark yalnizca o sablonla kosuldugunda
-    ortaya cikar.
+    Copying gave the same result again and again in this project: one is fixed,
+    the other stays stale, and the difference only shows up when that template
+    is run.
     """
     shared = (_training_root() / "common" / "sampling.py").read_text(encoding="utf-8")
     assert "def build_sampler" in shared
@@ -182,12 +181,12 @@ def test_the_sampler_lives_in_one_place() -> None:
 
 
 def test_sampling_does_not_disturb_the_random_stream() -> None:
-    """Ornekleme RNG durumunu TUKETMEMELI.
+    """Sampling must NOT CONSUME the RNG state.
 
-    `do_sample=True` ile uretim rastgele sayi ceker; durum geri
-    yuklenmezse sonraki adimlarin dropout cekimleri kayar ve ayni
-    seed'le iki kosu farkli loss verir. Platform "ayni seed, ayni
-    sonuc" sozu veriyor; olcum araci bu sozu bozamaz.
+    With `do_sample=True` generation draws random numbers; if the state is not
+    restored, the dropout draws of later steps shift and two runs with the same
+    seed give different losses. The platform promises "same seed, same result";
+    a measurement tool cannot break that promise.
     """
     shared = (_training_root() / "common" / "sampling.py").read_text(encoding="utf-8")
     assert "capture_rng_state()" in shared

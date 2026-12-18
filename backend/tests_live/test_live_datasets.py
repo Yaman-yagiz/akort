@@ -1,19 +1,19 @@
-"""Veri seti alani: canli uctan uca testler.
+"""Dataset area: live end-to-end tests.
 
-Kapsam: 13 formatin her biri (olusturma, yukleme, dogrulama, istatistik,
-split, sizinti), tek ve cok parcali yukleme, negatif durumlar (bozuk JSONL,
-eksik alan, yanlis kodlama, bos dosya, cok buyuk alan), versiyonlama,
-gizlilik sinifi, datasheet, kart, indirme baglantisi, arsivleme, denetim
-kaydi, rol ve proje uyeligi kontrolleri ve performans.
+Scope: each of the 13 formats (creation, upload, validation, statistics,
+split, leakage), single and multipart upload, negative cases (broken JSONL,
+missing field, wrong encoding, empty file, very large field), versioning,
+privacy class, datasheet, card, download link, archiving, audit
+log, role and project membership checks, and performance.
 
-Her test kendi verisini uretir (kucuk sentetik JSONL; buyuk dosya gecici
-dizinde). Demo dosyalari `scripts/demo_data` altindan okunur.
+Each test produces its own data (small synthetic JSONL; large files in a temporary
+directory). Demo files are read from `scripts/demo_data`.
 
-Calistirma:
+Running:
     cd backend && .venv/bin/python -m pytest tests_live/test_live_datasets.py -q
 
-Performans sayilari `AKORT_QA_METRICS` ortam degiskeni verilirse o JSON
-dosyasina eklenir.
+Performance numbers are appended to the JSON file named by the `AKORT_QA_METRICS`
+environment variable, if it is set.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ DEMO = Path(__file__).resolve().parents[2] / "scripts" / "demo_data"
 TERMINAL_VERSION = {"ready", "invalid"}
 VALIDATION_TIMEOUT = float(os.environ.get("AKORT_QA_VALIDATION_TIMEOUT", "600"))
 
-# Format -> (gorev tipi, modalite). Arayuzdeki FORMAT_OPTIONS ile ayni eslesme.
+# Format -> (task type, modality). Same mapping as FORMAT_OPTIONS in the UI.
 FORMAT_TASK: dict[str, tuple[str, str]] = {
     "text-classification": ("text-classification", "text"),
     "token-classification": ("token-classification", "text"),
@@ -58,7 +58,7 @@ FORMAT_TASK: dict[str, tuple[str, str]] = {
     "tabular": ("tabular-classification", "tabular"),
 }
 
-# Format -> (demo dosyasi, varlik dizini, varlik alani)
+# Format -> (demo file, asset directory, asset field)
 DEMO_FILES: dict[str, tuple[str, str | None, str | None]] = {
     "text-classification": ("cyber_logs_classification.jsonl", None, None),
     "token-classification": ("security_ner.jsonl", None, None),
@@ -75,7 +75,7 @@ DEMO_FILES: dict[str, tuple[str, str | None, str | None]] = {
     "tabular": ("network_flows_tabular.jsonl", None, None),
 }
 
-# Her formatta dogrulayicinin mutlaka uretmesi gereken istatistik anahtari.
+# Statistics key the validator must produce for each format.
 STAT_KEYS: dict[str, tuple[str, ...]] = {
     "text-classification": ("label_distribution", "char_length"),
     "token-classification": ("tag_distribution", "scheme", "entity_count"),
@@ -93,7 +93,7 @@ STAT_KEYS: dict[str, tuple[str, ...]] = {
 }
 
 
-# --- Yardimcilar ------------------------------------------------------------
+# --- Helpers ------------------------------------------------------------
 
 
 def short() -> str:
@@ -179,7 +179,7 @@ def dataset_with_rows(
     filename: str = "data.jsonl",
     **extra: Any,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Veri seti olusturur, satirlari yukler, dogrular; (dataset, versiyon) doner."""
+    """Creates a dataset, uploads rows, validates; returns (dataset, version)."""
     dataset = make_dataset(api, project_id, fmt, **extra)
     version_id = dataset["latest_version"]["id"]
     upload_ok(api, version_id, jsonl(rows), filename)
@@ -205,14 +205,14 @@ def audit_items(admin: Api, **params: Any) -> list[dict[str, Any]]:
 
 
 def row_key(row: dict[str, Any]) -> str:
-    """Platformun `dataset_split.row_key` ile ayni anahtar."""
+    """Same key as the platform's `dataset_split.row_key`."""
     payload = {k: v for k, v in row.items() if not k.startswith("__")}
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def record_metric(name: str, value: Any) -> None:
-    """Performans sayilarini rapor icin kaydeder (ortam degiskeni varsa)."""
+    """Records performance numbers for the report (if the environment variable is set)."""
     target = os.environ.get("AKORT_QA_METRICS")
     print(f"[metrik] {name} = {value}")
     if not target:
@@ -228,7 +228,7 @@ def record_metric(name: str, value: Any) -> None:
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
 
 
-# Ayirt edilebilir, birbirine benzemeyen metinler icin kelime uretici.
+# Word generator for distinguishable texts that do not resemble each other.
 _SYLLABLES = [
     "ka", "le", "mi", "to", "ru", "sa", "ne", "po", "di", "fa", "gu", "he", "ji", "ko",
     "lu", "ma", "no", "pe", "qi", "ri", "se", "ta", "ve", "ya", "zo", "bi", "ce", "du",
@@ -242,7 +242,7 @@ def words(rng: random.Random, count: int) -> str:
 
 
 def synthetic_row(fmt: str, index: int, rng: random.Random) -> dict[str, Any]:
-    """Her format icin gecerli ve birbirinden belirgin bicimde farkli bir satir."""
+    """A valid row for each format, clearly different from one another."""
     tag = f"k{index:05d}"
     if fmt == "text-classification":
         return {"text": f"{tag} {words(rng, 14)}", "label": "a" if index % 2 else "b"}
@@ -316,7 +316,7 @@ ASSET_FIELD = {
 
 
 def upload_assets_for(api: Api, version_id: str, fmt: str, rows: list[dict[str, Any]]) -> None:
-    """Manifest satirlarinin istedigi varlik dosyalarini (sahte icerikle) yukler."""
+    """Uploads the asset files the manifest rows ask for (with fake content)."""
     field = ASSET_FIELD.get(fmt)
     if field is None:
         return
@@ -324,14 +324,14 @@ def upload_assets_for(api: Api, version_id: str, fmt: str, rows: list[dict[str, 
         upload_ok(api, version_id, b"QA-fake-asset", name, role="asset")
 
 
-# --- Fixture'lar ------------------------------------------------------------
+# --- Fixtures ------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
 def project(
     qa_project: Callable[..., dict[str, Any]], researcher: Api, viewer: Api
 ) -> dict[str, Any]:
-    """Arastirmacinin projesi; gozlemci UYE olarak eklenir (okuma testleri icin)."""
+    """The researcher's project; the viewer is added as a MEMBER (for read tests)."""
     created = qa_project("datasets")
     researcher.ok(
         researcher.post(f"/v1/projects/{created['id']}/members", json={"email": viewer.email}),
@@ -342,7 +342,7 @@ def project(
 
 @pytest.fixture(scope="module")
 def foreign_project(admin: Api) -> dict[str, Any]:
-    """Yoneticinin projesi: arastirmaci ve gozlemci UYE DEGIL."""
+    """The admin's project: the researcher and the viewer are NOT MEMBERS."""
     return admin.ok(
         admin.post(
             "/v1/projects",
@@ -369,7 +369,7 @@ def foreign_dataset(admin: Api, foreign_project: dict[str, Any]) -> dict[str, An
 
 @pytest.fixture(scope="module")
 def ready_tc(researcher: Api, project: dict[str, Any]) -> dict[str, Any]:
-    """Kucuk, hazir bir metin siniflandirma veri seti (okuma testleri icin)."""
+    """A small, ready text classification dataset (for read tests)."""
     rng = random.Random(11)
     rows = [synthetic_row("text-classification", i, rng) for i in range(40)]
     dataset, version = dataset_with_rows(researcher, project["id"], "text-classification", rows)
@@ -377,12 +377,12 @@ def ready_tc(researcher: Api, project: dict[str, Any]) -> dict[str, Any]:
     return {**dataset, "version": version, "rows": rows}
 
 
-# --- 1. 13 formatin her biri ------------------------------------------------
+# --- 1. Each of the 13 formats ------------------------------------------------
 
 
 @pytest.mark.parametrize("fmt", list(DEMO_FILES))
 def test_demo_format_end_to_end(researcher: Api, project: dict[str, Any], fmt: str) -> None:
-    """Demo dosyasi + (varsa) medya dosyalari -> hazir versiyon ve tutarli istatistik."""
+    """Demo file + media files (if any) -> ready version and consistent statistics."""
     filename, asset_dir, asset_field = DEMO_FILES[fmt]
     content = (DEMO / filename).read_bytes()
     lines = [json.loads(line) for line in content.decode("utf-8").split("\n") if line.strip()]
@@ -438,10 +438,10 @@ def test_demo_format_end_to_end(researcher: Api, project: dict[str, Any], fmt: s
         assert stats["asset_count"] == len({str(row[asset_field]) for row in lines})
         assert roles["asset"] == stats["asset_count"]
 
-    # Leakage taramasi her formatta calisir ve raporlanir.
+    # The leakage scan runs and is reported for every format.
     assert stats["leakage"]["method"] in {"minhash-lsh", "exact-jaccard"}
 
-    # Onizleme ve kart
+    # Preview and card
     started = time.perf_counter()
     preview = researcher.ok(researcher.get(f"/v1/dataset-versions/{version_id}/preview?limit=5"))
     record_metric(f"format_{fmt}_preview_ms", round((time.perf_counter() - started) * 1000, 1))
@@ -473,15 +473,15 @@ def test_demo_format_end_to_end(researcher: Api, project: dict[str, Any], fmt: s
 def test_leakage_detects_train_test_duplicates(
     researcher: Api, project: dict[str, Any], fmt: str
 ) -> None:
-    """Train ve test dosyasina BILEREK ayni satirlar konur; tarama yakalamali.
+    """The same rows are put into the train and test files ON PURPOSE; the scan must catch them.
 
-    Ayrica tamamen farkli satirlar icin ic tekrar sayaci sifir olmali.
+    Also, for completely different rows the internal duplicate counter must be zero.
     """
     rng = random.Random(hash(fmt) & 0xFFFF)
     train_rows = [synthetic_row(fmt, i, rng) for i in range(30)]
     leaked = [dict(r) for r in train_rows[:5]]
     fresh = [synthetic_row(fmt, 100 + i, rng) for i in range(5)]
-    # Medya formatlarinda ayni yol iki split dosyasinda: ayni ornek iki tarafta.
+    # In media formats the same path is in two split files: the same sample on both sides.
     test_rows = leaked + fresh
 
     dataset = make_dataset(researcher, project["id"], fmt)
@@ -499,12 +499,12 @@ def test_leakage_detects_train_test_duplicates(
     assert leakage["leaked_eval_count"] >= 5, leakage
     assert leakage["pair_count"] >= 5
     assert any(w["code"] == "split_leakage" for w in stats["warnings"])
-    # 30 + 10 satirda 5 bilerek tekrar var; fazlasi yanlis alarmdir.
+    # 30 + 10 rows contain 5 deliberate duplicates; anything more is a false alarm.
     assert stats["duplicates"]["exact_duplicate_count"] == 5, stats["duplicates"]
 
 
 def test_leakage_near_duplicates_and_threshold(researcher: Api, project: dict[str, Any]) -> None:
-    """Buyuk/kucuk harf ve noktalama farki normalize edilir; yakin kopya yakalanir."""
+    """Case and punctuation differences are normalized; a near duplicate is caught."""
     rng = random.Random(5)
     train_rows = [synthetic_row("text-classification", i, rng) for i in range(40)]
     near = []
@@ -526,7 +526,7 @@ def test_leakage_near_duplicates_and_threshold(researcher: Api, project: dict[st
 
 
 def test_class_distribution_and_stratified_split(researcher: Api, project: dict[str, Any]) -> None:
-    """Bilinen dagilim birebir raporlanmali; tabakali split sinif oranini korumali."""
+    """A known distribution is reported exactly; a stratified split keeps the class ratio."""
     rng = random.Random(3)
     rows = []
     for i in range(100):
@@ -583,7 +583,7 @@ def test_split_is_deterministic_and_seed_sensitive(
         rows,
         split_config={"train_ratio": 0.8, "validation_ratio": 0.1, "test_ratio": 0.1, "seed": 7},
     )
-    # Satir sirasi degisse de ayni icerik + ayni seed => ayni hash'ler.
+    # Even if the row order changes, same content + same seed => same hashes.
     assert first["content_hash"] == second["content_hash"]
     assert first["split_hash"] == second["split_hash"]
     assert other_seed["content_hash"] == first["content_hash"]
@@ -594,7 +594,7 @@ SPLIT_BASE = {"train_ratio": 0.8, "validation_ratio": 0.1, "test_ratio": 0.1, "s
 
 
 def test_group_by_speaker_keeps_groups_together(researcher: Api, project: dict[str, Any]) -> None:
-    """Belgelenen kullanim: ASR'de `group_by=speaker_id` (arayuzun de gonderdigi)."""
+    """Documented usage: `group_by=speaker_id` for ASR (which the UI also sends)."""
     rng = random.Random(4)
     rows = []
     for i in range(30):
@@ -614,7 +614,7 @@ def test_group_by_speaker_keeps_groups_together(researcher: Api, project: dict[s
     for line_no, row in enumerate(rows, start=1):
         groups.setdefault(row["speaker_id"], set()).add(by_line[line_no])
     assert all(len(splits) == 1 for splits in groups.values()), groups
-    # Iki grup uc bolume dagilamaz: en az bir istenen bolum bos kalir -> uyari.
+    # Two groups cannot cover three splits: at least one requested split stays empty -> warning.
     warnings = {w["code"] for w in grouped["stats_json"]["warnings"]}
     assert "empty_split" in warnings
 
@@ -623,7 +623,7 @@ def test_group_by_speaker_keeps_groups_together(researcher: Api, project: dict[s
 def test_unknown_split_field_is_explicit_error(
     researcher: Api, project: dict[str, Any], option: str
 ) -> None:
-    """Veride olmayan alan: sessizce yanlis bolme yerine acik hata."""
+    """A field missing from the data: an explicit error instead of a silently wrong split."""
     rng = random.Random(6)
     rows = [synthetic_row("text-classification", i, rng) for i in range(12)]
     _, bad = dataset_with_rows(
@@ -640,8 +640,8 @@ def test_unknown_split_field_is_explicit_error(
 
 @pytest.mark.parametrize("fmt", ["text-classification", "instruction", "messages"])
 def test_group_by_metadata_field(researcher: Api, project: dict[str, Any], fmt: str) -> None:
-    """Sizintiyi onlemek icin grup alani (kaynak belge, kullanici) veride VAR ama
-    dogrulayici satiri normalize ederken atiyor; hata 'veride bulunamadi' diyor."""
+    """The group field for preventing leakage (source document, user) EXISTS in the data but
+    the validator drops it while normalizing the row; the error says 'not found in data'."""
     rng = random.Random(4)
     rows = []
     for i in range(30):
@@ -661,7 +661,7 @@ def test_group_by_metadata_field(researcher: Api, project: dict[str, Any], fmt: 
 def test_split_request_validation(researcher: Api, project: dict[str, Any]) -> None:
     dataset = make_dataset(researcher, project["id"], "text-classification")
     version_id = dataset["latest_version"]["id"]
-    # Dosya yokken dogrulama reddedilir.
+    # Without the file, validation is refused.
     no_files = researcher.post(f"/v1/dataset-versions/{version_id}/validate", json={})
     assert no_files.status_code == 422 and no_files.json()["code"] == "no_files"
 
@@ -682,7 +682,7 @@ def test_split_request_validation(researcher: Api, project: dict[str, Any]) -> N
     assert unknown_key.status_code == 422
 
 
-# --- Negatif durumlar -------------------------------------------------------
+# --- Negative cases -------------------------------------------------------
 
 NEGATIVE_CASES: list[tuple[str, dict[str, Any], str]] = [
     ("text-classification", {"text": "etiketsiz satir"}, "missing_label"),
@@ -728,7 +728,7 @@ NEGATIVE_CASES: list[tuple[str, dict[str, Any], str]] = [
 def test_missing_required_fields_reported_with_line(
     researcher: Api, project: dict[str, Any], fmt: str, bad_row: dict[str, Any], code: str
 ) -> None:
-    """Gecerli satirlarin arasina tek bozuk satir: versiyon invalid, satir no dogru."""
+    """One broken row among valid rows: version invalid, row number correct."""
     rng = random.Random(21)
     good = [synthetic_row(fmt, i, rng) for i in range(6)]
     rows = [*good[:3], bad_row, *good[3:]]
@@ -762,7 +762,7 @@ def test_broken_jsonl_and_non_object_lines(researcher: Api, project: dict[str, A
     by_line = {e["line"]: e["code"] for e in version["validation_errors_json"]}
     assert by_line == {4: "invalid_json", 5: "not_an_object", 6: "not_an_object"}
     report = version["stats_json"]["files"][0]
-    assert report["row_count"] == 7  # 4 gecerli + 3 bozuk (bos satir sayilmaz)
+    assert report["row_count"] == 7  # 4 valid + 3 broken (the empty line is not counted)
     assert report["valid_row_count"] == 4
 
 
@@ -779,7 +779,7 @@ def test_error_list_is_capped_and_flagged(researcher: Api, project: dict[str, An
 
 
 def test_utf8_bom_is_explained(researcher: Api, project: dict[str, Any]) -> None:
-    """Windows araclari BOM yazar; en azindan nedeni soylenmeli."""
+    """Windows tools write a BOM; at least the reason must be stated."""
     content = b"\xef\xbb\xbf" + jsonl([{"text": "bom ile baslar", "label": "a"}] * 2)
     dataset = make_dataset(researcher, project["id"], "text-classification")
     version_id = dataset["latest_version"]["id"]
@@ -792,7 +792,7 @@ def test_utf8_bom_is_explained(researcher: Api, project: dict[str, Any]) -> None
 
 
 def test_wrong_encoding_is_rejected(researcher: Api, project: dict[str, Any]) -> None:
-    """cp1254 (Windows Turkce) dosya: dogrulama gecerse egitim UnicodeDecodeError ile duser."""
+    """cp1254 (Windows Turkish) file: if validation passes, training dies on UnicodeDecodeError."""
     rows = [{"text": f"Şüpheli giriş denemesi ığü {i}", "label": "saldırı"} for i in range(6)]
     content = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows).encode("cp1254")
     dataset = make_dataset(researcher, project["id"], "text-classification")
@@ -816,7 +816,7 @@ def test_empty_file_gives_explicit_error(researcher: Api, project: dict[str, Any
 
 
 def test_empty_file_is_invalid(researcher: Api, project: dict[str, Any]) -> None:
-    """Bos dosya en azindan 'ready' olmamali (gecerli davranis)."""
+    """An empty file must at least not be 'ready' (valid behaviour)."""
     dataset = make_dataset(researcher, project["id"], "text-classification")
     version_id = dataset["latest_version"]["id"]
     upload_ok(researcher, version_id, b"\n\n  \n", "bosluk.jsonl")
@@ -826,7 +826,7 @@ def test_empty_file_is_invalid(researcher: Api, project: dict[str, Any]) -> None
 
 
 def test_very_large_field(researcher: Api, project: dict[str, Any]) -> None:
-    """2 MB'lik tek alan: dogrulama makul surede biter, veri kaybolmaz."""
+    """A single 2 MB field: validation finishes in reasonable time, no data is lost."""
     rng = random.Random(8)
     rows = [synthetic_row("raw-text", i, rng) for i in range(20)]
     huge = "buyuk alan " + ("veri " * 400_000)
@@ -859,7 +859,7 @@ def test_deeply_nested_json_does_not_hang_version(researcher: Api, project: dict
         version = wait_version(researcher, version_id, timeout=90)
     except AssertionError:
         stuck = researcher.ok(researcher.get(f"/v1/dataset-versions/{version_id}"))
-        # Kurtarma yolu da yok: yeniden dogrulama yalnizca 'invalid' icin.
+        # No recovery path either: revalidation is only for 'invalid'.
         retry = researcher.post(f"/v1/dataset-versions/{version_id}/revalidate")
         pytest.fail(
             f"versiyon '{stuck['status']}' durumunda kaldi; revalidate -> {retry.status_code}"
@@ -868,7 +868,7 @@ def test_deeply_nested_json_does_not_hang_version(researcher: Api, project: dict
 
 
 def test_reupload_same_filename_after_invalid(researcher: Api, project: dict[str, Any]) -> None:
-    """Gecersiz dosyayi ayni adla duzeltip yuklemek dogal duzeltme yoludur."""
+    """Fixing an invalid file and uploading it under the same name is the natural fix path."""
     dataset = make_dataset(researcher, project["id"], "text-classification")
     version_id = dataset["latest_version"]["id"]
     upload_ok(researcher, version_id, jsonl([{"text": "etiketsiz satir"}]), "veri.jsonl")
@@ -890,14 +890,14 @@ def test_reserved_manifest_filename(researcher: Api, project: dict[str, Any]) ->
     version_id = dataset["latest_version"]["id"]
     response = upload(researcher, version_id, content, "_splits.jsonl")
     if response.status_code in (409, 422):
-        return  # ayrilmis ad reddedildi: dogru davranis
+        return  # reserved name refused: correct behaviour
     version = validate(researcher, version_id)
     raw = next(f for f in version["files"] if f["role"] == "raw")
     assert download(researcher, version_id, raw["id"]) == content
 
 
 def test_non_jsonl_filename_is_flagged(researcher: Api, project: dict[str, Any]) -> None:
-    """Arayuz '.json' kabul ediyor; `training/common/data.py` bu dosyayi atlar."""
+    """The UI accepts '.json'; `training/common/data.py` skips this file."""
     rows = [{"text": f"json uzantili {i}", "label": "a" if i % 2 else "b"} for i in range(10)]
     dataset = make_dataset(researcher, project["id"], "text-classification")
     version_id = dataset["latest_version"]["id"]
@@ -925,7 +925,7 @@ def test_corrupt_audio_asset_is_detected(researcher: Api, project: dict[str, Any
     dataset = make_dataset(researcher, project["id"], "asr-manifest")
     version_id = dataset["latest_version"]["id"]
     upload_ok(researcher, version_id, jsonl(rows))
-    upload_assets_for(researcher, version_id, "asr-manifest", rows)  # WAV degil, duz metin
+    upload_assets_for(researcher, version_id, "asr-manifest", rows)  # plain text, not WAV
     version = validate(researcher, version_id)
 
     def analysed() -> dict[str, Any] | None:
@@ -954,11 +954,11 @@ def test_missing_asset_is_an_error(researcher: Api, project: dict[str, Any]) -> 
     assert version["stats_json"]["assets"]["unused_count"] == 1
 
 
-# --- Yukleme: tek adim ve cok parcali --------------------------------------
+# --- Upload: single step and multipart --------------------------------------
 
 
 def _big_jsonl(rows: int, rng: random.Random, words_per_row: int = 40) -> bytes:
-    """Uzun metinli siniflandirma satirlari (buyuk dosya testleri icin)."""
+    """Classification rows with long text (for large-file tests)."""
     return jsonl(
         [
             {"text": f"k{i:06d} {words(rng, words_per_row)}", "label": "a" if i % 2 else "b"}
@@ -968,7 +968,7 @@ def _big_jsonl(rows: int, rng: random.Random, words_per_row: int = 40) -> bytes:
 
 
 def test_multipart_upload_roundtrip(researcher: Api, project: dict[str, Any]) -> None:
-    """~11 MiB dosya iki parcada (siranin tersiyle) yuklenir; icerik bit bit ayni."""
+    """A ~11 MiB file is uploaded in two chunks (in reverse order); the content is bit-identical."""
     rng = random.Random(12)
     content = _big_jsonl(36_000, rng)
     assert len(content) > 10 * 1024 * 1024, len(content)
@@ -995,7 +995,7 @@ def test_multipart_upload_roundtrip(researcher: Api, project: dict[str, Any]) ->
     assert early.status_code == 409 and early.json()["code"] == "chunks_missing"
     assert early.json()["detail"]["missing"] == [1, 2]
 
-    assert put_chunk(2, chunks[1]).status_code == 200  # son parca once
+    assert put_chunk(2, chunks[1]).status_code == 200  # last chunk first
     out_of_range = put_chunk(3, b"x")
     assert out_of_range.status_code == 422
     assert out_of_range.json()["code"] == "invalid_chunk_index"
@@ -1042,7 +1042,7 @@ def test_multipart_small_chunk_and_abort(researcher: Api, project: dict[str, Any
     traversal = researcher.post(base, json={"filename": "../../etc/x.jsonl", "total_chunks": 1})
     assert traversal.status_code == 422
 
-    # total_chunks == 1: tek parca yolu (MinIO multipart kullanilmaz).
+    # total_chunks == 1: single-chunk path (MinIO multipart is not used).
     single = researcher.ok(
         researcher.post(base, json={"filename": "tek.jsonl", "total_chunks": 1}), 201
     )
@@ -1057,7 +1057,7 @@ def test_multipart_small_chunk_and_abort(researcher: Api, project: dict[str, Any
 
 
 def test_multipart_parallel_chunks(researcher: Api, project: dict[str, Any]) -> None:
-    """API istemcileri parcalari paralel yollar; hicbir parca kaybolmamali."""
+    """API clients send chunks in parallel; no chunk may be lost."""
     rng = random.Random(13)
     content = _big_jsonl(42_000, rng)
     part = 5 * 1024 * 1024
@@ -1099,7 +1099,7 @@ def test_upload_rules_on_version_state(researcher: Api, ready_tc: dict[str, Any]
     assert again.status_code == 409
 
 
-# --- 2. Versiyonlama --------------------------------------------------------
+# --- 2. Versioning --------------------------------------------------------
 
 
 def test_versioning_preserves_old_version(researcher: Api, project: dict[str, Any]) -> None:
@@ -1128,7 +1128,7 @@ def test_versioning_preserves_old_version(researcher: Api, project: dict[str, An
     v2 = validate(researcher, new["id"])
     assert v2["status"] == "ready" and v2["row_count"] == 45
 
-    # Eski versiyon korunur: durum, hash ve dosya birebir ayni.
+    # The old version is kept: status, hash and file exactly the same.
     v1_again = researcher.ok(researcher.get(f"/v1/dataset-versions/{v1['id']}"))
     assert v1_again["status"] == "ready"
     assert v1_again["content_hash"] == v1["content_hash"]
@@ -1142,13 +1142,13 @@ def test_versioning_preserves_old_version(researcher: Api, project: dict[str, An
     assert detail["version_count"] == 2
     assert detail["latest_version"]["id"] == v2["id"]
 
-    # Versiyon farki: platformda uc yok; manifest anahtarlarindan hesaplanir.
+    # Version diff: the platform has no endpoint; computed from the manifest keys.
     keys_v1 = {m["key"]: m["split"] for m in manifest_of(researcher, v1)}
     keys_v2 = {m["key"]: m["split"] for m in manifest_of(researcher, v2)}
     added = set(keys_v2) - set(keys_v1)
     removed = set(keys_v1) - set(keys_v2)
     assert len(added) == 6 and len(removed) == 1
-    # Ayni satir iki versiyonda AYNI bolume duser (seed ayni): eval karsilastirilabilir.
+    # The same row falls into the SAME split in both versions (same seed): eval is comparable.
     common = set(keys_v1) & set(keys_v2)
     assert len(common) == 39
     assert all(keys_v1[k] == keys_v2[k] for k in common)
@@ -1167,12 +1167,12 @@ def test_version_create_split_config_is_used(researcher: Api, project: dict[str,
         201,
     )
     upload_ok(researcher, new["id"], jsonl(rows))
-    version = validate(researcher, new["id"])  # istemci split'i tekrar gondermiyor
+    version = validate(researcher, new["id"])  # the client does not resend the split
     config = version["stats_json"]["split"]["config"]
     assert config["seed"] == 7 and config["train_ratio"] == 0.5, config
 
 
-# --- 3. Siniflandirma, datasheet, kart, indirme, arsiv, denetim ------------
+# --- 3. Classification, datasheet, card, download, archive, audit ------------
 
 
 def test_classification_change_audit_and_download_ttl(
@@ -1202,7 +1202,7 @@ def test_classification_change_audit_and_download_ttl(
     assert hashlib.sha256(body.content).hexdigest() == raw["sha256"] == restricted["sha256"]
     assert "attachment" in body.headers.get("content-disposition", "")
 
-    # Imza gercekten dogrulaniyor mu: kurcalanmis URL reddedilmeli.
+    # Is the signature really verified: a tampered URL must be refused.
     tampered = restricted["url"].replace("X-Amz-Signature=", "X-Amz-Signature=00")
     assert httpx.get(tampered, timeout=30).status_code == 403
 
@@ -1215,7 +1215,7 @@ def test_classification_change_audit_and_download_ttl(
     researcher.ok(
         researcher.patch(f"/v1/datasets/{dataset_id}", json={"classification": "internal"})
     )
-    # Ayni degere tekrar ayarlamak degisiklik degildir, yeni kayit yazilmaz.
+    # Setting the same value again is not a change; no new record is written.
     researcher.ok(
         researcher.patch(f"/v1/datasets/{dataset_id}", json={"classification": "internal"})
     )
@@ -1300,10 +1300,10 @@ def test_card_edit(researcher: Api, viewer: Api, ready_tc: dict[str, Any]) -> No
 def test_archive_requires_delete_right_and_exact_name(
     researcher: Api, contributor: Api, admin: Api, project: dict[str, Any]
 ) -> None:
-    """Arsiv `dataset:delete` ister: bakimci ve sahipte var, katkicida yok.
+    """Archiving requires `dataset:delete`: maintainer and owner have it, contributor does not.
 
-    Projeyi acan arastirmaci sahiptir (RBAC, 0037); eskiden yalnizca yonetici
-    arsivleyebiliyordu, sinama da arastirmacinin reddini bekliyordu."""
+    The researcher who created the project is the owner (RBAC, 0037); formerly only the admin
+    could archive, and the test expected the researcher to be refused."""
     rows = [{"text": f"arsivlenecek {i}", "label": "a"} for i in range(4)]
     dataset, _ = dataset_with_rows(researcher, project["id"], "text-classification", rows)
     path = f"/v1/datasets/{dataset['id']}/archive"
@@ -1329,11 +1329,11 @@ def test_archive_requires_delete_right_and_exact_name(
 def test_archived_name_lock_is_explained(
     researcher: Api, admin: Api, project: dict[str, Any]
 ) -> None:
-    """BUG-datasets-11 (duzeltildi): arsivli veri setinin adi GORUNMEZ bicimde kilitliydi.
+    """BUG-datasets-11 (fixed): the name of an archived dataset was INVISIBLY locked.
 
-    Tasarim karari: arsivli veri seti adini korur (arsivli kayitlara yapilan
-    basvurular belirsizlesmesin). Duzeltilen, kilidin acikca anlatilmasidir:
-    409 `dataset_name_taken`, `detail.archived=true` ve mesajda neden/cozum.
+    Design decision: an archived dataset keeps its name (so references to archived
+    records do not become ambiguous). The fix is that the lock is explained plainly:
+    409 `dataset_name_taken`, `detail.archived=true` and the reason/solution in the message.
     """
     name = f"yeniden-{short()}"
     dataset = make_dataset(researcher, project["id"], "text-classification", name=name)
@@ -1418,7 +1418,7 @@ def test_create_and_upload_are_audited(
     assert uploaded and uploaded[0]["detail"]["filename"] == "denetim.jsonl"
 
 
-# --- Onizleme ----------------------------------------------------------------
+# --- Preview ----------------------------------------------------------------
 
 
 def test_preview_limit_and_split_filter(researcher: Api, ready_tc: dict[str, Any]) -> None:
@@ -1460,7 +1460,7 @@ def test_preview_split_with_multiple_files(researcher: Api, project: dict[str, A
 
 
 def test_preview_is_fast_with_many_assets(researcher: Api, project: dict[str, Any]) -> None:
-    """Gorsel veri setinde onizleme, varlik sayisindan bagimsiz hizli olmali."""
+    """Preview of an image dataset must be fast regardless of the asset count."""
     rng = random.Random(61)
     rows = [synthetic_row("image-classification", i, rng) for i in range(120)]
     dataset = make_dataset(researcher, project["id"], "image-classification")
@@ -1476,7 +1476,7 @@ def test_preview_is_fast_with_many_assets(researcher: Api, project: dict[str, An
     assert elapsed < 2.0, f"onizleme {elapsed:.1f} sn (120 varlik dosyasi)"
 
 
-# --- 7. Rol ve proje uyeligi ------------------------------------------------
+# --- 7. Role and project membership ------------------------------------------------
 
 
 def test_viewer_cannot_write(
@@ -1484,7 +1484,7 @@ def test_viewer_cannot_write(
 ) -> None:
     version_id = ready_tc["version"]["id"]
     dataset_id = ready_tc["id"]
-    # Okuma: gozlemci proje uyesi, gorebilmeli.
+    # Read: the viewer is a project member and must be able to see.
     assert viewer.get(f"/v1/datasets/{dataset_id}").status_code == 200
     assert viewer.get(f"/v1/dataset-versions/{version_id}/preview").status_code == 200
     assert viewer.get(f"/v1/datasets/{dataset_id}/datasheet").status_code == 200
@@ -1557,7 +1557,7 @@ def test_non_member_is_denied(
         user_id=researcher.user["id"],
     )
     assert denied and denied[0]["result"] == "denied"
-    # Arastirmacinin kendi projesi etkilenmez.
+    # The researcher's own project is not affected.
     assert researcher.get("/v1/datasets", params={"project_id": project["id"]}).status_code == 200
 
 
@@ -1572,7 +1572,7 @@ def test_dataset_list_hides_other_projects(
         assert foreign_dataset["name"] not in names, f"{api.email} uye olmadigi veri setini goruyor"
 
 
-# --- 8. Performans ------------------------------------------------------------
+# --- 8. Performance ------------------------------------------------------------
 
 
 def _timed(call: Callable[[], httpx.Response], repeat: int = 5) -> tuple[float, httpx.Response]:
@@ -1591,7 +1591,7 @@ def _timed(call: Callable[[], httpx.Response], repeat: int = 5) -> tuple[float, 
 def big_dataset(
     researcher: Api, project: dict[str, Any], tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[dict[str, Any]]:
-    """50.000 satirlik JSONL gecici dizinde uretilir, arayuz gibi 8 MiB parcayla yuklenir."""
+    """50,000-row JSONL is generated in a temp directory, uploaded in 8 MiB chunks like the UI."""
     path = tmp_path_factory.mktemp("perf") / "buyuk_50k.jsonl"
     rng = random.Random(99)
     with path.open("w", encoding="utf-8") as handle:
@@ -1679,7 +1679,7 @@ def test_performance_50k(
     ms, _ = _timed(lambda: researcher.get(f"/v1/datasets/{big_dataset['id']}/datasheet"))
     record_metric("perf_datasheet_ms", ms)
 
-    # Sayfalama sunucu tarafinda: limit=1 tek kayit, toplam ayri.
+    # Pagination is server-side: limit=1 gives one record, the total is separate.
     page = researcher.ok(
         researcher.get("/v1/datasets", params={"project_id": project["id"], "limit": 1})
     )

@@ -1,20 +1,20 @@
-"""Hiperparametre taramasi: arama uzayindan deneme uretimi ve siralama.
+"""Hyperparameter sweep: generating trials from a search space, and ranking.
 
-Tasarim karari: **ayri bir kosturucu yoktur.** Bir deneme, normal bir
-egitim isidir. Boylece her deneme on-ucustan, VRAM kapisindan, disk
-esiginden, kuyruktan ve retention politikasindan AYNEN gecer; tek-GPU
-kisiti da kendiliginden korunur (denemeler sirayla kosar).
+Design decision: **there is no separate runner.** A trial is a normal
+training job. So every trial goes through preflight, the VRAM gate, the disk
+threshold, the queue and the retention policy EXACTLY as usual; the
+single-GPU constraint is preserved automatically too (trials run in order).
 
-Alternatif -- Optuna gibi bir kutuphane ve kendi yurutme dongusu --
-platformun butun kapilarini ikinci kez, farkli bir yoldan uygulamak
-zorunda birakirdi. Bir kapinin iki yerde tutulmasi, bu projede defalarca
-ayni hataya yol acti: biri guncellenir, digeri unutulur.
+The alternative -- a library like Optuna with its own execution loop --
+would force us to implement all of the platform's gates a second time,
+along a different path. Keeping a gate in two places has caused the same
+bug many times in this project: one gets updated, the other is forgotten.
 
-Arama TAHMIN YURUTMEZ. Grid tam capraz carpimdir, random ise seed'li
-ornektir. Bayesian arama (Optuna TPE gibi) daha az denemeyle daha iyi
-sonuc bulur ama bir surrogate model tasir; onu eklemek, eklenen seyin
-ne kadar guvenilir oldugunu da olcmeyi gerektirir. Su anki hali
-DURUSTTUR: ne buldugunu ve nasil buldugunu aciklayabilir.
+The search does NOT GUESS. Grid is the full cartesian product, random is a
+seeded sample. Bayesian search (like Optuna TPE) finds better results with
+fewer trials but carries a surrogate model; adding it would also require
+measuring how reliable the added thing is. The current form is HONEST: it
+can explain what it found and how it found it.
 """
 
 from __future__ import annotations
@@ -28,24 +28,24 @@ from typing import Any
 
 from app.core.errors import ValidationError
 
-# Tek bir taramada kuyruga alinabilecek en fazla deneme. Tek GPU'da
-# denemeler SIRAYLA kosar; 50 deneme x 5 dakika = 4 saatten fazla eder.
-# Sinir, kazayla gunluk bir kuyruk olusturmayi engeller.
+# Maximum number of trials one sweep can queue. On a single GPU trials run ONE
+# AFTER ANOTHER; 50 trials x 5 minutes = more than 4 hours. The limit prevents
+# accidentally creating a day-long queue.
 MAX_TRIALS = 50
 
-# Bir alan icin en fazla kac deger. Uc alan x 5 deger = 125 kombinasyon;
-# capraz carpim hizla buyur.
+# Maximum number of values per field. Three fields x 5 values = 125 combinations;
+# the cartesian product grows fast.
 MAX_VALUES_PER_FIELD = 10
 
 STRATEGIES = frozenset({"grid", "random"})
 
-# Aralik tanimi anahtarlari. Taninmayan anahtar (or. `steps`) sessizce
-# yok sayilsaydi kullanicinin istedigi aralik degil varsayilan uretilirdi.
+# Range definition keys. If an unknown key (e.g. `steps`) were silently ignored,
+# the default would be generated instead of the range the user asked for.
 RANGE_KEYS = frozenset({"min", "max", "count", "scale"})
 
 
 def _number(field: str, spec: dict[str, Any], key: str) -> float:
-    """Aralik sinirinin sayisal degeri; sayi degilse 422 (eskiden 500 donuyordu)."""
+    """Numeric value of a range bound; 422 if it is not a number (it used to return 500)."""
     value = spec.get(key)
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise ValidationError(
@@ -57,11 +57,11 @@ def _number(field: str, spec: dict[str, Any], key: str) -> float:
 
 
 def _range_values(field: str, spec: dict[str, Any]) -> list[Any]:
-    """`{"min", "max", "count", "scale"}` araligini esit bolen degerler.
+    """Values that split the `{"min", "max", "count", "scale"}` range evenly.
 
-    `scale: "log"` buyukluk mertebesi taranan alanlar icindir (ogrenme orani):
-    1e-5 ile 1e-3 arasi dogrusal bolununce 1e-5, 5.05e-4, 1e-3 cikar ve
-    ortadaki buyukluk hic denenmez; logaritmik bolmede 1e-5, 1e-4, 1e-3.
+    `scale: "log"` is for fields swept over orders of magnitude (learning rate):
+    splitting 1e-5 to 1e-3 linearly gives 1e-5, 5.05e-4, 1e-3 and the middle
+    magnitude is never tried; logarithmic splitting gives 1e-5, 1e-4, 1e-3.
     """
     unknown = sorted(set(spec) - RANGE_KEYS)
     if unknown:
@@ -121,20 +121,20 @@ def _range_values(field: str, spec: dict[str, Any]) -> list[Any]:
     else:
         step = (high - low) / (count - 1)
         values = [round(low + step * i, 10) for i in range(count)]
-    # Tam sayi sinirlari verildiyse tam sayi uretilir; aksi halde
-    # `lora_r: 8.0` gibi degerler sablon dogrulamasina takilir.
+    # If integer bounds were given, integers are generated; otherwise values
+    # like `lora_r: 8.0` fail template validation.
     if isinstance(spec["min"], int) and isinstance(spec["max"], int):
         values = sorted({round(v) for v in values})
     return values
 
 
 def _values(field: str, spec: Any) -> list[Any]:
-    """Bir alanin denenecek degerleri.
+    """Values to try for a field.
 
-    Iki bicim kabul edilir:
-      - liste: dogrudan denenecek degerler,
-      - {"min", "max", "count", "scale"}: araligi esit (ya da logaritmik) bolen
-        sayisal degerler.
+    Two forms are accepted:
+      - list: values to try directly,
+      - {"min", "max", "count", "scale"}: numeric values that split the range
+        evenly (or logarithmically).
     """
     if isinstance(spec, list):
         values = spec
@@ -158,8 +158,8 @@ def _values(field: str, spec: Any) -> list[Any]:
             code="sweep_space_too_wide",
             detail={"field": field},
         )
-    # Ayni deger iki kez: ayni deneme iki kez kosar, GPU saati bosa gider ve
-    # siralamada ayni konfigurasyon iki satir olur.
+    # The same value twice: the same trial runs twice, GPU hours are wasted and
+    # the same configuration becomes two rows in the ranking.
     seen: set[str] = set()
     for value in values:
         key = json.dumps(value, sort_keys=True, default=str)
@@ -174,13 +174,13 @@ def _values(field: str, spec: Any) -> list[Any]:
 
 
 def assert_fields_exist(template_key: str, search_space: dict[str, Any]) -> None:
-    """Aranan alanlar sablonun KABUL ETTIGI alanlar mi.
+    """Are the searched fields fields that the template ACCEPTS?
 
-    Olmayan bir alan tarandiginda her deneme `extra="forbid"` yuzunden
-    tek tek reddediliyor, tarama "failed" olarak olusuyor ama yanit
-    yine de 201 donuyordu: kullanici "tarama basladi" gorup sonuc
-    bekliyordu. Uretilecek hicbir deneme calismayacaksa tarama HIC
-    OLUSTURULMAMALIDIR.
+    When a missing field was swept, every trial was rejected one by one because
+    of `extra="forbid"`, the sweep was created as "failed" but the response
+    still returned 201: the user saw "sweep started" and waited for results.
+    If none of the trials to be generated would run, the sweep must NOT BE
+    CREATED AT ALL.
     """
     from app.templates import get_template
 
@@ -197,7 +197,7 @@ def assert_fields_exist(template_key: str, search_space: dict[str, Any]) -> None
 
 
 def _field_adapter(spec: Any, field: str) -> Any:
-    """Alanin sablondaki tipi VE sinirlari (ge/le) ile dogrulayici."""
+    """Validator using the field's type AND bounds (ge/le) in the template."""
     from typing import Annotated
 
     from pydantic import TypeAdapter
@@ -210,7 +210,7 @@ def _field_adapter(spec: Any, field: str) -> Any:
 
 
 def _is_integer_field(spec: Any, field: str) -> bool:
-    """Alan tam sayi mi (`int` ya da `int | None`); bool degil."""
+    """Whether the field is an integer (`int` or `int | None`); not bool."""
     from typing import get_args
 
     annotation = spec.config_model.model_fields[field].annotation
@@ -220,14 +220,14 @@ def _is_integer_field(spec: Any, field: str) -> bool:
 
 
 def normalize_ranges(template_key: str, search_space: dict[str, Any]) -> dict[str, Any]:
-    """Aralik sinirlarini alanin TIPINE gore duzeltir.
+    """Adjusts range bounds to the field's TYPE.
 
-    `_range_values` iki sinir da tam sayi yazildiysa tam sayi uretir. Arayuz
-    `0` ve `1`'i JSON'da tam sayi gonderdigi icin ondalikli bir alanda
-    (`weight_decay` 0-1, 3 deger) 0, 0.5, 1 yerine yalnizca 0 ve 1
-    deneniyordu. Ondalikli alanda sinirlar float'a, tam sayi alanda
-    (`lora_r: 8.0`) int'e cevrilir; liste bicimi ve bilinmeyen alanlar
-    oldugu gibi kalir.
+    `_range_values` generates integers if both bounds were written as integers.
+    Because the UI sends `0` and `1` as integers in JSON, a float field
+    (`weight_decay` 0-1, 3 values) tried only 0 and 1 instead of 0, 0.5, 1.
+    On a float field the bounds are converted to float, on an integer field
+    (`lora_r: 8.0`) to int; the list form and unknown fields stay as they
+    are.
     """
     from app.templates import get_template
 
@@ -256,11 +256,12 @@ def normalize_ranges(template_key: str, search_space: dict[str, Any]) -> dict[st
 
 
 def assert_values_valid(template_key: str, search_space: dict[str, Any]) -> None:
-    """Her denenecek deger alanin tipine ve sinirina uyuyor mu.
+    """Does every value to try fit the field's type and bounds?
 
-    Eskiden gecersiz deger (`learning_rate: "hizli"`, `lora_r: -1`) her
-    denemede ayri ayri "Sablon konfigurasyonu gecersiz" diye reddediliyor,
-    hangi alanin hangi degerinin sorun oldugu soylenmiyordu.
+    Previously an invalid value (`learning_rate: "hizli"`, `lora_r: -1`) was
+    rejected in every trial separately as "Sablon konfigurasyonu gecersiz"
+    (invalid template configuration), without saying which value of which
+    field was the problem.
     """
     from pydantic import ValidationError as PydanticValidationError
 
@@ -283,11 +284,11 @@ def assert_values_valid(template_key: str, search_space: dict[str, Any]) -> None
 
 
 def assert_base_config(template_key: str, base_config: dict[str, Any]) -> None:
-    """Sabit ayarlar sablonun alanlari mi.
+    """Are the fixed settings fields of the template?
 
-    Taninmayan bir anahtar her denemeyi `extra="forbid"` ile dusururdu;
-    tarama "hicbir deneme kuyruga alinamadi" diye reddedilir ama neden
-    anlasilmazdi.
+    An unknown key would fail every trial with `extra="forbid"`; the sweep
+    would be rejected as "no trial could be queued" but the reason would not
+    be clear.
     """
     from app.templates import get_template
 
@@ -303,12 +304,12 @@ def assert_base_config(template_key: str, base_config: dict[str, Any]) -> None:
 
 
 def assert_not_preview_bound(template_key: str, search_space: dict[str, Any]) -> None:
-    """Tokenizasyon onizlemesini belirleyen alanlar taranamaz.
+    """Fields that determine the tokenization preview cannot be swept.
 
-    Onizleme onayi veri seti + taban model + bu alanlara baglidir; tarama
-    TEK onay tasir. Bu alanlardan biri denemeden denemeye degisirse onay
-    hicbirine uymaz ve her deneme `tokenization_preview_invalid` ile
-    reddedilirdi.
+    Preview approval is tied to the dataset + base model + these fields; a
+    sweep carries ONE approval. If one of these fields changed from trial to
+    trial, the approval would match none of them and every trial would be
+    rejected with `tokenization_preview_invalid`.
     """
     from app.services.tokenization import PREVIEW_BINDING_FIELDS
     from app.templates import get_template
@@ -335,12 +336,12 @@ def prepare(
     max_trials: int,
     seed: int,
 ) -> list[dict[str, Any]]:
-    """Taramayi sablona gore dogrular ve denemeleri acar.
+    """Validates the sweep against the template and expands the trials.
 
-    Uretilecek hicbir deneme calismayacaksa ya da sorun degerin kendisinde
-    ise (tip, sinir, tekrar) tarama HIC OLUSTURULMAZ ve hangi alan oldugu
-    soylenir; denemeye ozgu redler (VRAM, erken durdurma) ise taramaya
-    gerekcesiyle yazilir.
+    If none of the trials to be generated would run, or the problem is in the
+    value itself (type, bound, duplicate), the sweep is NOT CREATED AT ALL and
+    the field is named; trial-specific rejections (VRAM, early stopping) are
+    written to the sweep with their reasons.
     """
     assert_fields_exist(template_key, search_space)
     assert_base_config(template_key, base_config)
@@ -351,13 +352,13 @@ def prepare(
     return combinations
 
 
-# --- Siralama metrigi ---------------------------------------------------------
+# --- Ranking metric -----------------------------------------------------------
 
-# Sablonun degerlendirmede GERCEKTEN raporladigi metrikler; ilki varsayilan
-# siralama metrigidir (`metric_semantics._TEMPLATE_PRIMARY` ile ayni sira).
-# Eskiden metrik serbest metindi ve varsayilan `eval/loss` idi: tablo
-# sablonu `eval/loss` uretmez (`eval/logloss`), yanlis yazilan bir ad da
-# kabul ediliyordu. Tarama bitiyor, hicbir deneme siralanmiyordu.
+# Metrics the template REALLY reports in evaluation; the first is the default
+# ranking metric (same order as `metric_semantics._TEMPLATE_PRIMARY`).
+# The metric used to be free text and the default was `eval/loss`: the tabular
+# template does not produce `eval/loss` (`eval/logloss`), and a misspelled name
+# was accepted too. The sweep finished and no trial was ranked.
 SWEEP_METRICS: dict[str, tuple[str, ...]] = {
     "text-classification": (
         "eval/f1_macro",
@@ -417,7 +418,7 @@ SWEEP_METRICS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-# k'si yapilandirilabilen metrik aileleri (degerlendirme k listesi config'te).
+# Metric families whose k is configurable (the evaluation k list is in the config).
 _METRIC_FAMILIES: dict[str, tuple[re.Pattern[str], ...]] = {
     "cross-encoder-rerank": (re.compile(r"^eval/(ndcg|mrr)_at_\d+$"),),
     "embedding-finetune": (re.compile(r"^eval/recall@\d+$"),),
@@ -429,10 +430,10 @@ def metric_options(template_key: str) -> list[str]:
 
 
 def normalize_metric_key(template_key: str, key: str | None) -> str:
-    """Siralama metrigini `eval/<ad>` bicimine getirir; sablon uretmiyorsa 422.
+    """Normalizes the ranking metric to `eval/<name>`; 422 if the template does not produce it.
 
-    `f1_macro`, `eval_f1_macro` ve `eval/f1_macro` ayni metriktir. Bos ise
-    sablonun dogal metrigi secilir.
+    `f1_macro`, `eval_f1_macro` and `eval/f1_macro` are the same metric. If
+    empty, the template's natural metric is chosen.
     """
     from app.services.metric_semantics import strip_prefix
 
@@ -454,7 +455,7 @@ def normalize_metric_key(template_key: str, key: str | None) -> str:
 
 
 def metric_value(metrics: dict[str, Any], key: str) -> float | None:
-    """Denemenin son metriklerinde siralama metrigi (`eval/x` ya da `eval_x`)."""
+    """The ranking metric in the trial's last metrics (`eval/x` or `eval_x`)."""
     for candidate in (key, key.replace("eval/", "eval_", 1)):
         value = metrics.get(candidate)
         if isinstance(value, int | float) and not isinstance(value, bool):
@@ -463,7 +464,7 @@ def metric_value(metrics: dict[str, Any], key: str) -> float | None:
 
 
 def reported_metrics(metrics_by_trial: list[dict[str, Any]]) -> list[str]:
-    """Denemelerin gercekten urettigi degerlendirme metrikleri (sistem sayilari haric)."""
+    """Evaluation metrics the trials actually produced (system numbers excluded)."""
     from app.services.metric_semantics import is_system_metric
 
     found: set[str] = set()
@@ -483,11 +484,11 @@ def expand(
     max_trials: int = MAX_TRIALS,
     seed: int = 42,
 ) -> list[dict[str, Any]]:
-    """Arama uzayini deneme konfigurasyonlarina acar.
+    """Expands the search space into trial configurations.
 
-    `grid` tam capraz carpimdir ve siniri asarsa REDDEDILIR - sessizce
-    kirpmak, kullanicinin istedigi taramayi yapmadigimiz halde yaptik
-    demek olurdu. `random` ise seed'li ve TEKRARSIZ ornektir.
+    `grid` is the full cartesian product and is REJECTED if it exceeds the
+    limit - silently truncating would mean claiming we ran the sweep the user
+    asked for when we did not. `random` is a seeded sample WITHOUT REPEATS.
     """
     if strategy not in STRATEGIES:
         raise ValidationError(
@@ -524,17 +525,17 @@ def expand(
     return [dict(zip(fields, combo, strict=True)) for combo in combinations]
 
 
-# Henuz karara baglanmamis deneme durumlari. `orphaned` da buradadir:
-# kosturucu geri gelip isi tamamlayabilir; tarama erkenden "bitti" denmez.
+# Trial statuses not decided yet. `orphaned` is here too: the runner may come
+# back and finish the job; the sweep is not called "done" early.
 _UNDECIDED_TRIAL_STATUSES = frozenset({"queued", "preparing", "running", "orphaned"})
 
 
 def final_sweep_status(trial_statuses: list[str]) -> str | None:
-    """Butun denemeler karara baglandiysa taramanin son durumu; yoksa None.
+    """The sweep's final status if all trials are decided; otherwise None.
 
-    En az bir deneme tamamlandiysa `completed` (arama bir sonuc verdi;
-    dusenler ozetin `failures` bolumunde sayilir), hicbiri tamamlanmadiysa
-    `failed`.
+    `completed` if at least one trial completed (the search produced a result;
+    failed ones are counted in the `failures` section of the summary), `failed`
+    if none completed.
     """
     if not trial_statuses or any(s in _UNDECIDED_TRIAL_STATUSES for s in trial_statuses):
         return None
@@ -542,11 +543,11 @@ def final_sweep_status(trial_statuses: list[str]) -> str | None:
 
 
 async def refresh_status(session: Any, sweep_id: Any) -> str | None:
-    """Denemeler bittiyse taramanin durumunu gunceller (BUG-18).
+    """Updates the sweep's status if the trials are done (BUG-18).
 
-    Durum eskiden yalnizca olusturmada yaziliyordu: butun denemeler
-    bittikten sonra da tarama `running` gorunuyordu. Bir deneme her terminal
-    duruma gectiginde (kosturucu hukmu, kuyrukta iptal) cagrilir.
+    The status used to be written only at creation: the sweep still showed
+    `running` after all trials had finished. Called whenever a trial moves to
+    a terminal status (runner verdict, cancel in the queue).
     """
     from sqlalchemy import select
 
@@ -563,8 +564,8 @@ async def refresh_status(session: Any, sweep_id: Any) -> str | None:
     statuses = [str(status) for status in rows.scalars()]
     final = final_sweep_status(statuses)
     if final is None:
-        # Bitmis taramaya yeni deneme girdi (OOM sonrasi kucultulmus yeniden
-        # deneme): tarama yeniden acilir, deneme bitince yeniden karara baglanir.
+        # A new trial joined a finished sweep (shrunk retry after OOM): the sweep
+        # is reopened and decided again when the trial finishes.
         if sweep.status in {"completed", "failed"}:
             sweep.status = "running"
             sweep.finished_at = None
@@ -576,10 +577,10 @@ async def refresh_status(session: Any, sweep_id: Any) -> str | None:
 
 
 def rank_trials(trials: list[dict[str, Any]], metric_key: str) -> list[dict[str, Any]]:
-    """Denemeleri metrige gore siralar; yon `registry.is_better`ten gelir.
+    """Ranks trials by the metric; the direction comes from `registry.is_better`.
 
-    Metrigi olmayan denemeler LISTEDEN ATILMAZ, sona konur ve `rank`
-    almazlar: "kotu sonuc" ile "sonuc yok" ayni sey degildir.
+    Trials without the metric are NOT DROPPED FROM THE LIST; they go last and
+    get no `rank`: "bad result" and "no result" are not the same thing.
     """
     from app.services.metric_semantics import lower_is_better as _lower
 
@@ -594,8 +595,8 @@ def rank_trials(trials: list[dict[str, Any]], metric_key: str) -> list[dict[str,
     return scored + unscored
 
 
-# Kazananin farki, denemeler arasi yayiliminin bu oranindan kucukse
-# siralama bir sonraki seed'de degisebilir.
+# If the winner's margin is smaller than this fraction of the spread between
+# trials, the ranking may change with the next seed.
 NARROW_MARGIN_RATIO = 0.10
 
 
@@ -605,25 +606,25 @@ def summarize(
     *,
     sweep: Any | None = None,
 ) -> dict[str, Any]:
-    """Taramanin ozeti: ne bulundu, NE KADARA bulundu, ne kadar kesin.
+    """Summary of the sweep: what was found, at WHAT COST, and how certain.
 
-    En iyi denemeyi soylemek yetmez. Uc sey daha gerekir:
+    Naming the best trial is not enough. Three more things are needed:
 
-    **Butce.** Tarama kac deneme istedi, kacini kuyruga alabildi, kaci
-    dustu ve toplam ne kadar surdu. Bu sayilar olmadan "en iyi
-    konfigurasyon bu" cumlesi, aramanin ne kadarinin gerceklestigini
-    gizler. Yarisi OOM ile dusmus bir taramanin kazanani, aramanin
-    kazanani degil AYAKTA KALANIN kazananidir.
+    **Budget.** How many trials the sweep asked for, how many it could queue,
+    how many failed and how long it took in total. Without these numbers the
+    sentence "this is the best configuration" hides how much of the search
+    actually happened. The winner of a sweep where half the trials died with
+    OOM is not the winner of the search but the winner of THE SURVIVORS.
 
-    **Tekrarlanabilirlik.** Strateji ve seed yazili olmadan ayni tarama
-    ikinci kez uretilemez. `random` stratejisinde seed dogrudan hangi
-    kombinasyonlarin denendigini belirler.
+    **Reproducibility.** Without the strategy and seed written down, the same
+    sweep cannot be produced a second time. With the `random` strategy the
+    seed directly determines which combinations were tried.
 
-    **Belirsizlik.** Kazanan ile ikinci arasindaki fark, denemeler arasi
-    yayilimin yaninda kucukse siralama gurultu olabilir. Bu zaten
-    `margin_is_narrow` ile soyleniyordu; simdi buna "kac deneme
-    kazananin farkindan daha yakin" sayisi eklendi - dar bir farkta
-    kac adayin gercekte ayirt edilemedigini gosterir.
+    **Uncertainty.** If the gap between the winner and the runner-up is small
+    next to the spread between trials, the ranking may be noise. This was
+    already said through `margin_is_narrow`; now a count of "how many trials
+    are closer than the winner's margin" was added - with a narrow margin it
+    shows how many candidates really cannot be told apart.
     """
     ranked = rank_trials(trials, metric_key)
     scored = [t for t in ranked if t.get("rank")]
@@ -631,8 +632,8 @@ def summarize(
     for trial in trials:
         statuses[str(trial.get("status"))] = statuses.get(str(trial.get("status")), 0) + 1
 
-    # Dusen denemeler SESSIZCE gecilmez: kac tanesi ve NEDEN. Kullanicinin
-    # iptal ettigi deneme dusmus sayilmaz; durum sayimlarinda gorunur.
+    # Failed trials are not skipped SILENTLY: how many and WHY. A trial the user
+    # cancelled does not count as failed; it shows in the status counts.
     failures: dict[str, int] = {}
     for trial in trials:
         code = trial.get("error_code")
@@ -649,8 +650,8 @@ def summarize(
 
     summary: dict[str, Any] = {
         "metric_key": metric_key,
-        # Yon backend'den gelir; arayuz kendi listesini tutsaydi ikisi
-        # zamanla ayrisirdi.
+        # The direction comes from the backend; if the UI kept its own list the
+        # two would drift apart over time.
         "lower_is_better": lower_is_better(metric_key),
         "trial_count": len(trials),
         "scored_count": len(scored),
@@ -658,7 +659,7 @@ def summarize(
         "best": scored[0] if scored else None,
         "trials": ranked,
         "budget": {
-            # Olculmeyen sure UYDURULMAZ; kac denemede olculdugu yazilir.
+            # An unmeasured duration is NOT made up; how many trials measured it is written.
             "measured_trials": len(durations),
             "total_seconds": round(sum(durations)) if durations else None,
             "mean_seconds": round(sum(durations) / len(durations)) if durations else None,
@@ -667,9 +668,9 @@ def summarize(
         "failures": {
             "count": sum(failures.values()),
             "by_code": failures,
-            # Puani olmayan ama dusmemis denemeler: hala kosuyor ya da
-            # metrigi uretmemis olabilirler. "Kotu sonuc" ile "sonuc yok"
-            # ayni sey degildir.
+            # Trials without a score that did not fail: they may still be running
+            # or may not have produced the metric. "Bad result" and "no result"
+            # are not the same thing.
             "unscored_count": len(trials) - len(scored),
         },
     }
@@ -681,8 +682,8 @@ def summarize(
             "requested_trials": getattr(sweep, "requested_trials", None),
             "queued_trials": getattr(sweep, "queued_trials", None),
             "search_space": getattr(sweep, "search_space_json", None),
-            # On-ucusun reddettigi kombinasyonlar: aramanin
-            # GERCEKLESMEYEN kismi.
+            # Combinations rejected by preflight: the part of the search that
+            # DID NOT HAPPEN.
             "rejected": list(getattr(sweep, "rejected_json", None) or []),
         }
         requested = getattr(sweep, "requested_trials", 0) or 0
@@ -701,9 +702,9 @@ def summarize(
         summary["margin"] = round(margin, 6)
         summary["range"] = round(value_range, 6)
         summary["margin_is_narrow"] = value_range > 0 and margin < value_range * NARROW_MARGIN_RATIO
-        # Kazanandan, kazananin farkindan DAHA YAKIN olan denemeler.
-        # Bunlar pratikte ayirt edilemeyen adaylardir; "kazanan" tek
-        # basina sunulursa bu adaylar gorunmez olur.
+        # Trials that are CLOSER to the winner than the winner's margin.
+        # In practice these are candidates that cannot be told apart; if the
+        # "winner" were presented alone, these candidates would be invisible.
         summary["indistinguishable_count"] = sum(
             1 for value in spread[1:] if abs(value - first) <= margin
         )

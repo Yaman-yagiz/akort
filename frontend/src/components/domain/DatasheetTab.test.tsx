@@ -29,7 +29,7 @@ function question(key: string, section: string, sectionKey: string, text: string
   }
 }
 
-// Canli datasheet yaniti: soru ve bolum metinleri ASCII Turkce.
+// Live datasheet response: question and section texts are ASCII Turkish.
 const DATASHEET = {
   dataset_id: DATASET,
   version_id: null,
@@ -50,7 +50,7 @@ describe('Datasheet sekmesi', () => {
   })
 
   it('soru ve bolum basliklarini soru anahtarindan arayuz dilinde kurar', async () => {
-    // Ingilizce arayuzde "Hangi kullanimlar icin uygun?" gorunuyordu.
+    // The English UI showed "Hangi kullanimlar icin uygun?".
     vi.stubGlobal('fetch', mockApi({ [`/v1/datasets/${DATASET}/datasheet`]: DATASHEET }))
     renderWithProviders(<DatasheetTab datasetId={DATASET} />)
     expect(await screen.findByText(en.questionText.datasheet.intended_uses)).toBeInTheDocument()
@@ -87,7 +87,7 @@ describe('Datasheet sekmesi', () => {
       answers: { purpose: { answer: 'SOC alarm siniflandirma', not_applicable: false } },
     })
 
-    // Ikinci soru "uygulanmaz" isaretlenir; gerekce cevap alanina yazilir.
+    // The second question is marked "uygulanmaz"; the justification goes in the answer field.
     refuse = false
     const switches = screen.getAllByRole('switch', { name: en.questionnaire.notApplicable })
     await userEvent.click(switches[1]!)
@@ -109,7 +109,7 @@ describe('Datasheet sekmesi', () => {
         intended_uses: { answer: 'Uretim kullanimi yok', not_applicable: true },
       },
     })
-    // Basarili kayittan sonra taslak temizlenir; alan sunucudaki cevabi gosterir.
+    // After a successful save the draft is cleared; the field shows the server's answer.
     await waitFor(() => expect(purpose).toHaveValue(''))
   })
 

@@ -1,9 +1,9 @@
-"""transformers motorunun OpenAI uyumlu HTTP katmani (sahte motorla, torch'suz).
+"""OpenAI-compatible HTTP layer of the transformers engine (with a fake engine, no torch).
 
-Canli tarayici testinde bulundu: akisli istekte 200 basligi dogrulamadan once
-yaziliyordu. Baglam tasmasi istemciye 200 + bos akis olarak gidiyor, sohbet
-ekrani hatayi hic gostermiyor, tasan mesaj gecmiste kalip sonraki her mesaji
-da sessizce bozuyordu.
+Found in a live browser test: in a streaming request the 200 header was written
+before validation. A context overflow reached the client as 200 + an empty stream,
+the chat screen never showed the error, and the overflowing message stayed in the
+history and silently broke every following message too.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from inference.openai_http import RequestError, make_handler  # noqa: E402
 
 
 class FakeEngine:
-    """Kelime = token. Baglam 32 token."""
+    """Word = token. Context is 32 tokens."""
 
     name = "sahte-model"
     max_model_len = 32
@@ -125,7 +125,7 @@ def test_a_stream_carries_deltas_finish_usage_and_done(base_url: str) -> None:
 
 def test_a_failure_after_the_stream_started_is_an_error_event(base_url: str) -> None:
     response = _chat(base_url, stream=True, fail="mid")
-    # Baslik gitmistir; hata akisin icinde bildirilir ve akis kapanir.
+    # The header is already sent; the error is reported inside the stream and the stream closes.
     assert response.status_code == 200
     events = _events(response)
     assert events[-1] == "[DONE]"
@@ -133,7 +133,7 @@ def test_a_failure_after_the_stream_started_is_an_error_event(base_url: str) -> 
     assert len(errors) == 1
     assert errors[0]["error"]["code"] == 500
     assert "motor coktu" in errors[0]["error"]["message"]
-    # Hatadan once uretilen parca kaybolmaz; bitis olayi yoktur.
+    # The part generated before the error is not lost; there is no finish event.
     assert any(
         e.get("choices") and e["choices"][0].get("delta", {}).get("content") == "Merhaba"
         for e in events

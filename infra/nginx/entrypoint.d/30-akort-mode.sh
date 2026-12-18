@@ -1,5 +1,5 @@
 #!/bin/sh
-# HTTP ya da HTTPS kipini secer (sablonlar 20-envsubst'te yazildiktan sonra).
+# Picks HTTP or HTTPS mode (after the templates are written in 20-envsubst).
 set -eu
 
 dir=/etc/nginx/conf.d/akort
@@ -15,7 +15,7 @@ if [ "${AKORT_TLS:-0}" = "1" ]; then
   port="${AKORT_WEB_TLS_PORT:-443}"
   suffix=""
   [ "$port" = "443" ] || suffix=":$port"
-  # 80 yalnizca yonlendirir; saglik denetimi HTTP'de kalir.
+  # 80 only redirects; the health check stays on HTTP.
   cat > "$dir/http-mode.conf" <<CONF
 location = /nginx-health {
     access_log off;
@@ -26,9 +26,9 @@ location / {
     return 301 https://\$host$suffix\$request_uri;
 }
 CONF
-  # HSTS yalnizca HTTPS'te anlamlidir; baslik dosyasiyla her yere gider.
-  # Deger default.conf'taki map'ten gelir: localhost'a verilmez (tarayici onu
-  # butun portlar icin HTTPS'e zorlar ve yerel araclari kirardi).
+  # HSTS only makes sense on HTTPS; through the header files it goes everywhere.
+  # The value comes from the map in default.conf: localhost does not get it (the
+  # browser would force HTTPS on all its ports and break local tools).
   for headers in security-headers.conf docs-headers.conf; do
     echo 'add_header Strict-Transport-Security $akort_hsts always;' \
       >> "$dir/$headers"

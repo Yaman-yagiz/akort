@@ -3,7 +3,7 @@ import { measuredMetrics, reliabilityPoints, retrievalKeys } from './evaluationM
 
 describe('guvenilirlik diyagrami noktalari', () => {
   it('bos kutulari atar ve tahmine gore siralar', () => {
-    // Bos kutular (0, 0) geliyordu; cizgi basa donup ilmek yapiyordu.
+    // Empty buckets came as (0, 0); the line went back to the start and made a loop.
     const bins = [
       { count: 0, mean_predicted: 0, observed_rate: 0 },
       { count: 5, mean_predicted: 0.29, observed_rate: 0.2 },

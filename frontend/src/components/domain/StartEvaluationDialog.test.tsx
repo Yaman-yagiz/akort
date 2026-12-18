@@ -72,7 +72,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     const { calls } = routes()
     mount({ versionId: VERSION_ID, targetLabel: 'log-siniflandirici v2' })
 
-    // Gorev tipine uyan gold set ve siniflandirma icin cogunluk baseline'i secili.
+    // Gold set matching the task type and, for classification, the majority baseline selected.
     const submit = await screen.findByRole('button', { name: t('evaluations.run') })
     await waitFor(() => expect(submit).toBeEnabled())
     expect(
@@ -142,7 +142,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     const submit = await screen.findByRole('button', { name: t('evaluations.run') })
     await waitFor(() => expect(submit).toBeEnabled())
     await userEvent.click(submit)
-    // Neden arayuz dilinde soylenir (sunucu kodunun cevirisi, `lib/api.ts`).
+    // The reason is given in the UI language (translation of the server code, `lib/api.ts`).
     expect(await screen.findByText(t('errors.version_without_checkpoint'))).toBeInTheDocument()
   })
   it('versiyon, set ve baseline elle secilir; gorev uyusmazligi uyarilir', async () => {
@@ -158,7 +158,7 @@ describe('Degerlendirme baslat diyalogu', () => {
       await userEvent.click(await screen.findByRole('option', { name: option }))
     }
     await pick(t('flows.evaluate.version'), /v1/)
-    // Siniflandirma modeli: gold siniflandirma seti onerilir.
+    // Classification model: the gold classification set is suggested.
     const suiteButton = screen.getByRole('button', {
       name: new RegExp(`^${t('flows.evaluate.suite')}`),
     })
@@ -209,7 +209,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     )
     await userEvent.click(await screen.findByRole('option', { name: 'ikinci · ikinci model' }))
 
-    // Yargic varsayilan olarak kendi oturumunda; konteynerde yuklemek secilebilir.
+    // The judge runs in its own session by default; loading it in the container can be chosen.
     const judgeRuntime = screen.getByRole('button', { name: t('flows.evaluate.judgeRuntime') })
     expect(judgeRuntime).toHaveTextContent(
       t('flows.evaluate.judgeSessionOption', { name: 'yargic', engine: 'vllm' }),
@@ -250,7 +250,7 @@ describe('Degerlendirme baslat diyalogu', () => {
       await screen.findByRole('radio', { name: t('flows.evaluate.targetKinds.session') }),
     )
     expect(screen.getByText(t('flows.evaluate.sessionHint'))).toBeInTheDocument()
-    // Siniflandirma setleri listelenmez; uretim seti onerilir.
+    // Classification sets are not listed; the generation set is suggested.
     const suiteButton = screen.getByRole('button', { name: new RegExp(t('flows.evaluate.suite')) })
     expect(suiteButton).toHaveTextContent('SOC yanit')
     const submit = screen.getByRole('button', { name: t('evaluations.run') })
@@ -297,7 +297,7 @@ describe('Degerlendirme baslat diyalogu', () => {
     await userEvent.click(
       await screen.findByRole('radio', { name: t('flows.evaluate.targetKinds.session') }),
     )
-    // Olculen oturum yargic listesinde yok; yargic oturumu secili ve ipucu oturumu anlatir.
+    // Measured session not in the judge list; judge session selected, the hint describes it.
     expect(await screen.findByText(t('flows.evaluate.judgeSessionHint'))).toBeInTheDocument()
     const submit = screen.getByRole('button', { name: t('evaluations.run') })
     await waitFor(() => expect(submit).toBeEnabled())

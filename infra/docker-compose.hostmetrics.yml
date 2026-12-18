@@ -1,10 +1,10 @@
-# Linux'ta gercek host donanim degerlerini okumak icin read-only mount'lar.
+# Read-only mounts for reading the real host hardware values on Linux.
 #
-# macOS ve Windows'ta bu override ISE YARAMAZ: oradaki Docker ayri bir Linux
-# VM'idir ve /proc o VM'e aittir. Bu platformlarda host ajanini kullanin:
+# On macOS and Windows this override is USELESS: Docker there is a separate Linux
+# VM and /proc belongs to that VM. On those platforms use the host agent:
 #   make agent
 #
-# Kullanim (yalnizca Linux):
+# Usage (Linux only):
 #   docker compose --env-file .env \
 #     -f infra/docker-compose.yml \
 #     -f infra/docker-compose.hostmetrics.yml up -d

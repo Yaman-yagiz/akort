@@ -1,14 +1,14 @@
-"""retrieval icin tam metin (anahtar kelime) indeksi
+"""full-text (keyword) index for retrieval
 
-Retrieval yalnizca anlamsal benzerlige bakiyordu. Bu, kelimenin KENDISININ
-onemli oldugu sorgularda basarisiz olur: urun kodu, hata numarasi, ozel
-isim. Gomme modeli "XK-4471" ile "XK-4472" arasindaki farki cogu zaman
-anlamli bulmaz.
+Retrieval only looked at semantic similarity. That fails on queries where the
+word ITSELF matters: a product code, an error number, a proper
+name. The embedding model often does not find the difference between "XK-4471"
+and "XK-4472" meaningful.
 
-`simple` konfigurasyonu bilincli secildi: stemming ve stopword YOK. Kod ve
-numara eslemesinde istenen tam da budur; dil bagimsizdir ve karisik dilli
-korpuslarda (Turkce + Ingilizce) surpriz uretmez. Anlamsal taraf zaten
-vektor aramasiyla karsilaniyor.
+The `simple` configuration was chosen on purpose: NO stemming and no stopwords.
+That is exactly what code and number matching needs; it is language independent
+and gives no surprises on mixed-language corpora (Turkish + English). The
+semantic side is already covered by vector search.
 
 Revision ID: 0008_rag_keyword
 Revises: 0007_verified_gpu

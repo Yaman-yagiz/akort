@@ -1,10 +1,10 @@
 /**
- * Model yasam dongusu akislarinin saf yardimcilari.
+ * Pure helpers for the model lifecycle flows.
  *
- * Kosu -> versiyon -> degerlendirme -> terfi zincirindeki bilesenlerin
- * (asama rayi, hata karti, diyaloglar, hazirlik listesi) karar mantigi
- * burada durur; bilesenler yalnizca cizer. Boylece kurallar render
- * etmeden test edilir.
+ * The decision logic of the components in the run -> version -> evaluation ->
+ * promotion chain (stage rail, failure card, dialogs, readiness list) lives
+ * here; the components only draw. This way the rules are tested without
+ * rendering.
  */
 import type { TFunction } from 'i18next'
 import type { ChartSeries } from '@/components/charts/MetricChart'
@@ -27,13 +27,13 @@ import type {
   PromoteGateResult,
 } from '@/lib/types'
 
-/* ------------------------------- Asama rayi -------------------------------- */
+/* ------------------------------- Stage rail -------------------------------- */
 
 /**
- * Degerler backend'deki `TrainingStage` enum'undan gelir
- * (`backend/app/models/enums.py`). Iki kardes deger rayda ayri adim
- * degildir: `preparing` (bazi sablonlar model yuklemeden once yayar) model
- * yukleme adimina, `preprocessing` tokenize adimina katlanir.
+ * The values come from the backend's `TrainingStage` enum
+ * (`backend/app/models/enums.py`). Two sibling values are not separate steps
+ * on the rail: `preparing` (some templates emit it before loading the model)
+ * folds into the model loading step, `preprocessing` into the tokenize step.
  */
 export const RAIL_STAGES = [
   'queued',
@@ -50,7 +50,7 @@ export type RailStage = (typeof RAIL_STAGES)[number]
 const STAGE_ALIASES: Record<string, RailStage> = {
   preparing: 'loading_model',
   preprocessing: 'tokenizing',
-  // Coklu yuvada bellek defterinde yer bekleyen is henuz model yuklemedi.
+  // With multiple slots, a job waiting for room in the memory ledger has not loaded the model yet.
   waiting_for_memory: 'queued',
 }
 
@@ -62,12 +62,12 @@ export function normalizeStage(stage: string | null | undefined): RailStage | nu
   return STAGE_ALIASES[stage] ?? null
 }
 
-/** Her adimin durumu: gecildi / etkin / dustu / durdu / bekliyor. */
+/** State of each step: passed / active / failed / stopped / waiting. */
 export function stageStates(stage: string | null | undefined, status: JobStatus): StepState[] {
   if (status === 'completed') return RAIL_STAGES.map(() => 'complete')
 
   let current = normalizeStage(stage)
-  // Is kuyruktan cikti ama konteyner henuz asama yaymadi: hazirlaniyor.
+  // The job left the queue but the container has not emitted a stage yet: preparing.
   if (
     status === 'preparing' &&
     (current === null || (current === 'queued' && stage !== 'waiting_for_memory'))
@@ -75,7 +75,7 @@ export function stageStates(stage: string | null | undefined, status: JobStatus)
     current = 'loading_model'
   }
   if (status === 'queued') current = 'queued'
-  // Asama bilinmiyorsa durumdan cikarim: calisiyorsa egitimdedir.
+  // If the stage is unknown, infer from the status: if running, it is training.
   if (current === null) current = status === 'running' ? 'training' : 'queued'
 
   const index = RAIL_STAGES.indexOf(current)
@@ -90,9 +90,9 @@ export function stageStates(stage: string | null | undefined, status: JobStatus)
   )
 }
 
-/* ------------------------------ Basarisiz kosu ------------------------------ */
+/* -------------------------------- Failed run -------------------------------- */
 
-/** Rehberi olan hata kodlari; digerleri genel metne duser. */
+/** Error codes that have a guide; the others fall back to the generic text. */
 export const GUIDED_ERROR_CODES = [
   'oom',
   'host_oom',
@@ -107,10 +107,10 @@ export const GUIDED_ERROR_CODES = [
 ] as const
 
 /**
- * Basarisiz olup checkpoint'ten devam edilebilen hata kodlari. Sunucunun
- * mesaji bunlarda "Son checkpoint'ten devam edebilirsiniz" der (zaman asimi,
- * yurutucu hatasi, kosu sirasinda dolan disk); eskiden dugme yalnizca
- * `orphaned` ve `cancelled` islerde vardi.
+ * Error codes of failed runs that can resume from a checkpoint. For these the
+ * server message says "Son checkpoint'ten devam edebilirsiniz" (timeout,
+ * executor error, disk filled during the run); the button used to exist only
+ * on `orphaned` and `cancelled` jobs.
  */
 const RESUMABLE_FAILURES = new Set(['infrastructure', 'disk_full'])
 
@@ -124,17 +124,17 @@ export function errorGuideKey(errorCode: string | null, status: string): string 
   return code && (GUIDED_ERROR_CODES as readonly string[]).includes(code) ? code : 'unknown'
 }
 
-// Satir basi ve imlec hareketi (ilerleme cubugu bir satiri yeniden cizer);
-// bunlardan sonra gelen metin asil satirdir. Renk kodlari yalnizca silinir.
+// Carriage return and cursor movement (a progress bar redraws a line);
+// the text after them is the real line. Colour codes are just removed.
 // eslint-disable-next-line no-control-regex
 const LINE_BREAKS = /\r|\u001b\[[0-9;]*[A-HJK]/
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g
 
 /**
- * Log satirini okunur hale getirir. tqdm ilerleme cubugu ile asil mesaj
- * ayni kayda dusebiliyor (`\r100%|###| 4/4\u001b[A[ERROR] ...`); son bos
- * olmayan parca alinir, ANSI kodlari atilir.
+ * Makes a log line readable. The tqdm progress bar and the real message
+ * can land in the same record (`\r100%|###| 4/4\u001b[A[ERROR] ...`); the last
+ * non-empty piece is taken, ANSI codes are dropped.
  */
 export function cleanLogMessage(message: string): string {
   const parts = message.split(LINE_BREAKS).map((part) => part.replace(ANSI, '').trim())
@@ -142,9 +142,9 @@ export function cleanLogMessage(message: string): string {
 }
 
 /**
- * Hata alintisi: hata satirlarinin sonunculari. Hata satiri yoksa
- * (kosturucu seviyeyi yazmadiysa) log ucunun son satirlari. Bos satirlar
- * atilir.
+ * Error quote: the last of the error lines. Without error lines (if the
+ * runner did not write the level), the last lines of the log tail. Empty
+ * lines are dropped.
  */
 export function errorExcerpt(errorLines: LogLine[], tail: LogLine[], max = 8): LogLine[] {
   const clean = (lines: LogLine[]) =>
@@ -156,20 +156,20 @@ export function errorExcerpt(errorLines: LogLine[], tail: LogLine[], max = 8): L
   return clean(tail).slice(-max)
 }
 
-/* ------------------------------ Degerlendirme ------------------------------- */
+/* -------------------------------- Evaluation -------------------------------- */
 
 export type Baseline = 'majority' | 'random' | 'previous_version' | 'none'
 
 export const BASELINES: Baseline[] = ['majority', 'random', 'previous_version', 'none']
 
-/** Cogunluk/rastgele baseline yalnizca siniflandirmada hesaplanir (sunucu kurali). */
+/** Majority/random baselines are computed only for classification (server rule). */
 export function supportsClassBaselines(taskType: string | null | undefined): boolean {
   return !taskType || taskType === 'text-classification'
 }
 
 /**
- * Onerilen set: modelin gorev tipine uyan gold set, yoksa uyan ilk set.
- * Uyan set yoksa gold set (ya da ilk set) secilir ve uyumsuzluk soylenir.
+ * Suggested set: the gold set matching the model's task type, else the first matching set.
+ * If no set matches, the gold set (or the first set) is selected and the mismatch is stated.
  */
 export function recommendSuite(
   suites: EvaluationSuite[],
@@ -184,7 +184,7 @@ export function recommendSuite(
   )
 }
 
-/** Alan bilincli varsayilan: siniflandirmada cogunluk sinifi, digerlerinde onceki versiyon. */
+/** Domain-aware default: majority class for classification, previous version otherwise. */
 export function defaultBaseline(suite: EvaluationSuite | undefined): Baseline {
   if (!suite) return 'majority'
   if (!supportsClassBaselines(suite.task_type)) return 'previous_version'
@@ -194,22 +194,22 @@ export function defaultBaseline(suite: EvaluationSuite | undefined): Baseline {
 
 /* ------------------------------ Checkpoint --------------------------------- */
 
-/** Silinmemis checkpoint'ler; en iyi basta, sonra adima gore yeniden eskiye. */
+/** Non-deleted checkpoints; the best first, then by step from newest to oldest. */
 export function orderCheckpoints(checkpoints: Checkpoint[]): Checkpoint[] {
   return checkpoints
     .filter((checkpoint) => !checkpoint.deleted_at)
     .sort((a, b) => Number(b.is_best) - Number(a.is_best) || b.step - a.step)
 }
 
-/** Konfigurasyondaki erken durdurma sabri; kapaliysa 0. */
+/** Early stopping patience from the config; 0 if disabled. */
 export function earlyStoppingPatience(config: Record<string, unknown> | undefined): number {
   const value = Number(config?.early_stopping_patience ?? 0)
   return Number.isFinite(value) && value > 0 ? value : 0
 }
 
 /**
- * Tamamlanmis kosu planlanan adimdan once mi bitti (erken durdurma).
- * Eskiden "4 / 30" yaziyor ve nedenini soylemiyordu.
+ * Did the completed run finish before the planned step (early stopping)?
+ * It used to show "4 / 30" without saying why.
  */
 export function stoppedEarly(
   status: string | undefined,
@@ -221,10 +221,11 @@ export function stoppedEarly(
 }
 
 /**
- * Ozetteki deger KAYDEDILEN modelden mi (en iyi checkpoint geri yuklendi) ve
- * hangi adimdan. Erken durdurma acikken egitim sonunda en iyi checkpoint
- * yuklenir; ozet onun olcumudur, grafigin son noktasi ise son adimin.
- * Yalnizca en iyi checkpoint'in kendi olcumu ozetle AYNIYSA soylenir.
+ * Whether the value in the summary comes from the SAVED model (best checkpoint
+ * restored) and from which step. With early stopping on, the best checkpoint is
+ * loaded at the end of training; the summary is its measurement, while the last
+ * point of the chart is the last step's. Stated only if the best checkpoint's own
+ * measurement is the SAME as the summary.
  */
 export function savedModelStep(
   primary: { key: string; value: number } | null,
@@ -241,13 +242,13 @@ export function savedModelStep(
   return Math.abs(best.metric_value - primary.value) <= tolerance ? best.step : null
 }
 
-/* -------------------------------- Metrikler -------------------------------- */
+/* --------------------------------- Metrics --------------------------------- */
 
 export const GROUP_ORDER: MetricGroup[] = ['evaluation', 'training', 'system']
 
 export interface RunSeriesSplit {
   primary: ChartSeries | null
-  /** Kalite loss serileri (train/loss, eval/loss); birincil haric. */
+  /** Quality loss series (train/loss, eval/loss); excluding the primary. */
   loss: ChartSeries[]
   groups: Record<MetricGroup, ChartSeries[]>
 }
@@ -259,12 +260,12 @@ export function isLossKey(key: string): boolean {
 }
 
 /**
- * Kosunun serilerini panellere boler (R8a).
+ * Splits the run's series into panels (R8a).
  *
- * Eskiden loss ve ogrenme orani disindaki HER sey tek eksende ciziliyordu:
- * `total_flos` (1e12) ile `f1` (0..1) yan yana olunca kalite cizgileri duz
- * gorunuyordu. Birincil metrik (sunucuda belirlenir) ayrilir; sistem
- * sayilari (runtime, *_per_second, flos, epoch, lr) kendi grubuna gider.
+ * EVERYTHING except loss and learning rate used to be drawn on one axis:
+ * with `total_flos` (1e12) next to `f1` (0..1) the quality lines looked
+ * flat. The primary metric (chosen on the server) is set apart; system
+ * numbers (runtime, *_per_second, flos, epoch, lr) go to their own group.
  */
 export function splitRunSeries(
   series: ChartSeries[],
@@ -290,9 +291,9 @@ export function splitRunSeries(
 }
 
 /**
- * `eval_loss` ile `eval/loss` AYNI degeri tasiyorsa tek satir kalir.
- * Degerler farkliysa ikisi de kalir: `train_loss` (ozet) ile `train/loss`
- * (son adim) ayni sey degildir ve birini silmek bilgi kaybidir.
+ * If `eval_loss` and `eval/loss` carry the SAME value, one row stays.
+ * If the values differ both stay: `train_loss` (summary) and `train/loss`
+ * (last step) are not the same thing and dropping one loses information.
  */
 export function dedupeMetrics(metrics: Record<string, number>): Array<[string, number]> {
   const seen = new Map<string, number>()
@@ -308,11 +309,11 @@ export function dedupeMetrics(metrics: Record<string, number>): Array<[string, n
   return out
 }
 
-/* --------------------------- Yayina hazirlik (R12) --------------------------- */
+/* -------------------------- Release readiness (R12) -------------------------- */
 
 /**
- * ok: tamam · todo: yapilmasi gereken · warn: gerekceyle gecilebilir ·
- * blocked: engel · info: bilgi (sayilmaz) · loading: henuz bilinmiyor.
+ * ok: done · todo: must be done · warn: can pass with a reason ·
+ * blocked: blocker · info: information (not counted) · loading: not known yet.
  */
 export type ReadinessState = 'ok' | 'todo' | 'warn' | 'blocked' | 'info' | 'loading'
 
@@ -321,12 +322,12 @@ export interface ReadinessItem {
   state: ReadinessState
   label: string
   detail?: string
-  /** Varsayilan: zorunlu. Istege bagli maddeler sayaca girmez. */
+  /** Default: required. Optional items do not count. */
   optional?: boolean
   action?: { label: string; onClick?: () => void; to?: string }
 }
 
-/** Sayac: zorunlu maddelerden kac tanesi tamam. */
+/** Counter: how many of the required items are done. */
 export function readinessScore(items: ReadinessItem[]): { passed: number; total: number } {
   const counted = items.filter((item) => !item.optional && item.state !== 'info')
   return {
@@ -338,12 +339,12 @@ export function readinessScore(items: ReadinessItem[]): { passed: number; total:
 export type VersionAction = 'evaluate' | 'validate' | 'promote' | 'export'
 
 /**
- * Versiyon eylemlerinin yetkisi (RBAC, versiyonun projesinde). `promote`: kural
- * kapaliyken `model:promote`, iki kisi kurali aciksa istek acmak (`model:write`).
+ * Permissions for version actions (RBAC, in the version's project). `promote`: with the
+ * rule off, `model:promote`; with the two-person rule on, opening a request (`model:write`).
  */
 export type VersionPermissions = Record<VersionAction, boolean>
 
-/** Hicbir eylem yetkisi yok (izleyici, DEMO versiyon). */
+/** No action permission at all (viewer, DEMO version). */
 export const NO_VERSION_PERMISSIONS: VersionPermissions = {
   evaluate: false,
   validate: false,
@@ -352,11 +353,11 @@ export const NO_VERSION_PERMISSIONS: VersionPermissions = {
 }
 
 /**
- * Sayfanin TEK birincil eylemi, versiyonun durumuna gore (R12):
- * degerlendirilmemis -> Degerlendir; degerlendirilmis taslak -> Dogrula;
- * dogrulanmis -> Promote; yayinda -> Disa aktar. Eskiden uc esit dugme vardi
- * ve taslakta "Promote et" sunucunun durum makinesine takiliyordu
- * (draft -> promoted gecisi yok).
+ * The page's SINGLE primary action, by version state (R12):
+ * not evaluated -> Evaluate; evaluated draft -> Validate;
+ * validated -> Promote; released -> Export. There used to be three equal buttons
+ * and on a draft "Promote et" got stuck in the server's state machine
+ * (no draft -> promoted transition).
  */
 export function primaryActionFor(
   version: Pick<ModelVersionDetail, 'status' | 'is_mock'>,
@@ -372,11 +373,11 @@ export function primaryActionFor(
         : version.status === 'draft'
           ? 'validate'
           : 'promote'
-  // Yetkisi olmayana birincil eylem sunulmaz (sunucu zaten reddederdi).
+  // No primary action for someone without permission (the server would reject it anyway).
   return can[action] ? action : null
 }
 
-/** Hazirlik listesinin maddeleri: degerlendirme, kapi, dosya, durum, lisans. */
+/** Readiness list items: evaluation, gate, file, state, license. */
 export function readinessItems({
   t,
   version,
@@ -411,7 +412,7 @@ export function readinessItems({
   const gold = goldSuiteId ? completed.find((item) => item.suite_id === goldSuiteId) : undefined
   const pending = evaluations.find((item) => item.status === 'queued' || item.status === 'running')
 
-  // 1) Gold set degerlendirmesi
+  // 1) Gold set evaluation
   if (gold) {
     const headline = gold.headline_metric
       ? `${metricLabel(gold.headline_metric.key)} ${formatDecimal(gold.headline_metric.value, 4)} · `
@@ -458,8 +459,8 @@ export function readinessItems({
     })
   }
 
-  // 2) Terfi kapisi (gold set + kanit birlikte). Yayindaki versiyon kapiyi
-  // zaten gecmistir; kapi onu kendisiyle karsilastirir, anlamsizdir.
+  // 2) Promotion gate (gold set + evidence together). A released version has already
+  // passed the gate; the gate would compare it with itself, which is meaningless.
   if (version.status !== 'promoted') {
     items.push({
       key: 'gate',
@@ -475,7 +476,7 @@ export function readinessItems({
     })
   }
 
-  // 3) Uyum dosyasi (kapinin kanit bolumu)
+  // 3) Compliance file (the gate's evidence section)
   const dossier = gate?.dossier
   if (dossier && typeof dossier.complete === 'boolean') {
     items.push({
@@ -496,7 +497,7 @@ export function readinessItems({
     })
   }
 
-  // 4) Durum: terfi yalnizca dogrulanmis versiyondan (sunucu durum makinesi).
+  // 4) State: promotion only from a validated version (server state machine).
   items.push({
     key: 'status',
     state:
@@ -518,7 +519,7 @@ export function readinessItems({
         : undefined,
   })
 
-  // 5) Lisans
+  // 5) License
   items.push({
     key: 'license',
     state: version.base_model_license ? 'ok' : 'warn',
@@ -527,7 +528,7 @@ export function readinessItems({
       : t('models.licenseMissing'),
   })
 
-  // 6) Disa aktarim (istege bagli)
+  // 6) Export (optional)
   items.push({
     key: 'exports',
     optional: true,
@@ -542,7 +543,7 @@ export function readinessItems({
         : undefined,
   })
 
-  // 7) Iki kisi kurali (bilgi)
+  // 7) Two-person rule (info)
   if (twoPerson) {
     items.push({
       key: 'approval',

@@ -1,42 +1,44 @@
-# ADR-0009: Eğitim ve export quantization kataloglarının ayrılması
+# ADR-0009: Separate quantization catalogues for training and export
 
-**Durum:** Kabul · **Tarih:** 2026-09
+**Status:** Accepted · **Date:** 2026-09
 
-## Bağlam
+## Context
 
-Quantization seçenekleri genişletilirken tek bir liste tutmak cazipti: kullanıcı bir
-açılır menüden `4bit-nf4`, `Q4_K_M`, `AWQ`... seçsin. Bu liste yanlış olurdu.
+When the quantization options were extended, it was tempting to keep a single list: the
+user picks `4bit-nf4`, `Q4_K_M`, `AWQ`... from one drop-down. That list would be wrong.
 
-Bu biçimler aynı soruyu yanıtlamaz:
+These formats do not answer the same question:
 
-- **Eğitim quantization'ı** modelin ağırlıklarının belleğe *nasıl yükleneceğini* belirler.
-  Geri yayılım bu biçim üzerinden çalışmak zorundadır.
-- **Export quantization'ı** eğitim *bittikten sonra* üretilen artifact'in biçimidir.
+- **Training quantization** decides *how* the model's weights are loaded into memory.
+  Backpropagation has to work through this format.
+- **Export quantization** is the format of the artifact produced *after* training ends.
 
-GGUF ile eğitim yapılamaz — llama.cpp bir çıkarım motorudur, gradyan hesaplamaz. Tek liste
-kullanıcıya "Q4_K_M ile eğitebilirim" gibi çalışmayan bir seçenek sunardı.
+You cannot train with GGUF — llama.cpp is an inference engine; it does not compute
+gradients. A single list would offer the user an option that does not work, such as
+"I can train with Q4_K_M".
 
-## Karar
+## Decision
 
-`app/services/quantization.py` içinde **iki ayrı katalog** tutulur:
+**Two separate catalogues** are kept in `app/services/quantization.py`:
 
-- `TRAINING_QUANTIZATIONS` (10 giriş): bitsandbytes NF4/FP4/INT8, GPTQ, AWQ, HQQ,
-  torchao-int8 ve quantize edilmemiş bf16/fp16/fp32.
-- `EXPORT_QUANTIZATIONS` (41 giriş): 31 kademeli GGUF biçimi (F32 → TQ2_0) ile
-  GPTQ, AWQ, FP8, torchao ve MLX.
+- `TRAINING_QUANTIZATIONS` (10 entries): bitsandbytes NF4/FP4/INT8, GPTQ, AWQ, HQQ,
+  torchao-int8 and unquantized bf16/fp16/fp32.
+- `EXPORT_QUANTIZATIONS` (41 entries): 31 graded GGUF formats (F32 → TQ2_0) plus GPTQ,
+  AWQ, FP8, torchao and MLX.
 
-Her eğitim girişi hangi arka uçlarda (`cuda` / `mps` / `rocm` / `cpu`) çalıştığını ve
-önceden quantize edilmiş bir taban model gerektirip gerektirmediğini bildirir. API iki ucu
-ayrı sunar: `/hardware/quantizations/training` ve `/hardware/quantizations/export`.
+Each training entry states which backends (`cuda` / `mps` / `rocm` / `cpu`) it runs on
+and whether it needs a pre-quantized base model. The API serves the two as separate
+endpoints: `/hardware/quantizations/training` and `/hardware/quantizations/export`.
 
-Geriye dönük uyumluluk için `quantization: "none"` değeri `none-bf16`'ya eşlenir
+For backward compatibility the value `quantization: "none"` is mapped to `none-bf16`
 (`TRAINING_ALIASES`).
 
-## Sonuçlar
+## Consequences
 
-- Arayüz iki ayrı seçici gösterir ve aralarındaki farkı açıkça anlatır.
-- Arka uç filtresi sayesinde Apple Silicon'da bitsandbytes biçimleri **listelenmez**;
-  seçilirse kapasite hesabı `bitsandbytes_unavailable` engeliyle reddeder.
-- Katalogların tutarlılığı testle sabitlenir: anahtar tekilliği, GGUF'un eğitim
-  listesinde bulunmaması, bit merdiveninin (Q2 < Q3 < ... < Q8) monotonluğu ve her
-  girişin makul bir bayt/parametre değeri taşıması.
+- The interface shows two separate selectors and explains the difference between them.
+- Thanks to the backend filter, bitsandbytes formats are **not listed** on Apple Silicon;
+  if one is selected, the capacity calculation rejects it with the
+  `bitsandbytes_unavailable` blocker.
+- The consistency of the catalogues is pinned by tests: unique keys, GGUF not being in
+  the training list, a monotonic bit ladder (Q2 < Q3 < ... < Q8) and every entry carrying
+  a sensible bytes-per-parameter value.

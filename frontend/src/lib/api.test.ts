@@ -11,7 +11,7 @@ import {
   tokenStorage,
 } from './api'
 
-/** Olusturulan her EventSource'u ve URL'sini kaydeden sahte sinif. */
+/** Fake class that records every EventSource created and its URL. */
 class FakeEventSource {
   static instances: FakeEventSource[] = []
   readonly url: string
@@ -33,14 +33,14 @@ class FakeEventSource {
     this.closed = true
   }
 
-  /** Sunucunun gonderdigi adlandirilmis olay (`event: <type>`). */
+  /** A named event sent by the server (`event: <type>`). */
   emit(type: string, data: unknown): void {
     const event = new MessageEvent(type, { data: JSON.stringify(data) })
     this.listeners.get(type)?.forEach((listener) => listener(event))
     if (type === 'error') this.onerror?.(event)
   }
 
-  /** Baglanti hatasi: tarayici duz bir Event gonderir. */
+  /** Connection error: the browser sends a plain Event. */
   fail(): void {
     const event = new Event('error')
     this.listeners.get('error')?.forEach((listener) => listener(event))
@@ -56,7 +56,7 @@ function ticketResponse(ticket: string): Response {
 }
 
 async function flush(): Promise<void> {
-  // fetch -> json -> EventSource zinciri birkac mikro gorev surer.
+  // The fetch -> json -> EventSource chain takes a few microtasks.
   for (let i = 0; i < 5; i += 1) await Promise.resolve()
 }
 
@@ -90,9 +90,9 @@ describe('openEventStream', () => {
     expect(url).toMatch(/\/v1\/stream-tickets$/)
     expect(init.method).toBe('POST')
     expect(JSON.parse(String(init.body))).toEqual({ path: '/v1/runs/abc/stream' })
-    // Bilet istegi baslikla dogrulanir ...
+    // The ticket request is authenticated with a header ...
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer GIZLI-ERISIM-JWT')
-    // ... ve URL'de JWT DEGIL, yalnizca bilet bulunur.
+    // ... and the URL holds only the ticket, NOT the JWT.
     const streamUrl = FakeEventSource.instances[0].url
     expect(streamUrl).toContain('/v1/runs/abc/stream?ticket=bilet-1')
     expect(streamUrl).not.toContain('GIZLI-ERISIM-JWT')
@@ -112,7 +112,7 @@ describe('openEventStream', () => {
     first.fail()
     expect(onError).toHaveBeenCalledTimes(1)
     expect(first.closed).toBe(true)
-    // Bekleme dolmadan yeni baglanti yok.
+    // No new connection before the wait is over.
     await flush()
     expect(FakeEventSource.instances).toHaveLength(1)
 
@@ -225,7 +225,7 @@ describe('sunucu hata kodu -> arayuz dili', () => {
     expect(filled).toContain('instruction, messages')
     expect(filled).not.toContain('{{')
 
-    // Detay gelmediyse yarim cumle gosterilmez.
+    // Without the detail, a half sentence is not shown.
     expect(localizeApiError('format_mismatch', 'Sunucunun ozel mesaji.', {})).toBe(
       'Sunucunun ozel mesaji.',
     )
@@ -282,7 +282,7 @@ describe('oturum yenileme: birden cok sekme', () => {
         const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? ''
         seen.push(`${url} ${auth}`)
         if (url.endsWith('/v1/auth/refresh')) {
-          // Diger sekme R1'i az once dondurdu ve yenisini kaydetti.
+          // The other tab just rotated R1 and saved the new one.
           tokenStorage.set({ access_token: 'yeni-erisim', refresh_token: 'R2' })
           return new Response(
             JSON.stringify({ code: 'refresh_race', message: 'yarisma', detail: {} }),

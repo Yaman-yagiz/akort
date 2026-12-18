@@ -1,18 +1,18 @@
-"""Tercih optimizasyonu: sunulan her yontem ya kosar ya NEDENIYLE reddedilir.
+"""Preference optimization: every offered method either runs or is rejected WITH A REASON.
 
-`llm-orpo-lora` menude uc yontem sunar: orpo, dpo, kto.
+`llm-orpo-lora` offers three methods in the menu: orpo, dpo, kto.
 
-KTO eskiden iki nedenle dusuyordu:
+KTO used to fail for two reasons:
 
-  1. `per_device_batch_size` varsayilani 1; KTO'nun KL terimi batch
-     icindeki diger orneklere gore hesaplandigi icin TRL bunu reddeder
-     ("Actual (not effective) batch size must be > 1"). Bu kural durur.
-  2. trl==0.13.0'daki `KTOTrainer._get_train_sampler(self)` transformers
-     4.57.6 ile uyumsuzdu. trl 0.24.0'a, ardindan 1.13.0'a (transformers 5,
-     Unsloth 2026.10 ile ayni bagimlilik seti) gecildi.
+  1. The `per_device_batch_size` default is 1; since KTO's KL term is computed
+     against the other examples in the batch, TRL rejects this
+     ("Actual (not effective) batch size must be > 1"). This rule stays.
+  2. `KTOTrainer._get_train_sampler(self)` in trl==0.13.0 was incompatible with
+     transformers 4.57.6. Moved to trl 0.24.0, then to 1.13.0 (the same
+     dependency set as transformers 5, Unsloth 2026.10).
 
-TRL 1.x `reference_free` (referanssiz DPO) ve `max_prompt_length`'i kaldirdi;
-sablon bu alanlari eski config'lerden atar, on kontrol bunu soyler.
+TRL 1.x removed `reference_free` (reference-free DPO) and `max_prompt_length`;
+the template drops these fields from old configs, and preflight says so.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def test_kto_is_accepted_with_a_real_batch() -> None:
 
 
 def test_kto_with_a_single_example_batch_is_refused_with_the_reason() -> None:
-    """Varsayilan batch (1) ile KTO anlamsiz; kullanici nedenini okumali."""
+    """KTO is meaningless with the default batch (1); the user must read why."""
     with pytest.raises(ValueError) as error:
         LlmOrpoLoraConfig(method="kto", per_device_batch_size=1, **BASE)
     assert "KL" in str(error.value)
@@ -57,7 +57,7 @@ def test_kto_with_a_single_example_batch_is_refused_with_the_reason() -> None:
 
 
 def test_the_preference_library_is_the_one_that_runs_kto() -> None:
-    """KTO trl==0.13.0'da kosamiyordu; sabit geri inerse bu test uyarir."""
+    """KTO could not run on trl==0.13.0; this test warns if the pin goes back down."""
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2] / "training"
@@ -67,7 +67,7 @@ def test_the_preference_library_is_the_one_that_runs_kto() -> None:
 
 
 def test_the_script_uses_the_trl_1_locations_and_names() -> None:
-    """ORPO trl.experimental'a tasindi; kalkan alanlar egiticiye gitmemeli."""
+    """ORPO moved to trl.experimental; removed fields must not reach the trainer."""
     from pathlib import Path
 
     script = (
@@ -79,7 +79,7 @@ def test_the_script_uses_the_trl_1_locations_and_names() -> None:
 
 
 def test_old_dpo_configs_are_told_that_dpo_now_uses_a_reference() -> None:
-    """Eski varsayilan referanssiz DPO'ydu; sessizce referansli kosmamali."""
+    """The old default was reference-free DPO; it must not silently run with a reference."""
     issue = removed_field_issue("llm-orpo-lora", {"method": "dpo", "reference_free": True})
     assert issue is not None
     assert issue.severity == "warning"
@@ -95,6 +95,6 @@ def test_old_dpo_configs_are_told_that_dpo_now_uses_a_reference() -> None:
 
 
 def test_every_offered_method_is_covered_by_a_test() -> None:
-    """Menuye yeni bir yontem eklenirse bu test onu goruyor."""
+    """If a new method is added to the menu, this test sees it."""
     field = LlmOrpoLoraConfig.model_fields["method"]
     assert set(field.annotation.__args__) == {"orpo", "dpo", "kto"}  # type: ignore[union-attr]

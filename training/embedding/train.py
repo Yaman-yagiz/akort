@@ -1,20 +1,19 @@
-"""Embedding ince ayari (sentence-transformers, contrastive).
+"""Embedding fine-tuning (sentence-transformers, contrastive).
 
-Bu betik eskiden `SentenceTransformer.fit()` kullaniyordu. `fit()`
-sentence-transformers 3.x'te zaten `SentenceTransformerTrainer` uzerine
-kurulmus bir uyumluluk katmanidir ve disariya YALNIZCA
-`callback(score, epoch, steps)` verir - o da her adimda degil, her
-DEGERLENDIRMEDE cagrilir. Degerlendirici verilmediginde hic cagrilmaz.
+This script used to use `SentenceTransformer.fit()`. In sentence-transformers 3.x
+`fit()` is just a compatibility layer built on `SentenceTransformerTrainer` and
+exposes ONLY `callback(score, epoch, steps)` - and that is called not at
+every step but at every EVALUATION. Without an evaluator it is never called.
 
-Sonucu uctan uca testte goruldu: adim sayaci 0'da kaldi, hic log satiri
-cikmadi (digerlerinde 20), adim basina loss yoktu. Kosu ortasinda bir
-hata olsa teshis edilecek hicbir sey kalmiyordu.
+The result showed up in the end-to-end test: the step counter stayed at 0, no
+log line appeared (20 in the others), there was no per-step loss. Had an error
+happened mid-run, nothing would have been left to diagnose.
 
-Artik trainer dogrudan kullaniliyor ve platformun geri kalaniyla AYNI
-sozlesmeye baglaniyor: `PlatformCallback`. Ilerleme, loss, checkpoint,
-iptal ve `max_steps` - hepsi tek yerden gelir. Sablona ozel ikinci bir
-ilerleme yolu yazmak, bu projede defalarca ayni sonucu verdi: biri
-guncellenir, digeri unutulur.
+Now the trainer is used directly and hooked to the SAME contract as the
+rest of the platform: `PlatformCallback`. Progress, loss, checkpoints,
+cancellation and `max_steps` - all come from one place. Writing a second,
+template-specific progress path has given the same result many times in this
+project: one gets updated, the other is forgotten.
 """
 
 from __future__ import annotations
@@ -46,23 +45,23 @@ from common.reporter import (
 )
 from common.resume import prepare_resume
 
-# Ucluden turetilen etiketli ciftin degerleri. Cosine kaybi SAYISAL bir
-# benzerlik bekler; uclu (anchor, positive, negative) bunu tasimaz.
+# Values of the labelled pair derived from a triplet. Cosine loss expects a NUMERIC
+# similarity; a triplet (anchor, positive, negative) does not carry one.
 SIMILAR = 1.0
 DISSIMILAR = 0.0
 
 
 def build_dataset(rows: list[dict], loss_name: str):
-    """Kayip fonksiyonunun bekledigi KOLON duzenini kurar.
+    """Builds the COLUMN layout the loss function expects.
 
-    sentence-transformers kolon ADLARINA bakmaz, SIRASINA bakar; ama
-    `label` kolonu varsa onu ayri tutar. Uc kayip uc farkli duzen ister
-    ve yanlis duzen sessizce ogrenmeyen bir modele yol acar.
+    sentence-transformers looks at column ORDER, not column NAMES; but it
+    keeps a `label` column apart if there is one. The three losses need three different
+    layouts, and a wrong layout silently leads to a model that does not learn.
     """
     from datasets import Dataset
 
     if loss_name == "cosine":
-        # (anchor, positive) benzer, (anchor, negative) benzemez.
+        # (anchor, positive) are similar, (anchor, negative) are not.
         first: list[str] = []
         second: list[str] = []
         labels: list[float] = []
@@ -133,11 +132,11 @@ def main() -> int:
             reporter.error("data_error", {"message": "Egitim bolumu bos."})
             return EXIT_ERROR
         train_dataset = build_dataset(train_rows, loss_name)
-        # Egitim SIRASINDA dogrulama kaybi. Asagidaki retrieval olcumu
-        # kosunun SONUNDA yapilir ve tek bir sayi verir; egri yoktur.
-        # `eval_every_n_steps` semada sunuluyor ve hicbir seye
-        # baglanmamisti: kullanici asiri ogrenmeyi kosu bitmeden
-        # goremiyordu.
+        # Validation loss DURING training. The retrieval measurement below
+        # runs at the END of the run and gives a single number; there is no curve.
+        # `eval_every_n_steps` was offered in the schema but wired
+        # to nothing: the user could not see overfitting before the run
+        # finished.
         eval_rows = list(splits.get("validation") or [])
         eval_dataset = build_dataset(eval_rows, loss_name) if eval_rows else None
         eval_steps = int(config.get("eval_every_n_steps", 0) or 0)
@@ -160,11 +159,11 @@ def main() -> int:
         checkpoints_dir = OUTPUT_DIR / "checkpoints"
         checkpoints_dir.mkdir(parents=True, exist_ok=True)
 
-        # bf16 yalnizca CUDA'da guvenli; MPS ve CPU'da kapali kalir.
+        # bf16 is safe only on CUDA; it stays off on MPS and CPU.
         use_bf16 = bool(config.get("bf16", True)) and torch.cuda.is_available()
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop_metric = "eval_loss"
         if not early_stop_metric.startswith("eval_"):
             early_stop_metric = f"eval_{early_stop_metric}"
@@ -177,7 +176,7 @@ def main() -> int:
             gradient_accumulation_steps=int(config.get("gradient_accumulation_steps", 1)),
             learning_rate=float(config.get("learning_rate", 2e-5)),
             lr_scheduler_type=config.get("lr_scheduler", "cosine"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.03)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
@@ -195,10 +194,10 @@ def main() -> int:
             **early_stop.training_argument_overrides(config, metric_key=early_stop_metric),
         )
 
-        # Checkpoint metrigi DEGERLENDIRMEDE uretilen bir anahtar olmali.
-        # Eskiden "train/loss" yaziliyordu; degerlendirme sonuclarinda hic
-        # bulunmadigi icin her checkpoint'in metrigi bos kaliyor ve
-        # `keep_best_n` anlamsizlasiyordu (S11).
+        # The checkpoint metric must be a key produced during EVALUATION.
+        # "train/loss" used to be written here; since it never appears in the
+        # evaluation results, every checkpoint's metric stayed empty and
+        # `keep_best_n` became meaningless (S11).
         callback = PlatformCallback(
             reporter,
             artifact_prefix=artifact_prefix,
@@ -234,7 +233,7 @@ def main() -> int:
             step=final_step,
             path=prefix,
             size_bytes=uploaded or directory_size(final_dir),
-            # Son model icin ayri bir degerlendirme metrigi olculmedi; deger bos.
+            # No separate evaluation metric was measured for the final model; the value is empty.
             metric_key=early_stop_metric,
             manifest={
                 "step": final_step,
@@ -242,7 +241,7 @@ def main() -> int:
             },
         )
 
-        # Basit retrieval degerlendirmesi: validation anchor/positive ciftleri.
+        # Simple retrieval evaluation: validation anchor/positive pairs.
         validation = splits.get("validation") or []
         if validation:
             reporter.stage("evaluating")

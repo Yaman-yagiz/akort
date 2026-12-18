@@ -1,9 +1,9 @@
-"""Metrik seyreltmesinin sekli korudugunu dogrular (BUG-perf-3).
+"""Verifies that metric downsampling keeps the shape (BUG-perf-3).
 
-Seyreltme "her k'inci nokta" ya da ortalama olsaydi kayip patlamasi gibi
-tek adimlik sivriler grafikten kaybolurdu. Kurallar: ilk ve son nokta her
-zaman dahil, her kovanin en kucuk/en buyuk degeri korunur, cikti
-`max_points`'i asmaz.
+If downsampling were "every k-th point" or an average, one-step spikes such as
+a loss explosion would vanish from the chart. Rules: the first and last points
+are always included, each bucket's min/max value is kept, the output does not
+exceed `max_points`.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def test_first_and_last_points_are_always_kept() -> None:
 
 def test_global_spike_and_dip_survive() -> None:
     points = _series(20_000)
-    points[7_777] = (7_777, 50.0)  # kayip patlamasi
+    points[7_777] = (7_777, 50.0)  # loss explosion
     points[12_345] = (12_345, -50.0)
     kept = downsample_minmax(points, 100, value=lambda p: p[1])
     assert (7_777, 50.0) in kept
@@ -55,9 +55,9 @@ def test_global_spike_and_dip_survive() -> None:
 
 
 def test_every_bucket_keeps_its_extremes() -> None:
-    """Yalnizca kuresel uc noktalar degil: her kovanin min/max'i korunur."""
+    """Not only the global extremes: each bucket's min/max is kept."""
     points = _series(1_002)
-    max_points = 102  # 50 kova x 20 ic nokta
+    max_points = 102  # 50 buckets x 20 inner points
     kept = set(downsample_minmax(points, max_points, value=lambda p: p[1]))
     interior = points[1:-1]
     buckets = (max_points - 2) // 2
@@ -76,7 +76,7 @@ def test_order_is_preserved() -> None:
 
 
 def test_constant_series_does_not_explode() -> None:
-    """Esitlikte kova basina tek nokta: sabit seri 2 x kova noktasini asamaz."""
+    """On ties one point per bucket: a constant series cannot exceed 2 x bucket points."""
     points = [(step, 1.0) for step in range(10_000)]
     kept = downsample_minmax(points, 100, value=lambda p: p[1])
     assert len(kept) <= 100
@@ -91,7 +91,7 @@ def test_tiny_budget_is_raised_to_the_minimum() -> None:
 
 
 def test_works_on_index_ranges() -> None:
-    """Okuma ucu dizi toplamasiyla calisir: noktalar indekstir."""
+    """The read endpoint works with array aggregation: points are indices."""
     values = [float(v) for v in _values(_series(3_000))]
     kept = downsample_minmax(range(len(values)), 50, value=values.__getitem__)
     assert kept[0] == 0 and kept[-1] == len(values) - 1

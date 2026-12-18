@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Demo veri setlerini uretir (Bolum 16).
+"""Generates the demo datasets (Section 16).
 
-- text classification: ~500 satir, siber guvenlik log siniflandirma
-- LLM SFT: ~200 ornek, instruction formati
-- embedding: ~150 uclu (anchor/positive/negative)
+- text classification: ~500 rows, cybersecurity log classification
+- LLM SFT: ~200 examples, instruction format
+- embedding: ~150 triplets (anchor/positive/negative)
 
-Deterministiktir (sabit seed); ayni girdi hep ayni dosyayi uretir.
-Kullanim: python scripts/generate_demo_datasets.py [cikti-dizini]
+Deterministic (fixed seed); the same input always produces the same file.
+Usage: python scripts/generate_demo_datasets.py [output-dir]
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ ATTACK_TEMPLATES: dict[str, list[str]] = {
     ],
 }
 
-# Siber guvenlikte tipik dengesizlik: benign baskin.
+# Typical imbalance in cybersecurity: benign dominates.
 CLASS_WEIGHTS = {
     "benign": 0.62,
     "brute_force": 0.14,

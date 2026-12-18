@@ -1,7 +1,7 @@
-"""Tum ORM modelleri.
+"""All ORM models.
 
-Alembic'in autogenerate'i ve `Base.metadata`'nin eksiksiz olmasi icin tum
-model modulleri buradan ice aktarilir.
+Every model module is imported here so that Alembic's autogenerate and
+`Base.metadata` are complete.
 """
 
 from app.db.base import Base

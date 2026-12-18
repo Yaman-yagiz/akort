@@ -1,4 +1,4 @@
-"""Infrastructure ekrani verileri (Bolum 14.4)."""
+"""Infrastructure screen data (Section 14.4)."""
 
 from __future__ import annotations
 
@@ -39,9 +39,10 @@ router = APIRouter(prefix="/infrastructure", tags=["infrastructure"])
 def _job_label(
     visible: list[uuid.UUID] | None, project_id: uuid.UUID, **fields: Any
 ) -> dict[str, Any]:
-    """Kuyruk paylasimlidir: isin varligi ve sirasi herkese gorunur (neden
-    bekledigimi bilmeliyim); ADI ve kimligi ise projesinin bilgisidir.
-    Baska projenin isinde bunlar gizlenir ve `restricted: true` doner."""
+    """The queue is shared: a job's existence and position are visible to everyone
+    (I should know why I am waiting); its NAME and id, however, belong to its
+    project. For another project's job these are hidden and `restricted: true`
+    is returned."""
     if visible is None or project_id in visible:
         return fields
     hidden = {key: None for key in ("id", "name") if key in fields}
@@ -58,7 +59,8 @@ async def _memory_ledger(
     ledger = await admission.ledger(session)
     project_of = {str(j.id): j.project_id for j in active_jobs}
     for entry in [*ledger["held"], *ledger["waiting"]]:
-        # Egitim ayirmasinin etiketi isin adidir: baska projenin isinde gizlenir.
+        # The label of a training reservation is the job's name: hidden for another
+        # project's job.
         if entry["kind"] != admission.TRAINING or visible is None:
             continue
         project = project_of.get(entry["ref_id"])
@@ -68,7 +70,7 @@ async def _memory_ledger(
 
 
 async def _run_devices(session: Any, job_ids: list[uuid.UUID]) -> dict[uuid.UUID, int | None]:
-    """Islerin son kosusunun karti."""
+    """The card of each job's last run."""
     if not job_ids:
         return {}
     rows = (
@@ -78,7 +80,7 @@ async def _run_devices(session: Any, job_ids: list[uuid.UUID]) -> dict[uuid.UUID
             .order_by(TrainingRun.created_at)
         )
     ).all()
-    # Sirali okuma: ayni isin sonraki kosusu oncekinin uzerine yazar.
+    # Ordered read: a later run of the same job overwrites the earlier one.
     return {row[0]: row[1] for row in rows}
 
 
@@ -86,8 +88,8 @@ async def _run_devices(session: Any, job_ids: list[uuid.UUID]) -> dict[uuid.UUID
     "/devices", summary="GPU kartlari (kart secici)", dependencies=[Allow("infrastructure:read")]
 )
 async def devices(session: DbSession, _user: CurrentUser) -> dict[str, Any]:
-    """Isi alacak makinenin kartlari. Egitim ve oturum formundaki kart secici
-    yalnizca birden fazla kart varsa gorunur (`multi_gpu`)."""
+    """Cards of the machine that will take the job. The card picker in the training
+    and session forms is shown only if there is more than one card (`multi_gpu`)."""
     from app.services import nodes
 
     node = await nodes.current_node(session)
@@ -117,12 +119,12 @@ async def overview(session: DbSession, user: CurrentUser) -> dict[str, Any]:
             and provider.kind != settings.compute_provider
             and (node.last_heartbeat_at is None or provider.kind == "mock")
         ):
-            # Tohum her saglayici icin bir dugum kaydi acar; etkin olmayan
-            # saglayicinin hic calismamis kaydi gercek bir makine degildir
-            # (Spark: "Mock GPU (8 GB)" cevrimdisi gorunuyordu). Demo (mock)
-            # dugumu hic gercek makine olmadi: kurulum demo kipinden cikinca
-            # gecmisi olsa da listelenmez (Arch: 8 gunluk "Mock GPU - DEMO").
-            # Baska bir gercek saglayicinin gecmisi olan dugumu gorunur kalir.
+            # The seed opens a node record for every provider; a never-run record of
+            # an inactive provider is not a real machine
+            # (Spark: "Mock GPU (8 GB)" showed as offline). The demo (mock)
+            # node was never a real machine: once the install leaves demo mode
+            # it is not listed even with history (Arch: 8-day-old "Mock GPU - DEMO").
+            # A node with history from another real provider stays visible.
             continue
         node_payload.append(
             {
@@ -132,11 +134,12 @@ async def overview(session: DbSession, user: CurrentUser) -> dict[str, Any]:
                 "gpu_model": node.gpu_model,
                 "gpu_count": node.gpu_count,
                 "vram_total_mb": node.vram_total_mb,
-                # Birlesik bellekte (DGX Spark) "VRAM" sistemin bellegidir; arayuz
-                # etiketi buna gore kurar.
+                # With unified memory (DGX Spark) "VRAM" is the system's memory; the UI
+                # builds the label accordingly.
                 "unified_memory": bool(node.unified_memory),
                 "backend": node.backend,
-                # Kartlarin envanteri ve son nabzin olcumu (services/gpu_devices).
+                # Inventory of the cards and the last heartbeat's measurement
+                # (services/gpu_devices).
                 "devices": [d.to_dict() for d in gpu_devices.node_devices(node)],
                 "cpu_cores": node.cpu_cores,
                 "ram_total_mb": node.ram_total_mb,
@@ -166,8 +169,8 @@ async def overview(session: DbSession, user: CurrentUser) -> dict[str, Any]:
             }
         )
 
-    # Tek olcum: disk durumu da ayni host olcumunu kullanir. Eskiden ayni
-    # istekte ajan IKI kez cagriliyordu (her biri ~200 ms).
+    # A single measurement: the disk status uses the same host measurement too. The
+    # agent used to be called TWICE in the same request (~200 ms each).
     host = await collect_host_metrics()
 
     active_jobs = list(
@@ -183,10 +186,10 @@ async def overview(session: DbSession, user: CurrentUser) -> dict[str, Any]:
             )
         ).scalars()
     )
-    # Export'lar da kuyruga girer ama bu listede HIC GORUNMUYORDU: kullanici
-    # "kuyruga alindi" mesajini aliyor, sonra isi hicbir gostergede
-    # bulamiyordu. Sayac (Redis) onlari zaten sayiyordu; ayrismis olan
-    # listeydi.
+    # Exports also enter the queue, but they NEVER SHOWED UP in this list: the user
+    # got the "queued" message, then could not find the job in any indicator.
+    # The counter (Redis) already counted them; it was the list that had
+    # diverged.
     active_exports = list(
         (
             await session.execute(
@@ -245,7 +248,7 @@ async def overview(session: DbSession, user: CurrentUser) -> dict[str, Any]:
             stage=j.stage,
             status=j.status,
             estimated_vram_mb=j.estimated_vram_mb,
-            # Kosunun karti (birden fazla kartta); kart henuz secilmediyse None.
+            # The run's card (with more than one card); None if no card was chosen yet.
             device_index=device_of.get(j.id),
         )
         for j in running
@@ -255,15 +258,15 @@ async def overview(session: DbSession, user: CurrentUser) -> dict[str, Any]:
         "nodes": node_payload,
         "compute_provider": settings.compute_provider,
         "gpu_concurrency": settings.gpu_worker_max_jobs,
-        # Coklu yuvada bellek defteri: kosan islerin ayirmalari, bekleyenler
-        # ve nedenleri (services/admission). Tek yuvada None.
+        # Memory ledger with multiple slots: reservations of running jobs, waiting
+        # jobs and their reasons (services/admission). None with a single slot.
         "memory_ledger": await _memory_ledger(session, visible, active_jobs),
         "queues": {
             QUEUE_GPU: await queue_length(QUEUE_GPU),
             QUEUE_CPU: await queue_length(QUEUE_CPU),
             QUEUE_MAINTENANCE: await queue_length(QUEUE_MAINTENANCE),
         },
-        # Eski alan (ilk kosan is); coklu yuvada hepsi `active_jobs`ta.
+        # Old field (the first running job); with multiple slots all are in `active_jobs`.
         "active_job": (
             {key: value for key, value in running_jobs[0].items() if key != "estimated_vram_mb"}
             if running_jobs
@@ -277,7 +280,7 @@ async def overview(session: DbSession, user: CurrentUser) -> dict[str, Any]:
             if e.status != str(ExportStatus.QUEUED)
         ],
         "disk": disk.to_dict(),
-        # Gercek donanim olcumu ve KAYNAGI (Bolum 15.2).
+        # Real hardware measurement and its SOURCE (Section 15.2).
         "host": host.to_dict(),
     }
 
@@ -302,7 +305,7 @@ TELEMETRY_COLUMNS = (
 async def telemetry(
     session: DbSession,
     user: CurrentUser,
-    # UUID tipi: gecersiz deger 422 (eskiden yakalanmayan ValueError -> 500).
+    # UUID type: an invalid value gets 422 (it used to be an uncaught ValueError -> 500).
     run_id: uuid.UUID | None = Query(default=None),
     node_id: uuid.UUID | None = Query(default=None),
     minutes: int = Query(default=30, ge=1, le=1440),
@@ -313,14 +316,14 @@ async def telemetry(
     limit: int = Query(default=500, ge=1, le=5000),
     device_index: int | None = Query(default=None, ge=0, le=63),
 ) -> list[dict[str, Any]]:
-    """Pencerenin EN YENI `limit` ornegi, zamana gore artan sirada.
+    """The NEWEST `limit` samples of the window, in ascending time order.
 
-    Eskiden artan sirada LIMIT uygulaniyordu: pencere `limit`'ten fazla
-    ornek icerdiginde (5 sn aralikla 60 dk = 720 ornek, varsayilan 500)
-    en YENI ornekler dusuyor ve grafik son ~18 dakikayi gostermiyordu.
+    LIMIT used to be applied in ascending order: when the window held more than
+    `limit` samples (60 min at 5 s intervals = 720 samples, default 500), the
+    NEWEST samples were dropped and the chart did not show the last ~18 minutes.
 
-    `after_ts` ile istemci yalnizca son gordugu ornekten sonrakileri
-    ceker; her yoklamada tum pencere yeniden gonderilmez.
+    With `after_ts` the client fetches only the samples after the last one it saw;
+    the whole window is not resent on every poll.
     """
     stmt = select(*TELEMETRY_COLUMNS).where(
         GpuTelemetry.ts >= utcnow() - timedelta(minutes=minutes)
@@ -328,7 +331,7 @@ async def telemetry(
     if after_ts is not None:
         stmt = stmt.where(GpuTelemetry.ts > after_ts)
     if run_id is not None:
-        # Kosuya ozel telemetri o kosunun projesine aittir.
+        # Run-specific telemetry belongs to that run's project.
         run = (
             await session.execute(select(TrainingRun).where(TrainingRun.id == run_id))
         ).scalar_one_or_none()
@@ -339,7 +342,7 @@ async def telemetry(
     if node_id is not None:
         stmt = stmt.where(GpuTelemetry.node_id == node_id)
     if device_index is not None:
-        # Eski ornekte kart bilgisi yoktur: 0. kart sayilir.
+        # An old sample has no card info: it counts as card 0.
         stmt = stmt.where(func.coalesce(GpuTelemetry.device_index, 0) == device_index)
     rows = (await session.execute(stmt.order_by(desc(GpuTelemetry.ts)).limit(limit))).all()
     return [
@@ -369,11 +372,11 @@ async def orphans(
     user: CurrentUser,
     limit: int = Query(default=100, ge=1, le=500),
 ) -> list[dict[str, Any]]:
-    """En yeni `limit` orphan is; her birinin son kosusu TEK sorguda.
+    """The newest `limit` orphaned jobs; the last run of each in ONE query.
 
-    Eskiden liste sinirsizdi ve her is icin ayri bir kosu sorgusu
-    atiliyordu (N+1); ekran bunu 30 sn'de bir yokluyor. Yalnizca
-    gorulebilir projelerin isleri (ad, hata mesaji, proje kimligi).
+    The list used to be unbounded and a separate run query was sent for each job
+    (N+1); the screen polls it every 30 s. Only jobs of visible projects (name,
+    error message, project id).
     """
     scope = await visible_project_ids(session, user)
     jobs = list(
@@ -420,7 +423,7 @@ async def orphans(
     return out
 
 
-# --- Kayit disi checkpoint nesneleri ------------------------------------------
+# --- Unregistered checkpoint objects ------------------------------------------
 
 
 @router.get(
@@ -429,10 +432,10 @@ async def orphans(
     dependencies=[Allow("infrastructure:operate")],
 )
 async def unregistered_checkpoints(session: DbSession, _user: CurrentUser) -> dict[str, Any]:
-    """Nesne deposunda olup veritabaninda karsiligi olmayan checkpoint onekleri.
+    """Checkpoint prefixes that are in the object store but have no database record.
 
-    Silme ayri ve onayli bir adimdir (`.../purge`): once ne silinecegi ve ne
-    kadar yer acilacagi gorulur.
+    Deletion is a separate, confirmed step (`.../purge`): first you see what will be
+    deleted and how much space will be freed.
     """
     items = await retention.scan_unregistered_checkpoints(session)
     return {
@@ -459,7 +462,7 @@ async def purge_unregistered_checkpoints(
     session: DbSession,
     user: CurrentUser,
 ) -> dict[str, Any]:
-    """Yalnizca denemede listelenen VE hala kaydi olmayan onekler silinir."""
+    """Only prefixes that were listed in the dry run AND still have no record are deleted."""
     result = await retention.purge_unregistered_checkpoints(session, payload.prefixes)
     await record_audit(
         session,

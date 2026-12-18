@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Host sanal ortami depodaki sabit surumlerle ayni mi (`make worker-host`).
+"""Does the host virtual env match the versions pinned in the repo (`make worker-host`).
 
-Neden: host yolunda (Mac, local-process) worker `backend/.venv`, egitim
-`training/.venv` ile kosar ve bu ortamlar depo guncellense de kendiliginden
-yenilenmez. Canli (Mac, 2026-10-25): egitim ortaminda transformers 4.57.6
-kalmisti (depo 5.17.0), SFT `warmup_steps` tur hatasiyla nedeni gorunmeden
-dustu; worker ortaminda FastAPI 0.115.6 (depo 0.136.3) ve transformers 4.57.6
-vardi. Konteyner yolunda imaj yeniden kurulur, host yolunda bu denetim kurar.
+Why: on the host path (Mac, local-process) the worker runs with `backend/.venv` and
+training with `training/.venv`, and these envs do not refresh by themselves when
+the repo is updated. Live (Mac, 2026-10-25): the training env still had transformers 4.57.6
+(repo 5.17.0), and SFT failed with a `warmup_steps` type error without showing why;
+the worker env had FastAPI 0.115.6 (repo 0.136.3) and transformers 4.57.6.
+On the container path the image is rebuilt; on the host path this check does that job.
 
-Yalnizca `ad==surum` satirlari denetlenir (aralik verilenler platforma gore
-degisir). Standart kitaplikla yazildi: denetlenen ortamin Python'uyla calisir.
+Only `name==version` lines are checked (ranges differ per
+platform). Written with the standard library: it runs with the checked env's Python.
 
-Kullanim: python check_env_pins.py <requirements.txt>...  (cikis 1 = uyumsuz)
+Usage: python check_env_pins.py <requirements.txt>...  (exit 1 = mismatch)
 """
 
 from __future__ import annotations

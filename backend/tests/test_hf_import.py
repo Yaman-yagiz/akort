@@ -1,7 +1,7 @@
-"""Hugging Face'ten taban model katalogu icin metadata cikarma.
+"""Extracting metadata from Hugging Face for the base model catalog.
 
-Bu modul AGIRLIK INDIRMEZ; yalnizca `config.json` okur. Testler ag
-cagrisi yapmaz: gercek repolardan alinmis config ornekleriyle calisir.
+This module DOES NOT DOWNLOAD WEIGHTS; it only reads `config.json`. The tests make
+no network calls: they work with config samples taken from real repositories.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from app.services.hf_import import (
     validate_repo_id,
 )
 
-# Qwen/Qwen2.5-1.5B-Instruct config.json'undan (kisaltilmis).
+# From Qwen/Qwen2.5-1.5B-Instruct config.json (shortened).
 QWEN = {
     "model_type": "qwen2",
     "hidden_size": 1536,
@@ -34,7 +34,7 @@ BERT = {
     "vocab_size": 128000,
     "max_position_embeddings": 512,
 }
-# openai/whisper-tiny - alanlar ust seviyede d_model/encoder_layers olarak gelir
+# openai/whisper-tiny - fields come at the top level as d_model/encoder_layers
 WHISPER = {
     "model_type": "whisper",
     "d_model": 384,
@@ -59,7 +59,7 @@ def test_slug_is_stable_and_filesystem_safe() -> None:
 
 
 def test_grouped_query_attention_is_preserved() -> None:
-    """KV kafa sayisi KV cache hesabinin girdisi; kaybolursa tahmin sisirir."""
+    """The KV head count feeds the KV cache estimate; if lost, the estimate inflates."""
     fields = build_catalog_fields("Qwen/Qwen2.5-1.5B-Instruct", QWEN, INFO)
     assert fields["num_attention_heads"] == 12
     assert fields["num_key_value_heads"] == 2
@@ -70,12 +70,12 @@ def test_grouped_query_attention_is_preserved() -> None:
     [
         ({**QWEN, "tie_word_embeddings": True}, True),
         ({"model_type": "qwen3", "tie_word_embeddings": False}, False),
-        # Cok kipli model: alan metin config'inde.
+        # Multimodal model: the field is in the text config.
         ({"model_type": "gemma3", "text_config": {"tie_word_embeddings": False}}, False),
-        # Gemma alani hic yazmaz; transformers'in mimari varsayilani True.
+        # Gemma never writes the field; transformers' architecture default is True.
         ({"model_type": "gemma3_text", "vocab_size": 262144}, True),
         ({"model_type": "gemma3", "text_config": {"model_type": "gemma3_text"}}, True),
-        # Llama'nin varsayilani False (Llama 3.2 alani acikca True yazar).
+        # Llama's default is False (Llama 3.2 writes the field explicitly as True).
         ({"model_type": "llama"}, False),
         (BERT, None),
     ],
@@ -92,19 +92,19 @@ def test_grouped_query_attention_is_preserved() -> None:
 def test_the_embedding_tie_is_read_from_the_config(
     config: dict[str, object], expected: bool | None
 ) -> None:
-    """Unsloth tahmini cikis katmanini paylasilmiyorsa ayri sayar (Qwen3-8B: 1,2 GB)."""
+    """The Unsloth estimate counts the output layer separately if untied (Qwen3-8B: 1.2 GB)."""
     fields = build_catalog_fields("x/y", config, INFO)
     assert fields["tie_word_embeddings"] is expected
 
 
 def test_models_without_gqa_fall_back_to_attention_heads() -> None:
-    """GQA yoksa KV kafa sayisi dikkat kafasi sayisina esittir."""
+    """Without GQA the KV head count equals the attention head count."""
     fields = build_catalog_fields("dbmdz/bert-base-turkish-128k-cased", BERT, INFO)
     assert fields["num_key_value_heads"] == fields["num_attention_heads"] == 12
 
 
 def test_alternative_field_names_are_resolved() -> None:
-    """Whisper `d_model`/`encoder_layers` kullanir; `hidden_size` yoktur."""
+    """Whisper uses `d_model`/`encoder_layers`; it has no `hidden_size`."""
     fields = build_catalog_fields("openai/whisper-tiny", WHISPER, INFO)
     assert fields["hidden_size"] == 384
     assert fields["num_layers"] == 4
@@ -113,9 +113,9 @@ def test_alternative_field_names_are_resolved() -> None:
 
 
 def test_unsupported_architecture_is_refused() -> None:
-    """Sablonlarin egitemeyecegi mimari kataloga HIC girmez.
+    """An architecture the templates cannot train NEVER enters the catalog.
 
-    Eklenip sonra egitimde dusmesi, yarim teslim edilmis bir ozelliktir.
+    Adding it and then failing in training is a half-delivered feature.
     """
     with pytest.raises(ConflictError) as info:
         build_catalog_fields("some/exotic", {"model_type": "hicboyleseyyok"}, INFO)
@@ -123,10 +123,10 @@ def test_unsupported_architecture_is_refused() -> None:
 
 
 def test_quantization_follows_the_template_not_the_modality() -> None:
-    """Encoder sablonlari `QuantizationConfig` ALMAZ.
+    """Encoder templates take NO `QuantizationConfig`.
 
-    Onlara 4-bit sunmak, egitim formunda secilemeyen bir secenek
-    gostermek olurdu.
+    Offering 4-bit to them would show an option that cannot be selected in the
+    training form.
     """
     llm = build_catalog_fields("Qwen/Qwen2.5-1.5B-Instruct", QWEN, INFO)
     encoder = build_catalog_fields("dbmdz/bert-base-turkish-128k-cased", BERT, INFO)
@@ -152,7 +152,7 @@ def test_gated_repositories_are_flagged() -> None:
 
 
 def test_imported_models_are_not_marked_verified() -> None:
-    """Dogrulama yalnizca bu makinede gercek bir kosudan sonra verilir."""
+    """Verification is granted only after a real run on this machine."""
     fields = build_catalog_fields("Qwen/Qwen2.5-1.5B-Instruct", QWEN, INFO)
     assert fields["is_verified_on_this_gpu"] is False
     assert fields["verified_configs_json"] == []
@@ -168,7 +168,7 @@ def test_missing_architecture_fields_are_reported() -> None:
     }
 
 
-# --- Mimari cozumleme ------------------------------------------------------
+# --- Architecture resolution -----------------------------------------------
 
 
 def _code(model_type: str, config: dict) -> str:
@@ -182,11 +182,11 @@ def _code(model_type: str, config: dict) -> str:
 
 
 def test_vision_language_models_are_refused_with_the_real_reason() -> None:
-    """Qwen3.5 gibi gorsel-dil modelleri metin sablonlariyla egitilemez.
+    """Vision-language models such as Qwen3.5 cannot be trained with text templates.
 
-    Gercek sikayet: "'qwen3_5' mimarisi platformun sablonlariyla egitilemiyor"
-    mesaji NEDENINI soylemiyordu. Model aslinda bir VLM: `vision_config`,
-    `image_token_id` ve `Qwen3_5ForConditionalGeneration` tasiyor.
+    Real complaint: the message "'qwen3_5' mimarisi platformun sablonlariyla egitilemiyor"
+    did not say WHY. The model is actually a VLM: it carries `vision_config`,
+    `image_token_id` and `Qwen3_5ForConditionalGeneration`.
     """
     code = _code(
         "qwen3_5",
@@ -201,11 +201,11 @@ def test_vision_language_models_are_refused_with_the_real_reason() -> None:
 
 
 def test_newer_architectures_report_the_version_gap() -> None:
-    """Surum farki "desteklenmiyor" degil, SURUM FARKI olarak raporlanir.
+    """A version gap is reported as a VERSION GAP, not as "desteklenmiyor" (unsupported).
 
-    Model tipi kurulu surume gore secilmez: gercek bir ad kullanilirsa
-    kutuphane yukseltildiginde test bayatlar. Burada bilinmeyen bir tip ve
-    ileri bir surum numarasi verilir.
+    The model type is not chosen by the installed version: if a real name is used,
+    the test goes stale when the library is upgraded. Here an unknown type and a
+    future version number are given.
     """
     import transformers
 
@@ -217,10 +217,10 @@ def test_newer_architectures_report_the_version_gap() -> None:
 
 
 def test_the_curated_list_cannot_grant_support_the_library_lacks() -> None:
-    """Elle eklenen bir mimari kutuphanede yoksa kataloga GIRMEMELI.
+    """A hand-added architecture MUST NOT enter the catalog if the library lacks it.
 
-    `qwen3` curated listeye elle eklenmisti; kurulu transformers onu
-    tanimiyor, yani kataloga girseydi egitim aninda duserdi.
+    `qwen3` had been added to the curated list by hand; the installed transformers
+    does not recognise it, so had it entered the catalog it would fail at training time.
     """
     from app.services.hf_import import ARCHITECTURE_SUPPORT
     from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES
@@ -234,10 +234,10 @@ def test_the_curated_list_cannot_grant_support_the_library_lacks() -> None:
 
 
 def test_support_follows_the_installed_library_not_a_hand_list() -> None:
-    """Elle tutulan liste kacinilmaz olarak geride kalir.
+    """A hand-maintained list inevitably falls behind.
 
-    Kutuphane 91 causal mimari taniyor; listede 20 tanesi vardi. Listede
-    OLMAYAN ama kutuphanenin bildigi bir mimari artik kabul edilir.
+    The library recognises 91 causal architectures; the list had 20. An architecture
+    NOT on the list but known to the library is now accepted.
     """
     from app.services.hf_import import ARCHITECTURE_SUPPORT
 
@@ -250,7 +250,7 @@ def test_state_space_models_are_refused_because_the_vram_math_breaks() -> None:
 
 
 def test_curated_vision_models_keep_their_task_mapping() -> None:
-    """siglip'in de `vision_config`'i var ama bizim icin goruntu siniflandirici."""
+    """siglip also has a `vision_config`, but for us it is an image classifier."""
     from app.services.hf_import import resolve_support
 
     modality, tasks = resolve_support("siglip", {"model_type": "siglip", "vision_config": {}})
@@ -259,7 +259,7 @@ def test_curated_vision_models_keep_their_task_mapping() -> None:
 
 
 def test_gated_repo_without_token_asks_for_one() -> None:
-    """Token yoksa cozum token girmektir."""
+    """Without a token, the fix is to enter a token."""
     from app.services.hf_import import _gated_error
 
     error = _gated_error("meta-llama/Llama-3.2-1B-Instruct", None)
@@ -269,13 +269,12 @@ def test_gated_repo_without_token_asks_for_one() -> None:
 
 
 def test_gated_repo_with_token_asks_for_access() -> None:
-    """Token VARSA cozum token degil, depo sahibinden ERISIM ISTEMEKTIR.
+    """WITH a token, the fix is not a token but REQUESTING ACCESS from the repo owner.
 
-    Gercek sikayet: `meta-llama/Llama-3.2-1B-Instruct` incelenmek
-    istendiginde `internal_error` donuyordu. Sebep, `GatedRepoError`in
-    `model_info` cagrisinda yakalanip `hf_hub_download` cagrisinda
-    YAKALANMAMASIYDI - kisitli depoda ust veri herkese acik oldugu icin
-    ilk cagri geciyor, dosya indirme 403 donuyordu.
+    Real complaint: inspecting `meta-llama/Llama-3.2-1B-Instruct` returned
+    `internal_error`. The cause: `GatedRepoError` was caught in the `model_info`
+    call but NOT CAUGHT in the `hf_hub_download` call - in a gated repository the
+    metadata is public, so the first call passed and the file download returned 403.
     """
     from app.services.hf_import import _gated_error
 
@@ -286,11 +285,11 @@ def test_gated_repo_with_token_asks_for_access() -> None:
 
 
 def test_both_hub_calls_handle_gated_repos() -> None:
-    """Ayni hata iki cagrida da ele alinmali.
+    """The same error must be handled in both calls.
 
-    Kontrol bir yolda var, kardesinde yok - bu projede defalarca cikan
-    hata sinifi. Test, `GatedRepoError`in her iki `except` blogunda da
-    bulundugunu sabitler.
+    The check exists on one path but not on its sibling - a class of bug that has
+    come up many times in this project. The test pins that `GatedRepoError` is in
+    both `except` blocks.
     """
     import inspect
 
@@ -302,7 +301,7 @@ def test_both_hub_calls_handle_gated_repos() -> None:
     )
 
 
-# --- gecici ag hatasi --------------------------------------------------------
+# --- transient network error -------------------------------------------------
 
 
 def _transient_errors() -> list[Exception]:
@@ -321,7 +320,7 @@ def _transient_errors() -> list[Exception]:
 
 @pytest.mark.parametrize("error", _transient_errors(), ids=lambda e: type(e).__name__)
 def test_a_transient_hub_error_is_retried_once(error: Exception) -> None:
-    """Arch (2026-10-07): Hub baglantiyi kapatinca inceleme 500 donuyordu."""
+    """Arch (2026-10-07): when the Hub closed the connection, inspection returned 500."""
     from app.services import hf_import
 
     calls: list[int] = []
@@ -342,8 +341,8 @@ def test_a_transient_hub_error_is_retried_once(error: Exception) -> None:
 
 
 def test_a_lasting_network_error_is_reported_as_hub_unreachable_not_missing_config() -> None:
-    """Indirmede ag kopunca `LocalEntryNotFoundError` gelir; o
-    `EntryNotFoundError`un alt sinifidir ve "config.json yok" sanilirdi."""
+    """When the network drops during download, `LocalEntryNotFoundError` arrives; it is a
+    subclass of `EntryNotFoundError` and was mistaken for "no config.json"."""
     from app.core.errors import AppError
     from app.services import hf_import
     from huggingface_hub.utils import LocalEntryNotFoundError
@@ -379,7 +378,7 @@ def test_a_gated_or_missing_repo_is_not_retried() -> None:
     assert calls == [1]
 
 
-# Spark, 2026-10-14: sablonlarin gercek metinlerinden (Qwen3-8B, Qwen3-4B-Instruct-2507).
+# Spark, 2026-10-14: from the real template texts (Qwen3-8B, Qwen3-4B-Instruct-2507).
 QWEN3_HYBRID_TEMPLATE = (
     "{%- if '</think>' in content %}{%- set reasoning_content = content.split('</think>')[0] %}"
     "{%- endif %}{%- if add_generation_prompt %}{{- '<|im_start|>assistant\\n' }}"
@@ -396,7 +395,7 @@ def test_the_reasoning_parser_hint_comes_from_the_chat_template_not_the_family()
     from app.services.hf_import import REASONING_PARSER_KEY, reasoning_parser_for_template
 
     assert reasoning_parser_for_template(QWEN3_HYBRID_TEMPLATE) == "qwen3"
-    # Ayni aile, dusunme blogu yok: ayristirici cevabin tamamini dusunce sayardi.
+    # Same family, no thinking block: the parser would count the whole answer as thinking.
     assert reasoning_parser_for_template(QWEN3_INSTRUCT_TEMPLATE) is None
     assert reasoning_parser_for_template(None) is None
     assert reasoning_parser_for_template("{{- '<｜Assistant｜><think>\\n' }}") == "deepseek_r1"

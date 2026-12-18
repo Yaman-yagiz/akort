@@ -1,12 +1,12 @@
-"""Retrieval degerlendirmesi (ADR-0012).
+"""Retrieval evaluation (ADR-0012).
 
-Yanitladigi soru: *"Ince ayarladigim gomme modeli, taban modele gore bu
-korpusta gercekten daha iyi getiriyor mu?"*
+The question it answers: *"Does the embedding model I fine-tuned really
+retrieve better than the base model on this corpus?"*
 
-Kapsam disi: sohbet, uretim, canli sorgu servisi. Platform serving yapmaz.
+Out of scope: chat, generation, a live query service. The platform does not serve.
 
-Metrikler `metrics_compute` ile ayni ilkeye uyar: sunucuda hesaplanir ve
-tek dogruluk kaynagindan gelir.
+Metrics follow the same principle as `metrics_compute`: computed on the server
+and coming from a single source of truth.
 """
 
 from __future__ import annotations
@@ -37,50 +37,51 @@ from app.models.rag import (
 
 log = get_logger(__name__)
 
-# Kaba token tahmini: Turkce/Ingilizce karisik metinde ~4 karakter/token.
+# Rough token estimate: ~4 characters/token in mixed Turkish/English text.
 CHARS_PER_TOKEN = 4
 
 
-# --- Parcalama ---------------------------------------------------------------
+# --- Chunking ----------------------------------------------------------------
 
 
 @dataclass(slots=True)
 class Chunk:
     ordinal: int
-    # Gommeye ve anahtar kelime aramasina GIDEN metin: baglam + govde.
+    # The text that GOES to embedding and keyword search: context + body.
     text: str
     source_row: int | None
     token_estimate: int
-    # Baglam ve govde ayrica tutulur: arayuz hangisinin eklendigini
-    # gosterebilsin ve kullanici neyin gommeye gittigini gorebilsin.
+    # Context and body are kept separately: so the UI can show which one was
+    # added and the user can see what goes into the embedding.
     context: str | None = None
     body: str | None = None
-    # Bu parcanin satirinda GERCEKTEN uygulanan cakisma butcesi. Baglam
-    # oneki parca butcesini daraltinca istenen cakisma kirpilabilir
-    # (bkz. `effective_overlap`); onizleme bunu kullaniciya bildirir.
+    # The overlap budget REALLY applied on this chunk's row. When the context
+    # prefix narrows the chunk budget, the requested overlap may be trimmed
+    # (see `effective_overlap`); the preview reports this to the user.
     effective_overlap: int = 0
 
 
-# Cumle siniri ADAYI. Iki tuzak acikca disarida birakilir:
+# Sentence boundary CANDIDATE. Two traps are explicitly excluded:
 #
-#   - Sira sayilari: "3. madde", "2024. yilinda", "Bu 2. cumledir".
-#     Nokta bir rakamdan sonra gelip kucuk harfle devam ediyorsa cumle
-#     bitmemistir. Olculdu: bu kural olmadan "Bu oldukca uzun bir 2."
-#     ve "cumledir ve devam eder." ayri cumle sayiliyordu, yani parcalar
-#     TAM CUMLE SINIRINDA degil cumle ORTASINDA kesiliyordu.
-#   - Kisaltmalar ve ad basharfleri: "Prof. A. Ozturk", "II. Dunya".
-#     Bunlar regex ile degil `_ends_with_abbreviation` ile elenir; Python
-#     `re` degisken genislikte geriye bakisa izin vermez. Onceki surumde
-#     bu istisna yalnizca yorumda vardi ve "Prof. A." | "Ozturk" diye
-#     bolunuyordu (BUG-rag-4).
+#   - Ordinal numbers: "3. madde", "2024. yilinda", "Bu 2. cumledir".
+#     If the period comes after a digit and continues with a lowercase letter,
+#     the sentence has not ended. Measured: without this rule "Bu oldukca uzun
+#     bir 2." and "cumledir ve devam eder." were counted as separate sentences,
+#     i.e. chunks were cut in the MIDDLE of a sentence, not AT A FULL SENTENCE
+#     BOUNDARY.
+#   - Abbreviations and name initials: "Prof. A. Ozturk", "II. Dunya".
+#     These are filtered by `_ends_with_abbreviation`, not by the regex; Python
+#     `re` does not allow variable-width lookbehind. In the previous version
+#     this exception existed only in the comment and the text was split as
+#     "Prof. A." | "Ozturk" (BUG-rag-4).
 #
-# Paragraf sinirlari (bos satir) her zaman siniridir.
+# Paragraph boundaries (blank line) are always boundaries.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?![a-z\u00e7\u011f\u0131\u00f6\u015f\u00fc])|\n{2,}")
 
-# Noktayla bitip cumleyi BITIRMEYEN kelimeler: unvanlar ve adresleme
-# kisaltmalari (arkalarindan hep bir ad veya sayi gelir). Cumle sonunda
-# da sik gecenler ("vb.", "vs.") bilincli olarak listede YOK: onlari
-# kisaltma saymak iki cumleyi birlestirirdi.
+# Words that end with a period but do NOT END the sentence: titles and
+# addressing abbreviations (always followed by a name or number). Ones that
+# also often appear at the end of a sentence ("vb.", "vs.") are deliberately
+# NOT in the list: counting them as abbreviations would merge two sentences.
 _ABBREVIATIONS = frozenset(
     {
         "prof",
@@ -114,27 +115,27 @@ _LEADING_PUNCTUATION = "([{\"'\u201c\u2018\u00ab"
 
 
 def _ends_with_abbreviation(text: str) -> bool:
-    """Metin bir kisaltma veya basharfle mi bitiyor ("... Prof.", "... A.")?"""
+    """Does the text end with an abbreviation or initial ("... Prof.", "... A.")?"""
     if not text.endswith("."):
         return False
     parts = text.rsplit(None, 1)
     word = parts[-1].rstrip(".").lstrip(_LEADING_PUNCTUATION)
     if not word:
         return False
-    # Tek buyuk harf: ad basharfi ("A. Yilmaz", "J. R. R. Tolkien").
+    # A single uppercase letter: a name initial ("A. Yilmaz", "J. R. R. Tolkien").
     if len(word) == 1:
         return word.isalpha() and word.isupper()
-    # Roma rakamiyla sira sayisi: "II. Dunya Savasi", "XIV. Louis".
+    # Ordinal in Roman numerals: "II. Dunya Savasi", "XIV. Louis".
     if _ROMAN_ORDINAL.match(word):
         return True
     return word.casefold() in _ABBREVIATIONS
 
 
 def split_sentences(text: str) -> list[str]:
-    """Metni cumlelere (ve paragraflara) boler.
+    """Splits text into sentences (and paragraphs).
 
-    Kisaltmadan sonraki nokta sinir sayilmaz; paragraf siniri (iki satir
-    sonu) ise kisaltmadan sonra bile siniridir.
+    A period after an abbreviation is not a boundary; a paragraph boundary (two
+    newlines), however, is a boundary even after an abbreviation.
     """
     pieces: list[str] = []
     start = 0
@@ -152,12 +153,12 @@ def split_sentences(text: str) -> list[str]:
 
 
 def _split_characters(piece: str, *, chunk_size: int, overlap: int) -> list[str]:
-    """Cumle siniri olmayan blogu kayan pencereyle boler.
+    """Splits a block without sentence boundaries with a sliding window.
 
-    Son pencere metnin sonuna ulasinca durulur. Onceki surum `range`
-    adimiyla ilerliyordu ve oncekinin TAMAMEN icinde kalan kisa bir kuyruk
-    parcasi uretiyordu (700 kar., 200/64 -> [..., 156, 20]): indekste
-    yinelenen, anlamsiz bir parca (BUG-rag-3).
+    Stops when the last window reaches the end of the text. The previous
+    version advanced with a `range` step and produced a short tail chunk lying
+    ENTIRELY inside the previous one (700 chars, 200/64 -> [..., 156, 20]):
+    a duplicated, meaningless chunk in the index (BUG-rag-3).
     """
     step = max(1, chunk_size - overlap)
     windows: list[str] = []
@@ -170,13 +171,13 @@ def _split_characters(piece: str, *, chunk_size: int, overlap: int) -> list[str]
 
 
 def split_text(text: str, *, chunk_size: int, overlap: int) -> list[str]:
-    """Metni cakisan parcalara boler.
+    """Splits text into overlapping chunks.
 
-    Cumle sinirlari tercih edilir: bir cumlenin ortasindan bolmek, o
-    parcanin gommesini anlamsizlastirir. Cumle siniri bulunamayan cok uzun
-    bloklar karakter sayisina gore bolunur.
+    Sentence boundaries are preferred: splitting in the middle of a sentence
+    makes that chunk's embedding meaningless. Very long blocks with no
+    sentence boundary are split by character count.
 
-    Degismez: hicbir parca `chunk_size`'i asmaz.
+    Invariant: no chunk exceeds `chunk_size`.
     """
     cleaned = text.strip()
     if not cleaned:
@@ -186,16 +187,16 @@ def split_text(text: str, *, chunk_size: int, overlap: int) -> list[str]:
 
     pieces = split_sentences(cleaned)
     chunks: list[str] = []
-    # Icinde bulundugumuz parcayi olusturan CUMLELER ayrica tutulur:
-    # cakismayi karakter dilimi yerine tam cumle olarak tasiyabilmek icin.
+    # The SENTENCES making up the current chunk are kept separately: so the
+    # overlap can be carried as whole sentences instead of a character slice.
     current: list[str] = []
 
     def joined(items: list[str]) -> str:
         return " ".join(items).strip()
 
     for piece in pieces:
-        # Tek basina sigmayan parca: karakter bazinda bolunur. Burada
-        # cumle siniri yoktur, yapilacak baska bir sey yok.
+        # A piece that does not fit on its own: split by characters. There is
+        # no sentence boundary here, nothing else to do.
         if len(piece) > chunk_size:
             if current:
                 chunks.append(joined(current))
@@ -210,10 +211,10 @@ def split_text(text: str, *, chunk_size: int, overlap: int) -> list[str]:
 
         chunks.append(joined(current))
         carried = _overlap_sentences(current, overlap)
-        # Tasinan cumleler + yeni cumle de butceye sigmali. Onceki surum
-        # bunu denetlemiyordu: 200/64 ile 211 karakterlik parca cikiyordu
-        # (BUG-rag-1). Sigmayan en eski tasinan cumle birakilir; yeni
-        # cumle tek basina zaten sigar (yukarida denetlendi).
+        # The carried sentences + the new sentence must also fit the budget. The
+        # previous version did not check this: 200/64 produced a 211-character
+        # chunk (BUG-rag-1). The oldest carried sentence that does not fit is
+        # dropped; the new sentence fits on its own anyway (checked above).
         while carried and len(joined([*carried, piece])) > chunk_size:
             carried = carried[1:]
         current = [*carried, piece]
@@ -224,23 +225,23 @@ def split_text(text: str, *, chunk_size: int, overlap: int) -> list[str]:
 
 
 def _overlap_sentences(sentences: list[str], overlap: int) -> list[str]:
-    """Cakisma icin tasinacak SON CUMLELER.
+    """The LAST SENTENCES to carry for the overlap.
 
-    Once ham karakter dilimi (`current[-overlap:]`) tasiniyordu; olculdu,
-    bir sonraki parca "uzde 60'i gecerse..." gibi kelime ortasindan
-    basliyordu. Bu hem okunmaz hem de gommeyi bozar: parcanin ilk
-    token'lari anlamsiz bir kirik oluyor.
+    Previously a raw character slice (`current[-overlap:]`) was carried;
+    measured, the next chunk started mid-word like "uzde 60'i gecerse...".
+    This is both unreadable and harms the embedding: the chunk's first tokens
+    become a meaningless fragment.
 
-    Kural: sigan son cumleler tam olarak tasinir. Tek bir cumle bile
-    sigmiyorsa cakisma yapilmaz - yarim cumle tasimaktansa hic tasimamak
-    yeglenir.
+    Rule: the last sentences that fit are carried whole. If not even a single
+    sentence fits, no overlap is made - carrying nothing is preferred over
+    carrying half a sentence.
     """
     if overlap <= 0 or not sentences:
         return []
     carried: list[str] = []
     total = 0
     for sentence in reversed(sentences):
-        # +1: cumleler arasindaki bosluk.
+        # +1: the space between sentences.
         needed = len(sentence) + (1 if carried else 0)
         if total + needed > overlap:
             break
@@ -249,24 +250,25 @@ def _overlap_sentences(sentences: list[str], overlap: int) -> list[str]:
     return carried
 
 
-# Baglam oneki bu orani gecemez: onek parca butcesinden yer yer, ve cok
-# uzun bir baslik icerige hic yer birakmaz.
+# The context prefix cannot exceed this ratio: the prefix takes room from the
+# chunk budget, and a very long title leaves no room for content at all.
 MAX_CONTEXT_RATIO = 0.4
 
-# Baslik, belgenin ilk satirindan turetilir. Bundan uzun bir ilk satir
-# baslik degil, paragrafin kendisidir.
+# The title is derived from the document's first line. A first line longer than
+# this is not a title but the paragraph itself.
 MAX_HEADING_CHARS = 200
 
 
 def derive_heading(text: str) -> str:
-    """Belgenin ilk satirini baslik olarak alir.
+    """Takes the document's first line as the title.
 
-    Cogu veri setinde ayri bir `title` alani YOKTUR; duz metinde baslik
-    ilk satirdir. Bu, ozel alan gerektirmeden her veri setinde calisan
-    tek baglam kaynagidir.
+    Most datasets have NO separate `title` field; in plain text the title is
+    the first line. This is the only context source that works on every
+    dataset without requiring a special field.
 
-    Ilk satir cok uzunsa baslik degildir (paragrafin kendisidir) ve bos
-    doner: yanlis bir baglam eklemektense hic eklememek yeglenir.
+    If the first line is too long it is not a title (it is the paragraph
+    itself) and an empty string is returned: adding no context is preferred
+    over adding wrong context.
     """
     for line in text.splitlines():
         stripped = line.strip()
@@ -284,12 +286,12 @@ def build_context(
     text: str,
     limit: int,
 ) -> str:
-    """Parcanin tasiyacagi ust baglam.
+    """The upper context the chunk carries.
 
-    Kaynaklar sirayla birlestirilir: once acik alanlar (`title`,
-    `section`, `source`...), sonra istendiyse belgenin ilk satiri.
-    Butcesi asildiginda KESILMEZ, son parca atilir - yarim bir baslik
-    yaniltir.
+    Sources are joined in order: first explicit fields (`title`, `section`,
+    `source`...), then the document's first line if requested.
+    When the budget is exceeded it is NOT TRUNCATED; the last part is dropped
+    - a half title misleads.
     """
     parts: list[str] = []
     for name in context_fields:
@@ -301,7 +303,7 @@ def build_context(
             parts.append(cleaned)
     if from_heading:
         heading = derive_heading(text)
-        # Acik alanlardan biri zaten basligi tasiyorsa tekrar edilmez.
+        # If one of the explicit fields already carries the title, it is not repeated.
         if heading and not any(heading in part for part in parts):
             parts.append(heading)
 
@@ -314,22 +316,23 @@ def build_context(
     return context
 
 
-# Baglam ile icerik arasindaki ayirac. Gomme modeli icin notr, insan icin
-# okunakli ve anahtar kelime aramasinda kendi basina eslesmeyen bir isaret.
+# Separator between context and content. Neutral for the embedding model,
+# readable for humans, and a marker that does not match on its own in keyword search.
 CONTEXT_SEPARATOR = "\u00b7"
 CONTEXT_JOIN = "\n"
 
 
 def effective_overlap(overlap: int, *, budget: int, chunk_size: int) -> int:
-    """Baglam oneki parca butcesini daralttiginda uygulanacak cakisma.
+    """Overlap to apply when the context prefix narrows the chunk budget.
 
-    Onek, govdenin butcesini `chunk_size - len(onek)`'e dusurur; cakisma
-    kirpilmazsa butce cakismanin altina inebilir ve karakter bolmenin
-    adimi 1 karaktere iner: 60 kar. baslik + 160/100 ile 2400 karakterden
-    2400 parca cikiyordu (BUG-rag-2). Daralan butcede cakisma butcenin
-    yarisiyla sinirlanir; boylece her pencere en az yarim butce ilerler.
+    The prefix lowers the body's budget to `chunk_size - len(prefix)`; if the
+    overlap is not trimmed, the budget can drop below the overlap and the
+    character split's step drops to 1 character: a 60-char title + 160/100
+    produced 2400 chunks from 2400 characters (BUG-rag-2). In a narrowed
+    budget the overlap is capped at half the budget; so each window advances
+    at least half a budget.
 
-    Onek yoksa (butce daralmamissa) kullanicinin degeri AYNEN uygulanir.
+    Without a prefix (budget not narrowed) the user's value is applied AS IS.
     """
     if budget >= chunk_size:
         return overlap
@@ -345,16 +348,16 @@ def build_chunks(
     context_fields: list[str] | None = None,
     context_from_heading: bool = False,
 ) -> list[Chunk]:
-    """Satirlari parcalara boler ve istendiyse ust baglami her parcaya ekler.
+    """Splits rows into chunks and, if requested, adds the upper context to each chunk.
 
-    Bir parca tek basina alindiginda hangi belgeden geldigi kaybolur:
-    "Azaltma: Etkilenen modulu devre disi birakin" satiri HANGI zafiyetten
-    soz ettigini soylemez. Olculdu: guvenlik korpusunda parcalarin %51'i
-    baslik kimligini kaybediyordu.
+    When a chunk is taken on its own, the document it came from is lost: the
+    line "Azaltma: Etkilenen modulu devre disi birakin" does not say WHICH
+    vulnerability it is about. Measured: in the security corpus 51% of chunks
+    lost the title identity.
 
-    Onek parca butcesinden YER YER: icerik payi `chunk_size - len(onek)`
-    olur. Aksi halde yapilandirilan boyut sessizce asilirdi. Degismez:
-    onek dahil hicbir parca `chunk_size`'i asmaz.
+    The prefix TAKES ROOM from the chunk budget: the content share becomes
+    `chunk_size - len(prefix)`. Otherwise the configured size would be exceeded
+    silently. Invariant: no chunk, prefix included, exceeds `chunk_size`.
     """
     fields = list(context_fields or [])
     chunks: list[Chunk] = []
@@ -376,7 +379,7 @@ def build_chunks(
         row_overlap = effective_overlap(overlap, budget=budget, chunk_size=chunk_size)
 
         for piece in split_text(raw, chunk_size=budget, overlap=row_overlap):
-            # Ilk parca zaten baslikla basliyorsa tekrar eklenmez.
+            # If the first chunk already starts with the title, it is not added again.
             text = piece if not context or piece.startswith(context) else f"{prefix}{piece}"
             chunks.append(
                 Chunk(
@@ -393,7 +396,7 @@ def build_chunks(
     return chunks
 
 
-# --- Metrikler ---------------------------------------------------------------
+# --- Metrics -----------------------------------------------------------------
 
 
 @dataclass(slots=True)
@@ -404,17 +407,17 @@ class QueryOutcome:
     scores: list[float] = field(default_factory=list)
 
 
-# Her degerlendirmede raporlanan kesim noktalari (top_k'nin kendisine ek).
-# @10 yaygin karsilastirma noktasidir; top_k 20 veya 100 iken de bulunmali.
+# Cutoffs reported in every evaluation (in addition to top_k itself).
+# @10 is a common comparison point; it should be there when top_k is 20 or 100 too.
 METRIC_K_VALUES = (1, 3, 5, 10)
 
 
 def metric_k_values(top_k: int) -> list[int]:
-    """Raporlanacak k degerleri: yalnizca GETIRILEN siralar (k <= top_k).
+    """k values to report: only RETRIEVED ranks (k <= top_k).
 
-    Onceki surum `{1, 3, 5, top_k}` kullaniyordu: top_k=2 iken recall@5 ve
-    precision@5 (= bulunan / 5) getirilmemis siralari olculmus gibi
-    raporluyordu (BUG-rag-6); top_k=20/100 iken ise @10 hic yoktu.
+    The previous version used `{1, 3, 5, top_k}`: with top_k=2, recall@5 and
+    precision@5 (= found / 5) reported ranks that were never retrieved as if
+    measured (BUG-rag-6); with top_k=20/100, @10 was missing altogether.
     """
     return sorted({k for k in (*METRIC_K_VALUES, top_k) if 1 <= k <= top_k})
 
@@ -424,10 +427,10 @@ def _dcg(gains: list[float]) -> float:
 
 
 def retrieval_metrics(outcomes: list[QueryOutcome], k_values: list[int]) -> dict[str, float]:
-    """recall@k, precision@k, MRR@k, nDCG@k ve hit-rate@k.
+    """recall@k, precision@k, MRR@k, nDCG@k and hit-rate@k.
 
-    Ilgili belgesi olmayan sorgular ATLANIR: onlar icin recall tanimsizdir
-    ve sifir saymak ortalamayi haksizca dusurur.
+    Queries without relevant documents are SKIPPED: recall is undefined for
+    them and counting them as zero would unfairly lower the mean.
     """
     usable = [o for o in outcomes if o.relevant]
     if not usable:
@@ -467,8 +470,8 @@ def retrieval_metrics(outcomes: list[QueryOutcome], k_values: list[int]) -> dict
     return results
 
 
-# Uctan uca olcumun karsilastirilan yanit puanlari (ikisi de buyuk = iyi).
-# Gecikme ve token sayisi oturumun motoruna baglidir; burada karsilastirilmaz.
+# Answer scores compared in end-to-end measurement (higher = better for both).
+# Latency and token count depend on the session's engine; they are not compared here.
 ANSWER_COMPARED = (
     "answer_rouge_l",
     "answer_exact_match",
@@ -478,10 +481,10 @@ ANSWER_COMPARED = (
 
 
 def comparable_metrics(results: dict[str, Any]) -> dict[str, float]:
-    """Karsilastirilabilir sayilar: getirme metrikleri + (varsa) yanit puanlari.
+    """Comparable numbers: retrieval metrics + answer scores (if any).
 
-    `results_json` uctan uca olcumde ic ice bir `answers` blogu tasir; sayi
-    olmayan degerler karsilastirmaya girmez.
+    In end-to-end measurement `results_json` carries a nested `answers` block;
+    non-numeric values are not compared.
     """
     flat = {
         key: float(value)
@@ -500,7 +503,7 @@ def comparable_metrics(results: dict[str, Any]) -> dict[str, float]:
 def compare_metrics(
     baseline: dict[str, Any], candidate: dict[str, Any]
 ) -> dict[str, dict[str, float]]:
-    """Iki olcumun farki. Yalnizca IKISINDE de bulunan (sayisal) metrikler."""
+    """Difference of two measurements. Only (numeric) metrics present in BOTH."""
     base_values = comparable_metrics(baseline)
     comparison: dict[str, dict[str, float]] = {}
     for key, value in comparable_metrics(candidate).items():
@@ -516,22 +519,24 @@ def compare_metrics(
     return comparison
 
 
-# --- Parcalama onizlemesi ----------------------------------------------------
+# --- Chunking preview --------------------------------------------------------
 
 
 def measure_document_overlap(chunks: list[Chunk]) -> tuple[float, int]:
-    """Ardisik parcalarin kacinda cakisma GERCEKTEN uygulanmis: (oran, belge ici sinir).
+    """Share of consecutive chunks where overlap was REALLY applied: (ratio, in-doc boundaries).
 
-    Cakisma tam cumle tasir; yapilandirilan deger tipik cumle boyundan
-    kucukse hicbir cumle sigmaz ve cakisma sessizce devre disi kalir.
+    The overlap carries whole sentences; if the configured value is smaller
+    than a typical sentence, no sentence fits and the overlap is silently
+    disabled.
 
-    Iki duzeltme (BUG-rag-13):
-      - Yalnizca AYNI belgenin ardisik parcalari sayilir. Iki belge
-        arasindaki sinirda cakisma zaten olamaz; onlari "cakismasiz" saymak
-        kisa belgeli korpuslarda orani yapay olarak sifira ceker.
-      - Baglam oneki degil GOVDE karsilastirilir. Sonraki parca onekle
-        basladigi icin onceki parcanin sonuyla hic eslesmez; baglamli
-        korpusta gercek oran 0.75 iken 0.04 olculuyordu.
+    Two fixes (BUG-rag-13):
+      - Only consecutive chunks of the SAME document are counted. There can be
+        no overlap at the boundary between two documents anyway; counting them
+        as "no overlap" artificially pulls the ratio to zero in corpora of
+        short documents.
+      - The BODY is compared, not the context prefix. Since the next chunk
+        starts with the prefix it never matches the end of the previous chunk;
+        in a corpus with context the real ratio was 0.75 but 0.04 was measured.
     """
     boundaries = shared = 0
     for previous, following in pairwise(chunks):
@@ -545,17 +550,17 @@ def measure_document_overlap(chunks: list[Chunk]) -> tuple[float, int]:
     return round(shared / boundaries, 4), boundaries
 
 
-# Bu uzunluktan kisa ortak dizeler rastlanti olabilir.
+# Common strings shorter than this may be coincidental.
 _MIN_OVERLAP_CHARS = 12
 
 
 def _shared_boundary(previous: str, following: str) -> bool:
-    """Sonraki parca, oncekinin SONUYLA ayni metinle mi basliyor?
+    """Does the next chunk start with the same text as the END of the previous one?
 
-    Konum karsilastirilir, icerik aranmaz: "su cumle korpusta baska bir
-    yerde de geciyor" durumu cakisma sayilmamali. Onceki surum
-    `head in previous` diyordu ve tekrarli metinlerde cakisma YOKKEN
-    bile 0.67 raporluyordu.
+    The position is compared, the content is not searched: the case "this
+    sentence also appears elsewhere in the corpus" must not count as overlap.
+    The previous version said `head in previous` and reported 0.67 on
+    repetitive texts even when there was NO overlap.
     """
     previous, following = previous.strip(), following.strip()
     limit = min(len(previous), len(following))
@@ -576,15 +581,16 @@ def preview_chunks(
     context_fields: list[str] | None = None,
     context_from_heading: bool = False,
 ) -> dict[str, Any]:
-    """Korpus OLUSTURMADAN parcalama ayarlarinin sonucunu hesaplar.
+    """Computes the result of the chunking settings WITHOUT CREATING a corpus.
 
-    Parcalama geri alinamaz bir karardir: korpus bir kez kurulduktan sonra
-    gomme uretilir ve degerlendirme ona baglanir. Ayarlari kor secmek yerine
-    burada denenebilir.
+    Chunking is an irreversible decision: once a corpus is built, embeddings
+    are produced and evaluation is tied to it. The settings can be tried here
+    instead of being chosen blindly.
 
-    Buyuk veri setinde tum satirlari parcalamak onizlemeyi yavaslatir; bu
-    yuzden ilk `sample_rows` satir islenir ve toplam TAHMIN olarak bildirilir.
-    Ornek tum veri setini kapsiyorsa sayi kesindir ve `is_estimate` false olur.
+    On a large dataset chunking all rows slows the preview down; so the first
+    `sample_rows` rows are processed and the total is reported as an ESTIMATE.
+    If the sample covers the whole dataset the number is exact and
+    `is_estimate` is false.
     """
     if chunk_overlap >= chunk_size:
         raise ValidationError(
@@ -603,8 +609,8 @@ def preview_chunks(
     )
 
     missing = sum(1 for row in sample if not isinstance(row.get(text_field), str))
-    # Alan adlari ilk satirlardan toplanir: kullanici yanlis alan sectiyse
-    # dogrusunu gormeden duzeltemez.
+    # Field names are collected from the first rows: if the user picked the
+    # wrong field, they cannot fix it without seeing the right one.
     fields: list[str] = []
     for row in sample[:50]:
         for key in row:
@@ -618,15 +624,15 @@ def preview_chunks(
     )
 
     overlap_ratio, overlap_boundaries = measure_document_overlap(chunks)
-    # Baglam oneki butceyi daraltinca kirpilan cakisma (BUG-rag-2).
-    # Kirpilma sessiz kalmaz: en kucuk uygulanan deger bildirilir.
+    # Overlap trimmed when the context prefix narrows the budget (BUG-rag-2).
+    # The trimming does not stay silent: the smallest applied value is reported.
     applied_overlap = min((chunk.effective_overlap for chunk in chunks), default=chunk_overlap)
 
-    # Baglam parcanin ne kadarini kapliyor. Ayni onek cok sayida parcada
-    # tekrarlandiginda o parcalarin gommeleri birbirine yakinsar ve model
-    # hangisinin daha ilgili oldugunu ayirt edemez ("baglam seyrelmesi").
-    # Olculdu: guvenlik korpusunda baslik eklemek anlamsal nDCG'yi
-    # 0.166'dan 0.067'ye dusurdu; anahtar kelime tarafi degismedi.
+    # How much of the chunk the context covers. When the same prefix repeats
+    # across many chunks, those chunks' embeddings converge and the model cannot
+    # tell which one is more relevant ("context dilution"). Measured: in the
+    # security corpus adding the title dropped semantic nDCG from 0.166 to
+    # 0.067; the keyword side did not change.
     context_requested = bool(context_fields) or context_from_heading
     context_lengths = [len(chunk.context or "") for chunk in chunks if chunk.context]
     context_ratio = (
@@ -643,21 +649,22 @@ def preview_chunks(
     if not chunks:
         warnings.append("no_chunks")
     if chunk_overlap and chunk_overlap > chunk_size // 2:
-        # Yuksek cakisma indeks boyutunu ve gomme maliyetini katlar.
+        # High overlap multiplies the index size and the embedding cost.
         warnings.append("overlap_over_half")
     if context_requested and chunks and not context_lengths:
-        # Istendi ama hicbir parcaya eklenemedi: ya alanlar bos ya da
-        # baglam parca butcesine sigmiyor. Sessiz kalmak, kullanicinin
-        # "ekledim" sanmasina yol acar.
+        # Requested but could not be added to any chunk: either the fields are
+        # empty or the context does not fit the chunk budget. Staying silent
+        # makes the user think "I added it".
         warnings.append("context_not_applied")
     if context_ratio > 0.3:
         warnings.append("context_dominates")
     if chunk_overlap and applied_overlap < chunk_overlap:
         warnings.append("overlap_clamped_by_context")
     if chunk_overlap and overlap_boundaries and overlap_ratio < 0.2:
-        # Cakisma istendi ama hemen hic uygulanmadi: tam cumle tasiniyor
-        # ve yapilandirilan deger cumlelerden kucuk. Yalnizca belge ICI
-        # sinirlar sayilir; tek parcalik belgeler bu uyariyi tetiklemez.
+        # Overlap was requested but almost never applied: whole sentences are
+        # carried and the configured value is smaller than the sentences. Only
+        # IN-document boundaries are counted; single-chunk documents do not
+        # trigger this warning.
         warnings.append("overlap_ineffective")
 
     return {
@@ -702,9 +709,9 @@ def preview_chunks(
     }
 
 
-# Onizleme uyarilarinin okunabilir aciklamasi. Arayuz `warnings` kodunu
-# ceviri anahtari olarak kullanir; ceviri eksikse ham anahtar yerine bu
-# metin gosterilebilir (BUG-rag-12'nin backend payi).
+# Readable explanation of the preview warnings. The UI uses the `warnings` code
+# as a translation key; if the translation is missing, this text can be shown
+# instead of the raw key (the backend share of BUG-rag-12).
 PREVIEW_WARNING_MESSAGES: dict[str, str] = {
     "text_field_not_found": (
         "Secilen metin alani hicbir satirda yok; mevcut alanlardan birini secin."
@@ -736,7 +743,7 @@ PREVIEW_WARNING_MESSAGES: dict[str, str] = {
 }
 
 
-# --- Korpus islemleri --------------------------------------------------------
+# --- Corpus operations -------------------------------------------------------
 
 
 async def create_corpus(
@@ -826,11 +833,11 @@ async def get_corpus(session: AsyncSession, corpus_id: uuid.UUID) -> RagCorpus:
 
 
 async def count_corpus_dependents(session: AsyncSession, corpus_id: uuid.UUID) -> dict[str, int]:
-    """Korpus silinirse cascade ile gidecek kayitlarin sayisi.
+    """Number of records that would go with a cascade if the corpus is deleted.
 
-    Onay ekraninda ve denetim kaydinda "neyi kaybediyorum" sorusunun
-    yanitidir. Sayilar silmeden ONCE okunur; sonra okunsa hepsi sifir
-    cikardi.
+    The answer to "what am I losing" on the confirmation screen and in the
+    audit log. The numbers are read BEFORE deletion; read afterwards, they
+    would all come out zero.
     """
     chunk_count = int(
         (
@@ -844,8 +851,8 @@ async def count_corpus_dependents(session: AsyncSession, corpus_id: uuid.UUID) -
             await session.execute(select(RagIndex.id).where(RagIndex.corpus_id == corpus_id))
         ).scalars()
     )
-    # Sorgu kumeleri de cascade ile gider ve elle hazirlanan ilgi etiketleridir
-    # (RAG'in en zahmetli adimi); eskiden denetim kaydindaki sayimda yoktu.
+    # Query sets also go with the cascade and they are hand-made relevance labels
+    # (the most laborious step of RAG); they used to be missing from the audit log count.
     query_set_count = int(
         (
             await session.execute(
@@ -882,12 +889,12 @@ async def count_corpus_dependents(session: AsyncSession, corpus_id: uuid.UUID) -
 
 
 async def purge_corpus_artifacts(session: AsyncSession, corpus_id: uuid.UUID) -> int:
-    """Korpusun indeks/degerlendirme nesnelerini nesne deposundan siler.
+    """Deletes the corpus's index/evaluation objects from the object store.
 
-    Veritabani satirlari `ON DELETE CASCADE` ile gider; MinIO'daki
-    baytlar GITMEZ. Satir gidince o baytlarin sahibi de kaybolur ve
-    hicbir sey onlari bir daha aramaz - kalici, gorunmez isgal.
-    Silme, silinen seyin TAMAMINI kapsamalidir.
+    Database rows go with `ON DELETE CASCADE`; the bytes in MinIO DO NOT.
+    Once the row is gone, the owner of those bytes is lost too and nothing
+    ever looks for them again - a permanent, invisible occupation.
+    Deletion must cover ALL of what is deleted.
     """
     from app.core.config import settings
     from app.services import storage
@@ -913,34 +920,34 @@ async def purge_corpus_artifacts(session: AsyncSession, corpus_id: uuid.UUID) ->
     return removed
 
 
-# --- Indeks ------------------------------------------------------------------
+# --- Index -------------------------------------------------------------------
 
-# Hugging Face depo kimligi: "kurulus/model". Her parca harf veya rakamla
-# baslar; yalnizca harf, rakam, "-", "_", "." icerir (huggingface_hub
-# `validate_repo_id` kurallari; ".." ve "--" ayrica reddedilir).
-# `org/name` ya da eski tip tek parcali kimlik (`gpt2`, `bert-base-uncased`).
-# Bir kimligin YEREL bir dizine cozulmesi ayrica konteynerde engellenir
-# (`embed.assert_hub_reference`): bicim denetimi dosya sistemini goremez.
+# Hugging Face repo id: "org/model". Each part starts with a letter or digit
+# and contains only letters, digits, "-", "_", "." (huggingface_hub
+# `validate_repo_id` rules; ".." and "--" are rejected separately).
+# `org/name` or an old-style single-part id (`gpt2`, `bert-base-uncased`).
+# An id resolving to a LOCAL directory is blocked separately in the container
+# (`embed.assert_hub_reference`): the format check cannot see the file system.
 _HF_REPO_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}(/[A-Za-z0-9][A-Za-z0-9._-]{0,95})?$")
 
 
 def validate_model_ref(value: str | None, *, field_name: str) -> None:
-    """Kullanicinin verdigi model referansi YALNIZCA bir HF depo kimligi olabilir.
+    """A model reference given by the user can ONLY be an HF repo id.
 
-    Onceki surumde `model_ref` serbest bir dizeydi ve bir HOST YOLU
-    (`/var/folders/.../wide-1600`) kabul edilip yuklendi (BUG-rag-16):
-    worker'in okuyabildigi her dizin (baska projelerin checkpoint'leri,
-    `volumes/...`) proje yalitimi disinda yuklenebilirdi. Mutlak/goreli
-    yol, "~", "..", URL semasi ("file://", "https://") reddedilir.
+    In the previous version `model_ref` was a free string and a HOST PATH
+    (`/var/folders/.../wide-1600`) was accepted and loaded (BUG-rag-16): any
+    directory the worker could read (other projects' checkpoints,
+    `volumes/...`) could be loaded outside project isolation. Absolute/relative
+    paths, "~", "..", and URL schemes ("file://", "https://") are rejected.
 
-    Katalogdaki taban modelin `local_path`'i (yonetici tanimlar) bu
-    denetimden gecmez; o yol kullanici girdisi degildir.
+    The `local_path` of a base model in the catalog (defined by an admin) does
+    not go through this check; that path is not user input.
     """
     if not value:
-        # Bos: referans verilmemis; eksikligi cagiran bildirir
+        # Empty: no reference given; the caller reports the missing value
         # (`model_reference_required`).
         return
-    # Bosluk dahil hicbir sey kirpilmaz: denetlenen dize, yuklenecek dizedir.
+    # Nothing is trimmed, whitespace included: the string checked is the string loaded.
     candidate = value
     if (
         not _HF_REPO_ID.fullmatch(candidate)
@@ -959,10 +966,10 @@ def validate_model_ref(value: str | None, *, field_name: str) -> None:
 
 MODEL_VERSION_REF_PREFIX = "model-version:"
 
-# Bir model versiyonu RAG'de ancak bu sablonlarin urettigi agirliklarla
-# kullanilabilir: gomme icin sentence-transformers modeli, yeniden siralama
-# icin cross-encoder. Siniflandirici ya da LoRA adaptoru SentenceTransformer
-# ile yuklenemez; eskiden bu ancak konteynerde, belirsiz bir hatayla anlasiliyordu.
+# A model version can be used in RAG only with weights produced by these
+# templates: a sentence-transformers model for embedding, a cross-encoder for
+# reranking. A classifier or LoRA adapter cannot be loaded with SentenceTransformer;
+# this used to surface only in the container, with an unclear error.
 MODEL_VERSION_TEMPLATES = {
     "embed": frozenset({"embedding-finetune"}),
     "rerank": frozenset({"cross-encoder-rerank"}),
@@ -980,14 +987,14 @@ class ModelVersionWeights:
 async def model_version_weights(
     session: AsyncSession, version_id: uuid.UUID, *, purpose: str
 ) -> ModelVersionWeights:
-    """RAG'de kullanilacak model versiyonunun agirliklarini cozer (BUG-rag-8).
+    """Resolves the weights of the model version to use in RAG (BUG-rag-8).
 
-    Versiyonun agirligi, degerlendirme ve export'ta oldugu gibi, KAYNAK
-    checkpoint'in onekidir. Eskiden indeks `model-version:<uuid>`
-    referansini oldugu gibi konteynere veriyordu; bunu cozen kod yoktu ve
-    gomme betigi onu HF kimligi sanip dusuyordu.
+    The version's weights are the prefix of the SOURCE checkpoint, as in
+    evaluation and export. The index used to pass the
+    `model-version:<uuid>` reference to the container as is; no code resolved
+    it and the embedding script treated it as an HF id and failed.
 
-    `purpose`: "embed" (indeks, sorgu gomme) ya da "rerank".
+    `purpose`: "embed" (index, query embedding) or "rerank".
     """
     from app.models.model import BaseModelCatalog, ModelVersion
     from app.models.outputs import Checkpoint
@@ -1050,7 +1057,7 @@ async def model_version_weights(
 
 
 def model_version_id_from_ref(model_ref: str) -> uuid.UUID | None:
-    """`model-version:<uuid>` referansindan kimligi cikarir; degilse None."""
+    """Extracts the id from a `model-version:<uuid>` reference; None otherwise."""
     if not model_ref.startswith(MODEL_VERSION_REF_PREFIX):
         return None
     try:
@@ -1106,23 +1113,23 @@ async def clear_index(session: AsyncSession, index_id: uuid.UUID) -> None:
     await session.execute(delete(RagEmbedding).where(RagEmbedding.index_id == index_id))
 
 
-# --- Vektor boyutu -----------------------------------------------------------
+# --- Vector dimension --------------------------------------------------------
 
 
 def pad_vector(vector: list[float], target: int = MAX_EMBEDDING_DIM) -> list[float]:
-    """Vektoru sabit boyuta sifirla doldurur.
+    """Pads the vector with zeros to a fixed dimension.
 
-    pgvector'un `vector(n)` kolonu TAM olarak n boyut ister; 384 boyutlu
-    bir MiniLM vektoru 1536'lik bir kolona dogrudan yazilamaz.
+    pgvector's `vector(n)` column requires EXACTLY n dimensions; a
+    384-dimensional MiniLM vector cannot be written directly into a 1536 column.
 
-    Sifirla doldurmak kosinus benzerligini **birebir korur**: eklenen
-    bilesenler hem ic carpima hem de normlara sifir katkida bulunur.
-    Karsilastirma her zaman TEK bir indeks icinde, yani ayni modelin
-    ayni boyuttaki vektorleri arasinda yapilir.
+    Zero padding **preserves cosine similarity exactly**: the added components
+    contribute zero to both the dot product and the norms. Comparison is
+    always done within a SINGLE index, i.e. between vectors of the same model
+    and the same dimension.
 
-    Alternatifler degerlendirildi: boyutsuz `vector` kolonu HNSW indeksine
-    izin vermez; boyut basina ayri tablo ise sorgu yolunu gereksiz
-    karmasiklastirir. Bedeli depolamadir (384 boyutlu model icin ~4 kat).
+    Alternatives were considered: a dimensionless `vector` column does not
+    allow an HNSW index; a separate table per dimension makes the query path
+    needlessly complex. The cost is storage (~4x for a 384-dimensional model).
     """
     if len(vector) > target:
         raise ValidationError(
@@ -1134,37 +1141,37 @@ def pad_vector(vector: list[float], target: int = MAX_EMBEDDING_DIM) -> list[flo
     return [*vector, *([0.0] * (target - len(vector)))]
 
 
-# --- Arama -------------------------------------------------------------------
+# --- Search ------------------------------------------------------------------
 
 
-# TAM (exact) kosinus aramasi. Degerlendirme bir OLCUMDUR; yaklasik arama
-# olcumu olculen seyden bagimsiz bir gurultuyle kirletir.
+# EXACT cosine search. Evaluation is a MEASUREMENT; approximate search pollutes
+# the measurement with noise unrelated to what is being measured.
 #
-# Onceki surum `WHERE index_id = X ORDER BY embedding <=> q LIMIT k`
-# diyordu. Tum indekslerin (tum projeler, tum modeller) vektorleri TEK
-# tabloda ve TEK HNSW grafiginde duruyor; istatistik guncelse planlayici
-# HNSW'yi seciyor, HNSW en fazla `hnsw.ef_search` (40) aday uretip
-# `index_id` filtresini SONRADAN uyguluyordu (BUG-rag-10). Olculdu:
-# top_k=100 isteginde sorgu basina 10-41 sonuc, bazi sorgularda 0 sonuc;
-# ayni model iki kez olculunce recall@10 0.774 ile 0.850 arasinda oynadi
-# ve iki modelin farki 2.3 kat abartildi. Sonuc autovacuum'un ne zaman
-# calistigina bagliydi: tekrarlanamaz olcum.
+# The previous version said `WHERE index_id = X ORDER BY embedding <=> q LIMIT k`.
+# The vectors of all indexes (all projects, all models) sit in ONE table and ONE
+# HNSW graph; with fresh statistics the planner picked HNSW, and HNSW produced
+# at most `hnsw.ef_search` (40) candidates and applied the `index_id` filter
+# AFTERWARDS (BUG-rag-10). Measured: with top_k=100, 10-41 results per query
+# and 0 results for some queries; measuring the same model twice, recall@10
+# swung between 0.774 and 0.850 and the difference between two models was
+# exaggerated 2.3x. The result depended on when autovacuum ran: an
+# unrepeatable measurement.
 #
-# Duzeltme: once FILTRELE, sonra SIRALA. `MATERIALIZED` CTE planlayicinin
-# sorguyu tek bir "ORDER BY <=> LIMIT" taramasina katlamasini (ve boylece
-# HNSW'yi kullanmasini) yapisal olarak engeller; indeksin satirlari
-# `index_id` btree'siyle (veya tam taramayla) okunur ve HER biri icin
-# uzaklik hesaplanir. Esit uzaklikta sira `ordinal` ile belirlenir; ayni
-# girdi her zaman ayni sirayi verir.
+# Fix: FILTER first, then SORT. The `MATERIALIZED` CTE structurally prevents
+# the planner from folding the query into a single "ORDER BY <=> LIMIT" scan
+# (and thus from using HNSW); the index's rows are read via the `index_id`
+# btree (or a full scan) and the distance is computed for EACH of them. Ties
+# in distance are ordered by `ordinal`; the same input always gives the same
+# order.
 #
-# Iki asama: once k'inci en kucuk uzaklik (`cutoff`) bulunur, parca
-# tablosuyla YALNIZCA ona esit veya daha yakin satirlar birlestirilir
-# (esitlikte sinirdaki tum satirlar dahil, yani `ordinal` sirasi yine
-# tamdir). Tum satirlari birlestirip sonra kesmekle ayni sonucu verir;
-# olculdu (20k parca, 384 boyut): 130 ms -> 80-90 ms.
+# Two stages: first the k-th smallest distance (`cutoff`) is found, and ONLY
+# rows equal to or closer than it are joined with the chunk table (on ties all
+# rows at the boundary are included, so the `ordinal` order is still
+# complete). It gives the same result as joining all rows and cutting
+# afterwards; measured (20k chunks, 384 dimensions): 130 ms -> 80-90 ms.
 #
-# ANN yolu bilincli olarak YOK: degerlendirme disinda arama yapan bir uc
-# (serving) yok ve olcum icin kesinlik zorunlu.
+# There is deliberately NO ANN path: there is no endpoint that searches outside
+# evaluation (serving) and the measurement requires exactness.
 EXACT_VECTOR_SEARCH_SQL = """
 WITH candidates AS MATERIALIZED (
     SELECT e.chunk_id, e.embedding <=> CAST(:query_vector AS vector) AS distance
@@ -1186,10 +1193,10 @@ LIMIT :top_k
 def vector_search_params(
     *, index_id: uuid.UUID, query_vector: list[float], top_k: int
 ) -> dict[str, Any]:
-    """`EXACT_VECTOR_SEARCH_SQL` parametreleri (testler EXPLAIN icin de kullanir)."""
-    # Sorgu vektoru de kolon boyutuna doldurulur; aksi halde pgvector
-    # boyut uyusmazligi hatasi verir. Metin bicimi pgvector'un giris
-    # bicimidir; `CAST(... AS vector)` onu vektore cevirir.
+    """Parameters of `EXACT_VECTOR_SEARCH_SQL` (tests also use them for EXPLAIN)."""
+    # The query vector is also padded to the column dimension; otherwise
+    # pgvector raises a dimension mismatch error. The text form is pgvector's
+    # input format; `CAST(... AS vector)` turns it into a vector.
     padded = pad_vector(query_vector)
     return {
         "query_vector": "[" + ",".join(repr(float(value)) for value in padded) + "]",
@@ -1205,14 +1212,14 @@ async def search(
     query_vector: list[float],
     top_k: int,
 ) -> list[tuple[int, float]]:
-    """En yakin `top_k` parcayi (ordinal, benzerlik) olarak dondurur.
+    """Returns the nearest `top_k` chunks as (ordinal, similarity).
 
-    TAM aramadir: her zaman min(top_k, indeksteki parca sayisi) satir
-    doner ve sira, vektorler uzerinde hesaplanan kosinus siralamasinin
-    aynisidir (bkz. `EXACT_VECTOR_SEARCH_SQL`).
+    It is an EXACT search: it always returns min(top_k, number of chunks in
+    the index) rows, and the order is the same as the cosine order computed
+    over the vectors (see `EXACT_VECTOR_SEARCH_SQL`).
 
-    pgvector kosinus UZAKLIGI dondurur (`<=>`); benzerlik 1 - uzakliktir.
-    Karsilastirmalarin okunabilir olmasi icin benzerlige cevrilir.
+    pgvector returns cosine DISTANCE (`<=>`); similarity is 1 - distance.
+    It is converted to similarity so comparisons are readable.
     """
     rows = (
         await session.execute(
@@ -1223,20 +1230,20 @@ async def search(
     return [(int(ordinal), round(1.0 - float(value), 6)) for ordinal, value in rows]
 
 
-# --- Anahtar kelime ve hibrit arama -----------------------------------------
+# --- Keyword and hybrid search ----------------------------------------------
 
-# Reciprocal Rank Fusion sabiti. Iki siralamanin PUANLARI karsilastirilamaz
-# (kosinus benzerligi vs ts_rank); RRF yalnizca SIRALARI kullandigi icin
-# normalizasyon gerektirmez. 60 literaturdeki yaygin varsayilan.
+# Reciprocal Rank Fusion constant. The SCORES of two rankings cannot be compared
+# (cosine similarity vs ts_rank); RRF needs no normalization because it uses
+# only the RANKS. 60 is the common default in the literature.
 RRF_K = 60
 
 
-# Turkce harf katlama. Belge tarafi SQL'deki `rag_search_fold` (migration
-# 0018), sorgu tarafi `search_fold`; ikisi AYNI tabloyu kullanir ve bir
-# test esitliklerini korur. `translate` `lower`'dan ONCE uygulanir: `lower`
-# veritabaninin ctype'ina baglidir (`en_US`'de "I" -> "i" ama noktasiz i
-# (U+0131) oldugu gibi kalir; `tr_TR`'de "I" -> U+0131). Katlamadan sonra
-# Turkce harf kalmaz.
+# Turkish letter folding. The document side is `rag_search_fold` in SQL
+# (migration 0018), the query side is `search_fold`; both use the SAME table and
+# a test keeps them equal. `translate` is applied BEFORE `lower`: `lower`
+# depends on the database's ctype (in `en_US` "I" -> "i" but dotless i (U+0131)
+# stays as is; in `tr_TR` "I" -> U+0131). After folding no Turkish letters
+# remain.
 _SEARCH_FOLD_SOURCE = (
     "I\u0130\u0131\u011e\u011f\u00dc\u00fc\u015e\u015f\u00d6\u00f6"
     "\u00c7\u00e7\u00c2\u00e2\u00ce\u00ee\u00db\u00fb"
@@ -1244,24 +1251,24 @@ _SEARCH_FOLD_SOURCE = (
 _SEARCH_FOLD_TARGET = "iiigguussooccaaiiuu"
 _SEARCH_FOLD_TABLE = {
     **str.maketrans(_SEARCH_FOLD_SOURCE, _SEARCH_FOLD_TARGET),
-    # Birlesik ust nokta (NFD yazilmis noktali I = "I" + U+0307): silinir.
+    # Combining dot above (dotted I written in NFD = "I" + U+0307): removed.
     0x0307: None,
 }
 
 
 def search_fold(value: str) -> str:
-    """`rag_search_fold` SQL fonksiyonunun Python aynasi."""
+    """Python mirror of the `rag_search_fold` SQL function."""
     return value.translate(_SEARCH_FOLD_TABLE).lower()
 
 
-# Soru kelimeleri ve islev kelimeleri (katlanmis yazimla). Sorgu terimleri
-# VEYA ile birlestirildigi icin bunlar kalirsa neredeyse her parca eslesir
-# ve siralamayi bozar. Kasitli olarak kisa tutuldu: icerik tasiyabilecek
-# kelimeler ("zaman", "yok", "sonra") listede yok. "su" (icecek) katlamada
-# "su" (isaret sifati, s-cedilla ile) ile ayni oldugu icin listede YOK.
+# Question words and function words (in folded spelling). Since query terms are
+# joined with OR, if these stayed almost every chunk would match and the ranking
+# would break. Kept short on purpose: words that may carry content ("zaman",
+# "yok", "sonra") are not in the list. "su" (water) is NOT in the list because
+# after folding it equals "su" (demonstrative, with s-cedilla).
 KEYWORD_STOPWORDS = frozenset(
     {
-        # Turkce soru kelimeleri ve soru ekleri
+        # Turkish question words and question suffixes
         "ne",
         "neler",
         "nedir",
@@ -1296,7 +1303,7 @@ KEYWORD_STOPWORDS = frozenset(
         "miydi",
         "muydu",
         "acaba",
-        # Turkce islev kelimeleri
+        # Turkish function words
         "bir",
         "birkac",
         "bu",
@@ -1340,7 +1347,7 @@ KEYWORD_STOPWORDS = frozenset(
         "hakkinda",
         "var",
         "vardir",
-        # Ingilizce (karisik korpuslar icin)
+        # English (for mixed corpora)
         "the",
         "an",
         "of",
@@ -1368,20 +1375,21 @@ KEYWORD_STOPWORDS = frozenset(
     }
 )
 
-# Turkce F5 kok bulma: her terimin ilk 5 harfi (Can ve ark. 2008, "Information
-# retrieval on Turkish texts", JASIST). Eklemeli dilde tam kelime eslemesi
-# "hasat"/"hasadi", "kurulur"/"kuruldu" gibi cekimleri kacirir; ilk 5 harf
-# basit ve olculmus etkili bir taban cizgisidir. Belge tarafi kesilmez;
-# sorgu terimi `onek:*` olarak eslenir, bu da "belgedeki kelime bu 5 harfle
-# baslar" demektir.
+# Turkish F5 stemming: the first 5 letters of each term (Can et al. 2008,
+# "Information retrieval on Turkish texts", JASIST). In an agglutinative
+# language exact word matching misses inflections like "hasat"/"hasadi",
+# "kurulur"/"kuruldu"; the first 5 letters are a simple baseline measured to be
+# effective. The document side is not truncated; the query term is matched as
+# `prefix:*`, which means "the word in the document starts with these 5 letters".
 KEYWORD_PREFIX_CHARS = 5
-# Bundan kisa harf terimleri atilir (tek harfler).
+# Letter terms shorter than this are dropped (single letters).
 KEYWORD_MIN_TERM_CHARS = 2
-# Bu uzunluga kadar olan terimler onek degil TAM kelime olarak eslenir:
-# "ab:*" "abd", "abdullah", "abone"... ile eslesir ve siralamayi bozar;
-# "AB", "uc" (3), "ay" gibi iki harfli kelimeler ise tam eslemede anlamlidir.
-# Olculdu (dolly-15k-tr, 132 soru): tam esleme recall@10 0.719 -> 0.726,
-# MRR@10 0.757 -> 0.765; atmakla ayni sonuc ama kelimeyi kaybetmeden.
+# Terms up to this length are matched as WHOLE words, not prefixes: "ab:*"
+# matches "abd", "abdullah", "abone"... and breaks the ranking; two-letter
+# words like "AB", "uc" (3), "ay" are meaningful with exact matching.
+# Measured (dolly-15k-tr, 132 questions): exact matching recall@10 0.719 ->
+# 0.726, MRR@10 0.757 -> 0.765; the same result as dropping them, without
+# losing the word.
 KEYWORD_EXACT_MAX_CHARS = 2
 
 _APOSTROPHES = re.compile("['\u2019\u2018`\u00b4]")
@@ -1390,12 +1398,12 @@ _TOKEN = re.compile(r"[a-z0-9]+")
 
 @dataclass(frozen=True, slots=True)
 class KeywordQuery:
-    """Kullanici sorgusunun ayristirilmis hali (bkz. `parse_keyword_query`)."""
+    """The parsed form of the user query (see `parse_keyword_query`)."""
 
-    # F5 onekleri: yalnizca [a-z0-9] karakterleri; `onek:*` olarak eslenir.
+    # F5 prefixes: only [a-z0-9] characters; matched as `prefix:*`.
     prefixes: tuple[str, ...]
-    # Tam eslenecek kelimeler (katlanmis): rakam icerenler (urun kodu, yil,
-    # surum, hata no.) ve iki harfliler. Sunucuda ayristirilir.
+    # Words to match exactly (folded): those containing digits (product code,
+    # year, version, error no.) and two-letter ones. Parsed on the server.
     exact_words: tuple[str, ...]
 
     def is_empty(self) -> bool:
@@ -1403,28 +1411,29 @@ class KeywordQuery:
 
 
 def parse_keyword_query(query: str) -> KeywordQuery:
-    """Kullanici sorgusunu arama terimlerine ayirir.
+    """Splits the user query into search terms.
 
-    Onceki surum `plainto_tsquery` kullaniyordu: her kelime AND ile
-    baglaniyordu ve Turkce dogal dil sorularinin (52/52) HICBIRI sonuc
-    dondurmuyordu; hibrit arama saf vektore indirgeniyordu (BUG-rag-5).
+    The previous version used `plainto_tsquery`: every word was joined with
+    AND and NONE of the Turkish natural language questions (52/52) returned a
+    result; hybrid search was reduced to pure vector search (BUG-rag-5).
 
-    Adimlar:
-      1. Kesme isaretinden sonraki ek atilir ("Igdir'in" -> "Igdir").
-      2. Rakam iceren kelime (urun kodu "XK-4471", yil "1923", surum
-         "v2.6") KESILMEZ ve onek olarak eslenmez: belge tarafindaki
-         Postgres ayristiricisiyla AYNI sekilde belirteclere ayrilip AND
-         ile baglanir (`'xk' & '-4471'`); "XK-4472" ile eslesmez. Python
-         bu kurallari (isaretli sayi, ondalik, dosya adi...) kopyalamaya
-         calismaz; ayristirma sunucuda yapilir.
-      3. Diger kelimeler katlanir (`search_fold`) ve `[a-z0-9]+` ile
-         belirteclere ayrilir; soru/islev kelimeleri ve tek harfler atilir.
-      4. Kalan her terim F5 onegi olur: "baslar" -> basla:*. Iki harfli
-         terimler tam kelime olarak eslenir (bkz. KEYWORD_EXACT_MAX_CHARS).
+    Steps:
+      1. The suffix after an apostrophe is dropped ("Igdir'in" -> "Igdir").
+      2. A word containing a digit (product code "XK-4471", year "1923",
+         version "v2.6") is NOT TRUNCATED and not matched as a prefix: it is
+         tokenized THE SAME WAY as by the Postgres parser on the document side
+         and joined with AND (`'xk' & '-4471'`); it does not match "XK-4472".
+         Python does not try to copy these rules (signed number, decimal,
+         file name...); parsing is done on the server.
+      3. Other words are folded (`search_fold`) and split into tokens with
+         `[a-z0-9]+`; question/function words and single letters are dropped.
+      4. Each remaining term becomes an F5 prefix: "baslar" -> basla:*.
+         Two-letter terms are matched as whole words (see
+         KEYWORD_EXACT_MAX_CHARS).
 
-    Terimler VEYA (|) ile birlestirilir ve `ts_rank_cd` ile siralanir.
-    Ifade YALNIZCA bu terimlerden ve sabit operatorlerden kurulur;
-    kullanici tsquery sozdizimi yazamaz.
+    Terms are joined with OR (|) and ranked with `ts_rank_cd`.
+    The expression is built ONLY from these terms and fixed operators;
+    the user cannot write tsquery syntax.
     """
     prefixes: list[str] = []
     exact_words: list[str] = []
@@ -1446,9 +1455,10 @@ def parse_keyword_query(query: str) -> KeywordQuery:
     )
 
 
-# Terimlerden tsquery kurar. Onekler `quote_literal` ile tirnaklanir; rakamli
-# kelimeler belge tarafiyla AYNI ayristiriciya (`plainto_tsquery('simple')`)
-# verilir. Sonuc tsquery'nin kanonik metin bicimidir; bos sorgu NULL doner.
+# Builds the tsquery from the terms. Prefixes are quoted with `quote_literal`;
+# words with digits are given to the SAME parser as the document side
+# (`plainto_tsquery('simple')`). The result is the canonical text form of the
+# tsquery; an empty query returns NULL.
 KEYWORD_QUERY_SQL = """
 SELECT string_agg(part, ' | ')
 FROM (
@@ -1461,10 +1471,10 @@ FROM (
 ) AS parts
 """
 
-# Belge ifadesi migration 0018'deki GIN indeksinin ifadesiyle BIREBIR ayni
-# olmali; aksi halde indeks kullanilmaz. Esit puanda sira `ordinal` ile
-# belirlenir: aksi halde LIMIT siniri belirsizdi ve ayni degerlendirme iki
-# kez calisinca farkli sonuc verebiliyordu.
+# The document expression must be EXACTLY the same as the GIN index expression
+# in migration 0018; otherwise the index is not used. Ties in score are ordered
+# by `ordinal`: otherwise the LIMIT boundary was nondeterministic and the same
+# evaluation could give different results when run twice.
 KEYWORD_DOCUMENT_SQL = "to_tsvector('simple'::regconfig, rag_search_fold(c.text))"
 KEYWORD_SEARCH_SQL = """
 SELECT c.ordinal,
@@ -1481,7 +1491,7 @@ LIMIT :top_k
 
 
 async def compile_keyword_query(session: AsyncSession, query: str) -> str | None:
-    """Kullanici sorgusunun tsquery karsiligi (kanonik metin); terim yoksa None."""
+    """tsquery equivalent of the user query (canonical text); None if there are no terms."""
     parsed = parse_keyword_query(query)
     if parsed.is_empty():
         return None
@@ -1497,11 +1507,11 @@ async def compile_keyword_query(session: AsyncSession, query: str) -> str | None
 async def keyword_search(
     session: AsyncSession, *, corpus_id: uuid.UUID, query: str, top_k: int
 ) -> list[tuple[int, float]]:
-    """Tam metin aramasi; (ordinal, puan) doner.
+    """Full-text search; returns (ordinal, score).
 
-    Turkce harf katlamali (`rag_search_fold`), soru kelimeleri atilmis,
-    F5 onekli VEYA sorgusu (bkz. `parse_keyword_query`). Kod ve numaralar
-    birebir eslenir.
+    An OR query with Turkish letter folding (`rag_search_fold`), question
+    words removed and F5 prefixes (see `parse_keyword_query`). Codes and
+    numbers are matched exactly.
     """
     tsquery = await compile_keyword_query(session, query)
     if tsquery is None:
@@ -1518,11 +1528,11 @@ async def keyword_search(
 def reciprocal_rank_fusion(
     rankings: list[list[int]], *, top_k: int, k: int = RRF_K
 ) -> list[tuple[int, float]]:
-    """Birden cok siralamayi tek siralamada birlestirir.
+    """Merges several rankings into one ranking.
 
-    Her siralamada bir ogenin katkisi `1 / (k + sira)`. Puanlar degil
-    SIRALAR kullanildigi icin olcekleri farkli sistemler (kosinus vs
-    ts_rank) karsilastirilabilir hale gelir.
+    An item's contribution in each ranking is `1 / (k + rank)`. Because RANKS
+    are used rather than scores, systems with different scales (cosine vs
+    ts_rank) become comparable.
     """
     scores: dict[int, float] = {}
     for ranking in rankings:
@@ -1541,14 +1551,13 @@ async def hybrid_search(
     query_text: str,
     top_k: int,
 ) -> list[tuple[int, float]]:
-    """Anlamsal + anahtar kelime aramasinin RRF ile birlesimi.
+    """Merge of semantic + keyword search with RRF.
 
-    Tek basina anlamsal arama, kelimenin kendisinin onemli oldugu
-    sorgularda kaybeder; tek basina anahtar kelime ise es anlamlilari
-    kaciririr. Ikisi birlikte calisir.
+    Semantic search alone loses on queries where the word itself matters;
+    keyword search alone misses synonyms. The two work together.
 
-    Her iki taraftan da `top_k`'nin iki kati cekilir: fuzyonda alt
-    siralardan yukari cikan ogeler olur, dar bir pencere onlari keserdi.
+    Twice `top_k` is pulled from each side: in the fusion some items rise
+    from lower ranks, and a narrow window would cut them off.
     """
     window = top_k * 2
     semantic = await search(session, index_id=index_id, query_vector=query_vector, top_k=window)
@@ -1559,14 +1568,14 @@ async def hybrid_search(
     )
 
 
-# --- Sorgu kumesi ------------------------------------------------------------
+# --- Query set ---------------------------------------------------------------
 
 
 def validate_queries(queries: list[dict[str, Any]], *, chunk_count: int) -> list[dict[str, Any]]:
-    """Sorgu kumesini dogrular.
+    """Validates the query set.
 
-    En sik hata, var olmayan bir parca sirasina atifta bulunmaktir; bu,
-    sessizce sifir recall uretir ve modelin kotu oldugu sanilir.
+    The most common mistake is referring to a chunk ordinal that does not
+    exist; this silently produces zero recall and the model is thought to be bad.
     """
     if not queries:
         raise ValidationError("Sorgu kumesi bos olamaz.", code="empty_query_set")
@@ -1597,7 +1606,7 @@ def validate_queries(queries: list[dict[str, Any]], *, chunk_count: int) -> list
                 "query": text,
                 "relevant_chunk_ordinals": ordinals,
                 "note": (str(entry["note"]).strip() if entry.get("note") else None),
-                # Uctan uca olcumde yanit buna karsi puanlanir; bos: puanlanmaz.
+                # In end-to-end measurement the answer is scored against this; empty: not scored.
                 "reference_answer": reference or None,
             }
         )
@@ -1637,7 +1646,7 @@ async def create_query_set(
     return query_set
 
 
-# --- Degerlendirme -----------------------------------------------------------
+# --- Evaluation --------------------------------------------------------------
 
 
 async def create_evaluation(
@@ -1721,19 +1730,20 @@ async def create_evaluation(
     return evaluation
 
 
-# --- Iptal ve calisma seridi ---------------------------------------------------
+# --- Cancellation and execution lane -------------------------------------------
 
-# Bitmis kayit: iptal edilemez.
+# Finished record: cannot be cancelled.
 INDEX_TERMINAL = frozenset({"ready", "failed", "cancelled"})
 EVALUATION_TERMINAL = frozenset({"completed", "failed", "cancelled"})
 
 
 def request_index_cancel(index: RagIndex) -> bool:
-    """Indeksleme iptal istegi; calisiyor muydu doner.
+    """Indexing cancel request; returns whether it was running.
 
-    Kuyruktaki kayit hemen `cancelled` olur. Calisani yurutucu kapatir:
-    istegi gorur, konteyneri durdurur; yarim vektorler yazilmaz, indeksin
-    onceki vektorleri silinmez (`workers/rag_runner.py`).
+    A queued record becomes `cancelled` right away. A running one is shut down
+    by the executor: it sees the request and stops the container; half-written
+    vectors are not written, the index's previous vectors are not deleted
+    (`workers/rag_runner.py`).
     """
     if index.status in INDEX_TERMINAL:
         raise ConflictError("Indeksleme zaten sonlanmis.", code="rag_terminal")
@@ -1751,7 +1761,7 @@ def mark_index_cancelled(index: RagIndex) -> None:
 
 
 def request_evaluation_cancel(evaluation: RagEvaluation) -> bool:
-    """RAG degerlendirmesi iptal istegi; calisiyor muydu doner."""
+    """RAG evaluation cancel request; returns whether it was running."""
     if evaluation.status in EVALUATION_TERMINAL:
         raise ConflictError("Degerlendirme zaten sonlanmis.", code="rag_terminal")
     evaluation.cancel_requested_at = utcnow()
@@ -1768,10 +1778,10 @@ def mark_evaluation_cancelled(evaluation: RagEvaluation) -> None:
 
 
 async def gpu_lane_busy(session: AsyncSession) -> bool:
-    """GPU'yu tutan ya da bekleyen is var mi.
+    """Whether any job holds or waits for the GPU.
 
-    Egitim, model degerlendirmesi, GPU disa aktarimi ya da acik bir cikarim
-    oturumu (bellek payini tutar) varsa GPU seridi doludur.
+    The GPU lane is busy if there is training, model evaluation, a GPU export
+    or an open inference session (it holds its memory share).
     """
     from app.models.enums import ExportStatus, JobStatus
     from app.models.evaluation import EvaluationRun
@@ -1803,11 +1813,11 @@ async def gpu_lane_busy(session: AsyncSession) -> bool:
 
 
 async def rag_queue(session: AsyncSession) -> tuple[str, str]:
-    """RAG isinin kuyrugu ve secimin nedeni.
+    """The RAG job's queue and the reason for the choice.
 
-    Nedenler: `single_lane` (birlesik bellek: her konteyner isi GPU
-    kuyrugunda), `configured_cpu`, `no_cuda`, `configured_gpu`, `gpu_idle`,
-    `gpu_busy`. GPU kuyrugundaki RAG konteyneri GPU alir
+    Reasons: `single_lane` (unified memory: every container job is in the GPU
+    queue), `configured_cpu`, `no_cuda`, `configured_gpu`, `gpu_idle`,
+    `gpu_busy`. A RAG container in the GPU queue gets a GPU
     (`workers/rag_runner.py`).
     """
     from app.core.config import settings

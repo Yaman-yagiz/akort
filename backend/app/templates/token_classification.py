@@ -1,4 +1,4 @@
-"""`token-classification` — varlik tanima (NER) ve token etiketleme."""
+"""`token-classification` — named entity recognition (NER) and token labeling."""
 
 from __future__ import annotations
 
@@ -14,17 +14,17 @@ from app.templates.common_config import ENCODER_MAX_SEQ_LENGTH, BaseTrainingConf
 class TokenClassificationConfig(BaseTrainingConfig):
     model_config = ConfigDict(extra="forbid")
 
-    # Erken durdurma: iyilesme durunca GPU saati harcamayi birak.
-    # 0 = kapali. Periyodik degerlendirme ve bir validation bolumu
-    # gerektirir; yoksa is TIKLAMA ANINDA degil, konteyner basinda
-    # acik bir hatayla reddedilir (bkz. common/early_stop.py).
+    # Early stopping: stop spending GPU hours once improvement stops.
+    # 0 = off. Needs periodic evaluation and a validation split;
+    # otherwise the job is rejected with a clear error at container start,
+    # not AT CLICK TIME (see common/early_stop.py).
     early_stopping_patience: int = Field(default=0, ge=0, le=50)
     early_stopping_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
 
-    # Modelin konum tablosunu asan uzunlugu on kontrol reddeder.
+    # Preflight rejects a length beyond the model's position table.
     max_seq_length: int = Field(default=256, ge=32, le=ENCODER_MAX_SEQ_LENGTH)
     label_scheme: Literal["BIO", "BIOES", "flat"] = "BIO"
-    # Alt-token'larda yalnizca ilk parcaya etiket verilir (standart yaklasim).
+    # For sub-tokens, only the first piece gets a label (the standard approach).
     label_all_subtokens: bool = Field(
         default=False,
         description=(

@@ -1,36 +1,36 @@
 #!/usr/bin/env bash
 #
-# .env'i kurulum profiline gore hazirlar (make env ve ./run.sh cagirir).
+# Prepares .env for the install profile (called by make env and ./run.sh).
 #
-#   scripts/init_env.sh                       profil makineden cikarilir
-#   scripts/init_env.sh --profile spark       profili acikca sec (spark|nvidia|mac|demo)
-#   scripts/init_env.sh --lan [--host ad]     ofis agina ac (web + S3 API); ENVIRONMENT=prod
-#   scripts/init_env.sh --local               yalnizca bu makine
-#   scripts/init_env.sh --tls | --no-tls      HTTPS (443) + S3 vekili (9443) ac / kapat
+#   scripts/init_env.sh                       profile is detected from the machine
+#   scripts/init_env.sh --profile spark       choose the profile explicitly (spark|nvidia|mac|demo)
+#   scripts/init_env.sh --lan [--host name]   office LAN access (web + S3 API); ENVIRONMENT=prod
+#   scripts/init_env.sh --local               this machine only
+#   scripts/init_env.sh --tls | --no-tls      turn HTTPS (443) + S3 proxy (9443) on / off
 #
-# TLS: ag icine acik ilk kurulumda varsayilan olarak ACIK (kurum ici CA,
-# scripts/make_certs.sh). Yerel kurulumda kapali; --tls ile acilabilir.
+# TLS: ON by default on a first install that is open to the network (in-house CA,
+# scripts/make_certs.sh). Off on a local install; --tls turns it on.
 #
-# Ilk kurulumda (.env yoksa):
-#   - SECRET_KEY, Postgres/MinIO/Grafana parolalari ve ilk admin parolasi
-#     RASTGELE uretilir; admin parolasi bir kez yazdirilir.
-#   - Profil, hesaplama saglayicisi ve demo hesap ayari profile gore yazilir.
-#   - spark profili ofis sunucusu kabul edilir: varsayilan olarak ag icine acilir.
-# .env varsa: SIRLARA DOKUNULMAZ (veritabani mevcut parolayla kuruldu). Yalnizca
-# acikca istenen profil / ag ayari guncellenir ve eksik DOCKER_GID eklenir.
+# On a first install (no .env):
+#   - SECRET_KEY, the Postgres/MinIO/Grafana passwords and the first admin password
+#     are generated RANDOMLY; the admin password is printed once.
+#   - The profile, compute provider and demo account setting are written per profile.
+#   - The spark profile is taken as an office server: it is opened to the network by default.
+# If .env exists: SECRETS ARE NOT TOUCHED (the database was set up with the current password).
+# Only an explicitly requested profile/network setting is updated; a missing DOCKER_GID is added.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${AKORT_ENV_FILE:-$ROOT/.env}"
 EXAMPLE="$ROOT/.env.example"
-# Yerel modellerin varsayilan dizini .env'in yanindaki volumes/ altinda (mutlak).
+# The default dir for local models is under volumes/ next to .env (absolute).
 MODELS_DEFAULT="$(cd "$(dirname "$ENV_FILE")" && pwd)/volumes/models"
 
 PROFILE=""
-EXPOSURE=""   # lan | local | "" (degistirme)
+EXPOSURE=""   # lan | local | "" (no change)
 HOST=""
-TLS=""        # 1 | 0 | "" (degistirme; ilk kurulumda aga acik = 1)
+TLS=""        # 1 | 0 | "" (no change; on a network-open first install = 1)
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -59,9 +59,9 @@ random_secret() {
   fi
 }
 
-# KEY=VALUE yazar: ilk tanimi yerinde degistirir, sonraki kopyalari siler (eski
-# `make env` SECRET_KEY'i sona EKLIYORDU; iki tanimda sonuncusu gecerlidir ve ilkini
-# degistirmek etkisiz kalirdi). Tanim yoksa sona ekler.
+# Writes KEY=VALUE: changes the first definition in place, deletes later copies (the old
+# `make env` APPENDED SECRET_KEY at the end; with two definitions the last one wins and
+# changing the first had no effect). Appends at the end if there is no definition.
 set_env() {
   python3 - "$ENV_FILE" "$1" "$2" <<'PY'
 import re
@@ -100,7 +100,7 @@ default_host() {
     printf '%s' "$name"
     return
   fi
-  # Ad cozulemiyorsa ilk yerel olmayan IPv4 adresi.
+  # If the name cannot be resolved, the first non-local IPv4 address.
   if command -v ip >/dev/null 2>&1; then
     ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1
   else
@@ -116,7 +116,7 @@ provider_for() {
   esac
 }
 
-# Adresin portu: semanin varsayilani (80/443) ise yazilmaz.
+# Port of the address: not written if it is the scheme's default (80/443).
 with_port() {
   local scheme="$1" host="$2" port="$3"
   if [[ ( "$scheme" == https && "$port" == 443 ) || ( "$scheme" == http && "$port" == 80 ) ]]; then
@@ -148,8 +148,8 @@ apply_exposure() {
   fi
   set_env AKORT_PUBLIC_HOST "$HOST"
   if [[ "$tls" == 1 ]]; then
-    # Tarayici S3'e web konteynerindeki HTTPS vekiliyle ulasir; MinIO'nun
-    # duz HTTP portu yalnizca bu makineye (host worker, yedekleme) acik kalir.
+    # The browser reaches S3 through the HTTPS proxy in the web container; MinIO's
+    # plain HTTP port stays open only to this machine (host worker, backup).
     web_url="$(with_port https "$HOST" "$web_tls_port")"
     s3_url="$(with_port https "$HOST" "$s3_tls_port")"
     set_env AKORT_S3_BIND 127.0.0.1
@@ -158,7 +158,7 @@ apply_exposure() {
     s3_url="$(with_port http "$HOST" "$minio_port")"
     [[ "$1" == lan ]] && set_env AKORT_S3_BIND 0.0.0.0 || set_env AKORT_S3_BIND 127.0.0.1
   fi
-  # Tarayici dosyalari imzali adresle dogrudan S3'ten indirir/yukler.
+  # The browser downloads/uploads files directly from/to S3 with signed URLs.
   set_env S3_PUBLIC_ENDPOINT "$s3_url"
   if [[ "$1" == lan ]]; then
     set_env CORS_ORIGINS "$web_url"
@@ -167,7 +167,7 @@ apply_exposure() {
   fi
 }
 
-# Var olan .env'in ag ayari (TLS acilip kapaninca adresler yeniden yazilir).
+# Network setting of an existing .env (addresses are rewritten when TLS is turned on/off).
 current_exposure() {
   [[ "$(get_env AKORT_LAN_BIND)" == 127.0.0.1 || -z "$(get_env AKORT_LAN_BIND)" ]] \
     && echo local || echo lan
@@ -193,17 +193,17 @@ if [[ ! -f "$ENV_FILE" ]]; then
   set_env AKORT_PROFILE "$PROFILE"
   set_env COMPUTE_PROVIDER "$(provider_for "$PROFILE")"
   case "$PROFILE" in
-    # Yerel gelistirme: bilinen parolali demo hesaplar isinize yarar ve
-    # disari acik degildir.
+    # Local development: demo accounts with known passwords are handy and
+    # are not exposed to the outside.
     mac|demo) set_env SEED_DEMO_USERS true ;;
     *) set_env SEED_DEMO_USERS false ;;
   esac
   if [[ -z "$EXPOSURE" ]]; then
-    # Ofisteki Spark bir sunucudur; diger profiller varsayilan olarak yerel.
+    # The Spark in the office is a server; other profiles are local by default.
     [[ "$PROFILE" == spark ]] && EXPOSURE=lan || EXPOSURE=local
   fi
-  # Ag icine acik kurulumda oturum belirtecleri ve parolalar ofis aginda
-  # sifreli tasinir: TLS varsayilan olarak acik.
+  # On a network-open install, session tokens and passwords travel encrypted
+  # over the office network: TLS is on by default.
   [[ -n "$TLS" ]] || { [[ "$EXPOSURE" == lan ]] && TLS=1 || TLS=0; }
   set_env AKORT_TLS "$TLS"
   apply_exposure "$EXPOSURE"
@@ -226,8 +226,8 @@ else
 fi
 
 if [[ "$FRESH" == 0 ]]; then
-  # .env.example'a sonradan eklenen degiskenler mevcut .env'e tasinir
-  # (ornekteki varsayilanlariyla; sirlara dokunulmaz).
+  # Variables added to .env.example later are carried into the existing .env
+  # (with the example's defaults; secrets are not touched).
   added=0
   while IFS= read -r line; do
     [[ "$line" =~ ^[A-Z_][A-Z0-9_]*= ]] || continue
@@ -236,61 +236,61 @@ if [[ "$FRESH" == 0 ]]; then
       printf '%s\n' "$line" >> "$ENV_FILE"
       echo "new setting added: ${key}"
       added=$((added + 1))
-      # Yerel model dizini ilk geldiginde depodaki varsayilan yolu alir; elle
-      # bosaltilmis (kapatilmis) bir ayara sonradan dokunulmaz.
+      # The local model dir takes the repo's default path when it first appears; a setting
+      # emptied (turned off) by hand is not touched later.
       if [[ "$key" == LOCAL_MODELS_DIR ]]; then
         set_env LOCAL_MODELS_DIR "$MODELS_DEFAULT"
         echo "  LOCAL_MODELS_DIR=$MODELS_DEFAULT (local models and uploads)"
       fi
     fi
   done < "$EXAMPLE"
-  # Elle duzenlenmis .env'de SECRET_KEY bos kalmis olabilir: sifreli saklanan
-  # kimlik bilgileri bu anahtara bagli oldugu icin bos birakilamaz.
+  # SECRET_KEY may have been left empty in a hand-edited .env: it cannot stay empty
+  # because credentials stored encrypted depend on this key.
   if [[ -z "$(get_env SECRET_KEY)" ]]; then
     set_env SECRET_KEY "$(random_secret 32)"
     echo "SECRET_KEY was empty; a new key was generated."
   fi
-  # Saklanan sirlarin ayri anahtari sonradan geldi. Eklemek guvenlidir: eski
-  # kayitlar SECRET_KEY ile okunmaya devam eder; yeni kayitlar bu anahtarla
-  # sifrelenir. Eskileri tasimak icin `make rotate-secrets`.
+  # The separate key for stored secrets came later. Adding it is safe: old
+  # records are still read with SECRET_KEY; new records are encrypted with
+  # this key. To migrate the old ones: `make rotate-secrets`.
   if [[ -z "$(get_env ENCRYPTION_KEY)" ]]; then
     set_env ENCRYPTION_KEY "$(random_secret 32)"
     echo "ENCRYPTION_KEY generated (stored secrets no longer share the session key)."
     echo "  After the services restart, move the old records: make rotate-secrets"
   fi
-  # Redis parolasi sonradan geldi. Veriye bagli degildir (Redis parolayi
-  # acilista okur): var olan kuruluma da guvenle eklenir.
+  # The Redis password came later. It is not tied to data (Redis reads the password
+  # at startup): it is safe to add to an existing install too.
   if [[ -z "$(get_env REDIS_PASSWORD)" ]]; then
     set_env REDIS_PASSWORD "$(random_secret 24)"
     echo "REDIS_PASSWORD generated (the queue now needs a password)."
   fi
-  # Alarm alicisinin token'i sonradan geldi (izleme profili, Alertmanager).
+  # The alert receiver's token came later (monitoring profile, Alertmanager).
   if [[ -z "$(get_env ALERT_WEBHOOK_TOKEN)" ]]; then
     set_env ALERT_WEBHOOK_TOKEN "$(random_secret 24)"
     echo "ALERT_WEBHOOK_TOKEN generated (Alertmanager -> platform webhooks)."
   fi
-  # Ag cikisi acik isler eskiden worker'in agina (Postgres, Redis) baglaniyordu.
+  # Jobs with network egress used to attach to the worker's network (Postgres, Redis).
   if [[ "$(get_env TRAINING_NETWORK)" == akort_internal ]]; then
     set_env TRAINING_NETWORK akort_egress
     echo "TRAINING_NETWORK akort_internal -> akort_egress (job containers cannot reach the database)."
   fi
 fi
 
-# macOS'ta 5000 portunu AirPlay Receiver tutar.
+# On macOS, AirPlay Receiver holds port 5000.
 if [[ "$(uname -s)" == Darwin && "$(get_env MLFLOW_PORT)" == 5000 ]]; then
   set_env MLFLOW_PORT 5001
   echo "macOS: MLFLOW_PORT 5000 -> 5001 (AirPlay uses 5000)."
 fi
 
-# Linux'ta worker'lar Docker soketine soketin grubuyla erisir.
+# On Linux, workers reach the Docker socket through the socket's group.
 if [[ "$(uname -s)" == Linux && -S /var/run/docker.sock ]] \
     && ! grep -qE '^DOCKER_GID=[0-9]+$' "$ENV_FILE"; then
   set_env DOCKER_GID "$(stat -c %g /var/run/docker.sock)"
   echo "DOCKER_GID added (the Docker socket's group)."
 fi
 
-# Yerel model dizini compose'da `create_host_path: false` ile baglanir: yoksa
-# servisler acilmaz. Kullanici (uid 1000 = API ve is konteyneri) yaratir.
+# The local model dir is mounted in compose with `create_host_path: false`: if it is
+# missing, the services do not start. The user (uid 1000 = API and job container) creates it.
 models_dir="$(get_env LOCAL_MODELS_DIR)"
 if [[ -n "$models_dir" && ! -d "$models_dir" ]]; then
   if mkdir -p "$models_dir" 2>/dev/null; then
@@ -300,8 +300,8 @@ if [[ -n "$models_dir" && ! -d "$models_dir" ]]; then
   fi
 fi
 
-# Ag icine acik kurulumda varsayilan sir kalmissa API zaten acilmaz
-# (ENVIRONMENT=prod, app/core/config.py). Burada nedenini once soyleriz.
+# If a default secret is left on a network-open install, the API does not start anyway
+# (ENVIRONMENT=prod, app/core/config.py). Here we say why, up front.
 if [[ "$(get_env ENVIRONMENT)" == prod ]]; then
   weak=()
   for key in SECRET_KEY POSTGRES_PASSWORD MINIO_ROOT_PASSWORD SEED_ADMIN_PASSWORD REDIS_PASSWORD; do

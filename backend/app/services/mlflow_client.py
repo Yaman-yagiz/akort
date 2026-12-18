@@ -1,9 +1,9 @@
-"""MLflow entegrasyonu (istege bagli ayna, ADR-0019).
+"""MLflow integration (optional mirror, ADR-0019).
 
-MLflow YALNIZCA run, parametre ve metrik kopyasi icindir. Model Registry
-KULLANILMAZ; versiyonlarin ve metriklerin dogruluk kaynagi PostgreSQL'dir ve
-arayuz MLflow'dan hicbir sey okumaz. `MLFLOW_TRACKING_URI` bossa buradaki her
-cagri hicbir sey yapmaz (servis kurulu degildir).
+MLflow is ONLY for copies of runs, parameters and metrics. The Model Registry
+is NOT USED; the source of truth for versions and metrics is PostgreSQL and the
+UI reads nothing from MLflow. If `MLFLOW_TRACKING_URI` is empty every call here
+does nothing (the service is not installed).
 """
 
 from __future__ import annotations
@@ -38,10 +38,10 @@ def _create_run_sync(experiment_name: str, run_name: str, tags: dict[str, str]) 
 async def create_run(
     *, experiment_name: str, run_name: str, tags: dict[str, str] | None = None
 ) -> str | None:
-    """MLflow'da bir run olusturur ve run_id dondurur.
+    """Creates a run in MLflow and returns the run_id.
 
-    MLflow erisilemezse egitim engellenmez; run_id None kalir ve bu durum
-    loglanir (izleme kaybi, is kaybi degil).
+    If MLflow is unreachable, training is not blocked; run_id stays None and this
+    is logged (a loss of tracking, not a loss of work).
     """
 
     if not settings.mlflow_enabled:
@@ -58,7 +58,7 @@ def _log_params_sync(run_id: str, params: dict[str, Any]) -> None:
     for key, value in params.items():
         try:
             client.log_param(run_id, key[:250], str(value)[:500])
-        except Exception:  # noqa: S112 - tek parametre hatasi run'i durdurmaz
+        except Exception:  # noqa: S112 - one bad parameter does not stop the run
             continue
 
 
@@ -89,7 +89,7 @@ def _log_metric_sync(run_id: str, key: str, value: float, step: int) -> None:
 
 
 async def log_metric(run_id: str, key: str, value: float, *, step: int = 0) -> None:
-    """Tek bir metrigi MLflow'a yazar (hata egitimi durdurmaz)."""
+    """Writes a single metric to MLflow (an error does not stop training)."""
     if not settings.mlflow_enabled:
         return
     try:

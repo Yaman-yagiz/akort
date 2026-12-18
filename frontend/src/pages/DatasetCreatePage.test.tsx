@@ -137,11 +137,11 @@ describe('Veri seti olusturma: dosya-once', () => {
     expect(screen.getByText('First 2 lines')).toBeInTheDocument()
     expect(screen.getAllByText(/Merhaba/).length).toBeGreaterThan(0)
 
-    // Sunucuya yalnizca dosyanin basi gonderilir.
+    // Only the head of the file is sent to the server.
     const detect = calls.find((call) => call.path.endsWith('/v1/dataset-formats/detect'))
     expect((detect?.body as { sample: string }).sample).toContain('"role": "user"')
 
-    // Ad dosya adindan, format tespitten dolar.
+    // The name is filled from the file name, the format from detection.
     expect(screen.getByDisplayValue('soc_triage')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText(/messages · LLM SFT/)).toBeInTheDocument())
 
@@ -203,9 +203,9 @@ describe('Veri seti olusturma: dosya-once', () => {
   })
 
   it('format listesi sunucudan gelir: 13 formatin hepsi, zorunlu alanlari ve ornek satiriyla', async () => {
-    // Form eskiden 7 sabit format (Turkce etiketlerle) sunuyordu; sablonlarin
-    // kabul ettigi tercih, ham metin, token, rerank, tablo ve gorsel
-    // formatlari arayuzden olusturulamiyordu.
+    // The form used to offer 7 fixed formats (with Turkish labels); the preference,
+    // raw text, token, rerank, table and image formats that the templates accept
+    // could not be created from the UI.
     const extra = [
       ['preference', 'text', ['chosen', 'prompt', 'rejected'], 'llm-orpo-lora'],
       ['raw-text', 'text', ['text'], 'llm-continued-pretrain'],
@@ -255,12 +255,12 @@ describe('Veri seti olusturma: dosya-once', () => {
 
   it('format icin ornek dosyayi indirir', async () => {
     const calls: Call[] = []
-    // jsdom `URL.createObjectURL` saglamaz; test sonunda eski hali geri konur.
+    // jsdom lacks `URL.createObjectURL`; the original is restored at the end of the test.
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
     const createObjectURL = vi.fn(() => 'blob:ornek')
     URL.createObjectURL = createObjectURL
     URL.revokeObjectURL = vi.fn()
-    // jsdom gezinmeyi desteklemez; indirme baglantisinin tiklandigi yeterli.
+    // jsdom does not support navigation; it is enough that the download link was clicked.
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     vi.stubGlobal(
       'fetch',
@@ -294,7 +294,7 @@ describe('Veri seti olusturma: dosya-once', () => {
   })
 })
 
-/* -------------------- Bilgiler, parcali yukleme ve ret yollari -------------------- */
+/* -------------------- Info, chunked upload and rejection paths -------------------- */
 
 const t = (key: string, options?: Record<string, unknown>) => String(i18n.t(key, options))
 const named = (label: string) => (name: string) => name.startsWith(label)
@@ -340,7 +340,7 @@ function mountCreate(extra: Record<string, unknown> = {}) {
 async function chooseFile(file: File) {
   await userEvent.upload(screen.getByLabelText(t('datasets.upload')), file)
   await screen.findByText(t('trainingForm.dataset.detected', { format: 'text-classification' }))
-  // Format tespitle dolar; sablon adi arayuz dilinde (sunucunun adi degil).
+  // Filled by format detection; the template name is in the UI language (not the server's name).
   const formatSelect = screen.getByRole('button', { name: named(t('datasets.format')) })
   await waitFor(() =>
     expect(formatSelect).toHaveTextContent(
@@ -393,7 +393,7 @@ describe('Veri seti olusturma: bilgiler, yukleme ve retler', () => {
     const seed = screen.getByRole('spinbutton', { name: t('datasets.seed') })
     await userEvent.clear(seed)
     await userEvent.type(seed, '7')
-    // Etikete gore tabakalama kapatilir.
+    // Stratification by label is turned off.
     await userEvent.click(
       screen.getByRole('switch', { name: t('trainingForm.dataset.stratifyLabel') }),
     )
@@ -416,7 +416,7 @@ describe('Veri seti olusturma: bilgiler, yukleme ve retler', () => {
       deidentified: true,
       tags: [],
     })
-    // Buyuk dosya tek istekte degil, parcalarla ve sirayla gider.
+    // A large file goes in chunks, in order, not in a single request.
     expect(post(`/v1/dataset-versions/${VERSION_ID}/files`)).toBeUndefined()
     expect(post(`/v1/dataset-versions/${VERSION_ID}/uploads`)?.body).toMatchObject({
       filename: 'soc.jsonl',
@@ -453,7 +453,7 @@ describe('Veri seti olusturma: bilgiler, yukleme ve retler', () => {
     const submit = screen.getByRole('button', { name: t('datasets.validate') })
     await userEvent.click(submit)
     const alert = await screen.findByText(t('errors.dataset_name_taken'))
-    // Ret, basilan dugmenin hemen ustunde (eskiden formun en basindaydi).
+    // The rejection shows right above the pressed button (it used to be at the top of the form).
     expect(alert.closest('[role="alert"]')!.nextElementSibling).toContainElement(submit)
     expect(screen.queryByTestId('dataset-path')).toBeNull()
   })
@@ -469,7 +469,8 @@ describe('Veri seti olusturma: bilgiler, yukleme ve retler', () => {
     await chooseFile(new File(['{"text":"a","label":"b"}\n'], 'soc.jsonl'))
     await userEvent.click(screen.getByRole('button', { name: t('datasets.validate') }))
 
-    // Formda kalip yeniden denemek ayni adla ikinci kayit isterdi (dataset_name_taken).
+    // Staying in the form and retrying would request a second record with the same name
+    // (dataset_name_taken).
     expect(await screen.findByTestId('dataset-path')).toHaveTextContent(
       '/app/datasets/d1?tab=files',
     )

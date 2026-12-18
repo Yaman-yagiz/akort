@@ -1,15 +1,15 @@
-"""Gercek donanim olcumleri ve olcumun KAYNAGI.
+"""Real hardware measurements and the SOURCE of the measurement.
 
-Konteyner icinden okunan degerler host'un gercek donanimini yansitmayabilir:
-macOS ve Windows'ta Docker ayri bir Linux VM'dir. Bu yuzden olcum su sirayla
-denenir ve her sonuc kaynagiyla birlikte dondurulur:
+Values read from inside a container may not reflect the host's real hardware:
+on macOS and Windows Docker is a separate Linux VM. So the measurement is tried
+in this order and each result is returned together with its source:
 
-1. `host-agent`  — host uzerinde calisan ajan (her isletim sisteminde dogru)
-2. `host-mount`  — Linux'ta read-only baglanmis /proc ve host koku
-3. `container`   — son care; degerler konteynere/VM'e aittir ve BOYLE etiketlenir
+1. `host-agent`  — an agent running on the host (correct on every operating system)
+2. `host-mount`  — on Linux, a read-only mounted /proc and host root
+3. `container`   — last resort; the values belong to the container/VM and are labelled AS SUCH
 
-UI her degerin yaninda kaynagi gosterir; "container" kaynagi acikca uyari
-uretir (Bolum 15.2 gozlemlenebilirlik ilkesi).
+The UI shows the source next to each value; the "container" source produces an
+explicit warning (Section 15.2 observability principle).
 """
 
 from __future__ import annotations
@@ -34,14 +34,15 @@ log = get_logger(__name__)
 AGENT_TIMEOUT_SECONDS = 4.0
 _agent_failure_logged = False
 
-# Olcum onbellegi (surec ici). Arayuz /dashboard/pulse, /infrastructure,
-# /hardware/* ve /queue uclarini her acik sekmede 10-20 sn'de bir yokluyor;
-# her istek ajana gidiyordu ve ajan `cpu_percent(interval=0.2)` ile 200 ms
-# bekliyordu (/infrastructure ayni istekte IKI kez). Birkac saniyelik bir
-# olcum bu ekranlar icin yeterince tazedir; daha taze olcum isteyen cagiran
-# (or. temizlik oncesi/sonrasi disk) `max_age=0` verir.
+# Measurement cache (in-process). The UI polls the /dashboard/pulse, /infrastructure,
+# /hardware/* and /queue endpoints every 10-20 s in every open tab; every request
+# went to the agent and the agent waited 200 ms with `cpu_percent(interval=0.2)`
+# (/infrastructure TWICE in the same request). A measurement a few seconds old is
+# fresh enough for these screens; a caller that wants a fresher measurement
+# (e.g. disk before/after cleanup) passes `max_age=0`.
 HOST_METRICS_TTL_SECONDS = 4.0
-# Bu yasa kadar olcum beklemeden dondurulur, tazeleme arka planda yapilir.
+# Up to this age it is returned without waiting for a measurement; refresh happens
+# in the background.
 HOST_METRICS_MAX_STALE_SECONDS = 60.0
 
 
@@ -93,8 +94,8 @@ class HostMetrics:
     memory_bandwidth_gbps: float | None = None
     suggested_profile: dict[str, Any] | None = None
     agent_version: str | None = None
-    # Olcumun yapildigi an (UTC). Onbellekten donen olcumde ne kadar eski
-    # oldugu buradan okunur.
+    # The moment the measurement was made (UTC). For a measurement returned from the
+    # cache, how old it is is read from here.
     measured_at: datetime | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -196,7 +197,7 @@ def _host_mount_available() -> bool:
 
 
 def _from_host_mount() -> HostMetrics | None:
-    """Linux'ta read-only baglanmis /proc ve host kokunden okur."""
+    """Reads from the read-only mounted /proc and host root on Linux."""
     if not _host_mount_available():
         return None
     try:
@@ -250,9 +251,9 @@ def _read_first_line(path: str) -> str | None:
         return None
 
 
-# ARM cekirdek kimlikleri (`CPU part`, uretici 0x41). /proc/cpuinfo ARM'da
-# "model name" satiri tasimaz; eskiden model "aarch64" diye gorunuyordu.
-# Kaynak: Arm Ltd. MIDR degerleri (lscpu ile ayni tablo).
+# ARM core ids (`CPU part`, implementer 0x41). /proc/cpuinfo on ARM does not carry a
+# "model name" line; the model used to show up as "aarch64".
+# Source: Arm Ltd. MIDR values (the same table as lscpu).
 ARM_CPU_PARTS = {
     "0xd0c": "Neoverse-N1",
     "0xd40": "Neoverse-V1",
@@ -269,9 +270,9 @@ ARM_CPU_PARTS = {
 
 
 def parse_cpu_model(text: str) -> str | None:
-    """/proc/cpuinfo icerigi -> islemci modeli; okunamazsa None.
+    """/proc/cpuinfo content -> processor model; None if it cannot be read.
 
-    x86: "model name". ARM: cekirdek turleri sayilarak ("10 x Cortex-X925 +
+    x86: "model name". ARM: by counting core types ("10 x Cortex-X925 +
     10 x Cortex-A725"; DGX Spark GB10).
     """
     parts: dict[str, int] = {}
@@ -301,16 +302,16 @@ def _read_cpu_model(path: str) -> str | None:
         return None
 
 
-# --- 3) Konteyner (son care) -------------------------------------------------
+# --- 3) Container (last resort) ----------------------------------------------
 
 
 def container_warning(system: str, release: str) -> str:
-    """Konteyner olcumunun uyarisi; isletim sistemine gore dogru yonlendirme.
+    """Warning for the container measurement; the right guidance for the operating system.
 
-    Docker Desktop (macOS, Windows) ayri bir Linux VM'idir: cekirdek surumu
-    `linuxkit` ya da WSL tasir ve degerler o VM'e aittir. Yerel Linux'ta
-    (Arch, DGX Spark) konteynerin okudugu cekirdek, RAM ve disk makinenin
-    kendisidir; dogrulanmis kaynak icin host bagi acilir.
+    Docker Desktop (macOS, Windows) is a separate Linux VM: the kernel version
+    carries `linuxkit` or WSL and the values belong to that VM. On native Linux
+    (Arch, DGX Spark) the kernel, RAM and disk the container reads are the machine
+    itself; the host mount is enabled for a verified source.
     """
     lowered = release.lower()
     if system == "Linux" and "linuxkit" not in lowered and "microsoft" not in lowered:
@@ -340,8 +341,8 @@ def _from_container() -> HostMetrics:
         cpu_logical=psutil.cpu_count(logical=True),
         cpu_physical=psutil.cpu_count(logical=False),
         cpu_usage_percent=psutil.cpu_percent(interval=0.1),
-        # /proc/cpuinfo konteynerde de host'undur (ad alani yok); mimari adi
-        # ("x86_64") model diye gosterilmez.
+        # /proc/cpuinfo is the host's in the container too (no namespace); the
+        # architecture name ("x86_64") is not shown as the model.
         cpu_model=_read_cpu_model("/proc/cpuinfo") or platform_module.processor() or None,
         ram_total_mb=int(memory.total / (1024 * 1024)),
         ram_used_mb=int((memory.total - memory.available) / (1024 * 1024)),
@@ -365,11 +366,11 @@ def _from_container() -> HostMetrics:
     return metrics
 
 
-# --- Toplayici ---------------------------------------------------------------
+# --- Collector ----------------------------------------------------------------
 
 
 async def _measure() -> HostMetrics:
-    """Olcumu en guvenilir kaynaktan alir (onbelleksiz)."""
+    """Takes the measurement from the most reliable source (no cache)."""
     metrics = await _from_agent()
     if metrics is not None:
         return metrics
@@ -380,8 +381,8 @@ async def _measure() -> HostMetrics:
             metrics.warnings.append("GPU telemetrisi icin host ajani onerilir: make agent")
         return metrics
 
-    # `cpu_percent(interval=0.1)` 100 ms uyur; olay dongusunde calistiginda
-    # o sure boyunca API'nin geri kalani da bekliyordu.
+    # `cpu_percent(interval=0.1)` sleeps 100 ms; when it ran on the event loop the
+    # rest of the API waited for that long as well.
     return await asyncio.to_thread(_from_container)
 
 
@@ -394,14 +395,14 @@ async def _measure_and_store() -> HostMetrics:
 
 
 def reset_host_metrics_cache() -> None:
-    """Onbellegi bosaltir (testler ve yapilandirma degisikligi icin)."""
+    """Clears the cache (for tests and configuration changes)."""
     _cache.value = None
     _cache.measured_at = 0.0
     _cache.inflight = None
 
 
 def _refresh_task() -> asyncio.Task[HostMetrics]:
-    """Suren tazeleme varsa onu, yoksa yenisini dondurur (tek ucus)."""
+    """Returns the refresh in progress if there is one, else a new one (single flight)."""
     loop = asyncio.get_running_loop()
     task = _cache.inflight
     if task is None or task.done() or task.get_loop() is not loop:
@@ -415,18 +416,20 @@ async def collect_host_metrics(
     max_age: float = HOST_METRICS_TTL_SECONDS,
     max_stale: float = HOST_METRICS_MAX_STALE_SECONDS,
 ) -> HostMetrics:
-    """Olcumu en guvenilir kaynaktan alir; taze olcum yeniden kullanilir.
+    """Takes the measurement from the most reliable source; a fresh one is reused.
 
-    - Olcum `max_age` saniyeden yeniyse oldugu gibi doner.
-    - `max_stale` saniyeden yeniyse BEKLEMEDEN doner ve arka planda
-      tazelenir (bayat-iken-dondur). Arayuz 10-20 sn'de bir yokladigi icin
-      yalnizca kisa bir TTL tek kullanicida hic ise yaramazdi: her yoklama
-      yine ajani beklerdi. Olcumun zamani `measured_at` ile yanitta tasinir.
-    - Daha eskiyse (ya da hic yoksa) olcum beklenir.
+    - If the measurement is newer than `max_age` seconds it is returned as is.
+    - If it is newer than `max_stale` seconds it is returned WITHOUT WAITING and
+      refreshed in the background (stale-while-revalidate). Since the UI polls
+      every 10-20 s, a short TTL alone would be useless for a single user: every
+      poll would still wait for the agent. The measurement time is carried in the
+      response as `measured_at`.
+    - If it is older (or there is none) the measurement is awaited.
 
-    Tek ucus: ayni anda gelen istekler TEK olcumu paylasir. Donen nesne
-    kopyadir; cagiranin degisikligi onbellege sizmaz. `max_age=0` her zaman
-    yeni olcum yapar ve baska cagiranin baslattigi olcume katilmaz.
+    Single flight: requests arriving at the same time share ONE measurement. The
+    returned object is a copy; the caller's changes do not leak into the cache.
+    `max_age=0` always makes a new measurement and does not join one started by
+    another caller.
     """
     if max_age <= 0:
         return copy.deepcopy(await _measure_and_store())
@@ -439,20 +442,20 @@ async def collect_host_metrics(
     task = _refresh_task()
     if cached is not None and age <= max(max_stale, max_age):
         return copy.deepcopy(cached)
-    # shield: bekleyen bir istek iptal edilirse (istemci koptu) olcum
-    # digerleri icin surer.
+    # shield: if a waiting request is cancelled (the client disconnected) the
+    # measurement continues for the others.
     return copy.deepcopy(await asyncio.shield(task))
 
 
-# Host olcumu guvenilir degilken (ajan yok) kullanilan kaynak.
+# Source used while the host measurement is not reliable (no agent).
 WORKER_MEASUREMENT_SOURCE = "worker"
 
 
 async def worker_gpus() -> list[dict[str, Any]]:
-    """GPU worker'inin NVML ile olctugu kart(lar); API konteyneri GPU goremez.
+    """The card(s) the GPU worker measured with NVML; the API container cannot see a GPU.
 
-    Olculen donanim sekmesi API konteynerinin okumasini gosterir ve orada GPU
-    yoktur: eskiden liste bos kaliyordu (Arch 4060, Spark GB10).
+    The measured hardware tab shows the API container's reading, and there is no GPU
+    there: the list used to stay empty (Arch 4060, Spark GB10).
     """
     from app.core.config import settings
 
@@ -486,14 +489,15 @@ async def worker_gpus() -> list[dict[str, Any]]:
 
 
 async def worker_measured_profile() -> dict[str, Any] | None:
-    """GPU worker'inin olctugu hizlandirici; host ajani yokken kullanilir.
+    """The accelerator measured by the GPU worker; used when there is no host agent.
 
-    API konteynerinde GPU yoktur ve kendi okumasi (CPU, RAM) macOS'ta
-    Docker VM'inindir; bu yuzden guvenilmez sayilir. GPU worker'i ise
-    `--gpus all` ile kosar ve karti NVML ile okur: fiziksel kartin olcumudur.
-    Arch'ta (RTX 4060, 2026-10-07) ajan yokken Donanim sayfasi "Olculemeyen
-    donanim (varsayim: 8 GB)" diyordu; oysa egitim on kontrolu ayni dugumun
-    olcumuyle calisiyordu. Mock saglayicinin dugumu sayilmaz (uydurmadir).
+    The API container has no GPU, and its own reading (CPU, RAM) on macOS belongs
+    to the Docker VM; so it is considered unreliable. The GPU worker, however, runs
+    with `--gpus all` and reads the card with NVML: it is a measurement of the
+    physical card. On Arch (RTX 4060, 2026-10-07) without an agent the Hardware page
+    said "Olculemeyen donanim (varsayim: 8 GB)" (unmeasured hardware), while the
+    training preflight ran with the same node's measurement. The mock provider's
+    node does not count (it is made up).
     """
     from app.core.config import settings
 
@@ -505,7 +509,7 @@ async def worker_measured_profile() -> dict[str, Any] | None:
     try:
         async with session_scope() as session:
             node = await current_node(session)
-    except Exception as exc:  # veritabani yoksa olcum de yoktur; sayfa dusmez
+    except Exception as exc:  # no database means no measurement; the page does not fail
         log.warning("host_metrics.worker_profile_unavailable", error=str(exc)[:200])
         return None
     if node is None or not node.gpu_model or not node.gpu_count:
@@ -528,10 +532,10 @@ async def worker_measured_profile() -> dict[str, Any] | None:
 
 
 async def detected_profile() -> dict[str, Any] | None:
-    """Olculen donanimdan turetilen kapasite profili.
+    """Capacity profile derived from the measured hardware.
 
-    Sira: host ajaninin onerisi -> (host olcumu guvenilmezse) GPU worker'inin
-    olcumu -> guvenilir host olcumu (yalnizca CPU).
+    Order: the host agent's suggestion -> (if the host measurement is unreliable) the
+    GPU worker's measurement -> the reliable host measurement (CPU only).
     """
     metrics = await collect_host_metrics()
     if metrics.suggested_profile:

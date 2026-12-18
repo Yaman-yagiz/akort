@@ -1,4 +1,4 @@
-"""Kurumsal katman: SSO kimligi, API token'lari, iki kisi onayi, kotalar, webhook'lar.
+"""Enterprise layer: SSO identity, API tokens, two-person approval, quotas, webhooks.
 
 Revision ID: 0017_enterprise_layer
 """

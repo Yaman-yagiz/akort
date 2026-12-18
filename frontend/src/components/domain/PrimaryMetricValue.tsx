@@ -5,10 +5,11 @@ import { metricLabel, type PrimaryMetric } from '@/lib/metrics'
 import { cn } from '@/lib/utils'
 
 /**
- * Birincil metrik hucresi: kisa ad, deger ve yon oku.
+ * Primary metric cell: short name, value and direction arrow.
  *
- * Yon SUNUCUDAN gelir (`lower_is_better`); arayuz anahtar adindan tahmin
- * etmez. Olculmemisse uydurma deger yerine "olculmedi" yazar.
+ * The direction comes FROM THE SERVER (`lower_is_better`); the UI does not
+ * guess it from the key name. If not measured it says "not measured" instead
+ * of a made-up value.
  */
 export function PrimaryMetricValue({
   metric,

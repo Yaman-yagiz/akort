@@ -1,69 +1,76 @@
-# ADR-0015: Yerel hesaplar için iki adımlı doğrulama (TOTP)
+# ADR-0015: Two-step verification (TOTP) for local accounts
 
-**Durum:** Kabul · **Tarih:** 2026-10-02 · **İlgili:** [ADR-0013](0013-oidc-sso.md) (SSO)
+**Status:** Accepted · **Date:** 2026-10-02 · **Related:** [ADR-0013](0013-oidc-sso.md) (SSO)
 
-## Bağlam
+## Context
 
-Platform ofis ağına açılırken yerel parolalı hesapların (özellikle acil durum yöneticisi)
-tek etkeni paroladır. `docs/security.md` bunu "MFA: Yok" olarak taşıyordu. SSO
-kullanan kurumda MFA'yı kimlik sağlayıcı yürütür (ADR-0013); ama SSO açık olsa da yerel
-yönetici hesabı kalır ve o hesap en değerli hedeftir.
+As the platform is opened to the office network, the only factor of local password
+accounts (especially the emergency administrator) is the password. `docs/security.md`
+carried this as "MFA: None". In an organization that uses SSO, the identity provider runs
+MFA (ADR-0013); but even with SSO on, the local administrator account remains, and that
+account is the most valuable target.
 
-## Karar
+## Decision
 
-1. **TOTP (RFC 6238)**: HMAC-SHA1, 6 hane, 30 sn. Bütün yaygın doğrulayıcı uygulamaların
-   varsayılanı; başka değer bazı uygulamalarda sessizce yanlış kod üretir. Saat kayması
-   için ±1 adım kabul edilir. Uygulama `app/core/totp.py`, RFC'nin resmi test
-   vektörleriyle sınanır; harici kütüphane yoktur.
-2. **Kurtarma kodları**: 10 adet, 10 karakter (karışan karakterler yok), tek kullanımlık.
-   Yalnızca **anahtarlı özetleri** (HMAC-SHA256, `SECRET_KEY`'den türetilmiş alt
-   anahtar) saklanır; veritabanı sızsa da çevrimdışı denenemez. Kodlar yalnızca üretildiği
-   yanıtta görünür.
-3. **Sır şifreli**: TOTP sırrı Fernet ile, MFA'ya özel alt anahtarla şifrelenir
-   (`core/crypto`, `purpose`). Kurum token'larıyla aynı anahtarı paylaşmaz.
-4. **Giriş iki adımlıdır ve parola tek başına oturum açmaz**: parola doğruysa 5 dakikalık
-   bir ara belirteç (`type=mfa`) döner; erişim belirteci olarak kabul edilmez. Kod ya da
-   kurtarma kodu doğrulanınca oturum açılır.
-5. **Zorunluluk rol bazlıdır** (`MFA_REQUIRED_ROLES`: `admin`, `admin,researcher`, `*`).
-   Varsayılan boş (isteğe bağlı): mevcut kurulumlar güncellemede kilitlenmez. Zorunlu
-   rolde MFA'sı olmayan kullanıcı parolayla girince **oturum açılmadan** kurulum ekranına
-   alınır (kurulum aynı ara belirteçle, `purpose=setup`). Politika sonradan açılırsa
-   eski oturumun yenileme belirteci reddedilir. Zorunlu rolde MFA kapatılamaz.
-6. **Kaba kuvvete karşı**: aynı TOTP adımı ikinci kez kabul edilmez; art arda
-   `MFA_MAX_FAILED_ATTEMPTS` (5) hatalı kod ikinci adımı `MFA_LOCKOUT_MINUTES` (15)
-   kilitler. Sayaç her hatada **kalıcı yazılır** (istek hatayla bittiği için oturum geri
-   alınır; önce commit edilmezse kaba kuvvet hiç sayılmazdı). Hatalar ve kilit denetim
-   kaydına yazılır (`auth.mfa_failed`, `auth.mfa_locked`).
-7. **MFA açılınca diğer oturumlar kapanır**: MFA'sız açılmışlardı. İstek yapan oturum yeni
-   belirteçle sürer.
-8. **Kapatma** parola **ve** geçerli kod ister. **Yönetici sıfırlaması** (cihaz kayboldu)
-   e-posta yazılarak onaylanır, hedefin bütün oturumlarını ve bekleyen ikinci adımını
-   kapatır; yönetici kendi MFA'sını bu yoldan kaldıramaz.
-9. **SSO kullanıcıları kapsam dışıdır**: MFA'yı kimlik sağlayıcı yürütür (Google 2 Adımlı
-   Doğrulama, Entra koşullu erişim...). Zorunluluk onlara uygulanmaz.
-10. **API token'ları MFA'yı yönetemez** (`auth` etiketi token'a kapalı). Token'lar ayrı
-    kimliklerdir; MFA açılmadan önce üretilmiş token'lar çalışmaya devam eder (iptal
-    Ayarlar'dan).
+1. **TOTP (RFC 6238)**: HMAC-SHA1, 6 digits, 30 s. This is the default of all common
+   authenticator apps; other values make some apps silently produce wrong codes. ±1 step
+   is accepted for clock drift. The implementation, `app/core/totp.py`, is tested with
+   the RFC's official test vectors; there is no external library.
+2. **Recovery codes**: 10 codes, 10 characters (no confusable characters), single use.
+   Only **keyed digests** (HMAC-SHA256 with a sub-key derived from `SECRET_KEY`) are
+   stored; even if the database leaks, they cannot be tried offline. The codes are
+   visible only in the response that generates them.
+3. **The secret is encrypted**: the TOTP secret is encrypted with Fernet using an
+   MFA-specific sub-key (`core/crypto`, `purpose`). It does not share a key with the
+   organization tokens.
+4. **Login has two steps, and the password alone does not open a session**: if the
+   password is correct, a 5-minute intermediate token (`type=mfa`) is returned; it is not
+   accepted as an access token. The session opens once the code or a recovery code is
+   verified.
+5. **The requirement is per role** (`MFA_REQUIRED_ROLES`: `admin`, `admin,researcher`,
+   `*`). The default is empty (optional): existing installs are not locked out on
+   update. A user in a required role without MFA who logs in with a password is taken to
+   the setup screen **without a session being opened** (setup uses the same intermediate
+   token, with `purpose=setup`). If the policy is turned on later, the refresh token of
+   an old session is rejected. MFA cannot be turned off in a required role.
+6. **Against brute force**: the same TOTP step is not accepted a second time;
+   `MFA_MAX_FAILED_ATTEMPTS` (5) wrong codes in a row lock the second step for
+   `MFA_LOCKOUT_MINUTES` (15). The counter is **written durably** on every failure (the
+   session is rolled back because the request ends with an error; without a commit
+   first, brute force would never be counted). Failures and the lock are written to the
+   audit log (`auth.mfa_failed`, `auth.mfa_locked`).
+7. **When MFA is turned on, other sessions are closed**: they were opened without MFA.
+   The session that made the request continues with a new token.
+8. **Turning it off** needs the password **and** a valid code. An **administrator
+   reset** (device lost) is confirmed by typing the e-mail address; it closes all of the
+   target's sessions and any pending second step. An administrator cannot remove their
+   own MFA this way.
+9. **SSO users are out of scope**: the identity provider runs MFA (Google 2-Step
+   Verification, Entra conditional access...). The requirement is not applied to them.
+10. **API tokens cannot manage MFA** (the `auth` tag is closed to tokens). Tokens are
+    separate identities; tokens created before MFA was turned on keep working
+    (revocation is in Settings).
 
-## Değerlendirilen ve seçilmeyenler
+## Considered and not chosen
 
-- **WebAuthn / donanım anahtarı (passkey):** oltalamaya dayanıklı ve daha güçlü; ama
-  tarayıcı API'si güvenli bağlam (HTTPS) ve alan adı (RP ID) ister, kurum içi CA ile
-  her makinede ayrı kurulum gerekir. TOTP her ortamda çalışır. İleride ikinci yöntem
-  olarak eklenebilir.
-- **E-posta/SMS kodu:** kurumda posta sunucusu ya da SMS ağ geçidi bağımlılığı ve zayıf
-  güvenlik (SIM değişimi). Seçilmedi.
-- **pyotp kütüphanesi:** 40 satırlık algoritma için bağımlılık eklemek yerine RFC test
-  vektörleriyle sınanan kendi uygulamamız.
+- **WebAuthn / hardware key (passkey):** phishing-resistant and stronger; but the browser
+  API needs a secure context (HTTPS) and a domain name (RP ID), and with an internal CA
+  each machine needs its own setup. TOTP works in every environment. It can be added
+  later as a second method.
+- **E-mail/SMS code:** a dependency on a mail server or SMS gateway in the organization,
+  and weak security (SIM swap). Not chosen.
+- **The pyotp library:** instead of adding a dependency for a 40-line algorithm, our own
+  implementation, tested with the RFC test vectors.
 
-## Doğrulama
+## Verification
 
-- `tests/test_mfa.py`: RFC 6238 vektörleri, pencere, tekrar kullanım, kurtarma kodu biçimi
-  ve özeti, politika matrisi; gerçek Postgres/Redis ile: parolanın tek başına oturum
-  açmaması, ara belirtecin erişim belirteci olmaması, kodun ve kurtarma kodunun bir kez
-  çalışması, 5 hatada kilit (429 + Retry-After) ve denetim, açılınca diğer oturumların
-  kapanması, kapatmanın parola ve kod istemesi, sırrın şifreli durması ve yanıtlara
-  sızmaması, zorunlu rolde oturum açılmadan kurulum, yönetici sıfırlaması, API token'ının
-  reddi.
-- Arayüz: giriş adımları, zorunlu kurulum (kodlar kaydedilmeden oturum açılmaz), Ayarlar
-  paneli ve yönetici sıfırlaması testleri; canlı tarayıcı gezintisi gerçek TOTP koduyla.
+- `tests/test_mfa.py`: RFC 6238 vectors, the window, reuse, recovery code format and
+  digest, the policy matrix; with real Postgres/Redis: the password alone not opening a
+  session, the intermediate token not being an access token, a code and a recovery code
+  working only once, a lock after 5 failures (429 + Retry-After) and auditing, other
+  sessions closing when MFA is turned on, turning it off needing the password and a
+  code, the secret staying encrypted and not leaking into responses, setup without a
+  session in a required role, administrator reset, rejection of an API token.
+- Interface: tests for the login steps, required setup (no session until the codes are
+  saved), the Settings panel and administrator reset; a live browser walkthrough with a
+  real TOTP code.

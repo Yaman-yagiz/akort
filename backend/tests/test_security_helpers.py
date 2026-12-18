@@ -1,4 +1,4 @@
-"""Guvenlik yardimcilarinin saf birim testleri (Docker gerektirmez)."""
+"""Pure unit tests of the security helpers (no Docker needed)."""
 
 from __future__ import annotations
 

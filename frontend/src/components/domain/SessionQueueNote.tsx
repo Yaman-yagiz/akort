@@ -2,9 +2,9 @@ import { useTranslation } from 'react-i18next'
 import type { InferenceSession } from '@/lib/types'
 
 /**
- * Kuyruktaki oturum NEYI bekliyor: kacinci sirada ve onunde calisan is.
- * Canli: egitimden sonra acilan oturum 20 dk "kuyrukta" kaldi; nedeni
- * (onundeki birikmis isler) hicbir yerde yazmiyordu.
+ * WHAT the queued session is waiting for: its place in line and the job running ahead.
+ * Live: a session opened after training stayed "queued" for 20 min; the reason
+ * (the backlog of jobs ahead of it) was not written anywhere.
  */
 export function SessionQueueNote({ session }: { session: InferenceSession }) {
   const { t } = useTranslation()

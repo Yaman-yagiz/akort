@@ -1,8 +1,8 @@
-"""Sahibi kalmamis is dizinlerinin temizligi (workers/workspace_gc.py).
+"""Cleanup of job directories without an owner (workers/workspace_gc.py).
 
-Canli (2026-10-09): kosucusu beklenmedik bir hatayla dusen yeniden siralayici
-egitiminin dizini (`akort_workspaces/90a9b551-...`) 20,2 GB tuttu ve diski on
-kontrol esigine dayadi. Kosucu dizini yalnizca kendi yolunun sonunda siliyordu.
+Live (2026-10-09): the directory of a reranker training whose runner died on an
+unexpected error (`akort_workspaces/90a9b551-...`) held 20.2 GB and pushed the disk to
+the preflight threshold. The runner only deleted the directory at the end of its own path.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def test_only_known_workspace_names_are_considered() -> None:
     assert classify(f"export-{run}") == ("export", run)
     assert classify(f"rag-{run}-rerank") == ("rag", run)
     assert classify(f"inference-{run}") == ("inference", run)
-    # Mac'te HF onbellegi ve yerel surec kaydi ayni kokte durur.
+    # On a Mac the HF cache and the local process record live under the same root.
     for name in ("hf-cache", ".workloads", f"{run}-yedek", "lost+found", f"rag-{run}"):
         assert classify(name) is None, name
 
@@ -87,12 +87,12 @@ async def test_the_sweep_removes_only_workspaces_nobody_owns(
     recent_dir = _workspace(tmp_path, str(recent), age=old)
     running_dir = _workspace(tmp_path, str(running), age=old)
     live_dir = _workspace(tmp_path, str(live), age=old)
-    # Kaydi olmayan (proje silinmis) eski dizin silinir, yenisi beklenir.
+    # An old directory without a record (project deleted) is deleted, a new one is kept.
     unknown_old = _workspace(tmp_path, f"eval-{uuid.uuid4()}", age=old)
     unknown_new = _workspace(tmp_path, f"export-{uuid.uuid4()}", age=timedelta(minutes=1))
     cache = _workspace(tmp_path, "hf-cache", age=old)
 
-    # Kaydi bitmis ama konteyneri hala listede: son-islem suruyor olabilir.
+    # The record is finished but its container is still listed: post-processing may be running.
     provider = FakeProvider(
         [
             Workload(

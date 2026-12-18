@@ -1,24 +1,24 @@
-# AI Model Training Platform - temel compose dosyasi.
-# Kullanim:
+# AI Model Training Platform - base compose file.
+# Usage:
 #   docker compose -f infra/docker-compose.yml up -d
-#   GPU (Arch / x86_64 + NVIDIA): -f infra/docker-compose.gpu.yml ek olarak
+#   GPU (Arch / x86_64 + NVIDIA): add -f infra/docker-compose.gpu.yml
 #   NVIDIA DGX Spark: -f infra/docker-compose.gpu.yml -f infra/docker-compose.spark.yml
-#   Veri host dizinlerinde: -f infra/docker-compose.datadir.yml ek olarak (en sona)
-#   Dev:  -f infra/docker-compose.dev.yml ek olarak
-#   Izleme: --profile monitoring
+#   Data in host directories: add -f infra/docker-compose.datadir.yml (last)
+#   Dev:  add -f infra/docker-compose.dev.yml
+#   Monitoring: --profile monitoring
 #
-# Cekilen tum imajlar linux/amd64 ve linux/arm64 icin yayinlanir (docker
-# manifest inspect ile denetlendi); egitim imajlari yerelde derlenir (Makefile).
+# Every pulled image is published for linux/amd64 and linux/arm64 (checked with
+# docker manifest inspect); training images are built locally (Makefile).
 
-# Proje adi urunle ayni: konteynerler akort-<servis>-N, ag akort_internal,
-# volume'ler akort_<ad>. Eski `mtp` kurulumunun verisi icin:
-# scripts/migrate_compose_project.sh (eski volume'leri kopyalar, silmez).
-# DIKKAT: .env'deki COMPOSE_PROJECT_NAME bu adi EZER.
+# The project name matches the product: containers akort-<service>-N, network
+# akort_internal, volumes akort_<name>. For the data of an old `mtp` install:
+# scripts/migrate_compose_project.sh (copies the old volumes, does not delete them).
+# WARNING: COMPOSE_PROJECT_NAME in .env OVERRIDES this name.
 name: akort
 
-# Docker'in varsayilan json-file surucusu logu SINIRSIZ buyutur: aylarca acik
-# kalan bir API ya da worker diski doldurur. Her servis en fazla
-# DOCKER_LOG_MAX_SIZE x DOCKER_LOG_MAX_FILE tutar (varsayilan 20 MB x 5).
+# Docker's default json-file driver grows logs WITHOUT LIMIT: an API or worker
+# left running for months fills the disk. Each service keeps at most
+# DOCKER_LOG_MAX_SIZE x DOCKER_LOG_MAX_FILE (default 20 MB x 5).
 x-logging: &default-logging
   driver: json-file
   options:
@@ -38,13 +38,13 @@ x-backend-env: &backend-env
   S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
   MINIO_ROOT_USER: ${MINIO_ROOT_USER:-mtp-minio}
   MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-mtp-minio}
-  # MinIO'ya KMS anahtari verildiyse API kovalara varsayilan SSE-S3 kurar
-  # (services/object_encryption.py); verilmediyse bos kalir.
+  # If MinIO was given a KMS key, the API sets default SSE-S3 on the buckets
+  # (services/object_encryption.py); otherwise this stays empty.
   S3_ENCRYPTION: ${MINIO_KMS_SECRET_KEY:+sse-s3}
-  # Bos = MLflow kapali (ADR-0019); `http://mlflow:5000` ile compose.sh servisi acar.
+  # Empty = MLflow off (ADR-0019); with `http://mlflow:5000` compose.sh starts the service.
   MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
   SECRET_KEY: ${SECRET_KEY:?SECRET_KEY tanimli olmali}
-  # Saklanan sirlarin ayri anahtari (bos = SECRET_KEY) ve dondurmede onceki anahtarlar.
+  # Separate key for stored secrets (empty = SECRET_KEY) and previous keys during rotation.
   ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
   SECRET_KEY_PREVIOUS: ${SECRET_KEY_PREVIOUS:-}
   ENCRYPTION_KEY_PREVIOUS: ${ENCRYPTION_KEY_PREVIOUS:-}
@@ -53,69 +53,69 @@ x-backend-env: &backend-env
   LOG_FORMAT: ${LOG_FORMAT:-json}
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
   COMPUTE_PROVIDER: ${COMPUTE_PROVIDER:-mock}
-  # Bos = donanim OLCULUR (host ajani). Belirli bir kart varsayilmaz.
+  # Empty = the hardware is MEASURED (host agent). No specific card is assumed.
   GPU_NAME: ${GPU_NAME:-}
   GPU_VRAM_TOTAL_MB: ${GPU_VRAM_TOTAL_MB:-8188}
   PLATFORM_API_URL: http://api:8000
-  # Ag cikisi acik islerin agi: yalnizca MinIO, MLflow ve API (asagida
-  # `egress`). Postgres ve Redis bu agda DEGILDIR; worker bunu her launch'ta
-  # denetler (compute/egress.py).
+  # Network for jobs with network egress on: only MinIO, MLflow and the API
+  # (`egress` below). Postgres and Redis are NOT on this network; the worker checks
+  # this on every launch (compute/egress.py).
   TRAINING_NETWORK: akort_egress
-  # Ag cikisi kapali islerin agi (asagida `isolated`, internal: true). Adi
-  # sabittir; worker agin internal oldugunu her launch'ta denetler.
+  # Network for jobs with network egress off (`isolated` below, internal: true). The
+  # name is fixed; the worker checks on every launch that the network is internal.
   TRAINING_ISOLATED_NETWORK: akort_isolated
-  # false: egitim/degerlendirme/export/RAG konteyneri internete CIKAMAZ
-  # (HF Hub yayini haric); model paylasilan HF onbelleginde olmalidir.
+  # false: training/evaluation/export/RAG containers CANNOT reach the internet
+  # (except HF Hub publishing); the model must be in the shared HF cache.
   ALLOW_TRAINING_EGRESS: ${ALLOW_TRAINING_EGRESS:-true}
-  # HF Hub yayininin ayni anda actigi yukleme baglantisi; 0 = hf_xet ayarlar.
+  # Upload connections HF Hub publishing opens at the same time; 0 = hf_xet decides.
   HUB_UPLOAD_CONCURRENCY: ${HUB_UPLOAD_CONCURRENCY:-4}
-  # GPU kuyrugundaki bir isin en uzun suresi (saat); is belirteci en az bu kadar yasar.
+  # Longest duration of a job in the GPU queue (hours); the job token lives at least this long.
   TRAINING_JOB_TIMEOUT_HOURS: ${TRAINING_JOB_TIMEOUT_HOURS:-24}
   TRAINING_AUTO_RESUME_MAX: ${TRAINING_AUTO_RESUME_MAX:-3}
-  # Is konteynerinin S3 kimligi: scoped = ise ozel gecici kimlik (MinIO STS),
-  # root = eski davranis (onerilmez). Ayrinti: backend/app/core/config.py.
+  # S3 identity of the job container: scoped = temporary per-job identity (MinIO STS),
+  # root = old behaviour (not recommended). Details: backend/app/core/config.py.
   S3_CREDENTIAL_MODE: ${S3_CREDENTIAL_MODE:-scoped}
   SCOPED_CREDENTIALS_TTL_HOURS: ${SCOPED_CREDENTIALS_TTL_HOURS:-72}
   HOST_WORKSPACE_ROOT: /workspaces
-  # Docker-out-of-Docker (BUG-DEPLOY-2/3): /workspaces asagidaki `workspaces`
-  # named volume'udur; egitim konteynerine AYNI volume'un kosu alt dizini
-  # baglanir (Docker Engine >= 26). HF onbellegi kosular arasinda paylasilir.
-  # Adlar `volumes:` altinda `name:` ile SABITTIR (proje adindan bagimsiz).
-  # Host dizini kullanan kurulum: infra/docker-compose.datadir.yml.
+  # Docker-out-of-Docker (BUG-DEPLOY-2/3): /workspaces is the `workspaces` named
+  # volume below; the training container gets the run subdirectory of the SAME
+  # volume mounted (Docker Engine >= 26). The HF cache is shared across runs.
+  # The names are FIXED with `name:` under `volumes:` (independent of the project name).
+  # Install that uses a host directory: infra/docker-compose.datadir.yml.
   TRAINING_WORKSPACE_VOLUME: akort_workspaces
   TRAINING_HF_CACHE_VOLUME: akort_hf-cache
-  # Bellek guvenligi (bkz. backend/app/core/config.py). Varsayilanlar ayrik
-  # GPU icindir ve davranisi degistirmez; DGX Spark overlay'i birlesik
-  # bellege gore doldurur.
+  # Memory safety (see backend/app/core/config.py). The defaults are for discrete
+  # GPUs and do not change behaviour; the DGX Spark overlay sets them for unified
+  # memory.
   TRAINING_CUDA_MEMORY_FRACTION: ${TRAINING_CUDA_MEMORY_FRACTION:-0}
   VLLM_GPU_MEMORY_UTILIZATION: ${VLLM_GPU_MEMORY_UTILIZATION:-0.85}
   TRAINING_HOST_MEMORY_RESERVE_MB: ${TRAINING_HOST_MEMORY_RESERVE_MB:-8192}
   TRAINING_MIN_MEM_AVAILABLE_MB: ${TRAINING_MIN_MEM_AVAILABLE_MB:-0}
   TRAINING_MEMORY_WAIT_SECONDS: ${TRAINING_MEMORY_WAIT_SECONDS:-0}
   TRAINING_CPU_JOB_MEMORY_LIMIT_MB: ${TRAINING_CPU_JOB_MEMORY_LIMIT_MB:-0}
-  # Is konteynerinin host RAM siniri: -1 otomatik (bos bellek eksi pay), 0 yok.
+  # Host RAM limit of the job container: -1 automatic (free memory minus headroom), 0 none.
   TRAINING_JOB_MEMORY_LIMIT_MB: ${TRAINING_JOB_MEMORY_LIMIT_MB:--1}
   TRAINING_JOB_MEMORY_HEADROOM_MB: ${TRAINING_JOB_MEMORY_HEADROOM_MB:-1536}
-  # glibc: buyuk tahsisler mmap ile, serbest kalinca geri verilir. 0 = kapali.
+  # glibc: large allocations use mmap and are returned once freed. 0 = off.
   TRAINING_JOB_MALLOC_MMAP_THRESHOLD: ${TRAINING_JOB_MALLOC_MMAP_THRESHOLD:-131072}
   TRAINING_MAX_VRAM_MB_LIMIT: ${TRAINING_MAX_VRAM_MB_LIMIT:-1048576}
   CPU_WORKER_MAX_JOBS: ${CPU_WORKER_MAX_JOBS:-4}
-  # GPU kuyrugunun eszamanli is sayisi. 1: isler sirayla. >1: bellek defteri
-  # devreye girer (services/admission.py); isler tahmini bellekleri butceye
-  # sigdikca yan yana kosar, sigmayan bekler.
+  # Number of concurrent jobs in the GPU queue. 1: jobs run one at a time. >1: the
+  # memory ledger kicks in (services/admission.py); jobs run side by side while their
+  # estimated memory fits the budget, the ones that do not fit wait.
   GPU_WORKER_MAX_JOBS: ${GPU_WORKER_MAX_JOBS:-1}
-  # Birlesik bellekte platform hizmetlerinin (PostgreSQL, MinIO, API, isciler)
-  # butceden dusulen bosta kullanimi (MB).
+  # On unified memory: idle usage of the platform services (PostgreSQL, MinIO, API,
+  # workers) that is subtracted from the budget (MB).
   ADMISSION_PLATFORM_BASE_MB: ${ADMISSION_PLATFORM_BASE_MB:-8192}
-  # CPU kuyrugundaki bir isin en uzun suresi (saat; disa aktarim, RAG).
+  # Longest duration of a job in the CPU queue (hours; export, RAG).
   CPU_JOB_TIMEOUT_HOURS: ${CPU_JOB_TIMEOUT_HOURS:-6}
-  # RAG gommesi: auto (GPU bostaysa GPU), cpu ya da gpu.
+  # RAG embedding: auto (GPU if the GPU is idle), cpu or gpu.
   RAG_DEVICE: ${RAG_DEVICE:-auto}
-  # Birlesik bellekte konteyner isleri tek seritte (Spark katmani true yapar).
+  # On unified memory, container jobs run in a single lane (the Spark layer sets true).
   UNIFIED_MEMORY_SINGLE_LANE: ${UNIFIED_MEMORY_SINGLE_LANE:-false}
   CHECKPOINT_ROOT_PATH: /data
   DISK_USAGE_THRESHOLD_PERCENT: ${DISK_USAGE_THRESHOLD_PERCENT:-85}
-  # Egitim surerken disk bu yuzdeyi asarsa checkpoint yazilarak durdurulur (0 = kapali).
+  # Disk above this percentage during training: write a checkpoint and stop (0 = off).
   DISK_RUNTIME_STOP_PERCENT: ${DISK_RUNTIME_STOP_PERCENT:-95}
   DEFAULT_KEEP_BEST_N: ${DEFAULT_KEEP_BEST_N:-1}
   DEFAULT_KEEP_LAST_N: ${DEFAULT_KEEP_LAST_N:-2}
@@ -123,30 +123,30 @@ x-backend-env: &backend-env
   HOST_AGENT_TOKEN: ${HOST_AGENT_TOKEN:-}
   HOST_PROC_PATH: ${HOST_PROC_PATH:-}
   HOST_ROOT_PATH: ${HOST_ROOT_PATH:-}
-  # Bos = otomatik: olcum, olcum yoksa acikca isaretlenen yedek profil.
+  # Empty = automatic: the measurement, or an explicitly marked fallback profile if none.
   DEFAULT_HARDWARE_PROFILE: ${DEFAULT_HARDWARE_PROFILE:-}
   HF_TOKEN: ${HF_TOKEN:-}
   HF_HOME: /cache/hf
-  # Konteyner yolunda llama.cpp imajin icindedir ve bunlar bos kalir;
-  # host yolunda (local-process) API'nin GGUF hedefini kabul edip
-  # etmeyecegini bilmesi icin gereklidir. Yolun varligi host'ta denetlenir.
+  # On the container path llama.cpp is inside the image and these stay empty;
+  # on the host path (local-process) the API needs them to know whether it can
+  # accept the GGUF target. The path's existence is checked on the host.
   LLAMA_CPP_DIR: ${LLAMA_CPP_DIR:-}
   LLAMA_QUANTIZE: ${LLAMA_QUANTIZE:-}
-  # Yerel modeller (GitHub #4): MUTLAK host yolu; dizin doluysa compose.sh
-  # docker-compose.localmodels.yml / .ollama.yml ile ayni yolla baglar.
+  # Local models (GitHub #4): ABSOLUTE host path; if set, compose.sh mounts the
+  # directory at the same path via docker-compose.localmodels.yml / .ollama.yml.
   LOCAL_MODELS_DIR: ${LOCAL_MODELS_DIR:-}
   OLLAMA_MODELS_DIR: ${OLLAMA_MODELS_DIR:-}
-  # GGUF oturum motoru: NVIDIA'da imaj, Mac'te host'taki llama-server.
+  # GGUF session engine: the image on NVIDIA, the host's llama-server on Mac.
   INFERENCE_LLAMACPP_IMAGE: ${INFERENCE_LLAMACPP_IMAGE:-akort/inference-llamacpp:1}
   LLAMA_SERVER_BIN: ${LLAMA_SERVER_BIN:-}
   SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@example.com}
   SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-akort123!.}
-  # Bilinen parolali demo hesaplar (researcher@/viewer@example.com). Yalnizca
-  # yerel gelistirme (mac, demo profilleri); ofis sunucusunda kapali.
+  # Demo accounts with known passwords (researcher@/viewer@example.com). Local
+  # development only (mac, demo profiles); off on the office server.
   SEED_DEMO_USERS: ${SEED_DEMO_USERS:-false}
-  # prod: varsayilan ya da zayif sirlarla acilis reddedilir (config.py).
+  # prod: startup is refused with default or weak secrets (config.py).
   ENVIRONMENT: ${ENVIRONMENT:-dev}
-  # Kurumsal SSO (OIDC). OIDC_ISSUER bos = SSO kapali. Ayrinti: ADR-0013.
+  # Enterprise SSO (OIDC). Empty OIDC_ISSUER = SSO off. Details: ADR-0013.
   OIDC_ISSUER: ${OIDC_ISSUER:-}
   OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
   OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
@@ -163,10 +163,10 @@ x-backend-env: &backend-env
   OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-akort-api}
   AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-0}
   WEBHOOK_ALLOW_PRIVATE_TARGETS: ${WEBHOOK_ALLOW_PRIVATE_TARGETS:-false}
-  # .env.example'da belgelenen ayarlar konteynere de ulasir. Eskiden burada
-  # yoklardi: .env'e yazilan METRICS_TOKEN, giris hiz siniri ya da oturum
-  # sureleri konteynerde SESSIZCE uygulanmiyordu (host worker'lar .env'i
-  # okudugu icin uygulaniyordu). test_every_documented_setting_reaches_the_containers.
+  # Settings documented in .env.example also reach the containers. They used to be
+  # missing here: METRICS_TOKEN, the login rate limit or session lifetimes written
+  # to .env were SILENTLY not applied in the containers (host workers applied them
+  # because they read .env). test_every_documented_setting_reaches_the_containers.
   ACCESS_TOKEN_TTL_MINUTES: ${ACCESS_TOKEN_TTL_MINUTES:-30}
   REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-14}
   JOB_TOKEN_TTL_MINUTES: ${JOB_TOKEN_TTL_MINUTES:-720}
@@ -174,17 +174,17 @@ x-backend-env: &backend-env
   LOGIN_RATE_LIMIT_PER_IP_EMAIL: ${LOGIN_RATE_LIMIT_PER_IP_EMAIL:-10}
   LOGIN_RATE_LIMIT_PER_IP: ${LOGIN_RATE_LIMIT_PER_IP:-100}
   LOGIN_RATE_LIMIT_PER_EMAIL: ${LOGIN_RATE_LIMIT_PER_EMAIL:-50}
-  # Iki adimli dogrulama (ADR-0015). Bos = istege bagli.
+  # Two-factor authentication (ADR-0015). Empty = optional.
   MFA_REQUIRED_ROLES: ${MFA_REQUIRED_ROLES:-}
   MFA_ISSUER: ${MFA_ISSUER:-Akort}
   MFA_MAX_FAILED_ATTEMPTS: ${MFA_MAX_FAILED_ATTEMPTS:-5}
   MFA_LOCKOUT_MINUTES: ${MFA_LOCKOUT_MINUTES:-15}
   MFA_CHALLENGE_TTL_MINUTES: ${MFA_CHALLENGE_TTL_MINUTES:-5}
   METRICS_TOKEN: ${METRICS_TOKEN:-}
-  # Alertmanager -> /internal/alerts paylasilan token'i (bos = alici kapali).
+  # Shared token for Alertmanager -> /internal/alerts (empty = receiver off).
   ALERT_WEBHOOK_TOKEN: ${ALERT_WEBHOOK_TOKEN:-}
   METRICS_ALLOWED_NETWORKS: ${METRICS_ALLOWED_NETWORKS:-}
-  # Bos: prod disinda acik, prod'da kapali (/api/docs, /api/redoc, /api/openapi.json).
+  # Empty: on outside prod, off in prod (/api/docs, /api/redoc, /api/openapi.json).
   API_DOCS_ENABLED: ${API_DOCS_ENABLED:-}
   STREAM_TICKET_TTL_SECONDS: ${STREAM_TICKET_TTL_SECONDS:-60}
   SSE_ALLOW_QUERY_TOKEN: ${SSE_ALLOW_QUERY_TOKEN:-true}
@@ -194,7 +194,7 @@ x-backend-env: &backend-env
   S3_BUCKET_EXPORTS: ${S3_BUCKET_EXPORTS:-exports}
   S3_BUCKET_CACHE: ${S3_BUCKET_CACHE:-cache}
   SCOPED_CREDENTIALS_TRAINING_TTL_HOURS: ${SCOPED_CREDENTIALS_TRAINING_TTL_HOURS:-168}
-  # Is konteynerinin sikilastirilmasi (P7; docs/security.md).
+  # Job container hardening (P7; docs/security.md).
   JOB_SHM_SIZE: ${JOB_SHM_SIZE:-8g}
   JOB_READ_ONLY_ROOTFS: ${JOB_READ_ONLY_ROOTFS:-true}
   JOB_TMPFS_SIZE: ${JOB_TMPFS_SIZE:-4g}
@@ -203,9 +203,9 @@ x-backend-env: &backend-env
 services:
   postgres:
     logging: *default-logging
-    # pgvector/pgvector:pg16 = ayni PostgreSQL 16, uzerine pgvector kurulu.
-    # Ayri bir vektor veritabani servisi eklemek yerine (ADR-0012) mevcut
-    # Postgres kullanilir; yedekleme ve islem butunlugu bedava gelir.
+    # pgvector/pgvector:pg16 = the same PostgreSQL 16 with pgvector installed.
+    # Instead of adding a separate vector database service (ADR-0012) the existing
+    # Postgres is used; backups and transactional integrity come for free.
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
@@ -232,9 +232,9 @@ services:
     logging: *default-logging
     image: ${VALKEY_IMAGE:-valkey/valkey:8.1-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f}
     restart: unless-stopped
-    # Parola komut satirina yazilmaz (`ps` ve `docker inspect` Cmd'de
-    # gorunurdu): kapsayicinin icinde yalnizca sahibinin okuyabildigi bir
-    # yapilandirma dosyasina yazilir; valkey-server tini altinda baslar.
+    # The password is not put on the command line (it showed in `ps` and in the
+    # `docker inspect` Cmd): it is written to a config file inside the container
+    # that only its owner can read; valkey-server starts under tini.
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD tanimli olmali (./run.sh ya da make env uretir)}
     command:
@@ -253,17 +253,17 @@ services:
       retries: 10
     networks: [internal]
 
-  # MinIO 2025-10'da yalnizca kaynak kod dagitimina gecti; `quay.io/minio/*`
-  # ve `minio/*` imajlari artik anonim cekilemiyor (401, BUG-DEPLOY-1). Temiz
-  # kurulum bu yuzden burada duser.
+  # In 2025-10 MinIO moved to source-only distribution; the `quay.io/minio/*`
+  # and `minio/*` images can no longer be pulled anonymously (401, BUG-DEPLOY-1).
+  # A clean install therefore fails here.
   #
-  # Yerine: Pigsty'nin topluluk catali (pgsty/minio). Ayni MinIO kod tabani
-  # ve veri bicimi (mevcut `minio-data` volume'u oldugu gibi kullanilir);
-  # surum ETIKETI ve index DIGEST'i ile sabit, linux/amd64 + linux/arm64
-  # (manifest ile denetlendi, 2026-09-26). Imajda `mc` ve `curl` vardir.
-  # Kurum aynasi ya da kendi derlemeniz icin MINIO_IMAGE ile degistirin;
-  # scripts/restore.sh tatbikati da imaji buradan (docker compose config) okur.
-  # Uzun vadeli S3 alternatifleri (SeaweedFS, Garage, RustFS): docs/hardware/nvidia-linux.tr.md.
+  # Replacement: Pigsty's community fork (pgsty/minio). Same MinIO code base
+  # and data format (the existing `minio-data` volume is used as is);
+  # pinned by version TAG and index DIGEST, linux/amd64 + linux/arm64
+  # (checked with the manifest, 2026-09-26). The image has `mc` and `curl`.
+  # For an organization mirror or your own build, change it with MINIO_IMAGE;
+  # the scripts/restore.sh drill also reads the image from here (docker compose config).
+  # Long-term S3 alternatives (SeaweedFS, Garage, RustFS): docs/hardware/nvidia-linux.tr.md.
   minio:
     logging: *default-logging
     image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372}
@@ -272,23 +272,23 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-mtp-minio}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-mtp-minio}
-      # Duragan veri sifrelemesi (SSE-S3) icin yerlesik KMS anahtari:
-      # `<ad>:<32 bayt base64>`. Bos: sifreleme yok. Anahtar kaybolursa sifreli
-      # nesneler okunamaz; yedekten ayri saklayin (docs/install.md).
+      # Built-in KMS key for encryption at rest (SSE-S3):
+      # `<name>:<32 bytes base64>`. Empty: no encryption. If the key is lost, the
+      # encrypted objects cannot be read; store it apart from the backup (docs/install.md).
       MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:-}
-    # S3 API tarayicinin indirme/yukleme icin imzali adresle konustugu uctur:
-    # ofis sunucusunda (AKORT_LAN_BIND=0.0.0.0) ag icine acilir, imzasiz
-    # istek reddedilir. Konsol MinIO root kimligiyle girilir: yalnizca yerel
-    # (SSH tuneli: ssh -L 9001:127.0.0.1:9001 <sunucu>).
-    # TLS kipinde tarayici S3'e web konteynerindeki HTTPS vekiliyle (9443)
-    # ulasir; o zaman AKORT_S3_BIND=127.0.0.1 (init_env.sh yazar).
+    # The S3 API is the endpoint the browser talks to with signed URLs for downloads/
+    # uploads: on the office server (AKORT_LAN_BIND=0.0.0.0) it is open to the
+    # network, unsigned requests are rejected. The console logs in with the MinIO root
+    # identity: local only (SSH tunnel: ssh -L 9001:127.0.0.1:9001 <server>).
+    # In TLS mode the browser reaches S3 through the HTTPS proxy in the web container
+    # (9443); then AKORT_S3_BIND=127.0.0.1 (written by init_env.sh).
     ports:
       - "${AKORT_S3_BIND:-${AKORT_LAN_BIND:-127.0.0.1}}:${MINIO_PORT:-9000}:9000"
       - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio-data:/data
-    # HTTP canlilik ucu her MinIO surumunde vardir; `mc ready` imajdaki mc'ye
-    # baglidir.
+    # The HTTP liveness endpoint exists in every MinIO version; `mc ready` depends
+    # on the mc in the image.
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
       interval: 10s
@@ -298,17 +298,17 @@ services:
 
   mlflow:
     logging: *default-logging
-    # Suruculer imajda (infra/mlflow/Dockerfile): acilis internet istemez.
+    # The drivers are in the image (infra/mlflow/Dockerfile): startup needs no internet.
     build:
       context: ./mlflow
     image: akort/mlflow:1
-    # Istege bagli ayna (ADR-0019): `.env`'de MLFLOW_TRACKING_URI=http://mlflow:5000
-    # ise scripts/compose.sh bu profili kendisi acar.
+    # Optional mirror (ADR-0019): if `.env` has MLFLOW_TRACKING_URI=http://mlflow:5000,
+    # scripts/compose.sh turns this profile on by itself.
     profiles: [mlflow]
     restart: unless-stopped
-    # Kovalari API acilisi olusturur (tek seferlik `minio-init` konteyneri
-    # kaldirildi); MLflow yalnizca artifact yazarken `artifacts` kovasina
-    # ihtiyac duyar, S3'in ayakta olmasi yeter.
+    # API startup creates the buckets (the one-off `minio-init` container was
+    # removed); MLflow needs the `artifacts` bucket only when it writes artifacts,
+    # so S3 being up is enough.
     depends_on:
       postgres:
         condition: service_healthy
@@ -325,8 +325,8 @@ services:
       --backend-store-uri postgresql+psycopg2://${POSTGRES_USER:-mtp}:${POSTGRES_PASSWORD:-mtp}@postgres:5432/${POSTGRES_DB:-mtp}?options=-csearch_path%3Dmlflow
       --default-artifact-root s3://artifacts/mlflow
       --serve-artifacts
-    # Kimlik dogrulamasi yok ve artifact'lari MinIO root kimligiyle sunar:
-    # proje yetkilerini atlatmasin diye yalnizca yerel.
+    # No authentication, and it serves artifacts with the MinIO root identity:
+    # local only, so that it cannot bypass project permissions.
     ports:
       - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
     healthcheck:
@@ -342,12 +342,12 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-      # Kaynak commit'i: scripts/compose.sh doldurur (scripts/git_revision.sh).
+      # Source commit: filled in by scripts/compose.sh (scripts/git_revision.sh).
       args:
         GIT_REVISION: ${GIT_REVISION:-unknown}
     image: akort/api:1
     restart: unless-stopped
-    # Host ajanina Linux'tan da ulasilabilsin (macOS/Windows'ta yerlesik).
+    # Make the host agent reachable from Linux too (built in on macOS/Windows).
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -355,14 +355,14 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      # Kovalar API acilisinda olusturulur (storage.ensure_buckets_with_retry).
+      # The buckets are created at API startup (storage.ensure_buckets_with_retry).
       minio:
         condition: service_healthy
     environment:
       <<: *backend-env
       RUN_SEED: ${RUN_SEED:-true}
-    # Ag icinden API'ye web (nginx) uzerinden, `/api/` ile erisilir. Dogrudan
-    # port yalnizca yerel: host worker'lari (mac profili) ve araclar icin.
+    # From the network the API is reached through web (nginx) under `/api/`. The
+    # direct port is local only: for host workers (mac profile) and tools.
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
@@ -378,11 +378,11 @@ services:
     image: akort/api:1
     pull_policy: never
     restart: unless-stopped
-    # Kapanirken kosan is konteyneri once SIGTERM alir (egitim iptal
-    # checkpoint'ini yazar, 30 sn) ve silinir; worker bunu bitirmeden
-    # SIGKILL almamali (workers/supervision.py).
+    # On shutdown the running job container first gets SIGTERM (training writes
+    # its cancel checkpoint, 30 s) and is removed; the worker must not get
+    # SIGKILL before that finishes (workers/supervision.py).
     stop_grace_period: 75s
-    # Host ajanina Linux'tan da ulasilabilsin (macOS/Windows'ta yerlesik).
+    # Make the host agent reachable from Linux too (built in on macOS/Windows).
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -394,17 +394,17 @@ services:
       <<: *backend-env
       NODE_HOSTNAME: ${COMPUTE_PROVIDER:-mock}-node-0
       DOCKER_HOST: tcp://docker-proxy:2375
-    # Egitim yalnizca burada calisir (Bolum 0.2). Worker Docker'a SOKETLE
-    # degil, `docker-proxy` uzerinden erisir: yalnizca kullandigi API
-    # bolumleri acik (konteyner, imaj, ag, birim, info). API container'i
-    # Docker'a hic erisemez.
+    # Training runs only here (Section 0.2). The worker reaches Docker NOT through
+    # the SOCKET but through `docker-proxy`: only the API sections it uses are
+    # open (container, image, network, volume, info). The API container cannot
+    # reach Docker at all.
     volumes:
       - workspaces:/workspaces
       - hf-cache:/cache/hf
       - checkpoint-data:/data
     entrypoint: []
     command: ["arq", "app.workers.gpu_worker.WorkerSettings"]
-    # arq, calisma dongusu saglikliyken Redis'e bir saglik anahtari yazar.
+    # arq writes a health key to Redis while its run loop is healthy.
     healthcheck:
       test:
         - CMD
@@ -418,18 +418,18 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
-    # Cikarim oturumuna (vLLM konteyneri) kapasite olcumu, RAG yanit uretimi ve
-    # saglik denetimi icin ulasir. Worker hicbir port DINLEMEZ: is konteynerleri
-    # bu aglarda worker'a baglanamaz; Postgres ve Redis yine bu aglarda degil.
+    # Reaches the inference session (vLLM container) for capacity measurement, RAG
+    # answer generation and health checks. The worker LISTENS on no port: job containers
+    # cannot connect to it on these networks; Postgres and Redis are still not on them.
     networks: [internal, egress, isolated, docker-api]
 
-  # Docker API vekili. Soket YALNIZCA burada (salt okunur) baglidir; worker'lar
-  # `DOCKER_HOST` ile buna baglanir ve yalnizca kullandiklari bolumleri gorur:
-  # konteynerler, imajlar, aglar, birimler, info, surum, ping (POST bu
-  # bolumlerde acik). exec baslatma, build, commit, swarm, sistem, eklentiler,
-  # sirlar ve olaylar KAPALI. Kalan risk: konteyner olusturma govdesi
-  # denetlenmez (privileged konteyner yine istenebilir); tam cozum rootless
-  # Docker ya da ayri runner host'u (docs/security.md).
+  # Docker API proxy. The socket is mounted ONLY here (read-only); workers
+  # connect to it via `DOCKER_HOST` and see only the sections they use:
+  # containers, images, networks, volumes, info, version, ping (POST is open in
+  # these sections). exec start, build, commit, swarm, system, plugins,
+  # secrets and events are OFF. Remaining risk: the container create body is
+  # not inspected (a privileged container can still be requested); the full fix is
+  # rootless Docker or a separate runner host (docs/security.md).
   docker-proxy:
     logging: *default-logging
     image: tecnativa/docker-socket-proxy:v0.5.0
@@ -451,7 +451,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     security_opt:
       - no-new-privileges:true
-    # Yalnizca worker'larin gordugu ic ag; host'a port acilmaz.
+    # Internal network seen only by the workers; no port is opened on the host.
     networks: [docker-api]
 
   worker-cpu:
@@ -462,11 +462,11 @@ services:
     image: akort/api:1
     pull_policy: never
     restart: unless-stopped
-    # Kapanirken kosan is konteyneri once SIGTERM alir (egitim iptal
-    # checkpoint'ini yazar, 30 sn) ve silinir; worker bunu bitirmeden
-    # SIGKILL almamali (workers/supervision.py).
+    # On shutdown the running job container first gets SIGTERM (training writes
+    # its cancel checkpoint, 30 s) and is removed; the worker must not get
+    # SIGKILL before that finishes (workers/supervision.py).
     stop_grace_period: 75s
-    # Host ajanina Linux'tan da ulasilabilsin (macOS/Windows'ta yerlesik).
+    # Make the host agent reachable from Linux too (built in on macOS/Windows).
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -478,7 +478,7 @@ services:
       <<: *backend-env
       NODE_HOSTNAME: cpu-node-0
       DOCKER_HOST: tcp://docker-proxy:2375
-    # Export ve RAG indeksleme de konteyner baslatir (vekil uzerinden, bkz. worker-gpu).
+    # Export and RAG indexing also start containers (through the proxy, see worker-gpu).
     volumes:
       - workspaces:/workspaces
       - hf-cache:/cache/hf
@@ -498,9 +498,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
-    # Cikarim oturumuna (vLLM konteyneri) kapasite olcumu, RAG yanit uretimi ve
-    # saglik denetimi icin ulasir. Worker hicbir port DINLEMEZ: is konteynerleri
-    # bu aglarda worker'a baglanamaz; Postgres ve Redis yine bu aglarda degil.
+    # Reaches the inference session (vLLM container) for capacity measurement, RAG
+    # answer generation and health checks. The worker LISTENS on no port: job containers
+    # cannot connect to it on these networks; Postgres and Redis are still not on them.
     networks: [internal, egress, isolated, docker-api]
 
   web:
@@ -516,11 +516,11 @@ services:
     depends_on:
       api:
         condition: service_started
-    # Tek ag ici giris noktasi. Ofis sunucusunda AKORT_LAN_BIND=0.0.0.0
-    # (ya da sunucunun ag adresi); gelistirme makinesinde varsayilan yerel.
-    # HTTPS (443) ve S3 vekili (9443): infra/docker-compose.tls.yml.
+    # The single entry point on the network. On the office server AKORT_LAN_BIND=0.0.0.0
+    # (or the server's network address); on a development machine local by default.
+    # HTTPS (443) and the S3 proxy (9443): infra/docker-compose.tls.yml.
     environment:
-      # CSP'deki S3 kokeni (veri seti onizlemeleri, imzali indirmeler).
+      # S3 origin in the CSP (dataset previews, signed downloads).
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
     ports:
       - "${AKORT_LAN_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
@@ -533,15 +533,15 @@ services:
     restart: unless-stopped
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      # `rule_files` bu yolu arar; baglanmazsa Prometheus kurali sessizce atlar
-      # ve Alerts sayfasi bos kalir.
+      # `rule_files` looks for this path; if it is not mounted, Prometheus silently
+      # skips the rules and the Alerts page stays empty.
       - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     networks: [internal]
 
-  # Prometheus kurallarinin alarmlarini platformun webhook'larina iletir
+  # Forwards the alerts of the Prometheus rules to the platform's webhooks
   # (infra/alertmanager/alertmanager.yml, `POST /internal/alerts`).
   alertmanager:
     logging: *default-logging
@@ -550,7 +550,7 @@ services:
     restart: unless-stopped
     environment:
       ALERT_WEBHOOK_TOKEN: ${ALERT_WEBHOOK_TOKEN:-}
-    # Yapilandirma ortam degiskeni okumaz: token acilista dosyaya yazilir.
+    # The config does not read env vars: the token is written to a file at startup.
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
@@ -587,8 +587,8 @@ volumes:
   prometheus-data:
   grafana-data:
   alertmanager-data:
-  # Egitim konteynerleri bu iki volume'u ADIYLA baglar (TRAINING_*_VOLUME);
-  # ad proje adindan (-p / COMPOSE_PROJECT_NAME) bagimsiz olmali.
+  # Training containers mount these two volumes BY NAME (TRAINING_*_VOLUME);
+  # the name must not depend on the project name (-p / COMPOSE_PROJECT_NAME).
   hf-cache:
     name: akort_hf-cache
   checkpoint-data:
@@ -599,26 +599,26 @@ networks:
   internal:
     name: akort_internal
     driver: bridge
-  # Ag cikisi kapali (ALLOW_TRAINING_EGRESS=false) is konteynerlerinin agi
-  # (BUG-DEPLOY-17). `internal: true`: varsayilan ag gecidi yoktur, konteyner
-  # internete cikamaz. Yalnizca isin ihtiyac duydugu servisler baglidir:
-  # MinIO (veri/checkpoint), MLflow (metrik), API (olay bildirimi). Postgres
-  # ve Redis bu agda DEGILDIR. Worker bu agi yaratmaz; yoksa ya da internal
-  # degilse is baslatilmaz.
+  # Network for job containers with network egress off (ALLOW_TRAINING_EGRESS=false)
+  # (BUG-DEPLOY-17). `internal: true`: there is no default gateway, the container
+  # cannot reach the internet. Only the services the job needs are attached:
+  # MinIO (data/checkpoints), MLflow (metrics), API (event reporting). Postgres
+  # and Redis are NOT on this network. The worker does not create this network; if
+  # it is missing or not internal, the job is not started.
   isolated:
     name: akort_isolated
     driver: bridge
     internal: true
-  # Ag cikisi ACIK (varsayilan) is konteynerlerinin agi. Eskiden bu isler
-  # `internal` aga baglaniyordu ve Postgres ile Redis'e (kuyruk) dogrudan
-  # ulasabiliyordu: bir modelin yukleme kodu (trust_remote_code, pickle
-  # agirlik) kuyruga is yazip worker uzerinden Docker soketine erisebilirdi.
-  # Burada yalnizca isin ihtiyac duydugu servisler vardir: MinIO, MLflow, API.
+  # Network for job containers with network egress ON (default). These jobs used to
+  # be attached to the `internal` network and could reach Postgres and Redis (the
+  # queue) directly: a model's loading code (trust_remote_code, pickle weights)
+  # could write a job to the queue and reach the Docker socket through the worker.
+  # Only the services the job needs are here: MinIO, MLflow, API.
   egress:
     name: akort_egress
     driver: bridge
-  # Worker'lar ile Docker API vekili arasindaki ag. Disari cikisi yok; API,
-  # veritabani ve is konteynerleri bu agda degildir.
+  # Network between the workers and the Docker API proxy. No egress; the API,
+  # the database and job containers are not on this network.
   docker-api:
     name: akort_docker_api
     driver: bridge

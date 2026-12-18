@@ -1,4 +1,4 @@
-"""Veri seti format dogrulayici testleri (Bolum 6.3)."""
+"""Tests for the dataset format validators (Section 6.3)."""
 
 from __future__ import annotations
 

@@ -136,7 +136,7 @@ const BENCHMARK: InferenceBenchmark = {
   created_at: '2026-10-01T10:05:00Z',
 }
 
-/** Akisli yanit: OpenAI bicimli SSE govdesi. */
+/** Streaming response: an OpenAI-style SSE body. */
 function sse(events: string[]): Response {
   const encoder = new TextEncoder()
   return new Response(
@@ -151,8 +151,8 @@ function sse(events: string[]): Response {
 }
 
 function routes(session: InferenceSession, extra: Record<string, unknown> = {}) {
-  // `unstubAllGlobals` kurulumdaki ResizeObserver taklidini de kaldirir;
-  // olcum grafigi (ResponsiveContainer) onu ister.
+  // `unstubAllGlobals` also removes the ResizeObserver mock from setup;
+  // the measurement chart (ResponsiveContainer) needs it.
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -216,7 +216,7 @@ describe('Cikarim oturumu sayfasi', () => {
       stream: true,
       messages: [{ role: 'user', content: 'Başkent neresi?' }],
     })
-    // Model alani istemciden gelmez; vekil oturumun modeline sabitler.
+    // The model field does not come from the client; the proxy pins it to the session's model.
     expect((call?.body as Record<string, unknown>).model).toBeUndefined()
     expect(findRawKeys(document.body)).toEqual([])
   })
@@ -227,7 +227,7 @@ describe('Cikarim oturumu sayfasi', () => {
         sse(['{"choices":[{"delta":{"content":"Tamam"},"finish_reason":"stop"}]}', '[DONE]']),
     })
     mount()
-    // Her alanin altinda ne yaptigi yazar; kavramlar (bagam, token) acilir kutuda.
+    // Each field says below it what it does; concepts (context, token) are in a collapsible box.
     expect(await screen.findByText(t('inference.playground.temperatureHint'))).toBeInTheDocument()
     expect(screen.getByText(t('inference.playground.topPHint'))).toBeInTheDocument()
     expect(screen.getByText(t('inference.playground.systemHint'))).toBeInTheDocument()
@@ -255,7 +255,7 @@ describe('Cikarim oturumu sayfasi', () => {
   })
 
   it('sistem istemi her mesajda o anki haliyle gider; degistirilince sonraki istek yenisini tasir', async () => {
-    // Kullanici: "Ingilizce" sonra "Italyanca" diye degistirdi, cevap degismedi.
+    // User report: changed it to "English", then "Italian"; the answer did not change.
     let answer = 0
     const { calls } = routes(makeSession(), {
       [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () => {
@@ -287,7 +287,7 @@ describe('Cikarim oturumu sayfasi', () => {
       .map((c) => (c.body as { messages: Array<{ role: string; content: string }> }).messages)
     expect(bodies[0][0]).toEqual({ role: 'system', content: 'Answer in English.' })
     expect(bodies[1][0]).toEqual({ role: 'system', content: 'Rispondi in italiano.' })
-    // Gecmis de gider: onceki soru ve cevap ikinci istekte vardir.
+    // The history goes too: the previous question and answer are in the second request.
     expect(bodies[1].map((m) => m.content)).toEqual([
       'Rispondi in italiano.',
       'Soru bir',
@@ -305,14 +305,14 @@ describe('Cikarim oturumu sayfasi', () => {
     const system = await screen.findByRole('textbox', { name: t('inference.playground.system') })
     const note = () => screen.queryByText(t('inference.playground.systemChanged'))
     await userEvent.type(system, 'Answer in English.')
-    expect(note()).toBeNull() // henuz cevap yok
+    expect(note()).toBeNull() // no answer yet
     await userEvent.type(
       screen.getByRole('textbox', { name: t('inference.playground.message') }),
       'Merhaba',
     )
     await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
     expect(await screen.findByText('Tamam')).toBeInTheDocument()
-    expect(note()).toBeNull() // cevap ayni istemle uretildi
+    expect(note()).toBeNull() // the answer was generated with the same prompt
     await userEvent.type(system, ' Rispondi in italiano.')
     expect(note()).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: t('inference.playground.clear') }))
@@ -385,7 +385,7 @@ describe('Cikarim oturumu sayfasi', () => {
     await userEvent.click(await screen.findByRole('button', { name: t('inference.rag.corpus') }))
     await userEvent.click(await screen.findByRole('option', { name: 'hukuk-korpusu' }))
     await userEvent.click(await screen.findByRole('button', { name: t('inference.rag.index') }))
-    // Hazir olmayan indeks sunulmaz.
+    // An index that is not ready is not offered.
     expect(screen.queryByRole('option', { name: /yarim/ })).toBeNull()
     await userEvent.click(await screen.findByRole('option', { name: /bge-m3 · BAAI\/bge-m3/ }))
 
@@ -403,15 +403,15 @@ describe('Cikarim oturumu sayfasi', () => {
       retrieval_mode: 'vector',
       rerank: false,
     })
-    // Istem uctan uca degerlendirmedeki ile ayni: sunucunun kurdugu metin gider.
+    // The prompt is the same as in the end-to-end evaluation: the text built by the server is sent.
     const chat = calls.find((c) => c.path.endsWith('/v1/chat/completions'))
     expect((chat?.body as { messages: unknown[] }).messages).toEqual([
       { role: 'system', content: found.prompt.system },
       { role: 'user', content: found.prompt.user },
     ])
-    // Ekranda soru yalin kalir; kaynaklar cevabin altinda.
+    // On screen the question stays plain; the sources are below the answer.
     expect(screen.getByText('Fesih nasıl yapılır?')).toBeInTheDocument()
-    // Cevap parcalara karsi denetlenir; kaynakta olmayan sayi uyarilir.
+    // The answer is checked against the chunks; a number not in the sources is flagged.
     const grounding = await screen.findByTestId('turn-grounding')
     expect(grounding).toHaveTextContent(t('inference.rag.unsupportedNumbers', { numbers: '8' }))
     const checked = calls.find((c) => c.path === '/v1/rag/grounding')
@@ -472,7 +472,7 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(
       await screen.findByText(t('inference.rag.needEmbed', { model: 'BAAI/bge-m3' })),
     ).toBeInTheDocument()
-    // Mesaj gonderilmedi: taslak duruyor, sohbet istegi yok.
+    // The message was not sent: the draft stays, there is no chat request.
     expect(calls.some((c) => c.path.endsWith('/v1/chat/completions'))).toBe(false)
 
     await userEvent.click(screen.getByRole('button', { name: t('inference.rag.prepareEmbed') }))
@@ -526,7 +526,7 @@ describe('Cikarim oturumu sayfasi', () => {
     const call = calls.find((c) => c.path.endsWith('/v1/embeddings'))
     expect(call?.body).toEqual({ input: ['kira sözleşmesi', 'kiracının feshi'] })
 
-    // API ornekleri gomme ucunu gosterir.
+    // The API examples show the embedding endpoint.
     await userEvent.click(screen.getByRole('tab', { name: t('inference.detail.tabs.access') }))
     expect(screen.getAllByText(/\/embeddings/).length).toBeGreaterThan(0)
     expect(screen.getByText(t('inference.access.poolingLimits'))).toBeInTheDocument()
@@ -712,15 +712,15 @@ describe('Cikarim oturumu sayfasi', () => {
   }
 
   it('sohbet sekme degisince ve oturuma geri donunce kaybolmaz', async () => {
-    // Canli testte bulundu: sekme degisince ya da listeden donunce gecmis
-    // tamamen siliniyordu (yalnizca bilesenin icindeydi).
+    // Found in a live test: switching tabs or coming back from the list wiped the
+    // history completely (it was only inside the component).
     routes(makeSession(), {
       [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: reply,
     })
     const first = mount()
     await ask('Başkent neresi?')
     expect(await screen.findByText('Ankara.')).toBeInTheDocument()
-    // Baglam gostergesi: istem + uretilen = 15; oturumun baglami 2048.
+    // Context indicator: prompt + generated = 15; the session's context is 2048.
     expect(screen.getByTestId('context-used')).toHaveTextContent(
       t('inference.playground.context', { used: formatNumber(15), max: formatNumber(2048) }),
     )
@@ -730,11 +730,11 @@ describe('Cikarim oturumu sayfasi', () => {
     expect(screen.getByText('Ankara.')).toBeInTheDocument()
     expect(screen.getByText('Başkent neresi?')).toBeInTheDocument()
 
-    // Oturuma yeniden katilmak: sayfa kapanip yeniden acilir.
+    // Rejoining the session: the page is closed and reopened.
     first.unmount()
     mount()
     expect(await screen.findByText('Ankara.')).toBeInTheDocument()
-    // Sekme deposunda kullaniciya ozel anahtarla durur.
+    // Kept in tab storage under a user-specific key.
     expect(sessionStorage.getItem('akort.inference-chat')).toContain(chatKey('u1', SESSION_ID))
   })
 
@@ -763,8 +763,8 @@ describe('Cikarim oturumu sayfasi', () => {
   })
 
   it('reddedilen mesaj gecmisten cikar, kutuya doner; sonraki istek onu tasimaz', async () => {
-    // Canli testte bulundu: baglami asan mesaj gecmiste kaliyor, sonraki her
-    // kisa mesaj da onunla gidip sessizce bos yanit aliyordu.
+    // Found in a live test: a message over the context stayed in the history, and every
+    // later short message went along with it and silently got an empty response.
     let rejected = true
     const { calls } = routes(makeSession(), {
       [`POST /v1/inference/sessions/${SESSION_ID}/v1/chat/completions`]: () =>
@@ -816,9 +816,9 @@ describe('Cikarim oturumu sayfasi', () => {
   })
 
   it('silinen oturum, sayfa kapanmadan yeniden cekilmez (404 yok)', async () => {
-    // Canli tarayici testinde bulundu: silme basarisinin bildirimi sayfayi
-    // yonlendirmeden once bir kez daha cizdiriyor; birakilmis sorgular o
-    // cizimde ayrinti ve gunlugu yeniden cekiyor, konsola iki 404 dusuyordu.
+    // Found in a live browser test: the delete success notice redraws the page
+    // once more before navigating away; in that render the released queries
+    // fetched the details and the log again, and two 404s hit the console.
     const session = makeSession({ status: 'stopped' })
     const { calls } = routes(session, {
       [`DELETE /v1/inference/sessions/${SESSION_ID}`]: { message: 'silindi' },
@@ -848,14 +848,14 @@ describe('Cikarim oturumu sayfasi', () => {
     await waitFor(() => expect(calls.some((c) => c.path.endsWith('/logs'))).toBe(true))
     await userEvent.click(screen.getByRole('button', { name: 'sil' }))
 
-    // Silinen oturumun sekmede saklanan sohbeti de gider.
+    // The chat of the deleted session stored in the tab goes too.
     expect(useInferenceChatStore.getState().chats[chatKey('u1', SESSION_ID)]).toBeUndefined()
-    // Basari sonrasi cizimde oturum hala ekranda; yeniden cekilmedi.
+    // In the render after success the session is still on screen; it was not refetched.
     expect(await screen.findByText('silindi')).toBeInTheDocument()
     expect(screen.getByText('qwen deneme')).toBeInTheDocument()
     const deletedAt = calls.findIndex((c) => c.method === 'DELETE')
     expect(calls.slice(deletedAt + 1).filter((c) => c.path.includes(SESSION_ID))).toEqual([])
-    // Sayfa kapaninca oturumun sorgulari birakilir.
+    // When the page closes, the session's queries are released.
     unmount()
     expect(
       client.getQueryCache().findAll({ queryKey: ['inference', 'session', SESSION_ID] }),
@@ -931,7 +931,7 @@ describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('kuyruktaki oturum sirasini ve onunde calisan egitimi soyler', async () => {
-    // Canli: egitimden sonra acilan oturum 20 dk "kuyrukta" kaldi, nedeni yazmiyordu.
+    // Live: a session opened after training stayed "queued" for 20 min without saying why.
     stubApi({
       '/v1/inference/options': MAC_OPTIONS,
       '/v1/inference/capacity': capacity(null),
@@ -975,7 +975,7 @@ describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
       { route: '/' },
     )
     const buttons = await screen.findAllByRole('button', { name: t('inference.relaunch') })
-    expect(buttons).toHaveLength(1) // yalnizca durmus oturumda
+    expect(buttons).toHaveLength(1) // only on the stopped session
     await userEvent.click(buttons[0])
     await waitFor(() =>
       expect(
@@ -1002,10 +1002,10 @@ describe('Oturum hazirlama: sira, yeniden hazirlama, kapasite', () => {
     })
     renderWithProviders(<InferencePage />)
     const panel = await screen.findByTestId('inference-capacity')
-    // Degerler birimiyle (GiB): eskiden MiB/1024 hesaplanip "GB" diye yaziliyordu.
-    expect(panel).toHaveTextContent(formatVram(6553)) // tahmini oturum bellegi
-    expect(panel).toHaveTextContent(formatVram(9000)) // olculen bos bellek
-    expect(panel).toHaveTextContent(formatVram(49152)) // toplam
+    // Values with their unit (GiB): it used to compute MiB/1024 and label it "GB".
+    expect(panel).toHaveTextContent(formatVram(6553)) // estimated session memory
+    expect(panel).toHaveTextContent(formatVram(9000)) // measured free memory
+    expect(panel).toHaveTextContent(formatVram(49152)) // total
     expect(
       within(panel).getByText(t('inference.capacity.swapping', { swap: formatVram(18480) })),
     ).toBeInTheDocument()
@@ -1155,7 +1155,7 @@ describe('Oturum sayfasi: talimat izleme sinamasi', () => {
     )
     expect(screen.getByText('beklenen dil english, bulunan turkish')).toBeInTheDocument()
     expect(screen.getAllByText(t('inference.probe.failed')).length).toBeGreaterThan(0)
-    // Ayni set iki oturumda: karsilastirma tablosu taban ve ince ayarliyi yan yana gosterir.
+    // Same set on two sessions: the comparison table shows the base and fine-tuned side by side.
     expect(screen.getByText(t('inference.probe.compareTitle'))).toBeInTheDocument()
     expect(screen.getByText('Qwen2.5 1.5B')).toBeInTheDocument()
 
@@ -1189,7 +1189,7 @@ describe('Oturum sayfasi: baslik eylemleri, motor ve erisim sekmeleri', () => {
     )
     const config = (key: string) => screen.getByText(key).closest('div')!
     expect(config('max_model_len')).toHaveTextContent('2048')
-    // Mantiksal deger metin olarak, bos deger tire ile.
+    // A boolean as text, an empty value as a dash.
     expect(config('enable_prefix_caching')).toHaveTextContent('true')
     expect(config('async_scheduling')).toHaveTextContent('false')
     expect(config('attention_backend')).toHaveTextContent('—')
@@ -1428,7 +1428,7 @@ describe('Oturum sayfasi: sohbet ayarlari ve durdurma', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: t('inference.rag.topK') }), {
       target: { value: '3' },
     })
-    // Aday sayisi yalnizca yeniden siralama acikken sorulur.
+    // The candidate count is asked only while reranking is on.
     expect(screen.queryByRole('spinbutton', { name: t('inference.rag.rerankTopN') })).toBeNull()
     await userEvent.click(
       screen.getByRole('switch', { name: new RegExp(`^${t('inference.rag.rerank')}`) }),
@@ -1537,7 +1537,7 @@ describe('Oturum sayfasi: sohbet ayarlari ve durdurma', () => {
           controller.enqueue(
             encoder.encode('data: {"choices":[{"delta":{"content":"Yarim cev"}}]}\n\n'),
           )
-          // Gercek fetch gibi: iptal edilince govde okumasi hatayla biter.
+          // Like a real fetch: on abort, reading the body ends with an error.
           init?.signal?.addEventListener('abort', () =>
             controller.error(new DOMException('Aborted', 'AbortError')),
           )
@@ -1550,7 +1550,7 @@ describe('Oturum sayfasi: sohbet ayarlari ve durdurma', () => {
     await userEvent.type(box, 'Uzun anlat')
     await userEvent.click(screen.getByRole('button', { name: t('inference.playground.send') }))
     expect(await screen.findByText('Yarim cev')).toBeInTheDocument()
-    // Yazma alaninin yanindaki dugme (oturumu durduran baslik dugmesi degil).
+    // The button next to the input area (not the header button that stops the session).
     const composer = box.parentElement!
     await userEvent.click(
       within(composer).getByRole('button', { name: t('inference.playground.stop') }),

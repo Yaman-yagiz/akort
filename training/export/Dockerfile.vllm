@@ -1,14 +1,14 @@
-# akort/export-vllm-check:1 - merged cikti + vLLM ile yuklenebilirlik dogrulamasi
-# akort/inference-vllm:1     - ayni imaj: gelistirme amacli cikarim oturumu
+# akort/export-vllm-check:1 - merged output + check that vLLM can load it
+# akort/inference-vllm:1     - same image: inference session for development
 #                                (training/inference/serve.py)
 #
-# Taban (Makefile VLLM_BASE_IMAGE): vllm/vllm-openai:v0.28.0 - DGX Spark
-# devreye alma kilavuzunun sabitledigi surum; linux/amd64 + linux/arm64. Ayni
-# motor surumu dogrulamada ve oturumda kullanilir: "vLLM'de acilir" hukmu
-# kurulacak motor icin gecerli olsun diye.
+# Base (Makefile VLLM_BASE_IMAGE): vllm/vllm-openai:v0.28.0 - the version pinned
+# by the DGX Spark rollout guide; linux/amd64 + linux/arm64. The same engine
+# version is used for the check and for the session, so that the "opens in
+# vLLM" verdict holds for the engine that will be deployed.
 #
-# Birlesik bellekte (Spark) gpu_memory_utilization konteyner icinde o anki
-# bos bellege gore HESAPLANIR (training/export/vllm_export.py).
+# On unified memory (Spark) gpu_memory_utilization is COMPUTED inside the
+# container from the memory free at that moment (training/export/vllm_export.py).
 ARG VLLM_BASE_IMAGE=vllm/vllm-openai:v0.28.0
 FROM ${VLLM_BASE_IMAGE}
 
@@ -21,7 +21,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY training/docker/pin_base_torch.sh training/docker/ensure_trainer_user.sh /usr/local/bin/
 
-# vLLM kendi torch derlemesine baglidir; peft/mlflow kurulumu onu degistiremez.
+# vLLM depends on its own torch build; installing peft/mlflow cannot change it.
 RUN sh /usr/local/bin/pin_base_torch.sh /app/constraints-base.txt
 ENV PIP_CONSTRAINT="/app/constraints-base.txt ${PIP_CONSTRAINT}"
 
@@ -31,19 +31,19 @@ RUN python3 -m pip install --no-cache-dir peft==0.18.1 boto3==1.35.36 requests==
 COPY training/common /app/common
 COPY backend/app/services/metrics_compute.py /app/common/metrics.py
 COPY training/export /app/export
-# Ayni imaj gelistirme amacli cikarim oturumunu da acar (ikinci etiket:
+# The same image also opens the development inference session (second tag:
 # akort/inference-vllm:1; Makefile `build-export`).
 COPY training/inference /app/inference
 RUN cp /app/export/export.py /app/export.py
 
-# uid 1000 "trainer": Ubuntu 24.04 tabanli vLLM imajlarinda uid 1000
-# `ubuntu`'ya aittir; eski `useradd ... || true` sonraki chown'u kiriyordu.
+# uid 1000 "trainer": in Ubuntu 24.04 based vLLM images uid 1000 belongs to
+# `ubuntu`; the old `useradd ... || true` broke the chown that followed.
 RUN sh /usr/local/bin/ensure_trainer_user.sh
 
-# Cikarim oturumunun kalici derleme onbellegi buraya baglanir (vLLM
-# torch.compile, Triton). Bos birim bu dizinin sahipligini (uid 1000) alir.
+# The inference session's persistent compile cache is mounted here (vLLM
+# torch.compile, Triton). An empty volume takes this directory's ownership (uid 1000).
 RUN mkdir -p /cache/engine && chown trainer:trainer /cache/engine
-# Platform birimi yalnizca bu etiketi tasiyan imaja baglar (compute/local_docker).
+# The platform mounts the volume only into an image with this label (compute/local_docker).
 LABEL org.akort.engine-cache="/cache/engine"
 
 LABEL org.akort.vllm-base="${VLLM_BASE_IMAGE}"
@@ -51,7 +51,7 @@ LABEL org.akort.vllm-base="${VLLM_BASE_IMAGE}"
 USER trainer
 WORKDIR /workspace
 
-# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+# Source commit (scripts/git_revision.sh); the repro bundle reads it from the label.
 ARG GIT_REVISION=unknown
 LABEL org.opencontainers.image.revision="${GIT_REVISION}"
 

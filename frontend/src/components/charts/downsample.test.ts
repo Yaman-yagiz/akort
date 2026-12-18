@@ -72,8 +72,8 @@ describe('MetricChart yardimcilari', () => {
   })
 
   it('ayni adimdaki ikinci deger ilk olcumun yerine gecmez', () => {
-    // Eski kosucular en iyi checkpoint'in olcumunu son adima ikinci nokta
-    // olarak yaziyordu; grafik 6. adimda 0.7896 yerine 0.7531 gosteriyordu.
+    // Old runners wrote the best checkpoint's measurement as a second point on the
+    // last step; the chart showed 0.7531 instead of 0.7896 at step 6.
     const rows = mergeSeries([
       {
         key: 'eval/pr_auc',

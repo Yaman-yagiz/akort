@@ -1,1 +1,1 @@
-"""Training container ortak kutuphanesi."""
+"""Shared library of the training containers."""

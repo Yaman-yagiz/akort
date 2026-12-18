@@ -10,7 +10,7 @@ import { useAuthStore } from '@/store/auth'
 import type { TokenResponse } from '@/lib/types'
 import LoginPage from './LoginPage'
 
-// jsdom'da canvas yok: QR goruntusu sahte veriyle uretilir.
+// jsdom has no canvas: the QR image is produced with fake data.
 vi.mock('qrcode', () => ({
   default: { toDataURL: vi.fn(async () => 'data:image/png;base64,QR') },
 }))
@@ -74,7 +74,7 @@ describe('Iki adimli giris', () => {
     mount()
     await signIn()
     const code = await screen.findByLabelText(new RegExp(t('auth.mfa.code')))
-    // Henuz oturum yok: belirtec saklanmadi.
+    // No session yet: the token was not stored.
     expect(tokenStorage.access).toBeNull()
     expect(screen.queryByLabelText(new RegExp(t('auth.password')))).toBeNull()
 
@@ -170,7 +170,7 @@ describe('Iki adimli giris', () => {
     await userEvent.type(screen.getByLabelText(new RegExp(t('auth.mfa.code'))), '654321')
     await userEvent.click(screen.getByRole('button', { name: t('auth.mfa.confirm') }))
     expect(await screen.findByTestId('recovery-codes')).toHaveTextContent('abcde-fghjk')
-    // Kodlar kaydedildi onaylanmadan oturum acilmaz.
+    // No session is opened until saving the codes is confirmed.
     expect(tokenStorage.access).toBeNull()
     const proceed = screen.getByRole('button', { name: t('auth.mfa.continue') })
     expect(proceed).toBeDisabled()

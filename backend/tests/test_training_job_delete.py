@@ -1,8 +1,8 @@
-"""Bitmis egitimi silme: kosulari, metrikleri, dosyalari ve bos model kaydiyla.
+"""Deleting a finished training: with its runs, metrics, files and empty model record.
 
-Eskiden egitim silinemiyordu: iptal edilmis bozuk bir egitim (NaN kayipli
-"hukuk veri seti egitim"), kullandigi veri setini de silinemez birakiyordu
-(veri seti silme, versiyonu kullanan egitim varken soy agacini korur).
+Previously a training could not be deleted: a cancelled broken training (with
+NaN losses, "hukuk veri seti egitim") also left its dataset undeletable
+(dataset deletion preserves lineage while a training uses the version).
 """
 
 from __future__ import annotations
@@ -158,7 +158,7 @@ async def test_lineage_keeps_a_job_with_versions_or_evaluated_checkpoints(
 async def test_the_dataset_can_be_deleted_once_its_training_is_gone(
     client: Any, admin_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Asil amac: bozuk egitim gidince veri seti de silinebilir."""
+    """The real goal: once the broken training is gone, the dataset can be deleted too."""
     from app.db.session import session_scope
     from app.models.training import TrainingJob
 

@@ -1,13 +1,14 @@
-"""Kosu: son-islemin bittigi an (`training_runs.post_processed_at`).
+"""Run: the moment post-processing finished (`training_runs.post_processed_at`).
 
-Hukum (completed/failed/cancelled) yazildiktan SONRA repro paketi, retention,
-VRAM profili, model versiyonu, log arsivi ve MLflow kapanisi ayri adimlarda
-kosar. Istemcinin bunlarin bittigini bilecegi bir alan yoktu: kosu sayfasi
-model versiyonunu hukum aninda bir kez soruyor, versiyon henuz yoksa sayfa
-yenilenene kadar "versiyon yok" gosteriyordu (canli, Arch 2026-10-25).
+AFTER the verdict (completed/failed/cancelled) is written, the repro bundle,
+retention, VRAM profile, model version, log archive and MLflow close-out run as
+separate steps. The client had no field to know when these were done: the run
+page asked for the model version once at the moment of the verdict and, if the
+version did not exist yet, showed "no version" until the page was reloaded
+(live, Arch 2026-10-25).
 
-Var olan bitmis kosular icin son-islem coktan bitmistir: alan isin bitis
-aniyla (yoksa simdi) doldurulur, arayuz eski kosularda beklemez.
+For existing finished runs post-processing finished long ago: the field is filled
+with the job's end time (or now if there is none), so the UI does not wait on old runs.
 
 Revision ID: 0039_run_post_processed_at
 """

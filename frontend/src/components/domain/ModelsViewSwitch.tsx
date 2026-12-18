@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 
 /**
- * Modeller ve Registry ayni verinin iki gorunumu: model basina kartlar ve
- * tum versiyonlarin tablosu. Rotalar degismedi; menude tek giris (Modeller)
- * vardir, bu anahtar iki gorunum arasinda gecer.
+ * Models and Registry are two views of the same data: cards per model and a
+ * table of all versions. The routes did not change; the menu has one entry
+ * (Models), and this switch toggles between the two views.
  */
 export function ModelsViewSwitch({ active }: { active: 'models' | 'versions' }) {
   const { t } = useTranslation()

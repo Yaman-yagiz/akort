@@ -91,7 +91,7 @@ describe('Altyapi: paylasimli kuyruk', () => {
     expect(screen.queryByText('null')).toBeNull()
     expect(document.querySelector('a[href="/app/runs/null"]')).toBeNull()
 
-    // Kendi isi adiyla ve baglantisiyla kalir.
+    // Its own job keeps its name and link.
     expect(screen.getByRole('link', { name: /benim-isim/ })).toHaveAttribute(
       'href',
       `/app/runs/${OWN_JOB}`,
@@ -256,7 +256,7 @@ describe('Altyapi: coklu yuva ve bellek defteri', () => {
 
     const ledger = screen.getByTestId('memory-ledger')
     expect(within(ledger).getByText(t('infrastructure.ledger.title'))).toBeInTheDocument()
-    // Baska projenin egitiminin adi defterde de gizli.
+    // The name of another project's training is hidden in the ledger too.
     expect(within(ledger).getByText(t('infrastructure.restrictedJob'))).toBeInTheDocument()
     const waiting = within(ledger).getByTestId('memory-ledger-waiting')
     expect(within(waiting).getByText('disa aktarim vllm-ready')).toBeInTheDocument()
@@ -341,9 +341,9 @@ describe('Altyapi: birden fazla GPU karti', () => {
     expect(
       within(panel).getByText(`${formatVram(1_500)} / ${formatVram(12_288)}`),
     ).toBeInTheDocument()
-    // Guc olcmeyen kart "olculmuyor" der, 0 W yazmaz.
+    // A card that does not measure power says "olculmuyor"; it does not write 0 W.
     expect(within(panel).getByText(t('infrastructure.powerNotReported'))).toBeInTheDocument()
-    // Ust kutular son ornegin kartini soyler.
+    // The top boxes say which card the last sample is from.
     expect(screen.getByText(`${t('infrastructure.vram')} · GPU 1`)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /benim-isim/ })).toHaveTextContent('GPU 0')
     expect(screen.getByTestId('chart-device-select')).toBeInTheDocument()
@@ -354,7 +354,7 @@ describe('Altyapi: birden fazla GPU karti', () => {
     expect(
       await screen.findByText(t('infrastructure.nodes'), { selector: 'h2' }),
     ).toBeInTheDocument()
-    // Tek kartta ust kutular kart adi tasimaz.
+    // With a single card the top boxes carry no card name.
     expect(screen.queryByText(`${t('infrastructure.vram')} · GPU 1`)).toBeNull()
     expect(screen.queryByTestId('gpu-devices')).toBeNull()
     expect(screen.queryByTestId('chart-device-select')).toBeNull()
@@ -483,8 +483,8 @@ describe('Altyapi: kullanici eylemleri', () => {
   })
 
   it('birden fazla kartta grafik secilen kartin olcumlerini cizer', async () => {
-    // `vi.unstubAllGlobals` kurulumdaki ResizeObserver taklidini de kaldirir;
-    // grafik (recharts) onsuz cizilemez.
+    // `vi.unstubAllGlobals` also removes the ResizeObserver mock from setup;
+    // the chart (recharts) cannot be drawn without it.
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -535,7 +535,7 @@ describe('Altyapi: kullanici eylemleri', () => {
           },
         ],
       }),
-      // 0. kartin iki, 1. kartin tek ornegi var: tek ornekle grafik cizilmez.
+      // Card 0 has two samples, card 1 has one: no chart is drawn with a single sample.
       '/v1/infrastructure/telemetry': [sample(0, 1), sample(0, 2), sample(1, 1)],
       '/v1/infrastructure/orphans': [],
     })
@@ -612,7 +612,7 @@ describe('Altyapi: kullanici eylemleri', () => {
     expect(
       calls.filter((call) => call.path === '/v1/training/jobs/job-kopan/cancel').at(-1)?.body,
     ).toEqual({ reason: 'baglantisi kopan is kapatildi' })
-    // Kapatilan is listeden duser.
+    // A closed job drops off the list.
     expect(await screen.findByText(t('infrastructure.noOrphans'))).toBeInTheDocument()
   })
 

@@ -10,7 +10,7 @@ interface LatencyCell {
   relative: number | null
 }
 
-/** Terfi kapisinin `comparison` blogu (backend `registry.evaluate_promote_gate`). */
+/** The promote gate's `comparison` block (backend `registry.evaluate_promote_gate`). */
 export interface GateComparison {
   primary_metric?: string
   candidate?: number | null
@@ -37,16 +37,17 @@ function signed(value: number | null | undefined, digits = 4): string {
 
 function interval(value: [number, number] | null | undefined): string {
   if (!value) return '—'
-  // Turkcede ondalik ayraci virgul: araligin uclari tire ile ayrilir.
+  // In Turkish the decimal separator is a comma: the interval ends are separated by a dash.
   return `${formatDecimal(value[0], 4)} – ${formatDecimal(value[1], 4)}`
 }
 
 /**
- * Terfi diyalogundaki karsilastirma, okunur bir tablo olarak (R12a).
+ * The comparison in the promote dialog, as a readable table (R12a).
  *
- * Eskiden `JSON.stringify(gate.comparison)` basiliyordu. Hukum yalnizca
- * guven araliklari ORTUSMUYORSA "daha iyi/kotu" der; fark olcum
- * belirsizliginin altindaysa bunu soyler (urun ilkesi: fark gercek mi).
+ * It used to print `JSON.stringify(gate.comparison)`. The verdict says
+ * "better/worse" only if the confidence intervals DO NOT OVERLAP; if the
+ * difference is below the measurement uncertainty it says so (product
+ * principle: is the difference real).
  */
 export function PromoteComparisonTable({ comparison }: { comparison: GateComparison }) {
   const { t } = useTranslation()

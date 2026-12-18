@@ -1,15 +1,15 @@
-"""GGUF export'unun host yolunda acilmasi.
+"""Enabling GGUF export on the host path.
 
-Konteyner yolunda llama.cpp export imajinin icindedir. Host yolunda
-(`local-process`, Apple Silicon) nerede oldugu MAKINEYE GORE degisir ve
-tahmin edilemez; bildirilmek zorundadir.
+On the container path llama.cpp is inside the export image. On the host path
+(`local-process`, Apple Silicon) its location VARIES BY MACHINE and cannot be
+guessed; it has to be configured.
 
-Kontrol bilerek IKIYE bolundu:
-  - API kapisi  -> ayar dolu mu? (konteynerde kosar, host yolunu goremez)
-  - saglayici   -> yol gercekten var mi? (host uzerinde kosar)
+The check is deliberately split IN TWO:
+  - API gate  -> is the setting filled in? (runs in a container, cannot see the host path)
+  - provider  -> does the path really exist? (runs on the host)
 
-Ilk denemede bu ayrim yoktu ve API, konteyner icinden bir host yolunun
-varligini dogrulamaya calisiyordu.
+The first attempt lacked this split and the API tried to verify, from inside a
+container, that a host path existed.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _configure(monkeypatch: pytest.MonkeyPatch, directory: str, binary: str) -> 
     monkeypatch.setattr(settings, "llama_quantize", binary)
 
 
-# --- Hangi hedefler llama.cpp'ye bagli --------------------------------
+# --- Which targets depend on llama.cpp --------------------------------
 
 
 def test_gguf_and_ollama_depend_on_llama_cpp() -> None:
@@ -49,12 +49,12 @@ def test_gguf_and_ollama_depend_on_llama_cpp() -> None:
 def test_other_targets_are_untouched(
     target: ExportTarget, host_provider: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """llama.cpp yapilandirilmamis olsa da bu hedefler engellenmemeli."""
+    """These targets must not be blocked even when llama.cpp is not configured."""
     _configure(monkeypatch, "", "")
     assert_llama_cpp_available(target)
 
 
-# --- API kapisi --------------------------------------------------------
+# --- API gate ----------------------------------------------------------
 
 
 def test_unconfigured_host_refuses_gguf(
@@ -64,7 +64,7 @@ def test_unconfigured_host_refuses_gguf(
     with pytest.raises(ValidationError) as exc:
         assert_llama_cpp_available(ExportTarget.GGUF)
     assert exc.value.code == "llama_cpp_not_configured"
-    # Kullanici HANGI ayarin eksik oldugunu gormeli.
+    # The user must see WHICH setting is missing.
     assert "LLAMA_CPP_DIR" in exc.value.detail["missing"]
     assert "LLAMA_QUANTIZE" in exc.value.detail["missing"]
 
@@ -72,7 +72,7 @@ def test_unconfigured_host_refuses_gguf(
 def test_partial_configuration_is_refused(
     host_provider: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Yalnizca biri tanimliysa da reddedilir; ikisi de gerekir."""
+    """Also refused when only one is set; both are required."""
     _configure(monkeypatch, "/opt/llama.cpp", "")
     with pytest.raises(ValidationError) as exc:
         assert_llama_cpp_available(ExportTarget.GGUF)
@@ -85,7 +85,7 @@ def test_configured_host_allows_gguf(host_provider: None, monkeypatch: pytest.Mo
 
 
 def test_container_path_needs_no_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`local-docker` yolunda llama.cpp imajin icindedir; ayar beklenmez."""
+    """On the `local-docker` path llama.cpp is inside the image; no setting is expected."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "compute_provider", "local-docker")
@@ -93,13 +93,13 @@ def test_container_path_needs_no_configuration(monkeypatch: pytest.MonkeyPatch) 
     assert_llama_cpp_available(ExportTarget.GGUF)
 
 
-# --- Saglayici tarafi (host) -------------------------------------------
+# --- Provider side (host) ----------------------------------------------
 
 
 def test_provider_checks_that_paths_exist(
     tmp_path: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Ayar dolu ama yol yoksa, calistirmadan once durulur."""
+    """If the setting is filled in but the path is missing, it stops before running."""
     from app.compute.local_process import _assert_llama_cpp_paths
 
     _configure(monkeypatch, "/yok/boyle/bir/dizin", "/yok/boyle/bir/ikili")
@@ -111,7 +111,7 @@ def test_provider_checks_that_paths_exist(
 def test_provider_requires_the_converter_script(
     tmp_path: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """LLAMA_CPP_DIR brew ile kurulan ikiliyi degil, KAYNAK deposunu gostermeli."""
+    """LLAMA_CPP_DIR must point to the SOURCE repository, not the brew-installed binary."""
     from pathlib import Path
 
     from app.compute.local_process import _assert_llama_cpp_paths
@@ -145,7 +145,7 @@ def test_provider_accepts_a_complete_installation(
 
 
 def test_provider_ignores_non_gguf_templates(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Egitim sablonlari llama.cpp kontrolune takilmamali."""
+    """Training templates must not trip over the llama.cpp check."""
     from app.compute.local_process import _assert_llama_cpp_paths
 
     _configure(monkeypatch, "", "")

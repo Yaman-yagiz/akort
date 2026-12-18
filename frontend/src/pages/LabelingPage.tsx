@@ -50,7 +50,7 @@ export default function LabelingPage() {
   const [error, setError] = useState<string | null>(null)
   const { data: versions } = useDatasetVersions(datasetId || undefined)
 
-  // Vazgecip yeniden acan kullanici onceki denemenin hatasini gormesin.
+  // A user who cancels and reopens should not see the previous attempt's error.
   function close() {
     setOpen(false)
     setError(null)
@@ -78,7 +78,7 @@ export default function LabelingPage() {
         source_dataset_version_id: versionId,
         label_schema: schema,
       })
-      // Basari bildirimi eskiden dugme etiketiydi ("Etiketleme projesi olustur").
+      // The success notice used to be the button label ("Etiketleme projesi olustur").
       toast('ok', t('labeling.created'))
       setOpen(false)
       setName('')
@@ -130,7 +130,7 @@ export default function LabelingPage() {
                 title={project.name}
                 description={t(`labeling.kinds.${project.kind}`, { defaultValue: project.kind })}
                 actions={
-                  // Ham durum ("active") yerine cevrilmis rozet.
+                  // A translated badge instead of the raw status ("active").
                   <Badge
                     tone={
                       project.status === 'completed'

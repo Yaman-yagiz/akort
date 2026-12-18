@@ -8,14 +8,14 @@ import { formatDecimal, formatPercent } from '@/lib/format'
 import { mockApi, renderWithProviders } from '@/test/utils'
 
 /**
- * Yargic yuku CANLI bir degerlendirmeden alindi
- * (`GET /v1/evaluation-runs/f07fee5e-...`). O kosuda yargic 0.5B'lik bir
- * modeldi ve beklendigi gibi zayif cikti: orneklerin %54'u okunamadi ve
- * bir olcut tum orneklere ayni puani verdi.
+ * The judge payload was taken from a LIVE evaluation
+ * (`GET /v1/evaluation-runs/f07fee5e-...`). In that run the judge was a 0.5B
+ * model and, as expected, it turned out weak: 54% of the samples could not be
+ * read, and one criterion gave the same score to all samples.
  *
- * Bu bir basarisizlik degil, ozelligin ASIL isidir. Test tam da bunu
- * sabitler: 1.2692 sayisi ekranda gorunurken YANINDA neden guvenilmez
- * oldugu da gorunmelidir.
+ * This is not a failure; it is the feature's MAIN job. The test pins exactly
+ * this: while the number 1.2692 is visible on screen, the reason it is not
+ * trustworthy must be visible NEXT TO it.
  */
 const RUN_ID = 'f07fee5e-ed3f-4f65-accc-b04ed49b7275'
 
@@ -78,8 +78,8 @@ function mount(judge: unknown = JUDGE) {
       '/v1/evaluation-runs': { items: [], total: 0, limit: 50, offset: 0 },
     }),
   )
-  // Sayfa `useParams().evalRunId` okur; rota tanimi olmadan parametre
-  // bos gelir ve sayfa sonsuza kadar yuklenme durumunda kalir.
+  // The page reads `useParams().evalRunId`; without a route definition the parameter
+  // is empty and the page stays in the loading state forever.
   return renderWithProviders(
     <Routes>
       <Route path="/app/evaluations/:evalRunId" element={<EvaluationDetailPage />} />
@@ -99,7 +99,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('yargic kullanilmadiysa sekme HIC cikmaz', async () => {
-    // Bos bir sekme gostermek, vaat edilip verilmeyen ozellik olurdu.
+    // Showing an empty tab would be a feature that is promised but not delivered.
     mount(null)
     await waitFor(() => expect(screen.getByRole('tablist')).toBeInTheDocument())
     expect(screen.queryByRole('tab', { name: label('evaluations.judge') })).not.toBeInTheDocument()
@@ -110,8 +110,8 @@ describe('Degerlendirme: yargic sekmesi', () => {
     await openJudgeTab()
     const verdict = await screen.findByText(label('evaluations.judgeVerdict.untrusted'))
     const mean = screen.getByText('1.2692')
-    // Kullanici once sayiyi gorup sonra uyariyi okursa, karar coktan
-    // verilmis olur.
+    // If the user sees the number first and reads the warning afterwards, the
+    // decision has already been made.
     expect(verdict.compareDocumentPosition(mean) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -126,8 +126,8 @@ describe('Degerlendirme: yargic sekmesi', () => {
   it('ayirt etmeyen olcutu isaretler', async () => {
     mount()
     await openJudgeTab()
-    // Genel ortalama saglikli gorunurken tek bir olcut sabit kalabilir;
-    // o olcut hicbir sey olcmuyor demektir.
+    // A single criterion can stay constant while the overall average looks healthy;
+    // that means the criterion measures nothing.
     expect(await screen.findByText('dogruluk')).toBeInTheDocument()
     expect(screen.getByText(label('evaluations.judgeDegenerateCriterion'))).toBeInTheDocument()
     expect(screen.getByText('aciklik')).toBeInTheDocument()
@@ -136,9 +136,9 @@ describe('Degerlendirme: yargic sekmesi', () => {
   it('okunamayan orani gosterir ve puanlanani ayirir', async () => {
     mount()
     await openJudgeTab()
-    // %54 okunamadi: ortalama yalnizca ayristirilabilen azinligi temsil
-    // eder. Yuzde bicimi dile gore degisir (tr: %53,6 · en: 53.6%);
-    // bu yuzden bicimlendiriciden gecirilir.
+    // 54% could not be read: the average represents only the parsable minority.
+    // The percentage format depends on the language (tr: %53,6 · en: 53.6%);
+    // so it goes through the formatter.
     expect(await screen.findByText(formatPercent(JUDGE.parse_failure_rate))).toBeInTheDocument()
     expect(screen.getByText('13')).toBeInTheDocument()
   })
@@ -146,7 +146,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
   it('kimlik yoksa karsilastirilamayacagini SOYLER', async () => {
     mount()
     await openJudgeTab()
-    // Bu kosu, kimlik geri okumasindan once kosmustu: parmak izi yok.
+    // This run ran before the identity read-back: there is no fingerprint.
     expect(await screen.findByText(label('evaluations.judgeIdentityMissing'))).toBeInTheDocument()
   })
 
@@ -165,7 +165,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
   })
 
   it('kimlikte olcut listesi yoksa olcutler olcut puanlarindan yazilir', async () => {
-    // Eski yargic yukunde `criteria` yoktu; satir bos kalmamali.
+    // The old judge payload had no `criteria`; the row must not be left empty.
     mount({ ...JUDGE, model_ref: 'Qwen/Qwen2.5-0.5B-Instruct', fingerprint: 'f00dfeed' })
     await openJudgeTab()
     const term = await screen.findByText(label('evaluations.judgeCriteria'))
@@ -188,9 +188,9 @@ describe('Degerlendirme: yargic sekmesi', () => {
   })
 
   it('OLCULMEYEN kontrolu gecmis gibi gostermez', async () => {
-    // Fazin tum noktasi. Once `trustworthy` iki seye bakip "guvenilir"
-    // diyordu; olculmeyen pozisyon yanliligi ve insan uyumu sessizce
-    // gecilmis sayiliyordu.
+    // The whole point of the phase. `trustworthy` used to check two things and say
+    // "trustworthy"; unmeasured position bias and human agreement were silently
+    // counted as passed.
     mount({
       ...JUDGE,
       trustworthy: false,
@@ -219,16 +219,16 @@ describe('Degerlendirme: yargic sekmesi', () => {
     expect(
       await screen.findByText(label('evaluations.judgeVerdict.unverified')),
     ).toBeInTheDocument()
-    // Her kontrolun gerekcesi tek tek yazilir.
+    // The reason for each check is written individually.
     expect(screen.getByText(/Pozisyon takasi kosulmadi/)).toBeInTheDocument()
     expect(screen.getByText(/Insan referans kumesiyle karsilastirilmadi/)).toBeInTheDocument()
-    // "Olculmedi" rozeti "gecti"den AYIRT EDILEBILIR olmali.
+    // The "Olculmedi" badge must be DISTINGUISHABLE from "gecti".
     expect(screen.getAllByText(label('evaluations.judgeCheckStatus.not_measured'))).toHaveLength(2)
   })
 
   it('pozisyon yanliligini sayiyla gosterir', async () => {
-    // Determinizmin GOREMEDIGI yanlilik. Tekrar-testi guvenilirligi
-    // >0.95 olan uretim yargiclarinda bulundu (arXiv 2606.19544).
+    // The bias that determinism CANNOT SEE. Found in production judges with
+    // test-retest reliability >0.95 (arXiv 2606.19544).
     mount({
       ...JUDGE,
       position: {
@@ -252,7 +252,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
   })
 
   it('kappa yaninda ham eslesmenin ne kadar sistigini yazar', async () => {
-    // Ham eslesme tek basina raporlanirsa yargic oldugundan iyi gorunur.
+    // If the raw match is reported alone, the judge looks better than it is.
     mount({
       ...JUDGE,
       human_agreement: {
@@ -275,9 +275,9 @@ describe('Degerlendirme: yargic sekmesi', () => {
   })
 
   it('kodlu kontrol gerekcelerini ve uyarilari arayuz dilinde kurar', async () => {
-    // Sunucunun cumleleri ASCII Turkce'dir ("Orneklerin %38'i..."); Ingilizce
-    // arayuzde Turkce gorunuyorlardi. Kod + sayilar tasiyan kontrol arayuz
-    // dilinde, sayilar arayuzun bicimiyle yazilir.
+    // The server's sentences are ASCII Turkish ("Orneklerin %38'i..."); in the English
+    // UI they showed in Turkish. A check that carries a code + numbers is written in
+    // the UI language, with the numbers in the UI's format.
     mount({
       ...JUDGE,
       warnings: undefined,
@@ -337,7 +337,7 @@ describe('Degerlendirme: yargic sekmesi', () => {
         'Only 7 pairs were compared; at that size the rate itself is noise. At least 20 pairs are recommended.',
       ),
     ).toBeInTheDocument()
-    // Kappa'nin sozel karsiligi da cevrilir.
+    // The verbal meaning of Kappa is translated too.
     expect(screen.getByText(/^substantial · /)).toBeInTheDocument()
     expect(screen.queryByText(/puanlanamadi|karsilastirildi/)).toBeNull()
   })

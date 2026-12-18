@@ -1,11 +1,11 @@
-"""Model boyutu merdiveni: ayni veri ve tarifle farkli boyutta modelleri platformda egitir.
+"""Model size ladder: trains models of different sizes on the platform, same data and recipe.
 
-Kiyaslama verisi (`run.sh data`) ve projesi kullanilir; her basamak bir kullanicinin
-arayuzde yaptigini yapar: model katalogda yoksa Hub'dan eklenir, on-ucus (VRAM tahmini,
-cozulmus yapilandirma), tokenizasyon onizlemesi, egitim isi. Her basamagin ozeti
-`ladder.json`'a hemen yazilir; tam kayitlar `state.json`'dadir.
+The benchmark data (`run.sh data`) and project are used; each rung does what a user
+does in the UI: the model is added from the Hub if it is not in the catalog, preflight
+(VRAM estimate, resolved configuration), tokenization preview, training job. Each rung's
+summary is written to `ladder.json` right away; the full records are in `state.json`.
 
-  python ladder.py --backend <backend/> --data <veri> --state state.json catalog --models a,b
+  python ladder.py --backend <backend/> --data <data> --state state.json catalog --models a,b
   python ladder.py ... preflight --models a,b [--config JSON]
   python ladder.py ... train --model Qwen/Qwen2.5-7B-Instruct --name q7b [--config JSON]
 """

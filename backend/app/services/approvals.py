@@ -1,26 +1,28 @@
-"""Iki kisi kurali: terfi ve yayin icin istek sahibinden BASKA birinin onayi.
+"""Two-person rule: promotion and publishing need approval from someone OTHER than the requester.
 
-Neden bu modul var
-------------------
-Terfi kapisi ve kanit kapisi, bir modelin NEYE dayandigini denetler.
-Ikisi de tek bir kisinin kararina aciktir: kapiyi override eden kisi,
-override'i yazan kisidir. Denetim kaydi bunu kaydeder ama ENGELLEMEZ.
+Why this module exists
+----------------------
+The promotion gate and the evidence gate check what a model is BASED ON.
+Both are open to a single person's decision: the person who overrides the
+gate is the person who writes the override. The audit log records this but
+does NOT PREVENT it.
 
-Kurumsal ortamlarda geri alinamaz iki islem - uretime terfi ve disari
-yayin - dort goz ister. Bu modul onu saglar.
+In enterprise settings two irreversible operations - promotion to production
+and external publishing - require four eyes. This module provides that.
 
-Tasarim kararlari
------------------
-- **Sessiz donusum yok.** Kural aciksa terfi ucu isi baska bir seye
-  cevirmez (ornegin istege); `two_person_rule` hatasiyla reddeder ve
-  istemci acikca bir onay istegi olusturur. Bir ucun cagrildiginda
-  soyledigi seyden baska bir sey yapmasi, API'yi okuyani yaniltir.
-- **Kendi istegini onaylamak yok.** Onaylayan istek sahibi olamaz.
-- **Kapi onay aninda yeniden degerlendirilir.** Istek ile onay arasinda
-  dosya eksilmis ya da daha iyi bir versiyon terfi etmis olabilir.
-  Onaylayan kisi, istek anindaki degil ONAY anindaki gercekle karar verir.
-- **Token ile onay yok.** Bir CI hattinin kendi istegini baska bir
-  kullanicinin token'iyla onaylamasi kurali bosa cikarirdi.
+Design decisions
+----------------
+- **No silent conversion.** When the rule is on, the promote endpoint does not
+  turn the operation into something else (e.g. a request); it rejects with a
+  `two_person_rule` error and the client explicitly creates an approval
+  request. An endpoint doing something other than what it says when called
+  misleads whoever reads the API.
+- **No approving your own request.** The approver cannot be the requester.
+- **The gate is re-evaluated at approval time.** Between request and approval
+  a file may have gone missing or a better version may have been promoted.
+  The approver decides on the facts at APPROVAL time, not at request time.
+- **No approval with a token.** A CI pipeline approving its own request with
+  another user's token would defeat the rule.
 """
 
 from __future__ import annotations
@@ -83,8 +85,8 @@ async def create(
         from app.models.enums import ModelVersionStatus
         from app.services import registry
 
-        # Asla yurutulemeyecek bir istek olusturulmaz: onaylayan kisi
-        # "onayladim" deyip gecersiz bir gecisle karsilasmamali.
+        # A request that can never be executed is not created: the approver must
+        # not say "approved" and then hit an invalid transition.
         version = await registry.get_version(session, object_id)
         allowed = registry.ALLOWED_STATUS_TRANSITIONS.get(
             ModelVersionStatus(version.status), frozenset()
@@ -95,9 +97,9 @@ async def create(
                 code="invalid_model_status_transition",
                 detail={"allowed": sorted(str(s) for s in allowed)},
             )
-        # Kapi da ISTEK aninda denetlenir: gerekce gerektiren bir kapi icin
-        # gerekcesiz istek, onaylayanin eline asla yurutulemeyecek bir is
-        # verirdi. Kapi onay aninda YENIDEN degerlendirilir (arada degisebilir).
+        # The gate is also checked at REQUEST time: for a gate that requires a
+        # justification, a request without one would hand the approver a job that
+        # can never run. The gate is RE-evaluated at approval time (it may change).
         gate = await registry.evaluate_promote_gate(session, version)
         reason = (payload.get("override_reason") or "").strip()
         if not gate.allowed and (not gate.requires_override or not reason):
@@ -114,8 +116,8 @@ async def create(
         from app.services import exports, registry
 
         version = await registry.get_version(session, object_id)
-        # Yayin kapisinin kesin engelleri (checkpoint yok, uyum dosyasi eksik,
-        # mock) istek aninda gosterilir; onaylayan kisi bunlari kesfetmemeli.
+        # Hard blockers of the publish gate (no checkpoint, missing compliance file,
+        # mock) are shown at request time; the approver should not have to discover them.
         readiness = await exports.publish_readiness(session, version)
         errors = [b for b in readiness.blockers if b.severity == "error"]
         if errors:
@@ -137,8 +139,8 @@ async def create(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        # Ayni is icin ikinci bir bekleyen istek, iki onaylayicinin ayni
-        # seyi iki kez yapmasina yol acardi.
+        # A second pending request for the same job would lead two approvers to do
+        # the same thing twice.
         raise ConflictError(
             "Bu islem icin zaten bekleyen bir onay istegi var.",
             code="approval_already_pending",
@@ -218,22 +220,22 @@ async def approve(
     request.decided_at = utcnow()
     request.decision_note = note
     try:
-        # Savepoint: yurutme yarida duserse YAPTIGI degisiklikler geri
-        # alinir, istegin FAILED durumu ise disaridaki islemde kalir.
+        # Savepoint: if execution fails halfway, the changes IT made are rolled
+        # back, while the request's FAILED state stays in the outer transaction.
         async with session.begin_nested():
             result = await _execute(session, request, approver)
     except AppError as exc:
-        # Onay aninda kapi dustuyse istek BASARISIZ kapanir ve nedeni
-        # yazilir. Hata BURADA yukseltilmez: yukseltilseydi hata
-        # isleyicisinin geri almasi (rollback) FAILED durumunu da silerdi
-        # ve istek sonsuza kadar "bekliyor" gorunurdu. Uc once kaydeder,
-        # sonra hatayi dondurur.
+        # If the gate fails at approval time the request is closed as FAILED and
+        # the reason is recorded. The error is NOT raised HERE: if it were, the
+        # error handler's rollback would also erase the FAILED state and the
+        # request would look "pending" forever. The endpoint records first,
+        # then returns the error.
         request.status = FAILED
         request.result_json = {
             "error": exc.code,
             "message": str(exc.message),
             "status_code": exc.status_code,
-            # Ayrinti UUID gibi JSON'a yazilamayan degerler tasiyabilir.
+            # Detail may carry values that cannot be written to JSON, like UUID.
             "detail": json.loads(json.dumps(exc.detail, default=str)),
         }
         await session.flush()
@@ -253,7 +255,7 @@ async def reject(
             "Kendi isteginizi reddedemezsiniz; iptal edin.", code="self_approval_forbidden"
         )
     if not (note or "").strip():
-        # Gerekcesiz ret, istek sahibinin neyi duzeltecegini bilmemesi demektir.
+        # A rejection without a reason means the requester does not know what to fix.
         raise ValidationError("Ret icin gerekce yazilmalidir.", code="rejection_reason_required")
     request.status = REJECTED
     request.decided_by_id = approver.id

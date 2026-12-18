@@ -38,10 +38,10 @@ import { useUiStore } from '@/store/ui'
 import type { Sweep, SweepDetail, SweepTrial } from '@/lib/types'
 
 /**
- * Tablo hucresinde bir konfigurasyon degeri.
+ * A config value in a table cell.
  *
- * `String(value)` ic ice nesnede `[object Object]` uretirdi; kullanici
- * hangi degerin denendigini goremezdi.
+ * `String(value)` would produce `[object Object]` for a nested object; the user
+ * could not see which value was tried.
  */
 function formatConfigValue(value: unknown): string {
   if (value === null || value === undefined) return '—'
@@ -61,8 +61,8 @@ export default function SweepsPage() {
     isFetching: sweepsFetching,
     refetch: refetchSweeps,
   } = useSweeps(projectId)
-  // Secili tarama adreste durur: yeni tarama sayfasi olusturdugu taramayi
-  // `?sweep=` ile acar, sayfa yenilenince secim kaybolmaz.
+  // The selected sweep lives in the address: the new sweep page opens the sweep it
+  // created with `?sweep=`, and the selection survives a page reload.
   const [searchParams, setSearchParams] = useSearchParams()
   const selected = searchParams.get('sweep')
   const setSelected = (id: string) =>
@@ -74,7 +74,7 @@ export default function SweepsPage() {
       },
       { replace: true },
     )
-  // Silinen tarama secimden cikar; liste gelince ilk tarama acilir.
+  // A deleted sweep leaves the selection; the first sweep opens when the list arrives.
   const clearSelection = () =>
     setSearchParams(
       (previous) => {
@@ -84,10 +84,10 @@ export default function SweepsPage() {
       },
       { replace: true },
     )
-  // Silinen taramanin ayrintisi bir daha istenmez. Secimi adresten kaldirmak
-  // React Router'da bir gecis (transition) olarak uygulanir; onbellek temizligi
-  // ondan once bir cizim tetikliyor ve silinen kayit yeniden isteniyordu (tam
-  // pakette ara sira). Yerel state bildirimle ayni cizimde uygulanir.
+  // The details of a deleted sweep are not requested again. Removing the selection
+  // from the address runs as a transition in React Router; the cache cleanup
+  // triggered a render before it and the deleted record was requested again (now
+  // and then in the full suite). Local state is applied in the same render as the notification.
   const [deletedId, setDeletedId] = useState<string | null>(null)
   const {
     data: detail,
@@ -95,17 +95,17 @@ export default function SweepsPage() {
     refetch: refetchDetail,
   } = useSweep(selected && selected !== deletedId ? selected : undefined)
 
-  // Ayrinti canli tazelenir; liste satiri "Suruyor"da kalmasin.
+  // Details refresh live; the list row must not stay at "Suruyor".
   const listedStatus = sweeps?.find((sweep) => sweep.id === detail?.id)?.status
   useEffect(() => {
     if (detail && listedStatus && listedStatus !== detail.status) void refetchSweeps()
   }, [detail, listedStatus, refetchSweeps])
 
-  // Liste gelince ilk taramayi ac: bos bir detay paneli gostermek,
-  // kullaniciya tiklanacak bir sey oldugunu soylemez. Secili tarama bu
-  // projenin listesinde yoksa (silindi, proje degisti) ilk taramaya gecilir.
-  // Liste tazelenirken karar verilmez: yeni olusturulan tarama onbellekteki
-  // eski listede henuz yoktur.
+  // Open the first sweep when the list arrives: showing an empty detail panel
+  // does not tell the user there is something to click. If the selected sweep is
+  // not in this project's list (deleted, project changed), switch to the first sweep.
+  // No decision while the list is refreshing: a newly created sweep is not yet
+  // in the old cached list.
   useEffect(() => {
     if (!sweeps || sweepsFetching) return
     if (selected && sweeps.some((sweep) => sweep.id === selected)) return
@@ -208,8 +208,8 @@ export default function SweepsPage() {
             }}
           />
         ) : (
-          // Ayrinti alinamazsa nedeni ve "tekrar dene"; eskiden satira tiklayan
-          // kullanici hicbir sey gormuyordu.
+          // If the details cannot be fetched, the reason and "try again"; a user clicking
+          // the row used to see nothing.
           detailError && <PageError error={detailError} onRetry={() => void refetchDetail()} />
         )}
       </PageBody>
@@ -227,15 +227,15 @@ function SweepStatusBadge({ status }: { status: string }) {
 }
 
 /**
- * Taramanin adi, durumu ve eylemleri: siralama metrigini degistir, durdur.
+ * The sweep's name, status and actions: change the ranking metric, stop.
  *
- * Eskiden taramayi durdurmanin tek yolu her denemeyi tek tek iptal etmekti;
- * metrik yanlis secildiyse (tablo sablonunda `eval/loss`) tarama hicbir
- * denemeyi siralamadan bitiyordu ve duzeltmenin yolu yoktu.
+ * The only way to stop a sweep used to be cancelling every trial one by one;
+ * if the metric was chosen wrong (`eval/loss` on the table template) the sweep
+ * finished without ranking any trial and there was no way to fix it.
  */
 function SweepActions({ detail, onDeleted }: { detail: SweepDetail; onDeleted: () => void }) {
   const { t } = useTranslation()
-  // Durdurma ve metrik `training:run`, silme `training:delete` (bakimci, sahip).
+  // Stop and metric need `training:run`, delete `training:delete` (maintainer, owner).
   const canTrain = useAuthStore((state) => state.can('training:run', detail.project_id))
   const canDelete = useAuthStore((state) => state.can('training:delete', detail.project_id))
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -244,7 +244,7 @@ function SweepActions({ detail, onDeleted }: { detail: SweepDetail; onDeleted: (
   const cancelSweep = useCancelSweep(detail.id)
   const deleteSweep = useDeleteSweep(detail.id, { onDeleted })
   const summary = detail.summary
-  // Eski taramanin metrigi sablonun listesinde olmasa da secili gorunur.
+  // An old sweep's metric shows as selected even if it is not in the template's list.
   const options = [...new Set([detail.metric_key, ...(summary?.metric_options ?? [])])]
   const active = (summary?.trials ?? []).filter((trial) => ACTIVE_TRIAL.has(trial.status)).length
 
@@ -305,7 +305,7 @@ function SweepActions({ detail, onDeleted }: { detail: SweepDetail; onDeleted: (
                   {t('sweeps.cancel')}
                 </Button>
               )
-            : // Bekleyen ya da kosan denemesi olan tarama silinmez; once durdurulur.
+            : // A sweep with a pending or running trial is not deleted; it is stopped first.
               canDelete && (
                 <Button size="sm" variant="ghost" onClick={() => setDeleteOpen(true)}>
                   <Trash2 className="h-3.5 w-3.5" />
@@ -376,8 +376,8 @@ function SweepDetailPanels({
       key: 'rank',
       header: t('sweeps.rank'),
       cell: (row) =>
-        // Puani olmayan deneme siralanmaz. "Kotu sonuc" ile "sonuc yok"
-        // ayni sey degildir; ikincisini 0 yazmak yanlis olurdu.
+        // A trial without a score is not ranked. "Bad result" and "no result"
+        // are not the same thing; writing 0 for the second would be wrong.
         row.rank === null ? (
           <span className="text-ink-faint">—</span>
         ) : (
@@ -399,11 +399,11 @@ function SweepDetailPanels({
       key: 'config',
       header: t('sweeps.configuration'),
       cell: (row) => (
-        // YALNIZCA taramanin degistirdigi alanlar gosterilir.
-        // `config` cozumlenmis konfigurasyonun TAMAMIDIR (25 alan);
-        // hepsini basmak satiri okunmaz yapar ve degisen degeri
-        // degismeyenlerin arasinda kaybeder. Tam konfigurasyon bir
-        // tik uzakta, denemenin kosu detayinda duruyor.
+        // ONLY the fields the sweep changes are shown.
+        // `config` is the WHOLE resolved configuration (25 fields);
+        // printing all of it makes the row unreadable and loses the
+        // changed value among the unchanged ones. The full config is
+        // one click away, in the trial's run details.
         <span className="flex flex-wrap gap-1">
           {sweptKeys.map((key) => (
             <Badge key={key} tone="outline">
@@ -421,8 +421,8 @@ function SweepDetailPanels({
       cell: (row) => (
         <span className="flex flex-wrap items-center gap-1">
           <JobStatusBadge status={row.status} />
-          {/* OOM sonrasi kucultulmus yeniden deneme: yapilandirmasi taramanin
-              uretmedigi bir ayardir (batch yariya inmis olabilir). */}
+          {/* Shrunk retry after OOM: its config is a setting the sweep
+              did not produce (batch may have been halved). */}
           {row.retry_of_job_id && (
             <Badge tone="warn" data-testid="trial-downscaled-retry">
               {t('sweeps.downscaledRetry')}
@@ -449,8 +449,8 @@ function SweepDetailPanels({
     <div className="space-y-4">
       <SweepActions detail={detail} onDeleted={onDeleted} />
 
-      {/* Denemeler bitti ama hicbiri siralama metrigini uretmedi: tablo bos
-          kalir ve neden gorunmezdi. Uretilen metrikler secenek olarak verilir. */}
+      {/* The trials finished but none produced the ranking metric: the table would
+          stay empty with no visible reason. The produced metrics are offered as options. */}
       {summary?.metric_missing && (
         <Alert tone="warn" title={t('sweeps.metricMissing', { metric: detail.metric_key })}>
           {t('sweeps.metricMissingHint', {
@@ -459,16 +459,16 @@ function SweepDetailPanels({
         </Alert>
       )}
 
-      {/* Kazananin farki dar ise EN USTTE soylenir. Kullanici once
-          tabloyu gorup sonra uyariyi okursa, karar coktan verilmistir. */}
+      {/* If the winner's margin is narrow, it is said AT THE TOP. If the user sees
+          the table first and reads the warning later, the decision is already made. */}
       {summary?.margin_is_narrow && (
         <Alert tone="warn" title={t('sweeps.narrowMargin')}>
           {t('sweeps.narrowMarginHint', {
             margin: formatDecimal(summary.margin, 6),
             range: formatDecimal(summary.range, 6),
           })}
-          {/* Kac adayin gercekte ayirt edilemedigi. "Kazanan" tek basina
-              sunulursa bu adaylar gorunmez olur. */}
+          {/* How many candidates could not really be told apart. If the "winner" is
+              presented alone, these candidates become invisible. */}
           {(summary.indistinguishable_count ?? 0) > 0 && (
             <p className="mt-1">
               {t('sweeps.indistinguishable', { count: summary.indistinguishable_count })}
@@ -477,8 +477,8 @@ function SweepDetailPanels({
         </Alert>
       )}
 
-      {/* Dusen denemeler SESSIZCE gecilmez. Yarisi OOM ile dusmus bir
-          taramanin kazanani, aramanin degil AYAKTA KALANIN kazananidir. */}
+      {/* Dropped trials are NOT skipped SILENTLY. The winner of a sweep where half
+          the trials died with OOM is the winner of the SURVIVORS, not of the search. */}
       {(summary?.failures?.count ?? 0) > 0 && (
         <Alert tone="warn" title={t('sweeps.failedTrials', { count: summary!.failures!.count })}>
           {Object.entries(summary!.failures!.by_code)
@@ -515,8 +515,8 @@ function SweepDetailPanels({
         />
       </div>
 
-      {/* Butce ve tekrarlanabilirlik: aramanin maliyeti ve ikinci kez
-          uretilmesi icin gereken her sey. */}
+      {/* Budget and reproducibility: the cost of the search and everything needed
+          to reproduce it. */}
       {(summary?.budget || summary?.reproduction) && (
         <Panel>
           <PanelHeader title={t('sweeps.budgetAndReproduction')} />
@@ -567,14 +567,14 @@ function SweepDetailPanels({
         </Panel>
       )}
 
-      {/* Hicbir deneme puanlanmadiysa cizilecek cizgi yok; bos panel gosterilmez. */}
+      {/* If no trial was scored there is no line to draw; no empty panel is shown. */}
       {trials.length >= 2 && sweptKeys.length > 0 && (summary?.scored_count ?? 0) > 0 && (
         <Panel>
           <PanelHeader title={t('sweeps.parallel')} description={t('sweeps.parallelHint')} />
           <PanelBody>
             <ParallelCoordinates
-              // Yalnizca taranan alanlar eksen olur; cozumlenmis yapilandirma
-              // 25 alan tasir ve sabit olanlar bilgi tasimaz.
+              // Only the swept fields become axes; the resolved config
+              // has 25 fields and the fixed ones carry no information.
               trials={trials.map((trial) => ({
                 ...trial,
                 config: Object.fromEntries(sweptKeys.map((key) => [key, trial.config?.[key]])),
@@ -652,8 +652,8 @@ function SweepDetailPanels({
                 {rejected.map((entry, index) => (
                   <div key={index} className="rounded-sm border border-line px-3 py-2">
                     <p className="flex items-start justify-between gap-2 text-xs text-ink">
-                      {/* Sunucunun gerekcesi ASCII Turkce'dir; kod ve
-                          on-ucus sorunlari arayuz dilinde kurulur. */}
+                      {/* The server's reason is ASCII Turkish; code and
+                          preflight problems are built in the UI language. */}
                       <span>
                         {entry.code
                           ? localizeApiError(entry.code, entry.reason ?? '', entry.detail ?? {})
@@ -672,9 +672,9 @@ function SweepDetailPanels({
                         ))}
                       </ul>
                     )}
-                    {/* Reddedilen KOMBINASYON gosterilir, cozumlenmis
-                        konfigurasyonun tamami degil: kullanici hangi
-                        deger yuzunden reddedildigini gormeli. */}
+                    {/* The rejected COMBINATION is shown, not the whole
+                        resolved config: the user must see which
+                        value caused the rejection. */}
                     {entry.overrides && (
                       <Code className="mt-1 block whitespace-pre-wrap text-2xs">
                         {JSON.stringify(entry.overrides)}

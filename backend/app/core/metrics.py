@@ -1,8 +1,8 @@
-"""Prometheus metrikleri (Bolum 15.2).
+"""Prometheus metrics (Section 15.2).
 
-`/metrics` varsayilan olarak kimliksiz aciktir (onceki davranis). Kurumsal
-kurulumda `METRICS_TOKEN` (Bearer) ve/veya `METRICS_ALLOWED_NETWORKS`
-(CIDR listesi) ile kapatilir; bkz. `require_metrics_access`.
+By default `/metrics` is open without authentication (previous behaviour). In
+an enterprise install it is closed with `METRICS_TOKEN` (Bearer) and/or
+`METRICS_ALLOWED_NETWORKS` (CIDR list); see `require_metrics_access`.
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ from app.core.logging import get_logger
 
 log = get_logger(__name__)
 
-# Route'a eslesmeyen isteklerin (404 taramasi) TEK etiketi. Ham yol etiket
-# olsaydi rastgele URL taramasi sinirsiz zaman serisi (bellek) uretirdi.
+# The SINGLE label for requests that match no route (404 scans). If the raw path
+# were the label, random URL scans would create unbounded time series (memory).
 UNMATCHED_PATH_LABEL = "unmatched"
 
 http_requests_total = Counter(
@@ -56,10 +56,10 @@ job_duration_seconds = Histogram(
     buckets=(30, 120, 300, 900, 1800, 3600, 7200, 21600),
 )
 
-# `jobs_total` ve `job_duration_seconds` WORKER surecinde artar; Prometheus
-# yalnizca API'yi toplar ve o sayaclari hic gormez. Asagidaki iki gauge ayni
-# bilgiyi veritabanindan turetir, boylece worker konteynerde de host'ta da
-# calissa pano dolar. (GPU telemetrisi de ayni desenle yansitilir.)
+# `jobs_total` and `job_duration_seconds` increase in the WORKER process;
+# Prometheus scrapes only the API and never sees those counters. The two gauges
+# below derive the same data from the database, so the dashboard fills whether
+# the worker runs in a container or on the host. (GPU telemetry is mirrored the same way.)
 jobs_by_outcome = Gauge(
     "akort_jobs_by_outcome",
     "Sonuclanan job sayisi (veritabanindan)",
@@ -86,7 +86,7 @@ sse_connections = Gauge("akort_sse_connections", "Acik SSE baglantisi sayisi")
 
 @lru_cache(maxsize=8)
 def _parse_networks(raw: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] | None:
-    """CIDR listesi. Gecersiz bir deger varsa None: erisim KAPALI (fail-closed)."""
+    """CIDR list. If any value is invalid, None: access CLOSED (fail-closed)."""
     networks = []
     for part in (item.strip() for item in raw.split(",")):
         if not part:
@@ -100,12 +100,12 @@ def _parse_networks(raw: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Net
 
 
 async def require_metrics_access(request: Request) -> None:
-    """`/metrics` erisim denetimi (ayarlar bossa acik: onceki davranis).
+    """Access control for `/metrics` (open if the settings are empty: previous behaviour).
 
-    Metrikler yol sablonlarini, kuyruk ve disk durumunu, dugum adlarini
-    gosterir; kurum aginda herkese acik olmamali. Ag kisiti TCP esine
-    bakar: /metrics nginx uzerinden yayinlanmaz, Prometheus API'yi
-    dogrudan kazir.
+    Metrics show path templates, queue and disk state, and node names; they
+    should not be open to everyone on the organization network. The network
+    restriction checks the TCP peer: /metrics is not published through nginx,
+    Prometheus scrapes the API directly.
     """
     raw_networks = settings.metrics_allowed_networks.strip()
     if raw_networks:

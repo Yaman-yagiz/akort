@@ -1,11 +1,11 @@
-"""Denetim filtre degerleri (`/audit-logs/facets`): sayilar gercek satirlari izler.
+"""Audit filter values (`/audit-logs/facets`): counts follow the real rows.
 
-Gercek sorun (2026-10-25): RBAC ile gelen alti islem (`role.create`,
+The real problem (2026-10-25): six actions added with RBAC (`role.create`,
 `role.update`, `role.delete`, `project.member_role_change`,
-`project.access_denied`, `permission.denied`) `AuditAction` yerine duz metin
-yaziliyordu. Filtre listesi kaynaktan turetildigi icin bu islemler ancak bir
-kayit olusunca, "kodda olmayan eski islem" olarak ve cevirisiz ham anahtarla
-gorunuyordu.
+`project.access_denied`, `permission.denied`) were written as plain text instead
+of `AuditAction`. Because the filter list is derived from the source, these
+actions only showed up once a record existed, as an "old action not in the
+code" and with the raw, untranslated key.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ RBAC_ACTIONS = {
 
 
 def _literal_audit_actions() -> dict[str, list[str]]:
-    """`record_audit(..., action="x.y")` cagrilarindaki duz metin islemler."""
+    """Plain-text actions in `record_audit(..., action="x.y")` calls."""
     found: dict[str, list[str]] = {}
     for path in sorted(APP.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -52,7 +52,7 @@ def _literal_audit_actions() -> dict[str, list[str]]:
 
 
 def test_every_literal_audit_action_in_the_code_is_declared() -> None:
-    """Duz metin islem filtre listesine ve ceviri denetimine girmez."""
+    """A plain-text action does not enter the filter list or the translation check."""
     undeclared = {
         action: places
         for action, places in _literal_audit_actions().items()
@@ -77,7 +77,7 @@ def _counts(items: list[dict[str, Any]]) -> dict[str, int]:
 
 
 async def _write_retired_row() -> None:
-    """Eski bir surumun yazdigi, kodda artik olmayan islem (kayit degistirilemez)."""
+    """An action written by an older version and no longer in the code (records are immutable)."""
     from app.db.session import session_scope
     from app.services.audit import record_audit
 
@@ -111,7 +111,7 @@ async def test_facet_counts_follow_the_rows_written_meanwhile(
     actions_before, actions_after = _counts(before["actions"]), _counts(after["actions"])
     assert actions_after["auth.login_failed"] == actions_before["auth.login_failed"] + 1
     assert actions_after[RETIRED_ACTION] == actions_before.get(RETIRED_ACTION, 0) + 1
-    # Facets okumasi kayit uretmez: ikinci okuma ayni sayilari verir.
+    # Reading facets creates no record: a second read gives the same counts.
     assert _counts((await _facets(client, admin_headers))["actions"]) == actions_after
 
     objects_before, objects_after = _counts(before["object_types"]), _counts(after["object_types"])
@@ -135,7 +135,7 @@ async def test_an_action_missing_from_the_code_stays_listed_after_the_known_ones
     assert RETIRED_ACTION in values[len(known) :]
     retired = next(item for item in body["actions"] if item["value"] == RETIRED_ACTION)
     assert retired["group"] == "legacy"
-    # Liste ve sayi ayni gercegi soyler: filtre tam o kadar satir doner.
+    # The list and the count tell the same truth: the filter returns exactly that many rows.
     page = await client.get(
         "/api/v1/audit-logs", params={"action": RETIRED_ACTION}, headers=admin_headers
     )
@@ -145,7 +145,7 @@ async def test_an_action_missing_from_the_code_stays_listed_after_the_known_ones
     )
     probe = next(item for item in body["object_types"] if item["value"] == PROBE_OBJECT)
     assert objects.json()["total"] == probe["count"]
-    # Nesne ve sonuc degerleri sirali ve tekildir.
+    # Object and outcome values are sorted and unique.
     assert [item["value"] for item in body["object_types"]] == sorted(
         {item["value"] for item in body["object_types"]}
     )
@@ -159,7 +159,7 @@ async def test_an_action_missing_from_the_code_stays_listed_after_the_known_ones
 async def test_rbac_actions_are_filterable_and_counted(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Rol islemi filtre listesinde, kendi grubunda ve gercek sayisiyla gorunur."""
+    """A role action shows in the filter list, in its own group and with its real count."""
     before = _counts((await _facets(client, admin_headers))["actions"])
     assert set(before) >= RBAC_ACTIONS
 

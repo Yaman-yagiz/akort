@@ -1,5 +1,5 @@
-# Gelistirme override'i: hot reload + bind mount + Vite dev server.
-# Kullanim:
+# Development override: hot reload + bind mount + Vite dev server.
+# Usage:
 #   docker compose -f infra/docker-compose.yml -f infra/docker-compose.dev.yml up
 
 services:
@@ -10,7 +10,7 @@ services:
     environment:
       LOG_FORMAT: console
       ENVIRONMENT: dev
-      # Kod bind mount ile gelir: imajdaki commit kosan kodu gostermez.
+      # The code comes in via bind mount: the commit in the image does not match the running code.
       AKORT_GIT_REVISION: ""
     volumes:
       - ../backend/app:/srv/app

@@ -210,7 +210,7 @@ describe('CredentialsPanel', () => {
     const button = await waitFor(() =>
       within(downloadSection()).getByRole('button', { name: /^Test$/ }),
     )
-    // Tanimli olmayan token'da Sina dugmesi yok.
+    // A token that is not set has no Test button.
     expect(within(publishSection()).queryByRole('button', { name: /^Test$/ })).toBeNull()
     await userEvent.click(button)
 
@@ -323,7 +323,7 @@ describe('CredentialsPanel', () => {
     )
     expect(within(publishSection()).getByPlaceholderText('hf_...')).toBeDisabled()
     expect(within(kaggleSection()).getByPlaceholderText('KGAT_...')).toBeDisabled()
-    // Sinama da yonetici isidir.
+    // Testing is an admin job too.
     expect(screen.queryByRole('button', { name: /^Test$/ })).toBeNull()
     expect(screen.getAllByText(/Manage credentials/).length).toBe(3)
   })

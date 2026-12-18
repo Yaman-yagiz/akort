@@ -1,12 +1,7 @@
 # Architecture decision records
 
 Each record is short: context, decision, consequences. When a decision changes, a new
-record is written and the old one is marked as superseded. The records themselves are
-in Turkish; the table gives each decision in English.
-
-*Mimari karar kayıtları: her kayıt kısa tutulur (bağlam, karar, sonuçlar). Karar
-değişirse yeni bir kayıt yazılır ve eskisi "değiştirildi" olarak işaretlenir. Kayıtlar
-Türkçedir.*
+record is written and the old one is marked as superseded.
 
 | No | Decision | Status |
 |---|---|---|

@@ -1,4 +1,4 @@
-"""Iki kisi kurali: istek sahibi kendi istegini onaylayamaz."""
+"""Two-person rule: a requester cannot approve their own request."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ async def test_direct_promotion_is_refused_not_silently_converted(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Uc cagrildiginda soyledigi seyden baska bir sey YAPMAZ."""
+    """When the endpoint is called it DOES nothing other than what it says."""
     version_id = await _governed_version(client, admin_headers, seeded)
     try:
         response = await client.post(
@@ -85,7 +85,7 @@ async def test_the_requester_cannot_approve_but_someone_else_can(
 ) -> None:
     version_id = await _governed_version(client, admin_headers, seeded)
     try:
-        # Taslak versiyon icin istek OLUSTURULMAZ: asla yurutulemezdi.
+        # No request is CREATED for a draft version: it could never be executed.
         draft = await client.post(
             "/api/v1/approval-requests",
             json={"action": "model_version.promote", "model_version_id": version_id},
@@ -119,8 +119,8 @@ async def test_the_requester_cannot_approve_but_someone_else_can(
             f"/api/v1/approval-requests/{request_id}/approve", json={}, headers=researcher_headers
         )
         assert own.status_code == 403
-        # Katkici onaylayamaz (`model:approve` yok); onaylama yetkisi olsa da
-        # kendi istegini onaylayamaz (dort goz).
+        # A contributor cannot approve (no `model:approve`); even with the approve
+        # permission they cannot approve their own request (four eyes).
         assert own.json()["code"] == "permission_denied"
         await _set_member_role(
             client, admin_headers, seeded, "researcher@example.com", "maintainer"
@@ -159,11 +159,11 @@ async def test_a_gate_failure_at_approval_time_is_recorded_not_lost(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Kapi onay aninda duserse istek FAILED kalir.
+    """If the gate fails at approval time the request stays FAILED.
 
-    Hata dogrudan yukseltilseydi rollback FAILED durumunu da silerdi ve
-    istek sonsuza kadar "bekliyor" gorunurdu - bu depoda daha once gorulen
-    islem kapsami hatasi.
+    If the error were raised directly, the rollback would also erase the FAILED
+    status and the request would look "pending" forever - a transaction scope
+    bug seen before in this repo.
     """
     version_id = await _governed_version(client, admin_headers, seeded)
     try:
@@ -179,7 +179,7 @@ async def test_a_gate_failure_at_approval_time_is_recorded_not_lost(
         )
         assert created.status_code == 201, created.text
         request_id = created.json()["id"]
-        # Istek ile onay arasinda uyum dosyasi eksildi: beyanlar silindi.
+        # The dossier became incomplete between request and approval: declarations deleted.
         await _drop_declarations(version_id)
         approved = await client.post(
             f"/api/v1/approval-requests/{request_id}/approve", json={}, headers=admin_headers
@@ -259,7 +259,7 @@ async def test_publishing_also_needs_four_eyes(
 async def test_only_an_admin_can_change_the_rule(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Kurali, kuralin bagladigi kisi kapatamaz."""
+    """The person the rule binds cannot turn the rule off."""
     response = await client.put(
         f"/api/v1/projects/{seeded['project_id']}/governance",
         json={"require_two_person": False},
@@ -271,7 +271,7 @@ async def test_only_an_admin_can_change_the_rule(
 async def test_approvals_cannot_be_made_with_an_api_token(
     client: Any, admin_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Bir CI hattinin kendi istegini token'la onaylamasi kurali bosa cikarirdi."""
+    """A CI pipeline approving its own request with a token would defeat the rule."""
     token = (
         await client.post(
             "/api/v1/api-tokens",
@@ -294,9 +294,9 @@ async def test_a_request_that_could_never_run_is_not_created(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Canli dogrulamada kesin engelli bir versiyon icin yayin istegi
-    olusturulabiliyordu; onaylayan kisi ancak onayladiginda "yayinlanamaz"
-    ogreniyordu. Istek, yurutmenin uygulayacagi denetimleri ONCEDEN uygular."""
+    """In live validation a publish request could be created for a hard-blocked version;
+    the approver only learned "cannot be published" when approving. The request
+    applies the checks that execution will apply IN ADVANCE."""
     version_id = await _governed_version(client, admin_headers, seeded, complete=False)
     try:
         await client.post(
@@ -304,7 +304,7 @@ async def test_a_request_that_could_never_run_is_not_created(
             json={"status": "validated"},
             headers=researcher_headers,
         )
-        # Uyum dosyasi eksik: kapi gerekce ister; gerekcesiz istek reddedilir.
+        # The dossier is incomplete: the gate asks for a justification; without one it is refused.
         bare = await client.post(
             "/api/v1/approval-requests",
             json={"action": "model_version.promote", "model_version_id": version_id},
@@ -313,7 +313,7 @@ async def test_a_request_that_could_never_run_is_not_created(
         assert bare.status_code == 409
         assert bare.json()["code"] == "promote_gate_override_required"
 
-        # Gerekceyle istek kabul edilir; gerekce onaylayana gosterilir.
+        # With a justification the request is accepted; the justification is shown to the approver.
         justified = await client.post(
             "/api/v1/approval-requests",
             json={
@@ -330,7 +330,7 @@ async def test_a_request_that_could_never_run_is_not_created(
             headers=researcher_headers,
         )
 
-        # Yayinin kesin engeli (uyum dosyasi eksik) gerekceyle asilamaz.
+        # The publish hard block (incomplete dossier) cannot be overridden with a justification.
         publish = await client.post(
             "/api/v1/approval-requests",
             json={
@@ -350,7 +350,7 @@ async def test_a_request_that_could_never_run_is_not_created(
 async def _set_member_role(
     client: Any, admin_headers: dict[str, str], seeded: dict[str, Any], email: str, role: str
 ) -> None:
-    """Demo projesinde uyenin proje rolu (RBAC)."""
+    """A member's project role in the demo project (RBAC)."""
     project_id = seeded["project_id"]
     members = await client.get(f"/api/v1/projects/{project_id}/members", headers=admin_headers)
     member = next(m for m in members.json() if m["email"] == email)
@@ -394,7 +394,7 @@ async def test_approving_a_hub_publication_needs_the_publish_permission(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Katkici yayin isteyebilir; onaylayici (yayin yetkisi yok) onaylayamaz, reddedebilir."""
+    """A contributor may request a publish; an approver (no publish right) rejects, not approves."""
     from .test_rbac import _add, _user
 
     version_id = await _governed_version(client, admin_headers, seeded)
@@ -404,8 +404,8 @@ async def test_approving_a_hub_publication_needs_the_publish_permission(
         await _add(client, admin_headers, project_id, approver_email, "approver")
     ).status_code == 201
     try:
-        # Gercek yayin istegi yayin token'i ve yayinlanabilir kaynak ister; yetki
-        # denetimi yurutmeden ONCE yapildigi icin bekleyen istek dogrudan yazilir.
+        # A real publish request needs a publish token and a publishable source; since the
+        # permission check happens BEFORE execution, the pending request is written directly.
         request_id = await _pending_publish_request(project_id, version_id)
 
         refused = await client.post(
@@ -421,7 +421,7 @@ async def test_approving_a_hub_publication_needs_the_publish_permission(
         )
         assert request_id in {item["id"] for item in pending.json()}, "istek beklemede kalmali"
 
-        # Reddetmek yayin yetkisi istemez: yayini durdurmak yetkiyi genisletmez.
+        # Rejecting needs no publish permission: stopping a publish does not widen permissions.
         rejected = await client.post(
             f"/api/v1/approval-requests/{request_id}/reject",
             json={"note": "Lisans kontrolu bekleniyor."},
@@ -438,7 +438,7 @@ async def test_a_promotion_request_is_still_decided_by_an_approver(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Terfi geri alinabilir (arsiv): onaylayici rolu karar vermeye devam eder."""
+    """Promotion can be undone (archive): the approver role keeps deciding."""
     from .test_rbac import _add, _user
 
     version_id = await _governed_version(client, admin_headers, seeded)

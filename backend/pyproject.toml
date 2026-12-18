@@ -17,11 +17,11 @@ dependencies = [
   "aioboto3>=13.1.1",
   "boto3>=1.34.131",
   "argon2-cffi>=23.1.0",
-  # Sir sifreleme (Fernet): HF token gibi kullanici tarafindan girilen
-  # kimlik bilgileri veritabaninda duz metin olarak durmaz.
+  # Secret encryption (Fernet): credentials entered by the user, such as the
+  # HF token, are not stored as plain text in the database.
   "cryptography>=50.0.2",
-  # Retrieval degerlendirmesi icin vektor kolonu (ADR-0012). Ayri bir
-  # vektor veritabani servisi yerine mevcut PostgreSQL kullanilir.
+  # Vector column for retrieval evaluation (ADR-0012). The existing PostgreSQL
+  # is used instead of a separate vector database service.
   "pgvector>=0.3.6",
   "pyjwt>=2.15.1",
   "structlog>=24.4.0",
@@ -33,7 +33,7 @@ dependencies = [
   "docker>=7.1.0",
   "datasketch>=1.6.5",
   "email-validator>=2.2.0",
-  # Istege bagli izleme (OTEL_EXPORTER_OTLP_ENDPOINT bossa kurulmaz).
+  # Optional tracing (not installed when OTEL_EXPORTER_OTLP_ENDPOINT is empty).
   "opentelemetry-sdk>=1.46.1",
   "opentelemetry-exporter-otlp-proto-http>=1.46.1",
   "opentelemetry-instrumentation-fastapi>=0.67b1",
@@ -61,10 +61,10 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["app*"]
 
-# ruff konfigurasyonu depo kokundeki ruff.toml dosyasindadir.
+# The ruff configuration lives in ruff.toml at the repository root.
 
 [tool.mypy]
-# numpy stub'lari 3.12 sozdizimi kullanir; calisma zamani hedefi yine 3.11+.
+# numpy stubs use 3.12 syntax; the runtime target is still 3.11+.
 python_version = "3.12"
 disallow_untyped_defs = true
 warn_unused_ignores = true
@@ -73,34 +73,34 @@ no_implicit_optional = true
 plugins = ["pydantic.mypy"]
 ignore_missing_imports = true
 exclude = ["alembic/", "tests/"]
-# Kullanimdan kaldirilmis API (PEP 702 `@deprecated`; or. pydantic `.dict()`,
-# FastAPI `on_event`) kullanmak hatadir.
+# Using a deprecated API (PEP 702 `@deprecated`; e.g. pydantic `.dict()`,
+# FastAPI `on_event`) is an error.
 enable_error_code = ["deprecated"]
 
 [tool.coverage.run]
-# SQLAlchemy'nin async katmani greenlet kullanir. Bu ayar olmadan coverage,
-# greenlet gecisinden sonraki satirlari kacirir: onay dosyalari ayni testlerle
-# %68 olculuyordu, gercekte %94 (2026-10-21).
+# SQLAlchemy's async layer uses greenlet. Without this setting coverage misses
+# the lines after a greenlet switch: the approval files measured 68% with the
+# same tests, really 94% (2026-10-21).
 concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
-# Kapsama esigi: `make test-backend` ve CI bunun altinda duser (pytest-cov).
-# Olculen 2026-10-21 (greenlet ayariyla): %88,26 (27.660 satir, 3.024 test).
-# Esik olculenin tam sayi kismi; yalnizca yukari tasinir.
+# Coverage threshold: `make test-backend` and CI fail below it (pytest-cov).
+# Measured 2026-10-21 (with the greenlet setting): 88.26% (27,660 lines, 3,024 tests).
+# The threshold is the integer part of the measurement; it only moves up.
 fail_under = 88
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-# Tek oturum dongusu: oturum kapsamli fiksturler (DB motoru, Valkey, uygulama)
-# ve testler ayni dongude kosar (eskiden conftest'teki `event_loop` saglardi).
+# Single session loop: session-scoped fixtures (DB engine, Valkey, app)
+# and tests run in the same loop (formerly provided by `event_loop` in conftest).
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 filterwarnings = [
   "ignore::DeprecationWarning",
-  # Urun kodundan (app.*) kaynaklanan kullanim-disi uyarisi HATADIR: kaldirilacak
-  # bir API'yi cagiriyoruz demektir. Kutuphanelerin kendi icindeki uyarilar
-  # bizim degistirebilecegimiz bir sey degil; yok sayilmaya devam eder.
+  # A deprecation warning raised from product code (app.*) is an ERROR: it means we
+  # call an API that will be removed. Warnings inside the libraries themselves are
+  # nothing we can change; they stay ignored.
   "error::DeprecationWarning:app\\.",
   "error::PendingDeprecationWarning:app\\.",
   "error::FutureWarning:app\\.",

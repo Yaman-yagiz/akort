@@ -1,23 +1,24 @@
-"""RAG cevabinin getirilen parcalara dayanip dayanmadigi: acik kurallarla, hakemsiz.
+"""Whether a RAG answer is grounded in the retrieved chunks: explicit rules, no judge.
 
-Canli (2026-10-04): korpusta olmayan bir soruda ("Tuketicinin cayma hakki kac
-gundur?") taban ve ince ayarli model "baglamda yoksa soyle" talimatina ragmen
-uydurdu ("8 yil"). Platform cevabin kaynaga sadakatini olcmuyordu.
+Live (2026-10-04): on a question that is not in the corpus ("Tuketicinin cayma
+hakki kac gundur?") the base and fine-tuned models made up an answer ("8 yil")
+despite the "if it is not in the context, say so" instruction. The platform did
+not measure the answer's faithfulness to the source.
 
-Iki gosterge, ikisi de cevabin kendisinden ve parcalardan hesaplanir:
+Two indicators, both computed from the answer itself and the chunks:
 
-  support               cevaptaki icerik kelimelerinin kaci parcalarda geciyor
-                        (0-1). Kelimeler normalize edilir (`normalize_answer`),
-                        3 harften kisa olanlar ve sik kullanilan kelimeler
-                        atilir; Turkce ekler icin kelimenin ilk 5 harfi
-                        eslestirilir ("sozlesmesini" ~ "sozlesme").
-  unsupported_numbers   cevapta gecen ama parcalarin hicbirinde gecmeyen sayilar
-                        (binlik ayiraci yok sayilir: "1.000" = "1000").
+  support               share of the answer's content words that appear in the
+                        chunks (0-1). Words are normalized (`normalize_answer`),
+                        words shorter than 3 letters and common words are
+                        dropped; for Turkish suffixes the first 5 letters of a
+                        word are matched ("sozlesmesini" ~ "sozlesme").
+  unsupported_numbers   numbers that appear in the answer but in none of the
+                        chunks (thousands separator ignored: "1.000" = "1000").
 
-Sinirlar: support kelime ortusmesidir, anlam denetimi degildir; parcadaki
-kelimelerle YANLIS bir cumle kurmak yuksek puan alir. Sayi denetimi yaziyla
-yazilan sayilari ("sekiz") gormez. Bu yuzden ikisi de "kontrol edilecek cevap"
-isaretidir, dogruluk hukmu degildir.
+Limits: support is word overlap, not a check of meaning; a WRONG sentence built
+from the chunk's words scores high. The number check does not see numbers
+written as words ("sekiz"). So both are a "check this answer" flag, not a
+verdict on correctness.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ MIN_WORD = 3
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
 STOPWORDS = frozenset(
-    # Turkce
+    # Turkish
     [
         "ve",
         "ile",
@@ -119,7 +120,7 @@ def _fold(word: str) -> str:
 
 
 def content_words(text: str) -> list[str]:
-    """Normalize edilmis, sik kullanilanlari ve sayilari atilmis kelimeler."""
+    """Normalized words, with common words and numbers removed."""
     stop = {_fold(word) for word in STOPWORDS}
     return [
         word
@@ -133,7 +134,7 @@ def numbers(text: str) -> set[str]:
 
 
 def grounding(answer: str, contexts: Iterable[str]) -> dict[str, Any]:
-    """Tek cevabin parcalara dayanma gostergeleri."""
+    """Grounding indicators for a single answer."""
     context = " ".join(contexts)
     prefixes = {word[:PREFIX] for word in content_words(context)}
     words = content_words(answer)
@@ -147,7 +148,7 @@ def grounding(answer: str, contexts: Iterable[str]) -> dict[str, Any]:
 
 
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Cevaplanan (baglamli) sorgularda ortalama destek ve sayi uyarisi orani."""
+    """Mean support and number-warning rate over answered (with context) queries."""
     measured = [row for row in rows if row.get("support") is not None]
     flagged = [row for row in rows if row.get("unsupported_numbers")]
     return {

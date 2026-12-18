@@ -27,7 +27,7 @@ describe('talimat izleme korumasi sinyali', () => {
   })
 
   it('durdurma kipinde ilk dusus adimini ve geri yuklenen adimi verir', () => {
-    // Taban noktasi sirasiz gelse de ilk adim tabandir.
+    // Even if the baseline point arrives out of order, the first step is the baseline.
     expect(guardSignal(points([1000, 2], [0, 5], [500, 4]), 'stop', 2)).toEqual({
       baseline: 5,
       latest: 2,

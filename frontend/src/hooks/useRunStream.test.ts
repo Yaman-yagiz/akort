@@ -51,7 +51,7 @@ describe('canli akis olaylari', () => {
     expect(next.step).toBe(2)
     expect(next.totalSteps).toBe(100)
     expect(next.stage).toBe('training')
-    // Onceki durum degismez (React durumu).
+    // The previous state does not change (React state).
     expect(EMPTY.metrics).toEqual({})
   })
 

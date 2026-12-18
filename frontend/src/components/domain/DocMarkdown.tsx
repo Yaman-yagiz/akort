@@ -7,12 +7,12 @@ import { rehypeHeadingIds } from '@/lib/docs'
 import { cn } from '@/lib/utils'
 
 /**
- * Kilavuz bolumlerinin Markdown gorunumu.
+ * Markdown view of the guide chapters.
  *
- * Ham HTML islenmez (react-markdown varsayilani: kacislanir); bolumler
- * depodaki dosyalardir ama yine de HTML ile sayfaya kod giremez. Uygulama
- * ici baglantilar (`/app/...`) yonlendiriciyle acilir, digerleri yeni
- * sekmede. `> **Ipucu:**` gibi blok alintilar renkli kutucuk olur.
+ * Raw HTML is not processed (react-markdown default: escaped); the chapters
+ * are files in the repository, but still no code can enter the page through
+ * HTML. In-app links (`/app/...`) open with the router, others in a new tab.
+ * Blockquotes such as `> **Ipucu:**` become coloured callouts.
  */
 
 type CalloutKind = 'tip' | 'warn' | 'note' | 'tech'
@@ -48,7 +48,7 @@ CALLOUTS['Warning:'] = CALLOUTS['Dikkat:']
 CALLOUTS['Note:'] = CALLOUTS['Not:']
 CALLOUTS['Technical detail:'] = CALLOUTS['Teknik ayrıntı:']
 
-/** React agacinin duz metni (baslik capalari ve kutucuk etiketi icin). */
+/** Plain text of a React tree (for heading anchors and the callout label). */
 function nodeText(node: ReactNode): string {
   if (node === null || node === undefined || typeof node === 'boolean') return ''
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -65,7 +65,7 @@ function heading(level: 1 | 2 | 3 | 4) {
     3: 'mt-7 mb-2 text-base font-semibold text-ink',
     4: 'mt-5 mb-1.5 text-sm font-semibold text-ink',
   }
-  // `id` rehype eklentisinden gelir: ayni metinli basliklar tekillestirilir.
+  // `id` comes from the rehype plugin: headings with the same text are made unique.
   return function Heading({ children, id }: { children?: ReactNode; id?: string }) {
     return (
       <Tag id={id} className={cn('group scroll-mt-4', styles[level])}>
@@ -92,7 +92,7 @@ const components: Components = {
   h4: heading(4),
   p: ({ children }) => <p className="my-3 leading-relaxed text-ink">{children}</p>,
   a: ({ href = '', children }) => {
-    // Guvensiz adres (or. `javascript:`) temizlenince bos kalir: duz metin.
+    // An unsafe address (e.g. `javascript:`) is empty after sanitizing: plain text.
     if (!href) return <span>{children}</span>
     if (href.startsWith('/app')) {
       return (

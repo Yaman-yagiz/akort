@@ -1,4 +1,4 @@
-"""Veri seti modalitesi formattan cikar (tablo veri seti `text` olarak kaydedilmez)."""
+"""Dataset modality follows from the format (a tabular dataset is not stored as `text`)."""
 
 from __future__ import annotations
 
@@ -26,12 +26,12 @@ def _create(**fields: object) -> DatasetCreate:
     ],
 )
 def test_an_omitted_modality_comes_from_the_format(dataset_format: str, modality: str) -> None:
-    """Modalite gondermeyen istemci tablo veri setini `text` kaydediyordu; egitilemiyordu."""
+    """A client sending no modality stored a tabular dataset as `text`; it could not be trained."""
     assert _create(dataset_format=dataset_format).modality == modality
 
 
 def test_the_default_text_modality_is_corrected_by_the_format() -> None:
-    """Eski arayuz Kaggle tablo verisi icin `text` gonderiyordu; kayit egitilemiyordu."""
+    """The old UI sent `text` for Kaggle tabular data; the record could not be trained."""
     assert _create(dataset_format="tabular", modality="text").modality == "tabular"
     assert _create(dataset_format="image-classification", modality="text").modality == "image"
 

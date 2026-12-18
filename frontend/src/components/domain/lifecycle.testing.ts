@@ -1,8 +1,8 @@
 /**
- * Yasam dongusu akislarinin testleri icin ortak fetch taklidi ve ornek
- * kayitlar. Yalnizca testlerden ice aktarilir; uygulama paketine girmez.
+ * Shared fetch mock and sample records for tests of the lifecycle flows.
+ * Imported only from tests; it does not go into the app bundle.
  *
- * Kayitlar canli API yanitlarinin bicimini izler (`GET /v1/training/jobs/:id`,
+ * The records follow the shape of live API responses (`GET /v1/training/jobs/:id`,
  * `GET /v1/model-versions/:id`, `GET /v1/evaluation-runs`).
  */
 import { vi } from 'vitest'
@@ -32,7 +32,7 @@ function json(status: number, payload: unknown): Response {
   })
 }
 
-/** Sunucu hatasi yaniti (ApiError'a donusur). */
+/** Server error response (turns into an ApiError). */
 export function apiError(
   status: number,
   code: string,
@@ -43,9 +43,9 @@ export function apiError(
 }
 
 /**
- * Yol -> yanit. Anahtar "GET /v1/x" (yonteme ozgu) ya da "/v1/x" (her
- * yontem). Eslesme TAM yol uzerinden; sorgu dizesi `call.query` ile okunur.
- * Tanimsiz yol 404 doner. Her cagri `calls` icine yazilir.
+ * Path -> response. The key is "GET /v1/x" (method-specific) or "/v1/x" (any
+ * method). Matching is on the FULL path; the query string is read via `call.query`.
+ * An undefined path returns 404. Every call is recorded in `calls`.
  */
 export function stubApi(routes: Record<string, Handler>): { calls: RecordedCall[] } {
   const calls: RecordedCall[] = []
@@ -55,8 +55,8 @@ export function stubApi(routes: Record<string, Handler>): { calls: RecordedCall[
       const url = new URL(typeof input === 'string' ? input : input.toString(), 'http://test')
       const path = url.pathname.replace(/^\/api/, '')
       const method = (init?.method ?? 'GET').toUpperCase()
-      // Yalnizca metin govde JSON'dur; dosya yuklemesi (FormData, Blob) oldugu
-      // gibi kaydedilir ki test yuklenen dosyayi ve alanlari okuyabilsin.
+      // Only a text body is JSON; file uploads (FormData, Blob) are recorded as is
+      // so the test can read the uploaded file and the fields.
       const body =
         typeof init?.body === 'string'
           ? JSON.parse(init.body)
@@ -67,7 +67,7 @@ export function stubApi(routes: Record<string, Handler>): { calls: RecordedCall[
       calls.push(call)
       const handler = routes[`${method} ${path}`] ?? routes[path]
       if (handler === undefined) return apiError(404, 'not_found', 'bulunamadi')
-      // Isleyici Promise donebilir: test yanitin ne zaman gelecegini (sira) secer.
+      // The handler may return a Promise: the test chooses when the response arrives (order).
       const payload = await (typeof handler === 'function'
         ? (handler as (c: RecordedCall) => unknown)(call)
         : handler)
@@ -92,7 +92,7 @@ export function signInAsResearcher(): void {
   })
 }
 
-/** Butun projelerde bakimci yetkileri (silme, yukseltme, onay, yayin dahil). */
+/** Maintainer permissions in all projects (including delete, promote, approve, publish). */
 export function signInAsMaintainer(): void {
   useAuthStore.setState({
     user: {

@@ -1,7 +1,7 @@
-"""`vision-classification` — gorsel siniflandirma (ViT / SigLIP / ConvNeXt).
+"""`vision-classification` — image classification (ViT / SigLIP / ConvNeXt).
 
-8 GB VRAM'de rahat calisir: 224x224 girdi ve ViT-Base ile batch 32'ye kadar
-cikilabilir. Quantization gerekmez; bu boyuttaki modeller bf16'da sigar.
+Runs comfortably on 8 GB VRAM: with 224x224 input and ViT-Base, batch size can
+go up to 32. No quantization needed; models of this size fit in bf16.
 """
 
 from __future__ import annotations
@@ -18,16 +18,16 @@ from app.templates.common_config import BaseTrainingConfig
 class VisionClassificationConfig(BaseTrainingConfig):
     model_config = ConfigDict(extra="forbid")
 
-    # Erken durdurma: iyilesme durunca GPU saati harcamayi birak.
-    # 0 = kapali. Periyodik degerlendirme ve bir validation bolumu
-    # gerektirir; yoksa is TIKLAMA ANINDA degil, konteyner basinda
-    # acik bir hatayla reddedilir (bkz. common/early_stop.py).
+    # Early stopping: stop spending GPU hours once improvement stops.
+    # 0 = off. Needs periodic evaluation and a validation split;
+    # otherwise the job is rejected with a clear error at container start,
+    # not AT CLICK TIME (see common/early_stop.py).
     early_stopping_patience: int = Field(default=0, ge=0, le=50)
     early_stopping_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
 
     image_size: Literal[224, 256, 336, 384, 448, 512] = 224
     problem_type: Literal["single_label", "multi_label"] = "single_label"
-    # Veri artirma: kucuk veri setlerinde asiri ogrenmeyi belirgin azaltir.
+    # Data augmentation: clearly reduces overfitting on small datasets.
     augmentation: Literal["none", "light", "medium", "strong"] = "light"
     random_horizontal_flip: bool = True
     random_resized_crop: bool = True
@@ -44,7 +44,7 @@ class VisionClassificationConfig(BaseTrainingConfig):
     gradient_accumulation_steps: int = Field(default=1, ge=1, le=64)
     learning_rate: float = Field(default=5e-5, ge=1e-7, le=1e-2)
     gradient_checkpointing: bool = False
-    # Gorsel modellerde on isleme CPU'da yapilir; isci sayisi verimi belirler.
+    # In image models preprocessing runs on CPU; the number of workers sets throughput.
     dataloader_workers: int = Field(default=4, ge=0, le=32)
 
 

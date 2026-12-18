@@ -33,11 +33,11 @@ import { useAuthStore } from '@/store/auth'
 import { ConfirmDeleteDialog } from './ConfirmDialog'
 
 /**
- * Bolumun yuklenemedigi durum. 403 bos durumla KARISTIRILMAZ: yetkisi
- * olmayan kullanici "Henuz uye yok" okuyup projede kimse olmadigini
- * saniyordu; kota bolumu ise hata yuzunden sonsuza kadar iskelet
- * gosteriyordu. Yetki yoksa tekrar denemek ise yaramaz; diger hatalarda
- * tekrar dene sunulur.
+ * State when the section could not be loaded. 403 is NOT CONFUSED with the
+ * empty state: a user without permission read "Henuz uye yok" and thought
+ * nobody was in the project; the quota section showed a skeleton forever
+ * because of the error. Without permission retrying does not help; for
+ * other errors retry is offered.
  */
 function SectionError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useTranslation()
@@ -75,11 +75,11 @@ function parseLimit(value: string): number | null {
 }
 
 /**
- * Proje yonetisimi: iki kisi kurali, kotalar ve uyeler.
+ * Project governance: two-person rule, quotas and members.
  *
- * Kural ve kotalari YALNIZCA yonetici degistirir: kuralin bagladigi kisi
- * onu kapatabilseydi kural anlamsiz olurdu. Diger herkes ayni ekrani
- * salt-okunur gorur - neye tabi oldugunu bilmek de onemli.
+ * ONLY an admin changes the rule and the quotas: if the person bound by the
+ * rule could turn it off, the rule would be meaningless. Everyone else sees
+ * the same screen read-only - knowing what you are subject to matters too.
  */
 export function ProjectGovernanceDialog({
   project,
@@ -124,8 +124,8 @@ export function ProjectGovernanceDialog({
 
 function GovernanceForm({ project }: { project: Project }) {
   const { t } = useTranslation()
-  // Iki kisi kurali ve kota `project:governance` ister (yonetici); proje sahibi
-  // kendi projesinde dort goz denetimini kapatamaz.
+  // The two-person rule and quota require `project:governance` (admin); a project owner
+  // cannot turn off the four-eyes check on their own project.
   const isAdmin = useAuthStore((state) => state.can('project:governance', project.id))
   const { data: quota, isLoading, error: quotaError, refetch } = useProjectQuota(project.id)
   const update = useUpdateGovernance()
@@ -149,8 +149,8 @@ function GovernanceForm({ project }: { project: Project }) {
     }
   }
 
-  // Sayi olmayan ya da negatif giris eskiden `null` (sinirsiz) diye
-  // gonderiliyordu: "12 saat" yazan yonetici kotayi farkinda olmadan kaldiriyordu.
+  // Non-numeric or negative input used to be sent as `null` (unlimited): an
+  // admin typing "12 saat" removed the quota without noticing.
   const gpuInvalid = gpu.trim() !== '' && parseLimit(gpu) === null
   const storageInvalid = storage.trim() !== '' && parseLimit(storage) === null
 
@@ -262,10 +262,10 @@ function GovernanceForm({ project }: { project: Project }) {
 
 function MembersList({ project }: { project: Project }) {
   const { t } = useTranslation()
-  // Uyelik ve proje rolu `project:members` ister (sahip, yonetici).
+  // Membership and project role require `project:members` (owner, admin).
   const canManage = useAuthStore((state) => state.can('project:members', project.id))
   const { data: members, isLoading, error: membersError, refetch } = useProjectMembers(project.id)
-  // Ozel rol adlari icin; `roles:read` yoksa (izleyici hesap) hazir roller yeter.
+  // For custom role names; without `roles:read` (viewer account) the built-in roles are enough.
   const canReadRoles = useAuthStore((state) => state.can('roles:read', null))
   const { data: roles } = useRoles(canReadRoles)
   const add = useAddMember()

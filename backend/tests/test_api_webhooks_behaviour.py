@@ -1,9 +1,9 @@
-"""Webhook uclarinin davranisi: olay katalogu, guncelleme ve yeniden gonderim.
+"""Behaviour of the webhook endpoints: event catalog, update and redelivery.
 
-Guncelleme kaydi degistirmekle kalmaz; bir sonraki gonderimin nereye, hangi
-sirla ve hangi olaylar icin yapildigini degistirir. Yeniden gonderim ayni
-kimlikle yeni bir deneme kuyruklar (alici tekrari ayiklar). Gercek aga
-cikilmaz: alici `httpx.MockTransport`, DNS sabit bir genel adrestir.
+An update does not just change the record; it changes where, with which secret
+and for which events the next delivery is made. A redelivery queues a new attempt
+with the same id (the receiver filters out the repeat). No real network is used:
+the receiver is `httpx.MockTransport`, DNS is a fixed public address.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ NEW_URL = "https://alici.example.org/kanal/yeniyoltokeni"
 
 
 class _Receiver:
-    """Alicinin gordugunu kaydeder; yanit kodu test icinde degistirilebilir."""
+    """Records what the receiver sees; the response code can be changed inside the test."""
 
     def __init__(self, status: int = 200) -> None:
         self.status = status
@@ -42,7 +42,7 @@ class _Receiver:
 
 @pytest.fixture
 def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int | None]]:
-    """Kuyruga (arq) yazmadan hangi gonderimin zamanlandigini yakalar."""
+    """Captures which delivery was scheduled without writing to the queue (arq)."""
     from app.services import webhooks
 
     calls: list[tuple[str, int | None]] = []
@@ -160,9 +160,9 @@ async def test_the_event_catalog_is_what_subscriptions_accept(
     assert body["signature"]["header"] == "X-Akort-Signature"
     assert body["signature"]["timestamp_header"] == "X-Akort-Timestamp"
 
-    # Katalogdaki butun olaylara abone olunabilir; deneme olayi katalogda yok.
-    # Kapali olusturulur ve silinir: her olaya abone genel bir webhook baska
-    # testlerin gonderim sayilarini bozardi.
+    # Every event in the catalog can be subscribed to; the test event is not in the catalog.
+    # It is created disabled and deleted: an active webhook subscribed to every event
+    # would break other tests' delivery counts.
     created = await client.post(
         "/api/v1/webhooks",
         json={"name": "katalog", "url": URL, "events": keys, "secret": SECRET},
@@ -254,7 +254,7 @@ async def test_the_audit_names_the_changed_fields_but_never_their_values(
         {"name": renamed, "url": NEW_URL, "secret": NEW_SECRET, "events": ["gate.blocked"]},
     )
     assert response.status_code == 200, response.text
-    # Degismeyen alan degisiklik sayilmaz.
+    # A field that did not change does not count as a change.
     same = await _patch(client, admin_headers, hook["id"], {"name": renamed, "is_active": True})
     assert same.status_code == 200
 
@@ -289,7 +289,7 @@ async def test_events_and_the_active_switch_decide_what_is_sent(
     assert off.status_code == 200 and off.json()["is_active"] is False
     await webhooks.emit("gate.blocked", project_id=None, data={"gate": "publish"})
     assert len(await _deliveries_of(hook["id"])) == 1
-    # Kapali webhook'a dogrudan deneme de aliciya ulasmaz.
+    # A direct test to a disabled webhook does not reach the receiver either.
     contacted = len(receiver.requests)
     sent = await _send_test(client, admin_headers, hook["id"])
     history = await client.get(f"/api/v1/webhooks/{hook['id']}/deliveries", headers=admin_headers)
@@ -344,7 +344,7 @@ async def test_a_failed_delivery_is_redelivered_with_the_same_id(
 ) -> None:
     from app.services import webhooks
 
-    receiver.status = 404  # kalici hata: yeniden denenmez
+    receiver.status = 404  # permanent error: not retried
     sent = await _send_test(client, admin_headers, hook["id"])
     path = f"/api/v1/webhooks/{hook['id']}/deliveries"
     failed = next(d for d in (await client.get(path, headers=admin_headers)).json())
@@ -356,7 +356,7 @@ async def test_a_failed_delivery_is_redelivered_with_the_same_id(
     response = await client.post(f"{path}/{sent['id']}/redeliver", headers=admin_headers)
     assert response.status_code == 202, response.text
     body = response.json()
-    # Onceki denemenin sonucu temizlenir: "bekliyor" yaninda eski 404 kalmaz.
+    # The previous attempt's result is cleared: no old 404 next to "pending".
     assert body["id"] == sent["id"]
     assert body["status"] == "pending" and body["attempts"] == 0
     assert body["error"] is None and body["response_status"] is None
@@ -367,7 +367,7 @@ async def test_a_failed_delivery_is_redelivered_with_the_same_id(
     result = await webhooks.deliver(uuid.UUID(sent["id"]))
     assert result["status"] == "delivered"
     first, again = receiver.requests[-2], receiver.requests[-1]
-    # Alici ikisini ayni gonderim olarak tanir.
+    # The receiver recognizes both as the same delivery.
     assert json.loads(first.content)["id"] == json.loads(again.content)["id"] == sent["id"]
     assert again.headers["x-akort-delivery"] == sent["id"]
     history = (await client.get(path, headers=admin_headers)).json()

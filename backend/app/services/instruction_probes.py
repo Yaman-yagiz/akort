@@ -1,16 +1,17 @@
-"""Talimat izleme sinamasi: model dil, bicim ve uzunluk talimatlarina uyuyor mu.
+"""Instruction-following probe: does the model follow language, format and length instructions.
 
-Canli (2026-10-04): hukuk verisiyle ince ayarlanan Qwen2.5 1.5B, "Answer in
-English." ve "Rispondi in italiano." talimatlarinin hicbirine uymadi (sistem
-isteminde, mesajda, temiz konusmada). Taban model mesajdaki talimata uyuyordu.
-Bunu elle denemek yerine sabit bir sinama seti oturuma karsi kosulur; taban
-ile ince ayarli model ayni setle karsilastirilir.
+Live (2026-10-04): Qwen2.5 1.5B fine-tuned on legal data followed neither the
+"Answer in English." nor the "Rispondi in italiano." instruction (in the system
+prompt, in the message, in a clean conversation). The base model followed the
+instruction in the message. Instead of trying this by hand, a fixed probe set is
+run against the session; the base and the fine-tuned model are compared on the
+same set.
 
-Her sinama: talimatin YERI (sistem istemi ya da kullanici mesaji), talimat,
-soru ve cevabi denetleyen kural. Denetimler sezgiseldir ve kurali acik yazar:
-dil, sik kullanilan kelimelerin sayimiyla ayirt edilir (kucuk ve kesin bir
-kural; bir dil modeli hakem olarak kullanilmaz). Sicaklik 0: ayni model ayni
-sonucu verir.
+Each probe: where the instruction is PLACED (system prompt or user message), the
+instruction, the question and the rule that checks the answer. The checks are
+heuristic and state the rule openly: the language is told apart by counting
+frequent words (a small, exact rule; no language model is used as a judge).
+Temperature 0: the same model gives the same result.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-# Setin surumu: sinamalar degisirse eski sonuclarla karsilastirma uyarilir.
+# Version of the set: if the probes change, comparing with old results gets a warning.
 PROBE_SET_VERSION = "2026-10-04.1"
 MAX_TOKENS = 256
 
@@ -137,7 +138,7 @@ def language_hits(text: str) -> dict[str, int]:
     hits = {
         name: sum(1 for w in words if w in vocabulary) for name, vocabulary in _LANGUAGES.items()
     }
-    # Turkceye ozgu harfler guclu bir isarettir (ingilizce/italyanca metinde olmaz).
+    # Letters specific to Turkish are a strong signal (they do not occur in English/Italian text).
     hits["turkish"] += sum(1 for ch in text if ch in "ğışçöüĞİŞÇÖÜ") // 3
     return hits
 
@@ -214,7 +215,7 @@ def expect_json_key(key: str) -> Check:
 def expect_max_words(limit: int) -> Check:
     def check(answer: str) -> Verdict:
         count = len(_words(answer))
-        # Kucuk tolerans: noktalama/sayi kelimelerin sayimi modeller arasi degisir.
+        # Small tolerance: the count of punctuation/number words varies between models.
         if count <= limit + 2:
             return Verdict(True, f"{count} kelime (sinir {limit})")
         return Verdict(False, f"{count} kelime; en fazla {limit} isteniyor")
@@ -392,7 +393,7 @@ def evaluate(probe: Probe, answer: str) -> dict[str, Any]:
 
 
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
-    """Toplam ve kategori/yer kirilimi; hatali (yanitsiz) sinamalar ayri."""
+    """Total and category/placement breakdown; failed (no answer) probes kept separate."""
 
     def tally(rows: list[dict[str, Any]]) -> dict[str, int]:
         scored = [row for row in rows if "passed" in row]

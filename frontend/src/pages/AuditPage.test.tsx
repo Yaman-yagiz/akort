@@ -91,7 +91,7 @@ describe('AuditPage', () => {
     signInAsResearcher()
     const { calls } = auditApi()
     renderWithProviders(<AuditPage />)
-    // Yetkisizlik durumu sayfanin yerine gecer: basligi h1'dir.
+    // The unauthorised state replaces the page: its title is an h1.
     expect(
       screen.getByRole('heading', { level: 1, name: t('app.unauthorizedTitle') }),
     ).toBeInTheDocument()
@@ -123,7 +123,7 @@ describe('AuditPage', () => {
     expect(within(login).getByText('{"method":"password"}')).toBeInTheDocument()
     expect(within(login).getByText('10.0.0.7')).toBeInTheDocument()
 
-    // Cevirisi olmayan islem ham degeriyle gosterilir; bos alanlar tire olur.
+    // An action without a translation is shown with its raw value; empty fields become a dash.
     const custom = screen.getByText('custom.thing', { selector: 'code' }).closest('tr')!
     expect(within(custom).getAllByText('custom.thing')).toHaveLength(2)
     expect(within(custom).getByText(t('audit.results.denied'))).toBeInTheDocument()
@@ -136,7 +136,7 @@ describe('AuditPage', () => {
     renderWithProviders(<AuditPage />)
     await screen.findByText('auth.login', { selector: 'code' })
 
-    // Sunucu sayfalamasi: sonraki sayfa yeni istek atar.
+    // Server-side pagination: the next page sends a new request.
     await userEvent.click(screen.getAllByRole('button', { name: t('app.next') })[0]!)
     await waitFor(() => expect(logQueries(calls).at(-1)?.get('offset')).toBe('50'))
 
@@ -160,7 +160,7 @@ describe('AuditPage', () => {
         object_type: 'user',
         result: 'denied',
         search: 'admin@',
-        // datetime-local yerel saattir; sunucuya UTC gider.
+        // datetime-local is local time; UTC goes to the server.
         since: new Date('2026-10-01T10:00').toISOString(),
         until: new Date('2026-10-02T18:30').toISOString(),
         limit: '50',
@@ -177,7 +177,7 @@ describe('AuditPage', () => {
       t('audit.allActions'),
     )
 
-    // Sayfa boyutu degisince ilk sayfaya donulur.
+    // Changing the page size returns to the first page.
     await userEvent.selectOptions(screen.getByRole('combobox', { name: t('app.page') }), '100')
     await waitFor(() => expect(logQueries(calls).at(-1)?.get('limit')).toBe('100'))
     expect(logQueries(calls).at(-1)?.get('offset')).toBe('0')
@@ -190,7 +190,7 @@ describe('AuditPage', () => {
     let blobs: Blob[]
 
     beforeEach(() => {
-      // jsdom `URL.createObjectURL` saglamaz ve gezinmeyi desteklemez.
+      // jsdom does not provide `URL.createObjectURL` and does not support navigation.
       blobs = []
       downloads = []
       URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {

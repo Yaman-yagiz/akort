@@ -1,11 +1,11 @@
-"""Konteyner tarafi: Unsloth arka ucu (`training/common/training_backend.py`).
+"""Container side: the Unsloth backend (`training/common/training_backend.py`).
 
-Gercek Unsloth bir NVIDIA GPU ister; burada KURULUMUN sozlesmesi denetlenir:
-Unsloth'un transformers'tan once yuklenmesi, katalog modelinin baska bir
-depoya yonlendirilmemesi (`use_exact_model_name=True`), tokenizer'a
-dokunulmamasi, LoRA parametrelerinin eslenmesi ve derleme sirasindaki surum
-dogrulamasi. Gercek egitim NVIDIA'da `make smoke-train-docker UNSLOTH=1` ve
-`tests_live/test_live_unsloth.py` ile kosar.
+Real Unsloth needs an NVIDIA GPU; here the contract of the SETUP is checked:
+Unsloth loads before transformers, the catalogue model is not redirected to
+another repo (`use_exact_model_name=True`), the tokenizer is not touched, LoRA
+parameters are mapped, and versions are verified during the build. Real
+training runs on NVIDIA with `make smoke-train-docker UNSLOTH=1` and
+`tests_live/test_live_unsloth.py`.
 """
 
 from __future__ import annotations
@@ -135,7 +135,7 @@ def unsloth(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list:
 
 
 def _build_peft(model: Any, spec: dict, reporter: Any, *, lora_config: Any, get_peft_model: Any):
-    """common/peft_init.build_peft_model'in iki yolu (S3 indirmesi olmadan)."""
+    """The two paths of common/peft_init.build_peft_model (without an S3 download)."""
     if spec.get("init_from_weights"):
         return model
     return get_peft_model(model, lora_config)
@@ -159,7 +159,7 @@ def _load(config: dict[str, Any], spec: dict[str, Any] | None = None, **extra: A
     return model, reporter
 
 
-# --- On yukleme --------------------------------------------------------------
+# --- Preloading --------------------------------------------------------------
 
 
 def test_without_a_config_the_backend_is_hf(tmp_path: Path) -> None:
@@ -180,19 +180,19 @@ def test_a_missing_unsloth_is_reported_with_the_way_out(
     training_backend.bootstrap(tmp_path / "yok.json")
 
 
-# --- Model ve LoRA ----------------------------------------------------------------
+# --- Model and LoRA ---------------------------------------------------------------
 
 
 def test_the_catalog_model_is_loaded_as_is(unsloth: list) -> None:
     model, reporter = _load({})
     load = dict(unsloth)["from_pretrained"]
-    # Unsloth varsayilan olarak `unsloth/...-bnb-4bit` deposuna yonlendirir.
+    # By default Unsloth redirects to the `unsloth/...-bnb-4bit` repo.
     assert load["model_name"] == "Qwen/Qwen2.5-0.5B-Instruct"
     assert load["use_exact_model_name"] is True
     assert load["fix_tokenizer"] is False
     assert load["load_in_4bit"] is True and load["load_in_8bit"] is False
     assert load["device_map"] == {"": 0}
-    # Imzada olmayan parametre `**kwargs`a sizdirilmaz.
+    # A parameter that is not in the signature is not leaked into `**kwargs`.
     assert "fast_inference" not in load
     assert model.config.use_cache is False
     assert any("Unsloth 2026.9.11" in line for line in reporter.logs)
@@ -227,7 +227,7 @@ def test_sixteen_bit_lora_and_refused_eight_bit(unsloth: list) -> None:
 def test_an_old_unsloth_without_exact_names_does_not_train(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Sessizce baska bir depoyu egitmek yerine acik hata."""
+    """An explicit error instead of silently training another repo."""
     module, _calls = _fake_unsloth(exact_name=False)
     monkeypatch.setitem(sys.modules, "unsloth", module)
     config = tmp_path / "config.json"
@@ -257,7 +257,7 @@ def test_a_missing_lora_patch_is_a_visible_warning(
     training_backend.bootstrap(tmp_path / "yok.json")
 
 
-# --- Egitim dongusu ---------------------------------------------------------------
+# --- Training loop ----------------------------------------------------------------
 
 
 def test_unsloth_owns_gradient_checkpointing(unsloth: list, tmp_path: Path) -> None:
@@ -285,7 +285,7 @@ def test_preference_trainers_are_patched_only_for_unsloth(unsloth: list, tmp_pat
     assert len(unsloth) == 1
 
 
-# --- Betik sozlesmesi -------------------------------------------------------------
+# --- Script contract --------------------------------------------------------------
 
 
 HEAVY = ("torch", "transformers", "peft", "trl", "datasets", "accelerate")
@@ -293,7 +293,7 @@ HEAVY = ("torch", "transformers", "peft", "trl", "datasets", "accelerate")
 
 @pytest.mark.parametrize("template", sorted(LLM_SCRIPTS))
 def test_unsloth_is_bootstrapped_before_transformers(template: str) -> None:
-    """Unsloth transformers/peft/trl'den ONCE yuklenmezse yamalari eksik kalir."""
+    """If Unsloth does not load BEFORE transformers/peft/trl, its patches are incomplete."""
     tree = ast.parse(LLM_SCRIPTS[template].read_text(encoding="utf-8"))
     order: list[str] = []
     for node in tree.body:
@@ -332,7 +332,7 @@ def test_versions_record_the_backend() -> None:
         assert name in source
 
 
-# --- Imaj derlemesi ----------------------------------------------------------------
+# --- Image build -------------------------------------------------------------------
 
 LINUX_X86 = {
     "implementation_name": "cpython",
@@ -377,7 +377,7 @@ def _versions(app: Path, **overrides: str | None) -> Any:
     return version_of
 
 
-# unsloth 2026.10.2'nin bildirdigi araliklar (PyPI metadata).
+# Ranges declared by unsloth 2026.10.2 (PyPI metadata).
 REQUIRES = {
     "unsloth": [
         "torch<2.15.0,>=2.4.0",
@@ -404,7 +404,7 @@ def test_a_consistent_image_passes_and_xformers_is_a_documented_omission(tmp_pat
         )
         == []
     )
-    # x86 + pytorch tabaninda xformers kurulur; yoksa derleme duser.
+    # On x86 + the pytorch base xformers is installed; without it the build fails.
     problems = verify.collect_problems(
         app,
         environment=LINUX_X86,
@@ -438,15 +438,15 @@ def test_an_inconsistent_image_fails_the_build(
 
 
 def test_the_shared_pins_satisfy_unsloth() -> None:
-    """Ortak sabitler (HF imaji) Unsloth'un araliginda: iki arka uc ayni surumle."""
+    """Shared pins (HF image) are within Unsloth's range: both backends on the same version."""
     import verify_unsloth as verify
     from packaging.requirements import Requirement
 
     base = verify.pins(TRAINING / "requirements-train.txt")
     base.update(verify.pins(TRAINING / "requirements-preference.txt"))
     deps = verify.pins(TRAINING / "requirements-unsloth-deps.txt")
-    # Unsloth imajinin gordugu sabitler: deps dosyasi tabaninkini ezer
-    # (verify_unsloth.collect_problems ile ayni sira).
+    # Pins seen by the Unsloth image: the deps file overrides the base's
+    # (same order as verify_unsloth.collect_problems).
     shared = {**base, **deps}
     for raw in REQUIRES["unsloth"][1:5]:
         requirement = Requirement(raw)
@@ -455,8 +455,8 @@ def test_the_shared_pins_satisfy_unsloth() -> None:
     assert ngc["peft"] == base["peft"] and ngc["datasets"] == base["datasets"]
     assert ngc["transformers"] == base["transformers"]
     assert deps["trl"] == base["trl"]
-    # Bilincli TEK sapma datasets: Unsloth 2026.10 datasets<5 ister, tabanda
-    # 5.1 (PYSEC-2026-3716). Adaptor bicimini belirleyenler ayni kalir.
+    # The ONE deliberate drift is datasets: Unsloth 2026.10 requires datasets<5,
+    # the base has 5.1 (PYSEC-2026-3716). The ones that define the adapter format match.
     differing = {name for name in verify.SHARED if name in deps and deps[name] != base[name]}
     assert differing == {"datasets"}, differing
     dockerfile = (TRAINING / "docker" / "Dockerfile.unsloth").read_text(encoding="utf-8")
@@ -466,7 +466,7 @@ def test_the_shared_pins_satisfy_unsloth() -> None:
 def test_studio_and_cli_are_pruned_but_the_core_stays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Unsloth Studio / CLI (AGPL-3.0) egitimde kullanilmaz; imajdan silinir."""
+    """Unsloth Studio / CLI (AGPL-3.0) is not used for training; deleted from the image."""
     import verify_unsloth as verify
 
     site = tmp_path / "site-packages"
@@ -480,7 +480,7 @@ def test_studio_and_cli_are_pruned_but_the_core_stays(
     for name in names:
         (site / name).parent.mkdir(parents=True, exist_ok=True)
         (site / name).write_text("x")
-    # Baska bir dagitimin `studio` paketine dokunulmamali: yalnizca RECORD'dakiler.
+    # Another distribution's `studio` package must not be touched: only what RECORD lists.
     (site / "studio_other").mkdir()
 
     class Entry:
@@ -501,7 +501,7 @@ def test_studio_and_cli_are_pruned_but_the_core_stays(
 
 
 def test_unsloth_images_are_opt_in() -> None:
-    """AGPL dosyalari yuzunden imaj bilincli secilir: build-training-all derlemez."""
+    """Because of the AGPL files the image is opt-in: build-training-all does not build it."""
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("build-training-all:", 1)[1].split("##", 1)[0]
     assert "build-training-unsloth" not in target
@@ -517,7 +517,7 @@ def test_unsloth_images_are_opt_in() -> None:
 def test_an_empty_dropout_is_resolved_like_the_preflight(
     monkeypatch: pytest.MonkeyPatch, backend: str, value: float | None, expected: float
 ) -> None:
-    """On kontrolden gecmeyen config (duman testi) `float(None)` ile cokuyordu."""
+    """A config that skipped preflight (smoke test) crashed with `float(None)`."""
     from common import training_backend
 
     monkeypatch.setitem(training_backend._state, "backend", backend)

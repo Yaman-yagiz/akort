@@ -97,11 +97,11 @@ function StepRow({
 }
 
 /**
- * "Ilk modelinize 5 adim" karti (Panel, R1).
+ * "Ilk modelinize 5 adim" (5 steps to your first model) card (Dashboard, R1).
  *
- * Adimlar gercek kayitlardan hesaplanir (`lib/roadmap.ts`); ilk eksik adim
- * tek birincil eylemi tasir. Proje basina gizlenebilir. Bes adim tamamsa
- * kart tek satirlik bir "devam et" seridine iner.
+ * Steps are computed from real records (`lib/roadmap.ts`); the first missing step
+ * carries the single primary action. Can be hidden per project. When all five
+ * steps are done, the card shrinks to a one-line "continue" strip.
  */
 export function RoadmapCard({
   roadmap,
@@ -112,7 +112,7 @@ export function RoadmapCard({
   roadmap: Roadmap
   projectName: string | null
   canAct: boolean
-  /** Proje yoksa gizleme tercihi saklanacak yer de yoktur; dugme cizilmez. */
+  /** Without a project there is nowhere to store the hide preference; no button is drawn. */
   onHide?: () => void
 }) {
   const { t } = useTranslation()

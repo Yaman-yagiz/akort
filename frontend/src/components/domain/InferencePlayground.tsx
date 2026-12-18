@@ -33,23 +33,24 @@ import type { InferenceSession, RagSearchResult } from '@/lib/types'
 import { useAuthStore } from '@/store/auth'
 import { EMPTY_CHAT, chatKey, useInferenceChatStore, type ChatTurn } from '@/store/inferenceChat'
 
-/** Bu orani asan baglam kullanimi uyariyla gosterilir. */
+/** Context use above this ratio is shown with a warning. */
 const CONTEXT_WARN_RATIO = 0.85
 
 /**
- * Sohbet ekrani: oturumla akisli konusma.
+ * Chat screen: streaming conversation with a session.
  *
- * Istekler Akort API'sinin vekilinden gecer (motorun portu acilmaz). Her
- * mesajda konusmanin tamami gonderilir; sunucu konusma tutmaz. Gecmis bu
- * tarayici sekmesinde, oturum ve kullanici basina saklanir
- * (`store/inferenceChat`): sekme degisince, oturuma geri donunce ya da sayfa
- * yenilenince kaybolmaz. Konusma ozetlenmez; baglam dolarsa motor hata
- * verir. Olculen ilk token suresi, uretilen token sayisi ve akis hizi
- * yanitin altina yazilir (sayilar motorun `usage` alanindan, tahmin degil).
+ * Requests go through the Akort API proxy (the engine's port is not exposed).
+ * The whole conversation is sent with every message; the server keeps no
+ * conversation. History is stored in this browser tab, per session and user
+ * (`store/inferenceChat`): it is not lost when switching tabs, returning to the
+ * session or reloading the page. The conversation is not summarized; if the
+ * context fills up, the engine returns an error. The measured time to first
+ * token, the number of generated tokens and the stream speed are written under
+ * the answer (numbers from the engine's `usage` field, not estimates).
  */
 export function InferencePlayground({ session }: { session: InferenceSession }) {
   const { t } = useTranslation()
-  // Sohbet `inference:use` ister; yetkisi olmayan oturumu gorur ama yazamaz.
+  // Chat requires `inference:use`; without it the user sees the session but cannot write.
   const canUse = useAuthStore((state) => state.can('inference:use', session.project_id))
   const ready = session.status === 'ready' && canUse
   const maxLen = session.config_json?.max_model_len ?? 4096
@@ -59,25 +60,25 @@ export function InferencePlayground({ session }: { session: InferenceSession }) 
   const update = useInferenceChatStore((state) => state.update)
   const { system, draft, turns, temperature } = chat
   const topP = chat.topP ?? 1
-  // Istem konusmanin ortasinda degistiyse: onceki cevaplar gecmiste kalir ve
-  // her istekte yeniden gider; kucuk modeller o kalibi surdurur. Kullanici
-  // "degistirdim ama degismedi" diyordu (2026-10-04).
+  // If the prompt changed in the middle of a conversation: earlier answers stay in the
+  // history and are sent again with every request; small models keep that pattern. Users
+  // said "I changed it but nothing changed" (2026-10-04).
   const lastAnswer = [...turns].reverse().find((turn) => turn.role === 'assistant')
   const systemChanged = lastAnswer?.system !== undefined && lastAnswer.system !== system.trim()
   const maxTokens = chat.maxTokens ?? Math.min(512, maxLen)
-  // Belgelerle sohbet (ADR-0016): indeks seciliyse her mesajda arama yapilir.
+  // Chat with documents (ADR-0016): if an index is selected, every message runs a search.
   const rag = chat.rag
   const search = useRagSearch()
   const groundingCheck = useRagGrounding()
   const prepare = useCreateInferenceSession()
   const baseModels = useBaseModels({ modality: 'text', limit: 100 })
-  // Gomme ya da yeniden siralama oturumu yoksa: nedeni ve tek tikla hazirlama.
+  // If there is no embedding or reranking session: the reason and one-click setup.
   const [ragNeed, setRagNeed] = useState<{
     kind: 'embed' | 'rerank'
     detail: Record<string, unknown>
   } | null>(null)
-  // Akmakta olan yanit yalnizca bilesende: her parcada sekme deposuna
-  // yazilmaz; bitince (ya da durdurulunca) gecmise eklenir.
+  // The streaming answer lives only in the component: it is not written to the tab
+  // store on every chunk; it is added to the history when it ends (or is stopped).
   const [live, setLive] = useState<ChatTurn | null>(null)
   const liveRef = useRef<ChatTurn | null>(null)
   const [busy, setBusy] = useState(false)
@@ -86,8 +87,8 @@ export function InferencePlayground({ session }: { session: InferenceSession }) 
   const abortRef = useRef<AbortController | null>(null)
   const endRef = useRef<HTMLDivElement>(null)
 
-  // Sayfadan ayrilinca yarim kalan akis durdurulur; o ana kadarki yanit
-  // "durduruldu" olarak gecmise yazilir.
+  // Leaving the page stops an unfinished stream; the answer so far is written to the
+  // history as "stopped".
   useEffect(() => () => abortRef.current?.abort(), [])
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'nearest' })
@@ -141,8 +142,9 @@ export function InferencePlayground({ session }: { session: InferenceSession }) 
     setError(null)
     setNotice(null)
     setRagNeed(null)
-    // Belgelerle sohbet: once ilgili parcalar getirilir. Istek, uctan uca
-    // degerlendirmedeki istemle gider (sunucu kurar); ekranda soru yalin kalir.
+    // Chat with documents: the relevant chunks are retrieved first. The request goes
+    // with the prompt used in end-to-end evaluation (built by the server); the screen
+    // shows only the plain question.
     let found: RagSearchResult | null = null
     if (rag?.indexId) {
       setBusy(true)
@@ -157,7 +159,7 @@ export function InferencePlayground({ session }: { session: InferenceSession }) 
         })
       } catch (exception) {
         setBusy(false)
-        // Eksik oturum: nedeni ve hazirlama dugmesi ayni kutuda; ayrica hata yok.
+        // Missing session: the reason and the setup button in the same box; no separate error.
         if (exception instanceof ApiError && exception.code === 'rag_embedding_session_required') {
           setRagNeed({ kind: 'embed', detail: exception.detail })
           return
@@ -195,8 +197,9 @@ export function InferencePlayground({ session }: { session: InferenceSession }) 
           onDelta: (text, reasoning) => showLive({ role: 'assistant', content: text, reasoning }),
         },
       )
-      // Belgelerle sohbet: cevap parcalara dayaniyor mu (uctan uca olcumle ayni
-      // kural). Denetim dusse de cevap gosterilir; gosterge yalnizca eksik kalir.
+      // Chat with documents: is the answer grounded in the chunks (same rule as the
+      // end-to-end measurement). If the check fails the answer is still shown; only the
+      // indicator is missing.
       let grounding: ChatTurn['grounding']
       if (found && found.hits.length > 0 && result.text.trim()) {
         try {
@@ -243,9 +246,9 @@ export function InferencePlayground({ session }: { session: InferenceSession }) 
           ],
         })
       } else {
-        // Reddedilen mesaj gecmisten cikar ve yazma kutusuna geri doner.
-        // Gecmiste kalsaydi sonraki her istekte yeniden gonderilir, baglami
-        // asan bir mesaj butun konusmayi sessizce kilitlerdi.
+        // A rejected message leaves the history and goes back to the input box.
+        // If it stayed in the history it would be resent with every later request, and
+        // a message exceeding the context would silently lock the whole conversation.
         const current = useInferenceChatStore.getState().chats[key]
         const kept = turnsNow()
         update(key, {
@@ -254,8 +257,8 @@ export function InferencePlayground({ session }: { session: InferenceSession }) 
         })
         setError({
           message: exception instanceof ApiError ? exception.message : t('errors.unknown'),
-          // Motorun 400'u neredeyse her zaman baglam ya da max_tokens: ne
-          // yapilacagi da soylenir.
+          // The engine's 400 is almost always context or max_tokens: the message also
+          // says what to do.
           hint:
             exception instanceof ApiError &&
             exception.code === 'engine_error' &&
@@ -465,7 +468,7 @@ export function InferencePlayground({ session }: { session: InferenceSession }) 
   )
 }
 
-/** Ayarlarin ve sohbet kavramlarinin kisa aciklamasi; ayrintisi Kilavuz'da. */
+/** Short explanation of the settings and chat concepts; details in the Guide. */
 function SettingsHelp({ maxLen }: { maxLen: number }) {
   const { t } = useTranslation()
   const items = [

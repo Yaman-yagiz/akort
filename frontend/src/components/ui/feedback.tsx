@@ -56,7 +56,7 @@ export function EmptyState({
   action?: ReactNode
   icon?: typeof Inbox
   className?: string
-  /** Durum sayfanin YERINE gosteriliyorsa `h1` (sayfa basligi olur). */
+  /** `h1` if the state is shown INSTEAD OF the page (it becomes the page title). */
   titleAs?: 'p' | 'h1' | 'h2'
 }) {
   return (
@@ -199,15 +199,15 @@ const FOCUSABLE =
   'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
- * Acik diyaloglarin yigini: klavyeyi (Tab, Escape) YALNIZCA en ustteki
- * yonetir. Ic ice diyalogda (ornegin silme onayi) Escape eskiden ikisini
- * birden kapatiyordu ve dis diyalog odagi kendine cekiyordu.
+ * Stack of open dialogs: ONLY the topmost one handles the keyboard (Tab, Escape).
+ * In a nested dialog (e.g. a delete confirmation) Escape used to close both
+ * at once and the outer dialog pulled focus to itself.
  */
 const dialogStack: string[] = []
 
 function focusables(root: HTMLElement): HTMLElement[] {
-  // `offsetParent` sabit konumlu ogelerde ve jsdom'da hep null'dir; gorunurluk
-  // tarayicinin kendi denetimiyle (varsa) sorulur.
+  // `offsetParent` is always null for fixed-position elements and in jsdom; visibility
+  // is asked via the browser's own check (if any).
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (element) =>
       !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
@@ -240,8 +240,8 @@ export function Dialog({
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
-  // Erisilebilirlik: acilinca odak iceri girer, Tab diyalog icinde doner,
-  // kapaninca odak diyalogu acan ogeye geri doner (WAI-ARIA modal kalibi).
+  // Accessibility: on open, focus moves inside, Tab cycles within the dialog,
+  // on close focus returns to the element that opened it (WAI-ARIA modal pattern).
   useEffect(() => {
     if (!open) return
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -332,10 +332,10 @@ export function Dialog({
             <XCircle className="h-4 w-4" />
           </button>
         </header>
-        {/* Ic kaydirma kutusu, acilan Select listesini KIRPARDI. Liste artik
-            portal ile `document.body` altina ciziliyor, ama yine de govdeye
-            nefes alani birakilir: dis sarmalayici zaten kaydirilabilir, bu
-            yuzden uzun icerikte diyalog buyur ve sayfa kayar. */}
+        {/* The inner scroll box would CLIP an open Select list. The list is now
+            drawn into `document.body` with a portal, but the body still gets
+            breathing room: the outer wrapper is already scrollable, so with
+            long content the dialog grows and the page scrolls. */}
         {children && <div className="max-h-[78vh] overflow-y-auto px-5 py-4">{children}</div>}
         {footer && (
           <footer className="flex justify-end gap-2 border-t border-line px-5 py-3">

@@ -1,7 +1,7 @@
-"""Seed verisi (Bolum 16).
+"""Seed data (Section 16).
 
-`python -m app.cli seed` ile calistirilir. Idempotenttir: var olan kayitlari
-yeniden olusturmaz.
+Run with `python -m app.cli seed`. Idempotent: it does not recreate existing
+records.
 """
 
 from app.seed.core import seed_all

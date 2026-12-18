@@ -1,7 +1,7 @@
-"""FastAPI uygulama girisi.
+"""FastAPI application entry point.
 
-NOT: Egitim bu process'te CALISMAZ. Egitim yalnizca ayri worker
-container'inda, allowlist'teki sablonlar uzerinden yurutulur (Bolum 0.2).
+NOTE: Training does NOT RUN in this process. Training runs only in the separate
+worker container, through the allowlisted templates (Section 0.2).
 """
 
 from __future__ import annotations
@@ -46,19 +46,19 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         environment=settings.environment,
         compute_provider=settings.compute_provider,
     )
-    # Acilista bayat heartbeat'li job'lari `orphaned` isaretle (Bolum 15.1).
+    # On startup, mark jobs with a stale heartbeat as `orphaned` (Section 15.1).
     try:
         from app.services.orphan import sweep_orphaned_jobs
 
         swept = await sweep_orphaned_jobs()
         if swept:
             log.warning("app.startup_orphans_detected", count=swept)
-    except Exception as exc:  # pragma: no cover - acilista DB hazir olmayabilir
+    except Exception as exc:  # pragma: no cover - the DB may not be ready at startup
         log.warning("app.startup_orphan_sweep_failed", error=str(exc))
-    # Kovalar: eskiden tek seferlik `minio-init` (mc) konteyneri olusturuyordu;
-    # o imaj artik cekilemiyor ve servis kaldirildi. Arka planda, yeniden
-    # deneyerek olusturulur: S3'e ulasilamamasi API'nin acilmasini
-    # durdurmaz, loglanir.
+    # Buckets: these used to be created by a one-off `minio-init` (mc) container;
+    # that image can no longer be pulled and the service was removed. They are
+    # created in the background, with retries: if S3 is unreachable, the API
+    # still starts; the failure is logged.
     from app.services.storage import ensure_buckets_with_retry
 
     buckets_task = asyncio.create_task(ensure_buckets_with_retry())
@@ -86,9 +86,9 @@ def create_app() -> FastAPI:
             "Ofis ici model egitim platformu; egitim yalnizca versiyonlanmis "
             "sablonlar uzerinden tetiklenir ve ayri is konteynerlerinde kosar."
         ),
-        # Sema ve belge sayfalari kendi rotalarimizla (app/api/docs_pages.py): FastAPI'nin
-        # hazir sayfalari CDN'e ve satir ici betige bagliydi; prod'da kapali olabilmeleri
-        # icin sema da (`/api/openapi.json`) orada sunulur.
+        # Schema and docs pages use our own routes (app/api/docs_pages.py): FastAPI's
+        # built-in pages depended on a CDN and an inline script; the schema
+        # (`/api/openapi.json`) is served there too, so that it can be off in prod.
         openapi_url=None,
         docs_url=None,
         redoc_url=None,
@@ -135,7 +135,7 @@ def _error_body(
     return {
         "code": code,
         "message": message,
-        # UUID/datetime gibi tipler JSON'a guvenle cevrilir.
+        # Types such as UUID/datetime are safely converted to JSON.
         "detail": json.loads(json.dumps(detail or {}, default=str, ensure_ascii=False)),
         "request_id": getattr(request.state, "request_id", None),
     }
@@ -180,7 +180,7 @@ def _register_exception_handlers(app: FastAPI) -> None:
 
 
 def _safe_errors(errors: Sequence[Any]) -> list[dict[str, Any]]:
-    """Pydantic hata listesini serilestirilebilir ve sirsiz hale getirir."""
+    """Make the Pydantic error list serializable and free of secrets."""
     out: list[dict[str, Any]] = []
     for err in errors:
         out.append(

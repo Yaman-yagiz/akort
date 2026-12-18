@@ -1,8 +1,8 @@
-"""Testler icin gercek bicimde kucuk model dosyalari (GGUF, safetensors, HF klasoru).
+"""Small model files in the real format for tests (GGUF, safetensors, HF folder).
 
-Dosyalar llama.cpp `gguf.md` ve safetensors bicimlerine birebir uyar: okuyucu
-gercek bir modelin basligini okur gibi okur. Agirlik verisi yerine sifir bayt
-yazilir; okuyucu agirliga hic bakmaz.
+The files match the llama.cpp `gguf.md` and safetensors formats exactly: the reader
+reads them as it reads the header of a real model. Zero bytes are written instead
+of weight data; the reader never looks at the weights.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-# GGUF deger tipleri (gguf.md).
+# GGUF value types (gguf.md).
 _U32, _I32, _F32, _BOOL, _STRING, _ARRAY, _U64 = 4, 5, 6, 7, 8, 9, 10
 
 
@@ -56,7 +56,7 @@ def write_gguf(
     extra: dict[str, Any] | None = None,
     version: int = 3,
 ) -> Path:
-    """Basligi gercek GGUF'tur; tensor verisi bos (okuyucu okumaz)."""
+    """The header is real GGUF; tensor data is empty (the reader does not read it)."""
     metadata: dict[str, Any] = {"general.architecture": architecture}
     if name:
         metadata["general.name"] = name
@@ -97,7 +97,7 @@ def write_gguf(
 
 
 def write_safetensors(path: Path, tensors: dict[str, list[int]], dtype: str = "F16") -> Path:
-    """Gecerli bir safetensors dosyasi: JSON basligi + sifir agirlik."""
+    """A valid safetensors file: JSON header + zero weights."""
     width = {"F16": 2, "BF16": 2, "F32": 4}[dtype]
     header: dict[str, Any] = {"__metadata__": {"format": "pt"}}
     offset = 0
@@ -117,7 +117,7 @@ def write_safetensors(path: Path, tensors: dict[str, list[int]], dtype: str = "F
     return path
 
 
-# Kucuk bir Qwen2 yapilandirmasi: mimari platformun izin listesinde.
+# A small Qwen2 configuration: the architecture is on the platform's allowlist.
 QWEN2_CONFIG: dict[str, Any] = {
     "model_type": "qwen2",
     "architectures": ["Qwen2ForCausalLM"],

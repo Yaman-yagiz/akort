@@ -34,7 +34,7 @@ function CountBadge({
       ? t('insights.nav.runningBadge', { count })
       : t('insights.nav.pendingBadge', { count })
   if (compact) {
-    // Daraltilmis menude yalnizca nokta: sayi sigmaz ama sinyal kaybolmaz.
+    // In the collapsed menu only a dot: the number does not fit but the signal is not lost.
     return (
       <span
         className={cn(
@@ -91,8 +91,8 @@ function NavEntry({
       title={collapsed ? label : keys ? `${label} (${keys.join(' ')})` : undefined}
       className={cn(
         'relative flex items-center rounded-panel text-xs font-medium transition-colors',
-        // Alt oge (Taramalar, Karsilastir): ikonu ust ogenin etiket hizasindan
-        // baslar; boylece hem hiyerarsi hem de ikon gorunur.
+        // Child item (Sweeps, Compare): its icon starts at the parent item's label
+        // alignment; this shows both the hierarchy and the icon.
         child ? 'gap-2 py-1.5 pl-9 pr-2.5 text-2xs' : 'gap-2.5 px-2.5 py-2',
         active
           ? 'bg-signal/10 text-signal ring-1 ring-signal/25'
@@ -135,8 +135,8 @@ function SectionItems({
               collapsed={collapsed}
               counts={counts}
             />
-            {/* Alt ogeler (Taramalar, Karsilastir) daraltilmis menude
-                gosterilmez; palet ve kisayollar onlara ulasir. */}
+            {/* Child items (Sweeps, Compare) are not shown in the collapsed
+                menu; the palette and the shortcuts reach them. */}
             {!collapsed && item.children && item.children.length > 0 && (
               <ul className="mt-0.5 space-y-0.5">
                 {item.children.map((child) => (
@@ -159,11 +159,11 @@ function SectionItems({
 }
 
 /**
- * Yan menu: yasam dongusu sirasinda ~9 birincil oge, katlanabilir
- * "Yonetim" grubu ve durum rozetleri (calisan egitim, bekleyen onay).
+ * Side menu: ~9 primary items in lifecycle order, a collapsible
+ * "Yonetim" (Management) group and status badges (running training, pending approval).
  *
- * Rozetler TEK hafif istekten gelir (`/v1/dashboard/pulse`), kenar
- * cubugunun nabzi da ayni yaniti kullanir.
+ * The badges come from ONE light request (`/v1/dashboard/pulse`); the
+ * sidebar pulse uses the same response.
  */
 export function SidebarNav({ collapsed = false }: { collapsed?: boolean }) {
   const { t } = useTranslation()
@@ -171,7 +171,7 @@ export function SidebarNav({ collapsed = false }: { collapsed?: boolean }) {
   const projectId = useUiStore((state) => state.activeProjectId)
   const adminOpen = useUiStore((state) => state.adminNavOpen)
   const setAdminOpen = useUiStore((state) => state.setAdminNavOpen)
-  // Ogeyi gormek icin gereken kuresel yetki (RBAC); kullanici degisince yenilenir.
+  // Global permission needed to see the item (RBAC); refreshed when the user changes.
   const user = useAuthStore((state) => state.user)
   const canUse = useAuthStore((state) => state.can)
   const can = (permission: string) => Boolean(user) && canUse(permission, null)
@@ -203,8 +203,8 @@ export function SidebarNav({ collapsed = false }: { collapsed?: boolean }) {
             </div>
           )
         }
-        // Katli bolum etkin sayfayi gizlemez; daraltilmis menude ise
-        // ikonlar zaten az yer tutar, bolum hep acik cizilir.
+        // A collapsed section does not hide the active page; in the collapsed menu
+        // the icons take little space anyway, so the section is always drawn open.
         const containsActive = sectionContains(section, target)
         const open = collapsed || adminOpen || containsActive
         const hiddenBadges = section.items.filter((item) => item.badge && counts[item.badge] > 0)
@@ -228,7 +228,7 @@ export function SidebarNav({ collapsed = false }: { collapsed?: boolean }) {
                   aria-hidden
                 />
                 <span className="label-caps flex-1">{t(section.titleKey as never)}</span>
-                {/* Grup kapaliyken bekleyen onay gorunmez olmamali. */}
+                {/* A pending approval must not become invisible while the group is closed. */}
                 {!open &&
                   hiddenBadges.map((item) => (
                     <CountBadge key={item.to} kind={item.badge!} count={counts[item.badge!]} />

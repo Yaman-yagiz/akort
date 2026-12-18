@@ -77,11 +77,11 @@
 }
 
 /*
- * Tailwind 3 varsayilanlari (v4'te degisti). Kenarlik rengi v4'te
- * `currentcolor`; placeholder metnin kendi renginin yarisi; dugmeler varsayilan
- * imlecle gelir. Arayuz v3 ile birebir gorunsun ve davransin diye eski
- * degerler korunur. Kaldirmak icin kenarligi renksiz birakan her ogeye acik
- * bir `border-*` rengi verilmelidir.
+ * Tailwind 3 defaults (changed in v4). In v4 the border color is
+ * `currentcolor`; placeholder text is half of the text's own color; buttons
+ * come with the default cursor. The old values are kept so the UI looks and
+ * behaves exactly as with v3. To remove this, every element that leaves its
+ * border uncolored must be given an explicit `border-*` color.
  */
 @layer base {
   *,
@@ -129,16 +129,16 @@
 }
 
 @utility rule {
-  /* Ince ayrac cizgisi - "olcum aleti" gorsel dilinin temel ogesi */
+  /* Thin divider line - the core element of the "measuring instrument" visual language */
   @apply h-px w-full bg-line;
 }
 
 /*
- * Renk sistemi CSS degiskenleriyle tanimlidir (Bolum 14.1).
- * Koyu tema varsayilan; acik tema `html.light` ile secilir.
+ * The color system is defined with CSS variables (Section 14.1).
+ * Dark theme is the default; the light theme is selected with `html.light`.
  *
- * Gorsel dil: "teknik olcum aleti" - grafit yuzeyler, 1px cizgiler,
- * bakir renginde tek bir sinyal rengi, olcum degerleri icin mono tipografi.
+ * Visual language: "technical measuring instrument" - graphite surfaces, 1px
+ * lines, a single copper signal color, monospace type for measured values.
  */
 @layer base {
   :root,
@@ -151,8 +151,8 @@
     --line-strong: 222 12% 28%;
     --ink: 220 18% 93%;
     --ink-muted: 220 9% 62%;
-    /* AA (4.5:1) her yuzeyde (en zoru surface-raised: 4.67). Eskiden %44'tu: 3.27-3.79,
-       kenar cubugu basliklari ve ikincil etiketler AA'nin altindaydi. */
+    /* AA (4.5:1) on every surface (hardest: surface-raised, 4.67). It used to be 44%: 3.27-3.79,
+       sidebar headings and secondary labels were below AA. */
     --ink-faint: 220 8% 54%;
     --signal: 26 92% 56%;
     --signal-soft: 26 60% 18%;
@@ -160,16 +160,16 @@
     --data: 173 62% 46%;
     --ok: 152 55% 44%;
     --warn: 41 94% 56%;
-    /* Metin olarak her yuzeyde AA (en az 4.6); dolgu uzerinde koyu yazi (danger-ink,
-       5.13). Eskiden %57: metin 4.09-4.41, dolgudaki beyaz yazi 4.14 idi. */
+    /* AA as text on every surface (at least 4.6); dark text on the fill (danger-ink,
+       5.13). It used to be 57%: text 4.09-4.41, white text on the fill 4.14. */
     --danger: 356 70% 61%;
     --danger-ink: 356 40% 8%;
     --info: 212 72% 58%;
     --shadow: 228 40% 2%;
-    /* Seri kimligi (kategorik). Durum renkleri (ok/warn/danger) seri
-       kimligi olarak KULLANILMAZ: bir seri "hata" gibi okunmamali.
-       Palet dogrulandi: CVD dE >= 8.4, normal gorus dE >= 19.3. */
-    /* Sirali rampa (buyukluk): tek ton. Uclar yuzeye >= 2:1. */
+    /* Series identity (categorical). Status colors (ok/warn/danger) are NOT
+       USED as series identity: a series must not read as an "error".
+       Palette verified: CVD dE >= 8.4, normal vision dE >= 19.3. */
+    /* Sequential ramp (magnitude): a single hue. The ends are >= 2:1 against the surface. */
     --seq-low: 213 72% 39%;
     --seq-high: 213 80% 79%;
     --series-1: 213 77% 56%;
@@ -191,11 +191,11 @@
     --line-strong: 214 16% 74%;
     --ink: 222 30% 14%;
     --ink-muted: 220 10% 40%;
-    /* AA (4.5:1) her yuzeyde (en zoru surface-sunken: 4.55). Eskiden %55'ti: 3.07-3.52. */
+    /* AA (4.5:1) on every surface (hardest: surface-sunken, 4.55). It used to be 55%: 3.07-3.52. */
     --ink-faint: 220 9% 44%;
-    /* Durum ve sinyal tonlari metin olarak her yuzeyde AA (4.6+), uzerlerinde beyaz
-       yazi 5.3+. Eskiden sinyal 3.47 (baglantilar, birincil dugme 3.98), data 3.92,
-       ok 4.2, warn 3.15 (DEMO rozeti) idi. */
+    /* Status and signal tones are AA as text on every surface (4.6+), white text on
+       them 5.3+. They used to be: signal 3.47 (links, primary button 3.98), data 3.92,
+       ok 4.2, warn 3.15 (DEMO badge). */
     --signal: 24 86% 37%;
     --signal-soft: 28 85% 94%;
     --signal-ink: 0 0% 100%;
@@ -206,10 +206,10 @@
     --danger-ink: 0 0% 100%;
     --info: 212 70% 44%;
     --shadow: 220 30% 60%;
-    /* Seri kimligi (kategorik). Durum renkleri (ok/warn/danger) seri
-       kimligi olarak KULLANILMAZ: bir seri "hata" gibi okunmamali.
-       Palet dogrulandi: CVD dE >= 8.4, normal gorus dE >= 19.3. */
-    /* Sirali rampa (buyukluk): tek ton. Uclar yuzeye >= 2:1. */
+    /* Series identity (categorical). Status colors (ok/warn/danger) are NOT
+       USED as series identity: a series must not read as an "error".
+       Palette verified: CVD dE >= 8.4, normal vision dE >= 19.3. */
+    /* Sequential ramp (magnitude): a single hue. The ends are >= 2:1 against the surface. */
     --seq-low: 213 77% 73%;
     --seq-high: 214 72% 34%;
     --series-1: 213 68% 50%;
@@ -237,7 +237,7 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'ss01';
   }
 
-  /* Yogun veri ekranlarinda okunabilirlik onceliklidir. */
+  /* On data-dense screens, readability comes first. */
   table {
     font-variant-numeric: tabular-nums;
   }
@@ -246,7 +246,7 @@
     background-color: hsl(var(--signal) / 0.3);
   }
 
-  /* Erisilebilirlik: klavye odagi her zaman gorunur (Bolum 8 - Faz 8). */
+  /* Accessibility: keyboard focus is always visible (Section 8 - Phase 8). */
   :focus-visible {
     @apply outline-hidden ring-2 ring-signal ring-offset-2 ring-offset-canvas;
   }

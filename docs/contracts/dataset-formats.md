@@ -1,10 +1,10 @@
-# Veri Seti Format Sözleşmeleri
+# Dataset Format Contracts
 
-Her şablon kabul ettiği formatı açıkça bildirir. **Doğrulama yükleme anında yapılır**,
-eğitim başlarken değil. Geçersiz bir versiyon `invalid` olur ve satır düzeyinde hata
-listesi gösterilir.
+Each template states the format it accepts. **Validation happens at upload time**, not
+when training starts. An invalid version becomes `invalid` and a row-level error list is
+shown.
 
-Tüm formatlar JSONL'dir (her satır bir JSON nesnesi, UTF-8).
+All formats are JSONL (one JSON object per line, UTF-8).
 
 ## text-classification
 
@@ -12,23 +12,24 @@ Tüm formatlar JSONL'dir (her satır bir JSON nesnesi, UTF-8).
 {"text": "GET /admin?id=1 OR 1=1 HTTP/1.1\" 200 4821", "label": "sql_injection"}
 ```
 
-**Doğrulama:** `text` zorunlu ve en az 3 karakter; `label` zorunlu (metin veya sayı);
-sınıf dağılımı, etiket kümesi tutarlılığı, karakter uzunluğu dağılımı hesaplanır.
+**Validation:** `text` is required and at least 3 characters; `label` is required (text
+or number); the class distribution, label set consistency and character length
+distribution are computed.
 
-**Uyarılar:** tek sınıf (`single_class`); azınlık sınıfı %1'in altındaysa
-`severe_class_imbalance` — bu durumda değerlendirmede accuracy vurgulanmaz.
+**Warnings:** a single class (`single_class`); `severe_class_imbalance` if the minority
+class is below 1% — in that case accuracy is not emphasized in evaluation.
 
-## LLM SFT — üç format, üç ayrı doğrulayıcı
+## LLM SFT — three formats, three separate validators
 
 ### instruction
 
 ```json
-{"instruction": "Bu log satırında hangi saldırı türü var?",
+{"instruction": "Which attack type is in this log line?",
  "input": "GET /admin?id=1 OR 1=1",
- "output": "SQL enjeksiyonu belirtisi var."}
+ "output": "There are signs of SQL injection."}
 ```
 
-`instruction` ve `output` boş olamaz; `input` metin veya `null`.
+`instruction` and `output` cannot be empty; `input` is text or `null`.
 
 ### messages (OpenAI)
 
@@ -38,9 +39,9 @@ sınıf dağılımı, etiket kümesi tutarlılığı, karakter uzunluğu dağıl
               {"role": "assistant", "content": "..."}]}
 ```
 
-**Rol sırası doğrulaması:** `system` yalnızca ilk mesaj olabilir; konuşma `user` ile
-başlar, `assistant` ile biter; aynı rol art arda gelemez; hiçbir içerik boş olamaz.
-Geçerli roller: `system`, `user`, `assistant`, `tool`.
+**Role order validation:** `system` can only be the first message; the conversation
+starts with `user` and ends with `assistant`; the same role cannot come twice in a row;
+no content can be empty. Valid roles: `system`, `user`, `assistant`, `tool`.
 
 ### sharegpt
 
@@ -48,14 +49,14 @@ Geçerli roller: `system`, `user`, `assistant`, `tool`.
 {"conversations": [{"from": "human", "value": "..."}, {"from": "gpt", "value": "..."}]}
 ```
 
-`from` değerleri `messages` rollerine eşlenir (`human→user`, `gpt→assistant`) ve aynı
-sıra kuralları uygulanır.
+`from` values are mapped to `messages` roles (`human→user`, `gpt→assistant`) and the
+same order rules apply.
 
-### Tokenize sonrası doğrulama
+### Validation after tokenization
 
-Tokenizasyon önizlemesi (eğitim öncesi zorunlu adım) tüm veri setinde token uzunluğu
-dağılımını ve `max_seq_length` üstü örnek oranını raporlar. Oran %10'u aşarsa uyarı
-gösterilir.
+The tokenization preview (a required step before training) reports the token length
+distribution over the whole dataset and the share of examples above `max_seq_length`. If
+the share exceeds 10%, a warning is shown.
 
 ## embedding-triplet
 
@@ -63,23 +64,25 @@ gösterilir.
 {"anchor": "...", "positive": "...", "negative": "... | null"}
 ```
 
-`anchor` ve `positive` zorunlu. Hiç negatif yoksa `no_hard_negatives` uyarısı verilir
-(bu durumda MultipleNegativesRankingLoss kullanılmalıdır).
+`anchor` and `positive` are required. If there are no negatives at all, a
+`no_hard_negatives` warning is given (in that case MultipleNegativesRankingLoss should be
+used).
 
-## asr-manifest (ses)
+## asr-manifest (audio)
 
 ```json
 {"audio_path": "clips/0001.wav", "text": "merhaba dünya", "duration": 2.5,
  "speaker_id": "spk_01", "sample_rate": 16000, "language": "tr"}
 ```
 
-**Yapısal doğrulama:** `audio_path` göreli olmalıdır (mutlak yol ve `..` reddedilir),
-tekrar edemez; `duration` 0–3600 sn; `sample_rate` pozitif; `text` ve `language` zorunlu.
+**Structural validation:** `audio_path` must be relative (absolute paths and `..` are
+rejected) and cannot repeat; `duration` is 0–3600 s; `sample_rate` is positive; `text`
+and `language` are required.
 
-**Dosya analizi** (CPU worker, `analyze_audio_dataset`): toplam süre, süre histogramı,
-sample rate dağılımı, mono/stereo oranı, kırık/okunamayan dosya listesi, sessizlik oranı,
-konuşmacı dağılımı, metin uzunluğu/süre oranı aykırı değerleri, manifest süresi ile
-gerçek süre uyuşmazlıkları.
+**File analysis** (CPU worker, `analyze_audio_dataset`): total duration, duration
+histogram, sample rate distribution, mono/stereo ratio, list of broken/unreadable files,
+silence ratio, speaker distribution, outliers in the text length/duration ratio, and
+mismatches between the manifest duration and the real duration.
 
 ## audio-classification
 
@@ -87,37 +90,38 @@ gerçek süre uyuşmazlıkları.
 {"audio_path": "clips/0001.wav", "label": "alarm", "duration": 2.5}
 ```
 
-## Split determinizmi
+## Split determinism
 
-Split'ler `DatasetVersion` oluşturulurken **bir kez** hesaplanır ve `_splits.jsonl`
-manifest'i olarak MinIO'ya yazılır; her run'da yeniden hesaplanmaz.
+Splits are computed **once**, when the `DatasetVersion` is created, and written to MinIO
+as the `_splits.jsonl` manifest; they are not recomputed on every run.
 
-- Satır anahtarı, satırın **içeriğinin** kanonik JSON'unun SHA-256'sıdır — satır sırası
-  değişse bile aynı satır aynı split'e düşer.
-- `split_hash`, split atamalarının ve split konfigürasyonunun deterministik hash'idir.
-- İki run'ın karşılaştırılabilir olması için `content_hash` **ve** `split_hash` eşit
-  olmalıdır; UI farklı split'li run'ları karşılaştırırken uyarı gösterir.
-- Tabakalı (`stratify_by`) split her sınıfı ayrı böler; küçük sınıflarda en az bir örnek
-  train'de kalır.
-- Gruplu (`group_by`) split, aynı gruptaki (örneğin aynı konuşmacı) tüm örnekleri aynı
-  bölüme koyar.
-- Dosya rolleri (`train`/`validation`/`test`) verilmişse split bunlardan okunur ve
-  yeniden hesaplanmaz (`source: explicit_files`).
+- The row key is the SHA-256 of the canonical JSON of the row's **content** — even if
+  the row order changes, the same row lands in the same split.
+- `split_hash` is a deterministic hash of the split assignments and the split
+  configuration.
+- For two runs to be comparable, `content_hash` **and** `split_hash` must be equal; the
+  UI shows a warning when comparing runs with different splits.
+- A stratified (`stratify_by`) split splits each class separately; for small classes at
+  least one example stays in train.
+- A grouped (`group_by`) split puts all examples in the same group (for example the same
+  speaker) in the same partition.
+- If file roles (`train`/`validation`/`test`) are given, the split is read from them and
+  not recomputed (`source: explicit_files`).
 
-## Sızıntı (leakage) taraması
+## Leakage scan
 
-Train ile validation/test arasında yakın kopya taraması yapılır: normalize edilmiş
-5-gram shingle'lar üzerinde MinHash + LSH (eşik varsayılan 0.80). Normalizasyon: Unicode
-NFKC, küçük harf, noktalama temizliği, fazla boşluk.
+A near-duplicate scan is run between train and validation/test: MinHash + LSH over
+normalized 5-gram shingles (default threshold 0.80). Normalization: Unicode NFKC,
+lowercase, punctuation removal, extra whitespace.
 
-Bulunan çakışmalar `DatasetVersion.stats_json.leakage` altına yazılır ve UI'da uyarı
-olarak gösterilir; eğitim ön-uçuş kontrolü de bunu `split_leakage` uyarısı olarak
-tekrarlar. Ayrıca veri setinin kendi içindeki birebir tekrarlar sayılır.
+Overlaps that are found are written under `DatasetVersion.stats_json.leakage` and shown
+as a warning in the UI; the training preflight check repeats this as a `split_leakage`
+warning. Exact duplicates within the dataset itself are also counted.
 
-## Yükleme
+## Upload
 
-- Küçük dosyalar: `POST /api/v1/dataset-versions/{id}/files` (tek adım).
-- Büyük dosyalar: çok parçalı yükleme — `uploads` → `chunks/{n}` → `complete`.
-  Son parça dışındaki her parça en az 5 MiB olmalıdır (MinIO kısıtı).
-- Yarım kalan yüklemeler 24 saat sonra iptal edilir ve MinIO'daki parçaları silinir.
-- Doğrulama tamamlanınca versiyon **immutable** olur; yeni dosya eklenemez.
+- Small files: `POST /api/v1/dataset-versions/{id}/files` (single step).
+- Large files: multipart upload — `uploads` → `chunks/{n}` → `complete`. Every part
+  except the last must be at least 5 MiB (a MinIO constraint).
+- Unfinished uploads are aborted after 24 hours and their parts in MinIO are deleted.
+- Once validation completes, the version becomes **immutable**; no new file can be added.

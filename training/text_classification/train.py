@@ -1,4 +1,4 @@
-"""Metin siniflandirma egitimi (BERT/DeBERTa ailesi)."""
+"""Text classification training (BERT/DeBERTa family)."""
 
 from __future__ import annotations
 
@@ -40,9 +40,9 @@ from common.reporter import (
 )
 from common.resume import prepare_resume
 
-# Degerlendirmede URETILEN metrikler (onek olmadan; `loss` her zaman var).
-# Semadaki `metric_for_best_model` secenekleri bu kumenin alt kumesi olmak
-# ZORUNDADIR - `backend/tests/test_template_script_contract.py` denetler.
+# Metrics PRODUCED during evaluation (without prefix; `loss` is always present).
+# The `metric_for_best_model` options in the schema MUST be a subset of this
+# set - `backend/tests/test_template_script_contract.py` checks this.
 EVAL_METRICS = ("f1_macro", "f1_micro", "accuracy", "pr_auc")
 
 
@@ -86,7 +86,7 @@ def _f1(tp: int, fp: int, fn: int) -> float:
 
 
 def _macro_average_precision(truth: np.ndarray, scores: np.ndarray) -> float | None:
-    """Sinif basina (bire-karsi-hepsi) ortalama kesinlik; pozitifi olmayan sinif atlanir."""
+    """Per-class (one-vs-rest) average precision; a class with no positives is skipped."""
     values = [
         average_precision(truth[:, column].astype(int).tolist(), scores[:, column].tolist())
         for column in range(truth.shape[1])
@@ -96,7 +96,7 @@ def _macro_average_precision(truth: np.ndarray, scores: np.ndarray) -> float | N
 
 
 def build_metrics(label_names: list[str], multi_label: bool) -> Any:
-    """`EVAL_METRICS`in hepsini uretir; hesaplanamayan PR-AUC yazilmaz (uydurulmaz)."""
+    """Produces all of `EVAL_METRICS`; a PR-AUC that cannot be computed is omitted (not faked)."""
 
     def compute(eval_prediction: Any) -> dict[str, float]:
         logits, labels = eval_prediction
@@ -116,7 +116,7 @@ def build_metrics(label_names: list[str], multi_label: bool) -> Any:
             result = {
                 "f1_macro": float(np.mean(per_class)),
                 "f1_micro": _f1(total_tp, total_fp, total_fn),
-                # Cok etiketlide dogruluk = tum etiketlerin birden dogru oldugu ornek orani.
+                # In multi-label, accuracy = share of samples where all labels are correct at once.
                 "accuracy": float((predictions == true).all(axis=1).mean()),
             }
             pr_auc = _macro_average_precision(true, probabilities)
@@ -132,7 +132,7 @@ def build_metrics(label_names: list[str], multi_label: bool) -> Any:
             accuracy = float((predictions == true).mean())
             result = {
                 "f1_macro": float(np.mean(f1_scores)),
-                # Tek etiketli siniflandirmada mikro F1 dogruluga esittir.
+                # In single-label classification, micro F1 equals accuracy.
                 "f1_micro": accuracy,
                 "accuracy": accuracy,
             }
@@ -140,8 +140,8 @@ def build_metrics(label_names: list[str], multi_label: bool) -> Any:
             probabilities = np.exp(shifted) / np.exp(shifted).sum(axis=-1, keepdims=True)
             one_hot = np.eye(len(label_names))[true]
             if len(label_names) == 2:
-                # Ikili: pozitif sinif = siralanmis etiketlerin sonuncusu
-                # (backend degerlendirmesiyle ayni kural).
+                # Binary: positive class = last of the sorted labels
+                # (same rule as the backend evaluation).
                 positives = one_hot[:, 1].astype(int)
                 pr_auc = (
                     average_precision(positives.tolist(), probabilities[:, 1].tolist())
@@ -158,12 +158,12 @@ def build_metrics(label_names: list[str], multi_label: bool) -> Any:
 
 
 class WeightedTrainer(Trainer):
-    """Sinif agirligi, etiket yumusatma ve cok etiketli kayip.
+    """Class weighting, label smoothing and multi-label loss.
 
-    Eskiden `compute_loss` HF kaybini eziyor ama `label_smoothing` alanini
-    hic kullanmiyordu (S1): alan formda vardi, egitimi etkilemiyordu.
-    Cok etiketli modda da kayip softmax CE idi (S2); dogrusu her etiket
-    icin bagimsiz sigmoid + BCE'dir.
+    `compute_loss` used to override the HF loss but never used the
+    `label_smoothing` field (S1): the field was in the form but had no effect on training.
+    In multi-label mode the loss was also softmax CE (S2); the correct one is an
+    independent sigmoid + BCE per label.
     """
 
     def __init__(
@@ -206,11 +206,11 @@ class WeightedTrainer(Trainer):
 
 
 def encoder_layers(model: Any) -> Any | None:
-    """Encoder katman listesi (BERT, RoBERTa/XLM-R, DeBERTa, ELECTRA, DistilBERT...).
+    """Encoder layer list (BERT, RoBERTa/XLM-R, DeBERTa, ELECTRA, DistilBERT...).
 
-    Eskiden yalnizca `model.bert` ve `model.deberta` deneniyordu; XLM-R
-    (e5), DistilBERT gibi modellerde `freeze_encoder_layers` SESSIZCE
-    etkisizdi (S3).
+    Only `model.bert` and `model.deberta` used to be tried; for models such as
+    XLM-R (e5) and DistilBERT, `freeze_encoder_layers` was SILENTLY
+    ineffective (S3).
     """
     base = getattr(model, getattr(model, "base_model_prefix", ""), None) or getattr(
         model, "base_model", None
@@ -235,7 +235,7 @@ def main() -> int:
 
     try:
         set_seed(int(config.get("seed", 42)), deterministic=bool(config.get("deterministic")))
-        # Secilen "en iyi" metrigi bu betik uretiyor mu - kosu BASINDA.
+        # Does this script produce the chosen "best" metric - checked at the START of the run.
         metric_key = early_stop.resolve_metric(config, produced=EVAL_METRICS, default="f1_macro")
         splits = load_dataset_rows(spec)
         multi_label = config.get("problem_type") == "multi_label"
@@ -331,9 +331,9 @@ def main() -> int:
         checkpoints_dir = OUTPUT_DIR / "checkpoints"
         checkpoints_dir.mkdir(parents=True, exist_ok=True)
         batch_size = int(config.get("per_device_batch_size", 16))
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop.assert_available(config, has_eval_dataset=eval_dataset is not None)
         arguments = TrainingArguments(
             output_dir=str(checkpoints_dir),
@@ -344,7 +344,7 @@ def main() -> int:
             max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
             learning_rate=float(config.get("learning_rate", 2e-5)),
             lr_scheduler_type=config.get("lr_scheduler", "linear"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.03)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
@@ -402,8 +402,8 @@ def main() -> int:
             json.dumps(label_names, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
-        # Son degerlendirme: metrikler `PlatformCallback.on_log` uzerinden
-        # TEK yoldan raporlanir (elle ikinci kez yazmak kopya uretiyordu).
+        # Final evaluation: metrics are reported through ONE path,
+        # `PlatformCallback.on_log` (writing them again by hand produced duplicates).
         if eval_dataset and not callback.cancelled:
             early_stop.final_evaluation(trainer)
         reporter.stage("done")

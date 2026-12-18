@@ -6,7 +6,7 @@ interface State {
   error: Error | null
 }
 
-/** Beklenmeyen render hatalarinda uygulamanin tamamen carpmasini onler. */
+/** Keeps the whole app from crashing on unexpected render errors. */
 export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   state: State = { error: null }
 

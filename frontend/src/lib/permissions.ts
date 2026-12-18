@@ -1,9 +1,9 @@
 /**
- * Yetki katalogu (backend `app/core/permissions.py` ile ayni; arka uc testi
- * `test_rbac.py` iki listenin esit oldugunu denetler).
+ * Permission catalogue (same as backend `app/core/permissions.py`; the backend
+ * test `test_rbac.py` checks that the two lists are equal).
  *
- * Arayuz yetkiyi yalnizca gostermek/gizlemek icin kullanir; asil karar
- * sunucudadir. Cevirisi `permissions.<kaynak>.<eylem>` anahtarindadir.
+ * The UI uses permissions only to show/hide; the real decision is made on the
+ * server. The translation lives under the `permissions.<resource>.<action>` key.
  */
 
 export const GLOBAL_PERMISSIONS = [
@@ -61,15 +61,15 @@ export function isGlobalPermission(code: string): code is GlobalPermission {
   return GLOBAL_SET.has(code)
 }
 
-/** Okuma disindaki proje yetkileri: "bu projede yazabilir mi" sorusunun cevabi. */
+/** Project permissions other than read: the answer to "can they write in this project". */
 export const PROJECT_WRITE_PERMISSIONS: readonly ProjectPermission[] = PROJECT_PERMISSIONS.filter(
   (code) => code !== 'project:read',
 )
 
 /**
- * Yetki listesi gelmemis eski oturumda arastirmacinin yaptigi isler (eski
- * `RequireResearcher`). Silme, arsiv, yukseltme, onay, yayin ve uyelik eskiden
- * yalnizca yoneticideydi; yedek kural da oyle kalir.
+ * What a researcher could do in an old session without a permission list (the
+ * old `RequireResearcher`). Delete, archive, upgrade, approve, publish and
+ * membership used to be admin-only; the fallback rule stays that way.
  */
 export const LEGACY_RESEARCHER_PERMISSIONS: ReadonlySet<string> = new Set([
   'project:read',
@@ -91,12 +91,12 @@ export const LEGACY_RESEARCHER_PERMISSIONS: ReadonlySet<string> = new Set([
   'infrastructure:read',
 ])
 
-/** Ceviri anahtari: `dataset:write` -> `permissions.dataset.write`. */
+/** Translation key: `dataset:write` -> `permissions.dataset.write`. */
 export function permissionKey(code: string): string {
   return `permissions.${code.replace(':', '.')}`
 }
 
-/** Yetki matrisinde kaynaga gore gruplama (sira katalogdaki gibi). */
+/** Grouping by resource in the permission matrix (order as in the catalogue). */
 export function groupByResource(codes: readonly string[]): Array<[string, string[]]> {
   const groups = new Map<string, string[]>()
   for (const code of codes) {
@@ -108,22 +108,22 @@ export function groupByResource(codes: readonly string[]): Array<[string, string
   return [...groups.entries()]
 }
 
-/** `/v1/auth/me` -> etkin yetkiler. */
+/** `/v1/auth/me` -> effective permissions. */
 export interface UserPermissions {
   global: string[]
-  /** Butun projelerde gecerli proje yetkileri (yonetici, denetci). */
+  /** Project permissions valid in every project (admin, auditor). */
   all_projects: string[]
-  /** Proje kimligi -> o projedeki yetkiler. */
+  /** Project id -> permissions in that project. */
   projects: Record<string, string[]>
-  /** Salt okunur hesap: proje rolunden bagimsiz yazamaz. */
+  /** Read-only account: cannot write regardless of project role. */
   read_only: boolean
 }
 
 /**
- * Yetki var mi. `projectId`:
- * - verilirse o projedeki yetki,
- * - `null` ise herhangi bir projede,
- * - kuresel yetkide yok sayilir.
+ * Whether a permission is held. `projectId`:
+ * - if given, the permission in that project,
+ * - if `null`, in any project,
+ * - ignored for global permissions.
  */
 export function hasPermission(
   permissions: UserPermissions,

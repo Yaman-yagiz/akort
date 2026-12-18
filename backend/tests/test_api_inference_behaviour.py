@@ -1,12 +1,12 @@
-"""Cikarim uclarinin davranisi: motor ciktisi, kapasite olcumu listesi ve OpenAI uyumlu vekil.
+"""Behaviour of the inference endpoints: engine output, capacity benchmark list and OpenAI proxy.
 
-Motor baslatilmaz. Oturum kaydi HAZIR olarak yazilir; vekil ayni surecte
-calisan GERCEK motor HTTP katmanina (training/inference/openai_http.py,
-training/rag_index/serve_pooling.py) sahte bir modelle baglanir. Vekil
-istemcinin `model` alanini oturumun sundugu ada sabitler, motorun yanitini
-(kullanim sayilari dahil) degistirmeden gecirir, motorun hata kodunu ve
-mesajini korur; motora ulasilamazsa kendi koduyla (502) doner. Uretim ve
-yeniden siralama `inference:use` ister: projede salt okuma rolu 403 alir.
+No engine is started. The session record is written as READY; the proxy connects to
+the REAL engine HTTP layer running in the same process (training/inference/openai_http.py,
+training/rag_index/serve_pooling.py) with a fake model. The proxy pins the client's
+`model` field to the name the session serves, passes the engine's response (usage
+counts included) through unchanged, keeps the engine's error code and message; if
+the engine is unreachable it returns its own code (502). Generation and reranking
+need `inference:use`: a read-only role in the project gets 403.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ def _openai_http() -> Any:
 
 
 class _CompletionModel:
-    """Kelime = token, baglam 32 token. Motorun gordugu istek govdeleri kaydedilir."""
+    """Word = token, context of 32 tokens. Request bodies the engine sees are recorded."""
 
     name = "motorun-ic-adi"
     max_model_len = 32
@@ -78,7 +78,7 @@ class _CompletionModel:
 
 
 class _NotJson(BaseHTTPRequestHandler):
-    """JSON olmayan hata donduren motor (or. yuklenirken onundeki vekil)."""
+    """An engine that returns a non-JSON error (e.g. the proxy in front of it while loading)."""
 
     def log_message(self, *args: Any) -> None:
         return
@@ -113,7 +113,7 @@ class _Servers:
 def servers(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Servers]:
     from app.core.config import settings
 
-    # API motora `host.docker.internal` ile gider; sahte motor bu surecte, 127.0.0.1'de.
+    # The API reaches the engine via `host.docker.internal`; the fake one runs here, on 127.0.0.1.
     monkeypatch.setattr(settings, "inference_host_alias", "127.0.0.1")
     running = _Servers()
     yield running
@@ -131,7 +131,7 @@ async def _project(client: Any, headers: dict[str, str]) -> str:
 
 
 async def _team(client: Any, admin: dict[str, str]) -> dict[str, Any]:
-    """Sahip, katkici, proje izleyicisi ve uye olmayan bir arastirmaci."""
+    """Owner, contributor, project viewer and a researcher who is not a member."""
     team: dict[str, Any] = {}
     for role in ("owner", "contributor", "viewer", "outsider"):
         team[f"{role}_email"], team[role] = await _user(client, admin)
@@ -158,7 +158,7 @@ async def _set_session(session_id: Any, **fields: Any) -> None:
 
 
 async def _stop(*session_ids: Any) -> None:
-    """Hazir birakilan oturum bellek payini ve GPU seridini dolu gosterirdi."""
+    """A session left ready would show its memory share and GPU lane as taken."""
     for session_id in session_ids:
         await _set_session(session_id, status="stopped")
 
@@ -193,9 +193,9 @@ async def test_text_completion_is_relayed_with_the_session_model_and_the_engine_
         body = reply.json()
         assert body["object"] == "text_completion"
         assert body["choices"] == [{"index": 0, "finish_reason": "length", "text": "bir iki"}]
-        # Kullanim sayilari motorun kendisinden; vekil degistirmez.
+        # Usage counts come from the engine itself; the proxy does not change them.
         assert body["usage"] == {"prompt_tokens": 2, "completion_tokens": 2, "total_tokens": 4}
-        # Istemci baska bir model adi yazsa da oturumun modeli istenir; geri kalan oldugu gibi.
+        # Even if the client names another model, the session's model is requested; the rest as is.
         assert model.bodies[-1] == {
             "model": "qwen-test",
             "prompt": "merhaba dunya",
@@ -226,7 +226,7 @@ async def test_text_completion_is_relayed_with_the_session_model_and_the_engine_
         assert usage == [{"prompt_tokens": 2, "completion_tokens": 3, "total_tokens": 5}]
         assert model.bodies[-1]["model"] == "qwen-test"
 
-        # Oturumun sinirlarini asan istek motora hic gitmez.
+        # A request beyond the session's limits never reaches the engine.
         sent = len(model.bodies)
         for payload, code in (
             ({"prompt": "x", "max_tokens": 0}, "inference_bad_max_tokens"),
@@ -250,7 +250,7 @@ async def test_engine_errors_on_text_completion_keep_their_status_and_message(
     model = _CompletionModel()
     session_id = await _ready_session(project_id, servers.start(_openai_http().make_handler(model)))
     broken = await _ready_session(project_id, servers.start(_NotJson))
-    gone = await _ready_session(project_id, 1)  # kimse dinlemiyor
+    gone = await _ready_session(project_id, 1)  # nobody is listening
     headers = team["contributor"]
 
     def url(target: Any) -> str:
@@ -273,14 +273,14 @@ async def test_engine_errors_on_text_completion_keep_their_status_and_message(
             "type": "server_error",
             "code": 500,
         }
-        # JSON olmayan motor yaniti OpenAI bicimli bir hata govdesine sarilir.
+        # A non-JSON engine response is wrapped in an OpenAI-shaped error body.
         plain = await client.post(url(broken), json={"prompt": "x"}, headers=headers)
         assert plain.status_code == 503
         assert plain.json() == {"error": {"message": "motor yukleniyor"}}
         down = await client.post(url(gone), json={"prompt": "x"}, headers=headers)
         assert down.status_code == 502 and down.json()["code"] == "inference_unreachable"
 
-        # Bozuk govde istemcinin hatasidir: 422, motora gitmez (eskiden 500).
+        # A broken body is the client's error: 422, it never reaches the engine (it used to be 500).
         sent = len(model.bodies)
         for content in (b'{"prompt": "x"', b"", b'["prompt"]'):
             bad = await client.post(
@@ -343,7 +343,7 @@ async def test_text_completion_is_for_members_who_may_use_sessions(
 
 
 def _recording_pooling(mode: str) -> tuple[Any, list[dict[str, Any]]]:
-    """Gercek havuzlama motoru (sahte modelle); `rerank`e gelen govdeler kaydedilir."""
+    """Real pooling engine (with a fake model); bodies sent to `rerank` are recorded."""
     module, engine = _pooling_engine(mode)
     original = engine.rerank
     bodies: list[dict[str, Any]] = []
@@ -375,7 +375,7 @@ async def test_rerank_is_relayed_to_a_reranking_session_with_the_session_model(
     try:
         reply = await client.post(url, json=request, headers=team["contributor"])
         assert reply.status_code == 200, reply.text
-        # Sahte model sorgunun ilk kelimesini iceren belgeyi uste koyar; top_n uygulanir.
+        # The fake model ranks the document containing the query's first word on top; top_n applies.
         assert reply.json()["results"] == [
             {"index": 1, "relevance_score": 1.0},
             {"index": 0, "relevance_score": 0.1},
@@ -421,7 +421,7 @@ async def test_rerank_is_refused_on_a_generation_session_and_by_an_embedding_eng
         assert wrong.json()["code"] == "inference_wrong_engine"
         assert wrong.json()["detail"] == {"engine": "transformers"}
         assert model.bodies == []
-        # Gomme kipindeki havuzlama oturumu istegi motora iletir; motor reddeder.
+        # A pooling session in embedding mode forwards the request; the engine refuses it.
         embedding = await client.post(
             f"/api/v1/inference/sessions/{embedder}/v1/rerank", json=request, headers=headers
         )
@@ -460,7 +460,7 @@ async def test_session_logs_show_the_engine_output_to_members_only(
     response = await client.get(f"/api/v1/inference/sessions/{failed}/logs", headers=team["viewer"])
     assert response.status_code == 200, response.text
     assert response.json() == {"session_id": str(failed), "status": "failed", "log_tail": tail}
-    # Cikti yoksa bos metin (None degil).
+    # Without output: empty text (not None).
     empty = await client.get(f"/api/v1/inference/sessions/{quiet}/logs", headers=team["owner"])
     assert empty.json() == {"session_id": str(quiet), "status": "stopped", "log_tail": ""}
 
@@ -532,14 +532,14 @@ async def test_benchmarks_are_listed_per_project_newest_first_and_outlive_their_
     assert await ids(team["viewer"]) == [newest, middle, oldest]
     assert await ids(team["owner"], session_id=str(first_session)) == [newest, oldest]
     assert await ids(team["owner"], limit=1) == [newest]
-    # Baska projenin oturumuyla suzmek o projenin olcumlerini getirmez.
+    # Filtering by another project's session does not bring that project's benchmarks.
     assert await ids(team["owner"], session_id=str(foreign_session)) == []
     rows = (await client.get(url, params={"project_id": project_id}, headers=team["owner"])).json()
     assert rows[0]["config_json"] == {"concurrency_levels": [8]}
     assert rows[0]["results_json"] == {"levels": [{"concurrency": 8}]}
     assert foreign not in {row["id"] for row in rows}
 
-    # Oturum silinince olcum kalir; oturumun kimligi bosalir, anlik goruntusu durur.
+    # When the session is deleted the benchmark stays; its session id is cleared, snapshot kept.
     deleted = await client.request(
         "DELETE",
         f"/api/v1/inference/sessions/{second_session}",

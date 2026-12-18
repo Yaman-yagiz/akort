@@ -37,18 +37,18 @@ describe('Karsilastirma secicisi', () => {
     expect(query.getAll('status')).toEqual(['completed'])
     expect(query.get('project_id')).toBe(PROJECT_ID)
 
-    // Onceden secili kosu (detaydan "Karsilastir") isaretli gelir.
+    // A preselected run (from the detail page's "Karsilastir") arrives checked.
     expect(box(0)).toHaveAttribute('aria-checked', 'true')
     for (const index of [1, 2, 3, 4]) {
       await userEvent.click(screen.getByText(`kosu-${index}`))
     }
-    // Besinci secimden sonra altinci kilitlenir; satira tiklamak da secmez.
+    // After the fifth pick the sixth is locked; clicking the row does not select it either.
     expect(box(5)).toBeDisabled()
     expect(box(5)).toHaveAttribute('title', t('insights.runs.selectionFull'))
     await userEvent.click(screen.getByText('kosu-5'))
     expect(box(5)).toHaveAttribute('aria-checked', 'false')
 
-    // Secili satira tiklamak secimi kaldirir; kutu da kaldirir.
+    // Clicking a selected row deselects it; so does the checkbox.
     await userEvent.click(screen.getByText('kosu-4'))
     await userEvent.click(box(3))
     expect(box(5)).toBeEnabled()

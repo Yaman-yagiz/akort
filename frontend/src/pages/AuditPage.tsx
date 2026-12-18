@@ -22,19 +22,18 @@ import { useAuthStore } from '@/store/auth'
 import type { AuditLogEntry } from '@/lib/types'
 
 /**
- * Denetim kaydi goruntuleyici.
+ * Audit log viewer.
  *
- * Sayfalama SUNUCU tarafindadir: `limit`/`offset` sorgu anahtarinin
- * parcasidir, dolayisiyla her sayfa degisimi yeni bir istek atar. Tum
- * kayitlari cekip istemcide dilimlemek, kaydin buyudugu her kurulumda
- * tarayiciyi kilitlerdi.
+ * Pagination is SERVER-side: `limit`/`offset` are part of the query key, so
+ * every page change sends a new request. Fetching all records and slicing them
+ * on the client would freeze the browser on any install whose log grows.
  *
- * Filtre secenekleri de sunucudan gelir (`/audit-logs/facets`); burada
- * elle tutulan bir kopya `AuditAction` ile kacinilmaz olarak ayrisiyordu.
+ * Filter options also come from the server (`/audit-logs/facets`); a copy
+ * kept here by hand inevitably drifted from `AuditAction`.
  */
 export default function AuditPage() {
   const { t } = useTranslation()
-  // Denetim kaydi `audit:read` (yonetici, guvenlik denetcisi).
+  // The audit log needs `audit:read` (admin, security auditor).
   const isAdmin = useAuthStore((state) => state.can('audit:read', null))
   const [action, setAction] = useState('')
   const [objectType, setObjectType] = useState('')
@@ -52,7 +51,7 @@ export default function AuditPage() {
       object_type: objectType || undefined,
       result: result || undefined,
       search: search || undefined,
-      // <input type="datetime-local"> yerel saat verir; sunucu UTC bekler.
+      // <input type="datetime-local"> gives local time; the server expects UTC.
       since: since ? new Date(since).toISOString() : undefined,
       until: until ? new Date(until).toISOString() : undefined,
       limit,
@@ -64,8 +63,8 @@ export default function AuditPage() {
   const [exporting, setExporting] = useState<'jsonl' | 'csv' | null>(null)
 
   /**
-   * Denetim kaydini disari alir (arsiv, SIEM). Islem, tarih araligi
-   * filtreleri uygulanir; disa aktarimin kendisi de kayda gecer.
+   * Exports the audit log (archive, SIEM). The action and date range filters
+   * are applied; the export itself is logged too.
    */
   async function exportLogs(format: 'jsonl' | 'csv') {
     setExporting(format)
@@ -93,7 +92,7 @@ export default function AuditPage() {
     }
   }
 
-  /** `auth.login` -> "Giris". Ceviri yoksa ham deger gosterilir. */
+  /** `auth.login` -> "Giris". Without a translation the raw value is shown. */
   const actionLabel = (value: string) => {
     const key = `audit.actions.${value}`
     const label = t(key as never)
@@ -105,7 +104,7 @@ export default function AuditPage() {
     return label === key ? value : label
   }
 
-  /** Islemler alan adina gore gruplanir; 38 secenegi duz liste okunmaz. */
+  /** Actions are grouped by domain name; 38 options as a flat list are unreadable. */
   const grouped = useMemo(() => {
     const groups = new Map<string, Array<{ value: string; count: number }>>()
     for (const item of facets?.actions ?? []) {
@@ -125,7 +124,7 @@ export default function AuditPage() {
     return (
       <PageBody>
         <Panel>
-          {/* Sayfanin yerine gosterilir: basligi h1'dir (eskiden sayfada h1 yoktu). */}
+          {/* Shown in place of the page: its title is an h1 (previously the page had no h1). */}
           <EmptyState
             titleAs="h1"
             title={t('app.unauthorizedTitle')}
@@ -329,8 +328,8 @@ export default function AuditPage() {
         </div>
 
         {isLoading && <LoadingPanel rows={8} />}
-        {/* Eskiden HER hata (gecersiz tarih 422, sunucu 500, ag) "yetkiniz yok"
-            diye yaziliyordu; yetki reddi yalnizca 403'tur. */}
+        {/* Previously EVERY error (invalid date 422, server 500, network) was shown
+            as "yetkiniz yok"; a permission denial is only 403. */}
         {error && (
           <Alert tone="danger">
             {error instanceof ApiError && error.status === 403
@@ -343,8 +342,8 @@ export default function AuditPage() {
 
         {data && (
           <Panel>
-            {/* Sayfa degisirken eski satirlar yerinde kalir, yalnizca
-                soluklasir: tablo her tiklamada iskelet gorunume dusmez. */}
+            {/* While the page changes, the old rows stay in place and only
+                fade: the table does not drop to a skeleton on every click. */}
             <div className={isFetching ? 'opacity-60 transition-opacity' : undefined}>
               <DataTable
                 dense

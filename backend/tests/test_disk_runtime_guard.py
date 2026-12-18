@@ -1,10 +1,10 @@
-"""Kosu sirasindaki disk siniri (DISK_RUNTIME_STOP_PERCENT).
+"""The disk limit during a run (DISK_RUNTIME_STOP_PERCENT).
 
-On kontrol diske yalnizca baslangicta bakiyordu (%85). Uzun bir egitim
-checkpoint'leri ve loglariyla diski kosu sirasinda doldurabilir; dolan disk
-Postgres'i ve MinIO'yu da durdurur (Mac'te yasandi: Postgres `No space left
-on device` ile yeniden baslatma dongusune girmisti). Arch'ta laboratuvar
-gecesi esik iki kez asildi (2026-10-09).
+The preflight only looked at the disk at start (85%). A long training run can
+fill the disk during the run with its checkpoints and logs; a full disk also
+stops Postgres and MinIO (it happened on the Mac: Postgres entered a restart
+loop with `No space left on device`). On Arch the threshold was exceeded twice
+during the lab night (2026-10-09).
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ async def test_a_full_disk_stops_the_training_and_fails_it_as_disk_full(
     )
     job_id, run_id, node_id = await _running_job_with_run(job["id"])
 
-    # Sahte olcum kurulumdan SONRA: veri yuklemesi de diske bakar.
+    # The fake measurement AFTER setup: the data upload also checks the disk.
     monkeypatch.setattr(disk, "disk_status", disk_status)
     monkeypatch.setattr(settings, "disk_runtime_stop_percent", 95)
     monkeypatch.setattr(settings, "disk_runtime_check_seconds", 0.01)
@@ -88,8 +88,8 @@ async def test_a_full_disk_stops_the_training_and_fails_it_as_disk_full(
     assert stop == runner.DiskStop(percent=96, threshold=95)
     assert provider.cancelled == [("kap-1", settings.job_container_stop_grace_seconds)]
 
-    # Egitim SIGTERM'de checkpoint yazar ve iptal koduyla cikar; kayit iptal
-    # degil, nedeniyle `disk_full` olur.
+    # Training writes a checkpoint on SIGTERM and exits with the cancel code; the
+    # record is not cancelled but becomes `disk_full` with its reason.
     code, message = EXIT_CODE_TO_ERROR[3]
     status, _ = await runner._record_outcome(
         job_id,

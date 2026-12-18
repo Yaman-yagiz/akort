@@ -1,11 +1,11 @@
-"""Bagimsiz puanlayici: her kolun adaptorunu ayni test kumesinde ayni sekilde olcer.
+"""Independent scorer: measures each arm's adapter the same way on the same test set.
 
-Platformun degerlendiricisinden bagimsizdir: uretim vLLM ile (acgozlu, en fazla
-256 token, modelin sohbet sablonu), puanlar burada yazilan kurallarla:
+It is independent of the platform's evaluator: generation with vLLM (greedy, at most
+256 tokens, the model's chat template), scores with the rules written here:
 
-  rougeL     kelime duzeyinde LCS F1 (Unicode kucuk harf, noktalama ayrilir)
-  token_f1   SQuAD tarzi kelime ortusmesi F1
-  exact      normallestirilmis tam eslesme
+  rougeL     word-level LCS F1 (Unicode lowercase, punctuation split off)
+  token_f1   SQuAD-style word overlap F1
+  exact      normalized exact match
 
   python score.py --model Qwen/Qwen2.5-1.5B-Instruct --test test.jsonl \
       --adapter platform=/x/platform --adapter trl=/x/trl --out scores.json
@@ -78,8 +78,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--max-tokens", type=int, default=256)
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.7)
-    # Birlesik bellekte (DGX Spark) vLLM'in bellek profili guvenilmez; KV boyutu
-    # bayt olarak verilir ve oran yalnizca acilis denetimi icin kalir.
+    # On unified memory (DGX Spark) vLLM's memory profile is unreliable; the KV size
+    # is given in bytes and the ratio is kept only for the startup check.
     parser.add_argument("--kv-cache-memory-bytes", type=int, default=None)
     args = parser.parse_args()
 
@@ -139,7 +139,7 @@ def main() -> int:
                 {k: v for k, v in results[name].items() if k not in {"examples", "per_example"}}
             ),
         )
-        # Her koldan sonra yazilir: sonraki bir kol dusse de olculenler kalir.
+        # Written after every arm: if a later arm fails the measured ones remain.
         args.out.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     return 0
 

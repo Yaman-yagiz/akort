@@ -1,26 +1,26 @@
-"""Yerel modeller: sunucudaki dizinden, Ollama deposundan ya da yuklemeden kataloga.
+"""Local models: into the catalog from a server directory, the Ollama store or an upload.
 
-Neden var: katalogdaki her model Hugging Face Hub'dan geliyordu. Makinede zaten
-duran bir model (LM Studio/Ollama'nin GGUF'u, baska bir yerde egitilmis bir HF
-klasoru, platformun kendi GGUF disa aktarimi) kullanilamiyordu (GitHub #4).
+Why it exists: every model in the catalog came from the Hugging Face Hub. A model
+already on the machine (a GGUF from LM Studio/Ollama, an HF folder trained
+elsewhere, the platform's own GGUF export) could not be used (GitHub #4).
 
-Kaynaklar (`.env`, ikisi de MUTLAK host yolu):
-  LOCAL_MODELS_DIR    HF klasorleri ve `.gguf` dosyalari; tarayicidan yuklenen
-                      modeller bunun `uploads/` alt dizinine yazilir.
-  OLLAMA_MODELS_DIR   Ollama'nin model deposu (`manifests/` + `blobs/`), salt okunur.
+Sources (`.env`, both ABSOLUTE host paths):
+  LOCAL_MODELS_DIR    HF folders and `.gguf` files; models uploaded from the browser
+                      are written to its `uploads/` subdirectory.
+  OLLAMA_MODELS_DIR   Ollama's model store (`manifests/` + `blobs/`), read-only.
 
-Dizinler API'ye, worker'lara ve is konteynerlerine host'taki AYNI mutlak yolla
-baglanir (Docker-out-of-Docker yol esitligi, bkz. docker-compose.datadir.yml).
-Katalogdaki `local_path` bu yuzden her yerde gecerlidir: konteynerdeki motor,
-Mac'teki host worker ve API ayni yolu gorur; ceviri yoktur.
+The directories are mounted into the API, workers and job containers at the SAME
+absolute host path (Docker-out-of-Docker path parity, see docker-compose.datadir.yml).
+So the catalog's `local_path` is valid everywhere: the engine in a container, the
+host worker on a Mac and the API see the same path; there is no translation.
 
-Guvenlik sinirlari:
-  - Yol bir KOMUT degil, veridir; yalnizca tanimli koklerin icindeki yollar
-    kabul edilir. Sembolik bag cozulur; kokun disina cikan bag reddedilir.
-  - Hicbir dosya calistirilmaz ve picke (`.bin`) acilmaz: parametre sayisi
-    safetensors basligindan (JSON) ya da GGUF basligindan okunur.
-  - Yuklemede yalnizca model bicimlerinin dosya uzantilari kabul edilir;
-    `.py` (uzak kod) ve pickle agirliklari reddedilir.
+Security limits:
+  - A path is data, not a COMMAND; only paths inside the configured roots are
+    accepted. Symlinks are resolved; a link that leaves the root is rejected.
+  - No file is executed and no pickle (`.bin`) is opened: the parameter count is
+    read from the safetensors header (JSON) or the GGUF header.
+  - Uploads accept only file extensions of model formats;
+    `.py` (remote code) and pickle weights are rejected.
 """
 
 from __future__ import annotations
@@ -49,24 +49,24 @@ SOURCE_UPLOAD = "upload"
 LOCAL_SOURCES = frozenset({SOURCE_LOCAL, SOURCE_OLLAMA, SOURCE_UPLOAD})
 
 UPLOADS_DIRNAME = "uploads"
-# Tamamlanmamis yuklemeler; taramada gorunmez.
+# Incomplete uploads; not visible in a scan.
 PARTIAL_DIRNAME = ".partial"
 
-# GGUF katalogda yalnizca cikarim icindir: nicemlenmis agirlik egitilemez.
+# GGUF in the catalog is for inference only: quantized weights cannot be trained.
 INFERENCE_ONLY_TASK = "inference"
 
 MAX_SCAN_DEPTH = 6
 MAX_CANDIDATES = 500
 MAX_CONFIG_BYTES = 4 * 2**20
 MAX_SAFETENSORS_HEADER_BYTES = 100 * 2**20
-# Dosya adi `-00001-of-00003.gguf`: parcali GGUF; llama.cpp ilk parcadan acar.
+# File name `-00001-of-00003.gguf`: split GGUF; llama.cpp opens it from the first part.
 SPLIT_SHARD = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
-# Gorme-dil modellerinin goruntu izdusumcusu: tek basina model degildir.
+# Image projector of vision-language models: not a model on its own.
 MMPROJ = re.compile(r"(^|[-_.])mmproj", re.IGNORECASE)
 OLLAMA_MODEL_LAYER = "application/vnd.ollama.image.model"
 OLLAMA_DEFAULT_REGISTRY = "registry.ollama.ai"
 
-# torch_dtype -> parametre basina bayt (safetensors basligi yoksa tahmin icin).
+# torch_dtype -> bytes per parameter (for the estimate when there is no safetensors header).
 _DTYPE_BYTES = {"float32": 4, "float16": 2, "bfloat16": 2, "float8_e4m3fn": 1, "int8": 1}
 _SAFETENSORS_DTYPE_BYTES = {
     "F64": 8,
@@ -89,7 +89,7 @@ _SAFETENSORS_DTYPE_BYTES = {
 
 @dataclasses.dataclass(frozen=True)
 class Root:
-    """Taranan bir kok: yerel model dizini ya da Ollama deposu."""
+    """A scanned root: the local model directory or the Ollama store."""
 
     source: str
     path: Path
@@ -98,7 +98,7 @@ class Root:
 
 @dataclasses.dataclass(frozen=True)
 class Candidate:
-    """Katalogga eklenebilecek bir yerel model (yalnizca dosya bilgisi)."""
+    """A local model that can be added to the catalog (file info only)."""
 
     path: str
     format: str
@@ -109,7 +109,7 @@ class Candidate:
 
 
 def configured_roots() -> list[Root]:
-    """Tanimli ve var olan kokler. Bos ayar = o kaynak kapali."""
+    """Configured roots that exist. Empty setting = that source is off."""
     roots: list[Root] = []
     for source, raw, writable in (
         (SOURCE_LOCAL, settings.local_models_dir, True),
@@ -125,7 +125,7 @@ def configured_roots() -> list[Root]:
 
 
 def uploads_root() -> Path:
-    """Yuklemelerin yazilacagi dizin; yerel model dizini tanimli degilse hata."""
+    """Directory uploads are written to; error if the local model directory is not set."""
     for root in configured_roots():
         if root.writable:
             return root.path / UPLOADS_DIRNAME
@@ -137,11 +137,11 @@ def uploads_root() -> Path:
 
 
 def resolve(path_text: str) -> tuple[Root, Path]:
-    """Kullanicinin verdigi yolu dogrular: (kok, normallestirilmis yol).
+    """Validates a user-given path: (root, normalized path).
 
-    Yol mutlak olmali ve sembolik baglari cozuldugunde de bir kokun icinde
-    kalmali. Dondurulen yol cozulmemis (kullanicinin gordugu) yoldur: HF onbellek
-    duzenindeki `snapshots/<rev>` baglari ayni kokun `blobs/`una isaret eder.
+    The path must be absolute and stay inside a root even after its symlinks are
+    resolved. The returned path is the unresolved one (what the user sees): in the
+    HF cache layout, `snapshots/<rev>` links point to the same root's `blobs/`.
     """
     text = (path_text or "").strip()
     path = Path(os.path.normpath(text)) if text else Path()
@@ -170,11 +170,11 @@ def _is_partial(root: Root, path: Path) -> bool:
     return path == partial or partial in path.parents
 
 
-# --- Tarama ---------------------------------------------------------------------
+# --- Scanning -------------------------------------------------------------------
 
 
 def scan() -> list[Candidate]:
-    """Butun koklerdeki modeller (en fazla `MAX_CANDIDATES`)."""
+    """Models in all roots (at most `MAX_CANDIDATES`)."""
     found: list[Candidate] = []
     for root in configured_roots():
         found.extend(_scan_ollama(root) if root.source == SOURCE_OLLAMA else _scan_dir(root))
@@ -202,7 +202,7 @@ def _scan_dir(root: Root) -> list[Candidate]:
     for current, dirs, files in os.walk(root.path, followlinks=False):
         here = Path(current)
         depth = len(here.parts) - base_depth
-        # Gizli dizinler ve tamamlanmamis yuklemeler gezilmez.
+        # Hidden directories and incomplete uploads are not walked.
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and depth < MAX_SCAN_DEPTH)
         source = SOURCE_UPLOAD if here == uploads or uploads in here.parents else root.source
         if "config.json" in files and _weight_files(files):
@@ -262,7 +262,7 @@ def _size(path: Path) -> int:
 
 
 def _hf_display_name(path: Path) -> str:
-    """HF onbellek duzeninde (`models--org--ad/snapshots/<rev>`) depo adi, yoksa dizin adi."""
+    """Repo name in the HF cache layout (`models--org--name/snapshots/<rev>`), else the dir name."""
     parts = path.parts
     if len(parts) >= 3 and parts[-2] == "snapshots" and parts[-3].startswith("models--"):
         return parts[-3].removeprefix("models--").replace("--", "/")
@@ -285,7 +285,7 @@ def _scan_ollama(root: Root) -> list[Candidate]:
 
 
 def ollama_model(root: Root, manifest: Path) -> Candidate | None:
-    """Ollama manifest'i -> GGUF blob'u (model katmani)."""
+    """Ollama manifest -> GGUF blob (the model layer)."""
     try:
         if manifest.stat().st_size > MAX_CONFIG_BYTES:
             return None
@@ -326,7 +326,7 @@ def ollama_model(root: Root, manifest: Path) -> Candidate | None:
 
 
 def ollama_name(path: Path) -> str | None:
-    """Blob yolunun Ollama'daki adi (`qwen2.5:7b`); manifest'i yoksa None."""
+    """Ollama name of a blob path (`qwen2.5:7b`); None if it has no manifest."""
     for root in configured_roots():
         if root.source == SOURCE_OLLAMA and root.path / "blobs" in path.parents:
             for candidate in _scan_ollama(root):
@@ -335,28 +335,28 @@ def ollama_name(path: Path) -> str | None:
     return None
 
 
-# --- Inceleme -------------------------------------------------------------------
+# --- Inspection -----------------------------------------------------------------
 
-# Onizlemede olup katalog satirinda sutunu olmayan alanlar.
+# Fields in the preview that have no column in the catalog row.
 PREVIEW_ONLY_KEYS = frozenset(
     {"param_count_estimated", "has_chat_template", "missing_for_vram", "warnings", "gguf"}
 )
 
 
 def catalog_fields(preview: dict[str, Any]) -> dict[str, Any]:
-    """`inspect` sonucundan katalog satirina yazilacak alanlar."""
+    """Fields from the `inspect` result to write to the catalog row."""
     return {key: value for key, value in preview.items() if key not in PREVIEW_ONLY_KEYS}
 
 
 def catalog_key(name: str, path: Path) -> str:
-    """Katalog anahtari: ad + yolun kisa ozeti (ayni adli iki dosya cakismaz)."""
+    """Catalog key: name + a short digest of the path (two files with one name do not clash)."""
     slug = re.sub(r"[^a-z0-9._-]+", "-", name.lower()).strip("-")[:120] or "model"
     digest = hashlib.sha1(str(path).encode(), usedforsecurity=False).hexdigest()[:8]
     return f"local-{slug}-{digest}"
 
 
 def inspect(path_text: str) -> dict[str, Any]:
-    """Katalog satirinin onizlemesi. Kayit OLUSTURMAZ; agirlik okumaz."""
+    """Preview of the catalog row. Does NOT CREATE a record; does not read weights."""
     root, path = resolve(path_text)
     source = SOURCE_UPLOAD if root.path / UPLOADS_DIRNAME in path.parents else root.source
     if path.is_dir():
@@ -389,7 +389,7 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 
 def safetensors_params(path: Path) -> int:
-    """Bir safetensors dosyasindaki eleman sayisi (yalnizca JSON basligi okunur)."""
+    """Number of elements in a safetensors file (only the JSON header is read)."""
     with open(path, "rb") as handle:
         raw = handle.read(8)
         if len(raw) != 8:
@@ -411,7 +411,7 @@ def safetensors_params(path: Path) -> int:
 
 
 def _hf_param_count(path: Path, config: dict[str, Any]) -> tuple[int, bool]:
-    """(parametre, tahmin_mi). Baslik okunamazsa boyut / dtype baytindan tahmin."""
+    """(parameters, is_estimate). If the header is unreadable, estimated from size / dtype bytes."""
     files = sorted(path.glob("*.safetensors"))
     try:
         return sum(safetensors_params(file) for file in files), False
@@ -544,11 +544,11 @@ def _inspect_gguf(path: Path, source: str) -> dict[str, Any]:
     }
 
 
-# --- Yukleme dizini -------------------------------------------------------------
+# --- Upload directory -----------------------------------------------------------
 
 
 def upload_dir_of(path_text: str) -> Path | None:
-    """Yolun ait oldugu yukleme klasoru (`uploads/<ad>-<id>`); yukleme degilse None."""
+    """Upload folder the path belongs to (`uploads/<name>-<id>`); None if not an upload."""
     try:
         root = uploads_root()
     except ConflictError:
@@ -563,7 +563,7 @@ def upload_dir_of(path_text: str) -> Path | None:
 
 
 async def delete_upload(path_text: str) -> bool:
-    """Tarayicidan yuklenmis modelin klasorunu siler; baska bir yol ise dokunmaz."""
+    """Deletes the folder of a model uploaded from the browser; leaves any other path alone."""
     directory = upload_dir_of(path_text)
     if directory is None or not directory.exists():
         return False

@@ -1,4 +1,4 @@
-"""VRAM on-ucus tahmini testleri (Bolum 8)."""
+"""VRAM preflight estimate tests (Section 8)."""
 
 from __future__ import annotations
 
@@ -33,27 +33,27 @@ def estimate(shape: ModelShape, **kwargs) -> object:
 
 
 def test_small_qlora_is_green() -> None:
-    """0.5-1.5B QLoRA seq 1024 -> rahat (Bolum 2.1 tablosu)."""
+    """0.5-1.5B QLoRA seq 1024 -> comfortable (Section 2.1 table)."""
     result = estimate(QWEN_1_5B)
     assert result.zone == "green"
     assert result.fits
 
 
 def test_7b_16bit_lora_does_not_fit() -> None:
-    """7B LoRA (16-bit) -> calismaz (Bolum 2.1)."""
+    """7B LoRA (16-bit) -> does not run (Section 2.1)."""
     result = estimate(MISTRAL_7B, quantization="none")
     assert result.zone == "red"
     assert not result.fits
 
 
 def test_1b_full_finetune_does_not_fit() -> None:
-    """1B full fine-tune -> optimizer state nedeniyle calismaz."""
+    """1B full fine-tune -> does not run because of the optimizer state."""
     result = estimate(LLAMA_1B, quantization="none", optim="adamw_torch", full_finetune=True)
     assert result.zone == "red"
 
 
 def test_calibration_uses_measured_peak() -> None:
-    """Olculmus peak VRAM tahmini kalibre eder (Bolum 8.2)."""
+    """The measured peak VRAM calibrates the estimate (Section 8.2)."""
     profile = {
         "measured_peaks": [{"quantization": "4bit-nf4", "seq": 512, "batch": 1, "peak_mb": 7600}]
     }
@@ -106,7 +106,7 @@ def test_suggestions_fallback_to_smaller_model() -> None:
 
 
 def test_downscale_halves_batch_and_doubles_accumulation() -> None:
-    """Bolum 8.3 adim 1: efektif batch sabit kalir."""
+    """Section 8.3 step 1: the effective batch stays constant."""
     config = {
         "per_device_batch_size": 4,
         "gradient_accumulation_steps": 4,
@@ -120,7 +120,7 @@ def test_downscale_halves_batch_and_doubles_accumulation() -> None:
 
 
 def test_downscale_reduces_sequence_when_batch_is_one() -> None:
-    """Bolum 8.3 adim 2: batch zaten 1 ise max_seq_length %25 azalir."""
+    """Section 8.3 step 2: if batch is already 1, max_seq_length drops by 25%."""
     config = {
         "per_device_batch_size": 1,
         "gradient_accumulation_steps": 16,
@@ -142,7 +142,7 @@ def test_downscale_returns_none_at_floor() -> None:
 
 
 def test_an_oom_while_loading_retries_with_4bit_weights() -> None:
-    """Spark, 2026-10-14: 7B bf16 12 GB tavanda yuklenirken dustu; seq kucultmek ise yaramadi."""
+    """Spark, 2026-10-14: 7B bf16 failed loading under a 12 GB ceiling; shorter seq did not help."""
     config = {
         "per_device_batch_size": 1,
         "gradient_accumulation_steps": 8,
@@ -153,19 +153,19 @@ def test_an_oom_while_loading_retries_with_4bit_weights() -> None:
     assert updated["quantization"] == "4bit-nf4"
     assert updated["max_seq_length"] == 1024 and updated["per_device_batch_size"] == 1
     assert "4bit-nf4" in note
-    # Zaten nicemli, nicemleme desteklenmiyor ya da sablonda nicemleme yok: deneme acilmaz.
+    # Already quantized, quantization unsupported, or no quantization in the template: no retry.
     assert downscale_config({**config, "quantization": "4bit-nf4"}, during_load=True) is None
     assert downscale_config(config, during_load=True, kbit_supported=False) is None
     no_quant = {k: v for k, v in config.items() if k != "quantization"}
     assert downscale_config(no_quant, during_load=True) is None
-    # Egitim sirasindaki OOM eski merdiveni izler.
+    # An OOM during training follows the old ladder.
     assert downscale_config(config)[0]["max_seq_length"] == 768  # type: ignore[index]
 
 
 def test_a_lower_measurement_never_lowers_the_estimate() -> None:
-    """Kosunun tepesi veriye baglidir; kisa veriyle biten kosu tam uzunluk
-    tahminini asagi cekmemeli (Arch, RTX 4060: 2048 x 2 kisa veriyle 4,7 GB'ta
-    bitti, tam uzunlukta 8 GB karta sigmiyor)."""
+    """A run's peak depends on the data; a run that finished on short data must not
+    pull down the full-length estimate (Arch, RTX 4060: 2048 x 2 finished at 4.7 GB
+    with short data, at full length it does not fit an 8 GB card)."""
     analytic = estimate(MISTRAL_7B, seq_len=512)
     low = {
         "measured_peaks": [{"quantization": "4bit-nf4", "seq": 512, "batch": 1, "peak_mb": 3000}]

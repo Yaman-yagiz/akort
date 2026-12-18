@@ -91,8 +91,8 @@ function ZoneBadge({ zone }: { zone: CapacityZone }) {
 }
 
 /**
- * Bellek bolgesi ve destek durumu AYRI rozetler: uyumsuzluk (ornegin
- * 4-bit'in bu donanimda olmamasi) "Kapasiteyi asiyor" diye yazilmaz.
+ * Memory zone and support status are SEPARATE badges: an incompatibility (e.g.
+ * 4-bit not being available on this hardware) is not written as "Kapasiteyi asiyor".
  */
 function CapacityBadges(props: {
   zone: CapacityZone
@@ -114,12 +114,12 @@ function CapacityBadges(props: {
 }
 
 /**
- * Aktif cihazin katalogundan varsayilan egitim quantization'i.
+ * Default training quantization from the active device's catalog.
  *
- * Eskiden sabit `4bit-nf4` idi: MPS katalogunda yok, secici "—" gosteriyor
- * ve sunucu bitsandbytes engeli yuzunden %2,9 dolulukta "Egitilemez"
- * diyordu (BUG-ui-16). Oncelik: 8 GB icin onerilen, sonra hazir
- * quantize taban gerektirmeyen ilk secenek.
+ * It used to be a fixed `4bit-nf4`: not in the MPS catalog, the picker showed "—"
+ * and, because of the bitsandbytes block, the server said "Egitilemez" at 2.9%
+ * occupancy (BUG-ui-16). Priority: the one recommended for 8 GB, then the first
+ * option that does not need a pre-quantized base.
  */
 function defaultTrainingQuantization(
   catalog: TrainingQuantizationSpec[],
@@ -127,9 +127,9 @@ function defaultTrainingQuantization(
   paramCount?: number | null,
 ): string {
   const usable = catalog.filter((spec) => !spec.requires_prequantized)
-  // Model bf16 bu karta rahatca sigiyorsa (agirliklar kullanilabilir bellegin
-  // yarisindan az) varsayilan bf16'dir: 128 GB'lik Spark'ta 7B icin 4-bit
-  // onerilmez. Eskiden her makinede "8 GB icin onerilen" (4-bit) seciliyordu.
+  // If the model fits comfortably on this card in bf16 (weights take less than half of
+  // the usable memory), the default is bf16: on the 128 GB Spark, 4-bit is not
+  // recommended for 7B. Every machine used to get "8 GB icin onerilen" (4-bit).
   const bf16 = usable.find((spec) => spec.key === 'none-bf16' || spec.key === 'none')
   if (bf16 && usableMemoryMb && paramCount && paramCount * 2 < usableMemoryMb * 1024 * 1024 * 0.5) {
     return bf16.key
@@ -139,7 +139,7 @@ function defaultTrainingQuantization(
   )
 }
 
-/** Olculen bir GPU; olculmeyen alan gosterilmez (0 ya da uydurma deger yazilmaz). */
+/** A measured GPU; an unmeasured field is not shown (no 0 or made-up value is written). */
 function MeasuredGpu({ gpu }: { gpu: MeasuredGpuType }) {
   const { t } = useTranslation()
   const items = [
@@ -235,11 +235,11 @@ export default function HardwarePage() {
   const { data: detected, isFetched: detectionFetched } = useDetectedHardware()
   const { data: metrics } = useHostMetrics()
   const { data: models } = useBaseModels({ page_size: 100 })
-  // Kataloga yazma yetkisi admin'de: model listesi tum projeleri etkiler.
-  // Kataloga model ekleme `catalog:manage` (operator, yonetici).
+  // Write permission on the catalog belongs to admin: the model list affects all projects.
+  // Adding a model to the catalog needs `catalog:manage` (operator, admin).
   const isAdmin = useAuthStore((state) => state.can('catalog:manage', null))
   const [importOpen, setImportOpen] = useState(false)
-  // `?local=1`: baska bir sayfadan (oturum formu) yerel model penceresi acilir.
+  // `?local=1`: another page (the session form) opens the local model dialog.
   const [searchParams, setSearchParams] = useSearchParams()
   const localOpen = isAdmin && searchParams.get('local') === '1'
   const setLocalOpen = (open: boolean) =>
@@ -252,14 +252,14 @@ export default function HardwarePage() {
       { replace: true },
     )
 
-  // Baslangic secimi SABIT bir kart DEGILDIR. Olculen donanim gelince
-  // ona kayar; olcum yoksa yedek profil secili kalir ve listede
-  // "olculemedi - varsayim" olarak gorunur.
+  // The initial selection is NOT a FIXED card. When the measured hardware
+  // arrives it switches to it; without a measurement the fallback profile stays
+  // selected and shows in the list as "olculemedi - varsayim".
   const [profileKey, setProfileKey] = useState('fallback-8gb')
 
-  // Kullanici baska bir profil secmediyse olculen donanima gec. Bir kez
-  // calisir: secimi kullanicinin elinden almak icin degil, dogru
-  // baslangic noktasini vermek icin.
+  // Switch to the measured hardware unless the user picked another profile. Runs
+  // once: not to take the choice away from the user, but to give the right
+  // starting point.
   const [movedToDetected, setMovedToDetected] = useState(false)
   useEffect(() => {
     if (!movedToDetected && detected && profileKey === 'fallback-8gb') {
@@ -282,14 +282,14 @@ export default function HardwarePage() {
   const [seqLength, setSeqLength] = useState(1024)
   const [batchSize, setBatchSize] = useState(1)
   const [loraR, setLoraR] = useState(16)
-  // Bos = kullanici secmedi; secim aktif cihazin katalogundan turetilir.
+  // Empty = the user did not choose; the choice is derived from the active device's catalog.
   const [quantizationChoice, setQuantizationChoice] = useState('')
   const [inferenceQuantization, setInferenceQuantization] = useState('Q4_K_M')
   const [contextTokens, setContextTokens] = useState(4096)
 
   const modelRows = models?.items ?? []
-  // Katalogda olmayan model: sekli elle girilir (sunucu `param_count`...
-  // alanlarini kabul ediyordu; arayuzu yoktu).
+  // A model not in the catalog: its shape is entered by hand (the server accepted
+  // the `param_count`... fields; there was no UI for them).
   const manualModel = baseModelId === MANUAL_MODEL
   const [shape, setShape] = useState({
     param_count_b: 7,
@@ -316,9 +316,9 @@ export default function HardwarePage() {
   } = useTrainingQuantizations(backend)
   const { data: exportCatalog } = useExportQuantizations()
 
-  // Etkin secim HER ZAMAN aktif cihazin katalogundadir. Kullanicinin
-  // secimi bu cihazda yoksa (ornegin CUDA'dan MPS profiline gecildi)
-  // cihazin varsayilanina dusulur ve nedeni secicinin altinda yazilir.
+  // The effective choice is ALWAYS in the active device's catalog. If the user's
+  // choice is not available on this device (e.g. switched from CUDA to the MPS
+  // profile), it falls back to the device default and the reason is shown under the picker.
   const catalogKeys = (trainingCatalog ?? []).map((spec) => spec.key)
   const quantization = catalogKeys.includes(quantizationChoice)
     ? quantizationChoice
@@ -358,9 +358,9 @@ export default function HardwarePage() {
     if (profileKey === CUSTOM_KEY) {
       return { ...base, custom_hardware: { ...custom, memory_bandwidth_gbps: null } }
     }
-    // Olculen donanim sunucuda cozulur (`__detected__`): istemci olculen
-    // degerleri "ozel donanim" diye gondermez; profil notlari ve uretici
-    // degerleri (bant genisligi, TDP) sunucunun olcumunden gelir.
+    // The measured hardware is resolved on the server (`__detected__`): the client does
+    // not send the measured values as "custom hardware"; profile notes and vendor
+    // values (bandwidth, TDP) come from the server's measurement.
     return { ...base, hardware_profile: profileKey }
   }, [
     batchSize,
@@ -382,12 +382,13 @@ export default function HardwarePage() {
     shape.num_layers >= 1 &&
     shape.vocab_size >= 100
   const hasModel = manualModel ? shapeValid : Boolean(effectiveModelId)
-  // Katalog gelmeden hesap istenmez: aksi halde cihazda olmayan bir
-  // quantization ile "egitilemez" hukmu bir an icin de olsa gorunurdu.
+  // No calculation is requested before the catalog arrives: otherwise an "egitilemez"
+  // verdict with a quantization the device lacks would show, even for a moment.
   const quantizationReady = Boolean(quantization)
-  // Olculen donanim yanitlanmadan ya da ona gecis bekliyorken hesap istenmez:
-  // eskiden once yedek profil (8 GB CUDA) icin bir hesap gidiyor, olcum gelince
-  // ikincisiyle hemen degisiyordu (arayuz gezintisi: her acilista iki istek).
+  // No calculation is requested before the measured hardware answers or while the switch
+  // to it is pending: one used to go first for the fallback profile (8 GB CUDA) and be
+  // replaced right away by a second one when the measurement arrived (UI walkthrough:
+  // two requests on every open).
   const movingToDetected = !movedToDetected && Boolean(detected) && profileKey === 'fallback-8gb'
   const startReady = detectionFetched && !movingToDetected
   const { data: capacity, isLoading: capacityLoading } = useCapacity(
@@ -398,7 +399,7 @@ export default function HardwarePage() {
     request,
     tab === 'compatibility' && quantizationReady && startReady,
   )
-  // Hook erken donusten ONCE ve `compatibility` tanimlandiktan SONRA cagirilir.
+  // The hook is called BEFORE the early return and AFTER `compatibility` is defined.
   const { paged: pagedCompatibility, pagination: compatibilityPagination } = usePagedRows(
     compatibility?.rows ?? [],
     25,
@@ -540,7 +541,7 @@ export default function HardwarePage() {
         <p className="max-w-3xl text-xs leading-relaxed text-ink-muted">{t('hardware.intro')}</p>
 
         <div className="grid gap-3 lg:grid-cols-[minmax(0,320px)_1fr]">
-          {/* --- Sol sutun: makine ve model secimi --- */}
+          {/* --- Left column: machine and model selection --- */}
           <div className="space-y-3">
             <Panel>
               <PanelHeader title={t('hardware.profile')} />
@@ -566,13 +567,13 @@ export default function HardwarePage() {
                     size="sm"
                     variant="ghost"
                     onClick={() => {
-                      // Olculen makine "Kendi makinem"e aktarilir: degerler
-                      // duzenlenebilir (or. bellegi baska islere birakmak).
+                      // The measured machine is copied into "Kendi makinem": the values
+                      // can be edited (e.g. to leave memory for other work).
                       setCustom({
                         name: detected.name,
                         backend: detected.backend as typeof custom.backend,
                         accelerator_memory_mb: detected.accelerator_memory_mb,
-                        // Olculemeyen alan bos gelir; formun mevcut degeri kalir.
+                        // An unmeasured field comes empty; the form's current value stays.
                         system_ram_mb: detected.system_ram_mb ?? custom.system_ram_mb,
                         cpu_cores: detected.cpu_cores ?? custom.cpu_cores,
                         unified_memory: detected.unified_memory,
@@ -700,8 +701,8 @@ export default function HardwarePage() {
                       <CapabilityRow label="vLLM" enabled={profile.capabilities.vllm} />
                       <CapabilityRow label="MLX" enabled={profile.capabilities.mlx} />
                     </div>
-                    {/* Arka ucun notlari sunucuda profil notlariyla birlestirilir;
-                        metin kodlarindan arayuz dilinde kurulur. */}
+                    {/* The backend's notes are merged with the profile notes on the server;
+                        the text is built in the UI language from their codes. */}
                     {hardwareNotes(profile).map((note) => (
                       <p key={note} className="text-2xs leading-relaxed text-ink-faint">
                         {note}
@@ -860,7 +861,7 @@ export default function HardwarePage() {
             </Panel>
           </div>
 
-          {/* --- Sag sutun: sonuclar --- */}
+          {/* --- Right column: results --- */}
           <div className="space-y-3">
             <Tabs
               active={tab}
@@ -876,8 +877,8 @@ export default function HardwarePage() {
 
             {tab === 'capacity' &&
               (!hasModel ? (
-                // Elle girilen sekil gecersizse (or. sozluk boyutu 0) eskiden
-                // "Model katalogu bos" yaziyordu; katalog bos degil, sekil eksik.
+                // If the manually entered shape is invalid (e.g. vocabulary size 0), it used to say
+                // "Model katalogu bos"; the catalog is not empty, the shape is incomplete.
                 manualModel ? (
                   <EmptyState
                     icon={Cpu}
@@ -938,9 +939,9 @@ export default function HardwarePage() {
                             },
                             {
                               label: t('hardware.training.title'),
-                              // Engel bellekten degil uyumsuzluktan geliyorsa
-                              // "egitilemez" degil "bu cihazda desteklenmiyor"
-                              // denir; doluluk yukarida ayrica yazili.
+                              // If the block comes from an incompatibility, not memory,
+                              // it says "bu cihazda desteklenmiyor" instead of "egitilemez";
+                              // the occupancy is shown separately above.
                               value: training.feasible
                                 ? t('hardware.training.feasible')
                                 : capacityVerdict(training).unsupported
@@ -1219,8 +1220,8 @@ export default function HardwarePage() {
                       },
                       {
                         key: 'quality',
-                        // Disa aktarim satiri kayip degil kalite duzeyi tasir (`quality`);
-                        // eskiden olmayan `quality_loss` okunuyor, sutun bos kaliyordu.
+                        // An export row carries a quality level (`quality`), not a loss; the
+                        // nonexistent `quality_loss` used to be read and the column stayed empty.
                         header: t('hardware.quantization.quality'),
                         cell: (row) => quantizationLevel('quality', row.quality),
                       },
@@ -1250,8 +1251,8 @@ export default function HardwarePage() {
                 <Panel>
                   <PanelHeader
                     title={t('hardware.measured.title')}
-                    // Sunucunun ASCII metni (ve Linux'ta yanlis olan "Docker VM'i"
-                    // aciklamasi) yerine kaynagin kendi dilde aciklamasi.
+                    // Instead of the server's ASCII text (and its "Docker VM'i" note, wrong on
+                    // Linux), the source's own explanation in the UI language.
                     description={t(`hardware.measured.sourceDescriptions.${metrics.source}`, {
                       defaultValue: '',
                     })}
@@ -1264,8 +1265,8 @@ export default function HardwarePage() {
                     }
                   />
                   <PanelBody className="space-y-4">
-                    {/* Guvenilmez olcum uyarisi sayfanin ustunde bir kez (cevrilmis) gosterilir;
-                        sunucunun ASCII uyari metni burada tekrarlanmaz. */}
+                    {/* The unreliable measurement warning is shown once at the top of the page
+                        (translated); the server's ASCII warning text is not repeated here. */}
                     <KeyValue
                       columns={3}
                       items={[
@@ -1363,17 +1364,17 @@ export default function HardwarePage() {
 }
 
 /**
- * G — Yap/satın al.
+ * G — Build/buy.
  *
- * Tek bir koşunun elektriği sentlerle ölçülür ve karar verdirmez. Kararı
- * veren, peşin donanım bedelinin aylık hacme bölünmesidir: kendi
- * makinende maliyetin büyük kısmı batık, bulutta ise marjinaldir.
+ * The electricity of a single run is measured in cents and does not drive a
+ * decision. What decides is the upfront hardware cost divided by the monthly
+ * volume: on your own machine most of the cost is sunk; in the cloud it is marginal.
  *
- * Throughput kullanıcıdan alınmaz — platformun kendi koşularından ölçülür.
- * Fiyatlar makineye, ülkeye ve tarihe göre değiştiği için kullanıcıdan
- * alınır ve varsayılan uydurulmaz.
+ * Throughput is not taken from the user — it is measured from the platform's own runs.
+ * Prices vary by machine, country and date, so they are taken from the user
+ * and no default is made up.
  */
-/** Bos girdi = girilmedi; sayi degilse de girilmedi sayilir. */
+/** Empty input = not entered; a non-number also counts as not entered. */
 function parseOptional(value: string): number | null {
   if (value.trim() === '') return null
   const parsed = Number(value)
@@ -1391,12 +1392,12 @@ function MakeOrBuyPanel({
 }) {
   const { t, i18n } = useTranslation()
   const calculate = useMakeOrBuy()
-  /** Sunucunun ASCII Turkce metni; cevirisi varsa arayuz dilinde gosterilir. */
+  /** The server's ASCII Turkish text; shown in the UI language if there is a translation. */
   const translated = (key: string, fallback: string) =>
     i18n.exists(key) ? String(t(key as never)) : fallback
   const [tokensPerMonth, setTokensPerMonth] = useState(10_000_000)
-  // Fiyat ve elektrik makineye, ulkeye ve tarihe gore degisir: varsayilan
-  // uydurulmaz (eskiden 300 USD ve 0,15 USD/kWh hazir yaziliydi).
+  // Price and electricity vary by machine, country and date: no default is
+  // made up (300 USD and 0.15 USD/kWh used to be prefilled).
   const [hardwarePrice, setHardwarePrice] = useState('')
   const [months, setMonths] = useState(36)
   const [electricity, setElectricity] = useState('')
@@ -1406,8 +1407,8 @@ function MakeOrBuyPanel({
   const price = parseOptional(hardwarePrice)
   const kwhPrice = parseOptional(electricity)
   const power = parseOptional(powerWatts)
-  // Elle girilen makinenin kataloğu ve uretici TDP'si yoktur: guc elle girilir ve
-  // profil anahtari gonderilmez (sunucu `__custom__`u tanimaz).
+  // A manually entered machine has no catalog or vendor TDP: power is entered by hand and
+  // the profile key is not sent (the server does not know `__custom__`).
   const customMachine = profileKey === CUSTOM_KEY
   const ready =
     price !== null &&
@@ -1425,7 +1426,7 @@ function MakeOrBuyPanel({
       electricity_price_per_kwh: kwhPrice,
       ...(customMachine ? {} : { hardware_profile: profileKey }),
       cloud_relative_speed: cloudSpeed,
-      // Olculen hiz modele ve karta baglidir; bos ise butun modeller sayilir.
+      // The measured speed depends on the model and the card; if empty, all models are counted.
       ...(baseModelId ? { base_model_id: baseModelId } : {}),
       ...(power !== null && power > 0 ? { power_watts: power } : {}),
     })
@@ -1442,8 +1443,8 @@ function MakeOrBuyPanel({
         />
         <PanelBody className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {/* NumberField Field'in kimligini almaz: etiket `aria-label` ile
-                baglanir (eskiden bu uc alan ekran okuyucuda adsizdi). */}
+            {/* NumberField does not take the Field's ID: the label is attached with
+                `aria-label` (these three fields used to be unnamed for screen readers). */}
             <Field label={t('hardware.makeOrBuy.tokensPerMonth')}>
               <NumberField
                 value={tokensPerMonth}
@@ -1554,7 +1555,7 @@ function MakeOrBuyPanel({
                     }),
             })}
           </Alert>
-          {/* Hesabın bilinen önyargısı. Bunu görmeden sonuca güvenilmemeli. */}
+          {/* The calculation's known bias. The result should not be trusted without seeing it. */}
           {!result.assumptions.cloud_speed_is_measured && (
             <Alert tone="warn">
               {result.assumptions.cloud_relative_speed > 1

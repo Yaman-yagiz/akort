@@ -19,10 +19,10 @@ import { useUiStore } from '@/store/ui'
 const MAX = 5
 
 /**
- * Karsilastirma sayfasinin bos durumu: son tamamlanmis kosulardan secici.
+ * Empty state of the comparison page: a picker over the latest completed runs.
  *
- * Eskiden bos sayfa yalnizca "En fazla 5 calistirma secebilirsiniz"
- * diyordu; secici yoktu ve kullanici Egitimler'e geri donmek zorundaydi.
+ * The empty page used to say only "En fazla 5 calistirma secebilirsiniz";
+ * there was no picker and the user had to go back to Trainings.
  */
 export function RunPicker({
   initial,

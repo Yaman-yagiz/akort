@@ -1,19 +1,19 @@
-"""`local-process` ComputeProvider — egitimi HOST uzerinde alt process olarak calistirir.
+"""`local-process` ComputeProvider — runs training on the HOST as a child process.
 
-Neden var: Docker macOS'ta GPU'ya erisemez (MPS passthrough yoktur). Apple
-Silicon uzerinde gercek egitim yapabilmenin tek yolu, egitimi konteyner yerine
-host uzerinde calistirmaktir.
+Why it exists: Docker cannot reach the GPU on macOS (there is no MPS passthrough). On
+Apple Silicon the only way to do real training is to run it on the host instead of in a
+container.
 
-Guvenlik sinirlari konteyner runner'iyla AYNIDIR:
-  - Calistirilacak betik, repoda versiyonlanmis sablon registry'sinden gelir;
-    kullanicidan gelen hicbir dize komut olarak yurutulmez.
-  - Betik yolu allowlist'e karsi dogrulanir ve repo kokunun disina cikamaz.
-  - Process kendi calisma dizininde, sinirli bir ortam degiskeni kumesiyle
-    baslatilir; kabuk (shell) KULLANILMAZ.
+Security boundaries are the SAME as the container runner's:
+  - The script to run comes from the template registry versioned in the repo;
+    no string from the user is ever executed as a command.
+  - The script path is validated against an allowlist and cannot leave the repo root.
+  - The process starts in its own working directory with a limited set of environment
+    variables; NO shell is used.
 
-Dagitim notu: bu saglayici kullanildiginda worker'in kendisi de host uzerinde
-calismalidir (`make worker-host`). Konteyner icinden calistirilirsa saglayici
-acikca hata verir.
+Deployment note: when this provider is used, the worker itself must also run on the
+host (`make worker-host`). If it runs inside a container, the provider fails with a
+clear error.
 """
 
 from __future__ import annotations
@@ -83,11 +83,11 @@ _LLAMA_CPP_TEMPLATES = frozenset({"export-gguf", "export-ollama-modelfile"})
 
 
 def _assert_llama_cpp_paths(template_key: str) -> None:
-    """llama.cpp yollari HOST uzerinde gercekten var mi?
+    """Do the llama.cpp paths really exist on the HOST?
 
-    API kapisi yalnizca ayarin dolu olduguna bakabilir: o kod konteynerde
-    kosar ve host yollarini goremez. Varlik kontrolu buraya, yani yollarin
-    anlamli oldugu makineye aittir.
+    The API gate can only check that the setting is filled in: that code runs in a
+    container and cannot see host paths. The existence check belongs here, on the
+    machine where the paths mean something.
     """
     if template_key not in _LLAMA_CPP_TEMPLATES:
         return
@@ -114,10 +114,10 @@ def _assert_llama_cpp_paths(template_key: str) -> None:
 
 
 def _resolve_entrypoint(spec: RunSpec) -> list[str]:
-    """Sablonun entrypoint'ini GUVENLI bir arguman listesine cevirir.
+    """Turns the template's entrypoint into a SAFE argument list.
 
-    `entrypoint` yalnizca registry'den gelir ve `python -u /app/<betik>` bicimindedir.
-    Konteyner icindeki `/app` yolu, host'ta `training/<sablon>/` dizinine esler.
+    `entrypoint` comes only from the registry and has the form `python -u /app/<script>`.
+    The `/app` path inside the container maps to the host directory `training/<template>/`.
     """
     parts = shlex.split(spec.entrypoint)
     if not parts or parts[0] != "python":
@@ -147,7 +147,7 @@ def _resolve_entrypoint(spec: RunSpec) -> list[str]:
 
 
 def llama_server_path() -> str | None:
-    """Host'taki `llama-server`: ayardaki yol, yoksa PATH (Homebrew). Bulunamazsa None."""
+    """Host `llama-server`: the configured path, else PATH (Homebrew). None if not found."""
     configured = (settings.llama_server_bin or "").strip()
     if configured:
         return configured if os.path.isfile(configured) else None
@@ -155,7 +155,7 @@ def llama_server_path() -> str | None:
 
 
 def _hf_cache_dir() -> Path:
-    """Host uzerinde paylasilan Hugging Face onbellegi."""
+    """Shared Hugging Face cache on the host."""
     root = Path(settings.host_workspace_root).expanduser().resolve()
     cache = root / "hf-cache"
     cache.mkdir(parents=True, exist_ok=True)
@@ -163,15 +163,15 @@ def _hf_cache_dir() -> Path:
 
 
 def _training_python() -> str:
-    """Egitim betigini calistiracak Python yorumlayicisi.
+    """Python interpreter that runs the training script.
 
-    Egitim bagimliliklari (torch, transformers, peft) API ortamindan AYRI
-    bir sanal ortamda durur: API imajini birkac GB sismanlatmanin anlami
-    yok ve surum catismasi riski var. `TRAINING_PYTHON` tanimliysa o
-    kullanilir, degilse worker'in kendi yorumlayicisi.
+    Training dependencies (torch, transformers, peft) live in a virtual environment
+    SEPARATE from the API environment: bloating the API image by several GB makes no
+    sense and risks version conflicts. If `TRAINING_PYTHON` is set it is used,
+    otherwise the worker's own interpreter.
 
-    Yol, `training/` allowlist'i gibi kullanicidan GELMEZ; yalnizca dagitim
-    konfigurasyonundan okunur.
+    Like the `training/` allowlist, the path does NOT come from the user; it is read
+    only from the deployment configuration.
     """
     configured = (settings.training_python or "").strip()
     if not configured:
@@ -185,7 +185,7 @@ def _training_python() -> str:
     return str(candidate)
 
 
-# Sablon anahtari -> training/ altindaki dizin. Allowlist gorevi gorur.
+# Template key -> directory under training/. Acts as the allowlist.
 _TEMPLATE_DIRECTORIES: dict[str, str] = {
     "llm-sft-lora": "llm_sft_lora",
     "llm-orpo-lora": "llm_orpo_lora",
@@ -199,32 +199,32 @@ _TEMPLATE_DIRECTORIES: dict[str, str] = {
     "audio-classification": "audio_classification",
     "vision-classification": "vision_classification",
     "tabular-classification": "tabular_classification",
-    # Egitim degil ama ayni yoldan gecer: gomme uretimi de agir bir hesap isi.
+    # Not training, but takes the same path: embedding generation is a heavy compute job too.
     "rag-index": "rag_index",
-    # Export hedefleri. Yalnizca host uzerinde GERCEKTEN kosabilecekler
-    # listelenir:
-    #   adapter-only / merged-safetensors -> torch + peft yeter (MPS/CPU)
-    #   huggingface-hub                   -> yalnizca yukleme, hesap yok
-    # Disarida birakilanlar ve nedenleri:
-    #   vllm-ready -> vLLM dogrulamasi CUDA ister; host yolunda kosmaz.
-    # Eslemesi olmayan hedef, calistirilmadan once acik bir hatayla reddedilir.
+    # Export targets. Only those that can REALLY run on the host
+    # are listed:
+    #   adapter-only / merged-safetensors -> torch + peft is enough (MPS/CPU)
+    #   huggingface-hub                   -> upload only, no compute
+    # Left out, and why:
+    #   vllm-ready -> vLLM validation needs CUDA; it does not run on the host path.
+    # A target without a mapping is rejected with a clear error before it runs.
     "export-adapter-only": "export",
     "export-merged-safetensors": "export",
     "export-huggingface-hub": "export",
-    # GGUF ve Ollama: donusturme ve quantization CPU isidir ve llama.cpp
-    # Apple Silicon'da birinci sinif platformdur. Tek sart, llama.cpp'nin
-    # host'ta NEREDE oldugunun bildirilmesi (LLAMA_CPP_DIR / LLAMA_QUANTIZE).
-    # Bildirilmemisse export olusturma aninda reddedilir; buraya hic gelmez.
+    # GGUF and Ollama: conversion and quantization are CPU work, and Apple Silicon is a
+    # first-class platform for llama.cpp. The only requirement is declaring WHERE
+    # llama.cpp is on the host (LLAMA_CPP_DIR / LLAMA_QUANTIZE).
+    # If not declared, the export is rejected at creation time and never gets here.
     "export-gguf": "export",
     "export-ollama-modelfile": "export",
-    # Paketli arsiv: dosya kopyalama, sha256 ve zip. Hicbir model
-    # yuklenmez, hicbir hizlandirici gerekmez - her yerde kosar.
+    # Packaged archive: file copy, sha256 and zip. No model is
+    # loaded and no accelerator is needed - runs anywhere.
     "export-bundle-zip": "export",
-    # Gelistirme amacli cikarim oturumu: transformers motoru (MPS/CPU).
+    # Development inference session: transformers engine (MPS/CPU).
     "inference-transformers": "inference",
-    # GGUF oturumu: serve.py host'taki llama-server'i (Metal) baslatir.
+    # GGUF session: serve.py starts llama-server (Metal) on the host.
     "inference-llama.cpp": "inference",
-    # Belgelerle sohbet: gomme/yeniden siralama motoru indeksleme dizininde.
+    # Chat with documents: the embedding/reranking engine lives in the indexing directory.
     "inference-pooling": "rag_index",
 }
 
@@ -233,20 +233,20 @@ class _ProcessRun:
     def __init__(self, process: asyncio.subprocess.Process, spec: RunSpec) -> None:
         self.process = process
         self.spec = spec
-        # `start_new_session=True`: surec kendi grubunun lideridir, grup
-        # kimligi pid'e esittir. Ana surec cikip toplandiktan sonra
-        # `os.getpgid(pid)` artik calismaz; geride kalan alt surecleri
-        # (DataLoader iscileri) temizleyebilmek icin grup kimligi saklanir.
+        # `start_new_session=True`: the process leads its own group, and the group
+        # id equals the pid. Once the main process has exited and been reaped,
+        # `os.getpgid(pid)` no longer works; the group id is kept so leftover child
+        # processes (DataLoader workers) can be cleaned up.
         self.pgid = process.pid
         self.cancelled = False
-        # Iptalde ayrilan sure doldu ve surec SIGKILL ile olduruldu mu.
+        # Whether the cancel grace period ran out and the process was killed with SIGKILL.
         self.force_killed = False
         self.grace_seconds: int | None = None
         self.outcome: RunOutcome | None = None
 
 
 def _kill_group(pgid: int, sig: signal.Signals) -> None:
-    """Surec grubuna sinyal. Grupta kimse kalmadiysa sessizce gecer."""
+    """Signal the process group. Passes silently if nobody is left in the group."""
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pgid, sig)
 
@@ -255,13 +255,13 @@ EXIT_POLL_SECONDS = 0.1
 
 
 async def _main_exit(process: asyncio.subprocess.Process, limit: float | None = None) -> int:
-    """ANA surecin cikis kodunu bekler.
+    """Waits for the exit code of the MAIN process.
 
-    `asyncio.subprocess.Process.wait()` surec ciksa bile stdout borusu
-    kapanana kadar donmez. Boruyu miras alan bir alt surec (DataLoader
-    iscisi) hayatta kaldikca bekleme de surer: ana surec cokmus olsa bile
-    is "kosuyor" gorunur ve iptal ayrilan sure dolana kadar bekler. Cikis
-    kodu ise surec ciktigi anda bilinir; ona bakilir.
+    `asyncio.subprocess.Process.wait()` does not return until the stdout pipe closes,
+    even after the process exits. As long as a child that inherited the pipe (a
+    DataLoader worker) stays alive, the wait goes on: even if the main process crashed,
+    the job looks "running" and cancellation waits for the grace period to run out. The
+    exit code is known as soon as the process exits; that is what is checked.
     """
     loop = asyncio.get_running_loop()
     deadline = None if limit is None else loop.time() + limit
@@ -273,19 +273,19 @@ async def _main_exit(process: asyncio.subprocess.Process, limit: float | None = 
 
 
 def outcome_for_exit(run: _ProcessRun, exit_code: int) -> RunOutcome:
-    """Cikis kodunu platform sozlesmesine cevirir; cokmeyi GIZLEMEZ.
+    """Maps the exit code to the platform contract; does NOT HIDE a crash.
 
-    Eskiden iptal istenmis bir isin sifir-disi HER cikis kodu 3'e ("iptal
-    edildi") cevriliyordu. Iptal checkpoint'ini yazarken coken bir surec de
-    boylece "kullanici tarafindan iptal edildi" gorunuyordu (BUG-27).
+    Previously EVERY non-zero exit code of a job with a cancel request was mapped to 3
+    ("cancelled"). A process that crashed while writing the cancel checkpoint thus also
+    showed as "cancelled by the user" (BUG-27).
 
-    Kural:
-      - 0 ya da 3: surec ne dediyse odur.
-      - Negatif (sinyalle olum) ve iptal istenmis: sinyali biz gonderdik
-        (SIGTERM yakalanamadan ya da sure dolunca SIGKILL). Is iptal
-        edilmistir ama temiz cikis olmadigi AYRICA yazilir.
-      - Diger pozitif kodlar: surec kendi hatasiyla coktu. Iptal sirasinda
-        da olsa bu bir cokmedir; is `failed` olur ve ne zaman oldugu yazilir.
+    Rule:
+      - 0 or 3: whatever the process said.
+      - Negative (killed by a signal) and cancel requested: we sent the signal
+        (SIGTERM before it could be caught, or SIGKILL once the grace period ran out).
+        The job is cancelled, but the unclean exit is ALSO recorded.
+      - Other positive codes: the process crashed on its own error. Even during
+        cancellation this is a crash; the job becomes `failed` and the timing is recorded.
     """
     detail: dict[str, Any] = {"pid": run.process.pid, "raw_exit_code": exit_code}
     if run.cancelled and exit_code < 0:
@@ -311,20 +311,20 @@ def outcome_for_exit(run: _ProcessRun, exit_code: int) -> RunOutcome:
             detail=detail,
         )
     if exit_code < 0 and message is None:
-        # Iptal istenmeden sinyalle olum (or. isletim sisteminin bellek oldurucusu).
+        # Killed by a signal without a cancel request (e.g. the OS out-of-memory killer).
         message = f"Egitim sureci sinyal {-exit_code} ile sonlandi."
     return RunOutcome(
         exit_code=exit_code, error_code=error_code, error_message=message, detail=detail
     )
 
 
-# --- Surec kaydi ---------------------------------------------------------------
+# --- Process registry ----------------------------------------------------------
 #
-# Is sureci kendi oturumunda baslar (`start_new_session=True`): worker Ctrl-C
-# ile kapaninca sinyal ona ULASMAZ ve egitim sahipsiz kosmaya devam eder.
-# Baslatilan her surec burada kaydedilir; gozetim (workers/supervision.py)
-# kosucusu olmayan sureci baska bir worker'dan da bulup durdurabilir. Kimlik
-# pid + baslama zamaniyla dogrulanir: pid yeniden kullanilmis olabilir.
+# The job process starts in its own session (`start_new_session=True`): when the worker
+# is stopped with Ctrl-C the signal does NOT REACH it and training keeps running unowned.
+# Every started process is recorded here; supervision (workers/supervision.py) can find
+# a process that has no runner from another worker too, and stop it. Identity is
+# verified by pid + start time: the pid may have been reused.
 
 WORKLOAD_DIR_NAME = ".workloads"
 
@@ -400,14 +400,14 @@ def _pid_of(handle: str) -> int | None:
 
 
 class LocalProcessProvider(ComputeProvider):
-    """Egitimi host uzerinde alt process olarak calistirir (MPS / CPU / CUDA)."""
+    """Runs training on the host as a child process (MPS / CPU / CUDA)."""
 
     kind = "local-process"
 
     def __init__(self) -> None:
         self._runs: dict[str, _ProcessRun] = {}
 
-    # --- Node bilgisi ------------------------------------------------------
+    # --- Node info ---------------------------------------------------------
 
     async def describe_node(self) -> NodeInfo:
         import platform as platform_module
@@ -436,16 +436,16 @@ class LocalProcessProvider(ComputeProvider):
                 "unified_memory": bool((gpu or {}).get("unified_memory")),
                 "metrics_source": str(metrics.source),
                 "platform": metrics.platform,
-                # Oturum kabul denetimi (services/inference_capacity.py): transformers
-                # oturumlari pay ayirmaz; sigip sigmadigi OLCULEN bos bellege bakar.
+                # Session admission check (services/inference_capacity.py): transformers
+                # sessions reserve no share; fit is judged by MEASURED free memory.
                 "memory_available_mb": int(memory.available / (1024 * 1024)),
                 "swap_used_mb": int(psutil.swap_memory().used / (1024 * 1024)),
-                # GGUF oturumu (llama.cpp) yalnizca ikili bulunursa sunulur.
+                # A GGUF session (llama.cpp) is offered only if the binary is found.
                 "llama_server": llama_server_path(),
             },
         )
 
-    # --- Calistirma --------------------------------------------------------
+    # --- Execution ---------------------------------------------------------
 
     async def launch(self, spec: RunSpec) -> LaunchResult:
         if _in_container():
@@ -454,12 +454,12 @@ class LocalProcessProvider(ComputeProvider):
                 "Worker'i host uzerinde baslatin: make worker-host"
             )
 
-        # Dosya sistemi islemleri bloklayicidir: is parcacigina alinir.
+        # File system operations are blocking: run in a worker thread.
         command = await asyncio.to_thread(_resolve_entrypoint, spec)
         workspace = await asyncio.to_thread(lambda: Path(spec.workspace_path).resolve())
         await asyncio.to_thread(lambda: workspace.mkdir(parents=True, exist_ok=True))
 
-        # Sinirli, acikca listelenmis ortam. Host ortami oldugu gibi aktarilmaz.
+        # Limited, explicitly listed environment. The host environment is not passed as is.
         environment: dict[str, str] = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": os.environ.get("HOME", str(workspace)),
@@ -470,59 +470,59 @@ class LocalProcessProvider(ComputeProvider):
             "JOB_ID": str(spec.job_id),
             "MLFLOW_TRACKING_URI": settings.mlflow_tracking_uri,
             "MLFLOW_RUN_ID": spec.mlflow_run_id or "",
-            # Olay bildirmeyen kosuda bos birakilir: Reporter bos
-            # `api_url` gorunce hic istek ATMAZ (bkz. Reporter._send).
+            # Left empty for a run that reports no events: Reporter sends NO request
+            # when it sees an empty `api_url` (see Reporter._send).
             "PLATFORM_API_URL": settings.platform_api_url if spec.reports_events else "",
             "PLATFORM_JOB_TOKEN": spec.job_token if spec.reports_events else "",
-            # Is host'ta kosar: MinIO'ya dogrudan (make worker-host
-            # S3_ENDPOINT'i host'taki porta ayarlar). Tarayicinin adresi
-            # (S3_PUBLIC_ENDPOINT) TLS'te kurum ici CA'li HTTPS vekilidir.
+            # The job runs on the host: straight to MinIO (make worker-host
+            # sets S3_ENDPOINT to the host port). The browser address
+            # (S3_PUBLIC_ENDPOINT) is the HTTPS proxy with the internal CA under TLS.
             "S3_ENDPOINT": settings.s3_endpoint,
             "S3_BUCKET": settings.s3_bucket_artifacts,
             "S3_BUCKET_DATASETS": settings.s3_bucket_datasets,
             "S3_BUCKET_EXPORTS": settings.s3_bucket_exports,
             "S3_BUCKET_CACHE": settings.s3_bucket_cache,
             "AWS_DEFAULT_REGION": settings.s3_region,
-            # HF_HOME konteyner yolundan (ornegin /workspace/cache/hf) MIRAS
-            # ALINMAZ: bu saglayici host uzerinde calisir ve o yol orada
-            # yoktur; model indirme `mkdir` hatasiyla duser.
+            # HF_HOME is NOT INHERITED from the container path (e.g. /workspace/cache/hf):
+            # this provider runs on the host and that path does not exist there;
+            # model download would fail with a `mkdir` error.
             #
-            # Onbellek calisma alani DISINDA, calistirmalar arasinda
-            # paylasilan bir dizindedir; aksi halde her kosu ayni modeli
-            # bastan indirirdi.
+            # The cache is OUTSIDE the workspace, in a directory shared
+            # between runs; otherwise every run would download the same model
+            # from scratch.
             "HF_HOME": str(_hf_cache_dir()),
             "TOKENIZERS_PARALLELISM": "false",
-            # GGUF export'u bu iki yolu okur. Bos string gecmek zararsizdir:
-            # betik varsayilanina (`/opt/llama.cpp`) duser ve o da yoksa
-            # acik bir hata verir.
+            # The GGUF export reads these two paths. Passing an empty string is
+            # harmless: the script falls back to its default (`/opt/llama.cpp`), and
+            # if that is missing too it gives a clear error.
             "LLAMA_CPP_DIR": settings.llama_cpp_dir,
             "LLAMA_QUANTIZE": settings.llama_quantize,
-            # Apple Silicon: desteklenmeyen operatorler CPU'ya duser.
+            # Apple Silicon: unsupported operators fall back to the CPU.
             "PYTORCH_ENABLE_MPS_FALLBACK": "1",
             **spec.env,
-            # Ise ozel gecici S3 kimligi (services/scoped_credentials.py);
-            # `scoped` kipte kimliksiz spec reddedilir, root'a dusulmez.
+            # Job-scoped temporary S3 credentials (services/scoped_credentials.py);
+            # in `scoped` mode a spec without credentials is rejected; no fallback to root.
             **scoped_credentials.process_environment(spec.s3_credentials),
-            # Ag cikisi kapali: host surecinin agini kesmenin yolu YOKTUR
-            # (macOS, konteyner yok). Yalnizca Hugging Face cevrimdisi kipe
-            # alinir; on-ucus bunu uyari olarak soyler (compute/egress.py).
+            # Egress disabled: there is NO WAY to cut the host process's network
+            # (macOS, no container). Only Hugging Face is put into offline
+            # mode; the preflight reports this as a warning (compute/egress.py).
             **egress.offline_environment(spec.allow_egress),
         }
-        # P8: token yalnizca ihtiyaci olan ise (kapali/ozel model indiren ya da
-        # Hub'a yayin yapan) verilir; yayin token'i yalnizca yayin isine.
+        # P8: the token goes only to a job that needs it (downloads a gated/private model or
+        # publishes to the Hub); the publish token only to the publish job.
         hf_token = await hf_token_for(spec.hf_access)
         if hf_token:
             environment["HF_TOKEN"] = hf_token
         if spec.gpu_required and spec.device_index is not None:
-            # Birden fazla CUDA kartli host: surec yalnizca kendi kartini gorur
-            # (services/gpu_devices). Dizin NVML'in (PCI) sirasidir; CUDA ayni
-            # siraya alinir, varsayilani "en hizli once"dir. MPS bunlari okumaz.
+            # Host with more than one CUDA card: the process sees only its own card
+            # (services/gpu_devices). The index is NVML (PCI) order; CUDA is put in the same
+            # order, its default is "fastest first". MPS does not read these.
             environment["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
             environment["CUDA_VISIBLE_DEVICES"] = str(spec.device_index)
             environment["MTP_GPU_DEVICE_INDEX"] = str(spec.device_index)
 
-        # Uzun omurlu is (cikarim oturumu): cikti dosyaya. Baslatan kosucu
-        # dondukten sonra boruyu okuyan kalmaz; dolan boru sureci kilitlerdi.
+        # Long-lived job (inference session): output goes to a file. Once the starting
+        # runner returns nobody reads the pipe; a full pipe would block the process.
         log_handle = None
         stdout: Any = asyncio.subprocess.PIPE
         if spec.log_file:
@@ -535,11 +535,11 @@ class LocalProcessProvider(ComputeProvider):
                 env=environment,
                 stdout=stdout,
                 stderr=asyncio.subprocess.STDOUT,
-                start_new_session=True,  # kendi process grubunda: temiz sinyal
+                start_new_session=True,  # in its own process group: clean signals
                 limit=STDOUT_LIMIT_BYTES,
             )
         finally:
-            # Alt surec dosyanin kendi kopyasini tutar; bizimki kapanabilir.
+            # The child process holds its own copy of the file; ours can be closed.
             if log_handle is not None:
                 log_handle.close()
         container_id = f"process-{process.pid}"
@@ -560,11 +560,11 @@ class LocalProcessProvider(ComputeProvider):
         )
 
     async def image_fingerprint(self, image_ref: str) -> dict[str, Any]:
-        """Bu saglayici imaj kullanmaz; egitimi HOST surecinde kosturur.
+        """This provider uses no image; it runs training in a HOST process.
 
-        Ortamin kimligi imajda degil, `pip freeze` ve kutuphane
-        surumlerindedir. Imaj kimligi cozulemez ve bu bilincli olarak
-        yazilir - tekrarlanabilirlik hukmu "en iyi caba"nin altina duser.
+        The environment's identity is not in an image but in `pip freeze` and library
+        versions. The image identity cannot be resolved, and this is recorded
+        deliberately - the reproducibility verdict drops below "best effort".
         """
         return {
             "ref": image_ref,
@@ -580,7 +580,7 @@ class LocalProcessProvider(ComputeProvider):
             try:
                 raw = await run.process.stdout.readline()
             except (asyncio.LimitOverrunError, ValueError):
-                # Cok uzun satir: parca parca oku, akisi kesme.
+                # Very long line: read it in chunks, do not break the stream.
                 raw = await run.process.stdout.read(STDOUT_LIMIT_BYTES)
             if not raw:
                 break
@@ -593,27 +593,27 @@ class LocalProcessProvider(ComputeProvider):
                 exit_code=1, error_code="runtime", error_message="Process bulunamadi."
             )
         exit_code = await _main_exit(run.process)
-        # Ana surec cikti; grupta sahipsiz kalan alt surecler (isciler)
-        # bellegi ve stdout borusunu tutmasin. Boru kapanmazsa log akisi da
-        # bitmez.
+        # The main process exited; orphaned child processes (workers) left in the group
+        # must not hold memory or the stdout pipe. If the pipe does not close, the log
+        # stream does not end either.
         _kill_group(run.pgid, signal.SIGKILL)
         run.outcome = outcome_for_exit(run, exit_code)
         return run.outcome
 
     async def cancel(self, container_id: str, *, grace_seconds: int) -> None:
-        """Iptal: SIGTERM YALNIZCA ana surece; sure dolarsa gruba SIGKILL.
+        """Cancel: SIGTERM ONLY to the main process; SIGKILL to the group on timeout.
 
-        Eskiden SIGTERM surec GRUBUNA gidiyordu. DataLoader iscileri
-        (`dataloader_num_workers > 0`) ayni gruptadir ve varsayilan SIGTERM
-        eylemiyle olurler; ana surec o sirada iptal checkpoint'ini
-        yaziyorsa `RuntimeError: DataLoader worker ... is killed by signal:
-        Terminated` ile cokuyordu. Canli yasandi (5 iptalin 2'si): iptal
-        checkpoint'i yazilmadi, is yine de "iptal edildi" gorundu.
+        SIGTERM used to go to the process GROUP. DataLoader workers
+        (`dataloader_num_workers > 0`) are in the same group and die from the default
+        SIGTERM action; if the main process was writing the cancel checkpoint at that
+        moment, it crashed with `RuntimeError: DataLoader worker ... is killed by signal:
+        Terminated`. Seen live (2 of 5 cancels): the cancel checkpoint was not written,
+        yet the job still showed as "cancelled".
 
-        Isciler ana surecin sorumlulugundadir; onlari ana surec kapatir.
-        Grup ancak ana surec ayrilan surede cikmazsa topluca oldurulur;
-        ana surec ciktiktan sonra geride sahipsiz alt surec kalirsa onlar
-        da temizlenir.
+        Workers are the main process's responsibility; the main process shuts them down.
+        The group is killed as a whole only if the main process does not exit within the
+        grace period; if orphaned child processes remain after the main process exits,
+        they are cleaned up too.
         """
         run = self._runs.get(container_id)
         if run is None or run.process.returncode is not None:
@@ -633,17 +633,17 @@ class LocalProcessProvider(ComputeProvider):
     async def cleanup(self, container_id: str) -> None:
         run = self._runs.pop(container_id, None)
         if run is not None:
-            # Ana surec hala yasiyorsa ya da ciktiktan sonra grupta alt
-            # surec kaldiysa hepsi oldurulur; bellek sahipsiz kalmaz.
+            # If the main process is still alive, or child processes remain in the group
+            # after it exited, they are all killed; no memory is left orphaned.
             _kill_group(run.pgid, signal.SIGKILL)
         pid = _pid_of(container_id)
         if pid is not None:
             await asyncio.to_thread(_forget_workload, pid)
 
-    # --- Gozetim -------------------------------------------------------------
+    # --- Supervision ---------------------------------------------------------
 
     async def list_workloads(self) -> list[Workload]:
-        """Kayitli surecler; sureci olmeyenler `running=False` doner."""
+        """Registered processes; those whose process is gone return `running=False`."""
 
         def _collect() -> list[Workload]:
             workloads = []
@@ -667,7 +667,7 @@ class LocalProcessProvider(ComputeProvider):
         return await asyncio.to_thread(_collect)
 
     async def tail_logs(self, handle: str, *, lines: int = 200) -> str:
-        """Dosyaya yazilan ciktinin sonu (cikarim oturumu; `RunSpec.log_file`)."""
+        """Tail of the output written to a file (inference session; `RunSpec.log_file`)."""
         pid = _pid_of(handle)
         if pid is None:
             return ""
@@ -687,8 +687,8 @@ class LocalProcessProvider(ComputeProvider):
         return await asyncio.to_thread(_read)
 
     async def terminate(self, handle: str, *, grace_seconds: int) -> None:
-        """Bu worker'in baslatmadigi (onceki ya da baska bir worker) sureci de
-        durdurur: once SIGTERM (iptal checkpoint'i), sure dolunca gruba SIGKILL."""
+        """Also stops a process this worker did not start (a previous or another worker):
+        SIGTERM first (cancel checkpoint), then SIGKILL to the group on timeout."""
         if handle in self._runs:
             await self.cancel(handle, grace_seconds=grace_seconds)
             await self.cleanup(handle)
@@ -701,28 +701,28 @@ class LocalProcessProvider(ComputeProvider):
             log.warning("local_process.terminate", pid=pid, grace=grace_seconds)
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, signal.SIGTERM)
-            # Baska bir surecin cocugu: `wait` edilemez, yoklanir.
+            # Child of another process: cannot be `wait`ed on, so it is polled.
             for _ in range(max(1, grace_seconds * 2)):
                 if not await asyncio.to_thread(_is_same_process, record):
                     break
                 await asyncio.sleep(0.5)
-            # Kimlik az once dogrulandi: grup hala bu isin grubudur.
+            # Identity was just verified: the group is still this job's group.
             _kill_group(pid, signal.SIGKILL)
         await asyncio.to_thread(_forget_workload, pid)
 
-    # --- Telemetri ---------------------------------------------------------
+    # --- Telemetry ---------------------------------------------------------
 
     def _training_footprint_mb(self) -> int | None:
-        """Calisan egitim process'lerinin toplam yerlesik bellegi (MB).
+        """Total resident memory (MB) of the running training processes.
 
-        Birlesik bellekli makinelerde (Apple Silicon) ayri bir VRAM sayaci
-        yoktur: host ajani "GPU bellegi" olarak TUM sistemin kullandigi
-        RAM'i bildirir. Bunu kosunun tepe VRAM'i diye kaydetmek yaniltir -
-        8 GB butceyle planlanmis bir kosu 36 GB kullanmis gibi gorunur.
+        Machines with unified memory (Apple Silicon) have no separate VRAM counter:
+        the host agent reports the RAM used by the WHOLE system as "GPU memory".
+        Recording that as the run's peak VRAM is misleading - a run planned with an
+        8 GB budget would look like it used 36 GB.
 
-        Bunun yerine egitim process agacinin ayak izi olculur: MPS tampon
-        bellekleri de bu ayak izine dahildir, dolayisiyla olcum kosunun
-        gercekten tuttugu payi verir.
+        Instead, the footprint of the training process tree is measured: MPS buffer
+        memory is included in this footprint, so the measurement gives the share the
+        run really holds.
         """
         import psutil
 
@@ -743,7 +743,7 @@ class LocalProcessProvider(ComputeProvider):
         return int(total / (1024 * 1024)) if found else None
 
     async def sample_gpu(self, device_index: int | None = None) -> GpuSample | None:
-        """GERCEK olcum; veri yoksa None doner (uydurma deger uretilmez)."""
+        """REAL measurement; returns None when there is no data (no made-up values)."""
         from app.services.host_metrics import collect_host_metrics
 
         metrics = await collect_host_metrics()
@@ -759,8 +759,8 @@ class LocalProcessProvider(ComputeProvider):
             used = await asyncio.to_thread(self._training_footprint_mb)
         if total <= 0 or used is None:
             return None
-        # macOS GPU mesguliyetini ayricalik olmadan raporlamaz; o durumda
-        # yuzde ALANI BOS birakilir, sifir yazilmaz.
+        # macOS does not report GPU utilization without privileges; in that case the
+        # percent FIELD is left EMPTY, not written as zero.
         utilization = gpu.get("utilization_percent")
         return GpuSample(
             vram_used_mb=int(used),

@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
-"""S3 kova <-> yerel dizin aynalama (yedek ve geri yukleme icin).
+"""Mirror an S3 bucket <-> a local directory (for backup and restore).
 
-Neden: yedek ve geri yukleme betikleri `mc` (MinIO istemcisi) imajina
-bagliydi; `quay.io/minio/mc` 2025-10'dan beri anonim cekilemiyor ve
-temiz bir kurulumda `make backup` / `make restore-drill` duser
-(BUG-DEPLOY-1). Bu arac yalnizca boto3 kullanir ve platformun API
-imajinda (boto3 kurulu) calistirilir: yeni bir imaja bagimlilik yoktur ve
-her S3 uyumlu sunucuyla (MinIO, SeaweedFS, Garage, kurumsal S3) calisir.
+Why: the backup and restore scripts depended on the `mc` (MinIO client) image;
+`quay.io/minio/mc` cannot be pulled anonymously since 2025-10, and
+`make backup` / `make restore-drill` fail on a clean install
+(BUG-DEPLOY-1). This tool uses only boto3 and runs in the platform's API
+image (boto3 installed): there is no dependency on a new image, and
+it works with every S3-compatible server (MinIO, SeaweedFS, Garage, enterprise S3).
 
-`mc mirror --preserve` yerel dosyaya yazarken nesne meta verisini
-(`Content-Type`, platformun yazdigi `sha256`) KAYBEDIYORDU. Burada meta
-veri ayri bir JSONL dosyasina (`--meta`) yazilir ve geri yuklemede nesneye
-geri konur.
+`mc mirror --preserve` LOST the object metadata (`Content-Type`, the
+`sha256` the platform writes) when writing to a local file. Here the
+metadata is written to a separate JSONL file (`--meta`) and put back on the
+object on restore.
 
-Kimlik bilgileri komut satirinda DEGIL ortamdadir (`ps` ciktisinda
-gorunmez): AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY ya da MINIO_ROOT_USER /
+Credentials are in the environment, NOT on the command line (they do not show in
+`ps` output): AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY or MINIO_ROOT_USER /
 MINIO_ROOT_PASSWORD.
 
-Kullanim:
+Usage:
     s3_mirror.py --endpoint http://minio:9000 pull --bucket datasets \\
         --dest /backup/datasets --meta /backup/.meta/datasets.jsonl \\
         [--exclude 'runs/*/checkpoints/*']
     s3_mirror.py --endpoint ... push --bucket datasets --src /backup/datasets \\
         [--meta ...] [--remove] [--sse]
-    s3_mirror.py --endpoint ... count datasets artifacts exports   # "kova<TAB>sayi"
+    s3_mirror.py --endpoint ... count datasets artifacts exports   # "bucket<TAB>count"
     s3_mirror.py --endpoint ... wait [--timeout 60]
 """
 
@@ -73,7 +73,7 @@ def client(endpoint: str) -> Any:
 
 
 def is_directory_marker(key: str) -> bool:
-    """`dizin/` bicimli bos isaret nesneleri dosya degildir; sayilmaz, kopyalanmaz."""
+    """Empty `dir/` marker objects are not files; they are not counted or copied."""
     return key.endswith("/")
 
 
@@ -91,7 +91,7 @@ def iter_keys(s3: Any, bucket: str) -> Iterator[str]:
 
 
 def local_path(root: Path, key: str) -> Path:
-    """Nesne anahtarinin yerel yolu. Kok disina cikan anahtar REDDEDILIR."""
+    """Local path of an object key. A key that escapes the root is REJECTED."""
     target = (root / key).resolve()
     base = root.resolve()
     if target != base and base not in target.parents:
@@ -107,7 +107,7 @@ def pull(
     meta_path: Path | None = None,
     exclude: list[str] | None = None,
 ) -> int:
-    """Kovayi dizine kopyalar. Kopyalanan nesne sayisini dondurur."""
+    """Copies the bucket to the directory. Returns the number of objects copied."""
     patterns = exclude or []
     dest.mkdir(parents=True, exist_ok=True)
     records: list[dict[str, Any]] = []
@@ -147,7 +147,7 @@ def _load_meta(meta_path: Path | None) -> dict[str, dict[str, Any]]:
 
 
 def ensure_bucket(s3: Any, bucket: str) -> bool:
-    """Kova yoksa olusturur. Olusturulduysa True."""
+    """Creates the bucket if missing. True if it was created."""
     from botocore.exceptions import ClientError
 
     try:
@@ -177,11 +177,11 @@ def push(
     remove: bool = False,
     sse: bool = False,
 ) -> int:
-    """Dizini kovaya yukler. `remove`: dizinde olmayan nesneler silinir.
+    """Uploads the directory to the bucket. `remove`: objects not in the directory are deleted.
 
-    `sse`: kurulumda duragan sifreleme aciksa (MINIO_KMS_SECRET_KEY) geri
-    yuklenen nesneler de sifreli yazilir ve yeni olusan kovaya varsayilan
-    sifreleme kurulur; yoksa geri yukleme sonrasi nesneler duz kalirdi.
+    `sse`: if the install has encryption at rest on (MINIO_KMS_SECRET_KEY), the
+    restored objects are written encrypted too and default encryption is set on a
+    newly created bucket; otherwise the objects would stay plain after a restore.
     """
     ensure_bucket(s3, bucket)
     if sse:

@@ -1,12 +1,12 @@
-"""Kalite kapisi tek listedir: `make ci` == CI is akisi; pre-commit kancasi.
+"""The quality gate is a single list: `make ci` == the CI workflow; pre-commit hook.
 
-Eskiden yerel kapi (`make check`) ile `.github/workflows/ci.yml` ayri ayri
-yaziliyordu ve kaydi: yerelde gecen format/E501 hatalari CI'da patliyordu,
-`make check` metrik senkronunu, OpenAPI'yi, compose'u ve frontend build'ini
-kosmuyordu, ruff kapsamlari farkliydi. Simdi is akisi yalnizca Makefile
-hedeflerini cagirir; bu testler ikisinin yeniden ayrismasini engeller.
+The local gate (`make check`) and `.github/workflows/ci.yml` used to be written
+separately and drifted: format/E501 errors that passed locally blew up in CI,
+`make check` did not run the metric sync, OpenAPI, compose or the frontend build,
+and the ruff scopes differed. Now the workflow only calls Makefile targets; these
+tests keep the two from diverging again.
 
-Kanca testleri gercek `ruff` ve `git` ile gecici bir depoda kosar.
+The hook tests run with real `ruff` and `git` in a temporary repo.
 """
 
 from __future__ import annotations
@@ -28,9 +28,9 @@ MAKEFILE = REPO / "Makefile"
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
 HOOK = REPO / "scripts" / "git-hooks" / "pre-commit"
 GATE_JOBS = ("static", "backend", "frontend", "images")
-# Testlerden once kosan hedefler (make ci-static) ve testler (make ci-tests).
+# Targets that run before the tests (make ci-static) and the tests (make ci-tests).
 TEST_TARGETS = {"test-backend", "test-frontend", "build-frontend"}
-# Is akisinda Makefile disinda yazilirsa yerel kapiyla kayabilecek komutlar.
+# Commands that could drift from the local gate if written outside the Makefile in the workflow.
 RAW_GATE_COMMAND = re.compile(
     r"\b(ruff|mypy|pytest|vitest|eslint|prettier|tsc|vulture|knip)\b"
     r"|npm run|compose\.sh config|sync_metrics|deadcode\.py|check_eol"
@@ -52,7 +52,7 @@ def _prerequisites(target: str) -> list[str]:
 
 
 def _submake_targets(target: str) -> list[str]:
-    """Hedefin tarifindeki `$(MAKE) --no-print-directory <hedefler>` cagrisi."""
+    """The `$(MAKE) --no-print-directory <targets>` call in the target's recipe."""
     match = re.search(
         rf"^{re.escape(target)}:[^\n]*\n\t@?\$\(MAKE\) --no-print-directory ([^\n]+)",
         _makefile(),
@@ -187,7 +187,7 @@ def test_hook_scope_matches_makefile() -> None:
     assert os.access(HOOK, os.X_OK), "kanca calistirilabilir olmali"
 
 
-# --- pre-commit kancasi (gercek ruff + git) ---------------------------------
+# --- pre-commit hook (real ruff + git) --------------------------------------
 
 
 def _ruff() -> str | None:
@@ -202,8 +202,8 @@ needs_ruff = pytest.mark.skipif(_ruff() is None, reason="ruff yok")
 
 
 def _clean_env(**extra: str) -> dict[str, str]:
-    # Testler bir git kancasinin icinden kosarsa GIT_DIR/GIT_INDEX_FILE gecici
-    # depoyu degil asil depoyu hedefletir.
+    # If the tests run inside a git hook, GIT_DIR/GIT_INDEX_FILE point at the real
+    # repo instead of the temporary one.
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(extra)
     return env
@@ -276,10 +276,10 @@ def test_hook_checks_staged_content_not_worktree(repo: Path) -> None:
 
 
 def test_hook_does_not_pipe_staged_content_into_tools() -> None:
-    """`git show | ruff`: ruff, haric tutulan dosyada girdiyi okumadan cikiyor,
-    `git show` kapanmis boruya yazinca SIGPIPE (141) aliyor ve pipefail commit'i
-    aciklamasiz reddediyordu. Zamanlamaya bagli: macOS'ta her seferinde,
-    hizli Linux'ta nadiren (2026-11-22)."""
+    """`git show | ruff`: ruff exited without reading input for an excluded file,
+    `git show` got SIGPIPE (141) writing to the closed pipe, and pipefail rejected
+    the commit with no explanation. Timing-dependent: every time on macOS, rarely
+    on fast Linux (2026-11-22)."""
     text = HOOK.read_text(encoding="utf-8")
     assert not re.search(r'git show [^\n]*\|\s*"\$(ruff|prettier)"', text)
 
@@ -287,11 +287,11 @@ def test_hook_does_not_pipe_staged_content_into_tools() -> None:
 @needs_ruff
 def test_hook_follows_scope_and_excludes(repo: Path) -> None:
     _write(repo, "backend/app/ok.py", "x = 1\n")
-    # ruff.toml extend-exclude: uretilen migration dosyalari
+    # ruff.toml extend-exclude: generated migration files
     _write(repo, "backend/alembic/versions/0001_x.py", "import os\nx=1\n")
-    # Lint kapsaminda, bicim kapsaminda degil (make lint-backend ile ayni)
+    # In lint scope, not in format scope (same as make lint-backend)
     _write(repo, "backend/alembic/env.py", "x=1\n")
-    # Kapsam disi dizin
+    # Out-of-scope directory
     _write(repo, "docs/example.py", "import os\nx=1\n")
 
     result = _hook(repo)
@@ -348,7 +348,7 @@ def test_hook_rejects_a_large_new_file_but_not_an_existing_one(repo: Path) -> No
 
 @needs_ruff
 def test_hook_rejects_unresolved_merge_conflict_even_in_a_large_file(repo: Path) -> None:
-    # Buyuk dosyada erken eslesme: grep -q olsaydi SIGPIPE + pipefail eslesmeyi yutardi.
+    # Early match in a large file: with grep -q, SIGPIPE + pipefail would swallow the match.
     conflict = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> dal\n" + "satir\n" * 40_000
     _write(repo, "docs/notes.md", conflict)
 

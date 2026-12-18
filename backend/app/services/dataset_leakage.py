@@ -1,8 +1,8 @@
-"""Train/validation/test arasi sizinti (near-duplicate) taramasi (Bolum 6.5).
+"""Leakage (near-duplicate) scan between train/validation/test (Section 6.5).
 
-Yontem: normalize edilmis 5-gram shingle'lar uzerinde MinHash + LSH.
-`datasketch` kuruluysa LSH kullanilir; degilse ayni shingle kumesi uzerinde
-tam Jaccard karsilastirmasina duser (kucuk veri setlerinde yeterlidir).
+Method: MinHash + LSH over normalised 5-gram shingles.
+If `datasketch` is installed LSH is used; otherwise it falls back to an exact
+Jaccard comparison over the same shingle set (enough for small datasets).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ SHINGLE_SIZE = 5
 NUM_PERM = 128
 DEFAULT_THRESHOLD = 0.8
 MAX_REPORTED_PAIRS = 50
-# Cok buyuk veri setlerinde tarama maliyetini sinirla.
+# Limit the scan cost on very large datasets.
 MAX_ROWS_FOR_EXACT_FALLBACK = 5000
 
 _WHITESPACE = re.compile(r"\s+")
@@ -28,7 +28,7 @@ _PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
 
 
 def normalize_text(text: str) -> str:
-    """Kucuk harf, Unicode NFKC, noktalama ve fazla bosluk temizligi."""
+    """Lower case, Unicode NFKC, removal of punctuation and extra whitespace."""
     lowered = unicodedata.normalize("NFKC", text).casefold()
     without_punct = _PUNCT.sub(" ", lowered)
     return _WHITESPACE.sub(" ", without_punct).strip()
@@ -59,10 +59,10 @@ def _messages_text(row: dict[str, Any]) -> str:
 
 
 def _tabular_text(row: dict[str, Any]) -> str:
-    """Tablo satirinin parmak izi: ozellik adi + degeri (etiket haric).
+    """Fingerprint of a table row: feature name + value (label excluded).
 
-    Ayni ozellik vektoru train ve test'te varsa etiketi ne olursa olsun
-    model onu egitimde gormustur; sizinti budur.
+    If the same feature vector is in both train and test, the model has seen it
+    in training whatever its label; that is leakage.
     """
     features = sorted(
         (key, value) for key, value in row.items() if not key.startswith("__") and key != "label"
@@ -70,10 +70,10 @@ def _tabular_text(row: dict[str, Any]) -> str:
     return " ".join(f"{key} {value}" for key, value in features)
 
 
-# Format -> satirin ANLAMLI metin temsili. Eskiden tek bir anahtar zinciri
-# vardi ve preference, rerank-pair, token-classification, tabular ve
-# image-classification satirlari BOS metne dusuyordu: sizinti taramasi bu
-# formatlarda fiilen kapaliydi ve 40 satirin 39'u "tekrar" sayiliyordu.
+# Format -> MEANINGFUL text representation of the row. There used to be a single
+# key chain and preference, rerank-pair, token-classification, tabular and
+# image-classification rows fell back to EMPTY text: the leakage scan was
+# effectively off for these formats and 39 of 40 rows counted as "duplicates".
 _FORMAT_TEXT: dict[str, Any] = {
     "text-classification": lambda r: _join(r.get("text")),
     "raw-text": lambda r: _join(r.get("text")),
@@ -92,7 +92,7 @@ _FORMAT_TEXT: dict[str, Any] = {
 
 
 def _fallback_text(row: dict[str, Any]) -> str:
-    """Formati bilinmeyen satir: bilinen alanlar, yoksa tum icerik."""
+    """Row of unknown format: known fields, otherwise the whole content."""
     if "text" in row:
         return str(row["text"])
     if "messages" in row:
@@ -112,14 +112,14 @@ def _fallback_text(row: dict[str, Any]) -> str:
     for field in ("image_path", "audio_path"):
         if row.get(field):
             return str(row[field])
-    # Hicbir tanidik alan yoksa satirin kendisi: bos metin ASLA uretilmez,
-    # cunku bos metin her satiri digerinin "tekrari" yapar.
+    # If there is no familiar field, the row itself: empty text is NEVER produced,
+    # because empty text makes every row a "duplicate" of the others.
     payload = {k: v for k, v in row.items() if not k.startswith("__")}
     return json.dumps(payload, sort_keys=True, ensure_ascii=False)
 
 
 def row_text(row: dict[str, Any], dataset_format: str | None = None) -> str:
-    """Bir satirin sizinti ve tekrar taramasinda kullanilacak metin temsili."""
+    """Text representation of a row used in the leakage and duplicate scans."""
     render = _FORMAT_TEXT.get(str(dataset_format)) if dataset_format else None
     text = render(row) if render is not None else ""
     return text if text.strip() else _fallback_text(row)
@@ -132,7 +132,7 @@ def scan_leakage(
     threshold: float = DEFAULT_THRESHOLD,
     dataset_format: str | None = None,
 ) -> dict[str, Any]:
-    """train ile validation/test arasindaki yakin kopyalari bulur."""
+    """Finds near-duplicates between train and validation/test."""
     train_indices = [i for i, s in enumerate(assignments) if s == "train"]
     eval_indices = [i for i, s in enumerate(assignments) if s in {"validation", "test"}]
     if not train_indices or not eval_indices:
@@ -179,7 +179,7 @@ def scan_leakage(
                             "preview": row_text(rows[index], dataset_format)[:200],
                         }
                     )
-    except ImportError:  # pragma: no cover - datasketch her zaman kurulu
+    except ImportError:  # pragma: no cover - datasketch is always installed
         method = "exact-jaccard"
         log.warning("leakage.datasketch_missing_fallback")
         if len(train_indices) * len(eval_indices) > MAX_ROWS_FOR_EXACT_FALLBACK**2:
@@ -223,7 +223,7 @@ def scan_internal_duplicates(
     threshold: float = 0.95,
     dataset_format: str | None = None,
 ) -> dict[str, Any]:
-    """Veri setinin kendi icindeki birebir tekrarlari sayar."""
+    """Counts exact duplicates within the dataset itself."""
     seen: dict[str, int] = {}
     duplicates = 0
     for row in rows:

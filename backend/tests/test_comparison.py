@@ -1,4 +1,4 @@
-"""Kosu karsilastirmasi: kazanan yalnizca fark ayirt edilebilirse soylenir."""
+"""Run comparison: a winner is named only if the difference is distinguishable."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _results(
 
 
 def test_overlapping_intervals_do_not_crown_a_winner() -> None:
-    """Fazin kabul olcutu: ortusen fark "kazanan" diye sunulmaz."""
+    """The phase's acceptance criterion: an overlapping difference is not shown as "winner"."""
     verdict = cmp.compare_metric(
         _results(0.84, [0.78, 0.89]), _results(0.86, [0.80, 0.91]), "f1_macro"
     )
@@ -54,7 +54,7 @@ def test_lower_is_better_metrics_are_judged_in_the_right_direction() -> None:
 
 
 def test_different_suite_versions_are_not_compared_at_all() -> None:
-    """Farkli sey olculduyse ayirt edilebilir bile olsa kazanan SOYLENMEZ."""
+    """If different things were measured, NO winner is named even if distinguishable."""
     verdict = cmp.compare_metric(
         _results(0.60, [0.55, 0.65], suite="sv1-a"),
         _results(0.90, [0.85, 0.95], suite="sv1-b"),
@@ -79,7 +79,7 @@ def test_a_metric_without_an_interval_is_named_as_such() -> None:
 
 
 def test_the_promote_gate_and_the_compare_page_share_one_overlap_rule() -> None:
-    """Iki ayri "ortusuyor mu" tanimi ayni iki sonuca iki hukum verebilirdi."""
+    """Two separate "does it overlap" definitions could give two verdicts on the same results."""
     import inspect
 
     from app.services import registry
@@ -90,7 +90,7 @@ def test_the_promote_gate_and_the_compare_page_share_one_overlap_rule() -> None:
 
 
 def test_the_newest_common_suite_version_is_chosen() -> None:
-    """Farkli setlerde olculmus sonuclar yan yana konmaz."""
+    """Results measured on different sets are not put side by side."""
     version, chosen = cmp.pick_common_evaluations(
         {
             "a": [
@@ -117,8 +117,8 @@ def test_without_a_common_version_each_run_keeps_its_latest() -> None:
 
 
 def test_an_unevaluated_run_does_not_erase_the_others_common_version() -> None:
-    """Canli dogrulamada goruldu: iki kosu ayni setteydi, ucuncusu hic
-    degerlendirilmemisti ve ekran "ortak set surumu yok" diyordu."""
+    """Seen in live verification: two runs were on the same set, the third was never
+    evaluated, and the screen said "no common set version"."""
     version, chosen = cmp.pick_common_evaluations(
         {
             "a": [{"eval_run_id": "a1", "suite_version": "sv1-x", "finished_at": "1"}],

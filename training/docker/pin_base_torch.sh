@@ -1,17 +1,17 @@
 #!/bin/sh
-# Taban imajin getirdigi torch ailesini bir pip KISIT dosyasina yazar.
+# Writes the torch family shipped by the base image to a pip CONSTRAINTS file.
 #
-# Neden: torch/torchvision tabanin parcasidir (CUDA ile birlikte derlenmistir).
-# Bir bagimlilik (or. `torchvision==X`, llama.cpp donusturucu gereksinimleri)
-# pip'e torch'u "guncelletirse" CUDA'li torch sessizce PyPI'daki CPU ya da
-# baska CUDA surumlu tekerlekle degisir (BUG-DEPLOY-13). aarch64'te (DGX
-# Spark) PyPI'da uygun CUDA tekerlegi bile olmayabilir. Kisit dosyasi
-# PIP_CONSTRAINT ile her `pip install`'a uygulanir; celiski varsa derleme
-# ACIKCA duser.
+# Why: torch/torchvision are part of the base (built together with CUDA).
+# If a dependency (e.g. `torchvision==X`, the llama.cpp converter requirements)
+# makes pip "upgrade" torch, the CUDA torch is silently replaced by a CPU wheel
+# or a wheel for another CUDA version from PyPI (BUG-DEPLOY-13). On aarch64
+# (DGX Spark) PyPI may not even have a suitable CUDA wheel. The constraints
+# file is applied to every `pip install` through PIP_CONSTRAINT; on a conflict
+# the build fails LOUDLY.
 set -eu
 
 out="${1:-/app/constraints-base.txt}"
-# Bazi tabanlarda (vllm-openai) `pip` betigi yoktur; modul her zaman vardir.
+# Some bases (vllm-openai) have no `pip` script; the module is always there.
 python3 -m pip list --format=freeze 2>/dev/null \
     | grep -iE '^(torch|torchvision|torchaudio|triton|pytorch-triton)==' > "$out" || true
 

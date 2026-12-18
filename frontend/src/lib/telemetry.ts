@@ -1,9 +1,9 @@
 /**
- * GPU telemetrisi is kosarken (ya da host ajani acikken) yazilir. Bos
- * makinede son ornek eski bir isin olcumudur: Arch'ta (RTX 4060) is bittikten
- * sonra arayuz "VRAM 3,91 GiB" ve "Frekans dusurme aktif" gostermeye devam
- * ediyordu, kart bostaydi (595 MiB, 46 °C). Bu sureden eski olcum "simdi"
- * gibi gosterilmez.
+ * GPU telemetry is written while a job runs (or while the host agent is up). On
+ * an idle machine the last sample is a measurement from an old job: on Arch
+ * (RTX 4060), after a job finished, the UI kept showing "VRAM 3,91 GiB" and
+ * "Frekans dusurme aktif" while the card was idle (595 MiB, 46 °C). A
+ * measurement older than this is not shown as "now".
  */
 export const TELEMETRY_FRESH_SECONDS = 120
 

@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""`/health/ready` yanitini okunur bir teshise cevirir (run.sh kullanir).
+"""Turns the `/health/ready` response into a readable diagnosis (used by run.sh).
 
-Kullanim:
-    readiness_report.py <http_kodu> <govde> [.env yolu]             # rapor
-    readiness_report.py --services <http_kodu> <govde> [.env yolu]  # loguna bakilacak servisler
+Usage:
+    readiness_report.py <http_code> <body> [.env path]             # report
+    readiness_report.py --services <http_code> <body> [.env path]  # services whose logs to check
 
-Eskiden run.sh `curl -f` ile 503'un govdesini atiyor, "Son yanit: <bos>"
-yaziyordu: API ayakta olup bir bagimliligin (or. MLflow) hazir olmadigini
-soyledigi halde hangisi oldugu gorunmuyordu (GitHub #1). Burada uc durum
-ayri soylenir: API'ye hic ulasilamadi, API yanit verdi ama bir bagimlilik
-hazir degil, API beklenmeyen bir yanit verdi.
+run.sh used to drop the 503 body with `curl -f` and print "Son yanit: <bos>":
+the API was up and said a dependency (e.g. MLflow) was not ready, but
+which one could not be seen (GitHub #1). Here the three cases are
+reported separately: the API could not be reached at all, the API answered but a
+dependency is not ready, the API gave an unexpected response.
 
-Yalnizca standart kutuphane: host'ta Python 3 disinda bir sey gerekmez.
+Standard library only: nothing but Python 3 is needed on the host.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-# Denetim adi -> (compose servisi, mesaj). Servis None ise loguna bakilacak
-# bir konteyner yoktur (or. disaridaki bir MLflow sunucusu).
+# Check name -> (compose service, message). If the service is None, there is no
+# container whose logs to check (e.g. an external MLflow server).
 CHECKS: dict[str, tuple[str | None, str]] = {
     "database": (
         "postgres",
@@ -35,8 +35,8 @@ CHECKS: dict[str, tuple[str | None, str]] = {
     "minio": ("minio", "Cannot connect to MinIO (minio container, MINIO_ROOT_* and S3_ENDPOINT)."),
     "mlflow": ("mlflow", "Cannot connect to MLflow."),
 }
-# Konteynerler MLflow'a compose agindaki bu porttan baglanir; MLFLOW_PORT
-# yalnizca host'ta yayinlanan porttur.
+# Containers connect to MLflow on this port in the compose network; MLFLOW_PORT
+# is only the port published on the host.
 MLFLOW_CONTAINER_PORT = 5000
 
 
@@ -100,7 +100,7 @@ def report(code: str, body: str, env: dict[str, str]) -> list[str]:
 
 
 def services(code: str, body: str, env: dict[str, str]) -> list[str]:
-    """Loguna bakilacak compose servisleri: API'ye ulasilamazsa api, yoksa dusen bagimliliklar."""
+    """Compose services whose logs to check: api if the API is unreachable, else failing deps."""
     status = int(code) if code.isdigit() else 0
     checks = parse_checks(body) if status else None
     if checks is None:
@@ -110,7 +110,7 @@ def services(code: str, body: str, env: dict[str, str]) -> list[str]:
         service = CHECKS.get(name, (None, ""))[0]
         if healthy or service is None:
             continue
-        # Disaridaki bir MLflow'un compose'da konteyneri yoktur.
+        # An external MLflow has no container in compose.
         if name == "mlflow" and urlsplit(env.get("MLFLOW_TRACKING_URI", "")).hostname != "mlflow":
             continue
         names.append(service)

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-// Arayuz gezintisi (WCAG AA) koyu temada metinlerin dortte birini 3,51:1 ile
-// yakaladi: `ink-faint` kenar cubugu basliklarinda ve ikincil etiketlerde AA'nin
-// (4,5:1) altindaydi. Metin tonlari her iki temada her yuzeyde AA'yi saglamali.
-// Vitest CSS'i (?raw dahil) bos dize olarak verir; dosya kokten (frontend/) okunur.
+// The UI walkthrough (WCAG AA) caught a quarter of the texts at 3.51:1 in the dark
+// theme: `ink-faint` was below AA (4.5:1) in sidebar headings and secondary labels.
+// Text tones must meet AA on every surface in both themes.
+// Vitest gives CSS (including ?raw) as an empty string; the file is read from the root (frontend/).
 const css = readFileSync(`${process.cwd()}/src/styles/index.css`, 'utf8')
 
 function block(selector: string): Record<string, [number, number, number]> {
@@ -50,7 +50,7 @@ describe('tema metin kontrasti', () => {
         )
       }
     }
-    // Durum ve sinyal tonlari metin olarak da kullanilir (baglanti, rozet, hata).
+    // Status and signal tones are also used as text (link, badge, error).
     for (const tone of ['signal', 'data', 'ok', 'warn', 'danger', 'info']) {
       for (const surface of ['canvas', 'surface', 'surface-raised', 'surface-sunken']) {
         expect(ratio(tokens[tone], tokens[surface]), `${tone} / ${surface}`).toBeGreaterThanOrEqual(
@@ -58,10 +58,10 @@ describe('tema metin kontrasti', () => {
         )
       }
     }
-    // Dolgulu dugmenin yazisi: birincil (signal-ink) ve tehlike (danger-ink).
+    // The text of a filled button: primary (signal-ink) and danger (danger-ink).
     expect(ratio(tokens['signal-ink'], tokens.signal)).toBeGreaterThanOrEqual(4.5)
     expect(ratio(tokens['danger-ink'], tokens.danger)).toBeGreaterThanOrEqual(4.5)
-    // Siralama korunur: soluk ton ikincilden daha az belirgindir.
+    // The order is kept: the faint tone is less prominent than the secondary one.
     expect(ratio(tokens['ink-faint'], tokens.surface)).toBeLessThan(
       ratio(tokens['ink-muted'], tokens.surface),
     )

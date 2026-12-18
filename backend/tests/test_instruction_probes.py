@@ -1,7 +1,8 @@
-"""Talimat izleme sinamasi: denetimler, ozet ve oturuma karsi kosu.
+"""Instruction-following probe: checks, summary and a run against a session.
 
-Canli (2026-10-04): ince ayarli hukuk modeli "Answer in English." talimatina
-sistem isteminde de mesajda da uymadi; taban model mesajdakine uyuyordu.
+Live (2026-10-04): the fine-tuned legal model ignored the "Answer in English."
+instruction both in the system prompt and in the message; the base model followed
+the one in the message.
 """
 
 from __future__ import annotations
@@ -16,9 +17,9 @@ import pytest
 from app.services import instruction_probes as probes
 
 from .conftest import requires_docker
-from .test_inference import _ready_session, local_process  # noqa: F401 - fikstur
+from .test_inference import _ready_session, local_process  # noqa: F401 - fixture
 
-# Bu gece gorulen gercek cevaplar.
+# Real answers seen tonight.
 FT_TURKISH = (
     "Kurum, hâkimlerin ve savcıların görevlerini yerine getirirken dengeli bir çalışma ortamı "
     "sağlamak ve hukuk sisteminin sürekli geliştirilmesini desteklemek amacıyla kurulmuştur."
@@ -84,11 +85,11 @@ def test_the_summary_breaks_down_by_category_and_placement() -> None:
     assert summary["by_placement"]["system"] == {"passed": 2, "total": 2}
 
 
-# --- Oturuma karsi kosu -----------------------------------------------------------------
+# --- Run against a session --------------------------------------------------------------
 
 
 def _scripted(state: list[dict[str, Any]]) -> type[BaseHTTPRequestHandler]:
-    """Yalnizca kullanici mesajindaki dil talimatina uyan bir model gibi davranir."""
+    """Behaves like a model that follows only the language instruction in the user message."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args: Any) -> None:
@@ -157,12 +158,12 @@ async def test_a_probe_run_scores_every_instruction_against_the_session(
         )
     ).json()
     by_key = {row["key"]: row for row in detail["results_json"]}
-    # Sahte model yalnizca mesajdaki "Answer in English."a uyar (canli davranisin aynisi).
+    # The fake model follows only the "Answer in English." in the message (same as live).
     assert by_key["lang-en-user"]["passed"] is True
     assert by_key["lang-en-system"]["passed"] is False
     assert "english" in by_key["lang-en-system"]["reason"]
     summary = detail["summary_json"]
-    # "Yalnizca Turkce" sinamasi da gecer: sahte model zaten Turkce cevaplar.
+    # The "Yalnizca Turkce" probe passes too: the fake model answers in Turkish anyway.
     passed_language = {
         row["key"]
         for row in detail["results_json"]

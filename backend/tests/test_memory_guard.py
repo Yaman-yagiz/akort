@@ -1,7 +1,7 @@
-"""Birlesik bellek guvenligi, konteyner tarafi (S4, S2 / BUG-DEPLOY-12).
+"""Unified memory safety, container side (S4, S2 / BUG-DEPLOY-12).
 
-`training/common/memory_guard.py` torch'suz yuklenebilir; torch yerine
-sahte bir modul verilir (bu makinede CUDA yok).
+`training/common/memory_guard.py` can be loaded without torch; a fake module
+is given instead of torch (there is no CUDA on this machine).
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def _torch(cuda: FakeCuda) -> Any:
         ("bozuk", None),
         ("0.75", 0.75),
         ("1", 1.0),
-        # Yanlis yazilmis kucuk deger model bile yukletmezdi; alt sinira cekilir.
+        # A mistyped small value would not even load a model; it is raised to the lower bound.
         ("0.001", 0.05),
     ],
 )
@@ -82,7 +82,7 @@ def test_the_cap_is_applied_before_the_model_loads(guard: Any) -> None:
 
 
 def test_without_the_variable_nothing_is_touched(guard: Any) -> None:
-    """Tablo sablonlari ve macOS host yolu etkilenmez: torch'a dokunulmaz."""
+    """Tabular templates and the macOS host path are not affected: torch is not touched."""
     cuda = FakeCuda()
     assert guard.apply_cuda_memory_limit({}, torch_module=_torch(cuda)) is None
     assert cuda.calls == []
@@ -107,7 +107,7 @@ def test_a_failing_cap_never_stops_training(guard: Any) -> None:
 
 
 def test_the_reporter_and_the_export_entrypoint_apply_the_cap() -> None:
-    """Tavan her egitim (Reporter) ve export surecinin basinda uygulanir."""
+    """The cap is applied at the start of every training (Reporter) and export process."""
     reporter = (REPO / "training/common/reporter.py").read_text(encoding="utf-8")
     export = (REPO / "training/export/export.py").read_text(encoding="utf-8")
     assert "apply_cuda_memory_limit()" in reporter
@@ -115,7 +115,7 @@ def test_the_reporter_and_the_export_entrypoint_apply_the_cap() -> None:
 
 
 def test_on_unified_memory_weights_are_read_with_pread(guard: Any) -> None:
-    """mmap yolu yukleme boyunca modelin bir kopyasini CPU'da tutar (Spark: 7B'de 15 GB)."""
+    """The mmap path keeps a copy of the model on the CPU during loading (Spark: 15 GB for 7B)."""
     calls: list[dict[str, Any]] = []
 
     def safe_open(*args: Any, **kwargs: Any) -> str:
@@ -127,10 +127,10 @@ def test_on_unified_memory_weights_are_read_with_pread(guard: Any) -> None:
     assert guard.prefer_pread_loading(env, modeling_utils=module) is True
     assert module.safe_open("a", framework="pt", device="cpu", backend="mmap") == "tutamak"
     assert calls[-1]["backend"] == "pread"
-    # MPS ve Windows'un kendi secimi ile backend vermeyen cagrilar degismez.
+    # MPS and Windows choose for themselves; calls that pass no backend are unchanged.
     module.safe_open("a", framework="pt")
     assert "backend" not in calls[-1]
-    # Ikinci kez sarilmaz.
+    # It is not wrapped a second time.
     assert guard.prefer_pread_loading(env, modeling_utils=module) is False
 
 
@@ -159,7 +159,7 @@ def test_vllm_defaults_to_the_old_value_on_discrete_gpus(guard: Any) -> None:
     assert guard.vllm_gpu_memory_utilization(
         {"MTP_VLLM_GPU_MEMORY_UTILIZATION": "0.6"}, meminfo={}, gpu_memory={}
     ) == (0.6, "ayar")
-    # Aralik disi deger varsayilana duser.
+    # An out-of-range value falls back to the default.
     assert guard.vllm_gpu_memory_utilization(
         {"MTP_VLLM_GPU_MEMORY_UTILIZATION": "0.99"}, meminfo={}, gpu_memory={}
     ) == (0.85, "ayar")
@@ -174,18 +174,18 @@ def test_vllm_never_exceeds_the_process_cap(guard: Any) -> None:
 
 
 def test_vllm_on_unified_memory_is_computed_from_free_memory(guard: Any) -> None:
-    """GB10: oran TUM havuza uygulanir; bos bellekten isletim sistemi payi dusulur."""
+    """GB10: the ratio applies to the WHOLE pool; the OS share is taken off the free memory."""
     env = {
         "MTP_UNIFIED_MEMORY": "1",
         "MTP_VLLM_GPU_MEMORY_UTILIZATION": "0.5",
         "MTP_HOST_MEMORY_RESERVE_MB": "12288",
     }
-    # Egitim kosarken: 40 GB bos.
+    # While a training runs: 40 GB free.
     busy = {"MemTotal": 122_570, "MemAvailable": 40_960}
     value, basis = guard.vllm_gpu_memory_utilization(env, meminfo=busy)
     assert basis == "birlesik-bellek-bos-alan"
     assert value == round((40_960 - 12_288) / 122_570, 3)
-    # Bos makinede ust sinir (0.5) gecerli kalir.
+    # On an idle machine the upper bound (0.5) still applies.
     idle = {"MemTotal": 122_570, "MemAvailable": 118_000}
     assert guard.vllm_gpu_memory_utilization(env, meminfo=idle) == (0.5, "ayar")
 
@@ -199,13 +199,13 @@ def test_vllm_refuses_to_start_without_room(guard: Any) -> None:
 
 
 def test_vllm_on_a_discrete_gpu_fits_the_free_memory(guard: Any) -> None:
-    """Arch (RTX 4060): 7.7 GiB'in 5.87'si bos; 0.85 (6.54 GiB) vLLM'i baslatmiyordu."""
+    """Arch (RTX 4060): 5.87 of 7.7 GiB free; 0.85 (6.54 GiB) did not start vLLM."""
     busy = {"total": 7_884, "free": 6_010}
     value, basis = guard.vllm_gpu_memory_utilization({}, meminfo={}, gpu_memory=busy)
     assert basis == "ayrik-gpu-bos-alan"
     assert value == round((6_010 - guard.DEFAULT_GPU_RESERVE_MB) / 7_884, 3)
     assert value * 7_884 <= 6_010
-    # Bos kartta ust sinir gecerli kalir; pay ayarlanabilir.
+    # On an idle card the upper bound still applies; the share is adjustable.
     idle = {"total": 7_884, "free": 7_800}
     assert guard.vllm_gpu_memory_utilization({}, meminfo={}, gpu_memory=idle) == (0.85, "ayar")
     env = {"MTP_GPU_MEMORY_RESERVE_MB": "2048"}
@@ -235,13 +235,13 @@ def test_the_vllm_export_uses_the_computed_value() -> None:
     assert "vllm_gpu_memory_utilization()" in source
 
 
-# --- host RAM siniri gunlukte --------------------------------------------------
+# --- host RAM limit in the log -------------------------------------------------
 
 
 def test_the_host_ram_limit_is_written_to_the_job_log(
     guard: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """OOMKilled ile kapanan iste kullanici neyi astigini gunlukte gorur."""
+    """For a job ended by OOMKilled the user sees in the log which limit was exceeded."""
     assert guard.report_host_memory_limit({"MTP_HOST_MEMORY_LIMIT_MB": "7464"}) == 7464
     assert "Host RAM siniri: 7464 MB" in capsys.readouterr().out
     for missing in ({}, {"MTP_HOST_MEMORY_LIMIT_MB": "0"}, {"MTP_HOST_MEMORY_LIMIT_MB": "x"}):
@@ -250,14 +250,14 @@ def test_the_host_ram_limit_is_written_to_the_job_log(
 
 
 def test_the_vllm_startup_check_fits_the_free_memory_on_unified_memory(guard: Any) -> None:
-    """GB10: CUDA'nin bos bellegi MemFree'dir; dosya onbellegi sayilmaz (canli 2026-10-14)."""
-    # 121 GB toplam, 28 GB bos (88 GB dosya onbellegi): 0,5 pay acilisi gecemezdi.
+    """GB10: CUDA's free memory is MemFree; the file cache does not count (live 2026-10-14)."""
+    # 121 GB total, 28 GB free (88 GB file cache): a 0.5 share could not start up.
     cached = {"MemTotal": 124_542, "MemFree": 27_850, "MemAvailable": 118_000}
     startup = guard.unified_startup_utilization(0.5, cached)
     assert startup == round(27_850 * guard.STARTUP_FREE_MARGIN / 124_542, 3)
     assert startup * 124_542 <= 27_850
-    # Bos bellek yetiyorsa istenen pay oldugu gibi kalir.
+    # If free memory is enough, the requested share stays as it is.
     assert guard.unified_startup_utilization(0.4, {"MemTotal": 124_542, "MemFree": 110_000}) == 0.4
-    # Okunamayan bilgiyle oran degismez; cok az bos bellekte bile pozitif kalir.
+    # Unreadable info leaves the ratio unchanged; it stays positive even with very little free RAM.
     assert guard.unified_startup_utilization(0.4, {}) == 0.4
     assert guard.unified_startup_utilization(0.4, {"MemTotal": 124_542, "MemFree": 10}) == 0.01

@@ -1,15 +1,15 @@
-"""Son-islem cokmesi hukmu dusurmemeli (B4).
+"""A post-processing crash must not drop the verdict (B4).
 
-Gercek olay: bir ASR kosusu WER/CER uretti ve konteyner 0 ile cikti.
-Ardindan `_write_back_vram_profile` icinde `KeyError: 'seq'` atti.
-`_finalize`in tamami TEK transaction oldugu icin durum degisikligi de
-geri alindi: job `running` kaldi, 90 saniye sonra orphan supurucusu
-devraldi ve kullaniciya sunu soyledi:
+Real incident: an ASR run produced WER/CER and the container exited with 0.
+Then `_write_back_vram_profile` raised `KeyError: 'seq'`.
+Since the whole of `_finalize` was ONE transaction, the status change was
+rolled back too: the job stayed `running`, 90 seconds later the orphan sweeper
+took over and told the user:
 
     "Worker heartbeat'i kesildi. Son checkpoint'ten devam edebilirsiniz."
 
-Iki ifade de yanlisti. Worker yasiyordu; egitim basariliydi. Gercek
-istisna hicbir yere yazilmadi - ne job'a, ne olaya, ne de arayuze.
+Both statements were wrong. The worker was alive; training had succeeded. The real
+exception was written nowhere - not to the job, not to an event, not to the UI.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ class _Outcome:
 
 
 class _Provider:
-    """Konteyner zaten bitti; `_finalize` saglayiciya dokunmaz."""
+    """The container is already done; `_finalize` does not touch the provider."""
 
     kind = "mock"
 
@@ -75,7 +75,7 @@ async def _load_job(job_id: uuid.UUID):
 async def test_a_crash_after_training_does_not_erase_the_verdict(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Olayin birebir tekrari: VRAM profili yaziminda KeyError."""
+    """An exact replay of the incident: KeyError while writing the VRAM profile."""
     from app.models.enums import JobStatus
     from app.workers import runner
 
@@ -91,7 +91,7 @@ async def test_a_crash_after_training_does_not_erase_the_verdict(
     )
 
     job = await _load_job(job_id)
-    # Konteyner 0 ile cikti; bu bir olgudur ve kaydi tutulmustur.
+    # The container exited with 0; this is a fact and it is recorded.
     assert job.status == str(JobStatus.COMPLETED)
     assert job.finished_at is not None
     assert result["status"] == str(JobStatus.COMPLETED)
@@ -100,7 +100,7 @@ async def test_a_crash_after_training_does_not_erase_the_verdict(
 async def test_the_real_exception_reaches_the_user(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Eskiden `KeyError: 'seq'` hicbir yere yazilmiyordu."""
+    """`KeyError: 'seq'` used to be written nowhere."""
     from app.models.enums import JobErrorCode
     from app.workers import runner
 
@@ -117,11 +117,12 @@ async def test_the_real_exception_reaches_the_user(
     job = await _load_job(job_id)
     assert job.error_code == str(JobErrorCode.POST_PROCESSING)
     assert "KeyError" in (job.error_message or "")
-    # Hangi adim oldugu da yazili olmali: "son-islem dustu" tek basina
-    # kullaniciya ne yapacagini soylemez.
+    # Which step it was must be written too: "post-processing failed" alone
+    # does not tell the user what to do.
     assert runner.POST_STEP_VRAM in (job.error_message or "")
 
-    # API'de ozet koddan (arayuz dilinde kurulur), istisna AYRI ham ciktida.
+    # In the API the summary comes from the code (built in the UI language), the exception
+    # in SEPARATE raw output.
     from app.schemas.failure import failure_out
 
     failure = failure_out("training", job.error_message, job.error_code)
@@ -166,10 +167,10 @@ async def test_the_failure_is_also_an_event_on_the_timeline(
 async def test_one_failed_step_does_not_skip_the_others(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Adimlar birbirinden bagimsiz.
+    """The steps are independent of each other.
 
-    Tek bir `try` blogu bunu yapmaz: ilk istisna kalan adimlari sessizce
-    atlar ve kullanici eksigi ancak aramaya cikarsa fark eder.
+    A single `try` block does not do this: the first exception silently skips the
+    remaining steps and the user notices the gap only if they go looking for it.
     """
     from app.workers import runner
 
@@ -201,10 +202,10 @@ async def test_one_failed_step_does_not_skip_the_others(
 async def test_the_container_error_is_not_overwritten(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Iki hata da dogruysa ikisi de gosterilir.
+    """If both errors are real, both are shown.
 
-    Konteynerin kendi hatasi kullanicinin asil aradigi seydir; son-islem
-    notu onun yerine gecmemeli.
+    The container's own error is what the user is really looking for; the
+    post-processing note must not replace it.
     """
     from app.models.enums import JobErrorCode, JobStatus
     from app.workers import runner
@@ -227,7 +228,7 @@ async def test_the_container_error_is_not_overwritten(
 
     job = await _load_job(job_id)
     assert job.status == str(JobStatus.FAILED)
-    assert job.error_code == str(JobErrorCode.RUNTIME)  # konteynerin kodu korunur
+    assert job.error_code == str(JobErrorCode.RUNTIME)  # the container's code is kept
     assert "device-side assert" in job.error_message
     assert "arsiv yazilamadi" in job.error_message
 
@@ -235,11 +236,11 @@ async def test_the_container_error_is_not_overwritten(
 async def test_the_orphan_sweeper_never_sees_a_post_processing_crash(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Yanlis teshisin kaynagini dogrudan olcer.
+    """Directly measures the source of the wrong diagnosis.
 
-    Supurucu yalnizca `running`/`preparing` isleri toplar. Hukum
-    yazildigi icin bu job artik terminal - supurucunun goreceigi bir sey
-    yok.
+    The sweeper only collects `running`/`preparing` jobs. Since the verdict
+    was written, this job is now terminal - there is nothing for the sweeper
+    to see.
     """
     from app.models.enums import JobStatus
     from app.services.orphan import sweep_orphaned_jobs
@@ -262,7 +263,7 @@ async def test_the_orphan_sweeper_never_sees_a_post_processing_crash(
 
 
 async def test_a_clean_run_carries_no_error_at_all(seeded: dict[str, Any], tmp_path: Path) -> None:
-    """Regresyon kalkani: koruma her kosuya uyari basmamali."""
+    """Regression shield: the guard must not print a warning for every run."""
     from app.models.enums import JobStatus
     from app.workers import runner
 
@@ -289,11 +290,11 @@ async def _load_run(run_id: uuid.UUID):
 async def test_the_end_of_post_processing_is_marked_after_every_step(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Hukum olayi son-islemden ONCE yayimlanir; bittigini `post_processed_at` soyler.
+    """The verdict event is published BEFORE post-processing; `post_processed_at` says it is done.
 
-    Canli (Arch, 2026-10-25): kosu sayfasi versiyonu hukum aninda soruyor,
-    versiyon henuz yazilmadigi icin sayfa yenilenene kadar "versiyon yok"
-    gosteriyordu. Isaret, model versiyonu adimindan SONRA yazilmali.
+    Live (Arch, 2026-10-25): the run page asked for the version at verdict time,
+    and since the version was not written yet the page showed "no version" until
+    reloaded. The marker must be written AFTER the model version step.
     """
     from app.workers import runner
 
@@ -326,7 +327,7 @@ async def test_the_end_of_post_processing_is_marked_after_every_step(
 async def test_a_failed_step_still_ends_post_processing_and_names_the_step(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Basarisiz adim da son-islemi bitirir: arayuz beklemeyi birakip hatayi gosterir."""
+    """A failed step also finishes post-processing: the UI stops waiting and shows the error."""
     from app.workers import runner
 
     job_id, run_id = await _make_running_job(seeded["project_id"])

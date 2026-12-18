@@ -1,9 +1,9 @@
-"""Buyuk yargic modeliyle kucuk modellerin degerlendirmesi (platformun LLM-as-a-judge'i).
+"""Evaluating small models with a large judge model (the platform's LLM-as-a-judge).
 
-Kiyaslama projesinde yargicli bir degerlendirme seti kurar (test bolumu, sabit ornek
-sayisi) ve verilen model surumlerini ya da cikarim oturumlarini sirayla olcer. Her
-sonucun ozeti `judge.json`'a hemen yazilir: kelime metrikleri, yargic puani ve
-guven araligi, yargicin gecerlilik hukmu ve kontrolleri, sure.
+Sets up an evaluation suite with a judge in the benchmark project (test split, fixed
+sample count) and measures the given model versions or inference sessions one after
+another. Each result's summary is written to `judge.json` right away: word metrics,
+judge score and confidence interval, the judge's validity verdict and checks, duration.
 
   python judge_eval.py --backend <backend/> --state state.json suite --judge <hf_id>
   python judge_eval.py ... run --name q7b [--version <id> | --session <id>]
@@ -33,8 +33,8 @@ TERMINAL = {"completed", "failed", "cancelled"}
 
 def suite(client: Any, state: dict[str, Any], *, judge: str, samples: int, name: str) -> None:
     models = platform_arm.items(client.ok(client.get("/v1/base-models", params={"limit": 200})))
-    # Uretim modeli tercih edilir; yalnizca cikarim icin kataloglanmis yargic (NVFP4)
-    # da secilebilir, o zaman degerlendirme yargic oturumu ister.
+    # The production model is preferred; a judge cataloged for inference only (NVFP4)
+    # can also be chosen, in which case the evaluation needs a judge session.
     candidates = [m for m in models if m["hf_id"] == judge]
     judge_id = next(
         (m["id"] for m in candidates if "llm-sft" in m["task_types"]), candidates[0]["id"]

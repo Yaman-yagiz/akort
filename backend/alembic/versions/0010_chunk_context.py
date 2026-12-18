@@ -1,17 +1,17 @@
-"""parcalara ust baglam eklenmesi
+"""adding parent context to chunks
 
-Bir parca tek basina alindiginda hangi belgeden geldigi kaybolur:
-"Azaltma: Etkilenen modulu devre disi birakin" satiri HANGI zafiyetten
-soz ettigini soylemez. Olculdu: guvenlik korpusunda parcalarin %51'i
-baslik kimligini kaybediyordu.
+When a chunk is taken on its own, the document it came from is lost:
+the line "Azaltma: Etkilenen modulu devre disi birakin" does not say WHICH
+vulnerability it is about. Measured: in the security corpus 51% of the chunks
+lost the identity of their heading.
 
-Iki kaynak, ikisi de istege bagli:
-  - `context_fields`: satirdaki acik alanlar (title, section, source...)
-  - `context_from_heading`: belgenin ilk satiri. Cogu veri setinde ayri
-    bir baslik alani YOKTUR; bu, ozel alan gerektirmeden her veri setinde
-    calisan tek kaynaktir.
+Two sources, both optional:
+  - `context_fields`: explicit fields in the row (title, section, source...)
+  - `context_from_heading`: the first line of the document. Most datasets have
+    NO separate title field; this is the only source that works on every
+    dataset without requiring a special field.
 
-Mevcut korpuslar degismez: ikisi de kapali baslar.
+Existing corpora do not change: both start disabled.
 
 Revision ID: 0010_chunk_context
 Revises: 0009_retrieval_mode
@@ -52,8 +52,8 @@ def upgrade() -> None:
             server_default=sa.false(),
         ),
     )
-    # Parca metni artik baglam + govde olabilir; ikisi ayrica saklanir ki
-    # arayuz neyin gommeye gittigini gosterebilsin.
+    # Chunk text can now be context + body; both are also stored separately so
+    # the UI can show what went into the embedding.
     op.add_column("rag_chunks", sa.Column("context", sa.Text(), nullable=True))
 
 

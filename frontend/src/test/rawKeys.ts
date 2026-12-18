@@ -1,9 +1,9 @@
 /**
- * Ham i18n anahtari taramasi.
+ * Raw i18n key scan.
  *
- * Cevirisi olmayan bir anahtar kullaniciya `datasets.modalities.image` gibi
- * gorunur. Bu yardimci render edilmis DOM'daki metinleri ve erisilebilirlik
- * niteliklerini (aria-label, title, placeholder) tarar.
+ * A key without a translation shows to the user like `datasets.modalities.image`.
+ * This helper scans the texts in the rendered DOM and the accessibility
+ * attributes (aria-label, title, placeholder).
  */
 export const RAW_KEY = /^[a-z]+\.[a-zA-Z_.-]+$/
 
@@ -15,8 +15,8 @@ export function findRawKeys(root: ParentNode = document.body): string[] {
   let node = walker.nextNode()
   while (node) {
     const text = node.textContent?.trim() ?? ''
-    // Kod (`translate="no"`: dosya adi, log, komut) ceviri anahtari tasimaz;
-    // `loglar.jsonl` gibi bir dosya adi anahtara benzer ama ceviri degildir.
+    // Code (`translate="no"`: file name, log, command) carries no translation key;
+    // a file name like `loglar.jsonl` looks like a key but is not a translation.
     const code = node.parentElement?.closest('[translate="no"]')
     if (!code && RAW_KEY.test(text)) found.add(text)
     node = walker.nextNode()

@@ -1,4 +1,4 @@
-"""Degerlendirme metrikleri testleri (Bolum 12)."""
+"""Evaluation metrics tests (Section 12)."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def test_roc_auc_half_for_random() -> None:
 
 
 def test_fpr_at_fixed_tpr() -> None:
-    """Siber guvenlikte zorunlu gosterge (Bolum 12.2)."""
+    """A mandatory indicator in cyber security (Section 12.2)."""
     y_true = [0] * 90 + [1] * 10
     y_score = [0.1] * 90 + [0.9] * 10
     points = mc.fpr_at_tpr(y_true, y_score, [0.90, 0.95, 0.99])
@@ -67,25 +67,25 @@ def test_brier_and_calibration() -> None:
 
 
 def test_retrieval_metrics() -> None:
-    """Toplam ilgili sayisi bilinmeden yalnizca siralamadan cikan metrikler."""
+    """Metrics that come from the ranking alone, without the total relevant count."""
     ranked = [[1, 0, 0], [0, 1, 0], [0, 0, 0]]
     result = mc.retrieval_metrics(ranked, [1, 3])
     assert result["hit_rate@1"] == pytest.approx(1 / 3)
     assert result["hit_rate@3"] == pytest.approx(2 / 3)
     assert result["mrr"] == pytest.approx((1 + 0.5) / 3)
-    # recall ve nDCG toplam ilgili sayisi olmadan HESAPLANMAZ.
+    # recall and nDCG are NOT COMPUTED without the total relevant count.
     assert "recall@3" not in result and "ndcg@3" not in result
 
 
 def test_turkish_normalization_rules() -> None:
-    """Bolum 11.4: normalizasyon kurallari acikca tanimlidir."""
+    """Section 11.4: normalization rules are defined explicitly."""
     assert mc.normalize_turkish("Merhaba, DÜNYA!") == "merhaba dünya"
     assert mc.normalize_turkish("Saat 3 oldu.") == "saat uc oldu"
     assert mc.normalize_turkish("IŞIK İyi") == "ışık iyi"
 
 
 def test_wer_and_cer_raw_versus_normalized() -> None:
-    """Ham ve normalize WER AYRI raporlanir (Bolum 11.4)."""
+    """Raw and normalized WER are reported SEPARATELY (Section 11.4)."""
     references = ["Merhaba dünya, nasılsın?"]
     hypotheses = ["merhaba dunya nasilsin"]
     result = mc.asr_metrics(references, hypotheses)

@@ -1,9 +1,9 @@
-"""`local-process` saglayicisi guvenlik testleri (Bolum 0.2 / 13.1).
+"""Security tests of the `local-process` provider (Section 0.2 / 13.1).
 
-Bu saglayici konteyner izolasyonunu birakir (Apple Silicon'da GPU'ya baska
-turlu erisilemez), bu yuzden allowlist kontrolu TEK savunma hattidir.
-Sozlesmenin degismeyen kurali: hicbir endpoint, hicbir kosulda kullanicidan
-gelen dizeyi komut olarak yurutmez.
+This provider gives up container isolation (on Apple Silicon the GPU cannot be
+reached otherwise), so the allowlist check is the ONLY line of defence.
+The contract's invariant: no endpoint, under any condition, executes a string
+from the user as a command.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def make_spec(template_key: str, entrypoint: str):  # type: ignore[no-untyped-de
         config={},
         workspace_path=str(Path(tempfile.gettempdir()) / "mtp-test-workspace"),
         job_token="test-token",
-        # Varsayilan `scoped` kipte saglayici kimliksiz spec'i reddeder.
+        # In the default `scoped` mode the provider refuses a spec without credentials.
         s3_credentials=S3Credentials(
             access_key_id="GECICIANAHTAR",
             secret_access_key="gecici-sir-degeri-123",
@@ -46,7 +46,7 @@ def make_spec(template_key: str, entrypoint: str):  # type: ignore[no-untyped-de
 
 
 def test_every_template_maps_to_a_real_script() -> None:
-    """Allowlist ile registry ayrisamaz: her sablonun betigi diskte olmalidir."""
+    """The allowlist and the registry cannot diverge: every template's script must be on disk."""
     root = _training_root()
     for spec in all_templates():
         directory = _TEMPLATE_DIRECTORIES.get(spec.key)
@@ -56,10 +56,10 @@ def test_every_template_maps_to_a_real_script() -> None:
 
 
 def test_registry_entrypoints_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
-    """TRAINING_PYTHON tanimli degilken worker'in kendi yorumlayicisi kullanilir.
+    """When TRAINING_PYTHON is not set, the worker's own interpreter is used.
 
-    `settings` acikca sifirlanir: aksi halde test, gelistiricinin `.env`
-    dosyasinda TRAINING_PYTHON tanimli olup olmamasina gore sonuc degistirir.
+    `settings` is reset explicitly: otherwise the result of the test depends on
+    whether TRAINING_PYTHON is set in the developer's `.env` file.
     """
     from app.core.config import settings
 
@@ -102,7 +102,7 @@ def test_paths_outside_the_app_directory_are_refused(script: str) -> None:
 
 
 def test_unknown_template_key_is_refused() -> None:
-    """Registry disinda bir anahtar, dizin eslemesi olmadigi icin reddedilir."""
+    """A key outside the registry is refused because it has no directory mapping."""
     with pytest.raises(PermissionError):
         _resolve_entrypoint(make_spec("kullanici-uydurdu", "python -u /app/train.py"))
 
@@ -121,7 +121,7 @@ def test_script_stays_inside_the_training_tree() -> None:
 async def test_launch_refuses_to_run_inside_a_container(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Konteyner icinde MPS'e erisim yoktur; sessizce CPU'ya dusmek yerine hata."""
+    """No MPS access inside a container; an error instead of silently falling back to CPU."""
     monkeypatch.setattr("app.compute.local_process._in_container", lambda: True)
     provider = LocalProcessProvider()
     with pytest.raises(RuntimeError, match="worker-host"):
@@ -131,15 +131,15 @@ async def test_launch_refuses_to_run_inside_a_container(
 @pytest.mark.parametrize(
     "gpus",
     [
-        [],  # hic GPU bulunamadi
-        [{"name": "Apple M4 Pro", "memory_total_mb": 49152}],  # kullanim bilinmiyor
-        [{"name": "Bilinmeyen", "memory_used_mb": 100}],  # toplam bilinmiyor
+        [],  # no GPU found at all
+        [{"name": "Apple M4 Pro", "memory_total_mb": 49152}],  # usage unknown
+        [{"name": "Bilinmeyen", "memory_used_mb": 100}],  # total unknown
     ],
 )
 async def test_gpu_sampling_reports_nothing_rather_than_inventing(
     monkeypatch: pytest.MonkeyPatch, gpus: list[dict[str, object]]
 ) -> None:
-    """Olculemeyen VRAM icin sahte deger uretilmez (Bolum 0.2)."""
+    """No fake value is produced for unmeasurable VRAM (Section 0.2)."""
     from app.services.host_metrics import HostMetrics, MetricsSource
 
     async def fake_collect() -> HostMetrics:
@@ -179,12 +179,12 @@ async def test_gpu_sampling_passes_measured_values_through(
 async def test_unified_memory_reports_the_training_footprint_not_the_whole_machine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Birlesik bellekte "GPU bellegi" tum sistemin RAM'i degildir.
+    """On unified memory "GPU memory" is not the whole system's RAM.
 
-    Gercek hata: Apple Silicon host ajani `memory_used_mb` olarak sistemin
-    tamaminin kullandigi RAM'i bildiriyordu. Bu deger kosunun tepe VRAM'i
-    olarak kaydedilince 8 GB butceyle planlanmis bir kosu 35 GB kullanmis
-    gibi gorunuyordu. Olcum artik egitim process agacinin ayak izidir.
+    Real bug: the Apple Silicon host agent reported the RAM used by the whole
+    system as `memory_used_mb`. When this value was recorded as the run's peak
+    VRAM, a run planned with an 8 GB budget looked as if it had used 35 GB. The
+    measurement is now the footprint of the training process tree.
     """
     from app.services.host_metrics import HostMetrics, MetricsSource
 
@@ -195,8 +195,8 @@ async def test_unified_memory_reports_the_training_footprint_not_the_whole_machi
                 {
                     "name": "Apple M4 Pro",
                     "memory_total_mb": 36864,
-                    "memory_used_mb": 35865,  # TUM makinenin kullandigi RAM
-                    "utilization_percent": None,  # macOS olcmuyor
+                    "memory_used_mb": 35865,  # RAM used by the WHOLE machine
+                    "utilization_percent": None,  # macOS does not measure it
                     "unified_memory": True,
                 }
             ],
@@ -216,7 +216,7 @@ async def test_unified_memory_reports_the_training_footprint_not_the_whole_machi
 async def test_unified_memory_without_a_running_process_reports_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Olculecek process yoksa sistem RAM'ine geri DUSULMEZ."""
+    """Without a process to measure it does NOT fall back to system RAM."""
     from app.services.host_metrics import HostMetrics, MetricsSource
 
     async def fake_collect() -> HostMetrics:
@@ -239,11 +239,11 @@ async def test_unified_memory_without_a_running_process_reports_nothing(
 async def test_hf_home_is_not_inherited_from_the_container_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """`HF_HOME` konteyner yolundan miras alinmamali.
+    """`HF_HOME` must not be inherited from the container path.
 
-    Gercek hata: `.env` icinde `HF_HOME=/workspace/cache/hf` vardi ve
-    `local-process` bunu host'a aktardi. Host'ta `/workspace` yok; model
-    indirme `mkdir` ile dustu ve hata "bilinmeyen" olarak kaldi.
+    Real bug: `.env` had `HF_HOME=/workspace/cache/hf` and `local-process`
+    passed it to the host. The host has no `/workspace`; the model download
+    failed at `mkdir` and the error stayed "unknown".
     """
     from app.compute import local_process
     from app.core.config import settings
@@ -274,21 +274,21 @@ async def test_hf_home_is_not_inherited_from_the_container_path(
 
     assert captured["HF_HOME"] != "/workspace/cache/hf"
     assert captured["HF_HOME"].startswith(str(tmp_path))
-    # Onbellek calisma alani DISINDA: her kosu ayni modeli yeniden indirmemeli.
+    # The cache is OUTSIDE the workspace: each run must not download the same model again.
     assert "hf-cache" in captured["HF_HOME"]
-    # Testte bloklayici cagri sorun degil, ama kural tum async
-    # fonksiyonlara uygulanir; is parcacigina alinir.
+    # A blocking call is no problem in a test, but the rule applies to all async
+    # functions; it is moved to a thread.
     assert await asyncio.to_thread(Path(captured["HF_HOME"]).is_dir)
 
 
 def test_container_worker_detects_that_the_provider_needs_the_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Yanlis kombinasyon ILK ISTEN ONCE soylenmeli.
+    """A wrong combination must be reported BEFORE THE FIRST JOB.
 
-    `COMPUTE_PROVIDER=local-process` + konteyner worker'i her job'i launch
-    aninda dusurur. Uyari olmazsa kullanici egitimi kuyruga alip bekledikten
-    sonra ogrenir.
+    `COMPUTE_PROVIDER=local-process` + a container worker fails every job at
+    launch. Without a warning the user finds out after queueing a training and
+    waiting.
     """
     from app.core.config import settings
     from app.workers import guards
@@ -303,8 +303,8 @@ def test_container_worker_detects_that_the_provider_needs_the_host(
 @pytest.mark.parametrize(
     ("provider", "in_container"),
     [
-        ("local-process", False),  # host worker: dogru kurulum
-        ("local-docker", True),  # konteyner saglayici + konteyner worker
+        ("local-process", False),  # host worker: correct setup
+        ("local-docker", True),  # container provider + container worker
         ("mock", True),
     ],
 )

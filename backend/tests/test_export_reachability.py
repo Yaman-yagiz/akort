@@ -1,13 +1,14 @@
-"""Her sablonun paketli bir cikti yolu olmali (B13).
+"""Every template must have a packaged output path (B13).
 
-Uctan uca testte olculdu: alti export hedefinin besi ya bir LoRA
-adapter'i ya da bir causal LM gerektiriyordu. Bir BERT siniflandiricisi,
-ViT, Whisper veya tabular model icin geriye yalnizca Hugging Face Hub'a
-YAYIN kaliyordu - yani ic agdaki bir modeli paketli olarak almanin yolu
-"once internete yukle"ydi. On iki sablonun sekizi etkileniyordu.
+Measured in the end-to-end test: five of the six export targets needed either
+a LoRA adapter or a causal LM. For a BERT classifier, ViT, Whisper or a
+tabular model all that was left was PUBLISHING to the Hugging Face Hub - so
+the way to get a model on the internal network as a package was "upload it to
+the internet first". Eight of the twelve templates were affected.
 
-Agirliklar hapis degildi: Dosyalar sekmesinden tek tek indirilebiliyordu
-(bir kosuda 12 dosya). Eksik olan, teslim edilebilir TEK bir paketti.
+The weights were not locked in: they could be downloaded one by one from the
+Files tab (12 files for one run). What was missing was a SINGLE deliverable
+package.
 """
 
 from __future__ import annotations
@@ -22,13 +23,13 @@ from app.services.exports import (
 )
 from app.templates import all_templates
 
-# Aga cikan hedefler. "Modelimi nasil alirim" sorusunun yaniti
-# "once internete yukle" olamaz.
+# Targets that go out to the network. The answer to "how do I get my model"
+# cannot be "upload it to the internet first".
 NETWORK_TARGETS = frozenset({ExportTarget.HF_HUB})
 
 
 def _offline_targets_for(spec) -> list[ExportTarget]:
-    """Bu sablonun ciktisi icin yerelde uretilebilen hedefler."""
+    """Targets that can be produced locally for this template's output."""
     usable = []
     for target in ExportTarget:
         if target in NETWORK_TARGETS:
@@ -53,7 +54,7 @@ def test_every_template_has_an_offline_packaged_output(spec) -> None:
 
 
 def test_the_bundle_target_works_for_everything() -> None:
-    """Paketli arsiv hicbir sey GEREKTIRMEZ: girdisi bir checkpoint dizini."""
+    """The packaged archive REQUIRES nothing: its input is a checkpoint directory."""
     target = ExportTarget.BUNDLE_ZIP
     assert target not in ADAPTER_DEPENDENT_TARGETS
     assert target not in CAUSAL_LM_TARGETS
@@ -62,13 +63,13 @@ def test_the_bundle_target_works_for_everything() -> None:
 
 
 def test_every_target_has_an_image() -> None:
-    """Imajsiz bir hedef kuyruga alinip konteyner asamasinda duserdi."""
+    """A target without an image would be queued and fail at the container stage."""
     missing = [str(t) for t in ExportTarget if t not in EXPORT_IMAGES]
     assert not missing, f"imaji tanimlanmamis hedef: {missing}"
 
 
 def test_every_target_has_a_handler_in_the_container() -> None:
-    """Sema ile konteynerin hedef listesi ayrisirsa 'bilinmeyen hedef' dener."""
+    """If the schema and the container's target list diverge, it hits 'unknown target'."""
     import ast
     from pathlib import Path
 
@@ -89,13 +90,12 @@ def test_every_target_has_a_handler_in_the_container() -> None:
 
 
 async def test_every_target_is_listed_for_the_user() -> None:
-    """Uygulanmis ama menude olmayan hedef, olmayan hedefle aynidir.
+    """A target that is implemented but not in the menu is the same as a missing target.
 
-    NOT: burada `asyncio.run()` KULLANILMAZ. Oturum kapsamli olay
-    dongusunu kapatir ve kendisinden SONRA kosan her async testi
-    dusurur - ilk yazdigim hali tam olarak boyleydi ve 38 test dustu.
-    Hepsi bu dosyadan sonra gelen dosyalardaydi; hatanin kendisi degil,
-    siralamasi goruluyordu.
+    NOTE: `asyncio.run()` is NOT USED here. It closes the session-scoped event
+    loop and breaks every async test that runs AFTER it - my first version was
+    exactly like that and 38 tests failed. All of them were in files that come
+    after this one; what showed up was the ordering, not the bug itself.
     """
     from app.api.v1.exports import list_targets
 
@@ -105,7 +105,7 @@ async def test_every_target_is_listed_for_the_user() -> None:
 
 
 def test_the_bundle_refuses_an_empty_checkpoint_loudly() -> None:
-    """Bos bir paket uretip 'basarili' demek, hata vermekten kotudur."""
+    """Producing an empty package and saying 'successful' is worse than failing."""
     import inspect
     import sys
     from pathlib import Path
@@ -120,7 +120,7 @@ def test_the_bundle_refuses_an_empty_checkpoint_loudly() -> None:
 
 
 def test_training_state_files_are_left_out_of_the_bundle() -> None:
-    """`optimizer.pt` tek basina agirliklardan buyuk olabilir."""
+    """`optimizer.pt` alone can be larger than the weights."""
     from pathlib import Path
 
     source = (
@@ -129,23 +129,23 @@ def test_training_state_files_are_left_out_of_the_bundle() -> None:
     assert "is_deliverable(path.name)" in source
 
 
-# --- Saglayici eslemesi ------------------------------------------------------
+# --- Provider mapping --------------------------------------------------------
 
-# `local-process` (Apple Silicon host) yolunda KOSAMAYAN hedefler ve nedeni.
+# Targets that CANNOT RUN on the `local-process` (Apple Silicon host) path, and why.
 HOST_UNSUPPORTED = {
     ExportTarget.VLLM_READY: "vLLM yuklenebilirlik dogrulamasi CUDA ister.",
 }
 
 
 def test_every_target_is_mapped_or_refused_by_name_on_the_host() -> None:
-    """Yeni hedef eklemek DORT yere dokunur; biri unutulursa is kuyruga
-    alinir ve konteyner asamasinda duser.
+    """Adding a new target touches FOUR places; if one is forgotten the job is
+    queued and fails at the container stage.
 
-    Canli yasandi: `bundle-zip` enum'a, imaj listesine, konteyner
-    isleyicisine ve menuye eklendi - `local_process` eslemesi
-    unutuldu. Sonuc: "'export-bundle-zip' sablonu local-process ile
-    calistirilamaz". Red mesaji dogruydu ama kullanici hedefi menude
-    GORUYORDU.
+    It happened live: `bundle-zip` was added to the enum, the image list, the
+    container handler and the menu - the `local_process` mapping was
+    forgotten. Result: "'export-bundle-zip' sablonu local-process ile
+    calistirilamaz". The rejection message was correct but the user SAW the
+    target in the menu.
     """
     from app.compute.local_process import _TEMPLATE_DIRECTORIES as TEMPLATE_DIRECTORIES
 

@@ -1,10 +1,10 @@
-"""Cikarim motoru secimi: vLLM ya da TensorRT-LLM (services/inference_engines.py).
+"""Inference engine choice: vLLM or TensorRT-LLM (services/inference_engines.py).
 
-`auto` iki motorun da ayni modelde (ayni agirlikla) olculdugu en yuksek es
-zamanlilikta daha hizlisini secer; olcum yoksa vLLM. TensorRT-LLM tam model
-sunar ve vLLM'e ozgu ayarlarin karsiligi yoktur: acik secimde reddedilir,
-`auto`da vLLM'e dusulur. Konteyner tarafi (training/inference/serve.py) ayni
-bayrak listesini yeniden denetler.
+`auto` picks the faster engine at the highest concurrency where both were measured
+on the same model (same weights); vLLM if there is no measurement. TensorRT-LLM
+serves the full model and has no equivalent for vLLM-specific settings: refused on
+explicit choice, falls back to vLLM under `auto`. The container side
+(training/inference/serve.py) re-checks the same flag list.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def _container_constant(name: str) -> set[str]:
     raise AssertionError(name)
 
 
-# --- Saf kurallar ----------------------------------------------------------------------
+# --- Pure rules ------------------------------------------------------------------------
 
 
 def test_platform_and_container_agree_on_the_trtllm_flags() -> None:
@@ -74,7 +74,7 @@ def test_vllm_only_settings_are_named() -> None:
     assert engines.unsupported_settings(SessionConfig()) == []
     changed = SessionConfig(attention_backend="flashinfer", enforce_eager=True)
     assert engines.unsupported_settings(changed) == ["attention_backend", "enforce_eager"]
-    # Karsiligi olan ayarlar (baglam, paralellik, onek onbellegi, fp8 KV) engel degil.
+    # Settings with an equivalent (context, parallelism, prefix cache, fp8 KV) are no obstacle.
     mapped = SessionConfig(
         max_model_len=8192, max_num_seqs=4, enable_prefix_caching=False, kv_cache_dtype="fp8"
     )
@@ -102,11 +102,11 @@ def test_the_faster_engine_wins_at_the_highest_common_level() -> None:
     from app.services import inference_engines as engines
 
     measured = {"vllm": {1: 77.0, 4: 274.0, 8: 493.0}, "tensorrt-llm": {1: 80.0, 4: 258.0}}
-    # 8'de yalnizca vLLM olculdu; ortak en yuksek seviye 4: vLLM hizli.
+    # At 8 only vLLM was measured; the highest common level is 4: vLLM is faster.
     assert engines.compare(measured) == ("vllm", 4)
     measured["tensorrt-llm"][8] = 520.0
     assert engines.compare(measured) == ("tensorrt-llm", 8)
-    # Gurultu kadar fark (canli: 0.5B, 8 istek, 1.355'e karsi 1.335) vLLM'de birakir.
+    # A noise-sized gap (live: 0.5B, 8 requests, 1,355 vs 1,335) stays with vLLM.
     assert engines.compare({"vllm": {8: 1334.5}, "tensorrt-llm": {8: 1355.0}}) == ("vllm", 8)
     assert engines.compare({"vllm": {8: 493.0}}) == ("vllm", None)
     assert engines.compare({}) == ("vllm", None)
@@ -129,7 +129,7 @@ def test_the_kv_cache_fits_the_share_left_after_weights() -> None:
     from app.services import inference_engines as engines
     from app.services.inference_capacity import VllmEstimate
 
-    # Qwen2.5-1.5B bf16, 4096 token: agirlik 2.938, KV 112, calisma 1.163 MB.
+    # Qwen2.5-1.5B bf16, 4096 tokens: weights 2,938, KV 112, workspace 1,163 MB.
     estimate = VllmEstimate(
         weights_mb=2938,
         kv_cache_mb=112,
@@ -142,7 +142,7 @@ def test_the_kv_cache_fits_the_share_left_after_weights() -> None:
     assert tokens is not None
     budget = 0.6 * 7884 / 1.1 - 2938 - 1163
     assert tokens == int(budget / (112 / 4096))
-    # Pay agirliga yetmiyorsa tavan konmaz (kabul zaten reddeder).
+    # If the share does not cover the weights no cap is set (admission refuses anyway).
     assert engines.kv_cache_tokens(estimate, 0.3) is None
 
 
@@ -150,7 +150,7 @@ def test_unified_memory_vllm_gets_its_kv_cache_in_bytes() -> None:
     from app.services import inference_engines as engines
     from app.services.inference_capacity import VllmEstimate
 
-    # GB10, Qwen2.5-0.5B, pay 0,4: KV payin agirlik ve calisma alanindan arta kalani.
+    # GB10, Qwen2.5-0.5B, share 0.4: KV is what is left of the share after weights and workspace.
     estimate = VllmEstimate(
         weights_mb=942,
         kv_cache_mb=48,
@@ -165,12 +165,12 @@ def test_unified_memory_vllm_gets_its_kv_cache_in_bytes() -> None:
 
 
 def test_unified_memory_sessions_hold_only_what_they_need() -> None:
-    """Canli (2026-10-14, Spark): 0.5B oturumu pay kadar (~48 GB) KV ayiriyordu."""
+    """Live (2026-10-14, Spark): a 0.5B session reserved KV as large as the share (~48 GB)."""
     from app.schemas.inference import SessionConfig
     from app.services import inference_engines as engines
     from app.services.inference_capacity import VllmEstimate
 
-    # GB10, Qwen2.5-0.5B, 4096 baglam: KV token basina 12 KB (48 MB / 4096).
+    # GB10, Qwen2.5-0.5B, 4096 context: 12 KB of KV per token (48 MB / 4096).
     estimate = VllmEstimate(
         weights_mb=942,
         kv_cache_mb=48,
@@ -183,10 +183,10 @@ def test_unified_memory_sessions_hold_only_what_they_need() -> None:
     kv_mb, reserved = engines.unified_memory_plan(estimate, 0.4, config, explicit=False)
     assert kv_mb == 48 / 4096 * 8 * 4096 * engines.UNIFIED_KV_HEADROOM  # 768 MB
     assert reserved == 0.05, "yalnizca gereken pay tutulur"
-    # Elle verilen pay korunur; KV o payi doldurur.
+    # A hand-set share is kept; KV fills that share.
     full, kept = engines.unified_memory_plan(estimate, 0.4, config, explicit=True)
     assert kept == 0.4 and full == engines.kv_cache_budget_mb(estimate, 0.4)
-    # Ihtiyac payi asiyorsa pay kadar.
+    # If the need exceeds the share, up to the share.
     long = SessionConfig(max_model_len=131_072, max_num_seqs=64)
     capped, share = engines.unified_memory_plan(estimate, 0.2, long, explicit=False)
     assert capped == engines.kv_cache_budget_mb(estimate, 0.2) and share == 0.2
@@ -195,14 +195,14 @@ def test_unified_memory_sessions_hold_only_what_they_need() -> None:
 def test_the_container_sizes_the_kv_from_the_model_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Katalogda mimarisi olmayan modelde (NVFP4) KV modelin config.json'indan."""
+    """For a model without an architecture in the catalog (NVFP4), KV from its config.json."""
     serve = _serve_module()
     import common.memory_guard as guard
 
     monkeypatch.setattr(guard, "read_meminfo", lambda: {"MemTotal": 124_542})
     model = tmp_path / "model"
     model.mkdir()
-    # Hibrit: 4 katmandan yalnizca 1'i tam dikkat; 2 KV kafasi, 256 boyut.
+    # Hybrid: only 1 of 4 layers is full attention; 2 KV heads, 256 dims.
     config = {
         "text_config": {
             "num_hidden_layers": 4,
@@ -232,7 +232,7 @@ def test_the_container_sizes_the_kv_from_the_model_files(
     assert serve.local_kv_bytes({}, argv) == int(per_token * 4 * 32768 * serve.KV_HEADROOM)
     fp8 = [*argv[:-1], "fp8"]
     assert serve.local_kv_bytes({}, fp8) == int(per_token / 2 * 4 * 32768 * serve.KV_HEADROOM)
-    # Pay agirliga yetmiyorsa KV verilmez (vLLM kendisi soyler).
+    # If the share does not cover the weights no KV is given (vLLM reports it itself).
     small = [*argv]
     small[small.index("--gpu-memory-utilization") + 1] = "0.1"
     assert serve.local_kv_bytes({}, small) is None
@@ -242,7 +242,7 @@ def test_the_container_sizes_the_kv_from_the_model_files(
 def test_the_container_hands_vllm_a_fixed_kv_cache_on_unified_memory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Canli (2026-10-14, Spark): vLLM olcum sirasinda bos bellek artinca acilmiyordu."""
+    """Live (2026-10-14, Spark): vLLM failed to start when free memory grew during profiling."""
     serve = _serve_module()
     argv = ["python", "-m", "vllm", "--gpu-memory-utilization", "0.4", "--max-model-len", "4096"]
     spec = {"kv_cache_bytes": 40 * 2**30}
@@ -274,7 +274,7 @@ def test_trtllm_flags_and_options_follow_the_typed_config() -> None:
     args = inference.trtllm_args(config)
     assert args[args.index("--max_seq_len") + 1] == "4096"
     assert args[args.index("--max_batch_size") + 1] == "8"
-    # Adim basina token verilmediyse baglam kadar (kiyaslamadaki ayar).
+    # If no tokens per step are given, the context length (the benchmark setting).
     assert args[args.index("--max_num_tokens") + 1] == "4096"
     assert "--enable_chunked_prefill" in args
     assert args[args.index("--reasoning_parser") + 1] == "deepseek-r1"
@@ -288,7 +288,7 @@ def test_trtllm_flags_and_options_follow_the_typed_config() -> None:
         },
         "dtype": "bfloat16",
     }
-    # Tahmin yoksa KV bos bellegin pay kadar orani.
+    # Without an estimate, KV is the share's fraction of free memory.
     fallback = inference.trtllm_options(SessionConfig(), kv_cache_max_tokens=None)
     assert fallback["kv_cache_config"]["free_gpu_memory_fraction"] == 0.4
     assert "max_tokens" not in fallback["kv_cache_config"]
@@ -322,7 +322,7 @@ def test_the_report_writes_a_trtllm_command_for_a_trtllm_session() -> None:
     assert any("exports/v/vllm-ready/e/merged" in line for line in lines[:-1])
 
 
-# --- Konteyner ---------------------------------------------------------------------------
+# --- Container ---------------------------------------------------------------------------
 
 
 def test_the_container_builds_the_trtllm_command_and_refuses_unknown_flags(
@@ -351,7 +351,7 @@ def test_the_container_builds_the_trtllm_command_and_refuses_unknown_flags(
 
 
 def test_the_container_converts_a_transformers_5_tokenizer_config(tmp_path: Path) -> None:
-    """TensorRT-LLM 1.2.1'in transformers 4.57'si listeli `extra_special_tokens`'i okuyamaz."""
+    """transformers 4.57 in TensorRT-LLM 1.2.1 cannot read a list-valued `extra_special_tokens`."""
     serve = _serve_module()
     config = {
         "tokenizer_class": "Qwen2Tokenizer",
@@ -365,7 +365,7 @@ def test_the_container_converts_a_transformers_5_tokenizer_config(tmp_path: Path
     assert "extra_special_tokens" not in converted
     assert converted["additional_special_tokens"] == ["<|im_end|>", "<|im_start|>"]
     assert converted["eos_token"] == "<|im_end|>"
-    # Zaten 4.x bicimindeyse ya da dosya yoksa dokunulmaz.
+    # Left untouched if already in 4.x form or if the file is missing.
     assert serve.tokenizer_compat(tmp_path) is False
     assert serve.tokenizer_compat(tmp_path / "yok") is False
 
@@ -382,19 +382,19 @@ def test_only_inference_sessions_mount_the_kernel_cache(monkeypatch: pytest.Monk
     assert [(m["Target"], m["Source"]) for m in mounts] == [
         ("/cache/engine", settings.inference_engine_cache_volume)
     ]
-    # vLLM oturumu da derleme onbellegini kalici birimde tutar (canli: 0.5B 135 sn).
+    # A vLLM session also keeps its compile cache on a persistent volume (live: 0.5B 135 s).
     assert len(local_docker._engine_cache_mounts(spec("inference-vllm"), labels)) == 1
     assert local_docker._engine_cache_mounts(spec("inference-pooling"), labels) == []
     assert local_docker._engine_cache_mounts(spec("llm-sft-lora"), labels) == []
-    # Dizini tasimayan eski imaj (canli, Arch 2026-10-15: PermissionError):
-    # birim baglanmaz, oturum onbelleksiz acilir.
+    # An old image that lacks the directory (live, Arch 2026-10-15: PermissionError):
+    # the volume is not mounted, the session opens without a cache.
     assert local_docker._engine_cache_mounts(spec("inference-vllm"), {}) == []
     assert local_docker._engine_cache_mounts(spec("inference-vllm"), None) == []
     # An image built as DaVinci carries the old label and keeps its cache.
     legacy = {"org.davinci.engine-cache": "/cache/engine"}
     assert len(local_docker._engine_cache_mounts(spec("inference-vllm"), legacy)) == 1
     assert local_docker.ENGINE_CACHE_ENV["VLLM_CACHE_ROOT"].startswith("/cache/engine")
-    # Surucu onbellegi tmpfs'te kalirsa grafik yakalama her acilista ~60 sn derler.
+    # If the driver cache stays on tmpfs, graph capture compiles ~60 s on every start.
     assert local_docker.ENGINE_CACHE_ENV["CUDA_CACHE_PATH"].startswith("/cache/engine")
     assert int(local_docker.ENGINE_CACHE_ENV["CUDA_CACHE_MAXSIZE"]) >= 2**30
     monkeypatch.setattr(settings, "inference_engine_cache_volume", "")
@@ -408,11 +408,11 @@ def test_the_trtllm_image_is_allowed_to_run() -> None:
     assert settings.inference_trtllm_image in local_docker.allowed_images()
 
 
-# --- Veritabanli: secim ve oturum --------------------------------------------------------
+# --- With database: choice and session ---------------------------------------------------
 
 
 async def _offer_trtllm(present: bool) -> None:
-    """Kalp atisi olan tek `local-docker` dugumu; TensorRT-LLM imaji var ya da yok."""
+    """A single `local-docker` node with a heartbeat; with or without the TensorRT-LLM image."""
     from app.core.config import settings
     from app.db.base import utcnow
     from app.db.session import session_scope
@@ -462,8 +462,8 @@ async def _drop_test_node() -> None:
 
 @pytest.fixture
 async def offer_trtllm() -> Any:
-    """Dugumun bildirdigi imajlari ayarlar; test bitince dugum silinir (baska testler
-    `local-docker` dugumu gormesin)."""
+    """Sets the images the node reports; the node is deleted after the test (so other tests
+    do not see a `local-docker` node)."""
     yield _offer_trtllm
     await _drop_test_node()
 
@@ -558,14 +558,14 @@ async def test_the_engine_choice_follows_the_image_weights_settings_and_measurem
     assert setting.value.code == "inference_engine_setting_unsupported"
     assert setting.value.detail == {"fields": ["enforce_eager"]}
 
-    # Olcum yok: vLLM. Yalnizca bir motor olculduyse de vLLM.
+    # No measurement: vLLM. Also vLLM if only one engine was measured.
     assert (await _choose("auto", base, base_model_id=base_id)).reason == "not_measured"
     await _measured_session(seeded["project_id"], base_id, "vllm", {1: 77.0, 8: 493.0})
     only_vllm = await _choose("auto", base, base_model_id=base_id)
     assert only_vllm.reason == "not_measured"
     assert only_vllm.measured == {"vllm": {"concurrency": 8, "tok_s": 493.0}}
 
-    # Iki motor da olculdu: ortak en yuksek seviyede hizli olan.
+    # Both engines measured: the faster one at the highest common level.
     await _measured_session(seeded["project_id"], base_id, "tensorrt-llm", {1: 72.0, 8: 464.0})
     slower = await _choose("auto", base, base_model_id=base_id)
     assert (slower.engine, slower.reason, slower.compared_at) == ("vllm", "measured", 8)
@@ -576,12 +576,12 @@ async def test_the_engine_choice_follows_the_image_weights_settings_and_measurem
     await _measured_session(seeded["project_id"], base_id, "tensorrt-llm", {8: 540.0})
     faster = await _choose("auto", base, base_model_id=base_id)
     assert (faster.engine, faster.reason) == ("tensorrt-llm", "measured")
-    # Acik secim olcume bakmaz.
+    # An explicit choice ignores measurements.
     assert (await _choose("vllm", base, base_model_id=base_id)).engine == "vllm"
 
 
 async def _stop_active_sessions() -> None:
-    """Baska testlerin acik biraktigi oturumlar birlesik bellek tavanini (%50) doldurmasin."""
+    """Sessions left open by other tests must not fill the unified memory cap (50%)."""
     from app.db.session import session_scope
     from app.models.inference import InferenceSession
     from app.services import inference
@@ -596,7 +596,7 @@ async def _stop_active_sessions() -> None:
 
 
 async def _close_session(session_id: str) -> None:
-    """Kuyruktaki oturum payini tutar; sonraki testlerin bellek hesabina girmesin."""
+    """A queued session holds its share; keep it out of later tests' memory accounting."""
     from app.db.session import session_scope
     from app.models.inference import InferenceSession
 
@@ -645,10 +645,10 @@ async def test_a_trtllm_session_records_its_decision_and_kv_budget(
     decision = body["source_json"]["engine_decision"]
     assert (decision["requested"], decision["reason"]) == ("tensorrt-llm", "requested")
     assert body["memory_fraction"] > 0
-    # Pay vLLM'deki gibi tutulur; tahmin kurulabildiyse KV token tavani yazilir.
+    # The share is held as in vLLM; if an estimate could be built, the KV token cap is written.
     if "kv_cache_max_tokens" in decision:
         assert decision["kv_cache_max_tokens"] > 0
-    # Mac'te (local-process) motor secimi yok.
+    # On a Mac (local-process) there is no engine choice.
     monkeypatch.setattr(settings, "compute_provider", "local-process")
     mac = await client.post("/api/v1/inference/sessions", json=payload, headers=researcher_headers)
     assert mac.status_code == 422 and mac.json()["code"] == "inference_engine_unavailable"
@@ -757,7 +757,7 @@ async def test_a_unified_memory_vllm_session_records_its_kv_bytes(
     if "kv_cache_bytes" not in decision:
         pytest.skip("katalogda bu modelin yapisi yok; tahmin kurulamadi")
     assert decision["kv_cache_bytes"] > 0
-    # Birlesik bellekte oturum hazir ayarin payini (0,4) degil, ihtiyacini tutar.
+    # On unified memory a session holds its need, not the preset's share (0.4).
     assert body["memory_fraction"] < 0.4
     assert body["config_json"]["gpu_memory_utilization"] == body["memory_fraction"]
 
@@ -778,7 +778,7 @@ def test_the_export_check_sizes_its_kv_cache_from_the_model_config(
         spec.loader.exec_module(module)
     finally:
         sys.path.remove(str(REPO / "training"))
-    # Qwen2.5-1.5B: 28 katman, 2 KV kafasi, 128 boyut.
+    # Qwen2.5-1.5B: 28 layers, 2 KV heads, 128 dims.
     (tmp_path / "config.json").write_text(
         json.dumps(
             {

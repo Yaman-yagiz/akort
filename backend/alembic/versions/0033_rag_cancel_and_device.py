@@ -1,15 +1,15 @@
-"""RAG indeksleme ve degerlendirmesi: iptal istegi ve calistigi cihaz.
+"""RAG indexing and evaluation: cancel request and the device it ran on.
 
-`cancel_requested_at`: kuyruktaki kayit istek aninda `cancelled` olur;
-calisan kayitta yurutucu bu alani izler, konteyneri durdurur ve kaydi
-`cancelled` kapatir. Eskiden RAG isinin iptal yolu yoktu: bge-reranker-v2-m3
-ile 19.470 cifti CPU'da yeniden siralamak 6 saati asti ve is ancak sure
-sinirinda durdu (2026-10-09).
+`cancel_requested_at`: a queued record becomes `cancelled` at the moment of the
+request; for a running record the executor watches this field, stops the
+container and closes the record as `cancelled`. RAG jobs used to have no way to
+be cancelled: reranking 19,470 pairs on the CPU with bge-reranker-v2-m3 took more
+than 6 hours and the job only stopped at the time limit (2026-10-09).
 
-`device`: gomme/yeniden siralama konteynerinin GERCEKTEN kullandigi cihaz
-(`cuda` / `cpu`; konteyner bildirir). Bos: bu surumden onceki kayit.
+`device`: the device the embedding/reranking container REALLY used
+(`cuda` / `cpu`; reported by the container). Empty: a record from before this version.
 
-Durum sutunlari serbest metindir (kisit yok); yeni deger icin sema degismez.
+The status columns are free text (no constraint); the new value needs no schema change.
 
 Revision ID: 0033_rag_cancel_and_device
 """

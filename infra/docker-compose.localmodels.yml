@@ -1,14 +1,14 @@
-# Yerel model dizini (GitHub #4): HF klasorleri, .gguf dosyalari ve
-# tarayicidan yuklenen modeller (`uploads/`).
+# Local model directory (GitHub #4): HF folders, .gguf files and models
+# uploaded from the browser (`uploads/`).
 #
-# compose.sh bu katmani .env'de LOCAL_MODELS_DIR doluysa ekler. Dizin host'taki
-# AYNI mutlak yolla baglanir (Docker-out-of-Docker yol esitligi, bkz.
-# docker-compose.datadir.yml): katalogdaki `local_path` API'de, worker'da ve
-# is konteynerinde (worker onu salt okunur baglar) ayni dosyayi gosterir.
+# compose.sh adds this layer if LOCAL_MODELS_DIR is set in .env. The directory is
+# mounted at the SAME absolute path as on the host (Docker-out-of-Docker path
+# equality, see docker-compose.datadir.yml): the catalog's `local_path` points to
+# the same file in the API, the worker and the job container (the worker mounts it read-only).
 #
-# API dizine yazar (yukleme); dizin uid 1000'e (API ve is konteyneri
-# kullanicisi) ait olmali. `make up` (scripts/init_env.sh) dizini yaratir.
-# Var olmayan kaynak sessizce yaratilmaz: compose acik bir hatayla durur.
+# The API writes to the directory (uploads); the directory must belong to uid 1000
+# (the API and job container user). `make up` (scripts/init_env.sh) creates it.
+# A missing source is not created silently: compose stops with a clear error.
 services:
   api:
     volumes:

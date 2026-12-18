@@ -1,4 +1,4 @@
-"""Saglik kontrolleri (Bolum 15.2)."""
+"""Health checks (Section 15.2)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health", summary="Liveness", dependencies=[Allow("public")])
 async def health() -> dict[str, Any]:
-    # `api_docs`: arayuz API belgeleri baglantisini yalnizca aciksa gosterir.
+    # `api_docs`: the UI shows the API docs link only if they are on.
     return {"status": "ok", "app": settings.app_name, "api_docs": settings.api_docs_active}
 
 
@@ -52,7 +52,7 @@ async def _mlflow_healthy() -> bool:
 async def readiness(response: Response) -> dict[str, Any]:
     db, redis, minio = await asyncio.gather(_db_healthy(), redis_healthy(), storage_healthy())
     checks = {"database": db, "redis": redis, "minio": minio}
-    # MLflow istege bagli bir aynadir (ADR-0019): kapaliysa denetime girmez.
+    # MLflow is an optional mirror (ADR-0019): if off, it is not checked.
     if settings.mlflow_enabled:
         checks["mlflow"] = await _mlflow_healthy()
     ready = all(checks.values())

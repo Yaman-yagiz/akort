@@ -1,14 +1,14 @@
-"""Job durum makinesi (Bolum 4.2).
+"""Job state machine (Section 4.2).
 
-Gecerli gecisler acikca tanimlidir; gecersiz gecis hata firlatir.
+Valid transitions are defined explicitly; an invalid transition raises an error.
 
     queued -> preparing -> running -> completed
                         \\-> failed / cancelled
     queued -> failed (validation)
-    cancelled / orphaned -> (yeni is)       (checkpoint'ten devam; duraklatma budur)
-    running -> failed(oom) -> queued        (otomatik downscale retry, 1 kez)
-    * -> orphaned                           (heartbeat bayat)
-    orphaned -> preparing / running         (kosturucu isi geri alir)
+    cancelled / orphaned -> (new job)       (resume from checkpoint; this is what pausing is)
+    running -> failed(oom) -> queued        (automatic downscale retry, once)
+    * -> orphaned                           (stale heartbeat)
+    orphaned -> preparing / running         (the runner takes the job back)
 """
 
 from __future__ import annotations
@@ -31,18 +31,18 @@ ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
             JobStatus.ORPHANED,
         }
     ),
-    # OOM sonrasi otomatik downscale retry icin failed -> queued izinlidir.
+    # failed -> queued is allowed for the automatic downscale retry after OOM.
     JobStatus.FAILED: frozenset({JobStatus.QUEUED}),
-    # Orphan job kullanici onayiyla checkpoint'ten devam ettirilebilir.
+    # An orphaned job can be resumed from its checkpoint with user approval.
     #
-    # PREPARING/RUNNING da izinlidir: supurucunun karari bir TAHMINDIR
-    # (kalp atisi bayat), kosturucunun varligi ise DOGRUDAN KANITTIR
-    # (is su anda bu worker'da, bu konteynerle yurutuluyor). Kanit
-    # tahmini yener.
+    # PREPARING/RUNNING are allowed too: the sweeper's verdict is a GUESS
+    # (stale heartbeat), while the runner's presence is DIRECT EVIDENCE
+    # (the job is running right now on this worker, in this container).
+    # Evidence beats the guess.
     #
-    # Bu izin olmadan kosturucu `InvalidStateTransition` ile oluyor ve
-    # konteyner SAHIPSIZ kosmaya devam ediyordu: hicbir sey onu
-    # sonlandirmiyor, GPU rezervasyonunu hicbir sey birakmiyordu.
+    # Without this permission the runner died with `InvalidStateTransition` and
+    # the container kept running ORPHANED: nothing stopped it, nothing
+    # released its GPU reservation.
     JobStatus.ORPHANED: frozenset(
         {
             JobStatus.QUEUED,

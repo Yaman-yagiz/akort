@@ -1,8 +1,8 @@
-"""Ortam parmak izi ve tekrarlanabilirlik hukmu.
+"""Environment fingerprint and the reproducibility verdict.
 
-Repro paketi zengindi ama bir SONUC cikarmiyordu. Bu testler hukmun
-gercekten olgulara dayandigini ve dusuren olgunun adinin yazildigini
-gosterir.
+The repro bundle was rich but drew no CONCLUSION. These tests show that the
+verdict really rests on facts and that the name of the fact that brings it
+down is written out.
 """
 
 from __future__ import annotations
@@ -56,11 +56,11 @@ def test_a_clean_pinned_run_is_reproducible() -> None:
 
 
 def test_a_dirty_working_tree_makes_the_run_not_reproducible() -> None:
-    """Bu canli olarak olculdu: `git.dirty: true` kaydediliyor ve
-    hicbir yerde bir sey soylemiyordu.
+    """This was measured live: `git.dirty: true` was recorded and
+    said nothing anywhere.
 
-    Kirli agacta commit tek basina kosan kodu geri getirmez; bu bir
-    uyari degil, engeldir.
+    In a dirty tree the commit alone does not bring back the code that ran; this
+    is not a warning, it is a blocker.
     """
     verdict = _assess(git={**CLEAN_GIT, "dirty": True})
     assert verdict["verdict"] == NOT_REPRODUCIBLE
@@ -68,10 +68,10 @@ def test_a_dirty_working_tree_makes_the_run_not_reproducible() -> None:
 
 
 def test_a_mutable_tag_alone_is_only_best_effort() -> None:
-    """Etiket degismez kimlik degildir.
+    """A tag is not an immutable identity.
 
-    `akort/training-text-classification:1` iki kosuda iki farkli imaji
-    gosterebilir. Kosu kurulabilir ama ayni ortam GARANTI edilemez.
+    `akort/training-text-classification:1` can point to two different images in two
+    runs. The run can be set up, but the same environment cannot be GUARANTEED.
     """
     verdict = _assess(image={"ref": "akort/x:1", "resolved": False, "reason": "imaj bulunamadi"})
     assert verdict["verdict"] == BEST_EFFORT
@@ -79,17 +79,17 @@ def test_a_mutable_tag_alone_is_only_best_effort() -> None:
 
 
 def test_a_mock_run_never_claims_reproducibility() -> None:
-    """Mock kosu gercek egitim degildir; damgasi da olmamali."""
+    """A mock run is not real training; it must not get the stamp either."""
     verdict = _assess(is_mock=True)
     assert verdict["verdict"] == NOT_REPRODUCIBLE
 
 
 def test_nondeterministic_mode_is_a_caveat_not_a_blocker() -> None:
-    """Iki sey ayni degildir.
+    """The two are not the same thing.
 
-    "Tekrarlanamaz" ile "birebir ayni sayilari vermeyebilir" tek bir
-    bayrakla gosterilseydi kullanici ya gereksiz endiselenir ya da
-    yanlis guvende olurdu.
+    If "not reproducible" and "may not give exactly the same numbers" were shown
+    with a single flag, the user would either worry needlessly or be falsely
+    reassured.
     """
     verdict = _assess(deterministic=False)
     assert verdict["verdict"] == BEST_EFFORT
@@ -97,7 +97,7 @@ def test_nondeterministic_mode_is_a_caveat_not_a_blocker() -> None:
 
 
 def test_the_verdict_always_names_the_fact_that_lowered_it() -> None:
-    """Gerekcesiz hukum, hukum degildir."""
+    """A verdict without a reason is not a verdict."""
     for overrides in (
         {"git": {**CLEAN_GIT, "dirty": True}},
         {"deterministic": False},
@@ -110,11 +110,11 @@ def test_the_verdict_always_names_the_fact_that_lowered_it() -> None:
 
 
 def test_the_measured_accelerator_wins_over_the_declared_one() -> None:
-    """Iki alan ayni anda GPU iddia ediyordu ve uyusmuyorlardi.
+    """Two fields both claimed the GPU and did not agree.
 
-    Canli olcum: `host.gpu_model` bostu (ayar), `library_versions.gpu_name`
-    "Apple Metal" idi (konteyner icinde olculdu). Hangisinin gecerli
-    oldugu hicbir yerde yazili degildi.
+    Live measurement: `host.gpu_model` was empty (setting), `library_versions.gpu_name`
+    was "Apple Metal" (measured inside the container). Which one is valid was
+    written nowhere.
     """
     block = reconcile_accelerator(declared="", versions={"gpu_name": "Apple Metal"})
     assert block["effective"] == "Apple Metal"
@@ -125,7 +125,7 @@ def test_the_measured_accelerator_wins_over_the_declared_one() -> None:
     )
     assert mismatch["agreement"] == "mismatch"
     assert mismatch["effective"] == "Apple Metal"
-    # Beyan SILINMEZ: ikisinin ayrilmasi da bir bilgidir.
+    # The declaration is NOT DELETED: the fact that the two differ is information too.
     assert mismatch["declared"] == "NVIDIA GeForce RTX 4060"
 
 
@@ -141,10 +141,10 @@ def test_a_mismatch_lowers_the_verdict_but_does_not_block_it() -> None:
 @pytest.mark.parametrize("kind", ["mock", "local-process"])
 @pytest.mark.asyncio
 async def test_providers_that_cannot_resolve_an_image_say_so(kind: str) -> None:
-    """Uydurma bir digest, mock bir kosuya tekrarlanabilir damgasi verirdi.
+    """A made-up digest would give a mock run the reproducible stamp.
 
-    Her saglayici bu sorguyu YANITLAR; yanitlayamayan `resolved: False`
-    ve bir gerekce doner.
+    Every provider ANSWERS this query; one that cannot answer returns `resolved: False`
+    and a reason.
     """
     result = await get_provider(kind).image_fingerprint("akort/training-x:1")
     assert result["resolved"] is False
@@ -153,10 +153,10 @@ async def test_providers_that_cannot_resolve_an_image_say_so(kind: str) -> None:
 
 
 def test_every_provider_implements_the_fingerprint_contract() -> None:
-    """Soyut yontem eklendiginde bir saglayici atlanmis olmasin.
+    """When an abstract method is added, no provider may be left out.
 
-    Bu depoda tekrar eden hata sinifi tam olarak budur: bir kod yolunda
-    olan korumanin kardesinde olmamasi.
+    This is exactly the class of bug that recurs in this repo: a guard present on
+    one code path is missing on its sibling.
     """
     from app.compute.base import ComputeProvider
 

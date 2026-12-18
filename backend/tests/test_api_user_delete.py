@@ -1,11 +1,11 @@
-"""Kullanici silme ve korumalari.
+"""User deletion and its safeguards.
 
-Silme KALICIDIR: kullanicinin sahiplik alanlari (`created_by_id` vb.)
-NULL'a duser. Denetim kaydi yine de okunabilir kalir cunku
-`audit_logs.actor_email` ayrica saklanir.
+Deletion is PERMANENT: the user's ownership fields (`created_by_id` etc.)
+become NULL. The audit log stays readable anyway because
+`audit_logs.actor_email` is stored separately.
 
-Iki koruma sistemin kendini kilitlemesini onler: kendini silememek ve son
-yoneticiyi silememek.
+Two safeguards keep the system from locking itself out: you cannot delete
+yourself and you cannot delete the last admin.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ async def _create_user(
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_delete_requires_the_exact_email(client: Any, admin_headers: dict[str, str]) -> None:
-    """Gorunen ad benzersiz degildir; onay E-POSTA ile istenir."""
+    """The display name is not unique; confirmation asks for the EMAIL."""
     created = await _create_user(client, admin_headers, "silinecek@example.com", ["viewer"])
 
     wrong = await client.request(
@@ -63,7 +63,7 @@ async def test_delete_requires_the_exact_email(client: Any, admin_headers: dict[
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_cannot_delete_yourself(client: Any, admin_headers: dict[str, str]) -> None:
-    """Yanlislikla kendi erisimini kaybetmeyi onler."""
+    """Prevents accidentally losing your own access."""
     me = await client.get("/api/v1/auth/me", headers=admin_headers)
     my_id, my_email = me.json()["id"], me.json()["email"]
 
@@ -80,10 +80,10 @@ async def test_cannot_delete_yourself(client: Any, admin_headers: dict[str, str]
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_last_admin_cannot_be_deactivated(client: Any, admin_headers: dict[str, str]) -> None:
-    """Asil kilitlenme riski SILME degil, PASIFE ALMA yolundaydi.
+    """The real lockout risk was not DELETING but DEACTIVATING.
 
-    Guncelleme ucunda hicbir kontrol yoktu: bir yonetici son yoneticiyi
-    pasife alip kullanici yonetimini herkese kapatabilirdi.
+    The update endpoint had no check at all: an admin could deactivate the last
+    admin and close user management to everyone.
     """
     me = await client.get("/api/v1/auth/me", headers=admin_headers)
     my_id = me.json()["id"]
@@ -102,7 +102,7 @@ async def test_last_admin_cannot_be_deactivated(client: Any, admin_headers: dict
 async def test_last_admin_cannot_drop_the_admin_role(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Rolu kaldirmak da ayni kapiya cikar."""
+    """Removing the role hits the same gate."""
     me = await client.get("/api/v1/auth/me", headers=admin_headers)
 
     response = await client.patch(
@@ -117,11 +117,11 @@ async def test_last_admin_cannot_drop_the_admin_role(
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_a_second_admin_may_be_demoted(client: Any, admin_headers: dict[str, str]) -> None:
-    """Koruma, gercekten gerekli oldugunda ENGELLEMEMELI.
+    """The safeguard must NOT BLOCK when it is really needed.
 
-    Not: seed yoneticisi DEGIL, bu test icin olusturulan ikinci hesap
-    dusurulur. Testler ayni veritabanini paylasir; seed yoneticisinin
-    rolunu kalici olarak dusurmek sonraki testlerin hepsini 403 yapardi.
+    Note: the second account created for this test is demoted, NOT the seed
+    admin. Tests share the same database; permanently demoting the seed admin's
+    role would make every later test return 403.
     """
     second = await _create_user(client, admin_headers, "dusurulecek@example.com", ["admin"])
 
@@ -139,7 +139,7 @@ async def test_a_second_admin_may_be_demoted(client: Any, admin_headers: dict[st
 async def test_deletion_is_audited_with_a_readable_actor(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Silinen hesap kayittan okunabilir kalmali."""
+    """A deleted account must stay readable from the log."""
     created = await _create_user(client, admin_headers, "denetim@example.com", ["researcher"])
     await client.request(
         "DELETE",

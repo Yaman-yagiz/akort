@@ -1,4 +1,4 @@
-"""Ses siniflandirma egitimi (Faz 7)."""
+"""Audio classification training (Phase 7)."""
 
 from __future__ import annotations
 
@@ -47,8 +47,8 @@ from common.reporter import (
 )
 from common.resume import prepare_resume
 
-# Degerlendirmede URETILEN metrikler (`loss` her zaman var); semadaki
-# `metric_for_best_model` secenekleri bunun alt kumesi olmali.
+# Metrics PRODUCED during evaluation (`loss` is always present); the
+# `metric_for_best_model` options in the schema must be a subset of these.
 EVAL_METRICS = ("f1_macro", "accuracy")
 
 
@@ -107,13 +107,13 @@ class AudioClassificationDataset(TorchDataset):
 
 
 class WeightedTrainer(Trainer):
-    """Sinif dengesizligi icin agirlikli kayip.
+    """Weighted loss for class imbalance.
 
-    `text-classification`, `token-classification` ve
-    `vision-classification` bunu yapiyordu; ses tarafinda `class_weighting`
-    alani semada duruyor ama HICBIR seye baglanmamisti. Ses veri setleri
-    (uyari sesleri, anomali tespiti) tipik olarak dengesizdir - alanin
-    en cok gerektigi yerde calismiyordu.
+    `text-classification`, `token-classification` and
+    `vision-classification` already did this; on the audio side the `class_weighting`
+    field was in the schema but wired to NOTHING. Audio datasets
+    (alert sounds, anomaly detection) are typically imbalanced - the field
+    did not work exactly where it was needed most.
     """
 
     def __init__(self, *args: Any, class_weights: torch.Tensor | None = None, **kwargs: Any):
@@ -146,7 +146,7 @@ def main() -> int:
 
     try:
         set_seed(int(config.get("seed", 42)), deterministic=bool(config.get("deterministic")))
-        # Kullanicinin sectigi metrik; uretilmiyorsa kosu BASINDA durulur.
+        # The metric the user chose; if it is not produced, stop at the START of the run.
         metric_key = early_stop.resolve_metric(config, produced=EVAL_METRICS, default="f1_macro")
         splits = load_dataset_rows(spec)
         label_names = sorted({str(row["label"]) for rows in splits.values() for row in rows})
@@ -162,7 +162,7 @@ def main() -> int:
         )
         model = AutoModelForAudioClassification.from_pretrained(
             model_ref,
-            # MPS'te SDPA cekirdegi dikkat dropout'unu desteklemiyor.
+            # On MPS the SDPA kernel does not support attention dropout.
             **attn_kwarg(),
             **full_precision_kwarg(),
             num_labels=len(label_names),
@@ -170,9 +170,9 @@ def main() -> int:
             label2id=label_to_id,
             token=os.environ.get("HF_TOKEN") or None,
         )
-        # SpecAugment maskeleme oranlari. Alan semada aciktir; kapatildiginda
-        # maskeleme gercekten durmali. Her mimari desteklemez - desteklemeyen
-        # modelde SESSIZCE gecmek yerine bunu soyluyoruz.
+        # SpecAugment masking rates. The field is on in the schema; when turned off,
+        # masking must really stop. Not every architecture supports it - for a model
+        # that does not, we say so instead of SILENTLY skipping it.
         spec_augment = bool(config.get("spec_augment", True))
         if hasattr(model.config, "apply_spec_augment"):
             model.config.apply_spec_augment = spec_augment
@@ -245,9 +245,9 @@ def main() -> int:
         checkpoints_dir.mkdir(parents=True, exist_ok=True)
         batch_size = int(config.get("per_device_batch_size", 4))
         accumulation = int(config.get("gradient_accumulation_steps", 2))
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         resume_checkpoint = prepare_resume(spec, reporter)
         early_stop.assert_available(config, has_eval_dataset=eval_dataset is not None)
         arguments = TrainingArguments(
@@ -256,20 +256,20 @@ def main() -> int:
             per_device_eval_batch_size=batch_size,
             gradient_accumulation_steps=accumulation,
             num_train_epochs=float(config.get("num_epochs", 3)),
-            # `max_steps` semada sunuluyor, arayuzde form alani cikiyor ve
-            # betik onu HIC okumuyordu: "50 adim kos" diyen kullanici
-            # 400 adim kosuyor, platform hicbir sey soylemiyordu.
+            # `max_steps` is offered in the schema and shows up as a form field in the UI,
+            # but the script NEVER read it: a user asking for "run 50 steps"
+            # got 400 steps, and the platform said nothing.
             max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
             learning_rate=float(config.get("learning_rate", 3e-5)),
             lr_scheduler_type=config.get("lr_scheduler", "cosine"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.03)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
             gradient_checkpointing=bool(config.get("gradient_checkpointing", True)),
-            # Reentrant checkpointing'de (transformers'in varsayilani) wav2vec2
-            # hic ogrenmiyordu: kayip ln(4)'te kaldi, dogruluk sans duzeyi (Arch,
-            # RTX 4060, 2026-10-07). Ayni kurulum non-reentrant ile ogrenir.
+            # With reentrant checkpointing (the transformers default) wav2vec2
+            # did not learn at all: loss stayed at ln(4), accuracy at chance level (Arch,
+            # RTX 4060, 2026-10-07). The same setup learns with non-reentrant.
             gradient_checkpointing_kwargs={"use_reentrant": False},
             bf16=bool(config.get("bf16", True)) and torch.cuda.is_available(),
             logging_steps=int(config.get("logging_every_n_steps", 5)),
@@ -294,9 +294,9 @@ def main() -> int:
             reporter,
             artifact_prefix=artifact_prefix,
             total_steps=total_steps,
-            # Kullanicinin sectigi metrik. Sabit "eval_f1_macro" yazmak,
-            # semada sunulan secimi etkisiz kiliyordu: "en iyi checkpoint"
-            # her zaman F1'e gore seciliyordu.
+            # The metric the user chose. A hard-coded "eval_f1_macro" made
+            # the choice offered in the schema ineffective: the "best checkpoint"
+            # was always chosen by F1.
             metric_key=metric_key,
             throughput_unit="audio_seconds_per_sec",
             tokens_per_step=int(

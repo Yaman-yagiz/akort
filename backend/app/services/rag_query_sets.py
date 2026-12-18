@@ -1,17 +1,18 @@
-"""Veri setinin kolonlarindan RAG sorgu kumesi.
+"""RAG query set from a dataset's columns.
 
-Sorgu kumesi her sorgu icin ILGILI parca numaralarini ister. Elle hazirlamak
-RAG'in en zahmetli adimidir; oysa bircok soru-cevap veri seti sorunun
-uretildigi kaynak metni de tasir (hukuk veri seti: 13.954 soru, her biri
-240 kanun metninden birine bagli `context` kolonuyla). Bu modul ilgiyi o
-kolondan kurar: bir sorunun ilgili parcalari, kaynak metninin korpustaki
-parcalaridir (belge duzeyinde ilgi).
+A query set needs the RELEVANT chunk numbers for each query. Preparing them by
+hand is the most laborious step of RAG; yet many question-answer datasets also
+carry the source text each question was generated from (law dataset: 13,954
+questions, each linked to one of 240 law texts through a `context` column). This
+module builds relevance from that column: the relevant chunks of a question are
+the corpus chunks of its source text (document-level relevance).
 
-Eslesme metinle yapilir: korpusun kaynak satiri ile sorunun kaynak kolonu
-bosluklar normalize edilerek AYNI olmalidir. Parca -> satir baglantisi
-`RagChunk.source_row`dur; satir sirasi korpus kurulurken kullanilan okuyucuyla
-ayni olmalidir. Bu varsayim her kurulumda dogrulanir (parca govdesi kaynak
-metnin icinde mi); tutmazsa sessizce yanlis etiket uretmek yerine durulur.
+Matching is by text: the corpus source row and the question's source column
+must be IDENTICAL after whitespace normalization. The chunk -> row link is
+`RagChunk.source_row`; row order must match the reader used when the corpus was
+built. This assumption is verified on every build (is the chunk body inside the
+source text); if it does not hold, we stop instead of silently producing wrong
+labels.
 """
 
 from __future__ import annotations
@@ -23,12 +24,12 @@ from typing import Any
 
 from app.core.errors import ValidationError
 
-# Sorgu kumesi semasinin siniri (schemas/rag.py: QuerySetCreate, QueryEntry).
+# Query set schema limit (schemas/rag.py: QuerySetCreate, QueryEntry).
 MAX_QUERIES = 2000
 MAX_QUERY_CHARS = 2000
 MAX_REFERENCE_CHARS = 8000
 MAX_RELEVANT = 200
-# Parca -> satir eslemesinin dogrulanmasi: bu orandan fazlasi tutmazsa durulur.
+# Verifying the chunk -> row mapping: if more than this ratio fails, we stop.
 MAX_MISMATCH_RATIO = 0.05
 
 
@@ -37,7 +38,7 @@ def normalize(text: str) -> str:
 
 
 def field_value(row: dict[str, Any], name: str) -> Any:
-    """Alan once satirda, sonra dogrulayicinin ek alanlarinda (`__meta__`) aranir."""
+    """Looks up the field in the row first, then in the validator's extra fields (`__meta__`)."""
     if name in row:
         return row[name]
     meta = row.get("__meta__")
@@ -62,8 +63,8 @@ class BuildStats:
     empty: int = 0
     used: int = 0
     documents: int = 0
-    # Belgesi `MAX_RELEVANT`ten fazla parcaya bolunen sorular: etiket kesilirse
-    # metrik yanlis olur, bu yuzden atlanir ve sayilir.
+    # Questions whose document is split into more than `MAX_RELEVANT` chunks: a
+    # truncated label would make the metric wrong, so they are skipped and counted.
     oversized: int = 0
     unmatched_examples: list[str] = field(default_factory=list)
 
@@ -92,10 +93,10 @@ def document_ordinals(
     *,
     text_field: str,
 ) -> dict[str, list[int]]:
-    """Normalize edilmis belge metni -> o belgenin parca numaralari.
+    """Normalized document text -> chunk numbers of that document.
 
-    Ayni metni tasiyan birden fazla satir varsa (tekrarlar ayiklanmamis)
-    parcalarin hepsi ilgilidir: hangisinin getirildigi fark etmez.
+    If several rows carry the same text (duplicates not removed), all of their
+    chunks are relevant: it does not matter which one is retrieved.
     """
     texts: dict[int, str] = {}
     for index, row in enumerate(corpus_rows):
@@ -137,8 +138,8 @@ def build_queries(
     limit: int = MAX_QUERIES,
     seed: int = 42,
 ) -> tuple[list[dict[str, Any]], BuildStats]:
-    """Sorgular ve ilgi etiketleri. `limit`ten fazla eslesen satir varsa
-    `seed` ile KARARLI bir orneklem alinir (ayni girdi -> ayni sorgu kumesi)."""
+    """Queries and relevance labels. If more rows than `limit` match, a STABLE
+    sample is taken with `seed` (same input -> same query set)."""
     stats = BuildStats(rows=len(query_rows), documents=len(documents))
     matched: list[dict[str, Any]] = []
     for row in query_rows:

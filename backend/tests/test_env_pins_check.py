@@ -1,8 +1,8 @@
-"""Host ortami denetimi (scripts/check_env_pins.py) eskiyi yakalar mi.
+"""Does the host environment check (scripts/check_env_pins.py) catch stale ones.
 
-Mac'te `backend/.venv` ve `training/.venv` depo guncellendiginde kendiliginden
-yenilenmiyordu; eski transformers ile SFT nedeni gorunmeden dustu. `make
-worker-host` bu denetimle baslamayi reddeder.
+On the Mac `backend/.venv` and `training/.venv` were not refreshed automatically
+when the repo was updated; SFT failed with an old transformers without a visible
+cause. `make worker-host` refuses to start with this check.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def test_a_matching_env_passes_and_a_stale_one_is_named(tmp_path: Path) -> None:
 def test_the_host_worker_target_checks_both_envs() -> None:
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("worker-host: ##", 1)[1].split("\n.PHONY", 1)[0]
-    # Satir devamlarini (`\` + yeni satir) ve girintiyi tek bosluga indir.
+    # Collapse line continuations (`\` + newline) and indentation to a single space.
     target = " ".join(target.replace("\\\n", " ").split())
     assert (
         "$(BACKEND)/.venv/bin/python scripts/check_env_pins.py "

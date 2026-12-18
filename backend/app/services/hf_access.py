@@ -1,23 +1,24 @@
-"""Bir isin Hugging Face'e hangi yetkiyle eristigi (P8).
+"""Which permission a job uses to access Hugging Face (P8).
 
-Kayitli HF token'i eskiden HER is surecine ve konteynerine (egitim,
-degerlendirme, disa aktarim, RAG, cikarim oturumu) `HF_TOKEN` olarak
-veriliyordu. Is konteyneri kullanicinin sectigi modeli isler; Hub'dan gelen
-bir model (`trust_remote_code`, pickle agirlik) konteynerde kod calistirip
-token'i okuyabilir. Yazma yetkili bir token'la kurum (ya da kisi) adina
-Hub'da depo olusturulabilir, silinebilir.
+The stored HF token used to be given to EVERY job process and container
+(training, evaluation, export, RAG, inference session) as `HF_TOKEN`. The job
+container processes the model the user picked; a model from the Hub
+(`trust_remote_code`, pickle weights) can run code in the container and read the
+token. With a token that has write permission, repositories can be created and
+deleted on the Hub on behalf of the organization (or the person).
 
-Simdi her is yalnizca ihtiyaci olani alir:
+Now each job gets only what it needs:
 
-- `none`: token verilmez. Herkese acik modeller token'siz iner.
-- `download`: kapali (gated) ya da ozel depodan indiren is: INDIRME token'i
-  (okuma yetkisi yeterli; Ayarlar > Kimlik bilgileri).
-- `publish`: yalnizca Hub'a yayin isi: ayri YAYIN token'i (yazma).
+- `none`: no token is given. Public models download without a token.
+- `download`: a job that downloads from a gated or private repository: the
+  DOWNLOAD token (read permission is enough; Settings > Credentials).
+- `publish`: only the Hub publish job: the separate PUBLISH token (write).
 
-Karar is baslarken verilir: modelin katalog kaydi (`requires_hf_token`) ya
-da katalogda olmayan bir Hub kimligi icin token'siz bir HEAD istegi
-(indirme yok, sonuc onbellekte). Hub'a ulasilamazsa is BOZULMASIN diye
-indirme token'i verilir (kapali agda model zaten onbellekten gelir).
+The decision is made when the job starts: from the model's catalog record
+(`requires_hf_token`) or, for a Hub id not in the catalog, from a HEAD request
+without a token (no download, result cached). If the Hub cannot be reached, the
+download token is given so the job does NOT BREAK (on a closed network the model
+comes from the cache anyway).
 """
 
 from __future__ import annotations
@@ -41,12 +42,12 @@ PUBLISH: HfAccess = "publish"
 
 _PUBLIC_TTL_SECONDS = 3600.0
 _UNKNOWN_TTL_SECONDS = 60.0
-# repo -> (zaman, herkese acik mi; None: bilinmiyor)
+# repo -> (time, is it public; None: unknown)
 _public_cache: dict[str, tuple[float, bool | None]] = {}
 
 
 def _probe_public(repo_id: str) -> bool | None:
-    """Depo token'siz okunabiliyor mu (`config.json` HEAD; indirme yok)."""
+    """Whether the repository can be read without a token (`config.json` HEAD; no download)."""
     from huggingface_hub import get_hf_file_metadata, hf_hub_url
     from huggingface_hub.utils import (
         EntryNotFoundError,
@@ -55,13 +56,14 @@ def _probe_public(repo_id: str) -> bool | None:
     )
 
     try:
-        # token=False: ortamdaki HF_TOKEN'i KULLANMA (soru token'siz erisim).
+        # token=False: do NOT USE HF_TOKEN from the environment (the question is
+        # access without a token).
         get_hf_file_metadata(hf_hub_url(repo_id, "config.json"), token=False, timeout=10)
     except EntryNotFoundError:
-        return True  # depo acik, yalnizca config.json yok (or. GGUF deposu)
+        return True  # repo is public, only config.json is missing (e.g. a GGUF repo)
     except (GatedRepoError, RepositoryNotFoundError):
-        return False  # kapali ya da ozel (Hub ozel depo icin 401/404 doner)
-    except Exception:  # ag/Hub hatasi: karar verilemez
+        return False  # gated or private (the Hub returns 401/404 for a private repo)
+    except Exception:  # network/Hub error: no decision can be made
         return None
     return True
 
@@ -82,12 +84,13 @@ async def _is_public(repo_id: str) -> bool | None:
 
 
 def _is_hub_ref(ref: str) -> bool:
-    # Yerel yol ya da is dizinine indirilmis versiyon (`model-version/`) Hub degil.
+    # A local path or a version downloaded into the job directory (`model-version/`)
+    # is not the Hub.
     return "/" in ref and not ref.startswith(("/", ".")) and ref.count("/") == 1
 
 
 async def for_refs(refs: Iterable[str | None]) -> HfAccess:
-    """Bu Hub kimliklerini yukleyecek is icin gereken erisim (`none`/`download`)."""
+    """Access needed by the job that will load these Hub ids (`none`/`download`)."""
     wanted = sorted({ref.strip() for ref in refs if ref and ref.strip()})
     hub_refs = [ref for ref in wanted if _is_hub_ref(ref)]
     if not hub_refs:
@@ -112,14 +115,14 @@ async def for_refs(refs: Iterable[str | None]) -> HfAccess:
 
 
 def for_catalog_meta(meta: dict[str, object]) -> HfAccess:
-    """Onizleme icin: katalog kaydinin ozetinden (hf_id, local_path, requires_hf_token)."""
+    """For the preview: from the catalog record summary (hf_id, local_path, requires_hf_token)."""
     if not meta or meta.get("local_path") or not meta.get("requires_hf_token"):
         return NONE
     return DOWNLOAD
 
 
 async def for_base_model_id(base_model_id: object) -> HfAccess:
-    """Katalog kaydindan (egitim isi, cikarim oturumu)."""
+    """From the catalog record (training job, inference session)."""
     if base_model_id is None:
         return NONE
     async with session_scope() as session:

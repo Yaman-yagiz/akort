@@ -1,4 +1,4 @@
-"""Iki adimli dogrulama: TOTP (RFC 6238), kurtarma kodlari, zorunluluk, kilit."""
+"""Two-step verification: TOTP (RFC 6238), recovery codes, enforcement, lockout."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from .conftest import requires_docker
 RFC_KEY = b"12345678901234567890"
 
 
-# --- TOTP cekirdegi (Docker gerekmez) ------------------------------------------
+# --- TOTP core (no Docker needed) ----------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -42,7 +42,7 @@ def test_a_code_is_accepted_one_step_either_side_but_not_further() -> None:
     assert totp.match(secret, code, at=now + 30) == totp.step_at(now)
     assert totp.match(secret, code, at=now - 30) == totp.step_at(now)
     assert totp.match(secret, code, at=now + 90) is None
-    # Bosluklu yazim (uygulamalar "123 456" gosterir) kabul edilir.
+    # Spaced input (apps show "123 456") is accepted.
     assert totp.match(secret, f"{code[:3]} {code[3:]}", at=now) is not None
 
 
@@ -88,7 +88,7 @@ def test_recovery_codes_are_readable_unique_and_hashed_case_insensitively() -> N
         ("admin", "local", ["researcher"], False),
         ("admin, researcher", "local", ["researcher"], True),
         ("*", "local", ["viewer"], True),
-        # SSO: MFA'yi kimlik saglayici yurutur.
+        # SSO: the identity provider handles MFA.
         ("*", "oidc", ["admin"], False),
     ],
 )
@@ -113,7 +113,7 @@ def test_an_sso_user_cannot_enroll() -> None:
     assert raised.value.code == "mfa_managed_by_idp"
 
 
-# --- API (gercek Postgres + Redis) ---------------------------------------------
+# --- API (real Postgres + Redis) -----------------------------------------------
 
 PASSWORD = "mfa-test-parola-1"
 
@@ -145,8 +145,8 @@ def _bearer(body: dict[str, Any]) -> dict[str, str]:
 
 
 def _next_code(secret: str) -> str:
-    # Kurulumda kullanilan adim yeniden kabul edilmez: bir sonraki adimin kodu
-    # (pencere icinde) kullanilir.
+    # The step used during setup is not accepted again: the code of the next step
+    # (within the window) is used.
     return totp.code_at(secret, time.time() + totp.PERIOD)
 
 
@@ -184,7 +184,7 @@ async def test_after_enabling_a_password_alone_opens_no_session(
     assert enabled["user"]["mfa_enabled"] is True
 
     mfa_token = await _challenge(client, email)
-    # Ara belirtec oturum degildir.
+    # The intermediate token is not a session.
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {mfa_token}"})
     assert me.status_code == 401
     wrong = await client.post(
@@ -230,7 +230,7 @@ async def test_a_code_and_a_recovery_code_work_only_once(
     )
     assert replay.status_code == 422
 
-    recovery = codes[0].upper()  # buyuk harfle yazilsa da kabul edilir
+    recovery = codes[0].upper()  # accepted even in upper case
     used = await client.post(
         "/api/v1/auth/mfa/verify",
         json={"mfa_token": await _challenge(client, email), "code": recovery},
@@ -261,7 +261,7 @@ async def test_repeated_wrong_codes_lock_the_second_step(
             "/api/v1/auth/mfa/verify", json={"mfa_token": mfa_token, "code": "123456"}
         )
         statuses.append(response.status_code)
-    # Sayac her istekte kalici yazilir (hata geri alinmaz): sonuncusu kilitler.
+    # The counter is persisted on every request (a failure is not rolled back): the last one locks.
     assert statuses[:-1] == [422] * (settings.mfa_max_failed_attempts - 1)
     assert statuses[-1] == 429
     locked = await client.post(
@@ -285,7 +285,7 @@ async def test_enabling_closes_the_other_sessions(
     email = await _user(client, admin_headers)
     other = await _login(client, email)
     _secret, _, enabled = await _enable(client, email)
-    # MFA'siz acilmis diger oturum kapanir; bu oturum yeni belirtecle surer.
+    # The other session opened without MFA is closed; this session continues with the new token.
     stale = await client.get("/api/v1/auth/me", headers=_bearer(other))
     assert stale.status_code == 401
     assert (await client.get("/api/v1/auth/me", headers=_bearer(enabled))).status_code == 200
@@ -314,7 +314,7 @@ async def test_disabling_needs_the_password_and_a_code(
         "/api/v1/auth/mfa/disable", json={"password": PASSWORD, "code": "000000"}, headers=headers
     )
     assert wrong_code.status_code == 422
-    # Hatali kod oturumu kapatmaz (422; 401 olsaydi arayuz cikis yapardi).
+    # A wrong code does not end the session (422; with 401 the UI would log out).
     assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 200
     disabled = await client.post(
         "/api/v1/auth/mfa/disable",
@@ -397,7 +397,7 @@ async def test_a_required_role_enrolls_before_any_session_exists(
     before_policy = await _login(client, email)
     monkeypatch.setattr(settings, "mfa_required_roles", "researcher")
 
-    # Politika sonradan acildi: eski oturum yenilenmez.
+    # The policy was turned on later: the old session is not refreshed.
     refresh = await client.post(
         "/api/v1/auth/refresh", json={"refresh_token": before_policy["refresh_token"]}
     )
@@ -405,7 +405,7 @@ async def test_a_required_role_enrolls_before_any_session_exists(
     assert refresh.json()["code"] == "mfa_setup_required"
 
     mfa_token = await _challenge(client, email, purpose="setup")
-    # Kurulum belirteci kod dogrulamasinda kullanilamaz.
+    # The setup token cannot be used for code verification.
     misuse = await client.post(
         "/api/v1/auth/mfa/verify", json={"mfa_token": mfa_token, "code": "123456"}
     )
@@ -432,7 +432,7 @@ async def test_a_required_role_enrolls_before_any_session_exists(
     )
     assert refused.status_code == 409
     assert refused.json()["code"] == "mfa_required_by_policy"
-    # Sonraki giris artik kod ister.
+    # The next login now asks for a code.
     await _challenge(client, email, purpose="verify")
 
 
@@ -465,7 +465,7 @@ async def test_an_admin_resets_a_lost_device(
     assert reset.status_code == 200, reset.text
     assert reset.json()["mfa_enabled"] is False
 
-    # Kullanicinin oturumlari ve bekleyen ikinci adimi kapandi.
+    # The user's sessions and the pending second step were closed.
     assert (await client.get("/api/v1/auth/me", headers=_bearer(enabled))).status_code == 401
     stale = await client.post(
         "/api/v1/auth/mfa/verify", json={"mfa_token": pending, "code": _next_code(secret)}

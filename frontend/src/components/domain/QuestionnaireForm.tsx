@@ -6,18 +6,18 @@ import { questionText, sectionText, type QuestionnaireKind } from '@/lib/serverT
 import type { Questionnaire } from '@/lib/types'
 
 /**
- * Beyan formu: veri seti datasheet'i ve model beyanlari icin ORTAK.
+ * Declaration form: SHARED by the dataset datasheet and the model declarations.
  *
- * Iki ayri form olsaydi biri "uygulanmaz"i kabul eder digeri etmezdi.
- * Yalnizca DEGISEN alanlar gonderilir: bos birakilan bir alan, baska
- * birinin az once yazdigi cevabi ezmemeli.
+ * With two separate forms, one would accept "uygulanmaz" (not applicable) and the
+ * other would not. Only CHANGED fields are sent: a field left empty must not
+ * overwrite an answer someone else just wrote.
  *
- * "Uygulanmaz" isaretlenen bir soru gerekce ister. Gerekcesiz
- * "uygulanmaz", zorunlu alani atlamanin kisa yolu olurdu; sunucu da
- * bunu reddeder.
+ * A question marked "uygulanmaz" requires a reason. A "uygulanmaz" without a
+ * reason would be a shortcut to skip a required field; the server rejects it
+ * too.
  *
- * Soru ve bolum metinleri sunucuda ASCII Turkcedir; arayuz onlari soru
- * anahtarindan (`questionText.<kind>.<key>`) kendi dilinde kurar.
+ * Question and section texts are ASCII Turkish on the server; the UI builds them
+ * in its own language from the question key (`questionText.<kind>.<key>`).
  */
 export function QuestionnaireForm({
   kind,
@@ -28,7 +28,7 @@ export function QuestionnaireForm({
 }: {
   kind: QuestionnaireKind
   questionnaire: Questionnaire
-  /** Promise donerse taslak yalnizca kayit basarili olunca temizlenir. */
+  /** If it returns a Promise, the draft is cleared only when the save succeeds. */
   onSave: (answers: QuestionnaireAnswers) => Promise<unknown> | void
   saving?: boolean
   title: string
@@ -73,13 +73,13 @@ export function QuestionnaireForm({
         : null
     }
     const pending = onSave(answers)
-    // Reddedilen kayitta yazilan cevaplar kaybolmaz: eskiden taslak istek
-    // sonuclanmadan siliniyor, ret sonrasi kullanici yazdigini bastan yaziyordu.
+    // Answers typed into a rejected save are not lost: the draft used to be cleared
+    // before the request finished, and after a rejection the user retyped everything.
     if (!pending) {
       setDraft({})
       return
     }
-    // Ret bildirimi cagiranda (toast); burada yalnizca taslak korunur.
+    // The rejection notice is the caller's (toast); here only the draft is kept.
     pending.then(() => setDraft({})).catch(() => undefined)
   }
 

@@ -1,24 +1,24 @@
 import type { JsonSchemaProperty } from '@/lib/types'
 
-/** Formda gosterilmeyen alanlar: sayfa ya da sunucu yonetir. */
+/** Fields not shown in the form: the page or the server manages them. */
 export const HIDDEN_FIELDS = new Set(['retention'])
 
 /**
- * Yalnizca baska bir alanin belirli degerinde anlamli alanlar. `target_modules`
- * yalnizca `custom` preset'te okunur; eskiden gizliydi ve `custom` secimi
- * formdan hep reddediliyordu (bos liste).
+ * Fields that only make sense for a specific value of another field. `target_modules`
+ * is read only with the `custom` preset; it used to be hidden, and choosing `custom`
+ * was always rejected from the form (empty list).
  */
 export const DEPENDENT_FIELDS: Record<string, { field: string; value: unknown }> = {
   target_modules: { field: 'target_modules_preset', value: 'custom' },
 }
 
-/** Alan bu degerlerle formda gosterilmeli mi (bagimli alan kosulu). */
+/** Should the field be shown in the form with these values (dependent field condition). */
 export function fieldApplies(key: string, values: Record<string, unknown>): boolean {
   const dependency = DEPENDENT_FIELDS[key]
   return !dependency || values[dependency.field] === dependency.value
 }
 
-/** Alanin form turu. Egitim formu ve tarama olusturucusu ayni kurali kullanir. */
+/** The field's form type. The training form and the sweep builder use the same rule. */
 export function resolveType(property: JsonSchemaProperty): {
   kind: 'number' | 'integer' | 'boolean' | 'string' | 'enum' | 'list'
   options?: string[]
@@ -31,7 +31,7 @@ export function resolveType(property: JsonSchemaProperty): {
     if (variant.enum) return { kind: 'enum', options: variant.enum }
     const type = Array.isArray(variant.type) ? variant.type[0] : variant.type
     if (type === 'boolean') return { kind: 'boolean' }
-    // Metin listesi (`sample_prompts`, `target_modules`): satir basina bir deger.
+    // Text list (`sample_prompts`, `target_modules`): one value per line.
     if (type === 'array') return { kind: 'list', max: variant.maxItems }
     if (type === 'integer' || type === 'number') {
       return {

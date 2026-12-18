@@ -1,41 +1,41 @@
-"""Canli yigina karsi uctan uca testler.
+"""End-to-end tests against the live stack.
 
-Neden ayri dizin: `tests/conftest.py` her oturumda testcontainers ile
-sifir bir yigin kurar ve ayarlari ona yonlendirir. Buradaki testler ise
-CALISAN kuruluma (API + host worker'lar + gercek egitim) HTTP ile konusur;
-gercek egitim, gercek indirme ve gercek disa aktarma yapar.
+Why a separate directory: `tests/conftest.py` builds a fresh stack with
+testcontainers in every session and points the settings at it. The tests here
+instead talk over HTTP to the RUNNING install (API + host workers + real
+training); they do real training, real downloads and real exports.
 
-Calistirma:
-    make test-live                       # tum canli testler
+Running:
+    make test-live                       # all live tests
     cd backend && .venv/bin/python -m pytest tests_live -k datasets -q
 
-Ortam:
-    AKORT_API_URL   (varsayilan http://localhost:8000/api)
-    AKORT_ADMIN     (eposta:parola; verilmezse depo kokundeki .env'in
-                       SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD'u, o da yoksa
-                       admin@example.com:akort123!.)
-    AKORT_RESEARCHER, AKORT_VIEWER, AKORT_CONTRIBUTOR (ayni bicim)
+Environment:
+    AKORT_API_URL   (default http://localhost:8000/api)
+    AKORT_ADMIN     (email:password; if not given, SEED_ADMIN_EMAIL /
+                       SEED_ADMIN_PASSWORD from the .env at the repo root, and
+                       failing that admin@example.com:akort123!.)
+    AKORT_RESEARCHER, AKORT_VIEWER, AKORT_CONTRIBUTOR (same format)
 
-Demo hesaplari kapali kurulumda (`.env`'de SEED_DEMO_USERS=false: nvidia,
-spark) arastirmaci ve izleyici verilmezse oturum basinda yonetici
-`qa-live-researcher@` / `qa-live-viewer@` hesaplarini acar ya da yeniden
-etkinlestirir. Katkici (`qa-live-contributor@`, projeyi acmayan arastirmaci)
-demo hesaplarinda karsiligi olmadigi icin her kurulumda boyle acilir. Parola
-her oturumda rastgele uretilir, hicbir yere yazilmaz; oturum sonunda hesaplar
-pasife alinir.
+On an install with the demo accounts off (`SEED_DEMO_USERS=false` in `.env`: nvidia,
+spark), if no researcher and viewer are given, the admin creates or re-enables the
+`qa-live-researcher@` / `qa-live-viewer@` accounts at session start. The contributor
+(`qa-live-contributor@`, a researcher who did not create the project) has no
+counterpart among the demo accounts, so it is created this way on every install. The
+password is generated randomly every session and written nowhere; the accounts are
+deactivated at session end.
 
-Yigina ulasilamazsa tum testler ATLANIR (hata vermez).
+If the stack cannot be reached, all tests are SKIPPED (no error).
 
-Ayni yigina karsi AYNI ANDA iki oturum kosulmaz: QA hesaplarinin parolasi
-her oturumda yenilenir (yenileme hesabin acik oturumlarini kapatir), oturum
-sonunda hesaplar pasife alinir ve oturum sonu temizligi o oturumda acilan
-butun "QA ..." projelerini arsivler. Ikinci oturum bir kilitle hemen durur.
+Two sessions are NOT run AT THE SAME TIME against the same stack: the QA accounts'
+password is renewed every session (renewal closes the account's open sessions), the
+accounts are deactivated at session end, and the end-of-session cleanup archives
+every "QA ..." project created in that session. A second session stops at once on a lock.
 
-Kurallar (testleri yazan herkes icin):
-- Her test kendi projesini `qa_project` ile acar; baskasinin verisine dokunmaz.
-- Olusturdugu checkpoint'leri test sonunda siler (`cleanup_checkpoints`).
-- Hugging Face Hub'a YAYIN yapmaz: `huggingface-hub` hedefli export yalnizca
-  engelli (hazir olmayan) bir versiyonla denenir.
+Rules (for everyone writing tests):
+- Each test creates its own project with `qa_project`; it does not touch others' data.
+- It deletes the checkpoints it created at the end of the test (`cleanup_checkpoints`).
+- It does NOT PUBLISH to the Hugging Face Hub: an export targeting `huggingface-hub` is
+  only tried with a blocked (not ready) version.
 """
 
 from __future__ import annotations
@@ -59,9 +59,9 @@ import pytest
 API_URL = os.environ.get("AKORT_API_URL", "http://localhost:8000/api").rstrip("/")
 TERMINAL = {"completed", "failed", "cancelled", "orphaned"}
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
-# Tohum katalogunda olmayan, testlerin katalogda aradigi kucuk modeller. Mac'te
-# katalogda sonradan eklenmis olarak duruyordu; temiz kurulumda (Arch, Spark)
-# egitim testlerinin 46'si "katalogda yok" diye atlaniyordu.
+# Small models the tests look up in the catalog that are not in the seed catalog. On
+# the Mac they were in the catalog as later additions; on a clean install (Arch, Spark)
+# 46 of the training tests were skipped as "not in catalog".
 CATALOG_TEST_MODELS = ("sentence-transformers/all-MiniLM-L6-v2",)
 DEMO_DEFAULTS = {
     "AKORT_RESEARCHER": "researcher@example.com:researcher12345",
@@ -109,15 +109,15 @@ PLATFORM_CA = Path(__file__).resolve().parents[2] / "volumes" / "tls" / "ca" / "
 
 
 def _trust_platform_ca() -> None:
-    """TLS acik kurulumda testler platformun kendi CA'sina guvenir.
+    """On an install with TLS on, the tests trust the platform's own CA.
 
-    Ag icine acik kurulum (`AKORT_TLS=1`, DGX Spark) S3 vekilini ve arayuzu
-    kurum ici CA ile imzalar; platformun verdigi imzali yukleme/indirme
-    adresleri `https://<sunucu>:9443`'tur. Canli (2026-10-14, Spark): 20'den
-    fazla test `CERTIFICATE_VERIFY_FAILED` ile dustu. Ofisteki bir istemci gibi
-    CA genel otoritelerle birlestirilir. httpx `SSL_CERT_FILE`'i, boto3
-    `AWS_CA_BUNDLE`'i, requests `REQUESTS_CA_BUNDLE`'i okur; elle verilmis bir
-    `SSL_CERT_FILE`'a dokunulmaz.
+    An install open to the network (`AKORT_TLS=1`, DGX Spark) signs the S3 proxy and
+    the UI with an in-house CA; the signed upload/download URLs the platform
+    hands out are `https://<server>:9443`. Live (2026-10-14, Spark): more than 20
+    tests failed with `CERTIFICATE_VERIFY_FAILED`. Like an office client, the
+    CA is merged with the public authorities. httpx reads `SSL_CERT_FILE`, boto3
+    `AWS_CA_BUNDLE`, requests `REQUESTS_CA_BUNDLE`; an `SSL_CERT_FILE` set by hand
+    is left alone.
     """
     if os.environ.get("SSL_CERT_FILE") or not PLATFORM_CA.is_file():
         return
@@ -144,7 +144,7 @@ def _demo_users_seeded() -> bool:
 
 
 def docker_image_exists(name: str) -> bool:
-    """Yerel Docker'da imaj var mi (testler imaj cekmez)."""
+    """Whether the image exists in local Docker (the tests do not pull images)."""
     if shutil.which("docker") is None:
         return False
     command = ["docker", "image", "inspect", name]
@@ -152,10 +152,11 @@ def docker_image_exists(name: str) -> bool:
 
 
 def job_hf_cache_mount() -> str:
-    """Is konteynerlerinin HF onbellegi: volume adi ya da (host dizini kipinde) yol.
+    """HF cache of the job containers: the volume name or (in host-directory mode) the path.
 
-    Platformdan bagimsiz hesaplar (Mac'te host egitim ortami) NVIDIA kurulumunda
-    ayni model dosyalarini bu onbellekten, egitim imajinda, agsiz okur.
+    Platform-independent accounts (the host training environment on the Mac) read the
+    same model files from this cache on the NVIDIA install, inside the training image,
+    without network.
     """
     data_dir = _dotenv().get("AKORT_DATA_DIR")
     return os.environ.get("AKORT_HF_CACHE_VOLUME") or (
@@ -174,7 +175,7 @@ _SESSION_LOCK: list[Any] = []
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Ayni yigina karsi tek oturum (bkz. modul notu)."""
+    """A single session against the same stack (see the module note)."""
     digest = hashlib.sha1(API_URL.encode(), usedforsecurity=False).hexdigest()[:8]
     handle = (Path(tempfile.gettempdir()) / f"akort-tests-live-{digest}.lock").open("w")
     try:
@@ -205,12 +206,12 @@ def _error_code(response: httpx.Response) -> str | None:
     return body.get("code") if isinstance(body, dict) else None
 
 
-# Canli testlerin cagirdigi uclar: (yontem, somut yol) -> yanit kodlari.
+# Endpoints the live tests call: (method, concrete path) -> response codes.
 LIVE_HITS: dict[tuple[str, str], set[int]] = {}
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """Uc kapsama kayitlari (AKORT_API_HITS) oturum sonunda dosyaya yazilir."""
+    """Endpoint coverage records (AKORT_API_HITS) are written to a file at session end."""
     if not os.environ.get("AKORT_API_HITS", "").strip() or not LIVE_HITS:
         return
     from tests import api_hits
@@ -221,7 +222,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
 
 class Api:
-    """Ince HTTP istemcisi: yollar `/v1/...` bicimindedir."""
+    """Thin HTTP client: paths have the form `/v1/...`."""
 
     def __init__(self, email: str, password: str) -> None:
         self.email = email
@@ -250,14 +251,14 @@ class Api:
         self.client.headers["Authorization"] = f"Bearer {body['access_token']}"
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        """Erisim belirteci (ACCESS_TOKEN_TTL_MINUTES, varsayilan 30) dolduysa bir kez
-        yeniden giris yapip istegi tekrarlar. Arch'ta 30 dakikalik RAG modulu ortasinda
-        `token_expired` ile dusuyordu."""
+        """If the access token (ACCESS_TOKEN_TTL_MINUTES, default 30) has expired, log in
+        again once and repeat the request. On Arch the 30-minute RAG module failed midway
+        with `token_expired`."""
         response = self.client.request(method, path, **kwargs)
         if response.status_code == 401 and _error_code(response) == "token_expired":
             self._login()
             response = self.client.request(method, path, **kwargs)
-        # Uc kapsama olcumu (AKORT_API_HITS): somut yol; sablona rapor eslestirir.
+        # Endpoint coverage (AKORT_API_HITS): concrete path; the report maps it to its template.
         LIVE_HITS.setdefault((method, f"/api{path.split('?', 1)[0]}"), set()).add(
             response.status_code
         )
@@ -294,7 +295,7 @@ def admin() -> Api:
 
 @pytest.fixture(scope="session", autouse=True)
 def _catalog_has_test_models() -> None:
-    """Eksik test modellerini yonetici kataloga ekler (yalnizca meta veri; agirlik inmez)."""
+    """The admin adds missing test models to the catalog (metadata only; no weights download)."""
     if not _reachable():
         return
     admin = Api(*_admin_credentials())
@@ -315,7 +316,7 @@ def _catalog_has_test_models() -> None:
 
 @pytest.fixture(scope="session")
 def qa_accounts(admin: Api) -> Iterator[dict[str, tuple[str, str]]]:
-    """Arastirmaci ve izleyici kimlikleri: ortamdan, demo hesaplardan ya da gecici QA."""
+    """Researcher and viewer identities: from the environment, the demo accounts or temporary QA."""
     found: dict[str, tuple[str, str]] = {}
     temporary: list[str] = []
     domain = admin.email.partition("@")[2] or "example.com"
@@ -323,8 +324,8 @@ def qa_accounts(admin: Api) -> Iterator[dict[str, tuple[str, str]]]:
     for var, role, global_role in (
         ("AKORT_RESEARCHER", "researcher", "researcher"),
         ("AKORT_VIEWER", "viewer", "viewer"),
-        # Projeyi acmayan arastirmaci: projeye katkici olarak eklenir. RBAC'ta projeyi
-        # acan sahiptir (silme, arsiv dahil); "yetkisi yok" sinamalari bu hesapla yapilir.
+        # A researcher who did not create the project: added to it as a contributor. In RBAC the
+        # creator is the owner (delete and archive included); "not allowed" checks use this account.
         ("AKORT_CONTRIBUTOR", "contributor", "researcher"),
     ):
         if var in os.environ or (var in DEMO_DEFAULTS and _demo_users_seeded()):
@@ -371,12 +372,12 @@ def viewer(qa_accounts: dict[str, tuple[str, str]]) -> Api:
 
 @pytest.fixture(scope="session")
 def contributor(qa_accounts: dict[str, tuple[str, str]]) -> Api:
-    """Projeye katkici olarak eklenen arastirmaci (sahip degil): `add_member` ile ekleyin."""
+    """A researcher added to the project as a contributor (not owner): add with `add_member`."""
     return Api(*qa_accounts["contributor"])
 
 
 def add_member(owner: Api, project_id: str, member: Api, role: str = "contributor") -> None:
-    """Uyeyi projeye bu rolle ekler (zaten uyeyse rolune dokunmaz)."""
+    """Adds the member to the project with this role (an existing member keeps their role)."""
     owner.ok(
         owner.post(
             f"/v1/projects/{project_id}/members", json={"email": member.email, "role": role}
@@ -387,7 +388,7 @@ def add_member(owner: Api, project_id: str, member: Api, role: str = "contributo
 
 @pytest.fixture(scope="session")
 def qa_project(researcher: Api) -> Callable[[str], dict[str, Any]]:
-    """`qa_project("rag")` -> bu oturuma ozel, benzersiz adli bir proje."""
+    """`qa_project("rag")` -> a uniquely named project private to this session."""
     created: dict[str, dict[str, Any]] = {}
 
     def make(area: str, domain: str = "general") -> dict[str, Any]:
@@ -410,10 +411,10 @@ def qa_project(researcher: Api) -> Callable[[str], dict[str, Any]]:
 
 
 def node_hardware(api: Api, project_id: str) -> dict[str, Any]:
-    """Egitim on kontrolunun gordugu donanim: backend (cuda/mps/...), bitsandbytes destegi.
+    """Hardware seen by the training pre-check: backend (cuda/mps/...), bitsandbytes support.
 
-    /v1/infrastructure dugumun backend'ini vermez; liste tohumdan kalan cevrimdisi
-    `mock-node-0` ile de baslayabilir.
+    /v1/infrastructure does not return the node's backend; the list may also start with
+    the offline `mock-node-0` left over from the seed.
     """
     body = api.ok(
         api.post(
@@ -425,13 +426,13 @@ def node_hardware(api: Api, project_id: str) -> dict[str, Any]:
 
 
 def skip_when_host_ram_short(error_code: str | None, message: str | None) -> None:
-    """Bos host RAM'i isi kaldirmiyorsa platform bunu acikca soyler; test atlanir.
+    """If free host RAM cannot carry the job, the platform says so plainly; the test is skipped.
 
-    Masaustu acik is istasyonunda (Arch: 15 GB, editor ve ajanlar acik) vLLM ya
-    da egitim konteynerinin otomatik siniri kucuk kalir. Platform ya baslatmadan
-    nedeniyle reddeder (`... host RAM ister`) ya da konteyner sinirda durur
-    (`host_oom`, sinir yazili). Ikisi de dogru davranistir; basari yolu bu
-    makinede sinanamaz ve bu, nedeniyle atlanir. Baska her hata dusurur.
+    On a workstation with a desktop session open (Arch: 15 GB, editor and agents open) the
+    automatic limit of the vLLM or training container stays small. The platform either
+    refuses with a reason before starting (`... host RAM ister`) or the container stops
+    at the limit (`host_oom`, limit written). Both are correct behaviour; the success path
+    cannot be tested on this machine, so it is skipped with the reason. Any other error fails.
     """
     text = message or ""
     if error_code == "host_oom" or "host RAM ister" in text:
@@ -441,7 +442,7 @@ def skip_when_host_ram_short(error_code: str | None, message: str | None) -> Non
 def wait_until(
     probe: Callable[[], Any], *, timeout: float, interval: float = 3.0, what: str = "kosul"
 ) -> Any:
-    """`probe` dogru bir deger dondurene kadar bekler; son degeri dondurur."""
+    """Waits until `probe` returns a truthy value; returns the last value."""
     deadline = time.monotonic() + timeout
     last: Any = None
     while time.monotonic() < deadline:
@@ -453,7 +454,7 @@ def wait_until(
 
 
 def wait_job(api: Api, job_id: str, *, timeout: float = 1800) -> dict[str, Any]:
-    """Egitim isi terminal duruma gelene kadar bekler (gercek egitim)."""
+    """Waits until the training job reaches a terminal state (real training)."""
 
     def probe() -> dict[str, Any] | None:
         job = api.ok(api.get(f"/v1/training/jobs/{job_id}"))
@@ -464,10 +465,10 @@ def wait_job(api: Api, job_id: str, *, timeout: float = 1800) -> dict[str, Any]:
 
 @pytest.fixture
 def cleanup_checkpoints(admin: Api) -> Iterator[list[str]]:
-    """Teste kosu kimliklerini ekleyin; test bitince checkpoint'leri silinir.
+    """Add run ids to the test; their checkpoints are deleted when the test ends.
 
-    Docker diski sinirlidir ve disk esigi asilinca yeni isler kuyruga
-    alinmaz: testler kendi urettiklerini temizlemeli.
+    The Docker disk is limited and once the disk threshold is crossed new jobs are not
+    queued: tests must clean up what they produce.
     """
     run_ids: list[str] = []
     yield run_ids
@@ -489,7 +490,7 @@ def cleanup_checkpoints(admin: Api) -> Iterator[list[str]]:
             )
 
 
-# --- Oturum sonu temizligi -------------------------------------------------------
+# --- End-of-session cleanup -------------------------------------------------------
 
 
 def _items(response: httpx.Response) -> list[dict[str, Any]]:
@@ -511,12 +512,12 @@ def _pages(api: Api, path: str, **params: Any) -> list[dict[str, Any]]:
 
 
 def purge_qa_project(admin: Api, project: dict[str, Any]) -> dict[str, int]:
-    """Bir QA projesinin disk tutan ciktilarini platform uclariyla temizler.
+    """Cleans up the disk-holding outputs of a QA project through the platform endpoints.
 
-    Sira onemli: export'lar silinir; model versiyonlari arsivlenir (canli
-    versiyonun agirligi silinemez); checkpoint'ler, korumasi kaldirilip en
-    iyi olanlar dahil ACIK onayla (`allow_best`) silinir; proje arsivlenir.
-    Veri setleri kucuktur ve egitim kayitlarina bagli olabilir; dokunulmaz.
+    Order matters: exports are deleted; model versions are archived (the weights of a
+    live version cannot be deleted); checkpoints are deleted after their protection is
+    removed, the best ones included, with EXPLICIT consent (`allow_best`); the project is
+    archived. Datasets are small and may be tied to training records; they are left alone.
     """
     pid = project["id"]
     done = {"exports": 0, "versions": 0, "checkpoints": 0}
@@ -557,11 +558,11 @@ def purge_qa_project(admin: Api, project: dict[str, Any]) -> dict[str, int]:
 
 @pytest.fixture(scope="session", autouse=True)
 def _purge_session_projects() -> Iterator[None]:
-    """Oturumda acilan "QA ..." projelerini sonunda temizler.
+    """Cleans up the "QA ..." projects created in the session at its end.
 
-    Her tam kosu ~2.5 GB birakiyordu (export'lar, versiyona bagli ve en iyi
-    checkpoint'ler); disk esigi asilinca sonraki kosular 507 aliyordu.
-    `AKORT_QA_KEEP=1` ile atlanir (hata ayiklarken veriyi incelemek icin).
+    Every full run left ~2.5 GB behind (exports, version-bound and best
+    checkpoints); once the disk threshold was crossed, later runs got 507.
+    Skipped with `AKORT_QA_KEEP=1` (to inspect the data while debugging).
     """
     started = time.time()
     yield

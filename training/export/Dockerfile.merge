@@ -1,4 +1,4 @@
-# akort/export-merge:1  - adapter-only ve merged-safetensors
+# akort/export-merge:1  - adapter-only and merged-safetensors
 ARG BASE_IMAGE=akort/training-base:1
 FROM ${BASE_IMAGE}
 
@@ -8,7 +8,7 @@ RUN cp /app/export/export.py /app/export.py
 RUN chown -R trainer:trainer /app/export
 USER trainer
 
-# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+# Source commit (scripts/git_revision.sh); the repro bundle reads it from the label.
 ARG GIT_REVISION=unknown
 LABEL org.opencontainers.image.revision="${GIT_REVISION}"
 

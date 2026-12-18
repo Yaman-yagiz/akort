@@ -4,12 +4,12 @@ import { tr } from '@/i18n/tr'
 import { HYPERPARAMETER_KEYS, paramDoc } from './hyperparameters'
 
 /**
- * Bu sozluk arayuzde teknik bir kullaniciya gosterilir. Iki sey onemli:
- * iki dilin ayrismamasi ve icerigin gercekten aciklayici olmasi —
- * "ogrenme orani ogrenme oranidir" turu bos metin ise yaramaz.
+ * This dictionary is shown to a technical user in the UI. Two things matter:
+ * the two languages must not diverge, and the content must really explain
+ * something — empty text like "the learning rate is the learning rate" is useless.
  *
- * Metinler i18n dosyalarindadir (`hyper.*`); anahtar esitligi ayrica
- * `i18n.test.ts` ile de denetlenir.
+ * The texts are in the i18n files (`hyper.*`); key equality is also checked
+ * by `i18n.test.ts`.
  */
 
 type Entry = { what: string; effect: string; note?: string }
@@ -42,7 +42,7 @@ describe('hiperparametre sozlugu', () => {
   })
 
   it('not alani iki dilde de ya var ya yok', () => {
-    // Tek dilde not gostermek, dil degistirince bilginin kaybolmasi demek.
+    // Showing a note in only one language means the information is lost when the language changes.
     for (const key of HYPERPARAMETER_KEYS) {
       expect(Boolean(EN[key]!.note), `${key}: not tutarsiz`).toBe(Boolean(TR[key]!.note))
     }
@@ -55,7 +55,7 @@ describe('hiperparametre sozlugu', () => {
   })
 
   it('Turkce metinler dogru yazimla (aksanli harflerle) yazilmis', () => {
-    // Eski dosya ASCII Turkce tasiyordu ("Ogrenme orani", "icin").
+    // The old file carried ASCII Turkish ("Ogrenme orani", "icin").
     const ascii = /\b(icin|degil|cok|ogrenme|agirlik|dogrulama|sinif|buyuk|kucuk|yuksek|dusuk)\b/i
     for (const key of HYPERPARAMETER_KEYS) {
       for (const field of ['what', 'effect', 'note'] as const) {
@@ -66,7 +66,7 @@ describe('hiperparametre sozlugu', () => {
   })
 
   it('her aciklamanin formda bir etiketi var', () => {
-    // Etiketi olmayan bir aciklama hicbir alana baglanmaz; yetim kalir.
+    // A description without a label is not linked to any field; it is orphaned.
     const labels = en.trainingForm.params as Record<string, string>
     for (const key of HYPERPARAMETER_KEYS) {
       expect(labels[key], `${key}: trainingForm.params etiketi yok`).toBeDefined()
@@ -78,9 +78,9 @@ describe('hiperparametre sozlugu', () => {
     expect(paramDoc(key, 'tr')?.what).toBe(TR[key]!.what)
     expect(paramDoc(key, 'tr-TR')?.what).toBe(TR[key]!.what)
     expect(paramDoc(key, 'en')?.what).toBe(EN[key]!.what)
-    // Bilinmeyen dil Ingilizce'ye duser (varsayilan dil).
+    // An unknown language falls back to English (the default language).
     expect(paramDoc(key, 'de')?.what).toBe(EN[key]!.what)
-    // Notu olan ve olmayan girisler ayni bicimde doner.
+    // Entries with and without a note come back in the same shape.
     expect(paramDoc('learning_rate', 'en')?.note).toBe(EN.learning_rate!.note)
     expect(paramDoc('max_steps', 'en')?.note).toBeUndefined()
   })
@@ -90,7 +90,7 @@ describe('hiperparametre sozlugu', () => {
   })
 
   it('en sik kullanilan parametreler kapsanmis', () => {
-    // 10+ sablonda gecen ortak parametreler mutlaka aciklanmali.
+    // Common parameters used in 10+ templates must be explained.
     const shared = [
       'learning_rate',
       'per_device_batch_size',

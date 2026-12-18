@@ -1,6 +1,6 @@
-"""Model registry: ModelVersion durum makinesi ve promote kapisi (Bolum 12.4).
+"""Model registry: ModelVersion state machine and promote gate (Section 12.4).
 
-MLflow Model Registry KULLANILMAZ; tek dogruluk kaynagi bu tablodur.
+MLflow Model Registry is NOT used; this table is the single source of truth.
 """
 
 from __future__ import annotations
@@ -35,8 +35,8 @@ ALLOWED_STATUS_TRANSITIONS: dict[ModelVersionStatus, frozenset[ModelVersionStatu
 
 
 def is_better(key: str, candidate: float, incumbent: float) -> bool:
-    # Yon kurali tek yerde: metric_semantics (panel, checkpoint secimi ve
-    # saklama ayni kurali kullanir).
+    # The direction rule lives in one place: metric_semantics (the panel, checkpoint
+    # selection and retention use the same rule).
     from app.services.metric_semantics import is_better as _is_better
 
     return _is_better(key, candidate, incumbent)
@@ -122,10 +122,10 @@ async def current_promoted(
 
 
 def _latency_delta(candidate: dict[str, Any], incumbent: dict[str, Any]) -> dict[str, Any]:
-    """Iki degerlendirmenin gecikme farki.
+    """Latency difference between two evaluations.
 
-    Olculmediyse uydurulmaz: `measured: False` doner ve arayuz bunu
-    "olculmedi" diye gosterir.
+    If it was not measured, nothing is made up: `measured: False` is returned
+    and the UI shows it as "not measured".
     """
     left = candidate.get("latency") or {}
     right = incumbent.get("latency") or {}
@@ -149,17 +149,17 @@ def _latency_delta(candidate: dict[str, Any], incumbent: dict[str, Any]) -> dict
 def _significance(
     candidate: dict[str, Any], incumbent: dict[str, Any], metric: str
 ) -> dict[str, Any]:
-    """Iki sonuc arasindaki fark olcum belirsizliginden buyuk mu?
+    """Is the difference between two results larger than the measurement uncertainty?
 
-    Iki sinyal birlikte verilir:
+    Two signals are given together:
 
-      - `intervals_overlap`: guven araliklari kesisiyorsa fark tek basina
-        kanit degildir.
-      - `below_detectable`: gold set bu buyuklukte bir farki ayirt
-        edemeyecek kadar kucukse, fark her halukarda gurultudur.
+      - `intervals_overlap`: if the confidence intervals overlap, the difference
+        alone is not evidence.
+      - `below_detectable`: if the gold set is too small to tell apart a
+        difference of this size, the difference is noise either way.
 
-    Karar DEGISTIRILMEZ - kapi yine birincil metrige gore calisir. Burada
-    yapilan, kullaniciya farkin ne kadar guvenilir oldugunu SOYLEMEKTIR.
+    The decision is NOT changed - the gate still works on the primary metric.
+    What happens here is TELLING the user how reliable the difference is.
     """
     result: dict[str, Any] = {"metric": metric}
     candidate_confidence = candidate.get("confidence") or {}
@@ -176,10 +176,10 @@ def _significance(
             bool(c.get("underpowered")) for c in (candidate_confidence, incumbent_confidence)
         )
 
-    # Esik iki taraftan HANGISINDE varsa oradan okunur. Eski bir
-    # degerlendirme (bu ozellik eklenmeden once kosmus) `confidence`
-    # tasimaz; tek tarafli veri yuzunden anlamlilik sessizce
-    # hesaplanmamasindansa, var olan taraf kullanilir.
+    # The threshold is read from WHICHEVER of the two sides has it. An old
+    # evaluation (run before this feature was added) does not carry
+    # `confidence`; rather than silently skipping significance because of
+    # one-sided data, the side that has it is used.
     detectable = candidate_confidence.get(
         "minimum_detectable_difference"
     ) or incumbent_confidence.get("minimum_detectable_difference")
@@ -195,8 +195,8 @@ def _significance(
     right = (incumbent_confidence.get("intervals") or {}).get(metric)
     from app.services.comparison import intervals_overlap
 
-    # Ortusme TEK yerde tanimli; karsilastirma ekrani da ayni fonksiyonu
-    # kullanir. Iki ayri tanim ayni iki sonuca iki farkli hukum verebilirdi.
+    # Overlap is defined in ONE place; the comparison screen uses the same function.
+    # Two separate definitions could give two different verdicts on the same two results.
     overlap = intervals_overlap(left, right)
     if overlap is not None:
         result["candidate_interval"] = left
@@ -207,21 +207,22 @@ def _significance(
 
 
 def _reason(code: str, **params: Any) -> dict[str, Any]:
-    """Kapi gerekcesinin kodlu cumlesi: arayuz `promoteGate.<kod>`dan kurar."""
+    """Coded sentence for the gate reason: the UI builds it from `promoteGate.<code>`."""
     return {"code": code, "params": params}
 
 
 async def evaluate_promote_gate(session: AsyncSession, version: ModelVersion) -> PromoteGateResult:
-    """Terfi kapisi: gold set sonucu VE uyum dosyasi.
+    """Promotion gate: gold set result AND compliance file.
 
-    Iki kapi birlikte degerlendirilir. Gold set kapisi "bu versiyon
-    oncekinden iyi mi" sorusunu, kanit kapisi "bu versiyonun nasil
-    uretildigi belgelenmis mi" sorusunu yanitlar. Ikincisi eksikse
-    terfi ENGELLENIR; kullanici gerekce yazarak gecebilir ve gerekce
-    hem denetim kaydina hem uyum dosyasinin terfi kaydina duser.
+    The two gates are evaluated together. The gold set gate answers "is this
+    version better than the previous one", the evidence gate answers "is it
+    documented how this version was produced". If the latter is missing,
+    promotion is BLOCKED; the user can pass by writing a justification, and the
+    justification goes both to the audit log and to the promotion record of the
+    compliance file.
 
-    "Olculmedi" sessizce gecilmez: eskiden gold set tanimli degilse
-    kapi hic uygulanmiyordu ve hicbir kanit istenmeden terfi oluyordu.
+    "Not measured" is not passed silently: previously, if no gold set was defined,
+    the gate was not applied at all and promotion happened without any evidence.
     """
     from app.services import dossier as dossier_service
 
@@ -246,8 +247,8 @@ async def evaluate_promote_gate(session: AsyncSession, version: ModelVersion) ->
                 "requires_override": True,
             }
         )
-    # Gold kapisi zaten engelliyorsa iki gerekce BIRLIKTE yazilir; birini
-    # gizlemek, override yazan kisiyi eksik bilgiyle karar vermeye iter.
+    # If the gold gate already blocks, both reasons are written TOGETHER; hiding
+    # one would push the person writing the override to decide with partial information.
     return result.model_copy(
         update={
             "reason": f"{result.reason} Ayrica: {gap_reason}",
@@ -261,10 +262,10 @@ async def evaluate_promote_gate(session: AsyncSession, version: ModelVersion) ->
 
 
 async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> PromoteGateResult:
-    """Gold set kapisi (Bolum 12.4).
+    """Gold set gate (Section 12.4).
 
-    Mevcut `promoted` versiyondan kotu sonuc promote'u ENGELLER; kullanici
-    gerekce yazarak override edebilir (audit log'a duser).
+    A result worse than the current `promoted` version BLOCKS promote; the user
+    can override by writing a justification (it goes to the audit log).
     """
 
     if version.is_mock:
@@ -343,8 +344,8 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
 
     mismatch = precision_mismatch(suite, candidate_run, incumbent_run)
     if mismatch is not None:
-        # 4-bit tabanla olculen eski bir sonuc bf16 olcumle kiyaslanamaz
-        # (QLoRA adaptoru 4-bit tabanda 1,000, bf16'da 0,470 aldi).
+        # An old result measured on a 4-bit base cannot be compared with a bf16
+        # measurement (the QLoRA adapter scored 1.000 on the 4-bit base, 0.470 on bf16).
         return PromoteGateResult(
             allowed=False,
             reason=(
@@ -385,13 +386,13 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
         "incumbent": incumbent_value,
         "incumbent_version_id": str(incumbent.id),
         "incumbent_version_no": incumbent.version_no,
-        # Kalite tek basina karar verdirmez. Terfi ekraninda "dogruluk
-        # artti ama gecikme de artti" gorulebilsin diye maliyet de tasinir.
+        # Quality alone does not decide. Cost is carried too, so the promotion screen
+        # can show "accuracy went up but so did latency".
         "latency": _latency_delta(candidate_metrics, incumbent_metrics),
-        # Fark GURULTU mu? Kapi eskiden iki sayiyi karsilastirip karar
-        # veriyor, aradaki farkin olcum belirsizliginden buyuk olup
-        # olmadigini SOYLEMIYORDU. 51 orneklik bir gold set'te %5'lik bir
-        # fark ayirt edilemez; kapi onu "iyi" sayip terfi ettiriyordu.
+        # Is the difference NOISE? The gate used to compare two numbers and decide,
+        # without SAYING whether the gap between them was larger than the
+        # measurement uncertainty. On a 51-sample gold set a 5% difference cannot be
+        # told apart; the gate counted it as "better" and promoted.
         "significance": _significance(candidate_metrics, incumbent_metrics, primary_key),
     }
 
@@ -409,8 +410,8 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
     better = is_better(primary_key, candidate_value, incumbent_value)
     comparison["is_better"] = better
     comparison["delta"] = round(candidate_value - incumbent_value, 6)
-    # Fark olcum belirsizliginden kucukse bu SOYLENIR. Terfi yine mumkun;
-    # engellenen sey sessizce "iyi" denmesidir.
+    # If the difference is smaller than the measurement uncertainty, this is SAID.
+    # Promotion is still possible; what is blocked is silently calling it "better".
     significance = comparison["significance"]
     noise = isinstance(significance, dict) and bool(
         significance.get("below_detectable") or significance.get("intervals_overlap")
@@ -438,10 +439,10 @@ async def _evaluate_gold_gate(session: AsyncSession, version: ModelVersion) -> P
             incumbent_metrics=incumbent_metrics,
             comparison=comparison,
         )
-    # Iki deger BIREBIR ayniysa "kotu" demek yanlistir; fark yoktur.
-    # Fark olcum esiginin altindaysa da "kotu" demek, olculemeyen bir seyi
-    # olculmus gibi gostermektir. Ikisinde de promote ENGELLENIR (kanit
-    # yoksa terfi yok) ama gerekce dogru yazilir.
+    # If the two values are EXACTLY equal, saying "worse" is wrong; there is no
+    # difference. If the difference is below the measurement threshold, saying
+    # "worse" presents something unmeasurable as measured. In both cases promote
+    # is BLOCKED (no evidence, no promotion) but the reason is written correctly.
     difference = abs(candidate_value - incumbent_value)
     if difference == 0:
         blocked_reason = (
@@ -535,7 +536,7 @@ async def change_status(
                     code="promote_gate_override_required",
                     detail={"gate": gate.model_dump()},
                 )
-        # Ayni model icin yalnizca tek promoted versiyon.
+        # Only one promoted version per model.
         incumbent = await current_promoted(session, version.fine_tuned_model_id)
         if incumbent is not None and incumbent.id != version.id:
             incumbent.status = str(ModelVersionStatus.ARCHIVED)
@@ -547,10 +548,10 @@ async def change_status(
     if target == ModelVersionStatus.ARCHIVED:
         version.archived_at = utcnow()
     else:
-        # Arsivden donen versiyon yeniden canlidir. Eskiden arsiv zamani
-        # kaliyordu: checkpoint silme kapisi yalnizca `archived_at` bos
-        # versiyonlari "kullanimda" saydigi icin taslaga donmus versiyonun
-        # agirliklari silinebiliyor, pano da onu sayimdan dusuruyordu.
+        # A version coming back from the archive is live again. The archive time used
+        # to stay: since the checkpoint deletion gate counted only versions with an empty
+        # `archived_at` as "in use", the weights of a version returned to draft could be
+        # deleted, and the dashboard dropped it from the count.
         version.archived_at = None
 
     version.status = str(target)
@@ -561,8 +562,8 @@ async def change_status(
 async def _emit_gate_blocked(
     session: AsyncSession, version: ModelVersion, *, gate: str, reason: str
 ) -> None:
-    """Kapi takildiginda webhook. Hata yukselmeden ONCE ve ayri oturumda:
-    istegin geri alinmasi bildirimi silmez."""
+    """Webhook when the gate blocks. BEFORE the error is raised and in a separate
+    session: rolling back the request does not erase the notification."""
     from app.services import webhooks
 
     await webhooks.emit(
@@ -584,8 +585,8 @@ async def set_gold_suite(
         existing = await gold_suite(session, suite.project_id)
         if existing is not None and existing.id != suite.id:
             existing.is_gold = False
-            # Kismi tekil indeks ertelenemez: eski gold once yazilmali,
-            # yoksa ayni flush'ta iki gold gorulur.
+            # A partial unique index cannot be deferred: the old gold must be written
+            # first, otherwise the same flush sees two golds.
             await session.flush()
     suite.is_gold = is_gold
     await session.flush()

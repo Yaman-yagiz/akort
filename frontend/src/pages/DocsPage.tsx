@@ -24,11 +24,11 @@ import { cn } from '@/lib/utils'
 const MIN_QUERY = 2
 
 /**
- * Uygulama ici Kilavuz: solda bolumler, ortada bolum, sagda "Bu sayfada".
+ * In-app Guide: chapters on the left, the chapter in the middle, "Bu sayfada" on the right.
  *
- * Bolumler Markdown dosyalaridir ve yalnizca acilinca iner (`lib/docs`).
- * Arama ilk harfte tum bolumleri bir kez indirir; sonuclar basliga gore
- * parcalanmis bolumlerden gelir ve tiklaninca o basliga gidilir.
+ * Chapters are Markdown files and are downloaded only when opened (`lib/docs`).
+ * Search downloads all chapters once on the first letter; results come from
+ * chapters split by heading, and a click goes to that heading.
  */
 export default function DocsPage() {
   const { t, i18n } = useTranslation()
@@ -69,7 +69,7 @@ export default function DocsPage() {
     [searching, query, everything.data, language],
   )
 
-  // Bolum ya da capa degisince: capa varsa ona, yoksa sayfanin basina.
+  // When the chapter or anchor changes: scroll to the anchor if any, else to the top of the page.
   useEffect(() => {
     if (!source || searching) return
     const id = decodeURIComponent(location.hash.replace(/^#/, ''))

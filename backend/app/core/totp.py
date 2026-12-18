@@ -1,14 +1,13 @@
-"""Zamana dayali tek kullanimlik parola (TOTP, RFC 6238 / HOTP, RFC 4226).
+"""Time-based one-time password (TOTP, RFC 6238 / HOTP, RFC 4226).
 
-Kimlik dogrulayici uygulamalarin (Google Authenticator, Microsoft
-Authenticator, 1Password, Bitwarden...) ortak varsayilanlari kullanilir:
-HMAC-SHA1, 6 hane, 30 saniye. Baska bir deger secmek bazi uygulamalarda
-sessizce yanlis kod uretir.
+The common defaults of authenticator apps (Google Authenticator, Microsoft
+Authenticator, 1Password, Bitwarden...) are used: HMAC-SHA1, 6 digits,
+30 seconds. Choosing another value silently produces wrong codes in some apps.
 
-Saat kaymasi icin bir adim once ve sonrasi kabul edilir (toplam ~90 sn).
-Ayni kodun ikinci kez kullanilmasi cagiranin tuttugu son adimla engellenir
-(`after_step`): gozetlenen ya da araya girilerek yakalanan bir kod, gecerli
-oldugu 30 saniye icinde yeniden kullanilamaz.
+For clock drift, one step before and after is accepted (~90 s in total).
+Reuse of the same code is blocked by the last step the caller keeps
+(`after_step`): a code that was observed or intercepted cannot be reused
+within the 30 seconds it is valid.
 """
 
 from __future__ import annotations
@@ -24,12 +23,12 @@ from urllib.parse import quote, urlencode
 PERIOD = 30
 DIGITS = 6
 WINDOW = 1
-# 160 bit: RFC 4226'nin onerdigi SHA-1 anahtar uzunlugu.
+# 160 bits: the SHA-1 key length recommended by RFC 4226.
 SECRET_BYTES = 20
 
 
 def new_secret() -> str:
-    """Base32 (dolgusuz) rastgele sir: uygulamaya elle de girilebilir."""
+    """Random Base32 (unpadded) secret: can also be typed into the app by hand."""
     return base64.b32encode(secrets.token_bytes(SECRET_BYTES)).decode("ascii").rstrip("=")
 
 
@@ -65,10 +64,10 @@ def match(
     after_step: int | None = None,
     window: int = WINDOW,
 ) -> int | None:
-    """Kod gecerliyse eslesen adimi, degilse None dondurur.
+    """Return the matching step if the code is valid, otherwise None.
 
-    `after_step` ve oncesindeki adimlar reddedilir (tekrar kullanim).
-    Karsilastirma sabit zamanlidir.
+    `after_step` and earlier steps are rejected (reuse).
+    The comparison is constant-time.
     """
     candidate = normalize(code)
     if len(candidate) != DIGITS or not candidate.isdigit():
@@ -77,7 +76,7 @@ def match(
     now = step_at(at)
     matched: int | None = None
     for current in range(now - window, now + window + 1):
-        # Erken cikilmaz: her adim denenir (zamanlama sizintisi yok).
+        # No early exit: every step is tried (no timing leak).
         if hmac.compare_digest(hotp(key, current), candidate) and (
             after_step is None or current > after_step
         ):
@@ -86,7 +85,7 @@ def match(
 
 
 def provisioning_uri(secret: str, account: str, issuer: str) -> str:
-    """Kimlik dogrulayici uygulamanin okudugu `otpauth://` adresi (QR icerigi)."""
+    """The `otpauth://` URI an authenticator app reads (QR content)."""
     label = quote(f"{issuer}:{account}", safe="@:")
     query = urlencode(
         {

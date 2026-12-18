@@ -1,9 +1,9 @@
-"""Is konteynerlerinin gozetimi (docs/security.md P9).
+"""Supervision of job containers (docs/security.md P9).
 
-Konteyner onu baslatan kosucudan bagimsiz yasar. arq kosucuyu iptal ettiginde
-(zaman asimi, worker kapanisi) ya da worker oldugunde konteyner kosmaya devam
-ediyordu: kimse onu beklemiyor, silmiyor; Spark'in paylasilan belleginde bir
-sonraki isle birlikte makineyi kilitleyebilirdi.
+A container lives independently of the runner that started it. When arq cancelled
+the runner (timeout, worker shutdown) or the worker died, the container kept
+running: nobody waited for it or removed it; on Spark's shared memory it could lock
+up the machine together with the next job.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 class FakeProvider(ComputeProvider):
-    """Gercek saglayicinin gozetimle ilgili yuzu; digerleri kullanilmaz."""
+    """The supervision-related face of the real provider; the rest is unused."""
 
     kind = "fake"
 
@@ -69,7 +69,7 @@ class FakeProvider(ComputeProvider):
         return {}
 
 
-# --- Birim ---------------------------------------------------------------------------
+# --- Unit ----------------------------------------------------------------------------
 
 
 def test_a_cancellation_after_the_time_limit_is_a_timeout() -> None:
@@ -81,8 +81,8 @@ def test_a_cancellation_after_the_time_limit_is_a_timeout() -> None:
 
 
 def test_the_job_token_outlives_the_longest_job() -> None:
-    """12 saatlik belirtecle 20 saatlik egitim 12. saatte olay gonderemezdi;
-    kalp atisi kesilir, is `orphaned` sayilirdi."""
+    """With a 12-hour token, a 20-hour training could not send events at hour 12;
+    the heartbeat would stop and the job would be counted as `orphaned`."""
     from app.core.config import Settings
 
     settings = Settings(_env_file=None, secret_key="x" * 64, training_job_timeout_hours=48)  # type: ignore[call-arg]
@@ -116,8 +116,8 @@ def test_the_gpu_worker_limit_and_the_token_come_from_the_same_setting() -> None
 
 
 def test_every_container_runner_is_supervised() -> None:
-    """Dort kosucu da konteyneri gozetim altinda bekler; biri unutulursa
-    ayni sinif hata o yolda geri gelir."""
+    """All four runners wait for the container under supervision; if one is forgotten,
+    the same class of bug comes back on that path."""
     for name in ("runner", "export_runner", "evaluation_runner", "rag_runner"):
         text = (REPO / "backend" / "app" / "workers" / f"{name}.py").read_text(encoding="utf-8")
         assert "supervision.supervise(" in text, name
@@ -138,7 +138,7 @@ def test_workers_get_time_to_stop_their_containers() -> None:
         assert int(grace.rstrip("s")) > STOP_GRACE_SECONDS + 15, name
 
 
-# --- Kosucu tarafi -------------------------------------------------------------------
+# --- Runner side ---------------------------------------------------------------------
 
 
 @pytest.mark.integration
@@ -165,9 +165,9 @@ async def test_a_cancelled_runner_stops_its_container_and_closes_the_record() ->
     await asyncio.wait_for(entered.wait(), 5)
     await asyncio.sleep(0.05)
     redis = await get_redis()
-    assert await redis.exists(supervision.lease_key(handle))  # kosucu yasiyor
+    assert await redis.exists(supervision.lease_key(handle))  # the runner is alive
 
-    task.cancel()  # arq: worker kapaniyor
+    task.cancel()  # arq: the worker is shutting down
     with pytest.raises(asyncio.CancelledError):
         await task
     assert provider.terminated == [(handle, supervision.STOP_GRACE_SECONDS)]
@@ -189,9 +189,9 @@ async def test_a_runner_that_finishes_normally_leaves_the_container_to_its_own_c
 @pytest.mark.integration
 @requires_docker
 async def test_a_runner_error_stops_the_container_and_closes_the_record() -> None:
-    """Kosucu beklerken beklenmedik bir istisna alirsa konteyner kirasi dusene
-    kadar kosmaz, kayit "sahipsiz" diye kapanmaz, is dizini kalmaz
-    (2026-10-09: 20,2 GB'lik dizin elle silindi)."""
+    """If the runner gets an unexpected exception while waiting, the container does not
+    run until the lease expires, the record does not close as "ownerless", and no job
+    directory is left behind (2026-10-09: a 20.2 GB directory was deleted by hand)."""
     from app.services.queue import get_redis
     from app.workers import supervision
 
@@ -234,7 +234,7 @@ async def test_an_error_the_runner_handles_itself_is_left_alone() -> None:
     assert closed == []
 
 
-# --- Supurucu ------------------------------------------------------------------------
+# --- Sweeper -------------------------------------------------------------------------
 
 
 async def _training_job(project_id: uuid.UUID, status: str = "running") -> uuid.UUID:
@@ -313,7 +313,7 @@ async def test_the_reaper_stops_only_workloads_without_a_living_runner(
     assert job.status == "orphaned"
     assert "sahipsiz" in (job.error_message or "")
     assert any(e.payload_json.get("reason") == supervision.REASON_UNSUPERVISED for e in events)
-    # Bitmis is kaydina dokunulmaz.
+    # A finished job record is not touched.
     finished, _ = await _job(finished_job)
     assert finished.status == "completed"
 
@@ -380,8 +380,8 @@ def settings_hours() -> int:
 @pytest.mark.parametrize("training", [True, False])
 @pytest.mark.parametrize("reason", ["timeout", "worker_stopped", "unsupervised", "runner_error"])
 def test_every_interruption_sentence_is_translated(reason: str, training: bool) -> None:
-    """Arayuz cumleyi `failure_text` ile taniyip iki dilde gosterir; tanimazsa
-    Turkce ozet Ingilizce arayuzde oldugu gibi kalirdi."""
+    """The UI recognizes the sentence via `failure_text` and shows it in both languages;
+    otherwise the Turkish summary would stay as is in the English UI."""
     from app.services import failure_text
     from app.workers.supervision import interrupted_message
 
@@ -394,7 +394,7 @@ def test_every_interruption_sentence_is_translated(reason: str, training: bool) 
         assert detail == {"hours": 6}
 
 
-# --- Saglayicilar --------------------------------------------------------------------
+# --- Providers -----------------------------------------------------------------------
 
 
 def _spec(run_id: uuid.UUID) -> RunSpec:
@@ -411,7 +411,7 @@ def _spec(run_id: uuid.UUID) -> RunSpec:
 
 
 def _spawn_sleeper() -> subprocess.Popen[bytes]:
-    """Egitim sureci gibi kendi oturumunda baslayan bir surec."""
+    """A process that starts in its own session, like the training process."""
     return subprocess.Popen(
         [sys.executable, "-c", "import time; time.sleep(300)"],
         start_new_session=True,
@@ -422,8 +422,8 @@ def _spawn_sleeper() -> subprocess.Popen[bytes]:
 async def test_a_host_process_left_by_a_dead_worker_is_found_and_stopped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mac: is sureci kendi oturumunda baslar; worker Ctrl-C ile kapaninca
-    sinyal ona ulasmaz. Baska bir worker (yeni surec) onu kayittan bulur."""
+    """Mac: the job process starts in its own session; when the worker stops with Ctrl-C
+    the signal does not reach it. Another worker (a new process) finds it from the record."""
     from app.compute import local_process
     from app.core.config import settings
 
@@ -431,7 +431,7 @@ async def test_a_host_process_left_by_a_dead_worker_is_found_and_stopped(
     process = _spawn_sleeper()
     try:
         local_process._record_workload(process.pid, _spec(uuid.uuid4()))
-        # Olmus bir surecin kaydi: pid yeniden kullanilmis olabilir, dokunulmaz.
+        # The record of a dead process: the pid may have been reused, it is not touched.
         (tmp_path / local_process.WORKLOAD_DIR_NAME / "999999.json").write_text(
             '{"pid": 999999, "create_time": 1.0, "job_id": null, "run_id": null,'
             ' "template_key": "x", "started_at": "2026-01-01T00:00:00+00:00"}',
@@ -482,7 +482,7 @@ async def test_docker_workloads_are_listed_and_terminated_by_label() -> None:
         assert len(found) == 1 and found[0].running and found[0].started_at is not None
         await provider.terminate(found[0].handle, grace_seconds=1)
         assert not [w for w in await provider.list_workloads() if w.run_id == run_id]
-        # Ikinci kez durdurmak (iki worker ayni anda supurdu) hata vermez.
+        # Stopping a second time (two workers swept at once) raises no error.
         await provider.terminate(found[0].handle, grace_seconds=1)
     finally:
         with contextlib.suppress(docker.errors.NotFound):

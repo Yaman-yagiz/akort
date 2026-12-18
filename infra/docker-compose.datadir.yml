@@ -1,34 +1,34 @@
-# Kalici veriyi named volume'ler yerine HOST dizinlerinde tutar (H10).
+# Keeps persistent data in HOST directories instead of named volumes (H10).
 #
-# Kullanim (diger overlay'lerle birlikte, EN SONA):
-#   .env:  AKORT_DATA_DIR=/srv/akort        (MUTLAK yol)
+# Usage (together with the other overlays, LAST):
+#   .env:  AKORT_DATA_DIR=/srv/akort        (ABSOLUTE path)
 #   docker compose --env-file .env -f infra/docker-compose.yml \
 #     -f infra/docker-compose.gpu.yml -f infra/docker-compose.datadir.yml up -d
 #   (make up-gpu DATADIR=1 / make up-spark DATADIR=1)
 #
-# Neden: disk yerlesimi gorunur ve yedeklenebilir olur (Docker data-root'un
-# icinde kaybolmaz); buyuk HF onbellegi ve calisma alanlari ayri bir diske
-# alinabilir. Ayrica Docker Engine < 26'da (volume subpath yok) is dizinini
-# egitim konteynerine baglamanin yoludur.
+# Why: the disk layout becomes visible and can be backed up (it is not lost
+# inside Docker's data-root); the large HF cache and the workspaces can be moved
+# to a separate disk. It is also the way to mount the job directory into the
+# training container on Docker Engine < 26 (no volume subpath).
 #
-# Docker-out-of-Docker yol eslemesi: is dizini worker'a host'taki AYNI mutlak
-# yolla baglanir (`${AKORT_DATA_DIR}/workspaces` iki tarafta da ayni).
-# Worker `<yol>/<kosu>` yazar; egitim konteynerini baslatan daemon ayni yolu
-# host'ta bulur. Egitim konteynerine bind Mount API'siyle gecer: host'ta
-# olmayan kaynak sessizce yaratilmaz, launch acik bir hatayla duser.
+# Docker-out-of-Docker path mapping: the job directory is mounted into the worker
+# at the SAME absolute path as on the host (`${AKORT_DATA_DIR}/workspaces` on both
+# sides). The worker writes `<path>/<run>`; the daemon that starts the training
+# container finds the same path on the host. It reaches the training container via
+# the bind Mount API: a missing host source is not created silently, launch fails clearly.
 #
-# Bir kez hazirlayin (uid 1000 = worker ve egitim konteyneri kullanicisi):
+# Prepare once (uid 1000 = the worker and training container user):
 #   sudo install -d -o 1000 -g 1000 "$AKORT_DATA_DIR"/{workspaces,hf-cache,checkpoints}
 #   sudo install -d "$AKORT_DATA_DIR"/{postgres,redis,s3}
 #
-# UYARI: mevcut named volume'lerdeki veri buraya KENDILIGINDEN tasinmaz.
-# Tasima: once `make backup`, sonra bu overlay ile `scripts/restore.sh --yes`.
+# WARNING: data in existing named volumes is NOT moved here automatically.
+# To move it: first `make backup`, then `scripts/restore.sh --yes` with this overlay.
 
 x-datadir-env: &datadir-env
   HOST_WORKSPACE_ROOT: ${AKORT_DATA_DIR:?AKORT_DATA_DIR mutlak bir yol olmali (or. /srv/akort)}/workspaces
-  # Named volume alt dizini kipi kapatilir: yol iki tarafta ayni.
+  # Named volume subdirectory mode is turned off: the path is the same on both sides.
   TRAINING_WORKSPACE_VOLUME: ""
-  # Mutlak yol = bind (volume adi degil).
+  # Absolute path = bind (not a volume name).
   TRAINING_HF_CACHE_VOLUME: ${AKORT_DATA_DIR}/hf-cache
 
 services:

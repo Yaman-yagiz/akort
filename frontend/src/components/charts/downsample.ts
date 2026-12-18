@@ -1,11 +1,12 @@
 /**
- * Sekil koruyan seyreltme (min/max kovalari) - sunucudaki
- * `backend/app/services/metric_sampling.py` ile ayni kural.
+ * Shape-preserving downsampling (min/max buckets) - the same rule as
+ * `backend/app/services/metric_sampling.py` on the server.
  *
- * Seri esit sayida noktadan olusan kovalara bolunur; her kovadan en kucuk ve
- * en buyuk deger (sirasiyla) alinir. Ilk ve son nokta HER ZAMAN korunur, cikti
- * `maxPoints`'i asmaz. Her k'inci noktayi almak ya da ortalamak kayip
- * patlamasi gibi tek adimlik sivrileri grafikten silerdi.
+ * The series is split into buckets with an equal number of points; from each
+ * bucket the smallest and largest value are taken (in order). The first and last
+ * points are ALWAYS kept; the output does not exceed `maxPoints`. Taking every
+ * k-th point or averaging would erase one-step spikes such as loss explosions
+ * from the chart.
  */
 
 export const MIN_POINTS = 4
@@ -51,10 +52,10 @@ export function downsampleMinMax<T>(
 }
 
 /**
- * Sinirli bir diziye yeni noktalari ekler; sinir asilirsa dizi, sekli
- * korunarak sinirin YARISINA seyreltilir. Boylece her ekleme O(sinir) kalir
- * ve canli akista dizi sinirsiz buyumez (her olayda tum seriyi kopyalamak
- * kosu boyunca O(n^2) idi).
+ * Appends new points to a bounded array; when the bound is exceeded the array
+ * is downsampled, keeping its shape, to HALF the bound. So each append stays
+ * O(bound) and the array does not grow without limit on the live stream
+ * (copying the whole series on every event was O(n^2) over a run).
  */
 export function appendBounded<T>(
   series: readonly T[],

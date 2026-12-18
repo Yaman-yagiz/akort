@@ -1,4 +1,4 @@
-"""Whisper LoRA ile ASR ince ayari (Faz 7, Bolum 11)."""
+"""ASR fine-tuning with Whisper LoRA (Phase 7, Section 11)."""
 
 from __future__ import annotations
 
@@ -50,9 +50,9 @@ from common.reporter import (
 )
 from common.resume import prepare_resume
 
-# Whisper katman adlari. Onayarlar LLM sablonlariyla ayni anlami tasir:
-# eskiden `attention+mlp` yalnizca dikkat katmanlarina, `all-linear` ise
-# q/v'ye dusuyordu (S10) - secilen ayar egitimi degistirmiyordu.
+# Whisper layer names. The presets mean the same as in the LLM templates:
+# `attention+mlp` used to map only to the attention layers and `all-linear`
+# to q/v (S10) - the chosen setting did not change training.
 WHISPER_ATTENTION = ["q_proj", "k_proj", "v_proj", "out_proj"]
 WHISPER_MLP = ["fc1", "fc2"]
 
@@ -72,10 +72,10 @@ def whisper_target_modules(config: dict[str, Any]) -> Any:
 
 
 def asr_metric_key(config: dict[str, Any]) -> str:
-    """Checkpoint ve erken durdurma metrigi: gercekten URETILEN WER.
+    """Checkpoint and early-stopping metric: the WER that is actually PRODUCED.
 
-    `report_normalized_wer=False` iken `wer_normalized` hic uretilmez;
-    sabit anahtar erken durdurmada KeyError veriyordu (S10).
+    With `report_normalized_wer=False`, `wer_normalized` is never produced;
+    a hard-coded key raised KeyError in early stopping (S10).
     """
     return (
         "eval_wer_normalized" if bool(config.get("report_normalized_wer", True)) else "eval_wer_raw"
@@ -83,15 +83,15 @@ def asr_metric_key(config: dict[str, Any]) -> str:
 
 
 def build_quantization(config: dict[str, Any]) -> Any:
-    """Semadaki `quantization` secimi; `8bit` eskiden hic uygulanmiyordu (S10)."""
+    """The `quantization` choice from the schema; `8bit` used to be ignored (S10)."""
     quantization = config.get("quantization", "4bit-nf4")
     if quantization == "4bit-nf4":
         return BitsAndBytesConfig(
             load_in_4bit=True,
             bnb_4bit_quant_type="nf4",
-            # Sabit degerler, semada sunulan iki secimi etkisiz
-            # kiliyordu: kullanici float16 veya cift nicemleme
-            # kapali sectiginde hicbir sey degismiyordu.
+            # Hard-coded values made the two choices offered in the
+            # schema ineffective: when the user chose float16 or turned
+            # double quantization off, nothing changed.
             bnb_4bit_compute_dtype=(
                 torch.bfloat16
                 if config.get("bnb_4bit_compute_dtype", "bfloat16") == "bfloat16"
@@ -126,9 +126,9 @@ class AsrDataset(TorchDataset):
         self.cache = cache
         self.apply_vad = apply_vad
         self.max_label_length = max_label_length
-        # Sema `target_sample_rate` sunuyordu, betik sabiti kullaniyordu.
-        # Bugun ikisi de 16000; ayni sayiyi iki yerde tutmak, birinin
-        # degisip digerinin unutulmasi demektir.
+        # The schema offered `target_sample_rate`, the script used a constant.
+        # Today both are 16000; keeping the same number in two places means
+        # one gets changed and the other is forgotten.
         self.sample_rate = sample_rate
 
     def __len__(self) -> int:
@@ -155,14 +155,14 @@ class AsrDataset(TorchDataset):
 
 
 def encoder_input_dtype(model: Any) -> torch.dtype:
-    """Kodlayicinin ilk evrisiminin dtype'i; ses ozellikleri buna cevrilir.
+    """Dtype of the encoder's first convolution; audio features are cast to it.
 
-    Ozellik cikarici fp32 uretir. Quantization yokken CUDA'da model bf16
-    yuklenir ve degerlendirmedeki uretim (generate) autocast disinda kosar:
-    fp32 girdi bf16 evrisime verilince `Input type (float) and bias type
-    (c10::BFloat16) should be the same` ile is duser (Arch, RTX 4060,
-    2026-10-07). 4-bit'te `prepare_model_for_kbit_training` evrisimi fp32'ye
-    alir; orada donusum etkisizdir.
+    The feature extractor produces fp32. Without quantization the model is loaded
+    in bf16 on CUDA and generation during evaluation runs outside autocast:
+    fp32 input fed to a bf16 convolution fails the job with `Input type (float) and
+    bias type (c10::BFloat16) should be the same` (Arch, RTX 4060,
+    2026-10-07). In 4-bit, `prepare_model_for_kbit_training` moves the convolution
+    to fp32; the cast has no effect there.
     """
     for name, parameter in model.named_parameters():
         if name.endswith("conv1.weight"):
@@ -174,12 +174,12 @@ def encoder_input_dtype(model: Any) -> torch.dtype:
 class AsrCollator:
     processor: Any
     input_dtype: torch.dtype = torch.float32
-    # Etiketin basindaki <|startoftranscript|> modelin decoder_start_token_id'sidir;
-    # Whisper tokenizer'inin bos'u <|endoftext|>'tir (50257 != 50258). Eskiden
-    # bos ile karsilastiriliyordu: SOT hic atilmiyor, model [SOT, SOT, tr, ...]
-    # diye kaymis dizide egitiliyordu. Ogretmen zorlamali kayip dusuyor ama
-    # uretim donguye giriyordu (canli, 2026-10-09, FLEURS-tr: dogrulama WER'i
-    # 0,13 -> 0,52, bf16'da 6,6).
+    # The <|startoftranscript|> at the start of the label is the model's
+    # decoder_start_token_id; the Whisper tokenizer's bos is <|endoftext|> (50257 != 50258).
+    # It used to be compared with bos: SOT was never dropped, and the model trained on a
+    # shifted sequence [SOT, SOT, tr, ...]. The teacher-forced loss went down but
+    # generation went into a loop (live, 2026-10-09, FLEURS-tr: validation WER
+    # 0.13 -> 0.52, 6.6 in bf16).
     decoder_start_token_id: int | None = None
 
     def __call__(self, features: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
@@ -195,7 +195,7 @@ class AsrCollator:
         start = self.decoder_start_token_id
         if start is None:
             start = self.processor.tokenizer.convert_tokens_to_ids("<|startoftranscript|>")
-        # Model kaydirirken basa kendisi ekler; etikette ikinci kez olmamali.
+        # The model prepends it itself when shifting; it must not appear twice in the label.
         if (labels[:, 0] == start).all().cpu().item():
             labels = labels[:, 1:]
         batch["labels"] = labels
@@ -227,7 +227,7 @@ def main() -> int:
         quantization_config = build_quantization(config)
         model = AutoModelForSpeechSeq2Seq.from_pretrained(
             model_ref,
-            # MPS'te SDPA cekirdegi dikkat dropout'unu desteklemiyor.
+            # On MPS the SDPA kernel does not support attention dropout.
             **attn_kwarg(),
             quantization_config=quantization_config,
             **dtype_kwarg(model_dtype(config, half=torch.float32)),
@@ -243,7 +243,7 @@ def main() -> int:
         if quantization_config is not None:
             model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
         target_modules = whisper_target_modules(config)
-        # Kayitta Hub'a gomme sorgusu gitmesin (common/peft_init.py).
+        # Keep saving from querying the Hub about embeddings (common/peft_init.py).
         model = pin_embedding_save(
             get_peft_model(
                 model,
@@ -317,16 +317,16 @@ def main() -> int:
                 references,
                 hypotheses,
                 normalize=bool(config.get("report_normalized_wer", True)),
-                # Turkce'ye ozgu kurallar (I/i, sayi okunusu) Turkce
-                # olmayan veride WER'i yapay olarak bozar. Alan semada
-                # vardi ve buraya hic ULASMIYORDU.
+                # Turkish-specific rules (I/i, spoken numbers) artificially
+                # distort WER on non-Turkish data. The field was in the
+                # schema but NEVER reached this point.
                 turkish=bool(config.get("turkish_normalization", True)),
             )
             return {k: float(v) for k, v in scores.items() if isinstance(v, int | float)}
 
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop_metric = asr_metric_key(config)
         resume_checkpoint = prepare_resume(spec, reporter)
         early_stop.assert_available(config, has_eval_dataset=eval_dataset is not None)
@@ -339,14 +339,14 @@ def main() -> int:
             max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
             learning_rate=float(config.get("learning_rate", 1e-4)),
             lr_scheduler_type=config.get("lr_scheduler", "cosine"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.03)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
-            # LoRA + gradient checkpointing: reentrant surumde girdi tensorleri
-            # grad gerektirmez ve geri yayilim "element 0 of tensors does not
-            # require grad" ile duser. `llm_sft_lora` bunu zaten yapiyordu;
-            # bu iki betikte atlanmisti.
+            # LoRA + gradient checkpointing: in the reentrant variant input tensors
+            # do not require grad and backprop fails with "element 0 of tensors does not
+            # require grad". `llm_sft_lora` already did this;
+            # it had been missed in these two scripts.
             gradient_checkpointing=bool(config.get("gradient_checkpointing", True)),
             gradient_checkpointing_kwargs={"use_reentrant": False},
             bf16=bool(config.get("bf16", True)) and torch.cuda.is_available(),
@@ -376,7 +376,7 @@ def main() -> int:
             artifact_prefix=artifact_prefix,
             total_steps=total_steps,
             metric_key=early_stop_metric,
-            # Ses modalitesinde throughput gostergesi audio_seconds/sec olur.
+            # For the audio modality the throughput indicator is audio_seconds/sec.
             throughput_unit="audio_seconds_per_sec",
             tokens_per_step=int(
                 batch_size
@@ -407,7 +407,7 @@ def main() -> int:
         trainer.save_model(str(final_dir))
         processor.save_pretrained(str(final_dir))
 
-        # Son degerlendirme; metrikler `PlatformCallback.on_log` ile TEK yoldan yazilir.
+        # Final evaluation; metrics are written through ONE path, `PlatformCallback.on_log`.
         if eval_dataset and not callback.cancelled:
             early_stop.final_evaluation(trainer)
         reporter.stage("done")

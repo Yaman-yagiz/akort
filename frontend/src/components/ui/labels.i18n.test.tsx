@@ -10,10 +10,10 @@ import { NumberField, Select } from './controls'
 import { ToastViewport, toast, useToastStore } from './feedback'
 
 /**
- * Gercek hata (BUG-ui-14): erisilebilir adlar koda gomuluydu. Turkce
- * arayuzde ekran okuyucu "Filter options", "Clear", "+" okuyordu; Ingilizce
- * arayuzde bildirim kapatma dugmesi "Kapat" idi. Karsilama sayfasi ise
- * calisan saglayicidan bagimsiz olarak sabit "local-docker / mock" yaziyordu.
+ * Real bug (BUG-ui-14): accessible names were hard-coded. In the Turkish
+ * UI the screen reader read "Filter options", "Clear", "+"; in the English
+ * UI the notification close button was "Kapat". The landing page wrote a
+ * fixed "local-docker / mock" regardless of the running provider.
  */
 
 beforeEach(async () => {

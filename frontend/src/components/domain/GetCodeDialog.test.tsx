@@ -29,7 +29,7 @@ describe('Kodu al diyalogu', () => {
     const dialog = mount(true)
     const snippet = within(dialog).getByTestId('get-code-snippet')
     expect(snippet).toHaveTextContent('curl -sS -X POST')
-    // Onizleme onayi bekleniyorsa parcacikta bunu soyleyen yorum vardir.
+    // If preview approval is pending, the snippet has a comment that says so.
     expect(snippet).toHaveTextContent(t('trainingForm.code.previewHint'))
     expect(snippet).not.toHaveTextContent('import httpx')
 
@@ -44,7 +44,7 @@ describe('Kodu al diyalogu', () => {
       await within(dialog).findByRole('button', { name: t('trainingForm.code.copied') }),
     ).toBeInTheDocument()
     expect(useToastStore.getState().toasts).toHaveLength(0)
-    // Kisa bir sure sonra dugme eski haline doner; ikinci kopyalama yapilabilir.
+    // After a short time the button returns to its normal state; a second copy is possible.
     expect(
       await within(dialog).findByRole('button', { name: t('app.copy') }, { timeout: 3000 }),
     ).toBeInTheDocument()

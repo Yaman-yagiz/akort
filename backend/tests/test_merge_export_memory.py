@@ -1,14 +1,14 @@
-"""Birlestirilmis disa aktarim modeli bellekte tutmadan biter.
+"""A merged export finishes without keeping the model in memory.
 
-`vllm-ready` birlestirmeden sonra ayni surecte vLLM ile ikinci bir kopya
-yukler. Canli (2026-10-13, RTX 4060 8 GB, Qwen2.5-1.5B): birlestirilmis model
-3,3 GB'i tutarken vLLM lm_head'i ayiramadi ve disa aktarim CUDA OOM ile dustu.
-`export_merged` agirliklari kaydettikten sonra modeli birakmali ve CUDA
-onbellegini bosaltmali.
+`vllm-ready` loads a second copy with vLLM in the same process after the merge.
+Live (2026-10-13, RTX 4060 8 GB, Qwen2.5-1.5B): while the merged model held
+3.3 GB, vLLM could not allocate lm_head and the export failed with CUDA OOM.
+`export_merged` must release the model and empty the CUDA cache after saving
+the weights.
 
-Denetim disa aktarim imajinda, CPU'da, kucuk rastgele bir Llama ve onun LoRA
-adapter'iyle kosar (indirme yok); repodaki `training/export` imajin kopyasinin
-yerine baglanir.
+The check runs in the export image, on the CPU, with a small random Llama and its
+LoRA adapter (no download); the repo's `training/export` is mounted in place of
+the image's copy.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
-"""Yedek/geri yukleme nesne kopyasi `mc`'siz (M1, BUG-DEPLOY-1).
+"""Backup/restore object copy without `mc` (M1, BUG-DEPLOY-1).
 
-`scripts/s3_mirror.py` gercek bir MinIO'ya (testcontainers) karsi denenir:
-kova -> dizin -> baska kova turu, meta verinin korunmasi (`mc mirror` yerel
-dosyaya yazarken kaybediyordu), checkpoint haric tutma, `--remove` ve
-sayim.
+`scripts/s3_mirror.py` is exercised against a real MinIO (testcontainers):
+bucket -> directory -> another bucket round trip, metadata preservation
+(`mc mirror` lost it when writing to local files), checkpoint exclusion,
+`--remove` and counting.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ def test_roundtrip_keeps_metadata_and_honours_exclusions(
     )
     s3.put_object(Bucket=source, Key="runs/r1/checkpoints/step-5/model.bin", Body=b"w" * 64)
     s3.put_object(Bucket=source, Key="runs/r1/logs/train.log", Body=b"log")
-    s3.put_object(Bucket=source, Key="bos-dizin/", Body=b"")  # dizin isareti
+    s3.put_object(Bucket=source, Key="bos-dizin/", Body=b"")  # directory marker
 
     assert mirror.count(s3, source) == 3, "dizin isareti nesne sayilmaz"
 
@@ -77,7 +77,7 @@ def test_roundtrip_keeps_metadata_and_honours_exclusions(
     assert records["datasets/v1/train.jsonl"]["metadata"] == {"sha256": "abc123"}
     assert records["datasets/v1/train.jsonl"]["content_type"] == "application/x-ndjson"
 
-    target = f"mirror-{uuid.uuid4().hex[:10]}"  # kova yok: push olusturur
+    target = f"mirror-{uuid.uuid4().hex[:10]}"  # bucket missing: push creates it
     assert mirror.push(s3, target, dest, meta_path=meta) == 2
     head = s3.head_object(Bucket=target, Key="datasets/v1/train.jsonl")
     assert head["Metadata"] == {"sha256": "abc123"}

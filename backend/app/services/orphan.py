@@ -1,6 +1,6 @@
-"""Orphan (bayat heartbeat) job tespiti (Bolum 15.1).
+"""Orphan (stale heartbeat) job detection (Section 15.1).
 
-Backend acilista ve `maintenance` kuyrugunda periyodik olarak calistirir.
+The backend runs it at startup and periodically on the `maintenance` queue.
 """
 
 from __future__ import annotations
@@ -21,18 +21,18 @@ from app.models.training import JobEvent, TrainingJob, TrainingRun
 
 log = get_logger(__name__)
 
-# Export isleri heartbeat YAYMAZ: kisa omurludurler ve konteyner
-# ciktisini worker toplar. Bu yuzden bayatlik olcusu, isin ne zamandan
-# beri terminal olmayan bir durumda durdugudur. Deger, en uzun mesru
-# export'tan (buyuk bir modelin GGUF quantization'i) belirgin olarak
-# uzun secilir; erken sonlandirmak calisan bir isi oldurmek olurdu.
+# Export jobs do NOT EMIT heartbeats: they are short-lived and the worker
+# collects the container output. So the staleness measure is how long the job
+# has been sitting in a non-terminal state. The value is chosen clearly
+# longer than the longest legitimate export (GGUF quantization of a large model);
+# ending it early would kill a running job.
 EXPORT_STALE_SECONDS = 6 * 60 * 60
 
 
 async def sweep_orphaned_jobs() -> int:
-    """Bayat heartbeat'i olan calisan job'lari `orphaned` isaretler.
+    """Marks running jobs with a stale heartbeat as `orphaned`.
 
-    Kullaniciya son checkpoint'ten devam onerisi UI'da gosterilir.
+    The UI offers the user to resume from the last checkpoint.
     """
 
     cutoff = utcnow() - timedelta(seconds=settings.heartbeat_stale_seconds)
@@ -79,8 +79,8 @@ async def sweep_orphaned_jobs() -> int:
             swept += 1
             orphaned.append((job.project_id, {"job_id": str(job.id), "name": job.name}))
             log.warning("job.orphaned", job_id=str(job.id))
-    # Worker'in kopmasi da bir basarisizliktir; yalnizca konteyner hukmunu
-    # bildirmek, en sessiz basarisizligi bildirimsiz birakirdi.
+    # A lost worker is a failure too; reporting only the container verdict
+    # would leave the quietest failure unreported.
     from app.services import webhooks
 
     for project_id, data in orphaned:
@@ -92,18 +92,18 @@ async def sweep_orphaned_jobs() -> int:
     return swept
 
 
-# Kuyrukta (`queued`) bekleyen bir isin arq'ta karsiligi yoksa ne kadar
-# sonra "kayip" sayilir. API isi once DB'ye yazar, SONRA kuyruga koyar;
-# arada gecen kisa pencerede is arq'ta henuz yoktur.
+# How long after which a job waiting in the queue (`queued`) with no counterpart in
+# arq counts as "lost". The API writes the job to the DB first, THEN enqueues it;
+# in the short window in between the job is not in arq yet.
 QUEUED_LOST_GRACE_SECONDS = 180
 REQUEUE_REASON = "requeued_lost_from_broker"
 
 
 async def _training_jobs_in_broker() -> set[str] | None:
-    """arq GPU kuyrugundaki (bekleyen + kosan) egitim islerinin DB kimlikleri.
+    """DB ids of training jobs in the arq GPU queue (waiting + running).
 
-    arq kosan isi de bitene kadar kuyruk kumesinde tutar. Redis'e
-    ulasilamazsa None doner: bilinmeyen bir durumda tahminle is YAPILMAZ.
+    arq keeps a running job in the queue set until it finishes too. If Redis is
+    unreachable None is returned: nothing is DONE on a guess in an unknown state.
     """
     from arq.constants import job_key_prefix
     from arq.jobs import deserialize_job
@@ -123,7 +123,7 @@ async def _training_jobs_in_broker() -> set[str] | None:
                 continue
             try:
                 definition = deserialize_job(raw, deserializer=job_deserializer)
-            except Exception as exc:  # bozuk kayit: bu isi tanimayiz, baskasini etkilemez
+            except Exception as exc:  # corrupt record: we do not know this job, others unaffected
                 log.warning("orphan.broker_job_unreadable", key=key, error=str(exc)[:200])
                 continue
             if definition.function == "run_training_job" and definition.args:
@@ -135,17 +135,16 @@ async def _training_jobs_in_broker() -> set[str] | None:
 
 
 async def sweep_lost_queued_jobs() -> dict[str, int]:
-    """arq'tan dusmus `queued` isleri bulur: bir kez yeniden kuyruga alir.
+    """Finds `queued` jobs that fell out of arq: re-enqueues them once.
 
-    Heartbeat supurucusu yalnizca PREPARING/RUNNING islere bakar. Kuyruk
-    kaydi kaybolan (Redis yeniden basladi, worker isi aldiktan hemen sonra
-    oldu ve arq denemeyi tuketti...) bir is DB'de sonsuza dek `queued`
-    kaliyordu: hicbir worker onu almayacak, arayuz "sirada" gostermeye
-    devam edecekti.
+    The heartbeat sweeper only looks at PREPARING/RUNNING jobs. A job whose queue
+    record was lost (Redis restarted, the worker died right after taking the job
+    and arq used up its tries...) stayed `queued` in the DB forever: no worker
+    would take it and the UI would keep showing it as "queued".
 
-    Kural: ilk kayipta is AYNEN yeniden kuyruga alinir (kullanici onu
-    kosturmak istemisti) ve bu olay olarak yazilir. Ikinci kez kaybolursa
-    kosul tekrarliyor demektir; is `failed` (altyapi) olur ve neden yazilir.
+    Rule: on the first loss the job is re-enqueued AS IS (the user wanted to
+    run it) and this is recorded as an event. If it is lost a second time the
+    condition is recurring; the job becomes `failed` (infrastructure) and the reason is written.
     """
     from app.services.queue import QUEUE_GPU, enqueue
 
@@ -231,16 +230,16 @@ async def sweep_lost_queued_jobs() -> dict[str, int]:
 
 
 async def sweep_orphaned_exports() -> int:
-    """Worker'i olen export islerini `failed` isaretler.
+    """Marks export jobs whose worker died as `failed`.
 
-    Canli yasandi: worker bir export isini alip terminal duruma
-    gecirmeden oldu. Is `queued` olarak kaldi ve arq onu bir daha hic
-    dagitmadi. Daha kotusu, "bu versiyon icin ayni hedefte calisan bir
-    export zaten var" koruyucusu devreye girdi ve kullanicinin YENIDEN
-    DENEMESINI de engelledi: kalici olarak tikanmis bir hedef.
+    It happened live: a worker took an export job and died before moving it to
+    a terminal state. The job stayed `queued` and arq never dispatched it
+    again. Worse, the "an export for this version on the same target is already
+    running" guard kicked in and also blocked the user's RETRY:
+    a permanently stuck target.
 
-    Egitim isleri icin bu koruma vardi (`sweep_orphaned_jobs`); export
-    isleri kapsam disindaydi. Ayni hata sinifi, kardes kod yolunda.
+    Training jobs had this protection (`sweep_orphaned_jobs`); export jobs
+    were out of scope. The same bug class, in the sibling code path.
     """
     from app.models.infra import MemoryReservation
     from app.services import admission
@@ -248,10 +247,10 @@ async def sweep_orphaned_exports() -> int:
     cutoff = utcnow() - timedelta(seconds=EXPORT_STALE_SECONDS)
     swept = 0
     async with session_scope() as session:
-        # Bellek defterinde sira bekleyen is olu degildir: kosucusu her birkac
-        # saniyede yer olup olmadigina bakar. Dolu bir Spark'ta bekleme 6 saati
-        # gecebilir; sure, bellek ayrildigi andan sayilir. Kosucusu bekleme
-        # sirasinda olen isin ayirmasini `admission.sweep_stale` birakir.
+        # A job waiting in line in the memory ledger is not dead: its runner checks
+        # every few seconds whether there is room. On a full Spark the wait can exceed
+        # 6 hours; the time counts from when memory was reserved. If its runner dies
+        # while waiting, `admission.sweep_stale` releases the job's reservation.
         reservations = {
             row.ref_id: row
             for row in (

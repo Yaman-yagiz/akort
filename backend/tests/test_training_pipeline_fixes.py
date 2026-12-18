@@ -1,7 +1,7 @@
-"""Egitim hatti duzeltmeleri - gercek Postgres/Redis/MinIO ile (testcontainers).
+"""Training pipeline fixes - with real Postgres/Redis/MinIO (testcontainers).
 
-Her test bir canli QA bulgusunu (BUG-training-N) kapatir; bulgunun kendisi
-test adinda ve aciklamasinda yazilidir.
+Each test closes one live QA finding (BUG-training-N); the finding itself is
+written in the test name and description.
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ async def _governance(
 
 
 async def _running_job_with_run(job_id: str, *, status: str = "running") -> tuple[Any, Any, Any]:
-    """Isi `status`e getirir, bir kosu ve dugum baglar; (job_id, run_id, node_id) doner."""
+    """Brings the job to `status`, attaches a run and a node; returns (job_id, run_id, node_id)."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.infra import ComputeNode
@@ -114,7 +114,7 @@ async def _running_job_with_run(job_id: str, *, status: str = "running") -> tupl
         return job.id, run.id, node.id
 
 
-# --- BUG-5: tokenizasyon onizlemesi sunucuda dogrulanir -----------------------
+# --- BUG-5: the tokenization preview is verified on the server ----------------
 
 
 async def test_a_made_up_preview_fingerprint_is_refused(
@@ -137,7 +137,7 @@ async def test_a_made_up_preview_fingerprint_is_refused(
     assert refused.status_code == 409, refused.text
     assert refused.json()["code"] == "tokenization_preview_invalid"
 
-    # Baska ayarlarla (farkli sistem istemi) alinmis onay da gecmez.
+    # An approval taken with other settings (a different system prompt) does not pass either.
     stale = preview_fingerprint({**config, "system_prompt": "baska"}, version_id, base_model_id)
     refused = await client.post(
         "/api/v1/training/jobs",
@@ -165,7 +165,7 @@ async def test_a_made_up_preview_fingerprint_is_refused(
     )
 
 
-# --- BUG-7: kosan is icin devam ikinci kopya yaratmaz ---------------------------
+# --- BUG-7: resuming a running job does not create a second copy ----------------
 
 
 async def test_a_running_job_cannot_be_resumed_into_a_second_copy(
@@ -198,7 +198,7 @@ async def test_a_running_job_cannot_be_resumed_into_a_second_copy(
     assert response.json()["code"] == "job_still_active"
 
 
-# --- BUG-11 / BUG-12: kota on-ucusta gorunur, tarama olusturulmaz --------------
+# --- BUG-11 / BUG-12: quota is visible in preflight, the sweep is not created ---
 
 
 async def test_quota_is_visible_in_preflight_and_blocks_a_sweep_outright(
@@ -266,11 +266,11 @@ async def test_quota_is_visible_in_preflight_and_blocks_a_sweep_outright(
         await _governance(client, admin_headers, project_id)
 
 
-# --- BUG-19 / BUG-18: VRAM'i asan deneme reddedilir, digeri kosar ---------------
+# --- BUG-19 / BUG-18: a trial exceeding VRAM is rejected, the other runs --------
 
 
 class _EightGbCudaNode:
-    """Isi alacak dugum: 8 GB CUDA (bitsandbytes var). Kapasite dugumden gelir."""
+    """The node taking the job: 8 GB CUDA (with bitsandbytes). Capacity comes from the node."""
 
     def __init__(self) -> None:
         self.id = uuid.uuid4()
@@ -286,9 +286,9 @@ async def test_one_oversized_trial_does_not_sink_the_whole_sweep(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Kapasite isi alacak dugumun belleginden (yoksa etkin profilden) gelir.
-    # Dugum sabitlenmezse test, calistirildigi makinenin host ajanina (ornegin
-    # 36 GB birlesik bellek) ya da onceki testlerin biraktigi dugume bagli kalir.
+    # Capacity comes from the memory of the node taking the job (else the active profile).
+    # If the node is not pinned, the test depends on the host agent of the machine it runs
+    # on (e.g. 36 GB unified memory) or on a node left behind by earlier tests.
     from app.services import nodes, training_jobs
 
     async def fake_current_node(_session: Any) -> _EightGbCudaNode:
@@ -299,10 +299,10 @@ async def test_one_oversized_trial_does_not_sink_the_whole_sweep(
     project_id = str(seeded["project_id"])
     version_id = await _ready_dataset(client, researcher_headers, project_id)
     mistral = await _model_id("mistral-7b-instruct-v0.3")
-    # Checkpointing acik (platform varsayilani): 256 token ~6,3 GB'la sigar,
-    # 4096 token ~10 GB'la sigmaz. Eskiden kapali yaziliydi ve 256 token
-    # yalnizca katalogdaki kurgusal "olcum" tahmini asagi cektigi icin
-    # sigiyordu.
+    # Checkpointing on (platform default): 256 tokens fit in ~6.3 GB,
+    # 4096 tokens do not fit in ~10 GB. It used to be written as off, and 256
+    # tokens fit only because the fictional "measurement" in the catalogue
+    # pulled the estimate down.
     base_config = {
         "quantization": "4bit-nf4",
         "per_device_batch_size": 1,
@@ -336,7 +336,7 @@ async def test_one_oversized_trial_does_not_sink_the_whole_sweep(
     assert "vram_exceeded" in {issue["code"] for issue in rejected[0]["issues"]}
     assert detail["status"] == "running"
 
-    # Tek deneme kuyruktayken iptal edilir: tarama karara baglanir (BUG-18).
+    # The only trial is cancelled while queued: the sweep reaches a verdict (BUG-18).
     trial = detail["summary"]["trials"][0]
     cancelled = await client.post(
         f"/api/v1/training/jobs/{trial['job_id']}/cancel",
@@ -362,7 +362,7 @@ async def test_one_oversized_trial_does_not_sink_the_whole_sweep(
         ).scalar_one()
     assert finished is not None
 
-    # Hicbir denemesi kosamayacak tarama olusturulmaz.
+    # A sweep none of whose trials can run is not created.
     none_fit = await client.post(
         "/api/v1/training/sweeps",
         json={**body, "name": f"{body['name']}-yok", "search_space": {"max_seq_length": [4096]}},
@@ -383,7 +383,7 @@ def test_a_sweep_is_decided_only_when_every_trial_is() -> None:
     assert final_sweep_status([]) is None
 
 
-# --- BUG-3 / BUG-23 / BUG-2 / BUG-9 / BUG-22: on-ucus -------------------------
+# --- BUG-3 / BUG-23 / BUG-2 / BUG-9 / BUG-22: preflight -----------------------
 
 
 async def test_preflight_refuses_what_cannot_train(
@@ -481,10 +481,10 @@ async def test_full_finetune_vram_counts_every_parameter(
     expected_min_mb = params * (4 + 8) / (1024 * 1024)
     assert breakdown["gradients_mb"] + breakdown["optimizer_state_mb"] >= expected_min_mb * 0.99
     assert result["vram"]["full_finetune"] is True
-    # Encoder'da sozcuk dagarcigi boyutunda logit yok: aktivasyon, logitsiz ve
-    # checkpointing'siz formulun ustune cikmaz (logit eklenseydi bu modelde
-    # 1024 token x vocab x 12 bayt ~390 MB fazla olurdu). Eskiden sabit "< 200 MB"
-    # bekleniyordu; o sinir olcume degil eski katsayiya dayaniyordu.
+    # Encoders have no vocabulary-sized logits: the activation does not exceed the
+    # formula without logits and without checkpointing (with logits this model would
+    # need 1024 tokens x vocab x 12 bytes ~390 MB more). A fixed "< 200 MB" used to be
+    # expected; that limit was based on an old coefficient, not a measurement.
     from app.services.vram import ModelShape, _activation_mb
 
     shape = ModelShape(param_count=params, hidden_size=hidden, num_layers=layers, vocab_size=vocab)
@@ -591,7 +591,7 @@ async def test_early_stopping_without_validation_is_refused_in_preflight(
     assert issue["fix"] == {"early_stopping_patience": 0}
 
 
-# --- BUG-20 / S15: kosturucunun hukmu -------------------------------------------
+# --- BUG-20 / S15: the runner's verdict -----------------------------------------
 
 
 async def test_the_scripts_own_error_message_reaches_the_job(
@@ -638,7 +638,7 @@ async def test_the_scripts_own_error_message_reaches_the_job(
 async def test_a_job_wrongly_marked_orphaned_can_still_complete(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """S15: `ORPHANED -> COMPLETED` yasak oldugu icin hukum yazilamiyordu."""
+    """S15: the verdict could not be written because `ORPHANED -> COMPLETED` was forbidden."""
     from app.compute.base import RunOutcome
     from app.db.session import session_scope
     from app.models.training import JobEvent, TrainingJob
@@ -698,7 +698,7 @@ async def test_a_heartbeat_reclaims_a_job_the_sweeper_gave_up_on(
     assert row.finished_at is None
 
 
-# --- S15: arq'tan dusen `queued` isler ------------------------------------------
+# --- S15: `queued` jobs dropped by arq ------------------------------------------
 
 
 async def test_a_queued_job_lost_by_the_broker_is_requeued_once_then_failed(
@@ -745,7 +745,7 @@ async def test_a_queued_job_lost_by_the_broker_is_requeued_once_then_failed(
             ).scalar_one()
             row.queued_at = utcnow() - timedelta(seconds=QUEUED_LOST_GRACE_SECONDS + 60)
 
-    # Kuyrukta KAYDI VAR: dokunulmaz.
+    # It HAS A RECORD in the queue: not touched.
     await age()
     assert str(job_id) in (await _training_jobs_in_broker() or set())
     await sweep_lost_queued_jobs()
@@ -755,12 +755,12 @@ async def test_a_queued_job_lost_by_the_broker_is_requeued_once_then_failed(
         )
     assert not any((e.payload_json or {}).get("reason") == REQUEUE_REASON for e in events)
 
-    # Kayit kayboldu: bir kez yeniden kuyruga alinir.
+    # The record is lost: requeued once.
     await forget_in_broker()
     await sweep_lost_queued_jobs()
     assert str(job_id) in (await _training_jobs_in_broker() or set())
 
-    # Yine kayboldu: is `failed` (altyapi) olur, neden yazilir.
+    # Lost again: the job becomes `failed` (infrastructure), the reason is written.
     await forget_in_broker()
     await age()
     await sweep_lost_queued_jobs()
@@ -772,11 +772,11 @@ async def test_a_queued_job_lost_by_the_broker_is_requeued_once_then_failed(
     assert row.error_code == "infrastructure"
 
 
-# --- BUG-24: log kuyrugu kaybolmaz --------------------------------------------
+# --- BUG-24: the log tail is not lost -----------------------------------------
 
 
 class _SlowLogProvider:
-    """Satirlari parca parca veren, sonra biten sahte saglayici (yalnizca log akisi)."""
+    """Fake provider that yields lines in pieces and then finishes (log stream only)."""
 
     def __init__(self, lines: list[str], *, pause_after: int | None = None) -> None:
         self.lines = lines
@@ -821,7 +821,7 @@ async def test_every_log_line_is_kept_including_the_tail(
     lines = [f"satir {i}" for i in range(43)] + ["[INFO] asama: done"]
     provider = _SlowLogProvider(lines, pause_after=3)
     task = asyncio.create_task(_pump_logs(provider, "c", run_id, job_id))  # type: ignore[arg-type]
-    # 3 satir var, akis bekliyor: gruplanmayi beklemeden en gec LOG_FLUSH_SECONDS'te yazilir.
+    # 3 lines, the stream waits: written within LOG_FLUSH_SECONDS without waiting for a full batch.
     await asyncio.sleep(LOG_FLUSH_SECONDS + 1.0)
     assert await _log_count(run_id) == 3
     provider.release.set()
@@ -844,7 +844,7 @@ def test_a_repeated_line_is_kept_a_few_times_then_summarised() -> None:
 async def test_a_flood_of_identical_lines_is_written_once_summarised(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Canli: 8-bit QLoRA 235 bin ayni uyari satiri basti, is `orphaned` oldu."""
+    """Live: 8-bit QLoRA printed 235 thousand identical warning lines, the job became `orphaned`."""
     from app.workers.runner import LOG_REPEAT_LIMIT, _drain_logs, _pump_logs
 
     project_id = str(seeded["project_id"])
@@ -857,11 +857,11 @@ async def test_a_flood_of_identical_lines_is_written_once_summarised(
     lines = ["[INFO] asama: training"] + [spam] * 5000 + ["[INFO] asama: done"]
     task = asyncio.create_task(_pump_logs(_SlowLogProvider(lines), "c", run_id, job_id))  # type: ignore[arg-type]
     await _drain_logs(task)
-    # Iki asama satiri + sinir kadar uyari + tek ozet satiri.
+    # Two stage lines + warnings up to the limit + a single summary line.
     assert await _log_count(run_id) == 2 + LOG_REPEAT_LIMIT + 1
 
 
-# --- BUG-14: saklama politikasi kullanilan checkpoint'i silmez -----------------
+# --- BUG-14: the retention policy does not delete a checkpoint in use ----------
 
 
 async def test_retention_never_deletes_the_checkpoint_the_run_uses(
@@ -911,11 +911,11 @@ async def test_retention_never_deletes_the_checkpoint_the_run_uses(
             ).scalars()
             if c.deleted_at is None
         }
-    # Son (6) politika geregi, en iyi (4) model versiyonunun kaynagi oldugu icin kalir.
+    # The last (6) stays by policy, the best (4) because it is the source of the model version.
     assert alive == {4, 6}
 
 
-# --- BUG-10: on-ucus `init_from_model_version_id`yi okur -------------------------
+# --- BUG-10: preflight reads `init_from_model_version_id` ------------------------
 
 
 async def test_preflight_reads_the_init_from_version(
@@ -945,7 +945,7 @@ async def test_preflight_reads_the_init_from_version(
 async def test_multi_label_data_is_refused_for_single_label_training(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Tek etiketli egitim listeyi sozluk anahtari yapar ve KeyError ile coker."""
+    """A single-label training turns the list into a dict key and crashes with KeyError."""
     project_id = str(seeded["project_id"])
     rows = [
         {

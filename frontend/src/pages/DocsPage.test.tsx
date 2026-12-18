@@ -115,7 +115,7 @@ describe('Kilavuz sayfasi', () => {
     expect(await screen.findAllByRole('button', { name: /LoRA|lora/i })).not.toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: t('app.close') }))
     expect(search).toHaveValue('')
-    // Arama kapaninca bolum icerigi geri gelir.
+    // When the search closes, the chapter content comes back.
     expect((await screen.findAllByRole('heading', { level: 2 })).length).toBeGreaterThan(0)
 
     await typeQuery(search, 'LoRA')
@@ -128,7 +128,7 @@ describe('Kilavuz sayfasi', () => {
     expect(first).toBeDefined()
     await userEvent.keyboard('{Enter}')
     expect(search).toHaveValue('')
-    // Ilk sonuc acilir: adres bolume (ve varsa basliga) gider.
+    // The first result opens: the address goes to the chapter (and to the heading, if any).
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toMatch(/^\/app\/docs\/[a-z0-9-]+/),
     )
@@ -159,7 +159,7 @@ describe('Kilavuz sayfasi', () => {
       const link = within(aside).getAllByRole('link')[0]!
       const hash = link.getAttribute('href')!
       expect(hash).toMatch(/^#[a-z0-9-]+$/)
-      // Hedef baslik sayfada vardir.
+      // The target heading is on the page.
       expect(document.getElementById(hash.slice(1))).not.toBeNull()
       scrollIntoView.mockClear()
       await userEvent.click(link)

@@ -53,8 +53,8 @@ export default function RunComparePage() {
   const { t } = useTranslation()
   const [params, setParams] = useSearchParams()
   const jobIds = (params.get('jobs') ?? '').split(',').filter(Boolean).slice(0, 5)
-  // Referans kosu URL'de durur: baglanti paylasildiginda karsilastirma
-  // ayni referansla acilir.
+  // The reference run lives in the URL: when the link is shared, the comparison
+  // opens with the same reference.
   const baseline = params.get('baseline')
   const comparison = useRunComparison(jobIds, baseline)
 
@@ -81,8 +81,8 @@ export default function RunComparePage() {
       })
       .sort((a, b) => Number(b.different) - Number(a.different) || a.key.localeCompare(b.key))
   }, [bundles])
-  // "Yalnizca farklar" varsayilan acik (W&B "Diff only"): 30 parametre
-  // icinde farkli olan 2 tanesi kayboluyordu.
+  // "Only differences" is on by default (W&B "Diff only"): the 2 differing
+  // ones among 30 parameters got lost.
   const [onlyDiff, setOnlyDiff] = useState(true)
   const identicalCount = configDiff.filter((row) => !row.different).length
   const visibleDiff = onlyDiff ? configDiff.filter((row) => row.different) : configDiff
@@ -92,8 +92,8 @@ export default function RunComparePage() {
     return hashes.size > 1
   }, [bundles])
 
-  // Sistem sayilari (sure, hiz, FLOP, epoch) kalite egrilerinden ayrilir;
-  // eskiden 16 kucuk grafigin yarisi `runtime`, `total_flos` gibi sayaclardi.
+  // System counters (duration, speed, FLOP, epoch) are separated from quality curves;
+  // half of the 16 small charts used to be counters such as `runtime`, `total_flos`.
   const metricKeys = useMemo(() => {
     const keys = new Set<string>()
     bundles.forEach((bundle) => bundle.metrics.forEach((series) => keys.add(series.key)))
@@ -121,8 +121,8 @@ export default function RunComparePage() {
   }, [bundles])
 
   if (jobIds.length < 2) {
-    // Bos durum bir cikmaz degil: son kosulardan secilir. Tek kosuyla
-    // gelinirse (kosu detayindan "Karsilastir") o kosu onceden secilidir.
+    // The empty state is not a dead end: pick from recent runs. When arriving with
+    // a single run (from run details, "Karsilastir"), that run is preselected.
     return (
       <>
         <PageHeader title={t('training.compareTitle')} description={t('training.compareHint')} />

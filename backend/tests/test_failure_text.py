@@ -1,10 +1,10 @@
-"""Is hata ozetleri: kararli kod + AYRI ham cikti (`app.services.failure_text`).
+"""Job failure summaries: stable code + SEPARATE raw output (`app.services.failure_text`).
 
-`error_message` tek metinde iki seyi tasiyordu: sunucunun ASCII Turkce ozet
-cumlesi ve konteynerin/betigin ham ciktisi. Ingilizce arayuzde ozet Turkce
-gorunuyor, cikti ozetle ayni paragrafta akiyordu. Bu testler, mesajlari
-GERCEK yazici fonksiyonlarindan uretip ozetin koda, ciktinin ayri alana
-dustugunu gosterir.
+`error_message` carried two things in one text: the server's ASCII Turkish
+summary sentence and the raw output of the container/script. In the English UI
+the summary showed up in Turkish and the output ran in the same paragraph as the
+summary. These tests produce the messages with the REAL writer functions and
+show that the summary ends up in a code and the output in a separate field.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def test_the_provider_sentence_becomes_a_code_without_output() -> None:
 
 
 def test_the_evaluation_container_tail_is_split_from_the_summary() -> None:
-    """Canli rapordaki degerlendirme hatasi: ozet + "--- son cikti ---" + log."""
+    """The evaluation failure from the live report: summary + "--- son cikti ---" + log."""
     lines = ["[INFO] asama: loading_model", "[ERROR] RuntimeError: Taban model referansi yok."]
     message = evaluation_runner._failure_detail(RUNTIME, lines)
     failure = describe(failure_text.EVALUATION, message)
@@ -70,7 +70,7 @@ def test_an_evaluation_exception_is_raw_output_under_a_generic_summary() -> None
     ],
 )
 def test_the_script_reported_error_is_output_not_summary(provider: str, code: str) -> None:
-    """runner.failure_message: betigin hatasi ozetin yerine gecer ya da eklenir."""
+    """runner.failure_message: the script's error replaces the summary or is appended."""
     message = runner.failure_message(provider, "KeyError: 'eval_f1_micro'")
     failure = describe(failure_text.TRAINING, message, "runtime")
     assert failure is not None
@@ -155,7 +155,7 @@ def test_a_rag_container_failure_keeps_stage_reason_and_root_cause(
         "exit_code": 1,
         "variant": failure_text.RAG_EXIT_REASONS[reason],
     }
-    # Kok neden en basta, ardindan konteyner ciktisi; "Kok neden:" etiketi yok.
+    # The root cause first, then the container output; no "Kok neden:" label.
     assert failure["output"].startswith("OSError: e5-yok is not a valid model identifier")
     assert failure["output"].endswith(log)
     assert "Kok neden" not in failure["output"]
@@ -182,7 +182,7 @@ def test_a_rag_exception_without_a_container_is_raw_output() -> None:
 
 
 # --------------------------------------------------------------------------
-# API semalari: `failure` her yanitta; `error_message` degismez.
+# API schemas: `failure` in every response; `error_message` does not change.
 # --------------------------------------------------------------------------
 
 
@@ -231,8 +231,8 @@ def test_the_schemas_serialize_failure_next_to_the_unchanged_message() -> None:
 
 
 def test_the_export_scrubber_runs_before_the_failure_is_built() -> None:
-    """Yanit katmani host yolunu `error_message`ten siler; `failure` sonradan kurulur
-    (computed alan), yol ham ciktiya sizmaz."""
+    """The response layer removes the host path from `error_message`; `failure` is built
+    afterwards (a computed field), so the path does not leak into the raw output."""
     from app.api.v1.exports import scrub_host_paths
     from app.schemas.model import ExportJobOut
 

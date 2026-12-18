@@ -7,7 +7,7 @@ import { renderWithProviders } from '@/test/utils'
 import { RunConfigPreview } from './RunConfigPreview'
 import type { RunPreview } from '@/lib/types'
 
-// Sunucunun ag cikisi kapali (local-docker, kisitli S3 kimligi) yaniti.
+// Server response with network egress closed (local-docker, restricted S3 identity).
 function preview(overrides: Partial<RunPreview> = {}): RunPreview {
   return {
     config_json: { template: 'llm-sft-lora' },
@@ -56,7 +56,7 @@ function preview(overrides: Partial<RunPreview> = {}): RunPreview {
 }
 
 afterEach(async () => {
-  // Dil degisikligi takili bilesene yeniden cizim tetiklemesin.
+  // The language change must not trigger a re-render of a mounted component.
   cleanup()
   await i18n.changeLanguage('tr')
 })
@@ -68,7 +68,7 @@ async function openTab(name: string) {
 
 describe('RunConfigPreview', () => {
   it('ag kurali, ortam notlari, cikis kodlari ve notlar arayuz dilinde', async () => {
-    // Bu metinler sunucuda ASCII Turkce; Ingilizce arayuzde Turkce gorunuyordu.
+    // These texts are ASCII Turkish on the server; they showed in Turkish in the English UI.
     await i18n.changeLanguage('en')
     renderWithProviders(<RunConfigPreview preview={preview()} />)
 
@@ -115,14 +115,14 @@ describe('RunConfigPreview', () => {
     useToastStore.setState({ toasts: [] })
     try {
       renderWithProviders(<RunConfigPreview preview={preview()} />)
-      // Kullanici olayi kitapliginin pano taklidi devreye girmesin diye fireEvent.
+      // fireEvent, so that the user-event library's clipboard stub does not kick in.
       fireEvent.click(screen.getByRole('button', { name: i18n.t('app.copy') }))
       await waitFor(() =>
         expect(writeText).toHaveBeenCalledWith(
           JSON.stringify({ template: 'llm-sft-lora' }, null, 2),
         ),
       )
-      // "Kopyalandi" isareti kisa sure sonra kopyala simgesine doner.
+      // The "Kopyalandi" (copied) mark turns back into the copy icon shortly after.
       const copyButton = screen.getByRole('button', { name: i18n.t('app.copy') })
       await waitFor(() => expect(copyButton.querySelector('.lucide-check')).not.toBeNull())
       await waitFor(() => expect(copyButton.querySelector('.lucide-check')).toBeNull(), {

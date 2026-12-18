@@ -141,7 +141,7 @@ describe('Cikarim listesi: eylemler', () => {
         title: t('inference.relaunched'),
       }),
     )
-    // Dugme satir tiklamasini tetiklemez: kullanici listede kalir.
+    // The button does not trigger the row click: the user stays on the list.
     expect(screen.queryByText('oturum sayfasi')).toBeNull()
     expect(
       calls.filter((call) => call.path === '/v1/inference/sessions/sess-1/relaunch'),

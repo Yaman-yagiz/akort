@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 
 /**
- * CSS medya sorgusunu React durumuna baglar.
+ * Binds a CSS media query to React state.
  *
- * Neden JS ile: tabloyu hem tablo hem kart olarak basip birini CSS ile
- * gizlemek DOM'u ikiye katlar ve ayni metin sayfada iki kez bulunur.
- * Yalnizca birini render etmek hem hafif hem de erisilebilirlik araclari
- * icin dogrudur.
+ * Why JS: rendering the table both as a table and as cards and hiding one
+ * with CSS doubles the DOM, and the same text appears twice on the page.
+ * Rendering only one is both lighter and correct for accessibility
+ * tools.
  *
- * `matchMedia` olmayan ortamlarda (eski jsdom, sunucu tarafi) `false`
- * doner: genis ekran varsayilir, yani tam tablo gosterilir.
+ * In environments without `matchMedia` (old jsdom, server side) it returns
+ * `false`: a wide screen is assumed, i.e. the full table is shown.
  */
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => {
@@ -29,7 +29,7 @@ export function useMediaQuery(query: string): boolean {
   return matches
 }
 
-/** Tailwind `sm` esiginin altindaki ekranlar. */
+/** Screens below the Tailwind `sm` breakpoint. */
 export function useIsNarrow(): boolean {
   return useMediaQuery('(max-width: 639px)')
 }

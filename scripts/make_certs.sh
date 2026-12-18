@@ -71,7 +71,7 @@ SERVER_KEY="$SERVER_DIR/server.key"
 PUBLIC_HOST="$(env_value AKORT_PUBLIC_HOST)"
 PUBLIC_HOST="${PUBLIC_HOST:-localhost}"
 
-# Apple ve tarayicilar ozel CA'lardan en fazla 825 gunluk sunucu sertifikasi kabul eder.
+# Apple and browsers accept server certificates of at most 825 days from private CAs.
 SERVER_DAYS=825
 CA_DAYS=3650
 RENEW_BEFORE_DAYS=30
@@ -79,7 +79,7 @@ RENEW_BEFORE_DAYS=30
 is_ip() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 is_dns() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; }
 
-# Ofis agi, VPN (CGNAT/Tailscale), Docker ve yerel bloklar.
+# Office network, VPN (CGNAT/Tailscale), Docker and local blocks.
 PRIVATE_BLOCKS="10.0.0.0/255.0.0.0 172.16.0.0/255.240.0.0 192.168.0.0/255.255.0.0 100.64.0.0/255.192.0.0 127.0.0.0/255.0.0.0"
 is_private_ip() {
   local a b rest
@@ -91,11 +91,11 @@ is_private_ip() {
   return 1
 }
 
-# --host ile verilen adlar saklanir: sonraki yenilemeler (./run.sh) onlari dusurmez.
+# Names given with --host are stored: later renewals (./run.sh) do not drop them.
 NAMES_FILE="$TLS_DIR/names.txt"
 
-# Sertifikanin kapsamasi ZORUNLU adlar: ekibin tarayicida yazdigi ad, daha once
-# ve simdi --host ile verilenler.
+# Names the certificate MUST cover: the name the team types in the browser, and the
+# ones given with --host before and now.
 required_names() {
   printf '%s\n' "$PUBLIC_HOST" localhost 127.0.0.1
   [[ -f "$NAMES_FILE" ]] && cat "$NAMES_FILE"
@@ -103,7 +103,7 @@ required_names() {
   for name in ${EXTRA_HOSTS[@]+"${EXTRA_HOSTS[@]}"}; do printf '%s\n' "$name"; done
 }
 
-# Makinenin kendi adlari ve ozel IPv4'leri (VPN'den IP ile baglananlar icin).
+# The machine's own names and private IPv4 addresses (for those connecting by IP over VPN).
 detected_names() {
   hostname 2>/dev/null || true
   hostname -f 2>/dev/null || true
@@ -119,11 +119,11 @@ detected_names() {
 
 unique() { awk 'NF && !seen[tolower($0)]++'; }
 
-# CA'nin izin verdigi adlar (CA ile birlikte ca/permitted.txt'e yazilir).
+# Names the CA allows (written to ca/permitted.txt together with the CA).
 PERMITTED_FILE="$CA_DIR/permitted.txt"
 permits() {
   local name="$1" line
-  [[ -f "$PERMITTED_FILE" ]] || return 0   # kisitsiz (eski ya da disaridan CA)
+  [[ -f "$PERMITTED_FILE" ]] || return 0   # unrestricted (old or external CA)
   name="$(printf '%s' "$name" | tr 'A-Z' 'a-z')"
   if is_ip "$name"; then
     is_private_ip "$name" && return 0
@@ -138,8 +138,8 @@ permits() {
   return 1
 }
 
-# Sertifikaya girecek adlar. Zorunlu bir ad gecersizse ya da CA onu
-# kapsamiyorsa durur; makineden bulunan adlar sessizce elenir.
+# Names that go into the certificate. Stops if a required name is invalid or the
+# CA does not cover it; names found on the machine are dropped silently.
 SAN_NAMES=()
 collect_names() {
   local name
@@ -173,8 +173,8 @@ san_list() {
   done
 }
 
-# CA'nin imzalayabilecegi adlar: bu kurulumun DNS adlari (alt alanlariyla),
-# ozel IP bloklari ve acikca verilen ozel olmayan IP'ler.
+# Names the CA may sign: this install's DNS names (with their subdomains),
+# private IP blocks and explicitly given non-private IPs.
 write_permitted() {
   local name
   : > "$PERMITTED_FILE"
@@ -226,7 +226,7 @@ fingerprint() {
   openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2
 }
 
-# --- Denetim ----------------------------------------------------------------
+# --- Check ------------------------------------------------------------------
 
 reason=""
 if [[ "$NEW_CA" == 1 ]]; then
@@ -248,7 +248,7 @@ if [[ -z "$reason" ]]; then
   exit 0
 fi
 
-# Kurumun kendi sertifikasina dokunulmaz.
+# The organisation's own certificate is not touched.
 if [[ -s "$SERVER_CRT" && "$NEW_CA" == 0 ]] && ! issued_by_our_ca "$SERVER_CRT"; then
   echo "WARNING: $SERVER_CRT was not signed by this install's CA (your organisation's" >&2
   echo "  own certificate). Not touched; renew it and put it at the same path. Reason: $reason" >&2
@@ -260,7 +260,7 @@ if [[ "$CHECK" == 1 ]]; then
   exit 1
 fi
 
-# --- Uretim -----------------------------------------------------------------
+# --- Generation -------------------------------------------------------------
 
 umask 077
 mkdir -p "$CA_DIR" "$SERVER_DIR"
@@ -269,7 +269,7 @@ chmod 755 "$TLS_DIR" "$SERVER_DIR"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# openssl'in olagan ciktisi gizlenir; hata olursa gosterilir.
+# openssl's normal output is hidden; it is shown on error.
 quiet() { "$@" 2>"$WORK/err" || { cat "$WORK/err" >&2; exit 1; }; }
 new_key() { quiet openssl ecparam -name prime256v1 -genkey -noout -out "$1"; }
 
@@ -327,15 +327,15 @@ EOF
 new_key "$WORK/server.key"
 quiet openssl req -new -sha256 -config "$WORK/server.cnf" -key "$WORK/server.key" \
   -out "$WORK/server.csr"
-# `x509 -req -extfile`: macOS'taki LibreSSL `req -copy_extensions` bilmez.
+# `x509 -req -extfile`: LibreSSL on macOS does not know `req -copy_extensions`.
 quiet openssl x509 -req -sha256 -days "$SERVER_DAYS" -in "$WORK/server.csr" \
   -CA "$CA_CRT" -CAkey "$CA_KEY" -set_serial "0x$(openssl rand -hex 16)" \
   -extfile "$WORK/server.ext" -out "$WORK/server.leaf.crt"
 
-# Ad kisitlamasi dahil tam dogrulama: tarayicinin yapacagi denetim.
+# Full verification including the name constraint: the check the browser will do.
 quiet openssl verify -CAfile "$CA_CRT" "$WORK/server.leaf.crt" >/dev/null
 
-# Zincir: tarayici CA'yi zaten tanir; curl ve eski istemciler icin eklenir.
+# Chain: the browser already knows the CA; it is added for curl and older clients.
 cat "$WORK/server.leaf.crt" "$CA_CRT" > "$WORK/server.crt"
 mv "$WORK/server.key" "$SERVER_KEY"
 mv "$WORK/server.crt" "$SERVER_CRT"

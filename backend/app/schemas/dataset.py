@@ -1,4 +1,4 @@
-"""Veri seti semalari."""
+"""Dataset schemas."""
 
 from __future__ import annotations
 
@@ -38,10 +38,11 @@ class SplitConfigIn(BaseModel):
         return self
 
 
-# Her format TEK bir modaliteye aittir. Modalite eskiden formattan bagimsiz
-# alindi ve varsayilani `text` idi: modalite gondermeyen istemci (eski arayuz,
-# API) tablo ya da gorsel veri setini `text` olarak kaydediyordu. Egitim on-ucusu
-# o veri setini `modality_mismatch` ile hep reddetti; veri seti hic egitilemedi.
+# Every format belongs to ONE modality. The modality used to be taken
+# independently of the format, with `text` as default: a client that sent no
+# modality (old UI, API) registered a tabular or image dataset as `text`.
+# Training preflight always rejected that dataset with `modality_mismatch`;
+# the dataset could never be trained.
 FORMAT_MODALITY: dict[DatasetFormat, Modality] = {
     DatasetFormat.ASR_MANIFEST: Modality.AUDIO,
     DatasetFormat.AUDIO_CLASSIFICATION: Modality.AUDIO,
@@ -55,12 +56,12 @@ def implied_modality(dataset_format: DatasetFormat) -> Modality:
 
 
 def _resolve_modality(model: BaseModel, dataset_format: DatasetFormat) -> Modality:
-    """Modalite formattan cikar.
+    """The modality follows from the format.
 
-    `text` varsayilandir ve istemciler onu cogu zaman acikca gonderir (eski
-    arayuz tablo icin de `text` gonderiyordu); formatin modalitesiyle
-    duzeltilir. Acikca SECILMIS baska bir modalite formatla celisiyorsa bu
-    niyet catismasidir ve reddedilir.
+    `text` is the default and clients often send it explicitly (the old UI also
+    sent `text` for tables); it is corrected to the format's modality. If another
+    modality that was explicitly CHOSEN conflicts with the format, that is a
+    conflict of intent and is rejected.
     """
     implied = implied_modality(dataset_format)
     modality = model.modality  # type: ignore[attr-defined]
@@ -152,15 +153,15 @@ class DatasetOut(ORMModel):
     license: str | None = None
     tags: list[Any] = Field(default_factory=list)
     classification: str
-    # Koken: veri nereden geldi. Dataset card ve model card bunu yazar.
+    # Provenance: where the data came from. The dataset card and model card write it.
     source_type: str = "upload"
     source_ref: str | None = None
-    # Uzak import ayrintisi: config/split/dosya, alan eslemesi, alinan ve
-    # atlanan satir sayilari (`imported_rows`, `skipped_rows`).
+    # Remote import details: config/split/file, field mapping, imported and
+    # skipped row counts (`imported_rows`, `skipped_rows`).
     source_meta_json: dict[str, Any] = Field(default_factory=dict)
     retention_note: str | None = None
     deidentified: bool | None = None
-    # Arsivlenmis veri seti salt-okunurdur; listede gorunmez.
+    # An archived dataset is read-only; it does not appear in the list.
     archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
@@ -172,10 +173,10 @@ class DatasetDetail(DatasetOut):
 
 
 class DatasetListItem(DatasetOut):
-    """Liste satiri: son versiyon ozeti yanitla gelir.
+    """List row: the latest version summary comes with the response.
 
-    Eskiden liste sayfasi her satir icin ayri bir versiyon listesi cekiyordu
-    (25 satirlik sayfada 26 istek) ve yalnizca ilkini kullaniyordu.
+    The list page used to fetch a separate version list for each row
+    (26 requests for a 25-row page) and used only the first one.
     """
 
     latest_version: DatasetVersionOut | None = None
@@ -207,7 +208,7 @@ class UploadOut(ORMModel):
 
 
 class FinalizeRequest(BaseModel):
-    # Verilmezse versiyon olusturulurken kaydedilen ayar kullanilir.
+    # If not given, the setting saved when the version was created is used.
     split_config: SplitConfigIn | None = None
     leakage_threshold: float = Field(default=0.8, ge=0.5, le=1.0)
 
@@ -227,10 +228,10 @@ class DatasetPreviewRow(BaseModel):
     line: int
     split: str | None = None
     data: dict[str, Any]
-    # Satirin geldigi dosya (cok dosyali versiyonlarda satir numarasi tek
-    # basina satiri tanimlamaz).
+    # The file the row came from (in multi-file versions the row number alone
+    # does not identify the row).
     file: str | None = None
-    # Onizleme cok uzun metin alanlarini kisaltir; tam hali dosyadadir.
+    # The preview shortens very long text fields; the full value is in the file.
     truncated: bool = False
 
 
@@ -241,17 +242,17 @@ class DatasetPreview(BaseModel):
 
 
 class RemoteInspectRequest(BaseModel):
-    """Uzak kaynagi inceleme istegi. Hicbir sey kaydedilmez."""
+    """Request to inspect a remote source. Nothing is saved."""
 
     model_config = ConfigDict(extra="forbid")
 
     source_type: Literal["huggingface", "kaggle"]
     source_ref: str = Field(min_length=3, max_length=300)
-    # Hugging Face: hangi config/split. Kaggle: arsivdeki hangi CSV.
+    # Hugging Face: which config/split. Kaggle: which CSV in the archive.
     config: str | None = Field(default=None, max_length=120)
     split: str | None = Field(default=None, max_length=120)
     file: str | None = Field(default=None, max_length=300)
-    # Onerilen alan eslemesi bu hedefe gore uretilir.
+    # The suggested field mapping is produced for this target.
     dataset_format: DatasetFormat
 
 
@@ -260,7 +261,7 @@ class RemoteInspectResult(BaseModel):
     ref: str
     columns: list[str] = Field(default_factory=list)
     rows: list[dict[str, Any]] = Field(default_factory=list)
-    # HF: [{config, split}], Kaggle: arsivdeki dosyalar.
+    # HF: [{config, split}], Kaggle: files in the archive.
     available: list[dict[str, str]] = Field(default_factory=list)
     available_files: list[str] = Field(default_factory=list)
     config: str | None = None
@@ -269,14 +270,14 @@ class RemoteInspectResult(BaseModel):
     suggested_mapping: dict[str, str] = Field(default_factory=dict)
     required_fields: list[str] = Field(default_factory=list)
     optional_fields: list[str] = Field(default_factory=list)
-    # Secilen kaynakta (HF split'i, Kaggle CSV'si) toplam satir; bilinmiyorsa bos.
+    # Total rows in the chosen source (HF split, Kaggle CSV); empty if unknown.
     total_rows: int | None = None
-    # Bir ice aktarmada alinabilecek en fazla satir.
+    # Maximum rows that can be taken in one import.
     max_rows: int = 200_000
 
 
 class RemoteImportRequest(BaseModel):
-    """Onaylanan esleme ile import baslatir."""
+    """Start an import with the confirmed mapping."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -292,14 +293,14 @@ class RemoteImportRequest(BaseModel):
     split: str | None = Field(default=None, max_length=120)
     file: str | None = Field(default=None, max_length=300)
     mapping: dict[str, str] = Field(default_factory=dict)
-    # Ust sinir: bir import isi diski doldurmamali.
+    # Upper bound: an import job must not fill the disk.
     limit: int = Field(default=20_000, ge=1, le=200_000)
     license: str | None = Field(default=None, max_length=120)
-    # Eslenmeyen kolonlar satirda ek alan olarak kalir; egitim betikleri onlari
-    # okumaz. Kullanim: split'te `group_by`, RAG korpusunda baglam oneki,
-    # sorgu kumesinin kaynak metni (bkz. services/rag_query_sets.py).
+    # Unmapped columns stay in the row as extra fields; training scripts do not
+    # read them. Uses: `group_by` in the split, the context prefix in a RAG corpus,
+    # the source text of a query set (see services/rag_query_sets.py).
     keep_columns: list[str] = Field(default_factory=list, max_length=50)
-    # Eslenen + korunan alanlari birebir ayni satirlardan yalnizca biri alinir.
+    # Of rows whose mapped + kept fields are exactly the same, only one is taken.
     drop_duplicates: bool = False
 
     @model_validator(mode="after")

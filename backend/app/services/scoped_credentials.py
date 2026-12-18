@@ -1,49 +1,50 @@
-"""Is basina kisitli S3 kimligi (MinIO STS AssumeRole + oturum politikasi).
+"""Per-job restricted S3 credentials (MinIO STS AssumeRole + session policy).
 
-Eskiden egitim, degerlendirme, export ve RAG konteynerleri (ve host'taki
-local-process surecleri) MinIO'ya ROOT kimligiyle erisiyordu: tek bir is tum
-projelerin veri setlerini, agirliklarini ve export'larini okuyup silebilirdi.
+Training, evaluation, export and RAG containers (and local-process processes
+on the host) used to access MinIO with the ROOT credentials: a single job could
+read and delete the datasets, weights and exports of all projects.
 
-Simdi worker her is icin root kimligiyle MinIO STS `AssumeRole` cagirir ve
-istege bir OTURUM POLITIKASI ekler. MinIO gecici kimligin yetkisini root'un
-yetkisi ile oturum politikasinin KESISIMI yapar: is yalnizca politikadaki
-oneklere erisir. Canli MinIO'da (RELEASE.2024-12-18 ve compose'un pgsty
-2026-08-04 imaji) denendi: izinli oneke yazma/okuma/listeleme calisir; baska
-kosuya yazma, kovanin tamamini listeleme, baska kova, nesne ve kova silme
-AccessDenied. MinIO sinirlari: politika en fazla 2048 karakter, sure en fazla
-365 gun.
+Now the worker calls MinIO STS `AssumeRole` with the root credentials for each
+job and adds a SESSION POLICY to the request. MinIO makes the permissions of the
+temporary credentials the INTERSECTION of root's permissions and the session
+policy: the job can only reach the prefixes in the policy. Tested on live MinIO
+(RELEASE.2024-12-18 and the compose file's pgsty 2026-08-04 image): writing,
+reading and listing the allowed prefix work; writing to another run, listing
+the whole bucket, another bucket, and deleting objects and buckets give
+AccessDenied. MinIO limits: policy at most 2048 characters, duration at most
+365 days.
 
-Her is turunun GERCEKTE eristigi yerler (koddan cikarildi; politika testleri
-bu listeyi kilitler, bkz. tests/test_scoped_credentials.py):
+Where each job type ACTUALLY reaches (derived from the code; the policy tests
+lock this list, see tests/test_scoped_credentials.py):
 
-egitim (workers/runner.py, training/<sablon>/train.py, training/common/*):
-  yazar      artifacts/runs/<run>/            checkpoint, ornek uretim, log, final
-  okur       artifacts/<devam checkpoint'i>/  resume_from_checkpoint
-  okur       artifacts/<baslangic checkpoint'i>/  init_from_model_version
-  okur+yazar cache/audio-features/<icerik hash>/  ses ozellik onbellegi
-             (yalnizca FeatureCache kullanan sablonlar)
-  Veri seti dosyalari worker tarafindan is dizinine KOPYALANIR; konteyner
-  `datasets` kovasina hic erismez.
+training (workers/runner.py, training/<template>/train.py, training/common/*):
+  writes       artifacts/runs/<run>/            checkpoint, sample generation, log, final
+  reads        artifacts/<resume checkpoint>/   resume_from_checkpoint
+  reads        artifacts/<initial checkpoint>/  init_from_model_version
+  reads+writes cache/audio-features/<content hash>/  audio feature cache
+               (only templates that use FeatureCache)
+  Dataset files are COPIED into the job directory by the worker; the container
+  never accesses the `datasets` bucket.
 
-degerlendirme (workers/evaluation_runner.py, training/evaluation/evaluate.py):
-  yazar      artifacts/evaluations/<degerlendirme>/  predictions, judge, log
-  okur       artifacts/<checkpoint>/                 olculen agirliklar
+evaluation (workers/evaluation_runner.py, training/evaluation/evaluate.py):
+  writes       artifacts/evaluations/<evaluation>/  predictions, judge, log
+  reads        artifacts/<checkpoint>/              measured weights
 
 export (workers/export_runner.py, training/export/*):
-  yazar      exports/exports/<versiyon>/<hedef>/<is>/  ciktilar
-  okur       artifacts/<checkpoint>/                   kaynak agirliklar
-  okur       exports/<kaynak export>/                  HF Hub (merged/gguf kaynagi)
+  writes       exports/exports/<version>/<target>/<job>/  outputs
+  reads        artifacts/<checkpoint>/                    source weights
+  reads        exports/<source export>/                   HF Hub (merged/gguf source)
 
 RAG (workers/rag_runner.py, training/rag_index/embed.py):
-  yazar      artifacts/rag/<is>/  log rotasyonu
-  Model versiyonu agirliklarini worker indirir; konteyner okumaz.
+  writes       artifacts/rag/<job>/  log rotation
+  The worker downloads the model version weights; the container does not read them.
 
-MLflow: konteyner yalnizca metrik ve parametre yazar (REST; MLflow sunucusu
-kendi kimligini kullanir). Deneylerin artifact konumu `s3://artifacts/mlflow/`
-oldugu icin istemci bir artifact yuklese S3'e DOGRUDAN yazardi -
-`--serve-artifacts` yalnizca `mlflow-artifacts:/` kokunu proxy'ler. Egitim
-betikleri artifact yuklemez ve `report_to=[]` kullanir; politika MLflow
-onegini bu yuzden ICERMEZ.
+MLflow: the container only writes metrics and parameters (REST; the MLflow
+server uses its own credentials). Because the experiments' artifact location is
+`s3://artifacts/mlflow/`, the client would write DIRECTLY to S3 if it uploaded
+an artifact - `--serve-artifacts` only proxies the `mlflow-artifacts:/` root.
+The training scripts upload no artifacts and use `report_to=[]`; that is why
+the policy does NOT INCLUDE the MLflow prefix.
 """
 
 from __future__ import annotations
@@ -61,44 +62,44 @@ from app.core.logging import get_logger
 
 log = get_logger(__name__)
 
-# MinIO AssumeRole (yerel kullanici) rol ARN'ini yetki icin kullanmaz; deger
-# kayitlarda isin nereden geldigini gosterir.
+# MinIO AssumeRole (local user) does not use the role ARN for authorization; the
+# value shows in the records where the job came from.
 ROLE_ARN = "arn:minio:iam:::role/akort-run"
-# MinIO'nun (ve AWS'nin) oturum politikasi siniri.
+# Session policy limit of MinIO (and AWS).
 MAX_POLICY_CHARS = 2048
 MIN_DURATION_SECONDS = 900
 MAX_DURATION_SECONDS = 365 * 24 * 3600
 
-# Gecici kimlik yalnizca GERCEK bir surec baslatan saglayicilar icindir.
-# `mock` kayitli olaylari worker'in kendi kimligiyle oynatir.
+# Temporary credentials are only for providers that start a REAL process.
+# `mock` replays recorded events with the worker's own credentials.
 CREDENTIALED_PROVIDERS = frozenset({"local-docker", "local-process"})
 
-# `FeatureCache` (training/common/audio.py) kullanan sablonlar ve onbellek koku.
+# Templates that use `FeatureCache` (training/common/audio.py) and the cache root.
 AUDIO_CACHE_TEMPLATES = frozenset({"asr-whisper-lora", "audio-classification"})
 AUDIO_CACHE_ROOT = "audio-features"
 
 READ_ACTIONS = ["s3:GetObject"]
-# Cok parcali yukleme (s3transfer) PutObject'e sayilir; yarida kalan yuklemeyi
-# iptal etmek ve parcalari listelemek ayri eylemlerdir. Silme YOKTUR.
+# Multipart upload (s3transfer) counts as PutObject; aborting an unfinished upload
+# and listing parts are separate actions. There is NO delete.
 WRITE_ACTIONS = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
 
 JobKind = Literal["training", "evaluation", "export", "rag-index", "inference"]
 Access = Literal["read", "write", "readwrite"]
 
 _BUCKET_PATTERN = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
-# Politika dilinde `*` ve `?` joker, `${...}` degiskendir: onekte bulunmalari
-# yetkiyi sessizce GENISLETIR.
+# In the policy language `*` and `?` are wildcards and `${...}` is a variable: having
+# them in a prefix silently WIDENS the permission.
 _UNSAFE_PREFIX_CHARS = re.compile(r"[*?$\\\x00-\x1f\x7f]")
 _SESSION_NAME_CHARS = re.compile(r"[^\w+=,.@-]")
 
 
 class ScopedCredentialsError(RuntimeError):
-    """Ise kisitli S3 kimligi verilemedi. Is BASLATILMAZ (guvenli taraf)."""
+    """Could not issue restricted S3 credentials for the job. Job is NOT started (safe side)."""
 
 
 @dataclass(frozen=True, slots=True)
 class CheckpointRef:
-    """Okunacak bir checkpoint: nesne oneki ve AIT OLDUGU kosu."""
+    """A checkpoint to read: object prefix and the run it BELONGS to."""
 
     prefix: str
     run_id: uuid.UUID | str
@@ -106,15 +107,15 @@ class CheckpointRef:
 
 @dataclass(frozen=True, slots=True)
 class Grant:
-    """Bir kovadaki tek bir onege verilen yetki."""
+    """Permission granted on a single prefix in a bucket."""
 
     bucket: str
     prefix: str
     access: Access
-    # Onek bu kokun altinda OLMALI. Checkpoint onekleri konteynerin
-    # bildirdigi olaylardan gelir (services/events.py); kendi kosusunun
-    # disini gosteren bir onek, baska bir projenin agirliklarina okuma
-    # yetkisi vermek olurdu (karistirilmis vekil).
+    # The prefix MUST be under this root. Checkpoint prefixes come from events
+    # reported by the container (services/events.py); a prefix pointing outside
+    # its own run would grant read access to another project's weights
+    # (confused deputy).
     within: str | None = None
 
 
@@ -125,7 +126,7 @@ class S3Scope:
     grants: tuple[Grant, ...]
 
 
-# --- Is turune gore kapsam -------------------------------------------------
+# --- Scope by job type -----------------------------------------------------
 
 
 def _checkpoint_grant(ref: CheckpointRef) -> Grant:
@@ -140,14 +141,14 @@ def training_scope(
     init_from: CheckpointRef | None = None,
     dataset_content_hash: str | None = None,
 ) -> S3Scope:
-    """Egitim konteyneri: kendi kosusuna yazar, devam/baslangic agirligini okur."""
+    """Training container: writes to its own run, reads the resume/initial weights."""
     grants = [Grant(settings.s3_bucket_artifacts, f"runs/{run_id}", "write")]
     for ref in (resume, init_from):
         if ref is not None:
             grants.append(_checkpoint_grant(ref))
-    # Icerik hash'i yoksa betik `audio-features/unknown/` kullanir: bu, hash'i
-    # olmayan TUM veri setlerinin ortak onegidir. Yetki verilmez; onbellek
-    # hatalari betikte yutulur ve ozellikler yerelde hesaplanir.
+    # Without a content hash the script uses `audio-features/unknown/`: that is the
+    # shared prefix of ALL datasets without a hash. No permission is given; cache
+    # errors are swallowed in the script and features are computed locally.
     if template_key in AUDIO_CACHE_TEMPLATES and dataset_content_hash:
         grants.append(
             Grant(
@@ -160,7 +161,7 @@ def training_scope(
 
 
 def evaluation_scope(eval_run_id: uuid.UUID | str, *, checkpoint: CheckpointRef | None) -> S3Scope:
-    """Degerlendirme konteyneri: tahminlerini yazar, olculen agirligi okur."""
+    """Evaluation container: writes its predictions, reads the measured weights."""
     grants = [Grant(settings.s3_bucket_artifacts, f"evaluations/{eval_run_id}", "write")]
     if checkpoint is not None:
         grants.append(_checkpoint_grant(checkpoint))
@@ -174,13 +175,13 @@ def export_scope(
     checkpoint: CheckpointRef | None,
     source_prefix: str | None = None,
 ) -> S3Scope:
-    """Export konteyneri: kendi cikti onegine yazar, kaynak agirliklari okur."""
+    """Export container: writes to its own output prefix, reads the source weights."""
     grants = [Grant(settings.s3_bucket_exports, output_prefix, "write")]
     if checkpoint is not None:
         grants.append(_checkpoint_grant(checkpoint))
     if source_prefix:
-        # HF Hub yayini (merged/gguf): daha once tamamlanmis bir export'un
-        # ciktisi. Onek backend'de veritabanindan kurulur.
+        # HF Hub publish (merged/gguf): the output of an export completed earlier.
+        # The prefix is built in the backend from the database.
         grants.append(Grant(settings.s3_bucket_exports, source_prefix, "read", within="exports/"))
     return S3Scope("export", str(export_id), tuple(grants))
 
@@ -191,11 +192,11 @@ def inference_scope(
     checkpoint: CheckpointRef | None,
     merged_prefix: str | None = None,
 ) -> S3Scope:
-    """Cikarim oturumu: sunulan agirligi okur; kendi onegine yalnizca log yazar.
+    """Inference session: reads the served weights; writes only logs to its own prefix.
 
-    Agirlik ya versiyonun checkpoint'idir ya da birlestirilmis disa aktarimin
-    dizini (`merged_prefix`, disa aktarim kovasinda). Onek backend'de
-    veritabanindan kurulur.
+    The weights are either the version's checkpoint or the directory of the
+    merged export (`merged_prefix`, in the exports bucket). The prefix is built
+    in the backend from the database.
     """
     grants = [Grant(settings.s3_bucket_artifacts, f"inference/{session_id}", "write")]
     if checkpoint is not None:
@@ -206,17 +207,17 @@ def inference_scope(
 
 
 def rag_scope(job_id: uuid.UUID | str) -> S3Scope:
-    """RAG gomme/yeniden siralama konteyneri: yalnizca log rotasyonu."""
+    """RAG embedding/reranking container: log rotation only."""
     return S3Scope(
         "rag-index", str(job_id), (Grant(settings.s3_bucket_artifacts, f"rag/{job_id}", "write"),)
     )
 
 
-# --- Politika ----------------------------------------------------------------
+# --- Policy ------------------------------------------------------------------
 
 
 def _checked_prefix(grant: Grant) -> str:
-    """Onegi `a/b/` bicimine getirir; yetkiyi genisletebilecek onegi reddeder."""
+    """Normalizes the prefix to the `a/b/` form; rejects a prefix that could widen access."""
     if not _BUCKET_PATTERN.match(grant.bucket or ""):
         raise ScopedCredentialsError(f"Gecersiz kova adi: {grant.bucket!r}")
     raw = str(grant.prefix or "")
@@ -245,10 +246,11 @@ def _unique(values: list[str]) -> list[str]:
 
 
 def build_policy(scope: S3Scope) -> dict[str, Any]:
-    """Kapsamin oturum politikasi. Bos politika URETILMEZ.
+    """Session policy of the scope. An empty policy is NEVER produced.
 
-    Oturum politikasi verilmeyen (ya da bos) gecici kimlik ust kimligin
-    TUM yetkisini miras alir; root'tan alinan kimlik icin bu root demektir.
+    Temporary credentials without a session policy (or with an empty one)
+    inherit ALL permissions of the parent credentials; for credentials taken
+    from root that means root.
     """
     reads: list[str] = []
     writes: list[str] = []
@@ -258,9 +260,9 @@ def build_policy(scope: S3Scope) -> dict[str, Any]:
         arn = f"arn:aws:s3:::{grant.bucket}/{prefix}*"
         if grant.access in ("read", "readwrite"):
             reads.append(arn)
-            # `onek/*` joker'i bos dizeyi de kapsar: `onek/` listelenebilir.
-            # Sondaki `/` olmadan listeleme REDDEDILIR; aksi halde `step-1`
-            # istegi `step-10`'un anahtarlarini da dondururdu.
+            # The `prefix/*` wildcard also covers the empty string: `prefix/` can be listed.
+            # Listing without the trailing `/` is REJECTED; otherwise a `step-1`
+            # request would also return the keys of `step-10`.
             listable.setdefault(grant.bucket, []).append(f"{prefix}*")
         if grant.access in ("write", "readwrite"):
             writes.append(arn)
@@ -295,9 +297,9 @@ def policy_json(scope: S3Scope) -> str:
 
 
 def duration_seconds(kind: str | None = None) -> int:
-    """Kimligin omru. Egitim isleri icin ayri ve daha uzun ayar kullanilir:
-    calisan bir kimlik yenilenmez, dolarsa uzun bir egitim son checkpoint'ini
-    yukleyemezdi."""
+    """Lifetime of the credentials. Training jobs use a separate, longer setting:
+    running credentials are not renewed; if they expired, a long training could
+    not upload its last checkpoint."""
     hours = (
         settings.scoped_credentials_training_ttl_hours
         if kind == "training"
@@ -311,13 +313,13 @@ def session_name(scope: S3Scope) -> str:
     return _SESSION_NAME_CHARS.sub("-", f"akort-{scope.kind}-{scope.job_id}")[:64]
 
 
-# --- Kip ve kimlik -------------------------------------------------------------
+# --- Mode and credentials ------------------------------------------------------
 
 _root_warned = False
 
 
 def warn_root_mode() -> None:
-    """`S3_CREDENTIAL_MODE=root` acik bir secimdir; surec basina BIR KEZ yazilir."""
+    """`S3_CREDENTIAL_MODE=root` is an explicit choice; a warning is logged ONCE per process."""
     global _root_warned
     if _root_warned:
         return
@@ -332,7 +334,7 @@ def warn_root_mode() -> None:
 
 
 def wanted(provider_kind: str | None) -> bool:
-    """Bu saglayicinin isine gecici kimlik alinacak mi."""
+    """Whether temporary credentials are obtained for this provider's job."""
     if provider_kind not in CREDENTIALED_PROVIDERS:
         return False
     if settings.s3_credential_mode == "root":
@@ -342,10 +344,11 @@ def wanted(provider_kind: str | None) -> bool:
 
 
 def process_environment(credentials: S3Credentials | None) -> dict[str, str]:
-    """Saglayicinin is surecine verecegi AWS degiskenleri.
+    """AWS variables the provider passes to the job process.
 
-    `scoped` kipte gecici kimlik ZORUNLUDUR: kimliksiz bir spec (or. elle
-    kurulmus bir RunSpec) root kimligine sessizce DUSMEZ, reddedilir.
+    In `scoped` mode temporary credentials are REQUIRED: a spec without
+    credentials (e.g. a hand-built RunSpec) does NOT silently fall back to the
+    root credentials; it is rejected.
     """
     if credentials is not None:
         return credentials.environment()
@@ -394,9 +397,10 @@ async def _assume_role(policy: str, *, name: str, seconds: int) -> dict[str, Any
 
 
 async def issue(scope: S3Scope) -> S3Credentials:
-    """Kapsama kisitli gecici kimlik. Alinamazsa `ScopedCredentialsError`.
+    """Temporary credentials restricted to the scope; `ScopedCredentialsError` on failure.
 
-    Hata mesaji kullaniciya gosterilir: nedeni ve cozumu soyler, sir icermez.
+    The error message is shown to the user: it gives the reason and the fix and
+    contains no secrets.
     """
     policy = policy_json(scope)
     seconds = duration_seconds(scope.kind)

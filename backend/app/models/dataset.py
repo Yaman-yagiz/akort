@@ -1,4 +1,4 @@
-"""Veri seti varliklari (Bolum 5.2)."""
+"""Dataset entities (Section 5.2)."""
 
 from __future__ import annotations
 
@@ -36,17 +36,17 @@ class Dataset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     dataset_format: Mapped[str] = mapped_column(String(40), nullable=False)
     license: Mapped[str | None] = mapped_column(String(120))
     tags: Mapped[list[Any]] = mapped_column(default=list)
-    # Koken: veri nereden geldi. `upload` disinda bir deger, `source_ref` ve
-    # `source_meta_json` ile birlikte dataset card'a yazilir.
+    # Provenance: where the data came from. A value other than `upload` is written
+    # to the dataset card together with `source_ref` and `source_meta_json`.
     source_type: Mapped[str] = mapped_column(String(20), nullable=False, default="upload")
     source_ref: Mapped[str | None] = mapped_column(String(300))
     source_meta_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     classification: Mapped[str] = mapped_column(String(20), nullable=False, default="internal")
     retention_note: Mapped[str | None] = mapped_column(Text)
-    # Saglik verisi icin: de-identification yapilip yapilmadigi isareti (13.4).
+    # For health data: flag for whether de-identification was done (13.4).
     deidentified: Mapped[bool | None] = mapped_column(Boolean)
-    # Datasheet'in BEYAN edilen yarisi (bkz. services/datasheet). Olculen
-    # yarisi versiyonun istatistiklerinden gelir; ikisi karistirilmaz.
+    # The DECLARED half of the datasheet (see services/datasheet). The measured
+    # half comes from the version's statistics; the two are not mixed.
     datasheet_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
@@ -78,7 +78,7 @@ class DatasetVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     validation_errors_json: Mapped[list[Any]] = mapped_column(default=list)
     is_immutable: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
-    # Etiketleme veya turetme sonucu olusan versiyon icin kaynak (lineage).
+    # Source (lineage) for a version produced by labeling or derivation.
     derived_from_version_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("dataset_versions.id", ondelete="SET NULL")
     )
@@ -111,7 +111,7 @@ class DatasetFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class DatasetUpload(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Parcali (chunked) yukleme oturumu. Yarim kalanlar GC ile temizlenir."""
+    """Chunked upload session. Unfinished ones are cleaned up by GC."""
 
     __tablename__ = "dataset_uploads"
 

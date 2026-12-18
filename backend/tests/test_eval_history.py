@@ -1,12 +1,12 @@
-"""Degerlendirme trendi (E) ve ornek bazinda fark (F).
+"""Evaluation trend (E) and per-example diff (F).
 
-Iki bosluk kapatiliyor:
+Two gaps are closed:
 
-  - Tek bir sonuc bir EGRI degildir. "Bu suite son on versiyonda nasil
-    gitti" sorusu yanitsizdi; regresyon ancak sirayla bakilinca gorulur.
-  - Toplam puanin dusmesi NEYIN bozuldugunu soylemez. Ortalama ayni
-    kalirken yarisinin duzelip yarisinin bozulmasi da mumkundur ve bu
-    bambaska bir durumdur.
+  - A single result is not a CURVE. "How did this suite go over the last ten
+    versions" had no answer; a regression is only seen when looked at in order.
+  - A drop in the total score does not say WHAT broke. The average can stay
+    the same while half improves and half breaks, and that is a completely
+    different situation.
 """
 
 from __future__ import annotations
@@ -29,23 +29,23 @@ def test_rising_accuracy_is_marked_as_improvement() -> None:
 
 
 def test_falling_loss_is_also_an_improvement() -> None:
-    """Yon metrige baglidir; loss'ta dusus iyidir."""
+    """The direction depends on the metric; for loss a drop is good."""
     points = eval_history.annotate_trend([_point(2.1), _point(1.4)], "eval_loss")
     assert points[1]["improved"] is True
     assert points[1]["delta"] < 0
 
 
 def test_the_first_point_has_no_delta() -> None:
-    """Karsilastirilacak onceki nokta yok; sifir YAZILMAZ."""
+    """There is no previous point to compare; zero is NOT WRITTEN."""
     points = eval_history.annotate_trend([_point(0.80), _point(0.88)], "accuracy")
     assert "delta" not in points[0]
 
 
 def test_movement_below_the_detectable_threshold_is_called_noise() -> None:
-    """Asil deger burada.
+    """The real value is here.
 
-    51 orneklik bir gold set 0.198'den kucuk farki ayirt edemez. Grafikte
-    0.86 -> 0.88 hareketi gercek bir iyilesme gibi gorunur; degildir.
+    A 51-example gold set cannot distinguish a difference smaller than 0.198. On
+    the chart a 0.86 -> 0.88 move looks like a real improvement; it is not.
     """
     points = eval_history.annotate_trend(
         [_point(0.86, detectable=0.198), _point(0.88, detectable=0.198)], "accuracy"
@@ -62,7 +62,7 @@ def test_large_movement_is_not_noise() -> None:
 
 
 def test_noise_is_unknown_without_a_threshold() -> None:
-    """Esik bilinmiyorsa "gurultu degil" DENMEZ; None kalir."""
+    """If the threshold is unknown, "not noise" is NOT SAID; it stays None."""
     points = eval_history.annotate_trend([_point(0.86), _point(0.88)], "accuracy")
     assert points[1]["noise"] is None
 
@@ -73,7 +73,7 @@ def test_metric_direction_matches_the_registry() -> None:
     assert eval_history.is_lower_better("f1_macro") is False
 
 
-# --- Ornek bazinda fark ---------------------------------------------------
+# --- Per-example diff -----------------------------------------------------
 
 CLASSIFICATION = "text-classification"
 
@@ -88,11 +88,11 @@ def _row(example_id: str, true_label: str, predicted: str) -> dict[str, Any]:
 
 
 def test_the_average_can_hide_a_changed_model() -> None:
-    """Bu testin varlik sebebi.
+    """The reason this test exists.
 
-    Iki degerlendirmenin dogrulugu birebir ayni (2/4), ama ayni model
-    degiller: iki ornek duzeldi, iki ornek bozuldu. Ortalamaya bakan
-    kisi "hicbir sey degismemis" der.
+    The accuracy of the two evaluations is exactly the same (2/4), but they are
+    not the same model: two examples got fixed, two broke. Someone looking at
+    the average says "nothing changed".
     """
     base = [_row("1", "a", "a"), _row("2", "a", "a"), _row("3", "b", "a"), _row("4", "b", "a")]
     candidate = [_row("1", "a", "b"), _row("2", "a", "b"), _row("3", "b", "b"), _row("4", "b", "b")]
@@ -133,7 +133,7 @@ def test_examples_missing_on_one_side_are_reported_not_silently_dropped() -> Non
 
 
 def test_matching_is_by_id_not_position() -> None:
-    """Sira degisse bile ayni ornek ayni ornekle eslenmeli."""
+    """Even if the order changes, the same example must be paired with the same example."""
     base = [_row("1", "a", "a"), _row("2", "b", "b")]
     candidate = [_row("2", "b", "b"), _row("1", "a", "a")]
     diff = eval_history.compare_predictions(base, candidate, task_type=CLASSIFICATION)
@@ -142,7 +142,7 @@ def test_matching_is_by_id_not_position() -> None:
 
 
 def test_missing_ids_fall_back_to_position_and_say_so() -> None:
-    """Kimlik yoksa siraya duselir - ama bu bir VARSAYIMDIR ve yazilir."""
+    """Without an id it falls back to order - but that is an ASSUMPTION and it is written down."""
     base = [{"y_true": "a", "y_pred": "a"}, {"y_true": "b", "y_pred": "a"}]
     candidate = [{"y_true": "a", "y_pred": "a"}, {"y_true": "b", "y_pred": "b"}]
     diff = eval_history.compare_predictions(base, candidate, task_type=CLASSIFICATION)
@@ -151,18 +151,18 @@ def test_missing_ids_fall_back_to_position_and_say_so() -> None:
 
 
 def test_duplicate_ids_fall_back_to_position() -> None:
-    """Tekrarli kimlik sessizce ornek DUSURMEMELI."""
+    """A duplicate id must not silently DROP examples."""
     base = [_row("1", "a", "a"), _row("1", "b", "b")]
     diff = eval_history.compare_predictions(base, list(base), task_type=CLASSIFICATION)
     assert diff["matched_by"] == "index"
     assert diff["counts"]["compared"] == 2
 
 
-# --- Uretken gorevler -----------------------------------------------------
+# --- Generative tasks -----------------------------------------------------
 
 
 def test_loss_uses_a_threshold_because_floats_never_match() -> None:
-    """Iki loss degeri birebir esit cikmaz; kucuk oynama "degisti" sayilmaz."""
+    """Two loss values never come out exactly equal; a small wobble does not count as "changed"."""
     base = [{"id": "1", "loss": 1.500}, {"id": "2", "loss": 2.000}]
     candidate = [{"id": "1", "loss": 1.502}, {"id": "2", "loss": 2.900}]
     diff = eval_history.compare_predictions(base, candidate, task_type="llm-sft", min_delta=0.01)
@@ -190,15 +190,15 @@ def test_biggest_movers_come_first() -> None:
     assert [r["id"] for r in diff["regressed"]] == ["1", "2", "0"]
 
 
-# --- Mock degerlendirmeler ------------------------------------------------
+# --- Mock evaluations -----------------------------------------------------
 
 
 def test_mock_evaluations_must_not_share_the_curve() -> None:
-    """Mock bir versiyondan tureyen olcum GERCEK bir modeli olcmez.
+    """A measurement derived from a mock version does not measure a REAL model.
 
-    Bu, `suite_trend` icindeki filtrenin sozlesmesidir: mock kosular
-    egriye alinmaz ve sayilari `excluded_mock` ile GORUNUR kalir -
-    sessizce dusurulmezler.
+    This is the contract of the filter in `suite_trend`: mock runs are not put
+    on the curve and their count stays VISIBLE via `excluded_mock` - they are
+    not silently dropped.
     """
     import inspect
 
@@ -210,11 +210,11 @@ def test_mock_evaluations_must_not_share_the_curve() -> None:
 
 
 def test_the_excluded_count_survives_serialization() -> None:
-    """Servis dondurse de sema tasimazsa Pydantic anahtari SESSIZCE duserir.
+    """If the service returns it but the schema does not carry it, Pydantic SILENTLY drops the key.
 
-    Tam olarak bu oldu: servis `excluded_mock` uretiyordu, sema alani
-    yoktu ve yanitta hic gorunmuyordu. Kullanici disarida birakilan
-    kosulardan haberdar olamazdi.
+    Exactly this happened: the service produced `excluded_mock`, the schema had no
+    field and it never appeared in the response. The user could not know about the
+    runs left out.
     """
     from app.schemas.evaluation import SuiteTrend
 

@@ -1,10 +1,10 @@
-"""Proje sinirlari: liste kapsami, capraz proje referanslari, indirme yolu.
+"""Project boundaries: list scope, cross-project references, download path.
 
-Kurumsal, cok ekipli kullanimda bir kullanici UYESI OLMADIGI projenin
-hicbir kaydini (adini bile) gormemeli, o projenin kimliklerini kendi
-isteklerine yazarak verisini okuyamamali ya da oraya yazamamali.
+In corporate, multi-team use a user must not see any record (not even the
+name) of a project they are NOT A MEMBER of, and must not be able to read or
+write its data by putting that project's IDs into their own requests.
 
-Bulgular: BUG-perf-23, BUG-datasets-15, BUG-evalexp-5/6/7/8/17/25,
+Findings: BUG-perf-23, BUG-datasets-15, BUG-evalexp-5/6/7/8/17/25,
 BUG-labeling-2, BUG-rag-9/11/16, BUG-datasets-10, BUG-perf-5.
 """
 
@@ -26,7 +26,7 @@ ROWS = [
     for i in range(40)
 ]
 
-# Modul boyunca bir kez kurulan dunya: iki proje, veri setleri, versiyonlar.
+# World built once per module: two projects, datasets, versions.
 _WORLD: dict[str, Any] = {}
 
 
@@ -79,7 +79,7 @@ async def world(
     researcher_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> dict[str, Any]:
-    """Yabanci proje (yonetici acar, arastirmaci/gozlemci UYE DEGIL) ve icerigi."""
+    """Foreign project (opened by the admin, researcher/viewer NOT A MEMBER) and its content."""
     if _WORLD:
         return _WORLD
     from .test_api_registry import _make_real_run
@@ -113,7 +113,7 @@ async def world(
     return _WORLD
 
 
-# --- 1) Liste uclari -----------------------------------------------------------
+# --- 1) List endpoints ---------------------------------------------------------
 
 
 async def test_unfiltered_lists_do_not_leak_foreign_projects(
@@ -123,7 +123,7 @@ async def test_unfiltered_lists_do_not_leak_foreign_projects(
     researcher_headers: dict[str, str],
     viewer_headers: dict[str, str],
 ) -> None:
-    """project_id verilmeyen liste uclari yalnizca gorulebilir projeleri dondurur."""
+    """List endpoints called without project_id return only visible projects."""
     from app.db.session import session_scope
     from app.models.enums import EvaluationStatus
     from app.models.evaluation import EvaluationRun, EvaluationSuite
@@ -177,11 +177,11 @@ async def test_unfiltered_lists_do_not_leak_foreign_projects(
             assert world["foreign_project"] not in projects, path
             if foreign_id:
                 assert foreign_id not in {item["id"] for item in items}, path
-        # Kendi projesinin kayitlari hala gorunur.
+        # Records of their own project are still visible.
         own = await client.get("/api/v1/projects", headers=headers)
         assert world["own_project"] in {p["id"] for p in own.json()["items"]}
 
-    # Yonetici (oturumla) hepsini gorur.
+    # The admin (with a session) sees all of them.
     for path, foreign_id in checks.items():
         if not foreign_id:
             continue
@@ -211,8 +211,8 @@ async def test_an_admins_api_token_is_not_an_admin_for_project_boundaries(
     admin_headers: dict[str, str],
     researcher_headers: dict[str, str],
 ) -> None:
-    """Token hicbir zaman yonetici degildir: yoneticinin token'i uyesi olmadigi
-    projeyi ne listede gorur ne de acabilir."""
+    """A token is never an admin: the admin's token neither lists nor opens a
+    project the admin is not a member of."""
     created = await client.post(
         "/api/v1/projects",
         json={"name": f"arastirmaci-ozel-{uuid.uuid4().hex[:6]}", "domain": "general"},
@@ -232,12 +232,12 @@ async def test_an_admins_api_token_is_not_an_admin_for_project_boundaries(
     assert private_project not in {p["id"] for p in listed.json()["items"]}
     detail = await client.get(f"/api/v1/projects/{private_project}", headers=token_headers)
     assert detail.status_code == 403
-    # Ayni yonetici oturumla erisir.
+    # The same admin has access with a session.
     session_detail = await client.get(f"/api/v1/projects/{private_project}", headers=admin_headers)
     assert session_detail.status_code == 200
 
 
-# --- 2) Capraz proje referanslari ------------------------------------------------
+# --- 2) Cross-project references ---------------------------------------------------
 
 
 async def test_cross_project_dataset_version_is_rejected_everywhere(
@@ -246,7 +246,7 @@ async def test_cross_project_dataset_version_is_rejected_everywhere(
     researcher_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Kendi projesinin kimligiyle BASKA projenin veri seti versiyonu kullanilamaz."""
+    """Another project's dataset version cannot be used with your own project's ID."""
     own, foreign_version = world["own_project"], world["foreign_dataset"]["version_id"]
     attempts = {
         "labeling": await client.post(
@@ -312,7 +312,7 @@ async def test_cross_project_dataset_version_is_rejected_everywhere(
 async def test_viewer_chunk_preview_cannot_read_foreign_text(
     client: Any, world: dict[str, Any], viewer_headers: dict[str, str]
 ) -> None:
-    """BUG-rag-11: gozlemci (uc CurrentUser) de ayni yolla okuyamaz."""
+    """BUG-rag-11: a viewer (endpoint CurrentUser) cannot read it the same way either."""
     response = await client.post(
         "/api/v1/rag/chunk-preview",
         json={
@@ -338,7 +338,7 @@ async def test_cross_project_model_references_are_rejected(
     client: Any, world: dict[str, Any], researcher_headers: dict[str, str]
 ) -> None:
     own_run, foreign_run = world["own_run"], world["foreign_run"]
-    # BUG-evalexp-17: yabanci kosu kendi modeline versiyon olarak baglanamaz.
+    # BUG-evalexp-17: a foreign run cannot be attached to your own model as a version.
     stolen = await client.post(
         "/api/v1/model-versions",
         json={"fine_tuned_model_id": own_run["model_id"], "source_run_id": foreign_run["run_id"]},
@@ -346,7 +346,7 @@ async def test_cross_project_model_references_are_rejected(
     )
     assert stolen.status_code == 403, stolen.text
 
-    # BUG-evalexp-7: kendi setiyle yabanci versiyon/checkpoint degerlendirilemez.
+    # BUG-evalexp-7: a foreign version/checkpoint cannot be evaluated with your own suite.
     suite = await client.post(
         "/api/v1/evaluation-suites",
         json={
@@ -369,7 +369,7 @@ async def test_cross_project_model_references_are_rejected(
         )
         assert response.status_code == 403, (body, response.text)
 
-    # BUG-evalexp-6: yayin hazirligi projenin bilgisidir.
+    # BUG-evalexp-6: publish readiness is information of the project.
     readiness = await client.get(
         f"/api/v1/exports/publish-readiness/{foreign_run['version_id']}",
         headers=researcher_headers,
@@ -396,7 +396,7 @@ async def test_rag_index_rejects_foreign_versions_and_host_paths(
     assert corpus.status_code == 201, corpus.text
     path = f"/api/v1/rag/corpora/{corpus.json()['id']}/indexes"
 
-    # BUG-rag-9: baska projenin model versiyonu.
+    # BUG-rag-9: another project's model version.
     foreign = await client.post(
         path,
         json={"label": "yabanci", "model_version_id": world["foreign_run"]["version_id"]},
@@ -404,7 +404,7 @@ async def test_rag_index_rejects_foreign_versions_and_host_paths(
     )
     assert foreign.status_code == 403, foreign.text
 
-    # BUG-rag-16: serbest model_ref yalnizca HF kimligi; yol ve ic referans yok.
+    # BUG-rag-16: a free-form model_ref is only an HF ID; no paths and no internal refs.
     for bad in (
         "/Users/biri/modeller/wide-1600",
         "~/.cache/huggingface/hub/models--x",
@@ -432,8 +432,8 @@ async def test_rag_index_rejects_foreign_versions_and_host_paths(
 async def test_same_user_on_both_projects_gets_a_clear_422(
     client: Any, researcher_headers: dict[str, str], world: dict[str, Any]
 ) -> None:
-    """Iki projeye de erisen kullanici: sizinti yok, ama capraz referans yine
-    reddedilir ve nedeni acik yazilir."""
+    """A user with access to both projects: no leak, but the cross reference is
+    still rejected and the reason is spelled out."""
     second = await client.post(
         "/api/v1/projects",
         json={"name": f"ikinci-{uuid.uuid4().hex[:6]}", "domain": "general"},
@@ -457,7 +457,7 @@ async def test_same_user_on_both_projects_gets_a_clear_422(
 async def test_admin_may_explicitly_cross_project_boundaries(
     client: Any, world: dict[str, Any], admin_headers: dict[str, str]
 ) -> None:
-    """Yonetici (oturumla) iki projeye de erisir; capraz referans ACIKCA izinlidir."""
+    """The admin (with a session) reaches both projects; cross references are EXPLICITLY allowed."""
     response = await client.post(
         "/api/v1/evaluation-suites",
         json={
@@ -474,8 +474,8 @@ async def test_admin_may_explicitly_cross_project_boundaries(
 async def test_label_export_cannot_write_into_a_foreign_project(
     client: Any, world: dict[str, Any], researcher_headers: dict[str, str]
 ) -> None:
-    """Duzeltmeden once olusmus capraz projeli etiketleme projesi: disa aktarim
-    KAYNAGIN projesine yazar, bu yuzden o projeye de erisim ister."""
+    """A cross-project labeling project created before the fix: export writes to
+    the SOURCE's project, so it also requires access to that project."""
     from app.db.session import session_scope
     from app.models.labeling import LabelProject
 
@@ -497,7 +497,7 @@ async def test_label_export_cannot_write_into_a_foreign_project(
         headers=researcher_headers,
     )
     assert response.status_code == 403, response.text
-    # Gorev yukleri de kaynagin icerigidir.
+    # Task payloads are also content of the source.
     for path in ("tasks", "export/label-studio"):
         read = await client.get(
             f"/api/v1/labeling/projects/{legacy_id}/{path}", headers=researcher_headers
@@ -505,14 +505,14 @@ async def test_label_export_cannot_write_into_a_foreign_project(
         assert read.status_code == 403, (path, read.text)
 
 
-# --- 3) Indirme URL'i ------------------------------------------------------------
+# --- 3) Download URL ---------------------------------------------------------------
 
 
 async def test_version_download_url_is_limited_to_the_versions_own_objects(
     client: Any, world: dict[str, Any], researcher_headers: dict[str, str]
 ) -> None:
-    """BUG-evalexp-8: keyfi `path`/`bucket` reddedilir; yalnizca versiyonun kendi
-    checkpoint'i, artifact'leri ve degerlendirme ciktilari indirilebilir."""
+    """BUG-evalexp-8: arbitrary `path`/`bucket` is rejected; only the version's own
+    checkpoint, artifacts and evaluation outputs can be downloaded."""
     from app.core.config import settings
     from app.db.session import session_scope
     from app.models.enums import EvaluationStatus
@@ -570,7 +570,7 @@ async def test_version_download_url_is_limited_to_the_versions_own_objects(
         await session.flush()
         own_predictions = f"evaluations/{own_eval.id}/predictions.jsonl"
         foreign_predictions = f"evaluations/{foreign_eval.id}/predictions.jsonl"
-        # Export cikti klasoru: dosyalar tek tek artifact olarak kaydedilmez.
+        # Export output folder: files are not registered one by one as artifacts.
         own_export = ExportJob(
             project_id=uuid.UUID(world["own_project"]),
             model_version_id=uuid.UUID(own["version_id"]),
@@ -591,7 +591,7 @@ async def test_version_download_url_is_limited_to_the_versions_own_objects(
         foreign_export_file = (
             f"exports/{foreign['version_id']}/adapter-only/{foreign_export.id}/adapter/x.txt"
         )
-        # Kendi versiyonumun yolu altinda BASKA versiyonun isi / yanlis hedef.
+        # Under my own version's path: ANOTHER version's job / wrong target.
         smuggled = f"exports/{own['version_id']}/adapter-only/{foreign_export.id}/adapter/x.txt"
         wrong_target = f"exports/{own['version_id']}/gguf/{own_export.id}/model.gguf"
     await storage.put_bytes(artifacts, own_predictions, b"{}\n")
@@ -611,23 +611,23 @@ async def test_version_download_url_is_limited_to_the_versions_own_objects(
     assert await status(own_weights) == 200
     assert await status(own_predictions) == 200
     assert await status(export_key, settings.s3_bucket_exports) == 200
-    # Versiyonun KENDI export klasorundeki kayitsiz dosya indirilebilir.
+    # An unregistered file in the version's OWN export folder can be downloaded.
     assert await status(own_export_file, settings.s3_bucket_exports) == 200
     for other in (foreign_export_file, smuggled, wrong_target):
         assert await status(other, settings.s3_bucket_exports) == 404, other
-    # Baska projenin agirliklari ve baska versiyonun tahminleri: HAYIR.
+    # Another project's weights and another version's predictions: NO.
     assert await status(foreign_weights) == 404
     assert await status(foreign_predictions) == 404
-    # "step-100" oneki "step-1000"i kapsamaz.
+    # The "step-100" prefix does not cover "step-1000".
     assert await status(sibling) == 404
-    # Yol oyunlari.
+    # Path tricks.
     for tricky in (
         f"runs/{own['run_id']}/checkpoints/step-100/../../../{foreign['run_id']}/x",
         f"/runs/{own['run_id']}/checkpoints/step-100/model.safetensors",
         f"runs/{own['run_id']}/checkpoints/step-100//model.safetensors",
     ):
         assert await status(tricky) == 404, tricky
-    # Kayitli artifact yanlis bucket'la istenemez.
+    # A registered artifact cannot be requested with the wrong bucket.
     assert await status(export_key, "artifacts") == 404
     bad_bucket = await client.get(
         url, params={"path": own_weights, "bucket": "datasets"}, headers=researcher_headers
@@ -635,7 +635,7 @@ async def test_version_download_url_is_limited_to_the_versions_own_objects(
     assert bad_bucket.status_code == 422
 
 
-# --- 4) Kisitli veri denetimi ------------------------------------------------------
+# --- 4) Restricted data auditing ---------------------------------------------------------
 
 
 async def test_restricted_preview_is_audited_but_internal_is_not(
@@ -644,7 +644,7 @@ async def test_restricted_preview_is_audited_but_internal_is_not(
     admin_headers: dict[str, str],
     researcher_headers: dict[str, str],
 ) -> None:
-    """Rehber 5.4: kisitli veri setinde her erisim denetime yazilir (BUG-datasets-10)."""
+    """Guide 5.4: every access to a restricted dataset is audited (BUG-datasets-10)."""
     restricted = await _ready_dataset(
         client, researcher_headers, world["own_project"], classification="restricted"
     )
@@ -664,7 +664,7 @@ async def test_restricted_preview_is_audited_but_internal_is_not(
     assert restricted["version_id"] in objects
     assert world["own_dataset"]["version_id"] not in objects
 
-    # Etiketleme gorevi de kaynak satirin icerigidir.
+    # A labeling task is also content of the source row.
     label_project = await client.post(
         "/api/v1/labeling/projects",
         json={
@@ -691,7 +691,7 @@ async def test_restricted_preview_is_audited_but_internal_is_not(
     assert "label_task" in vias, access.json()
 
 
-# --- 5) Altyapi uclari -----------------------------------------------------------------
+# --- 5) Infrastructure endpoints -------------------------------------------------------------
 
 
 async def test_infrastructure_endpoints_hide_foreign_job_names(
@@ -729,7 +729,7 @@ async def test_infrastructure_endpoints_hide_foreign_job_names(
         assert secret_name not in mine.text, path
     queue = (await client.get("/api/v1/queue", headers=researcher_headers)).json()
     assert any(entry.get("restricted") for entry in queue["queued"])
-    # Yonetici adlari gorur.
+    # The admin sees the names.
     admin_queue = await client.get("/api/v1/queue", headers=admin_headers)
     assert secret_name in admin_queue.text
 
@@ -737,7 +737,7 @@ async def test_infrastructure_endpoints_hide_foreign_job_names(
 async def test_telemetry_run_id_is_validated_and_scoped(
     client: Any, world: dict[str, Any], viewer_headers: dict[str, str]
 ) -> None:
-    """BUG-perf-5: gecersiz run_id 500 degil 422; yabanci kosu 403."""
+    """BUG-perf-5: an invalid run_id is 422, not 500; a foreign run is 403."""
     invalid = await client.get(
         "/api/v1/infrastructure/telemetry", params={"run_id": "gecersiz"}, headers=viewer_headers
     )
@@ -759,11 +759,11 @@ async def test_telemetry_run_id_is_validated_and_scoped(
 async def test_a_reference_into_an_archived_project_is_a_cross_project_refusal(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Arsivli projenin kaynagina basvuru "baska projenin kaynagi" (422) ile reddedilir.
+    """A reference to an archived project's resource is rejected as "another project's" (422).
 
-    Canli (Spark, 2026-10-25): kaynagin projesi istegin YAZMA yetkisiyle
-    denetleniyordu; kullanici o projede hicbir sey degistirmedigi halde
-    "Proje arsivlenmis" (409 `project_archived`) aliyordu.
+    Live (Spark, 2026-10-25): the resource's project was checked with the
+    request's WRITE permission; the user got "Proje arsivlenmis" (409
+    `project_archived`) even though they changed nothing in that project.
     """
     created = await client.post(
         "/api/v1/projects",

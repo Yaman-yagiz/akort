@@ -1,11 +1,11 @@
-"""Iki adimli dogrulama (TOTP) ve kurtarma kodlari.
+"""Two-step verification (TOTP) and recovery codes.
 
-Kullanici satirina sifreli TOTP sirri, kurulum asamasindaki sir, son
-kullanilan adim (tekrar kullanima karsi) ve ardisik hata/kilit alanlari
-eklenir. Kurtarma kodlari ayri tabloda, yalnizca ozetleriyle durur.
+The user row gets the encrypted TOTP secret, the secret during enrollment, the
+last used step (against replay) and consecutive failure/lockout fields.
+Recovery codes live in a separate table, stored only as their hashes.
 
-Mevcut kullanicilarda MFA kapali baslar; zorunluluk `MFA_REQUIRED_ROLES`
-ile acilir.
+MFA starts off for existing users; it is made mandatory with
+`MFA_REQUIRED_ROLES`.
 
 Revision ID: 0026_mfa
 """

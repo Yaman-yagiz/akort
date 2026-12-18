@@ -3,15 +3,15 @@ import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import { loadLanguage } from '@/i18n'
 
-// Uygulamada Turkce sozluk ayri parcadir; testler dili dogrudan degistirdigi
-// icin kurulumda onceden yuklenir.
+// In the app the Turkish dictionary is a separate chunk; tests switch the language
+// directly, so it is preloaded in setup.
 await loadLanguage('tr')
 
 afterEach(() => {
   cleanup()
 })
 
-// jsdom bu API'leri saglamaz.
+// jsdom does not provide these APIs.
 class ResizeObserverStub {
   observe(): void {}
   unobserve(): void {}

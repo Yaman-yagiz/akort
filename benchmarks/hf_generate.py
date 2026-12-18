@@ -1,9 +1,9 @@
-"""Saf transformers kolu: sunucusuz, `model.generate` ile tek tek istek.
+"""Plain transformers arm: no server, one request at a time with `model.generate`.
 
-Bir muhendisin sunum altyapisi kurmadan yapacagi en basit yol. Ayni istemler
-(platformun kapasite olcumuyle ayni uretici), ayni uzunluklar: ~512 token girdi,
-128 token cikti (EOS'ta durmadan). Olculen: ilk token suresi ve cozumleme hizi;
-es zamanlilik yoktur (1).
+The simplest path an engineer would take without setting up serving infrastructure.
+Same prompts (the same generator as the platform's capacity measurement), same
+lengths: ~512 input tokens, 128 output tokens (without stopping at EOS). Measured:
+time to first token and decode speed; there is no concurrency (1).
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ import torch
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-# backend/app/workers/inference_benchmark.prompt_text'in birebir kopyasi (imajda
-# backend kodu yok); platformun kapasite olcumu ve loadgen.py ayni istemi uretir.
+# Exact copy of backend/app/workers/inference_benchmark.prompt_text (the image has
+# no backend code); the platform's capacity measurement and loadgen.py produce the same prompt.
 _WORDS = (
     "oturum erisim yetki denetim kayit sunucu istemci politika parola anahtar sertifika "
     "ag guvenlik duvari kural istisna olay alarm kullanici rol grup kaynak hedef baglanti "

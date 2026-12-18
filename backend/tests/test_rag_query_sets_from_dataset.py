@@ -1,7 +1,8 @@
-"""Veri setinin kolonlarindan sorgu kumesi: ilgi, sorunun kaynak metninden kurulur.
+"""Query set from dataset columns: relevance is built from the question's source text.
 
-Hukuk veri seti: 13.954 soru, 240 kanun metni (`context`). Elle ilgi etiketi
-hazirlamak pratikte imkansizdi; API ilgili parca numaralarini elle istiyordu.
+Legal dataset: 13,954 questions, 240 law texts (`context`). Preparing relevance
+labels by hand was practically impossible; the API asked for the relevant chunk numbers
+by hand.
 """
 
 from __future__ import annotations
@@ -39,12 +40,12 @@ def test_a_question_is_relevant_to_every_chunk_of_its_source_text() -> None:
     assert len(anayasa) > 1 and len(tck) > 1
 
     rows = [
-        # Kaynak metin dogrulayicinin ek alaninda da olabilir (`__meta__`).
+        # The source text may also be in the validator's extra field (`__meta__`).
         {"instruction": "Anayasa neyi amaclar?", "output": "Ebedi varligi.", "context": ANAYASA},
         {
             "instruction": "TCK'nin amaci nedir?",
             "output": "Hak ve ozgurlukleri korumak.",
-            "__meta__": {"context": "  " + TCK.replace(" ", "  ")},  # bosluklar farkli
+            "__meta__": {"context": "  " + TCK.replace(" ", "  ")},  # different whitespace
         },
         {"instruction": "Baska kanun?", "output": "-", "context": "Korpusta olmayan metin"},
         {"instruction": "", "output": "-", "context": ANAYASA},
@@ -82,7 +83,7 @@ def test_more_matches_than_the_limit_are_sampled_stably() -> None:
 
 
 def test_a_corpus_whose_rows_no_longer_match_its_chunks_is_refused() -> None:
-    """Parca -> satir eslemesi satir sirasina dayanir; tutmazsa yanlis etiket uretilmez."""
+    """The chunk -> row mapping relies on row order; if it does not hold, no wrong label is made."""
     chunks = _chunks(CORPUS)
     with pytest.raises(ValidationError) as caught:
         document_ordinals(list(reversed(CORPUS)), chunks, text_field="text")

@@ -34,35 +34,35 @@ interface Props {
   open: boolean
   onClose: () => void
   projectId: Uuid | null | undefined
-  /** Sabit hedef: bir model versiyonu... */
+  /** Fixed target: a model version... */
   versionId?: Uuid | null
-  /** ...ya da (versiyonu olmayan) bir checkpoint... */
+  /** ...or a checkpoint (without a version)... */
   checkpointId?: Uuid | null
-  /** ...ya da hazir bir cikarim oturumu (tahminler oturumun ucundan). */
+  /** ...or a ready inference session (predictions from the session's endpoint). */
   inferenceSessionId?: Uuid | null
-  /** Sabit hedefin okunur adi ("model v2", "step-150"). */
+  /** Readable name of the fixed target ("model v2", "step-150"). */
   targetLabel?: string
-  /** Hedefin gorev tipi; bilinmiyorsa secilen versiyonun modelinden okunur. */
+  /** Task type of the target; if unknown, read from the selected version's model. */
   taskType?: string | null
-  /** Onceden secilecek set (ornegin terfi kapisinin gold seti). */
+  /** Set to preselect (e.g. the promotion gate's gold set). */
   preferredSuiteId?: Uuid | null
 }
 
 /**
- * "Degerlendirme baslat" diyalogu (R3).
+ * "Degerlendirme baslat" (start evaluation) dialog (R3).
  *
- * API vardi (`POST /v1/evaluation-runs`) ama arayuzde hicbir dugme onu
- * cagirmiyordu. Onerilen varsayilanlar onceden secilidir: gorev tipine uyan
- * gold set, alana uygun baseline. Yargic ve quantization SET ayaridir; burada
- * yalnizca gosterilir, degistirilmez.
+ * The API existed (`POST /v1/evaluation-runs`) but no button in the UI called
+ * it. Suggested defaults are preselected: the gold set matching the task type,
+ * a baseline fitting the domain. Judge and quantization are SET settings; here
+ * they are only shown, not changed.
  */
 export function StartEvaluationDialog(props: Props) {
-  // Kapaliyken hicbir sey istenmez; her acilis temiz bir formla baslar.
+  // Nothing is requested while closed; every opening starts with a clean form.
   if (!props.open) return null
   return <StartEvaluationForm {...props} />
 }
 
-/** Oturum hedefiyle olculebilen gorevler (sunucu: SESSION_EVALUABLE_TASKS). */
+/** Tasks that can be measured with a session target (server: SESSION_EVALUABLE_TASKS). */
 const SESSION_TASKS = new Set(['llm-sft'])
 
 type TargetKind = 'version' | 'session'
@@ -82,7 +82,7 @@ function StartEvaluationForm({
   const start = useStartEvaluation()
   const fixedTarget = Boolean(fixedVersionId || checkpointId || inferenceSessionId)
   const [targetKind, setTargetKind] = useState<TargetKind>('version')
-  // Oturumlar hem hedef hem yargic secimi icin okunur (sabit hedefte de).
+  // Sessions are read for both target and judge selection (also with a fixed target).
   const { data: sessionPage } = useInferenceSessions(projectId)
   const allReady = (Array.isArray(sessionPage?.items) ? sessionPage.items : []).filter(
     (row) => row.status === 'ready',
@@ -108,15 +108,15 @@ function StartEvaluationForm({
   const selectedVersionId = fixedVersionId ?? (versionChoice || versions[0]?.id || '')
   const selectedVersion = versions.find((version) => version.id === selectedVersionId)
 
-  // Gorev tipi: verilmediyse versiyonun modelinden (sabit hedefte versiyon
-  // sayfasinin onbellegindeki kayittan) okunur.
+  // Task type: if not given, read from the version's model (with a fixed target, from the
+  // record in the version page's cache).
   const { data: fixedVersion } = useModelVersion(fixedVersionId ?? undefined)
   const modelId = fixedVersion?.fine_tuned_model_id ?? selectedVersion?.fine_tuned_model_id
   const taskType = sessionTarget
     ? 'llm-sft'
     : (fixedTaskType ?? models?.items.find((model) => model.id === modelId)?.task_type ?? null)
 
-  // Oturum hedefinde yalnizca uretim gorevlerinin setleri olculur.
+  // With a session target only sets of generation tasks are measured.
   const allSuites = useMemo(
     () => (suites ?? []).filter((suite) => !sessionTarget || SESSION_TASKS.has(suite.task_type)),
     [suites, sessionTarget],
@@ -137,7 +137,7 @@ function StartEvaluationForm({
 
   const judge = suite?.metric_config_json?.judge as
     { enabled?: boolean; model_ref?: string; base_model_id?: string } | undefined
-  // Yargic oturumu: setin yargic modelini sunan hazir oturumlar (olculen oturum haric).
+  // Judge session: ready sessions serving the set's judge model (except the measured session).
   const judgeSessions = judge?.enabled
     ? allReady.filter(
         (row) =>
@@ -149,7 +149,7 @@ function StartEvaluationForm({
               row.source_json?.base_model_ref === judge.model_ref)),
       )
     : []
-  // '' = henuz secilmedi (varsa ilk oturum), 'local' = konteynerde yukle.
+  // '' = not chosen yet (first session if any), 'local' = load in the container.
   const [judgeChoice, setJudgeChoice] = useState('')
   const judgeSessionId =
     judgeChoice === 'local' ? null : judgeChoice || judgeSessions[0]?.id || null

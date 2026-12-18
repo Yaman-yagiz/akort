@@ -8,16 +8,16 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/auth'
 
 /**
- * Bilinmeyen adres.
+ * Unknown address.
  *
- * Eskiden `*` rotasi kullaniciyi sessizce pazarlama sayfasina atiyordu:
- * oturumlu biri `/app/yanlis-yol` yazinca "Giris yap" dugmesini goruyordu ve
- * neyin yanlis gittigini anlamiyordu. Artik `/app` altinda kabugun (menu,
- * arama) ICINDE, kok duzeyde ise tek basina bir 404 sayfasi cizilir.
+ * The `*` route used to send the user silently to the marketing page: a
+ * signed-in user typing `/app/yanlis-yol` saw the "Giris yap" (sign in) button
+ * and did not understand what went wrong. Now a 404 page is drawn INSIDE the
+ * shell (menu, search) under `/app`, and on its own at the root level.
  */
 
-// Baglanti bir dugme gibi gorunur ama gercek bir baglantidir (yeni sekmede
-// acilabilir, adres cubugunda gorunur).
+// The link looks like a button but is a real link (it can be opened in a
+// new tab and shows in the address bar).
 const linkButton =
   'inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-panel px-4 text-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-signal/40'
 const primaryLink = cn(linkButton, 'bg-signal text-signal-ink hover:bg-signal/90')
@@ -31,8 +31,8 @@ function NotFoundBody({ standalone }: { standalone: boolean }) {
   const navigate = useNavigate()
   const location = useLocation()
   const user = useAuthStore((state) => state.user)
-  // Ilk giris noktasinin anahtari "default"tur: uygulama icinde geri
-  // gidilecek bir sayfa yoksa "Geri" dugmesi kullaniciyi siteden cikarirdi.
+  // The key of the first entry point is "default": with no in-app page to go
+  // back to, the "Geri" (back) button would take the user off the site.
   const canGoBack = location.key !== 'default'
 
   return (
@@ -70,7 +70,7 @@ function NotFoundBody({ standalone }: { standalone: boolean }) {
         )}
       </div>
 
-      {/* Komut paleti yalnizca kabuk icinde vardir. */}
+      {/* The command palette exists only inside the shell. */}
       {!standalone && (
         <div className="flex flex-col items-center gap-2 border-t border-line pt-4">
           <p className="text-2xs text-ink-faint">{t('notFound.paletteHint')}</p>

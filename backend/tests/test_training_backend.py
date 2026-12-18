@@ -1,10 +1,10 @@
-"""Egitim arka ucu secimi: Hugging Face ya da Unsloth.
+"""Training backend choice: Hugging Face or Unsloth.
 
-Unsloth NVIDIA GPU'larda LoRA/QLoRA'yi hizlandirir ve ayri bir imajda kosar.
-Karar is olusturulurken verilir ve isin kaydina yazilir; kosucu imaji, kanit
-ve VRAM kalibrasyonu bu karari okur. `auto` kosamayacagi yerde sessizce
-Hugging Face'e duser ve nedenini soyler; `unsloth` acikca istendiyse ve
-kosamayacaksa is kuyruga ALINMAZ.
+Unsloth speeds up LoRA/QLoRA on NVIDIA GPUs and runs in a separate image.
+The decision is made when the job is created and written to the job record;
+the runner image, the evidence and the VRAM calibration read this decision.
+`auto` silently falls back to Hugging Face where it cannot run and says why;
+if `unsloth` was requested explicitly and cannot run, the job is NOT queued.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _decide(
     )
 
 
-# --- Imajlar -------------------------------------------------------------------
+# --- Images --------------------------------------------------------------------
 
 
 def test_the_unsloth_image_sits_next_to_the_template_image() -> None:
@@ -60,7 +60,7 @@ def test_the_unsloth_image_sits_next_to_the_template_image() -> None:
     assert training_backend.image_for(SFT, "unsloth") == SFT_UNSLOTH
     assert training_backend.image_for(SFT, "hf") == SFT_IMAGE
     assert training_backend.image_for(SFT, None) == SFT_IMAGE
-    # Secim sunmayan sablon her zaman kendi imajinda kosar.
+    # A template that offers no choice always runs in its own image.
     assert training_backend.image_for("text-classification", "unsloth") == (
         "akort/training-text-classification:1"
     )
@@ -78,7 +78,7 @@ def test_unsloth_images_are_allowed_to_run() -> None:
     assert training_backend.unsloth_images() <= allowed_images()
 
 
-# --- Karar ---------------------------------------------------------------------
+# --- Decision ------------------------------------------------------------------
 
 
 def test_auto_picks_unsloth_when_everything_is_in_place() -> None:
@@ -100,7 +100,7 @@ def test_templates_without_a_choice_are_hf() -> None:
 
 
 def test_auto_on_a_host_worker_stays_quiet() -> None:
-    """macOS host worker'da Unsloth hic mumkun degil; her on-ucusta not dusulmez."""
+    """Unsloth is never possible on a macOS host worker; no note on every preflight."""
     decision = _decide({"training_backend": "auto"}, provider="local-process")
     assert decision.backend == "hf"
     assert decision.findings == []
@@ -126,7 +126,7 @@ def test_auto_falls_back_to_hf_and_says_why(
     codes = [f.code for f in decision.findings]
     assert codes[0] == "training_backend_auto_hf"
     assert code in codes and code in decision.reason_codes
-    # auto'da nedenler bilgidir: is kuyruga alinir.
+    # With auto the reasons are informational: the job is queued.
     assert {f.severity for f in decision.findings} == {"info"}
 
 
@@ -148,10 +148,10 @@ def test_a_nonzero_dropout_is_flagged_with_a_fix() -> None:
 def test_an_empty_dropout_takes_the_backend_value() -> None:
     from app.services.training_backend import fill_backend_defaults
 
-    # Unsloth'ta 0: birlesik LoRA cekirdekleri yalnizca dropout 0 iken calisir.
+    # 0 on Unsloth: the fused LoRA kernels only work when dropout is 0.
     assert fill_backend_defaults({"lora_dropout": None}, "unsloth") == {"lora_dropout": 0.0}
     assert fill_backend_defaults({"lora_dropout": None}, "hf") == {"lora_dropout": 0.05}
-    # Kullanicinin verdigi deger degismez; alani olmayan sablona alan eklenmez.
+    # A user-given value does not change; no field is added to a template without it.
     assert fill_backend_defaults({"lora_dropout": 0.1}, "unsloth") == {"lora_dropout": 0.1}
     assert fill_backend_defaults({"lora_dropout": 0.0}, "hf") == {"lora_dropout": 0.0}
     assert fill_backend_defaults({"learning_rate": 1e-4}, "unsloth") == {"learning_rate": 1e-4}
@@ -182,7 +182,7 @@ def test_eight_bit_with_explicit_unsloth_is_refused_by_the_schema() -> None:
         assert get_template(key).parse_config({}).training_backend == "auto"
 
 
-# --- Dugum yetenekleri -----------------------------------------------------------
+# --- Node capabilities -----------------------------------------------------------
 
 
 def test_node_capabilities_are_kept_for_the_decision() -> None:
@@ -211,7 +211,7 @@ def test_node_capabilities_are_kept_for_the_decision() -> None:
         "compute_capability": "12.1",
         "unsloth_images": [SFT_UNSLOTH],
     }
-    # Bos liste de bildirimdir: imaj silindiyse eski liste kalmamali.
+    # An empty list is also a report: if the image was deleted, the old list must not stay.
     apply_node_info(
         node,
         NodeInfo(hostname="n", gpu_model="GB10", gpu_count=1, vram_total_mb=0,
@@ -249,7 +249,7 @@ def _estimate(backend: str, peaks: list[dict[str, Any]]) -> Any:
 
 
 def test_measurements_calibrate_only_their_own_backend() -> None:
-    """Unsloth olcumu HF tahminini kucultseydi HF kosusu OOM olurdu."""
+    """If an Unsloth measurement shrank the HF estimate, the HF run would OOM."""
     unsloth_peak = {"quantization": "4bit-nf4", "seq": 512, "batch": 1, "peak_mb": 900,
                     "backend": "unsloth"}  # fmt: skip
     legacy_peak = {"quantization": "4bit-nf4", "seq": 512, "batch": 1, "peak_mb": 3000}
@@ -260,13 +260,13 @@ def test_measurements_calibrate_only_their_own_backend() -> None:
     unsloth = _estimate("unsloth", [unsloth_peak, legacy_peak])
     assert unsloth.method == "calibrated"
     assert unsloth.calibrated_from["backend"] == "unsloth"
-    # Arka ucu yazilmamis eski olcumler HF'tir.
+    # Old measurements without a recorded backend are HF.
     assert _estimate("hf", [legacy_peak]).method == "calibrated"
     assert _estimate("unsloth", [legacy_peak]).method == "analytic"
     assert unsloth.to_dict()["backend"] == "unsloth"
 
 
-# --- Konteyner sozlesmesi ------------------------------------------------------
+# --- Container contract --------------------------------------------------------
 
 
 def test_the_payload_tells_the_container_which_backend_runs() -> None:
@@ -391,8 +391,8 @@ async def test_preflight_and_job_record_the_backend(
     assert created.status_code == 201, created.text
     assert created.json()["training_backend"] == "unsloth"
 
-    # Bos dropout kosacak arka ucun degerini alir: on kontrol, konteyner
-    # config'i ve is kaydi ayni somut degeri tasir.
+    # An empty dropout takes the value of the backend that will run: preflight,
+    # the container config and the job record carry the same concrete value.
     auto = {**request, "config": {"max_seq_length": 512, "num_epochs": 1}}
     resolved = (
         await client.post("/api/v1/training/preflight", json=auto, headers=researcher_headers)
@@ -424,7 +424,7 @@ async def test_preflight_and_job_record_the_backend(
         )
     ).json()
     assert hf["resolved_config"]["lora_dropout"] == 0.05
-    # Elle verilen dropout Unsloth'ta da korunur (ve yavas yol notu duser).
+    # A hand-given dropout is kept on Unsloth too (and the slow path note is added).
     explicit = (
         await client.post(
             "/api/v1/training/preflight",
@@ -435,7 +435,7 @@ async def test_preflight_and_job_record_the_backend(
     assert explicit["resolved_config"]["lora_dropout"] == 0.1
     assert "unsloth_dropout_slow" in [issue["code"] for issue in explicit["issues"]]
 
-    # Imaj yoksa acik istek kuyruga alinmaz; auto HF'e duser.
+    # Without the image an explicit request is not queued; auto falls back to HF.
     node.meta_json = {**node.meta_json, "unsloth_images": []}
     refused = (
         await client.post(

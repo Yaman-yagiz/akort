@@ -30,10 +30,10 @@ const STATUS_TONE: Record<ApprovalStatus, 'neutral' | 'ok' | 'danger' | 'warn' |
 }
 
 /**
- * Iki kisi kurali: onay bekleyen islemler ve gecmis.
+ * Two-person rule: operations awaiting approval, and history.
  *
- * Onaylayacak kisinin istegi bir versiyon sayfasinda tesadufen gormesini
- * beklemek, kurali pratikte "istek sonsuza kadar bekler"e cevirirdi.
+ * Expecting the approver to stumble on the request on a version page would in
+ * practice turn the rule into "the request waits forever".
  */
 export default function ApprovalsPage() {
   const { t } = useTranslation()
@@ -79,8 +79,8 @@ export default function ApprovalsPage() {
         ) : isLoading ? (
           <LoadingPanel rows={3} />
         ) : error ? (
-          // Eskiden her hata "Beklenmeyen hata" idi; yetki reddi (403) ve sunucunun
-          // nedeni gorunmuyordu, 403'te ise tekrar dene ise yaramaz.
+          // Previously every error was "Beklenmeyen hata"; a permission denial (403) and
+          // the server's reason were not visible, and on 403 retrying is useless.
           <PageError error={error} onRetry={() => void refetch()} />
         ) : view === 'pending' ? (
           (data ?? []).length === 0 ? (

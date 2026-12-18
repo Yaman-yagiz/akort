@@ -12,7 +12,7 @@ COPY training/audio_classification/train.py /app/train.py
 RUN chown trainer:trainer /app/train.py
 USER trainer
 
-# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+# Source commit (scripts/git_revision.sh); the repro bundle reads it from the label.
 ARG GIT_REVISION=unknown
 LABEL org.opencontainers.image.revision="${GIT_REVISION}"
 

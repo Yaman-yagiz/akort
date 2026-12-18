@@ -1,11 +1,11 @@
 /**
- * Metrik anlami (arayuz tarafi): yon, tur ve gruplama.
+ * Metric meaning (UI side): direction, kind and grouping.
  *
- * Birincil metrik SUNUCUDA belirlenir ve API yanitlarinda `primary_metric`
- * olarak gelir; burada tahmin edilmez. Bu dosya yalnizca grafik gruplama ve
- * yon oklari gibi gosterim kararlarini verir. Kurallar
- * `docs/contracts/metric_semantics_cases.json` ile backend'deki
- * `app/services/metric_semantics.py` ile AYNI vakalarla test edilir.
+ * The primary metric is decided on the SERVER and arrives in API responses as
+ * `primary_metric`; it is not guessed here. This file only makes display
+ * decisions such as chart grouping and direction arrows. The rules are tested
+ * against the SAME cases as `app/services/metric_semantics.py` in the backend,
+ * via `docs/contracts/metric_semantics_cases.json`.
  */
 
 export interface PrimaryMetric {
@@ -68,7 +68,7 @@ function tokens(key: string): string[] {
     .filter(Boolean)
 }
 
-/** Dusuk deger mi daha iyi. Olculen nicelik anahtarin ILK parcasidir. */
+/** Whether a lower value is better. The measured quantity is the FIRST part of the key. */
 export function lowerIsBetter(key: string): boolean {
   const parts = tokens(key)
   if (parts.length === 0) return false
@@ -80,7 +80,7 @@ export function lowerIsBetter(key: string): boolean {
   )
 }
 
-/** Sure, hiz, sayac ya da iyilestirici durumu: kalite olcusu degil. */
+/** Duration, speed, counter or optimizer state: not a quality measure. */
 export function isSystemMetric(key: string): boolean {
   const bare = stripPrefix(key)
   if (SYSTEM_KEYS.has(bare)) return true
@@ -95,8 +95,8 @@ export function isSystemMetric(key: string): boolean {
 export type MetricGroup = 'evaluation' | 'training' | 'system'
 
 /**
- * Grafik gruplari. `total_flos` (1e13) ile `f1` (0..1) ayni eksende
- * cizilince tum kalite cizgileri duz gorunuyordu; sistem sayilari ayri grup.
+ * Chart groups. When `total_flos` (1e13) and `f1` (0..1) were drawn on the
+ * same axis, every quality line looked flat; system counts are a separate group.
  */
 export function metricGroup(key: string): MetricGroup {
   if (isSystemMetric(key)) return 'system'
@@ -111,7 +111,7 @@ export function groupMetricKeys(keys: string[]): Record<MetricGroup, string[]> {
   return groups
 }
 
-/** `eval/f1_macro` -> `f1_macro`: tablolarda kisa etiket. */
+/** `eval/f1_macro` -> `f1_macro`: short label in tables. */
 export function metricLabel(key: string): string {
   return key.replace(/^(eval|test)[/_]/, '')
 }

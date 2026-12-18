@@ -9,18 +9,18 @@ import type { ApprovalRequest, Uuid } from '@/lib/types'
 import { useAuthStore } from '@/store/auth'
 
 /**
- * Bir model versiyonu icin bekleyen onay istekleri.
+ * Pending approval requests for a model version.
  *
- * Istek sahibi yalnizca iptal edebilir; onay/ret dugmeleri ona HIC
- * gosterilmez (sunucu da reddeder, ama tiklanabilir bir dugme sunup sonra
- * hata vermek kotu bir davranistir).
+ * The requester can only cancel; the approve/reject buttons are NEVER shown
+ * to them (the server rejects it too, but offering a clickable button and
+ * then failing is bad behaviour).
  */
 export function ApprovalBanner({ projectId, versionId }: { projectId: Uuid; versionId: Uuid }) {
   const { t } = useTranslation()
   const { data } = useApprovals(projectId, { object_id: versionId })
   const pending = (data ?? []).filter((item) => item.status === 'pending')
-  // Yalnizca EN SON istek basarisizsa: sonradan yurutulen bir istek varsa
-  // eski hata artik gecerli degildir.
+  // Only if the LATEST request failed: if a later request was executed, the old
+  // error no longer applies.
   const latest = data?.[0]
   const lastFailed = latest?.status === 'failed' ? latest : undefined
 
@@ -48,8 +48,9 @@ export function PendingApproval({
 }) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.user)
-  // Karar `model:approve` ister (onaylayici, bakimci, sahip, yonetici). Hub yayinini
-  // onaylamak ayrica `export:publish` ister: yayin geri alinamaz. Reddetmek yeter.
+  // A decision requires `model:approve` (approver, maintainer, owner, admin). Approving a
+  // Hub publish also requires `export:publish`: a publish cannot be undone. Rejecting needs
+  // only the former.
   const canDecide = useAuthStore((state) => state.can('model:approve', item.project_id))
   const canPublish = useAuthStore((state) => state.can('export:publish', item.project_id))
   const canApprove = canDecide && (item.action !== 'model_version.publish' || canPublish)
@@ -59,8 +60,9 @@ export function PendingApproval({
   const [note, setNote] = useState('')
   const mine = item.requested_by_id === user?.id
 
-  // Iptal eskiden `void mutateAsync` idi: ret sessizce yutuluyor, basari da
-  // soylenmiyordu (istek listede kalinca kullanici ne oldugunu bilemiyordu).
+  // Cancel used to be `void mutateAsync`: a rejection was swallowed silently and success
+  // was not reported either (with the request still in the list the user could not tell
+  // what happened).
   async function cancelRequest() {
     try {
       await cancel.mutateAsync(item.id)
@@ -83,7 +85,7 @@ export function PendingApproval({
       setMode(null)
       setNote('')
     } catch (exception) {
-      // Onay aninda kapi dustuyse istek BASARISIZ kapanir; neden burada gorunur.
+      // If the gate failed at approval time the request closes as FAILED; the reason shows here.
       toast('danger', exception instanceof ApiError ? exception.message : t('errors.unknown'))
       setMode(null)
     }

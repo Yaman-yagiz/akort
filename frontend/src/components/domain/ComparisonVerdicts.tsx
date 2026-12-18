@@ -20,10 +20,10 @@ function verdictKey(cell: Cell): string {
 }
 
 /**
- * Tum kosularin guven araliklari AYNI olcekte: ortusme gozle gorulur.
+ * Confidence intervals of all runs on the SAME scale: overlap is visible.
  *
- * Tablo ayni bilgiyi sayi olarak tasir (erisilebilirlik icin tablo
- * gorunumu); serit yalnizca ortusmeyi bir bakista gostermek icin var.
+ * The table carries the same information as numbers (table view for
+ * accessibility); the strip only exists to show overlap at a glance.
  */
 function IntervalStrip({ cells, order }: { cells: Cell[]; order: string[] }) {
   const bounds = cells.flatMap((cell) => (cell.ci ? cell.ci : []))
@@ -51,7 +51,7 @@ function IntervalStrip({ cells, order }: { cells: Cell[]; order: string[] }) {
             <title>
               {`${formatDecimal(cell.value, 4)} [${formatDecimal(cell.ci[0], 4)}, ${formatDecimal(cell.ci[1], 4)}]`}
             </title>
-            {/* Genis tiklama alani: isaret 2px, hedef satir boyu. */}
+            {/* Wide click area: the mark is 2px, the target is the row height. */}
             <rect x={0} y={y - rowHeight / 2} width={width} height={rowHeight} fill="transparent" />
             <line
               x1={x(cell.ci[0])}
@@ -78,12 +78,12 @@ function IntervalStrip({ cells, order }: { cells: Cell[]; order: string[] }) {
 }
 
 /**
- * "Bu fark gercek mi?" sorusunun yaniti.
+ * The answer to "Is this difference real?".
  *
- * Her metrik icin referans kosuya gore hukum: ayirt edilebilir (daha
- * iyi / daha kotu), ayirt edilemiyor, karsilastirilamaz, aralik yok.
- * Kazanan YALNIZCA araliklar ortusmediginde soylenir. "Ayirt edilemiyor"
- * "fark yok" demek degildir; bu veriyle ayrilamadigini soyler.
+ * For each metric, a verdict against the reference run: distinguishable
+ * (better / worse), indistinguishable, not comparable, no interval.
+ * A winner is named ONLY when the intervals do not overlap. "Indistinguishable"
+ * does not mean "no difference"; it says this data cannot separate them.
  */
 export function ComparisonVerdicts({
   data,

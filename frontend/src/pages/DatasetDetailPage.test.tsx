@@ -99,7 +99,7 @@ describe('Veri seti detayi', () => {
   })
 })
 
-/* ------------------------- Veri seti eylemleri (dataOps) ------------------------- */
+/* ------------------------- Dataset actions (dataOps) ------------------------- */
 
 const V1 = '33333333-3333-3333-3333-333333333331'
 const V2 = '33333333-3333-3333-3333-333333333332'
@@ -225,7 +225,7 @@ describe('Veri seti eylemleri', () => {
       'title',
       'Only a role with data delete permission (Maintainer, Owner, Administrator) can delete a validated version.',
     )
-    // Yonetim paneli (arsiv/silme) arastirmaciya gosterilmez.
+    // The management panel (archive/delete) is not shown to a researcher.
     expect(screen.queryByRole('button', { name: /Delete permanently/ })).not.toBeInTheDocument()
     unmount()
     vi.unstubAllGlobals()
@@ -286,16 +286,16 @@ describe('Veri seti eylemleri', () => {
     renderPage()
 
     expect(await screen.findByText(/was archived on/)).toBeInTheDocument()
-    // Kalici silme arsivden sonra da mumkundur (adi serbest birakmanin yolu).
-    // Yonetim paneli baslik metninden SONRA cizilir: CI yukunde senkron
-    // `getByRole` paneli henuz bulamiyordu (2026-10-03).
+    // Permanent deletion is also possible after archiving (the way to free the name).
+    // The management panel is drawn AFTER the title text: under CI load, a synchronous
+    // `getByRole` could not find the panel yet (2026-10-03).
     expect(await screen.findByRole('button', { name: /Delete permanently/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New version' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
   })
 })
 
-/* ------------- Dosya, dogrulama, istatistik ve yonetim eylemleri (stubApi) ------------- */
+/* ------------- Files, validation, statistics and management actions (stubApi) ------------- */
 
 const tr = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 const lastToast = () => useToastStore.getState().toasts.at(-1)
@@ -339,10 +339,10 @@ function detail(id: string, no: number, status: string, extra: Record<string, un
   }
 }
 
-/** v2 hazir degil (dosya yuklenebilir), v1 hazir; `extra` yollari ezer. */
+/** v2 is not ready (files can be uploaded), v1 is ready; `extra` overrides routes. */
 function datasetRoutes(extra: Record<string, unknown> = {}) {
-  // Onceki testlerin `unstubAllGlobals` cagrisi kurulumdaki ResizeObserver
-  // taklidini de kaldirir; grafikler (ResponsiveContainer) onu ister.
+  // An earlier test's `unstubAllGlobals` call also removes the ResizeObserver
+  // mock from setup; the charts (ResponsiveContainer) need it.
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -403,12 +403,12 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     expect(await screen.findByText(tr('dataOps.uploadTitle', { no: 2 }))).toBeInTheDocument()
     expect(screen.getByText('train.jsonl')).toBeInTheDocument()
     expect(screen.getByText('abcdef012345')).toBeInTheDocument()
-    // Manifest platforma aittir: silme dugmesi yoktur.
+    // The manifest belongs to the platform: it has no delete button.
     expect(
       screen.queryByRole('button', { name: `${tr('dataOps.deleteFile')} manifest.jsonl` }),
     ).not.toBeInTheDocument()
 
-    // "Dosya yukle" gizli dosya secicisini acar.
+    // "Dosya yukle" opens the hidden file picker.
     const input = screen.getByLabelText(tr('dataOps.chooseFile')) as HTMLInputElement
     const pickerClick = vi.spyOn(input, 'click')
     await userEvent.click(screen.getByRole('button', { name: tr('datasets.upload') }))
@@ -447,7 +447,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
       description: tr('datasets.urlExpires', { seconds: 300 }),
     })
 
-    // Silme penceresinden vazgecilir, sonra ad yazilarak silinir.
+    // The delete dialog is cancelled, then the dataset is deleted by typing the name.
     const deleteButton = screen.getByRole('button', {
       name: `${tr('dataOps.deleteFile')} train.jsonl`,
     })
@@ -485,7 +485,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     await waitFor(() =>
       expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Versiyon kilitli' }),
     )
-    // Ayni dosya yeniden secilebilsin diye secici temizlenir.
+    // The picker is cleared so the same file can be selected again.
     expect(input.value).toBe('')
 
     await userEvent.click(screen.getByRole('button', { name: tr('datasets.validate') }))
@@ -493,7 +493,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
       expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Dogrulama zaten suruyor' }),
     )
 
-    // Imzali adres alinamazsa neden bildirilir (eskiden ret sessizce yutuluyordu).
+    // If the signed URL cannot be fetched, the reason is shown (rejection used to be swallowed).
     await userEvent.click(screen.getByRole('button', { name: `${tr('app.download')} train.jsonl` }))
     await waitFor(() =>
       expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Nesne bulunamadi' }),
@@ -509,7 +509,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     await waitFor(() =>
       expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Dosya kullaniliyor' }),
     )
-    // Reddedilen silmede pencere ve yazilan ad korunur.
+    // On a rejected deletion the dialog and the typed name are kept.
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(within(dialog).getByRole('textbox')).toHaveValue('train.jsonl')
     expect(posts(calls, `/v1/dataset-versions/${V2}/files/file-train/delete`)).toHaveLength(1)
@@ -534,7 +534,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     expect(screen.getByText('text alani yok')).toBeInTheDocument()
     expect(screen.getByText('missing_field')).toBeInTheDocument()
     expect(screen.getByText('JSON cozulemedi')).toBeInTheDocument()
-    // Dosyasi bilinmeyen hata satiri bos kalmaz.
+    // An error row with an unknown file is not left empty.
     const row = screen.getByText('JSON cozulemedi').closest('tr')!
     expect(within(row).getByText('—')).toBeInTheDocument()
     expect(within(row).getByText('5')).toBeInTheDocument()
@@ -646,7 +646,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
       confirm_name: 'Log siniflandirma v1',
       reason: null,
     })
-    // Silinen versiyon etkindi: secim en yeni versiyona doner.
+    // The deleted version was active: the selection returns to the newest version.
     expect(screen.getByRole('button', { name: 'v2' })).toHaveClass('text-signal')
   })
 
@@ -664,7 +664,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     renderPage()
 
     const save = await screen.findByRole('button', { name: tr('dataOps.classificationSave') })
-    // Degisiklik yokken kaydetme kapali.
+    // Save is disabled while there are no changes.
     expect(save).toBeDisabled()
     await choose(tr('datasets.classification'), tr('datasets.classifications.confidential'))
     expect(save).toBeEnabled()
@@ -738,7 +738,7 @@ describe('Veri seti dosya ve dogrulama eylemleri', () => {
     })
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: tr('app.retry') }))
-    // Ayrintilar panelinde versiyon numarasi.
+    // The version number in the details panel.
     expect(await screen.findByText('v2')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: tr('app.retry') })).toBeNull()
     expect(reads).toBe(2)

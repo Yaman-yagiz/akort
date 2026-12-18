@@ -1,4 +1,5 @@
-"""Webhook yonetimi (yalnizca yonetici). Imza sirri ve tam URL hicbir yanitta donmez."""
+"""Webhook management (admin only). The signing secret and the full URL are never
+returned in any response."""
 
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ class WebhookCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     url: str = Field(min_length=8, max_length=2000)
     events: list[str] = Field(min_length=1, max_length=20)
-    # Sir KULLANICIDAN gelir: alici tarafta da ayni deger tanimli olmalidir.
+    # The secret comes FROM THE USER: the same value must be set on the receiving side too.
     secret: str = Field(min_length=webhooks.MIN_SECRET_LENGTH, max_length=500)
     project_id: uuid.UUID | None = None
 
@@ -153,7 +154,7 @@ async def update_webhook(
         secret=payload.secret,
         is_active=payload.is_active,
     )
-    # Degerler degil, degisen alanlarin ADLARI: sir ve URL kayda girmez.
+    # NAMES of the changed fields, not the values: the secret and the URL are not recorded.
     await _audit(session, request, admin, AuditAction.WEBHOOK_UPDATE, hook, {"changed": changed})
     await session.commit()
     return webhooks.describe(hook)
@@ -187,7 +188,8 @@ async def delete_webhook(
 async def test_webhook(
     webhook_id: uuid.UUID, session: DbSession, admin: CurrentUser
 ) -> dict[str, Any]:
-    """Aliciyi kurarken imza denetimini denemek icin. Gercek olay uretmez."""
+    """For trying out signature verification while setting up the receiver. Produces no
+    real event."""
     hook = await webhooks.get(session, webhook_id)
     delivery = await webhooks.queue_delivery(
         session,

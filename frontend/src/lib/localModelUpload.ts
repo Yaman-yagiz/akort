@@ -2,14 +2,14 @@ import { ApiError, api } from '@/lib/api'
 import type { LocalUploadStatus } from '@/lib/types'
 
 /**
- * Tarayicidan model yukleme (GitHub #4): GGUF dosyasi ya da Hugging Face klasoru.
+ * Model upload from the browser (GitHub #4): a GGUF file or a Hugging Face folder.
  *
- * Sunucu dosyalari parca parca alir (`PUT .../files/{i}?offset=`); ag koparsa
- * yukleme durumundan kalinan bayt okunup oradan surulur. Parca boyutu sunucudan
- * gelir (`chunk_bytes`).
+ * The server receives files in chunks (`PUT .../files/{i}?offset=`); if the network
+ * drops, the byte where it stopped is read from the upload status and it resumes there.
+ * The chunk size comes from the server (`chunk_bytes`).
  */
 
-/** Sunucunun kabul ettigi uzantilar (backend services/local_model_uploads.ALLOWED_SUFFIXES). */
+/** Extensions the server accepts (backend services/local_model_uploads.ALLOWED_SUFFIXES). */
 export const ALLOWED_SUFFIXES = [
   '.gguf',
   '.json',
@@ -23,14 +23,14 @@ export const ALLOWED_SUFFIXES = [
 ] as const
 
 export interface UploadItem {
-  /** Klasor ici goreli yol (or. `tokenizer.json`). */
+  /** Relative path inside the folder (e.g. `tokenizer.json`). */
   path: string
   file: File
 }
 
 export interface UploadSelection {
   items: UploadItem[]
-  /** Yuklenmeyecek dosyalar (pickle agirlik, .py, gizli dosya, resim). */
+  /** Files that will not be uploaded (pickle weights, .py, hidden files, images). */
   skipped: string[]
   format: 'gguf' | 'hf' | null
   totalBytes: number
@@ -47,9 +47,9 @@ function suffix(name: string): string {
 }
 
 /**
- * Secilen dosyalari yuklemeye hazirlar. Klasor seciminde (`webkitdirectory`)
- * en ustteki klasor adi atilir; gizli dosyalar ve izin verilmeyen uzantilar
- * atlanir ve listelenir (sunucu onlari zaten reddederdi).
+ * Prepares the selected files for upload. With a folder selection (`webkitdirectory`)
+ * the top folder name is dropped; hidden files and disallowed extensions are
+ * skipped and listed (the server would reject them anyway).
  */
 export function prepareSelection(files: File[]): UploadSelection {
   const items: UploadItem[] = []
@@ -72,7 +72,7 @@ export function prepareSelection(files: File[]): UploadSelection {
   const ggufs = items.filter((item) => suffix(item.path) === '.gguf')
   const format =
     ggufs.length > 0 ? 'gguf' : items.some((item) => item.path === 'config.json') ? 'hf' : null
-  // GGUF tek basina yuklenir: yanindaki README/JSON atlanir.
+  // A GGUF is uploaded alone: the README/JSON next to it is skipped.
   const chosen = format === 'gguf' ? ggufs : items
   if (format === 'gguf') {
     for (const item of items) if (suffix(item.path) !== '.gguf') skipped.push(item.path)
@@ -112,7 +112,7 @@ async function sendFile(
       failures = 0
     } catch (error) {
       if (signal?.aborted) throw error
-      // Sunucu baska bir konum bildiriyorsa (yarida kalan parca) oradan surulur.
+      // If the server reports another position (a half-finished chunk), it resumes from there.
       const received =
         error instanceof ApiError && error.code === 'local_upload_offset_mismatch'
           ? Number(error.detail.received_bytes)
@@ -127,7 +127,7 @@ async function sendFile(
   }
 }
 
-/** Yuklemeyi baslatir ya da (`resumeId`) surer; bitince incelenecek yolu dondurur. */
+/** Starts the upload or (`resumeId`) resumes it; returns the path to inspect when done. */
 export async function uploadLocalModel(
   name: string,
   selection: UploadSelection,

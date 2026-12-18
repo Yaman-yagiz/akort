@@ -1,4 +1,4 @@
-"""Kayitli gorunumler: kullaniciya ozel, ayni ad gunceller."""
+"""Saved views: per user, the same name updates."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ async def test_a_view_is_saved_listed_and_updated_by_name(
     created = await client.post("/api/v1/saved-views", json=body, headers=researcher_headers)
     assert created.status_code == 201, created.text
 
-    # Ayni ad ikinci bir kopya degil, guncelleme.
+    # The same name is an update, not a second copy.
     body["params"] = {"status": ["failed", "cancelled"]}
     again = await client.post("/api/v1/saved-views", json=body, headers=researcher_headers)
     assert again.json()["id"] == created.json()["id"]
@@ -37,7 +37,7 @@ async def test_views_are_private_to_their_owner(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Bir ekip uyesinin filtresi digerinin ekranini sessizce degistirmemeli."""
+    """One team member's filter must not silently change another's screen."""
     created = await client.post(
         "/api/v1/saved-views",
         json={"page": "runs", "name": "Ozel gorunum", "params": {}},
@@ -48,7 +48,7 @@ async def test_views_are_private_to_their_owner(
         await client.get("/api/v1/saved-views", params={"page": "runs"}, headers=admin_headers)
     ).json()
     assert view_id not in {v["id"] for v in others}
-    # Baskasinin gorunumu "bulunamadi" doner; varligi bile sizmaz.
+    # Someone else's view returns "not found"; not even its existence leaks.
     deleted = await client.delete(f"/api/v1/saved-views/{view_id}", headers=admin_headers)
     assert deleted.status_code == 404
     own = await client.delete(f"/api/v1/saved-views/{view_id}", headers=researcher_headers)
@@ -58,7 +58,7 @@ async def test_views_are_private_to_their_owner(
 async def test_an_unknown_page_is_refused(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Yazim hatasiyla kaydedilen gorunum hicbir ekranda gorunmezdi."""
+    """A view saved with a typo would never show on any screen."""
     response = await client.post(
         "/api/v1/saved-views",
         json={"page": "runz", "name": "x", "params": {}},
@@ -97,7 +97,7 @@ async def test_the_compare_endpoint_refuses_a_single_run(
 async def test_two_runs_without_evaluations_are_reported_as_such(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Degerlendirme yoksa metrik satiri UYDURULMAZ; bos doner."""
+    """Without an evaluation the metric row is NOT INVENTED; it comes back empty."""
     import uuid
 
     from app.db.session import session_scope

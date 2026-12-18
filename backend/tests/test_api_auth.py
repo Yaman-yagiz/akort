@@ -1,4 +1,4 @@
-"""Kimlik dogrulama ve yetkilendirme integration testleri."""
+"""Authentication and authorization integration tests."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ async def test_health_and_readiness(client: Any) -> None:
 
     ready = await client.get("/health/ready")
     body = ready.json()
-    # MLflow testte erisilemez; DB/Redis/MinIO yesil olmalidir.
+    # MLflow is unreachable in tests; DB/Redis/MinIO must be green.
     assert body["checks"]["database"] is True
     assert body["checks"]["redis"] is True
     assert body["checks"]["minio"] is True
@@ -34,7 +34,7 @@ async def test_login_returns_tokens_and_user(client: Any) -> None:
     assert body["access_token"] and body["refresh_token"]
     assert body["user"]["email"] == "researcher@example.com"
     assert "researcher" in body["user"]["roles"]
-    # Sir hicbir response'ta yer almaz (Bolum 13.1).
+    # The secret never appears in any response (Section 13.1).
     assert "password" not in response.text
     assert "password_hash" not in response.text
 
@@ -61,7 +61,7 @@ async def test_refresh_rotates_token(client: Any) -> None:
     assert response.status_code == 200
     assert response.json()["refresh_token"] != refresh_token
 
-    # Eski token yeniden kullanilamaz.
+    # The old token cannot be reused.
     reuse = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
     assert reuse.status_code == 401
 
@@ -71,7 +71,7 @@ async def test_viewer_cannot_create_project(client: Any, viewer_headers: dict[st
         "/api/v1/projects", json={"name": "yasak proje"}, headers=viewer_headers
     )
     assert response.status_code == 403
-    # Yetki modeli (RBAC): reddin kodu ve eksik yetki yaniti tasir.
+    # Permission model (RBAC): the rejection carries the code and the missing permission.
     assert response.json()["code"] == "permission_denied"
     assert response.json()["detail"]["permission"] == "projects:create"
 
@@ -99,11 +99,11 @@ async def test_failed_login_is_audited(client: Any, admin_headers: dict[str, str
     assert response.json()["items"][0]["result"] == "denied"
 
 
-# --- Oturumlarin kapatilmasi ----------------------------------------------------
+# --- Closing sessions ---------------------------------------------------------------
 
 
 async def _new_user(client: Any, admin_headers: dict[str, str], password: str) -> str:
-    """Paylasilan demo hesaplarin parolasi degismesin: teste ozel kullanici."""
+    """Keep the shared demo accounts' passwords unchanged: a user just for this test."""
     import uuid
 
     email = f"oturum-{uuid.uuid4().hex[:8]}@example.com"
@@ -137,7 +137,7 @@ async def _audit_actions(client: Any, admin_headers: dict[str, str]) -> list[str
 
 
 async def _age_rotation(email: str, seconds: int) -> None:
-    """Dondurulmus belirtecleri gecmise tasir (es zamanli yenileme penceresi disina)."""
+    """Moves rotated tokens into the past (outside the concurrent refresh window)."""
     from datetime import timedelta
 
     from app.db.session import session_scope
@@ -156,7 +156,7 @@ async def _age_rotation(email: str, seconds: int) -> None:
 async def test_two_tabs_refreshing_at_once_do_not_sign_the_user_out(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Iki sekme ayni belirteci ayni anda yeniler: ikincisi hirsizlik sayilmaz."""
+    """Two tabs refresh the same token at the same time: the second is not counted as theft."""
     email = await _new_user(client, admin_headers, "ilk-parola-123")
     tokens = await _login(client, email, "ilk-parola-123")
     first = await client.post(
@@ -167,7 +167,7 @@ async def test_two_tabs_refreshing_at_once_do_not_sign_the_user_out(
     )
     assert first.status_code == 200
     assert second.status_code == 401 and second.json()["code"] == "refresh_race"
-    # Ilk sekmenin oturumu surer.
+    # The first tab's session goes on.
     assert (await client.get("/api/v1/auth/me", headers=_bearer(first.json()))).status_code == 200
     again = await client.post(
         "/api/v1/auth/refresh", json={"refresh_token": first.json()["refresh_token"]}
@@ -178,10 +178,10 @@ async def test_two_tabs_refreshing_at_once_do_not_sign_the_user_out(
 async def test_a_reused_refresh_token_closes_every_session_for_good(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Calinmis yenileme belirteci yakalaninca butun oturumlar kapanir.
+    """When a stolen refresh token is caught, all sessions are closed.
 
-    Iptal eskiden hatayla birlikte GERI ALINIYORDU (istek 401 ile bitince
-    `get_db` rollback eder): calinmis oturum acik kaliyordu.
+    The revocation used to be ROLLED BACK together with the error (when the
+    request ends with 401, `get_db` rolls back): the stolen session stayed open.
     """
     email = await _new_user(client, admin_headers, "ilk-parola-123")
     laptop = await _login(client, email, "ilk-parola-123")
@@ -198,16 +198,16 @@ async def test_a_reused_refresh_token_closes_every_session_for_good(
     assert reuse.status_code == 401
     assert reuse.json()["code"] == "refresh_reused"
 
-    # Kalici: diger cihazin ve donmus belirtecin yenilemesi de reddedilir.
+    # Permanent: refreshing from the other device and with the rotated token is rejected too.
     for token in (phone["refresh_token"], rotated.json()["refresh_token"]):
         again = await client.post("/api/v1/auth/refresh", json={"refresh_token": token})
         assert again.status_code == 401, token
-    # Verilmis erisim belirtecleri de gecersiz.
+    # Issued access tokens are invalid too.
     me = await client.get("/api/v1/auth/me", headers=_bearer(phone))
     assert me.status_code == 401
     assert me.json()["code"] == "session_revoked"
     assert "auth.refresh_reused" in await _audit_actions(client, admin_headers)
-    # Yeniden giris calisir.
+    # Logging in again works.
     fresh = await _login(client, email, "ilk-parola-123")
     assert (await client.get("/api/v1/auth/me", headers=_bearer(fresh))).status_code == 200
 
@@ -228,21 +228,21 @@ async def test_changing_the_password_signs_out_other_sessions_and_keeps_this_one
     renewed = response.json()
     assert renewed["access_token"] and renewed["refresh_token"]
 
-    # Diger cihaz: erisim ve yenileme belirteci gecersiz.
+    # The other device: access and refresh tokens are invalid.
     stale = await client.get("/api/v1/auth/me", headers=_bearer(other_device))
     assert stale.status_code == 401 and stale.json()["code"] == "session_revoked"
     refresh = await client.post(
         "/api/v1/auth/refresh", json={"refresh_token": other_device["refresh_token"]}
     )
     assert refresh.status_code == 401
-    # Bu cihazin ESKI belirteci de gecersiz; yanittaki yeni belirtec gecerli.
+    # This device's OLD token is invalid too; the new token in the response is valid.
     assert (await client.get("/api/v1/auth/me", headers=_bearer(this_device))).status_code == 401
     assert (await client.get("/api/v1/auth/me", headers=_bearer(renewed))).status_code == 200
     refreshed = await client.post(
         "/api/v1/auth/refresh", json={"refresh_token": renewed["refresh_token"]}
     )
     assert refreshed.status_code == 200
-    # Eski parola artik gecmez.
+    # The old password no longer works.
     old = await client.post(
         "/api/v1/auth/login", json={"email": email, "password": "eski-parola-123"}
     )
@@ -276,7 +276,7 @@ async def test_an_admin_password_reset_signs_the_user_out(
 async def test_the_audit_log_ignores_a_forged_forwarded_for_header(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """`X-Forwarded-For` istemcinin yazdigi bir basliktir; nginx `X-Real-IP`'yi ezer."""
+    """`X-Forwarded-For` is a header the client writes; nginx overwrites `X-Real-IP`."""
     email = await _new_user(client, admin_headers, "ilk-parola-123")
     await client.post(
         "/api/v1/auth/login",

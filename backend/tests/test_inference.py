@@ -1,9 +1,9 @@
-"""Gelistirme amacli cikarim: oturumlar, vekil, kapasite olcumu, olcumlerle baglanti.
+"""Development inference: sessions, proxy, capacity measurement, link to measurements.
 
-Motorun kendisi (vLLM / transformers) burada yuklenmez: vekil ve isciler bir
-OpenAI uyumlu TEST SUNUCUSUNA (asagida, gercek HTTP) baglanir. transformers
-motoru gercek modelle canli dogrulanir (tests_live/test_live_inference.py); vLLM yolu argumanlari
-ve bayrak listesiyle burada, motorun kendisiyle NVIDIA donanimda.
+The engine itself (vLLM / transformers) is not loaded here: the proxy and the workers
+connect to an OpenAI-compatible TEST SERVER (below, real HTTP). The transformers
+engine is verified live with a real model (tests_live/test_live_inference.py); the vLLM
+path with its arguments and flag list here, with the engine itself on NVIDIA hardware.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from .conftest import requires_docker
 REPO = Path(__file__).resolve().parents[2]
 
 
-# --- Test sunucusu (OpenAI uyumlu alt kume) -------------------------------------------
+# --- Test server (OpenAI-compatible subset) -------------------------------------------
 
 
 class _Engine:
@@ -106,11 +106,11 @@ def engine() -> Iterator[tuple[_Engine, int]]:
     server.shutdown()
 
 
-# --- Birim: ayarlar ve bayraklar --------------------------------------------------
+# --- Unit: settings and flags -----------------------------------------------------
 
 
 def test_the_spark_preset_is_the_runbook_command() -> None:
-    """DGX Spark kilavuzu Faz 8: ayni bayraklar, kabuk yok."""
+    """DGX Spark guide Phase 8: the same flags, no shell."""
     from app.services import inference
 
     preset = next(
@@ -146,7 +146,7 @@ def test_the_spark_preset_is_the_runbook_command() -> None:
 
 
 def test_the_report_command_is_one_quoted_shell_line() -> None:
-    """Rapordaki komut kopyalanip kabukta calisir; JSON degeri tek arguman kalir."""
+    """The report's command can be copied and run in a shell; a JSON value stays one argument."""
     import shlex
 
     from app.models.inference import InferenceSession
@@ -177,7 +177,7 @@ def test_the_report_command_is_one_quoted_shell_line() -> None:
 
 
 def test_session_config_takes_no_free_form_flags() -> None:
-    """Kullanicidan komut dizesi alinmaz: bilinmeyen alan 422."""
+    """No command string is taken from the user: unknown field 422."""
     from app.schemas.inference import SessionConfig
     from pydantic import ValidationError
 
@@ -190,7 +190,7 @@ def test_session_config_takes_no_free_form_flags() -> None:
 
 
 def _serve_flags() -> set[str]:
-    """training/inference/serve.py'deki bayrak listesi (ice aktarmadan, kaynaktan)."""
+    """The flag list in training/inference/serve.py (from the source, without importing)."""
     tree = ast.parse((REPO / "training" / "inference" / "serve.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "VLLM_FLAGS":
@@ -236,14 +236,14 @@ def test_the_container_refuses_a_flag_outside_the_list(tmp_path: Path) -> None:
     adapter.mkdir()
     (adapter / "adapter_config.json").write_text(json.dumps({"r": 12}), encoding="utf-8")
     argv = serve.vllm_argv({**base, "vllm_args": []}, "org/base", adapter)
-    # Istemcinin `model` adi adapter'i secer; taban ayri adla yayinlanir.
+    # The client's `model` name selects the adapter; the base is served under a separate name.
     assert argv[argv.index("--served-model-name") + 1] == "m-base"
     assert argv[argv.index("--lora-modules") + 1] == f"m={adapter}"
     assert argv[argv.index("--max-lora-rank") + 1] == "16"
 
 
 def test_a_resident_session_lowers_the_cap_of_later_jobs() -> None:
-    """ "Cikarim + bir is": oturumun payi sonraki isin tavanindan duser."""
+    """Inference + one job: the session's share comes off the cap of the next job."""
     from app.core.errors import ConflictError
     from app.services import inference
 
@@ -254,7 +254,7 @@ def test_a_resident_session_lowers_the_cap_of_later_jobs() -> None:
     with pytest.raises(ConflictError) as raised:
         inference.job_memory_cap(0.75, 0.85, unified_memory=True)
     assert raised.value.code == "inference_memory_reserved"
-    # Birlesik bellekte oturumlarin toplami vLLM tarifinin tavanini asamaz.
+    # On unified memory the sum of the sessions cannot exceed the cap of the vLLM recipe.
     assert inference.session_fraction_cap(unified_memory=True) <= 0.5
 
 
@@ -270,7 +270,7 @@ def test_engines_are_reached_without_publishing_a_port() -> None:
     assert inference.api_base_url(host).endswith(":41234")
 
 
-# --- Birim: kapasite olcumu ve RAG yanitlari -----------------------------------------
+# --- Unit: capacity measurement and RAG answers --------------------------------------
 
 
 def test_benchmark_statistics() -> None:
@@ -284,7 +284,7 @@ def test_benchmark_statistics() -> None:
     assert percentile([], 0.5) is None
     assert percentile([10.0, 20.0, 30.0, 40.0], 0.5) == 20.0
     assert percentile([10.0, 20.0, 30.0, 40.0], 0.95) == 40.0
-    # Paylasilan on-ek yoksa her istek en bastan farklidir.
+    # Without a shared prefix every request differs from the very start.
     assert prompt_text(1, 64, shared_prefix=False, salt="s") != prompt_text(
         2, 64, shared_prefix=False, salt="s"
     )
@@ -329,7 +329,7 @@ def test_rag_answer_metrics_score_only_queries_with_a_reference() -> None:
 
 
 def test_normalized_answer_scores_ignore_case_and_punctuation() -> None:
-    """Canli kosuda bulundu: neredeyse ayni yanit ham ROUGE-L'de 0,22 aliyordu."""
+    """Found in a live run: a nearly identical answer got 0.22 on raw ROUGE-L."""
     from app.services import rag_answers
 
     rows = [
@@ -344,7 +344,7 @@ def test_normalized_answer_scores_ignore_case_and_punctuation() -> None:
     metrics = rag_answers.answer_metrics(rows)
     assert rows[0]["answer_rouge_l"] < 0.25
     assert rows[0]["answer_rouge_l_normalized"] == pytest.approx(2 * 0.5 * 1 / 1.5, abs=1e-4)
-    # Turkce I ve Ingilizce I ayni kurala uyar.
+    # Turkish I and English I follow the same rule.
     assert rows[1]["answer_rouge_l_normalized"] == 1.0
     assert rows[2]["answer_rouge_l_normalized"] == 1.0
     assert metrics["answer_exact_match"] == 0.0
@@ -368,7 +368,7 @@ async def _base_model_id(key: str = "qwen2.5-0.5b-instruct") -> uuid.UUID:
 
 @pytest.fixture
 def local_process(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, tuple[Any, ...]]]:
-    """Mac kurulumu: transformers motoru; kuyruk cagrilari kaydedilir."""
+    """Mac setup: transformers engine; queue calls are recorded."""
     from app.api.v1 import inference as api
     from app.core.config import settings
 
@@ -447,7 +447,7 @@ async def test_a_session_is_queued_with_a_validated_config(
         "base_model_id": str(await _base_model_id()),
         "ttl_minutes": 30,
     }
-    # Izleyici oturum acamaz.
+    # A viewer cannot open a session.
     denied = await client.post("/api/v1/inference/sessions", json=payload, headers=viewer_headers)
     assert denied.status_code == 403
     created = await client.post(
@@ -457,18 +457,18 @@ async def test_a_session_is_queued_with_a_validated_config(
     body = created.json()
     assert body["status"] == "queued" and body["engine"] == "transformers"
     assert body["base_path"] == f"/api/v1/inference/sessions/{body['id']}/v1"
-    # transformers motoru bellek payi ayirmaz (MPS'te CUDA tavani yok).
+    # The transformers engine reserves no memory share (no CUDA cap on MPS).
     assert body["memory_fraction"] == 0.0
     assert local_process[-1] == ("start_inference_session", (body["id"],))
 
-    # Yalnizca cikarim icin kataloglanmis NVFP4 modeli Mac'te acilmaz.
+    # An NVFP4 model catalogued for inference only does not open on a Mac.
     nvfp4 = await client.post(
         "/api/v1/inference/sessions",
         json={**payload, "base_model_id": str(await _base_model_id("qwen3.6-35b-a3b-nvfp4"))},
         headers=researcher_headers,
     )
     assert nvfp4.status_code == 422 and nvfp4.json()["code"] == "inference_engine_mismatch"
-    # Ne metin ureten ne gomme/yeniden siralama yapan model sunulmaz (siniflandirici).
+    # A model that neither generates text nor does embedding/reranking is not served (classifier).
     classifier = await client.post(
         "/api/v1/inference/sessions",
         json={**payload, "base_model_id": str(await _base_model_id("deberta-v3-base"))},
@@ -476,14 +476,14 @@ async def test_a_session_is_queued_with_a_validated_config(
     )
     assert classifier.status_code == 422
     assert classifier.json()["code"] == "inference_model_not_servable"
-    # Gomme modeli artik gomme oturumu olarak acilir (Belgelerle sohbet, ADR-0016).
+    # An embedding model now opens as an embedding session (Chat with documents, ADR-0016).
     embed = await client.post(
         "/api/v1/inference/sessions",
         json={**payload, "base_model_id": str(await _base_model_id("bge-m3"))},
         headers=researcher_headers,
     )
     assert embed.status_code == 201 and embed.json()["engine"] == "pooling"
-    # Iki kaynak birden ya da hic kaynak: 422.
+    # Both sources or no source: 422.
     both = await client.post(
         "/api/v1/inference/sessions",
         json={**payload, "model_version_id": str(uuid.uuid4())},
@@ -532,7 +532,7 @@ async def test_vllm_sessions_cannot_overbook_unified_memory(
     assert first.status_code == 201, first.text
     assert first.json()["memory_fraction"] == 0.4
     assert first.json()["config_json"]["moe_backend"] == "marlin"
-    # Ikinci 0.4: toplam 0.8 > 0.5 (birlesik bellekte vLLM tavani).
+    # A second 0.4: total 0.8 > 0.5 (the vLLM cap on unified memory).
     second = await client.post(
         "/api/v1/inference/sessions", json=payload, headers=researcher_headers
     )
@@ -551,13 +551,13 @@ async def test_the_proxy_pins_the_model_and_relays_streams(
 ) -> None:
     from app.core.config import settings
 
-    # API testte host'tadir: motor host'ta 127.0.0.1'de.
+    # In the test the API is on the host: the engine is on the host at 127.0.0.1.
     monkeypatch.setattr(settings, "inference_host_alias", "127.0.0.1")
     state, port = engine
     session_id = await _ready_session(seeded["project_id"], port)
     base = f"/api/v1/inference/sessions/{session_id}/v1"
 
-    # Uretim paylasilan GPU'yu kullanir: izleyici (viewer) uretemez, listeyi gorur.
+    # Generation uses the shared GPU: a viewer cannot generate, but sees the list.
     viewer_reply = await client.post(
         f"{base}/chat/completions",
         json={"messages": [{"role": "user", "content": "x"}], "max_tokens": 4},
@@ -573,7 +573,7 @@ async def test_the_proxy_pins_the_model_and_relays_streams(
     )
     assert reply.status_code == 200, reply.text
     assert reply.json()["choices"][0]["message"]["content"] == "yanit metni"
-    # Istemci baska bir model adi yazsa da oturumun modeli kullanilir.
+    # Even if the client writes another model name, the session's model is used.
     assert state.requests[-1]["body"]["model"] == "qwen-test"
 
     async with client.stream(
@@ -601,7 +601,7 @@ async def test_the_proxy_pins_the_model_and_relays_streams(
 @pytest.mark.integration
 @requires_docker
 async def _stop_all_sessions() -> None:
-    """Pay tavanini baska oturumlar doldurmasin (kuyruktaki oturum durdurulunca hemen kapanmaz)."""
+    """Other sessions must not fill the share cap (a stopped queued session closes with a delay)."""
     from app.db.session import session_scope
     from app.models.inference import InferenceSession
     from app.services import inference
@@ -621,7 +621,7 @@ async def test_a_thinking_template_gets_the_reasoning_parser_by_default(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Qwen3 ince ayari ayristiricisiz sohbette `<think></think>` gosteriyordu (Spark)."""
+    """A Qwen3 fine-tune showed `<think></think>` in chat without a parser (Spark)."""
     from app.api.v1 import inference as api
     from app.core.config import settings
     from app.services import inference
@@ -657,10 +657,10 @@ async def test_a_thinking_template_gets_the_reasoning_parser_by_default(
     hybrid = await open_session("qwen3-1.7b")
     assert hybrid["config_json"]["reasoning_parser"] == "qwen3"
     assert hybrid["source_json"]["reasoning_parser_from"] == "chat_template"
-    # Sablonu dusunme blogu yazmayan model: ayristirici cevabi bosaltirdi.
+    # A model whose template writes no thinking block: the parser would empty the answer.
     plain = await open_session("qwen3-4b-instruct-2507")
     assert plain["config_json"]["reasoning_parser"] is None
-    # Kullanici ayari acikca bos birakti: dokunulmaz.
+    # The user setting was left empty on purpose: not touched.
     explicit = await open_session("qwen3-1.7b", config={"reasoning_parser": None})
     assert explicit["config_json"]["reasoning_parser"] is None
     assert "reasoning_parser_from" not in explicit["source_json"]
@@ -677,7 +677,7 @@ async def test_an_unreachable_or_unready_session_fails_clearly(
     from app.models.inference import InferenceSession
 
     monkeypatch.setattr(settings, "inference_host_alias", "127.0.0.1")
-    session_id = await _ready_session(seeded["project_id"], 1)  # kimse dinlemiyor
+    session_id = await _ready_session(seeded["project_id"], 1)  # nobody is listening
     url = f"/api/v1/inference/sessions/{session_id}/v1/chat/completions"
     body = {"messages": [{"role": "user", "content": "x"}]}
     down = await client.post(url, json=body, headers=researcher_headers)
@@ -717,7 +717,7 @@ async def test_a_benchmark_measures_every_level_against_the_engine(
     benchmark_id = created.json()["id"]
     assert created.json()["config_json"]["concurrency_levels"] == [1, 4]
     assert local_process[-1] == ("run_inference_benchmark", (benchmark_id,))
-    # Suren olcum varken ikincisi reddedilir (ayni motoru paylasirlardi).
+    # While a measurement is running, a second one is rejected (they would share the same engine).
     again = await client.post(
         f"/api/v1/inference/sessions/{session_id}/benchmarks",
         json={"concurrency_levels": [1]},
@@ -774,13 +774,13 @@ async def test_the_report_and_deletion(
     }
     manifest = json.loads(archive.read("manifest.json"))
     assert manifest["session"]["served_model_name"] == "qwen-test"
-    # Tek satirlik, kabukta calisan vLLM karsiligi (transformers oturumunda da).
+    # One-line vLLM equivalent that runs in a shell (also in a transformers session).
     command = archive.read("serve-command.txt").decode().strip().splitlines()
     assert command[0].startswith("# Bu oturum transformers")
     assert command[-1].startswith("vllm serve q --host 127.0.0.1 --port 8000")
     assert "--served-model-name qwen-test" in command[-1]
 
-    # Acik oturum silinmez; durdurma istegi kuyruga gider.
+    # An open session is not deleted; the stop request goes to the queue.
     active = await client.request(
         "DELETE",
         f"/api/v1/inference/sessions/{session_id}",
@@ -813,11 +813,11 @@ async def test_the_report_and_deletion(
     assert deleted.status_code == 200
 
 
-# --- Isciler: baslatma, canli tutma ---------------------------------------------------
+# --- Workers: start, keep-alive -------------------------------------------------------
 
 
 class _ProcessProvider(ComputeProvider):
-    """Gercek HTTP motoru baslatan saglayici (motor = test sunucusu)."""
+    """Provider that starts a real HTTP engine (engine = test server)."""
 
     kind = "local-process"
 
@@ -844,7 +844,7 @@ class _ProcessProvider(ComputeProvider):
         return [Workload(self.handle, None, None, "inference-transformers", True, None)]
 
     async def terminate(self, handle: str, *, grace_seconds: int) -> None:
-        # Onceki testlerden kalan oturumlarin tutamaclari bu motoru kapatmaz.
+        # Handles of sessions left over from earlier tests do not close this engine.
         if handle != self.handle:
             return
         self.terminated.append(handle)
@@ -923,9 +923,9 @@ async def test_the_starter_waits_for_health_then_hands_the_lease_over(
     assert provider.spec is not None
     assert provider.spec.template_key == "inference-transformers"
     assert provider.spec.log_file and provider.spec.log_file.endswith("engine.log")
-    # P8: herkese acik/yerel modelli oturuma HF token'i verilmez.
+    # P8: a session with a public/local model gets no HF token.
     assert provider.spec.hf_access == "none"
-    # Motor yalnizca bu makineye baglanir.
+    # The engine binds only to this machine.
     assert provider.spec.config["host"] == "127.0.0.1"
     async with session_scope() as session:
         record = await session.get(InferenceSession, session_id)
@@ -933,14 +933,14 @@ async def test_the_starter_waits_for_health_then_hands_the_lease_over(
         assert record.status == "ready" and record.expires_at is not None
         assert record.load_seconds is not None and record.container_id == provider.handle
     redis = await get_redis()
-    # Kira devredildi: gorev bitti ama motor sahipsiz sayilmaz.
+    # The lease was handed over: the task finished but the engine is not counted as ownerless.
     assert await redis.exists(supervision.lease_key(provider.handle))
 
-    # Canli tutma: saglikli -> kira yenilenir.
+    # Keep-alive: healthy -> the lease is renewed.
     kept = await inference_runner.keep_inference_sessions({})
     assert kept["kept"] >= 1
 
-    # Suresi dolan oturum durdurulur ve kira birakilir.
+    # An expired session is stopped and the lease is released.
     async with session_scope() as session:
         record = await session.get(InferenceSession, session_id)
         assert record is not None
@@ -1007,7 +1007,7 @@ async def test_an_unsupervised_session_is_closed_by_the_reaper(seeded: dict[str,
         assert record.status == "failed" and record.error_code == "interrupted"
 
 
-# --- Olcumlerle baglanti --------------------------------------------------------------
+# --- Link to measurements -------------------------------------------------------------
 
 
 @pytest.mark.integration
@@ -1018,7 +1018,7 @@ async def test_an_evaluation_can_target_a_session(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Tahminler oturumun ucundan uretilir; hedefin kimligi kayitta kalir."""
+    """Predictions come from the session's endpoint; the target's identity stays in the record."""
     from app.api.v1 import evaluations as evaluations_api
     from app.core.config import settings
     from app.db.session import session_scope
@@ -1096,7 +1096,7 @@ async def test_archiving_a_project_stops_its_sessions(
     researcher_headers: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Arsivlenen projenin oturumu TTL'e kadar bellek tutmaz."""
+    """An archived project's session does not hold memory until its TTL."""
     from app.api.v1 import projects as projects_api
     from app.db.session import session_scope
     from app.models.inference import InferenceSession
@@ -1136,7 +1136,7 @@ async def test_archiving_a_project_stops_its_sessions(
 async def test_a_gated_session_gets_the_download_token_only(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """P8: kapali taban modelli oturum indirme token'ini alir (yayin token'ini degil)."""
+    """P8: a session with a gated base model gets the download token (not the publish token)."""
     from app.core.config import settings
     from app.workers import inference_runner
 
@@ -1154,10 +1154,10 @@ async def test_a_gated_session_gets_the_download_token_only(
 
 
 def test_closed_book_baseline_asks_the_bare_question() -> None:
-    """`context_top_n=0`: ayni sorgu ve puanlamayla RAG'siz taban cizgisi.
+    """`context_top_n=0`: a no-RAG baseline with the same query and scoring.
 
-    Hukuk: ince ayarli model baglamsiz egitildi; "RAG ne kazandiriyor"u ayni
-    olcumle gormek icin soru, egitimdeki gibi yalin sorulur.
+    Hukuk: the fine-tuned model was trained without context; to see "what RAG adds"
+    with the same measurement, the question is asked plain, as in training.
     """
     from app.services import rag_answers
 
@@ -1166,7 +1166,7 @@ def test_closed_book_baseline_asks_the_bare_question() -> None:
     ]
     explicit = rag_answers.build_messages("Soru?", [], "Hukukcu gibi yanitla.", closed_book=True)
     assert explicit[0] == {"role": "system", "content": "Hukukcu gibi yanitla."}
-    # Getirme bos dondu: kapali kitap DEGIL, model bos baglamla sorulur.
+    # Retrieval came back empty: NOT closed-book, the model is asked with an empty context.
     empty = rag_answers.build_messages("Soru?", [], None)
     assert empty[0] == {"role": "system", "content": rag_answers.DEFAULT_SYSTEM_PROMPT}
     assert empty[1]["content"].startswith("Bağlam:")
@@ -1219,7 +1219,7 @@ async def test_zero_context_is_not_silently_turned_into_five(
 
 
 def test_served_model_names_fold_turkish_letters() -> None:
-    """Canli: "hukuk veri seti egitim v1" -> "hukuk-veri-seti-e-itim-v1" oluyordu."""
+    """Live: "hukuk veri seti egitim v1" became "hukuk-veri-seti-e-itim-v1"."""
     from app.services.inference import _safe_name
 
     assert _safe_name("hukuk veri seti eğitim v1") == "hukuk-veri-seti-egitim-v1"
@@ -1247,7 +1247,7 @@ def _model_version_record(**source: Any) -> Any:
 
 
 def test_a_full_weight_version_is_served_without_lora_flags() -> None:
-    """Tam agirlikli versiyonda da `--enable-lora` yaziyordu; komut calismazdi."""
+    """The full-weight version also wrote `--enable-lora`; the command would not run."""
     import shlex
 
     from app.services import inference
@@ -1262,7 +1262,7 @@ def test_a_full_weight_version_is_served_without_lora_flags() -> None:
 
 @pytest.mark.parametrize(("rank", "expected"), [(64, "64"), (24, "32"), (None, None)])
 def test_a_lora_version_names_its_rank(rank: int | None, expected: str | None) -> None:
-    """vLLM varsayilani 16; daha buyuk rank'li adapter `--max-lora-rank` olmadan yuklenmez."""
+    """vLLM default is 16; an adapter with a larger rank does not load without `--max-lora-rank`."""
     import shlex
 
     from app.services import inference
@@ -1295,7 +1295,7 @@ def test_the_checkpoint_manifest_tells_the_weight_kind(
 
 
 def test_the_report_rounds_ranks_like_the_serving_script() -> None:
-    """Rapor ile konteyner ayni rank listesini kullanmali."""
+    """The report and the container must use the same rank list."""
     from app.services import inference
 
     tree = ast.parse((REPO / "training" / "inference" / "serve.py").read_text(encoding="utf-8"))
@@ -1386,11 +1386,11 @@ async def test_the_session_source_records_the_weight_kind(
     assert {key: source[key] for key in ("weights", "lora_rank") if key in source} == expected
 
 
-# --- Birlestirilmis disa aktarimdan oturum ------------------------------------------
+# --- Session from a merged export ---------------------------------------------------
 
 
 async def _merged_export(version_id: Any, project_id: Any, *, target: str) -> tuple[str, str]:
-    """Versiyona tamamlanmis bir birlestirilmis disa aktarim ekler: (kimlik, onek)."""
+    """Adds a completed merged export to the version: (id, prefix)."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.outputs import Artifact, ExportJob
@@ -1443,7 +1443,7 @@ LORA_FILES = ["adapter_config.json", "adapter_model.safetensors"]
 @pytest.mark.integration
 @requires_docker
 async def test_a_lora_version_is_served_from_its_merged_export(seeded: dict[str, Any]) -> None:
-    """`auto`: tamamlanmis birlestirilmis disa aktarim varsa LoRA'siz sunulur; en yenisi."""
+    """`auto`: if a completed merged export exists, it is served without LoRA; the newest one."""
     project_id = seeded["project_id"]
     version_id = await _version_with_checkpoint(project_id, LORA_FILES, lora_r=16)
 
@@ -1457,7 +1457,7 @@ async def test_a_lora_version_is_served_from_its_merged_export(seeded: dict[str,
     assert merged["merged_export_id"] == export_id
     assert merged["merged_prefix"] == prefix and merged["merged_bucket"] == "exports"
     assert "lora_rank" not in merged and merged["weights_requested"] == "auto"
-    # Kaynagin izi: versiyonun checkpoint'i kayitta kalir.
+    # Source trace: the version's checkpoint stays in the record.
     assert merged["checkpoint_prefix"].startswith("runs/")
 
     forced = await _resolve(project_id, version_id, "adapter")
@@ -1552,7 +1552,7 @@ async def test_a_merged_export_being_loaded_cannot_be_deleted(seeded: dict[str, 
     async with session_scope() as session:
         job = await session.get(ExportJob, uuid.UUID(export_id))
         assert job is not None
-        # Hazir oturum agirligi bellege almistir: silme serbest.
+        # A ready session has loaded the weights into memory: deletion is allowed.
         await exports.assert_export_not_in_use(session, job)
 
 
@@ -1561,7 +1561,7 @@ async def test_a_merged_export_being_loaded_cannot_be_deleted(seeded: dict[str, 
 async def test_the_starter_downloads_the_merged_directory_without_hub_access(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Birlestirilmis model disa aktarim kovasindan iner; kapali tabanin token'i verilmez."""
+    """The merged model comes down from the export bucket; the gated base's token is not given."""
     from app.core.config import settings
     from app.db.session import session_scope
     from app.models.inference import InferenceSession
@@ -1621,7 +1621,7 @@ def test_the_container_downloads_weights_from_the_given_bucket(
 
 
 class _OomChildProvider(_ProcessProvider):
-    """Motor ayakta ama bir sureci cgroup sinirinda olduruldu (TensorRT-LLM MPI iscisi)."""
+    """The engine is up but one process was killed at the cgroup limit (TensorRT-LLM MPI worker)."""
 
     async def list_workloads(self) -> list[Workload]:
         if self.server is None:
@@ -1645,7 +1645,7 @@ class _OomChildProvider(_ProcessProvider):
 async def test_a_child_process_killed_at_the_limit_fails_the_session_at_once(
     seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Canli (2026-10-13): MPI iscisi OOMKilled, sunucu ayakta; oturum 30 dk bekleyecekti."""
+    """Live (2026-10-13): MPI worker OOMKilled, server up; the session would have waited 30 min."""
     from app.compute.base import HOST_OOM_LIMIT_MESSAGE
     from app.core.config import settings
     from app.db.session import session_scope
@@ -1667,7 +1667,7 @@ async def test_a_child_process_killed_at_the_limit_fails_the_session_at_once(
         assert record.status == "failed" and record.error_code == "host_oom"
         assert (record.error_message or "").startswith(HOST_OOM_LIMIT_MESSAGE.format(limit_mb=4126))
 
-    # Hazir oturumda da: canli tutma gorevi kapatir.
+    # Also in a ready session: the keep-alive task closes it.
     ready_provider = _ProcessProvider()
     monkeypatch.setattr(inference_runner, "get_provider", lambda: ready_provider)
     ready_id = await _queued_session(seeded["project_id"])

@@ -1,9 +1,9 @@
-"""Performans duzeltmelerinin DAVRANIS testleri (BUG-perf-1..5, 24-28).
+"""BEHAVIOUR tests of the performance fixes (BUG-perf-1..5, 24-28).
 
-Hiz olcumu burada yapilmaz (bkz. `tests_live/test_live_perf.py` ve
-`scripts/e2e/api_latency.py`); burada hizlandirmanin SONUCU degistirmedigi
-dogrulanir: seyreltilmis seride tepe/dip ve son nokta vardir, telemetri
-penceresi en yeni ornekleri icerir, disa aktarma her kaydi bir kez verir.
+Speed is not measured here (see `tests_live/test_live_perf.py` and
+`scripts/e2e/api_latency.py`); here we check that the speedup did not change the
+RESULT: a downsampled series keeps peaks/troughs and the last point, the telemetry
+window contains the newest samples, the export yields each record once.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from .conftest import requires_docker
 pytestmark = [pytest.mark.integration, requires_docker]
 
 
-# --- Yardimcilar ----------------------------------------------------------------
+# --- Helpers --------------------------------------------------------------------
 
 
 async def _make_run(
@@ -119,7 +119,7 @@ async def _telemetry(node_id: uuid.UUID, run_id: uuid.UUID | None, ages_s: list[
         )
 
 
-# --- Kosu metrikleri (BUG-perf-3) ---------------------------------------------
+# --- Run metrics (BUG-perf-3) -------------------------------------------------
 
 
 async def test_run_metrics_are_downsampled_keeping_extremes_and_the_last_point(
@@ -127,7 +127,7 @@ async def test_run_metrics_are_downsampled_keeping_extremes_and_the_last_point(
 ) -> None:
     _job_id, run_id = await _make_run(seeded["project_id"])
     values = [math.sin(i / 40) for i in range(5_000)]
-    values[1_234] = 99.0  # kayip patlamasi
+    values[1_234] = 99.0  # loss spike
     values[3_210] = -99.0
     await _add_metrics(run_id, "train/loss", values)
     await _add_metrics(run_id, "eval/f1_macro", [0.5, 0.6, 0.7], start=1_000)
@@ -196,7 +196,7 @@ async def test_run_metrics_rejects_out_of_range_max_points(
 
 
 async def test_metric_rows_per_run_are_capped_without_losing_shape(seeded: dict[str, Any]) -> None:
-    """`MAX_METRIC_ROWS_PER_RUN` tanimliydi ama hic uygulanmiyordu."""
+    """`MAX_METRIC_ROWS_PER_RUN` was defined but never applied."""
     from app.db.session import session_scope
     from app.models.training import TrainingMetric
     from app.services.events import compact_run_metrics
@@ -274,7 +274,7 @@ async def test_metric_ingest_applies_the_cap(
     assert total <= 200 + 50, f"kosu basina satir siniri uygulanmadi: {total}"
 
 
-# --- Zaman cizelgesi (BUG-perf-26) ---------------------------------------------
+# --- Timeline (BUG-perf-26) ---------------------------------------------------
 
 
 async def test_metric_events_are_not_duplicated_into_the_timeline(
@@ -349,7 +349,7 @@ async def test_timeline_hides_legacy_metric_rows_unless_asked(
     assert len(only_metric) == 5
 
 
-# --- Telemetri (BUG-perf-4, BUG-perf-5) -------------------------------------------
+# --- Telemetry (BUG-perf-4, BUG-perf-5) -------------------------------------------
 
 
 async def test_telemetry_window_returns_the_newest_samples_in_time_order(
@@ -415,7 +415,7 @@ async def test_telemetry_rejects_an_invalid_run_id(
     assert response.status_code == 422, "eskiden 500 (yakalanmamis ValueError)"
 
 
-# --- Altyapi ozeti ve nabiz (BUG-perf-1) -----------------------------------------
+# --- Infrastructure overview and heartbeat (BUG-perf-1) --------------------------
 
 
 async def test_overview_reports_the_latest_sample_per_node(
@@ -436,7 +436,7 @@ async def test_overview_reports_the_latest_sample_per_node(
 async def test_overview_hides_the_seed_node_of_an_inactive_provider(
     client: Any, researcher_headers: dict[str, str]
 ) -> None:
-    """Tohum her saglayiciya bir dugum acar; etkin olmayaninki makine degildir."""
+    """The seed opens one node per provider; the inactive one's node is not a machine."""
     from datetime import UTC, datetime
 
     from app.db.session import session_scope
@@ -468,14 +468,14 @@ async def test_overview_hides_the_seed_node_of_an_inactive_provider(
     shown = {node["id"] for node in body["nodes"]}
     assert str(active) in shown
     assert never_id not in shown
-    # Gecmiste calismis bir dugum (saglayici degisti) gecmisiyle gorunur kalir.
+    # A node that worked in the past (the provider changed) stays visible with its history.
     assert worked_id in shown
 
 
 async def test_overview_hides_a_demo_node_that_once_ran(
     client: Any, researcher_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Demo dugumu gercek makine degildir; kurulum demo kipinden cikinca gizlenir."""
+    """The demo node is not a real machine; it is hidden once the install leaves demo mode."""
     from datetime import UTC, datetime, timedelta
 
     from app.core.config import settings
@@ -521,7 +521,7 @@ async def test_pulse_vram_is_the_newest_sample_across_nodes(
 async def test_polled_endpoints_share_one_host_measurement(
     client: Any, researcher_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Pano, nabiz, kuyruk ve donanim uclari ayni olcumu paylasir (tek ucus + TTL)."""
+    """Dashboard, heartbeat, queue and hardware share one measurement (single flight + TTL)."""
     from app.services import host_metrics
 
     calls = {"n": 0}
@@ -562,7 +562,7 @@ async def test_orphan_list_is_bounded(
 
 
 async def test_prometheus_refresh_is_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Her kazima disk + ajan + dugum sorgulari calistiriyordu (BUG-perf-28)."""
+    """Every scrape ran disk + agent + node queries (BUG-perf-28)."""
     from app.services import telemetry_export
 
     calls = {"n": 0}
@@ -579,13 +579,13 @@ async def test_prometheus_refresh_is_throttled(monkeypatch: pytest.MonkeyPatch) 
     assert calls["n"] == 2
 
 
-# --- Denetim disa aktarimi (BUG-perf-25) -----------------------------------------
+# --- Audit export (BUG-perf-25) --------------------------------------------------
 
 
 async def test_audit_export_pages_by_key_and_keeps_ties(
     client: Any, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Ayni zaman damgali kayitlar parti sinirinda kaybolmamali ya da yinelenmemeli."""
+    """Records with the same timestamp must not be lost or duplicated at a batch boundary."""
     import json
 
     from app.api.v1 import audit
@@ -619,7 +619,7 @@ async def test_audit_export_pages_by_key_and_keeps_ties(
     assert stamps == sorted(stamps)
 
 
-# --- Liste uclari (BUG-perf-2, BUG-perf-24, veri seti N+1) -------------------------
+# --- List endpoints (BUG-perf-2, BUG-perf-24, dataset N+1) -------------------------
 
 
 async def test_dataset_list_carries_the_latest_version(
@@ -675,7 +675,7 @@ async def test_sweep_list_accepts_limit(
 async def test_run_list_does_not_load_repro_payload(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Liste yanitinda olmayan agir JSON kolonu okunmaz; yanit yine eksiksizdir."""
+    """A heavy JSON column not in the list response is not read; the response is still complete."""
     from app.db.session import session_scope
     from app.models.training import TrainingRun
     from sqlalchemy import update

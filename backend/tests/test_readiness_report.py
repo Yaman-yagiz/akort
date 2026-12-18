@@ -1,7 +1,7 @@
-"""run.sh hazirlik teshisi (GitHub #1): hangi servisin hazir olmadigi soylenir.
+"""run.sh readiness diagnosis (GitHub #1): it says which service is not ready.
 
-Eskiden `curl -f` 503'un govdesini atiyor, mesaj "Son yanit: <bos>" oluyordu;
-MLflow adresi yanlis olan kurulumda sorunun nerede oldugu gorunmuyordu.
+`curl -f` used to drop the 503 body and the message became "Son yanit: <bos>";
+on an install with a wrong MLflow address it was not visible where the problem was.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def _load() -> ModuleType:
 
 report = _load()
 
-# API'nin yaniti gibi bosluksuz (run.sh `"status":"ready"` arar).
+# Without whitespace like the API response (run.sh looks for `"status":"ready"`).
 COMPACT = (",", ":")
 DEGRADED_MLFLOW = json.dumps(
     {
@@ -110,7 +110,7 @@ def test_cli_reads_the_env_file(tmp_path: Path) -> None:
     assert services.strip() == "mlflow"
 
 
-# --- run.sh: wait_for_health uctan uca (curl ve compose sahte) -----------------
+# --- run.sh: wait_for_health end to end (curl and compose faked) ---------------
 
 
 def _wait_for_health(

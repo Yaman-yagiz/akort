@@ -24,10 +24,10 @@ import {
 } from './serverText'
 
 /**
- * Sunucu aciklamalari (on-ucus, yargic, donanim, kanit) ASCII Turkce
- * geliyor ve Ingilizce arayuzde de Turkce gorunuyordu. Metin artik
- * sunucunun kodundan ve sayilarindan arayuz dilinde kurulur; ceviri
- * kurulamazsa sunucunun kendi metni gosterilir.
+ * Server explanations (preflight, judge, hardware, evidence) arrived in ASCII
+ * Turkish and showed up in Turkish in the English UI too. The text is now
+ * built in the UI language from the server's code and numbers; if the
+ * translation cannot be built, the server's own text is shown.
  */
 describe('sunucu metinleri', () => {
   afterEach(async () => {
@@ -46,7 +46,7 @@ describe('sunucu metinleri', () => {
       'Disk usage is 87.5% against a threshold of 85%. New jobs are not queued; clean up old checkpoints.',
     )
     await i18n.changeLanguage('tr')
-    // Turkce'de yuzde isareti basta, ondalik ayirici virgul.
+    // In Turkish the percent sign comes first and the decimal separator is a comma.
     expect(issueText(disk)).toContain('Disk kullanımı %87,5, eşik %85.')
   })
 
@@ -79,7 +79,7 @@ describe('sunucu metinleri', () => {
   })
 
   it('API hatasinin kodunu tasiyan sorunda errors cevirisini kullanir', () => {
-    // Kota ve "onceki versiyondan basla" sorunlari API hatasi kodlarini tasir.
+    // Quota and "start from the previous version" issues carry API error codes.
     expect(
       issueText({
         code: 'quota_exceeded',
@@ -104,7 +104,7 @@ describe('sunucu metinleri', () => {
       supported: '4bit-nf4, none',
       gap_delta: '+0.12',
     })
-    // `variant` bir yer tutucu degildir; i18next secenegiyle carpismaz.
+    // `variant` is not a placeholder; it does not clash with the i18next option.
     expect(serverParams({ variant: 'x', count: 3 })).toEqual({})
   })
 
@@ -206,7 +206,7 @@ describe('donanim, kapasite ve kanit metinleri', () => {
       denominator_code: 'accuracy',
     }
     expect(evidenceDenominator(accuracy)).toBe('correct predictions / total samples')
-    // Kodu tasimayan eski kanit blogu: `recall@5` -> `recall_at_k`.
+    // Old evidence block without the code: `recall@5` -> `recall_at_k`.
     expect(evidenceDenominator({ key: 'recall@5', denominator: 'ilk k icinde ...' })).toBe(
       'relevant results in the top k / all relevant, averaged over queries',
     )
@@ -222,8 +222,9 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
     await i18n.changeLanguage('en')
   })
 
-  // Canli ornek: degerlendirme konteyneri dustu. Sunucu ozeti kodla, ciktiyi
-  // AYRI alanda verir; eskiden ikisi tek paragraftaydi ve Turkceydi.
+  // Live example: the evaluation container crashed. The server gives the summary
+  // as a code and the output in a SEPARATE field; previously both were one
+  // paragraph, in Turkish.
   const evaluationFailure = {
     code: 'runtime',
     message: 'Egitim calisma zamani hatasiyla sonlandi.',
@@ -323,7 +324,7 @@ describe('is hatalari, uyum dosyasi, terfi kapisi ve beyan formu', () => {
         summary_parts: [{ code: 'energy_reason', params: { variant: 'partial_coverage' } }],
       }),
     ).toBe('Güç telemetrisi koşunun yalnızca bir kısmını kapsıyor.')
-    // Bilinmeyen neden: genel cumle.
+    // Unknown reason: generic sentence.
     expect(
       dossierSummaryText({
         summary: 'x',
@@ -368,7 +369,7 @@ describe('Hub engelleri, token kapsamlari ve gosterim notu', () => {
     expect(hubBlockerText(blocker)).toBe(
       'The compliance dossier is incomplete: 1a, 2c. Complete the missing items before publishing.',
     )
-    // Eski sunucu: durum ayrintisi yok -> yarim cumle yerine sunucu metni.
+    // Old server: no state detail -> the server text instead of a half sentence.
     expect(
       hubBlockerText({ code: 'version_not_validated', message: "Versiyon durumu 'draft'." }),
     ).toBe("Versiyon durumu 'draft'.")

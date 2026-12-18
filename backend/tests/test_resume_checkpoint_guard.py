@@ -1,16 +1,16 @@
-"""Devam edilecek checkpoint her iki yolda da dogrulanmali.
+"""The checkpoint to resume from must be validated on both paths.
 
-Koruma "Devam ettir" dugmesinin yolunda (`create_resume_job`) vardi ve
-kardesi olan dogrudan job olusturma yolunda YOKTU. Canli dogrulandi:
+The guard existed on the path of the "Resume" button (`create_resume_job`) and
+was MISSING on its sibling, the direct job creation path. Verified live:
 
     POST /api/v1/training/jobs
       template_key: audio-classification
-      resume_from_checkpoint_id: <text-classification kosusunun checkpoint'i>
+      resume_from_checkpoint_id: <checkpoint of a text-classification run>
     -> HTTP 201
 
-Konteyner ya cokerdi ya da - daha kotusu - yanlis bir baslangic
-noktasindan sessizce egitirdi. Ikincisi B1'in aynisidir: dogru gorunen
-bir sayi, yanlis bir seyi olcer.
+The container would either crash or - worse - silently train from a wrong
+starting point. The latter is the same as B1: a number that looks right
+measures the wrong thing.
 """
 
 from __future__ import annotations
@@ -83,19 +83,19 @@ async def _guard(checkpoint_id: uuid.UUID, project_id: uuid.UUID, **kwargs: Any)
 
 
 async def test_a_matching_checkpoint_passes(seeded: dict[str, Any]) -> None:
-    """Regresyon kalkani: koruma dogru kullanimi engellemiyor."""
+    """Regression shield: the guard does not block correct use."""
     checkpoint_id = await _make_checkpoint(seeded["project_id"])
     result = await _guard(checkpoint_id, seeded["project_id"])
     assert result.id == checkpoint_id
 
 
 async def test_a_foreign_template_is_refused(seeded: dict[str, Any]) -> None:
-    """Canli yasanan durum: metin checkpoint'i ses isine veriliyordu."""
+    """The case seen live: a text checkpoint was given to an audio job."""
     checkpoint_id = await _make_checkpoint(seeded["project_id"], template_key="text-classification")
     with pytest.raises(ValidationError) as error:
         await _guard(checkpoint_id, seeded["project_id"], template_key="audio-classification")
     assert error.value.code == "checkpoint_template_mismatch"
-    # Kullanici NE YAPACAGINI ogrenmeli: devam etmek ile baslamak ayri.
+    # The user must learn WHAT TO DO: resuming and starting are different.
     assert "init_from_model_version_id" in str(error.value)
 
 
@@ -107,7 +107,7 @@ async def test_a_deleted_checkpoint_is_refused(seeded: dict[str, Any]) -> None:
 
 
 async def test_another_projects_checkpoint_is_refused(seeded: dict[str, Any]) -> None:
-    """Proje izolasyonu burada da gecerli."""
+    """Project isolation applies here too."""
     checkpoint_id = await _make_checkpoint(seeded["project_id"])
     with pytest.raises(ForbiddenError) as error:
         await _guard(checkpoint_id, uuid.uuid4())
@@ -115,7 +115,7 @@ async def test_another_projects_checkpoint_is_refused(seeded: dict[str, Any]) ->
 
 
 async def test_a_different_base_model_is_refused(seeded: dict[str, Any]) -> None:
-    """LoRA adaptoru baska bir mimarinin uzerine yuklenemez."""
+    """A LoRA adapter cannot be loaded on top of a different architecture."""
     checkpoint_id = await _make_checkpoint(
         seeded["project_id"], base_model_id=seeded["base_model_id"]
     )
@@ -132,16 +132,16 @@ async def test_an_unknown_checkpoint_is_refused(seeded: dict[str, Any]) -> None:
 
 
 def test_both_creation_paths_run_the_guard() -> None:
-    """Kardes yollarin AYNI korumadan gecmesi testle sabitlenir.
+    """That sibling paths go through the SAME guard is pinned by a test.
 
-    Elle tutulan bir kural elle unutulur; bu hata tam olarak oyle
-    olusmustu.
+    A rule kept by hand gets forgotten by hand; this bug arose exactly
+    that way.
     """
     from app.services import training_jobs
 
     direct = inspect.getsource(training_jobs.create_job)
     assert "assert_resume_checkpoint_usable(" in direct
-    # Kontrol job kaydedilmeden ONCE olmali.
+    # The check must come BEFORE the job is saved.
     assert direct.index("assert_resume_checkpoint_usable") < direct.index("session.add(job)")
 
     resume = inspect.getsource(training_jobs.create_resume_job)

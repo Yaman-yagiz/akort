@@ -81,7 +81,7 @@ describe('Kodu al', () => {
   it('bos secimleri null gonderir', () => {
     expect(body.base_model_id).toBeNull()
     expect(body.dataset_version_id).toBe('v1')
-    // Oncelik verilmediyse sunucunun varsayilani gecerli (alan gonderilmez).
+    // Without a priority the server's default applies (the field is not sent).
     expect('priority' in body).toBe(false)
   })
 
@@ -105,7 +105,7 @@ describe('Kodu al', () => {
     const snippet = curlSnippet(body, options)
     expect(snippet).toContain('Bearer $AKORT_TOKEN')
     expect(snippet).toContain("--data-binary @- <<'JSON'")
-    // Tek tirnak iceren ad kabuk alintisini bozmaz.
+    // A name containing a single quote does not break the shell quoting.
     expect(snippet).toContain('"name": "it\'s-a-run"')
     expect(snippet).toContain('# once onizleme')
   })

@@ -1,4 +1,4 @@
-"""Kullanici ve rol yonetimi."""
+"""User and role management."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from app.schemas.auth import UserCreate, UserUpdate
 
 
 async def _resolve_roles(session: AsyncSession, names: list[str]) -> list[Role]:
-    """Kuresel roller (hazir ya da ozel). Proje rolu kullaniciya verilemez."""
+    """Global roles (built-in or custom). A project role cannot be given to a user."""
     rows = list(
         (
             await session.execute(select(Role).where(Role.scope == "global", Role.name.in_(names)))
@@ -62,11 +62,11 @@ async def get_user(session: AsyncSession, user_id: uuid.UUID) -> User:
 
 
 async def _active_admin_count(session: AsyncSession, *, excluding: uuid.UUID) -> int:
-    """Verilen kullanici disinda kac AKTIF yonetici var?
+    """How many ACTIVE admins are there besides the given user?
 
-    `User.roles` dogrudan `Role` degil, `UserRole` baglanti nesnesi tutar;
-    `join(User.roles)` tek basina kosul uretmez ve SQLAlchemy kartezyen
-    carpim uyarisi verir. Join acikca yazilir.
+    `User.roles` does not hold `Role` directly but the `UserRole` link object;
+    `join(User.roles)` alone produces no condition and SQLAlchemy warns about a
+    cartesian product. The join is written explicitly.
     """
     return int(
         (
@@ -83,12 +83,12 @@ async def _active_admin_count(session: AsyncSession, *, excluding: uuid.UUID) ->
 
 
 async def assert_admin_remains(session: AsyncSession, user: User) -> None:
-    """Bu kullanici yoneticilikten cikarsa geride yonetici kalir mi?
+    """If this user stops being an admin, is any admin left?
 
-    Platformun kendini kilitlemesini onler. Uc yol ayni riski tasir ve
-    ucu de buradan gecer: silme, pasife alma ve yonetici rolunun
-    kaldirilmasi. Eskiden guncelleme yolunda HIC kontrol yoktu; bir
-    yonetici son yoneticiyi pasife alip kullanici yonetimini kapatabilirdi.
+    Prevents the platform from locking itself out. Three paths carry the same
+    risk and all three go through here: deletion, deactivation and removal of
+    the admin role. Previously the update path had NO check at all; an admin
+    could deactivate the last admin and shut off user management.
     """
     if RoleName.ADMIN not in user.role_names:
         return
@@ -100,8 +100,8 @@ async def assert_admin_remains(session: AsyncSession, user: User) -> None:
 
 
 async def update_user(session: AsyncSession, user: User, payload: UserUpdate) -> User:
-    # Pasife alma ve yonetici rolunun kaldirilmasi, silme ile AYNI riski
-    # tasir: son yonetici giderse kullanici yonetimine kimse ulasamaz.
+    # Deactivation and removal of the admin role carry the SAME risk as deletion:
+    # if the last admin goes, nobody can reach user management.
     losing_admin = (payload.is_active is False) or (
         payload.roles is not None and str(RoleName.ADMIN) not in payload.roles
     )
@@ -113,8 +113,8 @@ async def update_user(session: AsyncSession, user: User, payload: UserUpdate) ->
     if payload.is_active is not None:
         user.is_active = payload.is_active
     if payload.password is not None:
-        # Yonetici parolayi sifirladi: hesap ele gecirilmis olabilir, eski
-        # oturumlar kapanir.
+        # An admin reset the password: the account may be compromised, old
+        # sessions are closed.
         from app.services.auth import revoke_sessions
 
         user.password_hash = hash_password(payload.password)
@@ -132,13 +132,13 @@ async def update_user(session: AsyncSession, user: User, payload: UserUpdate) ->
 
 
 async def change_password(session: AsyncSession, user: User, *, new: str) -> None:
-    """Parolayi degistirir ve kullanicinin BUTUN oturumlarini kapatir.
+    """Changes the password and closes ALL of the user's sessions.
 
-    Eskiden eski oturumlar acik kaliyordu: parolasi calinan biri parola
-    degistirildikten sonra da oturumunu (yenileme belirteciyle 14 gun)
-    surdurebilirdi. Cagiran, istegi yapan oturum icin yeni belirtec uretir.
-    Mevcut parolayi cagiran dogrular (`auth.verify_current_password`: hiz
-    siniri ve denetim kaydiyla).
+    Previously old sessions stayed open: someone who stole the password could
+    keep their session (14 days with the refresh token) even after the password
+    was changed. The caller issues a new token for the session making the
+    request. The caller verifies the current password
+    (`auth.verify_current_password`: with rate limiting and an audit record).
     """
     from app.services.auth import revoke_sessions
 
@@ -157,19 +157,19 @@ async def list_users(session: AsyncSession, *, limit: int, offset: int) -> tuple
 
 
 async def delete_user(session: AsyncSession, user: User, *, acting_user_id: uuid.UUID) -> None:
-    """Kullaniciyi KALICI siler.
+    """Deletes the user PERMANENTLY.
 
-    Koruma sartlari, sistemin kendini kilitlemesini onler:
-      - Kendini silemezsin (yanlislikla erisimini kaybetmeyesin diye).
-      - Son yoneticiyi silemezsin; aksi halde kullanici yonetimine bir daha
-        kimse ulasamaz.
+    The guard conditions keep the system from locking itself out:
+      - You cannot delete yourself (so you do not lose access by accident).
+      - You cannot delete the last admin; otherwise nobody could reach user
+        management again.
 
-    Silinen kullanicinin sahiplik alanlari (`created_by_id` vb.) NULL'a
-    duser - veri silinmez, atfi kaybolur. Denetim kaydi ise OKUNABILIR
-    kalir: `audit_logs.actor_email` ayrica saklanir.
+    The deleted user's ownership fields (`created_by_id` etc.) become NULL -
+    the data is not deleted, its attribution is lost. The audit log stays
+    READABLE: `audit_logs.actor_email` is stored separately.
 
-    Hesabi tarihcesiyle birlikte korumak isteniyorsa silmek yerine
-    `is_active=false` yapin.
+    To keep the account with its history, set `is_active=false` instead of
+    deleting it.
     """
     if user.id == acting_user_id:
         raise ConflictError(

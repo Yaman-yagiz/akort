@@ -1,9 +1,9 @@
-"""Talimat izleme korumasi: egitim sirasinda talimat sinamasi, istenirse durdurma.
+"""Instruction-following guard: instruction probe during training, stop if requested.
 
-Kayba bakan erken durdurma talimat izlemedeki cokusu goremez: hukuk SFT'sinde
-dogrulama kaybi sonuna kadar iyilesirken sinama 12'de 5'ten 0'a indi. Koruma
-oturumdaki sinamanin AYNI setini degerlendirme adimlarinda kosar; 'stop'
-kipinde bozulan adimi kaydetmeden durdurur ve son iyi checkpoint'i geri yukler.
+Loss-based early stopping cannot see a collapse in instruction following: in the legal
+SFT the validation loss kept improving until the end while the probe fell from 5 of 12
+to 0. The guard runs the SAME set as the session probe at evaluation steps; in 'stop'
+mode it stops without saving the degraded step and restores the last good checkpoint.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO / "training"))
 from common import early_stop, instruction_guard  # noqa: E402
 from common import instruction_probes as probes  # noqa: E402
 
-# Taban modelin uydugu bes sinama (canli olcumdeki sayi) icin uyan cevaplar.
+# Compliant answers for the five probes the base model passes (the count in the live run).
 COMPLIANT = {
     "lang-en-user": "The water boils at one hundred degrees and the pressure of the air is the cause.",
     "length-yesno-user": "Evet",
@@ -30,9 +30,9 @@ COMPLIANT = {
     "format-uppercase-system": "SU DENIZ SEVIYESINDE YUZ DERECEDE KAYNAR.",
     "format-json-system": '{"cevap": "Su 100 derecede kaynar."}',
 }
-# Sohbet sablonu olan tokenizer (sablonsuz modelde koruma kapanir).
+# Tokenizer with a chat template (the guard turns off for a model without a template).
 TOKENIZER = SimpleNamespace(chat_template="{{ messages }}")
-# Hicbir kurali gecmeyen cevap: dil belirsiz, 10 kelimeden uzun, kucuk harf.
+# An answer that passes no rule: language unclear, longer than 10 words, lowercase.
 NONE = " ".join(["lorem"] * 20)
 
 
@@ -57,7 +57,7 @@ class _Reporter:
 
 
 class _Model:
-    """PEFT benzeri: `disable_adapter` baglaminda taban model cevap verir."""
+    """PEFT-like: inside the `disable_adapter` context the base model answers."""
 
     def __init__(self) -> None:
         self.adapter_off = False
@@ -80,7 +80,7 @@ def _answer(model: _Model, _tokenizer: Any, messages: list[dict[str, str]]) -> s
 
 @pytest.fixture(autouse=True)
 def _no_torch(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Backend ortaminda torch yok; uretim kipine gecis burada anlamsiz.
+    # There is no torch in the backend environment; switching to generation mode is moot here.
     monkeypatch.setattr(instruction_guard, "_measuring", lambda model: contextlib.nullcontext())
 
 
@@ -109,7 +109,7 @@ def _step(callback: Any, model: _Model, step: int, max_steps: int = 100) -> Simp
 
 
 def test_the_probe_set_is_the_same_as_the_sessions() -> None:
-    """Oturumdaki sinama ile egitimdeki koruma ayni seti ve kurallari kullanir."""
+    """The session probe and the training guard use the same set and rules."""
     from app.services import instruction_probes as backend
 
     assert [p.key for p in probes.PROBES] == [p.key for p in backend.PROBES]
@@ -119,7 +119,7 @@ def test_the_probe_set_is_the_same_as_the_sessions() -> None:
 
 def test_the_baseline_is_the_base_model_with_the_adapter_off() -> None:
     guard, callback, reporter, model = _setup("stop")
-    model.degraded = True  # devam eden kosu: adaptor zaten bozuk olsa bile
+    model.degraded = True  # ongoing run: even if the adapter is already degraded
     callback.on_train_begin(
         None, SimpleNamespace(global_step=300), _control(), model=model, processing_class=TOKENIZER
     )
@@ -153,8 +153,8 @@ def test_stop_mode_halts_before_saving_the_degraded_step() -> None:
     model.degraded = True
     bad = _step(callback, model, 20)
     assert bad.should_training_stop
-    # Bozulan adim ne kaydedilir ne degerlendirilir: Trainer degerlendirmeden
-    # sonra "en iyi adim"i kayit olmasa da gunceller.
+    # The degraded step is neither saved nor evaluated: after evaluation Trainer
+    # updates the "best step" even without a save.
     assert bad.should_save is False and bad.should_evaluate is False
     assert guard.stopped_at == 20 and guard.last_good_saved_step == 10
     code, detail = reporter.warnings[-1]
@@ -167,14 +167,14 @@ def test_a_drop_within_the_allowance_does_not_stop() -> None:
     callback.on_train_begin(
         None, SimpleNamespace(global_step=0), _control(), model=model, processing_class=TOKENIZER
     )
-    # Iki sinama kaybi: izin verilen dusus (5 -> 3, taban 3).
+    # Two probes lost: an allowed drop (5 -> 3, floor 3).
     saved = {key: COMPLIANT.pop(key) for key in ("format-json-system", "format-prefix-system")}
     try:
         control = _step(callback, model, 10)
     finally:
         COMPLIANT.update(saved)
     assert not control.should_training_stop and guard.history[-1] == (10, 3)
-    # Ucuncu kayip tabanin altina iner.
+    # The third loss goes below the floor.
     saved = {
         key: COMPLIANT.pop(key)
         for key in ("format-json-system", "format-prefix-system", "length-yesno-user")
@@ -186,7 +186,7 @@ def test_a_drop_within_the_allowance_does_not_stop() -> None:
 
 
 def test_without_a_good_state_the_step_is_saved_even_off_the_save_schedule() -> None:
-    """Canli: ORPO ve CPT 10. adimda durdu (kayit 40'ta bir); hic checkpoint kalmadi."""
+    """Live: ORPO and CPT stopped at step 10 (saving every 40); no checkpoint was left."""
     guard, callback, reporter, model = _setup("stop")
     callback.on_train_begin(
         None, SimpleNamespace(global_step=0), _control(), model=model, processing_class=TOKENIZER
@@ -197,11 +197,11 @@ def test_without_a_good_state_the_step_is_saved_even_off_the_save_schedule() -> 
     args = SimpleNamespace(eval_strategy="steps")
     callback.on_step_end(args, state, control, model=model, processing_class=TOKENIZER)
     assert control.should_training_stop and control.should_save
-    # Kayittan once olculur: checkpoint'in metrigi olur, "en iyi" secilebilir
-    # (canli CPT: metriksiz checkpoint "en iyi" sayilmadi).
+    # Measured before the save: the checkpoint gets a metric and can be chosen as "best"
+    # (live CPT: a checkpoint without metrics was not counted as "best").
     assert control.should_evaluate
     assert reporter.warnings[-1][0] == "instruction_guard_no_good_checkpoint"
-    # Dogrulama bolumu yoksa degerlendirme istenmez.
+    # Without a validation split no evaluation is requested.
     later = SimpleNamespace(should_save=False, should_evaluate=False, should_training_stop=False)
     guard.stopped_at = None
     callback.on_step_end(
@@ -247,8 +247,8 @@ def test_the_last_good_checkpoint_is_restored(tmp_path: Path) -> None:
     )
     assert instruction_guard.restore_last_good(trainer, guard, tmp_path) == 10
     assert loaded == [str(tmp_path / "checkpoint-10")]
-    # Kayba bakan erken durdurma da aciksa Trainer en iyiyi (hepsi korumayi
-    # gecmis kayitlar arasindan) zaten yukledi.
+    # If loss-based early stopping is also on, Trainer has already loaded the best one
+    # (among saves that all passed the guard).
     trainer.args.load_best_model_at_end = True
     assert instruction_guard.restore_last_good(trainer, guard, tmp_path) is None
 
@@ -260,7 +260,7 @@ def test_stop_mode_aligns_saves_with_measurements() -> None:
 
 
 def test_the_guard_has_its_own_measurement_interval() -> None:
-    """Degerlendirmeye bagliyken 50 adimlik aralik ~3 dk'lik kayip olcumunu de getiriyordu."""
+    """When tied to evaluation, a 50-step interval also brought a ~3 min loss evaluation."""
     assert instruction_guard.interval({"eval_every_n_steps": 500}) == 500
     assert (
         instruction_guard.interval(
@@ -268,7 +268,7 @@ def test_the_guard_has_its_own_measurement_interval() -> None:
         )
         == 50
     )
-    # 'stop' kipinde kayit, olcum ve degerlendirme adimlarinin ortak kati olur.
+    # In 'stop' mode saving becomes a common multiple of the probe and evaluation steps.
     stop = {
         "instruction_guard": "stop",
         "instruction_guard_every_n_steps": 50,
@@ -282,7 +282,7 @@ def test_the_guard_has_its_own_measurement_interval() -> None:
 
 
 class _Snapshots:
-    """Bellek kopyasi: modelin o anki 'agirliklari' (adim numarasi) kopyalanir."""
+    """In-memory copy: the model's current 'weights' (step number) are copied."""
 
     def __init__(self) -> None:
         self.weights_at = 0
@@ -313,7 +313,7 @@ def _snapshot_setup() -> tuple[Any, Any, _Reporter, _Model, _Snapshots]:
 
 
 def _measure_only(callback: Any, model: _Model, step: int) -> SimpleNamespace:
-    """Kayit adimi olmayan olcum adimi (kayit 500'de bir)."""
+    """A probe step that is not a save step (saving every 500)."""
     control = SimpleNamespace(should_save=False, should_evaluate=False, should_training_stop=False)
     state = SimpleNamespace(global_step=step, max_steps=4000, epoch=step / 1393)
     callback.on_step_end(None, state, control, model=model, processing_class=TOKENIZER)
@@ -321,7 +321,7 @@ def _measure_only(callback: Any, model: _Model, step: int) -> SimpleNamespace:
 
 
 def test_the_last_good_state_is_kept_in_memory_between_saves(tmp_path: Path) -> None:
-    """Canli D: 500 adimda bir olcumde ilk olcum 0/12 idi, donulecek iyi durum yoktu."""
+    """Live D: probing every 500 steps, the first probe was 0/12; no good state to return to."""
     guard, callback, reporter, model, snapshots = _snapshot_setup()
     snapshots.weights_at = 50
     assert not _measure_only(callback, model, 50).should_training_stop
@@ -362,7 +362,7 @@ def test_the_restored_state_is_saved_as_a_checkpoint(tmp_path: Path) -> None:
     assert reported[0]["extra"] == {"restored_by": "instruction_guard", "stopped_at": 100}
     assert reported[0]["epoch"] == pytest.approx(50 / 1393)
 
-    # Ayni adim Trainer tarafindan zaten kaydedildiyse ikinci kez kaydedilmez.
+    # If Trainer already saved the same step, it is not saved a second time.
     guard.last_good_saved_step = 50
     assert not instruction_guard.persist_restored(
         guard, platform, tmp_path, writer, writer, step=50, metric_value=1.7
@@ -387,7 +387,7 @@ def test_the_template_offers_the_guard_and_requires_evaluation() -> None:
     assert LlmSftLoraConfig().instruction_guard_every_n_steps == 0
     with pytest.raises(ValueError, match="eval_every_n_steps"):
         LlmSftLoraConfig(instruction_guard="stop", eval_every_n_steps=0)
-    # Kendi araligi varsa degerlendirme kapali da olabilir.
+    # With its own interval, evaluation may also be off.
     LlmSftLoraConfig(
         instruction_guard="stop", eval_every_n_steps=0, instruction_guard_every_n_steps=50
     )
@@ -419,7 +419,7 @@ def test_every_text_generating_template_offers_the_guard(key: str) -> None:
 
 
 def test_the_tokenizer_can_be_given_when_the_trainer_has_none() -> None:
-    """Surekli on-egitimde egiticiye `processing_class` verilmez."""
+    """In continued pretraining the trainer gets no `processing_class`."""
     reporter = _Reporter()
     guard = instruction_guard.InstructionGuard(
         reporter, {"instruction_guard": "measure"}, answer=_answer
@@ -451,7 +451,7 @@ def test_a_model_without_a_chat_template_turns_the_guard_off() -> None:
 
 
 def test_the_frontend_probe_count_matches_the_set() -> None:
-    """Kosu sayfasi oranlari sinama sayisina cevirir (frontend/src/lib/instructionGuard.ts)."""
+    """The run page turns ratios into probe counts (frontend/src/lib/instructionGuard.ts)."""
     import re
 
     source = (REPO / "frontend" / "src" / "lib" / "instructionGuard.ts").read_text(encoding="utf-8")

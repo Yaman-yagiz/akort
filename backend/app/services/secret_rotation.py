@@ -1,12 +1,13 @@
-"""Saklanan sirlarin guncel sifreleme anahtarina tasinmasi (anahtar dondurme).
+"""Moving stored secrets to the current encryption key (key rotation).
 
-`ENCRYPTION_KEY` degisince (eskisi `ENCRYPTION_KEY_PREVIOUS`'a yazilir) ya da
-ilk kez verilince (eski kayitlar `SECRET_KEY` ile sifrelidir) eski kayitlar
-okunmaya devam eder; bu komut onlari guncel anahtarla yeniden sifreler.
-Sonra onceki anahtar ayarlardan kaldirilabilir.
+When `ENCRYPTION_KEY` changes (the old one goes into `ENCRYPTION_KEY_PREVIOUS`)
+or is set for the first time (old records are encrypted with `SECRET_KEY`), old
+records stay readable; this command re-encrypts them with the current key.
+After that the previous key can be removed from the settings.
 
-MFA kurtarma kodlari OZETTIR, yeniden sifrelenemez: eski anahtar listede
-kaldikca calisir, kullanici kodlarini yeniledikce guncel anahtara gecer.
+MFA recovery codes are HASHES and cannot be re-encrypted: they keep working
+while the old key stays in the list, and move to the current key as the user
+regenerates them.
 """
 
 from __future__ import annotations
@@ -20,10 +21,10 @@ from app.db.session import session_scope
 
 
 async def rotate_all() -> dict[str, Any]:
-    """Butun sifreli alanlari guncel anahtara tasir; alan basina sayi doner.
+    """Moves all encrypted fields to the current key; returns a count per field.
 
-    Cozulemeyen kayda dokunulmaz ve `unreadable` olarak sayilir (yanlis
-    anahtarla calistirmak veriyi bozmaz).
+    A record that cannot be decrypted is left alone and counted as `unreadable`
+    (running with the wrong key does not corrupt data).
     """
     from app.models.enterprise import Webhook
     from app.models.identity import SecretReference, User

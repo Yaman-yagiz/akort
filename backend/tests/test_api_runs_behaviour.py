@@ -1,11 +1,11 @@
-"""Kosu uclarinin davranisi: detay, kanit, canli akis, zincirleme adaylari, onizleme.
+"""Behaviour of the run endpoints: detail, evidence, live stream, chaining candidates, preview.
 
-Kosu detayi ve kaniti kaydedilen alanlardan uretilir; testler bu alanlarin
-yanitta dogru turetildigini (birincil metrik, VRAM tahmini ile olculen tepe
-arasindaki sapma) ve baska projenin kosusunun gorunmedigini sinar. Canli akis
-uygulamanin kendisine ASGI uzerinden baglanir; `events.publish` ile yayinlanan
-ilk olay okunur. Tokenizasyon onizlemesi disariya cikmaz: taban modelin
-tokenizer'i gecici bir dizinde kurulan kucuk bir tokenizer'dir.
+Run detail and evidence are built from the recorded fields; the tests check that
+these fields are derived correctly in the response (primary metric, the gap between
+the VRAM estimate and the measured peak) and that another project's run is not
+visible. The live stream connects to the app itself over ASGI; the first event
+published with `events.publish` is read. The tokenization preview does not go
+outside: the base model's tokenizer is a small tokenizer built in a temporary dir.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ async def test_run_detail_carries_its_recorded_fields_and_derived_primary_metric
     assert body["peak_vram_mb"] == 5100
     assert (body["current_step"], body["total_steps"]) == (250, 250)
     assert body["duration_seconds"] == 120
-    # Siniflandirma sablonunun birincil metrigi F1'dir; loss degil.
+    # The classification template's primary metric is F1, not loss.
     assert body["primary_metric"] == {
         "key": "eval/f1_macro",
         "value": 0.81,
@@ -89,7 +89,7 @@ async def test_run_detail_carries_its_recorded_fields_and_derived_primary_metric
     }
     assert body["resource_usage"]["duration_seconds"] == 120
 
-    # Kullanici `metric_for_best_model` sectiyse birincil metrik odur.
+    # If the user chose `metric_for_best_model`, that is the primary metric.
     await _update_job_of(run["run_id"], config_json={"metric_for_best_model": "eval_loss"})
     chosen = (await client.get(f"/api/v1/runs/{run['run_id']}", headers=researcher_headers)).json()
     assert chosen["primary_metric"] == {
@@ -161,7 +161,7 @@ async def test_run_evidence_sets_the_vram_estimate_beside_the_measured_peak(
     assert calibration["estimated_mb"] == 4000
     assert calibration["measured_peak_mb"] == 5000
     assert calibration["measured"] is True
-    # Olculen tahminden %25 fazla: tahmin iyimserdi ve tolerans (%20) asildi.
+    # Measured is 25% above the estimate: it was optimistic and the tolerance (20%) was exceeded.
     assert calibration["error_ratio"] == 0.25
     assert calibration["error_mb"] == 1000
     assert calibration["direction"] == "under"
@@ -218,7 +218,7 @@ async def test_run_evidence_of_a_foreign_project_is_refused(
 
 
 def _sse_events(buffer: bytes) -> list[dict[str, str]]:
-    """Tamamlanmis SSE olaylari (`event:` / `data:` satirlari)."""
+    """Completed SSE events (`event:` / `data:` lines)."""
     text = buffer.decode("utf-8").replace("\r\n", "\n")
     events = []
     for block in text.split("\n\n")[:-1]:
@@ -234,11 +234,11 @@ def _sse_events(buffer: bytes) -> list[dict[str, str]]:
 
 
 class _AsgiStream:
-    """Uygulamaya dogrudan ASGI ile baglanan istemci (uvicorn gibi davranir).
+    """A client that connects to the app directly over ASGI (behaves like uvicorn).
 
-    `httpx.ASGITransport` yaniti uygulama bitene kadar tamponlar; SSE akisi
-    hic bitmedigi icin onunla okunamaz. Bu surucu yanit parcalarini geldikce
-    verir ve kapatilinca `http.disconnect` gonderir.
+    `httpx.ASGITransport` buffers the response until the app finishes; since the SSE
+    stream never finishes it cannot be read with it. This driver yields the response
+    parts as they arrive and sends `http.disconnect` when closed.
     """
 
     def __init__(self, app: Any, path: str, query: str) -> None:
@@ -316,8 +316,8 @@ async def test_the_run_stream_delivers_the_runs_published_events_with_a_ticket(
     from app.services.queue import run_channel
     from sse_starlette.sse import AppStatus
 
-    # sse_starlette'in kapanis olayi ilk bekleyen olay dongusune baglanir; canli
-    # sunucu testleri baska bir dongude bekleyebilir. Bu test kendi olayini kullanir.
+    # sse_starlette's shutdown event binds to the first event loop that waits on it; live
+    # server tests may wait in another loop. This test uses its own event.
     monkeypatch.setattr(AppStatus, "should_exit_event", None)
     run = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     other = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.7})
@@ -327,7 +327,7 @@ async def test_the_run_stream_delivers_the_runs_published_events_with_a_ticket(
     ).json()["ticket"]
 
     async def publisher() -> None:
-        # Abonelik akis baslayinca kurulur; o ana kadar yayinlananlar kaybolur.
+        # The subscription is set up when the stream starts; anything published before is lost.
         for sequence in range(100):
             await events.publish(
                 run_channel(other["run_id"]), {"type": "progress", "step": 999, "run": "baska"}
@@ -356,7 +356,7 @@ async def test_the_run_stream_delivers_the_runs_published_events_with_a_ticket(
     assert data["step"] == 7
     assert "baska" not in event["data"]
 
-    # Bilet tek kullanimliktir: ayni bilet ikinci kez akis acmaz.
+    # A ticket is single-use: the same ticket does not open a stream a second time.
     async with _AsgiStream(app, f"/api{path}", f"ticket={ticket}") as again:
         status, _ = await again.start()
         assert status == 401
@@ -368,7 +368,7 @@ async def test_the_run_stream_of_a_foreign_project_is_refused(
 ) -> None:
     project_id = await _project(client, admin_headers)
     run = await _make_real_run(uuid.UUID(project_id), {"eval/f1_macro": 0.5})
-    # Baslikla gelen istek de kosunun projesinde denetlenir (akis acilmadan).
+    # A request with a header is also checked in the run's project (before the stream opens).
     denied = await client.get(f"/api/v1/runs/{run['run_id']}/stream", headers=researcher_headers)
     assert denied.status_code == 403
     ticket = await client.post(
@@ -442,13 +442,13 @@ async def test_only_chainable_live_versions_of_the_project_are_offered(
     sft_a = await _version_for(project_id, template_key="llm-sft-lora", base_model_id=base_a)
     orpo_a = await _version_for(project_id, template_key="llm-orpo-lora", base_model_id=base_a)
     sft_b = await _version_for(project_id, template_key="llm-sft-lora", base_model_id=base_b)
-    # Elenmesi gerekenler: siniflandirma sablonu, mock versiyon, silinmis checkpoint.
+    # To be filtered out: classification template, mock version, deleted checkpoint.
     await _version_for(project_id, template_key="text-classification", base_model_id=base_a)
     await _version_for(project_id, template_key="llm-sft-lora", base_model_id=base_a, mock=True)
     await _version_for(
         project_id, template_key="llm-sft-lora", base_model_id=base_a, checkpoint_deleted=True
     )
-    # Baska projenin versiyonu da elenir.
+    # Another project's version is filtered out too.
     other_project = await _project(client, researcher_headers)
     await _version_for(other_project, template_key="llm-sft-lora", base_model_id=base_a)
 
@@ -458,7 +458,7 @@ async def test_only_chainable_live_versions_of_the_project_are_offered(
     )
     assert response.status_code == 200, response.text
     rows = response.json()
-    # En yenisi once.
+    # Newest first.
     assert [row["id"] for row in rows] == [
         sft_b["version_id"],
         orpo_a["version_id"],
@@ -470,7 +470,7 @@ async def test_only_chainable_live_versions_of_the_project_are_offered(
     assert first["status"] == "draft"
     assert first["model_name"].startswith("registry-model-")
 
-    # Ayni taban model: adaptor baska mimarinin uzerine oturmaz.
+    # Same base model: an adapter does not sit on top of another architecture.
     same_base = await client.get(
         "/api/v1/training/init-from-candidates",
         params={**params, "base_model_id": str(base_a)},
@@ -481,7 +481,7 @@ async def test_only_chainable_live_versions_of_the_project_are_offered(
         sft_a["version_id"],
     ]
 
-    # Zincirlenemeyen hedef sablona aday yoktur.
+    # A target template that cannot be chained has no candidates.
     classification = await client.get(
         "/api/v1/training/init-from-candidates",
         params={**params, "template_key": "text-classification"},
@@ -495,7 +495,7 @@ async def test_only_chainable_live_versions_of_the_project_are_offered(
         headers=researcher_headers,
     )
     assert unknown.status_code == 404
-    # Uye olmayan kullanici adaylari goremez.
+    # A non-member cannot see the candidates.
     outsider = await client.get(
         "/api/v1/training/init-from-candidates", params=params, headers=viewer_headers
     )
@@ -506,7 +506,7 @@ async def test_only_chainable_live_versions_of_the_project_are_offered(
 
 
 def _tiny_tokenizer(directory: Path) -> Path:
-    """Ag gerektirmeyen kucuk bir tokenizer: kelime duzeyi, sohbet sablonlu."""
+    """A small tokenizer that needs no network: word level, with a chat template."""
     from tokenizers import Tokenizer, models, pre_tokenizers
     from transformers import PreTrainedTokenizerFast
 
@@ -531,7 +531,7 @@ def _tiny_tokenizer(directory: Path) -> Path:
 
 
 async def _local_base_model(tokenizer_dir: Path) -> uuid.UUID:
-    """Katalogdaki kucuk Qwen'in mimarisiyle, tokenizer'i yerel dizinde bir satir."""
+    """A row with the small catalog Qwen's architecture and its tokenizer in a local dir."""
     from app.db.session import session_scope
     from app.models.model import BaseModelCatalog
     from sqlalchemy import select
@@ -590,7 +590,7 @@ async def test_tokenization_preview_renders_rows_masks_the_prompt_and_binds_job_
         assert user["role"] == "user"
         assert user["content"].startswith("Ornek talimat")
         assert assistant["role"] == "assistant"
-        # Yalnizca cevap token'lari (ve bitis) loss'a girer; istem maskelenir.
+        # Only answer tokens (and the end token) go into the loss; the prompt is masked.
         in_loss = [token["text"] for token in sample["tokens"] if token["in_loss"]]
         assert in_loss == [*assistant["content"].split(), "<eos>"]
         masked = [token["text"] for token in sample["tokens"] if not token["in_loss"]]
@@ -598,7 +598,7 @@ async def test_tokenization_preview_renders_rows_masks_the_prompt_and_binds_job_
         assert sample["loss_token_count"] == len(in_loss)
         assert sample["token_count"] == len(sample["tokens"])
         assert sample["truncated"] is False
-        # Tokenizer satirlarin her kelimesini taniyor: bilinmeyen token yok.
+        # The tokenizer knows every word of the rows: no unknown tokens.
         assert all(token["text"] != "<unk>" for token in sample["tokens"])
     assert len(preview["fingerprint"]) == 64
 
@@ -610,7 +610,7 @@ async def test_tokenization_preview_renders_rows_masks_the_prompt_and_binds_job_
         "dataset_version_id": version_id,
         "base_model_id": str(base_model_id),
     }
-    # Onizlemeden sonra degisen render ayari (sistem istemi) onayi gecersiz kilar.
+    # A render setting (system prompt) changed after the preview invalidates the consent.
     changed = await client.post(
         "/api/v1/training/jobs",
         json={

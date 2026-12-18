@@ -1,4 +1,4 @@
-"""Kurumsal SSO: imza, nonce, tek kullanimlik state ve devir kodu."""
+"""Enterprise SSO: signature, nonce, single-use state and handoff code."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def _id_token(claims: dict[str, Any], *, key: Any = KEY) -> str:
 
 @pytest.fixture
 def idp(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Kesif ve kod degisimi sahte IdP'ye; imza dogrulamasi GERCEK."""
+    """Discovery and code exchange go to a fake IdP; signature verification is REAL."""
     from app.core.config import settings
     from app.services import oidc
 
@@ -100,7 +100,7 @@ async def test_a_full_sso_login_issues_platform_tokens_without_putting_them_in_t
     }
     query = await _callback(client, start["state"])
     assert "sso" in query, query
-    # Token'lar URL'de YOK; yalnizca tek kullanimlik devir kodu.
+    # Tokens are NOT in the URL; only a single-use handoff code.
     assert "access_token" not in str(query)
 
     exchanged = await client.post("/api/v1/auth/oidc/exchange", json={"code": query["sso"][0]})
@@ -113,7 +113,7 @@ async def test_a_full_sso_login_issues_platform_tokens_without_putting_them_in_t
     )
     assert me.status_code == 200
 
-    # Devir kodu TEK KULLANIMLIK.
+    # The handoff code is SINGLE USE.
     replay = await client.post("/api/v1/auth/oidc/exchange", json={"code": query["sso"][0]})
     assert replay.status_code == 401
 
@@ -142,7 +142,7 @@ async def test_a_token_signed_by_another_key_is_refused(
 async def test_a_token_from_another_login_attempt_is_refused(
     client: Any, idp: dict[str, Any], seeded: dict[str, Any]
 ) -> None:
-    """nonce baska bir istege aitse ID token yeniden oynatilmis demektir."""
+    """If the nonce belongs to another request, the ID token was replayed."""
     start = await _start(client)
     idp["claims"] = {"sub": "u-103", "email": "x@sirket.com.tr", "nonce": "baska-bir-istek"}
     query = await _callback(client, start["state"])
@@ -152,7 +152,7 @@ async def test_a_token_from_another_login_attempt_is_refused(
 async def test_sso_does_not_silently_take_over_a_local_account(
     client: Any, idp: dict[str, Any], seeded: dict[str, Any]
 ) -> None:
-    """IdP'de e-postasini degistirebilen biri yerel yonetici hesabini ele gecirebilirdi."""
+    """Someone who can change their e-mail at the IdP could take over the local admin account."""
     from app.core.config import settings
 
     start = await _start(client)
@@ -164,7 +164,7 @@ async def test_sso_does_not_silently_take_over_a_local_account(
 async def test_an_sso_user_cannot_bypass_sso_with_a_local_password(
     client: Any, idp: dict[str, Any], seeded: dict[str, Any]
 ) -> None:
-    """Kurum kullaniciyi IdP'de kapattiginda erisim de kapanmali."""
+    """When the organization disables the user at the IdP, access must end too."""
     start = await _start(client)
     idp["claims"] = {"sub": "u-105", "email": "veli@sirket.com.tr", "nonce": start["nonce"]}
     await _callback(client, start["state"])
@@ -202,8 +202,8 @@ async def test_leaving_the_idp_group_removes_the_role_at_next_login(
     again = (
         await client.post("/api/v1/auth/oidc/exchange", json={"code": second["sso"][0]})
     ).json()["user"]
-    # Eslenmis gruptan CIKARILAN kisi rolunu kaybeder ve varsayilan role
-    # duser. Eskiden eslesme bos donunce mevcut roller KORUNUYORDU.
+    # A person REMOVED from the mapped group loses the role and falls back to the
+    # default role. Previously, when the mapping came back empty, existing roles were KEPT.
     assert "researcher" not in again["roles"]
     assert again["roles"] == ["viewer"]
 
@@ -236,7 +236,7 @@ async def test_an_email_outside_the_allowed_domains_is_refused(
 async def test_an_unverified_email_is_refused(
     client: Any, idp: dict[str, Any], seeded: dict[str, Any]
 ) -> None:
-    """Dogrulanmamis e-posta, baskasinin adresiyle hesap acmanin yoludur."""
+    """An unverified e-mail is a way to open an account with someone else's address."""
     start = await _start(client)
     idp["claims"] = {
         "sub": "u-108",

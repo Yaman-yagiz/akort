@@ -1,4 +1,4 @@
-"""Egitim varliklari (Bolum 5.4)."""
+"""Training entities (Section 5.4)."""
 
 from __future__ import annotations
 
@@ -25,10 +25,10 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class TrainingTemplate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Kodda tanimli sablonun veritabani yansimasi.
+    """Database mirror of a template defined in code.
 
-    Dogruluk kaynagi `app/templates/` altindaki registry'dir; bu tablo
-    senkronize edilir (allowlist). Kullanici yeni sablon yazamaz.
+    The source of truth is the registry under `app/templates/`; this table is
+    synchronized (allowlist). Users cannot write new templates.
     """
 
     __tablename__ = "training_templates"
@@ -75,28 +75,29 @@ class TrainingJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     estimated_vram_mb: Mapped[int | None] = mapped_column(Integer)
     vram_estimate_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # Kapasite hesabinin yapildigi donanim profili (bkz. services/hardware.py)
+    # Hardware profile the capacity calculation was made for (see services/hardware.py)
     hardware_profile_key: Mapped[str | None] = mapped_column(String(80))
-    # Birden fazla GPU'lu makinede istenen kart; bos = Otomatik (services/gpu_devices).
+    # On a machine with more than one GPU, the requested card; empty = Automatic
+    # (services/gpu_devices).
     requested_device_index: Mapped[int | None] = mapped_column(Integer)
-    # Isin GERCEKTEN kosacagi egitim arka ucu: `hf` | `unsloth`
-    # (services/training_backend.py). Is olusturulurken cozulur; kosucu imaji,
-    # kanit ve VRAM kalibrasyonu bunu okur. Arka ucu olmayan sablonda NULL.
+    # The training backend the job will REALLY run on: `hf` | `unsloth`
+    # (services/training_backend.py). Resolved when the job is created; the runner
+    # image, evidence and VRAM calibration read it. NULL for a template with no backend.
     training_backend: Mapped[str | None] = mapped_column(String(16))
     retry_of_job_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("training_jobs.id", ondelete="SET NULL")
     )
-    # checkpoints -> training_runs -> training_jobs -> checkpoints dongusunu
-    # kirmak icin FK, tablolar olustuktan sonra ALTER ile eklenir.
+    # To break the checkpoints -> training_runs -> training_jobs -> checkpoints cycle,
+    # the FK is added with ALTER after the tables are created.
     resume_from_checkpoint_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("checkpoints.id", ondelete="SET NULL", use_alter=True),
     )
-    # Egitim, onceki bir model versiyonunun AGIRLIKLARINDAN baslatildiysa
-    # hangisinden. `resume_from_checkpoint_id` ile karistirilmamali:
-    # devam etmek egitim DURUMUNU geri yukler ve ayni sablonu ister;
-    # buradan baslamak yalnizca agirliklari alir, optimizer sifirdan
-    # kurulur ve sablon farkli olabilir (SFT -> DPO).
+    # If training was started from the WEIGHTS of an earlier model version,
+    # which one. Not to be confused with `resume_from_checkpoint_id`:
+    # resuming restores the training STATE and needs the same template;
+    # starting from here takes only the weights, the optimizer is set up
+    # from scratch and the template can differ (SFT -> DPO).
     init_from_model_version_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("model_versions.id", ondelete="SET NULL"),
@@ -110,8 +111,8 @@ class TrainingJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     node_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("compute_nodes.id", ondelete="SET NULL")
     )
-    # Hiperparametre taramasinin bir denemesiyse hangi taramaya ait.
-    # Tarama silinse bile is kalir: tarama bir GRUPLAMADIR, sahiplik degil.
+    # If this is a trial of a hyperparameter sweep, which sweep it belongs to.
+    # The job stays even if the sweep is deleted: a sweep is a GROUPING, not ownership.
     sweep_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("hyperparameter_sweeps.id", ondelete="SET NULL"),
@@ -148,14 +149,14 @@ class TrainingRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     eta_seconds: Mapped[int | None] = mapped_column(Integer)
     throughput_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     peak_vram_mb: Mapped[int | None] = mapped_column(Integer)
-    # Tepe nasil olculdu (services/resources.peak_memory_label): device_delta
-    # (NVML/sistem bellegi artisi), device_total (oncesi olculemedi), process
-    # (surecin kendi bildirimi), process_rss (Mac). Bos = eski kosu.
+    # How the peak was measured (services/resources.peak_memory_label): device_delta
+    # (NVML/system memory increase), device_total (before could not be measured),
+    # process (the process's own report), process_rss (Mac). Empty = old run.
     peak_vram_method: Mapped[str | None] = mapped_column(String(24))
-    # Is konteynerinin host bellek tepesi (cgroup anon + shmem, MB). Bos =
-    # olculmedi (mock, yerel surec saglayicisi ya da eski kosu).
+    # Host memory peak of the job container (cgroup anon + shmem, MB). Empty =
+    # not measured (mock, local process provider or old run).
     peak_host_ram_mb: Mapped[int | None] = mapped_column(Integer)
-    # Kosunun gercekte kostugu kart (NVML dizini); bos = bilinmiyor / eski kayit.
+    # The card the run actually ran on (NVML index); empty = unknown / old record.
     device_index: Mapped[int | None] = mapped_column(Integer)
     avg_gpu_utilization: Mapped[float | None] = mapped_column(Float)
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
@@ -164,17 +165,17 @@ class TrainingRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     auto_downscaled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     downscale_note: Mapped[str | None] = mapped_column(Text)
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Hukumden sonraki son-islem (repro, retention, VRAM profili, model versiyonu,
-    # log arsivi, MLflow kapanisi) bitti. Hukum bunlardan ONCE yazilir; istemci
-    # turetilmis ciktilarin hazir oldugunu buradan bilir. Bos = son-islem kosmadi
-    # (hazirlikta dusen, sahipsiz kalan is) ya da hala suruyor.
+    # Post-processing after the verdict (repro, retention, VRAM profile, model version,
+    # log archive, MLflow close) is done. The verdict is written BEFORE these; the client
+    # learns from this that derived outputs are ready. Empty = post-processing did not
+    # run (a job that failed in preparation or was orphaned) or is still running.
     post_processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     job: Mapped[TrainingJob] = relationship(back_populates="runs")
 
 
 class TrainingMetric(UUIDPrimaryKeyMixin, Base):
-    """UI'in hizli sorgusu icin son N adim. Tam kayit MLflow'dadir."""
+    """Last N steps for fast UI queries. The full record is in MLflow."""
 
     __tablename__ = "training_metrics"
     __table_args__ = (Index("ix_training_metrics_run_key_step", "run_id", "key", "step"),)
@@ -190,12 +191,12 @@ class TrainingMetric(UUIDPrimaryKeyMixin, Base):
 
 
 class TrainingLog(UUIDPrimaryKeyMixin, Base):
-    """Son N satir. Tam log MinIO'da arsivlenir."""
+    """Last N lines. The full log is archived in MinIO."""
 
     __tablename__ = "training_logs"
     __table_args__ = (
         Index("ix_training_logs_run_ts", "run_id", "ts"),
-        # Yoklama, max(seq) ve kirpma hep `seq` ile calisir (0018).
+        # Polling, max(seq) and trimming always work with `seq` (0018).
         Index("ix_training_logs_run_seq", "run_id", "seq"),
     )
 
@@ -209,7 +210,7 @@ class TrainingLog(UUIDPrimaryKeyMixin, Base):
 
 
 class JobEvent(UUIDPrimaryKeyMixin, Base):
-    """Audit ve zaman cizelgesi (Bolum 5.4)."""
+    """Audit and timeline (Section 5.4)."""
 
     __tablename__ = "job_events"
     __table_args__ = (Index("ix_job_events_job_ts", "job_id", "ts"),)
@@ -224,15 +225,15 @@ class JobEvent(UUIDPrimaryKeyMixin, Base):
 
 
 class GpuTelemetry(UUIDPrimaryKeyMixin, Base):
-    """Worker'dan pynvml ile okunan GPU telemetrisi (Bolum 15.2)."""
+    """GPU telemetry read by the worker with pynvml (Section 15.2)."""
 
     __tablename__ = "gpu_telemetry"
     __table_args__ = (
         Index("ix_gpu_telemetry_node_ts", "node_id", "ts"),
-        # Dugum/kosu filtresiz zaman penceresi (0018). BRIN: siralama
-        # saglamadigi icin "dugumun en son ornegi" planini bozmaz.
+        # Time window without node/run filter (0018). BRIN: since it does not
+        # provide ordering, it does not break the "latest sample of the node" plan.
         Index("ix_gpu_telemetry_ts_brin", "ts", postgresql_using="brin"),
-        # Kosu telemetrisi hep zamana gore sirali okunur (0018).
+        # Run telemetry is always read ordered by time (0018).
         Index("ix_gpu_telemetry_run_ts", "run_id", "ts"),
     )
 
@@ -240,13 +241,13 @@ class GpuTelemetry(UUIDPrimaryKeyMixin, Base):
         Uuid(as_uuid=True), ForeignKey("compute_nodes.id", ondelete="CASCADE")
     )
     run_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
-    # Ornegin okundugu kart; bos = 0. kart (bu surumden onceki kayit).
+    # The card the sample was read from; empty = card 0 (record from before this version).
     device_index: Mapped[int | None] = mapped_column(Integer)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     vram_used_mb: Mapped[int] = mapped_column(Integer, nullable=False)
     vram_total_mb: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Nullable: birlesik bellekli macOS host'lari GPU mesguliyetini
-    # ayricalik olmadan raporlamaz; olculmeyen deger bos kalir.
+    # Nullable: macOS hosts with unified memory do not report GPU busy time
+    # without privileges; an unmeasured value stays empty.
     utilization_percent: Mapped[float | None] = mapped_column(Float)
     temperature_c: Mapped[float | None] = mapped_column(Float)
     power_watts: Mapped[float | None] = mapped_column(Float)

@@ -1,7 +1,7 @@
-"""GPU worker: bir egitim job'unu bastan sona yurutur.
+"""GPU worker: runs a training job from start to finish.
 
-Egitim ASLA API process'inde calismaz (Bolum 0.2). Bu modul yalnizca
-`worker-gpu` container'inda, arq tarafindan cagrilir.
+Training NEVER runs in the API process (Section 0.2). This module is called only
+by arq, in the `worker-gpu` container.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ TELEMETRY_INTERVAL_SECONDS = 5
 
 
 async def run_training_job(ctx: dict[str, Any], job_id: str) -> dict[str, Any]:
-    """arq gorevi: tek bir egitim job'u."""
+    """arq task: a single training job."""
     job_uuid = uuid.UUID(job_id)
     job_id_var.set(job_id)
     provider = get_provider()
@@ -121,8 +121,8 @@ async def _execute(
             last_heartbeat_at=utcnow(),
         )
         if job.retry_of_job_id is not None:
-            # OOM sonrasi kucultulmus yeniden deneme: bu kosu istenen degil,
-            # donanima sigan ayarlarla egitir; neyin degistigi kosuda yazar.
+            # Downscaled retry after OOM: this run trains not with the requested settings
+            # but with ones that fit the hardware; what changed is written on the run.
             run.auto_downscaled = True
             run.downscale_note = await _downscale_change(session, job.id)
         session.add(run)
@@ -139,7 +139,7 @@ async def _execute(
             )
         )
 
-    # MLflow run'i olustur (hata alirsa egitim engellenmez).
+    # Create the MLflow run (if it fails, training is not blocked).
     mlflow_run_id = await create_run(
         experiment_name=f"project-{job_snapshot['project_id']}",
         run_name=job_snapshot["name"],
@@ -159,14 +159,14 @@ async def _execute(
             db_run.mlflow_run_id = mlflow_run_id
 
     workspace = Path(settings.host_workspace_root) / str(run_id)
-    # Hazirlik uzun surebilir (veri seti indirme, ilk model cekimi).
-    # Bu pencerede kalp atmayan bir worker, olu worker'dan ayirt
-    # edilemez ve supurucu isi hakli olarak toplardi.
+    # Preparation can take long (dataset download, first model pull).
+    # A worker that sends no heartbeat in this window cannot be told apart
+    # from a dead worker, and the sweeper would rightly reap the job.
     prepare_beat = asyncio.create_task(_beat_while_preparing(run_id, node_id))
     try:
         total_steps = await _prepare_workspace(workspace, job_snapshot, run_id, mlflow_run_id)
-        # Konteynere root degil, yalnizca bu kosunun oneklerine yetkili
-        # gecici bir S3 kimligi verilir. Alinamazsa is BASLATILMAZ.
+        # The container gets not root but temporary S3 credentials scoped only to
+        # this run's prefixes. If they cannot be obtained, the job is NOT STARTED.
         s3_credentials = await _issue_s3_credentials(provider, job_snapshot, run_id)
     except scoped_credentials.ScopedCredentialsError as exc:
         log.error("runner.s3_credentials_failed", error=str(exc))
@@ -177,7 +177,7 @@ async def _execute(
         return {"status": "failed", "stage": "credentials"}
     except Exception as exc:
         log.exception("runner.prepare_failed", error=str(exc))
-        # Yarim indirilmis veri seti ve model dosyalari kimsenin isi degildir.
+        # Half-downloaded dataset and model files are of no use to anyone.
         await asyncio.to_thread(shutil.rmtree, workspace, True)
         await _finalize_failure(job_uuid, run_id, node_id, JobErrorCode.DATA_ERROR, str(exc)[:1000])
         return {"status": "failed", "stage": "preparing"}
@@ -186,11 +186,12 @@ async def _execute(
         with contextlib.suppress(asyncio.CancelledError):
             await prepare_beat
 
-    # Bellek defteri (yalnizca coklu yuvada, services/admission): tahmini kadar bellek
-    # ayrilir; butce doluysa is bekler ve nedeni is olaylarina yazilir. Bekleme
-    # saatler surebilir: kalp atmazsa supurucu isi sahipsiz sayip toplardi.
-    # Birden fazla kartta is bir karta yerlesir (istenen ya da Otomatik;
-    # services/gpu_devices); konteyner yalnizca o karti gorur.
+    # Memory ledger (only with multiple slots, services/admission): as much memory as the
+    # estimate is reserved; if the budget is full the job waits and the reason is written
+    # to the job events. The wait can last hours: without a heartbeat the sweeper would
+    # count the job as unowned and reap it.
+    # With more than one card the job is placed on one card (requested or Automatic;
+    # services/gpu_devices); the container sees only that card.
     requested_device = job_snapshot["requested_device_index"]
     reserve_mb = admission.reservation_mb(job_snapshot["estimated_vram_mb"])
     if not job_snapshot["estimated_vram_mb"] and admission.enabled():
@@ -242,21 +243,21 @@ async def _execute(
                 mlflow_run_id=mlflow_run_id,
                 gpu_required=job_snapshot["requires_gpu"],
                 allow_egress=bool(job_snapshot["allow_egress"]),
-                # P8: token yalnizca kapali/ozel taban modelli ise.
+                # P8: the token only for a job with a gated/private base model.
                 hf_access=await hf_access.for_base_model_id(job_snapshot["base_model_id"]),
                 s3_credentials=s3_credentials,
                 memory_reservation_mb=(reserve_mb if reservation_id is not None else None),
                 device_index=device_index,
             )
-            # Isten ONCEKI cihaz kullanimi (masaustu, acik cikarim oturumu): kosunun
-            # tepe VRAM'i bundan arindirilir (`_pump_telemetry`).
+            # Device usage BEFORE the job (desktop, open inference session): the run's
+            # peak VRAM is cleaned of it (`_pump_telemetry`).
             vram_baseline_mb = await _vram_baseline_mb(provider, device_index)
             launch = await provider.launch(spec)
         except Exception as exc:
-            # Baslatilamayan konteyner (imaj yok, allowlist, Docker soketi,
-            # bellek kapisi) isi `preparing`de BIRAKMAMALI: yoksa is ancak
-            # yetim supurucusu tarafindan, nedeni kaybolmus olarak kapanirdi.
-            # Export/degerlendirme/RAG kosuculari bunu zaten yapiyordu.
+            # A container that failed to start (no image, allowlist, Docker socket,
+            # memory gate) must NOT LEAVE the job in `preparing`: otherwise it would
+            # only be closed by the orphan sweeper, with its reason lost.
+            # The export/evaluation/RAG runners already did this.
             log.exception("runner.launch_failed", error=str(exc))
             await asyncio.to_thread(shutil.rmtree, workspace, True)
             await _finalize_failure(
@@ -267,9 +268,9 @@ async def _execute(
                 f"Egitim konteyneri baslatilamadi: {exc}"[:1000],
             )
             return {"status": "failed", "stage": "launch"}
-        # Baslatildigi andan silindigi ana kadar konteynerin yasayan bir kosucusu
-        # vardir: arq bu kosucuyu iptal ederse (zaman asimi, worker kapanisi)
-        # konteyner durdurulur ve is nedeniyle kapanir (workers/supervision.py).
+        # From the moment it starts until it is removed, the container has a live
+        # runner: if arq cancels this runner (timeout, worker shutdown), the container
+        # is stopped and the job closes with the reason (workers/supervision.py).
         async with supervision.supervise(
             provider,
             launch.container_id,
@@ -296,7 +297,7 @@ async def _execute(
 
 
 async def _record_device(run_id: uuid.UUID, device_index: int) -> None:
-    """Kosunun karti kayda yazilir: telemetri, rapor ve arayuz onu gosterir."""
+    """The run's card is recorded: telemetry, the report and the UI show it."""
     async with session_scope() as session:
         run = await session.get(TrainingRun, run_id)
         if run is not None:
@@ -310,9 +311,9 @@ async def _cancel_requested(job_id: uuid.UUID) -> bool:
 
 
 async def _record_memory_wait(job_id: uuid.UUID, run_id: uuid.UUID, detail: dict[str, Any]) -> None:
-    """Bellek bekleyen isin nedeni (gereken, butce, dolu kisim) is olaylarinda gorunur.
+    """The reason a job waits for memory (needed, budget, used) shows in the job events.
 
-    Asama "bellek bekliyor" olur: kosu sayfasi ve liste neyi bekledigini soyler.
+    The stage becomes "waiting for memory": the run page and the list say what it awaits.
     """
     async with session_scope() as session:
         job = await session.get(TrainingJob, job_id)
@@ -330,7 +331,7 @@ async def _record_memory_wait(job_id: uuid.UUID, run_id: uuid.UUID, detail: dict
 
 
 async def _end_memory_wait(job_id: uuid.UUID) -> None:
-    """Yer bulundu: asama yeniden "model yukleniyor"."""
+    """Room found: the stage is "loading model" again."""
     async with session_scope() as session:
         job = await session.get(TrainingJob, job_id)
         if job is not None and job.stage == str(TrainingStage.WAITING_FOR_MEMORY):
@@ -340,7 +341,7 @@ async def _end_memory_wait(job_id: uuid.UUID) -> None:
 async def _finalize_cancelled_before_launch(
     job_id: uuid.UUID, run_id: uuid.UUID, node_id: uuid.UUID
 ) -> None:
-    """Bellek beklerken iptal edilen is: konteyner hic baslamadi."""
+    """A job cancelled while waiting for memory: the container never started."""
     async with session_scope() as session:
         job = await session.get(TrainingJob, job_id)
         if job is None or JobStatus(job.status) in TERMINAL_JOB_STATUSES:
@@ -365,10 +366,10 @@ async def _finalize_cancelled_before_launch(
 async def _release_node_if_idle(
     session: Any, node_id: uuid.UUID, *, exclude: uuid.UUID | None = None
 ) -> None:
-    """Dugum yalnizca uzerinde baska kosan egitim kalmadiysa `online` olur.
+    """The node becomes `online` only if no other training is left running on it.
 
-    Eskiden biten her is dugumu `online` yapiyordu; birden fazla yuvada diger isler
-    hala koserken dugum bos gorunurdu.
+    Every finished job used to make the node `online`; with multiple slots the node
+    looked idle while other jobs were still running.
     """
     node = (
         await session.execute(select(ComputeNode).where(ComputeNode.id == node_id))
@@ -404,10 +405,10 @@ async def _run_launched(
             await session.execute(select(TrainingJob).where(TrainingJob.id == job_uuid))
         ).scalar_one()
         job.container_id = launch.container_id
-        # Hazirlik uzun surduyse supurucu isi `orphaned` isaretlemis
-        # olabilir. Bu karar BIR TAHMINDIR; kosturucunun burada olmasi
-        # dogrudan kanittir. Sessizce gecmek yerine kayda gecirilir:
-        # supurucunun yanildigi gorunur kalmali.
+        # If preparation took long, the sweeper may have marked the job `orphaned`.
+        # That decision IS A GUESS; the runner being here is direct
+        # evidence. Instead of passing silently, it is recorded:
+        # the sweeper's mistake must stay visible.
         _reclaim_if_orphaned(session, job, run_id, status=JobStatus.PREPARING)
         job.status = str(assert_transition(job.status, JobStatus.RUNNING))
         job.stage = str(TrainingStage.TRAINING)
@@ -453,10 +454,10 @@ async def _run_launched(
     try:
         outcome = await provider.wait(launch.container_id)
     except asyncio.CancelledError:
-        # Kosucu iptal edildi (zaman asimi, worker kapanisi). Surec yasiyor ve
-        # log akisi kapanmaz: bosaltma 20 sn bosuna beklerdi. Once durdurulur
-        # (egitim iptal checkpoint'ini ve son satirlarini yazar), sonra loglar
-        # bosaltilir. Kayit gozetimde kapanir (workers/supervision.py).
+        # The runner was cancelled (timeout, worker shutdown). The process is alive and
+        # the log stream does not close: draining would wait 20 s for nothing. It is
+        # stopped first (training writes its cancel checkpoint and last lines), then the
+        # logs are drained. The record is closed in supervision (workers/supervision.py).
         with contextlib.suppress(Exception):
             await asyncio.shield(
                 provider.terminate(
@@ -489,16 +490,16 @@ async def _run_launched(
 def _reclaim_if_orphaned(
     session: Any, job: TrainingJob, run_id: uuid.UUID, *, status: JobStatus
 ) -> bool:
-    """Supurucunun `orphaned` isaretledigi isi, kosturucu yasiyorsa geri alir.
+    """Takes back a job the sweeper marked `orphaned` if the runner is alive.
 
-    Supurucunun karari bir TAHMINDIR (kalp atisi bayat - or. Mac uykudan
-    uyandi); kosturucunun kayit yazabilmesi DOGRUDAN KANITTIR. Eskiden geri
-    alma yalnizca konteyner BASLARKEN vardi: egitim sirasinda `orphaned`
-    olan bir is bitince `ORPHANED -> COMPLETED` gecisi yasak oldugu icin
-    hukum yazilamiyor, son-islem kosmuyor, is sonsuza dek `orphaned`
-    kaliyordu.
+    The sweeper's decision IS A GUESS (stale heartbeat - e.g. the Mac woke from
+    sleep); the runner being able to write the record is DIRECT EVIDENCE. Taking back
+    used to happen only when the container STARTED: when a job that became `orphaned`
+    during training finished, the `ORPHANED -> COMPLETED` transition was forbidden, so
+    the verdict could not be written, post-processing did not run, and the job stayed
+    `orphaned` forever.
 
-    Kayit sessizce degistirilmez: supurucunun yanildigi olay olarak yazilir.
+    The record is not changed silently: the sweeper's mistake is written as an event.
     """
     if job.status != str(JobStatus.ORPHANED):
         return False
@@ -531,7 +532,7 @@ def _snapshot(job: TrainingJob) -> dict[str, Any]:
         "project_id": str(job.project_id),
         "name": job.name,
         "template_key": job.template_key,
-        # Unsloth isi kendi imajinda kosar (ayni betik, hizlandirilmis kurulum).
+        # An Unsloth job runs in its own image (same script, accelerated install).
         "image_ref": training_backend.image_for(job.template_key, job.training_backend),
         "training_backend": job.training_backend,
         "entrypoint": spec.entrypoint,
@@ -542,22 +543,22 @@ def _snapshot(job: TrainingJob) -> dict[str, Any]:
         "is_mock": job.is_mock,
         "resume_from_checkpoint_id": job.resume_from_checkpoint_id,
         "init_from_model_version_id": job.init_from_model_version_id,
-        # ALLOW_TRAINING_EGRESS=false: is internete cikamaz (local-docker'da
-        # `internal` ag, her saglayicida HF cevrimdisi kip; compute/egress.py).
+        # ALLOW_TRAINING_EGRESS=false: the job cannot reach the internet (`internal`
+        # network on local-docker, HF offline mode on every provider; compute/egress.py).
         "allow_egress": settings.allow_training_egress,
-        # Bellek defteri (services/admission): tahmin ve kuyruk onceligi.
+        # Memory ledger (services/admission): estimate and queue priority.
         "estimated_vram_mb": job.estimated_vram_mb,
         "priority": job.priority,
-        # Istenen kart (bos = Otomatik; services/gpu_devices).
+        # Requested card (empty = Automatic; services/gpu_devices).
         "requested_device_index": job.requested_device_index,
     }
 
 
 async def _s3_scope(snapshot: dict[str, Any], run_id: uuid.UUID) -> scoped_credentials.S3Scope:
-    """Egitim konteynerinin S3 kapsami: kendi kosusu + okudugu agirliklar.
+    """S3 scope of the training container: its own run + the weights it reads.
 
-    Okunan checkpoint'ler `_prepare_workspace`'in config.json'a yazdigi
-    oneklerle AYNI kayitlardan gelir; kapsam ve betigin istedigi ayrisamaz.
+    The checkpoints read come from the SAME records as the prefixes `_prepare_workspace`
+    writes into config.json; the scope and what the script asks for cannot diverge.
     """
     from app.models.model import ModelVersion
     from app.models.outputs import Checkpoint
@@ -591,12 +592,12 @@ async def _s3_scope(snapshot: dict[str, Any], run_id: uuid.UUID) -> scoped_crede
 async def _issue_s3_credentials(
     provider: ComputeProvider, snapshot: dict[str, Any], run_id: uuid.UUID
 ) -> S3Credentials | None:
-    """Gercek saglayicida `scoped` kipte gecici kimlik; aksi halde None."""
+    """Temporary credentials in `scoped` mode on a real provider; otherwise None."""
     if not scoped_credentials.wanted(getattr(provider, "kind", None)):
         return None
     try:
         scope = await _s3_scope(snapshot, run_id)
-    except Exception as exc:  # kapsam kurulamadiysa kimlik de verilmez
+    except Exception as exc:  # no credentials either if the scope could not be set up
         raise scoped_credentials.ScopedCredentialsError(
             f"Kisitli S3 kimliginin kapsami kurulamadi: {type(exc).__name__}: {exc}"
         ) from exc
@@ -632,7 +633,7 @@ async def _ensure_node(session: Any, provider: ComputeProvider) -> ComputeNode:
 async def _prepare_workspace(
     workspace: Path, snapshot: dict[str, Any], run_id: uuid.UUID, mlflow_run_id: str | None
 ) -> int | None:
-    """config.json ve dataset'i /workspace altina hazirlar (Bolum 6.1)."""
+    """Prepares config.json and the dataset under /workspace (Section 6.1)."""
     for sub in ("data", "output", "cache/hf", "logs"):
         (workspace / sub).mkdir(parents=True, exist_ok=True)
 
@@ -652,8 +653,8 @@ async def _prepare_workspace(
             dataset = (
                 await session.execute(select(Dataset).where(Dataset.id == version.dataset_id))
             ).scalar_one()
-            # Sira, dogrulama hattinin manifest `index`ini yazdigi sirayla
-            # AYNI olmali (egitim satirlari bu siraya gore esler).
+            # The order must be the SAME as the order in which the validation pipeline
+            # writes the manifest `index` (training rows are matched by this order).
             files = list(
                 (
                     await session.execute(
@@ -668,9 +669,9 @@ async def _prepare_workspace(
                 content = await storage.get_bytes(settings.s3_bucket_datasets, file_row.s3_key)
                 target = workspace / "data" / file_row.filename
                 target.write_bytes(content)
-                # Medya varliklari kopyalanir (egitim onlara goreli yolla
-                # erisir) ama dosya listesine tek tek yazilmaz: binlerce
-                # goruntuyle config.json okunmaz hale gelir.
+                # Media assets are copied (training reaches them by relative path)
+                # but are not listed one by one in the file list: with thousands
+                # of images config.json would become unreadable.
                 if file_row.role == str(DatasetFileRole.ASSET):
                     asset_count += 1
                     continue
@@ -713,8 +714,8 @@ async def _prepare_workspace(
         mix = None
 
     if mix:
-        # Talimat koruma karisimi kendi dizininde: ayni adli dosyalar (or. iki
-        # ice aktarmanin `imported.jsonl`'i ve `_splits.jsonl`'i) cakismasin.
+        # The instruction-preservation mix lives in its own directory: same-named files
+        # (e.g. two imports' `imported.jsonl` and `_splits.jsonl`) must not collide.
         from app.services.instruction_mix import version_files
 
         mix_dir = workspace / "data" / str(mix["dir"])
@@ -755,7 +756,7 @@ async def _prepare_workspace(
             ).scalar_one()
             resume_prefix = checkpoint.s3_prefix
 
-    # Onceki bir versiyonun agirliklarindan baslama (SFT -> DPO).
+    # Start from the weights of an earlier version (SFT -> DPO).
     init_from_prefix: str | None = None
     if snapshot.get("init_from_model_version_id"):
         from app.models.model import ModelVersion
@@ -778,7 +779,7 @@ async def _prepare_workspace(
             ).scalar_one()
             init_from_prefix = source.s3_prefix
 
-    # Onizleme ile ayni fonksiyon: ikisi ayrisirsa arayuz yalan soylerdi.
+    # The same function as the preview: if the two diverged, the UI would lie.
     payload = build_container_payload(
         run_id=str(run_id),
         mlflow_run_id=mlflow_run_id,
@@ -798,28 +799,29 @@ async def _prepare_workspace(
     return total_steps
 
 
-# Log satirlari bu kadar birikince YA DA en gec bu sure dolunca yazilir.
+# Log lines are written once this many accumulate OR at the latest when this time runs out.
 LOG_BATCH_LINES = 20
 LOG_FLUSH_SECONDS = 1.0
-# Surec bittikten sonra borudaki okunmamis satirlarin yazilmasi icin
-# taninan en uzun sure.
+# Longest time allowed for writing the unread lines left in the pipe after the
+# process ends.
 LOG_DRAIN_SECONDS = 20.0
 
 
-# Ayni satir en fazla bu kadar kez kayda yazilir; sonrakiler sayilir ve akis
-# sonunda tek bir ozet satiri yazilir. Canli (2026-10-09, 8-bit QLoRA):
-# bitsandbytes her matris carpiminda "MatMul8bitLt: inputs will be cast ..."
-# uyarisini basti, 45 adimlik egitim 235.292 satir (20 MB) uretti. Her satir
-# ayri bir olay olarak yazildigi icin log gorevi egitimin cok gerisinde
-# kaldi; surec bitince kalan yuz binlerce satir nabizsiz yazilirken is
-# 90 sn sonra `orphaned` sayildi (egitim 208 sn'de basariyla bitmisti).
+# The same line is written to the record at most this many times; later ones are counted
+# and a single summary line is written at the end of the stream. Live (2026-10-09, 8-bit
+# QLoRA): bitsandbytes printed the "MatMul8bitLt: inputs will be cast ..." warning on
+# every matrix multiplication; a 45-step training produced 235,292 lines (20 MB). Every
+# line was written as a separate event, so the log task fell far behind training; after
+# the process ended, while the remaining hundreds of thousands of lines were written
+# without a heartbeat, the job was counted as `orphaned` after 90 s (training had
+# finished successfully at 208 s).
 LOG_REPEAT_LIMIT = 5
-# Sayac bellegi sinirsiz buyumesin: bu kadar farkli satirdan sonra sifirlanir.
+# Keep the counter memory bounded: it is reset after this many distinct lines.
 LOG_REPEAT_KEYS = 50_000
 
 
 class RepeatedLines:
-    """Birebir ayni log satirini `LOG_REPEAT_LIMIT` kezden sonra kayda yazmaz."""
+    """Stops recording an identical log line after `LOG_REPEAT_LIMIT` times."""
 
     def __init__(self, limit: int = LOG_REPEAT_LIMIT) -> None:
         self.limit = limit
@@ -839,7 +841,7 @@ class RepeatedLines:
         return False
 
     def summary(self) -> list[str]:
-        """Bastirilan her satir icin tek bir ozet (en cok tekrarlanan once)."""
+        """One summary per suppressed line (most repeated first)."""
         ordered = sorted(self.suppressed.items(), key=lambda item: -item[1])
         lines = [
             f"[platform] Asagidaki satir {count} kez daha tekrarlandi; ilk {self.limit} "
@@ -851,25 +853,25 @@ class RepeatedLines:
 
 
 async def _drain_logs(log_task: asyncio.Task[None]) -> None:
-    """Log akisinin SONUNA kadar yazilmasini bekler; sonra gorevi kapatir.
+    """Waits until the log stream is written to its END; then closes the task.
 
-    Eskiden surec biter bitmez log gorevi `cancel()` ediliyordu. Gorev o
-    anda cogunlukla 20 satirlik bir grubu yaziyordu: o grup geri aliniyor,
-    `finally` ayni grubu yeniden yaziyor ve boruda okunmamis kalan her sey
-    kayboluyordu. Canli kosularda log sayisi hep 20'nin katiydi; `asama:
-    done` satiri, SIGTERM satiri ve hatali kosularda traceback'in sonu
-    kalici olmuyordu (BUG-training-24).
+    The log task used to be `cancel()`ed as soon as the process ended. At that moment
+    it was usually writing a batch of 20 lines: that batch was rolled back, `finally`
+    wrote the same batch again, and everything left unread in the pipe was lost. In
+    live runs the log count was always a multiple of 20; the `asama: done` line, the
+    SIGTERM line and, in failed runs, the end of the traceback did not persist
+    (BUG-training-24).
 
-    Saglayicinin akisi surec bitince kendiliginden kapanir (EOF); beklenen
-    budur. Kapanmazsa (or. boruyu tutan sahipsiz bir alt surec) belli bir
-    sureden sonra vazgecilir ve bu kayda gecer.
+    The provider's stream closes on its own when the process ends (EOF); that is what is
+    expected. If it does not close (e.g. an orphaned child process holding the pipe), it
+    gives up after a set time and this is recorded.
     """
     try:
         async with asyncio.timeout(LOG_DRAIN_SECONDS):
             await asyncio.shield(log_task)
     except TimeoutError:
         log.warning("runner.log_drain_timeout", seconds=LOG_DRAIN_SECONDS)
-    except Exception as exc:  # log yazimi hukmu dusurmemeli
+    except Exception as exc:  # log writing must not bring down the verdict
         log.warning("runner.log_drain_failed", error=str(exc))
     finally:
         if not log_task.done():
@@ -881,12 +883,12 @@ async def _drain_logs(log_task: asyncio.Task[None]) -> None:
 async def _pump_logs(
     provider: ComputeProvider, container_id: str, run_id: uuid.UUID, job_id: uuid.UUID
 ) -> None:
-    """Container stdout'unu TrainingLog olarak kaydeder ve SSE'ye yayinlar.
+    """Records container stdout as TrainingLog and publishes it to SSE.
 
-    Satirlar `LOG_BATCH_LINES`'lik gruplarla ya da en gec
-    `LOG_FLUSH_SECONDS`'te bir yazilir: yalnizca sayiya bakmak, yavas
-    ilerleyen bir LLM kosusunda son 19 satiri dakikalarca bekletiyordu.
-    Akis bitince (EOF) kalan her satir yazilir.
+    Lines are written in batches of `LOG_BATCH_LINES` or at the latest every
+    `LOG_FLUSH_SECONDS`: looking only at the count kept the last 19 lines of a
+    slowly progressing LLM run waiting for minutes.
+    When the stream ends (EOF) every remaining line is written.
     """
     lines: asyncio.Queue[str | None] = asyncio.Queue()
 
@@ -907,9 +909,9 @@ async def _pump_logs(
     finished = False
     try:
         while not finished:
-            # `asyncio.wait_for` degil: Python 3.11'de satir tam alinirken
-            # gelen iptali yutar (CPython gh-86296) ve `_drain_logs` pompayi
-            # durduramaz. `asyncio.timeout` iptali her zaman iletir.
+            # Not `asyncio.wait_for`: on Python 3.11 it swallows a cancel that arrives
+            # just as a line is received (CPython gh-86296), and `_drain_logs` cannot
+            # stop the pump. `asyncio.timeout` always propagates the cancel.
             try:
                 async with asyncio.timeout(LOG_FLUSH_SECONDS):
                     item = await lines.get()
@@ -926,8 +928,8 @@ async def _pump_logs(
             due = finished or len(buffer) >= LOG_BATCH_LINES
             due = due or (loop.time() - last_flush >= LOG_FLUSH_SECONDS)
             if buffer and due:
-                # Grup, yazim BASARIYLA bittikten sonra bosaltilir: yazim
-                # yarida kesilirse `finally` ayni satirlari yeniden yazar.
+                # The batch is cleared after the write SUCCEEDS: if the write is
+                # interrupted midway, `finally` writes the same lines again.
                 await _flush_logs(buffer, run_id, job_id)
                 buffer = []
                 last_flush = loop.time()
@@ -935,7 +937,7 @@ async def _pump_logs(
         reader.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await reader
-        # Gorev iptal edildiyse kalan satirlar yine de yazilir (tekrarlar ozetlenir).
+        # If the task was cancelled the remaining lines are still written (repeats summarised).
         while not lines.empty():
             item = lines.get_nowait()
             if item is not None and repeats.admit(item):
@@ -966,12 +968,12 @@ async def _flush_logs(lines: list[str], run_id: uuid.UUID, job_id: uuid.UUID) ->
             )
 
 
-# huggingface_hub'in yeniden deneme uyarilari: "'(ProtocolError(...))' thrown
-# while requesting HEAD https://huggingface.co/..." ve ardindan "Retrying in 1s
-# [Retry 1/5]". Istek kendiliginden yeniden denenir; denemeler tukenirse asil
-# hata ayrica Traceback olarak gelir. Eskiden icindeki "Error" kelimesi
-# yuzunden ERROR isaretleniyordu: canli bir egitimde checkpoint kaydi
-# sirasindaki tek bir kopukluk, sorunsuz biten kosuyu arizali gosteriyordu.
+# huggingface_hub's retry warnings: "'(ProtocolError(...))' thrown
+# while requesting HEAD https://huggingface.co/..." followed by "Retrying in 1s
+# [Retry 1/5]". The request is retried automatically; if the retries run out, the real
+# error comes separately as a Traceback. They used to be marked ERROR because of the
+# word "Error" in them: in a live training run a single disconnect while saving a
+# checkpoint made a run that finished fine look faulty.
 _TRANSIENT_RETRY_MARKERS = ("thrown while requesting", "retrying in")
 
 
@@ -999,17 +1001,17 @@ async def _pump_telemetry(
     vram_baseline_mb: int | None = None,
     device_index: int | None = None,
 ) -> None:
-    """GPU telemetrisini ve isin host bellegini periyodik okur, DB'ye ve
-    Prometheus'a yazar. Birden fazla kartta isin kendi karti okunur.
+    """Periodically reads GPU telemetry and the job's host memory, and writes them to the
+    DB and Prometheus. With more than one card, the job's own card is read.
 
-    Cihaz kullanimi (grafik) oldugu gibi yazilir; kosunun tepe VRAM'i ise isten
-    onceki kullanim (`vram_baseline_mb`: masaustu, acik oturum) dusulerek
-    tutulur. Eskiden tepe cihazin toplamiydi: RTX 4060'ta masaustunun ~870 MB'i
-    kosuya sayiliyor, VRAM tahmininin kalibrasyonu bu sayiyla yukseliyordu.
+    Device usage (the chart) is written as is; the run's peak VRAM, however, is kept
+    with the usage before the job (`vram_baseline_mb`: desktop, open session)
+    subtracted. The peak used to be the device total: on the RTX 4060 the desktop's
+    ~870 MB was counted to the run, and the VRAM estimate's calibration rose with it.
 
-    Isin bellegi (cgroup anon + shmem) GPU orneginden bagimsizdir: GPU'suz
-    dugumde de tepe kaydedilir. Ornekler 5 sn arayla alinir; daha kisa
-    suren bir sicrama tepeye girmeyebilir.
+    The job's memory (cgroup anon + shmem) is independent of the GPU sample: the peak
+    is recorded on a node without a GPU too. Samples are taken 5 s apart; a spike
+    shorter than that may not make it into the peak.
     """
     import psutil
 
@@ -1024,14 +1026,14 @@ async def _pump_telemetry(
     try:
         while True:
             sample = await provider.sample_gpu(device_index)
-            # Kalp atisi, telemetriden BAGIMSIZ atilir. Ikisi farkli
-            # olgulardir: "GPU ne durumda" ile "worker yasiyor mu".
+            # The heartbeat is sent INDEPENDENTLY of telemetry. They are different
+            # facts: "how is the GPU doing" vs "is the worker alive".
             #
-            # Eskiden heartbeat guncellemesi `if sample is not None`
-            # blogunun ICINDEYDI. NVML'in olmadigi her makinede (macOS /
-            # MPS, CPU-only node) hicbir ornek gelmez ve kalp atisi HIC
-            # yenilenmez. Sonuc: 90 saniyeden uzun suren her kosu
-            # saglikliyken "olu" ilan edilir.
+            # The heartbeat update used to be INSIDE the `if sample is not None`
+            # block. On any machine without NVML (macOS /
+            # MPS, CPU-only node) no sample arrives and the heartbeat is NEVER
+            # renewed. Result: every run longer than 90 seconds is
+            # declared "dead" while healthy.
             await _touch_heartbeat(run_id, node_id, reclaim_as=JobStatus.RUNNING)
             job_ram_mb = await provider.sample_job_memory(container_id) if container_id else None
             if sample is None and job_ram_mb is not None:
@@ -1041,8 +1043,8 @@ async def _pump_telemetry(
                 label = str(node_id)
                 gpu_vram_used_mb.labels(node=label).set(sample.vram_used_mb)
                 gpu_vram_total_mb.labels(node=label).set(sample.vram_total_mb)
-                # Olculemeyen kullanim yuzdesi ne ortalamaya ne de Prometheus
-                # gauge'ina yazilir: sifir yazmak uydurma metriktir.
+                # An unmeasurable utilization percent goes neither into the average nor
+                # into the Prometheus gauge: writing zero is a made-up metric.
                 if sample.utilization_percent is not None:
                     samples.append(sample.utilization_percent)
                     gpu_utilization_percent.labels(node=label).set(sample.utilization_percent)
@@ -1100,10 +1102,10 @@ async def _pump_telemetry(
 async def _vram_baseline_mb(
     provider: ComputeProvider, device_index: int | None = None
 ) -> int | None:
-    """Is baslamadan once isin kartinda kullanilan bellek (MB); olculemezse None."""
+    """Memory used on the job's card before the job starts (MB); None if unmeasurable."""
     try:
         sample = await provider.sample_gpu(device_index)
-    except Exception as exc:  # olcum yoksa tepe cihaz toplami olarak kalir
+    except Exception as exc:  # without a measurement the peak stays the device total
         log.warning("runner.vram_baseline_failed", error=str(exc)[:200])
         return None
     return int(sample.vram_used_mb) if sample is not None else None
@@ -1117,7 +1119,7 @@ def _raise_host_ram_peak(run: TrainingRun, job_ram_mb: int | None) -> None:
 
 
 async def _record_host_ram_peak(run_id: uuid.UUID, job_ram_mb: int) -> None:
-    """GPU ornegi olmayan dugumde (CPU isi) yalnizca bellek tepesini yazar."""
+    """On a node without GPU samples (CPU job), writes only the memory peak."""
     async with session_scope() as session:
         run = (
             await session.execute(select(TrainingRun).where(TrainingRun.id == run_id))
@@ -1129,14 +1131,14 @@ async def _record_host_ram_peak(run_id: uuid.UUID, job_ram_mb: int) -> None:
 async def _touch_heartbeat(
     run_id: uuid.UUID, node_id: uuid.UUID, *, reclaim_as: JobStatus | None = None
 ) -> None:
-    """Worker'in yasadigini kaydeder. Metrik URETMEZ.
+    """Records that the worker is alive. It PRODUCES NO metrics.
 
-    Bu ayrim kasitlidir: olculemeyen bir GPU degeri uydurulmaz, ama
-    worker'in canliligi da olculemeyen bir GPU yuzunden kaybedilmez.
+    This separation is deliberate: a GPU value that cannot be measured is not made
+    up, but the worker's liveness is not lost because of an unmeasurable GPU either.
 
-    `reclaim_as`: is bu arada `orphaned` isaretlendiyse (bayat kalp atisi,
-    or. makine uykudaydi) kosturucu yasadigi icin geri alinir. Beklemek,
-    kullaniciya kosmakta olan bir isi "olu" diye gostermek olurdu.
+    `reclaim_as`: if the job was marked `orphaned` in the meantime (stale heartbeat,
+    e.g. the machine was asleep), it is taken back because the runner is alive.
+    Waiting would mean showing the user a running job as "dead".
     """
     async with session_scope() as session:
         run = (
@@ -1158,17 +1160,17 @@ async def _touch_heartbeat(
 
 
 async def _beat_while_preparing(run_id: uuid.UUID, node_id: uuid.UUID) -> None:
-    """Hazirlik boyunca kalp atisi.
+    """Heartbeat throughout preparation.
 
-    `_pump_telemetry` ancak konteyner BASLADIKTAN sonra kurulur. Ondan
-    once veri seti indirilir, dosyalar yazilir ve konteyner icinde taban
-    model cekilir. Bu pencere ilk indirmede dakikalari bulur.
+    `_pump_telemetry` is set up only AFTER the container STARTS. Before that
+    the dataset is downloaded, files are written and the base model is pulled
+    inside the container. On a first download this window takes minutes.
 
-    Canli yasandi: 103 saniye suren bir hazirlik sirasinda supurucu isi
-    `orphaned` isaretledi; ardindan kosturucu `preparing -> running`
-    gecisinde `InvalidStateTransition` ile oldu ve konteyner SAHIPSIZ
-    kosmaya devam etti - hicbir sey onu sonlandirmayacak, GPU yuvasini
-    hicbir sey birakmayacakti.
+    Seen live: during a preparation that took 103 seconds the sweeper marked the
+    job `orphaned`; then the runner died with `InvalidStateTransition` on the
+    `preparing -> running` transition and the container kept running
+    UNOWNED - nothing would stop it, nothing would release
+    the GPU slot.
     """
     try:
         while True:
@@ -1178,7 +1180,7 @@ async def _beat_while_preparing(run_id: uuid.UUID, node_id: uuid.UUID) -> None:
         raise
 
 
-# Kaydedilen ozet cumlesi (services/failure_text'te tanimli; arayuz iki dilde).
+# Stored summary sentence (defined in services/failure_text; the UI has two languages).
 DISK_STOP_MESSAGE = (
     "Disk dolulugu %{percent} ile kosu sirasindaki durdurma esigini (%{threshold}, "
     "DISK_RUNTIME_STOP_PERCENT) asti; egitim checkpoint yazilarak durduruldu. "
@@ -1193,7 +1195,7 @@ class DiskStop:
 
 
 def _finished_value(task: asyncio.Task[Any]) -> Any:
-    """Kendiliginden bitmis gorevin degeri; iptal edildiyse ya da hata verdiyse None."""
+    """Value of a task that finished on its own; None if it was cancelled or failed."""
     if not task.done() or task.cancelled() or task.exception() is not None:
         return None
     return task.result()
@@ -1202,12 +1204,12 @@ def _finished_value(task: asyncio.Task[Any]) -> Any:
 async def _watch_disk(
     provider: ComputeProvider, container_id: str, job_id: uuid.UUID, run_id: uuid.UUID
 ) -> DiskStop | None:
-    """Egitim surerken diski izler; esik asilinca egitimi checkpoint'le durdurur.
+    """Watches the disk during training; past the threshold, stops it with a checkpoint.
 
-    On kontrol (`DISK_USAGE_THRESHOLD_PERCENT`) yalnizca baslangicta bakar.
-    Uzun bir egitim checkpoint'leri ve loglariyla diski kosu sirasinda
-    doldurabilir; dolan disk Postgres'i ve MinIO'yu da durdurur. Olcum on
-    kontrolunkuyle aynidir (en dar disk). Olculemeyen tur atlanir.
+    The pre-check (`DISK_USAGE_THRESHOLD_PERCENT`) looks only at the start.
+    A long training run can fill the disk with checkpoints and logs while it runs;
+    a full disk also stops Postgres and MinIO. The measurement is the same as the
+    pre-check's (the tightest disk). A round that cannot be measured is skipped.
     """
     threshold = settings.disk_runtime_stop_percent
     if threshold <= 0:
@@ -1219,7 +1221,7 @@ async def _watch_disk(
         try:
             async with session_scope() as session:
                 percent = float((await disk_status(session)).used_percent)
-        except Exception as exc:  # olcum hatasi egitimi durdurmaz
+        except Exception as exc:  # a measurement error does not stop training
             log.warning("runner.disk_check_failed", error=str(exc)[:200])
             continue
         if percent < threshold:
@@ -1244,9 +1246,9 @@ async def _watch_disk(
         return stop
 
 
-# Sure siniri izleyicisi: ETA, konteynerin kendi olctugu hizdan gelir
-# (`callbacks.py`, degerlendirmeler dahil ortalama). Az adimla olculen hiz
-# gurultuludur; ilk uyari en az bu kadar adimdan sonra.
+# Time limit watcher: the ETA comes from the speed the container measures itself
+# (`callbacks.py`, average including evaluations). Speed measured over few steps is
+# noisy; the first warning comes only after at least this many steps.
 DEADLINE_CHECK_SECONDS = 60.0
 DEADLINE_MIN_MEASURED_STEPS = 20
 TIME_LIMIT_WARNING = "eta_exceeds_time_limit"
@@ -1255,7 +1257,7 @@ TIME_LIMIT_WARNING = "eta_exceeds_time_limit"
 def deadline_projection(
     *, elapsed_seconds: float, run: TrainingRun, timeout_seconds: int
 ) -> dict[str, Any] | None:
-    """Kosu bu hizla sure sinirini asiyorsa uyari yuku; asmiyorsa None."""
+    """Warning payload if the run at this speed will exceed the time limit; else None."""
     throughput = run.throughput_json or {}
     measured = int(throughput.get("measured_steps") or 0)
     if run.eta_seconds is None or measured < DEADLINE_MIN_MEASURED_STEPS:
@@ -1276,7 +1278,7 @@ def deadline_projection(
         else stop_step,
         "total_steps": run.total_steps,
         "auto_resume_max": settings.training_auto_resume_max,
-        # Arayuz cevirisi: sinirda kendiliginden devam eder mi?
+        # UI translation: does it resume on its own at the limit?
         "variant": "auto" if settings.training_auto_resume_max > 0 else "manual",
     }
 
@@ -1288,12 +1290,12 @@ async def _watch_deadline(
     started: float | None,
     timeout_seconds: int | None,
 ) -> None:
-    """ETA sure sinirini asacaksa BIR KEZ uyarir (zaman cizelgesi, SSE, webhook).
+    """Warns ONCE if the ETA will exceed the time limit (timeline, SSE, webhook).
 
-    Canli (2026-10-21): ~34 saatlik egitimin ETA'si ilk dakikalarda belliydi
-    ama hicbir sey onu 24 saatlik sinirla karsilastirmadi; egitim 14.312.
-    adimda durdu ve bunu ancak duran kosu soyledi. Sure, arq'in saydigi
-    saatle (kosucunun baslangici) olculur.
+    Live (2026-10-21): the ETA of a ~34-hour training run was clear in the first
+    minutes, but nothing compared it with the 24-hour limit; training stopped at step
+    14,312 and only the stopped run said so. Time is measured with the clock arq
+    counts (the runner's start).
     """
     if started is None or not timeout_seconds:
         return
@@ -1322,7 +1324,7 @@ async def _watch_deadline(
                     )
                 )
                 project_id, name = job.project_id, job.name
-        except Exception as exc:  # olcum hatasi egitimi etkilemez
+        except Exception as exc:  # a measurement error does not affect training
             log.warning("runner.deadline_check_failed", error=str(exc)[:200])
             continue
         log.warning("runner.time_limit_risk", **payload)
@@ -1342,7 +1344,7 @@ async def _watch_deadline(
 async def _watch_cancellation(
     provider: ComputeProvider, container_id: str, job_id: uuid.UUID
 ) -> None:
-    """Iptal istegini izler; geldiginde SIGTERM gonderir (Bolum 6.1)."""
+    """Watches for a cancel request; sends SIGTERM when it arrives (Section 6.1)."""
     try:
         while True:
             await asyncio.sleep(2)
@@ -1363,8 +1365,8 @@ async def _watch_cancellation(
         raise
 
 
-# Konteyner bittikten SONRAKI adimlarin adlari. Kullaniciya bu adlarla
-# gosterilir: "son-islem basarisiz" demek yetmez, HANGI adim denmeli.
+# Names of the steps AFTER the container finishes. They are shown to the user by these
+# names: saying "post-processing failed" is not enough, WHICH step must be named.
 POST_STEP_REPRO = "repro paketi"
 POST_STEP_RETENTION = "saklama politikasi"
 POST_STEP_VRAM = "VRAM profili"
@@ -1384,28 +1386,28 @@ async def _finalize(
     *,
     disk_stop: DiskStop | None = None,
 ) -> dict[str, Any]:
-    """Once hukum yazilir, sonra son-islem yapilir. Ayri transaction'larda.
+    """The verdict is written first, then post-processing runs. In separate transactions.
 
-    Bu ikisi eskiden TEK transaction'daydi. Son-islemde (repro paketi,
-    VRAM profili, model versiyonu, log arsivi) bir istisna cikinca durum
-    degisikligi de GERI ALINIYORDU: job hicbir terminal duruma gecmiyor,
-    90 saniye sonra orphan supurucusu devraliyor ve "Worker heartbeat'i
-    kesildi" diyordu. Gercek istisna kullaniciya HIC ulasmiyordu.
+    These two used to be in ONE transaction. When post-processing (repro bundle,
+    VRAM profile, model version, log archive) raised an exception, the status
+    change was ROLLED BACK too: the job never reached a terminal state, the
+    orphan sweeper took over 90 seconds later and said "Worker heartbeat'i
+    kesildi". The real exception NEVER reached the user.
 
-    Canli yasandi: bir ASR kosusu WER/CER uretti, sonra
-    `_write_back_vram_profile` icinde KeyError atti ve "olu worker"
-    damgasi yedi. Iki ifade de yanlisti - worker yasiyordu ve egitim
-    basarili olmustu.
+    Seen live: an ASR run produced WER/CER, then raised KeyError in
+    `_write_back_vram_profile` and got stamped "dead worker". Both
+    statements were wrong - the worker was alive and training had
+    succeeded.
 
-    Konteynerin ne yaptigi bir OLGUDUR; platformun onu kaydederken
-    zorlanmasi o olguyu degistirmez.
+    What the container did is a FACT; the platform struggling to record it
+    does not change that fact.
     """
     status, mlflow_run_id = await _record_outcome(
         job_id, run_id, node_id, outcome, disk_stop=disk_stop
     )
     await _refresh_sweep(job_id)
 
-    # Hukum yazildi: arayuz beklemesin.
+    # Verdict written: the UI should not wait.
     await publish(
         run_channel(str(run_id)),
         {"type": "status", "status": status, "ts": utcnow().isoformat()},
@@ -1424,11 +1426,11 @@ async def _finalize(
                 status="FINISHED" if status == str(JobStatus.COMPLETED) else "FAILED",
             )
 
-    # Son-islem bitti: model versiyonu, retention ve repro paketi artik gorunur.
-    # Hukum olayi bunlardan ONCE yayimlanir; istemci `post_processed_at`'i ve bu
-    # olayi bekler. Eskiden isaret yoktu: kosu sayfasi versiyonu hukum aninda bir
-    # kez soruyor, versiyon henuz yoksa sayfa yenilenene kadar "versiyon yok"
-    # gosteriyordu (canli, Arch 2026-10-25).
+    # Post-processing done: the model version, retention and repro bundle are now visible.
+    # The verdict event is published BEFORE these; the client waits for
+    # `post_processed_at` and this event. There used to be no marker: the run page asked
+    # for the version once at verdict time, and if it did not exist yet the page showed
+    # "no version" until reloaded (live, Arch 2026-10-25).
     await _mark_post_processed(run_id)
     await publish(
         run_channel(str(run_id)),
@@ -1441,7 +1443,7 @@ async def _finalize(
     )
 
     if retry_job_id is not None:
-        # Kucultulmus yeniden deneme bir ust oncelikle gelir (create_downscaled_retry).
+        # A downscaled retry comes with one level higher priority (create_downscaled_retry).
         async with session_scope() as session:
             retry = await session.get(TrainingJob, retry_job_id)
             retry_priority = int(retry.priority) if retry is not None else PRIORITY_DEFAULT
@@ -1467,10 +1469,10 @@ async def _record_outcome(
     *,
     disk_stop: DiskStop | None = None,
 ) -> tuple[str, str | None]:
-    """Konteynerin hukmunu yazar. Burada S3, MLflow, sablon okumasi YOK.
+    """Writes the container's verdict. NO S3, MLflow or template reads here.
 
-    Bu transaction'in kucuk ve disa bagimsiz kalmasi kasitlidir: icine
-    ne kadar cok is konursa, hukmu dusurecek o kadar cok yol acilir.
+    Keeping this transaction small and free of external dependencies is deliberate:
+    the more work is put into it, the more ways open up to bring down the verdict.
     """
     async with session_scope() as session:
         job = (
@@ -1482,9 +1484,9 @@ async def _record_outcome(
 
         started = job.started_at or utcnow()
         run.duration_seconds = int((utcnow() - started).total_seconds())
-        # Supurucu isi kosarken `orphaned` yaptiysa (bayat kalp atisi) ve
-        # egitim sonra bittiyse hukum yine yazilabilmeli: kosturucunun
-        # hukum yazmasi, isin olmedigini kanitlar.
+        # If the sweeper made the job `orphaned` while it ran (stale heartbeat) and
+        # training finished afterwards, the verdict must still be writable: the runner
+        # writing the verdict proves the job did not die.
         _reclaim_if_orphaned(session, job, run_id, status=JobStatus.RUNNING)
         job.finished_at = utcnow()
 
@@ -1492,7 +1494,7 @@ async def _record_outcome(
             job.status = str(assert_transition(job.status, JobStatus.COMPLETED))
             job.stage = str(TrainingStage.DONE)
         elif disk_stop is not None:
-            # Platform durdurdu (kullanici degil): disk dolmak uzereydi.
+            # The platform stopped it (not the user): the disk was about to fill up.
             job.status = str(assert_transition(job.status, JobStatus.FAILED))
             job.error_code = str(JobErrorCode.DISK_FULL)
             job.error_message = DISK_STOP_MESSAGE.format(
@@ -1510,9 +1512,9 @@ async def _record_outcome(
                 if is_host_oom(outcome)
                 else JobErrorCode.OOM
                 if outcome.exit_code == EXIT_OOM
-                # Betik veri hatasi (bos bolum, tek sinif, cevabi kesilen ornekler)
-                # ya da NaN kayip bildirdiyse bu, genel "calisma zamani"ndan daha
-                # dogru bir siniftir.
+                # If the script reported a data error (empty split, single class, samples
+                # with cut-off answers) or a NaN loss, that is a more accurate class than
+                # the generic "runtime".
                 else JobErrorCode(reported_code)
                 if reported_code in _SPECIFIC_SCRIPT_ERRORS
                 else JobErrorCode.RUNTIME
@@ -1531,8 +1533,8 @@ async def _record_outcome(
                     "status": job.status,
                     "exit_code": outcome.exit_code,
                     "error_code": job.error_code,
-                    # Saglayicinin gordugu ham kod ve iptal ayrintisi
-                    # (zorla sonlandirma, iptal sirasinda cokme) kayda gecer.
+                    # The raw code the provider saw and the cancel detail
+                    # (forced stop, crash during cancellation) are recorded.
                     "provider_detail": {
                         key: value
                         for key, value in (getattr(outcome, "detail", None) or {}).items()
@@ -1572,15 +1574,15 @@ _GENERIC_FAILURE_MESSAGES = frozenset(
 
 
 def failure_message(provider_message: str | None, reported: str | None) -> str:
-    """Kullaniciya gosterilecek hata: betigin OZGUL mesaji once gelir.
+    """Error to show the user: the script's SPECIFIC message comes first.
 
-    Betik dusmeden once `error` olayiyla nedeni bildirir (or. `KeyError:
-    eval_f1_micro ... not found`). Eskiden bu mesaj, saglayicinin genel
-    "Egitim calisma zamani hatasiyla sonlandi." cumlesiyle eziliyordu;
-    kullanici nedeni ancak loglari tarayarak bulabiliyordu (BUG-20).
+    Before failing, the script reports the reason with an `error` event (e.g. `KeyError:
+    eval_f1_micro ... not found`). This message used to be overwritten by the provider's
+    generic sentence "Egitim calisma zamani hatasiyla sonlandi."; the user could find
+    the reason only by scanning the logs (BUG-20).
 
-    Saglayicinin mesaji genel degilse (or. "iptal sirasinda coktu") o da
-    korunur: iki bilgi de dogrudur.
+    If the provider's message is not generic (e.g. "crashed during cancellation"), it
+    is kept too: both pieces of information are true.
     """
     provider_message = (provider_message or "").strip()
     reported = (reported or "").strip()
@@ -1591,7 +1593,7 @@ def failure_message(provider_message: str | None, reported: str | None) -> str:
     return f"{provider_message} Betigin bildirdigi hata: {reported}"[:4000]
 
 
-# Betigin bildirdigi ve isin hata sinifi olarak AYNEN alinan kodlar.
+# Codes the script reports that are taken AS IS as the job's error class.
 _SPECIFIC_SCRIPT_ERRORS = frozenset(
     {str(JobErrorCode.DATA_ERROR), str(JobErrorCode.NON_FINITE_LOSS)}
 )
@@ -1600,7 +1602,7 @@ _SPECIFIC_SCRIPT_ERRORS = frozenset(
 async def _reported_error(
     session: Any, job_id: uuid.UUID, run_id: uuid.UUID
 ) -> tuple[str | None, str | None]:
-    """Betigin bu kosu icin bildirdigi SON hatanin (kodu, metni); yoksa (None, None)."""
+    """(code, text) of the LAST error the script reported for this run; else (None, None)."""
     row = (
         await session.execute(
             select(JobEvent)
@@ -1636,13 +1638,13 @@ async def _post_process(
     workspace: Path,
     provider: ComputeProvider,
 ) -> tuple[list[tuple[str, str]], uuid.UUID | None]:
-    """Hukum yazildiktan sonraki isler. Her adim TEK TEK korunur.
+    """Work after the verdict is written. Each step is guarded SEPARATELY.
 
-    Adimlar birbirinden bagimsizdir: repro paketi yazilamazsa model
-    versiyonu yine olusmalidir. Tek bir `try` blogu bunu yapmaz -
-    ilk istisna kalanlari sessizce atlar.
+    The steps are independent of each other: if the repro bundle cannot be written,
+    the model version must still be created. A single `try` block does not do that -
+    the first exception silently skips the rest.
 
-    Donus: (basarisiz adimlar, varsa yeniden deneme job'u).
+    Returns: (failed steps, the retry job if any).
     """
     failures: list[tuple[str, str]] = []
     retry_job_id: uuid.UUID | None = None
@@ -1650,7 +1652,7 @@ async def _post_process(
     async def step(name: str, action: Any) -> None:
         try:
             await action()
-        except Exception as exc:  # kasitli genis yakalama: hukmu dusurmemeli
+        except Exception as exc:  # deliberately broad catch: must not bring down the verdict
             log.exception("runner.post_processing_failed", step=name, error=str(exc))
             failures.append((name, f"{type(exc).__name__}: {exc}"))
 
@@ -1660,12 +1662,12 @@ async def _post_process(
             versions = _read_container_versions(workspace)
             pip_freeze = _read_text(workspace / "output" / "pip-freeze.txt")
             image_ref = training_backend.image_for(job.template_key, job.training_backend)
-            # Etiket degil, imajin DEGISMEZ kimligi. Saglayiciya sorulur;
-            # cozemezse neden cozemedigi kaydedilir ve tekrarlanabilirlik
-            # hukmu "en iyi caba"ya duser. Sessizce gecilmez.
+            # Not the tag but the image's IMMUTABLE identity. The provider is asked;
+            # if it cannot resolve it, the reason is recorded and the reproducibility
+            # verdict drops to "best effort". Not passed over silently.
             try:
                 image_fingerprint = await provider.image_fingerprint(image_ref)
-            except Exception as exc:  # saglayici konusmuyorsa hukum dussun, paket yazilsin
+            except Exception as exc:  # provider unreachable: verdict drops, bundle still written
                 image_fingerprint = {
                     "ref": image_ref,
                     "resolved": False,
@@ -1701,8 +1703,8 @@ async def _post_process(
 
         async with session_scope() as session:
             job, run = await _load_pair(session, job_id, run_id)
-            # Ilk adimdan once (model yuklenirken) dusen iste batch/dizi kucultmek
-            # yuklemeyi kucultmez; dusurme 4-bit'e gecer.
+            # For a job that failed before the first step (while loading the model),
+            # shrinking batch/sequence does not shrink loading; the downscale goes to 4-bit.
             during_load = not run.current_step and job.stage in {
                 str(TrainingStage.QUEUED),
                 str(TrainingStage.LOADING_MODEL),
@@ -1713,7 +1715,7 @@ async def _post_process(
                 run.auto_downscaled = True
                 run.downscale_note = await _downscale_change(session, retry.id)
                 if retry.sweep_id is not None:
-                    # Hukum yazilirken tarama "bitti" sayilmis olabilir.
+                    # The sweep may have been counted "finished" when the verdict was written.
                     from app.services import sweeps as sweep_service
 
                     await sweep_service.refresh_status(session, retry.sweep_id)
@@ -1724,9 +1726,9 @@ async def _post_process(
     if status == str(JobStatus.COMPLETED):
         await step(POST_STEP_VRAM, write_vram_profile)
         await step(POST_STEP_MODEL_VERSION, create_version)
-    # Kucultme yalnizca GPU OOM'unda: host RAM'ini asan iste batch'i yariya
-    # indirmek yetmez (model yuklemesi ve veri host'tadir) ve tek yeniden
-    # deneme hakki bosa gider.
+    # Downscale only on GPU OOM: halving the batch is not enough for a job that exceeds
+    # host RAM (model loading and data are on the host), and the single retry
+    # would be wasted.
     if outcome.exit_code == EXIT_OOM and not is_host_oom(outcome):
         await step(POST_STEP_OOM_RETRY, create_retry)
     await step(POST_STEP_LOG_ARCHIVE, lambda: _archive_logs(run_id, workspace))
@@ -1735,7 +1737,7 @@ async def _post_process(
 
 
 async def _mark_post_processed(run_id: uuid.UUID) -> None:
-    """Son-islemin bittigini kosuya yazar (basarisiz adim olsa da: adimlar bitti)."""
+    """Marks post-processing finished on the run (even if a step failed: the steps are done)."""
     async with session_scope() as session:
         run = await session.get(TrainingRun, run_id)
         if run is not None:
@@ -1743,12 +1745,12 @@ async def _mark_post_processed(run_id: uuid.UUID) -> None:
 
 
 async def _downscale_change(session: Any, job_id: uuid.UUID) -> str | None:
-    """Kucultulmus yeniden deneme olusturulurken kaydedilen degisiklik notu.
+    """Change note recorded when a downscaled retry is created.
 
-    `create_downscaled_retry` notu yalnizca yeniden deneme isinin olay kaydina
-    yaziyordu; `TrainingRun.downscale_note` hic dolmuyordu. Ekran ve kosu
-    raporu bu alani okur ("batch 8 -> 4" yerine genel bir ipucu ya da
-    "not yok" gorunuyordu).
+    `create_downscaled_retry` wrote the note only to the retry job's event
+    log; `TrainingRun.downscale_note` was never filled. The screen and the run
+    report read this field (a generic hint or "no note" showed instead of
+    "batch 8 -> 4").
     """
     payloads = (
         await session.execute(
@@ -1774,15 +1776,15 @@ async def _load_pair(
 async def _record_post_processing_failure(
     job_id: uuid.UUID, run_id: uuid.UUID, failures: list[tuple[str, str]]
 ) -> None:
-    """Son-islem hatasini kullaniciya ULASTIRIR.
+    """DELIVERS the post-processing error to the user.
 
-    Job'un durumu DEGISMEZ: egitim gercekten bitti, checkpoint'ler
-    diskte. Ama kullanici eksik ciktiyi (model versiyonu olusmamis,
-    log arsivi yazilmamis) ancak aramaya cikarsa fark ederdi. Hatanin
-    kendisi - istisna tipi ve mesaji - kayda gecer.
+    The job's status DOES NOT CHANGE: training really finished, the checkpoints
+    are on disk. But the user would notice the missing output (no model version
+    created, no log archive written) only if they went looking for it. The error
+    itself - the exception type and message - is recorded.
 
-    Konteynerin kendi hatasi varsa o silinmez: ikisi de dogrudur ve
-    kullanicinin ikisini de bilmesi gerekir.
+    If the container has its own error, it is not erased: both are true and
+    the user needs to know both.
     """
     detail = "; ".join(f"{name}: {message}" for name, message in failures)
     note = (
@@ -1842,10 +1844,10 @@ async def _finalize_failure(
 
 
 async def _refresh_sweep(job_id: uuid.UUID) -> None:
-    """Is bir taramanin denemesiyse taramanin durumunu gunceller (BUG-18).
+    """If the job is a trial of a sweep, updates the sweep's status (BUG-18).
 
-    Ayri transaction: tarama ozetinin guncellenememesi isin hukmunu
-    etkilememeli.
+    Separate transaction: failing to update the sweep summary must not
+    affect the job's verdict.
     """
     from app.services import sweeps as sweep_service
 
@@ -1856,16 +1858,16 @@ async def _refresh_sweep(job_id: uuid.UUID) -> None:
             ).scalar_one_or_none()
             if sweep_id is not None:
                 await sweep_service.refresh_status(session, sweep_id)
-    except Exception as exc:  # hukum zaten yazildi; bu adim onu bozamaz
+    except Exception as exc:  # the verdict is already written; this step cannot break it
         log.warning("runner.sweep_refresh_failed", error=str(exc))
 
 
 async def _emit_run_event(job_id: uuid.UUID, run_id: uuid.UUID, status: str) -> None:
-    """Kosu bittiginde webhook olayi. Hukum ZATEN yazilmistir; bildirim onu bozamaz.
+    """Webhook event at run end. The verdict is ALREADY written; the notification cannot break it.
 
-    Basarisizligin IKI yolu vardir (konteyner hukmu ve hazirlik hatasi) ve
-    ikisi de buradan gecer: birinde bildirim olup digerinde olmamasi, bu
-    depoda tekrar eden hata sinifidir.
+    There are TWO paths to failure (the container verdict and a preparation error), and
+    both pass through here: notifying on one but not the other is a recurring
+    class of bug in this repo.
     """
     from app.services import webhooks
 
@@ -1908,7 +1910,7 @@ def _read_text(path: Path) -> str | None:
 
 
 async def _archive_logs(run_id: uuid.UUID, workspace: Path) -> None:
-    """Tam log arsivini MinIO'ya yazar (DB'de yalnizca son N satir kalir)."""
+    """Writes the full log archive to MinIO (only the last N lines stay in the DB)."""
     async with session_scope() as session:
         from app.models.training import TrainingLog
 
@@ -1941,7 +1943,7 @@ async def _archive_logs(run_id: uuid.UUID, workspace: Path) -> None:
 
 
 async def _training_device(session: Any) -> str:
-    """Egitimi kosan dugumun hesaplama arka ucu (cuda, mps, cpu); bilinmiyorsa cuda."""
+    """Compute backend of the node that ran the training (cuda, mps, cpu); cuda if unknown."""
     from app.services import nodes
 
     node = await nodes.current_node(session)
@@ -1949,7 +1951,7 @@ async def _training_device(session: Any) -> str:
 
 
 async def _write_back_vram_profile(session: Any, job: TrainingJob, run: TrainingRun) -> None:
-    """Olculen peak VRAM'i base model profiline geri yazar (Bolum 8.2)."""
+    """Writes the measured peak VRAM back to the base model profile (Section 8.2)."""
     if not job.base_model_id or not run.peak_vram_mb:
         return
     base_model = (
@@ -1962,37 +1964,37 @@ async def _write_back_vram_profile(session: Any, job: TrainingJob, run: Training
     profile = dict(base_model.vram_profile_json or {})
     measured = list(profile.get("measured_peaks") or [])
     config = job.config_json or {}
-    # Ses, ASR ve gorsel sablonlarinda `max_seq_length` YOKTUR. Bu alanlar
-    # None yazilirsa profil okunamaz hale gelir (bkz. vram._peak_int).
-    # Olculmeyen boyut kaydedilmez; kayittan TAMAMEN cikarilir.
+    # Audio, ASR and vision templates have NO `max_seq_length`. If these fields
+    # are written as None the profile becomes unreadable (see vram._peak_int).
+    # A dimension that was not measured is not recorded; it is left out ENTIRELY.
     entry: dict[str, Any] = {
         "quantization": config.get("quantization", "none"),
         "peak_mb": run.peak_vram_mb,
         "run_id": str(run.id),
-        # Unsloth ve HF ayni konfigurasyonda farkli bellek kullanir; olcum
-        # yalnizca kendi arka ucunun tahminini kalibre eder (vram.estimate_vram).
+        # Unsloth and HF use different memory for the same configuration; a measurement
+        # calibrates only its own backend's estimate (vram.estimate_vram).
         "backend": job.training_backend or "hf",
-        # Cihaz da: Mac'te egitim fp32, CUDA'da bf16; biri digerini kalibre etmez.
+        # Device too: fp32 training on a Mac, bf16 on CUDA; neither calibrates the other.
         "device": await _training_device(session),
-        # Kayip yontemi: parcali kayipla (SFT/CPT, HF) olculen tepe tam logitli
-        # eski yontemin tahminini kalibre etmez (ve tersi).
+        # Loss method: a peak measured with chunked loss (SFT/CPT, HF) does not calibrate
+        # the estimate of the old full-logits method (and vice versa).
         "loss": (
             "chunked_nll"
             if job.template_key in CHUNKED_LOSS_TEMPLATES and (job.training_backend or "hf") == "hf"
             else "nll"
         ),
     }
-    # Isin host bellek tepesi (cgroup). Unsloth'un host RAM tahminini kalibre
-    # eder (vram.estimate_vram); olculmediyse kayitta yer almaz.
+    # The job's host memory peak (cgroup). It calibrates Unsloth's host RAM estimate
+    # (vram.estimate_vram); if not measured, it is not in the record.
     if run.peak_host_ram_mb:
         entry["host_ram_peak_mb"] = run.peak_host_ram_mb
     for field, key in (("max_seq_length", "seq"), ("per_device_batch_size", "batch")):
         value = config.get(field)
         if isinstance(value, int) and not isinstance(value, bool):
             entry[key] = value
-    # Ayni (quantization, seq, batch) uclusu icin eski olcumun yerine
-    # yenisi gecer. Kayitta OLMAYAN boyut `None` sayilir: iki kayit da
-    # boyutu tasimadiginda ayni kosula aittir.
+    # For the same (quantization, seq, batch) triple the new measurement replaces the
+    # old one. A dimension MISSING from the record counts as `None`: when both records
+    # lack the dimension they belong to the same condition.
     signature = (
         entry["quantization"],
         entry.get("seq"),
@@ -2026,7 +2028,7 @@ async def _write_back_vram_profile(session: Any, job: TrainingJob, run: Training
 
 
 async def _create_draft_model_version(session: Any, job: TrainingJob, run: TrainingRun) -> None:
-    """Basarili run sonunda `draft` bir ModelVersion olusturur."""
+    """Creates a `draft` ModelVersion at the end of a successful run."""
     if not job.fine_tuned_model_id:
         return
     from sqlalchemy import func as sql_func
@@ -2052,8 +2054,9 @@ async def _create_draft_model_version(session: Any, job: TrainingJob, run: Train
     session.add(version)
     await session.flush()
 
-    # Elle olusturulan versiyonda kart ve denetim kaydi vardi, otomatik
-    # olusanda YOKTU: ayni tur nesnenin kokeni iki yolda farkli izleniyordu.
+    # A manually created version had a card and an audit record; an automatically
+    # created one did NOT: the same kind of object had its origin tracked differently
+    # on the two paths.
     from app.services.audit import AuditAction, record_audit
 
     await record_audit(
@@ -2071,14 +2074,14 @@ async def _create_draft_model_version(session: Any, job: TrainingJob, run: Train
             "checkpoint_id": str(run.best_checkpoint_id) if run.best_checkpoint_id else None,
         },
     )
-    # Kart uretimi versiyonu DUSURMEMELI: ayri bir kayit noktasinda denenir,
-    # basarisizsa geri alinir ve loglanir; kart ilk okumada yine uretilir.
+    # Card generation must NOT BRING DOWN the version: it is tried in a separate savepoint,
+    # rolled back and logged if it fails; the card is still generated on first read.
     try:
         async with session.begin_nested():
             from app.services import model_card
 
             await model_card.get_or_create_card(session, version)
-    except Exception as exc:  # kasitli genis yakalama: versiyon kalmali
+    except Exception as exc:  # deliberately broad catch: the version must stay
         log.warning("runner.model_card_failed", version_id=str(version.id), error=str(exc))
 
 

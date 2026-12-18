@@ -28,7 +28,7 @@ const DEMO = makeVersion({
   base_model_name: 'Demo Base',
 })
 
-/** Liste istekleri: limit=1 olanlar ozet kartlarinin sayim istekleridir. */
+/** List requests: those with limit=1 are the count requests of the summary cards. */
 function listCalls(calls: RecordedCall[]): RecordedCall[] {
   return calls.filter(
     (call) => call.path === '/v1/model-versions' && call.query.get('limit') !== '1',

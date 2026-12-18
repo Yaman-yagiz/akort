@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# API container'i: migration'lari uygula, sablonlari senkronize et, sunucuyu baslat.
+# API container: apply migrations, sync templates, start the server.
 set -euo pipefail
 
 echo "[entrypoint] Alembic migration'lari uygulaniyor..."

@@ -58,7 +58,7 @@ function signInAsAdmin(): void {
   })
 }
 
-/** Sunucu gibi davranir: arsivlenen proje varsayilan listeden duser. */
+/** Behaves like the server: an archived project drops out of the default list. */
 function serverWith(initial: ProjectRow[]) {
   let rows = initial.map((row) => ({ ...row }))
   return stubApi({
@@ -99,7 +99,7 @@ describe('Projeler: arsivleme', () => {
         await screen.findByRole('button', { name: `${t('projects.archive')} · QA ui 2ea686` }),
       )
       const dialog = await screen.findByRole('dialog', { name: t('projects.archive') })
-      // Sonucu (veri silinmez) onaydan ONCE soyler.
+      // States the result (no data is deleted) BEFORE confirmation.
       expect(dialog).toHaveTextContent(t('projects.archiveConsequence'))
       const confirm = within(dialog).getByRole('button', { name: t('app.confirm') })
       await userEvent.type(within(dialog).getByRole('textbox'), 'QA ui')
@@ -131,7 +131,7 @@ describe('Projeler: arsivleme', () => {
       expect(within(card as HTMLElement).getByText(t('projects.archivedBadge'))).toBeInTheDocument()
       const listCall = calls.filter((call) => call.path === '/v1/projects').at(-1)
       expect(listCall?.query.get('include_archived')).toBe('true')
-      // Arsivlenen projede "etkin yap" ya da tekrar arsivle yok.
+      // An archived project has no "etkin yap" (make active) or archive again.
       expect(
         within(card as HTMLElement).queryByRole('button', { name: t('projects.makeActive') }),
       ).toBeNull()
@@ -152,7 +152,7 @@ describe('Projeler: arsivleme', () => {
 
   it('proje sahibi kendi projesini arsivler ve geri alir; baskasininkini degil', async () => {
     signInAsResearcher()
-    // Yetkiler sunucudan (`/auth/me`): sahip oldugu projelerde `project:archive`.
+    // Permissions come from the server (`/auth/me`): `project:archive` on projects the user owns.
     const owner = ['project:read', 'project:archive', 'project:members']
     useAuthStore.setState((state) => ({
       user: state.user && {
@@ -241,7 +241,7 @@ describe('Projeler: arsivleme', () => {
         within(card as HTMLElement).getByText(t('projects.domains.cybersecurity')),
       ).toBeInTheDocument()
       expect(within(card as HTMLElement).getByText('Alarm siniflandirma')).toBeInTheDocument()
-      // Etkin projenin dugmesi durumunu soyler.
+      // The active project's button states its status.
       expect(
         within(card as HTMLElement).getByRole('button', { name: t('projects.activeProject') }),
       ).toHaveAttribute('aria-pressed', 'true')
@@ -272,7 +272,7 @@ describe('Projeler: arsivleme', () => {
       renderWithProviders(<ProjectsPage />)
       expect(await screen.findByText(t('projects.emptyTitle'))).toBeInTheDocument()
       const buttons = screen.getAllByRole('button', { name: t('projects.create') })
-      // Baslik ve bos durum: ikisi de ayni pencereyi acar.
+      // Title and empty state: both open the same dialog.
       expect(buttons).toHaveLength(2)
       await userEvent.click(buttons[1]!)
       expect(await screen.findByRole('dialog', { name: t('projects.create') })).toBeInTheDocument()

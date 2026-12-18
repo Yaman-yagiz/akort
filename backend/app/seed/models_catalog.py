@@ -1,18 +1,18 @@
-"""Taban model katalogu (Bolum 8.4).
+"""Base model catalog (Section 8.4).
 
-Katalogdaki dogrulama kayitlari bir OLCUMUN KOKENINI tasir:
-`verified_gpu_model`, o olcumun HANGI donanimda yapildigini soyler.
-Platformun sabit bir hedef karti yoktur; bu alan bir hedef degil, bir
-tarihtir.
+Verification records in the catalog carry the ORIGIN of a MEASUREMENT:
+`verified_gpu_model` says on WHICH hardware that measurement was made.
+The platform has no fixed target card; this field is not a target but a
+piece of history.
 
-"Bu GPU'da dogrulandi" iddiasi kayitta SAKLANMAZ, okuma aninda
-HESAPLANIR: kaydin kokeni ile makinenin o anki hizlandiricisi
-karsilastirilir (bkz. `api/v1/base_models.py`). Boylece baska bir
-makinede calisan kullanici, baskasinin olcumunu kendi guvencesi
-sanmaz - olculmemis bir guven satmak, uydurma metrikle ayni siniftadir.
+The claim "verified on this GPU" is NOT STORED in the record; it is
+COMPUTED at read time: the record's origin is compared with the machine's
+current accelerator (see `api/v1/base_models.py`). That way a user on
+another machine does not mistake someone else's measurement for their own
+guarantee - selling unmeasured confidence is in the same class as a made-up metric.
 
-`vram_profile_json` tahmin modelinin (Bolum 8.2) girdisidir; bir run
-tamamlandiginda olculen peak VRAM buraya geri yazilir.
+`vram_profile_json` is the input of the estimation model (Section 8.2); when a run
+completes, the measured peak VRAM is written back here.
 """
 
 from __future__ import annotations
@@ -27,27 +27,27 @@ from app.models.model import BaseModelCatalog
 
 log = get_logger(__name__)
 
-# Katalogdaki olcumlerin YAPILDIGI donanim. Bir hedef veya varsayilan
-# degil, kokenin kaydidir: baska bir makinede bu kayitlar "senin
-# GPU'nda dogrulandi" diye sunulmaz.
+# The hardware on which the catalog's measurements WERE MADE. Not a target or a
+# default, but a record of origin: on another machine these records are not
+# presented as "verified on your GPU".
 #
-# Dogrulanmis yapilandirmalar 2026-10-07'de bu kartta (8 GB, Arch) platform
-# uzerinden gercek egitimle olculdu: 10 adim, metin modellerinde ornekler
-# `max_seq_length`'i doldurur; deger kosunun kartta tuttugu tepe bellektir
-# (NVML), masaustunun payi dusulmustur. Ilk surumden beri burada yazan
-# degerler olcum DEGILDI (platform o tarihte hicbir NVIDIA kartta
-# kosmamisti) ve kalibrasyona girdi; alembic 0029 onlari kurulumlardan
-# siler. Dil modellerinde iki arka uc ayri olculdu: Hugging Face ve Unsloth
-# (`auto`, Unsloth imaji varsa onu secer). Kapali (gated) Llama depolari bu
-# kurulumda indirilemedigi icin olculmedi ve dogrulanmamis gorunur.
-# Kalibrasyon olcumleri (`measured_peaks`) tohumda yoktur; yalnizca
-# kurulumun kendi kosularindan gelir.
+# The verified configurations were measured on this card (8 GB, Arch) on 2026-10-07
+# with real training through the platform: 10 steps; in text models the samples
+# fill `max_seq_length`; the value is the peak memory the run held on the card
+# (NVML), minus the desktop's share. The values written here since the first
+# release were NOT measurements (at that time the platform had not run on any
+# NVIDIA card) and went into calibration; alembic 0029 deletes them from
+# installations. For language models the two backends were measured separately:
+# Hugging Face and Unsloth (`auto` picks Unsloth if its image exists). The gated
+# Llama repos could not be downloaded on this installation, so they were not
+# measured and show as unverified. Calibration measurements (`measured_peaks`) are
+# not in the seed; they come only from the installation's own runs.
 CATALOG_MEASUREMENT_GPU = "NVIDIA GeForce RTX 4060"
 
-# Nedensel dil modellerinin gorevleri. HF ithalatcisi (`hf_import`) ayni
-# ailedeki modellere bu uc gorevi veriyor; seed eskiden yalnizca SFT
-# diyordu ve arayuz goreve gore suzdugunde ORPO / devam egitimi icin en
-# kucuk (0.5B) model listede cikmiyordu.
+# Tasks of causal language models. The HF importer (`hf_import`) gives models of the
+# same family these three tasks; the seed used to say only SFT, and when the UI
+# filtered by task the smallest (0.5B) model did not show up in the list for ORPO /
+# continued training.
 CAUSAL_LM_TASKS = ["llm-sft", "llm-preference", "llm-pretrain"]
 
 
@@ -255,9 +255,9 @@ CATALOG: list[dict[str, Any]] = [
         "vram_profile_json": _profile(),
         "notes": "8 GB'de sinirda calisir; 16-bit LoRA CALISMAZ.",
     },
-    # 2026-10-08: RTX 4060 kapasite merdiveninde olculen, erisilebilir 1B-8B
-    # modeller (docs/hardware/nvidia-linux.tr.md 5.9). Unsloth satirlarinin bir kismi
-    # degerlendirmede logit tensoru olusan eski imajla olculdu (ust sinir).
+    # 2026-10-08: accessible 1B-8B models measured on the RTX 4060 capacity ladder
+    # (docs/hardware/nvidia-linux.tr.md 5.9). Some of the Unsloth rows were measured
+    # with the old image that built a logits tensor during evaluation (upper bound).
     {
         "key": "gemma-3-1b-it",
         "display_name": "Gemma 3 1B IT",
@@ -712,9 +712,9 @@ CATALOG: list[dict[str, Any]] = [
         "family": "siglip",
         "modality": "image",
         "task_types": ["image-classification"],
-        # Goruntu siniflandirma yalnizca goruntu kulesini yukler
-        # (SiglipForImageClassification: 92,9 milyon, olculdu). 203 milyon
-        # metin kulesiyle birlikteki sayidir; bellek tahminini 2 kat sisiriyordu.
+        # Image classification loads only the vision tower
+        # (SiglipForImageClassification: 92.9 million, measured). 203 million is the
+        # count including the text tower; it inflated the memory estimate 2x.
         "param_count": 93_000_000,
         "context_length": 196,
         "hidden_size": 768,
@@ -828,10 +828,10 @@ CATALOG: list[dict[str, Any]] = [
             bytes_per_param={"none": 2.0, "8bit": 1.05, "4bit-nf4": 0.55}
         ),
     },
-    # --- DGX Spark devreye alma kilavuzunun modelleri ----------------------
-    # Cok dilli RAG yigini: gomme (bge-m3) ve yeniden siralama (bge-reranker-v2-m3).
-    # Bu katalogda OLCULMEDI: VRAM yalnizca parametre sayisindan tahmin edilir
-    # (`verified_gpu_model` bos), olculen ilk kosu profili gunceller.
+    # --- Models of the DGX Spark rollout guide -----------------------------
+    # Multilingual RAG stack: embedding (bge-m3) and reranking (bge-reranker-v2-m3).
+    # NOT MEASURED in this catalog: VRAM is estimated only from the parameter count
+    # (`verified_gpu_model` empty); the first measured run updates the profile.
     {
         "key": "bge-m3",
         "display_name": "BGE-M3 (cok dilli gomme)",
@@ -880,9 +880,9 @@ CATALOG: list[dict[str, Any]] = [
             "metinlerinizle ince ayar icin cross-encoder-rerank sablonu. Bu katalogda olculmedi."
         ),
     },
-    # Yalnizca cikarim: NVFP4 nicemli MoE. Bu yiginda egitilemez (NVFP4 agirlik
-    # LoRA ile egitilmez; mimari daha yeni bir transformers ister). Oturumda
-    # vLLM ile sunulur: hazir ayar `spark-qwen36-nvfp4` (kilavuz, Faz 8).
+    # Inference only: NVFP4-quantized MoE. Cannot be trained on this stack (NVFP4 weights
+    # are not trained with LoRA; the architecture needs a newer transformers). In sessions
+    # it is served with vLLM: preset `spark-qwen36-nvfp4` (guide, Phase 8).
     {
         "key": "qwen3.6-35b-a3b-nvfp4",
         "display_name": "Qwen3.6 35B-A3B NVFP4 (yalnizca cikarim)",
@@ -895,7 +895,7 @@ CATALOG: list[dict[str, Any]] = [
         "context_length": 262144,
         "license": "Apache-2.0",
         "license_url": "https://huggingface.co/nvidia/Qwen3.6-35B-A3B-NVFP4",
-        # Egitim nicemlemesi yok: bu model egitilmez (yalnizca cikarim).
+        # No training quantization: this model is not trained (inference only).
         "supported_quantizations": [],
         "verified_gpu_model": None,
         "verified_configs_json": [],
@@ -910,15 +910,15 @@ CATALOG: list[dict[str, Any]] = [
 
 
 def _catalog_row(entry: dict[str, Any]) -> dict[str, Any]:
-    """Seed kaydini tablo satirina cevirir.
+    """Turns a seed record into a table row.
 
-    `is_verified_on_this_gpu` sutunu adina ragmen "bu makinede" demez;
-    yalnizca bir olcum KAYDI oldugunu soyler ve kaydin kokeni
-    (`verified_gpu_model`) ile birlikte anlamlidir. Eskiden seed her
-    kayitta bu bayragi elle `True` yaziyordu; Apple Silicon bir makinede
-    API bunu oldugu gibi dondurunce RTX 4060 olcumu "bu GPU'da dogrulandi"
-    diye okunuyordu. Bayrak artik kokenden TURETILIR; "bu makinede mi"
-    sorusu okuma aninda `api/v1/base_models.py` icinde hesaplanir.
+    Despite its name, the `is_verified_on_this_gpu` column does not say "on this machine";
+    it only says there is a measurement RECORD, and it is meaningful together with the
+    record's origin (`verified_gpu_model`). The seed used to write this flag as `True`
+    by hand on every record; on an Apple Silicon machine, when the API returned it as
+    is, an RTX 4060 measurement read as "verified on this GPU". The flag is now DERIVED
+    from the origin; the "on this machine?" question is computed at read time in
+    `api/v1/base_models.py`.
     """
     return {**entry, "is_verified_on_this_gpu": bool(entry.get("verified_gpu_model"))}
 
@@ -935,7 +935,7 @@ async def seed_base_models(session: AsyncSession) -> None:
             session.add(BaseModelCatalog(**entry))
             log.info("seed.base_model_created", key=entry["key"])
         else:
-            # Olculmus VRAM profili run'lardan guncellenir; seed onu ezmez.
+            # The measured VRAM profile is updated from runs; the seed does not overwrite it.
             for field, value in entry.items():
                 if field in {"key", "vram_profile_json"}:
                     continue

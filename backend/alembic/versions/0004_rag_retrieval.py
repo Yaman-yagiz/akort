@@ -1,16 +1,16 @@
-"""retrieval degerlendirmesi (RAG) tablolari
+"""retrieval evaluation (RAG) tables
 
-Platform iki retrieval bilesenini de egitiyor (bi-encoder, cross-encoder)
-ama egitilen modelin gercekten daha iyi getirip getirmedigini olcemiyordu.
-Bu migration o olcumun veri modelini kurar (ADR-0012).
+The platform trains both retrieval components (bi-encoder, cross-encoder)
+but could not measure whether the trained model actually retrieves better.
+This migration sets up the data model for that measurement (ADR-0012).
 
-Vektorler ayri bir servis yerine mevcut PostgreSQL'de, pgvector eklentisiyle
-tutulur. Eklenti bu migration icinde olusturulur; Postgres image'i
-`pgvector/pgvector:pg16` olmalidir.
+Vectors are kept in the existing PostgreSQL with the pgvector extension
+instead of a separate service. The extension is created in this migration; the
+Postgres image must be `pgvector/pgvector:pg16`.
 
-Geri alinabilir: tum tablolar ve eklenti dusurulur. `DROP EXTENSION vector`
-yalnizca baska hicbir sey kullanmiyorsa basarili olur; bu yuzden IF EXISTS
-ile ve tablolar dustukten SONRA cagirilir.
+Reversible: all tables and the extension are dropped. `DROP EXTENSION vector`
+only succeeds if nothing else uses it; that is why it is called with IF EXISTS
+and AFTER the tables are dropped.
 
 Revision ID: 0004_rag
 Revises: 0003_secrets
@@ -154,9 +154,9 @@ def upgrade() -> None:
     )
     op.create_index("ix_rag_embeddings_index_id", "rag_embeddings", ["index_id"])
     op.create_index("ix_rag_embeddings_chunk_id", "rag_embeddings", ["chunk_id"])
-    # HNSW indeksi kosinus uzakligi icin. Kucuk korpuslarda planner yine de
-    # tam tarama secebilir; bu dogru davranistir, ANN yalnizca buyuk
-    # kumelerde kazandirir.
+    # HNSW index for cosine distance. On small corpora the planner may still
+    # choose a full scan; that is the correct behaviour, ANN only pays off on
+    # large sets.
     op.execute(
         "CREATE INDEX ix_rag_embeddings_vector ON rag_embeddings "
         "USING hnsw (embedding vector_cosine_ops)"
@@ -255,5 +255,5 @@ def downgrade() -> None:
     op.drop_table("rag_indexes")
     op.drop_table("rag_chunks")
     op.drop_table("rag_corpora")
-    # Eklentiyi baska bir sey kullaniyorsa dusurulmez; bu kasitli.
+    # The extension is not dropped if something else uses it; this is intentional.
     op.execute("DROP EXTENSION IF EXISTS vector")

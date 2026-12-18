@@ -1,23 +1,23 @@
-"""Tarayicidan model yukleme: parca parca, kaldigi yerden devam edebilen.
+"""Model upload from the browser: in chunks, resumable from where it stopped.
 
-Ofis agindaki bir kullanicinin "yerel" modeli kendi bilgisayarindadir; sunucunun
-diskine SSH ile kopyalayamaz. Yukleme `LOCAL_MODELS_DIR/uploads/.partial/<id>/`
-altinda birikir, tamamlaninca tek bir `rename` ile `uploads/<ad>-<id>/`'ye tasinir
-(yarim dosya hicbir zaman taramada gorunmez). Sonra model `local_models.inspect`
-ile incelenip kataloga eklenir.
+The "local" model of a user on the office network is on their own computer; they
+cannot copy it to the server's disk over SSH. The upload accumulates under
+`LOCAL_MODELS_DIR/uploads/.partial/<id>/` and when complete is moved with a single
+`rename` to `uploads/<name>-<id>/` (a half-written file never shows up in a scan).
+The model is then inspected with `local_models.inspect` and added to the catalog.
 
-Iki bicim kabul edilir:
-  - tek bir `.gguf` dosyasi (parcali GGUF'un parcalari da olur),
-  - bir Hugging Face klasoru: `config.json` + en az bir `.safetensors` +
-    tokenizer dosyalari.
+Two forms are accepted:
+  - a single `.gguf` file (parts of a split GGUF are fine too),
+  - a Hugging Face folder: `config.json` + at least one `.safetensors` +
+    tokenizer files.
 
-Kabul edilmeyenler: `.py` (uzak kod; platform `trust_remote_code=False` ile
-calisir) ve pickle agirliklar (`.bin`, `.pt`, `.pth`, `.ckpt`): acilmalari kod
-calistirabilir.
+Not accepted: `.py` (remote code; the platform runs with `trust_remote_code=False`)
+and pickle weights (`.bin`, `.pt`, `.pth`, `.ckpt`): opening them can run
+code.
 
-Parca kurali: her parca dosyanin o anki boyutundan (`offset`) baslar. Ayni
-parca ikinci kez gelirse (ag koptu, istemci yeniden denedi) yazilmaz, mevcut
-boyut doner; istemci kaldigi yerden surer.
+Chunk rule: each chunk starts at the file's current size (`offset`). If the same
+chunk arrives twice (network dropped, client retried) it is not written, the
+current size is returned; the client continues from where it stopped.
 """
 
 from __future__ import annotations
@@ -34,14 +34,14 @@ from typing import Any
 from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.services import local_models
 
-# Tek istekte gelen parcanin tavani (nginx `client_max_body_size` 512m'nin cok altinda).
+# Cap on a chunk arriving in one request (well below nginx `client_max_body_size` 512m).
 MAX_CHUNK_BYTES = 64 * 2**20
 CHUNK_BYTES = 32 * 2**20
 MAX_FILES = 64
 MAX_TOTAL_BYTES = 512 * 2**30
-# Yukleme bitince diskte kalmasi gereken pay (sistemin kendisi icin).
+# Margin that must remain on disk after the upload (for the system itself).
 FREE_SPACE_MARGIN_BYTES = 5 * 2**30
-# Bu sureden eski tamamlanmamis yuklemeler yeni yukleme baslarken silinir.
+# Incomplete uploads older than this are deleted when a new upload starts.
 STALE_SECONDS = 48 * 3600
 
 ALLOWED_SUFFIXES = frozenset(
@@ -84,7 +84,7 @@ def _upload_dir(upload_id: str) -> Path:
 
 
 def safe_relative(path_text: str) -> str:
-    """Yuklenen dosyanin klasor ici goreli yolu; `..`, mutlak yol ve gizli dosya yok."""
+    """Relative path of an uploaded file in the folder; no `..`, absolute path or hidden file."""
     parts = [part for part in path_text.replace("\\", "/").split("/") if part not in ("", ".")]
     if not parts or len(parts) > 3 or any(not _SAFE_PART.match(part) for part in parts):
         raise ValidationError(f"Gecersiz dosya adi: {path_text!r}.", code="local_upload_bad_name")
@@ -134,7 +134,7 @@ def _clean_stale(now: float) -> None:
 
 
 def start(name: str, files: list[UploadFile], *, user_id: str) -> dict[str, Any]:
-    """Yukleme oturumu acar. Disk payi, dosya adlari ve bicim burada denetlenir."""
+    """Opens an upload session. Disk margin, file names and format are checked here."""
     if not files or len(files) > MAX_FILES:
         raise ValidationError(
             f"1 ile {MAX_FILES} arasinda dosya secin.", code="local_upload_bad_layout"
@@ -199,7 +199,7 @@ def status(upload_id: str) -> dict[str, Any]:
 
 
 def write_chunk(upload_id: str, index: int, offset: int, data: bytes) -> dict[str, Any]:
-    """`offset`'ten baslayan parcayi yazar; dosyanin yeni boyutunu dondurur."""
+    """Writes the chunk starting at `offset`; returns the file's new size."""
     if len(data) > MAX_CHUNK_BYTES:
         raise ValidationError(
             f"Parca en fazla {MAX_CHUNK_BYTES // 2**20} MB olabilir.",
@@ -214,7 +214,7 @@ def write_chunk(upload_id: str, index: int, offset: int, data: bytes) -> dict[st
     target.parent.mkdir(parents=True, exist_ok=True)
     current = target.stat().st_size if target.is_file() else 0
     if offset + len(data) <= current:
-        # Yinelenen parca (yeniden deneme): yazilmaz.
+        # Duplicate chunk (retry): not written.
         return {"index": index, "received_bytes": current}
     if offset != current:
         raise ConflictError(
@@ -233,7 +233,7 @@ def write_chunk(upload_id: str, index: int, offset: int, data: bytes) -> dict[st
 
 
 def complete(upload_id: str) -> dict[str, Any]:
-    """Butun dosyalar tamsa klasoru taramaya acar; incelenecek yolu dondurur."""
+    """If all files are complete, opens the folder to scanning; returns the path to inspect."""
     current = status(upload_id)
     missing = [
         item["path"] for item in current["files"] if item["received_bytes"] != item["size_bytes"]
@@ -246,7 +246,7 @@ def complete(upload_id: str) -> dict[str, Any]:
         )
     directory = _upload_dir(upload_id)
     files_dir = directory / FILES_DIR
-    # Bos dosyalara parca gelmez (or. bos `added_tokens.json`); yine de yerinde olmali.
+    # Empty files get no chunks (e.g. an empty `added_tokens.json`); they must still exist.
     for item in current["files"]:
         if item["size_bytes"] == 0:
             empty = files_dir / item["path"]

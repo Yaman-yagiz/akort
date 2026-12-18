@@ -1,25 +1,25 @@
-# Egitim container'larinin ortak bagimliliklari - NGC PyTorch tabani.
+# Shared dependencies of the training containers - NGC PyTorch base.
 #
-# Taban: nvcr.io/nvidia/pytorch:25.11-py3 (linux/amd64 + linux/arm64).
+# Base: nvcr.io/nvidia/pytorch:25.11-py3 (linux/amd64 + linux/arm64).
 #   - NVIDIA DGX Spark (GB10, aarch64, sm_121): make build-training-spark
 #   - x86_64 + RTX 50xx (Blackwell, sm_120): make build-training-all TRAINING_BASE=ngc
-# Imajda /app/requirements-train.txt adiyla durur (bkz. Dockerfile.base).
+# In the image it is named /app/requirements-train.txt (see Dockerfile.base).
 #
-# requirements-train.txt ile farklar ve nedenleri:
-# - torch/torchvision NGC ile gelir ve Dockerfile.base'in kisit dosyasiyla
-#   korunur. PyPI'da aarch64 icin CUDA'li torch 2.5.1 tekerlegi YOKTUR.
-# - numpy/scipy SABITLENMEZ: NGC kendi numpy 2.x ABI'siyla derlenmis
-#   paketler getirir; numpy'i 1.26.4'e indirmek onlari bozar.
-# - bitsandbytes: x86 ile artik AYNI (0.50.2; transformers 5 >=0.46.1 ister).
-#   GB10 (sm_121) destegi 0.49.0 ile geldi; 0.50.x GB10 4-bit GEMM
-#   iyilestirmelerini icerir. 0.50.2: manylinux_2_24 aarch64 + x86_64
-#   tekerlegi PyPI'da var (2026-09-26 denetlendi).
-# - Platform kodunun davranisini belirleyen kutuphaneler (transformers, peft,
-#   accelerate, datasets) x86 ile AYNI surumde tutulur: ayni config iki
-#   mimaride ayni kodla calissin.
+# Differences from requirements-train.txt and why:
+# - torch/torchvision come with NGC and are protected by Dockerfile.base's
+#   constraints file. PyPI has NO CUDA torch 2.5.1 wheel for aarch64.
+# - numpy/scipy are NOT PINNED: NGC ships packages built against its own
+#   numpy 2.x ABI; downgrading numpy to 1.26.4 breaks them.
+# - bitsandbytes: now the SAME as x86 (0.50.2; transformers 5 needs >=0.46.1).
+#   GB10 (sm_121) support came with 0.49.0; 0.50.x includes GB10 4-bit GEMM
+#   improvements. 0.50.2: manylinux_2_24 aarch64 + x86_64 wheels are on PyPI
+#   (checked 2026-09-26).
+# - Libraries that drive the platform code's behaviour (transformers, peft,
+#   accelerate, datasets) are kept at the SAME version as x86, so the same
+#   config runs with the same code on both architectures.
 #
-# NGC tabaninda GERCEK kurulum hedef makinede dogrulanmalidir
-# (docs/hardware/dgx-spark.tr.md dogrulama listesi, B ve C adimlari).
+# The REAL install on the NGC base must be verified on the target machine
+# (docs/hardware/dgx-spark.tr.md checklist, steps B and C).
 transformers==5.17.0
 tokenizers==0.23.2
 huggingface_hub==1.33.0
@@ -29,7 +29,7 @@ bitsandbytes==0.50.2
 datasets==5.1.0
 safetensors==0.8.0
 sentencepiece==0.2.1
-# mlflow-skinny 2.19 protobuf<6 ister.
+# mlflow-skinny 2.19 needs protobuf<6.
 protobuf>=5.29.6,<6
 requests>=2.33.0
 boto3==1.35.36

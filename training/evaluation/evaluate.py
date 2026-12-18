@@ -1,11 +1,11 @@
-"""Degerlendirme container'i (`evaluation-only` sablonu).
+"""Evaluation container (`evaluation-only` template).
 
-Yalnizca TAHMIN uretir; puanlama backend'de yapilir. Cikti:
-`predictions.jsonl` (her satir bir ornek) -> MinIO.
+Produces PREDICTIONS only; scoring happens in the backend. Output:
+`predictions.jsonl` (one example per line) -> MinIO.
 
-Satir semasi (gorev tipine gore alanlar):
+Row schema (fields depend on the task type):
   {"id", "text"?, "y_true", "y_pred", "y_score"?, "loss"?, "duration"?,
-   "processing_seconds"?, "relevance"?, <subgroup alanlari>}
+   "processing_seconds"?, "relevance"?, <subgroup fields>}
 """
 
 from __future__ import annotations
@@ -39,47 +39,47 @@ from common.reporter import (
 
 
 class EvaluationCancelled(RuntimeError):
-    """Platform konteyneri durdurdu (SIGTERM): kalan ornekler uretilmez."""
+    """The platform stopped the container (SIGTERM): remaining examples are not produced."""
 
 
 def stop_if_cancelled(reporter: Reporter) -> None:
-    """Her ornekten once: iptal geldiyse olcumu birak.
+    """Before every example: stop measuring if a cancellation arrived.
 
-    Konteyner SIGTERM'i yakaliyor (`CancellationToken`) ama donguler bayraga
-    bakmiyordu; iptal edilen olcum sonuna kadar kosup 0 ile cikiyordu
-    (canli, 2026-10-09). Donguye giren bir model icin bu, durdurma suresi
-    (`JOB_CONTAINER_STOP_GRACE_SECONDS`) dolup SIGKILL gelene kadar
-    GPU'nun tutulmasi demekti.
+    The container caught SIGTERM (`CancellationToken`) but the loops did not
+    check the flag; a cancelled measurement ran to the end and exited with 0
+    (live, 2026-10-09). For a model stuck in a loop, this meant holding the GPU
+    until the stop grace period (`JOB_CONTAINER_STOP_GRACE_SECONDS`) ran out
+    and SIGKILL arrived.
     """
     if reporter.should_stop():
         raise EvaluationCancelled("Degerlendirme iptal edildi; kalan ornekler uretilmedi.")
 
 
 def resolve_weights(spec: dict[str, Any], reporter: Reporter, *, subdir: str) -> Path | None:
-    """Degerlendirilecek AGIRLIKLARI indirir ve dogrular.
+    """Download and validate the WEIGHTS to evaluate.
 
-    Bu fonksiyon tek bir sozu tutar: **istenen agirlik yoksa SESSIZCE
-    baskasi olculmez.**
+    This function keeps a single promise: **if the requested weights are
+    missing, nothing else is measured SILENTLY.**
 
-    Eskiden uc gorev tipi uc farkli sekilde davraniyordu:
-      - siniflandirma: `adapter_dir.exists() else spec["base_model"]`
-        (checkpoint inmezse sessizce TABAN MODELI olcuyordu),
+    The three task types used to behave in three different ways:
+      - classification: `adapter_dir.exists() else spec["base_model"]`
+        (if the checkpoint did not download it silently measured the BASE MODEL),
       - ASR: `spec.get("base_model") or str(adapter_dir)`
-        (taban modeli HER ZAMAN tercih ediyordu),
-      - LLM: adapter bulunmazsa sessizce taban modeli birakiyordu.
+        (it ALWAYS preferred the base model),
+      - LLM: if no adapter was found it silently kept the base model.
 
-    Sonuc gercekten yasandi: egitim `eval/accuracy 0.5366` derken
-    degerlendirme `accuracy 0.0` dedi ve tahminlerin hepsi `LABEL_1`
-    cikti - yani hic egitilmemis bir baslik olculmustu. Kullanici
-    egitiminin basarisiz oldugunu sanir; oysa olcum hic yapilmamistir.
+    The result really happened: training said `eval/accuracy 0.5366` while
+    evaluation said `accuracy 0.0` and every prediction came out `LABEL_1` -
+    i.e. an untrained head had been measured. The user thinks their training
+    failed, while in fact the measurement was never done.
 
-    Doner: indirilen dizin, ya da checkpoint HIC istenmediyse None
-    (taban modelin bilincli olarak olculdugu durum).
+    Returns: the downloaded directory, or None if NO checkpoint was requested
+    (the case where the base model is measured on purpose).
     """
     prefix = spec.get("checkpoint_prefix")
     if not prefix:
-        # Checkpoint hic istenmemis: taban model olculecek. Bu bilincli
-        # bir secim olabilir (referans olcumu) ama YAZILIR.
+        # No checkpoint was requested: the base model will be measured. This
+        # may be a deliberate choice (reference measurement) but it is LOGGED.
         reporter.log(
             "Checkpoint verilmedi; TABAN MODEL olculuyor. Sonuclar ince ayarli modeli TEMSIL ETMEZ."
         )
@@ -97,7 +97,7 @@ def resolve_weights(spec: dict[str, Any], reporter: Reporter, *, subdir: str) ->
 
 
 def weights_label(directory: Path | None, base_ref: str | None) -> str:
-    """Raporlara yazilacak "ne olculdu" etiketi."""
+    """The "what was measured" label written to reports."""
     if directory is None:
         return f"base:{base_ref}"
     return f"checkpoint:{directory.name}"
@@ -113,8 +113,9 @@ def load_model_and_tokenizer(spec: dict[str, Any], reporter: Reporter) -> tuple[
     adapter_dir = resolve_weights(spec, reporter, subdir="adapter")
 
     config = spec.get("config") or {}
-    # Platform her zaman yazar (varsayilan: sunulan hassasiyet, bf16). Eksikse
-    # de sunulan hassasiyet: 4-bit tabanla olcum sunulan modeli olcmez.
+    # The platform always writes it (default: serving precision, bf16). If it is
+    # missing, also serving precision: measuring with a 4-bit base does not
+    # measure the served model.
     quantization = config.get("quantization", "none")
     quantization_config = None
     if quantization == "4bit-nf4":
@@ -141,10 +142,10 @@ def load_model_and_tokenizer(spec: dict[str, Any], reporter: Reporter) -> tuple[
     if adapter_dir is not None:
         configs = list(adapter_dir.rglob("adapter_config.json"))
         if not configs:
-            # Checkpoint indi ama adapter yok: bu bir TAM MODEL
-            # checkpoint'i olabilir (llm-continued-pretrain gibi) ya da
-            # bozuk bir yukleme. Sessizce taban modeli olcmek yerine
-            # tam modeli oradan yuklemeyi dene.
+            # The checkpoint downloaded but has no adapter: it may be a FULL
+            # MODEL checkpoint (like llm-continued-pretrain) or a broken
+            # upload. Instead of silently measuring the base model, try to
+            # load the full model from there.
             if any(adapter_dir.rglob("config.json")):
                 root = next(adapter_dir.rglob("config.json")).parent
                 model = AutoModelForCausalLM.from_pretrained(
@@ -169,24 +170,24 @@ def load_model_and_tokenizer(spec: dict[str, Any], reporter: Reporter) -> tuple[
     return model, tokenizer
 
 
-# Uretim tabanli puanlamaya uygun gorev tipleri. Backend'deki
-# `EVALUABLE_TASK_TYPES` ile ayni kumeyi tarif eder.
+# Task types suitable for generation-based scoring. Describes the same set as
+# `EVALUABLE_TASK_TYPES` in the backend.
 EVALUABLE_LLM_TASKS = frozenset({"llm-sft"})
 
 IGNORE_INDEX = -100
-# Backend `evaluation.LOSS_SCOPE_COMPLETION` ile ayni deger.
+# Same value as the backend's `evaluation.LOSS_SCOPE_COMPLETION`.
 LOSS_SCOPE_COMPLETION = "completion"
 
 
 def completion_labels(
     tokenizer: Any, messages: list[dict[str, str]]
 ) -> tuple[list[int], list[int]]:
-    """Egitimdeki `SftDataset` (train_on_completions_only) ile AYNI maske.
+    """The SAME mask as `SftDataset` (train_on_completions_only) in training.
 
-    Asistan mesajlarinin tokenlari etiket olur, geri kalan her sey
-    (sistem, kullanici, sablon) IGNORE_INDEX ile maskelenir. Kodlama da
-    egitimdeki gibi `add_special_tokens=False`: sablon ozel tokenlari
-    zaten yazar; ikinci bir BOS eklenmesi kaybi degistirirdi.
+    Tokens of assistant messages become labels; everything else (system, user,
+    template) is masked with IGNORE_INDEX. Encoding is also
+    `add_special_tokens=False` as in training: the template already writes the
+    special tokens; adding a second BOS would change the loss.
     """
 
     def render(chunk: list[dict[str, str]], *, generation: bool = False) -> str:
@@ -212,12 +213,13 @@ def completion_labels(
 def prompt_and_reference(
     messages: list[dict[str, str]],
 ) -> tuple[list[dict[str, str]], str]:
-    """Uretilecek istem ve referans: SON asistan yanitina kadarki konusma.
+    """Prompt to generate from and the reference: the conversation up to the LAST
+    assistant reply.
 
-    Cok turlu sohbette onceki asistan yanitlari istemde kalir; model yalnizca
-    son yaniti uretir. Eskiden istemden BUTUN asistan mesajlari atiliyordu:
-    model art arda kullanici mesajlari goruyor, kendi onceki yanitlarini
-    gormuyordu (canli, 2026-10-09: SOC verisinin hepsi 2-3 turlu).
+    In a multi-turn chat, earlier assistant replies stay in the prompt; the model
+    generates only the last reply. ALL assistant messages used to be dropped from
+    the prompt: the model saw consecutive user messages and not its own earlier
+    replies (live, 2026-10-09: all of the SOC data is 2-3 turns).
     """
     last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
     if last is None:
@@ -226,14 +228,15 @@ def prompt_and_reference(
 
 
 def split_reasoning(text: str) -> tuple[str, str | None]:
-    """Cevabin basindaki dusunme blogunu (`<think>...</think>`) ayirir.
+    """Split off the reasoning block (`<think>...</think>`) at the start of the answer.
 
-    Qwen3 gibi melez modellerin sablonu egitimde her asistan cevabinin basina
-    bos bir blok yazar (`<think>\n\n</think>\n\n`); model bunu ogrenir ve uretirken
-    de yazar. Etiketler ozel token sayilmadigi icin metinde kalir ve ROUGE ile
-    yargic cevabi etiketlerle birlikte olcer. Puan cevaba verilir; ham metin
-    ayrica saklanir. Kapanmamis blok (butce dusunurken bitti) cevap
-    uretilmedi demektir: cevap bos doner.
+    The template of hybrid models such as Qwen3 writes an empty block at the start
+    of every assistant answer in training (`<think>\n\n</think>\n\n`); the model
+    learns this and writes it when generating too. The tags are not counted as
+    special tokens, so they stay in the text and ROUGE and the judge measure the
+    answer together with the tags. The score goes to the answer; the raw text is
+    stored separately. An unclosed block (the budget ran out while thinking)
+    means no answer was produced: the answer comes back empty.
     """
     stripped = text.lstrip()
     if not stripped.startswith("<think>"):
@@ -261,10 +264,10 @@ def evaluate_llm(
             prompt_messages, tokenize=False, add_generation_prompt=True
         )
 
-        # Kayip YALNIZCA yanit tokenlari uzerinde (egitimdeki
-        # train_on_completions_only maskesiyle ayni). Eskiden istem dahil
-        # tum dizi uzerindeydi ve egitimdeki eval/loss ile ayni adi
-        # tasiyordu (canli: 3.92 vs 2.94) - karsilastirilamaz iki sayi.
+        # Loss ONLY over the answer tokens (same as the
+        # train_on_completions_only mask in training). It used to be over the
+        # whole sequence including the prompt while carrying the same name as
+        # eval/loss in training (live: 3.92 vs 2.94) - two incomparable numbers.
         input_ids, labels = completion_labels(tokenizer, messages)
         loss_tokens = sum(1 for label in labels[1:] if label != IGNORE_INDEX)
         loss: float | None = None
@@ -314,12 +317,12 @@ def evaluate_llm(
 def evaluate_llm_remote(
     spec: dict[str, Any], rows: list[dict[str, Any]], reporter: Reporter
 ) -> list[dict[str, Any]]:
-    """Tahminleri bir cikarim oturumunun OpenAI uyumlu ucundan uretir.
+    """Produce predictions from the OpenAI-compatible endpoint of an inference session.
 
-    Ayni veri, ayni mesaj kurgusu ve ayni tahmin satiri: yerel modelle
-    olculen kosularla karsilastirilabilir. Uretim deterministiktir
-    (temperature 0). Yanit kaybi (loss) bu yolda OLCULMEZ: uc logit vermez;
-    satir `loss` tasimaz ve backend kayip metrigi uretmez.
+    Same data, same message construction and same prediction row: comparable with
+    runs measured on a local model. Generation is deterministic
+    (temperature 0). Answer loss is NOT MEASURED on this path: the endpoint gives
+    no logits; the row carries no `loss` and the backend produces no loss metric.
     """
     import requests
 
@@ -376,13 +379,12 @@ def evaluate_llm_remote(
 
 
 def _parse_score(text: str, low: int, high: int) -> int | None:
-    """Yargicin cevabindan tek bir tam sayi okur.
+    """Read a single integer from the judge's answer.
 
-    Okunamayan cevap SIFIR SAYILMAZ: sifir "cok kotu" demektir, oysa
-    burada bilinen sey "yargic bir sey soylemedi"dir. Ikisini karistirmak
-    ortalamayi sessizce asagi ceker. Okunamayan cevaplar ayrica sayilir
-    (`parse_failure_rate`) cunku yuksek bir oran yargicin ise yaramadigini
-    gosterir.
+    An unreadable answer DOES NOT COUNT AS ZERO: zero means "very bad", while
+    what is known here is "the judge said nothing". Mixing the two silently
+    drags the average down. Unreadable answers are counted separately
+    (`parse_failure_rate`) because a high rate shows the judge is not useful.
     """
     import re
 
@@ -396,13 +398,13 @@ def _parse_score(text: str, low: int, high: int) -> int | None:
 
 
 def _judge_prompt(tokenizer: Any, text: str) -> str:
-    """Yargica giden istem; dusunme modu kapali.
+    """Prompt sent to the judge; thinking mode off.
 
-    Qwen3 gibi melez modellerin sablonu varsayilan olarak dusunmeyi acar:
-    yargic once `<think>` yazar ve 8 tokenlik puan butcesi sayiya varmadan
-    biter, her cagri "okunamadi" sayilir. `enable_thinking=False` bu
-    sablonlarda bos dusunme blogunu istemin icine yazar; degiskeni
-    kullanmayan sablonlar onu yok sayar.
+    The template of hybrid models such as Qwen3 turns thinking on by default:
+    the judge writes `<think>` first and the 8-token score budget runs out
+    before reaching a number, so every call counts as "unreadable".
+    `enable_thinking=False` writes an empty thinking block into the prompt in
+    these templates; templates that do not use the variable ignore it.
     """
     return tokenizer.apply_chat_template(
         [{"role": "user", "content": text}],
@@ -415,16 +417,17 @@ def _judge_prompt(tokenizer: Any, text: str) -> str:
 def run_judge(
     spec: dict[str, Any], predictions: list[dict[str, Any]], reporter: Reporter
 ) -> dict[str, Any] | None:
-    """Tahminleri rubrige gore puanlar ve YARGICI DA olcer.
+    """Score predictions against the rubric and ALSO measure the JUDGE.
 
-    Yargic bir modeldir; urettigi sayinin bir sey olctugu varsayilmaz.
-    Bu yuzden puanlarin yaninda uc gecerlilik sinyali uretilir:
+    The judge is a model; the number it produces is not assumed to measure
+    anything. So three validity signals are produced alongside the scores:
 
-      - `parse_failure_rate`: kac cevap okunamadi,
-      - puan dagilimi: her seye ayni puani veren yargic ayirt etmiyordur,
-      - **referans kontrolu**: altin cevabin kendisi puanlanir. Iyi bir
-        yargic onu modelin cevabindan yuksek puanlamalidir; fark
-        kapaliysa puana guvenilmez.
+      - `parse_failure_rate`: how many answers were unreadable,
+      - score distribution: a judge that gives everything the same score does
+        not discriminate,
+      - **reference check**: the gold answer itself is scored. A good judge
+        should score it higher than the model's answer; if the gap is closed,
+        the score cannot be trusted.
     """
     judge = spec.get("judge")
     if not judge:
@@ -464,8 +467,8 @@ def run_judge(
             high=high,
         )
 
-    # Puanlama: once butun istemler kurulur, sonra parca parca tamamlanir (oturumda
-    # paralel). Iptal ve kalp atisi parca aralarinda denetlenir.
+    # Scoring: all prompts are built first, then completed chunk by chunk (in
+    # parallel on a session). Cancellation and heartbeat are checked between chunks.
     calls = [
         (
             index,
@@ -498,15 +501,15 @@ def run_judge(
     for index, row in enumerate(predictions):
         scores, unparsed = by_row[index]
         row["judge_scores"] = scores
-        # Okunamayan olcutler ACIKCA yazilir: backend okunamama oranini
-        # cagri (ornek x olcut) bazinda buradan hesaplar. Yalnizca
-        # `judge_scores` olsaydi bir olcutun okunamamasi, kalan olcutten
-        # puan alan ornekte gorunmez olurdu.
+        # Unreadable criteria are written EXPLICITLY: the backend computes the
+        # parse failure rate per call (example x criterion) from here. With
+        # only `judge_scores`, an unreadable criterion would be invisible in an
+        # example that got a score from the remaining criterion.
         row["judge_unparsed"] = unparsed
         if scores:
             row["judge_score"] = round(sum(scores.values()) / len(scores), 4)
 
-    # Referans kontrolu: altin cevabin kendisi puanlanir.
+    # Reference check: the gold answer itself is scored.
     probe_limit = int(judge.get("reference_probe", 0))
     probe_rows = predictions[:probe_limit]
     probe_calls = [
@@ -529,16 +532,17 @@ def run_judge(
             probe_values[position].append(value)
     reference_scores = [sum(v) / len(v) for v in probe_values.values() if v]
 
-    # Pozisyon takasi: ayni cift IKI SIRAYLA da sorulur.
+    # Position swap: the same pair is asked in BOTH ORDERS.
     #
-    # Yargic icerige bakiyorsa iki sirada da ayni cevabi secer. Pozisyona
-    # bakiyorsa ikisinde de ayni KONUMU secer ve iki yanit celisir.
-    # Burada yalnizca ham kararlar kaydedilir; oranlari backend hesaplar
-    # (bkz. services/judge.summarize_position_probe). Konteyner bir oran
-    # yazsaydi o oranin nasil uretildigi kontrol edilemezdi.
+    # If the judge looks at content, it picks the same answer in both orders. If it
+    # looks at position, it picks the same POSITION in both and the two replies
+    # contradict. Only raw decisions are recorded here; the backend computes the
+    # rates (see services/judge.summarize_position_probe). If the container wrote
+    # a rate, how that rate was produced could not be checked.
     pairwise_template = judge.get("pairwise_template")
-    # Takasin AYRI butcesi: modeller once basligi tekrarlayip sonra secimi
-    # yaziyor. Puanlama butcesi (8 token) bunu kesiyordu ve secim hic gorunmuyordu.
+    # SEPARATE budget for the swap: models first repeat the heading and then write
+    # the choice. The scoring budget (8 tokens) cut this off and the choice never
+    # appeared.
     pairwise_max_new_tokens = int(judge.get("pairwise_max_new_tokens", 24))
 
     def compare_text(prompt: str, answer_a: str, answer_b: str, criterion: dict[str, str]) -> str:
@@ -555,9 +559,9 @@ def run_judge(
     skipped_identical = 0
     if pairwise_template and position_limit > 0 and criteria:
         reporter.log(f"Pozisyon takasi: en fazla {position_limit} cift, her cift iki sirayla.")
-        # Takas TEK olcutle kosar: yanlilik yargicin ozelligidir, olcutun
-        # degil. Her olcut icin tekrarlamak maliyeti olcut sayisi kadar
-        # buyutur ve ayni sinyali verir.
+        # The swap runs with ONE criterion: bias is a property of the judge, not
+        # of the criterion. Repeating it for every criterion multiplies the cost
+        # by the number of criteria and gives the same signal.
         criterion = criteria[0]
         chosen: list[tuple[dict[str, Any], str, str, str]] = []
         for row in predictions:
@@ -568,16 +572,16 @@ def run_judge(
             if not model_answer or not gold_answer:
                 continue
             if model_answer == gold_answer:
-                # Iki cevap ayniysa karsilastirilacak ICERIK yoktur ve
-                # her tercih zorunlu olarak pozisyondan gelir. Bu, gercek
-                # veri uzerindeki yanliligi olcmez; disarida birakilir ve
-                # sayisi yazilir.
+                # If both answers are the same there is no CONTENT to compare
+                # and every preference necessarily comes from position. This
+                # does not measure bias on real data; it is left out and its
+                # count is written.
                 skipped_identical += 1
                 continue
             chosen.append((row, str(row.get("text", "")), model_answer, gold_answer))
         texts: list[str] = []
         for _, prompt_text, model_answer, gold_answer in chosen:
-            # Cevap 1 = model, cevap 2 = altin; sonra sira ters.
+            # Answer 1 = model, answer 2 = gold; then the reverse order.
             texts.append(compare_text(prompt_text, model_answer, gold_answer, criterion))
             texts.append(compare_text(prompt_text, gold_answer, model_answer, criterion))
         raws = _complete_all(complete, texts, pairwise_max_new_tokens, reporter)
@@ -589,9 +593,10 @@ def run_judge(
                 "first_order": first,
                 "second_order": second,
             }
-            # Ham cevap YALNIZCA okunamadiginda saklanir: okunan tercihte
-            # bir bilgi katmaz, dosyayi sisirir. Ham cevap olmadan okunamayan
-            # bir tercihin NEDENI saptanamaz (sustu mu, baska bir sey mi yazdi).
+            # The raw answer is stored ONLY when unreadable: for a readable
+            # preference it adds no information and bloats the file. Without the
+            # raw answer, the REASON for an unreadable preference cannot be found
+            # (did it stay silent, or write something else).
             if first is None:
                 pair["first_raw"] = first_raw[:200]
             if second is None:
@@ -629,14 +634,14 @@ def run_judge(
     return result
 
 
-# Bir parcadaki cagri sayisi: iptal ve kalp atisi parca aralarinda denetlenir.
+# Number of calls per chunk: cancellation and heartbeat are checked between chunks.
 JUDGE_CHUNK = 32
 
 
 def _complete_all(
     complete: Any, texts: list[str], max_new_tokens: int, reporter: Reporter
 ) -> list[str]:
-    """Istemleri sirasini koruyarak tamamlar; parca aralarinda iptal ve kalp atisi."""
+    """Complete prompts in order; cancellation and heartbeat between chunks."""
     outputs: list[str] = []
     for start in range(0, len(texts), JUDGE_CHUNK):
         stop_if_cancelled(reporter)
@@ -646,7 +651,7 @@ def _complete_all(
 
 
 def _local_completer(model_ref: str) -> Any:
-    """Yargic konteynerde: transformers ile bf16, tek tek, orneklemesiz."""
+    """Judge in the container: transformers in bf16, one by one, no sampling."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     token = os.environ.get("HF_TOKEN") or None
@@ -671,7 +676,7 @@ def _local_completer(model_ref: str) -> Any:
                 generated = model.generate(
                     **inputs,
                     max_new_tokens=max_new_tokens,
-                    # Sicaklik yok, ornekleme yok: ayni cevap ayni puani alir.
+                    # No temperature, no sampling: the same answer gets the same score.
                     do_sample=False,
                     pad_token_id=tokenizer.pad_token_id,
                 )
@@ -690,12 +695,14 @@ JUDGE_SESSION_RETRIES = 3
 
 
 def _session_completer(endpoint: dict[str, Any], concurrency: int, reporter: Reporter) -> Any:
-    """Yargic bir cikarim oturumunda: OpenAI uyumlu uca paralel, sicaklik 0.
+    """Judge on an inference session: parallel requests to the OpenAI-compatible
+    endpoint, temperature 0.
 
-    Dusunme modu kapali istenir (`chat_template_kwargs.enable_thinking`), yerel
-    yoldaki `_judge_prompt` ile ayni: 8 tokenlik puan butcesi dusunceye gitmesin.
-    Bu alani tanimayan motor 400 donerse istek alansiz tekrarlanir. Oturum
-    yanit vermezse yargic sessizce "okunamadi" saymaz, degerlendirme durur.
+    Thinking mode is requested off (`chat_template_kwargs.enable_thinking`), same as
+    `_judge_prompt` on the local path: the 8-token score budget must not go to
+    thinking. If an engine that does not know this field returns 400, the request
+    is repeated without it. If the session does not respond, the judge does not
+    silently count "unreadable"; evaluation stops.
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -750,11 +757,12 @@ def _session_completer(endpoint: dict[str, Any], concurrency: int, reporter: Rep
 
 
 def encoder_max_length(configured: int, tokenizer: Any, reporter: Reporter) -> int:
-    """Kodlayicinin konum tablosuyla sinirli uzunluk.
+    """Length limited by the encoder's position table.
 
-    Sema siniri 4.096'nin uzerine cikti (GitHub #3); 512 konumlu bir kodlayici
-    daha uzun dizide indeks hatasiyla duser. Tokenizer'in bildirdigi tavan
-    (`model_max_length`, yoksa cok buyuk bir sayi) kullanilir ve acikca loglanir.
+    The schema limit went above 4,096 (GitHub #3); an encoder with 512 positions
+    fails with an index error on a longer sequence. The cap reported by the
+    tokenizer (`model_max_length`, otherwise a very large number) is used and
+    logged explicitly.
     """
     limit = getattr(tokenizer, "model_max_length", None)
     if isinstance(limit, int) and 0 < limit < configured:
@@ -777,11 +785,11 @@ def evaluate_classification(
     reporter.log(f"Olculen agirlik: {weights_label(weights, spec.get('base_model'))}")
 
     tokenizer = AutoTokenizer.from_pretrained(model_ref)
-    # fp16 saklanan agirlik (deberta-v3) CPU'da yarim hassasiyette kosmasin.
+    # Weights stored in fp16 (deberta-v3) must not run in half precision on the CPU.
     model = AutoModelForSequenceClassification.from_pretrained(model_ref, **full_precision_kwarg())
-    # Etiket eslemesi checkpoint'ten gelir. Taban modelde yalnizca
-    # LABEL_0/LABEL_1 vardir; bu durumda her tahmin yanlis cikar ve
-    # skor sahte bir 0.0 olur - bunu SOYLEMEK gerekir.
+    # The label mapping comes from the checkpoint. The base model has only
+    # LABEL_0/LABEL_1; in that case every prediction is wrong and the score
+    # is a fake 0.0 - this must be SAID.
     if weights is not None and set(model.config.id2label.values()) <= {"LABEL_0", "LABEL_1"}:
         reporter.log(
             "UYARI: checkpoint'te etiket eslemesi (id2label) yok; "
@@ -800,10 +808,10 @@ def evaluate_classification(
     for start in range(0, len(rows), batch_size):
         stop_if_cancelled(reporter)
         chunk = rows[start : start + batch_size]
-        # Gecikme burada da olculur: siniflandirma en yaygin gorev ve
-        # "kalite artti ama gecikme de artti mi" sorusu ancak olculunce
-        # yanitlanabilir. Toplu (batch) cikarimda sure batch'e aittir;
-        # ornek basina esit paylastirilir.
+        # Latency is measured here too: classification is the most common task
+        # and "quality went up, but did latency go up too" can only be answered
+        # by measuring. In batched inference the time belongs to the batch; it
+        # is split evenly per example.
         batch_started = time.time()
         encoded = tokenizer(
             [str(row["text"]) for row in chunk],
@@ -823,18 +831,18 @@ def evaluate_classification(
                 "text": str(row["text"])[:1000],
                 "y_true": str(row["label"]),
                 "y_pred": str(id2label[index]),
-                # `y_score` modelin SON sinifinin olasiligidir; HANGI sinif
-                # oldugu `y_score_label` ile yazilir. Backend pozitif sinifi
-                # kendisi secer ve skorunu `probability_labels` ile bulur:
-                # eskiden alfabetik son etiket pozitif sayiliyor, skor ise
-                # modelin son sinifindan geliyordu - ikisi farkli siniflar
-                # olabiliyordu.
+                # `y_score` is the probability of the model's LAST class; WHICH
+                # class it is is written in `y_score_label`. The backend picks
+                # the positive class itself and finds its score via
+                # `probability_labels`: the alphabetically last label used to
+                # count as positive while the score came from the model's last
+                # class - the two could be different classes.
                 "y_score": float(probabilities[offset][-1]),
                 "y_score_label": str(id2label[len(probabilities[offset]) - 1]),
                 "probabilities": [round(float(p), 6) for p in probabilities[offset]],
                 "probability_labels": [str(id2label[i]) for i in range(len(probabilities[offset]))],
-                # Tahmin edilen sinifin olasiligi (hata analizinde "en emin
-                # yanlislar" siralamasi icin).
+                # Probability of the predicted class (for the "most confident
+                # mistakes" ranking in error analysis).
                 "confidence": round(float(probabilities[offset][index]), 6),
                 "processing_seconds": round(per_example, 6),
             }
@@ -845,18 +853,18 @@ def evaluate_classification(
     return predictions
 
 
-# Whisper'in decoder'i belirli sayida KONUM tasir (`max_target_positions`,
-# small icin 448) ve uretim bos bir dizeden baslamaz: dil, gorev ve zaman
-# damgasi gibi baslangic token'lari zaten yerlestirilmistir.
+# Whisper's decoder holds a fixed number of POSITIONS (`max_target_positions`,
+# 448 for small) and generation does not start from an empty sequence: start
+# tokens such as language, task and timestamp are already placed.
 #
-# Sabit `max_new_tokens=448` vermek bu yuzden HER ZAMAN patliyordu:
-#   4 (baslangic token'i) + 448 = 452 > 448 -> ValueError
-# Yani whisper ile ASR degerlendirmesi hic calismamisti.
+# So passing a fixed `max_new_tokens=448` ALWAYS blew up:
+#   4 (start tokens) + 448 = 452 > 448 -> ValueError
+# I.e. ASR evaluation with whisper had never worked.
 WHISPER_DECODER_PROMPT_TOKENS = 8
 
 
 def whisper_max_new_tokens(model: Any) -> int:
-    """Modelin kendi sinirindan turetilen guvenli uretim uzunlugu."""
+    """Safe generation length derived from the model's own limit."""
     limit = getattr(model.config, "max_target_positions", None) or getattr(
         model.config, "max_length", 448
     )
@@ -864,10 +872,11 @@ def whisper_max_new_tokens(model: Any) -> int:
 
 
 def whisper_generation_kwargs(row: dict[str, Any]) -> dict[str, str]:
-    """Satirin diliyle yaziya dokme: egitimdeki <|dil|><|transcribe|> oneki.
+    """Transcribe in the row's language: the <|lang|><|transcribe|> prefix from training.
 
-    Dil verilmezse Whisper dili kendisi tahmin eder ve egitimde zorlanan
-    onekten farkli bir yola girebilir; manifestin `language` alani zorunludur.
+    If no language is given, Whisper guesses the language itself and may take a
+    path other than the prefix forced in training; the manifest's `language`
+    field is required.
     """
     language = str(row.get("language") or "").strip()
     return {"language": language, "task": "transcribe"} if language else {}
@@ -880,9 +889,9 @@ def evaluate_asr(
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
     adapter_dir = resolve_weights(spec, reporter, subdir="model")
-    # Whisper'da checkpoint bir LoRA adapter'idir: taban model yuklenip
-    # adapter uzerine uygulanir. Ama checkpoint ISTENIP inmediyse
-    # `resolve_weights` zaten durdurur.
+    # For Whisper the checkpoint is a LoRA adapter: the base model is loaded and
+    # the adapter is applied on top. But if the checkpoint was REQUESTED and did
+    # not download, `resolve_weights` already stops.
     model_ref = spec.get("base_model") or (str(adapter_dir) if adapter_dir else None)
     if not model_ref:
         raise RuntimeError("Ne taban model ne checkpoint verildi.")
@@ -897,9 +906,10 @@ def evaluate_asr(
             model, str(next(adapter_dir.rglob("adapter_config.json")).parent)
         )
     model.eval()
-    # Eskiden model CPU'da kaliyordu: konteyner GPU'yu aliyor ama Whisper
-    # CPU'da uretiyordu (canli, 2026-10-09: GPU %1, CPU %670, 60 sozce
-    # dakikalar). CUDA varsa model oraya tasinir; Mac'te davranis ayni (CPU).
+    # The model used to stay on the CPU: the container took the GPU but Whisper
+    # generated on the CPU (live, 2026-10-09: GPU 1%, CPU 670%, minutes for 60
+    # utterances). If CUDA is present the model moves there; on Mac the behaviour
+    # is unchanged (CPU).
     if torch.cuda.is_available():
         model.to("cuda")
     max_new_tokens = whisper_max_new_tokens(model)
@@ -936,14 +946,14 @@ def evaluate_asr(
 
 
 def select_split(splits: dict[str, list[dict[str, Any]]], split_name: str) -> list[dict[str, Any]]:
-    """Istenen bolumun satirlari; yoksa ya da bossa DURUR.
+    """Rows of the requested split; STOPS if it is missing or empty.
 
-    Eskiden `splits.get(ad) or splits.get("validation") or splits["train"]`
-    idi: olmayan (`holdout`) ya da bos bir `test` bolumu SESSIZCE
-    validation ile, o da yoksa EGITIM verisiyle degistiriliyordu. Egitim
-    verisinde olculen bir model "test sonucu" diye raporlanabiliyordu ve
-    kanit satiri "tam" gorunuyordu. Baska bir bolumu olcmektense hic
-    olcmemek dogrudur.
+    It used to be `splits.get(ad) or splits.get("validation") or splits["train"]`:
+    a missing (`holdout`) or empty `test` split was SILENTLY replaced by
+    validation, and if that was missing too, by the TRAINING data. A model
+    measured on training data could be reported as a "test result" and the
+    evidence row looked "complete". Measuring nothing is better than measuring
+    another split.
     """
     rows = splits.get(split_name)
     if rows:
@@ -958,13 +968,12 @@ def select_split(splits: dict[str, list[dict[str, Any]]], split_name: str) -> li
 
 def main() -> int:
     spec = load_config()
-    # Olay gonderimi KAPALI: olaylar `/internal/runs/{run_id}/events` ucuna
-    # gider ve orasi yalnizca `TrainingRun` tanir. Bir degerlendirme kosusu
-    # TrainingRun DEGILDIR, bu yuzden her olay 404 aliyor ve loglara
-    # "olay reddedildi" satirlari basiyordu - gonderilecek bir yer yokken
-    # gondermeye calismak. Durum bilgisini worker zaten veritabanina yazar;
-    # cikti ise stdout uzerinden toplanir. MLflow ve artifact yukleme
-    # etkilenmez.
+    # Event sending is OFF: events go to the `/internal/runs/{run_id}/events`
+    # endpoint and that only knows `TrainingRun`. An evaluation run is NOT a
+    # TrainingRun, so every event got a 404 and printed "olay reddedildi"
+    # (event rejected) lines to the logs - trying to send with nowhere to send
+    # to. The worker already writes the status to the database; output is
+    # collected via stdout. MLflow and artifact upload are not affected.
     reporter = Reporter(
         ReporterConfig(
             api_url="",
@@ -988,11 +997,11 @@ def main() -> int:
 
         reporter.stage("evaluating")
         task_type = spec.get("task_type", "llm-sft")
-        # ACIK dagitim. Eskiden tanimayan her tip `evaluate_llm`'e
-        # dusuyordu; sohbet alani olmayan bir veri setinde bu
-        # `apply_chat_template([])` -> IndexError ile duruyordu. Backend
-        # `assert_evaluable` ile set olusturmayi zaten reddeder; bu ikinci
-        # savunma hatti, eski kayitlar ve dogrudan cagrilar icindir.
+        # EXPLICIT dispatch. Every unknown type used to fall through to
+        # `evaluate_llm`; on a dataset without a chat field this stopped with
+        # `apply_chat_template([])` -> IndexError. The backend already refuses
+        # to create the set via `assert_evaluable`; this second line of defence
+        # is for old records and direct calls.
         if task_type == "text-classification":
             predictions = evaluate_classification(spec, rows, reporter)
         elif task_type == "asr":
@@ -1008,9 +1017,9 @@ def main() -> int:
                 f"{', '.join(sorted(EVALUABLE_LLM_TASKS))}."
             )
 
-        # Yargic tahminleri YERINDE zenginlestirir: her satira
-        # `judge_scores` ve `judge_score` ekler. Puanlama backend'de,
-        # tahmin dosyasi okunurken yapilir.
+        # The judge enriches predictions IN PLACE: it adds `judge_scores` and
+        # `judge_score` to every row. Scoring happens in the backend, when the
+        # predictions file is read.
         judge_summary = run_judge(spec, predictions, reporter)
 
         output = OUTPUT_DIR / "predictions.jsonl"
@@ -1029,9 +1038,9 @@ def main() -> int:
             summary_path.write_text(
                 json.dumps(judge_summary, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-            # Anahtar platformdan gelir. Burada `replace` ile turetmek,
-            # backend'in okudugu yolu ikinci bir yerde TEKRAR tanimlamak
-            # olurdu ve biri degisince digeri sessizce ayrisirdi.
+            # The key comes from the platform. Deriving it here with `replace`
+            # would define the path the backend reads a SECOND time elsewhere,
+            # and when one changed the other would silently drift apart.
             upload_file(
                 summary_path,
                 spec.get(

@@ -1,8 +1,8 @@
-"""Degerlendirme kosusu iptali: kuyrukta hemen, calisirken konteyner durdurularak.
+"""Evaluation run cancellation: immediate in the queue, by stopping the container while running.
 
-Canli (2026-10-09): iptal yolu yoktu. Donguye giren bir ASR modelinin test
-olcumu (eski degerlendirici, CPU) GPU seridini 4 sa 9 dk tuttu; arkasindaki
-egitim o kadar bekledi.
+Live (2026-10-09): there was no cancel path. The test measurement of an ASR
+model stuck in a loop (old evaluator, CPU) held the GPU lane for 4 h 9 min; the
+training behind it waited that long.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ async def test_a_finished_run_cannot_be_cancelled(
 
 
 class _Provider:
-    """Konteyner iptal sinyaline kadar kosar; iptal gelince 143 ile cikar."""
+    """The container runs until the cancel signal; on cancel it exits with 143."""
 
     def __init__(self) -> None:
         self.stopped = asyncio.Event()
@@ -148,7 +148,7 @@ async def test_the_runner_stops_the_container_and_drops_partial_predictions(
 async def test_an_interrupted_run_that_was_cancelled_stays_cancelled(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Worker kesintisi (yeniden baslatma) iptal istegini basarisizliga cevirmez."""
+    """A worker interruption (restart) does not turn a cancel request into a failure."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.evaluation import EvaluationRun

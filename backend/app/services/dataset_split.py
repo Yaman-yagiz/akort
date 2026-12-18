@@ -1,8 +1,8 @@
-"""Deterministik split ve `split_hash` (Bolum 6.5).
+"""Deterministic split and `split_hash` (Section 6.5).
 
-Split'ler `DatasetVersion` olusturulurken BIR KEZ hesaplanir ve kaydedilir;
-her run'da yeniden hesaplanmaz. Iki run'in karsilastirilabilir olmasi icin
-`content_hash` ve `split_hash` esit olmalidir.
+Splits are computed and saved ONCE when a `DatasetVersion` is created;
+they are not recomputed on every run. For two runs to be comparable,
+`content_hash` and `split_hash` must be equal.
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ class SplitConfig:
     validation_ratio: float = 0.1
     test_ratio: float = 0.1
     seed: int = 42
-    # Sinif dengesini korumak icin (yalnizca label tasiyan formatlarda).
+    # To preserve class balance (only for formats that carry a label).
     stratify_by: str | None = None
-    # Ayni gruba ait ornekler (or. ayni konusmaci) ayni split'te kalsin.
+    # Keep samples of the same group (e.g. same speaker) in the same split.
     group_by: str | None = None
 
     def validate(self) -> None:
@@ -52,10 +52,10 @@ class SplitConfig:
 
 
 def row_key(row: dict[str, Any]) -> str:
-    """Satirin icerige dayali kararli anahtari.
+    """Stable content-based key of a row.
 
-    Satir sirasi degisse bile ayni satir ayni anahtari alir; boylece split
-    atamalari yeniden uretilebilir.
+    Even if the row order changes, the same row gets the same key; this makes
+    split assignments reproducible.
     """
 
     payload = {k: v for k, v in row.items() if not k.startswith("__")}
@@ -64,13 +64,13 @@ def row_key(row: dict[str, Any]) -> str:
 
 
 def _bucket(key: str, seed: int) -> float:
-    """[0,1) araliginda kararli bir sayi uretir."""
+    """Produces a stable number in the range [0,1)."""
     digest = hashlib.sha256(f"{seed}:{key}".encode()).digest()
     return int.from_bytes(digest[:8], "big") / float(1 << 64)
 
 
-# Dogrulayicinin sema disinda biraktigi ek alanlar bu anahtarda durur
-# (bkz. `dataset_validation.attach_metadata`).
+# Extra fields the validator leaves outside the schema are kept under this key
+# (see `dataset_validation.attach_metadata`).
 META_KEY = "__meta__"
 
 
@@ -80,7 +80,7 @@ def _has_field(row: dict[str, Any], field: str) -> bool:
 
 
 def split_field_value(row: dict[str, Any], field: str, default: Any = "") -> Any:
-    """Split alaninin degeri: once sema alani, sonra ek (meta) alanlar."""
+    """Value of the split field: the schema field first, then extra (meta) fields."""
     if field in row:
         return row[field]
     meta = row.get(META_KEY)
@@ -98,18 +98,18 @@ def _field_names(row: dict[str, Any]) -> set[str]:
 
 
 def assert_split_field_exists(rows: list[dict[str, Any]], field: str | None, option: str) -> None:
-    """Split alani veride GERCEKTEN var mi.
+    """Does the split field REALLY exist in the data?
 
-    Yoksa `row.get(field, "")` sessizce varsayilana duser ve sonuc
-    yanlis olur ama HATASIZ gorunur:
+    If not, `row.get(field, "")` silently falls back to the default and the
+    result is wrong but looks ERROR-FREE:
 
-      - hatali `group_by`: her satir ayni bos gruba duser, TUM veri tek
-        bolume gider (120 / 0 / 0) ve kullanici bunu fark etmez;
-      - hatali `stratify_by`: tabakalama sessizce devre disi kalir,
-        bolunme siradan hash bolunmesine doner ve "tabakali" sanilir.
+      - a wrong `group_by`: every row falls into the same empty group, ALL data
+        goes to one split (120 / 0 / 0) and the user does not notice;
+      - a wrong `stratify_by`: stratification is silently disabled, the split
+        becomes a plain hash split and is believed to be "stratified".
 
-    Bir yazim hatasi, bolunmenin ANLAMINI degistirir; bunun sessiz
-    kalmamasi gerekir.
+    A typo changes the MEANING of the split; it must not stay
+    silent.
     """
     if not field or not rows:
         return
@@ -124,9 +124,9 @@ def assert_split_field_exists(rows: list[dict[str, Any]], field: str | None, opt
 def assign_splits(
     rows: list[dict[str, Any]], config: SplitConfig
 ) -> tuple[list[str], dict[str, Any]]:
-    """Her satir icin split adini dondurur (satir sirasiyla ayni indekste).
+    """Returns the split name for each row (at the same index as the row order).
 
-    Atama kararlidir: ayni icerik + ayni seed => ayni split.
+    The assignment is stable: same content + same seed => same split.
     """
 
     config.validate()
@@ -135,11 +135,11 @@ def assign_splits(
     keys = [row_key(row) for row in rows]
 
     if config.group_by:
-        # Ayni grup ayni split'e: grup anahtarinin bucket'i kullanilir.
+        # Same group to the same split: the bucket of the group key is used.
         group_values = [str(split_field_value(row, config.group_by)) for row in rows]
         buckets = [_bucket(f"group:{g}", config.seed) for g in group_values]
     elif config.stratify_by:
-        # Tabakali: her sinif icin ayri sirala, orana gore kes.
+        # Stratified: sort each class separately, cut by ratio.
         return _assign_stratified(rows, keys, config)
     else:
         buckets = [_bucket(k, config.seed) for k in keys]
@@ -167,7 +167,7 @@ def _assign_stratified(
         n = len(ordered)
         n_train = round(n * config.train_ratio)
         n_val = round(n * config.validation_ratio)
-        # Kucuk siniflarda en az bir ornek train'de kalsin.
+        # For small classes keep at least one sample in train.
         n_train = max(1, min(n, n_train)) if n else 0
         n_val = max(0, min(n - n_train, n_val))
         for position, index in enumerate(ordered):
@@ -188,12 +188,12 @@ def _summarize(assignments: list[str], config: SplitConfig | None = None) -> dic
         "ratios": {k: round(v / total, 4) for k, v in counts.items()},
         "total": len(assignments),
     }
-    # ISTENEN bir bolum BOS kaldiysa bu soylenmeli. `group_by` ile az
-    # sayida grup varken tum gruplarin ayni tarafa dusmesi mumkundur ve
-    # sonuc "ready" gorunen ama DEGERLENDIRILEMEYEN bir veri setidir.
-    # Degerlendirme kosmayinca checkpoint metriksiz kalir, "en iyi"
-    # isaretlenmez ve model versiyonu agirliksiz olusur - bu bosluk
-    # asagi dogru bir zincir baslatiyor.
+    # If a REQUESTED split stayed EMPTY this must be said. With `group_by` and
+    # few groups, all groups may fall on the same side, and the result is a
+    # dataset that looks "ready" but CANNOT BE EVALUATED. When evaluation does
+    # not run, the checkpoint has no metrics, "best" is not marked and the
+    # model version is created without weights - this gap starts a chain
+    # running downward.
     if config is not None:
         istenen = {
             "train": config.train_ratio,
@@ -209,7 +209,7 @@ def _summarize(assignments: list[str], config: SplitConfig | None = None) -> dic
 def compute_split_hash(
     rows: list[dict[str, Any]], assignments: list[str], config: SplitConfig
 ) -> str:
-    """Split atamalarinin deterministik hash'i."""
+    """Deterministic hash of the split assignments."""
     pairs = sorted((row_key(row), split) for row, split in zip(rows, assignments, strict=True))
     hasher = hashlib.sha256()
     hasher.update(json.dumps(config.to_dict(), sort_keys=True, separators=(",", ":")).encode())
@@ -219,7 +219,7 @@ def compute_split_hash(
 
 
 def compute_content_hash(rows: list[dict[str, Any]]) -> str:
-    """Veri icerigine dayali, satir sirasindan bagimsiz hash."""
+    """Hash based on data content, independent of row order."""
     keys = sorted(row_key(row) for row in rows)
     hasher = hashlib.sha256()
     for key in keys:

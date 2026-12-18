@@ -71,14 +71,14 @@ describe('Veri setleri listesi', () => {
       name: t('datasets.listAllVersions', { count: 3 }),
     })
     expect(all).toHaveAttribute('href', '/app/datasets/ds-1?tab=versions')
-    // Tek versiyonlu veri setinde baglanti yok.
+    // A dataset with a single version has no link.
     const single = screen.getByRole('link', { name: 'veri-2' }).closest('tr')!
     expect(within(single).queryByRole('link', { name: /\(\d+\)/ })).toBeNull()
     expect(calls.filter((call) => call.path.includes('/versions'))).toHaveLength(0)
   })
 })
 
-/* ------------------------------ Filtre ve gezinme ------------------------------ */
+/* ------------------------------ Filter and navigation ------------------------------ */
 
 function Where() {
   const location = useLocation()
@@ -148,7 +148,7 @@ describe('Veri setleri: filtre, gezinme ve hatalar', () => {
     await userEvent.click(
       await screen.findByRole('link', { name: t('datasets.listAllVersions', { count: 3 }) }),
     )
-    // Satir tiklamasi da calissaydi sekmesiz detaya giderdi.
+    // If the row click had also fired, it would go to the details without the tab.
     expect(await screen.findByTestId('where')).toHaveTextContent('/app/datasets/ds-1?tab=versions')
   })
 

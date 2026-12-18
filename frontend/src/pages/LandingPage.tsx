@@ -56,13 +56,13 @@ export default function LandingPage() {
   const { t } = useTranslation()
   const apiDocs = useApiDocsAvailable()
   const [health, setHealth] = useState<PublicStatus | null>(null)
-  // Saglik ucuna ulasilamazsa (API kapali, vekil 502) rozet eskiden sonsuza
-  // kadar "Yukleniyor" yaziyordu; ulasilamadigi soylenir.
+  // If the health endpoint cannot be reached (API down, proxy 502), the badge used to
+  // show "Yukleniyor" forever; now it says it cannot be reached.
   const [unreachable, setUnreachable] = useState(false)
 
   useEffect(() => {
-    // Giris yapilmamisken de altyapi nabzi gosterilir (Bolum 14.2).
-    // Yanit beklenmedik bicimde gelse bile sayfa calismaya devam eder.
+    // The infrastructure pulse is shown even when not signed in (Section 14.2).
+    // The page keeps working even if the response comes in an unexpected shape.
     fetch('/health/ready')
       .then((response) => response.json())
       .then((body: unknown) => {
@@ -131,7 +131,7 @@ export default function LandingPage() {
             >
               {t('landing.cta')}
             </Link>
-            {/* Prod'da belgeler kapali olabilir (API_DOCS_ENABLED): baglanti 404'e goturmez. */}
+            {/* Docs may be off in prod (API_DOCS_ENABLED): the link does not lead to a 404. */}
             {apiDocs && (
               <a
                 href="/api/docs"
@@ -145,11 +145,11 @@ export default function LandingPage() {
           <div className="mt-10 grid gap-3 sm:grid-cols-3">
             <Panel className="px-4 py-3">
               <p className="label-caps">{t('landing.gpuLabel')}</p>
-              {/* Burada SABIT bir kart adi yazmiyoruz: platformun hedef
-                  donanimi yoktur, calisilan makineye uyum saglar.
-                  Olculen donanim ayrica giris sonrasi Donanim sayfasinda
-                  gorunur; bu sayfa kimlik dogrulamasi ONCESIDIR ve
-                  makinenin ozelliklerini disariya yayinlamaz. */}
+              {/* We do NOT write a FIXED card name here: the platform has no target
+                  hardware; it adapts to the machine it runs on.
+                  The measured hardware is shown separately on the Hardware page after
+                  sign-in; this page comes BEFORE authentication and does not
+                  publish the machine's specifications to the outside. */}
               <p className="mt-1 text-sm text-ink">{t('landing.gpuValue')}</p>
             </Panel>
             <Panel className="px-4 py-3">
@@ -170,10 +170,10 @@ export default function LandingPage() {
             </Panel>
             <Panel className="px-4 py-3">
               <p className="label-caps">{t('landing.providerLabel')}</p>
-              {/* Eskiden sabit "local-docker / mock" yaziyordu; calisan yigin
-                  local-process iken bile. Saglayici giris oncesi yayinlanmaz
-                  (GPU karti gibi); giris sonrasi Altyapi sayfasinda olculen
-                  deger gorunur. */}
+              {/* It used to show a fixed "local-docker / mock", even when the running stack
+                  was local-process. The provider is not published before sign-in
+                  (like the GPU card); after sign-in the Infrastructure page shows the
+                  measured value. */}
               <p className="mt-1 text-sm text-ink">{t('app.computeProviderPublic')}</p>
             </Panel>
           </div>

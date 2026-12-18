@@ -1,9 +1,9 @@
-"""Kimlik bilgisi (Hugging Face token'i) yonetimi testleri.
+"""Tests for credential (Hugging Face token) management.
 
-Sozlesmenin kirmizi cizgisi (Bolum 0.2): "Sir bilgisini frontend'e gonderme.
-S3 kimlik bilgileri, model hub token'lari, API anahtarlari hiçbir response'ta
-yer almaz." Bu dosyanin asil isi bunu kanitlamaktir; token arayuzden
-girilebilir olsa bile geri OKUNAMAZ.
+The contract's red line (Section 0.2): "Do not send secrets to the frontend.
+S3 credentials, model hub tokens and API keys appear in no response." This
+file's main job is to prove that; even if the token can be entered in the UI,
+it can NOT be READ back.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ VALID_TOKEN = "hf_abcdefghijklmnopqrstuvwxyz0123"
 OTHER_TOKEN = "hf_zyxwvutsrqponmlkjihgfedcba9876"
 
 
-# --- Sifreleme -------------------------------------------------------------
+# --- Encryption ------------------------------------------------------------
 
 
 def test_round_trip() -> None:
@@ -30,7 +30,7 @@ def test_round_trip() -> None:
 
 
 def test_ciphertext_differs_between_writes() -> None:
-    """Fernet zaman damgasi ve rastgele IV kullanir; ayni deger ayni cikmaz."""
+    """Fernet uses a timestamp and a random IV; the same value never comes out the same."""
     assert encrypt_secret(VALID_TOKEN) != encrypt_secret(VALID_TOKEN)
 
 
@@ -47,7 +47,7 @@ def test_hint_reveals_only_the_tail() -> None:
     assert len(hint) < len(VALID_TOKEN)
 
 
-# --- Bicim dogrulama -------------------------------------------------------
+# --- Format validation -----------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -103,7 +103,7 @@ async def test_put_response_never_echoes_the_token(
 async def test_token_survives_a_round_trip_through_the_service(
     client: Any, admin_headers: dict[str, str], session: Any
 ) -> None:
-    """Deger okunamiyor ama SAKLANIYOR: runner onu kullanabilmelidir."""
+    """The value cannot be read but it IS STORED: the runner must be able to use it."""
     await client.put(
         "/api/v1/credentials/hf_token", json={"token": VALID_TOKEN}, headers=admin_headers
     )
@@ -144,12 +144,12 @@ async def test_clearing_removes_the_stored_value(
 async def test_a_secret_without_a_seeded_row_can_be_saved(
     client: Any, admin_headers: dict[str, str], session: Any, name: str, token: str
 ) -> None:
-    """Ilk kayit satiri olusturur; ortam degiskeni yedegi olmayan sirda `env_var` bos.
+    """The first save creates the row; `env_var` is empty for a slot with no env var fallback.
 
-    Gercek hata (2026-10-03): yayin token'i ilk kez kaydedilirken satir
-    `env_var=None` ile olusuyor, NOT NULL kisiti 500 donduruyordu ("beklenmeyen
-    bir hata"). Testler yalnizca seed'in olusturdugu `hf_token` satirini
-    yaziyordu; yeni satir yolu hic denenmemisti.
+    Real bug (2026-10-03): when the publish token was saved for the first time the
+    row was created with `env_var=None`, and the NOT NULL constraint returned 500
+    ("beklenmeyen bir hata", an unexpected error). Tests only wrote the `hf_token`
+    row the seed creates; the new-row path had never been exercised.
     """
     import sqlalchemy as sa
     from app.models.identity import SecretReference
@@ -163,7 +163,7 @@ async def test_a_secret_without_a_seeded_row_can_be_saved(
     assert saved.status_code == 200, saved.text
     assert saved.json()["configured"] is True
     assert saved.json()["source"] == "managed"
-    # Var olmayan bir yedek degisken adi gosterilmez.
+    # A fallback variable name that does not exist is not shown.
     assert saved.json()["env_var"] is None
     assert token not in saved.text
     assert await credential_service.read_secret(session, name) == token
@@ -189,7 +189,7 @@ async def test_malformed_token_is_rejected_by_the_api(
 async def test_only_allowlisted_secrets_can_be_written(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """SECRET_KEY veya veritabani parolasi arayuzden degistirilemez."""
+    """SECRET_KEY or the database password cannot be changed from the UI."""
     for name in ("app_secret_key", "postgres_password", "minio_root_password", "uydurma"):
         response = await client.put(
             f"/api/v1/credentials/{name}", json={"token": VALID_TOKEN}, headers=admin_headers
@@ -235,15 +235,15 @@ async def test_changes_are_audited_without_the_value(
     assert entries[0]["object_id"] == "hf_token"
 
 
-# --- Belge ile kodun ayrismasi (B15) ---------------------------------------
+# --- Docs and code drifting apart (B15) ------------------------------------
 
 
 async def test_a_viewer_can_read_the_status(client: Any, viewer_headers: dict[str, str]) -> None:
-    """Okuma kasitli olarak herkese acik.
+    """Reading is deliberately open to everyone.
 
-    Bir arastirmaci kapali bir depodan model indirmeye kalkismadan ONCE
-    token'in tanimli olup olmadigini gorebilmelidir. Goremezse tek
-    ogrenme yolu egitimi baslatip dusmesini beklemek olur.
+    A researcher must be able to see whether the token is set BEFORE trying
+    to download a model from a gated repo. Otherwise the only way to find out
+    is to start training and wait for it to fail.
     """
     response = await client.get("/api/v1/credentials", headers=viewer_headers)
     assert response.status_code == 200
@@ -251,18 +251,19 @@ async def test_a_viewer_can_read_the_status(client: Any, viewer_headers: dict[st
 
 
 def test_the_docstring_does_not_promise_a_guard_that_does_not_exist() -> None:
-    """Belge "yalnizca admin" diyordu; GET `CurrentUser` ile korunuyordu.
+    """The docs said "admin only"; GET was protected with `CurrentUser`.
 
-    Yanlis belge, yanlis kod kadar tehlikelidir: okuyan kisi olmayan bir
-    korumaya guvenir ve ona gore karar verir. Bu test ikisini birbirine
-    baglar - biri degisirse digeri de degismek zorunda kalir.
+    Wrong docs are as dangerous as wrong code: the reader trusts a protection
+    that does not exist and decides accordingly. This test ties the two
+    together - if one changes, the other has to change too.
     """
     import inspect
 
     from app.api.v1 import credentials
 
     doc = inspect.getdoc(credentials) or ""
-    assert "yalnizca admin icindir" not in doc
-    # Gercek ayrim yazili olmali.
+    # The old summary line claimed the whole router was admin only.
+    assert "admin only" not in doc.splitlines()[0]
+    # The real distinction must be written down.
     assert "GET" in doc and "PUT" in doc
-    assert "HER kullanici" in doc
+    assert "EVERY authenticated user" in doc

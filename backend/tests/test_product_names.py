@@ -1,9 +1,9 @@
-"""Konteyner, imaj, ag ve volume adlari urun adiyla (akort).
+"""Container, image, network and volume names follow the product name (akort).
 
-Degismeyenler de burada kilitlidir: Postgres kullanici/veritabani
-varsayilanlari, tohum e-postalari, MinIO kimlik varsayilanlari ve Prometheus
-metrik adlari (`mtp_*`) - bunlari degistirmek mevcut kurulumlari ve panolari
-bozardi.
+What does not change is locked here too: Postgres user/database
+defaults, seed emails, MinIO credential defaults and Prometheus
+metric names (`mtp_*`) - changing these would break existing installs and
+dashboards.
 """
 
 from __future__ import annotations
@@ -48,8 +48,8 @@ def test_the_compose_project_carries_the_product_name() -> None:
     for name in ("api", "worker-gpu", "worker-cpu"):
         assert services[name]["image"] == "akort/api:1", name
     assert services["web"]["image"] == "akort/web:1"
-    # Ag cikisi acik is konteynerleri worker'in agina (Postgres, Redis) DEGIL,
-    # yalnizca MinIO/MLflow/API'nin bagli oldugu `egress` agina girer.
+    # Job containers with egress on join NOT the worker's network (Postgres, Redis)
+    # but only the `egress` network that MinIO/MLflow/API are attached to.
     env = services["worker-gpu"]["environment"]
     assert config["networks"]["egress"]["name"] == "akort_egress"
     assert env["TRAINING_NETWORK"] == config["networks"]["egress"]["name"]
@@ -81,7 +81,7 @@ def test_every_built_image_uses_the_product_prefix() -> None:
 
 
 def test_what_must_not_change_did_not_change() -> None:
-    """Mevcut kurulumlarin veritabani, girisleri ve panolari bozulmasin."""
+    """Existing installs' database, logins and dashboards must not break."""
     from app.core import metrics
     from app.core.config import Settings
 

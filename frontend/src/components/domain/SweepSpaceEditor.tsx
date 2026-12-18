@@ -6,11 +6,11 @@ import { newRow, type SweepField, type SweepRow, type SweepRowError } from '@/li
 import { cn } from '@/lib/utils'
 
 /**
- * Arama uzayi: her satir bir alan ve o alanin denenecek degerleri.
+ * Search space: each row is a field and the values to try for that field.
  *
- * Sayisal alanlarda liste ("2e-5, 5e-5") ya da aralik (en az, en cok, adet;
- * istege bagli logaritmik) verilir. Secenekli ve mantiksal alanlarda
- * secenekler tek tek isaretlenir; kullanici JSON yazmaz.
+ * Numeric fields take a list ("2e-5, 5e-5") or a range (min, max, count;
+ * optionally logarithmic). For choice and boolean fields the options are
+ * ticked one by one; the user does not write JSON.
  */
 export function SweepSpaceEditor({
   fields,
@@ -31,7 +31,7 @@ export function SweepSpaceEditor({
     const labelKey = `trainingForm.params.${key}`
     if (!i18n.exists(labelKey)) return key
     const label = String(t(labelKey as never))
-    // "Seed · seed" gibi tekrar etmesin.
+    // Avoid repeats like "Seed · seed".
     return label.toLowerCase() === key.toLowerCase() ? key : `${label} · ${key}`
   }
 
@@ -40,7 +40,7 @@ export function SweepSpaceEditor({
   }
 
   function changeField(id: string, key: string) {
-    // Alan degisince degerler o alanin turune gore yeniden onerilir.
+    // When the field changes, values are suggested again for that field's type.
     const fresh = newRow(byKey.get(key))
     onChange(rows.map((row) => (row.id === id ? { ...fresh, id } : row)))
   }

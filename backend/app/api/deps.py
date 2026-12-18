@@ -1,9 +1,10 @@
-"""Ortak FastAPI dependency'leri: kimlik, yetki (RBAC), proje erisimi.
+"""Shared FastAPI dependencies: identity, permissions (RBAC), project access.
 
-Yetki modeli `app/core/permissions.py`'dedir. Her rota istedigi yetkiyi
-`dependencies=[Allow("kaynak:eylem")]` ile bildirir; bildirmeyen rota kapalidir
-(`route_permission_missing`). Proje yetkisi `get_project_for_user` icinde, o
-projedeki etkin yetkiyle denetlenir. Her ret denetim kaydina yazilir.
+The permission model is in `app/core/permissions.py`. Every route declares the
+permission it needs with `dependencies=[Allow("resource:action")]`; a route that
+declares none is closed (`route_permission_missing`). Project permissions are
+checked in `get_project_for_user`, against the effective permissions in that
+project. Every denial is written to the audit log.
 """
 
 from __future__ import annotations
@@ -33,23 +34,23 @@ from app.models.enums import DataClassification, RoleName
 from app.models.identity import Project, User
 from app.services.auth_provider import get_auth_provider
 
-# `scope="function"`: oturum (commit dahil) yanit GONDERILMEDEN kapanir.
-# FastAPI 0.118+ yield'li bagimliligin kapanisini varsayilan olarak yanittan
-# SONRA calistirir: istemci 201'i alip hemen okudugunda kayit henuz commit
-# edilmemis oluyordu (canli: yeni versiyona dosya yuklemesi 404), commit
-# hatasi da istemciye hic ulasmiyordu.
+# `scope="function"`: the session (including commit) closes BEFORE the response is SENT.
+# FastAPI 0.118+ runs the teardown of a yield dependency AFTER the response by
+# default: when the client got the 201 and read right away, the record was not
+# committed yet (live: a file upload to a new version got 404), and a commit
+# error never reached the client either.
 DbSession = Annotated[AsyncSession, Depends(get_db, scope="function")]
 
 log = get_logger(__name__)
 
-# Istek bir API token'iyla mi dogrulandi? Token HICBIR ZAMAN yonetici
-# degildir (`services/api_tokens`): yonetici bir kullanicinin token'i bile
-# yalnizca uyesi ya da sahibi oldugu projeleri gorur. `get_current_user`
-# her istekte acikca ayarlar; varsayilan False'tur (ornegin SSE bileti).
+# Was the request authenticated with an API token? A token is NEVER an admin
+# (`services/api_tokens`): even an admin user's token sees only the projects
+# they are a member or owner of. `get_current_user` sets it explicitly on every
+# request; the default is False (for example the SSE ticket).
 _via_api_token: ContextVar[bool] = ContextVar("via_api_token", default=False)
-# Rotanin bildirdigi yetki (`Allow`); `get_project_for_user` proje denetiminde kullanir.
+# The permission the route declares (`Allow`); `get_project_for_user` uses it in project checks.
 _required_permission: ContextVar[str | None] = ContextVar("required_permission", default=None)
-# Rota arsivlenmis projede de calisir mi (iptal, durdurma, silme).
+# Whether the route also works in an archived project (cancel, stop, delete).
 _archived_ok: ContextVar[bool] = ContextVar("archived_ok", default=False)
 
 _SelectT = TypeVar("_SelectT", bound=Select[Any])
@@ -76,8 +77,8 @@ async def get_current_user(
     from app.services import api_tokens
 
     if api_tokens.looks_like_token(token):
-        # API token'i: kapsam bu istegin rotasina gore dogrulanir. Rota
-        # dependency'lerden ONCE cozulur; etiketleri buradan okunur.
+        # API token: the scope is checked against this request's route. The route is
+        # resolved BEFORE the dependencies; its tags are read from here.
         record = await api_tokens.resolve(session, token)
         route = request.scope.get("route")
         api_tokens.authorize(
@@ -104,13 +105,13 @@ async def get_current_user(
 async def assert_session_open(
     session: AsyncSession, user: User | None, payload: dict[str, Any]
 ) -> str | None:
-    """Erisim belirtecinin oturumu hala acik mi; acik oturumun kimligini (`rt`) dondurur.
+    """Whether the access token's session is still open; return the open session's id (`rt`).
 
-    - Parola degisti ya da calinmis oturum yakalandi: o andan ONCE verilmis
-      erisim belirteci gecersizdir (services/auth.revoke_sessions).
-    - Bu oturum kapatildi (cikis): ona bagli erisim belirteci de gecersizdir.
-      Eskiden cikistan sonra suresi dolana kadar (30 dk) calisiyordu. `rt`
-      olmayan eski belirtecler yalnizca ilk kurala tabidir.
+    - The password changed or a stolen session was caught: an access token issued
+      BEFORE that moment is invalid (services/auth.revoke_sessions).
+    - This session was closed (logout): the access token tied to it is invalid too.
+      It used to keep working after logout until it expired (30 min). Old tokens
+      without `rt` are subject only to the first rule.
     """
     revoked = getattr(user, "sessions_revoked_at", None)
     if revoked is not None and issued_before(payload, revoked):
@@ -132,7 +133,7 @@ async def assert_session_open(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-# --- Yetki bildirimi (RBAC) ------------------------------------------------------------
+# --- Permission declaration (RBAC) -----------------------------------------------------
 
 _DECLARED: dict[int, bool] = {}
 
@@ -147,7 +148,7 @@ def _route_is_declared(route: Any) -> bool:
 
 
 def _require_declared_route(request: Request) -> None:
-    """Yetki bildirmeyen rota kapalidir: yeni bir uc sessizce acik kalamaz."""
+    """A route that declares no permission is closed: a new endpoint cannot stay open silently."""
     route = request.scope.get("route")
     if route is None or _route_is_declared(route):
         return
@@ -206,7 +207,7 @@ async def current_grants(session: AsyncSession, user: User) -> perms.Grants:
 
 
 class _Gate:
-    """Rotanin yetki bildirimi. `Allow(...)` ile kullanilir."""
+    """The route's permission declaration. Used through `Allow(...)`."""
 
     def __init__(self, code: str, *, archived_ok: bool = False) -> None:
         if code not in perms.ALL_CODES and code != perms.AUTHENTICATED:
@@ -229,8 +230,9 @@ class _Gate:
         if permission.scope == perms.Scope.GLOBAL:
             allowed = grants.has_global(self.code)
         elif permission.read:
-            # Proje okuma: liste uclari gorunur projelere daraltilir, nesne uclari
-            # projesinde denetlenir. Uyeligi olmayan kullanici bos liste gorur.
+            # Project read: list endpoints are narrowed to visible projects, object
+            # endpoints are checked in their project. A user with no membership sees
+            # an empty list.
             allowed = True
         else:
             allowed = grants.has_anywhere(self.code)
@@ -246,7 +248,7 @@ class _Gate:
 
 
 class _PublicGate(_Gate):
-    """Kimlik istemeyen rota (saglik, giris, konteyner olay ucu)."""
+    """Route that needs no identity (health, login, container event endpoint)."""
 
     def __init__(self) -> None:
         self.code = perms.PUBLIC
@@ -256,11 +258,11 @@ class _PublicGate(_Gate):
         _required_permission.set(perms.PUBLIC)
 
 
-def Allow(code: str, *, archived_ok: bool = False) -> Any:  # noqa: N802 - rota bildirimi
+def Allow(code: str, *, archived_ok: bool = False) -> Any:  # noqa: N802 - route declaration
     """`@router.post(..., dependencies=[Allow("training:run")])`.
 
-    `archived_ok`: arsivlenmis projede de calisir (iptal, durdurma, silme);
-    olusturma ve duzenleme arsivde 409 `project_archived` doner.
+    `archived_ok`: also works in an archived project (cancel, stop, delete);
+    create and edit return 409 `project_archived` in an archive.
     """
     if code == perms.PUBLIC:
         return Depends(_PublicGate())
@@ -275,10 +277,10 @@ async def require_project_permission(
     *,
     request: Request | None = None,
 ) -> None:
-    """Projede `code` yetkisi yoksa 403 (denetim kaydiyla).
+    """403 (with an audit record) if the project lacks the `code` permission.
 
-    Bir ucun bildirdiginden farkli ek bir yetki istedigi yerde kullanilir:
-    ornegin model versiyonunu production'a almak (`model:promote`).
+    Used where an endpoint needs an extra permission besides the declared one:
+    for example moving a model version to production (`model:promote`).
     """
     grants = await current_grants(session, user)
     if not grants.has_in_project(code, project.id):
@@ -286,24 +288,24 @@ async def require_project_permission(
 
 
 def is_admin(user: User) -> bool:
-    """Proje sinirlarini asabilen yonetici mi?
+    """Is this an admin who can cross project boundaries?
 
-    API token'iyla gelen istek yonetici SAYILMAZ (bkz. `require_roles`):
-    sizan bir token tum projelerin verisine erisim anahtari olmamali.
+    A request with an API token does NOT COUNT as admin (see `require_roles`):
+    a leaked token must not be a key to the data of all projects.
     """
     return RoleName.ADMIN in user.role_names and not _via_api_token.get()
 
 
 async def visible_project_ids(session: AsyncSession, user: User) -> list[uuid.UUID] | None:
-    """Kullanicinin gorebilecegi projeler. None = hepsi (yonetici).
+    """Projects the user can see. None = all (admin).
 
-    `get_project_for_user` tek bir projeye erisimi denetler; liste uclari
-    (proje secilmeden) ise bugune kadar TUM projelerin kayitlarini
-    donduruyordu. Liste uclari bu kumeyle daraltilir.
+    `get_project_for_user` checks access to a single project; list endpoints
+    (without a project chosen), however, returned records of ALL projects until
+    now. List endpoints are narrowed with this set.
     """
     grants = await current_grants(session, user)
     if "project:read" in grants.everywhere:
-        # Yonetici ve guvenlik denetcisi butun projeleri gorur (token ile degil).
+        # Admins and security auditors see all projects (not with a token).
         return None
     return [uuid.UUID(pid) for pid, codes in grants.projects.items() if "project:read" in codes]
 
@@ -315,12 +317,13 @@ async def get_project_for_user(
     *,
     permission: str | None = None,
 ) -> Project:
-    """Satir duzeyi yetkilendirme: kullanici bu projede bu islemi yapabilir mi?
+    """Row-level authorization: can the user do this operation in this project?
 
-    Projeyi okuyamayan (uye degil, denetci degil) 403 `project.access_denied`.
-    Istenen yetki (verilmezse rotanin bildirdigi) proje yetkisiyse o projedeki
-    etkin yetkiyle denetlenir; yoksa 403 `permission.denied`. Arsivlenmis
-    projede yalnizca okuma ve arsivden cikarma yapilir (409 `project_archived`).
+    A user who cannot read the project (not a member, not an auditor) gets 403
+    `project.access_denied`. If the requested permission (the route's declared
+    one if not given) is a project permission, it is checked against the effective
+    permissions in that project; otherwise 403 `permission.denied`. In an archived
+    project only reads and unarchiving are allowed (409 `project_archived`).
     """
 
     project = (
@@ -367,25 +370,25 @@ async def get_project_for_user(
     return project
 
 
-# Arsivlenmis projede de yapilabilen yazma islemleri.
+# Write operations that are also allowed in an archived project.
 ARCHIVE_ALLOWED = frozenset({"project:archive", "project:delete", "project:members"})
 
 
-# --- Liste kapsami -----------------------------------------------------------
+# --- List scope --------------------------------------------------------------
 
 
 async def resolve_project_scope(
     session: AsyncSession, user: User, project_id: uuid.UUID | None
 ) -> list[uuid.UUID] | None:
-    """Liste uclarinin proje kapsami.
+    """Project scope of list endpoints.
 
-    - `project_id` verildiyse erisim denetlenir (403) ve yalnizca o proje doner.
-    - Verilmediyse kullanicinin gorebildigi projeler doner; `None` = hepsi
-      (yalnizca oturumla gelen yonetici).
+    - If `project_id` is given, access is checked (403) and only that project is returned.
+    - If not, the projects the user can see are returned; `None` = all
+      (only an admin with a session).
 
-    Tek kural tek yerde: bir liste ucu proje secilmeden cagrildiginda baska
-    projelerin kayitlarini dondurmemeli. Uclar bu degeri
-    `scope_to_projects` ile sorguya uygular.
+    One rule in one place: a list endpoint called without a project must not
+    return records of other projects. Endpoints apply this value to the query
+    with `scope_to_projects`.
     """
     if project_id is not None:
         await get_project_for_user(session, project_id, user)
@@ -394,13 +397,13 @@ async def resolve_project_scope(
 
 
 def scope_to_projects(stmt: _SelectT, column: Any, scope: Sequence[uuid.UUID] | None) -> _SelectT:
-    """Sorguyu kapsamdaki projelere daraltir (`None` = daraltma yok)."""
+    """Narrow the query to the projects in scope (`None` = no narrowing)."""
     if scope is None:
         return stmt
     return stmt.where(column.in_(list(scope)))
 
 
-# --- Capraz proje referanslari ----------------------------------------------
+# --- Cross-project references -----------------------------------------------
 
 
 async def assert_same_project(
@@ -412,28 +415,29 @@ async def assert_same_project(
     code: str = "cross_project_reference",
     message: str = "Baska bir projenin kaynagi bu projede kullanilamaz.",
 ) -> None:
-    """Istekte verilen kaynak (veri seti versiyonu, kosu, model versiyonu,
-    checkpoint...) islem yapilan projeye mi ait?
+    """Does the resource given in the request (dataset version, run, model version,
+    checkpoint...) belong to the project being worked on?
 
-    Kural:
-    1. Ayni proje: izinli.
-    2. Kullanici kaynagin projesine ERISEMIYORSA: 403 (`get_project_for_user`
-       ile ayni yanit ve `project.access_denied` denetim kaydi). Kaynagin
-       icerigi hicbir yolla disari sizmaz.
-    3. Iki projeye de erisebiliyor ama projeler farkli: yalnizca yonetici
-       icin ACIKCA izinli (oturumla; API token'i ile degil) ve loglanir.
-       Digerleri 422 `code`.
+    Rule:
+    1. Same project: allowed.
+    2. If the user CANNOT ACCESS the resource's project: 403 (the same response as
+       `get_project_for_user` and a `project.access_denied` audit record). The
+       resource's content leaks out by no path.
+    3. The user can access both projects but they differ: EXPLICITLY allowed only
+       for an admin (with a session; not with an API token) and logged.
+       Others get 422 `code`.
 
-    Eskiden yalnizca istegin `project_id`'si denetleniyordu; baska projenin
-    kimligi govdeye yazilarak o projenin verisi okunabiliyor, hatta
-    (etiket disa aktarimi) o projeye yazilabiliyordu.
+    Only the request's `project_id` used to be checked; by writing another
+    project's id into the body, that project's data could be read, and even
+    (label export) written to.
     """
     if ref_project_id == project_id:
         return
-    # Kaynagin projesinde yalnizca OKUMA erisimi aranir: kullanici orada bir sey
-    # degistirmiyor. Eskiden istegin yazma yetkisiyle (or. `rag:run`) denetleniyor,
-    # arsivli projenin versiyonuna basvuru "proje arsivlenmis" (409) ile
-    # reddediliyordu; dogru yanit "baska projenin kaynagi" (422).
+    # Only READ access is required in the resource's project: the user is not
+    # changing anything there. It used to be checked with the request's write
+    # permission (e.g. `rag:run`), and a reference to a version in an archived project
+    # was rejected with "project archived" (409); the right answer is "another
+    # project's resource" (422).
     await get_project_for_user(session, ref_project_id, user, permission="project:read")
     if is_admin(user):
         log.warning(
@@ -451,7 +455,7 @@ async def assert_same_project(
 
 
 async def dataset_version_project_id(session: AsyncSession, version_id: uuid.UUID) -> uuid.UUID:
-    """Veri seti versiyonunun projesi (yoksa 404)."""
+    """The dataset version's project (404 if missing)."""
     from app.models.dataset import Dataset, DatasetVersion
 
     project_id = (
@@ -467,7 +471,7 @@ async def dataset_version_project_id(session: AsyncSession, version_id: uuid.UUI
 
 
 async def model_version_project_id(session: AsyncSession, version_id: uuid.UUID) -> uuid.UUID:
-    """Model versiyonunun projesi (yoksa 404)."""
+    """The model version's project (404 if missing)."""
     from app.models.model import FineTunedModel, ModelVersion
 
     project_id = (
@@ -483,7 +487,7 @@ async def model_version_project_id(session: AsyncSession, version_id: uuid.UUID)
 
 
 async def checkpoint_project_id(session: AsyncSession, checkpoint_id: uuid.UUID) -> uuid.UUID:
-    """Checkpoint'in (kosusunun) projesi (yoksa 404)."""
+    """The project of the checkpoint (of its run) (404 if missing)."""
     from app.models.outputs import Checkpoint
     from app.models.training import TrainingRun
 
@@ -502,7 +506,7 @@ async def checkpoint_project_id(session: AsyncSession, checkpoint_id: uuid.UUID)
 async def assert_dataset_version_in_project(
     session: AsyncSession, user: User, *, project_id: uuid.UUID, version_id: uuid.UUID
 ) -> None:
-    """Istekte verilen veri seti versiyonu bu projenin mi?"""
+    """Does the dataset version given in the request belong to this project?"""
     await assert_same_project(
         session,
         user,
@@ -513,7 +517,7 @@ async def assert_dataset_version_in_project(
     )
 
 
-# --- Kisitli veri erisiminin denetimi ---------------------------------------
+# --- Audit of restricted data access ----------------------------------------
 
 
 async def audit_restricted_access(
@@ -526,19 +530,19 @@ async def audit_restricted_access(
     via: str,
     detail: dict[str, Any] | None = None,
 ) -> None:
-    """`restricted` siniflandirmali veri setine her ICERIK erisimi denetime yazilir.
+    """Every CONTENT access to a dataset classified `restricted` is audited.
 
-    Kilavuz 5.4: "Kisitli secilirse ... her erisim denetime yazilir."
-    Indirme baglantisi yaziliyordu; ama onizleme (satirlarin kendisi),
-    etiketleme gorevi ve ses yonlendirmesi ayni icerigi kayitsiz veriyordu.
-    Diger siniflarda kayit yazilmaz (her onizleme bir satir olurdu).
+    Guide 5.4: "If restricted is chosen ... every access is written to the audit log."
+    The download link was recorded; but the preview (the rows themselves), the
+    labeling task and the audio redirect gave the same content without a record.
+    Other classes are not recorded (every preview would be a row).
     """
     from app.services.audit import AuditAction, record_audit
 
     if str(getattr(dataset, "classification", "")) != str(DataClassification.RESTRICTED):
         return
-    # Kisitli icerik `dataset:restricted` ister (sahip, bakimci, katkici); izleyici
-    # ve onaylayici projenin kaydini gorur ama icerigi goremez.
+    # Restricted content needs `dataset:restricted` (owner, maintainer, contributor);
+    # viewers and approvers see the project's record but not the content.
     grants = await current_grants(session, user)
     if not grants.has_in_project("dataset:restricted", dataset.project_id):
         await _deny(session, request, user, "dataset:restricted", project_id=dataset.project_id)
@@ -559,16 +563,17 @@ async def audit_restricted_access(
             **(detail or {}),
         },
     )
-    # Istek sonradan hata ile bitse de erisim kaydi kalmali.
+    # The access record must stay even if the request later ends with an error.
     await session.commit()
 
 
 def client_ip(request: Request) -> str | None:
-    """Denetim kaydindaki istemci adresi.
+    """Client address in the audit record.
 
-    `X-Forwarded-For`'un ilk ogesi istemcinin yazdigi bir basliktir: denetim
-    kaydina uydurma bir adres yazilabilirdi. nginx `X-Real-IP`'yi TCP esiyle
-    EZER; once o, yoksa TCP esi (hiz siniriyla ayni kaynak, `rate_limit_ip`).
+    The first item of `X-Forwarded-For` is a header the client writes: a made-up
+    address could be written to the audit record. nginx OVERWRITES `X-Real-IP`
+    with the TCP peer; that one first, otherwise the TCP peer (the same source as
+    the rate limit, `rate_limit_ip`).
     """
     real = (request.headers.get("x-real-ip") or "").strip()
     if real:
@@ -577,14 +582,14 @@ def client_ip(request: Request) -> str | None:
 
 
 def rate_limit_ip(request: Request) -> str:
-    """Hiz siniri icin istemci adresi.
+    """Client address for the rate limit.
 
-    `X-Forwarded-For`'un ilk ogesi istemcinin yazdigi bir basliktir (nginx
-    `$proxy_add_x_forwarded_for` onu KORUR): her istekte farkli bir deger
-    yazarak sinir atlatilabilirdi. nginx `X-Real-IP`'yi `$remote_addr` ile
-    EZER; bu yuzden once o, yoksa TCP esi kullanilir. API portuna dogrudan
-    gelen biri `X-Real-IP` yazabilir; buna karsi e-posta basina ayri bir
-    sinir vardir (`core/rate_limit`).
+    The first item of `X-Forwarded-For` is a header the client writes (nginx
+    `$proxy_add_x_forwarded_for` KEEPS it): the limit could be bypassed by
+    writing a different value on every request. nginx OVERWRITES `X-Real-IP`
+    with `$remote_addr`; so that one is used first, otherwise the TCP peer.
+    Someone coming straight to the API port can write `X-Real-IP`; against that
+    there is a separate per-email limit (`core/rate_limit`).
     """
     real = (request.headers.get("x-real-ip") or "").strip()
     if real:

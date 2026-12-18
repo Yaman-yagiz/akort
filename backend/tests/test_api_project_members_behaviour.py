@@ -1,8 +1,8 @@
-"""Uyeyi cikarma (`/projects/{id}/members/{uid}/remove`): cikarilan erisimini kaybeder.
+"""Removing a member (`/projects/{id}/members/{uid}/remove`): the removed user loses access.
 
-Yanitin "cikarildi" demesi yetmez: cikarilan kullanicinin bir sonraki istegi
-projeye, veri setlerine ve listeye ulasmamali; olusturdugu kayitlar ise
-silinmemeli (kilavuz 12-yonetim). Reddedilen cikarma hicbir seyi degistirmez.
+The response saying "removed" is not enough: the removed user's next request must
+not reach the project, its datasets or the list; the records they created must not
+be deleted (guide 12-yonetim). A refused removal changes nothing.
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ async def test_a_removed_member_loses_access_but_their_records_stay(
     assert response.status_code == 200, response.text
     assert response.json() == {"removed": member["email"]}
 
-    # Ayni oturumla bir sonraki istek: proje, veri seti ve yazma kapali.
+    # The next request with the same session: project, dataset and writes are closed.
     denied = await client.get(f"/api/v1/projects/{project_id}", headers=member["headers"])
     assert denied.status_code == 403
     assert (
@@ -120,7 +120,7 @@ async def test_a_removed_member_loses_access_but_their_records_stay(
     assert project_id not in me["project_roles"]
     assert project_id not in me["permissions"]["projects"]
 
-    # Uye listesinden cikti; olusturdugu veri seti silinmedi.
+    # Gone from the member list; the dataset they created was not deleted.
     assert await _member_emails(client, owner["headers"], project_id) == {owner["email"]}
     kept = await client.get(f"/api/v1/datasets/{dataset_id}", headers=owner["headers"])
     assert kept.status_code == 200
@@ -158,7 +158,7 @@ async def test_the_confirmation_must_name_the_member(
         await client.get(f"/api/v1/projects/{project_id}", headers=member["headers"])
     ).status_code == 200
 
-    # E-posta buyuk/kucuk harf ve bosluktan bagimsiz eslesir.
+    # The email matches regardless of case and surrounding whitespace.
     shouted = await _remove(
         client, owner["headers"], project_id, member["id"], f"  {member['email'].upper()} "
     )
@@ -184,7 +184,7 @@ async def test_only_member_managers_can_remove_members(
     assert member["email"] in await _member_emails(client, owner["headers"], project_id)
     assert (await _dataset(client, member["headers"], project_id)).status_code == 201
 
-    # Uye olmayan yonetici her projede uye yonetir.
+    # An admin who is not a member manages members in every project.
     by_admin = await _remove(client, admin_headers, project_id, member["id"], member["email"])
     assert by_admin.status_code == 200, by_admin.text
 
@@ -192,7 +192,7 @@ async def test_only_member_managers_can_remove_members(
 async def test_a_removed_creator_does_not_come_back_while_another_owner_exists(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Olusturan, sahip uyeligi olan projeden cikarilinca geri gelmez (services/rbac)."""
+    """A creator with owner membership stays out once removed from the project (services/rbac)."""
     creator = await _user(client, admin_headers)
     successor = await _user(client, admin_headers)
     project_id = await _project(client, creator["headers"])
@@ -207,7 +207,7 @@ async def test_a_removed_creator_does_not_come_back_while_another_owner_exists(
     ).status_code == 403
     assert project_id not in await _visible_project_ids(client, creator["headers"])
     assert await _member_emails(client, successor["headers"], project_id) == {successor["email"]}
-    # Kalan tek sahip artik cikarilamaz.
+    # The last remaining owner can no longer be removed.
     last = await _remove(client, admin_headers, project_id, successor["id"], successor["email"])
     assert last.status_code == 409 and last.json()["code"] == "last_project_owner"
 

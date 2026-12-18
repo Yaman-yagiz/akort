@@ -70,9 +70,9 @@ import type {
 } from '@/lib/types'
 
 /**
- * Indeksin gomme bilgisi (`rag_runner.embedding_info_from_meta`): vektorlerin
- * NASIL uretildigi. Bos sozluk = olculmedi (bu ozellikten once kurulmus ya da
- * henuz kurulmamis indeks).
+ * The index's embedding info (`rag_runner.embedding_info_from_meta`): HOW the
+ * vectors were produced. Empty dict = not measured (index built before this
+ * feature or not built yet).
  */
 interface EmbeddingInfo {
   prefix_policy?: string | null
@@ -88,18 +88,18 @@ interface EmbeddingInfo {
 
 type IndexWithInfo = RagIndex & { embedding_info?: EmbeddingInfo | null }
 
-/** Onizlemenin bu sayfanin okudugu ek alanlari (sunucu yaniti). */
+/** Extra preview fields this page reads (server response). */
 type PreviewWithDetails = RagChunkPreview & {
   effective_overlap_min?: number
   overlap_effective_ratio?: number
   warning_details?: Array<{ code: string; message: string }>
 }
 
-/** Tablo basligi @10'dur; ama yalnizca GETIRILEN siralar olculur (k <= top_k). */
+/** The table header is @10; but only the RETRIEVED ranks are measured (k <= top_k). */
 const HEADLINE_K = 10
 const METRIC_KEY = /^([a-z_]+)@(\d+)$/
 const COMPARE_ORDER = ['recall', 'ndcg', 'mrr'] as const
-/** Uctan uca olcumun karsilastirilan yanit puanlari (sunucu: ANSWER_COMPARED). */
+/** Answer scores compared in an end-to-end measurement (server: ANSWER_COMPARED). */
 const ANSWER_COMPARED = [
   'answer_rouge_l_normalized',
   'answer_exact_match_normalized',
@@ -107,7 +107,7 @@ const ANSWER_COMPARED = [
   'answer_exact_match',
 ] as const
 
-/** Uyari (sari) olanlar; digerleri korpusu bozan hatalardir (kirmizi). */
+/** Warnings (yellow); the others are errors that break the corpus (red). */
 const PREVIEW_WARN_ONLY = new Set([
   'overlap_over_half',
   'overlap_ineffective',
@@ -121,9 +121,9 @@ function headlineK(topK: number): number {
 }
 
 /**
- * Karsilastirma satirlari: recall her olculen k'da, nDCG ve MRR baslik
- * k'sinda. Eskiden liste sabit @10'du; top_k 5 iken @10 hic olculmedigi
- * icin satirlar sessizce eksik kaliyordu (BUG-rag-15).
+ * Comparison rows: recall at every measured k, nDCG and MRR at the header
+ * k. The list used to be fixed at @10; with top_k 5, @10 was never measured,
+ * so rows were silently missing (BUG-rag-15).
  */
 function comparisonRows(comparison: RagComparison): { keys: string[]; k: number | null } {
   const byName = new Map<string, number[]>()
@@ -138,7 +138,7 @@ function comparisonRows(comparison: RagComparison): { keys: string[]; k: number 
   const keys = [
     ...recallKs.map((value) => `recall@${value}`),
     ...(k === null ? [] : COMPARE_ORDER.slice(1).map((name) => `${name}@${k}`)),
-    // Iki olcum de uctan uca ise yanit puanlari da karsilastirilir.
+    // If both measurements are end-to-end, the answer scores are compared too.
     ...ANSWER_COMPARED,
   ].filter((key) => comparison.comparison[key])
   return { keys, k }
@@ -159,7 +159,7 @@ function StatusBadge({ status }: { status: string }) {
 
 const ACTIVE_RAG_STATUSES = new Set(['pending', 'queued', 'running'])
 
-/** Durum, calistigi cihaz ve (surerken) iptal dugmesi. */
+/** Status, the device it runs on and (while running) the cancel button. */
 function JobStatusCell({
   status,
   device,
@@ -169,7 +169,7 @@ function JobStatusCell({
   status: string
   device?: string | null
   cancelRequested: boolean
-  /** Verilmezse (yetki yok) iptal dugmesi gosterilmez. */
+  /** If not given (no permission), the cancel button is not shown. */
   onCancel?: () => void
 }) {
   const { t } = useTranslation()
@@ -191,8 +191,8 @@ function JobStatusCell({
             size="sm"
             variant="ghost"
             onClick={(event) => {
-              // Satir tiklamasi ayrintiyi acar/kapatir; iptal dugmesi onu tetiklememeli
-              // (eskiden iptal penceresiyle birlikte satirin paneli de aciliyordu).
+              // A row click opens/closes the details; the cancel button must not trigger it
+              // (the row's panel used to open together with the cancel dialog).
               event.stopPropagation()
               onCancel()
             }}
@@ -207,10 +207,10 @@ function JobStatusCell({
 }
 
 /**
- * Degerlendirme tablosundaki baslik metrigi. top_k 10'dan kucukse @10
- * olculmez: 0,000 yazmak "hic bulamadi" diye okunurdu. Olculen en buyuk k
- * (= top_k) gosterilir ve yanina "top_k=5 ile olculdu" notu duser; deger
- * hic yoksa "olculmedi" denir.
+ * The header metric in the evaluation table. With top_k below 10, @10 is
+ * not measured: writing 0.000 would read as "found nothing". The largest
+ * measured k (= top_k) is shown with a "top_k=5 ile olculdu" note; if there
+ * is no value at all, it says "olculmedi".
  */
 function HeadlineMetric({ row, name }: { row: RagEvaluation; name: 'recall' | 'ndcg' }) {
   const { t } = useTranslation()
@@ -233,19 +233,19 @@ function HeadlineMetric({ row, name }: { row: RagEvaluation; name: 'recall' | 'n
   )
 }
 
-/** Tablodaki yanit puani: normalize ROUGE-L, eski olcumde ham deger. */
+/** Answer score in the table: normalized ROUGE-L, the raw value in old measurements. */
 function headlineAnswerScore(answers: RagAnswerMetrics | null): string {
   const value = answers?.answer_rouge_l_normalized ?? answers?.answer_rouge_l
   return typeof value === 'number' ? value.toFixed(3) : '—'
 }
 
-/** Uctan uca olcumun yanit blogu (`results_json.answers`); yoksa null. */
+/** Answer block of an end-to-end measurement (`results_json.answers`); null if missing. */
 function answersOf(row: Pick<RagEvaluation, 'results_json'>): RagAnswerMetrics | null {
   const answers = row.results_json?.answers
   return answers && typeof answers === 'object' ? answers : null
 }
 
-/** Yanit kalitesi: referansli sorgularin puani, gecikme, yanitsiz sorgu sayisi. */
+/** Answer quality: score of queries with references, latency, number of unanswered queries. */
 export function AnswerMetricsPanel({ answers }: { answers: RagAnswerMetrics }) {
   const { t } = useTranslation()
   const score = (value: number | null) => (value === null ? '—' : value.toFixed(3))
@@ -319,7 +319,7 @@ export function AnswerMetricsPanel({ answers }: { answers: RagAnswerMetrics }) {
   )
 }
 
-/** Indeksin gomme bilgisi: model, boyut, normalize, onek politikasi, kesme. */
+/** The index's embedding info: model, dimension, normalize, prefix policy, truncation. */
 function EmbeddingInfoPanel({ index, onClose }: { index: IndexWithInfo; onClose: () => void }) {
   const { t } = useTranslation()
   const info = index.embedding_info ?? {}
@@ -409,15 +409,15 @@ export default function RagPage() {
   const { data: corpora, isLoading } = useRagCorpora(projectId)
   const activeCorpusId = (corpusId || corpora?.items?.[0]?.id || '') as Uuid | ''
   const activeCorpus = corpora?.items?.find((item) => item.id === activeCorpusId)
-  // Korpusu silmek veri silmektir: `dataset:delete` (bakimci, sahip, yonetici).
+  // Deleting a corpus deletes data: `dataset:delete` (maintainer, owner, admin).
   const canDeleteCorpus = useAuthStore((state) => state.can('dataset:delete', projectId))
-  // Korpus, indeks, sorgu seti, degerlendirme ve iptal `rag:run` (katkici ve ustu).
+  // Corpus, index, query set, evaluation and cancel need `rag:run` (contributor and up).
   const canRun = useAuthStore((state) => state.can('rag:run', projectId))
   const queryClient = useQueryClient()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
-  /** Korpus ve ona bagli parcalar, indeksler, gommeler ve degerlendirmeler kalici silinir. */
+  /** The corpus and its chunks, indexes, embeddings and evaluations are deleted permanently. */
   async function deleteCorpus(confirmName: string, reason: string) {
     if (!activeCorpus) return
     setDeleting(true)
@@ -441,7 +441,7 @@ export default function RagPage() {
   const { data: querySets } = useRagQuerySets(activeCorpusId || undefined)
   const { data: evaluations } = useRagEvaluations(projectId)
 
-  // --- Korpus olusturma ---
+  // --- Corpus creation ---
   const { data: datasets } = useDatasets({ project_id: projectId ?? undefined, limit: 100 })
   const [datasetId, setDatasetId] = useState('')
   const { data: versions } = useDatasetVersions(datasetId || undefined)
@@ -451,10 +451,10 @@ export default function RagPage() {
   const [textField, setTextField] = useState('text')
   const [chunkSize, setChunkSize] = useState(512)
   const [chunkOverlap, setChunkOverlap] = useState(64)
-  // Bir parca tek basina alindiginda hangi belgeden geldigi kaybolur.
-  // Olculdu: guvenlik korpusunda parcalarin %51'i baslik kimligini
-  // kaybediyordu. Karsiligi bedava DEGIL: ayni onek cok parcada
-  // tekrarlaninca gommeler yakinsar, bu yuzden varsayilan KAPALI.
+  // A chunk taken on its own loses which document it came from.
+  // Measured: in the security corpus 51% of chunks lost their title
+  // identity. The fix is NOT free: when the same prefix repeats over many
+  // chunks the embeddings converge, so the default is OFF.
   const [contextFromHeading, setContextFromHeading] = useState(false)
   const [contextFieldsText, setContextFieldsText] = useState('')
   const contextFields = contextFieldsText
@@ -473,12 +473,12 @@ export default function RagPage() {
   })
   const preview = previewQuery.data as PreviewWithDetails | undefined
 
-  // --- Indeks ---
+  // --- Index ---
   const [indexLabel, setIndexLabel] = useState('')
   const [modelRef, setModelRef] = useState('sentence-transformers/all-MiniLM-L6-v2')
-  // Indeks modeli: katalogdaki gomme modeli (`base:<id>`), bu projede egitilmis
-  // gomme versiyonu (`version:<id>`) ya da elle Hub kimligi (`hub`). Eskiden
-  // yalnizca elle kimlik yazilabiliyordu; katalog ve versiyon API'deydi.
+  // Index model: a catalog embedding model (`base:<id>`), an embedding version
+  // trained in this project (`version:<id>`) or a hand-typed Hub ID (`hub`). Only
+  // a hand-typed ID used to be possible; catalog and version were API-only.
   const [indexSource, setIndexSource] = useState('hub')
   const createIndex = useCreateRagIndex(activeCorpusId || undefined)
   const [infoIndexId, setInfoIndexId] = useState<Uuid | ''>('')
@@ -486,23 +486,23 @@ export default function RagPage() {
     (index) => index.id === infoIndexId,
   )
 
-  // --- Sorgu kumesi ---
+  // --- Query set ---
   const [querySetName, setQuerySetName] = useState('')
   const [queriesText, setQueriesText] = useState(
     '[\n  {"query": "ssh kaba kuvvet", "relevant_chunk_ordinals": [0]}\n]',
   )
   const createQuerySet = useCreateRagQuerySet(activeCorpusId || undefined)
 
-  // --- Degerlendirme ---
+  // --- Evaluation ---
   const [evalIndexId, setEvalIndexId] = useState('')
   const [evalQuerySetId, setEvalQuerySetId] = useState('')
   const [topK, setTopK] = useState(10)
-  // Anlamsal arama tek basina kod/numara sorgularinda kaybeder, anahtar
-  // kelime ise es anlamlilari kacirir. Hangisinin daha iyi oldugu
-  // KORPUSA baglidir; secenek acik birakilip olculur.
+  // Semantic search alone loses on code/number queries, while keyword search
+  // misses synonyms. Which one is better DEPENDS on the corpus; the option
+  // is left open and measured.
   const [retrievalMode, setRetrievalMode] = useState('vector')
-  // Yeniden siralayici: katalogdaki model (`hub:<hf_id>`) ya da bu projede
-  // egitilmis versiyon (`version:<id>`). Eskiden yalnizca API'deydi.
+  // Reranker: a catalog model (`hub:<hf_id>`) or a version trained in this
+  // project (`version:<id>`). It used to be API-only.
   const [reranker, setReranker] = useState('')
   const [rerankTopN, setRerankTopN] = useState(30)
   const { data: baseModelPage } = useBaseModels({ modality: 'text', limit: 100 })
@@ -548,9 +548,9 @@ export default function RagPage() {
         }
       : {}
   const createEvaluation = useCreateRagEvaluation()
-  // Uctan uca: getirilen parcalarla bir cikarim oturumu yanit uretir.
+  // End-to-end: an inference session generates an answer from the retrieved chunks.
   const { data: sessionPage } = useInferenceSessions(projectId)
-  // Yanit ureten oturum: gomme / yeniden siralama (pooling) oturumu metin uretmez.
+  // Answer-generating session: an embedding / reranking (pooling) session does not generate text.
   const readySessions = (Array.isArray(sessionPage?.items) ? sessionPage.items : []).filter(
     (row) => row.status === 'ready' && row.engine !== 'pooling',
   )
@@ -559,17 +559,17 @@ export default function RagPage() {
   const [answerMaxTokens, setAnswerMaxTokens] = useState(256)
   const [systemPrompt, setSystemPrompt] = useState('')
 
-  // --- Degerlendirme kirilimi ---
-  // Sorgu bazli sonuclar zaten hesaplanip saklaniyordu (`per_query_json`)
-  // ama hicbir yerde gosterilmiyordu: elde yalnizca ortalama metrikler
-  // kaliyor, hangi sorgunun neden isabet etmedigi gorulemiyordu.
+  // --- Evaluation breakdown ---
+  // Per-query results were already computed and stored (`per_query_json`)
+  // but shown nowhere: only the average metrics were left, and which query
+  // missed and why could not be seen.
   const [detailId, setDetailId] = useState<Uuid | ''>('')
   const [queryIndex, setQueryIndex] = useState(0)
   const { data: detail } = useRagEvaluation(detailId || undefined)
   const activeQuery = detail?.per_query_json?.[queryIndex]
-  // Degerlendirmenin KENDI korpusu kullanilir: arayuzdeki aktif korpus
-  // secimi baska bir korpus olabilir ve o zaman sira numaralari baska bir
-  // metne denk duserdi.
+  // The evaluation's OWN corpus is used: the active corpus selected in the
+  // UI may be another corpus, and then the rank numbers would point to a
+  // different text.
   const { data: queryChunks } = useRagChunksByOrdinal(
     detail?.corpus_id ?? undefined,
     activeQuery ? [...new Set([...activeQuery.retrieved, ...activeQuery.relevant])] : [],
@@ -577,7 +577,7 @@ export default function RagPage() {
   const chunkText = (ordinal: number) =>
     (queryChunks ?? []).find((chunk) => chunk.ordinal === ordinal)?.text ?? ''
 
-  // --- Karsilastirma ---
+  // --- Comparison ---
   const [baselineId, setBaselineId] = useState('')
   const [candidateId, setCandidateId] = useState('')
   const [comparison, setComparison] = useState<RagComparison | null>(null)
@@ -599,7 +599,7 @@ export default function RagPage() {
     setError(exception instanceof ApiError ? exception.message : t('errors.unknown'))
   }
 
-  // --- Iptal ---
+  // --- Cancel ---
   const cancelJob = useCancelRagJob()
   const [cancelTarget, setCancelTarget] = useState<{
     kind: 'index' | 'evaluation'
@@ -853,9 +853,9 @@ export default function RagPage() {
                     />
                   </Field>
                 </div>
-                {/* Ust baglam. Iki kaynak: satirdaki acik alanlar ve
-                    belgenin ilk satiri. Ikincisi ozel alan gerektirmez,
-                    yani her veri setinde calisir. */}
+                {/* Parent context. Two sources: explicit fields in the row and the
+                    document's first line. The second needs no special field,
+                    so it works on every dataset. */}
                 <Switch
                   checked={contextFromHeading}
                   onChange={(event) => setContextFromHeading(event.target.checked)}
@@ -900,9 +900,9 @@ export default function RagPage() {
               </PanelBody>
             </Panel>
 
-            {/* Bu panel SOLDAKI AYARLARIN sonucunu gosterir; hicbir sey
-                kaydedilmez. Onceden kurulmus bir korpusun parcalarini
-                gosteriyordu ve ayar kutulari onu hic etkilemiyordu. */}
+            {/* This panel shows the result of the SETTINGS ON THE LEFT; nothing
+                is saved. It used to show the chunks of a corpus built earlier
+                and the settings boxes had no effect on it. */}
             <Panel>
               <PanelHeader
                 title={t('rag.previewChunks')}
@@ -910,8 +910,8 @@ export default function RagPage() {
               />
               <PanelBody className="space-y-2">
                 {!versionId ? (
-                  // Ustte bir korpus seciliyken "Henuz korpus yok" yaziyordu;
-                  // bu panelin eksigi korpus degil, secilmemis veri versiyonu.
+                  // With a corpus selected above it said "Henuz korpus yok";
+                  // what this panel lacks is not a corpus but a selected data version.
                   <EmptyState
                     icon={Database}
                     title={t('insights.rag.previewEmptyTitle')}
@@ -969,8 +969,8 @@ export default function RagPage() {
                           overlap: chunkOverlap,
                           applied: preview.effective_overlap_min ?? chunkOverlap,
                           percent: Math.round((preview.overlap_effective_ratio ?? 0) * 100),
-                          // Cevirisi olmayan yeni bir kod ham anahtar gostermez:
-                          // sunucunun aciklamasina duser.
+                          // A new code without a translation does not show a raw key:
+                          // it falls back to the server's description.
                           defaultValue:
                             preview.warning_details?.find((item) => item.code === code)?.message ??
                             code,
@@ -1107,7 +1107,8 @@ export default function RagPage() {
                 (index) => index.status === 'failed' && (index.failure || index.error_message),
               )
               .map((index) => (
-                // Ozet arayuz dilinde; kok neden ve konteyner ciktisi ayri blokta.
+                // The summary is in the UI language; root cause and container output in a separate
+                // block.
                 <Alert key={index.id} tone="danger" title={index.label}>
                   <FailureDetails failure={index.failure} errorMessage={index.error_message} />
                 </Alert>
@@ -1148,8 +1149,8 @@ export default function RagPage() {
                       setQuerySetName('')
                       toast('ok', t('rag.createQuerySet'))
                     } catch (exception) {
-                      // Bozuk JSON istemcide yakalanir; eskiden "beklenmeyen hata"
-                      // yaziyor, sorunun yazilan metinde oldugunu soylemiyordu.
+                      // Broken JSON is caught in the client; it used to say "beklenmeyen hata"
+                      // and did not say the problem was in the typed text.
                       if (exception instanceof SyntaxError) setError(t('rag.queriesJsonInvalid'))
                       else fail(exception)
                     }
@@ -1369,7 +1370,7 @@ export default function RagPage() {
             </Panel>
 
             {detail?.status === 'failed' && (detail.failure || detail.error_message) && (
-              // Ozet arayuz dilinde; konteyner ciktisi ayri, cevrilmeden.
+              // The summary is in the UI language; container output separate, untranslated.
               <Alert tone="danger" title={t('rag.evaluationFailed')}>
                 <FailureDetails failure={detail.failure} errorMessage={detail.error_message} />
               </Alert>
@@ -1491,8 +1492,8 @@ export default function RagPage() {
                       )
                     })}
 
-                    {/* Kacirilan ilgili parcalar: "neden isabet etmedi"
-                        sorusunun yaniti cogu zaman burada. */}
+                    {/* Relevant chunks that were missed: the answer to "why did it
+                        miss" is usually here. */}
                     {(activeQuery?.relevant ?? [])
                       .filter((ordinal) => !activeQuery?.retrieved.includes(ordinal))
                       .map((ordinal) => (

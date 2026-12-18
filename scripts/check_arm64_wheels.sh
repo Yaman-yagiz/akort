@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# DGX Spark (aarch64) on denetimi: sabitlenen her bagimlilik zinciri aarch64
-# tekerlekleriyle COZULUYOR mu? Kurulum yapmaz, pip'in cozumleyicisini
-# `--dry-run` ile hedef platforma gore calistirir.
+# DGX Spark (aarch64) pre-check: does every pinned dependency chain RESOLVE with
+# aarch64 wheels? Installs nothing; runs pip's resolver with `--dry-run`
+# against the target platform.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 PIP="${PIP:-backend/.venv/bin/python -m pip}"

@@ -30,7 +30,7 @@ describe('Duzenlenebilir Markdown kart', () => {
     await userEvent.click(screen.getByRole('button', { name: t('datasets.cardEdit') }))
     const editor = screen.getByRole('textbox', { name: t('datasets.cardEdit') })
     expect(editor).toHaveValue('# Otomatik kart')
-    // Duzenlenmis kart yokken "otomatik karta don" sunulmaz.
+    // Without an edited card, "back to the automatic card" is not offered.
     expect(screen.queryByRole('button', { name: t('dataOps.cardReset') })).toBeNull()
     await userEvent.type(editor, ' ek')
     await userEvent.click(screen.getByRole('button', { name: t('app.cancel') }))

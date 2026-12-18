@@ -1,8 +1,8 @@
-"""Yapilandirilmis (JSON) loglama ve sir redaksiyonu.
+"""Structured (JSON) logging and secret redaction.
 
-Her log satiri `request_id` ve varsa `job_id` korelasyon alanlarini tasir
-(Bolum 15.2). Redaksiyon filtresi, konfigurasyondaki sir degerlerini ve
-bilinen anahtar isimlerini maskeler (Bolum 13.1).
+Every log line carries the `request_id` correlation field and, when present,
+`job_id` (Section 15.2). The redaction filter masks secret values from the
+configuration and known key names (Section 13.1).
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def _secret_values() -> list[str]:
 
 
 class SecretRedactor:
-    """structlog processor: anahtar adina ve bilinen sir degerlerine gore maskeler."""
+    """structlog processor: masks by key name and by known secret values."""
 
     def __init__(self) -> None:
         self._values = _secret_values()
@@ -77,7 +77,7 @@ _redactor = SecretRedactor()
 
 
 def redact(text: str) -> str:
-    """Serbest metni (ornegin container log satirini) redakte eder."""
+    """Redact free text (for example a container log line)."""
     return _redactor.scrub(text)
 
 
@@ -96,7 +96,7 @@ def _add_correlation(
 def _add_trace_context(
     logger: Any, name: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
-    # Gec ice aktarma: telemetry bu modulu ice aktarir.
+    # Deferred import: telemetry imports this module.
     from app.core.telemetry import add_trace_context
 
     return add_trace_context(logger, name, event_dict)

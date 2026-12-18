@@ -128,7 +128,7 @@ describe('Degerlendirme detayi: sonraki adim', () => {
     expect(
       within(panel).getByText(t('evaluations.binaryTask.reductions.binary')),
     ).toBeInTheDocument()
-    // PR-AUC / ROC-AUC kartlari ve FPR@TPR tablosu hangi sinif icin oldugunu soyler.
+    // The PR-AUC / ROC-AUC cards and the FPR@TPR table say which class they are for.
     expect(
       screen.getAllByText(t('evaluations.binaryTask.forClass', { labels: 'attack' }), {
         exact: false,
@@ -179,7 +179,7 @@ describe('Degerlendirme detayi: sonraki adim', () => {
 
     const list = await screen.findByTestId('undefined-metrics')
     expect(within(list).getByText('wer_raw')).toBeInTheDocument()
-    // Kart "Tanimsiz" der; 0,0000 gibi bir sayi yazilmaz.
+    // The card says "Tanimsiz"; no number such as 0,0000 is written.
     const card = screen.getByText(t('evaluations.werRaw')).closest('.panel') as HTMLElement
     expect(within(card).getByText(t('evaluations.undefinedMetrics.value'))).toBeInTheDocument()
     expect(within(card).queryByText(/^0[.,]0+$/)).toBeNull()
@@ -194,8 +194,8 @@ describe('Degerlendirme detayi: sonraki adim', () => {
   })
 
   it('hata ozeti arayuz dilinde; konteyner ciktisi ayri blokta ve cevrilmeden', async () => {
-    // Canli rapordaki ornek: Ingilizce arayuzde "Egitim calisma zamani hatasiyla
-    // sonlandi. --- son cikti --- [INFO] ..." tek paragraf olarak gorunuyordu.
+    // Example from the live report: in the English UI "Egitim calisma zamani hatasiyla
+    // sonlandi. --- son cikti --- [INFO] ..." showed as a single paragraph.
     const output = '[INFO] asama: loading_model\n[ERROR] RuntimeError: Taban model referansi yok.'
     mount(
       detail({
@@ -221,7 +221,7 @@ describe('Degerlendirme detayi: sonraki adim', () => {
 
 describe('Degerlendirme detayi: gorev tipine gore metrikler', () => {
   it('LLM sonucunda ROUGE-L ve tam eslesme gorunur; bos egri sekmeleri yok', async () => {
-    // Sonuc sekmesi bostu: sunucu olcuyordu, arayuz hicbir yerde gostermiyordu.
+    // The results tab was empty: the server measured, but the UI showed it nowhere.
     mount(
       detail({
         results_json: {
@@ -249,7 +249,7 @@ describe('Degerlendirme detayi: gorev tipine gore metrikler', () => {
     expect(screen.getByText(t('evaluations.allMetrics'))).toBeInTheDocument()
     expect(screen.getByText('rouge_l')).toBeInTheDocument()
     expect(screen.getByText(/^0\.0183 – 0\.07/)).toBeInTheDocument()
-    // Yargic ortalamasi hukmu olmadan gosterilmez; orneklem sayisi metrik degil.
+    // The judge average is not shown without its verdict; the sample count is not a metric.
     expect(screen.queryByText('judge_score')).toBeNull()
     expect(screen.queryByText('support')).toBeNull()
   })
@@ -281,7 +281,7 @@ describe('Degerlendirme detayi: gorev tipine gore metrikler', () => {
 
 describe('Degerlendirme detayi: yargic-insan referansi', () => {
   it('olculmemis uyumda referans seti olusturulur ve etiketleme projesine gidilir', async () => {
-    // Referans seti ve uyum hesabi yalnizca API'deydi.
+    // The reference set and the agreement calculation were only in the API.
     signInAsResearcher()
     const judge = {
       mean: 3.8,
@@ -327,7 +327,7 @@ describe('Degerlendirme detayi: yargic-insan referansi', () => {
 
 describe('Degerlendirme detayi: iptal', () => {
   it('calisan degerlendirme onayla iptal edilir; istek yurutucuye gider', async () => {
-    // Iptal yolu yoktu: donguye giren bir ASR olcumu GPU seridini 4 sa 9 dk tuttu.
+    // There was no cancel path: an ASR evaluation stuck in a loop held the GPU lane for 4 h 9 min.
     signInAsResearcher()
     const { calls } = stubApi({
       '/v1/evaluation-runs/eval-1': detail({ status: 'running', finished_at: null }),
@@ -386,7 +386,7 @@ describe('Degerlendirme detayi: iptal', () => {
 
 describe('Degerlendirme detayi: olcum hassasiyeti', () => {
   it('QLoRA modeli sunulan bf16 tabanla olculdugunu ve nedenini soyler', async () => {
-    // Canli: QLoRA adaptoru 4-bit tabanda 1,000, sunulan bf16 tabanda 0,470.
+    // Live: QLoRA adapter 1,000 on the 4-bit base, 0,470 on the served bf16 base.
     mount(
       detail({
         results_json: {
@@ -461,7 +461,7 @@ function row(text: string, root: HTMLElement = document.body): HTMLElement {
   return within(root).getByText(text).closest('tr') as HTMLElement
 }
 
-/** Basligiyla bulunan panel (`section.panel`). */
+/** A panel found by its title (`section.panel`). */
 function panel(title: string): HTMLElement {
   return screen.getByRole('heading', { name: title }).closest('section') as HTMLElement
 }
@@ -528,7 +528,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     expect(within(row('kaynak=ids')).getByText('0.7012')).toBeInTheDocument()
     expect(within(row('kaynak=ids')).getByText('14')).toBeInTheDocument()
 
-    // Kosegen disi hucre: o hucrenin ornekleri hata sekmesinde acilir.
+    // Off-diagonal cell: that cell's samples open in the error tab.
     await userEvent.click(screen.getByRole('button', { name: '3' }))
     expect(screen.getByRole('tab', { name: t('evaluations.errorAnalysis') })).toHaveAttribute(
       'aria-selected',
@@ -540,7 +540,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     expect(screen.getByText('hucredeki ornek')).toBeInTheDocument()
     expect(screen.queryByText('ssh brute force')).toBeNull()
 
-    // Temizle: en yanlis ornekler; puan ya da kayip yazilir.
+    // Clear: the most wrong samples; the score or loss is written.
     await userEvent.click(screen.getByRole('button', { name: t('app.clear') }))
     expect(
       screen.getByText(`5 ${t('evaluations.errorAnalysis').toLowerCase()}`),
@@ -555,7 +555,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     mountRoutes({ '/v1/evaluation-runs/eval-1': detail({ results_json: CLASSIFICATION }) })
     await userEvent.click(await screen.findByRole('tab', { name: t('evaluations.prAuc') }))
     const forClass = t('evaluations.binaryTask.forClass', { labels: 'attack' })
-    // Iki egri de hangi sinif icin cizildigini basliginda soyler.
+    // Both curves say in their title which class they are drawn for.
     for (const title of [t('evaluations.rocAuc'), t('evaluations.prAuc')]) {
       expect(panel(title).querySelector('header')).toHaveTextContent(forClass)
     }
@@ -636,7 +636,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
       'href',
       '/app/evaluations/eval-0',
     )
-    // Versiyonsuz nokta kimligin basiyla.
+    // A point without a version is shown by the start of its ID.
     expect(screen.getByRole('link', { name: 'eval-2ab' })).toHaveAttribute(
       'href',
       '/app/evaluations/eval-2abcdefgh',
@@ -712,7 +712,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     await userEvent.click(await screen.findByRole('tab', { name: t('evaluations.diff') }))
     const against = await screen.findByRole('button', { name: t('evaluations.diffAgainst') })
     await userEvent.click(against)
-    // Yalnizca bu setteki DIGER tamamlanmis olcumler sunulur.
+    // Only the OTHER completed evaluations on this set are offered.
     const options = await screen.findAllByRole('option')
     expect(options.map((option) => option.textContent)).toEqual(['2026-09-20T10:00'])
     await userEvent.click(options[0]!)
@@ -723,7 +723,7 @@ describe('Degerlendirme detayi: sonuc, egri, kalibrasyon ve hata sekmeleri', () 
     const regressed = row('bozulan ornek')
     expect(within(regressed).getByText('benign')).toBeInTheDocument()
     expect(within(regressed).getByText('-1.00')).toBeInTheDocument()
-    // Duzelen ornek yok: bos durum.
+    // No fixed samples: empty state.
     expect(screen.getByText(t('app.empty'))).toBeInTheDocument()
   })
 
@@ -790,7 +790,7 @@ describe('Degerlendirme detayi: yukleme hatasi ve iptal reddi', () => {
     await userEvent.click(cancel)
     dialog = await screen.findByRole('dialog', { name: t('evaluations.cancelTitle') })
     await userEvent.click(within(dialog).getByRole('button', { name: t('evaluations.cancel') }))
-    // Kuyruktaki is hemen iptal edilir: mesaj bunu soyler.
+    // A queued job is cancelled right away: the message says so.
     await waitFor(() =>
       expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
         tone: 'ok',
@@ -808,7 +808,7 @@ describe('Degerlendirme detayi: yukleme hatasi ve iptal reddi', () => {
         title: 'Degerlendirme bitmek uzere; iptal edilemez.',
       }),
     )
-    // Ret: pencere acik kalir, kullanici nedeni okuyup kapatir.
+    // Rejection: the dialog stays open; the user reads the reason and closes it.
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

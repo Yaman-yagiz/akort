@@ -1,9 +1,9 @@
-"""Sorgu kumesi veri setinden: ilgi kaynak metinden, sorular istenen bolumden.
+"""Query set from a dataset: relevance from the source text, questions from the chosen split.
 
-Hukuk senaryosu kucultulmus haliyle: kanun metinleri korpus (tekrarlari
-ayiklanmis, `kaynak` baglam oneki), sorular ayri bir veri seti (`context`
-ek kolonu). Sorgu kumesi yalnizca test bolumunden kurulur ve her sorunun
-ilgili parcalari kendi kanun metninin parcalaridir.
+A scaled-down legal scenario: law texts are the corpus (deduplicated, `kaynak` as
+the context prefix), questions are a separate dataset (`context` extra column).
+The query set is built only from the test split, and each question's relevant
+chunks are the chunks of its own law text.
 """
 
 from __future__ import annotations
@@ -154,7 +154,7 @@ async def test_a_query_set_is_built_from_the_test_split_with_source_text_relevan
             "name": "eslesmeyen",
             "dataset_version_id": question_version,
             "query_field": "instruction",
-            "source_field": "output",  # kaynak metin degil
+            "source_field": "output",  # not the source text
         },
         headers=researcher_headers,
     )

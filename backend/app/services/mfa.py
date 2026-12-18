@@ -1,22 +1,22 @@
-"""Iki adimli dogrulama: TOTP ve tek kullanimlik kurtarma kodlari.
+"""Two-step verification: TOTP and one-time recovery codes.
 
-Akis:
+Flow:
 
-- Kurulum: sir uretilir, `mfa_pending_*`'e SIFRELI yazilir; kullanici
-  uygulamasindan okudugu kodla onaylayinca etkin olur ve 10 kurtarma kodu
-  BIR KEZ gosterilir (yalnizca ozetleri saklanir).
-- Giris: parola dogruysa oturum ACILMAZ; kisa omurlu bir ara belirtecle
-  (`create_mfa_token`) ikinci adim istenir. Kod ya da kurtarma kodu dogruysa
-  oturum acilir.
-- Zorunluluk (`MFA_REQUIRED_ROLES`): MFA'si olmayan zorunlu kullanici
-  parolayla girince oturum acilmadan kuruluma yonlendirilir; yenileme
-  belirteci de kurulum yapilana dek yenilenmez.
+- Setup: a secret is generated and written ENCRYPTED to `mfa_pending_*`; once the
+  user confirms with a code read from their app it becomes active and 10 recovery
+  codes are shown ONCE (only their digests are stored).
+- Login: if the password is correct a session is NOT OPENED; the second step is
+  requested with a short-lived intermediate token (`create_mfa_token`). If the code
+  or a recovery code is correct the session opens.
+- Enforcement (`MFA_REQUIRED_ROLES`): a required user without MFA who logs in
+  with a password is redirected to setup without a session; the refresh
+  token is not refreshed either until setup is done.
 
-Guvenlik kurallari: ayni TOTP adimi ikinci kez kabul edilmez; ardisik
-`mfa_max_failed_attempts` hatali denemeden sonra ikinci adim
-`mfa_lockout_minutes` kilitlenir (parola dogru olsa da); her hata ve kilit
-denetim kaydina yazilir. SSO kullanicilari kapsam disidir: MFA'yi kimlik
-saglayici yurutur.
+Security rules: the same TOTP step is not accepted twice; after
+`mfa_max_failed_attempts` consecutive failed attempts the second step is locked
+for `mfa_lockout_minutes` (even if the password is correct); every failure and lock
+is written to the audit log. SSO users are out of scope: the identity provider
+handles MFA.
 """
 
 from __future__ import annotations
@@ -45,10 +45,10 @@ from app.services.audit import AuditAction, record_audit
 SECRET_PURPOSE = b"mtp.mfa-totp.v1"
 RECOVERY_PURPOSE = b"mtp.mfa-recovery.v1"
 RECOVERY_CODE_COUNT = 10
-# Karisan karakterler (i, l, o, 0, 1) yok: kagittan okunup yazilir.
+# No confusable characters (i, l, o, 0, 1): they are read from paper and typed.
 _RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 _RECOVERY_LENGTH = 10
-# Kurulum baslatilip bu sure icinde onaylanmazsa yeniden baslatilir.
+# If setup is started and not confirmed within this time, it is restarted.
 PENDING_TTL = timedelta(minutes=15)
 
 Method = Literal["totp", "recovery"]
@@ -56,17 +56,17 @@ Method = Literal["totp", "recovery"]
 
 @dataclass(frozen=True, slots=True)
 class Context:
-    """Denetim kaydi icin istegin kaynagi."""
+    """Source of the request, for the audit log."""
 
     ip: str | None = None
     user_agent: str | None = None
 
 
-# --- Politika ------------------------------------------------------------------
+# --- Policy --------------------------------------------------------------------
 
 
 def is_required(user: User) -> bool:
-    """Bu kullanici icin MFA zorunlu mu (`MFA_REQUIRED_ROLES`)."""
+    """Is MFA required for this user (`MFA_REQUIRED_ROLES`)."""
     if user.auth_provider != "local":
         return False
     required = settings.mfa_required_role_set
@@ -87,7 +87,7 @@ def _require_local(user: User) -> None:
         )
 
 
-# --- Kurtarma kodlari ----------------------------------------------------------
+# --- Recovery codes ------------------------------------------------------------
 
 
 def new_recovery_codes(count: int = RECOVERY_CODE_COUNT) -> list[str]:
@@ -103,18 +103,18 @@ def _normalize_recovery(code: str) -> str:
 
 
 def recovery_hash(code: str) -> str:
-    """Anahtarli ozet: veritabani sizsa da kodlar cevrimdisi denenemez."""
+    """Keyed digest: even if the database leaks, the codes cannot be tried offline."""
     return hmac.new(
         derive_key(RECOVERY_PURPOSE), _normalize_recovery(code).encode("utf-8"), hashlib.sha256
     ).hexdigest()
 
 
 def recovery_hashes(code: str) -> list[str]:
-    """Kodun guncel ve onceki anahtarlarla ozetleri.
+    """Digests of the code with the current and previous keys.
 
-    Ozet geri cevrilemez: anahtar dondurulunca kodlar yeniden sifrelenemez.
-    Eski anahtar dogrulamada kabul edildikce eski kodlar calisir; kullanici
-    kodlarini yeniledikce guncel anahtara gecer.
+    A digest cannot be reversed: when the key is rotated the codes cannot be
+    re-encrypted. Old codes keep working as long as the old key is accepted for
+    verification; when the user regenerates their codes they move to the current key.
     """
     normalized = _normalize_recovery(code).encode("utf-8")
     return [
@@ -162,7 +162,7 @@ async def status(session: AsyncSession, user: User) -> dict[str, Any]:
     }
 
 
-# --- Hatali deneme ve kilit ----------------------------------------------------
+# --- Failed attempts and lockout -----------------------------------------------
 
 
 def _check_lock(user: User) -> None:
@@ -177,10 +177,10 @@ def _check_lock(user: User) -> None:
 
 
 async def _fail(session: AsyncSession, user: User, context: Context, *, stage: str) -> None:
-    """Hatayi sayar, gerekirse kilitler; kalici yazar ve hata firlatir.
+    """Counts the failure, locks if needed; persists it and raises.
 
-    Istek hatayla bittigi icin oturum geri alinir: sayac ve denetim kaydi
-    ONCE commit edilir (yoksa kaba kuvvet hic sayilmazdi).
+    Since the request ends with an error the session is rolled back: the counter
+    and the audit record are committed FIRST (otherwise brute force would never be counted).
     """
     user.mfa_failed_count = (user.mfa_failed_count or 0) + 1
     locked = user.mfa_failed_count >= settings.mfa_max_failed_attempts
@@ -210,11 +210,11 @@ def _succeeded(user: User) -> None:
     user.mfa_locked_until = None
 
 
-# --- Kurulum -------------------------------------------------------------------
+# --- Setup ---------------------------------------------------------------------
 
 
 async def begin_setup(session: AsyncSession, user: User) -> tuple[str, str]:
-    """(sir, otpauth adresi). Sir yalnizca bu yanitta doner."""
+    """(secret, otpauth URL). The secret is returned only in this response."""
     _require_local(user)
     if user.mfa_enabled:
         raise ConflictError("Iki adimli dogrulama zaten acik.", code="mfa_already_enabled")
@@ -228,7 +228,7 @@ async def begin_setup(session: AsyncSession, user: User) -> tuple[str, str]:
 async def confirm_setup(
     session: AsyncSession, user: User, code: str, context: Context
 ) -> list[str]:
-    """Bekleyen siri kodla onaylar, MFA'yi acar; kurtarma kodlarini dondurur."""
+    """Confirms the pending secret with a code, enables MFA; returns the recovery codes."""
     _require_local(user)
     if user.mfa_enabled:
         raise ConflictError("Iki adimli dogrulama zaten acik.", code="mfa_already_enabled")
@@ -264,18 +264,18 @@ async def confirm_setup(
     return codes
 
 
-# --- Dogrulama -----------------------------------------------------------------
+# --- Verification --------------------------------------------------------------
 
 
 async def verify(
     session: AsyncSession, user: User, code: str, context: Context, *, stage: str = "login"
 ) -> Method:
-    """TOTP ya da kurtarma kodunu dogrular; hataliysa sayar ve firlatir."""
+    """Verifies a TOTP or recovery code; on failure counts it and raises."""
     _check_lock(user)
     secret = decrypt_secret(user.mfa_secret_enc, purpose=SECRET_PURPOSE)
     if secret is None:
-        # SECRET_KEY degisti: sir cozulemez. Kullanici kendini kilitlemis
-        # sayilmaz; yonetici MFA'yi sifirlar.
+        # SECRET_KEY changed: the secret cannot be decrypted. The user is not
+        # considered to have locked themselves out; an admin resets the MFA.
         raise ConflictError(
             "Iki adimli dogrulama sirri okunamadi; yoneticiden MFA sifirlamasi isteyin.",
             code="mfa_secret_unreadable",
@@ -306,10 +306,10 @@ async def verify(
             await session.flush()
             return "recovery"
     await _fail(session, user, context, stage=stage)
-    raise AssertionError("ulasilmaz")  # pragma: no cover - _fail her zaman firlatir
+    raise AssertionError("ulasilmaz")  # pragma: no cover - _fail always raises
 
 
-# --- Kapatma, yeni kodlar, sifirlama -------------------------------------------
+# --- Disable, new codes, reset -------------------------------------------------
 
 
 async def _clear(session: AsyncSession, user: User) -> None:
@@ -326,7 +326,7 @@ async def _clear(session: AsyncSession, user: User) -> None:
 async def disable(
     session: AsyncSession, user: User, *, password: str, code: str, context: Context
 ) -> None:
-    """Kullanici kendi MFA'sini kapatir: parola VE gecerli kod gerekir."""
+    """The user disables their own MFA: requires the password AND a valid code."""
     _require_local(user)
     if not user.mfa_enabled:
         raise ConflictError("Iki adimli dogrulama zaten kapali.", code="mfa_not_enabled")
@@ -385,11 +385,11 @@ async def regenerate_recovery_codes(
 async def admin_reset(
     session: AsyncSession, target: User, *, actor: User, context: Context
 ) -> None:
-    """Cihazini kaybeden kullanicinin MFA'sini yonetici kaldirir.
+    """An admin removes the MFA of a user who lost their device.
 
-    Hedefin butun oturumlari kapanir; sonraki girisinde (zorunluysa) yeniden
-    kurar. Yonetici kendi MFA'sini bu yoldan kaldiramaz (kendi kapatma
-    akisi parola ve kod ister).
+    All of the target's sessions are closed; on next login they set it up again
+    (if required). An admin cannot remove their own MFA this way (their own
+    disable flow asks for the password and a code).
     """
     from app.services.auth import revoke_sessions
 

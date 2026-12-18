@@ -1,19 +1,20 @@
-"""Sahibi kalmamis is dizinlerinin temizligi.
+"""Cleanup of job directories that have no owner left.
 
-Her kosucu kendi is dizinini (`host_workspace_root` altinda) is bitince siler.
-Silemedigi durumlar vardir: worker SIGKILL ile olur, makine yeniden baslar ya
-da kosucu silme adimina gelmeden duser. 2026-10-09'da sahipsiz kalan bir
-yeniden siralayici egitiminin dizini 20,2 GB tuttu ve diski on kontrol esigine
-(%85) dayadi; elle silindi.
+Every runner deletes its own job directory (under `host_workspace_root`) when the job
+ends. Sometimes it cannot: the worker dies with SIGKILL, the machine restarts, or the
+runner fails before it reaches the delete step. On 2026-10-09 the directory of an
+orphaned reranker training held 20.2 GB and pushed the disk to the pre-check threshold
+(85%); it was deleted by hand.
 
-Bu gorev dizin adindan kaydi bulur ve yalnizca su ucu birden dogruysa siler:
+This task finds the record from the directory name and deletes only if all three hold:
 
-1. Ad bilinen bir desende (`<run>`, `eval-<id>`, `export-<id>`,
-   `rag-<id>-<kip>`, `inference-<id>`). Baska her sey (Mac'teki `hf-cache`,
-   `.workloads` kayit dizini) hic okunmaz.
-2. Kayit bitmistir (ya da yoktur) ve bitis `GRACE` kadar eskidir: kosucunun
-   son-islemi (log arsivi, repro paketi) dizini okurken silinmez.
-3. Saglayicinin listesinde bu kayda ait konteyner/surec yoktur.
+1. The name follows a known pattern (`<run>`, `eval-<id>`, `export-<id>`,
+   `rag-<id>-<mode>`, `inference-<id>`). Anything else (`hf-cache` on the Mac, the
+   `.workloads` registry directory) is never read.
+2. The record has finished (or does not exist) and the end is at least `GRACE` old:
+   the directory is not deleted while the runner's post-processing (log archive,
+   repro bundle) reads it.
+3. The provider's list has no container/process belonging to this record.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from app.db.session import session_scope
 
 log = get_logger(__name__)
 
-# Bitmis kaydin dizini en erken bu kadar sonra silinir.
+# A finished record's directory is deleted no earlier than this long afterwards.
 GRACE = timedelta(hours=1)
 
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -56,7 +57,7 @@ class Candidate:
 
 
 def classify(name: str) -> tuple[str, uuid.UUID] | None:
-    """Dizin adinin turu ve kayit kimligi; bilinmeyen adda None."""
+    """Kind and record id from the directory name; None for an unknown name."""
     for kind, pattern in _PATTERNS:
         match = pattern.match(name)
         if match:
@@ -78,7 +79,7 @@ def candidates(root: Path) -> list[Candidate]:
 
 
 async def _record_state(kind: str, record_id: uuid.UUID) -> tuple[bool, datetime | None] | None:
-    """(bitti mi, bitis zamani); kayit yoksa None."""
+    """(finished?, end time); None if there is no record."""
     from app.models.enums import (
         TERMINAL_JOB_STATUSES,
         EvaluationStatus,
@@ -100,8 +101,8 @@ async def _record_state(kind: str, record_id: uuid.UUID) -> tuple[bool, datetime
             job = await session.get(TrainingJob, run.job_id)
             if job is None:
                 return None
-            # `orphaned` geri alinabilir bir durumdur ama konteyneri yoksa is
-            # dizini kimsenin degildir: devam S3'teki checkpoint'ten yapilir.
+            # `orphaned` is a recoverable state, but without its container the job
+            # directory belongs to no one: resuming is done from the checkpoint in S3.
             done = job.status in TERMINAL_JOB_STATUSES or job.status == JobStatus.ORPHANED
             return done, job.finished_at
         if kind == "evaluation":
@@ -161,7 +162,7 @@ def _remove(path: Path) -> int:
 async def sweep_stale_workspaces(
     provider: Any | None = None, *, root: Path | None = None, now: datetime | None = None
 ) -> dict[str, int]:
-    """Sahibi kalmamis is dizinlerini siler; silinen sayi ve bayt."""
+    """Deletes job directories that have no owner left; returns the count and bytes deleted."""
     from app.compute import get_provider
 
     root = root or Path(settings.host_workspace_root)
@@ -172,7 +173,7 @@ async def sweep_stale_workspaces(
     try:
         workloads = await provider.list_workloads()
     except Exception as exc:
-        # Hangi konteynerin yasadigini bilmeden silinmez.
+        # Do not delete without knowing which containers are alive.
         log.warning("workspace_gc.list_failed", error=str(exc))
         return {"removed": 0, "bytes": 0}
     live_ids = {
@@ -194,8 +195,8 @@ async def sweep_stale_workspaces(
                 done, finished_at = state
                 if not done:
                     continue
-            # Kaydi silinmis (proje arsivi), hic yazilmamis ya da bitis zamani
-            # bos: dizinin kendi yasi kullanilir.
+            # The record was deleted (project archive), never written, or its end time is
+            # empty: the directory's own age is used.
             reference = (
                 finished_at
                 if finished_at is not None

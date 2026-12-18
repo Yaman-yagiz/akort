@@ -1,4 +1,4 @@
-"""Ciktilar: checkpoint, artifact, export (Bolum 5.5)."""
+"""Outputs: checkpoint, artifact, export (Section 5.5)."""
 
 from __future__ import annotations
 
@@ -65,8 +65,8 @@ class Artifact(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class ExportJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "export_jobs"
-    # Kaynak ya egitilmis bir model versiyonu ya da (egitimsiz) katalogdaki bir
-    # taban modeldir; ikisi birden ya da hicbiri olamaz (0041).
+    # The source is either a trained model version or an (untrained) base model
+    # from the catalog; it cannot be both or neither (0041).
     __table_args__ = (
         CheckConstraint("(model_version_id IS NULL) <> (base_model_id IS NULL)", name="one_source"),
     )
@@ -77,8 +77,8 @@ class ExportJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     model_version_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("model_versions.id", ondelete="CASCADE"), index=True
     )
-    # Taban modelin dogrudan GGUF'a cevrilmesi (egitim yok). Katalog kaydi bir
-    # export'ta kullanildiysa silinmez, devre disi kalir (api/v1/base_models).
+    # Converting a base model directly to GGUF (no training). A catalog entry used
+    # in an export is not deleted; it is disabled (api/v1/base_models).
     base_model_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("base_models.id", ondelete="RESTRICT"), index=True
     )
@@ -93,10 +93,10 @@ class ExportJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
     output_artifact_ids: Mapped[list[Any]] = mapped_column(default=list)
     tool_versions_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # GGUF kalite olcumu: her quantization icin BF16 referansa gore KLD,
-    # perplexity ve ayni token'i secme orani (llama-perplexity); imatrix ozeti.
+    # GGUF quality measurement: for each quantization, KLD against the BF16 reference,
+    # perplexity and the rate of picking the same token (llama-perplexity); imatrix summary.
     quality_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # Bolum 9.3: base model lisansi cikti metadata'sina tasinir.
+    # Section 9.3: the base model license is carried into the output metadata.
     base_model_license: Mapped[str | None] = mapped_column(String(200))
     error_code: Mapped[str | None] = mapped_column(String(40))
     error_message: Mapped[str | None] = mapped_column(Text)

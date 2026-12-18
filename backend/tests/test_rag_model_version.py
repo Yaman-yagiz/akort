@@ -1,12 +1,12 @@
-"""RAG'de ince ayarli model versiyonu kullanma (BUG-rag-8).
+"""Using a fine-tuned model version in RAG (BUG-rag-8).
 
-Indeks `model_version_id` ile olusturulunca `model-version:<uuid>` referansi
-uretiliyordu; bunu cozen kod yoktu ve gomme betigi onu HF kimligi sanip
-dusuyordu. Artik:
-  - API, versiyonun agirliklarinin (kaynak checkpoint) varligini ve
-    sablonun uygunlugunu kuyruga almadan ONCE denetler (422);
-  - worker agirliklari calisma alanina indirir, betige goreli dizin verir;
-    e5 onek politikasi taban modelin adindan cikarilir.
+When an index was created with `model_version_id`, a `model-version:<uuid>`
+reference was produced; no code resolved it and the embedding script took it
+for an HF ID and failed. Now:
+  - the API checks that the version's weights (source checkpoint) exist and that
+    the template is suitable BEFORE enqueueing (422);
+  - the worker downloads the weights to the workspace and gives the script a
+    relative directory; the e5 prefix policy is derived from the base model's name.
 """
 
 from __future__ import annotations
@@ -207,7 +207,7 @@ async def test_worker_downloads_version_weights_into_the_workspace(
     for name, content in files.items():
         assert (target / name).read_bytes() == content
 
-    # Yeniden siralama icin ayni versiyon uygun degildir.
+    # The same version is not suitable for reranking.
     from app.core.errors import ValidationError
 
     async with session_scope() as session:

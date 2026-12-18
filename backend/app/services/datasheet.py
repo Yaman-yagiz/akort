@@ -1,22 +1,22 @@
-"""Veri seti datasheet'i (Gebru ve ark., "Datasheets for Datasets").
+"""Dataset datasheet (Gebru et al., "Datasheets for Datasets").
 
-Neden bu modul var
-------------------
-Dataset card'da OLCULEN her sey vardi: satir sayisi, split, sizinti
-taramasi, sinif dagilimi, icerik hash'i. Olculemeyen ama bilinmesi
-gereken seyler yoktu: veri NEDEN toplandi, NASIL toplandi, riza var mi,
-kisisel veri iceriyor mu, hangi gruplar temsil edilmiyor.
+Why this module exists
+----------------------
+The dataset card had everything that is MEASURED: row count, split, leakage
+scan, class distribution, content hash. What cannot be measured but must be
+known was missing: WHY the data was collected, HOW it was collected, whether
+there is consent, whether it contains personal data, which groups are not
+represented.
 
-AB Yapay Zeka Yasasi Ek XI 2(c) tam olarak bunlari istiyor: "verinin
-turu ve KOKENI, KURATORLUK yontemleri (temizleme, filtreleme), veri
-noktasi sayisi, kapsam ve temel ozellikler; verinin nasil elde edildigi
-ve SECILDIGI". Olculen kisim platformdan gelir, beyan edilen kisim
-buradan.
+The EU AI Act Annex XI 2(c) asks for exactly these: "the type and PROVENANCE
+of data, CURATION methodologies (cleaning, filtering), the number of data
+points, their scope and main characteristics; how the data was obtained and
+SELECTED". The measured part comes from the platform, the declared part from
+here.
 
-Iki kisim KARISTIRILMAZ. Datasheet'te bir cevap her zaman "beyan"
-olarak gosterilir; olculen bir olgu her zaman "olculdu" olarak. Beyan
-edilen bir seyi olculmus gibi sunmak, bu projenin en cok kactigi
-seydir.
+The two parts are NOT MIXED. In the datasheet an answer is always shown as
+"declared"; a measured fact always as "measured". Presenting something
+declared as if it were measured is what this project avoids most.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ QUESTIONS: tuple[Question, ...] = (
 
 
 def measured_facts(dataset: Dataset, version: DatasetVersion | None) -> dict[str, Any]:
-    """Datasheet'in OLCULEN yarisi. Beyan degil, platformun kaydi."""
+    """The MEASURED half of the datasheet. Not a declaration; the platform's record."""
     facts: dict[str, Any] = {
         "source_type": dataset.source_type,
         "source_ref": dataset.source_ref,
@@ -122,12 +122,12 @@ def measured_facts(dataset: Dataset, version: DatasetVersion | None) -> dict[str
 
 
 async def labeling_provenance(session: Any, version: DatasetVersion | None) -> dict[str, Any]:
-    """Bu versiyon platformdaki bir etiketleme projesinden mi uretildi.
+    """Was this version produced from a labeling project on the platform?
 
-    Uretildiyse etiketlemenin kendisi de OLCULMUS bir olgudur: yonerge
-    yazili miydi, altin orneklerde isabet neydi. "Etiketler nasil
-    uretildi" sorusunun beyan edilen cevabinin yaninda, platformun
-    kaydettigi cevap durur.
+    If so, the labeling itself is also a MEASURED fact: were the guidelines
+    written, what was the accuracy on gold samples. Next to the declared
+    answer to "how were the labels produced" stands the answer the platform
+    recorded.
     """
     if version is None:
         return {"measured": False}

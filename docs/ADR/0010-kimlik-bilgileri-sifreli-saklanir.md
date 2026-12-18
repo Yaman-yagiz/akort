@@ -1,50 +1,56 @@
-# ADR-0010: Kullanıcı token'ları arayüzden girilir ve şifreli saklanır
+# ADR-0010: User tokens are entered in the interface and stored encrypted
 
-**Durum:** Kabul · **Tarih:** 2026-09
+**Status:** Accepted · **Date:** 2026-09
 
-## Bağlam
+## Context
 
-Hugging Face token'ı başlangıçta yalnızca `HF_TOKEN` ortam değişkeninden okunuyordu. Bu,
-işletim sırları (veritabanı parolası, `SECRET_KEY`) için doğru yaklaşımdır ama HF token'ı
-farklı bir şeydir:
+At first the Hugging Face token was read only from the `HF_TOKEN` environment variable.
+That is the right approach for operational secrets (the database password,
+`SECRET_KEY`), but the HF token is something different:
 
-- Bir **kullanıcı** sırrıdır, bir dağıtım sırrı değil. Kişiye bağlıdır, döner, iptal edilir.
-- Kurulum sırasında henüz mevcut değildir; kullanıcı kapalı bir modele ihtiyaç duyduğunda
-  ortaya çıkar.
-- `.env` dosyasına yazmak, onu konteyner ortam listesine, `docker inspect` çıktısına ve
-  kazara bir `git add -f` ihtimaline maruz bırakır.
+- It is a **user** secret, not a deployment secret. It belongs to a person, it is
+  rotated, it is revoked.
+- It does not exist yet at install time; it comes up when the user needs a gated model.
+- Writing it to the `.env` file exposes it to the container environment list, to
+  `docker inspect` output and to an accidental `git add -f`.
 
-Kullanıcının isteği açıktı: token gömülü gelmesin, arayüzden girilip saklansın.
+The user's request was clear: the token should not come built in; it should be entered
+in the interface and stored.
 
-## Karar
+## Decision
 
-`secret_references` tablosuna iki sağlayıcı tanımlandı:
+Two providers were defined in the `secret_references` table:
 
-- `env` — sır yalnızca ortam değişkenindedir; satır sadece bir referanstır.
-- `managed` — sır arayüzden girilmiştir ve `ciphertext` alanında **şifreli** durur.
+- `env` — the secret is only in an environment variable; the row is just a reference.
+- `managed` — the secret was entered in the interface and is kept **encrypted** in the
+  `ciphertext` field.
 
-Şifreleme `SECRET_KEY`'den HKDF-SHA256 ile türetilen bir anahtarla Fernet (AES-128-CBC +
-HMAC-SHA256) kullanır. Fernet seçildi çünkü nonce/IV yönetimini elle yazmak bu proje için
-gereksiz bir risktir. Türetmede ayrı bir `info` etiketi kullanılır, böylece JWT imzasıyla
-aynı baytlar paylaşılmaz.
+Encryption uses Fernet (AES-128-CBC + HMAC-SHA256) with a key derived from `SECRET_KEY`
+with HKDF-SHA256. Fernet was chosen because writing nonce/IV handling by hand is a
+needless risk for this project. A separate `info` label is used in the derivation, so the
+same bytes are not shared with the JWT signature.
 
-**Değer geri okunamaz.** API yalnızca şunu döndürür: tanımlı mı, kaynağı ne, ne zaman ve
-kim tarafından değiştirildi, ve maskeli bir ipucu (`••••••••mnop`). Yöneticinin kendisi
-bile token'ı arayüzden geri alamaz.
+**The value cannot be read back.** The API returns only this: whether it is set, its
+source, when and by whom it was changed, and a masked hint (`••••••••mnop`). Even an
+administrator cannot get the token back from the interface.
 
-Yazma yetkisi `admin`'e aittir; durum bilgisini `researcher` ve `viewer` da okuyabilir —
-aksi halde kapalı bir modeli neden seçemediklerini göremezlerdi.
+Write access belongs to `admin`; `researcher` and `viewer` can also read the status —
+otherwise they could not see why they cannot select a gated model.
 
-Arayüzden yönetilebilecek sırlar bir **allowlist** ile sınırlıdır. `SECRET_KEY`,
-PostgreSQL ve MinIO parolaları bu listede **değildir** ve API üzerinden değiştirilemez.
+The secrets that can be managed from the interface are limited by an **allowlist**.
+`SECRET_KEY` and the PostgreSQL and MinIO passwords are **not** on this list and cannot
+be changed through the API.
 
-## Sonuçlar
+## Consequences
 
-- Öncelik sırası: arayüzden girilen değer → `HF_TOKEN` ortam değişkeni → yok. Ortam
-  değişkeni bilinçli bir yedek olarak kalır (CI, başsız kurulum) ve varsayılan olarak boştur.
-- `SECRET_KEY` değişirse mevcut şifreli sırlar çözülemez. Bu durumda `decrypt_secret`
-  `None` döner, uygulama çökmez, kullanıcı token'ı yeniden girmeye yönlendirilir.
-- Denetim kaydına yalnızca maskeli ipucu yazılır; değer denetim tablosunda da geçmez.
-  Canlı sistemde doğrulandı: düz metin ne `secret_references` ne `audit_logs` içinde
-  bulunuyor.
-- Token değişince kapalı modellerin ön-uçuş sonucu ve tokenizer önbelleği geçersizleşir.
+- Order of precedence: the value entered in the interface → the `HF_TOKEN` environment
+  variable → none. The environment variable stays as a deliberate fallback (CI, headless
+  installs) and is empty by default.
+- If `SECRET_KEY` changes, the existing encrypted secrets cannot be decrypted. In that
+  case `decrypt_secret` returns `None`, the application does not crash, and the user is
+  directed to enter the token again.
+- Only the masked hint is written to the audit log; the value does not appear in the
+  audit table either. Verified on the live system: the plain text is found neither in
+  `secret_references` nor in `audit_logs`.
+- When the token changes, the preflight result for gated models and the tokenizer cache
+  are invalidated.

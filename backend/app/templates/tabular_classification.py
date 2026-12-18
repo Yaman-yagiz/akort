@@ -1,8 +1,8 @@
-"""`tabular-classification` — tablo verisi siniflandirma (gradient boosting).
+"""`tabular-classification` — tabular data classification (gradient boosting).
 
-GPU GEREKTIRMEZ: LightGBM / XGBoost CPU'da calisir ve bu boyuttaki
-problemlerde derin ogrenmeden hem hizli hem dogrudur. Siber guvenlikte
-akis/olay tablolari, saglikta laboratuvar sonuclari icin uygundur.
+NEEDS NO GPU: LightGBM / XGBoost run on CPU and for problems of this size they
+are both faster and more accurate than deep learning. Suitable for flow/event
+tables in cybersecurity and lab results in healthcare.
 """
 
 from __future__ import annotations
@@ -15,14 +15,13 @@ from app.models.enums import DatasetFormat, Modality, TaskType
 from app.templates.base import TemplateSpec, register
 from app.templates.common_config import RetentionConfig
 
-# "native" = "algoritma bu isi kendisi yapsin". LightGBM ve XGBoost hem
-# kategorik degiskeni hem eksik degeri yerel olarak isler; scikit-learn
-# tarafi (logistic_regression, random_forest) ISLEMEZ.
+# "native" = "let the algorithm do this itself". LightGBM and XGBoost handle
+# both categorical variables and missing values natively; the scikit-learn
+# side (logistic_regression, random_forest) DOES NOT.
 #
-# Kategorik kodlama icin bu kural yazilmisti, eksik deger icin KARDESI
-# UNUTULMUSTU: logistic_regression + missing_strategy="native" on-ucusu
-# geciyor, sonra egitim ortasinda "ValueError: Input X contains NaN" ile
-# dusuyordu.
+# This rule was written for categorical encoding, but its SIBLING for missing
+# values was FORGOTTEN: logistic_regression + missing_strategy="native" passed
+# preflight, then failed mid-training with "ValueError: Input X contains NaN".
 NATIVE_CAPABLE_ALGORITHMS = frozenset({"lightgbm", "xgboost"})
 
 
@@ -41,13 +40,13 @@ class TabularClassificationConfig(BaseModel):
     reg_lambda: float = Field(default=0.0, ge=0.0, le=100.0)
 
     early_stopping_rounds: int = Field(default=50, ge=0, le=1000)
-    # Siber guvenlik ve saglikta sinif dengesizligi tipiktir (Bolum 12.2).
+    # Class imbalance is typical in cybersecurity and healthcare (Section 12.2).
     class_weighting: Literal["none", "balanced"] = "balanced"
     categorical_encoding: Literal["native", "ordinal", "one_hot"] = "native"
     missing_strategy: Literal["native", "median", "zero"] = "native"
     metric_for_best_model: Literal["f1_macro", "pr_auc", "roc_auc", "logloss"] = "pr_auc"
 
-    # Aciklanabilirlik: ozellik onemi her run'da uretilir.
+    # Explainability: feature importance is produced in every run.
     compute_feature_importance: bool = True
     compute_permutation_importance: bool = Field(
         default=False,

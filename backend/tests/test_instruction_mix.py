@@ -1,8 +1,9 @@
-"""Talimat koruma karisimi: SFT'de genel talimat ornekleri.
+"""Instruction guard mix: general instruction examples in SFT.
 
-Canli (2026-10-04): 11.143 Turkce hukuk ornegiyle 3 epoch egitilen model
-"Answer in English." / "Rispondi in italiano." talimatlarina hic uymadi
-(sistem isteminde de mesajda da); taban model mesajdakine uyuyordu.
+Live (2026-10-04): a model trained for 3 epochs on 11,143 Turkish legal examples
+ignored the "Answer in English." / "Rispondi in italiano." instructions entirely
+(both in the system prompt and in the message); the base model followed the one in
+the message.
 """
 
 from __future__ import annotations
@@ -36,17 +37,17 @@ GENERAL = [
 ]
 
 
-# --- Karistirma (egitim betigi, torch'suz) -------------------------------------------
+# --- Mixing (training script, no torch) ----------------------------------------------
 
 
 def test_the_general_share_matches_the_ratio_and_is_reproducible() -> None:
     mixed, count = sft.mix_rows(DOMAIN, GENERAL, ratio=0.2, seed=42, general_format="messages")
-    assert count == 20  # 80 alan + 20 genel = %20
+    assert count == 20  # 80 domain + 20 general = 20%
     assert len(mixed) == 100
     again, _ = sft.mix_rows(DOMAIN, GENERAL, ratio=0.2, seed=42, general_format="messages")
     assert mixed == again, "ayni tohum, ayni kume"
     assert sum(1 for row in mixed if row.get(sft.MIX_FORMAT_KEY) == "messages") == 20
-    # Karistirilmis: genel ornekler sona yigilmaz.
+    # Shuffled: general examples are not piled at the end.
     positions = [i for i, row in enumerate(mixed) if sft.MIX_FORMAT_KEY in row]
     assert positions[0] < 80 and positions != list(range(80, 100))
 
@@ -58,7 +59,7 @@ def test_a_small_general_set_is_used_whole_not_invented() -> None:
 
 
 def test_a_mixed_row_keeps_its_own_format_and_system_prompt() -> None:
-    """Sablonun sistem istemi alan verisi icindir; genel ornegin uzerine yazilmaz."""
+    """The template's system prompt is for domain data; it does not overwrite a general example."""
     options = {"dataset_format": "instruction", "system_prompt": "Sen bir hukukcusun."}
     tagged = {**GENERAL[0], sft.MIX_FORMAT_KEY: "messages"}
     assert sft.row_options(tagged, options) == {"dataset_format": "messages", "system_prompt": None}
@@ -68,7 +69,7 @@ def test_a_mixed_row_keeps_its_own_format_and_system_prompt() -> None:
 
 
 def test_an_instruction_rows_own_system_field_is_used() -> None:
-    """Ice aktarmada eslenebilen `system` alani egitime hic ulasmiyordu."""
+    """A `system` field that could be mapped on import never reached training."""
     row = {"instruction": "Soru", "output": "Cevap", "system": "Madde madde yaz."}
     assert build_messages(row, "instruction", "Genel istem")[0]["content"] == "Madde madde yaz."
     plain = {"instruction": "Soru", "output": "Cevap"}
@@ -107,7 +108,7 @@ def test_the_mix_is_read_from_its_own_directory(tmp_path: Path) -> None:
     assert len(splits["train"]) == 3 and len(splits["test"]) == 1
 
 
-# --- On-ucus, onizleme ve soy agaci (API) ---------------------------------------------
+# --- Preflight, preview and lineage (API) ---------------------------------------------
 
 
 async def _version(
@@ -151,7 +152,7 @@ async def test_preflight_checks_the_mix_and_warns_about_forgetting(
         return {issue["code"]: issue["severity"] for issue in result["issues"]}
 
     plain = await _preflight(client, researcher_headers, seeded, domain, {"num_epochs": 3})
-    # 80 satir: unutma riski esigi (5.000) altinda, uyari yok.
+    # 80 rows: below the forgetting-risk threshold (5,000), no warning.
     assert "instruction_forgetting_risk" not in codes(plain)
 
     mixed = await _preflight(
@@ -177,7 +178,7 @@ async def test_preflight_checks_the_mix_and_warns_about_forgetting(
     )
     assert codes(missing).get("instruction_mix_not_found") == "error"
 
-    # %50 pay icin 80 genel ornek gerekir; 50'nin %80'i train'de -> az uyarisi.
+    # A 50% share needs 80 general examples; 80% of 50 goes to train -> too-few warning.
     small = await _preflight(
         client,
         researcher_headers,
@@ -198,11 +199,11 @@ async def test_the_forgetting_warning_fires_for_large_multi_epoch_runs(
     issues = await _issues(seeded, {"num_epochs": 3}, rows=11143)
     assert [i.code for i in issues] == ["instruction_forgetting_risk"]
     assert await _issues(seeded, {"num_epochs": 2}, rows=11143) == []
-    # Koruma 'stop' kipinde unutmayi kosu sirasinda yakalar; 'measure' yalnizca olcer.
+    # In 'stop' mode the guard catches forgetting during the run; 'measure' only measures.
     assert await _issues(seeded, {"num_epochs": 3, "instruction_guard": "stop"}, rows=11143) == []
     measured = await _issues(seeded, {"num_epochs": 3, "instruction_guard": "measure"}, rows=11143)
     assert [i.code for i in measured] == ["instruction_forgetting_risk"]
-    assert preflight_issues  # fonksiyon dogrudan da sinanir
+    assert preflight_issues  # the function is also tested directly
 
 
 async def _issues(seeded: dict[str, Any], config: dict[str, Any], *, rows: int) -> list[Any]:

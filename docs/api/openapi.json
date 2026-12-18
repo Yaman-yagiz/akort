@@ -200,7 +200,7 @@
           "internal"
         ],
         "summary": "Iptal istegi var mi?",
-        "description": "Container periyodik olarak sorar; iptal istegini boylece de ogrenebilir.",
+        "description": "The container polls periodically; this is another way it learns about a cancel request.",
         "operationId": "control_internal_runs__run_id__control_get",
         "parameters": [
           {
@@ -262,7 +262,7 @@
           "internal"
         ],
         "summary": "Izleme alarmi (Alertmanager alicisi)",
-        "description": "Kimlik: paylasilan `ALERT_WEBHOOK_TOKEN` (job token'i degil).\n\nnginx `/internal/`'i disariya kapatir; uca yalnizca konteyner agindan\n(Alertmanager) ulasilir.",
+        "description": "Identity: the shared `ALERT_WEBHOOK_TOKEN` (not a job token).\n\nnginx closes `/internal/` to the outside; the endpoint is reachable only from\nthe container network (Alertmanager).",
         "operationId": "receive_alerts_internal_alerts_post",
         "parameters": [
           {
@@ -326,7 +326,7 @@
           "auth"
         ],
         "summary": "Oturum ac",
-        "description": "Parola dogruysa oturum acilir. Iki adimli dogrulama acik ya da rol icin\nzorunluysa oturum ACILMAZ: `mfa_required` ve kisa omurlu `mfa_token`\ndoner (`purpose`: `verify` kod ister, `setup` once kurulum).",
+        "description": "If the password is correct a session opens. If two-step verification is on or\nmandatory for the role, the session does NOT OPEN: `mfa_required` and a\nshort-lived `mfa_token` are returned (`purpose`: `verify` asks for a code,\n`setup` means set up first).",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -535,7 +535,7 @@
           "auth"
         ],
         "summary": "Parola degistir (diger butun oturumlar kapanir)",
-        "description": "Parola degisince kullanicinin butun oturumlari kapanir; bu istegi yapan\noturum yeni belirteclerle surer (yanit bir `TokenResponse`'tur).",
+        "description": "When the password changes, all of the user's sessions close; the session making\nthis request continues with new tokens (the response is a `TokenResponse`).",
         "operationId": "change_password_api_v1_auth_change_password_post",
         "parameters": [
           {
@@ -829,7 +829,7 @@
           "auth"
         ],
         "summary": "Kodla onayla ve ac (diger oturumlar kapanir)",
-        "description": "Diger cihazlardaki oturumlar MFA'siz acilmisti: kapanir. Bu istegi\nyapan oturum yeni belirtecle surer; kurtarma kodlari yalnizca bu yanitta.",
+        "description": "Sessions on other devices were opened without MFA: they are closed. The session\nmaking this request continues with a new token; recovery codes only in this response.",
         "operationId": "mfa_enable_api_v1_auth_mfa_enable_post",
         "parameters": [
           {
@@ -1007,7 +1007,7 @@
           "auth"
         ],
         "summary": "SSO yapilandirmasi (herkese acik)",
-        "description": "Giris ekraninin SSO dugmesini gosterip gostermeyecegi.\n\nSir icermez: istemci sirri ve IdP ayrintilari DONMEZ.",
+        "description": "Whether the login screen should show the SSO button.\n\nContains no secrets: the client secret and IdP details are NOT RETURNED.",
         "operationId": "oidc_config_api_v1_auth_oidc_config_get",
         "responses": {
           "200": {
@@ -1045,7 +1045,7 @@
           "auth"
         ],
         "summary": "SSO geri donusu",
-        "description": "Kodu degistirir, kullaniciyi esler, TEK KULLANIMLIK devir koduyla doner.\n\nPlatform token'lari URL'ye yazilmaz: tarayici gecmisine ve sunucu\nloglarina duserdi. Arayuz devir kodunu POST ile token'a cevirir.",
+        "description": "Exchange the code, match the user, return with a SINGLE-USE handoff code.\n\nPlatform tokens are not written to the URL: they would end up in browser history\nand server logs. The UI turns the handoff code into a token with a POST.",
         "operationId": "oidc_callback_api_v1_auth_oidc_callback_get",
         "parameters": [
           {
@@ -1360,7 +1360,7 @@
           "users"
         ],
         "summary": "Kullaniciyi sil",
-        "description": "Kullaniciyi KALICI siler; onay icin e-posta adresi birebir yazilir.\n\nAd yerine e-posta istenir: gorunen ad benzersiz DEGILDIR ve iki\n\"Ayse Yilmaz\" arasinda yanlis hesabin silinmesi mumkun olurdu.",
+        "description": "Delete the user PERMANENTLY; the email address is typed exactly for confirmation.\n\nThe email is asked for instead of the name: the display name is NOT unique and\nbetween two \"Ayse Yilmaz\"s the wrong account could be deleted.",
         "operationId": "delete_user_api_v1_users__user_id__delete",
         "parameters": [
           {
@@ -1430,7 +1430,7 @@
           "users"
         ],
         "summary": "Kullanicinin iki adimli dogrulamasini kaldir (cihaz kayboldu)",
-        "description": "Onay icin kullanicinin e-postasi birebir yazilir. Kullanicinin butun\noturumlari kapanir; zorunluysa sonraki giriste yeniden kurar.",
+        "description": "The user's email is typed exactly for confirmation. All of the user's sessions\nclose; if mandatory, they set it up again at the next login.",
         "operationId": "reset_user_mfa_api_v1_users__user_id__mfa_reset_post",
         "parameters": [
           {
@@ -2150,7 +2150,7 @@
           "projects"
         ],
         "summary": "Arsivlenen projeyi geri al (yonetici ya da proje sahibi)",
-        "description": "Arsivleme geri alinabilir; kalici silme bilincli olarak YOKTUR.\n\nProje; veri setleri, kosular, model versiyonlari, disa aktarimlar ve\ndenetim kayitlarini baglar. Arsivleme yalnizca projeyi listelerden\nkaldirir, hicbir veriyi silmez; bu yuzden geri alma guvenlidir ve\nyikici bir onay (ad yazma) gerektirmez.",
+        "description": "Archiving can be undone; permanent deletion deliberately DOES NOT EXIST.\n\nA project ties together datasets, runs, model versions, exports and audit\nrecords. Archiving only removes the project from lists and deletes no data;\nso undoing it is safe and needs no destructive confirmation (typing the name).",
         "operationId": "unarchive_project_api_v1_projects__project_id__unarchive_post",
         "parameters": [
           {
@@ -2297,7 +2297,7 @@
           "projects"
         ],
         "summary": "Proje uyeleri",
-        "description": "Uyelik tablosu vardi ve erisim onu okuyordu; ama onu yonetecek bir\nuc YOKTU. Yonetici olmayan bir kullanici - SSO ile gelenler dahil -\nancak projeyi kendisi olusturduysa ona erisebiliyordu.",
+        "description": "There was a membership table and access read it; but there was NO endpoint\nto manage it. A non-admin user - including those coming through SSO - could\naccess a project only if they had created it themselves.",
         "operationId": "list_members_api_v1_projects__project_id__members_get",
         "parameters": [
           {
@@ -3044,7 +3044,7 @@
           "datasets"
         ],
         "summary": "Veri setini kalici olarak sil (ad dogrulamasi gerekir)",
-        "description": "Tum versiyonlar ve MinIO nesneleri silinir; depolama geri kazanilir.\n\nArsivleme veriyi SILMEZ ve adi kilitli tutar. Bir versiyonu egitimde,\ndegerlendirmede, taramada, etiketlemede ya da RAG korpusunda kullanilan\nveri seti silinemez (model soy agaci bozulmasin); o durumda arsivleyin.",
+        "description": "All versions and MinIO objects are deleted; storage is reclaimed.\n\nArchiving does NOT DELETE the data and keeps the name locked. A dataset with a\nversion used in training, evaluation, a sweep, labeling or a RAG corpus cannot\nbe deleted (so the model lineage does not break); archive it in that case.",
         "operationId": "delete_dataset_api_v1_datasets__dataset_id__delete_post",
         "parameters": [
           {
@@ -3452,7 +3452,7 @@
           "datasets"
         ],
         "summary": "Veri seti versiyonunu kalici olarak sil (ad dogrulamasi gerekir)",
-        "description": "Onay metni `<veri seti adi> v<no>` bicimindedir.\n\nHazir (dogrulanmis) bir versiyonu yalnizca yonetici silebilir; egitimde,\ndegerlendirmede, taramada, etiketlemede ya da RAG korpusunda kullanilan\nversiyon HIC silinemez (409 `version_in_use`). Veri setinin tek\nversiyonu silinemez; veri setinin tamami silinir.",
+        "description": "The confirmation text has the form `<dataset name> v<no>`.\n\nOnly an admin can delete a ready (validated) version; a version used in\ntraining, evaluation, a sweep, labeling or a RAG corpus can NEVER be deleted\n(409 `version_in_use`). The only version of a dataset cannot be deleted;\ndelete the whole dataset instead.",
         "operationId": "delete_dataset_version_api_v1_dataset_versions__version_id__delete_post",
         "parameters": [
           {
@@ -3522,7 +3522,7 @@
           "datasets"
         ],
         "summary": "Iki versiyon arasindaki fark (eklenen/cikan satir, split kaymasi)",
-        "description": "`against` -> `version_id` yonunde fark. Ikisi ayni veri setinde olmalidir.",
+        "description": "Diff in the `against` -> `version_id` direction. Both must be in the same dataset.",
         "operationId": "diff_versions_api_v1_dataset_versions__version_id__diff_get",
         "parameters": [
           {
@@ -3960,7 +3960,7 @@
           "datasets"
         ],
         "summary": "Henuz hazir olmayan versiyondan dosya sil (dosya adi dogrulamasi gerekir)",
-        "description": "Hatali yuklenen dosyayi kaldirir; hazir (immutable) versiyonlarda 409.",
+        "description": "Remove a wrongly uploaded file; 409 on ready (immutable) versions.",
         "operationId": "delete_dataset_file_api_v1_dataset_versions__version_id__files__file_id__delete_post",
         "parameters": [
           {
@@ -4268,7 +4268,7 @@
           "datasets"
         ],
         "summary": "Gecersiz versiyonu yeniden dogrula",
-        "description": "`invalid` versiyonu (ya da `validating`de TAKILI kalmisi) yeniden dogrular.\n\nVeri dosyasi olmayan basarisiz bir import'ta dogrulanacak bir sey yoktur;\nbu durumda import yeniden denenir. Eskiden dogrulama bos dosya listesiyle\nkosup import hatasini SILIYORDU.",
+        "description": "Revalidate an `invalid` version (or one STUCK in `validating`).\n\nIn a failed import without a data file there is nothing to validate; in that\ncase the import is retried. Validation used to run with an empty file list\nand ERASE the import error.",
         "operationId": "revalidate_api_v1_dataset_versions__version_id__revalidate_post",
         "parameters": [
           {
@@ -4328,7 +4328,7 @@
           "datasets"
         ],
         "summary": "Uzak veri setini incele (HICBIR SEY kaydetmez)",
-        "description": "Kolonlari, ornek satirlari ve onerilen alan eslemesini doner.\n\nKaggle tarafinda arsiv indirilir (ornekleme icin gerekli), Hugging Face\ntarafinda yalnizca datasets-server'dan ilk satirlar okunur. Hicbir\nkayit olusmaz.",
+        "description": "Return the columns, sample rows and the suggested field mapping.\n\nOn the Kaggle side the archive is downloaded (needed for sampling), on the\nHugging Face side only the first rows are read from datasets-server. No\nrecord is created.",
         "operationId": "inspect_remote_dataset_api_v1_datasets_import_inspect_post",
         "parameters": [
           {
@@ -4388,7 +4388,7 @@
           "datasets"
         ],
         "summary": "Uzak veri setini iceri aktar (kuyruga alinir)",
-        "description": "Veri setini ve ilk versiyonu olusturur, cekme isini kuyruga alir.\n\nCekilen satirlar MEVCUT dogrulama hattindan gecer: disaridan gelen veri\nicin ayricalikli bir yol yoktur.",
+        "description": "Create the dataset and the first version, and queue the fetch job.\n\nThe fetched rows go through the EXISTING validation pipeline: there is no\nprivileged path for data from outside.",
         "operationId": "import_remote_dataset_endpoint_api_v1_datasets_import_post",
         "parameters": [
           {
@@ -4798,7 +4798,7 @@
           "base-models"
         ],
         "summary": "Yerel modeli kataloga ekle",
-        "description": "Inceleme SUNUCUDA yeniden yapilir; istemcinin gonderdigi alanlara guvenilmez.",
+        "description": "The inspection is done again ON THE SERVER; fields sent by the client are not\ntrusted.",
         "operationId": "import_local_model_api_v1_base_models_local_post",
         "parameters": [
           {
@@ -5355,7 +5355,7 @@
           "base-models"
         ],
         "summary": "Kataloga model ekle",
-        "description": "Onaylanan onizlemeyi kataloga yazar.\n\nMetadata SUNUCUDA yeniden cekilir; istemcinin gonderdigi alanlara\nguvenilmez. Aksi halde arayuzden gecirilmis bir parametre sayisi VRAM\nhesabini sessizce yanlislastirabilirdi.",
+        "description": "Write the confirmed preview to the catalog.\n\nMetadata is fetched again ON THE SERVER; fields sent by the client are not\ntrusted. Otherwise a parameter count passed through the UI could silently\nmake the VRAM calculation wrong.",
         "operationId": "create_base_model_api_v1_base_models_post",
         "parameters": [
           {
@@ -5472,7 +5472,7 @@
           "base-models"
         ],
         "summary": "Yerel modeli katalogdan kaldir",
-        "description": "Kullanilmayan yerel kayit silinir; kullaniliyorsa devre disi kalir.\n\nEgitim isi, tarama, ince ayarli model, RAG indeksi ya da gecmis bir oturum\nkaydi bu modele bagliysa satir silinmez (gecmisin hangi modelle uretildigi\nkaybolmasin); katalogda gorunmez olur. Hugging Face kayitlari bu uctan\nsilinmez. Dosyalar yalnizca platformun kendi yukleme dizinindeyse silinir:\nkullanicinin kendi dizinine ya da Ollama deposuna dokunulmaz.",
+        "description": "An unused local record is deleted; if in use, it is disabled.\n\nIf a training job, sweep, fine-tuned model, RAG index or a past session record\nrefers to this model, the row is not deleted (so it is not lost which model the\nhistory was produced with); it becomes hidden in the catalog. Hugging Face\nrecords are not deleted through this endpoint. Files are deleted only if they\nare in the platform's own upload directory: the user's own directory or the\nOllama store is not touched.",
         "operationId": "delete_base_model_api_v1_base_models__base_model_id__delete",
         "parameters": [
           {
@@ -5615,7 +5615,7 @@
           "base-models"
         ],
         "summary": "Hugging Face modelini incele (kataloga YAZMAZ)",
-        "description": "Repodaki `config.json`'i okur ve katalog satirinin onizlemesini verir.\n\nAgirlik INDIRILMEZ (birkac KB'lik config yeterlidir) ve hicbir kayit\nolusturulmaz. Kullanici gordugunu onayladiktan sonra `POST /base-models`\ncagirilir.",
+        "description": "Read the repo's `config.json` and return a preview of the catalog row.\n\nWeights are NOT DOWNLOADED (a config of a few KB is enough) and no record is\ncreated. After the user confirms what they see, `POST /base-models` is\ncalled.",
         "operationId": "inspect_hub_model_api_v1_base_models_inspect_post",
         "parameters": [
           {
@@ -5919,7 +5919,7 @@
           "hardware"
         ],
         "summary": "Olculen donanimdan turetilen profil",
-        "description": "Olculen donanimin profili; olculemeyen deger uydurulmaz.\n\nEskiden eksik bellek 8192 MB, eksik cekirdek 4 diye dolduruluyor ve\n\"Olculmus\" etiketiyle gosteriliyordu.",
+        "description": "Profile of the measured hardware; a value that cannot be measured is not made up.\n\nMissing memory used to be filled in as 8192 MB and missing cores as 4, and\nshown with the \"Measured\" label.",
         "operationId": "detected_api_v1_hardware_detected_get",
         "parameters": [
           {
@@ -6111,7 +6111,7 @@
           "hardware"
         ],
         "summary": "Yap/satin al hesabinda kullanilan referans bulut fiyatlari",
-        "description": "Fiyatlar tarihiyle birlikte doner; bunlar teklif degil referanstir.",
+        "description": "Prices are returned with their date; they are a reference, not a quote.",
         "operationId": "cloud_options_api_v1_hardware_cloud_options_get",
         "parameters": [
           {
@@ -6166,7 +6166,7 @@
           "hardware"
         ],
         "summary": "Bu donanim kendini amorti eder mi",
-        "description": "Tek kosunun fiyati degil, TEKRARLAYAN hacmin karari.\n\nBir kosunun elektrigi sentlerle olculur ve karar verdirmez. Karari\nveren, pesin donanim bedelinin aylik hacme bolunmesidir: kendi\nmakinende maliyetin buyuk kismi BATIK, bulutta ise marjinaldir.\n\nThroughput kullanicidan ALINMAZ - platformun kendi kosularindan\nolculur. Hic kosu yoksa hesap yapilmaz.",
+        "description": "Not the price of a single run but the decision on RECURRING volume.\n\nThe electricity of one run is measured in cents and decides nothing. What\ndecides is the upfront hardware cost divided by the monthly volume: on your\nown machine most of the cost is SUNK, in the cloud it is marginal.\n\nThroughput is NOT TAKEN from the user - it is measured from the platform's\nown runs. If there are no runs, no calculation is made.",
         "operationId": "make_or_buy_api_v1_hardware_make_or_buy_post",
         "parameters": [
           {
@@ -6226,7 +6226,7 @@
           "training"
         ],
         "summary": "Egitim sablonlari",
-        "description": "Sablonlar ve BU MAKINEYE gore duzeltilmis varsayilanlar.\n\nSema varsayilanlari CUDA icin yazilmistir (QLoRA). bitsandbytes olmayan\nbir dugumde bu varsayilanlarla acilan form ilk denemede on-ucustan\ndusuyordu. Varsayilanlar dugumun yetenegine gore sunucuda duzeltilir;\n`hardware_defaults` neyin neden degistigini soyler.",
+        "description": "Templates and defaults adjusted for THIS MACHINE.\n\nThe schema defaults are written for CUDA (QLoRA). On a node without\nbitsandbytes, a form opened with these defaults failed preflight on the first\ntry. The defaults are adjusted on the server for the node's capability;\n`hardware_defaults` says what changed and why.",
         "operationId": "list_templates_api_v1_templates_get",
         "parameters": [
           {
@@ -6339,7 +6339,7 @@
           "training"
         ],
         "summary": "Konteynere gonderilecek config.json onizlemesi",
-        "description": "Arayuzdeki formun arkada neye donustugunu gosterir.\n\nDondurulen `config_json`, gercek calistirmanin `/workspace/config.json`\ndosyasiyla AYNI fonksiyondan uretilir; ornek veya yaklasik degildir.\nYalnizca `run_id` / `mlflow_run_id` yer tutucudur, cunku bunlar kuyruga\nalinirken uretilir.",
+        "description": "Show what the form in the UI turns into behind the scenes.\n\nThe returned `config_json` is produced by the SAME function as the real run's\n`/workspace/config.json` file; it is not a sample or an approximation. Only\n`run_id` / `mlflow_run_id` are placeholders, because they are produced at\nqueue time.",
         "operationId": "run_preview_api_v1_training_run_preview_post",
         "parameters": [
           {
@@ -6660,7 +6660,7 @@
           "training"
         ],
         "summary": "Hiperparametre taramasi baslat",
-        "description": "Arama uzayindan denemeler uretir ve kuyruga alir.\n\nAyri bir kosturucu YOKTUR: her deneme normal bir egitim isidir ve\non-ucus, VRAM kapisi, disk esigi, kuyruk ve retention dahil butun\nkurallardan aynen gecer. Tek-GPU kisiti da boylece korunur --\ndenemeler sirayla kosar.",
+        "description": "Generate trials from the search space and queue them.\n\nThere is NO separate runner: every trial is a normal training job and goes\nthrough all the rules unchanged, including preflight, the VRAM gate, the disk\nthreshold, the queue and retention. The single-GPU constraint is thus kept --\ntrials run in turn.",
         "operationId": "create_sweep_api_v1_training_sweeps_post",
         "parameters": [
           {
@@ -6804,7 +6804,7 @@
           "training"
         ],
         "summary": "Tarama plani (olusturmadan on-ucus)",
-        "description": "Her denemenin on-ucus sonucu, tahmini VRAM ve sure; hicbir kayit yazilmaz.\n\nArayuz formu degistikce bunu cagirir: kullanici \"Tarama baslat\"a basmadan\nhangi kombinasyonun reddedilecegini ve nedenini gorur.",
+        "description": "Preflight result, estimated VRAM and duration of every trial; no record is written.\n\nThe UI calls this as the form changes: the user sees which combination will be\nrejected and why before pressing \"Start sweep\".",
         "operationId": "plan_sweep_api_v1_training_sweeps_plan_post",
         "parameters": [
           {
@@ -6864,7 +6864,7 @@
           "training"
         ],
         "summary": "Zincirlenebilir model versiyonlari",
-        "description": "Bu is icin agirliklarindan baslanabilecek model versiyonlari.\n\nUygunluk kurali SUNUCUDA durur: arayuz hangi versiyonun\nzincirlenebilecegini kendi hesaplamaz, sorar. Ayni kurali iki yerde\ntutmak, bu projede defalarca ayrisma uretti.\n\nKosullar `resolve_init_from_version` ile ayni: ayni proje, ayni\ntaban model, adaptor ureten causal LM sablonu, silinmemis\ncheckpoint, mock olmayan versiyon.",
+        "description": "Model versions whose weights this job can start from.\n\nThe eligibility rule lives ON THE SERVER: the UI does not compute which version\ncan be chained, it asks. Keeping the same rule in two places has caused drift\nmany times in this project.\n\nThe conditions are the same as `resolve_init_from_version`: same project, same\nbase model, a causal LM template that produces an adapter, a checkpoint that is\nnot deleted, a non-mock version.",
         "operationId": "init_from_candidates_api_v1_training_init_from_candidates_get",
         "parameters": [
           {
@@ -7013,7 +7013,7 @@
           "training"
         ],
         "summary": "Taramanin siralama metrigini degistir",
-        "description": "Siralama metrigi sonradan degisebilir; denemeler yeniden KOSMAZ.\n\nMetrik denemelerin urettigi ya da sablonun raporladigi metriklerden\nbiri olmalidir.",
+        "description": "The ranking metric can change later; trials do NOT RUN again.\n\nThe metric must be one of the metrics the trials produced or the template\nreports.",
         "operationId": "update_sweep_api_v1_training_sweeps__sweep_id__patch",
         "parameters": [
           {
@@ -7083,7 +7083,7 @@
           "training"
         ],
         "summary": "Taramanin bekleyen ve kosan denemelerini iptal et",
-        "description": "Kuyruktaki denemeler hemen, kosan deneme SIGTERM ile durur.\n\nEskiden taramayi durdurmanin tek yolu her denemeyi tek tek iptal\netmekti; 8 denemelik bir taramada 8 ayri onay.",
+        "description": "Queued trials stop right away, the running trial stops with SIGTERM.\n\nThe only way to stop a sweep used to be cancelling every trial one by one;\n8 separate confirmations for an 8-trial sweep.",
         "operationId": "cancel_sweep_api_v1_training_sweeps__sweep_id__cancel_post",
         "parameters": [
           {
@@ -7153,7 +7153,7 @@
           "training"
         ],
         "summary": "Taramayi sil (ad dogrulamasi gerekir)",
-        "description": "Hic kosmamis denemeler taramayla silinir; kosmus denemeler egitim olarak kalir.\n\nBekleyen ya da kosan denemesi olan tarama silinmez (`sweep_active`):\nonce `POST /training/sweeps/{id}/cancel`.",
+        "description": "Trials that never ran are deleted with the sweep; trials that ran stay as training jobs.\n\nA sweep with a waiting or running trial is not deleted (`sweep_active`):\n`POST /training/sweeps/{id}/cancel` first.",
         "operationId": "delete_sweep_api_v1_training_sweeps__sweep_id__delete_post",
         "parameters": [
           {
@@ -7282,7 +7282,7 @@
           "training"
         ],
         "summary": "Egitimi iptal et",
-        "description": "Kosan isi SIGTERM ile durdurur: mevcut adim biter, checkpoint yazilir.\n\nIs adini yazarak onaylama arayuzdeki bir korumadir; API yalnizca\nistege bagli `reason` alir (S18: ozet eskiden aksini soyluyordu).",
+        "description": "Stop a running job with SIGTERM: the current step finishes, a checkpoint is written.\n\nConfirming by typing the job name is a safeguard in the UI; the API takes only\nan optional `reason` (S18: the summary used to say otherwise).",
         "operationId": "cancel_job_api_v1_training_jobs__job_id__cancel_post",
         "parameters": [
           {
@@ -7352,7 +7352,7 @@
           "training"
         ],
         "summary": "Bitmis egitimi sil (ad dogrulamasi gerekir)",
-        "description": "Kosular, metrikler, loglar, checkpoint'ler ve MinIO dosyalari silinir.\n\nBekleyen/kosan is, tarama denemesi, model versiyonu uretmis ya da\ncheckpoint'i degerlendirilmis is silinmez (soy agaci korunur).",
+        "description": "Runs, metrics, logs, checkpoints and MinIO files are deleted.\n\nA waiting/running job, a sweep trial, a job that produced a model version or\nwhose checkpoint was evaluated is not deleted (the lineage is kept).",
         "operationId": "delete_job_api_v1_training_jobs__job_id__delete_post",
         "parameters": [
           {
@@ -7580,7 +7580,7 @@
           "training"
         ],
         "summary": "Kosu karsilastirmasi: fark gercek mi",
-        "description": "Iki ya da daha fazla kosuyu AYNI olcum uzerinde karsilastirir.\n\nHer metrik icin referans kosuya gore bir hukum verilir: ayirt\nedilebilir, ayirt edilemez, karsilastirilamaz, araliksiz. Kazanan\nYALNIZCA araliklar ortusmediginde soylenir.\n\nEkran eskiden egitim ici metrikleri yan yana koyuyordu; hangisinin\nyukarida oldugu gorunuyor, farkin gurultu olup olmadigi\ngorunmuyordu.",
+        "description": "Compare two or more runs on the SAME measurement.\n\nFor every metric a verdict is given relative to the reference run:\ndistinguishable, indistinguishable, incomparable, no interval. A winner is\nnamed ONLY when the intervals do not overlap.\n\nThe screen used to put in-training metrics side by side; which one was higher\nwas visible, whether the difference was noise was not.",
         "operationId": "compare_runs_api_v1_runs_compare_get",
         "parameters": [
           {
@@ -7721,7 +7721,7 @@
           "training"
         ],
         "summary": "Kosu raporu (Markdown)",
-        "description": "Tek kosunun tek parca raporu.\n\nEkrandaki veriyi tekrarlar ama iki sey ekler: bes sekmeye dagilmis\nbilgiyi BIRLESTIRIR ve sayilardan cikarilan uyarilari yazar\n(otomatik kuculme yapildi mi, enerji gercekten olculdu mu, gold set\nyeterli mi). Yeni bir sayi uretmez.",
+        "description": "A single-piece report of a single run.\n\nIt repeats the data on the screen but adds two things: it MERGES information\nspread over five tabs and writes warnings drawn from the numbers (was automatic\nshrinking done, was energy really measured, is the gold set sufficient). It\nproduces no new number.",
         "operationId": "run_report_api_v1_runs__run_id__report_get",
         "parameters": [
           {
@@ -7783,7 +7783,7 @@
           "training"
         ],
         "summary": "Kosu kaniti: ortam ve on-ucus kalibrasyonu",
-        "description": "Bu kosunun sayilarinin NEREDEN geldigi, tek yerde.\n\nIki soruya yanit verir:\n\n1. *Bunu yeniden uretebilir miyim?* Repro paketindeki ortam\n   bloguna bakar: imajin degismez kimligi, git durumu, kutuphane\n   surumleri, hizlandirici. Uc hukumden biri doner ve hukmu hangi\n   olgunun dusurdugu yazilidir.\n2. *On-ucus tahmini tuttu mu?* Kosudan ONCE hesaplanan VRAM\n   tahminini kosu sirasinda OLCULEN tepe degerle ayni raporda\n   gosterir; tahminin hangi seq/batch/quantization icin yapildigi\n   da yanindadir.\n\nIkisi ayri yerlerde duruyordu ve kimse yan yana koymuyordu.",
+        "description": "WHERE this run's numbers came from, in one place.\n\nIt answers two questions:\n\n1. *Can I reproduce this?* It looks at the environment block in the repro\n   package: the image's immutable id, git state, library versions,\n   accelerator. One of three verdicts is returned, with the fact that brought\n   the verdict down written out.\n2. *Did the preflight estimate hold?* It shows the VRAM estimate computed BEFORE\n   the run and the peak MEASURED during the run in the same report; which\n   seq/batch/quantization the estimate was made for is shown next to it.\n\nThe two lived in separate places and nobody put them side by side.",
         "operationId": "run_evidence_api_v1_runs__run_id__evidence_get",
         "parameters": [
           {
@@ -7845,7 +7845,7 @@
           "training"
         ],
         "summary": "Run metrikleri",
-        "description": "Kosu metrikleri; seri basina en fazla `max_points` nokta.\n\nEskiden tum noktalar ORM nesnesi olarak yukleniyordu: 10 anahtar x 20k\nadimda 1,7 sn olay dongusu ve 20 MB JSON. Artik her anahtarin kolonlari\nveritabaninda dizi olarak toplanir (satir basina Python nesnesi yok) ve\nseri, tepe/dip noktalari korunarak seyreltilir.",
+        "description": "Run metrics; at most `max_points` points per series.\n\nAll points used to be loaded as ORM objects: 1.7 s of event loop and 20 MB of\nJSON for 10 keys x 20k steps. Now each key's columns are aggregated as arrays\nin the database (no Python object per row) and the series is downsampled while\nkeeping peak/trough points.",
         "operationId": "run_metrics_api_v1_runs__run_id__metrics_get",
         "parameters": [
           {
@@ -8081,7 +8081,7 @@
           "training"
         ],
         "summary": "Run zaman cizelgesi",
-        "description": "Durum/asama/checkpoint/hata olaylari, yeniden eskiye.\n\nMetrik olaylari artik zaman cizelgesine yazilmiyor (`training_metrics`\nzaten tutuyor); eski kayitlardaki `metric` satirlari da varsayilan\nolarak disarida birakilir - aksi halde 200'luk pencere metriklerle\ndoluyor ve durum gecisleri gorunmuyordu. Istenirse `type=metric`.",
+        "description": "Status/stage/checkpoint/error events, newest first.\n\nMetric events are no longer written to the timeline (`training_metrics`\nalready keeps them); `metric` rows in old records are also left out by\ndefault - otherwise the 200-item window filled up with metrics and status\ntransitions were not visible. Use `type=metric` if wanted.",
         "operationId": "run_events_api_v1_runs__run_id__events_get",
         "parameters": [
           {
@@ -8541,7 +8541,7 @@
           "training"
         ],
         "summary": "Kuyruk durumu",
-        "description": "GPU paylasimlidir: sira ve konum herkese gorunur; baska projelerin\nislerinin ADI ve kimligi gizlenir (`restricted: true`).",
+        "description": "The GPU is shared: the order and position are visible to everyone; the NAME and\nid of other projects' jobs are hidden (`restricted: true`).",
         "operationId": "queue_state_api_v1_queue_get",
         "parameters": [
           {
@@ -8593,7 +8593,7 @@
           "stream"
         ],
         "summary": "Tek kullanimlik SSE bileti al",
-        "description": "EventSource baslik gonderemez; kimlik bu biletle tasinir.\n\nBilet `stream_ticket_ttl_seconds` (varsayilan 60 sn) gecerlidir, YALNIZCA\nistenen akista ve YALNIZCA bir kez kullanilabilir. Kosu akisi icin proje\nerisimi bilet verilirken de denetlenir (baglanti aninda yeniden).\nEtiket `stream`: API token'i ile bilet alinamaz.",
+        "description": "EventSource cannot send headers; the identity is carried by this ticket.\n\nThe ticket is valid for `stream_ticket_ttl_seconds` (default 60 s), ONLY on the\nrequested stream and ONLY once. For a run stream, project access is also checked\nwhen the ticket is issued (and again on connect).\nTag `stream`: a ticket cannot be obtained with an API token.",
         "operationId": "create_stream_ticket_api_v1_stream_tickets_post",
         "parameters": [
           {
@@ -9086,7 +9086,7 @@
           "models"
         ],
         "summary": "Run'dan model versiyonu olustur",
-        "description": "Tamamlanmis bir kosudan (ya da bir checkpoint'inden) versiyon.\n\nYetki KOSUNUN projesi uzerinden denetlenir ve model ile kosu ayni projede\nolmak zorundadir. Eskiden yalnizca modelin projesine bakiliyordu: baska\nbir projenin kosusunu kendi modelinize versiyon olarak baglayabilirdiniz.",
+        "description": "A version from a completed run (or one of its checkpoints).\n\nPermission is checked on the RUN's project and the model and the run must be in\nthe same project. Only the model's project used to be checked: you could attach\nanother project's run as a version of your own model.",
         "operationId": "create_version_api_v1_model_versions_post",
         "parameters": [
           {
@@ -9930,7 +9930,7 @@
           "models"
         ],
         "summary": "Uyum dosyasi (Ek XI + NIST AI RMF)",
-        "description": "Modelin nasil uretildiginin tek parca kaniti.\n\nHer madde bes durumdan birini tasir: olculdu, beyan, dayandirildi,\neksik, kapsam disi. Olcum ile beyan karistirilmaz.",
+        "description": "The single-piece evidence of how the model was produced.\n\nEach item carries one of five states: measured, declared, substantiated,\nmissing, out of scope. Measurement and declaration are not mixed.",
         "operationId": "get_dossier_api_v1_model_versions__version_id__dossier_get",
         "parameters": [
           {
@@ -10051,7 +10051,7 @@
           "models"
         ],
         "summary": "Uyum dosyasi (kayda gecen disa aktarim, JSON)",
-        "description": "`/dossier` ile ayni icerik; fark, alinmasinin denetim kaydina gecmesi.\n\nArayuz indirilen Markdown'i bu yanittan KENDI DILINDE kurar (madde\nbasliklari ve ozetleri koddan cevrilir). `dossier.md` sunucunun ASCII\nTurkce metniyle API istemcileri icin durur; ikisi de ayni kaydi birakir.",
+        "description": "The same content as `/dossier`; the difference is that taking it is audited.\n\nThe UI builds the downloaded Markdown from this response IN ITS OWN LANGUAGE\n(item titles and summaries are translated from codes). `dossier.md` keeps the\nserver's ASCII Turkish text for API clients; both leave the same record.",
         "operationId": "export_dossier_api_v1_model_versions__version_id__dossier_export_get",
         "parameters": [
           {
@@ -10113,7 +10113,7 @@
           "exports"
         ],
         "summary": "Desteklenen export hedefleri",
-        "description": "Her hedefin bu kurulumda calistirilip calistirilamayacagi da doner.\n\n`available: false` hedef olusturma aninda reddedilir (or. vLLM dogrulamasi\nhost uzerinde CUDA olmadan kosamaz); arayuz bunu once gosterebilir.",
+        "description": "Also return whether each target can run on this install.\n\nAn `available: false` target is rejected at creation time (e.g. vLLM validation\ncannot run on a host without CUDA); the UI can show this up front.",
         "operationId": "list_targets_api_v1_exports_targets_get",
         "parameters": [
           {
@@ -10168,7 +10168,7 @@
           "exports"
         ],
         "summary": "Bu versiyon Hugging Face Hub'a yayinlanabilir mi?",
-        "description": "Yayinlama kapisini ONCEDEN gosterir.\n\nKullanici depo adini yazip gonderdikten sonra degil, formu acar acmaz\nneyin eksik oldugunu gorur.",
+        "description": "Show the publishing gate IN ADVANCE.\n\nThe user sees what is missing as soon as the form opens, not after typing the\nrepo name and submitting.",
         "operationId": "publish_readiness_api_v1_exports_publish_readiness__version_id__get",
         "parameters": [
           {
@@ -10471,7 +10471,7 @@
           "exports"
         ],
         "summary": "Tamamlanan GGUF serisi icin model karti taslagi (yayin penceresi)",
-        "description": "Kaynak, dosya tablosu, kalite olcumu, imatrix ve kullanim; lisans bolumu\ntaban modelin kosullarina gore yayinlayan tarafindan tamamlanir.",
+        "description": "Source, file table, quality measurement, imatrix and usage; the license section\nis completed by the publisher according to the base model's terms.",
         "operationId": "hub_card_draft_api_v1_exports__export_id__hub_card_draft_get",
         "parameters": [
           {
@@ -10546,7 +10546,7 @@
           "exports"
         ],
         "summary": "Export ciktisi icin sureli indirme URL'i + indirme komutu",
-        "description": "Taban modelden (egitimsiz) export'un dosyalari: versiyonu olmadigi icin\n`model-versions/{id}/download-url` kullanilamaz. Yol YALNIZCA bu export'un\nkaydettigi bir artifact olabilir (baska isin nesnesine URL uretilmez).",
+        "description": "Files of an export from a base model (untrained): it has no version, so\n`model-versions/{id}/download-url` cannot be used. The path can ONLY be an\nartifact this export recorded (no URL is made for another job's object).",
         "operationId": "export_download_url_api_v1_exports__export_id__download_url_get",
         "parameters": [
           {
@@ -10677,7 +10677,7 @@
           "exports"
         ],
         "summary": "Export'u ve ciktilarini kalici olarak sil (ad dogrulamasi gerekir)",
-        "description": "MinIO'daki ciktilar ve artifact kayitlari silinir; denetime yazilir.\n\nCalisan (kuyrukta/hazirlanan/calisan) export silinemez: once iptal\nedilir. Baska bir aktif yayinin kaynagi olan export da silinemez.\nHugging Face Hub'a yapilmis bir yayin kaydi silinmez: disari cikmis\nagirliklarin izi kaybolmamali (depo Hub'dan ayrica silinir).",
+        "description": "Outputs in MinIO and artifact records are deleted; this is audited.\n\nA running (queued/preparing/running) export cannot be deleted: cancel it\nfirst. An export that is the source of another active publish cannot be\ndeleted either. The record of a publish to the Hugging Face Hub is not\ndeleted: the trace of weights that went outside must not be lost (the repo\nis deleted from the Hub separately).",
         "operationId": "delete_export_api_v1_exports__export_id__delete_post",
         "parameters": [
           {
@@ -10890,7 +10890,7 @@
           "evaluations"
         ],
         "summary": "Degerlendirme setini sil (kosulari ve sonuclariyla)",
-        "description": "Onay icin setin adi birebir yazilir. Gold set ve calisan\ndegerlendirmesi olan set silinmez; setin veri seti silinmez.",
+        "description": "The suite's name is typed exactly for confirmation. A gold set and a suite\nwith a running evaluation are not deleted; the suite's dataset is not deleted.",
         "operationId": "delete_suite_api_v1_evaluation_suites__suite_id__delete_post",
         "parameters": [
           {
@@ -11327,7 +11327,7 @@
           "evaluations"
         ],
         "summary": "Suite'in versiyonlar boyunca trendi",
-        "description": "Tek bir sonuc bir egri degildir.\n\nIki degerlendirme karsilastirilabiliyordu ama \"bu suite son on\nversiyonda nasil gitti\" sorusu yanitsizdi; regresyon ancak sirayla\nbakilinca gorulur.",
+        "description": "A single result is not a curve.\n\nTwo evaluations could be compared, but \"how did this suite do over the last\nten versions\" had no answer; a regression is visible only when looking in order.",
         "operationId": "suite_trend_api_v1_evaluation_suites__suite_id__trend_get",
         "parameters": [
           {
@@ -11417,7 +11417,7 @@
           "evaluations"
         ],
         "summary": "Iki degerlendirmenin ornek bazinda farki",
-        "description": "Hangi ORNEKLER kotulesti.\n\nToplam puanin dusmesi neyin bozuldugunu soylemez; ortalama ayni\nkalirken yarisinin duzelip yarisinin bozulmasi da mumkundur.",
+        "description": "Which SAMPLES got worse.\n\nA drop in the total score does not say what broke; the average can also stay\nthe same while half improves and half gets worse.",
         "operationId": "prediction_diff_api_v1_evaluation_runs__eval_run_id__diff_get",
         "parameters": [
           {
@@ -11644,7 +11644,7 @@
           "labeling"
         ],
         "summary": "Yargic gecerliligi icin insan referans kumesi olustur",
-        "description": "Tamamlanmis bir degerlendirmeden insan referans kumesi uretir.\n\nYargicin gecerliligi bugune kadar yalnizca KENDI ic tutarliligina\ndayaniyordu. Tutarli, tarafsiz ve okunabilir bir yargic yine de\nyanlis olabilir - tutarli bicimde yanlis. Bunu ancak disaridan bir\nolcut soyler.\n\nUretilen gorevlerde yargicin puani GORUNMEZ: gorulse insanin puani\nona demirlenir ve kappa uyumu degil etkiyi olcerdi.",
+        "description": "Produce a human reference set from a completed evaluation.\n\nUntil now the judge's validity rested only on its OWN internal consistency.\nA consistent, unbiased and readable judge can still be wrong - consistently\nwrong. Only an outside measure can tell that.\n\nIn the produced tasks the judge's score is NOT VISIBLE: if it were, the human's\nscore would anchor on it and kappa would measure influence, not agreement.",
         "operationId": "create_judge_reference_api_v1_labeling_judge_reference_post",
         "parameters": [
           {
@@ -11704,7 +11704,7 @@
           "labeling"
         ],
         "summary": "Insan referansiyla yargic uyumunu hesapla ve degerlendirmeye yaz",
-        "description": "Kappa'yi hesaplar ve kaynak degerlendirmenin hukmunu YENILER.\n\nHukum yenilenmezse yargic \"olculmedi\" damgasini tasimaya devam\nederdi - olcum yapilmis olmasina ragmen.",
+        "description": "Compute kappa and RENEW the verdict of the source evaluation.\n\nIf the verdict were not renewed, the judge would keep carrying the \"not\nmeasured\" stamp - even though the measurement was made.",
         "operationId": "compute_judge_agreement_api_v1_labeling_projects__label_project_id__judge_agreement_post",
         "parameters": [
           {
@@ -12412,7 +12412,7 @@
           "labeling"
         ],
         "summary": "Transcript duzeltme gorevinin ses dosyasi icin sureli adres",
-        "description": "Tarayicidaki oynatici icin: `<audio src>` Authorization basligi\ngonderemez; yonlendiren uc 401 donerdi. Arayuz adresi bu uctan kimlikle\nalir, oynatici S3'ten (CSP `media-src`) dogrudan okur.",
+        "description": "For the player in the browser: `<audio src>` cannot send an Authorization\nheader; a redirecting endpoint would return 401. The UI gets the address from\nthis endpoint with credentials, and the player reads directly from S3 (CSP\n`media-src`).",
         "operationId": "task_audio_url_api_v1_labeling_tasks__task_id__audio_url_get",
         "parameters": [
           {
@@ -12474,7 +12474,7 @@
           "infrastructure"
         ],
         "summary": "GPU kartlari (kart secici)",
-        "description": "Isi alacak makinenin kartlari. Egitim ve oturum formundaki kart secici\nyalnizca birden fazla kart varsa gorunur (`multi_gpu`).",
+        "description": "Cards of the machine that will take the job. The card picker in the training\nand session forms is shown only if there is more than one card (`multi_gpu`).",
         "operationId": "devices_api_v1_infrastructure_devices_get",
         "parameters": [
           {
@@ -12577,7 +12577,7 @@
           "infrastructure"
         ],
         "summary": "GPU telemetri zaman serisi",
-        "description": "Pencerenin EN YENI `limit` ornegi, zamana gore artan sirada.\n\nEskiden artan sirada LIMIT uygulaniyordu: pencere `limit`'ten fazla\nornek icerdiginde (5 sn aralikla 60 dk = 720 ornek, varsayilan 500)\nen YENI ornekler dusuyor ve grafik son ~18 dakikayi gostermiyordu.\n\n`after_ts` ile istemci yalnizca son gordugu ornekten sonrakileri\nceker; her yoklamada tum pencere yeniden gonderilmez.",
+        "description": "The NEWEST `limit` samples of the window, in ascending time order.\n\nLIMIT used to be applied in ascending order: when the window held more than\n`limit` samples (60 min at 5 s intervals = 720 samples, default 500), the\nNEWEST samples were dropped and the chart did not show the last ~18 minutes.\n\nWith `after_ts` the client fetches only the samples after the last one it saw;\nthe whole window is not resent on every poll.",
         "operationId": "telemetry_api_v1_infrastructure_telemetry_get",
         "parameters": [
           {
@@ -12727,7 +12727,7 @@
           "infrastructure"
         ],
         "summary": "Orphan job'lar ve devam onerisi",
-        "description": "En yeni `limit` orphan is; her birinin son kosusu TEK sorguda.\n\nEskiden liste sinirsizdi ve her is icin ayri bir kosu sorgusu\natiliyordu (N+1); ekran bunu 30 sn'de bir yokluyor. Yalnizca\ngorulebilir projelerin isleri (ad, hata mesaji, proje kimligi).",
+        "description": "The newest `limit` orphaned jobs; the last run of each in ONE query.\n\nThe list used to be unbounded and a separate run query was sent for each job\n(N+1); the screen polls it every 30 s. Only jobs of visible projects (name,\nerror message, project id).",
         "operationId": "orphans_api_v1_infrastructure_orphans_get",
         "parameters": [
           {
@@ -12794,7 +12794,7 @@
           "infrastructure"
         ],
         "summary": "Kaydi olmayan checkpoint nesneleri (deneme; hicbir sey silinmez)",
-        "description": "Nesne deposunda olup veritabaninda karsiligi olmayan checkpoint onekleri.\n\nSilme ayri ve onayli bir adimdir (`.../purge`): once ne silinecegi ve ne\nkadar yer acilacagi gorulur.",
+        "description": "Checkpoint prefixes that are in the object store but have no database record.\n\nDeletion is a separate, confirmed step (`.../purge`): first you see what will be\ndeleted and how much space will be freed.",
         "operationId": "unregistered_checkpoints_api_v1_infrastructure_storage_unregistered_checkpoints_get",
         "parameters": [
           {
@@ -12846,7 +12846,7 @@
           "infrastructure"
         ],
         "summary": "Onaylanan kayit disi checkpoint oneklerini sil",
-        "description": "Yalnizca denemede listelenen VE hala kaydi olmayan onekler silinir.",
+        "description": "Only prefixes that were listed in the dry run AND still have no record are deleted.",
         "operationId": "purge_unregistered_checkpoints_api_v1_infrastructure_storage_unregistered_checkpoints_purge_post",
         "parameters": [
           {
@@ -12908,7 +12908,7 @@
           "dashboard"
         ],
         "summary": "Menu rozetleri ve sistem nabzi (hafif)",
-        "description": "Her sayfada acik duran menu icin TEK ve hafif istek.\n\nEskiden kenar cubugu her 10 saniyede tam altyapi ozetini (dugumler,\ntelemetri, host ajani, kuyruk listesi) cekiyordu; menude calisan is ve\nbekleyen onay sayisi ise hic yoktu. Burada yalnizca sayilar doner.",
+        "description": "A SINGLE, light request for the menu that stays open on every page.\n\nThe sidebar used to fetch the full infrastructure summary (nodes, telemetry,\nhost agent, queue list) every 10 seconds; yet the menu had no count of running\njobs or pending approvals at all. Only counts are returned here.",
         "operationId": "pulse_api_v1_dashboard_pulse_get",
         "parameters": [
           {
@@ -13270,7 +13270,7 @@
           "audit"
         ],
         "summary": "Denetim kaydini disa aktar (JSONL / CSV)",
-        "description": "Kayitlar parca parca, eskiden yeniye akitilir; bellege toplanmaz.\n\nDisa aktarimin KENDISI de kayda gecer: denetim kaydini kimin ne zaman\ndisari aldigi, kaydin kendisi kadar onemlidir.",
+        "description": "Records are streamed in chunks, oldest to newest; they are not collected in memory.\n\nThe export ITSELF is recorded too: who took the audit log out and when is as\nimportant as the log itself.",
         "operationId": "export_audit_logs_api_v1_audit_logs_export_get",
         "parameters": [
           {
@@ -13397,7 +13397,7 @@
           "audit"
         ],
         "summary": "Filtrelenebilir degerler ve sayilari",
-        "description": "Arayuzun filtre kutularini dolduran degerler.\n\nListe KAYNAK KODDAN gelir (`AuditAction`), yalnizca veritabaninda\ngorulenlerden degil: arayuzde elle tutulan bir kopya vardi ve 39\nislemin 19'unu iceriyordu; kalanlar hic filtrelenemiyordu. Sayilar\nveritabanindan gelir, boylece hangi islemin kaydi oldugu gorulur.",
+        "description": "Values that fill the UI's filter boxes.\n\nThe list comes FROM THE SOURCE CODE (`AuditAction`), not only from what is seen\nin the database: the UI had a hand-kept copy that contained 19 of the 39\nactions; the rest could not be filtered at all. Counts come from the database,\nso it is visible which action has records.",
         "operationId": "list_facets_api_v1_audit_logs_facets_get",
         "parameters": [
           {
@@ -13449,7 +13449,7 @@
           "credentials"
         ],
         "summary": "Kimlik bilgisi durumlari",
-        "description": "Durum bilgisi okunabilir; degistirmek admin gerektirir.\n\nArastirmaci, token'in tanimli olup olmadigini gormeden neden kapali bir\nmodeli secemedigini anlayamaz. Deger yine de gorunmez.",
+        "description": "Status is readable; changing it needs admin.\n\nWithout seeing whether the token is set, a researcher cannot understand why\nthey cannot choose a gated model. The value still stays hidden.",
         "operationId": "list_credentials_api_v1_credentials_get",
         "parameters": [
           {
@@ -13627,7 +13627,7 @@
           "credentials"
         ],
         "summary": "Kayitli token'i servise karsi sina",
-        "description": "Token'i gercek servise sorar (Hugging Face whoami, kapali depo HEAD, Kaggle).\n\nHicbir sey yazilmaz ya da yayinlanmaz; agirlik indirilmez. Token degeri\nyanita, loga ve denetim kaydina girmez.",
+        "description": "Check the token against the real service (Hugging Face whoami, gated repo HEAD,\nKaggle).\n\nNothing is written or published; no weights are downloaded. The token value\ndoes not go into the response, the log or the audit record.",
         "operationId": "test_credential_api_v1_credentials__name__test_post",
         "parameters": [
           {
@@ -13686,7 +13686,7 @@
           "rag"
         ],
         "summary": "Parcalama ayarlarini korpus olusturmadan dene",
-        "description": "Ayarlarin ne uretecegini gosterir; HICBIR SEY KAYDEDILMEZ.\n\nParcalama geri alinamaz bir karardir (korpustan gomme uretilir,\ndegerlendirme ona baglanir). Ayarlari once burada denemek, yanlis\n`text_field` ile bos bir korpus kurmayi da onler.",
+        "description": "Show what the settings would produce; NOTHING IS SAVED.\n\nChunking is a decision that cannot be undone (embeddings are produced from\nthe corpus, evaluation is tied to it). Trying the settings here first also\nprevents building an empty corpus with the wrong `text_field`.",
         "operationId": "chunk_preview_api_v1_rag_chunk_preview_post",
         "parameters": [
           {
@@ -13942,7 +13942,7 @@
           "rag"
         ],
         "summary": "Korpusu sil (ad dogrulamasi gerekir)",
-        "description": "Korpusu ve ona bagli HER SEYI kalici olarak siler.\n\nBu uc, platformun en yikici silme islemiydi ve en az korunani:\nproje arsivlemek, veri seti arsivlemek, model versiyonu arsivlemek\nve checkpoint silmek adin birebir yazilmasini isterken burada\nhicbir onay yoktu. Uctan uca testte yanlis `confirm_name` ile korpus\nsilindi ve 200 dondu - cunku alan hic okunmuyordu.\n\nUstelik digerleri ARSIVLER (geri alinabilir), bu SILER: parcalar,\nindeksler, gommeler ve degerlendirmeler cascade ile gider. Geri\ndonusu olmayan islem, daha az degil DAHA COK onay ister.",
+        "description": "Permanently delete the corpus and EVERYTHING tied to it.\n\nThis endpoint was the platform's most destructive delete and the least\nprotected: archiving a project, archiving a dataset, archiving a model version\nand deleting a checkpoint require typing the name exactly, while here there was\nno confirmation at all. In the end-to-end test a corpus was deleted with the\nwrong `confirm_name` and 200 came back - because the field was never read.\n\nOn top of that, the others ARCHIVE (can be undone), this one DELETES: chunks,\nindexes, embeddings and evaluations go with the cascade. An operation that\ncannot be undone needs MORE confirmation, not less.",
         "operationId": "delete_corpus_api_v1_rag_corpora__corpus_id__delete",
         "parameters": [
           {
@@ -14438,7 +14438,7 @@
           "rag"
         ],
         "summary": "Belgelerle sohbet: indekste canli arama",
-        "description": "Sorgu, indeksi kuran modeli sunan gomme oturumunda gomulur; istenirse\nadaylar yeniden siralanir. Gelistirme amaclidir (ADR-0016).",
+        "description": "The query is embedded in the embedding session serving the model that built the\nindex; candidates are reranked if requested. For development (ADR-0016).",
         "operationId": "search_index_api_v1_rag_indexes__index_id__search_post",
         "parameters": [
           {
@@ -14508,7 +14508,7 @@
           "rag"
         ],
         "summary": "Cevap getirilen parcalara dayaniyor mu (kelime destegi, kaynakta olmayan sayilar)",
-        "description": "Durumsuz: belgelerle sohbet her RAG cevabini bununla denetler.\n\nUctan uca degerlendirme ayni fonksiyonu kullanir (rag_runner); sohbette\ngorulen gosterge olculen gostergeyle aynidir.",
+        "description": "Stateless: chat with documents checks every RAG answer with this.\n\nThe end-to-end evaluation uses the same function (rag_runner); the indicator\nseen in chat is the same as the measured indicator.",
         "operationId": "check_grounding_api_v1_rag_grounding_post",
         "parameters": [
           {
@@ -14568,7 +14568,7 @@
           "rag"
         ],
         "summary": "Sorgu kumesini bir veri setinin kolonlarindan olustur",
-        "description": "Her sorunun ilgili parcalari, kaynak metninin korpustaki parcalaridir.\n\nElle ilgi etiketi hazirlamak RAG'in en zahmetli adimidir; soru-cevap veri\nsetleri cogu zaman sorunun uretildigi metni de tasir (hukuk: `context`).",
+        "description": "The relevant chunks of each question are the chunks of its source text in the corpus.\n\nPreparing relevance labels by hand is the most laborious step of RAG; QA\ndatasets often also carry the text the question was generated from (legal:\n`context`).",
         "operationId": "create_query_set_from_dataset_api_v1_rag_corpora__corpus_id__query_sets_from_dataset_post",
         "parameters": [
           {
@@ -14888,7 +14888,7 @@
           "rag"
         ],
         "summary": "Iki degerlendirmeyi karsilastir",
-        "description": "Taban model ile ince ayarli modeli yan yana koyar.\n\nBu ucun tum anlami budur: platform bir retriever egitiyor ve bu, onun\ngercekten daha iyi olup olmadigini soyleyen tek yerdir.",
+        "description": "Put the base model and the fine-tuned model side by side.\n\nThis is the whole point of this endpoint: the platform trains a retriever,\nand this is the only place that says whether it is really better.",
         "operationId": "compare_api_v1_rag_evaluations_compare_post",
         "parameters": [
           {
@@ -14999,7 +14999,7 @@
           "inference"
         ],
         "summary": "Oturum kapasitesi",
-        "description": "Acik oturumlarin tuttugu bellek (tahmin) ve host'un olculen bos bellegi.",
+        "description": "Memory held by open sessions (estimate) and the host's measured free memory.",
         "operationId": "capacity_api_v1_inference_capacity_get",
         "parameters": [
           {
@@ -15212,7 +15212,7 @@
           "inference"
         ],
         "summary": "Ayni ayarlarla yeni oturum hazirla",
-        "description": "Durmus ya da basarisiz bir oturumun kaynagi, motor ayarlari ve omruyle\nYENI bir oturum; formu bastan doldurmak gerekmez. Eski kayit (sohbet\nraporu, olcumler) oldugu gibi kalir.",
+        "description": "A NEW session with the source, engine settings and lifetime of a stopped or\nfailed session; no need to fill in the form from scratch. The old record (chat\nreport, measurements) stays as it is.",
         "operationId": "relaunch_session_api_v1_inference_sessions__session_id__relaunch_post",
         "parameters": [
           {
@@ -15329,7 +15329,7 @@
           "inference"
         ],
         "summary": "Bitmis oturumu sil",
-        "description": "Yalnizca bitmis (durmus/basarisiz) oturum silinir. Olcumler (degerlendirme,\nkapasite) oturumun kimligini kendi kayitlarinda tasir; silinmez.",
+        "description": "Only a finished (stopped/failed) session is deleted. Measurements (evaluation,\ncapacity) carry the session's id in their own records; they are not deleted.",
         "operationId": "delete_session_api_v1_inference_sessions__session_id__delete",
         "parameters": [
           {
@@ -16026,7 +16026,7 @@
           "inference"
         ],
         "summary": "Talimat izleme sinamasi baslat",
-        "description": "Sabit sinama setini (dil, bicim, uzunluk) oturuma gonderir; sicaklik 0.",
+        "description": "Send the fixed probe set (language, format, length) to the session; temperature 0.",
         "operationId": "create_instruction_probe_api_v1_inference_sessions__session_id__instruction_probes_post",
         "parameters": [
           {
@@ -16356,7 +16356,7 @@
           "views"
         ],
         "summary": "Gorunum kaydet",
-        "description": "Ayni adla kayit GUNCELLER: kullanici \"Kaydet\"e ikinci kez bastiginda\nikinci bir kopya degil, guncel filtre beklenir.",
+        "description": "A record with the same name is UPDATED: when the user presses \"Save\" a second\ntime, they expect the current filter, not a second copy.",
         "operationId": "create_view_api_v1_saved_views_post",
         "parameters": [
           {
@@ -16519,7 +16519,7 @@
           "auth"
         ],
         "summary": "API token'larim",
-        "description": "Token'larin KENDISI donmez; yalnizca onek, kapsam ve tarihler.",
+        "description": "The tokens THEMSELVES are not returned; only the prefix, scope and dates.",
         "operationId": "list_tokens_api_v1_api_tokens_get",
         "parameters": [
           {
@@ -16582,7 +16582,7 @@
           "auth"
         ],
         "summary": "API token'i olustur",
-        "description": "Token BU YANITTA bir kez gorunur ve bir daha hicbir yerde gorunmez.\n\nVeritabaninda yalnizca ozeti durur; kaybedilen token geri\ngetirilemez, iptal edilip yenisi olusturulur.",
+        "description": "The token appears once IN THIS RESPONSE and never appears anywhere again.\n\nOnly its digest is in the database; a lost token cannot be recovered, it is\nrevoked and a new one is created.",
         "operationId": "create_token_api_v1_api_tokens_post",
         "parameters": [
           {
@@ -17398,7 +17398,7 @@
           "webhooks"
         ],
         "summary": "Deneme bildirimi gonder",
-        "description": "Aliciyi kurarken imza denetimini denemek icin. Gercek olay uretmez.",
+        "description": "For trying out signature verification while setting up the receiver. Produces no\nreal event.",
         "operationId": "test_webhook_api_v1_webhooks__webhook_id__test_post",
         "parameters": [
           {
@@ -17619,7 +17619,7 @@
         "additionalProperties": true,
         "type": "object",
         "title": "AlertmanagerPayload",
-        "description": "Alertmanager webhook govdesi (surum 4); yalnizca `alerts` okunur."
+        "description": "Alertmanager webhook body (version 4); only `alerts` is read."
       },
       "AnnotationCreate": {
         "properties": {
@@ -17794,7 +17794,7 @@
           "repo_id"
         ],
         "title": "BaseModelCreate",
-        "description": "Onaylanmis onizleme kataloga yazilir."
+        "description": "The confirmed preview is written to the catalog."
       },
       "BaseModelDeleteOut": {
         "properties": {
@@ -18252,7 +18252,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "BenchmarkCreate",
-        "description": "Kapasite olcumu (DGX Spark kilavuzu Faz 5 ile ayni sorular)."
+        "description": "Capacity measurement (the same questions as Phase 5 of the DGX Spark guide)."
       },
       "BenchmarkOut": {
         "properties": {
@@ -18643,7 +18643,7 @@
         },
         "type": "object",
         "title": "CapacityRequest",
-        "description": "Kapasite hesabi girdisi.\n\nDonanim ya katalog anahtariyla (`hardware_profile`) ya da elle\n(`custom_hardware`) verilir; ikisi de yoksa varsayilan profil kullanilir."
+        "description": "Input of the capacity calculation.\n\nHardware is given either by catalog key (`hardware_profile`) or by hand\n(`custom_hardware`); if neither is given, the default profile is used."
       },
       "CapacityResponse": {
         "properties": {
@@ -18990,7 +18990,7 @@
           "rows_missing_text_field"
         ],
         "title": "ChunkPreviewOut",
-        "description": "Ayarlarin sonucu. Ornekleme yapildiysa bu ACIKCA bildirilir."
+        "description": "Result of the settings. If sampling was done, this is stated EXPLICITLY."
       },
       "ChunkPreviewRequest": {
         "properties": {
@@ -19059,7 +19059,7 @@
           "dataset_version_id"
         ],
         "title": "ChunkPreviewRequest",
-        "description": "Korpus OLUSTURMADAN parcalama ayarlarini denemek icin."
+        "description": "To try chunking settings WITHOUT CREATING a corpus."
       },
       "ComparisonRequest": {
         "properties": {
@@ -19301,7 +19301,7 @@
           "status"
         ],
         "title": "CredentialCheckOut",
-        "description": "Tek bir sinama sonucu: metni arayuz `credentialCheck.<code>` ile kurar."
+        "description": "A single check result: the UI builds the text with `credentialCheck.<code>`."
       },
       "CredentialIn": {
         "properties": {
@@ -19425,7 +19425,7 @@
           "source"
         ],
         "title": "CredentialStatusOut",
-        "description": "Bir sirrin durumu. Deger yerine yalnizca maskeli ipucu doner."
+        "description": "Status of a secret. Only a masked hint is returned instead of the value."
       },
       "CredentialTestOut": {
         "properties": {
@@ -19495,7 +19495,7 @@
           "checks"
         ],
         "title": "CredentialTestOut",
-        "description": "Token'in gercek servise karsi sinanmasi. Token degeri yer almaz."
+        "description": "Test of the token against the real service. The token value is not included."
       },
       "CustomHardwareIn": {
         "properties": {
@@ -19572,7 +19572,7 @@
           "accelerator_memory_mb"
         ],
         "title": "CustomHardwareIn",
-        "description": "Kullanicinin elle tanimladigi veya olculen donanim."
+        "description": "Hardware defined by hand by the user, or measured."
       },
       "DataClassification": {
         "type": "string",
@@ -19978,7 +19978,7 @@
           "tabular"
         ],
         "title": "DatasetFormat",
-        "description": "Bolum 6.3'teki dosya formati sozlesmeleri."
+        "description": "File format contracts from Section 6.3."
       },
       "DatasetListItem": {
         "properties": {
@@ -20133,7 +20133,7 @@
           "updated_at"
         ],
         "title": "DatasetListItem",
-        "description": "Liste satiri: son versiyon ozeti yanitla gelir.\n\nEskiden liste sayfasi her satir icin ayri bir versiyon listesi cekiyordu\n(25 satirlik sayfada 26 istek) ve yalnizca ilkini kullaniyordu."
+        "description": "List row: the latest version summary comes with the response.\n\nThe list page used to fetch a separate version list for each row\n(26 requests for a 25-row page) and used only the first one."
       },
       "DatasetOut": {
         "properties": {
@@ -20712,7 +20712,7 @@
           "confirm_name"
         ],
         "title": "DeleteConfirmation",
-        "description": "Yikici islemler icin: kaynak adinin elle yazilmasi (Bolum 13.2)."
+        "description": "For destructive operations: the resource name typed by hand (Section 13.2)."
       },
       "DeletionResult": {
         "properties": {
@@ -20798,7 +20798,7 @@
           "resident_fraction"
         ],
         "title": "DeviceOption",
-        "description": "Oturum formundaki kart secenegi (services/gpu_devices)."
+        "description": "Card option in the session form (services/gpu_devices)."
       },
       "DiffExample": {
         "properties": {
@@ -21121,7 +21121,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -21289,7 +21289,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -21582,7 +21582,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -21759,7 +21759,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -21928,7 +21928,7 @@
           "size_bytes"
         ],
         "title": "ExportDownload",
-        "description": "Listeden dogrudan indirilebilecek ana dosya."
+        "description": "The main file that can be downloaded directly from the list."
       },
       "ExportJobDetail": {
         "properties": {
@@ -22125,7 +22125,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -22314,7 +22314,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -22561,7 +22561,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -22577,7 +22577,7 @@
           "failure"
         ],
         "title": "ExportListItem",
-        "description": "Liste satiri: hash yerine \"model adi vN\" ve indirme bilgisi.\n\nEskiden liste yalnizca versiyon kimligini veriyordu; kullanici hangi\nmodelin disa aktarimi oldugunu bir UUID'den cikarmaya calisiyordu."
+        "description": "List row: \"model name vN\" instead of a hash, and download info.\n\nThe list used to give only the version id; the user tried to work out from a\nUUID which model the export belonged to."
       },
       "ExportQuantizationOut": {
         "properties": {
@@ -22684,7 +22684,7 @@
           "message"
         ],
         "title": "FailureOut",
-        "description": "`error_message`in kodlu ozeti ve AYRI ham ciktisi.\n\n`error_message` degismez; bu alan arayuzun ozeti kendi dilinde kurmasi\nve konteyner ciktisini ayri gostermesi icindir."
+        "description": "Coded summary of `error_message` and the SEPARATE raw output.\n\n`error_message` is unchanged; this field lets the UI build the summary in its\nown language and show the container output separately."
       },
       "FileNode": {
         "properties": {
@@ -22946,7 +22946,7 @@
           "sample"
         ],
         "title": "FormatDetectRequest",
-        "description": "Dosyanin ilk satirlari. Tum dosya gonderilmez; yukleme ayri yapilir."
+        "description": "The first lines of the file. The whole file is not sent; upload is separate."
       },
       "GenerationConfig": {
         "properties": {
@@ -22980,7 +22980,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "GenerationConfig",
-        "description": "Uctan uca olcumde yanit uretimi."
+        "description": "Answer generation in the end-to-end measurement."
       },
       "GenerationSample": {
         "properties": {
@@ -23104,7 +23104,7 @@
           "contexts"
         ],
         "title": "GroundingRequest",
-        "description": "Cevap getirilen parcalara dayaniyor mu (services/rag_grounding.py)."
+        "description": "Whether the answer is grounded in the retrieved chunks (services/rag_grounding.py)."
       },
       "HTTPValidationError": {
         "properties": {
@@ -23590,7 +23590,7 @@
           "context_length"
         ],
         "title": "HubImportPreview",
-        "description": "Kataloga ne yazilacaginin ONIZLEMESI. Hicbir sey kaydedilmez."
+        "description": "PREVIEW of what will be written to the catalog. Nothing is saved."
       },
       "HubImportRequest": {
         "properties": {
@@ -23607,7 +23607,7 @@
           "repo_id"
         ],
         "title": "HubImportRequest",
-        "description": "Hugging Face repo kimligi. Komut degil, veri."
+        "description": "Hugging Face repo id. Data, not a command."
       },
       "IndexCreate": {
         "properties": {
@@ -23830,7 +23830,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -23923,7 +23923,7 @@
           "fraction_cap"
         ],
         "title": "InferenceCapacity",
-        "description": "Oturumlarin tuttugu bellek: olculen (host) ve tahmin edilen ayri."
+        "description": "Memory held by sessions: measured (host) and estimated, separately."
       },
       "InferenceFeasibilityOut": {
         "properties": {
@@ -24131,7 +24131,7 @@
           "presets"
         ],
         "title": "InferenceOptions",
-        "description": "Bu kurulumda oturumun nasil acilacagi (arayuz formu buna gore kurulur)."
+        "description": "How a session is opened on this install (the UI form is built from this)."
       },
       "JobCreate": {
         "properties": {
@@ -24292,7 +24292,7 @@
           "model_deleted"
         ],
         "title": "JobDeleteResult",
-        "description": "Egitim silmenin sonucu."
+        "description": "Result of deleting a training job."
       },
       "JobDetail": {
         "properties": {
@@ -24573,7 +24573,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -24850,7 +24850,7 @@
                 "type": "null"
               }
             ],
-            "description": "Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez).",
+            "description": "Code of the error summary and the SEPARATE raw output (`error_message` is unchanged).",
             "readOnly": true
           }
         },
@@ -24921,7 +24921,7 @@
           "eval_run_id"
         ],
         "title": "JudgeReferenceCreate",
-        "description": "Yargic gecerliligi icin insan referans kumesi istegi."
+        "description": "Request for a human reference set for judge validity."
       },
       "LabelProjectCreate": {
         "properties": {
@@ -25255,7 +25255,7 @@
           "status"
         ],
         "title": "LabelTaskOut",
-        "description": "Etiketleyiciye giden gorev.\n\n`is_golden` ve `expected_value_json` BILINCLI OLARAK yok. Altin\nornek oldugu belli olan bir gorev, altin ornek DEGILDIR: etiketleyici\nona daha dikkatli bakar ve olculen sey siradan gorevlerdeki dikkat\nolmaktan cikar."
+        "description": "Task sent to the labeler.\n\n`is_golden` and `expected_value_json` are DELIBERATELY absent. A task that is\nvisibly a golden example is NOT a golden example: the labeler looks at it more\ncarefully and what is measured is no longer the attention on ordinary tasks."
       },
       "LocalModelCandidateOut": {
         "properties": {
@@ -25306,7 +25306,7 @@
           "file_count"
         ],
         "title": "LocalModelCandidateOut",
-        "description": "Kataloga eklenebilecek yerel model (dosya bilgisi; agirlik okunmaz)."
+        "description": "Local model that can be added to the catalog (file info; weights are not read)."
       },
       "LocalModelImportRequest": {
         "properties": {
@@ -25406,7 +25406,7 @@
           "path"
         ],
         "title": "LocalModelPathRequest",
-        "description": "Sunucudaki mutlak yol. Komut degil, veri: tanimli koklerin disi reddedilir."
+        "description": "Absolute path on the server. Data, not a command: paths outside the defined roots\nare rejected."
       },
       "LocalModelPreview": {
         "properties": {
@@ -25607,7 +25607,7 @@
           "context_length"
         ],
         "title": "LocalModelPreview",
-        "description": "Kataloga ne yazilacaginin ONIZLEMESI. Hicbir sey kaydedilmez."
+        "description": "PREVIEW of what will be written to the catalog. Nothing is saved."
       },
       "LocalModelRootOut": {
         "properties": {
@@ -25631,7 +25631,7 @@
           "writable"
         ],
         "title": "LocalModelRootOut",
-        "description": "Taranan kok: yerel model dizini ya da Ollama deposu."
+        "description": "Scanned root: the local model directory or the Ollama store."
       },
       "LocalUploadChunkOut": {
         "properties": {
@@ -25668,7 +25668,7 @@
           "format"
         ],
         "title": "LocalUploadComplete",
-        "description": "Yukleme taramaya acildi; bu yol incelenip kataloga eklenir."
+        "description": "The upload was opened for scanning; this path is inspected and added to the catalog."
       },
       "LocalUploadFileIn": {
         "properties": {
@@ -25940,7 +25940,7 @@
           "electricity_price_per_kwh"
         ],
         "title": "MakeOrBuyRequest",
-        "description": "Yap/satin al hesabinin girdileri.\n\nThroughput ISTENMEZ: platformun kendi kosularindan olculur. Fiyatlar\nise makineye, ulkeye ve tarihe gore degisir; bu yuzden kullanicidan\nalinir ve varsayilan uydurulmaz."
+        "description": "Inputs of the make-or-buy calculation.\n\nThroughput is NOT ASKED for: it is measured from the platform's own runs.\nPrices depend on the machine, country and date; so they are taken from the\nuser and no default is made up."
       },
       "MakeOrBuyResponse": {
         "properties": {
@@ -26205,7 +26205,7 @@
           "expires_in"
         ],
         "title": "MfaChallengeResponse",
-        "description": "Parola dogru; oturum ikinci adimdan sonra acilir.\n\n`purpose=verify`: kod istenir (`POST /auth/mfa/verify`).\n`purpose=setup`: rol icin MFA zorunlu ve kurulmamis; once kurulur\n(`/auth/mfa/enroll/start` ve `/finish`)."
+        "description": "Password is correct; the session opens after the second step.\n\n`purpose=verify`: a code is required (`POST /auth/mfa/verify`).\n`purpose=setup`: MFA is mandatory for the role and not set up; set it up first\n(`/auth/mfa/enroll/start` and `/finish`)."
       },
       "MfaCodeRequest": {
         "properties": {
@@ -26285,7 +26285,7 @@
           "recovery_codes"
         ],
         "title": "MfaEnabledResponse",
-        "description": "MFA acildi: diger oturumlar kapandi, bu oturum yeni belirtecle surer."
+        "description": "MFA turned on: other sessions were closed, this session continues with a new token."
       },
       "MfaRecoveryCodesOut": {
         "properties": {
@@ -26302,7 +26302,7 @@
           "recovery_codes"
         ],
         "title": "MfaRecoveryCodesOut",
-        "description": "Kurtarma kodlari YALNIZCA bu yanitta gorunur; saklanmaz."
+        "description": "Recovery codes appear ONLY in this response; they are not stored."
       },
       "MfaSetupOut": {
         "properties": {
@@ -26331,7 +26331,7 @@
           "account"
         ],
         "title": "MfaSetupOut",
-        "description": "Kimlik dogrulayici uygulamaya girilecek sir: YALNIZCA kurulumda bir kez."
+        "description": "Secret to enter in the authenticator app: ONLY once, during setup."
       },
       "MfaSetupRequest": {
         "properties": {
@@ -26664,7 +26664,7 @@
           "created_at"
         ],
         "title": "ModelListItem",
-        "description": "Liste satiri: son versiyonun ozeti ve versiyon sayisi.\n\nEskiden Modeller sayfasi her kart icin ayri bir versiyon listesi\ncekiyordu (20 modelde 21 istek), yalnizca ilk bes versiyonu gosterip\ngerisini sessizce kesiyordu ve istek bitene kadar \"Kayit yok\" diyordu."
+        "description": "List row: summary of the latest version and the version count.\n\nThe Models page used to fetch a separate version list for every card (21\nrequests for 20 models), showed only the first five versions, silently cut\nthe rest and said \"No records\" until the request finished."
       },
       "ModelVersionCreate": {
         "properties": {
@@ -26728,7 +26728,7 @@
           "source_run_id"
         ],
         "title": "ModelVersionCreate",
-        "description": "Kosudan model versiyonu.\n\nModel iki yoldan biriyle secilir: mevcut modelin kimligi\n(`fine_tuned_model_id`) ya da bir ad (`model_name`). Ad verilirse ayni\nprojede o adda model yoksa olusturulur; gorev tipi ve modalite kosunun\nsablonundan alinir. Egitimden once \"uretilecek model adi\" yazilmamis bir\nkosu eskiden registry'ye hic giremiyordu."
+        "description": "Model version from a run.\n\nThe model is chosen in one of two ways: the id of an existing model\n(`fine_tuned_model_id`) or a name (`model_name`). If a name is given and no\nmodel with that name exists in the same project, it is created; the task type\nand modality are taken from the run's template. A run without a \"model name\nto produce\" written before training could never get into the registry before."
       },
       "ModelVersionDetail": {
         "properties": {
@@ -27812,7 +27812,7 @@
           "message"
         ],
         "title": "PreviewWarning",
-        "description": "Onizleme uyarisi: makine kodu + okunabilir aciklama."
+        "description": "Preview warning: machine code + readable explanation."
       },
       "ProbeRunOut": {
         "properties": {
@@ -27918,7 +27918,7 @@
           "probe_count": {
             "type": "integer",
             "title": "Probe Count",
-            "description": "Setteki sinama sayisi: arayuz ilerlemeyi bununla gosterir.",
+            "description": "Number of probes in the set: the UI shows progress with this.",
             "readOnly": true
           }
         },
@@ -27940,7 +27940,7 @@
           "probe_count"
         ],
         "title": "ProbeRunOut",
-        "description": "Talimat izleme sinamasi: sinama basina cevap, karar ve neden; ozet."
+        "description": "Instruction-following probe: per-probe answer, verdict and reason; summary."
       },
       "ProfileNoteOut": {
         "properties": {
@@ -27964,7 +27964,7 @@
           "message"
         ],
         "title": "ProfileNoteOut",
-        "description": "Profil notu: arayuz metni `code` + `detail`'den kendi dilinde kurar."
+        "description": "Profile note: the UI builds the text in its own language from `code` + `detail`."
       },
       "ProjectCreate": {
         "properties": {
@@ -28168,7 +28168,7 @@
           "require_two_person"
         ],
         "title": "ProjectGovernance",
-        "description": "Yalnizca yonetici degistirir: kurali, kuralin bagladigi kisi kapatamaz."
+        "description": "Only an admin changes this: the person a rule binds cannot turn it off."
       },
       "ProjectOut": {
         "properties": {
@@ -28696,7 +28696,7 @@
           "source_field"
         ],
         "title": "QuerySetFromDataset",
-        "description": "Ilgi etiketleri, sorunun KAYNAK METIN kolonundan kurulur (services/rag_query_sets.py)."
+        "description": "Relevance labels are built from the question's SOURCE TEXT column\n(services/rag_query_sets.py)."
       },
       "QuerySetOut": {
         "properties": {
@@ -28766,7 +28766,7 @@
         },
         "type": "object",
         "title": "QuestionnaireUpdate",
-        "description": "Beyan formu guncellemesi: `{soru_anahtari: {answer, not_applicable}}`.\n\nBir anahtara `null` gondermek cevabi siler."
+        "description": "Declaration form update: `{question_key: {answer, not_applicable}}`.\n\nSending `null` for a key deletes the answer."
       },
       "QueueRunning": {
         "properties": {
@@ -28791,7 +28791,7 @@
           "kind"
         ],
         "title": "QueueRunning",
-        "description": "Kuyrugun basinda CALISAN is: tur (egitim, oturum baslatma...) ve adi."
+        "description": "The job RUNNING at the head of the queue: kind (training, session start...) and name."
       },
       "QueueStanding": {
         "properties": {
@@ -28817,7 +28817,7 @@
           "ahead"
         ],
         "title": "QueueStanding",
-        "description": "Kuyruktaki oturumun yeri: 1 = siradaki; 0 = baslatma isi calisiyor."
+        "description": "Position of the session in the queue: 1 = next; 0 = the start job is running."
       },
       "RagSearchHit": {
         "properties": {
@@ -28952,7 +28952,7 @@
           "user"
         ],
         "title": "RagSearchPrompt",
-        "description": "Uctan uca degerlendirmedeki istem: varsayilan sistem istemi ve baglamli soru."
+        "description": "End-to-end evaluation prompt: the default system prompt and the question with context."
       },
       "RagSearchRequest": {
         "properties": {
@@ -29022,7 +29022,7 @@
           "query"
         ],
         "title": "RagSearchRequest",
-        "description": "Belgelerle sohbet: indekste canli arama (ADR-0016)."
+        "description": "Chat with documents: live search in the index (ADR-0016)."
       },
       "RefreshRequest": {
         "properties": {
@@ -29173,7 +29173,7 @@
           "task_type"
         ],
         "title": "RemoteImportRequest",
-        "description": "Onaylanan esleme ile import baslatir."
+        "description": "Start an import with the confirmed mapping."
       },
       "RemoteInspectRequest": {
         "properties": {
@@ -29239,7 +29239,7 @@
           "dataset_format"
         ],
         "title": "RemoteInspectRequest",
-        "description": "Uzak kaynagi inceleme istegi. Hicbir sey kaydedilmez."
+        "description": "Request to inspect a remote source. Nothing is saved."
       },
       "RemoteInspectResult": {
         "properties": {
@@ -30033,7 +30033,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SessionConfig",
-        "description": "Motor ayarlari. Alanlarin cogu yalnizca vLLM'de anlamlidir."
+        "description": "Engine settings. Most fields are meaningful only for vLLM."
       },
       "SessionCreate": {
         "properties": {
@@ -30380,7 +30380,7 @@
           "base_path": {
             "type": "string",
             "title": "Base Path",
-            "description": "OpenAI uyumlu istemcilerin `base_url`'i (Akort API'si uzerinden).",
+            "description": "`base_url` for OpenAI-compatible clients (through the Akort API).",
             "readOnly": true
           },
           "failure": {
@@ -30909,7 +30909,7 @@
           "search_space"
         ],
         "title": "SweepCreate",
-        "description": "Hiperparametre taramasi.\n\n`search_space` alan adindan degerlere esler. Iki bicim kabul edilir:\nliste (`{\"learning_rate\": [1e-5, 5e-5]}`) ya da aralik\n(`{\"lora_r\": {\"min\": 8, \"max\": 32, \"count\": 3}}`)."
+        "description": "Hyperparameter sweep.\n\n`search_space` maps a field name to values. Two forms are accepted:\na list (`{\"learning_rate\": [1e-5, 5e-5]}`) or a range\n(`{\"lora_r\": {\"min\": 8, \"max\": 32, \"count\": 3}}`)."
       },
       "SweepDeleteResult": {
         "properties": {
@@ -30933,7 +30933,7 @@
           "deleted_models"
         ],
         "title": "SweepDeleteResult",
-        "description": "Silmenin sonucu: kac deneme silindi, kaci egitim olarak kaldi."
+        "description": "Result of the deletion: how many trials were deleted, how many stayed as training jobs."
       },
       "SweepDetail": {
         "properties": {
@@ -31302,7 +31302,7 @@
           "search_space"
         ],
         "title": "SweepPlanRequest",
-        "description": "Taramayi olusturmadan on-ucus plani; ad henuz verilmemis olabilir."
+        "description": "Preflight plan without creating the sweep; the name may not be given yet."
       },
       "SweepTrialPlan": {
         "properties": {
@@ -31379,7 +31379,7 @@
           "metric_key"
         ],
         "title": "SweepUpdate",
-        "description": "Siralama metrigi sonradan degistirilebilir; denemeler yeniden kosmaz."
+        "description": "The ranking metric can be changed later; trials do not run again."
       },
       "TaskType": {
         "type": "string",
@@ -31802,7 +31802,7 @@
           "value"
         ],
         "title": "TrendPoint",
-        "description": "Bir suite'in tek bir andaki puani."
+        "description": "A suite's score at a single moment."
       },
       "UnarchiveRequest": {
         "properties": {
@@ -32055,7 +32055,7 @@
         },
         "type": "object",
         "title": "UserPermissions",
-        "description": "Oturumdaki kullanicinin etkin yetkileri (app/core/permissions.py)."
+        "description": "Effective permissions of the signed-in user (app/core/permissions.py)."
       },
       "UserUpdate": {
         "properties": {

@@ -1,16 +1,15 @@
-"""Worker olunce export isi sonsuza dek `queued` kalmamali.
+"""When a worker dies, an export job must not stay `queued` forever.
 
-Canli yasandi (bu duzeltmeleri dogrularken): worker bir export isini
-aldi, eski kodla `ValueError` atti ve terminal duruma gecirmeden oldu.
-Transaction geri alindi, is `queued` olarak kaldi ve arq onu bir daha
-hic dagitmadi.
+This happened live (while verifying these fixes): a worker picked up an export
+job, raised `ValueError` with the old code and died without moving it to a
+terminal state. The transaction was rolled back, the job stayed `queued` and arq
+never dispatched it again.
 
-Daha kotusu: "bu versiyon icin ayni hedefte calisan bir export zaten
-var" koruyucusu devreye girdi ve kullanicinin YENIDEN DENEMESINI de
-engelledi. Hedef kalici olarak tikandi.
+Worse: the "an export for this version is already running on the same target"
+guard kicked in and also blocked the user's RETRY. The target was stuck for good.
 
-Egitim isleri icin bu koruma vardi (`sweep_orphaned_jobs`); export
-isleri kapsam disindaydi - ayni hata sinifi, kardes kod yolunda.
+Training jobs had this protection (`sweep_orphaned_jobs`); export jobs were out of
+scope - the same bug class, in a sibling code path.
 """
 
 from __future__ import annotations
@@ -88,15 +87,15 @@ async def test_a_long_stuck_export_is_failed_not_left_queued(
 
     status, message = await _status(export_id)
     assert status == "failed"
-    # Kullanici NE YAPACAGINI bilmeli: is tikandi, yeniden baslatilabilir.
+    # The user must know WHAT TO DO: the job is stuck and can be restarted.
     assert "yeniden" in (message or "").lower()
 
 
 async def test_a_recent_export_is_left_alone(seeded: dict[str, Any], version_id: uuid.UUID) -> None:
-    """Calisan bir isi oldurmek, tikanmis is birakmaktan kotudur.
+    """Killing a running job is worse than leaving a stuck one.
 
-    Buyuk bir modelin GGUF quantization'i saatler surebilir; esik bunun
-    belirgin olarak uzerinde.
+    GGUF quantization of a large model can take hours; the threshold is well
+    above that.
     """
     from app.services.orphan import sweep_orphaned_exports
 
@@ -113,7 +112,7 @@ async def test_the_threshold_is_longer_than_a_real_export(seeded: dict[str, Any]
 
 
 async def test_both_sweeps_run_in_the_same_task() -> None:
-    """Ayri yerlerde tutmak, birine koruma yazip digerini unutmakti."""
+    """Keeping them in separate places meant guarding one and forgetting the other."""
     import inspect
 
     from app.workers import tasks
@@ -126,7 +125,7 @@ async def test_both_sweeps_run_in_the_same_task() -> None:
 async def test_an_export_waiting_for_memory_is_not_orphaned(
     seeded: dict[str, Any], version_id: uuid.UUID
 ) -> None:
-    """Bellek defterinde sira bekleyen is olu degildir (dolu Spark'ta saatler surebilir)."""
+    """A job queued in the memory ledger is not dead (it can take hours on a full Spark)."""
     from app.db.session import session_scope
     from app.models.infra import MemoryReservation
     from app.services import admission
@@ -150,5 +149,5 @@ async def test_an_export_waiting_for_memory_is_not_orphaned(
         status, _ = await _status(export_id)
         assert status == "queued"
     finally:
-        # Ortak veritabaninda acik ayirma birakilmaz (defter testlerini etkilemesin).
+        # No open reservation is left in the shared database (so ledger tests are not affected).
         await admission.release(reservation_id)

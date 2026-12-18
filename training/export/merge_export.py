@@ -1,4 +1,4 @@
-"""adapter-only ve merged-safetensors export'lari (Bolum 9.1)."""
+"""adapter-only and merged-safetensors exports (Section 9.1)."""
 
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ def export_adapter_only(spec: dict[str, Any]) -> list[dict[str, Any]]:
     staging = OUTPUT_DIR / "adapter-only"
     staging.mkdir(parents=True, exist_ok=True)
     for path in adapter_dir.iterdir():
-        # Optimizer/scheduler durumu ve platform metadata'si disarida kalir:
-        # bu bir dagitim paketi, egitim devam noktasi degil.
+        # Optimizer/scheduler state and platform metadata stay out:
+        # this is a deployment package, not a training resume point.
         if path.is_file() and is_deliverable(path.name):
             shutil.copy2(path, staging / path.name)
     if not (staging / "adapter_config.json").exists():
@@ -63,17 +63,17 @@ def export_merged(spec: dict[str, Any]) -> list[dict[str, Any]]:
     staging = OUTPUT_DIR / "merged"
     staging.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(str(staging), safe_serialization=True)
-    # Agirliklar diskte; bellekteki kopya artik gereksiz. `vllm-ready` ayni
-    # surecte vLLM ile ikinci bir kopya yukler: birakilmazsa iki kopya ayni
-    # GPU'da durur (canli 2026-10-13, RTX 4060: 1,5B'nin 3,3 GB'i tutulurken
-    # vLLM lm_head'i ayiramadi, CUDA OOM).
+    # The weights are on disk; the in-memory copy is no longer needed. `vllm-ready`
+    # loads a second copy with vLLM in the same process: if not released, both
+    # copies sit on the same GPU (live 2026-10-13, RTX 4060: with 3.3 GB of the
+    # 1.5B held, vLLM could not allocate lm_head, CUDA OOM).
     del model
     release_accelerator_memory(torch)
 
     tokenizer = AutoTokenizer.from_pretrained(base_ref, token=_hf_token())
     tokenizer.save_pretrained(str(staging))
 
-    # generation_config.json eksiksiz olmali (Bolum 9.1).
+    # generation_config.json must be present (Section 9.1).
     if not (staging / "generation_config.json").exists():
         from transformers import GenerationConfig
 
@@ -84,14 +84,15 @@ def export_merged(spec: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def release_accelerator_memory(torch: Any) -> None:
-    """Serbest kalan modeli toplar ve CUDA onbellegini isletim sistemine geri verir.
+    """Collect the freed model and give the CUDA cache back to the operating system.
 
-    PyTorch serbest kalan bellegi kendi onbelleginde tutar; baska bir surec
-    (vLLM motoru) onu goremez. transformers modeli tek buyuk bir onbellek
-    blogunda yukler; birlestirmedeki matris carpimlarinin cuBLAS calisma alani
-    (~8 MB) da o blogun icinden ayrilir ve blok bos sayilmaz. Canli (RTX 4060,
-    Qwen2.5-1.5B): yalnizca `empty_cache` ile 2.944 MB ayrilmis kaldi, calisma
-    alanlari temizlenince 0. CUDA hic baslatilmadiysa ikisi de bir sey yapmaz.
+    PyTorch keeps freed memory in its own cache; another process (the vLLM
+    engine) cannot see it. transformers loads the model into one large cache
+    block; the cuBLAS workspace of the merge's matrix multiplications (~8 MB) is
+    also carved out of that block, so the block is not counted as free. Live
+    (RTX 4060, Qwen2.5-1.5B): with `empty_cache` alone 2,944 MB stayed reserved,
+    0 once the workspaces were cleared. If CUDA was never initialised, neither
+    does anything.
     """
     import gc
 

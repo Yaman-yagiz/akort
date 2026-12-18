@@ -1,8 +1,8 @@
-# Prometheus konfigurasyonu. `/metrics` varsayilan olarak kimliksiz aciktir
-# (Bolum 3.4). API'de METRICS_TOKEN tanimlanirsa mtp-api isine su eklenir:
+# Prometheus configuration. `/metrics` is open without authentication by default
+# (Section 3.4). If METRICS_TOKEN is set in the API, add this to the mtp-api job:
 #   authorization:
-#     credentials: <METRICS_TOKEN degeri>
-# METRICS_ALLOWED_NETWORKS ile yalnizca Prometheus'un agi da acilabilir.
+#     credentials: <METRICS_TOKEN value>
+# With METRICS_ALLOWED_NETWORKS it can also be opened only to Prometheus's network.
 global:
   scrape_interval: 15s
   evaluation_interval: 30s
@@ -24,8 +24,8 @@ scrape_configs:
 rule_files:
   - /etc/prometheus/alerts.yml
 
-# Tetiklenen kurallar Alertmanager'a gider; o da platformun webhook'larina
-# iletir (infra/alertmanager/alertmanager.yml).
+# Fired rules go to Alertmanager; it forwards them to the platform's webhooks
+# (infra/alertmanager/alertmanager.yml).
 alerting:
   alertmanagers:
     - static_configs:

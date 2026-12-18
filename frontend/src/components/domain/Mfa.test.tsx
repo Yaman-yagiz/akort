@@ -92,7 +92,7 @@ describe('Ayarlar: iki adimli dogrulama paneli', () => {
     await userEvent.type(within(dialog).getByLabelText(new RegExp(t('auth.mfa.code'))), '123456')
     await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.confirm') }))
     expect(await within(dialog).findByTestId('recovery-codes')).toHaveTextContent('mnpqr-stuvw')
-    // Diger oturumlar kapandi; bu sekme yeni belirteci kullanir.
+    // The other sessions were closed; this tab uses the new token.
     expect(tokenStorage.access).toBe('yeni-erisim')
     await userEvent.click(within(dialog).getByLabelText(t('auth.mfa.saved')))
     await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.continue') }))
@@ -102,7 +102,7 @@ describe('Ayarlar: iki adimli dogrulama paneli', () => {
       password: 'gizli-parola-1',
     })
     expect(calls.find((c) => c.path === '/v1/auth/mfa/enable')?.body).toEqual({ code: '123456' })
-    // Sir ve kodlar tarayici deposuna yazilmaz.
+    // The secret and the codes are not written to browser storage.
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('JBSWY3DP')
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('abcde-fghjk')
   })
@@ -141,7 +141,7 @@ describe('Ayarlar: iki adimli dogrulama paneli', () => {
       'POST /v1/auth/mfa/recovery-codes': { recovery_codes: ['yeni2-kod23', 'yeni3-kod34'] },
     })
     renderWithProviders(<MfaPanel />)
-    // Az kod kaldi uyarisi.
+    // Few-codes-left warning.
     expect(await screen.findByText(new RegExp(t('settings.mfa.remainingLow')))).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: t('settings.mfa.regenerate') }))
     const dialog = await screen.findByRole('dialog')
@@ -188,7 +188,7 @@ const ENABLED = {
   recovery_codes: ['abcde-fghjk', 'mnpqr-stuvw'],
 }
 
-/** Acma akisini kurtarma kodlarina kadar yurutur. */
+/** Runs the enable flow up to the recovery codes. */
 async function enableUntilCodes() {
   await userEvent.click(await screen.findByRole('button', { name: t('settings.mfa.enable') }))
   const dialog = await screen.findByRole('dialog')
@@ -274,11 +274,11 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
       'parola-123',
     )
     await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.next') }))
-    // Anahtar dortlu gruplarla gosterilir, bosluksuz kopyalanir.
+    // The key is shown in groups of four and copied without spaces.
     expect(await within(dialog).findByTestId('mfa-secret')).toHaveTextContent('JBSW Y3DP')
     await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.copySecret') }))
     expect(writeText).toHaveBeenLastCalledWith(SETUP.secret)
-    // Kopyalama dugmesi kod formunu gondermez (eskiden bos kodla etkinlestirme isteniyordu).
+    // The copy button does not submit the code form (it used to request enabling with no code).
     expect(calls.some((call) => call.path === '/v1/auth/mfa/enable')).toBe(false)
     expect(within(dialog).getByTestId('mfa-secret')).toBeInTheDocument()
     expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
@@ -286,7 +286,7 @@ describe('Ayarlar: iki adimli dogrulama hata ve kopyalama yollari', () => {
       title: t('auth.mfa.copied'),
     })
 
-    // HTTP'de pano yok: "kopyalandi" denmez.
+    // No clipboard over HTTP: it does not say "copied".
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
     Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true })
     await userEvent.click(within(dialog).getByRole('button', { name: t('auth.mfa.copySecret') }))
@@ -439,7 +439,7 @@ describe('Ayarlar: yonetici MFA sifirlamasi', () => {
     })
     renderWithProviders(<SettingsPage />)
     const resets = await screen.findAllByRole('button', { name: t('settings.mfa.adminReset') })
-    // Kendisi (yonetici) ve MFA'si kapali/SSO kullanicilar icin dugme yok.
+    // No button for themselves (the admin) or for users with MFA off / SSO users.
     expect(resets).toHaveLength(1)
     expect(screen.getAllByText(t('settings.mfa.ssoBadge')).length).toBeGreaterThan(0)
 

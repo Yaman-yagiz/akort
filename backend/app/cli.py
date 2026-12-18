@@ -1,10 +1,10 @@
-"""Yonetim komutlari.
+"""Management commands.
 
-Kullanim:
+Usage:
     python -m app.cli seed [--no-demo]
     python -m app.cli sync-templates
-    python -m app.cli create-user <email> <parola> <ad> <rol>
-    python -m app.cli export-openapi <cikti-dosyasi> [--check]
+    python -m app.cli create-user <email> <password> <name> <role>
+    python -m app.cli export-openapi <output-file> [--check]
     python -m app.cli sweep-orphans
 """
 
@@ -49,11 +49,11 @@ async def _cmd_create_user(email: str, password: str, display_name: str, role: s
 
 
 def render_openapi() -> str:
-    """Canli uygulamadan uretilen sema metni.
+    """Schema text produced from the live application.
 
-    Yazan ve KONTROL EDEN ayni fonksiyonu cagirir. Iki ayri serilestirme
-    olsaydi (biri `indent=2`, digeri `indent=4` gibi) kontrol her zaman
-    sapma gorur ve kimse ona bakmaz olurdu.
+    The writer and the CHECKER call the same function. With two separate
+    serializations (one `indent=2`, the other `indent=4`, say) the check
+    would always see drift and nobody would look at it any more.
     """
     from app.main import app
 
@@ -61,15 +61,15 @@ def render_openapi() -> str:
 
 
 def _cmd_export_openapi(output: str, check: bool) -> int:
-    """Semayi yazar; `--check` ile yalnizca karsilastirir.
+    """Write the schema; with `--check` only compare.
 
-    Bu dosya elle guncellenmiyordu ve sapti: depodaki anlik goruntu 128
-    operation gosterirken canli API 143 tasiyordu. 16 uc hic belgelenmemis,
-    bir uc (`/audit-logs/actions`) yeniden adlandirildigi halde eski adiyla
-    kalmisti. Sozlesme belgesi yanlissa ona dayanan her sayim supheli olur.
+    This file was not updated by hand and drifted: the snapshot in the repo
+    showed 128 operations while the live API had 143. 16 endpoints were never
+    documented, and one endpoint (`/audit-logs/actions`) was renamed but kept
+    its old name. If the contract document is wrong, every count based on it is suspect.
 
-    Sapmanin kendiliginden yakalanmasi icin kontrol CI'da kosar
-    (`tests/test_openapi_snapshot.py` ayni karsilastirmayi yapar).
+    So that drift is caught automatically, the check runs in CI
+    (`tests/test_openapi_snapshot.py` does the same comparison).
     """
     path = Path(output)
     rendered = render_openapi()

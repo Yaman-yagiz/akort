@@ -1,10 +1,10 @@
-"""Veri seti uclarinin davranisi: versiyon listesi, parcali yukleme iptali, uzak inceleme.
+"""Behaviour of the dataset endpoints: version list, multipart upload cancel, remote inspect.
 
-Uclar daha once ya hic cagrilmiyordu ya da yalnizca hata yolundan geciyordu.
-Burada etkiler sinanir: siralama ve sayilar, iptal edilen yuklemenin nesne
-deposunda da kapanmasi, incelemenin hicbir kayit birakmamasi. Disariya giden
-tek sey (Hugging Face / Kaggle HTTP istegi) sahte bir aktarimla karsilanir;
-servisin kendi kodu oldugu gibi calisir.
+These endpoints were either never called before or only went through the error path.
+Here the effects are tested: ordering and counts, a cancelled upload also being
+closed in the object store, an inspection leaving no record behind. The only thing
+going out (the Hugging Face / Kaggle HTTP request) is answered by a fake transport;
+the service's own code runs as is.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ async def test_versions_are_listed_newest_first_with_their_own_counts(
         )
         assert response.status_code == 201, response.text
         created.append(response.json()["id"])
-    # Baska bir veri setinin versiyonlari listeye karismaz.
+    # Another dataset's versions do not get mixed into the list.
     await _dataset(client, researcher_headers, project_id)
 
     listed = await client.get(f"/api/v1/datasets/{dataset_id}/versions", headers=researcher_headers)
@@ -127,7 +127,7 @@ async def test_versions_are_listed_newest_first_with_their_own_counts(
         assert row["is_immutable"] is False
         assert row["notes"] == note
 
-    # Sayfalama ayni siralamayi korur.
+    # Pagination keeps the same ordering.
     page = await client.get(
         f"/api/v1/datasets/{dataset_id}/versions",
         params={"limit": 2},
@@ -141,7 +141,7 @@ async def test_versions_are_listed_newest_first_with_their_own_counts(
     )
     assert [row["version_no"] for row in rest.json()] == [1]
 
-    # Projenin izleyicisi okur (salt okunur hesap).
+    # The project's viewer can read (read-only account).
     seen = await client.get(f"/api/v1/datasets/{dataset_id}/versions", headers=viewer_headers)
     assert seen.status_code == 200
     assert len(seen.json()) == 3
@@ -195,16 +195,16 @@ async def test_aborting_a_multipart_upload_closes_it_in_storage_and_for_further_
     )
     assert first.status_code == 200, first.text
     assert first.json()["received_chunks"] == [1]
-    # Nesne deposunda acik bir parcali yukleme var.
+    # There is an open multipart upload in the object store.
     assert len(await _pending_multipart_keys(upload["s3_key"])) == 1
 
     aborted = await client.delete(base, headers=researcher_headers)
     assert aborted.status_code == 200, aborted.text
     assert "iptal" in aborted.json()["message"]
 
-    # Yarim parcalar nesne deposundan da silindi.
+    # The half parts were deleted from the object store too.
     assert await _pending_multipart_keys(upload["s3_key"]) == []
-    # Iptal edilen yukleme ne parca alir ne tamamlanir; dosya kaydi olusmaz.
+    # A cancelled upload neither takes parts nor completes; no file record is created.
     late = await client.put(
         f"{base}/chunks/2",
         files={"file": ("buyuk.jsonl", b"son", "application/x-ndjson")},
@@ -220,7 +220,7 @@ async def test_aborting_a_multipart_upload_closes_it_in_storage_and_for_further_
     ).json()
     assert version["files"] == []
 
-    # Tekrar iptal etmek zararsizdir.
+    # Cancelling again is harmless.
     again = await client.delete(base, headers=researcher_headers)
     assert again.status_code == 200
 
@@ -251,7 +251,7 @@ async def test_an_upload_is_only_reachable_through_its_own_version_and_by_writer
         f"/api/v1/dataset-versions/{version_id}/uploads/{upload['id']}", headers=viewer_headers
     )
     assert viewer.status_code == 403
-    # Iki ret de yuklemeyi acik birakti.
+    # Both refusals left the upload open.
     assert len(await _pending_multipart_keys(upload["s3_key"])) == 1
 
     await client.delete(
@@ -264,11 +264,11 @@ async def test_an_upload_is_only_reachable_through_its_own_version_and_by_writer
 async def test_a_completed_upload_cannot_be_aborted_and_keeps_its_file(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Tamamlanan yukleme iptal edilemez.
+    """A completed upload cannot be cancelled.
 
-    Eskiden uc 200 donup "iptal edildi ve temizlendi" diyordu; dosya kaydi ve
-    nesne yerinde kaliyor, yukleme kaydina hem tamamlandi hem iptal isareti
-    yaziliyordu.
+    The endpoint used to return 200 and say "cancelled and cleaned up"; the file
+    record and the object stayed in place, and the upload record was marked both
+    completed and cancelled.
     """
     _, version_id = await _dataset(client, researcher_headers, str(seeded["project_id"]))
     upload = (
@@ -311,12 +311,12 @@ async def test_a_completed_upload_cannot_be_aborted_and_keeps_its_file(
 async def test_a_single_chunk_upload_leaves_the_registered_file_alone_until_it_completes(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Tek parcali yukleme tamamlanana kadar gecici anahtardadir.
+    """A single-part upload stays at a temporary key until it completes.
 
-    Eskiden baytlar dogrudan son anahtara yaziliyordu: ayni adli kayitli dosyanin
-    nesnesi tamamlanmadan eziliyor (veritabaninda eski sha ve boyut kaliyordu),
-    iptal bu tutarsizligi birakiyor, iptal edilen yuklemenin baytlari depoda
-    kaliyordu.
+    The bytes used to be written straight to the final key: the object of a stored
+    file with the same name was overwritten before completion (the database kept the
+    old sha and size), a cancel left that inconsistency behind, and the bytes of a
+    cancelled upload stayed in the store.
     """
     from app.core.config import settings
     from app.services import storage
@@ -357,7 +357,7 @@ async def test_a_single_chunk_upload_leaves_the_registered_file_alone_until_it_c
     assert await storage.get_bytes(bucket, final_key) == first
     assert await storage.list_objects(bucket, staging_root) == []
 
-    # Ayni adla ikinci yukleme: parca geldi ama tamamlanmadi; kayitli dosya aynen durur.
+    # Second upload with the same name: a part arrived, not completed; the stored file stays as is.
     _, pending = await upload(_jsonl(_sft_rows(5)), complete=False)
     assert await storage.get_bytes(bucket, final_key) == first
     assert len(await storage.list_objects(bucket, staging_root)) == 1
@@ -370,7 +370,7 @@ async def test_a_single_chunk_upload_leaves_the_registered_file_alone_until_it_c
         ("ayni.jsonl", len(first))
     ]
 
-    # Tamamlanan yeniden yukleme dosyayi degistirir; gecici nesne kalmaz.
+    # A completed re-upload replaces the file; no temporary object is left.
     third = _jsonl(_sft_rows(7))
     await upload(third, complete=True)
     assert await storage.get_bytes(bucket, final_key) == third
@@ -384,10 +384,10 @@ async def test_a_single_chunk_upload_leaves_the_registered_file_alone_until_it_c
 
 
 def _fake_remote(monkeypatch: pytest.MonkeyPatch, handler: Callable[[Any], Any]) -> list[Any]:
-    """`dataset_import`in disari giden HTTP istemcisini sahte aktarimla degistirir.
+    """Replaces `dataset_import`'s outgoing HTTP client with a fake transport.
 
-    Yalnizca ag katmani degisir: istek kurma, yeniden deneme, ayristirma ve
-    esleme onerisi servisin kendi kodudur. Donen liste yapilan istekleri tutar.
+    Only the network layer changes: building requests, retrying, parsing and the
+    mapping suggestion are the service's own code. The returned list keeps the requests made.
     """
     import httpx
     from app.services import dataset_import
@@ -494,7 +494,7 @@ async def test_hugging_face_inspection_previews_the_chosen_split_without_saving_
         {"config": "default", "split": "test"},
     ]
     assert body["columns"] == ["question", "answer", "context"]
-    # Onizleme ilk 20 satirla sinirlidir.
+    # The preview is limited to the first 20 rows.
     assert len(body["rows"]) == 20
     assert body["rows"][0] == {"question": "Soru 0?", "answer": "Cevap 0.", "context": "baglam"}
     assert body["total_rows"] == 1234
@@ -507,11 +507,11 @@ async def test_hugging_face_inspection_previews_the_chosen_split_without_saving_
     assert body["optional_fields"] == ["input", "system"]
     assert body["max_rows"] == 200_000
 
-    # Yalnizca onizleme uclari cagrildi; satir indirme (`/rows`) yok.
+    # Only the preview endpoints were called; no row download (`/rows`).
     assert [request.url.path for request in seen] == ["/splits", "/first-rows", "/size"]
     first_rows = seen[1].url.params
     assert (first_rows["config"], first_rows["split"]) == ("default", "test")
-    # Hicbir kayit (veri seti, versiyon, denetim satiri) olusmadi.
+    # No record (dataset, version, audit row) was created.
     assert await _persisted_counts() == before
 
 
@@ -549,9 +549,9 @@ async def test_kaggle_inspection_reads_the_first_csv_of_the_archive(
     assert body["columns"] == ["metin", "etiket", "puan"]
     assert body["total_rows"] == 30
     assert len(body["rows"]) == 20
-    # Tirnak icindeki virgul kolon bolmez; sayisal kolon sayiya cevrilir.
+    # A comma inside quotes does not split a column; a numeric column is converted to a number.
     assert body["rows"][1] == {"metin": "Yorum 1, uzun", "etiket": "olumlu", "puan": 1}
-    # Turkce kolon adlari da eslenir.
+    # Turkish column names are mapped too.
     assert body["suggested_mapping"] == {"text": "metin", "label": "etiket"}
     assert body["required_fields"] == ["text", "label"]
     assert len(seen) == 1
@@ -576,10 +576,10 @@ async def test_inspection_is_refused_before_any_network_call(
         "dataset_format": "instruction",
     }
 
-    # Salt okunur hesap (izleyici) hicbir projede `dataset:write` tasimaz.
+    # A read-only account (viewer) holds `dataset:write` in no project.
     viewer = await client.post("/api/v1/datasets/import/inspect", json=body, headers=viewer_headers)
     assert viewer.status_code == 403
-    # Duz kolon eslemesiyle uretilemeyen format daha incelemede reddedilir.
+    # A format that a plain column mapping cannot produce is refused already at inspection.
     messages = await client.post(
         "/api/v1/datasets/import/inspect",
         json={**body, "dataset_format": "messages"},
@@ -587,7 +587,7 @@ async def test_inspection_is_refused_before_any_network_call(
     )
     assert messages.status_code == 422
     assert messages.json()["code"] == "format_not_importable"
-    # Bicimsiz kaynak kimligi.
+    # Malformed source id.
     bad_ref = await client.post(
         "/api/v1/datasets/import/inspect",
         json={**body, "source_ref": "../../etc/passwd"},

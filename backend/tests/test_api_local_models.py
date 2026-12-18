@@ -1,7 +1,7 @@
-"""Yerel model API'si uctan uca (GitHub #4): tara, incele, ekle, yukle, kaldir.
+"""Local model API end to end (GitHub #4): scan, inspect, add, upload, remove.
 
-Gercek bicimde dosyalar gecici bir model dizinine yazilir; API sunucudaki
-yolu okur. Agirlik verisi sifirdir (baslik okunur, agirlik okunmaz).
+Files in the real format are written to a temporary model dir; the API reads the
+path on the server. Weight data is zero (the header is read, weights are not).
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ async def test_scan_inspect_import_and_remove_a_gguf(
     assert model["local_path"] == str(path) and model["hf_id"] is None
     assert model["display_name"] == "XiYan SQL (GGUF)"
 
-    # Katalogda cikarim modeli olarak gorunur; egitim sablonlarinin listesinde yok.
+    # Shows in the catalog as an inference model; not in the training template list.
     inference = (
         await client.get(
             "/api/v1/base-models", params={"task_type": "inference"}, headers=admin_headers
@@ -97,7 +97,7 @@ async def test_scan_inspect_import_and_remove_a_gguf(
         BASE, json={"path": str(path), "overwrite": True}, headers=admin_headers
     )
     assert overwritten.status_code == 201 and overwritten.json()["id"] == model["id"]
-    # Adsiz yeniden ekleme incelemedeki adi yazar; onay o adla yapilir.
+    # Re-adding without a name writes the name from the inspection; consent is given with that name.
     model = overwritten.json()
     assert model["display_name"] == "XiYan Merged (Q4_K_M)"
 
@@ -108,7 +108,7 @@ async def test_scan_inspect_import_and_remove_a_gguf(
     ).json()
     assert any(item["object_id"] == model["id"] for item in audit["items"])
 
-    # Kullanicinin kendi dizinindeki dosya silinmez.
+    # A file in the user's own dir is not deleted.
     mismatch = await client.request(
         "DELETE",
         f"/api/v1/base-models/{model['id']}",
@@ -268,7 +268,7 @@ async def test_a_used_local_model_is_disabled_not_deleted(
     listing = (await client.get(BASE, headers=admin_headers)).json()
     candidate = next(item for item in listing["candidates"] if item["path"] == str(path))
     assert candidate["imported_base_model_id"] is None
-    # Yeniden eklenince ayni kayit geri acilir (gecmis oturum ona bagli kalir).
+    # When added again the same record reopens (past sessions stay bound to it).
     again = await client.post(BASE, json={"path": str(path)}, headers=admin_headers)
     assert again.status_code == 201 and again.json()["id"] == model["id"]
 

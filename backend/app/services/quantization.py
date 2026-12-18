@@ -1,17 +1,17 @@
-"""Quantization kataloglari.
+"""Quantization catalogs.
 
-IKI AYRI KATALOG vardir ve bu ayrim teknik bir gercekliktir:
+There are TWO SEPARATE CATALOGS and the split is a technical reality:
 
-1. **Egitim quantization'i** (`TRAINING_QUANTIZATIONS`)
-   Taban modelin egitim sirasinda nasil yuklenecegi. Tek tuketici GPU'da
-   gercekten calisan tek yol bitsandbytes'tir (NF4 / FP4 / INT8). GPTQ, AWQ,
-   HQQ gibi formatlar egitim SIRASINDA uretilemez; yalnizca ONCEDEN quantize
-   edilmis bir checkpoint yuklenip uzerine LoRA takilabilir
+1. **Training quantization** (`TRAINING_QUANTIZATIONS`)
+   How the base model is loaded during training. The only path that really
+   works on a single consumer GPU is bitsandbytes (NF4 / FP4 / INT8). Formats
+   such as GPTQ, AWQ, HQQ cannot be produced DURING training; only a checkpoint
+   quantized BEFOREHAND can be loaded with LoRA attached on top
    (`requires_prequantized=True`).
 
-2. **Export / inference quantization'i** (`EXPORT_QUANTIZATIONS`)
-   Egitim bittikten sonra ciktinin hangi formatta paketlenecegi. Burada liste
-   cok daha genistir: GGUF'un tum varyantlari, GPTQ, AWQ, FP8, torchao.
+2. **Export / inference quantization** (`EXPORT_QUANTIZATIONS`)
+   The format the output is packaged in after training ends. The list here is
+   much wider: all GGUF variants, GPTQ, AWQ, FP8, torchao.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ class QuantizationFamily(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class TrainingQuantization:
-    """Egitim sirasinda taban modelin yuklenme bicimi."""
+    """How the base model is loaded during training."""
 
     key: str
     name: str
@@ -218,7 +218,7 @@ TRAINING_QUANTIZATIONS: list[TrainingQuantization] = [
 
 TRAINING_INDEX = {q.key: q for q in TRAINING_QUANTIZATIONS}
 
-# Geriye donuk uyumluluk: eski config'lerdeki "none" anahtari.
+# Backward compatibility: the "none" key in old configs.
 TRAINING_ALIASES = {"none": "none-bf16"}
 
 
@@ -235,7 +235,7 @@ def training_quantizations_for(backend: ComputeBackend) -> list[TrainingQuantiza
 
 @dataclass(frozen=True, slots=True)
 class ExportQuantization:
-    """Export ciktisinin formati."""
+    """Format of the export output."""
 
     key: str
     name: str
@@ -282,8 +282,8 @@ def _gguf(
     )
 
 
-# llama.cpp'nin destekledigi quantization turleri.
-# bits_per_weight degerleri llama.cpp'nin yayinladigi olcumlere dayanir.
+# Quantization types supported by llama.cpp.
+# bits_per_weight values are based on measurements published by llama.cpp.
 GGUF_QUANTIZATIONS: list[ExportQuantization] = [
     _gguf("F32", 32.0, "kayipsiz", "Tam hassasiyet. Yalnizca ara format olarak."),
     _gguf("F16", 16.0, "kayipsiz", "Yarim hassasiyet. Donusumun ara adimi ve referans.", True),

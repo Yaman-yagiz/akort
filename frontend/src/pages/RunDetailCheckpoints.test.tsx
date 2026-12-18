@@ -36,7 +36,7 @@ function signInAsAdmin(): void {
   })
 }
 
-/** Sunucu durumu: koru/sil cagrilari listeyi degistirir (gercek API gibi). */
+/** Server state: keep/delete calls change the list (like the real API). */
 function mount(extra: Record<string, unknown> = {}) {
   let rows: Checkpoint[] = CHECKPOINTS.map((row) => ({ ...row }))
   const api = stubApi({
@@ -65,7 +65,7 @@ function mount(extra: Record<string, unknown> = {}) {
     <Routes>
       <Route path="/app/runs/:jobId" element={<RunDetailPage />} />
     </Routes>,
-    // `?tab=` sekmeyi dogrudan acar (uyum dosyasindan gelen baglantilar).
+    // `?tab=` opens the tab directly (links from the compliance file).
     { route: `/app/runs/${JOB_ID}?tab=checkpoints` },
   )
   return api
@@ -88,7 +88,7 @@ describe('Kosu detayi: checkpoint koruma', () => {
 
     await userEvent.click(shield)
 
-    // Rozet sorgu gecersiz kilindigi icin sayfa yenilenmeden gorunur.
+    // The badge shows without a page reload because the query is invalidated.
     expect(await within(row).findByText(t('training.checkpointProtected'))).toBeInTheDocument()
     expect(
       within(row).getByRole('button', { name: `${t('training.unprotect')} · step-50` }),
@@ -152,7 +152,7 @@ describe('Kosu detayi: checkpoint silme', () => {
         screen.queryByRole('button', { name: `${t('training.deleteCheckpoint')} · step-50` }),
       ).toBeNull(),
     )
-    // Liste yeniden istendi (silinen satir kalmadi).
+    // The list was requested again (the deleted row is gone).
     expect(
       calls.filter((call) => call.path === `/v1/runs/${RUN_ID}/checkpoints`).length,
     ).toBeGreaterThan(1)
@@ -166,7 +166,7 @@ describe('Kosu detayi: checkpoint silme', () => {
         'Bu checkpoint model versiyonunun agirligi.',
       ),
     })
-    // En iyi checkpoint: diyalog nedeni onceden soyler.
+    // Best checkpoint: the dialog states the reason up front.
     await userEvent.click(
       await screen.findByRole('button', { name: `${t('training.deleteCheckpoint')} · step-100` }),
     )
@@ -241,7 +241,7 @@ describe('Kosu detayi: checkpoint silme', () => {
     dialog = await screen.findByRole('dialog', { name: t('training.deleteCheckpoint') })
     await userEvent.type(within(dialog).getByRole('textbox'), 'step-150')
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.confirm') }))
-    // Bilinen ret kodu arayuz diliyle; uyari kapatilabilir.
+    // A known rejection code in the UI language; the alert can be dismissed.
     const title = await screen.findByText(t('training.checkpointDeleteRefused', { step: 150 }))
     const alert = title.closest('[role="alert"]') as HTMLElement
     expect(alert).toHaveTextContent(t('training.checkpointDeleteProtectedHint'))

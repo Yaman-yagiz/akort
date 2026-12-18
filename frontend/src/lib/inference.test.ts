@@ -9,7 +9,7 @@ import {
   streamChat,
 } from './inference'
 
-/** Parcalari verilen sinirlardan bolen bir SSE govdesi (ag gibi). */
+/** An SSE body that splits the chunks at the given boundaries (like a network). */
 function sseResponse(chunks: string[]): Response {
   const encoder = new TextEncoder()
   const body = new ReadableStream<Uint8Array>({
@@ -34,7 +34,7 @@ describe('SSE okuyucu', () => {
       ]),
       (event) => events.push(event),
     )
-    // Bozuk satir ve yorum atlanir; [DONE] sonrasi okunmaz.
+    // A broken line and a comment are skipped; nothing after [DONE] is read.
     expect(events).toEqual([{ a: 1 }, { a: 2 }])
   })
 })
@@ -55,7 +55,7 @@ describe('akisli sohbet', () => {
         ])
       }),
     )
-    // now(): baslangic, ilk icerik parcasi, akisin sonu.
+    // now(): start, first content chunk, end of stream.
     const clock = [0, 120, 520]
     const deltas: string[] = []
     const result = await streamChat(
@@ -76,7 +76,7 @@ describe('akisli sohbet', () => {
     expect(result.ttftMs).toBe(120)
     expect(result.usage).toEqual({ prompt_tokens: 7, completion_tokens: 5 })
     expect(result.finishReason).toBe('stop')
-    // (5 - 1) token / (520 - 120) ms = 10 token/sn
+    // (5 - 1) tokens / (520 - 120) ms = 10 tokens/s
     expect(decodeRate(result)).toBeCloseTo(10)
   })
 
@@ -107,8 +107,8 @@ describe('akis hatalari ve olcumler', () => {
   }
 
   it('akis icindeki motor hatasi basarili-bos yanit degil, hatadir', async () => {
-    // Canli testte bulundu: hata akisin icinde gelince yanit bos ve
-    // "basarili" gorunuyordu.
+    // Found in a live test: when the error came inside the stream, the response was
+    // empty and looked "successful".
     await expect(
       chat([
         'data: {"choices":[{"delta":{"content":"Mer"}}]}\n\n',

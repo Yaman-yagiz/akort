@@ -1,9 +1,8 @@
-"""0027: sir referansinda `env_var` istege bagli; yaniltici degisken adi temizlenir.
+"""0027: `env_var` is optional on a secret reference; a misleading variable name is cleared.
 
-Gercek hata (2026-10-03): yayin token'i (`hf_publish_token`) ilk kez
-arayuzden kaydedilirken satir `env_var=None` ile olusuyor, NOT NULL kisiti
-500 donduruyordu. Kaggle satirinda da var olmayan `KAGGLE_TOKEN` yedegi
-gosteriliyordu.
+Real bug (2026-10-03): when the publish token (`hf_publish_token`) was first saved
+from the UI, the row was created with `env_var=None` and the NOT NULL constraint
+returned 500. The Kaggle row also showed a non-existent `KAGGLE_TOKEN` fallback.
 """
 
 from __future__ import annotations
@@ -84,7 +83,7 @@ async def test_upgrade_clears_only_unbacked_managed_names(seeded: object) -> Non
     async with session_scope() as session:
         await seed_secret_references(session)
     async with get_engine().connect() as connection:
-        # Eski davranisin biraktigi satir: yedegi olmayan sirda degisken adi.
+        # A row left by the old behaviour: a variable name on a secret with no fallback.
         await connection.execute(
             text(
                 "INSERT INTO secret_references (id, name, provider, env_var, created_at, updated_at) "
@@ -98,8 +97,8 @@ async def test_upgrade_clears_only_unbacked_managed_names(seeded: object) -> Non
         await _run("upgrade")
         rows = await _rows()
         assert rows["kaggle_token_eski"] is None
-        assert rows["hf_token"] == "HF_TOKEN"  # tek gercek yedek korunur
-        assert rows["postgres_password"] == "POSTGRES_PASSWORD"  # env referanslari dokunulmaz
+        assert rows["hf_token"] == "HF_TOKEN"  # the only real fallback is kept
+        assert rows["postgres_password"] == "POSTGRES_PASSWORD"  # env references are not touched
     finally:
         async with get_engine().connect() as connection:
             await connection.execute(

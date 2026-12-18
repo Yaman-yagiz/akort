@@ -1,13 +1,13 @@
-"""Ag cikisi kapaliyken (ALLOW_TRAINING_EGRESS=false) is olusturma kapisi.
+"""Job-creation gate while network egress is off (ALLOW_TRAINING_EGRESS=false).
 
-Egitim on-ucusu bunu zaten soyluyordu (training_jobs.egress_preflight_issues);
-degerlendirme, export ve RAG islerinde ise model internetsiz yuklenemeyecekken
-is kuyruga giriyor, ancak konteynerde "model indirilemedi" diye dusuyordu.
-Burada ayni kural (compute/egress.preflight_findings) is OLUSTURULMADAN
-uygulanir: engelleyici bir bulgu varsa anlasilir bir 422 doner.
+The training preflight already reported this (training_jobs.egress_preflight_issues).
+Evaluation, export and RAG jobs, however, entered the queue even when the model could
+not be loaded without internet, and then failed in the container with "model could
+not be downloaded". Here the same rule (compute/egress.preflight_findings) is applied
+BEFORE the job is created: if there is a blocking finding, a clear 422 is returned.
 
-Uyarilar (ornegin local-process'te ag yalitiminin uygulanamamasi) is
-olusturmayi durdurmaz; onlar egitim on-ucusunda gosterilir.
+Warnings (for example, network isolation not being enforceable on local-process) do
+not stop job creation; they are shown in the training preflight.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ ModelRef = tuple[str | None, str | None]
 
 
 async def assert_models_available_offline(models: Iterable[ModelRef], *, purpose: str) -> None:
-    """Ag cikisi kapaliyken her model yuklenebilir mi; degilse 422."""
+    """Whether every model can be loaded while network egress is off; 422 if not."""
     if settings.allow_training_egress:
         return
     from app.compute import egress
@@ -61,7 +61,7 @@ def _ref(model: BaseModelCatalog | None) -> ModelRef:
 
 
 async def base_model_of_version(session: AsyncSession, version_id: uuid.UUID) -> ModelRef:
-    """Versiyonun taban modeli (LoRA adaptoru onun uzerine yuklenir)."""
+    """Base model of the version (the LoRA adapter is loaded on top of it)."""
     row = (
         await session.execute(
             select(BaseModelCatalog)
@@ -74,7 +74,7 @@ async def base_model_of_version(session: AsyncSession, version_id: uuid.UUID) ->
 
 
 async def base_model_of_checkpoint(session: AsyncSession, checkpoint_id: uuid.UUID) -> ModelRef:
-    """Checkpoint'in kosusunun taban modeli."""
+    """Base model of the checkpoint's run."""
     row = (
         await session.execute(
             select(BaseModelCatalog)

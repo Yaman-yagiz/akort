@@ -1,5 +1,7 @@
 # NVIDIA DGX Spark — Kurulum ve Doğrulama Rehberi
 
+[English](dgx-spark.md)
+
 > **Durum (2026-10-16):** Platform bir DGX Spark'ta kurulup ekipçe kullanıldı.
 > §8'deki kontrol listesinin büyük kısmı 2026-10-13/14'te gerçek makinede geçti
 > (hangi adımların doğrulandığı ve açık kalanlar §8'in başındaki durum notunda);

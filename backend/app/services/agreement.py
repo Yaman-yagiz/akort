@@ -1,48 +1,48 @@
-"""Uyum olcumu: ham eslesme ve Cohen kappa (yargic ile insan).
+"""Agreement measurement: raw match and Cohen's kappa (judge vs. human).
 
-Neden bu modul var
-------------------
-Platform yargic icin DETERMINIZM olcuyordu: ayni cevap iki kez
-puanlandiginda ayni sayi cikiyor mu. Olculdu, tuttu (ayni ortalama uc
-kosuda birebir: 1.2692). Bu iyi bir sinyal ama YETERLI DEGIL.
+Why this module exists
+----------------------
+The platform measured DETERMINISM for the judge: when the same answer is
+scored twice, does the same number come out? It was measured and it held
+(same mean across three runs, exactly: 1.2692). That is a good signal but
+NOT ENOUGH.
 
-21 yargic, 9 saglayici, 3 kiyas kumesi ve yaklasik 541.000 yargi
-uzerinde yapilan sistematik calisma (arXiv 2606.19544) su uc seyi
-gosteriyor:
+A systematic study over 21 judges, 9 providers, 3 benchmark sets and about
+541,000 judgements (arXiv 2606.19544) shows three things:
 
-1. Tam-eslesme ile Cohen kappa arasinda **33-41 puanlik** sisme var.
-   Tam-eslesme, yargicin ayirt etme gucunu oldugundan IYI gosteriyor -
-   cunku iki taraf rastgele de ayni cevabi verebilir ve tam-eslesme
-   bunu ayiramaz.
+1. There is a **33-41 point** inflation between exact match and Cohen's kappa.
+   Exact match makes the judge's discriminative power look BETTER than it is,
+   because both sides can give the same answer by chance and exact match
+   cannot tell that apart.
 
-2. Yargic siralamalari kiyas kumesine gore **14 siraya kadar** kayiyor.
+2. Judge rankings shift by **up to 14 places** depending on the benchmark set.
 
-3. **Tekrar-testi guvenilirligi >0.95 olan iki uretim yargicinda, ciddi
-   pozisyon yanliligi (>0.10) ayni anda bulunuyor.**
+3. **Two production judges with test-retest reliability >0.95 also show
+   serious position bias (>0.10).**
 
-Ucuncu madde dogrudan bu platformu ilgilendiriyor: bizim olctugumuz sey
-TAM OLARAK tekrar-testi guvenilirligidir. Yani bugun "guvenilir"
-dedigimiz bir yargic pozisyon yanlisi olabilir ve bunu goremiyoruz.
+The third point concerns this platform directly: what we measure is
+EXACTLY test-retest reliability. So a judge we call "reliable" today may
+have position bias and we cannot see it.
 
-Kappa neyi duzeltir
+What kappa corrects
 -------------------
-Ham eslesme, iki tarafin RASTGELE de ayni cevabi verebilecegini yok
-sayar. Iki etiketli bir iste korb korune tahmin bile %50 eslesme verir;
-etiket dagilimi dengesizse daha da fazlasini. Kappa, sansa dusen
-eslesmeyi paydadan cikarir:
+Raw match ignores that the two sides can also give the same answer BY
+CHANCE. In a two-label task even blind guessing gives 50% agreement; more
+if the label distribution is imbalanced. Kappa removes chance agreement
+from the denominator:
 
-    kappa = (gozlenen - sansa dusen) / (1 - sansa dusen)
+    kappa = (observed - chance) / (1 - chance)
 
-Sifir "sanstan iyi degil", 1 "tam uyum", negatif "sanstan KOTU"
-demektir. Son durum bir hata degil, anlamli bir bulgudur: sistematik
-olarak ters yargiliyor demektir.
+Zero means "no better than chance", 1 "full agreement", negative "WORSE
+than chance". The last case is not an error but a meaningful finding: it
+means the judge systematically judges the other way.
 
-Esikler
--------
-Literaturde pratik esik yaklasik 0.6, kritik alanlarda 0.85. Ve
-onemli bir tersine okuma: **insanlar birbirleriyle ~0.7'ye
-ulasamiyorsa sorun rubriktedir, otomasyonda degil.** Bu yuzden
-insan-insan uyumu da ayri olculur.
+Thresholds
+----------
+In the literature the practical threshold is about 0.6, and 0.85 in critical
+areas. And an important reverse reading: **if humans cannot reach ~0.7
+with each other, the problem is in the rubric, not the automation.** This
+is why human-human agreement is measured separately.
 """
 
 from __future__ import annotations
@@ -51,32 +51,32 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
-# Literaturdeki pratik esikler. Bunlar bir kapi DEGIL, yorumlama
-# cercevesidir: esigi gecen bir yargic "dogru" olmaz, esigin altinda
-# kalan bir yargicin sayisi ise karsilastirmada kullanilmamalidir.
+# Practical thresholds from the literature. They are NOT a gate but a
+# frame for interpretation: a judge above the threshold is not "correct",
+# while the number of a judge below it should not be used in comparisons.
 KAPPA_POOR = 0.20
 KAPPA_FAIR = 0.40
 KAPPA_MODERATE = 0.60
 KAPPA_STRONG = 0.80
 
-# Otomasyonun insan yerine gecebilmesi icin aranan taban.
+# Floor required for automation to replace humans.
 KAPPA_PRACTICAL_FLOOR = 0.60
-# Kritik alanlarda (saglik, guvenlik) aranan taban.
+# Floor required in critical areas (health, safety).
 KAPPA_CRITICAL_FLOOR = 0.85
-# Insanlar birbirleriyle bunun altindaysa sorun rubriktedir.
+# If humans agree with each other below this, the problem is in the rubric.
 HUMAN_RUBRIC_FLOOR = 0.70
 
-# Bu sayinin altinda kappa'nin kendisi gurultudur; hesaplanir ama
-# "olculdu" sayilmaz.
+# Below this number kappa itself is noise; it is computed but does not
+# count as "measured".
 MIN_ITEMS = 20
 
 
 def raw_agreement(a: Sequence[Any], b: Sequence[Any]) -> float:
-    """Tam eslesme orani.
+    """Exact match rate.
 
-    Tek basina RAPORLANMAMALIDIR: sansa dusen eslesmeyi icerir ve
-    ayirt etme gucunu oldugundan iyi gosterir. Burada yalnizca kappa
-    ile arasindaki FARKI gosterebilmek icin hesaplanir.
+    Must NOT be REPORTED on its own: it includes chance agreement and makes
+    discriminative power look better than it is. It is computed here only to
+    show the DIFFERENCE from kappa.
     """
     if not a:
         return 0.0
@@ -85,14 +85,14 @@ def raw_agreement(a: Sequence[Any], b: Sequence[Any]) -> float:
 
 
 def _weight(x: Any, y: Any, scheme: str | None, categories: list[Any]) -> float:
-    """Iki kategori arasindaki ANLASMAZLIK agirligi (0 = tam uyum)."""
+    """DISAGREEMENT weight between two categories (0 = full agreement)."""
     if x == y:
         return 0.0
     if scheme is None:
         return 1.0
-    # Sirali olcekte 1 ile 2 arasindaki fark, 1 ile 5 arasindakiyle ayni
-    # degildir. Agirliksiz kappa ikisini de "anlasmazlik" sayar ve
-    # rubrik puanlarinda gercek uyumu oldugundan KOTU gosterir.
+    # On an ordinal scale the difference between 1 and 2 is not the same as
+    # between 1 and 5. Unweighted kappa counts both as "disagreement" and
+    # makes real agreement on rubric scores look WORSE than it is.
     try:
         index_x = categories.index(x)
         index_y = categories.index(y)
@@ -112,20 +112,20 @@ def cohen_kappa(
     weights: str | None = None,
     categories: Sequence[Any] | None = None,
 ) -> float | None:
-    """IKI degerlendirici arasindaki sansa gore duzeltilmis uyum.
+    """Chance-corrected agreement between TWO raters.
 
     `weights`:
-      - `None`: agirliksiz. Kategorik etiketler icin (etiket, tercih).
-      - `"linear"` / `"quadratic"`: sirali olcekler icin (rubrik puani).
-        Komsu puanlar arasindaki anlasmazlik, uzak puanlar
-        arasindakinden daha az cezalandirilir.
+      - `None`: unweighted. For categorical labels (label, preference).
+      - `"linear"` / `"quadratic"`: for ordinal scales (rubric score).
+        Disagreement between neighbouring scores is penalised less than
+        between distant scores.
 
-    `categories` sirali olceklerde SIRAYI belirler; verilmezse gozlenen
-    degerler siralanir.
+    `categories` sets the ORDER on ordinal scales; if not given, the observed
+    values are sorted.
 
-    Tek bir kategori gozlendiyse kappa TANIMSIZDIR ve None doner:
-    payda sifirdir. Sifir dondurmek "sanstan iyi degil" demek olurdu,
-    oysa dogru ifade "hesaplanamaz"dir.
+    If only one category was observed, kappa is UNDEFINED and None is
+    returned: the denominator is zero. Returning zero would mean "no better
+    than chance", whereas the correct statement is "cannot be computed".
     """
     if not a or len(a) != len(b):
         return None
@@ -154,7 +154,7 @@ def cohen_kappa(
 
 
 def interpret(kappa: float | None) -> str:
-    """Kappa degerinin sozle karsiligi."""
+    """Verbal meaning of a kappa value."""
     if kappa is None:
         return "hesaplanamadi"
     if kappa < 0:
@@ -178,12 +178,12 @@ def compare(
     categories: Sequence[Any] | None = None,
     critical: bool = False,
 ) -> dict[str, Any]:
-    """Yargic ile insan referansi arasindaki uyum raporu.
+    """Agreement report between a judge and a human reference.
 
-    Ham eslesme ve kappa BIRLIKTE raporlanir, aralarindaki fark da
-    ayrica. Fark, tam-eslesmenin ne kadar sistiginin olcusudur;
-    literaturde 33-41 puan bulunmus. Kendi verimizde ne ciktigini
-    gormek, digerinin sayisina guvenmekten iyidir.
+    Raw match and kappa are reported TOGETHER, plus the difference between
+    them. The difference measures how much exact match is inflated; the
+    literature found 33-41 points. Seeing what our own data shows is better
+    than trusting someone else's number.
     """
     count = len(judge)
     kappa = cohen_kappa(judge, human, weights=weights, categories=categories)
@@ -194,13 +194,13 @@ def compare(
         "raw_agreement": raw,
         "kappa": kappa,
         "weights": weights,
-        # Tam-eslesmenin sisme miktari. Yuksekse, ham orana bakarak
-        # "yargic iyi" demek YANILTICIDIR.
+        # Inflation of exact match. If it is high, saying "the judge is good"
+        # from the raw rate is MISLEADING.
         "inflation": (round(raw - kappa, 6) if raw is not None and kappa is not None else None),
         "interpretation": interpret(kappa),
         "floor": floor,
         "meets_floor": bool(kappa is not None and kappa >= floor),
-        # Az ornekte kappa'nin kendisi gurultudur.
+        # With few samples kappa itself is noise.
         "underpowered": count < MIN_ITEMS,
         "minimum_items": MIN_ITEMS,
     }

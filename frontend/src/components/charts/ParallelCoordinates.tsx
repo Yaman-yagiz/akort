@@ -21,7 +21,7 @@ function numeric(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-/** Denemeler arasinda DEGISEN hiperparametreler; sabit olan eksen bilgi tasimaz. */
+/** Hyperparameters that VARY across trials; a constant one carries no information as an axis. */
 function buildAxes(trials: SweepTrial[], metricKey: string): Axis[] {
   const keys = new Set<string>()
   trials.forEach((trial) => Object.keys(trial.config ?? {}).forEach((key) => keys.add(key)))
@@ -35,8 +35,8 @@ function buildAxes(trials: SweepTrial[], metricKey: string): Axis[] {
       const list = numbers as number[]
       const min = Math.min(...list)
       const max = Math.max(...list)
-      // On kattan genis ve pozitif aralik (ogrenme orani gibi) log eksende
-      // okunur; dogrusal eksende kucuk degerler tek noktaya yigilir.
+      // A positive range wider than tenfold (like the learning rate) is readable on a log
+      // axis; on a linear axis the small values pile up on one point.
       const log = min > 0 && max / min >= 10
       axes.push({ key, label: key, kind: log ? 'log' : 'numeric', categories: [], min, max })
     } else {
@@ -76,12 +76,12 @@ function position(axis: Axis, value: unknown): number | null {
 }
 
 /**
- * Paralel koordinat: hangi hiperparametrenin sonucu belirledigi tek bakista.
+ * Parallel coordinates: which hyperparameter determined the result, at a glance.
  *
- * Renk metrigin BUYUKLUGUNU tasir (tek ton, sirali): daha iyi deneme daha
- * yogun. Metrigi olmayan denemeler notr ve kesikli cizilir - "kotu sonuc"
- * ile "sonuc yok" ayni sey degildir. Ayni bilgi liderlik tablosunda sayi
- * olarak durur (tablo gorunumu).
+ * Colour carries the metric's MAGNITUDE (single hue, sequential): a better
+ * trial is more saturated. Trials without the metric are drawn neutral and
+ * dashed - "bad result" and "no result" are not the same thing. The same
+ * information is in the leaderboard as numbers (table view).
  */
 export function ParallelCoordinates({
   trials,
@@ -132,8 +132,8 @@ export function ParallelCoordinates({
               stroke="hsl(var(--line-strong))"
               strokeWidth={1}
             />
-            {/* Kenar eksenlerin basligi ortalanirsa cizim alaninin disina
-                tasip kesiliyordu ("earning_rate"); kenara yaslanir. */}
+            {/* Centred titles on the edge axes spilled out of the plot area
+                and were cut off ("earning_rate"); they are aligned to the edge. */}
             <text
               x={index === 0 ? 2 : index === axes.length - 1 ? WIDTH - 2 : x(index)}
               y={14}
@@ -161,9 +161,10 @@ export function ParallelCoordinates({
               ))
             ) : (
               <>
-                {/* Uc degerlerdeki denemeler eksenin ucundan gecer; etiket
-                    cizginin ustune binmesin diye ilk eksende sola, son
-                    eksende saga yazilir, aradakilerde zemin rengiyle cevrelenir. */}
+                {/* Trials at extreme values pass through the axis end; so that the
+                    label does not sit on the line it is written to the left on the
+                    first axis, to the right on the last, and outlined with the
+                    background colour on the axes in between. */}
                 {[
                   { value: axis.max, at: y(1) + 3 },
                   { value: axis.min, at: y(0) + 3 },
@@ -211,7 +212,7 @@ export function ParallelCoordinates({
               onMouseLeave={() => setHovered(null)}
               data-testid={`pc-line-${trial.job_id}`}
             >
-              {/* Genis gorunmez hedef: 2px cizgiyi farenin yakalamasi zor. */}
+              {/* Wide invisible target: a 2px line is hard to catch with the mouse. */}
               <polyline points={points} fill="none" stroke="transparent" strokeWidth={10} />
               <polyline
                 points={points}
@@ -273,9 +274,9 @@ export function ParallelCoordinates({
 }
 
 /**
- * En iyi denemenin etiketi. Kazanan cogu zaman eksenin tepesindedir; etiket
- * cizginin ustune yazilirsa eksen basligiyla cakisiyordu. Tepeye yakinsa
- * cizginin ALTINA yazilir.
+ * Label of the best trial. The winner is often at the top of the axis; a label
+ * written above the line collided with the axis title. Near the top it is
+ * written BELOW the line.
  */
 function BestLabel({
   x,

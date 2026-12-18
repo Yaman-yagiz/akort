@@ -1,27 +1,29 @@
-"""Olcum belirsizligi: guven araligi ve ayirt edilebilirlik.
+"""Measurement uncertainty: confidence interval and distinguishability.
 
-Neden bu modul var
-------------------
-Platform `accuracy: 0.882353` yaziyordu. 51 ornekte bu degerin %95 guven
-araligi [0.766, 0.945] - yani +-8.9 puan. Alti ondalik basamakla yazilan
-bir sayinin belirsizligi dokuz puandi.
+Why this module exists
+----------------------
+The platform wrote `accuracy: 0.882353`. On 51 samples the 95% confidence
+interval of this value is [0.766, 0.945] - i.e. +-8.9 points. A number written
+with six decimal places had an uncertainty of nine points.
 
-Bu, sozlesmenin "olculmemis deger uydurulmaz" ilkesinin diger yuzudur:
-deger uydurulmuyor ama OLCULDUGUNDEN HASSAS gosteriliyordu.
+This is the other side of the contract's "unmeasured values are not made up"
+principle: the value was not made up, but it was shown MORE PRECISELY THAN IT
+WAS MEASURED.
 
-Daha agiri promote kapisiydi: iki modeli bu sayilarla karsilastiriyor ve
-farkin gurultu olup olmadigini soylemiyordu. 51 ornekte 0.85 ile 0.90
-ayirt EDILEMEZ; bunun icin yaklasik 500 ornek gerekir.
+Worse was the promote gate: it compared two models with these numbers and
+did not say whether the difference was noise. On 51 samples 0.85 and 0.90
+CANNOT be told apart; that takes about 500 samples.
 
-Iki yontem
-----------
-`wilson_interval` oranlar icindir (accuracy gibi): kapali formul, hizli ve
-kucuk orneklemde normal yaklasimdan dogru. Wald araligi (p +- z*se) kucuk
-n'de araligi sinirlarin disina tasirir; Wilson tasirmaz.
+Two methods
+-----------
+`wilson_interval` is for proportions (like accuracy): closed form, fast and
+more accurate than the normal approximation on small samples. The Wald
+interval (p +- z*se) pushes the interval past the bounds at small n; Wilson
+does not.
 
-`bootstrap_ci` her metrik icin calisir (F1, WER, nDCG...): tahminler
-yerine koyarak yeniden orneklenir ve metrik her seferinde yeniden
-hesaplanir. F1 bir oran DEGILDIR, bu yuzden Wilson ona uygulanmaz.
+`bootstrap_ci` works for any metric (F1, WER, nDCG...): predictions are
+resampled with replacement and the metric is recomputed every time. F1 is
+NOT a proportion, so Wilson does not apply to it.
 """
 
 from __future__ import annotations
@@ -31,20 +33,20 @@ import random
 from collections.abc import Callable, Sequence
 from typing import Any
 
-# Varsayilan guven seviyesi. Degistirilirse `Z_SCORES` genisletilmeli.
+# Default confidence level. If changed, `Z_SCORES` must be extended.
 DEFAULT_LEVEL = 0.95
 
-# Yaygin seviyelerin z degerleri. Tablo kullanilir cunku `scipy` bu
-# katmanin bagimliligi degildir ve tek bir sayi icin eklenmesi anlamsiz.
+# z values of common levels. A table is used because `scipy` is not a dependency
+# of this layer and adding it for a single number makes no sense.
 Z_SCORES = {0.90: 1.6449, 0.95: 1.9600, 0.99: 2.5758}
 
-# Bootstrap yineleme sayisi. 1000, yuzdelik aralik icin yaygin ve yeterli
-# bir taban; daha fazlasi araligi anlamli olcude daraltmaz ama sureyi
-# dogrusal buyutur.
+# Number of bootstrap iterations. 1000 is a common and sufficient baseline for
+# a percentile interval; more does not narrow the interval meaningfully but
+# grows the duration linearly.
 DEFAULT_RESAMPLES = 1000
 
-# Bu sayinin altinda guven araligi metrigin kendisinden genis olur ve
-# karsilastirma anlamsizlasir. Deger bir esik degil, UYARI sinriridir.
+# Below this number the confidence interval is wider than the metric itself and
+# comparison becomes meaningless. The value is not a threshold but a WARNING limit.
 SMALL_SAMPLE_THRESHOLD = 200
 
 
@@ -55,11 +57,11 @@ def _z(level: float) -> float:
 def wilson_interval(
     successes: int, total: int, *, level: float = DEFAULT_LEVEL
 ) -> tuple[float, float]:
-    """Bir ORAN icin Wilson skor araligi.
+    """Wilson score interval for a PROPORTION.
 
-    Wald araligi (p +- z*se) kucuk orneklemde [0,1] disina tasar ve p=0
-    veya p=1 oldugunda genisligi sifir cikar - ikisi de yanlistir. Wilson
-    her iki durumda da anlamli kalir.
+    The Wald interval (p +- z*se) spills outside [0,1] on small samples and its
+    width comes out as zero when p=0 or p=1 - both are wrong. Wilson stays
+    meaningful in both cases.
     """
     if total <= 0:
         return (0.0, 0.0)
@@ -77,8 +79,8 @@ def _percentile_interval(
     values: list[float], *, level: float, resamples: int
 ) -> tuple[float, float] | None:
     if len(values) < resamples // 2:
-        # Metrik orneklerin yarisindan fazlasinda tanimsiz kaldi; aralik
-        # uretmek yerine HICBIR SEY dondurulur.
+        # The metric stayed undefined in more than half the samples; NOTHING is
+        # returned instead of producing an interval.
         return None
     values.sort()
     tail = (1 - level) / 2
@@ -96,17 +98,16 @@ def bootstrap_vector(
     resamples: int = DEFAULT_RESAMPLES,
     seed: int = 42,
 ) -> dict[str, tuple[float, float] | None]:
-    """Tek bir hesaplama birden cok metrik dondurdugunde kullanilir.
+    """Used when a single computation returns several metrics.
 
-    `mc.asr_metrics` bir cagrida WER ve CER'in ham ve normalize
-    bicimlerini birlikte uretir; `mc.retrieval_metrics` her k icin
-    recall ve nDCG'yi birlikte uretir. Her metrik icin ayri bir
-    fonksiyon verilseydi ayni hesap yeniden orneklem BASINA dort ya da
-    yedi kez kosardi.
+    `mc.asr_metrics` produces the raw and normalized forms of WER and CER
+    together in one call; `mc.retrieval_metrics` produces recall and nDCG
+    together for each k. If a separate function were given for each metric,
+    the same computation would run four or seven times PER resample.
 
-    Olculdu: 200 sozcelik bir ASR degerlendirmesinde ayri cagrilar 80
-    saniye, tek gecis 20 saniye suruyor. Ayni sayilar, dortte bir
-    maliyet.
+    Measured: on a 200-utterance ASR evaluation, separate calls take 80
+    seconds, a single pass 20 seconds. Same numbers, a quarter of the
+    cost.
     """
     n = len(items)
     if n < 2 or not keys:
@@ -138,15 +139,15 @@ def bootstrap_many(
     resamples: int = DEFAULT_RESAMPLES,
     seed: int = 42,
 ) -> dict[str, tuple[float, float] | None]:
-    """Birden cok metrigi AYNI yeniden orneklemeler uzerinde hesaplar.
+    """Computes several metrics on the SAME resamples.
 
-    Her metrik icin ayri ayri `bootstrap_ci` cagirmak iki sey maliyete
-    girer: yeniden ornekleme N kez tekrarlanir ve her metrik BASKA
-    orneklemleri gorur. Ikincisi daha onemli - ayni rapordaki iki aralik
-    farkli evrenlerden gelmis olur ve birlikte yorumlanamaz.
+    Calling `bootstrap_ci` separately for each metric costs two things:
+    resampling is repeated N times and each metric sees DIFFERENT samples.
+    The second matters more - two intervals in the same report come from
+    different universes and cannot be interpreted together.
 
-    Metrikler AYRI hesaplar oldugunda buras; tek bir hesap birden cok
-    metrik dondurdugunde `bootstrap_vector` kullanilir.
+    Use this when the metrics are SEPARATE computations; use
+    `bootstrap_vector` when a single computation returns several metrics.
     """
 
     def compute(sample: Sequence[Any]) -> dict[str, Any]:
@@ -165,14 +166,15 @@ def bootstrap_ci(
     resamples: int = DEFAULT_RESAMPLES,
     seed: int = 42,
 ) -> tuple[float, float] | None:
-    """Herhangi bir metrik icin yuzdelikli bootstrap araligi.
+    """Percentile bootstrap interval for any metric.
 
-    `items` tahmin kayitlari, `metric` bunlardan tek bir sayi ureten
-    fonksiyondur. Ornekler YERINE KOYARAK secilir; metrik her yinelemede
-    bastan hesaplanir.
+    `items` are prediction records, `metric` is a function that produces a
+    single number from them. Samples are drawn WITH REPLACEMENT; the metric
+    is recomputed from scratch on every iteration.
 
-    Seed sabittir: ayni tahminler ayni araligi verir. Aksi halde iki kez
-    bakilan bir rapor iki farkli aralik gosterir ve guven vermez.
+    The seed is fixed: the same predictions give the same interval. Otherwise
+    a report viewed twice would show two different intervals and inspire no
+    confidence.
     """
     return bootstrap_many(items, {"_": metric}, level=level, resamples=resamples, seed=seed)["_"]
 
@@ -184,17 +186,17 @@ def bootstrap_mean_ci(
     resamples: int = DEFAULT_RESAMPLES,
     seed: int = 42,
 ) -> tuple[float, float] | None:
-    """Ornek BASINA puanlarin ortalamasi icin bootstrap araligi.
+    """Bootstrap interval for the mean of PER-sample scores.
 
-    `exact_match` ve `rouge_l` gibi metrikler ornek basina puanlarin
-    ortalamasidir. Bu durumda metrigi her yinelemede bastan hesaplamak
-    gereksizdir: puanlar bir kez hesaplanir, yeniden ornekleme onlarin
-    uzerinde yapilir. Sonuc MATEMATIKSEL OLARAK AYNIDIR, maliyet ise
-    ROUGE-L'in kuadratik LCS'i yerine toplama islemidir.
+    Metrics like `exact_match` and `rouge_l` are the mean of per-sample
+    scores. In this case recomputing the metric on every iteration is
+    unnecessary: the scores are computed once and resampling is done over
+    them. The result is MATHEMATICALLY IDENTICAL, and the cost is a sum
+    instead of ROUGE-L's quadratic LCS.
 
-    Ortalama olmayan metriklerde (WER gibi; toplam duzenleme mesafesi
-    bolu toplam kelime) bu kestirme YANLIS olur - onlar `bootstrap_many`
-    ile tam yeniden hesaplanir.
+    For metrics that are not means (like WER; total edit distance divided by
+    total words) this shortcut is WRONG - they are fully recomputed with
+    `bootstrap_many`.
     """
     n = len(values)
     if n < 2:
@@ -212,16 +214,16 @@ def bootstrap_mean_ci(
 def minimum_detectable_difference(
     total: int, *, baseline: float = 0.85, level: float = DEFAULT_LEVEL, power: float = 0.80
 ) -> float | None:
-    """Bu ornek sayisiyla ayirt edilebilen EN KUCUK fark.
+    """The SMALLEST difference that can be distinguished with this sample count.
 
-    Iki oranin karsilastirilmasi icin standart guc hesabi. Donen deger,
-    "bu gold set ile ancak su buyuklukte bir fark anlamli sayilabilir"
-    demektir; daha kucuk farklar gurultuden ayrilamaz.
+    Standard power calculation for comparing two proportions. The returned
+    value means "with this gold set only a difference of this size can count
+    as meaningful"; smaller differences cannot be separated from noise.
     """
     if total < 2:
         return None
     z_alpha = _z(level)
-    # Guc icin tek tarafli z: 0.80 -> 0.8416
+    # One-sided z for power: 0.80 -> 0.8416
     z_beta = {0.80: 0.8416, 0.90: 1.2816}.get(round(power, 2), 0.8416)
     variance = baseline * (1 - baseline)
     if variance <= 0:
@@ -230,9 +232,9 @@ def minimum_detectable_difference(
     return round(min(1.0, difference), 4)
 
 
-# [0, 1] araliginda tanimli metrikler. Bootstrap araligi olcegin SINIRINDA
-# (0 ya da 1) tek noktaya coktugunde bunlar icin Wilson sinir araligi
-# kullanilabilir; araligi tanimsiz (WER gibi) metrikler yalnizca isaretlenir.
+# Metrics defined on [0, 1]. When the bootstrap interval collapses to a single
+# point at the scale BOUNDARY (0 or 1), the Wilson boundary interval can be used
+# for these; metrics whose range is undefined (like WER) are only flagged.
 UNIT_INTERVAL_KEYS = frozenset(
     {
         "accuracy",
@@ -267,18 +269,19 @@ def repair_degenerate(
     sample_count: int,
     level: float = DEFAULT_LEVEL,
 ) -> tuple[dict[str, tuple[float, float] | None], dict[str, str], dict[str, str]]:
-    """Tek noktaya COKMUS araliklari bulur ve olanaklisi varsa onarir.
+    """Finds intervals COLLAPSED to a single point and repairs them where possible.
 
-    Kusursuz bir sonucta (F1 = 1.0) her yeniden orneklem de 1.0 verir ve
-    yuzdelikli aralik [1.0, 1.0] olur. Bu "belirsizlik sifir" demektir;
-    oysa 75 ornekte olculmus bir 1.0'in gercek araligi genistir. Ayni
-    raporda accuracy'nin Wilson araligi [0.951, 1.0] iken F1'in [1, 1]
-    gorunmesi asiri kesinlik iddiasiydi.
+    On a perfect result (F1 = 1.0) every resample also gives 1.0 and the
+    percentile interval becomes [1.0, 1.0]. That means "zero uncertainty";
+    yet the real interval of a 1.0 measured on 75 samples is wide. In the
+    same report, F1 showing [1, 1] while accuracy's Wilson interval was
+    [0.951, 1.0] was a claim of excessive precision.
 
-    Doner: (yeni araliklar, yontem degisiklikleri, cokme notlari).
-    [0, 1] metriklerinde deger sinirdaysa Wilson sinir araligi (n =
-    `sample_count`) konur ve yontem `wilson_boundary` yazilir. Diger
-    cokmeler degistirilmez ama NOTLA isaretlenir; sessiz kalmaz.
+    Returns: (new intervals, method changes, collapse notes).
+    For [0, 1] metrics whose value is at the boundary, the Wilson boundary
+    interval (n = `sample_count`) is used and the method is written as
+    `wilson_boundary`. Other collapses are not changed but are flagged with
+    a NOTE; they do not stay silent.
     """
     repaired = dict(intervals)
     method_overrides: dict[str, str] = {}
@@ -316,16 +319,16 @@ def summarize(
     method: str = "bootstrap",
     methods: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Rapora eklenecek belirsizlik blogu.
+    """The uncertainty block added to the report.
 
-    `method` blogun genel yontemi, `methods` ise METRIK BASINA yontemdir.
-    Ikisi ayri cunku tek bir raporda iki yontem bir arada bulunur:
-    `accuracy` bir orandir ve Wilson ile hesaplanir, `f1_macro` oran
-    degildir ve bootstrap ister. "wilson+bootstrap" yazan tek bir alan,
-    hangi sayinin hangisiyle uretildigini SOYLEMEZ.
+    `method` is the block's overall method, `methods` is the method PER METRIC.
+    They are separate because two methods coexist in a single report:
+    `accuracy` is a proportion and is computed with Wilson, `f1_macro` is not
+    a proportion and needs bootstrap. A single field saying "wilson+bootstrap"
+    DOES NOT SAY which number was produced with which.
 
-    Tek noktaya cokmus araliklar `repair_degenerate` ile onarilir ya da
-    isaretlenir (`degenerate_intervals`).
+    Intervals collapsed to a single point are repaired by `repair_degenerate`
+    or flagged (`degenerate_intervals`).
     """
     detectable = minimum_detectable_difference(sample_count, level=level)
     intervals, overrides, degenerate = repair_degenerate(
@@ -343,8 +346,8 @@ def summarize(
         "sample_count": sample_count,
         "intervals": {k: list(v) for k, v in intervals.items() if v is not None},
         "degenerate_intervals": degenerate,
-        # Kucuk gold set bir hata degil; ama karsilastirma yapilacaksa
-        # kullanicinin bunu BILMESI gerekir.
+        # A small gold set is not an error; but if a comparison will be made,
+        # the user MUST KNOW it.
         "underpowered": sample_count < SMALL_SAMPLE_THRESHOLD,
         "minimum_detectable_difference": detectable,
     }

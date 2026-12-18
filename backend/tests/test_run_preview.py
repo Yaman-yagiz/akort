@@ -1,11 +1,11 @@
-"""Egitim konteyneri konfigurasyon onizlemesi.
+"""Training container configuration preview.
 
-Onizlemenin tek degeri DOGRU olmasidir. Kullanici bu ekrana bakip
-"arkada calisan sey bu" diyecek; gercek calistirmadan bir alan bile
-saparsa ekran yalan soyluyor demektir.
+The only value of the preview is being CORRECT. The user will look at this screen
+and say "this is what runs behind the scenes"; if even one field deviates from
+the real run, the screen is lying.
 
-Bu yuzden buradaki en onemli test, onizlemenin gercek `config.json` ile
-ayni fonksiyondan uretildigini dogrulayan testtir.
+That is why the most important test here verifies that the preview is produced
+by the same function as the real `config.json`.
 """
 
 from __future__ import annotations
@@ -18,9 +18,9 @@ from app.services.run_preview import build_container_payload, container_environm
 
 
 def test_real_runner_uses_the_same_payload_builder() -> None:
-    """Runner kendi payload'ini elle kurmamali.
+    """The runner must not build its own payload by hand.
 
-    Elle kurulursa onizleme zamanla sapar ve kimse fark etmez.
+    If it is built by hand, the preview drifts over time and nobody notices.
     """
     from app.workers import runner
 
@@ -41,7 +41,7 @@ def test_payload_shape_is_the_container_contract() -> None:
         total_steps=240,
         resume_prefix=None,
     )
-    # Bolum 6.1: konteyner sozlesmesinin zorunlu alanlari.
+    # Section 6.1: required fields of the container contract.
     assert set(payload) == {
         "run_id",
         "mlflow_run_id",
@@ -51,14 +51,14 @@ def test_payload_shape_is_the_container_contract() -> None:
         "base_model",
         "total_steps",
         "resume_from_checkpoint",
-        # Agirliklarin BASLANGIC noktasi (SFT -> DPO zinciri).
-        # `resume_from_checkpoint` ile ayni alan DEGILDIR: orada egitim
-        # durumu geri yuklenir, burada yalnizca agirliklar alinir.
+        # The STARTING point of the weights (SFT -> DPO chain).
+        # NOT the same field as `resume_from_checkpoint`: there the training
+        # state is restored, here only the weights are taken.
         "init_from_weights",
-        # Is olusturulurken cozulen egitim arka ucu (hf | unsloth); betik
-        # Unsloth'u transformers'tan once yuklemek icin surec basinda okur.
+        # Training backend resolved when the job is created (hf | unsloth); the script
+        # reads it at process start to load Unsloth before transformers.
         "training_backend",
-        # Talimat koruma karisimi (SFT): dosyalari `data/mix/` altinda; secilmemisse None.
+        # Instruction-retention mix (SFT): its files are under `data/mix/`; None if not chosen.
         "instruction_mix",
         "output_dir",
         "data_dir",
@@ -73,7 +73,7 @@ def test_payload_shape_is_the_container_contract() -> None:
 
 
 def test_environment_never_exposes_secret_values() -> None:
-    """Bolum 0.2: sir degerleri hicbir yanitta yer almaz."""
+    """Section 0.2: secret values appear in no response."""
     for configured in (True, False):
         entries = container_environment(hf_token_configured=configured)
         for entry in entries:
@@ -118,7 +118,7 @@ def test_environment_matches_the_credential_mode(monkeypatch: pytest.MonkeyPatch
 def test_network_and_offline_env_follow_the_egress_rule(
     monkeypatch: pytest.MonkeyPatch, allow: bool, provider: str, code: str
 ) -> None:
-    """Onizleme saglayicinin uyguladigi kurali soyler (eskiden sabit "acik")."""
+    """The preview states the rule the provider applies (it used to be a fixed "open")."""
     from app.compute import egress
     from app.core.config import settings
     from app.services.run_preview import network_summary
@@ -132,7 +132,7 @@ def test_network_and_offline_env_follow_the_egress_rule(
 
     names = {e["name"]: e for e in container_environment(hf_token_configured=True)}
     offline = {name: names[name]["value"] for name in egress.OFFLINE_ENV if name in names}
-    # Saglayicilarin konteynere gecirdigi degiskenlerle ayni.
+    # The same as the variables the providers pass to the container.
     assert offline == egress.offline_environment(allow)
 
 
@@ -165,7 +165,7 @@ async def test_preview_returns_the_container_contract(
 async def test_preview_shows_the_resolved_config_not_the_raw_form(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Form yalnizca bir alan gonderse bile konteyner TAM config gorur."""
+    """Even if the form sends only one field, the container sees the FULL config."""
     response = await client.post(
         "/api/v1/training/run-preview",
         json={
@@ -177,8 +177,8 @@ async def test_preview_shows_the_resolved_config_not_the_raw_form(
     )
     config = response.json()["config_json"]["config"]
     assert config["max_seq_length"] == 512
-    # Doldurulmamis alanlar sablonun varsayilanlariyla gelir. `auto` konteynere
-    # gitmez: on kontrolle ayni karar (taban model secilmeden aday bf16 LoRA).
+    # Unfilled fields come with the template defaults. `auto` does not reach the container:
+    # the same decision as preflight (bf16 LoRA candidate before a base model is chosen).
     assert config["quantization"] == "none"
     assert config["optim"] == "paged_adamw_8bit"
     assert config["gradient_checkpointing"] is True
@@ -188,7 +188,7 @@ async def test_preview_shows_the_resolved_config_not_the_raw_form(
 async def test_preview_rejects_an_invalid_config(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Onizleme de sema dogrulamasindan gecer; gecersiz config gosterilmez."""
+    """The preview also goes through schema validation; an invalid config is not shown."""
     response = await client.post(
         "/api/v1/training/run-preview",
         json={
@@ -221,7 +221,7 @@ async def test_preview_body_contains_no_secret_values(
 async def test_viewer_can_preview(
     client: Any, viewer_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Onizleme salt okunurdur; hicbir sey kuyruga alinmaz."""
+    """The preview is read-only; nothing is enqueued."""
     response = await client.post(
         "/api/v1/training/run-preview",
         json={

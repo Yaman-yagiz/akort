@@ -5,8 +5,8 @@ import { copyText } from '@/lib/clipboard'
 import { usageCommands, type UsageInput } from '@/lib/exportUsage'
 
 /**
- * Hedefe gore kopyalanabilir kullanim komutlari (Ollama, llama.cpp,
- * Transformers, PEFT, vLLM). Komut uretilemiyorsa panel cizilmez.
+ * Copyable usage commands per target (Ollama, llama.cpp, Transformers, PEFT,
+ * vLLM). If no command can be generated, the panel is not drawn.
  */
 export function ExportUsage(props: UsageInput) {
   const { t } = useTranslation()

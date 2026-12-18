@@ -16,11 +16,11 @@ const ICONS: Record<ReadinessState, { icon: typeof Circle; cls: string }> = {
 }
 
 /**
- * Yayina hazirlik kontrol listesi (R12).
+ * Release readiness checklist (R12).
  *
- * Terfi hazirligi eskiden ancak "Promote et" dugmesine basinca, bir
- * diyalogun icinde gorunuyordu. Liste sayfa acilir acilmaz ne eksik
- * oldugunu ve her eksigin hangi eylemle kapanacagini soyler.
+ * Promotion readiness used to show only inside a dialog, after pressing the
+ * "Promote et" button. The list says what is missing as soon as the page
+ * opens, and which action closes each gap.
  */
 export function ReadinessChecklist({
   title,

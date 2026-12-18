@@ -29,8 +29,8 @@ import { ProjectSwitcher } from './ProjectSwitcher'
 import { SidebarNav } from './SidebarNav'
 import { SystemPulse } from './SystemPulse'
 
-// Menu yapisi `navigation.ts` icindedir (tek kaynak); ayarlar ayrica alt
-// cubukta her zaman gorunur: kisa ekranda menu kaysa da ulasilabilir.
+// The menu structure lives in `navigation.ts` (single source); settings are also
+// always visible in the bottom bar: reachable even when the menu scrolls on a short screen.
 const SETTINGS_ROUTE = '/app/settings'
 const DOCS_ROUTE = '/app/docs'
 
@@ -46,11 +46,11 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
 
-  // Sayfa degisince cekmece kapanir; aksi halde mobilde gezindikten
-  // sonra icerik cekmecenin arkasinda kalir.
+  // The drawer closes when the page changes; otherwise, after navigating on mobile,
+  // the content would stay behind the drawer.
   useEffect(() => setMobileOpen(false), [location.pathname])
 
-  // Cekmece acikken arka plan kaymaz.
+  // The background does not scroll while the drawer is open.
   useEffect(() => {
     if (!mobileOpen) return
     const previous = document.body.style.overflow
@@ -61,12 +61,12 @@ export function AppShell() {
   }, [mobileOpen])
 
   return (
-    // Kaydirma YALNIZCA sayfa govdesinde (PageBody) olur; belge kaymaz. Eskiden
-    // konumlanmis atasi olmayan mutlak ogeler (or. birincil metrik hucresindeki
-    // `sr-only` metinler) kaydirma alaninin disina tasiyor ve belgeyi uzatiyordu:
-    // icerik bittikten sonra dis sayfa kaymaya devam ediyordu.
+    // Scrolling happens ONLY in the page body (PageBody); the document does not scroll.
+    // Absolute elements without a positioned ancestor (e.g. the `sr-only` texts in the
+    // primary metric cell) used to overflow the scroll area and lengthen the document:
+    // after the content ended, the outer page kept scrolling.
     <div className="relative flex h-full overflow-hidden bg-canvas">
-      {/* Mobilde kenar cubugu bir cekmecedir; ekranin yarisini yemez. */}
+      {/* On mobile the sidebar is a drawer; it does not eat half the screen. */}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
@@ -116,18 +116,19 @@ export function AppShell() {
 
         <SidebarNav collapsed={collapsed} />
 
-        {/* Kisa ekranda (ornegin 700 px) nabiz gizlenir: menu ogeleri ve
-            ayarlar kaydirmadan gorunmeli. Ayni bilgi Altyapi sayfasinda. */}
+        {/* On a short screen (e.g. 700 px) the pulse is hidden: menu items and
+            settings must be visible without scrolling. The same info is on the
+            Infrastructure page. */}
         {!collapsed && (
           <div className="border-t border-line p-3 [@media(max-height:760px)]:hidden">
             <SystemPulse />
           </div>
         )}
 
-        {/* Daraltilmis sidebar lg'de 64px genisliginde; dort ikon yan yana
-            sigmaz ve tema/dil/cikis dugmeleri panelin disina tasardi.
-            Daraltildiginda satir dikey yigina doner. Mobilde sidebar bir
-            cekmecedir ve tam genistir, bu yuzden kural lg'ye kapsanir. */}
+        {/* The collapsed sidebar is 64px wide at lg; four icons side by side
+            do not fit and the theme/language/sign-out buttons would overflow the panel.
+            When collapsed, the row turns into a vertical stack. On mobile the sidebar
+            is a drawer and full width, so the rule is scoped to lg. */}
         <div
           className={cn(
             'flex items-center gap-1 border-t border-line p-2',
@@ -185,10 +186,10 @@ export function AppShell() {
       </aside>
 
       <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Ust cubuk her kirilimda gorunur: global arama uygulamanin her
-            yerinden ulasilan bir ogedir ve ekranin ustunde, ortasinda
-            durur. Mobilde kenar cubugu bir cekmecedir, bu yuzden menu ve
-            tema dugmeleri burada kalir. */}
+        {/* The top bar is visible at every breakpoint: global search is reachable
+            from anywhere in the app and sits at the top centre of the screen.
+            On mobile the sidebar is a drawer, so the menu and theme buttons
+            stay here. */}
         <header className="relative flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-3">
           <Button
             size="icon"
@@ -204,8 +205,8 @@ export function AppShell() {
             {t('app.name')}
           </p>
 
-          {/* Genis ekranda mutlak konumlandirma ile GERCEK ortalama: yan
-              taraflardaki ogelerin genisligi degisse de arama kaymaz. */}
+          {/* On wide screens, TRUE centring with absolute positioning: search does not
+              shift even if the width of the items on the sides changes. */}
           <div className="ml-auto lg:absolute lg:left-1/2 lg:ml-0 lg:w-full lg:max-w-md lg:-translate-x-1/2">
             <Button
               size="icon"
@@ -241,8 +242,8 @@ export function AppShell() {
             >
               <Keyboard className="h-4 w-4" />
             </Button>
-            {/* Kilavuz her sayfadan tek tikla: menude yer kaplamaz (birincil
-                oge sayisi sabit), ust cubukta etiketiyle durur. */}
+            {/* The guide is one click away from every page: it takes no menu space (the
+                number of primary items is fixed), it sits in the top bar with its label. */}
             <Link
               to={DOCS_ROUTE}
               aria-label={t('nav.docs')}
@@ -252,8 +253,8 @@ export function AppShell() {
               <BookOpen className="h-4 w-4" />
               <span className="hidden xl:inline">{t('nav.docs')}</span>
             </Link>
-            {/* Ayarlar ust cubukta da durur: 900 px'lik ekranda menu kayinca
-                ayarlar gorunmuyordu. */}
+            {/* Settings are also in the top bar: on a 900 px screen, when the menu
+                scrolled, settings were not visible. */}
             <Link
               to={SETTINGS_ROUTE}
               aria-label={t('nav.settings')}
@@ -305,18 +306,18 @@ export function PageBody({
   children: React.ReactNode
   className?: string
 }) {
-  // `relative`: mutlak konumlu alt ogeler (sr-only metinler, katmanlar) bu
-  // kaydirma alanina baglanir; onunla kayar ve disina tasip belgeyi uzatmaz.
+  // `relative`: absolutely positioned children (sr-only texts, layers) attach to
+  // this scroll area; they scroll with it and do not overflow and lengthen the document.
   return (
     <div className={cn('relative flex-1 overflow-y-auto p-4 sm:p-6', className)}>{children}</div>
   )
 }
 
 /**
- * Sayfa duzeyinde yetki (RBAC): yetkisi olmayan sayfanin formu yerine neden
- * acilamadigini gorur. Kapsam "herhangi bir proje"dir; nesne duzeyindeki
- * karar sunucudadir. Eskiden izleyici yeni egitim formunu acip gonderince
- * 403 aliyordu.
+ * Page-level permission (RBAC): someone without permission sees why the page cannot
+ * open instead of its form. The scope is "any project"; the object-level decision
+ * is on the server. A viewer used to open the new training form, submit it and
+ * get a 403.
  */
 export function RequirePermission({
   permission,
@@ -331,7 +332,7 @@ export function RequirePermission({
   if (user && !can(permission, null)) {
     return (
       <PageBody>
-        {/* Sayfanin yerine gosterilir: basligi h1'dir (eskiden sayfada h1 yoktu). */}
+        {/* Shown in place of the page: its title is an h1 (the page used to have no h1). */}
         <EmptyState
           icon={Lock}
           titleAs="h1"

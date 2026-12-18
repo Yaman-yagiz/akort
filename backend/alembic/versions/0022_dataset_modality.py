@@ -1,12 +1,12 @@
-"""Veri seti modalitesi formattan: tablo/gorsel/ses formatli `text` kayitlar duzeltilir.
+"""Dataset modality from the format: `text` records with a tabular/image/audio format are fixed.
 
-Her format tek bir modaliteye aittir (`schemas/dataset.FORMAT_MODALITY`).
-Modalite eskiden formattan bagimsiz alindi ve varsayilani `text` idi; uzak
-kaynaktan (Kaggle) alinan tablo veri setleri `text` olarak kaydedildi. Egitim
-on-ucusu bu veri setlerini `modality_mismatch` ile hep reddetti.
+Every format belongs to a single modality (`schemas/dataset.FORMAT_MODALITY`).
+The modality used to be taken independently of the format, with `text` as the
+default; tabular datasets pulled from a remote source (Kaggle) were stored as
+`text`. The training preflight always rejected these datasets with `modality_mismatch`.
 
-Yalnizca modalitesi formatiyla celisen satirlar guncellenir; geri alma
-eski (celisen) degeri bilemeyecegi icin veriyi degistirmez.
+Only rows whose modality conflicts with their format are updated; the downgrade
+does not change the data because it cannot know the old (conflicting) value.
 
 Revision ID: 0022_dataset_modality
 """
@@ -46,4 +46,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Veri duzeltmesi; geri alinacak sema degisikligi yok."""
+    """Data fix; there is no schema change to undo."""

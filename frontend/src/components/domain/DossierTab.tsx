@@ -28,8 +28,8 @@ import {
 import type { Dossier, DossierStatus, Uuid } from '@/lib/types'
 
 /**
- * Durum rozetinin tonu. Bes durum, BES ayri gorunum: olcum ile beyan
- * ayni renkte olsaydi, beyan edilen bir sey olculmus gibi okunurdu.
+ * Tone of the status badge. Five statuses, FIVE distinct looks: if measured and
+ * declared had the same colour, something declared would read as if measured.
  */
 const STATUS_TONE: Record<DossierStatus, 'ok' | 'info' | 'data' | 'danger' | 'neutral'> = {
   measured: 'ok',
@@ -42,11 +42,11 @@ const STATUS_TONE: Record<DossierStatus, 'ok' | 'info' | 'data' | 'danger' | 'ne
 const STATUS_ORDER: DossierStatus[] = ['measured', 'declared', 'derived', 'missing', 'out_of_scope']
 
 /**
- * Uyum dosyasi: modelin nasil uretildiginin tek parca kaniti.
+ * Compliance dossier: one-piece evidence of how the model was produced.
  *
- * Kanitlar sekiz ekrana dagilmisti (kosu, degerlendirme, veri seti,
- * kaynaklar...). Bu sekme onlari Ek XI'in yapisinda toplar ve her
- * maddenin neye dayandigini soyler.
+ * The evidence was spread over eight screens (run, evaluation, dataset,
+ * sources...). This tab gathers it in the structure of Annex XI and says
+ * what each item is based on.
  */
 export function DossierTab({ versionId }: { versionId: Uuid }) {
   const { t } = useTranslation()
@@ -62,9 +62,9 @@ export function DossierTab({ versionId }: { versionId: Uuid }) {
   async function download() {
     setDownloading(true)
     try {
-      // Yetkili istek: duz bir baglanti Authorization basligi gondermez.
-      // Disa aktarim ucu alinmayi denetim kaydina gecirir; Markdown AYNI
-      // yanittan arayuz dilinde kurulur (sunucunun dossier.md'si Turkce).
+      // Authorized request: a plain link does not send the Authorization header.
+      // The export endpoint records the download in the audit log; the Markdown is
+      // built from the SAME response in the UI language (the server's dossier.md is Turkish).
       const exported = await api.get<Dossier>(`/v1/model-versions/${versionId}/dossier/export`)
       const markdown = dossierMarkdown(exported)
       const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown' }))
@@ -127,7 +127,7 @@ export function DossierTab({ versionId }: { versionId: Uuid }) {
                     <span className="block text-xs font-medium text-ink">
                       {dossierItemTitle(item)}
                     </span>
-                    {/* Kodlu ozet arayuz dilinde; beyan edilen metin (insanin cevabi) oldugu gibi. */}
+                    {/* Coded summary in the UI language; declared text (human's answer) as is. */}
                     <span className="block text-2xs text-ink-muted">
                       {dossierSummaryText(item)}
                     </span>
@@ -195,7 +195,7 @@ export function DossierTab({ versionId }: { versionId: Uuid }) {
           title={t('dossier.declarations')}
           questionnaire={declarations}
           saving={updateDeclarations.isPending}
-          // Sonuc form'a doner: reddedilirse yazilan beyan formda kalir.
+          // The result returns to the form: if rejected, the typed declaration stays in the form.
           onSave={(answers) =>
             updateDeclarations.mutateAsync(answers).then(
               () => toast('ok', t('questionnaire.saved')),

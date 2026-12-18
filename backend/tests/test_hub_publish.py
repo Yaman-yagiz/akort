@@ -1,8 +1,8 @@
-"""Hugging Face Hub'a yayinlama kapilari.
+"""Gates for publishing to the Hugging Face Hub.
 
-Yayinlama tek yonlu bir kapidir: depo silinse bile agirliklar indirilmis,
-onbelleklenmis ve indekslenmis olabilir. Bu yuzden diger export
-hedeflerinden daha sert kurallari vardir ve bu testler o kurallari sabitler.
+Publishing is a one-way door: even if the repository is deleted, the weights may
+already be downloaded, cached and indexed. So it has stricter rules than the
+other export targets, and these tests pin those rules.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def codes(readiness) -> set[str]:  # type: ignore[no-untyped-def]
     return {blocker.code for blocker in readiness.blockers}
 
 
-# --- Depo kimligi ----------------------------------------------------------
+# --- Repository identity ---------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -71,7 +71,7 @@ def test_invalid_repo_ids_are_refused(value: str) -> None:
     ],
 )
 def test_repo_id_errors_carry_a_stable_code(value: str, code: str) -> None:
-    """Arayuz nedeni koddan kendi dilinde yazar (eskiden tek genel mesaj)."""
+    """The UI writes the reason from the code in its own language (was one generic message)."""
     from app.services.hub_publish import PublishConfigError
 
     with pytest.raises(PublishConfigError) as caught:
@@ -83,7 +83,7 @@ def test_repo_id_is_trimmed() -> None:
     assert validate_repo_id("  yaman/model  ") == "yaman/model"
 
 
-# --- Hazirlik kapisi -------------------------------------------------------
+# --- Readiness gate --------------------------------------------------------
 
 
 def test_ready_version_can_publish() -> None:
@@ -93,21 +93,21 @@ def test_ready_version_can_publish() -> None:
 
 
 def test_mock_version_cannot_be_published() -> None:
-    """Mock agirliklar gercek degil; yayinlamak yanlis bilgi dagitmaktir."""
+    """Mock weights are not real; publishing them spreads false information."""
     readiness = evaluate_readiness(**{**READY, "is_mock": True})  # type: ignore[arg-type]
     assert not readiness.can_publish
     assert "mock_version_not_allowed" in codes(readiness)
 
 
 def test_missing_token_blocks_publishing() -> None:
-    # P8: yayin AYRI yazma token'i ister; indirme token'i yetmez.
+    # P8: publishing requires a SEPARATE write token; the download token is not enough.
     readiness = evaluate_readiness(**{**READY, "token_configured": False})  # type: ignore[arg-type]
     assert not readiness.can_publish
     assert "hf_publish_token_missing" in codes(readiness)
 
 
 def test_unknown_license_blocks_publishing() -> None:
-    """Lisansi bilinmeyen agirliklari dagitmak hak ihlali olabilir."""
+    """Distributing weights with an unknown license may infringe rights."""
     readiness = evaluate_readiness(**{**READY, "base_license": None})  # type: ignore[arg-type]
     assert not readiness.can_publish
     assert "base_license_unknown" in codes(readiness)
@@ -120,7 +120,7 @@ def test_missing_checkpoint_blocks_publishing() -> None:
 
 
 def test_draft_status_warns_but_does_not_block() -> None:
-    """Taslak bir versiyonu OZEL bir depoya yuklemek mesru bir kullanim."""
+    """Uploading a draft version to a PRIVATE repository is a legitimate use."""
     readiness = evaluate_readiness(**{**READY, "status": "draft"})  # type: ignore[arg-type]
     assert readiness.can_publish
     warning = next(b for b in readiness.blockers if b.code == "version_not_validated")
@@ -128,10 +128,10 @@ def test_draft_status_warns_but_does_not_block() -> None:
 
 
 def test_an_incomplete_dossier_blocks_publishing_without_an_override() -> None:
-    """Yayin geri alinamaz; kanit kapisi burada gecilemez.
+    """Publishing cannot be undone; the evidence gate cannot be bypassed here.
 
-    Eskiden `validated` bir versiyon terfi kapisindan hic gecmeden
-    yayinlanabiliyordu. Kanit kapisi terfide vardi, kardes yolda yoktu.
+    A `validated` version used to be publishable without ever passing the
+    promotion gate. Promotion had the evidence gate, the sibling path did not.
     """
     readiness = evaluate_readiness(**{**READY, "dossier_gaps": ["1b", "2c"]})  # type: ignore[arg-type]
     assert not readiness.can_publish
@@ -151,11 +151,11 @@ def test_available_sources_follow_completed_exports() -> None:
     assert set(rich.available_sources) == {"adapter", "merged", "gguf"}
 
 
-# --- Konfigurasyon ---------------------------------------------------------
+# --- Configuration ---------------------------------------------------------
 
 
 def test_repository_is_private_by_default() -> None:
-    """Yanlislikla herkese acik yayinlamak geri alinamayan tek hatadir."""
+    """Accidentally publishing publicly is the one mistake that cannot be undone."""
     resolved = resolve_config({"repo_id": "yaman/model"}, available_sources=["adapter"])
     assert resolved["private"] is True
     assert resolved["source"] == "adapter"
@@ -196,7 +196,7 @@ def test_empty_commit_message_gets_a_default() -> None:
 
 
 def test_model_card_cannot_be_disabled() -> None:
-    """Lisans ve kisitlar agirliklarla birlikte gitmeli."""
+    """The license and restrictions must travel with the weights."""
     resolved = resolve_config(
         {"repo_id": "yaman/model", "include_model_card": False}, available_sources=["adapter"]
     )
@@ -212,19 +212,19 @@ def test_every_declared_source_is_reachable() -> None:
         assert resolved["source"] == source
 
 
-# --- Yukleme oncesi hazirlik -------------------------------------------------
+# --- Pre-upload preparation --------------------------------------------------
 
 
 def test_publish_staging_includes_and_excludes_the_right_files(
     tmp_path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
-    """Depoya NE gidecegi, gitmeyecegi kadar onemli.
+    """WHAT goes to the repository matters as much as what does not.
 
-    Optimizer durumu ve `trainer_state.json` platform ici dosyalardir:
-    yuzlerce MB tutarlar ve baskasinin isine yaramaz. Model card ve lisans
-    ise agirliklarla birlikte GITMEK ZORUNDA.
+    Optimizer state and `trainer_state.json` are platform-internal files: they
+    take hundreds of MB and are of no use to anyone else. The model card and the
+    license, however, MUST go with the weights.
 
-    Ag cagrisi yapilmaz; yalnizca yukleme oncesi hazirlik calistirilir.
+    No network call is made; only the pre-upload preparation runs.
     """
     import importlib.util
     import sys
@@ -233,10 +233,10 @@ def test_publish_staging_includes_and_excludes_the_right_files(
     training_root = Path(__file__).resolve().parent.parent.parent / "training"
     monkeypatch.setenv("WORKSPACE", str(tmp_path))
     monkeypatch.syspath_prepend(str(training_root))
-    # `common.reporter` WORKSPACE'i IMPORT aninda okur. Baska bir test onu once
-    # yukladiysa (test_inference serve.py'yi WORKSPACE'siz yukler) onbellekteki
-    # modul /workspace'i gosterir ve test siraya bagli duserdi. Modul temiz
-    # yuklenir; test bitince onceki onbellek aynen geri konur.
+    # `common.reporter` reads WORKSPACE at IMPORT time. If another test loaded it
+    # first (test_inference loads serve.py without WORKSPACE), the cached module
+    # points to /workspace and the test would fail depending on order. The module
+    # is loaded clean; when the test ends the previous cache is restored as is.
     for name in [n for n in sys.modules if n.split(".")[0] == "common"]:
         monkeypatch.delitem(sys.modules, name)
 
@@ -290,7 +290,7 @@ def test_publish_staging_includes_and_excludes_the_right_files(
 
 
 def test_publish_refuses_without_a_model_card(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Lisans ve kisitlar agirliklarla birlikte gitmeli; kartsiz yayin yok."""
+    """The license and restrictions must travel with the weights; no publishing without a card."""
     import importlib.util
     import sys
     from pathlib import Path

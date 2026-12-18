@@ -1,29 +1,29 @@
-"""NVML'den GPU olcumu: her alan AYRI denenir, birlesik bellekte acik yedek.
+"""GPU measurement from NVML: each field tried SEPARATELY, explicit fallback on unified memory.
 
-Neden ayri bir modul: NVML sorgusu iki yerde yapiliyordu (`local_docker`
-dugum bilgisi ve telemetri ornegi) ve ikisi de tum cagrilari TEK bir
-`try` icinde yapiyordu. NVIDIA DGX Spark'ta (GB10) GPU'nun ayri bir
-framebuffer'i yoktur; `nvmlDeviceGetMemoryInfo` "Not Supported" atar.
-Tek `try` yuzunden bu tek hata her seyi dusuruyordu (BUG-DEPLOY-9):
+Why a separate module: the NVML query was done in two places (`local_docker`
+node info and the telemetry sample) and both made all calls inside a SINGLE
+`try`. On NVIDIA DGX Spark (GB10) the GPU has no separate
+framebuffer; `nvmlDeviceGetMemoryInfo` raises "Not Supported".
+Because of the single `try` this one error took everything down (BUG-DEPLOY-9):
 
-- dugum VRAM'i yapilandirma varsayilaninda (8188) kaliyor, surucu/CUDA
-  surumu bos gorunuyordu;
-- her telemetri ornegi `None` donuyordu: kullanim, sicaklik, guc ve tepe
-  bellek hic olculmuyordu.
+- node VRAM stayed at the configuration default (8188), the driver/CUDA
+  version looked empty;
+- every telemetry sample returned `None`: utilization, temperature, power and peak
+  memory were never measured.
 
-Kural: bellek sorgusu ACIKCA "desteklenmiyor" (NVML_ERROR_NOT_SUPPORTED)
-derse bu bir BIRLESIK BELLEK isaretidir. Toplam, isletim sisteminin gordugu
-sistem bellegidir (`/proc/meminfo` MemTotal; konteyner icinde de host
-degeridir) ve kullanilan, havuzun kullanimidir (MemTotal - MemAvailable).
-Kaynak her zaman `memory_source` alaninda yazilir; "olculdu" ile "sistem
-havuzundan turetildi" karismaz. Baska bir hata (surucu, kayip GPU) birlesik
-bellek SAYILMAZ: bellek bilinmiyor olarak kalir, uydurulmaz. Surec basina
-GPU bellegi (NVML'in GB10'da raporladigi tek bellek bilgisi) ayrica
-`process_memory_mb` olarak tasinir.
+Rule: if the memory query EXPLICITLY says "not supported" (NVML_ERROR_NOT_SUPPORTED),
+that is a UNIFIED MEMORY signal. The total is the system memory the operating
+system sees (`/proc/meminfo` MemTotal; it is the host value inside a container too)
+and used is the pool's usage (MemTotal - MemAvailable).
+The source is always written in the `memory_source` field; "measured" and "derived
+from the system pool" are not mixed up. Any other error (driver, lost GPU) does NOT
+COUNT as unified memory: memory stays unknown, it is not made up. Per-process
+GPU memory (the only memory info NVML reports on GB10) is carried separately as
+`process_memory_mb`.
 
-Bu modul backend'e aittir. Host ajani (`agent/host_agent.py`) tek dosyalik
-bagimsiz bir betik oldugu icin ayni kurali kendi icinde uygular; iki
-tarafin ayni davrandigi `tests/test_gb10_nvml_fallback.py` ile denetlenir.
+This module belongs to the backend. The host agent (`agent/host_agent.py`) is a
+standalone single-file script, so it applies the same rule internally; that the two
+sides behave the same is checked by `tests/test_gb10_nvml_fallback.py`.
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ log = get_logger(__name__)
 
 MB = 1024 * 1024
 
-# NVML "deger yok" isareti (unsigned long long max). Surec listesinde
-# `usedGpuMemory` bu degerle gelebilir; toplama katilmaz.
+# NVML "no value" marker (unsigned long long max). In the process list
+# `usedGpuMemory` may arrive with this value; it is left out of the sum.
 NVML_VALUE_NOT_AVAILABLE = 2**64 - 1
 # nvml.h: NVML_ERROR_NOT_SUPPORTED = 3
 NVML_ERROR_NOT_SUPPORTED = 3
@@ -62,8 +62,8 @@ class NvmlDevice:
     power_watts: float | None
     compute_capability: str | None
     throttling: bool
-    # Kartin kalici kimligi ("GPU-..."). Konteynere kart bununla verilir: dizin
-    # numarasi surucu ya da PCI sirasi degisince baska karti gosterebilir.
+    # Persistent id of the card ("GPU-..."). The card is given to a container by this: the
+    # index number may point to another card when the driver or PCI order changes.
     uuid: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -96,7 +96,7 @@ def _text(value: Any) -> str:
 
 
 def host_memory_mb() -> tuple[int, int]:
-    """(toplam, kullanilan) MB. Kullanilan = MemTotal - MemAvailable."""
+    """(total, used) MB. Used = MemTotal - MemAvailable."""
     import psutil
 
     memory = psutil.virtual_memory()
@@ -104,10 +104,10 @@ def host_memory_mb() -> tuple[int, int]:
 
 
 def is_not_supported(nvml: Any, exc: BaseException) -> bool:
-    """Hata NVML'in "bu cihazda desteklenmiyor" yaniti mi.
+    """Is the error NVML's "not supported on this device" reply.
 
-    pynvml hatalari `value` alaninda NVML donus kodunu tasir; surumler
-    ayrica `NVMLError_NotSupported` alt sinifini tanimlar.
+    pynvml errors carry the NVML return code in the `value` field; versions
+    also define the `NVMLError_NotSupported` subclass.
     """
     not_supported_class = getattr(nvml, "NVMLError_NotSupported", None)
     if isinstance(not_supported_class, type) and isinstance(exc, not_supported_class):
@@ -117,7 +117,7 @@ def is_not_supported(nvml: Any, exc: BaseException) -> bool:
 
 
 def format_cuda_version(raw: Any) -> str | None:
-    """NVML surucu CUDA surumu (or. 13000) -> "13.0". Okunamazsa None."""
+    """NVML driver CUDA version (e.g. 13000) -> "13.0". None if unreadable."""
     try:
         value = int(raw)
     except (TypeError, ValueError):
@@ -128,7 +128,7 @@ def format_cuda_version(raw: Any) -> str | None:
 
 
 def _process_memory_mb(nvml: Any, handle: Any) -> int | None:
-    """GPU uzerindeki hesap sureclerinin bellek toplami. Okunamazsa None."""
+    """Memory total of compute processes on the GPU. None if unreadable."""
     try:
         processes = list(nvml.nvmlDeviceGetComputeRunningProcesses(handle) or [])
     except Exception:
@@ -143,7 +143,7 @@ def _process_memory_mb(nvml: Any, handle: Any) -> int | None:
             continue
         total += int(used)
         seen = True
-    # Surec var ama hicbirinin bellegi okunamadi: sifir yazmak uydurma olur.
+    # Processes exist but none of their memory could be read: writing zero would be made up.
     return int(total / MB) if seen else None
 
 
@@ -153,7 +153,7 @@ def read_device(
     *,
     host_memory: Callable[[], tuple[int, int]] | None = None,
 ) -> NvmlDevice:
-    """Tek cihazi okur. Hicbir alan digerinin hatasiyla kaybolmaz."""
+    """Reads a single device. No field is lost because of another's error."""
     handle = nvml.nvmlDeviceGetHandleByIndex(index)
     try:
         name = _text(nvml.nvmlDeviceGetName(handle))
@@ -175,8 +175,8 @@ def read_device(
         source = MEMORY_SOURCE_NVML
     except Exception as exc:
         if is_not_supported(nvml, exc):
-            # GB10 (DGX Spark): ayrik framebuffer yok. Bellek sistemle
-            # paylasilir; olcum sistem havuzundan yapilir ve kaynagi yazilir.
+            # GB10 (DGX Spark): no separate framebuffer. Memory is shared with the
+            # system; it is measured from the system pool and its source is written.
             unified = True
             try:
                 total_mb, used_mb = (host_memory or host_memory_mb)()
@@ -233,7 +233,7 @@ def snapshot(
     *,
     host_memory: Callable[[], tuple[int, int]] | None = None,
 ) -> NvmlSnapshot | None:
-    """Tum cihazlar + surucu bilgisi. NVML cihaz sayamiyorsa None."""
+    """All devices + driver info. None if NVML cannot count devices."""
     try:
         count = int(nvml.nvmlDeviceGetCount())
     except Exception:
@@ -251,6 +251,6 @@ def snapshot(
         try:
             devices.append(read_device(nvml, index, host_memory=host_memory))
         except Exception as exc:
-            # Handle alinamayan cihaz atlanir; digerleri kaybolmaz.
+            # A device whose handle cannot be obtained is skipped; the others are not lost.
             log.warning("nvml.device_unreadable", index=index, error=str(exc))
     return NvmlSnapshot(driver_version=driver, cuda_version=cuda, devices=devices)

@@ -1,18 +1,18 @@
-"""LoRA adaptorunu kurma: sifirdan ya da onceki bir versiyondan.
+"""Building the LoRA adapter: from scratch or from a previous version.
 
-SFT -> DPO, LLM hattinin standart adimidir. Platformda iki sablon da
-vardi ama birlestirilemiyordu: egitim yalnizca katalogdaki bir taban
-modelden baslayabiliyordu.
+SFT -> DPO is the standard step of the LLM pipeline. The platform had both
+templates but they could not be chained: training could only start from a
+base model in the catalog.
 
-Iki yol KARISTIRILMAMALIDIR:
+The two paths must NOT be mixed up:
 
-  - `resume_from_checkpoint`: AYNI sablon, egitim DURUMU (optimizer,
-    scheduler, adim sayaci) geri yuklenir, kosu kaldigi yerden surer.
-  - `init_from_weights`: YALNIZCA agirliklar alinir, optimizer sifirdan
-    kurulur, adim 0'dan baslar, sablon farkli olabilir.
+  - `resume_from_checkpoint`: SAME template, the training STATE (optimizer,
+    scheduler, step counter) is restored and the run continues where it stopped.
+  - `init_from_weights`: ONLY the weights are taken, the optimizer is built
+    from scratch, steps start at 0, the template may differ.
 
-Bu modul ikincisini uygular ve uc sablonun tamami buradan gecer. Ayni
-sozlesmeyi uc yerde tutmak, bu projede defalarca ayrisma uretti.
+This module implements the second, and all three templates go through it.
+Keeping the same contract in three places caused drift many times in this project.
 """
 
 from __future__ import annotations
@@ -22,21 +22,22 @@ from typing import Any
 
 from common.reporter import OUTPUT_DIR, Reporter, download_prefix
 
-# peft'in gomme katmani adlari (peft.utils.constants.EMBEDDING_LAYER_NAMES).
+# peft's embedding layer names (peft.utils.constants.EMBEDDING_LAYER_NAMES).
 EMBEDDING_LAYER_NAMES = ("embed_tokens", "lm_head")
 
 
 def embedding_save_choice(model: Any, built_vocab: int | None) -> bool | str:
-    """`save_pretrained(save_embedding_layers=...)` icin AGSIZ karar.
+    """NETWORK-FREE decision for `save_pretrained(save_embedding_layers=...)`.
 
-    peft'in varsayilani `"auto"`, gommeler hedeflenmemisse sozlugun
-    buyutulup buyutulmedigini anlamak icin HER kayitta taban modelin
-    `config.json`unu Hub'da arar (HEAD istegi). Canli (hukuk SFT): istek
-    iki kayitta koptu ve yeniden denendi; internetsiz bir kurulumda her
-    kayit yeniden denemelerle yavaslar. Ayni karar yerelde verilir: sozluk
-    adaptor kurulduktan sonra buyuduyse gommeler kaydedilir; gommeler
-    hedeflenmisse (`"auto"`nun ilk dali) yine kaydedilir; aksi halde hayir.
-    Platform sozlugu hic buyutmez; kontrol ileride buyutulurse diye vardir.
+    peft's default `"auto"`, when the embeddings are not targeted, looks up the
+    base model's `config.json` on the Hub on EVERY save (HEAD request) to find
+    out whether the vocabulary was resized. Live (legal SFT): the request broke
+    on two saves and was retried; on an offline install every save slows down
+    with retries. The same decision is made locally: if the vocabulary grew
+    after the adapter was built, embeddings are saved; if the embeddings are
+    targeted (the first branch of `"auto"`) they are saved too; otherwise not.
+    The platform never resizes the vocabulary; the check is there in case it
+    does later.
     """
     current = getattr(getattr(model, "config", None), "vocab_size", None)
     if built_vocab is not None and current is not None and current != built_vocab:
@@ -46,13 +47,13 @@ def embedding_save_choice(model: Any, built_vocab: int | None) -> bool | str:
         for config in (getattr(model, "peft_config", None) or {}).values()
     ]
     if any(isinstance(target, str) for target in targets):
-        # Desen (or. regex): peft kendisi eslestirir. Platform liste kullanir.
+        # A pattern (e.g. regex): peft matches it itself. The platform uses a list.
         return "auto"
     return any(name in (target or ()) for target in targets for name in EMBEDDING_LAYER_NAMES)
 
 
 def pin_embedding_save(model: Any) -> Any:
-    """`model.save_pretrained`i agsiz gomme karariyla sarar (Trainer da bunu cagirir)."""
+    """Wrap `model.save_pretrained` with the network-free decision (Trainer calls it too)."""
     built_vocab = getattr(getattr(model, "config", None), "vocab_size", None)
     save = model.save_pretrained
 
@@ -65,7 +66,7 @@ def pin_embedding_save(model: Any) -> Any:
 
 
 def find_adapter_dir(root: Path) -> Path | None:
-    """`adapter_config.json` iceren dizin. Bulunamazsa None."""
+    """Directory that contains `adapter_config.json`. None if not found."""
     config = next(root.rglob("adapter_config.json"), None)
     return config.parent if config else None
 
@@ -78,12 +79,12 @@ def build_peft_model(
     lora_config: Any,
     get_peft_model: Any,
 ) -> Any:
-    """Adaptoru kurar: istenmisse ONCEKI agirliklardan, yoksa sifirdan.
+    """Build the adapter: from the PREVIOUS weights if requested, otherwise from scratch.
 
-    Onceki agirliklar ISTENIP indirilemezse **hata firlatir**. Sessizce
-    sifirdan baslamak, kullanicinin zincirledigini sandigi bir egitimi
-    bastan kosturmak olurdu - B1'in aynisi: dogru gorunen bir sayi,
-    yanlis bir seyi olcer.
+    If previous weights are REQUESTED but cannot be downloaded it **raises**.
+    Silently starting from scratch would rerun from the start a training the
+    user believes is chained - the same as B1: a number that looks right
+    measures the wrong thing.
     """
     prefix = spec.get("init_from_weights")
     if not prefix:
@@ -108,8 +109,8 @@ def build_peft_model(
             f"{prefix}. Bu checkpoint bir LoRA adaptoru tasimiyor."
         )
 
-    # `is_trainable=True` olmadan adaptor DONDURULMUS yuklenir ve egitim
-    # hicbir sey ogrenmez: loss duser gibi gorunur, agirliklar degismez.
+    # Without `is_trainable=True` the adapter loads FROZEN and training learns
+    # nothing: the loss seems to drop, the weights do not change.
     model = PeftModel.from_pretrained(model, str(adapter_dir), is_trainable=True)
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     reporter.log(

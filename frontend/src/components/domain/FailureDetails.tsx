@@ -3,10 +3,11 @@ import { failureOutput, failureSummary } from '@/lib/serverText'
 import type { JobFailure } from '@/lib/types'
 
 /**
- * Basarisiz isin HAM ciktisi: konteynerin son satirlari, yigin izi ya da
- * betigin bildirdigi hata. Arayuz diliyle ilgisi yoktur ve CEVRILMEZ;
- * bu yuzden ozet cumlesinden ayri, kendi blogunda ve `translate="no"`
- * ile (tarayici cevirmeni yigin izini bozmasin) gosterilir.
+ * RAW output of a failed job: the container's last lines, a stack trace or
+ * the error reported by the script. It has nothing to do with the UI language
+ * and is NOT TRANSLATED; so it is shown separately from the summary sentence,
+ * in its own block and with `translate="no"` (so the browser translator does
+ * not mangle the stack trace).
  */
 export function FailureOutput({ failure }: { failure: JobFailure | null | undefined }) {
   const { t } = useTranslation()
@@ -29,12 +30,12 @@ export function FailureOutput({ failure }: { failure: JobFailure | null | undefi
 }
 
 /**
- * Basarisiz isin ozeti (arayuz dilinde, sunucunun hata kodundan) ve
- * altinda ham ciktisi. Eskiden ikisi tek paragrafti: "Egitim calisma
- * zamani hatasiyla sonlandi. --- son cikti --- [INFO] ..." Ingilizce
- * arayuzde de Turkce gorunuyordu.
+ * Summary of a failed job (in the UI language, from the server's error code)
+ * and its raw output below it. The two used to be one paragraph: "Egitim calisma
+ * zamani hatasiyla sonlandi. --- son cikti --- [INFO] ..." It showed in
+ * Turkish in the English UI too.
  *
- * `failure` yoksa (eski sunucu) `errorMessage` oldugu gibi gosterilir.
+ * Without `failure` (old server) `errorMessage` is shown as it is.
  */
 export function FailureDetails({
   failure,

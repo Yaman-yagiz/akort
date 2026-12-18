@@ -14,11 +14,11 @@ export interface Column<T> {
   width?: string
   className?: string
   /**
-   * Dar ekranda kart gorunumunde birincil satir olarak gosterilir
-   * (etiketsiz, daha belirgin). Genellikle ad/baslik kolonu.
+   * Shown as the primary line in the narrow-screen card view
+   * (no label, more prominent). Usually the name/title column.
    */
   primary?: boolean
-  /** Dar ekranda kart gorunumunde gizlenir. */
+  /** Hidden in the narrow-screen card view. */
   hideOnMobile?: boolean
 }
 
@@ -42,7 +42,7 @@ export function DataTable<T>({
   selectedKeys?: Set<string>
 }) {
   const narrow = useIsNarrow()
-  // Acik `dense` tabloya aittir; verilmemisse kullanicinin tercihi gecerli.
+  // An explicit `dense` belongs to the table; if not given, the user's preference applies.
   const preferCompact = useUiStore((state) => state.density === 'compact')
   const compact = dense ?? preferCompact
 
@@ -51,8 +51,8 @@ export function DataTable<T>({
   const mobileColumns = columns.filter((column) => !column.hideOnMobile)
   const primary = columns.find((column) => column.primary) ?? columns[0]
 
-  // Dar ekran: her satir bir karta doner. Yatay kaydirmali bir tablo
-  // telefonda okunmaz; kolon basliklari gorus alanindan cikar.
+  // Narrow screen: every row becomes a card. A horizontally scrolling table
+  // is unreadable on a phone; the column headers leave the viewport.
   if (narrow) {
     return (
       <ul className={cn('divide-y divide-line/60', className)}>
@@ -147,13 +147,13 @@ export function DataTable<T>({
 export const PAGE_SIZES = [10, 25, 50, 100] as const
 
 /**
- * Sayfalama.
+ * Pagination.
  *
- * Toplam kayit sayisi sayfa boyutundan kucukse hicbir sey gosterilmez:
- * tek sayfalik bir listenin altinda "1 / 1" yazmak gurultudur.
+ * Nothing is shown when the total record count is smaller than the page size:
+ * writing "1 / 1" under a single-page list is noise.
  *
- * Sayfa boyutu degistiginde konum sifirlanir; aksi halde kullanici 4.
- * sayfadayken boyutu buyutunce bos bir sayfada kalirdi.
+ * The position resets when the page size changes; otherwise a user on page 4
+ * who enlarged the size would be left on an empty page.
  */
 export function Pagination({
   total,
@@ -217,8 +217,8 @@ export function Pagination({
           variant="ghost"
           disabled={page <= 1}
           onClick={() => onChange(0)}
-          // Ilk/son sayfa dugmeleri eskiden "Onceki"/"Ileri" adini tasiyordu:
-          // ekran okuyucu ikisini ayirt edemiyor, "Ileri" son sayfaya atlatiyordu.
+          // The first/last page buttons used to be named "Onceki"/"Ileri":
+          // the screen reader could not tell them apart, and "Ileri" jumped to the last page.
           aria-label={t('app.firstPage')}
           className="hidden sm:inline-flex"
         >
@@ -261,14 +261,14 @@ export function Pagination({
 }
 
 /**
- * Sunucu sayfalamasi olmayan listeler icin istemci tarafi dilimleme.
- * Uzun bir diziyi DOM'a bir kerede basmak hem yavas hem okunaksizdir.
+ * Client-side slicing for lists without server pagination.
+ * Putting a long array into the DOM at once is both slow and unreadable.
  */
 export function usePagedRows<T>(rows: T[], initialLimit = 25) {
   const [limit, setLimit] = useState(initialLimit)
   const [offset, setOffset] = useState(0)
 
-  // Liste kisalinca (filtre uygulaninca) bos sayfada kalinmaz.
+  // When the list gets shorter (a filter is applied), we do not stay on an empty page.
   useEffect(() => {
     if (offset >= rows.length) setOffset(0)
   }, [offset, rows.length])
@@ -298,9 +298,9 @@ export function Tabs({
   onChange: (key: string) => void
   className?: string
   /**
-   * Ikincil sekmeler bir tik derinde durur (asamali acim). Etkin sekme
-   * ikincil gruptaysa grup kendiliginden acik gelir: derin baglantiyla
-   * gelen kullanici aradigi sekmeyi gizli bulmamali.
+   * Secondary tabs sit one click deeper (progressive disclosure). If the active
+   * tab is in the secondary group, the group opens by itself: a user arriving
+   * via a deep link should not find the tab they want hidden.
    */
   secondary?: Array<{ key: string; label: ReactNode; badge?: ReactNode }>
   moreLabel?: ReactNode

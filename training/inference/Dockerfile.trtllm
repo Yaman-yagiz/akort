@@ -1,19 +1,19 @@
-# akort/inference-trtllm:1 - istege bagli ikinci cikarim motoru: TensorRT-LLM
+# akort/inference-trtllm:1 - optional second inference engine: TensorRT-LLM
 #                               (training/inference/serve.py, `engine: tensorrt-llm`)
 #
-# Iki taban (Makefile TRTLLM_BASE_IMAGE):
+# Two bases (Makefile TRTLLM_BASE_IMAGE):
 #
-# - Varsayilan, x86_64: nvidia/cuda:13.0.3-devel-ubuntu24.04 + NVIDIA'nin pip
-#   yolu (TensorRT-LLM 1.2.1, torch 2.9.1 cu130). Imaj ~25 GB. CUDA derleyicisi
-#   ve gelistirme basliklari tabanda: FlashInfer cekirdekleri calisirken derlenir.
-# - DGX Spark (aarch64, Blackwell): NVIDIA'nin NGC imaji
-#   nvcr.io/nvidia/tensorrt-llm/release:1.2.1. TensorRT-LLM tabanda hazir oldugu
-#   icin pip kurulumu atlanir. Diskte ~60 GB, derlemede gecici olarak daha fazla
-#   tutar (2026-10-13, Docker 29 containerd deposu: cekme + derleme ~100 GB).
+# - Default, x86_64: nvidia/cuda:13.0.3-devel-ubuntu24.04 + NVIDIA's pip path
+#   (TensorRT-LLM 1.2.1, torch 2.9.1 cu130). Image ~25 GB. The CUDA compiler and
+#   development headers are in the base: FlashInfer kernels are compiled at run time.
+# - DGX Spark (aarch64, Blackwell): NVIDIA's NGC image
+#   nvcr.io/nvidia/tensorrt-llm/release:1.2.1. TensorRT-LLM is already in the base,
+#   so the pip install is skipped. ~60 GB on disk, temporarily more during the
+#   build (2026-10-13, Docker 29 containerd store: pull + build ~100 GB).
 #
-# Kiyaslama (2026-10-13, RTX 4060, Qwen2.5-1.5B birlestirilmis, 8 istek): vLLM
-# 493, TensorRT-LLM 464 token/s. Oturum `engine: auto` iken motoru o makinedeki
-# kapasite olcumuyle secer (backend/app/services/inference_engines.py).
+# Benchmark (2026-10-13, RTX 4060, Qwen2.5-1.5B merged, 8 requests): vLLM
+# 493, TensorRT-LLM 464 tokens/s. With `engine: auto` the session picks the engine
+# from the capacity measurement on that machine (backend/app/services/inference_engines.py).
 ARG TRTLLM_BASE_IMAGE=nvidia/cuda:13.0.3-devel-ubuntu24.04
 FROM ${TRTLLM_BASE_IMAGE}
 
@@ -29,9 +29,9 @@ ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
     PATH=/opt/trtllm/bin:${PATH}
 
-# Pip yolu yalnizca tabanda TensorRT-LLM yoksa kosar (NGC imajinda vardir).
-# tensorrt_llm kurulumu torch'u PyPI'nin CUDA 12.8 yapisiyla degistirir;
-# CUDA 13 yapisi ardindan yeniden kurulur (2026-10-13 kiyaslamasinda bulundu).
+# The pip path runs only if the base has no TensorRT-LLM (the NGC image has it).
+# Installing tensorrt_llm replaces torch with PyPI's CUDA 12.8 build; the
+# CUDA 13 build is reinstalled afterwards (found in the 2026-10-13 benchmark).
 RUN if python3 -m pip show tensorrt_llm >/dev/null 2>&1; then \
         echo "TensorRT-LLM tabanda hazir; pip kurulumu atlandi."; \
     else \
@@ -50,42 +50,42 @@ RUN if python3 -m pip show tensorrt_llm >/dev/null 2>&1; then \
             --index-url ${TORCH_INDEX}; \
     fi
 
-# tensorrt_llm numpy'yi 1.x'e sabitler; datasets ile gelen pyarrow 26 ise
-# NumPy 2 ister ve `import tensorrt_llm` duser (2026-10-13). NumPy 1 ile
-# calisan son seri sabitlenir.
+# tensorrt_llm pins numpy to 1.x, but pyarrow 26 (pulled in by datasets)
+# needs NumPy 2 and `import tensorrt_llm` crashes (2026-10-13). The last series
+# that works with NumPy 1 is pinned.
 RUN if [ -x /opt/trtllm/bin/pip ]; then \
         /opt/trtllm/bin/pip install -q pyarrow==21.0.0; \
     fi
 
-# NGC imajinda TensorRT, nixl ve ucx kutuphaneleri NVIDIA'nin giris betiginin
-# LD_LIBRARY_PATH'e ekledigi dizinlerdedir; platform konteyneri o betigi
-# calistirmaz (ENTRYPOINT []). Eklenmezse `import tensorrt_llm`
-# "libnvonnxparser.so.10: cannot open shared object file" ile duser (Spark,
-# 2026-10-14). x86 pip tabaninda bu dizinler yoktur; etkisizdir.
+# In the NGC image the TensorRT, nixl and ucx libraries live in directories that
+# NVIDIA's entrypoint script adds to LD_LIBRARY_PATH; the platform container
+# does not run that script (ENTRYPOINT []). Without them `import tensorrt_llm`
+# fails with "libnvonnxparser.so.10: cannot open shared object file" (Spark,
+# 2026-10-14). The x86 pip base has no such directories; this has no effect there.
 ENV LD_LIBRARY_PATH=/opt/nvidia/nvda_nixl/lib/aarch64-linux-gnu:/opt/nvidia/nvda_nixl/lib64:/usr/local/ucx/lib:/usr/local/tensorrt/lib:${LD_LIBRARY_PATH}
 
 WORKDIR /app
 COPY training/docker/pin_base_torch.sh training/docker/ensure_trainer_user.sh /usr/local/bin/
 
-# Kurulan torch derlemesi korunur; boto3 kurulumu onu degistiremez.
+# The installed torch build is kept; installing boto3 cannot change it.
 RUN sh /usr/local/bin/pin_base_torch.sh /app/constraints-base.txt
 ENV PIP_CONSTRAINT="/app/constraints-base.txt ${PIP_CONSTRAINT}"
 
-# Agirligi nesne deposundan indirmek icin (common/reporter.download_prefix).
+# For downloading the weights from object storage (common/reporter.download_prefix).
 RUN python3 -m pip install --no-cache-dir boto3==1.35.36 requests==2.32.3
 
 COPY training/common /app/common
 COPY backend/app/services/metrics_compute.py /app/common/metrics.py
 COPY training/inference /app/inference
 
-# uid 1000 "trainer" (is konteynerleri root kosmaz).
+# uid 1000 "trainer" (job containers do not run as root).
 RUN sh /usr/local/bin/ensure_trainer_user.sh
 
-# Calisirken derlenen cekirdeklerin onbellegi (FlashInfer, Triton, torch).
-# Platform buraya kalici bir birim baglar; ilk oturum derler, sonrakiler
-# hazir bulur. Bos birim bu dizinin sahipligini alir.
+# Cache for kernels compiled at run time (FlashInfer, Triton, torch).
+# The platform mounts a persistent volume here; the first session compiles,
+# later ones find the kernels ready. An empty volume takes this directory's ownership.
 RUN mkdir -p /cache/engine && chown trainer:trainer /cache/engine
-# Platform birimi yalnizca bu etiketi tasiyan imaja baglar (compute/local_docker).
+# The platform mounts the volume only into an image with this label (compute/local_docker).
 LABEL org.akort.engine-cache="/cache/engine"
 ENV FLASHINFER_WORKSPACE_BASE=/cache/engine \
     TRITON_CACHE_DIR=/cache/engine/triton \
@@ -99,7 +99,7 @@ LABEL org.akort.trtllm-base="${TRTLLM_BASE_IMAGE}" \
 USER trainer
 WORKDIR /workspace
 
-# Kaynak commit'i (scripts/git_revision.sh); repro paketi etiketten okur.
+# Source commit (scripts/git_revision.sh); the repro bundle reads it from the label.
 ARG GIT_REVISION=unknown
 LABEL org.opencontainers.image.revision="${GIT_REVISION}"
 

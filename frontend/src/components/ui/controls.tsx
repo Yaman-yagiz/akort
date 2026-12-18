@@ -1,14 +1,14 @@
 /**
- * Modern form bilesenleri.
+ * Modern form components.
  *
- * Yerel `<select>` ve `<input type=checkbox>` her isletim sisteminde farkli
- * gorunur, temaya uymaz ve uzun listelerde arama yapilamaz. Burada bunlarin
- * yerini erisilebilir, klavyeyle kullanilabilir bilesenler alir.
+ * The native `<select>` and `<input type=checkbox>` look different on every
+ * operating system, do not follow the theme and cannot be searched in long lists.
+ * Here they are replaced by accessible, keyboard-usable components.
  *
- * Yeni bir bagimlilik eklenmedi: davranis (rol, klavye, odak tuzagi) elle
- * yazildi. Bu, bir paket eklemekten daha fazla kod demek; karsiliginda
- * surum yukseltmelerinde kirilmayan ve tasarim sistemine tam oturan
- * bilesenler elde edilir.
+ * No new dependency was added: the behaviour (role, keyboard, focus trap) is
+ * written by hand. That means more code than adding a package; in return we get
+ * components that do not break on version upgrades and fit the design system
+ * exactly.
  */
 
 import { Check, ChevronDown, Minus, Plus, Search, X } from 'lucide-react'
@@ -43,14 +43,14 @@ export const controlClass =
 export interface SelectItem {
   value: string
   label: ReactNode
-  /** Arama ve yazarak-secme icin duz metin karsiligi. */
+  /** Plain-text equivalent for search and type-to-select. */
   text: string
   description?: ReactNode
   disabled?: boolean
   group?: string
 }
 
-/** `<option>` cocuklarini item listesine cevirir. */
+/** Turns `<option>` children into an item list. */
 function itemsFromChildren(children: ReactNode): SelectItem[] {
   const items: SelectItem[] = []
 
@@ -91,10 +91,10 @@ function flattenText(node: ReactNode): string {
   return ''
 }
 
-/** Uzun listelerde arama kutusu acilir; kisa listelerde gereksiz gurultu olur. */
+/** Long lists get a search box; on short lists it would be needless noise. */
 const SEARCH_THRESHOLD = 8
 
-/** Liste yuksekligi (px). Yukari mi asagi mi acilacagi buna gore secilir. */
+/** List height (px). Whether it opens up or down is chosen based on this. */
 const LIST_MAX_HEIGHT = 288
 
 export interface SelectProps extends Omit<
@@ -103,9 +103,9 @@ export interface SelectProps extends Omit<
 > {
   value?: string | number
   /**
-   * Yerel `<select>` ile ayni imza korunur: cagiran taraf
-   * `event.target.value` okur. Boylece mevcut sayfalar degismeden bu
-   * modern bilesene gecer.
+   * Keeps the same signature as the native `<select>`: the caller reads
+   * `event.target.value`. This way existing pages switch to this
+   * modern component unchanged.
    */
   onChange?: (event: ChangeEvent<HTMLSelectElement>) => void
   children?: ReactNode
@@ -142,8 +142,8 @@ export function Select({
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(-1)
   const [openUpward, setOpenUpward] = useState(false)
-  // Liste `document.body` altinda, `position: fixed` ile cizilir; bu yuzden
-  // tetikleyicinin ekrandaki yeri olculup saklanir.
+  // The list is drawn under `document.body` with `position: fixed`; so the
+  // trigger's on-screen position is measured and stored.
   const [anchor, setAnchor] = useState<{
     top: number
     bottom: number
@@ -171,9 +171,9 @@ export function Select({
 
   const emit = useCallback(
     (next: string) => {
-      // Yerel `<select>` imzasini korumak icin olay nesnesi uretilir.
-      // Cagiran taraflar `event.target.value` okur; gercek bir DOM olayi
-      // olmadigi icin yalnizca bu alan anlamlidir.
+      // An event object is created to keep the native `<select>` signature.
+      // Callers read `event.target.value`; since there is no real DOM event,
+      // only this field is meaningful.
       onChange?.({
         target: { value: next, name: name ?? '' },
         currentTarget: { value: next, name: name ?? '' },
@@ -198,13 +198,13 @@ export function Select({
     [close, emit],
   )
 
-  // Disari tiklayinca ve Escape ile kapanir.
+  // Closes on an outside click and on Escape.
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node
-      // Liste portal ile `document.body` altina cizildigi icin `rootRef`
-      // onu ICERMEZ; ikisi de denetlenmezse ilk tiklamada kapanirdi.
+      // Because the list is drawn into `document.body` with a portal, `rootRef`
+      // does NOT CONTAIN it; if both were not checked it would close on the first click.
       if (rootRef.current?.contains(target) || listBoxRef.current?.contains(target)) return
       close()
     }
@@ -212,8 +212,8 @@ export function Select({
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [close, open])
 
-  // Tetikleyicinin ekrandaki yeri. Liste `fixed` konumlandigi icin sayfa
-  // kaydirildiginda veya pencere boyutlandiginda yeniden olculmelidir.
+  // The trigger's on-screen position. Since the list is `fixed`, it must be
+  // remeasured when the page scrolls or the window resizes.
   const measure = useCallback(() => {
     const button = buttonRef.current
     if (!button) return
@@ -224,15 +224,15 @@ export function Select({
       left: rect.left,
       width: rect.width,
     })
-    // Ekranin altina yakinsa liste yukari acilir.
+    // Near the bottom of the screen the list opens upwards.
     setOpenUpward(window.innerHeight - rect.bottom < LIST_MAX_HEIGHT && rect.top > LIST_MAX_HEIGHT)
   }, [])
 
   useLayoutEffect(() => {
     if (!open) return
     measure()
-    // `capture`: liste ic ice kaydirma kutularinin (modal govdesi, PageBody)
-    // icinde olabilir; yalnizca pencere olayi yetmez.
+    // `capture`: the list may be inside nested scroll boxes (modal body, PageBody);
+    // a window event alone is not enough.
     window.addEventListener('scroll', measure, true)
     window.addEventListener('resize', measure)
     return () => {
@@ -246,15 +246,15 @@ export function Select({
     if (withSearch) searchRef.current?.focus()
     const index = visible.findIndex((item) => item.value === String(value ?? ''))
     setActiveIndex(index >= 0 ? index : 0)
-    // `visible` acilista sabittir; her tus vurusunda sifirlamak istemiyoruz.
+    // `visible` is fixed on open; we do not want to reset it on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, withSearch])
 
   useEffect(() => {
     if (!open || activeIndex < 0) return
     const node = listRef.current?.querySelector(`[data-index="${activeIndex}"]`)
-    // `scrollIntoView` her ortamda yok (jsdom, bazi gomulu tarayicilar).
-    // Kaydiramamak bir hata degil; bilesen calismaya devam etmeli.
+    // `scrollIntoView` is not available everywhere (jsdom, some embedded browsers).
+    // Not being able to scroll is not an error; the component must keep working.
     if (node && typeof node.scrollIntoView === 'function') {
       node.scrollIntoView({ block: 'nearest' })
     }
@@ -293,7 +293,7 @@ export function Select({
         break
       case 'Enter':
       case ' ':
-        if (event.key === ' ' && withSearch) break // arama kutusuna bosluk yazilabilmeli
+        if (event.key === ' ' && withSearch) break // a space must be typeable in the search box
         event.preventDefault()
         if (visible[activeIndex]) choose(visible[activeIndex])
         break
@@ -316,8 +316,8 @@ export function Select({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={ariaLabel}
-        // `<label for>` bir dugmeye her arac tarafindan baglanmaz; Field'in
-        // urettigi etiket kimligi acikca bildirilir.
+        // `<label for>` is not attached to a button by every tool; the label id
+        // produced by Field is passed explicitly.
         aria-labelledby={ariaLabelledBy ?? (ariaLabel ? undefined : `${controlId}-label`)}
         aria-required={required}
         onClick={() => setOpen((previous) => !previous)}
@@ -447,8 +447,8 @@ export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 }
 
 /**
- * Ac/kapa ayarlari icin. Onay kutusundan farki: anlik etki eden bir durumu
- * gosterir, bir formu onaylamayi degil.
+ * For on/off settings. Unlike a checkbox: it shows a state that takes effect
+ * immediately, not the confirmation of a form.
  */
 export function Switch({
   label,
@@ -511,11 +511,11 @@ export function Switch({
 /* ------------------------------ SelectCheckbox ----------------------------- */
 
 /**
- * Secim icin GERCEK onay kutusu (ac/kapa anahtari degil).
+ * A REAL checkbox for selection (not an on/off switch).
  *
- * `Switch` anlik etki eden bir ayari anlatir; tablo satiri secmek ise
- * bir kumeye eklemektir. Ekran okuyucu "onay kutusu, secili" duymali,
- * "anahtar, acik" degil. Gorunum temanin belirteclerini kullanir.
+ * `Switch` describes a setting that takes effect immediately; selecting a table row
+ * adds it to a set. A screen reader should hear "checkbox, checked",
+ * not "switch, on". The look uses the theme's tokens.
  */
 export function SelectCheckbox({
   checked,
@@ -541,7 +541,7 @@ export function SelectCheckbox({
       title={title}
       disabled={disabled}
       onClick={(event) => {
-        // Satir tiklamasi (detaya git) tetiklenmez.
+        // The row click (go to details) is not triggered.
         event.stopPropagation()
         onCheckedChange(!checked)
       }}
@@ -618,7 +618,7 @@ export function SegmentedControl<T extends string>({
 
 /* -------------------------------- NumberField ------------------------------ */
 
-/** Sayinin ondalik basamak sayisi (1e-7 gibi ustel yazim dahil). */
+/** Number of decimal places of the number (exponent notation like 1e-7 included). */
 function decimalPlaces(value: number): number {
   if (!Number.isFinite(value)) return 0
   const [mantissa, exponent] = String(value).toLowerCase().split('e')
@@ -660,9 +660,9 @@ export function NumberField({
   const atMin = min !== undefined && value <= min
   const atMax = max !== undefined && value >= max
 
-  // Ondalik adim kayan nokta gurultusu birakmasin: 0.35 + 0.05 eskiden
-  // "0.39999999999999997" yaziyor ve sunucuya da oyle gidiyordu. Sonuc,
-  // adimin ve degerin ondalik basamagina yuvarlanir.
+  // A decimal step must not leave floating-point noise: 0.35 + 0.05 used to
+  // write "0.39999999999999997" and send it to the server that way. The result
+  // is rounded to the decimal places of the step and the value.
   const stepBy = (delta: number) => {
     const decimals = Math.max(decimalPlaces(step), decimalPlaces(value))
     return clamp(Number((value + delta).toFixed(decimals)))
@@ -697,7 +697,7 @@ export function NumberField({
         }}
         className={cn(
           'min-w-0 flex-1 bg-transparent py-1 text-sm text-ink outline-hidden',
-          // Yerel artir/azalt oklari gizlenir; yerine acik dugmeler konur.
+          // The native increment/decrement arrows are hidden; explicit buttons replace them.
           '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none',
           '[&::-webkit-outer-spin-button]:appearance-none',
         )}

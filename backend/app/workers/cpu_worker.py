@@ -1,4 +1,4 @@
-"""arq CPU worker (queue=cpu): veri dogrulama, export, GC, bakim."""
+"""arq CPU worker (queue=cpu): data validation, export, GC, maintenance."""
 
 from __future__ import annotations
 
@@ -33,16 +33,16 @@ from app.workers.tasks import (
 
 log = get_logger("worker.cpu")
 
-# Sik calisan bakim (workers/periodic.py): is yuvasini beklemez. Spark'ta bu
-# worker tek yuvalidir (CPU_WORKER_MAX_JOBS=1); uzun bir is oturum kirasinin
-# yenilenmesini bekletip calisan bir oturumu dusurebilirdi.
+# Frequent maintenance (workers/periodic.py): does not wait for a job slot. On Spark
+# this worker has a single slot (CPU_WORKER_MAX_JOBS=1); a long job could hold up the
+# session lease renewal and bring down a running session.
 PERIODIC = [
-    # Orphan taramasi: butun kopyalarda dakikada bir kez.
+    # Orphan scan: once a minute across all copies.
     periodic.PeriodicTask(sweep_orphans, every_seconds=60, exclusive=True),
     periodic.PeriodicTask(reap_workloads, every_seconds=60),
-    # Hazir cikarim oturumlarinin kirasi, suresi ve sagligi.
+    # Lease, expiry and health of ready inference sessions.
     periodic.PeriodicTask(keep_inference_sessions, every_seconds=30, exclusive=True),
-    # Kosucusunun silemedigi is dizinleri (worker oldu, makine yeniden basladi).
+    # Job directories their runner could not delete (worker died, machine restarted).
     periodic.PeriodicTask(gc_workspaces, every_seconds=600, exclusive=True, timeout_seconds=600),
 ]
 
@@ -58,7 +58,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 
     await ensure_buckets()
     ctx["job_timeout_seconds"] = WorkerSettings.job_timeout
-    # RAG kosucusu hangi seritte oldugunu buradan okur (GPU seridinde GPU alir).
+    # The RAG runner reads its lane from here (in the GPU lane it gets a GPU).
     ctx["lane"] = QUEUE_CPU
     log.info("worker.cpu.started", queue=QUEUE_CPU)
     ctx["periodic"] = periodic.start(ctx, PERIODIC)
@@ -78,7 +78,7 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    # Her gorev kok span ile sarilir (izleme kapaliysa etkisiz).
+    # Every task is wrapped in a root span (no effect when tracing is off).
     functions = [
         traced(f)
         for f in (
@@ -102,13 +102,13 @@ class WorkerSettings:
     on_startup = startup
     on_shutdown = shutdown
     queue_name = QUEUE_CPU
-    # Birlesik bellekte (DGX Spark) 1 onerilir: GGUF donusumu ve RAG
-    # gommeleri egitimle ayni bellek havuzunu kullanir (CPU_WORKER_MAX_JOBS).
+    # On unified memory (DGX Spark) 1 is recommended: GGUF conversion and RAG
+    # embeddings use the same memory pool as training (CPU_WORKER_MAX_JOBS).
     max_jobs = settings.cpu_worker_max_jobs
     job_timeout = 60 * 60 * settings.cpu_job_timeout_hours
     keep_result = 60 * 60 * 24
     max_tries = 2
-    # Kuyruk kayitlari JSON'dur (pickle degil): services/queue.py.
+    # Queue entries are JSON (not pickle): services/queue.py.
     job_serializer = job_serializer
     job_deserializer = job_deserializer
     redis_settings: RedisSettings = redis_settings(QUEUE_CPU)
@@ -118,13 +118,13 @@ class WorkerSettings:
 def _register_cron() -> None:
     from arq import cron
 
-    # Yalnizca seyrek gorevler: en kotu durumda bir is bitene kadar gecikirler,
-    # yigilmazlar. Sik bakim `PERIODIC`te.
+    # Infrequent tasks only: at worst they are delayed until a job ends,
+    # they do not pile up. Frequent maintenance is in `PERIODIC`.
     WorkerSettings.cron_jobs = [
-        # GC saatlik, yarim yuklemeler gunluk.
+        # GC hourly, half-finished uploads daily.
         cron(gc_checkpoints, minute={7}),
         cron(cleanup_stale_uploads, hour={3}, minute={17}),
-        # Saklama suresi (varsayilan kapali): gunluk, trafigin en az oldugu saatte.
+        # Retention period (off by default): daily, at the hour with the least traffic.
         cron(purge_audit_logs, hour={4}, minute={23}),
     ]
 

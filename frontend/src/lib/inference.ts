@@ -2,12 +2,12 @@ import { ApiError, BASE_URL, postStream } from './api'
 import type { InferenceSession, InferenceStatus } from './types'
 
 /**
- * Gelistirme amacli cikarim oturumlari: durum kumeleri, OpenAI uyumlu uc
- * adresi, akisli sohbet ve erisim ornekleri.
+ * Development inference sessions: status sets, OpenAI-compatible endpoint
+ * address, streaming chat and access examples.
  *
- * Oturum kurumlara servis DEGILDIR: model denenir, olculur, raporlanir.
- * Uc Akort API'sinin arkasindadir (oturum ve API anahtariyla), motorun
- * kendi portu disariya acilmaz.
+ * A session is NOT a service for organizations: the model is tried, measured,
+ * reported. The endpoint is behind the Akort API (with session and API key);
+ * the engine's own port is not exposed.
  */
 
 export const ACTIVE_STATUSES: ReadonlySet<InferenceStatus> = new Set([
@@ -17,7 +17,7 @@ export const ACTIVE_STATUSES: ReadonlySet<InferenceStatus> = new Set([
   'stopping',
 ])
 export const TERMINAL_STATUSES: ReadonlySet<InferenceStatus> = new Set(['stopped', 'failed'])
-/** Bu durumlarda sayfa sik yenilenir (birazdan degisecek). */
+/** In these states the page refreshes often (it will change soon). */
 export const TRANSITIONAL_STATUSES: ReadonlySet<InferenceStatus> = new Set([
   'queued',
   'starting',
@@ -25,8 +25,8 @@ export const TRANSITIONAL_STATUSES: ReadonlySet<InferenceStatus> = new Set([
 ])
 
 /**
- * Motor adinin ceviri anahtari: `llama.cpp`'deki nokta i18next'te anahtar
- * ayiricidir (`inference.engines.llama.cpp` cozulmez, ham anahtar gorunurdu).
+ * Translation key of the engine name: the dot in `llama.cpp` is the key separator
+ * in i18next (`inference.engines.llama.cpp` does not resolve; the raw key showed).
  */
 export function engineKey(engine: string): string {
   return engine.replaceAll('.', '_')
@@ -40,9 +40,9 @@ export function statusTone(status: InferenceStatus): 'ok' | 'danger' | 'signal' 
 }
 
 /**
- * OpenAI istemcilerinin `base_url`'i: tarayicinin gordugu tam adres.
- * `base_path` sunucunun `/api/...` yoludur; API koku baska bir yerdeyse
- * (`VITE_API_BASE_URL`) ona gore kurulur.
+ * `base_url` for OpenAI clients: the full address the browser sees.
+ * `base_path` is the server's `/api/...` path; if the API root is elsewhere
+ * (`VITE_API_BASE_URL`), it is built accordingly.
  */
 export function endpointUrl(session: Pick<InferenceSession, 'base_path'>, origin: string): string {
   const path = session.base_path.replace(/^\/api(?=\/)/, '')
@@ -50,7 +50,7 @@ export function endpointUrl(session: Pick<InferenceSession, 'base_path'>, origin
   return `${root.replace(/\/+$/, '')}${path}`
 }
 
-/** Erisim ornekleri. Anahtar ortam degiskeninden okunur; sayfaya yazilmaz. */
+/** Access examples. The key is read from an environment variable; it is not written to the page. */
 export function accessSnippets(
   baseUrl: string,
   model: string,
@@ -78,7 +78,7 @@ export function accessSnippets(
   return { curl, python }
 }
 
-/** Gomme (OpenAI `embeddings`) ve yeniden siralama (vLLM `rerank`) oturumunun ornekleri. */
+/** Examples for an embedding (OpenAI `embeddings`) and reranking (vLLM `rerank`) session. */
 function poolingSnippets(
   baseUrl: string,
   model: string,
@@ -128,7 +128,7 @@ function poolingSnippets(
   }
 }
 
-/** Sona kalan dakika (yuvarlanmis, en az 0); bitis yoksa null. */
+/** Minutes remaining (rounded, at least 0); null if there is no end. */
 export function remainingMinutes(expiresAt: string | null, now: number): number | null {
   if (!expiresAt) return null
   const ms = new Date(expiresAt).getTime() - now
@@ -149,20 +149,20 @@ export interface ChatParams {
 
 export interface ChatResult {
   text: string
-  /** Akilli modelin dusunce metni (vLLM `reasoning_content`), varsa. */
+  /** The reasoning model's thinking text (vLLM `reasoning_content`), if any. */
   reasoning: string
   usage: { prompt_tokens?: number; completion_tokens?: number } | null
-  /** Ilk parcaya kadar gecen sure (ms). */
+  /** Time until the first chunk (ms). */
   ttftMs: number | null
   totalMs: number
   finishReason: string | null
-  /** Metin tasiyan akis parcasi sayisi (hiz yalnizca 2+ parcada olculur). */
+  /** Number of stream chunks carrying text (speed is measured only with 2+ chunks). */
   chunks?: number
 }
 
 /**
- * SSE govdesini satir satir okur; her `data:` olayini cozulmus JSON olarak
- * verir. `[DONE]` akisi bitirir. Bozuk satir atlanir (motorun yorumlari).
+ * Reads the SSE body line by line; yields each `data:` event as parsed JSON.
+ * `[DONE]` ends the stream. A broken line is skipped (the engine's comments).
  */
 export async function readSse(
   response: Response,
@@ -187,13 +187,13 @@ export async function readSse(
       try {
         onEvent(JSON.parse(data) as Record<string, unknown>)
       } catch {
-        // Yarim ya da JSON olmayan satir: yok sayilir.
+        // A partial or non-JSON line: ignored.
       }
     }
   }
 }
 
-/** Oturumla akisli sohbet; her parca `onDelta` ile gelir. */
+/** Streaming chat with the session; each chunk arrives via `onDelta`. */
 export async function streamChat(
   sessionId: string,
   messages: ChatMessage[],
@@ -227,8 +227,8 @@ export async function streamChat(
   let chunks = 0
   let streamError: Record<string, unknown> | null = null
   await readSse(response, (event) => {
-    // Akis basladiktan sonra cikan motor hatasi (vLLM ve transformers motoru
-    // ayni bicimde yollar): basarili ama bos bir yanit gibi gosterilmez.
+    // An engine error after the stream started (the vLLM and transformers engines
+    // send it the same way): not shown as a successful but empty response.
     if (event.error && typeof event.error === 'object') {
       streamError = event.error as Record<string, unknown>
       return
@@ -260,8 +260,8 @@ export async function streamChat(
       detail: { status },
     })
   }
-  // Metin de bitis nedeni de yoksa akis yarida kesilmistir (motor coktu,
-  // baglanti koptu): bos yanit basari sayilmaz.
+  // With neither text nor a finish reason, the stream was cut off (the engine crashed,
+  // the connection dropped): an empty response does not count as success.
   if (!text && !reasoning && finishReason === null) {
     throw new ApiError(502, { code: 'inference_stream_incomplete', message: '', detail: {} })
   }
@@ -269,11 +269,11 @@ export async function streamChat(
 }
 
 /**
- * Akis basina cozumleme hizi (token/sn); olculemiyorsa null.
+ * Decoding speed per stream (tokens/s); null if it cannot be measured.
  *
- * Ilk parcadan sonuncuya kadar gecen sure olculur. Yanit tek parcada
- * geldiyse (kisa yanit; transformers motoru kelime kelime yollar) bu sure
- * sifira yakindir: 3 token icin "20.000 token/sn" gosteriliyordu.
+ * The time from the first chunk to the last is measured. If the response came
+ * in one chunk (a short response; the transformers engine sends word by word)
+ * this time is close to zero: 3 tokens showed "20.000 token/sn".
  */
 export function decodeRate(result: ChatResult): number | null {
   const tokens = result.usage?.completion_tokens
@@ -283,10 +283,10 @@ export function decodeRate(result: ChatResult): number | null {
   return seconds >= MIN_DECODE_SECONDS ? (tokens - 1) / seconds : null
 }
 
-/** Bundan kisa olcum araligi anlamli bir hiz vermez. */
+/** A measurement interval shorter than this does not give a meaningful speed. */
 const MIN_DECODE_SECONDS = 0.02
 
-/** Son yanitin kullandigi baglam (istem + uretilen token); bilinmiyorsa null. */
+/** Context used by the last response (prompt + generated tokens); null if unknown. */
 export function contextUsed(result: ChatResult | undefined): number | null {
   const usage = result?.usage
   if (!usage || typeof usage.prompt_tokens !== 'number') return null

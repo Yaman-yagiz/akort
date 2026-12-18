@@ -1,9 +1,9 @@
-"""Taban model katalogu uclarinin davranisi: Hub incelemesi, ice aktarma, VRAM profili
-ve tarayicidan model yuklemesinin iptali.
+"""Behaviour of the base model catalog endpoints: Hub inspection, import, VRAM profile
+and cancelling a model upload from the browser.
 
-Hugging Face Hub'a giden iki cagri (`HfApi.model_info`, `hf_hub_download`)
-gercekci bir `config.json` donduren sahtelerle karsilanir; `hf_import`un
-mimari cozumlemesi, alan cikarimi ve katalog yazimi oldugu gibi calisir.
+The two calls to the Hugging Face Hub (`HfApi.model_info`, `hf_hub_download`)
+are answered by fakes that return a realistic `config.json`; `hf_import`'s
+architecture resolution, field extraction and catalog writing run as they are.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from .conftest import requires_docker
 
 pytestmark = [pytest.mark.integration, requires_docker]
 
-# Qwen/Qwen2.5-0.5B-Instruct config.json'undan (kisaltilmis).
+# From Qwen/Qwen2.5-0.5B-Instruct's config.json (shortened).
 QWEN_CONFIG = {
     "architectures": ["Qwen2ForCausalLM"],
     "model_type": "qwen2",
@@ -41,10 +41,10 @@ THINKING_TEMPLATE = (
 
 
 class FakeHub:
-    """Hub'in iki cagrisini karsilar; istenen dosyalari kaydeder.
+    """Answers the Hub's two calls; records the requested files.
 
-    `model_info` sinifa bagli bir yontem olarak yerlestirilir: `HfApi`
-    orneginden cagrilsa da `self` bu nesnedir.
+    `model_info` is installed as a method bound to the class: even when called
+    from an `HfApi` instance, `self` is this object.
     """
 
     def __init__(self, tmp_path: Path, config: dict[str, Any], *, param_count: int) -> None:
@@ -145,9 +145,9 @@ async def test_inspection_previews_the_catalog_row_without_writing_it(
     assert preview["hub"]["tags"] == ["text-generation", "qwen2"]
     assert preview["already_exists"] is False
     assert preview["missing_for_vram"] == []
-    # Agirlik indirilmez: yalnizca config ve sohbet sablonu dosyalari istenir.
+    # No weights are downloaded: only the config and chat template files are requested.
     assert hub.downloads == ["config.json", "chat_template.jinja", "tokenizer_config.json"]
-    # Katalogda kayit olusmadi.
+    # No record was created in the catalog.
     assert await _catalog_row(key) is None
 
 
@@ -179,7 +179,7 @@ async def test_catalog_import_needs_catalog_management(
         response = await client.post(path, json={"repo_id": repo_id}, headers=researcher_headers)
         assert response.status_code == 403
         assert response.json()["detail"]["permission"] == "catalog:manage"
-    # Ret Hub'a gitmeden verilir.
+    # The refusal is given without going to the Hub.
     assert hub.info_calls == []
     assert await _catalog_row(key) is None
 
@@ -203,10 +203,10 @@ async def test_import_writes_the_row_refuses_a_duplicate_and_records_the_audit(
     assert row["param_count"] == 494_032_768
     assert row["notes"] == "ofis denemesi"
     assert row["is_verified_on_this_gpu"] is False
-    # Sohbet sablonu dusunme blogu yaziyor: vLLM ayristiricisi onerilir.
+    # The chat template writes a thinking block: the vLLM parser is suggested.
     assert row["tokenizer_info_json"] == {"reasoning_parser": "qwen3"}
 
-    # Katalogda gorunur (her oturum acmis kullanici listeyi okur).
+    # Visible in the catalog (every logged-in user reads the list).
     detail = await client.get(f"/api/v1/base-models/{row['id']}", headers=researcher_headers)
     assert detail.status_code == 200
     assert detail.json()["family"] == "qwen2"
@@ -239,11 +239,11 @@ async def test_import_writes_the_row_refuses_a_duplicate_and_records_the_audit(
 async def test_overwrite_refreshes_hub_fields_but_keeps_this_installations_measurements(
     client: Any, admin_headers: dict[str, str], hub: FakeHub
 ) -> None:
-    """Tazeleme Hub alanlarini gunceller; bu kurulumda olculenleri korur.
+    """A refresh updates the Hub fields; it keeps what was measured on this install.
 
-    `vram_profile_json.measured_peaks` bu makinedeki kosularin olculen VRAM
-    tepeleridir ve tahmini kalibre eder. Eskiden uzerine yazma onu bos
-    profille degistiriyordu; dogrulama bayragi ise korunuyordu.
+    `vram_profile_json.measured_peaks` are the measured VRAM peaks of runs on this
+    machine and calibrate the estimate. Overwriting used to replace it with an
+    empty profile, while the verified flag was kept.
     """
     from app.db.session import session_scope
     from app.models.model import BaseModelCatalog
@@ -317,7 +317,7 @@ async def test_the_vram_profile_compares_its_measurement_origin_with_this_machin
         stored.vram_profile_json = profile
         stored.verified_configs_json = configs
         stored.verified_gpu_model = "NVIDIA GeForce RTX 4060"
-        # Kayittaki bayrak hesaba katilmaz; iddia makineye gore hesaplanir.
+        # The stored flag is ignored; the claim is computed for the machine.
         stored.is_verified_on_this_gpu = True
 
     async def gpu(name: str | None) -> Any:
@@ -405,12 +405,12 @@ async def test_aborting_a_browser_upload_deletes_its_partial_files_only(
     assert aborted.status_code == 204
     assert aborted.content == b""
     assert not partial.exists()
-    # Yarim yukleme taramaya acilmadi: yukleme dizininde baska bir sey yok.
+    # The half-finished upload was not exposed to the scan: nothing else is in the upload dir.
     assert sorted(p.name for p in local_models.uploads_root().iterdir()) == [
         local_models.PARTIAL_DIRNAME
     ]
 
-    # Iptal edilen yukleme artik yok: durum, parca ve tamamlama 404.
+    # The cancelled upload no longer exists: status, part and complete return 404.
     status = await client.get(f"{LOCAL}/uploads/{upload_id}", headers=admin_headers)
     assert (status.status_code, status.json()["code"]) == (404, "local_upload_not_found")
     chunk = await client.put(
@@ -422,7 +422,7 @@ async def test_aborting_a_browser_upload_deletes_its_partial_files_only(
     again = await client.delete(f"{LOCAL}/uploads/{upload_id}", headers=admin_headers)
     assert again.status_code == 404
 
-    # Ayni anda acik diger yukleme etkilenmedi.
+    # The other upload open at the same time was not affected.
     other = await client.get(f"{LOCAL}/uploads/{kept}", headers=admin_headers)
     assert other.status_code == 200
     assert other.json()["complete"] is False
@@ -446,7 +446,7 @@ async def test_only_catalog_managers_abort_a_browser_upload(
     assert (
         await client.get(f"{LOCAL}/uploads/{upload_id}", headers=admin_headers)
     ).status_code == 200
-    # Gecersiz kimlik dosya sistemine dokunmadan reddedilir.
+    # An invalid id is rejected without touching the file system.
     bogus = await client.delete(f"{LOCAL}/uploads/{uuid.uuid4()}", headers=admin_headers)
     assert bogus.status_code == 404
 
@@ -454,7 +454,7 @@ async def test_only_catalog_managers_abort_a_browser_upload(
 async def test_reimporting_a_local_model_keeps_its_measured_vram_profile(
     client: Any, admin_headers: dict[str, str], model_dir: Path
 ) -> None:
-    """Yerel model ice aktarmasi da Hub'la ayni kurala uyar: olcum korunur."""
+    """Local model import follows the same rule as the Hub: the measurement is kept."""
     from app.db.session import session_scope
     from app.models.model import BaseModelCatalog
 

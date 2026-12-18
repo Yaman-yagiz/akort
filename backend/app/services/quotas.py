@@ -1,28 +1,28 @@
-"""Proje kotalari: GPU-saat (takvim ayi) ve depolama.
+"""Project quotas: GPU-hours (calendar month) and storage.
 
-Neden bu modul var
-------------------
-Disk esigi TUM makine icindi: bir proje diski doldurunca herkesin isi
-durur ama kimin doldurdugu soylenmezdi. Kurumsal paylasimli bir
-makinede bir ekibin tek bir buyuk taramasi digerlerinin haftasini
-yiyebilir.
+Why this module exists
+----------------------
+The disk threshold was for the WHOLE machine: when one project filled the disk
+everyone's jobs stopped, but who filled it was not said. On a shared
+enterprise machine a single large sweep by one team can eat the others'
+week.
 
-Kota IS OLUSTURULURKEN uygulanir - kuyruga girip calismaya baslamis bir
-isi yarida kesmek, harcanan GPU saatini bosa atmak olurdu.
+The quota is enforced WHEN A JOB IS CREATED - cutting off a job that has
+already queued and started running would waste the GPU hours spent.
 
-Olcum
------
-- **GPU-saat**: bu takvim ayinda (UTC) projenin kosularinin GPU suresi.
-  Kosu basina kural TEK yerdedir (`resources.GPU_HOURS_DEFINITION`) ve
-  panodaki toplamla aynidir: biten kosu olculen sure, suren kosu
-  baslangictan bu yana, sahipsiz kalan kosu son kalp atisina kadar, demo
-  kosu 0. Eskiden sahipsiz kosular hic sayilmiyordu.
-- **Depolama**: silinmemis checkpoint'ler, kosu artifact'leri, export
-  ciktilari ve veri seti dosyalari (arsivlenmis veri setleri dahil: arsiv
-  veriyi silmez). Bayt sayisi kayittan gelir (yazilirken olculur);
-  MinIO'nun ertelenmis silme alani dahil degildir - o makine duzeyinde
-  disk esiginin konusudur. Birim GiB'dir (1024^3 bayt); alan adlari
-  geriye uyumluluk icin `_gb` kalir.
+Measurement
+-----------
+- **GPU-hours**: GPU time of the project's runs in this calendar month (UTC).
+  The per-run rule is in ONE place (`resources.GPU_HOURS_DEFINITION`) and
+  matches the dashboard total: a finished run counts its measured time, a
+  running one since its start, an orphaned one until its last heartbeat, a demo
+  run 0. Orphaned runs used to not be counted at all.
+- **Storage**: undeleted checkpoints, run artifacts, export outputs and
+  dataset files (archived datasets included: archiving does not delete the
+  data). The byte count comes from the record (measured at write time);
+  MinIO's deferred-deletion area is not included - that is the concern of the
+  machine-level disk threshold. The unit is GiB (1024^3 bytes); field names
+  stay `_gb` for backward compatibility.
 """
 
 from __future__ import annotations
@@ -45,10 +45,10 @@ from app.services.resources import (
     gpu_seconds_expression,
 )
 
-# 1024 tabanli: bu bir GiB'dir. Eskiden adi GB'ydi ve mesajlar "GB"
-# diyordu; 1000 tabanli GB ile %7.4 fark eder.
+# Base 1024: this is a GiB. It used to be named GB and messages said "GB";
+# it differs by 7.4% from base-1000 GB.
 GIB = 1024**3
-GB = GIB  # geriye uyumluluk
+GB = GIB  # backward compatibility
 STORAGE_UNIT = "GiB"
 PERIOD_TIMEZONE = "UTC"
 
@@ -96,9 +96,9 @@ async def usage(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
             )
         ).scalar_one()
     )
-    # Export ciktilari (merged, GGUF...) ve veri seti dosyalari da diskte
-    # yer kaplar. Eskiden sayilmiyordu: bir proje GB'larca veri yukleyip
-    # export uretse de kotasi bos gorunuyordu.
+    # Export outputs (merged, GGUF...) and dataset files take up disk space
+    # too. They used to not be counted: even if a project uploaded GBs of data
+    # and produced exports, its quota looked empty.
     export_bytes = int(
         (
             await session.execute(
@@ -161,7 +161,7 @@ def _exceeded(project: Project, used: dict[str, Any]) -> list[str]:
 
 
 async def assert_within(session: AsyncSession, project_id: uuid.UUID) -> None:
-    """Kota asildiysa yeni is OLUSTURULMAZ; hangi kotanin ne kadar asildigi yazilir."""
+    """If a quota is exceeded the new job is NOT CREATED; which quota and by how much is written."""
     project = (await session.execute(select(Project).where(Project.id == project_id))).scalar_one()
     if project.quota_gpu_hours_month is None and project.quota_storage_gb is None:
         return

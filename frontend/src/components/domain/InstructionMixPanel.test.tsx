@@ -27,7 +27,7 @@ describe('Talimat koruma karisimi', () => {
     expect(roundHalfEven(2.5)).toBe(2)
     expect(roundHalfEven(3.5)).toBe(4)
     expect(roundHalfEven(2.4)).toBe(2)
-    // 11.143 alan ornegi, %15 pay: round(11143 * 0.15 / 0.85) = 1966
+    // 11,143 domain samples, 15% share: round(11143 * 0.15 / 0.85) = 1966
     expect(mixCount(11143, 0.15, 50_000)).toBe(1966)
     expect(mixCount(100, 0.5, 30)).toBe(30)
     expect(mixCount(0, 0.2, 10)).toBe(0)
@@ -64,7 +64,7 @@ describe('Talimat koruma karisimi', () => {
     await userEvent.click(
       screen.getByRole('button', { name: t('trainingForm.instructionMix.version') }),
     )
-    // Dogrulanmamis versiyon sunulmaz.
+    // An unverified version is not offered.
     expect(screen.queryByRole('option', { name: /^v2/ })).toBeNull()
     await userEvent.click(await screen.findByRole('option', { name: /^v1/ }))
     expect(onChange).toHaveBeenLastCalledWith(MIX_VERSION_FIELD, 'v-genel')

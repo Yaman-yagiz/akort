@@ -1,4 +1,4 @@
-"""Oturum acma, token yenileme ve cikis akislari."""
+"""Login, token refresh and logout flows."""
 
 from __future__ import annotations
 
@@ -40,25 +40,25 @@ class TokenPair:
 
 @dataclass(slots=True)
 class MfaChallenge:
-    """Parola dogru, oturum henuz acilmadi: ikinci adim (ya da kurulumu) bekleniyor."""
+    """Password is correct, session not opened yet: waiting for the second step (or its setup)."""
 
     token: str
     purpose: str
     user: User
 
 
-# --- Giris hiz siniri --------------------------------------------------------
+# --- Login rate limit --------------------------------------------------------
 #
-# Uc sayac (hepsi kayan pencere, `settings.login_rate_limit_*`):
-# 1. (adres, e-posta) basina DENEME: atomik sayilir, basarili giris sifirlar.
-#    Asil sinir budur; esanli bir sel de ayni anda gecemez.
-# 2. adres basina BASARISIZ deneme: bircok e-postayi deneyen (kimlik
-#    bilgisi doldurma) saldirgana karsi. Basari sifirlamaz.
-# 3. e-posta basina BASARISIZ deneme (tum adresler): adresini degistiren
-#    ya da `X-Real-IP` yazan saldirgana karsi. Basari sifirlar.
-# Redis erisilemezse sinir UYGULANMAZ (acik kalir) ve uyari loglanir: yerel
-# parola girisi acil durum erisimidir, Redis kesintisi kimseyi disarida
-# birakmamali.
+# Three counters (all sliding windows, `settings.login_rate_limit_*`):
+# 1. ATTEMPTS per (address, e-mail): counted atomically, reset by a successful
+#    login. This is the main limit; a concurrent flood cannot pass at once either.
+# 2. FAILED attempts per address: against an attacker trying many e-mails
+#    (credential stuffing). Success does not reset it.
+# 3. FAILED attempts per e-mail (all addresses): against an attacker who changes
+#    address or sets `X-Real-IP`. Success resets it.
+# If Redis is unreachable the limit is NOT APPLIED (fails open) and a warning is
+# logged: local password login is emergency access, a Redis outage must not
+# lock anyone out.
 
 _RL_PREFIX = "login:rl"
 
@@ -117,8 +117,8 @@ async def _enforce_login_rate_limit(
         if blocked is None:
             return
         scope, key, decision = blocked
-        # Pencere basina TEK denetim kaydi: reddedilen her deneme ayri satir
-        # olsaydi kaba kuvvet denetim tablosunu sisirirdi.
+        # ONE audit record per window: if every rejected attempt were a separate
+        # row, brute force would bloat the audit table.
         first = await redis.set(
             f"{_RL_PREFIX}:audited:{key}", "1", nx=True, ex=decision.retry_after_seconds
         )
@@ -163,13 +163,14 @@ async def _record_login_outcome(keys: _LoginKeys, *, success: bool) -> None:
         log.warning("auth.rate_limit_unavailable", error=str(exc))
 
 
-# --- Oturum icinde parolanin yeniden sorulmasi ----------------------------------
+# --- Re-asking for the password within a session --------------------------------
 #
-# Parola degistirme ve iki adimli dogrulamayi kurma/kapatma mevcut parolayi ister.
-# Giris hiz siniri bu uclari kapsamiyordu: calinmis bir erisim belirteciyle parola
-# sinirsiz denenebiliyor, hatali deneme denetime de yazilmiyordu. Sayac kullanici
-# basinadir (giristeki e-posta sayaciyla ayni sinir ve pencere); dogru parola onu
-# sifirlar. Redis erisilemezse sinir uygulanmaz (giristeki gibi), denetim yine yazilir.
+# Changing the password and setting up/disabling two-step verification require the
+# current password. The login rate limit did not cover these endpoints: with a stolen
+# access token the password could be tried without limit, and failed attempts were not
+# audited. The counter is per user (same limit and window as the login e-mail
+# counter); the correct password resets it. If Redis is unreachable the limit is not
+# applied (as at login); the audit record is still written.
 
 _REAUTH_PREFIX = "reauth:rl"
 
@@ -190,7 +191,7 @@ async def verify_current_password(
     ip: str | None,
     user_agent: str | None,
 ) -> None:
-    """Oturumdaki kullanicinin mevcut parolasini dogrular; hatada sayar ve yazar."""
+    """Verifies the session user's current password; on failure counts and records it."""
     limiter = _reauth_limiter()
     key = hashed_key(f"{_REAUTH_PREFIX}:user", str(user.id))
     redis: Any = None
@@ -231,7 +232,7 @@ async def verify_current_password(
         user_agent=user_agent,
         detail={"purpose": purpose},
     )
-    # Istek hatayla bitince oturum geri alinir; denetim kaydi kalmali.
+    # When the request ends with an error the session is rolled back; the audit record must stay.
     await session.commit()
     raise ValidationError("Mevcut parola hatali.", code="wrong_password")
 
@@ -261,15 +262,15 @@ async def login(
             user_agent=user_agent,
             detail={"reason": "invalid_credentials"},
         )
-        # Reddedilen giris denemesi denetim kaydina KALICI olarak yazilir;
-        # istek hata ile bittigi icin oturum rollback edilmeden once commit edilir.
+        # A rejected login attempt is written PERMANENTLY to the audit log; since the
+        # request ends with an error, it is committed before the session is rolled back.
         await session.commit()
         raise AuthenticationError("E-posta veya parola hatali.", code="invalid_credentials")
 
     await _record_login_outcome(keys, success=True)
     user = principal.user
-    # Iki adimli dogrulama: parola dogru olsa da oturum ACILMAZ. Kod ikinci
-    # adimda (`/auth/mfa/verify`), zorunlu ama kurulmamissa once kurulum.
+    # Two-step verification: the session is NOT OPENED even if the password is correct. The
+    # code comes in the second step (`/auth/mfa/verify`); if required but not set up, setup first.
     if user.auth_provider == "local" and user.mfa_enabled:
         return MfaChallenge(
             token=create_mfa_token(str(user.id), purpose="verify"), purpose="verify", user=user
@@ -292,18 +293,18 @@ async def issue_tokens(
     detail: dict[str, Any] | None = None,
     audit: bool = True,
 ) -> TokenPair:
-    """Oturum token'larini uretir. Parola ve SSO girisi AYNI yolu kullanir.
+    """Issues session tokens. Password and SSO login use the SAME path.
 
-    Iki ayri uretim yolu olsaydi biri refresh token'i veritabanina
-    kaydetmeyi unutur ve rotasyon/iptal o yolda calismazdi.
+    If there were two separate issuing paths, one would forget to store the
+    refresh token in the database and rotation/revocation would not work there.
 
-    `audit=False`: giris degil (parola degisikliginden sonra mevcut oturumun
-    yenilenmesi); cagiran kendi denetim kaydini yazar.
+    `audit=False`: not a login (refreshing the current session after a password
+    change); the caller writes its own audit record.
     """
     user.last_login_at = utcnow()
     refresh, jti, expires_at = create_refresh_token(str(user.id))
-    # `rt`: erisim belirtecinin bagli oldugu oturum (yenileme belirteci). Cikis o
-    # oturumu kapatinca erisim belirteci de hemen gecersiz olur (`session_ended`).
+    # `rt`: the session the access token is bound to (refresh token). When logout
+    # closes that session the access token also becomes invalid at once (`session_ended`).
     access = create_access_token(str(user.id), roles=roles, extra={"rt": jti})
     session.add(
         RefreshToken(
@@ -330,8 +331,8 @@ async def issue_tokens(
     return TokenPair(access_token=access, refresh_token=refresh, user=user)
 
 
-# Dondurulmus bir yenileme belirtecinin bu sure icinde yeniden gelmesi es
-# zamanli yenilemedir (iki sekme), hirsizlik degil.
+# A rotated refresh token coming back within this time is a concurrent
+# refresh (two tabs), not theft.
 REFRESH_RACE_SECONDS = 30
 
 
@@ -349,25 +350,25 @@ async def refresh_tokens(
     ).scalar_one_or_none()
     if record is None or record.revoked_at is not None:
         if record is None or record.revoked_at is None or record.replaced_by_jti is None:
-            # Bilinmeyen ya da cikis/parola degisikligiyle kapatilmis oturum:
-            # yalnizca reddedilir. Bunu hirsizlik saymak, parola degistiren
-            # kullanicinin yeni oturumunu diger cihazin eski sekmesi yuzunden
-            # kapatirdi.
+            # Unknown session, or one closed by logout/password change: it is only
+            # rejected. Treating this as theft would close the new session of a
+            # user who changed their password because of an old tab on another
+            # device.
             raise AuthenticationError(
                 "Oturum sonlandirildi. Yeniden giris yapin.", code="session_revoked"
             )
         if (utcnow() - record.revoked_at).total_seconds() < REFRESH_RACE_SECONDS:
-            # Ayni tarayicinin iki sekmesi ayni anda yeniledi: ikincisi az once
-            # dondurulmus belirteci gonderir. Hirsizlik sayilmaz (butun
-            # oturumlar kapanirdi); yalnizca reddedilir. Arayuz diger sekmenin
-            # kaydettigi yeni belirteci kullanir. Belirtec zaten dondurulmus
-            # oldugu icin reddedilen taraf hicbir sey elde etmez.
+            # Two tabs of the same browser refreshed at the same time: the second
+            # sends the token that was just rotated. Not treated as theft (all
+            # sessions would be closed); it is only rejected. The UI uses the new
+            # token saved by the other tab. Since the token is already rotated,
+            # the rejected side gains nothing.
             raise AuthenticationError("Oturum baska bir sekmede yenilendi.", code="refresh_race")
-        # Yerine yenisi verilmis (dondurulmus) belirtec yeniden kullanildi:
-        # calinmis olabilir. Kullanicinin BUTUN oturumlari kapanir (yenileme
-        # belirtecleri ve verilmis erisim belirtecleri). Istek hatayla bitecek
-        # ve `get_db` geri alacak: iptal hatadan ONCE kalici yazilir. Eskiden
-        # geri aliniyordu ve calinmis oturum acik kaliyordu.
+        # A token that was already replaced (rotated) was reused: it may be stolen.
+        # ALL of the user's sessions are closed (refresh tokens and issued access
+        # tokens). The request will end with an error and `get_db` will roll back:
+        # the revocation is written permanently BEFORE the error. It used to be
+        # rolled back and the stolen session stayed open.
         if record is not None:
             await revoke_sessions(session, record.user_id)
             await record_audit(
@@ -388,8 +389,8 @@ async def refresh_tokens(
     ).scalar_one_or_none()
     if user is None or not user.is_active:
         raise AuthenticationError("Kullanici pasif.", code="user_inactive")
-    # Rolu icin MFA zorunlu hale gelmis (politika sonradan acildi) ve kurmamis:
-    # oturum yenilenmez; yeniden giriste kurulum istenir.
+    # MFA has become required for their role (policy turned on later) and they have
+    # not set it up: the session is not refreshed; setup is required at the next login.
     if mfa.needs_setup(user):
         raise AuthenticationError(
             "Iki adimli dogrulama zorunlu. Yeniden giris yapip kurun.",
@@ -420,19 +421,19 @@ async def refresh_tokens(
     return TokenPair(access_token=access, refresh_token=new_refresh, user=user)
 
 
-# Bir erisim belirtecinin oturumu, yenilemelerle dondurulmus bir zincirin
-# ucundadir; erisim belirtecinin omru (ACCESS_TOKEN_TTL_MINUTES) icinde zincir
-# birkac halkayi gecmez.
+# An access token's session is at the end of a chain rotated by refreshes;
+# within the access token's lifetime (ACCESS_TOKEN_TTL_MINUTES) the chain
+# does not pass more than a few links.
 SESSION_CHAIN_MAX = 8
 
 
 async def session_ended(session: AsyncSession, jti: str) -> bool:
-    """Erisim belirtecinin bagli oldugu oturum kapatildi mi (cikis, parola degisikligi).
+    """Has the session the access token is bound to been closed (logout, password change)?
 
-    Yenileme belirteci dondurulunce (`replaced_by_jti`) oturum yenisiyle surer;
-    zincirin ucu yerine yenisi konmadan iptal edildiyse oturum bitmistir.
-    Eskiden cikista yalnizca yenileme belirteci iptal ediliyordu; erisim
-    belirteci suresi dolana kadar (30 dk) calismaya devam ediyordu.
+    When the refresh token is rotated (`replaced_by_jti`) the session continues
+    with the new one; if the end of the chain was revoked without a replacement,
+    the session has ended. Logout used to revoke only the refresh token; the
+    access token kept working until it expired (30 min).
     """
     for _ in range(SESSION_CHAIN_MAX):
         row = (
@@ -459,10 +460,11 @@ async def logout(
     user_agent: str | None,
     session_jti: str | None = None,
 ) -> None:
-    """Bu oturumu kapatir: yenileme belirteci ve ona bagli erisim belirteci gecersiz.
+    """Closes this session: the refresh token and its access token become invalid.
 
-    Govdedeki yenileme belirteci cagirana aitse o oturum, degilse (kaybolmus,
-    baskasinin) istegi yapan erisim belirtecinin oturumu (`rt`) kapanir.
+    If the refresh token in the body belongs to the caller, that session is
+    closed; otherwise (lost, someone else's) the session (`rt`) of the access
+    token making the request is closed.
     """
     body_jti = ""
     if refresh_token:
@@ -477,8 +479,8 @@ async def logout(
         record = (
             await session.execute(select(RefreshToken).where(RefreshToken.jti == jti))
         ).scalar_one_or_none()
-        # Yalnizca cagiranin oturumu: eskiden sahibine bakilmiyordu ve baska
-        # bir kullanicinin belirteciyle onun oturumu kapatilabiliyordu.
+        # Only the caller's session: the owner used to be ignored, and another
+        # user's session could be closed with their token.
         if record is None or record.user_id != user.id:
             continue
         if record.revoked_at is None:
@@ -495,13 +497,13 @@ async def logout(
 
 
 async def revoke_sessions(session: AsyncSession, user_id: uuid.UUID) -> None:
-    """Kullanicinin butun oturumlarini kapatir.
+    """Closes all of the user's sessions.
 
-    Yenileme belirtecleri iptal edilir ve `sessions_revoked_at` damgalanir:
-    bu andan once verilmis erisim belirtecleri de reddedilir
-    (`api/deps.get_current_user`). Yalnizca yenileme belirteclerini iptal
-    etmek, ele gecirilmis bir erisim belirtecini 30 dakika daha gecerli
-    birakirdi. API belirtecleri ayri kimliklerdir; ayarlardan iptal edilir.
+    Refresh tokens are revoked and `sessions_revoked_at` is stamped: access
+    tokens issued before this moment are also rejected
+    (`api/deps.get_current_user`). Revoking only refresh tokens would leave a
+    compromised access token valid for 30 more minutes. API tokens are separate
+    identities; they are revoked from the settings.
     """
     now = utcnow()
     rows = (

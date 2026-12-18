@@ -1,8 +1,8 @@
-"""Export job yurutucusu (Bolum 9).
+"""Export job runner (Section 9).
 
-Export, allowlist'teki export image'lari uzerinden konteynerde calisir.
-CPU agirlikli hedefler `cpu` kuyrugunda; VRAM gerektiren merge/vLLM adimlari
-`gpu` kuyrugunda islenir.
+Export runs in a container using the export images on the allowlist.
+CPU-heavy targets are processed on the `cpu` queue; merge/vLLM steps that need VRAM
+on the `gpu` queue.
 """
 
 from __future__ import annotations
@@ -35,11 +35,11 @@ from app.workers import supervision
 
 log = get_logger(__name__)
 
-# Iptal isteginin yoklanma araligi (saniye). Egitim yurutucusuyle ayni.
+# Poll interval for a cancel request (seconds). Same as the training runner.
 CANCEL_POLL_SECONDS = 2.0
 
-# Saglayicinin cikis kodu mesajlari egitim icin yazilmis ("Egitim calisma
-# zamani hatasiyla sonlandi"); export kullanicisina export dili gerekir.
+# The provider's exit code messages were written for training ("Egitim calisma
+# zamani hatasiyla sonlandi"); an export user needs export wording.
 EXPORT_ERROR_MESSAGES = {
     "runtime": "Disa aktarim calisma zamani hatasiyla sonlandi. Ayrinti icin log'a bakin.",
     "oom": "Disa aktarim sirasinda bellek yetersiz kaldi (OOM).",
@@ -55,13 +55,13 @@ def export_failure_message(outcome: RunOutcome) -> str:
 
 
 def directory_artifact_size(artifact: dict[str, Any]) -> int | None:
-    """Dizin artifact'inin gercek toplam boyutu; tek dosya ise None.
+    """Real total size of a directory artifact; None if it is a single file.
 
-    Dizin artifact'lerinde `s3_key` yuke degil MANIFESTE isaret eder.
-    HEAD ile olculurse birkac KB'lik manifest dosyasinin boyutu alinir ve
-    100 MB'lik bir export arayuzde "2,5 KB" gorunur. Dizin oldugunu
-    `file_count` ele verir; o durumda export betiginin bildirdigi toplam
-    kullanilir.
+    For directory artifacts `s3_key` points to the MANIFEST, not the payload.
+    Measured with HEAD, it gives the size of a manifest file of a few KB, and a
+    100 MB export shows as "2.5 KB" in the UI. `file_count` reveals that it is a
+    directory; in that case the total reported by the export script is
+    used.
     """
     if not artifact.get("file_count"):
         return None
@@ -69,19 +69,19 @@ def directory_artifact_size(artifact: dict[str, Any]) -> int | None:
 
 
 def is_external(artifact: dict[str, Any]) -> bool:
-    """Nesne deposunda karsiligi olmayan cikti (or. Hugging Face Hub yayini)."""
+    """Output with no counterpart in the object store (e.g. a Hugging Face Hub publish)."""
     return not artifact.get("s3_key")
 
 
 def external_record(artifact: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
-    """Disari yayinin kaydi icin artifact alanlari.
+    """Artifact fields for recording an external publish.
 
-    Hub yayininda konteyner `s3_key: None, bucket: None` yazar: dosyalar
-    MinIO'ya kopyalanmaz. Kolonlar NOT NULL oldugu icin kayit eskiden
-    IntegrityError ile dusuyor, is `running`de kaliyor ve GERI ALINAMAZ
-    disari yayinin depo/commit adresi hic kaydedilmiyordu. Anahtar olarak
-    yayinin adresi, kova olarak `external` yazilir; indirme bu kaydi
-    sunmaz, silme de nesne aramaz.
+    For a Hub publish the container writes `s3_key: None, bucket: None`: the files
+    are not copied to MinIO. Since the columns are NOT NULL, the record used to
+    fail with IntegrityError, the job stayed `running`, and the repo/commit address of
+    the IRREVERSIBLE external publish was never recorded. The publish address is
+    written as the key and `external` as the bucket; download does not offer this
+    record and delete does not look for objects.
     """
     repo_id = artifact.get("repo_id")
     locator = (
@@ -114,10 +114,10 @@ def external_record(artifact: dict[str, Any], result: dict[str, Any]) -> dict[st
 
 
 def export_s3_scope(export_id: uuid.UUID, spec: dict[str, Any]) -> scoped_credentials.S3Scope:
-    """Export konteynerinin S3 kapsami: `build_export_spec`in yazdigi oneklerden.
+    """S3 scope of the export container: from the prefixes `build_export_spec` writes.
 
-    Kapsam, konteynerin okuyacagi config.json ile AYNI sozlukten kurulur;
-    ikisi ayrisirsa ya yetki eksik kalir ya da fazla verilirdi.
+    The scope is built from the SAME dict as the config.json the container reads;
+    if the two diverged, permissions would end up either missing or excessive.
     """
     checkpoint = spec.get("checkpoint") or {}
     return scoped_credentials.export_scope(
@@ -143,10 +143,10 @@ async def _is_cancel_requested(export_id: uuid.UUID) -> bool:
 
 
 async def _watch_cancellation(provider: Any, container_id: str, export_id: uuid.UUID) -> None:
-    """Iptal istegini izler; geldiginde konteyneri durdurur.
+    """Watches for a cancel request; stops the container when it arrives.
 
-    Eskiden `cancel` yalnizca bir bayrak koyuyordu: yurutucu ona hic
-    bakmiyor, calisan export sonuna kadar kosup `completed` oluyordu.
+    `cancel` used to only set a flag: the runner never looked at it, and a
+    running export ran to the end and became `completed`.
     """
     try:
         while True:
@@ -162,7 +162,7 @@ async def _watch_cancellation(provider: Any, container_id: str, export_id: uuid.
 
 
 async def _mark_cancelled(export_id: uuid.UUID, *, log_tail: str | None = None) -> None:
-    """Iptal edilen export'un yarim ciktilarini siler ve durumu kapatir."""
+    """Deletes the partial outputs of a cancelled export and closes its status."""
     async with session_scope() as session:
         job = (
             await session.execute(select(ExportJob).where(ExportJob.id == export_id))
@@ -199,13 +199,13 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
         target = ExportTarget(job.target)
         requires_gpu = job.requires_gpu
 
-    # Hazirlik sirasinda gelen iptal: konteyner hic baslatilmaz.
+    # A cancel that arrives during preparation: the container is never started.
     if await _is_cancel_requested(export_uuid):
         await _mark_cancelled(export_uuid)
         return {"status": "cancelled"}
 
-    # Konteynere root degil, yalnizca bu export'un oneklerine yetkili gecici
-    # bir S3 kimligi verilir. Alinamazsa is BASLATILMAZ.
+    # The container gets not root but temporary S3 credentials scoped only to this
+    # export's prefixes. If they cannot be obtained, the job is NOT STARTED.
     try:
         s3_credentials = (
             await scoped_credentials.issue(export_s3_scope(export_uuid, spec_payload))
@@ -248,11 +248,11 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
         workspace_path=str(workspace),
         job_token=create_job_token(str(export_uuid), str(export_uuid)),
         gpu_required=requires_gpu,
-        # HF Hub yayini tanimi geregi internete cikar; diger hedefler
-        # ALLOW_TRAINING_EGRESS'e uyar (kapaliysa taban model onbellekten).
+        # An HF Hub publish reaches the internet by definition; other targets
+        # follow ALLOW_TRAINING_EGRESS (if off, the base model comes from the cache).
         allow_egress=target == ExportTarget.HF_HUB or settings.allow_training_egress,
-        # P8: Hub'a yayin YAYIN token'ini alir (yalnizca bu is); diger hedefler
-        # taban model kapali/ozelse indirme token'ini.
+        # P8: a Hub publish gets the PUBLISH token (this job only); other targets
+        # get the download token if the base model is gated/private.
         hf_access=(
             hf_access.PUBLISH
             if target == ExportTarget.HF_HUB
@@ -261,10 +261,10 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
         s3_credentials=s3_credentials,
     )
 
-    # Bellek defteri (coklu yuvada): birlestirme ve dogrulamanin bellegi ayrilir.
+    # Memory ledger (with multiple slots): memory for merging and validation is reserved.
     need_mb = export_memory_need_mb(target, spec_payload, requires_gpu=requires_gpu)
     try:
-        # Birden fazla kartta otomatik yerlesir (services/gpu_devices).
+        # With more than one card it is placed automatically (services/gpu_devices).
         placement = await admission.reserve(
             kind=admission.EXPORT,
             ref_id=export_uuid,
@@ -293,8 +293,8 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
             await _fail(export_uuid, "launch_failed", str(exc)[:1000])
             shutil.rmtree(workspace, ignore_errors=True)
             return {"status": "failed"}
-        # Konteynerin yasayan bir kosucusu olur (workers/supervision.py): arq bu
-        # kosucuyu iptal ederse konteyner durdurulur ve is nedeniyle kapanir.
+        # The container gets a live runner (workers/supervision.py): if arq cancels this
+        # runner, the container is stopped and the job closes with the reason.
         async with supervision.supervise(
             provider,
             launch.container_id,
@@ -307,23 +307,23 @@ async def run_export_job(ctx: dict[str, Any], export_id: str) -> dict[str, Any]:
         await admission.release(reservation_id)
 
 
-# Hedefi kucuk dosya islemi olan disa aktarimlarin (adaptor, paket, Hub) payi.
+# Share of exports whose target is a small file operation (adapter, package, Hub).
 SMALL_EXPORT_MB = 2048
 
 
 def export_memory_need_mb(target: Any, spec_payload: dict[str, Any], *, requires_gpu: bool) -> int:
-    """Disa aktarimin bellek ihtiyaci (MB).
+    """Memory need of the export (MB).
 
-    GPU hedefleri (birlestirilmis model, vllm-ready) taban modeli bf16 yukleyip
-    adaptoru birlestirir; vllm-ready ardindan vLLM ile yukleyip dogrular. GGUF ve
-    Ollama CPU'da birlestirip donusturur (agirliklarin ~3 kati); kendi cgroup sinirini
-    (TRAINING_CPU_JOB_MEMORY_LIMIT_MB) asamaz, ayirma da siniri asmaz.
+    GPU targets (merged model, vllm-ready) load the base model in bf16 and merge the
+    adapter; vllm-ready then loads and validates it with vLLM. GGUF and Ollama merge
+    and convert on the CPU (~3x the weights); that cannot exceed its own cgroup limit
+    (TRAINING_CPU_JOB_MEMORY_LIMIT_MB), and the reservation does not exceed it either.
     """
     params = int(((spec_payload.get("base_model") or {}).get("param_count")) or 0)
     weights_mb = int(params * 2 / 2**20)
     if requires_gpu:
         return weights_mb * 2 + 4096 if weights_mb else 16384
-    # Ollama paketi de ayni GGUF donusumunden gecer (ayni imaj, `gguf_export`).
+    # The Ollama package also goes through the same GGUF conversion (same image, `gguf_export`).
     if target in {ExportTarget.GGUF, ExportTarget.OLLAMA_MODELFILE}:
         # Taban modelden (egitimsiz) donusumde birlestirme yok: donusturucu tensorleri
         # tek tek okur, llama.cpp araclari agirliklari bir kez (mmap) acar. 3 kat
@@ -364,9 +364,9 @@ async def _run_launched(
 
     tail = "\n".join(log_lines[-200:])
     if await _is_cancel_requested(export_uuid):
-        # Kullanici iptal ettiyse sonuc `cancelled`dir; konteyner iptal
-        # sinyali gelmeden bitmis olsa bile yarim/istenmeyen ciktilar
-        # nesne deposunda birakilmaz.
+        # If the user cancelled, the result is `cancelled`; even if the container
+        # finished before the cancel signal arrived, partial/unwanted outputs are
+        # not left in the object store.
         await _mark_cancelled(export_uuid, log_tail=tail)
         await provider.cleanup(launch.container_id)
         shutil.rmtree(workspace, ignore_errors=True)

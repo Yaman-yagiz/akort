@@ -1,12 +1,12 @@
 /**
- * Yerellestirilmis bicimlendirme yardimcilari.
+ * Localized formatting helpers.
  *
- * Aktif dil calisma zamaninda degisir, bu yuzden hicbir Intl nesnesi modul
- * yuklenirken sabitlenmez. Intl nesnesi olusturmak pahalidir; her dil icin
- * bir kez olusturulup onbellege alinir.
+ * The active language changes at runtime, so no Intl object is fixed when the
+ * module loads. Creating an Intl object is expensive; it is created once per
+ * language and cached.
  *
- * Bu modul i18n'i ICE AKTARMAZ (dongusel bagimlilik olurdu); dil degisimini
- * `setFormatLocale` ile disaridan alir.
+ * This module does NOT IMPORT i18n (that would be a circular dependency); it
+ * gets the language change from outside via `setFormatLocale`.
  */
 
 const FALLBACK_LOCALE = 'en-US'
@@ -17,7 +17,7 @@ const LOCALE_BY_LANGUAGE: Record<string, string> = {
 
 let activeLocale = FALLBACK_LOCALE
 
-/** i18n dili degistiginde cagirilir (bkz. `src/i18n/index.ts`). */
+/** Called when the i18n language changes (see `src/i18n/index.ts`). */
 export function setFormatLocale(language: string): void {
   activeLocale = LOCALE_BY_LANGUAGE[language.split('-')[0] ?? ''] ?? FALLBACK_LOCALE
 }
@@ -67,7 +67,7 @@ export function formatNumber(value: number | null | undefined): string {
 export function formatDecimal(value: number | null | undefined, digits = 4): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
   if (Math.abs(value) < 0.0001 && value !== 0) {
-    // toExponential dile bakmaz: Turkce'de "1,04e-8" yerine "1.04e-8" cikiyordu.
+    // toExponential ignores the language: Turkish showed "1.04e-8" instead of "1,04e-8".
     return numberFormatter({ notation: 'scientific', maximumFractionDigits: 2 })
       .format(value)
       .replace('E', 'e')
@@ -79,8 +79,8 @@ export function formatDecimal(value: number | null | undefined, digits = 4): str
 }
 
 /**
- * Yuzde isareti konumu dile gore degisir: Ingilizce'de "50%", Turkce'de
- * "%50". `style: 'percent'` bunu CLDR verisinden dogru sekilde uretir.
+ * The position of the percent sign depends on the language: "50%" in English,
+ * "%50" in Turkish. `style: 'percent'` produces this correctly from CLDR data.
  */
 export function formatPercent(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
@@ -92,10 +92,10 @@ export function formatPercent(value: number | null | undefined, digits = 1): str
 }
 
 /**
- * 0-100 araliginda gelen yuzdeler icin (disk `used_percent` gibi).
+ * For percentages that come in the 0-100 range (like disk `used_percent`).
  *
- * Elle yazilan `%${x.toFixed(1)}` Ingilizce arayuzde de "%80.1" uretiyor,
- * baska yerlerde "80%" ile yan yana duruyordu. Tek yol: `formatPercent`.
+ * A hand-written `%${x.toFixed(1)}` produced "%80.1" in the English UI too,
+ * and stood next to "80%" elsewhere. One way only: `formatPercent`.
  */
 export function formatPercentPoints(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
@@ -103,13 +103,13 @@ export function formatPercentPoints(value: number | null | undefined, digits = 1
 }
 
 /**
- * Ikili (1024 tabanli) birimler IEC adlariyla: KiB, MiB, GiB, TiB.
+ * Binary (base 1024) units with IEC names: KiB, MiB, GiB, TiB.
  *
- * Eskiden 1024'e bolup "GB" yaziliyordu; sunucu da kota ve disk sinirlarini
- * `GB = 1024**3` ile hesapliyor (aslinda GiB). Ayni sayi `df -h` ya da
- * Docker Desktop'ta (1000 tabanli GB) farkli gorunuyor, kullanici hangisinin
- * dogru oldugunu bilemiyordu. Birim adi artik hesabin kendisini soyler.
- * Disa aktarim logu da ayni birimi yazar (training/export/common.human_size).
+ * It used to divide by 1024 and write "GB"; the server also computes quota and
+ * disk limits with `GB = 1024**3` (really GiB). The same number looks different
+ * in `df -h` or Docker Desktop (base-1000 GB), and users could not tell which
+ * was right. The unit name now states the calculation itself.
+ * The export log writes the same unit too (training/export/common.human_size).
  */
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || Number.isNaN(bytes)) return '—'
@@ -125,8 +125,8 @@ export function formatBytes(bytes: number | null | undefined): string {
 }
 
 /**
- * `narrow` bicim Turkce'de belirsizdir: saat "s", saniye "sn" olur ve ikisi
- * karisir. `short` her iki dilde de ayirt edilebilir ("2 hr" / "2 sa.").
+ * The `narrow` style is ambiguous in Turkish: hour becomes "s", second "sn", and
+ * the two get mixed up. `short` is distinguishable in both languages ("2 hr" / "2 sa.").
  */
 function unit(value: number, name: 'hour' | 'minute' | 'second'): string {
   return numberFormatter({
@@ -200,13 +200,13 @@ export function formatRelative(value: string | Date | null | undefined): string 
 }
 
 /**
- * Bellek (VRAM/RAM) degeri. Sunucu ve NVML/torch bellegi 1024 tabanli
- * "MB" (aslinda MiB) olarak verir; etiket de ikili birimdir (MiB/GiB),
- * `formatBytes` ile ayni tanim. Eskiden 1024'e bolunup "GB" yaziliyordu.
+ * A memory (VRAM/RAM) value. The server and NVML/torch report memory as base-1024
+ * "MB" (really MiB); the label is a binary unit too (MiB/GiB), the same
+ * definition as `formatBytes`. It used to divide by 1024 and write "GB".
  */
 export function formatVram(megabytes: number | null | undefined): string {
   if (megabytes === null || megabytes === undefined) return '—'
-  // Fark (tahmin - olcum) negatif olabilir: isaret basa, birim mutlak degere gore.
+  // The difference (estimate - measurement) can be negative: sign first, unit by absolute value.
   if (megabytes < 0) return `-${formatVram(-megabytes)}`
   if (megabytes >= 1024) {
     const value = numberFormatter({
@@ -219,8 +219,8 @@ export function formatVram(megabytes: number | null | undefined): string {
 }
 
 /**
- * Grafik ekseni icin kisa VRAM etiketi. Ham MB bes-alti haneye ulasiyor ve eksen
- * genisligine sigmiyordu (Spark, 124.542 MB: ".24542" gorunuyordu).
+ * Short VRAM label for a chart axis. Raw MB reached five-six digits and did not
+ * fit the axis width (Spark, 124.542 MB: showed ".24542").
  */
 export function formatVramTick(megabytes: number): string {
   if (megabytes >= 1024) {
@@ -246,7 +246,7 @@ export function formatParamCount(count: number | null | undefined): string {
   return formatNumber(count)
 }
 
-/** Saniyede uretilen token gibi hiz degerleri icin. */
+/** For speed values such as tokens generated per second. */
 export function formatRate(value: number | null | undefined, suffix: string): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—'
   return `${numberFormatter({ maximumFractionDigits: 1 }).format(value)} ${suffix}`

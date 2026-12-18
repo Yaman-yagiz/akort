@@ -1,8 +1,8 @@
-"""Canli log olayi veritabanindaki sirayi tasir (GitHub #2).
+"""The live log event carries the database sequence (GitHub #2).
 
-Arayuz kosan egitimin sayfasina donuldugunde gecmisi `GET /runs/{id}/logs` ile
-ceker ve canli akisla birlestirir. Birlestirme yalnizca iki tarafin AYNI sira
-numarasini kullanmasiyla yinelenmeden ve bosluksuz olur.
+When the user returns to a running training's page, the UI fetches the history
+with `GET /runs/{id}/logs` and merges it with the live stream. The merge is free
+of duplicates and gaps only if both sides use the SAME sequence number.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ async def test_published_log_lines_carry_the_stored_sequence(
     assert [(p["message"], p["seq"]) for p in published] == [
         (line["message"], line["seq"]) for line in stored
     ]
-    # Sayfaya donen istemci yalnizca bildiginden sonrakini ister.
+    # A client returning to the page only asks for what comes after what it knows.
     tail = (
         await client.get(
             f"/api/v1/runs/{run_id}/logs", params={"after_seq": 2}, headers=researcher_headers

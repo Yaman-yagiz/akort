@@ -61,7 +61,7 @@ describe('Yonetisim diyalogu: yukleme, yetki, hata ve bos durum ayri', () => {
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText(t('projects.governanceForbidden'))).toBeInTheDocument()
     expect(dialog.querySelector('[aria-busy="true"]')).toBeNull()
-    // Yetki hatasinda tekrar denemek ise yaramaz.
+    // Retrying does not help on a permission error.
     expect(within(dialog).queryByRole('button', { name: t('app.retry') })).toBeNull()
   })
 
@@ -90,7 +90,7 @@ describe('Yonetisim diyalogu: yukleme, yetki, hata ve bos durum ayri', () => {
       },
       [`/v1/projects/${PROJECT_ID}/members`]: [],
     })
-    // Uye istegi serbest birakilana kadar bekletilir (yukleme durumu).
+    // The members request is held until it is released (loading state).
     const inner = globalThis.fetch
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes('/members')) await pending
@@ -98,7 +98,7 @@ describe('Yonetisim diyalogu: yukleme, yetki, hata ve bos durum ayri', () => {
     })
     mount()
     await userEvent.click(await screen.findByRole('tab', { name: t('enterprise.members.tab') }))
-    // Istek bitmeden "uye yok" denmez.
+    // "No members" is not said before the request finishes.
     expect(screen.queryByText(t('enterprise.members.empty'))).toBeNull()
     release(null)
     expect(await screen.findByText(t('enterprise.members.empty'))).toBeInTheDocument()
@@ -176,7 +176,7 @@ describe('Yonetisim diyalogu: kural ve kota kaydi', () => {
     renderWithProviders(
       <ProjectGovernanceDialog project={{ ...PROJECT, quota_storage_gb: 50 }} onClose={() => {}} />,
     )
-    // Kullanim limitiyle birlikte ve asildiysa isaretli gorunur.
+    // Shown with the usage limit, and marked if exceeded.
     expect(await screen.findByText(t('enterprise.governance.exceeded'))).toBeInTheDocument()
     expect(screen.getByText(`/ ${formatDecimal(10, 2)}`, { exact: false })).toBeInTheDocument()
     expect(storageInput()).toHaveValue('50')
@@ -391,7 +391,7 @@ describe('Yonetisim diyalogu: proje rolleri (RBAC)', () => {
 
     const email = screen.getByPlaceholderText(t('enterprise.members.emailPlaceholder'))
     await userEvent.type(email, 'yok@ofis.lab')
-    // Form gonderimi Enter ile de calisir.
+    // The form also submits with Enter.
     await userEvent.type(email, '{Enter}')
     expect(await screen.findByText('Bu e-postayla kullanici yok.')).toBeInTheDocument()
     expect(email).toHaveValue('yok@ofis.lab')

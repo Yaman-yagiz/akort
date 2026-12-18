@@ -6,13 +6,13 @@ import { EmptyState, ErrorState } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 
 /**
- * Istek "kayit yok" anlamina mi geliyor?
+ * Does the request mean "no such record"?
  *
- * 404'un yani sira, yol parametresi gecersiz oldugunda (ornegin
- * `/app/runs/not-a-uuid`) sunucu 422 doner ve hata konumu `["path",
- * "job_id"]` olur. Kullanici icin ikisi aynidir: bu adreste bir kayit yok.
- * Eskiden 422 "Beklenmeyen bir hata" + "Tekrar dene" gosteriyordu; tekrar
- * denemek ise hicbir zaman yaramaz.
+ * Besides 404, when a path parameter is invalid (e.g.
+ * `/app/runs/not-a-uuid`) the server returns 422 and the error location is
+ * `["path", "job_id"]`. For the user both are the same: there is no record at
+ * this address. 422 used to show "Beklenmeyen bir hata" + "Tekrar dene";
+ * retrying never helps.
  */
 function isNotFoundError(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false
@@ -27,9 +27,9 @@ function isNotFoundError(error: unknown): boolean {
 }
 
 /**
- * Bulunamayan kaydin ait oldugu listeye donus baglantisi. Hedef menudeki
- * en uzun eslesen rotadir (`/app/runs/x` -> Egitimler); zaten listenin
- * kendisindeysek panele doner.
+ * Link back to the list the missing record belongs to. The target is the
+ * longest matching route in the menu (`/app/runs/x` -> Trainings); if we are
+ * already on the list itself it goes back to the dashboard.
  */
 function BackToList() {
   const { t } = useTranslation()
@@ -60,12 +60,12 @@ function BackToList() {
 }
 
 /**
- * Bir sayfanin ANA kaydi yuklenemediginde gosterilir.
+ * Shown when a page's MAIN record cannot be loaded.
  *
- * Ayrinti sayfalari `if (isLoading || !kayit) return <Yukleniyor/>` kalibini
- * kullaniyordu: istek 404 ya da ag hatasiyla dusunce kayit hic gelmez ve
- * kullanici SONSUZA KADAR donen bir iskelet gorurdu. Hata, yuklenmekten
- * once denetlenir ve adiyla soylenir.
+ * Detail pages used the `if (isLoading || !record) return <Loading/>` pattern:
+ * when the request failed with a 404 or a network error the record never
+ * arrived and the user saw a skeleton spinning FOREVER. The error is checked
+ * before loading and named.
  */
 export function PageError({
   error,
@@ -77,17 +77,17 @@ export function PageError({
   onRetry?: () => void
   className?: string
   /**
-   * Hata sayfanin YERINE gosteriliyorsa (detay sayfasi, kayit yuklenemedi)
-   * baslik `h1` olur; aksi halde sayfada hic baslik kalmiyordu (erisilebilirlik).
-   * Liste sayfalarinda kendi basliklari oldugu icin varsayilan kapali.
+   * If the error is shown INSTEAD of the page (detail page, record could not be
+   * loaded) the title becomes an `h1`; otherwise the page had no heading at all
+   * (accessibility). Off by default since list pages have their own headings.
    */
   asPage?: boolean
 }) {
   const { t } = useTranslation()
   const inRouter = useInRouterContext()
 
-  // Olmayan kayit bir hata degil, bir durumdur: tekrar dene yerine listeye
-  // donus sunulur.
+  // A missing record is a state, not an error: instead of retry, going back to
+  // the list is offered.
   if (isNotFoundError(error)) {
     return (
       <EmptyState
@@ -110,11 +110,11 @@ export function PageError({
         : status === 422
           ? t('errors.validation_error')
           : t('errors.unknown')
-  // Yetkisiz bir kayit icin tekrar denemek ise yaramaz.
+  // Retrying does not help for a record without permission.
   const retryable = status !== 403
-  // 422'de sunucu metni basligi tekrarlar; yalnizca baslik yeter. 5xx'te
-  // mesaj yerellestirilmis genel metin olabilir (internal_error): baslikla
-  // ayniysa ikinci kez yazilmaz.
+  // On 422 the server text repeats the title; the title alone is enough. On 5xx
+  // the message may be the localized generic text (internal_error): if it is the
+  // same as the title it is not written twice.
   const description =
     error instanceof ApiError && status !== 422 && error.message !== title
       ? error.message

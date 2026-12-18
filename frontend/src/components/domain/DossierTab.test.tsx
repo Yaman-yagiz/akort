@@ -99,7 +99,7 @@ describe('DossierTab', () => {
     )
     renderWithProviders(<DossierTab versionId={VERSION} />)
     expect(await screen.findByText(i18n.t('dossier.incomplete'))).toBeInTheDocument()
-    // Eksik kodu (`declarations.intended_use`) insan diliyle, terfi kapisindaki metinle.
+    // Missing code (`declarations.intended_use`) in plain words, with the promote gate's text.
     expect(
       screen.getByText(
         new RegExp(i18n.t('models.gateGaps.declarationQuestions.intended_use') as string),
@@ -109,7 +109,7 @@ describe('DossierTab', () => {
   })
 
   it('olcum, beyan ve dayandirma AYRI rozetlerle gorunur', async () => {
-    // Ayni rozetle gosterilseydi beyan edilen bir sey olculmus gibi okunurdu.
+    // With the same badge, something declared would read as if it were measured.
     vi.stubGlobal(
       'fetch',
       mockApi({
@@ -210,7 +210,7 @@ describe('DossierTab', () => {
     )
 
     refuse = true
-    // Kayittan sonra taslak temizlenir; alan sunucudaki (bos) cevabi gosterir.
+    // After saving the draft is cleared; the field shows the server's (empty) answer.
     await waitFor(() => expect(textarea).toHaveValue(''))
     await userEvent.type(textarea, 'Alarm onceligi')
     await userEvent.click(screen.getByRole('button', { name: i18n.t('app.save') }))
@@ -221,7 +221,7 @@ describe('DossierTab', () => {
         description: 'Terfi edilmis versiyonun beyanlari kilitli.',
       }),
     )
-    // Reddedilen beyan formda kalir; kullanici yeniden yazmak zorunda kalmaz.
+    // A rejected declaration stays in the form; the user does not have to type it again.
     expect(textarea).toHaveValue('Alarm onceligi')
     expect(screen.getByRole('button', { name: i18n.t('app.save') })).toBeEnabled()
     const puts = calls.filter((call) => call.method === 'PUT')
@@ -234,8 +234,8 @@ describe('DossierTab', () => {
   })
 
   it('sunucu metinlerini arayuz dilinde kurar; insanin beyanini cevirmez', async () => {
-    // Madde ozeti, basligi, NIST konusu ve soru metni sunucuda ASCII Turkce;
-    // Ingilizce arayuzde Turkce gorunuyordu (dil sizintisi).
+    // The item summary, title, NIST topic and question text are ASCII Turkish on the server;
+    // the English UI showed Turkish (language leak).
     await i18n.changeLanguage('en')
     vi.stubGlobal(
       'fetch',
@@ -283,7 +283,7 @@ describe('DossierTab', () => {
     expect(
       screen.getByText('3.289e+13 FLOPs. Duration 51 sec. Accelerator: Apple Metal.'),
     ).toBeInTheDocument()
-    // Beyan: insanin kendi cumlesi, oldugu gibi.
+    // Declaration: the human's own sentence, as it is.
     expect(
       screen.getByText('Insan onayi olmadan otomatik engelleme icin kullanilamaz.'),
     ).toBeInTheDocument()
@@ -313,7 +313,7 @@ describe('DossierTab', () => {
       }),
     )
     renderWithProviders(<DossierTab versionId={VERSION} />)
-    // Bilinmeyen madde kimligi: sunucunun basligi; yarim ozet yerine tam ozet.
+    // Unknown item id: the server's title; the full summary instead of a partial one.
     expect(await screen.findByText('Gelecekteki madde')).toBeInTheDocument()
     expect(screen.getByText('Sunucunun tam ozeti.')).toBeInTheDocument()
   })
@@ -346,7 +346,7 @@ describe('DossierTab', () => {
   })
 
   it('indirilen Markdown arayuz dilinde, kayda gecen disa aktarim yanitindan', async () => {
-    // Sunucunun dossier.md'si ASCII Turkce; Ingilizce arayuzde de Turkce iniyordu.
+    // The server's dossier.md is ASCII Turkish; it downloaded in Turkish in the English UI too.
     await i18n.changeLanguage('en')
     const exported = dossier({
       items: [
@@ -400,10 +400,10 @@ describe('DossierTab', () => {
     await waitFor(() => expect(button).toBeEnabled())
     click.mockRestore()
 
-    // Sunucunun Markdown'i degil, kayda gecen JSON disa aktarimi istenir.
+    // The audited JSON export is requested, not the server's Markdown.
     expect(requested.some((url) => url.includes('/dossier/export'))).toBe(true)
     expect(requested.some((url) => url.includes('dossier.md'))).toBe(false)
-    // jsdom'un Blob'unda `text()` yok.
+    // jsdom's Blob has no `text()`.
     const markdown = await new Promise<string>((resolve) => {
       const reader = new FileReader()
       reader.onload = () => resolve(String(reader.result))

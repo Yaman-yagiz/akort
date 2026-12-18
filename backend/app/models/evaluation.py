@@ -1,4 +1,4 @@
-"""Degerlendirme varliklari (Bolum 5.5 / 12)."""
+"""Evaluation entities (Section 5.5 / 12)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ class EvaluationSuite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "evaluation_suites"
     __table_args__ = (
         UniqueConstraint("project_id", "name", name="uq_evaluation_suites_project_id"),
-        # Bolum 12.4: proje basina en fazla bir gold suite (0025_index_integrity).
+        # Section 12.4: at most one gold suite per project (0025_index_integrity).
         Index(
             "uq_evaluation_suites_one_gold",
             "project_id",
@@ -47,7 +47,7 @@ class EvaluationSuite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("dataset_versions.id", ondelete="RESTRICT")
     )
     metric_config_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # Bolum 12.4: proje basina en fazla bir gold suite.
+    # Section 12.4: at most one gold suite per project.
     is_gold: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
@@ -72,12 +72,12 @@ class EvaluationRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     training_job_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("training_jobs.id", ondelete="SET NULL")
     )
-    # Hedef bir cikarim oturumu olabilir: tahminler oturumun OpenAI uyumlu
-    # ucundan uretilir (or. NVFP4 ile BF16'yi ayni sette karsilastirmak).
+    # The target can be an inference session: predictions come from the session's
+    # OpenAI-compatible endpoint (e.g. to compare NVFP4 and BF16 on the same set).
     inference_session_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("inference_sessions.id", ondelete="SET NULL"), index=True
     )
-    # Olculen hedefin olusturma anindaki kimligi (oturum silinse de okunur).
+    # Identity of the measured target at creation time (readable even if the session is deleted).
     target_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
     results_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
@@ -86,7 +86,7 @@ class EvaluationRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     error_analysis_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Calisan kosuda iptal istegi: yurutucu izler, konteyneri durdurur.
+    # Cancel request for a running run: the executor watches it and stops the container.
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_message: Mapped[str | None] = mapped_column(Text)
     is_mock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

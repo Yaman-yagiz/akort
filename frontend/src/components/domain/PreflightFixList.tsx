@@ -9,18 +9,18 @@ export interface ChecklistItem {
   key: string
   label: string
   done: boolean
-  /** Eksik oge tiklaninca ilgili bolume gidilir. */
+  /** Clicking a missing item goes to the related section. */
   targetId?: string
 }
 
 /**
- * On-ucus sonucunun kullaniciya sunumu (R5a + R6).
+ * Presentation of the preflight result to the user (R5a + R6).
  *
- * - Kullanici henuz SECMEDIGI seyler hata degil, eksiktir: notr bir
- *   kontrol listesi (ikon + metin; renk tek basina anlam tasimaz).
- * - Yalnizca kullanicinin bir SECIMI on-ucusu dusururse kirmizi uyari
- *   gosterilir; sorun config degistirerek cozulebiliyorsa sunucunun
- *   yapisal yamasi `[Uygula]` ile tek tikta uygulanir.
+ * - Things the user has not CHOSEN yet are not errors but missing items: a
+ *   neutral checklist (icon + text; colour alone carries no meaning).
+ * - A red warning is shown only if one of the user's CHOICES fails the
+ *   preflight; if the problem can be solved by changing the config, the
+ *   server's structural patch is applied in one click with `[Uygula]`.
  */
 export function PreflightFixList({
   checklist,

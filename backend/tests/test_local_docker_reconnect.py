@@ -1,9 +1,9 @@
-"""Docker'a giden uzun istekler kopunca is dusmez (docker-proxy 10 dk siniri).
+"""A job does not fail when long requests to Docker drop (docker-proxy 10 min limit).
 
-Canli (2026-10-09): worker Docker'a HAProxy tabanli soket vekiliyle eristigi
-icin veri akmayan `container.wait` istegi 10. dakikada "Response ended
-prematurely" ile kesildi; 10 dakikayi asan egitim calisirken `orphaned`
-sayildi. Log akisi da sessiz bir aralikta kesilirse sonraki loglar kayboluyordu.
+Live (2026-10-09): because the worker reached Docker through a HAProxy-based socket
+proxy, the `container.wait` request with no data flowing was cut at minute 10 with
+"Response ended prematurely"; training running longer than 10 minutes was counted as
+`orphaned`. If the log stream was cut during a quiet interval, later logs were lost.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ class _Container:
 
         def gen() -> Any:
             yield from chunks
-            if self.streams:  # kopan akis: konteyner surerken baglanti kesildi
+            if self.streams:  # dropped stream: the connection broke while the container was running
                 raise requests.exceptions.ChunkedEncodingError("Response ended prematurely")
 
         return gen()
@@ -108,7 +108,7 @@ async def test_a_broken_log_stream_resumes_without_losing_or_repeating_lines(
         waits=[],
         streams=[
             [b"satir 1\n", b"satir 2\n"],
-            # Yeniden baglanma ortusen satiri (satir 2) bir daha verir.
+            # Reconnecting yields the overlapping line ("satir 2") again.
             [b"satir 2\n", b"satir 3\n", b"[INFO] asama: done\n"],
         ],
         states=["running", "exited"],

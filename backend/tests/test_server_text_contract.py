@@ -1,27 +1,28 @@
-"""Sunucu aciklamalarinin arayuz sozlesmesi: her kodun iki dilde metni var.
+"""UI contract for server explanations: every code has text in both languages.
 
-Sunucunun on-ucus sorunlari, yargic gecerlilik kontrolleri, donanim
-profili notlari ve kapasite engelleri ASCII Turkce cumlelerdi; Ingilizce
-arayuzde Turkce, Turkce arayuzde aksansiz gorunuyorlardi. Artik her
-cumle kararli bir `code` ve cumleyi kurmaya yeten sayilari tasir; arayuz
-metni `frontend/src/lib/serverText.ts` ile `<ad alani>.<kod>` anahtarindan
-kurar.
+The server's preflight issues, judge validity checks, hardware profile notes
+and capacity blockers used to be ASCII Turkish sentences; they showed up in
+Turkish in the English UI and without diacritics in the Turkish UI. Now every
+sentence carries a stable `code` and the numbers needed to build the sentence;
+the UI builds the text with `frontend/src/lib/serverText.ts` from the
+`<namespace>.<code>` key.
 
-Ikinci tur ayni sozlesmeyi su gruplara genisletir: is hata ozetleri
-(`failure_text`; ozet koddan, konteyner ciktisi AYRI), datasheet ve model
-beyani sorulari (soru anahtarindan), uyum dosyasi maddeleri ve ozetleri,
-terfi kapisi gerekcesi, Hub yayin engelleri, API token kapsamlari ve
-degerlendirme gosterim notu.
+The second round extends the same contract to these groups: job failure
+summaries (`failure_text`; summary from the code, container output SEPARATE),
+datasheet and model declaration questions (from the question key), compliance
+dossier items and summaries, promotion gate rationale, Hub publish blockers,
+API token scopes and the evaluation display note.
 
-Bu dosya iki sapmayi yakalar:
+This file catches two drifts:
 
-  - sunucuya yeni bir kod eklenir ama ceviri eklenmez -> arayuz sessizce
-    ASCII Turkce yedege duser (hata degil, ama bu dosyanin onledigi sey);
-  - ceviri bir yer tutucu bekler ama sunucu o alani gondermez -> arayuz
-    yarim cumle yerine yine yedege duser ve sayi hic gorunmez.
+  - a new code is added to the server but no translation -> the UI silently
+    falls back to ASCII Turkish (not an error, but what this file prevents);
+  - a translation expects a placeholder but the server does not send that
+    field -> the UI again falls back instead of a half sentence and the
+    number never shows.
 
-Kodlar ve alan adlari KAYNAKTAN (AST) ya da calisma zamani nesnelerinden
-cikarilir; elle tutulan bir liste yoktur.
+Codes and field names are extracted FROM THE SOURCE (AST) or from runtime
+objects; there is no hand-maintained list.
 """
 
 from __future__ import annotations
@@ -39,12 +40,12 @@ I18N = ROOT / "frontend" / "src" / "i18n"
 SERVICES = ROOT / "backend" / "app" / "services"
 LOCALES = ("tr", "en")
 PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
-# Arayuzun kendisinin doldurdugu yer tutucular: sunucudan gelmez.
+# Placeholders that the UI fills itself: they do not come from the server.
 CLIENT_FILLED = {"interpretation"}
 
 
 # --------------------------------------------------------------------------
-# i18n dosyasi: ad alani -> {anahtar: metin}
+# i18n file: namespace -> {key: text}
 # --------------------------------------------------------------------------
 
 
@@ -56,7 +57,7 @@ def _unquote(raw: str) -> str:
 
 
 def _namespace(locale: str, name: str) -> dict[str, str]:
-    """Kok duzeydeki `name: { ... }` blogunu duzlestirir (prettier bicimi)."""
+    """Flattens the root-level `name: { ... }` block (prettier format)."""
     source = (I18N / f"{locale}.ts").read_text(encoding="utf-8")
     block = re.search(rf"\n  {name}: \{{\n(.*?)\n  \}},\n", source, re.S)
     assert block, f"{locale}.ts: kok duzeyde `{name}` ad alani yok"
@@ -92,7 +93,7 @@ def _placeholders(text: str) -> set[str]:
 
 
 # --------------------------------------------------------------------------
-# Kaynaktan kod ve alan cikarma
+# Extracting codes and fields from the source
 # --------------------------------------------------------------------------
 
 
@@ -108,7 +109,7 @@ def _function(tree: ast.AST, name: str) -> ast.AST:
 
 
 def _constants(node: ast.AST | None) -> list[str]:
-    """Bir ifadedeki sabit dizeler (`error.code or "x"` -> ["x"])."""
+    """Constant strings in an expression (`error.code or "x"` -> ["x"])."""
     if node is None:
         return []
     return [
@@ -117,7 +118,7 @@ def _constants(node: ast.AST | None) -> list[str]:
 
 
 def _dict_keys(node: ast.AST | None) -> set[str] | None:
-    """Sabit anahtarli sozluk literalinin anahtarlari; literal degilse None."""
+    """Keys of a dict literal with constant keys; None if it is not a literal."""
     if not isinstance(node, ast.Dict):
         return None
     return {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
@@ -138,7 +139,7 @@ def _keyword(call: ast.Call, name: str) -> ast.AST | None:
 
 
 def _raised_codes(tree: ast.AST) -> set[str]:
-    """`raise XError(..., code="...")` kodlari."""
+    """Codes of `raise XError(..., code="...")`."""
     codes: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
@@ -147,7 +148,7 @@ def _raised_codes(tree: ast.AST) -> set[str]:
 
 
 def _assignments(scope: ast.AST) -> dict[str, ast.AST]:
-    """Kapsamdaki `ad = <ifade>` atamalari (ayni ada son atama gecerli)."""
+    """`name = <expr>` assignments in scope (the last assignment to a name wins)."""
     found: dict[str, ast.AST] = {}
     for node in ast.walk(scope):
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -158,7 +159,7 @@ def _assignments(scope: ast.AST) -> dict[str, ast.AST]:
 
 
 def _param_keys(node: ast.AST | None, scope: ast.AST) -> set[str] | None:
-    """Parametre sozlugunun anahtarlari; bir ada bagliysa atamasi izlenir."""
+    """Keys of the params dict; if bound to a name, its assignment is followed."""
     if node is None:
         return set()
     if isinstance(node, ast.Name):
@@ -167,7 +168,7 @@ def _param_keys(node: ast.AST | None, scope: ast.AST) -> set[str] | None:
 
 
 def _coded_items(tree: ast.AST) -> Iterator[tuple[str, set[str] | None]]:
-    """`{"code": "...", "params": {...}}` bicimindeki sozluk literalleri."""
+    """Dict literals of the form `{"code": "...", "params": {...}}`."""
     for node in ast.walk(tree):
         if not isinstance(node, ast.Dict):
             continue
@@ -185,28 +186,28 @@ def _coded_items(tree: ast.AST) -> Iterator[tuple[str, set[str] | None]]:
 
 
 # --------------------------------------------------------------------------
-# Sunucunun uretebildigi kodlar
+# Codes the server can produce
 # --------------------------------------------------------------------------
 
 
-# On-ucus sorunu (`PreflightIssue`) ureten TUM moduller. Yeni bir modul
-# sorun uretmeye baslarsa asagidaki kapsam testi onu buraya eklemeyi zorlar.
+# ALL modules that produce preflight issues (`PreflightIssue`). If a new module
+# starts producing issues, the coverage test below forces adding it here.
 PREFLIGHT_SOURCES = (
     SERVICES / "training_jobs.py",
     SERVICES.parent / "compute" / "egress.py",
-    # Egitim arka ucu (Hugging Face / Unsloth) karari (`Finding`).
+    # Training backend (Hugging Face / Unsloth) decision (`Finding`).
     SERVICES / "training_backend.py",
-    # Talimat koruma karisimi (instruction_mix_* kodlari).
+    # Instruction-preservation mix (instruction_mix_* codes).
     SERVICES / "instruction_mix.py",
 )
 
 
 def preflight_issues() -> dict[str, set[str] | None]:
-    """On-ucus kodu -> `detail` literalinin anahtarlari (literal degilse None)."""
+    """Preflight code -> keys of the `detail` literal (None if not a literal)."""
     issues: dict[str, set[str] | None] = {}
     for source in PREFLIGHT_SOURCES:
         tree = _tree(source)
-        # Ag cikisi bulgulari (`EgressFinding`) on-ucusta ayni sorun olarak gosterilir.
+        # Network egress findings (`EgressFinding`) are shown as the same issue in preflight.
         for callee in ("PreflightIssue", "EgressFinding", "Finding"):
             for call in _calls(tree, callee):
                 keys = _dict_keys(_keyword(call, "detail"))
@@ -218,7 +219,7 @@ def preflight_issues() -> dict[str, set[str] | None]:
 
 
 def test_every_module_that_builds_preflight_issues_is_scanned() -> None:
-    """`PreflightIssue(` kuran her modul kapsamda: yeni kodlar cevirisiz kalmasin."""
+    """Every module that builds `PreflightIssue(` is in scope: no new code stays untranslated."""
     app_root = SERVICES.parent
     builders = {
         path
@@ -227,18 +228,18 @@ def test_every_module_that_builds_preflight_issues_is_scanned() -> None:
             marker in path.read_text(encoding="utf-8")
             for marker in ("PreflightIssue(", "EgressFinding(")
         )
-        and path.name != "training.py"  # sema tanimi (schemas/training.py)
+        and path.name != "training.py"  # schema definition (schemas/training.py)
     }
     assert builders <= set(PREFLIGHT_SOURCES), sorted(str(p) for p in builders)
 
 
 def preflight_error_codes() -> set[str]:
-    """On-ucusun yakalayip sorun olarak gosterdigi API hatalarinin kodlari.
+    """Codes of API errors that preflight catches and shows as issues.
 
-    Kota (`_quota_issue`) ve "onceki versiyondan basla"
-    (`resolve_init_from_version`, icinden `assert_weights_present`) hata
-    firlatir; on-ucus onlari ayni kodla sorun olarak dondurur. Bu kodlarin
-    metni `errors.*` ad alanindadir.
+    Quota (`_quota_issue`) and "start from the previous version"
+    (`resolve_init_from_version`, which calls `assert_weights_present`) raise
+    errors; preflight returns them as issues with the same code. The text of
+    these codes is in the `errors.*` namespace.
     """
     evaluation_tree = _tree(SERVICES / "evaluation.py")
     codes = _raised_codes(
@@ -251,7 +252,7 @@ def preflight_error_codes() -> set[str]:
 
 
 def judge_notes() -> dict[str, set[str] | None]:
-    """Yargic kontrol/uyari kodu -> parametre anahtarlari."""
+    """Judge check/warning code -> parameter keys."""
     evaluation_tree = _tree(SERVICES / "evaluation.py")
     validity = _function(evaluation_tree, "apply_judge_validity")
     notes: dict[str, set[str] | None] = {}
@@ -282,8 +283,8 @@ def capacity_blockers() -> dict[str, set[str] | None]:
         detail = _keyword(call, "detail")
         keys = set() if detail is None else _dict_keys(detail)
         for code in _constants(_keyword(call, "code")):
-            # Ayni kod iki yerde farkli alanlarla uretilebilir: kesisim
-            # her iki yerde de gelen alanlardir.
+            # The same code can be produced in two places with different fields:
+            # the intersection is the fields that arrive in both places.
             previous = blockers.get(code)
             blockers[code] = keys if previous is None or keys is None else previous & keys
     return blockers
@@ -323,7 +324,7 @@ def hardware_notes() -> dict[str, set[str]]:
 
 
 # --------------------------------------------------------------------------
-# Testler
+# Tests
 # --------------------------------------------------------------------------
 
 
@@ -339,8 +340,8 @@ def _assert_translated(
         missing = sorted(code for code in produced if code not in texts and code not in fallback)
         assert not missing, f"{locale}: `{namespace}` cevirisi olmayan sunucu kodu: {missing}"
 
-        # Cevirinin yer tutucusu sunucunun gonderdigi alanlardan dolmali;
-        # dolmazsa arayuz sayiyi hic gostermeden yedek metne duser.
+        # The translation's placeholders must be filled from the fields the server
+        # sends; otherwise the UI falls back to the fallback text without the number.
         unfilled: dict[str, list[str]] = {}
         for code, keys in produced.items():
             if keys is None or code not in texts:
@@ -355,7 +356,7 @@ def _assert_translated(
 
 
 def test_the_parser_reads_the_translation_files() -> None:
-    """Ayristirici bozulursa asagidaki testler bos kumeyle gecerdi."""
+    """If the parser broke, the tests below would pass with an empty set."""
     for locale in LOCALES:
         preflight = _namespace(locale, "preflight")
         assert "{{used_percent}}" in preflight["disk_threshold_exceeded"]
@@ -364,7 +365,7 @@ def test_the_parser_reads_the_translation_files() -> None:
 
 
 def test_the_extractors_find_the_codes() -> None:
-    """Cikaricilar bozulursa sozlesme bos kumeyle gecerdi."""
+    """If the extractors broke, the contract would pass with an empty set."""
     assert {"vram_exceeded", "disk_threshold_exceeded", "queue_not_empty"} <= set(
         preflight_issues()
     )
@@ -382,7 +383,7 @@ def test_the_extractors_find_the_codes() -> None:
 
 def test_every_preflight_code_has_text_in_both_languages() -> None:
     produced: dict[str, set[str] | None] = dict(preflight_issues())
-    # API hatasindan gelen sorunlarin alanlari hatanin kendi `detail`idir.
+    # The fields of issues that come from an API error are the error's own `detail`.
     produced.update(dict.fromkeys(preflight_error_codes()))
     _assert_translated("preflight", produced, fallback_namespace="errors")
 
@@ -392,11 +393,11 @@ def test_every_judge_note_has_text_in_both_languages() -> None:
 
 
 def test_every_kappa_label_has_text_in_both_languages() -> None:
-    """Kappa'nin sozel karsiligi ASCII Turkce gelir; arayuz etiketi cevirir."""
+    """The verbal meaning of kappa arrives in ASCII Turkish; the UI translates the label."""
     from app.services import agreement
 
     labels = {agreement.interpret(value) for value in (None, -0.5, 0.1, 0.3, 0.5, 0.7, 0.95)}
-    # Arayuzdeki kural (`serverText.kappaLabel`): bosluklar alt cizgiye.
+    # The UI rule (`serverText.kappaLabel`): whitespace becomes underscores.
     keys = {label: "kappa." + re.sub(r"\s+", "_", label.strip()) for label in labels}
     for locale in LOCALES:
         texts = _namespace(locale, "judgeCheck")
@@ -418,17 +419,18 @@ def test_every_hardware_note_has_text_in_both_languages() -> None:
 
 
 def test_vram_calibration_sentences_match_the_interface_derivation() -> None:
-    """Kalibrasyon raporunun `reason`/`note` cumleleri kodsuzdur.
+    """The `reason`/`note` sentences of the calibration report have no code.
 
-    Arayuz (`serverText.calibrationReason/Note`) cumleyi SECEN yapisal
-    alanlardan (`estimated_mb`, `within_tolerance`, `direction`) kodu
-    cikarir: iki neden (`no_estimate`, `peak_unmeasured`) ve uc not
-    (`within_tolerance`, `under`, `over`). Sunucuya yeni bir dal eklenirse
-    arayuzdeki turetme ve ceviri de guncellenmeli; bu test onu hatirlatir.
+    The UI (`serverText.calibrationReason/Note`) derives the code from the
+    structural fields that SELECT the sentence (`estimated_mb`,
+    `within_tolerance`, `direction`): two reasons (`no_estimate`,
+    `peak_unmeasured`) and three notes (`within_tolerance`, `under`, `over`).
+    If a new branch is added to the server, the UI derivation and translation
+    must be updated too; this test is the reminder.
     """
 
     def results(node: ast.AST) -> list[str]:
-        """Ifadenin DEGER olarak dondurebilecegi sabit cumleler."""
+        """Constant sentences the expression can return as a VALUE."""
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             return [node.value]
         if isinstance(node, ast.IfExp):
@@ -455,7 +457,7 @@ def test_vram_calibration_sentences_match_the_interface_derivation() -> None:
 
 
 def test_profile_notes_and_note_items_stay_aligned() -> None:
-    """`notes` (eski bicim) ile `note_items` ayni notlari ayni sirayla tasir."""
+    """`notes` (old format) and `note_items` carry the same notes in the same order."""
     from app.services import hardware
 
     for profile in hardware.PROFILES:
@@ -476,10 +478,10 @@ def test_every_metric_definition_has_text(locale: str) -> None:
 
 
 def test_the_frontend_rule_for_legacy_evidence_matches_the_server() -> None:
-    """Kodu tasimayan eski kanit bloklari icin arayuz kodu anahtardan cikarir.
+    """For old evidence blocks without a code the UI derives the code from the key.
 
-    Kural `serverText.evidenceSpecCode`'da tekrarlanir (`recall@5` ->
-    `recall_at_k`); sunucudaki `spec_code` ile ayni sonucu vermeli.
+    The rule is repeated in `serverText.evidenceSpecCode` (`recall@5` ->
+    `recall_at_k`); it must give the same result as `spec_code` on the server.
     """
     from app.services import evidence
 
@@ -493,16 +495,17 @@ def test_the_frontend_rule_for_legacy_evidence_matches_the_server() -> None:
 
 
 # --------------------------------------------------------------------------
-# Is hata ozetleri (`failure_text`): egitim, degerlendirme, disa aktarim,
-# retrieval. Kod okuma aninda yazicilarin cumlelerinden cikarilir; bir
-# yazici yeni bir SABIT cumle yazarsa burada tanimli olmali, yoksa cumle
-# "ham cikti" sanilir ve ozet isin genel koduna duser.
+# Job failure summaries (`failure_text`): training, evaluation, export,
+# retrieval. The code is derived at read time from the writers' sentences; if
+# a writer writes a new CONSTANT sentence it must be defined here, otherwise
+# the sentence is taken for "raw output" and the summary falls back to the
+# job's generic code.
 # --------------------------------------------------------------------------
 
 APP = SERVICES.parent
 
-# `error_message` yazan moduller. Yeni bir yazici eklenirse kapsam testi
-# onu buraya eklemeyi zorlar.
+# Modules that write `error_message`. If a new writer is added, the coverage
+# test forces adding it here.
 FAILURE_WRITERS = (
     APP / "workers" / "runner.py",
     APP / "workers" / "evaluation_runner.py",
@@ -518,21 +521,21 @@ FAILURE_WRITERS = (
     APP / "workers" / "inference_benchmark.py",
     APP / "workers" / "instruction_probe.py",
 )
-# Yeni cumle YAZMAYAN, yalnizca kayitli mesajdan host yolunu silen yanit
-# katmani (`scrub_host_paths`).
+# Response layer that writes NO new sentence and only strips the host path from
+# the stored message (`scrub_host_paths`).
 MESSAGE_SCRUBBERS = (APP / "api" / "v1" / "exports.py",)
-# Saglayicilar: `RunOutcome(error_message=...)`.
+# Providers: `RunOutcome(error_message=...)`.
 PROVIDERS = tuple(sorted((APP / "compute").glob("*.py")))
-# Mesaji kuran yardimcilar: dondurdukleri sabitler de yazilan cumledir.
+# Helpers that build the message: the constants they return are also written sentences.
 MESSAGE_BUILDERS = {"failure_message", "export_failure_message", "_failure_detail"}
 
 
 def _render(node: ast.AST) -> list[str]:
-    """Yazilan metnin ornek hali; yer tutucular "7" olur.
+    """Sample form of the written text; placeholders become "7".
 
-    Baska bir mesajla BASLAYAN f-string (`f"{onceki} ..."`) yeni bir cumle
-    degil, var olanlarin birlesimidir; atlanir (birlesimler davranis
-    testlerinde, `test_failure_text.py`).
+    An f-string that STARTS with another message (`f"{previous} ..."`) is not
+    a new sentence but a combination of existing ones; it is skipped
+    (combinations are covered in the behaviour tests, `test_failure_text.py`).
     """
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return [node.value]
@@ -591,7 +594,7 @@ def _written_values(
 
 
 def failure_writer_sentences() -> list[tuple[str, str]]:
-    """Yazicilarin `error_message`e yazdigi sabit cumleler: (yer, ornek metin)."""
+    """Constant sentences the writers write to `error_message`: (location, sample text)."""
     found: list[tuple[str, str]] = []
     for path in (*FAILURE_WRITERS, *PROVIDERS):
         tree = _tree(path)
@@ -604,7 +607,7 @@ def failure_writer_sentences() -> list[tuple[str, str]]:
         for function in functions:
             scope = _assignments(function)
             for value in _written_values(function, definitions):
-                # `x = f"..."; job.error_message = x[:4000]`: ad izlenir.
+                # `x = f"..."; job.error_message = x[:4000]`: the name is followed.
                 inner = value.value if isinstance(value, ast.Subscript) else value
                 if isinstance(inner, ast.Name) and inner.id in scope:
                     value = scope[inner.id]
@@ -624,7 +627,7 @@ def test_every_module_that_writes_error_messages_is_scanned() -> None:
 
 
 def test_the_writer_scan_finds_the_sentences() -> None:
-    """Tarayici bozulursa asagidaki test bos listeyle gecerdi."""
+    """If the scanner broke, the test below would pass with an empty list."""
     texts = {text for _where, text in failure_writer_sentences()}
     assert {
         "Kuyruktayken iptal edildi.",
@@ -651,7 +654,7 @@ def test_every_fixed_failure_sentence_is_recognized() -> None:
 
 
 def test_provider_and_export_sentences_are_recognized_live() -> None:
-    """Saglayici sozlesmesi, iptal ayrintisi ve export cumleleri (canli nesneler)."""
+    """Provider contract, cancellation detail and export sentences (live objects)."""
     from types import SimpleNamespace
 
     from app.compute import local_docker, local_process
@@ -715,12 +718,12 @@ def test_every_failure_summary_has_text_in_both_languages() -> None:
 
 
 # --------------------------------------------------------------------------
-# Beyan formlari (datasheet, model beyanlari), uyum dosyasi, terfi kapisi
+# Declaration forms (datasheet, model declarations), compliance dossier, promotion gate
 # --------------------------------------------------------------------------
 
 
 def test_every_question_and_section_has_text_in_both_languages() -> None:
-    """Soru metni soru ANAHTARINDAN kurulur (`questionText.<form>.<anahtar>`)."""
+    """The question text is built from the question KEY (`questionText.<form>.<key>`)."""
     from app.services import datasheet, dossier
 
     forms = {"datasheet": datasheet.QUESTIONS, "declarations": dossier.DECLARATION_QUESTIONS}
@@ -734,14 +737,14 @@ def test_every_question_and_section_has_text_in_both_languages() -> None:
                 for key in (f"{form}.{question.key}", f"sections.{question.section.key}"):
                     if key not in texts:
                         missing.append(key)
-                # Terfi kapisi ve uyum dosyasinin eksik listesi sorunun kisa adini yazar.
+                # The promotion gate and the dossier's missing list write the question's short name.
                 if f"gateGaps.{groups[form]}.{question.key}" not in gaps:
                     missing.append(f"models.gateGaps.{groups[form]}.{question.key}")
         assert not missing, f"{locale}: cevirisi olmayan soru/bolum: {missing}"
 
 
 def _dossier_key(value: str) -> str:
-    """Arayuzdeki kural (`serverText.dossierKey`): `2c-bias` -> `2c_bias`."""
+    """The UI rule (`serverText.dossierKey`): `2c-bias` -> `2c_bias`."""
     return re.sub(r"[^A-Za-z0-9]+", "_", value).lower()
 
 
@@ -763,7 +766,7 @@ def test_every_annex_item_and_nist_row_has_text_in_both_languages() -> None:
 
 
 def _part_keys(call: ast.Call, scope: ast.AST) -> set[str] | None:
-    """`_part("kod", a=..., **degerler)` cagrisinin parametre adlari (`variant` haric)."""
+    """Parameter names of a `_part("code", a=..., **values)` call (except `variant`)."""
     keys: set[str] = set()
     for keyword in call.keywords:
         if keyword.arg is None:
@@ -777,7 +780,7 @@ def _part_keys(call: ast.Call, scope: ast.AST) -> set[str] | None:
 
 
 def _coded_calls(scope: ast.AST, callee: str) -> dict[str, set[str] | None]:
-    """`callee("kod", ...)` cagrilari -> parametre adlari (ayni kod: kesisim)."""
+    """`callee("code", ...)` calls -> parameter names (same code: intersection)."""
     produced: dict[str, set[str] | None] = {}
     for call in _calls(scope, callee):
         codes = _constants(call.args[0]) if call.args else []
@@ -810,7 +813,7 @@ def test_the_dossier_and_gate_extractors_find_the_codes() -> None:
 
 
 def test_every_dossier_item_carries_coded_summary_parts() -> None:
-    """Her `_item(...)` `parts=` verir; beyan (insanin metni) bilincli olarak None."""
+    """Every `_item(...)` gives `parts=`; the declaration (human text) is None on purpose."""
     build = _function(_tree(SERVICES / "dossier.py"), "build")
     without = [call.lineno for call in _calls(build, "_item") if _keyword(call, "parts") is None]
     assert not without, f"kodlu ozeti olmayan madde: satir {without}"
@@ -828,7 +831,7 @@ def test_every_dossier_summary_has_text_in_both_languages() -> None:
 
 
 def test_every_gate_result_carries_reason_parts() -> None:
-    """`reason` yazan her yer `reason_parts` da yazar (yeni dal cevirisiz kalmasin)."""
+    """Every place that writes `reason` also writes `reason_parts` (no new branch untranslated)."""
     tree = _tree(SERVICES / "registry.py")
     missing: list[int] = []
     for call in _calls(tree, "PromoteGateResult"):
@@ -848,7 +851,7 @@ def test_every_gate_reason_has_text_in_both_languages() -> None:
 
 
 # --------------------------------------------------------------------------
-# Hub yayin engelleri, API token kapsamlari, degerlendirme gosterim notu
+# Hub publish blockers, API token scopes, evaluation display note
 # --------------------------------------------------------------------------
 
 
@@ -873,7 +876,7 @@ def test_every_hub_blocker_has_text_in_both_languages() -> None:
 
 
 def test_every_token_scope_has_text_in_both_languages() -> None:
-    """Kapsam anahtari (`datasets:write`) arayuzde `datasets_write` olarak aranir."""
+    """The scope key (`datasets:write`) is looked up in the UI as `datasets_write`."""
     from app.services import api_tokens
 
     source = (ROOT / "frontend" / "src" / "lib" / "serverText.ts").read_text(encoding="utf-8")
@@ -885,8 +888,8 @@ def test_every_token_scope_has_text_in_both_languages() -> None:
 
 
 def test_every_display_policy_note_has_a_code_and_text() -> None:
-    """Gosterim notu saklanir; kodu olmayan eski sonucta arayuz kodu birincil
-    metrikten cikarir (`serverText.displayPolicyNote`). Iki kural ayni kalmali."""
+    """The display note is stored; for an old result without a code the UI derives
+    the code from the primary metric (`serverText.displayPolicyNote`). Both rules must match."""
     source = (ROOT / "frontend" / "src" / "lib" / "serverText.ts").read_text(encoding="utf-8")
     policies: dict[str, str] = {}
     for node in ast.walk(_tree(SERVICES / "evaluation.py")):
@@ -913,8 +916,8 @@ def test_every_display_policy_note_has_a_code_and_text() -> None:
 def test_every_run_preview_text_has_text_in_both_languages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Egitim onizlemesi: ag kurali, ortam degiskeni notlari, notlar ve cikis
-    kodlari. Kodlar her ayar birlesiminde calisma zamaninda toplanir."""
+    """Training preview: network rule, environment variable notes, notes and exit
+    codes. The codes are collected at runtime for every combination of settings."""
     from app.core.config import settings
     from app.services import run_preview
 
@@ -939,7 +942,7 @@ def test_every_run_preview_text_has_text_in_both_languages(
 
 
 def test_every_hub_publish_config_error_has_text_in_both_languages() -> None:
-    """Yayin ayari hatalari (`PublishConfigError`) API hatasi olarak `errors.<kod>`."""
+    """Publish config errors (`PublishConfigError`) as API errors, `errors.<code>`."""
     produced: dict[str, set[str] | None] = {}
     for call in _calls(_tree(SERVICES / "hub_publish.py"), "PublishConfigError"):
         detail = _keyword(call, "detail")
@@ -958,7 +961,7 @@ def test_every_hub_publish_config_error_has_text_in_both_languages() -> None:
 
 
 def test_every_credential_check_has_text_in_both_languages() -> None:
-    """Sina sonucunun metni arayuzde kurulur; her kod iki dilde, yer tutucular ayrintidan."""
+    """The UI builds the test result text; each code in both languages, params from detail."""
     from app.services.credential_checks import CHECKS
 
     assert {"hf_authenticated", "hf_gated_denied", "kaggle_invalid"} <= set(CHECKS)

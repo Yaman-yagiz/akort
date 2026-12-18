@@ -1,8 +1,8 @@
-"""Integration test altyapisi.
+"""Integration test infrastructure.
 
-Varsayilan: `testcontainers` ile gercek PostgreSQL + Redis + MinIO ayaga kalkar
-(Bolum 16). Zaten calisan servisler varsa `AKORT_TEST_*` ortam degiskenleriyle
-onlar kullanilir.
+Default: `testcontainers` brings up real PostgreSQL + Redis + MinIO
+(Section 16). If services are already running, they are used via the `AKORT_TEST_*`
+environment variables.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ pytest_plugins = ["pytest_asyncio"]
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """Uc kapsama kayitlari (AKORT_API_HITS) oturum sonunda dosyaya yazilir."""
+    """Endpoint coverage records (AKORT_API_HITS) are written to a file at session end."""
     from . import api_hits
 
     if api_hits.enabled() and api_hits.HITS:
@@ -45,8 +45,8 @@ def _has_docker() -> bool:
         return False
 
 
-# CI'da Docker zorunludur: yoksa paketin tamami sessizce atlanip yesil
-# gecerdi (konteyner icinde Docker CLI'siz kosuda 2266 testin hepsi atlandi).
+# Docker is mandatory in CI: without it the whole package would be silently skipped
+# and pass green (in a run inside a container without the Docker CLI, all 2266 tests were skipped).
 DOCKER_REQUIRED = os.environ.get("AKORT_TEST_REQUIRE_DOCKER") == "1"
 
 requires_docker = pytest.mark.skipif(
@@ -54,14 +54,14 @@ requires_docker = pytest.mark.skipif(
     reason="Docker yok; integration testleri atlaniyor.",
 )
 
-# `quay.io/minio/minio` 2025-10'dan beri anonim cekilemiyor (BUG-DEPLOY-1).
-# Onbellekte kalmis kopyasi olan makineler onu kullanmaya devam edebilir;
-# yoksa compose'un kullandigi imaj (tek kaynak) cekilir.
+# `quay.io/minio/minio` cannot be pulled anonymously since 2025-10 (BUG-DEPLOY-1).
+# Machines with a cached copy can keep using it;
+# otherwise the image used by compose (single source) is pulled.
 LEGACY_MINIO_IMAGE = "quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z"
 
 
 def compose_minio_image() -> str:
-    """infra/docker-compose.yml'deki MinIO imaji (MINIO_IMAGE varsayilani)."""
+    """The MinIO image in infra/docker-compose.yml (the MINIO_IMAGE default)."""
     import re
     from pathlib import Path
 
@@ -101,7 +101,7 @@ def minio_test_image() -> str:
 
 @pytest.fixture(scope="session")
 def services() -> Iterator[dict[str, str]]:
-    """PostgreSQL, Redis ve MinIO baglanti bilgileri."""
+    """PostgreSQL, Redis and MinIO connection details."""
     override = {
         "database_url": os.environ.get("AKORT_TEST_DATABASE_URL"),
         "redis_host": os.environ.get("AKORT_TEST_REDIS_HOST"),
@@ -124,8 +124,8 @@ def services() -> Iterator[dict[str, str]]:
     from testcontainers.redis import RedisContainer
 
     with (
-        # pgvector kurulu image: retrieval degerlendirmesi vektor kolonu
-        # kullanir (ADR-0012). Uretimdeki image ile ayni olmali.
+        # Image with pgvector installed: retrieval evaluation uses a vector
+        # column (ADR-0012). Must match the production image.
         PostgresContainer("pgvector/pgvector:pg16") as postgres,
         RedisContainer("valkey/valkey:8.1-alpine") as redis,
         MinioContainer(minio_test_image()) as minio,
@@ -144,14 +144,14 @@ def services() -> Iterator[dict[str, str]]:
 
 @pytest.fixture(scope="session", autouse=True)
 def configure_settings(services: dict[str, str]) -> Iterator[None]:
-    """Ayarlari test servislerine yonlendirir (import'lardan once)."""
+    """Points the settings at the test services (before the imports)."""
     from app.core.config import settings
     from pydantic import SecretStr
 
     settings.database_url_override = services["database_url"]
     settings.redis_host = services["redis_host"]
     settings.redis_port = int(services["redis_port"])
-    # Test Redis'i parolasizdir; depodaki .env'in REDIS_PASSWORD'u uygulanmaz.
+    # The test Redis has no password; the REDIS_PASSWORD from the repo's .env is not applied.
     settings.redis_password = SecretStr("")
     settings.s3_endpoint = services["s3_endpoint"]
     settings.s3_public_endpoint = services["s3_endpoint"]
@@ -159,16 +159,16 @@ def configure_settings(services: dict[str, str]) -> Iterator[None]:
     settings.minio_root_password = SecretStr(services["s3_password"])
     settings.compute_provider = "mock"
     settings.environment = "test"
-    # Testler bilinen parolali demo hesaplarla (researcher@, viewer@) girer.
+    # Tests sign in with demo accounts with known passwords (researcher@, viewer@).
     settings.seed_demo_users = True
-    settings.mlflow_tracking_uri = ""  # MLflow istege bagli (ADR-0019); testlerde kapali
+    settings.mlflow_tracking_uri = ""  # MLflow is optional (ADR-0019); off in tests
     settings.platform_api_url = "http://127.0.0.1:1"
     yield
 
 
 @pytest.fixture(scope="session", autouse=True)
 def migrate(configure_settings: None) -> Iterator[None]:
-    """Semayi Alembic ile olusturur (create_all KULLANILMAZ - Bolum 0.2)."""
+    """Creates the schema with Alembic (create_all is NOT USED - Section 0.2)."""
     import subprocess
     import sys
     from pathlib import Path
@@ -212,7 +212,7 @@ async def session() -> AsyncIterator[Any]:
 
 @pytest.fixture(scope="session")
 async def seeded(buckets: None) -> dict[str, Any]:
-    """Roller, organizasyon, kullanicilar, sablonlar ve base model katalogu."""
+    """Roles, organization, users, templates and the base model catalog."""
     from app.db.session import session_scope
     from app.models.identity import User
     from app.seed.core import (
@@ -268,19 +268,19 @@ async def seeded(buckets: None) -> dict[str, Any]:
 
 @pytest.fixture(scope="session")
 def asgi_app(seeded: dict[str, Any]) -> Any:
-    """Oturum boyunca tek uygulama nesnesi.
+    """A single app object for the whole session.
 
-    `create_app()` 500'u askin rotayi ve pydantic dogrulayicilarini kurar: yerelde
-    ~0,4 s, GitHub runner'inda ~2 s. Her testte yeniden kurmak backend CI'ini 30
-    dakikayi asirdi. Uygulamanin kendisi durumsuzdur (durum DB, Valkey ve modul
-    duzeyindedir); acilis/kapanis (lifespan) yine her testte ayrica calisir.
+    `create_app()` sets up more than 500 routes and the pydantic validators: ~0.4 s
+    locally, ~2 s on a GitHub runner. Rebuilding it for every test pushed backend CI
+    past 30 minutes. The app itself is stateless (state lives in the DB, Valkey and at
+    module level); startup/shutdown (lifespan) still runs separately for every test.
     """
     from app.main import create_app
 
     from . import api_hits
 
     app = create_app()
-    # Uc kapsama olcumu (AKORT_API_HITS): istek basina rota sablonu kaydedilir.
+    # Endpoint coverage measurement (AKORT_API_HITS): the route template is recorded per request.
     if api_hits.enabled():
         app.add_middleware(api_hits.RouteRecorder)
     return app
@@ -288,7 +288,7 @@ def asgi_app(seeded: dict[str, Any]) -> Any:
 
 @pytest.fixture
 async def client(asgi_app: Any) -> AsyncIterator[Any]:
-    """HTTP istemcisi (ASGI transport; gercek ag kullanilmaz)."""
+    """HTTP client (ASGI transport; no real network is used)."""
     import httpx
     from asgi_lifespan import LifespanManager
 
@@ -340,11 +340,11 @@ def _free_port() -> int:
 
 @pytest.fixture(scope="session")
 def live_server(buckets: None) -> Iterator[str]:
-    """Gercek HTTP sunucusu.
+    """Real HTTP server.
 
-    Mock runner, gercek konteynerle AYNI sozlesmeyi kullanir ve olaylari
-    `POST /internal/runs/{run_id}/events` uzerinden gonderir; bu yuzden
-    testlerde de gercek bir sunucu gerekir.
+    The mock runner uses the SAME contract as the real container and sends events
+    via `POST /internal/runs/{run_id}/events`; so the tests need a real server
+    too.
     """
     import threading
     import time
@@ -354,13 +354,13 @@ def live_server(buckets: None) -> Iterator[str]:
     from app.main import create_app
 
     port = _free_port()
-    # `loop="asyncio"`: uvicorn[standard] uvloop'u da kurar ve varsayilan
-    # ayarla `uvloop.install()` cagirarak SURECIN GENELINDE olay dongusu
-    # politikasini degistirir. Politika uvloop'a gectiginde pytest-asyncio'nun
-    # `asyncio.get_event_loop()` cagrisi "no current event loop" ile duser ve
-    # bu fixture'dan SONRA kosan her async test, alakasiz dosyalarda bile
-    # kirilir. Sunucu ayri bir thread'de kosuyor; burada uvloop'un hiz
-    # kazanimina ihtiyac yok.
+    # `loop="asyncio"`: uvicorn[standard] also installs uvloop and, with the default
+    # setting, calls `uvloop.install()`, which changes the event loop policy
+    # PROCESS-WIDE. Once the policy switches to uvloop, pytest-asyncio's
+    # `asyncio.get_event_loop()` call fails with "no current event loop" and
+    # every async test that runs AFTER this fixture breaks, even in unrelated
+    # files. The server runs in a separate thread; we do not need uvloop's speed
+    # gain here.
     config = uvicorn.Config(
         create_app(),
         host="127.0.0.1",

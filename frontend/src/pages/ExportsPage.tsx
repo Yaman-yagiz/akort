@@ -48,9 +48,10 @@ import type { ExportJob } from '@/lib/types'
 const ACTIVE = new Set(['queued', 'preparing', 'running'])
 
 /**
- * Sureli indirme baglantisini alir ve acar. Indirme ucu erisimi denetime
- * yazar; baglanti kisa omurludur, bu yuzden tiklaninca istenir. Taban
- * modelden (egitimsiz) export'un versiyonu yoktur: dosya export ucundan istenir.
+ * Fetches and opens the time-limited download link. The download endpoint writes
+ * the access to the audit log; the link is short-lived, so it is requested on click. An
+ * export from the base model (untrained) has no version: the file is requested from the
+ * export endpoint.
  */
 async function openDownload(
   job: Pick<ExportJob, 'id' | 'model_version_id'>,
@@ -74,30 +75,30 @@ function versionLabel(row: ExportJob | null, fallback: string): string {
   return row?.model_name ?? fallback
 }
 
-/** Kaynak kimligi: versiyon ya da (egitimsiz export'ta) taban model. */
+/** Source id: the version or (for an untrained export) the base model. */
 function sourceId(job: Pick<ExportJob, 'model_version_id' | 'base_model_id'>): string {
   return shortId(job.model_version_id ?? job.base_model_id ?? '', 8)
 }
 
-/** Ayrintinin paylasilabilir adresi: `?export=<id>` satiri acar. */
+/** Shareable address of the details: `?export=<id>` opens the row. */
 function exportLink(id: string): string {
   return `${window.location.origin}/app/exports?export=${id}`
 }
 
-/** Onay metni sunucuyla ayni kural: hedef + kimligin ilk 8 karakteri. */
+/** Same confirmation text rule as the server: target + first 8 characters of the ID. */
 function exportConfirmationName(exportJob: Pick<ExportJob, 'id' | 'target'>): string {
   return `${exportJob.target}-${exportJob.id.slice(0, 8)}`
 }
 
-/** Disari yayin (Hugging Face) kaydi: nesne deposunda karsiligi yoktur. */
+/** External publish (Hugging Face) record: it has no counterpart in the object store. */
 const EXTERNAL_BUCKET = 'external'
 
 /**
- * Disa aktarim ayrintisi. Adresle acilir (`?export=<id>`): baglanti
- * paylasilabilir, sayfa yenilenince ayni ayrinti acik kalir ve satir
- * gorunen sayfada olmasa da (eski kayit) ayrinti yuklenir. Acildiginda
- * gorunur alana kaydirilir; eskiden tablonun altinda acilip fark
- * edilmiyordu.
+ * Export details. Opened by address (`?export=<id>`): the link can be
+ * shared, the same details stay open after a page reload, and the details
+ * load even if the row is not on the visible page (old record). When opened,
+ * it is scrolled into view; it used to open below the table and go
+ * unnoticed.
  */
 function ExportDetail({
   exportId,
@@ -108,11 +109,11 @@ function ExportDetail({
   onClose,
 }: {
   exportId: string
-  /** Listedeki satir (model adi, surum); gorunen sayfada yoksa null. */
+  /** The row in the list (model name, version); null if it is not on the visible page. */
   row: ExportJob | null
-  /** `export:delete` (bakimci, sahip, yonetici). */
+  /** `export:delete` (maintainer, owner, admin). */
   canDelete: boolean
-  /** `export:publish`: taban modelden uretilen GGUF serisinin Hub'a yayini. */
+  /** `export:publish`: publishing the GGUF series produced from the base model to the Hub. */
   canPublish: boolean
   onDeleted: () => void
   onClose: () => void
@@ -123,7 +124,7 @@ function ExportDetail({
   const [busy, setBusy] = useState(false)
   const headingRef = useRef<HTMLDivElement>(null)
   const { data, error, refetch } = useExportJob(exportId, {
-    // Yalnizca devam eden is yoklanir; biten isin ayrintisi degismez.
+    // Only a running job is polled; the details of a finished job do not change.
     refetchInterval: (query) => (ACTIVE.has(query.state.data?.status ?? '') ? 6000 : false),
   })
   const loaded = Boolean(data)
@@ -138,7 +139,7 @@ function ExportDetail({
   if (error && !data) return <PageError error={error} onRetry={() => void refetch()} />
   if (!data) return <LoadingPanel rows={3} />
 
-  // Calisan is once iptal edilir; Hub yayininin kaydi korunur (sunucu da reddeder).
+  // A running job is cancelled first; the Hub publish record is kept (the server rejects it too).
   const hubRecord = data.target === 'huggingface-hub' && data.status === 'completed'
   const deletable = canDelete && !ACTIVE.has(data.status) && !hubRecord
   const publishable =
@@ -218,8 +219,8 @@ function ExportDetail({
         </div>
         <PanelBody className="space-y-4">
           {data.status === 'running' && <Progress value={data.progress_percent} showLabel />}
-          {/* Ozet (hata kodundan, arayuz dilinde) baslikta; ham cikti ayri blokta.
-              Konteyner logunun sonu asagida ayrica gosterilir. */}
+          {/* Summary (from the error code, in the UI language) in the header; raw output in
+              a separate block. The tail of the container log is shown separately below. */}
           {(data.failure || data.error_message) && (
             <Alert tone="danger" title={failureSummary(data.failure, data.error_message)}>
               {data.failure?.output && <FailureOutput failure={data.failure} />}
@@ -296,7 +297,7 @@ function ExportDetail({
               align: 'right',
               cell: (row) =>
                 row.bucket === EXTERNAL_BUCKET ? (
-                  // Hub yayini: indirilecek nesne yok; yayinin adresi acilir.
+                  // Hub publish: there is no object to download; the publish address opens.
                   <a
                     href={row.path}
                     target="_blank"
@@ -359,13 +360,14 @@ function ExportDetail({
 export default function ExportsPage() {
   const { t } = useTranslation()
   const projectId = useUiStore((state) => state.activeProjectId)
-  // Iptal `export:run` (katkici ve ustu), silme `export:delete` (bakimci, sahip).
+  // Cancelling needs `export:run` (contributor and above), deleting needs `export:delete`
+  // (maintainer, owner).
   const canCancel = useAuthStore((state) => state.can('export:run', projectId))
   const canDelete = useAuthStore((state) => state.can('export:delete', projectId))
   const canPublish = useAuthStore((state) => state.can('export:publish', projectId))
   const [offset, setOffset] = useState(0)
   const [baseGgufOpen, setBaseGgufOpen] = useState(false)
-  // Secili satir adreste tutulur (`?export=<id>`): derin baglanti ve yenileme.
+  // The selected row is kept in the address (`?export=<id>`): deep link and reload.
   const [searchParams, setSearchParams] = useSearchParams()
   const selected = searchParams.get('export')
   const setSelected = (id: string | null) =>
@@ -382,7 +384,7 @@ export default function ExportsPage() {
   const { data, isLoading, error, refetch } = useExports(
     { project_id: projectId ?? undefined, limit, offset },
     {
-      // Devam eden disa aktarim varken sik, yokken seyrek yoklanir.
+      // Polled often while an export is running, rarely otherwise.
       refetchInterval: (query) =>
         query.state.data?.items.some((item) => ACTIVE.has(item.status)) ? 8000 : 60_000,
     },
@@ -390,8 +392,8 @@ export default function ExportsPage() {
 
   const columns: Column<ExportJob>[] = [
     {
-      // Hash yerine "model adi vN": hangi modelin disa aktarimi oldugu
-      // UUID'den anlasilmiyordu.
+      // "model name vN" instead of a hash: from the UUID it was unclear
+      // which model the export belonged to.
       key: 'model',
       header: t('insights.exports.version'),
       primary: true,
@@ -405,7 +407,7 @@ export default function ExportsPage() {
             {versionLabel(row, sourceId(row))}
           </Link>
         ) : (
-          // Taban modelden (egitimsiz) export: versiyon sayfasi yok.
+          // Export from the base model (untrained): there is no version page.
           <span className="flex items-center gap-2">
             <span className="font-medium text-ink">{versionLabel(row, sourceId(row))}</span>
             <Badge tone="outline">{t('exports.sourceBaseModel')}</Badge>
@@ -428,7 +430,7 @@ export default function ExportsPage() {
       cell: (row) => (
         <div className="space-y-0.5">
           <ExportStatusBadge status={row.status} />
-          {/* Basarisizlik nedeni satirda gorunur (eskiden yalnizca ayrintida). */}
+          {/* The failure reason is visible in the row (it used to be only in the details). */}
           {row.status === 'failed' && (row.failure || row.error_message) && (
             <span
               className="block max-w-[18rem] truncate text-2xs text-danger"
@@ -517,8 +519,8 @@ export default function ExportsPage() {
           )
         }
         if (row.directory_artifacts) {
-          // Klasor ciktilari (adapter, birlestirilmis model) tek dosya
-          // olarak indirilemez; ayrinti dosya listesini acar.
+          // Folder outputs (adapter, merged model) cannot be downloaded as a
+          // single file; the details open the file list.
           return (
             <Button
               size="sm"

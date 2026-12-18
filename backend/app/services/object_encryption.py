@@ -1,17 +1,17 @@
-"""Nesne deposunda duragan veri sifrelemesi (SSE-S3).
+"""Encryption at rest in the object store (SSE-S3).
 
-MinIO'ya yerlesik KMS anahtari (`MINIO_KMS_SECRET_KEY`) verilince compose
-API'ye `S3_ENCRYPTION=sse-s3` yazar. API acilista platform kovalarina
-varsayilan sifreleme kurar (`ensure_bucket_encryption`): o andan sonra yazilan
-her nesne diskte AES-256 ile sifreli durur. Okuyan taraf (API, is
-konteynerleri, tarayicinin imzali adresleri) hicbir sey yapmaz; sifre
-sunucuda cozulur.
+When MinIO is given a built-in KMS key (`MINIO_KMS_SECRET_KEY`), compose writes
+`S3_ENCRYPTION=sse-s3` for the API. At startup the API sets default encryption on
+the platform buckets (`ensure_bucket_encryption`): from then on every object
+written stays encrypted on disk with AES-256. The reading side (API, job
+containers, the browser's signed URLs) does nothing; decryption happens on the
+server.
 
-Anahtar kaybolursa sifreli nesneler OKUNAMAZ. Anahtar yedekten ayri saklanir
-(docs/install.md, "Duragan veri sifreleme").
+If the key is lost, encrypted objects CANNOT BE READ. The key is stored apart from
+the backup (docs/install.md, "Encryption at rest").
 
-Var olan nesneler kendiliginden sifrelenmez: `encrypt_existing` onlari yerinde
-yeniden yazar (`make encrypt-objects`). Durum `report` ile okunur
+Existing objects are not encrypted automatically: `encrypt_existing` rewrites them
+in place (`make encrypt-objects`). The status is read with `report`
 (`make verify-encryption`).
 """
 
@@ -27,12 +27,12 @@ from app.core.logging import get_logger
 log = get_logger(__name__)
 
 SSE_S3 = "AES256"
-# Kovada sifreleme yapilandirmasi yokken S3/MinIO'nun dondurdugu kodlar.
+# Codes S3/MinIO returns when a bucket has no encryption configuration.
 _NOT_CONFIGURED = {
     "ServerSideEncryptionConfigurationNotFoundError",
     "NoSuchEncryptionConfiguration",
 }
-# Tek CopyObject'in S3 siniri; ustu cok parcali kopyalanir.
+# S3 limit for a single CopyObject; above it the copy is multipart.
 SINGLE_COPY_LIMIT = 5 * 1024**3
 COPY_PART_SIZE = 512 * 1024**2
 
@@ -51,7 +51,7 @@ def platform_buckets() -> list[str]:
 
 
 async def bucket_encryption(client: Any, bucket: str) -> str | None:
-    """Kovanin varsayilan sifreleme algoritmasi; yapilandirma yoksa None."""
+    """Default encryption algorithm of the bucket; None if not configured."""
     try:
         response = await client.get_bucket_encryption(Bucket=bucket)
     except ClientError as exc:
@@ -67,7 +67,7 @@ async def bucket_encryption(client: Any, bucket: str) -> str | None:
 
 
 async def ensure_bucket_encryption(client: Any, bucket: str) -> bool:
-    """Kovaya varsayilan SSE-S3 kurar; zaten varsa dokunmaz. Kurulduysa True."""
+    """Sets default SSE-S3 on the bucket; leaves it if already set. True if it was set."""
     if await bucket_encryption(client, bucket):
         return False
     try:
@@ -88,11 +88,11 @@ async def ensure_bucket_encryption(client: Any, bucket: str) -> bool:
 
 
 async def _rewrite_encrypted(client: Any, bucket: str, key: str, head: dict[str, Any]) -> None:
-    """Nesneyi yerinde, sifreli olarak yeniden yazar; meta veri korunur."""
+    """Rewrites the object in place, encrypted; metadata is kept."""
     source = {"Bucket": bucket, "Key": key}
     size = int(head.get("ContentLength") or 0)
     if size < SINGLE_COPY_LIMIT:
-        # Kendine kopya ancak bir sey degisirse gecerlidir; burada degisen sifreleme.
+        # A copy onto itself is only valid if something changes; here encryption changes.
         await client.copy_object(
             Bucket=bucket,
             Key=key,
@@ -130,10 +130,10 @@ async def _rewrite_encrypted(client: Any, bucket: str, key: str, head: dict[str,
 
 
 async def report(*, apply: bool = False) -> dict[str, Any]:
-    """Kova basina sifreleme durumu; `apply` ile sifresiz nesneleri sifreler.
+    """Encryption status per bucket; with `apply`, encrypts unencrypted objects.
 
-    Sifreleme kapaliyken (`S3_ENCRYPTION` bos) yalnizca durum okunur; bir sey
-    yazilmaz.
+    While encryption is off (`S3_ENCRYPTION` empty) only the status is read; nothing
+    is written.
     """
     from app.services.storage import s3_client
 

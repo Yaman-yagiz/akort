@@ -1,33 +1,34 @@
-"""Yoklanan ve artimli okunan sorgular icin eksik indeksler.
+"""Missing indexes for polled and incrementally read queries.
 
-Her indeks bir sorgu planiyla gerekcelendirildi (1M telemetri, 500k log
-satiri; EXPLAIN ANALYZE, sicak onbellek):
+Each index was justified with a query plan (1M telemetry rows, 500k log
+rows; EXPLAIN ANALYZE, warm cache):
 
-- ``gpu_telemetry`` uzerinde ``ts`` icin BRIN: `/infrastructure/telemetry`
-  penceresi (dugum/kosu filtresiz) yalnizca `ts` ile suzuyordu; `(node_id,
-  ts)` indeksi kullanilamiyordu. Plan: paralel tam tarama + top-N siralama,
-  50-68 ms (60 dk), 24 saatlik pencerede ~90 ms; tablo ile dogrusal buyur.
-  BRIN ile: 0,7 ms (60 dk) / 18 ms (24 sa, 5000 ornek).
-  Neden B-tree degil: `ts` uzerinde B-tree denendi; planlayici "dugumun EN
-  SON ornegi" (`node_id = X ORDER BY ts DESC LIMIT 1`, LATERAL) sorgusunda
-  onu geriye tarayip `node_id`'yi suzmeyi secti ve hic ornegi olmayan bir
-  dugumde tum indeksi taradi (0,05 ms -> 539 ms). BRIN siralama saglamaz,
-  bu tuzaga dusmez; telemetri zaman sirasiyla eklendigi icin fiziksel
-  korelasyon tamdir ve indeks 24 kB'tir (B-tree: ~20 MB).
-- ``gpu_telemetry (run_id, ts)`` (tek kolonlu ``run_id`` indeksinin yerine):
-  kosu telemetrisi hep zaman sirasi ya da zaman penceresiyle okunur (kosu
-  penceresi, enerji ozeti). Tek kolonlu indeksle kosunun TUM ornekleri
-  okunup pencere sonra uygulaniyordu (58 ms); bilesik indeksle 0,1 ms.
-- ``training_logs (run_id, seq)``: log yoklamasi `seq > after_seq ORDER BY
-  seq`, her log satirinda `max(seq)` ve kirpma `ORDER BY seq DESC OFFSET`
-  hep `seq` ile calisir; mevcut indeks `(run_id, ts)`. Plan: kosunun tum
-  satirlari icin bitmap tarama + siralama (yoklama 4,4 ms; her log satirinda
-  max 1,5 ms). Indeksle: aralik taramasi (3,2 ms) / tek satirlik geriye
-  tarama (< 0,3 ms). Benzersiz DEGIL: esanli ingest'te yinelenen `seq`
-  olusmus olabilir ve benzersiz indeks bu durumda migration'i dusururdu.
+- BRIN on ``ts`` of ``gpu_telemetry``: the `/infrastructure/telemetry`
+  window (no node/run filter) filtered only by `ts`; the `(node_id,
+  ts)` index could not be used. Plan: parallel full scan + top-N sort,
+  50-68 ms (60 min), ~90 ms for a 24-hour window; grows linearly with the table.
+  With BRIN: 0.7 ms (60 min) / 18 ms (24 h, 5000 samples).
+  Why not a B-tree: a B-tree on `ts` was tried; for the "LATEST sample of the
+  node" query (`node_id = X ORDER BY ts DESC LIMIT 1`, LATERAL) the planner
+  chose to scan it backwards and filter on `node_id`, and on a node with no
+  samples it scanned the whole index (0.05 ms -> 539 ms). BRIN gives no order,
+  so it does not fall into this trap; telemetry is inserted in time order, so
+  the physical correlation is perfect and the index is 24 kB (B-tree: ~20 MB).
+- ``gpu_telemetry (run_id, ts)`` (replaces the single-column ``run_id`` index):
+  run telemetry is always read in time order or by a time window (run
+  window, energy summary). With the single-column index ALL samples of the run
+  were read and the window was applied afterwards (58 ms); with the composite
+  index 0.1 ms.
+- ``training_logs (run_id, seq)``: log polling `seq > after_seq ORDER BY
+  seq`, `max(seq)` on every log line and trimming with `ORDER BY seq DESC OFFSET`
+  all work on `seq`; the existing index is `(run_id, ts)`. Plan: bitmap scan
+  + sort over all rows of the run (polling 4.4 ms; max 1.5 ms on every log
+  line). With the index: range scan (3.2 ms) / single-row backward
+  scan (< 0.3 ms). NOT unique: concurrent ingest may have produced duplicate
+  `seq` values, and a unique index would make the migration fail in that case.
 
-Buyuk tablolarda yazmayi kilitlememek icin indeksler CONCURRENTLY
-olusturulur (islem blogu disinda).
+Indexes are created CONCURRENTLY (outside a transaction block) so that
+writes on large tables are not locked.
 
 Revision ID: 0019_perf_indexes
 """

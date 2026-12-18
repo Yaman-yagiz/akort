@@ -143,7 +143,7 @@ describe('Yerel modeller penceresi', () => {
     )
     const created = calls.find((c) => c.method === 'POST' && c.path === '/v1/base-models/local')
     expect(created?.body).toEqual({ path: GGUF_PATH, display_name: 'XiYan SQL', overwrite: false })
-    // Eklenenler sekmesine gecilir.
+    // Switch to the added tab.
     expect(await screen.findByText('XiYan')).toBeInTheDocument()
   })
 
@@ -178,7 +178,7 @@ describe('Yerel modeller penceresi', () => {
     )
     await userEvent.click(within(uploadRow).getByText(t('localModels.added.deleteFiles')))
     const confirm = within(uploadRow).getByRole('button', { name: t('localModels.added.confirm') })
-    // Ad yazilmadan kaldirilamaz.
+    // It cannot be removed without typing the name.
     expect(confirm).toBeDisabled()
     await userEvent.type(within(uploadRow).getByRole('textbox'), 'Yuklenen')
     await userEvent.click(confirm)
@@ -219,7 +219,7 @@ describe('Yerel modeller penceresi', () => {
   })
 })
 
-/** Ham bayt PUT'u: `stubApi` govdeyi JSON sanir, bu yuzden fetch elle taklit edilir. */
+/** Raw byte PUT: `stubApi` assumes a JSON body, so fetch is mocked by hand. */
 interface UploadCall {
   method: string
   path: string
@@ -303,7 +303,7 @@ function ggufFile(): File {
 
 async function openUpload() {
   await userEvent.click(screen.getByRole('radio', { name: t('localModels.tabs.upload') }))
-  // Dugme gizli dosya secicisini acar; secim jsdom'da dogrudan verilir.
+  // The button opens the hidden file picker; in jsdom the selection is given directly.
   await userEvent.click(
     await screen.findByRole('button', { name: t('localModels.upload.pickGguf') }),
   )
@@ -339,13 +339,13 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
       t('localModels.upload.selected', { format: 'GGUF', count: 1, size: formatBytes(10) }),
     )
     const name = screen.getByRole('textbox', { name: t('localModels.upload.name') })
-    // Ad dosya adindan, uzanti olmadan.
+    // The name comes from the file name, without the extension.
     expect(name).toHaveValue('xiyan-Q4_K_M')
     await userEvent.clear(name)
     await userEvent.type(name, 'xiyan-sql')
     await userEvent.click(screen.getByRole('button', { name: t('localModels.upload.start') }))
 
-    // Ikinci parca beklerken: ilerleme ve iptal dugmesi gorunur, secim kilitli.
+    // While waiting for the second chunk: progress and cancel button visible, selection locked.
     expect(
       await screen.findByText(
         t('localModels.upload.progress', { sent: formatBytes(4), total: formatBytes(10) }),
@@ -377,20 +377,20 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
     expect(calls.find((c) => c.path === '/v1/base-models/local/inspect')?.body).toEqual({
       path: UPLOADED_PATH,
     })
-    // Secim temizlenir: ayni dosya ikinci kez yuklenmez.
+    // The selection is cleared: the same file is not uploaded twice.
     expect(screen.queryByTestId('local-upload-summary')).toBeNull()
   })
 
   it('iptal: aktarim kesilir, sunucudaki yarim yukleme silinmek istenir, hata gosterilmez', async () => {
     const calls = uploadServer({
-      // Parca asili kalir; gercek fetch gibi iptalde AbortError ile biter.
+      // The chunk hangs; like a real fetch it ends with AbortError on cancel.
       onPut: (_offset, init) =>
         new Promise<void>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () =>
             reject(new DOMException('Aborted', 'AbortError')),
           )
         }),
-      // Sunucu yarim yuklemeyi silemese de iptal tamamlanir.
+      // Cancel completes even if the server cannot delete the partial upload.
       deleteFails: true,
     })
     mount()
@@ -476,7 +476,7 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'yeniden ac' }))
-    // Sunucu sekmesi, onizleme yok.
+    // Server tab, no preview.
     expect(screen.getByRole('radio', { name: t('localModels.tabs.server') })).toHaveAttribute(
       'aria-checked',
       'true',
@@ -510,7 +510,7 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
     await userEvent.click(within(row).getByRole('button', { name: t('app.cancel') }))
     expect(within(row).queryByRole('textbox')).toBeNull()
 
-    // Yeniden acilan onayda onceki yazilan yok.
+    // A reopened confirmation has none of the earlier input.
     await openConfirm()
     expect(within(row).getByRole('textbox')).toHaveValue('')
     await userEvent.type(within(row).getByRole('textbox'), 'Dizindeki')
@@ -525,7 +525,7 @@ describe('Yerel model yukleme ve kaldirma akislari', () => {
     await openConfirm()
     await userEvent.type(within(row).getByRole('textbox'), 'Dizindeki')
     await userEvent.click(within(row).getByRole('button', { name: t('localModels.added.confirm') }))
-    // Kullanilmis model silinmez, devre disi birakilir; kullaniciya bu soylenir.
+    // A model in use is not deleted but disabled; the user is told so.
     await waitFor(() =>
       expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
         tone: 'ok',

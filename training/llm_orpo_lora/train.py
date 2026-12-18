@@ -1,8 +1,8 @@
-"""Tercih optimizasyonu: ORPO / DPO / KTO (QLoRA).
+"""Preference optimization: ORPO / DPO / KTO (QLoRA).
 
-ORPO referans model gerektirmez; 8 GB VRAM'de varsayilan yontem budur.
-DPO secilirse referans log-olasiliklari onceden hesaplanabilir, boylece
-egitim sirasinda ikinci model bellekte tutulmaz.
+ORPO needs no reference model; it is the default method on 8 GB VRAM.
+If DPO is chosen, the reference log-probabilities can be precomputed, so
+no second model is kept in memory during training.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from typing import Any
 
 sys.path.insert(0, "/app")
 
-# Egitim arka ucu (hf | unsloth) surec basinda secilir: Unsloth,
-# transformers/peft/trl'den ONCE yuklenmelidir (common/training_backend.py).
+# The training backend (hf | unsloth) is chosen at process start: Unsloth
+# must be loaded BEFORE transformers/peft/trl (common/training_backend.py).
 import common.backend_bootstrap  # noqa: F401
 
 # isort: split
@@ -52,14 +52,14 @@ PRESET_TARGET_MODULES = {
 def build_rows(
     rows: list[dict[str, Any]], system_prompt: str | None, *, conversational: bool
 ) -> list[dict[str, Any]]:
-    """TRL'nin bekledigi {prompt, chosen, rejected} bicimine cevirir.
+    """Converts rows to the {prompt, chosen, rejected} format TRL expects.
 
-    `conversational=True`: satirlar MESAJ listesi olarak verilir ve TRL
-    istemi tokenizer'in sohbet sablonuyla render eder (`maybe_apply_chat_template`).
-    Eskiden satirlar her zaman duz metindi (S5): `chat_template_source` ve
-    `custom_chat_template` egitimi hic etkilemiyor, `system_prompt` ham
-    metin olarak basa ekleniyordu - ornekleyici ise sohbet sablonunu
-    kullaniyordu; olculen ornekler egitilen bicimde degildi.
+    `conversational=True`: rows are given as MESSAGE lists and TRL renders
+    the prompt with the tokenizer's chat template (`maybe_apply_chat_template`).
+    Rows used to always be plain text (S5): `chat_template_source` and
+    `custom_chat_template` had no effect on training, `system_prompt` was prepended
+    as raw text - while the sampler used the chat template;
+    the measured samples were not in the trained format.
     """
     out: list[dict[str, Any]] = []
     for row in rows:
@@ -131,7 +131,7 @@ def main() -> int:
         )
         if tokenizer.pad_token is None:
             tokenizer.pad_token = tokenizer.eos_token
-        tokenizer.padding_side = "left"  # tercih egitiminde standart
+        tokenizer.padding_side = "left"  # standard for preference training
         if config.get("chat_template_source") == "custom" and config.get("custom_chat_template"):
             tokenizer.chat_template = config["custom_chat_template"]
 
@@ -142,7 +142,7 @@ def main() -> int:
             else PRESET_TARGET_MODULES[preset]
         )
         if training_backend.active() == training_backend.UNSLOTH:
-            # Ayni tokenizer ve veri; model Unsloth'un cekirdekleriyle kurulur.
+            # Same tokenizer and data; the model is built with Unsloth's kernels.
             model = training_backend.load_lora_model(
                 spec,
                 config,
@@ -177,8 +177,8 @@ def main() -> int:
                 bias="none",
                 task_type="CAUSAL_LM",
                 target_modules=target_modules,
-                # `llm-sft-lora` bunu okuyordu, burada unutulmustu: ayni alan,
-                # ayni anlam, iki sablonun birinde etkisiz.
+                # `llm-sft-lora` read this, it had been forgotten here: same field,
+                # same meaning, ineffective in one of the two templates.
                 modules_to_save=list(config.get("modules_to_save") or []) or None,
             )
             model = build_peft_model(
@@ -192,8 +192,8 @@ def main() -> int:
         reporter.stage("tokenizing")
         splits = load_dataset_rows(spec)
         system_prompt = config.get("system_prompt")
-        # Sohbet sablonu varsa (taban modelin ya da ozel) egitim satirlari onunla
-        # render edilir; ornekleyici de ayni sablonu kullanir.
+        # If there is a chat template (the base model's or a custom one), training rows
+        # are rendered with it; the sampler uses the same template.
         conversational = bool(getattr(tokenizer, "chat_template", None))
         if not conversational:
             reporter.warning(
@@ -241,15 +241,15 @@ def main() -> int:
             "max_steps": int(config["max_steps"]) if config.get("max_steps") else -1,
             "learning_rate": float(config.get("learning_rate", 5e-6)),
             "lr_scheduler_type": config.get("lr_scheduler", "cosine"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             "warmup_steps": float(config.get("warmup_ratio", 0.03)),
             "weight_decay": float(config.get("weight_decay", 0.0)),
             "max_grad_norm": float(config.get("max_grad_norm", 1.0)),
-            # LoRA + gradient checkpointing: reentrant surumde girdi tensorleri
-            # grad gerektirmez ve geri yayilim "element 0 of tensors does not
-            # require grad" ile duser. `llm_sft_lora` bunu zaten yapiyordu;
-            # bu iki betikte atlanmisti.
-            # Unsloth kendi gradient checkpointing'ini LoRA kurulumunda acar.
+            # LoRA + gradient checkpointing: in the reentrant variant input tensors
+            # do not require grad and backprop fails with "element 0 of tensors does not
+            # require grad". `llm_sft_lora` already did this;
+            # it had been missed in these two scripts.
+            # Unsloth turns on its own gradient checkpointing during LoRA setup.
             "gradient_checkpointing": training_backend.trainer_gradient_checkpointing(config),
             "gradient_checkpointing_kwargs": {"use_reentrant": False},
             "bf16": bool(config.get("bf16", True)) and torch.cuda.is_available(),
@@ -261,14 +261,14 @@ def main() -> int:
             "report_to": [],
             "seed": int(config.get("seed", 42)),
             "beta": float(config.get("beta", 0.1)),
-            # TRL 1.x istem butcesi (max_prompt_length) almaz: istem + yanit
-            # toplami max_length'te sondan kesilir.
+            # TRL 1.x takes no prompt budget (max_prompt_length): prompt + response
+            # together are truncated from the end at max_length.
             "max_length": int(config.get("max_seq_length", 1024)),
         }
 
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop.assert_available(config, has_eval_dataset=eval_dataset is not None)
         shared.update(early_stop.training_argument_overrides(config, metric_key="eval_loss"))
 
@@ -279,13 +279,13 @@ def main() -> int:
             metric_key="eval_loss",
             throughput_unit="tokens_per_sec",
             tokens_per_step=effective_batch * int(config.get("max_seq_length", 1024)),
-            # Ornekleyici SFT ile AYNI ortak modulden gelir. Sablon bu
-            # ozelligi ilan ediyordu ama betikte karsiligi yoktu.
+            # The sampler comes from the SAME shared module as in SFT. The template
+            # advertised this feature but the script had nothing behind it.
             sampler=build_sampler(reporter, config, artifact_prefix),
             sample_every_n_steps=int(config.get("sample_every_n_steps", 0)),
         )
 
-        # Talimat izleme korumasi: tercih egitimi de talimat izlemeyi bozabilir.
+        # Instruction-following guard: preference training can also break instruction following.
         guard, guard_callbacks = instruction_guard.setup(
             reporter, config, platform_callback=callback, tokenizer=tokenizer
         )
@@ -293,11 +293,11 @@ def main() -> int:
         resume_checkpoint = prepare_resume(spec, reporter)
         reporter.stage("training")
         write_versions({"model_ref": model_ref, "method": method})
-        # Unsloth'un DPO/ORPO/KTO yamasi egitici OLUSTURULMADAN uygulanir.
+        # Unsloth's DPO/ORPO/KTO patch is applied BEFORE the trainer is created.
         training_backend.patch_preference_trainers()
 
         if method == "orpo":
-            # TRL 1.x ORPO'yu deneysel modullere tasidi.
+            # TRL 1.x moved ORPO to the experimental modules.
             from trl.experimental.orpo import ORPOConfig, ORPOTrainer
 
             arguments = ORPOConfig(**shared)
@@ -312,15 +312,15 @@ def main() -> int:
         elif method == "dpo":
             from trl import DPOConfig, DPOTrainer
 
-            # TRL 1.x referanssiz DPO'yu kaldirdi (`reference_free` yok): DPO
-            # her zaman referansla kosar. Referanssiz tercih egitimi ORPO'dur.
+            # TRL 1.x removed reference-free DPO (no `reference_free`): DPO
+            # always runs with a reference. Reference-free preference training is ORPO.
             arguments = DPOConfig(
                 **shared,
                 precompute_ref_log_probs=bool(config.get("precompute_ref_log_probs", True)),
                 label_smoothing=float(config.get("label_smoothing", 0.0)),
             )
-            # QLoRA'da referans model = adaptorleri devre disi birakilmis taban
-            # model. Ayri bir model yuklenmez; bellek iki katina cikmaz.
+            # In QLoRA the reference model = the base model with adapters
+            # disabled. No separate model is loaded; memory does not double.
             trainer = DPOTrainer(
                 model=model,
                 ref_model=None,
@@ -334,7 +334,7 @@ def main() -> int:
         else:
             from trl import KTOConfig, KTOTrainer
 
-            # KTO ikili etiket bekler: her satir tek yanit + istenip istenmedigi.
+            # KTO expects a binary label: each row is one response + whether it is desired.
             kto_rows: list[dict[str, Any]] = []
             for row in train_rows:
                 kto_rows.append(
@@ -369,8 +369,8 @@ def main() -> int:
             f"{artifact_prefix}/final/preference_method.json",
         )
 
-        # Son degerlendirme; metrikler `PlatformCallback.on_log` ile TEK yoldan
-        # ve TEK adlandirmayla (`eval/...`) yazilir (BUG-training-25).
+        # Final evaluation; metrics are written through ONE path, `PlatformCallback.on_log`,
+        # and with ONE naming (`eval/...`) (BUG-training-25).
         metrics: dict[str, Any] = {}
         if eval_dataset and not callback.cancelled:
             metrics = early_stop.final_evaluation(trainer, restored_step=restored_step)

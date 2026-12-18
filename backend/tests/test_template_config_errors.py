@@ -1,7 +1,8 @@
-"""Gecersiz sablon yapilandirmasi: hangi alan, neden (arayuz bunu yazar).
+"""Invalid template configuration: which field, and why (the UI shows this).
 
-Eskiden yalnizca ham Pydantic metni donuyordu; egitim formu hatayi yutuyor,
-kullanici nedenini gormeden kapali bir "Kuyruga al" dugmesiyle kaliyordu.
+Previously only the raw Pydantic text was returned; the training form
+swallowed the error and the user was left with a disabled "Kuyruga al"
+button without seeing why.
 """
 
 from __future__ import annotations

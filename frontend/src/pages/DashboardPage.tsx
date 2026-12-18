@@ -46,7 +46,7 @@ import { useAuthStore } from '@/store/auth'
 import { useUiStore } from '@/store/ui'
 import type { DashboardBestResult, DashboardData } from '@/lib/types'
 
-/** Esige bu kadar puan kala disk "dikkat" listesine girer. */
+/** The disk enters the "attention" list when it is this many points from the threshold. */
 const DISK_WARN_POINTS = 5
 
 type RecentRun = DashboardData['recent_runs'][number]
@@ -159,8 +159,8 @@ function AttentionPanel({ data }: { data: DashboardData }) {
               >
                 {run.name}
               </Link>
-              {/* Asama degil HATA: basarisiz kosuda "Model yukleniyor"
-                  yazmak neyin bozuldugunu soylemiyordu. */}
+              {/* An ERROR, not a stage: writing "Model yukleniyor" on a failed
+                  run did not say what broke. */}
               <p className="truncate text-2xs text-danger" title={run.error_message ?? undefined}>
                 {run.error_code && i18n.exists(`training.errorCodes.${run.error_code}`)
                   ? t(`training.errorCodes.${run.error_code}` as never)
@@ -282,7 +282,7 @@ function RunningPanel({ data, action }: { data: DashboardData; action?: ReactNod
                     {formatDuration(run.eta_seconds)}
                   </span>
                 )}
-                {/* `&&` 0'da "0" basiyordu; bellek simgesi (yildirim guc demektir). */}
+                {/* `&&` printed "0" at 0; memory icon (a lightning bolt means power). */}
                 {run.peak_vram_mb != null && run.peak_vram_mb > 0 && (
                   <span className="flex items-center gap-1" title={t('training.peakMemory')}>
                     <MemoryStick className="h-3 w-3" aria-hidden />
@@ -300,8 +300,8 @@ function RunningPanel({ data, action }: { data: DashboardData; action?: ReactNod
 
 function BestResultsPanel({ data }: { data: DashboardData }) {
   const { t } = useTranslation()
-  // Eski bicim ({anahtar: {value, run_id}}) anlamsiz "en iyiler" uretiyordu
-  // (learning_rate, epoch); yalnizca sablon basina birincil metrik gosterilir.
+  // The old format ({key: {value, run_id}}) produced meaningless "bests"
+  // (learning_rate, epoch); only the primary metric per template is shown.
   const rows = Object.entries(data.best_metrics).filter(
     (entry): entry is [string, DashboardBestResult] =>
       typeof entry[1]?.key === 'string' && typeof entry[1]?.job_id === 'string',
@@ -377,15 +377,15 @@ function MachinePanel({ data }: { data: DashboardData }) {
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-ink-faint">{t('infrastructure.gpuModel')}</dt>
-            {/* Calisilan makine varsa O gosterilir; .env'deki ad yalnizca
-                bir planlama butcesidir. */}
+            {/* If there is a machine in use, IT is shown; the name in .env is only
+                a planning budget. */}
             <dd className="truncate font-mono text-ink-muted">
               {data.gpu.detected_name ?? data.gpu.name}
             </dd>
           </div>
-          {/* On-ucusun gercekten kullandigi kapasite ve kaynagi. Eskiden
-              yapilandirma degeri (8188) gosteriliyordu; 36 GB'lik makinede
-              "8 GiB" yaziyordu. */}
+          {/* The capacity the preflight actually used, and its source. Previously
+              the configured value (8188) was shown; on a 36 GB machine it
+              said "8 GiB". */}
           {data.gpu.capacity_mb ? (
             <div className="flex justify-between gap-3">
               <dt className="text-ink-faint">{t('dashboard.plannedBudget')}</dt>
@@ -433,8 +433,8 @@ function Inventory({ data }: { data: DashboardData }) {
       value: formatDecimal(data.total_gpu_hours, 2),
     },
   ]
-  // Sayaclar ikincil: kucuk ve tek satir; mobilde iki sutun (tam ekran
-  // kartlar ilk ekrani yalnizca sayilarla dolduruyordu).
+  // Counters are secondary: small and on one line; two columns on mobile (full
+  // cards filled the first screen with numbers alone).
   return (
     <section aria-label={t('insights.dashboard.inventory')}>
       <p className="label-caps mb-1.5">{t('insights.dashboard.inventory')}</p>
@@ -476,7 +476,7 @@ export default function DashboardPage() {
   const canAddData = useAuthStore((state) => state.can('dataset:write', projectId))
   const canTrain = useAuthStore((state) => state.can('training:run', projectId))
   const { data, isLoading, error, refetch } = useDashboardLive(projectId)
-  // Proje secicisiyle AYNI sorgu: ek istek atilmaz.
+  // The SAME query as the project picker: no extra request.
   const { data: projects } = useProjects({ limit: 100 })
   const projectName = projects?.items.find((item) => item.id === projectId)?.name ?? null
 
@@ -543,8 +543,8 @@ export default function DashboardPage() {
     },
   ]
 
-  // Baslik eylemi yasam dongusune uyar: veri yokken "Egitim baslat"
-  // kullaniciyi bos bir forma goturuyordu.
+  // The header action follows the lifecycle: with no data, "Egitim baslat"
+  // took the user to an empty form.
   const next = roadmap && !roadmap.complete ? roadmap.next : null
   const headerAction =
     canAddData && next?.key === 'data' ? (
@@ -648,7 +648,7 @@ export default function DashboardPage() {
   )
 }
 
-/** Sunucunun kapasite kaynagi -> ceviri anahtari (profil kaynaklari tek anahtarda). */
+/** Server capacity source -> translation key (profile sources share one key). */
 function capacitySourceKey(source: string | undefined): 'node' | 'nodeUnified' | 'profile' {
   if (source === 'node') return 'node'
   if (source === 'node_unified_memory') return 'nodeUnified'

@@ -76,7 +76,7 @@ describe('TokenMaskView', () => {
 })
 
 describe('TokenMaskView: uyarilar arayuz dilinde', () => {
-  // Sunucu metni ASCII Turkce'dir; Ingilizce arayuzde Turkce gorunuyordu.
+  // The server text is ASCII Turkish; it showed in Turkish in the English UI.
   const warned: TokenizationPreview = {
     ...PREVIEW,
     warnings: [
@@ -85,10 +85,10 @@ describe('TokenMaskView: uyarilar arayuz dilinde', () => {
         message: '`packing` acik: egitimde belgeler birlestirilip 1024 token lik bloklara bolunur.',
       },
       { code: 'many_truncated_samples', message: "Orneklerin %12.5'i max_seq_length uzerinde." },
-      // Sayisi on izlemede olmayan uyari sunucunun metniyle kalir.
+      // A warning whose numbers are not in the preview keeps the server's text.
       { code: 'preference_pair_preview', message: 'Gosterilen dizi: istem + secilen yanit.' },
       { code: 'yeni_bir_uyari', message: 'Sunucunun yeni uyarisi.' },
-      // Ogrenilemez satirlar ayri, arayuz dilindeki uyarida anlatilir.
+      // Unlearnable rows are described separately, in the UI-language warning.
       { code: 'completions_truncated', message: 'Cevap kesiliyor.' },
     ],
     length_stats: { ...PREVIEW.length_stats, over_max_seq_length_ratio: 0.125 },
@@ -132,7 +132,7 @@ describe('TokenMaskView: uyarilar arayuz dilinde', () => {
   })
 
   it('tercih ciftinin reddedilen yanit sayisi sunucudan gelince uyari arayuz dilinde kurulur', () => {
-    // Sunucu sayiyi `detail.rejected_tokens` ile gonderir (eskiden yalnizca Turkce metindeydi).
+    // The server sends the count in `detail.rejected_tokens` (formerly only in the Turkish text).
     const preference: TokenizationPreview = {
       ...PREVIEW,
       warnings: [],

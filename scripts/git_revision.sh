@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
 #
-# Derlenen imajlarin kaynak commit'i (build arg GIT_REVISION).
+# Source commit of the built images (build arg GIT_REVISION).
 #
-# Cikti: 40 haneli commit; calisma agaci kirliyse (islenmemis ya da izlenmeyen
-# degisiklik) sonuna "-dirty". Git yoksa ya da depo degilse "unknown".
-# Deger OCI `org.opencontainers.image.revision` etiketine ve API/worker
-# imajinda AKORT_GIT_REVISION'a yazilir; repro paketi commit'i buradan okur.
+# Output: the 40-character commit; "-dirty" appended if the working tree is dirty
+# (uncommitted or untracked changes). "unknown" if there is no git or no repository.
+# The value goes into the OCI `org.opencontainers.image.revision` label and into
+# AKORT_GIT_REVISION in the API/worker image; the repro bundle reads the commit from there.
 set -eu
 cd "$(dirname "$0")/.."
 if ! sha="$(git rev-parse HEAD 2>/dev/null)"; then

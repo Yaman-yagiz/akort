@@ -1,7 +1,7 @@
-"""Degerlendirme betiginin calisma ayarlari: tek sozlesme (`evaluation-only` semasi).
+"""Run settings of the evaluation script: one contract (the `evaluation-only` schema).
 
-Sema eskiden betikte hic kullanilmiyordu ve varsayilanlari (batch 1, 1024
-token) betigin kendi varsayilanlarindan (8, 256) farkliydi.
+The schema used to be unused in the script and its defaults (batch 1, 1024
+tokens) differed from the script's own defaults (8, 256).
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "training" / "evaluation" / "eval
 
 
 def test_the_defaults_match_the_evaluation_script() -> None:
-    """Varsayilanlar betiginkilerle ayni: eski olcumlerle karsilastirma bozulmaz."""
+    """The defaults equal the script's: comparison with old measurements does not break."""
     source = SCRIPT.read_text(encoding="utf-8")
     script_defaults = {
         key: int(value)

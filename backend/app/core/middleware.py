@@ -1,4 +1,4 @@
-"""HTTP middleware: request_id korelasyonu, erisim logu, Prometheus olcumu."""
+"""HTTP middleware: request_id correlation, access log, Prometheus metrics."""
 
 from __future__ import annotations
 
@@ -23,11 +23,11 @@ _REQUEST_ID_HEADER = "x-request-id"
 
 
 def _route_template(request: Request) -> str:
-    """Kardinaliteyi dusuk tutmak icin path yerine route sablonunu kullan.
+    """Use the route template instead of the path to keep cardinality low.
 
-    Route'a eslesmeyen istekte (404) HAM yol yazilmaz: rastgele URL
-    taramasi her yol icin yeni bir zaman serisi (sayac + histogram
-    kovalari) uretiyor ve API bellegini sinirsiz buyutuyordu.
+    For a request that matches no route (404) the RAW path is not recorded:
+    random URL scans created a new time series (counter + histogram buckets)
+    for every path and grew API memory without bound.
     """
     route = request.scope.get("route")
     path = getattr(route, "path", None)

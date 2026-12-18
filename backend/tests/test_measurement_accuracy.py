@@ -1,9 +1,10 @@
-"""Olcumlerin DOGRULUGU: disk, enerji, GPU-saat, tepe bellek etiketi, birim.
+"""ACCURACY of measurements: disk, energy, GPU hours, peak memory label, units.
 
-BUG-perf-17: disk yuzdesi ext4 rezervini yok sayiyordu (API %80.9, df %86).
-BUG-perf-18: pano ve kota ayni "GPU-saat" adiyla farkli sayilar; "GB" aslinda GiB.
-BUG-perf-19: enerji kapsamasi 1'i asabiliyordu; suren kosu "olculdu" diyordu.
-BUG-perf-29: MPS'te "tepe VRAM" surec RSS'i; etiketlenmiyordu.
+BUG-perf-17: disk percentage ignored the ext4 reserve (API 80.9%, df 86%).
+BUG-perf-18: dashboard and quota showed different numbers under the same "GPU hours"
+name; "GB" was really GiB.
+BUG-perf-19: energy coverage could exceed 1; a running run said "measured".
+BUG-perf-29: on MPS "peak VRAM" is the process RSS; it was not labelled.
 """
 
 from __future__ import annotations
@@ -25,15 +26,15 @@ GIB = 1024**3
 
 
 def test_used_percent_matches_df_not_used_over_total() -> None:
-    """Canli olcum: 53.29 GB kullanilan, 9.21 GB bos, 3.37 GB root rezervi.
+    """Live measurement: 53.29 GB used, 9.21 GB free, 3.37 GB root reserve.
 
-    `df` %86 diyordu; eski hesap (used / total) %80.9.
+    `df` said 86%; the old calculation (used / total) gave 80.9%.
     """
     used, free, reserved = int(53.29 * GIB), int(9.21 * GIB), int(3.37 * GIB)
     total = used + free + reserved
     assert disk.used_percent(used, free, total) == pytest.approx(85.27, abs=0.01)
     assert used / total * 100 == pytest.approx(80.9, abs=0.1)
-    # Rezervsiz dosya sisteminde (APFS) iki tanim aynidir.
+    # On a file system without a reserve (APFS) both definitions are the same.
     assert disk.used_percent(60, 40, 100) == 60.0
 
 
@@ -58,14 +59,14 @@ async def test_disk_status_decides_with_the_df_percentage(
     monkeypatch.setattr(disk.settings, "disk_usage_threshold_percent", 85)
     status = await disk.disk_status(session)
     assert status.used_percent == pytest.approx(85.27, abs=0.01)
-    # Eski hesapla %80.9 esigin ALTINDA kalirdi; df'e gore disk esigin ustunde.
+    # The old calculation (80.9%) stayed BELOW the threshold; per df the disk is above it.
     assert status.over_threshold is True
     payload = status.to_dict()
     assert payload["reserved_bytes"] == reserved
     assert "df" in payload["percent_definition"]
 
 
-# --- Enerji ------------------------------------------------------------------
+# --- Energy ----------------------------------------------------------------
 
 
 def _samples(start: float, count: int, *, step: float = 5.0, watts: float = 100.0):
@@ -73,7 +74,7 @@ def _samples(start: float, count: int, *, step: float = 5.0, watts: float = 100.
 
 
 def test_a_running_run_is_not_reported_as_measured() -> None:
-    """Sure yokken (kosu suruyor) kapsama kontrolu atlaniyor ve measured=True donuyordu."""
+    """With no duration (run in progress) the coverage check was skipped; measured=True returned."""
     block = resources.energy_summary(_samples(0.0, 20), duration_seconds=None)
     assert block["measured"] is False
     assert block["reason"] == "run_in_progress"
@@ -81,8 +82,8 @@ def test_a_running_run_is_not_reported_as_measured() -> None:
 
 
 def test_telemetry_is_clipped_to_the_run_window() -> None:
-    """600 sn telemetri, 300 sn kosu: eskiden kapsama 1.98 ve enerji iki kati."""
-    samples = _samples(-150.0, 121)  # -150 .. +450 sn, 100 W
+    """600 s of telemetry, 300 s run: coverage used to be 1.98 and energy twice as much."""
+    samples = _samples(-150.0, 121)  # -150 .. +450 s, 100 W
     block = resources.energy_summary(samples, duration_seconds=300, window_start=0.0)
     assert block["measured"] is True
     assert block["coverage_ratio"] == 1.0
@@ -99,12 +100,12 @@ def test_overrunning_telemetry_without_a_window_is_not_claimed() -> None:
 def test_window_clipping_interpolates_at_the_edges() -> None:
     samples = [{"ts": 0.0, "power_watts": 0.0}, {"ts": 10.0, "power_watts": 100.0}]
     result = resources.integrate_power(samples, window=(5.0, 10.0))
-    # 5..10 sn arasi 50 W -> 100 W: ortalama 75 W x 5 sn.
+    # 50 W -> 100 W between 5..10 s: average 75 W x 5 s.
     assert result["covered_seconds"] == 5.0
     assert result["wh"] == pytest.approx(75 * 5 / 3600, abs=1e-4)
 
 
-# --- Tepe bellek etiketi -----------------------------------------------------
+# --- Peak memory label -----------------------------------------------------
 
 
 def test_peak_memory_on_mps_is_labelled_as_process_rss() -> None:
@@ -123,13 +124,13 @@ def test_peak_memory_on_mps_is_labelled_as_process_rss() -> None:
     assert summary["peak_memory"]["kind"] == "process_rss"
 
 
-# --- GPU-saat: tek tanim -----------------------------------------------------
+# --- GPU hours: a single definition ----------------------------------------
 
 
 async def _project_with_runs() -> tuple[uuid.UUID, dict[str, float], Any]:
-    """Yeni bir projede farkli durumlarda kosular; `now` anindaki beklenen GPU-saniyeleri.
+    """Runs in different states in a new project; expected GPU seconds at `now`.
 
-    Suren kosu sorgu anina kadar sayilir: `now`dan sonra gecen sure kadar fazlasi.
+    A running run is counted up to query time: plus the time elapsed after `now`.
     """
     from app.db.base import utcnow
     from app.db.session import session_scope
@@ -208,8 +209,8 @@ async def test_quota_and_dashboard_use_the_same_gpu_hours(
     total_seconds = sum(expected.values())
     async with session_scope() as session:
         used = await quotas.usage(session, project_id)
-    # Suren kosu: alt sinir `now`daki toplam, ust sinir o ana kadar gecen sure
-    # kadar fazlasi (+ `gpu_hours`'un 4 ondalik yuvarlamasi, 0,36 sn).
+    # Running run: lower bound is the total at `now`, upper bound adds the time
+    # elapsed until then (+ the 4-decimal rounding of `gpu_hours`, 0.36 s).
     drift = (utcnow() - now).total_seconds()
     assert total_seconds - 0.36 <= used["gpu_hours"] * 3600 <= total_seconds + drift + 0.36
     assert used["storage_unit"] == "GiB"

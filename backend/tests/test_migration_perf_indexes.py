@@ -1,9 +1,9 @@
-"""0019_perf_indexes: zincirde, cevrimdisi SQL'i dogru ve veritabaninda iki yonlu.
+"""0019_perf_indexes: in the chain, correct offline SQL and two-way in the database.
 
-Indekslerin gerekcesi (EXPLAIN olcumleri) migration dosyasinin basinda.
-Buyuk tablolar kilitlenmesin diye CONCURRENTLY kullanilir; bu, islem blogu
-disinda calismayi gerektirir ve yanlis yazilirsa migration uretimde duser -
-bu yuzden hem uretilen SQL hem gercek veritabaninda yukari/asagi denenir.
+The rationale for the indexes (EXPLAIN measurements) is at the top of the migration
+file. CONCURRENTLY is used so large tables are not locked; that requires running
+outside a transaction block and, if written wrongly, the migration fails in
+production - so both the generated SQL and a real database are tried up/down.
 """
 
 from __future__ import annotations
@@ -64,13 +64,13 @@ def test_offline_sql_builds_the_indexes_concurrently_outside_a_transaction() -> 
     assert "ix_gpu_telemetry_run_ts ON gpu_telemetry (run_id, ts)" in sql
     assert "ix_training_logs_run_seq ON training_logs (run_id, seq)" in sql
     assert f"DROP INDEX CONCURRENTLY IF EXISTS {REPLACED}" in sql
-    # CONCURRENTLY islem blogunda calismaz: once COMMIT gelmeli.
+    # CONCURRENTLY does not run in a transaction block: a COMMIT must come first.
     first_index = sql.index("CREATE INDEX CONCURRENTLY")
     assert "COMMIT;" in sql[:first_index]
 
 
 def test_models_declare_the_same_indexes() -> None:
-    """Sema yalnizca migration ile degisir; model tanimi onunla ayni kalmali."""
+    """The schema changes only through migrations; the model definition must match it."""
     from app.models.training import GpuTelemetry, TrainingLog
 
     declared = {index.name for index in GpuTelemetry.__table__.indexes} | {
@@ -123,7 +123,7 @@ async def test_downgrade_and_upgrade_against_the_database(seeded: object) -> Non
         after_down = await _index_names()
         assert not (after_down & INDEXES)
         assert REPLACED in after_down
-        # Iki kez calismasi da guvenli (IF EXISTS / IF NOT EXISTS).
+        # Running twice is also safe (IF EXISTS / IF NOT EXISTS).
         await _run("downgrade")
     finally:
         await _run("upgrade")

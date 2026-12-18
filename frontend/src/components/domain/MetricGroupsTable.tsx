@@ -8,10 +8,10 @@ import { dedupeMetrics } from './lifecycle'
 const ORDER: MetricGroup[] = ['evaluation', 'training', 'system']
 
 /**
- * Metriklerin gruplu tablosu (Degerlendirme / Egitim / Sistem).
+ * Grouped table of metrics (Evaluation / Training / System).
  *
- * Model versiyonu sayfasi 46 ham metrigi tek listede dokuyordu; birincil
- * metrik ile `train/total_flos` ayni agirlikta duruyordu.
+ * The model version page dumped 46 raw metrics in one list; the primary metric
+ * and `train/total_flos` had the same weight.
  */
 export function MetricGroupsTable({
   metrics,
@@ -28,7 +28,7 @@ export function MetricGroupsTable({
     system: [],
   }
   for (const row of rows) groups[metricGroup(row[0])].push(row)
-  // Birincil metrik kendi grubunun basinda.
+  // The primary metric comes first in its group.
   for (const group of ORDER) {
     groups[group].sort((a, b) => Number(b[0] === primaryKey) - Number(a[0] === primaryKey))
   }
@@ -41,9 +41,9 @@ export function MetricGroupsTable({
             <h3 className="label-caps mb-1.5">
               {t(`flows.metrics.groups.${group}`)} ({groups[group].length})
             </h3>
-            {/* Ad kalan tum genisligi alir ve yalnizca sigmazsa kesilir; deger sagda
-                sabit. Eskiden ad hucresi `max-w-0` ile en kucuk genislige
-                sikisiyor, adlar "t…", "e…" diye okunmuyordu. */}
+            {/* The name takes all remaining width and is cut only if it does not fit; the
+                value stays fixed on the right. The name cell used to be squeezed to the
+                minimum width with `max-w-0`, and names read as "t…", "e…". */}
             <dl className="divide-y divide-line text-xs">
               {groups[group].map(([key, value]) => {
                 const direction = lowerIsBetter(key)
@@ -72,7 +72,7 @@ export function MetricGroupsTable({
                       className="whitespace-nowrap text-right font-mono text-xs tabular-nums text-ink"
                       title={String(value)}
                     >
-                      {/* Cok buyuk sayilar (train/total_flos ~3e15) bilimsel yazilir. */}
+                      {/* Very large numbers (train/total_flos ~3e15) use scientific notation. */}
                       {formatMetricNumber(value)}
                       {group !== 'system' && (
                         <span

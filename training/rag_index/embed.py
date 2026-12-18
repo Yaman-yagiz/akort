@@ -1,34 +1,34 @@
-"""Retrieval indeksleme konteyneri (ADR-0012).
+"""Retrieval indexing container (ADR-0012).
 
-Neden ayri bir konteyner: API ve worker'lar ayni 1.4 GB'lik image'i
-paylasir. `sentence-transformers` + `torch` eklemek onu ~4 GB'a cikarirdi
-ve her dagitimda odenirdi. Gomme uretimi de egitim gibi agir bir hesap
-isidir; platformun geri kalaniyla ayni yoldan gider.
+Why a separate container: the API and the workers share the same 1.4 GB
+image. Adding `sentence-transformers` + `torch` would grow it to ~4 GB,
+paid on every deployment. Embedding generation is a heavy compute job
+like training; it takes the same path as the rest of the platform.
 
-Iki kipi vardir:
+It has two modes:
 
   `embed`  : /workspace/data/chunks.jsonl -> output/embeddings.jsonl
              ({"ordinal": int, "text": str}) -> ({"ordinal": int, "vector": [...]})
   `rerank` : /workspace/data/pairs.jsonl  -> output/scores.jsonl
              ({"id": int, "query": str, "document": str}) -> ({"id": int, "score": float})
 
-Her iki kipte de /workspace/output/meta.json yazilir.
+Both modes write /workspace/output/meta.json.
 
-`embed` kipinde iki olcum bilgisi meta.json'a yazilir; ikisi de indeks
-kaydina islenir ki sonraki okuyucu vektorlerin NASIL uretildigini bilsin:
+In `embed` mode two measurements are written to meta.json; both are stored
+in the index record so a later reader knows HOW the vectors were produced:
 
-  - Onek politikasi: e5 ailesi belgeler icin "passage: ", sorgular icin
-    "query: " oneki ister (modelin egitildigi bicim). Onceki surum hicbir
-    onek eklemiyordu ve e5 modellerini oldugundan kotu olcuyordu
-    (e5-base recall@10 0.888 -> onekle 0.912; BUG-rag-7). Konfigurasyon
-    `text_role` (passage | query) ve `prefix_policy` (auto | none | e5).
-  - Kesme: modelin `max_seq_length`'ini asan metinler SESSIZCE kesilir.
-    MiniLM (128 token) 4000 karakterlik parcalarin %79'unu kesiyordu ve
-    bunu hicbir yer soylemiyordu. Kesilen metin sayisi modelin kendi
-    tokenizer'iyla sayilir.
+  - Prefix policy: the e5 family expects the prefix "passage: " for
+    documents and "query: " for queries (the format the model was trained
+    on). The previous version added no prefix and under-measured e5 models
+    (e5-base recall@10 0.888 -> 0.912 with prefix; BUG-rag-7). Configured
+    by `text_role` (passage | query) and `prefix_policy` (auto | none | e5).
+  - Truncation: texts longer than the model's `max_seq_length` are
+    SILENTLY truncated. MiniLM (128 tokens) truncated 79% of 4000-character
+    chunks and nothing said so. Truncated texts are counted with the
+    model's own tokenizer.
 
-Cikis kodlari egitim konteyneriyle ayni sozlesmeye uyar:
-0 basari, 1 genel hata, 2 bellek yetersiz, 3 iptal.
+Exit codes follow the same contract as the training container:
+0 success, 1 general error, 2 out of memory, 3 cancelled.
 """
 
 from __future__ import annotations
@@ -60,15 +60,15 @@ from common.reporter import (
 
 BATCH = 64
 
-# --- Onek politikasi ---------------------------------------------------------
+# --- Prefix policy -----------------------------------------------------------
 
 TEXT_ROLES = ("passage", "query")
 
-# Model ailesine gore metne eklenen onek. Yalnizca bicimi KESIN bilinen
-# aileler listelenir; digerleri oneksiz kalir (onceki davranis).
+# Prefix added to the text, by model family. Only families whose format is
+# known FOR CERTAIN are listed; others get no prefix (previous behaviour).
 PREFIX_POLICIES: dict[str, dict[str, str]] = {
     "none": {"passage": "", "query": ""},
-    # intfloat/e5-*, intfloat/multilingual-e5-*: model kartinda zorunlu.
+    # intfloat/e5-*, intfloat/multilingual-e5-*: required by the model card.
     "e5": {"passage": "passage: ", "query": "query: "},
 }
 
@@ -76,13 +76,13 @@ _E5_NAME = re.compile(r"(?:^|[-_.])e5(?:$|[-_.])")
 
 
 def resolve_prefix_policy(model_ref: str) -> str:
-    """Model referansindan onek politikasini cikarir.
+    """Derive the prefix policy from the model reference.
 
-    Depo adinin (veya yerel yolun son parcasinin) "e5" parcasi tasimasi
-    e5 ailesi demektir: "intfloat/multilingual-e5-small", "intfloat/e5-base-v2".
-    "-instruct" surumleri ayri bir bicim ister (sorgu "Instruct: ...\\nQuery: ",
-    belge oneksiz); o bicim gorev tanimi gerektirdigi icin burada uydurulmaz
-    ve oneksiz kalir.
+    A repo name (or last part of a local path) with an "e5" segment means
+    the e5 family: "intfloat/multilingual-e5-small", "intfloat/e5-base-v2".
+    "-instruct" versions need a different format (query "Instruct: ...\\nQuery: ",
+    document without prefix); that format needs a task description, so it
+    is not invented here and gets no prefix.
     """
     name = model_ref.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
     if "instruct" in name:
@@ -93,7 +93,7 @@ def resolve_prefix_policy(model_ref: str) -> str:
 
 
 def prefix_for(policy: str, role: str) -> str:
-    """Politika ve metin rolu icin eklenecek onek; bilinmeyen deger hatadir."""
+    """Prefix to add for a policy and text role; an unknown value is an error."""
     if policy not in PREFIX_POLICIES:
         raise ValueError(f"Bilinmeyen onek politikasi: {policy!r}")
     if role not in TEXT_ROLES:
@@ -101,23 +101,23 @@ def prefix_for(policy: str, role: str) -> str:
     return PREFIX_POLICIES[policy][role]
 
 
-# --- Kesme olcumu ------------------------------------------------------------
+# --- Truncation measurement --------------------------------------------------
 
 
 def count_tokens(tokenizer: Callable[..., Any], texts: Sequence[str]) -> list[int]:
-    """Her metnin modelin KENDI tokenizer'iyla, kesmeden, token sayisi.
+    """Token count of each text with the model's OWN tokenizer, without truncation.
 
-    Ozel token'lar (CLS/SEP) dahildir; `max_seq_length` de onlari sayar.
+    Special tokens (CLS/SEP) are included; `max_seq_length` counts them too.
     """
     encoded = tokenizer(list(texts), add_special_tokens=True, truncation=False, verbose=False)
     return [len(ids) for ids in encoded["input_ids"]]
 
 
 def truncation_stats(token_counts: Sequence[int], max_seq_length: int | None) -> dict[str, Any]:
-    """Kac metin modelin azami dizi uzunlugunu asiyor ve ne kadari goruluyor.
+    """How many texts exceed the model's max sequence length and how much is seen.
 
-    `seen_fraction_mean`: metin basina modelin gordugu token orani
-    (`min(1, max_seq_length / token_sayisi)`) ortalamasi.
+    `seen_fraction_mean`: mean over texts of the share of tokens the model
+    sees (`min(1, max_seq_length / token_count)`).
     """
     counts = [int(n) for n in token_counts]
     if not max_seq_length or not counts:
@@ -156,13 +156,14 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def assert_hub_reference(model_ref: str, source: str) -> None:
-    """Hub kaynakli referans YEREL bir yola cozulmemeli (derinlemesine savunma).
+    """A hub-sourced reference must not resolve to a LOCAL path (defence in depth).
 
-    `SentenceTransformer`/`CrossEncoder` verilen dizeyi once yerel yol olarak
-    dener: `org/name` bicimindeki bir dize (ornegin `volumes/workspaces`)
-    calisma dizininde varsa dizin olarak yuklenir. API bicimi denetler ama
-    dosya sistemini goremez; son karar yuklemeyi yapan surecte verilir.
-    Katalogdaki yerel yol (`source="catalog"`, yonetici tanimlar) muaftir.
+    `SentenceTransformer`/`CrossEncoder` try the given string as a local path
+    first: an `org/name` string (for example `volumes/workspaces`) is loaded
+    as a directory if it exists in the working directory. The API checks
+    the format but cannot see the file system; the final decision is made in
+    the process that loads. A local path from the catalog
+    (`source="catalog"`, defined by an admin) is exempt.
     """
     if source == "catalog":
         return
@@ -175,12 +176,13 @@ def assert_hub_reference(model_ref: str, source: str) -> None:
 
 
 def resolve_model_reference(model_ref: str, source: str, *, workspace: Path = WORKSPACE) -> str:
-    """Yuklenecek model referansini dondurur; kaynagina gore denetler.
+    """Return the model reference to load; check it according to its source.
 
-    `model-version`: platformun urettigi ince ayarli model. Worker agirliklari
-    calisma alaninin icine indirir ve GORELI dizin adini verir; yalnizca
-    calisma alani icindeki mevcut bir dizin kabul edilir (mutlak yol, `..`
-    ile disari cikma reddedilir). Diger kaynaklar icin `assert_hub_reference`.
+    `model-version`: a fine-tuned model produced by the platform. The worker
+    downloads the weights into the workspace and passes the RELATIVE
+    directory name; only an existing directory inside the workspace is
+    accepted (absolute paths and escaping with `..` are rejected). Other
+    sources use `assert_hub_reference`.
     """
     if source == "model-version":
         root = workspace.resolve()
@@ -197,7 +199,7 @@ def resolve_model_reference(model_ref: str, source: str, *, workspace: Path = WO
 
 
 def device_name(model: Any) -> str:
-    """Modelin calistigi cihaz (`cuda:0` -> `cuda`); meta.json'a yazilir."""
+    """Device the model runs on (`cuda:0` -> `cuda`); written to meta.json."""
     return str(getattr(model, "device", "cpu")).split(":", 1)[0]
 
 
@@ -227,7 +229,7 @@ def main() -> int:
         batch_size = int(config.get("batch_size", BATCH))
         token = os.environ.get("HF_TOKEN") or None
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        reporter.stage("training")  # sozlesmede "calisiyor" anlamina gelen asama
+        reporter.stage("training")  # the stage that means "running" in the contract
 
         if mode == "rerank":
             pairs = _read_jsonl(DATA_DIR / "pairs.jsonl")
@@ -238,12 +240,12 @@ def main() -> int:
 
             from sentence_transformers import CrossEncoder
 
-            # `CrossEncoder.__init__` `token` diye bir parametre KABUL
-            # ETMEZ (sentence-transformers 3.x). Kardes sinif
-            # `SentenceTransformer` eder - bu fark gozden kacmis ve
-            # reranker yolu hic calismamisti (TypeError).
-            # Kimlik dogrulama alt modellere `automodel_args` ve
-            # `tokenizer_args` uzerinden gecirilir.
+            # `CrossEncoder.__init__` does NOT ACCEPT a `token`
+            # parameter (sentence-transformers 3.x). The sibling class
+            # `SentenceTransformer` does - this difference was missed and
+            # the reranker path never worked (TypeError).
+            # Authentication is passed to the sub-models via
+            # `automodel_args` and `tokenizer_args`.
             auth = {"token": token} if token else {}
             cross = CrossEncoder(model_ref, automodel_args=auth, tokenizer_args=auth)
             device = device_name(cross)
@@ -289,8 +291,9 @@ def main() -> int:
 
         text_role = str(config.get("text_role", "passage"))
         requested_policy = str(config.get("prefix_policy", "auto"))
-        # Ince ayarli versiyonda dizin adi model ailesini soylemez; politika
-        # taban modelin adindan cikarilir (worker `prefix_model_ref` verir).
+        # For a fine-tuned version the directory name does not tell the model
+        # family; the policy is derived from the base model's name (the
+        # worker passes `prefix_model_ref`).
         policy_source = str(config.get("prefix_model_ref") or model_ref)
         policy = (
             resolve_prefix_policy(policy_source) if requested_policy == "auto" else requested_policy
@@ -306,9 +309,9 @@ def main() -> int:
         device = device_name(model)
         reporter.log(f"gomme boyutu: {dimensions}, cihaz: {device}")
 
-        # Kesme, gommeden ONCE ve gommeye giden metnin (onek dahil) kendisi
-        # uzerinde sayilir. Sayilamazsa (tokenizer'i olmayan model) None
-        # yazilir: "kesme yok" demek uydurma olurdu.
+        # Truncation is counted BEFORE embedding, on the exact text sent to
+        # the embedder (prefix included). If it cannot be counted (model
+        # without a tokenizer) None is written: "no truncation" would be made up.
         max_seq_length = getattr(model, "max_seq_length", None)
         try:
             counts = count_tokens(model.tokenizer, texts)
@@ -360,8 +363,8 @@ def main() -> int:
         (OUTPUT_DIR / "meta.json").write_text(
             json.dumps(
                 {
-                    # Istenen referans: model versiyonunda calisma alani yolu
-                    # (host yolu) yanita ve kayda sizmaz.
+                    # The requested reference: for a model version the workspace
+                    # path (host path) does not leak into the response or record.
                     "model_ref": requested_ref,
                     "mode": "embed",
                     "dimensions": dimensions,

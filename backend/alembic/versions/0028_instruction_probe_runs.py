@@ -1,9 +1,9 @@
-"""Talimat izleme sinamasi: oturuma karsi dil/bicim/uzunluk talimatlari.
+"""Instruction-following probe: language/format/length instructions against a session.
 
-Canli (2026-10-04): ince ayarli hukuk modeli "Answer in English." talimatina
-hic uymadi; taban model uyuyordu. Sinama seti (services/instruction_probes.py)
-oturuma karsi kosulur ve sonucu burada saklanir; taban ile ince ayarli model
-ayni setle karsilastirilir.
+Live (2026-10-04): the fine-tuned legal model never followed the instruction
+"Answer in English."; the base model did. The probe set (services/instruction_probes.py)
+runs against a session and its result is stored here; the base and the fine-tuned
+model are compared with the same set.
 
 Revision ID: 0028_instruction_probe_runs
 """

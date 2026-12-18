@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Mock runner fixture'larini GERCEK bir egitim calistirmasindan kaydeder.
+"""Records the mock runner fixtures from a REAL training run.
 
-Bolum 6.6: mock provider, onceden kaydedilmis GERCEK bir run'in olay akisini
-zaman olcekli oynatir. Bu betik o akisi uretir.
+Section 6.6: the mock provider replays the event stream of a pre-recorded REAL run
+with scaled timing. This script produces that stream.
 
-Burada calistirilan egitim gercektir: numpy ile yazilmis kucuk bir sinir agi,
-demo veri setleri uzerinde gercek gradyan inisiyle egitilir. Loss degerleri
-olculur, uydurulmaz. (GPU'lu bir makinede `--from-run <run_id>` ile gercek
-bir QLoRA run'inin olay akisi da disa aktarilabilir; bkz. --help.)
+The training run here is real: a small neural network written with numpy
+is trained with real gradient descent on the demo datasets. Loss values
+are measured, not made up. (On a machine with a GPU, `--from-run <run_id>` can also
+export the event stream of a real QLoRA run; see --help.)
 
-Kullanim:
+Usage:
     python scripts/record_mock_fixture.py
     python scripts/record_mock_fixture.py --from-run <run_id> \
         --api http://localhost:8000 --token <jwt>
@@ -36,13 +36,13 @@ FIXTURE_DIR = ROOT / "training" / "fixtures"
 WORD_RE = re.compile(r"\w+|[^\w\s]", re.UNICODE)
 
 
-# --- Gercek kucuk dil modeli (numpy) ---------------------------------------
+# --- Real small language model (numpy) -------------------------------------
 
 
 class TinyLanguageModel:
-    """Baglam penceresi sabit, gomme + gizli katman + softmax.
+    """Fixed context window, embedding + hidden layer + softmax.
 
-    Gercek ileri/geri yayilim ve Adam guncellemesi yapar.
+    Does real forward/backward propagation and Adam updates.
     """
 
     def __init__(
@@ -184,7 +184,7 @@ def make_examples(encoded: list[list[int]], context: int) -> tuple[np.ndarray, n
     return np.array(contexts, dtype=np.int64), np.array(targets, dtype=np.int64)
 
 
-# --- Olay akisi kaydi -------------------------------------------------------
+# --- Event stream recording ------------------------------------------------
 
 
 class FixtureRecorder:
@@ -229,7 +229,7 @@ def record_llm_sft(
     sample_rng = random.Random(11)
     recorder = FixtureRecorder()
     virtual_time = 0.0
-    step_seconds = 1.8  # gercek bir 1.5B QLoRA run'inda tipik adim suresi
+    step_seconds = 1.8  # typical step time in a real 1.5B QLoRA run
 
     recorder.add({"type": "stage", "stage": "loading_model"}, at=virtual_time)
     recorder.add(
@@ -419,7 +419,7 @@ def record_llm_sft(
 
 
 def record_text_classification(*, steps: int = 160, batch_size: int = 64) -> FixtureRecorder:
-    """Gercek lojistik regresyon egitimi (hash edilmis bag-of-words)."""
+    """Real logistic regression training (hashed bag-of-words)."""
     rows = [
         json.loads(line)
         for line in (DEMO_DIR / "cyber_logs_classification.jsonl")
@@ -561,7 +561,7 @@ def record_text_classification(*, steps: int = 160, batch_size: int = 64) -> Fix
 
 
 def export_from_run(run_id: str, api: str, token: str) -> FixtureRecorder:
-    """Calisan platformdan gercek bir run'in olay akisini disa aktarir."""
+    """Exports the event stream of a real run from a running platform."""
     import urllib.request
 
     recorder = FixtureRecorder()

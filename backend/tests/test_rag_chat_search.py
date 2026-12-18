@@ -1,8 +1,8 @@
-"""Belgelerle sohbet: gomme/yeniden siralama oturumlari ve indekste canli arama.
+"""Chat with documents: embedding/reranking sessions and live search on the index.
 
-Kurallar: sorgu, indeksi kuran modeli sunan oturumda gomulur (baska modelin
-vektoru anlamsizdir, reddedilir); arama yollari degerlendirmeyle aynidir;
-istenirse adaylar yeniden siralanir.
+Rules: the query is embedded in the session serving the model that built the index
+(another model's vector is meaningless and is rejected); the search paths are the
+same as in evaluation; candidates are reranked on request.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from .conftest import requires_docker
-from .test_inference import _base_model_id, local_process  # noqa: F401 - fikstur
+from .test_inference import _base_model_id, local_process  # noqa: F401 - fixture
 
 REPO = Path(__file__).resolve().parents[2]
 DIMS = 8
@@ -34,7 +34,7 @@ def _vector(seed: int) -> list[float]:
     return [v / norm for v in raw]
 
 
-# --- Motor (training/rag_index/serve_pooling.py), modelsiz ------------------------------
+# --- Engine (training/rag_index/serve_pooling.py), no model ----------------------------
 
 
 def _pooling_module() -> Any:
@@ -56,7 +56,7 @@ class _FakeModel:
         return [_vector(len(text)) for text in texts]
 
     def predict(self, pairs: list[tuple[str, str]], **_: Any) -> list[float]:
-        # Sorgu kelimesini iceren belge ustte.
+        # The document containing the query word comes on top.
         return [1.0 if pair[0].split()[0] in pair[1] else 0.1 for pair in pairs]
 
 
@@ -77,11 +77,11 @@ def test_the_pooling_engine_embeds_with_the_requested_normalisation() -> None:
     with pytest.raises(module.RequestError):
         engine.embed({"input": []})
     with pytest.raises(module.RequestError):
-        engine.rerank({"query": "x", "documents": ["y"]})  # yanlis kip
+        engine.rerank({"query": "x", "documents": ["y"]})  # wrong mode
 
 
 def test_the_pooling_engine_returns_base64_vectors_like_openai() -> None:
-    """openai istemcisi `encoding_format` vermezse base64 ister ve kendisi cozer."""
+    """If the openai client does not pass `encoding_format`, it asks for base64 and decodes it."""
     import base64
     import struct
 
@@ -102,7 +102,7 @@ def test_the_pooling_engine_reranks_best_first() -> None:
     assert [item["index"] for item in result["results"]] == [1, 0]
 
 
-# --- Oturum kaynagi -------------------------------------------------------------------
+# --- Session source -------------------------------------------------------------------
 
 
 def test_embedding_and_reranking_models_get_the_pooling_engine() -> None:
@@ -111,14 +111,14 @@ def test_embedding_and_reranking_models_get_the_pooling_engine() -> None:
     assert pooling_mode({"embedding"}) == "embed"
     assert pooling_mode({"reranking"}) == "rerank"
     assert pooling_mode({"llm-sft"}) is None
-    # Metin ureten model gomme yapsa da sohbet modelidir.
+    # A text-generating model is a chat model even if it can embed.
     assert pooling_mode({"llm-sft", "embedding"}) is None
 
 
 async def test_a_failed_connection_to_the_engine_is_retried_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Canli: 900 aramada bir kez baglanti kurulamadi, motor saglikliydi."""
+    """Live: in 900 searches a connection failed once while the engine was healthy."""
     import httpx
     from app.services import rag_search
 
@@ -136,7 +136,7 @@ async def test_a_failed_connection_to_the_engine_is_retried_once(
     data = await rag_search._engine_post(record, "/v1/embeddings", {"input": ["x"]})  # type: ignore[arg-type]
     assert data["data"][0]["embedding"] == [1.0] and len(attempts) == 2
 
-    # Ikinci deneme de basarisizsa neden soylenir; sonsuz deneme yok.
+    # If the second attempt also fails the reason is given; no endless retries.
     attempts.clear()
 
     async def down(self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
@@ -151,7 +151,7 @@ async def test_a_failed_connection_to_the_engine_is_retried_once(
     assert raised.value.code == "inference_unreachable" and len(attempts) == 2
 
 
-# --- Arama (API) -----------------------------------------------------------------------
+# --- Search (API) ----------------------------------------------------------------------
 
 
 def _fake_pooling(calls: list[dict[str, Any]]) -> type[BaseHTTPRequestHandler]:
@@ -166,7 +166,7 @@ def _fake_pooling(calls: list[dict[str, Any]]) -> type[BaseHTTPRequestHandler]:
                 payload: dict[str, Any] = {"data": [{"index": 0, "embedding": _vector(3)}]}
             else:
                 docs = body["documents"]
-                # Son aday ustte: yeniden siralamanin sirayi degistirdigi gorulsun.
+                # Last candidate on top: so it is visible that reranking changed the order.
                 payload = {
                     "results": [
                         {"index": i, "relevance_score": float(i)}
@@ -187,8 +187,8 @@ def _fake_pooling(calls: list[dict[str, Any]]) -> type[BaseHTTPRequestHandler]:
 def pooling_engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[list[dict[str, Any]], int]]:
     from app.core.config import settings
 
-    # API motora `host.docker.internal` ile gider; o ad Mac'te host'a cozulur,
-    # CI'nin Linux'unda cozulmez. Sahte motor bu surecte, 127.0.0.1'de.
+    # The API reaches the engine via `host.docker.internal`; that name resolves to the
+    # host on a Mac, not on CI's Linux. The fake engine runs in this process, on 127.0.0.1.
     monkeypatch.setattr(settings, "inference_host_alias", "127.0.0.1")
     calls: list[dict[str, Any]] = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), _fake_pooling(calls))
@@ -316,10 +316,10 @@ async def test_a_live_search_embeds_with_the_index_model_and_reranks(
     assert vector.status_code == 200, vector.text
     body = vector.json()
     assert body["embedding_session_id"] == str(embedder) and not body["reranked"]
-    # Sorgu vektoru _vector(3): en yakin parca 3. parca.
+    # Query vector _vector(3): the nearest chunk is chunk 3.
     assert body["hits"][0]["ordinal"] == 3 and len(body["hits"]) == 3
     assert body["hits"][0]["context"] == "Kanun 3"
-    # Istem degerlendirmeyle ayni bicimde: baglam numarali, soru sonda.
+    # The prompt has the same shape as in evaluation: numbered context, question at the end.
     assert body["prompt"]["user"].startswith("Bağlam:\n[1] Kanun 3")
     assert body["prompt"]["user"].endswith("Soru: Kanun 3")
     from app.services.rag_answers import DEFAULT_SYSTEM_PROMPT
@@ -351,7 +351,7 @@ async def test_a_live_search_embeds_with_the_index_model_and_reranks(
     assert out["reranked"] is True and len(out["hits"]) == 2
     rerank_call = [c for c in calls if c["path"] == "/v1/rerank"][-1]["body"]
     assert len(rerank_call["documents"]) == 5, "rerank_top_n aday puanlanir"
-    # Sahte siralayici son adayi uste koyar: sira vektor siralamasindan farkli.
+    # The fake ranker puts the last candidate on top: the order differs from the vector order.
     assert out["hits"][0]["ordinal"] != body["hits"][0]["ordinal"]
 
     keyword = await client.post(
@@ -359,7 +359,7 @@ async def test_a_live_search_embeds_with_the_index_model_and_reranks(
     )
     assert keyword.status_code == 200 and keyword.json()["embedding_session_id"] is None
 
-    # Varsayilan yol vektor (yeniden siralamasiz en iyi olcum); hibrit de calisir.
+    # The default path is vector (the best measurement without reranking); hybrid works too.
     default = await client.post(url, json={"query": "Kanun 3"}, headers=researcher_headers)
     assert default.status_code == 200 and default.json()["retrieval_mode"] == "vector"
     hybrid = await client.post(
@@ -407,7 +407,7 @@ async def test_pooling_sessions_refuse_chat_and_chat_sessions_refuse_embeddings(
         headers=researcher_headers,
     )
     assert embedded.status_code == 200 and embedded.json()["data"][0]["embedding"]
-    # Metin ureten oturum isteyen olcumler de gomme oturumunu reddeder.
+    # Measurements that need a text-generating session also reject an embedding session.
     probe = await client.post(
         f"/api/v1/inference/sessions/{pooling}/instruction-probes", headers=researcher_headers
     )

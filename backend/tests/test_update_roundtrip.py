@@ -1,17 +1,17 @@
-"""UPDATE sonrasi yanit uretilebilmeli.
+"""A response must be producible after an UPDATE.
 
-Bulunan gercek hata: `TimestampMixin.updated_at` sunucu tarafinda
-`onupdate=func.now()` ile hesaplaniyor. SQLAlchemy UPDATE'ten sonra bu
-niteligi "expired" isaretler; onu okuyan ilk kod senkron bir veritabani
-gidis-donusu tetikler ve async baglamda `MissingGreenlet` firlatir.
+The real bug found: `TimestampMixin.updated_at` is computed on the server side
+with `onupdate=func.now()`. After an UPDATE SQLAlchemy marks this
+attribute "expired"; the first code that reads it triggers a synchronous database
+round-trip and raises `MissingGreenlet` in an async context.
 
-Uc uc bu yuzden 500 veriyordu ve UCUNUN DE TESTI YOKTU:
+That is why three endpoints returned 500 and NONE OF THE THREE HAD A TEST:
   PATCH /api/v1/projects/{id}
   PATCH /api/v1/datasets/{id}
   PUT   /api/v1/datasets/{id}/card
 
-`PATCH /api/v1/users/{id}` calisiyordu cunku `UserOut` `updated_at`
-TASIMIYOR - mekanizmayi bu dogrulamisti.
+`PATCH /api/v1/users/{id}` worked because `UserOut` does NOT CARRY
+`updated_at` - this confirmed the mechanism.
 """
 
 from __future__ import annotations
@@ -27,10 +27,10 @@ pytestmark = pytest.mark.integration
 
 
 def test_the_mapper_fetches_server_generated_values_eagerly() -> None:
-    """Duzeltmenin kendisi: sinifin TAMAMI icin gecerli olmali.
+    """The fix itself: it must hold for the WHOLE class.
 
-    Uc cagri yerine tek tek `session.refresh()` eklemek belirtiyi
-    tedavi ederdi; sonraki `updated_at` tasiyan sema yine dusecekti.
+    Adding `session.refresh()` one by one in place of three calls would treat the
+    symptom; the next schema carrying `updated_at` would fail again.
     """
     assert Base.__mapper_args__.get("eager_defaults") is True
 
@@ -97,7 +97,7 @@ async def test_updating_a_dataset_and_its_card_returns_a_response(
 @requires_docker
 @pytest.mark.asyncio
 async def test_the_control_case_still_works(client, admin_headers) -> None:
-    """`updated_at` tasimayan yanit zaten calisiyordu; bozulmamali."""
+    """A response that does not carry `updated_at` already worked; it must not break."""
     email = f"guncelleme-{uuid.uuid4().hex[:8]}@example.com"
     created = await client.post(
         "/api/v1/users",

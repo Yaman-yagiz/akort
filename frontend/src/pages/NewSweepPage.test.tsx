@@ -197,23 +197,23 @@ describe('Yeni tarama', () => {
       }),
     )
 
-    // Ogrenme orani varsayilanin yarisi, kendisi ve iki katiyla onerilir.
+    // The learning rate is suggested as half the default, the default itself and double it.
     await waitFor(() => expect(planCalls(calls).length).toBeGreaterThan(0))
     const body = planCalls(calls).at(-1)!.body!
     expect(body.template_key).toBe('text-classification')
     expect(body.search_space).toEqual({ learning_rate: [0.000025, 0.00005, 0.0001] })
-    // Izgarada deneme sayisini arama uzayi belirler.
+    // In a grid, the search space determines the number of trials.
     expect(body.max_trials).toBe(50)
     expect(body.base_config).toMatchObject({ num_epochs: 3 })
 
-    // Reddedilecek deneme NEDENIYLE, arayuz dilinde gorunur.
+    // A trial that will be rejected is shown WITH ITS REASON, in the UI language.
     expect(
       await screen.findByText(i18n.t('sweeps.form.planSummary', { viable: 1, requested: 2 })),
     ).toBeInTheDocument()
     expect(screen.getByText(/Estimated VRAM is 9.57 GiB/)).toBeInTheDocument()
     expect(screen.queryByText(/kapasite 8188 MB/)).toBeNull()
 
-    // Ad verilmeden baslatilamaz; neden dugmenin altinda yazar.
+    // It cannot start without a name; the reason is written under the button.
     const submit = screen.getByRole('button', { name: i18n.t('sweeps.create') })
     expect(submit).toBeDisabled()
     expect(screen.getByText(i18n.t('sweeps.form.blockers.name'))).toBeInTheDocument()
@@ -277,13 +277,13 @@ describe('Yeni tarama', () => {
   })
 })
 
-/* -------------------- Form eylemleri (stubApi: yonteme ozgu yollar) -------------------- */
+/* -------------------- Form actions (stubApi: method-specific routes) -------------------- */
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 const CHAT_ID = '44444444-4444-4444-4444-444444444444'
 const CHAT_VERSION_ID = '55555555-5555-5555-5555-555555555555'
 
-/** SFT: veri seti formati config'te de tasinir (veri setinden esitlenir). */
+/** SFT: the dataset format is also carried in the config (synced from the dataset). */
 const SFT_FORMAT_TEMPLATE = {
   ...SFT_TEMPLATE,
   accepted_formats: ['instruction', 'chat'],
@@ -360,7 +360,7 @@ const plans = (calls: RecordedCall[]) =>
 const lastPlan = (calls: RecordedCall[]) =>
   plans(calls).at(-1)?.body as Record<string, unknown> | undefined
 
-/** Zorunlu alanin etiketi "*" ile biter; ad onekle eslesir. */
+/** A required field's label ends with "*"; the name is matched as a prefix. */
 const named = (label: string) => (name: string) => name.startsWith(label)
 
 async function choose(trigger: HTMLElement, option: (name: string) => boolean) {
@@ -381,8 +381,8 @@ describe('Yeni tarama: form eylemleri', () => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
     useToastStore.setState({ toasts: [] })
     signInAsMaintainer()
-    // Onceki testlerin `unstubAllGlobals` cagrisi kurulumdaki taklidi kaldirir;
-    // onizlemenin uzunluk grafigi (ResponsiveContainer) onu ister.
+    // An earlier test's `unstubAllGlobals` call removes the mock from setup;
+    // the preview's length chart (ResponsiveContainer) needs it.
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -401,7 +401,7 @@ describe('Yeni tarama: form eylemleri', () => {
       expect(lastPlan(calls)?.search_space).toEqual({ learning_rate: [0.000025, 0.00005, 0.0001] }),
     )
 
-    // Ogrenme orani logaritmik aralikla taranir.
+    // The learning rate is searched over a logarithmic range.
     await userEvent.click(screen.getByRole('radio', { name: t('sweeps.form.range') }))
     await userEvent.type(screen.getByLabelText(t('sweeps.form.min')), '0.00001')
     await userEvent.type(screen.getByLabelText(t('sweeps.form.max')), '0.001')
@@ -415,7 +415,7 @@ describe('Yeni tarama: form eylemleri', () => {
       }),
     )
 
-    // Yeni satir siradaki alani onerir; secenekli alana cevrilir.
+    // A new row suggests the next field; it turns into a field with options.
     await userEvent.click(screen.getByRole('button', { name: t('sweeps.form.addRow') }))
     const second = screen.getByRole('button', { name: t('sweeps.form.fieldLabel', { n: 2 }) })
     expect(second).toHaveTextContent('per_device_batch_size')
@@ -430,7 +430,7 @@ describe('Yeni tarama: form eylemleri', () => {
       }),
     )
 
-    // Ilk satir silinir; secenek geri isaretlenir.
+    // The first row is deleted; its option becomes available again.
     await userEvent.click(
       screen.getByRole('button', { name: t('sweeps.form.removeRow', { field: 'learning_rate' }) }),
     )
@@ -440,7 +440,7 @@ describe('Yeni tarama: form eylemleri', () => {
     )
     expect(screen.getByText(/"class_weighting"/)).toBeInTheDocument()
 
-    // Hatali aralik satirin altinda yazar ve plan istenmez.
+    // An invalid range is written under the row and no plan is requested.
     await userEvent.click(screen.getByRole('button', { name: t('sweeps.form.addRow') }))
     await userEvent.click(screen.getAllByRole('radio', { name: t('sweeps.form.range') }).at(-1)!)
     await userEvent.type(screen.getAllByLabelText(t('sweeps.form.min')).at(-1)!, '9')
@@ -478,7 +478,7 @@ describe('Yeni tarama: form eylemleri', () => {
     await userEvent.type(seed, '7')
     expect(within(search).getByText(t('sweeps.seedHint'))).toBeInTheDocument()
 
-    // Sabit ayar: gelismis alanlar acilir, epoch degisir.
+    // Fixed setting: the advanced fields open, the epoch changes.
     await userEvent.click(
       screen.getByRole('switch', { name: (name) => name.startsWith('Advanced settings') }),
     )
@@ -538,7 +538,7 @@ describe('Yeni tarama: form eylemleri', () => {
               reason: 'On-ucus basarisiz.',
               issues: [tooBig, disk],
             },
-            // Yalnizca ortak nedenle reddedilen birlesim listede tekrar edilmez.
+            // A combination rejected only for the common reason is not repeated in the list.
             { overrides: { learning_rate: 0.00005 }, issues: [disk] },
             {
               overrides: { learning_rate: 0.0001 },
@@ -557,7 +557,7 @@ describe('Yeni tarama: form eylemleri', () => {
     await userEvent.click(submit)
 
     expect(await screen.findByText(t('errors.sweep_no_viable_trials'))).toBeInTheDocument()
-    // Eskiden reddedilen birlesimler toplanip gosterilmiyordu.
+    // Rejected combinations used to be neither collected nor shown.
     const rejected = screen.getByTestId('sweep-rejected-trials')
     expect(rejected).toHaveTextContent(t('sweeps.form.rejectedTrials'))
     expect(rejected).toHaveTextContent('learning_rate=0.000025')
@@ -600,7 +600,7 @@ describe('Yeni tarama: form eylemleri', () => {
     await userEvent.type(screen.getByPlaceholderText(t('sweeps.form.namePlaceholder')), 'lr')
     expect(screen.getByText(t('sweeps.form.blockers.planError'))).toBeInTheDocument()
 
-    // Satir degisince plan yeniden istenir: ortak neden ustte bir kez.
+    // When a row changes the plan is requested again: the common reason once at the top.
     await userEvent.clear(screen.getByLabelText(t('sweeps.form.values')))
     await userEvent.type(screen.getByLabelText(t('sweeps.form.values')), '0.0001, 0.0002')
     expect(await within(panel).findByText(t('sweeps.form.planCommon'))).toBeInTheDocument()

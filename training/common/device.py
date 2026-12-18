@@ -1,18 +1,18 @@
-"""Cihaz ve dtype secimi - CUDA, Apple MPS ve saf CPU icin ortak kural.
+"""Device and dtype selection - one shared rule for CUDA, Apple MPS and plain CPU.
 
-Neden ayri bir modul: egitim betikleri modeli `torch_dtype` ile yukler ama
-gercek karma hassasiyet (autocast + GradScaler) yalnizca CUDA'da acilir
-(`TrainingArguments(bf16=... and torch.cuda.is_available())`). Bu ikisi
-birbirinden bagimsiz yazilirsa CUDA disinda agirliklar yarim hassasiyette
-kalir ve optimizer fp32 ana kopya olmadan onlari gunceller:
+Why a separate module: training scripts load the model with `torch_dtype`,
+but real mixed precision (autocast + GradScaler) is only enabled on CUDA
+(`TrainingArguments(bf16=... and torch.cuda.is_available())`). If these two
+are written independently, outside CUDA the weights stay in half precision
+and the optimizer updates them without an fp32 master copy:
 
-  - CPU'da fp16: torch'un CPU cekirdeklerinin buyuk kismi fp16 desteklemez,
-    egitim `RuntimeError` ile duser.
-  - MPS'te bf16: calisir ama autocast olmadan gradyan birikimi 8 bit
-    mantisla yapilir; kucuk ogrenme oranlarinda guncellemeler yutulur.
+  - fp16 on CPU: most of torch's CPU kernels do not support fp16, and
+    training fails with `RuntimeError`.
+  - bf16 on MPS: it runs, but without autocast gradient accumulation uses
+    an 8-bit mantissa; with small learning rates updates are swallowed.
 
-Bu yuzden CUDA disinda model fp32 yuklenir. CUDA yolunda davranis
-degismez: bf16/fp16 + tek GPU yerlesimi.
+So outside CUDA the model is loaded in fp32. On the CUDA path behaviour
+does not change: bf16/fp16 + single-GPU placement.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def has_mps() -> bool:
 
 
 def accelerator() -> str:
-    """Egitimin uzerinde kosacagi hizlandirici: cuda | mps | cpu."""
+    """Accelerator the training runs on: cuda | mps | cpu."""
     if has_cuda():
         return "cuda"
     if has_mps():
@@ -40,19 +40,19 @@ def accelerator() -> str:
 
 
 def device_map() -> dict[str, int] | None:
-    """`from_pretrained(device_map=...)` degeri.
+    """The `from_pretrained(device_map=...)` value.
 
-    CUDA'da modeli tek GPU'ya sabitler. MPS/CPU'da None doner; yerlesimi
-    Trainer yapar (accelerate MPS'i kendisi secer).
+    On CUDA it pins the model to a single GPU. On MPS/CPU it returns None;
+    the Trainer does the placement (accelerate picks MPS itself).
     """
     return {"": 0} if has_cuda() else None
 
 
 def model_dtype(config: dict[str, Any], *, half: torch.dtype | None = None) -> torch.dtype:
-    """Modelin yuklenecegi dtype.
+    """The dtype to load the model in.
 
-    CUDA disinda daima fp32 (modul aciklamasindaki gerekce). CUDA'da
-    `config["bf16"]` true ise bfloat16, degilse `half` (varsayilan fp16).
+    Outside CUDA always fp32 (reason in the module docstring). On CUDA
+    bfloat16 if `config["bf16"]` is true, else `half` (default fp16).
     """
     if not has_cuda():
         return torch.float32
@@ -62,7 +62,7 @@ def model_dtype(config: dict[str, Any], *, half: torch.dtype | None = None) -> t
 
 
 def describe() -> str:
-    """Loglara yazilacak tek satirlik cihaz ozeti."""
+    """One-line device summary for the logs."""
     kind = accelerator()
     if kind == "cuda":
         return f"cuda: {torch.cuda.get_device_name(0)}"
@@ -72,12 +72,12 @@ def describe() -> str:
 
 
 def dtype_kwarg(dtype: torch.dtype) -> dict[str, Any]:
-    """`from_pretrained` icin dogru dtype anahtarini uretir.
+    """Build the correct dtype keyword for `from_pretrained`.
 
-    transformers 4.56'ya kadar anahtar `torch_dtype`, sonrasinda `dtype`.
-    Eski surumde `dtype=` TypeError verir; yeni surumde `torch_dtype=`
-    calisir ama her model yuklemesinde kullanimdan kalkma uyarisi basar
-    ve bu uyari egitim loglarini kirletir. Kurulu surume gore secilir.
+    Up to transformers 4.56 the key is `torch_dtype`, after that `dtype`.
+    On the old version `dtype=` raises TypeError; on the new version
+    `torch_dtype=` works but prints a deprecation warning on every model
+    load, which clutters the training logs. Chosen by the installed version.
     """
     import transformers
 
@@ -89,32 +89,32 @@ def dtype_kwarg(dtype: torch.dtype) -> dict[str, Any]:
 
 
 def full_precision_kwarg() -> dict[str, Any]:
-    """Tum agirliklari egitilen (tam ince ayar) modeller icin fp32 yukleme.
+    """fp32 loading for models whose weights are all trained (full fine-tuning).
 
-    transformers 5'te `from_pretrained` varsayilani `dtype="auto"`: agirliklar
-    dosyada hangi tipte saklandiysa o tipte yuklenir. microsoft/deberta-v3-base
-    fp16 saklanir; ana kopya fp16 kalinca AdamW'nin ikinci momenti ve eps'i
-    (1e-8) fp16'da sifira yuvarlanir, 0/0 gradyan normunu NaN yapar (canli,
-    2026-10-09: bf16 acikken de kapaliyken de 5. adimda NaN). Karma
-    hassasiyeti Trainer'in autocast'i saglar; ana kopya her zaman fp32 olmali.
+    In transformers 5 the `from_pretrained` default is `dtype="auto"`: weights
+    load in whatever type they were stored in. microsoft/deberta-v3-base is
+    stored in fp16; when the master copy stays fp16, AdamW's second moment and
+    eps (1e-8) round to zero in fp16, and 0/0 makes the gradient norm NaN (live,
+    2026-10-09: NaN at step 5 with bf16 both on and off). Mixed precision
+    comes from the Trainer's autocast; the master copy must always be fp32.
     """
     return dtype_kwarg(torch.float32)
 
 
 def attn_kwarg() -> dict[str, str]:
-    """Dikkat (attention) uygulamasi icin `from_pretrained` argumani.
+    """`from_pretrained` argument for the attention implementation.
 
-    MPS'te PyTorch'un `scaled_dot_product_attention` cekirdegi DROPOUT'u
-    desteklemiyor:
+    On MPS PyTorch's `scaled_dot_product_attention` kernel does not support
+    DROPOUT:
 
         NotImplementedError: scaled_dot_product_attention for MPS does not
         support dropout
 
-    Dikkat dropout'u sifirdan buyuk olan modeller (wav2vec2, Whisper)
-    egitimin ilk adiminda duser. `eager` uygulamasi ayni matematigi acik
-    islemlerle yapar; MPS'te calisir, CUDA'dan yavastir.
+    Models with attention dropout above zero (wav2vec2, Whisper) fail at the
+    first training step. The `eager` implementation does the same math with
+    explicit operations; it runs on MPS and is slower than CUDA.
 
-    Bu yuzden yalnizca MPS'te degistirilir. CUDA ve CPU yolunda bos sozluk
-    doner ve transformers kendi varsayilanini (SDPA) secer.
+    So it is changed only on MPS. On the CUDA and CPU paths an empty dict is
+    returned and transformers picks its own default (SDPA).
     """
     return {"attn_implementation": "eager"} if has_mps() else {}

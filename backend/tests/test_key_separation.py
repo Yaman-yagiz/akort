@@ -1,10 +1,10 @@
-"""Anahtar ayrimi ve dondurme.
+"""Key separation and rotation.
 
-Eskiden tek `SECRET_KEY` oturumlari ve is belirteclerini imzaliyor, saklanan
-sirlarin sifreleme anahtarini da veriyordu: anahtari degistirmek saklanan HF
-token'larini, webhook sirlarini ve MFA sirlarini okunamaz yapiyordu. Artik
-sifreleme `ENCRYPTION_KEY` ile, imzalar `SECRET_KEY`'den turetilen amaca ozel
-alt anahtarlarla yapilir; onceki anahtarlar dondurmede kabul edilir.
+A single `SECRET_KEY` used to sign sessions and job tokens and also provided the
+encryption key for stored secrets: changing the key made stored HF tokens, webhook
+secrets and MFA secrets unreadable. Now encryption uses `ENCRYPTION_KEY`, and
+signatures use purpose-specific subkeys derived from `SECRET_KEY`; previous keys are
+accepted during rotation.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ NEW = "b" * 40
 
 
 def _legacy_fernet(master: str, purpose: bytes = crypto._INFO) -> Fernet:
-    """Ayrimdan onceki kodun sifreleyicisi: SECRET_KEY'den HKDF."""
+    """The encryptor of the pre-separation code: HKDF from SECRET_KEY."""
     return Fernet(base64.urlsafe_b64encode(crypto.hkdf(master.encode(), purpose)))
 
 
@@ -51,14 +51,14 @@ def keys(monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
     return set_keys
 
 
-# --- Sifreleme ----------------------------------------------------------------
+# --- Encryption ---------------------------------------------------------------
 
 
 def test_without_an_encryption_key_old_records_still_decrypt(keys) -> None:  # type: ignore[no-untyped-def]
     keys(secret_key=OLD)
     stored = _legacy_fernet(OLD).encrypt(b"hf_eski_token")
     assert crypto.decrypt_secret(stored) == "hf_eski_token"
-    # Yeni kayit da ayni anahtarla: ENCRYPTION_KEY verilmeyen kurulum degismez.
+    # A new record uses the same key too: an install without ENCRYPTION_KEY does not change.
     assert _legacy_fernet(OLD).decrypt(crypto.encrypt_secret("x")) == b"x"
 
 
@@ -70,7 +70,7 @@ def test_a_new_encryption_key_reads_old_records_and_rotates_them(keys) -> None: 
     rotated = crypto.rotate_ciphertext(stored)
     assert rotated is not None
     assert _legacy_fernet(NEW).decrypt(rotated) == b"hf_eski_token"
-    # Yeni sifreleme SECRET_KEY'e bagli degil: oturum anahtari dondurulunca da okunur.
+    # The new encryption is not tied to SECRET_KEY: still readable after the session key rotates.
     fresh = crypto.encrypt_secret("hf_yeni")
     keys(secret_key="c" * 40, encryption_key=NEW)
     assert crypto.decrypt_secret(fresh) == "hf_yeni"
@@ -92,7 +92,7 @@ def test_a_wrong_key_never_corrupts_a_record(keys) -> None:  # type: ignore[no-u
     assert crypto.rotate_ciphertext(stored) is None
 
 
-# --- Imza ---------------------------------------------------------------------
+# --- Signature ----------------------------------------------------------------
 
 
 def test_session_and_job_tokens_use_separate_derived_keys(keys) -> None:  # type: ignore[no-untyped-def]
@@ -108,7 +108,7 @@ def test_session_and_job_tokens_use_separate_derived_keys(keys) -> None:  # type
 
 
 def test_tokens_signed_with_the_raw_key_are_accepted_only_during_transition(keys) -> None:  # type: ignore[no-untyped-def]
-    """Calisan islerin belirtecleri dagitimdan once ham anahtarla imzalanmisti."""
+    """Tokens of running jobs were signed with the raw key before the deployment."""
     keys(secret_key=OLD)
     legacy = jwt.encode(
         {"sub": "job:j1", "type": "job", "job_id": "j1", "run_id": "r1", "exp": 9_999_999_999},
@@ -131,7 +131,7 @@ def test_the_previous_secret_key_keeps_sessions_alive_during_rotation(keys) -> N
         security.decode_token(token, expected_type="access")
 
 
-# --- MFA kurtarma kodlari -----------------------------------------------------
+# --- MFA recovery codes -------------------------------------------------------
 
 
 def test_recovery_codes_hashed_with_the_old_key_still_verify(keys) -> None:  # type: ignore[no-untyped-def]
@@ -144,7 +144,7 @@ def test_recovery_codes_hashed_with_the_old_key_still_verify(keys) -> None:  # t
     assert old_hash in mfa.recovery_hashes("abcd-efgh-ij")
 
 
-# --- Uretim ayari -------------------------------------------------------------
+# --- Production setting -------------------------------------------------------
 
 
 def _prod(**overrides: Any) -> None:
@@ -167,7 +167,7 @@ def test_prod_refuses_a_weak_or_reused_encryption_key(value: str) -> None:
         _prod(encryption_key=SecretStr(value))
 
 
-# --- Kayitlarin topluca tasinmasi (gercek veritabani) -----------------------
+# --- Bulk migration of records (real database) ------------------------------
 
 
 @pytest.mark.integration

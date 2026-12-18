@@ -1,21 +1,22 @@
-"""OpenAI uyumlu HTTP katmani (torch'suz): transformers motorunun uclari.
+"""OpenAI-compatible HTTP layer (no torch): endpoints of the transformers engine.
 
-Motor bu modulu `make_handler(engine)` ile kullanir. Katman torch import
-etmez; bu yuzden backend testleri (ve CI) sahte bir motorla dogrudan
-dener.
+The engine uses this module through `make_handler(engine)`. The layer does
+not import torch; that is why backend tests (and CI) exercise it directly
+with a fake engine.
 
-Motorun sagladigi arayuz:
+Interface the engine provides:
 
 - `name`, `max_model_len`
-- `encode_chat(messages)` / `encode_text(text)`: istem kodlamasi
-- `prepare(body, input_ids)`: istegi DOGRULAR (baglam, max_tokens...) ve
-  uretim icin hazirlar; gecersizse `RequestError` atar
-- `generate(prepared, on_text=None) -> (metin, istem, uretilen, bitis)`
+- `encode_chat(messages)` / `encode_text(text)`: prompt encoding
+- `prepare(body, input_ids)`: VALIDATES the request (context, max_tokens...)
+  and prepares it for generation; raises `RequestError` if invalid
+- `generate(prepared, on_text=None) -> (text, prompt, generated, finish)`
 
-Dogrulama yanit basligindan ONCE yapilir. Eskiden akisli istekte 200 basligi
-once yaziliyor, baglam tasmasi sonra cikiyordu: istemci 200 ve bos bir akis
-goruyor, sohbet ekrani hatayi hic gostermiyordu. Akis basladiktan sonra
-cikan hata OpenAI/vLLM bicimindeki `error` olayiyla bildirilir.
+Validation happens BEFORE the response header. Previously a streaming
+request wrote the 200 header first and the context overflow came later:
+the client saw 200 and an empty stream, and the chat screen never showed
+the error. An error after the stream has started is reported with an
+`error` event in the OpenAI/vLLM format.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ def log(message: str) -> None:
 
 
 class RequestError(Exception):
-    """Istemcinin hatasi (400): OpenAI bicimli hata govdesiyle doner."""
+    """Client error (400): returned with an OpenAI-format error body."""
 
 
 class Engine(Protocol):
@@ -112,12 +113,12 @@ def make_handler(engine: Engine) -> type[BaseHTTPRequestHandler]:
                     self._error(404, "Bulunamadi.")
             except (RequestError, ValueError) as exc:
                 self._error(400, str(exc))
-            except Exception as exc:  # motor hatasi: istemciye 500, surec yasar
+            except Exception as exc:  # engine error: 500 to the client, process lives on
                 log(f"Hata: {type(exc).__name__}: {exc}")
                 self._error(500, f"{type(exc).__name__}: {exc}")
 
         def _complete(self, body: dict[str, Any], input_ids: Any, *, chat: bool) -> None:
-            # Baslik yazilmadan once: gecersiz istek 400 JSON ile doner.
+            # Before the header is written: an invalid request returns 400 JSON.
             prepared = engine.prepare(body, input_ids)
             request_id = f"{'chatcmpl' if chat else 'cmpl'}-{uuid.uuid4().hex[:24]}"
             created = int(time.time())
@@ -178,8 +179,9 @@ def make_handler(engine: Engine) -> type[BaseHTTPRequestHandler]:
                     on_text=lambda piece: emit(chunk({"content": piece} if chat else piece)),
                 )
             except Exception as exc:
-                # Baslik gitti: yeni bir HTTP yaniti yazilamaz. Hata akisin
-                # icinde bildirilir (vLLM ile ayni bicim), sonra akis kapanir.
+                # The header is sent: no new HTTP response can be written. The
+                # error is reported inside the stream (same format as vLLM), then
+                # the stream closes.
                 log(f"Hata (akis): {type(exc).__name__}: {exc}")
                 status = 400 if isinstance(exc, RequestError | ValueError) else 500
                 emit(_error_body(status, f"{type(exc).__name__}: {exc}"))

@@ -1,7 +1,7 @@
-"""Repo koku ve veri dizinlerinin cozumlenmesi.
+"""Resolution of the repo root and data directories.
 
-Ayni kod hem yerel gelistirmede (`/repo/backend/app/...`) hem de container
-icinde (`/srv/app/...`) calisir; bu yuzden dizinler sabitlenmez, aranir.
+The same code runs both in local development (`/repo/backend/app/...`) and
+inside a container (`/srv/app/...`); so directories are searched, not hard-coded.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ _HERE = Path(__file__).resolve()
 
 @lru_cache(maxsize=8)
 def find_directory(relative: str, env_var: str | None = None) -> Path | None:
-    """`relative` yolunu ust dizinlerde arar; bulamazsa None doner."""
+    """Search parent directories for the `relative` path; return None if not found."""
     if env_var:
         override = os.environ.get(env_var)
         if override and Path(override).exists():

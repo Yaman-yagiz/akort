@@ -1,8 +1,8 @@
-"""Veri hatti, etiketleme, uzak import ve saklama duzeltmelerinin entegrasyon testleri.
+"""Integration tests for the data pipeline, labeling, remote import and retention fixes.
 
-Gercek PostgreSQL + MinIO (testcontainers). Kuyruga alinan isler burada
-kosturulmaz; hat (`process_version`) ve worker gorevleri dogrudan cagrilir.
-Her test bir canli QA bulgusuna karsilik gelir (kod yorumlarda).
+Real PostgreSQL + MinIO (testcontainers). Queued jobs are not run here; the
+pipeline (`process_version`) and the worker tasks are called directly.
+Each test corresponds to a live QA finding (code in the comments).
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def _tc_rows(count: int, start: int = 0) -> list[dict[str, Any]]:
 
 @pytest.fixture(autouse=True)
 def _no_queue(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, tuple[Any, ...]]]:
-    """Kuyruk cagrilari kaydedilir; testlerde worker kosmaz."""
+    """Queue calls are recorded; no worker runs in tests."""
     calls: list[tuple[str, tuple[Any, ...]]] = []
 
     async def fake_enqueue(function: str, *args: Any, **kwargs: Any) -> str:
@@ -129,7 +129,7 @@ async def _ready_dataset(
     return dataset_id, version_id
 
 
-# --- Yukleme ve dogrulama ---------------------------------------------------------
+# --- Upload and validation --------------------------------------------------------
 
 
 async def test_empty_file_is_invalid_with_a_reason(
@@ -148,7 +148,7 @@ async def test_empty_file_is_invalid_with_a_reason(
 async def test_reupload_with_the_same_name_replaces_the_file(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-datasets-5: iki kayit ayni nesneyi gosteriyor, satirlar iki kez sayiliyordu."""
+    """BUG-datasets-5: two records pointed to the same object, rows were counted twice."""
     _, version_id = await _dataset(client, researcher_headers, str(seeded["project_id"]))
     await _upload(client, researcher_headers, version_id, _jsonl([{"text": "etiketsiz satir"}]))
     assert (await _validate(client, researcher_headers, version_id))["status"] == "invalid"
@@ -159,14 +159,14 @@ async def test_reupload_with_the_same_name_replaces_the_file(
     assert version["row_count"] == 10
     data_files = [f for f in version["files"] if f["role"] == "raw"]
     assert len(data_files) == 1
-    # Boyut da iki kez sayilmaz: eski dosyanin boyutu dusulur.
+    # The size is not counted twice either: the old file's size is subtracted.
     assert version["size_bytes"] == len(fixed)
 
 
 async def test_reserved_manifest_filename_is_refused(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-datasets-6: kullanicinin `_splits.jsonl` dosyasi manifest ile eziliyordu."""
+    """BUG-datasets-6: the user's `_splits.jsonl` file was overwritten by the manifest."""
     _, version_id = await _dataset(client, researcher_headers, str(seeded["project_id"]))
     response = await _upload(
         client, researcher_headers, version_id, _jsonl(_tc_rows(4)), "_splits.jsonl"
@@ -184,7 +184,7 @@ async def test_reserved_manifest_filename_is_refused(
 async def test_json_array_is_normalized_to_jsonl(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-datasets-7: `.json` dizisi tek bicime (JSON Lines) getirilir; egitim de okur."""
+    """BUG-datasets-7: a `.json` array becomes one form (JSON Lines); training reads it too."""
     from app.core.config import settings
     from app.models.dataset import DatasetFile
     from app.services import storage
@@ -231,7 +231,7 @@ async def test_split_config_given_at_version_creation_is_used(
     assert created.status_code == 201
     new_id = created.json()["id"]
     await _upload(client, researcher_headers, new_id, _jsonl(_tc_rows(30)))
-    version = await _validate(client, researcher_headers, new_id)  # istemci split gondermez
+    version = await _validate(client, researcher_headers, new_id)  # the client sends no split
     config = version["stats_json"]["split"]["config"]
     assert config["seed"] == 7 and config["train_ratio"] == 0.5
 
@@ -239,7 +239,7 @@ async def test_split_config_given_at_version_creation_is_used(
 async def test_a_new_version_inherits_the_split_of_the_last_ready_version(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Arayuzden acilan versiyon bolme ayari gondermez; eskiden varsayilana donuyordu."""
+    """A version opened from the UI sends no split setting; it used to revert to the default."""
     dataset_id, first = await _dataset(client, researcher_headers, str(seeded["project_id"]))
     await _upload(client, researcher_headers, first, _jsonl(_tc_rows(30)))
     wanted = {
@@ -265,12 +265,12 @@ async def test_a_new_version_inherits_the_split_of_the_last_ready_version(
     assert created.status_code == 201, created.text
     second = created.json()["id"]
     await _upload(client, researcher_headers, second, _jsonl(_tc_rows(36)))
-    version = await _validate(client, researcher_headers, second)  # istemci split gondermez
+    version = await _validate(client, researcher_headers, second)  # the client sends no split
     config = version["stats_json"]["split"]["config"]
     assert {key: config[key] for key in wanted} == wanted
     assert version["split_config_json"]["leakage_threshold"] == 0.9
 
-    # Acikca verilen ayar devralinanin yerine gecer.
+    # An explicitly given setting replaces the inherited one.
     explicit = await client.post(
         f"/api/v1/datasets/{dataset_id}/versions",
         json={"split_config": {"seed": 3}},
@@ -353,7 +353,7 @@ async def test_archived_dataset_is_read_only_and_names_explain_themselves(
 async def test_parallel_chunks_are_not_lost(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-datasets-17: paralel PUT'lar oku-degistir-yaz yarisinda kayboluyordu."""
+    """BUG-datasets-17: parallel PUTs were lost in a read-modify-write race."""
     _, version_id = await _dataset(client, researcher_headers, str(seeded["project_id"]))
     part = 5 * 1024 * 1024
     line = json.dumps({"text": "paralel yukleme satiri " + "x" * 80, "label": "a"}) + "\n"
@@ -440,7 +440,7 @@ async def test_preview_skips_media_and_labels_splits_per_file(
     assert wrong == 0
     assert not any(key.endswith("_splits.jsonl") for key in opened)
 
-    # Gorsel veri seti: onizleme medya dosyalarini ACMAZ.
+    # Image dataset: the preview does NOT OPEN media files.
     _, image_version = await _dataset(
         client, researcher_headers, str(seeded["project_id"]), "image-classification"
     )
@@ -467,7 +467,7 @@ async def test_crash_marks_the_version_invalid_and_stuck_versions_recover(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-datasets-4: beklenmeyen hata -> okunur `invalid`; takili versiyon kurtarilir."""
+    """BUG-datasets-4: unexpected error -> readable `invalid`; a stuck version is recovered."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.dataset import DatasetVersion
@@ -492,7 +492,7 @@ async def test_crash_marks_the_version_invalid_and_stuck_versions_recover(
     assert version["validation_errors_json"][0]["code"] == "internal_error"
     assert "RecursionError" in version["validation_errors_json"][0]["message"]
 
-    # Takili kalan versiyon: `validating` ve uzun suredir degismemis.
+    # A stuck version: `validating` and unchanged for a long time.
     async with session_scope() as session:
         await session.execute(
             update(DatasetVersion)
@@ -512,7 +512,7 @@ async def test_audio_analysis_is_chained_and_catches_broken_wav(
     seeded: dict[str, Any],
     _no_queue: list[tuple[str, tuple[Any, ...]]],
 ) -> None:
-    """BUG-datasets-8: analiz hic kuyruga alinmiyordu; kirik WAV fark edilmiyordu."""
+    """BUG-datasets-8: analysis was never queued; a broken WAV went unnoticed."""
     from app.workers import tasks
 
     rows = [
@@ -552,8 +552,8 @@ async def test_audio_analysis_without_libsndfile_is_reported_not_crashed(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Paket var ama kutuphane yok (aarch64 tekerlegi): import OSError atar.
-    Analiz cokmemeli; "olculmedi" olarak kaydedilmeli."""
+    """The package exists but the library does not (aarch64 wheel): import raises OSError.
+    The analysis must not crash; it must be recorded as "not measured"."""
     import importlib.abc
     import sys
 
@@ -588,7 +588,7 @@ async def test_audio_analysis_without_libsndfile_is_reported_not_crashed(
     assert "soundfile" in stats["audio_analysis"]["reason"]
 
 
-# --- Etiketleme -----------------------------------------------------------------
+# --- Labeling -------------------------------------------------------------------
 
 
 async def _label_project(
@@ -629,7 +629,7 @@ async def _annotate_first(
 async def test_multi_label_export_is_valid_and_second_export_is_refused(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-labeling-1 ve BUG-labeling-5."""
+    """BUG-labeling-1 and BUG-labeling-5."""
     from app.services.dataset_pipeline import process_version
 
     project_id = str(seeded["project_id"])
@@ -662,7 +662,7 @@ async def test_multi_label_export_is_valid_and_second_export_is_refused(
 async def test_kind_must_match_the_source_format(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-labeling-4: instruction verisinden bos metinli siniflandirma gorevleri aciliyordu."""
+    """BUG-labeling-4: classification tasks with empty text were created from instruction data."""
     project_id = str(seeded["project_id"])
     _, version_id = await _dataset(client, researcher_headers, project_id, "instruction")
     rows = [{"instruction": f"soru {i}", "input": None, "output": f"cevap {i}"} for i in range(5)]
@@ -676,7 +676,7 @@ async def test_kind_must_match_the_source_format(
 async def test_transcript_export_carries_the_audio_files(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-labeling-3: WAV'lar yeni versiyona tasinmiyor, cikti `asset_not_found` oluyordu."""
+    """BUG-labeling-3: WAVs were not carried over to the new version; output: `asset_not_found`."""
     from app.services.dataset_pipeline import process_version
 
     project_id = str(seeded["project_id"])
@@ -714,15 +714,15 @@ async def test_transcript_export_carries_the_audio_files(
     assert (await process_version(uuid.UUID(new_id)))["status"] == "ready"
     version = await _version(client, researcher_headers, new_id)
     assets = [f for f in version["files"] if f["role"] == "asset"]
-    assert len(assets) == 2  # yalnizca disa aktarilan satirlarin sesleri
+    assert len(assets) == 2  # only the audio of the exported rows
 
 
 async def test_the_transcript_player_gets_a_signed_audio_address(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Oynatici `<audio src>` Authorization gonderemez: yonlendiren uc 401 donuyordu.
+    """The player's `<audio src>` cannot send Authorization: the redirecting endpoint returned 401.
 
-    Arayuz adresi kimlikle `audio-url`'den alir; ses S3'ten dogrudan okunur.
+    The UI gets the address from `audio-url` with credentials; the audio is read directly from S3.
     """
     import httpx
 
@@ -759,7 +759,7 @@ async def test_the_transcript_player_gets_a_signed_audio_address(
         )
     ).json()
 
-    # Tarayicinin `<audio>` istegi: kimlik basligi yok.
+    # The browser's `<audio>` request: no auth header.
     assert (await client.get(f"/api/v1/labeling/tasks/{task['id']}/audio")).status_code == 401
 
     response = await client.get(
@@ -774,7 +774,7 @@ async def test_the_transcript_player_gets_a_signed_audio_address(
     assert audio.content == f"RIFF-{task['payload_json']['audio_path']}".encode()
 
 
-# --- Uzak import -------------------------------------------------------------------
+# --- Remote import -----------------------------------------------------------------
 
 
 async def test_failed_import_keeps_its_reason_and_revalidate_retries_the_import(
@@ -784,7 +784,7 @@ async def test_failed_import_keeps_its_reason_and_revalidate_retries_the_import(
     monkeypatch: pytest.MonkeyPatch,
     _no_queue: list[tuple[str, tuple[Any, ...]]],
 ) -> None:
-    """BUG-import-4/5: olmayan split -> acik hata; 'yeniden dogrula' nedeni silmez."""
+    """BUG-import-4/5: missing split -> explicit error; 'revalidate' does not clear the reason."""
     from app.services import dataset_import
     from app.workers import import_runner
 
@@ -831,8 +831,8 @@ async def test_malformed_source_ref_is_422_even_when_disk_is_full(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Hatali istek, kaynak durumundan bagimsiz olarak 422 almali. Kimlik eskiden
-    veri seti olusturulduktan SONRA denetleniyordu: dolu diskte 507 donuyordu."""
+    """A bad request must get 422 regardless of the source state. Credentials used to be
+    checked AFTER the dataset was created: on a full disk it returned 507."""
     from app.core.errors import ResourceExhaustedError
     from app.services import datasets as dataset_service
 
@@ -870,7 +870,7 @@ async def test_import_records_counts_and_provenance(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-import-1/2: kartta kaynak, API'de alinan/atlanan satir sayisi."""
+    """BUG-import-1/2: the source on the card, imported/skipped row counts in the API."""
     from app.services import dataset_import
     from app.services.dataset_pipeline import process_version
     from app.workers import import_runner
@@ -916,7 +916,7 @@ async def test_import_keeps_extra_columns_and_drops_duplicates(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """RAG korpusu: 12 soru, 3 kanun metni -> 3 satir; kaynak adi satirda kalir."""
+    """RAG corpus: 12 questions, 3 law texts -> 3 rows; the source name stays on the row."""
     from app.core.config import settings
     from app.models.dataset import DatasetFile
     from app.services import dataset_import, storage
@@ -987,7 +987,7 @@ async def test_import_keeps_extra_columns_and_drops_duplicates(
     assert "Cikarilan tekrar satir" in card and "`kaynak`" in card
 
 
-# --- Silme ve versiyon farki ---------------------------------------------------------
+# --- Deletion and version diff ------------------------------------------------------
 
 
 async def _object_count(prefix: str) -> int:
@@ -1028,9 +1028,9 @@ async def test_version_delete_rules_and_objects(
         json={"confirm_name": f"{name} v2"},
         headers=researcher_headers,
     )
-    assert by_researcher.status_code == 403  # hazir versiyon: yalnizca yonetici
+    assert by_researcher.status_code == 403  # ready version: admin only
 
-    # Etiketleme projesinin kaynagi olan versiyon silinemez (soy agaci).
+    # A version that is the source of a labeling project cannot be deleted (lineage).
     assert (await _label_project(client, researcher_headers, project_id, v1)).status_code == 201
     in_use = await client.post(
         f"/api/v1/dataset-versions/{v1}/delete",
@@ -1046,7 +1046,7 @@ async def test_version_delete_rules_and_objects(
     )
     assert deleted.status_code == 200, deleted.text
     assert await _object_count(prefix) == 0
-    # v1 dokunulmadan kalir (`.../v1` oneki `v1x`i kapsamaz, tersi de).
+    # v1 stays untouched (the `.../v1` prefix does not cover `v1x`, nor the reverse).
     assert await _object_count(f"projects/{project_id}/datasets/{dataset_id}/v1/") >= 2
     assert (
         await client.get(f"/api/v1/dataset-versions/{v2}", headers=researcher_headers)
@@ -1105,7 +1105,7 @@ async def test_dataset_delete_purges_objects_and_frees_the_name(
             .all()
         )
     assert any(entry.detail_json.get("mode") == "purge" for entry in logged)
-    # Kalici silmeden sonra ad yeniden kullanilabilir.
+    # After permanent deletion the name can be reused.
     reused, _ = await _dataset(client, researcher_headers, project_id, name=name)
     assert reused != dataset_id
 
@@ -1138,7 +1138,7 @@ async def test_version_diff(
             f"/api/v1/datasets/{dataset_id}/versions", json={}, headers=researcher_headers
         )
     ).json()["id"]
-    rows = _tc_rows(20)[1:] + _tc_rows(3, start=500)  # 1 cikti, 3 eklendi
+    rows = _tc_rows(20)[1:] + _tc_rows(3, start=500)  # 1 removed, 3 added
     await _upload(client, researcher_headers, v2, _jsonl(rows))
     assert (await _validate(client, researcher_headers, v2))["status"] == "ready"
     diff = await client.get(
@@ -1147,12 +1147,12 @@ async def test_version_diff(
     assert diff.status_code == 200, diff.text
     body = diff.json()
     assert body["added_rows"] == 3 and body["removed_rows"] == 1 and body["unchanged_rows"] == 19
-    assert body["split_changes"]["moved_rows"] == 0  # ortak satirlar ayni split'te kalir
+    assert body["split_changes"]["moved_rows"] == 0  # shared rows stay in the same split
     assert len(body["examples"]["added"]) == 3 and len(body["examples"]["removed"]) == 1
     assert body["examples"]["removed"][0]["data"]["text"] == _tc_rows(1)[0]["text"]
 
 
-# --- Kota ---------------------------------------------------------------------------
+# --- Quota --------------------------------------------------------------------------
 
 
 async def test_dataset_uploads_count_toward_the_storage_quota(
@@ -1191,7 +1191,7 @@ async def test_uploads_are_refused_over_the_disk_threshold(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Veri seti yuklemesi disk esigine de sayilir (eskiden yalnizca egitim reddediliyordu)."""
+    """Dataset uploads also count toward the disk threshold (only training was rejected before)."""
     from app.services import datasets as dataset_service
 
     class _Full:
@@ -1218,7 +1218,7 @@ async def test_uploads_are_refused_over_the_disk_threshold(
 async def test_label_studio_export_is_paged(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-perf-2: 100 bin gorevlik projenin disa aktarimi sayfalanabilir."""
+    """BUG-perf-2: the export of a project with 100k tasks can be paginated."""
     project_id = str(seeded["project_id"])
     _, version_id = await _ready_dataset(client, researcher_headers, project_id, _tc_rows(6))
     lp_id = (await _label_project(client, researcher_headers, project_id, version_id)).json()["id"]
@@ -1232,7 +1232,7 @@ async def test_label_studio_export_is_paged(
 
 
 def test_growing_list_endpoints_take_a_limit() -> None:
-    """BUG-perf-2 (veri seti/etiketleme uclari)."""
+    """BUG-perf-2 (dataset/labeling endpoints)."""
     from app.main import create_app
 
     spec = create_app().openapi()
@@ -1245,7 +1245,7 @@ def test_growing_list_endpoints_take_a_limit() -> None:
         assert {"limit", "offset"} <= names, path
 
 
-# --- Export: silme ve iptal ------------------------------------------------------------
+# --- Export: deletion and cancellation ------------------------------------------------
 
 
 @pytest.fixture
@@ -1374,7 +1374,7 @@ async def test_export_delete_removes_objects_and_is_audited(
 
 
 class _FakeProvider:
-    """Iptal edilene kadar kosan bir konteyner."""
+    """A container that runs until it is cancelled."""
 
     kind = "fake"
 
@@ -1412,7 +1412,7 @@ async def test_cancelling_a_running_export_stops_it(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """BUG-evalexp-15: iptal yalnizca bayrakti; export sonuna kadar kosup `completed` oluyordu."""
+    """BUG-evalexp-15: cancel was only a flag; the export ran to the end and became `completed`."""
     from app.core.config import settings
     from app.db.session import session_scope
     from app.models.outputs import ExportJob

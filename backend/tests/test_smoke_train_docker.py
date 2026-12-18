@@ -1,8 +1,9 @@
-"""`make smoke-train-docker` (M7): konteyner yolu duman testinin kendisi.
+"""`make smoke-train-docker` (M7): the container-path smoke test itself.
 
-Bu makinede NVIDIA ve egitim imajlari yok; betigin karar veren saf parcalari
-(onkosul yorumu, calisma alani, sonuc yorumu) ve Makefile hedefi denetlenir.
-Gercek kosu hedef makinede yapilir (docs/hardware/nvidia-linux.tr.md, docs/hardware/dgx-spark.tr.md).
+This machine has no NVIDIA and no training images; the pure decision-making parts
+of the script (prerequisite check, workspace, result check) and the Makefile target
+are checked. The real run is done on the target machine (docs/hardware/nvidia-linux.tr.md,
+docs/hardware/dgx-spark.tr.md).
 """
 
 from __future__ import annotations
@@ -83,7 +84,7 @@ def test_each_missing_prerequisite_is_named(
 
 
 def test_the_toolkit_hook_without_a_runtime_entry_is_enough(smoke: Any) -> None:
-    """DGX OS 7.4 (Spark): `nvidia` calisma zamani kaydi yok, worker GPU'yu goruyor."""
+    """DGX OS 7.4 (Spark): no `nvidia` runtime registered, the worker sees the GPU."""
     assert smoke.prerequisite_problems(_ready(smoke, nvidia_runtime=False)) == []
 
 
@@ -105,7 +106,7 @@ def test_the_workspace_matches_what_the_runner_writes(smoke: Any, tmp_path: Path
     assert written["base_model"] == {"hf_id": smoke.TINY_CAUSAL}
     assert written["artifact_prefix"] == "smoke/rid"
     assert written["config"]["max_steps"] == 5
-    # GPU'da `auto` 4-bit'e cozulur: bitsandbytes yolu da denenir.
+    # On a GPU `auto` resolves to 4-bit: the bitsandbytes path is tried too.
     assert written["config"]["quantization"] == "4bit-nf4"
     rows = (tmp_path / "data" / "cyber_sft_instruction.jsonl").read_text().splitlines()
     splits = (tmp_path / "data" / "_splits.jsonl").read_text().splitlines()
@@ -120,7 +121,7 @@ def test_a_cpu_workspace_avoids_bitsandbytes(smoke: Any, tmp_path: Path) -> None
 
 
 def test_the_cpu_tabular_case_needs_no_model(smoke: Any, tmp_path: Path) -> None:
-    """CUDA imaji derlenemeyen makinede (Mac, CPU sunucu) konteyner yolu ve P7."""
+    """On a machine that cannot build the CUDA image (Mac, CPU server): container path and P7."""
     payload = smoke.build_workspace(
         tmp_path, smoke.CASES["tabular-classification"], "rid", gpu=False
     )
@@ -141,7 +142,7 @@ def test_the_hardening_verdict(smoke: Any) -> None:
         "Privileged": False,
     }
     assert smoke.hardening_problems(hardened, read_only_expected=True) == []
-    # Eski konteyner ayarlari (P7 oncesi): her eksik ayri soylenir.
+    # Old container settings (before P7): each missing one is reported separately.
     old = {"IpcMode": "host", "CapDrop": None, "SecurityOpt": None, "PidsLimit": 0}
     problems = smoke.hardening_problems(old, read_only_expected=True)
     assert len(problems) == 5, problems
@@ -172,7 +173,7 @@ def test_the_make_target_runs_the_script_inside_the_worker() -> None:
     ).stdout
     assert "exec -T worker-gpu" in out
     assert "--case llm-sft-lora --cpu < scripts/smoke_train_docker.py" in out
-    # Katmanlari (Spark dahil) kurulum profili secer; hedef sarmalayiciyi cagirir.
+    # The install profile picks the layers (Spark included); the target calls the wrapper.
     assert "./scripts/compose.sh exec -T worker-gpu" in out
     spark_files = subprocess.run(
         ["bash", "scripts/compose.sh", "--print-files"],  # noqa: S607
@@ -186,10 +187,10 @@ def test_the_make_target_runs_the_script_inside_the_worker() -> None:
 
 
 def test_the_unsloth_case_uses_a_model_its_kernels_accept(smoke: Any, tmp_path: Path) -> None:
-    """tiny-random Llama'nin kafa boyutu 4; xformers 8'in katini ister.
+    """tiny-random Llama has head size 4; xformers needs a multiple of 8.
 
-    `make smoke-train-docker UNSLOTH=1` bu yuzden ilk adimda dusuyordu (Arch,
-    RTX 4060). Hugging Face yolu ayni kucuk modelle kalir.
+    That is why `make smoke-train-docker UNSLOTH=1` failed at the first step (Arch,
+    RTX 4060). The Hugging Face path keeps the same small model.
     """
     case = smoke.CASES["llm-sft-lora"]
     unsloth = smoke.build_workspace(tmp_path / "u", case, "rid", gpu=True, backend="unsloth")

@@ -1,33 +1,33 @@
-"""Yargic ile INSAN referansi arasindaki uyum.
+"""Agreement between the judge and a HUMAN reference.
 
-Neden bu modul var
-------------------
-Yargicin gecerliligi bugune kadar yalnizca KENDI ic tutarliligina
-dayaniyordu: determinizm, puan dagilimi, okunabilirlik, pozisyon
-yanliligi. Hepsi gerekli, hicbiri yeterli degil. Bir yargic tutarli,
-tarafsiz ve okunabilir olup yine de YANLIS olabilir - tutarli bicimde
-yanlis.
+Why this module exists
+----------------------
+Until now the judge's validity rested only on its OWN internal
+consistency: determinism, score distribution, readability, position
+bias. All are necessary, none is sufficient. A judge can be consistent,
+unbiased and readable and still be WRONG - consistently
+wrong.
 
-Bunu ancak disaridan bir olcut soyleyebilir. Burada o olcut, ayni
-orneklere insanin verdigi puandir.
+Only an external yardstick can tell this. Here that yardstick is the
+score a human gives to the same samples.
 
-Iki tarafin BAGIMSIZ olmasi sart
---------------------------------
-Etiketleyici yargicin puanini GORMEZ. Gorseydi verdigi puan ona
-demirlenir ve kappa uyumu degil, ETKIYI olcerdi. Bu yuzden gorev yuku
-(`_task_payload`) yargic puanini tasimaz; puanlar kappa hesaplanirken
-tahmin dosyasindan ayrica okunur.
+The two sides must be INDEPENDENT
+---------------------------------
+The labeler does NOT SEE the judge's score. If they did, their score would
+anchor on it and kappa would measure INFLUENCE, not agreement. So the task
+payload (`_task_payload`) does not carry the judge score; the scores are
+read separately from the predictions file when kappa is computed.
 
-Neden Cohen kappa, neden agirlikli
-----------------------------------
-Ham eslesme, iki tarafin rastgele de ayni puani verebilecegini yok
-sayar. 1-5 olceginde korb korune tahmin bile kayda deger bir eslesme
-verir. Kappa sansa dusen kismi cikarir.
+Why Cohen's kappa, why weighted
+-------------------------------
+Raw matching ignores that the two sides may give the same score by
+chance. On a 1-5 scale even blind guessing gives a notable match.
+Kappa removes the part due to chance.
 
-Agirlikli olmasinin nedeni olcegin SIRALI olmasidir: 4 yerine 5 demek
-ile 1 yerine 5 demek ayni anlasmazlik degildir. Agirliksiz kappa ikisini
-de "uyusmadi" sayar ve rubrik puanlarinda gercek uyumu oldugundan kotu
-gosterir.
+It is weighted because the scale is ORDINAL: saying 5 instead of 4
+is not the same disagreement as saying 5 instead of 1. Unweighted kappa
+counts both as "no match" and makes the real agreement on rubric scores
+look worse than it is.
 """
 
 from __future__ import annotations
@@ -49,14 +49,14 @@ from app.services import evaluation as evaluation_service
 
 log = get_logger(__name__)
 
-# Referans kumesinin varsayilan buyuklugu. Kappa'nin kendisi az ornekte
-# gurultudur (bkz. agreement.MIN_ITEMS); ama her ornek bir insan
-# dakikasidir. 50, ikisi arasinda savunulabilir bir orta noktadir.
+# Default size of the reference set. Kappa itself is noise with few
+# samples (see agreement.MIN_ITEMS); but each sample is a human
+# minute. 50 is a defensible middle point between the two.
 DEFAULT_SAMPLE_SIZE = 50
 
-# Ornekleme seed'i. Sabit olmasi kasitli: ayni degerlendirmeden iki kez
-# referans kumesi uretilirse AYNI ornekler secilir ve iki kappa
-# karsilastirilabilir olur.
+# Sampling seed. Fixed on purpose: if a reference set is generated twice
+# from the same evaluation, the SAME samples are picked and the two kappas
+# are comparable.
 DEFAULT_SEED = 42
 
 DEFAULT_GUIDELINE = """# Yargic referans kumesi - etiketleme yonergesi
@@ -95,10 +95,10 @@ async def build_reference_project(
     guideline_md: str | None = None,
     name: str | None = None,
 ) -> LabelProject:
-    """Tamamlanmis bir degerlendirmeden insan referans kumesi uretir.
+    """Generates a human reference set from a completed evaluation.
 
-    Yalnizca YARGICIN PUANLADIGI ornekler secilir: puanlanmamis bir
-    ornekte karsilastirilacak bir sey yoktur.
+    Only samples THE JUDGE SCORED are picked: in an unscored sample
+    there is nothing to compare.
     """
     results = eval_run.results_json or {}
     judge_block = results.get("judge")
@@ -125,8 +125,8 @@ async def build_reference_project(
     if sample_size < 1:
         raise ValidationError("Ornek sayisi en az 1 olmalidir.", code="invalid_sample_size")
     rng = random.Random(seed)
-    # Seed'li ve SIRALI ornekleme: ayni degerlendirmeden iki kez uretilen
-    # kume ayni olur, yoksa iki kappa karsilastirilamazdi.
+    # Seeded and ORDERED sampling: a set generated twice from the same evaluation
+    # is the same, otherwise the two kappas could not be compared.
     indices = sorted(rng.sample(range(len(scored)), k=min(sample_size, len(scored))))
     rows = [scored[i] for i in indices]
 
@@ -145,8 +145,8 @@ async def build_reference_project(
         kind=LabelTaskKind.JUDGE_SCORE,
         source_dataset_version_id=suite.dataset_version_id,
         label_schema={
-            # Olcek yargicinkiyle AYNI; kappa ancak ayni kategori kumesi
-            # uzerinde hesaplanabilir.
+            # The scale is the SAME as the judge's; kappa can only be computed
+            # over the same set of categories.
             "scale": list(scale),
             "criterion": criterion,
             "version": "1",
@@ -164,11 +164,11 @@ async def compute(
     *,
     weights: str = "linear",
 ) -> dict[str, Any]:
-    """Insan puanlari ile yargic puanlarini esleyip uyumu olcer.
+    """Matches human scores with judge scores and measures agreement.
 
-    Eslesme `prediction_id` uzerinden yapilir. Yargicin puani gorevin
-    yukunde DEGILDIR (bkz. modul aciklamasi); tahmin dosyasindan burada
-    okunur.
+    Matching is done on `prediction_id`. The judge's score is NOT in the
+    task payload (see the module docstring); it is read here from the
+    predictions file.
     """
     if label_project.kind != str(LabelTaskKind.JUDGE_SCORE):
         raise ValidationError(
@@ -202,8 +202,8 @@ async def compute(
     unmatched = 0
     for task, annotation in pairs:
         if annotation.is_uncertain:
-            # "Emin degilim", bir puan DEGILDIR. Ortalamaya ya da uyuma
-            # katmak, olculmemis bir yargiyi olculmus saymak olurdu.
+            # "Not sure" is NOT a score. Adding it to the average or the
+            # agreement would count an unmeasured judgment as measured.
             uncertain += 1
             continue
         prediction_id = str((task.payload_json or {}).get("prediction_id"))
@@ -212,10 +212,10 @@ async def compute(
         if judge_value is None or not isinstance(human_value, int):
             unmatched += 1
             continue
-        # Yargic puani olcut ortalamasidir ve ondalikli olabilir; insan
-        # tam sayi verir. Ayni kategori kumesine getirmek icin
-        # yuvarlanir - aksi halde hicbir deger eslesmez ve kappa
-        # yapay olarak sifira iner.
+        # The judge score is a criteria average and may be fractional; the human
+        # gives an integer. It is rounded to bring it to the same set of
+        # categories - otherwise no value matches and kappa
+        # drops to zero artificially.
         judge_scores.append(round(judge_value))
         human_scores.append(int(human_value))
 
@@ -246,11 +246,11 @@ async def compute(
 async def attach_to_evaluation(
     session: AsyncSession, label_project: LabelProject
 ) -> dict[str, Any]:
-    """Uyum raporunu degerlendirmeye yazar ve gecerlilik hukmunu YENILER.
+    """Writes the agreement report to the evaluation and RENEWS the validity verdict.
 
-    Hukum yenilenmezse yargic "olculmedi" damgasini tasimaya devam
-    ederdi - olcum yapilmis olmasina ragmen. Iki yerde tutulan bir
-    durum, bu depoda tekrar eden hata sinifidir.
+    If the verdict were not renewed, the judge would keep carrying the
+    "not measured" stamp - even though the measurement was made. State
+    kept in two places is a recurring bug class in this repo.
     """
     report = await compute(session, label_project)
     eval_run = (

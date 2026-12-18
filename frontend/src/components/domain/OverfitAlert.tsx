@@ -5,15 +5,15 @@ import { type ChartSeries } from '@/components/charts/MetricChart'
 import { Alert } from '@/components/ui/feedback'
 import { detectOverfit } from '@/lib/overfit'
 
-/** Kilavuzdaki bolum: "Dogrulama kaybi yukseliyor (asiri ogrenme)". */
+/** Guide section: "Dogrulama kaybi yukseliyor (asiri ogrenme)". */
 export const OVERFIT_GUIDE_PATH =
   '/app/docs/egitim-parametreleri#dogrulama-kaybi-yukseliyor-asiri-ogrenme'
 
 const loss = (value: number) => value.toFixed(4)
 
 /**
- * Dogrulama kaybi art arda iyilesmezken egitim kaybi dusuyorsa uyarir.
- * Kosu surerken de gosterilir: kullanici erken mudahale edebilsin.
+ * Warns when the training loss falls while the validation loss keeps failing to improve.
+ * Also shown while the run is in progress, so the user can step in early.
  */
 export function OverfitAlert({
   series,

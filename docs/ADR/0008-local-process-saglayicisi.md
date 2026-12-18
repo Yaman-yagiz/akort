@@ -1,84 +1,88 @@
-# ADR-0008: Apple Silicon için `local-process` sağlayıcısı
+# ADR-0008: A `local-process` provider for Apple Silicon
 
-**Durum:** Kabul · **Tarih:** 2026-09
+**Status:** Accepted · **Date:** 2026-09
 
-## Bağlam
+## Context
 
-Sözleşmenin değişmez kurallarından biri: *"Eğitimi FastAPI process'inde çalıştırma.
-Eğitim yalnızca ayrı worker container'ında koşar."* Bu kural NVIDIA hedef makinesinde
-(NVIDIA GPU + Linux) sorunsuz uygulanır: NVIDIA Container Toolkit GPU'yu konteynere geçirir.
+One of the fixed rules of the contract: *"Do not run training in the FastAPI process.
+Training runs only in a separate worker container."* On the NVIDIA target machine
+(NVIDIA GPU + Linux) this rule works without trouble: the NVIDIA Container Toolkit passes
+the GPU into the container.
 
-Apple Silicon'da bu mümkün değildir. Docker Desktop macOS'ta ayrı bir Linux VM çalıştırır
-ve Metal (MPS) cihazı bu VM'e geçirilemez. Konteyner içinde PyTorch sessizce CPU'ya düşer:
-eğitim "çalışır" ama 10-50 kat yavaştır ve kullanıcı nedenini göremez.
+On Apple Silicon this is not possible. Docker Desktop on macOS runs a separate Linux VM,
+and the Metal (MPS) device cannot be passed into that VM. Inside the container PyTorch
+silently falls back to the CPU: training "works" but is 10-50 times slower, and the user
+cannot see why.
 
-İki seçenek vardı: (a) Mac'te eğitimi hiç desteklememek, (b) konteyner kuralını yalnızca
-bu platform için gevşetmek.
+There were two options: (a) not support training on a Mac at all, (b) relax the container
+rule for this platform only.
 
-## Karar
+## Decision
 
-`local-process` adında üçüncü bir `ComputeProvider` eklendi. Eğitimi host üzerinde ayrı
-bir **alt process** olarak çalıştırır. Konteyner kuralı **yalnızca MPS/CPU için**
-gevşetilir; NVIDIA'da `local-docker` zorunlu kalır.
+A third `ComputeProvider` named `local-process` was added. It runs training on the host
+as a separate **child process**. The container rule is relaxed **only for MPS/CPU**; on
+NVIDIA, `local-docker` stays mandatory.
 
-Konteyner izolasyonu bırakıldığı için allowlist kontrolü tek savunma hattıdır ve
-konteyner runner'ıyla **aynı sınırları** uygular:
+Because container isolation is dropped, the allowlist check is the only line of defence,
+and it applies **the same limits** as the container runner:
 
-- Çalıştırılacak betik yalnızca repoda versiyonlanmış şablon registry'sinden gelir.
-  Kullanıcıdan gelen hiçbir dize komut olarak yürütülmez.
-- `entrypoint` `python -u /app/<betik>.py` biçiminde olmak zorundadır; `bash`, `sh`,
-  `node` gibi her şey reddedilir.
-- Şablon anahtarı `_TEMPLATE_DIRECTORIES` allowlist'ine karşı doğrulanır; çözülen yol
-  `training/` ağacının dışına çıkamaz.
-- Process kabuk **olmadan** (`create_subprocess_exec`), açıkça listelenmiş sınırlı bir
-  ortam değişkeni kümesiyle, kendi process grubunda başlatılır. Host ortamı olduğu gibi
-  aktarılmaz.
-- İptal SIGTERM → SIGKILL sırasıyla process grubuna uygulanır.
+- The script to run comes only from the template registry versioned in the repo. No
+  string from the user is executed as a command.
+- `entrypoint` must have the form `python -u /app/<script>.py`; anything else, such as
+  `bash`, `sh` or `node`, is rejected.
+- The template key is validated against the `_TEMPLATE_DIRECTORIES` allowlist; the
+  resolved path cannot leave the `training/` tree.
+- The process is started **without** a shell (`create_subprocess_exec`), with an
+  explicitly listed, limited set of environment variables, in its own process group. The
+  host environment is not passed through as is.
+- Cancellation sends SIGTERM → SIGKILL, in that order, to the process group.
 
-Sağlayıcı **konteyner içinde çalıştırılırsa açıkça hata verir**: worker'ın da host
-üzerinde olması gerekir (`make worker-host`). Sessizce CPU'ya düşmek yerine durmak
-tercih edildi.
+The provider **fails with a clear error if it is run inside a container**: the worker
+must also be on the host (`make worker-host`). Stopping was preferred over silently
+falling back to the CPU.
 
-## Sonuçlar
+## Consequences
 
-- Apple Silicon'da gerçek MPS eğitimi mümkün. `bitsandbytes` CUDA'ya bağlı olduğu için
-  4-bit/8-bit QLoRA yoktur; kapasite hesaplayıcı bunu `bitsandbytes_unavailable` engeliyle
-  açıkça söyler ve `none-bf16` önerir.
-- `sample_gpu()` ölçüm yoksa **`None` döner**; sahte VRAM değeri üretmez.
-- Güvenlik yüzeyi genişledi: konteyner izolasyonu yok. Karşılığında allowlist testleri
-  (`tests/test_local_process.py`) path traversal, kabuk enjeksiyonu ve registry dışı
-  şablon denemelerini kapsar.
-- Linux + NVIDIA makineler etkilenmez; orada `local-docker` varsayılan ve zorunludur.
+- Real MPS training is possible on Apple Silicon. Because `bitsandbytes` depends on CUDA,
+  there is no 4-bit/8-bit QLoRA; the capacity calculator says so clearly with the
+  `bitsandbytes_unavailable` blocker and suggests `none-bf16`.
+- `sample_gpu()` **returns `None`** when there is no measurement; it does not produce a
+  fake VRAM value.
+- The security surface grew: there is no container isolation. In return, the allowlist
+  tests (`tests/test_local_process.py`) cover path traversal, shell injection and
+  attempts to use templates outside the registry.
+- Linux + NVIDIA machines are not affected; there `local-docker` is the default and is
+  mandatory.
 
-## Güncelleme (2026-09-19): gerçek koşudan çıkan üç düzeltme
+## Update (2026-09-19): three fixes from a real run
 
-Sağlayıcı ilk kez platform üzerinden gerçek bir eğitimde kullanıldığında üç
-şey ortaya çıktı.
+When the provider was first used for a real training run through the platform, three
+things came to light.
 
-**1. Birleşik bellekte "VRAM" ölçümü yanlıştı.** Host ajanı Apple Silicon'da
-`memory_used_mb` olarak *tüm sistemin* kullandığı RAM'i bildiriyor. Bu değer
-koşunun tepe VRAM'i diye kaydedilince, 2,6 GB tahmin edilen bir koşu
-**35.865 MB** kullanmış görünüyordu. Sağlayıcı artık birleşik bellekli
-host'larda eğitim process ağacının ayak izini ölçüyor: aynı koşu **3.057 MB**
-raporluyor. Ölçülecek process yoksa sistem geneline geri düşmez, `None` döner.
+**1. The "VRAM" measurement on unified memory was wrong.** On Apple Silicon the host
+agent reports the RAM used by *the whole system* as `memory_used_mb`. When this value
+was recorded as the run's peak VRAM, a run estimated at 2.6 GB appeared to use
+**35,865 MB**. On unified-memory hosts the provider now measures the footprint of the
+training process tree: the same run reports **3,057 MB**. If there is no process to
+measure, it does not fall back to the system-wide value; it returns `None`.
 
-**2. Ölçülemeyen GPU kullanımı sıfır olarak yazılıyordu.** macOS ayrıcalık
-olmadan GPU meşguliyetini raporlamaz. `GpuSample.utilization_percent` artık
-`float | None`; `gpu_telemetry.utilization_percent` kolonu migration 0005 ile
-nullable yapıldı. Arayüz ve model kartı bu durumda `—` / "not recorded"
-gösteriyor. Gerçek eğitim sırasında grafikte düz bir %0 çizgisi görmek,
-Bölüm 0.2'nin yasakladığı uydurma metriktir.
+**2. GPU utilization that could not be measured was written as zero.** macOS does not
+report GPU busyness without privileges. `GpuSample.utilization_percent` is now
+`float | None`; the `gpu_telemetry.utilization_percent` column was made nullable with
+migration 0005. In this case the interface and the model card show `—` / "not
+recorded". Seeing a flat 0% line on the chart during real training is a made-up metric,
+which Section 0.2 forbids.
 
-**3. Export'lar bu sağlayıcıyla hiç çalışamıyordu.** `_TEMPLATE_DIRECTORIES`
-yalnızca eğitim şablonlarını içeriyordu. Host üzerinde dürüstçe koşabilecek
-üç hedef eklendi: `adapter-only`, `merged-safetensors`, `huggingface-hub`.
-`gguf`/`ollama-modelfile` (llama.cpp yalnızca imajda) ve `vllm-ready`
-(CUDA ister) **kasıtlen dışarıda** — çalıştırılmadan önce açık bir hatayla
-reddedilirler, yarım çalışıp kafa karıştırmazlar.
+**3. Exports could never run with this provider.** `_TEMPLATE_DIRECTORIES` contained
+only training templates. Three targets that can honestly run on the host were added:
+`adapter-only`, `merged-safetensors`, `huggingface-hub`. `gguf`/`ollama-modelfile`
+(llama.cpp is only in the image) and `vllm-ready` (needs CUDA) are **deliberately left
+out** — they are rejected with a clear error before they run, instead of half running
+and causing confusion.
 
-Buna bağlı olarak `training/export/export.py` iki konteyner varsayımından
-kurtarıldı: çalışma alanı artık `WORKSPACE` ortam değişkeninden okunuyor
-(`/workspace` yalnızca varsayılan), ve `export` paketinin kökü `sys.path`'in
-başına alınıyor — host'ta betiğin kendi dizini `sys.path[0]` olduğu için
-`export.py` dosyası `export` paketini gölgeliyor ve
-`'export' is not a package` hatası veriyordu.
+Related to this, `training/export/export.py` was freed from two container assumptions:
+the workspace is now read from the `WORKSPACE` environment variable (`/workspace` is
+only the default), and the root of the `export` package is put at the front of
+`sys.path` — on the host the script's own directory is `sys.path[0]`, so the
+`export.py` file shadowed the `export` package and raised
+`'export' is not a package`.

@@ -20,8 +20,8 @@ function cosine(a: number[], b: number[]): number {
 }
 
 /**
- * Gomme / yeniden siralama oturumu: sohbet yerine dogrudan sinama. Belgelerle
- * sohbet bu oturumu kullanir (sorgunun gommesi, adaylarin puani).
+ * Embedding / reranking session: direct testing instead of chat. Chat with
+ * documents uses this session (embedding the query, scoring the candidates).
  */
 export function PoolingPlayground({ session }: { session: InferenceSession }) {
   const { t } = useTranslation()

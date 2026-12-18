@@ -13,7 +13,7 @@ import {
 } from './format'
 
 afterEach(() => {
-  // Varsayilan dil Ingilizce'dir; her test kendi dilini acikca secer.
+  // The default language is English; every test picks its language explicitly.
   setFormatLocale('en')
 })
 
@@ -26,8 +26,8 @@ describe('bicimlendirme yardimcilari', () => {
   })
 
   it('bayt degerlerini ikili (IEC) birimlerle olceklendirir', () => {
-    // Hesap 1024 tabanlidir; birim adi da bunu soyler (sunucudaki
-    // `GB = 1024**3` tanimiyla ayni sayi, dogru adla).
+    // The calculation is base 1024; the unit name says so too (the same number as
+    // the server's `GB = 1024**3` definition, with the correct name).
     expect(formatBytes(0)).toBe('0 B')
     expect(formatBytes(512)).toBe('512 B')
     expect(formatBytes(1024)).toBe('1 KiB')
@@ -35,9 +35,9 @@ describe('bicimlendirme yardimcilari', () => {
     expect(formatBytes(443.5 * 1024 ** 2)).toBe('443.5 MiB')
     expect(formatBytes(5 * 1024 ** 3)).toBe('5 GiB')
     expect(formatBytes(2 * 1024 ** 4)).toBe('2 TiB')
-    // Canli disa aktarim (qa-clf-v1.zip): log ile ekran ayni birimi yazar.
+    // Live export (qa-clf-v1.zip): the log and the screen write the same unit.
     expect(formatBytes(91_826_611)).toBe('87.57 MiB')
-    // 1000 tabanli bir "GB" degil: 5e9 bayt 4,66 GiB'dir.
+    // Not a base-1000 "GB": 5e9 bytes is 4,66 GiB.
     expect(formatBytes(5e9)).toBe('4.66 GiB')
     expect(formatBytes(5 * 1024 ** 3)).not.toMatch(/\bGB\b/)
     setFormatLocale('tr')
@@ -94,8 +94,8 @@ describe('bicimlendirme yardimcilari', () => {
   })
 
   it('0-100 araligindaki yuzdeler ayni kuralla yazilir', () => {
-    // Disk "%80.1" (nokta, Turkce isaret) ve baska yerde "80%" yan yana
-    // duruyordu; tek yardimci iki dilde de tutarli bicim uretir.
+    // Disk "%80.1" (dot, Turkish sign) and "80%" elsewhere stood side by side;
+    // a single helper produces a consistent format in both languages.
     setFormatLocale('en')
     expect(formatPercentPoints(80.14, 1)).toBe('80.1%')
     setFormatLocale('tr')

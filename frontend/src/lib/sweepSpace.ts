@@ -2,11 +2,11 @@ import { HIDDEN_FIELDS, resolveType } from '@/lib/configSchema'
 import type { JsonSchema } from '@/lib/types'
 
 /**
- * Tarama arama uzayinin satir satir kurulmasi.
+ * Building the sweep search space row by row.
  *
- * Kullanici JSON yazmak zorunda kalmaz: her satir bir alan ve o alanin
- * denenecek degerleridir. Liste ya da (sayisal alanlarda) aralik verilir;
- * satirlar sunucunun bekledigi `search_space` nesnesine cevrilir
+ * The user does not have to write JSON: each row is a field and the values to
+ * try for it. A list or (for numeric fields) a range is given; the rows are
+ * turned into the `search_space` object the server expects
  * (`{"learning_rate": [1e-5, 5e-5], "lora_r": {"min": 8, "max": 32, "count": 3}}`).
  */
 
@@ -25,14 +25,14 @@ export interface SweepRow {
   id: string
   field: string
   mode: 'list' | 'range'
-  /** Sayisal liste: "2e-5, 5e-5, 1e-4". */
+  /** Numeric list: "2e-5, 5e-5, 1e-4". */
   list: string
-  /** Secenekli ya da mantiksal alanda secilen degerler ("true"/"false"). */
+  /** Selected values in a choice or boolean field ("true"/"false"). */
   choices: string[]
   min: string
   max: string
   count: string
-  /** Aralik logaritmik mi (ogrenme orani gibi buyukluk mertebesi taranan alanlar). */
+  /** Whether the range is logarithmic (fields swept by order of magnitude, like learning rate). */
   log: boolean
 }
 
@@ -48,9 +48,9 @@ export type SweepRowError =
   | 'range_log'
 
 /**
- * Genellikle taranan hiperparametreler once gelir: "Alan ekle" siradaki
- * alani bu sirayla onerir ve secicide de ustte durur. Kalanlar semanin
- * sirasini korur.
+ * Commonly swept hyperparameters come first: "Alan ekle" (Add field) suggests
+ * the next field in this order, and they also sit at the top of the picker.
+ * The rest keep the schema order.
  */
 const PREFERRED = [
   'learning_rate',
@@ -74,7 +74,7 @@ function preference(key: string): number {
   return index === -1 ? PREFERRED.length : index
 }
 
-/** Sayisal olmayan ya da ic ice (liste/nesne) alanlar taranmaz. */
+/** Non-numeric or nested (list/object) fields are not swept. */
 export function sweepableFields(schema: JsonSchema, excluded: Iterable<string> = []): SweepField[] {
   const skip = new Set([...HIDDEN_FIELDS, ...excluded])
   const fields: SweepField[] = []
@@ -91,7 +91,7 @@ export function sweepableFields(schema: JsonSchema, excluded: Iterable<string> =
       default: property.default,
     })
   }
-  // Array.prototype.sort kararlidir: esit onceliklerde sema sirasi korunur.
+  // Array.prototype.sort is stable: the schema order is kept for equal priorities.
   return fields.sort((a, b) => preference(a.key) - preference(b.key))
 }
 
@@ -119,7 +119,7 @@ export function newRow(field: SweepField | undefined): SweepRow {
     const values = [...new Set([Math.max(1, Math.round(value / 2)), value, value * 2])]
     return { ...base, list: values.join(', ') }
   }
-  // Ogrenme orani gibi kucuk degerler: yarisi, kendisi, iki kati.
+  // Small values such as the learning rate: half, itself, double.
   return { ...base, list: [value / 2, value, value * 2].map(compactNumber).join(', ') }
 }
 
@@ -127,7 +127,7 @@ function compactNumber(value: number): string {
   return Number(value.toPrecision(3)).toString()
 }
 
-/** Sablona gore acilista onerilen satirlar: ogrenme orani varsa o. */
+/** Rows suggested on open, based on the template: the learning rate, if present. */
 export function initialRows(fields: SweepField[]): SweepRow[] {
   const preferred = fields.find((field) => field.key === 'learning_rate') ?? fields[0]
   return preferred ? [newRow(preferred)] : []
@@ -153,7 +153,7 @@ function parseChoice(field: SweepField, choice: string): unknown {
   return choice
 }
 
-/** Bir satirin sunucuya gidecek degeri ya da hatasi. */
+/** The value of a row to send to the server, or its error. */
 export function rowValue(
   row: SweepRow,
   field: SweepField | undefined,

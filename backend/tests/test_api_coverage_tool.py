@@ -1,8 +1,8 @@
-"""Uc kapsama olcumu (scripts/api_coverage.py, tests/api_hits.py) dogru sayar mi.
+"""Does endpoint coverage measurement (scripts/api_coverage.py, tests/api_hits.py) count right.
 
-Olcum yanlis sayarsa "her uc test edildi" iddiasi bos kalir: kayit rota
-SABLONUNU tutmali, canli testin somut yolu dogru sablona eslenmeli ve yalnizca
-hata alan uc "basarili" sayilmamali.
+If the measurement counts wrong, the claim "every endpoint is tested" is hollow: a
+record must keep the route TEMPLATE, a live test's concrete path must map to the
+right template, and an endpoint that only got errors must not count as "successful".
 """
 
 from __future__ import annotations
@@ -51,10 +51,10 @@ def _app() -> FastAPI:
 
 
 async def test_the_recorder_keeps_the_route_template_and_the_status() -> None:
-    # Oturumun olcumu saklanip geri konur. Eskiden yalnizca temizleniyordu:
-    # olcum kosusunda bu dosyadan ONCE kosan testlerin kayitlari (test_api_audit,
-    # test_api_auth, ...) siliniyor ve facets, change-password, /health gibi
-    # uclar "hic cagrilmadi" gorunuyordu.
+    # The session's measurement is saved and put back. It used to be only cleared:
+    # in the measurement run the records of tests that ran BEFORE this file
+    # (test_api_audit, test_api_auth, ...) were deleted, and endpoints such as
+    # facets, change-password and /health showed as "never called".
     saved = {key: set(codes) for key, codes in api_hits.HITS.items()}
     api_hits.HITS.clear()
     try:

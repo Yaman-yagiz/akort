@@ -1,4 +1,4 @@
-"""Etiketleme integration testleri (Faz 6 kabul kriterleri)."""
+"""Labeling integration tests (Phase 6 acceptance criteria)."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ async def _ready_classification_dataset(
 async def test_full_labeling_flow_produces_new_immutable_version(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Faz 6 kabul: 100 satir etiketlenir, yeni versiyon uretilir, egitimde kullanilir."""
+    """Phase 6 acceptance: 100 rows are labeled, a new version is produced and used in training."""
     from app.services.dataset_pipeline import process_version
 
     project_id = str(seeded["project_id"])
@@ -80,7 +80,7 @@ async def test_full_labeling_flow_produces_new_immutable_version(
     label_project = created.json()
     assert label_project["progress"]["total"] == len(RAW_ROWS)
 
-    # Tum gorevleri etiketle.
+    # Label all tasks.
     annotated = 0
     after_index: int | None = None
     while True:
@@ -115,7 +115,7 @@ async def test_full_labeling_flow_produces_new_immutable_version(
     assert detail["progress"]["annotated"] == len(RAW_ROWS)
     assert detail["progress"]["progress"] == 1.0
 
-    # Label Studio JSON disa aktarim (Bolum 10.3).
+    # Label Studio JSON export (Section 10.3).
     exported = (
         await client.get(
             f"/api/v1/labeling/projects/{label_project['id']}/export/label-studio",
@@ -125,7 +125,7 @@ async def test_full_labeling_flow_produces_new_immutable_version(
     assert len(exported) == len(RAW_ROWS)
     assert exported[0]["annotations"][0]["result"][0]["value"]["choices"]
 
-    # Ice aktarim ayni formati kabul eder.
+    # Import accepts the same format.
     imported = await client.post(
         f"/api/v1/labeling/projects/{label_project['id']}/import/label-studio",
         json={"tasks": exported},
@@ -134,7 +134,7 @@ async def test_full_labeling_flow_produces_new_immutable_version(
     assert imported.status_code == 200
     assert imported.json()["imported"] == len(RAW_ROWS)
 
-    # Etiketli cikti YENI ve immutable bir DatasetVersion uretir.
+    # The labeled output produces a NEW, immutable DatasetVersion.
     new_version = await client.post(
         f"/api/v1/labeling/projects/{label_project['id']}/export/dataset-version",
         headers=researcher_headers,
@@ -153,7 +153,7 @@ async def test_full_labeling_flow_produces_new_immutable_version(
     assert detail["lineage_json"]["label_project_id"] == label_project["id"]
     assert detail["stats_json"]["aggregate"]["label_count"] == 2
 
-    # Kaynak versiyon degismedi.
+    # The source version did not change.
     source = (
         await client.get(
             f"/api/v1/dataset-versions/{source_version_id}", headers=researcher_headers
@@ -162,7 +162,7 @@ async def test_full_labeling_flow_produces_new_immutable_version(
     assert source["id"] == source_version_id
     assert source["stats_json"]["aggregate"]["label_count"] == 1
 
-    # Bu versiyonla egitim on-ucusu gecer.
+    # The training preflight passes with this version.
     preflight = await client.post(
         "/api/v1/training/preflight",
         json={
@@ -175,8 +175,8 @@ async def test_full_labeling_flow_produces_new_immutable_version(
         headers=researcher_headers,
     )
     body = preflight.json()
-    # Taban model LLM oldugu icin format uyusmazligi bekleriz; kritik olan
-    # veri setinin gecerli sayilmasidir.
+    # Since the base model is an LLM we expect a format mismatch; what matters
+    # is that the dataset counts as valid.
     assert not any(issue["code"] == "dataset_not_ready" for issue in body["issues"])
 
 
@@ -233,14 +233,14 @@ async def test_unknown_label_is_rejected(
     assert response.json()["code"] == "unknown_label"
 
 
-# --- Yonerge ve altin ornekler (R10) ---------------------------------------
+# --- Guideline and golden examples (R10) -----------------------------------
 
 
 async def test_the_guideline_travels_with_the_project(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Yazili olmayan bir yonerge, her etiketleyicinin kafasindaki
-    FARKLI bir yonergedir."""
+    """An unwritten guideline is a DIFFERENT guideline in each
+    labeler's head."""
     project_id = str(seeded["project_id"])
     version_id = await _ready_classification_dataset(client, researcher_headers, project_id)
     guideline = "# Yonerge\n\nSpam = istenmeyen ticari ileti. Suphede kalirsan 'emin degilim'."
@@ -268,11 +268,11 @@ async def test_the_guideline_travels_with_the_project(
 async def test_golden_examples_measure_the_guideline_not_the_annotator(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Altin orneklerde isabet olculur ve YANLISLAR tek tek dondurulur.
+    """Accuracy is measured on golden examples and the WRONG ones are returned one by one.
 
-    Herkesin ayni altin ornekte yanildigi bir proje, kotu
-    etiketleyicilere degil belirsiz bir YONERGEYE isaret eder. Bu ayrim
-    ancak yanlislar tek tek gorulurse yapilabilir.
+    A project where everyone gets the same golden example wrong points to an
+    unclear GUIDELINE, not to bad labelers. This distinction can only be made
+    if the wrong answers are seen one by one.
     """
     project_id = str(seeded["project_id"])
     version_id = await _ready_classification_dataset(client, researcher_headers, project_id)
@@ -305,13 +305,13 @@ async def test_golden_examples_measure_the_guideline_not_the_annotator(
     ).json()
     by_index = {task["order_index"]: task for task in tasks}
 
-    # Altin oldugu BELLI OLMAMALI: belli olsaydi etiketleyici ona daha
-    # dikkatli bakar ve olculen sey siradan gorevlerdeki dikkat olmaktan
-    # cikardi.
+    # It must NOT BE VISIBLE that it is golden: otherwise the labeler would look
+    # at it more carefully and the measurement would no longer be the attention
+    # given to ordinary tasks.
     assert "is_golden" not in by_index[0]
     assert "expected_value_json" not in by_index[0]
 
-    # Birine dogru, digerine yanlis cevap ver.
+    # Answer one correctly and the other wrongly.
     for index, labels in ((0, ["spam"]), (5, ["spam"])):
         response = await client.post(
             f"/api/v1/labeling/tasks/{by_index[index]['id']}/annotate",
@@ -335,8 +335,8 @@ async def test_golden_examples_measure_the_guideline_not_the_annotator(
 async def test_a_golden_example_that_fails_the_schema_is_refused(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Semadan gecmeyen bir altin ornek, etiketleyiciyi ASLA
-    gecemeyecegi bir olcute karsi olcerdi."""
+    """A golden example that fails the schema would measure the labeler
+    against a bar they could NEVER pass."""
     project_id = str(seeded["project_id"])
     version_id = await _ready_classification_dataset(client, researcher_headers, project_id)
     response = await client.post(
@@ -379,10 +379,10 @@ async def test_a_golden_example_outside_the_source_is_refused(
 async def test_label_order_does_not_count_as_a_miss(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """`["a","b"]` ile `["b","a"]` ayni cevaptir.
+    """`["a","b"]` and `["b","a"]` are the same answer.
 
-    Duz esitlik bunu yanlis sayar ve isabeti oldugundan dusuk
-    gosterirdi.
+    Plain equality would count this as wrong and show accuracy lower than
+    it is.
     """
     project_id = str(seeded["project_id"])
     version_id = await _ready_classification_dataset(client, researcher_headers, project_id)

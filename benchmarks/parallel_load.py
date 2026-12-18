@@ -1,17 +1,18 @@
-"""Paralel GPU isleri: ayni anda kac egitim, egitim yaninda kac oturum (platform uzerinden).
+"""Parallel GPU jobs: how many trainings at once, how many sessions beside training (via platform).
 
-Her senaryo isleri AYNI ANDA gonderir; bellek defteri (services/admission) hangisinin
-hemen basladigina, hangisinin bekledigine karar verir. Kaydedilen, her is icin: on
-kontrolun tahmini ve notlari, bellek bekleme suresi, durum, adim/s ve token/s, tepe
-bellek (cok yuvada surecin kendi bildirimi), sure. Senaryo boyunca: ayni anda kosan
-en fazla is, defterin en dolu hali, en dusuk bos bellek. Oturumlu senaryolarda
-oturumlara egitim surerken yuk verilir (her birine 8 eszamanli istek).
+Each scenario submits its jobs AT THE SAME TIME; the memory ledger (services/admission)
+decides which one starts right away and which one waits. Recorded for each job: the
+preflight's estimate and notes, memory wait time, status, steps/s and tokens/s, peak
+memory (with several slots, the process's own report), duration. Over the scenario:
+the most jobs running at once, the ledger at its fullest, the lowest free memory. In
+scenarios with sessions, the sessions get load while training runs (8 concurrent
+requests each).
 
-Egitim ayari sinir matrisiyle (limits.py) aynidir: paketleme acik, her blok tam
-`max_seq_length` token; tek basina hizlar `solo-*` senaryolarindan gelir. OOM sonrasi
-platformun actigi kucultulmus yeniden deneme iptal edilir: senaryo kendisini olcer.
-Sonuclar `parallel.json`'a her senaryodan sonra yazilir; yarida kalan kosu kaldigi
-yerden devam eder.
+The training setting is the same as the limits matrix (limits.py): packing on, every
+block exactly `max_seq_length` tokens; solo speeds come from the `solo-*` scenarios.
+The scaled-down retry the platform opens after an OOM is cancelled: the scenario
+measures itself. Results are written to `parallel.json` after every scenario; an
+interrupted run continues where it left off.
 
   python parallel_load.py --backend backend --bench $BENCH [--only 7b-x3] [--list]
 """
@@ -63,8 +64,8 @@ def train(
     }
 
 
-# Senaryo: ayni anda gonderilen egitimler ve (varsa) egitim surerken acilip yuk
-# verilen oturumlar. `solo-*` tek basina hizlarin olcusudur.
+# Scenario: trainings submitted at the same time and (if any) sessions that are opened
+# and loaded while training runs. `solo-*` measures solo speeds.
 SCENARIOS: dict[str, dict[str, Any]] = {
     "solo-1.5b": {"train": [train("1.5b")]},
     "1.5b-x2": {"train": [train("1.5b")] * 2},
@@ -77,7 +78,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "solo-14b": {"train": [train("14b", steps=15)]},
     "14b+7b+1.5b": {"train": [train("14b", steps=15), train("7b", steps=25), train("1.5b")]},
     "solo-32b": {"train": [train("32b", steps=10)]},
-    # 32B bf16 butcenin cogunu alir: yanina ne sigiyor, ne bekliyor.
+    # 32B bf16 takes most of the budget: what fits next to it, what waits.
     "32b+7b+1.5b": {"train": [train("32b", steps=10), train("7b", steps=25), train("1.5b")]},
     "solo-32b-4bit": {"train": [train("32b", "4bit-nf4", steps=10)]},
     "32b-4bit-x3": {"train": [train("32b", "4bit-nf4", steps=10)] * 3},
@@ -88,11 +89,11 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             train("7b", steps=25),
         ]
     },
-    # Uzun dizi: aktivasyon bellegi tahminin en belirsiz oldugu yer.
+    # Long sequence: activation memory is where the estimate is least certain.
     "7b-16k-x2": {"train": [train("7b", seq=16384, steps=10)] * 2},
-    # Egitim surerken oturumlar: egitimin yavaslamasi ve oturumun hizi.
+    # Sessions while training runs: how much training slows down and the session speed.
     "7b+oturumlar": {"train": [train("7b", steps=60)], "sessions": ["0.5b", "1.5b", "7b"]},
-    # Unsloth arka ucu: tahmini ayri formul (katman sinirlari host'a tasinir).
+    # Unsloth backend: a separate estimate formula (layer boundaries move to the host).
     "solo-1.5b-unsloth": {"train": [train("1.5b", backend="unsloth")]},
     "1.5b-unsloth-x3": {"train": [train("1.5b", backend="unsloth")] * 3},
     "1.5b-unsloth-16k-x2": {"train": [train("1.5b", seq=16384, steps=15, backend="unsloth")] * 2},
@@ -224,7 +225,7 @@ def run_scenario(
             peak["held_mb"] = max(peak["held_mb"], int(ledger.get("held_mb") or 0))
             peak["sessions_mb"] = max(peak["sessions_mb"], int(ledger.get("sessions_mb") or 0))
             peak["waiting"] = max(peak["waiting"], len(ledger.get("waiting") or []))
-            # Oturumlar egitim kosmaya baslayinca acilir ve yuke alinir.
+            # Sessions are opened and put under load once training starts running.
             if not sessions_opened and running:
                 sessions_opened = True
                 for index, size in enumerate(scenario["sessions"]):
@@ -297,7 +298,7 @@ def run_scenario(
             estimate_mb=(detail.get("vram_estimate_json") or {}).get("total_mb"),
         )
         job.pop("submitted_at", None)
-        # Platformun OOM sonrasi actigi kucultulmus yeniden deneme senaryonun parcasi degil.
+        # The scaled-down retry the platform opens after an OOM is not part of the scenario.
         for other in platform_arm.items(
             client.ok(
                 client.get(

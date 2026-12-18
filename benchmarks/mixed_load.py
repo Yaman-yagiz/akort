@@ -1,13 +1,13 @@
-"""Karisik GPU isleri ayni anda: egitim + degerlendirme + GGUF + vllm-ready + RAG.
+"""Mixed GPU jobs at the same time: training + evaluation + GGUF + vllm-ready + RAG.
 
-Bellek defteri (services/admission) egitimden baska is turlerini de kabul eder:
-degerlendirme (modelin ve yerel yargicin bellegi), GPU disa aktarimi (birlestirme
-ve vLLM dogrulamasi), GGUF (birlesik bellekte CPU isi de ayni havuzdan yer) ve
-RAG gommesi. Bu betik bes isi AYNI ANDA gonderir ve her 5 saniyede defteri,
-islerin durumunu ve bos bellegi kaydeder: hangi is ne zaman kabul edildi, kac is
-ayni anda kosu, en dusuk bos bellek. Kurulum kiyaslama projesinde gecici bir ham
-metin veri seti, korpus ve metrik seti acar; `temizle` hepsini ve uretilen
-disa aktarimlari, egitimi siler.
+The memory ledger (services/admission) also admits job types other than training:
+evaluation (memory of the model and of the local judge), GPU export (merge and vLLM
+validation), GGUF (on unified memory a CPU job also takes from the same pool) and
+RAG embedding. This script submits five jobs AT THE SAME TIME and every 5 seconds
+records the ledger, the job states and free memory: which job was admitted when, how
+many jobs ran at once, the lowest free memory. Setup creates a temporary raw text
+dataset, a corpus and a metric suite in the benchmark project; `temizle` deletes all
+of them plus the exports and training it produced.
 
   python mixed_load.py --backend backend --bench $BENCH kur
   python mixed_load.py --backend backend --bench $BENCH kostur
@@ -45,7 +45,7 @@ def setup(client: Any, args: argparse.Namespace, state: dict[str, Any]) -> dict[
                 try:
                     record = json.loads(line)
                 except json.JSONDecodeError:
-                    # Kaynakta iki kaydin ayni satira yapistigi satirlar var; atlanir.
+                    # The source has lines where two records are glued together; they are skipped.
                     continue
                 context = (record.get("context") or "").strip()
                 if len(context) > 200 and context not in seen:
@@ -208,7 +208,7 @@ def run(client: Any, args: argparse.Namespace, state: dict[str, Any]) -> dict[st
             for name, job in jobs.items():
                 detail = status(name, job)
                 job["last"] = detail
-                # Kuyruktan cikti (kosuyor, hazirlaniyor, bellek bekliyor ya da bitti).
+                # Left the queue (running, preparing, waiting for memory or finished).
                 if detail["status"] not in {"queued", "pending"}:
                     job.setdefault("active_at", now)
                 if detail["status"] in TERMINAL:

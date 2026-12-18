@@ -1,13 +1,13 @@
-"""Son checkpoint olculur, adim sayisi Trainer'dan gelir, kayit Hub'a gitmez.
+"""The final checkpoint is evaluated, the step count comes from Trainer, saving skips the Hub.
 
-Canli (2026-10-03, hukuk SFT, 4.179 adim):
+Live (2026-10-03, legal SFT, 4,179 steps):
 
-- Son checkpoint (4179) metriksiz kaydedildi; egitim sonu degerlendirmesi
-  (1,06662) kayittan SONRA geldi. "En iyi" rozeti 1,06682'lik 4000. adimda
-  kaldi ve kullanicinin oturumu o checkpoint'le acildi.
-- Ilerleme 4.179/4.176 gosterdi: betik adimi asagi, Trainer yukari yuvarliyor.
-- peft her checkpoint kaydinda taban modelin `config.json`unu Hub'da aradi;
-  istek iki kez koptu ve yeniden denendi.
+- The final checkpoint (4179) was saved without metrics; the end-of-training evaluation
+  (1.06662) arrived AFTER the save. The "best" badge stayed on step 4000 at 1.06682
+  and the user's session opened with that checkpoint.
+- Progress showed 4,179/4,176: the script rounds the step count down, Trainer rounds up.
+- On every checkpoint save peft looked up the base model's `config.json` on the Hub;
+  the request dropped twice and was retried.
 """
 
 from __future__ import annotations
@@ -48,19 +48,19 @@ def _control() -> SimpleNamespace:
     return SimpleNamespace(should_evaluate=False, should_save=False, should_training_stop=False)
 
 
-# --- Toplam adim ----------------------------------------------------------------
+# --- Total steps ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("max_steps", "expected"), [(4179, 4179), (0, 4176)])
 def test_the_trainers_own_step_count_wins_over_the_scripts_estimate(
     max_steps: int, expected: int
 ) -> None:
-    callback = _callback(total_steps=4176)  # betik: 11143 // 8 * 3
+    callback = _callback(total_steps=4176)  # script: 11143 // 8 * 3
     callback.on_train_begin(SimpleNamespace(), _state(0, max_steps), _control())  # type: ignore[arg-type]
     assert callback.total_steps == expected
 
 
-# --- Son adimda degerlendirme -----------------------------------------------------
+# --- Evaluation at the final step -------------------------------------------------
 
 
 def _step_end(
@@ -74,7 +74,7 @@ def _step_end(
 def test_the_final_step_is_evaluated_before_its_checkpoint_is_saved() -> None:
     callback = _callback()
     assert _step_end(callback, step=4179, max_steps=4179).should_evaluate is True
-    # Ara adimlarda karar Trainer'in (eval_steps) - burada dokunulmaz.
+    # At intermediate steps the decision is Trainer's (eval_steps) - left untouched here.
     assert _step_end(callback, step=4178, max_steps=4179).should_evaluate is False
 
 
@@ -85,7 +85,7 @@ def test_no_second_evaluation_when_the_last_step_was_already_measured() -> None:
 
 
 def test_epoch_strategy_and_cancelled_runs_are_left_alone() -> None:
-    # Epoch tabanlida Trainer son epoch sonunda zaten degerlendirir.
+    # With epoch strategy Trainer already evaluates at the end of the last epoch.
     assert _step_end(_callback(), step=60, max_steps=60, strategy="epoch").should_evaluate is False
     assert _step_end(_callback(), step=60, max_steps=60, strategy="no").should_evaluate is False
     cancelled = _callback()
@@ -93,7 +93,7 @@ def test_epoch_strategy_and_cancelled_runs_are_left_alone() -> None:
     assert _step_end(cancelled, step=60, max_steps=60).should_evaluate is False
 
 
-# --- Agsiz gomme karari -------------------------------------------------------------
+# --- Offline embedding decision -----------------------------------------------------
 
 
 class _PeftModel:
@@ -109,9 +109,9 @@ class _PeftModel:
 def test_checkpoint_saves_decide_embedding_layers_without_the_hub() -> None:
     model = pin_embedding_save(_PeftModel(["q_proj", "v_proj", "down_proj"]))
     model.save_pretrained("checkpoint-500", state_dict=None)
-    # "auto" gitseydi peft Hub'a HEAD istegi atardi.
+    # With "auto" peft would have sent a HEAD request to the Hub.
     assert model.saved[-1]["save_embedding_layers"] is False
-    # Cagiran acikca verdiyse dokunulmaz.
+    # Left untouched when the caller passes it explicitly.
     model.save_pretrained("final", save_embedding_layers=True)
     assert model.saved[-1]["save_embedding_layers"] is True
 
@@ -120,7 +120,7 @@ def test_targeted_or_resized_embeddings_are_still_saved() -> None:
     assert embedding_save_choice(_PeftModel(["q_proj", "lm_head"]), 151936) is True
     resized = _PeftModel(["q_proj"], vocab=151940)
     assert embedding_save_choice(resized, 151936) is True
-    # Desen (regex) hedefinde karari peft verir.
+    # For a pattern (regex) target peft makes the decision.
     assert embedding_save_choice(_PeftModel(r".*\.(q|v)_proj"), 151936) == "auto"
 
 
@@ -130,4 +130,4 @@ def test_every_lora_script_goes_through_the_pinned_save() -> None:
         assert "build_peft_model" in text, name
     assert "pin_embedding_save(" in (REPO / "training" / "asr" / "train.py").read_text("utf-8")
     backend = (REPO / "training" / "common" / "training_backend.py").read_text("utf-8")
-    assert "build_peft_model(" in backend  # Unsloth yolu da ayni kurucudan gecer
+    assert "build_peft_model(" in backend  # The Unsloth path goes through the same builder too

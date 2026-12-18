@@ -47,10 +47,10 @@ import { useCan } from '@/store/auth'
 import type { GpuDevice, InfrastructureOverview, TelemetrySample } from '@/lib/types'
 
 /**
- * Kuyruk paylasimlidir: isin varligi ve sirasi herkese gorunur, ama baska
- * projenin isinin adi ve kimligi gizlenir (`infrastructure._job_label`:
- * `restricted: true`, `id`/`name` null). Tip bu alanlari zorunlu sanar;
- * burada gercek bicimi okunur.
+ * The queue is shared: a job's existence and position are visible to everyone, but
+ * another project's job name and ID are hidden (`infrastructure._job_label`:
+ * `restricted: true`, `id`/`name` null). The type assumes these fields are required;
+ * here their real shape is read.
  */
 type QueueEntry = Omit<InfrastructureOverview['queue'][number], 'id' | 'name'> & {
   id: string | null
@@ -61,25 +61,25 @@ type ActiveJob = Omit<NonNullable<InfrastructureOverview['active_job']>, 'id' | 
   id: string | null
   name: string | null
   restricted?: boolean
-  /** Kosunun karti (birden fazla kartta). */
+  /** The run's card (with more than one card). */
   device_index?: number | null
 }
 
 export default function InfrastructurePage() {
   const { t } = useTranslation()
-  // Kopan isi surdurmek ve kapatmak isin projesinde `training:run` ister.
+  // Resuming and closing a disconnected job need `training:run` in the job's project.
   const can = useCan()
   const { data, isLoading, error, refetch } = useInfrastructure()
-  // 60 dk x 12 ornek/dk: varsayilan 500 ornek ~41 dakikayi kapsiyordu.
+  // 60 min x 12 samples/min: the default 500 samples covered ~41 minutes.
   const { data: telemetry } = useTelemetry({ minutes: 60, limit: 800 }, { refetchInterval: 15000 })
   const { data: orphans } = useOrphans()
   const resumeJob = useResumeJob()
   const cancelJob = useCancelJob()
   const queryClient = useQueryClient()
-  // Birden fazla kartta grafik tek kartin serisini cizer (ornekler kart basina).
+  // With more than one card the chart draws one card's series (samples are per card).
   const [chartDevice, setChartDevice] = useState(0)
-  // Kopan isi surdurme ya da kapatma reddi eskiden yakalanmiyordu: dugme
-  // donup duruyor, kullanici nedenini goremiyordu.
+  // A rejected resume or close of a disconnected job used to go uncaught: the button
+  // kept spinning and the user could not see the reason.
   const failToast = (exception: unknown) =>
     toast('danger', exception instanceof ApiError ? exception.message : t('errors.unknown'))
 
@@ -91,7 +91,7 @@ export default function InfrastructurePage() {
   const devices = node?.devices ?? []
   const multiGpu = devices.length > 1
   const current = node?.telemetry
-  // Son ornegin karti: birden fazla kartta ust kutular hangi kartin oldugunu soyler.
+  // The last sample's card: with more than one card the top boxes say which card it is.
   const currentCard = multiGpu ? t('gpuDevices.card', { index: current?.device_index ?? 0 }) : null
   const chartSamples: TelemetrySample[] | undefined = multiGpu
     ? telemetry?.filter((sample) => (sample.device_index ?? 0) === chartDevice)
@@ -99,7 +99,7 @@ export default function InfrastructurePage() {
   const chartTotal = multiGpu
     ? (devices.find((device) => device.index === chartDevice)?.memory_total_mb ?? null)
     : (current?.vram_total_mb ?? null)
-  // Eski olcum (is bittikten sonra kalan son ornek) "son olcum" diye yazilir.
+  // An old measurement (the last sample left after the job finished) is shown as "son olcum".
   const stale = current != null && isTelemetryStale(current.ts)
   const staleNote = stale ? (
     <span className="text-xs text-muted" data-testid="telemetry-stale">
@@ -108,7 +108,7 @@ export default function InfrastructurePage() {
   ) : null
   const queue = data.queue as QueueEntry[]
   const activeJob = data.active_job as ActiveJob | null
-  // Coklu yuvada birden fazla is kosar; eski sunucu yalnizca `active_job` verir.
+  // With multiple slots more than one job runs; an old server gives only `active_job`.
   const activeJobs: ActiveJob[] = data.active_jobs ?? (activeJob ? [activeJob] : [])
 
   return (
@@ -135,8 +135,8 @@ export default function InfrastructurePage() {
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat
-            // Birlesik bellekte (DGX Spark) ayri bir VRAM sayaci yoktur: deger
-            // butun sistemin bellek kullanimidir.
+            // On unified memory (DGX Spark) there is no separate VRAM counter: the value
+            // is the memory use of the whole system.
             label={withCard(
               node?.unified_memory
                 ? t('infrastructure.unifiedMemoryUsed')
@@ -169,12 +169,12 @@ export default function InfrastructurePage() {
               <span className="flex flex-col gap-0.5">
                 <span className="flex items-center gap-1">
                   <Zap className="h-3 w-3" />
-                  {/* 0 W gecerli bir olcumdur; yalnizca olcum yoksa "—". */}
+                  {/* 0 W is a valid measurement; "—" only when there is no measurement. */}
                   {current?.power_watts == null
                     ? t('infrastructure.powerNotReported')
                     : `${current.power_watts.toFixed(0)} W`}
                 </span>
-                {/* Kullanim ve guc de ayni (eski olabilen) ornektir. */}
+                {/* Utilisation and power are from the same (possibly old) sample too. */}
                 {staleNote}
               </span>
             }
@@ -247,8 +247,8 @@ export default function InfrastructurePage() {
                 <VramTimeSeries
                   data={chartSamples}
                   capacityMb={chartTotal}
-                  // Uyari cizgisi modele ayrilabilen paydir (ayrik %94, birlesik %75),
-                  // ham toplamin %85'i degil.
+                  // The warning line is the share that can be allocated to the model (discrete 94%,
+                  // unified 75%), not 85% of the raw total.
                   usableMb={chartTotal ? chartTotal * (node?.unified_memory ? 0.75 : 0.94) : null}
                   height={240}
                 />
@@ -284,16 +284,16 @@ export default function InfrastructurePage() {
                   },
                   {
                     label: t('infrastructure.diskThreshold'),
-                    // Elle yazilan `%85` Ingilizce arayuzde de yuzde isareti basta cikiyordu.
+                    // A hand-written `%85` showed the percent sign first in the English UI too.
                     value: formatPercentPoints(data.disk.threshold_percent, 0),
                   },
                 ]}
               />
-              {/* Checkpoint alani VERITABANI defterinden, disk kullanimi
-                  dosya sisteminden gelir. Silme sonrasi ikisi bir sure
-                  uyusmaz: nesne deposu alani gecikmeli iade eder. Bunu
-                  yazmamak, "sildim ama disk bosalmadi" sorusunu
-                  cevapsiz birakiyordu. */}
+              {/* The checkpoint space comes from the DATABASE ledger, the disk usage
+                  from the file system. After a deletion the two disagree for a
+                  while: the object store returns the space with a delay. Not
+                  saying this left the question "I deleted it but the disk
+                  did not free up" unanswered. */}
               {(data.disk.recently_deleted_bytes ?? 0) > 0 && (
                 <Alert tone="info" title={t('infrastructure.releasePendingTitle')}>
                   {t('infrastructure.releasePending', {
@@ -447,8 +447,8 @@ export default function InfrastructurePage() {
                   ) : (
                     <Link
                       key={item.id}
-                      // Export'lar egitim detayinda DEGIL, kendi sayfasinda
-                      // acilir; ayni yola gonderilirse "bulunamadi" cikardi.
+                      // Exports open on their own page, NOT in the training
+                      // details; sending them to the same path gave "bulunamadi".
                       to={item.kind === 'export' ? '/app/exports' : `/app/runs/${item.id}`}
                       className={rowClass}
                     >
@@ -501,7 +501,8 @@ export default function InfrastructurePage() {
                               {t('infrastructure.orphanResume')}
                             </Button>
                           )}
-                          {/* Kopmus isi kapatmak: eskiden listeden dusurmenin yolu yoktu. */}
+                          {/* Closing a disconnected job: there used to be no way to
+                              drop it from the list. */}
                           <Button
                             size="sm"
                             variant="ghost"
@@ -543,8 +544,8 @@ export default function InfrastructurePage() {
 function ActiveJobCard({ job, showDevice = false }: { job: ActiveJob; showDevice?: boolean }) {
   const { t } = useTranslation()
   if (job.restricted || !job.id) {
-    // Baska projenin isi: ad ve kimlik gizli, baglanti yok (acilsa 403/404
-    // verirdi). Varligi ve asamasi yine de gorunur.
+    // Another project's job: name and ID hidden, no link (opening it would give
+    // 403/404). Its existence and stage are still visible.
     return (
       <div
         className="rounded-panel border border-line bg-surface-sunken px-3 py-2"
@@ -578,8 +579,8 @@ function withCard(label: string, card: string | null): string {
 }
 
 /**
- * Birden fazla GPU'lu makinede her kartin son olcumu (nabiz, 15 sn). Is tek
- * kartta kosar; bellek defteri her karta ayri butce ayirir.
+ * On a machine with more than one GPU, the last measurement of each card (pulse, 15 s).
+ * A job runs on a single card; the memory ledger reserves a separate budget per card.
  */
 function GpuDevicesPanel({
   devices,

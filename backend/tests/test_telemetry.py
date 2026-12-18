@@ -1,4 +1,4 @@
-"""OpenTelemetry: varsayilan kapali, acikken loglar ize baglanir, sir sizmaz."""
+"""OpenTelemetry: off by default, when on logs are linked to traces, no secret leaks."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ def test_tracing_is_off_by_default_and_costs_nothing() -> None:
 
 
 def test_worker_tasks_keep_their_names_for_arq() -> None:
-    """arq gorevi ADINA gore kaydeder; sarmalayici adi bozsaydi kuyruk
-    `deliver_webhook` isini bulamazdi."""
+    """arq registers a task BY NAME; if the wrapper broke the name, the queue
+    could not find the `deliver_webhook` job."""
     from app.workers.cpu_worker import WorkerSettings as Cpu
     from app.workers.gpu_worker import WorkerSettings as Gpu
 
@@ -32,7 +32,7 @@ def test_worker_tasks_keep_their_names_for_arq() -> None:
 
 
 def _run(script: str) -> dict[str, object]:
-    """Global izleme saglayicisi surec basina BIR kez kurulur; test ayri surecte."""
+    """The global tracer provider is set up ONCE per process; the test runs in its own process."""
     env = {
         **os.environ,
         "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9",
@@ -88,13 +88,13 @@ def test_a_job_log_line_carries_the_trace_of_its_span() -> None:
     assert result["span"] == "job deliver_webhook"
     assert result["job_id"] == "j1"
     assert result["service"] == "akort-test"
-    # Log satirindan dogrudan ize gidilebilmeli.
+    # It must be possible to go straight from a log line to the trace.
     assert result["log_trace"] == result["span_trace"]
 
 
 def test_sql_spans_carry_the_statement_but_never_the_parameters() -> None:
-    """Giris sorgusu e-postayi, token cozumu token ozetini parametre olarak
-    tasir. Parametreler iz arka ucuna gitmemeli."""
+    """The login query carries the email and token resolution carries the token digest
+    as parameters. Parameters must not reach the tracing backend."""
     result = _run(
         """
         import asyncio, json
@@ -130,8 +130,8 @@ def test_sql_spans_carry_the_statement_but_never_the_parameters() -> None:
 
 
 def test_a_webhook_trace_never_carries_the_secret_url_path() -> None:
-    """Otomatik HTTP izi tam URL'yi yaziyordu; Slack/Teams URL'lerinin yolu
-    sirdir. Canli Jaeger dogrulamasinda `hook-yolu-gizli` izde gorundu."""
+    """The automatic HTTP trace wrote the full URL; the path of Slack/Teams URLs is a
+    secret. In live Jaeger verification `hook-yolu-gizli` showed up in the trace."""
     result = _run(
         """
         import asyncio, json, threading

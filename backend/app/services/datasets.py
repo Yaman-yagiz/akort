@@ -1,4 +1,4 @@
-"""Veri seti is mantigi: versiyonlama, yukleme, dogrulama orkestrasyonu."""
+"""Dataset business logic: versioning, upload, validation orchestration."""
 
 from __future__ import annotations
 
@@ -38,26 +38,26 @@ from app.services.dataset_validation import parse_rows, split_jsonl_lines
 
 log = get_logger(__name__)
 
-# MinIO cok parcali yuklemede son parca disindaki her parca >= 5 MiB olmalidir.
+# In a MinIO multipart upload every part except the last must be >= 5 MiB.
 MIN_PART_SIZE = 5 * 1024 * 1024
 MAX_SINGLE_UPLOAD_BYTES = 200 * 1024 * 1024
-# Tek bir dosyanin (parcali) ust siniri. Parca sayisi (10.000) ve parca
-# boyutu (64 MiB) tek basina ~640 GiB'a izin veriyordu; tek bir yukleme
-# makinenin diskini doldurabilirdi.
+# Upper limit for a single (multipart) file. The part count (10,000) and part
+# size (64 MiB) on their own allowed ~640 GiB; a single upload could fill the
+# machine's disk.
 MAX_TOTAL_UPLOAD_BYTES = 20 * 1024**3
 
-# Platformun kendi yazdigi dosyalar. Kullanici dosyasi bu adla yuklenirse
-# ayni nesne anahtarini paylasir ve hat manifest'i yazarken kullanicinin
-# verisini EZER (egitim calisma alaninda da ayni ada yazilir).
+# Files the platform writes itself. If a user file is uploaded with this name it
+# shares the same object key and the pipeline OVERWRITES the user's data when
+# writing the manifest (it is also written under the same name in the training workspace).
 MANIFEST_FILENAME = "_splits.jsonl"
 RESERVED_FILENAMES = frozenset({MANIFEST_FILENAME})
 
-# Bu kadar suredir `validating`de duran versiyon takilmis sayilir ve
-# yeniden dogrulanabilir (worker'in olmesi, gorevin kaybolmasi...).
+# A version sitting in `validating` for this long is considered stuck and can be
+# revalidated (worker died, task lost...).
 STALE_VALIDATION_AFTER = timedelta(minutes=10)
 
-# Satir icermeyen dosya rolleri: hat, onizleme ve satir okuyuculari bunlari
-# JSONL olarak ACMAZ (medya varliklari ve platformun manifest'i).
+# File roles that contain no rows: the pipeline, preview and row readers do NOT
+# OPEN them as JSONL (media assets and the platform's manifest).
 NON_DATA_ROLES = frozenset({str(DatasetFileRole.MANIFEST), str(DatasetFileRole.ASSET)})
 
 GB = 1024**3
@@ -68,10 +68,10 @@ def version_prefix(project_id: uuid.UUID, dataset_id: uuid.UUID, version_no: int
 
 
 def version_object_prefix(dataset: Dataset, version: DatasetVersion) -> str:
-    """Versiyonun TUM nesnelerini kapsayan onek (sondaki `/` sart).
+    """Prefix covering ALL objects of the version (the trailing `/` is required).
 
-    `.../v1` oneki `.../v10` ve `.../v11`'i de kapsar; silme sirasinda
-    baska bir versiyonun dosyalari gitmesin diye egik cizgiyle biter.
+    The `.../v1` prefix also covers `.../v10` and `.../v11`; it ends with a slash
+    so that another version's files are not removed during deletion.
     """
     return f"{version_prefix(dataset.project_id, dataset.id, version.version_no)}/"
 
@@ -94,8 +94,8 @@ async def _name_conflict(
     if existing is None:
         return
     if existing.archived_at is not None:
-        # Arsivlenen kayit listede gorunmez; eskiden kullanici yalnizca "ad
-        # alinmis" goruyor ve nedenini anlayamiyordu.
+        # An archived record is not shown in the list; the user used to see only
+        # "name taken" and could not understand why.
         raise ConflictError(
             f"'{name}' adi bu projede ARSIVLENMIS bir veri setinde kullaniliyor. "
             "Arsivlenmis veri setleri adlarini korur: farkli bir ad secin ya da "
@@ -166,10 +166,10 @@ async def get_version(session: AsyncSession, version_id: uuid.UUID) -> DatasetVe
 
 
 def assert_dataset_writable(dataset: Dataset) -> None:
-    """Arsivlenmis veri seti salt-okunurdur.
+    """An archived dataset is read-only.
 
-    Eskiden arsivden sonra da dosya yuklenebiliyordu: "arsiv" gorunmez
-    kilmaktan ibaretti ve arsivlenmis bir veri seti sessizce degisebiliyordu.
+    Files could still be uploaded after archiving: "archive" only meant hiding
+    it, and an archived dataset could change silently.
     """
     if dataset.archived_at is not None:
         raise ConflictError(
@@ -183,11 +183,11 @@ def assert_dataset_writable(dataset: Dataset) -> None:
 async def update_dataset(
     session: AsyncSession, dataset: Dataset, payload: DatasetUpdate
 ) -> tuple[Dataset, bool]:
-    """(dataset, siniflandirma_degisti_mi) dondurur."""
+    """Returns (dataset, classification_changed)."""
     classification_changed = False
     if payload.name is not None and payload.name != dataset.name:
-        # Eskiden benzersizlik ihlali veritabanina kadar gidiyor ve 500
-        # `internal_error` donuyordu.
+        # A uniqueness violation used to go all the way to the database and return
+        # 500 `internal_error`.
         await _name_conflict(session, dataset.project_id, payload.name, exclude=dataset.id)
         dataset.name = payload.name
     if payload.description is not None:
@@ -241,12 +241,12 @@ async def create_version(
 async def inherited_split_config(
     session: AsyncSession, dataset_id: uuid.UUID, *, before_version_no: int
 ) -> dict[str, Any]:
-    """Bolme ayari verilmeden acilan versiyonun ayari: onceki versiyonunki.
+    """Split settings of a version opened without split settings: the previous version's.
 
-    En son HAZIR versiyon esas alinir (kullanimdaki bolme); yoksa en son
-    versiyon. Eskiden arayuzden acilan her yeni versiyon varsayilana (seed 42,
-    0.8/0.1/0.1, tabakalama yok) donuyordu: ayni veriye bir dosya eklemek
-    bolmeyi ve test setini sessizce degistiriyordu.
+    The latest READY version is used (the split in use); otherwise the latest
+    version. Every new version opened from the UI used to fall back to the default
+    (seed 42, 0.8/0.1/0.1, no stratification): adding a file to the same data
+    silently changed the split and the test set.
     """
     rows = (
         await session.execute(
@@ -267,7 +267,7 @@ async def inherited_split_config(
     try:
         config = SplitConfigIn(**known).model_dump()
     except ValueError:
-        # Bozuk ya da eski bir kayit yeni versiyonu acmayi engellememeli.
+        # A broken or old record must not prevent opening a new version.
         return SplitConfigIn().model_dump()
     threshold = chosen.get("leakage_threshold")
     if isinstance(threshold, int | float) and not isinstance(threshold, bool):
@@ -295,7 +295,7 @@ assert_version_mutable = _assert_mutable
 
 
 def safe_filename(filename: str) -> str:
-    """Yol ayiricilarini temizler; ayrilmis ve gizli adlari reddeder."""
+    """Strips path separators; rejects reserved and hidden names."""
     safe = filename.replace("/", "_").replace("\\", "_").strip()
     if not safe or safe.startswith("."):
         raise ValidationError("Gecersiz dosya adi.", code="invalid_filename")
@@ -326,12 +326,12 @@ async def _register_file(
     sha256: str,
     role: str,
 ) -> DatasetFile:
-    """Dosya kaydini ekler; ayni adli dosya varsa onu DEGISTIRIR.
+    """Adds the file record; if a file with the same name exists, REPLACES it.
 
-    Gecersiz bir dosyayi ayni adla duzeltip yuklemek dogal duzeltme
-    yoludur. Eskiden ikinci yukleme yeni bir satir ekliyordu; iki satir
-    AYNI nesneyi gosteriyor, satirlar iki kez sayiliyor ve egitim dosyayi
-    iki kez okuyordu.
+    Fixing an invalid file and uploading it under the same name is the natural
+    way to correct it. The second upload used to add a new row; two rows pointed
+    to the SAME object, rows were counted twice and training read the file
+    twice.
     """
     same_name = list(
         (
@@ -350,8 +350,8 @@ async def _register_file(
     version.size_bytes = max(0, int(version.size_bytes or 0) - previous_bytes) + size_bytes
     if same_name:
         file_row = same_name[0]
-        # Eski hatanin biraktigi fazla kopyalar: ayni nesneyi gosterirler,
-        # yalnizca kayit silinir.
+        # Extra copies left by the old bug: they point to the same object,
+        # only the record is deleted.
         for duplicate in same_name[1:]:
             await session.delete(duplicate)
         file_row.s3_key = s3_key
@@ -378,11 +378,11 @@ async def _register_file(
     return file_row
 
 
-# --- Kapasite (kota + disk) --------------------------------------------------
+# --- Capacity (quota + disk) -------------------------------------------------
 
 
-# Disk olcumu (host ajani dahil) yuzlerce milisaniye surebilir; yuzlerce
-# medya dosyasi art arda yuklenirken her dosyada yeniden olculmez.
+# Disk measurement (including the host agent) may take hundreds of milliseconds; it
+# is not measured again for each file while hundreds of media files are uploaded in a row.
 DISK_CHECK_TTL_SECONDS = 10.0
 _disk_cache: dict[str, Any] = {}
 
@@ -403,11 +403,11 @@ async def _recent_disk_status(session: AsyncSession) -> Any:
 async def assert_upload_capacity(
     session: AsyncSession, project_id: uuid.UUID, incoming_bytes: int = 0
 ) -> None:
-    """Yukleme proje kotasina ve disk esigine SAYILIR.
+    """The upload COUNTS against the project quota and the disk threshold.
 
-    Eskiden yalnizca checkpoint ve artifact'ler sayiliyordu: veri seti
-    yuklemeleri diski doldurabiliyor, sonra egitim "disk dolu" diye
-    reddediliyordu ve kimin doldurdugu soylenmiyordu.
+    Only checkpoints and artifacts used to be counted: dataset uploads could fill
+    the disk, then training was rejected with "disk full" and nobody was told who
+    had filled it.
     """
     from app.models.identity import Project
     from app.services import quotas
@@ -439,7 +439,7 @@ async def assert_upload_capacity(
         )
 
 
-# --- Yukleme ---------------------------------------------------------------
+# --- Upload ----------------------------------------------------------------
 
 
 async def init_upload(
@@ -482,14 +482,14 @@ async def init_upload(
 
 
 def single_chunk_staging_key(upload: DatasetUpload) -> str:
-    """Tek parcali yuklemenin tamamlanana kadar durdugu gecici anahtar.
+    """Temporary key where a single-part upload sits until it completes.
 
-    Parcali (multipart) yukleme nesneyi ancak tamamlaninca gorunur kilar; tek
-    parcali yukleme ise eskiden baytlari dogrudan son anahtara yaziyordu. Ayni
-    adli kayitli bir dosyanin nesnesi tamamlanmadan eziliyor (veritabaninda eski
-    sha ve boyut kaliyordu), iptal bu tutarsizligi birakiyor, iptal edilen
-    yuklemenin baytlari da depoda kaliyordu. Gecici anahtar versiyon onekinin
-    altindadir: versiyon silinince o da gider.
+    A multipart upload makes the object visible only once it completes; a
+    single-part upload used to write the bytes straight to the final key. The
+    object of a stored file with the same name was overwritten before completion
+    (the old sha and size stayed in the database), cancelling left this
+    inconsistency, and the bytes of a cancelled upload stayed in storage. The
+    temporary key is under the version prefix: it goes away when the version is deleted.
     """
     head, _, name = upload.s3_key.rpartition("/")
     return f"{head}/.uploads/{upload.id}/{name}"
@@ -503,7 +503,7 @@ def _check_upload_open(upload: DatasetUpload) -> None:
 
 
 async def _lock_upload(session: AsyncSession, upload: DatasetUpload) -> DatasetUpload:
-    """Yukleme satirini kilitler ve veritabanindaki GUNCEL haliyle tazeler."""
+    """Locks the upload row and refreshes it with its CURRENT state in the database."""
     locked = (
         await session.execute(
             select(DatasetUpload)
@@ -518,13 +518,13 @@ async def _lock_upload(session: AsyncSession, upload: DatasetUpload) -> DatasetU
 async def upload_chunk(
     session: AsyncSession, upload: DatasetUpload, *, chunk_index: int, data: bytes
 ) -> DatasetUpload:
-    """Bir parcayi yukler ve kaydini ATOMIK olarak ekler.
+    """Uploads a part and adds its record ATOMICALLY.
 
-    Parcalar paralel geldiginde eskiden `received_chunks` / `parts_json`
-    oku-degistir-yaz ile guncelleniyordu: uc istegin ucu de 200 donuyor
-    ama sonuncusu digerlerini eziyordu ve tamamlama `chunks_missing`
-    ile duser. Artik nesne deposuna yukleme kilitsiz yapilir (paralellik
-    korunur), kayit ise satir kilidi altinda eklenir.
+    When parts arrived in parallel, `received_chunks` / `parts_json` used to be
+    updated with read-modify-write: all three requests returned 200 but the last
+    one overwrote the others and completion failed with `chunks_missing`. Now the
+    upload to the object store is done without a lock (parallelism is kept),
+    while the record is added under a row lock.
     """
     _check_upload_open(upload)
     total = upload.total_chunks or 1
@@ -564,8 +564,8 @@ async def upload_chunk(
     _check_upload_open(locked)
     received = list(locked.received_chunks or [])
     if chunk_index in received:
-        # Ayni parca iki istekte birden geldi. Icerik ayniysa ETag de
-        # aynidir (parcanin MD5'i); kayit tek kalir.
+        # The same part arrived in two requests at once. If the content is the same
+        # the ETag is too (the part's MD5); the record stays single.
         raise ConflictError("Bu parca zaten yuklendi.", code="chunk_already_received")
     if etag is not None:
         locked.parts_json = [
@@ -602,12 +602,12 @@ async def complete_upload(
         )
     else:
         staged = single_chunk_staging_key(locked)
-        # Gecici anahtar yoksa parca bu degisiklikten once yuklenmistir (son anahtarda).
+        # If there is no temporary key the part was uploaded before this change (at the final key).
         if await storage.object_exists(settings.s3_bucket_datasets, staged):
             await storage.copy_object(settings.s3_bucket_datasets, staged, locked.s3_key)
             await storage.delete_object(settings.s3_bucket_datasets, staged)
 
-    # Birlesmis nesne API bellegine ALINMAZ: hash akisla hesaplanir.
+    # The merged object is NOT LOADED into API memory: the hash is computed by streaming.
     digest, size = await storage.stream_sha256(settings.s3_bucket_datasets, locked.s3_key)
 
     locked.completed_at = utcnow()
@@ -625,9 +625,9 @@ async def complete_upload(
 
 
 async def abort_upload(session: AsyncSession, upload: DatasetUpload) -> None:
-    # Tamamlanan yukleme iptal edilmez: dosya kaydi zaten olustu. Eskiden uc
-    # "iptal edildi ve temizlendi" diyor ama dosyayi yerinde birakiyor, kayda
-    # hem tamamlandi hem iptal isareti yaziyordu. Ikinci iptal zararsizdir.
+    # A completed upload is not cancelled: the file record already exists. The
+    # endpoint used to say "cancelled and cleaned up" but left the file in place and
+    # wrote both completed and cancelled marks to the record. A second cancel is harmless.
     if upload.completed_at is not None:
         raise ConflictError("Bu yukleme zaten tamamlandi.", code="upload_completed")
     if upload.aborted_at is not None:
@@ -635,8 +635,8 @@ async def abort_upload(session: AsyncSession, upload: DatasetUpload) -> None:
     if upload.upload_id:
         await storage.abort_multipart(settings.s3_bucket_datasets, upload.s3_key, upload.upload_id)
     elif upload.received_chunks:
-        # Tek parcali yukleme: yalnizca gecici nesne silinir; son anahtardaki
-        # (varsa ayni adli kayitli) dosyaya dokunulmaz.
+        # Single-part upload: only the temporary object is deleted; the file at the
+        # final key (a stored file with the same name, if any) is not touched.
         await storage.delete_object(settings.s3_bucket_datasets, single_chunk_staging_key(upload))
     upload.aborted_at = utcnow()
     await session.flush()
@@ -651,7 +651,7 @@ async def upload_single_file(
     role: DatasetFileRole,
     content: bytes,
 ) -> DatasetFile:
-    """Kucuk dosyalar icin tek adimli yukleme."""
+    """Single-step upload for small files."""
     assert_dataset_writable(dataset)
     _assert_mutable(version)
     if len(content) > MAX_SINGLE_UPLOAD_BYTES:
@@ -677,10 +677,10 @@ async def upload_single_file(
 async def delete_file(
     session: AsyncSession, dataset: Dataset, version: DatasetVersion, file_row: DatasetFile
 ) -> None:
-    """Henuz hazir olmayan bir versiyondan dosya siler (nesneyle birlikte).
+    """Deletes a file (with its object) from a version that is not ready yet.
 
-    Hatali dosya yukleyen kullanici eskiden yeni versiyon acmak zorundaydi.
-    Hazir (immutable) versiyonlar degismez; manifest platforma aittir.
+    A user who uploaded a wrong file used to have to open a new version.
+    Ready (immutable) versions do not change; the manifest belongs to the platform.
     """
     assert_dataset_writable(dataset)
     _assert_mutable(version)
@@ -705,7 +705,7 @@ async def delete_file(
     await session.flush()
 
 
-# --- Dogrulama tetikleme ---------------------------------------------------
+# --- Validation trigger ----------------------------------------------------
 
 
 async def request_validation(
@@ -727,9 +727,9 @@ async def request_validation(
     if not list(files):
         raise ValidationError("Once en az bir dosya yukleyin.", code="no_files")
 
-    # Versiyon olusturulurken verilen split ayari istemci tekrar gondermezse
-    # KORUNUR. Eskiden `validate {}` onu varsayilanla (seed 42, 0.8/0.1/0.1)
-    # sessizce eziyordu.
+    # The split settings given when the version was created are KEPT if the client
+    # does not send them again. `validate {}` used to silently overwrite them with
+    # the default (seed 42, 0.8/0.1/0.1).
     stored = dict(version.split_config_json or {})
     stored_threshold = stored.pop("leakage_threshold", None)
     if split_config is not None:
@@ -739,7 +739,7 @@ async def request_validation(
         try:
             config = SplitConfigIn(**known).model_dump()
         except ValueError:
-            # Bozuk/eski bir kayit dogrulamayi 500 ile dusurmemeli.
+            # A broken/old record must not fail validation with a 500.
             config = SplitConfigIn().model_dump()
     threshold = (
         leakage_threshold
@@ -754,7 +754,7 @@ async def request_validation(
 
 
 def validation_is_stale(version: DatasetVersion) -> bool:
-    """`validating` durumunda takili kalmis mi (gorev kayboldu / worker oldu)?"""
+    """Is it stuck in the `validating` state (task lost / worker died)?"""
     if version.status != str(DatasetVersionStatus.VALIDATING):
         return False
     changed = version.updated_at or version.created_at
@@ -772,7 +772,7 @@ async def list_datasets(
     task_type: str | None = None,
     project_ids: list[uuid.UUID] | None = None,
 ) -> tuple[list[Dataset], int]:
-    """`project_ids`: erisim kapsami (None = daraltma yok, yalnizca yonetici)."""
+    """`project_ids`: access scope (None = no narrowing, admin only)."""
     stmt = select(Dataset).where(Dataset.archived_at.is_(None))
     count_stmt = select(func.count(Dataset.id)).where(Dataset.archived_at.is_(None))
     if project_id is not None:
@@ -811,8 +811,8 @@ async def latest_version(session: AsyncSession, dataset_id: uuid.UUID) -> Datase
 
 
 async def version_files(session: AsyncSession, version_id: uuid.UUID) -> list[DatasetFile]:
-    # Sira kararlidir: hat, egitim ve onizleme dosyalari AYNI sirayla
-    # okumalidir; manifest'teki `index` bu siraya gore yazilir.
+    # The order is stable: the pipeline, training and preview must read files in the
+    # SAME order; `index` in the manifest is written in this order.
     rows = (
         await session.execute(
             select(DatasetFile)
@@ -824,7 +824,7 @@ async def version_files(session: AsyncSession, version_id: uuid.UUID) -> list[Da
 
 
 def presigned_ttl_for(dataset: Dataset) -> int:
-    """`restricted` veri setlerinde indirme URL suresi kisalir (Bolum 13.1)."""
+    """For `restricted` datasets the download URL lifetime is shorter (Section 13.1)."""
     if dataset.classification == str(DataClassification.RESTRICTED):
         return settings.presigned_url_ttl_restricted_seconds
     return settings.presigned_url_ttl_seconds
@@ -833,7 +833,7 @@ def presigned_ttl_for(dataset: Dataset) -> int:
 async def read_split_manifest(
     session: AsyncSession, version: DatasetVersion
 ) -> list[dict[str, Any]]:
-    """Dogrulama sonucu yazilan split manifest'ini okur."""
+    """Reads the split manifest written by validation."""
     manifest_file = (
         (
             await session.execute(
@@ -863,7 +863,7 @@ async def get_or_create_card(session: AsyncSession, dataset: Dataset) -> Dataset
     return card
 
 
-# --- Satir okuma (akisla) ------------------------------------------------------
+# --- Row reading (streaming) ---------------------------------------------------
 
 
 def _parse_line(text: str) -> dict[str, Any] | None:
@@ -878,14 +878,14 @@ def _parse_line(text: str) -> dict[str, Any] | None:
 
 
 async def iter_file_rows(file_row: DatasetFile) -> AsyncGenerator[dict[str, Any], None]:
-    """Bir veri dosyasinin satirlarini AKISLA okur (`__line__` ile).
+    """Reads the rows of a data file by STREAMING (with `__line__`).
 
-    Onizleme 20 satir icin eskiden TUM dosyayi (ve her medya dosyasini)
-    indirip cozuyordu. Bu okuyucu erken birakilabilir: ilk N satir icin
-    yalnizca gereken kadar bayt okunur. Satir numaralari
-    `dataset_validation.parse_rows` ile aynidir (yalnizca `\\n` ayirir).
-    JSON dizisi bicimindeki (henuz normalize edilmemis) dosyalar tek seferde
-    okunur.
+    For 20 rows the preview used to download and decode the WHOLE file (and every
+    media file). This reader can stop early: for the first N rows only as many
+    bytes as needed are read. Line numbers are the same as
+    `dataset_validation.parse_rows` (splits only on `\\n`).
+    Files in JSON array form (not yet normalised) are read in one
+    go.
     """
     decoder = codecs.getincrementaldecoder("utf-8-sig")(errors="replace")
     buffer = ""
@@ -913,7 +913,7 @@ async def iter_file_rows(file_row: DatasetFile) -> AsyncGenerator[dict[str, Any]
             buffer = buffer.replace("\r\n", "\n")
             carry = ""
             if buffer.endswith("\r"):
-                # Sondaki `\r` bir sonraki parcadaki `\n` ile tek satir sonudur.
+                # A trailing `\r` and the `\n` in the next chunk make a single line break.
                 buffer, carry = buffer[:-1], "\r"
             pieces = buffer.replace("\r", "\n").split("\n")
             buffer = pieces.pop() + carry
@@ -935,10 +935,10 @@ async def iter_file_rows(file_row: DatasetFile) -> AsyncGenerator[dict[str, Any]
 async def read_version_rows(
     session: AsyncSession, version: DatasetVersion, *, limit: int | None = None
 ) -> list[dict[str, Any]]:
-    """Versiyonun veri satirlari; medya varliklari ve manifest ATLANIR.
+    """The version's data rows; media assets and the manifest are SKIPPED.
 
-    Etiketleme projesi olusturma ve tokenizasyon onizlemesi eskiden her
-    PNG/WAV dosyasini indirip JSONL diye cozmeye calisiyordu.
+    Creating a labeling project and the tokenisation preview used to download
+    every PNG/WAV file and try to decode it as JSONL.
     """
     rows: list[dict[str, Any]] = []
     for file_row in await version_files(session, version.id):
@@ -957,7 +957,7 @@ MAX_PREVIEW_CHARS = 10_000
 
 
 def _truncate(value: Any, depth: int = 0) -> tuple[Any, bool]:
-    """Onizlemede cok uzun metinleri kisaltir (2 MB'lik alan 2 MB yanit olmasin)."""
+    """Shortens very long texts in the preview (a 2 MB field must not mean a 2 MB response)."""
     if isinstance(value, str):
         if len(value) <= MAX_PREVIEW_CHARS:
             return value, False
@@ -983,15 +983,15 @@ async def preview_rows(
     limit: int,
     split: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Ilk N satir (istenirse tek split) ve toplam satir sayisi.
+    """First N rows (a single split if requested) and the total row count.
 
-    - Medya varliklari ve manifest ACILMAZ: eskiden her PNG/WAV indirilip
-      JSONL diye cozuluyordu (240 gorselde 19 sn).
-    - Hazir versiyonda dosyalar akisla okunur ve yeterli satir toplaninca
-      durulur; toplam, dogrulamada sayilan satir sayisidir.
-    - Split etiketi manifest'teki (dosya, satir) ciftiyle eslenir. Yalnizca
-      satir numarasiyla eslemek cok dosyali versiyonda ikinci dosyanin
-      satirlarina birinci dosyanin split'ini veriyordu.
+    - Media assets and the manifest are NOT OPENED: every PNG/WAV used to be
+      downloaded and decoded as JSONL (19 s for 240 images).
+    - In a ready version files are read by streaming and reading stops once
+      enough rows are collected; the total is the row count from validation.
+    - The split label is matched by the (file, line) pair in the manifest.
+      Matching by line number alone gave the rows of the second file in a
+      multi-file version the split of the first file.
     """
     ready = version.status == str(DatasetVersionStatus.READY) and version.row_count is not None
     rows: list[dict[str, Any]] = []
@@ -1021,12 +1021,12 @@ async def preview_rows(
 async def iter_rows_with_split(
     session: AsyncSession, version: DatasetVersion
 ) -> AsyncGenerator[tuple[str, int, dict[str, Any], str | None], None]:
-    """(dosya, satir, satir verisi, split) - degerler KESILMEDEN, akisla.
+    """(file, line, row data, split) - values NOT TRUNCATED, streamed.
 
-    Onizleme ve sorgu kumesi kurucusu ayni eslemeyi kullanir. Split etiketi
-    manifest'teki (dosya, satir) ciftiyle eslenir; yalnizca satir numarasiyla
-    eslemek cok dosyali versiyonda ikinci dosyanin satirlarina birinci
-    dosyanin split'ini veriyordu.
+    The preview and the query set builder use the same matching. The split label
+    is matched by the (file, line) pair in the manifest; matching by line number
+    alone gave the rows of the second file in a multi-file version the split of
+    the first file.
     """
     by_file_line: dict[tuple[str, int], str] = {}
     by_index: dict[int, str] = {}
@@ -1050,23 +1050,23 @@ async def iter_rows_with_split(
                 if by_file_line:
                     row_split = by_file_line.get((file_row.filename, line))
                 else:
-                    # Eski manifest'lerde dosya yok; hazir versiyonda her
-                    # satir gecerli oldugu icin sira = manifest indeksi.
+                    # Old manifests have no file; in a ready version every row
+                    # is valid, so order = manifest index.
                     row_split = by_index.get(counted)
                 counted += 1
                 yield file_row.filename, line, item, row_split
 
 
-# --- Silme -------------------------------------------------------------------
+# --- Deletion ----------------------------------------------------------------
 
 
 async def version_references(
     session: AsyncSession, version_ids: list[uuid.UUID]
 ) -> dict[str, list[dict[str, Any]]]:
-    """Bu versiyon(lar)i kullanan kayitlar: egitim, tarama, degerlendirme...
+    """Records that use this version(s): training, scan, evaluation...
 
-    Bunlardan biri varken veri silinirse model soy agaci (hangi veriyle
-    egitildi, hangi veriyle olculdu) kalici olarak kopar.
+    If data is deleted while one of these exists, the model lineage (what data
+    it was trained on, what data it was measured on) breaks permanently.
     """
     from app.models.evaluation import EvaluationSuite
     from app.models.labeling import LabelProject
@@ -1092,7 +1092,7 @@ async def version_references(
         )
         if rows:
             found[label] = [{"id": str(row.id), "name": getattr(row, "name", None)} for row in rows]
-    # Talimat koruma karisimi olarak kullanan egitimler de bu veriyle egitildi.
+    # Training runs that use it as an instruction-preservation mix were also trained on this data.
     from app.services.instruction_mix import jobs_using
 
     mixed = [
@@ -1125,7 +1125,7 @@ def _in_use_error(references: dict[str, list[dict[str, Any]]], what: str) -> Con
 async def delete_version(
     session: AsyncSession, dataset: Dataset, version: DatasetVersion
 ) -> dict[str, Any]:
-    """Versiyonu ve MinIO'daki TUM nesnelerini kalici olarak siler."""
+    """Permanently deletes the version and ALL its objects in MinIO."""
     references = await version_references(session, [version.id])
     if references:
         raise _in_use_error(references, f"v{version.version_no}")
@@ -1160,9 +1160,9 @@ async def delete_version(
     freed = int(version.size_bytes or 0)
     version_id = version.id
     prefix = version_object_prefix(dataset, version)
-    # Once kayitlar: bir kisit ihlali nesneler silinmeden yakalanir. Kayit
-    # silinip nesne kalirsa sizinti olur; tersi (kayit var, dosya yok)
-    # "hazir" gorunen ama egitimde patlayan bir versiyon demektir.
+    # Records first: a constraint violation is caught before objects are deleted. If
+    # the record is deleted and the object stays, that is a leak; the reverse (record
+    # exists, file missing) means a version that looks "ready" but blows up in training.
     await session.execute(delete(DatasetFile).where(DatasetFile.dataset_version_id == version_id))
     await session.execute(
         delete(DatasetUpload).where(DatasetUpload.dataset_version_id == version_id)
@@ -1184,10 +1184,10 @@ async def _delete_objects(prefix: str) -> int:
 
 
 async def delete_dataset(session: AsyncSession, dataset: Dataset) -> dict[str, Any]:
-    """Veri setini TUM versiyonlari ve nesneleriyle kalici olarak siler.
+    """Permanently deletes the dataset with ALL its versions and objects.
 
-    Arsivleme veriyi silmez (depolamayi geri vermez). Kalici silme, hicbir
-    versiyonu bir egitimde/degerlendirmede kullanilmamissa mumkundur.
+    Archiving does not delete data (does not give storage back). Permanent deletion
+    is possible if no version was used in a training run/evaluation.
     """
     version_ids = list(
         (
@@ -1244,7 +1244,7 @@ async def delete_dataset(session: AsyncSession, dataset: Dataset) -> dict[str, A
     }
 
 
-# --- Versiyon farki ------------------------------------------------------------
+# --- Version diff --------------------------------------------------------------
 
 
 MAX_DIFF_EXAMPLES = 5
@@ -1267,7 +1267,7 @@ def _manifest_index(
 async def _rows_for_entries(
     session: AsyncSession, version: DatasetVersion, entries: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Manifest girdilerinin gosterdigi satirlari (dosya + satir no) okur."""
+    """Reads the rows (file + line no) that the manifest entries point to."""
     wanted_by_file: dict[str, set[int]] = {}
     wanted_by_index: set[int] = set()
     for entry in entries:
@@ -1298,11 +1298,11 @@ async def _rows_for_entries(
 async def diff_versions(
     session: AsyncSession, base: DatasetVersion, target: DatasetVersion
 ) -> dict[str, Any]:
-    """Iki hazir versiyon arasindaki fark: eklenen/cikan/ortak satir, split kaymasi.
+    """Diff between two ready versions: added/removed/common rows, split shift.
 
-    Satirlar icerik anahtariyla (`row_key`) eslenir; satir sirasi farki
-    "degisiklik" sayilmaz. Bir satirin bir alani degistiyse eski hali
-    "cikan", yeni hali "eklenen" olarak gorunur.
+    Rows are matched by content key (`row_key`); a difference in row order does
+    not count as a "change". If a field of a row changed, the old form shows
+    as "removed" and the new form as "added".
     """
     for version in (base, target):
         if version.status != str(DatasetVersionStatus.READY):

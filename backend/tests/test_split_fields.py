@@ -1,20 +1,20 @@
-"""Split alanlari veride GERCEKTEN olmali; bos bolum sessiz kalmamali.
+"""Split fields must REALLY exist in the data; an empty split must not stay silent.
 
-Uctan uca testte iki sessiz kusur cikti:
+The end-to-end test found two silent defects:
 
-1. `group_by` ve `stratify_by` alanin var olup olmadigini KONTROL
-   ETMIYORDU. `row.get(field, "")` varsayilana dusuyor ve sonuc yanlis
-   ama HATASIZ goruynuyordu:
-     - hatali `group_by`  -> her satir ayni bos gruba duser, tum veri
-       tek bolume gider (120 / 0 / 0),
-     - hatali `stratify_by` -> tabakalama sessizce devre disi kalir,
-       bolunme siradan hash bolunmesine doner ama "tabakali" sanilir.
+1. `group_by` and `stratify_by` did NOT CHECK whether the field exists.
+   `row.get(field, "")` fell back to the default and the result looked wrong
+   but ERROR-FREE:
+     - a wrong `group_by`  -> every row falls into the same empty group, all
+       data goes to one split (120 / 0 / 0),
+     - a wrong `stratify_by` -> stratification is silently disabled, the
+       split turns into a plain hash split but is assumed "stratified".
 
-2. Istenen bir bolum BOS kalsa bile versiyon `ready` oluyordu. Boyle bir
-   veri setiyle egitim kosar ama DEGERLENDIRILEMEZ - ve degerlendirme
-   kosmayinca checkpoint metriksiz kalir, "en iyi" isaretlenmez, model
-   versiyonu agirliksiz olusur. Sessiz bir bosluk asagi dogru bir zincir
-   baslatiyordu.
+2. Even if a requested split stayed EMPTY, the version became `ready`.
+   Training runs with such a dataset but it CANNOT BE EVALUATED - and with no
+   evaluation the checkpoint has no metrics, nothing is marked "best", the
+   model version is created without weights. A silent gap started a chain
+   downstream.
 """
 
 from __future__ import annotations
@@ -31,12 +31,12 @@ def _config(**kw) -> SplitConfig:
     return SplitConfig(**base)
 
 
-# --- Alan var mi -----------------------------------------------------------
+# --- Does the field exist --------------------------------------------------
 
 
 @pytest.mark.parametrize("option", ["group_by", "stratify_by"])
 def test_a_missing_split_field_is_refused(option: str) -> None:
-    """Yazim hatasi bolunmenin ANLAMINI degistirir; sessiz kalmamali."""
+    """A typo changes the MEANING of the split; it must not stay silent."""
     with pytest.raises(ValueError) as error:
         assign_splits(ROWS, _config(**{option: "yok_boyle_alan"}))
     assert "bulunamadi" in str(error.value)
@@ -44,7 +44,7 @@ def test_a_missing_split_field_is_refused(option: str) -> None:
 
 @pytest.mark.parametrize("option", ["group_by", "stratify_by"])
 def test_the_refusal_lists_the_fields_that_do_exist(option: str) -> None:
-    """Kullanici dogru adi tahmin etmek zorunda kalmamali."""
+    """The user must not be forced to guess the right name."""
     with pytest.raises(ValueError) as error:
         assign_splits(ROWS, _config(**{option: "yok_boyle_alan"}))
     message = str(error.value)
@@ -66,15 +66,15 @@ def test_an_empty_dataset_does_not_trip_the_check() -> None:
     assert assert_split_field_exists([], "grup", "group_by") is None
 
 
-# --- Bos bolum -------------------------------------------------------------
+# --- Empty split -----------------------------------------------------------
 
 
 def test_an_empty_requested_split_is_reported() -> None:
-    """Tek gruplu `group_by` her seyi TEK bolume atar.
+    """A single-group `group_by` puts everything into ONE split.
 
-    Hangi bolume dustugu seed'e baglidir ve onemli degil; onemli olan
-    diger ikisinin bos kaldiginin SOYLENMESI. Bu veri setiyle ya egitim
-    ya da degerlendirme imkansizdir.
+    Which split it lands in depends on the seed and does not matter; what
+    matters is that the other two being empty is REPORTED. With this dataset
+    either training or evaluation is impossible.
     """
     rows = [{"text": f"ornek {i}", "label": "a", "grup": "tek"} for i in range(40)]
     assignments, summary = assign_splits(rows, _config(group_by="grup"))
@@ -90,16 +90,16 @@ def test_a_healthy_split_reports_nothing_empty() -> None:
 
 
 def test_a_split_that_was_not_requested_is_not_flagged() -> None:
-    """test_ratio=0 istendiyse bos olmasi DOGRUDUR."""
+    """If test_ratio=0 was requested, being empty is CORRECT."""
     _, summary = assign_splits(ROWS, _config(train_ratio=0.9, validation_ratio=0.1, test_ratio=0.0))
     assert "test" not in summary["empty_requested_splits"]
 
 
 def test_the_pipeline_turns_a_split_error_into_a_validation_error() -> None:
-    """Gorevi dusurmek versiyonu `validating`de asili birakiyordu.
+    """Dropping the task left the version stuck in `validating`.
 
-    Kullanici ne bir hata ne bir durum goruyordu; yalnizca worker
-    logunda bir yigin izi kaliyordu.
+    The user saw neither an error nor a status; only a stack trace remained in
+    the worker log.
     """
     import inspect
 

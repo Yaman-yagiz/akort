@@ -60,11 +60,11 @@ import {
 import type { EvaluationResults, JudgeSummary } from '@/lib/types'
 
 /**
- * Ikili (olasilik tabanli) metriklerin hangi sinif icin hesaplandigi
- * (`services/evaluation.resolve_binary_task`). Sunucu secimi ve NEDENINI
- * yazar; arayuz gosterir. Eskiden pozitif sinif alfabetik son etiketti ve
- * ekranda hic yazmiyordu: FPR@TPR'nin saldiri mi normal trafik mi icin
- * oldugu anlasilmiyordu.
+ * Which class the binary (probability-based) metrics were computed for
+ * (`services/evaluation.resolve_binary_task`). The server writes the choice
+ * and its REASON; the UI shows it. The positive class used to be the
+ * alphabetically last label and was never shown on screen: it was unclear
+ * whether FPR@TPR was for attacks or for normal traffic.
  */
 interface BinaryTask {
   applicable: boolean
@@ -74,20 +74,20 @@ interface BinaryTask {
   source?: string
   /** `binary` | `one_vs_rest` | `grouped` */
   reduction?: string
-  /** Hesaplanamadiysa nedeni (sunucu metni). */
+  /** The reason if it could not be computed (server text). */
   reason?: string
 }
 
-/** Belirsizlik blogunun bu sayfanin okudugu kismi (`uncertainty.summarize`). */
+/** The part of the uncertainty block that this page reads (`uncertainty.summarize`). */
 interface ConfidenceSummary {
   methods?: Record<string, string>
-  /** Metrik -> [alt, ust] (guven duzeyi `level`). */
+  /** Metric -> [lower, upper] (confidence level `level`). */
   intervals?: Record<string, [number, number]>
-  /** Metrik -> tek noktaya COKMUS aralik notu. */
+  /** Metric -> note for an interval COLLAPSED to a single point. */
   degenerate_intervals?: Record<string, string>
 }
 
-/** Sunucunun yeni alanlari; genel tip `[key: string]: unknown` ile tasir. */
+/** New server fields; the generic type carries them via `[key: string]: unknown`. */
 type Semantics = {
   binaryTask: BinaryTask | null
   positiveLabel: string | null
@@ -108,7 +108,7 @@ function readSemantics(results: EvaluationResults): Semantics {
   }
 }
 
-/** Wilson sinir araligiyla ONARILAN aralik; digerleri yalnizca isaretlenir. */
+/** Interval REPAIRED with the Wilson boundary interval; the others are only flagged. */
 const WILSON_BOUNDARY = 'wilson_boundary'
 
 export default function EvaluationDetailPage() {
@@ -155,8 +155,8 @@ export default function EvaluationDetailPage() {
     ? t('evaluations.binaryTask.forClass', { labels: positiveLabels })
     : undefined
 
-  // Tek noktaya cokmus guven araliklari: Wilson siniriyla onarilanlar ve
-  // yalnizca isaretlenenler ayri soylenir.
+  // Confidence intervals collapsed to a single point: those repaired with the
+  // Wilson boundary and those only flagged are reported separately.
   const degenerateKeys = Object.keys(semantics.confidence?.degenerate_intervals ?? {})
   const repairedKeys = degenerateKeys.filter(
     (key) => semantics.confidence?.methods?.[key] === WILSON_BOUNDARY,
@@ -169,12 +169,12 @@ export default function EvaluationDetailPage() {
       ? t(`evaluations.lossDefinitions.${lossDefinitionKey}`)
       : semantics.lossDefinition?.text
 
-  // Her ogenin METRIK ANAHTARI da tasinir. Eskiden yalnizca cevrilmis
-  // etiket vardi ve baseline farki `deltas[etiket]` ile araniyordu;
-  // `deltas` metrik anahtariyla anahtarlanmis oldugu icin fark HICBIR
-  // ZAMAN bulunmuyordu. Anahtar tasinmadan kanit satiri da bulunamaz.
-  // Tanimsiz metrik (ornegin bos referansta WER) SIFIR gosterilmez: kart
-  // "Tanimsiz" der ve nedenini tasir. 0 "kusursuz" okunurdu.
+  // Each item also carries its METRIC KEY. There used to be only the
+  // translated label, and the baseline delta was looked up with `deltas[label]`;
+  // since `deltas` is keyed by metric key, the delta was NEVER
+  // found. Without the key, the evidence row cannot be found either.
+  // An undefined metric (e.g. WER on an empty reference) is not shown as ZERO:
+  // the card says "Tanimsiz" and carries the reason. 0 would read as "perfect".
   const metricNumber = (key: string) =>
     typeof results[key] === 'number' ? (results[key] as number) : undefined
   const stat = (
@@ -192,12 +192,12 @@ export default function EvaluationDetailPage() {
     stat('pr_auc', t('evaluations.prAuc'), { tone: 'signal', hint: positiveHint }),
     stat('roc_auc', t('evaluations.rocAuc'), { hint: positiveHint }),
     stat('f1_macro', 'F1 macro'),
-    // Eskiden bu kart 'F1' etiketiyle accuracy gosteriyordu.
+    // This card used to show accuracy with the 'F1' label.
     stat('accuracy', t('evaluations.accuracy'), { show: !hideAccuracy }),
     stat('eval_loss', t('evaluations.evalLoss'), { hint: lossHint }),
     stat('perplexity', t('evaluations.perplexity')),
-    // Eski kosturucu istem DAHIL kaybi raporlar; egitimdeki eval/loss ile
-    // karsilastirilamaz ve ayri adla gosterilir.
+    // The old runner reports the loss INCLUDING the prompt; it is not comparable
+    // with eval/loss from training and is shown under a separate name.
     stat('eval_loss_full_sequence', t('evaluations.evalLossFull'), { hint: lossHint }),
     stat('perplexity_full_sequence', t('evaluations.perplexityFull')),
     stat('wer_raw', t('evaluations.werRaw')),
@@ -205,10 +205,10 @@ export default function EvaluationDetailPage() {
     stat('cer_raw', t('evaluations.cerRaw')),
     stat('cer_normalized', t('evaluations.cerNormalized')),
     stat('rtf', t('evaluations.rtf')),
-    // Uretim (LLM) ve getirme (gomme) metrikleri: sunucu olcuyordu ama
-    // hicbir kartta ya da tabloda gosterilmiyordu; sonuc sekmesi bostu.
-    // Yargic ortalamasi burada YOK: guvenilirlik hukmuyle birlikte kendi
-    // sekmesinde, hukumden SONRA gosterilir.
+    // Generation (LLM) and retrieval (embedding) metrics: the server measured them
+    // but no card or table showed them; the results tab was empty.
+    // The judge average is NOT here: it is shown in its own tab together with
+    // the reliability verdict, AFTER the verdict.
     stat('rouge_l', t('evaluations.rouge')),
     stat('rouge_l_normalized', t('evaluations.rougeNormalized'), { tone: 'signal' }),
     stat('exact_match', t('evaluations.exactMatch')),
@@ -289,7 +289,8 @@ export default function EvaluationDetailPage() {
         {results.display_policy?.note && (
           <Alert tone="info">{displayPolicyNote(results.display_policy)}</Alert>
         )}
-        {/* Ozet arayuz dilinde (hata kodundan); konteyner ciktisi ayri blokta, cevrilmeden. */}
+        {/* The summary is in the UI language (from the error code); the container output
+            is in a separate block, untranslated. */}
         {(data.failure || data.error_message) && (
           <Alert tone={data.status === 'cancelled' ? 'info' : 'danger'}>
             <FailureDetails failure={data.failure} errorMessage={data.error_message} />
@@ -321,8 +322,8 @@ export default function EvaluationDetailPage() {
         )}
 
         {data.model_version_id && data.status !== 'queued' && data.status !== 'running' && (
-          /* Sonraki adim (R2): sonuc okunduktan sonra karar versiyon
-             sayfasinda verilir; terfi kapisi dogrudan acilir. */
+          /* Next step (R2): after the result is read, the decision is made on the version
+             page; the promote gate opens directly. */
           <NextStepsStrip>
             <Link to={`/app/models/versions/${data.model_version_id}`}>
               <Button size="sm" variant="secondary">
@@ -394,8 +395,8 @@ export default function EvaluationDetailPage() {
           onChange={setTab}
           tabs={[
             { key: 'results', label: t('evaluations.results') },
-            // Egriler ve kalibrasyon yalnizca ikili skoru olan (siniflandirma)
-            // sonuclarda vardir; LLM ve getirme sonucunda bos sekme acilirdi.
+            // Curves and calibration exist only for results with a binary score
+            // (classification); for LLM and retrieval results an empty tab used to open.
             ...(hasCurves ? [{ key: 'curves', label: t('evaluations.prAuc') }] : []),
             ...(hasCalibration
               ? [{ key: 'calibration', label: t('evaluations.calibration') }]
@@ -403,9 +404,9 @@ export default function EvaluationDetailPage() {
             { key: 'errors', label: t('evaluations.errorAnalysis') },
             { key: 'trend', label: t('evaluations.trend') },
             { key: 'diff', label: t('evaluations.diff') },
-            // Yargic sekmesi YALNIZCA yargic kullanildiysa cikar. Her
-            // degerlendirmede bos bir sekme gostermek, B11'de duzeltilen
-            // hatanin aynisi olurdu: vaat edilip verilmeyen ozellik.
+            // The judge tab appears ONLY if a judge was used. Showing an empty
+            // tab on every evaluation would repeat the bug fixed in
+            // B11: a feature that is promised but not delivered.
             ...(results.judge ? [{ key: 'judge', label: t('evaluations.judge') }] : []),
           ]}
         />
@@ -672,8 +673,8 @@ export default function EvaluationDetailPage() {
                     yKey="precision"
                     xLabel={t('evaluations.recall')}
                     yLabel={t('evaluations.precision')}
-                    // Ortalama kesinlik (PR-AUC) adim fonksiyonunun alanidir:
-                    // her recall araliginda kesinlik sagdaki noktanin degeri.
+                    // Average precision (PR-AUC) is the area under the step function:
+                    // in each recall interval, precision is the value of the point on the right.
                     curve="stepBefore"
                   />
                 </PanelBody>
@@ -852,9 +853,10 @@ const BINARY_SOURCES = [
 const BINARY_REDUCTIONS = ['binary', 'one_vs_rest', 'grouped'] as const
 
 /**
- * Pozitif sinif: ROC-AUC, PR-AUC, sabit TPR'de FPR ve alarm hacmi HANGI
- * sinif icin hesaplandi, bu secim nereden geldi. Hesaplanamadiysa neden
- * (sunucunun gerekcesiyle) soylenir; bos bir egri sekmesi aciklamasiz kalmaz.
+ * Positive class: WHICH class ROC-AUC, PR-AUC, FPR at a fixed TPR and the alert
+ * volume were computed for, and where this choice came from. If it could not be
+ * computed, the reason (the server's justification) is given; an empty curves tab
+ * is not left unexplained.
  */
 function BinaryTaskPanel({
   task,
@@ -920,19 +922,19 @@ function BinaryTaskPanel({
 }
 
 /**
- * E — Değerlendirme trendi.
+ * E — Evaluation trend.
  *
- * Tek bir sonuç bir eğri değildir. Grafikteki gölge güven aralığıdır ve
- * süs değil: iki nokta arasındaki hareket aralıklardan küçükse, inip çıkan
- * çizgi gerçek bir değişimi göstermez.
+ * A single result is not a curve. The shading in the chart is the confidence
+ * interval and is not decoration: if the movement between two points is smaller
+ * than the intervals, the up-and-down line does not show a real change.
  */
 /**
- * LLM-as-judge sekmesi.
+ * LLM-as-judge tab.
  *
- * Tasarim karari: ortalama ile yargicin GECERLILIGI ayni ekranda ve
- * ayni agirlikta durur. Yalnizca ortalamayi gostermek, olculmemis bir
- * seyi olculmus gibi sunmak olurdu - ozelligin varlik sebebi tam olarak
- * bunu onlemekti.
+ * Design decision: the average and the judge's VALIDITY sit on the same screen
+ * with the same weight. Showing only the average would present something
+ * unmeasured as if it were measured - preventing exactly that is the reason
+ * the feature exists.
  */
 function JudgeTab({
   judge,
@@ -947,12 +949,12 @@ function JudgeTab({
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  // Insan referans seti etiketleme projesi kurar: `labeling:manage`.
+  // The human reference set creates a labeling project: `labeling:manage`.
   const canManageLabels = useAuthStore((state) => state.can('labeling:manage', projectId))
   const [referenceBusy, setReferenceBusy] = useState(false)
   const [referenceError, setReferenceError] = useState<string | null>(null)
 
-  /** Yargicin puanini GORMEDEN insanlarin puanlayacagi referans kumesi (etiketleme projesi). */
+  /** Reference set that humans score WITHOUT SEEING the judge's score (labeling project). */
   async function createReference() {
     setReferenceBusy(true)
     setReferenceError(null)
@@ -975,19 +977,19 @@ function JudgeTab({
   const criteria = Object.entries(judge.per_criterion ?? {})
 
   const validity = judge.validity
-  // Uc degerli hukum. Bir boolean yetmiyordu: "olculmedi" ile "gecti"
-  // ayni sey degil ve tek bayrak ikisini ayiramaz.
+  // Three-valued verdict. A boolean was not enough: "not measured" and "passed"
+  // are not the same thing, and a single flag cannot tell them apart.
   const verdict = validity?.verdict ?? (judge.trustworthy ? 'trusted' : 'untrusted')
   const verdictTone = verdict === 'trusted' ? 'ok' : verdict === 'unverified' ? 'info' : 'warn'
 
   return (
     <div className="space-y-4">
-      {/* Guvenilirlik hukmu EN USTTE. Kullanici once sayiyi gorup sonra
-          uyariyi okursa, karar coktan verilmis olur. */}
+      {/* The reliability verdict is AT THE TOP. If the user sees the number first and
+          reads the warning afterwards, the decision has already been made. */}
       <Alert tone={verdictTone} title={t(`evaluations.judgeVerdict.${verdict}`, verdict)}>
-        {/* Hukum blogu tasimayan ESKI kosularda gerekceler yalnizca
-            `warnings` icinde durur; kontrol listesi olmadigi icin
-            burada yazilmalari gerekir, yoksa kaybolurlar. */}
+        {/* In OLD runs without the verdict block, the reasons live only in
+            `warnings`; since there is no checklist, they have to be
+            written here, otherwise they get lost. */}
         {!validity && judge.warnings?.length ? (
           <ul className="list-disc space-y-1 pl-4">
             {judge.warnings.map((warning) => (
@@ -999,8 +1001,8 @@ function JudgeTab({
         )}
       </Alert>
 
-      {/* Kontrol listesi: hangisi gecti, hangisi dustu, hangisi HIC
-          OLCULMEDI. Ucuncusu en kolay goz ardi edilenidir. */}
+      {/* Checklist: which passed, which failed, which was NEVER
+          MEASURED. The third is the easiest to overlook. */}
       {validity && (
         <Panel>
           <PanelHeader title={t('evaluations.judgeChecks')} />
@@ -1078,8 +1080,8 @@ function JudgeTab({
                   <div key={key} className="flex items-center justify-between gap-3 text-xs">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate text-ink">{key}</span>
-                      {/* Ayirt etmeyen olcut, genel ortalama saglikli
-                          gorunurken de is gormez; tek tek isaretlenir. */}
+                      {/* A criterion that does not discriminate is useless even while the overall
+                          average looks healthy; each one is flagged individually. */}
                       {degenerate.has(key) && (
                         <Badge tone="danger" title={t('evaluations.judgeDegenerateCriterionHint')}>
                           {t('evaluations.judgeDegenerateCriterion')}
@@ -1129,8 +1131,8 @@ function JudgeTab({
                 ]}
               />
             ) : (
-              // Kimliksiz bir puan karsilastirilamaz; bunu sessizce
-              // gecmek yerine soyluyoruz.
+              // A score without an identity cannot be compared; we say so
+              // instead of silently skipping it.
               <Alert tone="warn">{t('evaluations.judgeIdentityMissing')}</Alert>
             )}
             <Alert tone="info" title={t('evaluations.judgeDeterministic')}>
@@ -1146,7 +1148,7 @@ function JudgeTab({
           </PanelBody>
         </Panel>
 
-        {/* Pozisyon takasi: determinizmin GOREMEDIGI yanlilik. */}
+        {/* Position swap: the bias that determinism CANNOT SEE. */}
         <Panel>
           <PanelHeader title={t('evaluations.judgePosition')} />
           <PanelBody className="space-y-3">
@@ -1183,8 +1185,8 @@ function JudgeTab({
                       hint={t('evaluations.judgeReferenceWinHint')}
                     />
                   )}
-                {/* `warning_items` `warnings` ile ayni sirada uretilir; kodu
-                    olmayan (eski) uyari sunucunun metniyle gosterilir. */}
+                {/* `warning_items` is produced in the same order as `warnings`; an (old) warning
+                    without a code is shown with the server's text. */}
                 {judge.position.warnings?.map((warning, index) => (
                   <Alert key={warning} tone="warn">
                     {judgeNoteText(judge.position?.warning_items?.[index]) ?? warning}
@@ -1195,7 +1197,7 @@ function JudgeTab({
           </PanelBody>
         </Panel>
 
-        {/* Insan referansi: yargicin DISARIDAN olculmesi. */}
+        {/* Human reference: measuring the judge from OUTSIDE. */}
         <Panel className="lg:col-span-2">
           <PanelHeader title={t('evaluations.judgeHumanAgreement')} />
           <PanelBody className="space-y-3">
@@ -1261,9 +1263,9 @@ function TrendTab({ suiteId }: { suiteId: string }) {
     return <EmptyState title={t('evaluations.trendEmpty')} />
   }
 
-  // Aynı versiyon birden fazla kez değerlendirilmiş olabilir (yeniden koşu).
-  // Etiketler ayrışmazsa grafikte iki ayrı nokta aynı isimle görünür ve
-  // hangisinin hangisi olduğu anlaşılmaz.
+  // The same version may have been evaluated more than once (rerun).
+  // If the labels do not differ, two separate points show with the same name in the
+  // chart and it is unclear which is which.
   const seen = new Map<string, number>()
   const chartData = data.points.map((point) => {
     const base = point.version_no
@@ -1365,11 +1367,11 @@ function TrendTab({ suiteId }: { suiteId: string }) {
 }
 
 /**
- * F — Örnek bazında fark.
+ * F — Per-sample difference.
  *
- * Toplam puanın düşmesi neyin bozulduğunu söylemez. Ortalama aynı kalırken
- * yarısının düzelip yarısının bozulması da mümkündür; `churn` bunu görünür
- * kılar.
+ * A drop in the total score does not say what broke. The average can stay the
+ * same while half of the samples improve and half get worse; `churn` makes this
+ * visible.
  */
 function DiffTab({
   evalRunId,

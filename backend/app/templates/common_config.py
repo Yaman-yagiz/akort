@@ -1,8 +1,8 @@
-"""Sablonlarin paylastigi konfigurasyon parcalari.
+"""Configuration parts shared by templates.
 
-Bolum 2.2: LLM sablonlarinda quantization varsayilani `auto`dur: model bf16'ya
-sigiyorsa bf16 LoRA, sigmiyorsa QLoRA (4-bit NF4). Gerekce
-`LlmQuantizationConfig`te.
+Section 2.2: in LLM templates the quantization default is `auto`: bf16 LoRA if
+the model fits in bf16, otherwise QLoRA (4-bit NF4). The rationale is in
+`LlmQuantizationConfig`.
 """
 
 from __future__ import annotations
@@ -13,19 +13,20 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.config import settings
 
-# Dizi uzunlugunun sema siniri (GitHub #3). Sinir modeli ya da donanimi degil,
-# semayi korur. Gercek sinir modelin baglamidir: on kontrol causal LM'de uyari,
-# mutlak konum tablolu kodlayicida hata verir (`training_jobs`). Bellek tahmini
-# de (VRAM, host RAM) on kontroldedir. Eskiden tercih egitiminde ve
-# degerlendirmede 4.096, kodlayicilarda 512 sabitti: uzun baglamli bir modelin
-# (Qwen2.5 32K-1M, ModernBERT ve BGE-M3 8K) uzunlugu secilemiyordu.
+# Schema limit of the sequence length (GitHub #3). The limit protects the schema,
+# not the model or the hardware. The real limit is the model's context: preflight
+# warns for a causal LM and errors for an encoder with an absolute position table
+# (`training_jobs`). The memory estimate (VRAM, host RAM) is also in preflight.
+# It used to be fixed at 4,096 for preference training and evaluation and 512
+# for encoders: the length of a long-context model (Qwen2.5 32K-1M, ModernBERT
+# and BGE-M3 8K) could not be chosen.
 CAUSAL_LM_MAX_SEQ_LENGTH = 1_048_576
-# En uzun konum tablosu olan yaygin kodlayicilar (ModernBERT, BGE-M3, jina-v3).
+# Common encoders with the longest position table (ModernBERT, BGE-M3, jina-v3).
 ENCODER_MAX_SEQ_LENGTH = 8192
 
 
 class RetentionConfig(BaseModel):
-    """Checkpoint saklama politikasi (Bolum 2.4)."""
+    """Checkpoint retention policy (Section 2.4)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -34,7 +35,7 @@ class RetentionConfig(BaseModel):
 
 
 class BaseTrainingConfig(BaseModel):
-    """Tum sablonlarin ortak alanlari."""
+    """Fields shared by all templates."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -54,11 +55,11 @@ class BaseTrainingConfig(BaseModel):
     logging_every_n_steps: int = Field(default=5, ge=1, le=1000)
     max_steps: int | None = Field(default=None, ge=1, le=1_000_000)
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
-    # Soft limit: bu degerin uzerine cikilirsa `high_vram_pressure` uyarisi.
-    # Ust sinir yapilandirmadan gelir (TRAINING_MAX_VRAM_MB_LIMIT, varsayilan
-    # 1 TiB). Sabit 80 000, 128 GB birlesik bellekli makinede (DGX Spark)
-    # sema varsayilanini kendi sinirinin ustune cikarip her gonderimi 422 ile
-    # kiriyordu (BUG-DEPLOY-7).
+    # Soft limit: above this value, a `high_vram_pressure` warning.
+    # The upper bound comes from configuration (TRAINING_MAX_VRAM_MB_LIMIT, default
+    # 1 TiB). A fixed 80 000 pushed the schema default above its own limit on a
+    # machine with 128 GB unified memory (DGX Spark) and broke every submission
+    # with 422 (BUG-DEPLOY-7).
     max_vram_mb: int = Field(
         default=settings.gpu_vram_total_mb, ge=1024, le=settings.training_max_vram_mb_limit
     )
@@ -69,15 +70,15 @@ class BaseTrainingConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_early_stopping(self) -> BaseTrainingConfig:
-        """Erken durdurma periyodik degerlendirme ister.
+        """Early stopping needs periodic evaluation.
 
-        Bu kontrol konteyner basinda da var (`common/early_stop.py`) ama
-        oraya birakmak, kullaniciyi kuyruga girip dusen bir isle
-        bekletirdi. Platformun kendi ilkesi bunun tersi: hatayi TIKLAMA
-        ANINDA ogrenmek.
+        This check also exists at container start (`common/early_stop.py`), but
+        leaving it there would make the user wait for a job that queues and then
+        fails. The platform's own principle is the opposite: learn about the error
+        AT CLICK TIME.
 
-        Konteynerdeki kontrol kaldirilmaz: orasi son savunma hattidir ve
-        config baska bir yoldan gelirse yine yakalar.
+        The check in the container is not removed: it is the last line of defence
+        and still catches a config that arrives by another path.
         """
         patience = getattr(self, "early_stopping_patience", 0)
         if patience and not self.eval_every_n_steps:
@@ -90,12 +91,12 @@ class BaseTrainingConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_scheduler_warmup(self) -> BaseTrainingConfig:
-        """`constant` zamanlayici isinmayi (warmup) YOK SAYAR (S13).
+        """The `constant` scheduler IGNORES warmup (S13).
 
-        HF'nin `constant` zamanlayicisi `warmup_ratio`yu okumaz; kullanici
-        isinma verdigini sanip sabit oranla baslardi. Isinma isteniyorsa
-        dogru secenek `constant_with_warmup`dur; iki alan birbiriyle
-        celisiyorsa sessizce biri secilmez, nedeni soylenir.
+        HF's `constant` scheduler does not read `warmup_ratio`; the user would
+        think warmup was set but start at a constant rate. If warmup is wanted,
+        the right option is `constant_with_warmup`; if the two fields conflict,
+        one is not silently chosen, the reason is given.
         """
         if self.lr_scheduler == "constant" and self.warmup_ratio > 0:
             raise ValueError(
@@ -107,15 +108,15 @@ class BaseTrainingConfig(BaseModel):
 
 
 class LoraConfig(BaseModel):
-    """LoRA/QLoRA parametreleri (Bolum 7.3d)."""
+    """LoRA/QLoRA parameters (Section 7.3d)."""
 
     model_config = ConfigDict(extra="forbid")
 
     lora_r: int = Field(default=16, ge=4, le=128)
     lora_alpha: int = Field(default=32, ge=4, le=512)
-    # Bos (None): arka uca gore secilir; Unsloth'ta 0, Hugging Face'te 0.05
-    # (services/training_backend.py::fill_backend_defaults). Verilen deger
-    # oldugu gibi kullanilir.
+    # Empty (None): chosen by backend; 0 on Unsloth, 0.05 on Hugging Face
+    # (services/training_backend.py::fill_backend_defaults). A given value
+    # is used as is.
     lora_dropout: float | None = Field(default=None, ge=0.0, le=0.5)
     target_modules_preset: Literal["attention", "attention+mlp", "all-linear", "custom"] = (
         "attention+mlp"
@@ -154,11 +155,11 @@ def resolve_target_modules(cfg: LoraConfig) -> list[str]:
 
 
 class TrainingBackendConfig(BaseModel):
-    """Egitim arka ucu secimi (services/training_backend.py).
+    """Training backend choice (services/training_backend.py).
 
-    `auto`: NVIDIA dugumunde Unsloth imaji hazir ve konfigurasyon uygunsa
-    Unsloth, degilse Hugging Face. `hf`: her zaman Transformers + PEFT.
-    `unsloth`: Unsloth kosamayacaksa is kuyruga alinmaz.
+    `auto`: Unsloth if the Unsloth image is ready on an NVIDIA node and the
+    configuration fits, otherwise Hugging Face. `hf`: always Transformers + PEFT.
+    `unsloth`: if Unsloth cannot run, the job is not queued.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -177,7 +178,7 @@ class TrainingBackendConfig(BaseModel):
 
 
 class QuantizationConfig(BaseModel):
-    """Bolum 2.2 zorunlu varsayilanlari."""
+    """Mandatory defaults from Section 2.2."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -190,28 +191,30 @@ class QuantizationConfig(BaseModel):
 
 
 class LlmQuantizationConfig(QuantizationConfig):
-    """LLM LoRA sablonlari: varsayilan `auto` (sigarsa bf16 LoRA, sigmazsa QLoRA).
+    """LLM LoRA templates: default `auto` (bf16 LoRA if it fits, otherwise QLoRA).
 
-    Sunum (vLLM oturumu, birlestirilmis safetensors, GGUF) adaptoru bf16 tabana
-    takar. QLoRA adaptoru ise 4-bit tabanin yuvarlama hatasini da ogrenir; bf16
-    tabanda bu duzeltmeler oturmaz. Canli (2026-10-09, Qwen2.5 1.5B, ayni
-    tarif, ROUGE-L): QLoRA 4-bit tabanda 1,000, bf16 tabanda 0,470, vLLM
-    oturumunda 0,408; bf16 LoRA uc yolda da 1,000. `auto` on kontrolde somut
-    degere cozulur (`training_defaults.resolve_auto_quantization`); is kaydina
-    `auto` degil secilen deger yazilir.
+    Serving (vLLM session, merged safetensors, GGUF) attaches the adapter to a bf16
+    base. A QLoRA adapter, however, also learns the rounding error of the 4-bit
+    base; on a bf16 base those corrections do not fit. Live (2026-10-09, Qwen2.5
+    1.5B, same recipe, ROUGE-L): QLoRA 1.000 on the 4-bit base, 0.470 on the bf16
+    base, 0.408 in a vLLM session; bf16 LoRA 1.000 on all three paths. `auto` is
+    resolved to a concrete value in preflight
+    (`training_defaults.resolve_auto_quantization`); the chosen value, not `auto`,
+    is written to the job record.
     """
 
-    # Ust sinifin Literal'ini genisletir (`auto` eklenir); pydantic alani yeniden tanimlar.
+    # Extends the parent class's Literal (adds `auto`); pydantic redefines the field.
     quantization: Literal["auto", "4bit-nf4", "8bit", "none"] = "auto"  # type: ignore[assignment]
 
 
 class InstructionGuardConfig(BaseModel):
-    """Talimat izleme korumasi (training/common/instruction_guard.py).
+    """Instruction-following guard (training/common/instruction_guard.py).
 
-    Her olcum adiminda oturumdaki talimat sinamasinin AYNISI o anki modelle
-    kosar. Kayba bakan erken durdurma bunu goremez: hukuk SFT'sinde dogrulama
-    kaybi sonuna kadar iyilesirken sinama 12'de 5'ten 0'a indi. Metin ureten
-    uc LLM sablonunda (SFT, tercih optimizasyonu, surekli on-egitim) vardir.
+    At every measurement step the SAME instruction probe as in the session runs
+    with the current model. Early stopping that looks at loss cannot see this: in
+    the legal SFT the validation loss kept improving to the end while the probe
+    dropped from 5 of 12 to 0. Present in the three text-generating LLM templates
+    (SFT, preference optimization, continued pretraining).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -229,8 +232,8 @@ class InstructionGuardConfig(BaseModel):
         le=11,
         description="Tabana gore izin verilen dusus (gecen sinama sayisi, 12 sinamadan).",
     )
-    # Ayri olcum araligi: degerlendirmeye bagliyken 50 adimlik aralik her
-    # seferinde ~3 dk'lik dogrulama kaybi olcumu de getiriyordu.
+    # Separate measurement interval: when tied to evaluation, a 50-step interval
+    # also brought a ~3 min validation loss measurement every time.
     instruction_guard_every_n_steps: int = Field(
         default=0,
         ge=0,

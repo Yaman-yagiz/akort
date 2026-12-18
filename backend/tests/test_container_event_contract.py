@@ -1,14 +1,14 @@
-"""Olay bildirmeyen kosular (B12).
+"""Runs that do not report events (B12).
 
-RAG gomme/yeniden siralama isleri konteynerde calisir ama arkalarinda
-bir `TrainingRun` YOKTUR. Yine de konteynere olay ucu veriliyordu ve
-Reporter her olay grubu icin sunu basiyordu:
+RAG embedding/reranking jobs run in a container but have NO `TrainingRun`
+behind them. The container was still given the event endpoint and the Reporter
+printed this for every event batch:
 
     [reporter] olay reddedildi: 404 · Run bulunamadi
 
-Yanlis olan ucun reddetmesi degildi - yanlis olan, kullanamayacagi bir
-ucu konteynere vermekti. Gercek hatalar bu gurultunun icinde kayboldu:
-reranker'in HIC calismadigi (B7) bu yuzden gec fark edildi.
+The endpoint rejecting was not the problem - the problem was giving the
+container an endpoint it could not use. Real errors got lost in this noise:
+that is why it was noticed late that the reranker NEVER ran (B7).
 """
 
 from __future__ import annotations
@@ -37,13 +37,13 @@ def _spec(*, reports_events: bool) -> RunSpec:
 
 
 def test_reporting_is_the_default() -> None:
-    """Egitim kosulari bildirmeye devam etmeli; istisna RAG tarafi."""
+    """Training runs must keep reporting; the exception is the RAG side."""
     assert _spec(reports_events=True).reports_events is True
     assert RunSpec.__dataclass_fields__["reports_events"].default is True
 
 
 def _env_assignments(module_path: str) -> dict[str, str]:
-    """Saglayicinin `launch` govdesindeki ortam sozlugu, kaynak halinde."""
+    """The environment dict in the provider's `launch` body, as source."""
     source = Path(module_path).read_text(encoding="utf-8")
     tree = ast.parse(source)
     for node in ast.walk(tree):
@@ -72,11 +72,11 @@ def _env_assignments(module_path: str) -> dict[str, str]:
 
 
 def test_both_providers_honour_the_flag() -> None:
-    """IKI saglayici da. Tek birini duzeltmek bu projede yetmedi.
+    """BOTH providers. Fixing only one was not enough in this project.
 
-    Ayni sozlesmeyi iki yerde tutmanin bedeli tekrar tekrar goruldu:
-    biri guncellenir, digeri unutulur ve fark yalnizca o saglayiciyla
-    kosuldugunda ortaya cikar.
+    The cost of keeping the same contract in two places was seen again and again:
+    one is updated, the other is forgotten, and the difference only shows up when
+    that provider is run.
     """
     import app.compute.local_docker as docker_provider
     import app.compute.local_process as process_provider
@@ -91,10 +91,10 @@ def test_both_providers_honour_the_flag() -> None:
 
 
 def test_the_reporter_stays_silent_without_an_api_url() -> None:
-    """Sozlesmenin karsi ucu: bos `api_url` istek ATMAMALI.
+    """The other end of the contract: an empty `api_url` must NOT send requests.
 
-    Bayrak yalnizca ortam degiskenini bosaltir; sessizligi saglayan sey
-    Reporter'in bu kontrolu. Ikisi birlikte dogru.
+    The flag only empties the environment variable; what keeps it silent is this
+    check in the Reporter. Together the two are correct.
     """
     source = (
         Path(__file__).resolve().parents[2].joinpath("training/common/reporter.py")
@@ -118,10 +118,10 @@ def test_rag_runs_do_not_report_events() -> None:
 
 
 def test_the_container_output_is_kept_on_success_too() -> None:
-    """Yalnizca hata halinde saklamak uyarilari gorunmez kilardi.
+    """Keeping it only on failure would hide the warnings.
 
-    Reranker yuklenemeyip sessizce atlanirsa kosu "basarili" biter ve
-    tek iz konteyner ciktisinda kalir.
+    If the reranker fails to load and is silently skipped, the run ends as
+    "successful" and the only trace is left in the container output.
     """
     from app.workers import rag_runner
 
@@ -134,7 +134,7 @@ def test_the_container_output_is_kept_on_success_too() -> None:
 
 
 def test_the_tail_is_bounded() -> None:
-    """Sinirsiz log tutmak veritabanini sisirir; sinir yazili olmali."""
+    """Keeping unlimited logs bloats the database; the limit must be written down."""
     from app.workers.rag_runner import CONTAINER_LOG_CHARS, CONTAINER_LOG_LINES, tail_of
 
     huge = [f"satir {i} " + "x" * 500 for i in range(1000)]
@@ -145,7 +145,7 @@ def test_the_tail_is_bounded() -> None:
 
 
 def test_a_failed_container_carries_its_output_with_the_error() -> None:
-    """Hata mesaji 4000 karaktere kirpilirken once cikti gidiyordu."""
+    """When the error message was cut to 4000 characters, the output went first."""
     from app.workers.rag_runner import ContainerFailure
 
     error = ContainerFailure("konteyner dustu", container_log="Traceback ...")

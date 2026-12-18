@@ -1,8 +1,8 @@
-"""Export container'lari icin ortak yardimcilar (Bolum 9.2).
+"""Shared helpers for the export containers (Section 9.2).
 
-Her export ciktisi icin zorunlu metadata: dosya boyutu, SHA256, uretim
-suresi, kullanilan arac ve surumu, kaynak ModelVersion ve source_run_id,
-base model lisansi.
+Required metadata for every export output: file size, SHA256, production
+time, tool used and its version, source ModelVersion and source_run_id,
+base model license.
 """
 
 from __future__ import annotations
@@ -34,11 +34,11 @@ def log(message: str) -> None:
 
 
 def human_size(num_bytes: float) -> str:
-    """Ikili (IEC) birimle boyut: 1 MiB = 1024 KiB.
+    """Size in binary (IEC) units: 1 MiB = 1024 KiB.
 
-    Arayuz boyutlari 1024 tabaniyla hesaplar; log eskiden 1000 tabaniyla
-    "443.5 MB" yaziyor, ayni dosya ekranda "422,98" olarak gorunuyordu.
-    Tek tanim: ikili birim ve etiketi (KiB/MiB/GiB).
+    The UI computes sizes in base 1024; the log used to write "443.5 MB" in
+    base 1000 while the same file showed as "422,98" on screen.
+    One definition: binary unit and its label (KiB/MiB/GiB).
     """
     value = float(num_bytes)
     for unit in ("B", "KiB", "MiB", "GiB"):
@@ -78,9 +78,9 @@ def tool_versions(extra: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def llama_cpp_commit() -> str:
-    # Yol ortamdan gelir: konteynerde `/opt/llama.cpp`, host yolunda
-    # makineye gore degisir. Commit kaydi, uretilen GGUF'un hangi llama.cpp
-    # surumuyle olustugunu artifact'e baglar.
+    # The path comes from the environment: `/opt/llama.cpp` in the container,
+    # machine-dependent on the host path. The commit record ties the artifact to
+    # the llama.cpp version that produced the GGUF.
     path = Path(os.environ.get("LLAMA_CPP_DIR") or "/opt/llama.cpp")
     try:
         return (
@@ -98,7 +98,7 @@ def llama_cpp_commit() -> str:
 
 
 def write_license_files(target_dir: Path, spec: dict[str, Any]) -> None:
-    """Base model lisansini cikti dizinine ve README'ye tasir (Bolum 9.3)."""
+    """Carry the base model license into the output directory and README (Section 9.3)."""
     base_model = spec.get("base_model") or {}
     license_name = base_model.get("license")
     model_version = spec.get("model_version") or {}
@@ -130,10 +130,10 @@ def write_license_files(target_dir: Path, spec: dict[str, Any]) -> None:
     )
 
 
-# Egitim durumu dosyalari: checkpoint'ten devam etmek icin gereklidir ama
-# TESLIM EDILEN pakette isleri yoktur. `optimizer.pt` tek basina agirliklardan
-# buyuk olabilir; "yalnizca adapter" diye indirilen bir arsivin yarisindan
-# fazlasini kaplamasi yaniltici ve gereksizdir.
+# Training state files: needed to resume from a checkpoint but have no place in
+# the DELIVERED package. `optimizer.pt` alone can be larger than the weights;
+# taking up more than half of an archive downloaded as "adapter only" is
+# misleading and needless.
 TRAINING_STATE_NAMES = {
     "optimizer.pt",
     "scheduler.pt",
@@ -141,12 +141,12 @@ TRAINING_STATE_NAMES = {
     "trainer_state.json",
     "training_args.bin",
 }
-# Platform ici metadata: kullaniciya gonderilen pakette yer almaz.
+# Platform-internal metadata: not included in the package sent to the user.
 PLATFORM_METADATA_NAMES = {"_manifest.json", "manifest.json"}
 
 
 def is_deliverable(name: str) -> bool:
-    """Dosya, teslim edilen export paketine girmeli mi?"""
+    """Should the file go into the delivered export package?"""
     return name not in TRAINING_STATE_NAMES and name not in PLATFORM_METADATA_NAMES
 
 

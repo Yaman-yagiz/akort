@@ -5,11 +5,11 @@ import { renderWithProviders } from '@/test/utils'
 import { SystemPulse } from './SystemPulse'
 
 /**
- * Gercek hata (BUG-ui-13): kenar cubugu nabzi her sayfada 10 saniyede bir
- * tam altyapi ozetini (`/v1/infrastructure`, medyan 478 ms, en kotu 4.4 s)
- * cekiyordu; sekme arka plandayken de. Nabiz artik hafif
- * `/v1/dashboard/pulse` ucunu 15-30 sn aralikla yoklar ve sekme gizliyken
- * yoklamaz.
+ * Real bug (BUG-ui-13): the sidebar pulse fetched the full infrastructure
+ * summary (`/v1/infrastructure`, median 478 ms, worst 4.4 s) every 10 seconds
+ * on every page, even with the tab in the background. The pulse now polls the
+ * light `/v1/dashboard/pulse` endpoint every 15-30 s and does not poll while
+ * the tab is hidden.
  */
 
 const PULSE = {
@@ -69,10 +69,10 @@ describe('SystemPulse', () => {
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(pulseCalls()).toBe(1)
 
-    // 15 sn'den sik yoklamaz...
+    // Does not poll more often than every 15 s...
     await act(() => vi.advanceTimersByTimeAsync(14_900))
     expect(pulseCalls()).toBe(1)
-    // ...ama 30 sn'yi de gecirmez.
+    // ...but does not exceed 30 s either.
     await act(() => vi.advanceTimersByTimeAsync(15_100))
     expect(pulseCalls()).toBe(2)
   })

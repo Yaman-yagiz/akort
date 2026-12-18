@@ -1,4 +1,4 @@
-"""Etiketleme varliklari (Bolum 10)."""
+"""Labeling entities (Section 10)."""
 
 from __future__ import annotations
 
@@ -33,15 +33,14 @@ class LabelProject(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     source_dataset_version_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("dataset_versions.id", ondelete="RESTRICT")
     )
-    # Degistirilemez; degisiklik yeni LabelProject gerektirir (Bolum 10.3).
+    # Immutable; a change requires a new LabelProject (Section 10.3).
     label_schema_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # Etiketleyiciye gosterilen yonerge. Yazili olmayan bir yonerge,
-    # her etiketleyicinin kafasindaki farkli bir yonergedir; etiketler
-    # arasindaki tutarsizligin en yaygin kaynagi budur.
+    # The guideline shown to the labeler. A guideline that is not written down
+    # is a different guideline in each labeler's head; that is the most common
+    # source of inconsistency between labels.
     guideline_md: Mapped[str | None] = mapped_column(Text)
-    # Yargic gecerliligi icin uretilen projelerde hangi degerlendirmeden
-    # geldigi. Kappa'nin AYNI ornekler uzerinde hesaplanabilmesi icin
-    # gereklidir.
+    # For projects created for judge validity, which evaluation they came from.
+    # Needed so that kappa can be computed on the SAME samples.
     source_eval_run_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("evaluation_runs.id", ondelete="SET NULL"), index=True
     )
@@ -65,13 +64,13 @@ class LabelTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     source_row_index: Mapped[int | None] = mapped_column(Integer)
     payload_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
-    # Dogru cevabi BILINEN gorev. Etiketleyicinin kuyruguna sirandan
-    # ayirt edilemeyecek sekilde karisir; verdigi cevap dogru cevapla
-    # karsilastirilir. Olculen sey etiketleyicinin dikkati degil,
-    # YONERGENIN anlasilir olup olmadigidir.
+    # A task whose correct answer is KNOWN. It is mixed into the labeler's queue
+    # so it cannot be told apart from the others; the answer given is compared
+    # with the correct answer. What is measured is not the labeler's attention but
+    # whether the GUIDELINE is understandable.
     is_golden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     expected_value_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # v1 disi ama veri modelinde yer acildi (Bolum 10.4): etiketleyici atamasi.
+    # Outside v1 but room was made in the data model (Section 10.4): labeler assignment.
     assigned_to_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )

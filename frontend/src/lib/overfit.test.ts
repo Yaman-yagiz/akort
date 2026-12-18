@@ -4,7 +4,7 @@ import { headingIds } from './docs'
 import parametreler from '@/content/kilavuz/04-egitim-parametreleri.md?raw'
 import { OVERFIT_GUIDE_PATH } from '@/components/domain/OverfitAlert'
 
-/** Her 10 adimda bir egitim kaybi: `from`dan `to`ya dogrusal. */
+/** Training loss every 10 steps: linear from `from` to `to`. */
 function trainLine(fromStep: number, toStep: number, from: number, to: number): MetricPoint[] {
   const points: MetricPoint[] = []
   for (let step = fromStep; step <= toStep; step += 10) {
@@ -14,7 +14,7 @@ function trainLine(fromStep: number, toStep: number, from: number, to: number): 
   return points
 }
 
-// Canli hukuk SFT kosusu (4.179 adim): tek bir yukselis (3000) ve yeni dip.
+// Live legal (hukuk) SFT run (4,179 steps): a single rise (3000) and a new low.
 const HUKUK_EVAL: MetricPoint[] = [
   { step: 500, value: 1.3919 },
   { step: 1000, value: 1.2629 },
@@ -31,7 +31,7 @@ const HUKUK_TRAIN = trainLine(10, 4179, 1.45, 0.59)
 describe('asiri ogrenme isareti', () => {
   it('gercek hukuk kosusunda uyarmaz: 3000. adimdaki tek yukselis gurultuydu', () => {
     expect(detectOverfit(HUKUK_EVAL, HUKUK_TRAIN)).toBeNull()
-    // Kosu 3000. adimdayken de uyarmaz: en iyiden sonra yalnizca BIR degerlendirme.
+    // No warning at step 3000 either: only ONE evaluation after the best.
     expect(detectOverfit(HUKUK_EVAL.slice(0, 6), HUKUK_TRAIN)).toBeNull()
   })
 

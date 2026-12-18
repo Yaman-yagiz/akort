@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""API uc kapsama raporu: uygulamanin her ucu hangi test katmaninda cagrildi.
+"""API endpoint coverage report: in which test layer each endpoint of the app was called.
 
-Kaynaklar (`AKORT_API_HITS=<dosya>` ile toplanir, backend/tests/api_hits.py):
-  in_process  backend/tests (ASGI istemcisi; rota sablonu kaydedilir)
-  live        backend/tests_live (calisan kuruluma HTTP; somut yol sablona eslenir)
+Sources (collected with `AKORT_API_HITS=<file>`, backend/tests/api_hits.py):
+  in_process  backend/tests (ASGI client; the route template is recorded)
+  live        backend/tests_live (HTTP to a running install; concrete path mapped to template)
 
-Her uc icin: hangi katmanda cagrildi, basarili (2xx/3xx) yanit aldi mi. Hic
-cagrilmayan ve yalnizca hata kodu alan uclar ayri listelenir.
+For each endpoint: in which layer it was called, whether it got a successful (2xx/3xx)
+response. Endpoints never called and endpoints that only got error codes are listed separately.
 
-Kullanim:
+Usage:
     cd backend && AKORT_API_HITS=/tmp/hits.json .venv/bin/python -m pytest -q
-    backend/.venv/bin/python scripts/api_coverage.py /tmp/hits.json [--json rapor.json]
+    backend/.venv/bin/python scripts/api_coverage.py /tmp/hits.json [--json report.json]
 """
 
 from __future__ import annotations

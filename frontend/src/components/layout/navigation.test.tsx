@@ -15,9 +15,9 @@ import { SidebarNav } from './SidebarNav'
 import { SystemPulse } from './SystemPulse'
 
 /**
- * Menu 16 ogeden ~9 birincil ogeye indi ve yasam dongusunu izler. Bu
- * testler yapinin geri kaymasini ve rozetlerin tek hafif istekten
- * geldigini sabitler.
+ * The menu went from 16 items to ~9 primary items and follows the lifecycle. These
+ * tests pin that the structure does not drift back and that the badges come from
+ * one light request.
  */
 
 const PULSE = {
@@ -69,7 +69,7 @@ describe('menu yapisi', () => {
       'model',
       'admin',
     ])
-    // Yonetim grubu katlanabilir; digerleri degil.
+    // The Management group is collapsible; the others are not.
     expect(NAV_SECTIONS.filter((section) => section.collapsible).map((s) => s.key)).toEqual([
       'admin',
     ])
@@ -110,7 +110,7 @@ describe('yan menu', () => {
     await waitFor(() =>
       expect(container.querySelector('[data-nav-badge="running"]')).toHaveTextContent('2'),
     )
-    // Yonetim grubu kapali: bekleyen onay rozeti grup basliginda gorunur.
+    // Management group closed: the pending approval badge shows on the group header.
     const toggle = screen.getByRole('button', { expanded: false })
     expect(within(toggle).getByText('3')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /approvals|onaylar/i })).not.toBeInTheDocument()
@@ -134,7 +134,7 @@ describe('yan menu', () => {
   })
 
   it('alt ogeler (Taramalar, Karsilastir) de ikonuyla cizilir', async () => {
-    // Alt ogelerin ikonu tanimliydi ama cizilmiyordu; menude bosluk gibi duruyordu.
+    // Child items had an icon defined but it was not drawn; it looked like a gap in the menu.
     stubFetch()
     renderWithProviders(<SidebarNav />, { route: '/app' })
     for (const href of ['/app/sweeps', '/app/runs/compare']) {

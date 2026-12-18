@@ -1,4 +1,4 @@
-"""Etiketleme semalari."""
+"""Labeling schemas."""
 
 from __future__ import annotations
 
@@ -19,15 +19,15 @@ class LabelProjectCreate(BaseModel):
     kind: LabelTaskKind
     source_dataset_version_id: uuid.UUID
     label_schema: dict[str, Any]
-    # Etiketleyiciye gosterilen yonerge. Yazili olmayan bir yonerge,
-    # her etiketleyicinin kafasindaki farkli bir yonergedir.
+    # The guideline shown to the labeler. A guideline that is not written down
+    # is a different guideline in each labeler's head.
     guideline_md: str | None = Field(default=None, max_length=20000)
-    # Dogru cevabi BILINEN gorevler: {"source_row_index": int, "expected": {...}}
+    # Tasks whose correct answer is KNOWN: {"source_row_index": int, "expected": {...}}
     golden_examples: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
 
 
 class JudgeReferenceCreate(BaseModel):
-    """Yargic gecerliligi icin insan referans kumesi istegi."""
+    """Request for a human reference set for judge validity."""
 
     eval_run_id: uuid.UUID
     sample_size: int = Field(default=50, ge=1, le=500)
@@ -56,12 +56,11 @@ class LabelProjectDetail(LabelProjectOut):
 
 
 class LabelTaskOut(ORMModel):
-    """Etiketleyiciye giden gorev.
+    """Task sent to the labeler.
 
-    `is_golden` ve `expected_value_json` BILINCLI OLARAK yok. Altin
-    ornek oldugu belli olan bir gorev, altin ornek DEGILDIR: etiketleyici
-    ona daha dikkatli bakar ve olculen sey siradan gorevlerdeki dikkat
-    olmaktan cikar.
+    `is_golden` and `expected_value_json` are DELIBERATELY absent. A task that is
+    visibly a golden example is NOT a golden example: the labeler looks at it more
+    carefully and what is measured is no longer the attention on ordinary tasks.
     """
 
     id: uuid.UUID

@@ -1,24 +1,24 @@
-"""Cikarim oturumunun motoru: modeli OpenAI uyumlu bir sunucuda acar.
+"""Engine of the inference session: opens the model in an OpenAI-compatible server.
 
-Platform `config.json`'a yazar (backend/app/workers/inference_runner.py):
+The platform writes `config.json` (backend/app/workers/inference_runner.py):
   engine              "vllm" | "tensorrt-llm" (NVIDIA) | "transformers" (Mac, MPS / CPU)
-                      | "llama.cpp" (GGUF; NVIDIA'da imaj, Mac'te host'taki llama-server)
-  served_model_name   istemcilerin `model` alani
-  base_model_ref      taban model deposu ya da yolu
-  checkpoint_prefix   kayit defterindeki versiyonun agirliklari (S3), yoksa bos;
-                      birlestirilmis disa aktarimdan sunulurken onun dizini
-  weights_bucket      agirligin kovasi (checkpoint: artifacts, disa aktarim: exports)
-  host / port         dinlenecek adres (konteyner agi ya da 127.0.0.1)
-  vllm_args           platformun beyaz listeden urettigi vLLM bayraklari
-  trtllm_args         TensorRT-LLM: `trtllm-serve` bayraklari (beyaz liste)
-  trtllm_options      TensorRT-LLM: LLM API ayarlari (KV onbellegi, dtype); YAML
-  llamacpp_args       llama.cpp: `llama-server` bayraklari (beyaz liste)
-  llama_server_bin    llama.cpp, host'ta: ikilinin yolu (bos: PATH)
-  kv_cache_bytes      vLLM, birlesik bellek: KV onbelleginin boyutu (bayt); verilirse
-                      vLLM bellek olcumu yapmaz (bkz. unified_kv_args)
+                      | "llama.cpp" (GGUF; image on NVIDIA, host llama-server on Mac)
+  served_model_name   the clients' `model` field
+  base_model_ref      base model repo or path
+  checkpoint_prefix   weights of the registry version (S3), else empty;
+                      when serving from a merged export, its directory
+  weights_bucket      bucket of the weights (checkpoint: artifacts, export: exports)
+  host / port         address to listen on (container network or 127.0.0.1)
+  vllm_args           vLLM flags the platform built from the allowlist
+  trtllm_args         TensorRT-LLM: `trtllm-serve` flags (allowlist)
+  trtllm_options      TensorRT-LLM: LLM API settings (KV cache, dtype); YAML
+  llamacpp_args       llama.cpp: `llama-server` flags (allowlist)
+  llama_server_bin    llama.cpp, on the host: path to the binary (empty: PATH)
+  kv_cache_bytes      vLLM, unified memory: KV cache size (bytes); when given,
+                      vLLM does not profile memory (see unified_kv_args)
 
-Bayraklar burada YENIDEN denetlenir: listede olmayan bir bayrak motoru
-baslatmaz. Komut kabuk olmadan, arguman listesiyle calistirilir.
+Flags are checked AGAIN here: a flag not on the list does not start the
+engine. The command runs without a shell, as an argument list.
 """
 
 from __future__ import annotations
@@ -34,8 +34,8 @@ sys.path.insert(0, "/app")
 
 from common.reporter import WORKSPACE, download_prefix, load_config
 
-# backend/app/services/inference.VLLM_FLAGS ile ayni liste
-# (tests/test_inference.py ikisini esitler).
+# Same list as backend/app/services/inference.VLLM_FLAGS
+# (tests/test_inference.py checks they are equal).
 VLLM_FLAGS = frozenset(
     {
         "--max-model-len",
@@ -61,8 +61,8 @@ VLLM_FLAGS = frozenset(
         "--kv-cache-memory-bytes",
     }
 )
-# backend/app/services/inference.TRTLLM_FLAGS ve TRTLLM_OPTION_KEYS ile ayni
-# (tests/test_inference_engines.py esitler).
+# Same as backend/app/services/inference.TRTLLM_FLAGS and TRTLLM_OPTION_KEYS
+# (tests/test_inference_engines.py checks they are equal).
 TRTLLM_FLAGS = frozenset(
     {
         "--max_seq_len",
@@ -74,7 +74,7 @@ TRTLLM_FLAGS = frozenset(
     }
 )
 TRTLLM_OPTION_KEYS = frozenset({"kv_cache_config", "dtype"})
-# backend/app/services/inference.LLAMACPP_FLAGS ile ayni (tests/test_llamacpp_engine.py esitler).
+# Same as backend/app/services/inference.LLAMACPP_FLAGS (tests/test_llamacpp_engine.py checks).
 LLAMACPP_FLAGS = frozenset(
     {
         "--ctx-size",
@@ -88,7 +88,7 @@ LLAMACPP_FLAGS = frozenset(
         "--ubatch-size",
     }
 )
-# vLLM'in kabul ettigi LoRA rank degerleri.
+# LoRA rank values vLLM accepts.
 LORA_RANKS = (8, 16, 32, 64, 128, 256, 320, 512)
 
 
@@ -97,10 +97,10 @@ def log(message: str) -> None:
 
 
 def resolve_weights(spec: dict[str, Any]) -> tuple[str, Path | None, Path | None]:
-    """(taban model referansi, adapter dizini, tam model dizini).
+    """(base model reference, adapter directory, full model directory).
 
-    Istenen agirlik inmezse SESSIZCE taban model sunulmaz: oturum baska bir
-    modeli olcmus olurdu.
+    If the requested weights do not download, the base model is NOT served
+    SILENTLY: the session would have measured a different model.
     """
     base = spec.get("base_model_ref")
     prefix = spec.get("checkpoint_prefix")
@@ -128,7 +128,7 @@ def resolve_weights(spec: dict[str, Any]) -> tuple[str, Path | None, Path | None
 
 
 def lora_rank(adapter_dir: Path) -> int:
-    """Adapter'in rank'i, vLLM'in kabul ettigi en yakin ust degere yuvarlanir."""
+    """The adapter's rank, rounded up to the nearest value vLLM accepts."""
     config = json.loads((adapter_dir / "adapter_config.json").read_text(encoding="utf-8"))
     rank = int(config.get("r") or 16)
     return next((value for value in LORA_RANKS if value >= rank), LORA_RANKS[-1])
@@ -154,7 +154,8 @@ def vllm_argv(spec: dict[str, Any], model: str, adapter_dir: Path | None) -> lis
         "1",
     ]
     if adapter_dir is not None:
-        # Istemcinin `model` adi adapter'i secer; taban model ayri adla yayinlanir.
+        # The client's `model` name selects the adapter; the base model is served
+        # under a separate name.
         argv += [
             "--served-model-name",
             f"{served}-base",
@@ -170,10 +171,11 @@ def vllm_argv(spec: dict[str, Any], model: str, adapter_dir: Path | None) -> lis
 
 
 def llamacpp_argv(spec: dict[str, Any], model: str) -> list[str]:
-    """`llama-server` komutu: GGUF dosyasi, adres, istemcinin `model` adi + beyaz liste.
+    """`llama-server` command: GGUF file, address, the client's `model` name + allowlist.
 
-    Ikili konteynerde imajin icindedir (`LLAMA_SERVER_BIN`); Mac'te (local-process)
-    host'taki kurulumdur (`brew install llama.cpp`) ya da platformun bildirdigi yol.
+    In a container the binary is inside the image (`LLAMA_SERVER_BIN`); on Mac
+    (local-process) it is the host install (`brew install llama.cpp`) or the
+    path the platform reports.
     """
     extra = [str(arg) for arg in spec.get("llamacpp_args") or []]
     unknown = [arg for arg in extra if arg.startswith("--") and arg not in LLAMACPP_FLAGS]
@@ -207,13 +209,13 @@ def llamacpp_argv(spec: dict[str, Any], model: str) -> list[str]:
 
 
 def tokenizer_compat(model_dir: Path) -> bool:
-    """transformers 5'in yazdigi tokenizer ayarini 4.x'in okuyacagi bicime cevirir.
+    """Convert the tokenizer config written by transformers 5 to a form 4.x can read.
 
-    TensorRT-LLM 1.2.1 transformers 4.57 ile gelir. transformers 5
-    `extra_special_tokens`'i liste olarak yazar; 4.57 sozluk bekler ve
-    tokenizer'i hic acamaz (`'list' object has no attribute 'keys'`). Liste
-    4.x'in esdegeri `additional_special_tokens`'a tasinir; token kimlikleri
-    degismez (canli denetim: Qwen2.5, iki surumde ayni kimlikler).
+    TensorRT-LLM 1.2.1 ships with transformers 4.57. transformers 5 writes
+    `extra_special_tokens` as a list; 4.57 expects a dict and cannot open the
+    tokenizer at all (`'list' object has no attribute 'keys'`). The list is
+    moved to the 4.x equivalent `additional_special_tokens`; token ids do
+    not change (live check: Qwen2.5, same ids in both versions).
     """
     path = model_dir / "tokenizer_config.json"
     if not path.exists():
@@ -230,7 +232,7 @@ def tokenizer_compat(model_dir: Path) -> bool:
 
 
 def trtllm_argv(spec: dict[str, Any], model: str, adapter_dir: Path | None) -> list[str]:
-    """`trtllm-serve` komutu; LLM API ayarlari is dizinindeki YAML dosyasindan."""
+    """`trtllm-serve` command; LLM API settings come from a YAML file in the work dir."""
     if adapter_dir is not None:
         raise RuntimeError(
             "TensorRT-LLM LoRA adapter'i sunmaz; birlestirilmis model ya da tam agirlik gerekir."
@@ -244,7 +246,7 @@ def trtllm_argv(spec: dict[str, Any], model: str, adapter_dir: Path | None) -> l
     if unknown_keys:
         raise RuntimeError(f"Izin verilmeyen TensorRT-LLM ayari: {unknown_keys}")
     options_path = WORKSPACE / "trtllm-options.yaml"
-    # JSON gecerli bir YAML'dir; ayri bir YAML kutuphanesi gerekmez.
+    # JSON is valid YAML; no separate YAML library is needed.
     options_path.write_text(json.dumps(options, indent=2), encoding="utf-8")
     serve_bin = shutil.which("trtllm-serve") or "trtllm-serve"
     return [
@@ -263,10 +265,10 @@ def trtllm_argv(spec: dict[str, Any], model: str, adapter_dir: Path | None) -> l
     ]
 
 
-# Birlesik bellekte KV ihtiyac kadar: es zamanli dizi x baglam, onek onbellegi
-# icin iki kat (backend/app/services/inference_engines.UNIFIED_KV_HEADROOM).
+# On unified memory KV is sized to the need: concurrent sequences x context,
+# doubled for the prefix cache (backend/app/services/inference_engines.UNIFIED_KV_HEADROOM).
 KV_HEADROOM = 2.0
-# Agirlik ve KV disinda motorun tuttugu (CUDA baglami, grafikler, derleme).
+# What the engine holds besides weights and KV (CUDA context, graphs, compilation).
 RUNTIME_RESERVE_BYTES = 2 * 2**30
 
 
@@ -275,7 +277,7 @@ def _argv_value(argv: list[str], flag: str) -> str | None:
 
 
 def _model_file(model: str, name: str) -> dict[str, Any] | None:
-    """Modelin kucuk bir JSON dosyasi: yerel dizinden ya da Hub'dan (onbellege)."""
+    """A small JSON file of the model: from the local directory or the Hub (cached)."""
     path = Path(model) / name
     try:
         if path.is_file():
@@ -285,18 +287,20 @@ def _model_file(model: str, name: str) -> dict[str, Any] | None:
         from huggingface_hub import hf_hub_download
 
         return json.loads(Path(hf_hub_download(model, name)).read_text(encoding="utf-8"))
-    except Exception as exc:  # dosya yok ya da Hub'a ulasilamadi: olcum yapilir
+    except Exception as exc:  # file missing or Hub unreachable: memory is profiled
         log(f"{name} okunamadi ({type(exc).__name__}); KV bayt olarak verilmedi.")
         return None
 
 
 def local_kv_bytes(spec: dict[str, Any], argv: list[str]) -> int | None:
-    """Platform KV'yi veremediyse (katalogda mimari yok) modelin dosyalarindan KV bayti.
+    """KV bytes from the model's files when the platform could not give them (no
+    architecture in the catalog).
 
-    KV token basina `2 x tam dikkat katmani x KV kafasi x kafa boyutu x eleman`;
-    hibrit (dogrusal dikkatli) modellerde yalnizca tam dikkat katmanlari sayilir.
-    Ihtiyac `max_num_seqs x max_model_len x 2`; paydan agirlik ve calisma alani
-    dusulunce kalanla sinirlanir. Hesap kurulamazsa None: vLLM olcer.
+    KV per token is `2 x full-attention layers x KV heads x head dim x element`;
+    in hybrid (linear-attention) models only full-attention layers count.
+    The need is `max_num_seqs x max_model_len x 2`; it is capped by what is left
+    of the share after weights and the runtime reserve. If it cannot be
+    computed, None: vLLM profiles.
     """
     model = _argv_value(argv, "--model")
     seqs = _argv_value(argv, "--max-num-seqs")
@@ -326,7 +330,7 @@ def local_kv_bytes(spec: dict[str, Any], argv: list[str]) -> int | None:
     from common.memory_guard import read_meminfo
 
     total = (read_meminfo().get("MemTotal") or 0) * 2**20
-    # Agirlik boyutu bilinmiyorsa (tek dosyali model) ust sinir yalnizca paydir.
+    # If the weight size is unknown (single-file model) the cap is the share alone.
     cap = int(float(share) * total) - weights - RUNTIME_RESERVE_BYTES
     if cap <= 0:
         return None
@@ -339,15 +343,16 @@ def local_kv_bytes(spec: dict[str, Any], argv: list[str]) -> int | None:
 
 
 def unified_kv_args(spec: dict[str, Any], argv: list[str]) -> list[str]:
-    """Birlesik bellekte (DGX Spark) vLLM'e KV boyutunu bayt olarak verir.
+    """On unified memory (DGX Spark) pass the KV size to vLLM in bytes.
 
-    vLLM bos bellegi olcerek KV'yi boyutlandirir ve olcum sirasinda bos
-    bellek artarsa durur ("Error in memory profiling"). Birlesik bellekte dosya
-    onbellegi ve kapanan baska konteynerler bos bellegi her an arttirabilir.
-    Canli (2026-10-14, Spark): bos bellek olcum sirasinda 109,09'dan 110,89
-    GiB'e cikti ve oturum acilmadi. KV boyutu platformun payindan
-    hesaplanmissa olcum hic yapilmaz; acilis denetiminin orani o anki bos
-    bellege indirilir (`memory_guard.unified_startup_utilization`).
+    vLLM sizes KV by profiling free memory and stops if free memory grows
+    during profiling ("Error in memory profiling"). On unified memory the
+    page cache and other containers shutting down can raise free memory at
+    any time. Live (2026-10-14, Spark): free memory rose from 109.09 to
+    110.89 GiB during profiling and the session did not open. If the KV size
+    was computed from the platform's share, no profiling happens; the
+    startup check ratio is lowered to the current free memory
+    (`memory_guard.unified_startup_utilization`).
     """
     if str(os.environ.get("MTP_UNIFIED_MEMORY") or "") != "1":
         return argv
@@ -377,20 +382,20 @@ def main() -> int:
         model = str(full_dir) if full_dir is not None else base
         argv = unified_kv_args(spec, vllm_argv(spec, model, adapter_dir))
         log("vLLM baslatiliyor: " + " ".join(argv[2:]))
-        os.execv(argv[0], argv)  # noqa: S606 - sabit yorumlayici, arguman listesi
+        os.execv(argv[0], argv)  # noqa: S606 - fixed interpreter, argument list
     if engine == "tensorrt-llm":
         model = str(full_dir) if full_dir is not None else base
         if full_dir is not None and tokenizer_compat(full_dir):
             log("Tokenizer ayari transformers 4.x bicimine cevrildi (extra_special_tokens).")
         argv = trtllm_argv(spec, model, adapter_dir)
         log("TensorRT-LLM baslatiliyor: " + " ".join(argv[1:]))
-        os.execv(argv[0], argv)  # noqa: S606 - sabit ikili, arguman listesi
+        os.execv(argv[0], argv)  # noqa: S606 - fixed binary, argument list
     if engine == "llama.cpp":
         if adapter_dir is not None or full_dir is not None:
             raise RuntimeError("llama.cpp yalnizca katalogdaki GGUF dosyasini sunar.")
         argv = llamacpp_argv(spec, base)
         log("llama.cpp baslatiliyor: " + " ".join(argv[1:]))
-        os.execv(argv[0], argv)  # noqa: S606 - sabit ikili, arguman listesi
+        os.execv(argv[0], argv)  # noqa: S606 - fixed binary, argument list
     if engine == "transformers":
         from inference.hf_server import serve
 

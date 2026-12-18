@@ -1,16 +1,17 @@
-"""Unsloth imaji derlenirken surum uyumunu DOGRULAR; uyumsuzsa derleme duser.
+"""VERIFIES version compatibility while the Unsloth image builds; a mismatch fails the build.
 
-GPU olmadan calisir (`import unsloth` GPU ister; burada yalnizca paket
-metadatasi okunur). Denetlenenler:
+Runs without a GPU (`import unsloth` needs a GPU; here only package metadata
+is read). Checks:
 
-  1. unsloth ve unsloth_zoo depodaki sabitlerle (requirements-unsloth.txt) ayni.
-  2. torch ailesi tabandakiyle ayni (constraints-base.txt): Unsloth kurulumu
-     CUDA'li torch'u degistirmemis.
-  3. Platformun ortak sabitleri (transformers, peft, datasets, bitsandbytes,
-     accelerate, trl) sablon imajindakiyle ayni: iki arka uc ayni surumle kosar.
-  4. unsloth ve unsloth_zoo'nun bu ortamda gecerli HER bagimliligi kurulu ve
-     surum araligini sagliyor. Bilincli tek istisna: NGC tabaninda xformers
-     (UNSLOTH_XFORMERS bos; PyPI tekerlegi NGC torch'uyla eslesmez).
+  1. unsloth and unsloth_zoo match the pins in the repo (requirements-unsloth.txt).
+  2. The torch family matches the base (constraints-base.txt): the Unsloth
+     install did not replace the CUDA torch.
+  3. The platform's shared pins (transformers, peft, datasets, bitsandbytes,
+     accelerate, trl) match the template image: both backends run the same versions.
+  4. EVERY dependency of unsloth and unsloth_zoo that applies in this environment
+     is installed and within its version range. The one deliberate exception:
+     xformers on the NGC base (UNSLOTH_XFORMERS empty; the PyPI wheel does not
+     match NGC torch).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from packaging.utils import canonicalize_name
 
 APP = Path("/app")
 PIN = re.compile(r"^\s*([A-Za-z0-9_.\-]+)==([^\s#;]+)")
-# Taban imajlarda triton bazen `pytorch-triton` adiyla gelir.
+# In base images triton sometimes comes under the name `pytorch-triton`.
 ALIASES = {"triton": ("triton", "pytorch-triton")}
 SHARED = ("transformers", "peft", "datasets", "bitsandbytes", "accelerate")
 
@@ -61,7 +62,7 @@ def collect_problems(
     version_of: Any = installed,
     with_xformers: bool = False,
 ) -> list[str]:
-    """Tutarsizliklar (bos: imaj tutarli)."""
+    """Inconsistencies (empty: the image is consistent)."""
     problems: list[str] = []
     core = pins(app / "requirements-unsloth.txt")
     for name in ("unsloth", "unsloth-zoo"):
@@ -102,15 +103,15 @@ def collect_problems(
     return problems
 
 
-# unsloth dagitiminin egitimde kullanilmayan, AGPL-3.0 lisansli uygulamalari.
+# AGPL-3.0 licensed apps of the unsloth distribution that training does not use.
 EXTRA_TOP_LEVEL = ("studio/", "unsloth_cli/")
 
 
 def prune_extras(distribution: str = "unsloth") -> int:
-    """Unsloth Studio ve CLI dizinlerini siler; silinen dosya sayisi.
+    """Delete the Unsloth Studio and CLI directories; return the deleted file count.
 
-    Yalnizca `unsloth` dagitiminin KAYDINDA (RECORD) bu ust duzey adlarla
-    gecen dizinler silinir; `import unsloth` onlari yuklemez.
+    Only directories with these top-level names in the `unsloth` distribution's
+    RECORD are deleted; `import unsloth` does not load them.
     """
     import shutil
 

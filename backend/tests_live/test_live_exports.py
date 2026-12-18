@@ -1,14 +1,14 @@
-"""Canli disa aktarma testleri: her hedef, dosya butunlugu, yuklenebilirlik,
-Hugging Face Hub hazirlik kapisi ve token kapsamlari.
+"""Live export tests: every target, file integrity, loadability,
+Hugging Face Hub readiness gate and token scopes.
 
-Hugging Face Hub'a YAYIN YAPILMAZ: `huggingface-hub` hedefi yalnizca yayin
-kapisinin engelledigi (hazir OLMAYAN) versiyonla denenir ve her denemeden once
-hazirlik ucunun `can_publish=False` dondugu dogrulanir.
+NOTHING IS PUBLISHED to the Hugging Face Hub: the `huggingface-hub` target is only tried
+with a version the publish gate blocks (NOT ready), and before every attempt the test
+verifies that the readiness endpoint returns `can_publish=False`.
 
-Disk: export ciktilari MinIO'ya yazilir ve platformda export SILME UCU YOKTUR.
-`AKORT_S3_ENDPOINT` + `AKORT_S3_ACCESS_KEY` + `AKORT_S3_SECRET_KEY`
-verilirse testler KENDI urettikleri export nesnelerini dogrulamadan sonra
-nesne deposundan siler (buyuk ciktilar disk esigini asmasin diye).
+Disk: export outputs are written to MinIO and the platform HAS NO export DELETE ENDPOINT.
+If `AKORT_S3_ENDPOINT` + `AKORT_S3_ACCESS_KEY` + `AKORT_S3_SECRET_KEY`
+are given, the tests delete the export objects THEY produced from the object store
+after verifying them (so that large outputs do not cross the disk threshold).
 
     cd backend && .venv/bin/python -m pytest tests_live/test_live_exports.py -q
 """
@@ -75,11 +75,11 @@ def qa_models(
 
 @pytest.fixture(scope="module", autouse=True)
 def _delete_module_exports(admin: Api, qa_models: dict[str, Any]) -> Iterator[None]:
-    """Modulun urettigi export'lar modul sonunda silinir.
+    """The exports this module produces are deleted at the end of the module.
 
-    Bu modul ~2.5 GB cikti uretir (birlestirilmis model, GGUF, Ollama, paket).
-    Yalnizca oturum sonunda silinirse sonraki modullerin yuklemeleri disk
-    esigine (507) takiliyordu. `AKORT_QA_KEEP=1` ile atlanir.
+    This module produces ~2.5 GB of output (merged model, GGUF, Ollama, bundle).
+    When it was deleted only at the end of the session, the uploads of later modules
+    hit the disk threshold (507). Skipped with `AKORT_QA_KEEP=1`.
     """
     yield
     if os.environ.get("AKORT_QA_KEEP") == "1":
@@ -110,7 +110,7 @@ def viewer_member(researcher: Api, viewer: Api, qa_models: dict[str, Any]) -> No
     )
 
 
-# --- Yardimcilar -------------------------------------------------------------
+# --- Helpers -----------------------------------------------------------------
 
 
 def _s3_client() -> Any | None:
@@ -131,7 +131,7 @@ def _s3_client() -> Any | None:
 
 
 def purge_export(job: dict[str, Any]) -> int:
-    """Export'un nesnelerini siler (yalnizca bu testin urettikleri). Silinen bayt."""
+    """Deletes the export's objects (only those this test produced). Returns deleted bytes."""
     client = _s3_client()
     if client is None:
         return 0
@@ -178,8 +178,8 @@ def run_export(
     return detail
 
 
-# Buyuk hedefler (~0.4-1 GB) disk butcesi nedeniyle versiyon basina BIR KEZ
-# uretilir; sonraki kosular tamamlanmis export'u yeniden kullanir.
+# Large targets (~0.4-1 GB) are produced ONCE per version because of the disk budget;
+# later runs reuse the completed export.
 BIG_TARGETS = {"merged-safetensors", "gguf", "ollama-modelfile"}
 
 
@@ -204,7 +204,7 @@ def reuse_or_run(
 
 
 def skip_if_purged(api: Api, detail: dict[str, Any]) -> None:
-    """Onceki kosuda dogrulanip disk icin silinen export'ta indirme 404 doner."""
+    """Downloading an export verified in an earlier run and deleted for disk returns 404."""
     if not detail.get("_reused") or not detail.get("artifacts"):
         return
     artifact = detail["artifacts"][0]
@@ -248,10 +248,10 @@ def download(api: Api, version_id: str, *, path: str, bucket: str, target: Path)
 def verify_artifacts(
     api: Api, detail: dict[str, Any], directory: Path
 ) -> dict[str, dict[str, Path]]:
-    """Her artifact'i indirir, sha256'yi kayitla karsilastirir.
+    """Downloads every artifact and compares its sha256 with the record.
 
-    Dizin artifact'lerinde kayittaki sha256 MANIFESTIN ozetidir; manifestteki
-    her dosya ayrica indirilip kendi ozetiyle karsilastirilir.
+    For directory artifacts the recorded sha256 is the digest of the MANIFEST; every file
+    in the manifest is also downloaded and compared with its own digest.
     """
     version_id = detail["model_version_id"]
     out: dict[str, dict[str, Path]] = {}
@@ -282,7 +282,7 @@ def verify_artifacts(
                 assert file_path.stat().st_size == entry["size_bytes"]
                 total += entry["size_bytes"]
                 files[entry["name"]] = file_path
-            # Dizin boyutu manifestteki dosyalarin toplamidir (manifest haric).
+            # The directory size is the sum of the files in the manifest (manifest excluded).
             assert artifact["size_bytes"] == total, (artifact["size_bytes"], total)
         out[artifact["name"]] = files
     return out
@@ -304,11 +304,11 @@ TRAINING_IMAGE = "akort/training-base:1"
 
 
 def run_training_python(code: str, *args: str, timeout: int = 600) -> str:
-    """Indirilen modeli platformdan BAGIMSIZ bir yorumlayicida calistirir.
+    """Runs the downloaded model in an interpreter INDEPENDENT of the platform.
 
-    Mac'te host egitim ortami (training/.venv); NVIDIA kurulumunda (Arch,
-    Spark) host'ta ortam yoktur: egitim taban imaji, agsiz, CPU uzerinde.
-    Var olan yol argumanlari konteynere salt okunur baglanir.
+    On the Mac, the host training environment (training/.venv); on an NVIDIA install (Arch,
+    Spark) the host has no environment: the training base image, no network, on CPU.
+    Existing path arguments are mounted read-only into the container.
     """
     env = {"HF_HUB_OFFLINE": "1", "TOKENIZERS_PARALLELISM": "false"}
     if TRAINING_PYTHON.exists():
@@ -330,7 +330,7 @@ def run_training_python(code: str, *args: str, timeout: int = 600) -> str:
         run_env = None
     else:
         pytest.skip(f"egitim yorumlayicisi yok (training/.venv da {TRAINING_IMAGE} da)")
-    completed = subprocess.run(  # noqa: S603 - sabit yorumlayici ya da docker
+    completed = subprocess.run(  # noqa: S603 - fixed interpreter or docker
         command,
         capture_output=True,
         text=True,
@@ -342,7 +342,7 @@ def run_training_python(code: str, *args: str, timeout: int = 600) -> str:
     return completed.stdout
 
 
-# --- Hedef listesi ve kaynak uyumu ------------------------------------------
+# --- Target list and source compatibility -----------------------------------
 
 
 def test_export_targets_listing(researcher: Api) -> None:
@@ -368,10 +368,10 @@ def test_targets_rejected_for_classifier(researcher: Api, qa_models: dict[str, A
         assert response.status_code == 422, (target, response.text)
         assert "target_requires_adapter" in response.text
     response = create_export(researcher, clf, "vllm-ready")
-    # vLLM dogrulamasi CUDA ister: host worker'da (local-process) hedef ONCE
-    # makine nedeniyle reddedilir; NVIDIA'da model turu nedeniyle. vllm-ready
-    # adapter'i birlestirir (ADAPTER_DEPENDENT_TARGETS): adapter denetimi causal
-    # LM denetiminden once gelir (Arch'ta olculdu: target_requires_adapter).
+    # vLLM verification requires CUDA: on the host worker (local-process) the target is
+    # rejected FIRST because of the machine; on NVIDIA because of the model type. vllm-ready
+    # merges the adapter (ADAPTER_DEPENDENT_TARGETS): the adapter check comes before the
+    # causal LM check (measured on Arch: target_requires_adapter).
     assert response.status_code == 422, response.text
     assert response.json()["code"] in {
         "target_requires_adapter",
@@ -394,7 +394,7 @@ def test_viewer_cannot_export(viewer: Api, qa_models: dict[str, Any]) -> None:
     assert "items" in listing
 
 
-# --- Hedefler ---------------------------------------------------------------
+# --- Targets -----------------------------------------------------------------
 
 
 def test_adapter_only_export(researcher: Api, qa_models: dict[str, Any], workdir: Path) -> None:
@@ -418,7 +418,7 @@ def test_duplicate_running_export_is_rejected(researcher: Api, qa_models: dict[s
     version = qa_models["sft_version_id"]
     first = researcher.ok(create_export(researcher, version, "bundle-zip"), 201)
     second = create_export(researcher, version, "bundle-zip")
-    # Ilk is hala kuyruktaysa ikincisi reddedilmeli.
+    # If the first job is still queued, the second must be rejected.
     state = researcher.ok(researcher.get(f"/v1/exports/{first['id']}"))["status"]
     if state in {"queued", "preparing", "running"}:
         assert second.status_code == 409 and "export_already_running" in second.text
@@ -428,7 +428,7 @@ def test_duplicate_running_export_is_rejected(researcher: Api, qa_models: dict[s
     purge_export(detail)
     if second.status_code == 201:
         purge_export(wait_export(researcher, second.json()["id"]))
-    # Bitmis export iptal edilemez.
+    # A finished export cannot be cancelled.
     response = researcher.post(f"/v1/exports/{first['id']}/cancel")
     assert response.status_code == 409 and "export_terminal" in response.text
 
@@ -454,7 +454,7 @@ def test_bundle_zip_classifier_loads_and_reproduces_predictions(
         assert sha256_file(extracted / entry["name"]) == entry["sha256"], entry["name"]
     assert "AutoModelForSequenceClassification" in (extracted / "README.md").read_text()
 
-    # Paketteki model, degerlendirmenin urettigi tahminlerin AYNISINI uretmeli.
+    # The model in the bundle must produce the SAME predictions as the evaluation did.
     suite = create_suite(
         researcher,
         qa_models["project_id"],
@@ -489,7 +489,7 @@ CANCEL: dict[str, Any] = {}
 
 
 def test_cancel_running_export(researcher: Api, qa_models: dict[str, Any]) -> None:
-    """Calisan bir export iptal edilebilir (kilavuz 5.13). Birlestirme yeterince uzun surer."""
+    """A running export can be cancelled (guide 5.13). Merging takes long enough."""
     if completed_export(researcher, qa_models["sft_version_id"], "merged-safetensors"):
         pytest.skip("birlestirilmis export zaten var; ~1 GB'lik export tekrarlanmaz")
     started = time.monotonic()
@@ -538,7 +538,7 @@ def test_merged_safetensors_export(
     config = json.loads(files["config.json"].read_text())
     assert config["model_type"] == "qwen2"
     tokenizer_config = json.loads(files["tokenizer_config.json"].read_text())
-    # transformers >= 4.43 sablonu ayri `chat_template.jinja` dosyasina yazar.
+    # transformers >= 4.43 writes the template to a separate `chat_template.jinja` file.
     assert tokenizer_config.get("chat_template") or "chat_template.jinja" in names
     code = (
         "import sys,torch\n"
@@ -546,7 +546,7 @@ def test_merged_safetensors_export(
         "d=sys.argv[1]; tok=AutoTokenizer.from_pretrained(d)\n"
         "m=AutoModelForCausalLM.from_pretrained(d, dtype=torch.float32).eval()\n"
         "msgs=[{'role':'user','content':'SQL enjeksiyonu nedir?'}]\n"
-        # transformers 5'te apply_chat_template(tokenize=True) sozluk dondurur.
+        # In transformers 5, apply_chat_template(tokenize=True) returns a dict.
         "ids=tok.apply_chat_template(msgs,add_generation_prompt=True,return_tensors='pt',"
         "return_dict=True)\n"
         "out=m.generate(**ids,max_new_tokens=8,do_sample=False)\n"
@@ -561,10 +561,10 @@ GGUF_IMAGE = "akort/export-gguf:1"
 
 
 def _llama_generate(model: Path) -> str:
-    """GGUF'u llama.cpp ile yukleyip birkac token urettirir.
+    """Loads the GGUF with llama.cpp and has it generate a few tokens.
 
-    Host'ta llama.cpp yoksa (Arch, Spark) donusturen imajin kendi llama-simple'i
-    kullanilir: ayni llama.cpp commit'i, CPU uzerinde.
+    If the host has no llama.cpp (Arch, Spark), the converter image's own llama-simple
+    is used: the same llama.cpp commit, on CPU.
     """
     binary = shutil.which("llama-simple") or shutil.which("llama-cli")
     if binary is not None:
@@ -593,7 +593,7 @@ def _llama_generate(model: Path) -> str:
         ]
     else:
         pytest.skip(f"llama.cpp ikilisi yok (host'ta da {GGUF_IMAGE} imajinda da)")
-    completed = subprocess.run(  # noqa: S603 - yalnizca llama.cpp ikilisi
+    completed = subprocess.run(  # noqa: S603 - only the llama.cpp binary
         command, capture_output=True, text=True, timeout=300, check=False
     )
     assert completed.returncode == 0, completed.stderr[-2000:]
@@ -636,7 +636,8 @@ def test_ollama_modelfile_export(researcher: Api, qa_models: dict[str, Any], wor
     assert "PARAMETER temperature 0.7" in modelfile
     assert 'SYSTEM """Kisa yanit ver."""' in modelfile
     assert "Apache-2.0" in modelfile
-    # Modelfile ile GGUF ayni dizine indirilince FROM yolu cozulmeli.
+    # When the Modelfile and the GGUF are downloaded to the same directory, the FROM path
+    # must resolve.
     assert (files["Modelfile"]["Modelfile"].parent / "model-Q4_K_M.gguf").exists()
     purge_export(detail)
 
@@ -647,7 +648,7 @@ VLLM: dict[str, Any] = {}
 def test_vllm_ready_verifies_on_cuda_or_fails_clearly(
     researcher: Api, qa_models: dict[str, Any]
 ) -> None:
-    """CUDA dugumunde model vLLM'de acilir; Mac'te ya olusturmada ya da iste ANLASILIR hata."""
+    """On a CUDA node the model opens in vLLM; on the Mac a CLEAR error at create or in the job."""
     hardware = node_hardware(researcher, qa_models["project_id"])
     response = create_export(researcher, qa_models["sft_version_id"], "vllm-ready")
     VLLM["create_status"] = response.status_code
@@ -684,7 +685,7 @@ def test_vllm_ready_rejected_before_queue() -> None:
     assert VLLM["create_status"] in (409, 422)
 
 
-# --- Hugging Face Hub: yalnizca hazirlik ve engeller -------------------------
+# --- Hugging Face Hub: readiness and blocks only ------------------------------
 
 
 def test_publish_readiness_blocks_incomplete_version(
@@ -696,7 +697,7 @@ def test_publish_readiness_blocks_incomplete_version(
     codes = {b["code"]: b for b in readiness["blockers"]}
     assert codes["dossier_incomplete"]["severity"] == "error"
     assert codes["dossier_incomplete"]["detail"]["missing_items"]
-    assert "hf_token_missing" not in codes  # token vault'ta tanimli
+    assert "hf_token_missing" not in codes  # token is defined in the vault
     assert "base_license_unknown" not in codes
     assert codes["version_not_validated"]["severity"] == "warning"
     assert readiness["available_sources"][0] == "adapter"
@@ -707,7 +708,7 @@ def test_hub_export_attempt_is_blocked_and_creates_no_job(
 ) -> None:
     version = qa_models["sft_version_id"]
     readiness = researcher.ok(researcher.get(f"/v1/exports/publish-readiness/{version}"))
-    # GUVENLIK: hazir bir versiyonla ASLA denenmez.
+    # SECURITY: NEVER tried with a ready version.
     assert readiness["can_publish"] is False
     response = create_export(
         researcher,
@@ -723,7 +724,7 @@ def test_hub_export_attempt_is_blocked_and_creates_no_job(
 
 
 def test_publish_readiness_for_mock_version(admin: Api) -> None:
-    """Demo projesindeki mock versiyon (yalnizca OKUMA)."""
+    """The mock version in the demo project (READ only)."""
     projects = admin.ok(admin.get("/v1/projects", params={"limit": 200}))["items"]
     mock_version = None
     for project in projects:
@@ -749,7 +750,7 @@ def test_publish_sources_match_template(researcher: Api, qa_models: dict[str, An
     assert "adapter" not in readiness["available_sources"]
 
 
-# --- Token kapsamlari --------------------------------------------------------
+# --- Token scopes ------------------------------------------------------------
 
 
 def _token(api: Api, name: str, scopes: list[str]) -> dict[str, Any]:
@@ -769,7 +770,7 @@ def test_api_token_scopes_for_exports(
     body = {
         "model_version_id": version,
         "target": "gguf",
-        # Gecersiz quantization: kapsam gecilirse 422, gecilemezse 403.
+        # Invalid quantization: 422 if the scope check passes, 403 if it does not.
         "config": {"quantizations": ["Q2_K"]},
     }
     created: list[tuple[Api, dict[str, Any]]] = []
@@ -792,28 +793,28 @@ def test_api_token_scopes_for_exports(
         with _as_token(models["token"]) as client:
             response = client.post("/v1/exports", json=body)
             assert response.status_code == 422 and "invalid_gguf_quantization" in response.text
-            # Degerlendirme baslatmak training:write ister.
+            # Starting an evaluation requires training:write.
             response = client.post(
                 "/v1/evaluation-runs", json={"suite_id": version, "model_version_id": version}
             )
             assert response.status_code == 403
-            # Onay ve token yonetimi token ile yapilamaz.
+            # Approvals and token management cannot be done with a token.
             response = client.post(f"/v1/approval-requests/{version}/approve", json={})
             assert response.status_code == 403 and "api_token_not_allowed" in response.text
             assert client.get("/v1/api-tokens").status_code == 403
         with _as_token(admin_models["token"]) as client:
-            # Yonetici token'i yonetici DEGILDIR.
+            # An admin's token is NOT an admin.
             response = client.put(
                 f"/v1/projects/{qa_models['project_id']}/governance",
                 json={"require_two_person": True},
             )
             assert response.status_code == 403
-        # Gozlemci yalnizca 'read' token'i alabilir.
+        # A viewer can only get a 'read' token.
         response = viewer.post(
             "/v1/api-tokens", json={"name": "qa-evalexp-viewer", "scopes": ["models:write"]}
         )
         assert response.status_code == 422 and "token_scope_exceeds_role" in response.text
-        # Liste token'in kendisini dondurmez.
+        # The listing does not return the token itself.
         listing = researcher.ok(researcher.get("/v1/api-tokens"))
         assert all("token" not in item for item in listing)
     finally:

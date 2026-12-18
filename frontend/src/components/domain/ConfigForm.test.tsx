@@ -41,11 +41,11 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
     expect(screen.queryByText('Max Steps')).toBeNull()
     expect(screen.queryByText('Lora Dropout')).toBeNull()
 
-    // Satir alti ipucu: aciklamanin ilk cumlesi, dogru Turkce yazimla.
+    // Hint under the row: the first sentence of the description, in correct Turkish spelling.
     const firstSentence = tr.hyper.learning_rate.what.split('. ')[0]!
     expect(screen.getByText(new RegExp(firstSentence.slice(0, 30)))).toBeInTheDocument()
 
-    // (i) dugmesi etkiyi ve notu acar.
+    // The (i) button opens the effect and the note.
     await userEvent.click(screen.getByRole('button', { name: /^learning_rate:/ }))
     expect(screen.getByText(tr.hyper.learning_rate.effect)).toBeInTheDocument()
     expect(screen.getByText(tr.hyper.learning_rate.note)).toBeInTheDocument()
@@ -58,7 +58,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
   })
 
   it('sunucunun dolduracagi bos alan "otomatik", digerleri "istege bagli" der', async () => {
-    // lora_dropout bos birakilinca arka uca gore secilir (Unsloth 0, HF 0.05).
+    // An empty lora_dropout is chosen by the backend (Unsloth 0, HF 0.05).
     await i18n.changeLanguage('tr')
     renderWithProviders(
       <ConfigForm
@@ -85,8 +85,8 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
   })
 
   it('sabit enum degerini okunur etiketle gosterir; gonderilen deger degismez', async () => {
-    // Turkce arayuzde `quantization: none` "none" olarak, cevrilmemis bir
-    // kelime gibi gorunuyordu. Etiket cevrilir; secenegin degeri ayni kalir.
+    // In the Turkish UI `quantization: none` showed as "none", like an untranslated
+    // word. The label is translated; the option's value stays the same.
     await i18n.changeLanguage('tr')
     renderWithProviders(
       <ConfigForm
@@ -103,12 +103,12 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
         showAdvanced
       />,
     )
-    // Eslemesi olmayan teknik kimlik oldugu gibi kalir.
+    // A technical id without a mapping stays as it is.
     const optim = screen.getByRole('button', {
       name: new RegExp(`^${tr.trainingForm.params.optim}`),
     })
     expect(optim).toHaveTextContent('adamw_torch')
-    // Secili deger dugmede etiketiyle; secenek listesinde de etiket, deger ayni.
+    // Selected value: its label on the button; the option list shows the label, same value.
     const trigger = screen.getByRole('button', { name: tr.trainingForm.params.quantization })
     expect(trigger).toHaveTextContent(tr.configValue.quantization.none)
     await userEvent.click(trigger)
@@ -118,7 +118,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
   })
 
   it('LLM sablonlarinin otomatik quantization varsayilani okunur etiketle secili gelir', async () => {
-    // Varsayilan `auto`: sigarsa bf16 LoRA, sigmazsa QLoRA (on kontrol cozer).
+    // Default `auto`: bf16 LoRA if it fits, QLoRA if not (the preflight check decides).
     await i18n.changeLanguage('tr')
     renderWithProviders(
       <ConfigForm
@@ -139,7 +139,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
   })
 
   it('egitim arka ucu secenekleri anlamlariyla etiketlenir', async () => {
-    // auto / hf / unsloth kisaltmalari; etiket neyin kosacagini soyler.
+    // auto / hf / unsloth abbreviations; the label says what will run.
     await i18n.changeLanguage('tr')
     renderWithProviders(
       <ConfigForm
@@ -155,7 +155,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
         showAdvanced
       />,
     )
-    // Etiketin yaninda teknik anahtar da yazar ("Egitim arka ucu training_backend").
+    // The technical key is written next to the label ("Egitim arka ucu training_backend").
     const trigger = screen.getByRole('button', {
       name: new RegExp(`^${tr.trainingForm.params.training_backend}`),
     })
@@ -164,7 +164,7 @@ describe('ConfigForm: etiket ve yardim metinleri i18n dosyasindan', () => {
     expect(
       await screen.findByRole('option', { name: tr.configValue.training_backend.unsloth }),
     ).toBeInTheDocument()
-    // Yardim metni de var (hyper.training_backend).
+    // There is help text too (hyper.training_backend).
     expect(tr.hyper.training_backend.what.length).toBeGreaterThan(20)
   })
 })
@@ -216,7 +216,7 @@ describe('ConfigForm: metin listeleri', () => {
       />,
     )
     const box = screen.getByDisplayValue('Bu log satirinda hangi saldiri var?')
-    // Yeni satir acilabilmeli; bos satirlar gonderilmez.
+    // A new line must be possible; empty lines are not sent.
     await userEvent.type(box, '{enter}{enter}Bu e-posta oltalama mi?')
     expect(current().sample_prompts).toEqual([
       'Bu log satirinda hangi saldiri var?',

@@ -4,9 +4,9 @@ import { useInferenceCapacity } from '@/hooks/queries'
 import { formatVram } from '@/lib/format'
 
 /**
- * transformers (Mac) oturumlarinin bellek ozeti: OLCULEN (host'un bos bellegi,
- * takas) ve TAHMIN edilen (oturumlarin model boyutundan) ayri yazilir.
- * vLLM'in pay tabanli paneli InferencePage'dedir.
+ * Memory summary of transformers (Mac) sessions: MEASURED (the host's free
+ * memory, swap) and ESTIMATED (from the sessions' model sizes) are written
+ * separately. vLLM's share-based panel is in InferencePage.
  */
 export function InferenceCapacityPanel() {
   const { t } = useTranslation()
@@ -16,8 +16,8 @@ export function InferenceCapacityPanel() {
   const open = (data.counts.queued ?? 0) + (data.counts.starting ?? 0) + (data.counts.ready ?? 0)
   const used = host ? host.total_mb - host.available_mb : 0
   const tight = host ? host.available_mb - host.reserve_mb < 2048 : false
-  // Canli: 48 GB'lik Mac'te 18,5 GB takasla uretim istek basina 7 sn'den
-  // dakikalara yavasladi. Bellegin dortte biri takastaysa uyarilir.
+  // Live: on a 48 GB Mac with 18.5 GB of swap, generation slowed from 7 s per
+  // request to minutes. A warning is shown when a quarter of the memory is in swap.
   const swapping = Boolean(host?.swap_used_mb && host.swap_used_mb > 0.25 * host.total_mb)
   return (
     <Panel data-testid="inference-capacity">

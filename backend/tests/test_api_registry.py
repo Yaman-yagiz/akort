@@ -1,4 +1,4 @@
-"""Registry ve promote kapisi integration testleri (Bolum 12.4)."""
+"""Registry and promote gate integration tests (Section 12.4)."""
 
 from __future__ import annotations
 
@@ -20,10 +20,10 @@ async def _make_real_run(
     template_key: str = "text-classification",
     task_type: str = "text-classification",
 ) -> dict[str, Any]:
-    """Mock olmayan tamamlanmis bir run ve model versiyonu olusturur.
+    """Creates a completed non-mock run and a model version.
 
-    Sablon parametre: GGUF ve birlestirme hedefleri causal LM ister ve
-    `text-classification` ciktisi o yoldan gecmez.
+    The template is a parameter: GGUF and merge targets need a causal LM, and
+    `text-classification` output does not go that way.
     """
     from app.db.base import utcnow
     from app.db.session import session_scope
@@ -102,7 +102,7 @@ async def _make_real_run(
 
 
 async def _gold_suite_with_result(project_id: uuid.UUID, version_id: str, f1: float) -> uuid.UUID:
-    """Gold set ve o versiyon icin tamamlanmis degerlendirme sonucu uretir."""
+    """Produces a gold set and a completed evaluation result for that version."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.dataset import DatasetVersion
@@ -168,12 +168,12 @@ async def _gold_suite_with_result(project_id: uuid.UUID, version_id: str, f1: fl
 
 
 async def _complete_dossier(version_id: str, base_model_id: Any) -> None:
-    """Uyum dosyasinin TUM maddelerini dolduran test verisi.
+    """Test data filling ALL items of the compliance dossier.
 
-    Terfi kapisi artik iki kapidir: gold set ve kanit. Gold set davranisini
-    olcen testler kanit kapisina takilmasin diye dosya burada tamamlanir;
-    kanit kapisinin kendisi `test_an_incomplete_dossier_blocks_promotion`
-    ile ayrica olculur.
+    The promotion gate is now two gates: gold set and evidence. The dossier is
+    completed here so tests measuring the gold set behaviour do not get stuck at
+    the evidence gate; the evidence gate itself is measured separately with
+    `test_an_incomplete_dossier_blocks_promotion`.
     """
     from app.db.session import session_scope
     from app.models.dataset import Dataset, DatasetVersion
@@ -264,7 +264,7 @@ async def test_version_status_transitions(
     assert response.status_code == 200
     assert response.json()["status"] == "validated"
 
-    # draft'a geri donus izinli, completed gibi gecersiz hedef reddedilir.
+    # Going back to draft is allowed; an invalid target such as completed is rejected.
     invalid = await client.post(
         f"/api/v1/model-versions/{created['version_id']}/status",
         json={"status": "draft"},
@@ -284,7 +284,7 @@ async def test_promote_requires_gold_evaluation(
     await _gold_suite_with_result(project_id, created["version_id"], 0.8)
     await _complete_dossier(created["version_id"], seeded["base_model_id"])
 
-    # Once validated'a gec.
+    # Move to validated first.
     await client.post(
         f"/api/v1/model-versions/{created['version_id']}/status",
         json={"status": "validated"},
@@ -314,7 +314,7 @@ async def test_worse_candidate_is_blocked_and_override_is_audited(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Bolum 12.4: mevcut promoted versiyondan kotu sonuc promote'u ENGELLER."""
+    """Section 12.4: a worse result than the current promoted version BLOCKS promote."""
     project_id = seeded["project_id"]
 
     incumbent = await _make_real_run(project_id, {"eval/f1_macro": 0.9})
@@ -331,7 +331,7 @@ async def test_worse_candidate_is_blocked_and_override_is_audited(
         headers=admin_headers,
     )
 
-    # Ayni model altinda daha kotu ikinci versiyon.
+    # A worse second version under the same model.
     from app.db.session import session_scope
     from app.models.enums import ModelVersionStatus
     from app.models.model import ModelVersion
@@ -368,7 +368,7 @@ async def test_worse_candidate_is_blocked_and_override_is_audited(
     assert gate["requires_override"] is True
     assert gate["comparison"]["candidate"] == 0.6
     assert gate["comparison"]["incumbent"] == 0.9
-    # Gerekcenin kodlu hali: arayuz cumleyi kendi dilinde, sayilarla kurar.
+    # The coded form of the reason: the UI builds the sentence in its own language, with numbers.
     assert gate["reason_parts"] == [
         {
             "code": "worse",
@@ -406,7 +406,7 @@ async def test_worse_candidate_is_blocked_and_override_is_audited(
     assert audit["total"] >= 1
     assert "bilincli karar" in json.dumps(audit["items"][0]["detail"], ensure_ascii=False)
 
-    # Onceki promoted versiyon otomatik arsivlenir.
+    # The previous promoted version is archived automatically.
     previous = (
         await client.get(
             f"/api/v1/model-versions/{incumbent['version_id']}", headers=researcher_headers
@@ -422,7 +422,7 @@ async def test_export_requires_checkpoint_and_is_audited(
     seeded: dict[str, Any],
 ) -> None:
     project_id = seeded["project_id"]
-    # GGUF causal LM ister; siniflandirma modeli bu hedefe uygun degildir.
+    # GGUF needs a causal LM; a classification model does not fit this target.
     created = await _make_real_run(
         project_id,
         {"eval/f1_macro": 0.7},
@@ -445,7 +445,7 @@ async def test_export_requires_checkpoint_and_is_audited(
     assert body["status"] == "queued"
     assert body["requires_gpu"] is False
 
-    # Ayni hedefte ikinci export engellenir.
+    # A second export to the same target is blocked.
     duplicate = await client.post(
         "/api/v1/exports",
         json={
@@ -458,7 +458,7 @@ async def test_export_requires_checkpoint_and_is_audited(
     assert duplicate.status_code == 409
     assert duplicate.json()["code"] == "export_already_running"
 
-    # Gecersiz quantization reddedilir.
+    # An invalid quantization is rejected.
     invalid = await client.post(
         "/api/v1/exports",
         json={
@@ -482,9 +482,9 @@ async def test_export_requires_checkpoint_and_is_audited(
 async def test_model_card_carries_license_warning(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Bolum 9.3: lisans bilgisi eksikse uyari gosterilir.
+    """Section 9.3: a warning is shown if license info is missing.
 
-    Kart Hugging Face bicimindedir ve Hub'in ortak dili Ingilizcedir.
+    The card is in Hugging Face format and the Hub's common language is English.
     """
     project_id = seeded["project_id"]
     created = await _make_real_run(project_id, {"eval/f1_macro": 0.5})
@@ -496,14 +496,14 @@ async def test_model_card_carries_license_warning(
     markdown = card["generated_markdown"]
     assert "## License" in markdown
     assert "license is unknown" in markdown
-    # Lisans bilinmiyorsa UYDURULMAZ: frontmatter 'other' der.
+    # If the license is unknown it is NOT INVENTED: the frontmatter says 'other'.
     assert "license: other" in markdown
 
 
 async def test_model_card_is_valid_hub_frontmatter(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Kart Hub'a README.md olarak yuklenir; frontmatter ayristirilabilmeli."""
+    """The card is uploaded to the Hub as README.md; the frontmatter must be parseable."""
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.5})
     markdown = (
         await client.get(
@@ -516,7 +516,7 @@ async def test_model_card_is_valid_hub_frontmatter(
     for required in ("license:", "tags:"):
         assert required in frontmatter
 
-    # Her satir ya bir anahtar ya da liste ogesi olmali; bozuk YAML olmamali.
+    # Every line must be a key or a list item; no broken YAML.
     for line in frontmatter.strip().splitlines():
         assert line.startswith("- ") or line.startswith(" ") or ":" in line, line
 
@@ -524,7 +524,7 @@ async def test_model_card_is_valid_hub_frontmatter(
 async def test_unevaluated_model_card_says_so(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Degerlendirilmemis model 'degerlendirilmis' gibi gorunmemeli."""
+    """An unevaluated model must not look 'evaluated'."""
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.5})
     markdown = (
         await client.get(
@@ -532,23 +532,22 @@ async def test_unevaluated_model_card_says_so(
         )
     ).json()["generated_markdown"]
     assert "has not been evaluated" in markdown
-    # Sonuc yokken model-index uretilmez; aksi halde Hub kartta bos bir
-    # metrik tablosu gosterirdi.
+    # Without results no model-index is produced; otherwise the Hub would show an
+    # empty metric table on the card.
     assert "model-index:" not in markdown
 
 
-# --- Dogrulama hangi GPU'ya ait --------------------------------------------
+# --- Which GPU a verification belongs to -----------------------------------
 
 
 async def test_verification_is_bound_to_the_gpu_it_was_measured_on(
     client: Any, researcher_headers: dict[str, str]
 ) -> None:
-    """ "Bu GPU'da dogrulandi" iddiasi bir donanima baglanmali.
+    """The "verified on this GPU" claim must be bound to a piece of hardware.
 
-    Gercek sorun: bayrak global'di ve seed'den geliyordu. Apple Silicon bir
-    makinede arayuz 14 model icin "bu GPU'da dogrulandi" diyordu; o
-    dogrulama RTX 4060 icin yazilmisti ve bu makinede hicbir olcum
-    yapilmamisti.
+    The real problem: the flag was global and came from the seed. On an Apple Silicon
+    machine the UI said "verified on this GPU" for 14 models; that verification was
+    written for an RTX 4060 and no measurement had been made on this machine.
     """
     body = (
         await client.get("/api/v1/base-models?verified_only=true", headers=researcher_headers)
@@ -588,16 +587,16 @@ async def test_gguf_is_refused_for_a_classification_model(
     researcher_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Gercek sikayet: `log-siniflandirici` icin GGUF export'u istendi.
+    """Real complaint: a GGUF export was requested for `log-siniflandirici`.
 
-    Is kuyruga alindi ve konteynerde dustu:
+    The job was queued and failed in the container:
 
         ValueError: Can't find 'adapter_config.json' at '.../checkpoint'
 
-    GGUF yolu modeli `AutoModelForCausalLM` ile yukler ve adapter'i
-    birlestirir; bir BERT siniflandiricisinda ikisi de yoktur. Kontrol
-    kosturucuda VARDI, olusturma yolunda YOKTU - `gguf` adapter'a bagli
-    hedefler kumesine hic yazilmamisti.
+    The GGUF path loads the model with `AutoModelForCausalLM` and merges the
+    adapter; a BERT classifier has neither. The check EXISTED in the runner but
+    NOT on the creation path - `gguf` had never been added to the set of
+    adapter-bound targets.
     """
     project_id = seeded["project_id"]
     created = await _make_real_run(project_id, {"eval/f1_macro": 0.7})
@@ -674,7 +673,7 @@ async def test_causal_lm_model_may_use_every_adapter_target(
     researcher_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Kapi dogru modeli ENGELLEMEMELI."""
+    """The gate must NOT BLOCK the right model."""
     project_id = seeded["project_id"]
     created = await _make_real_run(
         project_id,

@@ -1,13 +1,13 @@
-"""Saglik uclari ve API belge sayfalari.
+"""Health endpoints and API documentation pages.
 
-`/health` canlilik: bagimliliklara bakmaz, surec ayaktaysa `ok` der.
-`/health/ready` hazirlik: veritabani, Redis ve MinIO; MLflow yalnizca
-`MLFLOW_TRACKING_URI` doluyken (ADR-0019). Biri bile duserse 503 ve
-`degraded`. Denetim fonksiyonlari dis bagimliligin yerine gecer; hangi
-denetimin dustugu yanitta adiyla gorunur.
+`/health` liveness: does not check dependencies, says `ok` while the process is up.
+`/health/ready` readiness: database, Redis and MinIO; MLflow only when
+`MLFLOW_TRACKING_URI` is set (ADR-0019). If any one fails: 503 and
+`degraded`. Check functions stand in for the external dependency; the response
+shows by name which check failed.
 
-Belge sayfalari herkese aciktir ve yalnizca imajdaki dosyalari yukler; ortam
-kipine gore kapatilmazlar (docs/security.md "Uretim kipi").
+The documentation pages are public and only load files from the image; they are
+not turned off based on the environment mode (docs/security.md "Production mode").
 """
 
 from __future__ import annotations
@@ -39,14 +39,14 @@ async def test_liveness_is_public_and_names_the_app(client: Any) -> None:
 
     response = await client.get("/health")
     assert response.status_code == 200
-    # Test ortami dev: belgeler acik; arayuz baglantisini buna gore gosterir.
+    # The test environment is dev: docs are on; the UI shows its link accordingly.
     assert response.json() == {"status": "ok", "app": settings.app_name, "api_docs": True}
 
 
 async def test_liveness_does_not_depend_on_the_dependencies(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Redis ya da MinIO dustu diye surec yeniden baslatilmamali."""
+    """The process must not be restarted just because Redis or MinIO is down."""
     from app.api.v1 import health
 
     monkeypatch.setattr(health, "redis_healthy", _false)
@@ -92,7 +92,7 @@ async def test_a_failing_dependency_makes_readiness_degraded(
 async def test_an_unreachable_database_is_reported_not_raised(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Denetim istisnayi yutar ve `database: false` der; 500 donmez."""
+    """The check swallows the exception and reports `database: false`; no 500."""
     from app.api.v1 import health
 
     def broken_sessionmaker() -> Any:
@@ -130,7 +130,7 @@ async def test_mlflow_is_checked_only_when_it_is_configured(
     assert degraded.json()["status"] == "degraded"
     assert degraded.json()["checks"]["mlflow"] is False
 
-    # Bosluk "ayarlanmamis" sayilir: MLflow denetimi yanitta yer almaz.
+    # Whitespace counts as "not set": the MLflow check is absent from the response.
     monkeypatch.setattr(settings, "mlflow_tracking_uri", "   ")
     off = await client.get("/health/ready")
     assert off.status_code == 200 and "mlflow" not in off.json()["checks"]
@@ -139,7 +139,7 @@ async def test_mlflow_is_checked_only_when_it_is_configured(
 async def test_the_mlflow_probe_treats_only_server_errors_and_no_answer_as_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """MLflow'un `/health` ucu: 5xx ya da baglanti hatasi dusuk; 2xx-4xx ayakta."""
+    """MLflow's `/health` endpoint: 5xx or a connection error is down; 2xx-4xx is up."""
     from app.api.v1 import health
     from app.core.config import settings
 
@@ -169,7 +169,7 @@ async def test_the_mlflow_probe_treats_only_server_errors_and_no_answer_as_down(
 
 @pytest.fixture
 def docs_assets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Imaj derlemesinde inen dosyalarin yerine bos kopyalar."""
+    """Stands in empty copies for the files downloaded during the image build."""
     from app.api import docs_pages
 
     for name in docs_pages.REQUIRED:
@@ -202,7 +202,7 @@ async def test_the_redoc_page_is_public_and_reads_the_live_schema(
 
 
 async def test_the_documented_schema_is_public_and_covers_the_api(client: Any) -> None:
-    """Iki sayfanin okudugu sema oturumsuz acilir ve gercek uclari belgeler."""
+    """The schema both pages read opens without a session and documents the real endpoints."""
     from app.main import app
 
     response = await client.get("/api/openapi.json")
@@ -210,13 +210,13 @@ async def test_the_documented_schema_is_public_and_covers_the_api(client: Any) -
     paths = response.json()["paths"]
     for path in ("/api/v1/auth/change-password", "/health/ready", "/api/v1/exports/targets"):
         assert path in paths, path
-    # Belge sayfalari semada yer almaz (`include_in_schema=False`).
+    # Documentation pages are not in the schema (`include_in_schema=False`).
     assert "/api/docs" not in paths and "/api/redoc" not in paths
     assert set(paths) == set(app.openapi()["paths"])
 
 
 async def test_the_swagger_init_script_is_served_from_the_image(client: Any) -> None:
-    """Depoda duran baslatma betigi gercekten sunulur ve semayi gosterir."""
+    """The init script in the repo is really served and shows the schema."""
     response = await client.get("/api/docs-assets/swagger-init.js")
     assert response.status_code == 200
     assert "javascript" in response.headers["content-type"]
@@ -237,7 +237,7 @@ async def test_without_the_assets_the_pages_say_so_with_503(
         assert "make docs-assets" in response.text
 
 
-# --- Prod'da API belgeleri -------------------------------------------------------------
+# --- API docs in prod ------------------------------------------------------------------
 
 DOC_PATHS = ("/api/docs", "/api/redoc", "/api/openapi.json", "/api/docs-assets/swagger-init.js")
 
@@ -245,8 +245,8 @@ DOC_PATHS = ("/api/docs", "/api/redoc", "/api/openapi.json", "/api/docs-assets/s
 @pytest.mark.parametrize(
     ("environment", "enabled", "open_"),
     [
-        ("prod", None, False),  # ofis sunucusunda varsayilan: kapali
-        ("prod", True, True),  # gelistirici icin bilerek acilir
+        ("prod", None, False),  # default on the office server: off
+        ("prod", True, True),  # turned on deliberately for a developer
         ("dev", None, True),
         ("dev", False, False),
     ],
@@ -254,10 +254,10 @@ DOC_PATHS = ("/api/docs", "/api/redoc", "/api/openapi.json", "/api/docs-assets/s
 async def test_api_docs_follow_the_environment_and_the_switch(
     client: Any, monkeypatch: pytest.MonkeyPatch, environment: str, enabled: Any, open_: bool
 ) -> None:
-    """Belgeler API'nin tam haritasini kimliksiz verir; prod'da kapali baslar.
+    """The docs give the full map of the API without auth; they start off in prod.
 
-    Eskiden `/api/docs`, `/api/redoc` ve `/api/openapi.json` her ortamda aciktir ve
-    nginx onlari ag icine verir (docs/security.md: uretim kipi).
+    Previously `/api/docs`, `/api/redoc` and `/api/openapi.json` were open in every
+    environment and nginx exposed them to the network (docs/security.md: production mode).
     """
     from app.core.config import settings
 

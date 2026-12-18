@@ -1,8 +1,8 @@
-"""On kontrol: Unsloth'un host RAM ihtiyaci ve modelin baglam siniri.
+"""Preflight: Unsloth's host RAM need and the model's context limit.
 
-Unsloth checkpointing'i katman sinirlarini host RAM'e tasir. Arch'ta (15 GB
-RAM, 8 GB kart) uzun baglamda is GPU'ya sigarken konteyner host RAM sinirina
-takilip OOMKilled oluyordu; on kontrol bunu soylemiyordu.
+Unsloth checkpointing moves layer boundaries to host RAM. On Arch (15 GB RAM,
+8 GB card), with a long context the job fit on the GPU but the container hit the
+host RAM limit and was OOMKilled; preflight did not say so.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ async def test_an_automatic_limit_below_the_need_is_a_warning_with_a_fitting_seq
     free_memory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "training_job_memory_limit_mb", -1)
-    free_memory(5_400)  # Arch'ta masaustu acikken: sinir 3.864 MB
+    free_memory(5_400)  # on Arch with the desktop open: limit 3,864 MB
     issue = await _issue(32768)
     assert issue is not None
     assert (issue.code, issue.severity) == ("host_ram_tight", "warning")
@@ -96,8 +96,8 @@ async def test_a_job_that_fits_gets_no_issue(free_memory, monkeypatch: pytest.Mo
 async def test_an_hf_llm_job_is_warned_when_the_desktop_leaves_too_little(
     free_memory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """2026-10-13, Arch: bos bellek 3,9 GB, otomatik sinir 2.321 MB; Qwen2.5-1.5B
-    bf16 LoRA isi 4,5 dakika sonra OOMKilled oldu (tepe ~2,3 GB)."""
+    """2026-10-13, Arch: free memory 3.9 GB, automatic limit 2,321 MB; a Qwen2.5-1.5B
+    bf16 LoRA job was OOMKilled after 4.5 minutes (peak ~2.3 GB)."""
     from app.services.vram import HF_LLM_HOST_BASE_MB
 
     def hf(seq: int):  # type: ignore[no-untyped-def]
@@ -124,7 +124,7 @@ async def test_an_hf_llm_job_is_warned_when_the_desktop_leaves_too_little(
     assert issue is not None and issue.code == "host_ram_tight"
     assert issue.detail["variant"] == "hf"
     assert issue.detail["estimate_mb"] == round(HF_LLM_HOST_BASE_MB)
-    # Ihtiyac baglamdan bagimsiz: dizi kisaltma onerilmez.
+    # The need is independent of context: shortening the sequence is not suggested.
     assert issue.fix is None and issue.field is None
     free_memory(8_000)
     assert await hf(1024) is None
@@ -136,7 +136,7 @@ async def test_an_hf_llm_job_is_warned_when_the_desktop_leaves_too_little(
 async def test_hugging_face_without_a_host_estimate_is_not_checked(
     free_memory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Encoder ve tam ince ayar: host RAM tahmini yok, uyari uydurulmaz.
+    # Encoder and full fine-tuning: no host RAM estimate, no made-up warning.
     monkeypatch.setattr(settings, "training_job_memory_limit_mb", 4_000)
     free_memory(2_000)
     assert await _issue(1024, backend="hf") is None
@@ -158,7 +158,7 @@ def test_a_sequence_longer_than_the_model_context_is_a_warning() -> None:
     assert (issue.code, issue.severity) == ("seq_exceeds_model_context", "warning")
     assert issue.fix == {"max_seq_length": 2048}
     assert context_length_issue(short_context, seq_len=2048, config_fields=FIELDS) is None
-    # Baglami bilinmeyen model icin uyari uydurulmaz.
+    # No made-up warning for a model whose context is unknown.
     unknown = ModelShape(1_100_000_000, 2048, 22)
     assert context_length_issue(unknown, seq_len=32768, config_fields=FIELDS) is None
 
@@ -166,7 +166,7 @@ def test_a_sequence_longer_than_the_model_context_is_a_warning() -> None:
 async def test_the_suggested_seq_also_fits_a_calibrated_estimate(
     free_memory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Olcum formulu yukselttiyse onerilen uzunluk da ayni oranla kisalir."""
+    """If the measured formula raised the need, the suggested length shrinks by the same ratio."""
     monkeypatch.setattr(settings, "training_job_memory_limit_mb", -1)
     free_memory(5_400)
     plain = await _issue(32768)

@@ -25,8 +25,8 @@ function setRoles(roles: RoleName[]) {
 afterEach(() => useAuthStore.setState({ user: null }))
 
 describe('TemplatePicker', () => {
-  // Arayuz gezinti testi: izleyici "Veri seti olustur" eylemini goruyordu;
-  // tiklayinca yetkisiz bir forma dusuyordu.
+  // UI navigation test: a viewer saw the "Veri seti olustur" action;
+  // clicking it led to a form they were not authorized for.
   it('salt okur role veri seti olusturma baglantisi gostermez', () => {
     setRoles(['viewer'])
     renderWithProviders(
@@ -67,7 +67,7 @@ describe('TemplatePicker', () => {
     const checked = () => radios().find((radio) => radio.getAttribute('aria-checked') === 'true')
     const first = checked()!
     expect(first).toHaveAttribute('tabindex', '0')
-    // Kartlar gruplara gore siralanir; gezinme ekrandaki sirayi izler.
+    // Cards are ordered by group; navigation follows the on-screen order.
     const order = radios()
     const next = order[(order.indexOf(first) + 1) % order.length]
 
@@ -77,14 +77,14 @@ describe('TemplatePicker', () => {
     expect(next).toHaveFocus()
     await userEvent.keyboard('{End}')
     expect(checked()).toBe(order.at(-1))
-    // Sondan ileri gidince basa doner; geri gidince sona.
+    // Going forward from the last wraps to the first; going back wraps to the last.
     await userEvent.keyboard('{ArrowDown}')
     expect(checked()).toBe(order[0])
     await userEvent.keyboard('{ArrowUp}')
     expect(checked()).toBe(order.at(-1))
     await userEvent.keyboard('{Home}')
     expect(checked()).toBe(order[0])
-    // Gezinme disi tus secimi degistirmez.
+    // A non-navigation key does not change the selection.
     await userEvent.keyboard('a')
     expect(checked()).toBe(order[0])
 

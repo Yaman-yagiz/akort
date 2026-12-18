@@ -1,30 +1,31 @@
-"""Olay bildirimleri: kosu bitti, kapi takildi, disk doldu, onay bekliyor.
+"""Event notifications: run finished, gate blocked, disk full, approval pending.
 
-Neden bu modul var
-------------------
-Platformda olan her sey yalnizca arayuzde gorunuyordu. Bir ekip "egitim
-bitince kanala yaz" ya da "kapi takilinca CI'yi durdur" diyemiyordu;
-bunun icin API'yi dakikada bir yoklamak gerekiyordu.
+Why this module exists
+----------------------
+Everything that happened on the platform was visible only in the UI. A team
+could not say "post to the channel when training finishes" or "stop CI when
+the gate blocks"; that required polling the API every minute.
 
-Uc risk ve karsiliklari
------------------------
-1. **Sahte bildirim.** Alici, istegin bu platformdan geldigini bilmeli.
-   Her gonderim HMAC-SHA256 ile imzalanir; imza zaman damgasini da kapsar
-   (`v1=HMAC(sir, "<ts>.<govde>")`), boylece eski bir istek yeniden
-   oynatilamaz. Sir KULLANICI tarafindan girilir, sifreli saklanir ve
-   hicbir yanitta donmez.
-2. **SSRF.** Webhook, sunucunun kullanici adina istek atmasidir. Kotu
-   niyetli bir URL (`http://169.254.169.254/...`, `http://localhost:5432`)
-   ic servisleri tarayabilirdi. Hedef GONDERIM ANINDA cozulur ve her adres
-   denetlenir; istek dogrulanan IP'ye gider (DNS yeniden baglama ile
-   denetim ile baglanti arasinda adres degistirilemez). Yonlendirme
-   izlenmez: yonlendirme denetimi atlatmanin en kolay yoludur.
-3. **URL'nin kendisi sir olabilir.** Slack ve Teams URL'leri yol icinde
-   token tasir. Tam URL sifreli saklanir, yanitlarda maskelenir.
+Three risks and their answers
+-----------------------------
+1. **Fake notification.** The receiver must know the request came from this
+   platform. Every delivery is signed with HMAC-SHA256; the signature also
+   covers the timestamp (`v1=HMAC(secret, "<ts>.<body>")`), so an old request
+   cannot be replayed. The secret is entered by the USER, stored encrypted
+   and never returned in any response.
+2. **SSRF.** A webhook is the server making a request on the user's behalf. A
+   malicious URL (`http://169.254.169.254/...`, `http://localhost:5432`)
+   could scan internal services. The target is resolved AT DELIVERY TIME and
+   every address is checked; the request goes to the verified IP (DNS
+   rebinding cannot change the address between the check and the
+   connection). Redirects are not followed: a redirect is the easiest way to
+   bypass the check.
+3. **The URL itself may be a secret.** Slack and Teams URLs carry a token in
+   the path. The full URL is stored encrypted and masked in responses.
 
-Gonderim olayi yaratan islemi ASLA bozmaz: `emit` hata yutar ve loglar.
-Bir bildirim servisinin cokmesi egitimin "basarisiz" gorunmesine yol
-acmamali.
+Delivery NEVER breaks the operation that created the event: `emit` swallows
+and logs errors. A crashing notification service must not make training look
+"failed".
 """
 
 from __future__ import annotations
@@ -64,8 +65,8 @@ EVENTS: dict[str, str] = {
     "disk.threshold": "Disk kullanimi esigi asti (yeni isler kuyruga alinmiyor).",
     "approval.requested": "Iki kisi kurali: bir islem onay bekliyor.",
     "approval.decided": "Bir onay istegi onaylandi, reddedildi ya da basarisiz oldu.",
-    # Prometheus kurallari (Alertmanager -> /internal/alerts): disk, GPU
-    # sicakligi, kuyruk birikmesi, API hata orani.
+    # Prometheus rules (Alertmanager -> /internal/alerts): disk, GPU
+    # temperature, queue backlog, API error rate.
     "alert.firing": "Izleme alarmi tetiklendi (disk, GPU sicakligi, kuyruk, API hatalari).",
     "alert.resolved": "Izleme alarmi cozuldu.",
 }
@@ -73,12 +74,12 @@ TEST_EVENT = "webhook.test"
 
 MIN_SECRET_LENGTH = 16
 MAX_ATTEMPTS = 5
-# Deneme n basarisizsa n. bekleme: 30 sn, 2 dk, 10 dk, 30 dk.
+# Wait after failed attempt n: 30 s, 2 min, 10 min, 30 min.
 BACKOFF_SECONDS = (30, 120, 600, 1800)
 TIMEOUT_SECONDS = 10.0
-# Alici 5xx ya da bu kodlari donerse yeniden denenir; diger 4xx kalici
-# bir yapilandirma hatasidir (yanlis URL, yanlis sir) ve tekrar denemek
-# aliciyi bosuna yorar.
+# Retried if the receiver returns 5xx or one of these codes; any other 4xx is a
+# permanent configuration error (wrong URL, wrong secret) and retrying only
+# wears the receiver out for nothing.
 RETRYABLE_STATUSES = frozenset({408, 425, 429})
 
 PENDING = "pending"
@@ -87,28 +88,28 @@ RETRYING = "retrying"
 FAILED = "failed"
 SKIPPED = "skipped"
 
-# Testte gercek aga cikmadan istegi yakalamak icin.
+# To capture the request in tests without going out to the real network.
 _transport: httpx.AsyncBaseTransport | None = None
 
 
-# --- Hedef denetimi -----------------------------------------------------------
+# --- Target check -------------------------------------------------------------
 
 
 class TargetBlocked(Exception):
-    """Hedef adres guvenlik nedeniyle reddedildi."""
+    """The target address was rejected for security reasons."""
 
 
 def check_address(address: str, *, allow_private: bool) -> None:
-    """Bir IP'nin webhook hedefi olup olamayacagini soyler.
+    """Tells whether an IP can be a webhook target.
 
-    Loopback, link-local (bulut metadata: 169.254.169.254), belirtilmemis,
-    coklu yayin ve ayrilmis adresler HER ZAMAN engellidir. Ozel aglar
-    (10/8, 172.16/12, 192.168/16, fc00::/7, CGNAT 100.64/10) yalnizca
-    `WEBHOOK_ALLOW_PRIVATE_TARGETS` acikken.
+    Loopback, link-local (cloud metadata: 169.254.169.254), unspecified,
+    multicast and reserved addresses are ALWAYS blocked. Private networks
+    (10/8, 172.16/12, 192.168/16, fc00::/7, CGNAT 100.64/10) only when
+    `WEBHOOK_ALLOW_PRIVATE_TARGETS` is on.
     """
     ip = ipaddress.ip_address(address)
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        # `::ffff:127.0.0.1` loopback'in kiligidir.
+        # `::ffff:127.0.0.1` is loopback in disguise.
         ip = ip.ipv4_mapped
     if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
         raise TargetBlocked(f"{ip} adresine gonderim her zaman engellidir.")
@@ -132,13 +133,13 @@ async def _resolve(host: str, port: int) -> list[str]:
 
 @dataclass(frozen=True)
 class Target:
-    url: str  # dogrulanan IP'ye giden URL
+    url: str  # URL that goes to the verified IP
     host_header: str
     sni_hostname: str | None
 
 
 async def resolve_target(url: str) -> Target:
-    """URL'yi cozer, TUM adresleri denetler, ilk adrese sabitler."""
+    """Resolves the URL, checks ALL addresses, pins to the first address."""
     parts = urlsplit(url)
     host = parts.hostname or ""
     port = parts.port or (443 if parts.scheme == "https" else 80)
@@ -148,8 +149,8 @@ async def resolve_target(url: str) -> Target:
         raise TargetBlocked(f"'{host}' cozulemedi.") from exc
     if not addresses:
         raise TargetBlocked(f"'{host}' cozulemedi.")
-    # Bir adi hem genel hem ic adrese cozdurmek bilinen bir atlatmadir:
-    # biri bile engelliyse hedef reddedilir.
+    # Making a name resolve to both a public and an internal address is a known
+    # bypass: if even one is blocked, the target is rejected.
     for address in addresses:
         check_address(address, allow_private=settings.webhook_allow_private_targets)
     pinned = addresses[0]
@@ -163,7 +164,7 @@ async def resolve_target(url: str) -> Target:
 
 
 def validate_url(url: str) -> str:
-    """Olusturma anindaki bicim denetimi. Adres denetimi gonderimde yapilir."""
+    """Format check at creation time. The address check happens at delivery."""
     url = url.strip()
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"}:
@@ -173,7 +174,7 @@ def validate_url(url: str) -> str:
     if not parts.hostname:
         raise ValidationError("Webhook URL'inde sunucu adi yok.", code="webhook_url_invalid")
     if parts.username or parts.password:
-        # Kullanici:parola URL'de kalirsa her yanitta maskelenmesi gerekirdi.
+        # If user:password stayed in the URL it would have to be masked in every response.
         raise ValidationError(
             "URL'ye kullanici adi/parola yazmayin; imza sirri kimlik dogrulamayi saglar.",
             code="webhook_url_invalid",
@@ -188,21 +189,21 @@ def validate_url(url: str) -> str:
     try:
         check_address(host, allow_private=settings.webhook_allow_private_targets)
     except ValueError:
-        pass  # IP degil, ad: gonderim aninda cozulup denetlenir.
+        pass  # Not an IP but a name: resolved and checked at delivery time.
     except TargetBlocked as exc:
         raise ValidationError(str(exc), code="webhook_target_blocked") from exc
     return url
 
 
 def url_hint(url: str) -> str:
-    """`https://hooks.slack.com/.../a1b2`: sunucu gorunur, yol gizli."""
+    """`https://hooks.slack.com/.../a1b2`: host visible, path hidden."""
     parts = urlsplit(url)
     tail = (parts.path + ("?" + parts.query if parts.query else "")).rstrip("/")
     suffix = tail[-4:] if len(tail) > 8 else ""
     return f"{parts.scheme}://{parts.netloc}/" + (f"...{suffix}" if suffix else "...")
 
 
-# --- Imza ---------------------------------------------------------------------
+# --- Signature ----------------------------------------------------------------
 
 
 def sign(secret: str, timestamp: int, body: bytes) -> str:
@@ -211,11 +212,11 @@ def sign(secret: str, timestamp: int, body: bytes) -> str:
 
 
 def verify(secret: str, timestamp: int, body: bytes, signature: str) -> bool:
-    """Alici tarafin yapacagi denetim; dokumandaki ornek bununla ayni."""
+    """The check the receiving side does; the example in the docs is the same."""
     return hmac.compare_digest(sign(secret, timestamp, body), signature)
 
 
-# --- Yonetim ------------------------------------------------------------------
+# --- Management ---------------------------------------------------------------
 
 
 def validate_events(events: list[str]) -> list[str]:
@@ -284,7 +285,7 @@ async def update(
     secret: str | None = None,
     is_active: bool | None = None,
 ) -> list[str]:
-    """Degisen alanlarin ADLARI doner (denetim kaydina degerler yazilmaz)."""
+    """Returns the NAMES of the changed fields (values are not written to the audit log)."""
     changed = []
     if name is not None and name.strip() != hook.name:
         hook.name = name.strip()
@@ -317,7 +318,7 @@ async def get(session: AsyncSession, webhook_id: uuid.UUID) -> Webhook:
 
 
 def describe(hook: Webhook, *, last: WebhookDelivery | None = None) -> dict[str, Any]:
-    """URL maskeli, sir YOK."""
+    """URL masked, NO secret."""
     return {
         "id": str(hook.id),
         "project_id": str(hook.project_id) if hook.project_id else None,
@@ -343,7 +344,7 @@ def describe_delivery(delivery: WebhookDelivery) -> dict[str, Any]:
     }
 
 
-# --- Olay yayma ---------------------------------------------------------------
+# --- Event emission -----------------------------------------------------------
 
 
 async def enqueue_delivery(delivery_id: uuid.UUID, *, defer_seconds: int | None = None) -> None:
@@ -371,11 +372,12 @@ async def queue_delivery(
 
 
 async def emit(event: str, *, project_id: uuid.UUID | None, data: dict[str, Any]) -> int:
-    """Olayi abone webhook'lara kuyruklar. Kac gonderim olustugunu doner.
+    """Queues the event to subscribed webhooks. Returns how many deliveries were created.
 
-    Kendi oturumunu acar ve kendi basina kaydeder: cagiranin islemi geri
-    alinsa bile (ornegin kapi takilip hata yukseldiginde) bildirim kalir.
-    Hata YUTULUR: bildirim, olayi yaratan islemi bozamaz.
+    Opens its own session and commits on its own: the notification stays even
+    if the caller's transaction is rolled back (for example when the gate
+    blocks and an error is raised). Errors are SWALLOWED: a notification
+    cannot break the operation that created the event.
     """
     if event not in EVENTS:
         raise ValueError(f"tanimsiz olay: {event}")
@@ -397,16 +399,16 @@ async def emit(event: str, *, project_id: uuid.UUID | None, data: dict[str, Any]
         for delivery_id in ids:
             await enqueue_delivery(delivery_id)
         return len(ids)
-    except Exception as exc:  # bildirim olayi bozmamali
+    except Exception as exc:  # a notification must not break the event
         log.warning("webhook.emit_failed", event_name=event, error=type(exc).__name__)
         return 0
 
 
-# --- Gonderim -----------------------------------------------------------------
+# --- Delivery -----------------------------------------------------------------
 
 
 def envelope(delivery: WebhookDelivery) -> bytes:
-    """Imzalanan govde. Yeniden gonderimde AYNI `id`: alici tekrari ayiklar."""
+    """The signed body. The SAME `id` on redelivery: the receiver dedupes repeats."""
     created: datetime | None = delivery.created_at
     return json.dumps(
         {
@@ -428,14 +430,14 @@ async def _post(
 
     extensions: dict[str, Any] = {}
     if target.sni_hostname:
-        # Sertifika IP'ye degil gercek ada gore dogrulanir.
+        # The certificate is verified against the real name, not the IP.
         extensions["sni_hostname"] = target.sni_hostname
     async with httpx.AsyncClient(
         timeout=TIMEOUT_SECONDS, follow_redirects=False, transport=_transport
     ) as client:
-        # Otomatik HTTP izi TAM URL'yi yazar; Slack/Teams URL'sinin yolu bir
-        # sirdir ve iz arka ucuna gitmemeli (canli dogrulamada goruldu).
-        # Bu istemci otomatik izden cikarilir, yerine maskeli ipucu yazilir.
+        # Automatic HTTP tracing writes the FULL URL; a Slack/Teams URL path is a
+        # secret and must not reach the tracing backend (seen in live checks).
+        # This client is excluded from auto-tracing; a masked hint is written instead.
         telemetry.untrace_client(client)
         with telemetry.job_span("webhook POST", **{"webhook.url_hint": hint}):
             return await client.post(
@@ -447,7 +449,7 @@ async def _post(
 
 
 async def deliver(delivery_id: uuid.UUID) -> dict[str, Any]:
-    """Tek bir denemeyi yapar; gerekirse bir sonrakini zamanlar."""
+    """Makes a single attempt; schedules the next one if needed."""
     from app.db.session import session_scope
 
     async with session_scope() as session:
@@ -467,7 +469,7 @@ async def deliver(delivery_id: uuid.UUID) -> dict[str, Any]:
         url = _decrypt(hook.url_ciphertext)
         secret = _decrypt(hook.secret_ciphertext)
         if not url or not secret:
-            # SECRET_KEY degismis: sir cozulemiyor. Tekrar denemek duzeltmez.
+            # SECRET_KEY changed: the secret cannot be decrypted. Retrying does not fix it.
             delivery.status = FAILED
             delivery.error = (
                 "Sir cozulemedi (SECRET_KEY degismis olabilir); webhook'u yeniden kaydedin."
@@ -497,7 +499,7 @@ async def deliver(delivery_id: uuid.UUID) -> dict[str, Any]:
                 delivery.error = f"Alici HTTP {response.status_code} dondu."
                 retry = response.status_code >= 500 or response.status_code in RETRYABLE_STATUSES
         except TargetBlocked as exc:
-            # Guvenlik reddi kalicidir; yeniden denemek ayni sonucu verir.
+            # A security rejection is permanent; retrying gives the same result.
             delivery.error = str(exc)
         except httpx.HTTPError as exc:
             delivery.error = f"Baglanti hatasi: {type(exc).__name__}"
@@ -526,12 +528,12 @@ async def deliver(delivery_id: uuid.UUID) -> dict[str, Any]:
 
 
 async def redeliver(session: AsyncSession, delivery: WebhookDelivery) -> WebhookDelivery:
-    """Basarisiz bir gonderimi ayni `id` ile yeniden kuyruklar."""
+    """Requeues a failed delivery with the same `id`."""
     delivery.status = PENDING
     delivery.attempts = 0
     delivery.error = None
-    # Onceki denemenin yanit kodu ve teslim ani da onun sonucudur: eskiden
-    # kaliyordu ve gecmiste "bekliyor - 404" gibi celiskili satir gorunuyordu.
+    # The previous attempt's response code and delivery time belong to its result: they
+    # used to stay and the history showed contradictory rows like "pending - 404".
     delivery.response_status = None
     delivery.delivered_at = None
     await session.flush()
@@ -542,11 +544,12 @@ DISK_STATE_KEY = "webhooks:disk_over_threshold"
 
 
 async def notify_disk_state(disk: dict[str, Any]) -> bool:
-    """Disk esigi ASILDIGI anda bir kez bildirir; her olcumde degil.
+    """Notifies once at the moment the disk threshold is CROSSED; not on every measurement.
 
-    Saatlik olcumde her seferinde bildirim, bir saat icinde kanali
-    susturulan bir alarma cevirirdi. Durum Redis'te tutulur: esik altina
-    inince sifirlanir ve bir sonraki asim yeniden bildirilir.
+    With hourly measurement, notifying every time would turn it into an alarm
+    whose channel gets muted within an hour. The state is kept in Redis: it
+    resets when usage drops below the threshold and the next crossing is
+    notified again.
     """
     from app.services.queue import get_redis
 
@@ -557,7 +560,7 @@ async def notify_disk_state(disk: dict[str, Any]) -> bool:
             return False
         if not await redis.set(DISK_STATE_KEY, "1", nx=True):
             return False
-    except Exception as exc:  # bildirim GC'yi bozmamali
+    except Exception as exc:  # a notification must not break GC
         log.warning("webhook.disk_state_failed", error=type(exc).__name__)
         return False
     await emit(

@@ -1,4 +1,4 @@
-"""Uygulama hata tipleri ve HTTP eslemeleri."""
+"""Application error types and HTTP mappings."""
 
 from __future__ import annotations
 
@@ -6,10 +6,10 @@ from typing import Any
 
 
 class AppError(Exception):
-    """Tum uygulama hatalarinin temeli.
+    """Base of all application errors.
 
-    `code` makine tarafindan okunabilir sabit bir dizedir; frontend bunu
-    ceviri anahtari olarak kullanir. `message` Turkce kullanici metnidir.
+    `code` is a fixed machine-readable string; the frontend uses it as a
+    translation key. `message` is the Turkish user-facing text.
     """
 
     status_code: int = 400
@@ -31,7 +31,7 @@ class AppError(Exception):
         if status_code:
             self.status_code = status_code
         self.detail = detail or {}
-        # Yanita eklenecek HTTP basliklari (ornegin 429 icin `Retry-After`).
+        # HTTP headers to add to the response (for example `Retry-After` for 429).
         self.headers = headers or {}
 
 
@@ -61,7 +61,7 @@ class ForbiddenError(AppError):
 
 
 class PreconditionError(AppError):
-    """Is kurali geregi engellenen islem (ornegin VRAM on-ucus basarisiz)."""
+    """Operation blocked by a business rule (for example a failed VRAM preflight)."""
 
     status_code = 409
     code = "precondition_failed"
@@ -73,7 +73,7 @@ class InvalidStateTransition(AppError):
 
 
 class RateLimitedError(AppError):
-    """Cok fazla deneme. `Retry-After` basligi ile doner."""
+    """Too many attempts. Returned with a `Retry-After` header."""
 
     status_code = 429
     code = "rate_limited"

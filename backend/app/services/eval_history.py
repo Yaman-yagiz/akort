@@ -1,16 +1,16 @@
-"""Degerlendirme gecmisi: trend (E) ve ornek bazinda fark (F).
+"""Evaluation history: trend (E) and per-example diff (F).
 
-Platform iki degerlendirmeyi karsilastirabiliyordu ama iki soruyu
-yanitlayamiyordu:
+The platform could compare two evaluations but could not answer two
+questions:
 
-  1. "Bu suite son on versiyonda nasil gitti?" Tek bir sayi bir egri
-     degildir; regresyon ancak sirayla bakilinca gorulur.
-  2. "Hangi ORNEKLER kotulesti?" Toplam puanin dusmesi ne olduguu
-     soylemez. Ortalama ayni kalirken yarisinin duzelip yarisinin
-     bozulmasi da mumkundur ve bu bambaska bir durumdur.
+  1. "How did this suite do over the last ten versions?" A single number is
+     not a curve; a regression only shows when you look in order.
+  2. "Which EXAMPLES got worse?" A drop in the total score does not say
+     what happened. Half of them can improve and half get worse while the
+     average stays the same, and that is a completely different situation.
 
-Ikisi de var olan veriden uretilir: trend `evaluation_runs` tablosundan,
-fark MinIO'daki `predictions.jsonl` dosyalarindan. Yeni olcum yapilmaz.
+Both are produced from existing data: the trend from the `evaluation_runs`
+table, the diff from the `predictions.jsonl` files in MinIO. No new measurement.
 """
 
 from __future__ import annotations
@@ -30,13 +30,13 @@ from app.services import evaluation as eval_service
 from app.services import metrics_compute as mc
 from app.services import registry
 
-# Surekli metriklerde (loss, WER) iki sayi neredeyse hicbir zaman birebir
-# esit olmaz. Bu esigin altindaki fark "degismedi" sayilir. Bu bir
-# ISTATISTIKSEL TEST DEGIL, gosterim esigidir ve rapora yazilir.
+# For continuous metrics (loss, WER) two numbers are almost never exactly
+# equal. A difference below this threshold counts as "unchanged". This is
+# NOT A STATISTICAL TEST, it is a display threshold and is written to the report.
 DEFAULT_MIN_DELTA = 0.01
 
-# Kovalarda tasinacak ornek sayisi. Tamami tasinirsa yanit yuzlerce KB
-# olur ve arayuz zaten ilk sayfadan otesini gostermez.
+# Number of examples carried in the buckets. Carrying all of them makes the
+# response hundreds of KB, and the UI does not show beyond the first page anyway.
 DEFAULT_TOP_N = 50
 
 
@@ -52,18 +52,18 @@ async def suite_trend(
     metric: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
-    """Bir suite'in versiyonlar boyunca puani, ESKIDEN YENIYE.
+    """A suite's score across versions, OLDEST TO NEWEST.
 
-    Her noktanin yaninda guven araligi ve bir onceki noktaya gore fark
-    tasinir. Fark, olcum belirsizliginden kucukse "gurultu" diye
-    isaretlenir - trend grafiginde inip cikan bir cizgi, gercek bir
-    degisim izlenimi verir ama cogu zaman ayni modeldir.
+    Each point carries a confidence interval and the difference from the
+    previous point. If the difference is smaller than the measurement
+    uncertainty it is marked as "noise" - a line going up and down in the trend
+    chart gives the impression of a real change but is often the same model.
     """
     suite = await eval_service.get_suite(session, suite_id)
-    # Son `limit` degerlendirme alinir, sonra eskiden yeniye cevrilir. Eskiden
-    # eskiden yeniye siralanip kesiliyordu: limitten fazla degerlendirmesi olan
-    # suite'te trend EN ESKI noktalari gosteriyor, `latest` gercek son
-    # degerlendirme olmuyordu.
+    # The last `limit` evaluations are taken, then reversed to oldest-to-newest.
+    # Previously they were sorted oldest to newest and then cut: for a suite with
+    # more evaluations than the limit, the trend showed the OLDEST points and
+    # `latest` was not the real last evaluation.
     rows = list(
         reversed(
             (
@@ -84,10 +84,10 @@ async def suite_trend(
         )
     )
 
-    # Mock bir versiyondan tureyen degerlendirme, GERCEKTEN egitilmemis bir
-    # modeli olcer. Onu gercek olcumlerle ayni egriye koymak cizgiyi okunmaz
-    # degil YANLIS yapar. Disarida birakilir - ama sessizce degil: sayisi
-    # yanita yazilir.
+    # An evaluation derived from a mock version measures a model that was NOT
+    # REALLY trained. Putting it on the same curve as real measurements makes the
+    # line not unreadable but WRONG. It is left out - but not silently: its count
+    # is written to the response.
     excluded_mock = sum(1 for run in rows if run.is_mock)
     rows = [run for run in rows if not run.is_mock]
 
@@ -146,12 +146,12 @@ def is_lower_better(metric: str) -> bool:
 
 
 def annotate_trend(points: list[dict[str, Any]], metric: str) -> list[dict[str, Any]]:
-    """Ardisik noktalarin farkini ve farkin GERCEK olup olmadigini yazar.
+    """Writes the difference between consecutive points and whether it is REAL.
 
-    Yon metrige gore degisir: loss'ta dusus iyidir, accuracy'de yukselis.
-    Ayrica fark, o gold set'in ayirt edebilecegi en kucuk farktan kucukse
-    `noise` isaretlenir - grafikte inip cikan bir cizgi gercek bir degisim
-    izlenimi verir ama cogu zaman ayni modeldir.
+    The direction depends on the metric: for loss a drop is good, for accuracy a
+    rise. Also, if the difference is smaller than the smallest difference that
+    gold set can distinguish, `noise` is set - a line going up and down in the
+    chart gives the impression of a real change but is often the same model.
     """
     for previous, current in itertools.pairwise(points):
         delta = round(current["value"] - previous["value"], 6)
@@ -167,10 +167,10 @@ def annotate_trend(points: list[dict[str, Any]], metric: str) -> list[dict[str, 
 
 
 async def _attach_version_labels(session: AsyncSession, points: list[dict[str, Any]]) -> None:
-    """Noktalara model adi ve versiyon numarasi ekler.
+    """Adds the model name and version number to the points.
 
-    Grafikte x ekseni tarih degil VERSIYON olmalidir; kullanici "v3'te
-    bozuldu" der, "14 Eylul'de bozuldu" demez.
+    In the chart the x axis must be the VERSION, not the date; the user says
+    "it broke in v3", not "it broke on 14 September".
     """
     ids = {uuid.UUID(p["model_version_id"]) for p in points if p["model_version_id"]}
     if not ids:
@@ -190,16 +190,16 @@ async def _attach_version_labels(session: AsyncSession, points: list[dict[str, A
 
 
 # --------------------------------------------------------------------------
-# F - Ornek bazinda fark
+# F - Per-example diff
 # --------------------------------------------------------------------------
 
 
 def _example_score(prediction: dict[str, Any], task_type: str) -> float | None:
-    """Tek bir ornegin puani.
+    """The score of a single example.
 
-    Siniflandirmada 1/0 (dogru/yanlis); ASR'de o ornegin normalize WER'i;
-    uretken gorevlerde loss. Hepsinde YUKSEK degil, gorevin kendi yonu
-    gecerlidir - yon ayrica dondurulur.
+    1/0 (correct/wrong) in classification; that example's normalized WER in
+    ASR; loss in generative tasks. HIGHER is not always better; the task's own
+    direction applies - the direction is returned separately.
     """
     if task_type in (str(TaskType.TEXT_CLASSIFICATION), str(TaskType.AUDIO_CLASSIFICATION)):
         if prediction.get("y_true") is None or prediction.get("y_pred") is None:
@@ -224,10 +224,10 @@ def _binary_task(task_type: str) -> bool:
 
 
 def _index(predictions: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], str]:
-    """Tahminleri `id` ile indeksler; yoksa siraya duser.
+    """Indexes predictions by `id`; falls back to order if missing.
 
-    Siraya dusmek gecerlidir cunku iki kosu AYNI gold set'i ayni sirada
-    isler - ama bu bir varsayimdir ve yanita yazilir.
+    Falling back to order is valid because both runs process the SAME gold set
+    in the same order - but this is an assumption and is written to the response.
     """
     if all(p.get("id") is not None for p in predictions) and predictions:
         keyed = {str(p["id"]): p for p in predictions}
@@ -244,17 +244,17 @@ def compare_predictions(
     top_n: int = DEFAULT_TOP_N,
     min_delta: float = DEFAULT_MIN_DELTA,
 ) -> dict[str, Any]:
-    """Iki tahmin listesinin ornek bazinda karsilastirmasi.
+    """Per-example comparison of two prediction lists.
 
-    Saf fonksiyon: veritabani veya depolama bilmez, bu yuzden dogrudan
-    test edilebilir. Yukleme ve yetki kontrolu `prediction_diff` icinde.
+    Pure function: knows nothing about the database or storage, so it can be
+    tested directly. Loading and permission checks are in `prediction_diff`.
     """
     base_index, base_key = _index(base_predictions)
     candidate_index, candidate_key = _index(candidate_predictions)
     matched_by = "id" if base_key == candidate_key == "id" else "index"
 
     binary = _binary_task(task_type)
-    # Siniflandirmada puan 1/0'dir ve YUKSEK iyidir; loss ve WER'de dusuk.
+    # In classification the score is 1/0 and HIGHER is better; for loss and WER lower.
     lower_is_better = not binary
 
     regressed: list[dict[str, Any]] = []
@@ -319,8 +319,8 @@ def compare_predictions(
             "both_correct": both_right if binary else None,
             "both_wrong": both_wrong if binary else None,
         },
-        # Asil bulgu bu: ortalama ayni kalirken iki yonde birden hareket
-        # varsa model DEGISMISTIR, sadece esit olcude.
+        # This is the real finding: if there is movement in both directions while
+        # the average stays the same, the model HAS CHANGED, just evenly.
         "churn": len(regressed) + len(improved),
         "regressed": regressed[:top_n],
         "improved": improved[:top_n],
@@ -335,10 +335,10 @@ async def prediction_diff(
     top_n: int = DEFAULT_TOP_N,
     min_delta: float = DEFAULT_MIN_DELTA,
 ) -> dict[str, Any]:
-    """Iki degerlendirmenin ORNEK BAZINDA farki.
+    """The PER-EXAMPLE difference between two evaluations.
 
-    Toplam puan ayni kalirken yarisinin duzelip yarisinin bozulmasi
-    mumkundur; ortalama bunu gizler. Burada her ornek tek tek eslenir.
+    Half of the examples can improve and half get worse while the total score
+    stays the same; the average hides this. Here each example is matched one by one.
     """
     base = await eval_service.get_run(session, base_run_id)
     candidate = await eval_service.get_run(session, candidate_run_id)
@@ -347,8 +347,8 @@ async def prediction_diff(
             "Bir degerlendirme kendisiyle karsilastirilamaz.", code="same_evaluation"
         )
     if base.suite_id != candidate.suite_id:
-        # Farkli suite = farkli gold set. Ornek kimlikleri ortusmez ve
-        # ortusse bile ayni ornek DEGILDIR.
+        # Different suite = different gold set. Example ids do not overlap, and
+        # even if they do, it is NOT the same example.
         raise ValidationError(
             "Iki degerlendirme ayni gold set uzerinde kosmamis; ornekler eslenemez.",
             code="suite_mismatch",

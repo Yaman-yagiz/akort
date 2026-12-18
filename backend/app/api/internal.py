@@ -1,7 +1,7 @@
-"""Training container'lari icin ic API (Bolum 6.1).
+"""Internal API for training containers (Section 6.1).
 
-Kimlik: job'a ozel, kisa omurlu `PLATFORM_JOB_TOKEN`. Token yalnizca kendi
-run'ina yazabilir. Bu router kullanici JWT'si kabul etmez.
+Identity: a job-specific, short-lived `PLATFORM_JOB_TOKEN`. The token can only
+write to its own run. This router does not accept user JWTs.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ async def control(
     session: DbSession,
     authorization: Annotated[str | None, Header()] = None,
 ) -> dict[str, Any]:
-    """Container periyodik olarak sorar; iptal istegini boylece de ogrenebilir."""
+    """The container polls periodically; this is another way it learns about a cancel request."""
     _run, job = await _authorize(session, run_id, authorization)
     return {
         "cancel_requested": job.cancel_requested_at is not None,
@@ -98,7 +98,7 @@ async def control(
 
 
 class AlertmanagerPayload(BaseModel):
-    """Alertmanager webhook govdesi (surum 4); yalnizca `alerts` okunur."""
+    """Alertmanager webhook body (version 4); only `alerts` is read."""
 
     alerts: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     model_config = {"extra": "allow"}
@@ -114,10 +114,10 @@ async def receive_alerts(
     payload: AlertmanagerPayload,
     authorization: Annotated[str | None, Header()] = None,
 ) -> dict[str, int]:
-    """Kimlik: paylasilan `ALERT_WEBHOOK_TOKEN` (job token'i degil).
+    """Identity: the shared `ALERT_WEBHOOK_TOKEN` (not a job token).
 
-    nginx `/internal/`'i disariya kapatir; uca yalnizca konteyner agindan
-    (Alertmanager) ulasilir.
+    nginx closes `/internal/` to the outside; the endpoint is reachable only from
+    the container network (Alertmanager).
     """
     from app.services import monitoring_alerts
 

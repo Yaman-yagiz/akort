@@ -1,4 +1,4 @@
-"""Iki kisi onayi. Etiket `approvals`: token ile CAGRILAMAZ."""
+"""Two-person approval. Tag `approvals`: CANNOT be CALLED with a token."""
 
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ class Decision(BaseModel):
 
 
 async def _notify(event: str, item: ApprovalRequest, actor: User) -> None:
-    """Onaylayacak kisinin istegi arayuzde tesadufen gormesini beklemek,
-    kurali pratikte "istek sonsuza kadar bekler"e cevirirdi."""
+    """Waiting for the approver to happen to see the request in the UI would
+    turn the rule into "the request waits forever" in practice."""
     from app.services import webhooks
 
     await webhooks.emit(
@@ -143,10 +143,10 @@ async def approve_request(
     item = await approvals.get(session, request_id)
     project = await get_project_for_user(session, item.project_id, user)
     if item.action == approvals.PUBLISH:
-        # Hub yayini geri alinamaz ve disari cikan tek istir: onaylayan,
-        # kural olmasa yayini kendisi yapabilecek kisi olmalidir
-        # (`export:publish`; bakimci, sahip, yonetici). Istegi katkici da
-        # acabilir; reddetmek `model:approve` ile yeter.
+        # A Hub publish cannot be undone and is the only job that goes outside: the
+        # approver must be someone who could publish it themselves without the rule
+        # (`export:publish`; maintainer, owner, admin). A contributor can also open
+        # the request; `model:approve` is enough to reject it.
         await require_project_permission(session, user, project, "export:publish", request=request)
     result = await approvals.approve(session, item, approver=user, note=payload.note)
     requester = str(item.requested_by_id) if item.requested_by_id else None
@@ -163,9 +163,9 @@ async def approve_request(
         from app.services import model_card as card_service
 
         version = await registry.get_version(session, uuid.UUID(item.object_id))
-        # Kapi gecilemeyip GEREKCEYLE terfi edildiyse dogrudan yoldaki gibi
-        # `promote_override` yazilir (BUG-evalexp-16): onay yolu gerekceli
-        # terfiyi siradan terfi gibi gosteriyordu.
+        # If the gate could not be passed and it was promoted WITH A REASON,
+        # `promote_override` is written as on the direct path (BUG-evalexp-16): the
+        # approval path showed a promotion with a reason like an ordinary one.
         overridden = result.get("gate_allowed") is False
         await record_audit(
             session,
@@ -191,7 +191,7 @@ async def approve_request(
     await _notify("approval.decided", item, user)
 
     if result.get("failed"):
-        # Kayit once yazildi; hata simdi dondurulur.
+        # The record was written first; the error is raised now.
         raise AppError(
             str(result.get("message")),
             code=str(result.get("error")),

@@ -1,10 +1,10 @@
-"""Nesne deposunda duragan veri sifrelemesi: gercek MinIO + yerlesik KMS anahtari.
+"""Encryption at rest in the object store: real MinIO + built-in KMS key.
 
-Diskteki dosyanin gercekten sifreli oldugu elle dogrulandi (ayni nesne
-sifresiz kovada duz metin, sifreli kovada degil; 2026-10-08). Bu testler
-platformun yaptigini olcer: kovaya varsayilan sifreleme kurmak, var olan
-nesneleri meta verisi bozulmadan yerinde sifrelemek, imzali adresle
-okumanin calismaya devam etmesi ve KMS anahtari yokken acik bir hata.
+That the file on disk is really encrypted was verified by hand (the same object is
+plain text in an unencrypted bucket and not in an encrypted one; 2026-10-08). These
+tests measure what the platform does: setting default encryption on a bucket,
+encrypting existing objects in place without breaking metadata, presigned URL
+reads keep working, and a clear error when there is no KMS key.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def encrypted_store(kms_minio: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(settings, "s3_public_endpoint", endpoint)
     monkeypatch.setattr(settings, "minio_root_user", kms_minio.access_key)
     monkeypatch.setattr(settings, "minio_root_password", SecretStr(kms_minio.secret_key))
-    # Her test kendi kovalarinda: onceki testin nesneleri sayimlari bozmasin.
+    # Each test in its own buckets: objects of an earlier test must not skew the counts.
     suffix = uuid.uuid4().hex[:8]
     for name in ("datasets", "artifacts", "exports", "cache"):
         monkeypatch.setattr(settings, f"s3_bucket_{name}", f"{name}-{suffix}")
@@ -70,7 +70,7 @@ async def test_new_objects_are_encrypted_and_still_readable(
 
     assert (await _head(bucket, "satirlar.jsonl")).get("ServerSideEncryption") == "AES256"
     assert await storage.get_bytes(bucket, "satirlar.jsonl") == b'{"text": "gizli"}\n'
-    # Tarayici ve is konteynerleri imzali adresle okur; sifre sunucuda cozulur.
+    # The browser and job containers read via presigned URLs; decryption happens on the server.
     url = await storage.presigned_get_url(bucket, "satirlar.jsonl")
     async with httpx.AsyncClient() as client:
         response = await client.get(url)
@@ -84,15 +84,15 @@ async def test_new_objects_are_encrypted_and_still_readable(
         "unencrypted": 0,
         "encrypted_now": 0,
     }
-    # Ikinci acilis kovalara dokunmaz.
+    # A second startup does not touch the buckets.
     await storage.ensure_buckets()
 
 
 async def test_existing_objects_are_encrypted_in_place_with_their_metadata(
     encrypted_store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Sifreleme sonradan acilan kurulum: once yazilmis nesneler duz kalir."""
-    await storage.ensure_buckets()  # sifreleme kapali
+    """An install where encryption is turned on later: objects written before stay plain."""
+    await storage.ensure_buckets()  # encryption off
     bucket = settings.s3_bucket_artifacts
     digest = await storage.put_bytes(
         bucket, "runs/r1/metrics.json", b"{}", content_type="application/json"
@@ -116,7 +116,7 @@ async def test_existing_objects_are_encrypted_in_place_with_their_metadata(
 async def test_large_objects_are_copied_in_parts(
     encrypted_store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Tek CopyObject 5 GiB ile sinirli; ustu parca parca kopyalanir."""
+    """A single CopyObject is limited to 5 GiB; larger objects are copied in parts."""
     await storage.ensure_buckets()
     bucket = settings.s3_bucket_exports
     data = os.urandom(11 * 1024 * 1024)
@@ -137,7 +137,7 @@ async def test_large_objects_are_copied_in_parts(
 async def test_without_a_kms_key_the_error_names_the_missing_setting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Oturum MinIO'sunda KMS anahtari yok: sessizce duz yazmak yerine soyler."""
+    """The session MinIO has no KMS key: it says so instead of silently writing plain."""
     monkeypatch.setattr(settings, "s3_encryption", "sse-s3")
     suffix = uuid.uuid4().hex[:8]
     for name in ("datasets", "artifacts", "exports", "cache"):
@@ -149,7 +149,7 @@ async def test_without_a_kms_key_the_error_names_the_missing_setting(
 def test_restore_writes_encrypted_objects_when_the_install_encrypts(
     kms_minio: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Geri yukleme yeni kova olusturursa varsayilan sifreleme olmadan olusurdu."""
+    """If a restore created a new bucket, it would be created without default encryption."""
     spec = importlib.util.spec_from_file_location("s3_mirror_sse", REPO / "scripts/s3_mirror.py")
     assert spec and spec.loader
     mirror = importlib.util.module_from_spec(spec)
@@ -171,7 +171,7 @@ def test_restore_writes_encrypted_objects_when_the_install_encrypts(
 
 
 def _compose_services(kms_key: str) -> dict[str, Any]:
-    """`docker compose config`; `_compose` onbellekli oldugu icin ortam burada verilir."""
+    """`docker compose config`; `_compose` is cached, so the environment is given here."""
     import json
     import subprocess
 

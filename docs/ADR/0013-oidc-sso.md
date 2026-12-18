@@ -1,75 +1,76 @@
-# ADR-0013: Kurumsal SSO — Keycloak'ı barındırmadan OIDC istemcisi
+# ADR-0013: Corporate SSO — an OIDC client without hosting Keycloak
 
-**Durum:** Kabul · **Tarih:** 2026-09 · **Değiştirdiği:** [ADR-0004](0004-keycloak-cikarildi.md) (kısmen)
+**Status:** Accepted · **Date:** 2026-09 · **Supersedes:** [ADR-0004](0004-keycloak-cikarildi.md) (partly)
 
-## Bağlam
+## Context
 
-ADR-0004, tek kişilik bir ev laboratuvarı için Keycloak'ı çıkarmış ve OIDC'yi "bu
-sürümde implement edilmez" diye açık bir kapı olarak bırakmıştı. Ürün planının Faz 5'i
-(kurumsal katman) bu varsayımı değiştirdi: platform bir ekibe ya da bir kuruma
-kurulduğunda kullanıcılar zaten bir kimlik sağlayıcısında (Entra ID, Okta, Google
-Workspace, kurumun kendi Keycloak'ı) yaşıyor. Onlara ikinci bir parola vermek hem
-güvenlik (işten ayrılan kişinin erişimi elle kapatılmalı) hem de uyum açısından kötü.
+ADR-0004 removed Keycloak for a one-person home lab and left OIDC as an open door with
+"not implemented in this version". Phase 5 of the product plan (the corporate layer)
+changed this assumption: when the platform is installed for a team or an organization,
+the users already live in an identity provider (Entra ID, Okta, Google Workspace, the
+organization's own Keycloak). Giving them a second password is bad both for security
+(access of a person who leaves has to be closed by hand) and for compliance.
 
-Bu karar **sessizce değil**, açıkça yeniden açılıyor: ADR-0004'ün gerekçelerinden hangisi
-hâlâ geçerli, hangisi değil, aşağıda yazıyor.
+This decision is reopened **openly, not silently**: which of ADR-0004's reasons still
+hold and which do not is written below.
 
-## Karar
+## Decision
 
-1. Platform bir **OIDC istemcisi** olur; bir kimlik sağlayıcısı **barındırmaz**. Keycloak
-   compose'a eklenmez — ADR-0004'ün kaynak gerekçesi (GPU ile yarışan ek JVM servisi)
-   hâlâ geçerli. Kurum kendi IdP'sini getirir.
-2. Akış: **Authorization Code + PKCE (S256)**, sunucu tarafında. İstemci sırrı yalnızca
-   backend'de durur.
-3. Platform yine **kendi JWT'sini** verir. IdP yalnızca "bu kişi kim" sorusunu yanıtlar;
-   oturum, refresh rotasyonu ve RBAC ADR-0004'teki gibi uygulama içindedir.
-4. SSO **varsayılan kapalıdır** (`OIDC_ISSUER` boş). Yerel parola girişi, SSO açıkken de
-   yerel hesaplar için çalışır (acil durum yöneticisi).
+1. The platform becomes an **OIDC client**; it **does not host** an identity provider.
+   Keycloak is not added to compose — ADR-0004's resource reason (an extra JVM service
+   competing with the GPU) still holds. The organization brings its own IdP.
+2. Flow: **Authorization Code + PKCE (S256)**, on the server side. The client secret
+   stays only in the backend.
+3. The platform still issues **its own JWT**. The IdP only answers "who is this person";
+   the session, refresh rotation and RBAC stay inside the application, as in ADR-0004.
+4. SSO is **off by default** (`OIDC_ISSUER` empty). Local password login keeps working
+   for local accounts while SSO is on (emergency administrator).
 
-## Güvenlik kararları
+## Security decisions
 
-| Risk | Karşılık |
+| Risk | Countermeasure |
 |---|---|
-| CSRF / oturum sabitleme | `state` Redis'te 10 dk, **okunurken silinir** (tek kullanımlık) |
-| ID token yeniden oynatma | `nonce` state ile birlikte saklanır ve token'daki ile karşılaştırılır |
-| Sahte token | İmza IdP'nin JWKS'iyle doğrulanır; `iss`, `aud`, `exp` denetlenir |
-| Token'ın URL'de sızması | Geri dönüşte URL'ye token değil, **60 sn'lik tek kullanımlık devir kodu** konur; arayüz onu POST ile token'a çevirir |
-| Yerel hesabın ele geçirilmesi | IdP'de e-postasını değiştirebilen biri yerel yönetici hesabına bağlanamaz: **varsayılan olarak otomatik bağlama yoktur** (`oidc_local_account_exists`). Kimlik `(issuer, subject)` çiftidir, e-posta değil |
-| IdP'de kapatılan kişi | SSO kullanıcısı yerel parolayla giremez; erişim IdP'yle birlikte kapanır |
-| Gruptan çıkarılan kişi | Rol iddiası (`OIDC_ROLE_CLAIM`) varsa IdP **yetkilidir**: eşlenmiş gruptan çıkan kişi bir sonraki girişte rolünü kaybeder. (İlk sürümde eşleşme boş dönünce eski roller korunuyordu; test ile yakalandı.) |
-| Etki alanı | `OIDC_ALLOWED_DOMAINS` ile yalnızca kurum e-postaları |
-| İzlerde sızma | OIDC geri dönüş ucu OpenTelemetry izinden hariçtir: sorgu dizesi yetkilendirme kodu taşır |
+| CSRF / session fixation | `state` lives in Redis for 10 min and is **deleted when read** (single use) |
+| ID token replay | `nonce` is stored with the state and compared with the one in the token |
+| Forged token | The signature is verified with the IdP's JWKS; `iss`, `aud`, `exp` are checked |
+| Token leaking in the URL | On the way back the URL carries not a token but a **60 s single-use handoff code**; the interface exchanges it for a token with a POST |
+| Takeover of a local account | Someone who can change their e-mail at the IdP cannot attach to the local admin account: **there is no automatic linking by default** (`oidc_local_account_exists`). The identity is the `(issuer, subject)` pair, not the e-mail |
+| Person disabled at the IdP | An SSO user cannot log in with a local password; access closes together with the IdP |
+| Person removed from a group | If there is a role claim (`OIDC_ROLE_CLAIM`), the IdP **is authoritative**: a person removed from a mapped group loses the role at the next login. (In the first version the old roles were kept when the mapping came back empty; a test caught this.) |
+| Domain | Only organization e-mails, with `OIDC_ALLOWED_DOMAINS` |
+| Leaks in traces | The OIDC callback endpoint is excluded from OpenTelemetry tracing: its query string carries the authorization code |
 
-## Uygulanmayanlar ve nedenleri
+## Not implemented, and why
 
-- **SCIM (otomatik kullanıcı sağlama/silme): yok.** SCIM, IdP'nin platforma kullanıcı
-  açıp kapatması için platformda ayrı bir sunucu uç noktası kümesi ve IdP başına
-  yapılandırma ister. Bu sürümde karşılığı: kullanıcı ilk SSO girişinde oluşur, IdP'de
-  kapatılınca giremez; ama platformdaki kaydı ve API token'ları kendiliğinden
-  **kapanmaz**. Bir API token'ı IdP oturumundan bağımsızdır: IdP'de kapatılan kişinin
-  token'ı, yönetici kullanıcıyı platformda pasifleştirene (pasif kullanıcının
-  token'ları reddedilir) ya da token'ı iptal edene kadar çalışır. Bu bilinçli bir
-  sınırdır; token'ların en fazla 365 günlük ömrü onu sınırlar ve işten çıkış
-  prosedürüne "platformda pasifleştir" adımı eklenmelidir.
-- **SAML: yok.** Hedef IdP'lerin tümü OIDC konuşuyor; iki protokol iki saldırı yüzeyi.
-- **Oturumun IdP'den geri çekilmesi (back-channel logout): yok.** Platform access
-  token'ı 30 dakikada dolar; refresh'te kullanıcının durumu yeniden okunur.
-- **MFA:** SSO kullanıcıları için IdP'nin sorumluluğundadır. Yerel hesaplar için TOTP
-  2026-10-02'de eklendi ([ADR-0015](0015-iki-adimli-dogrulama.md)).
+- **SCIM (automatic user provisioning/deprovisioning): no.** For the IdP to create and
+  disable users on the platform, SCIM needs a separate set of server endpoints on the
+  platform and configuration per IdP. In this version the equivalent is: the user is
+  created at the first SSO login and cannot log in once disabled at the IdP; but the
+  record on the platform and its API tokens are **not closed** automatically. An API
+  token is independent of the IdP session: the token of a person disabled at the IdP
+  works until an administrator deactivates the user on the platform (tokens of an
+  inactive user are rejected) or revokes the token. This is a deliberate limit; the
+  tokens' maximum lifetime of 365 days bounds it, and a "deactivate on the platform" step
+  should be added to the offboarding procedure.
+- **SAML: no.** All target IdPs speak OIDC; two protocols mean two attack surfaces.
+- **Revoking the session from the IdP (back-channel logout): no.** The platform access
+  token expires in 30 minutes; the user's status is read again on refresh.
+- **MFA:** for SSO users it is the IdP's responsibility. TOTP for local accounts was
+  added on 2026-10-02 ([ADR-0015](0015-iki-adimli-dogrulama.md)).
 
-## Doğrulama
+## Verification
 
-- `tests/test_oidc.py`: gerçek RSA imzalı token'larla state tekrarı, başka anahtarla
-  imza, nonce uyuşmazlığı, yerel hesap ele geçirme, yerel parolayla atlatma, gruptan
-  çıkarılma ve yapılandırma ucunun sır sızdırmaması.
-- Canlı: `mock-oauth2-server` gerçek bir IdP olarak çalıştırıldı; tam giriş akışı, rol
-  eşlemesi, URL'de token olmaması, devir kodu tekrarının reddi ve SSO kullanıcısının
-  yerel parolayla giremeyişi doğrulandı.
+- `tests/test_oidc.py`: with real RSA-signed tokens — state replay, a signature with
+  another key, nonce mismatch, local account takeover, bypass with a local password,
+  removal from a group and the configuration endpoint not leaking secrets.
+- Live: `mock-oauth2-server` was run as a real IdP; the full login flow, role mapping,
+  no token in the URL, rejection of a replayed handoff code and an SSO user being unable
+  to log in with a local password were verified.
 
-## Sonuçlar
+## Consequences
 
-- ADR-0004 "kısmen değiştirildi" olarak işaretlenir: uygulama içi JWT ve RBAC geçerli;
-  "OIDC implement edilmez" maddesi geçersiz.
-- Yeni ayarlar: `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`,
+- ADR-0004 is marked "partly superseded": in-app JWT and RBAC remain valid; the item
+  "OIDC is not implemented" no longer holds.
+- New settings: `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`,
   `OIDC_REDIRECT_URI`, `OIDC_FRONTEND_URL`, `OIDC_ROLE_CLAIM`, `OIDC_ROLE_MAP`,
-  `OIDC_ALLOWED_DOMAINS`, `OIDC_DEFAULT_ROLE` (varsayılan `viewer`) — `.env.example`.
+  `OIDC_ALLOWED_DOMAINS`, `OIDC_DEFAULT_ROLE` (default `viewer`) — `.env.example`.

@@ -82,7 +82,7 @@ function evaluation(
   }
 }
 
-// top_k=5: yalnizca k <= 5 olculur (BUG-rag-6); @10 anahtari YOK.
+// top_k=5: only k <= 5 is measured (BUG-rag-6); there is NO @10 key.
 const TOP5 = evaluation('77777777-7777-7777-7777-777777777777', 5, {
   'recall@1': 0.4,
   'recall@3': 0.6,
@@ -132,7 +132,7 @@ describe('RAG sayfasi', () => {
   })
 
   it('korpus adi birebir yazilinca silinir', async () => {
-    // Silme ucu vardi ama arayuzde dugmesi yoktu.
+    // The delete endpoint existed but the UI had no button for it.
     signInAsMaintainer()
     const { calls } = stubApi({
       ...routes(),
@@ -153,7 +153,7 @@ describe('RAG sayfasi', () => {
   })
 
   it('indeks modeli katalogdan ya da projedeki gomme versiyonundan secilir', async () => {
-    // Eskiden yalnizca elle Hub kimligi yazilabiliyordu.
+    // Only a Hub ID typed by hand used to be possible.
     signInAsResearcher()
     const { calls } = stubApi({
       ...routes(),
@@ -215,7 +215,7 @@ describe('RAG sayfasi', () => {
     const top10Row = screen.getByText('0.900').closest('tr') as HTMLElement
     expect(within(top10Row).queryByText(/measured at top_k/)).toBeNull()
 
-    // Sonucu olmayan (kuyrukta) degerlendirme "olculmedi" der, 0,000 degil.
+    // An evaluation with no result (queued) says "olculmedi", not 0.000.
     expect(screen.getAllByText(t('rag.notMeasured')).length).toBeGreaterThanOrEqual(2)
     expect(screen.queryByText('0.000')).toBeNull()
   })
@@ -263,7 +263,8 @@ describe('RAG sayfasi', () => {
   })
 
   it('kuyruktaki degerlendirme iptal edilir; biten olcum calistigi cihazi gosterir', async () => {
-    // Eskiden RAG isinin iptal yolu yoktu: bge-reranker olcumu CPU'da 6 saati asti.
+    // The RAG job used to have no way to cancel: the bge-reranker measurement exceeded 6 hours
+    // on CPU.
     signInAsResearcher()
     const { calls } = stubApi(
       routes({
@@ -274,7 +275,7 @@ describe('RAG sayfasi', () => {
     renderWithProviders(<RagPage />)
     await openTab(t('rag.evaluations'))
     expect(await screen.findByText(t('rag.devices.cuda'))).toBeInTheDocument()
-    // Yalnizca suren isin dugmesi var.
+    // Only the running job has the button.
     const buttons = await screen.findAllByRole('button', { name: t('rag.cancel') })
     expect(buttons).toHaveLength(1)
     await userEvent.click(buttons[0])
@@ -340,7 +341,7 @@ describe('RAG sayfasi', () => {
   })
 
   it('basarisiz degerlendirme secilince ozet arayuz dilinde, cikti ayri blokta', async () => {
-    // Degerlendirme `failure` tasiyordu ama hicbir ekran gostermiyordu.
+    // The evaluation carried `failure` but no screen showed it.
     const output = 'RuntimeError: CUDA out of memory'
     const failed = {
       ...evaluation('88888888-8888-8888-8888-888888888888', 10, {}, 'failed'),
@@ -437,7 +438,7 @@ describe('RAG sayfasi', () => {
         t('rag.previewWarnings.overlap_clamped_by_context', { overlap: 64, applied: 40 }),
       ),
     ).toBeInTheDocument()
-    // Cevirisi olmayan kod sunucunun metnine duser.
+    // A code without a translation falls back to the server's text.
     expect(screen.getByText('Sunucunun yeni bir uyarisi.')).toBeInTheDocument()
     expect(screen.queryByText(/rag\.previewWarnings\./)).toBeNull()
   })
@@ -494,7 +495,7 @@ describe('RAG sayfasi', () => {
     )
     renderWithProviders(<RagPage />)
     await openTab(t('rag.evaluations'))
-    // Tabloda yeniden siralanan degerlendirme isaretli.
+    // The reranked evaluation is marked in the table.
     expect(await screen.findByText(t('rag.reranked', { count: 30 }))).toBeInTheDocument()
 
     const pick = async (label: string, option: RegExp) => {
@@ -504,7 +505,7 @@ describe('RAG sayfasi', () => {
     await pick(t('rag.indexLabel'), /e5-small/)
     await pick(t('rag.querySets'), /altin/)
     await userEvent.click(screen.getByRole('button', { name: t('rag.reranker') }))
-    // Arsivlenmis versiyon ve yeniden siralama yapmayan model sunulmaz.
+    // Archived versions and models that do not rerank are not offered.
     expect(screen.queryByRole('option', { name: /hukuk-reranker v1/ })).toBeNull()
     expect(screen.queryByRole('option', { name: /Qwen/ })).toBeNull()
     await userEvent.click(await screen.findByRole('option', { name: /BGE Reranker v2 M3/ }))
@@ -516,7 +517,7 @@ describe('RAG sayfasi', () => {
       calls.find((c) => c.method === 'POST' && c.path === '/v1/rag/evaluations')?.body,
     ).toMatchObject({ reranker_model_ref: 'BAAI/bge-reranker-v2-m3', rerank_top_n: 30 })
 
-    // Egitilmis versiyon secilince versiyon kimligi gider.
+    // When a trained version is selected, the version ID is sent.
     await pick(t('rag.reranker'), /hukuk-reranker v3/)
     await userEvent.click(screen.getByRole('button', { name: t('rag.evaluate') }))
     await waitFor(() =>
@@ -603,11 +604,11 @@ describe('RAG sayfasi', () => {
     renderWithProviders(<RagPage />)
     await openTab(t('rag.evaluations'))
 
-    // Tabloda uctan uca olcum isaretli ve yanit puani gorunur.
+    // The end-to-end measurement is marked in the table and the answer score is visible.
     const row = (await screen.findByText('0.667')).closest('tr') as HTMLElement
     expect(within(row).getByText(t('rag.endToEnd'))).toBeInTheDocument()
 
-    // Formda oturum secilince uretim ayarlari acilir ve govdeye eklenir.
+    // When a session is selected in the form, generation settings open and are added to the body.
     const pick = async (label: string, option: RegExp) => {
       await userEvent.click(screen.getByRole('button', { name: label }))
       await userEvent.click(await screen.findByRole('option', { name: option }))
@@ -627,7 +628,7 @@ describe('RAG sayfasi', () => {
       generation: { context_top_n: 5, max_tokens: 256, system_prompt: null },
     })
 
-    // Kirilimda yanit ile referans yan yana, puan metrik panelinde.
+    // In the breakdown, answer and reference side by side; the score in the metric panel.
     await userEvent.click(row)
     const answers = await screen.findByTestId('rag-answers')
     expect(within(answers).getByText('0.667')).toBeInTheDocument()
@@ -717,11 +718,11 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
     await pick(t('datasets.title'), 'dolly')
     await pick(t('rag.sourceVersion'), /^v1/)
 
-    // Metin alani satirlarda yok: sunucunun buldugu alanlar tek tikla secilir.
+    // The text field is not in the rows: the fields the server found are picked with one click.
     expect(
       await screen.findByText(t('rag.previewWarnings.text_field_not_found')),
     ).toBeInTheDocument()
-    // Elle yazilan alan da satirlarda yoksa ayni uyari kalir.
+    // If a hand-typed field is not in the rows either, the same warning stays.
     const textField = screen.getByRole('textbox', { name: t('rag.textField') })
     await userEvent.clear(textField)
     await userEvent.type(textField, 'metin')
@@ -781,7 +782,7 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
       context_fields: ['baslik', 'bolum'],
       context_from_heading: true,
     })
-    // Basarili kurulumdan sonra hata kalkar, ad temizlenir.
+    // After a successful build the error clears and the name is reset.
     expect(screen.queryByText('Bu adla bir korpus zaten var.')).toBeNull()
     expect(
       screen.getByRole('textbox', { name: new RegExp(`^${escapeRe(t('rag.corpusName'))}`) }),
@@ -892,7 +893,7 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
       normalized: true,
     })
 
-    // Suren indeks iptal edilir; iptal dugmesi satirin ayrinti panelini acmaz.
+    // A running index is cancelled; the cancel button does not open the row's detail panel.
     await userEvent.click(screen.getByRole('button', { name: t('rag.cancel') }))
     let dialog = await screen.findByRole('dialog', { name: t('rag.cancelIndexTitle') })
     expect(screen.queryByTestId('embedding-info')).toBeNull()
@@ -907,7 +908,7 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    // Gomme bilgisi paneli kapatilir.
+    // The embedding info panel is closed.
     await userEvent.click(screen.getByText('e5-small'))
     const panel = await screen.findByTestId('embedding-info')
     await userEvent.click(within(panel).getByRole('button', { name: t('app.close') }))
@@ -922,12 +923,12 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
     })
     renderWithProviders(<RagPage />)
     await openTab(t('rag.querySets'))
-    // Mevcut kumeler sorgu sayisiyla listelenir.
+    // Existing sets are listed with their query count.
     expect(await screen.findByText(`2 ${t('rag.queries')}`)).toBeInTheDocument()
     const name = screen.getAllByRole('textbox', {
       name: new RegExp(`^${escapeRe(t('rag.querySetName'))}`),
     })
-    // Ilk alan veri setinden kurma panelinin, ikincisi elle kurmanin.
+    // The first field belongs to the build-from-dataset panel, the second to manual building.
     const manualName = name[name.length - 1]!
     await userEvent.type(manualName, 'elle-kume')
     const queries = screen.getByRole('textbox', { name: t('rag.queriesJson') })
@@ -1026,7 +1027,8 @@ describe('RAG sayfasi: olusturma ve inceleme eylemleri', () => {
       generation: { system_prompt: 'Yalniz parcalara dayan.' },
     })
 
-    // Kirilim: ikinci sorgu secilir; isabet etmeyen ilgili parca metniyle "kacirildi".
+    // Breakdown: the second query is selected; the relevant chunk that missed shows "kacirildi"
+    // with its text.
     await userEvent.click(screen.getByText('e5-small', { selector: 'td' }))
     await userEvent.click(await screen.findByRole('button', { name: 'fesih bildirimi' }))
     expect(await screen.findByText(t('rag.miss'))).toBeInTheDocument()

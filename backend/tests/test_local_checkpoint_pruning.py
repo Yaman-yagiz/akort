@@ -1,8 +1,8 @@
-"""Yuklenmis checkpoint'lerin yerel kopyasi egitim surerken silinir.
+"""The local copy of uploaded checkpoints is deleted while training runs.
 
-Canli (2026-10-09): her checkpoint MinIO'ya yuklendigi halde yerel kopya is
-bitene kadar kaliyordu; BERTurk yeniden siralayicida 16 x 1,3 GB = 20,7 GB.
-Disk kosu sirasinda %85 esigini asti (esik yalnizca on kontrolde bakilir).
+Live (2026-10-09): although every checkpoint was uploaded to MinIO, the local copy
+stayed until the job ended; for the BERTurk reranker 16 x 1.3 GB = 20.7 GB.
+The disk passed the 85% threshold during the run (the threshold is checked only in preflight).
 """
 
 from __future__ import annotations
@@ -37,11 +37,11 @@ class _Reporter:
 
 @pytest.fixture
 def failing_files(monkeypatch: pytest.MonkeyPatch) -> set[str]:
-    """Yuklenemeyecek dosya adlari; geri kalan her dosya yuklenmis sayilir.
+    """File names that fail to upload; every other file counts as uploaded.
 
-    Yama, callback'in KULLANDIGI `upload_tree`'nin modulune yapilir: paketteki
-    baska testler `common.reporter`i yeniden yukleyebilir; `sys.modules`
-    uzerinden yama bu durumda callback'e ulasmaz.
+    The patch goes to the module of the `upload_tree` the callback USES: other
+    tests in the package may reload `common.reporter`; a patch through
+    `sys.modules` would not reach the callback in that case.
     """
     failing: set[str] = set()
 
@@ -108,7 +108,7 @@ def test_a_keeper_protects_its_checkpoint(tmp_path: Path, failing_files: set[str
 
 
 def test_the_instruction_guard_keeps_its_last_good_checkpoint() -> None:
-    """Bellekte kopya yoksa `restore_last_good` son iyi checkpoint'i yerelden okur."""
+    """Without an in-memory copy, `restore_last_good` reads the last good checkpoint locally."""
     callback, reporter = _callback()
     guard, _ = instruction_guard.setup(
         reporter,

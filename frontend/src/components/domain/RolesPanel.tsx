@@ -37,10 +37,10 @@ import { useAuthStore } from '@/store/auth'
 type Scope = 'global' | 'project'
 
 /**
- * Roller ve yetkiler (RBAC). Hazir roller okunur ama degistirilemez; yonetici
- * (`roles:manage`) ozel kuresel ya da proje rolu tanimlar. Kuresel rol
- * kullaniciya (Ayarlar > Kullanicilar), proje rolu uyelige (proje > Uyeler)
- * verilir. Karar sunucudadir; bu panel yalnizca tanimlari yonetir.
+ * Roles and permissions (RBAC). Built-in roles can be read but not changed; an admin
+ * (`roles:manage`) defines custom global or project roles. A global role is granted
+ * to a user (Settings > Users), a project role to a membership (project > Members).
+ * The server decides; this panel only manages the definitions.
  */
 export function RolesPanel() {
   const { t } = useTranslation()
@@ -285,7 +285,7 @@ function RoleEditor({
       draft.scope === 'project'
         ? [...PROJECT_PERMISSIONS]
         : [...GLOBAL_PERMISSIONS, ...PROJECT_PERMISSIONS]
-    // Sunucunun katalogunda olmayan kod sunulmaz (eski istemci, yeni sunucu).
+    // A code missing from the server's catalog is not offered (old client, new server).
     const known = catalog?.length ? new Set(catalog.map((item) => item.code)) : null
     return known ? codes.filter((code) => known.has(code)) : codes
   }, [catalog, draft.scope])

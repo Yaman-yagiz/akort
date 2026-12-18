@@ -7,9 +7,9 @@ const ACCESS_KEY = 'akort.access_token'
 const REFRESH_KEY = 'akort.refresh_token'
 
 /**
- * Genel kodlar: ayni kod cok farkli durumlarda doner ve sunucunun mesaji
- * ("Taban model bulunamadi.") genel bir ceviriden ("Kayit bulunamadi.")
- * daha cok sey soyler. Bunlarda sunucu mesaji korunur.
+ * Generic codes: the same code comes back in very different situations, and the
+ * server's message ("Taban model bulunamadi.") says more than a generic
+ * translation ("Kayit bulunamadi."). For these, the server message is kept.
  */
 const GENERIC_CODES = new Set([
   'app_error',
@@ -23,7 +23,7 @@ const GENERIC_CODES = new Set([
   'validation_error',
 ])
 
-/** i18next'in kendi secenekleri; `detail` alanlari bunlarla carpismasin. */
+/** i18next's own options; `detail` fields must not collide with them. */
 const RESERVED_OPTIONS = new Set([
   'count',
   'context',
@@ -37,7 +37,7 @@ const RESERVED_OPTIONS = new Set([
   'interpolation',
 ])
 
-/** `detail` icinden cevirinin yer tutucularini dolduracak duz degerler. */
+/** Plain values from `detail` that fill the translation's placeholders. */
 function interpolationValues(detail: Record<string, unknown>): Record<string, string> {
   const values: Record<string, string> = {}
   for (const [key, value] of Object.entries(detail)) {
@@ -55,22 +55,23 @@ function interpolationValues(detail: Record<string, unknown>): Record<string, st
 }
 
 /**
- * Sunucu hata kodu -> arayuz dilindeki mesaj (`errors.<kod>`).
+ * Server error code -> message in the UI language (`errors.<code>`).
  *
- * Sunucu mesajlari ASCII Turkce'dir ve Ingilizce arayuzde de Turkce
- * gorunuyordu (BUG-ui-14). Kodun cevirisi varsa o kullanilir; cevirideki
- * yer tutucular `detail`'den doldurulur. Dolmayan bir yer tutucu kalirsa
- * (sunucu o alani gondermediyse) yarim cumle yerine sunucunun mesaji
- * gosterilir. Cevirisi olmayan kod ve genel kodlar sunucu mesajini korur.
+ * Server messages are ASCII Turkish and showed up in Turkish in the English
+ * UI too (BUG-ui-14). If the code has a translation, it is used; placeholders
+ * in the translation are filled from `detail`. If a placeholder stays unfilled
+ * (the server did not send that field), the server's message is shown instead
+ * of a half sentence. Codes without a translation and generic codes keep the
+ * server message.
  */
 export function localizeApiError(
   code: string,
   serverMessage: string,
   detail: Record<string, unknown> = {},
 ): string {
-  // Yakalanmamis sunucu hatasi: sunucunun metni genel ve Turkce.
+  // Unhandled server error: the server's text is generic and in Turkish.
   if (code === 'internal_error') return i18n.t('errors.unknown')
-  // Sema dogrulamasi (FastAPI 422): hangi alanlarin gecersiz oldugu yazilir.
+  // Schema validation (FastAPI 422): lists which fields are invalid.
   if (code === 'validation_error' && Array.isArray(detail.errors)) {
     const fields = [
       ...new Set(
@@ -85,7 +86,7 @@ export function localizeApiError(
       : i18n.t('errors.validation_error')
   }
   if (GENERIC_CODES.has(code)) return serverMessage || i18n.t('errors.unknown')
-  // Yetki reddi (RBAC): eksik yetkinin adi arayuz dilinde.
+  // Permission denied (RBAC): the missing permission's name in the UI language.
   if (code === 'permission_denied' && typeof detail.permission === 'string') {
     const permissionLabel = `permissions.${detail.permission.replace(':', '.')}`
     return i18n.t('errors.permission_denied', {
@@ -102,10 +103,10 @@ export function localizeApiError(
 }
 
 /**
- * Disk esigi asildiginda, yakinda silinen ama henuz iade edilmemis alan varsa
- * "birkac dakika sonra tekrar deneyin" notu. Nesne deposu silinen nesnelerin
- * alanini gecikmeyle iade eder; kullanici sildigi halde neden hala 507
- * aldigini bilemiyordu.
+ * When the disk threshold is exceeded and there is recently deleted space not yet
+ * reclaimed, a "try again in a few minutes" note. The object store reclaims the
+ * space of deleted objects with a delay; users could not tell why they still got
+ * a 507 after deleting.
  */
 function releasePendingHint(code: string, detail: Record<string, unknown>): string {
   if (code !== 'disk_threshold_exceeded') return ''
@@ -120,7 +121,7 @@ export class ApiError extends Error {
   readonly code: string
   readonly detail: Record<string, unknown>
   readonly requestId?: string | null
-  /** Sunucunun kendi (cevrilmemis) mesaji; `message` arayuz dilindedir. */
+  /** The server's own (untranslated) message; `message` is in the UI language. */
   readonly serverMessage: string
 
   constructor(status: number, body: ApiErrorBody) {
@@ -173,8 +174,8 @@ async function refreshTokens(): Promise<boolean> {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: refresh }),
         })
-        // Baska bir sekme ayni belirteci az once yeniledi (sunucu `refresh_race`
-        // ya da `session_revoked` der): o sekmenin kaydettigi yeni belirtec kullanilir.
+        // Another tab just refreshed the same token (the server says `refresh_race`
+        // or `session_revoked`): the new token saved by that tab is used.
         if (!response.ok) return Boolean(tokenStorage.refresh && tokenStorage.refresh !== refresh)
         const data = (await response.json()) as TokenResponse
         tokenStorage.set(data)
@@ -196,9 +197,9 @@ export interface RequestOptions {
   signal?: AbortSignal
   formData?: FormData
   skipAuth?: boolean
-  /** Ikili yanit (zip): govde metin olarak cozulmeden Blob doner. */
+  /** Binary response (zip): returns a Blob without decoding the body as text. */
   blob?: boolean
-  /** Ham govde (model yukleme parcasi): JSON'a cevrilmeden gonderilir. */
+  /** Raw body (model upload chunk): sent without converting to JSON. */
   bytes?: Blob
 }
 
@@ -225,10 +226,10 @@ async function parseError(response: Response): Promise<ApiError> {
       error?: { message?: unknown }
       object?: unknown
     }
-    // Cikarim motorunun kendi (OpenAI bicimli) hatasi vekilden aynen gelir:
-    // `{"error": {"message": ...}}` ya da eski vLLM bicimi
-    // `{"object": "error", "message": ..., "code": 400}`. Platform kodu
-    // yoktur; motorun metni korunur.
+    // The inference engine's own (OpenAI-style) error comes through the proxy as is:
+    // `{"error": {"message": ...}}` or the old vLLM form
+    // `{"object": "error", "message": ..., "code": 400}`. There is no platform
+    // code; the engine's text is kept.
     const engineMessage =
       typeof raw.code !== 'string' && raw.error
         ? raw.error.message
@@ -244,7 +245,7 @@ async function parseError(response: Response): Promise<ApiError> {
           }
         : raw
   } catch {
-    // JSON olmayan yanit (proxy hata sayfasi, 502): arayuz dilinde genel mesaj.
+    // Non-JSON response (proxy error page, 502): a generic message in the UI language.
     body = {
       code: `http_${response.status}`,
       message: response.statusText || i18n.t('errors.unknown'),
@@ -292,9 +293,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 }
 
 /**
- * Akisli POST (OpenAI uyumlu SSE): yanitin KENDISI doner, cagiran parcalari
- * geldikce okur. `request` govdeyi tamamen bekledigi icin akisa uymaz.
- * Kimlik kurali ayni: 401'de belirtec bir kez yenilenir.
+ * Streaming POST (OpenAI-compatible SSE): returns the response ITSELF; the caller
+ * reads the chunks as they arrive. `request` waits for the whole body, so it does
+ * not fit streaming. Same auth rule: on 401 the token is refreshed once.
  */
 export async function postStream(
   path: string,
@@ -333,20 +334,20 @@ export const api = {
     request<T>(path, { method: 'POST', body, query }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
-  // Govde alabilir: yikici uclar onay metnini (`confirm_name`) bekler ve
-  // bunu query string'e koymak, silinecek kaydin adini sunucu loglarina
-  // ve tarayici gecmisine yazardi.
+  // May take a body: destructive endpoints expect the confirmation text
+  // (`confirm_name`), and putting it in the query string would write the name of
+  // the record being deleted to the server logs and the browser history.
   delete: <T>(path: string, body?: unknown) => request<T>(path, { method: 'DELETE', body }),
   upload: <T>(path: string, formData: FormData, method: 'POST' | 'PUT' = 'POST') =>
     request<T>(path, { method, formData }),
-  /** Ham bayt parcasi (PUT); yerel model yuklemesi. */
+  /** Raw byte chunk (PUT); local model upload. */
   putBytes: <T>(path: string, bytes: Blob, query?: RequestOptions['query'], signal?: AbortSignal) =>
     request<T>(path, { method: 'PUT', bytes, query, signal }),
-  /** Kimlikli ikili indirme (rapor zip'i gibi). */
+  /** Authenticated binary download (such as the report zip). */
   blob: (path: string) => request<Blob>(path, { blob: true }),
 }
 
-/** Kisa omurlu, tek kullanimlik SSE bileti (`POST /v1/stream-tickets`). */
+/** Short-lived, single-use SSE ticket (`POST /v1/stream-tickets`). */
 async function fetchStreamTicket(path: string): Promise<string> {
   const result = await request<{ ticket: string; expires_in: number }>('/v1/stream-tickets', {
     method: 'POST',
@@ -357,21 +358,21 @@ async function fetchStreamTicket(path: string): Promise<string> {
 
 export const STREAM_RETRY_BASE_MS = 1000
 export const STREAM_RETRY_MAX_MS = 30_000
-/** Bu yanitlarda yeniden denemek anlamsizdir: oturum yok, yetki yok ya da akis yok. */
+/** Retrying is pointless on these responses: no session, no permission, or no stream. */
 const STREAM_FATAL_STATUSES = new Set([401, 403, 404, 422])
 
 /**
- * SSE akisi.
+ * SSE stream.
  *
- * EventSource baslik gonderemez. Eskiden erisim token'i (JWT) `?token=` ile
- * URL'ye yaziliyordu ve nginx erisim kaydina, tarayici gecmisine dusuyordu.
- * Simdi her baglantidan ONCE baslikla dogrulanmis bir istekle kisa omurlu,
- * TEK KULLANIMLIK bir bilet alinir; URL'de yalnizca o bulunur.
+ * EventSource cannot send headers. The access token (JWT) used to be written
+ * into the URL with `?token=` and ended up in the nginx access log and the
+ * browser history. Now, BEFORE every connection, a short-lived, SINGLE-USE
+ * ticket is taken with a header-authenticated request; only that is in the URL.
  *
- * Bilet tek kullanimlik oldugu icin tarayicinin kendi yeniden baglanmasi
- * (ayni URL) ise yaramaz: baglanti koparsa kaynak kapatilir ve YENI bir
- * biletle, ustel bekleyerek (1 sn .. 30 sn) yeniden baglanilir. Oturum,
- * yetki ya da akis yoksa (401/403/404/422) yeniden denenmez.
+ * Because the ticket is single-use, the browser's own reconnect (same URL)
+ * is useless: if the connection drops, the source is closed and it reconnects
+ * with a NEW ticket, with exponential backoff (1 s .. 30 s). Without a session,
+ * permission or stream (401/403/404/422) it does not retry.
  */
 export function openEventStream(
   path: string,
@@ -388,7 +389,7 @@ export function openEventStream(
   let attempt = 0
 
   const handle = (type: string) => (event: Event) => {
-    // Baglanti hatasi da 'error' adiyla gelir; o bir sunucu olayi degildir.
+    // A connection error also arrives named 'error'; it is not a server event.
     if (!(event instanceof MessageEvent)) return
     try {
       handlers.onEvent?.(type, JSON.parse(event.data))
@@ -409,7 +410,7 @@ export function openEventStream(
     'error',
     'status',
     'sample_generation',
-    // Kosu: hukumden sonraki son-islem bitti (model versiyonu, retention, repro).
+    // Run: post-processing after the verdict finished (model version, retention, repro).
     'post_processed',
     'system_state',
     ...eventTypes,
@@ -445,8 +446,8 @@ export function openEventStream(
       handlers.onOpen?.()
     }
     current.onerror = (event) => {
-      // Sunucunun `event: error` olayi da onerror'u tetikler; baglanti
-      // hatasi degildir, yeniden baglanma gerektirmez.
+      // The server's `event: error` event also triggers onerror; it is not a
+      // connection error and does not need a reconnect.
       if (event instanceof MessageEvent) return
       handlers.onError?.(event)
       current.close()

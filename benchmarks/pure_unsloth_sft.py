@@ -1,8 +1,8 @@
-"""Saf kutuphane kolu: Unsloth not defterlerindeki LoRA SFT tarifi.
+"""Plain library arm: the LoRA SFT recipe from the Unsloth notebooks.
 
-Platform yok: `FastLanguageModel` + TRL `SFTTrainer`, yalnizca tamamlamada
-kayip. Hiperparametreler platform isinin cozulmus yapilandirmasiyla aynidir.
-Cikti: `--out/adapter` ve `--out/metrics.json`.
+No platform: `FastLanguageModel` + TRL `SFTTrainer`, loss only on the
+completion. Hyperparameters match the platform job's resolved configuration.
+Output: `--out/adapter` and `--out/metrics.json`.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import torch
-import unsloth  # noqa: F401  (yamalar transformers/trl'den once yuklenmeli)
+import unsloth  # noqa: F401  (the patches must load before transformers/trl)
 from datasets import load_dataset
 from transformers import set_seed
 from trl import SFTConfig, SFTTrainer

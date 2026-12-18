@@ -1,4 +1,4 @@
-"""Sablon registry ve konfigurasyon dogrulama testleri (Bolum 7 / 13.1)."""
+"""Template registry and configuration validation tests (Section 7 / 13.1)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def test_unknown_template_raises() -> None:
 
 
 def test_llm_sft_defaults_follow_8gb_rules() -> None:
-    """Bolum 2.2: quantization `auto` (sigarsa bf16 LoRA, sigmazsa QLoRA; on kontrol cozer)."""
+    """Section 2.2: quantization `auto` (bf16 LoRA if it fits, else QLoRA; set by preflight)."""
     config = get_template("llm-sft-lora").parse_config({})
     dumped = config.model_dump()
     assert dumped["quantization"] == "auto"
@@ -41,7 +41,7 @@ def test_llm_sft_defaults_follow_8gb_rules() -> None:
 
 def test_config_range_validation_rejects_out_of_bounds() -> None:
     spec = get_template("llm-sft-lora")
-    # Sema siniri modelin baglamini degil semayi korur (GitHub #3): 1.048.576'nin ustu.
+    # The schema limit guards the schema, not the model's context (GitHub #3): above 1,048,576.
     with pytest.raises(ValidationError):
         spec.parse_config({"max_seq_length": 2_000_000})
     with pytest.raises(ValidationError):
@@ -53,7 +53,7 @@ def test_config_range_validation_rejects_out_of_bounds() -> None:
 
 
 def test_config_rejects_unknown_fields() -> None:
-    """Kullanici keyfi alan enjekte edemez."""
+    """The user cannot inject arbitrary fields."""
     with pytest.raises(ValidationError):
         get_template("llm-sft-lora").parse_config({"__proto__": "x", "shell": "rm -rf /"})
 
@@ -107,7 +107,7 @@ def test_config_schema_exposes_ranges() -> None:
     assert properties["max_seq_length"]["maximum"] == 1_048_576
 
 
-# --- Faz 9 sablonlari ------------------------------------------------------
+# --- Phase 9 templates -----------------------------------------------------
 
 
 def test_phase9_templates_are_registered() -> None:
@@ -131,7 +131,7 @@ def test_every_template_accepts_at_least_one_format() -> None:
 
 
 def test_orpo_defaults_avoid_a_second_model_in_vram() -> None:
-    """8 GB'de referans model tutmak mumkun degil; ORPO varsayilani budur."""
+    """A reference model cannot be held in 8 GB; this is the ORPO default."""
     config = get_template("llm-orpo-lora").parse_config({}).model_dump()
     assert config["method"] == "orpo"
     assert config["quantization"] == "auto"
@@ -139,8 +139,8 @@ def test_orpo_defaults_avoid_a_second_model_in_vram() -> None:
 
 
 def test_fields_removed_by_trl_1_are_dropped_from_old_configs() -> None:
-    """Eski islerin config'leri `reference_free` ve `max_prompt_length` tasir;
-    kopyalari dogrulamadan gecmeli, alanlar sonuca girmemeli."""
+    """Configs of old jobs carry `reference_free` and `max_prompt_length`;
+    their copies must pass validation and the fields must not end up in the result."""
     config = (
         get_template("llm-orpo-lora")
         .parse_config({"method": "dpo", "reference_free": True, "max_prompt_length": 512})
@@ -158,7 +158,7 @@ def test_dpo_uses_a_reference_model() -> None:
 
 
 def test_continued_pretrain_packs_by_default() -> None:
-    """CPT'de label maskesi yoktur; paketleme guvenli ve verimlidir."""
+    """CPT has no label mask; packing is safe and efficient."""
     config = get_template("llm-continued-pretrain").parse_config({}).model_dump()
     assert config["packing"] is True
     assert config["append_eos"] is True
@@ -177,7 +177,7 @@ def test_rerank_limits_negatives_per_query() -> None:
     config = get_template("cross-encoder-rerank").parse_config({}).model_dump()
     assert config["negatives_per_query"] >= 1
     assert config["eval_k_values"] == [1, 5, 10]
-    assert config["max_seq_length"] >= 256  # sorgu + belge birlikte sigmali
+    assert config["max_seq_length"] >= 256  # query + document must fit together
 
 
 def test_vision_defaults_fit_the_reference_gpu() -> None:
@@ -195,7 +195,7 @@ def test_tabular_template_does_not_require_a_gpu_or_base_model() -> None:
 
 
 def test_tabular_defaults_target_imbalanced_data() -> None:
-    """Siber guvenlik/saglik verisinde ROC-AUC iyimser; PR-AUC degil."""
+    """On cybersecurity/health data ROC-AUC is optimistic; PR-AUC is not."""
     config = get_template("tabular-classification").parse_config({}).model_dump()
     assert config["class_weighting"] == "balanced"
     assert config["metric_for_best_model"] == "pr_auc"
@@ -203,19 +203,18 @@ def test_tabular_defaults_target_imbalanced_data() -> None:
 
 
 def test_logistic_regression_rejects_native_handling() -> None:
-    """scikit-learn algoritmalari "native" isleyisi yapamaz - IKI alanda da.
+    """scikit-learn algorithms cannot do "native" handling - in EITHER field.
 
-    Bu test eskiden yalnizca `categorical_encoding` kontrol ediyor ve
-    ikinci yarisinda `missing_strategy` varsayilanini ("native")
-    gecerli sayiyordu. Uctan uca testte o konfigurasyon gercekten
-    kosturuldu ve dustu:
+    This test used to check only `categorical_encoding` and in its second half
+    accepted the `missing_strategy` default ("native") as valid. In the
+    end-to-end test that configuration was actually run and it failed:
 
       ValueError: Input X contains NaN. LogisticRegression does not
       accept missing values encoded as NaN natively.
 
-    Yani test, eksik kurali dogruluyordu. Iki alan da ayni sozu verir
-    ("algoritma kendisi halletsin") ve ikisini de yalnizca LightGBM ile
-    XGBoost tutabilir.
+    So the test was validating the incomplete rule. Both fields make the same
+    promise ("let the algorithm handle it") and only LightGBM and XGBoost can
+    keep it in both.
     """
     for field in ("categorical_encoding", "missing_strategy"):
         with pytest.raises(ValidationError):
@@ -223,9 +222,9 @@ def test_logistic_regression_rejects_native_handling() -> None:
                 {"algorithm": "logistic_regression", field: "native"}
             )
 
-    # Iki alan da acikca secildiginde gecerli. Varsayilana birakmak
-    # DEGIL: eksik deger stratejisi bir modelleme kararidir (median mi
-    # zero mu sonucu degistirir) ve kullanici adina sessizce secilmez.
+    # Valid when both fields are chosen explicitly. NOT by leaving them at the
+    # default: the missing-value strategy is a modelling decision (median vs
+    # zero changes the result) and is not silently chosen for the user.
     get_template("tabular-classification").parse_config(
         {
             "algorithm": "logistic_regression",
@@ -236,7 +235,7 @@ def test_logistic_regression_rejects_native_handling() -> None:
 
 
 def test_unknown_config_keys_are_refused_everywhere() -> None:
-    """extra='forbid': sessizce yok sayilan hiperparametre olmaz."""
+    """extra='forbid': no hyperparameter is silently ignored."""
     for key in (
         "llm-orpo-lora",
         "llm-continued-pretrain",
@@ -250,8 +249,8 @@ def test_unknown_config_keys_are_refused_everywhere() -> None:
 
 
 def test_the_no_op_dataset_chat_template_option_is_gone() -> None:
-    """`dataset` secenegi egitimde `base_model` ile ayni sonucu veriyordu (veri seti
-    kendi sablonunu tasiyamaz). Formdan kalkti; eski islerin degeri okunabilir kalir."""
+    """The `dataset` option gave the same result as `base_model` in training (a dataset
+    cannot carry its own template). Removed from the form; old jobs' values stay readable."""
     spec = get_template("llm-sft-lora")
     options = spec.config_model.model_json_schema()["properties"]["chat_template_source"]["enum"]
     assert options == ["base_model", "custom"]

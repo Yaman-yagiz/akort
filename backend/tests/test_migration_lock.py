@@ -1,10 +1,10 @@
-"""Ayni anda iki `alembic upgrade` sirayla kosar (Postgres danisma kilidi).
+"""Two concurrent `alembic upgrade` runs execute one after the other (Postgres advisory lock).
 
-Canli (Mac, 2026-10-25): API konteynerinin giris betigi migration'lari
-uygularken dagitim betiginin `alembic upgrade head`'i ayni migration'i ikinci
-kez uyguladi ve `DuplicateColumnError` ile dustu; betik host worker'lari yeniden
-baslatmadan durdu. Ayni yaris `make up` ardindan `make migrate` ve iki API
-kopyasinda da vardi.
+Live (Mac, 2026-10-25): while the API container's entrypoint script applied the
+migrations, the deploy script's `alembic upgrade head` applied the same migration a
+second time and failed with `DuplicateColumnError`; the script stopped without
+restarting the host workers. The same race existed for `make up` followed by
+`make migrate` and with two API replicas.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ async def test_a_second_upgrade_waits_for_the_one_holding_the_lock() -> None:
                 stderr=asyncio.subprocess.STDOUT,
             )
             try:
-                # Kilit tutuldukca ikinci surec surumu okumadan bekler.
+                # While the lock is held the second process waits without reading the version.
                 await asyncio.sleep(4)
                 assert process.returncode is None, "kilit tutulurken upgrade bitti"
             finally:

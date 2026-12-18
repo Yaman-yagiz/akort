@@ -1,14 +1,14 @@
-"""Silinen nesnelerin disk alaninin gecikmeli iadesi.
+"""Delayed return of disk space from deleted objects.
 
-Nesne deposu (MinIO) silinen nesneleri once kendi cop alanina
-(`.minio.sys/tmp/.trash`) tasir ve birkac dakika icinde bosaltir; canli
-olcumde 3,1 GB yeniden baslatma olmadan ~2-5 dakikada iade edildi. Bu arada
-disk dolu gorunur: kullanici checkpoint siler, hemen yeni is dener ve yine
-507 alir - neden gecmedigini bilemez.
+The object store (MinIO) first moves deleted objects to its own trash
+(`.minio.sys/tmp/.trash`) and empties it within a few minutes; in a live
+measurement 3.1 GB were returned in ~2-5 minutes without a restart. Meanwhile
+the disk looks full: the user deletes a checkpoint, immediately tries a new job
+and gets 507 again - without knowing why it did not go through.
 
-Burada son `RELEASE_WINDOW` icinde silinen baytlar tutulur; disk durumu ve
-507 mesaji "su kadar alan birkac dakika icinde iade edilecek" diyebilir.
-Kayit en iyi caba ile yapilir: Redis'e yazilamazsa silme ETKILENMEZ.
+Here the bytes deleted within the last `RELEASE_WINDOW` are kept; the disk status
+and the 507 message can say "this much space will be returned within a few minutes".
+Recording is best effort: if Redis cannot be written, the deletion is NOT AFFECTED.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ _KEY = "disk:pending_release"
 
 
 async def record(deleted_bytes: int) -> None:
-    """Silinen bayt miktarini pencereye ekler (hata yutulur, loglanir)."""
+    """Adds the deleted byte count to the window (errors are swallowed and logged)."""
     if deleted_bytes <= 0:
         return
     try:
@@ -36,12 +36,12 @@ async def record(deleted_bytes: int) -> None:
         await redis.zadd(_KEY, {f"{uuid.uuid4().hex}:{int(deleted_bytes)}": now})
         await redis.zremrangebyscore(_KEY, 0, now - RELEASE_WINDOW_SECONDS)
         await redis.expire(_KEY, RELEASE_WINDOW_SECONDS * 2)
-    except Exception as exc:  # silme bu kayit yuzunden basarisiz olmamali
+    except Exception as exc:  # deletion must not fail because of this record
         log.warning("disk_release.record_failed", error=str(exc))
 
 
 async def pending_bytes() -> int:
-    """Son pencerede silinen toplam bayt; olculemezse 0."""
+    """Total bytes deleted in the last window; 0 if it cannot be measured."""
     try:
         from app.services.queue import get_redis
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Arayuzde hic calismamis fonksiyonlar: test edilmemis dugme ve islevlerin listesi.
+"""UI functions that never ran: a list of untested buttons and actions.
 
-Vitest'in istanbul cikisini (`coverage-final.json`) okur; sayfa ve alan
-bilesenlerinde (src/pages, src/components/domain) cagri sayisi sifir olan
-fonksiyonlari dosya ve satirla yazar. Bunlarin cogu bir tiklama, gonderme ya da
-degisim isleyicisidir: kullanicinin bastigi bir dugmenin hic denenmedigini
-soyler.
+Reads Vitest's istanbul output (`coverage-final.json`); for the page and domain
+components (src/pages, src/components/domain) it prints the functions with a call
+count of zero, with file and line. Most of them are click, submit or
+change handlers: they tell that a button the user presses was never
+tried.
 
-Kullanim:
+Usage:
     cd frontend && npx vitest run --coverage --coverage.reporter=json
-    python3 scripts/frontend_untested.py frontend/coverage/coverage-final.json [--json cikti.json]
+    python3 scripts/frontend_untested.py frontend/coverage/coverage-final.json [--json output.json]
 """
 
 from __future__ import annotations

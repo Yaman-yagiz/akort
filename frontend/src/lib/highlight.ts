@@ -1,8 +1,8 @@
 /**
- * Metinde aranan ifadenin gectigi parcalar (buyuk/kucuk harf duyarsiz).
+ * Pieces of the text where the search term occurs (case-insensitive).
  *
- * Log aramasi ile vurgu AYNI kuralla calisir: bir satir yalnizca icinde
- * isaretlenecek bir eslesme varsa listede kalir.
+ * Log search and highlighting use the SAME rule: a line stays in the list
+ * only if it contains a match to be marked.
  */
 export interface TextPart {
   text: string
@@ -13,7 +13,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** Arama ifadesinin duzenli ifadesi; bos ise null. */
+/** Regular expression of the search term; null if empty. */
 export function searchPattern(needle: string): RegExp | null {
   const trimmed = needle.trim()
   return trimmed ? new RegExp(escapeRegExp(trimmed), 'giu') : null

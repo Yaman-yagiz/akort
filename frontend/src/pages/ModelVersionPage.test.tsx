@@ -59,7 +59,7 @@ function mount({
   evaluations?: unknown[]
   route?: string
   targets?: unknown[]
-  /** Ek ya da degistirilen yollar (dosya listesi, disa aktarimlar...). */
+  /** Extra or replaced routes (file list, exports...). */
   extra?: Record<string, unknown>
 } = {}) {
   const api = stubApi({
@@ -107,7 +107,7 @@ function mount({
   return api
 }
 
-/** Sayfa basligi (h1'in header'i); panel basliklari da <header> kullanir. */
+/** The page header (the h1's header); panel titles use <header> too. */
 async function pageHeader(): Promise<HTMLElement> {
   const title = await screen.findByRole('heading', { level: 1 })
   return title.closest('header') as HTMLElement
@@ -121,7 +121,7 @@ describe('Model versiyonu: karar merkezi', () => {
     const readiness = await screen.findByTestId('readiness')
     await waitFor(() => expect(within(readiness).getByText(makeGate().reason)).toBeInTheDocument())
     expect(calls.some((call) => call.path.endsWith('/promote-gate'))).toBe(true)
-    // Hicbir diyalog acilmadi.
+    // No dialog was opened.
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(within(readiness).getByText(t('flows.readiness.goldMissing'))).toBeInTheDocument()
     expect(
@@ -242,7 +242,7 @@ describe('Model versiyonu: karar merkezi', () => {
     expect(within(header).queryByRole('button', { name: t('models.archive.action') })).toBeNull()
     expect(within(header).queryByRole('button', { name: t('models.promote') })).toBeNull()
     expect(within(header).queryByRole('button', { name: t('exports.publish.title') })).toBeNull()
-    // Dogrulama ve disa aktarim katkicida vardir.
+    // Validation and export are available to a contributor.
     expect(within(header).getByRole('button', { name: t('exports.create') })).toBeInTheDocument()
   })
 
@@ -267,8 +267,8 @@ describe('Model versiyonu: karar merkezi', () => {
   })
 
   it('disa aktarim hedefleri arayuz dilinde; Hub yayini kendi penceresinde kalir', async () => {
-    // Sunucu adi ve aciklamasi ASCII Turkcedir; Hub hedefi bu pencerede bos
-    // yapilandirmayla `hub_repo_id_empty` donuyordu.
+    // The server name and description are ASCII Turkish; the Hub target returned
+    // `hub_repo_id_empty` in this dialog with an empty configuration.
     const target = (key: string, name: string, description: string) => ({
       target: key,
       name,
@@ -337,7 +337,7 @@ describe('Model versiyonu: karar merkezi', () => {
   })
 
   it('model karti duzenlenir; kaydetme duzenlenmis metni gonderir', async () => {
-    // Model karti eskiden yalnizca okunuyordu; duzenleme API'deydi.
+    // The model card used to be read-only; editing was in the API.
     const { calls } = mount()
     await userEvent.click(await screen.findByRole('tab', { name: t('models.card') }))
     await userEvent.click(await screen.findByRole('button', { name: t('datasets.cardEdit') }))
@@ -356,7 +356,7 @@ describe('Model versiyonu: karar merkezi', () => {
   it('?action=promote terfi diyalogunu acar (degerlendirme detayindan gelis)', async () => {
     mount({ route: `/app/models/versions/${VERSION_ID}?action=promote` })
     expect(await screen.findByRole('dialog', { name: t('models.promoteGate') })).toBeInTheDocument()
-    // Taslak versiyon terfi edilemez: neden ve cozum diyalogda.
+    // A draft version cannot be promoted: the reason and the fix are in the dialog.
     expect(screen.getByText(t('flows.version.draftTitle'))).toBeInTheDocument()
   })
 })
@@ -396,7 +396,7 @@ function viewer(): void {
   })
 }
 
-/** Diyalogu adiyla bulur ve "Vazgec" ya da kapat (X) ile kapatir. */
+/** Finds the dialog by name and closes it with "Vazgec" or close (X). */
 async function closeDialog(name: string, via: 'cancel' | 'close' = 'cancel') {
   const dialog = await screen.findByRole('dialog', { name })
   await userEvent.click(
@@ -439,7 +439,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
       .find((button) => !header.contains(button) && !readiness.contains(button))!
     await userEvent.click(emptyAction)
     const dialog = await screen.findByRole('dialog', { name: t('evaluations.run') })
-    // Hedef bu versiyon; gold set onerilir.
+    // The target is this version; the gold set is suggested.
     expect(within(dialog).getByText('log-siniflandirici v2')).toBeInTheDocument()
   })
 
@@ -551,7 +551,7 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
     )
     await userEvent.click(await screen.findByRole('option', { name: 'Q8_0' }))
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.create') }))
-    // Reddin nedeni acik diyalogun icinde okunur (arkadaki sayfada kalmaz).
+    // The rejection reason is read inside the open dialog (it does not stay on the page behind).
     expect(
       await within(dialog).findByText('Bu hedefte suren bir disa aktarim var.'),
     ).toBeInTheDocument()
@@ -682,13 +682,13 @@ describe('Model versiyonu: eylem dugmeleri ve diyaloglar', () => {
   })
 
   it('kapi gold seti bildirmezse projenin gold seti kullanilir', async () => {
-    // Terfi kapisi gold set kimligi dondurmeden de "gold ile degerlendirildi" bilinir.
+    // Even if the promote gate does not return the gold set ID, "evaluated with gold" is known.
     mount({ gate: makeGate({ gold_suite_id: null }), evaluations: [GOLD_EVALUATION] })
     const readiness = await screen.findByTestId('readiness')
     expect(
       await within(readiness).findByText(t('flows.readiness.goldEvaluated')),
     ).toBeInTheDocument()
-    // Degerlendirilmis taslakta birincil eylem dogrulamadir.
+    // On an evaluated draft the primary action is validation.
     const header = await pageHeader()
     expect(
       within(header).getByRole('button', { name: t('flows.version.validate') }).className,

@@ -1,10 +1,10 @@
-"""LLM SFT (QLoRA/LoRA) egitimi - urunun birincil sablonu (Bolum 7.3).
+"""LLM SFT (QLoRA/LoRA) training - the product's primary template (Section 7.3).
 
-8 GB VRAM gercekligine gore: 4-bit NF4, gradient checkpointing,
+Built for the reality of 8 GB VRAM: 4-bit NF4, gradient checkpointing,
 paged_adamw_8bit, batch 1 + gradient accumulation.
 
-Label maskesi, platformdaki tokenizasyon onizlemesiyle AYNI mantigi kullanir:
-yalnizca assistant donuslerinin token'lari loss'a girer.
+The label mask uses the SAME logic as the platform's tokenization preview:
+only the tokens of assistant turns enter the loss.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ from typing import Any
 
 sys.path.insert(0, "/app")
 
-# Egitim arka ucu (hf | unsloth) surec basinda secilir: Unsloth,
-# transformers/peft/trl'den ONCE yuklenmelidir (common/training_backend.py).
+# The training backend (hf | unsloth) is chosen at process start: Unsloth
+# must be loaded BEFORE transformers/peft/trl (common/training_backend.py).
 import common.backend_bootstrap  # noqa: F401
 
 # isort: split
@@ -79,11 +79,11 @@ PRESET_TARGET_MODULES = {
 
 
 class SftDataset(TorchDataset):
-    """Chat template uygular, label maskesini hesaplar; ogrenilemez ornekleri ayiklar.
+    """Applies the chat template, computes the label mask; filters out unlearnable examples.
 
-    Ogrenilemez ornek (cevabi `max_seq_length`te tamamen kesilen) veri kumesine
-    alinmaz; sayisi `unlearnable`da durur. Mantik `common.sft`te (torch'suz,
-    backend testleri dogrudan sinar).
+    An unlearnable example (whose answer is fully cut at `max_seq_length`) is
+    not added to the dataset; the count is kept in `unlearnable`. The logic
+    lives in `common.sft` (no torch, backend tests exercise it directly).
     """
 
     def __init__(
@@ -126,7 +126,7 @@ class SftDataset(TorchDataset):
 def check_learnable(
     train: SftDataset, evaluation: SftDataset | None, max_seq_length: int, reporter: Any
 ) -> str | None:
-    """Ogrenilemez ornekleri bildirir; egitim bolumunun cogunluguysa hata metni doner."""
+    """Report unlearnable examples; return an error text if they are most of the train split."""
     for name, dataset in (("egitim", train), ("dogrulama", evaluation)):
         if dataset is not None and dataset.unlearnable:
             reporter.log(
@@ -139,17 +139,17 @@ def check_learnable(
 
 
 class PackedSftDataset(TorchDataset):
-    """Ornekleri tek akisa cevirip sabit uzunlukta bloklara boler.
+    """Turns the examples into one stream and splits it into fixed-length blocks.
 
-    `packing` alani konfigurasyon semasinda vardi, arayuzde acilip
-    kapatilabiliyordu ve betik onu HIC okumuyordu: acik da olsa kapali
-    da olsa ayni egitim kosuyordu. Kullanici verimlilik icin actigini
-    sanip sonuclari ona gore yorumluyordu.
+    The `packing` field was in the config schema, could be toggled in the
+    UI, and the script NEVER read it: the same training ran whether it was
+    on or off. Users thought they had turned it on for efficiency and read
+    the results accordingly.
 
-    Sablon, `packing` ile `train_on_completions_only`i birlikte
-    REDDEDER: paketlemede belge sinirlari kaybolur, "yalnizca yanit
-    token'lari" maskesi anlamsiz hale gelir. Bu yuzden burada label,
-    input ile ayni olur.
+    The template REJECTS `packing` together with
+    `train_on_completions_only`: packing loses document boundaries, and the
+    "answer tokens only" mask becomes meaningless. That is why the label is
+    the same as the input here.
     """
 
     def __init__(self, source: SftDataset, block_size: int, eos_token_id: int | None) -> None:
@@ -224,9 +224,9 @@ def main() -> int:
         chat_template = None
         if config.get("chat_template_source") == "custom":
             chat_template = config.get("custom_chat_template")
-            # Ozel sablon yalnizca veri render'inda kullaniliyordu (S6):
-            # uretim ornekleri ve kaydedilen tokenizer taban modelin
-            # sablonunu tasiyordu - olculen ornek egitilen bicimde degildi.
+            # The custom template was used only to render data (S6):
+            # generation samples and the saved tokenizer carried the base
+            # model's template - the measured sample was not in the trained format.
             tokenizer.chat_template = chat_template
 
         preset = config.get("target_modules_preset", "attention+mlp")
@@ -236,7 +236,7 @@ def main() -> int:
             else PRESET_TARGET_MODULES[preset]
         )
         if training_backend.active() == training_backend.UNSLOTH:
-            # Ayni tokenizer ve veri; model Unsloth'un cekirdekleriyle kurulur.
+            # Same tokenizer and data; the model is built with Unsloth's kernels.
             model = training_backend.load_lora_model(
                 spec,
                 config,
@@ -284,8 +284,8 @@ def main() -> int:
                 lora_config=lora_config,
                 get_peft_model=get_peft_model,
             )
-        # Unsloth kendi birlesik kaybini kullanir; HF yolunda lm_head yalnizca
-        # cevap token'larinda hesaplanir (common/chunked_loss.py).
+        # Unsloth uses its own fused loss; on the HF path lm_head is computed
+        # only on answer tokens (common/chunked_loss.py).
         loss_name = (
             "unsloth"
             if training_backend.active() == training_backend.UNSLOTH
@@ -300,9 +300,9 @@ def main() -> int:
 
         reporter.stage("tokenizing")
         splits = load_dataset_rows(spec)
-        # Satirlar veri setinin KAYITLI formatina gore okunur (BUG-22):
-        # `messages` bicimli veri, varsayilan `instruction` ayariyla bos
-        # istem/yanitlarla egitiliyordu.
+        # Rows are read by the dataset's STORED format (BUG-22):
+        # `messages`-format data was trained with empty prompts/answers under
+        # the default `instruction` setting.
         dataset_format = resolve_chat_format(spec, config)
         reporter.log(f"Veri formati: {dataset_format}")
         max_seq_length = int(config.get("max_seq_length", 1024))
@@ -317,7 +317,7 @@ def main() -> int:
         train_rows = splits["train"]
         mix = spec.get("instruction_mix")
         if mix:
-            # Talimat koruma: genel ornekler KENDI dizininde (data/mix/).
+            # Instruction guard: general examples are in their OWN directory (data/mix/).
             general = load_dataset_rows({"dataset": mix}, data_dir=DATA_DIR / str(mix["dir"]))[
                 "train"
             ]
@@ -386,9 +386,9 @@ def main() -> int:
         effective_batch = int(config.get("per_device_batch_size", 1)) * int(
             config.get("gradient_accumulation_steps", 8)
         )
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop_metric = "eval_loss"
         if not early_stop_metric.startswith("eval_"):
             early_stop_metric = f"eval_{early_stop_metric}"
@@ -402,15 +402,15 @@ def main() -> int:
             max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
             learning_rate=float(config.get("learning_rate", 2e-4)),
             lr_scheduler_type=config.get("lr_scheduler", "cosine"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.03)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
-            # Unsloth kendi gradient checkpointing'ini LoRA kurulumunda acar.
+            # Unsloth turns on its own gradient checkpointing during LoRA setup.
             gradient_checkpointing=training_backend.trainer_gradient_checkpointing(config),
             gradient_checkpointing_kwargs={"use_reentrant": False},
             bf16=bool(config.get("bf16", True)) and torch.cuda.is_available(),
-            # 0 ise gurultu EKLENMEZ; transformers None bekler.
+            # If 0, NO noise is added; transformers expects None.
             neftune_noise_alpha=float(config.get("neftune_noise_alpha") or 0.0) or None,
             optim=config.get("optim", "paged_adamw_8bit"),
             logging_steps=int(config.get("logging_every_n_steps", 5)),
@@ -420,8 +420,8 @@ def main() -> int:
             save_strategy="steps",
             report_to=[],
             seed=int(config.get("seed", 42)),
-            # Veri bellekte ve tokenize edilmis: worker sureci hiz kazandirmaz,
-            # ~200 MB host RAM tutar (40 adim: 2.117 -> 1.914 MB, sure ayni).
+            # Data is in memory and tokenized: a worker process gives no speed-up
+            # and holds ~200 MB host RAM (40 steps: 2.117 -> 1.914 MB, same time).
             dataloader_num_workers=0,
             remove_unused_columns=False,
             **early_stop.training_argument_overrides(config, metric_key=early_stop_metric),
@@ -445,8 +445,8 @@ def main() -> int:
             sample_every_n_steps=int(config.get("sample_every_n_steps", 0)),
         )
 
-        # Talimat izleme korumasi: olcum adimlarinda oturumdaki sinamanin
-        # aynisi; 'stop' kipinde talimat izleme tabanin altina duserse durur.
+        # Instruction-following guard: at eval steps, the same probe as in the
+        # session; in 'stop' mode it stops if instruction following falls below the floor.
         guard, guard_callbacks = instruction_guard.setup(
             reporter, config, platform_callback=callback, tokenizer=tokenizer
         )
@@ -459,10 +459,10 @@ def main() -> int:
             data_collator=DataCollatorForSeq2Seq(
                 tokenizer, padding=True, label_pad_token_id=IGNORE_INDEX
             ),
-            # Trainer'a verilmezse callback'lere tokenizer ULASMAZ ve
-            # periyodik uretim ornekleme sessizce hic calismaz. Ayrica
-            # tokenizer her checkpoint'in yanina yazilir; checkpoint
-            # kendi basina yuklenebilir olur.
+            # If not passed to the Trainer, the tokenizer does NOT REACH the
+            # callbacks and periodic generation sampling silently never runs.
+            # Also the tokenizer is written next to each checkpoint; the
+            # checkpoint becomes loadable on its own.
             processing_class=tokenizer,
             callbacks=[callback, *guard_callbacks, *early_stop.callbacks(config)],
         )
@@ -483,15 +483,15 @@ def main() -> int:
         trainer.save_model(str(final_dir))
         tokenizer.save_pretrained(str(final_dir))
 
-        # Son degerlendirme; metrikler `PlatformCallback.on_log` ile TEK yoldan
-        # yazilir, kayiptan turetilen perplexity ayrica eklenir.
+        # Final evaluation; metrics are written through ONE path,
+        # `PlatformCallback.on_log`, and perplexity derived from the loss is added separately.
         metrics: dict[str, Any] = {}
         if eval_dataset and not callback.cancelled:
             metrics = early_stop.final_evaluation(trainer, restored_step=restored_step)
             early_stop.report_perplexity(reporter, trainer, metrics, restored_step=restored_step)
         if restored_step is not None:
-            # Bellekten geri yuklenen durumun da checkpoint'i olsun: versiyon
-            # ve oturum checkpoint'ten acilir.
+            # The state restored from memory gets a checkpoint too: the version
+            # and the session open from a checkpoint.
             instruction_guard.persist_restored(
                 guard,
                 callback,

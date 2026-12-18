@@ -61,7 +61,7 @@ describe('Yargic referansi etiketleme', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('soru, referans ve cevap gorunur; olcekten secilen puan gonderilir', async () => {
-    // Bu tur icin puanlama arayuzu yoktu: insan referansi uretilemiyordu.
+    // There was no scoring UI for this type: a human reference could not be produced.
     const { calls } = mount()
     expect(await screen.findByText('Sifre nasil sifirlanir?')).toBeInTheDocument()
     expect(screen.getByText('Ayarlar > Guvenlik > Sifirla.')).toBeInTheDocument()

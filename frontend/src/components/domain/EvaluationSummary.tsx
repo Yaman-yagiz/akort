@@ -5,9 +5,9 @@ import { formatDecimal } from '@/lib/format'
 import { metricLabel } from '@/lib/metrics'
 
 /**
- * Degerlendirme durumu, cevrilmis (UX-8). Liste ve detay `completed` /
- * `failed` gibi ham Ingilizce degerler gosteriyordu. Durum kumesi egitim
- * isleriyle ayni oldugu icin ayni ceviriler kullanilir.
+ * Evaluation status, translated (UX-8). The list and detail showed raw English
+ * values like `completed` / `failed`. Since the set of statuses is the same as
+ * for training jobs, the same translations are used.
  */
 export function EvaluationStatusBadge({ status }: { status: string }) {
   const { t } = useTranslation()
@@ -30,8 +30,8 @@ export function EvaluationStatusBadge({ status }: { status: string }) {
 }
 
 /**
- * Baslik metrigi (sunucu belirler; terfi kapisiyla ayni kural). Tamamlanmis
- * ama metrik uretmemis degerlendirme "olculmedi" der, uydurulmaz.
+ * Headline metric (set by the server; same rule as the promote gate). A completed
+ * evaluation that produced no metric says "not measured"; nothing is made up.
  */
 export function HeadlineMetric({
   metric,

@@ -1,8 +1,8 @@
 """arq GPU worker (queue=gpu).
 
-Yuva sayisi `GPU_WORKER_MAX_JOBS` (varsayilan 1: isler sirayla, Bolum 2.3).
-1'den buyukse isler ayni anda kosar ve bellegi defterden ister
-(services/admission): butceye sigmayan is bekler.
+The number of slots is `GPU_WORKER_MAX_JOBS` (default 1: jobs run in sequence,
+Section 2.3). If greater than 1, jobs run concurrently and request memory from the
+ledger (services/admission): a job that does not fit the budget waits.
 """
 
 from __future__ import annotations
@@ -27,12 +27,12 @@ from app.workers.tasks import node_heartbeat, publish_system_state, reap_workloa
 
 log = get_logger("worker.gpu")
 
-# Is yuvasi tutmayan bakim gorevleri (workers/periodic.py). Eskiden arq cron'uydular
-# ve tek yuvali bu worker'da her uzun egitimin ardinda yigiliyorlardi.
+# Maintenance tasks that hold no job slot (workers/periodic.py). They used to be arq crons
+# and piled up behind every long training run on this single-slot worker.
 PERIODIC = [
     periodic.PeriodicTask(node_heartbeat, every_seconds=15),
     periodic.PeriodicTask(publish_system_state, every_seconds=10, exclusive=True),
-    # Kosucusu olmayan is konteynerleri (onceki worker coktu): acilista ve dakikada bir.
+    # Job containers without a runner (the previous worker crashed): at startup and every minute.
     periodic.PeriodicTask(reap_workloads, every_seconds=60),
 ]
 
@@ -44,7 +44,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     telemetry.setup(service_name="akort-worker-gpu")
     warn_if_provider_requires_host(QUEUE_GPU)
     await asyncio.to_thread(warn_if_docker_unreachable, QUEUE_GPU)
-    # Kosucular zaman asimini worker kapanisindan ayirmak icin okur.
+    # Runners read this to tell a timeout apart from a worker shutdown.
     ctx["job_timeout_seconds"] = WorkerSettings.job_timeout
     ctx["lane"] = QUEUE_GPU
     log.info(
@@ -71,9 +71,9 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    # Her gorev kok span ile sarilir (izleme kapaliysa etkisiz).
-    # RAG isleri yalnizca tek serit kipinde (UNIFIED_MEMORY_SINGLE_LANE)
-    # bu kuyruga gelir; kayitli olmalari o kipte kuyrukta kalmamalari icindir.
+    # Every task is wrapped in a root span (no effect when tracing is off).
+    # RAG jobs come to this queue only in single-lane mode (UNIFIED_MEMORY_SINGLE_LANE);
+    # they are registered so that in that mode they do not get stuck in the queue.
     functions = [
         traced(f)
         for f in (
@@ -82,22 +82,22 @@ class WorkerSettings:
             run_evaluation,
             build_rag_index,
             run_rag_evaluation,
-            # Cikarim oturumunu baslatir; hazir olunca doner (GPU seridini tutmaz).
+            # Starts the inference session; returns when ready (does not hold the GPU lane).
             start_inference_session,
         )
     ]
-    # Periyodik bakim `PERIODIC`te: bu worker'in tek yuvasini beklememeli.
+    # Periodic maintenance is in `PERIODIC`: it must not wait for this worker's single slot.
     cron_jobs: list[Any] = []
     on_startup = startup
     on_shutdown = shutdown
     queue_name = QUEUE_GPU
-    # Birden fazla yuvada bellek defteri devrededir (services/admission).
+    # With more than one slot the memory ledger is active (services/admission).
     max_jobs = settings.gpu_worker_max_jobs
-    # Asilinca konteyner durdurulur ve is `failed` olur (workers/supervision.py).
+    # Past it, the container is stopped and the job becomes `failed` (workers/supervision.py).
     job_timeout = settings.training_job_timeout_hours * 60 * 60
     keep_result = 60 * 60 * 24
     max_tries = 1
-    # Kuyruk kayitlari JSON'dur (pickle degil): services/queue.py.
+    # Queue entries are JSON (not pickle): services/queue.py.
     job_serializer = job_serializer
     job_deserializer = job_deserializer
     redis_settings: RedisSettings = redis_settings(QUEUE_GPU)

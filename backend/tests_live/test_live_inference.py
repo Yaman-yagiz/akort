@@ -1,9 +1,9 @@
-"""Canli cikarim testleri: oturum, sohbet, akis, sinirlar, kapasite olcumu,
-oturuma karsi degerlendirme, RAG uctan uca, rapor, durdurma ve arsivle durma.
+"""Live inference tests: session, chat, streaming, limits, capacity measurement,
+evaluation against a session, RAG end to end, report, stop and stop-on-archive.
 
-Kucuk bir model (Qwen2.5-0.5B-Instruct) acilir. Mac'te motor transformers,
-NVIDIA'da (local-docker) vLLM'dir. Sayilar motorun gercek yanitlarindan gelir.
-Testler DOSYA SIRASIYLA calisir ve ayni oturumu kullanir.
+A small model (Qwen2.5-0.5B-Instruct) is opened. The engine is transformers on Mac
+and vLLM on NVIDIA (local-docker). The numbers come from the engine's real answers.
+Tests run IN FILE ORDER and use the same session.
 
     cd backend && .venv/bin/python -m pytest tests_live/test_live_inference.py -q
 """
@@ -59,7 +59,7 @@ QUERIES = [
         "relevant_chunk_ordinals": [3],
         "reference_answer": "Parametreli sorgular kullanılarak.",
     },
-    # Referanssiz sorgu: yanit saklanir ama puanlanmaz.
+    # Query without a reference: the answer is stored but not scored.
     {"query": "Kimlik avı ne yapmaya çalışır?", "relevant_chunk_ordinals": [2]},
 ]
 
@@ -143,7 +143,7 @@ def project(
     qa_project: Callable[..., dict[str, Any]], admin: Api, viewer: Api, options: dict[str, Any]
 ) -> dict[str, Any]:
     created = qa_project("inference")
-    # Izleyici projeyi gorur: rol siniri yetkisizlikle karismasin.
+    # The viewer sees the project, so the role limit is not mixed up with missing access.
     added = admin.post(f"/v1/projects/{created['id']}/members", json={"email": viewer.email})
     assert added.status_code in (200, 201, 409), added.text
     return created
@@ -153,7 +153,7 @@ def project(
 def session(researcher: Api, project: dict[str, Any]) -> Iterator[dict[str, Any]]:
     row = _open_session(researcher, project["id"], SESSION_NAME)
     yield row
-    # Test yarida kalsa da bellek TTL'e kadar tutulmasin.
+    # Even if the test stops halfway, do not hold the memory until the TTL.
     researcher.post(f"/v1/inference/sessions/{row['id']}/stop")
 
 
@@ -258,7 +258,7 @@ def test_limits_and_roles(researcher: Api, viewer: Api, session: dict[str, Any])
     )
     assert too_long.status_code == 422
     assert too_long.json()["code"] == "inference_bad_max_tokens"
-    # Izleyici gorur ama uretemez (paylasilan GPU).
+    # A viewer can see but cannot generate (shared GPU).
     assert viewer.get(f"{_base(session)}/models").status_code == 200
     denied = viewer.post(
         f"{_base(session)}/chat/completions",
@@ -293,7 +293,7 @@ def test_the_capacity_benchmark_measures_every_level(
     assert [level["concurrency"] for level in levels] == [1, 2]
     for level in levels:
         assert level["succeeded"] == 3 and level["failed"] == 0
-        # ignore_eos: her istek tam istenen kadar uretir.
+        # ignore_eos: every request generates exactly as many tokens as asked.
         assert level["completion_tokens_mean"] == 16
         assert level["output_tok_s_total"] > 0 and level["ttft_ms"]["p50"] > 0
     assert levels[0]["speedup_vs_1"] == 1.0
@@ -344,7 +344,7 @@ def test_an_evaluation_runs_against_the_session(
     results = final["results_json"]
     assert results["support"] >= 1
     assert 0.0 <= results["rouge_l"] <= 1.0
-    # Uc logit vermez: kayip (loss) bu yolda olculmez.
+    # The endpoint returns no logits: loss is not measured on this path.
     assert "eval_loss" not in results
     listed = researcher.ok(
         researcher.get("/v1/evaluation-runs", params={"project_id": project["id"]})
@@ -428,7 +428,7 @@ def test_rag_end_to_end_scores_reference_answers(
     final = wait_until(done, timeout=1200, interval=3, what="RAG uctan uca")
     assert final["status"] == "completed", final.get("error_message")
     answers = final["results_json"]["answers"]
-    # Iki referansli sorgu puanlanir; referanssiz olanin yaniti saklanir.
+    # The two queries with a reference are scored; the answer of the one without is stored.
     assert answers["queries"] == 3 and answers["scored"] == 2
     assert answers["answered"] + answers["failed"] == 3
     for key in ("answer_rouge_l", "answer_rouge_l_normalized"):

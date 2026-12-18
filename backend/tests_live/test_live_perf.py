@@ -1,25 +1,25 @@
-"""Canli yiginda gecikme butcesi, sayfalama sozlesmesi ve olcum dogrulugu.
+"""Latency budget, pagination contract and measurement accuracy on the live stack.
 
-Neden: uc bazli bir gecikme butcesi olmadan yavaslama veri buyudukce
-sessizce gelir; sayfalamasiz bir liste ucu bugun 20 satir, yarin 200.000
-satir dondurur. Bu dosya uc seyi sabitler:
+Why: without a per-endpoint latency budget, slowdowns arrive silently as the
+data grows; an unpaginated list endpoint returns 20 rows today and 200,000
+rows tomorrow. This file pins three things:
 
-1. **Gecikme butcesi** - liste/detay uclari p95 < 500 ms; her sayfada 10-15
-   saniyede bir yoklanan uclar p95 < 150 ms (5 olcum, 1 isinma).
-2. **Sayfalama sozlesmesi** - `limit`/`offset` alan her uc: `limit` sayfa
-   boyunu sinirlar, `total` tutarlidir, sayfalar ortusmez, sinir disi
-   `limit` 422 doner. Veriyle buyuyen dizi uclarinin bir `limit`'i olmalidir.
-3. **Olcum dogrulugu** - panodaki "en iyi" metrik yonu, proje kapsami,
-   telemetri penceresinin en yeni ornekleri icermesi.
+1. **Latency budget** - list/detail endpoints p95 < 500 ms; endpoints polled
+   every 10-15 seconds on each page p95 < 150 ms (5 samples, 1 warm-up).
+2. **Pagination contract** - every endpoint that takes `limit`/`offset`: `limit`
+   caps the page size, `total` is consistent, pages do not overlap, an out-of-range
+   `limit` returns 422. Array endpoints that grow with data must have a `limit`.
+3. **Measurement accuracy** - direction of the "best" metric on the dashboard, project
+   scope, the telemetry window containing the newest samples.
 
-Kimlikler "Siber Guvenlik Demo" projesinden SALT OKUNUR alinir; yazma
-gerektiren olcumler (gorsel veri seti onizlemesi) test kullanicisinin
-KENDI projesinde yapilir. Bilinen hatalar `xfail(strict=True)` ile
-isaretlidir: duzeltme dagitilinca test XPASS verir ve isaret kaldirilir.
+IDs are taken READ-ONLY from the "Siber Guvenlik Demo" project; measurements that
+need writes (image dataset preview) are done in the test user's OWN
+project. Known bugs are marked with `xfail(strict=True)`: once the fix is
+deployed the test gives XPASS and the marker is removed.
 
-Calistirma:
+Run:
     cd backend && .venv/bin/python -m pytest tests_live/test_live_perf.py -q
-Tum GET uclarinin tablosu icin: scripts/e2e/api_latency.py
+For a table of all GET endpoints: scripts/e2e/api_latency.py
 """
 
 from __future__ import annotations
@@ -44,39 +44,39 @@ DEMO_PROJECT = "Siber Guvenlik Demo"
 SAMPLES = 5
 WARMUP = 1
 
-# Butceler (ms). Liste/detay: tek istek, kullanici bekler. Yoklanan uclar
-# her acik sekmede 10-15 sn'de bir cagrilir; sunucu maliyeti sekme sayisiyla
-# carpilir, bu yuzden butceleri daha dardir.
+# Budgets (ms). List/detail: a single request, the user waits. Polled endpoints
+# are called every 10-15 s in each open tab; the server cost multiplies with the
+# number of tabs, so their budgets are tighter.
 LIST_BUDGET_MS = 500.0
 DETAIL_BUDGET_MS = 500.0
 POLLED_BUDGET_MS = 150.0
-# Olay dongusu tikanmasi: esanli yuk altinda /health bu sureyi asmamali.
+# Event loop stall: under concurrent load /health must not exceed this time.
 EVENT_LOOP_STALL_MS = 300.0
 
-# Veriyle BUYUMEYEN kataloglar: sayfalama gerekmez (kod/yapilandirma sabiti).
+# Catalogs that do NOT GROW with data: no pagination needed (code/config constant).
 BOUNDED_CATALOGS = {
     "/api/v1/hardware/profiles",
     "/api/v1/hardware/quantizations/training",
     "/api/v1/hardware/quantizations/export",
     "/api/v1/hardware/cloud-options",
     "/api/v1/templates",
-    # Veri seti bicim katalogu (kodda tanimli sabit liste).
+    # Dataset format catalog (fixed list defined in code).
     "/api/v1/dataset-formats",
     "/api/v1/exports/targets",
     "/api/v1/credentials",
-    # Retention politikasi kosu basina checkpoint sayisini sinirlar.
+    # The retention policy caps the number of checkpoints per run.
     "/api/v1/runs/{run_id}/checkpoints",
-    # Sorgu icinde sabit LIMIT 50 / 200 vardir.
+    # The query has a fixed LIMIT 50 / 200.
     "/api/v1/training/init-from-candidates",
     "/api/v1/approval-requests",
-    # RBAC: yetki katalogu koddadir; roller hazir roller + yoneticinin actigi az sayida
-    # ozel rol (veriyle buyumez).
+    # RBAC: the permission catalog is in code; roles are the built-in roles + a few custom
+    # roles created by the admin (does not grow with data).
     "/api/v1/roles",
     "/api/v1/roles/permissions",
 }
 
-# Bugun `limit` almayan ve veriyle buyuyen dizi uclari (bilinen borc).
-# Yeni bir uc bu listeye SESSIZCE eklenmemeli: guard testi bunu yakalar.
+# Array endpoints that take no `limit` today and grow with data (known debt).
+# A new endpoint must not be added to this list SILENTLY: the guard test catches it.
 KNOWN_UNBOUNDED = {
     "/api/v1/projects/{project_id}/members",
     "/api/v1/datasets/{dataset_id}/versions",
@@ -91,7 +91,7 @@ KNOWN_UNBOUNDED = {
     "/api/v1/webhooks",
 }
 
-# Buyume hizi en yuksek olanlar: bunlarin sayfalanmasi/orneklenmesi SART.
+# Those that grow fastest: they MUST be paginated/sampled.
 MUST_BE_BOUNDED = (
     "/api/v1/runs/{run_id}/metrics",
     "/api/v1/datasets/{dataset_id}/versions",
@@ -102,11 +102,11 @@ MUST_BE_BOUNDED = (
 )
 
 
-# --- Yardimcilar ------------------------------------------------------------
+# --- Helpers ---------------------------------------------------------------
 
 
 def percentile(values: list[float], q: float) -> float:
-    """Dogrusal aradegerli yuzdelik (numpy varsayilani ile ayni)."""
+    """Percentile with linear interpolation (same as the numpy default)."""
     ordered = sorted(values)
     if len(ordered) == 1:
         return ordered[0]
@@ -119,7 +119,7 @@ def percentile(values: list[float], q: float) -> float:
 def timed(
     api: Api, path: str, params: dict[str, Any] | None = None
 ) -> tuple[float, float, httpx.Response]:
-    """(p50, p95, son yanit). Isinma cagrisi sayilmaz."""
+    """(p50, p95, last response). The warm-up call is not counted."""
     samples: list[float] = []
     response: httpx.Response | None = None
     for index in range(WARMUP + SAMPLES):
@@ -135,11 +135,11 @@ def timed(
 def within_budget(
     api: Api, path: str, params: dict[str, Any] | None, budget_ms: float
 ) -> tuple[bool, str, httpx.Response]:
-    """Butce kontrolu; ilk pencere asarsa BIR kez daha olculur.
+    """Budget check; if the first window exceeds it, it is measured ONCE more.
 
-    Yigin baska ajanlarla paylasiliyor: tek bir disaridan gelen yuk sivrisi
-    5 orneklik p95'i (fiilen en kotu ornek) butcenin ustune itebilir. Kalici
-    yavaslik iki pencerede de gorunur; gecici sivri gorunmez.
+    The stack is shared with other agents: a single load spike from outside
+    can push the 5-sample p95 (in effect the worst sample) over the budget. A
+    lasting slowdown shows in both windows; a transient spike does not.
     """
     notes = []
     response: httpx.Response | None = None
@@ -160,10 +160,10 @@ def items_of(body: Any) -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def spec() -> dict[str, Any]:
-    """Canli sema; prod'da belgeler kapaliysa (404) depodaki anlik goruntu.
+    """The live schema; if docs are off in prod (404), the snapshot in the repo.
 
-    Kurulum depodaki commit'ten derlendigi icin anlik goruntu ayni semadir
-    (`make openapi-check` bunu CI'da sabitler).
+    The install is built from the repo's commit, so the snapshot is the same schema
+    (`make openapi-check` pins this in CI).
     """
     response = httpx.get(f"{API_URL}/openapi.json", timeout=30)
     if response.status_code == 404:
@@ -175,7 +175,7 @@ def spec() -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def demo(admin: Api) -> dict[str, str]:
-    """Demo projesinin mevcut kimlikleri (SALT OKUNUR)."""
+    """Existing IDs of the demo project (READ-ONLY)."""
     projects = items_of(admin.ok(admin.get("/v1/projects", params={"search": DEMO_PROJECT})))
     project = next((p for p in projects if p["name"] == DEMO_PROJECT), None)
     if project is None:
@@ -223,7 +223,7 @@ def fill(path: str, ids: dict[str, str]) -> str:
     return path
 
 
-# --- 1) Gecikme butceleri -----------------------------------------------------
+# --- 1) Latency budgets -------------------------------------------------------
 
 LIST_ENDPOINTS: list[tuple[str, dict[str, Any]]] = [
     ("/v1/projects", {}),
@@ -318,12 +318,12 @@ def host_agent_active(admin: Api) -> bool:
     ],
 )
 def test_polled_endpoint_latency_budget(admin: Api, host_agent_active: bool, path: str) -> None:
-    """Arayuz bu uclari her sayfada 10-20 sn'de bir yoklar (SystemPulse, pano).
+    """The UI polls these endpoints every 10-20 s on each page (SystemPulse, dashboard).
 
-    BUG-perf-1 (duzeltildi): her istek host ajanina senkron gidiyordu (ajan
-    `cpu_percent(interval=0.2)` ile 200 ms bekler; /infrastructure bunu iki kez
-    yapiyordu). Olcum artik surec icinde tek ucusla paylasilir ve bayat-iken-
-    dondur ile tazelenir; isinma cagrisi soguk olcumu karsilar.
+    BUG-perf-1 (fixed): every request went synchronously to the host agent (the agent
+    waits 200 ms with `cpu_percent(interval=0.2)`; /infrastructure did this twice).
+    The measurement is now shared in-process as a single flight and refreshed with
+    stale-while-revalidate; the warm-up call absorbs the cold measurement.
     """
     if not host_agent_active:
         pytest.skip("host ajani yok; olcum konteynerden geliyor ve hizli")
@@ -332,13 +332,13 @@ def test_polled_endpoint_latency_budget(admin: Api, host_agent_active: bool, pat
     assert ok, f"{path} (ms): {detail}"
 
 
-# --- 2) Sayfalama sozlesmesi --------------------------------------------------
+# --- 2) Pagination contract ---------------------------------------------------
 
 
 def _paged_endpoints(spec: dict[str, Any]) -> list[tuple[str, int, set[str], set[str]]]:
-    """Yol parametresi olmayan, `limit`+`offset` alan GET uclari.
+    """GET endpoints without path parameters that take `limit`+`offset`.
 
-    Doner: (yol, limit ust siniri, zorunlu parametreler, kabul edilen parametreler).
+    Returns: (path, limit upper bound, required parameters, accepted parameters).
     """
     out = []
     for path, operations in spec["paths"].items():
@@ -355,10 +355,11 @@ def _paged_endpoints(spec: dict[str, Any]) -> list[tuple[str, int, set[str], set
 
 
 def _page_beyond_total_is_empty(admin: Api, path: str, base: dict[str, Any], total: int) -> bool:
-    """`offset=total` bos sayfa dondurmeli.
+    """`offset=total` must return an empty page.
 
-    Eszamanli ekleme `total`'i arada buyutebilir; bu durumda yeni `total` ile
-    bir kez daha denenir. Iki denemede de dolu sayfa gelirse sozlesme bozuktur.
+    A concurrent insert can grow `total` in between; in that case it is retried
+    once with the new `total`. If both attempts return a non-empty page, the
+    contract is broken.
     """
     for _ in range(2):
         beyond = admin.ok(admin.get(path, params={**base, "limit": 2, "offset": total}))
@@ -374,13 +375,13 @@ def _page_beyond_total_is_empty(admin: Api, path: str, base: dict[str, Any], tot
 def test_paged_endpoints_honour_limit_offset_and_total(
     admin: Api, demo: dict[str, str], spec: dict[str, Any]
 ) -> None:
-    """`limit` sayfa boyunu sinirlar, `total` tutarli, `offset=total` bos sayfa."""
+    """`limit` caps the page size, `total` is consistent, `offset=total` is an empty page."""
     checked = 0
     problems: list[str] = []
     for path, maximum, required, accepts in _paged_endpoints(spec):
         base: dict[str, Any] = {}
-        # Mumkunse demo projesine daralt: diger ajanlarin eszamanli yazdigi
-        # global listelerde `total` testin ortasinda degisebilir.
+        # Narrow to the demo project if possible: in global lists that other agents
+        # write to concurrently, `total` can change in the middle of the test.
         if "project_id" in accepts:
             base["project_id"] = demo["project_id"]
         elif required:
@@ -413,7 +414,7 @@ def test_paged_endpoints_honour_limit_offset_and_total(
 
 
 def test_job_pages_are_disjoint_and_complete(admin: Api, demo: dict[str, str]) -> None:
-    """Sayfalar ortusmez ve birlesimleri `total`'a esittir (kararli siralama)."""
+    """Pages do not overlap and their union equals `total` (stable ordering)."""
     params = {"project_id": demo["project_id"], "limit": 7}
     first = admin.ok(admin.get("/v1/training/jobs", params={**params, "offset": 0}))
     total = first["total"]
@@ -441,36 +442,36 @@ def _unbounded_array_endpoints(spec: dict[str, Any]) -> set[str]:
         is_array = schema.get("type") == "array"
         is_page = schema.get("$ref", "").rsplit("/", 1)[-1].startswith("Page_")
         query = {p["name"] for p in operation.get("parameters", []) if p["in"] == "query"}
-        # `max_points`: zaman serisi uclari sayfalanmaz, seyreltilir (ayni sinir).
+        # `max_points`: time-series endpoints are not paginated but downsampled (same limit).
         if (is_array or is_page) and not query & {"limit", "max_points"}:
             found.add(path)
     return found
 
 
 def test_no_new_unbounded_list_endpoints(spec: dict[str, Any]) -> None:
-    """Veriyle buyuyen yeni bir dizi ucu `limit` olmadan eklenmemeli."""
+    """A new array endpoint that grows with data must not be added without `limit`."""
     unexpected = _unbounded_array_endpoints(spec) - BOUNDED_CATALOGS - KNOWN_UNBOUNDED
     assert not unexpected, f"limit parametresi olmayan yeni liste uclari: {sorted(unexpected)}"
 
 
 def test_fast_growing_lists_are_bounded(spec: dict[str, Any]) -> None:
-    """BUG-perf-2 (duzeltildi): hizli buyuyen listeler limit/offset tasir."""
+    """BUG-perf-2 (fixed): fast-growing lists take limit/offset."""
     unbounded = _unbounded_array_endpoints(spec)
     assert not [path for path in MUST_BE_BOUNDED if path in unbounded]
 
 
 def test_run_metrics_supports_downsampling(spec: dict[str, Any]) -> None:
-    """BUG-perf-3 (duzeltildi): nokta sayisi sinirsizdi; artik max_points + after_step."""
+    """BUG-perf-3 (fixed): the number of points was unbounded; now max_points + after_step."""
     operation = spec["paths"]["/api/v1/runs/{run_id}/metrics"]["get"]
     query = {p["name"] for p in operation.get("parameters", []) if p["in"] == "query"}
     assert query & {"max_points", "limit", "after_step"}, f"parametreler: {sorted(query)}"
 
 
-# --- 3) Olcum dogrulugu -------------------------------------------------------
+# --- 3) Measurement accuracy --------------------------------------------------
 
 
 def test_telemetry_window_includes_newest_samples(admin: Api) -> None:
-    """BUG-perf-4 (duzeltildi): artan sirada LIMIT en YENI ornekleri dusuruyordu."""
+    """BUG-perf-4 (fixed): LIMIT in ascending order dropped the NEWEST samples."""
     full = admin.ok(
         admin.get("/v1/infrastructure/telemetry", params={"minutes": 1440, "limit": 5000})
     )
@@ -484,7 +485,7 @@ def test_telemetry_window_includes_newest_samples(admin: Api) -> None:
 
 
 def test_telemetry_rejects_invalid_run_id_with_422(viewer: Api) -> None:
-    """BUG-perf-5 (duzeltildi): gecersiz run_id 500 donuyordu."""
+    """BUG-perf-5 (fixed): an invalid run_id returned 500."""
     response = viewer.get("/v1/infrastructure/telemetry", params={"run_id": "gecersiz"})
     assert response.status_code == 422, response.text[:200]
 
@@ -505,11 +506,11 @@ LOWER_IS_BETTER_MARKERS = ("loss", "perplexity", "wer", "cer", "brier")
 
 
 def test_dashboard_best_metrics_respect_direction(admin: Api, demo: dict[str, str]) -> None:
-    """Dusuk-iyi metriklerde panonun "en iyi" degeri pencerenin EN DUSUGU olmali.
+    """For lower-is-better metrics the dashboard's "best" value must be the window's LOWEST.
 
-    Iki yanit bicimi desteklenir: eski (anahtar = metrik adi) ve 136f3ba
-    sonrasi (anahtar = sablon, deger `{"key", "value"}`); ikincisinde yalnizca
-    o sablonun kosulari karsilastirilir.
+    Two response shapes are supported: the old one (key = metric name) and the one
+    after 136f3ba (key = template, value `{"key", "value"}`); in the second, only
+    that template's runs are compared.
     """
     pid = demo["project_id"]
     dashboard = admin.ok(admin.get("/v1/dashboard", params={"project_id": pid}))
@@ -518,8 +519,8 @@ def test_dashboard_best_metrics_respect_direction(admin: Api, demo: dict[str, st
         admin.ok(admin.get("/v1/training/jobs", params={"project_id": pid, "limit": 200}))
     )
     template_of = {job["id"]: job["template_key"] for job in jobs}
-    # Pano "son 30 gun" der. Sinirdaki bir kosu yaris kosulu yaratmasin diye
-    # pencere +-1 saat iki bicimde hesaplanir; ikisinden biri tutmali.
+    # The dashboard says "last 30 days". So that a run at the boundary does not cause a
+    # race, the window is computed in two ways, +-1 hour; one of them must match.
     edge = datetime.now(UTC) - timedelta(days=30)
 
     def lowest(key: str, since: datetime, template: str | None) -> float | None:
@@ -551,15 +552,15 @@ def test_dashboard_best_metrics_respect_direction(admin: Api, demo: dict[str, st
     assert not wrong, f"(anahtar, gosterilen, olmasi gereken): {wrong}"
 
 
-# --- 4) Saglamlik: olay dongusu, hiz siniri, onizleme -----------------------
+# --- 4) Robustness: event loop, rate limit, preview ---------------------------
 
 
 @pytest.fixture(scope="module")
 def login_flood() -> dict[str, Any]:
-    """24 esanli hatali giris (VAR OLMAYAN bir e-posta: gercek hesap kilitlenmez).
+    """24 concurrent failed logins (a NONEXISTENT email: no real account gets locked).
 
-    Ayni anda /health yoklanir; parola dogrulamasi olay dongusunde senkron
-    kosuyorsa /health bekler.
+    /health is polled at the same time; if password verification runs synchronously
+    on the event loop, /health waits.
     """
     email = f"qa-perf-{uuid.uuid4().hex[:6]}@example.com"
     statuses: list[int] = []
@@ -635,7 +636,7 @@ def test_dataset_preview_cost_does_not_scale_with_assets(
         ),
         201,
     )
-    # 1x1 PNG: toplam ~2 KB; disk butcesine etkisi yok.
+    # 1x1 PNG: ~2 KB in total; no effect on the disk budget.
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
     )

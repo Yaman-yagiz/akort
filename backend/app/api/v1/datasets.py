@@ -1,4 +1,4 @@
-"""Veri seti endpoint'leri."""
+"""Dataset endpoints."""
 
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ async def list_datasets(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> Page[DatasetListItem]:
-    # Proje secilmeden cagrilinca yalnizca gorulebilir projeler (BUG-datasets-15).
+    # Called without a project: only visible projects (BUG-datasets-15).
     scope = await resolve_project_scope(session, user, project_id)
     rows, total = await service.list_datasets(
         session,
@@ -131,10 +131,10 @@ async def list_datasets(
 
 
 async def _attach_latest_versions(session: DbSession, items: list[DatasetListItem]) -> None:
-    """Sayfadaki veri setlerinin son versiyonu ve versiyon sayisi: iki sorgu.
+    """Latest version and version count of the datasets on the page: two queries.
 
-    Satir basina versiyon istegi (N+1) yerine; agir JSON kolonlari (istatistik,
-    dogrulama hatalari) liste satirinda gosterilmedigi icin okunmaz.
+    Instead of a version request per row (N+1); heavy JSON columns (statistics,
+    validation errors) are not read since the list row does not show them.
     """
     if not items:
         return
@@ -287,11 +287,11 @@ async def delete_dataset(
     session: DbSession,
     user: CurrentUser,
 ) -> DeletionResult:
-    """Tum versiyonlar ve MinIO nesneleri silinir; depolama geri kazanilir.
+    """All versions and MinIO objects are deleted; storage is reclaimed.
 
-    Arsivleme veriyi SILMEZ ve adi kilitli tutar. Bir versiyonu egitimde,
-    degerlendirmede, taramada, etiketlemede ya da RAG korpusunda kullanilan
-    veri seti silinemez (model soy agaci bozulmasin); o durumda arsivleyin.
+    Archiving does NOT DELETE the data and keeps the name locked. A dataset with a
+    version used in training, evaluation, a sweep, labeling or a RAG corpus cannot
+    be deleted (so the model lineage does not break); archive it in that case.
     """
     dataset = await service.get_dataset(session, dataset_id)
     await get_project_for_user(session, dataset.project_id, user)
@@ -363,7 +363,7 @@ async def update_card(
     return DatasetCardOut.model_validate(card)
 
 
-# --- Versiyonlar -----------------------------------------------------------
+# --- Versions --------------------------------------------------------------
 
 
 @router.get(
@@ -409,7 +409,7 @@ async def create_version(
     dataset = await service.get_dataset(session, dataset_id)
     await get_project_for_user(session, dataset.project_id, user)
     version = await service.create_version(session, dataset, user_id=user.id, notes=payload.notes)
-    # Istemci bolme ayari gondermediyse onceki versiyonunki devralinir.
+    # If the client sent no split setting, the previous version's is inherited.
     version.split_config_json = (
         payload.split_config.model_dump()
         if "split_config" in payload.model_fields_set
@@ -440,7 +440,7 @@ async def get_version(
     version_id: uuid.UUID, session: DbSession, user: CurrentUser
 ) -> DatasetVersionDetail:
     version, _ = await _version_with_access(session, version_id, user)
-    # `files` iliskisini lazy-load tetiklemeden acikca doldururuz.
+    # We fill the `files` relationship explicitly, without triggering a lazy load.
     return DatasetVersionDetail(
         **DatasetVersionOut.model_validate(version).model_dump(),
         stats_json=version.stats_json or {},
@@ -467,12 +467,12 @@ async def delete_dataset_version(
     session: DbSession,
     user: CurrentUser,
 ) -> DeletionResult:
-    """Onay metni `<veri seti adi> v<no>` bicimindedir.
+    """The confirmation text has the form `<dataset name> v<no>`.
 
-    Hazir (dogrulanmis) bir versiyonu yalnizca yonetici silebilir; egitimde,
-    degerlendirmede, taramada, etiketlemede ya da RAG korpusunda kullanilan
-    versiyon HIC silinemez (409 `version_in_use`). Veri setinin tek
-    versiyonu silinemez; veri setinin tamami silinir.
+    Only an admin can delete a ready (validated) version; a version used in
+    training, evaluation, a sweep, labeling or a RAG corpus can NEVER be deleted
+    (409 `version_in_use`). The only version of a dataset cannot be deleted;
+    delete the whole dataset instead.
     """
     version, dataset = await _version_with_access(session, version_id, user)
     expected = f"{dataset.name} v{version.version_no}"  # type: ignore[attr-defined]
@@ -483,8 +483,8 @@ async def delete_dataset_version(
             detail={"expected": expected},
         )
     if version.status == str(DatasetVersionStatus.READY):
-        # Hazir (dogrulanmis) versiyon egitimlerin kaynagidir: silmek icin
-        # `dataset:delete` (bakimci, sahip, yonetici). Eskiden yalnizca yonetici.
+        # A ready (validated) version is the source of training runs: deleting it needs
+        # `dataset:delete` (maintainer, owner, admin). It used to be admin only.
         from app.models.identity import Project
 
         project = await session.get(Project, dataset.project_id)  # type: ignore[attr-defined]
@@ -529,7 +529,7 @@ async def diff_versions(
     user: CurrentUser,
     against: uuid.UUID = Query(description="Karsilastirilacak (onceki) versiyon"),
 ) -> dict[str, Any]:
-    """`against` -> `version_id` yonunde fark. Ikisi ayni veri setinde olmalidir."""
+    """Diff in the `against` -> `version_id` direction. Both must be in the same dataset."""
     target, dataset = await _version_with_access(session, version_id, user)
     base = await service.get_version(session, against)
     if base.dataset_id != target.dataset_id:
@@ -559,7 +559,7 @@ async def upload_file(
     service.assert_dataset_writable(dataset)  # type: ignore[arg-type]
     service.assert_version_mutable(version)
     content = await file.read()
-    # Veri seti yuklemeleri de proje kotasina ve disk esigine sayilir.
+    # Dataset uploads also count toward the project quota and the disk threshold.
     await service.assert_upload_capacity(
         session,
         dataset.project_id,  # type: ignore[attr-defined]
@@ -712,7 +712,7 @@ async def delete_dataset_file(
     session: DbSession,
     user: CurrentUser,
 ) -> MessageResponse:
-    """Hatali yuklenen dosyayi kaldirir; hazir (immutable) versiyonlarda 409."""
+    """Remove a wrongly uploaded file; 409 on ready (immutable) versions."""
     version, dataset = await _version_with_access(session, version_id, user)
     target = next(
         (f for f in await service.version_files(session, version_id) if f.id == file_id), None
@@ -765,7 +765,7 @@ async def validate_version(
         session,
         version,
         split_config=payload.split_config,
-        # Gonderilmediyse versiyonda kayitli esik korunur.
+        # If not sent, the threshold saved on the version is kept.
         leakage_threshold=(
             payload.leakage_threshold if "leakage_threshold" in payload.model_fields_set else None
         ),
@@ -791,7 +791,7 @@ async def preview_version(
     split: str | None = Query(default=None, pattern="^(train|validation|test)$"),
 ) -> DatasetPreview:
     version, dataset = await _version_with_access(session, version_id, user)
-    # Kisitli veride satir icerigi okunuyor: erisim denetime yazilir (5.4).
+    # Row content of restricted data is being read: the access is audited (5.4).
     await audit_restricted_access(
         session,
         request,
@@ -827,7 +827,7 @@ async def download_url(
     if target is None:
         raise NotFoundError("Dosya bulunamadi.")
     if str(dataset.classification) == str(DataClassification.RESTRICTED):  # type: ignore[attr-defined]
-        # Kisitli dosyanin icerigi: `dataset:restricted` (izleyici indiremez).
+        # Content of a restricted file: `dataset:restricted` (a viewer cannot download).
         from app.models.identity import Project
 
         project = await session.get(Project, dataset.project_id)  # type: ignore[attr-defined]
@@ -874,11 +874,11 @@ async def download_url(
 async def revalidate(
     version_id: uuid.UUID, session: DbSession, user: CurrentUser
 ) -> DatasetVersionOut:
-    """`invalid` versiyonu (ya da `validating`de TAKILI kalmisi) yeniden dogrular.
+    """Revalidate an `invalid` version (or one STUCK in `validating`).
 
-    Veri dosyasi olmayan basarisiz bir import'ta dogrulanacak bir sey yoktur;
-    bu durumda import yeniden denenir. Eskiden dogrulama bos dosya listesiyle
-    kosup import hatasini SILIYORDU.
+    In a failed import without a data file there is nothing to validate; in that
+    case the import is retried. Validation used to run with an empty file list
+    and ERASE the import error.
     """
     version, dataset = await _version_with_access(session, version_id, user)
     stale = service.validation_is_stale(version)
@@ -905,7 +905,7 @@ async def revalidate(
     return DatasetVersionOut.model_validate(version)
 
 
-# --- Uzak kaynaktan import --------------------------------------------------
+# --- Import from a remote source --------------------------------------------
 
 
 @router.post(
@@ -917,16 +917,16 @@ async def revalidate(
 async def inspect_remote_dataset(
     payload: RemoteInspectRequest, session: DbSession, user: CurrentUser
 ) -> RemoteInspectResult:
-    """Kolonlari, ornek satirlari ve onerilen alan eslemesini doner.
+    """Return the columns, sample rows and the suggested field mapping.
 
-    Kaggle tarafinda arsiv indirilir (ornekleme icin gerekli), Hugging Face
-    tarafinda yalnizca datasets-server'dan ilk satirlar okunur. Hicbir
-    kayit olusmaz.
+    On the Kaggle side the archive is downloaded (needed for sampling), on the
+    Hugging Face side only the first rows are read from datasets-server. No
+    record is created.
     """
     del session
     del user
-    # Onizleme de reddeder: kullanici alan eslemesiyle ugrasip en sonda
-    # duvara carpmamali.
+    # The preview rejects it too: the user should not work on the field mapping
+    # and hit a wall at the very end.
     dataset_import.assert_importable(payload.dataset_format)
     if payload.source_type == "huggingface":
         found = await dataset_import.inspect_huggingface(
@@ -969,21 +969,21 @@ async def inspect_remote_dataset(
 async def import_remote_dataset_endpoint(
     payload: RemoteImportRequest, request: Request, session: DbSession, user: CurrentUser
 ) -> DatasetDetail:
-    """Veri setini ve ilk versiyonu olusturur, cekme isini kuyruga alir.
+    """Create the dataset and the first version, and queue the fetch job.
 
-    Cekilen satirlar MEVCUT dogrulama hattindan gecer: disaridan gelen veri
-    icin ayricalikli bir yol yoktur.
+    The fetched rows go through the EXISTING validation pipeline: there is no
+    privileged path for data from outside.
     """
     await get_project_for_user(session, payload.project_id, user)
-    # Format hic desteklenmiyorsa veri seti OLUSTURULMADAN durulur; aksi
-    # halde bos bir veri seti ve versiyon geride kalirdi.
+    # If the format is not supported at all, stop BEFORE the dataset is CREATED;
+    # otherwise an empty dataset and version would be left behind.
     dataset_import.assert_importable(payload.dataset_format)
-    # Bicimsiz kaynak kimligi de en basta reddedilir: hatali bir istek, disk
-    # ya da kota durumundan bagimsiz olarak 422 almali (eskiden kimlik veri
-    # seti olusturulduktan SONRA denetleniyordu; dolu diskte 507 donuyordu).
+    # A malformed source id is also rejected at the very start: a bad request must
+    # get 422 regardless of disk or quota state (the id used to be checked AFTER the
+    # dataset was created; with a full disk it returned 507).
     source_ref = dataset_import.validate_remote_ref(payload.source_ref)
-    # Eksik esleme importu baslatmadan once reddedilir; worker'da dusmesi
-    # kullaniciyi bekletip bos bir versiyon birakirdi.
+    # A missing mapping is rejected before the import starts; failing in the worker
+    # would make the user wait and leave an empty version.
     missing = [
         field
         for field in dataset_import.REQUIRED_FIELDS.get(payload.dataset_format, ())
@@ -997,8 +997,8 @@ async def import_remote_dataset_endpoint(
     keep_columns = dataset_import.check_keep_columns(
         payload.keep_columns, mapping=payload.mapping, target=payload.dataset_format
     )
-    # Cekilecek veri de kotaya ve disk esigine sayilir; dolu diskte import
-    # baslatilip yarida kalmasin.
+    # The data to fetch also counts toward the quota and the disk threshold; so that
+    # an import does not start and stop halfway on a full disk.
     await service.assert_upload_capacity(session, payload.project_id, 0)
 
     dataset, version = await service.create_dataset(
@@ -1025,8 +1025,8 @@ async def import_remote_dataset_endpoint(
         "keep_columns": keep_columns,
         "drop_duplicates": payload.drop_duplicates,
     }
-    # Plan versiyonun kokenine yazilir: hangi ayarla cekildigi sonradan da
-    # okunabilir olmali.
+    # The plan is written to the version's provenance: which settings it was fetched
+    # with must stay readable later.
     version.lineage_json = {
         **(version.lineage_json or {}),
         "import": {
@@ -1042,9 +1042,9 @@ async def import_remote_dataset_endpoint(
         },
     }
     await session.flush()
-    # Ikinci flush bir UPDATE uretir ve `updated_at` sunucu tarafinda
-    # yenilendigi icin nitelik bayatlar. Pydantic onu senkron okumaya
-    # calisirsa `MissingGreenlet` ile duser; bu yuzden acikca tazelenir.
+    # The second flush produces an UPDATE, and since `updated_at` is refreshed on the
+    # server side the attribute goes stale. If Pydantic tries to read it
+    # synchronously it fails with `MissingGreenlet`; so it is refreshed explicitly.
     await session.refresh(dataset)
 
     await record_audit(
@@ -1070,7 +1070,7 @@ async def import_remote_dataset_endpoint(
     return detail
 
 
-# --- Datasheet (Ek XI 2(c)) ------------------------------------------------
+# --- Datasheet (Annex XI 2(c)) ---------------------------------------------
 
 
 async def _datasheet_payload(session: Any, dataset: Any) -> dict[str, Any]:
@@ -1083,7 +1083,7 @@ async def _datasheet_payload(session: Any, dataset: Any) -> dict[str, Any]:
         "version_id": str(latest.id) if latest else None,
         "questions": questionnaire.describe(datasheet.QUESTIONS, answers),
         "completeness": questionnaire.completeness(datasheet.QUESTIONS, answers),
-        # Olculen ve beyan edilen yari AYRI alanlarda: ikisi karistirilmaz.
+        # The measured and declared halves are in SEPARATE fields: the two are not mixed.
         "measured": datasheet.measured_facts(dataset, latest),
         "labeling": await datasheet.labeling_provenance(session, latest),
     }
@@ -1140,14 +1140,14 @@ async def update_datasheet(
     return await _datasheet_payload(session, dataset)
 
 
-# --- Format tespiti ve ornek dosyalar (R20) ---------------------------------
+# --- Format detection and sample files (R20) --------------------------------
 #
-# Yollar `/datasets/...` altinda DEGIL: `/datasets/{dataset_id}` UUID
-# bekledigi icin `/datasets/formats` o rotaya takilip 422 donerdi.
+# Paths are NOT under `/datasets/...`: since `/datasets/{dataset_id}` expects a
+# UUID, `/datasets/formats` would hit that route and return 422.
 
 
 class FormatDetectRequest(BaseModel):
-    """Dosyanin ilk satirlari. Tum dosya gonderilmez; yukleme ayri yapilir."""
+    """The first lines of the file. The whole file is not sent; upload is separate."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1155,10 +1155,10 @@ class FormatDetectRequest(BaseModel):
 
 
 def _demo_sample_files() -> dict[str, Path]:
-    """Format -> `scripts/demo_data` altindaki ornek dosya (varsa).
+    """Format -> sample file under `scripts/demo_data` (if any).
 
-    Esleme demo seed'inin kendi listesinden okunur; ayni dosyalar hem
-    demo veri setlerini hem "ornek dosya indir" baglantisini besler.
+    The mapping is read from the demo seed's own list; the same files feed both
+    the demo datasets and the "download sample file" link.
     """
     from app.core.paths import demo_data_dir
     from app.seed.demo import DEMO_DATASETS

@@ -1,18 +1,18 @@
-"""Model card uretimi (Bolum 5.3 / 9.3).
+"""Model card generation (Section 5.3 / 9.3).
 
-Kart iki yerde kullanilir ve bu yuzden **Hugging Face Hub bicimindedir**:
+The card is used in two places and is therefore **in Hugging Face Hub format**:
 
-1. Arayuzde model versiyonu sayfasinda gosterilir.
-2. Hub'a yayinlanirken deponun `README.md` dosyasi olur.
+1. It is shown in the UI on the model version page.
+2. When published to the Hub it becomes the repo's `README.md` file.
 
-Bu nedenle kart YAML frontmatter tasir (`license`, `base_model`, `tags`,
-`model-index`...) ve govdesi Ingilizcedir — Hub'in ortak dili budur ve kart
-platformdan cikip baskalarinin okuyacagi bir belgeye donusur.
+So the card carries YAML frontmatter (`license`, `base_model`, `tags`,
+`model-index`...) and its body is in English — that is the common language of
+the Hub, and the card leaves the platform to become a document others read.
 
-Dogruluk kurali: karta yalnizca GERCEKTEN olculmus veya kayitli degerler
-yazilir. Bilinmeyen alan "bilinmiyor" olarak isaretlenir, uydurulmaz. Ornegin
-degerlendirilmemis bir model icin `model-index` bolumu hic uretilmez;
-bos bir metrik listesi Hub'da "degerlendirilmis" gibi gorunurdu.
+Accuracy rule: only ACTUALLY measured or recorded values are written to the
+card. An unknown field is marked "unknown", not made up. For example, the
+`model-index` section is never produced for a model that was not evaluated;
+an empty metric list would look "evaluated" on the Hub.
 """
 
 from __future__ import annotations
@@ -31,9 +31,9 @@ from app.models.outputs import ExportJob
 from app.models.training import TrainingJob, TrainingRun
 from app.services import dataset_facts
 
-# Platform gorev tipi -> Hub `pipeline_tag`. Hub'in tanidigi etiketler
-# sinirlidir; eslesmeyen gorevler icin etiket YAZILMAZ (yanlis etiket,
-# modelin Hub'da yanlis arayuzle acilmasina yol acar).
+# Platform task type -> Hub `pipeline_tag`. The tags the Hub knows are
+# limited; NO tag is written for tasks without a match (a wrong tag makes
+# the model open with the wrong widget on the Hub).
 PIPELINE_TAGS = {
     "llm-sft": "text-generation",
     "llm-preference": "text-generation",
@@ -47,7 +47,7 @@ PIPELINE_TAGS = {
     "audio-classification": "audio-classification",
 }
 
-# Hub'in `model-index` icinde tanidigi metrik tipleri.
+# Metric types the Hub recognizes in `model-index`.
 METRIC_TYPES = {
     "accuracy": "accuracy",
     "f1": "f1",
@@ -90,7 +90,7 @@ UNKNOWN = "not recorded"
 
 
 def _yaml_scalar(value: Any) -> str:
-    """Tek satirlik YAML degeri. Ozel karakter varsa tirnaklanir."""
+    """Single-line YAML value. Quoted if it has special characters."""
     text = str(value)
     if text == "":
         return '""'
@@ -117,7 +117,7 @@ def _slug(value: str) -> str:
 
 
 class _CardContext:
-    """Karti uretmek icin gereken her sey tek yerde toplanir."""
+    """Everything needed to generate the card, gathered in one place."""
 
     def __init__(self) -> None:
         self.model: FineTunedModel
@@ -129,8 +129,8 @@ class _CardContext:
         self.dataset_version: DatasetVersion | None = None
         self.evaluations: list[tuple[EvaluationRun, EvaluationSuite | None]] = []
         self.exports: list[ExportJob] = []
-        # Kaynak ozeti (sure, FLOP, enerji). Tek hesap yolu:
-        # `resources.run_usage` - ekran, rapor ve dosya ayni sayiyi gorur.
+        # Resource summary (duration, FLOPs, energy). Single computation path:
+        # `resources.run_usage` - the screen, the report and the file see the same number.
         self.usage: dict[str, Any] = {}
 
     @property
@@ -153,10 +153,10 @@ class _CardContext:
 
 
 async def load_context(session: AsyncSession, version: ModelVersion) -> _CardContext:
-    """Model versiyonunun soy agaci: model, taban, kosu, is, veri, degerlendirmeler.
+    """Lineage of a model version: model, base, run, job, data, evaluations.
 
-    Kart VE uyum dosyasi bunu kullanir. Iki ayri yukleyici olsaydi biri
-    bir iliskiyi izler, digeri izlemezdi.
+    The card AND the compliance file use this. With two separate loaders one
+    would follow a relation and the other would not.
     """
     context = _CardContext()
     context.version = version
@@ -240,7 +240,7 @@ async def load_context(session: AsyncSession, version: ModelVersion) -> _CardCon
 
 
 def _collect_metrics(context: _CardContext) -> dict[str, float]:
-    """Degerlendirme sonuclarindan sayisal metrikleri toplar."""
+    """Collects numeric metrics from evaluation results."""
     metrics: dict[str, float] = {}
     for evaluation, _suite in context.evaluations:
         for key, value in (evaluation.results_json or {}).items():
@@ -261,8 +261,8 @@ def _frontmatter(context: _CardContext) -> str:
         if context.base_model and context.base_model.license_url:
             lines.append(f"license_link: {_yaml_scalar(context.base_model.license_url)}")
     else:
-        # Lisans bilinmiyorsa `other` yazilir. Uydurma bir lisans adi
-        # (ornegin 'apache-2.0') hukuki olarak yanlis bilgi olurdu.
+        # If the license is unknown, `other` is written. A made-up license name
+        # (for example 'apache-2.0') would be legally wrong information.
         lines.append("license: other")
 
     if context.base_ref:
@@ -284,22 +284,22 @@ def _frontmatter(context: _CardContext) -> str:
 
     tags = ["akort", *_TEMPLATE_TAGS.get(context.template_key or "", ())]
     if context.job is not None and context.job.training_backend == "unsloth":
-        # Hub'daki yerlesik etiket: Unsloth ile egitilmis modeller.
+        # Built-in tag on the Hub: models trained with Unsloth.
         tags.append("unsloth")
     if context.job is not None and (context.config.get("quantization") or "").startswith("4bit"):
         tags.append("4-bit")
     lines += _yaml_list("tags", list(dict.fromkeys(tags)))
 
     if context.dataset is not None:
-        # Veri seti bu platformda yereldir; Hub'da bir karsiligi olmayabilir.
-        # `datasets` alanina yalnizca ADI yazilir, sahte bir Hub kimligi degil.
+        # The dataset is local to this platform; it may have no counterpart on the Hub.
+        # Only its NAME goes into the `datasets` field, not a fake Hub id.
         lines += _yaml_list("datasets", [_slug(context.dataset.name)])
 
     metrics = _collect_metrics(context)
     metric_names = sorted({METRIC_TYPES[k] for k in metrics if k in METRIC_TYPES})
     lines += _yaml_list("metrics", metric_names)
 
-    # model-index YALNIZCA gercek degerlendirme sonucu varsa uretilir.
+    # model-index is produced ONLY if there is a real evaluation result.
     if context.evaluations and metric_names:
         lines += [
             "model-index:",
@@ -328,11 +328,11 @@ def _frontmatter(context: _CardContext) -> str:
     return "\n".join(lines)
 
 
-# --- Govde ------------------------------------------------------------------
+# --- Body -------------------------------------------------------------------
 
 
 def _usage_snippet(context: _CardContext) -> list[str]:
-    """Modelin nasil yuklenecegini gosteren calisir ornek."""
+    """A working example that shows how to load the model."""
     base = context.base_ref or "<base-model>"
     template = context.template_key or ""
 
@@ -423,9 +423,9 @@ def _training_section(context: _CardContext) -> list[str]:
         ("learning_rate", config.get("learning_rate")),
         ("lr_scheduler", config.get("lr_scheduler")),
         ("warmup_ratio", config.get("warmup_ratio")),
-        # `max_steps` verildiyse egitimi o belirler ve `num_epochs` ancak
-        # bir ust sinirdir: 20 adimlik (0.91 epoch) bir kosu kartta
-        # yalnizca "num_epochs 3.0" gorunuyordu.
+        # If `max_steps` is given it decides training and `num_epochs` is only
+        # an upper bound: for a 20-step (0.91 epoch) run the card
+        # showed only "num_epochs 3.0".
         ("max_steps", config.get("max_steps") or None),
         ("num_epochs", config.get("num_epochs")),
         ("per_device_batch_size", config.get("per_device_batch_size")),
@@ -453,8 +453,8 @@ def _training_section(context: _CardContext) -> list[str]:
         run = context.run
         usage = context.usage or {}
         peak = usage.get("peak_memory") or {}
-        # Sayinin neyi olctugu satirin adinda (services/resources.peak_memory_label);
-        # degerler MiB'dir (eskiden "MB" yaziyordu).
+        # What the number measures is in the row's name (services/resources.peak_memory_label);
+        # values are MiB (it used to say "MB").
         peak_names = {
             "process_rss": "Peak process memory (RSS, Apple Silicon unified memory)",
             "process_unified": "Peak training-process memory (allocator + RSS, unified memory)",
@@ -487,8 +487,8 @@ def _training_section(context: _CardContext) -> list[str]:
         measured.append(
             ("Training compute", f"{flops:.3e} FLOP" if isinstance(flops, int | float) else UNKNOWN)
         )
-        # Enerji birinci sinif alan: olculduyse deger ve kapsama,
-        # olculmediyse NEDEN. Bos birakmak "sifir" sanilabilir.
+        # Energy is a first-class field: if measured, the value and coverage;
+        # if not measured, WHY. Leaving it empty could be read as "zero".
         energy = usage.get("energy") or {}
         if energy.get("measured"):
             carbon = energy.get("carbon") or {}
@@ -511,14 +511,14 @@ def _training_section(context: _CardContext) -> list[str]:
                     f"not measured ({energy.get('reason') or 'no power telemetry'})",
                 )
             )
-        # Kokeni acik yaz: "Framework versions" tablosundaki `image_ref`
-        # registry'nin BILDIRDIGI imajdir. Kosu `local-process` ile host
-        # uzerinde yapildiysa o imaj hic calismamistir; ikisini ayirmadan
-        # birakmak karti yaniltici yapar.
+        # State the origin openly: the `image_ref` in the "Framework versions" table
+        # is the image the registry REPORTS. If the run was done on the host with
+        # `local-process`, that image never ran; leaving the two
+        # unseparated makes the card misleading.
         if context.job is not None and context.job.provider_kind:
             measured.append(("Compute provider", f"`{context.job.provider_kind}`"))
         if context.job is not None and context.job.training_backend:
-            # Hangi motorun egittigi (Hugging Face / Unsloth); surumu asagida.
+            # Which engine trained it (Hugging Face / Unsloth); version below.
             measured.append(("Training backend", f"`{context.job.training_backend}`"))
         section += [
             "### Measured during training",
@@ -558,9 +558,9 @@ def _evaluation_section(context: _CardContext) -> list[str]:
         evidence = results.get("evidence") or {}
         lines = evidence.get("lines") or {}
         if lines:
-            # Degerlendirme KOSULLARI sayinin yaninda: kac ornek, hangi
-            # aralik, hangi bolunme. Kosulsuz bir sayi, iki kartta ayni
-            # sayiyi gorup ayni sey olculdu sanilmasina yol acar.
+            # Evaluation CONDITIONS next to the number: how many samples, which
+            # range, which split. A number without conditions makes people see the
+            # same number on two cards and think the same thing was measured.
             evidence_context = evidence.get("context") or {}
             section += [
                 "Evaluation conditions: "
@@ -639,11 +639,11 @@ def _evaluation_section(context: _CardContext) -> list[str]:
 
 
 def _binary_task_lines(results: dict[str, Any]) -> list[str]:
-    """ROC/PR/FPR@TPR HANGI sinif pozitif sayilarak hesaplandi.
+    """WHICH class was taken as positive when computing ROC/PR/FPR@TPR.
 
-    Pozitif sinif yazilmadan bir FPR@TPR sayisi okunamaz: eskiden
-    alfabetik son etiket pozitifti ve `attack/benign` setinde gosterge
-    normal trafik icin hesaplaniyordu.
+    An FPR@TPR number cannot be read without the positive class: previously
+    the alphabetically last label was positive and in an `attack/benign` set the
+    indicator was computed for normal traffic.
     """
     task = results.get("binary_task")
     if not isinstance(task, dict):
@@ -663,11 +663,11 @@ def _binary_task_lines(results: dict[str, Any]) -> list[str]:
 
 
 def _baseline_lines(baseline: dict[str, Any] | None, kind: str | None) -> list[str]:
-    """Baseline karsilastirmasi: metrik, baseline degeri, fark.
+    """Baseline comparison: metric, baseline value, difference.
 
-    Eskiden sozlugun UST anahtarlari tabloya dokuluyordu: `available`
-    (bool, int sayildigi icin) `+1.0000`, `deltas` ham sozluk olarak
-    gorunuyordu. Baseline hesaplanmadiysa nedeni yazilir.
+    Previously the TOP-level keys of the dict were dumped into the table: `available`
+    (counted as int because it is a bool) showed as `+1.0000`, `deltas` as a raw
+    dict. If the baseline was not computed, the reason is written.
     """
     baseline = baseline or {}
     label = baseline.get("kind") or kind or "unknown"
@@ -718,9 +718,9 @@ def _data_section(context: _CardContext) -> list[str]:
     ]
     section = ["## Training data", "", _table(rows), ""]
 
-    # Tek okuyucu: `dataset_facts`. Burada eskiden `stats["label_distribution"]`
-    # okunuyordu; gercek anahtar `aggregate.label_distribution` oldugu icin
-    # bu bolum HICBIR kartta gorunmuyordu.
+    # Single reader: `dataset_facts`. This used to read `stats["label_distribution"]`;
+    # since the real key is `aggregate.label_distribution`
+    # this section showed up on NO card.
     distribution = dataset_facts.label_distribution(version)
     if distribution:
         section += [
@@ -753,8 +753,8 @@ def _limitations_section(context: _CardContext) -> list[str]:
             "redistributing these weights."
         )
     if context.dataset is not None and context.dataset_version is not None:
-        # `stats["leakage_pairs"]` diye bir anahtar YOKTUR; bu uyari hic
-        # tetiklenmiyordu. Gercek deger `leakage.pair_count`.
+        # There is NO key called `stats["leakage_pairs"]`; this warning never
+        # fired. The real value is `leakage.pair_count`.
         leakage = dataset_facts.leakage_pairs(context.dataset_version)
         if leakage > 0:
             points.append(
@@ -773,11 +773,11 @@ def _limitations_section(context: _CardContext) -> list[str]:
 
 
 def _failure_modes_section(context: _CardContext) -> list[str]:
-    """Olculen basarisizlik kipleri: en sik karisan siniflar, en zayif alt grup.
+    """Measured failure modes: most confused classes, weakest subgroup.
 
-    Sayilar karisiklik matrisinden gelir. Hata analizindeki `by_cell`
-    listeleri 20 ornekle KIRPILMISTIR; onlardan sayim yapmak yanlis sayi
-    uretirdi.
+    The numbers come from the confusion matrix. The `by_cell` lists in the error
+    analysis are TRUNCATED to 20 samples; counting from them would produce wrong
+    numbers.
     """
     for evaluation, _suite in context.evaluations:
         results = evaluation.results_json or {}
@@ -821,11 +821,11 @@ def _failure_modes_section(context: _CardContext) -> list[str]:
 
 
 def _not_measured_section(dossier: dict[str, Any]) -> list[str]:
-    """Olculmeyenler, adlariyla.
+    """What was not measured, by name.
 
-    Kart once yalnizca OLCULENI yaziyordu; olculmeyen seyler sessizdi.
-    Okuyan kisi eksigi goremiyordu. Liste uyum dosyasindan gelir ki kart
-    ile dosya "neyin olculmedigi" konusunda ayrismasin.
+    The card used to write only what was MEASURED; things not measured were silent.
+    The reader could not see the gap. The list comes from the compliance file so the
+    card and the file do not diverge on "what was not measured".
     """
     labels = {
         "missing": "missing",
@@ -963,15 +963,14 @@ async def get_or_create_card(session: AsyncSession, version: ModelVersion) -> Mo
 async def card_payload(
     session: AsyncSession, version: ModelVersion, *, persist: bool = False
 ) -> dict[str, Any]:
-    """Kartin guncel hali.
+    """Current state of the card.
 
-    Varsayilan olarak YAZMAZ. Eskiden `GET /model-versions/{id}/card` her
-    okumada karti yeniden uretip veritabanina yaziyordu: gozlemci ya da
-    `read` kapsamli bir token bir okuma ile yazma tetikliyordu. Uretilen
-    metin bellekte hesaplanir; kayitli kart varsa yalnizca elle yapilan
-    duzenleme ondan okunur. Kaydetmek isteyen (versiyon olusturma, durum
-    gecisi, duzenleme) `persist=True` verir ya da `get_or_create_card`
-    cagirir.
+    Does NOT WRITE by default. Previously `GET /model-versions/{id}/card` regenerated
+    the card on every read and wrote it to the database: a viewer or a token with
+    `read` scope triggered a write with a read. The generated text is computed in
+    memory; if a stored card exists only the manual edit is read from it. A caller
+    that wants to save (version creation, state transition, edit) passes
+    `persist=True` or calls `get_or_create_card`.
     """
     if persist:
         card = await get_or_create_card(session, version)

@@ -1,15 +1,15 @@
 /**
- * Degerlendirme seti olusturma penceresinin gelismis ayarlari ve onlarin
- * `metric_config` yamasi (sunucu kurallari: services/judge.resolve).
+ * Advanced settings of the create-evaluation-set dialog and their
+ * `metric_config` patch (server rules: services/judge.resolve).
  */
 
-/** Rubrigin bir olcutu (`metric_config.judge.rubric[]`). */
+/** One criterion of the rubric (`metric_config.judge.rubric[]`). */
 export interface RubricItem {
   key: string
   description: string
 }
 
-/** Set olusturma penceresinin gelismis ayarlari. Bos alan gonderilmez. */
+/** Advanced settings of the create-set dialog. Empty fields are not sent. */
 export interface SuiteSettings {
   split: 'test' | 'validation'
   maxSamples: number | null
@@ -36,12 +36,13 @@ export const DEFAULT_SUITE_SETTINGS: SuiteSettings = {
   scaleMax: 5,
 }
 
-/** Sunucunun rubrik kurallari (`services/judge.resolve`): 1-6 olcut, olcek 1-10. */
+/** The server's rubric rules (`services/judge.resolve`): 1-6 criteria, scale 1-10. */
 export const RUBRIC_MAX = 6
 
 /**
- * Gelismis ayarlarin `metric_config` yamasi. Yalnizca gorev tipinde anlamli
- * olan ve doldurulmus alanlar yazilir; gerisi sunucu varsayilanina kalir.
+ * The `metric_config` patch of the advanced settings. Only fields that are
+ * meaningful for the task type and filled in are written; the rest is left to
+ * the server default.
  */
 export function buildSuiteConfig(
   taskType: string,
@@ -57,8 +58,8 @@ export function buildSuiteConfig(
       config.judge = {
         enabled: true,
         base_model_id: settings.judgeModelId || null,
-        // Tamamen bos satir atilir; yarim satir sunucuya gider ve reddedilir
-        // (pencere bunu `judgeProblem` ile once soyler).
+        // A fully empty row is dropped; a half-filled row goes to the server and is
+        // rejected (the dialog says so beforehand with `judgeProblem`).
         rubric: settings.rubric
           .map((item) => ({ key: item.key.trim(), description: item.description.trim() }))
           .filter((item) => item.key || item.description),
@@ -73,7 +74,7 @@ export function buildSuiteConfig(
   return config
 }
 
-/** Yargic acikken eksik olan (gonderilirse sunucunun reddedecegi) ilk sey. */
+/** The first thing missing while the judge is on (the server would reject it if sent). */
 export function judgeProblem(settings: SuiteSettings): string | null {
   if (!settings.judgeEnabled) return null
   if (!settings.judgeModelId) return 'evaluations.suiteSettings.judgeModelMissing'

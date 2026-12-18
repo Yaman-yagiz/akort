@@ -1,18 +1,18 @@
-"""Uygulama sirlarinin sifrelenmesi (Bolum 13.1).
+"""Encryption of application secrets (Section 13.1).
 
-Kullanicinin arayuzden girdigi kimlik bilgileri (Hugging Face token'i gibi)
-veritabaninda DUZ METIN olarak durmaz. Sifreleme ana anahtari `ENCRYPTION_KEY`
-(bos ise eski kurulumlarla uyum icin `SECRET_KEY`); amaca ozel alt anahtarlar
-HKDF ile turetilir. Oturum imzasi (`SECRET_KEY`) ile sir sifrelemesi ayri
-anahtarlardir: biri dondurulunca digeri etkilenmez.
+Credentials the user enters in the UI (such as a Hugging Face token) are not
+stored as PLAIN TEXT in the database. The master encryption key is `ENCRYPTION_KEY`
+(if empty, `SECRET_KEY` for compatibility with older installs); purpose-specific
+subkeys are derived with HKDF. Session signing (`SECRET_KEY`) and secret
+encryption use separate keys: rotating one does not affect the other.
 
-Dondurme: `ENCRYPTION_KEY_PREVIOUS` (ve `ENCRYPTION_KEY` yeni verildiyse
-`SECRET_KEY`) yalnizca COZMEDE denenir; `rotate_ciphertext` kaydi guncel
-anahtara tasir (`python -m app.cli rotate-secrets`).
+Rotation: `ENCRYPTION_KEY_PREVIOUS` (and `SECRET_KEY` if `ENCRYPTION_KEY` was
+newly set) are tried only for DECRYPTION; `rotate_ciphertext` moves a record to
+the current key (`python -m app.cli rotate-secrets`).
 
-Fernet secildi cunku: AES-128-CBC + HMAC-SHA256, anahtar dondurme destegi ve
-zaman damgasi iceren, hazir ve denenmis bir yapidir. Elle nonce/IV yonetimi
-gerektiren bir sema yazmak bu proje icin gereksiz bir risk olurdu.
+Fernet was chosen because it is a ready-made, proven construction: AES-128-CBC +
+HMAC-SHA256, with key rotation support and a timestamp. Writing a scheme that
+needs manual nonce/IV handling would be an unnecessary risk for this project.
 """
 
 from __future__ import annotations
@@ -25,23 +25,23 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app.core.config import settings
 
-# Farkli amaclar icin ayni ana anahtardan farkli alt anahtarlar turetilir;
-# JWT imzasiyla sir sifrelemesi ayni baytlari paylasmaz.
+# Different subkeys are derived from the same master key for different purposes;
+# JWT signing and secret encryption do not share the same bytes.
 _INFO = b"mtp.managed-secrets.v1"
 
 
 def hkdf(master: bytes, info: bytes) -> bytes:
-    """Ana anahtardan amaca ozel 32 baytlik alt anahtar (HKDF-SHA256)."""
+    """Purpose-specific 32-byte subkey from the master key (HKDF-SHA256)."""
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(master)
 
 
 def encryption_masters() -> list[bytes]:
-    """Sifreleme ana anahtarlari: once guncel, sonra yalnizca cozmede denenenler."""
+    """Encryption master keys: the current one first, then decrypt-only ones."""
     current = settings.encryption_key.get_secret_value()
     legacy = settings.secret_key.get_secret_value()
     keys = [current or legacy]
-    # Onceki anahtar ve - ENCRYPTION_KEY yeni verildiyse - eski kayitlarin
-    # sifrelendigi SECRET_KEY.
+    # The previous key and - if ENCRYPTION_KEY was newly set - the SECRET_KEY
+    # that older records were encrypted with.
     for extra in (settings.encryption_key_previous.get_secret_value(), legacy if current else ""):
         if extra and extra not in keys:
             keys.append(extra)
@@ -49,22 +49,22 @@ def encryption_masters() -> list[bytes]:
 
 
 def derive_key(info: bytes) -> bytes:
-    """Guncel sifreleme ana anahtarindan amaca ozel alt anahtar."""
+    """Purpose-specific subkey from the current encryption master key."""
     return hkdf(encryption_masters()[0], info)
 
 
 def derive_keys(info: bytes) -> list[bytes]:
-    """Guncel ve dogrulamada kabul edilen butun alt anahtarlar (guncel ilk)."""
+    """The current subkey and all subkeys accepted for verification (current first)."""
     return [hkdf(master, info) for master in encryption_masters()]
 
 
 def _fernet(info: bytes = _INFO) -> MultiFernet:
-    # MultiFernet guncel anahtarla sifreler, hepsiyle cozer.
+    # MultiFernet encrypts with the current key and decrypts with all of them.
     return MultiFernet([Fernet(base64.urlsafe_b64encode(key)) for key in derive_keys(info)])
 
 
 def rotate_ciphertext(payload: bytes | None, *, purpose: bytes = _INFO) -> bytes | None:
-    """Kaydi guncel anahtarla yeniden sifreler; cozulemiyorsa None (dokunulmaz)."""
+    """Re-encrypt a record with the current key; None if it cannot be decrypted (untouched)."""
     if not payload:
         return None
     try:
@@ -74,10 +74,10 @@ def rotate_ciphertext(payload: bytes | None, *, purpose: bytes = _INFO) -> bytes
 
 
 def encrypt_secret(value: str, *, purpose: bytes = _INFO) -> bytes:
-    """Duz metni sifreler. Bos deger sifrelenmez.
+    """Encrypt plain text. An empty value is not encrypted.
 
-    `purpose`: alt anahtarin amaci (or. MFA sirlari kurum token'lariyla ayni
-    anahtari paylasmaz).
+    `purpose`: the purpose of the subkey (e.g. MFA secrets do not share a key
+    with organization tokens).
     """
     if not value:
         raise ValueError("Bos sir sifrelenemez.")
@@ -85,11 +85,11 @@ def encrypt_secret(value: str, *, purpose: bytes = _INFO) -> bytes:
 
 
 def decrypt_secret(payload: bytes | None, *, purpose: bytes = _INFO) -> str | None:
-    """Sifreli degeri cozer.
+    """Decrypt an encrypted value.
 
-    `SECRET_KEY` degistiginde veya kayit bozuldugunda None doner; cagiran
-    taraf bunu "sir tanimli degil" olarak ele alir ve kullaniciyi yeniden
-    girmeye yonlendirir. Hatanin kendisi loglanmaz: icerik sizabilir.
+    Returns None when `SECRET_KEY` changed or the record is corrupt; the caller
+    treats this as "secret not set" and asks the user to enter it again.
+    The error itself is not logged: it could leak content.
     """
     if not payload:
         return None
@@ -100,10 +100,10 @@ def decrypt_secret(payload: bytes | None, *, purpose: bytes = _INFO) -> str | No
 
 
 def secret_hint(value: str, *, visible: int = 4) -> str:
-    """Kullanicinin dogru token'i girdigini anlamasi icin maskeli ipucu.
+    """Masked hint so the user can tell the right token was entered.
 
-    Yalnizca SON birkac karakter gosterilir; bu, token'i yeniden olusturmaya
-    yetmez ama "hangi token yuklu" sorusunu yanitlar.
+    Only the LAST few characters are shown; that is not enough to rebuild the
+    token but answers the question "which token is loaded".
     """
     tail = value[-visible:] if len(value) > visible else ""
     return f"{'•' * 8}{tail}"

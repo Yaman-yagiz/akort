@@ -105,25 +105,25 @@ import type { Checkpoint, GpuDevice, JobDetail, ResourceUsage } from '@/lib/type
 
 const ACTIVE_STATUSES = new Set(['queued', 'preparing', 'running'])
 
-/** `?tab=` ile acilabilen sekmeler (or. uyum dosyasindan "Kosu raporunu ac"). */
+/** Tabs that can be opened with `?tab=` (e.g. "Kosu raporunu ac" from the compliance file). */
 const RUN_TABS = new Set(['live', 'evidence', 'report', 'logs', 'checkpoints', 'samples', 'config'])
 
-/** Degerlendirme diyaloguna gidecek hedef: versiyon ya da checkpoint. */
+/** Target for the evaluation dialog: a version or a checkpoint. */
 interface EvaluateTarget {
   versionId?: string
   checkpointId?: string
   label: string
 }
 
-/** Sunucunun checkpoint silmeyi reddetme nedeni (satir ustunde kalici gosterilir). */
+/** Why the server refused to delete a checkpoint (shown persistently above the row). */
 interface DeleteRefusal {
   step: number
   message: string
-  /** En iyi checkpoint reddinde acik onayla yeniden deneme bilgisi. */
+  /** Info for retrying with explicit confirmation after a best-checkpoint rejection. */
   retryBest?: { checkpoint: Checkpoint; confirmName: string; reason: string }
 }
 
-// Birlesik bellekte "VRAM" ayri bir sayac degildir; etiket "Tepe bellek" olur.
+// On unified memory "VRAM" is not a separate counter; the label becomes "Tepe bellek".
 const UNIFIED_PEAK_KINDS = new Set(['process_rss', 'process_unified', 'unified_device_delta'])
 
 export default function RunDetailPage() {
@@ -131,7 +131,7 @@ export default function RunDetailPage() {
   const { jobId } = useParams<{ jobId: string }>()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  // Kart satiri yalnizca birden fazla GPU'lu makinede (services/gpu_devices).
+  // The card row only on machines with more than one GPU (services/gpu_devices).
   const { data: gpuDevices } = useGpuDevices()
   const autoScroll = useUiStore((state) => state.logAutoScroll)
   const setAutoScroll = useUiStore((state) => state.setLogAutoScroll)
@@ -145,9 +145,9 @@ export default function RunDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [evaluateTarget, setEvaluateTarget] = useState<EvaluateTarget | null>(null)
   const [versionDialog, setVersionDialog] = useState<{ checkpointId?: string } | null>(null)
-  // SSE baglantisi acikken is ve checkpoint'ler YOKLANMAZ: durum, asama ve
-  // checkpoint olaylari akistan gelir ve ilgili sorguyu tazeler. Baglanti
-  // koparsa yoklama geri acilir.
+  // While the SSE connection is open, the job and checkpoints are NOT polled: status, stage
+  // and checkpoint events come from the stream and refresh the related query. If the
+  // connection drops, polling turns back on.
   const [streamConnected, setStreamConnected] = useState(false)
 
   const {
@@ -156,7 +156,7 @@ export default function RunDetailPage() {
     error,
     refetch,
   } = useJob(jobId, {
-    // Hukumden sonra son-islem bitene kadar da izlenir (`post_processed_at`).
+    // After the verdict it is also watched until post-processing ends (`post_processed_at`).
     refetchInterval: (query) =>
       livePollInterval(
         ACTIVE_STATUSES.has(query.state.data?.status ?? '') ||
@@ -165,8 +165,8 @@ export default function RunDetailPage() {
         5000,
       ),
   })
-  // Dugmeler kosunun projesindeki yetkiye gore (RBAC); karar sunucudadir.
-  // Checkpoint ve kosu silme `training:delete` (bakimci, sahip, yonetici).
+  // Buttons follow the permissions in the run's project (RBAC); the server decides.
+  // Deleting checkpoints and runs needs `training:delete` (maintainer, owner, admin).
   const jobProjectId = job?.project_id
   const canTrain = useAuthStore((state) => state.can('training:run', jobProjectId))
   const canDelete = useAuthStore((state) => state.can('training:delete', jobProjectId))
@@ -178,19 +178,20 @@ export default function RunDetailPage() {
   const isCompleted = job?.status === 'completed'
   const failed = job?.status === 'failed' || job?.status === 'orphaned'
   const postProcessingFailed = isCompleted && job?.error_code === 'post_processing'
-  // Hukum son-islemden ONCE gelir: model versiyonu birkac saniye sonra yazilir.
-  // Akis o ana kadar acik kalir; yoksa sayfa "versiyon yok" der ve kullanici
-  // ikinci bir versiyon olusturabilirdi (canli, Arch 2026-10-25).
+  // The verdict arrives BEFORE post-processing: the model version is written a few seconds later.
+  // The stream stays open until then; otherwise the page says "no version" and the user
+  // could create a second version (live, Arch 2026-10-25).
   const postProcessing = usePostProcessingWait(job)
 
   const invalidateOnEvent = useRunStreamInvalidation(jobId, runId)
   const stream = useRunStream(runId, isActive || postProcessing, { onEvent: invalidateOnEvent })
-  // Tepe bellegin neyi olctugu (services/resources.peak_memory_label).
+  // What peak memory measures (services/resources.peak_memory_label).
   const peakKind = job?.run?.resource_usage?.peak_memory?.kind ?? null
   const peakLabel = job?.run?.resource_usage?.peak_memory?.label ?? null
   useEffect(() => setStreamConnected(stream.connected), [stream.connected])
   const { data: storedMetrics } = useRunMetrics(runId, { enabled: Boolean(runId) })
-  // Kosan egitimde de cekilir: sayfaya donuldugunde gecmis canli akisla birlesir.
+  // Fetched for a running training too: on returning to the page, history merges with the
+  // live stream.
   const { data: storedLogs } = useRunLogs(runId, { enabled: Boolean(runId) })
   const { data: errorLogs } = useRunErrorLogs(runId, failed || postProcessingFailed)
   const { data: checkpoints } = useRunCheckpoints(runId, {
@@ -227,10 +228,10 @@ export default function RunDetailPage() {
   }
 
   /**
-   * Devam, iptal ve yeniden uretim paketi istekleri reddedilince neden
-   * gosterilir. Eskiden `mutateAsync`/`api.get` sonucu yakalanmiyordu: ret
-   * (or. checkpoint silinmis, yetki yok) sessizce yutuluyor, dugme hicbir
-   * sey yapmamis gibi kaliyordu.
+   * Shows why resume, cancel and reproduction-bundle requests were rejected.
+   * The `mutateAsync`/`api.get` result used to be uncaught: a rejection
+   * (e.g. checkpoint deleted, no permission) was swallowed silently and the
+   * button looked like it did nothing.
    */
   function failToast(exception: unknown) {
     toast('danger', exception instanceof ApiError ? exception.message : t('errors.unknown'))
@@ -245,7 +246,7 @@ export default function RunDetailPage() {
     }
   }
 
-  /** Sunucunun ret kodunu arayuz diliyle anlatir; bilinmeyen kodda sunucu metni. */
+  /** Explains the server's rejection code in the UI language; server text for unknown codes. */
   function refusalMessage(exception: unknown): string {
     if (!(exception instanceof ApiError)) return t('errors.unknown')
     if (exception.code === 'checkpoint_protected')
@@ -277,15 +278,15 @@ export default function RunDetailPage() {
     } catch (exception) {
       const message = refusalMessage(exception)
       toast('danger', t('training.checkpointDeleteRefused', { step: checkpoint.step }), message)
-      // Ad yanlis yazildiysa diyalog acik kalir; diger retlerde neden
-      // tablonun ustunde kalici gorunur (toast kaybolur).
+      // If the name was mistyped the dialog stays open; for other rejections the
+      // reason stays visible above the table (a toast disappears).
       if (exception instanceof ApiError && exception.code === 'confirmation_mismatch') return
       setCheckpointToDelete(null)
       setDeleteRefusal({
         step: checkpoint.step,
         message,
-        // En iyi checkpoint bilincli olarak silinebilir (ornegin versiyonu
-        // arsivlenmis bir kosunun alani); ikinci, acik bir onay ister.
+        // The best checkpoint can be deleted on purpose (e.g. space held by a run whose
+        // version is archived); it needs a second, explicit confirmation.
         retryBest:
           exception instanceof ApiError && exception.code === 'checkpoint_best'
             ? { checkpoint, confirmName, reason }
@@ -330,8 +331,8 @@ export default function RunDetailPage() {
   const savedStep = isActive
     ? null
     : savedModelStep(primary, usableCheckpoints, currentStep, patience)
-  // Sunucu `source_run_id` ile suzer; eski bir sunucu suzgeci yok sayarsa
-  // baska kosunun versiyonu burada gorunmesin diye istemcide de suzulur.
+  // The server filters by `source_run_id`; the client filters too, so another run's
+  // version does not show here if an old server ignores the filter.
   const latestVersion = runVersions?.items.find((version) => version.source_run_id === runId)
   const taskType = templates?.find((template) => template.key === job?.template_key)?.task_type
 
@@ -449,9 +450,9 @@ export default function RunDetailPage() {
       cell: (row) =>
         (canTrain || canAddVersion || canEvaluateRun || canDelete) && (
           <div className="flex justify-end gap-1">
-            {/* Checkpoint'ten versiyon ve degerlendirme (R4): kosu bitmeden
-                checkpoint'ler donebilir, bu yuzden yalnizca etkin olmayan
-                kosuda ve silinmemis checkpoint'te. */}
+            {/* Version and evaluation from a checkpoint (R4): checkpoints can
+                rotate before the run ends, so only on an inactive run and
+                on a checkpoint that is not deleted. */}
             {!isActive && !row.deleted_at && (
               <>
                 {canAddVersion && (
@@ -483,8 +484,8 @@ export default function RunDetailPage() {
                 )}
               </>
             )}
-            {/* Erisilebilir ad hangi checkpoint oldugunu soyler: satirlarda
-                ayni "Korumaya al" adiyla onlarca dugme vardi. */}
+            {/* The accessible name says which checkpoint it is: rows had
+                dozens of buttons with the same "Korumaya al" name. */}
             {canTrain && (
               <>
                 <Button
@@ -516,9 +517,9 @@ export default function RunDetailPage() {
                 </Button>
               </>
             )}
-            {/* Silme: `training:delete` (sunucu kurali) ve biten kosuda.
-                Korunan/en iyi/versiyona bagli checkpoint'i sunucu reddeder;
-                neden tablonun ustunde gosterilir. */}
+            {/* Delete: `training:delete` (server rule) and on a finished run.
+                The server rejects a kept/best/version-linked checkpoint;
+                the reason is shown above the table. */}
             {canDelete && !isActive && !row.deleted_at && (
               <Button
                 size="sm"
@@ -580,7 +581,7 @@ export default function RunDetailPage() {
           <div className="flex items-center gap-1.5">
             <JobStatusBadge status={job.status} />
             {job.is_mock && <MockBadge />}
-            {/* Egitim arka ucu: Unsloth kosusu ayri imajda ve kendi cekirdekleriyle. */}
+            {/* Training backend: an Unsloth run is in a separate image with its own kernels. */}
             {job.training_backend && (
               <Badge
                 tone={job.training_backend === 'unsloth' ? 'data' : 'neutral'}
@@ -630,7 +631,7 @@ export default function RunDetailPage() {
               </Button>
             )}
             {resumeButton}
-            {/* Bitmis (iptal, basarisiz, tamamlanmis) egitimi `training:delete` siler. */}
+            {/* `training:delete` deletes a finished (cancelled, failed, completed) training. */}
             {canDelete && !isActive && (
               <Button size="sm" variant="danger" onClick={() => setDeleteOpen(true)}>
                 <Trash2 className="h-3.5 w-3.5" />
@@ -641,7 +642,7 @@ export default function RunDetailPage() {
         }
       />
       <PageBody className="space-y-4">
-        {/* Asama rayi (R9a): kosunun nerede oldugu tek bakista. */}
+        {/* Stage rail (R9a): where the run is, at a glance. */}
         <RunStageRail
           stage={stream.stage ?? job.stage}
           status={job.status}
@@ -693,8 +694,8 @@ export default function RunDetailPage() {
         )}
 
         {isCompleted && (
-          /* Sonraki adim (R2): versiyon yoksa "Versiyon olustur" birincil;
-             versiyon varsa "Degerlendir" birincil. */
+          /* Next step (R2): with no version "Versiyon olustur" is primary;
+             with a version "Degerlendir" is primary. */
           <NextStepsStrip
             hint={
               job.is_mock
@@ -795,8 +796,8 @@ export default function RunDetailPage() {
               />
             </>
           ) : (
-            /* Bitmis kosuda "Tahmini kalan 0 sn" anlamsizdi: toplam sure ve
-               birincil metrik gosterilir (R9a). */
+            /* On a finished run "Tahmini kalan 0 sn" was meaningless: total time and
+               the primary metric are shown (R9a). */
             <>
               <Stat
                 label={t('flows.stats.totalDuration')}
@@ -846,8 +847,8 @@ export default function RunDetailPage() {
                 ? t('training.peakMemory')
                 : t('training.peakVram')
             }
-            // Tepe deger kosunun kaydidir; eskiden son telemetri ornegi (anlik
-            // kullanim) "tepe" diye gosteriliyordu.
+            // The peak value is the run's record; the last telemetry sample (current
+            // usage) used to be shown as "peak".
             value={formatVram(job.run?.peak_vram_mb ?? null)}
             hint={
               <span className="flex flex-col gap-0.5">
@@ -886,8 +887,8 @@ export default function RunDetailPage() {
         <Tabs
           active={tab}
           onChange={setTab}
-          // Asamali acim: karar icin gereken uc sekme onde, ham kayitlar
-          // bir tik derinde. Yedi sekme esit agirlikta duruyordu.
+          // Progressive disclosure: the three tabs needed for a decision up front, raw
+          // records one click deeper. Seven tabs stood with equal weight.
           tabs={[
             { key: 'live', label: t('training.metrics') },
             { key: 'evidence', label: t('evidence.tab') },
@@ -904,8 +905,8 @@ export default function RunDetailPage() {
 
         {tab === 'live' && (
           <div className="grid gap-4 lg:grid-cols-2">
-            {/* Gruplu grafikler (R8a): birincil metrik basta, sistem
-                sayilari ayri ve kapali grupta. */}
+            {/* Grouped charts (R8a): primary metric first, system
+                counters in a separate, collapsed group. */}
             <RunMetricPanels series={metricSeries} primary={primary} xLabel={t('training.step')} />
 
             <Panel className="lg:col-span-2">
@@ -1047,7 +1048,7 @@ export default function RunDetailPage() {
                       label: t('infrastructure.provider'),
                       value: <Code>{job.provider_kind}</Code>,
                     },
-                    // Birden fazla GPU'lu makinede kosunun karti ve istek.
+                    // On machines with more than one GPU, the run's card and request.
                     ...(gpuDevices?.multi_gpu
                       ? [
                           {
@@ -1083,8 +1084,8 @@ export default function RunDetailPage() {
           (job.run ? (
             <RunReportTab runId={job.run.id} usage={job.run.resource_usage} />
           ) : (
-            // Kuyrukta bekleyen bir is henuz kosu uretmemistir; sessiz bos
-            // ekran yerine nedeni soylenir.
+            // A job waiting in the queue has not produced a run yet; the reason is
+            // stated instead of a silent empty screen.
             <EmptyState title={t('training.notStarted')} />
           ))}
       </PageBody>
@@ -1098,7 +1099,7 @@ export default function RunDetailPage() {
         requireReason
         loading={cancelJob.isPending}
         onConfirm={async (_name, reason) => {
-          // Reddedilen iptalde pencere ve yazilan gerekce korunur; neden bildirilir.
+          // On a rejected cancel the dialog and the typed reason are kept; the reason is reported.
           try {
             await cancelJob.mutateAsync({ jobId: job.id, reason })
             toast('info', t('training.cancelled'))
@@ -1173,12 +1174,12 @@ export default function RunDetailPage() {
 }
 
 /**
- * Koşu raporu ve kaynak tüketimi.
+ * Run report and resource consumption.
  *
- * Kaynak özeti, kaydedilmiş alanlardan türetilir; yeni bir ölçüm yapılmaz.
- * Enerji ancak telemetri koşunun tamamına yakınını kapsadığında toplam
- * olarak raporlanır — koşunun %5'ini ölçüp tamamını söylemek, ölçülmemiş
- * bir değeri ölçülmüş gibi göstermektir.
+ * The resource summary is derived from recorded fields; no new measurement is made.
+ * Energy is reported as a total only when telemetry covers nearly the whole
+ * run — measuring 5% of the run and stating the whole is presenting an
+ * unmeasured value as measured.
  */
 function RunReportTab({ runId, usage }: { runId: string; usage?: ResourceUsage }) {
   const { t } = useTranslation()
@@ -1277,7 +1278,7 @@ function RunReportTab({ runId, usage }: { runId: string; usage?: ResourceUsage }
           {isLoading ? (
             <LoadingPanel rows={8} />
           ) : error && !data ? (
-            // Rapor alinamazsa nedeni yazar; eskiden "bos" denip gecilirdi.
+            // If the report cannot be fetched it says why; it used to just say "empty".
             <PageError error={error} onRetry={() => void refetch()} />
           ) : (
             <pre className="whitespace-pre-wrap font-mono text-2xs leading-relaxed text-ink-muted">
@@ -1290,7 +1291,7 @@ function RunReportTab({ runId, usage }: { runId: string; usage?: ResourceUsage }
   )
 }
 
-/** Kosunun karti: "GPU 1 · RTX 3060 (Otomatik)"; henuz yerlesmediyse istek. */
+/** The run's card: "GPU 1 · RTX 3060 (Otomatik)"; the request if not placed yet. */
 function runDeviceText(job: JobDetail, devices: GpuDevice[], t: TFunction): string {
   const placed = job.run?.device_index ?? null
   const requested = job.requested_device_index ?? null

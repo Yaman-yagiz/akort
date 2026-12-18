@@ -6,10 +6,10 @@ import { useDeleteView, useSaveView, useSavedViews } from '@/hooks/queries'
 import { ApiError } from '@/lib/api'
 
 /**
- * Kayitli gorunumler: bir sayfanin filtrelerini adlandirip geri cagirma.
+ * Saved views: name a page's filters and recall them.
  *
- * Kullaniciya ozeldir. Ayni adla kaydetmek ikinci bir kopya degil,
- * guncellemedir.
+ * Per user. Saving under the same name updates the view rather than creating
+ * a second copy.
  */
 export function SavedViewsControl({
   page,
@@ -74,7 +74,7 @@ export function SavedViewsControl({
           onClick={() =>
             remove.mutate(active, {
               onSuccess: () => setActive(''),
-              // Ret eskiden sessizdi: gorunum listede kaliyor, neden yazmiyordu.
+              // A rejection used to be silent: the view stayed in the list and no reason was shown.
               onError: (error) =>
                 toast(
                   'danger',

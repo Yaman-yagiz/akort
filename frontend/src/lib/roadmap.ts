@@ -1,11 +1,11 @@
 import type { DashboardLifecycle } from './types'
 
 /**
- * "Ilk modelinize 5 adim" yol haritasi (Panel).
+ * The "Ilk modelinize 5 adim" (5 steps to your first model) roadmap (Dashboard).
  *
- * Adim durumlari YALNIZCA sunucunun saydigi gercek kayitlardan hesaplanir;
- * sahte ilerleme yoktur. Ilk eksik adim `current` olur ve tek birincil
- * eylemi tasir; sonrakiler `locked` kalir ("once X").
+ * Step states are computed ONLY from real records counted by the server; there
+ * is no fake progress. The first missing step becomes `current` and carries the
+ * single primary action; the following ones stay `locked` ("first X").
  */
 
 export type RoadmapStepKey = 'project' | 'data' | 'train' | 'evaluate' | 'export'
@@ -14,19 +14,19 @@ export type RoadmapStepState = 'done' | 'current' | 'locked'
 export interface RoadmapStep {
   key: RoadmapStepKey
   state: RoadmapStepState
-  /** Adimi tamamlayan kayit sayisi (proje adiminda 0/1). */
+  /** Number of records that complete the step (0/1 for the project step). */
   count: number
-  /** Birincil eylemin gidecegi yer. */
+  /** Where the primary action leads. */
   href: string
-  /** Adima ozgu durum: ornegin veri var ama hazir versiyon yok. */
+  /** Step-specific state: e.g. there is data but no ready version. */
   variant?: 'pendingValidation' | 'noVersion'
 }
 
 export interface RoadmapInput {
   hasProject: boolean
-  /** Eski sunucu bu alani gondermez; o zaman yol haritasi cizilmez. */
+  /** An old server does not send this field; then the roadmap is not drawn. */
   lifecycle: DashboardLifecycle | null | undefined
-  /** Projede (hazir olsun olmasin) veri seti sayisi. */
+  /** Number of datasets in the project (ready or not). */
   datasetCount: number
 }
 
@@ -42,7 +42,7 @@ export const ROADMAP_ORDER: RoadmapStepKey[] = ['project', 'data', 'train', 'eva
 export function computeRoadmap(input: RoadmapInput): Roadmap | null {
   const { lifecycle } = input
   if (!input.hasProject) {
-    // Proje yoksa sonraki adimlarin sayilari anlamsizdir.
+    // Without a project the counts of the later steps are meaningless.
     const steps = ROADMAP_ORDER.map<RoadmapStep>((key, index) => ({
       key,
       state: index === 0 ? 'current' : 'locked',
@@ -72,13 +72,13 @@ export function computeRoadmap(input: RoadmapInput): Roadmap | null {
     } else state = 'locked'
     const step: RoadmapStep = { key, state, count, href: HREFS[key] }
     if (key === 'data' && count === 0 && input.datasetCount > 0) {
-      // Veri seti var ama hicbiri hazir degil: yeni veri yuklemek degil,
-      // dogrulamayi tamamlamak gerekir.
+      // There are datasets but none is ready: what is needed is to finish
+      // validation, not to upload new data.
       step.variant = 'pendingValidation'
       step.href = '/app/datasets'
     }
     if (key === 'export' && count === 0 && lifecycle.model_versions === 0) {
-      // Disa aktarim bir model versiyonu ister; versiyon yoksa yol egitimden gecer.
+      // Export needs a model version; without a version the path goes through training.
       step.variant = 'noVersion'
       step.href = '/app/runs'
     }

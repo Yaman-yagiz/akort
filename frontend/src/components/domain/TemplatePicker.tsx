@@ -9,12 +9,12 @@ import { useAuthStore } from '@/store/auth'
 import { templateName } from '@/lib/templateName'
 
 /**
- * Gorev kartlari: 12 sablon aciklamasiz bir acilir listede duruyordu.
- * Kartlar modaliteye gore gruplanir; her kart bir satir "ne ise yarar"
- * aciklamasi ve bu projedeki uyumlu veri seti sayisini tasir.
+ * Task cards: the 12 templates sat in a dropdown without descriptions.
+ * Cards are grouped by modality; each card carries a one-line "what it is for"
+ * description and the number of compatible datasets in this project.
  *
- * Erisilebilirlik: tek bir `radiogroup`; ok tuslari secimi kartlar arasinda
- * gezdirir, yalnizca secili kart sekme sirasindadir (dolasan tabindex).
+ * Accessibility: a single `radiogroup`; arrow keys move the selection between
+ * cards, only the selected card is in the tab order (roving tabindex).
  */
 export function TemplatePicker({
   templates,

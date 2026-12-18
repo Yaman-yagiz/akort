@@ -3,12 +3,12 @@ import { Field, Select } from '@/components/ui'
 import { gpuDeviceLabel, type GpuDeviceChoice } from '@/lib/gpuDevices'
 
 /**
- * Birden fazla GPU'lu makinede isin karti (`services/gpu_devices`).
+ * The job's card on a machine with more than one GPU (`services/gpu_devices`).
  *
- * Tek kartli makinede (Arch RTX 4060, DGX Spark GB10) hic cizilmez: secilecek
- * bir sey yoktur ve is o kartta kosar. "Otomatik" (null) isi en cok bos yeri
- * olan karta yerlestirir; belirli bir kart secilirse is yalnizca o kartta
- * kosar, o kart doluysa bekler.
+ * On a single-card machine (Arch RTX 4060, DGX Spark GB10) it is not drawn at
+ * all: there is nothing to choose and the job runs on that card. "Automatic"
+ * (null) places the job on the card with the most free memory; if a specific
+ * card is chosen, the job runs only on that card and waits if it is full.
  */
 export function GpuDeviceSelect({
   devices,

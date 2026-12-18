@@ -54,7 +54,7 @@ const INFRASTRUCTURE = {
   active_job: null,
 }
 
-/** Sunucu sayfalamasini taklit eden kullanici listesi. */
+/** User list that mimics server pagination. */
 function settingsApi(users: User[], routes: Record<string, unknown> = {}) {
   return stubApi({
     'GET /v1/users': (call: RecordedCall) => {
@@ -135,7 +135,7 @@ describe('SettingsPage', () => {
       current_password: 'eski-1',
       new_password: 'kisa-ama-uzun',
     })
-    // Sunucu butun oturumlari kapatir; bu oturum yeni belirteclerle surer.
+    // The server closes all sessions; this session continues with new tokens.
     expect(localStorage.getItem('akort.access_token')).toBe('yeni-erisim')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -206,7 +206,7 @@ describe('SettingsPage', () => {
     expect(within(row).getByText(t('settings.roleNames.viewer'))).toBeInTheDocument()
     expect(userQueries(calls).length).toBeGreaterThan(before)
 
-    // Basaridan sonra form bos acilir.
+    // After success the form opens empty.
     await userEvent.click(screen.getByRole('button', { name: t('settings.createUser') }))
     expect(
       within(await screen.findByRole('dialog')).getByLabelText(`${t('auth.email')}*`),
@@ -246,10 +246,10 @@ describe('SettingsPage', () => {
     const can = await rowOf(CAN.email)
     expect(within(can).getByText(t('settings.mfa.ssoBadge'))).toBeInTheDocument()
     expect(within(can).getByText(t('app.no'))).toBeInTheDocument()
-    // MFA'si olmayan hesapta sifirlama dugmesi yok.
+    // No reset button on an account without MFA.
     expect(within(can).queryByRole('button', { name: t('settings.mfa.adminReset') })).toBeNull()
 
-    // Sistem paneli: nabzi taze dugumun GPU'su (listenin ilki degil).
+    // System panel: the GPU of the node with a fresh heartbeat (not the first in the list).
     expect(await screen.findByText('RTX 4060 Laptop')).toBeInTheDocument()
     expect(screen.queryByText('GTX 1080')).toBeNull()
     expect(screen.getByText('local-process')).toBeInTheDocument()
@@ -271,7 +271,7 @@ describe('SettingsPage', () => {
     )
     const dialog = await screen.findByRole('dialog', { name: t('settings.deleteUser') })
     const confirm = within(dialog).getByRole('button', { name: t('app.confirm') })
-    // Gorunen ad degil e-posta yazdirilir.
+    // The email is asked to be typed, not the display name.
     await userEvent.type(within(dialog).getByRole('textbox'), AYSE.display_name)
     expect(confirm).toBeDisabled()
     await userEvent.clear(within(dialog).getByRole('textbox'))
@@ -326,7 +326,7 @@ describe('SettingsPage', () => {
     await userEvent.type(within(dialog).getByRole('textbox'), 'kisi9@ofis.lab')
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.confirm') }))
 
-    // Bos ikinci sayfada kalinmaz: ilk sayfa yeniden istenir ve gorunur.
+    // It does not stay on an empty second page: the first page is requested again and shown.
     expect(await rowOf('admin@example.com')).toBeInTheDocument()
     expect(userQueries(calls).at(-1)?.query.get('offset')).toBe('0')
   })
@@ -356,7 +356,7 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(calls.some((call) => call.method !== 'GET')).toBe(false)
 
-    // 12 kullanici: sayfa boyutu 25 secilince hepsi tek sayfada istenir.
+    // 12 users: when page size 25 is chosen, all are requested on one page.
     const pager = screen.getAllByRole('navigation', { name: t('app.page') }).at(-1)!
     await userEvent.selectOptions(within(pager).getByRole('combobox'), '25')
     await waitFor(() => expect(userQueries(calls).at(-1)?.query.get('limit')).toBe('25'))
@@ -413,7 +413,7 @@ describe('SettingsPage', () => {
     expect(within(dialog).getByText(AYSE.email)).toBeInTheDocument()
     const name = within(dialog).getByLabelText(`${t('settings.displayName')}*`)
     await userEvent.clear(name)
-    // Yalnizca bosluk gecerli bir ad degildir.
+    // Whitespace only is not a valid name.
     await userEvent.type(name, '   ')
     expect(within(dialog).getByRole('button', { name: t('app.save') })).toBeDisabled()
     await userEvent.clear(name)

@@ -1,8 +1,8 @@
-"""Is onceligi kuyruk sirasini belirler (docs/security.md: alan kaydediliyor ama etkisizdi).
+"""Job priority sets the queue order (docs/security.md: the field was stored but had no effect).
 
-arq isleri puan (zaman) sirasiyla alir. Puan `simdi - (1000 - oncelik) saat`:
-ayni oncelikte gelis sirasi, daha acil is one gecer, hicbir is ileriye
-ertelenmez. Arayuzdeki kuyruk sirasi ayni kuralla hesaplanir.
+arq takes jobs in score (time) order. The score is `now - (1000 - priority) hours`:
+equal priority keeps arrival order, a more urgent job goes first, no job is
+deferred into the future. The queue order in the UI is computed with the same rule.
 """
 
 from __future__ import annotations
@@ -21,24 +21,24 @@ def test_a_more_urgent_job_scores_earlier_and_no_job_is_deferred() -> None:
     now = datetime(2026, 10, 6, 12, tzinfo=UTC)
     assert priority_time(50, now) < priority_time(PRIORITY_DEFAULT, now)
     assert priority_time(1000, now) == now, "en dusuk oncelik bile ileriye ertelenmez"
-    # Ayni oncelikte gelis sirasi korunur.
+    # Arrival order is kept at equal priority.
     assert priority_time(100, now) < priority_time(100, now + timedelta(seconds=1))
-    # Oncelik farki kadar saat once gelmis isin onune gecer, daha eskisine gecmez.
+    # It passes a job that arrived up to the priority difference in hours earlier, not an older one.
     assert priority_time(50, now) < priority_time(100, now - 49 * PRIORITY_STEP)
     assert priority_time(50, now) > priority_time(100, now - 51 * PRIORITY_STEP)
-    # Aralik disi degerler kirpilir.
+    # Out-of-range values are clamped.
     assert priority_time(-5, now) == priority_time(1, now)
     assert priority_time(5000, now) == now
 
 
 def test_jobs_enqueued_in_the_same_millisecond_keep_their_order() -> None:
-    """arq puani milisaniyedir; esit puanli isleri Redis rastgele (kimlige gore) siralar."""
+    """The arq score is in milliseconds; Redis orders equal-score jobs randomly (by ID)."""
     from app.services.queue import fifo_time
 
     instant = datetime(2026, 10, 13, 18, tzinfo=UTC)
     same = [fifo_time(777, instant) for _ in range(3)]
     assert same[0] < same[1] < same[2]
-    # Baska bir oncelik kendi sirasini tutar; saat farki bozulmaz.
+    # Another priority keeps its own order; the hour offset is not broken.
     urgent = fifo_time(5, instant - timedelta(hours=10))
     assert urgent < same[0]
 
@@ -61,10 +61,10 @@ async def test_the_broker_hands_out_jobs_in_priority_order() -> None:
             ids[m.decode() if isinstance(m, bytes) else m] for m in await redis.zrange(queue, 0, -1)
         ]
         assert order == ["acil", "ilk", "ikinci", "sonra"]
-        # Kaydin omru 24 saat kalir (gecmis puan omru negatif yapmaz).
+        # The record's lifetime stays 24 hours (a past score does not make the lifetime negative).
         ttl = await redis.pttl(job_key_prefix + next(iter(ids)))
         assert 23 * 3600 * 1000 < ttl <= 24 * 3600 * 1000
-        # Kendi ertelemesini veren is (webhook yeniden denemesi) dokunulmadan gelecege yazilir.
+        # A job that sets its own deferral (webhook retry) is written to the future untouched.
         deferred = await enqueue("deliver_webhook", "x", queue=queue, _defer_by=60)
         assert deferred is not None
         ids[deferred] = "ertelenmis"
@@ -109,7 +109,7 @@ async def test_the_queue_position_follows_the_same_rule(seeded: dict[str, Any]) 
             jobs[label] = job
         await db.flush()
         positions = {label: await queue_position(db, job) for label, job in jobs.items()}
-        # Baska testlerin kuyruktaki isleri olabilir; goreli sira denetlenir.
+        # Other tests may have jobs in the queue; the relative order is checked.
         assert positions["yeni-acil"] < positions["eski"] < positions["yeni"]
         for job in jobs.values():
             job.status = "cancelled"
@@ -118,7 +118,7 @@ async def test_the_queue_position_follows_the_same_rule(seeded: dict[str, Any]) 
 @pytest.mark.integration
 @requires_docker
 async def test_a_burst_of_equal_priority_jobs_leaves_in_arrival_order() -> None:
-    """Tarama denemeleri art arda kuyruga girer; ayni milisaniyedekiler de sirayla cikar."""
+    """Sweep trials enter the queue in a row; those in the same millisecond also leave in order."""
     from app.services.queue import enqueue, get_redis
 
     queue = f"test-burst-{uuid.uuid4().hex[:6]}"

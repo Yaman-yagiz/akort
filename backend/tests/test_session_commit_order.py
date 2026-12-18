@@ -1,11 +1,11 @@
-"""Istek oturumu yanit gonderilmeden commit edilir.
+"""The request session is committed before the response is sent.
 
-FastAPI 0.118+ yield'li bagimliligin kapanisini (bizde `get_db`'nin commit'i)
-varsayilan olarak yanit GONDERILDIKTEN sonra calistirir. Canlida: veri seti
-olusturma 201 donuyor, istemci hemen yeni versiyona dosya yuklediginde kayit
-henuz commit edilmemis oldugu icin 404 aliyordu. ASGI test istemcisi
-uygulamanin bitmesini bekledigi icin yaris birim testlerinde gorunmuyordu;
-bu test sirayi dogrudan olcer.
+FastAPI 0.118+ by default runs the teardown of a yield dependency (for us,
+the commit in `get_db`) AFTER the response is SENT. Live: dataset creation
+returned 201, and when the client immediately uploaded a file to the new
+version it got 404 because the record was not committed yet. The ASGI test
+client waits for the app to finish, so the race did not show in unit tests;
+this test measures the order directly.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ async def test_the_commit_happens_before_the_response_starts(
         transport = httpx.ASGITransport(app=spy)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             events.clear()
-            # Giris yenileme belirtecini ve son giris zamanini yazar (commit).
+            # Login writes the refresh token and the last login time (commit).
             response = await client.post(
                 "/api/v1/auth/login",
                 json={"email": "researcher@example.com", "password": "researcher12345"},

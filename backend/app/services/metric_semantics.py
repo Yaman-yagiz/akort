@@ -1,20 +1,20 @@
-"""Metrik anlami: yon (dusuk mu iyi, yuksek mi), tur (kalite mi sistem mi) ve birincil metrik.
+"""Metric meaning: direction (is lower or higher better), kind (quality or system), primary metric.
 
-Neden bu modul var
-------------------
-"Dusuk deger daha iyi" kurali dort ayri yerde, dort farkli bicimde yazilmisti
-(registry, panel, checkpoint secimi, saklama). Biri `fpr`'yi, biri `brier`'i
-bilmiyordu; hepsi alt-dizgi eslesmesi kullaniyordu, yani `answer_relevance`
-icinde "wer" gectigi icin ters yonde siralanirdi. En iyi checkpoint'i secen
-kural ile panelde "en iyi"yi gosteren kural ayrisinca kullanici iki farkli
-"en iyi" gorur.
+Why this module exists
+----------------------
+The "lower is better" rule was written in four places, in four different forms
+(registry, panel, checkpoint selection, retention). One did not know `fpr`, one
+did not know `brier`; all used substring matching, so `answer_relevance`
+was sorted in the reverse direction because it contains "wer". When the rule that
+picks the best checkpoint and the rule that shows the "best" in the panel diverge,
+the user sees two different "bests".
 
-Arayuz de metrik yonunu ve birincil metrigi tahmin ediyordu (Registry'de
-"Metrikler" sutunu `epoch 3,00` gosteriyordu). Birincil metrik artik sunucuda,
-bu modulde belirlenir ve API yanitlarinda `primary_metric` olarak doner.
+The UI also guessed the metric direction and the primary metric (in the Registry
+the "Metrics" column showed `epoch 3,00`). The primary metric is now decided on the
+server, in this module, and returned in API responses as `primary_metric`.
 
-Kurallar `docs/contracts/metric_semantics_cases.json` icindeki vakalarla hem
-burada hem frontend'de (`frontend/src/lib/metrics.ts`) test edilir.
+The rules are tested both here and in the frontend (`frontend/src/lib/metrics.ts`)
+with the cases in `docs/contracts/metric_semantics_cases.json`.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Any
 _PREFIXES = ("eval/", "train/", "test/", "eval_", "train_", "test_")
 _TOKEN = re.compile(r"[/_@.\-]+")
 
-# Olculen niceligin kendisi bu adlardan biriyse DUSUK deger daha iyidir.
+# If the measured quantity itself is one of these names, LOWER is better.
 _LOWER_FIRST = frozenset(
     {
         "loss",
@@ -47,7 +47,7 @@ _LOWER_FIRST = frozenset(
     }
 )
 
-# Kalite degil, kosunun kendisi hakkinda sayilar: sure, hiz, sayac, iyilestirici durumu.
+# Numbers about the run itself, not quality: duration, speed, counter, optimizer state.
 _SYSTEM_KEYS = frozenset(
     {
         "epoch",
@@ -69,7 +69,7 @@ _SYSTEM_KEYS = frozenset(
     }
 )
 
-# Sablon -> birincil metrik adaylari (sirayla). Onek olmadan yazilir.
+# Template -> primary metric candidates (in order). Written without a prefix.
 _TEMPLATE_PRIMARY: dict[str, tuple[str, ...]] = {
     "text-classification": ("f1_macro", "pr_auc", "accuracy"),
     "vision-classification": ("f1_macro", "accuracy"),
@@ -84,7 +84,7 @@ _TEMPLATE_PRIMARY: dict[str, tuple[str, ...]] = {
     "llm-orpo-lora": ("rewards/accuracies", "loss"),
 }
 
-# Model gorev tipleri (FineTunedModel.task_type) sablon anahtarlarindan farkli adlanir.
+# Model task types (FineTunedModel.task_type) are named differently from template keys.
 _TASK_ALIASES = {
     "llm-sft": "llm-sft-lora",
     "llm-pretrain": "llm-continued-pretrain",
@@ -95,7 +95,7 @@ _TASK_ALIASES = {
     "asr": "asr-whisper-lora",
 }
 
-# Sablon bilinmiyorsa (or. degerlendirme sonuclari) denenecek genel sira.
+# General order to try if the template is unknown (e.g. evaluation results).
 _GENERIC_PRIMARY = (
     "f1_macro",
     "pr_auc",
@@ -114,7 +114,7 @@ _GENERIC_PRIMARY = (
     "loss",
 )
 
-# Sablonun `metric_for_best_model` adlari -> metrik anahtari.
+# Template `metric_for_best_model` names -> metric key.
 _BEST_MODEL_ALIASES = {"eval_loss": "loss"}
 
 
@@ -132,12 +132,12 @@ def _tokens(key: str) -> list[str]:
 
 
 def lower_is_better(key: str) -> bool:
-    """Metrigin DUSUK degeri mi daha iyidir.
+    """Is a LOWER value of the metric better.
 
-    Olculen nicelik anahtarin ILK parcasidir: `fpr_at_tpr_95` bir FPR'dir
-    (dusuk iyi), `tpr_at_fpr_1` bir TPR'dir (yuksek iyi). Herhangi bir parca
-    `loss` ise (or. `nll_loss`) dusuk iyidir. Alt-dizgi eslesmesi YOKTUR:
-    `answer_relevance` icinde "wer" gecmesi onu ters cevirmez.
+    The measured quantity is the FIRST part of the key: `fpr_at_tpr_95` is an FPR
+    (lower is better), `tpr_at_fpr_1` is a TPR (higher is better). If any part
+    is `loss` (e.g. `nll_loss`) lower is better. There is NO substring matching:
+    "wer" appearing in `answer_relevance` does not flip it.
     """
     tokens = _tokens(key)
     if not tokens:
@@ -146,7 +146,7 @@ def lower_is_better(key: str) -> bool:
 
 
 def is_system_metric(key: str) -> bool:
-    """Sure, hiz, sayac ya da iyilestirici durumu: kalite olcusu degil."""
+    """Duration, speed, counter or optimizer state: not a quality measure."""
     bare = strip_prefix(key)
     if bare in _SYSTEM_KEYS:
         return True
@@ -164,7 +164,7 @@ def _numeric(value: Any) -> float | None:
 
 
 def _find(metrics: dict[str, Any], candidate: str) -> str | None:
-    """Adayi onekli ya da oneksiz bicimde bulur; degerlendirme oneki onceliklidir."""
+    """Finds the candidate with or without a prefix; the evaluation prefix wins."""
     wanted = candidate.lower()
     for prefix in ("eval/", "test/", "eval_", ""):
         key = f"{prefix}{wanted}"
@@ -180,10 +180,10 @@ def primary_metric_key(
     template_key: str | None = None,
     preferred: str | None = None,
 ) -> str | None:
-    """Bir sonuc sozlugunun birincil metriginin ANAHTARI (yoksa None).
+    """KEY of the primary metric of a results dict (None if none).
 
-    Oncelik: kullanicinin sectigi `metric_for_best_model` -> sablonun dogal
-    metrigi -> genel sira -> ilk sistem-disi degerlendirme metrigi.
+    Priority: the user's chosen `metric_for_best_model` -> the template's natural
+    metric -> general order -> the first non-system evaluation metric.
     """
     if not metrics:
         return None
@@ -213,7 +213,7 @@ def primary_metric(
     template_key: str | None = None,
     preferred: str | None = None,
 ) -> dict[str, Any] | None:
-    """`{"key", "value", "lower_is_better"}` ya da None — API yanitlari icin."""
+    """`{"key", "value", "lower_is_better"}` or None — for API responses."""
     metrics = metrics or {}
     key = primary_metric_key(metrics, template_key=template_key, preferred=preferred)
     if key is None:

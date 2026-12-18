@@ -1,8 +1,9 @@
-"""Etkin yetkinin veritabanindan hesabi (app/core/permissions.py).
+"""Computing effective permissions from the database (app/core/permissions.py).
 
-Bir istekte yetki birden fazla yerde sorulur (rota bildirimi, proje erisimi,
-uclarin icindeki ek kontroller). Hesap istek basina bir kez yapilir ve istegin
-baglaminda tutulur; uyelik ya da rol degistiren uc `forget()` ile tazeler.
+Permissions are checked in several places in one request (route declaration,
+project access, extra checks inside endpoints). They are computed once per
+request and kept in the request context; an endpoint that changes membership
+or roles refreshes them with `forget()`.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from app.core.permissions import (
 )
 from app.models.identity import Project, ProjectMember, Role, User
 
-# (kullanici, token mi) -> yetkiler; her istekte `get_current_user` sifirlar.
+# (user, is token) -> permissions; `get_current_user` resets it on every request.
 _cache: ContextVar[dict[tuple[str, bool], Grants] | None] = ContextVar("rbac_cache", default=None)
 
 
@@ -34,7 +35,7 @@ def reset() -> None:
 
 
 def forget() -> None:
-    """Rol ya da uyelik degisti: bu istekteki hesap yeniden yapilir."""
+    """Role or membership changed: recompute for this request."""
     cache = _cache.get()
     if cache is not None:
         cache.clear()
@@ -53,7 +54,7 @@ def global_role_grant(
         return builtin.permissions, builtin.read_only
     row = custom.get((str(Scope.GLOBAL), name))
     if row is None:
-        # Taninmayan rol yetki vermez (silinmis ozel rol, bozuk kayit).
+        # An unknown role grants no permissions (deleted custom role, broken record).
         return frozenset(), True
     return frozenset(row.permissions or []), bool(row.read_only)
 
@@ -70,11 +71,12 @@ def project_role_permissions(name: str, custom: dict[tuple[str, str], Role]) -> 
 
 
 async def memberships(session: AsyncSession, user_id: uuid.UUID) -> dict[str, str]:
-    """Proje kimligi -> uyelik rolu.
+    """Project id -> membership role.
 
-    Olusturdugu projede uyeligi yoksa ve projenin HIC sahip uyeligi yoksa sahip
-    sayilir (0037 oncesi kayitlar; migration bu uyelikleri yazar). Sahip uyeligi
-    olan projeden cikarilan olusturan geri gelmez.
+    If the creator has no membership in a project they created and the project
+    has NO owner membership at all, they count as owner (records before 0037;
+    the migration writes these memberships). A creator removed from a project
+    that has an owner membership does not come back.
     """
     roles = {
         str(project_id): role
@@ -121,7 +123,7 @@ async def grants_for(session: AsyncSession, user: User, *, via_api_token: bool =
 
 
 def describe_role(row: Role | None, name: str, scope: str) -> dict[str, Any]:
-    """Rolun arayuze gosterilen hali; hazir rollerde yetkiler koddan."""
+    """The role as shown in the UI; for built-in roles the permissions come from code."""
     builtin = (BUILTIN_GLOBAL if scope == Scope.GLOBAL else BUILTIN_PROJECT).get(name)
     if builtin is not None:
         return {

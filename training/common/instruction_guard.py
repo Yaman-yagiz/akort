@@ -1,45 +1,46 @@
-"""Talimat izleme korumasi: egitim sirasinda talimat sinamasi, istenirse durdurma.
+"""Instruction-following guard: instruction probes during training, optional stop.
 
-Canli (2026-10-04): 11 bin Turkce hukuk ornegiyle 3 epoch egitilen Qwen2.5 1.5B
-talimat sinamasinda 12'de 0 aldi (taban model 5). Dogrulama kaybi egitimin
-sonuna kadar iyilesti; kayba bakan erken durdurma (`common/early_stop.py`)
-bu kaybi GOREMEZ. Koruma, oturumdaki sinamanin AYNI setini
-(`common/instruction_probes.py`, backend'in kopyasi) degerlendirme adimlarinda
-o anki modelle kosar.
+Live (2026-10-04): Qwen2.5 1.5B trained for 3 epochs on 11k Turkish legal
+examples scored 0 of 12 on the instruction probes (base model: 5). Validation
+loss improved until the end of training; loss-based early stopping
+(`common/early_stop.py`) CANNOT see this loss. The guard runs the SAME set as
+the session probe (`common/instruction_probes.py`, a copy of the backend's)
+with the current model at evaluation steps.
 
-Kipler (`instruction_guard`):
-  off      kapali
-  measure  her olcum adiminda olcer; `eval/instruction_pass_rate` metrigi ve
-           bir log satiri yazar
-  stop     olcer; gecen sinama sayisi tabana gore `instruction_guard_max_drop`
-           sinamadan FAZLA duserse egitimi durdurur
+Modes (`instruction_guard`):
+  off      disabled
+  measure  measures at every measurement step; writes the
+           `eval/instruction_pass_rate` metric and a log line
+  stop     measures; stops training if the number of passing probes drops
+           MORE than `instruction_guard_max_drop` probes below the baseline
 
-Olcum araligi `instruction_guard_every_n_steps`; 0 ise degerlendirme araligi.
-Canli (hukuk SFT'si): talimat izleme ilk 100 adimda coktu. Koruma
-degerlendirmeye bagliyken 50 adimlik aralik her seferinde ~3 dk'lik dogrulama
-kaybi olcumu da getiriyordu (egitim ~2,5 kat yavasladi); ayri aralikla her 50
-adimda yalnizca ~40 sn'lik sinama kosar.
+Measurement interval is `instruction_guard_every_n_steps`; if 0, the eval interval.
+Live (legal SFT): instruction following collapsed within the first 100 steps.
+While the guard was tied to evaluation, a 50-step interval also brought a ~3 min
+validation loss measurement each time (training ~2.5x slower); with a separate
+interval only a ~40 s probe runs every 50 steps.
 
-Taban: adaptor kapatilmis model (`disable_adapter`), yani taban modelin
-kendisi; devam eden kosuda da ayni tabanla karsilastirilir. Adaptoru olmayan
-modelde ilk adimdan once olculur.
+Baseline: the model with the adapter disabled (`disable_adapter`), i.e. the
+base model itself; a resumed run is compared with the same baseline. For a
+model without an adapter it is measured before the first step.
 
-'stop' kipinde korumayi gecen her olcumde adaptor agirliklarinin bir kopyasi
-BELLEKTE tutulur (LoRA: 1.5B modelde ~74 MB). Boylece son iyi durum seyrek
-kayitla da kaybolmaz.
+In 'stop' mode, every measurement that passes the guard keeps a copy of the
+adapter weights IN MEMORY (LoRA: ~74 MB for a 1.5B model). So the last good
+state is not lost even with sparse saves.
 
-Durdurmada bozulan adimin checkpoint'i KAYDEDILMEZ ve o adimda degerlendirme
-yapilmaz: Trainer degerlendirmeden hemen sonra "en iyi adim"i gunceller, kayit
-olmasa da. Kayit adimlari olcum adimlarina hizalanir, yani kaydedilen her
-checkpoint korumayi gecmistir. Egitim sonunda `load_best_model_at_end`
-kapaliysa son iyi durum geri yuklenir (`restore_last_good`: bellekteki kopya,
-yoksa son iyi checkpoint) ve o adim kaydedilmemisse checkpoint olarak
-kaydedilir (`persist_restored`). `load_best_model_at_end` aciksa Trainer en
-iyiyi kaydedilenler arasindan yukler. Hic iyi durum yoksa (ilk olcumde dusus)
-kayit engellenmez: elde bir model kalir ve uyari yazilir.
+On stop, the checkpoint of the degraded step is NOT SAVED and no evaluation
+runs at that step: the Trainer updates the "best step" right after evaluation,
+even without a save. Save steps are aligned to measurement steps, so every
+saved checkpoint has passed the guard. At the end of training, if
+`load_best_model_at_end` is off, the last good state is restored
+(`restore_last_good`: the in-memory copy, otherwise the last good checkpoint)
+and, if that step was not saved, it is saved as a checkpoint
+(`persist_restored`). If `load_best_model_at_end` is on, the Trainer loads the
+best of the saved ones. If there is no good state at all (drop at the first
+measurement) saving is not blocked: a model is kept and a warning is written.
 
-Uretim sicaklik 0 ile ve oturumdaki sinamayla ayni token sinirinda yapilir;
-rastgele sayi akisi saklanip geri yuklenir (ayni tohum, ayni kosu).
+Generation uses temperature 0 and the same token limit as the session probe;
+the random number stream is saved and restored (same seed, same run).
 """
 
 from __future__ import annotations
@@ -68,18 +69,18 @@ def max_drop(config: dict[str, Any]) -> int:
 
 
 def interval(config: dict[str, Any]) -> int:
-    """Olcum araligi (adim): kendi araligi, 0 ise degerlendirme araligi; 0 = olcum yok."""
+    """Measurement interval (steps): its own interval, else the eval interval; 0 = none."""
     own = int(config.get("instruction_guard_every_n_steps") or 0)
     return max(0, own or int(config.get("eval_every_n_steps") or 0))
 
 
 def requires_aligned_saves(config: dict[str, Any]) -> bool:
-    """Durdurma kipinde her kayit adimi bir olcum adimi olmali (bkz. modul notu)."""
+    """In stop mode every save step must be a measurement step (see the module note)."""
     return mode(config) == "stop"
 
 
 def adapter_snapshot(model: Any) -> dict[str, Any] | None:
-    """Egitilen adaptor agirliklarinin CPU kopyasi; adaptorsuz modelde None."""
+    """CPU copy of the trained adapter weights; None for a model without an adapter."""
     try:
         from peft import PeftModel, get_peft_model_state_dict
     except ImportError:
@@ -99,7 +100,7 @@ def adapter_restore(model: Any, snapshot: dict[str, Any]) -> None:
 
 
 def generate_answer(model: Any, tokenizer: Any, messages: list[dict[str, str]]) -> str:
-    """Sicaklik 0, `instruction_probes.MAX_TOKENS` token: oturumdaki sinamayla ayni."""
+    """Temperature 0, `instruction_probes.MAX_TOKENS` tokens: same as the session probe."""
     import torch
 
     text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
@@ -117,7 +118,7 @@ def generate_answer(model: Any, tokenizer: Any, messages: list[dict[str, str]]) 
 
 
 class InstructionGuard:
-    """Sinamayi kosar, sonucu raporlar, durdurma kararini verir (Trainer'dan bagimsiz)."""
+    """Runs the probes, reports the result, decides on stopping (independent of the Trainer)."""
 
     def __init__(
         self,
@@ -134,7 +135,7 @@ class InstructionGuard:
         self.answer = answer
         self.take_snapshot = snapshot
         self.apply_snapshot = restore
-        # Korumayi gecen son olcumun agirliklari (yalnizca 'stop' kipinde).
+        # Weights from the last measurement that passed the guard ('stop' mode only).
         self.snapshot: dict[str, Any] | None = None
         self.snapshot_step: int | None = None
         self.snapshot_epoch: float = 0.0
@@ -156,7 +157,7 @@ class InstructionGuard:
                 results.append(
                     probes.evaluate(probe, self.answer(model, tokenizer, probe.messages()))
                 )
-            except Exception as exc:  # tek sinama dusse de olcum surer
+            except Exception as exc:  # the measurement goes on even if one probe fails
                 results.append(
                     {
                         "key": probe.key,
@@ -168,7 +169,7 @@ class InstructionGuard:
         return results
 
     def floor(self) -> int | None:
-        """Gecmesi gereken en az sinama sayisi; taban yoksa karar verilmez."""
+        """Minimum number of probes that must pass; no decision without a baseline."""
         return None if self.baseline is None else self.baseline - self.max_drop
 
     def record_baseline(self, results: list[dict[str, Any]], step: int) -> None:
@@ -186,7 +187,7 @@ class InstructionGuard:
         )
 
     def judge(self, results: list[dict[str, Any]], step: int) -> bool:
-        """Olcumu raporlar; durdurulmali mi (yalnizca 'stop' kipinde True olabilir)."""
+        """Reports the measurement; whether to stop (can be True only in 'stop' mode)."""
         summary = probes.summarize(results)
         passed = int(summary["passed"])
         self.history.append((step, passed))
@@ -208,7 +209,7 @@ class InstructionGuard:
             self.last_good_saved_step = step
 
     def remember(self, model: Any, step: int, epoch: float) -> None:
-        """Korumayi gecen durumu bellekte tut ('stop' kipinde, ilk adimdan sonra)."""
+        """Keeps the state that passed the guard in memory ('stop' mode, after the first step)."""
         if self.mode != "stop" or step <= 0:
             return
         copy = self.take_snapshot(model)
@@ -216,7 +217,7 @@ class InstructionGuard:
             self.snapshot, self.snapshot_step, self.snapshot_epoch = copy, step, epoch
 
     def last_good_step(self) -> int | None:
-        """Geri donulebilecek son iyi adim: bellekteki kopya, yoksa son iyi checkpoint."""
+        """Last good step to return to: the in-memory copy, otherwise the last good checkpoint."""
         if self.snapshot_step is not None:
             return self.snapshot_step
         return self.last_good_saved_step
@@ -224,7 +225,7 @@ class InstructionGuard:
 
 @contextlib.contextmanager
 def _measuring(model: Any) -> Any:
-    """Uretim kipinde olcum; egitimin rastgele sayi akisi ve kipi korunur."""
+    """Measurement in generation mode; training's random number stream and mode are kept."""
     from common import training_backend
     from common.sampling import capture_rng_state, restore_rng_state
 
@@ -247,10 +248,10 @@ def guard_callback(
     is_cancelled: Callable[[], bool],
     tokenizer: Any | None = None,
 ) -> Any:
-    """Trainer callback'i. `interval`: olcum araligi (adim), bkz. `interval()`.
+    """Trainer callback. `interval`: measurement interval (steps), see `interval()`.
 
-    `tokenizer`: egiticiye `processing_class` verilmeyen betikler (surekli
-    on-egitim) icin; verilmezse callback'e gelen kullanilir.
+    `tokenizer`: for scripts that do not pass `processing_class` to the trainer
+    (continued pretraining); if not given, the one passed to the callback is used.
     """
     from transformers import TrainerCallback
 
@@ -269,8 +270,8 @@ def guard_callback(
                 guard.mode = "off"
                 return
             if not getattr(tokenizer, "chat_template", None):
-                # Sohbet sablonu olmayan (talimat ayarli olmayan) taban model:
-                # sinamanin sistem istemi / kullanici mesaji ayrimi kurulamaz.
+                # Base model without a chat template (not instruction-tuned): the
+                # probe's system prompt / user message split cannot be built.
                 guard.reporter.warning("instruction_guard_unavailable", {"reason": "chat_template"})
                 guard.mode = "off"
                 return
@@ -283,7 +284,7 @@ def guard_callback(
                 with _measuring(model):
                     results = guard.run(model, tokenizer)
             else:
-                # Adaptorsuz modelde devam eden kosu: taban artik olculemez.
+                # Resumed run on a model without an adapter: the baseline can no longer be measured.
                 guard.reporter.warning("instruction_guard_no_baseline", {"step": state.global_step})
                 return
             guard.record_baseline(results, step=int(state.global_step or 0))
@@ -310,12 +311,12 @@ def guard_callback(
             guard.stopped_at = step
             control.should_training_stop = True
             if guard.last_good_step() is None:
-                # Elde bir model kalsin: olcum araligi kayittan ayri oldugunda
-                # bu adim bir kayit adimi olmayabilir (canli: ORPO ve CPT'de
-                # 10. adimda durdu, hic checkpoint kalmadi).
+                # Keep a model: when the measurement interval differs from the save
+                # interval, this step may not be a save step (live: ORPO and CPT
+                # stopped at step 10 and no checkpoint was left).
                 control.should_save = True
-                # Checkpoint'in metrigi olsun ("en iyi" secilebilsin, versiyon
-                # ondan acilabilsin): degerlendirme kayittan once kosar.
+                # Give the checkpoint a metric (so it can be chosen as "best" and a
+                # version can be opened from it): evaluation runs before the save.
                 if getattr(args, "eval_strategy", "no") not in (None, "no"):
                     control.should_evaluate = True
                 guard.reporter.warning(
@@ -323,7 +324,7 @@ def guard_callback(
                     {"step": step, "baseline": guard.baseline, "floor": guard.floor()},
                 )
                 return
-            # Bozulan adim ne kaydedilir ne degerlendirilir (bkz. modul notu).
+            # The degraded step is neither saved nor evaluated (see the module note).
             control.should_save = False
             control.should_evaluate = False
             guard.reporter.warning(
@@ -346,7 +347,7 @@ def guard_callback(
 def setup(
     reporter: Any, config: dict[str, Any], *, platform_callback: Any, tokenizer: Any
 ) -> tuple[InstructionGuard, list[Any]]:
-    """Koruma ve egiticiye eklenecek callback listesi (kapaliysa bos)."""
+    """The guard and the callback list to add to the trainer (empty if disabled)."""
     guard = InstructionGuard(reporter, config)
     if not guard.enabled or not interval(config):
         return guard, []
@@ -356,8 +357,8 @@ def setup(
         is_cancelled=lambda: bool(getattr(platform_callback, "cancelled", False)),
         tokenizer=tokenizer,
     )
-    # `restore_last_good` bellekte kopya yoksa son iyi checkpoint'i yerelden
-    # okur; platform callback'i yuklenmis eski kopyalari silerken onu birakir.
+    # Without an in-memory copy, `restore_last_good` reads the last good checkpoint
+    # locally; the platform callback keeps it when deleting old uploaded copies.
     keepers = getattr(platform_callback, "local_keepers", None)
     if keepers is not None:
         keepers.append(lambda: guard.last_good_saved_step)
@@ -365,11 +366,11 @@ def setup(
 
 
 def restore_last_good(trainer: Any, guard: InstructionGuard, checkpoints_dir: Path) -> int | None:
-    """Durdurulan kosuda son iyi durumu modele geri yukler; adimini dondurur.
+    """In a stopped run, restores the last good state into the model; returns its step.
 
-    Once bellekteki kopya, yoksa son iyi checkpoint. `load_best_model_at_end`
-    aciksa Trainer en iyiyi (kaydedilenlerin hepsi korumayi gecmistir) zaten
-    yukledi; burada bir sey yapilmaz.
+    First the in-memory copy, otherwise the last good checkpoint. If
+    `load_best_model_at_end` is on, the Trainer already loaded the best one (all
+    saved ones passed the guard); nothing is done here.
     """
     if guard.stopped_at is None or guard.last_good_step() is None:
         return None
@@ -404,11 +405,11 @@ def persist_restored(
     step: int,
     metric_value: float | None,
 ) -> bool:
-    """Geri yuklenen durum kaydedilmemis bir adimsa onu checkpoint olarak kaydeder.
+    """If the restored state is from an unsaved step, saves it as a checkpoint.
 
-    Platform versiyonu ve oturumu checkpoint'ten acar; bellekten geri yuklenen
-    durumun da bir checkpoint'i olmali. Metrigi, geri yuklenen modelin egitim
-    sonu degerlendirmesidir.
+    The platform opens the version and the session from a checkpoint; a state
+    restored from memory must have a checkpoint too. Its metric is the
+    end-of-training evaluation of the restored model.
     """
     if step == guard.last_good_saved_step:
         return False

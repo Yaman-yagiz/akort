@@ -38,7 +38,7 @@ import { acceptsDataset, type FormTemplate } from '@/lib/trainingForm'
 import { useUiStore } from '@/store/ui'
 import type { PreflightIssue, SweepPlan, SweepTrialPlan, TokenizationPreview } from '@/lib/types'
 
-/** Tokenizasyon onizlemesini belirleyen alanlar (sunucu: PREVIEW_BINDING_FIELDS). */
+/** Fields that determine the tokenization preview (server: PREVIEW_BINDING_FIELDS). */
 const PREVIEW_BOUND = [
   'dataset_format',
   'chat_template_source',
@@ -52,10 +52,10 @@ const PREVIEW_BOUND = [
   'packing',
 ]
 
-/** Egitim sablonu olmayan sablon: taranamaz. */
+/** A template without a training template: it cannot be swept. */
 const NOT_TRAINABLE = new Set(['evaluation-only'])
 
-/** Izgarada deneme sayisini arama uzayi belirler; sinir sunucudaki ust sinirdir. */
+/** In a grid, the search space determines the trial count; the limit is the server's cap. */
 const GRID_TRIAL_LIMIT = 50
 
 interface RejectedTrial {
@@ -73,11 +73,10 @@ interface CreateFailure {
 }
 
 /**
- * Ortak nedende (ustte bir kez) anlatilmayan, denemeye ozgu red nedenleri.
- * Sunucu her reddedilen birlesimi nedeniyle dondurur; eskiden bu liste
- * toplanip hic gosterilmiyordu: denemeler farkli nedenlerle (biri VRAM, biri
- * alan kurali) reddedilince kullanici yalnizca "hicbir deneme kuyruga
- * alinamadi" goruyordu.
+ * Trial-specific rejection reasons not covered by the common reason (once at the top).
+ * The server returns every rejected combination with its reason; this list used to be
+ * neither collected nor shown: when trials were rejected for different reasons (one VRAM,
+ * one a field rule) the user only saw "hicbir deneme kuyruga alinamadi".
  */
 function trialReasons(entry: RejectedTrial, commonCodes: Set<string>): string[] {
   const issues: ServerMessage[] = entry.issues?.length
@@ -91,15 +90,14 @@ function trialReasons(entry: RejectedTrial, commonCodes: Set<string>): string[] 
 }
 
 /**
- * Yeni hiperparametre taramasi.
+ * New hyperparameter sweep.
  *
- * Eskiden bir diyalogdu: LLM sablonlarinda zorunlu tokenizasyon onizlemesi
- * yoktu (tarama hic baslatilamiyordu), ornek arama uzayi her sablonda
- * `class_weighting` iceriyordu, sabit ayar verilemiyordu ve bir deneme
- * reddedildiginde nedeni gorunmuyordu. Simdi her degisiklikte sunucu
- * taramayi OLUSTURMADAN planlar: hangi kombinasyonun kuyruga girecegi,
- * hangisinin neden reddedilecegi ve tahmini VRAM/sure baslatmadan once
- * gorunur.
+ * It used to be a dialog: LLM templates lacked the mandatory tokenization preview
+ * (the sweep could never be started), the sample search space contained
+ * `class_weighting` for every template, no fixed setting could be given, and when a
+ * trial was rejected its reason was not visible. Now, on every change, the server
+ * plans the sweep WITHOUT CREATING it: which combination will be queued, which will
+ * be rejected and why, and the estimated VRAM/time are visible before starting.
  */
 export default function NewSweepPage() {
   const { t } = useTranslation()
@@ -159,7 +157,7 @@ export default function NewSweepPage() {
   const createSweep = useCreateSweep()
   const tokenizationPreview = useTokenizationPreview()
 
-  /* ------------------------------ Sablon degisince -------------------------- */
+  /* ------------------------------ When the template changes -------------------------- */
 
   const datasetFormatProperty = template?.config_schema.properties?.dataset_format
   const excluded = useMemo(
@@ -174,8 +172,8 @@ export default function NewSweepPage() {
     [template, excluded],
   )
 
-  // Sablon nesnesinin kimligi degil anahtari izlenir: arka planda tazelenen
-  // liste kullanicinin satirlarini sifirlamamali.
+  // The template's key is tracked, not the template object's identity: a list
+  // refreshed in the background must not reset the user's rows.
   const templateReady = Boolean(template)
   useEffect(() => {
     if (!template) return
@@ -202,7 +200,7 @@ export default function NewSweepPage() {
     }
   }, [readyVersions, versionId])
 
-  // Sablon formati config'te de tasiyorsa (SFT) veri setininkiyle esitlenir.
+  // If the template also carries the format in the config (SFT), it is synced with the dataset's.
   const datasetFormat = selectedDataset?.dataset_format
   useEffect(() => {
     if (!datasetFormat || !datasetFormatProperty) return
@@ -213,19 +211,19 @@ export default function NewSweepPage() {
     )
   }, [datasetFormat, datasetFormatProperty])
 
-  // Onizleme onayi veri seti, model ve render ayarlarina baglidir.
+  // The preview approval depends on the dataset, the model and the render settings.
   const boundConfig = JSON.stringify(PREVIEW_BOUND.map((key) => config[key]))
   useEffect(() => {
     setPreviewApproved(false)
   }, [versionId, baseModelId, boundConfig])
 
-  /* ------------------------------- Arama uzayi ------------------------------ */
+  /* ------------------------------- Search space ------------------------------ */
 
   const built = useMemo(() => buildSearchSpace(rows, fields), [rows, fields])
   const rowErrors = Object.keys(built.errors).length > 0
   const sweptKeys = Object.keys(built.space)
-  // Sabit ayarlarda taranan alanlar gizlenir (deger satirdan gelir). Onizlemeyi
-  // belirleyen alanlar taranamaz ama SABIT olarak ayarlanabilir.
+  // Fields searched in the fixed settings are hidden (the value comes from the row). Fields
+  // that determine the preview cannot be searched but can be set as FIXED.
   const fixedHidden = [...(datasetFormatProperty ? ['dataset_format'] : []), ...sweptKeys]
   const counts = template ? fieldCounts(template.config_schema, fixedHidden, config) : null
   const fingerprint = requiresPreview && previewApproved ? (preview?.fingerprint ?? null) : null
@@ -263,13 +261,13 @@ export default function NewSweepPage() {
     ],
   )
 
-  /* ------------------------------- Plan (canli) ----------------------------- */
+  /* ------------------------------- Plan (live) ----------------------------- */
 
   const planKey = JSON.stringify({ ...body, name: undefined, fine_tuned_model_name: undefined })
   const runPlan = planSweep.mutateAsync
-  // Yalnizca EN SON istegin yaniti gosterilir: 50 denemelik bir plan
-  // yavas donerken kullanici alani degistirirse eski yanit yenisinin
-  // ustune yazilmasin.
+  // Only the response to the LATEST request is shown: if the user changes a field
+  // while a 50-trial plan is slow to return, the old response must not overwrite
+  // the new one.
   const planSequence = useRef(0)
   useEffect(() => {
     const sequence = ++planSequence.current
@@ -294,7 +292,7 @@ export default function NewSweepPage() {
     return () => clearTimeout(timer)
   }, [planKey, projectId, templateReady, rowErrors, sweptKeys.length, runPlan, t])
 
-  /* ------------------------------ Eylemler ---------------------------------- */
+  /* ------------------------------ Actions ---------------------------------- */
 
   async function handlePreview() {
     if (!versionId || !baseModelId) return
@@ -700,7 +698,7 @@ export default function NewSweepPage() {
   )
 }
 
-/** Baslatma reddinde her birlesimin kendi nedeni (ortak neden ustte yazar). */
+/** On a start rejection, each combination's own reason (the common reason is at the top). */
 function RejectedTrials({ failure }: { failure: CreateFailure }) {
   const { t } = useTranslation()
   const commonCodes = new Set(failure.issues.map((issue) => issue.code))
@@ -790,8 +788,8 @@ function SweepPlanPanel({
         ) : (
           <div className="space-y-0.5">
             <Badge tone="danger">{t('sweeps.form.trialRejected')}</Badge>
-            {/* Ortak neden panelin ustunde bir kez yazilir; satirda yalnizca
-                bu denemeye ozgu nedenler kalir. */}
+            {/* The common reason is written once at the top of the panel; the row keeps only the
+                reasons specific to this trial. */}
             {row.issues
               .filter((issue) => !commonCodes.has(issue.code))
               .map((issue) => (

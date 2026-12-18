@@ -1,7 +1,7 @@
-"""Donanim profilleri, quantization kataloglari ve kapasite hesabi.
+"""Hardware profiles, quantization catalogs and capacity calculation.
 
-"Bu donanimda hangi modeli egitebilirim, hangisini calistirabilirim?"
-sorusunu yanitlayan uclar.
+Endpoints that answer "Which model can I train, and which can I run, on this
+hardware?".
 """
 
 from __future__ import annotations
@@ -67,12 +67,12 @@ router = APIRouter(prefix="/hardware", tags=["hardware"])
 
 
 async def _resolve_profile(key: str | None, custom: CustomHardwareIn | None) -> HardwareProfile:
-    """Hesabin yapilacagi donanim.
+    """The hardware the calculation is made for.
 
-    Acik anahtar yoksa makinenin OLCULEN donanimina duser; olcum de
-    yoksa acikca isaretlenen yedek profile. Sabit bir referans kart
-    varsayilmaz - kullanici baska bir makinede calisiyorsa kendi
-    kapasitesini gormelidir.
+    Without an explicit key it falls back to the machine's MEASURED hardware; if
+    there is no measurement either, to a clearly marked fallback profile. No fixed
+    reference card is assumed - a user working on another machine must see its
+    own capacity.
     """
     if custom is not None:
         return custom_profile(
@@ -86,9 +86,9 @@ async def _resolve_profile(key: str | None, custom: CustomHardwareIn | None) -> 
             compute_capability=custom.compute_capability,
         )
     if key in DETECTED_PROFILE_KEYS:
-        # Olculen donanim SUNUCUDA cozulur; istemci olculen degerleri "ozel
-        # donanim" diye gondermez (eskiden gonderiyordu ve profil "elle girilen"
-        # gibi etiketlenebiliyordu).
+        # The measured hardware is resolved ON THE SERVER; the client does not send
+        # measured values as "custom hardware" (it used to, and the profile could
+        # be labeled as "entered by hand").
         from app.services.host_metrics import detected_profile
 
         measured = measured_profile(await detected_profile() or {})
@@ -113,7 +113,7 @@ async def _resolve_profile(key: str | None, custom: CustomHardwareIn | None) -> 
 async def _resolve_shape(
     session: DbSession, request: CapacityRequest
 ) -> tuple[ModelShape, str | None, dict[str, Any]]:
-    """Model seklini katalogdan veya dogrudan verilen alanlardan cozer."""
+    """Resolve the model shape from the catalog or from the fields given directly."""
     if request.base_model_id is not None:
         model = (
             await session.execute(
@@ -204,7 +204,7 @@ async def host_metrics(_user: CurrentUser) -> HostMetricsOut:
     metrics = await collect_host_metrics()
     payload = metrics.to_dict()
     if not payload.get("gpus"):
-        # API konteyneri GPU'yu goremez; kart GPU worker'inin NVML olcumudur.
+        # The API container cannot see the GPU; the card is the GPU worker's NVML measurement.
         payload["gpus"] = await worker_gpus()
     return HostMetricsOut(**payload)
 
@@ -216,10 +216,10 @@ async def host_metrics(_user: CurrentUser) -> HostMetricsOut:
     dependencies=[Allow("infrastructure:read")],
 )
 async def detected(_user: CurrentUser) -> HardwareProfileOut | None:
-    """Olculen donanimin profili; olculemeyen deger uydurulmaz.
+    """Profile of the measured hardware; a value that cannot be measured is not made up.
 
-    Eskiden eksik bellek 8192 MB, eksik cekirdek 4 diye dolduruluyor ve
-    "Olculmus" etiketiyle gosteriliyordu.
+    Missing memory used to be filled in as 8192 MB and missing cores as 4, and
+    shown with the "Measured" label.
     """
     from app.services.host_metrics import detected_profile
 
@@ -308,9 +308,9 @@ async def compatibility(
     if modality:
         stmt = stmt.where(BaseModelCatalog.modality == modality)
     models = list((await session.execute(stmt.order_by(BaseModelCatalog.param_count))).scalars())
-    # "Bu GPU'da dogrulandi" saklanan bayraktan okunmaz; taban model
-    # listesiyle ayni tanim (`verified_on_active_gpu`) ve ayni olcum.
-    # Secilen profil baska bir kart olsa da iddia BU makineye aittir.
+    # "Verified on this GPU" is not read from the stored flag; the same definition
+    # (`verified_on_active_gpu`) and the same measurement as the base model list.
+    # Even if the chosen profile is another card, the claim belongs to THIS machine.
     active_gpu = await active_accelerator_name()
 
     rows: list[ModelCompatibilityRow] = []
@@ -400,7 +400,7 @@ async def compatibility(
     dependencies=[Allow("authenticated")],
 )
 async def cloud_options(_user: CurrentUser) -> list[dict[str, Any]]:
-    """Fiyatlar tarihiyle birlikte doner; bunlar teklif degil referanstir."""
+    """Prices are returned with their date; they are a reference, not a quote."""
     return [
         {
             "key": o.key,
@@ -423,17 +423,17 @@ async def cloud_options(_user: CurrentUser) -> list[dict[str, Any]]:
 async def make_or_buy(
     payload: MakeOrBuyRequest, session: DbSession, user: CurrentUser
 ) -> MakeOrBuyResponse:
-    """Tek kosunun fiyati degil, TEKRARLAYAN hacmin karari.
+    """Not the price of a single run but the decision on RECURRING volume.
 
-    Bir kosunun elektrigi sentlerle olculur ve karar verdirmez. Karari
-    veren, pesin donanim bedelinin aylik hacme bolunmesidir: kendi
-    makinende maliyetin buyuk kismi BATIK, bulutta ise marjinaldir.
+    The electricity of one run is measured in cents and decides nothing. What
+    decides is the upfront hardware cost divided by the monthly volume: on your
+    own machine most of the cost is SUNK, in the cloud it is marginal.
 
-    Throughput kullanicidan ALINMAZ - platformun kendi kosularindan
-    olculur. Hic kosu yoksa hesap yapilmaz.
+    Throughput is NOT TAKEN from the user - it is measured from the platform's
+    own runs. If there are no runs, no calculation is made.
     """
     if payload.project_id is not None:
-        # Olculen hiz projenin kosularindan gelir: proje erisimi gerekir.
+        # The measured speed comes from the project's runs: project access is required.
         await get_project_for_user(session, payload.project_id, user)
     throughput = await make_or_buy_service.measured_throughput(
         session,
@@ -474,11 +474,12 @@ async def make_or_buy(
     result["throughput_source"] = {
         **throughput,
         "overridden": payload.tokens_per_second_override is not None,
-        # Kod + deger: arayuz metni kendi dilinde kurar (eskiden ASCII Turkce dize).
+        # Code + value: the UI builds the text in its own language (it used to be an
+        # ASCII Turkish string).
         "power_source": "user" if payload.power_watts is not None else "profile_tdp",
         "power_watts": float(power_watts),
-        # Guc elle girildiyse profil adi hesaba girmez (elle girilen makinede
-        # profil yoktur; etkin profilin adi yaniltirdi).
+        # If power was entered by hand, the profile name is not used (a machine entered
+        # by hand has no profile; the active profile's name would mislead).
         "power_profile": profile.name if payload.power_watts is None else None,
     }
     return MakeOrBuyResponse(**result)

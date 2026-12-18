@@ -1,8 +1,8 @@
-"""Bellek tahmini cihaza duyarlidir; acik oturumlarin bellegi kapasiteden duser.
+"""The memory estimate is device-aware; memory of open sessions is subtracted from capacity.
 
-docs/security.md (kilavuz denetimi): Mac'te model fp32 yuklendigi halde tahmin
-parametre basina 2 bayt sayiyordu (dusuk tahmin); on kontrol acik cikarim
-oturumlarinin tuttugu bellegi dusmuyordu.
+docs/security.md (guide audit): on a Mac the model is loaded in fp32, yet the estimate
+counted 2 bytes per parameter (an underestimate); the preflight check did not subtract
+the memory held by open inference sessions.
 """
 
 from __future__ import annotations
@@ -37,14 +37,14 @@ def _estimate(**kwargs: Any) -> Any:
 
 
 def test_training_off_cuda_is_counted_in_fp32() -> None:
-    """training/common/device.model_dtype: CUDA disinda daima fp32."""
+    """training/common/device.model_dtype: always fp32 outside CUDA."""
     cuda = _estimate(device="cuda")
     mps = _estimate(device="mps")
     assert mps.breakdown.model_weights_mb == pytest.approx(2 * cuda.breakdown.model_weights_mb)
     assert mps.breakdown.gradients_mb == pytest.approx(2 * cuda.breakdown.gradients_mb)
     assert mps.breakdown.activations_mb > cuda.breakdown.activations_mb
     assert _estimate(device="cpu").total_mb == pytest.approx(mps.total_mb)
-    # Varsayilan CUDA'dir (eski cagiranlar degismez).
+    # The default is CUDA (old callers do not change).
     assert _estimate().total_mb == pytest.approx(cuda.total_mb)
 
 
@@ -53,7 +53,7 @@ def test_a_measurement_only_calibrates_its_own_device() -> None:
     on_mac = {"measured_peaks": [{**peak, "device": "mps"}]}
     assert _estimate(device="mps", profile=on_mac).method == "calibrated"
     assert _estimate(device="cuda", profile=on_mac).method == "analytic"
-    # Cihazi yazilmamis eski olcum CUDA sayilir (katalog olcumleri RTX 4060).
+    # An old measurement without a device is counted as CUDA (catalog measurements are RTX 4060).
     legacy = {"measured_peaks": [peak]}
     assert _estimate(device="cuda", profile=legacy).method == "calibrated"
     assert _estimate(device="mps", profile=legacy).method == "analytic"

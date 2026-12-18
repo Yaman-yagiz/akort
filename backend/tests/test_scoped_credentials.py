@@ -1,20 +1,20 @@
-"""Is basina kisitli S3 kimligi (services/scoped_credentials.py).
+"""Restricted per-job S3 credentials (services/scoped_credentials.py).
 
-Eskiden her is konteyneri MinIO ROOT kimligini aliyordu: tek bir egitim
-konteyneri tum projelerin veri setlerini ve agirliklarini okuyup silebilirdi.
+Previously every job container got the MinIO ROOT credentials: a single training
+container could read and delete the datasets and weights of all projects.
 
-Bu testler uc seyi kilitler:
+These tests lock three things:
 
-1. Politika: her is turu YALNIZCA koddan cikarilan oneklere yetki alir
-   (beklenen Resource listeleri asagida acikca yazilidir). Joker, bos onek,
-   baska kosunun checkpoint'i ve bos politika reddedilir.
-2. Uygulama: gercek MinIO'da (testcontainers) gecici kimlik izinli onege
-   yazar/okur; baska kosuya, kovanin tamamina, baska kovaya ve silmeye
-   AccessDenied alir. Egitim betiklerinin S3 istemcisi (training/common/
-   reporter.py) oturum anahtarini ortamdan okur.
-3. Akis ve sir: kosturucu kimligi konteynere verir ama config.json'a, API
-   yanitina, olaylara, loglara ve repro paketine YAZMAZ. STS basarisizsa is
-   baslatilmaz ve `failed / infrastructure` olur.
+1. Policy: each job kind gets rights ONLY to prefixes derived from code
+   (the expected Resource lists are written out below). Wildcards, an empty prefix,
+   another run's checkpoint and an empty policy are rejected.
+2. Enforcement: on a real MinIO (testcontainers) the temporary credentials
+   write/read the allowed prefix; they get AccessDenied for another run, the whole
+   bucket, another bucket and deletion. The S3 client of the training scripts
+   (training/common/reporter.py) reads the session token from the environment.
+3. Flow and secrecy: the runner hands the credentials to the container but does NOT
+   WRITE them to config.json, the API response, events, logs or the repro bundle. If
+   STS fails, the job is not started and becomes `failed / infrastructure`.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def _listable(policy: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def _assert_invariants(policy: dict[str, Any]) -> None:
-    """Her politikada: yalnizca izinli eylemler, joker kok yok, silme yok."""
+    """In every policy: only allowed actions, no wildcard root, no delete."""
     allowed = {"s3:GetObject", "s3:ListBucket", *WRITE}
     for statement in policy["Statement"]:
         assert statement["Effect"] == "Allow"
@@ -74,7 +74,7 @@ def _assert_invariants(policy: dict[str, Any]) -> None:
     assert len(json.dumps(policy, separators=(",", ":"))) <= sc.MAX_POLICY_CHARS
 
 
-# --- 1. Politika: is turune gore beklenen Resource listeleri ----------------
+# --- 1. Policy: expected Resource lists by job kind -------------------------
 
 
 def test_training_policy_is_the_run_plus_what_it_reads() -> None:
@@ -115,13 +115,13 @@ def test_a_plain_training_run_only_writes_its_own_prefix() -> None:
     )
     _assert_invariants(policy)
     assert _resources(policy, "s3:PutObject") == [f"arn:aws:s3:::artifacts/runs/{run}/*"]
-    # Ses onbellegi yalnizca FeatureCache kullanan sablonlara verilir; okuma yok.
+    # The audio cache is given only to templates that use FeatureCache; no read.
     assert _resources(policy, "s3:GetObject") == []
     assert _listable(policy) == {}
 
 
 def test_audio_cache_without_a_content_hash_is_not_granted() -> None:
-    """Hash'siz betik `audio-features/unknown/` kullanir: bu ortak bir onektir."""
+    """A script without a hash uses `audio-features/unknown/`: this is a shared prefix."""
     policy = sc.build_policy(sc.training_scope(uuid.uuid4(), template_key="audio-classification"))
     assert not any("cache" in r for r in _resources(policy, "s3:PutObject"))
 
@@ -172,7 +172,7 @@ def test_export_policy_including_hub_source() -> None:
 
 
 def test_the_export_runner_builds_its_scope_from_the_container_spec() -> None:
-    """Kapsam config.json'a giden AYNI sozlukten kurulur; ayrisamazlar."""
+    """The scope is built from the SAME dict that goes to config.json; they cannot drift."""
     from app.workers.export_runner import export_s3_scope
 
     version, export_id, run = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -198,10 +198,10 @@ def test_rag_policy_is_only_its_log_prefix() -> None:
 
 
 def test_the_audio_cache_grant_matches_the_scripts_that_use_it() -> None:
-    """Ses onbellegi yetkisi FeatureCache kullanan sablonlarla AYNI kume olmali.
+    """The audio cache permission must be the SAME set as the templates that use FeatureCache.
 
-    Yeni bir sablon FeatureCache kullanmaya baslar da buraya eklenmezse
-    onbellek sessizce devre disi kalir (hata yutulur); tersi gereksiz yetkidir.
+    If a new template starts using FeatureCache and is not added here, the cache
+    is silently disabled (the error is swallowed); the reverse is an unneeded permission.
     """
     from app.compute.local_process import _TEMPLATE_DIRECTORIES
 
@@ -215,8 +215,8 @@ def test_the_audio_cache_grant_matches_the_scripts_that_use_it() -> None:
 
 
 def test_no_training_code_uploads_mlflow_artifacts() -> None:
-    """Politika MLflow artifact onegini icermez: deneylerin artifact konumu
-    `s3://artifacts/mlflow/` oldugu icin istemci S3'e DOGRUDAN yazardi."""
+    """The policy does not include the MLflow artifact prefix: since the experiments'
+    artifact location is `s3://artifacts/mlflow/`, the client would write to S3 DIRECTLY."""
     offenders = [
         str(path.relative_to(TRAINING_ROOT))
         for path in TRAINING_ROOT.rglob("*.py")
@@ -230,7 +230,7 @@ def test_no_training_code_uploads_mlflow_artifacts() -> None:
 
 
 def test_the_worst_case_policies_fit_minio_limit() -> None:
-    """MinIO 2048 karakterden uzun oturum politikasini reddeder (canli denendi)."""
+    """MinIO rejects a session policy longer than 2048 characters (tried live)."""
     run, old, source = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     training = sc.training_scope(
         run,
@@ -270,10 +270,10 @@ def test_prefixes_that_would_widen_the_grant_are_refused(prefix: str) -> None:
 
 
 def test_a_checkpoint_outside_its_own_run_is_refused() -> None:
-    """Checkpoint oneki konteynerin bildirdigi olaydan gelir.
+    """The checkpoint prefix comes from the event the container reports.
 
-    Kendi kosusunun disini gosteren bir onek (baska projenin agirliklari)
-    okuma yetkisine donusmemeli.
+    A prefix pointing outside its own run (another project's weights)
+    must not turn into read access.
     """
     run, other = uuid.uuid4(), uuid.uuid4()
     scope = sc.evaluation_scope(
@@ -284,7 +284,7 @@ def test_a_checkpoint_outside_its_own_run_is_refused() -> None:
 
 
 def test_an_empty_policy_is_never_sent() -> None:
-    """Politikasiz gecici kimlik ust kimligin (root) TUM yetkisini miras alir."""
+    """Temporary credentials without a policy inherit ALL rights of the parent (root)."""
     with pytest.raises(sc.ScopedCredentialsError, match="bos"):
         sc.build_policy(sc.S3Scope("training", "x", ()))
 
@@ -299,7 +299,7 @@ def test_duration_follows_the_setting_within_minio_limits(monkeypatch: pytest.Mo
 
 
 def test_training_jobs_get_their_own_longer_lifetime(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Calisan kimlik yenilenmez; uzun egitim son checkpoint'ini yukleyebilmeli."""
+    """The credentials are not renewed; a long training must still upload its last checkpoint."""
     monkeypatch.setattr(settings, "scoped_credentials_ttl_hours", 72)
     monkeypatch.setattr(settings, "scoped_credentials_training_ttl_hours", 168)
     assert sc.duration_seconds("training") == 168 * 3600
@@ -315,7 +315,7 @@ def test_session_names_are_valid_for_sts() -> None:
         assert all(c.isalnum() or c in "_+=,.@-" for c in name)
 
 
-# --- Kip ve saglayici ortami --------------------------------------------------
+# --- Mode and provider environment --------------------------------------------
 
 
 def test_only_real_providers_in_scoped_mode_want_credentials(
@@ -362,7 +362,7 @@ def test_credentials_never_appear_in_a_repr() -> None:
         image_ref="x",
         entrypoint="python -u /app/train.py",
         config={},
-        workspace_path="/tmp/x",  # noqa: S108 - yalnizca repr
+        workspace_path="/tmp/x",  # noqa: S108 - repr only
         job_token="t",
         s3_credentials=credentials,
     )
@@ -389,7 +389,7 @@ async def test_sts_failure_is_a_clear_error_without_secrets(
     assert settings.minio_root_password.get_secret_value() not in message
 
 
-# --- 2. Uygulama: gercek MinIO ------------------------------------------------
+# --- 2. Enforcement: real MinIO -----------------------------------------------
 
 
 def _client(credentials: S3Credentials | None = None) -> Any:
@@ -473,7 +473,7 @@ async def test_minio_enforces_the_training_scope() -> None:
         assert _allowed(
             lambda: job.list_objects_v2(Bucket=artifacts, Prefix=f"runs/{old}/checkpoints/step-10/")
         )
-        # Baska kosu, kovanin tamami, baska kova, silme, kova yonetimi: RED.
+        # Another run, the whole bucket, another bucket, delete, bucket management: DENIED.
         denied = {
             "baska kosuya yazma": lambda: job.put_object(
                 Bucket=artifacts, Key=f"runs/{stranger}/x", Body=b"1"
@@ -541,7 +541,7 @@ async def test_minio_enforces_the_export_scope() -> None:
 
 @pytest.fixture
 def reporter_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """`training/common/reporter.py` yalitilmis yuklenir (bkz. test_dataops_units)."""
+    """`training/common/reporter.py` is loaded in isolation (see test_dataops_units)."""
     monkeypatch.setenv("WORKSPACE", str(tmp_path / "ws"))
     monkeypatch.syspath_prepend(str(TRAINING_ROOT))
     for name in [n for n in sys.modules if n.split(".")[0] in {"common", "export"}]:
@@ -557,14 +557,14 @@ def reporter_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 def test_the_training_s3_client_reads_the_session_token(
     reporter_module: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Anahtarlar boto3'e acikca verilince AWS_SESSION_TOKEN kendiliginden okunmaz."""
+    """When keys are passed to boto3 explicitly, AWS_SESSION_TOKEN is not read implicitly."""
     monkeypatch.setenv("S3_ENDPOINT", "http://127.0.0.1:1")
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AK")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "SK")
     monkeypatch.setenv("AWS_SESSION_TOKEN", "OTURUM")
     credentials = reporter_module.s3_client()._request_signer._credentials
     assert credentials.token == "OTURUM"
-    # Root kipinde oturum anahtari yoktur.
+    # Root mode has no session token.
     monkeypatch.delenv("AWS_SESSION_TOKEN")
     assert reporter_module.s3_client()._request_signer._credentials.token is None
 
@@ -574,13 +574,13 @@ def test_the_training_s3_client_reads_the_session_token(
 async def test_training_code_works_within_the_scope_and_fails_outside(
     reporter_module: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Egitim betiklerinin kendi yardimcilariyla (upload_file, download_prefix)."""
+    """With the training scripts' own helpers (upload_file, download_prefix)."""
     artifacts = settings.s3_bucket_artifacts
     run, old, stranger = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     root = _client()
     keys = [
         f"runs/{old}/checkpoints/step-1/adapter.bin",
-        # `step-1` oneki eskiden `step-10`'u da indiriyordu.
+        # The `step-1` prefix used to download `step-10` as well.
         f"runs/{old}/checkpoints/step-10/adapter.bin",
     ]
     for key in keys:
@@ -607,7 +607,8 @@ async def test_training_code_works_within_the_scope_and_fails_outside(
         count = reporter_module.download_prefix(f"runs/{old}/checkpoints/step-1", target)
         assert count == 1
         assert sorted(p.name for p in target.rglob("*") if p.is_file()) == ["adapter.bin"]
-        # Eski imaj: oturum anahtarini okumayan istemci gecici kimlikle calisamaz.
+        # Old image: a client that does not read the session token cannot work with temporary
+        # credentials.
         monkeypatch.delenv("AWS_SESSION_TOKEN")
         assert reporter_module.upload_file(local, own) is None
     finally:
@@ -615,11 +616,11 @@ async def test_training_code_works_within_the_scope_and_fails_outside(
             root.delete_object(Bucket=artifacts, Key=key)
 
 
-# --- 3. Akis ve sir -------------------------------------------------------------
+# --- 3. Flow and secrecy --------------------------------------------------------
 
 
 class _Recorder:
-    """structlog logger yerine: her cagriyi (olay, alanlar) olarak saklar."""
+    """Stands in for the structlog logger: stores each call as (event, fields)."""
 
     def __init__(self) -> None:
         self.records: list[dict[str, Any]] = []
@@ -635,7 +636,7 @@ def _capturing_provider(kind: str = "local-docker") -> Any:
     from app.compute.mock import MockProvider
 
     class Capturing(MockProvider):
-        """Gercek saglayici gibi kimlik bekler; isi mock olarak oynatir."""
+        """Expects credentials like the real provider; plays the job as a mock."""
 
         def __init__(self) -> None:
             super().__init__()
@@ -691,7 +692,7 @@ async def test_the_runner_gives_the_container_scoped_credentials_and_stores_none
     assert credentials.access_key_id != settings.minio_root_user
     secrets = [credentials.access_key_id, credentials.secret_access_key, credentials.session_token]
 
-    # Kimlik gercekten yalnizca bu kosuya yetkili.
+    # The credentials are really authorized only for this run.
     job_client = _client(credentials)
     own = f"runs/{spec.run_id}/probe.txt"
     assert _allowed(
@@ -704,7 +705,7 @@ async def test_the_runner_gives_the_container_scoped_credentials_and_stores_none
     )
     _client().delete_object(Bucket=settings.s3_bucket_artifacts, Key=own)
 
-    # Hicbir kalici ya da gorunur yerde sir yok.
+    # No secret in any persistent or visible place.
     detail = await client.get(f"/api/v1/training/jobs/{job['id']}", headers=researcher_headers)
     run_id = uuid.UUID(detail.json()["run"]["id"])
     async with session_scope() as session:
@@ -780,7 +781,7 @@ async def test_sts_failure_fails_the_job_as_infrastructure_and_launches_nothing(
 
 
 async def test_root_mode_and_mock_issue_no_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mock saglayici ve acik `root` kip STS'ye hic gitmez (DB de okunmaz)."""
+    """The mock provider and explicit `root` mode never go to STS (the DB is not read either)."""
     from app.workers import runner
 
     async def must_not_run(*_: Any, **__: Any) -> Any:  # pragma: no cover
@@ -897,7 +898,7 @@ async def test_a_rag_container_without_credentials_is_not_started(
 async def test_a_real_provider_refuses_a_spec_without_credentials(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Elle kurulmus bir RunSpec (or. duman testi) root kimligi alamaz."""
+    """A hand-built RunSpec (e.g. a smoke test) cannot get root credentials."""
     from .test_local_docker_paths import FakeDocker, _provider, _spec
 
     monkeypatch.setattr(settings, "host_workspace_root", str(tmp_path))
@@ -921,10 +922,10 @@ async def test_the_container_gets_exactly_the_temporary_identity(
     monkeypatch.setattr(settings, "training_workspace_volume", "")
     monkeypatch.setattr(settings, "training_hf_cache_volume", "")
     monkeypatch.setattr(settings, "training_min_mem_available_mb", 0)
-    # Depodaki .env'in eski TRAINING_NETWORK degeri testi etkilemesin.
+    # The old TRAINING_NETWORK value in the repo's .env must not affect the test.
     monkeypatch.setattr(settings, "training_network", "akort_egress")
     spec = _spec(tmp_path / "run", allow_egress=True)
-    spec.env = {"AWS_ACCESS_KEY_ID": settings.minio_root_user}  # cagiran ezemez
+    spec.env = {"AWS_ACCESS_KEY_ID": settings.minio_root_user}  # the caller cannot override
     client = FakeDocker(images={spec.image_ref})
     provider = _provider(monkeypatch, client)
     recorder = _Recorder()

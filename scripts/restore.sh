@@ -43,21 +43,21 @@ set -a; . ./.env; set +a
 
 PG_IMAGE="pgvector/pgvector:pg16"
 BUCKETS=(datasets artifacts exports)
-# Katmanlar kurulum profilinden (GPU/Spark/veri dizini). Eskiden yalnizca temel
-# dosya kullaniliyordu: veri dizini (AKORT_DATA_DIR) kurulumunda geri yukleme
-# named volume'lere, yani YANLIS depoya iniyordu.
+# Layers come from the install profile (GPU/Spark/data dir). Earlier only the base
+# file was used: on a data-dir (AKORT_DATA_DIR) install, restore landed in the
+# named volumes, i.e. in the WRONG store.
 COMPOSE=("$ROOT/scripts/compose.sh")
 # shellcheck source=scripts/lib_s3.sh
 . "$ROOT/scripts/lib_s3.sh"
-# MinIO imaji compose'tan okunur (tek kaynak; MINIO_IMAGE ile degisir).
+# The MinIO image is read from compose (single source; MINIO_IMAGE changes it).
 MINIO_IMAGE="$(compose_image minio)"
-# Duragan sifreleme aciksa (MINIO_KMS_SECRET_KEY) geri yuklenen nesneler de
-# sifreli yazilir; tatbikat MinIO'su ayni anahtarla kalkar.
+# If encryption at rest is on (MINIO_KMS_SECRET_KEY), restored objects are also
+# written encrypted; the drill MinIO starts with the same key.
 SSE_ARGS=()
 [[ -n "${MINIO_KMS_SECRET_KEY:-}" ]] && SSE_ARGS=(--sse)
 manifest() { python3 -c "import json,sys;print(json.load(open('$BACKUP/manifest.json'))$1)"; }
 
-# --- Butunluk ve anahtar denetimi -------------------------------------------
+# --- Integrity and key check ------------------------------------------------
 echo "[1/5] Backup integrity..."
 EXPECTED_SHA="$(manifest "['db_dump_sha256']")"
 ACTUAL_SHA="$(shasum -a 256 "$BACKUP/db.dump" | cut -d' ' -f1)"
@@ -67,12 +67,12 @@ if [[ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]]; then
 fi
 # shellcheck source=scripts/lib_keys.sh
 . "$ROOT/scripts/lib_keys.sh"
-# Anahtar ayrimindan sonra sirlari ENCRYPTION_KEY sifreler; eski yedeklerde
-# yalnizca SECRET_KEY'in izi vardir.
+# After the key split, ENCRYPTION_KEY encrypts the secrets; old backups only
+# carry the SECRET_KEY fingerprint.
 if ! backup_keys_match "$(manifest ".get('encryption_key_fingerprint', '')")" \
     "$(manifest "['secret_key_fingerprint']")"; then
-  # Veri geri gelir ama sifreli sirlar (HF token'i, webhook sirlari)
-  # cozulemez; kullanici onlari yeniden girmek zorunda kalir.
+  # The data comes back, but encrypted secrets (HF token, webhook secrets)
+  # cannot be decrypted; the user has to enter them again.
   echo "WARNING: none of the keys in .env (ENCRYPTION_KEY, ENCRYPTION_KEY_PREVIOUS, SECRET_KEY)"
   echo "       is the key that encrypted the secrets in this backup."
   echo "       Encrypted secrets are restored but cannot be decrypted (enter them again)."
@@ -94,7 +94,7 @@ where table_schema in ('public', 'mlflow') and table_type = 'BASE TABLE'
 order by 1"
 
 compare() {
-  # $1: geri yuklenen satir sayilari, $2: geri yuklenen nesne sayilari
+  # $1: restored row counts, $2: restored object counts
   python3 - "$BACKUP/manifest.json" "$1" "$2" <<'PY'
 import json, sys
 manifest = json.load(open(sys.argv[1]))
@@ -122,18 +122,18 @@ PY
 }
 
 if [[ "$MODE" == "drill" ]]; then
-  # --- Tatbikat: gecici, izole kurulum --------------------------------------
+  # --- Drill: temporary, isolated install -----------------------------------
   TAG="akort-drill-$$"
   WORK="$(mktemp -d "${TMPDIR:-/tmp}/akort-drill.XXXXXX")"
   DRILL_PW="drill-$(openssl rand -hex 8)"
   cleanup() {
-    # -v: PostgreSQL imaji veri dizinini isimsiz volume olarak tanimlar; -v
-    # olmadan her tatbikat ~270 MB'lik sahipsiz bir volume birakiyordu.
+    # -v: the PostgreSQL image declares its data dir as an anonymous volume; without
+    # -v every drill left behind an orphaned volume of ~270 MB.
     docker rm -f -v "$TAG-pg" "$TAG-minio" >/dev/null 2>&1 || true
     docker network rm "$TAG" >/dev/null 2>&1 || true
-    # Linux'ta konteynerin yazdigi dosyalar host kullanicisinin olmayabilir
-    # (Mac'te Docker Desktop sahipligi cevirir): silinemeyen kalinti
-    # konteyner icinden silinir. /tmp cogu Linux'ta tmpfs, yani RAM'dir.
+    # On Linux, files written by the container may not belong to the host user
+    # (on Mac, Docker Desktop maps ownership): leftovers that cannot be deleted
+    # are deleted from inside a container. /tmp is tmpfs, i.e. RAM, on most Linux.
     rm -rf "$WORK" 2>/dev/null || {
       docker run --rm -v "$WORK:/w" --entrypoint sh "$PG_IMAGE" \
         -c 'rm -rf /w/* /w/.[!.]*' >/dev/null 2>&1 || true
@@ -148,10 +148,10 @@ if [[ "$MODE" == "drill" ]]; then
   docker run -d --name "$TAG-pg" --network "$TAG" \
     -e POSTGRES_USER=drill -e POSTGRES_PASSWORD="$DRILL_PW" -e POSTGRES_DB=drill \
     "$PG_IMAGE" >/dev/null
-  # Nesne verisi host diskinde: Docker sanal diski ikinci bir kopyayi
-  # kaldirmayabilir.
-  # --user: nesne dosyalari tatbikati calistiran kullanicinin olur; aksi halde
-  # Linux'ta root sahipli kalir ve temizlik silemez (Arch'ta goruldu).
+  # Object data on the host disk: the Docker virtual disk might not hold
+  # a second copy.
+  # --user: object files belong to the user running the drill; otherwise they
+  # stay root-owned on Linux and cleanup cannot delete them (seen on Arch).
   docker run -d --name "$TAG-minio" --network "$TAG" --user "$(id -u):$(id -g)" \
     -e MINIO_ROOT_USER=drill -e MINIO_ROOT_PASSWORD="$DRILL_PW" \
     -e MINIO_KMS_SECRET_KEY="${MINIO_KMS_SECRET_KEY:-}" \
@@ -163,14 +163,14 @@ if [[ "$MODE" == "drill" ]]; then
 
   echo "[3/5] Restoring the database..."
   START=$(date +%s)
-  # --exit-on-error: sessizce yarim kalan bir geri yukleme, tatbikatin
-  # yakalamasi gereken seyin ta kendisidir.
+  # --exit-on-error: a restore that silently stops halfway is exactly what
+  # the drill must catch.
   docker exec -i "$TAG-pg" pg_restore -U drill -d drill --no-owner --exit-on-error < "$BACKUP/db.dump"
   docker exec "$TAG-pg" psql -U drill -d drill -At -F $'\t' -c "$ROW_SQL" > "$WORK/rows.tsv"
   REVISION="$(docker exec "$TAG-pg" psql -U drill -d drill -At -c "select version_num from alembic_version")"
 
   echo "[4/5] Restoring objects..."
-  # Gecici MinIO'nun kimligi: tatbikat kullanicisi (calisan kurulumunki degil).
+  # Identity of the temporary MinIO: the drill user (not the running install's).
   export S3_MIRROR_ENDPOINT="http://$TAG-minio:9000"
   export S3_MIRROR_USER=drill S3_MIRROR_PASSWORD="$DRILL_PW"
   s3_mirror "$TAG" "$BACKUP/objects:ro" wait --timeout 60
@@ -190,7 +190,7 @@ if [[ "$MODE" == "drill" ]]; then
   exit 0
 fi
 
-# --- Gercek geri yukleme -----------------------------------------------------
+# --- Real restore ------------------------------------------------------------
 PG_USER="${POSTGRES_USER:-mtp}"
 PG_DB="${POSTGRES_DB:-mtp}"
 
@@ -206,12 +206,12 @@ echo "[3/5] Restoring the database (existing objects are deleted)..."
 "${COMPOSE[@]}" exec -T postgres psql -U "$PG_USER" -d "$PG_DB" -At -F $'\t' -c "$ROW_SQL" > "$BACKUP/.restored_rows.tsv"
 
 echo "[4/5] Restoring objects..."
-# MinIO geri yukleme sirasinda ayakta olmali (yazan servisler durduruldu).
+# MinIO must be up during the restore (the writing services were stopped).
 "${COMPOSE[@]}" up -d minio >/dev/null
 S3_NETWORK="$(compose_network)"
 s3_mirror "$S3_NETWORK" "$BACKUP/objects:ro" wait --timeout 60
-# --remove: yedekten SONRA yazilmis nesneler de silinir; aksi halde
-# veritabaninin bilmedigi yetim nesneler kalirdi.
+# --remove: objects written AFTER the backup are deleted too; otherwise
+# orphaned objects unknown to the database would remain.
 for b in "${BUCKETS[@]}"; do
   s3_mirror "$S3_NETWORK" "$BACKUP/objects:ro" push --bucket "$b" --src "/backup/$b" \
     --meta "/backup/.meta/$b.jsonl" --remove ${SSE_ARGS[@]+"${SSE_ARGS[@]}"}

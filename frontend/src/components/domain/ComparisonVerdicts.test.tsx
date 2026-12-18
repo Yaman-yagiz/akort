@@ -46,7 +46,7 @@ const baselineCell = {
 
 describe('ComparisonVerdicts', () => {
   it('ortusen araliklarda kazanan SOYLEMEZ', () => {
-    // Fazin kabul olcutu.
+    // The phase's acceptance criterion.
     render(
       <ComparisonVerdicts
         data={comparison([

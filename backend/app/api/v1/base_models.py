@@ -1,4 +1,4 @@
-"""Taban model katalogu (Bolum 8.4)."""
+"""Base model catalog (Section 8.4)."""
 
 from __future__ import annotations
 
@@ -42,13 +42,13 @@ router = APIRouter(prefix="/base-models", tags=["base-models"])
 
 
 def _with_verification(row: BaseModelCatalog, active_gpu: str | None) -> BaseModelOut:
-    """Katalog satirini dogrulama iddiasi HESAPLANMIS olarak dondurur.
+    """Return a catalog row with the verification claim COMPUTED.
 
-    Kayittaki `is_verified_on_this_gpu` sutunu adina ragmen yalnizca
-    "bir olcum kaydi var" demektir (seed RTX 4060 olcumlerini tasir).
-    "Bu makinede dogrulandi" iddiasi `verified_on_active_gpu` ile kurulur
-    (uyumluluk matrisiyle ayni kural); Apple Silicon'da RTX 4060 olcumu
-    "bu GPU'da dogrulandi" diye sunulmaz.
+    Despite its name, the `is_verified_on_this_gpu` column in the record only
+    means "there is a measurement record" (the seed carries RTX 4060 measurements).
+    The claim "verified on this machine" is made with `verified_on_active_gpu`
+    (the same rule as the compatibility matrix); on Apple Silicon an RTX 4060
+    measurement is not presented as "verified on this GPU".
     """
     out = BaseModelOut.model_validate(row)
     measured_on = (row.verified_gpu_model or "").strip() or None
@@ -75,8 +75,8 @@ async def list_base_models(
     limit: int = Query(default=100, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> Page[BaseModelOut]:
-    # Tek olcum: hem suzme hem her satirin "bu makinede mi" hesabi ayni
-    # degeri kullanir.
+    # A single measurement: both the filter and each row's "on this machine?"
+    # calculation use the same value.
     active_gpu = await active_accelerator_name()
     stmt = select(BaseModelCatalog).where(BaseModelCatalog.is_enabled.is_(True))
     count_stmt = select(func.count(BaseModelCatalog.id)).where(
@@ -86,10 +86,10 @@ async def list_base_models(
         stmt = stmt.where(BaseModelCatalog.modality == modality)
         count_stmt = count_stmt.where(BaseModelCatalog.modality == modality)
     if verified_only:
-        # "Bu GPU'da dogrulandi" iddiasi SAKLANMAZ, hesaplanir: kaydin
-        # olcum kokeni ile makinenin o anki hizlandiricisi karsilastirilir.
-        # Olcum yoksa hicbir kayit dogrulanmis sayilmaz - baskasinin
-        # olcumunu kendi guvencesi gibi sunmak yanlis olurdu.
+        # The "verified on this GPU" claim is NOT STORED, it is computed: the record's
+        # measurement origin is compared with the machine's current accelerator.
+        # Without a measurement no record counts as verified - presenting someone
+        # else's measurement as your own guarantee would be wrong.
         if active_gpu:
             stmt = stmt.where(BaseModelCatalog.verified_gpu_model == active_gpu)
             count_stmt = count_stmt.where(BaseModelCatalog.verified_gpu_model == active_gpu)
@@ -101,9 +101,9 @@ async def list_base_models(
         stmt = stmt.where(func.lower(BaseModelCatalog.display_name).like(pattern))
         count_stmt = count_stmt.where(func.lower(BaseModelCatalog.display_name).like(pattern))
     if task_type:
-        # Gorev suzmesi SQL'de yapilir. Eskiden sayfalamadan SONRA Python'da
-        # yapiliyordu: `total` suzulmemis sayiyi soyluyor, sayfa da eksik
-        # donuyordu.
+        # The task filter is applied in SQL. It used to be applied in Python AFTER
+        # pagination: `total` reported the unfiltered count, and the page came back
+        # short.
         task_filter = cast(BaseModelCatalog.task_types, JSONB).contains([task_type])
         stmt = stmt.where(task_filter)
         count_stmt = count_stmt.where(task_filter)
@@ -162,7 +162,7 @@ async def vram_profile(
         "key": row.key,
         "profile": row.vram_profile_json or {},
         "verified_configs": row.verified_configs_json or [],
-        # Kayitta saklanan bayrak DEGIL: kokeni bu makineyle karsilastirir.
+        # NOT the flag stored in the record: compares the origin with this machine.
         "is_verified_on_this_gpu": bool(
             row.verified_gpu_model and row.verified_gpu_model == await active_accelerator_name()
         ),
@@ -179,11 +179,11 @@ async def vram_profile(
 async def inspect_hub_model(
     payload: HubImportRequest, session: DbSession, _user: CurrentUser
 ) -> HubImportPreview:
-    """Repodaki `config.json`'i okur ve katalog satirinin onizlemesini verir.
+    """Read the repo's `config.json` and return a preview of the catalog row.
 
-    Agirlik INDIRILMEZ (birkac KB'lik config yeterlidir) ve hicbir kayit
-    olusturulmaz. Kullanici gordugunu onayladiktan sonra `POST /base-models`
-    cagirilir.
+    Weights are NOT DOWNLOADED (a config of a few KB is enough) and no record is
+    created. After the user confirms what they see, `POST /base-models` is
+    called.
     """
     fields = await fetch_model_metadata(payload.repo_id, await get_hf_token())
     hub = fields.pop("hub", {})
@@ -208,11 +208,11 @@ async def inspect_hub_model(
 async def create_base_model(
     payload: BaseModelCreate, request: Request, session: DbSession, user: CurrentUser
 ) -> BaseModelDetail:
-    """Onaylanan onizlemeyi kataloga yazar.
+    """Write the confirmed preview to the catalog.
 
-    Metadata SUNUCUDA yeniden cekilir; istemcinin gonderdigi alanlara
-    guvenilmez. Aksi halde arayuzden gecirilmis bir parametre sayisi VRAM
-    hesabini sessizce yanlislastirabilirdi.
+    Metadata is fetched again ON THE SERVER; fields sent by the client are not
+    trusted. Otherwise a parameter count passed through the UI could silently
+    make the VRAM calculation wrong.
     """
     fields = await fetch_model_metadata(payload.repo_id, await get_hf_token())
     fields.pop("hub", None)
@@ -232,10 +232,10 @@ async def create_base_model(
     else:
         entry = existing
         for key, value in fields.items():
-            # Bu makinede yapilmis dogrulama korunur: tazeleme onu silmez. VRAM
-            # profili de (kosularin olculen tepeleri, `measured_peaks`) bu
-            # kurulumun olcumudur; eskiden Hub'dan gelen bos profille eziliyor
-            # ve tahminin kalibrasyonu sessizce sifirlaniyordu.
+            # Verification done on this machine is kept: refreshing does not delete it.
+            # The VRAM profile (measured peaks of runs, `measured_peaks`) is also this
+            # install's measurement; it used to be overwritten by the empty profile
+            # from the Hub and the estimate's calibration was silently reset.
             if key in {"is_verified_on_this_gpu", "verified_configs_json", "vram_profile_json"}:
                 continue
             setattr(entry, key, value)
@@ -276,13 +276,14 @@ async def delete_base_model(
         default=False, description="Yalnizca tarayicidan yuklenen modelin dosyalari da silinir"
     ),
 ) -> BaseModelDeleteOut:
-    """Kullanilmayan yerel kayit silinir; kullaniliyorsa devre disi kalir.
+    """An unused local record is deleted; if in use, it is disabled.
 
-    Egitim isi, tarama, ince ayarli model, RAG indeksi ya da gecmis bir oturum
-    kaydi bu modele bagliysa satir silinmez (gecmisin hangi modelle uretildigi
-    kaybolmasin); katalogda gorunmez olur. Hugging Face kayitlari bu uctan
-    silinmez. Dosyalar yalnizca platformun kendi yukleme dizinindeyse silinir:
-    kullanicinin kendi dizinine ya da Ollama deposuna dokunulmaz.
+    If a training job, sweep, fine-tuned model, RAG index or a past session record
+    refers to this model, the row is not deleted (so it is not lost which model the
+    history was produced with); it becomes hidden in the catalog. Hugging Face
+    records are not deleted through this endpoint. Files are deleted only if they
+    are in the platform's own upload directory: the user's own directory or the
+    Ollama store is not touched.
     """
     from app.services.inference import ACTIVE
 

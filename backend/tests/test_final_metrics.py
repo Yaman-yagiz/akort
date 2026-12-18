@@ -1,11 +1,11 @@
-"""Kaydedilen modelin metrikleri zaman serisine nokta eklemez.
+"""The saved model's metrics do not add a point to the time series.
 
-`load_best_model_at_end` en iyi checkpoint'i geri yuklediginde egitim sonu
-degerlendirmesi SON ADIMI degil, kaydedilen modeli olcer. Eskiden bu olcum
-son adima ikinci bir nokta olarak yaziliyordu; grafik ayni adimda son
-geleni gosterdigi icin o adimin gercek degeri kayboluyordu (canli veride
-6. adimda PR-AUC 0.79 iken grafik 0.75 - en iyi checkpoint'in degeri -
-gosteriyordu; 897 seride ayni adimda iki nokta vardi).
+When `load_best_model_at_end` restores the best checkpoint, the end-of-training
+evaluation measures the saved model, NOT THE LAST STEP. Previously this measurement
+was written as a second point at the last step; since the chart shows the latest
+value at a step, the real value of that step was lost (in live data, at
+step 6 PR-AUC was 0.79 while the chart showed 0.75 - the best checkpoint's value -;
+897 series had two points at the same step).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from common.callbacks import PlatformCallback  # noqa: E402
 
 
 class _Reporter:
-    """PlatformCallback'in kullandigi yuzey; cagrilari kaydeder."""
+    """The surface PlatformCallback uses; records the calls."""
 
     def __init__(self) -> None:
         self.metrics: list[tuple[str, float, int]] = []
@@ -57,7 +57,7 @@ class _Reporter:
 
 
 class _Trainer:
-    """`Trainer.evaluate()` gibi: once on_evaluate, sonra on_log cagirir."""
+    """Like `Trainer.evaluate()`: calls on_evaluate first, then on_log."""
 
     def __init__(self, *, step: int, best: int | None, logged_at_last_step: bool) -> None:
         self.reporter = _Reporter()
@@ -97,7 +97,8 @@ def test_the_saved_models_evaluation_goes_to_the_summary_not_the_series() -> Non
     assert not [m for m in trainer.reporter.metrics if m[0].startswith("eval/")], (
         "son adima ikinci bir eval noktasi yazildi"
     )
-    # Checkpoint'e yazilacak adim degeri kaydedilen modelin olcumuyle ezilmez.
+    # The step value written to the checkpoint is not overwritten by the saved model's
+    # measurement.
     assert trainer.callback._last_eval == (6, 1.203)
     assert trainer.callback._final is None
 
@@ -111,7 +112,7 @@ def test_the_same_model_is_not_measured_twice() -> None:
 
 
 def test_an_unmeasured_last_step_is_an_ordinary_point() -> None:
-    """Model degismediyse son adimin olcumu o adimin gercek degeridir."""
+    """If the model did not change, the last step's measurement is that step's real value."""
     trainer = _Trainer(step=6, best=None, logged_at_last_step=False)
     early_stop.final_evaluation(trainer)
     assert trainer.reporter.finals == []
@@ -205,7 +206,7 @@ async def test_final_metrics_update_the_summary_without_adding_points(
 async def test_legacy_second_points_at_the_same_step_are_not_charted(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Eski kosucularin yazdigi ikinci nokta: seride adim basina ilk olcum."""
+    """The second point written by old runners: the first measurement per step in the series."""
     from app.db.session import session_scope
     from app.models.training import TrainingMetric
 
@@ -243,7 +244,7 @@ class _PerplexityReporter:
 
 
 def test_perplexity_is_derived_from_the_final_loss() -> None:
-    """SFT de `eval/perplexity` raporlar; taramada bu metrik secilebilir."""
+    """SFT also reports `eval/perplexity`; this metric can be selected in a sweep."""
     import math
 
     reporter = _PerplexityReporter()

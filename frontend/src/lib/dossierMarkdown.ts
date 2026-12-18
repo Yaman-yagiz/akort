@@ -9,13 +9,13 @@ import {
 import type { Dossier, DossierStatus } from '@/lib/types'
 
 /**
- * Uyum dosyasinin indirilen Markdown bicimi, ARAYUZ DILINDE.
+ * Downloaded Markdown form of the compliance dossier, IN THE UI LANGUAGE.
  *
- * Sunucunun `dossier.md`'si ASCII Turkce'dir (API istemcileri icin durur).
- * Arayuz ayni yapidaki belgeyi `/dossier/export` yanitindan kurar: madde
- * basligi, gereklilik, ozet ve NIST konusu ekrandaki cevirilerle aynidir;
- * insanin beyan ettigi metin oldugu gibi kalir. Zaman damgalari ISO
- * bicimindedir (belge denetim icindir, dilden bagimsiz olmali).
+ * The server's `dossier.md` is ASCII Turkish (kept for API clients).
+ * The UI builds a document with the same structure from the `/dossier/export`
+ * response: item title, requirement, summary and NIST topic match the on-screen
+ * translations; text declared by a person stays as is. Timestamps are in ISO
+ * format (the document is for audit and must be language-independent).
  */
 
 const STATUS_ORDER: DossierStatus[] = ['measured', 'declared', 'derived', 'missing', 'out_of_scope']
@@ -28,14 +28,14 @@ function statusLabel(status: DossierStatus): string {
   return t(`dossier.status.${status}`).toLocaleUpperCase(i18n.language)
 }
 
-/** Tablo hucresi: `|` ve satir sonu tabloyu bozmasin. */
+/** Table cell: `|` and line breaks must not break the table. */
 function cell(text: string): string {
   return text.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ')
 }
 
 /**
- * Eksik kodu (`datasheet.cleaning`, `dataset.license`) insan diliyle; terfi
- * kapisindaki listeyle AYNI metinler (models.gateGaps).
+ * Missing code (`datasheet.cleaning`, `dataset.license`) in human language; the
+ * SAME texts as the list in the promotion gate (models.gateGaps).
  */
 export function dossierGapLabel(code: string): string {
   for (const [prefix, group] of [

@@ -1,7 +1,7 @@
 import type { UserPermissions } from '@/lib/permissions'
 import type { PrimaryMetric } from './metrics'
 
-/** Backend API tipleri (OpenAPI ile hizali). */
+/** Backend API types (aligned with OpenAPI). */
 
 export type Uuid = string
 
@@ -19,7 +19,7 @@ export interface ApiErrorBody {
   request_id?: string | null
 }
 
-/** Kuresel rol: hazir (admin, security_auditor, operator, researcher, viewer) ya da ozel. */
+/** Global role: built-in (admin, security_auditor, operator, researcher, viewer) or custom. */
 export type RoleName = 'admin' | 'security_auditor' | 'operator' | 'researcher' | 'viewer' | string
 
 export interface User {
@@ -29,16 +29,16 @@ export interface User {
   is_active: boolean
   last_login_at: string | null
   roles: RoleName[]
-  /** `local` (parola) ya da `oidc` (SSO; MFA'yi kimlik saglayici yurutur). */
+  /** `local` (password) or `oidc` (SSO; the identity provider handles MFA). */
   auth_provider?: 'local' | 'oidc' | string
   mfa_enabled?: boolean
-  /** Yalnizca `/v1/auth/me`: etkin yetkiler (RBAC). */
+  /** Only `/v1/auth/me`: effective permissions (RBAC). */
   permissions?: UserPermissions
-  /** Yalnizca `/v1/auth/me`: proje kimligi -> proje rolu. */
+  /** Only `/v1/auth/me`: project id -> project role. */
   project_roles?: Record<string, string>
 }
 
-/** Rol kaydi (`/v1/roles`). Hazir rollerin yetkileri sunucuda sabittir. */
+/** Role record (`/v1/roles`). Permissions of built-in roles are fixed on the server. */
 export interface RoleRecord {
   id: Uuid | null
   name: string
@@ -48,7 +48,7 @@ export interface RoleRecord {
   permissions: string[]
   is_builtin: boolean
   read_only: boolean
-  /** Kuresel rolde kullanici, proje rolunde uyelik sayisi. */
+  /** Number of users for a global role, of memberships for a project role. */
   assigned: number
 }
 
@@ -68,8 +68,8 @@ export interface TokenResponse {
 }
 
 /**
- * Parola dogru, oturum henuz acilmadi. `verify`: dogrulayici kodu istenir;
- * `setup`: rol icin MFA zorunlu, once kurulur.
+ * Password correct, session not opened yet. `verify`: the authenticator code is
+ * requested; `setup`: MFA is mandatory for the role and is set up first.
  */
 export interface MfaChallenge {
   mfa_required: true
@@ -109,7 +109,7 @@ export interface Project {
   created_at: string
   updated_at: string
   created_by_id?: Uuid | null
-  /** Terfi ve yayin icin istek sahibinden baska birinin onayi. */
+  /** Approval by someone other than the requester for promotion and publishing. */
   require_two_person?: boolean
   quota_gpu_hours_month?: number | null
   quota_storage_gb?: number | null
@@ -244,12 +244,12 @@ export interface BaseModel {
   requires_hf_token: boolean
   supported_quantizations: string[]
   is_verified_on_this_gpu: boolean
-  /** Dogrulamanin ait oldugu GPU; calisilan makineyle ayni olmayabilir. */
+  /** The GPU the verification belongs to; may differ from the machine in use. */
   verified_gpu_model?: string | null
   notes: string | null
-  /** Kaynak: hf (Hub) | local | ollama | upload (yerel modeller). */
+  /** Source: hf (Hub) | local | ollama | upload (local models). */
   source?: BaseModelSource
-  /** Agirlik bicimi: hf (safetensors) | gguf (yalnizca llama.cpp oturumu). */
+  /** Weight format: hf (safetensors) | gguf (llama.cpp session only). */
   weights_format?: 'hf' | 'gguf'
   weights_bytes?: number | null
   weights_quantization?: string | null
@@ -257,7 +257,7 @@ export interface BaseModel {
 
 export type BaseModelSource = 'hf' | 'local' | 'ollama' | 'upload'
 
-/** Sunucudaki yerel model adayi (GET /v1/base-models/local). */
+/** A local model candidate on the server (GET /v1/base-models/local). */
 export interface LocalModelCandidate {
   path: string
   format: 'hf' | 'gguf'
@@ -276,7 +276,7 @@ export interface LocalModelList {
   truncated: boolean
 }
 
-/** Kataloga yazilacaginin onizlemesi (POST /v1/base-models/local/inspect). */
+/** Preview of what will be written to the catalogue (POST /v1/base-models/local/inspect). */
 export interface LocalModelPreview {
   key: string
   display_name: string
@@ -339,7 +339,7 @@ export interface TrainingTemplate {
   requires_tokenization_preview: boolean
   supports_resume: boolean
   supports_generation_samples: boolean
-  /** Onceki bir model versiyonunun agirliklarindan baslatilabilir mi. */
+  /** Whether it can start from the weights of a previous model version. */
   supports_init_from: boolean
   tags: string[]
   config_schema: JsonSchema
@@ -373,20 +373,21 @@ export type JobStatus =
   'queued' | 'preparing' | 'running' | 'completed' | 'failed' | 'cancelled' | 'orphaned'
 
 /**
- * Is hata ozeti (sunucu `failure_text`): ozet cumlesinin kodu ve AYRI ham
- * cikti. `error_message` degismez; arayuz ozeti `jobFailure.<kod>`dan kendi
- * dilinde kurar, ciktiyi cevirmeden ayri blokta gosterir.
+ * Job failure summary (server `failure_text`): the code of the summary sentence
+ * and the raw output SEPARATELY. `error_message` is unchanged; the UI builds the
+ * summary in its own language from `jobFailure.<code>` and shows the output,
+ * untranslated, in a separate block.
  */
 export interface JobFailure {
   code: string
-  /** Ozetin ASCII Turkce hali; ceviri kurulamazsa gosterilir. */
+  /** ASCII Turkish form of the summary; shown if the translation cannot be built. */
   message: string
   detail: Record<string, unknown>
-  /** Yigin izi, betigin bildirdigi hata, konteyner ciktisinin sonu. */
+  /** Stack trace, the error reported by the script, the tail of the container output. */
   output: string | null
 }
 
-/** Sunucu metninin kodlu cumlesi (`{code, params}`). */
+/** Coded sentence of a server text (`{code, params}`). */
 export interface CodedPart {
   code: string
   params?: Record<string, unknown>
@@ -412,15 +413,15 @@ export interface TrainingJob {
   error_message: string | null
   failure?: JobFailure | null
   provider_kind: string
-  /** Isin kostugu egitim arka ucu; secim sunmayan sablonda null. */
+  /** The training backend the job ran on; null for a template that offers no choice. */
   training_backend?: 'hf' | 'unsloth' | null
-  /** Birden fazla GPU'lu makinede istenen kart; null = Otomatik. */
+  /** The card requested on a machine with several GPUs; null = Automatic. */
   requested_device_index?: number | null
   is_mock: boolean
   tags: string[]
   retry_of_job_id: Uuid | null
   created_at: string
-  /** Son kosunun birincil metrigi (sunucuda belirlenir). */
+  /** Primary metric of the last run (decided on the server). */
   primary_metric?: PrimaryMetric | null
 }
 
@@ -436,9 +437,9 @@ export interface TrainingRun {
   eta_seconds: number | null
   throughput_json: Record<string, number>
   peak_vram_mb: number | null
-  /** Koşunun koştuğu kart (NVML dizini); null = bilinmiyor. */
+  /** The card the run ran on (NVML index); null = unknown. */
   device_index?: number | null
-  /** İş konteynerinin host bellek tepesi (cgroup anon + shmem); null = ölçülmedi. */
+  /** Host memory peak of the job container (cgroup anon + shmem); null = not measured. */
   peak_host_ram_mb?: number | null
   avg_gpu_utilization: number | null
   duration_seconds: number | null
@@ -449,15 +450,15 @@ export interface TrainingRun {
   downscale_note: string | null
   last_heartbeat_at: string | null
   /**
-   * Hükümden sonraki son işlem (model versiyonu, retention, repro) bitti.
-   * null = sürüyor ya da hiç koşmadı; alan yok = eski sunucu.
+   * The last post-verdict step (model version, retention, repro) has finished.
+   * null = still running or never ran; field missing = old server.
    */
   post_processed_at?: string | null
   created_at: string
   resource_usage?: ResourceUsage
 }
 
-/** Bir koşunun tükettiği kaynak. Ölçülemeyen alan `null` kalır, uydurulmaz. */
+/** Resources consumed by a run. A field that cannot be measured stays `null`, not made up. */
 export interface ResourceUsage {
   duration_seconds: number | null
   gpu_hours: number | null
@@ -470,7 +471,7 @@ export interface ResourceUsage {
   energy_wh: number | null
   energy_kwh: number | null
   energy: EnergySummary
-  /** Tepe bellegin neyi olctugu (services/resources.peak_memory_label). */
+  /** What the peak memory measures (services/resources.peak_memory_label). */
   peak_memory?: { value_mb: number; kind: string; label: string } | null
 }
 
@@ -515,11 +516,11 @@ export interface VramEstimate {
     message: string
     field: string | null
     value: unknown
-    /** Önerinin bütün config yaması (batch küçülürken birikim de artar). */
+    /** The suggestion's full config patch (as batch shrinks, accumulation grows). */
     fix?: Record<string, unknown> | null
   }>
   calibrated_from?: Record<string, unknown> | null
-  /** Yalnizca Unsloth: katman sinirlari host RAM'e tasinir (MB). */
+  /** Unsloth only: layer boundaries are moved to host RAM (MB). */
   host_ram_mb?: number | null
 }
 
@@ -551,7 +552,7 @@ export interface DiskStatus {
   over_threshold: boolean
   checkpoint_bytes: number
   artifact_bytes: number
-  /** Son pencerede silinen; nesne deposu bu alani birkac dakika gecikmeyle iade eder. */
+  /** Deleted in the last window; the object store releases this space with a few minutes' delay. */
   recently_deleted_bytes?: number
   release_window_minutes?: number
 }
@@ -572,12 +573,12 @@ export interface TokenizationSample {
   loss_ratio: number
   truncated: boolean
   messages: Array<{ role: string; content: string }>
-  /** `detail` uyarinin sayilarini tasir (or. reddedilen yanitin token sayisi). */
+  /** `detail` carries the warning's numbers (e.g. token count of the rejected answer). */
   warnings: Array<{ code: string; message: string; detail?: Record<string, unknown> }>
   tokens: TokenView[]
 }
 
-/** Bu orani asan ogrenilemez satirla egitim baslamaz (betik de durur). */
+/** Training does not start with unlearnable rows above this ratio (the script stops too). */
 export const MAX_UNLEARNABLE_RATIO = 0.5
 
 export interface TokenizationPreview {
@@ -595,7 +596,7 @@ export interface TokenizationPreview {
     sampled_rows?: number
     over_max_seq_length_count?: number
     over_max_seq_length_ratio?: number
-    /** Cevabi max_seq_length'te tamamen kesilen (ogrenilemez) satirlar. */
+    /** Rows whose answer is fully truncated at max_seq_length (unlearnable). */
     no_loss_count?: number
     no_loss_ratio?: number
   }
@@ -630,7 +631,7 @@ export interface Checkpoint {
   created_at: string
 }
 
-/** Kosunun zaman cizelgesi olayi (`GET /runs/{id}/events`). */
+/** Run timeline event (`GET /runs/{id}/events`). */
 export interface JobEventEntry {
   id: Uuid
   ts: string
@@ -659,7 +660,7 @@ export interface ModelVersion {
   source_checkpoint_id: Uuid | null
   status: ModelVersionStatus
   metrics_snapshot_json: Record<string, number>
-  /** Birincil metrik (sunucuda belirlenir; arayuz tahmin etmez). */
+  /** Primary metric (decided on the server; the UI does not guess). */
   primary_metric?: PrimaryMetric | null
   is_mock: boolean
   promoted_at: string | null
@@ -679,28 +680,28 @@ export interface ModelVersionDetail extends ModelVersion {
 export interface PromoteGateResult {
   allowed: boolean
   reason: string
-  /** `reason`in kodlu cumleleri (`promoteGate.<kod>`); eski sunucuda yok. */
+  /** Coded sentences of `reason` (`promoteGate.<code>`); absent on an old server. */
   reason_parts?: CodedPart[]
   gold_suite_id: Uuid | null
   candidate_metrics: Record<string, unknown>
   incumbent_metrics: Record<string, unknown>
   comparison: Record<string, unknown>
   requires_override: boolean
-  /** Uyum dosyasinin durumu. Eksik madde varsa terfi engellenir. */
+  /** State of the compliance dossier. A missing item blocks promotion. */
   dossier?: { complete: boolean; missing_items: string[]; gaps: string[] }
 }
 
-/** Beyan formundaki tek soru (datasheet ya da model beyani). */
+/** A single question in a declaration form (datasheet or model declaration). */
 export interface QuestionnaireEntry {
   key: string
   section: string
-  /** Bolumun kararli anahtari; baslik arayuzde bundan kurulur. */
+  /** Stable key of the section; the UI builds the title from it. */
   section_key?: string
   question: string
   required: boolean
   annex_xi: string | null
   answer: string | null
-  /** Sentetik veride "riza" gibi sorularin dogru cevabi yoktur. */
+  /** In synthetic data, questions such as "consent" have no correct answer. */
   not_applicable: boolean
   updated_at: string | null
 }
@@ -720,14 +721,14 @@ export interface Questionnaire {
 export interface Datasheet extends Questionnaire {
   dataset_id: Uuid
   version_id: Uuid | null
-  /** Platformun OLCTUGU yari. Beyanla karistirilmaz. */
+  /** The half the platform MEASURES. Not mixed up with the declaration. */
   measured: Record<string, unknown>
   labeling: Record<string, unknown>
 }
 
 /**
- * Uyum dosyasi durumu. Bes deger, karistirilmadan:
- * olculdu / beyan / dayandirildi / eksik / kapsam disi.
+ * Compliance dossier state. Five values, kept apart:
+ * measured / declared / grounded / missing / out of scope.
  */
 export type DossierStatus = 'measured' | 'declared' | 'derived' | 'missing' | 'out_of_scope'
 
@@ -738,7 +739,7 @@ export interface DossierItem {
   requirement: string
   status: DossierStatus
   summary: string
-  /** Ozetin kodlu cumleleri (`dossierSummary.<kod>`); bos: insan beyani. */
+  /** Coded sentences of the summary (`dossierSummary.<code>`); empty: a person's declaration. */
   summary_parts?: CodedPart[]
   basis: string[]
   gaps: string[]
@@ -856,14 +857,14 @@ export interface ExportJob {
   failure?: JobFailure | null
   requires_gpu: boolean
   created_at: string
-  /** Liste yaniti: hash yerine "model adi vN" (eski sunucuda yok). */
+  /** List response: "model name vN" instead of a hash (absent on an old server). */
   model_name?: string | null
   version_no?: number | null
   base_model_ref?: string | null
   artifact_count?: number
   total_size_bytes?: number
   directory_artifacts?: number
-  /** Listeden dogrudan indirilebilecek ana dosya; dizin ciktilarinda yok. */
+  /** Main file downloadable straight from the list; absent for directory outputs. */
   download?: {
     name: string
     path: string
@@ -890,7 +891,7 @@ export interface EvaluationSuite {
   metric_config_json: Record<string, unknown>
   is_gold: boolean
   created_at: string
-  /** Bu setle kosulmus degerlendirme sayisi (silme onayinda soylenir). */
+  /** Number of evaluations run with this set (mentioned in the delete confirmation). */
   run_count?: number
 }
 
@@ -900,16 +901,16 @@ export interface EvaluationRun {
   project_id: Uuid
   model_version_id: Uuid | null
   checkpoint_id: Uuid | null
-  /** Hedef bir cikarim oturumuysa (tahminler oturumun ucundan). */
+  /** If the target is an inference session (predictions from the session's endpoint). */
   inference_session_id?: Uuid | null
-  /** Olculen hedefin olusturma anindaki kimligi (oturum hedefinde dolu). */
+  /** Id of the measured target at creation time (set for a session target). */
   target_json?: Record<string, unknown>
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
   baseline_kind: string | null
   is_mock: boolean
   started_at: string | null
   finished_at: string | null
-  /** Calisan kosuda iptal istendi; yurutucu konteyneri durduruyor. */
+  /** Cancellation requested on a running run; the executor is stopping the container. */
   cancel_requested_at?: string | null
   error_message: string | null
   failure?: JobFailure | null
@@ -924,7 +925,7 @@ export interface EvaluationRunDetail extends EvaluationRun {
     metrics?: Record<string, number>
     deltas?: Record<string, number>
     note?: string
-    /** Onceki versiyon farkli hassasiyetle olculdu; karsilastirilmadi. */
+    /** The previous version was measured at a different precision; not compared. */
     precision_mismatch?: { candidate: string | null; other: string | null }
   }
   error_analysis_json: {
@@ -937,7 +938,7 @@ export interface EvaluationRunDetail extends EvaluationRun {
   has_baseline: boolean
 }
 
-/** Olcumun hassasiyeti (`services/evaluation.resolve_precision`). */
+/** Precision of the measurement (`services/evaluation.resolve_precision`). */
 export interface EvaluationPrecision {
   quantization: string | null
   reason: 'explicit' | 'served' | 'too_large' | 'no_bitsandbytes' | 'not_applicable' | 'session'
@@ -947,7 +948,7 @@ export interface EvaluationPrecision {
 }
 
 export interface EvaluationResults {
-  /** LLM degerlendirmesinde tabanin yuklendigi hassasiyet ve nedeni. */
+  /** Precision the base was loaded in for an LLM evaluation, and why. */
   precision?: EvaluationPrecision
   f1_macro?: number
   f1_micro?: number
@@ -981,7 +982,7 @@ export interface EvaluationResults {
     distribution: Record<string, number>
   }
   display_policy?: {
-    /** Notun kararli kodu (`displayPolicy.<kod>`); eski sonuclarda yok. */
+    /** Stable code of the note (`displayPolicy.<code>`); absent in old results. */
     code?: string
     hide_accuracy?: boolean
     primary_metric?: string
@@ -1006,7 +1007,7 @@ export interface EvaluationResults {
 }
 
 /**
- * Bir kosunun ORTAM parmak izi ve tekrarlanabilirlik hukmu
+ * A run's ENVIRONMENT fingerprint and reproducibility verdict
  * (`services/repro`).
  */
 export interface RunEnvironment {
@@ -1015,7 +1016,7 @@ export interface RunEnvironment {
     resolved: boolean
     image_id?: string | null
     repo_digest?: string | null
-    /** Imajin derlendigi commit (OCI `org.opencontainers.image.revision`). */
+    /** The commit the image was built from (OCI `org.opencontainers.image.revision`). */
     revision?: string | null
     revision_dirty?: boolean
     reason?: string | null
@@ -1028,21 +1029,21 @@ export interface RunEnvironment {
     cudnn: number | string | null
     /** `match` | `mismatch` | `declared_only` | `measured_only` | `unknown` */
     agreement: string
-    /** Okuyan icin TEK cevap: olcum varsa odur. */
+    /** The ONE answer for the reader: the measurement, if there is one. */
     effective: string | null
   }
   model_ref: string | null
   reproducibility: {
     /** `reproducible` | `best_effort` | `not_reproducible` */
     verdict: string
-    /** Hukmu `not_reproducible` yapan olgular. */
+    /** Facts that make the verdict `not_reproducible`. */
     blockers: string[]
-    /** Hukmu `best_effort`'a dusuren olgular. */
+    /** Facts that lower the verdict to `best_effort`. */
     caveats: string[]
   }
 }
 
-/** On-ucus tahmini ile OLCULEN tepe VRAM'i ayni raporda (`services/vram`). */
+/** Preflight estimate and MEASURED peak VRAM in the same report (`services/vram`). */
 export interface VramCalibration {
   estimated_mb: number | null
   measured_peak_mb: number | null
@@ -1059,10 +1060,10 @@ export interface VramCalibration {
   direction?: string
   measured_utilization?: number
   measured_zone?: string
-  /** Yesil gosterilen bir yapilandirma saride kostuysa verilen guvence yanlisti. */
+  /** If a configuration shown green ran in the yellow zone, the assurance given was wrong. */
   zone_shifted?: boolean
   note?: string
-  /** Unsloth host RAM tahmini ile işin ölçülen cgroup tepesi; ikisi de yoksa null. */
+  /** Unsloth host RAM estimate vs the job's measured cgroup peak; null if both are missing. */
   host_ram?: HostRamCalibration | null
 }
 
@@ -1081,7 +1082,7 @@ export interface RunEvidence {
     commit: string | null
     dirty: boolean
     branch: string | null
-    /** `git`: depodan okundu (host worker); `image`: imaja derlemede yazildi. */
+    /** `git`: read from the repository (host worker); `image`: written into the image at build. */
     source?: 'git' | 'image'
   } | null
   library_versions: Record<string, unknown>
@@ -1089,14 +1090,14 @@ export interface RunEvidence {
   vram_calibration: VramCalibration
 }
 
-/** Belirsizlik blogu (`services/uncertainty.summarize`). */
+/** Uncertainty block (`services/uncertainty.summarize`). */
 export interface ConfidenceBlock {
   level: number
   method: string
   /**
-   * METRIK BASINA yontem. `method` alani blogun genelini soyler
-   * ("wilson+bootstrap") ama hangi sayinin hangisiyle uretildigini
-   * soylemez; bu alan onu soyler.
+   * Method PER METRIC. The `method` field describes the block as a whole
+   * ("wilson+bootstrap") but does not say which number was produced with which;
+   * this field says that.
    */
   methods?: Record<string, string>
   sample_count: number
@@ -1106,22 +1107,22 @@ export interface ConfidenceBlock {
 }
 
 /**
- * Tek bir metrigin KANIT SATIRI (`services/evidence`).
+ * The EVIDENCE ROW of a single metric (`services/evidence`).
  *
- * Sayinin yaninda durmasi gereken her sey. Bir alan bossa `missing`
- * onu adlandirir ve arayuz "eksik kanit" gosterir: eksigi gizlemek,
- * olculmemis bir sayiyi olculmus gibi sunmakla ayni seydir.
+ * Everything that should stand next to the number. If a field is empty,
+ * `missing` names it and the UI shows "missing evidence": hiding a gap is the
+ * same as presenting an unmeasured number as measured.
  */
 export interface EvidenceLine {
   key: string
   value: number
-  /** Kac birim uzerinde olculdu. Yargic puaninda TOPLAM ornek degil, puanlanabilen ornek. */
+  /** How many units it was measured on. For a judge score, the scorable samples, NOT the total. */
   sample_count: number | null
-  /** `n` neyi sayiyor: ornek / sozce / sorgu. */
+  /** What `n` counts: sample / utterance / query. */
   unit: string | null
-  /** Metrigin KENDI paydasi. WER'de n sozce, payda referans kelime sayisidir. */
+  /** The metric's OWN denominator. For WER n is utterances, the denominator is reference words. */
   denominator: string | null
-  /** `denominator`in kararli kodu (`evidenceSpec.<kod>`); eski bloklarda yok. */
+  /** Stable code of `denominator` (`evidenceSpec.<code>`); absent in old blocks. */
   denominator_code?: string | null
   ci_method: string | null
   ci: number[] | null
@@ -1141,9 +1142,9 @@ export interface EvidenceBlock {
     split_hash: string | null
     content_hash: string | null
     dataset_version_id: string | null
-    /** Veri seti versiyonunun TUM satirlari. */
+    /** ALL rows of the dataset version. */
     row_count: number | null
-    /** Olculen bolum (`test`...), o bolumun satir sayisi ve olculen ornek sayisi. */
+    /** The measured split (`test`...), its row count and the number of samples measured. */
     split?: string | null
     split_row_count?: number | null
     evaluated_count?: number | null
@@ -1154,10 +1155,10 @@ export interface EvidenceBlock {
 }
 
 /**
- * LLM-as-judge ozeti.
+ * LLM-as-judge summary.
  *
- * Puanlarin yaninda yargicin KENDI gecerliligi de tasinir: bir sayi
- * uretmis olmasi, o sayinin bir sey olctugu anlamina gelmez.
+ * Next to the scores the judge's OWN validity is carried too: having produced
+ * a number does not mean that number measures anything.
  */
 export interface JudgeSummary {
   mean: number
@@ -1167,39 +1168,38 @@ export interface JudgeSummary {
   distinct_scores: number
   per_criterion: Record<string, number>
   confidence?: ConfidenceBlock
-  /** Kac cevap okunamadi. Yuksek oran yargicin bu ise uygun olmadigini gosterir. */
+  /** How many answers could not be parsed. A high ratio shows the judge is unfit for this job. */
   parse_failure_rate: number | null
-  /** Tum orneklere ayni puani veren olcutler: hicbir sey olcmuyorlar. */
+  /** Criteria that gave every sample the same score: they measure nothing. */
   degenerate_criteria: string[]
-  /** Yargic TUM orneklere ayni puani verdi. */
+  /** The judge gave ALL samples the same score. */
   degenerate: boolean
   /**
-   * `validity.verdict === "trusted"` demektir; TEK kaynaktan turetilir.
-   * Ayri bir kosulla hesaplansaydi hukumle bayrak zamanla ayrisirdi.
+   * Means `validity.verdict === "trusted"`; derived from ONE source.
+   * Computed with a separate condition, the verdict and the flag would drift apart.
    */
   trustworthy: boolean
   /**
-   * Uc degerli gecerlilik hukmu. Bir boolean yetmiyordu: "olculmedi"
-   * ile "gecti" ayni sey degil ve tek bayrak ikisini ayiramaz.
+   * Three-valued validity verdict. A boolean was not enough: "not measured"
+   * and "passed" are not the same, and a single flag cannot tell them apart.
    *
-   * 21 yargic uzerinde yapilan calisma (arXiv 2606.19544), tekrar-testi
-   * guvenilirligi >0.95 olan iki uretim yargicinda ciddi pozisyon
-   * yanliligi buldu. Gecen testlerin hepsini gecip yine de yanli olmak
-   * mumkundur.
+   * A study of 21 judges (arXiv 2606.19544) found serious position bias in two
+   * production judges with test-retest reliability >0.95. It is possible to
+   * pass every test and still be biased.
    */
   validity?: JudgeValidity
-  /** Pozisyon takasi olcumu. Yoksa takas kosulmamistir. */
+  /** Position swap measurement. If absent, the swap was not run. */
   position?: JudgePosition
-  /** Insan referans kumesiyle uyum. Yoksa olculmemistir. */
+  /** Agreement with the human reference set. If absent, it was not measured. */
   human_agreement?: JudgeHumanAgreement
   warnings?: string[]
   warning?: string
-  // --- Kimlik: konteynerin `judge.json` dosyasindan geri okunur ---
-  /** Hangi model puanladi. */
+  // --- Identity: read back from the container's `judge.json` file ---
+  /** Which model scored. */
   model_ref?: string
-  /** model + rubrik + olcek + istem. Degisirse puanlar KARSILASTIRILAMAZ. */
+  /** model + rubric + scale + prompt. If it changes, scores are NOT COMPARABLE. */
   fingerprint?: string
-  /** Yargic bir cikarim oturumunda calistiysa motoru ve oturumu; yoksa konteynerde yuklendi. */
+  /** Engine and session if the judge ran in an inference session; else loaded in the container. */
   runtime?: {
     kind?: string
     engine?: string | null
@@ -1210,21 +1210,21 @@ export interface JudgeSummary {
   scale?: number[]
   criteria?: string[]
   reference_probe_count?: number
-  /** Referans cevaplara verilen ortalama puan (kalibrasyon sondasi). */
+  /** Average score given to the reference answers (calibration probe). */
   reference_mean?: number | null
 }
 
-/** Tek bir gecerlilik kontrolunun sonucu. */
+/** Result of a single validity check. */
 export interface JudgeCheck {
   name: string
   /** `passed` | `failed` | `not_measured` */
   status: string
-  /** Gerekcesiz hukum, hukum degildir. ASCII Turkce; arayuz `code`'dan kurar. */
+  /** A verdict without a rationale is no verdict. ASCII Turkish; the UI builds it from `code`. */
   detail: string
-  /** Kararli kod (`judgeCheck.<code>`); eski kosularda yok. */
+  /** Stable code (`judgeCheck.<code>`); absent in old runs. */
   code?: string
   params?: Record<string, unknown>
-  /** Birden fazla gerekceli kontrolde her gerekcenin kodu, sirasiyla. */
+  /** For a check with several rationales, the code of each rationale, in order. */
   parts?: Array<{ code: string; params?: Record<string, unknown> }>
 }
 
@@ -1237,24 +1237,25 @@ export interface JudgeValidity {
 }
 
 /**
- * Pozisyon takasi: ayni cift IKI SIRAYLA da karsilastirilir.
+ * Position swap: the same pair is compared in BOTH ORDERS.
  *
- * Icerige bakan bir yargic iki sirada da ayni cevabi secer; pozisyona
- * bakan ikisinde de ayni KONUMU secer ve iki yanit celisir.
+ * A judge that looks at content picks the same answer in both orders; one that
+ * looks at position picks the same POSITION in both and the two answers
+ * contradict each other.
  */
 export interface JudgePosition {
   measured: boolean
   reason?: string
-  /** `reason`in kararli kodu (`judgeCheck.<kod>`). */
+  /** Stable code of `reason` (`judgeCheck.<code>`). */
   reason_code?: string
   pair_count?: number
   unreadable_count?: number
-  /** Tarafsiz deger 0.50. Sapma dogrudan pozisyon yanliligidir. */
+  /** The neutral value is 0.50. The deviation is position bias directly. */
   first_position_rate?: number
   position_bias?: number
   conflict_rate?: number
   consistent_count?: number
-  /** Iki sirada da ayni karar verilen orneklerde altin cevabin kazanma orani. */
+  /** Win rate of the gold answer on samples where both orders gave the same decision. */
   reference_win_rate?: number | null
   bias_threshold?: number
   conflict_threshold?: number
@@ -1264,16 +1265,16 @@ export interface JudgePosition {
   criterion?: string | null
   skipped_identical?: number
   warnings?: string[]
-  /** `warnings` ile ayni sirada, makine okunur kod + sayilar. */
+  /** In the same order as `warnings`, machine-readable code + numbers. */
   warning_items?: Array<{ code: string; params?: Record<string, unknown> }>
 }
 
 /**
- * Insan referansiyla uyum.
+ * Agreement with the human reference.
  *
- * Ham eslesme, iki tarafin rastgele de ayni puani verebilecegini yok
- * sayar. Kappa sansa duseni cikarir; ikisi arasindaki fark
- * (`inflation`) tam-eslesmenin ne kadar sistiginin olcusudur.
+ * Raw agreement ignores that the two sides may also give the same score by
+ * chance. Kappa subtracts the chance share; the difference between the two
+ * (`inflation`) measures how much exact agreement is inflated.
  */
 export interface JudgeHumanAgreement {
   item_count: number
@@ -1295,43 +1296,42 @@ export interface JudgeHumanAgreement {
   annotated_count?: number
 }
 
-/** Bir taramanin tek denemesi. Her deneme SIRADAN bir egitim isidir. */
+/** A single trial of a sweep. Every trial is an ORDINARY training job. */
 export interface SweepTrial {
   job_id: Uuid
   name: string
   status: JobStatus
   config: Record<string, unknown>
-  /** Metrigi olmayan deneme LISTEDEN ATILMAZ; `rank` almaz. */
+  /** A trial without a metric is NOT DROPPED FROM THE LIST; it gets no `rank`. */
   metric_value: number | null
   duration_seconds: number | null
   error_code: string | null
   rank: number | null
-  /** OOM sonrası küçültülerek yeniden denenen denemenin kaynak işi. */
+  /** Source job of a trial retried after shrinking following an OOM. */
   retry_of_job_id?: Uuid | null
 }
 
 export interface SweepSummary {
   metric_key: string
-  /** Metrigin yonu backend'den gelir. */
+  /** The metric's direction comes from the backend. */
   lower_is_better?: boolean
   trial_count: number
   scored_count: number
   statuses: Record<string, number>
   best: SweepTrial | null
   trials: SweepTrial[]
-  /** Kazanan ile ikinci arasindaki fark. */
+  /** Gap between the winner and the runner-up. */
   margin?: number
-  /** En iyi ile en kotu arasindaki yayilim. */
+  /** Spread between the best and the worst. */
   range?: number
-  /** Fark, yayilimin %10'undan kucukse siralama gurultu olabilir. */
+  /** If the gap is below 10% of the spread, the ranking may be noise. */
   margin_is_narrow?: boolean
-  /** Dar farkta gercekte kac adayin ayirt edilemedigi. */
+  /** How many candidates are actually indistinguishable within a narrow gap. */
   indistinguishable_count?: number
   margin_note?: string
   /**
-   * Aramanin NE KADARA mal oldugu. Bu sayilar olmadan "en iyi
-   * konfigurasyon bu" cumlesi, aramanin ne kadarinin gerceklestigini
-   * gizler.
+   * HOW MUCH the search cost. Without these numbers, the sentence "this is the
+   * best configuration" hides how much of the search actually happened.
    */
   budget?: {
     measured_trials: number
@@ -1344,13 +1344,13 @@ export interface SweepSummary {
     by_code: Record<string, number>
     unscored_count: number
   }
-  /** Tamamlanan denemelerin gercekten urettigi degerlendirme metrikleri. */
+  /** Evaluation metrics the completed trials actually produced. */
   reported_metrics?: string[]
-  /** Siralama metrigi olarak secilebilecekler (sablonun ve denemelerin). */
+  /** Ones selectable as the ranking metric (from the template and the trials). */
   metric_options?: string[]
-  /** Denemeler tamamlandi ama hicbiri siralama metrigini uretmedi. */
+  /** Trials completed but none produced the ranking metric. */
   metric_missing?: boolean
-  /** Ayni taramayi ikinci kez uretmek icin gereken her sey. */
+  /** Everything needed to reproduce the same sweep. */
   reproduction?: {
     strategy: string | null
     seed: number | null
@@ -1375,15 +1375,15 @@ export interface Sweep {
   base_config_json: Record<string, unknown>
   requested_trials: number
   queued_trials: number
-  /** On-ucusun reddettigi kombinasyonlar SESSIZCE atilmaz. */
+  /** Combinations the preflight rejected are NOT dropped SILENTLY. */
   rejected_json: Array<{
-    /** Denenen alan degerleri - cozumlenmis konfigurasyonun TAMAMI degil. */
+    /** Field values tried - NOT the WHOLE resolved configuration. */
     overrides?: Record<string, unknown>
     code?: string | null
     reason?: string
-    /** On-ucus reddinde denemeyi dusuren sorunlar (kod + sayilar). */
+    /** Issues that dropped the trial on a preflight rejection (code + numbers). */
     issues?: PreflightIssue[]
-    /** Kodun metnindeki sayilar (or. sablon adi). */
+    /** Numbers in the code's text (e.g. template name). */
     detail?: Record<string, unknown>
   }>
   status: string
@@ -1394,21 +1394,21 @@ export interface SweepDetail extends Sweep {
   summary: SweepSummary
 }
 
-/** Tarama silmenin sonucu: kosmus denemeler Egitimler'de kalir. */
+/** Result of deleting a sweep: trials that ran stay in Trainings. */
 export interface SweepDeleteResult {
   deleted_trials: number
   kept_trials: number
   deleted_models: number
 }
 
-/** `POST /training/sweeps/plan`: bir denemenin on-ucus sonucu (kayit yazilmaz). */
+/** `POST /training/sweeps/plan`: the preflight result of one trial (nothing is stored). */
 export interface SweepTrialPlan {
   overrides: Record<string, unknown>
   can_queue: boolean
   issues: PreflightIssue[]
   vram_mb: number | null
   vram_capacity_mb: number | null
-  /** Yalnizca olculmus gecmisten; olculmemisse null (uydurulmaz). */
+  /** Only from measured history; null if unmeasured (not made up). */
   duration_seconds: number | null
 }
 
@@ -1416,7 +1416,7 @@ export interface SweepPlan {
   requested: number
   viable: number
   trials: SweepTrialPlan[]
-  /** Her denemede ortak sorun: taramanin kendisine aittir, bir kez gosterilir. */
+  /** An issue common to every trial: it belongs to the sweep itself and is shown once. */
   common_issues: PreflightIssue[]
   metric_key: string
   lower_is_better: boolean
@@ -1426,7 +1426,7 @@ export interface SweepPlan {
   estimated_trials: number
 }
 
-/** Zincirlenebilir bir model versiyonu (`/training/init-from-candidates`). */
+/** A chainable model version (`/training/init-from-candidates`). */
 export interface InitFromCandidate {
   id: Uuid
   model_name: string
@@ -1450,17 +1450,17 @@ export interface LabelProject {
     multi_label?: boolean
     language?: string
     version?: string
-    /** Yargic referans kumelerinde: insanin puanlayacagi olcek. */
+    /** In judge reference sets: the scale the human scores on. */
     scale?: number[]
     criterion?: string
   }
   /**
-   * Etiketleyiciye gosterilen yonerge. Yazili olmayan bir yonerge, her
-   * etiketleyicinin kafasindaki FARKLI bir yonergedir; etiketler
-   * arasindaki tutarsizligin en yaygin kaynagi budur.
+   * Guideline shown to the labeller. An unwritten guideline is a DIFFERENT
+   * guideline in each labeller's head; this is the most common source of
+   * inconsistency between labels.
    */
   guideline_md?: string | null
-  /** Yargic gecerliligi icin uretilen kumelerde kaynak degerlendirme. */
+  /** Source evaluation for sets produced for judge validity. */
   source_eval_run_id?: Uuid | null
   status: string
   exported_dataset_version_id: Uuid | null
@@ -1474,10 +1474,10 @@ export interface LabelProjectDetail extends LabelProject {
     annotated: number
     progress: number
     /**
-     * Altin orneklerde isabet. Dusuk isabet iki sey anlatabilir:
-     * etiketleyiciler farkli orneklerde yaniliyorsa sorun dikkattir,
-     * herkes AYNI ornekte yaniliyorsa sorun yonergededir. Bu yuzden
-     * yanlislar tek tek dondurulur.
+     * Accuracy on gold samples. Low accuracy can mean two things:
+     * if labellers err on different samples the problem is attention,
+     * if everyone errs on the SAME sample the problem is the guideline. That
+     * is why the mistakes are returned one by one.
      */
     golden?: {
       measured: boolean
@@ -1507,7 +1507,7 @@ export interface LabelTask {
     duration?: number
     speaker_id?: string | null
     raw?: Record<string, unknown>
-    /** Yargic referansi: beklenen cevap ve puanlanacak cevap (yargicin puani YOK). */
+    /** Judge reference: expected answer and the answer to score (NO judge score). */
     reference?: string
     answer?: string
   }
@@ -1525,10 +1525,10 @@ export interface InfrastructureNode {
   ram_total_mb: number | null
   driver_version: string | null
   cuda_version: string | null
-  /** Birlesik bellek: VRAM ayri sayac degil, sistem bellegidir. */
+  /** Unified memory: VRAM is not a separate counter, it is system memory. */
   unified_memory?: boolean
   backend?: string | null
-  /** Kartların envanteri ve son nabzın ölçümü (eski sunucuda yok). */
+  /** Card inventory and the last heartbeat's measurement (absent on an old server). */
   devices?: GpuDevice[]
   status: string
   last_heartbeat_at: string | null
@@ -1536,7 +1536,7 @@ export interface InfrastructureNode {
   telemetry: TelemetrySample | null
 }
 
-/** Düğümdeki bir GPU kartı (`services/gpu_devices`); ölçülemeyen alan null. */
+/** A GPU card on the node (`services/gpu_devices`); a field that cannot be measured is null. */
 export interface GpuDevice {
   index: number
   name: string
@@ -1550,7 +1550,7 @@ export interface GpuDevice {
   power_watts: number | null
 }
 
-/** Kart seçicinin verisi (`GET /v1/infrastructure/devices`). */
+/** Data for the card picker (`GET /v1/infrastructure/devices`). */
 export interface GpuDevicesPayload {
   node: string | null
   multi_gpu: boolean
@@ -1559,11 +1559,11 @@ export interface GpuDevicesPayload {
 
 export interface TelemetrySample {
   ts: string
-  /** Örneğin okunduğu kart; null = 0. kart (eski kayıt). */
+  /** The card the sample was read from; null = card 0 (old record). */
   device_index?: number | null
   vram_used_mb: number
   vram_total_mb: number
-  /** null = host kullanim yuzdesini olcemiyor (birlesik bellekli macOS). */
+  /** null = the host cannot measure usage percent (macOS with unified memory). */
   utilization_percent: number | null
   temperature_c: number | null
   power_watts: number | null
@@ -1572,19 +1572,19 @@ export interface TelemetrySample {
   host_ram_total_mb: number | null
 }
 
-/** Bellek defterinde bir isin ayirmasi (`services/admission`). */
+/** A job's reservation in the memory ledger (`services/admission`). */
 export interface MemoryLedgerEntry {
   id: Uuid
   kind: 'training' | 'evaluation' | 'export' | 'rag'
   ref_id: Uuid | null
-  /** Baska projenin egitiminde gizlenir (`restricted: true`). */
+  /** Hidden for another project's training (`restricted: true`). */
   label: string | null
   memory_mb: number
   status: 'waiting' | 'held'
   priority: number
-  /** Yerleştiği kart; bekleyen Otomatik ayırmada null. */
+  /** The card it was placed on; null for a pending Automatic reservation. */
   device_index?: number | null
-  /** İstenen kart; null = Otomatik. */
+  /** Requested card; null = Automatic. */
   requested_device_index?: number | null
   requested_at: string | null
   admitted_at: string | null
@@ -1612,7 +1612,7 @@ export interface MemoryLedger {
   unified_memory: boolean
   held: MemoryLedgerEntry[]
   waiting: MemoryLedgerEntry[]
-  /** Kart başına bütçe. Birden fazla kartta üst alanlar toplamdır (eski sunucuda yok). */
+  /** Per-card budget. With several cards the top fields are totals (absent on an old server). */
   devices?: MemoryLedgerDevice[]
 }
 
@@ -1633,22 +1633,22 @@ export interface InfrastructureOverview {
   gpu_concurrency: number
   queues: Record<string, number>
   active_job: { id: Uuid; name: string; stage: string; status: string } | null
-  /** Kosan butun egitimler (coklu yuvada birden fazla; eski sunucuda yok). */
+  /** All running trainings (more than one with multiple slots; absent on an old server). */
   active_jobs?: Array<{
     id: Uuid | null
     name: string | null
     stage: string
     status: string
     estimated_vram_mb: number | null
-    /** Koşunun kartı (birden fazla kartta); henüz yerleşmediyse null. */
+    /** The run's card (with several cards); null if not placed yet. */
     device_index?: number | null
     restricted?: boolean
   }>
-  /** Bellek defteri (yalnizca coklu yuvada; tek yuvada null). */
+  /** Memory ledger (only with multiple slots; null with a single slot). */
   memory_ledger?: MemoryLedger | null
   queue: Array<{
     id: Uuid
-    /** Kuyrukta yalnizca egitim yoktur; export'lar da burada listelenir. */
+    /** The queue holds more than training; exports are listed here too. */
     kind: 'training' | 'export'
     name: string
     queued_at: string | null
@@ -1688,30 +1688,30 @@ export interface DashboardData {
     is_mock: boolean
     duration_seconds: number | null
     final_metrics: Record<string, number>
-    /** Sunucuda belirlenen birincil metrik; olculmemisse null. */
+    /** Primary metric decided on the server; null if not measured. */
     primary_metric?: PrimaryMetric | null
     created_at: string
   }>
   queue_length: number
   total_gpu_seconds: number
   total_gpu_hours: number
-  /** Sablon basina en iyi sonuc (son 30 gun, birincil metrige gore). */
+  /** Best result per template (last 30 days, by primary metric). */
   best_metrics: Record<string, DashboardBestResult>
-  /** Yol haritasi icin gercek sayilar (eski sunucuda yok). */
+  /** Real counts for the roadmap (absent on an old server). */
   lifecycle?: DashboardLifecycle
-  /** Eyleme donuk ogeler (eski sunucuda yok). */
+  /** Actionable items (absent on an old server). */
   attention?: DashboardAttention
   disk: DiskStatus
   gpu: {
-    /** .env'deki planlama butcesi (hedef makine), calisilan makine degil. */
+    /** Planning budget from .env (target machine), not the machine in use. */
     name: string
     vram_total_mb: number
     provider: string
-    /** Bu kurulumda gercekten nabiz gonderen dugum; yoksa null. */
+    /** The node actually sending heartbeats in this install; otherwise null. */
     detected_name: string | null
     detected_vram_total_mb: number | null
     detected_hostname: string | null
-    /** On-ucusun karsilastirdigi kapasite (olculen dugum ya da etkin profil). */
+    /** The capacity the preflight compares against (measured node or active profile). */
     capacity_mb?: number
     capacity_source?: string
   }
@@ -1752,14 +1752,14 @@ export interface DashboardAttention {
   }>
 }
 
-/** `/v1/dashboard/pulse`: menu rozetleri ve kenar cubugu nabzi (tek hafif istek). */
+/** `/v1/dashboard/pulse`: menu badges and sidebar pulse (a single light request). */
 export interface NavPulse {
   running_jobs: number
   queued_jobs: number
   pending_approvals: number
   queue_length: number
   disk: { used_percent: number; threshold_percent: number; over_threshold: boolean }
-  /** `ts`: olcum zamani; eski olcum arayuzde "simdi" gibi gosterilmez. */
+  /** `ts`: measurement time; an old measurement is not shown as "now" in the UI. */
   vram: { used_mb: number; total_mb: number; ts?: string; unified_memory?: boolean } | null
 }
 
@@ -1768,9 +1768,9 @@ export interface RemoteInspectResult {
   ref: string
   columns: string[]
   rows: Array<Record<string, unknown>>
-  /** Hugging Face: secilebilir config/split ciftleri. */
+  /** Hugging Face: selectable config/split pairs. */
   available: Array<{ config: string; split: string }>
-  /** Kaggle: arsivdeki dosyalar. */
+  /** Kaggle: files in the archive. */
   available_files: string[]
   config: string | null
   split: string | null
@@ -1778,9 +1778,9 @@ export interface RemoteInspectResult {
   suggested_mapping: Record<string, string>
   required_fields: string[]
   optional_fields: string[]
-  /** Secilen kaynaktaki toplam satir; bilinmiyorsa null. */
+  /** Total rows in the selected source; null if unknown. */
   total_rows?: number | null
-  /** Bir ice aktarmada alinabilecek en fazla satir. */
+  /** Maximum rows that can be taken in one import. */
   max_rows?: number
 }
 
@@ -1804,7 +1804,7 @@ export interface HubImportPreview {
   supported_quantizations: string[]
   hub: { downloads?: number; last_modified?: string; tags?: string[]; gated?: boolean }
   already_exists: boolean
-  /** Bos degilse VRAM hesaplayicisi bu model icin calismaz. */
+  /** If not empty, the VRAM calculator does not work for this model. */
   missing_for_vram: string[]
 }
 
@@ -1829,7 +1829,7 @@ export interface AuditLogEntry {
   detail: Record<string, unknown>
 }
 
-// --- Donanim, quantization ve kapasite hesabi -------------------------------
+// --- Hardware, quantization and capacity calculation ------------------------
 
 export type ComputeBackendKind = 'cuda' | 'mps' | 'rocm' | 'cpu'
 export type CapacityZone = 'green' | 'yellow' | 'red'
@@ -1855,19 +1855,19 @@ export interface HardwareProfile {
   accelerator_memory_mb: number
   usable_memory_mb: number
   usable_memory_fraction: number
-  /** Katalogdaki ayrik kart profilinde null: kart makineyi tanimlamaz. */
+  /** null for a discrete card profile in the catalogue: the card does not define the machine. */
   system_ram_mb: number | null
   cpu_cores: number | null
   unified_memory: boolean
   compute_capability: string | null
   memory_bandwidth_gbps: number | null
-  /** Üreticinin bildirdiği tepe güç; ölçüm değildir. */
+  /** The manufacturer's stated peak power; not a measurement. */
   tdp_watts: number | null
   vendor: string
   notes: string[]
-  /** `notes` ile ayni sirada, makine okunur kod + sayilar (`hardwareNote.<kod>`). */
+  /** In the same order as `notes`, machine-readable code + numbers (`hardwareNote.<code>`). */
   note_items?: Array<{ code: string; message: string; detail?: Record<string, unknown> }>
-  /** Donanim OLCULEMEDIGINDE kullanilan yedek profil mi. Hedef kart DEGIL. */
+  /** Whether this is the fallback used when hardware CANNOT BE MEASURED. NOT the target card. */
   is_fallback: boolean
   capabilities: BackendCapabilities
 }
@@ -1977,7 +1977,7 @@ export interface ModelCompatibilityRow {
   license: string | null
   requires_hf_token: boolean
   is_verified_on_this_gpu: boolean
-  /** Dogrulamanin ait oldugu GPU; calisilan makineyle ayni olmayabilir. */
+  /** The GPU the verification belongs to; may differ from the machine in use. */
   verified_gpu_model?: string | null
   trainable: boolean
   training_zone: CapacityZone
@@ -2053,7 +2053,7 @@ export interface HostMetricsPayload {
     used_mb: number | null
     used_percent: number | null
     swap_used_mb: number | null
-    /** Host ajaninin CPU kopyalama olcumu (GB/s); olculmediyse null. */
+    /** Host agent's CPU copy measurement (GB/s); null if not measured. */
     bandwidth_gbps?: number | null
   }
   disks: Array<{
@@ -2066,13 +2066,13 @@ export interface HostMetricsPayload {
   gpus: MeasuredGpu[]
   agent_version: string | null
   warnings: string[]
-  /** Olcumun yapildigi an (yanit onbellekten gelebilir). */
+  /** When the measurement was taken (the response may come from a cache). */
   measured_at?: string | null
 }
 
 /**
- * Olculen GPU. Host ajani (`source` yok, NVML) ya da API konteyneri GPU
- * goremediginde GPU worker'inin NVML olcumu (`source: 'worker'`).
+ * The measured GPU. The host agent (no `source`, NVML), or the GPU worker's NVML
+ * measurement (`source: 'worker'`) when the API container cannot see a GPU.
  */
 export interface MeasuredGpu {
   name?: string | null
@@ -2091,11 +2091,12 @@ export interface MeasuredGpu {
   node?: string | null
 }
 
-// --- Kimlik bilgileri -------------------------------------------------------
+// --- Credentials ------------------------------------------------------------
 
 /**
- * Bir sirrin DURUMU. Deger alani bilerek YOKTUR: API token'in duz metnini
- * hicbir kosulda dondurmez (Bolum 0.2), yalnizca maskeli `hint` doner.
+ * The STATE of a secret. There is deliberately NO value field: the API never
+ * returns a token's plain text under any condition (Section 0.2), only the
+ * masked `hint`.
  */
 export interface CredentialStatus {
   name: string
@@ -2107,11 +2108,11 @@ export interface CredentialStatus {
   rotated_at: string | null
   rotated_by_email: string | null
   editable: boolean
-  /** Hugging Face token'lari: Hub'dan okunan yetki; bilinmiyorsa null. */
+  /** Hugging Face tokens: permission read from the Hub; null if unknown. */
   token_scope?: 'read' | 'write' | null
 }
 
-/** Kayitli token'in servise karsi sinanmasi (token degeri yer almaz). */
+/** Testing a stored token against the service (the token value is not included). */
 export interface CredentialCheck {
   code: string
   status: 'ok' | 'warn' | 'fail' | 'unknown'
@@ -2128,14 +2129,14 @@ export interface CredentialTestResult {
   checks: CredentialCheck[]
 }
 
-// --- Calistirma onizlemesi --------------------------------------------------
+// --- Run preview ------------------------------------------------------------
 
 export interface RunPreviewEnvEntry {
   name: string
   value: string | null
   secret: boolean
   note?: string
-  /** Notun kararli kodu; arayuz metni `runPreviewText.<kod>`dan. */
+  /** Stable code of the note; the UI text comes from `runPreviewText.<code>`. */
   note_code?: string
   configured?: boolean
 }
@@ -2147,7 +2148,7 @@ export interface RunPreviewItem {
 }
 
 export interface RunPreview {
-  /** Konteynerde `/workspace/config.json` olarak yer alan icerik. */
+  /** Content placed in the container as `/workspace/config.json`. */
   config_json: Record<string, unknown>
   container: {
     image: string
@@ -2156,7 +2157,7 @@ export interface RunPreview {
     queue: string
     user: string
     network: string
-    /** Ag kurali kodlu (`network` ayni metnin eski bicimi). */
+    /** Coded network rule (`network` is the old form of the same text). */
     network_item?: RunPreviewItem
     mounts: Array<{ host: string; container: string; mode: string }>
     workdir: string
@@ -2164,11 +2165,11 @@ export interface RunPreview {
   }
   environment: RunPreviewEnvEntry[]
   notes: string[]
-  /** `notes` ile ayni notlar, ayni sirayla, kodlu. */
+  /** The same notes as `notes`, in the same order, coded. */
   note_items?: RunPreviewItem[]
 }
 
-// --- Hugging Face Hub'a yayinlama -------------------------------------------
+// --- Publishing to the Hugging Face Hub -------------------------------------
 
 export interface PublishBlocker {
   code: string
@@ -2180,11 +2181,11 @@ export interface PublishBlocker {
 export interface PublishReadiness {
   can_publish: boolean
   blockers: PublishBlocker[]
-  /** Hangi agirliklar yuklenebilir: adapter her zaman, digerleri export'a bagli. */
+  /** Which weights can be uploaded: the adapter always, the others depend on exports. */
   available_sources: string[]
 }
 
-// --- Retrieval degerlendirmesi (RAG) ----------------------------------------
+// --- Retrieval evaluation (RAG) ---------------------------------------------
 
 export interface RagCorpus {
   id: Uuid
@@ -2201,22 +2202,22 @@ export interface RagCorpus {
 
 export interface RagChunk {
   ordinal: number
-  /** Gommeye giden metin: baglam + govde. */
+  /** Text sent to the embedding: context + body. */
   text: string
-  /** Eklenen ust baglam; yoksa null. */
+  /** The added upper context; null if none. */
   context?: string | null
   source_row: number | null
   token_estimate: number | null
 }
 
 export interface RagChunkPreview {
-  /** Baglam onekinin parca metnindeki payi (0-1). */
+  /** Share of the context prefix in the chunk text (0-1). */
   context_ratio: number
   total_rows: number
   sampled_rows: number
   chunks_from_sample: number
   estimated_total_chunks: number
-  /** true ise toplam, orneklemden genisletilmis TAHMINDIR. */
+  /** If true, the total is an ESTIMATE extrapolated from a sample. */
   is_estimate: boolean
   rows_missing_text_field: number
   available_fields: string[]
@@ -2240,7 +2241,7 @@ export interface RagIndex {
   error_message: string | null
   failure?: JobFailure | null
   cancel_requested_at?: string | null
-  /** Gommenin calistigi cihaz (cuda | cpu); null = bilinmiyor. */
+  /** Device the embedding ran on (cuda | cpu); null = unknown. */
   device?: string | null
   started_at: string | null
   finished_at: string | null
@@ -2255,7 +2256,7 @@ export interface RagQuerySet {
   created_at: string
 }
 
-/** Veri setinden kurulan sorgu kumesinin dokumu (services/rag_query_sets.py). */
+/** Dump of a query set built from a dataset (services/rag_query_sets.py). */
 export interface RagQuerySetBuildStats {
   rows: number
   matched: number
@@ -2281,7 +2282,7 @@ export interface RagEvaluation {
   retrieval_mode: string
   rerank_top_n: number | null
   reranker_model_ref: string | null
-  /** Uctan uca olcumde yaniti ureten cikarim oturumu. */
+  /** Inference session that produced the answer in the end-to-end measurement. */
   inference_session_id?: Uuid | null
   generation_json?: Partial<RagGenerationConfig>
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
@@ -2296,7 +2297,7 @@ export interface RagEvaluation {
 }
 
 export interface RagEvaluationDetail extends RagEvaluation {
-  /** Kirilimin parca metnini hangi korpustan okuyacagi. */
+  /** Which corpus the breakdown reads the chunk text from. */
   corpus_id: Uuid | null
   per_query_json: Array<{
     query: string
@@ -2304,13 +2305,13 @@ export interface RagEvaluationDetail extends RagEvaluation {
     retrieved: number[]
     scores: number[]
     hit: boolean
-    /** Uctan uca olcum: oturumun yaniti ve (varsa) referansa gore puani. */
+    /** End-to-end measurement: the session's answer and (if any) its score vs the reference. */
     answer?: string | null
     reference_answer?: string | null
     answer_rouge_l?: number
-    /** Buyuk/kucuk harf ve noktalama yok sayilarak. */
+    /** Ignoring case and punctuation. */
     answer_rouge_l_normalized?: number
-    /** Kaynaga dayanma (services/rag_grounding.py); eski olcumlerde yok. */
+    /** Grounding in the source (services/rag_grounding.py); absent in old measurements. */
     answer_support?: number | null
     unsupported_numbers?: string[]
     latency_ms?: number
@@ -2326,7 +2327,7 @@ export interface RagGenerationConfig {
   system_prompt: string | null
 }
 
-/** Uctan uca olcumun yanit metrikleri (`results_json.answers`). */
+/** Answer metrics of the end-to-end measurement (`results_json.answers`). */
 export interface RagAnswerMetrics {
   queries: number
   answered: number
@@ -2334,33 +2335,33 @@ export interface RagAnswerMetrics {
   scored: number
   answer_rouge_l: number | null
   answer_exact_match: number | null
-  /** Buyuk/kucuk harf ve noktalama yok sayilarak (eski olcumlerde yok). */
+  /** Ignoring case and punctuation (absent in old measurements). */
   answer_rouge_l_normalized?: number | null
   answer_exact_match_normalized?: number | null
   latency_ms_p50: number | null
   latency_ms_p95: number | null
   completion_tokens_mean: number | null
   model: string
-  /** 0: kapali kitap taban cizgisi (baglamsiz). */
+  /** 0: closed-book baseline (no context). */
   context_top_n: number
   closed_book?: boolean
   max_tokens: number
-  /** Kaynaga dayanma: icerik kelimelerinin parcalarda gecme orani (ortalama). */
+  /** Grounding: share of content words found in the chunks (average). */
   support_mean?: number | null
   answers_with_unsupported_numbers?: number
   unsupported_numbers_rate?: number | null
-  /** Cevabin karsilastirildigi getirilen parca sayisi. */
+  /** Number of retrieved chunks the answer was compared against. */
   grounding_sources?: number
 }
 
-/** Tek cevabin kaynaga dayanmasi (POST /rag/grounding). */
+/** Grounding of a single answer in the source (POST /rag/grounding). */
 export interface RagGrounding {
   support: number | null
   content_words: number
   unsupported_numbers: string[]
 }
 
-/** Getirme metrikleri (`recall@10` ...) ve uctan uca olcumde `answers` blogu. */
+/** Retrieval metrics (`recall@10` ...) and the `answers` block for an end-to-end measurement. */
 export type RagResults = { [metric: string]: number | RagAnswerMetrics | undefined } & {
   answers?: RagAnswerMetrics
 }
@@ -2374,7 +2375,7 @@ export interface RagComparison {
   >
 }
 
-// --- Değerlendirme geçmişi: trend ve örnek bazında fark ---------------------
+// --- Evaluation history: trend and per-sample difference --------------------
 
 export interface TrendPoint {
   eval_run_id: string
@@ -2390,7 +2391,7 @@ export interface TrendPoint {
   is_mock: boolean
   delta?: number | null
   improved?: boolean | null
-  /** Fark ölçüm belirsizliğinin altındaysa grafikteki hareket gerçek değildir. */
+  /** If the gap is below the measurement uncertainty, the movement in the chart is not real. */
   noise?: boolean | null
 }
 
@@ -2403,7 +2404,7 @@ export interface SuiteTrend {
   points: TrendPoint[]
   best: number | null
   latest: number | null
-  /** Eğriye alınmayan mock değerlendirme sayısı. Sessizce düşmezler. */
+  /** Number of mock evaluations left out of the curve. They are not dropped silently. */
   excluded_mock: number
 }
 
@@ -2438,13 +2439,13 @@ export interface PredictionDiff {
     both_correct: number | null
     both_wrong: number | null
   }
-  /** Kötüleşen + düzelen. Ortalama aynı kalsa da model değişmiş olabilir. */
+  /** Worsened + improved. The model may have changed even if the average stays the same. */
   churn: number
   regressed: DiffExample[]
   improved: DiffExample[]
 }
 
-// --- Koşu raporu ------------------------------------------------------------
+// --- Run report -------------------------------------------------------------
 
 export interface RunReport {
   run_id: Uuid
@@ -2452,7 +2453,7 @@ export interface RunReport {
   markdown: string
 }
 
-// --- Yap/satın al -----------------------------------------------------------
+// --- Build/buy --------------------------------------------------------------
 
 export interface MakeOrBuyComparison {
   key: string
@@ -2499,7 +2500,7 @@ export interface MakeOrBuyResult {
     run_count: number
     tokens_per_second: number | null
     overridden: boolean
-    /** user: elle girilen guc; profile_tdp: profildeki uretici TDP'si. */
+    /** user: power entered by hand; profile_tdp: the manufacturer TDP from the profile. */
     power_source: 'user' | 'profile_tdp' | string
     power_watts?: number
     power_profile?: string
@@ -2509,8 +2510,8 @@ export interface MakeOrBuyResult {
 }
 
 /**
- * Kosu karsilastirmasinda bir metrigin referansa gore hukmu.
- * Kazanan YALNIZCA `distinguishable` iken soylenir.
+ * A metric's verdict against the reference in a run comparison.
+ * A winner is named ONLY when `distinguishable`.
  */
 export type CompareVerdict =
   'baseline' | 'distinguishable' | 'indistinguishable' | 'not_comparable' | 'no_interval'
@@ -2551,7 +2552,7 @@ export interface RunComparison {
   summary: Partial<Record<CompareVerdict, number>>
 }
 
-/** Kullaniciya ozel, adlandirilmis filtre. */
+/** A named, user-specific filter. */
 export interface SavedView {
   id: Uuid
   page: string
@@ -2560,7 +2561,7 @@ export interface SavedView {
   created_at: string
 }
 
-/* ------------------------------ Kurumsal katman ------------------------------ */
+/* ----------------------------- Enterprise layer ------------------------------ */
 
 export interface ApiTokenScope {
   key: string
@@ -2580,7 +2581,7 @@ export interface ApiTokenInfo {
   owner?: string
 }
 
-/** Olusturma yaniti: `token` YALNIZCA burada, bir kez gelir. */
+/** Create response: the `token` arrives ONLY here, once. */
 export interface ApiTokenCreated extends ApiTokenInfo {
   token: string
 }
@@ -2619,9 +2620,9 @@ export interface ProjectMember {
   user_id: Uuid
   email: string
   display_name: string | null
-  /** Hesabin kuresel rolleri. */
+  /** The account's global roles. */
   roles: RoleName[]
-  /** Bu projedeki rolu (sahip, bakimci, katkici, onaylayici, izleyici ya da ozel). */
+  /** Role in this project (owner, maintainer, contributor, approver, viewer or custom). */
   project_role?: string
   auth_provider: string
   added_at: string
@@ -2649,16 +2650,16 @@ export interface WebhookInfo {
   last_delivery: WebhookDeliveryInfo | null
 }
 
-// --- Gelistirme amacli cikarim: oturumlar ve kapasite olcumleri ----------------
+// --- Development inference: sessions and capacity measurements -----------------
 
 export type InferenceEngine = 'vllm' | 'tensorrt-llm' | 'transformers' | 'pooling' | 'llama.cpp'
 
-/** Oturum acarken motor secimi (sunucu `EngineChoice`). */
+/** Engine choice when opening a session (server `EngineChoice`). */
 export type InferenceEngineChoice = 'auto' | 'vllm' | 'tensorrt-llm' | 'llama.cpp'
 
 export type InferenceStatus = 'queued' | 'starting' | 'ready' | 'stopping' | 'stopped' | 'failed'
 
-/** Motor ayarlari (sunucuda beyaz listeli; serbest bayrak yok). */
+/** Engine settings (allow-listed on the server; no free-form flags). */
 export interface InferenceSessionConfig {
   max_model_len: number
   gpu_memory_utilization: number
@@ -2699,17 +2700,17 @@ export interface InferenceOptions {
   default_ttl_minutes: number
   max_ttl_minutes: number
   presets: InferencePreset[]
-  /** Metin ureten oturumun acilabilecegi motorlar (eski sunucuda yok). */
+  /** Engines a text-generating session can be opened with (absent on an old server). */
   engines?: InferenceEngine[]
   servable_tasks: string[]
   min_job_fraction: number
-  /** Coklu yuvada: kosan islerin ayirdigi bellek, havuzun orani (tek yuvada null). */
+  /** Multiple slots: memory reserved by running jobs, share of the pool (null with one slot). */
   jobs_reserved_fraction?: number | null
-  /** Coklu yuvada: islere ayrilabilir butce, havuzun orani (tek yuvada null). */
+  /** Multiple slots: budget available to jobs, share of the pool (null with one slot). */
   memory_budget_fraction?: number | null
   /**
-   * Birden fazla GPU'lu makinede kartlar; tek kartta boş (seçici görünmez).
-   * Üst alanlar Otomatik seçimin kartına aittir.
+   * Cards on a machine with several GPUs; empty with one card (the picker is hidden).
+   * The top fields belong to the card of the Automatic choice.
    */
   devices?: InferenceDeviceOption[]
 }
@@ -2723,13 +2724,13 @@ export interface InferenceDeviceOption {
   memory_budget_fraction?: number | null
 }
 
-/** Motorun nasil secildigi (`source_json.engine_decision`). */
+/** How the engine was chosen (`source_json.engine_decision`). */
 export interface InferenceEngineDecision {
   requested: InferenceEngineChoice
   engine: InferenceEngine
   reason:
     'requested' | 'only_engine' | 'adapter_weights' | 'vllm_settings' | 'measured' | 'not_measured'
-  /** Motor basina olculen verim (ayni model, ayni agirlik). */
+  /** Measured throughput per engine (same model, same weights). */
   measured: Partial<Record<InferenceEngine, { concurrency: number; tok_s: number }>>
   compared_at: number | null
   kv_cache_max_tokens?: number
@@ -2743,10 +2744,10 @@ export interface InferenceSource {
   checkpoint_run_id?: string | null
   inference_only?: boolean
   param_count?: number | null
-  /** Gomme ya da yeniden siralama oturumu (`engine: 'pooling'`). */
+  /** Embedding or reranking session (`engine: 'pooling'`). */
   pooling_mode?: 'embed' | 'rerank' | null
   hf_id?: string | null
-  /** Sunulan agirlik: birlestirilmis disa aktarim, taban + LoRA ya da tam checkpoint. */
+  /** Served weights: merged export, base + LoRA, or a full checkpoint. */
   weights?: 'merged' | 'lora' | 'full' | null
   weights_requested?: InferenceWeights
   merged_export_id?: Uuid | null
@@ -2755,7 +2756,7 @@ export interface InferenceSource {
   engine_decision?: InferenceEngineDecision | null
 }
 
-/** Oturum acarken agirlik secimi (sunucu `SessionWeights`). */
+/** Weight choice when opening a session (server `SessionWeights`). */
 export type InferenceWeights = 'auto' | 'adapter' | 'merged'
 
 export interface InferenceSession {
@@ -2777,7 +2778,7 @@ export interface InferenceSession {
   stopped_at: string | null
   stop_requested_at: string | null
   memory_fraction: number
-  /** İstenen kart (null = Otomatik) ve oturumun yerleştiği kart. */
+  /** Requested card (null = Automatic) and the card the session was placed on. */
   requested_device_index?: number | null
   device_index?: number | null
   load_seconds: number | null
@@ -2785,13 +2786,13 @@ export interface InferenceSession {
   error_message: string | null
   failure?: JobFailure | null
   created_at: string
-  /** Kuyruktaki oturumun yeri; yalnizca `queued` iken ve okunabildiyse. */
+  /** Position of a queued session; only while `queued` and if it could be read. */
   queue?: InferenceQueueStanding | null
-  /** OpenAI uyumlu istemcilerin `base_url`'i (API kokune gore). */
+  /** `base_url` for OpenAI-compatible clients (relative to the API root). */
   base_path: string
 }
 
-/** Belgelerle sohbet: indekste canli arama (backend/app/services/rag_search.py). */
+/** Chat with documents: live search in the index (backend/app/services/rag_search.py). */
 export interface RagSearchHit {
   ordinal: number
   score: number
@@ -2802,7 +2803,7 @@ export interface RagSearchHit {
 
 export interface RagSearchResult {
   hits: RagSearchHit[]
-  /** Uctan uca degerlendirmedeki istem: varsayilan sistem istemi + baglamli soru. */
+  /** The prompt in the end-to-end evaluation: default system prompt + question with context. */
   prompt: { system: string; user: string }
   retrieval_mode: string
   reranked: boolean
@@ -2813,7 +2814,7 @@ export interface RagSearchResult {
   latency_ms: number
 }
 
-/** Talimat izleme sinamasi (backend/app/services/instruction_probes.py). */
+/** Instruction-following probe (backend/app/services/instruction_probes.py). */
 export interface ProbeResult {
   key: string
   category: 'language' | 'format' | 'length'
@@ -2854,15 +2855,15 @@ export interface ProbeRun {
   started_at: string | null
   finished_at: string | null
   created_at: string
-  /** Setteki sinama sayisi (ilerleme icin). */
+  /** Number of probes in the set (for progress). */
   probe_count: number
 }
 
 export interface InferenceQueueStanding {
-  /** 1: siradaki; 0: baslatma isi calisiyor. */
+  /** 1: next in line; 0: the start job is running. */
   position: number
   ahead: number
-  /** Kuyrugun basinda calisan is(ler): egitim, oturum baslatma... */
+  /** Job(s) running at the head of the queue: training, session start... */
   running: Array<{ kind: string; label: string | null }>
 }
 
@@ -2881,7 +2882,7 @@ export interface InferenceCapacity {
   estimated_mb: number
   reserved_fraction: number
   fraction_cap: number
-  /** Yalnizca transformers motorunda ve olcum taze ise. */
+  /** Only on the transformers engine and if the measurement is fresh. */
   host: {
     hostname: string
     total_mb: number

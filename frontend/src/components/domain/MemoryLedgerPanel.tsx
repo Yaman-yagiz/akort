@@ -6,10 +6,11 @@ import type { MemoryLedger, MemoryLedgerDevice, MemoryLedgerEntry } from '@/lib/
 import { cn } from '@/lib/utils'
 
 /**
- * Bellek defteri (coklu yuvada): butce, kosan islerin ve oturumlarin tuttugu
- * kisim, bekleyen islerin nedeni. Tek yuvada sunucu `memory_ledger: null`
- * dondurur; panel hic cizilmez. Birden fazla kartta her kartin butcesi ayri
- * cizilir: is tek karta yerlesir, ust degerler toplamdir.
+ * Memory ledger (with multiple slots): the budget, the share held by running
+ * jobs and sessions, the reason pending jobs wait. With a single slot the server
+ * returns `memory_ledger: null`; the panel is not drawn. With more than one
+ * card each card's budget is drawn separately: a job fits on one card, the top
+ * values are totals.
  */
 export function MemoryLedgerPanel({ ledger }: { ledger: MemoryLedger }) {
   const { t } = useTranslation()
@@ -120,7 +121,7 @@ function LedgerBar({
   )
 }
 
-/** Ayirmanin karti: yerlestigi kart; bekleyen ayirmada istedigi kart ya da Otomatik. */
+/** The allocation's card: where it sits; for a pending one, the requested card or Automatic. */
 function entryCard(entry: MemoryLedgerEntry, t: ReturnType<typeof useTranslation>['t']): string {
   const index = entry.device_index ?? entry.requested_device_index
   return index == null ? t('gpuDevices.autoShort') : t('gpuDevices.card', { index })

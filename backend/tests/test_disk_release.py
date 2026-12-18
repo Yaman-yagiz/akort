@@ -1,9 +1,10 @@
-"""Silme sonrasi gecikmeli alan iadesinin kullaniciya soylenmesi.
+"""Telling the user about the delayed return of space after deletion.
 
-Nesne deposu silinen nesnelerin alanini birkac dakika gecikmeyle iade eder.
-Kullanici checkpoint silip hemen yeni is denediginde yine 507 aliyor ve
-nedenini bilemiyordu. Silinen baytlar kisa bir pencere icin tutulur; disk
-durumu ve 507 mesaji bunu soyler. Kayit basarisiz olsa da silme etkilenmez.
+The object store returns the space of deleted objects with a delay of a few
+minutes. A user who deleted a checkpoint and immediately tried a new job still
+got 507 and could not know why. The deleted bytes are kept for a short window;
+the disk status and the 507 message say so. Deletion is unaffected even if
+recording fails.
 """
 
 from __future__ import annotations
@@ -73,5 +74,5 @@ async def test_recording_never_breaks_a_delete(monkeypatch: pytest.MonkeyPatch) 
         raise ConnectionError("redis yok")
 
     monkeypatch.setattr(queue, "get_redis", broken)
-    await disk_release.record(1024)  # istisna firlatmaz
+    await disk_release.record(1024)  # does not raise
     assert await disk_release.pending_bytes() == 0

@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
-"""Tum GET uclarinin gecikme taramasi (salt okunur).
+"""Latency scan of all GET endpoints (read-only).
 
-OpenAPI tanimindaki her GET ucunu, yol parametrelerini bir projenin MEVCUT
-kimlikleriyle doldurarak N kez cagirir ve p50/p95 gecikme, yanit boyutu ve
-oge sayisini tablo olarak basar. Hicbir sey olusturmaz, degistirmez.
+Calls every GET endpoint in the OpenAPI spec N times, filling path parameters
+with EXISTING IDs from a project, and prints p50/p95 latency, response size
+and item count as a table. It creates and changes nothing.
 
-Neden: uc bazli gecikme butcesi olmadan yavaslama, veri buyudukce sessizce
-gelir. Bu betik "hangi uc en yavas, ne kadar veri donduruyor" sorusunu tek
-komutla yanitlar; `backend/tests_live/test_live_perf.py` ayni olcumu butce
-testine cevirir.
+Why: without a per-endpoint latency budget, slowdowns arrive silently as the
+data grows. This script answers "which endpoint is slowest, how much data
+does it return" with one command; `backend/tests_live/test_live_perf.py` turns
+the same measurement into a budget test.
 
-Yan etkili GET uclari (audit kaydi yazan indirme URL'leri, yoksa kart
-olusturan uclar) VARSAYILAN OLARAK ATLANIR; `--allow-side-effects` yalnizca
-KENDI projenizle kullanilmalidir.
+GET endpoints with side effects (download URLs that write an audit record,
+endpoints that create a card if missing) are SKIPPED BY DEFAULT;
+`--allow-side-effects` must only be used with YOUR OWN project.
 
-Kullanim (depo kokunden):
+Usage (from the repo root):
     backend/.venv/bin/python scripts/e2e/api_latency.py
     backend/.venv/bin/python scripts/e2e/api_latency.py --repeat 10 --top 20
     backend/.venv/bin/python scripts/e2e/api_latency.py --project "QA perf ab12cd" \\
         --allow-side-effects --json /tmp/latency.json
     backend/.venv/bin/python scripts/e2e/api_latency.py --id run_id=<uuid> --only /runs/
 
-Ortam:
-    AKORT_API_URL  (varsayilan http://localhost:8000/api)
-    AKORT_ADMIN    (varsayilan .env'deki SEED_ADMIN_*; yoksa admin@example.com:akort123!.)
+Environment:
+    AKORT_API_URL  (default http://localhost:8000/api)
+    AKORT_ADMIN    (default SEED_ADMIN_* from .env; otherwise admin@example.com:akort123!.)
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SPEC = ROOT / "docs" / "api" / "openapi.json"
 DEFAULT_PROJECT = "Siber Guvenlik Demo"
 
-# Surekli akan ya da tarayici/worker'a ozel uclar: gecikme olcumu anlamsiz.
+# Streaming or browser/worker-only endpoints: measuring latency is meaningless.
 SKIP_ALWAYS: dict[str, str] = {
     "/api/v1/runs/{run_id}/stream": "SSE akisi (surekli baglanti)",
     "/api/v1/system/stream": "SSE akisi (surekli baglanti)",
@@ -54,8 +54,8 @@ SKIP_ALWAYS: dict[str, str] = {
     "/internal/runs/{run_id}/control": "ic uc (worker token'i ister)",
 }
 
-# GET oldugu halde yazan uclar. Kaynak: backend/app/api/v1/*.py icinde
-# `record_audit` / `get_or_create` cagiran GET isleyicileri.
+# Endpoints that write although they are GET. Source: GET handlers in
+# backend/app/api/v1/*.py that call `record_audit` / `get_or_create`.
 SIDE_EFFECTS: dict[str, str] = {
     "/api/v1/audit-logs/export": "audit kaydi yazar",
     "/api/v1/dataset-versions/{version_id}/files/{file_id}/download-url": "audit kaydi yazar",
@@ -84,7 +84,7 @@ class Result:
 
 
 def percentile(values: list[float], q: float) -> float:
-    """Dogrusal aradegerli yuzdelik (numpy varsayilani ile ayni)."""
+    """Percentile with linear interpolation (same as the numpy default)."""
     ordered = sorted(values)
     if len(ordered) == 1:
         return ordered[0]
@@ -117,10 +117,10 @@ def _get(client: httpx.Client, path: str, **params: Any) -> Any:
 
 
 def discover(client: httpx.Client, project_name: str) -> dict[str, str]:
-    """Yol parametreleri icin projedeki mevcut kimlikleri SALT OKUNUR toplar.
+    """Collects existing IDs in the project for path parameters, READ-ONLY.
 
-    Birden fazla aday varsa "en agir" olani secer (ornegin en cok adimi olan
-    kosu): gecikme taramasinin amaci en kotu gercekci durumu gormektir.
+    With several candidates it picks the "heaviest" one (for example the run
+    with the most steps): the latency scan aims to see the worst realistic case.
     """
     ids: dict[str, str] = {}
     projects = _items(_get(client, "/v1/projects", limit=200, search=project_name))
@@ -130,7 +130,7 @@ def discover(client: httpx.Client, project_name: str) -> dict[str, str]:
     pid = project["id"]
     ids["project_id"] = pid
 
-    # Veri setleri: surumu ve dosyasi olan ilk veri seti.
+    # Datasets: the first dataset that has a version and a file.
     for dataset in _items(_get(client, "/v1/datasets", project_id=pid, limit=200)):
         versions = _items(_get(client, f"/v1/datasets/{dataset['id']}/versions"))
         if not versions:
@@ -149,7 +149,7 @@ def discover(client: httpx.Client, project_name: str) -> dict[str, str]:
     if base_models:
         ids["base_model_id"] = base_models[0]["id"]
 
-    # Kosular: en cok adim atilmis kosu (metrik/log/olay sayisi en yuksek aday).
+    # Runs: the run with the most steps (the candidate with most metrics/logs/events).
     runs = _items(_get(client, "/v1/runs", project_id=pid, limit=200))
     if runs:
         heaviest = max(runs, key=lambda r: (r.get("current_step") or 0, r["created_at"]))
@@ -224,8 +224,8 @@ def discover(client: httpx.Client, project_name: str) -> dict[str, str]:
     if webhooks:
         ids["webhook_id"] = webhooks[0]["id"]
 
-    # Projede hic olmayan kaynaklar icin (tarama, webhook, ses gorevi) diger
-    # projelere SALT OKUNUR bakilir; boylece uc olculmeden kalmaz.
+    # For resources the project does not have at all (sweep, webhook, audio task),
+    # other projects are looked at READ-ONLY, so no endpoint is left unmeasured.
     others = [p["id"] for p in _items(_get(client, "/v1/projects", limit=200)) if p["id"] != pid]
     for other in others:
         if "sweep_id" not in ids:
@@ -249,7 +249,7 @@ def discover(client: httpx.Client, project_name: str) -> dict[str, str]:
 
 
 def resolve(path: str, spec_op: dict[str, Any], ids: dict[str, str]) -> tuple[str, dict, str]:
-    """Yolu ve zorunlu sorgu parametrelerini doldurur; eksikse neden doner."""
+    """Fills the path and required query parameters; returns the reason if any is missing."""
     param_map = {
         "project_id": "project_id",
         "dataset_id": "dataset_id",
@@ -284,7 +284,7 @@ def resolve(path: str, spec_op: dict[str, Any], ids: dict[str, str]) -> tuple[st
             continue
         name = param["name"]
         if name == "project_id":
-            # Liste uclarini gercekci kullanimdaki gibi proje kapsaminda cagir.
+            # Call list endpoints scoped to the project, as in realistic use.
             params[name] = ids["project_id"]
         elif not param.get("required"):
             continue
@@ -362,7 +362,7 @@ def scan(args: argparse.Namespace) -> list[Result]:
             results.append(Result(path=path, skipped=f"yan etkili: {SIDE_EFFECTS[path]}"))
             continue
         if not path.startswith("/api/"):
-            # /health, /health/ready: API onekinin disinda.
+            # /health, /health/ready: outside the API prefix.
             url = args.api_url.removesuffix("/api") + path
             result = measure(client, url, {}, args.repeat, args.warmup)
         else:

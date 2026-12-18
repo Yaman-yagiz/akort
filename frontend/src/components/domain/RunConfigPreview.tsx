@@ -19,18 +19,18 @@ import type { RunPreview } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 /**
- * "Bu isi arayuzden yapmasaydim arkada ne calisirdi?"
+ * "If I had not done this from the UI, what would have run behind it?"
  *
- * Gosterilen JSON, gercek calistirmanin `/workspace/config.json` dosyasiyla
- * AYNI sunucu fonksiyonundan uretilir (`app/services/run_preview.py`).
- * Ornek veya yaklasik degildir; yalnizca `run_id` ve `mlflow_run_id` yer
- * tutucudur, cunku bunlar kuyruga alinirken uretilir.
+ * The JSON shown is produced by the SAME server function as the real run's
+ * `/workspace/config.json` file (`app/services/run_preview.py`).
+ * It is not a sample or an approximation; only `run_id` and `mlflow_run_id` are
+ * placeholders, because they are generated when the job is queued.
  *
- * Sir degerleri gosterilmez: ortam degiskenleri listesinde token ve
- * parolalarin yalnizca ADI ve kaynagi yer alir.
+ * Secret values are not shown: the environment variable list holds only the
+ * NAME and source of tokens and passwords.
  *
- * `collapsible`: yeni egitim formunda panel varsayilan KAPALI gelir; acik
- * haliyle sayfanin %40'ini kapliyor ve formu asagi itiyordu (R5a).
+ * `collapsible`: on the new training form the panel starts CLOSED; open, it
+ * took 40% of the page and pushed the form down (R5a).
  */
 export function RunConfigPreview({
   preview,

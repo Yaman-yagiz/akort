@@ -9,8 +9,8 @@ import { useAuthStore } from '@/store/auth'
 import { renderWithProviders } from '@/test/utils'
 
 /**
- * Giris sayfasi: urun adi gorunur ve dil giristen ONCE degistirilebilir.
- * Eskiden sayfa yalnizca Ingilizce "Sign in" yaziyordu, dil secici yoktu.
+ * Sign-in page: the product name is visible and the language can be changed BEFORE sign-in.
+ * The page used to show only the English "Sign in", with no language picker.
  */
 
 afterEach(async () => {
@@ -99,7 +99,7 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
     expect(await screen.findByText('Kurulum servisi yanit vermiyor.')).toBeInTheDocument()
     expect(screen.getByText(t('auth.mfa.setupTitle'))).toBeInTheDocument()
 
-    // Geri donup yeniden giris: bu kez adim gecersiz, parolaya donulur.
+    // Going back and signing in again: this time the step is invalid, back to the password.
     await userEvent.click(screen.getByRole('button', { name: t('auth.mfa.back') }))
     expect(screen.getByLabelText(new RegExp(t('auth.email')))).toHaveValue('ali@example.com')
     expect(screen.queryByText('Kurulum servisi yanit vermiyor.')).toBeNull()
@@ -152,7 +152,7 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
       await typeCredentials()
       await screen.findByTestId('mfa-secret')
       await userEvent.click(screen.getByRole('button', { name: t('auth.mfa.copySecret') }))
-      // Bos kodla kayit istegi gitmez; kurulum adimi yerinde kalir.
+      // An empty code sends no enrolment request; the setup step stays in place.
       expect(calls.some((call) => call.path === '/v1/auth/mfa/enroll/finish')).toBe(false)
       expect(screen.getByText(t('auth.mfa.setupTitle'))).toBeInTheDocument()
     } finally {
@@ -161,9 +161,9 @@ describe('Giris sayfasi: hata yollari ve geri donus', () => {
   })
 
   it('SSO dugmesi tam sayfa sunucunun giris akisina gider', async () => {
-    // jsdom tam sayfa gezinmeyi desteklemez ve `location.assign` degistirilemez
-    // (yapilandirilamaz ozellik): gezinme denemesi jsdom'un sanal konsoluna
-    // "navigation" hatasi olarak duser.
+    // jsdom does not support full-page navigation and `location.assign` cannot be replaced
+    // (non-configurable property): the navigation attempt lands in jsdom's virtual console
+    // as a "navigation" error.
     const virtualConsole = (
       window as unknown as {
         _virtualConsole: {

@@ -1,19 +1,19 @@
-"""GGUF ve Ollama Modelfile export'lari (Bolum 9.1).
+"""GGUF and Ollama Modelfile exports (Section 9.1).
 
-llama.cpp `convert_hf_to_gguf.py` + `llama-quantize` kullanilir. Her
-quantization AYRI bir artifact olarak kaydedilir.
+Uses llama.cpp `convert_hf_to_gguf.py` + `llama-quantize`. Each
+quantization is saved as a SEPARATE artifact.
 
-Kaynak iki turludur: egitilmis bir versiyon (adapter taban modelle CPU'da
-birlestirilir) ya da katalogdaki bir taban model (egitimsiz; Hub'dan indirilir).
-Istege bagli iki adim:
+The source is one of two kinds: a trained version (the adapter is merged with
+the base model on the CPU) or a base model from the catalog (untrained;
+downloaded from the Hub). Two optional steps:
 
-- imatrix: kalibrasyon metninden onem matrisi (Q8_0 uzerinde hesaplanir);
-  dusuk bitli turleri iyilestirir, IQ1/IQ2 turleri onsuz uretilemez.
-- degerlendirme: her tur, ayni metinde referansa (BF16/F16) karsi KLD,
-  perplexity ve ayni token orani ile olculur (gguf_quality).
+- imatrix: importance matrix from calibration text (computed on Q8_0);
+  improves low-bit types; IQ1/IQ2 types cannot be produced without it.
+- evaluation: each type is measured on the same text against the reference
+  (BF16/F16) with KLD, perplexity and the same-token rate (gguf_quality).
 
-Disk: her tur uretilir, olculur, yuklenir ve yerel kopyasi hemen silinir; 9B'lik
-bir modelin tam serisi (~100 GB) calisma alaninda birikmez.
+Disk: each type is produced, measured, uploaded and its local copy deleted
+right away; a 9B model's full series (~100 GB) does not pile up in the workspace.
 """
 
 from __future__ import annotations
@@ -53,10 +53,10 @@ QUANTIZE_BIN = Path(os.environ.get("LLAMA_QUANTIZE", "/opt/llama.cpp/build/bin/l
 
 
 def _llama_tool(name: str, variable: str) -> Path:
-    """llama.cpp araci: ortamda verilmemisse `llama-quantize` ile ayni dizinde aranir.
+    """llama.cpp tool: if not given in the environment, looked up next to `llama-quantize`.
 
-    Konteynerde imaj hepsini verir; Mac'te (local-process) yalnizca
-    LLAMA_QUANTIZE bildirilir ve Homebrew araclari ayni `bin` dizinine kurar.
+    In the container the image provides all of them; on a Mac (local-process) only
+    LLAMA_QUANTIZE is declared and Homebrew installs the tools into the same `bin` directory.
     """
     value = os.environ.get(variable)
     return Path(value) if value else QUANTIZE_BIN.with_name(name)
@@ -65,8 +65,8 @@ def _llama_tool(name: str, variable: str) -> Path:
 IMATRIX_BIN = _llama_tool("llama-imatrix", "LLAMA_IMATRIX")
 PERPLEXITY_BIN = _llama_tool("llama-perplexity", "LLAMA_PERPLEXITY")
 INPUT_DIR = WORKSPACE / "input"
-# Taban modelden indirilenler: agirlik, yapilandirma, tokenizer ve lisans/bildirim
-# dosyalari. Ozel kod (*.py) indirilmez: donusturucu mimariyi kendisi tanir.
+# What is downloaded from the base model: weights, config, tokenizer and license/notice
+# files. Custom code (*.py) is not downloaded: the converter knows the architecture itself.
 SNAPSHOT_PATTERNS = [
     "*.json",
     "*.safetensors",
@@ -80,7 +80,7 @@ SNAPSHOT_PATTERNS = [
     "NOTICE*",
     "TRADEMARK*",
 ]
-# Yayinda agirliklarla birlikte gitmesi gereken dosyalar (lisans, bildirim, ek kosullar).
+# Files that must ship with the weights when published (license, notice, extra terms).
 LICENSE_PATTERNS = (
     "LICENSE*",
     "NOTICE*",
@@ -92,11 +92,11 @@ LICENSE_PATTERNS = (
 
 
 def _run(command: list[str]) -> str:
-    """Komutu calistirir; ciktiyi CANLI yazar ve birlesik ciktiyi dondurur.
+    """Runs the command; writes the output LIVE and returns the combined output.
 
-    9B'lik bir modelde imatrix ve olcum adimlari saatler surer; cikti adim bitene
-    kadar tutulsaydi is kaydinda o sure boyunca hicbir ilerleme gorunmezdi.
-    Olcum degerleri (gguf_quality) donen metinden okunur.
+    On a 9B model the imatrix and measurement steps take hours; if the output were
+    held until the step ended, the job log would show no progress for that whole time.
+    The measured values (gguf_quality) are read from the returned text.
     """
     log(" ".join(command))
     lines: list[str] = []
@@ -124,7 +124,7 @@ def _threads() -> int:
 
 
 def _base_model_dir(spec: dict[str, Any]) -> Path:
-    """Egitimsiz donusum: taban modelin HF klasoru (yerel ya da Hub'dan indirilen)."""
+    """Untrained conversion: the base model's HF folder (local or downloaded from the Hub)."""
     base_model = spec["base_model"]
     if base_model.get("local_path"):
         path = Path(base_model["local_path"])
@@ -147,7 +147,7 @@ def _base_model_dir(spec: dict[str, Any]) -> Path:
 
 
 def _license_artifacts(source_dir: Path, spec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Taban modelin lisans ve bildirim dosyalari ayri artifact olarak saklanir."""
+    """The base model's license and notice files are stored as separate artifacts."""
     seen: set[str] = set()
     artifacts: list[dict[str, Any]] = []
     for pattern in LICENSE_PATTERNS:
@@ -159,7 +159,7 @@ def _license_artifacts(source_dir: Path, spec: dict[str, Any]) -> list[dict[str,
 
 
 def _display_name(spec: dict[str, Any], prefix: str) -> str:
-    """GGUF'taki model adi: onek verildiyse o; egitilmis versiyonda `<model>-v<n>`."""
+    """Model name in the GGUF: the prefix if given; for a trained version `<model>-v<n>`."""
     config = spec.get("config") or {}
     version = spec.get("model_version") or {}
     if config.get("file_prefix") or spec.get("source") == "base_model" or not version.get("name"):
@@ -168,12 +168,12 @@ def _display_name(spec: dict[str, Any], prefix: str) -> str:
 
 
 def _gguf_metadata(spec: dict[str, Any], prefix: str) -> dict[str, Any]:
-    """GGUF'un `general.*` alanlari (llama.cpp `--metadata` gecersiz kilma dosyasi).
+    """The GGUF's `general.*` fields (llama.cpp `--metadata` override file).
 
-    Donusturucu adi model klasorunden turetir: Hub anlik goruntusunde klasor adi
-    commit kimligidir ve `general.name` olarak `80a1afcd...` yaziliyordu; LM
-    Studio ve Ollama modeli bu adla gosterir. Egitilmis versiyonda klasor
-    `merged`'dir.
+    The converter derives the name from the model folder: in a Hub snapshot the
+    folder name is the commit id, and `80a1afcd...` was written as `general.name`;
+    LM Studio and Ollama show the model under that name. For a trained version the
+    folder is `merged`.
     """
     metadata: dict[str, Any] = {
         "general.name": prefix,
@@ -181,8 +181,8 @@ def _gguf_metadata(spec: dict[str, Any], prefix: str) -> dict[str, Any]:
         "general.finetune": "",
         "general.quantized_by": "Akort",
     }
-    # Donusturulen depo `general.source.*`tir; `general.base_model.*` ise modelin
-    # kendi turedigi modeller (donusturucu model kartindan okur, burada degismez).
+    # The converted repo is `general.source.*`; `general.base_model.*` are the models
+    # this model derives from (the converter reads them from the model card; unchanged here).
     hf_id = str((spec.get("base_model") or {}).get("hf_id") or "")
     if spec.get("source") == "base_model" and "/" in hf_id:
         metadata["general.source.repo_url"] = f"https://huggingface.co/{hf_id}"
@@ -190,7 +190,7 @@ def _gguf_metadata(spec: dict[str, Any], prefix: str) -> dict[str, Any]:
 
 
 def _text_input(spec: dict[str, Any], section: str) -> Path:
-    """Isci (export_runner) metni konteyner baslamadan calisma alanina yazar."""
+    """The worker (export_runner) writes the text to the workspace before the container starts."""
     staged = (spec.get("inputs") or {}).get(section) or {}
     path = INPUT_DIR / str(staged.get("file") or f"{section}.txt")
     if not path.is_file():
@@ -199,12 +199,12 @@ def _text_input(spec: dict[str, Any], section: str) -> Path:
 
 
 def _merged_model_dir(spec: dict[str, Any]) -> Path:
-    """GGUF, birlestirilmis HF modeline ihtiyac duyar.
+    """GGUF needs a merged HF model.
 
-    Bu image adapter'i kendisi birlestirir (CPU uzerinde, float16).
+    This image merges the adapter itself (on CPU, float16).
     """
     import torch
-    from common.device import dtype_kwarg  # torch ister: yalnizca birlestirmede yuklenir
+    from common.device import dtype_kwarg  # needs torch: loaded only when merging
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -266,7 +266,7 @@ def run(spec: dict[str, Any]) -> None:
         source_dir = _base_model_dir(spec)
         artifacts += _license_artifacts(source_dir, spec)
         base_model = spec.get("base_model") or {}
-        # Hub anlik goruntusunun dizin adi commit'tir (`.../snapshots/<sha>`).
+        # The Hub snapshot's directory name is the commit (`.../snapshots/<sha>`).
         source_info = {
             "hf_id": base_model.get("hf_id"),
             "revision": source_dir.name if not base_model.get("local_path") else None,
@@ -316,7 +316,7 @@ def run(spec: dict[str, Any]) -> None:
         )
         return target
 
-    # --- imatrix (Q8_0 uzerinde) --------------------------------------------
+    # --- imatrix (on Q8_0) --------------------------------------------------
     imatrix_cfg = config.get("imatrix")
     imatrix_file: Path | None = None
     imatrix_info: dict[str, Any] | None = None
@@ -345,7 +345,7 @@ def run(spec: dict[str, Any]) -> None:
         }
         artifacts.append(upload_artifact_file(imatrix_file, spec, "imatrix", {}))
 
-    # --- referans olasiliklari ---------------------------------------------
+    # --- reference probabilities -------------------------------------------
     eval_cfg = config.get("evaluation")
     logits: Path | None = None
     reference_info: dict[str, Any] = {"type": reference_type}
@@ -372,7 +372,7 @@ def run(spec: dict[str, Any]) -> None:
             "reference_seconds": round(time.time() - eval_started, 1),
         }
 
-    # --- turler: uret, olc, yukle, sil --------------------------------------
+    # --- types: produce, measure, upload, delete ----------------------------
     rows: dict[str, dict[str, Any]] = {}
     for quantization in quantizations:
         if quantization == reference_type:

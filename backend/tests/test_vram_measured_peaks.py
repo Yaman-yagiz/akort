@@ -1,14 +1,14 @@
-"""Olculmus VRAM tepe kayitlari ve profilin KENDINI ZEHIRLEMESI.
+"""Measured peak VRAM records and the profile POISONING ITSELF.
 
-Bulunan gercek hata: ses, ASR ve gorsel sablonlarinin konfigurasyonunda
-`max_seq_length` alani YOKTUR. Kosu bitince olculen tepe VRAM profile
-yazilirken `"seq": None` kaydediliyordu. Sonraki on-ucusta tahminci
-`int(m.get("seq", seq_len))` cagiriyor; anahtar VARSA `.get` varsayilana
-DUSMEZ ve `int(None)` bir TypeError'dir.
+The real bug found: the configuration of the audio, ASR and vision templates
+has NO `max_seq_length` field. When a run finished and the measured peak was
+written to the VRAM profile, `"seq": None` was stored. On the next preflight
+the estimator called `int(m.get("seq", seq_len))`; if the key EXISTS, `.get`
+does NOT FALL BACK to the default, and `int(None)` is a TypeError.
 
-Sonuc: bir modeli ses veya gorsel sablonuyla BIR KEZ egitmek, o model
-icin on-ucusu kalici olarak 500'e dusuruyordu. whisper-small gercekten
-bu duruma dusmustu ve ASR egitimi API'den baslatilamiyordu.
+Result: training a model ONCE with an audio or vision template broke preflight
+for that model permanently with 500. whisper-small really ended up in this
+state and ASR training could not be started from the API.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ BASE_PROFILE = {"overhead_mb": 800, "safety_factor": 1.15, "bytes_per_param": {"
 
 
 def test_a_null_seq_measurement_does_not_crash_the_estimator() -> None:
-    """Hatanin kendisi: whisper-small profilinin gercek hali."""
+    """The bug itself: the real state of the whisper-small profile."""
     profile = {
         **BASE_PROFILE,
         "measured_peaks": [
@@ -63,7 +63,7 @@ def test_a_null_seq_measurement_does_not_crash_the_estimator() -> None:
 
 
 def test_a_null_batch_measurement_does_not_crash_either() -> None:
-    """Ayni kusurun ikiz alani; biri duzeltilip digeri unutulmamali."""
+    """The twin field of the same defect; one must not be fixed and the other forgotten."""
     profile = {
         **BASE_PROFILE,
         "measured_peaks": [{"seq": 448, "batch": None, "peak_mb": 1042, "quantization": "none"}],
@@ -72,7 +72,7 @@ def test_a_null_batch_measurement_does_not_crash_either() -> None:
 
 
 def test_a_measurement_missing_the_key_entirely_is_fine() -> None:
-    """Duzeltmeden sonra yazici alani HIC yazmiyor; okuyucu bunu kaldirmali."""
+    """After the fix the writer does NOT write the field at all; the reader must handle that."""
     profile = {
         **BASE_PROFILE,
         "measured_peaks": [{"peak_mb": 1042, "quantization": "none", "run_id": "x"}],
@@ -81,7 +81,7 @@ def test_a_measurement_missing_the_key_entirely_is_fine() -> None:
 
 
 def test_calibration_still_uses_a_usable_measurement() -> None:
-    """Dayaniklilik olcumu ETKISIZLESTIRMEMELI: kalibrasyon calismali."""
+    """Robustness must NOT DISABLE the measurement: calibration must work."""
     calibrated = _estimate(
         {
             **BASE_PROFILE,
@@ -94,7 +94,7 @@ def test_calibration_still_uses_a_usable_measurement() -> None:
 
 
 def test_the_nearest_measurement_wins() -> None:
-    """Bozuk kayit, gecerli olanin secilmesini engellememeli."""
+    """A broken record must not prevent a valid one from being picked."""
     profile = {
         **BASE_PROFILE,
         "measured_peaks": [
@@ -108,11 +108,11 @@ def test_the_nearest_measurement_wins() -> None:
 
 
 def test_the_writer_never_stores_a_null_dimension() -> None:
-    """Sozlesmenin yazan ucu.
+    """The writing end of the contract.
 
-    Okuyucuyu dayanikli yapmak yetmez: yazici olculmeyen bir boyutu
-    `None` olarak KAYDETMEMELIDIR, yoksa profil her kosuda biraz daha
-    anlamsizlasir.
+    Making the reader robust is not enough: the writer MUST NOT STORE an
+    unmeasured dimension as `None`, otherwise the profile becomes a bit more
+    meaningless with every run.
     """
     from app.workers import runner
 
@@ -123,7 +123,7 @@ def test_the_writer_never_stores_a_null_dimension() -> None:
 
 @pytest.mark.parametrize("quantization", ["none", "4bit-nf4", "8bit"])
 def test_every_quantization_path_survives_a_poisoned_profile(quantization: str) -> None:
-    """Cokme yalnizca quantization ESLESINCE oluyordu; hepsi denenir."""
+    """The crash only happened when quantization MATCHED; all are tried."""
     profile = {
         "overhead_mb": 800,
         "safety_factor": 1.15,
@@ -136,14 +136,14 @@ def test_every_quantization_path_survives_a_poisoned_profile(quantization: str) 
     assert _estimate(profile, quantization=quantization).total_mb > 0
 
 
-# --- Yazicinin tekillestirme mantigi --------------------------------------
+# --- The writer's deduplication logic -------------------------------------
 
 
 def _write_entry(config: dict, peak_mb: int, existing: list[dict]) -> list[dict]:
-    """`_write_back_vram_profile`in saf cekirdegini taklit eder.
+    """Imitates the pure core of `_write_back_vram_profile`.
 
-    Gercek fonksiyon DB'ye baglidir; burada yalnizca imza/tekillestirme
-    mantigi sinanir - KeyError'in ciktigi yer tam olarak orasiydi.
+    The real function depends on the DB; here only the signature/deduplication
+    logic is tested - that is exactly where the KeyError came from.
     """
     entry: dict = {"quantization": config.get("quantization", "none"), "peak_mb": peak_mb}
     for field, key in (("max_seq_length", "seq"), ("per_device_batch_size", "batch")):
@@ -158,13 +158,13 @@ def _write_entry(config: dict, peak_mb: int, existing: list[dict]) -> list[dict]
 
 
 def test_an_entry_without_seq_does_not_raise_on_deduplication() -> None:
-    """ASR konfigurasyonunda `max_seq_length` yoktur.
+    """The ASR configuration has no `max_seq_length`.
 
-    Ilk duzeltme alani kayittan cikardi ama tekillestirme hala
-    `entry["seq"]` okuyordu -> KeyError. Hata tum kosu gorevini
-    dusuruyordu: egitim basariyla bitmisken job hic `completed`
-    olmuyor, 90 saniye sonra orphan supurucusu yakaliyor ve
-    kullaniciya "Worker heartbeat'i kesildi" deniyordu.
+    The first fix removed the field from the record but deduplication still
+    read `entry["seq"]` -> KeyError. The error brought down the whole run
+    task: although training finished successfully the job never became
+    `completed`, the orphan sweeper caught it 90 seconds later and the user
+    was told "Worker heartbeat'i kesildi".
     """
     result = _write_entry({"quantization": "none", "per_device_batch_size": 1}, 1042, [])
     assert result == [{"quantization": "none", "peak_mb": 1042, "batch": 1}]
@@ -193,7 +193,7 @@ def test_a_different_shape_is_kept_alongside() -> None:
 
 
 def test_two_dimensionless_runs_of_the_same_model_collapse() -> None:
-    """Ses kosulari boyut tasimaz; her kosu yeni satir eklememeli."""
+    """Audio runs carry no size; each run must not add a new row."""
     first = _write_entry({"quantization": "none", "per_device_batch_size": 1}, 1000, [])
     second = _write_entry({"quantization": "none", "per_device_batch_size": 1}, 1300, first)
     assert len(second) == 1

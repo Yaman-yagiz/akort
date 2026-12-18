@@ -1,8 +1,8 @@
-"""Alan sabitleri.
+"""Field constants.
 
-Veritabaninda native enum yerine kisitli string (VARCHAR + CHECK yok, servis
-katmani dogrular) kullanilir; boylece yeni deger eklemek migration'da tip
-degisikligi gerektirmez.
+Constrained strings (VARCHAR, no CHECK, the service layer validates) are used
+in the database instead of native enums; so adding a new value does not need a
+type change in a migration.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class Modality(StrEnum):
 
 class TaskType(StrEnum):
     TEXT_CLASSIFICATION = "text-classification"
-    TOKEN_CLASSIFICATION = "token-classification"  # noqa: S105 - gorev adi, sir degil
+    TOKEN_CLASSIFICATION = "token-classification"  # noqa: S105 - task name, not a secret
     LLM_SFT = "llm-sft"
     LLM_PREFERENCE = "llm-preference"
     LLM_PRETRAIN = "llm-pretrain"
@@ -63,17 +63,17 @@ class DatasetFileRole(StrEnum):
     TEST = "test"
     RAW = "raw"
     MANIFEST = "manifest"
-    # Medya varligi: gorsel, ses veya baska ikili dosya. JSONL olarak
-    # AYRISTIRILMAZ; satir iceren dosyalar ona yalnizca goreli yolla atifta
-    # bulunur. Bu rol olmadan dogrulayici bir PNG'yi bozuk JSONL sanardi.
+    # Media asset: image, audio or another binary file. It is NOT PARSED as
+    # JSONL; files with rows refer to it only by relative path. Without this
+    # role the validator would take a PNG for broken JSONL.
     ASSET = "asset"
 
 
 class DatasetFormat(StrEnum):
-    """Bolum 6.3'teki dosya formati sozlesmeleri."""
+    """File format contracts from Section 6.3."""
 
     TEXT_CLASSIFICATION = "text-classification"
-    TOKEN_CLASSIFICATION = "token-classification"  # noqa: S105 - gorev adi, sir degil
+    TOKEN_CLASSIFICATION = "token-classification"  # noqa: S105 - task name, not a secret
     INSTRUCTION = "instruction"
     MESSAGES = "messages"
     SHAREGPT = "sharegpt"
@@ -91,8 +91,8 @@ class JobStatus(StrEnum):
     QUEUED = "queued"
     PREPARING = "preparing"
     RUNNING = "running"
-    # `paused` yoktur: hicbir kod yolu ona gecmiyordu. Duraklatmanin karsiligi
-    # iptal (SIGTERM'de checkpoint yazilir) ve o checkpoint'ten devamdir.
+    # There is no `paused`: no code path moved to it. The equivalent of pausing
+    # is cancel (a checkpoint is written on SIGTERM) and resume from that checkpoint.
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -104,23 +104,23 @@ TERMINAL_JOB_STATUSES = frozenset({JobStatus.COMPLETED, JobStatus.FAILED, JobSta
 
 class JobErrorCode(StrEnum):
     OOM = "oom"
-    # Konteyner host RAM'ini asti (OOMKilled); GPU bellegi degil.
+    # The container exceeded host RAM (OOMKilled); not GPU memory.
     HOST_OOM = "host_oom"
     DATA_ERROR = "data_error"
-    # Kayip ya da gradyan normu NaN/inf: betik egitimi durdurdu (kok neden metinde).
+    # Loss or gradient norm is NaN/inf: the script stopped training (root cause in the text).
     NON_FINITE_LOSS = "non_finite_loss"
     RUNTIME = "runtime"
     VALIDATION = "validation"
     CANCELLED = "cancelled"
     ORPHANED = "orphaned"
     INFRASTRUCTURE = "infrastructure"
-    # Disk kosu sirasinda durdurma esigini asti; egitim checkpoint yazilarak
-    # durduruldu (DISK_RUNTIME_STOP_PERCENT).
+    # Disk usage exceeded the stop threshold during the run; training was stopped
+    # after writing a checkpoint (DISK_RUNTIME_STOP_PERCENT).
     DISK_FULL = "disk_full"
-    # Egitim bitti, sonrasindaki adim (repro paketi, model versiyonu,
-    # log arsivi...) basarisiz. Job'un durumu yine `completed`'dir:
-    # konteynerin ne yaptigi, platformun onu kaydederken zorlanmasina
-    # gore degismez.
+    # Training finished, a later step (repro package, model version,
+    # log archive...) failed. The job's status is still `completed`:
+    # what the container did does not change because the platform had
+    # trouble recording it.
     POST_PROCESSING = "post_processing"
 
 
@@ -137,11 +137,11 @@ class ExportTarget(StrEnum):
     GGUF = "gguf"
     VLLM_READY = "vllm-ready"
     OLLAMA_MODELFILE = "ollama-modelfile"
-    # Her sablon icin calisan tek paket: agirliklar + model karti +
-    # metrikler + hash'ler tek bir zip icinde. Adapter, causal LM veya
-    # GPU gerektirmez - girdisi yalnizca bir checkpoint dizinidir.
+    # The one package that works for every template: weights + model card +
+    # metrics + hashes in a single zip. Needs no adapter, causal LM or
+    # GPU - its only input is a checkpoint directory.
     BUNDLE_ZIP = "bundle-zip"
-    # Yayinlama: agirliklar + model card Hugging Face Hub'a yuklenir.
+    # Publishing: weights + model card are uploaded to the Hugging Face Hub.
     HF_HUB = "huggingface-hub"
 
 
@@ -177,7 +177,7 @@ class EvaluationStatus(StrEnum):
 
 class ComputeProviderKind(StrEnum):
     LOCAL_DOCKER = "local-docker"
-    # Egitimi host uzerinde alt process olarak calistirir (Apple Silicon / MPS).
+    # Runs training as a subprocess on the host (Apple Silicon / MPS).
     LOCAL_PROCESS = "local-process"
     MOCK = "mock"
 
@@ -191,7 +191,7 @@ class AuditResult(StrEnum):
 class JobEventType(StrEnum):
     PROGRESS = "progress"
     METRIC = "metric"
-    # Kaydedilen modelin (en iyi checkpoint) metrikleri: ozet, seri noktasi degil.
+    # Metrics of the saved model (best checkpoint): a summary, not a series point.
     FINAL_METRICS = "final_metrics"
     CHECKPOINT = "checkpoint"
     SAMPLE_GENERATION = "sample_generation"
@@ -206,7 +206,8 @@ class JobEventType(StrEnum):
 
 class TrainingStage(StrEnum):
     QUEUED = "queued"
-    # Coklu yuvada: is hazir, bellek defterinde yer bekliyor (services/admission).
+    # With multiple slots: the job is ready and waits for room in the memory ledger
+    # (services/admission).
     WAITING_FOR_MEMORY = "waiting_for_memory"
     LOADING_MODEL = "loading_model"
     TOKENIZING = "tokenizing"
@@ -233,6 +234,6 @@ class LabelTaskStatus(StrEnum):
 class LabelTaskKind(StrEnum):
     TEXT_CLASSIFICATION = "text-classification"
     TRANSCRIPT_CORRECTION = "transcript-correction"
-    # Yargicin puanladigi ornekleri INSANIN da puanladigi gorev tipi.
-    # Ayni ornek, ayni olcek: kappa ancak boyle hesaplanabilir.
+    # Task type where a HUMAN also scores the samples the judge scored.
+    # Same samples, same scale: only then can kappa be computed.
     JUDGE_SCORE = "judge-score"

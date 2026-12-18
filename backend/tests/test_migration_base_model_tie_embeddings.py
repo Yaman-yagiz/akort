@@ -1,4 +1,4 @@
-"""0030: taban modelde `tie_word_embeddings` sutunu (Unsloth bellek tahmini)."""
+"""0030: `tie_word_embeddings` column on the base model (Unsloth memory estimate)."""
 
 from __future__ import annotations
 

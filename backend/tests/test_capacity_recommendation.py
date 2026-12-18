@@ -1,13 +1,13 @@
-"""Onerilen konfigurasyonun hangi odunu verdigi.
+"""What trade-off the recommended configuration makes.
 
-Gercek sikayet, DGX Spark profili eklenince ortaya cikti: 96 GB
-kullanilabilir bellegi olan bir makinede 4-bit quantization oneriliyor ve
-bellegin %7.9'u kullaniliyordu. Quantization bedava degildir - kalite
-kaybi getirir - ve orada gerek yoktu.
+The real complaint surfaced when the DGX Spark profile was added: on a machine
+with 96 GB of usable memory, 4-bit quantization was recommended and 7.9% of
+the memory was used. Quantization is not free - it costs quality - and it was
+not needed there.
 
-Neden: arama dongusunde quantization DISTAYDI ve listenin basinda
-`4bit-nf4` vardi, yani siğan ilk secenek her zaman 4-bit oluyordu. 8 GB'lik
-referans makinede fark edilmiyordu cunku orada zaten baska secenek yok.
+Cause: quantization was the OUTER loop of the search and `4bit-nf4` was at the
+head of the list, so the first option that fit was always 4-bit. It went
+unnoticed on the 8 GB reference machine because there is no other option there.
 """
 
 from __future__ import annotations
@@ -39,10 +39,10 @@ def _recommend(profile_key: str, shape: ModelShape) -> dict:
 
 
 def _fits_at(profile_key: str, shape: ModelShape, seq_len: int) -> bool:
-    """Bu baglamda herhangi bir quantization/batch ile RAHAT (yesil) sigar mi.
+    """Does it fit COMFORTABLY (green) in this context with any quantization/batch.
 
-    Onerici once yesil bolgeyi arar; sinirdaki (sari) secenek yalnizca yesil
-    yoksa ve `tight` isaretiyle doner.
+    The recommender searches the green zone first; a borderline (yellow) option
+    is returned only if there is no green one, and with the `tight` flag.
     """
     config = find_feasible_training_config(
         profile=get_profile(profile_key),
@@ -55,18 +55,19 @@ def _fits_at(profile_key: str, shape: ModelShape, seq_len: int) -> bool:
 
 @pytest.mark.parametrize("profile_key", ["dgx-spark-gb10-128gb", "h100-80gb", "rtx-4090-24gb"])
 def test_large_memory_does_not_quantize_needlessly(profile_key: str) -> None:
-    """Yer varken kalite feda edilmez."""
+    """Quality is not sacrificed while there is room."""
     config = _recommend(profile_key, MISTRAL_7B)
     assert config["quantization"] == "none-bf16", config
 
 
 def test_small_card_still_quantizes_when_it_must() -> None:
-    """Duzeltme, 8 GB'lik referans makineyi BOZMAMALI.
+    """The fix must NOT BREAK the 8 GB reference machine.
 
-    7B model 7.7 GB'a bf16 sigmaz; orada 4-bit dogru cevaptir. Baglam, sigan
-    EN UZUN adaydir: bir ustu tahmine gore sigmaz. (Eskiden burada 2048
-    bekleniyordu; katalogun RTX 4060 olcumu 4-bit 7B icin 512 tokende 7600 MB
-    gosterir, 2048 bu kartta gercekci degildir.)
+    A 7B model does not fit in 7.7 GB at bf16; 4-bit is the right answer there.
+    The context is the LONGEST candidate that fits: the next one up does not fit
+    by the estimate. (2048 used to be expected here; the catalog's RTX 4060
+    measurement shows 7600 MB at 512 tokens for a 4-bit 7B, so 2048 is not
+    realistic on this card.)
     """
     config = _recommend("rtx-4060-8gb", MISTRAL_7B)
     assert config["quantization"] == "4bit-nf4", config
@@ -76,17 +77,17 @@ def test_small_card_still_quantizes_when_it_must() -> None:
 
 
 def test_small_card_uses_bf16_for_a_small_model() -> None:
-    """8 GB'ta bile, siğiyorsa quantization'a gerek yok."""
+    """Even at 8 GB, quantization is not needed if it fits."""
     config = _recommend("rtx-4060-8gb", QWEN_05B)
     assert config["quantization"] == "none-bf16", config
 
 
 def test_context_is_preferred_over_quantization_quality() -> None:
-    """Baglam DISTA aranir: kisa baglam gorevi bozar, quantization yalnizca
-    kaliteyi bir miktar dusurur.
+    """The context is searched in the OUTER loop: a short context breaks the task,
+    while quantization only lowers quality somewhat.
 
-    3B (152 bin sozluk) 8 GB'ta bf16 ancak cok kisa baglamda sigar; dogru
-    cevap 4-bit/8-bit ile 2048'dir. 4096 bu kartta sigmaz.
+    A 3B (152k vocabulary) fits at bf16 in 8 GB only with a very short context; the
+    right answer is 2048 with 4-bit/8-bit. 4096 does not fit on this card.
     """
     config = _recommend("rtx-4060-8gb", QWEN_3B)
     assert config["max_seq_length"] == 2048, config
@@ -95,12 +96,13 @@ def test_context_is_preferred_over_quantization_quality() -> None:
 
 
 def test_a_small_llm_needs_no_quantization_with_the_chunked_loss() -> None:
-    """Parcali kayipla (training/common/chunked_loss.py) logit tensoru tek parca
-    kadardir: 1.5B 8 GB'ta bf16 ile 2048 token, batch 2 sigar.
+    """With the chunked loss (training/common/chunked_loss.py) the logit tensor is
+    one chunk in size: a 1.5B fits in 8 GB at bf16 with 2048 tokens, batch 2.
 
-    Olculdu (2026-10-13, RTX 4060, tam uzunlukta 2048 x 2 SFT): isin payi
-    4.848 MB, tahmin 5.779 MB. Eski kayipta (tam logit, fp32) ayni ayarin
-    logit'i tek basina 7,5 GB'ti; oneri 1024'te 8-bit'e dusuyordu.
+    Measured (2026-10-13, RTX 4060, full-length 2048 x 2 SFT): the job's share
+    was 4.848 MB, the estimate 5.779 MB. With the old loss (full logits, fp32)
+    the logits alone of the same setting were 7.5 GB; the recommendation dropped
+    to 8-bit at 1024.
     """
     config = _recommend("rtx-4060-8gb", QWEN_15B)
     assert config["quantization"] == "none-bf16", config
@@ -108,7 +110,7 @@ def test_a_small_llm_needs_no_quantization_with_the_chunked_loss() -> None:
 
 
 def test_recommendation_fits_the_budget() -> None:
-    """Onerilen konfigurasyon gercekten siğmali."""
+    """The recommended configuration must really fit."""
     for profile_key in ("rtx-4060-8gb", "dgx-spark-gb10-128gb"):
         profile = get_profile(profile_key)
         config = _recommend(profile_key, MISTRAL_7B)
@@ -118,13 +120,13 @@ def test_recommendation_fits_the_budget() -> None:
 
 
 def test_gb10_profile_is_unified_memory_on_cuda() -> None:
-    """GB10 yeni bir birlesim: CUDA arka ucu + birlesik bellek.
+    """GB10 is a new combination: CUDA backend + unified memory.
 
-    Simdiye kadar birlesik bellek yalnizca Apple (MPS) tarafindaydi.
+    Until now unified memory existed only on the Apple (MPS) side.
     """
     profile = get_profile("dgx-spark-gb10-128gb")
     assert profile.backend == "cuda"
     assert profile.unified_memory is True
     assert profile.usable_memory_mb < profile.accelerator_memory_mb
-    # Olculmemis varsayimlar ve arm64 kisiti NOT olarak tasinmali.
+    # Unmeasured assumptions and the arm64 restriction must be carried as NOTES.
     assert any("aarch64" in note.text for note in profile.notes)

@@ -1,12 +1,12 @@
-"""Platform kolu: ayni veri ve tarifle egitimi Akort API'si uzerinden kosar.
+"""Platform arm: runs training through the Akort API with the same data and recipe.
 
-Bir kullanicinin arayuzde yaptiginin aynisi: proje, veri seti yukleme ve
-dogrulama, tokenizasyon onizlemesi, egitim isi; sonra kayitli versiyonun
-dosyalari sureli URL ile indirilir (bagimsiz puanlayici icin).
+The same as what a user does in the UI: project, dataset upload and validation,
+tokenization preview, training job; then the files of the registered version are
+downloaded with an expiring URL (for the independent scorer).
 
-  python platform_arm.py --backend <backend/> --data <veri> --state state.json setup
+  python platform_arm.py --backend <backend/> --data <data> --state state.json setup
   python platform_arm.py ... train --training-backend hf --name hf
-  python platform_arm.py ... download --name hf --dest <dizin>
+  python platform_arm.py ... download --name hf --dest <dir>
 """
 
 from __future__ import annotations
@@ -186,7 +186,7 @@ def train(client: Any, state: dict[str, Any], *, name: str, config: dict[str, An
     print(name, final["status"], final.get("error_message"), "sure", round(returned - submitted))
 
 
-# Sunum ve puanlama icin gerekenler: adaptor ve tokenizer (optimizer durumu degil).
+# What serving and scoring need: adapter and tokenizer (not the optimizer state).
 ADAPTER_FILES = {
     "adapter_config.json",
     "adapter_model.safetensors",
@@ -222,14 +222,14 @@ def download(client: Any, state: dict[str, Any], *, name: str, dest: Path) -> No
                 params={"path": node["path"], "bucket": node.get("bucket") or ""},
             )
         )
-        # Platformun verdigi sureli S3 adresi (http/https).
+        # The expiring S3 URL the platform hands out (http/https).
         urllib.request.urlretrieve(link["url"], dest / node["name"])  # noqa: S310
     entry["model_version_id"] = version["id"]
     print("indirildi:", sorted(p.name for p in dest.iterdir()))
 
 
 def serve(client: Any, state: dict[str, Any], *, name: str, out: Path, backend: Path) -> None:
-    """Platform oturumu: ac, platformun kapasite olcumu, ayni yuk API vekili uzerinden."""
+    """Platform session: open it, platform capacity measurement, same load via the API proxy."""
     import os
     import subprocess
 
@@ -277,7 +277,7 @@ def serve(client: Any, state: dict[str, Any], *, name: str, out: Path, backend: 
         ]
         token = client.client.headers["Authorization"].split(" ", 1)[1]
         proxy = out.parent / f"{out.stem}-proxy.json"
-        subprocess.run(  # noqa: S603  sabit arguman listesi, kabuk yok
+        subprocess.run(  # noqa: S603  fixed argument list, no shell
             [
                 sys.executable,
                 str(Path(__file__).with_name("loadgen.py")),

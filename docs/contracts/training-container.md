@@ -1,44 +1,44 @@
-# Eğitim Konteyneri Sözleşmesi
+# Training Container Contract
 
-Her training image bu sözleşmeye uyar. Sözleşmeyi elle yeniden yazmayın:
-`training/common/reporter.py` (saf PyTorch) ve `training/common/callbacks.py`
-(HuggingFace `Trainer`) bunu sizin için uygular.
+Every training image follows this contract. Do not rewrite the contract by hand:
+`training/common/reporter.py` (plain PyTorch) and `training/common/callbacks.py`
+(HuggingFace `Trainer`) implement it for you.
 
-## Girdi
+## Input
 
-**Mount:** `/workspace` (worker tarafından hazırlanır, konteyner `rw` erişir)
+**Mount:** `/workspace` (prepared by the worker; the container has `rw` access)
 
 ```
-/workspace/config.json      platformun ürettiği, şema doğrulanmış config
-/workspace/data/            dataset dosyaları + _splits.jsonl manifest'i
-/workspace/output/          checkpoint ve artifact yazım dizini
-/workspace/cache/hf         Hugging Face önbelleği (named volume)
-/workspace/logs/            rotate edilen log parçaları
+/workspace/config.json      schema-validated config produced by the platform
+/workspace/data/            dataset files + the _splits.jsonl manifest
+/workspace/output/          directory for writing checkpoints and artifacts
+/workspace/cache/hf         Hugging Face cache (named volume)
+/workspace/logs/            rotated log chunks
 ```
 
-**Ortam değişkenleri:**
+**Environment variables:**
 
-| Değişken | Açıklama |
+| Variable | Description |
 |---|---|
-| `RUN_ID` | `TrainingRun` kimliği |
-| `JOB_ID` | `TrainingJob` kimliği |
-| `MLFLOW_TRACKING_URI` | MLflow sunucusu |
-| `MLFLOW_RUN_ID` | Önceden oluşturulmuş MLflow run |
-| `PLATFORM_API_URL` | Olay bildirimi için backend adresi |
-| `PLATFORM_JOB_TOKEN` | **Tek job'a özel, kısa ömürlü** Bearer token |
+| `RUN_ID` | `TrainingRun` ID |
+| `JOB_ID` | `TrainingJob` ID |
+| `MLFLOW_TRACKING_URI` | MLflow server |
+| `MLFLOW_RUN_ID` | MLflow run created in advance |
+| `PLATFORM_API_URL` | Backend address for event reporting |
+| `PLATFORM_JOB_TOKEN` | **Single-job, short-lived** Bearer token |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_BUCKET_DATASETS`, `S3_BUCKET_CACHE` | MinIO |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | MinIO kimlik bilgileri |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | MinIO credentials |
 | `HF_HOME` | `/workspace/cache/hf` |
-| `HF_TOKEN` | Yalnızca gerekliyse; **log'a yazılmaz** |
+| `HF_TOKEN` | Only if needed; **not written to the log** |
 
-### `config.json` yapısı
+### `config.json` structure
 
 ```json
 {
   "run_id": "uuid",
   "mlflow_run_id": "hex | null",
   "template": "llm-sft-lora",
-  "config": { "...şablonun doğrulanmış parametreleri..." },
+  "config": { "...validated template parameters..." },
   "dataset": {
     "format": "instruction",
     "modality": "text",
@@ -60,124 +60,128 @@ Her training image bu sözleşmeye uyar. Sözleşmeyi elle yeniden yazmayın:
 }
 ```
 
-### `resume_from_checkpoint` ile `init_from_weights` farkı
+### `resume_from_checkpoint` vs. `init_from_weights`
 
-İki alan **aynı şey değildir** ve aynı anda dolu gelmez:
+The two fields are **not the same thing** and are never both set:
 
-| Alan | Ne yüklenir | Şablon | Adım sayacı |
+| Field | What is loaded | Template | Step counter |
 |---|---|---|---|
-| `resume_from_checkpoint` | Eğitim **durumu**: optimizer, scheduler, trainer state | Aynı şablon olmalı | Kaldığı yerden sürer |
-| `init_from_weights` | Yalnızca **ağırlıklar** (LoRA adaptörü) | Farklı olabilir (SFT → DPO) | 0'dan başlar |
+| `resume_from_checkpoint` | The training **state**: optimizer, scheduler, trainer state | Must be the same template | Continues where it stopped |
+| `init_from_weights` | Only the **weights** (LoRA adapter) | Can differ (SFT → DPO) | Starts from 0 |
 
-İkincisi istenip indirilemezse betik **hata atar**: sessizce sıfırdan
-başlamak, kullanıcının zincirlediğini sandığı eğitimi baştan koşturmak
-olurdu.
+If the second one is requested and cannot be downloaded, the script **raises an
+error**: silently starting from scratch would mean running the training the user
+thinks they chained from the beginning.
 
-Adaptör `is_trainable=True` ile yüklenir; aksi halde dondurulmuş gelir
-ve eğitim hiçbir şey öğrenmez — loss düşer gibi görünür, ağırlıklar
-değişmez.
+The adapter is loaded with `is_trainable=True`; otherwise it comes frozen and the
+training learns nothing — the loss seems to go down, but the weights do not
+change.
 
-### `training_backend`: Hugging Face ya da Unsloth
+### `training_backend`: Hugging Face or Unsloth
 
-İş oluşturulurken platform karar verir ve işin kaydına yazar
-(`backend/app/services/training_backend.py`). Konteyner yalnızca okur:
+The platform decides when the job is created and writes it to the job's record
+(`backend/app/services/training_backend.py`). The container only reads it:
 
-- **`hf`:** Transformers `AutoModelForCausalLM`, bitsandbytes ve PEFT
-  `get_peft_model`. Seçim sunmayan tüm şablonlar bu yoldadır.
-- **`unsloth`:** yalnızca LLM LoRA şablonları (`llm-sft-lora`, `llm-orpo-lora`,
-  `llm-continued-pretrain`). İş ayrı imajda koşar:
-  `akort/training-<şablon>-unsloth:1`. Taban model Unsloth'un
-  `FastLanguageModel`i ile yüklenir, LoRA onun `get_peft_model`iyle kurulur.
-  - Gradient checkpointing Unsloth'undur; Trainer'ınki kapatılır.
-  - TRL tercih eğiticileri `PatchDPOTrainer` ile yamanır.
-  - Eğitim ortasındaki üretim örneklemesi `for_inference` / `for_training` arasında yapılır.
+- **`hf`:** Transformers `AutoModelForCausalLM`, bitsandbytes and PEFT
+  `get_peft_model`. All templates that offer no choice take this path.
+- **`unsloth`:** only the LLM LoRA templates (`llm-sft-lora`, `llm-orpo-lora`,
+  `llm-continued-pretrain`). The job runs in a separate image:
+  `akort/training-<template>-unsloth:1`. The base model is loaded with Unsloth's
+  `FastLanguageModel`, and LoRA is set up with its `get_peft_model`.
+  - Gradient checkpointing is Unsloth's; the Trainer's is turned off.
+  - TRL preference trainers are patched with `PatchDPOTrainer`.
+  - Generation sampling in the middle of training switches between `for_inference` / `for_training`.
 
-İki yolda **aynı** kalanlar:
-- Tokenizer (`AutoTokenizer`; tokenizasyon önizlemesi geçerli) ve veri işleme.
-- Olaylar, checkpoint'ler ve erken durdurma.
-- Kaydedilen adaptörün biçimi (standart PEFT). Değerlendirme ve export imajları
-  Unsloth adaptörünü değişmeden yükler.
+What stays **the same** on both paths:
+- The tokenizer (`AutoTokenizer`; the tokenization preview stays valid) and data processing.
+- Events, checkpoints and early stopping.
+- The format of the saved adapter (standard PEFT). The evaluation and export images
+  load an Unsloth adapter unchanged.
 
-Unsloth'a iki parametre zorla verilir:
-- **`use_exact_model_name=True`:** katalogdaki model başka bir depoya
-  (`unsloth/…-bnb-4bit`) yönlendirilmez.
-- **`fix_tokenizer=False`:** Unsloth tokenizer'a dokunmaz.
+Two parameters are forced on Unsloth:
+- **`use_exact_model_name=True`:** the model in the catalogue is not redirected to
+  another repository (`unsloth/…-bnb-4bit`).
+- **`fix_tokenizer=False`:** Unsloth does not touch the tokenizer.
 
-Bu parametreleri tanımayan bir Unsloth sürümünde eğitim başlamaz.
+On an Unsloth version that does not know these parameters, training does not start.
 
-Unsloth, `transformers`, `peft` ve `trl`'den **önce** import edilmelidir.
-LLM betikleri bunu en üstteki `import common.backend_bootstrap` ile yapar.
-Hangi arka ucun koştuğu `output/versions.json`'da yazar (`training_backend`,
+Unsloth must be imported **before** `transformers`, `peft` and `trl`.
+The LLM scripts do this with `import common.backend_bootstrap` at the very top.
+Which backend ran is written in `output/versions.json` (`training_backend`,
 `unsloth`, `unsloth_zoo`).
 
-## Çıktı
+## Output
 
-| Kanal | Hedef |
+| Channel | Target |
 |---|---|
-| Metrik ve parametreler | MLflow (`MLFLOW_RUN_ID`) |
-| İlerleme olayları | `POST {PLATFORM_API_URL}/internal/runs/{run_id}/events` (Bearer job token) |
-| Log | stdout (worker yakalar) **ve** periyodik olarak MinIO'ya rotate edilir |
-| Checkpoint | `/workspace/output/checkpoints/step-{n}/` + `manifest.json`, MinIO'ya yüklenir |
-| Sürüm bilgisi | `/workspace/output/versions.json`, `/workspace/output/pip-freeze.txt` |
+| Metrics and parameters | MLflow (`MLFLOW_RUN_ID`) |
+| Progress events | `POST {PLATFORM_API_URL}/internal/runs/{run_id}/events` (Bearer job token) |
+| Log | stdout (captured by the worker) **and** rotated to MinIO periodically |
+| Checkpoint | `/workspace/output/checkpoints/step-{n}/` + `manifest.json`, uploaded to MinIO |
+| Version information | `/workspace/output/versions.json`, `/workspace/output/pip-freeze.txt` |
 
 ### Exit code
 
-| Kod | Anlam | Platform davranışı |
+| Code | Meaning | Platform behaviour |
 |---|---|---|
-| `0` | Başarı | `completed`, retention uygulanır, model versiyonu taslağı oluşur |
-| `1` | Genel hata | `failed`, `error_code=runtime` |
-| `2` | OOM | `failed`, `error_code=oom`, **bir kez** otomatik düşürülüp yeniden kuyruğa alınır |
-| `3` | İptal (SIGTERM sonrası temiz çıkış) | `cancelled`, checkpoint korunur |
+| `0` | Success | `completed`, retention is applied, a draft model version is created |
+| `1` | General error | `failed`, `error_code=runtime` |
+| `2` | OOM | `failed`, `error_code=oom`, automatically scaled down and requeued **once** |
+| `3` | Cancelled (clean exit after SIGTERM) | `cancelled`, the checkpoint is kept |
 
-## İptal
+## Cancellation
 
-Worker `SIGTERM` gönderir. Konteyner mevcut adımı bitirir, checkpoint yazar ve exit 3 ile
-çıkar. 120 saniye içinde çıkmazsa `SIGKILL` uygulanır (`job_container_stop_grace_seconds`).
+The worker sends `SIGTERM`. The container finishes the current step, writes a checkpoint
+and exits with exit 3. If it does not exit within 120 seconds, `SIGKILL` is applied
+(`job_container_stop_grace_seconds`).
 
-`SIGTERM` **yalnızca ana sürece** gider (`local-process` sağlayıcısında da; Docker `stop`
-zaten PID 1'e gönderir). DataLoader işçileri ana sürecin sorumluluğundadır: eskiden sinyal
-süreç grubuna gidiyor, işçiler ölüyor ve ana süreç iptal checkpoint'ini yazarken
-`DataLoader worker ... killed by signal` ile çöküyordu. Süre dolarsa grubun tamamı
-`SIGKILL` ile sonlandırılır.
+`SIGTERM` goes **only to the main process** (in the `local-process` provider too; Docker
+`stop` sends it to PID 1 anyway). DataLoader workers are the main process's
+responsibility: the signal used to go to the process group, the workers died, and the
+main process crashed with `DataLoader worker ... killed by signal` while writing the
+cancellation checkpoint. If the time runs out, the whole group is terminated with
+`SIGKILL`.
 
-İptal sonrası çıkış kodları GİZLENMEZ:
+Exit codes after cancellation are NOT HIDDEN:
 
-| Durum | Sonuç |
+| Situation | Result |
 |---|---|
-| exit 3 (ya da 0) | `cancelled` (0: iptal görülmeden bitti → `completed`) |
-| Sinyalle ölüm (süre doldu / sinyal yakalanamadı) | `cancelled`, mesajda "temiz çıkış yapmadı, iptal checkpoint'i yazılmamış olabilir" |
-| Diğer sıfır-dışı kod | `failed` (`runtime`), mesajda "iptal sırasında çöktü" + betiğin kendi hatası |
+| exit 3 (or 0) | `cancelled` (0: finished before the cancellation was seen → `completed`) |
+| Death by signal (time ran out / signal not caught) | `cancelled`, the message says "did not exit cleanly; the cancellation checkpoint may not have been written" |
+| Any other non-zero code | `failed` (`runtime`), the message says "crashed during cancellation" + the script's own error |
 
-Betik `error` olayıyla bir hata bildirdiyse (`detail.message`), işin `error_message`
-alanına o özgül metin yazılır; genel "çalışma zamanı hatası" cümlesi onu ezmez.
+If the script reported an error with an `error` event (`detail.message`), that specific
+text is written to the job's `error_message` field; the generic "runtime error" sentence
+does not overwrite it.
 
-## Devam (resume)
+## Resume
 
-`supports_resume=True` olan her şablonun betiği `common.resume.prepare_resume(spec,
-reporter)` çağırır ve sonucu `trainer.train(resume_from_checkpoint=...)`a verir.
-Checkpoint indirilemezse ya da bir Trainer checkpoint'i değilse (`trainer_state.json`
-yok) betik DURUR; sessizce sıfırdan eğitmez. Sözleşme
-`backend/tests/test_template_script_contract.py` ile statik olarak denetlenir.
+The script of every template with `supports_resume=True` calls
+`common.resume.prepare_resume(spec, reporter)` and passes the result to
+`trainer.train(resume_from_checkpoint=...)`. If the checkpoint cannot be downloaded or
+is not a Trainer checkpoint (no `trainer_state.json`), the script STOPS; it does not
+silently train from scratch. The contract is checked statically by
+`backend/tests/test_template_script_contract.py`.
 
-## Checkpoint metriği
+## Checkpoint metric
 
-`checkpoint.metric_value`, checkpoint'in **kendi adımında** ölçülen değerdir. O adımda
-değerlendirme yapılmadıysa `null`'dır ("şimdiye kadarki en iyi" yazılmaz); son
-değerlendirme `manifest.last_eval` içinde ayrıca durur. Metrik yönü (düşük mü iyi)
-`common.metric_semantics`ten gelir; bu dosya backend'deki tek kaynağın kopyasıdır
-(`make sync-metrics`).
+`checkpoint.metric_value` is the value measured at the checkpoint's **own step**. If no
+evaluation ran at that step, it is `null` ("best so far" is not written); the last
+evaluation is kept separately in `manifest.last_eval`. The metric direction (whether
+lower is better) comes from `common.metric_semantics`; this file is a copy of the single
+source in the backend (`make sync-metrics`).
 
-`Reporter.should_stop()` SIGTERM'i, `Reporter.poll_control()` ise platformdaki iptal
-isteğini bildirir. `PlatformCallback` bunu `control.should_training_stop` ve
-`control.should_save` olarak Trainer'a aktarır.
+`Reporter.should_stop()` reports SIGTERM, and `Reporter.poll_control()` reports a
+cancellation request on the platform. `PlatformCallback` passes this to the Trainer as
+`control.should_training_stop` and `control.should_save`.
 
-## Ağ
+## Network
 
-Eğitim konteyneri `akort_egress` ağında (ağ çıkışı kapalıysa `akort_isolated`) çalışır: yalnızca MinIO, MLflow ve API'ye erişir; Postgres ve Redis bu ağlarda yoktur.
-Model indirme gerekiyorsa bu **bilinçli bir konfigürasyondur** ve UI'da gösterilir
-(`allow_model_download`). Konteyner root olarak çalışmaz (uid 1000, `trainer`).
+The training container runs on the `akort_egress` network (`akort_isolated` if network egress is off): it reaches only MinIO, MLflow and the API; Postgres and Redis are not on these networks.
+If a model download is needed, this is **a deliberate configuration** and is shown in the
+UI (`allow_model_download`). The container does not run as root (uid 1000, `trainer`).
 
-## Minimal örnek (saf PyTorch)
+## Minimal example (plain PyTorch)
 
 ```python
 from common.reporter import Reporter, ReporterConfig, load_config, EXIT_SUCCESS, EXIT_OOM
@@ -201,7 +205,7 @@ finally:
     reporter.close()
 ```
 
-## HuggingFace Trainer ile
+## With the HuggingFace Trainer
 
 ```python
 from common.callbacks import PlatformCallback
@@ -213,12 +217,12 @@ callback = PlatformCallback(
     metric_key="eval_loss",
     throughput_unit="tokens_per_sec",
     tokens_per_step=effective_batch * max_seq_length,
-    sampler=build_sampler(...),            # periyodik üretim örneklemesi
+    sampler=build_sampler(...),            # periodic generation sampling
     sample_every_n_steps=config["sample_every_n_steps"],
 )
 trainer = Trainer(..., callbacks=[callback])
 ```
 
-`PlatformCallback` şunları otomatik yapar: `logging_steps`'te metrik + ilerleme + ETA +
-throughput, `save_steps`'te checkpoint olayı ve MinIO'ya yükleme, SIGTERM geldiğinde temiz
-durdurma, `sample_every_n_steps`'te üretim örneklemesi.
+`PlatformCallback` does the following automatically: metrics + progress + ETA +
+throughput at `logging_steps`, a checkpoint event and upload to MinIO at `save_steps`, a
+clean stop when SIGTERM arrives, and generation sampling at `sample_every_n_steps`.

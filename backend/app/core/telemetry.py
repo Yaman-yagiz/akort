@@ -1,25 +1,24 @@
-"""OpenTelemetry izleri (istege bagli).
+"""OpenTelemetry traces (optional).
 
-Neden bu modul var
-------------------
-Prometheus metrikleri "ne kadar" sorusunu yanitlar; "bu istek neden 4
-saniye surdu" sorusunu yanitlamaz. Bir terfi istegi kapiyi, uyum
-dosyasini, degerlendirme sonuclarini okur; hangisinin yavas oldugu ancak
-istek icindeki adimlari (SQL sorgulari, dis HTTP cagrilari) gorerek
-anlasilir.
+Why this module exists
+----------------------
+Prometheus metrics answer "how much"; they do not answer "why did this request
+take 4 seconds". A promotion request reads the gate, the compliance file and
+the evaluation results; which one is slow can only be understood by seeing the
+steps inside the request (SQL queries, external HTTP calls).
 
-Tasarim
--------
-- **Varsayilan kapali.** `OTEL_EXPORTER_OTLP_ENDPOINT` bossa hicbir sey
-  kurulmaz, hicbir baglanti acilmaz; izleme olmadan calisan bir kurulum
-  bu modulun varligini hissetmez.
-- **Standart protokol.** OTLP/HTTP: Jaeger, Tempo, Honeycomb, Datadog
-  agent'i ayni ucu konusur. Belirli bir saticiya baglanmaz.
-- **Loglarla bag.** Etkin bir iz varken her log satiri `trace_id` ve
-  `span_id` tasir; bir hata logundan dogrudan ilgili ize gidilir.
-- **Sir sizmaz.** SQL izlerinde parametre DEGERLERI yoktur (yalnizca
-  sorgu metni); HTTP izlerinde istek/yanit govdesi yoktur. Saglik ve
-  metrik uclari izlenmez: her 10 saniyede bir iz, gurultudur.
+Design
+------
+- **Off by default.** If `OTEL_EXPORTER_OTLP_ENDPOINT` is empty nothing is set
+  up and no connection is opened; an install that runs without tracing does
+  not notice this module.
+- **Standard protocol.** OTLP/HTTP: Jaeger, Tempo, Honeycomb and the Datadog
+  agent speak the same endpoint. Not tied to a specific vendor.
+- **Linked to logs.** While a trace is active, every log line carries `trace_id`
+  and `span_id`; from an error log you go straight to the related trace.
+- **No secret leaks.** SQL traces have no parameter VALUES (only the query
+  text); HTTP traces have no request/response body. Health and metrics
+  endpoints are not traced: a trace every 10 seconds is noise.
 """
 
 from __future__ import annotations
@@ -33,8 +32,8 @@ from app.core.logging import get_logger
 log = get_logger("telemetry")
 
 _configured = False
-# Saglik/metrik: gurultu. Akis: uzun omurlu baglanti. OIDC geri donusu:
-# sorgu dizesinde yetkilendirme kodu tasir; sunucu izi tam URL'yi yazar.
+# Health/metrics: noise. Stream: long-lived connection. OIDC callback: carries
+# the authorization code in the query string; the server trace records the full URL.
 EXCLUDED_URLS = "/health,/api/health,/metrics,/api/v1/stream,/api/v1/auth/oidc/callback"
 
 
@@ -43,10 +42,10 @@ def enabled() -> bool:
 
 
 def setup(*, service_name: str | None = None, app: Any = None) -> bool:
-    """Izlemeyi kurar. Kapaliysa False doner ve hicbir sey yapmaz.
+    """Set up tracing. If disabled, return False and do nothing.
 
-    Birden fazla kez cagrilabilir (testler, worker yeniden baslatmasi):
-    saglayici bir kez kurulur, uygulama her cagrida enstrumante edilir.
+    Can be called more than once (tests, worker restart): the provider is set
+    up once, the application is instrumented on every call.
     """
     global _configured
     if not enabled():
@@ -94,12 +93,12 @@ _engines: set[int] = set()
 
 
 def instrument_engine(engine: Any) -> None:
-    """Bir motoru izler. Motorlar olay dongusu basina olusur (`db.session`).
+    """Trace an engine. Engines are created per event loop (`db.session`).
 
-    `SQLAlchemyInstrumentor().instrument(engine=...)` ikinci cagrida hicbir
-    sey yapmaz (tek seferlik enstrumantasyon); ikinci dongunun motoru
-    sessizce izsiz kalirdi. Bu yuzden her motor dogrudan baglanir.
-    Parametre DEGERLERI span'e yazilmaz; yalnizca sorgu metni.
+    `SQLAlchemyInstrumentor().instrument(engine=...)` does nothing on the second
+    call (one-time instrumentation); the second loop's engine would silently
+    stay untraced. So each engine is attached directly.
+    Parameter VALUES are not written to the span; only the query text.
     """
     if not _configured:
         return
@@ -117,7 +116,7 @@ def instrument_engine(engine: Any) -> None:
 
 
 def shutdown() -> None:
-    """Kuyruktaki span'leri gonderir; worker kapanirken son islerin izi kaybolmasin."""
+    """Flush queued spans, so the traces of the last jobs are not lost when the worker stops."""
     if not _configured:
         return
     from opentelemetry import trace
@@ -128,7 +127,7 @@ def shutdown() -> None:
 
 
 def untrace_client(client: Any) -> None:
-    """Bu httpx istemcisini otomatik izden cikarir (URL'si sir tasiyan cagrilar)."""
+    """Exclude this httpx client from automatic tracing (calls whose URL carries a secret)."""
     if not _configured:
         return
     from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
@@ -139,7 +138,7 @@ def untrace_client(client: Any) -> None:
 def add_trace_context(
     _logger: Any, _name: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
-    """structlog islemcisi: etkin iz varsa log satirina kimliklerini ekler."""
+    """structlog processor: if a trace is active, adds its ids to the log line."""
     if not _configured:
         return event_dict
     from opentelemetry import trace
@@ -152,7 +151,7 @@ def add_trace_context(
 
 
 def job_span(name: str, **attributes: Any) -> Any:
-    """Worker isleri icin kok span. Izleme kapaliysa bos bir baglam."""
+    """Root span for worker jobs. An empty context if tracing is off."""
     import contextlib
 
     if not _configured:
@@ -166,10 +165,10 @@ def job_span(name: str, **attributes: Any) -> Any:
 
 
 def traced(function: Any) -> Any:
-    """arq gorevini kok span ile sarar; ad korunur (arq kaydi ada gore yapar).
+    """Wrap an arq task in a root span; the name is kept (arq registers by name).
 
-    Kok span olmadan bir gorevin her SQL sorgusu AYRI bir iz olurdu ve
-    "bu webhook gonderimi neden yavas" sorusu parca parca kalirdi.
+    Without a root span every SQL query of a task would be a SEPARATE trace, and
+    the question "why is this webhook delivery slow" would stay in pieces.
     """
     import functools
 

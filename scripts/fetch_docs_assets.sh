@@ -1,11 +1,11 @@
 #!/bin/sh
-# API belgelerinin (Swagger UI, ReDoc) dosyalarini sabit surumle indirir ve
-# sha256 ile dogrular. API imaji derlenirken calisir (backend/Dockerfile);
-# gelistirmede `make docs-assets`. Calisma aninda internet gerekmez ve sayfalar
-# uygulamanin siki CSP'sine uyar (satir ici ya da yabanci betik yok).
+# Downloads the API docs files (Swagger UI, ReDoc) at pinned versions and
+# verifies them with sha256. Runs while the API image is built (backend/Dockerfile);
+# in development `make docs-assets`. No internet is needed at runtime and the pages
+# follow the app's strict CSP (no inline or third-party scripts).
 #
-# Surum degistirmek: URL'leri ve sha256'lari birlikte guncelleyin (iki ayri
-# CDN'den indirip karsilastirin).
+# To change a version: update the URLs and the sha256 sums together (download
+# from two different CDNs and compare).
 set -eu
 dir="${1:?kullanim: fetch_docs_assets.sh <hedef-dizin>}"
 mkdir -p "$dir"
@@ -22,11 +22,11 @@ c2e4a9ef08144839ff47c14202063ecfe4e59e70a4e7154a26bd50d880c88ba1 swagger-ui-bund
 be5c3330c8c35b8fceb29a5b7552ad45bffc2fd9494fe2e1a82fa94179eb5f8f redoc.standalone.js https://cdn.jsdelivr.net/npm/redoc@2.1.5/bundles/redoc.standalone.js
 LIST
 
-# ReDoc 2.1.5 kenar cubugunun altindaki Redocly logosunu cdn.redoc.ly'den ceker
-# (secenekle kapatilamiyor; <img> oldugu icin CSS de istegi durdurmaz). CSP
-# engellerdi ama sayfa disari istek hic denemesin diye adres bos bir data:
-# adresine cevrilir: logo yuklenmez ve ReDoc onu gizler, metin baglantisi kalir.
-# Ozet yukarida degistirilmemis dosya icin dogrulandi.
+# ReDoc 2.1.5 pulls the Redocly logo under the sidebar from cdn.redoc.ly
+# (no option turns it off; it is an <img>, so CSS does not stop the request). The CSP
+# would block it, but so that the page never even tries an outside request, the URL
+# becomes an empty data: URL: the logo does not load and ReDoc hides it; the text link stays.
+# The checksum above was verified for the unmodified file.
 sed 's#https://cdn.redoc.ly/redoc/logo-mini.svg#data:,#' redoc.standalone.js > redoc.standalone.js.tmp
 mv redoc.standalone.js.tmp redoc.standalone.js
 if grep -q 'cdn\.redoc\.ly' redoc.standalone.js; then

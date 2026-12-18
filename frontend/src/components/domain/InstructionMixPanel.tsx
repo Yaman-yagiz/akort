@@ -14,7 +14,7 @@ import {
 } from '@/lib/instructionMix'
 import type { DatasetVersionDetail, Uuid } from '@/lib/types'
 
-/** Egitimde gercekten kullanilan satir: train bolumu (yoksa toplam). */
+/** Rows actually used in training: the train split (otherwise the total). */
 function trainRows(version: DatasetVersionDetail): number {
   const counts = (version.stats_json?.split as { counts?: Record<string, number> } | undefined)
     ?.counts
@@ -22,11 +22,12 @@ function trainRows(version: DatasetVersionDetail): number {
 }
 
 /**
- * Talimat koruma karisimi: alan verisine genel talimat ornekleri.
+ * Instruction guard mix: general instruction samples added to the domain data.
  *
- * Canli (2026-10-04): 11 bin Turkce hukuk ornegiyle 3 epoch egitilen model
- * "Answer in English." talimatina sistem isteminde de mesajda da uymadi; taban
- * model uyuyordu. Genel ornekler kendi sistem istemlerini korur.
+ * Live (2026-10-04): a model trained for 3 epochs on 11k Turkish legal samples
+ * did not follow the "Answer in English." instruction, neither in the system
+ * prompt nor in the message; the base model did. General samples keep their own
+ * system prompts.
  */
 export function InstructionMixPanel({
   projectId,
@@ -50,7 +51,7 @@ export function InstructionMixPanel({
   const selected = (values[MIX_VERSION_FIELD] as string | null | undefined) ?? ''
   const ratio = Number(values[MIX_RATIO_FIELD] ?? 0.15)
   const chosen = ready.find((version) => version.id === selected)
-  // Liste bolme sayilarini tasimaz; ozet ayrintidan (train bolumu) hesaplanir.
+  // The list does not carry split counts; the summary is computed from the detail (train split).
   const main = useDatasetVersion(mainVersionId || undefined)
   const mix = useDatasetVersion(selected || undefined)
   const domainRows = main.data ? trainRows(main.data) : 0

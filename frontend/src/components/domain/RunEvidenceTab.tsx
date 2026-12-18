@@ -16,13 +16,13 @@ import { calibrationNote, calibrationReason } from '@/lib/serverText'
 import type { Uuid } from '@/lib/types'
 
 /**
- * Kosunun kaniti: "bunu yeniden uretebilir miyim" ve "tahmin tuttu mu".
+ * The run's evidence: "can I reproduce this" and "did the estimate hold".
  *
- * Her iki olgu da zaten kaydediliyordu. Repro paketi git commit'i,
- * kirlilik bayragini, imaj etiketini ve kutuphane surumlerini
- * tasiyordu; VRAM tahmini isle, olculen tepe deger kosuyla birlikte
- * saklaniyordu. Eksik olan sey bunlardan bir SONUC cikarmakti - okuyan
- * kisi paketi acip kendi karar vermek zorundaydi.
+ * Both facts were already recorded. The repro bundle carried the git commit,
+ * the dirty flag, the image tag and the library versions; the VRAM estimate
+ * was stored with the job and the measured peak with the run. What was missing
+ * was a CONCLUSION from them - the reader had to open the bundle and decide
+ * for themselves.
  */
 export function RunEvidenceTab({ runId }: { runId: Uuid }) {
   const { t } = useTranslation()
@@ -61,8 +61,8 @@ export function RunEvidenceTab({ runId }: { runId: Uuid }) {
         <PanelBody className="space-y-3">
           {!env && <Alert tone="info">{t('evidence.noEnvironment')}</Alert>}
 
-          {/* Hukmu DUSUREN olgular adlandirilir. Gerekcesiz hukum,
-              hukum degildir. */}
+          {/* The facts that LOWER the verdict are named. A verdict without a reason
+              is not a verdict. */}
           {env?.reproducibility.blockers.map((reason) => (
             <Alert key={reason} tone="danger">
               {reason}
@@ -133,8 +133,8 @@ export function RunEvidenceTab({ runId }: { runId: Uuid }) {
         <PanelHeader title={t('evidence.preflightCalibration')} />
         <PanelBody className="space-y-3">
           {!vram.measured ? (
-            // Iki sayidan biri yoksa sapma HESAPLANMAZ; sifir yazmak
-            // "tahmin tam tuttu" demek olurdu.
+            // If either number is missing the deviation is NOT COMPUTED; writing zero
+            // would mean "the estimate was exact".
             <Alert tone="info">{calibrationReason(vram)}</Alert>
           ) : (
             <>
@@ -176,8 +176,8 @@ export function RunEvidenceTab({ runId }: { runId: Uuid }) {
             </>
           )}
 
-          {/* Tahminin hangi KOSULLAR icin yapildigi sayilarin yaninda
-              durmali: farkli seq uzunlugunda farkli sapma normaldir. */}
+          {/* The CONDITIONS the estimate was made for belong next to the numbers:
+              a different deviation at a different seq length is normal. */}
           <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
             {vram.host_ram && (
               <Row label={t('evidence.hostRam')}>

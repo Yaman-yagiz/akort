@@ -1,16 +1,16 @@
-"""Imaj adlari urun adiyla: `mtp/*` -> `davinci/*` (training_templates.image_ref).
+"""Image names with the product name: `mtp/*` -> `davinci/*` (training_templates.image_ref).
 
-Veritabaninda imaj adi tasiyan TEK kalici alan `training_templates.image_ref`
-kolonudur. Bu tablo kod registry'sinin (`app/templates/`) yansimasidir ve
-her tohumlamada (`RUN_SEED`, `python -m app.cli sync-templates`) koddan
-yeniden yazilir; tohumlama kapali bir kurulumda ise eski ad kalirdi. Bu
-migration o boslugu kapatir.
+The ONLY persistent field in the database that holds an image name is the
+`training_templates.image_ref` column. This table mirrors the code registry
+(`app/templates/`) and is rewritten from code on every seed (`RUN_SEED`,
+`python -m app.cli sync-templates`); on an install with seeding turned off
+the old name would stay. This migration closes that gap.
 
-Calisma aninda imaj HER ZAMAN kod registry'sinden cozulur (`runner._snapshot`
--> `get_template(...).image_ref`; export ve RAG imajlari da koddadir), bu
-yuzden kuyruktaki isler de yeni adla baslar. Kosularin repro paketlerinde ve
-ortam parmak izlerinde yazili ESKI imaj adi DEGISTIRILMEZ: o, kosunun
-GERCEKTEN kullandigi etiketin kaydidir (kanit, S3'teki artifact).
+At run time the image is ALWAYS resolved from the code registry (`runner._snapshot`
+-> `get_template(...).image_ref`; the export and RAG images are in code too), so
+queued jobs also start with the new name. The OLD image name written in the runs'
+repro bundles and environment fingerprints is NOT CHANGED: it is the record of
+the tag the run REALLY used (evidence, the artifact in S3).
 
 Revision ID: 0020_davinci_image_names
 """
@@ -29,7 +29,7 @@ NEW_PREFIX = "davinci/"
 
 
 def _rename(old: str, new: str) -> None:
-    # substr 1 tabanlidir: onekin hemen arkasindan baslar.
+    # substr is 1-based: it starts right after the prefix.
     op.execute(
         "UPDATE training_templates "
         f"SET image_ref = '{new}' || substr(image_ref, {len(old) + 1}) "

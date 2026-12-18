@@ -1,34 +1,34 @@
-# ADR-0001: Frontend için Next.js yerine Vite
+# ADR-0001: Vite instead of Next.js for the frontend
 
-**Durum:** Kabul · **Tarih:** 2026-09
+**Status:** Accepted · **Date:** 2026-09
 
-## Bağlam
+## Context
 
-Arayüz, kapalı bir ağda tek makinede çalışan, oturum arkasındaki yoğun veri ekranlarından
-oluşuyor. Sunucu tarafı render (SSR) ve arama motoru görünürlüğü (SEO) için hiçbir
-gereksinim yok. Dağıtım hedefi Docker Compose içinde tek bir servis.
+The interface is made of data-heavy screens behind a login, running on one machine in a
+closed network. There is no requirement for server-side rendering (SSR) or search engine
+visibility (SEO). The deployment target is a single service inside Docker Compose.
 
-## Karar
+## Decision
 
-Vite + React 18 + TypeScript kullanılır. Üretim çıktısı statik bir bundle'dır ve nginx
-tarafından servis edilir.
+Vite + React 18 + TypeScript is used. The production output is a static bundle served
+by nginx.
 
-## Gerekçe
+## Rationale
 
-- **Next.js'in sunucu katmanı burada bedava değil:** işletilecek ikinci bir Node çalışma
-  zamanı, izlenecek ikinci bir process, güncellenecek ikinci bir bağımlılık ağacı ve
-  yamanacak ikinci bir saldırı yüzeyi demek. Karşılığında SSR/SEO kazancı yok.
-- **Dev döngüsü:** Vite'ın HMR'ı, yoğun grafik ve tablo ekranlarında belirgin şekilde
-  hızlı; geliştirme sırasında en çok dokunulan yer burası.
-- **Dağıtım:** `dist/` dizini nginx'e kopyalanır. Sağlık kontrolü basit, yeniden başlatma
-  anlık, kaynak tüketimi ihmal edilebilir.
-- **API sınırı net kalır:** Tüm veri erişimi FastAPI üzerindendir. Next.js'in server
-  action / route handler'ları, iş mantığının iki yere dağılmasını kolaylaştırırdı.
+- **Next.js's server layer is not free here:** it means a second Node runtime to operate,
+  a second process to monitor, a second dependency tree to update and a second attack
+  surface to patch. In return there is no SSR/SEO gain.
+- **Dev loop:** Vite's HMR is noticeably fast on the heavy chart and table screens; this
+  is the part touched most during development.
+- **Deployment:** The `dist/` directory is copied into nginx. The health check is simple,
+  restarts are instant and resource use is negligible.
+- **The API boundary stays clear:** All data access goes through FastAPI. Next.js server
+  actions / route handlers would make it easy to split business logic across two places.
 
-## Sonuçlar
+## Consequences
 
-- SSR gerektiren bir ihtiyaç (örneğin paylaşılabilir public rapor sayfası) doğarsa bu
-  karar yeniden değerlendirilir.
-- İlk yükleme boyutu route bazlı kod bölme ile yönetilir (`React.lazy`), ağır kütüphaneler
-  (Recharts) ayrı chunk'tadır.
-- Derin bağlantılar nginx'te `try_files ... /index.html` ile çözülür.
+- If a need that requires SSR comes up (for example a shareable public report page), this
+  decision is revisited.
+- Initial load size is managed with route-based code splitting (`React.lazy`); heavy
+  libraries (Recharts) are in a separate chunk.
+- Deep links are resolved in nginx with `try_files ... /index.html`.

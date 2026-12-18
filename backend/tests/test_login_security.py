@@ -1,4 +1,4 @@
-"""Giris guvenligi: hiz siniri (BUG-perf-9), olay dongusu ve zamanlama (BUG-perf-8)."""
+"""Login security: rate limit (BUG-perf-9), event loop and timing (BUG-perf-8)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ LOGIN = "/api/v1/auth/login"
 
 
 def _ip() -> str:
-    """Her test kendi istemci adresini kullanir; sayaclar birbirine karismaz."""
+    """Each test uses its own client address; the counters do not mix."""
     raw = uuid.uuid4().int
     return f"10.{raw % 250}.{(raw >> 8) % 250}.{(raw >> 16) % 250 + 1}"
 
@@ -48,7 +48,7 @@ async def test_repeated_failures_are_limited_with_retry_after(
     assert blocked.json()["code"] == "login_rate_limited"
     retry_after = int(blocked.headers["Retry-After"])
     assert 0 < retry_after <= settings.login_rate_limit_window_seconds
-    # Birkac deneme daha: hep 429, ama denetime pencere basina TEK kayit.
+    # A few more attempts: always 429, but ONE audit record per window.
     for _ in range(3):
         assert (await _attempt(client, email, "yanlis-parola-1", ip)).status_code == 429
 
@@ -60,7 +60,7 @@ async def test_repeated_failures_are_limited_with_retry_after(
     rows = [r for r in audit.json()["items"] if r.get("actor_email") == email]
     assert len(rows) == 1, rows
     assert rows[0]["result"] == "denied"
-    # Baska bir adres ayni e-posta icin hala deneyebilir (anahtar adres+e-posta).
+    # Another address can still try for the same email (key is address+email).
     assert (await _attempt(client, email, "yanlis-parola-1", _ip())).status_code == 401
 
 
@@ -72,14 +72,14 @@ async def test_a_successful_login_resets_the_counter(client: Any) -> None:
     for _ in range(settings.login_rate_limit_per_ip_email - 1):
         assert (await _attempt(client, email, "yanlis-parola-1", ip)).status_code == 401
     assert (await _attempt(client, email, password, ip)).status_code == 200
-    # Sayac sifirlandi: yeniden (sinir - 1) hatali deneme hakki var.
+    # The counter was reset: (limit - 1) failed attempts are allowed again.
     for _ in range(settings.login_rate_limit_per_ip_email - 1):
         assert (await _attempt(client, email, "yanlis-parola-1", ip)).status_code == 401
     assert (await _attempt(client, email, password, ip)).status_code == 200
 
 
 async def test_a_concurrent_flood_cannot_slip_past_the_limit(client: Any) -> None:
-    """Kontrol + sayma atomik: 24 esanli deneme ayni anda "9" gorup gecemez."""
+    """Check + count is atomic: 24 concurrent attempts cannot all see "9" and get through."""
     from app.core.config import settings
 
     email = f"sel-{uuid.uuid4().hex[:6]}@example.com"
@@ -95,7 +95,7 @@ async def test_a_concurrent_flood_cannot_slip_past_the_limit(client: Any) -> Non
 async def test_changing_address_does_not_bypass_the_per_email_limit(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """X-Real-IP'yi her istekte degistiren saldirgan: e-posta basina sinir yakalar."""
+    """An attacker who changes X-Real-IP on every request: the per-email limit catches it."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "login_rate_limit_per_email", 3)
@@ -109,7 +109,7 @@ async def test_changing_address_does_not_bypass_the_per_email_limit(
 async def test_login_still_works_when_redis_is_down(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Sinir uygulanamazsa giris kapanmaz (yerel parola acil durum erisimidir)."""
+    """If the limit cannot be enforced, login stays open (a local password is emergency access)."""
     from app.services import auth as auth_service
     from redis.exceptions import ConnectionError as RedisConnectionError
 
@@ -126,14 +126,14 @@ async def test_login_still_works_when_redis_is_down(
 async def test_unknown_and_known_users_cost_one_argon2_verification(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Zamanlama esitligi, yapisal: iki yolda da TEK argon2 dogrulamasi, hic hash.
+    """Timing equality, structural: ONE argon2 verification on both paths, no hashing.
 
-    Eskiden olmayan kullanicida `hash + verify` (iki argon2) calisiyordu;
-    sure farki e-postanin kayitli olup olmadigini soyluyordu.
+    Previously a missing user ran `hash + verify` (two argon2 calls);
+    the time difference told whether the email was registered.
     """
     from app.core import security
 
-    security._timing_dummy_hash()  # bir kez uretilen sahte hash hazir olsun
+    security._timing_dummy_hash()  # have the fake hash, generated once, ready
     calls = {"verify": 0, "hash": 0}
     original = security._hasher
 
@@ -159,7 +159,7 @@ async def test_unknown_and_known_users_cost_one_argon2_verification(
 
 
 async def test_unknown_and_known_users_take_similar_time(client: Any) -> None:
-    """Zamanlama esitligi, olculen: medyanlar ayni mertebede (gevsek sinir)."""
+    """Timing equality, measured: medians are of the same order (loose bound)."""
     from app.core import security
 
     security._timing_dummy_hash()
@@ -173,24 +173,24 @@ async def test_unknown_and_known_users_take_similar_time(client: Any) -> None:
             assert response.status_code == 401
         return statistics.median(samples)
 
-    await median_ms("viewer@example.com")  # isinma
+    await median_ms("viewer@example.com")  # warm-up
     known = await median_ms("viewer@example.com")
     unknown = await median_ms(f"olmayan-{uuid.uuid4().hex[:6]}@example.com")
     ratio = max(known, unknown) / max(1e-6, min(known, unknown))
-    # Eski kodda ~2x (65 ms / 34 ms). Ayni is yapildigi icin oran 1'e yakin.
+    # ~2x in the old code (65 ms / 34 ms). Since the same work is done, the ratio is close to 1.
     assert ratio < 1.5, {"known_ms": known, "unknown_ms": unknown}
 
 
 async def test_password_verification_never_runs_on_the_event_loop(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """argon2 ayri havuzda: esanli hatali girisler sirasinda dongu serbest kalir.
+    """argon2 runs in a separate pool: the loop stays free during concurrent failed logins.
 
-    Eskiden dongunun azami gecikmesi olculuyordu (< 100 ms). 2 cekirdekli CI
-    makinesinde havuzdaki argon2 is parcaciklari CPU'yu doldurunca dongu
-    zamanlayicidan gec pay aldi (165 ms): olcum makinenin yukunu olcuyordu.
-    Ozellik zamandan bagimsiz dogrulanir: argon2 hicbir zaman dongunun is
-    parcaciginda kosmaz (senkron cagrilsaydi orada kosar, donguyu dondururdu).
+    Previously the loop's maximum latency was measured (< 100 ms). On a 2-core CI
+    machine, when the argon2 threads in the pool filled the CPU the loop got its
+    share late from the scheduler (165 ms): the measurement measured the machine load.
+    The property is verified independently of time: argon2 never runs on the loop's
+    thread (if called synchronously it would run there and freeze the loop).
     """
     from app.core import security
 

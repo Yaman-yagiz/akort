@@ -1,11 +1,11 @@
-"""Is suresi siniri: erken uyari ve sinir dolunca otomatik devam.
+"""Job time limit: early warning and automatic resume when the limit is reached.
 
-Canli (2026-10-21, Spark, XiYanSQL 3B): ~34 saatlik egitim 24 saatlik sinirla
-kuyruga girdi; on-ucus bir sey soylemedi, kosu sirasinda ETA belli oldugu
-halde uyari yoktu ve egitim 14.312. adimda durdu. Kalan kisim ancak elle
-"Devam ettir" ile tamamlandi.
+Live (2026-10-21, Spark, XiYanSQL 3B): a ~34-hour training was queued with a
+24-hour limit; preflight said nothing, there was no warning during the run
+although the ETA was known, and training stopped at step 14,312. The rest was
+finished only by a manual "Devam ettir".
 
-Otomatik devam testleri gercek kapanis yolundan gecer
+The automatic resume tests go through the real closing path
 (`supervision.mark_interrupted` -> `_close_training` -> `auto_resume`).
 """
 
@@ -26,7 +26,7 @@ from .conftest import requires_docker
 TRAINER_FILES = ["adapter_model.safetensors", "optimizer.pt", "scheduler.pt", "trainer_state.json"]
 
 
-# --- on-ucus ------------------------------------------------------------------
+# --- preflight ----------------------------------------------------------------
 
 
 def _measured(hours: float) -> dict[str, Any]:
@@ -36,9 +36,9 @@ def _measured(hours: float) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("hours", "auto", "variant", "resumes"),
     [
-        (34, 3, "auto", 1),  # canli durum: bir devam yeter
-        (100, 3, "auto_short", 4),  # otomatik devam siniri yetmez
-        (34, 0, "manual", 1),  # otomatik devam kapali
+        (34, 3, "auto", 1),  # live case: one resume is enough
+        (100, 3, "auto_short", 4),  # the automatic resume limit is not enough
+        (34, 0, "manual", 1),  # automatic resume disabled
     ],
 )
 def test_preflight_warns_when_the_measured_estimate_exceeds_the_limit(
@@ -69,13 +69,13 @@ def test_preflight_says_nothing_without_a_measurement_or_within_the_limit(
     from app.services.training_jobs import time_limit_issue
 
     monkeypatch.setattr(settings, "training_job_timeout_hours", 24)
-    # Olcum yoksa sayi uydurulmaz: kosu sirasindaki izleyici uyarir.
+    # Without a measurement no number is made up: the watcher warns during the run.
     assert time_limit_issue({"measured": False, "reason": "no_history"}) is None
     assert time_limit_issue(_measured(23.9)) is None
 
 
 def test_a_time_limit_warning_never_blocks_queueing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Uyaridir, hata degil: otomatik devam isi tamamlar."""
+    """It is a warning, not an error: automatic resume finishes the job."""
     from app.services.training_jobs import time_limit_issue
 
     monkeypatch.setattr(settings, "training_job_timeout_hours", 24)
@@ -83,7 +83,7 @@ def test_a_time_limit_warning_never_blocks_queueing(monkeypatch: pytest.MonkeyPa
     assert issue is not None and issue.severity == "warning"
 
 
-# --- kosu sirasinda: ETA izleyicisi --------------------------------------------
+# --- during the run: ETA watcher -----------------------------------------------
 
 
 def _run(**overrides: Any) -> Any:
@@ -108,7 +108,7 @@ def test_the_projection_names_the_step_where_training_will_stop(
     assert payload["code"] == "eta_exceeds_time_limit"
     assert payload["projected_seconds"] == 600 + 30 * 3600
     assert payload["limit_seconds"] == 24 * 3600
-    # Kalan 23 sa 50 dk x 0,18 adim/sn + su anki adim.
+    # Remaining 23 h 50 min x 0.18 steps/s + the current step.
     assert payload["stop_step"] == 100 + int((24 * 3600 - 600) * 0.18)
     assert payload["variant"] == "auto"
 
@@ -124,7 +124,7 @@ def test_the_projection_stays_quiet_within_the_limit_or_on_a_noisy_estimate() ->
     assert deadline_projection(elapsed_seconds=60, run=unknown, timeout_seconds=24 * 3600) is None
 
 
-# --- veritabanli testler ---------------------------------------------------------
+# --- database tests --------------------------------------------------------------
 
 
 async def _job_with_run(
@@ -214,7 +214,7 @@ async def _job(job_id: uuid.UUID) -> Any:
 
 @pytest.fixture
 def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, tuple[Any, ...]]]:
-    """arq'a gonderilen isler (kuyruga gercekten yazilmaz)."""
+    """Jobs sent to arq (not actually written to the queue)."""
     calls: list[tuple[str, tuple[Any, ...]]] = []
 
     async def fake_enqueue(function: str, *args: Any, **_: Any) -> str:
@@ -260,7 +260,7 @@ async def test_a_timed_out_training_resumes_from_its_last_checkpoint(
 async def test_automatic_resumes_stop_at_the_limit_and_names_do_not_grow(
     seeded: dict[str, Any], queued: list[tuple[str, tuple[Any, ...]]]
 ) -> None:
-    """Her halka ilerler; dorduncu sinir dolusunda devam edilmez."""
+    """Every link makes progress; at the fourth limit hit there is no resume."""
     from app.db.session import session_scope
     from app.models.outputs import Checkpoint
     from app.models.training import TrainingJob, TrainingRun
@@ -273,7 +273,7 @@ async def test_automatic_resumes_stop_at_the_limit_and_names_do_not_grow(
         assert event["attempt"] == attempt
         job_id = uuid.UUID(event["resume_job_id"])
         step += 100
-        async with session_scope() as session:  # devam isi kosar ve ilerler
+        async with session_scope() as session:  # the resume job runs and makes progress
             job = await session.get(TrainingJob, job_id)
             assert job is not None
             assert job.name == f"zincir (devam @{step - 100})"
@@ -319,7 +319,7 @@ async def test_a_manual_resume_resets_the_automatic_counter(
 
     monkeypatch.setattr(settings, "training_auto_resume_max", 1)
     _, _, checkpoints = await _job_with_run(seeded["project_id"], steps=[100])
-    # Kullanici elle devam ettirdi: zincirin otomatik sayaci sifirdan baslar.
+    # The user resumed by hand: the chain's automatic counter starts from zero.
     manual, _, _ = await _job_with_run(
         seeded["project_id"], steps=[200], resume_from=checkpoints[0]
     )
@@ -372,7 +372,7 @@ async def test_a_timed_out_job_that_cannot_continue_says_why(
 async def test_no_progress_since_the_last_resume_is_not_resumed(
     seeded: dict[str, Any], queued: list[tuple[str, tuple[Any, ...]]]
 ) -> None:
-    """Takilan devam isi (yeni checkpoint yok) yeniden kosturulmaz."""
+    """A stuck resume job (no new checkpoint) is not run again."""
     _, _, checkpoints = await _job_with_run(seeded["project_id"], steps=[500])
     stuck, _, _ = await _job_with_run(seeded["project_id"], steps=[], resume_from=checkpoints[0])
 
@@ -405,7 +405,7 @@ async def test_automatic_resume_can_be_turned_off(
 async def test_a_worker_stop_is_not_auto_resumed(
     seeded: dict[str, Any], queued: list[tuple[str, tuple[Any, ...]]]
 ) -> None:
-    """Yalnizca sure siniri: worker kapanisi `orphaned`dir, arayuz devam onerir."""
+    """Only the time limit: a worker shutdown is `orphaned`, the UI suggests resuming."""
     from app.workers import supervision
 
     job_id, _, _ = await _job_with_run(seeded["project_id"], steps=[100])
@@ -457,7 +457,7 @@ async def test_the_deadline_watcher_warns_once_with_the_stop_step(
         run.throughput_json = {"measured_steps": 100, "steps_per_sec": 0.18}
         run.last_heartbeat_at = utcnow()
 
-    # 10 dk once baslamis, 24 saatlik sinirli kosu: ETA 30 sa -> sinir asilir.
+    # A run with a 24-hour limit started 10 min ago: ETA 30 h -> the limit is exceeded.
     await runner._watch_deadline(
         job_id, run_id, started=time.monotonic() - 600, timeout_seconds=24 * 3600
     )
@@ -469,11 +469,11 @@ async def test_the_deadline_watcher_warns_once_with_the_stop_step(
     assert hooks == ["run.time_limit_risk"]
 
 
-# --- arayuz metni ------------------------------------------------------------------
+# --- UI text -----------------------------------------------------------------------
 
 
 def test_every_run_warning_has_text_in_both_languages() -> None:
-    """Cevirisi olmayan uyari arayuzde hic gosterilmez (RunWarningAlerts)."""
+    """A warning without a translation is never shown in the UI (RunWarningAlerts)."""
     from app.workers.runner import deadline_projection
 
     from .test_server_text_contract import LOCALES, _assert_translated, _namespace

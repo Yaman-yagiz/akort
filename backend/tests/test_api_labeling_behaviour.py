@@ -1,8 +1,8 @@
-"""Etiketleme uclarinin davranisi: proje listesi, gorev atlama ve ses yonlendirmesi.
+"""Behaviour of the labeling endpoints: project list, task skipping and audio redirect.
 
-Atlama bir gorevin durumunu degistirir ve siradaki gorevi kaydirir; ses ucu
-gorevin KENDI ses dosyasina sureli bir adresle yonlendirir. Testler bu
-etkileri ve yetki sinirlarini sinar.
+Skipping changes a task's status and moves the next task along; the audio endpoint
+redirects to the task's OWN audio file with a time-limited address. The tests check
+these effects and the permission boundaries.
 """
 
 from __future__ import annotations
@@ -133,7 +133,7 @@ async def test_label_projects_are_listed_per_project_newest_first(
     version_id = await _ready_version(client, researcher_headers, project_id)
     older = await _label_project(client, researcher_headers, project_id, version_id, name="eski")
     newer = await _label_project(client, researcher_headers, project_id, version_id, name="yeni")
-    # Baska projedeki etiketleme projesi listeye girmez.
+    # A labeling project in another project does not enter the list.
     seeded_version = await _ready_version(client, researcher_headers, str(seeded["project_id"]))
     foreign = await _label_project(
         client, researcher_headers, str(seeded["project_id"]), seeded_version
@@ -167,7 +167,7 @@ async def test_label_projects_are_listed_per_project_newest_first(
     )
     assert [row["id"] for row in second.json()] == [older["id"]]
 
-    # Uye olmayan kullanici bu projenin listesini goremez; proje secmek zorunlu.
+    # A non-member cannot see this project's list; picking a project is mandatory.
     outsider = await client.get(
         "/api/v1/labeling/projects", params={"project_id": project_id}, headers=viewer_headers
     )
@@ -199,7 +199,7 @@ async def test_skipping_a_task_marks_it_and_moves_the_queue_on(
     assert body["status"] == "skipped"
     assert body["payload_json"] == first["payload_json"]
 
-    # Siradaki gorev artik baska: atlanan gorev kuyruga geri donmez.
+    # The next task is now a different one: the skipped task does not return to the queue.
     following = await _next(client, researcher_headers, lp_id)
     assert following["id"] != first["id"]
     assert following["order_index"] > first["order_index"]
@@ -213,7 +213,7 @@ async def test_skipping_a_task_marks_it_and_moves_the_queue_on(
     )
     assert [task["id"] for task in listed.json()] == [first["id"]]
 
-    # Atlanan gorev sonradan yine etiketlenebilir.
+    # A skipped task can still be labeled later.
     annotated = await client.post(
         f"/api/v1/labeling/tasks/{first['id']}/annotate",
         json={"value": {"labels": ["a"]}},
@@ -236,7 +236,7 @@ async def test_skip_is_limited_to_annotators_of_the_tasks_project(
     lp_id = (await _label_project(client, admin_headers, project_id, version_id))["id"]
     task = await _next(client, admin_headers, lp_id)
 
-    # Projenin uyesi olmayan arastirmaci ve salt okunur hesap atlayamaz.
+    # A researcher who is not a project member and a read-only account cannot skip.
     outsider = await client.post(
         f"/api/v1/labeling/tasks/{task['id']}/skip", headers=researcher_headers
     )
@@ -247,18 +247,18 @@ async def test_skip_is_limited_to_annotators_of_the_tasks_project(
         f"/api/v1/labeling/tasks/{uuid.uuid4()}/skip", headers=admin_headers
     )
     assert missing.status_code == 404
-    # Retler gorevi degistirmedi.
+    # The refusals did not change the task.
     assert (await _next(client, admin_headers, lp_id))["id"] == task["id"]
 
 
 async def test_an_annotated_task_or_a_closed_project_cannot_be_skipped(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Atlama etiketleme ile ayni kurallara uyar.
+    """Skipping follows the same rules as labeling.
 
-    Eskiden etiketlenmis bir gorev atlanabiliyordu: ilerleme onu "atlandi"
-    sayiyor ama disa aktarim etiketini yine aliyordu. Disa aktarilip kapanan
-    projede de etiketleme reddedilirken atlama gorevleri degistiriyordu.
+    A labeled task used to be skippable: progress counted it as "skipped" but
+    the export still took its label. In a project closed after export, labeling
+    was refused while skipping still changed tasks.
     """
     project_id = str(seeded["project_id"])
     version_id = await _ready_version(client, researcher_headers, project_id)
@@ -335,7 +335,7 @@ async def test_task_audio_redirects_to_a_short_lived_address_of_its_own_file(
             schema={"language": "tr"},
         )
     )["id"]
-    # Ikinci gorev: yonlendirme gorevin KENDI dosyasina gitmeli.
+    # Second task: the redirect must go to the task's OWN file.
     first = await _next(client, researcher_headers, lp_id)
     task = (
         await client.get(
@@ -353,14 +353,14 @@ async def test_task_audio_redirects_to_a_short_lived_address_of_its_own_file(
     assert response.status_code == 307, response.text
     location = response.headers["location"]
     query = parse_qs(urlparse(location).query)
-    # Kisitli veride adres kisa omurludur.
+    # On restricted data the address is short-lived.
     assert query["X-Amz-Expires"] == [str(settings.presigned_url_ttl_restricted_seconds)]
     async with httpx.AsyncClient() as s3:
         audio = await s3.get(location)
     assert audio.status_code == 200
     assert audio.content == assets[audio_path]
 
-    # Kisitli icerige erisim denetime yazilir.
+    # Access to restricted content is written to the audit log.
     audit = (
         await client.get(
             "/api/v1/audit-logs",
@@ -371,7 +371,7 @@ async def test_task_audio_redirects_to_a_short_lived_address_of_its_own_file(
     vias = [(item["detail"]["via"], item["detail"].get("filename")) for item in audit["items"]]
     assert ("label_audio", audio_path) in vias
 
-    # Projenin izleyicisi gorevi gorur ama kisitli sesi dinleyemez.
+    # The project's viewer sees the task but cannot listen to the restricted audio.
     denied = await client.get(f"/api/v1/labeling/tasks/{task['id']}/audio", headers=viewer_headers)
     assert denied.status_code == 403
     assert denied.json()["detail"]["permission"] == "dataset:restricted"

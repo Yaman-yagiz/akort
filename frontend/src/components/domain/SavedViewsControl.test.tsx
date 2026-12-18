@@ -57,7 +57,7 @@ describe('SavedViewsControl', () => {
     })
     await userEvent.click(screen.getByRole('button', { name: t('views.save') }))
     const name = screen.getByRole('textbox', { name: t('views.name') })
-    // Bos ad kaydedilmez.
+    // An empty name is not saved.
     await userEvent.type(name, '   {Enter}')
     expect(calls.some((call) => call.method === 'POST')).toBe(false)
     await userEvent.clear(name)
@@ -69,7 +69,7 @@ describe('SavedViewsControl', () => {
       name: 'Calisanlar',
       params: { status: 'running' },
     })
-    // Ad alani kapanir, kaydedilen gorunum secili gelir.
+    // The name field closes and the saved view comes selected.
     expect(screen.queryByRole('textbox', { name: t('views.name') })).toBeNull()
     await waitFor(() => expect(picker()).toHaveTextContent('Calisanlar'))
     expect(screen.getByRole('button', { name: t('views.delete') })).toBeInTheDocument()

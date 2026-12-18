@@ -1,13 +1,13 @@
-"""arayuzden girilen sirlarin sifreli saklanmasi
+"""encrypted storage of secrets entered in the UI
 
-`secret_references` tablosu bugune kadar yalnizca "bu sir su env
-degiskeninde" bilgisini tutuyordu. Hugging Face token'inin depoya veya
-`.env` dosyasina gomulmeden, arayuzden girilip saklanabilmesi icin
-sifreli deger alanlari eklenir.
+Until now the `secret_references` table only held "this secret is in that env
+variable". Encrypted value fields are added so that the Hugging Face token can
+be entered in the UI and stored without being embedded in the repository or
+the `.env` file.
 
-Duz metin saklanmaz: `ciphertext` Fernet ciktisidir (bkz. app/core/crypto.py).
+No plain text is stored: `ciphertext` is Fernet output (see app/core/crypto.py).
 
-Geri alinabilir: yalnizca kolon ekleme.
+Reversible: column additions only.
 
 Revision ID: 0003_secrets
 Revises: 0002_hardware

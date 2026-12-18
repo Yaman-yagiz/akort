@@ -1,8 +1,8 @@
-"""Demo veri setleri, ornek mock run ve degerlendirme seti (Bolum 16).
+"""Demo datasets, a sample mock run and an evaluation set (Section 16).
 
-Demo verisi `scripts/generate_demo_datasets.py` ile uretilir; ornek run
-`training/fixtures/llm-sft-lora.jsonl` icindeki GERCEK olay akisindan
-olusturulur ve `is_mock=true` olarak isaretlenir.
+Demo data is produced with `scripts/generate_demo_datasets.py`; the sample run is
+built from the REAL event stream in `training/fixtures/llm-sft-lora.jsonl` and
+marked `is_mock=true`.
 """
 
 from __future__ import annotations
@@ -269,9 +269,9 @@ async def seed_demo_data(session: AsyncSession, *, project: Project, admin: User
             role=DatasetFileRole.RAW,
             content=source.read_bytes(),
         )
-        # Gorsel/ses veri setlerinde medya dosyalari da yuklenir. Platform
-        # bunlari /workspace/data altina DUZ kopyalar; bu yuzden JSONL
-        # icindeki `image_path` degerleri de duz dosya adidir.
+        # For image/audio datasets the media files are uploaded too. The platform
+        # copies them FLAT under /workspace/data; that is why the `image_path` values
+        # in the JSONL are plain file names too.
         asset_dir = spec.get("assets")
         if asset_dir:
             assets = sorted((DEMO_DATA_DIR / str(asset_dir)).glob("*"))
@@ -327,8 +327,8 @@ async def _seed_evaluation_suite(
     ).scalar_one_or_none()
     if existing is not None:
         return
-    # Projede baska bir gold set varsa bu set gold olmaz (proje basina tek
-    # gold; veritabani da zorlar). Seed bir daha ikinci gold yaratmaz.
+    # If the project already has another gold set, this set does not become gold (one
+    # gold per project; the database enforces it too). The seed never creates a second gold.
     has_gold = (
         await session.execute(
             select(EvaluationSuite.id).where(
@@ -364,7 +364,7 @@ async def _seed_evaluation_suite(
 async def _seed_mock_run(
     session: AsyncSession, project: Project, version: DatasetVersion, admin: User
 ) -> None:
-    """Fixture'daki gercek olay akisindan tamamlanmis bir DEMO run olusturur."""
+    """Creates a completed DEMO run from the real event stream in the fixture."""
     fixture = (FIXTURE_DIR / "llm-sft-lora.jsonl") if FIXTURE_DIR else None
     if fixture is None or not fixture.exists():
         log.warning("seed.fixture_missing", path=str(fixture))

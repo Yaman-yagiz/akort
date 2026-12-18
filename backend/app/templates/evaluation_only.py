@@ -1,4 +1,4 @@
-"""`evaluation-only` - mevcut checkpoint/model uzerinde degerlendirme."""
+"""`evaluation-only` - evaluation on an existing checkpoint/model."""
 
 from __future__ import annotations
 
@@ -12,36 +12,36 @@ from app.templates.common_config import CAUSAL_LM_MAX_SEQ_LENGTH
 
 
 class EvaluationOnlyConfig(BaseModel):
-    """Degerlendirme betiginin (training/evaluation/evaluate.py) calisma ayarlari.
+    """Run settings of the evaluation script (training/evaluation/evaluate.py).
 
-    Sema eskiden betikte hic kullanilmiyordu: varsayilanlari (batch 1, 1024
-    token) betigin kendi varsayilanlarindan (8, 256) farkliydi. Artik setin
-    `metric_config`'indeki bu alanlar set olusturulurken bu semayla
-    dogrulanir ve kosuda etkin degerler acikca yazilir
-    (`services/evaluation.run_settings`). Varsayilanlar betiginkilerle
-    aynidir: eski degerlendirmelerle karsilastirma bozulmaz.
+    The schema used to be unused by the script: its defaults (batch 1, 1024
+    tokens) differed from the script's own defaults (8, 256). Now these fields in
+    the set's `metric_config` are validated with this schema when the set is
+    created, and the effective values are written explicitly in the run
+    (`services/evaluation.run_settings`). The defaults are the same as the
+    script's: comparison with older evaluations does not break.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
-    # Kodlayicida betik modelin konum tablosuyla sinirlar (training/evaluation).
+    # For an encoder, the script limits it to the model's position table (training/evaluation).
     max_seq_length: int = Field(default=256, ge=32, le=CAUSAL_LM_MAX_SEQ_LENGTH)
     per_device_batch_size: int = Field(default=8, ge=1, le=64)
-    # `auto`: modelin sunuldugu hassasiyet (bf16); bellek yetmezse 4-bit
-    # (`services/evaluation.resolve_precision`). Acik secim korunur.
+    # `auto`: the precision the model is served in (bf16); 4-bit if memory is not
+    # enough (`services/evaluation.resolve_precision`). An explicit choice is kept.
     quantization: Literal["auto", "4bit-nf4", "8bit", "none"] = "auto"
     max_samples: int | None = Field(default=None, ge=1, le=1_000_000)
-    # Bolum 12.3: baseline zorunlulugu.
+    # Section 12.3: a baseline is mandatory.
     baseline: Literal["majority", "random", "previous_version", "none"] = "majority"
     baseline_model_version_id: str | None = None
-    # Bolum 12.5: hata analizi icin saklanacak ornek sayisi.
+    # Section 12.5: number of samples to keep for error analysis.
     error_analysis_top_n: int = Field(default=50, ge=0, le=500)
-    # Siber guvenlik: sabit TPR'lerde FPR (Bolum 12.2).
+    # Cybersecurity: FPR at fixed TPRs (Section 12.2).
     tpr_operating_points: list[float] = Field(
         default_factory=lambda: [0.90, 0.95, 0.99], max_length=6
     )
-    # Saglik: kalibrasyon ve alt grup analizi.
+    # Health: calibration and subgroup analysis.
     compute_calibration: bool = False
     subgroup_field: str | None = Field(default=None, max_length=80)
     generation_max_new_tokens: int = Field(default=128, ge=16, le=1024)

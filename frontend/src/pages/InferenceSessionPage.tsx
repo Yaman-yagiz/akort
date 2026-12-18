@@ -49,7 +49,7 @@ import { InferenceStatusBadge, SessionRemaining } from './InferencePage'
 
 type TabKey = 'playground' | 'probe' | 'benchmark' | 'access' | 'engine'
 
-/** Oturumun bir alt degeri; dizi ya da sozlukse JSON olarak yazilir. */
+/** A sub-value of the session; written as JSON if it is an array or a dictionary. */
 function configValue(value: unknown): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'boolean') return value ? 'true' : 'false'
@@ -62,10 +62,10 @@ export default function InferenceSessionPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
   const query = useInferenceSession(sessionId)
   const session = query.data
-  // Durdurma, yeniden baslatma ve silme `inference:run`; degerlendirme `evaluation:run`.
+  // Stopping, restarting and deleting need `inference:run`; evaluation needs `evaluation:run`.
   const canRun = useAuthStore((state) => state.can('inference:run', session?.project_id))
   const canEvaluate = useAuthStore((state) => state.can('evaluation:run', session?.project_id))
-  // Kart satiri yalnizca birden fazla GPU'lu makinede (services/gpu_devices).
+  // The card row only on a machine with more than one GPU (services/gpu_devices).
   const { data: gpuDevices } = useGpuDevices()
   const live = Boolean(session && ACTIVE_STATUSES.has(session.status))
   const logs = useInferenceLogs(sessionId, live)
@@ -82,8 +82,8 @@ export default function InferenceSessionPage() {
 
   const now = query.dataUpdatedAt || Date.now()
   const ready = session.status === 'ready'
-  // Gomme / yeniden siralama oturumu metin uretmez: sohbet yerine sinama;
-  // talimat sinamasi, kapasite olcumu ve degerlendirme metin ureten oturum ister.
+  // An embedding / reranking session does not generate text: testing instead of chat;
+  // instruction testing, capacity measurement and evaluation need a text-generating session.
   const pooling = session.engine === 'pooling'
   const terminal = TERMINAL_STATUSES.has(session.status)
   const stoppable = ACTIVE_STATUSES.has(session.status) && session.status !== 'stopping'
@@ -445,7 +445,7 @@ function AccessPanel({ session }: { session: InferenceSession }) {
         description={t('inference.access.description', { scope: 'training:write' })}
       />
       <PanelBody className="space-y-4">
-        {/* Tam adres kopyalanir; kisaltilmis hucre burada ise yaramaz. */}
+        {/* The full address is copied; the shortened cell is no use here. */}
         {block('base_url', baseUrl)}
         {block('model', session.served_model_name)}
         <Alert tone="info">
@@ -469,7 +469,7 @@ function AccessPanel({ session }: { session: InferenceSession }) {
   )
 }
 
-/** Motor kararinin okunur nedeni (`inference.engineReasons.<kod>`). */
+/** The readable reason for the engine decision (`inference.engineReasons.<kod>`). */
 function engineReason(
   decision: InferenceEngineDecision,
   t: (key: never, options?: never) => string,

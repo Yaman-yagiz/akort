@@ -1,14 +1,14 @@
-"""Yeni egitim formu ve veri seti olusturma akisinin API sozlesmesi.
+"""API contract of the new training form and the dataset creation flow.
 
-UX arastirmasindaki cikmazlar (R6, R7, R20, R23), gercek sunucu ve
-veritabaniyla:
+The dead ends from the UX research (R6, R7, R20, R23), with a real server and
+database:
 
-- On-ucus sorunlari yapisal bir `fix` yamasi tasir; arayuz tek tikla uygular.
-- Varsayilanlar dugumun yetenegine gore SUNUCUDA hesaplanir.
-- Taban model listesi goreve gore SQL'de suzulur; `total` dogru kalir.
-- "Bu makinede dogrulandi" iddiasi okuma aninda hesaplanir.
-- Veri seti formati dosyanin ilk satirlarindan tespit edilir.
-- Sure tahmini yalnizca olculen kosulardan gelir.
+- Preflight issues carry a structured `fix` patch; the UI applies it with one click.
+- Defaults are computed ON THE SERVER from the node's capabilities.
+- The base model list is filtered by task in SQL; `total` stays correct.
+- The "verified on this machine" claim is computed at read time.
+- The dataset format is detected from the file's first lines.
+- The duration estimate only comes from measured runs.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ pytestmark = [pytest.mark.integration, requires_docker]
 
 
 class StubNode:
-    """Isi alacak dugum; yalnizca on-ucusun okudugu alanlar."""
+    """The node that will take the job; only the fields preflight reads."""
 
     def __init__(self, backend: str, gpu_model: str | None) -> None:
         self.id = uuid.uuid4()
@@ -95,7 +95,7 @@ def _issues(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {issue["code"]: issue for issue in body["issues"]}
 
 
-# --- On-ucus yamalari -----------------------------------------------------
+# --- Preflight patches ----------------------------------------------------
 
 
 async def test_bitsandbytes_issue_carries_an_applicable_fix(
@@ -104,7 +104,7 @@ async def test_bitsandbytes_issue_carries_an_applicable_fix(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """MPS'te varsayilan QLoRA dusuyor; yama uygulaninca ayni sorun kalmiyor."""
+    """Default QLoRA fails on MPS; once the patch is applied the same issue is gone."""
     _use_node(monkeypatch, StubNode("mps", "Apple Test"))
     model_id = await _base_model_id("qwen2.5-0.5b-instruct")
     request = {
@@ -130,7 +130,7 @@ async def test_bitsandbytes_issue_carries_an_applicable_fix(
         await client.post("/api/v1/training/preflight", json=fixed, headers=researcher_headers)
     ).json()
     assert "bitsandbytes_unavailable" not in _issues(body)
-    # MPS'te "4-bit'e gecin" onerisi uygulanamaz; listede olmamali.
+    # On MPS the "switch to 4-bit" suggestion cannot be applied; it must not be in the list.
     codes = {s["code"] for s in body["vram"].get("suggestions", [])}
     assert "use_4bit" not in codes
     assert "use_paged_optimizer" not in codes
@@ -142,7 +142,7 @@ async def test_quantized_only_model_gets_no_misleading_fix(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Yalnizca NF4 destekleyen modelde 'none' yamasi ikinci bir hataya goturur."""
+    """On a model that only supports NF4, the 'none' patch leads to a second error."""
     _use_node(monkeypatch, StubNode("mps", "Apple Test"))
     body = (
         await client.post(
@@ -174,16 +174,16 @@ async def test_missing_selections_have_no_fix(
     issues = _issues(body)
     assert issues["dataset_required"]["fix"] is None
     assert issues["base_model_required"]["fix"] is None
-    # Taban model secilmeden sure uydurulmaz. (Donanim bilgisi burada
-    # sinanmaz: onceki testlerin kaydettigi dugum varsa dolu gelir; bu
-    # testin sonucunu test SIRASINA bagliyordu.)
+    # Without a base model no duration is invented. (Hardware info is not
+    # tested here: if a node saved by earlier tests exists it comes back filled;
+    # that made this test's result depend on test ORDER.)
     assert body["duration_estimate"]["measured"] is False
 
 
 async def test_dataset_format_in_config_must_match_the_dataset(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """`messages` veri seti + varsayilan `instruction` config'i yanlis okurdu."""
+    """A `messages` dataset + the default `instruction` config would be read wrong."""
     project_id = str(seeded["project_id"])
     rows = [
         {
@@ -216,7 +216,7 @@ async def test_dataset_format_in_config_must_match_the_dataset(
     assert body["estimated_total_steps"]
 
 
-# --- Donanima gore varsayilanlar -----------------------------------------
+# --- Defaults by hardware -------------------------------------------------
 
 
 async def test_template_defaults_follow_the_node(
@@ -255,10 +255,10 @@ async def test_omitted_fields_get_the_same_node_defaults_as_templates(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`/templates` MPS'te `quantization=none` gosterirken eksik config'li
-    run-preview/on-ucus sema varsayilanini (4-bit) aliyordu: API istemcisi
-    bitsandbytes olmayan dugumde ilk denemede dusuyordu. Gonderilen alan
-    ise acik secimdir ve degismez."""
+    """While `/templates` showed `quantization=none` on MPS, run-preview/preflight with an
+    incomplete config took the schema default (4-bit): an API client failed on the first
+    try on a node without bitsandbytes. A field that is sent is an explicit choice and
+    does not change."""
     _use_node(monkeypatch, StubNode("mps", "Apple Test"))
     body = {"project_id": str(seeded["project_id"]), "template_key": "llm-sft-lora"}
 
@@ -293,7 +293,7 @@ async def test_omitted_fields_get_the_same_node_defaults_as_templates(
     assert chosen.json()["resolved_config"]["quantization"] == "4bit-nf4"
 
 
-# --- Taban model katalogu --------------------------------------------------
+# --- Base model catalog ----------------------------------------------------
 
 
 async def test_task_filter_happens_before_paging(
@@ -308,7 +308,7 @@ async def test_task_filter_happens_before_paging(
     keys = {item["key"] for item in body["items"]}
     assert body["total"] == len(body["items"])
     assert all("llm-preference" in item["task_types"] for item in body["items"])
-    # Nedensel dil modelleri tercih optimizasyonunda da listelenir.
+    # Causal language models are listed for preference optimization too.
     assert "qwen2.5-0.5b-instruct" in keys
     assert "bert-base-turkish-cased" not in keys
 
@@ -316,7 +316,7 @@ async def test_task_filter_happens_before_paging(
 async def test_verification_claim_is_computed_for_this_machine(
     client: Any, researcher_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Baska bir makinede olculen dogrulama "bu GPU'da" diye sunulmaz."""
+    """A verification measured on another machine is not presented as "on this GPU"."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "gpu_name", "Apple Test Accelerator")
@@ -348,7 +348,7 @@ async def test_verification_claim_is_computed_for_this_machine(
     assert qwen["is_verified_on_this_gpu"] is True
 
 
-# --- Veri seti formatlari --------------------------------------------------
+# --- Dataset formats -------------------------------------------------------
 
 
 async def test_dataset_format_catalog_detection_and_sample(
@@ -388,7 +388,7 @@ async def test_format_endpoints_require_authentication(client: Any) -> None:
     ).status_code == 401
 
 
-# --- Olcume dayali sure ----------------------------------------------------
+# --- Measurement-based duration --------------------------------------------
 
 
 async def test_duration_comes_only_from_measured_runs(seeded: dict[str, Any]) -> None:
@@ -463,7 +463,7 @@ async def test_duration_comes_only_from_measured_runs(seeded: dict[str, Any]) ->
             config=config,
             node=stub,
         )
-        # Basarisiz ve mock kosular sayilmaz.
+        # Failed and mock runs are not counted.
         assert after["measured"] is True
         assert after["n"] == 1
         assert after["steps_per_second"] == 2.0

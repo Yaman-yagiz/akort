@@ -28,7 +28,7 @@ export function renderWithProviders(
   return { client, ...render(ui, { wrapper: Wrapper, ...options }) }
 }
 
-/** Basit fetch taklidi: yol desenine gore yanit dondurur. */
+/** Simple fetch mock: returns a response by path pattern. */
 export function mockApi(routes: Record<string, unknown | ((body: unknown) => unknown)>) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString()

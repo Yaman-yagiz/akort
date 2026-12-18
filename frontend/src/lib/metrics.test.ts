@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { groupMetricKeys, isSystemMetric, lowerIsBetter } from './metrics'
 
-/** Backend ile AYNI vaka dosyasi: iki taraf ayrisirsa biri duser. */
+/** The SAME case file as the backend: if the two sides diverge, one of them fails. */
 const cases = JSON.parse(
   readFileSync(resolve(__dirname, '../../../docs/contracts/metric_semantics_cases.json'), 'utf-8'),
 ) as {

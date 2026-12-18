@@ -1,11 +1,11 @@
-"""LLM degerlendirmesi modelin SUNULDUGU hassasiyetle olcer (bf16).
+"""LLM evaluation measures at the precision the model is SERVED at (bf16).
 
-Canli (2026-10-09, Qwen2.5 1.5B QLoRA adaptoru, altin set ROUGE-L): taban
-4-bit yuklenince 1,000, sunumun kullandigi bf16 tabanla 0,470, vLLM
-oturumunda 0,408. Degerlendirme tabani "egitimle ayni" diye 4-bit yukluyordu
-ve terfi kapisi 1,000'i goruyordu. Artik varsayilan bf16; bellek yetmezse
-4-bit ve nedeni kayitta. Farkli hassasiyetle olculmus iki kosu terfi kapisinda
-ve onceki versiyon karsilastirmasinda kiyaslanmaz.
+Live (2026-10-09, Qwen2.5 1.5B QLoRA adapter, gold set ROUGE-L): 1.000 with the
+base loaded in 4-bit, 0.470 with the bf16 base that serving uses, 0.408 in the
+vLLM session. Evaluation loaded the base in 4-bit as "same as training" and the
+promotion gate saw 1.000. Now the default is bf16; if memory is short, 4-bit
+with the reason in the record. Two runs measured at different precisions are
+not compared in the promotion gate or in the previous-version comparison.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def test_the_default_is_the_served_precision_when_it_fits() -> None:
     assert chosen["reason"] == "served"
     assert chosen["trained_quantization"] == "4bit-nf4"
     assert chosen["required_mb"] < chosen["capacity_mb"]
-    # `auto` acik secim degildir: ayni kural.
+    # `auto` is not an explicit choice: same rule.
     assert _resolve({"quantization": "auto"}, param_count=QWEN_1_5B)["quantization"] == "none"
 
 
@@ -58,7 +58,7 @@ def test_an_explicit_choice_and_other_machines_and_tasks() -> None:
     assert _resolve({}, MPS, param_count=QWEN3_8B)["quantization"] == "none"
     classification = _resolve({}, task_type="text-classification", param_count=QWEN3_8B)
     assert classification["reason"] == "not_applicable"
-    # Bellek ya da boyut bilinmiyorsa tahminle 4-bit'e dusulmez.
+    # If memory or size is unknown, it does not fall back to 4-bit on a guess.
     assert _resolve({}, capacity_mb=None, param_count=QWEN3_8B)["quantization"] == "none"
     assert _resolve({}, param_count=None)["quantization"] == "none"
 
@@ -80,10 +80,10 @@ def test_runs_measured_at_different_precisions_do_not_compare() -> None:
         "other": "4bit-nf4",
     }
     assert precision_mismatch(llm, _run("none"), _run()) == {"candidate": "none", "other": None}
-    # Eski kosu setin acik secimiyle olculmustur.
+    # The old run was measured with the set's explicit choice.
     explicit = SimpleNamespace(task_type="llm-sft", metric_config_json={"quantization": "none"})
     assert precision_mismatch(explicit, _run("none"), _run()) is None
-    # Siniflandirmada hassasiyet secimi yoktur.
+    # Classification has no precision choice.
     classification = SimpleNamespace(task_type="text-classification", metric_config_json={})
     assert precision_mismatch(classification, _run("none"), _run()) is None
 
@@ -161,7 +161,7 @@ async def test_the_gate_refuses_to_compare_runs_measured_at_different_precisions
                 finished_at=utcnow(),
             )
 
-        # Eski sonuc (4-bit tabanla, hassasiyeti kayitsiz) bf16 olcumden yuksek.
+        # The old result (4-bit base, precision not recorded) is higher than the bf16 measurement.
         session.add_all([run(incumbent, 1.0, None), run(candidate, 0.97, "none")])
         await session.flush()
         gate = await registry._evaluate_gold_gate(session, candidate)
@@ -170,7 +170,7 @@ async def test_the_gate_refuses_to_compare_runs_measured_at_different_precisions
             {"code": "precision_mismatch", "params": {"candidate": "none", "variant": "unrecorded"}}
         ]
 
-        # Mevcut versiyon ayni hassasiyetle yeniden olculunce kapi karsilastirir.
+        # Once the current version is re-measured at the same precision, the gate compares.
         session.add(run(incumbent, 0.47, "none"))
         await session.flush()
         gate = await registry._evaluate_gold_gate(session, candidate)

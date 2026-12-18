@@ -1,11 +1,12 @@
-"""4/8-bit tahmini Spark olcumleriyle: tepenin cok altinda kalmaz.
+"""4/8-bit estimate against Spark measurements: it does not fall far below the peak.
 
-Olcum (Spark, 2026-10-14, sinir matrisi `benchmarks/limits.py`): Qwen2.5 LoRA,
-HF arka ucu, paketli tam uzunluk, gradient checkpointing acik; tepe egitim
-surecinin kendi bildirimi (torch ayiricisinin tepesi + RSS). Eski formulle
-4-bit uzun dizide tahmin tepenin 1,26-1,52 kati altindaydi, 8-bit'te 1,49 kati.
-Birden fazla is yan yana kosarken bellek defteri tahmine guvenir; isin CUDA
-tavani ayirmanin 1,3 katidir. Tahmin bu payin icinde kalmali.
+Measurement (Spark, 2026-10-14, limit matrix `benchmarks/limits.py`): Qwen2.5
+LoRA, HF backend, packed full length, gradient checkpointing on; the peak is
+the training process's own report (torch allocator peak + RSS). With the old
+formula, on long 4-bit sequences the estimate was 1.26-1.52 times below the
+peak, and 1.49 times on 8-bit. When several jobs run side by side the memory
+ledger trusts the estimate; a job's CUDA ceiling is 1.3 times the reservation.
+The estimate must stay within this margin.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ QWEN = {
 }
 TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 
-# (model, nicemleme, dizi, batch, olculen tepe MB)
+# (model, quantization, sequence, batch, measured peak MB)
 MEASURED = [
     ("7B", "8bit", 4096, 1, 27066),
     ("7B", "4bit-nf4", 4096, 1, 15388),
@@ -87,18 +88,18 @@ def test_the_kbit_estimate_stays_within_the_job_cap_headroom(
     size: str, quantization: str, seq: int, batch: int, measured_mb: int
 ) -> None:
     estimate = _estimate(size, quantization, seq, batch)
-    # Tepe, tahmin x 1,1 (ayirma) x 1,3 (CUDA tavani) icinde ve tahmin absurd degil.
+    # Peak within estimate x 1.1 (reservation) x 1.3 (CUDA ceiling) and the estimate is not absurd.
     assert measured_mb <= estimate * 1.25, (size, quantization, seq, estimate)
     assert estimate <= measured_mb * 1.15, (size, quantization, seq, estimate)
 
 
 def test_kbit_activations_grow_faster_with_sequence_than_bf16() -> None:
-    """Artik akis fp32: 4-bit'te dizi uzadikca bellek bf16'dan hizli buyur."""
+    """The residual stream is fp32: on 4-bit memory grows faster than bf16 as the sequence grows."""
     kbit_growth = _estimate("7B", "4bit-nf4", 32768, 1) - _estimate("7B", "4bit-nf4", 4096, 1)
     bf16_growth = _estimate("7B", "none", 32768, 1) - _estimate("7B", "none", 4096, 1)
     assert kbit_growth > bf16_growth * 1.3
 
 
 def test_8bit_is_not_estimated_below_bf16_weights() -> None:
-    """8-bit yuklemede bf16 parcalar ayiricida birikir: tepe bf16'dan az degil."""
+    """With 8-bit loading bf16 pieces pile up in the allocator: the peak is not below bf16."""
     assert _estimate("7B", "8bit", 4096, 1) >= _estimate("7B", "none", 4096, 1)

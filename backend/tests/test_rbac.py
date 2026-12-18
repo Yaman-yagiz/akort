@@ -1,9 +1,9 @@
-"""Yetki tabanli erisim (RBAC): katalog, roller, proje rolleri, ozel roller.
+"""Role-based access control (RBAC): catalog, roles, project roles, custom roles.
 
-Neden: uc kuresel rol vardi ve proje uyeliginin `role` alani yetkide hic
-okunmuyordu. Projenin her uyesi o projede her seyi yapabiliyor; denetci,
-operator ya da onaylayici tanimlanamiyordu. Arsivlenmis proje yazmayi
-engellemiyordu (2026-10-15).
+Why: there were three global roles and the `role` field of a project membership
+was never read for permissions. Every member of a project could do anything in
+it; an auditor, operator or approver could not be defined. An archived project
+did not block writes (2026-10-15).
 """
 
 from __future__ import annotations
@@ -21,11 +21,11 @@ REPO = Path(__file__).resolve().parents[2]
 PASSWORD = "rbac-parola-12345"
 
 
-# --- katalog ve rota bildirimi ---------------------------------------------------------
+# --- catalog and route declaration -----------------------------------------------------
 
 
 def test_every_route_declares_exactly_one_permission() -> None:
-    """Varsayilan kapali: yeni bir uc yetki bildirmeden eklenemez."""
+    """Default closed: a new endpoint cannot be added without declaring a permission."""
     from app.api.deps import _Gate
     from app.main import app
     from fastapi.routing import APIRoute
@@ -44,7 +44,7 @@ def test_every_route_declares_exactly_one_permission() -> None:
 
 
 def test_an_undeclared_route_is_closed() -> None:
-    """Bildirimsiz rota kimlik dogrulamasinda reddedilir (`get_current_user`)."""
+    """A route without a declaration is rejected at authentication (`get_current_user`)."""
     from types import SimpleNamespace
 
     from app.api.deps import CurrentUser, _require_declared_route
@@ -88,7 +88,7 @@ def test_every_permission_has_text_in_both_languages() -> None:
             resource, action = permission.code.split(":")
             section = re.search(rf"\n    {resource}: \{{(.*?)\n    \}}", block, re.S)
             assert section, f"{language}: {resource}"
-            # Prettier kesme isareti iceren metni cift tirnaga alir.
+            # Prettier puts text containing an apostrophe in double quotes.
             pattern = rf"\n      {action}:\s*['\"]"
             assert re.search(pattern, section.group(1)), f"{language}: {permission.code}"
 
@@ -98,10 +98,10 @@ def test_builtin_roles_keep_their_promises() -> None:
 
     owner = perms.BUILTIN_PROJECT["owner"].permissions
     contributor = perms.BUILTIN_PROJECT["contributor"].permissions
-    # Sahip kendi projesinde dort goz kuralini kapatamaz.
+    # The owner cannot turn off the four-eyes rule in their own project.
     assert "project:governance" not in owner
     assert {"project:members", "project:archive", "project:delete"} <= owner
-    # Katkici silemez, yukseltemez, onaylayamaz, yayinlayamaz.
+    # A contributor cannot delete, promote, approve or publish.
     forbidden = {
         "dataset:delete",
         "training:delete",
@@ -133,7 +133,7 @@ def test_read_only_accounts_and_tokens_are_capped() -> None:
         global_roles=[(viewer.permissions, viewer.read_only)],
         memberships={"p1": contributor},
     )
-    # Salt okunur hesap katkici rolunde de yazamaz.
+    # A read-only account cannot write even with the contributor role.
     assert grants.read_only and grants.in_project("p1") <= perms.READ_CODES
     assert not grants.has_in_project("training:run", "p1")
 
@@ -141,7 +141,7 @@ def test_read_only_accounts_and_tokens_are_capped() -> None:
     token = perms.compute_grants(
         global_roles=[(admin.permissions, False)], memberships={}, via_api_token=True
     )
-    # Yonetici token'i: hicbir projeye erisim yok, kuresel yazma yok.
+    # Admin token: no access to any project, no global writes.
     assert token.everywhere == frozenset()
     assert not token.has_global("users:manage")
     session = perms.compute_grants(global_roles=[(admin.permissions, False)], memberships={})
@@ -221,7 +221,7 @@ async def test_the_project_role_decides_what_a_member_can_do(
     project = await _project(client, owner)
     pid = project["id"]
 
-    # Olusturan sahiptir; /auth/me projeyi ve yetkileri soyler.
+    # The creator is the owner; /auth/me reports the project and permissions.
     me = (await client.get("/api/v1/auth/me", headers=owner)).json()
     assert me["project_roles"][pid] == "owner"
     assert "project:members" in me["permissions"]["projects"][pid]
@@ -234,7 +234,7 @@ async def test_the_project_role_decides_what_a_member_can_do(
     assert refused.json()["detail"]["permission"] == "dataset:write"
     assert (await client.get(f"/api/v1/projects/{pid}", headers=member)).status_code == 200
 
-    # Ret denetime yazilir.
+    # The denial is written to the audit log.
     audit = (
         await client.get(
             "/api/v1/audit-logs",
@@ -249,7 +249,7 @@ async def test_the_project_role_decides_what_a_member_can_do(
     )
     assert changed.status_code == 200, changed.text
     assert (await _dataset(client, member, pid)).status_code == 201
-    # Katkici uye yonetemez.
+    # A contributor cannot manage members.
     assert (await _add(client, member, pid, owner_email, "viewer")).status_code == 403
 
     members = (await client.get(f"/api/v1/projects/{pid}/members", headers=owner)).json()
@@ -264,7 +264,7 @@ async def test_a_read_only_account_never_writes_whatever_the_project_role(
     _, owner_email, owner = await _user(client, admin_headers, ["researcher"])
     _, viewer_email, viewer = await _user(client, admin_headers, ["viewer"])
     pid = (await _project(client, owner))["id"]
-    # Rol verilmezse salt okunur hesap izleyici olur.
+    # Without a role, a read-only account becomes a viewer.
     added = await _add(client, owner, pid, viewer_email)
     assert added.json()["project_role"] == "viewer"
     await client.patch(
@@ -282,7 +282,7 @@ async def test_a_read_only_account_never_writes_whatever_the_project_role(
 async def test_no_one_hands_out_permissions_they_do_not_have(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Sahip `project:governance` tasiyan ozel rolu veremez (yetki yukseltme yok)."""
+    """The owner cannot grant a custom role carrying `project:governance` (no escalation)."""
     name = f"gov-{uuid.uuid4().hex[:6]}"
     role = await client.post(
         "/api/v1/roles",
@@ -301,7 +301,7 @@ async def test_no_one_hands_out_permissions_they_do_not_have(
     refused = await _add(client, owner, pid, other_email, name)
     assert refused.status_code == 403
     assert refused.json()["detail"]["permission"] == "project:governance"
-    # Yonetici verebilir.
+    # An admin can.
     assert (await _add(client, admin_headers, pid, other_email, name)).status_code == 201
 
 
@@ -343,7 +343,7 @@ async def test_an_archived_project_is_read_only(client: Any, admin_headers: dict
 async def test_an_archived_project_keeps_its_model_stages(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Durum ucu arsivde acik (versiyonu arsivlemek temizlik); diger gecisler degil."""
+    """Status endpoint stays open when archived (archiving a version is cleanup); others do not."""
     from app.db.session import session_scope
     from app.models.model import FineTunedModel, ModelVersion
 
@@ -402,11 +402,11 @@ async def test_a_custom_global_role_grants_exactly_its_permissions(
     role_id = created.json()["id"]
     user_id, _, user = await _user(client, admin_headers, [name])
     assert (await client.get("/api/v1/audit-logs", headers=user)).status_code == 200
-    # Katalogdan yalnizca verilen yetki.
+    # Only the granted permission from the catalog.
     assert (await client.get("/api/v1/users", headers=user)).status_code == 403
     assert (await _project_attempt(client, user)) == 403
 
-    # Kullanimdaki rol silinmez; hazir rol degistirilemez.
+    # A role in use is not deleted; a built-in role cannot be changed.
     in_use = await client.request(
         "DELETE", f"/api/v1/roles/{role_id}", json={"confirm_name": name}, headers=admin_headers
     )
@@ -469,7 +469,7 @@ async def test_a_project_viewer_cannot_download_restricted_files(
 async def test_roles_and_the_catalog_need_their_permissions(
     client: Any, viewer_headers: dict[str, str], researcher_headers: dict[str, str]
 ) -> None:
-    # Arastirmaci rolleri gorur (uye eklerken secmek icin), yonetemez.
+    # A researcher sees roles (to pick one when adding a member) but cannot manage them.
     assert (await client.get("/api/v1/roles", headers=researcher_headers)).status_code == 200
     created = await client.post(
         "/api/v1/roles",

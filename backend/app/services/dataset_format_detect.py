@@ -1,20 +1,20 @@
-"""Dosyanin ilk satirlarindan veri seti formati tespiti (R20).
+"""Dataset format detection from the first lines of a file (R20).
 
-Kullanici eskiden once formati secip sonra dosyayi yukluyordu; yanlis
-secim ancak dogrulamada (yukleme bittikten sonra) ortaya cikiyordu.
-Burada dosyanin ilk satirlari okunur ve iki adimda karar verilir:
+The user used to choose the format first and then upload the file; a wrong
+choice only showed up at validation (after the upload finished).
+Here the first lines of the file are read and the decision is made in two steps:
 
-1. *Anahtar imzasi:* her formatin zorunlu alanlari (`conversations` ->
-   sharegpt, `chosen`+`rejected` -> preference ...). En cok satirda
-   eslesen ve EN OZGUL (en cok anahtarli) imza kazanir: `{"text",
-   "label"}` hem siniflandirma hem ham metin hem tablo imzasina uyar;
-   iki anahtarli siniflandirma imzasi onde gelir.
-2. *Gercek dogrulayici:* aday formatlarin HER BIRI platformun kendi
-   dogrulama hattindan (`dataset_validation.validate_content`) gecirilir.
-   Onizlemede "gecerli" gorunen satirin yuklemeden sonra reddedilmesi
-   boylece olmaz: iki taraf ayni kodu kullanir.
+1. *Key signature:* the required fields of each format (`conversations` ->
+   sharegpt, `chosen`+`rejected` -> preference ...). The signature that matches
+   the most rows and is the MOST SPECIFIC (most keys) wins: `{"text",
+   "label"}` fits the classification, raw text and table signatures alike;
+   the two-key classification signature comes first.
+2. *Real validator:* EACH candidate format is run through the platform's own
+   validation pipeline (`dataset_validation.validate_content`). This way a row
+   that looks "valid" in the preview is not rejected after the upload: both
+   sides use the same code.
 
-Hicbir sey kaydedilmez; bu yalnizca bir okuma islemidir.
+Nothing is saved; this is only a read operation.
 """
 
 from __future__ import annotations
@@ -27,10 +27,10 @@ from app.models.enums import DatasetFormat
 from app.services.dataset_validation import parse_jsonl, validate_content
 from app.templates import all_templates
 
-# Onizleme icin yeterli; butun dosyayi dogrulamak yuklemeden sonra yapilir.
+# Enough for a preview; validating the whole file is done after the upload.
 MAX_SAMPLE_ROWS = 200
 PREVIEW_ROWS = 5
-# Tek bir karar icin gereken en dusuk eslesme orani.
+# Minimum match ratio needed for a single decision.
 DETECTION_THRESHOLD = 0.8
 
 
@@ -41,7 +41,7 @@ class FormatInfo:
     example: str
 
 
-# Sira, esit puanda hangi formatin once geldigini de belirler.
+# The order also decides which format comes first on equal scores.
 FORMATS: tuple[FormatInfo, ...] = (
     FormatInfo(
         DatasetFormat.SHAREGPT,
@@ -114,7 +114,7 @@ FORMATS: tuple[FormatInfo, ...] = (
 
 
 def _templates_by_format() -> dict[str, list[dict[str, str]]]:
-    """Format -> onu kabul eden sablonlar (tek kaynak: sablon kayit defteri)."""
+    """Format -> templates that accept it (single source: the template registry)."""
     mapping: dict[str, list[dict[str, str]]] = {}
     for spec in all_templates():
         for accepted in spec.accepted_formats:
@@ -130,7 +130,7 @@ def _templates_by_format() -> dict[str, list[dict[str, str]]]:
 
 
 def format_catalog(sample_files: set[str] | None = None) -> list[dict[str, Any]]:
-    """Tum formatlar: modalite/gorev (sablondan), imza, ornek satir."""
+    """All formats: modality/task (from the template), signature, example row."""
     templates = _templates_by_format()
     items: list[dict[str, Any]] = []
     for info in FORMATS:
@@ -155,7 +155,7 @@ def _clean(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _preview_value(value: Any) -> Any:
-    """Onizleme hucresi: uzun metin ve ic ice yapilar kisaltilir."""
+    """Preview cell: long text and nested structures are shortened."""
     if isinstance(value, str):
         return value if len(value) <= 240 else value[:240] + "…"
     if isinstance(value, dict | list):
@@ -165,7 +165,7 @@ def _preview_value(value: Any) -> Any:
 
 
 def detect(sample: str) -> dict[str, Any]:
-    """Ornek metinden format tespiti; hicbir sey kaydetmez."""
+    """Format detection from sample text; saves nothing."""
     lines = [line for line in sample.replace("\r\n", "\n").split("\n") if line.strip()]
     content = "\n".join(lines[:MAX_SAMPLE_ROWS]).encode("utf-8")
     rows, parse_errors = parse_jsonl(content)

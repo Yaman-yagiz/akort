@@ -1,8 +1,8 @@
-"""Ayarlar > Kimlik bilgileri > Sina: kayitli token'in servise karsi sinanmasi.
+"""Settings > Credentials > Test: testing a stored token against its service.
 
-Dis servisler (Hugging Face whoami, kapali depo HEAD, Kaggle) burada taklit
-edilir; gercek token'larla canli sinama ayrica yapildi. Asil sozlesme: token
-degeri yanita, denetim kaydina ve loga girmez; sinama hicbir sey yazmaz.
+External services (Hugging Face whoami, gated repo HEAD, Kaggle) are faked here;
+live testing with real tokens was done separately. The core contract: the token
+value never reaches the response, the audit log or the logs; testing writes nothing.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def tokens(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def hub(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Taklit Hub: token -> whoami yaniti; depo -> erisim."""
+    """Fake Hub: token -> whoami response; repo -> access."""
     state: dict[str, Any] = {"whoami": {}, "access": {}, "error": None}
 
     def whoami(token: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -61,7 +61,7 @@ def hub(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return state
 
 
-# --- Karar mantigi (veritabani gerekmez) -----------------------------------
+# --- Decision logic (no database needed) -----------------------------------
 
 
 def test_publish_namespaces_follow_the_token_type() -> None:
@@ -104,7 +104,7 @@ async def test_a_read_download_token_reports_gated_access(
             "scoped": [{"entity": {"name": "example-user"}, "permissions": ["repo.content.read"]}]
         },
     )
-    # Seed katalogu: Llama 3.2 kapali.
+    # Seed catalog: Llama 3.2 is gated.
     hub["access"] = {"meta-llama/Llama-3.2-1B-Instruct": False}
     result = await credential_checks.check_credential(session, "hf_token")
     assert result is not None and result.ok
@@ -113,7 +113,7 @@ async def test_a_read_download_token_reports_gated_access(
     assert codes["hf_download_read_only"].status == "ok"
     denied = [c for c in result.checks if c.code == "hf_gated_denied"]
     assert {c.detail["repo"] for c in denied} >= {"meta-llama/Llama-3.2-1B-Instruct"}
-    assert all(c.status == "warn" for c in denied)  # token calisiyor; o depoya izin yok
+    assert all(c.status == "warn" for c in denied)  # the token works; no access to that repo
     assert "hf_extra_permissions" not in codes
 
 
@@ -148,7 +148,7 @@ async def test_a_write_download_token_and_broad_publish_token_are_warned(
     assert by_code["hf_extra_permissions"].detail == {
         "permissions": "inference.endpoints.write, post.write"
     }
-    # Yayin token'i kapali depo listesini sinamaz (o is indirme token'inin).
+    # The publish token does not test the gated repo list (that is the download token's job).
     assert not any(code.startswith("hf_gated") for code in by_code)
 
 
@@ -176,7 +176,7 @@ async def test_a_read_publish_token_fails_and_an_invalid_token_is_named(
     ("status", "code", "ok"),
     [
         (200, "kaggle_authenticated", True),
-        (403, "kaggle_authenticated", True),  # kimlik dogru, yarisma kurallari kabul edilmemis
+        (403, "kaggle_authenticated", True),  # identity correct, competition rules not accepted
         (401, "kaggle_invalid", False),
         (503, "kaggle_unreachable", False),
     ],

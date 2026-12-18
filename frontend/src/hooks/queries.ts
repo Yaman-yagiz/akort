@@ -164,15 +164,15 @@ export const queryKeys = {
 
 type Options<T> = Omit<UseQueryOptions<T, Error, T>, 'queryKey' | 'queryFn'>
 
-/* -------------------------------- Projeler -------------------------------- */
+/* -------------------------------- Projects -------------------------------- */
 
-/** Liste satiri: arsivlenen proje `include_archived` ile gelir ve isaretlidir. */
+/** List row: an archived project comes with `include_archived` and is marked. */
 export type ProjectListItem = Project & { archived_at?: string | null }
 
 /**
- * API belgeleri (`/api/docs`) bu kurulumda acik mi; `/health` soyler. Prod'da
- * varsayilan olarak kapalidir (`API_DOCS_ENABLED`): baglanti 404'e goturmesin
- * diye yalnizca acik oldugu bilinince gosterilir.
+ * Whether the API docs (`/api/docs`) are enabled in this install; `/health` says.
+ * Off by default in prod (`API_DOCS_ENABLED`): the link is shown only when it is
+ * known to be enabled, so that it does not lead to a 404.
  */
 export function useApiDocsAvailable(): boolean {
   const { data } = useQuery({
@@ -215,8 +215,8 @@ export function useCreateProject() {
 }
 
 /**
- * Arsivleme veri silmez: proje listelerden duser, `include_archived` ile
- * gorunur ve geri alinabilir. Kalici silme bilincli olarak yoktur.
+ * Archiving does not delete data: the project drops out of lists, is visible
+ * with `include_archived` and can be restored. There is deliberately no hard delete.
  */
 export function useArchiveProject() {
   const client = useQueryClient()
@@ -242,12 +242,12 @@ export function useUnarchiveProject() {
   })
 }
 
-/* ------------------------------- Veri setleri ------------------------------ */
+/* ------------------------------- Datasets ---------------------------------- */
 
 /**
- * Liste satiri: sunucu son versiyonun ozetini ve versiyon sayisini da
- * dondurur. Eskiden liste sayfasi her satir icin ayri bir versiyon listesi
- * cekiyordu (25 satirda 26 istek) ve yalnizca ilkini kullaniyordu.
+ * List row: the server also returns the latest version's summary and the
+ * version count. The list page used to fetch a separate version list for
+ * every row (26 requests for 25 rows) and used only the first one.
  */
 export type DatasetListItem = Dataset & {
   latest_version?: DatasetVersion | null
@@ -307,7 +307,7 @@ export function useDatasetCard(datasetId: Uuid | undefined) {
   })
 }
 
-/* --------------------------------- Egitim --------------------------------- */
+/* --------------------------------- Training -------------------------------- */
 
 export function useTemplates() {
   return useQuery({
@@ -363,9 +363,9 @@ export function useRun(id: Uuid | undefined, options?: Options<TrainingRun>) {
 }
 
 /**
- * Anahtar basina istenen en fazla metrik noktasi. Sunucu fazlasini min/max
- * kovalariyla seyreltir (tepe/dip ve son nokta korunur); eskiden 20k adimlik
- * bir kosuda 10 anahtar icin 200k nokta (20 MB JSON) geliyordu.
+ * Maximum metric points requested per key. The server thins the rest with
+ * min/max buckets (peaks/troughs and the last point are kept); a 20k-step
+ * run used to return 200k points (20 MB JSON) for 10 keys.
  */
 export const RUN_METRIC_POINTS = 800
 
@@ -398,12 +398,12 @@ export function useRunCheckpoints(id: Uuid | undefined, options?: Options<Checkp
 }
 
 /**
- * Checkpoint'i retention'dan koru / korumayi kaldir.
+ * Protect a checkpoint from retention / remove the protection.
  *
- * Eskiden dugme dogrudan `api.post` cagiriyordu: sorgu gecersiz
- * kilinmadigi icin rozet sayfa yenilenene kadar degismiyor, hata da
- * yakalanmiyordu. Basarida checkpoint listesi (ve onu kullanan versiyon
- * sayfasinin koken zinciri) tazelenir.
+ * The button used to call `api.post` directly: the query was not
+ * invalidated, so the badge did not change until a page reload, and errors
+ * were not caught. On success the checkpoint list (and the lineage chain of
+ * the version page that uses it) is refreshed.
  */
 export function useProtectCheckpoint() {
   const client = useQueryClient()
@@ -411,7 +411,7 @@ export function useProtectCheckpoint() {
     mutationFn: ({ checkpoint, protect }: { checkpoint: Checkpoint; protect: boolean }) =>
       api.post<Checkpoint>(`/v1/checkpoints/${checkpoint.id}/protect`, undefined, { protect }),
     onSuccess: (updated, { checkpoint }) => {
-      // Yanit guncel kaydi tasir: rozet yeniden cekmeyi beklemeden degisir.
+      // The response carries the updated record: the badge changes without waiting for a refetch.
       client.setQueryData<Checkpoint[]>(queryKeys.runCheckpoints(checkpoint.run_id), (rows) =>
         rows?.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)),
       )
@@ -421,9 +421,10 @@ export function useProtectCheckpoint() {
 }
 
 /**
- * Checkpoint'i sil (ad dogrulamasi: `step-N`). Sunucu korunan, en iyi ve
- * bir model versiyonunun agirligi olan checkpoint'i nedeniyle reddeder.
- * Basarida liste ve disk bilgisi (altyapi, panel, yetim ozeti) tazelenir.
+ * Delete a checkpoint (name confirmation: `step-N`). The server rejects, with a
+ * reason, a protected checkpoint, the best one, and one that holds the weights of
+ * a model version. On success the list and disk info (infra, dashboard, orphan
+ * summary) are refreshed.
  */
 export function useDeleteCheckpoint() {
   const client = useQueryClient()
@@ -437,7 +438,7 @@ export function useDeleteCheckpoint() {
       checkpoint: Checkpoint
       confirmName: string
       reason?: string
-      /** Kosunun EN IYI checkpoint'ini de sil (sunucu varsayilan olarak reddeder). */
+      /** Delete the run's BEST checkpoint too (the server rejects this by default). */
       allowBest?: boolean
     }) =>
       api.post<{ message: string }>(
@@ -456,9 +457,9 @@ export function useDeleteCheckpoint() {
 }
 
 /**
- * Kosunun zaman cizelgesindeki uyarilar (en yenisi once): sure siniri riski,
- * otomatik devam, disk durdurmasi... Kosu surerken SSE `warning` olayi listeyi
- * tazeler; ayrica seyrek yoklanir (olay kacarsa).
+ * Warnings on the run's timeline (newest first): time limit risk,
+ * auto-resume, disk stop... While the run is going, the SSE `warning` event
+ * refreshes the list; it is also polled rarely (in case an event is missed).
  */
 export function useRunWarnings(id: Uuid | undefined, active = false) {
   return useQuery({
@@ -490,10 +491,10 @@ export function usePreflight() {
 }
 
 /**
- * Konteynere gonderilecek `config.json` onizlemesi.
+ * Preview of the `config.json` to be sent to the container.
  *
- * Sunucu bunu GERCEK calistirmayla ayni fonksiyondan uretir; burada
- * gosterilen JSON ornek degil, birebir calistirilacak olandir.
+ * The server builds it with the same function as the REAL run; the JSON
+ * shown here is not a sample, it is exactly what will run.
  */
 export function useRunPreview() {
   return useMutation({
@@ -568,12 +569,12 @@ export function useResumeJob() {
   })
 }
 
-/* --------------------------------- Modeller -------------------------------- */
+/* --------------------------------- Models ---------------------------------- */
 
 /**
- * Liste satiri: sunucu son versiyonun ozetini ve versiyon sayisini da
- * dondurur. Eskiden Modeller sayfasi her kart icin ayri versiyon listesi
- * cekiyordu (N+1) ve besten sonrasini sessizce kesiyordu.
+ * List row: the server also returns the latest version's summary and the
+ * version count. The Models page used to fetch a separate version list for
+ * every card (N+1) and silently cut off everything after five.
  */
 export type ModelListItem = FineTunedModel & {
   latest_version?: ModelVersion | null
@@ -604,18 +605,18 @@ export function useRegistry(params: Record<string, unknown> = {}, enabled = true
 }
 
 /**
- * Registry ozet kartlari icin SUNUCU sayilari.
+ * SERVER counts for the registry summary cards.
  *
- * Kartlar eskiden yalnizca gorunen 25 satirlik sayfadan sayiliyordu: 26.
- * terfi edilmis versiyon ya da ikinci sayfadaki demo kayitlari hic
- * gorunmuyordu. Her sayi `limit=1` ile toplam (`total`) okunarak alinir.
- * Demo sayisi = (listenin demo dahil toplami) - (demo haric toplam).
+ * The cards used to be counted from the visible 25-row page only: the 26th
+ * promoted version or the demo records on the second page never showed up.
+ * Each number is taken by reading the total (`total`) with `limit=1`.
+ * Demo count = (list total including demo) - (total excluding demo).
  */
 export function useRegistryCounts(params: {
   project_id?: Uuid
   status?: string[]
   include_mock: boolean
-  /** Ayni suzgecle cizilen listenin toplami (ek istek atilmasin). */
+  /** Total of the list drawn with the same filter (so no extra request is sent). */
   listTotal: number | undefined
 }) {
   const base = { project_id: params.project_id, limit: 1 }
@@ -624,7 +625,7 @@ export function useRegistryCounts(params: {
     status: ['promoted'],
     include_mock: params.include_mock,
   })
-  // Demo haric gorunumde demo sayisi tanim geregi 0'dir; istek atilmaz.
+  // In the view excluding demo, the demo count is 0 by definition; no request is sent.
   const withoutMock = useRegistry(
     { ...base, status: params.status, include_mock: false },
     params.include_mock,
@@ -684,8 +685,8 @@ export function usePromoteGate(id: Uuid | undefined, enabled = true) {
 }
 
 /**
- * Uyum dosyasi (Ek XI + NIST AI RMF). Olcum ile beyan karistirilmaz;
- * eksik maddeler adiyla gelir.
+ * Compliance dossier (Annex XI + NIST AI RMF). Measurement and declaration
+ * are not mixed; missing items come with their names.
  */
 export function useDossier(id: Uuid | undefined, enabled = true) {
   return useQuery({
@@ -714,7 +715,7 @@ export function useUpdateDeclarations(id: Uuid) {
     mutationFn: (answers: QuestionnaireAnswers) =>
       api.put<Questionnaire>(`/v1/model-versions/${id}/declarations`, { answers }),
     onSuccess: () => {
-      // Beyan degisince dosya ve terfi kapisi da degisir.
+      // When the declaration changes, the dossier and the promotion gate change too.
       client.invalidateQueries({ queryKey: queryKeys.declarations(id) })
       client.invalidateQueries({ queryKey: queryKeys.dossier(id) })
       client.invalidateQueries({ queryKey: queryKeys.promoteGate(id) })
@@ -737,7 +738,7 @@ export function useUpdateDatasheet(datasetId: Uuid) {
       api.put<Datasheet>(`/v1/datasets/${datasetId}/datasheet`, { answers }),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: queryKeys.datasheet(datasetId) })
-      // Bu veriyle egitilen her modelin dosyasi degisir.
+      // The dossier of every model trained on this data changes.
       client.invalidateQueries({ queryKey: ['model-version'] })
     },
   })
@@ -791,7 +792,7 @@ export function useExportTargets() {
           description: string
           requires_gpu: boolean
           options: Record<string, unknown>
-          /** Bu kurulumda calisir mi; `false` hedef olusturmada reddedilir. */
+          /** Whether it works in this install; `false` is rejected when creating a target. */
           available?: boolean
           unavailable_reason?: string | null
         }>
@@ -801,8 +802,8 @@ export function useExportTargets() {
 }
 
 /**
- * Hub'a yayinlama kapisi. Form acilir acilmaz neyin eksik oldugunu gosterir;
- * kullanici depo adini yazip gonderdikten sonra ogrenmemeli.
+ * Gate for publishing to the Hub. Shows what is missing as soon as the form
+ * opens; the user should not find out after typing the repo name and submitting.
  */
 export function usePublishReadiness(versionId: Uuid | undefined) {
   return useQuery({
@@ -820,7 +821,7 @@ export function useCreateExport() {
   })
 }
 
-/* ------------------------------ Degerlendirme ------------------------------ */
+/* ------------------------------ Evaluation -------------------------------- */
 
 export function useSuites(projectId: Uuid | undefined) {
   return useQuery({
@@ -837,7 +838,7 @@ export function useEvaluationRuns(params: Record<string, unknown> = {}) {
   })
 }
 
-/** Degerlendirmeyi iptal eder: kuyruktaysa hemen, calisiyorsa konteyner durdurulur. */
+/** Cancels the evaluation: at once if queued; if running, the container is stopped. */
 export function useCancelEvaluationRun(id: Uuid) {
   const client = useQueryClient()
   return useMutation({
@@ -858,7 +859,7 @@ export function useEvaluationRun(id: Uuid | undefined, options?: Options<Evaluat
   })
 }
 
-/** Bir setin versiyonlar boyunca puanı. Regresyon ancak sırayla görülür. */
+/** A set's score across versions. A regression is only visible in sequence. */
 export function useSuiteTrend(suiteId: Uuid | undefined, metric?: string | null) {
   return useQuery({
     queryKey: ['evaluation-suite-trend', suiteId ?? '', metric ?? ''],
@@ -870,7 +871,7 @@ export function useSuiteTrend(suiteId: Uuid | undefined, metric?: string | null)
   })
 }
 
-/** "Hangi örnekler kötüleşti" — ortalamanın gizlediği şey. */
+/** "Which examples got worse" — what the average hides. */
 export function usePredictionDiff(evalRunId: Uuid | undefined, against: Uuid | null) {
   return useQuery({
     queryKey: ['evaluation-diff', evalRunId ?? '', against ?? ''],
@@ -881,11 +882,11 @@ export function usePredictionDiff(evalRunId: Uuid | undefined, against: Uuid | n
 }
 
 /**
- * Kosunun kaniti: ortam parmak izi ve on-ucus kalibrasyonu.
+ * The run's evidence: environment fingerprint and preflight calibration.
  *
- * Iki soruya yanit verir - "bunu yeniden uretebilir miyim" ve
- * "on-ucus tahmini tuttu mu". Ikisi de kayitliydi ama farkli
- * yerlerdeydi ve kimse yan yana koymuyordu.
+ * Answers two questions - "can I reproduce this" and "did the preflight
+ * estimate hold". Both were recorded, but in different places, and nobody
+ * put them side by side.
  */
 export function useRunEvidence(runId: Uuid | undefined, enabled = true) {
   return useQuery({
@@ -895,7 +896,7 @@ export function useRunEvidence(runId: Uuid | undefined, enabled = true) {
   })
 }
 
-/** Tek koşunun tek parça raporu. */
+/** One-piece report of a single run. */
 export function useRunReport(runId: Uuid | undefined, enabled = true) {
   return useQuery({
     queryKey: ['run-report', runId ?? ''],
@@ -904,7 +905,7 @@ export function useRunReport(runId: Uuid | undefined, enabled = true) {
   })
 }
 
-/* -------------------------------- Etiketleme ------------------------------- */
+/* -------------------------------- Labeling --------------------------------- */
 
 export function useLabelProjects(projectId: Uuid | undefined) {
   return useQuery({
@@ -929,26 +930,26 @@ export function useNextLabelTask(projectId: Uuid | undefined, afterIndex?: numbe
       api.get<LabelTask | null>(`/v1/labeling/projects/${projectId}/next-task`, {
         after_index: afterIndex,
       }),
-    // Etiketleme yetkisi (`labeling:annotate`) yoksa istek gonderilmez: 403 hem
-    // "hepsi bitti" gibi gorunurdu hem de denetime ret olarak yazilirdi.
+    // Without the labeling permission (`labeling:annotate`) no request is sent: a 403
+    // would both look like "all done" and be written to the audit log as a denial.
     enabled: Boolean(projectId) && enabled,
   })
 }
 
-/* --------------------------------- Sistem --------------------------------- */
+/* --------------------------------- System --------------------------------- */
 
 /**
- * Yoklama araliklari DURUMA baglidir: is yuruyorken sik, bos bir
- * laboratuvarda seyrek. Eskiden her acik sekme sabit araliklarla (8-15 sn)
- * yokluyordu; bekleyen hicbir sey yokken de.
+ * Polling intervals depend on STATE: frequent while jobs run, rare in an
+ * idle lab. Every open tab used to poll at fixed intervals (8-15 s), even
+ * when nothing was pending.
  */
 export const POLL_ACTIVE_MS = 10_000
 export const POLL_IDLE_MS = 60_000
 
-/** Altyapi ozetinde calisan/bekleyen bir sey var mi? */
+/** Is anything running/pending in the infrastructure summary? */
 export function infrastructureIsBusy(data: InfrastructureOverview | undefined): boolean {
   if (!data) return false
-  // Eski bir sunucu alanlardan birini dondurmeyebilir: yoklama bozulmasin.
+  // An old server may not return one of the fields: polling must not break.
   return (
     Boolean(data.active_job) ||
     (data.queue?.length ?? 0) > 0 ||
@@ -967,8 +968,9 @@ export function useInfrastructure(options?: Options<InfrastructureOverview>) {
 }
 
 /**
- * Isi alacak makinenin GPU kartlari. Kart secici yalnizca birden fazla kart
- * varsa gorunur (`multi_gpu`); envanter nabizla (15 sn) tazelenir.
+ * GPU cards of the machine that will take the job. The card picker is shown only
+ * when there is more than one card (`multi_gpu`); the inventory refreshes with the
+ * pulse (15 s).
  */
 export function useGpuDevices() {
   return useQuery({
@@ -989,7 +991,7 @@ export function useTelemetry(
   })
 }
 
-/** Iki ornek dizisini zamana gore birlestirir; pencere disinda kalanlari atar. */
+/** Merges two sample arrays by time; drops those outside the window. */
 export function mergeTelemetryWindow(
   previous: readonly TelemetrySample[],
   added: readonly TelemetrySample[],
@@ -1016,12 +1018,12 @@ export function useOrphans() {
           message: string | null
         }>
       >('/v1/infrastructure/orphans'),
-    // Kopan is nadirdir ve "devam ettir" mutasyonu listeyi zaten tazeler.
+    // A dropped job is rare, and the "resume" mutation refreshes the list anyway.
     refetchInterval: POLL_IDLE_MS,
   })
 }
 
-/** Devam eden disa aktarim varken sik, yokken seyrek (ExportsPage ile ayni kural). */
+/** Frequent while an export is in progress, rare otherwise (same rule as ExportsPage). */
 export function activeExportsInterval(query: { state: { data?: Page<ExportJob> } }): number {
   const active = new Set(['queued', 'preparing', 'running'])
   return query.state.data?.items.some((item) => active.has(item.status)) ? 8000 : POLL_IDLE_MS
@@ -1031,24 +1033,24 @@ export function useAuditLogs(params: Record<string, unknown> = {}, enabled = tru
   return useQuery({
     queryKey: queryKeys.auditLogs(params),
     queryFn: () => api.get<Page<AuditLogEntry>>('/v1/audit-logs', params as never),
-    // Yetkisiz kullanicida sorgu atilmaz: 403 ve gereksiz ret kaydi uretirdi.
+    // No query for an unauthorized user: it would produce a 403 and a needless denial record.
     enabled,
   })
 }
 
 /**
- * Filtre kutularini dolduran degerler ve sayilari.
+ * Values and counts that fill the filter boxes.
  *
- * Liste SUNUCUDAN gelir: arayuzde elle tutulan bir kopya vardi ve
- * islemlerin yarisini iceriyordu, kalanlar hic filtrelenemiyordu.
+ * The list comes FROM THE SERVER: the UI kept a hand-maintained copy that
+ * held half of the actions, and the rest could not be filtered at all.
  */
 /**
- * Bir Hugging Face reposunu inceler; kataloga YAZMAZ.
+ * Inspects a Hugging Face repo; does NOT WRITE to the catalog.
  *
- * Agirlik indirilmez, yalnizca `config.json` okunur. Kullanici gorduguni
- * onaylayana kadar hicbir kayit olusmaz.
+ * No weights are downloaded, only `config.json` is read. No record is
+ * created until the user approves what they see.
  */
-/** Uzak veri setini inceler; hicbir sey kaydetmez. */
+/** Inspects a remote dataset; saves nothing. */
 export function useInspectRemoteDataset() {
   return useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -1086,7 +1088,7 @@ export function useImportHubModel() {
   })
 }
 
-// --- Yerel modeller (GitHub #4) ------------------------------------------------
+// --- Local models (GitHub #4) --------------------------------------------------
 
 export function useLocalModels(enabled = true) {
   return useQuery({
@@ -1154,10 +1156,11 @@ export function useAuditFacets(enabled = true) {
 const USER_PAGE = { limit: 10, offset: 0 }
 
 /**
- * Kullanici listesi SUNUCUDA sayfalanir. Eskiden parametresiz cagriliyordu:
- * sunucu varsayilani 50 kayit donduruyor, 51. kullanici hic gorunmuyordu.
+ * The user list is paginated ON THE SERVER. It used to be called without
+ * parameters: the server default returned 50 records, and the 51st user never
+ * showed up.
  */
-/** Oturumdaki kullanicinin iki adimli dogrulama durumu. */
+/** Two-factor authentication status of the signed-in user. */
 export function useMfaStatus(enabled = true) {
   return useQuery({
     queryKey: ['auth', 'mfa'],
@@ -1175,13 +1178,13 @@ export function useUsers(enabled = true, params: { limit: number; offset: number
   })
 }
 
-/* -------------------------------- Donanim --------------------------------- */
+/* -------------------------------- Hardware -------------------------------- */
 
 export function useHardwareProfiles() {
   return useQuery({
     queryKey: queryKeys.hardwareProfiles(),
     queryFn: () => api.get<HardwareProfile[]>('/v1/hardware/profiles'),
-    // Profil listesi repoda sabittir; oturum boyunca yeniden cekmeye gerek yok.
+    // The profile list is fixed in the repo; no need to refetch it during the session.
     staleTime: Infinity,
   })
 }
@@ -1208,7 +1211,7 @@ export function useExportQuantizations(target?: string) {
   })
 }
 
-/** Gercek donanim olcumu. Kaynagi degisebilecegi icin periyodik yenilenir. */
+/** Real hardware measurement. Refreshed periodically because its source can change. */
 export function useHostMetrics(options?: Options<HostMetricsPayload>) {
   return useQuery({
     queryKey: queryKeys.hardwareMetrics(),
@@ -1218,7 +1221,7 @@ export function useHostMetrics(options?: Options<HostMetricsPayload>) {
   })
 }
 
-/** Olculen donanimdan turetilen profil; guvenilir olcum yoksa null doner. */
+/** Profile derived from the measured hardware; returns null without a reliable measurement. */
 export function useDetectedHardware() {
   return useQuery({
     queryKey: queryKeys.hardwareDetected(),
@@ -1232,7 +1235,7 @@ export function useCapacity(request: CapacityRequest, enabled = true) {
     queryKey: queryKeys.capacity(request),
     queryFn: () => api.post<CapacityResponse>('/v1/hardware/capacity', request),
     enabled,
-    // Ayni girdi ayni cikti: hesap deterministiktir.
+    // Same input, same output: the calculation is deterministic.
     staleTime: Infinity,
   })
 }
@@ -1246,7 +1249,7 @@ export function useCompatibilityMatrix(request: CapacityRequest, enabled = true)
   })
 }
 
-/* ---------------------------- Kimlik bilgileri ---------------------------- */
+/* ---------------------------- Credentials --------------------------------- */
 
 export function useCredentials() {
   return useQuery({
@@ -1262,13 +1265,13 @@ export function useSetCredential() {
       api.put<CredentialStatus>(`/v1/credentials/${name}`, { token }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: queryKeys.credentials() })
-      // Token degisince kapali modellerin on-ucus sonucu da degisir.
+      // When the token changes, the preflight result of gated models changes too.
       void client.invalidateQueries({ queryKey: ['base-models'] })
     },
   })
 }
 
-/** Kayitli token'i servise sorar; yetki rozeti de tazelenir. */
+/** Asks the service about the saved token; the permission badge is refreshed too. */
 export function useTestCredential() {
   const client = useQueryClient()
   return useMutation({
@@ -1290,7 +1293,7 @@ export function useClearCredential() {
   })
 }
 
-/* ------------------------- Retrieval degerlendirmesi ----------------------- */
+/* ------------------------- Retrieval evaluation ---------------------------- */
 
 export function useRagCorpora(projectId: Uuid | null | undefined) {
   return useQuery({
@@ -1301,10 +1304,9 @@ export function useRagCorpora(projectId: Uuid | null | undefined) {
 }
 
 /**
- * Belirli siralardaki parcalar. Degerlendirme kirilimi, bir sorgunun
- * GETIRDIGI ve ILGILI olan parcalarin metnini yan yana gosterir; aksi
- * halde elde yalnizca sira numaralari kalir ve neden isabet etmedigi
- * gorulemez.
+ * Chunks at given ranks. The evaluation breakdown shows the text of the chunks
+ * a query RETRIEVED and those that are RELEVANT side by side; otherwise only
+ * rank numbers remain, and why it missed cannot be seen.
  */
 export function useRagChunksByOrdinal(corpusId: Uuid | undefined, ordinals: number[]) {
   const key = ordinals.join(',')
@@ -1316,11 +1318,11 @@ export function useRagChunksByOrdinal(corpusId: Uuid | undefined, ordinals: numb
 }
 
 /**
- * Parcalama ayarlarinin canli onizlemesi.
+ * Live preview of the chunking settings.
  *
- * `useRagChunksByOrdinal`'dan farki: o, KURULMUS bir korpusun parcalarini
- * okur ve formdaki ayarlardan etkilenmez. Bu ise ayarlari sunucuda ayni parcalama
- * fonksiyonundan gecirir ve hicbir sey kaydetmez.
+ * Difference from `useRagChunksByOrdinal`: that one reads the chunks of a BUILT
+ * corpus and is not affected by the form settings. This one runs the settings
+ * through the same chunking function on the server and saves nothing.
  */
 export function useRagChunkPreview(body: {
   project_id: Uuid | null
@@ -1341,7 +1343,7 @@ export function useRagChunkPreview(body: {
         preview_chunks: 8,
       }),
     enabled,
-    // Ayar kutulari hizli degisir; her tusa basista istek atilmaz.
+    // The setting boxes change quickly; no request on every keystroke.
     staleTime: 30_000,
     placeholderData: (previous) => previous,
   })
@@ -1352,7 +1354,7 @@ export function useRagIndexes(corpusId: Uuid | undefined) {
     queryKey: queryKeys.ragIndexes(corpusId ?? ('none' as Uuid)),
     queryFn: () => api.get<RagIndex[]>(`/v1/rag/corpora/${corpusId}/indexes`),
     enabled: Boolean(corpusId),
-    // Indeksleme dakikalar surebilir; durum canli izlenir.
+    // Indexing can take minutes; the status is followed live.
     refetchInterval: (query) =>
       (query.state.data ?? []).some((index) => ['pending', 'running'].includes(index.status))
         ? 4000
@@ -1414,7 +1416,7 @@ export function useCreateRagQuerySet(corpusId: Uuid | undefined) {
   })
 }
 
-/** Belgelerle sohbet: indekste canli arama (gomme oturumu sorguyu gomer). */
+/** Chat with documents: live search in the index (the embedding session embeds the query). */
 export function useRagSearch() {
   return useMutation({
     mutationFn: ({ indexId, ...body }: { indexId: Uuid } & Record<string, unknown>) =>
@@ -1422,7 +1424,7 @@ export function useRagSearch() {
   })
 }
 
-/** Cevap getirilen parcalara dayaniyor mu (uctan uca olcumle ayni kural). */
+/** Is the answer grounded in the retrieved chunks (same rule as the end-to-end measurement). */
 export function useRagGrounding() {
   return useMutation({
     mutationFn: (body: { answer: string; contexts: string[] }) =>
@@ -1448,7 +1450,7 @@ export function useCreateRagEvaluation() {
   })
 }
 
-/** Kuyruktaki RAG isi hemen, calisani birkac saniye icinde durur. */
+/** A queued RAG job stops at once, a running one within a few seconds. */
 export function useCancelRagJob() {
   const client = useQueryClient()
   return useMutation({
@@ -1460,7 +1462,7 @@ export function useCancelRagJob() {
   })
 }
 
-/* ------------------------------ Yap/satin al ------------------------------- */
+/* ------------------------------ Build/buy ---------------------------------- */
 
 export function useMakeOrBuy() {
   return useMutation({
@@ -1483,7 +1485,7 @@ export function useInitFromCandidates(params: {
         template_key: params.templateKey!,
         ...(params.baseModelId ? { base_model_id: params.baseModelId } : {}),
       }),
-    // Uygunluk kurali SUNUCUDA; arayuz yalnizca sorar.
+    // The eligibility rule is ON THE SERVER; the UI only asks.
     enabled: params.enabled && Boolean(params.projectId && params.templateKey),
   })
 }
@@ -1501,7 +1503,7 @@ export function useSweep(sweepId: Uuid | undefined) {
     queryKey: ['sweep', sweepId],
     queryFn: () => api.get<SweepDetail>(`/v1/training/sweeps/${sweepId}`),
     enabled: Boolean(sweepId),
-    // Denemeler sirayla kosar; tarama bitene kadar tablo canli kalmali.
+    // Trials run in order; the table must stay live until the sweep ends.
     refetchInterval: (query) => {
       const summary = query.state.data?.summary
       if (!summary) return 10_000
@@ -1513,7 +1515,7 @@ export function useSweep(sweepId: Uuid | undefined) {
   })
 }
 
-/** Taramayi olusturmadan her denemenin on-ucusu; form degistikce cagrilir. */
+/** Preflight of each trial without creating the sweep; called as the form changes. */
 export function useSweepPlan() {
   return useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -1521,7 +1523,7 @@ export function useSweepPlan() {
   })
 }
 
-/** Siralama metrigini degistir; denemeler yeniden kosmaz. */
+/** Change the ranking metric; trials do not run again. */
 export function useUpdateSweep(sweepId: Uuid) {
   const client = useQueryClient()
   return useMutation({
@@ -1534,7 +1536,7 @@ export function useUpdateSweep(sweepId: Uuid) {
   })
 }
 
-/** Taramanin bekleyen ve kosan butun denemelerini tek adimda iptal eder. */
+/** Cancels all pending and running trials of the sweep in one step. */
 export function useCancelSweep(sweepId: Uuid) {
   const client = useQueryClient()
   return useMutation({
@@ -1549,13 +1551,13 @@ export function useCancelSweep(sweepId: Uuid) {
 }
 
 /**
- * Taramayi siler (ad onayi). Hic kosmamis denemeler silinir; kosmus
- * denemeler Egitimler'de siradan egitim olarak kalir.
+ * Deletes the sweep (name confirmation). Trials that never ran are deleted;
+ * trials that ran stay in Trainings as ordinary trainings.
  */
 /**
- * `onDeleted` onbellek temizliginden ONCE cagrilir: secim (adresteki
- * `?sweep=`) once kalkmazsa, kaldirilan ayrinti sorgusu bir sonraki
- * cizimde silinmis taramayi yeniden ister (404).
+ * `onDeleted` is called BEFORE the cache cleanup: if the selection (`?sweep=`
+ * in the address) is not removed first, the removed detail query asks for the
+ * deleted sweep again on the next render (404).
  */
 export function useDeleteSweep(sweepId: Uuid, { onDeleted }: { onDeleted?: () => void } = {}) {
   const client = useQueryClient()
@@ -1565,8 +1567,8 @@ export function useDeleteSweep(sweepId: Uuid, { onDeleted }: { onDeleted?: () =>
     onSuccess: () => {
       onDeleted?.()
       client.removeQueries({ queryKey: ['sweep', sweepId] })
-      // Liste tazelenene kadar onbellekteki eski liste silinen taramayi
-      // yeniden sectirmesin.
+      // Until the list refreshes, the old cached list must not select the deleted
+      // sweep again.
       client.setQueriesData<Sweep[]>({ queryKey: ['sweeps'] }, (previous) =>
         previous?.filter((sweep) => sweep.id !== sweepId),
       )
@@ -1583,7 +1585,7 @@ export function useCreateSweep() {
     mutationFn: (body: Record<string, unknown>) => api.post<Sweep>('/v1/training/sweeps', body),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['sweeps'] })
-      // Denemeler sIRADAN egitim isleridir; is listesi de tazelenmeli.
+      // Trials are ORDINARY training jobs; the job list must be refreshed too.
       void client.invalidateQueries({ queryKey: ['jobs'] })
     },
   })
@@ -1596,11 +1598,11 @@ export function useCompareRagEvaluations() {
   })
 }
 
-/* --------------------------- Karar arayuzu (Faz 4) -------------------------- */
+/* --------------------------- Decision UI (Phase 4) -------------------------- */
 
 /**
- * Kosu karsilastirmasi: her metrik icin referansa gore hukum. Kazanan
- * yalnizca guven araliklari ortusmediginde soylenir.
+ * Run comparison: a verdict for each metric against the reference. A winner
+ * is named only when the confidence intervals do not overlap.
  */
 export function useRunComparison(jobIds: Uuid[], baseline: Uuid | null) {
   return useQuery({
@@ -1638,12 +1640,12 @@ export function useDeleteView(page: string) {
   })
 }
 
-/* ------------------------- Yasam dongusu akislari -------------------------- */
-// Kosu -> versiyon -> degerlendirme -> terfi zincirinin eksik halkalari.
-// Anahtarlar mevcut onbellek anahtarlariyla ayni oneki kullanir; boylece
-// bir versiyon ya da degerlendirme olusunca ilgili listeler tazelenir.
+/* ------------------------- Lifecycle flows --------------------------------- */
+// Missing links of the run -> version -> evaluation -> promotion chain.
+// Keys use the same prefix as the existing cache keys, so the related lists
+// refresh when a version or an evaluation is created.
 
-/** Liste satirinda sunucunun ekledigi alanlar (baslik metrigi, versiyon adi). */
+/** Fields the server adds to a list row (headline metric, version name). */
 export interface EvaluationRunSummary extends EvaluationRun {
   model_name?: string | null
   headline_metric?: { key: string; value: number; lower_is_better: boolean } | null
@@ -1653,9 +1655,9 @@ export interface StartEvaluationBody {
   suite_id: Uuid
   model_version_id?: Uuid | null
   checkpoint_id?: Uuid | null
-  /** Hedef bir cikarim oturumu (tahminler oturumun ucundan). */
+  /** Target an inference session (predictions from the session's endpoint). */
   inference_session_id?: Uuid | null
-  /** Yargic bu oturumda calisir (setin yargic modelini sunan, hazir oturum). */
+  /** The judge runs in this session (a ready session serving the set's judge model). */
   judge_session_id?: Uuid | null
   baseline: 'majority' | 'random' | 'previous_version' | 'none'
 }
@@ -1666,7 +1668,7 @@ export function useStartEvaluation() {
     mutationFn: (body: StartEvaluationBody) => api.post<EvaluationRun>('/v1/evaluation-runs', body),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['evaluation-runs'] })
-      // Terfi kapisi degerlendirmeye bakar.
+      // The promotion gate looks at the evaluation.
       void client.invalidateQueries({ queryKey: ['model-version'] })
     },
   })
@@ -1675,7 +1677,7 @@ export function useStartEvaluation() {
 export interface CreateModelVersionBody {
   source_run_id: Uuid
   source_checkpoint_id?: Uuid | null
-  /** Mevcut model; ya da `model_name` (yoksa sunucu olusturur). */
+  /** An existing model; or `model_name` (the server creates it if missing). */
   fine_tuned_model_id?: Uuid | null
   model_name?: string | null
   notes?: string | null
@@ -1695,7 +1697,7 @@ export function useCreateModelVersion() {
   })
 }
 
-/** Bir kosudan uretilen versiyonlar (sunucu `source_run_id` ile suzer). */
+/** Versions produced from a run (the server filters by `source_run_id`). */
 export function useRunVersions(projectId: Uuid | undefined, runId: Uuid | undefined) {
   return useQuery({
     queryKey: ['run-versions', runId ?? '', projectId ?? ''],
@@ -1710,9 +1712,9 @@ export function useRunVersions(projectId: Uuid | undefined, runId: Uuid | undefi
 }
 
 /**
- * Kosunun HATA satirlari. Log ucu varsayilan olarak ilk 500 satiri doner;
- * uzun bir kosuda hatanin kendisi o pencerenin disinda kalir. Seviye
- * suzgeciyle yalnizca hata satirlari istenir.
+ * The run's ERROR lines. The log endpoint returns the first 500 lines by default;
+ * in a long run the error itself falls outside that window. With the level
+ * filter, only error lines are requested.
  */
 export function useRunErrorLogs(runId: Uuid | undefined, enabled = true) {
   return useQuery({
@@ -1722,9 +1724,9 @@ export function useRunErrorLogs(runId: Uuid | undefined, enabled = true) {
   })
 }
 
-/* ------------------- Yeni egitim formu ve veri seti formati ------------------ */
+/* ------------------- New training form and dataset format ------------------- */
 
-/** Tum veri seti formatlari: imza, ornek satir, kabul eden sablonlar. */
+/** All dataset formats: signature, sample row, templates that accept them. */
 export function useDatasetFormats() {
   return useQuery({
     queryKey: ['dataset-formats'],
@@ -1733,7 +1735,7 @@ export function useDatasetFormats() {
   })
 }
 
-/** Dosyanin ilk satirlarindan format tespiti; sunucu hicbir sey kaydetmez. */
+/** Format detection from the first lines of a file; the server saves nothing. */
 export function useDetectDatasetFormat() {
   return useMutation({
     mutationFn: (sample: string) =>
@@ -1743,7 +1745,7 @@ export function useDetectDatasetFormat() {
   })
 }
 
-/* ------------------------- Gelistirme amacli cikarim ------------------------- */
+/* ------------------------- Development inference ----------------------------- */
 
 export function useInferenceOptions() {
   return useQuery({
@@ -1753,10 +1755,10 @@ export function useInferenceOptions() {
   })
 }
 
-/** Gecis durumundaki (kuyruk, yukleniyor, duruyor) oturum varken sik yenilenir. */
+/** Refreshed often while a session is in transition (queued, loading, stopping). */
 function sessionRefetch(sessions: InferenceSession[]): number | false {
   if (sessions.some((row) => ['queued', 'starting', 'stopping'].includes(row.status))) return 3000
-  // Hazir oturumun kalan suresi ve canlilik denetimi icin seyrek.
+  // Rarely, for the ready session's remaining time and the liveness check.
   if (sessions.some((row) => row.status === 'ready')) return 15_000
   return false
 }
@@ -1805,7 +1807,7 @@ export function useCreateInferenceSession() {
   })
 }
 
-/** Oturumlarin tuttugu bellek; gecis durumunda oturum varken sik yenilenir. */
+/** Memory held by sessions; refreshed often while a session is in transition. */
 export function useInferenceCapacity(enabled = true) {
   return useQuery({
     queryKey: ['inference', 'capacity'],
@@ -1815,7 +1817,7 @@ export function useInferenceCapacity(enabled = true) {
   })
 }
 
-/** Durmus ya da basarisiz oturumu ayni ayarlarla YENI bir oturum olarak hazirlar. */
+/** Prepares a stopped or failed session as a NEW session with the same settings. */
 export function useRelaunchInferenceSession() {
   const client = useQueryClient()
   return useMutation({
@@ -1836,9 +1838,10 @@ export function useStopInferenceSession() {
 }
 
 /**
- * Oturumu siler. Silen sayfa yonlendirme bitene dek aciktir: oturumun ayrinti
- * ve gunluk sorgulari o arada birakilir ya da tazelenirse 404'le yeniden
- * cekilir. Bu yuzden yalnizca durdurulur; sayfa kapanirken birakilir.
+ * Deletes the session. The deleting page stays open until the redirect ends:
+ * in the meantime the session's detail and log queries are released, or if
+ * refreshed they are refetched with a 404. So they are only stopped; they are
+ * released when the page closes.
  */
 export function useDeleteInferenceSession() {
   const client = useQueryClient()
@@ -1856,12 +1859,12 @@ export function useDeleteInferenceSession() {
       api.delete<{ message: string }>(`/v1/inference/sessions/${id}`, body),
     onSuccess: (_result, { id }) => {
       deleted.current.push(id)
-      // Silinen oturumun sekmede saklanan sohbeti de gider.
+      // The chat of the deleted session stored in the tab goes too.
       useInferenceChatStore.getState().forgetSession(id)
       const own = queryKeys.inferenceSession(id)
       const isOwn = (key: readonly unknown[]) => own.every((part, index) => key[index] === part)
       void client.cancelQueries({ queryKey: own })
-      // Liste tazelenene kadar silinen oturum gorunmesin.
+      // Until the list refreshes, the deleted session must not show.
       client.setQueriesData<Page<InferenceSession>>(
         { queryKey: ['inference', 'sessions'] },
         (page) =>
@@ -1896,7 +1899,7 @@ export function useInferenceBenchmarks(
   })
 }
 
-/** Projedeki talimat sinamalari (istenirse tek oturum); suren varken sik yenilenir. */
+/** Instruction probes in the project (one session if asked); refreshed often while one runs. */
 export function useInstructionProbes(projectId: Uuid | null | undefined, sessionId?: Uuid | null) {
   return useQuery({
     queryKey: ['inference', 'probes', projectId ?? '', sessionId ?? ''],

@@ -1,26 +1,28 @@
-# akort/inference-llamacpp:1 - GGUF oturum motoru: llama.cpp `llama-server` (CUDA)
+# akort/inference-llamacpp:1 - GGUF session engine: llama.cpp `llama-server` (CUDA)
 #                                (training/inference/serve.py, `engine: llama.cpp`)
 #
-# Kataloga yerelden eklenen GGUF modelleri (GitHub #4) bu motorla sunulur: vLLM
-# ve TensorRT-LLM GGUF'u acmaz. Sunucu OpenAI uyumludur; sohbet, tamamlama,
-# kapasite olcumu, degerlendirme ve vekil vLLM oturumundaki yoldan gecer.
+# GGUF models added to the catalog from local files (GitHub #4) are served by this
+# engine: vLLM and TensorRT-LLM do not open GGUF. The server is OpenAI compatible;
+# chat, completion, capacity measurement, evaluation and the proxy go through the
+# same path as in a vLLM session.
 #
-# Taban (Makefile LLAMACPP_BASE_IMAGE): CUDA 13 gelistirme imaji. Derleme ve
-# calisma ayni katmanlarda: DGX Spark'ta bu taban zaten vardir (ek indirme yok);
-# x86_64'te bir kez cekilir. CUDA mimarisi derlemede verilir (Makefile
-# `nvidia-smi` ile bulur): RTX 4060 = 89, DGX Spark GB10 = 121.
+# Base (Makefile LLAMACPP_BASE_IMAGE): CUDA 13 development image. Build and run
+# share the same layers: on DGX Spark this base is already present (no extra
+# download); on x86_64 it is pulled once. The CUDA architecture is given at
+# build time (the Makefile finds it with `nvidia-smi`): RTX 4060 = 89, DGX
+# Spark GB10 = 121.
 #
-# Surum sabittir (LLAMA_CPP_REF): `qwen35` gibi yeni mimariler surume baglidir;
-# motorun neyi actigi imajin etiketiyle bilinsin.
+# The version is pinned (LLAMA_CPP_REF): new architectures such as `qwen35`
+# depend on the version, so the image tag tells what the engine can open.
 ARG LLAMACPP_BASE_IMAGE=nvcr.io/nvidia/cuda:13.0.1-devel-ubuntu24.04
 FROM ${LLAMACPP_BASE_IMAGE}
 
 ARG LLAMACPP_BASE_IMAGE
-# Export imajiyla (training/export/Dockerfile.gguf) ayni surum.
+# Same version as the export image (training/export/Dockerfile.gguf).
 ARG LLAMA_CPP_REF=b13355
 ARG CUDA_ARCHITECTURES=89
-# Derleme is sayisi; bos = cekirdek sayisi. nvcc is basina 1-2 GB RAM ister: bellegi
-# az makinede (8-16 GB masaustu) dusuk tutun (Makefile LLAMACPP_BUILD_JOBS).
+# Number of build jobs; empty = number of cores. nvcc needs 1-2 GB RAM per job: keep
+# it low on a machine with little memory (8-16 GB desktop) (Makefile LLAMACPP_BUILD_JOBS).
 ARG BUILD_JOBS=
 ARG GIT_REVISION=unknown
 
@@ -28,15 +30,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     LLAMA_SERVER_BIN=/usr/local/bin/llama-server
 
-# serve.py yalnizca standart kutuphane + boto3/requests (common.reporter) ister.
+# serve.py needs only the standard library + boto3/requests (common.reporter).
 RUN apt-get update -qq \
     && apt-get install -y -qq --no-install-recommends git cmake build-essential \
         ca-certificates libssl-dev libgomp1 python3 python-is-python3 python3-boto3 \
         python3-requests \
     && rm -rf /var/lib/apt/lists/*
 
-# `--allow-shlib-undefined`: libcuda surucuyle calisirken gelir (derleme
-# makinesinde GPU yok); llama.cpp'nin kendi CUDA Dockerfile'i da boyle derler.
+# `--allow-shlib-undefined`: libcuda comes with the driver at run time (the
+# build machine has no GPU); llama.cpp's own CUDA Dockerfile builds the same way.
 RUN git clone --depth 1 --branch ${LLAMA_CPP_REF} https://github.com/ggml-org/llama.cpp /opt/llama.cpp \
     && cmake -S /opt/llama.cpp -B /opt/llama.cpp/build \
         -DCMAKE_BUILD_TYPE=Release \

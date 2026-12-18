@@ -21,7 +21,7 @@ import { ApiError } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import type { RemoteInspectResult, Uuid } from '@/lib/types'
 
-// Bu ortalamayi asan istem alani uyarilir (~600+ Turkce token).
+// A prompt field longer than this average gets a warning (~600+ Turkish tokens).
 const LONG_PROMPT_CHARS = 2000
 
 function averageLength(rows: Array<Record<string, unknown>>, column: string): number {
@@ -40,11 +40,11 @@ const FORMATS: Array<{ format: string; task: string; modality: string }> = [
 ]
 
 /**
- * Uzak kaynaktan (Hugging Face / Kaggle) veri seti alma.
+ * Importing a dataset from a remote source (Hugging Face / Kaggle).
  *
- * Iki adimli: once kaynak INCELENIR (kolonlar ve ornek satirlar okunur,
- * hicbir kayit olusmaz), sonra alan eslemesi onaylanip import kuyruga
- * alinir. Cekilen satirlar platformun MEVCUT dogrulama hattindan gecer.
+ * Two steps: first the source is INSPECTED (columns and sample rows are read,
+ * no record is created), then the field mapping is confirmed and the import is
+ * queued. The fetched rows go through the platform's EXISTING validation pipeline.
  */
 export function ImportDatasetDialog({
   open,
@@ -62,8 +62,8 @@ export function ImportDatasetDialog({
   const [formatIndex, setFormatIndex] = useState(0)
   const [name, setName] = useState('')
   const [limit, setLimit] = useState(5000)
-  // Varsayilan: kaynagin TAMAMI. Eskiden 5.000 satirda sessizce kesiliyordu;
-  // 13.954 satirlik bir veri setinin yalnizca 5.000'i alinip egitildi.
+  // Default: the WHOLE source. It used to be cut silently at 5,000 rows;
+  // only 5,000 rows of a 13,954-row dataset were imported and trained.
   const [allRows, setAllRows] = useState(true)
   const [config, setConfig] = useState('')
   const [split, setSplit] = useState('')
@@ -81,10 +81,10 @@ export function ImportDatasetDialog({
   const fail = (exception: unknown) =>
     setError(exception instanceof ApiError ? exception.message : t('errors.unknown'))
 
-  // Kaynak (tur ya da adres) degisince onceki inceleme gecersizdir. Eskiden
-  // adres degisince eski inceleme kaliyordu: "Ice aktar" ONCE incelenen veri
-  // setini aliyor, yeniden inceleme de onceki kaynagin config/split/dosyasini
-  // yeni kaynaga gonderiyordu.
+  // When the source (type or address) changes, the previous inspection is invalid.
+  // The old inspection used to stay when the address changed: "Ice aktar" imported
+  // the dataset inspected EARLIER, and a new inspection sent the previous source's
+  // config/split/file to the new source.
   const forgetSource = () => {
     setFound(null)
     setConfig('')
@@ -129,9 +129,9 @@ export function ImportDatasetDialog({
   const maxRows = found?.max_rows ?? 200000
   const totalRows = found?.total_rows ?? null
   const importLimit = allRows ? Math.min(totalRows ?? maxRows, maxRows) : limit
-  // Istemi olusturan alanlardan (talimat, girdi) uzun olanlar: kok neden
-  // (2026-10-03) kanun metninin `input`a eslenmesiydi; istem 1024 token'i
-  // doldurdu, cevaplarin %81'i egitimden kesildi.
+  // The long fields among those that make up the prompt (instruction, input): the root
+  // cause (2026-10-03) was mapping the law text to `input`; the prompt filled the 1024
+  // tokens and 81% of the answers were cut from training.
   const longFields =
     target.format === 'instruction'
       ? (['instruction', 'input'] as const)
@@ -141,9 +141,9 @@ export function ImportDatasetDialog({
           .filter(({ chars }) => chars > LONG_PROMPT_CHARS)
       : []
   const fields = [...(found?.required_fields ?? []), ...(found?.optional_fields ?? [])]
-  // Eslenmeyen kolonlar ek alan olarak korunabilir (egitimde kullanilmaz):
-  // split'te `group_by`, RAG korpusunda baglam oneki ya da sorgu kumesinin
-  // kaynak metni icin. Sema alani adini tasiyan kolon ona karisirdi.
+  // Unmapped columns can be kept as extra fields (not used in training): for
+  // `group_by` in the split, the context prefix of the RAG corpus or the source
+  // text of the query set. A column named like a schema field would collide with it.
   const mappedColumns = new Set(Object.values(mapping).filter(Boolean))
   const keepable = (found?.columns ?? []).filter(
     (column) => !mappedColumns.has(column) && !fields.includes(column) && !column.startsWith('__'),
@@ -213,7 +213,7 @@ export function ImportDatasetDialog({
 
         {found && (
           <>
-            {/* Hugging Face'te config/split, Kaggle'da arsivdeki dosya. */}
+            {/* config/split on Hugging Face, the file in the archive on Kaggle. */}
             {found.available.length > 1 && (
               <Field label={t('datasets.import.split')}>
                 <Select

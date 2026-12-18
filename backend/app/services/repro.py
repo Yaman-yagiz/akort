@@ -1,27 +1,28 @@
-"""Reprodüksiyon paketi (Bolum 6.4).
+"""Reproduction package (Section 6.4).
 
-Her TrainingRun icin tek bir artifact olarak paketlenmis bilgiler:
-git commit, pip freeze, cozumlenmis config, seed, kutuphane surumleri,
-donanim, dataset hash'leri, sure ve VRAM olcumleri.
+Information packaged as a single artifact for each TrainingRun:
+git commit, pip freeze, resolved config, seed, library versions,
+hardware, dataset hashes, duration and VRAM measurements.
 
-Paket zengindi ama bir HUKUM vermiyordu
----------------------------------------
-Canli bir kosuda olculdu: `git.dirty: true` kaydedilmisti ve hicbir yerde
-"bu kosu tekrarlanamaz" demiyordu. `image_ref` bir ETIKETTI
-(`akort/training-text-classification:1`) - etiketler tasinir, ayni etiket
-iki kosuda iki farkli imaji gosterebilir. Ve iki alan ayni anda GPU
-iddia ediyordu:
+The package was rich but gave no VERDICT
+----------------------------------------
+Measured on a live run: `git.dirty: true` had been recorded and nothing
+said "this run cannot be reproduced". `image_ref` was a TAG
+(`akort/training-text-classification:1`) - tags move, the same tag can
+point to two different images in two runs. And two fields claimed a GPU
+at the same time:
 
-    host.gpu_model            : ""             (ayardan gelen BEYAN)
-    library_versions.gpu_name : "Apple Metal"  (konteyner icinde OLCUM)
+    host.gpu_model            : ""             (DECLARATION from settings)
+    library_versions.gpu_name : "Apple Metal"  (MEASUREMENT inside the container)
 
-Uc sorun da ayni kokten: paket olgulari topluyor ama onlardan bir sonuc
-CIKARMIYORDU. Uc ay sonra bir sonuca donup "bunu yeniden uretebilir
-miyim" diye soran kisi paketi okuyup kendi karar vermek zorundaydi.
+All three problems had the same root: the package collected facts but did
+not DRAW a conclusion from them. Someone coming back to a result three
+months later and asking "can I reproduce this" had to read the package and
+decide on their own.
 
-Artik pakette `environment` blogu var ve uc hukumden birini veriyor:
-tekrarlanabilir / en iyi caba / tekrarlanamaz. Hukum GEREKCELIDIR:
-hangi olgunun hukmu dusurdugu yazili.
+Now the package has an `environment` block that gives one of three verdicts:
+reproducible / best effort / not reproducible. The verdict is JUSTIFIED:
+which fact lowered the verdict is written down.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ log = get_logger(__name__)
 def _git_info() -> dict[str, Any]:
     def _run(args: list[str]) -> str | None:
         try:
-            # Sabit, kullanicidan gelmeyen git komutlari (Bolum 13.1).
+            # Fixed git commands that do not come from the user (Section 13.1).
             return (
                 subprocess.run(  # noqa: S603
                     args, capture_output=True, text=True, timeout=5, check=False
@@ -61,8 +62,8 @@ def _git_info() -> dict[str, Any]:
 
     commit = _run(["git", "rev-parse", "HEAD"])
     if commit is None:
-        # Konteynerde `.git` yok: commit derlemede imaja yazilir
-        # (core/build_info.py). Host'ta calisan worker depodan okur.
+        # No `.git` in the container: the commit is written into the image at build
+        # time (core/build_info.py). A worker running on the host reads it from the repo.
         return {**build_info.image_revision(), "branch": None, "source": "image"}
     dirty = _run(["git", "status", "--porcelain"])
     return {
@@ -73,22 +74,22 @@ def _git_info() -> dict[str, Any]:
     }
 
 
-# Tekrarlanabilirlik hukumleri.
+# Reproducibility verdicts.
 REPRODUCIBLE = "reproducible"
 BEST_EFFORT = "best_effort"
 NOT_REPRODUCIBLE = "not_reproducible"
 
 
 def reconcile_accelerator(*, declared: str | None, versions: dict[str, Any]) -> dict[str, Any]:
-    """Beyan edilen ve OLCULEN hizlandiriciyi tek bir olguya indirger.
+    """Reduces the declared and the MEASURED accelerator to a single fact.
 
-    Iki alan vardi ve birbirini tutmuyordu. Hangisinin gecerli oldugu
-    hicbir yerde yazili degildi - okuyan kisi tahmin etmek zorundaydi.
+    There were two fields and they did not agree. Nowhere was it written which
+    one applied - the reader had to guess.
 
-    Kural: OLCUM kazanir. Beyan bir ayardir, yanlis olabilir; olcum
-    egitimin gercekten uzerinde kostugu donanimdir. Beyan silinmez,
-    cunku ikisinin AYRILMASI da bir bilgidir (ornegin ayar guncellenmeden
-    donanim degismis).
+    Rule: MEASUREMENT wins. The declaration is a setting and can be wrong; the
+    measurement is the hardware training actually ran on. The declaration is
+    not deleted, because the two DIVERGING is information too (for example
+    the hardware changed without the setting being updated).
     """
     measured = (versions.get("gpu_name") or "").strip() or None
     declared = (declared or "").strip() or None
@@ -108,7 +109,7 @@ def reconcile_accelerator(*, declared: str | None, versions: dict[str, Any]) -> 
         "cuda": versions.get("cuda"),
         "cudnn": versions.get("cudnn"),
         "agreement": agreement,
-        # Okuyan icin TEK cevap. Olcum varsa odur.
+        # ONE answer for the reader. If there is a measurement, it is that.
         "effective": measured or declared,
     }
 
@@ -123,16 +124,15 @@ def assess_reproducibility(
     is_mock: bool,
     accelerator: dict[str, Any],
 ) -> dict[str, Any]:
-    """Kosu yeniden uretilebilir mi: uc hukumden biri, gerekcesiyle.
+    """Can the run be reproduced: one of three verdicts, with its reasons.
 
-    `blockers` hukmu `not_reproducible` yapar: onlarsiz kosu yeniden
-    kurulamaz. `caveats` `best_effort`'a dusurur: kosu kurulabilir ama
-    birebir ayni sayilar garanti edilemez.
+    `blockers` make the verdict `not_reproducible`: without them the run
+    cannot be rebuilt. `caveats` lower it to `best_effort`: the run can be
+    rebuilt but identical numbers cannot be guaranteed.
 
-    Ayrim onemli. "Tekrarlanabilir degil" ile "birebir ayni sayilari
-    vermeyebilir" ayni sey degildir ve ikisini tek bir bayrakla
-    gostermek, kullaniciyi ya gereksiz endiselendirir ya da yanlis
-    guvende birakir.
+    The distinction matters. "Not reproducible" and "may not give identical
+    numbers" are not the same thing, and showing both with a single flag
+    either worries the user needlessly or leaves them falsely confident.
     """
     blockers: list[str] = []
     caveats: list[str] = []
@@ -169,8 +169,8 @@ def assess_reproducibility(
             "baska bir makineden cekilemez."
         )
     if image.get("resolved"):
-        # Imaj kimligi kosan imaji sabitler; etiket ise imaj silinirse ayni
-        # egitim kodunun hangi commit'ten yeniden derlenecegini soyler.
+        # The image id pins the image that ran; the tag tells which commit to
+        # rebuild the same training code from if the image is deleted.
         if not image.get("revision"):
             caveats.append(
                 "Egitim imajinda kaynak commit etiketi yok "
@@ -220,9 +220,9 @@ def _host_info() -> dict[str, Any]:
         "python": platform.python_version(),
         "cpu_count": psutil.cpu_count(logical=True),
         "ram_total_mb": int(memory.total / (1024 * 1024)),
-        # BEYAN: ayardan gelir, bos olabilir. Olculen deger
-        # `environment.accelerator.measured` altindadir; hangisinin
-        # gecerli oldugunu `environment.accelerator.effective` soyler.
+        # DECLARATION: comes from settings, may be empty. The measured value is
+        # under `environment.accelerator.measured`; `environment.accelerator.effective`
+        # tells which one applies.
         "gpu_model_declared": settings.gpu_name or None,
         "gpu_vram_total_mb": settings.gpu_vram_total_mb,
     }
@@ -237,7 +237,7 @@ async def build_repro_package(
     pip_freeze: str | None = None,
     image_fingerprint: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Repro bilgisini hesaplar, MinIO'ya yazar ve `repro_json`'a kaydeder."""
+    """Computes repro info, writes it to MinIO and stores it in `repro_json`."""
     dataset_version: DatasetVersion | None = None
     if job.dataset_version_id:
         dataset_version = (
@@ -273,7 +273,7 @@ async def build_repro_package(
         "template": {"key": job.template_key, "version": job.template_version},
         "git": git,
         "image_ref": image_ref,
-        # Ortamin TEK yerde toplanmis kimligi ve tekrarlanabilirlik hukmu.
+        # The environment identity gathered in ONE place, and the reproducibility verdict.
         "environment": {
             "image": image,
             "accelerator": accelerator,

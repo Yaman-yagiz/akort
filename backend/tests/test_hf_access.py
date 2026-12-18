@@ -1,8 +1,8 @@
-"""P8: Hugging Face token'i yalnizca ihtiyaci olan ise ve dogru token'la.
+"""P8: the Hugging Face token goes only to the job that needs it, and the right token.
 
-Eskiden kayitli token her is surecine/konteynerine (`HF_TOKEN`) veriliyordu;
-yazma yetkili kisisel bir token, kullanicinin sectigi model kodunun
-calistigi her konteynerden okunabilirdi.
+The saved token used to be given to every job process/container (`HF_TOKEN`); a
+personal token with write access could be read from every container that ran
+model code the user picked.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def tokens(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(credentials, "get_hf_publish_token", publish)
 
 
-# --- Karar ---------------------------------------------------------------------
+# --- Decision ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -117,7 +117,7 @@ def test_the_token_scope_is_read_from_whoami(payload: dict[str, Any], scope: str
     assert credentials.scope_from_whoami(payload) == scope
 
 
-# --- Katalog ve Hub kimlikleri (gercek veritabani) -----------------------------
+# --- Catalog and Hub identities (real database) --------------------------------
 
 
 @pytest.fixture
@@ -138,7 +138,7 @@ def probe(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_catalog_models_decide_without_asking_the_hub(
     seeded: dict[str, Any], probe: dict[str, Any]
 ) -> None:
-    # Seed katalogu: Llama 3.2 kapali, Qwen 0.5B acik.
+    # Seed catalog: Llama 3.2 gated, Qwen 0.5B open.
     assert await hf_access.for_refs(["meta-llama/Llama-3.2-1B-Instruct"]) == "download"
     assert await hf_access.for_refs(["Qwen/Qwen2.5-0.5B-Instruct", None, ""]) == "none"
     assert await hf_access.for_refs(["/yerel/model", "model-version"]) == "none"
@@ -153,14 +153,14 @@ async def test_unlisted_repos_are_asked_anonymously(
     probe["public"] = {"acik/model": True, "kapali/model": False}
     assert await hf_access.for_refs(["acik/model"]) == "none"
     assert await hf_access.for_refs(["kapali/model"]) == "download"
-    # Hub'a ulasilamiyor: is bozulmasin diye token verilir.
+    # Hub unreachable: the token is given so the job does not break.
     assert await hf_access.for_refs(["bilinmeyen/model"]) == "download"
-    # Sonuc onbellekte: ayni depo ikinci kez sorulmaz.
+    # Result is cached: the same repository is not asked about twice.
     await hf_access.for_refs(["acik/model"])
     assert probe["calls"].count("acik/model") == 1
 
 
-# --- Saglayicilar: token yalnizca ise gore -------------------------------------
+# --- Providers: token only by job ----------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -195,12 +195,12 @@ async def test_the_container_gets_only_the_token_its_job_needs(
 async def test_a_host_process_gets_only_the_token_its_job_needs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tokens: None, access: str, expected: str
 ) -> None:
-    """Mac (`local-process`): gercek bir alt surecin gordugu ortam."""
+    """Mac (`local-process`): the environment a real child process sees."""
     from app.compute import local_process
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "host_workspace_root", str(tmp_path))
-    monkeypatch.setenv("HF_TOKEN", "hf_" + "w" * 34)  # worker ortamindaki deger MIRAS alinmaz
+    monkeypatch.setenv("HF_TOKEN", "hf_" + "w" * 34)  # the worker env value is NOT inherited
     monkeypatch.setattr(
         local_process,
         "_resolve_entrypoint",

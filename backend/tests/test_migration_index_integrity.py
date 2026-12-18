@@ -1,9 +1,10 @@
-"""0025_index_integrity: kopya anahtarlar, yeniden indeksleme ve tek gold set.
+"""0025_index_integrity: duplicate keys, reindexing and a single gold set.
 
-Canli veritabaninda Alpine (musl) -> Debian (glibc) imaj gecisi metin
-indekslerini tutarsiz birakmisti: tekil kisit kopyalari kacirdi, terfi kapisi
-500 dondu. Bozuk durumu testte uretmek icin tekil kisit gecici olarak
-kaldirilip kopya eklenir (hepsi tek islemde ve geri alinir).
+In the live database the Alpine (musl) -> Debian (glibc) image switch had left
+the text indexes inconsistent: the unique constraint missed duplicates, the
+promotion gate returned 500. To reproduce the broken state in the test, the
+unique constraint is dropped temporarily and a duplicate is added (all in one
+transaction, rolled back).
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ def test_revision_sits_on_the_single_head_chain() -> None:
     config = Config(str(BACKEND / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND / "alembic"))
     script = ScriptDirectory.from_config(config)
-    # Sonraki migration'lar zinciri uzatir; dal (ikinci bas) olmamali.
+    # Later migrations extend the chain; there must be no branch (second head).
     assert len(script.get_heads()) == 1
     assert script.get_revision(REVISION).down_revision == "0024_inference_sessions"
 
@@ -51,7 +52,7 @@ async def test_discovery_finds_the_collated_unique_keys(seeded: dict[str, Any]) 
     keys = await _in_rolled_back_transaction(module.unique_text_keys)
     assert ("datasets", ["project_id", "name"]) in keys
     assert ("users", ["email"]) in keys
-    # Metin sutunu olmayan tekil anahtar (ornegin uuid ciftleri) kapsam disi.
+    # Unique keys without a text column (for example uuid pairs) are out of scope.
     assert all(table != "dataset_files" or "s3_key" in cols for table, cols in keys)
 
 
@@ -66,7 +67,7 @@ def test_the_model_declares_the_single_gold_index() -> None:
 
 
 async def _in_rolled_back_transaction(work: Any) -> Any:
-    """`work(sync_connection)` tek islemde calisir ve sonunda geri alinir."""
+    """`work(sync_connection)` runs in one transaction and is rolled back at the end."""
     from app.db.session import get_engine
 
     async with get_engine().connect() as connection:
@@ -103,7 +104,7 @@ async def test_duplicates_are_renamed_never_deleted(seeded: dict[str, Any]) -> N
     name = f"kopya-{uuid.uuid4().hex[:6]}"
 
     def work(bind: Any) -> tuple[dict[str, int], list[tuple[str, str]], int]:
-        # Bozuk indeksin sonucu: ayni anahtarla iki satir.
+        # The result of a broken index: two rows with the same key.
         bind.execute(sa.text("ALTER TABLE datasets DROP CONSTRAINT uq_datasets_project_id"))
         oldest = _insert_dataset(
             bind, project_id, name, datetime.fromisoformat("2026-09-18T23:36:00+00:00")
@@ -111,14 +112,14 @@ async def test_duplicates_are_renamed_never_deleted(seeded: dict[str, Any]) -> N
         newer = _insert_dataset(
             bind, project_id, name, datetime.fromisoformat("2026-09-26T10:47:00+00:00")
         )
-        # Gercek bozulmada indeks yerindedir ve kesifte gorunur; burada kaldirildigi
-        # icin anahtar acikca verilir (kesif ayrica test edilir).
+        # In real corruption the index is in place and shows up in discovery; here it
+        # was dropped, so the key is given explicitly (discovery is tested separately).
         renamed = module.dedupe_text_keys(bind, [("datasets", ["project_id", "name"])])
         rows = bind.execute(
             sa.text("SELECT id::text, name FROM datasets WHERE id IN (:a, :b) ORDER BY created_at"),
             {"a": oldest, "b": newer},
         ).all()
-        # Kisit ayni adla yeniden kurulabilir: kopya kalmadi.
+        # The constraint can be recreated with the same name: no duplicate left.
         bind.execute(
             sa.text(
                 "ALTER TABLE datasets ADD CONSTRAINT uq_datasets_project_id "
@@ -145,7 +146,7 @@ async def test_a_duplicate_without_a_name_column_stops_the_migration(
     module = _migration()
 
     def work(bind: Any) -> None:
-        # 0037'den beri ad kapsam icinde tekildir (`uq_roles_scope_name`).
+        # Since 0037 the name is unique within the scope (`uq_roles_scope_name`).
         bind.execute(sa.text("ALTER TABLE roles DROP CONSTRAINT uq_roles_scope_name"))
         bind.execute(
             sa.text(
@@ -189,7 +190,7 @@ async def test_one_gold_suite_per_project_is_enforced(
         assert created.status_code == 201, created.text
         ids.append(uuid.UUID(created.json()["id"]))
 
-    # API ile ikinci gold isaretlemesi eskisini kaldirir (indeks bunu engellemez).
+    # A second gold marking through the API removes the old one (the index does not block it).
     async with session_scope() as session:
         golds = (
             (
@@ -206,7 +207,7 @@ async def test_one_gold_suite_per_project_is_enforced(
         assert golds == [ids[1]]
         gate_suite = await registry.gold_suite(session, seeded["project_id"])
         assert gate_suite is not None and gate_suite.id == ids[1]
-        # Ayni projede ikinci gold dogrudan yazilamaz.
+        # A second gold set cannot be written directly in the same project.
         first = await session.get(EvaluationSuite, ids[0])
         assert first is not None
         first.is_gold = True
@@ -266,9 +267,9 @@ async def test_existing_extra_golds_keep_the_oldest(seeded: dict[str, Any]) -> N
 async def test_an_unrecorded_collation_version_is_reindexed_not_refreshed(
     seeded: dict[str, Any],
 ) -> None:
-    """Canlida bulundu: musl'dan gelen veritabaninda surum NULL'dir ve Postgres
-    onu sonradan kaydetmez ("invalid collation version change"); migration
-    dusuyor, API acilmiyordu."""
+    """Found live: in a database coming from musl the version is NULL and Postgres
+    does not record it later ("invalid collation version change"); the migration
+    failed and the API did not start."""
     import sqlalchemy as sa
 
     module = _migration()

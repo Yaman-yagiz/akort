@@ -1,9 +1,9 @@
-"""Faz 9 veri seti formatlarinin dogrulayici testleri.
+"""Validator tests for the Phase 9 dataset formats.
 
-Her format icin iki soru sorulur: gecerli veri kabul ediliyor mu, ve
-SESSIZCE kotu sonuca goturecek durumlar uyariya donuyor mu? Ikincisi daha
-onemlidir: sema olarak gecerli ama ogrenilemez bir veri seti, saatler
-suren bir egitimin sonunda ise yaramaz bir model uretir.
+Two questions are asked for each format: is valid data accepted, and do cases
+that would SILENTLY lead to a bad result turn into warnings? The second matters
+more: a dataset that is schema-valid but unlearnable produces a useless model
+at the end of hours of training.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def test_preference_accepts_valid_triples() -> None:
 
 
 def test_preference_rejects_identical_pairs() -> None:
-    """Ayni yanit hem tercih edilen hem reddedilen olamaz: sinyal yok."""
+    """The same response cannot be both chosen and rejected: there is no signal."""
     content = jsonl(
         [{"prompt": "Yeterince uzun bir istem metni", "chosen": "ayni", "rejected": "ayni"}]
     )
@@ -52,7 +52,7 @@ def test_preference_rejects_identical_pairs() -> None:
 
 
 def test_preference_detects_length_bias() -> None:
-    """Tercih edilen yanit hep daha uzunsa model icerigi degil uzunlugu ogrenir."""
+    """If the chosen response is always longer, the model learns length, not content."""
     content = jsonl(
         [
             {
@@ -68,7 +68,7 @@ def test_preference_detects_length_bias() -> None:
     assert "length_bias" in warning_codes(report)
 
 
-# --- raw-text (devam egitimi) ----------------------------------------------
+# --- raw-text (continued pretraining) ---------------------------------------
 
 
 def test_raw_text_accepts_documents() -> None:
@@ -86,7 +86,7 @@ def test_raw_text_rejects_fragments() -> None:
 
 
 def test_raw_text_warns_about_small_corpora() -> None:
-    """Devam egitimi az veriyle anlamli bir degisiklik uretmez."""
+    """Continued pretraining with little data does not produce a meaningful change."""
     content = jsonl([{"text": "Yeterince uzun bir belge metni burada yer aliyor." * 3}] * 5)
     report = validate_content(content, DatasetFormat.RAW_TEXT)
     assert "small_corpus" in warning_codes(report)
@@ -119,7 +119,7 @@ def test_token_classification_rejects_length_mismatch() -> None:
 
 
 def test_token_classification_detects_broken_bio() -> None:
-    """'I-' etiketi karsilik gelen 'B-' olmadan baslayamaz."""
+    """An 'I-' tag cannot start without a matching 'B-'."""
     content = jsonl(
         [
             {"tokens": ["Kadikoy", "Istanbul"], "tags": ["I-LOC", "B-LOC"]},
@@ -127,8 +127,8 @@ def test_token_classification_detects_broken_bio() -> None:
         ]
     )
     report = validate_content(content, DatasetFormat.TOKEN_CLASSIFICATION)
-    assert report.is_valid  # Sema gecerli...
-    assert "broken_bio_sequence" in warning_codes(report)  # ...ama tutarsiz.
+    assert report.is_valid  # Schema-valid...
+    assert "broken_bio_sequence" in warning_codes(report)  # ...but inconsistent.
 
 
 # --- rerank-pair (cross-encoder) -------------------------------------------
@@ -156,7 +156,7 @@ def test_rerank_pair_rejects_out_of_range_labels() -> None:
 
 
 def test_rerank_pair_warns_when_every_pair_is_positive() -> None:
-    """Negatif yoksa siralama ogrenilemez; model her seye 1 der."""
+    """Without negatives ranking cannot be learned; the model says 1 to everything."""
     content = jsonl(
         [{"query": f"sorgu {i}", "document": f"belge {i}", "label": 1} for i in range(6)]
     )
@@ -181,7 +181,7 @@ def test_image_classification_accepts_relative_paths() -> None:
 
 
 def test_image_classification_refuses_path_traversal() -> None:
-    """Veri seti yolu kok disina cikamaz (Bolum 13.1)."""
+    """A dataset path cannot leave the root (Section 13.1)."""
     for path in ("/etc/passwd", "../../gizli.png", "a/../../b.png"):
         report = validate_content(
             jsonl([{"image_path": path, "label": "x"}]), DatasetFormat.IMAGE_CLASSIFICATION
@@ -244,15 +244,15 @@ def test_tabular_counts_missing_values() -> None:
     assert report.stats["missing_values"]["b"] == 2
 
 
-# --- Medya varliklari -------------------------------------------------------
+# --- Media assets ------------------------------------------------------------
 
 
 def test_asset_role_exists_and_is_distinct() -> None:
-    """Gorsel/ses veri setleri icin ayri bir dosya rolu gerekir.
+    """Image/audio datasets need a separate file role.
 
-    Bu rol olmadan dogrulama hatti her PNG'yi JSONL sanip satir basina bir
-    `invalid_json` hatasi uretir ve veri setini yanlislikla gecersiz
-    isaretler. Gercek bir demo veri setinde tam olarak bu yasandi.
+    Without this role the validation pipeline treats every PNG as JSONL,
+    produces an `invalid_json` error per line and wrongly marks the dataset
+    invalid. Exactly this happened on a real demo dataset.
     """
     from app.models.enums import DatasetFileRole
 
@@ -267,17 +267,17 @@ def test_asset_role_exists_and_is_distinct() -> None:
 
 
 def test_binary_content_is_not_valid_jsonl() -> None:
-    """PNG baytlari JSONL olarak ayristirilirsa hata uretir — bu yuzden
-    varlik dosyalari dogrulamaya HIC girmemeli."""
+    """PNG bytes produce errors if parsed as JSONL - so asset files must
+    NEVER enter validation."""
     png_header = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
     report = validate_content(png_header, DatasetFormat.IMAGE_CLASSIFICATION)
     assert not report.is_valid
-    # PNG baytlari UTF-8 bile degildir: kodlama denetimi once yakalar.
+    # PNG bytes are not even UTF-8: the encoding check catches them first.
     assert report.errors[0].code in {"invalid_json", "invalid_encoding"}
 
 
 def test_pipeline_excludes_assets_from_parsing() -> None:
-    """Hatti okumadan once davranisi sabitle: varlik dosyalari ayrilir."""
+    """Pin the behaviour before reading the pipeline: asset files are separated."""
     import inspect
 
     from app.services import dataset_pipeline
@@ -285,12 +285,12 @@ def test_pipeline_excludes_assets_from_parsing() -> None:
     source = inspect.getsource(dataset_pipeline.process_version)
     assert "asset_files" in source
     assert "DatasetFileRole.ASSET" in source
-    # Varlik dosyalari sayilir ama icerikleri indirilmez.
+    # Asset files are counted but their contents are not downloaded.
     assert "asset_count" in source
 
 
 def test_runner_copies_assets_but_keeps_config_readable() -> None:
-    """Binlerce goruntu `config.json` dosya listesine yazilmamali."""
+    """Thousands of images must not be written to the `config.json` file list."""
     import inspect
 
     from app.workers import runner
@@ -301,7 +301,7 @@ def test_runner_copies_assets_but_keeps_config_readable() -> None:
 
 
 def test_image_classification_accepts_label_lists_as_multi_label() -> None:
-    """Sablonda `multi_label` secilebiliyordu ama liste etiket reddediliyordu."""
+    """`multi_label` could be selected in the template but list labels were rejected."""
     content = jsonl(
         [
             {"image_path": "1.png", "label": ["terminal", "koyu"]},
@@ -313,7 +313,7 @@ def test_image_classification_accepts_label_lists_as_multi_label() -> None:
     assert report.is_valid
     assert [row["label"] for row in report.rows] == [
         ["terminal", "koyu"],
-        ["tarayici", "acik"],  # tekrar eden etiket bir kez sayilir
+        ["tarayici", "acik"],  # a repeated label is counted once
         "terminal",
     ]
     assert report.stats["multi_label"] is True
@@ -380,7 +380,7 @@ def test_the_multi_label_fact_is_read_from_the_aggregate() -> None:
     assert (
         dataset_facts.multi_label_rows(version({"multi_label": True, "multi_label_rows": 7})) == 7
     )
-    # Alan eklenmeden once dogrulanmis versiyon: sayi yok, veri yine cok etiketli.
+    # A version validated before the field was added: no count, data still multi-label.
     assert dataset_facts.multi_label_rows(version({"multi_label": True})) == 1
     assert dataset_facts.multi_label_rows(version({"label_count": 2})) == 0
     assert dataset_facts.multi_label_rows(None) == 0

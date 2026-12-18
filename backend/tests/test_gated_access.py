@@ -1,8 +1,8 @@
-"""Kapali (gated) depoya erisim, oturum ve egitim baslamadan denetlenir.
+"""Access to a gated repository is checked before a session or training starts.
 
-Canli testte bulundu: kayitli token Meta'nin Llama 3.2 deposuna erisemedigi
-halde Llama oturumu kuyruga giriyor, indirme sirasinda dusuyor; kullanici
-yalnizca "motor hazir olmadan kapandi" goruyordu.
+Found in a live test: although the saved token could not access Meta's Llama 3.2
+repository, the Llama session was queued and failed during the download; the user
+only saw "motor hazir olmadan kapandi".
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ TOKEN = "hf_" + "x" * 34
 
 @pytest.fixture
 def probe(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Hub'a giden HEAD istegi yerine: sonuc ve cagri sayisi testten yonetilir."""
+    """Stands in for the HEAD request to the Hub: the test controls result and call count."""
     from app.services import hf_import
 
     state: dict[str, Any] = {"result": False, "calls": 0}

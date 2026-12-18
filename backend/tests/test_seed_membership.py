@@ -1,9 +1,9 @@
-"""Seed, demo projesine yalnizca seed hesaplarini uye yapar.
+"""Seed makes only the seed accounts members of the demo project.
 
-Eskiden her acilista (`RUN_SEED`) o an var olan BUTUN kullanicilar demo
-projesine arastirmaci olarak ekleniyordu: yoneticinin olusturdugu gercek bir
-hesap sessizce demo projesinin verisini goruyor, projeden cikarilan biri bir
-sonraki acilista geri geliyordu.
+Previously on every startup (`RUN_SEED`) ALL users existing at that moment were
+added to the demo project as researchers: a real account created by an admin
+silently saw the demo project's data, and someone removed from the project came
+back on the next startup.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ async def test_reseeding_leaves_real_accounts_and_removals_alone(
     before = await _members(project_id)
     assert "researcher@example.com" in before
 
-    # Yonetici seed arastirmacisini demo projesinden cikardi.
+    # The admin removed the seed researcher from the demo project.
     async with session_scope() as session:
         researcher_id = (
             await session.execute(select(User.id).where(User.email == "researcher@example.com"))
@@ -80,9 +80,9 @@ async def test_reseeding_leaves_real_accounts_and_removals_alone(
     await _reseed()
 
     after = await _members(project_id)
-    assert email not in after  # gercek hesap demo projesine eklenmez
-    assert "researcher@example.com" not in after  # cikarilan uye geri gelmez
+    assert email not in after  # a real account is not added to the demo project
+    assert "researcher@example.com" not in after  # a removed member does not come back
 
-    # Testin geri kalani icin uyeligi eski haline getir.
+    # Restore the membership for the rest of the test.
     async with session_scope() as session:
         session.add(ProjectMember(project_id=project_id, user_id=researcher_id, role="researcher"))

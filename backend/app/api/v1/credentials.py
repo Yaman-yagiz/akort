@@ -1,23 +1,23 @@
-"""Kullanici kimlik bilgileri (Hugging Face token'i vb.).
+"""User credentials (Hugging Face token etc.).
 
-Sirrin DUZ METNI hicbir kosulda, hicbir role donmez (Bolum 0.2).
-Disariya cikan bilgi: tanimli mi, kaynagi nedir, ne zaman ve kim
-tarafindan degistirildi, ve maskeli bir ipucu (son 4 karakter).
+The secret's PLAIN TEXT is never returned, under any condition, to any role
+(Section 0.2). What goes out: whether it is set, its source, when and by whom
+it was changed, and a masked hint (last 4 characters).
 
-Yetki AYRIMI kasitlidir ve okuma ile yazma ayni degildir:
+The SEPARATION of permissions is deliberate and reading is not the same as writing:
 
-- `GET`    : kimlik dogrulamis HER kullanici. Bir arastirmaci kapali bir
-             depodan model indirmeye kalkismadan ONCE token'in tanimli
-             olup olmadigini gorebilmelidir; goremezse tek ogrenme yolu
-             egitimi baslatip dusmesini beklemek olur.
-- `PUT`    : yalnizca admin. Sir yazmak bir yetki islemidir.
-- `DELETE` : yalnizca admin.
-- `POST /{name}/test`: yalnizca admin. Token sunucuda kullanilir; yanita yalnizca
-             sonuc (hesap, yetki, erisim) girer.
+- `GET`    : EVERY authenticated user. A researcher must be able to see whether
+             the token is set BEFORE trying to download a model from a gated
+             repo; otherwise the only way to learn is to start training and wait
+             for it to fail.
+- `PUT`    : admin only. Writing a secret is a privileged operation.
+- `DELETE` : admin only.
+- `POST /{name}/test`: admin only. The token is used on the server; only the
+             result (account, scope, access) goes into the response.
 
-Belge ile kodun ayrismasi, yanlis kodun kendisi kadar tehlikelidir:
-okuyan kisi olmayan bir korumaya guvenir. Bu modulde tam olarak o
-olmustu; testi `test_api_credentials.py` icinde.
+Documentation diverging from code is as dangerous as wrong code itself:
+the reader trusts a protection that does not exist. Exactly that had happened
+in this module; its test is in `test_api_credentials.py`.
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ from app.services.audit import AuditAction, record_audit
 
 router = APIRouter(prefix="/credentials", tags=["credentials"])
 
-# Arayuzden yonetilebilen sirlarin allowlist'i. Isletim sirlari (SECRET_KEY,
-# veritabani parolasi) burada YOKTUR; onlar yalnizca ortamdan gelir.
+# Allowlist of secrets that can be managed from the UI. Operational secrets
+# (SECRET_KEY, database password) are NOT here; they come only from the environment.
 MANAGED_SECRETS = {
     credential_service.HF_TOKEN_SECRET: (
         "Hugging Face indirme token'i. Yalnizca kapali (gated) ya da ozel depodan model "
@@ -76,17 +76,17 @@ def _check_name(name: str) -> str:
     dependencies=[Allow("authenticated")],
 )
 async def list_credentials(session: DbSession, _user: CurrentUser) -> list[CredentialStatusOut]:
-    """Durum bilgisi okunabilir; degistirmek admin gerektirir.
+    """Status is readable; changing it needs admin.
 
-    Arastirmaci, token'in tanimli olup olmadigini gormeden neden kapali bir
-    modeli secemedigini anlayamaz. Deger yine de gorunmez.
+    Without seeing whether the token is set, a researcher cannot understand why
+    they cannot choose a gated model. The value still stays hidden.
     """
     rows = []
     for name, description in MANAGED_SECRETS.items():
         status = await credential_service.status(session, name)
         payload = {**status.to_dict(), "description": status.description or description}
         if status.configured and name in HF_SECRETS:
-            # Yetki Hub'a sorulur; token'in kendisi yanita girmez.
+            # The scope is asked from the Hub; the token itself does not go into the response.
             payload["token_scope"] = await credential_service.hf_token_scope(
                 await credential_service.read_secret(session, name)
             )
@@ -123,7 +123,7 @@ async def set_credential(
         object_id=name,
         ip=client_ip(request),
         user_agent=request.headers.get("user-agent"),
-        # Degerin kendisi degil, yalnizca maskeli ipucu kaydedilir.
+        # Only the masked hint is recorded, not the value itself.
         detail={"secret": name, "hint": status.hint},
     )
     return CredentialStatusOut(**status.to_dict())
@@ -163,10 +163,11 @@ async def clear_credential(
 async def test_credential(
     name: str, request: Request, session: DbSession, admin: CurrentUser
 ) -> CredentialTestOut:
-    """Token'i gercek servise sorar (Hugging Face whoami, kapali depo HEAD, Kaggle).
+    """Check the token against the real service (Hugging Face whoami, gated repo HEAD,
+    Kaggle).
 
-    Hicbir sey yazilmaz ya da yayinlanmaz; agirlik indirilmez. Token degeri
-    yanita, loga ve denetim kaydina girmez.
+    Nothing is written or published; no weights are downloaded. The token value
+    does not go into the response, the log or the audit record.
     """
     _check_name(name)
     result = await credential_checks.check_credential(session, name)

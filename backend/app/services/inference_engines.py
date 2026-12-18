@@ -1,21 +1,22 @@
-"""Cikarim oturumunun motoru: vLLM ya da TensorRT-LLM (NVIDIA, local-docker).
+"""Engine of an inference session: vLLM or TensorRT-LLM (NVIDIA, local-docker).
 
-Iki motor da OpenAI uyumlu bir sunucu acar ve bellegin bir payini tutar;
-sohbet, kapasite olcumu, degerlendirme ve vekil ikisinde aynidir.
+Both engines open an OpenAI-compatible server and hold a share of memory; chat,
+capacity measurement, evaluation and the proxy work the same on both.
 
-- vLLM her NVIDIA kurulumunda vardir ve LoRA adapter'ini calisirken uygular.
-- TensorRT-LLM istege baglidir (`make build-inference-trtllm`; imaj dugumde
-  yoksa secenek gorunmez). Tam model sunar: taban model, tam agirlikli
-  checkpoint ya da birlestirilmis disa aktarim.
+- vLLM exists on every NVIDIA install and applies a LoRA adapter at runtime.
+- TensorRT-LLM is optional (`make build-inference-trtllm`; if the image is not on
+  the node the option is hidden). It serves full models: a base model, a
+  full-weight checkpoint or a merged export.
 
-`auto` motoru olcumle secer: ayni model ayni agirlikla iki motorda da kapasite
-olcumunden gectiyse, ikisinin de olculdugu en yuksek es zamanlilikta TensorRT-LLM
-en az `TRTLLM_MIN_GAIN` kadar daha cok token urettiyse o, degilse vLLM. Olcum
-yoksa vLLM. Esik olcum gurultusu icindir: canli (2026-10-13, Qwen2.5-0.5B,
-8 istek) iki motor 1.355 ve 1.335 token/s, fark %1,5. Kiyaslama (2026-10-13, RTX 4060,
-Qwen2.5-1.5B birlestirilmis, 8 istek): vLLM 493, TensorRT-LLM 464 token/s
-(docs/benchmarks.tr.md). Blackwell'de (DGX Spark) sonuc farkli olabilir;
-karar o makinedeki olcumle verilir.
+`auto` picks the engine by measurement: if the same model with the same weights
+passed a capacity measurement on both engines, and at the highest concurrency
+measured on both TensorRT-LLM produced at least `TRTLLM_MIN_GAIN` more tokens, it
+is picked; otherwise vLLM. Without a measurement, vLLM. The threshold is for
+measurement noise: live (2026-10-13, Qwen2.5-0.5B, 8 requests) the two engines did
+1,355 and 1,335 tokens/s, a 1.5% gap. Benchmark (2026-10-13, RTX 4060,
+Qwen2.5-1.5B merged, 8 requests): vLLM 493, TensorRT-LLM 464 tokens/s
+(docs/benchmarks.tr.md). On Blackwell (DGX Spark) the result may differ;
+the decision is made by measurement on that machine.
 """
 
 from __future__ import annotations
@@ -38,20 +39,20 @@ if TYPE_CHECKING:
 
 VLLM = "vllm"
 TRTLLM = "tensorrt-llm"
-# GGUF (yerel modeller, GitHub #4): llama.cpp `llama-server`. NVIDIA'da imaj,
-# Mac'te host'taki ikili. Bellek payini oran olarak almaz; ihtiyac kadar ayirir
-# (agirlik + KV), oturumun payi o ihtiyactan hesaplanir.
+# GGUF (local models, GitHub #4): llama.cpp `llama-server`. An image on NVIDIA,
+# the host binary on a Mac. It does not take the memory share as a fraction; it
+# reserves what it needs (weights + KV), and the session's share is computed from that.
 LLAMACPP = "llama.cpp"
 AUTO = "auto"
 GENERATION_ENGINES = frozenset({VLLM, TRTLLM})
 
-# Dugumun bildirdigi hazir cikarim imajlari (`ComputeNode.meta_json`).
+# Ready-made inference images reported by the node (`ComputeNode.meta_json`).
 NODE_META_IMAGES = "inference_images"
-# Host worker'in (Mac, local-process) buldugu `llama-server` ikilisi; yoksa None.
+# `llama-server` binary found by the host worker (Mac, local-process); otherwise None.
 NODE_META_LLAMA_SERVER = "llama_server"
 
-# TensorRT-LLM'de karsiligi olmayan vLLM ayarlari ve varsayilanlari. Biri
-# degistirilmisse TensorRT-LLM secilmez: ayar sessizce yok sayilmaz.
+# vLLM settings with no TensorRT-LLM equivalent, and their defaults. If one was
+# changed, TensorRT-LLM is not picked: a setting is not silently ignored.
 TRTLLM_UNSUPPORTED: dict[str, Any] = {
     "attention_backend": None,
     "moe_backend": None,
@@ -64,26 +65,26 @@ TRTLLM_UNSUPPORTED: dict[str, Any] = {
     "language_model_only": False,
 }
 
-# TensorRT-LLM'in secilmesi icin vLLM'den en az bu kadar hizli olmasi gerekir.
-# vLLM varsayilandir (LoRA'yi da sunar); gurultu kadar fark motoru degistirmez.
+# TensorRT-LLM must be at least this much faster than vLLM to be picked.
+# vLLM is the default (it also serves LoRA); a gap within noise does not switch engines.
 TRTLLM_MIN_GAIN = 0.05
 
-# Karar nedenleri (arayuz `inference.engineReasons.<kod>`).
+# Decision reasons (UI `inference.engineReasons.<code>`).
 REASON_REQUESTED = "requested"
 REASON_ONLY_ENGINE = "only_engine"
 REASON_ADAPTER = "adapter_weights"
 REASON_SETTINGS = "vllm_settings"
 REASON_MEASURED = "measured"
 REASON_NOT_MEASURED = "not_measured"
-# GGUF agirligi yalnizca llama.cpp ile sunulur (yerel modeller).
+# GGUF weights are served only with llama.cpp (local models).
 REASON_GGUF = "gguf_weights"
 
 
 def kv_cache_budget_mb(estimate: VllmEstimate, fraction: float) -> float | None:
-    """Payin agirlik ve calisma alanindan arta kalani (MB): KV onbellegine kalan.
+    """What is left of the share after weights and workspace (MB): what remains for KV.
 
-    Tahmin payi (`VLLM_ESTIMATE_MARGIN`) burada da dusulur. Pay agirliga
-    yetmiyorsa None (kabul zaten reddeder).
+    The estimation margin (`VLLM_ESTIMATE_MARGIN`) is subtracted here too. None if
+    the share is not enough for the weights (admission rejects it anyway).
     """
     from app.services.inference_capacity import VLLM_ESTIMATE_MARGIN
 
@@ -93,11 +94,11 @@ def kv_cache_budget_mb(estimate: VllmEstimate, fraction: float) -> float | None:
 
 
 def kv_cache_tokens(estimate: VllmEstimate, fraction: float) -> int | None:
-    """Payin agirlik ve calisma alanindan arta kalaninin tasidigi KV token sayisi.
+    """KV token count that fits in what is left of the share after weights and workspace.
 
-    vLLM payi bir oran olarak alir (`--gpu-memory-utilization`); TensorRT-LLM
-    KV onbellegini bos bellegin orani ya da token sayisiyla sinirlar. Oturum
-    payini asmasin diye token tavani verilir.
+    vLLM takes the share as a fraction (`--gpu-memory-utilization`); TensorRT-LLM
+    limits the KV cache by a fraction of free memory or a token count. A token cap
+    is given so the session does not exceed its share.
     """
     if estimate.kv_cache_mb <= 0 or estimate.context_tokens <= 0:
         return None
@@ -108,14 +109,14 @@ def kv_cache_tokens(estimate: VllmEstimate, fraction: float) -> int | None:
     return int(budget / per_token)
 
 
-# Birlesik bellekte KV ihtiyac kadar ayrilir: es zamanli dizi x baglam, onek
-# onbellegi icin iki kat. Canli (2026-10-14, Spark): pay kadar ayrilan KV
-# 0.5B'lik bir modelde ~48 GB tutuyordu; ihtiyac ~0,4 GB.
+# On unified memory KV is reserved only as needed: concurrent sequences x context,
+# doubled for the prefix cache. Live (2026-10-14, Spark): KV reserved to fill the
+# share held ~48 GB for a 0.5B model; the need was ~0.4 GB.
 UNIFIED_KV_HEADROOM = 2.0
 
 
 def kv_cache_need_mb(estimate: VllmEstimate, config: SessionConfig) -> float | None:
-    """Ayarin tasiyabilecegi en buyuk KV (MB): `max_num_seqs` dizi tam boyda, iki kat."""
+    """Largest KV (MB) the settings can carry: `max_num_seqs` full-length sequences, doubled."""
     if estimate.kv_cache_mb <= 0 or estimate.context_tokens <= 0:
         return None
     per_token = estimate.kv_cache_mb / estimate.context_tokens
@@ -125,13 +126,14 @@ def kv_cache_need_mb(estimate: VllmEstimate, config: SessionConfig) -> float | N
 def unified_memory_plan(
     estimate: VllmEstimate, fraction: float, config: SessionConfig, *, explicit: bool
 ) -> tuple[float | None, float]:
-    """Birlesik bellekte (KV MB, oturumun tutacagi pay).
+    """On unified memory (KV MB, share the session will hold).
 
-    Ayrik GPU'da motorun payini doldurmasi olagandir (bellek kartindir).
-    Birlesik bellekte ayni bellek egitimle ve isletim sistemiyle paylasilir:
-    KV ihtiyac kadar ayrilir ve oturum yalnizca gerekeni tutar, boylece
-    oturum acikken baslayan isin CUDA tavani gereksiz dusmez. Pay elle
-    verildiyse (`explicit`) KV o payi doldurur: kullanicinin istegi.
+    On a discrete GPU it is normal for the engine to fill its share (the memory is
+    the card's). On unified memory the same memory is shared with training and the
+    operating system: KV is reserved only as needed and the session holds only what
+    it needs, so the CUDA cap of a job started while the session is open does not
+    drop needlessly. If the share was given manually (`explicit`) KV fills that
+    share: it is what the user asked for.
     """
     from app.services.inference_capacity import FRACTION_STEP, VLLM_ESTIMATE_MARGIN
 
@@ -148,15 +150,15 @@ def unified_memory_plan(
     return kv_mb, min(fraction, reserved)
 
 
-# TensorRT-LLM agirliklari once CPU bellegine yukler (safetensors tamami), sonra
-# GPU'ya tasir. Canli (2026-10-13, RTX 4060, Qwen2.5-1.5B): agirliklardan once
-# ana surec ~1,0 GB, MPI iscisi ~1,6 GB; 4.126 MB sinirla isci 2,88 GB'lik
-# dosyayi yuklerken OOMKilled oldu.
+# TensorRT-LLM first loads the weights into CPU memory (all safetensors), then
+# moves them to the GPU. Live (2026-10-13, RTX 4060, Qwen2.5-1.5B): before the
+# weights the main process took ~1.0 GB and the MPI worker ~1.6 GB; with a 4,126 MB
+# limit the worker was OOMKilled while loading the 2.88 GB file.
 TRTLLM_HOST_BASE_MB = 2700
 
 
 def trtllm_host_mb(source: dict[str, Any], config: SessionConfig) -> int | None:
-    """TensorRT-LLM oturumunun yuklenirken istedigi host RAM (MB); bilinmiyorsa None."""
+    """Host RAM (MB) a TensorRT-LLM session asks for while loading; None if unknown."""
     from app.services.inference_capacity import MIB, bytes_per_parameter
 
     params = source.get("param_count")
@@ -175,7 +177,7 @@ def engine_image(engine: str) -> str:
 
 
 def present_engines(images: list[str] | None) -> list[str]:
-    """Dugumun bildirdigi imajlara gore kullanilabilen uretim motorlari."""
+    """Generation engines usable given the images the node reports."""
     engines = [VLLM]
     present = set(images or [])
     if settings.inference_trtllm_image in present:
@@ -186,7 +188,7 @@ def present_engines(images: list[str] | None) -> list[str]:
 
 
 async def available_engines(session: AsyncSession) -> list[str]:
-    """Bu kurulumda metin ureten oturumun acilabilecegi motorlar."""
+    """Engines on which a text-generating session can be opened in this install."""
     from app.services import inference, nodes
 
     engine = inference.engine_for(settings.compute_provider)
@@ -195,21 +197,21 @@ async def available_engines(session: AsyncSession) -> list[str]:
     node = await nodes.current_node(session)
     meta = getattr(node, "meta_json", None) or {}
     if engine != VLLM:
-        # Mac: transformers her zaman; GGUF icin host'ta llama-server bulunduysa.
+        # Mac: transformers always; for GGUF, if llama-server was found on the host.
         return [engine, LLAMACPP] if meta.get(NODE_META_LLAMA_SERVER) else [engine]
     images = meta.get(NODE_META_IMAGES)
     return present_engines(images if isinstance(images, list) else None)
 
 
 def unsupported_settings(config: SessionConfig) -> list[str]:
-    """TensorRT-LLM'de uygulanamayan, varsayilanindan degistirilmis ayarlar."""
+    """Settings changed from their defaults that TensorRT-LLM cannot apply."""
     return [
         name for name, default in TRTLLM_UNSUPPORTED.items() if getattr(config, name) != default
     ]
 
 
 def serves_full_model(source: dict[str, Any]) -> bool:
-    """Kaynak tam model mi (TensorRT-LLM yalnizca bunu sunar)."""
+    """Is the source a full model (TensorRT-LLM serves only this)."""
     if source.get("pooling_mode"):
         return False
     if source.get("kind") == "base_model":
@@ -222,7 +224,7 @@ class EngineDecision:
     engine: str
     requested: str
     reason: str
-    # Motor basina olculen en iyi verim: {"vllm": {"tok_s", "concurrency"}, ...}
+    # Best measured throughput per engine: {"vllm": {"tok_s", "concurrency"}, ...}
     measured: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     compared_at: int | None = None
 
@@ -237,7 +239,7 @@ class EngineDecision:
 
 
 def _level_throughput(results: dict[str, Any]) -> dict[int, float]:
-    """Olcumun seviye basina toplam cikti verimi (yalnizca basarili istekli seviyeler)."""
+    """Total output throughput per level of a measurement (only levels with successful requests)."""
     found: dict[int, float] = {}
     for level in (results or {}).get("levels") or []:
         try:
@@ -257,7 +259,7 @@ async def measured_throughput(
     model_version_id: uuid.UUID | None,
     weights: str | None,
 ) -> dict[str, dict[int, float]]:
-    """Ayni modelin (ve ayni agirligin) motor basina, seviye basina en iyi verimi."""
+    """Best throughput per engine and per level for the same model (and the same weights)."""
     stmt = (
         select(
             InferenceSession.engine, InferenceSession.source_json, InferenceBenchmark.results_json
@@ -288,9 +290,9 @@ async def measured_throughput(
 
 
 def compare(measured: dict[str, dict[int, float]]) -> tuple[str, int | None]:
-    """Iki motorun da olculdugu en yuksek es zamanlilikta karar; olcum yoksa vLLM.
+    """Decision at the highest concurrency measured on both engines; vLLM if not measured.
 
-    TensorRT-LLM yalnizca `TRTLLM_MIN_GAIN` kadar hizliysa secilir.
+    TensorRT-LLM is picked only if it is `TRTLLM_MIN_GAIN` faster.
     """
     common = set(measured.get(VLLM, {})) & set(measured.get(TRTLLM, {}))
     if not common:
@@ -301,7 +303,7 @@ def compare(measured: dict[str, dict[int, float]]) -> tuple[str, int | None]:
 
 
 def _summary(measured: dict[str, dict[int, float]]) -> dict[str, dict[str, Any]]:
-    """Karar kaydina yazilan ozet: motor basina en yuksek seviyedeki verim."""
+    """Summary written to the decision record: throughput at the highest level per engine."""
     out: dict[str, dict[str, Any]] = {}
     for engine, levels in measured.items():
         top = max(levels)
@@ -318,7 +320,7 @@ async def choose(
     base_model_id: uuid.UUID | None,
     model_version_id: uuid.UUID | None,
 ) -> EngineDecision:
-    """Metin ureten oturumun motoru. Uygulanamayan acik secim 422."""
+    """Engine of a text-generating session. An explicit choice that cannot apply is 422."""
     available = await available_engines(session)
     if requested == VLLM:
         return EngineDecision(VLLM, requested, REASON_REQUESTED)

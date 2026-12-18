@@ -70,7 +70,7 @@ const SECTION = {
 
 const NAME_FIELD_ID = 'training-job-name'
 
-/** Sablonun `dataset_format` alani varsa kabul ettigi degerler. */
+/** Values accepted by the template's `dataset_format` field, if it has one. */
 function formatOptions(property: JsonSchemaProperty | undefined): string[] {
   if (!property) return []
   if (property.enum) return property.enum
@@ -88,17 +88,17 @@ function jumpTo(id: string) {
 }
 
 /**
- * Yeni egitim: gorev-oncelikli, bolumlu tek sayfa (R5).
+ * New training: a task-first, sectioned single page (R5).
  *
- * Sihirbaz degil: on-ucus ve VRAM her degisiklikte canli, kullanici
- * ayarla sonucu ayni anda gorur. Sagdaki yapiskan ozet kontrol listesini,
- * tahminleri ve "Kuyruga al"i tasir. `?from=<jobId>` bir isi klonlar,
- * `?dataset=<id>` veri setini (ve onu kabul eden sablonu) onceden secer.
+ * Not a wizard: preflight and VRAM are live on every change, so the user
+ * sees the setting and the result at once. The sticky summary on the right
+ * holds the checklist, the estimates and "Kuyruga al". `?from=<jobId>` clones
+ * a job, `?dataset=<id>` preselects the dataset (and a template that accepts it).
  */
-/** Sunucunun varsayilan kuyruk onceligi (`JobCreate.priority`). */
+/** The server's default queue priority (`JobCreate.priority`). */
 const PRIORITY_DEFAULT = 100
 
-/** 1-1000 arasi tam sayi; gecersizse null (form gonderilmez). */
+/** Integer between 1-1000; null if invalid (the form is not submitted). */
 function parsePriority(text: string): number | null {
   const value = Number(text)
   return text.trim() !== '' && Number.isInteger(value) && value >= 1 && value <= 1000 ? value : null
@@ -106,7 +106,7 @@ function parsePriority(text: string): number | null {
 
 export default function NewTrainingPage() {
   const { t } = useTranslation()
-  // Veri seti olusturma `dataset:write` ister; yetkisi olmayana eylem gosterilmez.
+  // Creating a dataset needs `dataset:write`; the action is hidden from users without it.
   const canAddData = useAuthStore((state) => state.can('dataset:write'))
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -114,9 +114,9 @@ export default function NewTrainingPage() {
   const datasetParam = searchParams.get('dataset') || undefined
   const projectId = useUiStore((state) => state.activeProjectId)
   const setActiveProject = useUiStore((state) => state.setActiveProject)
-  // Klon ya da "Bu veriyle egit" baska bir projenin kaydina isaret ediyorsa
-  // form o projenin baglaminda acilir; aksi halde veri seti listede
-  // gorunmez ve is yanlis projede kuyruga alinirdi.
+  // If a clone or "Bu veriyle egit" points to a record in another project,
+  // the form opens in that project's context; otherwise the dataset would
+  // not show in the list and the job would be queued in the wrong project.
   const [projectSwitched, setProjectSwitched] = useState(false)
   const adoptRecordProject = useCallback(
     (recordProjectId: string | undefined) => {
@@ -138,19 +138,19 @@ export default function NewTrainingPage() {
 
   const [name, setName] = useState('')
   const [priorityText, setPriorityText] = useState(String(PRIORITY_DEFAULT))
-  // Birden fazla GPU'lu makinede kart; null = Otomatik (secici tek kartta gorunmez).
+  // Card on machines with more than one GPU; null = Automatic (the picker is hidden on one card).
   const [deviceIndex, setDeviceIndex] = useState<number | null>(null)
   const { data: gpuDevices } = useGpuDevices()
   const [datasetId, setDatasetId] = useState('')
   const [versionId, setVersionId] = useState('')
   const [baseModelId, setBaseModelId] = useState('')
-  // Onceki bir versiyonun agirliklarindan baslatma (SFT -> DPO).
-  // Bos = katalogdaki taban modelden sifirdan basla.
+  // Start from the weights of an earlier version (SFT -> DPO).
+  // Empty = start from scratch from the catalog base model.
   const [initFromVersionId, setInitFromVersionId] = useState('')
   const [modelName, setModelName] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [config, setConfig] = useState<Record<string, unknown>>({})
-  // Klonlanan isin config'i: sablon yuklendiginde varsayilanlarin USTUNE yazilir.
+  // The cloned job's config: written OVER the defaults once the template loads.
   const [configSeed, setConfigSeed] = useState<{
     templateKey: string
     config: Record<string, unknown>
@@ -158,19 +158,18 @@ export default function NewTrainingPage() {
   const [preview, setPreview] = useState<TokenizationPreview | null>(null)
   const [previewApproved, setPreviewApproved] = useState(false)
   const [preflightResult, setPreflightResult] = useState<TrainingPreflight | null>(null)
-  // On-ucus istegi reddedildiyse (or. aralik disi deger) nedeni: eskiden
-  // hata yutuluyor, kullanici yalnizca kapali bir "Kuyruga al" goruyordu.
+  // Why the preflight request was rejected (e.g. an out-of-range value): the
+  // error used to be swallowed and the user only saw a disabled "Kuyruga al".
   const [preflightError, setPreflightError] = useState<ApiError | null>(null)
   const [runPreview, setRunPreview] = useState<RunPreview | null>(null)
-  // Kuyruga alma reddi "Kuyruga al"in yaninda (yapiskan ozet), onizleme reddi
-  // onizleme panelinde gosterilir. Eskiden ikisi de uzun formun EN USTUNDE
-  // tek bir uyariydi: asagida tiklayan kullanici nedeni gormuyordu.
+  // The queueing rejection is shown next to "Kuyruga al" (sticky summary), the
+  // preview rejection in the preview panel. Both used to be a single alert at
+  // the VERY TOP of the long form: a user clicking further down did not see why.
   const [error, setError] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [codeOpen, setCodeOpen] = useState(false)
 
-  // Zincirlenebilir versiyonlari SUNUCU secer; arayuz kurali kendi
-  // icinde tekrarlamaz.
+  // The SERVER picks the chainable versions; the UI does not repeat the rule itself.
   const { data: chainCandidates } = useInitFromCandidates({
     projectId,
     templateKey,
@@ -187,9 +186,9 @@ export default function NewTrainingPage() {
     return items
   }, [datasets, paramDataset])
 
-  // Sablonun kabul ettigi formatlar + modalite. Ikisi birden aranir: IMDB de
-  // metin, SFT sablonu da metin; ama formati sablonun kabul ettikleri
-  // arasinda degil.
+  // Formats accepted by the template + modality. Both are checked: IMDB is
+  // text and the SFT template is text too, but its format is not among the
+  // ones the template accepts.
   const compatibleDatasets = useMemo(
     () => (template ? knownDatasets.filter((dataset) => acceptsDataset(template, dataset)) : []),
     [knownDatasets, template],
@@ -204,9 +203,9 @@ export default function NewTrainingPage() {
   const tokenizationPreview = useTokenizationPreview()
   const createJob = useCreateJob()
 
-  /* ------------------------------ Klon (?from=) ----------------------------- */
+  /* ------------------------------ Clone (?from=) ---------------------------- */
 
-  // Donanim sayfasindan: sablon, taban model ve onerilen konfigurasyon (`?template=`).
+  // From the hardware page: template, base model and recommended config (`?template=`).
   const prefillApplied = useRef(false)
   useEffect(() => {
     if (prefillApplied.current || cloneFromId || templates.length === 0) return
@@ -223,7 +222,7 @@ export default function NewTrainingPage() {
   const cloneApplied = useRef(false)
   useEffect(() => {
     if (cloneApplied.current || !cloneJob || templates.length === 0) return
-    // Veri setini bulmak icin versiyonun hangi veri setine ait oldugu gerekir.
+    // Finding the dataset needs the dataset the version belongs to.
     if (cloneJob.dataset_version_id && cloneVersion.isLoading) return
     cloneApplied.current = true
     adoptRecordProject(cloneJob.project_id)
@@ -235,7 +234,7 @@ export default function NewTrainingPage() {
     setBaseModelId(cloneJob.base_model_id ?? '')
   }, [cloneJob, cloneVersion.isLoading, cloneVersion.data, templates.length, t, adoptRecordProject])
 
-  /* --------------------------- Veri seti (?dataset=) ------------------------ */
+  /* --------------------------- Dataset (?dataset=) -------------------------- */
 
   const datasetParamApplied = useRef(false)
   useEffect(() => {
@@ -252,12 +251,12 @@ export default function NewTrainingPage() {
     setVersionId('')
   }, [paramDataset, templates, templateKey, adoptRecordProject])
 
-  /* ------------------------- Sablon -> varsayilanlar ------------------------ */
+  /* ------------------------- Template -> defaults --------------------------- */
 
-  // Varsayilanlar SUNUCUDA bu makineye gore duzeltilmis semadan gelir
-  // (MPS'te 4-bit yerine bf16 LoRA). Sablon nesnesinin kimligi degil
-  // anahtari izlenir: arka planda tazelenen liste kullanicinin ayarlarini
-  // sifirlamamali.
+  // Defaults come from the schema the SERVER adjusted for this machine
+  // (bf16 LoRA instead of 4-bit on MPS). The template object's key is
+  // tracked, not its identity: a list refreshed in the background must not
+  // reset the user's settings.
   const templateReady = Boolean(template)
   useEffect(() => {
     if (!template) return
@@ -268,8 +267,8 @@ export default function NewTrainingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [templateKey, templateReady, configSeed])
 
-  // Sablon degisince uyumsuz kalan veri seti birakilir; aksi halde listede
-  // gorunmeyen bir secim on-ucusa gonderilirdi.
+  // When the template changes, a dataset that no longer fits is dropped;
+  // otherwise a selection not visible in the list would go to preflight.
   useEffect(() => {
     if (!template || !selectedDataset) return
     if (!acceptsDataset(template, selectedDataset)) {
@@ -278,7 +277,7 @@ export default function NewTrainingPage() {
     }
   }, [template, selectedDataset])
 
-  // Sablon formati config'te de tasiyorsa (SFT) veri setininkiyle esitlenir.
+  // If the template format also lives in the config (SFT), it is set to the dataset's.
   const datasetFormatProperty = template?.config_schema.properties?.dataset_format
   useEffect(() => {
     const format = selectedDataset?.dataset_format
@@ -300,16 +299,16 @@ export default function NewTrainingPage() {
     }
   }, [readyVersions, versionId])
 
-  /* ------------------------------ On-ucus (canli) --------------------------- */
+  /* ------------------------------ Preflight (live) -------------------------- */
 
-  // Her degisiklikte on-ucus kontrolu (Bolum 8.1): canli VRAM gostergesi.
+  // Preflight check on every change (Section 8.1): live VRAM gauge.
   //
-  // Bagimlilik listesi TAM tutulur (eslint-disable yok). Eskiden kural
-  // susturuluyordu ve "onceki versiyondan basla" (`initFromVersionId`)
-  // listeden kacabiliyordu: secim degisince on-ucus ve config onizlemesi
-  // eski girdiyle kaliyordu (BUG-ui-18). `mutateAsync` TanStack Query'de
-  // kararlidir; sablon nesnesi yerine `templateReady` izlenir (arka planda
-  // tazelenen liste gereksiz istek atmasin).
+  // The dependency list is kept COMPLETE (no eslint-disable). The rule used
+  // to be silenced and "start from an earlier version" (`initFromVersionId`)
+  // could slip out of the list: when the selection changed, preflight and the
+  // config preview stayed on the old input (BUG-ui-18). `mutateAsync` is
+  // stable in TanStack Query; `templateReady` is tracked instead of the
+  // template object (a list refreshed in the background must not send extra requests).
   const runPreflight = preflight.mutateAsync
   const runConfigPreview = previewConfig.mutateAsync
   useEffect(() => {
@@ -334,8 +333,8 @@ export default function NewTrainingPage() {
           setPreflightError(error instanceof ApiError ? error : null)
         })
 
-      // Konteynere gidecek config de ayni anda tazelenir: kullanici formu
-      // degistirirken arkada ne olustugunu es zamanli gorur.
+      // The config that goes to the container is refreshed at the same time: while
+      // changing the form, the user sees what is built behind it in sync.
       runConfigPreview(body)
         .then(setRunPreview)
         .catch(() => setRunPreview(null))
@@ -354,9 +353,9 @@ export default function NewTrainingPage() {
     runConfigPreview,
   ])
 
-  // Zincirleme kaynagi artik gecerli degilse (sablon zincirlemeyi
-  // desteklemiyor ya da sunucu bu taban model icin o versiyonu aday
-  // saymiyor) secim birakilir; gorunmeyen bir secim on-ucusa gitmesin.
+  // If the chaining source is no longer valid (the template does not support
+  // chaining, or the server no longer counts that version as a candidate for
+  // this base model), the selection is dropped; a hidden selection must not go to preflight.
   const supportsInitFrom = Boolean(template?.supports_init_from)
   useEffect(() => {
     if (!initFromVersionId) return
@@ -397,8 +396,8 @@ export default function NewTrainingPage() {
   }
 
   const requiresPreview = template?.requires_tokenization_preview ?? false
-  // Satirlarin yarisindan fazlasinin cevabi kesiliyorsa egitim betigi zaten
-  // durur (data_error): kuyruga alip dakikalar sonra dusmesi yerine burada durulur.
+  // If more than half of the rows have their answer truncated, the training script
+  // stops anyway (data_error): stop here instead of queueing and failing minutes later.
   const previewUnlearnable = (preview?.length_stats.no_loss_ratio ?? 0) > MAX_UNLEARNABLE_RATIO
   const previewReady =
     !requiresPreview || (preview !== null && previewApproved && !previewUnlearnable)
@@ -434,7 +433,7 @@ export default function NewTrainingPage() {
     }
   }
 
-  // Ctrl/Cmd+Enter: yalnizca form kuyruga alinabilir durumdayken.
+  // Ctrl/Cmd+Enter: only while the form can be queued.
   const submitRef = useRef({ canSubmit, handleSubmit })
   submitRef.current = { canSubmit, handleSubmit }
   useEffect(() => {
@@ -455,14 +454,14 @@ export default function NewTrainingPage() {
   const mixable = Boolean(template?.config_schema.properties?.[MIX_VERSION_FIELD])
   const hiddenFields = [
     ...(datasetFormatProperty ? ['dataset_format'] : []),
-    // Talimat koruma karisimi kendi panelinde (veri seti seciciyle).
+    // The instruction-retention mix has its own panel (with the dataset picker).
     ...(mixable ? [MIX_VERSION_FIELD, MIX_RATIO_FIELD] : []),
   ]
   const counts = template ? fieldCounts(template.config_schema, hiddenFields, config) : null
   const hardwareOverrides = template?.hardware_defaults?.overrides ?? {}
   const hardware = template?.hardware_defaults
 
-  // Kullanicinin henuz secmedigi seyler: hata degil, eksik (R5a).
+  // Things the user has not picked yet: not errors, missing items (R5a).
   const checklist: ChecklistItem[] = [
     ...(!projectId
       ? [{ key: 'project', label: t('trainingForm.checklist.project'), done: false }]
@@ -564,7 +563,7 @@ export default function NewTrainingPage() {
           },
         ]
       : []),
-    // Isin GERCEKTEN kosacagi arka uc (auto'nun cozumu); is kaydina bu yazilir.
+    // The backend the job will ACTUALLY run (auto's resolution); this is written to the job record.
     ...(preflightResult?.training_backend?.backend
       ? [
           {
@@ -769,8 +768,8 @@ export default function NewTrainingPage() {
                     value={baseModelId}
                     onChange={setBaseModelId}
                   />
-                  {/* Zincirleme. Hangi sablonlarin destekledigini arayuz KENDI
-                      icinde listelemez; sunucuya sorar (`supports_init_from`). */}
+                  {/* Chaining. The UI does not list ITSELF which templates support
+                      it; it asks the server (`supports_init_from`). */}
                   {template.supports_init_from && (
                     <Field label={t('training.initFrom')} hint={t('training.initFromHint')}>
                       <Select
@@ -940,7 +939,7 @@ function SectionTitle({ n, label }: { n: number; label: string }) {
   )
 }
 
-/** Bolumler arasi gezinme; tamamlanma durumu formdan hesaplanir. */
+/** Navigation between sections; completion state is computed from the form. */
 function StepRail({
   steps,
   label,
@@ -992,8 +991,8 @@ interface ConfigFieldError {
 }
 
 /**
- * On-ucusun reddi: sablon yapilandirmasi gecersizse hangi alanin neden
- * gecersiz oldugu (sunucunun `detail.fields` ozeti) arayuz dilinde yazilir.
+ * Preflight rejection: if the template config is invalid, which field is
+ * invalid and why (the server's `detail.fields` summary) is written in the UI language.
  */
 function PreflightErrorAlert({ error }: { error: ApiError }) {
   const { t, i18n } = useTranslation()

@@ -1,9 +1,9 @@
-"""Kurulum profilleri: scripts/compose.sh ve scripts/init_env.sh.
+"""Install profiles: scripts/compose.sh and scripts/init_env.sh.
 
-Ofis ici kullanim: DGX Spark ofis sunucusu, NVIDIA is istasyonu, Mac/Arch
-gelistirme. Bir kez secilen profil .env'e yazilir; run.sh, make ve yedek /
-geri yukleme ayni katmanlari kullanir. Betikler gecici bir .env ile
-calistirilir (AKORT_ENV_FILE); depodaki .env'e dokunulmaz.
+In-office use: DGX Spark office server, NVIDIA workstation, Mac/Arch
+development. The profile chosen once is written to .env; run.sh, make and backup /
+restore use the same layers. The scripts are run with a temporary .env
+(AKORT_ENV_FILE); the repo's .env is not touched.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def _layers(env_file: Path, **extra: str) -> list[str]:
     return [Path(item).name for item in result.stdout.split() if item != "-f"]
 
 
-# --- compose.sh: profil -> katmanlar ------------------------------------------
+# --- compose.sh: profile -> layers --------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -83,7 +83,7 @@ def test_the_profile_decides_the_compose_layers(
 
 
 def test_the_data_dir_layer_is_added_last_whenever_it_is_configured(tmp_path: Path) -> None:
-    """Eskiden yalnizca `DATADIR=1` verilince ekleniyordu; `make up` ve restore unutuyordu."""
+    """Previously added only when `DATADIR=1` was given; `make up` and restore forgot it."""
     env_file = tmp_path / ".env"
     env_file.write_text(
         "AKORT_PROFILE=spark\nAKORT_DATA_DIR=/srv/akort\nAKORT_HOST_METRICS=1\n",
@@ -108,7 +108,7 @@ def test_the_tls_layer_follows_the_setting_and_comes_before_the_data_dir(tmp_pat
 def test_local_model_layers_follow_their_settings_and_come_before_the_data_dir(
     tmp_path: Path,
 ) -> None:
-    """Yerel model dizinleri host'taki ayni yolla baglanir (GitHub #4)."""
+    """Local model directories are mounted at the same path as on the host (GitHub #4)."""
     env_file = tmp_path / ".env"
     env_file.write_text(
         "AKORT_PROFILE=nvidia\nLOCAL_MODELS_DIR=/srv/models\n"
@@ -142,7 +142,7 @@ def test_an_existing_install_gets_the_directory_once_and_keeps_an_opt_out(
     env_file.write_text("AKORT_PROFILE=nvidia\nSECRET_KEY=" + "a" * 64 + "\n", encoding="utf-8")
     assert _run(INIT_ENV, env_file).returncode == 0
     assert _values(env_file)["LOCAL_MODELS_DIR"] == str(tmp_path / "volumes" / "models")
-    # Kullanici kapattiysa (bos) sonraki calistirma geri acmaz.
+    # If the user turned it off (empty), the next run does not turn it back on.
     text = env_file.read_text(encoding="utf-8")
     env_file.write_text(
         re.sub(r"^LOCAL_MODELS_DIR=.*$", "LOCAL_MODELS_DIR=", text, flags=re.M), encoding="utf-8"
@@ -175,7 +175,7 @@ def test_every_entry_point_uses_the_same_compose_wrapper() -> None:
     assert "COMPOSE_GPU" not in makefile and "COMPOSE_SPARK" not in makefile
 
 
-# --- init_env.sh: ilk kurulum ve mevcut .env ------------------------------------
+# --- init_env.sh: first install and existing .env -------------------------------
 
 
 def test_an_office_spark_install_gets_random_secrets_and_opens_to_the_lan(
@@ -188,8 +188,8 @@ def test_an_office_spark_install_gets_random_secrets_and_opens_to_the_lan(
     assert values["AKORT_PROFILE"] == "spark"
     assert values["COMPUTE_PROVIDER"] == "local-docker"
     assert values["AKORT_LAN_BIND"] == "0.0.0.0"
-    # Ag icine acik kurulumda TLS varsayilan olarak acik: tarayici S3'e
-    # HTTPS vekiliyle ulasir, MinIO'nun duz portu yalnizca yerel kalir.
+    # In an install open to the network TLS is on by default: the browser reaches S3
+    # through the HTTPS proxy, MinIO's plain port stays local only.
     assert values["AKORT_TLS"] == "1"
     assert values["S3_PUBLIC_ENDPOINT"] == "https://akort.ofis:9443"
     assert values["CORS_ORIGINS"] == "https://akort.ofis"
@@ -208,11 +208,11 @@ def test_an_office_spark_install_gets_random_secrets_and_opens_to_the_lan(
         assert "change-me" not in values[key], key
         assert values[key] not in {"admin12345", "akort123!."}, key
     assert values["TRAINING_NETWORK"] == "akort_egress"
-    # Saklanan sirlarin anahtari oturum anahtarindan ayri.
+    # The key for stored secrets is separate from the session key.
     assert values["ENCRYPTION_KEY"] != values["SECRET_KEY"]
-    # Yalnizca sahibi okuyabilir.
+    # Only the owner can read it.
     assert (env_file.stat().st_mode & 0o077) == 0
-    # Ilk admin parolasi bir kez soylenir.
+    # The first admin password is told once.
     assert values["SEED_ADMIN_PASSWORD"] in result.stdout
 
 
@@ -246,12 +246,12 @@ def test_an_office_install_can_opt_out_of_tls(tmp_path: Path) -> None:
     assert values["AKORT_TLS"] == "0"
     assert values["S3_PUBLIC_ENDPOINT"] == "http://gpu-1:9000"
     assert values["CORS_ORIGINS"] == "http://gpu-1:8080"
-    # Tarayici imzali adresle dogrudan MinIO'ya gider: S3 portu ag icine acik.
+    # The browser goes straight to MinIO with a signed URL: the S3 port is open to the network.
     assert values["AKORT_S3_BIND"] == "0.0.0.0"
 
 
 def test_turning_tls_on_and_off_rewrites_the_addresses(tmp_path: Path) -> None:
-    """Var olan kurulumda --tls / --no-tls: sirlar ayni, adresler yeni semayla."""
+    """--tls / --no-tls on an existing install: same secrets, addresses with the new scheme."""
     env_file = tmp_path / ".env"
     assert (
         _run(INIT_ENV, env_file, "--profile", "spark", "--host", "gpu-1", "--no-tls").returncode
@@ -267,7 +267,7 @@ def test_turning_tls_on_and_off_rewrites_the_addresses(tmp_path: Path) -> None:
     assert values["AKORT_S3_BIND"] == "127.0.0.1"
     assert values["SECRET_KEY"] == before["SECRET_KEY"]
 
-    # Yerel gelistirme makinesinde de denenebilir; 443 dolu olabilir.
+    # Can be tried on a local development machine too; 443 may be in use.
     local = tmp_path / "local.env"
     assert _run(INIT_ENV, local, "--profile", "mac").returncode == 0
     with local.open("a", encoding="utf-8") as handle:
@@ -283,7 +283,7 @@ def test_turning_tls_on_and_off_rewrites_the_addresses(tmp_path: Path) -> None:
 
 
 def test_an_existing_env_keeps_its_secrets(tmp_path: Path) -> None:
-    """Veritabani mevcut parolayla kuruldu: parolayi degistirmek kurulumu bozar."""
+    """The database was set up with the existing password: changing it breaks the install."""
     env_file = tmp_path / ".env"
     assert _run(INIT_ENV, env_file, "--profile", "nvidia").returncode == 0
     before = _values(env_file)
@@ -299,8 +299,8 @@ def test_an_existing_env_keeps_its_secrets(tmp_path: Path) -> None:
 def test_an_existing_install_gets_a_redis_password_and_the_egress_network(
     tmp_path: Path,
 ) -> None:
-    """Redis parolasi veriye bagli degildir: var olan kuruluma da eklenir. Eski
-    TRAINING_NETWORK (worker'in agi: Postgres, Redis) yeni aga tasinir."""
+    """The Redis password is not tied to the data: it is added to an existing install too. The
+    old TRAINING_NETWORK (the worker's network: Postgres, Redis) moves to the new network."""
     env_file = tmp_path / ".env"
     env_file.write_text(
         "AKORT_PROFILE=nvidia\nSECRET_KEY=" + "a" * 64 + "\nTRAINING_NETWORK=akort_internal\n",
@@ -312,7 +312,7 @@ def test_an_existing_install_gets_a_redis_password_and_the_egress_network(
     assert len(values["REDIS_PASSWORD"]) >= 24
     assert values["TRAINING_NETWORK"] == "akort_egress"
     assert values["SECRET_KEY"] == "a" * 64
-    # Ikinci calistirma parolayi degistirmez.
+    # A second run does not change the password.
     assert _run(INIT_ENV, env_file).returncode == 0
     assert _values(env_file)["REDIS_PASSWORD"] == values["REDIS_PASSWORD"]
 
@@ -322,8 +322,8 @@ def test_opening_an_old_default_install_to_the_lan_warns(tmp_path: Path) -> None
     env_file.write_text((REPO / ".env.example").read_text(encoding="utf-8"), encoding="utf-8")
     result = _run(INIT_ENV, env_file, "--lan", "--host", "gpu-1")
     assert result.returncode == 0, result.stderr
-    # Ornekteki yonetici parolasi ofis makinelerinin ortak parolasidir (kullanici
-    # karari, 2026-10-25); uyari veriye bagli varsayilan sirlar icindir.
+    # The admin password in the example is the shared password of the office machines (user
+    # decision, 2026-10-25); the warning is for default secrets tied to the data.
     assert "POSTGRES_PASSWORD" in result.stderr and "MINIO_ROOT_PASSWORD" in result.stderr
 
 
@@ -341,7 +341,7 @@ def _published(env_file: Path) -> dict[tuple[str, str], str | None]:
 @pytest.mark.parametrize(
     ("tls", "lan_ports"),
     [
-        # HTTPS: 80 yalnizca yonlendirir; S3 web konteynerindeki vekilden (9443).
+        # HTTPS: 80 only redirects; S3 via the proxy in the web container (9443).
         ("--tls", {("web", "80"), ("web", "443"), ("web", "9443")}),
         ("--no-tls", {("web", "80"), ("minio", "9000")}),
     ],
@@ -357,14 +357,14 @@ def test_only_the_web_ui_and_s3_api_are_reachable_from_the_office_network(
     for key in (("api", "8000"), ("minio", "9001"), ("minio", "9000")):
         if key not in lan_ports:
             assert published[key] == "127.0.0.1", key
-    # MLflow istege bagli (ADR-0019): yeni kurulumda kapali.
+    # MLflow is optional (ADR-0019): off in a new install.
     assert ("mlflow", "5000") not in published
 
 
 @needs_compose
 def test_mlflow_starts_only_when_the_platform_points_at_it(tmp_path: Path) -> None:
-    """Tek ayar: MLFLOW_TRACKING_URI. compose.sh profili kendisi acar ve
-    `.env`'deki COMPOSE_PROFILES ile komut satirindaki `--profile`'i korur."""
+    """A single setting: MLFLOW_TRACKING_URI. compose.sh turns the profile on itself and
+    keeps COMPOSE_PROFILES from `.env` and `--profile` from the command line."""
     env_file = tmp_path / ".env"
     assert _run(INIT_ENV, env_file, "--profile", "spark", "--host", "gpu-1").returncode == 0
 
@@ -378,11 +378,11 @@ def test_mlflow_starts_only_when_the_platform_points_at_it(tmp_path: Path) -> No
         handle.write("MLFLOW_TRACKING_URI=http://mlflow:5000\nCOMPOSE_PROFILES=monitoring\n")
     enabled = services()
     assert {"mlflow", "prometheus", "alertmanager"} <= enabled
-    # Komut satirindaki profil COMPOSE_PROFILES'i ezmez, birlesir.
+    # A profile on the command line does not override COMPOSE_PROFILES; they merge.
     assert {"mlflow", "prometheus"} <= services("--profile", "monitoring")
     with env_file.open("a", encoding="utf-8") as handle:
         handle.write("MLFLOW_TRACKING_URI=http://mlflow-dis.ofis:5000\n")
-    # Baska bir MLflow sunucusu: platformun servisi baslamaz.
+    # Another MLflow server: the platform's service does not start.
     assert "mlflow" not in services()
 
 
@@ -390,7 +390,7 @@ def test_mlflow_starts_only_when_the_platform_points_at_it(tmp_path: Path) -> No
 def test_an_existing_lan_install_without_the_new_s3_bind_keeps_s3_reachable(
     tmp_path: Path,
 ) -> None:
-    """Eski .env'de AKORT_S3_BIND yok: MinIO eskisi gibi AKORT_LAN_BIND'i izler."""
+    """An old .env has no AKORT_S3_BIND: MinIO follows AKORT_LAN_BIND as before."""
     env_file = tmp_path / ".env"
     env_file.write_text(
         "AKORT_PROFILE=nvidia\nAKORT_LAN_BIND=0.0.0.0\nREDIS_PASSWORD=x\nSECRET_KEY="
@@ -402,9 +402,9 @@ def test_an_existing_lan_install_without_the_new_s3_bind_keeps_s3_reachable(
 
 
 def test_a_duplicated_key_is_rewritten_once_and_the_new_value_wins(tmp_path: Path) -> None:
-    """Eski `make env` SECRET_KEY'i sona ekliyordu: iki tanimda sonuncusu gecerlidir.
+    """The old `make env` appended SECRET_KEY at the end: with two definitions the last one wins.
 
-    Ilk tanimi degistirip ikinciyi birakmak degisikligi etkisiz kilardi.
+    Changing the first definition and leaving the second would make the change ineffective.
     """
     env_file = tmp_path / ".env"
     env_file.write_text(
@@ -421,7 +421,7 @@ def test_a_duplicated_key_is_rewritten_once_and_the_new_value_wins(tmp_path: Pat
 
 
 def test_run_sh_refuses_a_profile_this_machine_cannot_run_before_writing(tmp_path: Path) -> None:
-    """x86_64 Linux'ta `--spark` istenirse .env'e YAZILMADAN durur."""
+    """On x86_64 Linux, asking for `--spark` stops WITHOUT WRITING to .env."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     uname = fake_bin / "uname"

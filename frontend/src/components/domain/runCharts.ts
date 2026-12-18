@@ -1,14 +1,14 @@
 /**
- * Kosu grafiklerinin plani: hangi seri hangi grafige duser (BUG-ui-10).
+ * Plan for the run charts: which series goes to which chart (BUG-ui-10).
  *
- * Bilesen dosyasindan ayri: saf fonksiyonlar test edilir ve hizli yenileme
- * (fast refresh) yalnizca bilesen ihrac eden dosyalarda calisir.
+ * Separate from the component file: the pure functions are tested, and fast
+ * refresh only works in files that export components.
  */
 import type { ChartSeries } from '@/components/charts/MetricChart'
 import type { MetricGroup } from '@/lib/metrics'
 import { isLossKey, splitRunSeries } from './lifecycle'
 
-/** Tum noktalari 0..1 araliginda: oran metrigi (f1, accuracy, precision...). */
+/** All points within 0..1: a ratio metric (f1, accuracy, precision...). */
 export function isUnitIntervalSeries(series: ChartSeries): boolean {
   return (
     series.points.length > 0 && series.points.every((point) => point.value >= 0 && point.value <= 1)
@@ -17,24 +17,24 @@ export function isUnitIntervalSeries(series: ChartSeries): boolean {
 
 export interface RunChartPlan {
   primary: ChartSeries | null
-  /** Birincil metrik loss ailesindense loss serileri onun grafigine eklenir. */
+  /** If the primary metric is in the loss family, the loss series join its chart. */
   primaryWithLoss: boolean
   loss: ChartSeries[]
-  /** Grup basina grafik listesi; her grafik ayni olcekteki serileri tasir. */
+  /** List of charts per group; each chart carries series on the same scale. */
   charts: Record<MetricGroup, ChartSeries[][]>
 }
 
 /**
- * Kural: tek eksen, ama olcekleri farkli metrikler ayni grafige konmaz.
- * - Birincil metrik (sunucuda belirlenir) kendi grafiginde.
- * - Loss ailesi (train/loss, eval/loss) tek grafikte.
- * - 0..1 araligindaki degerlendirme metrikleri tek grafikte; araligi
- *   asanlar (perplexity gibi) kendi kucuk grafiginde.
- * - Sistem/sayac metrikleri (`isSystemMetric`: total_flos, runtime,
- *   *_per_second, epoch, learning_rate, grad_norm) her biri kendi kucuk
- *   grafiginde; hicbiri kalite serileriyle ayni eksene cizilmez. Eskiden
- *   `train/total_flos` (~1e15) digerleriyle ayni eksendeydi: etiketler
- *   kesiliyor, kalite cizgileri sifira yapisiyordu.
+ * Rule: one axis, but metrics with different scales are not put on the same chart.
+ * - The primary metric (chosen on the server) in its own chart.
+ * - The loss family (train/loss, eval/loss) in one chart.
+ * - Evaluation metrics in the 0..1 range in one chart; those outside the
+ *   range (like perplexity) each in their own small chart.
+ * - System/counter metrics (`isSystemMetric`: total_flos, runtime,
+ *   *_per_second, epoch, learning_rate, grad_norm) each in their own small
+ *   chart; none is drawn on the same axis as the quality series. Previously
+ *   `train/total_flos` (~1e15) shared the axis with the others: labels were
+ *   cut off and the quality lines stuck to zero.
  */
 export function planRunCharts(
   series: ChartSeries[],

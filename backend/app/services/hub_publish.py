@@ -1,13 +1,13 @@
-"""Hugging Face Hub'a yayinlama kurallari.
+"""Rules for publishing to the Hugging Face Hub.
 
-Yayinlama geri alinamaz bir DISARIYA ACMA islemidir: depo silinse bile
-agirliklar indirilmis, onbelleklenmis ve indekslenmis olabilir. Bu yuzden
-diger export hedeflerinden daha sert kapilari vardir ve bu modul o kapilari
-tek yerde toplar.
+Publishing is an irreversible EXPOSURE operation: even if the repo is deleted, the
+weights may already have been downloaded, cached and indexed. So it has stricter
+gates than the other export targets, and this module gathers those gates in one
+place.
 
-Burada ag erisimi YOKTUR; yukleme islemi ayri bir konteynerde calisir
-(`akort/export-hf-hub:1`). Bu modul yalnizca "yayinlanabilir mi" sorusunu
-yanitlar ve konfigurasyonu dogrular.
+There is NO network access here; the upload runs in a separate container
+(`akort/export-hf-hub:1`). This module only answers "can it be published" and
+validates the configuration.
 """
 
 from __future__ import annotations
@@ -16,13 +16,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-# Hub depo adi: kullanici/organizasyon + depo adi. Her ikisi de harf, rakam,
-# tire, alt cizgi ve nokta icerebilir; 96 karakterle sinirlidir.
+# Hub repo name: user/organization + repo name. Both can contain letters, digits,
+# hyphens, underscores and dots; limited to 96 characters.
 _SEGMENT = r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}"
 REPO_ID_PATTERN = re.compile(rf"^{_SEGMENT}/{_SEGMENT}$")
 
-# Neyin yuklenecegi. Hepsi platformun zaten urettigi artifact'lerdir;
-# konteyner yeni bir seyi hesaplamaz, yalnizca yukler.
+# What gets uploaded. All of them are artifacts the platform already produces;
+# the container does not compute anything new, it only uploads.
 PublishSource = Literal["adapter", "merged", "gguf"]
 PUBLISH_SOURCES: tuple[PublishSource, ...] = ("adapter", "merged", "gguf")
 
@@ -45,7 +45,7 @@ class PublishBlocker:
 
 @dataclass(slots=True)
 class PublishReadiness:
-    """Yayinlama kapisinin sonucu."""
+    """Result of the publish gate."""
 
     can_publish: bool
     blockers: list[PublishBlocker] = field(default_factory=list)
@@ -60,8 +60,8 @@ class PublishReadiness:
 
 
 class PublishConfigError(ValueError):
-    """Gecersiz yayin ayari. `code` arayuz metninin anahtari (`errors.<kod>`);
-    ASCII Turkce mesaj API istemcileri icin yedektir."""
+    """Invalid publish setting. `code` is the key of the UI text (`errors.<code>`);
+    the ASCII Turkish message is a fallback for API clients."""
 
     def __init__(self, message: str, *, code: str, detail: dict[str, Any] | None = None) -> None:
         super().__init__(message)
@@ -70,7 +70,7 @@ class PublishConfigError(ValueError):
 
 
 def validate_repo_id(repo_id: str) -> str:
-    """`kullanici/depo` bicimini dogrular."""
+    """Validates the `user/repo` format."""
     value = (repo_id or "").strip().strip("/")
     if not value:
         raise PublishConfigError("Depo kimligi bos olamaz.", code="hub_repo_id_empty")
@@ -104,14 +104,15 @@ def evaluate_readiness(
     dossier_gaps: list[str],
     produces_adapter: bool | None = None,
 ) -> PublishReadiness:
-    """Bu versiyon Hub'a yayinlanabilir mi?
+    """Can this version be published to the Hub?
 
-    Kurallar diger export hedeflerinden daha kati; her biri geri alinamaz
-    bir hatayi onler.
+    The rules are stricter than for the other export targets; each one prevents an
+    irreversible mistake.
 
-    `produces_adapter`: versiyonu ureten sablon LoRA adapter'i uretiyor mu
-    (None = bilinmiyor). False ise 'adapter' kaynagi SUNULMAZ: tam model
-    checkpoint'inde adapter_config.json yoktur ve yayin konteynerde duser.
+    `produces_adapter`: whether the template that produced the version produces a
+    LoRA adapter (None = unknown). If False, the 'adapter' source is NOT OFFERED: a
+    full model checkpoint has no adapter_config.json and publishing fails in the
+    container.
     """
     blockers: list[PublishBlocker] = []
 
@@ -147,8 +148,8 @@ def evaluate_readiness(
         )
 
     if not base_license:
-        # Lisansi bilinmeyen bir modeli yayinlamak, baskalarina kullanim hakki
-        # olmayan agirliklar dagitmak anlamina gelebilir.
+        # Publishing a model with an unknown license can mean distributing weights
+        # others have no right to use.
         blockers.append(
             PublishBlocker(
                 code="base_license_unknown",
@@ -160,9 +161,9 @@ def evaluate_readiness(
         )
 
     if dossier_gaps:
-        # Yayin geri alinamaz. Terfide gerekceyle gecilebilen kanit
-        # kapisi burada GECILEMEZ: agirliklar bir kez disari ciktiktan
-        # sonra dosyayi tamamlamanin anlami kalmaz.
+        # Publishing cannot be undone. The evidence gate, which can be passed with a
+        # justification at promotion, CANNOT BE PASSED here: once the weights are
+        # out, completing the dossier no longer means anything.
         blockers.append(
             PublishBlocker(
                 code="dossier_incomplete",
@@ -176,8 +177,8 @@ def evaluate_readiness(
         )
 
     if status not in {"validated", "promoted"}:
-        # Engel degil uyari: taslak bir versiyonu ozel bir depoya yuklemek
-        # mesru bir kullanimdir.
+        # A warning, not a blocker: uploading a draft version to a private repo is
+        # a legitimate use.
         blockers.append(
             PublishBlocker(
                 code="version_not_validated",
@@ -186,7 +187,8 @@ def evaluate_readiness(
                     f"Versiyon durumu '{status}'. Dogrulanmamis bir modeli herkese "
                     "acik yayinlamak beklenmedik sonuclar dogurabilir."
                 ),
-                # Arayuz cumleyi koddan kendi dilinde kurar; durum burada.
+                # The UI builds the sentence from the code in its own language; the
+                # status is here.
                 detail={"status": status},
             )
         )
@@ -217,7 +219,7 @@ def evaluate_readiness(
 
 
 def resolve_config(config: dict[str, Any], *, available_sources: list[str]) -> dict[str, Any]:
-    """Yayinlama konfigurasyonunu dogrular ve varsayilanlari doldurur."""
+    """Validates the publish configuration and fills in the defaults."""
     resolved = dict(config)
 
     resolved["repo_id"] = validate_repo_id(str(resolved.get("repo_id", "")))
@@ -238,14 +240,15 @@ def resolve_config(config: dict[str, Any], *, available_sources: list[str]) -> d
         )
     resolved["source"] = source
 
-    # Varsayilan OZEL depodur. Yanlislikla herkese acik yayinlamak, geri
-    # alinamayan tek hatadir; bu yuzden acikca istenmesi gerekir.
+    # The default is a PRIVATE repo. Accidentally publishing publicly is the one
+    # mistake that cannot be undone; so it must be asked for explicitly.
     resolved["private"] = bool(resolved.get("private", True))
     resolved["create_pr"] = bool(resolved.get("create_pr", False))
 
     message = str(resolved.get("commit_message") or "").strip()
     resolved["commit_message"] = message[:200] or "Upload from Akort"
 
-    # Model card her zaman yuklenir: lisans ve kisitlar depoyla birlikte gitmeli.
+    # The model card is always uploaded: the license and restrictions must go with
+    # the repo.
     resolved["include_model_card"] = True
     return resolved

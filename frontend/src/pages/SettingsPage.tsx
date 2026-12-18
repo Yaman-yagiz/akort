@@ -38,8 +38,8 @@ import type { RoleName, TokenResponse, User } from '@/lib/types'
 export default function SettingsPage() {
   const { t, i18n } = useTranslation()
   const user = useAuthStore((state) => state.user)
-  // Yetkiye gore bolumler (RBAC): kullanici listesi `users:read`, yonetimi
-  // `users:manage`, webhook'lar `webhooks:manage`, roller `roles:read`.
+  // Sections by permission (RBAC): user list `users:read`, managing them
+  // `users:manage`, webhooks `webhooks:manage`, roles `roles:read`.
   const canReadUsers = useAuthStore((state) => state.can('users:read', null))
   const isAdmin = useAuthStore((state) => state.can('users:manage', null))
   const canWebhooks = useAuthStore((state) => state.can('webhooks:manage', null))
@@ -49,17 +49,17 @@ export default function SettingsPage() {
   const setTheme = useUiStore((state) => state.setTheme)
   const density = useUiStore((state) => state.density)
   const setDensity = useUiStore((state) => state.setDensity)
-  // Kullanicilar SUNUCUDA sayfalanir: eskiden tek istekte sunucu varsayilani
-  // (50) kadar kullanici geliyor, 51. kullanici hic gorunmuyordu.
+  // Users are paginated on the SERVER: a single request used to bring only the
+  // server default (50) users, and the 51st user never showed.
   const [userPage, setUserPage] = useState({ limit: 10, offset: 0 })
   const { data: users, refetch } = useUsers(canReadUsers, userPage)
-  // Son sayfadaki son kullanici silinince bos sayfada kalinmaz.
+  // When the last user on the last page is deleted, it does not stay on an empty page.
   useEffect(() => {
     if (users && users.items.length === 0 && userPage.offset > 0) {
       setUserPage((page) => ({ ...page, offset: Math.max(0, page.offset - page.limit) }))
     }
   }, [users, userPage.offset])
-  // Yalnizca saglayici ve GPU adi gosteriliyor: yoklamaya gerek yok.
+  // Only the provider and GPU name are shown: no polling needed.
   const apiDocs = useApiDocsAvailable()
   const { data: infrastructure } = useInfrastructure({
     refetchInterval: false,
@@ -79,8 +79,8 @@ export default function SettingsPage() {
   const [newName, setNewName] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [newRole, setNewRole] = useState<RoleName>('researcher')
-  // Iki pencere eskiden tek `error` durumunu paylasiyordu: parola penceresindeki
-  // ret kullanici olusturma penceresinde (ve yeniden acilista) gorunuyordu.
+  // The two dialogs used to share one `error` state: a rejection in the password dialog
+  // showed in the user-creation dialog (and on reopening).
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [userError, setUserError] = useState<string | null>(null)
   const closePassword = () => {
@@ -95,8 +95,8 @@ export default function SettingsPage() {
   async function changePassword() {
     setPasswordError(null)
     try {
-      // Parola degisince sunucu butun oturumlari kapatir; bu oturum yanitla
-      // gelen yeni belirteclerle surer.
+      // When the password changes the server closes all sessions; this session
+      // continues with the new tokens that come with the response.
       const session = await api.post<TokenResponse>('/v1/auth/change-password', {
         current_password: current,
         new_password: next,
@@ -260,14 +260,15 @@ export default function SettingsPage() {
                 },
                 {
                   label: t('infrastructure.gpuModel'),
-                  // Nabzi taze dugum: liste sirasi (ilk kayit) etkin makineyi soylemez.
+                  // Node with a fresh heartbeat: list order (first record) does not tell the active
+                  // machine.
                   value:
                     infrastructure?.nodes.find((node) => !node.heartbeat_stale && node.gpu_model)
                       ?.gpu_model ??
                     infrastructure?.nodes[0]?.gpu_model ??
                     '—',
                 },
-                // Prod'da belgeler kapali olabilir (API_DOCS_ENABLED): satir o zaman bunu soyler.
+                // Docs may be off in prod (API_DOCS_ENABLED): the row then says so.
                 {
                   label: t('settings.apiDocs'),
                   value: apiDocs ? (
@@ -348,9 +349,9 @@ export default function SettingsPage() {
                   key: 'actions',
                   header: '',
                   align: 'right',
-                  // Kendini silme dugmesi HIC gosterilmez: sunucu da reddeder
-                  // ama tiklanabilir bir dugme sunup sonra hata vermek kotu
-                  // bir davranistir.
+                  // The delete-yourself button is NEVER shown: the server rejects it too,
+                  // but offering a clickable button and then failing is bad
+                  // behaviour.
                   cell: (row: User) =>
                     row.id === user?.id || !isAdmin ? null : (
                       <span className="inline-flex gap-1">
@@ -363,7 +364,7 @@ export default function SettingsPage() {
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        {/* Cihazini kaybeden kullanicinin MFA'si kaldirilir. */}
+                        {/* The MFA of a user who lost their device is removed. */}
                         {row.mfa_enabled && (
                           <Button
                             size="icon"
@@ -409,8 +410,8 @@ export default function SettingsPage() {
         onConfirm={(confirmName) => void deleteUser(confirmName)}
         title={t('settings.deleteUser')}
         description={t('settings.deleteUserWarning')}
-        // Gorunen ad benzersiz DEGILDIR; iki ayni isimli hesaptan yanlis
-        // olani silmemek icin e-posta yazdirilir.
+        // The display name is NOT unique; the email is asked to be typed so the
+        // wrong one of two same-name accounts is not deleted.
         expectedName={userToDelete?.email ?? ''}
         loading={deleting}
       />

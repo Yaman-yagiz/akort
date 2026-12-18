@@ -12,11 +12,11 @@ import { findRawKeys } from '@/test/rawKeys'
 import { renderWithProviders } from '@/test/utils'
 
 /**
- * Bu dosyanin varlik sebebi somut bir hata: frontend tipi
- * `capabilities.notes` alanini bildiriyordu, API onu HIC gondermiyordu
- * (notlar sunucuda ust duzey `notes` ile birlestiriliyor). `tsc` yalani
- * yakalayamaz cunku tip elle yazilmistir. Bu yuzden fixture GERCEK API
- * yanitindan alinmistir; sayfa onunla render edilir.
+ * This file exists because of a concrete bug: the frontend type declared the
+ * `capabilities.notes` field, but the API NEVER sent it (the server merges the
+ * notes into the top-level `notes`). `tsc` cannot catch the lie because the type
+ * is hand-written. So the fixture is taken from a REAL API response; the page
+ * is rendered with it.
  */
 
 const METRICS = {
@@ -81,16 +81,16 @@ describe('HardwarePage', () => {
   it('secili profilin yetenekleri ve notlari gosterilir', async () => {
     stubFetch()
     renderWithProviders(<HardwarePage />)
-    // Olcum gelmeden once YEDEK profil secilidir; platformun sabit bir
-    // referans karti yoktur. Yedek de bir CUDA profilidir, bu yuzden
-    // bitsandbytes yetenegi gorunur.
+    // Before the measurement arrives, the FALLBACK profile is selected; the platform has
+    // no fixed reference card. The fallback is also a CUDA profile, so the
+    // bitsandbytes capability is visible.
     await waitFor(() => expect(screen.getByText('bitsandbytes')).toBeInTheDocument())
     expect(screen.getByText('llama.cpp')).toBeInTheDocument()
   })
 
   it('profil notu sunucunun kodundan arayuz dilinde kurulur', async () => {
-    // Notlar ASCII Turkce geliyor ve Ingilizce arayuzde de Turkce
-    // gorunuyordu. `note_items` ayni notu kod + sayilarla tasir.
+    // Notes come in ASCII Turkish and showed in Turkish in the English UI
+    // as well. `note_items` carries the same note as code + numbers.
     const [fallback, ...rest] = profileFixture
     stubFetch({
       '/hardware/profiles': [
@@ -127,7 +127,7 @@ describe('HardwarePage', () => {
   })
 })
 
-/* --------------------- Varsayilan quantization (BUG-ui-16) -------------------- */
+/* --------------------- Default quantization (BUG-ui-16) -------------------- */
 
 const MPS_PROFILE = profileFixture.find((profile) => profile.backend === 'mps')!
 
@@ -210,7 +210,7 @@ function capacityResponse(training: Record<string, unknown>) {
   }
 }
 
-/** Kapasite isteklerinin govdesini kaydeden, backend'e gore katalog donen taklit. */
+/** Mock that records the bodies of capacity requests and returns a catalog per backend. */
 function stubDevice(capacity: unknown, bodies: Array<Record<string, unknown>>) {
   vi.stubGlobal(
     'fetch',
@@ -246,21 +246,22 @@ describe('HardwarePage: aktif cihazin quantization secenekleri', () => {
 
     await waitFor(() => expect(bodies.length).toBeGreaterThan(0))
     await waitFor(() =>
-      // Olculen donanim sunucuda cozulur: istemci olculen degerleri "ozel
-      // donanim" diye gondermez, `__detected__` anahtarini gonderir.
+      // The measured hardware is resolved on the server: the client does not send the
+      // measured values as "custom hardware"; it sends the `__detected__` key.
       expect(bodies.at(-1)).toMatchObject({
         quantization: 'none-bf16',
         hardware_profile: '__detected__',
       }),
     )
     expect(bodies.at(-1)).not.toHaveProperty('custom_hardware')
-    // Olcum gelmeden yedek profil (CUDA) icin hesap istenmez: eskiden her acilista
-    // once o, sonra olculen cihaz icin ikinci bir hesap gidiyordu. Cihazda olmayan
-    // secenek de MPS hesabina HIC gonderilmez.
+    // No calculation is requested for the fallback profile (CUDA) before the measurement
+    // arrives: on every open, one used to go for it first and a second one for the
+    // measured device. An option the device lacks is NEVER sent to the MPS calculation.
     expect(bodies.every((body) => body.hardware_profile === '__detected__')).toBe(true)
     expect(bodies.every((body) => body.quantization === 'none-bf16')).toBe(true)
     expect(bodies).toHaveLength(1)
-    // Katalog adi arayuz dilinde (`hardware.quantization.catalog`), sunucu adi yedektir.
+    // The catalog name is in the UI language (`hardware.quantization.catalog`); the server name
+    // is a fallback.
     expect(screen.getAllByText('No quantization — bfloat16').length).toBeGreaterThan(0)
     expect(await screen.findByText('Can be trained')).toBeInTheDocument()
   })
@@ -287,13 +288,13 @@ describe('HardwarePage: aktif cihazin quantization secenekleri', () => {
 
     expect(await screen.findByText('Not supported on this device')).toBeInTheDocument()
     expect(screen.getByText('Not supported')).toBeInTheDocument()
-    // Doluluk %2,9: bellek bolgesi "Safe"; "Over capacity" / "Cannot be trained" yazilmaz.
+    // Occupancy 2.9%: memory zone "Safe"; "Over capacity" / "Cannot be trained" are not shown.
     expect(screen.queryByText('Over capacity')).toBeNull()
     expect(screen.queryByText('Cannot be trained')).toBeNull()
   })
 })
 
-/* ---------------- Elle model, olculen makine ve Yeni egitime aktarim ---------------- */
+/* ---------------- Manual model, measured machine and handoff to New training ---------------- */
 
 function LocationProbe() {
   const location = useLocation()
@@ -379,7 +380,7 @@ describe('HardwarePage: elle giris ve aktarim', () => {
     expect(search.get('template')).toBe('llm-sft-lora')
     expect(search.get('base_model')).toBe(MODEL_PAGE.items[0]!.id)
     expect(JSON.parse(search.get('config')!)).toEqual({
-      // Katalogun `none-bf16`si sablonun `none`una cevrilir; sema eskisini reddediyordu.
+      // The catalog's `none-bf16` maps to the template's `none`; the schema rejected the old value.
       quantization: 'none',
       max_seq_length: 2048,
       per_device_batch_size: 2,
@@ -393,7 +394,7 @@ describe('HardwarePage: elle giris ve aktarim', () => {
   })
 })
 
-/* ------------------------- Kullanici eylemleri (davranis) ------------------------- */
+/* ------------------------- User actions (behaviour) ------------------------- */
 
 const ADMIN = {
   id: 'u-admin',
@@ -503,7 +504,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
       }),
     )
     expect(capacityBodies(calls).at(-1)).not.toHaveProperty('hardware_profile')
-    // Cihazin quantization katalogu secilen arka uc icin istenir.
+    // The device's quantization catalog is requested for the selected backend.
     expect(
       calls.some(
         (call) =>
@@ -512,7 +513,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
       ),
     ).toBe(true)
 
-    // Apple Silicon secilince birlesik bellek kendiliginden acilir.
+    // When Apple Silicon is selected, unified memory turns on automatically.
     await userEvent.click(screen.getByRole('switch', { name: i18n.t('hardware.unifiedMemory') }))
     await choose(
       screen.getByRole('button', { name: i18n.t('hardware.backend') }),
@@ -560,7 +561,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
       }),
     )
 
-    // MPS profilinde 4-bit yok: hesap cihazin varsayilaniyla yapilir ve neden yazilir.
+    // MPS profile has no 4-bit: the calculation uses the device default and states the reason.
     await choose(profileSelect(), 'Apple M4 Pro (48 GB)')
     expect(
       await screen.findByText(
@@ -608,7 +609,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     setNumber(i18n.t('hardware.model.vocabSize'), '0')
     expect(await screen.findByText(i18n.t('hardware.model.shapeInvalid'))).toBeInTheDocument()
     expect(screen.queryByText(i18n.t('hardware.compatibility.empty'))).toBeNull()
-    // Gecersiz sekille hesap istenmez.
+    // No calculation is requested for an invalid shape.
     expect(capacityBodies(calls)).toHaveLength(before)
   })
 
@@ -677,7 +678,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(screen.getByText(i18n.t('hardware.severities.warning'))).toBeInTheDocument()
     expect(screen.getByText(i18n.t('hardware.training.tight'))).toBeInTheDocument()
     expect(screen.getByText(i18n.t('hardware.inference.speedHint'))).toBeInTheDocument()
-    // `llama.cpp` yetenek adidir (ceviri anahtari degil).
+    // `llama.cpp` is a capability name (not a translation key).
     expect(findRawKeys().filter((key) => key !== 'llama.cpp')).toEqual([])
   })
 
@@ -840,7 +841,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(
       screen.getByText(`${formatBytes(1024 ** 4)} / ${formatBytes(2 * 1024 ** 4)}`),
     ).toBeInTheDocument()
-    // Guvenilir olcumde konteyner uyarisi cikmaz.
+    // A reliable measurement shows no container warning.
     expect(screen.queryByText(i18n.t('hardware.measured.containerWarning'))).toBeNull()
   })
 
@@ -976,7 +977,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(screen.getByText(i18n.t('hardware.makeOrBuy.exceedsCapacity'))).toBeInTheDocument()
     expect(screen.getByText(`${formatDecimal(41.72, 2)} USD`)).toBeInTheDocument()
 
-    // Bilinen secenegin adi arayuz dilinde; bilinmeyeninki sunucudan.
+    // A known option's name is in the UI language; an unknown one's comes from the server.
     const h100 = screen
       .getByText(i18n.t('hardware.makeOrBuy.cloudOptions.h100-80gb.name'))
       .closest('tr')!
@@ -992,7 +993,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
     expect(
       within(custom).getByText(i18n.t('hardware.makeOrBuy.breakevenNever')),
     ).toBeInTheDocument()
-    // `llama.cpp` yetenek adidir (ceviri anahtari degil).
+    // `llama.cpp` is a capability name (not a translation key).
     expect(findRawKeys().filter((key) => key !== 'llama.cpp')).toEqual([])
   })
 
@@ -1006,7 +1007,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
       'POST /v1/hardware/make-or-buy': () => responses.shift(),
     })
     renderWithProviders(<HardwarePage />)
-    // Elle girilen makinenin uretici TDP'si yoktur: guc girilmeden hesaplanmaz.
+    // A manually entered machine has no vendor TDP: nothing is calculated until power is entered.
     await choose(await waitFor(profileSelect), i18n.t('hardware.customProfile'))
     await userEvent.click(screen.getByRole('tab', { name: i18n.t('hardware.makeOrBuy.title') }))
     expect(screen.getByText(i18n.t('hardware.makeOrBuy.powerRequiredCustom'))).toBeInTheDocument()
@@ -1022,7 +1023,7 @@ describe('HardwarePage: kullanici eylemleri', () => {
       await screen.findByText(i18n.t('hardware.makeOrBuy.throughputMissing')),
     ).toBeInTheDocument()
     const body = calls.find((call) => call.path === '/v1/hardware/make-or-buy')?.body
-    // Sunucu `__custom__` profilini tanimaz: anahtar gonderilmez, guc gonderilir.
+    // The server does not know the `__custom__` profile: the key is not sent, the power is.
     expect(body).not.toHaveProperty('hardware_profile')
     expect(body).toMatchObject({ power_watts: 450, hardware_price: 2000 })
 

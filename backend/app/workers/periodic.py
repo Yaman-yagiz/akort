@@ -1,23 +1,23 @@
-"""Is yuvasi TUKETMEYEN periyodik bakim gorevleri.
+"""Periodic maintenance tasks that do NOT CONSUME a job slot.
 
-arq cron'lari normal isler gibi kuyruga yazilir ve worker'in is yuvasini
-bekler. GPU worker'da yuva tektir (`max_jobs=1`). Canli (2026-10-03, hukuk
-SFT): 3 sa 51 dk suren egitim boyunca 15 sn'lik dugum nabzi, 10 sn'lik
-sistem durumu ve dakikalik supurme hic calisamadi; kuyrukta 1.146 kayit
-birikti. Egitimden hemen sonra acilan cikarim oturumu bu yiginin arkasinda
-20 dakikadan fazla "kuyrukta" bekledi. Egitim boyunca dugum nabzi ve sistem
-durumu da 4 saat dondu. Spark'ta CPU worker da tek yuvalidir: uzun bir CPU
-isi, oturumun kirasini yenileyen gorevi bekletip oturumu dusurebilirdi.
+arq crons are queued like normal jobs and wait for the worker's job slot. The GPU
+worker has a single slot (`max_jobs=1`). Live (2026-10-03, legal SFT): during a
+training run of 3 h 51 min, the 15 s node heartbeat, the 10 s system status and the
+per-minute sweep never got to run; 1,146 entries piled up in the queue. The inference
+session opened right after training waited "queued" behind this pile for more than
+20 minutes. The node heartbeat and system status were also frozen for 4 hours during
+training. On Spark the CPU worker has a single slot too: a long CPU job could hold up
+the task that renews the session lease and bring the session down.
 
-Sik calisan bakim gorevleri artik worker surecinin KENDI asyncio
-dongusunde kosar: is yuvasi tutmaz, birikmez, uzun bir is sirasinda da
-calisir. Seyrek (saatlik/gunluk) gorevler arq cron'u olarak kalir; en kotu
-durumda bir is bitene kadar gecikirler, yigilmazlar.
+Frequent maintenance tasks now run in the worker process's OWN asyncio loop: they
+hold no job slot, do not pile up and run during a long job too. Infrequent
+(hourly/daily) tasks stay arq crons; at worst they are delayed until a job ends,
+but they do not pile up.
 
-`exclusive`: gorev butun worker kopyalarinda bir aralikta BIR KEZ calisir
-(Redis `SET NX PX` kilidi). arq cron'u bunu her tetik icin ayni is
-kimligini kullanarak sagliyordu. Dugume ozgu gorevler (nabiz, sahipsiz
-surec supurme) her surecte calisir: her worker KENDI dugumunu anlatir.
+`exclusive`: the task runs ONCE per interval across all worker copies (a Redis
+`SET NX PX` lock). The arq cron ensured this by using the same job id for every
+trigger. Node-specific tasks (heartbeat, orphaned process sweep) run in every
+process: each worker reports on ITS OWN node.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from app.core.logging import get_logger
 log = get_logger(__name__)
 
 LOCK_PREFIX = "akort:periodic:"
-# Kilit araliktan biraz kisa tutulur: bir sonraki tetik onu yeniden alabilsin.
+# The lock is kept a bit shorter than the interval, so the next trigger can take it again.
 LOCK_TTL_RATIO = 0.9
 
 
@@ -46,8 +46,8 @@ class PeriodicTask:
     every_seconds: float
     run_at_startup: bool = True
     exclusive: bool = False
-    # Tek bir calismanin ust siniri: asili kalan bir gorev (or. yanit vermeyen
-    # `nvidia-smi`) donguyu kalici olarak durdurmasin.
+    # Upper limit of a single run: a hung task (e.g. an unresponsive
+    # `nvidia-smi`) must not stop the loop permanently.
     timeout_seconds: float = 120.0
 
     @property
@@ -64,20 +64,20 @@ async def _claim(ctx: dict[str, Any], task: PeriodicTask) -> bool:
         return True
     redis = ctx.get("redis")
     if redis is None:
-        return True  # tek surec (testler, betikler): kilitlenecek kopya yok
+        return True  # single process (tests, scripts): no copy to lock out
     ttl_ms = max(1, int(task.every_seconds * 1000 * LOCK_TTL_RATIO))
     return bool(await redis.set(f"{LOCK_PREFIX}{task.name}", _owner(), nx=True, px=ttl_ms))
 
 
 async def run_once(ctx: dict[str, Any], task: PeriodicTask) -> bool:
-    """Gorevi bir kez calistirir; calistiysa True. Hata donguyu durdurmaz."""
+    """Runs the task once; True if it ran. An error does not stop the loop."""
     try:
         if not await _claim(ctx, task):
             return False
-        # `asyncio.wait_for` degil: Python 3.11'de sardigi is tam bittigi anda
-        # gelen iptali yutar (CPython gh-86296); dongu surer ve `stop()`
-        # sonsuza kadar bekler. `asyncio.timeout` kendi zaman asimini disaridan
-        # gelen iptalden ayirir, iptali her zaman iletir.
+        # Not `asyncio.wait_for`: on Python 3.11 it swallows a cancel that arrives just
+        # as the wrapped work finishes (CPython gh-86296); the loop goes on and `stop()`
+        # waits forever. `asyncio.timeout` tells its own timeout apart from an external
+        # cancel and always propagates the cancel.
         async with asyncio.timeout(task.timeout_seconds):
             await task.func(ctx)
         return True
@@ -94,8 +94,8 @@ async def _loop(ctx: dict[str, Any], task: PeriodicTask) -> None:
     while True:
         started = time.monotonic()
         await run_once(ctx, task)
-        # Gorev araliktan uzun surduyse bir sonraki hemen baslar; kacirilan
-        # tetikler BIRIKMEZ (cron'daki yiginin kendisi buydu).
+        # If the task took longer than the interval the next one starts at once; missed
+        # triggers do NOT PILE UP (that pile-up was the problem with cron).
         await asyncio.sleep(max(0.0, task.every_seconds - (time.monotonic() - started)))
 
 

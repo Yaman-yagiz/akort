@@ -1,24 +1,24 @@
-"""Kapsamli API token'lari: CI, betik ve entegrasyonlar icin.
+"""Scoped API tokens: for CI, scripts and integrations.
 
-Neden bu modul var
-------------------
-Tek kimlik bilgisi kullanici JWT'siydi: 30 dakikada dolan, tam yetkili,
-bir tarayici oturumuna bagli. Bir CI hattinin "egitimi baslat, sonucu
-oku" yapmasi icin ya bir insanin parolasini betige yazmak ya da her 30
-dakikada bir token yenilemek gerekiyordu. Ikisi de kotu.
+Why this module exists
+----------------------
+The only credential was the user JWT: expires in 30 minutes, fully privileged,
+tied to a browser session. For a CI pipeline to "start training, read the
+result", one had to either write a human's password into the script or renew
+the token every 30 minutes. Both are bad.
 
-Uc kural
---------
-1. **Token saklanmaz.** Yalnizca SHA-256 ozeti tutulur; token
-   olusturulurken BIR KEZ gosterilir. Veritabani sizsa bile token'lar
-   kullanilamaz.
-2. **Kapsam kapali baslar.** Bir token yalnizca acikca verilen isleri
-   yapabilir. Kapsami tanimlanmamis bir uca (yeni eklenmis bir router
-   dahil) token ile yazma istegi REDDEDILIR: acik birakilan kapi, bu
-   depoda tekrar eden hata sinifidir.
-3. **Token hicbir zaman yonetici olmaz.** Yonetici bir kullanicinin
-   token'i bile yonetici islemi yapamaz; token, kullanici ve sir
-   yonetimi token ile yapilamaz. Sizan bir token'in hasari sinirli kalir.
+Three rules
+-----------
+1. **The token is not stored.** Only its SHA-256 digest is kept; the token is
+   shown ONCE when it is created. Even if the database leaks, the tokens
+   cannot be used.
+2. **Scope starts closed.** A token can only do what it is explicitly granted.
+   A write request with a token to an endpoint whose scope is not defined
+   (including a newly added router) is REJECTED: a door left open is a
+   recurring class of bug in this repo.
+3. **A token is never an admin.** Even an admin user's token cannot perform
+   admin operations; token, user and secret management cannot be done with a
+   token. The damage from a leaked token stays limited.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AuthenticationError, ForbiddenError, ValidationError
 from app.models.enterprise import ApiToken
 
-TOKEN_PREFIX = "akt_"  # noqa: S105 - bicim oneki, sir degil
+TOKEN_PREFIX = "akt_"  # noqa: S105 - format prefix, not a secret
 # Tokens created before the rename (DaVinci -> Akort) start with `dvt_`. They are
 # looked up by the hash of the whole token, so they keep working until they expire.
 LEGACY_TOKEN_PREFIXES = ("dvt_",)
@@ -58,30 +58,30 @@ SCOPES: dict[str, str] = {
     MODELS_WRITE: "Model versiyonu durumu, beyanlar ve disa aktarim.",
 }
 
-# Rota etiketine gore YAZMA kapsami. Burada olmayan bir etikette token
-# ile yazma YOKTUR (kapali baslar). `tests/test_api_tokens.py` her
-# router etiketinin bu uc kumeden birinde oldugunu dogrular: yeni bir
-# router eklenip siniflandirilmazsa test duser.
+# WRITE scope by route tag. A tag not listed here has NO write access with
+# a token (starts closed). `tests/test_api_tokens.py` checks that every
+# router tag is in one of these three sets: if a new router is added and
+# not classified, the test fails.
 WRITE_SCOPE_BY_TAG: dict[str, str] = {
     "datasets": DATASETS_WRITE,
     "labeling": DATASETS_WRITE,
     "training": TRAINING_WRITE,
     "evaluations": TRAINING_WRITE,
     "rag": TRAINING_WRITE,
-    # Oturum baslatma/durdurma ve OpenAI uyumlu sohbet (POST) ayni kapsam.
+    # Session start/stop and OpenAI-compatible chat (POST) share the same scope.
     "inference": TRAINING_WRITE,
     "models": MODELS_WRITE,
     "exports": MODELS_WRITE,
 }
 
-# `read` kapsamiyla OKUNABILEN ama token ile yazilamayan etiketler.
+# Tags that can be READ with the `read` scope but not written with a token.
 READ_ONLY_TAGS = frozenset(
     {"projects", "dashboard", "base-models", "hardware", "infrastructure", "health", "views"}
 )
 
-# Token ile HIC erisilemeyen etiketler: kimlik, kullanici, sir, denetim,
-# onay, webhook ve konteyner->platform olay ucu (`internal`, kendi is token'iyla
-# korunur). Sizan bir token bunlara dokunamaz.
+# Tags that can NEVER be reached with a token: identity, user, secret, audit,
+# approval, webhook and the container->platform event endpoint (`internal`,
+# protected by its own job token). A leaked token cannot touch these.
 TOKEN_FORBIDDEN_TAGS = frozenset(
     {
         "auth",
@@ -128,9 +128,9 @@ async def create(
     scopes: list[str],
     lifetime_days: int = DEFAULT_LIFETIME_DAYS,
 ) -> tuple[ApiToken, str]:
-    """Token olusturur. Ikinci deger token'in KENDISIDIR ve bir daha gorulmez."""
+    """Creates a token. The second value is the token ITSELF and is never shown again."""
     if not 1 <= lifetime_days <= MAX_LIFETIME_DAYS:
-        # Suresiz token yok: unutulan bir token sonsuza kadar gecerli kalirdi.
+        # No tokens without expiry: a forgotten token would stay valid forever.
         raise ValidationError(
             f"Omur 1 ile {MAX_LIFETIME_DAYS} gun arasinda olmalidir.",
             code="token_lifetime_invalid",
@@ -166,7 +166,7 @@ async def create(
 
 
 async def resolve(session: AsyncSession, raw: str) -> ApiToken:
-    """Ham token'i kaydina cozer; gecersizse neden gecersiz oldugunu soyler."""
+    """Resolves a raw token to its record; if invalid, says why it is invalid."""
     token = (
         await session.execute(select(ApiToken).where(ApiToken.token_hash == _hash(raw)))
     ).scalar_one_or_none()
@@ -181,13 +181,13 @@ async def resolve(session: AsyncSession, raw: str) -> ApiToken:
 
 
 def required_scope(method: str, tags: list[str]) -> str | None:
-    """Bu istek icin gereken kapsam. None = token ile YAPILAMAZ."""
+    """Scope required for this request. None = CANNOT be done with a token."""
     tag_set = set(tags)
     if tag_set & TOKEN_FORBIDDEN_TAGS:
         return None
     known = tag_set & (set(WRITE_SCOPE_BY_TAG) | READ_ONLY_TAGS)
     if not known:
-        # Siniflandirilmamis etiket: kapali baslar.
+        # Unclassified tag: starts closed.
         return None
     if method.upper() in READ_METHODS:
         return READ
@@ -213,9 +213,9 @@ def authorize(token: ApiToken, *, method: str, tags: list[str]) -> None:
         )
 
 
-# Yetki kaynagi -> token yazma kapsami (RBAC; app/core/permissions.py). Burada
-# olmayan kaynagin yazma yetkisi (kullanici, rol, sir, uyelik, proje yonetimi)
-# token ile KULLANILAMAZ.
+# Permission resource -> token write scope (RBAC; app/core/permissions.py). Write
+# permission on a resource not listed here (user, role, secret, membership,
+# project management) CANNOT be used with a token.
 WRITE_SCOPE_BY_RESOURCE: dict[str, str] = {
     "dataset": DATASETS_WRITE,
     "labeling": DATASETS_WRITE,
@@ -229,7 +229,7 @@ WRITE_SCOPE_BY_RESOURCE: dict[str, str] = {
 
 
 def scope_for_permission(code: str) -> str | None:
-    """Bu yetkinin token kapsami. None = token ile kullanilamaz."""
+    """Token scope of this permission. None = cannot be used with a token."""
     from app.core.permissions import BY_CODE
 
     permission = BY_CODE.get(code)
@@ -241,7 +241,7 @@ def scope_for_permission(code: str) -> str | None:
 
 
 def authorize_permission(scopes: list[str], code: str) -> None:
-    """Rota yetkisi token'in kapsaminda mi (tag kontrolune ek, ayni kapali kural)."""
+    """Is the route permission in the token's scope? (Besides the tag check; same closed rule.)"""
     needed = scope_for_permission(code)
     if needed is None:
         raise ForbiddenError(
@@ -258,7 +258,7 @@ def authorize_permission(scopes: list[str], code: str) -> None:
 
 
 def describe(token: ApiToken) -> dict[str, Any]:
-    """Liste icin: token'in kendisi ASLA donmez."""
+    """For listings: the token itself is NEVER returned."""
     now = datetime.now(UTC)
     return {
         "id": str(token.id),

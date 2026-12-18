@@ -1,13 +1,13 @@
-"""Tokenizasyon / label-mask onizlemesinin yanlis kurulumu yakalamasi.
+"""The tokenization / label-mask preview catches a wrong setup.
 
-Gercek sikayet: IMDB (`text-classification`) veri seti LLM SFT sablonuyla
-secildi ve onizleme "basarili" gorundu - ama 500 satirin HEPSI ayni 31
-token'di ve mesaj icerikleri BOSTU. Sablon `instruction`/`output`
-alanlarini ariyor, IMDB'de ise `text`/`label` var.
+Real complaint: an IMDB (`text-classification`) dataset was chosen with the
+LLM SFT template and the preview looked "successful" - but ALL 500 rows were
+the same 31 tokens and the message contents were EMPTY. The template looks
+for `instruction`/`output` fields, while IMDB has `text`/`label`.
 
-Uyarilar bunu yakalamiyordu: sohbet sablonu icerik olmasa da yapisal
-token'lar uretir (rol basliklari, `<|im_end|>`), yani `loss_tokens > 0`
-olur ve "hic loss token'i yok" kontrolu sessiz kalir.
+The warnings did not catch this: a chat template produces structural tokens
+even without content (role headers, `<|im_end|>`), so `loss_tokens > 0`
+and the "no loss tokens at all" check stays silent.
 """
 
 from __future__ import annotations
@@ -17,13 +17,13 @@ from typing import Any
 import pytest
 from app.services.tokenization import build_messages, data_text, lengths_are_uniform
 
-# IMDB satiri: `text`/`label`. SFT sablonu `instruction`/`output` bekler.
+# IMDB row: `text`/`label`. The SFT template expects `instruction`/`output`.
 IMDB_ROW = {"text": "This movie was surprisingly good.", "label": "1"}
 SFT_ROW = {"instruction": "Bu yorum olumlu mu?", "output": "Evet, olumlu."}
 
 
 def test_mismatched_fields_render_empty_messages() -> None:
-    """Sorunun KOKU: alan adlari uyusmayinca icerik bos cikiyor."""
+    """The ROOT of the problem: when field names do not match, the content is empty."""
     messages = build_messages(IMDB_ROW, "instruction", None)
 
     assert [m["role"] for m in messages] == ["user", "assistant"]
@@ -53,7 +53,7 @@ def test_whitespace_only_content_counts_as_empty(messages: list[dict[str, str]])
 
 
 def test_system_prompt_alone_is_not_content() -> None:
-    """Sistem istemi sabittir; veri satirindan metin geldigini GOSTERMEZ."""
+    """The system prompt is constant; it does NOT SHOW that text came from the data row."""
     messages = build_messages(IMDB_ROW, "instruction", "Sen bir siniflandiricisin.")
 
     assert messages[0] == {"role": "system", "content": "Sen bir siniflandiricisin."}
@@ -61,7 +61,7 @@ def test_system_prompt_alone_is_not_content() -> None:
 
 
 def test_uniform_lengths_are_flagged() -> None:
-    """Sikayetteki imza: 500 satirin hepsi 31 token."""
+    """The signature in the complaint: all 500 rows are 31 tokens."""
     assert lengths_are_uniform([31] * 500) is True
 
 
@@ -70,19 +70,19 @@ def test_varying_lengths_are_not_flagged() -> None:
 
 
 def test_tiny_samples_are_not_flagged() -> None:
-    """Uc ornekte ayni uzunluk rastlanti olabilir; uyari gurultuye donmemeli."""
+    """The same length in three samples can be a coincidence; the warning must not become noise."""
     assert lengths_are_uniform([31, 31, 31]) is False
 
 
 async def test_preview_refuses_a_dataset_the_template_cannot_use(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Onizleme, uyumsuz formati SESSIZCE render etmek yerine reddeder.
+    """The preview rejects an incompatible format instead of rendering it SILENTLY.
 
-    On-ucus kontrolu bunu zaten yakaliyordu ama onizleme ondan ONCE
-    calisir ve kullanicinin gordugu ilk ekrandir. Reddetme olmadan
-    kullanici bos satirlardan olusan "basarili" bir onizleme goruyor,
-    onayliyor ve ancak kuyruga alirken duvara carpiyordu.
+    The preflight check already caught this, but the preview runs BEFORE it
+    and is the first screen the user sees. Without the rejection the user saw
+    a "successful" preview made of empty rows, approved it and only hit the
+    wall when queueing.
     """
     import json
     import uuid
@@ -130,21 +130,21 @@ async def test_preview_refuses_a_dataset_the_template_cannot_use(
     assert response.status_code == 422
     body = response.json()
     assert body["code"] == "format_mismatch"
-    # Mesaj hangi formatlarin kabul edildigini SOYLEMELI.
+    # The message MUST SAY which formats are accepted.
     assert "instruction" in body["message"]
 
 
-# --- Sohbet olmayan formatlar ------------------------------------------
+# --- Non-chat formats ------------------------------------------------------
 #
-# Gercek sikayet: `llm-continued-pretrain` ile onizleme istendiginde API
-# 500 donuyordu. `build_messages` raw-text'i tanimiyor, bos liste donuyor
-# ve `apply_chat_template([])` IndexError atiyordu. Ayni hata `preference`
-# (llm-orpo-lora) icin de gecerliydi. Onizleme onaylanmadan job kuyruga
-# giremedigi icin iki sablon da ucdan uca kullanilamiyordu.
+# Real complaint: requesting a preview with `llm-continued-pretrain` made the
+# API return 500. `build_messages` did not recognise raw-text, returned an
+# empty list and `apply_chat_template([])` raised IndexError. The same bug
+# applied to `preference` (llm-orpo-lora). Since a job cannot be queued
+# without an approved preview, neither template was usable end to end.
 
 
 class StubTokenizer:
-    """Karakter basina bir token. Maskenin SINIRLARINI olcmeye yeter."""
+    """One token per character. Enough to measure the BOUNDARIES of the mask."""
 
     eos_token = "<eos>"
     eos_token_id = 0
@@ -154,7 +154,7 @@ class StubTokenizer:
 
 
 class ChatStubTokenizer(StubTokenizer):
-    """Sohbet sablonu olan karakter tokenizer'i: rol basliklarini da uretir."""
+    """Character tokenizer with a chat template: it also produces role headers."""
 
     chat_template = "stub"
 
@@ -166,10 +166,10 @@ class ChatStubTokenizer(StubTokenizer):
 
 
 def test_a_mismatched_row_is_empty_even_with_a_system_prompt() -> None:
-    """Sistem istemi egitime girer ama satirdan metin geldigini gostermez.
+    """The system prompt goes into training but does not show that text came from the row.
 
-    Eskiden bos kontrolu sistem istemini de sayiyordu: istem ayarliyken
-    alanlari uyusmayan veri seti `empty_content` uyarisi almiyordu.
+    The empty check used to count the system prompt too: with a prompt set, a
+    dataset with mismatched fields got no `empty_content` warning.
     """
     from app.services.tokenization import render_row
 
@@ -188,7 +188,7 @@ def test_a_mismatched_row_is_empty_even_with_a_system_prompt() -> None:
 
 
 def test_an_empty_preference_row_is_empty_under_a_chat_template() -> None:
-    """Sablonlu istem rol basliklari tasir; bos satir yine de bos sayilir."""
+    """A templated prompt carries role headers; an empty row still counts as empty."""
     from app.services.tokenization import render_row
 
     sample = render_row(
@@ -206,7 +206,7 @@ def test_an_empty_preference_row_is_empty_under_a_chat_template() -> None:
 
 
 def test_raw_text_puts_every_token_in_loss() -> None:
-    """CPT'de collator `mlm=False`: maskeleme yoktur, tum token'lar loss'ta."""
+    """In CPT the collator uses `mlm=False`: there is no masking, all tokens are in the loss."""
     from app.services.tokenization import render_row
 
     sample = render_row(
@@ -214,7 +214,7 @@ def test_raw_text_puts_every_token_in_loss() -> None:
         {"text": "abc"},
         dataset_format="raw-text",
         system_prompt=None,
-        train_on_completions_only=True,  # raw-text'te GECERSIZ olmali
+        train_on_completions_only=True,  # must be INVALID for raw-text
         custom_template=None,
         append_eos=False,
     )
@@ -225,7 +225,7 @@ def test_raw_text_puts_every_token_in_loss() -> None:
 
 
 def test_raw_text_appends_eos_when_asked() -> None:
-    """`append_eos` egitim betigindeki ile ayni davranmali."""
+    """`append_eos` must behave the same as in the training script."""
     from app.services.tokenization import render_row
 
     kwargs: dict[str, Any] = {
@@ -240,12 +240,12 @@ def test_raw_text_appends_eos_when_asked() -> None:
     assert with_eos.text == "ab<eos>"
     assert without.text == "ab"
     assert len(with_eos.token_ids) > len(without.token_ids)
-    # Eklenen eos de loss'a girer.
+    # The appended eos is also in the loss.
     assert all(with_eos.mask)
 
 
 def test_preference_masks_the_prompt_and_scores_the_completion() -> None:
-    """ORPO: loss yalnizca tamamlama uzerinden; istem HER ZAMAN maskeli."""
+    """ORPO: loss only over the completion; the prompt is ALWAYS masked."""
     from app.services.tokenization import render_row
 
     sample = render_row(
@@ -253,8 +253,8 @@ def test_preference_masks_the_prompt_and_scores_the_completion() -> None:
         {"prompt": "abc", "chosen": "de", "rejected": "xyz"},
         dataset_format="preference",
         system_prompt=None,
-        # Kullanici bunu kapatsa bile istem maskeli kalmali: bu ayar
-        # tercih optimizasyonunda kullanicinin secimi degildir.
+        # Even if the user turns this off, the prompt must stay masked: in
+        # preference optimisation this setting is not the user's choice.
         train_on_completions_only=False,
         custom_template=None,
         append_eos=True,
@@ -265,7 +265,7 @@ def test_preference_masks_the_prompt_and_scores_the_completion() -> None:
 
 
 def test_preference_prefixes_the_system_text_like_the_trainer() -> None:
-    """`training/llm_orpo_lora/train.py` sistem metnini iki satir sonuyla ekler."""
+    """`training/llm_orpo_lora/train.py` adds the system text with two line breaks."""
     from app.services.tokenization import render_row
 
     sample = render_row(
@@ -279,12 +279,12 @@ def test_preference_prefixes_the_system_text_like_the_trainer() -> None:
     )
 
     assert sample.text.startswith("Sen bir SOC analistisin.\n\nsoru")
-    # Sistem metni istemin parcasidir, dolayisiyla maskelidir.
+    # The system text is part of the prompt, so it is masked.
     assert sample.mask[0] is False
 
 
 def test_preference_reports_the_rejected_side() -> None:
-    """Gosterilmeyen taraf sessizce kaybolmamali."""
+    """The side that is not shown must not silently disappear."""
     from app.services.tokenization import render_row
 
     sample = render_row(
@@ -301,7 +301,7 @@ def test_preference_reports_the_rejected_side() -> None:
     assert "preference_pair_preview" in codes
     warning = next(w for w in sample.warnings if w["code"] == "preference_pair_preview")
     assert "4 token" in warning["message"]
-    # Arayuz uyariyi kendi dilinde bu sayiyla kurar.
+    # The UI builds the warning in its own language with this number.
     assert warning["detail"] == {"rejected_tokens": 4}
 
 
@@ -322,7 +322,7 @@ def test_missing_rejected_is_flagged() -> None:
 
 
 def test_unclassified_format_is_refused_with_a_reason() -> None:
-    """Sessizce bos cikti yerine NEDENIYLE reddedilir."""
+    """Rejected WITH A REASON instead of a silent empty output."""
     from app.core.errors import ValidationError
     from app.services.tokenization import render_row
 

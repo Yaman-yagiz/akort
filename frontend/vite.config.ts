@@ -3,19 +3,20 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 /**
- * Parca (chunk) atamasi.
+ * Chunk assignment.
  *
- * Eskiden nesne bicimi kullaniliyordu (`charts: ['recharts']`). Rollup nesne
- * bicimindeki paketin TUM bagimliliklarini o parcaya ceker: `clsx` recharts
- * uzerinden `charts` parcasina dustu, giris parcasi `cn()` icin onu import
- * etti ve 417 KB'lik grafik parcasi /login dahil her sayfada indi.
+ * The object form used to be used (`charts: ['recharts']`). With the object
+ * form Rollup pulls ALL dependencies of the package into that chunk: `clsx`
+ * landed in the `charts` chunk through recharts, the entry chunk imported it
+ * for `cn()` and the 417 KB chart chunk was downloaded on every page, /login
+ * included.
  *
- * Simdi yalnizca grafik ekosistemi (recharts, d3-*, victory-vendor ve
- * yalnizca onlarin kullandigi yardimcilar) `charts`'a gider; uygulamanin da
- * kullandigi ortak kucuk bagimliliklar (clsx, @babel/runtime) acikca
- * `vendor`'a atanir. Geri kalan paketler Rollup'un varsayilan bolmesine
- * birakilir (ornegin lucide ikonlari yalnizca kullanan sayfayla iner).
- * Bkz. src/test/chunks.test.ts: giris zinciri grafik parcasini yuklememeli.
+ * Now only the chart ecosystem (recharts, d3-*, victory-vendor and the
+ * helpers only they use) goes to `charts`; small shared dependencies the app
+ * also uses (clsx, @babel/runtime) are explicitly assigned to `vendor`. The
+ * remaining packages are left to Rollup's default splitting (e.g. lucide
+ * icons are downloaded only with the page that uses them).
+ * See src/test/chunks.test.ts: the entry chain must not load the chart chunk.
  */
 const CHART_PACKAGES = new RegExp(
   '[\\\\/]node_modules[\\\\/](' +
@@ -61,8 +62,8 @@ export function chunkFor(id: string): string | undefined {
   return undefined
 }
 
-// Next.js yerine Vite secildi (bkz. docs/ADR/0001-vite-yerine-nextjs.md):
-// SSR/SEO ihtiyaci yok, urun kapali agda calisan bir SPA.
+// Vite was chosen over Next.js (see docs/ADR/0001-vite-yerine-nextjs.md):
+// there is no SSR/SEO need; the product is an SPA running on a closed network.
 export default defineConfig({
   plugins: [react()],
   resolve: {

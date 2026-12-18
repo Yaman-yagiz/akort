@@ -1,14 +1,15 @@
-"""SFT ornegi: sohbet sablonu, label maskesi ve ogrenilemez orneklerin ayiklanmasi.
+"""SFT example: chat template, label mask and filtering of unlearnable examples.
 
-torch'a bagli degildir; egitim betigi (`llm_sft_lora/train.py`) bunu bir
-`torch.utils.data.Dataset` icinde kullanir, backend testleri dogrudan sinar.
+Does not depend on torch; the training script (`llm_sft_lora/train.py`) uses it
+inside a `torch.utils.data.Dataset`, backend tests probe it directly.
 
-Ogrenilemez ornek: `train_on_completions_only` acikken istem `max_seq_length`i
-doldurur ve cevabin hicbir token'i kalmaz. O ornegin kaybi 0/0 = NaN olur;
-batch 1'de tek bir boyle ornek gradyani NaN yapar ve LoRA agirliklarini kalici
-olarak bozar. Canli: hukuk veri setinde istem uzun kanun metni tasiyordu,
-orneklerin %81'i cevapsiz kaldi; kayip ilk adimlardan itibaren NaN'di ve
-arayuzde 0.0 gorundu. Bu ornekler artik veri kumesine HIC alinmaz.
+Unlearnable example: with `train_on_completions_only` on, the prompt fills
+`max_seq_length` and no token of the answer is left. That example's loss is
+0/0 = NaN; with batch 1 a single such example makes the gradient NaN and
+permanently corrupts the LoRA weights. Live: in the legal dataset the prompt
+carried long statute text, 81% of examples had no answer left; the loss was NaN
+from the first steps and showed as 0.0 in the UI. These examples are now NEVER
+added to the dataset.
 """
 
 from __future__ import annotations
@@ -19,10 +20,10 @@ from typing import Any
 from common.data import build_messages
 
 IGNORE_INDEX = -100
-# Karisim satirinin kendi formati (alan verisinden farkli olabilir: messages).
+# The mix row's own format (may differ from the domain data: messages).
 MIX_FORMAT_KEY = "__mix_format__"
-# Ogrenilemez orneklerin bu oranini asan egitim bolumu egitilmez: ogrenilecek
-# veri pratikte kalmamistir, bu bir yapilandirma hatasidir (or. cok uzun istem).
+# A training split above this ratio of unlearnable examples is not trained: in
+# practice no data is left to learn, it is a config error (e.g. a too-long prompt).
 MAX_UNLEARNABLE_RATIO = 0.5
 
 
@@ -53,7 +54,7 @@ def encode_example(
     train_on_completions_only: bool,
     chat_template: str | None,
 ) -> dict[str, list[int]]:
-    """input_ids / attention_mask / labels; `max_seq_length`ten sonrasi kesilir."""
+    """input_ids / attention_mask / labels; anything past `max_seq_length` is cut."""
     messages = build_messages(row, dataset_format, system_prompt)
     full_ids = _encode(
         tokenizer, _render(tokenizer, messages, generation=False, chat_template=chat_template)
@@ -84,7 +85,7 @@ def encode_example(
 
 
 def is_learnable(example: dict[str, list[int]]) -> bool:
-    """Kayba giren en az bir token var mi."""
+    """Whether at least one token enters the loss."""
     return any(label != IGNORE_INDEX for label in example["labels"])
 
 
@@ -96,7 +97,7 @@ def unlearnable_message(name: str, dropped: int, total: int, max_seq_length: int
 
 
 def unlearnable_failure(dropped: int, total: int, max_seq_length: int) -> str | None:
-    """Egitim bolumunun cogunlugu ogrenilemezse egitimi durduran hata metni."""
+    """Error text that stops training when most of the training split is unlearnable."""
     if not total or dropped / total <= MAX_UNLEARNABLE_RATIO:
         return None
     return (
@@ -107,11 +108,11 @@ def unlearnable_failure(dropped: int, total: int, max_seq_length: int) -> str | 
     )
 
 
-# --- Talimat koruma karisimi ------------------------------------------------------
+# --- Instruction guard mix ---------------------------------------------------------
 
 
 def mix_count(domain_rows: int, ratio: float, available: int) -> int:
-    """Kac genel ornek: sonuc kumede genel payi `ratio` olacak kadar (eldeki kadar)."""
+    """How many general examples: enough for a `ratio` general share (capped by available)."""
     if domain_rows <= 0 or ratio <= 0 or available <= 0:
         return 0
     wanted = round(domain_rows * ratio / (1 - ratio))
@@ -126,11 +127,11 @@ def mix_rows(
     seed: int,
     general_format: str,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Alan verisine genel talimat ornekleri karistirir; (karisik kume, eklenen sayi).
+    """Mix general instruction examples into the domain data; (mixed set, added count).
 
-    Neden: hep ayni kalipta (Turkce hukuk sorusu -> Turkce cevap) cok epoch
-    egitilen model talimat izlemeyi kaybediyordu (felaket boyutunda unutma).
-    Ornekleme ve karistirma sabit tohumla yapilir: ayni girdi, ayni kume.
+    Why: a model trained for many epochs on a single pattern (Turkish legal
+    question -> Turkish answer) lost instruction following (catastrophic forgetting).
+    Sampling and shuffling use a fixed seed: same input, same set.
     """
     count = mix_count(len(domain), ratio, len(general))
     if count == 0:
@@ -143,10 +144,10 @@ def mix_rows(
 
 
 def row_options(row: dict[str, Any], options: dict[str, Any]) -> dict[str, Any]:
-    """Satirin kodlama ayarlari: karisim satiri kendi formatini ve sistem istemini kullanir.
+    """Encoding options for a row: a mix row uses its own format and system prompt.
 
-    Sablonun sistem istemi alan verisi icindir; genel ornegin uzerine yazilsa
-    ogretilmek istenen cesitlilik (farkli sistem istemleri) kaybolurdu.
+    The template's system prompt is for the domain data; writing it over a
+    general example would lose the diversity being taught (different system prompts).
     """
     mixed_format = row.get(MIX_FORMAT_KEY)
     if not mixed_format:

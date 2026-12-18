@@ -38,16 +38,16 @@ interface Command {
   id: string
   label: string
   hint?: string
-  /** Klavye kisayolu (ornegin ["g", "r"]); satirda ipucu olarak gosterilir. */
+  /** Keyboard shortcut (e.g. ["g", "r"]); shown as a hint on the row. */
   keys?: string[]
   group: string
   icon?: ComponentType<{ className?: string }>
   run: () => void
 }
 
-/** Arama yalnizca bu uzunluktan sonra sunucuya gider. */
+/** Search goes to the server only after this length. */
 const MIN_QUERY = 2
-/** Sunucu aramasi yazma bu kadar durduktan sonra yapilir. */
+/** The server search runs after typing has paused this long. */
 export const SEARCH_DEBOUNCE_MS = 250
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
@@ -60,11 +60,11 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
 }
 
 /**
- * Ust cubuktaki global arama alani.
+ * Global search field in the top bar.
  *
- * Kenar cubugunda duruyordu; orada bir gezinme ogesi gibi gorunuyor ve
- * daraltilmis kenar cubugunda tamamen kayboluyordu. Uygulamanin her
- * yerinden ulasilan bir arama, ekranin ustunde ve ortasinda durur.
+ * It used to sit in the sidebar; there it looked like a navigation item and
+ * vanished completely in the collapsed sidebar. A search reachable from
+ * anywhere in the app sits at the top centre of the screen.
  */
 export function GlobalSearchTrigger({ className }: { className?: string }) {
   const { t } = useTranslation()
@@ -94,15 +94,15 @@ export function GlobalSearchTrigger({ className }: { className?: string }) {
 }
 
 /**
- * Komut paleti (Cmd/Ctrl + K).
+ * Command palette (Cmd/Ctrl + K).
  *
- * 14 menu ve 24 rota var; aralarinda gezinmek icin fare ile menuye gitmek
- * yavas. Palet hem sayfalari hem de KULLANICININ KENDI kayitlarini
- * (projeler, veri setleri, egitimler) arar ve dogrudan oraya gider.
+ * There are 14 menus and 24 routes; moving the mouse to the menu to navigate
+ * between them is slow. The palette searches both pages and the USER'S OWN
+ * records (projects, datasets, trainings) and goes straight there.
  *
- * Erisilebilirlik: combobox/listbox semantigi, ok tuslariyla gezinme,
- * secili ogenin `aria-activedescendant` ile bildirilmesi, Escape ile
- * kapanma ve acilista odagin aramaya gitmesi.
+ * Accessibility: combobox/listbox semantics, arrow-key navigation,
+ * announcing the selected item via `aria-activedescendant`, closing with
+ * Escape and focus moving to the search on open.
  */
 export function CommandPalette() {
   const { t, i18n } = useTranslation()
@@ -113,8 +113,8 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
 
-  // Yetkiye gore komutlar (RBAC): denetim kaydi `audit:read`, olusturma etkin
-  // projede o isin yetkisi.
+  // Commands by permission (RBAC): the audit log needs `audit:read`, creating needs
+  // that action's permission in the active project.
   const isAdmin = useAuthStore((state) => state.can('audit:read', null))
   const projectId = useUiStore((state) => state.activeProjectId)
   const canTrain = useAuthStore((state) => state.can('training:run', projectId))
@@ -125,8 +125,8 @@ export function CommandPalette() {
   const density = useUiStore((state) => state.density)
   const setDensity = useUiStore((state) => state.setDensity)
 
-  // Cmd/Ctrl+K her yerden acar; form alanindayken de calisir cunku
-  // kullanicinin niyeti acik (degistirici tusla birlikte basilmis).
+  // Cmd/Ctrl+K opens it from anywhere; it works in form fields too because
+  // the user's intent is clear (pressed together with a modifier key).
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
@@ -147,7 +147,7 @@ export function CommandPalette() {
     if (!open) return
     setQuery('')
     setActive(0)
-    // Odak paletin kendi arama alanina gider.
+    // Focus goes to the palette's own search field.
     const id = window.setTimeout(() => inputRef.current?.focus(), 0)
     document.body.style.overflow = 'hidden'
     return () => {
@@ -158,11 +158,11 @@ export function CommandPalette() {
 
   const term = query.trim()
   const searching = term.length >= MIN_QUERY
-  // Sunucu aramasi yazma durunca yapilir: her tus 3 ILIKE sorgusu demekti.
+  // The server search runs when typing stops: every key meant 3 ILIKE queries.
   const serverTerm = useDebouncedValue(term, SEARCH_DEBOUNCE_MS)
-  // Palet kapaliyken ya da sorgu kisayken HIC istek atilmaz. Eskiden bu
-  // durumda `limit: 0` gonderiliyordu; sunucu 422 donuyordu ve palet her
-  // sayfada gorunmez halde durdugu icin her sayfa yuklemesi 3 x 422 uretiyordu.
+  // While the palette is closed or the query is short, NO request is sent. It used
+  // to send `limit: 0` in this state; the server returned 422 and since the palette
+  // sat invisible on every page, every page load produced 3 x 422.
   const remote = open && searching && serverTerm.length >= MIN_QUERY
   const { data: projects } = useProjects({ search: serverTerm, limit: 5 }, { enabled: remote })
   const { data: datasets } = useDatasets(
@@ -204,8 +204,8 @@ export function CommandPalette() {
     ]
     if (isAdmin) nav.push(['/app/audit', 'nav.audit', Activity])
 
-    // Bulunulan sayfanin eylemleri: en ustte, cunku kullanici cogu zaman
-    // baktigi seyle ilgili bir sey yapmak ister.
+    // Actions for the current page: at the top, because the user usually wants to
+    // do something about what they are looking at.
     const context: Command[] = Object.values(contextOwners)
       .flat()
       .map((command) => ({
@@ -318,7 +318,7 @@ export function CommandPalette() {
       run: go(to),
     }))
 
-    // Kisa sorguda onceki aramanin onbellekteki sonucu gosterilmez.
+    // For a short query, the cached result of the previous search is not shown.
     const records: Command[] = [
       ...((remote && projects?.items) || []).map((item) => ({
         id: `project:${item.id}`,
@@ -352,7 +352,7 @@ export function CommandPalette() {
       command.label.toLocaleLowerCase().includes(needle) ||
       (command.hint ?? '').toLocaleLowerCase().includes(needle)
 
-    // Kayitlar once: kullanici bir sey ararken cogu zaman kendi verisini arar.
+    // Records first: when users search, they are usually looking for their own data.
     return [
       ...context.filter(matches),
       ...records,
@@ -392,8 +392,8 @@ export function CommandPalette() {
       const step = event.key === 'ArrowDown' ? 1 : -1
       const next = (active + step + commands.length) % commands.length
       setActive(next)
-      // `?.()`: jsdom gibi ortamlarda `scrollIntoView` tanimli degildir ve
-      // ok tusuna her basista hata firlatirdi.
+      // `?.()`: in environments like jsdom `scrollIntoView` is not defined and
+      // would throw on every arrow key press.
       const node = listRef.current?.querySelector(`[data-index="${next}"]`)
       node?.scrollIntoView?.({ block: 'nearest' })
       return
@@ -434,12 +434,12 @@ export function CommandPalette() {
             aria-expanded
             aria-controls="command-palette-list"
             aria-activedescendant={commands[active] ? `cmd-${commands[active].id}` : undefined}
-            // Genel `:focus-visible` kurali sinyal renginde bir halka
-            // cizer. Burada gereksiz: palet zaten modal bir diyalog ve
-            // acilista odak dogrudan bu alana gidiyor - odagin nerede
-            // oldugu belirsiz degil. Halka, arama alanini kutu icinde
-            // kutu gibi gosteriyordu. Listedeki secim ayrica
-            // vurgulaniyor, Tab ile gidilen dugmeler halkasini koruyor.
+            // The global `:focus-visible` rule draws a ring in the signal
+            // colour. Not needed here: the palette is already a modal dialog
+            // and focus goes straight to this field on open - where the
+            // focus is is not unclear. The ring made the search field look
+            // like a box inside a box. The selection in the list is
+            // highlighted separately; buttons reached with Tab keep their ring.
             className="h-12 w-full bg-transparent text-sm text-ink outline-hidden placeholder:text-ink-faint focus-visible:ring-0 focus-visible:ring-offset-0"
           />
           <kbd className="hidden shrink-0 rounded-sm border border-line px-1.5 py-0.5 text-2xs text-ink-faint sm:block">

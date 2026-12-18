@@ -1,141 +1,152 @@
-# ADR-0014: Ofis içi tek makine, kurulum profilleri ve çıkarım
+# ADR-0014: One machine in the office, install profiles and inference
 
-**Durum:** Kabul · **Tarih:** 2026-09-27 · **Ek:** 2026-10-01 (geliştirme amaçlı çıkarım)
+**Status:** Accepted · **Date:** 2026-09-27 · **Addendum:** 2026-10-01 (inference for development)
 
-## Bağlam
+## Context
 
-Platform müşteri kurumlarına kurulmayacak. Şirketin kendi ofisinde eğitim, kıyaslama,
-geliştirme ve dışa aktarım için kullanılacak; ileride çıkarım (inference) için de
-kullanılabilir. Donanım:
+The platform will not be installed at customer organizations. It will be used in the
+company's own office for training, benchmarking, development and export; later it may
+also be used for inference. Hardware:
 
-- **Ofis sunucusu:** NVIDIA DGX Spark (GB10, aarch64, 128 GB birleşik bellek). Ekip
-  arayüze kendi bilgisayarından, ofis ağı üzerinden erişir.
-- **Diğer güçlü makineler:** Linux + NVIDIA ekran kartlı x86_64 iş istasyonları (Arch).
-- **Geliştirme:** geliştiricinin Mac'i (Apple Silicon) ya da Arch makinesi.
+- **Office server:** NVIDIA DGX Spark (GB10, aarch64, 128 GB unified memory). The team
+  reaches the interface from their own computers over the office network.
+- **Other powerful machines:** x86_64 workstations with Linux + NVIDIA graphics cards
+  (Arch).
+- **Development:** the developer's Mac (Apple Silicon) or the Arch machine.
 
-Önceki belgeler kurumsal çok kiracılı bir kurulumu varsayıyordu: Spark'ı yalnızca GPU
-worker'ı yapıp kontrol düzlemini ayrı bir x86 sunucuya taşımak, kurum IdP'si, SIEM, ZTNA
-gibi. Kurulum girişleri de dağınıktı. `run.sh`, `Makefile` ve yedekleme/geri yükleme
-betikleri compose katmanlarını ayrı ayrı seçiyordu. Bu yüzden `make up` ve
-`scripts/restore.sh` Spark bellek korumalarını ve veri dizini katmanını sessizce
-düşürüyordu.
+Earlier documents assumed a corporate multi-tenant install: making the Spark only a GPU
+worker and moving the control plane to a separate x86 server, a corporate IdP, SIEM,
+ZTNA and so on. The install entry points were scattered too. `run.sh`, the `Makefile`
+and the backup/restore scripts each picked compose layers on their own. Because of this,
+`make up` and `scripts/restore.sh` silently dropped the Spark memory guards and the data
+directory layer.
 
-## Karar
+## Decision
 
-1. **Tek makine, her şey bir arada.** Ofis sunucusunda (Spark) Postgres, Redis, MinIO,
-   MLflow, API, web ve worker'lar aynı makinede koşar. Kontrol düzlemini ayırmak bir
-   seçenek olarak kalır, hedef değildir.
+1. **One machine, everything together.** On the office server (Spark), Postgres, Redis,
+   MinIO, MLflow, the API, the web app and the workers run on the same machine.
+   Splitting off the control plane remains an option, not a goal.
 
-2. **Dört kurulum profili**, tek kaynaktan: `scripts/compose.sh`.
+2. **Four install profiles**, from one source: `scripts/compose.sh`.
 
-   | Profil | Makine | Katmanlar | Sağlayıcı |
+   | Profile | Machine | Layers | Provider |
    |---|---|---|---|
-   | `spark` | DGX Spark ofis sunucusu | temel + gpu + spark | `local-docker` |
-   | `nvidia` | Linux + NVIDIA iş istasyonu | temel + gpu | `local-docker` |
-   | `mac` | Apple Silicon geliştirme | temel + hostworker | `local-process` (ADR-0008) |
-   | `demo` | GPU'suz | temel | `mock` (ADR-0005) |
+   | `spark` | DGX Spark office server | base + gpu + spark | `local-docker` |
+   | `nvidia` | Linux + NVIDIA workstation | base + gpu | `local-docker` |
+   | `mac` | Apple Silicon development | base + hostworker | `local-process` (ADR-0008) |
+   | `demo` | No GPU | base | `mock` (ADR-0005) |
 
-   Profil ilk kurulumda seçilir ya da makineden çıkarılır ve `.env`'e
-   (`AKORT_PROFILE`) yazılır. `run.sh`, bütün `make` hedefleri ve yedekleme/geri
-   yükleme aynı sarmalayıcıyı çağırır. `AKORT_DATA_DIR` doluysa veri dizini katmanı
-   her komutta eklenir.
+   The profile is chosen at first install or inferred from the machine, and written to
+   `.env` (`AKORT_PROFILE`). `run.sh`, all `make` targets and backup/restore call the
+   same wrapper. If `AKORT_DATA_DIR` is set, the data directory layer is added to every
+   command.
 
-3. **Ofis ağına açılan yüzey:** yalnızca web arayüzü (nginx) ve S3 API. Tarayıcı
-   dosyaları imzalı adresle doğrudan MinIO'dan indirir ve yükler; imzasız istek
-   reddedilir. API, MLflow (kimlik doğrulaması yok; artifact'ları root kimliğiyle
-   sunar), MinIO konsolu, Prometheus ve Grafana her zaman `127.0.0.1`'e bağlanır.
-   Bunlara SSH tüneliyle erişilir. Geliştirme makinesinde web de yerel kalır.
+3. **Surface exposed to the office network:** only the web interface (nginx) and the S3
+   API. The browser downloads and uploads files directly from MinIO through signed URLs;
+   an unsigned request is rejected. The API, MLflow (no authentication; it serves
+   artifacts with the root identity), the MinIO console, Prometheus and Grafana are
+   always bound to `127.0.0.1`. They are reached through an SSH tunnel. On a development
+   machine the web app stays local too.
 
-   **TLS** (ağa açık ilk kurulumda varsayılan): nginx arayüzü 443'te, S3 API'yi 9443'te
-   sunar. 9443, MinIO'ya Host başlığını değiştirmeden iletir; imza Host'a bağlıdır.
-   Böylece MinIO'nun düz portu da yerelde kalır ve ofis ağında yalnızca web konteyneri
-   görünür. Sertifika kurum içi, ad kısıtlamalı bir CA'dan gelir (`make certs`).
-   CA yalnızca bu kurulumun adlarını ve özel IP bloklarını imzalayabilir; kurumun
-   kendi sertifikası da kullanılabilir. VPN ya da ofis ağı tek başına yeterli
-   sayılmadı: parolalar ve 30 dakikalık oturum belirteçleri aynı ağdaki herkesin
-   görebileceği açık metin olurdu.
+   **TLS** (the default on the first network-exposed install): nginx serves the
+   interface on 443 and the S3 API on 9443. 9443 forwards to MinIO without changing the
+   Host header; the signature depends on Host. This way MinIO's plain port also stays
+   local, and only the web container is visible on the office network. The certificate
+   comes from an internal, name-constrained CA (`make certs`). The CA can only sign this
+   install's names and private IP blocks; the organization's own certificate can be used
+   too. A VPN or the office network alone was not considered enough: passwords and
+   30-minute session tokens would be plain text that anyone on the same network could
+   see.
 
-4. **İlk kurulum güvenli varsayılanlarla gelir** (`scripts/init_env.sh`):
-   - Bütün sırlar ve ilk yönetici parolası rastgele üretilir.
-   - Bilinen parolalı demo hesaplar yalnızca `mac` ve `demo` profillerinde açılır.
-   - Ağa açık kurulum `ENVIRONMENT=prod` olur ve uygulama varsayılan ya da zayıf bir
-     sırla açılmayı reddeder (`app/core/config.py`).
-   - Var olan bir `.env`'in sırlarına hiç dokunulmaz.
+4. **The first install comes with safe defaults** (`scripts/init_env.sh`):
+   - All secrets and the first administrator password are generated at random.
+   - Demo accounts with known passwords are created only in the `mac` and `demo`
+     profiles.
+   - A network-exposed install gets `ENVIRONMENT=prod`, and the application refuses to
+     start with a default or weak secret (`app/core/config.py`).
+   - The secrets of an existing `.env` are never touched.
 
-5. **Birleşik bellekte tek şerit.** Spark'ta konteyner başlatan her iş (eğitim,
-   değerlendirme, dışa aktarım, RAG) GPU kuyruğunda sırayla koşar
+5. **A single lane on unified memory.** On the Spark, every job that starts a container
+   (training, evaluation, export, RAG) runs in turn on the GPU queue
    (`UNIFIED_MEMORY_SINGLE_LANE`).
-   - Her işin tavanı tek başına makineye sığar: eğitim 0,75 × bellek, CPU konteyneri
-     48 GB, vLLM 0,5 × bellek; her birine 12 GB pay eklenir. İki iş birlikte sığmaz.
-   - Eğitim kapasitesini düşürmek yerine eş zamanlılık kaldırıldı. Bedeli: dışa
-     aktarım, koşan eğitimin bitmesini bekler. Ofisteki tipik akış zaten sıralıdır
-     (eğit → değerlendir → dışa aktar).
+   - Each job's ceiling fits the machine on its own: training 0.75 × memory, a CPU
+     container 48 GB, vLLM 0.5 × memory; a 12 GB margin is added to each. Two jobs do
+     not fit together.
+   - Instead of lowering training capacity, concurrency was removed. The cost: an export
+     waits for the running training to finish. The typical flow in the office is
+     sequential anyway (train → evaluate → export).
 
-   **Not (2026-10-14):** Spark profili sonradan **bellek defterine** geçti. Tek şerit
-   (`UNIFIED_MEMORY_SINGLE_LANE`) duruyor, ama GPU kuyruğu 6 yuvalıdır
-   (`GPU_WORKER_MAX_JOBS=6`) ve her iş tahmini belleği iş bütçesine sığıyorsa başlar,
-   sığmıyorsa bekler (`services/admission.py`). İşler artık yan yana koşabilir; her işin
-   CUDA tavanı kendi ayırmasının 1,3 katıdır. Defter etkinken oturum paylarının toplam
-   üst sınırı (aşağıda 3. madde) 0,5 yerine 0,8'dir. Yukarıdaki karar tarihsel kayıt
-   olarak korunur; güncel davranış `docs/hardware/dgx-spark.tr.md` §4'tedir.
+   **Note (2026-10-14):** the Spark profile later moved to the **memory ledger**. The
+   single lane (`UNIFIED_MEMORY_SINGLE_LANE`) remains, but the GPU queue has 6 slots
+   (`GPU_WORKER_MAX_JOBS=6`), and each job starts if its estimated memory fits the job
+   budget and waits if it does not (`services/admission.py`). Jobs can now run side by
+   side; each job's CUDA ceiling is 1.3 times its own reservation. While the ledger is
+   active, the upper limit for the total of session shares (item 3 below) is 0.8 instead
+   of 0.5. The decision above is kept as a historical record; the current behaviour is
+   in `docs/hardware/dgx-spark.md` §4.
 
-## Çıkarım (inference)
+## Inference
 
-### Ek karar (2026-10-01): geliştirme amaçlı çıkarım platformda
+### Additional decision (2026-10-01): inference for development on the platform
 
-Kurumlara servis bu ADR'nin kapsamı **dışında** kalır. Ofiste model denemek, ölçmek ve
-raporlamak için platform **süreli çıkarım oturumu** açar. Bu bir üretim servisi değildir:
+Serving organizations stays **outside** the scope of this ADR. To try out, measure and
+report on models in the office, the platform opens **time-limited inference sessions**.
+This is not a production service:
 
-1. **Model kaynağı:** katalogdaki taban model (metin üreten ya da yalnızca çıkarım için
-   işaretli, ör. `nvidia/Qwen3.6-35B-A3B-NVFP4`) veya kayıt defterindeki model
-   versiyonu. Versiyon, kaynak checkpoint'iyle açılır: LoRA ise taban + adaptör
-   (vLLM `--enable-lora`), tam ağırlıksa doğrudan.
-2. **Motor:** NVIDIA'da (local-docker) vLLM `v0.28.0`. İmaj `akort/inference-vllm:1`,
-   dışa aktarım doğrulamasıyla aynı Dockerfile'dan gelir; böylece "vLLM'de açılır" hükmü
-   aynı motor sürümü için verilir. Mac'te (local-process) transformers sunucusu
-   (`training/inference/hf_server.py`) çalışır. Bu sunucu OpenAI uyumlu alt küme verir ve
-   istekleri sırayla işler. Demo sağlayıcıda oturum açılmaz. Motor ayarları beyaz
-   listelidir: tipli alanlar bilinen bayraklara çevrilir, konteyner de listeyi ayrıca
-   denetler. Kullanıcıdan komut ya da serbest bayrak alınmaz. DGX Spark devreye alma
-   kılavuzunun Faz 8 komutu hazır ayar olarak gelir (`spark-qwen36-nvfp4`).
-3. **Kaynak modeli ("çıkarım + bir iş"):** oturum, GPU kuyruğunda bir başlatma işiyle
-   açılır. Motor hazır olunca izleme kirası (supervision lease) CPU worker'ındaki canlı
-   tutma görevine devredilir. Bu görev kirayı yeniler. Süre dolunca (TTL) ya da durdurma
-   istenince oturumu kapatır, ölen motoru başarısız sayar. Oturum açıkken:
-   - Oturum bellek payını (`gpu_memory_utilization`) tutar. Sonraki GPU işlerinin CUDA
-     tavanı `min(ayar, 1 − pay − pay_marjı)` olur. Marj birleşik bellekte 0,05, ayrık
-     GPU'da 0,02'dir. Kalan pay `INFERENCE_MIN_JOB_FRACTION`'dan (0,15) azsa iş
-     nedeniyle reddedilir.
-   - Oturumların toplam payı birleşik bellekte `min(0,5, VLLM_GPU_MEMORY_UTILIZATION)`,
-     ayrık GPU'da 0,9 ile sınırlıdır. Kuyruktaki oturumlar da bu toplama sayılır.
-4. **Erişim:** motorun portu yayımlanmaz. Konteyner izole ağdadır, Mac'te 127.0.0.1'e
-   bağlanır. Erişim Akort API'sinin vekilinden geçer
+1. **Model source:** a base model from the catalogue (one that generates text or is
+   marked inference-only, e.g. `nvidia/Qwen3.6-35B-A3B-NVFP4`) or a model version from
+   the registry. A version is opened from its source checkpoint: base + adapter for LoRA
+   (vLLM `--enable-lora`), directly for full weights.
+2. **Engine:** vLLM `v0.28.0` on NVIDIA (local-docker). The image
+   `akort/inference-vllm:1` comes from the same Dockerfile as export verification, so
+   the "opens in vLLM" verdict is given for the same engine version. On a Mac
+   (local-process) a transformers server (`training/inference/hf_server.py`) runs. This
+   server offers an OpenAI-compatible subset and handles requests one at a time. No
+   session is opened on the demo provider. Engine settings are allowlisted: typed fields
+   are turned into known flags, and the container checks the list again on its own. No
+   command or free-form flag is taken from the user. The Phase 8 command of the DGX
+   Spark commissioning guide comes as a preset (`spark-qwen36-nvfp4`).
+3. **Resource model ("inference + one job"):** a session is opened with a start job on
+   the GPU queue. When the engine is ready, the supervision lease is handed over to the
+   keep-alive task on the CPU worker. This task renews the lease. When the time runs out
+   (TTL) or a stop is requested, it closes the session, and it marks a dead engine as
+   failed. While a session is open:
+   - The session holds its memory share (`gpu_memory_utilization`). The CUDA ceiling of
+     later GPU jobs becomes `min(setting, 1 − share − share_margin)`. The margin is 0.05
+     on unified memory and 0.02 on a discrete GPU. If the remaining share is below
+     `INFERENCE_MIN_JOB_FRACTION` (0.15), the job is rejected with a reason.
+   - The total share of sessions is limited to `min(0.5, VLLM_GPU_MEMORY_UTILIZATION)`
+     on unified memory and to 0.9 on a discrete GPU. Queued sessions count towards this
+     total too.
+4. **Access:** the engine's port is not published. The container is on an isolated
+   network; on a Mac it binds to 127.0.0.1. Access goes through the Akort API proxy
    (`/api/v1/inference/sessions/{id}/v1/chat/completions`, `/completions`, `/models`).
-   Kimlik mevcut oturumdan ya da API anahtarından (`training:write`) gelir. `model`
-   alanı oturumun modeline sabitlenir, `max_tokens` bağlam uzunluğunu aşamaz. Üretim
-   isteği araştırmacı rolü ister.
-5. **Ölçüm:** oturuma karşı değerlendirme seti koşulur (llm-sft; uç logit vermediği için
-   loss ölçülmez). Bu yolla NVFP4 ile BF16 aynı sette karşılaştırılabilir. RAG uçtan uca
-   ölçümde getirilen parçalarla oturum yanıt üretir; yanıt referansa karşı ROUGE-L ve
-   tam eşleşmeyle puanlanır. Kapasite ölçümü (kılavuz Faz 5) eşzamanlılık
-   1/4/8… için TTFT, gecikme, akış başına ve toplam token/sn değerlerini motorun `usage`
-   alanından ölçer. Rapor zip'i model kimliğini, motor ayarlarını, `vllm serve` komutunu,
-   ölçümleri ve değerlendirmeleri tek pakette verir.
+   The identity comes from the existing session or from an API key (`training:write`).
+   The `model` field is pinned to the session's model, and `max_tokens` cannot exceed
+   the context length. A generation request needs the researcher role.
+5. **Measurement:** an evaluation set is run against the session (llm-sft; loss is not
+   measured because the endpoint gives no logits). This way NVFP4 and BF16 can be
+   compared on the same set. In end-to-end RAG measurement the session generates an
+   answer from the retrieved chunks; the answer is scored against the reference with
+   ROUGE-L and exact match. The capacity measurement (guide Phase 5) measures TTFT,
+   latency, per-stream and total tokens/s for concurrency 1/4/8… from the engine's
+   `usage` field. The report zip gives the model identity, the engine settings, the
+   `vllm serve` command, the measurements and the evaluations in one package.
 
-### Kapsam dışı (kurumlara servis)
+### Out of scope (serving organizations)
 
-Sürekli açık uç, kota/ücretlendirme, Prometheus'a istek metrikleri, earlyoom'un servis
-süreçlerine göre ayarı ve ayrı servis portu (8000) düzeni bu sürümde **yoktur**. Kurumlara
-servis gerektiğinde bu ADR yeniden açılır. Ayrık GPU'lu çoklu kartta çıkarım ayrı bir karta
-sabitlenebilir. Spark'ta sürekli servis için ayrı makine önerilir (273 GB/s bant genişliği).
+An always-on endpoint, quotas/billing, request metrics in Prometheus, tuning earlyoom for
+service processes and a separate service port (8000) are **not** in this version. When
+serving organizations is needed, this ADR is reopened. With several discrete GPUs,
+inference can be pinned to a separate card. For always-on serving on the Spark, a
+separate machine is recommended (273 GB/s bandwidth).
 
-## Sonuçlar
+## Consequences
 
-- Kurulum tek komutla yapılır: `./run.sh --spark` (ofis sunucusu), `--nvidia`, `--mac`
-  ya da `--demo`. Sonraki komutlar profili `.env`'den okur.
-- `make up-gpu`, `up-spark` ve `up-hostworker` adları korunur. Artık profili
-  kaydedip `make up`'ı çağırırlar.
-- Kurumsal çok kiracılı özellikler kapsam dışına çekildi: SIEM, ZTNA/ZPA, kurum
-  IdP'si zorunluluğu ve KVKK akışı `docs/security.md`'de "gerekirse" olarak
-  durur. OIDC istemcisi (ADR-0013) duruyor. Ofiste bir kimlik sağlayıcı varsa
-  bağlanabilir.
+- Install is one command: `./run.sh --spark` (office server), `--nvidia`, `--mac` or
+  `--demo`. Later commands read the profile from `.env`.
+- The names `make up-gpu`, `up-spark` and `up-hostworker` are kept. They now save the
+  profile and call `make up`.
+- Corporate multi-tenant features were taken out of scope: SIEM, ZTNA/ZPA, a mandatory
+  corporate IdP and the KVKK flow stay in `docs/security.md` as "if needed". The OIDC
+  client (ADR-0013) stays. If the office has an identity provider, it can be connected.

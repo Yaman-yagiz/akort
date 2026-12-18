@@ -1,18 +1,19 @@
-"""Sunum kiyaslamasi: platform oturumu ile duz vLLM ve TensorRT-LLM ayni model ve yukle.
+"""Serving benchmark: a platform session vs plain vLLM and TensorRT-LLM, same model and load.
 
-Platform kolu bir kullanicinin yaptigini yapar: model surumunden oturum acar (agirlik ve
-motor secimiyle), platformun kapasite olcumunu kosar ve ayni yuku API vekili uzerinden
-`loadgen.py` ile verir. Duz kollar ayni imajlarda motoru dogrudan baslatir ve ayni yuku
-verir. Her kolun sonucu `$BENCH/serving/<ad>.json`'a yazilir.
+The platform arm does what a user does: opens a session from a model version (with a
+weights and engine choice), runs the platform's capacity measurement and applies the
+same load through the API proxy with `loadgen.py`. The plain arms start the engine
+directly in the same images and apply the same load. Each arm's result is written to
+`$BENCH/serving/<name>.json`.
 
   python serve_compare.py --backend backend --bench $BENCH platform --name p-q7b \\
-      --version <surum> [--weights adapter|merged] [--engine vllm|tensorrt-llm]
+      --version <version> [--weights adapter|merged] [--engine vllm|tensorrt-llm]
   python serve_compare.py ... pure-vllm --name v-q7b --model-dir $BENCH/models/merged-q7b \\
       [--extra "--kv-cache-memory-bytes 805306368"]
   python serve_compare.py ... pure-trtllm --name t-q7b --model-dir $BENCH/models/merged-q7b
 """
 
-# ruff: noqa: S603, S607  docker komutlari sabit arguman listesiyle, kabuksuz
+# ruff: noqa: S603, S607  docker commands with a fixed argument list, no shell
 from __future__ import annotations
 
 import argparse
@@ -34,7 +35,7 @@ TRTLLM_IMAGE = os.environ.get("TRTLLM_IMAGE", "akort/inference-trtllm:1")
 CONTAINER = "bench-serve"
 PORT = 8011
 CACHE_ENV = {
-    # Platform oturumuyla ayni derleme onbellegi kosullari: ayri, kalici bir birim.
+    # Same compile cache conditions as a platform session: a separate, persistent volume.
     "VLLM_CACHE_ROOT": "/cache/engine/vllm",
     "TRITON_CACHE_DIR": "/cache/engine/triton",
     "TORCHINDUCTOR_CACHE_DIR": "/cache/engine/inductor",
@@ -132,7 +133,7 @@ def platform(client: Any, args: argparse.Namespace, out_dir: Path) -> dict[str, 
             if name:
                 result["serve_command"] = archive.read(name).decode()
         if args.chat:
-            # Sohbet sinamasi: cevap ve (ayristirici varsa) dusunce ayri alanlarda mi?
+            # Chat probe: are the answer and (with a parser) the reasoning in separate fields?
             token = client.client.headers["Authorization"].split(" ", 1)[1]
             import httpx
 
@@ -180,8 +181,8 @@ def platform(client: Any, args: argparse.Namespace, out_dir: Path) -> dict[str, 
     finally:
         client.post(f"/v1/inference/sessions/{sid}/stop")
 
-        # Pay oturum kapanana dek ayrilmis sayilir; sonraki kol hemen acilirsa
-        # bellek tavanina takilir (inference_memory_cap).
+        # The share counts as reserved until the session closes; if the next arm opens
+        # right away it hits the memory cap (inference_memory_cap).
         def closed() -> bool | None:
             current = client.ok(client.get(f"/v1/inference/sessions/{sid}"))
             return True if current["status"] in {"stopped", "failed"} else None
@@ -191,7 +192,7 @@ def platform(client: Any, args: argparse.Namespace, out_dir: Path) -> dict[str, 
 
 
 def export(client: Any, args: argparse.Namespace) -> dict[str, Any]:
-    """Platformun birlestirilmis disa aktarimi (vllm-ready): oturumun `merged` agirligi."""
+    """The platform's merged export (vllm-ready): the session's `merged` weights."""
     started = time.time()
     job = client.ok(
         client.post("/v1/exports", json={"model_version_id": args.version, "target": "vllm-ready"}),
@@ -230,7 +231,7 @@ def wait_health(url: str, timeout: float) -> None:
             with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310
                 if response.status == 200:
                     return
-        except Exception:  # noqa: S110  motor henuz ayakta degil
+        except Exception:  # noqa: S110  engine not up yet
             pass
         time.sleep(2)
     raise TimeoutError("motor hazir olmadi")

@@ -1,4 +1,4 @@
-"""Ortak Pydantic semalari."""
+"""Shared Pydantic schemas."""
 
 from __future__ import annotations
 
@@ -25,16 +25,16 @@ class MessageResponse(BaseModel):
 
 
 class DeleteConfirmation(BaseModel):
-    """Yikici islemler icin: kaynak adinin elle yazilmasi (Bolum 13.2)."""
+    """For destructive operations: the resource name typed by hand (Section 13.2)."""
 
     confirm_name: str = Field(min_length=1, max_length=300)
     reason: str | None = Field(default=None, max_length=1000)
 
 
 class QuestionnaireUpdate(BaseModel):
-    """Beyan formu guncellemesi: `{soru_anahtari: {answer, not_applicable}}`.
+    """Declaration form update: `{question_key: {answer, not_applicable}}`.
 
-    Bir anahtara `null` gondermek cevabi siler.
+    Sending `null` for a key deletes the answer.
     """
 
     answers: dict[str, dict[str, Any] | None] = Field(default_factory=dict)

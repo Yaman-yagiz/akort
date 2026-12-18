@@ -1,26 +1,26 @@
-"""Surec basina CUDA bellek tavani (birlesik bellek guvenligi).
+"""Per-process CUDA memory cap (unified memory safety).
 
-Neden: NVIDIA DGX Spark'ta (GB10) GPU ve CPU ayni ~119.7 GiB'lik havuzu
-paylasir. Orada `cudaMalloc` surucude yer kalmayana dek basarir; cgroup
-(`docker --memory`) CUDA tahsisini SAYMAZ. Bellegi tasiran bir egitim
-Python `OutOfMemoryError` uretmek yerine host'u kilitleyebilir (SSH dahil
-her sey donar, guc dongusu gerekir) ve platformun OOM tespiti / otomatik
-kucultme dongusu hic tetiklenmez.
+Why: on NVIDIA DGX Spark (GB10) the GPU and CPU share the same ~119.7 GiB
+pool. There `cudaMalloc` succeeds until the driver runs out of room; the cgroup
+(`docker --memory`) does NOT count CUDA allocations. A training run that
+overflows memory can lock up the host instead of raising a Python
+`OutOfMemoryError` (everything including SSH freezes, a power cycle is needed)
+and the platform's OOM detection / automatic downsizing loop never fires.
 
-`torch.cuda.set_per_process_memory_fraction` torch'un kendi ayiricisina
-bir tavan koyar: asim, surucuye gitmeden `torch.OutOfMemoryError` olur.
-Egitim betikleri bunu zaten yakalayip exit 2 (OOM) ile cikar ve platform
-isi `oom` olarak kapatip daha kucuk bir konfigurasyonla yeniden dener.
+`torch.cuda.set_per_process_memory_fraction` puts a cap on torch's own
+allocator: going over it becomes `torch.OutOfMemoryError` before reaching the
+driver. Training scripts already catch this and exit with code 2 (OOM), and the
+platform closes the job as `oom` and retries with a smaller configuration.
 
-Kapsam siniri: tavan YALNIZCA torch ayiricisini kapsar. cuBLAS/cuDNN
-calisma alanlari, NCCL ve torch disi kutuphanelerin (or. vLLM'in ayri
-motor sureci) tahsisleri disarida kalir; bu yuzden oran %100'e yakin
-secilmez. vLLM icin ayri hesap vardir (export/vllm_export.py).
+Scope limit: the cap covers ONLY the torch allocator. cuBLAS/cuDNN
+workspaces, NCCL and allocations of non-torch libraries (e.g. vLLM's separate
+engine process) stay outside; that is why the fraction is not set close to
+100%. vLLM has its own calculation (export/vllm_export.py).
 
-Deger platformdan ortam degiskeniyle gelir (`local-docker` saglayicisi,
-TRAINING_CUDA_MEMORY_FRACTION). Degisken yoksa hicbir sey yapilmaz ve
-torch ICE AKTARILMAZ: torch'suz sablonlar (tablo) ve macOS host yolu
-etkilenmez.
+The value comes from the platform via an environment variable (`local-docker`
+provider, TRAINING_CUDA_MEMORY_FRACTION). If the variable is absent nothing is
+done and torch is NOT IMPORTED: torch-free templates (tabular) and the macOS
+host path are unaffected.
 """
 
 from __future__ import annotations
@@ -32,13 +32,13 @@ from typing import Any
 
 ENV_FRACTION = "MTP_CUDA_MEMORY_FRACTION"
 
-# Bu oranin altindaki tavan anlamsizdir (model bile yuklenemez); yanlis
-# yazilmis bir degerin (or. "5" yerine "0.05") sessizce uygulanmasini onler.
+# A cap below this fraction is meaningless (not even the model can load); this
+# prevents a mistyped value (e.g. "5" instead of "0.05") from being applied silently.
 MIN_FRACTION = 0.05
 
 
 def parse_fraction(raw: str | None) -> float | None:
-    """Ortam degiskenini dogrular. Gecersiz, bos ya da kapali (0) ise None."""
+    """Validate the environment variable. None if invalid, empty or off (0)."""
     if raw is None or not str(raw).strip():
         return None
     try:
@@ -53,7 +53,7 @@ def parse_fraction(raw: str | None) -> float | None:
 def apply_cuda_memory_limit(
     env: Mapping[str, str] | None = None, *, torch_module: Any | None = None
 ) -> float | None:
-    """Tavani uygular; uygulanan orani (ya da None) dondurur. Asla hata atmaz."""
+    """Apply the cap; return the applied fraction (or None). Never raises."""
     source = os.environ if env is None else env
     fraction = parse_fraction(source.get(ENV_FRACTION))
     if fraction is None:
@@ -70,7 +70,7 @@ def apply_cuda_memory_limit(
         device = torch.cuda.current_device()
         torch.cuda.set_per_process_memory_fraction(fraction, device)
         total_mb = torch.cuda.get_device_properties(device).total_memory / (1024 * 1024)
-    except Exception as exc:  # guvenlik onlemi egitimi durdurmaz
+    except Exception as exc:  # a safety measure does not stop training
         print(f"[memory_guard] CUDA bellek tavani uygulanamadi: {exc}", flush=True)
         return None
     print(
@@ -84,17 +84,18 @@ def apply_cuda_memory_limit(
 def prefer_pread_loading(
     env: Mapping[str, str] | None = None, *, modeling_utils: Any | None = None
 ) -> bool:
-    """Birlesik bellekte transformers'in safetensors okumasini `pread`'e cevirir.
+    """On unified memory, switch transformers' safetensors reads to `pread`.
 
-    transformers 5 her parcayi `safe_open(..., backend="mmap")` ile acar ve
-    tutamaklari yukleme bitene dek kapatmaz. mmap yolunda okunan her tensorun
-    sayfasi tutamak acik kaldikca anon bellekte durur: model agirliklari GPU'ya
-    tasinirken bir kopyasi da CPU'da birikir. Ayrik GPU'da bu host RAM'dir ve
-    yukleme sonunda geri verilir; birlesik bellekte GPU kopyasiyla ayni
-    havuzdadir ve tepe modelin iki katidir (Spark, 2026-10-14: Qwen2.5-7B
-    yuklerken anon 15 GB, cihaz kullanimi 30 GB; 32B'de ~130 GB, havuz 121 GB).
-    `pread` yolunda tepe en buyuk tek tensor kadardir (1,5B: mmap +2.946 MB,
-    pread +890 MB). Yalnizca `backend="mmap"` istekleri degisir.
+    transformers 5 opens every shard with `safe_open(..., backend="mmap")` and
+    does not close the handles until loading finishes. On the mmap path the pages
+    of every tensor read stay in anon memory while the handle is open: as model
+    weights move to the GPU, a copy also accumulates on the CPU. On a discrete GPU
+    this is host RAM and is released at the end of loading; on unified memory it
+    is in the same pool as the GPU copy and the peak is twice the model (Spark,
+    2026-10-14: loading Qwen2.5-7B, anon 15 GB, device usage 30 GB; for 32B
+    ~130 GB, pool 121 GB). On the `pread` path the peak is the largest single
+    tensor (1.5B: mmap +2,946 MB, pread +890 MB). Only `backend="mmap"`
+    requests change.
     """
     source = os.environ if env is None else env
     if str(source.get("MTP_UNIFIED_MEMORY") or "") != "1":
@@ -103,7 +104,7 @@ def prefer_pread_loading(
     if module is None:
         try:
             from transformers import modeling_utils as module
-        except Exception:  # transformers'siz sablon (tablo) ya da eski surum
+        except Exception:  # template without transformers (tabular) or an old version
             return False
     original = getattr(module, "safe_open", None)
     if original is None or getattr(original, "_mtp_pread", False):
@@ -125,11 +126,11 @@ def prefer_pread_loading(
 
 
 def report_host_memory_limit(env: Mapping[str, str] | None = None) -> int | None:
-    """Platformun koydugu host RAM sinirini (cgroup) is gunlugune yazar.
+    """Write the host RAM limit (cgroup) set by the platform to the job log.
 
-    Sinir platformdadir (`training_job_memory_limit_mb`); burada yalnizca
-    gorunur kilinir: OOMKilled ile kapanan bir iste kullanici neyi astigini
-    gunlukte gorur. Degisken yoksa ya da gecersizse hicbir sey yazmaz.
+    The limit lives in the platform (`training_job_memory_limit_mb`); here it is
+    only made visible: for a job that ends with OOMKilled, the user sees in the
+    log what they exceeded. Writes nothing if the variable is absent or invalid.
     """
     source = os.environ if env is None else env
     try:
@@ -146,29 +147,31 @@ def report_host_memory_limit(env: Mapping[str, str] | None = None) -> int | None
     return limit
 
 
-# --- vLLM (vllm-ready export dogrulamasi) --------------------------------
+# --- vLLM (vllm-ready export verification) --------------------------------
 
-# Eski sabit deger. Ayrik GPU'da makul; birlesik bellekte (DGX Spark) oran
-# TUM sistem bellegine uygulanir ve isletim sistemine pay birakmaz -> host
-# kilitlenmesi (BUG-DEPLOY-12). Platform ust siniri
-# VLLM_GPU_MEMORY_UTILIZATION ayarindan gecirir.
+# Old fixed value. Reasonable on a discrete GPU; on unified memory (DGX Spark) the
+# fraction applies to ALL system memory and leaves no share for the operating
+# system -> host lockup (BUG-DEPLOY-12). The platform passes the upper limit
+# from the VLLM_GPU_MEMORY_UTILIZATION setting.
 DEFAULT_GPU_MEMORY_UTILIZATION = 0.85
 MIN_UTILIZATION = 0.05
 MAX_UTILIZATION = 0.95
 DEFAULT_HOST_RESERVE_MB = 8192
-# Ayrik GPU'da vLLM acilista istenen pay (oran x toplam) o anki BOS bellekten
-# buyukse baslamayi reddeder. Masaustu ve baska surecler karti paylasir
-# (Arch, RTX 4060: 7.7 GiB'in 5.87'si bos, 0.85 -> 6.54 GiB istendi). Pay,
-# motor surecinin kendi CUDA baglami icindir (olcum ondan ONCE yapilir).
+# On a discrete GPU, vLLM refuses to start if the share requested at startup
+# (fraction x total) is larger than the currently FREE memory. The desktop and
+# other processes share the card (Arch, RTX 4060: 5.87 of 7.7 GiB free, 0.85 ->
+# 6.54 GiB requested). The reserve is for the engine process's own CUDA context
+# (the measurement is taken BEFORE it).
 DEFAULT_GPU_RESERVE_MB = 768
 
 
 def read_gpu_memory() -> dict[str, int]:
-    """Gorunen ilk GPU'nun bos/toplam bellegi (MB), NVML ile; okunamazsa {}.
+    """Free/total memory (MB) of the first visible GPU, via NVML; {} if unreadable.
 
-    torch ile okunmaz: ust surecte bir CUDA baglami acar ve vLLM motor
-    surecine kalan bellegi ~300 MB daraltir. Tek GPU'da NVML ve CUDA sirasi
-    aynidir; CUDA_VISIBLE_DEVICES'in ilk sayisal girdisi gozetilir.
+    Not read with torch: that opens a CUDA context in the parent process and
+    shrinks the memory left to the vLLM engine process by ~300 MB. On a single
+    GPU, NVML and CUDA ordering are the same; the first numeric entry of
+    CUDA_VISIBLE_DEVICES is honoured.
     """
     try:
         import pynvml  # type: ignore[import-not-found]
@@ -189,16 +192,19 @@ def read_gpu_memory() -> dict[str, int]:
 
 
 def process_memory_peak(env: Mapping[str, str] | None = None) -> dict[str, Any] | None:
-    """Bu surecin kendi bellek tepesi (MB); torch yuklu degilse ya da CUDA yoksa None.
+    """This process's own memory peak (MB); None if torch is not loaded or no CUDA.
 
-    Platform isin tepesini cihaz kullaniminin isten onceki degerden farkiyla
-    olcer. Birden fazla is ayni anda kosarken bu fark oteki islerin bellegini de
-    icerir; tepe ve ondan ogrenilen bellek tahmini sisip bozulur. Surecin kendi
-    olcumu yalnizca kendisidir: torch ayiricisinin ayirdigi tepe ve surecin RSS
-    tepesi. Birlesik bellekte ikisi ayni havuzdan yer (cgroup CUDA'yi saymaz),
-    toplam isin payidir; ayrik GPU'da yalnizca ayirici sayilir.
+    The platform measures a job's peak as the difference in device usage from
+    the value before the job. When several jobs run at once this difference also
+    includes the other jobs' memory; the peak and the memory estimate learned
+    from it get inflated and wrong. The process's own measurement covers only
+    itself: the peak reserved by the torch allocator and the process's RSS peak.
+    On unified memory both draw from the same pool (the cgroup does not count
+    CUDA), so the sum is the job's share; on a discrete GPU only the allocator
+    counts.
 
-    torch ICE AKTARILMAZ: yuklu degilse (torch'suz sablon) olcum yoktur.
+    torch is NOT IMPORTED: if it is not loaded (torch-free template) there is no
+    measurement.
     """
     import sys
 
@@ -214,7 +220,7 @@ def process_memory_peak(env: Mapping[str, str] | None = None) -> dict[str, Any] 
     try:
         import resource
 
-        # Linux'ta ru_maxrss kB'dir.
+        # On Linux ru_maxrss is in kB.
         rss_mb = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) // 1024
     except Exception:
         rss_mb = 0
@@ -227,7 +233,7 @@ def process_memory_peak(env: Mapping[str, str] | None = None) -> dict[str, Any] 
 
 
 def read_meminfo(path: str = "/proc/meminfo") -> dict[str, int]:
-    """/proc/meminfo -> {alan: MB}. Konteyner icinde de host degerleridir."""
+    """/proc/meminfo -> {field: MB}. Inside a container these are host values too."""
     values: dict[str, int] = {}
     try:
         text = Path(path).read_text(encoding="utf-8")
@@ -237,7 +243,7 @@ def read_meminfo(path: str = "/proc/meminfo") -> dict[str, int]:
         name, _, rest = line.partition(":")
         parts = rest.split()
         if parts and parts[0].isdigit():
-            # Degerler kB'dir.
+            # Values are in kB.
             values[name.strip()] = int(parts[0]) // 1024
     return values
 
@@ -254,19 +260,19 @@ def vllm_gpu_memory_utilization(
     meminfo: Mapping[str, int] | None = None,
     gpu_memory: Mapping[str, int] | None = None,
 ) -> tuple[float, str]:
-    """vLLM `gpu_memory_utilization` ve nasil bulundugu.
+    """vLLM `gpu_memory_utilization` and how it was found.
 
-    1. Ust sinir: MTP_VLLM_GPU_MEMORY_UTILIZATION (platform ayari), gecersizse
-       0.85. [0.05, 0.95] disi deger varsayilana duser.
-    2. Surec basina CUDA tavani verilmisse (MTP_CUDA_MEMORY_FRACTION) oran
-       ondan buyuk olamaz.
-    3. Birlesik bellekte (MTP_UNIFIED_MEMORY=1) oran TUM havuza uygulanir;
-       bu yuzden o anki bos bellekten isletim sistemi payi dusulerek
-       HESAPLANIR: (MemAvailable - pay) / MemTotal. Egitim ya da baska bir
-       is bellegi tutuyorsa oran kendiliginden kuculur.
-    4. Ayrik GPU'da oran kartin o anki bos belleginden buyuk olamaz:
-       (bos - MTP_GPU_MEMORY_RESERVE_MB) / toplam. GPU bilgisi okunamazsa
-       (NVML yok) bu adim atlanir.
+    1. Upper limit: MTP_VLLM_GPU_MEMORY_UTILIZATION (platform setting), 0.85
+       if invalid. A value outside [0.05, 0.95] falls back to the default.
+    2. If a per-process CUDA cap is set (MTP_CUDA_MEMORY_FRACTION), the
+       fraction cannot exceed it.
+    3. On unified memory (MTP_UNIFIED_MEMORY=1) the fraction applies to the
+       WHOLE pool; so it is COMPUTED from the current free memory minus the
+       operating system's share: (MemAvailable - reserve) / MemTotal. If a
+       training run or another job holds memory, the fraction shrinks by itself.
+    4. On a discrete GPU the fraction cannot exceed the card's current free
+       memory: (free - MTP_GPU_MEMORY_RESERVE_MB) / total. If GPU info cannot
+       be read (no NVML) this step is skipped.
     """
     source = os.environ if env is None else env
     value = _float(source, "MTP_VLLM_GPU_MEMORY_UTILIZATION")
@@ -309,24 +315,26 @@ def vllm_gpu_memory_utilization(
     return round(value, 3), basis
 
 
-# vLLM acilis denetiminin MemFree'nin ne kadarini kullanacagi (olcum payi).
+# How much of MemFree vLLM's startup check may use (measurement margin).
 STARTUP_FREE_MARGIN = 0.9
 
 
 def unified_startup_utilization(
     utilization: float, meminfo: Mapping[str, int] | None = None
 ) -> float:
-    """Birlesik bellekte vLLM'in acilis denetimine verilecek oran.
+    """Fraction to give vLLM's startup check on unified memory.
 
-    vLLM acilirken `torch.cuda.mem_get_info()` bos bellegini `toplam x oran` ile
-    karsilastirir ve azsa acilmaz. GB10'da bu bos bellek MemFree'dir; dosya
-    onbellegi (geri alinabilir) icinde degildir. Canli (2026-10-14, DGX Spark):
-    MemAvailable 115 GB iken CUDA 121,6 GB'in 26,7 GB'ini bos gosterdi; bostan
-    20 GB fazla tahsis cekirdegin onbellegi bosaltmasiyla basarili oldu.
+    At startup vLLM compares the free memory from `torch.cuda.mem_get_info()`
+    with `total x fraction` and does not start if it is less. On GB10 this free
+    memory is MemFree; the (reclaimable) file cache is not included. Live
+    (2026-10-14, DGX Spark): with MemAvailable at 115 GB, CUDA showed 26.7 GB of
+    121.6 GB free; allocating 20 GB more than free succeeded as the kernel
+    dropped its cache.
 
-    KV onbellegi bayt olarak verildiginde (`--kv-cache-memory-bytes`) oran
-    yalnizca bu denetimde kullanilir; o anki MemFree'ye sigacak kadar
-    dusurulur. KV boyutu platformun hesabidir, orana bagli degildir.
+    When the KV cache is given in bytes (`--kv-cache-memory-bytes`), the fraction
+    is used only for this check; it is lowered enough to fit the current
+    MemFree. The KV size is the platform's calculation and does not depend on
+    the fraction.
     """
     info = read_meminfo() if meminfo is None else meminfo
     total, free = info.get("MemTotal") or 0, info.get("MemFree")

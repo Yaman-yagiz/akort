@@ -1,8 +1,8 @@
-"""Yetki katalogu ve ozel rol guncellemesi: degisiklik rolu tasiyanlara aninda yansir.
+"""Permission catalog and custom role update: a change reaches the role's holders at once.
 
-Rol guncellemesi yalnizca kaydi degistirmez; o rolu tasiyan kullanicilarin bir
-sonraki istekte ne yapabildigini degistirir (yeniden giris gerekmez). Hazir
-roller ve reddedilen guncellemeler hicbir seyi degistirmez.
+A role update does not just change the record; it changes what users holding that
+role can do on their next request (no new login needed). Built-in roles and
+refused updates change nothing.
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ async def test_updating_a_custom_global_role_changes_what_its_holders_can_do_at_
     assert body["is_builtin"] is False and body["assigned"] == 1
     assert await _listed(client, admin_headers, role["id"]) == body
 
-    # Ayni oturum, yeniden giris yok: yeni yetki gecerli, eskisi gitti.
+    # Same session, no new login: the new permission applies, the old one is gone.
     refused = await client.get("/api/v1/audit-logs", headers=holder["headers"])
     assert refused.status_code == 403
     assert refused.json()["detail"]["permission"] == "audit:read"
@@ -188,7 +188,7 @@ async def test_a_custom_project_role_update_reaches_its_members(
         headers=admin_headers,
     )
     assert patched.status_code == 200, patched.text
-    # Proje rolu projeyi her zaman okur; okuma yetkisi kendiliginden eklenir.
+    # A project role always reads the project; the read permission is added automatically.
     assert patched.json()["permissions"] == ["dataset:write", "project:read"]
     assert patched.json()["assigned"] == 1
     assert (await _dataset(client, member["headers"], project_id)).status_code == 201
@@ -206,7 +206,7 @@ async def test_marking_a_custom_role_read_only_caps_project_writes(
         f"/api/v1/roles/{role['id']}", json={"read_only": True}, headers=admin_headers
     )
     assert capped.status_code == 200 and capped.json()["read_only"] is True
-    # Kendi projesinde sahip olsa da salt okunur hesap yazamaz, okur.
+    # Even as owner in its own project, a read-only account cannot write; it reads.
     assert (await _dataset(client, holder["headers"], project_id)).status_code == 403
     me = (await client.get("/api/v1/auth/me", headers=holder["headers"])).json()
     assert me["permissions"]["read_only"] is True
@@ -238,7 +238,7 @@ async def test_a_refused_role_update_leaves_the_role_as_it_was(
         )
         assert response.status_code == 422, (payload, response.text)
         assert response.json()["code"] == code
-    # Baslik ayni istekte degismisti; hata butun degisikligi geri aldi.
+    # The title had changed in the same request; the error rolled back the whole change.
     assert await _listed(client, admin_headers, role["id"]) == before
     audit = await client.get(
         "/api/v1/audit-logs",

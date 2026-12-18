@@ -1,4 +1,4 @@
-"""Etiketleme endpoint'leri (Bolum 10)."""
+"""Labeling endpoints (Section 10)."""
 
 from __future__ import annotations
 
@@ -56,9 +56,9 @@ async def create_project(
     user: CurrentUser,
 ) -> LabelProjectDetail:
     await get_project_for_user(session, payload.project_id, user)
-    # Kaynak versiyon bu projenin olmali (BUG-labeling-2): aksi halde baska
-    # projenin satirlari gorev olarak aciliyor, disa aktarim da O projeye
-    # yeni versiyon yaziyordu.
+    # The source version must belong to this project (BUG-labeling-2): otherwise
+    # another project's rows were opened as tasks, and the export wrote a new
+    # version to THAT project.
     await assert_dataset_version_in_project(
         session,
         user,
@@ -107,15 +107,14 @@ async def create_judge_reference(
     session: DbSession,
     user: CurrentUser,
 ) -> LabelProjectDetail:
-    """Tamamlanmis bir degerlendirmeden insan referans kumesi uretir.
+    """Produce a human reference set from a completed evaluation.
 
-    Yargicin gecerliligi bugune kadar yalnizca KENDI ic tutarliligina
-    dayaniyordu. Tutarli, tarafsiz ve okunabilir bir yargic yine de
-    yanlis olabilir - tutarli bicimde yanlis. Bunu ancak disaridan bir
-    olcut soyler.
+    Until now the judge's validity rested only on its OWN internal consistency.
+    A consistent, unbiased and readable judge can still be wrong - consistently
+    wrong. Only an outside measure can tell that.
 
-    Uretilen gorevlerde yargicin puani GORUNMEZ: gorulse insanin puani
-    ona demirlenir ve kappa uyumu degil etkiyi olcerdi.
+    In the produced tasks the judge's score is NOT VISIBLE: if it were, the human's
+    score would anchor on it and kappa would measure influence, not agreement.
     """
     from app.services import judge_agreement
 
@@ -158,10 +157,10 @@ async def compute_judge_agreement(
     session: DbSession,
     user: CurrentUser,
 ) -> dict[str, Any]:
-    """Kappa'yi hesaplar ve kaynak degerlendirmenin hukmunu YENILER.
+    """Compute kappa and RENEW the verdict of the source evaluation.
 
-    Hukum yenilenmezse yargic "olculmedi" damgasini tasimaya devam
-    ederdi - olcum yapilmis olmasina ragmen.
+    If the verdict were not renewed, the judge would keep carrying the "not
+    measured" stamp - even though the measurement was made.
     """
     from app.services import judge_agreement
 
@@ -211,9 +210,9 @@ async def _project_with_access(
 async def _source_dataset_with_access(
     session: DbSession, label_project: Any, user: CurrentUser
 ) -> Any:
-    """Kaynak veri seti: ona dokunan (okuyan/yazan) her islem, KAYNAGIN
-    projesine de erisim ister. Duzeltmeden once olusmus capraz projeli bir
-    etiketleme projesi uzerinden baska projeye yazilmasin."""
+    """The source dataset: every operation that touches it (reads/writes) also needs
+    access to the SOURCE's project. So that nothing is written to another project
+    through a cross-project labeling project created before the fix."""
     version = await dataset_service.get_version(session, label_project.source_dataset_version_id)
     dataset = await dataset_service.get_dataset(session, version.dataset_id)
     await get_project_for_user(session, dataset.project_id, user)
@@ -251,8 +250,8 @@ async def list_tasks(
     limit: int = Query(default=50, ge=1, le=200),
 ) -> list[LabelTaskOut]:
     label_project = await _project_with_access(session, label_project_id, user)
-    # Gorev yukleri kaynak satirlarin icerigidir: kaynagin projesine de
-    # erisim gerekir; kisitli veride erisim denetime yazilir.
+    # Task payloads are the content of the source rows: access to the source's
+    # project is also needed; for restricted data the access is audited.
     dataset = await _source_dataset_with_access(session, label_project, user)
     stmt = select(LabelTask).where(LabelTask.label_project_id == label_project_id)
     if status:
@@ -291,7 +290,7 @@ async def next_task(
     label_project = await _project_with_access(session, label_project_id, user)
     task = await service.next_task(session, label_project_id, after_index=after_index)
     if task is not None:
-        # Gorev, kaynak satirin ICERIGIDIR: kisitli veride erisim yazilir.
+        # A task IS the CONTENT of the source row: for restricted data the access is recorded.
         dataset = await _source_dataset_with_access(session, label_project, user)
         await audit_restricted_access(
             session,
@@ -423,8 +422,8 @@ async def export_dataset_version(
     label_project_id: uuid.UUID, session: DbSession, user: CurrentUser
 ) -> DatasetVersionOut:
     label_project = await _project_with_access(session, label_project_id, user)
-    # Cikti KAYNAK veri setine yeni versiyon olarak yazilir: o projeye de
-    # yazma erisimi gerekir.
+    # The output is written as a new version to the SOURCE dataset: write access to
+    # that project is also needed.
     await _source_dataset_with_access(session, label_project, user)
     version = await service.export_to_dataset_version(session, label_project, user_id=user.id)
     await session.commit()
@@ -492,8 +491,9 @@ async def task_audio(
 async def task_audio_url(
     task_id: uuid.UUID, request: Request, session: DbSession, user: CurrentUser
 ) -> dict[str, object]:
-    """Tarayicidaki oynatici icin: `<audio src>` Authorization basligi
-    gonderemez; yonlendiren uc 401 donerdi. Arayuz adresi bu uctan kimlikle
-    alir, oynatici S3'ten (CSP `media-src`) dogrudan okur."""
+    """For the player in the browser: `<audio src>` cannot send an Authorization
+    header; a redirecting endpoint would return 401. The UI gets the address from
+    this endpoint with credentials, and the player reads directly from S3 (CSP
+    `media-src`)."""
     url, ttl = await _task_audio_url(task_id, request, session, user)
     return {"url": url, "expires_in": ttl}

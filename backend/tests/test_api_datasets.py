@@ -1,4 +1,4 @@
-"""Veri katmani integration testleri (Faz 2 kabul kriterleri)."""
+"""Data layer integration tests (Phase 2 acceptance criteria)."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ async def _upload(
 async def test_500_row_sft_dataset_becomes_ready(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Faz 2 kabul: 500 satirlik SFT JSONL yuklenir ve `ready` olur."""
+    """Phase 2 acceptance: a 500-row SFT JSONL is uploaded and becomes `ready`."""
     from app.services.dataset_pipeline import process_version
 
     project_id = str(seeded["project_id"])
@@ -80,7 +80,7 @@ async def test_500_row_sft_dataset_becomes_ready(
     assert stats["aggregate"]["char_length"]["p50"] > 0
     assert sum(stats["split"]["counts"].values()) == 500
     assert stats["split"]["counts"]["train"] == pytest.approx(400, abs=20)
-    # Immutable olur: yeni dosya eklenemez.
+    # Becomes immutable: no new file can be added.
     reupload = await client.post(
         f"/api/v1/dataset-versions/{version_id}/files",
         files={"file": ("x.jsonl", b'{"a":1}\n', "application/x-ndjson")},
@@ -93,7 +93,7 @@ async def test_500_row_sft_dataset_becomes_ready(
 async def test_broken_file_becomes_invalid_with_details(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Faz 2 kabul: bozuk dosya `invalid` olur ve hata detayi gosterilir."""
+    """Phase 2 acceptance: a corrupt file becomes `invalid` and the error detail is shown."""
     from app.services.dataset_pipeline import process_version
 
     project_id = str(seeded["project_id"])
@@ -131,10 +131,10 @@ async def test_broken_file_becomes_invalid_with_details(
 async def test_injected_leakage_produces_warning(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Faz 2 kabul: kasitli train/test cakismasi uyari uretir.
+    """Phase 2 acceptance: a deliberate train/test overlap produces a warning.
 
-    Split'ler dosya rolleriyle acikca verilir; test bolumune train'deki
-    kayitlarin yakin kopyalari yerlestirilir.
+    Splits are given explicitly with file roles; near copies of the train
+    records are placed in the test split.
     """
     from app.services.dataset_pipeline import process_version
 
@@ -142,7 +142,7 @@ async def test_injected_leakage_produces_warning(
     _, version_id = await _create_dataset(client, researcher_headers, project_id)
 
     train_rows = sft_rows(80)
-    # Yakin kopya: yalnizca sondaki noktalama farkli.
+    # Near copy: only the trailing punctuation differs.
     near_duplicates = [
         {**row, "output": row["output"].rstrip(".") + " !"} for row in train_rows[:10]
     ]
@@ -215,7 +215,7 @@ async def test_restricted_dataset_gets_short_lived_url_and_audit(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Bolum 13.1: kisitli veri setinde indirme URL suresi kisalir, erisim denetlenir."""
+    """Section 13.1: on a restricted dataset the download URL expires sooner, access is checked."""
     from app.core.config import settings
 
     project_id = str(seeded["project_id"])
@@ -250,7 +250,7 @@ async def test_restricted_dataset_gets_short_lived_url_and_audit(
 async def test_chunked_upload_flow(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Parcali yukleme: son parca disindaki her parca >= 5 MiB olmalidir."""
+    """Multipart upload: every part except the last must be >= 5 MiB."""
     project_id = str(seeded["project_id"])
     _, version_id = await _create_dataset(client, researcher_headers, project_id)
 

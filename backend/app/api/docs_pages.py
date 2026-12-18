@@ -1,14 +1,15 @@
-"""API belgeleri (Swagger UI, ReDoc): dosyalar imajin icinde, satir ici betik yok.
+"""API docs (Swagger UI, ReDoc): files are inside the image, no inline script.
 
-FastAPI'nin hazir sayfalari betik ve stili jsDelivr'dan, baslatmayi satir ici
-yukluyordu: internetsiz tarayicida sayfa bos aciliyor, uygulamanin CSP'si
-(`script-src 'self'`) de onlari engelliyordu. Dosyalar API imaji derlenirken
-sabit surum ve sha256 ile indirilir (`scripts/fetch_docs_assets.sh`) ve
-`/api/docs-assets/` altindan sunulur.
+FastAPI's built-in pages loaded the script and style from jsDelivr and the
+startup inline: in a browser without internet the page opened empty, and the
+app's CSP (`script-src 'self'`) blocked them too. The files are downloaded with
+a fixed version and sha256 when the API image is built
+(`scripts/fetch_docs_assets.sh`) and served under `/api/docs-assets/`.
 
-Prod'da (ENVIRONMENT=prod) varsayilan olarak kapalidir (`API_DOCS_ENABLED`):
-sayfalar, OpenAPI semasi ve dosyalari 404 `api_docs_disabled` doner. Denetim
-istek aninda yapilir; ayar degisince uygulama yeniden kurulmadan uyar.
+In prod (ENVIRONMENT=prod) they are off by default (`API_DOCS_ENABLED`):
+the pages, the OpenAPI schema and the files return 404 `api_docs_disabled`. The
+check happens at request time; when the setting changes, the app follows
+without being rebuilt.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ def _require_docs() -> None:
 
 
 class _DocsAssets(StaticFiles):
-    """Belge dosyalari: belgeler kapaliyken sayfalar gibi 404 doner."""
+    """Docs files: return 404 like the pages while the docs are off."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and not settings.api_docs_active:
@@ -61,8 +62,8 @@ def assets_ready(directory: Path | None = None) -> bool:
 
 
 def _missing_page(title: str) -> HTMLResponse:
-    # Dosyalar yoksa CDN'e dusulmez: yabanci betik yuklemek bu sayfanin
-    # kaldirdigi sorunun kendisidir.
+    # If the files are missing, there is no fallback to a CDN: loading a foreign
+    # script is the very problem this page removed.
     body = (
         f"<!doctype html><html lang='tr'><head><meta charset='utf-8'><title>{title}</title>"
         "</head><body><p>API belge dosyalari bu kurulumda yok. Imaji yeniden derleyin ya da "
@@ -110,5 +111,5 @@ async def redoc() -> HTMLResponse:
 
 def mount(app: FastAPI) -> None:
     app.include_router(router)
-    # `check_dir=False`: dosyasiz gelistirme kurulumunda da uygulama acilir.
+    # `check_dir=False`: the app also starts on a development install without the files.
     app.mount(ASSETS_URL, _DocsAssets(directory=ASSETS_DIR, check_dir=False), name="docs-assets")

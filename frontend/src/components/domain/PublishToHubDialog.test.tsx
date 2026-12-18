@@ -8,9 +8,9 @@ import i18n from '@/i18n'
 import { renderWithProviders } from '@/test/utils'
 
 /**
- * Yayinlama geri alinamaz. Bu testlerin isi, formun kullaniciyi kazayla
- * herkese acik yayina surukleyemeyecegini ve engelleri ONCEDEN
- * gosterdigini sabitlemek.
+ * Publishing cannot be undone. These tests pin that the form cannot drag the
+ * user into a public publish by accident and that it shows the blockers
+ * BEFOREHAND.
  */
 
 const READY = { can_publish: true, blockers: [], available_sources: ['adapter'] }
@@ -78,7 +78,7 @@ describe('PublishToHubDialog', () => {
 
   it('token yoksa engeli onceden gosterir ve gondermeyi kapatir', async () => {
     open(NO_TOKEN)
-    // Engel metni sunucunun cumlesi degil, kodun arayuz dilindeki karsiligi.
+    // The blocker text is not the server's sentence but the code's equivalent in the UI language.
     await waitFor(() =>
       expect(screen.getByText(/No Hugging Face publish token is configured/)).toBeInTheDocument(),
     )
@@ -101,8 +101,8 @@ describe('PublishToHubDialog', () => {
     await userEvent.type(screen.getByPlaceholderText('org/model-name'), 'yaman/soc')
     await userEvent.click(screen.getByRole('button', { name: /Publish privately/ }))
 
-    // Yayinlama ag disina cikan ve geri alinamayan tek islemdir; ilk tiklama
-    // yalnizca onay modal'ini acar, istek HENUZ gitmez.
+    // Publishing is the only action that leaves the network and cannot be undone; the
+    // first click only opens the confirmation modal, the request is NOT sent YET.
     expect(posted).toHaveLength(0)
     const dialogs = screen.getAllByRole('dialog')
     await userEvent.click(
@@ -147,10 +147,10 @@ describe('PublishToHubDialog', () => {
     renderWithProviders(
       <PublishToHubDialog open onClose={onClose} versionId={'v1' as never} defaultRepoName="soc" />,
     )
-    // Uyari gonderimi engellemez ama once soylenir.
+    // A warning does not block sending but is shown first.
     expect(await screen.findByText(i18n.t('hubBlocker.base_license_unknown'))).toBeInTheDocument()
     const repo = screen.getByPlaceholderText('org/model-name')
-    // Varsayilan ad yalnizca depo kismini doldurur; sahip elle yazilir.
+    // The default name only fills the repo part; the owner is typed by hand.
     expect(repo).toHaveValue('/soc')
     await userEvent.clear(repo)
     await userEvent.type(repo, 'kurum/soc-gguf')

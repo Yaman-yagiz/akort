@@ -1,17 +1,18 @@
-"""RAG uctan uca olcum: getirilen parcalarla bir cikarim oturumundan yanit.
+"""End-to-end RAG measurement: an inference session answers from the retrieved chunks.
 
-Getirme (retrieval) metrikleri dogru parcanin gelip gelmedigini olcer; bu
-modul o parcalarla URETILEN yanitin referansa ne kadar yakin oldugunu ve ne
-kadar surede geldigini olcer. DGX Spark kilavuzunun notu: uzun baglam iyi
-getirmenin yerini tutmaz (AA-LCR %62); ikisi birlikte olculmeli.
+Retrieval metrics measure whether the right chunk came back; this module
+measures how close the answer GENERATED from those chunks is to the reference
+and how long it took. Note from the DGX Spark guide: long context does not
+replace good retrieval (AA-LCR 62%); both must be measured together.
 
-Yanit metrikleri yalnizca `reference_answer`'i olan sorgularda hesaplanir;
-referansi olmayan sorgunun yaniti saklanir (elle inceleme) ama puanlanmaz.
+Answer metrics are computed only for queries that have a `reference_answer`;
+the answer to a query without a reference is stored (for manual review) but
+not scored.
 
-Ham ve normalize puan AYRI raporlanir (ASR'deki WER gibi). Ham puan
-degerlendirme setleriyle ayni kuraldir; normalize puan buyuk/kucuk harf ve
-noktalama farkini yok sayar ("Parametreli sorgular." ile "parametreli
-sorgular" ayni yanittir).
+Raw and normalized scores are reported SEPARATELY (like WER in ASR). The raw
+score uses the same rule as the evaluation sets; the normalized score ignores
+case and punctuation differences ("Parametreli sorgular." and "parametreli
+sorgular" are the same answer).
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ DEFAULT_MAX_TOKENS = 256
 
 
 def normalize_answer(text: str) -> str:
-    """Dilden bagimsiz yanit normalizasyonu; degerlendirme setleriyle ayni kural
+    """Language-independent answer normalization; same rule as the evaluation sets
     (`metrics_compute.normalize_text`)."""
     return mc.normalize_text(text)
 
@@ -44,13 +45,13 @@ def build_messages(
     *,
     closed_book: bool = False,
 ) -> list[dict[str, str]]:
-    """Kapali kitap taban cizgisinde (`context_top_n=0`) yalnizca soru gider.
+    """In the closed-book baseline (`context_top_n=0`) only the question is sent.
 
-    "Yalnizca baglama dayanarak yanitla" sistem istemi bagliksiz soruda
-    modeli "bilmiyorum"a iter; taban cizgisi olarak anlamsizdir. Kullanici
-    acik bir sistem istemi verdiyse o kullanilir. Getirme hic parca
-    bulamadiysa bu kapali kitap DEGILDIR: model bos baglamla sorulur ve
-    "baglamda yok" demesi beklenir.
+    The "answer based only on the context" system prompt pushes the model to
+    "I don't know" for a question without context; that is meaningless as a
+    baseline. If the user gave an explicit system prompt, that one is used. If
+    retrieval found no chunks at all, this is NOT closed-book: the model is
+    asked with an empty context and is expected to say "not in the context".
     """
     if closed_book:
         messages = [{"role": "system", "content": system_prompt}] if system_prompt else []
@@ -70,7 +71,7 @@ async def generate(
     *,
     max_tokens: int,
 ) -> dict[str, Any]:
-    """Tek sorgunun yaniti. Hata soruyu dusurmez; kaydedilir."""
+    """Answer for a single query. An error does not drop the query; it is recorded."""
     started = time.monotonic()
     try:
         response = await client.post(
@@ -111,7 +112,7 @@ def _percentile(values: list[float], fraction: float) -> float | None:
 
 
 def answer_metrics(per_query: list[dict[str, Any]]) -> dict[str, Any]:
-    """Yanit metrikleri: referansli sorgularda ROUGE-L ve tam eslesme; gecikme."""
+    """Answer metrics: ROUGE-L and exact match on queries with a reference; latency."""
     answered = [q for q in per_query if q.get("answer") is not None]
     scored = [q for q in answered if str(q.get("reference_answer") or "").strip()]
     references = [str(q["reference_answer"]) for q in scored]
@@ -144,7 +145,7 @@ def answer_metrics(per_query: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def score_rows(per_query: list[dict[str, Any]]) -> None:
-    """Her referansli sorguya kendi ROUGE-L puanini yazar (yerinde)."""
+    """Writes each query with a reference its own ROUGE-L score (in place)."""
     rows = [
         q
         for q in per_query

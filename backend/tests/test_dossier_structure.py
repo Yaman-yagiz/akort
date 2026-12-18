@@ -1,4 +1,4 @@
-"""Dosya yapisinin elle tutulan esleme hatalarina karsi korumasi."""
+"""Protection of the dossier structure against hand-maintained mapping errors."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from app.services import dataset_facts, datasheet, dossier
 
 
 def test_every_nist_entry_points_at_an_item_that_exists() -> None:
-    """NIST eslemesi elle yazilmis bir listedir; bir madde yeniden
-    adlandirilirsa esleme sessizce kopardi."""
+    """The NIST mapping is a hand-written list; if an item were renamed the
+    mapping would silently break."""
     ids = {item.id for item in dossier.ITEMS} | {"promotion"}
     for entry in dossier.NIST_MAP:
         for item_id in entry["items"]:
@@ -32,10 +32,10 @@ def _version(stats: dict) -> DatasetVersion:
 
 
 def test_leakage_is_read_from_the_key_the_pipeline_writes() -> None:
-    """Model karti `stats["leakage_pairs"]` okuyordu; o anahtar YOK.
+    """The model card read `stats["leakage_pairs"]`; that key does NOT EXIST.
 
-    Sizinti tespit edilmis bir veriyle egitilen modelin kartinda uyari
-    hic cikmiyordu. Tek okuyucu gercek anahtari okur.
+    The card of a model trained on data with detected leakage never showed the
+    warning. A single reader reads the real key.
     """
     version = _version({"leakage": {"pair_count": 9, "method": "minhash-lsh"}})
     assert dataset_facts.leakage_pairs(version) == 9
@@ -43,7 +43,7 @@ def test_leakage_is_read_from_the_key_the_pipeline_writes() -> None:
 
 
 def test_an_unscanned_dataset_is_not_reported_as_clean() -> None:
-    """Sifir cift ile "taranmadi" ayni sey degildir."""
+    """Zero pairs and "not scanned" are not the same thing."""
     assert dataset_facts.leakage(_version({}))["measured"] is False
     clean = dataset_facts.leakage(_version({"leakage": {"pair_count": 0}}))
     assert clean["measured"] is True
@@ -57,7 +57,7 @@ def test_label_distribution_is_read_from_the_aggregate_block() -> None:
 
 
 def test_no_module_reads_the_stats_keys_that_do_not_exist() -> None:
-    """Kopuk anahtarlar bir daha yazilmasin."""
+    """Broken keys must never be written again."""
     from pathlib import Path
 
     root = Path(dossier.__file__).resolve().parent

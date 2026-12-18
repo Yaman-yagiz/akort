@@ -1,18 +1,18 @@
-"""Onceki bir versiyonun agirliklarindan baslama (SFT -> DPO).
+"""Starting from the weights of an earlier version (SFT -> DPO).
 
-SFT -> DPO, LLM hattinin standart adimidir ve platformda iki sablon da
-vardi ama BIRLESTIRILEMIYORDU: egitim yalnizca katalogdaki bir taban
-modelden baslayabiliyordu.
+SFT -> DPO is the standard step of the LLM pipeline, and the platform had both
+templates but they COULD NOT BE CHAINED: training could only start from a base
+model in the catalog.
 
-Bu, devam etmekten (resume) KASITLI olarak ayridir:
+This is DELIBERATELY separate from resuming:
 
-  - devam: AYNI sablon, egitim durumu (optimizer/scheduler/adim) geri
-    yuklenir, kosu kaldigi yerden surer.
-  - baslama: YALNIZCA agirliklar, optimizer sifirdan, adim 0, sablon
-    farkli olabilir.
+  - resume: the SAME template, training state (optimizer/scheduler/step) is
+    restored, the run continues where it stopped.
+  - init from: ONLY the weights, optimizer from scratch, step 0, the template
+    may differ.
 
-Ikisini tek alanda tutmak, "devam ediyorum" sanan kullaniciya sifirdan
-egitim kosturmak olurdu.
+Keeping both in one field would run training from scratch for a user who
+thinks "I am resuming".
 """
 
 from __future__ import annotations
@@ -33,42 +33,42 @@ REPO = Path(__file__).resolve().parents[2]
 pytestmark = [pytest.mark.integration, requires_docker]
 
 
-# --- Kural tek yerde mi ------------------------------------------------------
+# --- Is the rule in one place ------------------------------------------------
 
 
 def test_the_chaining_rule_has_one_definition() -> None:
-    """Ayni kosulu iki yerde yazmak bu projede defalarca ayrisma uretti."""
+    """Writing the same condition in two places caused divergence many times in this project."""
     source = (REPO / "backend/app/services/training_jobs.py").read_text(encoding="utf-8")
     assert "target.supports_init_from" in source
     assert "source.supports_init_from" in source
-    # Ham kosul (produces_adapter and produces_causal_lm) servis ve API
-    # katmaninda TEKRARLANMAMALI; yalnizca TemplateSpec icinde.
+    # The raw condition (produces_adapter and produces_causal_lm) MUST NOT be
+    # REPEATED in the service and API layers; only inside TemplateSpec.
     for relative in ("backend/app/services/training_jobs.py", "backend/app/api/v1/training.py"):
         text = (REPO / relative).read_text(encoding="utf-8")
         assert "produces_adapter and" not in text, f"{relative}: kural tekrarlanmis"
 
 
 def test_only_adapter_causal_lm_templates_chain() -> None:
-    """LoRA adaptoru belirli bir mimarinin uzerine oturur."""
+    """A LoRA adapter sits on top of a specific architecture."""
     chainable = {s.key for s in all_templates() if s.supports_init_from}
     assert chainable == {"llm-sft-lora", "llm-orpo-lora", "llm-continued-pretrain"}
-    # Siniflandirma ve ASR zincirlenemez: adaptor tasisa bile causal LM degil.
+    # Classification and ASR cannot be chained: even with an adapter they are not causal LMs.
     assert not get_template("asr-whisper-lora").supports_init_from
     assert not get_template("text-classification").supports_init_from
 
 
 def test_the_api_exposes_the_capability() -> None:
-    """Arayuz hangi sablonun zincirlendigini KENDI listelememelidir."""
+    """The UI must not list ITSELF which templates can be chained."""
     from app.schemas.training import TemplateOut
 
     assert "supports_init_from" in TemplateOut.model_fields
     page = (REPO / "frontend/src/pages/NewTrainingPage.tsx").read_text(encoding="utf-8")
     assert "template.supports_init_from" in page
-    # Sablon anahtari arayuzde elle listelenmemis olmali.
+    # The template key must not be listed by hand in the UI.
     assert "llm-orpo-lora'" not in page.replace("useState('llm-sft-lora')", "")
 
 
-# --- Dogrulama ---------------------------------------------------------------
+# --- Validation --------------------------------------------------------------
 
 
 async def _resolve(version_id: uuid.UUID, **kwargs: Any):
@@ -168,7 +168,7 @@ async def test_an_unsupported_target_template_is_refused(seeded: dict[str, Any])
 
 
 async def test_an_unsupported_source_template_is_refused(seeded: dict[str, Any]) -> None:
-    """Siniflandirma checkpoint'i zincirlenebilir bir adaptor tasimaz."""
+    """A classification checkpoint does not carry a chainable adapter."""
     version_id = await _make_version(seeded["project_id"], template_key="text-classification")
     with pytest.raises(ValidationError) as error:
         await _resolve(version_id, project_id=seeded["project_id"])
@@ -190,7 +190,7 @@ async def test_another_projects_version_is_refused(seeded: dict[str, Any]) -> No
 
 
 async def test_a_mock_version_is_refused(seeded: dict[str, Any]) -> None:
-    """DEMO agirliklari gercek bir egitimden gelmiyor."""
+    """DEMO weights do not come from a real training."""
     version_id = await _make_version(seeded["project_id"], is_mock=True)
     with pytest.raises(ValidationError) as error:
         await _resolve(version_id, project_id=seeded["project_id"])
@@ -198,8 +198,8 @@ async def test_a_mock_version_is_refused(seeded: dict[str, Any]) -> None:
 
 
 async def test_a_version_without_weights_is_refused(seeded: dict[str, Any]) -> None:
-    """Checkpoint'siz bir versiyondan baslamak, sessizce taban modelden
-    baslamak olurdu - B1'in aynisi."""
+    """Starting from a version without a checkpoint would silently start from the base
+    model - the same as B1."""
     from app.core.errors import ConflictError
 
     version_id = await _make_version(seeded["project_id"], with_checkpoint=False)
@@ -207,11 +207,11 @@ async def test_a_version_without_weights_is_refused(seeded: dict[str, Any]) -> N
         await _resolve(version_id, project_id=seeded["project_id"])
 
 
-# --- Devam etmek ile karistirilmamali ----------------------------------------
+# --- Must not be confused with resuming --------------------------------------
 
 
 def test_resume_and_init_from_cannot_be_combined() -> None:
-    """Hangisinin kazandigini konteynere birakmak yanlis olurdu."""
+    """Leaving it to the container to decide which one wins would be wrong."""
     from app.services import training_jobs
 
     source = inspect.getsource(training_jobs.create_job)
@@ -226,10 +226,10 @@ def test_the_two_paths_are_different_fields() -> None:
 
 
 def test_the_container_never_falls_back_silently() -> None:
-    """Agirliklar ISTENIP indirilemezse hata atilmali.
+    """If the weights are REQUESTED but cannot be downloaded, an error must be raised.
 
-    Sessizce sifirdan baslamak, kullanicinin zincirledigini sandigi
-    egitimi bastan kosturmak olurdu.
+    Silently starting from scratch would rerun from the beginning the training the
+    user believes is chained.
     """
     helper = (REPO / "training/common/peft_init.py").read_text(encoding="utf-8")
     tree = ast.parse(helper)
@@ -242,7 +242,7 @@ def test_the_container_never_falls_back_silently() -> None:
 
 
 def test_all_three_templates_use_the_shared_helper() -> None:
-    """Kopyalamak yerine ortak modul: ayni sozlesme uc yerde tutulmaz."""
+    """A shared module instead of copying: the same contract is not kept in three places."""
     for directory in ("llm_sft_lora", "llm_orpo_lora", "llm_continued_pretrain"):
         script = (REPO / "training" / directory / "train.py").read_text(encoding="utf-8")
         assert "from common.peft_init import build_peft_model" in script
@@ -250,7 +250,7 @@ def test_all_three_templates_use_the_shared_helper() -> None:
         assert "get_peft_model(model" not in script, f"{directory}: yerel kopya kalmis"
 
 
-# --- Adaptor ayarlari kaynaktan gelir ----------------------------------------
+# --- Adapter settings come from the source -----------------------------------
 
 
 SOURCE_ADAPTER = {
@@ -283,7 +283,7 @@ async def _preflight(project_id: uuid.UUID, version_id: uuid.UUID, config: dict[
 async def test_the_source_adapter_settings_replace_the_form_values(
     seeded: dict[str, Any],
 ) -> None:
-    """Formdaki LoRA alanlari is kaydina yaziliyor ama konteynerde uygulanmiyordu."""
+    """The form's LoRA fields were written to the job record but not applied in the container."""
     version_id = await _make_version(seeded["project_id"], config=SOURCE_ADAPTER)
     result = await _preflight(
         seeded["project_id"], version_id, {"lora_r": 64, "lora_alpha": 128, "learning_rate": 1e-5}
@@ -310,7 +310,7 @@ async def test_untouched_adapter_fields_are_taken_silently(seeded: dict[str, Any
 async def test_the_job_record_carries_the_source_adapter_settings(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """On-ucus kaynagin adaptorunu gosteriyordu ama is kaydina formdaki LoRA yaziliyordu."""
+    """Preflight showed the source's adapter, but the form's LoRA was written to the job record."""
     from app.db.session import session_scope
     from app.models.training import TrainingJob
     from sqlalchemy import select
@@ -355,7 +355,7 @@ async def test_the_job_record_carries_the_source_adapter_settings(
 async def test_an_invalid_source_keeps_its_own_error_code(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Kaynak on-ucustan once denetlenir; istemci genel `preflight_failed` gormez."""
+    """The source is checked before preflight; the client never sees a plain `preflight_failed`."""
     from .test_api_training import _ready_dataset, preview_fingerprint
 
     project_id = str(seeded["project_id"])

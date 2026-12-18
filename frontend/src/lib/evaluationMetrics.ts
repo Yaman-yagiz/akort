@@ -3,12 +3,12 @@ import { formatVram } from '@/lib/format'
 import type { EvaluationPrecision } from '@/lib/types'
 
 /**
- * Degerlendirme sonucunun sayfada gosterilen metrikleri ve grafik noktalari.
+ * Metrics and chart points of an evaluation result shown on the page.
  */
 
 const RETRIEVAL_KEY = /^(recall|ndcg|hit_rate|precision)@(\d+)$/
 
-/** Getirme metrikleri (`recall@5`, `ndcg@10`...): ada, sonra k'ya gore. */
+/** Retrieval metrics (`recall@5`, `ndcg@10`...): by name, then by k. */
 export function retrievalKeys(results: Record<string, unknown>): string[] {
   return Object.keys(results)
     .filter((key) => RETRIEVAL_KEY.test(key) && typeof results[key] === 'number')
@@ -27,12 +27,12 @@ export function retrievalLabel(key: string): string {
 }
 
 /**
- * Tabloda gosterilmeyen sayilar: orneklem sayisi (metrik degil) ve yargic
- * ortalamasi (guvenilirlik hukmu olmadan gosterilmez; yargic sekmesinde).
+ * Numbers not shown in the table: sample count (not a metric) and judge
+ * mean (not shown without a reliability verdict; it is in the judge tab).
  */
 const NOT_LISTED = new Set(['support', 'judge_score'])
 
-/** Olculen her sayisal metrik, ada gore. */
+/** Every measured numeric metric, by name. */
 export function measuredMetrics(results: Record<string, unknown>): string[] {
   return Object.keys(results)
     .filter(
@@ -43,9 +43,9 @@ export function measuredMetrics(results: Record<string, unknown>): string[] {
 }
 
 /**
- * Guvenilirlik diyagraminin noktalari: yalnizca ornek dusen kutular, tahmine
- * gore sirali. Bos kutular (0, 0) olarak gelir; cizgi onlara geri donup ilmek
- * yapiyor ve modeli oldugundan kotu kalibre gosteriyordu.
+ * Points of the reliability diagram: only buckets that have samples, sorted by
+ * prediction. Empty buckets come as (0, 0); the line went back to them, made a
+ * loop and showed the model as worse calibrated than it is.
  */
 export function reliabilityPoints(
   bins: Array<{ count: number; mean_predicted: number; observed_rate: number }>,
@@ -56,13 +56,13 @@ export function reliabilityPoints(
     .sort((a, b) => a.predicted - b.predicted)
 }
 
-/** Eski sonuclardaki ASCII Turkce yontem metni: "eval_loss araliginin exp'i". */
+/** ASCII Turkish method text in old results: "eval_loss araliginin exp'i". */
 const LEGACY_EXP_METHOD = /^(\w+) araliginin exp'i$/
 const EXP_METHOD = /^exp\((\w+)\)$/
 
 /**
- * Guven araligi yontemi arayuz dilinde (`bootstrap`, `wilson`,
- * `wilson_boundary`, `exp(eval_loss)`). Taninmayan yontem oldugu gibi.
+ * Confidence interval method in the UI language (`bootstrap`, `wilson`,
+ * `wilson_boundary`, `exp(eval_loss)`). An unknown method is shown as is.
  */
 export function intervalMethodText(method: string | null | undefined): string | null {
   if (!method) return null
@@ -72,7 +72,7 @@ export function intervalMethodText(method: string | null | undefined): string | 
   return i18n.exists(key) ? String(i18n.t(key as never)) : method
 }
 
-/** Quantization degerinin arayuz adi (`configValue.quantization.*`); kayitsizsa "kayitsiz". */
+/** UI name of the quantization value (`configValue.quantization.*`); "not recorded" if missing. */
 export function quantizationLabel(value: string | null | undefined): string {
   if (!value) return String(i18n.t('evaluations.measuredPrecision.unknown'))
   const key = `configValue.quantization.${value}`
@@ -80,9 +80,9 @@ export function quantizationLabel(value: string | null | undefined): string {
 }
 
 /**
- * LLM olcumunun hangi hassasiyetle yapildigi. Sunum bf16 tabanla yapilir;
- * QLoRA adaptoru 4-bit tabanda olculunce sunulan modelden cok yuksek cikabilir
- * (canli: 1,000 / 0,470). Siniflandirma, ASR ve oturum hedefinde not yoktur.
+ * The precision the LLM measurement was done at. Serving uses a bf16 base;
+ * a QLoRA adapter measured on a 4-bit base can score much higher than the served
+ * model (live: 1,000 / 0,470). There is no note for classification, ASR or a session target.
  */
 export function precisionNote(precision: EvaluationPrecision): string | null {
   if (precision.reason === 'not_applicable' || precision.reason === 'session') return null

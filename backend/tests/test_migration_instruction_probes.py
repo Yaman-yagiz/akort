@@ -1,4 +1,4 @@
-"""0028: talimat izleme sinamasi tablosu (instruction_probe_runs)."""
+"""0028: instruction-following probe table (instruction_probe_runs)."""
 
 from __future__ import annotations
 

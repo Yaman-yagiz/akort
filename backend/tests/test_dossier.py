@@ -1,8 +1,8 @@
-"""Uyum dosyasi (Ek XI + NIST AI RMF) ve kanit kapisi.
+"""The compliance dossier (Annex XI + NIST AI RMF) and the evidence gate.
 
-Bu testlerin isi dosyanin OLCUM ile BEYANI karistirmadigini, eksigi
-gizlemedigini ve kapinin eksik dosyayla terfiye/yayina izin
-vermedigini gostermek.
+These tests show that the dossier does not mix MEASUREMENT with DECLARATION,
+does not hide what is missing, and that the gate does not allow promotion or
+publication with an incomplete dossier.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def _item(dossier: dict[str, Any], item_id: str) -> dict[str, Any]:
 async def test_an_empty_record_names_every_gap_instead_of_hiding_it(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Beyan ve veri kaydi olmayan bir versiyon: eksikler ADIYLA listelenir."""
+    """A version without a declaration or data record: missing items are listed BY NAME."""
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     dossier = await _dossier(client, researcher_headers, created["version_id"])
 
@@ -39,12 +39,13 @@ async def test_an_empty_record_names_every_gap_instead_of_hiding_it(
     missing = set(dossier["summary"]["missing_items"])
     assert {"1a", "1b", "2c", "s2-1"} <= missing
     assert _item(dossier, "1a")["gaps"] == ["declarations.intended_use"]
-    # Kapsam disi maddeler EKSIK sayilmaz ama gerekcesi yazilidir.
+    # Out-of-scope items are NOT counted as missing, but their reason is written down.
     for item_id in ("s2-2", "s2-3"):
         item = _item(dossier, item_id)
         assert item["status"] == "out_of_scope"
         assert item["summary"]
-    # Ozet ASCII Turkce yedektir; arayuz onu kodlu cumlelerden kendi dilinde kurar.
+    # The summary is an ASCII Turkish fallback; the UI builds it in its own language
+    # from the coded sentences.
     assert _item(dossier, "1a")["summary_parts"] == [{"code": "intended_use_missing", "params": {}}]
     assert _item(dossier, "s2-2")["summary_parts"][0]["code"] == "red_teaming_out_of_scope"
     for item in dossier["items"]:
@@ -54,7 +55,7 @@ async def test_an_empty_record_names_every_gap_instead_of_hiding_it(
 async def test_a_complete_record_fills_every_item_except_the_out_of_scope_ones(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Fazin kabul olcutu: Ek XI'in kapsam ici maddeleri doluyor."""
+    """The phase's acceptance criterion: the in-scope items of Annex XI are filled."""
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     await _gold_suite_with_result(seeded["project_id"], created["version_id"], 0.8)
     await _complete_dossier(created["version_id"], seeded["base_model_id"])
@@ -65,7 +66,7 @@ async def test_a_complete_record_fills_every_item_except_the_out_of_scope_ones(
     assert statuses["s2-2"] == statuses["s2-3"] == "out_of_scope"
     in_scope = {k: v for k, v in statuses.items() if v != "out_of_scope"}
     assert "missing" not in in_scope.values()
-    # Olcum ile beyan KARISMAZ.
+    # Measurement and declaration DO NOT MIX.
     assert statuses["1b"] == "declared"
     assert statuses["1d"] == "measured"
     assert statuses["2d"] == "measured"
@@ -74,10 +75,10 @@ async def test_a_complete_record_fills_every_item_except_the_out_of_scope_ones(
 async def test_unmeasured_energy_is_based_on_compute_not_invented(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Ek XI 2(e): enerji bilinmiyorsa hesaplama kaynaklarina dayandirilabilir.
+    """Annex XI 2(e): if energy is unknown it may be based on computational resources.
 
-    Guc telemetrisi yoksa bir kWh sayisi URETILMEZ; madde "dayandirildi"
-    olarak isaretlenir ve 2(d)'ye isaret eder.
+    Without power telemetry NO kWh figure is MADE UP; the item is marked
+    "based on" and points to 2(d).
     """
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     dossier = await _dossier(client, researcher_headers, created["version_id"])
@@ -102,7 +103,7 @@ async def test_measured_power_makes_energy_a_measurement(
     start = utcnow()
     async with session_scope() as session:
         node = (await session.execute(select(ComputeNode).limit(1))).scalar_one()
-        # 120 sn kosu, 5 sn aralikla 100 W: 120 * 100 / 3600 = 3.333 Wh.
+        # 120 s run, 100 W at 5 s intervals: 120 * 100 / 3600 = 3.333 Wh.
         for second in range(0, 125, 5):
             session.add(
                 GpuTelemetry(
@@ -126,11 +127,11 @@ async def test_an_incomplete_dossier_blocks_promotion(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Eskiden gold set tanimli degilse kapi HIC uygulanmiyordu.
+    """The gate used NOT to apply at all if no gold set was defined.
 
-    Hicbir kanit istenmeden terfi oluyordu. Artik eksik dosya terfiyi
-    engeller; gerekceyle gecilebilir ve gerekce dosyanin terfi kaydina
-    duser.
+    Promotion happened without asking for any evidence. Now an incomplete dossier
+    blocks promotion; it can be overridden with a reason and the reason goes into
+    the dossier's promotion record.
     """
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     version_id = created["version_id"]
@@ -147,7 +148,7 @@ async def test_an_incomplete_dossier_blocks_promotion(
     assert gate["allowed"] is False
     assert gate["requires_override"] is True
     assert "1a" in gate["dossier"]["missing_items"]
-    # Gerekce kodlu cumlelerle de gelir; son cumle uyum dosyasinin eksigi.
+    # The reason also comes as coded sentences; the last sentence is the dossier's gap.
     last = gate["reason_parts"][-1]
     assert last["code"] == "dossier_incomplete"
     assert "1a" in last["params"]["missing_items"]
@@ -196,11 +197,11 @@ async def test_declarations_and_datasheet_close_their_gaps(
     dossier = await _dossier(client, researcher_headers, version_id)
     assert _item(dossier, "1a")["status"] == "declared"
     assert _item(dossier, "1b")["status"] == "declared"
-    # Beyan edilen metin bir insanin cumlesidir: kodu yoktur, cevrilmez.
+    # The declared text is a human's sentence: it has no code and is not translated.
     policy = _item(dossier, "1b")
     assert policy["summary"] == "Insan onayi olmadan engelleme yapilamaz."
     assert policy["summary_parts"] == []
-    # Soru bolumunun kararli anahtari; baslik arayuzde bundan kurulur.
+    # The question section's stable key; the UI builds the heading from it.
     sections = {q["key"]: q["section_key"] for q in response.json()["questions"]}
     assert sections["intended_use"] == "use"
     assert sections["contact"] == "accountability"
@@ -209,7 +210,7 @@ async def test_declarations_and_datasheet_close_their_gaps(
 async def test_an_unknown_field_is_refused_not_silently_dropped(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Sessizce atilsaydi kullanici cevabinin kaydedildigini sanardi."""
+    """If it were silently dropped the user would think their answer was saved."""
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     response = await client.put(
         f"/api/v1/model-versions/{created['version_id']}/declarations",
@@ -223,7 +224,7 @@ async def test_an_unknown_field_is_refused_not_silently_dropped(
 async def test_not_applicable_needs_a_reason(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Gerekcesiz "uygulanmaz", zorunlu alani atlamanin kisa yolu olurdu."""
+    """A "not applicable" without a reason would be a shortcut to skip a required field."""
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     response = await client.put(
         f"/api/v1/model-versions/{created['version_id']}/declarations",
@@ -249,7 +250,7 @@ async def test_the_datasheet_keeps_measured_and_declared_apart(
         await client.get(f"/api/v1/datasets/{dataset_id}/datasheet", headers=researcher_headers)
     ).json()
     assert sheet["completeness"]["complete"] is False
-    # Olculen yari beyan edilmeden de doludur.
+    # The measured half is filled even without a declaration.
     assert sheet["measured"]["row_count"] == 100
     assert sheet["measured"]["leakage"]["measured"] is True
 
@@ -279,7 +280,7 @@ async def test_the_markdown_download_is_recorded(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Dosya disari cikan bir belgedir; kimin aldigi kayda gecer."""
+    """The dossier is a document that leaves the system; who took it is recorded."""
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     response = await client.get(
         f"/api/v1/model-versions/{created['version_id']}/dossier.md",
@@ -309,7 +310,7 @@ async def test_the_json_export_is_recorded_like_the_markdown(
     admin_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Arayuz Markdown'i kendi dilinde bu yanittan kurar; alinmasi yine kayda gecer."""
+    """The UI builds the Markdown in its own language from this; the download is still recorded."""
     created = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     version_id = created["version_id"]
     exported = await client.get(

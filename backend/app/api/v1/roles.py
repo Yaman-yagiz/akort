@@ -1,8 +1,8 @@
-"""Roller ve yetki katalogu (RBAC; app/core/permissions.py).
+"""Roles and the permission catalog (RBAC; app/core/permissions.py).
 
-Hazir roller (kuresel: admin, security_auditor, operator, researcher, viewer;
-proje: owner, maintainer, contributor, approver, viewer) okunur ama
-degistirilemez. Yonetici ozel kuresel ya da proje rolu tanimlar.
+Built-in roles (global: admin, security_auditor, operator, researcher, viewer;
+project: owner, maintainer, contributor, approver, viewer) can be read but not
+changed. An admin defines custom global or project roles.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ class RoleOut(BaseModel):
     permissions: list[str]
     is_builtin: bool
     read_only: bool
-    # Kuresel rolde kullanici, proje rolunde uyelik sayisi.
+    # Number of users for a global role, number of memberships for a project role.
     assigned: int = 0
 
 
@@ -54,7 +54,7 @@ class RoleCreate(BaseModel):
     title: str = Field(min_length=2, max_length=80)
     description: str | None = Field(default=None, max_length=500)
     permissions: list[str] = Field(default_factory=list, max_length=len(perms.CATALOG))
-    # Yalnizca kuresel rolde: rolun sahibi proje rolunden yazma alamaz.
+    # Global role only: the holder of the role gets no writes from a project role.
     read_only: bool = False
 
 

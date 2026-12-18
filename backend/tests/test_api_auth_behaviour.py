@@ -1,10 +1,10 @@
-"""Oturum uclarinin davranisi: parola degisikligi, cikis, yenileme, token kapsamlari.
+"""Behaviour of the session endpoints: password change, logout, refresh, token scopes.
 
-Yanit kodunun yaninda ETKIYE bakilir: hangi parola girer, hangi belirtec
-hala gecer, denetime hangi satir yazilir. Her test kendi kullanicisini
-olusturur; paylasilan demo hesaplarin parolasi ve oturumlari degismez.
-Hatali giris denemeleri ayri bir `X-Real-IP` ile yapilir: adres basina
-basarisiz deneme sayaci baska testlerin girisini kilitlemesin.
+Besides the response code the EFFECT is checked: which password logs in, which
+token still works, which row is written to the audit log. Each test creates its
+own user; the shared demo accounts' passwords and sessions do not change.
+Failed login attempts use a separate `X-Real-IP`: so that the per-address
+failed attempt counter does not lock out other tests' logins.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ async def _login(client: Any, email: str, password: str = PASSWORD) -> dict[str,
 
 
 async def _login_status(client: Any, email: str, password: str) -> int:
-    """Hatali olabilecek giris: ayri adresten (paylasilan sayaci sisirmez)."""
+    """A login that may fail: from a separate address (does not inflate the shared counter)."""
     response = await client.post(
         "/api/v1/auth/login",
         json={"email": email, "password": password},
@@ -123,9 +123,9 @@ async def test_changing_the_password_is_audited_with_its_real_action(
     assert row["user_id"] == user["id"]
     assert row["object_type"] == "user" and row["object_id"] == user["id"]
     assert row["detail"] == {"sessions_revoked": True}
-    # Yeni belirtecler giris sayilmaz: tek `auth.login` ilk giristir.
+    # New tokens do not count as logins: the single `auth.login` is the first login.
     assert len(await _audit_rows(client, admin_headers, "auth.login", user["email"])) == 1
-    # Parolalar hicbir kayitta yer almaz.
+    # Passwords appear in no record.
     exported = await client.get(
         "/api/v1/audit-logs", params={"search": user["email"]}, headers=admin_headers
     )
@@ -147,7 +147,7 @@ async def test_a_wrong_current_password_changes_nothing(
     assert refused.status_code == 422
     assert refused.json()["code"] == "wrong_password"
 
-    # Hicbir oturum kapanmadi, parola degismedi, denetime degisiklik yazilmadi.
+    # No session was closed, the password did not change, no change was written to the audit log.
     for device in (this_device, other_device):
         assert (await client.get("/api/v1/auth/me", headers=_bearer(device))).status_code == 200
     assert (await _refresh(client, other_device["refresh_token"])).status_code == 200
@@ -159,11 +159,11 @@ async def test_a_wrong_current_password_changes_nothing(
 async def test_wrong_current_passwords_are_audited_and_rate_limited_per_user(
     client: Any, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Calinmis bir oturumla parola sinirsiz denenemez.
+    """A stolen session cannot try passwords without limit.
 
-    Eskiden parola degistirme ve MFA kurma/kapatma uclarindaki hatali mevcut
-    parola ne sayiliyor ne de denetime yaziliyordu; giris hiz siniri bu uclari
-    kapsamiyordu.
+    A wrong current password on the change-password and MFA setup/disable
+    endpoints used to be neither counted nor written to the audit log; the login
+    rate limit did not cover these endpoints.
     """
     from app.core.config import settings
 
@@ -178,8 +178,8 @@ async def test_wrong_current_passwords_are_audited_and_rate_limited_per_user(
             headers=_bearer(tokens),
         )
 
-    # Dogru parola sayaci sifirlar: iki hata + dogru olmayan bir deneme daha sinira
-    # takilmaz (MFA kurulumu da ayni sayaci kullanir).
+    # The correct password resets the counter: two failures + one more wrong attempt
+    # does not hit the limit (MFA setup uses the same counter).
     for _ in range(2):
         assert (await change("yanlis-parola-1")).json()["code"] == "wrong_password"
     setup = await client.post(
@@ -193,7 +193,7 @@ async def test_wrong_current_passwords_are_audited_and_rate_limited_per_user(
     for _ in range(2):
         assert (await change("yanlis-parola-3")).json()["code"] == "wrong_password"
 
-    # Ucuncu hata pencereyi doldurdu: dogru parola da artik 429 alir, parola degismez.
+    # The third failure filled the window: the correct password also gets 429; password unchanged.
     blocked = await change(PASSWORD)
     assert blocked.status_code == 429, blocked.text
     assert blocked.json()["code"] == "reauth_rate_limited"
@@ -251,14 +251,14 @@ async def test_logging_out_ends_only_that_session(
     assert response.status_code == 200, response.text
     assert response.json()["message"]
 
-    # Cikilan oturumun yenileme belirteci artik gecmez (hirsizlik sayilmaz).
+    # The logged-out session's refresh token no longer works (not counted as theft).
     spent = await _refresh(client, laptop["refresh_token"])
     assert spent.status_code == 401
     assert spent.json()["code"] == "session_revoked"
-    # Erisim belirteci de hemen gecersiz: eskiden suresi dolana kadar (30 dk) calisiyordu.
+    # The access token is invalid at once too: it used to work until it expired (30 min).
     after = await client.get("/api/v1/auth/me", headers=_bearer(laptop))
     assert after.status_code == 401 and after.json()["code"] == "session_revoked"
-    # Ayni kullanicinin diger oturumu surer.
+    # The same user's other session goes on.
     assert (await client.get("/api/v1/auth/me", headers=_bearer(phone))).status_code == 200
     assert (await _refresh(client, phone["refresh_token"])).status_code == 200
 
@@ -267,7 +267,7 @@ async def test_logging_out_ends_only_that_session(
 
 
 async def test_logging_out_twice_is_harmless(client: Any, admin_headers: dict[str, str]) -> None:
-    """Ikinci cikis kapatilmis oturumun belirteciyle gelir: 401, baska hicbir sey degismez."""
+    """The second logout comes with the closed session's token: 401, nothing else changes."""
     user = await _new_user(client, admin_headers)
     tokens = await _login(client, user["email"])
     other = await _login(client, user["email"])
@@ -288,10 +288,11 @@ async def test_logging_out_twice_is_harmless(client: Any, admin_headers: dict[st
 async def test_logging_out_without_a_refresh_token_is_still_recorded(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Yenileme belirtecini kaybetmis istemci de cikis yapabilmeli.
+    """A client that lost its refresh token must still be able to log out.
 
-    Govde istege bagli yazilmisti (`RefreshRequest | None`) ama varsayilani
-    yoktu: govdesiz istek 422 ile reddediliyor, cikis denetime yazilmiyordu.
+    The body was written as optional (`RefreshRequest | None`) but had no
+    default: a request without a body was rejected with 422 and the logout was
+    not written to the audit log.
     """
     user = await _new_user(client, admin_headers)
     tokens = await _login(client, user["email"])
@@ -299,8 +300,8 @@ async def test_logging_out_without_a_refresh_token_is_still_recorded(
     response = await client.post("/api/v1/auth/logout", headers=_bearer(tokens))
     assert response.status_code == 200, response.text
     assert len(await _audit_rows(client, admin_headers, "auth.logout", user["email"])) == 1
-    # Oturum, istegi yapan erisim belirtecinden (`rt`) bulunur ve kapanir; eskiden
-    # hangi oturumun kapandigi bilinmiyordu ve hicbiri kapatilmiyordu.
+    # The session is found from the caller's access token (`rt`) and closed; it used
+    # to be unknown which session closed, and none was closed.
     assert (await _refresh(client, tokens["refresh_token"])).json()["code"] == "session_revoked"
     assert (await client.get("/api/v1/auth/me", headers=_bearer(tokens))).status_code == 401
     assert (await client.get("/api/v1/auth/me", headers=_bearer(other))).status_code == 200
@@ -309,11 +310,11 @@ async def test_logging_out_without_a_refresh_token_is_still_recorded(
 async def test_logging_out_with_someone_elses_refresh_token_leaves_their_session_alone(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Cikis yalnizca cagiranin oturumunu kapatir.
+    """Logout closes only the caller's session.
 
-    Eskiden belirtecin sahibine bakilmiyordu: A kullanicisi B'nin yenileme
-    belirteciyle cikis yapinca B'nin oturumu kapaniyor, denetime ise A'nin
-    cikisi yaziliyordu.
+    The token's owner used to be ignored: when user A logged out with B's
+    refresh token, B's session was closed, while the audit log recorded A's
+    logout.
     """
     caller = await _new_user(client, admin_headers)
     victim = await _new_user(client, admin_headers)
@@ -327,17 +328,18 @@ async def test_logging_out_with_someone_elses_refresh_token_leaves_their_session
     )
     assert response.status_code == 200, response.text
     assert (await _refresh(client, victim_tokens["refresh_token"])).status_code == 200
-    # Baskasinin belirteci kapatilacak oturumu soylemez: cagiranin kendi oturumu kapanir.
+    # Someone else's token does not name the session to close: the caller's own session closes.
     assert (await client.get("/api/v1/auth/me", headers=_bearer(caller_tokens))).status_code == 401
 
 
 async def test_logging_out_ends_every_access_token_of_the_session_chain(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Yenilemeden ONCE verilmis erisim belirteci de ayni oturumdur.
+    """An access token issued BEFORE the refresh belongs to the same session.
 
-    Yenileme belirteci dondurulunce oturum yenisiyle surer: eski erisim belirteci
-    (iki sekme) calismaya devam eder; zincirin ucu cikisla kapaninca o da reddedilir.
+    Once the refresh token is rotated the session goes on with the new one: the old
+    access token (two tabs) keeps working; when the chain's tip is closed by logout, it is
+    rejected too.
     """
     user = await _new_user(client, admin_headers)
     first = await _login(client, user["email"])
@@ -358,10 +360,10 @@ async def test_logging_out_ends_every_access_token_of_the_session_chain(
 async def test_a_closed_session_cannot_open_a_stream_with_the_legacy_query_token(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """SSE'nin eski `?token=` yolu basliktaki belirtecle ayni kurala uyar.
+    """SSE's old `?token=` path follows the same rule as the token in the header.
 
-    Eskiden bu yol belirteci yalnizca cozuyordu: cikis ve parola degisikligiyle
-    kapatilmis oturumun belirteci de akis acabiliyordu.
+    This path used to only decode the token: a token of a session closed by
+    logout or a password change could still open a stream.
     """
     user = await _new_user(client, admin_headers)
     tokens = await _login(client, user["email"])
@@ -396,12 +398,12 @@ async def test_a_refreshed_access_token_works_and_the_refresh_is_audited(
 
     me = await client.get("/api/v1/auth/me", headers=_bearer(renewed))
     assert me.status_code == 200 and me.json()["id"] == user["id"]
-    # Donmus belirtec ikinci kez kullanilamaz (es zamanli yenileme penceresinde
-    # yalnizca reddedilir, oturum kapanmaz).
+    # A rotated token cannot be used a second time (within the concurrent refresh window
+    # it is only rejected, the session is not closed).
     again = await _refresh(client, tokens["refresh_token"])
     assert again.status_code == 401 and again.json()["code"] == "refresh_race"
     assert (await client.get("/api/v1/auth/me", headers=_bearer(renewed))).status_code == 200
-    # Yeni belirtec de kendi sirasinda donar.
+    # The new token is rotated in its turn too.
     assert (await _refresh(client, renewed["refresh_token"])).status_code == 200
 
     rows = await _audit_rows(client, admin_headers, "auth.token_refresh", user["email"])
@@ -412,7 +414,7 @@ async def test_a_refreshed_access_token_works_and_the_refresh_is_audited(
 async def test_a_refresh_reflects_the_roles_the_user_has_now(
     client: Any, admin_headers: dict[str, str]
 ) -> None:
-    """Rol degisikligi bir sonraki yenilemede yanita ve yetkiye yansir."""
+    """A role change shows in the response and in permissions on the next refresh."""
     user = await _new_user(client, admin_headers, ["researcher"])
     tokens = await _login(client, user["email"])
     assert tokens["user"]["roles"] == ["researcher"]
@@ -473,7 +475,7 @@ async def test_the_scope_catalog_is_exactly_what_token_creation_accepts(
     assert all(item["description"] for item in body["scopes"])
     assert body["max_lifetime_days"] == api_tokens.MAX_LIFETIME_DAYS
 
-    # Listelenen her kapsam ve en uzun omur kabul edilir; bir gun fazlasi edilmez.
+    # Every listed scope and the longest lifetime are accepted; one day more is not.
     for item in body["scopes"]:
         created = await client.post(
             "/api/v1/api-tokens",

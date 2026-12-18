@@ -67,7 +67,7 @@ function mount(
     ],
     '/v1/models': page([]),
     '/v1/evaluation-suites': [],
-    // SSE kimligi tek kullanimlik biletle tasinir (URL'de token yok).
+    // The SSE identity is carried with a single-use ticket (no token in the URL).
     '/v1/stream-tickets': { ticket: 'test-bileti', expires_in: 60 },
   })
   renderWithProviders(
@@ -94,7 +94,7 @@ describe('Kosu detayi: yasam dongusu', () => {
       'href',
       `/app/runs/compare?jobs=${JOB_ID}`,
     )
-    // Versiyon, kosunun kimligiyle sunucuda suzulur.
+    // Versions are filtered by the run's ID on the server.
     const lookup = calls.find((call) => call.path === '/v1/model-versions')
     expect(lookup?.query.get('source_run_id')).toBe(RUN_ID)
 
@@ -129,15 +129,15 @@ describe('Kosu detayi: yasam dongusu', () => {
   })
 
   it('erken durdurulan kosu nedenini ve kaydedilen modelin adimini soyler', async () => {
-    // "4 / 30" yaziyor, neden bittigini ve ozetin hangi checkpoint'ten
-    // geldigini soylemiyordu.
+    // It said "4 / 30" without saying why it ended or which checkpoint the
+    // summary came from.
     const job = makeJob({ config_json: { early_stopping_patience: 2 } })
     job.run = { ...job.run!, total_steps: 300, current_step: 150 }
     mount(job)
     expect(await screen.findByTestId('stopped-early')).toHaveTextContent(
       t('runDetail.stoppedEarly', { patience: 2 }),
     )
-    // En iyi checkpoint (adim 100, 0.81) ozetle ayni; son adim 150.
+    // The best checkpoint (step 100, 0.81) matches the summary; the last step is 150.
     expect(screen.getByTestId('saved-model-step')).toHaveTextContent(
       t('runDetail.savedModelStep', { step: '100' }),
     )
@@ -287,8 +287,8 @@ describe('Kosu detayi: yasam dongusu', () => {
 })
 
 /**
- * Kontrol edilebilir EventSource: baglantiyi acip kapatir ve olay yayar.
- * (Kurulumdaki varsayilan sahte hic baglanmaz.)
+ * Controllable EventSource: opens and closes the connection and emits events.
+ * (The default fake from setup never connects.)
  */
 class FakeEventSource {
   static instances: FakeEventSource[] = []
@@ -312,8 +312,8 @@ class FakeEventSource {
 
   emit(type: string, data: unknown): void {
     for (const listener of this.listeners[type] ?? []) {
-      // Gercek MessageEvent: akis istemcisi baglanti hatasini (duz Event)
-      // sunucu olayindan bu tiple ayirir.
+      // A real MessageEvent: the stream client tells a connection error (plain
+      // Event) apart from a server event by this type.
       listener(new MessageEvent(type, { data: JSON.stringify(data) }))
     }
   }
@@ -323,7 +323,7 @@ describe('Kosu detayi: asiri ogrenme uyarisi', () => {
   beforeEach(() => signInAsResearcher())
 
   const overfitting = [
-    // Dogrulama 0.4'te dip yapip art arda kotulesiyor; egitim kaybi dusuyor.
+    // Validation bottoms out at 0.4 and keeps getting worse; training loss falls.
     series('eval/loss', [1.2, 0.8, 0.4, 0.45, 0.52]),
     series('train/loss', [1.4, 0.9, 0.5, 0.3, 0.2]),
   ]
@@ -348,16 +348,16 @@ describe('Kosu detayi: asiri ogrenme uyarisi', () => {
 })
 
 describe('Kosu detayi: canli akis ve yoklama', () => {
-  // Kurulumdaki sahte (ResizeObserver vb. ile birlikte) geri yuklenir;
-  // `unstubAllGlobals` onlari da silerdi.
+  // The fake from setup (together with ResizeObserver etc.) is restored;
+  // `unstubAllGlobals` would remove them too.
   const setupEventSource = globalThis.EventSource
 
   beforeEach(() => {
     signInAsResearcher()
     FakeEventSource.instances = []
     vi.stubGlobal('EventSource', FakeEventSource)
-    // Yalnizca react-query'nin yoklama zamanlayicisi sahte; RTL'nin
-    // beklemeleri gercek setTimeout ile calisir.
+    // Only react-query's polling timer is fake; RTL's waits run with the
+    // real setTimeout.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   })
   afterEach(() => {
@@ -374,12 +374,12 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
     await screen.findByTestId('stage-rail')
     await waitFor(() => expect(openStream()).toBeDefined())
 
-    // Baglanti yokken sayfa 5 sn'de bir yoklar.
+    // Without a connection the page polls every 5 s.
     const initial = jobFetches()
     act(() => vi.advanceTimersByTime(5000))
     await waitFor(() => expect(jobFetches()).toBe(initial + 1))
 
-    // Baglanti acildi: kacan olaylar icin BIR kez tazelenir, sonra yoklama durur.
+    // The connection opened: refreshed ONCE for missed events, then polling stops.
     act(() => openStream()!.onopen?.())
     await waitFor(() => expect(jobFetches()).toBe(initial + 2))
     const connected = jobFetches()
@@ -387,11 +387,11 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
     await act(async () => {})
     expect(jobFetches()).toBe(connected)
 
-    // Durum olayi isi TEK istekle tazeler.
+    // A status event refreshes the job with a SINGLE request.
     act(() => openStream()!.emit('status', { type: 'status', status: 'running' }))
     await waitFor(() => expect(jobFetches()).toBe(connected + 1))
 
-    // Baglanti koptu: yoklama geri gelir.
+    // The connection dropped: polling comes back.
     act(() => openStream()!.onerror?.(new Event('error')))
     await act(async () => {})
     const dropped = jobFetches()
@@ -400,7 +400,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
   })
 
   it('kosan egitime donulunce gecmis loglar gorunur; canli satir yinelenmeden eklenir (#2)', async () => {
-    // jsdom'da ogelerin boyutu 0'dir; sanallastirilmis liste icin sabitlenir.
+    // Elements have size 0 in jsdom; it is pinned for the virtualized list.
     const restoreSize = stubElementSize(800, 520)
     try {
       const history = [1, 2, 3].map((seq) => ({
@@ -418,23 +418,24 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
       const logsPath = `/v1/runs/${RUN_ID}/logs`
       const historyFetches = () =>
         calls.filter((call) => call.path === logsPath && !call.query.get('level')).length
-      // Log sekmesi ikincil grupta ("Daha fazla").
+      // The log tab is in the secondary group ("Daha fazla").
       await userEvent.click(
         await screen.findByRole('button', { name: new RegExp(t('runDetail.more')) }),
       )
       await userEvent.click(screen.getByRole('tab', { name: t('training.logs') }))
 
-      // Sayfa acildiginda (sekmeye donus) onceki satirlar oradadir.
+      // When the page opens (returning to the tab) the earlier lines are there.
       expect(await screen.findByText('gecmis satir 1')).toBeInTheDocument()
       expect(screen.getByText('gecmis satir 3')).toBeInTheDocument()
 
-      // Baglanti acilinca kopuk surede yazilanlar icin gecmis bir kez tazelenir.
+      // When the connection opens, the history is refreshed once for lines written while
+      // disconnected.
       await waitFor(() => expect(openStream()).toBeDefined())
       const before = historyFetches()
       act(() => openStream()!.onopen?.())
       await waitFor(() => expect(historyFetches()).toBe(before + 1))
 
-      // Gecmisle ortusen satir (3) bir kez; yeni satir (4) sonda.
+      // The line overlapping the history (3) appears once; the new line (4) at the end.
       act(() => {
         openStream()!.emit('log', { type: 'log', level: 'INFO', message: 'gecmis satir 3', seq: 3 })
         openStream()!.emit('log', { type: 'log', level: 'INFO', message: 'canli satir 4', seq: 4 })
@@ -465,8 +466,8 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
   })
 
   it('egitim bitip son-islem surerken versiyon "hazirlaniyor"; isaret gelince versiyon gorunur', async () => {
-    // Hukum son-islemden ONCE gelir; model versiyonu birkac saniye sonra yazilir.
-    // Eskiden sayfa bu arada "Versiyon olustur" sunuyor ve hic tazelenmiyordu.
+    // The verdict arrives BEFORE post-processing; the model version is written a few seconds later.
+    // The page used to offer "Versiyon olustur" in the meantime and never refreshed.
     const finishedAt = new Date().toISOString()
     let postProcessed = false
     const job = () => {
@@ -481,7 +482,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
     expect(await within(strip).findByText(t('flows.nextSteps.postProcessing'))).toBeVisible()
     expect(within(strip).queryByRole('button', { name: t('models.createVersion') })).toBeNull()
 
-    // Is bitmis olsa da akis son-islem icin acik kalir.
+    // Even though the job has finished, the stream stays open for post-processing.
     await waitFor(() => expect(openStream()).toBeDefined())
     const versionFetches = () => calls.filter((call) => call.path === '/v1/model-versions').length
     const before = versionFetches()
@@ -496,7 +497,7 @@ describe('Kosu detayi: canli akis ve yoklama', () => {
     await waitFor(() => expect(versionFetches()).toBe(before + 1))
     expect(await within(strip).findByRole('link', { name: /log-siniflandirici v2/ })).toBeVisible()
     expect(within(strip).queryByText(t('flows.nextSteps.postProcessing'))).toBeNull()
-    // Bekleme bitti: akis kapanir.
+    // The wait is over: the stream closes.
     await waitFor(() => expect(openStream()).toBeUndefined())
   })
 
@@ -574,11 +575,11 @@ describe('Kosu detayi: egitimi silme', () => {
   })
 })
 
-/* ------------------- Eylemler: palet, iptal, devam, paket, sekmeler ------------------- */
+/* ------------------- Actions: palette, cancel, resume, bundle, tabs ------------------- */
 
 const lastToast = () => useToastStore.getState().toasts.at(-1)
 
-/** Komut paleti ve hedef rotalarla birlikte kosu sayfasi; `extra` yollari ezer. */
+/** Run page together with the command palette and target routes; `extra` overrides paths. */
 function mountRun(job: JobDetail, extra: Record<string, unknown> = {}, palette = false) {
   const api = stubApi({
     [`/v1/training/jobs/${JOB_ID}`]: job,
@@ -609,7 +610,7 @@ function mountRun(job: JobDetail, extra: Record<string, unknown> = {}, palette =
   return api
 }
 
-/** Cmd+K ile paleti acar ve bu sayfanin komutunu (etiketiyle baslayan) secer. */
+/** Opens the palette with Cmd+K and picks this page's command (the one starting with its label). */
 async function runPaletteCommand(label: string) {
   await userEvent.keyboard('{Meta>}k{/Meta}')
   await userEvent.click(
@@ -674,8 +675,8 @@ describe('Kosu detayi: eylemler', () => {
   })
 
   it('palet "degerlendir" sonradan gelen versiyonu hedefler (sayfadaki dugmeyle ayni)', async () => {
-    // Versiyon checkpoint'lerden SONRA gelir: palet komutu ilk kaydin
-    // kapanisiyla checkpoint'i hedefliyordu, sayfadaki dugme versiyonu.
+    // The version comes AFTER the checkpoints: the palette command targeted the
+    // checkpoint through the first record's closure, the page button the version.
     let release!: () => void
     const versionsArrive = new Promise<void>((resolve) => (release = resolve))
     mountRun(
@@ -709,7 +710,7 @@ describe('Kosu detayi: eylemler', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    // Paletteki "Kosuyu iptal et" ayni pencereyi acar.
+    // "Kosuyu iptal et" in the palette opens the same dialog.
     await runPaletteCommand(t('training.cancel'))
     dialog = await screen.findByRole('dialog', { name: t('training.cancel') })
     const [name, reason] = within(dialog).getAllByRole('textbox')
@@ -815,7 +816,7 @@ describe('Kosu detayi: eylemler', () => {
       `${t('training.step')} 10`,
       `${t('training.step')} 20`,
     ])
-    // Adim 20'nin iki ornegi kendi basliginin altinda, gelis sirasiyla.
+    // The two samples of step 20 under their own heading, in arrival order.
     const text = document.body.textContent ?? ''
     const order = ['soru on', `${t('training.step')} 20`, 'soru yirmi a', 'cevap yirmi b']
     const positions = order.map((part) => text.indexOf(part))
@@ -909,7 +910,7 @@ describe('Kosu detayi: eylemler', () => {
     ).toBeInTheDocument()
     cleanup()
 
-    // Karta yerlesmemis is: secilen kart ve "bekliyor".
+    // A job not yet placed on a card: the selected card and "bekliyor".
     mountRun(makeJob({ requested_device_index: 0 }), { '/v1/infrastructure/devices': devices })
     await openSecondaryTab(t('training.config'))
     expect(

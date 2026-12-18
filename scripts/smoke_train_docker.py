@@ -1,33 +1,33 @@
 #!/usr/bin/env python3
-"""Konteyner egitim yolunun duman testi (M7): `make smoke-train-docker`.
+"""Smoke test of the container training path (M7): `make smoke-train-docker`.
 
-Neden: `scripts/smoke_train.py` egitim betiklerini host Python'unda kosturur;
-konteyner yolunu (Docker-out-of-Docker) HIC denemez. Arch/DGX Spark
-degerlendirmesindeki bes engelleyicinin (MinIO imaji, soket grubu, is dizini
-yolu, HF onbellegi, allowlist) hicbiri bu yuzden gorulmemisti.
+Why: `scripts/smoke_train.py` runs the training scripts in the host Python;
+it NEVER tries the container path (Docker-out-of-Docker). That is why none of the
+five blockers in the Arch/DGX Spark evaluation (MinIO image, socket group, job
+directory path, HF cache, allowlist) had been seen.
 
-Bu betik CALISAN yigindaki `worker-gpu` konteynerinin ICINDE calisir ve
-platformun KENDI saglayicisini (`LocalDockerProvider`) kullanir; kosturucu ile
-ayni fonksiyonlarla (`build_container_payload`, sablon semasi) minik bir
-egitim hazirlar:
+This script runs INSIDE the `worker-gpu` container of the RUNNING stack and
+uses the platform's OWN provider (`LocalDockerProvider`); it prepares a tiny
+training with the same functions as the runner (`build_container_payload`,
+template schema):
 
-- Docker soketine erisim (M4), imaj yerelde ve allowlist'te (M5),
-  egitim agi, is dizini volume'u / Docker API >= 1.45 (M2), HF onbellegi (M3)
-  ve (GPU istenirse) NVIDIA runtime'i ONCE denetlenir;
-- tiny-random Llama ile 5 adimlik LoRA SFT konteyneri baslatilir (Unsloth
-  ile SmolLM2-135M: xformers cekirdekleri kucuk kafa boyutunu kabul etmez);
-- konteynerin worker'in yazdigi `config.json`'u gordugu ve worker'in
-  gorecegi yere cikti yazdigi (M2), modelin paylasilan onbellege indigi (M3)
-  dogrulanir; S3'e yazilan artifact'ler sonra silinir.
+- access to the Docker socket (M4), the image present locally and in the allowlist (M5),
+  the training network, the job directory volume / Docker API >= 1.45 (M2), the HF cache (M3)
+  and (if a GPU is requested) the NVIDIA runtime are checked FIRST;
+- a 5-step LoRA SFT container is started with tiny-random Llama (with Unsloth,
+  SmolLM2-135M: the xformers kernels do not accept a small head size);
+- it verifies that the container sees the `config.json` written by the worker and
+  writes output where the worker will see it (M2), and that the model lands in
+  the shared cache (M3); the artifacts written to S3 are deleted afterwards.
 
-Kullanim (depo kokunde):
+Usage (at the repository root):
     make smoke-train-docker                 # GPU, llm-sft-lora
-    make smoke-train-docker CPU=1           # GPU'suz (quantization yok)
-    make smoke-train-docker SPARK=1         # DGX Spark overlay'iyle
-    # ya da dogrudan:
+    make smoke-train-docker CPU=1           # without a GPU (no quantization)
+    make smoke-train-docker SPARK=1         # with the DGX Spark overlay
+    # or directly:
     docker compose ... exec -T worker-gpu python - [--cpu] [--keep] < scripts/smoke_train_docker.py
 
-Cikis kodu: 0 = gecti, 1 = kosu dustu, 2 = onkosul eksik.
+Exit code: 0 = passed, 1 = run failed, 2 = prerequisite missing.
 """
 
 from __future__ import annotations
@@ -45,12 +45,12 @@ from pathlib import Path
 from typing import Any
 
 TINY_CAUSAL = "hf-internal-testing/tiny-random-LlamaForCausalLM"
-# Unsloth'un dikkat cekirdekleri (xformers) kafa boyutunun 8'in kati olmasini
-# ister; tiny-random Llama'ninki 4'tur ve kosu ilk adimda `No operator found
-# for memory_efficient_attention_forward` ile duser (Arch, RTX 4060,
-# 2026-10-07). SmolLM2-135M Llama mimarisidir, kafa boyutu 64, ~270 MB.
+# Unsloth's attention kernels (xformers) need a head size that is a multiple of 8;
+# tiny-random Llama has 4, and the run fails on the first step with `No operator found
+# for memory_efficient_attention_forward` (Arch, RTX 4060,
+# 2026-10-07). SmolLM2-135M has the Llama architecture, head size 64, ~270 MB.
 SMALL_UNSLOTH_CAUSAL = "HuggingFaceTB/SmolLM2-135M-Instruct"
-# Worker imajinda demo verisi burada (backend/Dockerfile).
+# In the worker image the demo data is here (backend/Dockerfile).
 DEMO_DATA_DIRS = (Path("/srv/scripts/demo_data"), Path("scripts/demo_data"))
 
 CASES: dict[str, dict[str, Any]] = {
@@ -61,8 +61,8 @@ CASES: dict[str, dict[str, Any]] = {
         "model": TINY_CAUSAL,
         "unsloth_model": SMALL_UNSLOTH_CAUSAL,
         "dataset": {"format": "instruction", "modality": "text", "task_type": "llm-sft"},
-        # Sablon semasindan gecer (`parse_config`): gonderilmeyen her alan
-        # platformun varsayilanidir. Yalnizca boyutlar kucultulur.
+        # Goes through the template schema (`parse_config`): every field not sent
+        # takes the platform default. Only the sizes are reduced.
         "config": {
             "num_epochs": 1,
             "max_steps": 5,
@@ -77,11 +77,11 @@ CASES: dict[str, dict[str, Any]] = {
             "sample_every_n_steps": 5,
             "sample_max_new_tokens": 16,
         },
-        # GPU'suz kosu: bitsandbytes ve bf16 CUDA ister.
+        # Run without a GPU: bitsandbytes and bf16 need CUDA.
         "cpu_config": {"quantization": "none", "optim": "adamw_torch", "bf16": False},
     },
-    # GPU'suz ve kucuk (python:3.11-slim + LightGBM): CUDA imaji derlenemeyen
-    # makinede de (Mac, CPU sunucu) konteyner yolunu ve sikilastirmayi dener.
+    # No GPU and small (python:3.11-slim + LightGBM): tries the container path and the
+    # hardening also on machines that cannot build the CUDA image (Mac, CPU server).
     # `make build-training-tabular`; `--case tabular-classification --cpu`.
     "tabular-classification": {
         "template": "tabular-classification",
@@ -100,7 +100,7 @@ CASES: dict[str, dict[str, Any]] = {
 
 @dataclass(slots=True)
 class Facts:
-    """Onkosul denetiminin topladigi olgular (saf fonksiyonla yorumlanir)."""
+    """Facts collected by the prerequisite check (interpreted by a pure function)."""
 
     provider: str
     docker_error: str | None = None
@@ -116,10 +116,10 @@ class Facts:
     hf_cache_present: bool = True
     wants_gpu: bool = True
     nvidia_runtime: bool = False
-    # Bu worker (GPU'yu compose'un cihaz istegiyle alir) GPU'yu goruyor mu.
-    # Docker'da `nvidia` calisma zamani kaydi olmadan da `--gpus` NVIDIA
-    # Container Toolkit kancasiyla calisir (DGX OS 7.4, Spark, 2026-10-14);
-    # worker'in GPU'su bunun kanitidir.
+    # Whether this worker (it gets the GPU through the compose device request) sees the GPU.
+    # Even without an `nvidia` runtime entry in Docker, `--gpus` works through the NVIDIA
+    # Container Toolkit hook (DGX OS 7.4, Spark, 2026-10-14);
+    # the worker's GPU is the proof of that.
     gpu_visible: bool = False
     notes: list[str] = field(default_factory=list)
 
@@ -132,7 +132,7 @@ def version_tuple(raw: str | None) -> tuple[int, ...] | None:
 
 
 def prerequisite_problems(facts: Facts) -> list[str]:
-    """Kosuyu baslatmadan once duzeltilmesi gerekenler (bos = hazir)."""
+    """What must be fixed before starting the run (empty = ready)."""
     problems: list[str] = []
     if facts.provider != "local-docker":
         problems.append(
@@ -177,14 +177,14 @@ def prerequisite_problems(facts: Facts) -> list[str]:
 
 
 def case_model(case: dict[str, Any], backend: str = "hf") -> str | None:
-    """Vakanin taban modeli; Unsloth'ta kafa boyutu uygun olan kucuk model."""
+    """Base model of the case; with Unsloth, the small model with a suitable head size."""
     if backend == "unsloth" and case.get("unsloth_model"):
         return str(case["unsloth_model"])
     return case["model"]
 
 
 def hf_cache_entry(model_id: str) -> str:
-    """huggingface_hub onbellek dizininin adi: `models--org--ad`."""
+    """Name of the huggingface_hub cache directory: `models--org--name`."""
     return "models--" + model_id.replace("/", "--")
 
 
@@ -197,7 +197,7 @@ def demo_file(name: str) -> Path:
 
 
 def case_config(case: dict[str, Any], *, gpu: bool) -> dict[str, Any]:
-    """Platformun sablon semasindan gecmis konfigurasyon."""
+    """Configuration after passing through the platform's template schema."""
     from app.templates import get_template
 
     overrides = dict(case["config"])
@@ -206,8 +206,8 @@ def case_config(case: dict[str, Any], *, gpu: bool) -> dict[str, Any]:
     spec = get_template(case["template"])
     config = dict(spec.parse_config(overrides).model_dump())
     if config.get("quantization") == "auto":
-        # `auto`yu platform on kontrolde bellek tahminiyle cozer; duman testi
-        # on kontrolden gecmez. GPU'da bitsandbytes yolu da denensin: 4-bit.
+        # The platform resolves `auto` in the preflight check with a memory estimate; the
+        # smoke test skips preflight. On a GPU, try the bitsandbytes path too: 4-bit.
         config["quantization"] = "4bit-nf4" if gpu else "none"
     return config
 
@@ -215,7 +215,7 @@ def case_config(case: dict[str, Any], *, gpu: bool) -> dict[str, Any]:
 def build_workspace(
     workspace: Path, case: dict[str, Any], run_id: str, *, gpu: bool, backend: str = "hf"
 ) -> dict:
-    """Kosturucunun yaptigini yapar: data/, _splits.jsonl ve config.json."""
+    """Does what the runner does: data/, _splits.jsonl and config.json."""
     from app.services.run_preview import build_container_payload
 
     for sub in ("data", "output", "cache/hf", "logs"):
@@ -234,8 +234,8 @@ def build_workspace(
             handle.write(json.dumps({"index": index, "split": split[index]}) + "\n")
 
     config = case_config(case, gpu=gpu)
-    # Platformda on kontrol bos alanlari arka uca gore doldurur (lora_dropout);
-    # duman testi de ayni adimdan gecer.
+    # On the platform, preflight fills empty fields per backend (lora_dropout);
+    # the smoke test goes through the same step.
     from app.services import training_backend as backend_defaults
 
     backend_defaults.fill_backend_defaults(config, backend)
@@ -256,7 +256,7 @@ def build_workspace(
         resume_prefix=None,
         training_backend=backend,
     )
-    # Duman testi artifact'leri gercek kosularla karismasin; sonra silinir.
+    # Keep smoke test artifacts apart from real runs; they are deleted afterwards.
     payload["artifact_prefix"] = f"smoke/{run_id}"
     (workspace / "config.json").write_text(
         json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -267,7 +267,7 @@ def build_workspace(
 def evaluate(
     *, exit_code: int, output_files: list[str], cache_hit: bool | None
 ) -> tuple[bool, list[str]]:
-    """Kosu sonucunu yorumlar: (gecti mi, aciklamalar)."""
+    """Interprets the run result: (passed or not, explanations)."""
     messages: list[str] = []
     ok = True
     if exit_code != 0:
@@ -334,7 +334,7 @@ async def collect_facts(provider: Any, image: str, *, gpu: bool) -> Facts:
 
 
 def worker_sees_gpu() -> bool:
-    """Bu surec (GPU worker'i) NVIDIA GPU'yu goruyor mu (NVML acilabiliyor mu)."""
+    """Whether this process (the GPU worker) sees an NVIDIA GPU (whether NVML opens)."""
     try:
         import pynvml
 
@@ -348,7 +348,7 @@ def worker_sees_gpu() -> bool:
 
 
 def hardening_problems(host_config: dict[str, Any], *, read_only_expected: bool) -> list[str]:
-    """Kosu konteynerinin P7 sikilastirmasi gercekten uygulanmis mi (docker inspect)."""
+    """Whether the P7 hardening is really applied to the run container (docker inspect)."""
     problems: list[str] = []
     if host_config.get("IpcMode") == "host":
         problems.append("Konteyner host IPC'sini paylasiyor (ipc_mode=host).")
@@ -366,7 +366,7 @@ def hardening_problems(host_config: dict[str, Any], *, read_only_expected: bool)
 
 
 def unsloth_problems(workspace: Path, model_id: str) -> list[str]:
-    """Unsloth kosusunun kanitlari: arka uc kaydi ve model adinin korunmasi."""
+    """Evidence of an Unsloth run: the backend record and the model name kept as is."""
     problems: list[str] = []
     versions_path = workspace / "output" / "versions.json"
     versions = json.loads(versions_path.read_text()) if versions_path.is_file() else {}
@@ -375,8 +375,8 @@ def unsloth_problems(workspace: Path, model_id: str) -> list[str]:
     adapter = workspace / "output" / "final" / "adapter_config.json"
     if adapter.is_file():
         base = json.loads(adapter.read_text()).get("base_model_name_or_path")
-        # Unsloth varsayilan olarak `unsloth/...-bnb-4bit` deposuna yonlendirir;
-        # platform bunu kapatir (use_exact_model_name=True).
+        # By default Unsloth redirects to the `unsloth/...-bnb-4bit` repo;
+        # the platform turns this off (use_exact_model_name=True).
         if base != model_id:
             problems.append(f"Adaptorun taban modeli {base!r}; beklenen {model_id!r}.")
     else:
@@ -413,9 +413,9 @@ async def run(case_name: str, *, gpu: bool, keep: bool, backend: str = "hf") -> 
     run_id = str(uuid.uuid4())
     workspace = Path(settings.host_workspace_root) / f"smoke-{run_id}"
     payload = build_workspace(workspace, case, run_id, gpu=gpu, backend=backend)
-    # Kosturucu gibi: yalnizca bu kosunun onegine (`smoke/<kosu>/`) yetkili
-    # gecici S3 kimligi (S3_CREDENTIAL_MODE=scoped); saglayici kimliksiz
-    # spec'i reddeder. Kimlik alinamiyorsa STS de duman testinin konusudur.
+    # Like the runner: a temporary S3 credential allowed only for this run's prefix
+    # (`smoke/<run>/`) (S3_CREDENTIAL_MODE=scoped); the provider rejects a spec
+    # without credentials. If no credential can be issued, STS is part of the smoke test too.
     from app.services import scoped_credentials as sc
 
     s3_credentials = (
@@ -437,7 +437,7 @@ async def run(case_name: str, *, gpu: bool, keep: bool, backend: str = "hf") -> 
         entrypoint=template.entrypoint,
         config=payload["config"],
         workspace_path=str(workspace),
-        job_token="smoke",  # noqa: S106 - olay bildirilmez, token kullanilmaz
+        job_token="smoke",  # noqa: S106 - no events reported, token unused
         reports_events=False,
         gpu_required=gpu,
         allow_egress=True,

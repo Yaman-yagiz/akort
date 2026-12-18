@@ -1,5 +1,7 @@
 # Akort ile saf kütüphanelerin kıyaslaması
 
+[English](benchmarks.md)
+
 **Tarih:** 2026-10-13 · **Makine:** Arch Linux, RTX 4060 8 GB (Ada, sm_89), 15 GB RAM, masaüstü açık · **Düzenek:** [`benchmarks/`](../benchmarks/README.md)
 
 Soru: Bir AI mühendisinin aynı işi doğrudan kütüphanelerle (TRL, Unsloth, vLLM, TensorRT-LLM, transformers) yapmasına göre platform ne kazandırıyor, ne kaybettiriyor? Aynı veri, aynı tarif, aynı makine kullanıldı. Kalite platformdan bağımsız bir puanlayıcıyla ölçüldü.

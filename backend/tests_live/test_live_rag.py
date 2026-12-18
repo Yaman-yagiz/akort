@@ -1,35 +1,35 @@
-"""Retrieval degerlendirmesi (RAG, ADR-0012): canli uctan uca testler.
+"""Retrieval evaluation (RAG, ADR-0012): live end-to-end tests.
 
-Kapsam:
-  1. Korpus: parcalama boyutu/cakisma, basliktan baglam, baglam alanlari; parcalar
-     API'den okunup ELLE dogrulanir (kayip metin, cakisma, Turkce karakter, sinirlar).
-  2. Indeks: MiniLM, e5-small (katalog), e5-base, bge-m3, turkish-embedding-v3;
-     normalize bayragi, e5 onekleri, boyut/pgvector kolonu, embedded_count.
-  3. Arama: vector / keyword / hybrid (RRF), top_k, reranker (3 cross-encoder).
-  4. Metrikler: platformun recall/precision/MRR/nDCG/hit-rate degerleri ayni
-     sorgu sonuclarindan BAGIMSIZ olarak yeniden hesaplanir ve birebir karsilastirilir.
-  5. Silme (ad dogrulamasi), yeniden indeksleme, iki model karsilastirmasi.
-  6. Negatif: bos korpus, gecersiz model, boyut asimi, cok buyuk parca, viewer.
-  7. Performans: indeksleme suresi, SQL gecikmesi (p50/p95), pgvector indeks tipi.
+Scope:
+  1. Corpus: chunk size/overlap, context from heading, context fields; chunks
+     are read from the API and checked BY HAND (lost text, overlap, Turkish characters, boundaries).
+  2. Index: MiniLM, e5-small (catalog), e5-base, bge-m3, turkish-embedding-v3;
+     normalize flag, e5 prefixes, dimension/pgvector column, embedded_count.
+  3. Search: vector / keyword / hybrid (RRF), top_k, reranker (3 cross-encoders).
+  4. Metrics: the platform's recall/precision/MRR/nDCG/hit-rate values are recomputed
+     INDEPENDENTLY from the same query results and compared exactly.
+  5. Deletion (name confirmation), reindexing, comparison of two models.
+  6. Negative: empty corpus, invalid model, dimension overflow, very large chunk, viewer.
+  7. Performance: indexing time, SQL latency (p50/p95), pgvector index type.
 
-Calistirma:
+Running:
     cd backend && .venv/bin/python -m pytest tests_live/test_live_rag.py -q
 
-Ortam:
-    RAG_QA_REPORT         olcumlerin yazilacagi JSON (varsayilan: gecici dizin)
-    RAG_QA_HEAVY=0        buyuk modelleri (bge-m3, bge-reranker-v2-m3,
-                          turkish-embedding-v3) ve 5k parcalik korpusu atlar
-    AKORT_PG_CONTAINER  Postgres konteyneri (varsayilan <COMPOSE_PROJECT_NAME>-postgres-1); yalnizca
-                          OKUMA sorgulari calistirilir
-    TRAINING_PYTHON       yerel gomme hesabi icin (varsayilan training/.venv)
+Environment:
+    RAG_QA_REPORT         JSON the measurements are written to (default: temp directory)
+    RAG_QA_HEAVY=0        skips the large models (bge-m3, bge-reranker-v2-m3,
+                          turkish-embedding-v3) and the 5k-chunk corpus
+    AKORT_PG_CONTAINER  Postgres container (default <COMPOSE_PROJECT_NAME>-postgres-1); only
+                          READ queries are run
+    TRAINING_PYTHON       for the local embedding computation (default training/.venv)
 
-Veri: databricks-dolly-15k-tr (yerel HF onbellegi) + elle yazilmis Turkce belgeler.
-Test sonunda olusturulan korpuslar (parca/indeks/gomme/degerlendirme cascade)
-silinir, veri setleri arsivlenir.
+Data: databricks-dolly-15k-tr (local HF cache) + hand-written Turkish documents.
+The corpora created are deleted at the end of the test (chunk/index/embedding/evaluation
+cascade), datasets are archived.
 """
 
-# Test, docker/psql ve egitim yorumlayicisini ALT SURECLE cagirir; SQL metinleri
-# yalnizca testin kendi urettigi kimlik ve vektorlerden olusur (salt okuma).
+# The test calls docker/psql and the training interpreter as SUBPROCESSES; the SQL text
+# is built only from ids and vectors the test itself produced (read-only).
 # ruff: noqa: S603, S607, S608
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ from tests_live.conftest import (
 ROOT = Path(__file__).resolve().parents[2]
 TRAINING_PY = Path(os.environ.get("TRAINING_PYTHON", str(ROOT / "training/.venv/bin/python")))
 EMBED_IMAGE = "akort/rag-index:1"
-# Worker'in (local-process) kullandigi HF onbellegi. ~/.cache/huggingface DEGIL.
+# HF cache used by the worker (local-process). NOT ~/.cache/huggingface.
 WORKER_HF_HOME = Path(os.environ.get("RAG_QA_HF_HOME", str(ROOT / "volumes/workspaces/hf-cache")))
 PG_CONTAINER = os.environ.get("AKORT_PG_CONTAINER") or compose_container("postgres")
 DOLLY_DIR = (
@@ -74,7 +74,7 @@ DOLLY_DIR = (
 )
 DOLLY_REPO = "atasoglu/databricks-dolly-15k-tr"
 DOLLY_FILE = "databricks-dolly-15k-tr.jsonl"
-# Sabit surum: olculen metrikler her makinede ayni metinle hesaplansin.
+# Pinned version: the measured metrics are computed on the same text on every machine.
 DOLLY_REVISION = "7d87d7bb78e6e8227342081501ad42972d14c588"
 HEAVY = os.environ.get("RAG_QA_HEAVY", "1") != "0"
 REPORT_PATH = Path(
@@ -94,7 +94,7 @@ RERANKERS = {
 MAX_DIM = 1536
 RRF_K = 60
 
-# Olcumler: bulgular raporu bu dosyadan yazilir.
+# Measurements: the findings report is written from this file.
 MEASURE: dict[str, Any] = {}
 
 
@@ -104,7 +104,7 @@ def record(key: str, value: Any) -> None:
         REPORT_PATH.write_text(json.dumps(MEASURE, ensure_ascii=False, indent=1), "utf-8")
 
 
-# --- Veri --------------------------------------------------------------------
+# --- Data --------------------------------------------------------------------
 
 _WORDS = [
     "veri",
@@ -126,7 +126,7 @@ _WORDS = [
 
 
 def sentence(length: int, start: str) -> str:
-    """Yaklasik `length` karakterlik, noktayla biten tek bir cumle."""
+    """A single sentence of about `length` characters, ending with a period."""
     words = [start]
     index = 0
     while len(" ".join(words)) < length - 1:
@@ -180,8 +180,8 @@ TURKISH_TEXT = (
     "âşık, kâr ve hâlâ şapkalı yazılır."
 )
 
-# chunk_size=200, overlap=64 ile: s1+s2 (161) doldurur, s2 (30) cakisma olarak
-# tasinir ve s3 (180) ile birlesince 211 karakterlik parca olusur (> 200).
+# With chunk_size=200, overlap=64: s1+s2 (161) fill it, s2 (30) is carried as overlap
+# and joined with s3 (180) makes a 211-character chunk (> 200).
 OVERFLOW_SENTENCES = [
     sentence(130, "Birinci"),
     sentence(30, "Kısa"),
@@ -229,15 +229,15 @@ def synthetic_rows() -> list[dict[str, Any]]:
 
 
 def load_dolly(n_docs: int) -> list[dict[str, Any]]:
-    """dolly-15k-tr'den tekil baglam metinleri (Turkce Vikipedi paragraflari).
+    """Distinct context texts from dolly-15k-tr (Turkish Wikipedia paragraphs).
 
-    Dosyada her 1000 satirda bir iki JSON nesnesi ayni satirda; `raw_decode`
-    ile akis halinde okunur.
+    In the file, every 1000 rows two JSON objects share a line; read as a stream
+    with `raw_decode`.
     """
     files = sorted(DOLLY_DIR.glob(f"*/{DOLLY_FILE}"))
     if not files:
-        # Temiz kurulumda (Arch, Spark) onbellek bostur: herkese acik veri seti
-        # bir kez Hub'in standart onbellegine iner (~/.cache/huggingface/hub).
+        # On a clean install (Arch, Spark) the cache is empty: the public dataset is
+        # downloaded once to the Hub's standard cache (~/.cache/huggingface/hub).
         try:
             from huggingface_hub import hf_hub_download
 
@@ -248,7 +248,7 @@ def load_dolly(n_docs: int) -> list[dict[str, Any]]:
                     )
                 )
             ]
-        except Exception as exc:  # cevrimdisi/erisim: test atlanir
+        except Exception as exc:  # offline/access: the test is skipped
             pytest.skip(f"dolly-15k-tr yerel onbellekte yok ve indirilemedi: {exc}")
     text = files[0].read_text(encoding="utf-8")
     decoder = json.JSONDecoder()
@@ -292,7 +292,7 @@ def query_rows(docs: list[dict[str, Any]], limit: int) -> list[int]:
 
 
 def keyword_query(question: str) -> str:
-    """Sorudaki ozel adlar (buyuk harfle baslayan kelimeler, kesme isaretinden once)."""
+    """Proper names in the question (capitalized words, before the apostrophe)."""
     words = re.findall(r"[\w'’.-]+", question)
     picked = []
     for position, word in enumerate(words):
@@ -301,12 +301,12 @@ def keyword_query(question: str) -> str:
             continue
         following = words[position + 1] if position + 1 < len(words) else ""
         if position == 0 and not following[:1].isupper():
-            continue  # cumle basi, ozel ad olmayabilir
+            continue  # sentence start, may not be a proper name
         picked.append(base)
     return " ".join(picked[:3])
 
 
-# --- Yardimcilar -------------------------------------------------------------
+# --- Helpers -------------------------------------------------------------
 
 
 def norm_ws(value: str) -> str:
@@ -314,7 +314,7 @@ def norm_ws(value: str) -> str:
 
 
 def body_of(chunk: dict[str, Any]) -> str:
-    """Parca metninden baglam onekini ayirir (onek + '\\n' + govde)."""
+    """Splits the context prefix from the chunk text (prefix + '\\n' + body)."""
     context = chunk.get("context")
     text = chunk["text"]
     if context and text.startswith(context + "\n"):
@@ -323,7 +323,7 @@ def body_of(chunk: dict[str, Any]) -> str:
 
 
 def psql(sql: str, *, timeout: float = 600) -> str:
-    """Postgres'e SALT OKUNUR sorgu (docker exec)."""
+    """READ-ONLY query to Postgres (docker exec)."""
     if shutil.which("docker") is None:
         pytest.skip("docker yok; veritabani dogrulamasi atlandi")
     proc = subprocess.run(
@@ -400,10 +400,10 @@ def local_embed(
     count_tokens: list[str] | None = None,
     hf_home: Path = WORKER_HF_HOME,
 ) -> dict[str, Any]:
-    """Ayni modeli (worker'in onbellegindeki dosyalarla) yerelde, CEVRIMDISI calistirir.
+    """Runs the same model locally, OFFLINE (with the files in the worker's cache).
 
-    Mac'te host egitim ortami; NVIDIA kurulumunda (Arch, Spark) rag-index imaji,
-    agsiz, CPU'da, is konteynerlerinin HF onbellegi salt okunur bagli.
+    On the Mac, the host training environment; on the NVIDIA install (Arch, Spark), the
+    rag-index image, without network, on CPU, with the job containers' HF cache mounted read-only.
     """
     offline = {
         "HF_HUB_OFFLINE": "1",
@@ -452,10 +452,10 @@ def cosine(a: list[float], b: list[float]) -> float:
 
 
 def independent_metrics(per_query: list[dict[str, Any]], ks: list[int]) -> dict[str, float]:
-    """recall/precision/MRR/nDCG/hit-rate @k: platformdan BAGIMSIZ yazilmis tanim.
+    """recall/precision/MRR/nDCG/hit-rate @k: a definition written INDEPENDENTLY of the platform.
 
-    Ikili kazanc; ideal DCG = min(k, |ilgili|) adet 1. Ilgili parcasi olmayan
-    sorgular ortalamaya girmez (platformun belgelenmis kurali).
+    Binary gain; ideal DCG = min(k, |relevant|) ones. Queries without a relevant chunk
+    do not enter the mean (the platform's documented rule).
     """
     usable = [q for q in per_query if q["relevant"]]
     out: dict[str, float] = {"evaluated_queries": float(len(usable))}
@@ -518,11 +518,11 @@ def rrf(rankings: list[list[int]], top_k: int, k: int = RRF_K) -> list[tuple[int
     return [(o, round(s, 6)) for o, s in ordered[:top_k]]
 
 
-# --- Baglam (paylasilan durum) -------------------------------------------------
+# --- Context (shared state) -------------------------------------------------
 
 
 class Rag:
-    """Modul boyunca paylasilan kaynaklar ve temizlik kaydi."""
+    """Resources shared across the module and the cleanup record."""
 
     def __init__(self, api: Api, admin: Api, project: dict[str, Any]) -> None:
         self.api = api
@@ -538,7 +538,7 @@ class Rag:
         self.dolly_docs: list[dict[str, Any]] = []
         self.suffix = uuid.uuid4().hex[:6]
 
-    # Veri seti ------------------------------------------------------------
+    # Dataset ------------------------------------------------------------
     def dataset_version(
         self, key: str, rows: list[dict[str, Any]], project_id: str | None = None
     ) -> str:
@@ -582,7 +582,7 @@ class Rag:
         self.versions[key] = version_id
         return version_id
 
-    # Korpus ---------------------------------------------------------------
+    # Corpus ---------------------------------------------------------------
     def corpus(self, key: str, version_key: str, rows: list[dict[str, Any]], **settings: Any):
         if key in self.corpora:
             return self.corpora[key]
@@ -619,7 +619,7 @@ class Rag:
         self.chunk_cache[corpus_id] = out
         return out
 
-    # Indeks ---------------------------------------------------------------
+    # Index ---------------------------------------------------------------
     def create_index(self, corpus_key: str, label: str, **payload: Any) -> dict[str, Any]:
         corpus = self.corpora[corpus_key]
         index = self.api.ok(
@@ -677,7 +677,7 @@ class Rag:
             pytest.fail(f"indeks {label} hazir degil: {index.get('error_message')}")
         return index
 
-    # Sorgu kumesi / degerlendirme ----------------------------------------
+    # Query set / evaluation ----------------------------------------
     def query_set(self, key: str, corpus_key: str, queries: list[dict[str, Any]]):
         if key in self.query_sets:
             return self.query_sets[key]
@@ -720,7 +720,7 @@ class Rag:
         )
         return detail
 
-    # Temizlik -------------------------------------------------------------
+    # Cleanup -------------------------------------------------------------
     def cleanup(self) -> None:
         index_ids = [i["id"] for i in self.indexes.values()]
         for corpus in list(self.corpora.values()):
@@ -771,7 +771,7 @@ def dolly(rag: Rag) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def dolly_queries(rag: Rag, dolly: dict[str, Any]) -> dict[str, Any]:
-    """50 Turkce soru; ilgili parcalar = sorunun kaynak belgesinden gelen TUM parcalar."""
+    """50 Turkish questions; relevant chunks = ALL chunks from the question's source document."""
     chunks = rag.chunks(dolly["id"])
     by_row: dict[int, list[int]] = {}
     for chunk in chunks:
@@ -785,7 +785,7 @@ def dolly_queries(rag: Rag, dolly: dict[str, Any]) -> dict[str, Any]:
         for row in query_rows(rag.dolly_docs, 50)
     ]
     assert len(queries) == 50
-    # Ilgilisi olmayan iki sorgu: ortalamaya GIRMEMELI.
+    # Two queries without relevant chunks: they must NOT ENTER the mean.
     queries.append({"query": "Bu korpusta karsiligi olmayan bir soru mu?"})
     queries.append({"query": "Mars'ta kac tane cay fabrikasi var?", "relevant_chunk_ordinals": []})
     return rag.query_set("dolly50", "dolly", queries)
@@ -793,7 +793,7 @@ def dolly_queries(rag: Rag, dolly: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def dolly_kw_queries(rag: Rag, dolly: dict[str, Any], dolly_queries: dict) -> dict[str, Any]:
-    """Ayni 50 sorunun anahtar kelime bicimi: yalnizca ozel adlar ('Virgin Australia')."""
+    """Keyword form of the same 50 questions: only proper names ('Virgin Australia')."""
     queries = []
     for source in dolly_queries["_queries"][:50]:
         text = keyword_query(source["query"])
@@ -806,12 +806,12 @@ def dolly_kw_queries(rag: Rag, dolly: dict[str, Any], dolly_queries: dict) -> di
 
 
 # =============================================================================
-# 1. Korpus ve parcalama
+# 1. Corpus and chunking
 # =============================================================================
 
 
 def test_preview_matches_created_corpus(rag: Rag, synth: dict[str, Any]) -> None:
-    """Onizleme (hicbir sey kaydetmez) ile gercek korpus ayni parcalari uretir."""
+    """The preview (saves nothing) and the real corpus produce the same chunks."""
     preview = rag.api.ok(
         rag.api.post(
             "/v1/rag/chunk-preview",
@@ -845,7 +845,7 @@ def test_preview_matches_created_corpus(rag: Rag, synth: dict[str, Any]) -> None
 
 
 def test_chunks_cover_source_text_without_loss(rag: Rag, synth: dict[str, Any]) -> None:
-    """Her satirin metni parcalarla BOSLUKSUZ ortulur; sira/kaynak/token tahmini dogru."""
+    """The chunks cover each row's text WITHOUT GAPS; order/source/token estimate are correct."""
     rows = synthetic_rows()
     chunks = rag.chunks(synth["id"])
     assert [c["ordinal"] for c in chunks] == list(range(len(chunks)))
@@ -863,7 +863,7 @@ def test_chunks_cover_source_text_without_loss(rag: Rag, synth: dict[str, Any]) 
         cursor = 0
         for chunk in own:
             body = norm_ws(body_of(chunk))
-            # Once kaldigi yerin yakininda aranir (cakisma geri gidebilir).
+            # First search near where it left off (the overlap may go back).
             start = source.find(body, max(0, cursor - SYNTH_CHUNK_SIZE))
             assert start >= 0, f"satir {row_index}: parca kaynakta yok: {body[:80]!r}"
             for position in range(start, start + len(body)):
@@ -893,21 +893,21 @@ def test_turkish_characters_preserved(rag: Rag, synth: dict[str, Any]) -> None:
 
 
 def test_sentence_overlap_carries_whole_sentences(rag: Rag, synth: dict[str, Any]) -> None:
-    """Kisa cumleli belgede her sinirda >=1 TAM cumle tasinir; uzun cumlelide hic."""
+    """Short sentences: >=1 FULL sentence is carried at each boundary; long sentences: none."""
     chunks = rag.chunks(synth["id"])
     short = [c["text"] for c in chunks if c["source_row"] == 0]
     assert len(short) >= 2
     for previous, following in pairwise(short):
         carried = [s for s in SHORT_SENTENCES if s in previous and following.startswith(s)]
         assert carried, f"cakisma uygulanmamis: {previous[-70:]!r} | {following[:70]!r}"
-        # Tasinan kisim yapilandirilan cakismayi asmaz.
+        # The carried part does not exceed the configured overlap.
         shared = next(
             n
             for n in range(min(len(previous), len(following)), 0, -1)
             if previous.endswith(following[:n])
         )
         assert shared <= SYNTH_OVERLAP
-        # Parca kelime ortasinda baslamaz.
+        # A chunk does not start mid-word.
         assert following[0].isupper()
 
     long_chunks = [c["text"] for c in chunks if c["source_row"] == 1]
@@ -917,7 +917,7 @@ def test_sentence_overlap_carries_whole_sentences(rag: Rag, synth: dict[str, Any
 
 
 def test_ordinal_numbers_do_not_split_sentences(rag: Rag, synth: dict[str, Any]) -> None:
-    """'3. maddesi', '2024. yilinda' cumle sonu sayilmaz (parca siniri olmaz)."""
+    """'3. maddesi', '2024. yilinda' do not count as sentence ends (no chunk boundary)."""
     preview = rag.api.ok(
         rag.api.post(
             "/v1/rag/chunk-preview",
@@ -961,12 +961,12 @@ def test_single_letter_abbreviation_is_not_sentence_end(rag: Rag) -> None:
     )
     texts = [c["text"] for c in preview["chunks"]]
     record("abbrev.preview_chunks", texts)
-    # Dogru davranis: ikinci cumle (~92 karakter) tek parcada, ad bolunmeden.
+    # Correct behaviour: the second sentence (~92 characters) in one chunk, the name not split.
     assert any("Prof. A. Öztürk tarafından" in t for t in texts), texts
 
 
 def test_char_split_for_unpunctuated_text(rag: Rag, synth: dict[str, Any]) -> None:
-    """Cumle siniri olmayan blok karakterle bolunur; komsu pencereler `overlap` kadar ortusur."""
+    """A block without sentence ends is split by character; neighbours overlap by `overlap`."""
     blob_chunks = [c["text"] for c in rag.chunks(synth["id"]) if c["source_row"] == 3]
     assert len(blob_chunks) >= 5
     step = SYNTH_CHUNK_SIZE - SYNTH_OVERLAP
@@ -994,7 +994,7 @@ def test_chunk_size_is_never_exceeded(rag: Rag, synth: dict[str, Any]) -> None:
 
 
 def test_context_from_heading(rag: Rag, synth: dict[str, Any]) -> None:
-    """Belgenin ilk satiri her parcaya onek olur; ilk parcada tekrar edilmez."""
+    """The document's first line prefixes every chunk; it is not repeated in the first chunk."""
     corpus = rag.corpus(
         "synth-heading",
         "synth",
@@ -1020,7 +1020,7 @@ def test_context_from_heading(rag: Rag, synth: dict[str, Any]) -> None:
         for chunk in own[1:]:
             assert chunk["context"] == heading
             assert chunk["text"].startswith(heading + "\n"), chunk["text"][:80]
-    # Tek satirlik uzun blok (>200 karakter) baslik sayilmaz.
+    # A long single-line block (>200 characters) does not count as a heading.
     assert all(c["context"] is None for c in chunks if c["source_row"] == 3)
     record(
         "synth_heading.chunk_count_vs_plain",
@@ -1048,9 +1048,9 @@ def test_context_fields(rag: Rag, synth: dict[str, Any]) -> None:
             assert chunk["context"] == expected
             assert chunk["text"].startswith(expected + "\n")
         else:
-            # Baglam butcesi (%40) asilirsa baglam hic eklenmez.
+            # If the context budget (40%) is exceeded, no context is added.
             assert chunk["context"] is None
-    # Onek parca butcesinden yer: govde + onek <= chunk_size (tasma hatasi haric).
+    # The prefix takes from the chunk budget: body + prefix <= chunk_size (except overflow errors).
     over = [
         (c["ordinal"], len(c["text"]))
         for c in chunks
@@ -1129,7 +1129,7 @@ def test_preview_warnings_and_missing_field(rag: Rag, synth: dict[str, Any]) -> 
 
 
 def test_context_with_high_overlap_does_not_explode(rag: Rag) -> None:
-    text = "kelime" * 400  # 2400 karakter, cumle siniri yok
+    text = "kelime" * 400  # 2400 characters, no sentence boundary
     version = rag.dataset_version("explode", [{"title": "T" * 60, "text": text}])
     preview = rag.api.ok(
         rag.api.post(
@@ -1145,12 +1145,12 @@ def test_context_with_high_overlap_does_not_explode(rag: Rag) -> None:
         )
     )
     record("explode.chunks_from_2400_chars", preview["chunks_from_sample"])
-    # Makul ust sinir: her parca en az 10 karakter ilerlemeli.
+    # Reasonable upper bound: each chunk must advance at least 10 characters.
     assert preview["chunks_from_sample"] <= len(text) // 10, preview["chunks_from_sample"]
 
 
 # =============================================================================
-# 2. Korpus negatif
+# 2. Corpus negative
 # =============================================================================
 
 
@@ -1171,12 +1171,12 @@ def test_corpus_validation_errors(rag: Rag, synth: dict[str, Any]) -> None:
         assert api.post("/v1/rag/corpora", json={**base, **bad}).status_code == 422, bad
     response = api.post("/v1/rag/corpora", json={**base, "text_field": "yok_boyle_alan"})
     assert response.status_code == 422 and code_of(response) == "empty_corpus"
-    # Bilinmeyen alan reddedilir (extra=forbid).
+    # An unknown field is refused (extra=forbid).
     assert api.post("/v1/rag/corpora", json={**base, "chunk_sizee": 100}).status_code == 422
-    # Ayni ad ikinci kez: 409.
+    # The same name a second time: 409.
     response = api.post("/v1/rag/corpora", json={**base, "name": synth["name"]})
     assert response.status_code == 409 and code_of(response) == "corpus_exists"
-    # Dogrulanmamis versiyon.
+    # Unvalidated version.
     dataset = api.ok(
         api.post(
             "/v1/datasets",
@@ -1196,7 +1196,7 @@ def test_corpus_validation_errors(rag: Rag, synth: dict[str, Any]) -> None:
         json={**base, "dataset_version_id": dataset["latest_version"]["id"]},
     )
     assert response.status_code == 422 and code_of(response) == "version_not_ready"
-    # Olmayan versiyon.
+    # Nonexistent version.
     response = api.post("/v1/rag/corpora", json={**base, "dataset_version_id": str(uuid.uuid4())})
     assert response.status_code == 404
 
@@ -1220,7 +1220,7 @@ def test_whitespace_only_field_gives_empty_corpus(rag: Rag) -> None:
 
 
 def test_default_overlap_on_real_text(rag: Rag, dolly: dict[str, Any]) -> None:
-    """Varsayilan 512/64 ayari gercek Turkce metinde cakismayi ne kadar uyguluyor?"""
+    """How much overlap does the default 512/64 setting apply on real Turkish text?"""
     preview = rag.api.ok(
         rag.api.post(
             "/v1/rag/chunk-preview",
@@ -1254,19 +1254,19 @@ def test_default_overlap_on_real_text(rag: Rag, dolly: dict[str, Any]) -> None:
             "warnings": preview["warnings"],
         },
     )
-    # Onizleme olcumu ile gercek parcalar tutarli olmali.
+    # The preview measurement and the real chunks must agree.
     assert preview["is_estimate"] is False
     assert preview["estimated_total_chunks"] == dolly["chunk_count"]
 
 
 # =============================================================================
-# 3. Indeksler
+# 3. Indexes
 # =============================================================================
 
 
 def test_index_minilm_ready_and_vectors_stored(rag: Rag, dolly: dict[str, Any]) -> None:
     posted = rag.create_index("dolly", "minilm", model_ref=MINILM, normalized=True)
-    # Olusturma aninda boyut bir YER TUTUCUDUR (gercegi worker yazar).
+    # At creation the dimension is a PLACEHOLDER (the worker writes the real one).
     assert posted["status"] == "pending" and posted["dimensions"] == 384
     index = rag.wait_index("minilm", timeout=1200)
     assert index["status"] == "ready", index.get("error_message")
@@ -1282,10 +1282,10 @@ def test_index_minilm_ready_and_vectors_stored(rag: Rag, dolly: dict[str, Any]) 
     vectors = db_vectors(index["id"], sample)
     assert len(vectors) == len(sample)
     for vector in vectors.values():
-        assert len(vector) == MAX_DIM  # pgvector kolonu sabit 1536
-        assert all(v == 0.0 for v in vector[384:])  # sifir dolgu
+        assert len(vector) == MAX_DIM  # pgvector column fixed at 1536
+        assert all(v == 0.0 for v in vector[384:])  # zero padding
         assert abs(math.sqrt(sum(v * v for v in vector)) - 1.0) < 1e-3
-    # Platformun gommesi = parca metninin (baglam dahil) ayni modelle gommesi.
+    # The platform's embedding = the same model's embedding of the chunk text (context included).
     chunks = {c["ordinal"]: c["text"] for c in rag.chunks(dolly["id"])}
     local = local_embed(MINILM, {"chunks": [chunks[o] for o in sample]})
     sims = [cosine(vectors[o][:384], v) for o, v in zip(sample, local["chunks"], strict=True)]
@@ -1294,7 +1294,7 @@ def test_index_minilm_ready_and_vectors_stored(rag: Rag, dolly: dict[str, Any]) 
 
 
 def test_very_large_chunks_and_model_truncation(rag: Rag, dolly: dict[str, Any]) -> None:
-    """chunk_size=4000: korpus kurulur; ama MiniLM (128 token) parcanin cogunu GORMEZ."""
+    """chunk_size=4000: the corpus is built; but MiniLM (128 tokens) does NOT SEE most chunks."""
     corpus = rag.corpus(
         "dolly-4000",
         "dolly",
@@ -1305,14 +1305,14 @@ def test_very_large_chunks_and_model_truncation(rag: Rag, dolly: dict[str, Any])
     )
     big = rag.chunks(corpus["id"])
     assert max(len(c["text"]) for c in big) <= 4000
-    assert corpus["chunk_count"] == len(rag.dolly_docs)  # her belge <= 2500 karakter
+    assert corpus["chunk_count"] == len(rag.dolly_docs)  # each document <= 2500 characters
     default = rag.chunks(dolly["id"])
     sample_default = [c["text"] for c in default[:200]]
     sample_big = [c["text"] for c in big[:200]]
     stats: dict[str, Any] = {}
-    # Yerel hesap cevrimdisidir ve platformun indirdigi dosyalari okur. Temiz
-    # kurulumda model henuz inmemis olur ve test atlanir: MiniLM'i ustteki
-    # indeks testi indirir (bu test o yuzden ondan sonra gelir), e5-small'i bu satir.
+    # The local computation is offline and reads the files the platform downloaded. On a
+    # clean install the model is not downloaded yet and the test is skipped: the index test
+    # above downloads MiniLM (that is why this test comes after it), this line e5-small.
     e5_small_index(rag)
     for model in (MINILM, E5_SMALL):
         info = local_embed(model, count_tokens=sample_default + sample_big)
@@ -1333,7 +1333,7 @@ def test_very_large_chunks_and_model_truncation(rag: Rag, dolly: dict[str, Any])
             ),
         }
     record("truncation", stats)
-    # Platform bunu hicbir yerde soylemiyor (onizleme uyarisi, indeks alani yok).
+    # The platform says this nowhere (no preview warning, no index field).
     preview = rag.api.ok(
         rag.api.post(
             "/v1/rag/chunk-preview",
@@ -1369,14 +1369,14 @@ def test_pgvector_column_and_hnsw_index() -> None:
     assert "USING hnsw (embedding vector_cosine_ops)" in indexes
     gin = psql("SELECT indexdef FROM pg_indexes WHERE indexname='ix_rag_chunks_text_search';")
     assert "gin" in gin.lower()
-    # GUC'lar eklenti kutuphanesi oturumda yuklenince tanimlanir.
+    # The GUCs are defined once the extension library is loaded in the session.
     settings = psql("SELECT '[1]'::vector; SHOW hnsw.ef_search; SHOW hnsw.iterative_scan;").split()
     record("pg.hnsw_settings", {"ef_search": settings[-2], "iterative_scan": settings[-1]})
     record("pg.vector_version", psql("SELECT extversion FROM pg_extension WHERE extname='vector';"))
 
 
 def test_normalize_flag(rag: Rag, dolly: dict[str, Any]) -> None:
-    """normalized=False vektorler birim uzunlukta degil; kosinus siralamasi degismez."""
+    """normalized=False vectors are not unit length; the cosine ranking does not change."""
     index = rag.ready_index(
         "dolly", "minilm-nonorm", timeout=1200, model_ref=MINILM, normalized=False
     )
@@ -1391,7 +1391,7 @@ def test_normalize_flag(rag: Rag, dolly: dict[str, Any]) -> None:
 
 
 def e5_small_index(rag: Rag) -> dict[str, Any]:
-    """Katalogdaki e5-small ile dolly indeksi: model platformun onbellegine bu isle iner."""
+    """dolly index with the catalog's e5-small: this job puts the model in the platform's cache."""
     catalog = rag.api.ok(rag.api.get("/v1/base-models", params={"limit": 200}))
     items = catalog["items"] if isinstance(catalog, dict) else catalog
     entry = next((m for m in items if m.get("hf_id") == E5_SMALL), None)
@@ -1444,7 +1444,7 @@ def test_index_bge_m3(rag: Rag, dolly: dict[str, Any]) -> None:
 
 
 def test_reindex_same_model_is_deterministic(rag: Rag, dolly: dict[str, Any]) -> None:
-    """Yeniden indeksleme: ayni etiket 409 (yeniden kurma ucu yok); yeni etiketle ayni vektorler."""
+    """Reindexing: same label 409 (no rebuild endpoint); with a new label the same vectors."""
     first = rag.ready_index("dolly", "minilm", model_ref=MINILM)
     response = rag.api.post(
         f"/v1/rag/corpora/{dolly['id']}/indexes", json={"label": "minilm", "model_ref": MINILM}
@@ -1475,9 +1475,9 @@ def test_index_error_message_contains_root_cause(rag: Rag, synth: dict[str, Any]
     index = rag.indexes["invalid-model"]
     if index.get("status") != "failed":
         index = rag.wait_index("invalid-model", timeout=900)
-    # Platformun kok neden cikaricisi (noktali adlar dahil): sentence-transformers
-    # 5 eksik depoyu `huggingface_hub.errors.RepositoryNotFoundError` olarak
-    # birakir; 3.x'te transformers onu `OSError`'a sariyordu.
+    # The platform's root-cause extractor (dotted names included): sentence-transformers
+    # 5 leaves a missing repo as `huggingface_hub.errors.RepositoryNotFoundError`;
+    # in 3.x transformers wrapped it in `OSError`.
     from app.workers.rag_runner import root_cause
 
     log = index["container_log"] or ""
@@ -1488,9 +1488,9 @@ def test_index_error_message_contains_root_cause(rag: Rag, synth: dict[str, Any]
 
 
 def test_index_turkish_embedding_v3(rag: Rag, synth: dict[str, Any]) -> None:
-    """turkish-embedding-v3 (Gemma3 gomme katmani, 2560 boyut): yuklenebiliyor mu?
+    """turkish-embedding-v3 (Gemma3 embedding layer, 2560 dimensions): can it be loaded?
 
-    Boyut 1536'yi astigi icin hazir olsa bile kolona sigmazdi; sonuc kaydedilir.
+    The dimension exceeds 1536, so it would not fit the column even if ready; result is recorded.
     """
     if not HEAVY:
         pytest.skip("RAG_QA_HEAVY=0")
@@ -1514,12 +1514,12 @@ def test_index_turkish_embedding_v3(rag: Rag, synth: dict[str, Any]) -> None:
 
 
 def test_host_path_model_ref_is_rejected(rag: Rag, synth: dict[str, Any]) -> None:
-    """Model referansi olarak HOST dosya yolu artik kabul edilmez (BUG-rag-16).
+    """A HOST file path is no longer accepted as a model reference (BUG-rag-16).
 
-    Eskiden bu test 1600 boyutlu yerel bir modeli host yoluyla yukleyip
-    pgvector kolon siniri (1536) hatasini olcuyordu; yani host yolunun
-    yuklenebildigini de gosteriyordu. Boyut siniri artik birim testlerde
-    (tests/test_rag*.py) dogrulanir; burada guvenlik kurali olculur.
+    Formerly this test loaded a local 1600-dimension model through a host path and
+    measured the pgvector column limit (1536) error; so it also showed that a host path
+    could be loaded. The dimension limit is now checked in unit tests
+    (tests/test_rag*.py); here the security rule is measured.
     """
     corpus = rag.corpora["synth"]
     for ref in ("/srv/modeller/wide-1600", "~/modeller/x", "../volumes/workspaces/x"):
@@ -1532,7 +1532,7 @@ def test_host_path_model_ref_is_rejected(rag: Rag, synth: dict[str, Any]) -> Non
 
 
 # =============================================================================
-# 4. Sorgu kumesi ve degerlendirme
+# 4. Query set and evaluation
 # =============================================================================
 
 
@@ -1584,12 +1584,12 @@ def test_eval_vector_metrics_match_independent_computation(rag: Rag, dolly_queri
     )
     assert detail["status"] == "completed", detail.get("error_message")
     results = detail["results_json"]
-    assert results["evaluated_queries"] == 50.0  # ilgilisi olmayan 2 sorgu atlanir
+    assert results["evaluated_queries"] == 50.0  # 2 queries without relevant chunks are skipped
     assert {"recall@1", "recall@3", "recall@5", "recall@10", "ndcg@10", "mrr@10"} <= set(results)
-    # Uzunluk (== top_k) kontrolu BUG-rag-10 testinde; burada yalnizca metrik dogrulugu.
+    # The length (== top_k) check is in the BUG-rag-10 test; here only metric correctness.
     _check_per_query(detail, dolly_queries["_queries"], full=False)
     assert_metrics_match(results, detail["per_query_json"])
-    # Makullik: cok dilli MiniLM, Turkce Vikipedi sorularinda kaynagi cogunlukla bulur.
+    # Plausibility: multilingual MiniLM mostly finds the source for Turkish Wikipedia questions.
     assert results["hit_rate@10"] >= 0.6, results
     assert results["recall@10"] >= results["recall@5"] >= results["recall@1"]
 
@@ -1604,7 +1604,7 @@ def test_eval_keyword_and_hybrid(rag: Rag, dolly_queries: dict) -> None:
         assert detail["status"] == "completed", detail.get("error_message")
         _check_per_query(detail, dolly_queries["_queries"], full=False)
         assert_metrics_match(detail["results_json"], detail["per_query_json"])
-    # Hibrit = iki listenin (her biri 2*top_k) RRF birlesimi; bagimsiz yeniden hesap.
+    # Hybrid = RRF merge of the two lists (each 2*top_k); independent recomputation.
     mismatches = 0
     for v, k, h in zip(
         vector20["per_query_json"],
@@ -1618,7 +1618,7 @@ def test_eval_keyword_and_hybrid(rag: Rag, dolly_queries: dict) -> None:
         else:
             assert [s for _, s in fused] == h["scores"]
     record("hybrid.rrf_order_mismatches", mismatches)
-    # ts_rank_cd esitliklerinde LIMIT siniri belirsizdir (ORDER BY'da ikincil anahtar yok).
+    # With ts_rank_cd ties the LIMIT cutoff is ambiguous (no secondary key in ORDER BY).
     assert mismatches <= 5
     empty = sum(1 for q in keyword20["per_query_json"] if not q["retrieved"])
     record("keyword.empty_result_queries", {"empty": empty, "total": 52})
@@ -1629,7 +1629,7 @@ def test_eval_keyword_and_hybrid(rag: Rag, dolly_queries: dict) -> None:
 
 
 def test_eval_keyword_style_queries(rag: Rag, dolly_kw_queries: dict) -> None:
-    """Ozel ad sorgularinda anahtar kelime ve hibrit gercekten sonuc uretir."""
+    """Keyword and hybrid really produce results for proper-name queries."""
     index = rag.ready_index("dolly", "minilm", model_ref=MINILM)
     common = {"index_id": index["id"], "query_set_id": dolly_kw_queries["id"], "top_k": 10}
     table = {}
@@ -1654,12 +1654,12 @@ def _sql_text_array(items: tuple[str, ...]) -> str:
 
 
 def test_keyword_scores_match_postgres_ts_rank(rag: Rag, dolly: dict) -> None:
-    """Anahtar kelime puanlari = Postgres ts_rank_cd; esitlik bagi haric sira ayni.
+    """Keyword scores = Postgres ts_rank_cd; the order is the same except for tie breaks.
 
-    Sorgu, API'nin kurali ile terimlere ayrilir (Turkce katlama, soru
-    kelimeleri atilir, onek eslemesi; BUG-rag-5). Puan ise burada Postgres'te
-    katlanmis belge uzerinde YENIDEN hesaplanir: API'nin dondurdugu sayilar
-    ve sira bununla birebir ayni olmali.
+    The query is split into terms with the API's rule (Turkish folding, question
+    words dropped, prefix matching; BUG-rag-5). The score is RECOMPUTED here in
+    Postgres on the folded document: the numbers and order the API returns must
+    match it exactly.
     """
     from app.services.rag import parse_keyword_query
 
@@ -1706,7 +1706,7 @@ def test_keyword_turkish_case_folding(rag: Rag, synth: dict[str, Any]) -> None:
     chunks = rag.chunks(synth["id"])
     target = [c["ordinal"] for c in chunks if "Işığın boşluktaki hızı" in c["text"]]
     queries = [
-        {"query": "boşluktaki hızı", "relevant_chunk_ordinals": target},  # kontrol
+        {"query": "boşluktaki hızı", "relevant_chunk_ordinals": target},  # control
         {"query": "ışığın boşluktaki hızı", "relevant_chunk_ordinals": target},
         {
             "query": "IĞDIR'IN İKLİMİ",
@@ -1756,11 +1756,11 @@ def test_eval_top_k_100(rag: Rag, dolly_queries: dict) -> None:
         retrieval_mode="vector",
     )
     assert detail["status"] == "completed"
-    _check_per_query(detail, dolly_queries["_queries"], full=False)  # eksiksizlik: BUG-rag-10 testi
+    _check_per_query(detail, dolly_queries["_queries"], full=False)  # completeness: BUG-rag-10 test
     assert_metrics_match(detail["results_json"], detail["per_query_json"])
     assert detail["results_json"]["recall@100"] >= detail["results_json"]["recall@5"]
-    # top_k=100 iken @10 metrigi YOK: arayuzun sabit METRIC_ORDER'i (recall@10,
-    # ndcg@10, mrr@10) bu degerlendirmede bos kalir.
+    # With top_k=100 there is NO @10 metric: the UI's fixed METRIC_ORDER (recall@10,
+    # ndcg@10, mrr@10) stays empty in this evaluation.
     record("metrics.keys_top_k_100", sorted(detail["results_json"]))
 
 
@@ -1776,7 +1776,7 @@ def _plan_uses_hnsw(index_id: str, vector: list[float], top_k: int) -> bool:
 
 
 def test_eval_other_models(rag: Rag, dolly_queries: dict) -> None:
-    """Ayni korpus + ayni sorgular: modeller arasi metrik (kalibrasyon kaydi)."""
+    """Same corpus + same queries: metrics across models (calibration record)."""
     labels = ["minilm-nonorm", "e5-small", "e5-base"] + (["bge-m3"] if HEAVY else [])
     table = {}
     for label in labels:
@@ -1797,17 +1797,17 @@ def test_eval_other_models(rag: Rag, dolly_queries: dict) -> None:
     table["minilm"] = {k: base[k] for k in ("recall@10", "mrr@10", "ndcg@10")}
     record("models.vector_metrics", table)
     if "minilm-nonorm" in table:
-        # Kosinus normalize edilmis/edilmemis vektorde aynidir: siralama degismemeli.
+        # Cosine is the same on normalized/unnormalized vectors: the ranking must not change.
         normal = rag.evaluations["minilm-vector"]["per_query_json"]
         nonorm = rag.evaluations["minilm-nonorm-vector"]["per_query_json"]
         same = sum(a["retrieved"] == b["retrieved"] for a, b in zip(normal, nonorm, strict=True))
-        # Vektor duzeyinde esitlik test_normalize_flag'de dogrulandi; buradaki fark
-        # BUG-rag-10'un (HNSW + filtre) belirtisidir, ayrica kaydedilir.
+        # Equality at the vector level was checked in test_normalize_flag; a difference here
+        # is a symptom of BUG-rag-10 (HNSW + filter) and is recorded separately.
         record("normalize.same_rankings", {"same": same, "queries": len(normal)})
 
 
 def test_e5_prefix_impact_measured(rag: Rag, dolly: dict, dolly_queries: dict) -> None:
-    """e5'i onekli kullanmanin etkisi: yerelde dogru onekle ayni metrikler."""
+    """Effect of using e5 with prefixes: same metrics locally with the right prefix."""
     label = "e5-base" if rag.indexes.get("e5-base", {}).get("status") == "ready" else "e5-small"
     evaluation = rag.evaluations.get(f"{label}-vector")
     if evaluation is None:
@@ -1841,7 +1841,7 @@ def test_e5_prefix_impact_measured(rag: Rag, dolly: dict, dolly_queries: dict) -
 
 
 def test_rerankers(rag: Rag, dolly_queries: dict) -> None:
-    """3 cross-encoder: aday kumesi degismez, sira ve skorlar reranker'dan gelir."""
+    """3 cross-encoders: same candidate set; order and scores come from the reranker."""
     index = rag.ready_index("dolly", "minilm", model_ref=MINILM)
     vector20 = rag.evaluations.get("minilm-vector-20") or rag.evaluate(
         "minilm-vector-20",
@@ -1868,13 +1868,13 @@ def test_rerankers(rag: Rag, dolly_queries: dict) -> None:
         assert "yeniden siralama" in (detail.get("container_log") or "")
         _check_per_query(
             detail, dolly_queries["_queries"], full=False
-        )  # eksiksizlik: BUG-rag-10 testi
+        )  # completeness: BUG-rag-10 test
         assert_metrics_match(detail["results_json"], detail["per_query_json"])
         reordered = 0
         for reranked, base in zip(
             detail["per_query_json"], vector20["per_query_json"], strict=True
         ):
-            # Yeniden siralanan 10, vektor aramasinin ilk 20'sinin alt kumesidir.
+            # The reranked 10 are a subset of the vector search's top 20.
             assert set(reranked["retrieved"]) <= set(base["retrieved"])
             reordered += int(reranked["retrieved"] != base["retrieved"][:10])
         assert reordered > 0, "reranker siralamayi hic degistirmedi"
@@ -1918,12 +1918,12 @@ def test_evaluation_validation_errors(rag: Rag, dolly: dict, dolly_queries: dict
         api.post("/v1/rag/evaluations", json={**base, "index_id": str(uuid.uuid4())}).status_code
         == 404
     )
-    # Baska korpusun sorgu kumesi.
+    # Another corpus's query set.
     synth_set = rag.query_sets.get("synth-case")
     if synth_set is not None:
         response = api.post("/v1/rag/evaluations", json={**base, "query_set_id": synth_set["id"]})
         assert response.status_code == 422 and response.json()["code"] == "corpus_mismatch"
-    # Hazir olmayan indeks (kucuk korpusta, hemen ardindan).
+    # Index that is not ready (on the small corpus, right after creation).
     pending = rag.create_index("synth", "pending-probe", model_ref=MINILM)
     response = api.post("/v1/rag/evaluations", json={**base, "index_id": pending["id"]})
     assert response.status_code == 409 and response.json()["code"] == "index_not_ready"
@@ -1961,7 +1961,7 @@ def test_compare_two_models(rag: Rag, dolly_queries: dict) -> None:
         "compare.minilm_vs_" + candidate_key,
         {k: comparison[k] for k in ("recall@10", "mrr@10", "ndcg@10")},
     )
-    # Farkli sorgu kumeleri reddedilir.
+    # Different query sets are refused.
     other = next((e for k, e in rag.evaluations.items() if k == "synth-keyword-case"), None)
     if other is not None and other["status"] == "completed":
         response = rag.api.post(
@@ -1983,7 +1983,7 @@ def test_compare_two_models(rag: Rag, dolly_queries: dict) -> None:
 
 
 # =============================================================================
-# 5. Model versiyonu yolu ve yetki
+# 5. Model version path and permissions
 # =============================================================================
 
 
@@ -2011,21 +2011,21 @@ def test_foreign_model_version_rejected(rag: Rag, synth: dict[str, Any]) -> None
         index["_posted_at"] = time.perf_counter()
         rag.indexes["foreign-version"] = index
     record("foreign_model_version.status_code", response.status_code)
-    # Erisilemeyen projenin versiyonu 403/404; kullanicinin erisebildigi AMA
-    # baska bir projenin versiyonu 422 `model_version_project_mismatch`
-    # (assert_same_project). Hangisinin olusacagi yabanci versiyonun hangi
-    # QA projesinden geldigine baglidir; ikisi de dogru redtir.
+    # A version of an inaccessible project is 403/404; a version the user can access BUT
+    # from another project is 422 `model_version_project_mismatch`
+    # (assert_same_project). Which one occurs depends on which QA project the foreign
+    # version comes from; both are correct refusals.
     assert response.status_code in (403, 404, 422), response.text[:300]
     if response.status_code == 422:
         assert response.json()["code"] == "model_version_project_mismatch", response.text[:300]
 
 
 def test_index_from_fine_tuned_model_version_builds(rag: Rag, synth: dict[str, Any]) -> None:
-    """BUG-rag-8 (duzeltildi): kendi egittiginiz gomme modeliyle indeks kurulur.
+    """BUG-rag-8 (fixed): an index is built with an embedding model you trained yourself.
 
-    Uctan uca: projede kucuk bir gomme ince ayari (MiniLM, birkac adim, gercek
-    egitim) -> kosudan model versiyonu -> o versiyonla indeks. Eskiden indeks
-    `model-version:<uuid>` referansini cozemiyor ve her seferinde dusuyordu.
+    End to end: a small embedding fine-tune in the project (MiniLM, a few steps, real
+    training) -> model version from the run -> an index with that version. Formerly the
+    index could not resolve the `model-version:<uuid>` reference and failed every time.
     """
     api = rag.api
     listing = api.ok(api.get("/v1/base-models", params={"search": "MiniLM", "limit": 50}))
@@ -2115,14 +2115,14 @@ def test_index_from_fine_tuned_model_version_builds(rag: Rag, synth: dict[str, A
     assert index["model_ref"] == f"model-version:{model_version['id']}"
     assert index["status"] == "ready", index.get("error_message")
     assert index["embedded_count"] == len(rag.chunks(synth["id"]))
-    # Host yolu yanita ve kayda sizmaz (worker calisma alanina indirir).
+    # The host path does not leak into the response or record (the worker downloads to its workdir).
     assert "/workspace" not in json.dumps(index.get("embedding_info") or {})
 
 
 def test_chunk_preview_cannot_read_foreign_dataset(
     rag: Rag, viewer: Api, qa_project: Callable[..., dict[str, Any]]
 ) -> None:
-    """Viewer yalnizca A projesinin uyesi; B projesindeki veri setinin metnini okuyamamali."""
+    """The viewer is only a member of project A; it must not read dataset text in project B."""
     secret_project = qa_project("rag-gizli")
     marker_text = "GIZLI-ANAHTAR-7731 bu cumle yalnizca B projesinde bulunur ve disari sizmamali."
     version = rag.dataset_version(
@@ -2130,7 +2130,7 @@ def test_chunk_preview_cannot_read_foreign_dataset(
     )
     added = rag.api.post(f"/v1/projects/{rag.project['id']}/members", json={"email": viewer.email})
     assert added.status_code in (200, 201, 409), added.text
-    # Kontrol: viewer B'nin versiyonunu dogrudan okuyamaz.
+    # Control: the viewer cannot read B's version directly.
     assert viewer.get(f"/v1/dataset-versions/{version}").status_code in (403, 404)
     response = viewer.post(
         "/v1/rag/chunk-preview",
@@ -2183,7 +2183,7 @@ def test_viewer_cannot_write(rag: Rag, viewer: Api, synth: dict[str, Any]) -> No
 
 
 # =============================================================================
-# 6. Silme
+# 6. Deletion
 # =============================================================================
 
 
@@ -2226,12 +2226,12 @@ def test_delete_requires_exact_name_and_cascades(rag: Rag) -> None:
         .split("\t")
     )
     assert left == ["0", "0"]
-    # Ikinci silme: 404.
+    # Second deletion: 404.
     assert rag.api.delete(url, json={"confirm_name": corpus["name"]}).status_code == 404
 
 
 # =============================================================================
-# 7. Performans
+# 7. Performance
 # =============================================================================
 
 
@@ -2273,13 +2273,13 @@ def test_query_latency_small_corpus(rag: Rag, dolly_queries: dict) -> None:
     local = local_embed(MINILM, {"queries": queries})
     stats = _sql_latency(index["id"], local["queries"], 10)
     record("latency.sql_top10.dolly_minilm", stats)
-    # min_rows < 10 ve hnsw_plans > 0 ise BUG-rag-10 SQL duzeyinde de goruluyor.
+    # If min_rows < 10 and hnsw_plans > 0, BUG-rag-10 shows at the SQL level too.
     assert stats["queries"] == 50
     assert stats["p95_ms"] < 250
 
 
 def test_perf_large_corpus(rag: Rag) -> None:
-    """~5k parca: korpus kurma, indeksleme, SQL gecikmesi, top_k=100 eksiksizlik."""
+    """~5k chunks: corpus build, indexing, SQL latency, top_k=100 completeness."""
     if not HEAVY:
         pytest.skip("RAG_QA_HEAVY=0")
     docs = load_dolly(1500)
@@ -2344,16 +2344,16 @@ def test_perf_large_corpus(rag: Rag) -> None:
     )
     assert vector["status"] == keyword["status"] == "completed"
     assert_metrics_match(vector["results_json"], vector["per_query_json"])
-    # Eksik sonuc (< top_k) BUG-rag-10'un belirtisidir; o testte dogrulanir, burada kaydedilir.
+    # Missing results (< top_k) are a symptom of BUG-rag-10; checked in that test, recorded here.
     short = [len(q["retrieved"]) for q in vector["per_query_json"] if len(q["retrieved"]) < 100]
     record("perf.vector100_short_results", short)
 
 
 def test_vector_search_is_exact(rag: Rag) -> None:
-    """Platformun top-10'u = DB vektorleri uzerinde TAM kosinus top-10.
+    """The platform's top-10 = EXACT cosine top-10 over the DB vectors.
 
-    Kosul: tablonun buyuk kismini tutan bir indeks + guncel istatistik. Autovacuum
-    ANALYZE'i beklenir; planlayici LIMIT 10 icin HNSW'yi secer. Secmezse test atlanir.
+    Condition: an index holding most of the table + fresh statistics. Autovacuum
+    ANALYZE is awaited; the planner picks HNSW for LIMIT 10. If it does not, the test is skipped.
     """
     if "perf-minilm" not in rag.indexes or "perf50" not in rag.query_sets:
         pytest.skip("performans indeksi yok (RAG_QA_HEAVY=0?)")

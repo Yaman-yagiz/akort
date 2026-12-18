@@ -1,4 +1,4 @@
-"""Model varliklari (Bolum 5.3)."""
+"""Model entities (Section 5.3)."""
 
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class BaseModelCatalog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Taban model katalogu (`BaseModel`).
+    """Base model catalog (`BaseModel`).
 
-    Sinif adi `BaseModelCatalog`'tur; `BaseModel` adi Pydantic ile karisirdi.
+    The class name is `BaseModelCatalog`; the name `BaseModel` would clash with Pydantic.
     """
 
     __tablename__ = "base_models"
@@ -34,8 +34,8 @@ class BaseModelCatalog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     display_name: Mapped[str] = mapped_column(String(200), nullable=False)
     hf_id: Mapped[str | None] = mapped_column(String(300))
     local_path: Mapped[str | None] = mapped_column(String(600))
-    # Kaydin kaynagi ve agirlik bicimi (services/local_models): hf | local |
-    # ollama | upload; agirlik hf (safetensors) | gguf (yalnizca llama.cpp ile sunulur).
+    # Source of the record and weight format (services/local_models): hf | local |
+    # ollama | upload; weights hf (safetensors) | gguf (served only with llama.cpp).
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="hf")
     weights_format: Mapped[str] = mapped_column(String(16), nullable=False, default="hf")
     weights_bytes: Mapped[int | None] = mapped_column(BigInteger)
@@ -48,24 +48,24 @@ class BaseModelCatalog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     hidden_size: Mapped[int | None] = mapped_column(Integer)
     num_layers: Mapped[int | None] = mapped_column(Integer)
     num_attention_heads: Mapped[int | None] = mapped_column(Integer)
-    # Grouped-query attention'da KV kafa sayisi; KV cache hesabi icin gerekli.
+    # Number of KV heads in grouped-query attention; needed for the KV cache estimate.
     num_key_value_heads: Mapped[int | None] = mapped_column(Integer)
     vocab_size: Mapped[int | None] = mapped_column(Integer)
-    # Gomme ve cikis katmani ayni matrisi mi paylasiyor (`tie_word_embeddings`).
-    # None = bilinmiyor. Unsloth'un bellek tahmini icin gerekli: buyuk sozluklu
-    # modelde ayri cikis matrisi 1 GB'i asar (Qwen3-8B: 2 x 1,2 GB).
+    # Whether the embedding and output layers share the same matrix (`tie_word_embeddings`).
+    # None = unknown. Needed for Unsloth's memory estimate: in a model with a large
+    # vocabulary a separate output matrix exceeds 1 GB (Qwen3-8B: 2 x 1.2 GB).
     tie_word_embeddings: Mapped[bool | None] = mapped_column(Boolean)
     license: Mapped[str | None] = mapped_column(String(120))
     license_url: Mapped[str | None] = mapped_column(String(400))
     requires_hf_token: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     tokenizer_info_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     supported_quantizations: Mapped[list[Any]] = mapped_column(default=list)
-    # Bolum 8.2: analitik tahmin katsayilari + olculmus gercek degerler.
+    # Section 8.2: analytic estimate coefficients + measured real values.
     vram_profile_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
     is_verified_on_this_gpu: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    # Dogrulamanin yapildigi GPU. "Bu GPU'da dogrulandi" iddiasi yalnizca
-    # bu ad calisilan dugumun GPU'suyla eslestiginde kurulur; aksi halde
-    # olculmemis bir guven satilmis olur.
+    # The GPU the verification was done on. The claim "verified on this GPU" is
+    # made only when this name matches the GPU of the node in use; otherwise
+    # unmeasured confidence would be sold.
     verified_gpu_model: Mapped[str | None] = mapped_column(String(120))
     verified_configs_json: Mapped[list[Any]] = mapped_column(default=list)
     notes: Mapped[str | None] = mapped_column(Text)
@@ -118,7 +118,7 @@ class ModelVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     metrics_snapshot_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    # Mock run'dan tureyen versiyonlar promote edilemez (Bolum 6.6).
+    # Versions derived from a mock run cannot be promoted (Section 6.6).
     is_mock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     promoted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     promoted_by_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -126,9 +126,9 @@ class ModelVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notes: Mapped[str | None] = mapped_column(Text)
-    # Modelin BEYANLARI: amaclanan kullanim, kabul edilebilir kullanim
-    # politikasi. Ek XI 1(a) ve 1(b) bunlari ister ve olculemezler;
-    # uyum dosyasi onlari "beyan" olarak gosterir (bkz. services/dossier).
+    # The model's DECLARATIONS: intended use, acceptable use policy.
+    # Annex XI 1(a) and 1(b) require them and they cannot be measured;
+    # the compliance file shows them as "declared" (see services/dossier).
     declarations_json: Mapped[dict[str, Any]] = mapped_column(default=dict)
 
     model: Mapped[FineTunedModel] = relationship(back_populates="versions")

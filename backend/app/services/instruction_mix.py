@@ -1,17 +1,19 @@
-"""Talimat koruma karisimi: SFT'de alan verisine genel talimat ornekleri.
+"""Instruction-preservation mix: general instruction samples added to domain data in SFT.
 
-Canli (2026-10-04): 11.143 Turkce hukuk ornegiyle 3 epoch egitilen Qwen2.5 1.5B
-dil ve bicim talimatlarina hic uymaz oldu ("Answer in English." sistem
-isteminde de mesajda da). Taban model mesajdaki talimata uyuyordu. Model
-hep ayni kalibi (Turkce hukuk sorusu -> Turkce cevap) o kadar guclu ogrendi
-ki talimat izleme geriledi (felaket boyutunda unutma).
+Live (2026-10-04): Qwen2.5 1.5B trained for 3 epochs on 11,143 Turkish legal samples
+stopped following language and format instructions at all ("Answer in English." in
+the system prompt and in the message alike). The base model followed the instruction
+in the message. The model learned the same pattern (Turkish legal question ->
+Turkish answer) so strongly that instruction following regressed (catastrophic
+forgetting).
 
-Bilinen care: alan verisine cesitli talimatli genel ornekler karistirmak.
-Karisim satirlari kendi formatini ve sistem istemini korur (training/common/
+Known remedy: mix varied general samples with instructions into the domain data.
+Mix rows keep their own format and system prompt (training/common/
 sft.py: `row_options`).
 
-Bu modul runner, yapilandirma onizlemesi ve on-ucus icin TEK kaynaktir:
-ucu ayri yazilsaydi onizleme baska, gercek kosu baska seyi gosterirdi.
+This module is the SINGLE source for the runner, the config preview and the preflight:
+had the three been written separately, the preview would show one thing and the real
+run another.
 """
 
 from __future__ import annotations
@@ -26,18 +28,18 @@ from app.models.dataset import Dataset, DatasetFile, DatasetVersion
 from app.models.enums import DatasetFileRole, DatasetVersionStatus
 from app.schemas.training import PreflightIssue
 
-# Calisma alaninda karisim dosyalarinin dizini (`/workspace/data/mix/`).
+# Directory of the mix files in the workspace (`/workspace/data/mix/`).
 MIX_DIR = "mix"
 MIX_FORMATS = frozenset({"instruction", "messages", "sharegpt"})
 VERSION_FIELD = "instruction_mix_dataset_version_id"
 RATIO_FIELD = "instruction_mix_ratio"
-# Karisimsiz bu kadar epoch ve satirdan sonra talimat izleme kaybi riski uyarilir.
+# With no mix, past this many epochs and rows, warn of a risk to instruction following.
 FORGETTING_RISK_EPOCHS = 3.0
 FORGETTING_RISK_ROWS = 5000
 
 
 def mix_count(domain_rows: int, ratio: float, available: int) -> int:
-    """Egitim betigindeki `common.sft.mix_count` ile AYNI kural."""
+    """The SAME rule as `common.sft.mix_count` in the training script."""
     if domain_rows <= 0 or ratio <= 0 or available <= 0:
         return 0
     wanted = round(domain_rows * ratio / (1 - ratio))
@@ -55,7 +57,7 @@ def configured_version_id(config: dict[str, Any]) -> uuid.UUID | None:
 
 
 async def version_files(session: AsyncSession, version_id: uuid.UUID) -> list[DatasetFile]:
-    """Runner ile ayni sira: manifest `index`i bu siraya gore yazilir."""
+    """Same order as the runner: the manifest `index` is written in this order."""
     return list(
         (
             await session.execute(
@@ -74,7 +76,7 @@ def _train_rows(version: DatasetVersion) -> int:
 
 
 async def mix_meta(session: AsyncSession, config: dict[str, Any]) -> dict[str, Any] | None:
-    """`/workspace/config.json`un `instruction_mix` blogu; secilmemisse None."""
+    """The `instruction_mix` block of `/workspace/config.json`; None if not selected."""
     version_id = configured_version_id(config)
     if version_id is None:
         return None
@@ -109,7 +111,7 @@ async def mix_meta(session: AsyncSession, config: dict[str, Any]) -> dict[str, A
 
 
 def mixed_rows(domain_train_rows: int, meta: dict[str, Any] | None) -> int:
-    """Adim tahmini icin karisimdan gelecek satir sayisi."""
+    """Number of rows the mix will add, for the step estimate."""
     if not meta:
         return 0
     return mix_count(domain_train_rows, float(meta["ratio"]), int(meta.get("train_rows") or 0))
@@ -123,13 +125,13 @@ async def preflight_issues(
     main_version_id: uuid.UUID | None,
     domain_train_rows: int,
 ) -> list[PreflightIssue]:
-    """Karisim secildiyse gecerli mi; secilmediyse unutma riski var mi."""
+    """If a mix was chosen, is it valid; if not, is there a risk of forgetting."""
     issues: list[PreflightIssue] = []
     raw = config.get(VERSION_FIELD)
     if not raw:
         epochs = float(config.get("num_epochs") or 0)
-        # Talimat izleme korumasi 'stop' kipinde unutmayi kosu sirasinda olcup
-        # durdurur (training/common/instruction_guard.py); uyari gereksizdir.
+        # The instruction-following guard in 'stop' mode measures forgetting during
+        # the run and stops it (training/common/instruction_guard.py); no warning needed.
         guarded = config.get("instruction_guard") == "stop"
         if (
             not guarded
@@ -215,7 +217,7 @@ async def preflight_issues(
 
 
 async def jobs_using(session: AsyncSession, version_ids: list[uuid.UUID]) -> list[Any]:
-    """Bu versiyonlari talimat koruma karisimi olarak kullanan egitim isleri."""
+    """Training jobs that use these versions as an instruction-preservation mix."""
     from app.models.training import TrainingJob
 
     if not version_ids:

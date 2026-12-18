@@ -1,16 +1,16 @@
-"""Beyan formlari: veri seti datasheet'i ve model beyanlari icin ortak altyapi.
+"""Declaration forms: shared infrastructure for the dataset datasheet and model declarations.
 
-Iki form ayni sekle sahip: sabit bir soru listesi, her sorunun cevabi
-ya da "uygulanmaz" isareti, ve hangi zorunlu sorularin YANITSIZ
-kaldigi. Iki ayri uygulama olsaydi biri "uygulanmaz"i kabul eder
-digeri etmezdi - bu depoda tekrar eden hata sinifi.
+Both forms have the same shape: a fixed list of questions, each question's answer
+or a "not applicable" mark, and which required questions were left
+UNANSWERED. With two separate implementations one would accept "not applicable"
+and the other would not - a recurring bug class in this repo.
 
-Uygulanmaz neden var
---------------------
-Sentetik bir veri setinde "riza nasil alindi" sorusunun dogru cevabi
-yoktur. Zorunlu alani doldurmak icin uydurulmus bir cevap, bos bir
-alandan KOTUDUR: okuyan kisi onu olgu sanar. "Uygulanmaz" + gerekce,
-durumu oldugu gibi soyler.
+Why "not applicable" exists
+---------------------------
+For a synthetic dataset the question "how was consent obtained" has no correct
+answer. An answer made up to fill a required field is WORSE than an empty
+field: the reader takes it as fact. "Not applicable" + a justification
+states the situation as it is.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ MAX_ANSWER_LENGTH = 4000
 
 @dataclass(frozen=True, slots=True)
 class Section:
-    """Soru bolumu: kararli anahtar + ASCII Turkce baslik.
+    """Question section: stable key + ASCII Turkish title.
 
-    Baslik API'de `section` olarak kalir; arayuz basligi `section_key`den
-    kendi dilinde kurar (soru metni de `key`den).
+    The title stays in the API as `section`; the UI builds the title from
+    `section_key` in its own language (the question text from `key` as well).
     """
 
     key: str
@@ -42,7 +42,7 @@ class Question:
     section: Section
     question: str
     required: bool = True
-    # Ek XI'in hangi maddesine veri sagladigi; uyum dosyasi buradan okur.
+    # Which item of Annex XI it provides data for; the compliance file reads it from here.
     annex_xi: str | None = None
 
 
@@ -53,10 +53,10 @@ def merge_answers(
     *,
     user_id: str | None,
 ) -> dict[str, Any]:
-    """Gelen cevaplari dogrular ve mevcut kayitla birlestirir.
+    """Validates incoming answers and merges them with the existing record.
 
-    Bilinmeyen anahtar REDDEDILIR: sessizce atilsaydi kullanici
-    cevabinin kaydedildigini sanardi.
+    An unknown key is REJECTED: if it were silently dropped the user would
+    think their answer was saved.
     """
     known = {q.key for q in questions}
     unknown = sorted(set(incoming) - known)
@@ -86,8 +86,8 @@ def merge_answers(
                 code="questionnaire_answer_too_long",
             )
         if not_applicable and not answer:
-            # Gerekcesiz "uygulanmaz", zorunlu alani atlamanin kisa yolu
-            # olurdu.
+            # A "not applicable" without a justification would be a shortcut to
+            # skipping a required field.
             raise ValidationError(
                 f"'{key}' uygulanmaz isaretlendiyse NEDENI yazilmalidir.",
                 code="not_applicable_requires_reason",
@@ -123,7 +123,7 @@ def completeness(questions: tuple[Question, ...], answers: dict[str, Any] | None
 def describe(
     questions: tuple[Question, ...], answers: dict[str, Any] | None
 ) -> list[dict[str, Any]]:
-    """Arayuz ve dosya icin soru + cevap listesi."""
+    """Question + answer list for the UI and the file."""
     out: list[dict[str, Any]] = []
     for question in questions:
         entry = (answers or {}).get(question.key)

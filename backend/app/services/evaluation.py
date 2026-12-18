@@ -1,4 +1,4 @@
-"""Degerlendirme: puanlama, baseline karsilastirmasi, hata analizi (Bolum 12)."""
+"""Evaluation: scoring, baseline comparison, error analysis (Section 12)."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ async def get_run(session: AsyncSession, run_id: uuid.UUID) -> EvaluationRun:
     return run
 
 
-# Bitmis kosu: iptal edilemez, yeniden puanlanmaz.
+# Finished run: cannot be cancelled, is not rescored.
 TERMINAL_STATUSES = frozenset(
     {
         str(EvaluationStatus.COMPLETED),
@@ -59,12 +59,13 @@ TERMINAL_STATUSES = frozenset(
 
 
 def request_cancel(run: EvaluationRun) -> bool:
-    """Iptal istegini kaydeder; kuyruktaki kosuyu hemen kapatir.
+    """Records the cancel request; closes a queued run immediately.
 
-    Calisan kosuyu yurutucu kapatir: istegi gorur, konteyneri durdurur, yarim
-    tahminleri siler (`workers/evaluation_runner.py`). Kosu calisiyor muydu
-    doner. Eskiden iptal yolu yoktu: donguye giren bir ASR modelinin test
-    olcumu GPU seridini 4 sa 9 dk tuttu (canli, 2026-10-09).
+    A running run is closed by the executor: it sees the request, stops the
+    container and deletes the partial predictions (`workers/evaluation_runner.py`).
+    Returns whether the run was running. Previously there was no cancel path: the
+    test measurement of an ASR model stuck in a loop held the GPU lane for 4 h 9 min
+    (live, 2026-10-09).
     """
     if run.status in TERMINAL_STATUSES:
         raise ConflictError("Degerlendirme zaten sonlanmis.", code="evaluation_terminal")
@@ -89,9 +90,10 @@ def judge_metadata_key(eval_run_id: uuid.UUID) -> str:
     return f"evaluations/{eval_run_id}/judge.json"
 
 
-# Yargicin KIMLIGINE ait alanlar. Konteyner yazar, backend geri okur.
-# Puanlarin kendisi burada DEGILDIR: onlari backend `score_judge` ile
-# tahminlerden yeniden hesaplar ve konteynerin sayisi onu ezmez.
+# Fields belonging to the judge's IDENTITY. The container writes them, the backend
+# reads them back. The scores themselves are NOT here: the backend recomputes them
+# from the predictions with `score_judge`, and the container's number does not
+# override it.
 JUDGE_IDENTITY_FIELDS = (
     "model_ref",
     "fingerprint",
@@ -101,31 +103,32 @@ JUDGE_IDENTITY_FIELDS = (
     "reference_mean",
 )
 
-# Konteynerin yazdigi HAM GOZLEMLER. Kimlikten ayri tutulurlar cunku
-# bunlar bir sey soylemez, bir sey KAYDEDER: oranlari backend hesaplar
-# (`judge.summarize_position_probe`). Ayrimin nedeni kimlik alanlariyla
-# ayni - konteyner bir oran yazsaydi, o oranin nasil uretildigi kontrol
-# edilemez ve konteyner surumleri arasinda sessizce degisebilirdi.
+# RAW OBSERVATIONS written by the container. They are kept apart from the identity
+# because they do not claim anything, they RECORD something: the backend computes
+# the rates (`judge.summarize_position_probe`). The reason for the split is the same
+# as for the identity fields - if the container wrote a rate, how that rate was
+# produced could not be checked and it could silently change between container
+# versions.
 JUDGE_OBSERVATION_FIELDS = ("position_probe",)
 
 
 async def load_judge_metadata(eval_run_id: uuid.UUID) -> dict[str, Any] | None:
-    """Yargicin kimligi: hangi model, hangi rubrik, hangi parmak izi.
+    """The judge's identity: which model, which rubric, which fingerprint.
 
-    Bu blok `judge.json` olarak nesne deposuna yaziliyordu ve HICBIR YER
-    geri okumuyordu. Sonuc: arayuzde bir puan gorunuyor ama onu neyin
-    urettigi bilinmiyordu.
+    This block was written to the object store as `judge.json` and NOTHING read it
+    back. The result: a score showed up in the UI but nobody knew what produced
+    it.
 
-    Parmak izi tam da bunun icin var: model, rubrik, olcek veya istem
-    degistiyse puanlar oncekilerle KARSILASTIRILAMAZ. Gosterilmeyen bir
-    parmak izi, hic hesaplanmamis parmak izine yakindir.
+    The fingerprint exists exactly for this: if the model, rubric, scale or prompt
+    changed, the scores CANNOT BE COMPARED with earlier ones. A fingerprint that is
+    not shown is close to a fingerprint that was never computed.
     """
     try:
         content = await storage.get_bytes(
             settings.s3_bucket_artifacts, judge_metadata_key(eval_run_id)
         )
     except Exception:
-        # Yargic kapaliyken dosya hic olusmaz; bu bir hata degildir.
+        # With the judge off the file is never created; this is not an error.
         return None
     try:
         payload = json.loads(content.decode("utf-8"))
@@ -153,17 +156,17 @@ def _merge_intervals(
     *,
     sample_count: int | None = None,
 ) -> None:
-    """Sonradan hesaplanan araliklari mevcut `confidence` bloguna ekler.
+    """Adds intervals computed later to the existing `confidence` block.
 
-    Bazi metrikler kosula baglidir: ROC/PR alani yalnizca ikili
-    siniflandirmada, kalibrasyon yalnizca istendiginde hesaplanir.
-    Bunlar hesaplandiklari yerde bloga eklenir; aksi halde blok bir kez
-    kurulup bir daha dokunulmaz ve bu metrikler ARALIKSIZ kalirdi -
-    kanit satiri onlari "eksik kanit" olarak isaretlerdi.
+    Some metrics are conditional: ROC/PR area is computed only for binary
+    classification, calibration only when requested. They are added to the block
+    where they are computed; otherwise the block would be built once and never
+    touched again, and these metrics would stay WITHOUT INTERVALS - the evidence
+    row would mark them as "missing evidence".
 
-    Tek noktaya cokmus araliklar burada da `unc.repair_degenerate` ile
-    onarilir ya da isaretlenir; `summarize`'dan gecmeyen araliklar icin
-    ayni kural ikinci bir yerde unutulmasin.
+    Intervals collapsed to a single point are repaired or flagged here too with
+    `unc.repair_degenerate`; so the same rule is not forgotten in a second place
+    for intervals that do not go through `summarize`.
     """
     block = results.get("confidence")
     if not isinstance(block, dict):
@@ -183,22 +186,22 @@ def _merge_intervals(
             block.setdefault("degenerate_intervals", {})[key] = degenerate[key]
 
 
-# Ikili (olasilik tabanli) metrikler icin POZITIF sinif secimi.
+# POSITIVE class selection for binary (probability-based) metrics.
 #
-# Eskiden pozitif sinif `sorted(etiketler)[-1]` idi: alfabetik son etiket.
-# `attack/benign` setinde pozitif "benign", `anomaly/normal` setinde
-# "normal" oluyordu; FPR@TPR ve alarm hacmi saldiri degil NORMAL trafik
-# icin hesaplaniyordu. Skor ise modelin son sinifinin olasiligiydi; cok
-# sinifli bir modelin setinde yalnizca iki sinif gorulunce ROC baska bir
-# sinifin skoruyla hesaplaniyordu. Artik secim acik bir siradir ve raporda
-# HANGI sinifin pozitif oldugu ve NEDEN secildigi yazar:
-#   1. yapilandirma: `metric_config.positive_label` / `negative_labels`,
-#   2. etiket anlami: "benign", "normal", "healthy"... negatiftir;
-#      "attack", "anomaly", "fraud"... pozitiftir,
-#   3. modelin pozitif sinifi (ikili modelde son sinif, LABEL_1 kurali),
-#   4. azinlik sinifi.
-# Skor her zaman pozitif sinif(lar)in OLASILIKLARININ TOPLAMIDIR ve hangi
-# olasiligin hangi sinifa ait oldugu tahmin dosyasindan okunur.
+# The positive class used to be `sorted(labels)[-1]`: the alphabetically last label.
+# In an `attack/benign` set the positive became "benign", in an `anomaly/normal`
+# set "normal"; FPR@TPR and alert volume were computed for NORMAL traffic, not for
+# attacks. The score was the probability of the model's last class; when only two
+# classes appeared in the set of a multi-class model, the ROC was computed with
+# another class's score. Now the selection is an explicit order and the report
+# says WHICH class is positive and WHY it was chosen:
+#   1. configuration: `metric_config.positive_label` / `negative_labels`,
+#   2. label meaning: "benign", "normal", "healthy"... are negative;
+#      "attack", "anomaly", "fraud"... are positive,
+#   3. the model's positive class (the last class in a binary model, the LABEL_1 rule),
+#   4. the minority class.
+# The score is always the SUM OF THE PROBABILITIES of the positive class(es), and
+# which probability belongs to which class is read from the predictions file.
 NEGATIVE_LABEL_HINTS = frozenset(
     {
         "benign",
@@ -227,8 +230,8 @@ NEGATIVE_LABEL_HINTS = frozenset(
         "normal_trafik",
     }
 )
-# Negatiflerin alt kumesi: yalnizca OLAYIN YOKLUGUNU anlatan adlar. Cok
-# sinifli sette "olay var / yok" gruplamasi yalnizca bunlarla yapilir.
+# Subset of the negatives: only names that describe the ABSENCE OF AN EVENT. In a
+# multi-class set the "event / no event" grouping is done only with these.
 ABSENCE_LABEL_HINTS = frozenset(
     {
         "benign",
@@ -282,9 +285,9 @@ POSITIVE_LABEL_HINTS = frozenset(
 
 _LABEL_FOLD = str.maketrans("İIıĞğÜüŞşÖöÇç", "iiigguussoocc")
 
-# Egriler en fazla bu kadar noktayla saklanir. Eskiden ilk 500 nokta
-# KESILIYORDU: 500'den fazla esikli setlerde egri eksenin ortasinda
-# bitiyordu ve kullanici bunu modelin davranisi sanabilirdi.
+# Curves are stored with at most this many points. Previously the first 500 points
+# were CUT OFF: in sets with more than 500 thresholds the curve ended in the middle
+# of the axis and the user could take that for the model's behaviour.
 CURVE_MAX_POINTS = 500
 
 
@@ -294,7 +297,7 @@ def _label_key(label: str) -> str:
 
 
 def _downsample_indices(count: int, limit: int = CURVE_MAX_POINTS) -> list[int]:
-    """Esit aralikli nokta secimi; ilk ve son nokta HER ZAMAN korunur."""
+    """Evenly spaced point selection; the first and last points are ALWAYS kept."""
     if count <= limit:
         return list(range(count))
     step = (count - 1) / (limit - 1)
@@ -304,16 +307,16 @@ def _downsample_indices(count: int, limit: int = CURVE_MAX_POINTS) -> list[int]:
 def _probability_rows(
     predictions: list[dict[str, Any]],
 ) -> tuple[list[dict[str, float]] | None, str | None, list[str]]:
-    """Satir basina {etiket: olasilik} ve bunun nereden geldigi.
+    """Per-row {label: probability} and where it comes from.
 
-    1. `probabilities` + `probability_labels` (kosturucu yazar): kesin.
-    2. Eski satirlar yalnizca `probabilities` listesi tasir. Tahmin
-       `argmax`'in etiketidir; her indeksin etiketi tahminlerden
-       TUTARLI ve EKSIKSIZ cikarilabiliyorsa kullanilir.
-    3. `y_score` + `y_score_label`: yalnizca o sinifin olasiligi bilinir.
-    Hicbiri yoksa None: skorun hangi sinifa ait oldugu BILINMIYORDUR ve
-    ikili metrikler hesaplanmaz - tahmin etmek yanlis sinifin ROC'unu
-    uretirdi.
+    1. `probabilities` + `probability_labels` (written by the runner): certain.
+    2. Old rows carry only a `probabilities` list. The prediction is the label of
+       the `argmax`; it is used if each index's label can be derived from the
+       predictions CONSISTENTLY and COMPLETELY.
+    3. `y_score` + `y_score_label`: only that class's probability is known.
+    If none of these, None: which class the score belongs to is UNKNOWN and the
+    binary metrics are not computed - guessing would produce the ROC of the wrong
+    class.
     """
     rows: list[dict[str, float]] = []
     model_labels: list[str] = []
@@ -377,11 +380,11 @@ def resolve_binary_task(
     positive_label: str | None,
     negative_labels: list[str] | None,
 ) -> dict[str, Any]:
-    """Ikili metriklerin hangi siniflar icin ve hangi skorla hesaplanacagi.
+    """For which classes and with which score the binary metrics are computed.
 
-    Doner: `applicable` True ise `positive_labels`, `negative_labels`,
-    `source`, `reduction`, `score_source`, `y_true` (0/1) ve `y_score`
-    (pozitif olasilik); False ise `reason`.
+    Returns: if `applicable` is True, `positive_labels`, `negative_labels`,
+    `source`, `reduction`, `score_source`, `y_true` (0/1) and `y_score`
+    (positive probability); if False, `reason`.
     """
     prob_rows, score_source, model_labels = _probability_rows(predictions)
     space = sorted({*labels, *model_labels})
@@ -431,10 +434,10 @@ def resolve_binary_task(
             positive = [min(labels, key=lambda label: (counts.get(label, 0), label))]
             source = "minority_class"
     else:
-        # Cok sinifli sette yalnizca "olayin YOKLUGUNU" anlatan bir sinif
-        # (benign, normal, healthy...) varsa gruplanir: "saldiri var mi".
-        # "negative" gibi genel adlar burada kullanilmaz - duygu analizinde
-        # "negative" bir olay yoklugu degil, siniflardan biridir.
+        # In a multi-class set, grouping is done only if there is a class that
+        # describes the "ABSENCE of an event" (benign, normal, healthy...): "is there
+        # an attack". Generic names like "negative" are not used here - in sentiment
+        # analysis "negative" is not the absence of an event but one of the classes.
         absence = [label for label in space if _label_key(label) in ABSENCE_LABEL_HINTS]
         if absence and len(absence) < len(space):
             positive = [label for label in space if label not in absence]
@@ -524,16 +527,16 @@ def score_classification(
         "support": len(predictions),
     }
 
-    # Belirsizlik: nokta tahmini tek basina yaniltir. `accuracy 0.882353`
-    # 51 ornekte +-0.089 tasir; alti ondalik basamak olculmemis bir
-    # hassasiyet iddiasidir.
+    # Uncertainty: a point estimate alone is misleading. `accuracy 0.882353` on
+    # 51 examples carries +-0.089; six decimal places is a claim of precision that
+    # was not measured.
     correct = sum(1 for a, p in zip(y_true, y_pred, strict=True) if a == p)
     wilson = unc.wilson_interval(correct, len(y_true))
 
-    # F1'in makro ve agirlikli bicimleri oran DEGILDIR; yeniden
-    # orneklemeyle hesaplanir. Ikisi AYNI orneklemler uzerinde
-    # hesaplanir: ayri cagrilarda farkli orneklemler gorurlerdi ve ayni
-    # raporda birlikte yorumlanamazlardi.
+    # The macro and weighted forms of F1 are NOT proportions; they are computed by
+    # resampling. Both are computed on the SAME resamples: in separate calls they
+    # would see different resamples and could not be interpreted together in the
+    # same report.
     def _f1(sample: Sequence[Any]) -> dict[str, Any]:
         return mc.f1_scores(
             [str(p["y_true"]) for p in sample],
@@ -541,14 +544,14 @@ def score_classification(
             labels,
         )
 
-    # Mikro F1, her tahmin etiket kumesindeyken accuracy ile AYNI sayidir
-    # ve ayni Wilson araligi ona da aittir. Degilse (etiket disi tahmin)
-    # ayri bir sayidir ve bootstrap ile hesaplanir.
+    # Micro F1 is the SAME number as accuracy when every prediction is in the label
+    # set, and the same Wilson interval belongs to it. Otherwise (a prediction outside
+    # the labels) it is a separate number and is computed with bootstrap.
     micro_is_accuracy = results["f1_micro"] == results["accuracy"]
     bootstrap_keys = ["f1_macro", "f1_weighted"] + ([] if micro_is_accuracy else ["f1_micro"])
     resampled = unc.bootstrap_vector(predictions, _f1, bootstrap_keys)
     intervals: dict[str, tuple[float, float] | None] = {
-        # Accuracy bir ORANDIR: kapali formul kullanilir, bootstrap gereksiz.
+        # Accuracy is a PROPORTION: the closed-form formula is used, bootstrap is not needed.
         "accuracy": wilson,
         **({"f1_micro": wilson} if micro_is_accuracy else {}),
         **resampled,
@@ -574,8 +577,8 @@ def score_classification(
         "imbalanced": minority_ratio < 0.05,
     }
 
-    # Olasilik tabanli (ikili) metrikler: pozitif sinif ACIKCA secilir ve
-    # rapora yazilir (bkz. `resolve_binary_task`).
+    # Probability-based (binary) metrics: the positive class is chosen EXPLICITLY and
+    # written to the report (see `resolve_binary_task`).
     task = resolve_binary_task(
         predictions,
         labels=labels,
@@ -592,8 +595,8 @@ def score_classification(
     if task["applicable"]:
         binary_true = list(task["y_true"])
         binary_score = list(task["y_score"])
-        # Ornek -> ikili (gercek, skor) eslemesi; yeniden orneklemede
-        # tahmin kaydinin kendisi tasinir, skor bu tablodan okunur.
+        # Example -> binary (truth, score) mapping; on resampling the prediction
+        # record itself is carried, the score is read from this table.
         pair_by_row = {
             id(p): (truth, score)
             for p, truth, score in zip(predictions, binary_true, binary_score, strict=True)
@@ -626,9 +629,9 @@ def score_classification(
             for point in operating_points
         ]
 
-        # Egri altinda kalan alanlar da orneklemden gelir; noktasal
-        # gosterilirlerse 28 ornekte olculmus bir AUC ile 2800 ornekte
-        # olculmus bir AUC ayni guvenle sunulmus olur.
+        # Areas under the curve also come from the resample; if shown as points, an
+        # AUC measured on 28 examples and an AUC measured on 2800 examples would be
+        # presented with the same confidence.
         def _binary(sample: Any) -> tuple[list[int], list[float]]:
             pairs = [pair_by_row[id(p)] for p in sample]
             return [t for t, _ in pairs], [s for _, s in pairs]
@@ -636,7 +639,7 @@ def score_classification(
         def _roc_auc(sample: Any) -> float | None:
             truth, score = _binary(sample)
             if len(set(truth)) < 2:
-                # Tek sinifli orneklemde ROC tanimsizdir; sayi uretilmez.
+                # ROC is undefined on a single-class resample; no number is produced.
                 return None
             curve = mc.roc_curve(truth, score)
             return mc.auc(curve["fpr"], curve["tpr"])
@@ -652,8 +655,8 @@ def score_classification(
 
         if compute_calibration or domain == str(ProjectDomain.HEALTH):
             results["brier_score"] = round(mc.brier_score(binary_true, binary_score), 6)
-            # Brier ornek basina (olasilik - sonuc)^2 degerlerinin
-            # ORTALAMASIDIR; yeniden ornekleme puanlarin uzerinde yapilir.
+            # Brier is the MEAN of the per-example (probability - outcome)^2 values;
+            # resampling is done on the scores.
             per_item_brier = [
                 (score - truth) ** 2 for truth, score in zip(binary_true, binary_score, strict=True)
             ]
@@ -682,7 +685,7 @@ def score_classification(
                 for target in (0.90, 0.95, 0.99)
             ]
 
-    # Alt grup performansi (Bolum 12.2, saglik).
+    # Subgroup performance (Section 12.2, healthcare).
     if subgroup_field:
         subgroups: dict[str, list[int]] = {}
         for index, prediction in enumerate(predictions):
@@ -698,7 +701,7 @@ def score_classification(
 
     if domain == str(ProjectDomain.CYBERSECURITY):
         results["display_policy"] = {
-            # `code`: notun kararli kodu; arayuz notu kendi dilinde kurar.
+            # `code`: the note's stable code; the UI builds the note in its own language.
             "code": "cybersecurity",
             "hide_accuracy": True,
             "primary_metric": "pr_auc",
@@ -716,40 +719,40 @@ def score_classification(
     return results
 
 
-# Bu oranin ustunde, ortalama artik veri setini degil yargicin
-# ayristirabildigi azinligi temsil eder.
+# Above this rate the average no longer represents the dataset but the minority
+# the judge could parse.
 HIGH_PARSE_FAILURE_RATE = 0.2
 
 
 def score_judge(
     predictions: list[dict[str, Any]], criteria: list[str] | None = None
 ) -> dict[str, Any] | None:
-    """Yargic puanlarinin ozeti VE yargicin kendi gecerliligi.
+    """Summary of the judge scores AND the judge's own validity.
 
-    Bir sayi uretmis olmasi, o sayinin bir sey olctugu anlamina gelmez.
-    Uc sinyal birlikte raporlanir:
+    Having produced a number does not mean that the number measures something.
+    Three signals are reported together:
 
-      - **Belirsizlik.** Ortalamanin bootstrap guven araligi. Puan bir
-        oran degildir (1-5 arasi tam sayi), bu yuzden Wilson uygun
-        degildir.
-      - **Ayirt etme.** Tum orneklere ayni puani veren yargic hicbir sey
-        soylemez. Farkli puan sayisi ve standart sapma yazilir.
-      - **Okunabilirlik.** Kac cevabin ayristirilamadigi. Yuksek oran,
-        yargic modelinin bu ise uygun olmadigini gosterir.
+      - **Uncertainty.** The bootstrap confidence interval of the mean. The score
+        is not a proportion (an integer from 1-5), so Wilson is not
+        appropriate.
+      - **Discrimination.** A judge that gives every example the same score says
+        nothing. The number of distinct scores and the standard deviation are written.
+      - **Readability.** How many answers could not be parsed. A high rate shows
+        that the judge model is not suited for this job.
 
-    Okunamayan cevaplar ortalamaya SIFIR olarak girmez: sifir "cok kotu"
-    demektir, oysa bilinen sey "yargic bir sey soylemedi"dir.
+    Unreadable answers do NOT enter the average as ZERO: zero means "very bad",
+    whereas what is known is "the judge said nothing".
 
-    Yargic KULLANILDIYSA (satirlarda `judge_scores` var ya da kimlikten
-    olcut listesi geldi) blok HER ZAMAN doner - hic puan okunamasa bile.
-    Eskiden okunabilir puan yoksa None donuyordu ve rapordan yargic blogu
-    tamamen dusuyordu: "yargic kullanildi, cevaplarinin %100'u
-    okunamadi" bilgisi hicbir yerde gorunmuyordu.
+    If the judge WAS USED (rows have `judge_scores` or a criteria list came from
+    the identity) the block is ALWAYS returned - even if no score could be read.
+    Previously None was returned when there was no readable score and the judge
+    block dropped out of the report completely: the fact "the judge was used, 100%
+    of its answers could not be read" did not show up anywhere.
 
-    `criteria`: yargicin puanladigi olcutler (kimlikten). Okunamama orani
-    CAGRI (ornek x olcut) bazinda hesaplanir; biri okunamayan bir ornegin
-    puani kalan olcutlerden hesaplandigi icin ornek bazli oran sifir
-    gorunuyordu (konteyner 0.0625 derken rapor 0.0).
+    `criteria`: the criteria the judge scored (from the identity). The parse
+    failure rate is computed per CALL (example x criterion); since the score of an
+    example with one unreadable criterion was computed from the remaining criteria,
+    the per-example rate looked like zero (the container said 0.0625, the report 0.0).
     """
     used = criteria is not None or any(
         "judge_scores" in p or "judge_score" in p for p in predictions
@@ -758,7 +761,7 @@ def score_judge(
         return None
     scored = [p for p in predictions if isinstance(p.get("judge_score"), int | float)]
 
-    # Olcut listesi: kimlik > satirlarda gorulen (okunan + okunamayan) olcutler.
+    # Criteria list: identity > criteria seen in the rows (read + unreadable).
     criterion_keys: list[str] = list(criteria or [])
     if not criterion_keys:
         seen: set[str] = set()
@@ -792,9 +795,9 @@ def score_judge(
         "unscored_count": total - len(scored),
         "criteria": criterion_keys,
         "per_criterion": {k: round(v / counts[k], 4) for k, v in per_criterion.items()},
-        # Okunamayan cevap orani: yargic CAGRISI bazinda. Yuksek oran
-        # yargic modelinin bu ise uygun olmadigini gosterir; ortalama
-        # yalnizca ayristirilabilen azinligi temsil eder.
+        # Unreadable answer rate: per judge CALL. A high rate shows that the judge
+        # model is not suited for this job; the average represents only the
+        # parseable minority.
         "parse_failure_rate": (
             round(failed / attempted, 4)
             if attempted
@@ -805,7 +808,7 @@ def score_judge(
             key: round(value / total, 4) if total else None
             for key, value in failed_by_criterion.items()
         },
-        # Hic puani olmayan ornek orani (eski tanim) ayrica tutulur.
+        # The rate of examples with no score at all (the old definition) is kept separately.
         "unscored_sample_rate": round((total - len(scored)) / total, 4) if total else None,
     }
     if not scored:
@@ -843,8 +846,8 @@ def score_judge(
         }
     )
 
-    # Olcut BAZINDA ayirt etme. Genel ortalama degisken gorunurken tek
-    # bir olcut sabit kalabilir; o olcut hicbir sey olcmuyor demektir.
+    # Discrimination PER CRITERION. A single criterion can stay constant while the
+    # overall average looks variable; that means the criterion measures nothing.
     per_criterion_values: dict[str, set[float]] = {}
     for row in scored:
         for key, value in (row.get("judge_scores") or {}).items():
@@ -853,19 +856,19 @@ def score_judge(
         key for key, values in per_criterion_values.items() if len(values) <= 1
     )
 
-    # Ayirt etmeyen bir yargic, yuksek bir ortalama uretse bile ise
-    # yaramaz. Bunu SOYLEMEK gerekir; kullanici sayiya bakip karar verir.
+    # A judge that does not discriminate is useless even if it produces a high
+    # average. That NEEDS TO BE SAID; the user looks at the number and decides.
     summary["degenerate"] = len(distinct) <= 1
 
-    # Hukum BURADA verilmez. Puanlardan cikan sinyaller kaydedilir;
-    # yargicin kimligi ve pozisyon takasi gozlemleri geri okunduktan
-    # SONRA `apply_judge_validity` hepsini birlikte degerlendirir.
-    # Iki yerde hukum verilseydi biri digerinden sapardi.
+    # The verdict is NOT given HERE. The signals from the scores are recorded;
+    # AFTER the judge's identity and the position swap observations are read back,
+    # `apply_judge_validity` evaluates them all together.
+    # If the verdict were given in two places, one would drift from the other.
     return apply_judge_validity(summary)
 
 
-# Yargic gecerlilik hukumleri. Uc degerli olmasi kasitli: "olculmedi"
-# ile "gecti" ayni sey degildir ve tek bir bayrak ikisini ayiramaz.
+# Judge validity verdicts. Being three-valued is deliberate: "not measured" and
+# "passed" are not the same thing, and a single flag cannot tell them apart.
 JUDGE_TRUSTED = "trusted"
 JUDGE_UNVERIFIED = "unverified"
 JUDGE_UNTRUSTED = "untrusted"
@@ -874,42 +877,41 @@ CHECK_PASSED = "passed"
 CHECK_FAILED = "failed"
 CHECK_NOT_MEASURED = "not_measured"
 
-# Altin cevabin modelin cevabindan ne kadar yuksek puanlanmasi
-# beklendigi - olcek genisliginin orani olarak. 1-5 olceginde 0.05,
-# 0.2 puan eder.
+# How much higher the gold answer is expected to be scored than the model's answer
+# - as a fraction of the scale width. On a 1-5 scale 0.05 is
+# 0.2 points.
 REFERENCE_GAP_RATIO = 0.05
 
 
 def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
-    """Yargicin kendi gecerliligi: tek yerde, uc degerli hukum.
+    """The judge's own validity: in one place, a three-valued verdict.
 
-    Neden uc degerli
+    Why three-valued
     ----------------
-    Once `trustworthy` tek bir boolean'di ve yalnizca IKI seye bakiyordu:
-    puanlar ayirt ediyor mu, cevaplar okunabiliyor mu. Ikisi de gecince
-    "guvenilir" diyordu.
+    At first `trustworthy` was a single boolean and looked at only TWO things:
+    whether the scores discriminate and whether the answers can be read. When both
+    passed it said "trustworthy".
 
-    Ama olcmedigimiz seyler vardi. 21 yargic uzerinde yapilan calisma
-    (arXiv 2606.19544), tekrar-testi guvenilirligi >0.95 olan iki
-    URETIM yargicinda ciddi pozisyon yanliligi buldu. Yani gecen
-    testlerin hepsini gecip yine de yanli olmak mumkundur.
+    But there were things we did not measure. A study on 21 judges
+    (arXiv 2606.19544) found serious position bias in two PRODUCTION judges with
+    test-retest reliability >0.95. So it is possible to pass all the tests and
+    still be biased.
 
-    Bir boolean bunu anlatamaz. `untrusted` "bir kontrol DUSTU",
-    `unverified` "hicbir kontrol dusmedi ama hepsi OLCULMEDI",
-    `trusted` "hepsi olculdu ve gecti" demektir. Ortadaki degeri
-    yukariya yuvarlamak, olculmemis bir seyi olculmus gibi sunmak
-    olurdu.
+    A boolean cannot express this. `untrusted` means "a check FAILED",
+    `unverified` "no check failed but NOT all were MEASURED",
+    `trusted` "all were measured and passed". Rounding the middle value up would
+    present something unmeasured as measured.
 
-    Bu fonksiyon IDEMPOTENTTIR: gozlemler geri okunmadan once bir kez,
-    okunduktan sonra bir kez daha cagirilir ve ikincisi daha fazla
-    kontrolle ayni sonucu uretir.
+    This function is IDEMPOTENT: it is called once before the observations are
+    read back and once more after, and the second call produces the same result
+    with more checks.
     """
     checks: list[dict[str, Any]] = []
 
-    # Her kontrol iki bicimde anlatilir: `detail` (ASCII Turkce cumle; API
-    # istemcileri ve eski arayuz icin yedek) ve `code` + `params` (arayuz
-    # cumleyi kendi dilinde, sayilari kendi bicimiyle kurar). Birden fazla
-    # gerekceli kontrolde `parts` her gerekcenin kodunu sirasiyla tasir.
+    # Each check is described in two forms: `detail` (an ASCII Turkish sentence; a
+    # fallback for API clients and the old UI) and `code` + `params` (the UI builds
+    # the sentence in its own language, with the numbers in its own format). For a
+    # check with several reasons, `parts` carries the code of each reason in order.
     def add(
         name: str,
         status: str,
@@ -929,7 +931,7 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
             check["parts"] = parts
         checks.append(check)
 
-    # 1. Ayirt etme: her seye ayni puani veren yargic hicbir sey olcmez.
+    # 1. Discrimination: a judge that gives everything the same score measures nothing.
     if summary.get("mean") is None:
         add(
             "discrimination",
@@ -963,7 +965,7 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
             {"distinct_scores": summary.get("distinct_scores")},
         )
 
-    # 2. Okunabilirlik.
+    # 2. Readability.
     rate = summary.get("parse_failure_rate")
     if rate is None:
         add(
@@ -991,10 +993,9 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
             {"unreadable_fraction": rate},
         )
 
-    # 3. Referans ayirt etmesi. Bu kontrol modul aciklamasinda VAAT
-    #    EDILIYOR ama hicbir yerde YAPILMIYORDU: `reference_mean`
-    #    hesaplaniyor, ekranda gosteriliyor ve modelin ortalamasiyla
-    #    hic karsilastirilmiyordu.
+    # 3. Reference discrimination. This check was PROMISED in the module
+    #    description but was NOT DONE anywhere: `reference_mean` was computed and
+    #    shown on screen, and was never compared with the model's mean.
     reference_mean = summary.get("reference_mean")
     model_mean = summary.get("mean")
     scale = summary.get("scale")
@@ -1032,13 +1033,13 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
                 {"gap_delta": round(gap, 2)},
             )
 
-    # 4. Pozisyon yanliligi. Olculmediyse "gecti" SAYILMAZ.
+    # 4. Position bias. If it was not measured it does NOT COUNT as "passed".
     #
-    #    Az ciftle (underpowered) ya da ciftlerin cogu okunamadan yapilan
-    #    olcum de "gecti" SAYILMAZ: 8 ciftin 7'si okunamazken kalan TEK
-    #    ciftle "gecti" deniyordu. Yanlilik goruldugunde ise az ornek
-    #    olsa bile DUSER - temkinli yon budur; "gecti" demek icin yeterli
-    #    kanit gerekir, "dustu" demek icin gerekmez.
+    #    A measurement with few pairs (underpowered) or with most pairs unreadable
+    #    does NOT COUNT as "passed" either: with 7 of 8 pairs unreadable, "passed"
+    #    was being said based on the ONE remaining pair. When bias is seen, however,
+    #    it FAILS even with few examples - that is the cautious direction; saying
+    #    "passed" needs enough evidence, saying "failed" does not.
     position = summary.get("position")
     if not isinstance(position, dict) or not position.get("measured"):
         add(
@@ -1064,10 +1065,10 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
         }
         if position.get("position_biased") or position.get("inconsistent"):
             detail = " ".join(position.get("warnings") or [])
-            # Gerekceler pozisyon olcumunun kendi uyari kodlarindan gelir;
-            # az kanitla yapilan olcumde sona cekince eklenir. Kodsuz (eski)
-            # bir olcumde gerekceler kurulamaz: `parts` bos kalir ve arayuz
-            # genel `position_failed` cumlesini kullanir.
+            # The reasons come from the position measurement's own warning codes;
+            # they are added when it is pulled to the end with too little evidence.
+            # For a measurement without codes (old) the reasons cannot be built:
+            # `parts` stays empty and the UI uses the generic `position_failed` sentence.
             parts = [
                 item
                 for item in position.get("warning_items") or []
@@ -1107,11 +1108,11 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
                 },
             )
 
-    # 5. Insan uyumu. Bu kontrol ayri bir islemle doldurulur
-    #    (bkz. services/judge_agreement); burada yalnizca VARLIGI
-    #    sorgulanir - yoksa olculmemis sayilir. Az maddeyle (underpowered,
-    #    `agreement.MIN_ITEMS` altinda) hesaplanan kappa gurultudur:
-    #    tabani gecse bile "gecti" SAYILMAZ; tabanin altindaysa duser.
+    # 5. Human agreement. This check is filled by a separate operation
+    #    (see services/judge_agreement); here only its PRESENCE is checked
+    #    - if missing it counts as not measured. A kappa computed on few items
+    #    (underpowered, below `agreement.MIN_ITEMS`) is noise: it does NOT COUNT as
+    #    "passed" even if it clears the floor; below the floor it fails.
     human = summary.get("human_agreement")
     if not isinstance(human, dict) or human.get("kappa") is None:
         add(
@@ -1132,8 +1133,8 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
             "human_below_floor",
             {
                 "kappa": human["kappa"],
-                # Sozel karsilik (`agreement.interpret`) ASCII Turkce'dir;
-                # arayuz onu kendi dilindeki etikete cevirir.
+                # The verbal interpretation (`agreement.interpret`) is ASCII Turkish;
+                # the UI translates it to the label in its own language.
                 "interpretation": human.get("interpretation"),
                 "floor": human.get("floor"),
                 "raw_agreement_fraction": human.get("raw_agreement") or 0,
@@ -1185,20 +1186,21 @@ def apply_judge_validity(summary: dict[str, Any]) -> dict[str, Any]:
     else:
         summary.pop("warnings", None)
         summary.pop("warning", None)
-    # TEK kaynaktan turetilir. Ayri bir kosulla hesaplansaydi hukumle
-    # bayrak zamanla ayrisirdi - bu depoda tekrar eden hata sinifi.
+    # Derived from ONE source. If it were computed with a separate condition, the
+    # verdict and the flag would drift apart over time - the recurring bug class
+    # in this repository.
     summary["trustworthy"] = verdict == JUDGE_TRUSTED
     return summary
 
 
-# Kayip tanimlari. Egitimdeki `eval/loss` (SFT, varsayilan
-# train_on_completions_only) YALNIZCA yanit tokenlari uzerindedir. Eski
-# degerlendirme kosturucusu kaybi istem DAHIL tum dizi uzerinde
-# hesapliyordu ve ikisi ayni adla (`eval_loss`) gorunuyordu: canli
-# kosuda degerlendirme 3.92, egitim 2.94 - karsilastirilamaz iki sayi.
-# Kosturucu artik her satira `loss_scope` yazar. `completion` kapsamli
-# kayip `eval_loss` adini tasir; kapsami bilinmeyen (eski) kayip AYRI bir
-# adla raporlanir ki ayni ad iki farkli sayiyi gostermesin.
+# Loss definitions. `eval/loss` in training (SFT, default
+# train_on_completions_only) is ONLY over the response tokens. The old evaluation
+# runner computed the loss over the whole sequence INCLUDING the prompt, and both
+# appeared under the same name (`eval_loss`): in a live run evaluation 3.92,
+# training 2.94 - two numbers that cannot be compared.
+# The runner now writes `loss_scope` on every row. The `completion`-scoped loss
+# carries the name `eval_loss`; a loss with an unknown scope (old) is reported under
+# a SEPARATE name so the same name does not show two different numbers.
 LOSS_SCOPE_COMPLETION = "completion"
 LOSS_DEFINITIONS = {
     "eval_loss": (
@@ -1234,9 +1236,8 @@ def score_llm(
     if references and len(references) == len(hypotheses):
         results["exact_match"] = mc.exact_match(references, hypotheses)
         results["rouge_l"] = mc.rouge_l(references, hypotheses)
-        # Ikisi de ORNEK BASINA puanlarin ortalamasidir; yeniden ornekleme
-        # puanlarin uzerinde yapilir. ROUGE-L'in LCS'i boylece 1000 kez
-        # degil BIR kez hesaplanir.
+        # Both are means of PER-EXAMPLE scores; resampling is done on the scores.
+        # This way ROUGE-L's LCS is computed ONCE, not 1000 times.
         per_item_match = [
             1.0 if reference.strip() == hypothesis.strip() else 0.0
             for reference, hypothesis in zip(references, hypotheses, strict=True)
@@ -1245,9 +1246,9 @@ def score_llm(
         intervals["rouge_l"] = unc.bootstrap_mean_ci(mc.rouge_l_scores(references, hypotheses))
         methods["exact_match"] = "bootstrap"
         methods["rouge_l"] = "bootstrap"
-        # Normalize puan (ASR'deki WER gibi AYRI): buyuk/kucuk harf ve noktalama
-        # farki yok sayilir. Ham ROUGE-L "Ankara." ile "ankara"yi eslestirmez;
-        # Turkce Dolly kiyaslamasinda ham 0,270, normalize ~0,32 (2026-10-13).
+        # Normalized score (SEPARATE, like WER in ASR): case and punctuation
+        # differences are ignored. Raw ROUGE-L does not match "Ankara." with "ankara";
+        # in the Turkish Dolly comparison raw 0.270, normalized ~0.32 (2026-10-13).
         folded_refs = [mc.normalize_text(text) for text in references]
         folded_hyps = [mc.normalize_text(text) for text in hypotheses]
         folded_match = [
@@ -1264,34 +1265,34 @@ def score_llm(
 
     intervals[loss_key] = unc.bootstrap_mean_ci(losses)
     methods[loss_key] = "bootstrap"
-    # Perplexity kaybin exp'idir. exp MONOTONDUR: yuzdelikli araligin
-    # uclari da exp'lenince perplexity'nin araligi cikar. Ayrica bootstrap
-    # kosturmak gereksiz ve YANILTICI olurdu - iki ayri aralik birbirini
-    # tutmayabilirdi.
+    # Perplexity is the exp of the loss. exp is MONOTONIC: exponentiating the ends
+    # of the percentile interval gives the perplexity interval. Running a separate
+    # bootstrap would be unnecessary and MISLEADING - two separate intervals might
+    # not agree with each other.
     loss_interval = intervals[loss_key]
     if loss_interval is not None:
         low, high = loss_interval
         intervals[perplexity_key] = (mc.perplexity(low), mc.perplexity(high))
-        # Dilden bagimsiz gosterim; arayuz metni koddan kurar (eskiden
-        # "eval_loss araliginin exp'i" Ingilizce arayuzde Turkce gorunuyordu).
+        # Language-independent display; the UI builds the text from the code
+        # (previously "eval_loss araliginin exp'i" showed up in Turkish in the English UI).
         methods[perplexity_key] = f"exp({loss_key})"
 
     results["confidence"] = unc.summarize(
         sample_count=len(predictions), intervals=intervals, methods=methods
     )
-    # LLM-as-judge acikken tahminler `judge_score` tasir. `exact_match`
-    # ve ROUGE-L talimat takibi icin zayif vekillerdir; rubrikli puan
-    # onlarin yanina KONUR, yerlerine gecmez.
+    # With LLM-as-judge on, the predictions carry `judge_score`. `exact_match`
+    # and ROUGE-L are weak proxies for instruction following; the rubric score is
+    # put NEXT TO them, it does not replace them.
     judge_summary = score_judge(predictions, judge_criteria)
     if judge_summary is not None:
         results["judge"] = judge_summary
         if judge_summary.get("mean") is not None:
             results["judge_score"] = judge_summary["mean"]
-        # Yargic puaninin araligi `judge` blogunun icinde hesaplaniyor ve
-        # UST bloga hic tasinmiyordu: `judge_score` rapordaki tek
-        # ARALIKSIZ metrikti. n'i de farklidir - toplam ornek degil,
-        # PUANLANABILEN ornek sayisi (okunamayan cevaplar ortalamaya
-        # girmez). Kanit satiri bunu `judge.scored_count` uzerinden okur.
+        # The judge score's interval was computed inside the `judge` block and was
+        # never carried to the TOP block: `judge_score` was the only metric in the
+        # report WITHOUT AN INTERVAL. Its n is different too - not the total number of
+        # examples but the number of SCORABLE examples (unreadable answers do not
+        # enter the average). The evidence row reads this via `judge.scored_count`.
         judge_interval = ((judge_summary.get("confidence") or {}).get("intervals") or {}).get(
             "judge_score"
         )
@@ -1306,15 +1307,15 @@ def score_llm(
 
 
 def score_asr(predictions: list[dict[str, Any]], *, turkish: bool = True) -> dict[str, Any]:
-    """ASR metrikleri.
+    """ASR metrics.
 
-    `turkish`: normalize edilmis WER/CER hesaplanirken Turkce'ye ozgu
-    kurallar (I/i duzeltmesi, sayi okunusu) uygulansin mi.
+    `turkish`: whether Turkish-specific rules (I/i correction, number reading)
+    are applied when computing the normalized WER/CER.
 
-    Bu secenek EGITIM betigine baglanip degerlendirme hattina
-    baglanmamisti: ayni veri icin egitim bir WER, ayri degerlendirme
-    baska bir WER uretirdi ve kullanicinin farki aciklamasinin yolu
-    olmazdi. Iki hat ayni ayari okur.
+    This option was wired into the TRAINING script but not into the evaluation
+    pipeline: for the same data training would produce one WER, the separate
+    evaluation another, and the user would have no way to explain the
+    difference. Both pipelines read the same setting.
     """
     references = [str(p["y_true"]) for p in predictions]
     hypotheses = [str(p["y_pred"]) for p in predictions]
@@ -1328,12 +1329,12 @@ def score_asr(predictions: list[dict[str, Any]], *, turkish: bool = True) -> dic
         turkish=turkish,
     )
 
-    # WER bir oran DEGILDIR (duzenleme mesafesi / kelime sayisi, 1'i
-    # asabilir); Wilson uygun degil, bootstrap uygundur.
-    # WER/CER bir oran DEGILDIR (toplam duzenleme mesafesi / toplam
-    # kelime, 1'i asabilir); Wilson uygun degil, bootstrap uygundur. Ve
-    # ortalama olmadiklari icin kestirme de yapilamaz: her yinelemede
-    # bastan hesaplanirlar. Dort metrik AYNI orneklemleri gorur.
+    # WER is NOT a proportion (edit distance / word count, can exceed
+    # 1); Wilson is not appropriate, bootstrap is.
+    # WER/CER are NOT proportions (total edit distance / total
+    # words, can exceed 1); Wilson is not appropriate, bootstrap is. And
+    # since they are not means, no shortcut is possible either: they are
+    # recomputed from scratch on each iteration. The four metrics see the SAME resamples.
     def _asr(sample: Sequence[Any]) -> dict[str, Any]:
         return mc.asr_metrics(
             [str(p["y_true"]) for p in sample],
@@ -1341,15 +1342,15 @@ def score_asr(predictions: list[dict[str, Any]], *, turkish: bool = True) -> dic
             turkish=turkish,
         )
 
-    # `asr_metrics` dort metrigi TEK cagrida uretir; her biri icin ayri
-    # fonksiyon verilseydi ayni hesap orneklem basina dort kez kosardi.
+    # `asr_metrics` produces the four metrics in ONE call; if a separate function
+    # were given for each, the same computation would run four times per resample.
     asr_keys = [
         key for key in ("wer_raw", "cer_raw", "wer_normalized", "cer_normalized") if key in results
     ]
     intervals = unc.bootstrap_vector(predictions, _asr, asr_keys)
     if "rtf" in results:
-        # RTF toplamlarin oranidir; orneklemde her iki toplam da yeniden
-        # hesaplanir.
+        # RTF is a ratio of totals; on a resample both totals are
+        # recomputed.
         def _rtf(sample: Sequence[Any]) -> float | None:
             audio = sum(float(p.get("duration", 0) or 0) for p in sample)
             processing = sum(float(p.get("processing_seconds", 0) or 0) for p in sample)
@@ -1366,18 +1367,19 @@ def score_asr(predictions: list[dict[str, Any]], *, turkish: bool = True) -> dic
 
 
 def score_embedding(predictions: list[dict[str, Any]], k_values: list[int]) -> dict[str, Any]:
-    """Getirme metrikleri.
+    """Retrieval metrics.
 
-    Bu yolda HIC guven araligi hesaplanmiyordu: `recall@5` tek bir
-    ondalik sayi olarak gorunuyor, 30 sorguda mi 3000 sorguda mi
-    olculdugu okunamiyordu. Diger uc gorev tipinde aralik vardi; burada
-    yoktu ve farki fark eden olmamisti.
+    NO confidence interval was computed on this path: `recall@5` showed up as a
+    single decimal number, and you could not tell whether it was measured on 30
+    queries or 3000. The other three task types had intervals; this one did not,
+    and nobody had noticed the difference.
     """
 
     def _counts(rows: Sequence[Any]) -> list[int | None] | None:
-        # Toplam ilgili sayisi (getirilmeyenler dahil). Yoksa recall ve
-        # nDCG hesaplanamaz; `retrieval_metrics` yalnizca MRR ve hit_rate
-        # uretir. Getirilenlerden TAHMIN edilmez - eski sisik tanim buydu.
+        # Total number of relevant items (including those not retrieved). Without it
+        # recall and nDCG cannot be computed; `retrieval_metrics` produces only MRR
+        # and hit_rate. It is not GUESSED from the retrieved items - that was the old
+        # inflated definition.
         values = [p.get("relevant_count") for p in rows]
         if all(isinstance(v, int) and not isinstance(v, bool) for v in values):
             return values
@@ -1399,8 +1401,8 @@ def score_embedding(predictions: list[dict[str, Any]], k_values: list[int]) -> d
             for k in k_values
         }
 
-    # `retrieval_metrics` her k icin recall ve nDCG'yi birlikte uretir;
-    # metrik basina ayri cagri ayni hesabi yedi kez kosardi.
+    # `retrieval_metrics` produces recall and nDCG together for each k; a separate
+    # call per metric would run the same computation seven times.
     def _retrieval(sample: Sequence[Any]) -> dict[str, Any]:
         return mc.retrieval_metrics(
             [list(p.get("relevance", [])) for p in sample], k_values, _counts(sample)
@@ -1421,15 +1423,15 @@ def score_embedding(predictions: list[dict[str, Any]], k_values: list[int]) -> d
 
 
 def latency_metrics(predictions: list[dict[str, Any]]) -> dict[str, Any]:
-    """Cikarim gecikmesi. Kalite tek basina bir karar vermeye yetmez.
+    """Inference latency. Quality alone is not enough to make a decision.
 
-    "Bu degisiklik dogrulugu %3 artirdi ama gecikmeyi %10 yukseltti"
-    cumlesi ancak bu olcumle kurulabilir. Once yalnizca toplam sure
-    (`processing_seconds`) toplaniyordu ve hicbir yerde gosterilmiyordu;
-    siniflandirma yolunda ise hic olculmuyordu.
+    The sentence "this change raised accuracy by 3% but increased latency by 10%"
+    can only be built with this measurement. Previously only the total time
+    (`processing_seconds`) was collected and shown nowhere; on the
+    classification path it was not measured at all.
 
-    Yuzdelikler onemlidir: ortalama, birkac yavas ornegi gizler. p95 o
-    ornekleri gorunur kilar.
+    Percentiles matter: the mean hides a few slow examples. p95 makes those
+    examples visible.
     """
     samples = sorted(
         float(p["processing_seconds"])
@@ -1437,7 +1439,7 @@ def latency_metrics(predictions: list[dict[str, Any]]) -> dict[str, Any]:
         if p.get("processing_seconds") is not None
     )
     if not samples:
-        # Olculmediyse uydurulmaz.
+        # If it was not measured it is not made up.
         return {"measured": False, "sample_count": 0}
 
     def percentile(fraction: float) -> float:
@@ -1466,12 +1468,12 @@ def latency_metrics(predictions: list[dict[str, Any]]) -> dict[str, Any]:
 async def previous_version_baseline(
     session: AsyncSession, eval_run: EvaluationRun
 ) -> dict[str, Any]:
-    """AYNI gold set uzerinde olculmus bir onceki versiyonun sonuclari.
+    """Results of the previous version measured on the SAME gold set.
 
-    Arayuz bu baseline'i sunuyordu ama HICBIR gorev tipinde hesaplanmiyordu:
-    kullanici "Onceki versiyon" secip sessizce baseline'siz bir rapor
-    aliyordu. Karsilastirmanin anlamli olmasinin sarti ayni sorgu/veri
-    kumesidir, bu yuzden ayni `suite_id` uzerinden aranir.
+    The UI offered this baseline but it was computed for NO task type: the user
+    picked "Previous version" and silently got a report without a baseline. A
+    meaningful comparison requires the same query/data set, so it is looked up via
+    the same `suite_id`.
     """
     previous = (
         await session.execute(
@@ -1530,7 +1532,7 @@ async def previous_version_baseline(
 def compute_baseline(
     predictions: list[dict[str, Any]], *, kind: str, task_type: str, seed: int = 42
 ) -> dict[str, Any]:
-    """Baseline zorunlulugu (Bolum 12.3)."""
+    """Baseline requirement (Section 12.3)."""
     if kind == "none" or not predictions:
         return {"kind": kind, "available": False}
 
@@ -1575,15 +1577,15 @@ def _prediction_confidence(prediction: dict[str, Any]) -> float:
 def error_analysis(
     predictions: list[dict[str, Any]], *, task_type: str, top_n: int
 ) -> dict[str, Any]:
-    """En yanlis / en yuksek loss'lu N ornek (Bolum 12.5)."""
+    """The N most wrong / highest-loss examples (Section 12.5)."""
     if top_n <= 0 or not predictions:
         return {"top_errors": [], "by_cell": {}}
 
     if task_type == str(TaskType.TEXT_CLASSIFICATION):
         wrong = [p for p in predictions if str(p["y_true"]) != str(p["y_pred"])]
-        # "En emin yanlislar": TAHMIN EDILEN sinifin olasiligina gore.
-        # `y_score` modelin SON sinifinin olasiligidir; tahmin baska bir
-        # sinifsa siralama anlamsizdi.
+        # "Most confident wrong ones": by the probability of the PREDICTED class.
+        # `y_score` is the probability of the model's LAST class; if the prediction
+        # is another class, the ordering was meaningless.
         wrong.sort(key=lambda p: -_prediction_confidence(p))
         by_cell: dict[str, list[dict[str, Any]]] = {}
         for prediction in wrong:
@@ -1631,7 +1633,7 @@ def error_analysis(
 
 
 async def score_evaluation_run(session: AsyncSession, eval_run: EvaluationRun) -> dict[str, Any]:
-    """Tahmin dosyasini okuyup tam raporu uretir ve kaydeder."""
+    """Reads the predictions file, produces the full report and saves it."""
     from app.models.dataset import DatasetVersion
 
     suite = await get_suite(session, eval_run.suite_id)
@@ -1685,14 +1687,14 @@ async def score_evaluation_run(session: AsyncSession, eval_run: EvaluationRun) -
     else:
         results = score_llm(predictions, judge_criteria=judge_criteria)
 
-    # Yargicin kimligi puanlarin YANINA konur, onlarin YERINE degil:
-    # sayilari backend tahminlerden yeniden hesaplar, konteynerinki onu
-    # ezmez. Buraya yalnizca "bunu ne uretti" bilgisi gelir.
+    # The judge's identity is put NEXT TO the scores, not IN PLACE of them: the
+    # backend recomputes the numbers from the predictions, the container's do not
+    # override them. Only the "what produced this" information comes here.
     if judge_identity and isinstance(results.get("judge"), dict):
         merged = {**results["judge"], **judge_identity}
-        # Ham gozlemler orana CEVRILIR; konteynerin yazdigi liste
-        # rapora oldugu gibi girmez. Hesap burada yapilir ki nasil
-        # uretildigi kontrol edilebilsin.
+        # Raw observations are TURNED into a rate; the list the container wrote does
+        # not enter the report as is. The computation is done here so that how it
+        # was produced can be checked.
         probe = merged.pop("position_probe", None)
         if isinstance(probe, dict):
             position = judge.summarize_position_probe(probe.get("pairs"))
@@ -1700,11 +1702,11 @@ async def score_evaluation_run(session: AsyncSession, eval_run: EvaluationRun) -
                 position["criterion"] = probe.get("criterion")
                 position["skipped_identical"] = probe.get("skipped_identical")
                 merged["position"] = position
-        # Kimlik ve gozlemler geldikten sonra hukum YENIDEN verilir:
-        # ilk cagri pozisyon takasini ve referans farkini goremiyordu.
+        # After the identity and observations arrive the verdict is given AGAIN:
+        # the first call could not see the position swap and the reference gap.
         results["judge"] = apply_judge_validity(merged)
-        # Hic okunabilir puan yoksa `judge_score` metrigi URETILMEZ; yargic
-        # blogu yine de raporda kalir ve nedenini soyler.
+        # If there is no readable score at all, the `judge_score` metric is NOT
+        # PRODUCED; the judge block still stays in the report and says why.
         if merged.get("mean") is not None:
             results["judge_score"] = merged["mean"]
         else:
@@ -1729,19 +1731,20 @@ async def score_evaluation_run(session: AsyncSession, eval_run: EvaluationRun) -
         top_n=int(config.get("error_analysis_top_n", 50)),
     )
 
-    # Gecikme her gorev tipi icin ayni yerden gelir; kalite metrikleriyle
-    # birlikte saklanir ki karsilastirma ikisini birden gosterebilsin.
+    # Latency comes from the same place for every task type; it is stored together
+    # with the quality metrics so the comparison can show both.
     results["latency"] = latency_metrics(predictions)
-    # Olcumun hassasiyeti (yurutucu kosuya yazar): rapor gosterir, terfi kapisi
-    # ve onceki versiyon karsilastirmasi ayni hassasiyeti arar.
+    # Precision of the measurement (the executor writes it to the run): the report
+    # shows it, the promotion gate and the previous-version comparison look for the
+    # same precision.
     precision = (eval_run.target_json or {}).get("precision")
     if isinstance(precision, dict):
         results["precision"] = precision
 
-    # Kanit blogu: her metrigin yaninda nereden geldigi. Bu blok olmadan
-    # iki sonuc yan yana konulabiliyor ama AYNI veriyle olculduklari
-    # kanitlanamiyordu - `split_hash` ve suite kimligi sonuca hic
-    # tasinmiyordu.
+    # Evidence block: next to each metric, where it comes from. Without this block
+    # two results could be put side by side, but it could not be proven that they
+    # were measured on the SAME data - `split_hash` and the suite identity were
+    # never carried into the result.
     suite_version_value = ev.suite_version(
         task_type=suite.task_type,
         modality=suite.modality,
@@ -1753,10 +1756,10 @@ async def score_evaluation_run(session: AsyncSession, eval_run: EvaluationRun) -
             select(DatasetVersion).where(DatasetVersion.id == suite.dataset_version_id)
         )
     ).scalar_one_or_none()
-    # OLCULEN bolum kanit baglamina yazilir. Eskiden kosturucu olmayan bir
-    # bolumde sessizce validation'a (yoksa train'e) dusuyordu ve kanit
-    # "tam" gorunuyordu; artik kosturucu durur (bkz. evaluate.py) ve
-    # baglam hangi bolumun kac satirindan kacinin olculdugunu soyler.
+    # The MEASURED split is written to the evidence context. Previously, on a split
+    # that did not exist, the runner silently fell back to validation (else train)
+    # and the evidence looked "complete"; now the runner stops (see evaluate.py)
+    # and the context says how many of how many rows of which split were measured.
     split_name = eval_split(config)
     results["evidence"] = ev.build(
         results,
@@ -1776,9 +1779,9 @@ async def score_evaluation_run(session: AsyncSession, eval_run: EvaluationRun) -
     eval_run.status = str(EvaluationStatus.COMPLETED)
     eval_run.finished_at = utcnow()
 
-    # Metrik satirlari ile kanit satirlari AYNI anahtar kumesinden
-    # uretilir. Iki ayri kosul olsaydi biri digerinden sapar ve kaniti
-    # olmayan bir metrik veritabaninda gorunurdu.
+    # Metric rows and evidence rows are produced from the SAME key set. If there
+    # were two separate conditions, one would drift from the other and a metric
+    # without evidence would show up in the database.
     for key in ev.metric_keys(results):
         session.add(EvaluationMetric(eval_run_id=eval_run.id, key=key, value=float(results[key])))
     for name, subgroup in (results.get("subgroups") or {}).items():
@@ -1797,9 +1800,9 @@ async def score_evaluation_run(session: AsyncSession, eval_run: EvaluationRun) -
     return results
 
 
-# Degerlendirme hatti UCTAN UCA su gorev tiplerini kosabilir. Sart cift
-# tarafli: kosturucu (`training/evaluation/evaluate.py`) o tip icin bir
-# tahmin uretebilmeli VE backend o tahmini puanlayabilmeli.
+# The evaluation pipeline can run these task types END TO END. The condition is
+# two-sided: the runner (`training/evaluation/evaluate.py`) must be able to produce
+# a prediction for that type AND the backend must be able to score that prediction.
 EVALUABLE_TASK_TYPES = frozenset(
     {
         str(TaskType.TEXT_CLASSIFICATION),
@@ -1808,11 +1811,11 @@ EVALUABLE_TASK_TYPES = frozenset(
     }
 )
 
-# Kosulamayan her tip ve NEDENI. Eskiden `evaluate.py` tanimadigi her tipi
-# sessizce `evaluate_llm`'e yolluyordu; sohbet alani olmayan bir veri
-# setinde bu `apply_chat_template([])` -> IndexError ile duruyordu.
-# Kullanici genel bir "basarisiz oldu" goruyordu. Set olusturma artik
-# NEDENIYLE reddeder.
+# Every type that cannot be run and the REASON. Previously `evaluate.py` silently
+# sent every type it did not know to `evaluate_llm`; on a dataset without a chat
+# field this stopped with `apply_chat_template([])` -> IndexError.
+# The user saw a generic "failed". Suite creation now rejects it WITH THE
+# REASON.
 UNSUPPORTED_EVAL_REASONS: dict[str, str] = {
     str(TaskType.LLM_PREFERENCE): (
         "Tercih verisi (prompt/chosen/rejected) tek bir referans yanit vermez; "
@@ -1842,7 +1845,7 @@ UNSUPPORTED_EVAL_REASONS: dict[str, str] = {
 
 
 def assert_evaluable(task_type: str) -> None:
-    """Bu gorev tipi icin degerlendirme kosulabilir mi? Degilse NEDENINI soyler."""
+    """Can evaluation run for this task type? If not, it says WHY."""
     if task_type in EVALUABLE_TASK_TYPES:
         return
     reason = UNSUPPORTED_EVAL_REASONS.get(task_type)
@@ -1855,8 +1858,8 @@ def assert_evaluable(task_type: str) -> None:
                 "evaluable": sorted(EVALUABLE_TASK_TYPES),
             },
         )
-    # Ne desteklenen ne de bilinen bir tip: `task_type` serbest metindi ve
-    # "muz-siniflandirma" gibi bir deger kabul ediliyordu.
+    # Neither a supported nor a known type: `task_type` was free text and a value
+    # like "muz-siniflandirma" was accepted.
     raise ValidationError(
         f"'{task_type}' bilinen bir gorev tipi degil.",
         code="unknown_task_type",
@@ -1869,10 +1872,10 @@ def assert_evaluable(task_type: str) -> None:
 
 
 def assert_judge_config(task_type: str, metric_config: dict[str, Any]) -> None:
-    """Yargic acikken yapilandirmasi TUTARLI olmali.
+    """With the judge on, its configuration must be CONSISTENT.
 
-    Yargic yalnizca uretken gorevlerde anlamlidir: siniflandirmada zaten
-    dogru/yanlis vardir ve rubrikli bir puan ekleme degil GURULTU olur.
+    The judge is meaningful only for generative tasks: classification already has
+    right/wrong, and a rubric score would be NOISE, not an addition.
     """
     raw = metric_config.get("judge")
     if not isinstance(raw, dict) or not raw.get("enabled"):
@@ -1889,7 +1892,7 @@ def assert_judge_config(task_type: str, metric_config: dict[str, Any]) -> None:
             "(judge.base_model_id veya judge.model_ref).",
             code="judge_model_required",
         )
-    # Rubrik ve olcek dogrulamasi tek yerde: `judge.resolve`.
+    # Rubric and scale validation in one place: `judge.resolve`.
     judge.resolve({**metric_config, "judge": {**raw}}, model_ref="dogrulama")
 
 
@@ -1897,20 +1900,20 @@ DEFAULT_EVAL_SPLIT = "test"
 
 
 def eval_split(metric_config: dict[str, Any] | None) -> str:
-    """Setin olctugu bolum; kosturucuya giden deger ile AYNI kaynak."""
+    """The split the suite measures; the SAME source as the value sent to the runner."""
     return str((metric_config or {}).get("split") or DEFAULT_EVAL_SPLIT)
 
 
 async def assert_split_available(
     session: AsyncSession, dataset_version_id: uuid.UUID, metric_config: dict[str, Any]
 ) -> None:
-    """Istenen bolum veri setinde VAR ve BOS DEGIL mi.
+    """Whether the requested split EXISTS in the dataset and is NOT EMPTY.
 
-    Eskiden kosturucu olmayan bir bolumu (`holdout`) ya da bos bir `test`
-    bolumunu SESSIZCE validation'la, o da yoksa TRAIN ile degistiriyordu:
-    egitim verisi olculup "test sonucu" diye raporlanabiliyordu. Bolum
-    sayilari dogrulama hattindan biliniyorsa hata TIKLAMA ANINDA verilir;
-    bilinmiyorsa kosturucu ayni kurali uygular ve kosuyu durdurur.
+    Previously the runner SILENTLY replaced a split that did not exist (`holdout`)
+    or an empty `test` split with validation, and if that was missing too, with
+    TRAIN: training data could be measured and reported as a "test result". If the
+    split counts are known from the validation pipeline, the error is given AT
+    CLICK TIME; if not, the runner applies the same rule and stops the run.
     """
     from app.models.dataset import DatasetVersion
 
@@ -1934,7 +1937,7 @@ async def assert_split_available(
     )
 
 
-# Degerlendirme betiginin okudugu calisma ayarlari (training/evaluation/evaluate.py).
+# Run settings the evaluation script reads (training/evaluation/evaluate.py).
 RUN_SETTING_FIELDS: tuple[str, ...] = (
     "seed",
     "max_seq_length",
@@ -1946,10 +1949,11 @@ RUN_SETTING_FIELDS: tuple[str, ...] = (
 
 
 def run_settings(metric_config: dict[str, Any]) -> dict[str, Any]:
-    """Setin calisma ayarlari, varsayilanlarla dolu ve dogrulanmis.
+    """The suite's run settings, filled with defaults and validated.
 
-    Gecersiz deger (or. batch 0) set olusturulurken 422 ile reddedilir;
-    kosuda betik kendi varsayilanina sessizce dusmez, etkin deger yazilir.
+    An invalid value (e.g. batch 0) is rejected with 422 when the suite is created;
+    during the run the script does not silently fall back to its own default, the
+    effective value is written.
     """
     from pydantic import ValidationError as PydanticValidationError
 
@@ -1983,8 +1987,8 @@ async def create_suite(
     user_id: uuid.UUID,
 ) -> EvaluationSuite:
     assert_evaluable(task_type)
-    # Yargic yapilandirmasi SET OLUSTURULURKEN dogrulanir. Kosu anina
-    # birakilirsa kullanici hatayi ancak model yuklendikten sonra gorur.
+    # The judge configuration is validated WHEN THE SUITE IS CREATED. If left to run
+    # time, the user would only see the error after the model has loaded.
     assert_judge_config(task_type, metric_config)
     run_settings(metric_config)
     await assert_split_available(session, dataset_version_id, metric_config)
@@ -2018,20 +2022,20 @@ async def create_suite(
     return suite
 
 
-# Degerlendirme varsayilani: modelin SUNULDUGU hassasiyet. Oturum (vLLM,
-# transformers), birlestirilmis safetensors ve GGUF adaptoru bf16 tabana
-# takar; olcum de oyle yapilir. Eskiden CUDA'da taban 4-bit yukleniyordu
-# ("egitimle ayni"): QLoRA adaptoru 4-bit tabanda 1,000, sunulan bf16 tabanda
-# 0,470 ROUGE-L aldi ve terfi kapisi 1,000'i goruyordu (canli, 2026-10-09).
-# Kullanicinin ACIK secimi degistirilmez; bellek yetmezse 4-bit'e dusulur ve
-# bu nedeniyle kayda yazilir.
+# Evaluation default: the precision the model is SERVED in. The session (vLLM,
+# transformers), merged safetensors and the GGUF adapter attach to a bf16 base;
+# the measurement is done the same way. Previously the base was loaded in 4-bit on
+# CUDA ("same as training"): a QLoRA adapter got 1.000 ROUGE-L on the 4-bit base and
+# 0.470 on the served bf16 base, and the promotion gate saw 1.000 (live, 2026-10-09).
+# The user's EXPLICIT choice is not changed; if memory is not enough it falls back to
+# 4-bit and that is written to the record with the reason.
 SERVED_QUANTIZATION = "none"
 QUANTIZED_FALLBACK = "4bit-nf4"
 AUTO_QUANTIZATION = "auto"
-# Sunulan hassasiyetle degerlendirilen gorev tipleri (tabani quantize
-# yuklenebilen yalnizca LLM yolu; siniflandirma ve ASR zaten tam hassasiyet).
+# Task types evaluated at the served precision (only the LLM path can load the base
+# quantized; classification and ASR are full precision anyway).
 PRECISION_TASKS = frozenset({str(TaskType.LLM_SFT)})
-# bf16 agirliklarin ustune uretim payi (KV, aktivasyon) ve CUDA baglami.
+# Generation headroom (KV, activations) and the CUDA context on top of the bf16 weights.
 EVAL_WEIGHT_OVERHEAD = 1.2
 EVAL_RUNTIME_MB = 1024
 BF16_BYTES_PER_PARAM = 2
@@ -2046,10 +2050,11 @@ def resolve_precision(
     capacity_mb: int | None = None,
     trained_quantization: str | None = None,
 ) -> dict[str, Any]:
-    """Olcumun hassasiyeti ve nedeni; kosuya (`target_json.precision`) yazilir.
+    """Precision of the measurement and the reason; written to the run
+    (`target_json.precision`).
 
-    `reason`: explicit (setin acik secimi), served (sunulan bf16), too_large
-    (bf16 bu kartta sigmiyor, 4-bit), no_bitsandbytes, not_applicable.
+    `reason`: explicit (the suite's explicit choice), served (served bf16), too_large
+    (bf16 does not fit on this card, 4-bit), no_bitsandbytes, not_applicable.
     """
     base = {"trained_quantization": trained_quantization}
     explicit = config.get("quantization")
@@ -2082,11 +2087,12 @@ def resolve_precision(
 
 
 def measured_precision(run: EvaluationRun, suite: EvaluationSuite | None = None) -> str | None:
-    """Kosunun olcum hassasiyeti (`none`, `4bit-nf4`...); bilinmiyorsa None.
+    """The run's measurement precision (`none`, `4bit-nf4`...); None if unknown.
 
-    Kayit 2026-10-09'dan once yoktu. O kosular setin acik secimiyle ya da
-    (secim yoksa) dugume gore varsayilanla olculurdu; acik secim varsa o
-    kullanilmistir, yoksa dugum bilinmeden hassasiyet varsayilamaz.
+    The record did not exist before 2026-10-09. Those runs were measured with the
+    suite's explicit choice or (without a choice) with the node-based default; if
+    there is an explicit choice it was used, otherwise the precision cannot be
+    assumed without knowing the node.
     """
     precision = (run.results_json or {}).get("precision") or (run.target_json or {}).get(
         "precision"
@@ -2102,11 +2108,12 @@ def measured_precision(run: EvaluationRun, suite: EvaluationSuite | None = None)
 def precision_mismatch(
     suite: EvaluationSuite, candidate: EvaluationRun, other: EvaluationRun
 ) -> dict[str, str | None] | None:
-    """Iki kosu farkli hassasiyetle mi olculdu (LLM yolunda); evet ise ikisi.
+    """Whether two runs were measured with different precision (on the LLM path);
+    if so, both.
 
-    4-bit tabanla olculen QLoRA adaptoru bf16 tabandakinden cok yuksek cikabilir
-    (canli: 1,000 / 0,470); ikisini karsilastirmak sunulan modeller hakkinda
-    hicbir sey soylemez.
+    A QLoRA adapter measured on a 4-bit base can come out much higher than on a bf16
+    base (live: 1.000 / 0.470); comparing the two says nothing about the served
+    models.
     """
     if suite.task_type not in PRECISION_TASKS:
         return None
@@ -2117,15 +2124,15 @@ def precision_mismatch(
 
 
 async def assert_quantization_runnable(session: AsyncSession, config: dict[str, Any]) -> None:
-    """Kullanici bitsandbytes isteyen bir ayari ACIKCA sectiyse ve bu
-    makinede kosamayacaksa, kuyruga almak yerine BURADA soylenir.
+    """If the user EXPLICITLY chose a setting that needs bitsandbytes and it cannot
+    run on this machine, it is said HERE instead of queueing.
 
-    Egitim on-ucusu bu kontrolu yapiyordu; degerlendirme yolunda hic yoktu.
-    Sonucu: is kuyruga giriyor, model yuklenirken `PackageNotFoundError`
-    ile dusuyor ve kullanici genel bir "basarisiz oldu" mesaji goruyordu.
+    The training preflight did this check; the evaluation path did not have it at
+    all. The result: the job entered the queue, failed with `PackageNotFoundError`
+    while loading the model, and the user saw a generic "failed" message.
     """
     if not config.get("quantization") or config.get("quantization") == AUTO_QUANTIZATION:
-        # Varsayilan zaten dugume gore cozulur; engellenecek bir sey yok.
+        # The default is resolved per node anyway; there is nothing to block.
         return
     fields = nodes.needs_bitsandbytes(config)
     if not fields:
@@ -2142,16 +2149,16 @@ async def assert_quantization_runnable(session: AsyncSession, config: dict[str, 
 
 
 async def assert_weights_present(session: AsyncSession, version: ModelVersion) -> None:
-    """Checkpoint hem BAGLI hem de HALA VAR mi.
+    """Whether the checkpoint is both LINKED and STILL EXISTS.
 
-    `assert_has_weights` yalnizca baglantinin varligina bakar. Ama
-    checkpoint SILINMIS olabilir (disk temizligi, retention politikasi):
-    baglanti kalir, nesne gider. O zaman kosu kuyruga alinir, konteyner
-    baslar, model indirilemez ve ancak orada durur.
+    `assert_has_weights` only checks that the link exists. But the checkpoint may
+    have been DELETED (disk cleanup, retention policy): the link stays, the object
+    is gone. Then the run is queued, the container starts, the model cannot be
+    downloaded, and only there does it stop.
 
-    Canli yasandi: disk temizliginden sonra bir degerlendirme baslatildi,
-    checkpoint yoktu ve hata ancak kosturucuda cikti. Kullaniciyi
-    bekletmeye gerek yok - silinmis checkpoint TIKLAMA ANINDA gorulebilir.
+    This happened live: an evaluation was started after a disk cleanup, the
+    checkpoint was gone and the error only surfaced in the runner. There is no need
+    to make the user wait - a deleted checkpoint can be seen AT CLICK TIME.
     """
     assert_has_weights(version)
     checkpoint = (
@@ -2168,17 +2175,17 @@ async def assert_weights_present(session: AsyncSession, version: ModelVersion) -
 
 
 def assert_has_weights(version: ModelVersion) -> None:
-    """Versiyonun olculebilecek AGIRLIKLARI var mi.
+    """Whether the version has WEIGHTS that can be measured.
 
-    Checkpoint'siz bir versiyon degerlendirilirse kosturucunun indirecegi
-    bir sey olmaz. Eski davranis felaketti: `evaluate.py` sessizce TABAN
-    MODELE dusuyor ve sonucu ince ayarli modelin sonucuymus gibi
-    raporluyordu. Gercekten yasandi - egitim `eval/accuracy 0.5366`
-    derken degerlendirme `accuracy 0.0` dedi ve tahminlerin hepsi
-    `LABEL_1` cikti; hic egitilmemis bir baslik olculmustu.
+    If a version without a checkpoint is evaluated, the runner has nothing to
+    download. The old behaviour was a disaster: `evaluate.py` silently fell back
+    to the BASE MODEL and reported the result as if it were the fine-tuned model's.
+    It really happened - training said `eval/accuracy 0.5366` while evaluation said
+    `accuracy 0.0` and every prediction came out as `LABEL_1`; a never-trained head
+    had been measured.
 
-    Kosuyu kuyruga almadan, TIKLAMA ANINDA reddetmek dogrudur: yanlis
-    bir sayiyi uretip kullaniciya sunmaktansa hicbir sey uretmemek.
+    Rejecting it AT CLICK TIME, without queueing the run, is right: better to
+    produce nothing than to produce a wrong number and present it to the user.
     """
     if version.source_checkpoint_id is None:
         raise ConflictError(
@@ -2190,7 +2197,7 @@ def assert_has_weights(version: ModelVersion) -> None:
         )
 
 
-# Degerlendirme kaydinda (`target_json`) yargic oturumunun kimligi.
+# Identity of the judge session in the evaluation record (`target_json`).
 JUDGE_SESSION_KEY = "judge_session"
 
 
@@ -2201,12 +2208,13 @@ async def resolve_judge_session(
     *,
     target_session_id: uuid.UUID | None = None,
 ) -> dict[str, Any] | None:
-    """Yargicin calisacagi cikarim oturumu; verilmediyse yargic konteynerde yuklenir.
+    """The inference session the judge runs on; if not given, the judge is loaded in
+    the container.
 
-    Oturum setin yargic modelini sunmali, hazir olmali ve metin uretmeli. Yalnizca
-    cikarim icin kataloglanmis yargic (NVFP4 gibi transformers'in bf16 yukleyemedigi
-    model) oturumsuz calistirilamaz: konteyner onu yukleyemez ve kosu model
-    indirildikten sonra duserdi.
+    The session must serve the suite's judge model, be ready and generate text. A
+    judge cataloged only for inference (a model transformers cannot load in bf16,
+    such as NVFP4) cannot run without a session: the container cannot load it and
+    the run would fail after the model was downloaded.
     """
     from app.models.inference import InferenceSession
     from app.services import inference
@@ -2332,8 +2340,8 @@ async def _create_target_run(
         raise ValidationError(
             "Bir model versiyonu veya checkpoint secmelisiniz.", code="target_required"
         )
-    # Mock saglayici gercek bir model yukleyip tahmin uretemez; degerlendirme
-    # sonucu uydurulmaz (Bolum 0.2 / 6.6).
+    # The mock provider cannot load a real model and produce predictions; the
+    # evaluation result is not made up (Section 0.2 / 6.6).
     if settings.compute_provider == "mock":
         raise ConflictError(
             "Degerlendirme gercek bir compute saglayici gerektirir. "
@@ -2342,7 +2350,7 @@ async def _create_target_run(
         )
 
     await assert_quantization_runnable(session, suite.metric_config_json or {})
-    # Set bu kontrolden once olusturulmus olabilir; kosu da ayni kurala uyar.
+    # The suite may have been created before this check; the run follows the same rule.
     await assert_split_available(session, suite.dataset_version_id, suite.metric_config_json or {})
 
     is_mock = False
@@ -2370,8 +2378,8 @@ async def _create_target_run(
     return run
 
 
-# Oturum hedefinde yalnizca uretim tabanli gorevler: tahmin, oturumun
-# OpenAI uyumlu ucundan gelir.
+# Only generation-based tasks on a session target: the predictions come from the
+# session's OpenAI-compatible endpoint.
 SESSION_EVALUABLE_TASKS = frozenset({"llm-sft"})
 
 
@@ -2384,11 +2392,12 @@ async def _create_session_run(
     user_id: uuid.UUID,
     other_target: bool,
 ) -> EvaluationRun:
-    """Hedefi bir cikarim oturumu olan degerlendirme.
+    """Evaluation whose target is an inference session.
 
-    Tahminler oturumun ucundan uretilir (or. NVFP4 ile BF16'yi ayni sette
-    karsilastirmak). Yanit tokenlarinin kaybi (loss) bu yolda OLCULMEZ:
-    uc logit vermez. Yargic acikken yerel yargic modeliyle aynen calisir.
+    The predictions are produced from the session's endpoint (e.g. comparing NVFP4
+    with BF16 on the same suite). The loss of the response tokens is NOT MEASURED on
+    this path: the endpoint does not return logits. With the judge on it works the
+    same with the local judge model.
     """
     from app.models.inference import InferenceSession
     from app.services import inference
@@ -2431,7 +2440,7 @@ async def _create_session_run(
 
 
 def session_target_label(run: EvaluationRun) -> str | None:
-    """Oturum hedefli kosunun okunur adi: "oturum adi · model"."""
+    """Readable name of a session-target run: "session name · model"."""
     target = run.target_json or {}
     if target.get("kind") != "inference_session":
         return None
@@ -2451,7 +2460,7 @@ async def list_runs(
 ) -> tuple[list[EvaluationRun], int]:
     stmt = select(EvaluationRun)
     count_stmt = select(func.count(EvaluationRun.id))
-    # Erisim kapsami (None = daraltma yok, yalnizca yonetici).
+    # Access scope (None = no narrowing, admin only).
     if project_ids is not None:
         stmt = stmt.where(EvaluationRun.project_id.in_(project_ids))
         count_stmt = count_stmt.where(EvaluationRun.project_id.in_(project_ids))
@@ -2486,7 +2495,7 @@ async def model_name_for_version(session: AsyncSession, version_id: uuid.UUID) -
     return f"{model.name} v{version.version_no}"
 
 
-# --- Set silme ---------------------------------------------------------------
+# --- Suite deletion -----------------------------------------------------------
 
 ACTIVE_RUN_STATUSES = (str(EvaluationStatus.QUEUED), str(EvaluationStatus.RUNNING))
 
@@ -2505,16 +2514,17 @@ async def suite_run_counts(
 
 
 async def delete_suite(session: AsyncSession, suite: EvaluationSuite) -> dict[str, int]:
-    """Seti, kosularini, metriklerini ve kosu dosyalarini KALICI siler.
+    """PERMANENTLY deletes the suite, its runs, metrics and run files.
 
-    - Gold set silinmez: terfi kapisi ona bakar; once gold isareti kaldirilir
-      (ya da baska bir set gold yapilir). Sessizce silmek kapiyi kapatirdi.
-    - Kuyrukta/kosan degerlendirmesi olan set silinmez (konteyner yazarken
-      kaydi silmek yarim dosya ve yetim is birakir).
-    - Kosularin tahmin ve yargic dosyalari (`evaluations/<kosu>/`) silinir.
-      Etiketleme projeleri kaynak kosuya isaretci tutar; o isaretci bosalir.
-    - Setin veri seti versiyonu SILINMEZ (veri seti ayri silinir; artik
-      bu sete bagli olmadigi icin silinebilir).
+    - A gold suite is not deleted: the promotion gate looks at it; the gold mark
+      must be removed first (or another suite made gold). Deleting it silently
+      would close the gate.
+    - A suite with a queued/running evaluation is not deleted (deleting the record
+      while the container writes leaves a partial file and an orphan job).
+    - The runs' prediction and judge files (`evaluations/<run>/`) are deleted.
+      Labeling projects keep a pointer to the source run; that pointer is cleared.
+    - The suite's dataset version is NOT DELETED (the dataset is deleted
+      separately; it can be deleted since it is no longer tied to this suite).
     """
     if suite.is_gold:
         raise ConflictError(
@@ -2540,7 +2550,7 @@ async def delete_suite(session: AsyncSession, suite: EvaluationSuite) -> dict[st
         removed_objects += await storage.delete_prefix(
             settings.s3_bucket_artifacts, f"evaluations/{run.id}/"
         )
-    # Kosular ve metrikler veritabaninda kaskadla gider (ON DELETE CASCADE).
+    # Runs and metrics go with a database cascade (ON DELETE CASCADE).
     await session.delete(suite)
     await session.flush()
     return {"runs_deleted": len(runs), "objects_deleted": removed_objects}

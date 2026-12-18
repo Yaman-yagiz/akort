@@ -7,14 +7,14 @@ import { globalRoleOptions, roleTitle } from '@/lib/roles'
 import type { User } from '@/lib/types'
 
 /**
- * Yonetici: kullanicinin adi, rolu, aktifligi ve (yerel hesapta) parolasi.
+ * Admin: the user's name, role, active state and (for a local account) password.
  *
- * Eskiden bu islemler yalnizca API ile (`PATCH /users/{id}`) yapilabiliyordu;
- * isten ayrilan birini pasife almak icin arayuzde dugme yoktu. Yalnizca
- * DEGISEN alanlar gonderilir: rol degismediyse rol degisikligi denetime
- * yazilmaz. Pasif kullanicinin oturumu da API token'i da hemen reddedilir;
- * yonetici parolayi sifirlarsa kullanicinin butun oturumlari kapanir. Son
- * yoneticiyi pasife alma ya da rolunu dusurme sunucuda reddedilir.
+ * These actions used to be possible only through the API (`PATCH /users/{id}`);
+ * there was no button in the UI to deactivate someone who left. Only CHANGED
+ * fields are sent: if the role did not change, no role change is written to the
+ * audit log. An inactive user's session and API token are rejected at once; if an
+ * admin resets the password, all of the user's sessions are closed. Deactivating
+ * or demoting the last admin is rejected by the server.
  */
 export function EditUserDialog({
   user,
@@ -27,8 +27,8 @@ export function EditUserDialog({
 }) {
   const { t } = useTranslation()
   const [name, setName] = useState('')
-  // Kuresel roller (birden fazla olabilir: ornegin arastirmaci + guvenlik denetcisi).
-  // Pencere acikken (yalnizca kullanici yoneticisi acar) rol listesi istenir.
+  // Global roles (there can be several: e.g. researcher + security auditor).
+  // The role list is requested while the dialog is open (only a user admin opens it).
   const { data: roleRecords } = useRoles(user !== null)
   const [roles, setRoles] = useState<string[]>([])
   const [active, setActive] = useState(true)

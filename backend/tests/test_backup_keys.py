@@ -1,9 +1,9 @@
-"""Yedekteki sirlarin bu .env ile cozulup cozulemeyecegi (scripts/lib_keys.sh).
+"""Whether the secrets in a backup can be decrypted with this .env (scripts/lib_keys.sh).
 
-Anahtar ayrimindan sonra saklanan sirlari ENCRYPTION_KEY sifreler; yedek
-manifesti yalnizca SECRET_KEY'in izini tasiyordu. Ayni SECRET_KEY ama farkli
-bir ENCRYPTION_KEY ile geri yukleme denetimden gecip sirlari okunamaz
-birakirdi.
+After the key split, stored secrets are encrypted with ENCRYPTION_KEY; the backup
+manifest only carried SECRET_KEY's fingerprint. A restore with the same SECRET_KEY
+but a different ENCRYPTION_KEY would pass the check and leave the secrets
+unreadable.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def _run(script: str, **env: str) -> str:
         ["bash", "-c", f'. "{LIB}"; {script}'],  # noqa: S607
         capture_output=True,
         text=True,
-        # shasum Arch'ta /usr/bin/core_perl altindadir; PATH aynen gecer.
+        # On Arch shasum lives under /usr/bin/core_perl; PATH is passed as is.
         env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **env},
         check=False,
         timeout=10,
@@ -52,7 +52,7 @@ def test_the_encryption_master_follows_the_platform_rule() -> None:
 
 
 def test_a_different_encryption_key_is_caught_even_with_the_same_secret_key() -> None:
-    """Hatanin kendisi: eski denetim yalnizca SECRET_KEY'e bakiyordu."""
+    """The bug itself: the old check only looked at SECRET_KEY."""
     backup = {"enc_fp": _fingerprint(NEW), "secret_fp": _fingerprint(OLD)}
     assert _matches(**backup, SECRET_KEY=OLD, ENCRYPTION_KEY=NEW)
     assert not _matches(**backup, SECRET_KEY=OLD, ENCRYPTION_KEY=OTHER)
@@ -64,8 +64,8 @@ def test_the_previous_encryption_key_still_decrypts_after_rotation() -> None:
 
 
 def test_a_backup_from_before_key_separation_is_checked_against_secret_key() -> None:
-    """Eski manifestte encryption_key_fingerprint yoktur; sirlar SECRET_KEY ile sifreliydi
-    ve platform ENCRYPTION_KEY verildiginde de SECRET_KEY'i dener."""
+    """An old manifest has no encryption_key_fingerprint; secrets were encrypted with SECRET_KEY
+    and the platform also tries SECRET_KEY when ENCRYPTION_KEY is given."""
     assert _matches("", _fingerprint(OLD), SECRET_KEY=OLD)
     assert _matches("", _fingerprint(OLD), SECRET_KEY=OLD, ENCRYPTION_KEY=NEW)
     assert not _matches("", _fingerprint(OLD), SECRET_KEY=OTHER)
@@ -98,9 +98,9 @@ def test_both_scripts_use_the_shared_check() -> None:
 
 
 def test_the_dump_and_the_row_counts_come_from_one_snapshot() -> None:
-    """Canli sistemde ayri oturumdaki sayim tatbikati sahte uyusmazlikla dusuruyordu.
+    """On the live system the count drill in a separate session failed on a false mismatch.
 
-    Spark, 2026-10-14: egitim koserken gpu_telemetry yedekte 1487, dokumde 1486.
+    Spark, 2026-10-14: while training ran, gpu_telemetry was 1487 in the backup, 1486 in the dump.
     """
     backup = (LIB.parent / "backup.sh").read_text(encoding="utf-8")
     exported = backup.index("select pg_export_snapshot();")

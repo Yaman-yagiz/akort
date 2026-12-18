@@ -39,7 +39,7 @@ describe('VramGauge', () => {
   })
 
   it('dokum etiketleri arayuz dilinde', () => {
-    // Etiketler sabit ASCII Turkce'ydi ("Agirliklar", "Ek yuk").
+    // The labels were fixed ASCII Turkish ("Agirliklar", "Ek yuk").
     render(<VramGauge estimate={RED_ESTIMATE} />)
     expect(screen.getByText(/^Weights/)).toBeInTheDocument()
     expect(screen.getByText(/^Overhead/)).toBeInTheDocument()
@@ -55,8 +55,8 @@ describe('VramGauge', () => {
   it('somut oneri gosterir ve uygulanabilir', async () => {
     const onApply = vi.fn()
     render(<VramGauge estimate={RED_ESTIMATE} onApplySuggestion={onApply} />)
-    // Oneri sunucudan ASCII Turkce gelir; koddan ve onerilen degerden
-    // arayuz dilinde kurulur.
+    // The suggestion comes from the server in ASCII Turkish; it is built in the UI
+    // language from the code and the suggested value.
     expect(screen.getByText('Lower max_seq_length to 512.')).toBeInTheDocument()
     expect(screen.queryByText(/dusurun/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Apply/ }))

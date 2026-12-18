@@ -1,20 +1,20 @@
-"""Is konteynerlerinin gozetimi: her konteynerin yasayan bir kosucusu olur.
+"""Supervision of job containers: every container has a live runner.
 
-Sorun (docs/security.md P9): konteyner, onu baslatan kosucudan bagimsiz
-yasar. arq isi zaman asiminda ya da worker kapanirken (guncelleme, yeniden
-baslatma) kosucuyu iptal eder; konteyner ise kosmaya devam ederdi. Kimse onu
-beklemez, sonucunu kaydetmez, silmez. Spark'in paylasilan belleginde bir
-sonraki isle birlikte makineyi kilitleyebilir. Yetim tespiti yalnizca
-veritabani durumunu degistiriyordu.
+Problem (docs/security.md P9): a container lives independently of the runner that
+started it. arq cancels the runner on a job timeout or when the worker shuts down
+(update, restart); the container, however, kept running. Nobody waited for it,
+recorded its result or removed it. In Spark's shared memory it can lock up the
+machine together with the next job. Orphan detection only changed the database
+state.
 
-Iki katman:
+Two layers:
 
-1. `supervise`: kosucu konteyneri beklerken Redis'te bir kira tutar. arq
-   kosucuyu iptal ederse konteyner durdurulur (SIGTERM: egitim iptal
-   checkpoint'ini yazar; sure dolunca SIGKILL) ve is kaydi nedeniyle kapatilir.
-2. `reap_unsupervised`: kirasi olmayan isleri durdurur. Worker SIGKILL ile
-   olduyse ya da makine yeniden basladiysa birinci katman calisamaz; kira
-   kisa omurludur ve kendiliginden duser. Her iki worker dakikada bir supurur.
+1. `supervise`: while the runner waits for the container it holds a lease in Redis.
+   If arq cancels the runner, the container is stopped (SIGTERM: training writes its
+   cancel checkpoint; SIGKILL on timeout) and the job record is closed with the reason.
+2. `reap_unsupervised`: stops jobs that have no lease. If the worker died with SIGKILL
+   or the machine restarted, the first layer cannot run; the lease is
+   short-lived and expires on its own. Both workers sweep every minute.
 """
 
 from __future__ import annotations
@@ -41,22 +41,22 @@ log = get_logger(__name__)
 LEASE_PREFIX = "akort:workload-lease:"
 LEASE_TTL_SECONDS = 90
 LEASE_REFRESH_SECONDS = 30
-# Konteyner baslar baslamaz kira yazilir; aradaki anda supurucu onu sahipsiz
-# sanmasin.
+# The lease is written as soon as the container starts; the sweeper must not take it
+# for unowned in the moment in between.
 LAUNCH_GRACE_SECONDS = 120
-# SIGTERM ile SIGKILL arasi: egitim iptal checkpoint'ini yazar. Worker'larin
-# compose `stop_grace_period`'u bundan uzundur.
+# Between SIGTERM and SIGKILL: training writes its cancel checkpoint. The workers'
+# compose `stop_grace_period` is longer than this.
 STOP_GRACE_SECONDS = 30
 
 REASON_TIMEOUT = "timeout"
 REASON_WORKER_STOPPED = "worker_stopped"
 REASON_UNSUPERVISED = "unsupervised"
-# Kosucu konteyneri beklerken beklenmedik bir istisna (Docker API, veritabani)
-# aldi. Eskiden konteyner kirasi dusene kadar kosuyor, kayit "sahipsiz" diye
-# kapaniyor ve is dizini diskte kaliyordu (2026-10-09: 20,2 GB).
+# The runner got an unexpected exception (Docker API, database) while waiting for the
+# container. The container used to run until its lease expired, the record closed as
+# "unowned" and the job directory stayed on disk (2026-10-09: 20.2 GB).
 REASON_RUNNER_ERROR = "runner_error"
 
-# Kiranin sahibi: hangi worker sureci (gunluklerde ve hata ayiklamada).
+# Owner of the lease: which worker process (in logs and for debugging).
 _OWNER = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
 
@@ -71,10 +71,10 @@ async def _redis() -> Any:
 
 
 async def _hold_lease(handle: str) -> None:
-    """Kirayi yeniler. Redis'e ulasilamazsa is OLDURULMEZ; yalnizca yazilir.
+    """Renews the lease. If Redis is unreachable the job is NOT KILLED; it is only logged.
 
-    Kira dusecek olursa supurucu isi sahipsiz sanar; bu, Redis'in kendisi
-    yokken zaten calisamaz (supurucu da Redis'i okur).
+    If the lease were to expire, the sweeper would take the job for unowned; that cannot
+    run anyway while Redis itself is gone (the sweeper reads Redis too).
     """
     while True:
         try:
@@ -86,7 +86,7 @@ async def _hold_lease(handle: str) -> None:
 
 
 async def set_lease(handle: str) -> None:
-    """Kirayi bir kez yazar (uzun omurlu oturumlar: yenilemeyi cron yapar)."""
+    """Writes the lease once (long-lived sessions: the cron does the renewal)."""
     redis = await _redis()
     await redis.set(lease_key(handle), _OWNER, ex=LEASE_TTL_SECONDS)
 
@@ -98,15 +98,15 @@ async def _release(handle: str) -> None:
 
 
 async def release_lease(handle: str) -> None:
-    """Uzun omurlu isin kirasini birakir (oturum bilerek durduruldu)."""
+    """Releases the lease of a long-lived job (the session was stopped on purpose)."""
     await _release(handle)
 
 
 def interrupt_reason(started: float | None, timeout_seconds: int | None) -> str:
-    """arq iptalinin nedeni: sure siniri mi doldu, worker mi kapaniyor.
+    """Reason for the arq cancel: did the time limit run out, or is the worker stopping?
 
-    arq iki durumda da isi ayni sekilde (CancelledError) iptal eder; ayrim
-    gecen sureden yapilir.
+    arq cancels the job the same way (CancelledError) in both cases; the distinction
+    is made from the elapsed time.
     """
     if (
         started is not None
@@ -117,28 +117,28 @@ def interrupt_reason(started: float | None, timeout_seconds: int | None) -> str:
     return REASON_WORKER_STOPPED
 
 
-# (neden, arq siniri sn) -> kaydi kapatir.
+# (reason, arq limit in s) -> closes the record.
 InterruptHandler = Callable[[str, int | None], Awaitable[None]]
 
 
 def job_timeout_seconds(ctx: dict[str, Any]) -> int | None:
-    """Isi kosturan worker'in arq siniri (worker acilista ctx'e yazar)."""
+    """arq limit of the worker running the job (the worker writes it to ctx at startup)."""
     value = ctx.get("job_timeout_seconds")
     return int(value) if value else None
 
 
-# arq isinin baslangici ve siniri; konteyneri derinde baslatan kosucular
-# (RAG: bir iste birden cok konteyner) icin `supervise` buradan okur.
+# Start and limit of the arq job; `supervise` reads them from here for runners that
+# start the container deep down (RAG: several containers in one job).
 _clock: ContextVar[tuple[float, int | None] | None] = ContextVar("akort_job_clock", default=None)
 
 
 def start_clock(ctx: dict[str, Any]) -> None:
-    """arq gorevinin basinda cagrilir: zaman asimi kesintiden ayirt edilir."""
+    """Called at the start of the arq task: tells a timeout apart from an interruption."""
     _clock.set((time.monotonic(), job_timeout_seconds(ctx)))
 
 
 def record_closer(spec: RunSpec, handle: str) -> InterruptHandler:
-    """Kesilen isin kaydini kapatan geri cagirim (`supervise(on_interrupt=)`)."""
+    """Callback that closes the record of an interrupted job (`supervise(on_interrupt=)`)."""
     workload = Workload(
         handle=handle,
         job_id=str(spec.job_id),
@@ -150,8 +150,8 @@ def record_closer(spec: RunSpec, handle: str) -> InterruptHandler:
 
     async def _close(reason: str, timeout_seconds: int | None) -> None:
         await mark_interrupted(workload, reason, timeout_seconds=timeout_seconds)
-        # Normal bitiste oldugu gibi is dizini silinir: kimse onu bir daha
-        # okumayacak (checkpoint'ler S3'te) ve Spark'ta diski doldurur.
+        # As on a normal finish, the job directory is deleted: nobody will read it
+        # again (the checkpoints are in S3), and on Spark it fills the disk.
         await asyncio.to_thread(shutil.rmtree, spec.workspace_path, True)
 
     return _close
@@ -168,17 +168,18 @@ async def supervise(
     handover: bool = False,
     expected: tuple[type[BaseException], ...] = (),
 ) -> AsyncIterator[None]:
-    """Konteyneri kosucusuna baglar: baslatildiktan silinene kadar sarar.
+    """Ties the container to its runner: wraps it from start until removal.
 
-    `started`: kosucunun `time.monotonic()` baslangici; `timeout_seconds`:
-    arq'in is siniri. Ikisi zaman asimini worker kapanisindan ayirir.
+    `started`: the runner's `time.monotonic()` start; `timeout_seconds`:
+    arq's job limit. Together they tell a timeout apart from a worker shutdown.
 
-    `handover`: govde hatasiz biterse kira SILINMEZ; is (cikarim oturumu)
-    kosucudan uzun yasar ve kirayi baska biri (cron) yeniler.
+    `handover`: if the body finishes without error the lease is NOT DELETED; the job
+    (inference session) outlives the runner and someone else (the cron) renews the lease.
 
-    Govdeden cikan beklenmedik istisna da kesinti gibi ele alinir: konteyner
-    durdurulur, kayit nedeniyle kapanir, is dizini silinir. `expected`:
-    kosucunun kaydi ve konteyneri kendisi kapattigi istisnalar (dokunulmaz).
+    An unexpected exception out of the body is also handled like an interruption: the
+    container is stopped, the record is closed with the reason, the job directory is
+    deleted. `expected`: exceptions for which the runner closes the record and the
+    container itself (left alone).
     """
     clock = _clock.get()
     if started is None and clock is not None:
@@ -191,8 +192,8 @@ async def supervise(
     except asyncio.CancelledError:
         reason = interrupt_reason(started, timeout_seconds)
         log.warning("supervision.interrupted", handle=handle[:12], reason=reason)
-        # Ikinci bir iptal (worker'in kapanis suresi) durdurmayi yarida
-        # birakmasin.
+        # A second cancel (the worker's shutdown period) must not leave the stop
+        # half done.
         await asyncio.shield(
             _stop_interrupted(provider, handle, on_interrupt, reason, timeout_seconds)
         )
@@ -225,7 +226,7 @@ async def _stop_interrupted(
     try:
         await provider.terminate(handle, grace_seconds=STOP_GRACE_SECONDS)
     except Exception as exc:
-        # Durdurulamadiysa kira duser ve supurucu yeniden dener.
+        # If it could not be stopped, the lease expires and the sweeper tries again.
         log.error("supervision.terminate_failed", handle=handle[:12], error=str(exc))
     if on_interrupt is not None:
         try:
@@ -234,15 +235,15 @@ async def _stop_interrupted(
             log.error("supervision.record_failed", handle=handle[:12], error=str(exc))
 
 
-# --- Supurucu ----------------------------------------------------------------------
+# --- Sweeper -----------------------------------------------------------------------
 
 
 async def reap_unsupervised(provider: ComputeProvider | None = None) -> dict[str, int]:
-    """Kirasi olmayan isleri durdurur, geride kalan durmus konteynerleri siler.
+    """Stops jobs that have no lease and removes stopped containers left behind.
 
-    Kosan is: kira yoksa ve baslayali `LAUNCH_GRACE_SECONDS` gectiyse
-    kosucusu yoktur; durdurulur ve kaydi nedeniyle kapatilir. Durmus is:
-    kosucusu silme adimina gelemeden olmustur; yalnizca silinir.
+    A running job: if there is no lease and `LAUNCH_GRACE_SECONDS` have passed since it
+    started, it has no runner; it is stopped and its record closed with the reason. A
+    stopped job: its runner died before reaching the remove step; it is only removed.
     """
     from app.compute import get_provider
 
@@ -283,11 +284,12 @@ async def reap_unsupervised(provider: ComputeProvider | None = None) -> dict[str
     return {"stopped": stopped, "removed": removed}
 
 
-# --- Is kaydi ----------------------------------------------------------------------
+# --- Job record --------------------------------------------------------------------
 
 
-# Kaydedilen ozet cumleleri SABITTIR: arayuz onlari `services/failure_text`
-# ile taniyip iki dilde gosterir (tests/test_server_text_contract.py).
+# The stored summary sentences are FIXED: the UI recognises them with
+# `services/failure_text` and shows them in two languages
+# (tests/test_server_text_contract.py).
 TRAINING_WORKER_STOPPED = (
     "Worker durduruldu (yeniden baslatma ya da guncelleme); egitim yarida kesildi. "
     "Son checkpoint'ten devam edebilirsiniz."
@@ -313,7 +315,7 @@ JOB_RUNNER_ERROR = "Isin kosucusu beklenmedik bir hatayla durdu; is durduruldu. 
 
 
 def interrupted_message(reason: str, *, training: bool, timeout_seconds: int | None = None) -> str:
-    """Kesilen isin kaydina yazilan ozet cumlesi."""
+    """Summary sentence written to the record of an interrupted job."""
     if reason == REASON_TIMEOUT:
         hours = (
             max(1, round(timeout_seconds / 3600))
@@ -331,7 +333,7 @@ def interrupted_message(reason: str, *, training: bool, timeout_seconds: int | N
 async def mark_interrupted(
     workload: Workload, reason: str, *, timeout_seconds: int | None = None
 ) -> None:
-    """Kesilen isin kaydini nedeniyle kapatir. Zaten bitmis kayda dokunmaz."""
+    """Closes the record of an interrupted job with the reason. Leaves a finished one alone."""
     template = workload.template_key or ""
     training = not (
         template.startswith(("export-", "rag-", "inference-")) or template == "evaluation-only"
@@ -370,10 +372,10 @@ async def _close_training(
         job = await session.get(TrainingJob, job_uuid)
         if job is None or job.status not in {JobStatus.PREPARING, JobStatus.RUNNING}:
             return
-        # Zaman asimi isin kendi sinirinin sonucudur (`failed`); kosucunun
-        # hatasi da bilinen bir altyapi hatasidir. Worker'in kapanmasi ya da
-        # olmesi ise isin sucu degildir: `orphaned`, arayuz son checkpoint'ten
-        # devam onerir.
+        # A timeout is the result of the job's own limit (`failed`); the runner's
+        # error is a known infrastructure error too. The worker shutting down or
+        # dying, however, is not the job's fault: `orphaned`, and the UI offers to
+        # resume from the last checkpoint.
         if reason in {REASON_TIMEOUT, REASON_RUNNER_ERROR}:
             job.status = JobStatus.FAILED
             job.error_code = JobErrorCode.INFRASTRUCTURE
@@ -405,8 +407,8 @@ async def _close_training(
 
         await webhooks.emit("run.failed", project_id=emitted[0], data=emitted[1])
         if reason == REASON_TIMEOUT:
-            # Sinir guvenlik agidir: ilerleyen egitim son checkpoint'inden
-            # kendiliginden surer (sinirli ve ilerleme sartli; auto_resume).
+            # The limit is a safety net: training that is progressing continues on its own
+            # from its last checkpoint (bounded and conditional on progress; auto_resume).
             from app.services import auto_resume
 
             await auto_resume.after_timeout(job_uuid)
@@ -445,7 +447,7 @@ async def _close_evaluation(eval_id: str | None, message: str) -> None:
         if run is None or run.status not in {EvaluationStatus.QUEUED, EvaluationStatus.RUNNING}:
             return
         if run.cancel_requested_at is not None:
-            # Kullanici iptal etmisti; kesinti bunu basarisizliga cevirmez.
+            # The user had cancelled; the interruption does not turn that into a failure.
             from app.services.evaluation import mark_cancelled
 
             mark_cancelled(run)
@@ -456,7 +458,7 @@ async def _close_evaluation(eval_id: str | None, message: str) -> None:
 
 
 async def _close_rag(record_id: str | None, message: str) -> None:
-    """RAG konteyneri indeks de degerlendirme de olabilir (ayni imaj)."""
+    """A RAG container can be either an index or an evaluation (same image)."""
     from app.models.rag import RagEvaluation, RagIndex
 
     record_uuid = _uuid(record_id)
@@ -473,7 +475,7 @@ async def _close_rag(record_id: str | None, message: str) -> None:
 
 
 async def _close_inference(session_id: str | None, message: str) -> None:
-    """Kosucusu kesilen ya da sahipsiz kalan cikarim oturumu `failed` olur."""
+    """An inference session whose runner was interrupted or left unowned becomes `failed`."""
     from app.models.inference import InferenceSession
     from app.services import inference
 

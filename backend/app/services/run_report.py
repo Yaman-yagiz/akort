@@ -1,25 +1,27 @@
-"""Tek bir egitim kosusunun raporu (Markdown).
+"""Report of a single training run (Markdown).
 
-Neden var - ve model kartindan farki
-------------------------------------
-`model_card.py` bir model VERSIYONUNU anlatir, Ingilizcedir ve Hugging
-Face bicimindedir: disariya, baskasina gider. Bu belge ise tek bir
-KOSUYU anlatir, Turkcedir ve iceride kalir - deney defterinin sayfasi.
+Why it exists - and how it differs from the model card
+------------------------------------------------------
+`model_card.py` describes a model VERSION, is in English and uses the Hugging
+Face format: it goes outside, to others. This document describes a single
+RUN, is in Turkish and stays inside - a page of the lab notebook.
 
-Platformdaki veri zaten ekranda goruluyor; bu raporun ekledigi uc sey:
+The platform data is already visible on screen; this report adds three things:
 
-  1. **Tek parca.** Yapılandirma, veri, kaynak, sonuc ve tekrarlanabilirlik
-     bilgisi bugun bes ayri sekmede duruyor. Otuz kosudan sonra "hangisi
-     neydi" sorusunu yanitlamak icin bes sekme gezilmez.
-  2. **Donmus an.** Checkpoint silinir, dataset yeni versiyona gecer,
-     profil degisir. Rapor uretildigi andaki gercegi tasir.
-  3. **Okunmus hali.** Ekran sayilari gosterir; rapor bunlardan
-     CIKARILAN uyarilari da yazar: otomatik kuculme yapildi mi, enerji
-     gercekten olculdu mu, degerlendirme yapildi mi, gold set yeterli
-     buyuklukte mi.
+  1. **One piece.** Configuration, data, resources, results and
+     reproducibility info sit in five separate tabs today. After thirty runs,
+     nobody browses five tabs to answer "which one was what".
+  2. **A frozen moment.** Checkpoints get deleted, the dataset moves to a new
+     version, the profile changes. The report carries the truth at the moment
+     it was generated.
+  3. **The interpreted form.** The screen shows the numbers; the report also
+     writes the warnings DERIVED from them: was an automatic shrink done, was
+     energy really measured, was an evaluation run, is the gold set big
+     enough.
 
-Ucunden yalnizca sonuncusu yeni bilgidir; ilk ikisi bicimdir. Rapor
-hicbir yeni sayi URETMEZ - kayitli olmayan alan "olculmedi" yazar.
+Of the three, only the last is new information; the first two are format.
+The report PRODUCES no new numbers - a field that is not recorded says
+"olculmedi" (not measured).
 """
 
 from __future__ import annotations
@@ -40,17 +42,17 @@ from app.models.training import TrainingJob, TrainingRun
 from app.services import hardware, resources
 from app.services import registry as registry_service
 
-# Rapora yazilacak yapilandirma alani sayisi sinirlanmaz: sablonun tum
-# cozumlenmis konfigu tasinir. Eksik birakilan bir alan, kosunun neden o
-# sonucu verdigini aciklayan alan olabilir.
+# The number of configuration fields written to the report is not limited: the
+# template's whole resolved config is carried. A field left out could be the
+# one that explains why the run gave that result.
 
-# Bilinmeyen deger icin tek bir yazim. "-" veya bos birakmak, degerin
-# sifir oldugu izlenimi verir.
+# A single spelling for an unknown value. "-" or leaving it empty gives the
+# impression that the value is zero.
 UNKNOWN = "ölçülmedi"
 
-# Durumlar ENUM'dan turetilir. Elle yazilan bir dizge ("succeeded" gibi)
-# enum degisince sessizce yanlis olur; bu raporun ilk surumunde tam olarak
-# bu oldu ve basarili her kosu "hatali bitti" diye isaretlendi.
+# Statuses are derived from the ENUM. A hand-written string (like "succeeded")
+# silently becomes wrong when the enum changes; exactly that happened in the
+# first version of this report and every successful run was marked "failed".
 FAILED_STATUSES = frozenset(
     {str(JobStatus.FAILED), str(JobStatus.CANCELLED), str(JobStatus.ORPHANED)}
 )
@@ -94,7 +96,7 @@ def _duration(seconds: int | None) -> str:
 
 
 class _Context:
-    """Rapora giren her sey. Tek sorguda toplanir, sonra bicimlenir."""
+    """Everything that goes into the report. Collected in one query, then formatted."""
 
     def __init__(self) -> None:
         self.run: TrainingRun
@@ -186,10 +188,10 @@ async def _resource_usage(session: AsyncSession, run: TrainingRun) -> dict[str, 
 
 
 def warnings(context: _Context) -> list[str]:
-    """Kayitli veriden CIKARILAN uyarilar.
+    """Warnings DERIVED from the recorded data.
 
-    Raporun ekrandan fazlasi olan tek bolumu budur: sayilari gostermek
-    yerine onlarin ne anlama geldigini soyler.
+    This is the only section of the report that goes beyond the screen: instead
+    of showing the numbers it says what they mean.
     """
     notes: list[str] = []
     run, job = context.run, context.job
@@ -202,13 +204,13 @@ def warnings(context: _Context) -> list[str]:
     if run.auto_downscaled:
         change = run.downscale_note or "not yok"
         if getattr(job, "retry_of_job_id", None) is not None:
-            # Bu kosu, OOM sonrasi kucultulmus yeniden denemedir.
+            # This run is a shrunk retry after an OOM.
             notes.append(
                 "**Yapılandırma otomatik küçültüldü.** İstediğiniz ayarlarla değil, "
                 f"donanıma sığan ayarlarla eğitildi: {change}"
             )
         else:
-            # Bu kosu OOM ile durdu; kucultulmus deneme ayri bir is olarak kuyrukta.
+            # This run stopped with OOM; the shrunk attempt is queued as a separate job.
             notes.append(
                 "**Koşu bellek yetersizliğiyle (OOM) durdu.** Yapılandırma küçültüldü ve "
                 f"iş bir kez yeniden kuyruğa alındı: {change}"
@@ -285,8 +287,8 @@ def _resource_section(context: _Context) -> list[str]:
         ("Süre", _duration(usage.get("duration_seconds"))),
         ("GPU-saat", _fmt(usage.get("gpu_hours"))),
         (
-            # MPS'te bu sayi GPU VRAM degil, surec agacinin RSS'idir
-            # (bkz. resources.peak_memory_label).
+            # On MPS this number is not GPU VRAM but the RSS of the process tree
+            # (see resources.peak_memory_label).
             "Tepe bellek (süreç RSS, birleşik bellek)"
             if (usage.get("peak_memory") or {}).get("kind") == "process_rss"
             else "Tepe VRAM",
@@ -393,9 +395,9 @@ def _result_section(context: _Context) -> list[str]:
                 else:
                     shown = _fmt(float(value))
                 rows.append((f"`{key}`" + (" ⬅" if key == primary else ""), shown))
-            # Ornek sayisi once belirsizlik blogundan, yoksa `support`
-            # alanindan okunur: belirsizlik eklenmeden once kosmus
-            # degerlendirmeler o blogu tasimaz ve "?" yazmak gereksizdir.
+            # The sample count is read from the uncertainty block first, otherwise
+            # from the `support` field: evaluations run before uncertainty was added
+            # do not carry that block, and writing "?" is unnecessary.
             sample_count = confidence.get("sample_count") or results.get("support")
             earlier = repeats.get(str(suite.id), 0)
             heading = f"**{suite.name}** — {_fmt(sample_count)} örnek"
@@ -408,15 +410,15 @@ def _result_section(context: _Context) -> list[str]:
 def _latest_per_suite(
     evaluations: list[tuple[EvaluationRun, EvaluationSuite]],
 ) -> tuple[list[tuple[EvaluationRun, EvaluationSuite]], dict[str, int]]:
-    """Her set icin YALNIZCA en yeni degerlendirme.
+    """ONLY the newest evaluation for each set.
 
-    Ayni set ayni versiyon uzerinde defalarca kosturulabilir. Hepsini tam
-    tablolarla yazmak raporu okunmaz yapar; ustelik eski kosular
-    belirsizlik blogunu tasimadigi icin daha az bilgi verir. Eskilerin
-    SAYISI yine de soylenir - sessizce dusurulmezler.
+    The same set can be run many times on the same version. Writing all of them
+    with full tables makes the report unreadable; besides, old runs give less
+    information because they do not carry the uncertainty block. The NUMBER of
+    older ones is still stated - they are not dropped silently.
     """
-    # `_load` bunlari `finished_at` artan sirada getirir, bu yuzden son
-    # yazan kazanir.
+    # `_load` returns these in ascending `finished_at` order, so the last one
+    # written wins.
     newest: dict[str, tuple[EvaluationRun, EvaluationSuite]] = {}
     counts: dict[str, int] = {}
     for eval_run, suite in evaluations:
@@ -449,7 +451,7 @@ def _repro_section(context: _Context) -> list[str]:
 
 
 async def build_report(session: AsyncSession, run: TrainingRun) -> str:
-    """Kosunun Markdown raporu."""
+    """Markdown report of the run."""
     context = await _load(session, run)
     job = context.job
 

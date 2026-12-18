@@ -1,6 +1,6 @@
-"""Metrik modulu, egitim container'i ile backend arasinda ayni olmalidir.
+"""The metrics module must be identical in the training container and the backend.
 
-`scripts/sync_metrics.py` bu dosyayi uretir; bu test farki yakalar.
+`scripts/sync_metrics.py` generates this file; this test catches differences.
 """
 
 from __future__ import annotations

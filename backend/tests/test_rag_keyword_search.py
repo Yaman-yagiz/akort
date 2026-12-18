@@ -1,11 +1,11 @@
-"""Anahtar kelime aramasi: Turkce harf katlama ve dogal dil sorulari (BUG-rag-5).
+"""Keyword search: Turkish case folding and natural-language questions (BUG-rag-5).
 
-Canli QA'da iki sorun olculdu:
-  - `to_tsvector('simple')` + veritabani `en_US` ctype: "Işığın" -> "işığın"
-    olur, sorgudaki "ışığın" ile eslesmez; "IĞDIR'IN" -> "iğdir" ama metin
-    "iğdır". Metinde BIREBIR gecen ifadeler bulunamiyordu.
-  - `plainto_tsquery` her kelimeyi AND'liyordu: 52 Turkce sorunun 52'si
-    0 sonuc dondu, hibrit arama saf vektore indirgendi.
+Two problems were measured in live QA:
+  - `to_tsvector('simple')` + database `en_US` ctype: "Işığın" -> "işığın",
+    which does not match "ışığın" in the query; "IĞDIR'IN" -> "iğdir" but the
+    text has "iğdır". Phrases appearing VERBATIM in the text could not be found.
+  - `plainto_tsquery` ANDed every word: 52 of 52 Turkish questions returned
+    0 results, and hybrid search degraded to pure vector.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ async def _ordinals(session: Any, corpus_id: uuid.UUID, query: str, top_k: int =
 
 
 async def test_python_fold_matches_the_sql_fold(session: Any) -> None:
-    """Sorgu tarafi (Python) ve belge tarafi (SQL) AYNI katlamayi yapmali."""
+    """The query side (Python) and the document side (SQL) must apply the SAME folding."""
     from app.services.rag import search_fold
 
     samples = [
@@ -110,8 +110,8 @@ async def test_turkish_case_and_diacritics_do_not_block_a_match(
     session: Any, seeded: dict[str, Any]
 ) -> None:
     corpus = await _corpus(session, seeded["project_id"], DOCUMENTS)
-    # Cumle basindaki "Işığın" kucuk harfli sorguyla, "Iğdır'ın" buyuk harfli
-    # sorguyla, ikisi de aksansiz yazimla bulunmali.
+    # Sentence-initial "Işığın" must be found with a lower-case query, "Iğdır'ın" with
+    # an upper-case query, and both with an accent-free spelling.
     assert (await _ordinals(session, corpus.id, "ışığın boşluktaki hızı"))[0] == 0
     assert (await _ordinals(session, corpus.id, "isigin bosluktaki hizi"))[0] == 0
     assert (await _ordinals(session, corpus.id, "IĞDIR'IN İKLİMİ"))[0] == 1
@@ -122,7 +122,7 @@ async def test_turkish_case_and_diacritics_do_not_block_a_match(
 async def test_a_natural_language_question_finds_its_document(
     session: Any, seeded: dict[str, Any]
 ) -> None:
-    """Soru kelimeleri ve ekler yuzunden AND sorgusu hic sonuc dondurmuyordu."""
+    """Because of question words and suffixes the AND query never returned results."""
     corpus = await _corpus(session, seeded["project_id"], DOCUMENTS)
     assert (await _ordinals(session, corpus.id, "Çay hasadı hangi ayda başlar?"))[0] == 2
     assert (await _ordinals(session, corpus.id, "Türkiye'nin başkenti neresidir?"))[0] == 5
@@ -131,11 +131,11 @@ async def test_a_natural_language_question_finds_its_document(
 
 
 async def test_codes_and_numbers_still_match_exactly(session: Any, seeded: dict[str, Any]) -> None:
-    """Anahtar kelime aramasinin var olus nedeni: urun kodu, hata numarasi."""
+    """The reason keyword search exists: product codes, error numbers."""
     corpus = await _corpus(session, seeded["project_id"], DOCUMENTS)
     hits = await _ordinals(session, corpus.id, "XK-4471")
     assert hits[0] == 3
-    # Rakam iceren kod kesilmez ve onek olarak eslenmez: 4472 ayri bir kod.
+    # A code containing digits is not split and not matched as a prefix: 4472 is a different code.
     assert 4 not in hits
     assert (await _ordinals(session, corpus.id, "xk-4472 garanti"))[0] == 4
     assert (await _ordinals(session, corpus.id, "1923"))[0] == 5
@@ -144,7 +144,7 @@ async def test_codes_and_numbers_still_match_exactly(session: Any, seeded: dict[
 async def test_queries_are_built_only_from_sanitized_tokens(
     session: Any, seeded: dict[str, Any]
 ) -> None:
-    """Kullanici tsquery sozdizimi yazamaz; operatorler hata degil bosluk."""
+    """Users cannot write tsquery syntax; operators are whitespace, not errors."""
     from app.services.rag import compile_keyword_query, parse_keyword_query
 
     corpus = await _corpus(session, seeded["project_id"], DOCUMENTS)
@@ -156,14 +156,14 @@ async def test_queries_are_built_only_from_sanitized_tokens(
         "\\",
         "x:*A & 12'3 | !!",
     ):
-        await _ordinals(session, corpus.id, hostile)  # sozdizimi hatasi vermemeli
-    # Yalnizca soru/durak kelimesi: sorgu yok, sonuc yok (hata degil).
+        await _ordinals(session, corpus.id, hostile)  # must not raise a syntax error
+    # Only question/stop words: no query, no results (not an error).
     assert parse_keyword_query("Nedir? Ne mi? Hangi?").is_empty()
     assert await _ordinals(session, corpus.id, "nedir ne mi") == []
     assert await compile_keyword_query(session, "IĞDIR'IN İKLİMİ nedir?") == (
         "'igdir':* | 'iklim':*"
     )
-    # Rakamli kelime belge tarafiyla ayni ayristiricidan gecer ve AND'lenir.
+    # A word with digits goes through the same parser as the document side and is ANDed.
     assert await compile_keyword_query(session, "XK-4471 kodu") == ("'kodu':* | ('xk' & '-4471')")
 
 
@@ -173,21 +173,21 @@ async def test_equal_scores_are_ordered_by_ordinal(session: Any, seeded: dict[st
 
 
 async def test_keyword_search_can_use_the_folded_gin_index(session: Any) -> None:
-    """Sorgudaki belge ifadesi GIN indeksinin ifadesiyle birebir ayni olmali.
+    """The document expression in the query must be identical to the GIN index expression.
 
-    Kucuk tabloda planlayici tam taramayi veya korpus btree'sini secer;
-    burada yalnizca ifade eslesmesi (indeksin KULLANILABILDIGI) olculur.
+    On a small table the planner picks a full scan or the corpus btree; here only
+    the expression match (that the index CAN BE USED) is measured.
     """
     from app.services.rag import KEYWORD_DOCUMENT_SQL, KEYWORD_SEARCH_SQL, compile_keyword_query
 
-    # Arama sorgusu bu ifadeyi (hem puanlamada hem filtrede) aynen kullanir.
+    # The search query uses this expression verbatim (in both scoring and filtering).
     assert KEYWORD_SEARCH_SQL.count(KEYWORD_DOCUMENT_SQL) == 2
 
     await session.execute(text("SET LOCAL enable_seqscan = off"))
     await session.execute(text("SET LOCAL enable_indexscan = off"))
     tsquery = await compile_keyword_query(session, "Iğdır iklimi")
     statement = (
-        "EXPLAIN SELECT c.ordinal FROM rag_chunks AS c "  # noqa: S608 - sabit ifade
+        "EXPLAIN SELECT c.ordinal FROM rag_chunks AS c "  # noqa: S608 - constant expression
         f"WHERE {KEYWORD_DOCUMENT_SQL} @@ CAST(:tsquery AS tsquery)"
     )
     plan = "\n".join(

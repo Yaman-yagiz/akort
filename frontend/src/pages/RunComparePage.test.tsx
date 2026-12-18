@@ -121,21 +121,21 @@ describe('Deney karsilastirma akisi', () => {
     await waitFor(() => expect(screen.getAllByText('lora-r16').length).toBeGreaterThan(0))
     expect(screen.getAllByText('lora-r64').length).toBeGreaterThan(0)
 
-    // Parametre diff tablosunda farkli olan alan vurgulanir.
+    // The field that differs is highlighted in the parameter diff table.
     const loraCell = screen.getByText('lora_r')
     const row = loraCell.closest('tr')
     expect(row).not.toBeNull()
     expect(row!.className).toContain('bg-signal/5')
 
-    // Uretim ornekleri yan yana gorunur.
+    // Generation samples are shown side by side.
     expect(screen.getByText('r16 ciktisi')).toBeInTheDocument()
     expect(screen.getByText('r64 ciktisi')).toBeInTheDocument()
   })
 
   function stubRoutes(extra: Record<string, unknown> = {}) {
     const routes = { ...ROUTES, ...extra }
-    // `unstubAllGlobals` kurulumdaki ResizeObserver taklidini de kaldirir;
-    // grafikler (ResponsiveContainer) onu ister.
+    // `unstubAllGlobals` also removes the ResizeObserver mock from setup;
+    // the charts (ResponsiveContainer) need it.
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -164,12 +164,12 @@ describe('Deney karsilastirma akisi', () => {
     const user = userEvent.setup()
     renderWithProviders(<RunComparePage />, { route: `/app/runs/compare?jobs=${JOB_A},${JOB_B}` })
     await screen.findByText('lora_r')
-    // max_seq_length iki kosuda ayni: varsayilan gorunumde gizli.
+    // max_seq_length is the same in both runs: hidden in the default view.
     expect(screen.queryByText('max_seq_length')).toBeNull()
     expect(screen.getByText(/2 identical parameters hidden|2 ayni parametre/i)).toBeInTheDocument()
     await user.click(screen.getByRole('switch', { name: /only differences|yalnizca farklar/i }))
     expect(screen.getByText('max_seq_length')).toBeInTheDocument()
-    // Cogul kurali: "2 egitimler" degil.
+    // Plural rule: not "2 egitimler".
     expect(screen.getByText(/^(2 runs|2 egitim)$/)).toBeInTheDocument()
   })
 
@@ -199,7 +199,7 @@ describe('Deney karsilastirma akisi', () => {
   })
 })
 
-/* ------------------------- Taban secimi ve yukleme hatalari ------------------------- */
+/* ------------------------- Baseline selection and load errors ------------------------- */
 
 const tr = (key: string, options?: Record<string, unknown>) => String(i18n.t(key, options))
 
@@ -285,11 +285,11 @@ describe('Deney karsilastirma: taban ve hatalar', () => {
         ),
       ).toBe(true),
     )
-    // Artik ilk kosu "taban yap" sunar.
+    // Now the first run offers "taban yap" (make baseline).
     expect(
       await screen.findByRole('button', { name: tr('compare.makeBaseline') }),
     ).toBeInTheDocument()
-    // Uretim ornekleri adim sirasiyla (30, 60, 90).
+    // Generation samples in step order (30, 60, 90).
     const text = document.body.textContent ?? ''
     expect(text.indexOf('ilk adim')).toBeLessThan(text.indexOf('r16 ciktisi'))
     expect(text.indexOf('r16 ciktisi')).toBeLessThan(text.indexOf('son adim'))

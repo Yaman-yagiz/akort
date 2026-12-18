@@ -1,4 +1,4 @@
-"""Degerlendirme setleri ve calistirmalari (Bolum 12)."""
+"""Evaluation suites and runs (Section 12)."""
 
 from __future__ import annotations
 
@@ -52,8 +52,8 @@ router = APIRouter(tags=["evaluations"])
 )
 async def create_suite(payload: SuiteCreate, session: DbSession, user: CurrentUser) -> SuiteOut:
     await get_project_for_user(session, payload.project_id, user)
-    # Setin veri seti bu projenin olmali: aksi halde baska projenin metinleri
-    # tahmin dosyasina (ve rapora) girerdi (BUG-evalexp-25).
+    # The suite's dataset must belong to this project: otherwise another project's
+    # texts would get into the prediction file (and the report) (BUG-evalexp-25).
     await assert_dataset_version_in_project(
         session, user, project_id=payload.project_id, version_id=payload.dataset_version_id
     )
@@ -82,9 +82,9 @@ async def list_suites(
     session: DbSession,
     user: CurrentUser,
     project_id: uuid.UUID = Query(),
-    # Setler her yeni veri seti versiyonu ve gorev icin birikir; liste
-    # sinirsizdi (BUG-perf-2). Varsayilan, arayuzun tek seferde gosterdigi
-    # sayidan buyuktur; yanit bicimi (dizi) degismez.
+    # Suites accumulate for every new dataset version and task; the list was
+    # unbounded (BUG-perf-2). The default is larger than what the UI shows at
+    # once; the response shape (array) does not change.
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> list[SuiteOut]:
@@ -119,8 +119,8 @@ async def delete_suite(
     session: DbSession,
     admin: CurrentUser,
 ) -> SuiteDeleteResult:
-    """Onay icin setin adi birebir yazilir. Gold set ve calisan
-    degerlendirmesi olan set silinmez; setin veri seti silinmez."""
+    """The suite's name is typed exactly for confirmation. A gold set and a suite
+    with a running evaluation are not deleted; the suite's dataset is not deleted."""
     suite = await service.get_suite(session, suite_id)
     await get_project_for_user(session, suite.project_id, admin)
     if payload.confirm_name != suite.name:
@@ -182,11 +182,11 @@ async def create_run(
     session: DbSession,
     user: CurrentUser,
 ) -> EvaluationRunOut:
-    # Kosu basina `config` kabul ediliyor ve SESSIZCE atiliyordu:
-    # kullanici "max_samples: 5" gonderip tum seti olculmus sanabilirdi.
-    # Olcumun tanimi SETTEDIR (suite_version parmak izi onu kapsar); kosu
-    # basina degisiklik ayni parmak izli iki sonucu karsilastirilamaz
-    # yapardi. Bu yuzden kullanilmaz ve REDDEDILIR.
+    # A per-run `config` was accepted and SILENTLY dropped:
+    # a user could send "max_samples: 5" and think the whole suite was measured.
+    # The definition of the measurement is IN THE SUITE (the suite_version fingerprint
+    # covers it); a per-run change would make two results with the same fingerprint
+    # incomparable. So it is not used and is REJECTED.
     if payload.config:
         raise ValidationError(
             "Kosu basina yapilandirma desteklenmiyor; gonderilen alanlar kullanilmazdi "
@@ -205,7 +205,7 @@ async def create_run(
     suite = await service.get_suite(session, payload.suite_id)
     await get_project_for_user(session, suite.project_id, user)
     await _assert_target_in_project(session, user, payload, suite.project_id)
-    # Ag cikisi kapaliyken taban model onbellekte yoksa is kuyruga girmez.
+    # With network egress off, the job is not queued if the base model is not cached.
     from app.services import egress_gate
 
     if payload.model_version_id is not None:
@@ -213,7 +213,7 @@ async def create_run(
     elif payload.checkpoint_id is not None:
         base = await egress_gate.base_model_of_checkpoint(session, payload.checkpoint_id)
     else:
-        # Oturum hedefinde model zaten oturumda yuklu; indirilecek agirlik yok.
+        # With a session target the model is already loaded in the session; no weights to download.
         base = (None, None)
     await egress_gate.assert_models_available_offline([base], purpose="evaluation")
     run = await service.create_evaluation_run(
@@ -255,12 +255,12 @@ async def create_run(
 async def _assert_target_in_project(
     session: DbSession, user: Any, payload: EvaluationRunCreate, project_id: uuid.UUID
 ) -> None:
-    """Degerlendirilen versiyon/checkpoint setin projesinde olmali.
+    """The evaluated version/checkpoint must be in the suite's project.
 
-    Yetki yalnizca SETIN projesi uzerinden denetleniyordu; erisiminiz olan
-    bir setle baska bir projenin versiyonunu degerlendirip sonucunu
-    okuyabilirdiniz. Erisilemeyen projenin kaynagi 403 (BUG-evalexp-7),
-    erisilebilen ama farkli projenin kaynagi 422 doner.
+    Permission used to be checked only on the SUITE's project; with a suite you
+    had access to, you could evaluate a version from another project and read the
+    result. A resource of an inaccessible project returns 403 (BUG-evalexp-7), a
+    resource of an accessible but different project returns 422.
     """
     if payload.model_version_id is not None:
         await assert_same_project(
@@ -285,10 +285,10 @@ async def _assert_target_in_project(
 def _headline(
     results: dict[str, Any] | None, suite: EvaluationSuite | None
 ) -> dict[str, Any] | None:
-    """Baslik metrigi: terfi kapisi ve trend ile ayni oncelik.
+    """Headline metric: the same priority as the promotion gate and the trend.
 
-    Once setin `primary_metric`'i, yoksa gorev tipinin dogal metrigi
-    (`metric_semantics`). Liste ile karar ekrani ayni sayiyi gostermeli.
+    First the suite's `primary_metric`, otherwise the task type's natural metric
+    (`metric_semantics`). The list and the decision screen must show the same number.
     """
     if not results:
         return None
@@ -302,7 +302,7 @@ def _headline(
 
 
 async def _version_names(session: DbSession, version_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
-    """Versiyon kimligi -> "model vN"; tek sorgu (liste icin)."""
+    """Version id -> "model vN"; a single query (for the list)."""
     if not version_ids:
         return {}
     rows = await session.execute(
@@ -436,11 +436,10 @@ async def suite_trend(
     metric: str | None = Query(default=None, description="Bos birakilirsa birincil metrik"),
     limit: int = Query(default=50, ge=2, le=200),
 ) -> SuiteTrend:
-    """Tek bir sonuc bir egri degildir.
+    """A single result is not a curve.
 
-    Iki degerlendirme karsilastirilabiliyordu ama "bu suite son on
-    versiyonda nasil gitti" sorusu yanitsizdi; regresyon ancak sirayla
-    bakilinca gorulur.
+    Two evaluations could be compared, but "how did this suite do over the last
+    ten versions" had no answer; a regression is visible only when looking in order.
     """
     suite = await service.get_suite(session, suite_id)
     await get_project_for_user(session, suite.project_id, user)
@@ -461,10 +460,10 @@ async def prediction_diff(
     against: uuid.UUID = Query(description="Taban alinacak degerlendirme"),
     top_n: int = Query(default=50, ge=1, le=200),
 ) -> PredictionDiff:
-    """Hangi ORNEKLER kotulesti.
+    """Which SAMPLES got worse.
 
-    Toplam puanin dusmesi neyin bozuldugunu soylemez; ortalama ayni
-    kalirken yarisinin duzelip yarisinin bozulmasi da mumkundur.
+    A drop in the total score does not say what broke; the average can also stay
+    the same while half improves and half gets worse.
     """
     run = await service.get_run(session, eval_run_id)
     await get_project_for_user(session, run.project_id, user)

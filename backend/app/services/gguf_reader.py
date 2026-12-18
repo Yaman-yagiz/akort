@@ -1,18 +1,18 @@
-"""GGUF dosyasinin basligini okur: mimari, boyutlar, nicemleme, parametre sayisi.
+"""Reads the header of a GGUF file: architecture, sizes, quantization, parameter count.
 
-Neden var: yerel bir GGUF modeli kataloga girerken kapasite hesaplayicisi ve
-oturum motoru modelin MIMARISINI bilmek zorundadir (`hidden_size`, katman ve
-KV kafa sayisi, baglam). Bunlarin hepsi dosyanin basindaki anahtar-deger
-bolumundedir; agirliklar OKUNMAZ (birkac MB'lik basliktan sonra durulur).
+Why it exists: when a local GGUF model enters the catalog, the capacity calculator
+and the session engine must know the model's ARCHITECTURE (`hidden_size`, layer and
+KV head counts, context). All of these are in the key-value section at the start
+of the file; the weights are NOT READ (it stops after a header of a few MB).
 
-Bicim (GGUF v2/v3, llama.cpp `gguf.md`): "GGUF" sihirli sozcugu, surum,
-tensor sayisi, anahtar-deger sayisi; sonra anahtar-degerler ve tensor bilgileri
-(ad, boyutlar, tip, konum). Parametre sayisi tensor boyutlarinin carpimlarinin
-toplamidir.
+Format (GGUF v2/v3, llama.cpp `gguf.md`): the "GGUF" magic word, version, tensor
+count, key-value count; then the key-values and the tensor infos (name, dimensions,
+type, offset). The parameter count is the sum of the products of the tensor
+dimensions.
 
-Guvenlik: dosya kullanicidan gelir. Her sayac ve uzunluk bir tavana karsi
-denetlenir; bozuk ya da kotu niyetli bir baslik bellegi sisiremez ve sonsuz
-donguye sokamaz. Hicbir deger calistirilmaz.
+Security: the file comes from the user. Every counter and length is checked
+against a ceiling; a corrupt or malicious header cannot bloat memory or cause an
+endless loop. No value is executed.
 """
 
 from __future__ import annotations
@@ -26,14 +26,14 @@ from typing import IO, Any
 MAGIC = b"GGUF"
 SUPPORTED_VERSIONS = frozenset({2, 3})
 
-# Tavanlar: gercek dosyalarin cok uzerinde, bozuk basligi durduracak kadar dusuk.
+# Ceilings: far above real files, low enough to stop a corrupt header.
 MAX_KV_PAIRS = 100_000
 MAX_TENSORS = 1_000_000
 MAX_STRING_BYTES = 64 * 2**20
 MAX_ARRAY_ITEMS = 50_000_000
 MAX_TENSOR_DIMS = 8
 
-# GGUF deger tipleri -> (struct bicimi, bayt).
+# GGUF value types -> (struct format, bytes).
 _SCALARS: dict[int, tuple[str, int]] = {
     0: ("<B", 1),
     1: ("<b", 1),
@@ -50,7 +50,7 @@ _SCALARS: dict[int, tuple[str, int]] = {
 _STRING = 8
 _ARRAY = 9
 
-# llama.cpp `llama_ftype`: dosyanin baskin nicemlemesi (`general.file_type`).
+# llama.cpp `llama_ftype`: the file's dominant quantization (`general.file_type`).
 FILE_TYPES: dict[int, str] = {
     0: "F32",
     1: "F16",
@@ -87,15 +87,15 @@ FILE_TYPES: dict[int, str] = {
     38: "MXFP4_MOE",
 }
 
-# Dizi degerlerinden yalnizca uzunlugu tutulanlar (sozluk, birlestirmeler):
-# icerikleri katalog icin gereksizdir ve yuz binlerce oge olabilir.
+# Array values for which only the length is kept (vocabulary, merges): their
+# contents are not needed for the catalog and can have hundreds of thousands of items.
 _LENGTH_ONLY_ARRAYS = frozenset(
     {"tokenizer.ggml.tokens", "tokenizer.ggml.merges", "tokenizer.ggml.scores"}
 )
 
 
 class GgufError(ValueError):
-    """Dosya GGUF degil, desteklenmeyen surumde ya da basligi bozuk."""
+    """The file is not GGUF, is an unsupported version or has a corrupt header."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -118,7 +118,7 @@ class GgufInfo:
     base_model_repo: str | None
     size_label: str | None
     split_count: int
-    # Kucuk skaler alanlar (arayuz ve kayit icin); buyuk diziler yalnizca uzunlukla.
+    # Small scalar fields (for the UI and the record); large arrays only by length.
     metadata: dict[str, Any]
 
 
@@ -179,12 +179,12 @@ class _ArrayLength:
     count: int
 
 
-# Kucuk sayisal dizileri (katman basina kafa sayisi gibi) tutariz; buyukleri atlariz.
+# We keep small numeric arrays (such as per-layer head counts); we skip large ones.
 _SMALL_ARRAY = 4096
 
 
 def read_gguf(path: Path | str) -> GgufInfo:
-    """Basligi okur; agirliklara dokunmaz. Bicim hatasinda `GgufError`."""
+    """Reads the header; does not touch the weights. `GgufError` on a format error."""
     with open(path, "rb") as handle:
         reader = _Reader(handle)
         if reader.take(4) != MAGIC:
@@ -214,8 +214,8 @@ def read_gguf(path: Path | str) -> GgufInfo:
             if dims > MAX_TENSOR_DIMS:
                 raise GgufError(f"GGUF tensoru {dims} boyutlu; gecersiz.")
             shape = [reader.u64() for _ in range(dims)]
-            reader.u32()  # tip
-            reader.u64()  # veri konumu
+            reader.u32()  # type
+            reader.u64()  # data offset
             param_count += math.prod(shape) if shape else 0
 
     return _info(version, tensor_count, param_count, metadata)
@@ -268,7 +268,7 @@ def _text(value: Any) -> str | None:
 
 
 def _int(value: Any) -> int | None:
-    """Skaler ya da katman basina dizi (en buyuk deger); bool sayilmaz."""
+    """A scalar or a per-layer array (largest value); bool does not count."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):

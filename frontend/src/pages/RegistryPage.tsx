@@ -43,8 +43,8 @@ export default function RegistryPage() {
     offset,
   })
 
-  // Kartlar SUNUCU toplamlarindan: eskiden yalnizca gorunen sayfadaki 25
-  // satirdan sayiliyordu ve 2. sayfadaki terfi/demo kayitlari yok sayiliyordu.
+  // The cards come from SERVER totals: they used to be counted from only the 25
+  // rows on the visible page, and promoted/demo records on page 2 were ignored.
   const counts = useRegistryCounts({
     project_id: projectId ?? undefined,
     status: status ? [status] : undefined,
@@ -89,8 +89,8 @@ export default function RegistryPage() {
         ),
     },
     {
-      // Eskiden "ilk anahtar" gosteriliyordu ve bu cogu zaman `epoch 3,00`
-      // idi. Birincil metrik ve yonu sunucuda belirlenir.
+      // It used to show "the first key", which was often `epoch 3,00`.
+      // The primary metric and its direction are decided on the server.
       key: 'metrics',
       header: t('insights.metric.primary'),
       align: 'right',

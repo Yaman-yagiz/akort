@@ -13,7 +13,7 @@ import { useAuthStore } from '@/store/auth'
 
 type Step = 'password' | 'verify' | 'setup' | 'codes'
 
-/** Ikinci adimin suresi doldu ya da gecersiz: parola adimina donulur. */
+/** The second step expired or is invalid: back to the password step. */
 const CHALLENGE_GONE = new Set([
   'token_expired',
   'invalid_token',
@@ -36,8 +36,8 @@ export default function LoginPage() {
   const [setup, setSetup] = useState<MfaSetup | null>(null)
   const [code, setCode] = useState('')
   const [recovery, setRecovery] = useState(false)
-  // Zorunlu kurulumda oturum belirtecleri, kurtarma kodlari kaydedildigi
-  // onaylanana dek bekletilir (oturum acilinca sayfa uygulamaya gecer).
+  // In mandatory setup, the session tokens are held back until saving the recovery
+  // codes is confirmed (once the session opens, the page moves on to the app).
   const [pending, setPending] = useState<MfaEnabledResponse | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -48,8 +48,8 @@ export default function LoginPage() {
   const { data: sso } = useOidcConfig()
   const exchanged = useRef(false)
 
-  // SSO donusu: URL'de token DEGIL, 60 sn'lik tek kullanimlik devir kodu
-  // vardir. Kod hemen URL'den silinir; tarayici gecmisinde kalmasin.
+  // SSO return: the URL holds NOT a token but a single-use 60 s handoff code.
+  // The code is removed from the URL right away so it does not stay in browser history.
   useEffect(() => {
     const code = params.get('sso')
     const failure = params.get('sso_error')
@@ -60,7 +60,7 @@ export default function LoginPage() {
       return
     }
     if (!code || exchanged.current) return
-    // StrictMode efekti iki kez calistirir; kod tek kullanimlik.
+    // StrictMode runs the effect twice; the code is single-use.
     exchanged.current = true
     setLoading(true)
     loginWithSso(code)
@@ -69,7 +69,7 @@ export default function LoginPage() {
       .finally(() => setLoading(false))
   }, [loginWithSso, navigate, params, setParams, t])
 
-  // Zorunlu kurulum: sir ara belirtecle uretilir (oturum yok).
+  // Mandatory setup: the secret is generated with the intermediate token (no session).
   useEffect(() => {
     if (step !== 'setup' || !challenge || setup) return
     let active = true
@@ -137,7 +137,7 @@ export default function LoginPage() {
     try {
       const result = await login(email, password)
       if (result) {
-        // Parola dogru; oturum ikinci adimdan sonra acilir.
+        // The password is correct; the session opens after the second step.
         setPassword('')
         setChallenge(result)
         setStep(result.purpose === 'setup' ? 'setup' : 'verify')
@@ -177,7 +177,7 @@ export default function LoginPage() {
                 />
               </svg>
             </div>
-            {/* Urun adi giriste de gorunur: eskiden yalnizca "Sign in" yaziyordu. */}
+            {/* The product name is visible on sign-in too: it used to show only "Sign in". */}
             <div>
               <p className="text-sm font-semibold tracking-tight text-ink">{t('app.name')}</p>
               <p className="text-2xs text-ink-faint">{t('app.tagline')}</p>
@@ -305,7 +305,7 @@ export default function LoginPage() {
                 variant="secondary"
                 className="w-full"
                 onClick={() => {
-                  // Tam sayfa yonlendirme: akis sunucu tarafinda (PKCE) yurur.
+                  // Full-page redirect: the flow runs on the server side (PKCE).
                   window.location.assign(`${API_BASE}/v1/auth/oidc/login`)
                 }}
               >
@@ -315,8 +315,8 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* Gorunur dil secici: tercih yoksa tarayici dili kullanilir
-              (i18n/index.ts), ama kullanici giristen once degistirebilmeli. */}
+          {/* Visible language picker: without a preference the browser language is used
+              (i18n/index.ts), but the user must be able to change it before sign-in. */}
           <div className="flex items-center justify-between gap-2 border-t border-line pt-4">
             <span className="text-2xs text-ink-faint">{t('insights.login.language')}</span>
             <LanguageSwitcher />

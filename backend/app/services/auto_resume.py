@@ -1,22 +1,22 @@
-"""Sure siniri dolan egitimin son checkpoint'inden kendiliginden devami.
+"""Automatic resume of a training job that hit its time limit, from its last checkpoint.
 
-Canli (2026-10-21, Spark, XiYanSQL 3B): ~34 saatlik egitim 24 saatlik is
-siniri (`TRAINING_JOB_TIMEOUT_HOURS`) dolunca 14.312. adimda durdu; kalan kisim
-ancak elle "Devam ettir" ile tamamlandi. Sinir, takilan isi yakalayan bir
-guvenlik agidir; ilerleyen bir egitimi bitirmemek icin bir neden degildir.
+Live (2026-10-21, Spark, XiYanSQL 3B): a ~34-hour training run stopped at step
+14,312 when the 24-hour job limit (`TRAINING_JOB_TIMEOUT_HOURS`) ran out; the rest
+was completed only by a manual "Resume". The limit is a safety net that catches a
+stuck job; it is not a reason to leave a progressing training run unfinished.
 
-`supervision._close_training`, sinir dolup is `failed` olarak kapandiktan
-sonra `after_timeout`'u cagirir. Devam isi elle devamin AYNI yolundan acilir
-(`training_jobs.create_resume_job`). Uc kural sonsuz donguyu engeller:
+`supervision._close_training` calls `after_timeout` after the limit runs out and
+the job is closed as `failed`. The resume job is opened through the SAME path as a
+manual resume (`training_jobs.create_resume_job`). Three rules prevent an endless loop:
 
-  1. Arka arkaya en fazla `TRAINING_AUTO_RESUME_MAX` otomatik devam; elle
-     acilan bir devam sayaci sifirlar (kullanici karar vermistir).
-  2. Is ilerlemis olmali: son checkpoint adimi, isin devam ettigi adimdan
-     buyuk. Ilerlemeyen (takilan) is yeniden kosturulmaz.
-  3. Checkpoint egitim durumunu tasimali (`trainer_state.json`); yoksa devam
-     optimizer'i ve adim sayacini geri yukleyemez.
+  1. At most `TRAINING_AUTO_RESUME_MAX` automatic resumes in a row; a manually
+     opened resume resets the counter (the user has made a decision).
+  2. The job must have progressed: the last checkpoint step is greater than the
+     step the job resumed from. A job that did not progress (stuck) is not rerun.
+  3. The checkpoint must carry the training state (`trainer_state.json`);
+     otherwise the resume cannot restore the optimizer and the step counter.
 
-Devam edilmezse nedeni kaynak isin zaman cizelgesine yazilir.
+If it is not resumed, the reason is written to the source job's timeline.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ TRAINER_STATE = "trainer_state.json"
 
 
 async def _parent(session: AsyncSession, job: TrainingJob) -> TrainingJob | None:
-    """Isin devam ettigi checkpoint'i yazan is (zincirde bir onceki)."""
+    """The job that wrote the checkpoint this job resumed from (previous in the chain)."""
     if job.resume_from_checkpoint_id is None:
         return None
     checkpoint = await session.get(Checkpoint, job.resume_from_checkpoint_id)
@@ -65,7 +65,7 @@ async def _opened_automatically(session: AsyncSession, job: TrainingJob) -> bool
 
 
 async def consecutive_auto_resumes(session: AsyncSession, job: TrainingJob) -> int:
-    """`job`'a kadar arka arkaya kac otomatik devam yapildi (elle devam sifirlar)."""
+    """How many automatic resumes in a row up to `job` (a manual resume resets it)."""
     count, seen = 0, {job.id}
     current: TrainingJob | None = job
     while current is not None and await _opened_automatically(session, current):
@@ -80,8 +80,8 @@ async def consecutive_auto_resumes(session: AsyncSession, job: TrainingJob) -> i
 def _carries_trainer_state(checkpoint: Checkpoint) -> bool:
     files = (checkpoint.manifest_json or {}).get("files")
     if not files:
-        # Eski ya da dosya listesi olmayan checkpoint: konteyner yine denetler
-        # ve durum yoksa devami durdurur (training/common/resume.py).
+        # Old checkpoint, or one without a file list: the container still checks
+        # and stops the resume if there is no state (training/common/resume.py).
         return True
     return TRAINER_STATE in {str(name).rsplit("/", 1)[-1] for name in files}
 
@@ -98,10 +98,10 @@ def _event(job: TrainingJob, run_id: uuid.UUID | None, payload: dict[str, Any]) 
 
 
 async def after_timeout(job_id: uuid.UUID) -> dict[str, Any]:
-    """Sure siniri dolan isi devam ettirir; ne yapildigini dondurur.
+    """Resumes a job that hit its time limit; returns what was done.
 
-    Asla istisna atmaz: kapanis yolunda cagrilir ve isin `failed` kaydini
-    bozmamalidir. Devam acilamazsa nedeni olay olarak yazilir.
+    Never raises: it is called on the close path and must not break the job's
+    `failed` record. If the resume cannot be opened, the reason is written as an event.
     """
     try:
         return await _after_timeout(job_id)

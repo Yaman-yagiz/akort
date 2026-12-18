@@ -1,9 +1,9 @@
-"""Unsloth: egitim ortasinda uretimden sonra gradient checkpointing kipi korunur.
+"""Unsloth: the gradient checkpointing mode is kept after generation mid-training.
 
-Canli (Arch, RTX 4060): checkpointing'i kapali Qwen2.5-0.5B SFT, ornek
-uretiminden sonra "'Qwen2DecoderLayer' object has no attribute
-'_gradient_checkpointing_func'" ile dustu; `for_training` varsayilan
-True ile cagriliyordu.
+Live (Arch, RTX 4060): a Qwen2.5-0.5B SFT with checkpointing off failed after
+sample generation with "'Qwen2DecoderLayer' object has no attribute
+'_gradient_checkpointing_func'"; `for_training` was called with the default
+True.
 """
 
 from __future__ import annotations

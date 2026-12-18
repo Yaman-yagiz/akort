@@ -1,4 +1,4 @@
-"""Kimlik ve organizasyon varliklari (Bolum 5.1)."""
+"""Identity and organization entities (Section 5.1)."""
 
 from __future__ import annotations
 
@@ -32,27 +32,27 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Bu andan ONCE verilmis erisim belirtecleri reddedilir: parola degisince,
-    # yonetici parolayi sifirlayinca ya da calinmis yenileme belirteci
-    # yakalaninca kullanicinin butun oturumlari kapanir.
+    # Access tokens issued BEFORE this moment are rejected: when the password
+    # changes, an admin resets the password or a stolen refresh token is
+    # caught, all of the user's sessions are closed.
     sessions_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Kimligin kaynagi: `local` (parola) ya da `oidc` (kurumsal SSO).
-    # SSO kullanicisinin kullanilabilir bir parolasi YOKTUR; yerel girisle
-    # SSO'yu atlayamaz.
+    # Source of the identity: `local` (password) or `oidc` (enterprise SSO).
+    # An SSO user has NO usable password; they cannot bypass SSO with
+    # a local login.
     auth_provider: Mapped[str] = mapped_column(String(20), nullable=False, default="local")
     external_issuer: Mapped[str | None] = mapped_column(String(400))
     external_subject: Mapped[str | None] = mapped_column(String(255), index=True)
 
-    # Iki adimli dogrulama (TOTP, `services/mfa`). Sir SIFRELI durur
-    # (`core/crypto`, MFA'ya ozel alt anahtar). Kurulum tamamlanana dek sir
-    # `mfa_pending_*`'tedir; dogru kodla onaylaninca etkin olur.
+    # Two-step verification (TOTP, `services/mfa`). The secret is stored ENCRYPTED
+    # (`core/crypto`, MFA-specific subkey). Until setup is complete the secret is
+    # in `mfa_pending_*`; it becomes active once confirmed with a correct code.
     mfa_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     mfa_pending_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     mfa_pending_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Son kabul edilen TOTP adimi: ayni kod ikinci kez kullanilamaz.
+    # Last accepted TOTP step: the same code cannot be used twice.
     mfa_last_step: Mapped[int | None] = mapped_column(BigInteger)
-    # Ardisik hatali ikinci adim denemesi ve kilit (kaba kuvvete karsi).
+    # Consecutive failed second-step attempts and lockout (against brute force).
     mfa_failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     mfa_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -71,19 +71,19 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class Role(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "roles"
-    # Ad kapsam icinde tekildir: `viewer` hem kuresel hem proje rolu (0037).
+    # The name is unique within a scope: `viewer` is both a global and a project role (0037).
     __table_args__ = (UniqueConstraint("scope", "name", name="uq_roles_scope_name"),)
 
     name: Mapped[str] = mapped_column(String(40), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
-    # RBAC (app/core/permissions.py): kuresel rol kullaniciya, proje rolu
-    # uyelige verilir. Hazir rollerin yetkileri koddadir; `permissions` yalnizca
-    # ozel rolun yetkileridir.
+    # RBAC (app/core/permissions.py): a global role is given to a user, a project
+    # role to a membership. Built-in roles' permissions are in code; `permissions`
+    # holds only a custom role's permissions.
     scope: Mapped[str] = mapped_column(String(16), nullable=False, default="global")
     title: Mapped[str | None] = mapped_column(String(80))
     permissions: Mapped[list[Any]] = mapped_column(default=list)
     is_builtin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # Kuresel rol: hepsi salt okunur olan hesap proje rolunden yazma alamaz.
+    # Global role: an account whose roles are all read-only gets no writes from a project role.
     read_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
@@ -103,7 +103,7 @@ class UserRole(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class RefreshToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Rotasyonlu refresh token kaydi; yalnizca jti tutulur, token degeri tutulmaz."""
+    """Rotating refresh token record; only the jti is kept, not the token value."""
 
     __tablename__ = "refresh_tokens"
 
@@ -119,7 +119,7 @@ class RefreshToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class MfaRecoveryCode(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Tek kullanimlik kurtarma kodu. Kodun kendisi tutulmaz, ozeti tutulur."""
+    """Single-use recovery code. The code itself is not kept, its digest is."""
 
     __tablename__ = "mfa_recovery_codes"
 
@@ -152,19 +152,19 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Iki kisi kurali: terfi ve yayin icin istek sahibinden BASKA birinin
-    # onayi gerekir.
+    # Two-person rule: promotion and publishing need approval from someone
+    # OTHER than the requester.
     require_two_person: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    # Kotalar. None = sinirsiz. GPU-saat takvim ayi basina sayilir.
+    # Quotas. None = unlimited. GPU hours are counted per calendar month.
     quota_gpu_hours_month: Mapped[float | None] = mapped_column(Float)
     quota_storage_gb: Mapped[float | None] = mapped_column(Float)
 
 
 class ProjectMember(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Satir duzeyi yetkilendirme icin v1'de veri modelinde hazir (Bolum 5.1 notu).
+    """Ready in the v1 data model for row-level authorization (Section 5.1 note).
 
-    Uyelik yonetimi UI'i v1 kapsaminda degildir; servis katmani bu tabloyu
-    okuyarak proje erisimini kontrol eder.
+    A membership management UI is not in v1 scope; the service layer reads this
+    table to check project access.
     """
 
     __tablename__ = "project_members"
@@ -182,7 +182,7 @@ class ProjectMember(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class AuditLog(UUIDPrimaryKeyMixin, Base):
-    """Degistirilemez kayit: UPDATE/DELETE endpoint'i yoktur (Bolum 13.3)."""
+    """Immutable record: there is no UPDATE/DELETE endpoint (Section 13.3)."""
 
     __tablename__ = "audit_logs"
 
@@ -202,33 +202,33 @@ class AuditLog(UUIDPrimaryKeyMixin, Base):
 
 
 class SecretReference(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bir sirrin nereden geldigini tanimlar.
+    """Describes where a secret comes from.
 
-    Iki saglayici vardir:
+    There are two providers:
 
-    - `env`: sir yalnizca ortam degiskenindedir; bu satir sadece bir
-      referanstir ve `ciphertext` bostur. Isletim sirlari (PostgreSQL
-      parolasi, SECRET_KEY) bu yolu kullanir.
-    - `managed`: sir kullanici tarafindan arayuzden girilmistir ve
-      `ciphertext` icinde SIFRELI olarak saklanir (bkz. `app.core.crypto`).
-      Hugging Face token'i bu yolu kullanir; boylece token depoya veya
-      `.env` dosyasina gomulmek zorunda kalmaz.
+    - `env`: the secret is only in an environment variable; this row is just a
+      reference and `ciphertext` is empty. Operational secrets (PostgreSQL
+      password, SECRET_KEY) use this path.
+    - `managed`: the secret was entered by the user in the UI and is stored
+      ENCRYPTED in `ciphertext` (see `app.core.crypto`).
+      The Hugging Face token uses this path; so the token does not have to be
+      embedded in the repo or the `.env` file.
 
-    Her iki durumda da duz metin hicbir API yanitinda yer almaz; yalnizca
-    `hint` (maskeli son karakterler) doner.
+    In both cases plain text never appears in any API response; only the
+    `hint` (masked last characters) is returned.
     """
 
     __tablename__ = "secret_references"
 
     name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
     provider: Mapped[str] = mapped_column(String(40), nullable=False, default="env")
-    # Ortam degiskeni yedegi yalnizca bazi sirlarda var (HF_TOKEN); digerlerinde bos.
+    # Only some secrets have an environment variable fallback (HF_TOKEN); empty for others.
     env_var: Mapped[str | None] = mapped_column(String(120), nullable=True)
     description: Mapped[str | None] = mapped_column(Text)
-    # Yalnizca provider='managed' icin dolu. Fernet ciktisi (base64 bayt).
+    # Set only for provider='managed'. Fernet output (base64 bytes).
     ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
-    # "••••••••mnop" — kullanicinin dogru token'i tanimasi icin, yeniden
-    # uretilmesine yetmeyecek kadar kisa.
+    # "••••••••mnop" — so the user can recognize the right token, but too short
+    # to rebuild it.
     hint: Mapped[str | None] = mapped_column(String(64))
     rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rotated_by_id: Mapped[uuid.UUID | None] = mapped_column(

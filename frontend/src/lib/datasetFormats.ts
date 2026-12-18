@@ -1,9 +1,9 @@
 /**
- * Veri seti formati tespiti (R20): tipler ve dosyanin basini okuma.
+ * Dataset format detection (R20): types and reading the start of the file.
  *
- * Tespit SUNUCUDA yapilir (`POST /v1/dataset-formats/detect`): ayni
- * dogrulama hatti hem onizlemeyi hem yukleme sonrasi dogrulamayi besler,
- * boylece onizlemede gecerli gorunen satir yuklemeden sonra reddedilmez.
+ * Detection is done ON THE SERVER (`POST /v1/dataset-formats/detect`): the same
+ * validation pipeline feeds both the preview and the post-upload validation,
+ * so a row that looks valid in the preview is not rejected after upload.
  */
 
 export interface DatasetFormatInfo {
@@ -36,7 +36,7 @@ export interface FormatDetection {
   preview: Array<Record<string, unknown>>
 }
 
-/** Tespit icin okunan bas kisim. Buyuk dosyanin tamami tarayicida okunmaz. */
+/** The leading part read for detection. A large file is not read in full in the browser. */
 export const SNIFF_BYTES = 256 * 1024
 
 function blobText(blob: Blob): Promise<string> {
@@ -50,9 +50,9 @@ function blobText(blob: Blob): Promise<string> {
 }
 
 /**
- * Dosyanin ilk `bytes` baytini metin olarak okur. Dosya daha buyukse son
- * (yarim kalmis) satir atilir; aksi halde sunucu onu "gecersiz JSON" diye
- * raporlardi.
+ * Reads the first `bytes` bytes of the file as text. If the file is larger, the
+ * last (partial) line is dropped; otherwise the server would report it as
+ * "gecersiz JSON".
  */
 export async function readHead(file: Blob, bytes = SNIFF_BYTES): Promise<string> {
   const text = await blobText(file.slice(0, bytes))
@@ -61,7 +61,7 @@ export async function readHead(file: Blob, bytes = SNIFF_BYTES): Promise<string>
   return cut > 0 ? text.slice(0, cut) : text
 }
 
-/** Uc oranin toplami 1 mi (kayan nokta toleransiyla). */
+/** Do the three ratios sum to 1 (with floating-point tolerance). */
 export function splitRatiosValid(train: number, validation: number, test: number): boolean {
   const values = [train, validation, test]
   if (values.some((value) => !Number.isFinite(value) || value < 0 || value > 1)) return false

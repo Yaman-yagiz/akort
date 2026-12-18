@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Kullanilmayan Python kodu: fonksiyon, metot, sinif, ozellik, erisilemez kod.
+"""Unused Python code: functions, methods, classes, properties, unreachable code.
 
-`make deadcode-backend` (make ci'de testlerden once). vulture butun kaynaklari
-tarar. Testler ve migration'lar KULLANIM kaynagidir: orada cagrilan kod
-kullanilmis sayilir, oradaki tanimlar raporlanmaz. Kullanilmayan import ve
-yerel degisken ruff'tadir (F401, F841). Sema alanlari (pydantic, ORM) cerceve
-tarafindan adla okundugu icin degisken ve oznitelik raporlanmaz.
+`make deadcode-backend` (in make ci, before the tests). vulture scans all
+sources. Tests and migrations are USAGE sources: code called there counts
+as used, and definitions there are not reported. Unused imports and
+local variables are ruff's job (F401, F841). Schema fields (pydantic, ORM) are read
+by name by the framework, so variables and attributes are not reported.
 
-Yalnizca testlerde cagrilan urun kodu da hatadir: test, urunun calistirmadigi
-bir yolu sinar ve gercek davranis test edilmemis kalir (2026-10-21'de boyle
-uc durum cikti: bos icerik kontrolu, GPU-saniye kurali, cakisma olcumu).
-Bilerek urun kodunda duran test yardimcilari `TEST_ONLY_OK`'ta nedeniyle durur.
+Product code called only from tests is an error too: the test exercises a path the
+product never runs, and the real behaviour stays untested (on 2026-10-21 three
+such cases came up: empty content check, GPU-second rule, overlap measurement).
+Test helpers kept in product code on purpose stay in `TEST_ONLY_OK` with a reason.
 
-Cikis 1: kullanilmayan ya da yalnizca testte cagrilan kod var, veya izin
-listelerinde artik gereksiz bir kayit var (listeler curumesin).
+Exit 1: there is unused code or code called only from tests, or an allow
+list has an entry that is no longer needed (so the lists do not rot).
 """
 
 from __future__ import annotations
@@ -27,26 +27,26 @@ from vulture.core import Item
 
 REPO = Path(__file__).resolve().parents[1]
 SOURCES = ("backend/app", "training", "scripts", "agent")
-# Kullanim kaynaklari: buradaki cagrilar sayilir, tanimlar raporlanmaz.
+# Usage sources: calls here count, definitions are not reported.
 MIGRATIONS = ("backend/alembic",)
 TESTS = ("backend/tests", "backend/tests_live")
 KINDS = {"function", "method", "class", "property", "unreachable_code"}
-# Kok dizinlerdeki yerel sanal ortamlar ve kurulu paketler kaynak degildir.
-# vulture dizini .gitignore'a bakmadan tarar: Mac'te host egitimi icin kurulan
-# training/.venv (16 bin dosya) da taraniyor, sympy'nin bir dosyasinda
-# RecursionError ile kapi dusuyordu (2026-11-22). CI'nin temiz kopyasinda yoktur.
+# Local virtual envs and installed packages in the root directories are not sources.
+# vulture scans a directory without looking at .gitignore: training/.venv (16k files),
+# installed on the Mac for host training, was scanned too, and the gate failed with a
+# RecursionError in a sympy file (2026-11-22). CI's clean checkout does not have it.
 EXCLUDE = ["*/.venv/*", "*/venv/*", "*/site-packages/*", "*/node_modules/*"]
 
-# Fonksiyonu cerceveye KAYDEDEN dekoratorler: cagrisi kodda gorunmez.
+# Decorators that REGISTER the function with a framework: the call is not visible in code.
 IGNORE_DECORATORS = [
-    "@router.*",  # FastAPI rotalari
-    "@app.*",  # FastAPI uygulama kancalari (exception_handler, get)
+    "@router.*",  # FastAPI routes
+    "@app.*",  # FastAPI application hooks (exception_handler, get)
     "@model_validator",  # pydantic
     "@field_validator",
     "@computed_field",
 ]
 
-# Adla cagrilan kancalar: desen -> neden. Gereksiz kalan kayit kapiyi dusurur.
+# Hooks called by name: pattern -> reason. An entry no longer needed fails the gate.
 IGNORE_NAMES = {
     "do_GET": "http.server.BaseHTTPRequestHandler istek kancasi",
     "do_POST": "http.server.BaseHTTPRequestHandler istek kancasi",
@@ -59,8 +59,8 @@ IGNORE_NAMES = {
 }
 
 
-# Uretimde cagrilmayan ama bilerek urun kodunda duran test yardimcilari:
-# "dosya:ad" -> neden. Gereksiz kalan kayit kapiyi dusurur.
+# Test helpers not called in production but kept in product code on purpose:
+# "file:name" -> reason. An entry no longer needed fails the gate.
 TEST_ONLY_OK = {
     "backend/app/core/totp.py:code_at": (
         "MFA testleri RFC 6238 kodunu uretir; dogrulama (`match`) ayni `hotp`u kullanir"

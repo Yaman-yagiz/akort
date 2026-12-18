@@ -44,13 +44,13 @@ import type {
 
 type SourceKind = 'base_model' | 'model_version'
 
-/** Kullanicinin dokundugu alanlar; gerisi hazir ayardan gelir. */
+/** Fields the user touched; the rest comes from the preset. */
 type ConfigPatch = Partial<InferenceSessionConfig>
 
 const INFERENCE_ONLY_TASK = 'inference'
-/** Birlestirilmis model ureten disa aktarimlar (sunucu `MERGED_TARGETS`). */
+/** Exports that produce a merged model (server `MERGED_TARGETS`). */
 const MERGED_TARGETS = new Set(['merged-safetensors', 'vllm-ready'])
-/** TensorRT-LLM'de karsiligi olmayan ayarlar (sunucu `TRTLLM_UNSUPPORTED`). */
+/** Settings with no TensorRT-LLM equivalent (server `TRTLLM_UNSUPPORTED`). */
 const TRTLLM_UNSUPPORTED: ConfigPatch = {
   attention_backend: null,
   moe_backend: null,
@@ -70,12 +70,12 @@ interface Props {
 }
 
 /**
- * Cikarim oturumu acma diyalogu.
+ * Dialog for opening an inference session.
  *
- * Motor ayarlari beyaz listelidir (sunucu `SessionConfig`): burada serbest
- * bayrak yazilamaz. Hazir ayar secilir, gerekirse birkac alan degistirilir.
- * transformers motorunda (Mac) bellek payi ve paralellik ayarlari uygulanmaz;
- * o alanlar gosterilmez.
+ * Engine settings are allow-listed (server `SessionConfig`): free-form flags
+ * cannot be typed here. A preset is chosen and a few fields changed if needed.
+ * On the transformers engine (Mac) memory share and parallelism settings do not
+ * apply; those fields are not shown.
  */
 export function StartInferenceSessionDialog(props: Props) {
   if (!props.open) return null
@@ -87,7 +87,7 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
   const navigate = useNavigate()
   const create = useCreateInferenceSession()
   const { data: options } = useInferenceOptions()
-  // Yerel model ekleme `catalog:manage` (operator, yonetici); baglanti yalnizca onlara.
+  // Adding a local model needs `catalog:manage` (operator, admin); the link is only for them.
   const canManageCatalog = useAuthStore((state) => state.can('catalog:manage', null))
   const engine = options?.engine ?? null
   const vllm = engine === 'vllm'
@@ -101,7 +101,7 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
   const [presetKey, setPresetKey] = useState('default')
   const [patch, setPatch] = useState<ConfigPatch>({})
   const [ttl, setTtl] = useState<number | null>(null)
-  // Birden fazla GPU'lu makinede kart; null = Otomatik (en cok bos yeri olan kart).
+  // GPU on a multi-GPU machine; null = Automatic (the GPU with the most free memory).
   const [deviceIndex, setDeviceIndex] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -145,13 +145,13 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
     selectedBase.hf_id !== preset.base_model_hf_id,
   )
   const inferenceOnly = Boolean(selectedBase?.task_types.includes(INFERENCE_ONLY_TASK))
-  // Yerel GGUF modeli yalnizca llama.cpp ile acilir; bellek payini sunucu
-  // dosya + KV tahmininden hesaplar, vLLM ayarlari uygulanmaz.
+  // A local GGUF model only opens with llama.cpp; the server computes the memory share
+  // from the file + KV estimate, vLLM settings do not apply.
   const gguf = sourceKind === 'base_model' && selectedBase?.weights_format === 'gguf'
   const llamacpp = (options?.engines ?? []).includes('llama.cpp')
   const vllmForm = vllm && !gguf
-  // Gomme / yeniden siralama modeli: sunucu `pooling` motorunu secer
-  // (services/inference.pooling_mode ile ayni kural).
+  // Embedding / reranking model: the server picks the `pooling` engine
+  // (same rule as services/inference.pooling_mode).
   const selectedVersion = versions.find((version) => version.id === versionId)
   const selectedTasks =
     sourceKind === 'base_model'
@@ -161,8 +161,8 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
             ?.task_type ?? '',
         ]
   const poolingChoice = isPoolingModel(selectedTasks, options?.servable_tasks ?? [])
-  // Birlestirilmis disa aktarim yalnizca LoRA versiyonundan alinir; varsa
-  // secim gosterilir, yoksa oturum taban + LoRA ile acilir.
+  // A merged export comes only from a LoRA version; if there is one the choice is
+  // shown, otherwise the session opens with base + LoRA.
   const weightsApply = sourceKind === 'model_version' && Boolean(versionId) && !poolingChoice
   const exports = useExports(
     { model_version_id: versionId, status: 'completed', limit: 50 },
@@ -170,22 +170,22 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
   )
   const mergedExport = (exports.data?.items ?? []).find((job) => MERGED_TARGETS.has(job.target))
   const weightsSent: InferenceWeights = weightsApply && mergedExport ? weights : 'auto'
-  // TensorRT-LLM yalnizca imaji GPU dugumunde varsa secilebilir.
+  // TensorRT-LLM is selectable only if its image is on the GPU node.
   const offersTrt = (options?.engines ?? []).includes('tensorrt-llm') && !poolingChoice && !gguf
   const trt = offersTrt && engineChoice === 'tensorrt-llm'
   const ttlMinutes = ttl ?? options?.default_ttl_minutes ?? 120
   const maxTtl = options?.max_ttl_minutes ?? 1440
 
-  // Bellek payi: acik oturumlarin payi dusulur; birlesik bellekte toplam tavan var.
-  // Birden fazla kartta pay secilen kartin bellegine gore; Otomatik secimde
-  // sunucunun ust alanlari en cok bos yeri olan karta aittir.
+  // Memory share: open sessions' shares are subtracted; unified memory has an overall cap.
+  // With several GPUs the share is relative to the chosen GPU's memory; with Automatic
+  // the server's upper bounds belong to the GPU with the most free memory.
   const cards = options?.devices ?? []
   const card = deviceIndex === null ? undefined : cards.find((item) => item.index === deviceIndex)
   const fractions = card ?? options
   const cap = options?.memory_fraction_cap ?? 0.9
   const resident = fractions?.resident_fraction ?? 0
-  // Coklu yuvada (bellek defteri) kosan islerin ayirdigi bellek de dusulur:
-  // oturum, islerle birlikte is butcesine sigmali.
+  // With multiple slots (memory ledger) the memory reserved by running jobs is also
+  // subtracted: the session must fit in the job budget together with the jobs.
   const jobsReserved = fractions?.jobs_reserved_fraction ?? 0
   const budget = fractions?.memory_budget_fraction ?? null
   const room = Math.max(0, (budget == null ? cap : Math.min(cap, budget - jobsReserved)) - resident)
@@ -201,9 +201,9 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
       : versionId
         ? { model_version_id: versionId }
         : null
-  // Ayni model zaten acik (kuyrukta, yukleniyor ya da hazir) bir oturumdaysa:
-  // ikinci kopya bellegi iki kat harcar. vLLM'de tek oturum zaten eszamanli
-  // isteklere hizmet eder; Mac'te iki kopya ayni GPU'yu paylasir.
+  // If the same model is already in an open session (queued, loading or ready):
+  // a second copy uses twice the memory. In vLLM one session already serves
+  // concurrent requests; on a Mac two copies share the same GPU.
   const sameModel = (sessions?.items ?? []).filter(
     (row) =>
       ['queued', 'starting', 'ready'].includes(row.status) &&
@@ -224,8 +224,8 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
 
   function pickEngine(choice: InferenceEngineChoice) {
     setEngineChoice(choice)
-    // Karsiligi olmayan vLLM ayarlari varsayilana doner: sunucu degistirilmis
-    // olanla TensorRT-LLM oturumu acmaz.
+    // vLLM settings with no equivalent revert to defaults: the server does not open a
+    // TensorRT-LLM session with a changed one.
     if (choice === 'tensorrt-llm') setPatch((current) => ({ ...current, ...TRTLLM_UNSUPPORTED }))
   }
 
@@ -233,7 +233,7 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
     setPresetKey(key)
     setPatch({})
     const chosen = presets.find((item) => item.key === key)
-    // Hazir ayar belirli bir model icinse ve katalogda varsa onu sec.
+    // If the preset is for a specific model and it is in the catalog, select it.
     if (chosen?.base_model_hf_id) {
       const match = servable.find((model) => model.hf_id === chosen.base_model_hf_id)
       if (match) {
@@ -265,7 +265,7 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
       const hint = [raised, open ? null : t('inference.form.preparedHint')].filter(Boolean)
       toast('ok', t('inference.form.started'), hint.length > 0 ? hint.join(' ') : undefined)
       onClose()
-      // "Hazirla": oturum arka planda yuklenir, kullanici listede kalir.
+      // "Hazirla" (prepare): the session loads in the background, the user stays on the list.
       if (open) navigate(`/app/inference/${created.id}`)
     } catch (exception) {
       setError(exception instanceof ApiError ? exception.message : t('errors.unknown'))
@@ -750,8 +750,8 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
                       />
                     </>
                   )}
-                  {/* TensorRT-LLM de dusunme ayiricisini alir (`--reasoning_parser`);
-                      diger vLLM ayarlari onda yoktur. */}
+                  {/* TensorRT-LLM also takes the reasoning parser (`--reasoning_parser`);
+                      it has no other vLLM settings. */}
                   {trt && (
                     <Field
                       label={t('inference.form.reasoningParser')}
@@ -786,8 +786,8 @@ function StartInferenceSessionForm({ onClose, projectId }: Props) {
             <Badge tone="outline">
               {t(`inference.engines.${engineKey(options.engine ?? 'none')}` as never)}
             </Badge>
-            {/* Bellek payi yalnizca vLLM'de uygulanir; Mac de birlesik bellek
-                bildirir ama transformers motoru pay ayirmaz. */}
+            {/* The memory share applies only in vLLM; a Mac also reports unified
+                memory but the transformers engine reserves no share. */}
             {vllm && (
               <span>
                 {options.unified_memory
@@ -824,7 +824,7 @@ function NullableSelect({
   )
 }
 
-/** Hazir ayarin okunur adi; cevirisi olmayan yeni ayar anahtariyla gorunur. */
+/** Readable name of a preset; a new preset without a translation shows by its key. */
 function presetLabel(preset: InferencePreset, t: (key: never, options: never) => unknown): string {
   return String(
     t(`inference.form.presets.${preset.key}` as never, { defaultValue: preset.key } as never),
@@ -832,9 +832,9 @@ function presetLabel(preset: InferencePreset, t: (key: never, options: never) =>
 }
 
 /**
- * Kaydiriciya dokunulmadiysa bellek payi gonderilmez: sunucu hazir ayarin
- * payini alir ve model daha fazlasini gerektiriyorsa yukseltir. Elle secilen
- * pay oldugu gibi gider; yetmiyorsa sunucu gereken payla reddeder.
+ * If the slider was not touched, no memory share is sent: the server takes the
+ * preset's share and raises it if the model needs more. A manually chosen share
+ * goes as is; if it is not enough the server rejects it with the required share.
  */
 function configToSend(
   config: InferenceSessionConfig,
@@ -848,7 +848,7 @@ function configToSend(
 
 const POOLING_TASKS = new Set(['embedding', 'reranking'])
 
-/** Metin uretmeyen gomme/yeniden siralama modeli mi (metin ureten gorev yoksa). */
+/** Is it an embedding/reranking model that produces no text (no text-generating task)? */
 function isPoolingModel(tasks: string[], servableTasks: string[]): boolean {
   const generative = servableTasks.filter(
     (task) => !POOLING_TASKS.has(task) && task !== INFERENCE_ONLY_TASK,
@@ -859,7 +859,7 @@ function isPoolingModel(tasks: string[], servableTasks: string[]): boolean {
   )
 }
 
-/** Oturumda sunulabilen taban modeller (metin ureten, yalnizca cikarim, gomme). */
+/** Base models that can be served in a session (text-generating, inference-only, embedding). */
 function servableModels(
   page: Page<BaseModel> | undefined,
   options: InferenceOptions | undefined,

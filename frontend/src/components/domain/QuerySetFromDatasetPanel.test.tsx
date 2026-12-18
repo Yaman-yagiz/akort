@@ -96,7 +96,7 @@ describe('Sorgu kumesi veri setinden', () => {
     await userEvent.clear(field(t('rag.queryField')))
     await userEvent.type(field(t('rag.queryField')), ' soru ')
     await userEvent.clear(field(t('rag.sourceField')))
-    // Kaynak kolonu bosken kurulamaz.
+    // It cannot be built while the source column is empty.
     expect(screen.getByRole('button', { name: new RegExp(t('rag.fromDataset')) })).toBeDisabled()
     await userEvent.type(field(t('rag.sourceField')), 'baglam')
     await userEvent.clear(field(t('rag.referenceField')))
@@ -119,7 +119,7 @@ describe('Sorgu kumesi veri setinden', () => {
       reference_field: null,
       limit: 500,
     })
-    // Basarili kurulumdan sonra ad temizlenir: ayni ad ikinci kez gonderilmez.
+    // After a successful build the name is cleared: the same name is not sent twice.
     expect(field(t('rag.querySetName'))).toHaveValue('')
   })
 

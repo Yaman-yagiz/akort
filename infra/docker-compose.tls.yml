@@ -1,17 +1,17 @@
-# Ofis ici TLS katmani: AKORT_TLS=1 iken scripts/compose.sh ekler.
+# In-office TLS layer: scripts/compose.sh adds it when AKORT_TLS=1.
 #
-#   https://<sunucu>            arayuz ve API (80 -> 443 yonlendirilir)
-#   https://<sunucu>:9443       S3 API vekili (imzali indirme/yukleme adresleri)
+#   https://<server>            UI and API (80 -> redirected to 443)
+#   https://<server>:9443       S3 API proxy (signed download/upload URLs)
 #
-# Sertifika: scripts/make_certs.sh (make certs) kurum ici bir CA ile uretir ya
-# da kurumun kendi sertifikasi ayni dizine konur (docs/install.md, "TLS").
-# Konteynere yalnizca sunucu sertifikasi ve anahtari baglanir; CA anahtari
-# baglanmaz.
+# Certificate: scripts/make_certs.sh (make certs) issues one with an in-house CA,
+# or the organization's own certificate goes in the same directory (docs/install.md,
+# "TLS"). Only the server certificate and key are mounted into the container; the
+# CA key is not.
 services:
   web:
     environment:
       AKORT_TLS: "1"
-      # 80'deki yonlendirmenin hedef portu (443 degilse adrese eklenir).
+      # Target port of the redirect on 80 (added to the URL if it is not 443).
       AKORT_WEB_TLS_PORT: ${WEB_TLS_PORT:-443}
     ports:
       - "${AKORT_LAN_BIND:-127.0.0.1}:${WEB_TLS_PORT:-443}:443"

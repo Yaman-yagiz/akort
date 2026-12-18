@@ -1,8 +1,8 @@
-"""Uyum olcumu: kappa ders kitabi degerlerini tutmali.
+"""Agreement measurement: kappa must match textbook values.
 
-Yanlis bir kappa sessizce yanlis sonuc uretir: bir yargic "gecerli"
-damgasi alir ya da haksiz yere reddedilir. Bu yuzden formul bilinen
-degerlere karsi dogrulanir, kendi sezgimize karsi degil.
+A wrong kappa silently produces a wrong result: a judge gets a "valid"
+stamp or is rejected unfairly. So the formula is checked against known
+values, not against our own intuition.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from app.services import agreement as ag
 
 
 def test_cohen_kappa_matches_the_textbook_example() -> None:
-    """Klasik 2x2 tablo: a=20, b=5, c=10, d=15 -> kappa 0.40.
+    """Classic 2x2 table: a=20, b=5, c=10, d=15 -> kappa 0.40.
 
     Po = 35/50 = 0.70, Pe = (25*30 + 25*20) / 2500 = 0.50,
     kappa = (0.70 - 0.50) / (1 - 0.50) = 0.40
@@ -24,25 +24,26 @@ def test_cohen_kappa_matches_the_textbook_example() -> None:
 
 def test_perfect_and_perfectly_opposite_agreement() -> None:
     assert ag.cohen_kappa(["a", "b", "a", "b"], ["a", "b", "a", "b"]) == 1.0
-    # Sanstan KOTU. Negatif kappa bir hata degil, bulgudur: sistematik
-    # olarak ters yargilaniyor demektir.
+    # WORSE than chance. A negative kappa is not a bug, it is a finding: it means
+    # judgements are systematically reversed.
     assert ag.cohen_kappa(["a", "b", "a", "b"], ["b", "a", "b", "a"]) == -1.0
 
 
 def test_a_single_observed_category_is_undefined_not_zero() -> None:
-    """Payda sifirdir; kappa HESAPLANAMAZ.
+    """The denominator is zero; kappa CANNOT BE COMPUTED.
 
-    Sifir dondurmek "sanstan iyi degil" demek olurdu, oysa dogru ifade
-    "hesaplanamaz"dir. Ikisi farkli seyler ve farkli kararlara goturur.
+    Returning zero would mean "no better than chance", whereas the correct
+    statement is "cannot be computed". The two are different things and lead to
+    different decisions.
     """
     assert ag.cohen_kappa(["a"] * 10, ["a"] * 10) is None
 
 
 def test_ordinal_scales_are_weighted_because_a_near_miss_is_not_a_miss() -> None:
-    """4 yerine 5 demek ile 1 yerine 5 demek ayni anlasmazlik degildir.
+    """Saying 5 instead of 4 is not the same disagreement as saying 5 instead of 1.
 
-    Agirliksiz kappa ikisini de "uyusmadi" sayar ve rubrik puanlarinda
-    gercek uyumu oldugundan KOTU gosterir.
+    Unweighted kappa counts both as "did not match" and shows the real
+    agreement on rubric scores as WORSE than it is.
     """
     judge = [1, 2, 3, 4, 5, 1, 2, 3, 4, 5]
     human = [1, 2, 3, 4, 5, 2, 3, 4, 5, 4]
@@ -55,13 +56,13 @@ def test_ordinal_scales_are_weighted_because_a_near_miss_is_not_a_miss() -> None
 
 
 def test_the_report_shows_how_much_exact_match_inflates() -> None:
-    """Literaturde 33-41 puanlik sisme bulunmus.
+    """The literature found an inflation of 33-41 points.
 
-    Ham eslesme tek basina raporlanirsa yargic oldugundan iyi gorunur.
-    Rapor ikisini birlikte ve FARKI ayrica gosterir.
+    If raw matching is reported alone, the judge looks better than it is.
+    The report shows both together and the DIFFERENCE separately.
     """
-    # Dengesiz dagilim: iki taraf da cogunlukla "5" diyor, eslesme
-    # yuksek gorunur ama ayirt etme gucu dusuktur.
+    # Imbalanced distribution: both sides mostly say "5", matching looks
+    # high but the discriminating power is low.
     judge = [5] * 45 + [1, 2, 3, 4, 5]
     human = [5] * 45 + [5, 5, 5, 5, 5]
     report = ag.compare(judge, human, categories=[1, 2, 3, 4, 5])
@@ -72,8 +73,8 @@ def test_the_report_shows_how_much_exact_match_inflates() -> None:
 
 
 def test_a_small_reference_set_is_marked_underpowered() -> None:
-    """Az ornekte kappa'nin kendisi gurultudur; olcum yapilir ama
-    uzerine karar kurulmaz."""
+    """With few samples kappa itself is noise; it is measured but no
+    decision is built on it."""
     report = ag.compare(["a", "b", "a"], ["a", "b", "b"])
     assert report["underpowered"] is True
     assert report["minimum_items"] == ag.MIN_ITEMS

@@ -4,14 +4,14 @@ import { SUPPORTED_LANGUAGES, changeLanguage, type LanguageCode } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 interface LanguageSwitcherProps {
-  /** Dar kenar cubugunda yalnizca simge gosterilir. */
+  /** In the narrow sidebar only the icon is shown. */
   compact?: boolean
   className?: string
 }
 
 /**
- * Dil secici. Secim `localStorage`'a yazilir; sunucuya gonderilmez ve
- * kullaniciya ozel bir tercih olarak tarayicida kalir.
+ * Language switcher. The choice is written to `localStorage`; it is not sent to the
+ * server and stays in the browser as a per-user preference.
  */
 export function LanguageSwitcher({ compact = false, className }: LanguageSwitcherProps) {
   const { t, i18n } = useTranslation()

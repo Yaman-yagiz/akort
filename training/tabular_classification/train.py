@@ -1,13 +1,13 @@
-"""Tablo verisi siniflandirma — gradient boosting (CPU).
+"""Tabular data classification — gradient boosting (CPU).
 
-Bu sablon GPU KULLANMAZ. Derin ogrenme, on binlerce satirlik yapilandirilmis
-tablolarda gradient boosting'i nadiren geride birakir; karsiliginda egitim
-dakikalar yerine saatler surer. Bu yuzden gorev `cpu` kuyrugunda kosar ve
-VRAM butcesini LLM egitimine birakir.
+This template does NOT USE the GPU. On structured tables with tens of thousands
+of rows deep learning rarely beats gradient boosting; in exchange, training takes
+hours instead of minutes. So the job runs on the `cpu` queue and
+leaves the VRAM budget to LLM training.
 
-Sinif dengesizligi bu alanda kuraldir (dolandiricilik, saldiri tespiti, nadir
-teshis). Varsayilan metrik bu nedenle ROC-AUC degil PR-AUC'tur: %99.9'u
-negatif olan bir veri setinde ROC-AUC iyimser gorunur, PR-AUC gormez.
+Class imbalance is the rule in this domain (fraud, intrusion detection, rare
+diagnoses). That is why the default metric is PR-AUC, not ROC-AUC: on a dataset
+that is 99.9% negative ROC-AUC looks optimistic, PR-AUC does not.
 """
 
 from __future__ import annotations
@@ -41,13 +41,13 @@ from common.reporter import (
 
 MISSING_SENTINEL = "__missing__"
 
-# Degerlendirmede URETILEN metrikler (bkz. `classification_metrics`).
-# Semadaki `metric_for_best_model` secenekleri bunun alt kumesi olmali.
+# Metrics PRODUCED during evaluation (see `classification_metrics`).
+# The `metric_for_best_model` options in the schema must be a subset of these.
 EVAL_METRICS = ("f1_macro", "f1_micro", "accuracy", "logloss", "roc_auc", "pr_auc")
 
-# Erken durdurmanin izledigi metrik: kutuphanenin YERLESIK karsiligi.
-# Karsiligi olmayanlar (f1_macro, LightGBM'de cok sinifli PR-AUC) ozel
-# degerlendirme fonksiyonuyla izlenir.
+# The metric early stopping tracks: the library's BUILT-IN equivalent.
+# Those without one (f1_macro, multi-class PR-AUC in LightGBM) are tracked
+# with a custom evaluation function.
 _LGBM_BUILTIN = {
     ("pr_auc", True): "average_precision",
     ("roc_auc", True): "auc",
@@ -68,7 +68,7 @@ _XGB_BUILTIN = {
 def _metric_from_probabilities(
     name: str, y_true: np.ndarray, probabilities: np.ndarray, class_count: int
 ) -> float:
-    """Erken durdurma icin ozel metrik; raporlanan metrikle AYNI hesap."""
+    """Custom metric for early stopping; the SAME computation as the reported metric."""
     probabilities = np.asarray(probabilities, dtype=np.float64)
     if probabilities.ndim == 1:
         probabilities = np.column_stack([1.0 - probabilities, probabilities])
@@ -78,7 +78,7 @@ def _metric_from_probabilities(
 
 
 def collect_columns(splits: dict[str, list[dict[str, Any]]]) -> list[str]:
-    """Tum bolumlerdeki ozellik kolonlarinin birlesimi (sirali)."""
+    """Union of the feature columns across all splits (ordered)."""
     seen: dict[str, None] = {}
     for rows in splits.values():
         for row in rows:
@@ -89,10 +89,10 @@ def collect_columns(splits: dict[str, list[dict[str, Any]]]) -> list[str]:
 
 
 def classify_columns(rows: list[dict[str, Any]], columns: list[str]) -> tuple[list[str], list[str]]:
-    """Sayisal ve kategorik kolonlari ayirir.
+    """Separates numeric and categorical columns.
 
-    Bir kolon, bos olmayan TUM degerleri sayi ise sayisaldir. Tek bir metin
-    degeri kolonu kategorik yapar; sessizce NaN'e cevirmek bilgi kaybidir.
+    A column is numeric if ALL its non-empty values are numbers. A single text
+    value makes the column categorical; silently turning it into NaN loses information.
     """
     numeric: list[str] = []
     categorical: list[str] = []
@@ -141,10 +141,10 @@ def build_matrix(
                 key = MISSING_SENTINEL if value is None else str(value)
                 code = category_maps[column].get(key)
                 if code is None:
-                    # Egitimde gorulmeyen seviye. Yerel kategorik modda eksik
-                    # (NaN) sayilir: LightGBM negatif kodu zaten eksik sayar,
-                    # XGBoost ise negatif kategori kodunu kabul etmez.
-                    # Ordinal modda -1 ayri bir deger olarak kalir.
+                    # A level not seen in training. In native categorical mode it counts as
+                    # missing (NaN): LightGBM already treats a negative code as missing,
+                    # while XGBoost does not accept a negative category code.
+                    # In ordinal mode -1 stays a separate value.
                     vector.append(float("nan") if encoding == "native" else -1.0)
                 else:
                     vector.append(float(code))
@@ -155,7 +155,7 @@ def build_matrix(
 def classification_metrics(
     y_true: np.ndarray, probabilities: np.ndarray, label_names: list[str]
 ) -> dict[str, float]:
-    """Sinif sayisindan bagimsiz metrik kumesi (sklearn ile)."""
+    """Metric set independent of the number of classes (with sklearn)."""
     from sklearn.metrics import (
         average_precision_score,
         f1_score,
@@ -176,7 +176,7 @@ def classification_metrics(
 
     if len(label_names) == 2:
         positive = probabilities[:, 1]
-        # Bolumde tek sinif varsa AUC tanimsizdir; metrik atlanir.
+        # AUC is undefined if the split has a single class; the metric is skipped.
         with contextlib.suppress(ValueError):
             metrics["roc_auc"] = float(roc_auc_score(y_true, positive))
             metrics["pr_auc"] = float(average_precision_score(y_true, positive))
@@ -206,7 +206,7 @@ def train_model(
     categorical_indices: list[int],
     reporter: Reporter,
 ) -> tuple[Any, int]:
-    """Secilen algoritmayi egitir; (model, kullanilan_agac_sayisi) doner."""
+    """Trains the chosen algorithm; returns (model, number_of_trees_used)."""
     algorithm = str(config.get("algorithm", "lightgbm"))
     seed = int(config.get("seed", 42))
     balanced = config.get("class_weighting") == "balanced"
@@ -214,9 +214,9 @@ def train_model(
     early_stopping = int(config.get("early_stopping_rounds", 50))
     max_depth = int(config.get("max_depth", -1))
 
-    # `metric_for_best_model` erken durdurmayi YONLENDIRIR. Eskiden
-    # kutuphanelerin varsayilani (logloss) izleniyordu; secilen metrik
-    # yalnizca raporda kullaniliyordu (S12).
+    # `metric_for_best_model` DRIVES early stopping. The libraries'
+    # default (logloss) used to be tracked; the chosen metric was
+    # only used in the report (S12).
     primary = str(config.get("metric_for_best_model", "pr_auc"))
     binary = class_count == 2
 
@@ -243,7 +243,7 @@ def train_model(
             random_state=seed,
             n_jobs=-1,
             verbose=-1,
-            # Izlenen TEK metrik secilen metriktir; varsayilan logloss kapatilir.
+            # The ONLY tracked metric is the chosen one; the default logloss is turned off.
             metric=builtin or "None",
         )
         callbacks = []
@@ -287,9 +287,9 @@ def train_model(
             )
         if use_early_stopping:
             reporter.log(f"Erken durdurma metrigi: {primary} ({builtin or 'ozel'})")
-        # `categorical_encoding="native"`: kategorik kolonlar XGBoost'a
-        # KATEGORIK olarak bildirilir. Eskiden bildirilmiyordu ve `native`
-        # sessizce `ordinal` ile ayni egitimi veriyordu (S12).
+        # `categorical_encoding="native"`: categorical columns are declared to XGBoost
+        # as CATEGORICAL. They used not to be, and `native` silently
+        # gave the same training as `ordinal` (S12).
         native_categorical: dict[str, Any] = {}
         if categorical_indices and config.get("categorical_encoding") == "native":
             categorical_set = set(categorical_indices)
@@ -311,7 +311,7 @@ def train_model(
             random_state=seed,
             n_jobs=-1,
             tree_method="hist",
-            # NaN'i dogal olarak isler; 'native' eksik deger stratejisi budur.
+            # Handles NaN natively; this is the 'native' missing-value strategy.
             missing=float("nan"),
             early_stopping_rounds=(
                 early_stopping if (use_early_stopping and not xgb_callbacks) else None
@@ -327,18 +327,18 @@ def train_model(
             eval_set=[(x_eval, y_eval)] if x_eval is not None else None,
             verbose=False,
         )
-        # XGBoost'ta `best_iteration` 0 tabanlidir ve yalnizca erken durdurmada
-        # tanimlidir; eskiden 0 "yok" sayilip agac sayisi n_estimators yaziliyordu.
+        # In XGBoost `best_iteration` is 0-based and defined only with early stopping;
+        # 0 used to be treated as "none" and n_estimators was written as the tree count.
         best_iteration = getattr(model, "best_iteration", None)
         used = int(best_iteration) + 1 if isinstance(best_iteration, int) else n_estimators
         if xgb_callbacks:
-            # Ozel metrik ve geri cagri kaydedilen modele girmemeli: yerel
-            # fonksiyon pickle edilemez (model.joblib yazilamiyordu), edilse
-            # bile modeli yukleyen ortamda bulunamazdi. Egitilmis agaclar degismez.
+            # The custom metric and callback must not go into the saved model: a local
+            # function cannot be pickled (model.joblib could not be written), and even if
+            # it could, it would be missing where the model is loaded. Trained trees do not change.
             model.set_params(eval_metric=None, callbacks=None)
         return model, max(used, 1)
 
-    # NaN'i isleyemeyen sklearn modelleri icin eksik degerler doldurulur.
+    # Missing values are filled for sklearn models that cannot handle NaN.
     if np.isnan(x_train).any():
         reporter.log(
             f"'{algorithm}' NaN isleyemez; eksik sayisal degerler 0 ile dolduruldu.",
@@ -388,7 +388,7 @@ def feature_importance(model: Any, feature_names: list[str]) -> list[dict[str, A
     if hasattr(estimator, "feature_importances_"):
         values = np.asarray(estimator.feature_importances_, dtype=np.float64)
     elif hasattr(estimator, "coef_"):
-        # Lojistik regresyonda onem, katsayilarin mutlak buyuklugudur.
+        # In logistic regression, importance is the absolute size of the coefficients.
         values = np.abs(np.asarray(estimator.coef_, dtype=np.float64)).mean(axis=0)
     if values is None or len(values) != len(feature_names):
         return []
@@ -414,9 +414,9 @@ def main() -> int:
     started = time.time()
 
     try:
-        # torch ICE AKTARILMAZ: bu sablon GPU kullanmaz ve macOS'ta
-        # torch + LightGBM ayni surecte iki ayri libomp yukleyip SIGSEGV
-        # uretir. Konteynerde tablo image'inda torch zaten yoktur.
+        # torch is NOT IMPORTED: this template does not use the GPU, and on macOS
+        # torch + LightGBM in the same process load two separate libomp copies and
+        # cause SIGSEGV. In the container, the tabular image has no torch anyway.
         set_seed(int(config.get("seed", 42)), use_torch=False)
         splits = load_dataset_rows(spec)
         train_rows = splits.get("train") or []
@@ -663,7 +663,7 @@ def main() -> int:
         return EXIT_CANCELLED if reporter.should_stop() else EXIT_SUCCESS
 
     except MemoryError as exc:
-        # CPU sablonu: VRAM degil sistem bellegi tukenir; cikis kodu ayni (2).
+        # CPU template: system memory runs out, not VRAM; the exit code is the same (2).
         reporter.error("oom", {"message": str(exc)[:1000], "resource": "system_memory"})
         return EXIT_OOM
     except Exception as exc:

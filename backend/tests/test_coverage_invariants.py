@@ -1,15 +1,15 @@
-"""Elle tutulan eslemelerin enum'lari TAM kapsadigini sabitler.
+"""Pins that hand-maintained mappings cover the enums COMPLETELY.
 
-Bu dosya tek bir hata SINIFINI hedefler: kodda elle tutulan bir sozluk,
-zamanla enum'dan geri kalir ve kapsanmayan deger SESSIZCE yanlis sonuc
-uretir. Projede bunun uc ornegi cikti:
+This file targets a single CLASS of bug: a hand-maintained dict in the code
+falls behind the enum over time and an uncovered value SILENTLY produces a
+wrong result. The project had three examples of this:
 
-  - `arq:queue:gpu` diye var olmayan bir anahtar -> kuyruk hep 0
-  - mimari allowlist'i 91 mimarinin 20'sini iceriyordu
-  - `REQUIRED_FIELDS` alti formati atliyordu -> import bos satir uretiyordu
+  - a nonexistent key `arq:queue:gpu` -> the queue was always 0
+  - the architecture allowlist contained 20 of 91 architectures
+  - `REQUIRED_FIELDS` skipped six formats -> import produced empty rows
 
-Kural: her enum uyesi ya DESTEKLENIR ya da ACIKCA reddedilir. Ucuncu bir
-secenek (sessizce gecmek) yoktur.
+Rule: every enum member is either SUPPORTED or EXPLICITLY rejected. There is
+no third option (silently passing).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from app.templates import all_templates, get_template
 
 
 def test_every_dataset_format_has_a_validator() -> None:
-    """Dogrulayicisi olmayan format, hicbir zaman `ready` olamaz."""
+    """A format without a validator can never be `ready`."""
     from app.services.audio_validation import AUDIO_VALIDATORS
     from app.services.dataset_validation import VALIDATORS
     from app.services.dataset_validators_ext import EXTENDED_VALIDATORS
@@ -34,21 +34,21 @@ def test_every_dataset_format_has_a_validator() -> None:
 
 @pytest.mark.parametrize("dataset_format", list(DatasetFormat))
 def test_every_format_is_either_importable_or_refused(dataset_format: DatasetFormat) -> None:
-    """Uzak import: ya alan eslemesi vardir ya da NEDENIYLE reddedilir.
+    """Remote import: there is either a field mapping or a rejection WITH A REASON.
 
-    Kapsanmayan formatlar sessizce bos satir (`{}`) uretiyordu.
+    Uncovered formats silently produced empty rows (`{}`).
     """
     from app.core.errors import ValidationError
     from app.services.dataset_import import REQUIRED_FIELDS, assert_importable
 
     if dataset_format in REQUIRED_FIELDS:
-        assert_importable(dataset_format)  # istisna atmamali
+        assert_importable(dataset_format)  # must not raise
         return
 
     with pytest.raises(ValidationError) as info:
         assert_importable(dataset_format)
     assert info.value.code == "format_not_importable"
-    # Mesaj NEDENINI soylemeli, yalnizca "desteklenmiyor" demek yetmez.
+    # The message must state the REASON; just saying "not supported" is not enough.
     assert len(info.value.message) > 60, info.value.message
 
 
@@ -60,24 +60,24 @@ def test_every_export_target_has_an_image() -> None:
 
 
 def test_every_template_maps_to_a_local_process_directory_or_is_refused() -> None:
-    """`local-process` allowlist'i: eslenmeyen sablon ACIK hata vermeli."""
+    """`local-process` allowlist: an unmapped template must give an EXPLICIT error."""
     from app.compute.local_process import _TEMPLATE_DIRECTORIES
 
     unmapped = [spec.key for spec in all_templates() if spec.key not in _TEMPLATE_DIRECTORIES]
-    # Eslenmeyen sablon olabilir (ornegin yalnizca CUDA'da anlamli); ama
-    # o zaman calistirilmaya kalkildiginda acik hata verir.
+    # A template may be unmapped (e.g. only meaningful on CUDA); but then it
+    # gives an explicit error when someone tries to run it.
     for key in unmapped:
         assert key not in _TEMPLATE_DIRECTORIES
 
 
 @pytest.mark.parametrize("target", list(ExportTarget))
 def test_export_targets_either_run_on_host_or_are_refused(target: ExportTarget) -> None:
-    """Host'ta kosamayan hedef, calistirilmadan ONCE reddedilmeli."""
+    """A target that cannot run on the host must be rejected BEFORE it is run."""
     from app.compute.local_process import _TEMPLATE_DIRECTORIES
 
     key = f"export-{target}"
-    # Listede yoksa `_resolve_entrypoint` PermissionError verir; listedeyse
-    # gercek bir dizine isaret etmeli.
+    # If it is not in the list `_resolve_entrypoint` raises PermissionError; if it
+    # is, it must point to a real directory.
     if key in _TEMPLATE_DIRECTORIES:
         from app.core.paths import find_directory
 
@@ -87,7 +87,7 @@ def test_export_targets_either_run_on_host_or_are_refused(target: ExportTarget) 
 
 
 def test_every_audit_action_is_filterable() -> None:
-    """Arayuz filtre listesi kaynaktan turetilir; elle kopya kalmamali."""
+    """The UI filter list is derived from the source; no hand-made copy may remain."""
     from app.services.audit import AuditAction, known_actions
 
     declared = {
@@ -99,7 +99,7 @@ def test_every_audit_action_is_filterable() -> None:
 
 
 def test_bitsandbytes_detector_covers_every_quantization_option() -> None:
-    """Sablonun sundugu her quantization degeri siniflandirilmali."""
+    """Every quantization value a template offers must be classified."""
     from app.services.training_jobs import BITSANDBYTES_QUANTIZATIONS, _needs_bitsandbytes
     from app.templates.common_config import QuantizationConfig
 
@@ -123,20 +123,20 @@ def test_bitsandbytes_detector_covers_every_optimizer_option() -> None:
 
     for value in values:
         needs = _needs_bitsandbytes({"quantization": "none", "optim": value})
-        # bitsandbytes'a bagli optimizer'lar: paged_* ve *_8bit
+        # optimizers that depend on bitsandbytes: paged_* and *_8bit
         expected = ["optim"] if (value.startswith("paged_") or "8bit" in value) else []
         assert needs == expected, f"{value}: {needs}"
 
 
 def test_every_preview_requiring_template_has_a_renderer() -> None:
-    """Onizleme zorunluysa, kabul edilen HER format render edilebilmeli.
+    """If preview is mandatory, EVERY accepted format must be renderable.
 
-    Bu testin sebebi gercek bir 500'dur: `llm-continued-pretrain` (raw-text)
-    ve `llm-orpo-lora` (preference) onizlemeyi ZORUNLU kiliyordu ama
-    `build_messages` yalnizca sohbet formatlarini taniyordu. Ikisi de bos
-    mesaj listesi uretip `apply_chat_template([])` ile IndexError atiyordu.
-    Onizleme onaylanmadan job kuyruga giremedigi icin iki sablon da ucdan
-    uca KULLANILAMAZ durumdaydi.
+    The reason for this test is a real 500: `llm-continued-pretrain` (raw-text)
+    and `llm-orpo-lora` (preference) made preview MANDATORY but
+    `build_messages` only knew the chat formats. Both produced an empty
+    message list and raised IndexError in `apply_chat_template([])`.
+    Since a job cannot enter the queue before its preview is approved, both
+    templates were UNUSABLE end to end.
     """
     from app.services.tokenization import PREVIEWABLE_FORMATS
 
@@ -152,7 +152,7 @@ def test_every_preview_requiring_template_has_a_renderer() -> None:
 
 @pytest.mark.parametrize("dataset_format", sorted(DatasetFormat), ids=str)
 def test_preview_format_is_either_rendered_or_refused(dataset_format: DatasetFormat) -> None:
-    """Sessizce bos cikti yok: ya render edilir ya NEDENIYLE reddedilir."""
+    """No silently empty output: it is either rendered or rejected WITH A REASON."""
     from app.core.errors import ValidationError
     from app.services.tokenization import PREVIEWABLE_FORMATS, assert_previewable
 
@@ -166,14 +166,14 @@ def test_preview_format_is_either_rendered_or_refused(dataset_format: DatasetFor
 
 @pytest.mark.parametrize("task_type", sorted(TaskType), ids=str)
 def test_every_task_type_is_either_evaluable_or_refused(task_type: TaskType) -> None:
-    """Sessizce yanlis sonuc yok: ya kosulur ya NEDENIYLE reddedilir.
+    """No silently wrong result: it either runs or is rejected WITH A REASON.
 
-    Gercek sikayet: `evaluate.py` tanimadigi her gorev tipini bir `else`
-    ile `evaluate_llm`'e yolluyordu. Sohbet alani olmayan bir veri setinde
-    (preference, raw-text, token-classification...) bu
-    `apply_chat_template([])` -> IndexError ile duruyordu. Ustelik
-    `SuiteCreate.task_type` duz string'di: "muz-siniflandirma" bile kabul
-    ediliyordu.
+    The real complaint: `evaluate.py` sent every task type it did not recognise
+    to `evaluate_llm` through an `else`. On a dataset without a chat field
+    (preference, raw-text, token-classification...) this stopped with
+    `apply_chat_template([])` -> IndexError. On top of that
+    `SuiteCreate.task_type` was a plain string: even "muz-siniflandirma" was
+    accepted.
     """
     from app.core.errors import ValidationError
     from app.services.evaluation import (
@@ -192,12 +192,12 @@ def test_every_task_type_is_either_evaluable_or_refused(task_type: TaskType) -> 
     with pytest.raises(ValidationError) as exc:
         assert_evaluable(str(task_type))
     assert exc.value.code == "task_type_not_evaluable"
-    # Gerekce bos olamaz: kullanici NE YAPACAGINI bilmeli.
+    # The reason cannot be empty: the user must know WHAT TO DO.
     assert len(UNSUPPORTED_EVAL_REASONS[str(task_type)]) > 20
 
 
 def test_unknown_task_type_is_refused() -> None:
-    """`task_type` serbest metindi; uydurma bir deger kabul ediliyordu."""
+    """`task_type` was free text; a made-up value was accepted."""
     from app.core.errors import ValidationError
     from app.services.evaluation import assert_evaluable
 
@@ -207,10 +207,10 @@ def test_unknown_task_type_is_refused() -> None:
 
 
 def test_evaluable_set_matches_the_runner() -> None:
-    """Backend ile kosturucu ayni kumeyi tarif etmeli.
+    """The backend and the runner must describe the same set.
 
-    Ikisi ayri dosyada yasiyor (biri API imajinda, digeri egitim
-    imajinda). Ayrisirlarsa backend kuyruga alir, kosturucu reddeder.
+    The two live in separate files (one in the API image, the other in the
+    training image). If they diverge, the backend queues and the runner rejects.
     """
     import ast
     from pathlib import Path
@@ -225,24 +225,23 @@ def test_evaluable_set_matches_the_runner() -> None:
             isinstance(t, ast.Name) and t.id == "EVALUABLE_LLM_TASKS" for t in node.targets
         ):
             value = node.value
-            # `frozenset({...})` bir cagridir; ic kumeyi okuruz.
+            # `frozenset({...})` is a call; we read the inner set.
             if isinstance(value, ast.Call) and value.args:
                 value = value.args[0]
             runner_llm = set(ast.literal_eval(value))
     assert runner_llm, "EVALUABLE_LLM_TASKS bulunamadi"
 
-    # Kosturucunun ayri yollari olan iki tipi disinda kalan her sey LLM yolu.
+    # Everything except the two types with their own runner paths takes the LLM path.
     assert EVALUABLE_TASK_TYPES - {"text-classification", "asr"} == runner_llm
 
 
 def test_every_audit_action_has_a_human_label() -> None:
-    """Filtre listesi backend'den gelir, ETIKET arayuzden. Ikisi ayrisirsa
-    kullanici `model_version.status_change` gibi ham anahtarlar gorur.
+    """The filter list comes from the backend, the LABEL from the UI. If they
+    diverge, the user sees raw keys such as `model_version.status_change`.
 
-    `test_every_audit_action_is_filterable` yalnizca backend tarafina
-    bakiyordu ve bu ayrismayi kacirdi: `base_model.import` i18n'de
-    `audit.actions` blogunun DISINDA duruyordu, yani arayuzde hicbir zaman
-    cevrilmiyordu.
+    `test_every_audit_action_is_filterable` looked only at the backend side
+    and missed this divergence: `base_model.import` sat OUTSIDE the
+    `audit.actions` block in i18n, so it was never translated in the UI.
     """
     import re
     from pathlib import Path
@@ -275,7 +274,7 @@ def test_every_audit_action_has_a_human_label() -> None:
 
 
 def _training_script(spec: object) -> object | None:
-    """Sablonun egitim betigi. `evaluation-only` gibi betiksizler icin None."""
+    """The template's training script. None for script-less ones like `evaluation-only`."""
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2] / "training"
@@ -289,15 +288,16 @@ def _training_script(spec: object) -> object | None:
 
 
 def test_produces_causal_lm_matches_the_training_scripts() -> None:
-    """Bayrak, betigin GERCEKTEN hangi model sinifini yukledigini yansitmali.
+    """The flag must reflect which model class the script REALLY loads.
 
-    Gercek sikayet: `log-siniflandirici` (text-classification) icin GGUF
-    export'u kuyruga alindi ve konteynerde "adapter_config.json yok" ile
-    dustu. `produces_adapter` tek basina yetmiyordu - GGUF o kumede HIC
-    YOKTU; ayrica ASR sablonu adapter URETIR ama causal LM degildir, yani
-    adapter bayragi dogru soru da degildi.
+    The real complaint: a GGUF export for `log-siniflandirici`
+    (text-classification) was queued and failed in the container with
+    "adapter_config.json yok". `produces_adapter` alone was not enough - GGUF
+    was NOT in that set AT ALL; also, the ASR template DOES produce an adapter
+    but is not a causal LM, so the adapter flag was not the right question
+    either.
 
-    Dogruluk kaynagi: betik `AutoModelForCausalLM` kullaniyor mu?
+    Source of truth: does the script use `AutoModelForCausalLM`?
     """
     mismatched: list[str] = []
     for spec in all_templates():
@@ -313,24 +313,24 @@ def test_produces_causal_lm_matches_the_training_scripts() -> None:
 
 
 def test_causal_lm_targets_are_a_subset_of_adapter_or_declared() -> None:
-    """GGUF ailesi hem adapter hem causal LM ister; ikisi de beyan edilmeli."""
+    """The GGUF family needs both an adapter and a causal LM; both must be declared."""
     from app.models.enums import ExportTarget
     from app.services.exports import ADAPTER_DEPENDENT_TARGETS, CAUSAL_LM_TARGETS
 
-    # Adapter'i birlestiren her hedef ayni zamanda causal LM ister.
+    # Every target that merges the adapter also needs a causal LM.
     for target in (ExportTarget.MERGED_SAFETENSORS, ExportTarget.GGUF):
         assert target in ADAPTER_DEPENDENT_TARGETS
         assert target in CAUSAL_LM_TARGETS
-    # `adapter-only` yalnizca paketler; causal LM sarti YOKTUR (ASR de gecer).
+    # `adapter-only` only packages; there is NO causal LM requirement (ASR passes too).
     assert ExportTarget.ADAPTER_ONLY not in CAUSAL_LM_TARGETS
 
 
 def test_produces_adapter_matches_the_training_scripts() -> None:
-    """Bayrak, betigin GERCEKTEN ne urettigiyle uyusmali.
+    """The flag must match what the script REALLY produces.
 
-    `produces_adapter` elle tutulan bir bayraktir ve elle tutulan her sey
-    zamanla gercekten ayrisir. Dogruluk kaynagi egitim betiginin peft
-    kullanip kullanmadigidir; bu test ikisini karsilastirir.
+    `produces_adapter` is a hand-maintained flag and everything hand-maintained
+    drifts from reality over time. The source of truth is whether the training
+    script uses peft; this test compares the two.
     """
     import re
     from pathlib import Path
@@ -340,10 +340,10 @@ def test_produces_adapter_matches_the_training_scripts() -> None:
 
     mismatched: list[str] = []
     for spec in all_templates():
-        # Sablon anahtari tire, dizin alt cizgi kullanir.
+        # Template keys use hyphens, directories use underscores.
         script = root / spec.key.replace("-", "_") / "train.py"
         if not script.exists():
-            # `asr-whisper-lora` -> `asr`, `evaluation-only` -> betik yok
+            # `asr-whisper-lora` -> `asr`, `evaluation-only` -> no script
             candidates = [p for p in root.glob("*/train.py") if spec.key.startswith(p.parent.name)]
             if not candidates:
                 continue
@@ -358,18 +358,18 @@ def test_produces_adapter_matches_the_training_scripts() -> None:
 
 @pytest.mark.parametrize("target", sorted(ExportTarget), ids=str)
 def test_adapter_dependent_targets_are_declared(target: ExportTarget) -> None:
-    """Her export hedefi adapter gerektirip gerektirmedigini bildirmeli."""
+    """Every export target must declare whether it needs an adapter."""
     from app.services.exports import ADAPTER_DEPENDENT_TARGETS
 
-    # Kume uyeligi bir karardir; burada sadece hedefin SINIFLANDIRILDIGINI
-    # ve kumenin bos kalmadigini sabitleriz.
+    # Set membership is a decision; here we only pin that the target is
+    # CLASSIFIED and that the set is not empty.
     assert isinstance(target in ADAPTER_DEPENDENT_TARGETS, bool)
     assert ExportTarget.ADAPTER_ONLY in ADAPTER_DEPENDENT_TARGETS
     assert ExportTarget.MERGED_SAFETENSORS in ADAPTER_DEPENDENT_TARGETS
 
 
 def _smoke_module() -> Any:
-    """`scripts/smoke_train.py` modulunu yukler (paket degil, dosya)."""
+    """Loads the `scripts/smoke_train.py` module (a file, not a package)."""
     import importlib.util
     from pathlib import Path
 
@@ -382,20 +382,20 @@ def _smoke_module() -> Any:
 
 
 def test_smoke_config_deviations_are_justified() -> None:
-    """Duman testi, sablonun VARSAYILAN davranisini kosmali.
+    """The smoke test must run the template's DEFAULT behaviour.
 
-    Sayilari kucultmek zararsizdir: ayni kod yolu kosar, sadece daha hizli.
-    BOOLEAN bir alani cevirmek baskadir - kod yolunu DEGISTIRIR ve o yol
-    test edilmemis kalir.
+    Shrinking the numbers is harmless: the same code path runs, just faster.
+    Flipping a BOOLEAN field is different - it CHANGES the code path and that
+    path stays untested.
 
-    Bu, projede iki kez gercek hataya yol acti. `gradient_checkpointing`
-    global olarak kapaliydi ve `asr` ile `llm-orpo-lora` icindeki
-    `use_reentrant` hatasi hic gorunmedi; iki sablon da VARSAYILAN ayarla
-    ilk gercek kosuda dustu. `use_feature_cache` kapaliydi ve sabit
-    konteyner yolu hatasi ancak platform uzerinden kosarken cikti.
+    This caused real bugs twice in the project. `gradient_checkpointing` was
+    globally off and the `use_reentrant` bug in `asr` and `llm-orpo-lora`
+    never showed up; both templates failed on their first real run with the
+    DEFAULT settings. `use_feature_cache` was off and the fixed container path
+    bug only surfaced when running through the platform.
 
-    Test, yesil gorunen ama kullaniciyi korumayan bir duman testini
-    onler: her boolean sapma gerekcesiyle yazilmak zorunda.
+    The test prevents a smoke test that looks green but does not protect the
+    user: every boolean deviation has to be written down with a reason.
     """
     smoke = _smoke_module()
     deviations = smoke.BOOLEAN_DEVIATIONS
@@ -403,7 +403,7 @@ def test_smoke_config_deviations_are_justified() -> None:
     unjustified: list[str] = []
     for name, case in smoke.CASES.items():
         try:
-            # Bir sablonun birden fazla senaryosu olabilir (ORPO/DPO/KTO).
+            # A template may have more than one scenario (ORPO/DPO/KTO).
             template = case.get("template", name)
             properties = get_template(template).config_model.model_json_schema()["properties"]
         except KeyError:  # pragma: no cover - sablon kayitli degilse atlanir
@@ -413,8 +413,8 @@ def test_smoke_config_deviations_are_justified() -> None:
         )
         for key, value in config.items():
             default = properties.get(key, {}).get("default")
-            # Yalnizca BOOLEAN alanlar denetlenir; sayi ve metin sapmalari
-            # boyut/ortam uyarlamasidir ve kod yolunu degistirmez.
+            # Only BOOLEAN fields are checked; number and text deviations are
+            # size/environment adaptations and do not change the code path.
             if not isinstance(default, bool) or value == default:
                 continue
             if (name, key) in deviations or ("*", key) in deviations:
@@ -428,13 +428,13 @@ def test_smoke_config_deviations_are_justified() -> None:
 
 
 def test_every_declared_deviation_is_real() -> None:
-    """Gerekce kaydi da eskiyebilir: artik gecerli olmayan sapma kalmasin."""
+    """The reason record can go stale too: no deviation that no longer applies may remain."""
     smoke = _smoke_module()
 
     actual: set[tuple[str, str]] = set()
     for name, case in smoke.CASES.items():
         try:
-            # Bir sablonun birden fazla senaryosu olabilir (ORPO/DPO/KTO).
+            # A template may have more than one scenario (ORPO/DPO/KTO).
             template = case.get("template", name)
             properties = get_template(template).config_model.model_json_schema()["properties"]
         except KeyError:  # pragma: no cover
@@ -458,17 +458,17 @@ def test_every_declared_deviation_is_real() -> None:
 
 
 def test_base_model_quantizations_are_known() -> None:
-    """Katalogdaki her quantization degeri TANINMIS olmali.
+    """Every quantization value in the catalog must be RECOGNISED.
 
-    Alanda iki kelime dagarcigi karisik duruyor: sablon enum'lari
-    "quantization yok" icin `none` der, egitim katalogu ayni seyi
-    dtype'iyle soyler (`none-bf16`). Ucuncu bir deger (yazim hatasi, eski
-    bir ad) sessizce on-ucusta HATA uretir ve kullanici nedenini anlamaz.
+    Two vocabularies are mixed in this field: template enums say `none` for
+    "no quantization", the training catalog says the same thing with its
+    dtype (`none-bf16`). A third value (a typo, an old name) silently produces
+    an ERROR in the preflight and the user does not understand why.
 
-    Bu gercekten oldu: `token-classification` ve `vision-classification`
-    sablonlari quantization SECIMI sunmuyor ama on-ucus varsayilan olarak
-    `none` koyuyordu; katalogu `none-bf16` diyen modellerde iki sablon da
-    kuyruga alinamiyordu.
+    This really happened: the `token-classification` and
+    `vision-classification` templates offer no quantization CHOICE but the
+    preflight set `none` by default; for models whose catalog says
+    `none-bf16`, neither template could be queued.
     """
     from app.services.quantization import TRAINING_QUANTIZATIONS
     from app.services.training_defaults import is_unquantized
@@ -487,13 +487,13 @@ def test_base_model_quantizations_are_known() -> None:
 
 
 def _seed_base_models() -> dict[str, list[str]]:
-    """Seed dosyasindaki `supported_quantizations` degerleri."""
+    """The `supported_quantizations` values in the seed file."""
     import ast
     from pathlib import Path
 
-    # Dosya adi acik verilir. Eskiden olmayan `catalog.py` aranip "quantization"
-    # gecen ILK dosyaya dusuluyordu; dizin sirasi isletim sistemine gore
-    # degistigi icin Linux CI'da yanlis dosya secildi, macOS'ta sans eseri dogru.
+    # The file name is given explicitly. It used to look for a nonexistent `catalog.py`
+    # and fall back to the FIRST file containing "quantization"; since directory order
+    # depends on the OS, Linux CI picked the wrong file and macOS was right by luck.
     path = Path(__file__).resolve().parents[1] / "app" / "seed" / "models_catalog.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
 
@@ -515,11 +515,11 @@ def _seed_base_models() -> dict[str, list[str]]:
     return found
 
 
-# --- Yikici islemlerin onayi (B14) -----------------------------------------
+# --- Confirmation of destructive operations (B14) ---------------------------
 
 
-# Ad dogrulamasi ISTEMEYEN uclar ve NEDENI. Listeye bir sey eklemek bir
-# karardir ve gerekcesi burada yazili olmalidir; bos birakilamaz.
+# Endpoints that do NOT require name confirmation, and WHY. Adding something to
+# the list is a decision and its reason must be written here; it cannot be empty.
 CONFIRMATION_EXEMPT: dict[str, str] = {
     "abort_upload": (
         "Yarim kalan bir yuklemeyi iptal eder. Kullanicinin olusturdugu bir "
@@ -539,11 +539,11 @@ CONFIRMATION_EXEMPT: dict[str, str] = {
 
 
 def _destructive_endpoints() -> list[Any]:
-    """Kalici veya yari-kalici silme yapan tum uclar.
+    """All endpoints that perform a permanent or semi-permanent deletion.
 
-    DELETE metotlari ve adinda `archive` gecen POST'lar. Bu iki grubun
-    ortak yani, kullanicinin olusturdugu bir nesneyi erisilemez
-    kilmalaridir.
+    DELETE methods and POSTs with `archive` in their name. What the two groups
+    have in common is that they make an object the user created
+    inaccessible.
     """
     from app.main import create_app
     from fastapi.routing import APIRoute
@@ -559,23 +559,24 @@ def _destructive_endpoints() -> list[Any]:
 
 
 def test_every_destructive_endpoint_asks_for_the_name() -> None:
-    """Yikici her uc, adin birebir yazilmasini istemeli (Bolum 13.2).
+    """Every destructive endpoint must require the name typed exactly (Section 13.2).
 
-    Bu koruma bes modulde vardi ve `DELETE /rag/corpora/{id}` icinde
-    YOKTU. Ustelik digerleri ARSIVLERKEN o SILIYORDU: uctan uca testte
-    yanlis bir `confirm_name` ile korpus gercekten silindi ve 200 dondu.
+    This protection existed in five modules and was MISSING from
+    `DELETE /rag/corpora/{id}`. Worse, while the others ARCHIVED it DELETED:
+    in the end-to-end test a corpus was really deleted with a wrong
+    `confirm_name` and returned 200.
 
-    Elle tutulan bir kural elle unutulur. Bu test onu kodun sekline
-    baglar: yeni bir silme ucu, ya onay ister ya da yukaridaki listeye
-    GEREKCESIYLE yazilir.
+    A rule kept by hand is forgotten by hand. This test ties it to the shape
+    of the code: a new delete endpoint either requires confirmation or is
+    written into the list above WITH A REASON.
     """
     missing = []
     for route in _destructive_endpoints():
         if route.name in CONFIRMATION_EXEMPT:
             continue
-        # `from __future__ import annotations` yuzunden `__annotations__`
-        # SINIF degil DIZE tutar. Sinifla karsilastirmak her ucu "onaysiz"
-        # gosterirdi - testin kendisi sessizce yanlis olurdu.
+        # Because of `from __future__ import annotations`, `__annotations__`
+        # holds STRINGS, not CLASSES. Comparing against the class would show
+        # every endpoint as "unconfirmed" - the test itself would be silently wrong.
         annotations = {str(value) for value in route.endpoint.__annotations__.values()}
         if "DeleteConfirmation" not in annotations:
             missing.append(f"{sorted(route.methods)} {route.path} ({route.name})")
@@ -583,13 +584,13 @@ def test_every_destructive_endpoint_asks_for_the_name() -> None:
 
 
 def test_every_exemption_carries_a_reason() -> None:
-    """Muafiyet listesi bir gerekce deposudur, bir kacis kapisi degil."""
+    """The exemption list is a store of reasons, not an escape hatch."""
     for name, reason in CONFIRMATION_EXEMPT.items():
         assert len(reason) > 40, f"{name} icin gerekce yetersiz"
 
 
 def test_the_exemption_list_has_no_dead_entries() -> None:
-    """Silinmis bir ucun muafiyeti listede kalirsa kural gevser."""
+    """If a deleted endpoint's exemption stays in the list, the rule loosens."""
     names = {route.name for route in _destructive_endpoints()}
     stale = sorted(set(CONFIRMATION_EXEMPT) - names)
     assert not stale, f"artik var olmayan uc icin muafiyet: {stale}"

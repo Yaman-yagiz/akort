@@ -69,7 +69,7 @@ describe('Versiyon olustur diyalogu', () => {
     const { calls } = routes()
     mount()
     expect(await screen.findByDisplayValue('log-siniflandirici')).toBeInTheDocument()
-    // Mevcut model yoksa "Mevcut model" secilemez.
+    // Without an existing model, "Existing model" cannot be selected.
     expect(screen.getByRole('radio', { name: t('flows.createVersion.existing') })).toBeDisabled()
     await submit()
 
@@ -107,7 +107,7 @@ describe('Versiyon olustur diyalogu', () => {
     const other = { ...MODEL, id: 'model-2', name: 'alarm-onceligi' }
     const { calls } = routes(makeJob(), [MODEL, other])
     mount()
-    // Mevcut model varsa varsayilan "mevcut model", ilk model secili.
+    // With an existing model the default is "existing model", with the first model selected.
     const modelSelect = await screen.findByRole('button', {
       name: new RegExp(`^${t('models.name')}`),
     })
@@ -157,7 +157,7 @@ describe('Versiyon olustur diyalogu', () => {
     await userEvent.type(nameInput, 'soc-v2')
     await submit()
     expect(await screen.findByText('Bu adla bir model baska projede var.')).toBeInTheDocument()
-    // Hata durumunda yonlendirme olmaz, diyalog acik kalir.
+    // On error there is no redirect; the dialog stays open.
     expect(screen.queryByText('versiyon sayfasi')).toBeNull()
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })

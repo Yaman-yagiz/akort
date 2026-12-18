@@ -1,9 +1,8 @@
-"""Yargic ile insan referansi arasindaki uyum, uctan uca.
+"""Agreement between the judge and a human reference, end to end.
 
-Yargicin gecerliligi bugune kadar yalnizca kendi ic tutarliligina
-dayaniyordu. Bir yargic tutarli, tarafsiz ve okunabilir olup yine de
-YANLIS olabilir - tutarli bicimde yanlis. Bunu ancak disaridan bir
-olcut soyler.
+Until now the judge's validity relied only on its own internal consistency.
+A judge can be consistent, unbiased and readable and still be
+WRONG - consistently wrong. Only an outside measure can tell.
 """
 
 from __future__ import annotations
@@ -18,14 +17,14 @@ from .conftest import requires_docker
 
 pytestmark = [pytest.mark.integration, requires_docker]
 
-# Yargicin puanlari ile insanin puanlari. Ilk on ornekte uyusuyorlar,
-# sonraki onda yargic sistematik olarak yuksek veriyor.
+# The judge's scores and the human's scores. They agree on the first ten
+# examples; on the next ten the judge systematically scores high.
 JUDGE_SCORES = [5, 4, 3, 2, 1, 5, 4, 3, 2, 1] + [5] * 10
 HUMAN_SCORES = [*[5, 4, 3, 2, 1, 5, 4, 3, 2, 1], 2, 1, 2, 1, 2, 1, 2, 1, 2, 1]
 
 
 async def _evaluation_with_judge(project_id: Any) -> tuple[uuid.UUID, uuid.UUID]:
-    """Yargic kullanmis, tamamlanmis bir degerlendirme uretir."""
+    """Produces a completed evaluation that used a judge."""
     from app.core.config import settings
     from app.db.base import utcnow
     from app.db.session import session_scope
@@ -107,10 +106,10 @@ async def _evaluation_with_judge(project_id: Any) -> tuple[uuid.UUID, uuid.UUID]
 async def test_the_annotator_never_sees_the_judges_score(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Iki tarafin BAGIMSIZ olmasi sart.
+    """The two sides MUST be INDEPENDENT.
 
-    Insan yargicin puanini gorseydi verdigi puan ona demirlenir ve
-    kappa uyumu degil, ETKIYI olcerdi.
+    Had the human seen the judge's score, their score would anchor to it and
+    kappa would measure the INFLUENCE, not the agreement.
     """
     run_id, _project_id = await _evaluation_with_judge(seeded["project_id"])
     created = await client.post(
@@ -122,8 +121,8 @@ async def test_the_annotator_never_sees_the_judges_score(
     label_project_id = created.json()["id"]
     assert created.json()["kind"] == "judge-score"
     assert created.json()["source_eval_run_id"] == str(run_id)
-    # Yonerge bos birakilmaz: yazili olmayan bir yonerge, her
-    # etiketleyicinin kafasindaki farkli bir yonergedir.
+    # The guideline is not left empty: an unwritten guideline is a different
+    # guideline in each labeler's head.
     assert "puanlamak" in created.json()["guideline_md"]
 
     tasks = (
@@ -138,7 +137,7 @@ async def test_the_annotator_never_sees_the_judges_score(
         payload = task["payload_json"]
         assert "judge_score" not in payload
         assert "judge_scores" not in payload
-        # Ama eslestirme icin gereken kimlik VAR.
+        # But the identity needed for matching IS there.
         assert payload["prediction_id"] is not None
         assert payload["answer"] and payload["reference"]
 
@@ -146,10 +145,10 @@ async def test_the_annotator_never_sees_the_judges_score(
 async def test_the_sample_is_seeded_so_two_reference_sets_are_comparable(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Ayni seed ayni ornekleri secmeli.
+    """The same seed must select the same examples.
 
-    Aksi halde ayni degerlendirmeden uretilen iki kappa farkli
-    orneklere dayanir ve karsilastirilamaz.
+    Otherwise two kappas produced from the same evaluation rest on different
+    examples and are not comparable.
     """
     run_id, _ = await _evaluation_with_judge(seeded["project_id"])
 
@@ -175,13 +174,13 @@ async def test_the_sample_is_seeded_so_two_reference_sets_are_comparable(
 async def test_the_agreement_flows_back_into_the_judge_verdict(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Olcum yapildiktan sonra yargic hala "olculmedi" damgasi tasimamali.
+    """After the measurement the judge must no longer carry a "not measured" stamp.
 
-    Iki yerde tutulan bir durum, bu depoda tekrar eden hata sinifidir.
+    State kept in two places is a recurring bug class in this repository.
     """
     run_id, _ = await _evaluation_with_judge(seeded["project_id"])
 
-    # Once: insan uyumu olculmemis.
+    # Before: human agreement not measured.
     before = (
         await client.get(f"/api/v1/evaluation-runs/{run_id}", headers=researcher_headers)
     ).json()
@@ -218,7 +217,7 @@ async def test_the_agreement_flows_back_into_the_judge_verdict(
     ).json()
     assert report["item_count"] == len(tasks)
     assert report["kappa"] is not None
-    # Ham eslesme kappa'dan YUKSEK gorunur; fark raporlanir.
+    # Raw agreement looks HIGHER than kappa; the gap is reported.
     assert report["raw_agreement"] > report["kappa"]
     assert report["inflation"] > 0
 
@@ -234,9 +233,9 @@ async def test_the_agreement_flows_back_into_the_judge_verdict(
 async def test_an_uncertain_annotation_is_not_counted_as_a_score(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """ "Emin degilim" bir puan DEGILDIR.
+    """ "Emin degilim" (not sure) is NOT a score.
 
-    Uyuma katmak, olculmemis bir yargiyi olculmus saymak olurdu.
+    Counting it in agreement would treat an unmeasured judgement as measured.
     """
     run_id, _ = await _evaluation_with_judge(seeded["project_id"])
     created = await client.post(
@@ -277,8 +276,8 @@ async def test_an_uncertain_annotation_is_not_counted_as_a_score(
 async def test_a_score_outside_the_scale_is_refused(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Olcek yargicinkiyle AYNI olmali; disina cikan puan kappa'yi
-    hesaplanamaz kilardi."""
+    """The scale must be the SAME as the judge's; a score outside it would make kappa
+    impossible to compute."""
     run_id, _ = await _evaluation_with_judge(seeded["project_id"])
     created = await client.post(
         "/api/v1/labeling/judge-reference",
@@ -304,7 +303,7 @@ async def test_a_score_outside_the_scale_is_refused(
 async def test_an_evaluation_without_a_judge_cannot_produce_a_reference_set(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Karsilastirilacak bir sey yoksa kume uretmek anlamsizdir."""
+    """Producing a set is pointless when there is nothing to compare."""
     import uuid as _uuid
 
     from app.db.base import utcnow

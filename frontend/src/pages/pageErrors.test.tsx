@@ -9,10 +9,10 @@ import { useAuthStore } from '@/store/auth'
 import { createTestQueryClient } from '@/test/utils'
 
 /**
- * Ayrinti sayfalari `if (isLoading || !kayit) return <Yukleniyor/>`
- * kalibini kullaniyordu: kayit 404 ile dusunce kullanici SONSUZA KADAR
- * donen bir iskelet goruyordu. Bu testler hatanin adiyla soylendigini ve
- * yeni bir sayfanin ayni kalibi tekrarlamadigini sabitler.
+ * Detail pages used the `if (isLoading || !kayit) return <Yukleniyor/>`
+ * pattern: when the record failed with 404 the user saw a skeleton spinning
+ * FOREVER. These tests pin that the error is named and that a new page
+ * does not repeat the same pattern.
  */
 
 const DETAIL_PAGES: Array<[string, string, string]> = [
@@ -71,9 +71,9 @@ describe('yukleme kalibi', () => {
     for (const file of readdirSync(dir).filter((name) => /Page\.tsx$/.test(name))) {
       const lines = readFileSync(resolve(dir, file), 'utf-8').split('\n')
       lines.forEach((line, index) => {
-        // `if (... !kayit) return <LoadingPanel` : kayit gelmezse sonsuz iskelet.
+        // `if (... !kayit) return <LoadingPanel` : endless skeleton if the record never comes.
         if (!/if \(.*!\w+\)\s*return <LoadingPanel/.test(line)) return
-        // Cok satira bolunmus `return (<PageError ... />)` blogu da gorulsun.
+        // Also catch a `return (<PageError ... />)` block split over several lines.
         const before = lines.slice(Math.max(0, index - 10), index).join('\n')
         if (!before.includes('PageError')) offenders.push(`${file}:${index + 1}`)
       })

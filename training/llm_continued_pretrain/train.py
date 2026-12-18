@@ -1,8 +1,8 @@
-"""Devam egitimi (continued pretraining) — ham metin uzerinde QLoRA.
+"""Continued pretraining — QLoRA on raw text.
 
-SFT'den farki: label maskesi yoktur, tum token'lar loss'a girer. Kisa
-belgeler `packing` ile max_seq_length'e paketlenir; bu, GPU'nun dolgu
-(padding) hesaplamakla vakit kaybetmesini onler.
+Difference from SFT: there is no label mask, all tokens go into the loss. Short
+documents are packed to max_seq_length with `packing`; this keeps the GPU from
+wasting time computing padding.
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ from typing import Any
 
 sys.path.insert(0, "/app")
 
-# Egitim arka ucu (hf | unsloth) surec basinda secilir: Unsloth,
-# transformers/peft/trl'den ONCE yuklenmelidir (common/training_backend.py).
+# The training backend (hf | unsloth) is chosen at process start: Unsloth
+# must be loaded BEFORE transformers/peft/trl (common/training_backend.py).
 import common.backend_bootstrap  # noqa: F401
 
 # isort: split
@@ -57,7 +57,7 @@ PRESET_TARGET_MODULES = {
 
 
 class PackedTextDataset(TorchDataset):
-    """Belgeleri birlestirip sabit uzunlukta bloklara boler."""
+    """Concatenates documents and splits them into fixed-length blocks."""
 
     def __init__(self, blocks: list[list[int]]) -> None:
         self.blocks = blocks
@@ -71,7 +71,7 @@ class PackedTextDataset(TorchDataset):
 
 
 class PlainTextDataset(TorchDataset):
-    """Her belge ayri bir ornek; max_seq_length'te kesilir."""
+    """Each document is a separate sample; truncated at max_seq_length."""
 
     def __init__(
         self, rows: list[dict[str, Any]], tokenizer: Any, max_length: int, append_eos: bool
@@ -98,13 +98,13 @@ class PlainTextDataset(TorchDataset):
 
 
 class CausalLmCollator:
-    """Dolgu ve etiketleri DIKKAT MASKESINE gore kurar, pad token kimligine gore degil.
+    """Builds padding and labels from the ATTENTION MASK, not from the pad token id.
 
-    `DataCollatorForLanguageModeling(mlm=False)` etiketlerde `pad_token_id`
-    olan her konumu -100 yapar. Pad token tanimsiz modellerde pad = eos
-    atanir; boylece belge sonuna BILEREK eklenen EOS'lar da kayiptan
-    dusuyor ve `append_eos` etkisiz kaliyordu (S7) - model belgeyi
-    bitirmeyi hic ogrenmiyordu.
+    `DataCollatorForLanguageModeling(mlm=False)` sets every position whose label is
+    `pad_token_id` to -100. Models without a pad token get pad = eos;
+    so the EOS tokens DELIBERATELY appended to document ends were also dropped
+    from the loss and `append_eos` had no effect (S7) - the model never
+    learned to end a document.
     """
 
     def __init__(self, pad_token_id: int) -> None:
@@ -135,7 +135,7 @@ class CausalLmCollator:
 def pack_documents(
     rows: list[dict[str, Any]], tokenizer: Any, block_size: int, append_eos: bool
 ) -> list[list[int]]:
-    """Tum belgeleri tek akisa cevirip block_size'lik parcalara boler."""
+    """Turns all documents into one stream and splits it into block_size pieces."""
     stream: list[int] = []
     eos = tokenizer.eos_token_id
     for row in rows:
@@ -177,16 +177,16 @@ def main() -> int:
             if preset == "custom"
             else PRESET_TARGET_MODULES[preset]
         )
-        # `train_embeddings` bu iki modulu ekler; kullanicinin ayrica
-        # belirttikleri de eklenir. Eskiden `modules_to_save` alani
-        # semada duruyor ama buraya hic ULASMIYORDU.
+        # `train_embeddings` adds these two modules; modules the user lists
+        # separately are added too. The `modules_to_save` field used to be
+        # in the schema but NEVER reached this point.
         saved_modules = ["embed_tokens", "lm_head"] if config.get("train_embeddings") else []
         for name in config.get("modules_to_save") or []:
             if name not in saved_modules:
                 saved_modules.append(name)
         modules_to_save = saved_modules or None
         if training_backend.active() == training_backend.UNSLOTH:
-            # Ayni tokenizer ve veri; model Unsloth'un cekirdekleriyle kurulur.
+            # Same tokenizer and data; the model is built with Unsloth's kernels.
             model = training_backend.load_lora_model(
                 spec,
                 config,
@@ -206,9 +206,9 @@ def main() -> int:
                 quantization_config = BitsAndBytesConfig(
                     load_in_4bit=True,
                     bnb_4bit_quant_type="nf4" if quantization == "4bit-nf4" else "fp4",
-                    # Sabit bfloat16 yazmak, semada sunulan secimi etkisiz
-                    # kiliyordu: float16 secen kullanici yine bfloat16
-                    # aliyordu ve bunu ogrenmesinin bir yolu yoktu.
+                    # A hard-coded bfloat16 made the choice offered in the
+                    # schema ineffective: a user choosing float16 still got
+                    # bfloat16 and had no way to find out.
                     bnb_4bit_compute_dtype=(
                         torch.bfloat16
                         if config.get("bnb_4bit_compute_dtype", "bfloat16") == "bfloat16"
@@ -249,8 +249,8 @@ def main() -> int:
                 get_peft_model=get_peft_model,
             )
 
-        # Unsloth kendi birlesik kaybini kullanir; HF yolunda logit tensoru
-        # parca parca kurulur (common/chunked_loss.py).
+        # Unsloth uses its own fused loss; on the HF path the logit tensor
+        # is built chunk by chunk (common/chunked_loss.py).
         loss_name = (
             "unsloth"
             if training_backend.active() == training_backend.UNSLOTH
@@ -293,9 +293,9 @@ def main() -> int:
         accumulation = int(config.get("gradient_accumulation_steps", 8))
         effective_batch = batch_size * accumulation
 
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop_metric = "eval_loss"
         if not early_stop_metric.startswith("eval_"):
             early_stop_metric = f"eval_{early_stop_metric}"
@@ -309,11 +309,11 @@ def main() -> int:
             max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
             learning_rate=float(config.get("learning_rate", 1e-4)),
             lr_scheduler_type=config.get("lr_scheduler", "cosine"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.02)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
-            # Unsloth kendi gradient checkpointing'ini LoRA kurulumunda acar.
+            # Unsloth turns on its own gradient checkpointing during LoRA setup.
             gradient_checkpointing=training_backend.trainer_gradient_checkpointing(config),
             gradient_checkpointing_kwargs={"use_reentrant": False},
             bf16=bool(config.get("bf16", True)) and torch.cuda.is_available(),
@@ -345,8 +345,8 @@ def main() -> int:
             tokens_per_step=effective_batch * max_seq_length,
         )
 
-        # Talimat izleme korumasi: alan metni uzerinde surekli on-egitim talimat
-        # izlemeyi bozabilir; egiticiye tokenizer verilmedigi icin acikca gecilir.
+        # Instruction-following guard: continued pretraining on domain text can break
+        # instruction following; the trainer gets no tokenizer, so it is passed explicitly.
         guard, guard_callbacks = instruction_guard.setup(
             reporter, config, platform_callback=callback, tokenizer=tokenizer
         )
@@ -377,8 +377,8 @@ def main() -> int:
 
         metrics: dict[str, Any] = {}
         if eval_dataset and not callback.cancelled:
-            # `evaluate()` metrikleri `PlatformCallback.on_log` ile TEK yoldan
-            # yazar; burada yalnizca kayiptan turetilen perplexity eklenir.
+            # `evaluate()` writes metrics through ONE path, `PlatformCallback.on_log`;
+            # only the perplexity derived from the loss is added here.
             metrics = early_stop.final_evaluation(trainer, restored_step=restored_step)
             early_stop.report_perplexity(reporter, trainer, metrics, restored_step=restored_step)
         if restored_step is not None:

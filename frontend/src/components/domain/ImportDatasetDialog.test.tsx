@@ -28,7 +28,7 @@ function inspected(total: number | null) {
   }
 }
 
-/** "Tumunu al" anahtari: pencerede baska anahtarlar da var (ek kolonlar, tekrarlar). */
+/** The "Tumunu al" switch: the dialog has other switches too (extra columns, duplicates). */
 const allRowsSwitch = () => {
   const prefix = t('datasets.import.allRows', { rows: '#' }).split('#')[0]
   const unknown = t('datasets.import.allRowsUnknown', { max: '#' }).split('#')[0]
@@ -51,8 +51,8 @@ describe('Uzak veri seti ice aktarma', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('varsayilan olarak kaynagin TAMAMI alinir ve toplam satir gosterilir', async () => {
-    // Gercek hata: varsayilan 5.000 satirda sessizce kesiliyordu; 13.954
-    // satirlik veri setinin yalnizca 5.000'i egitildi.
+    // Real bug: the default silently cut at 5,000 rows; only 5,000 rows of a
+    // 13,954-row dataset were trained.
     const { calls } = stubApi({
       'POST /v1/datasets/import/inspect': inspected(13954),
       'POST /v1/datasets/import': { id: 'ds-1' },
@@ -118,8 +118,8 @@ describe('Uzak veri seti ice aktarma', () => {
   })
 
   it('eslenmeyen kolonlar ek alan olarak korunur, tekrarlar istenirse cikarilir', async () => {
-    // RAG: sorular `context` (kanun metni) ve `kaynak` ile birlikte alinir;
-    // egitimde kullanilmazlar, bolme ve sorgu kumesi icin satirda kalirlar.
+    // RAG: the questions are imported with `context` (the law text) and `kaynak`;
+    // they are not used in training, they stay in the row for splitting and the query set.
     const { calls } = stubApi({
       'POST /v1/datasets/import/inspect': {
         ...inspected(13954),
@@ -132,7 +132,7 @@ describe('Uzak veri seti ice aktarma', () => {
     await userEvent.click(screen.getByRole('option', { name: 'instruction' }))
     await inspect()
     await screen.findByText(t('datasets.import.keepColumns'))
-    // Eslenmis kolonlar (soru, cevap) korunacaklar arasinda sunulmaz.
+    // Mapped columns (question, answer) are not offered among the columns to keep.
     expect(screen.queryByRole('switch', { name: 'soru' })).toBeNull()
     await userEvent.click(screen.getByRole('switch', { name: 'context' }))
     await userEvent.click(screen.getByRole('switch', { name: 'kaynak' }))
@@ -168,7 +168,7 @@ describe('Uzak veri seti ice aktarma', () => {
   })
 })
 
-/* ------------------------- Kaynak secimi, esleme ve retler ------------------------- */
+/* ------------------------- Source selection, mapping and rejections ------------------------- */
 
 function Where() {
   const location = useLocation()
@@ -227,7 +227,7 @@ describe('Uzak veri seti: kaynak secimi, esleme ve retler', () => {
     })
     await userEvent.type(screen.getByPlaceholderText('stanfordnlp/imdb'), 'kurum/destek-sorulari')
     await userEvent.click(inspectButton())
-    // Ad, kaynagin son parcasindan onerilir.
+    // The name is suggested from the last part of the source.
     expect(await screen.findByDisplayValue('destek-sorulari')).toBeInTheDocument()
     await pick(t('datasets.import.split'), 'default / test')
     await pick('output', 'context')
@@ -272,8 +272,8 @@ describe('Uzak veri seti: kaynak secimi, esleme ve retler', () => {
       file: 'b.csv',
     })
 
-    // Adres degisti: "Ice aktar" eski kaynagi almasin; yeniden inceleme eski
-    // dosyayi yeni kaynaga gondermesin.
+    // The address changed: "Ice aktar" must not import the old source; a new
+    // inspection must not send the old file to the new source.
     await userEvent.type(screen.getByPlaceholderText('heptapod/titanic'), '-v2')
     expect(startButton()).toBeDisabled()
     expect(screen.queryByRole('button', { name: t('datasets.import.file') })).toBeNull()

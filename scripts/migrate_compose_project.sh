@@ -59,7 +59,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Compose'un tanimladigi volume'ler (infra/docker-compose.yml `volumes:`).
+# Volumes defined by compose (infra/docker-compose.yml `volumes:`).
 VOLUMES=(postgres-data redis-data minio-data prometheus-data grafana-data alertmanager-data hf-cache checkpoint-data workspaces engine-cache)
 
 say() { printf '%s\n' "$*"; }
@@ -73,16 +73,16 @@ run() {
 
 volume_exists() { docker volume inspect "$1" >/dev/null 2>&1; }
 
-# Bos mu: ilk giris bile yoksa bos. Volume yoksa bos sayilir.
+# Is it empty: empty if there is not even one entry. A missing volume counts as empty.
 volume_empty() {
   volume_exists "$1" || return 0
   [[ -z "$(docker run --rm -v "$1":/v:ro "$HELPER_IMAGE" ls -A /v | head -n 1)" ]]
 }
 
-# "<dosya sayisi> <bayt>": dosyalarin GERCEK boyutlarinin toplami (stat %s).
-# `du` diskte ayrilan bloklari sayar; Postgres'in onceden ayrilmis ve seyrek
-# dosyalari kopyada farkli blok tutar, icerik ayni olsa da `du` farkli cikar
-# (canli gecis bu yuzden yanlis alarmla durdu; md5 esitti).
+# "<file count> <bytes>": sum of the REAL file sizes (stat %s).
+# `du` counts the blocks allocated on disk; Postgres's preallocated and sparse
+# files hold different blocks in the copy, so `du` differs even when the content is
+# the same (that is why the live migration stopped on a false alarm; md5 matched).
 volume_stats() {
   docker run --rm -v "$1":/v:ro "$HELPER_IMAGE" \
     sh -c 'printf "%s %s\n" "$(find /v -type f | wc -l)" "$(find /v -type f -exec stat -c %s {} + | awk "{s+=\$1} END {print s+0}")"'
@@ -96,7 +96,7 @@ docker info >/dev/null 2>&1 || { echo "Docker is not running." >&2; exit 1; }
 say "Compose project: ${FROM} -> ${TO}$([[ $DRY_RUN == 1 ]] && echo ' (dry-run)')"
 say ""
 
-# --- 1. Onkosullar -------------------------------------------------------------
+# --- 1. Preconditions ----------------------------------------------------------
 PLAN=()
 BLOCKED=0
 say "[1/4] Volumes"
@@ -138,21 +138,21 @@ if [[ "$BLOCKED" == "1" ]]; then
   exit 1
 fi
 
-# --- 2. Kopya --------------------------------------------------------------------
+# --- 2. Copy ---------------------------------------------------------------------
 say ""
 say "[2/4] Copy"
 for name in ${PLAN[@]+"${PLAN[@]}"}; do
   src="${FROM}_${name}"
   dst="${TO}_${name}"
-  # Compose etiketleri: yeni proje bu volume'u "kendi olusturdugu" gibi tanir.
+  # Compose labels: the new project treats this volume as one it "created itself".
   if ! volume_exists "$dst"; then
     run docker volume create \
       --label "com.docker.compose.project=${TO}" \
       --label "com.docker.compose.volume=${name}" \
       "$dst" >/dev/null
   fi
-  # cp -a: sahiplik, izin ve zaman damgalari korunur (Postgres uid 999,
-  # uygulama uid 1000).
+  # cp -a: ownership, permissions and timestamps are kept (Postgres uid 999,
+  # application uid 1000).
   run docker run --rm -v "$src":/from:ro -v "$dst":/to "$HELPER_IMAGE" cp -a /from/. /to/
   if [[ "$DRY_RUN" == "0" ]]; then
     before="$(volume_stats "$src")"
@@ -222,7 +222,7 @@ else
   say "  skipped"
 fi
 
-# --- 4. Imaj etiketleri ------------------------------------------------------------
+# --- 4. Image tags -----------------------------------------------------------------
 say ""
 say "[4/4] Image tags"
 if [[ "$RETAG" == "1" ]]; then

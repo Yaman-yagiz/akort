@@ -1,33 +1,34 @@
-"""Metin indekslerinin butunlugu ve proje basina tek gold set.
+"""Integrity of text indexes and a single gold set per project.
 
-Olay (canli veritabani, 2026-10-01): terfi kapisi 500 dondu
-(`registry.gold_suite` -> MultipleResultsFound). Demo projesinde ayni adla iki
-gold set ve ayni adla ucer veri seti vardi; `(project_id, name)` tekil kisiti
-bunlari engellememisti.
+Incident (live database, 2026-10-01): the promotion gate returned 500
+(`registry.gold_suite` -> MultipleResultsFound). The demo project had two gold
+sets with the same name and three datasets each with the same name; the
+`(project_id, name)` unique constraint had not prevented them.
 
-Neden: veritabani Alpine (musl) Postgres imajiyla olusturuldu; imaj sonra
-`pgvector/pgvector:pg16` (Debian, glibc) oldu ve ayni veri dizini kullanildi
-(ADR-0012). musl ile glibc metni farkli siralar. Eski siraya gore kurulmus
-btree indeksi yeni sirayla tutarsiz kalir: indeks taramasi var olan satiri
-bulamaz (olculdu: ayni sorgu indeksle 1, tam taramayla 2 satir), tekil kisit
-kopyayi kacirir. Demo seed'inin "var mi?" sorgusu bu yuzden bos dondu ve
-kopya ekledi.
+Cause: the database was created with the Alpine (musl) Postgres image; the image
+later became `pgvector/pgvector:pg16` (Debian, glibc) and the same data directory
+was used (ADR-0012). musl and glibc sort text differently. A btree index built
+in the old order is inconsistent with the new order: an index scan cannot find
+an existing row (measured: the same query returns 1 row with the index, 2 with a
+full scan), and the unique constraint misses the duplicate. That is why the demo
+seed's "does it exist?" query came back empty and added a duplicate.
 
-Veritabaninin collation surumu kayitsizsa (musl surum bildirmez) ya da
-calisan surumden farkliysa:
+If the database's collation version is not recorded (musl reports no version)
+or differs from the running version:
 
-1. Tekil metin anahtarlarindaki kopyalar giderilir. En eski kayit adini
-   korur; digerleri " (yinelenen N)" ekiyle yeniden adlandirilir. HICBIR
-   satir silinmez. Ad sutunu olmayan bir anahtarda (e-posta, anahtar, slug)
-   kopya varsa migration durur ve tabloyu soyler: orada karar elle verilir.
-2. Collation'li sutun iceren her indeks yeniden kurulur.
-3. Kayitli surum calisan surumden farkliysa guncellenir (`REFRESH COLLATION
-   VERSION`). Kayitsiz (musl) surum Postgres'te sonradan kaydedilemez; orada
-   yalnizca yeniden indeksleme yapilir.
+1. Duplicates in unique text keys are resolved. The oldest record keeps its
+   name; the others are renamed with the suffix " (yinelenen N)". NO
+   row is deleted. If a key without a name column (email, key, slug) has a
+   duplicate, the migration stops and names the table: the decision there is
+   made by hand.
+2. Every index that contains a column with a collation is rebuilt.
+3. If the recorded version differs from the running version it is updated
+   (`REFRESH COLLATION VERSION`). An unrecorded (musl) version cannot be
+   recorded later in Postgres; there only reindexing is done.
 
-Her kurulumda: proje basina en fazla bir gold set, kismi tekil indeksle
-(kural eskiden yalnizca kodda korunuyordu). Fazla gold setlerin EN ESKISI
-gold kalir (terfi kapisinin bugune dek kullandigi referans).
+On every install: at most one gold set per project, enforced by a partial unique
+index (the rule used to be enforced only in code). The OLDEST of the extra gold
+sets stays gold (the reference the promotion gate has used so far).
 
 Revision ID: 0025_index_integrity
 """
@@ -47,7 +48,7 @@ depends_on = None
 GOLD_INDEX = "uq_evaluation_suites_one_gold"
 SUFFIX = " (yinelenen {n})"
 
-# Tekil anahtari bir "ad" sutunu tasiyan tablolar: kopya yeniden adlandirilir.
+# Tables whose unique key has a "name" column: the duplicate is renamed.
 RENAMABLE: dict[str, str] = {
     "datasets": "name",
     "evaluation_suites": "name",
@@ -92,7 +93,7 @@ def _quote(name: str) -> str:
 
 
 def collation_outdated(bind: Any) -> bool:
-    """Collation surumu kayitsiz ya da calisan surumden farkli mi."""
+    """Whether the collation version is unrecorded or differs from the running version."""
     return bool(
         bind.execute(
             sa.text(
@@ -104,20 +105,20 @@ def collation_outdated(bind: Any) -> bool:
 
 
 def _without_index_scans(bind: Any) -> None:
-    # Kopyalar indeksten okunamaz (indeks tutarsiz): tam tarama zorlanir.
+    # Duplicates cannot be read from the index (the index is inconsistent): force a full scan.
     for setting in ("enable_indexscan", "enable_indexonlyscan", "enable_bitmapscan"):
         bind.execute(sa.text(f"SET LOCAL {setting} = off"))
 
 
 def unique_text_keys(bind: Any) -> list[tuple[str, list[str]]]:
-    """Collation'li sutun iceren tekil anahtarlar: (tablo, sutunlar)."""
+    """Unique keys that contain a column with a collation: (table, columns)."""
     return [(str(t), list(c)) for t, c in bind.execute(UNIQUE_TEXT_KEYS).all()]
 
 
 def dedupe_text_keys(
     bind: Any, keys: list[tuple[str, list[str]]] | None = None
 ) -> dict[str, int]:
-    """Tekil metin anahtarlarindaki kopyalari ayirir; tablo -> yeniden adlandirilan."""
+    """Separate duplicates in unique text keys; table -> number renamed."""
     _without_index_scans(bind)
     renamed: dict[str, int] = {}
     for table, columns in keys if keys is not None else unique_text_keys(bind):
@@ -173,11 +174,11 @@ def reindex_collated(bind: Any) -> int:
 
 
 def refresh_collation_version(bind: Any) -> None:
-    """Kayitli surum calisan surumden farkliysa gunceller.
+    """Update the recorded version if it differs from the running version.
 
-    Kayitsiz (NULL) surum Postgres'te sonradan kaydedilemez ("invalid collation
-    version change"): musl surum bildirmez. O durumda yalnizca yeniden indeksleme
-    yapilir; sahibi olmayan kullanici da atlar.
+    An unrecorded (NULL) version cannot be recorded later in Postgres ("invalid
+    collation version change"): musl reports no version. In that case only
+    reindexing is done; a user who is not the owner skips it as well.
     """
     bind.execute(
         sa.text(
@@ -200,7 +201,7 @@ def refresh_collation_version(bind: Any) -> None:
 
 
 def ensure_single_gold(bind: Any) -> int:
-    """Projede birden fazla gold set varsa en eskisi kalir; donen: kaldirilan."""
+    """If a project has more than one gold set the oldest stays; returns: number removed."""
     result = bind.execute(
         sa.text(
             """
@@ -233,5 +234,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Yeniden adlandirma ve yeniden indeksleme geri alinmaz (veri dogrulugu).
+    # Renaming and reindexing are not undone (data correctness).
     op.drop_index(GOLD_INDEX, table_name="evaluation_suites")

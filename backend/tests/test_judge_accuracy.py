@@ -1,6 +1,6 @@
-"""Yargic raporunun DOGRULUGU (BUG-evalexp-2, 9, 10, 11) ve kayip adi (BUG-evalexp-22).
+"""ACCURACY of the judge report (BUG-evalexp-2, 9, 10, 11) and the loss name (BUG-evalexp-22).
 
-Her test canli denetimde gorulen bir durumu birim duzeyinde yeniden uretir.
+Each test reproduces at unit level a case seen in the live review.
 """
 
 from __future__ import annotations
@@ -32,11 +32,11 @@ def _check(summary: dict[str, Any], name: str) -> dict[str, Any]:
     return next(c for c in summary["validity"]["checks"] if c["name"] == name)
 
 
-# --- BUG-evalexp-11: hic okunamayan yargic raporda KALIR -------------------
+# --- BUG-evalexp-11: a fully unreadable judge STAYS in the report ----------
 
 
 def test_a_fully_unreadable_judge_is_still_reported() -> None:
-    """0.5B yargic 12/12 cagride okunamadi ve rapordan `judge` blogu dustu."""
+    """A 0.5B judge was unreadable in 12/12 calls and the `judge` block fell out of the report."""
     predictions = [_row(i, {}, list(CRITERIA)) for i in range(6)]
     results = e.score_llm(predictions, judge_criteria=CRITERIA)
     block = results["judge"]
@@ -46,7 +46,7 @@ def test_a_fully_unreadable_judge_is_still_reported() -> None:
     assert block["validity"]["verdict"] == e.JUDGE_UNTRUSTED
     assert _check(block, "readability")["status"] == e.CHECK_FAILED
     assert _check(block, "discrimination")["status"] == e.CHECK_NOT_MEASURED
-    # Olculmemis bir puan METRIK olarak uretilmez.
+    # An unmeasured score is not produced as a METRIC.
     assert "judge_score" not in results
 
 
@@ -55,11 +55,11 @@ def test_no_judge_block_when_the_judge_was_not_used() -> None:
     assert "judge" not in e.score_llm(predictions)
 
 
-# --- BUG-evalexp-10: olcut bazinda okunamama --------------------------------
+# --- BUG-evalexp-10: unreadability per criterion ----------------------------
 
 
 def test_per_criterion_parse_failures_are_not_hidden() -> None:
-    """16 cagridan 1'i okunamadi: konteyner 0.0625 diyordu, rapor 0.0."""
+    """1 of 16 calls was unreadable: the container said 0.0625, the report 0.0."""
     predictions = [_row(i, {"dogruluk": 3 + i % 2, "aciklik": 4}) for i in range(8)]
     predictions[2] = _row(2, {"aciklik": 4}, ["dogruluk"])
     block = e.score_judge(predictions, CRITERIA)
@@ -67,7 +67,7 @@ def test_per_criterion_parse_failures_are_not_hidden() -> None:
     assert block["parse_failure_rate"] == 0.0625
     assert block["parse_failure_basis"] == "call"
     assert block["per_criterion_parse_failure_rate"] == {"dogruluk": 0.125, "aciklik": 0.0}
-    # Eski (ornek bazli) oran ayrica tasinir: her ornegin en az bir puani var.
+    # The old (per-sample) rate is carried separately: every sample has at least one score.
     assert block["unscored_sample_rate"] == 0.0
 
 
@@ -79,7 +79,7 @@ def test_criteria_are_recovered_from_rows_when_identity_is_missing() -> None:
     assert block["parse_failure_rate"] == 0.5
 
 
-# --- BUG-evalexp-2: az ornekli insan uyumu "gecti" DEMEZ -------------------
+# --- BUG-evalexp-2: human agreement on few samples does NOT say "passed" ---
 
 
 def _measured_summary(**overrides: Any) -> dict[str, Any]:
@@ -115,7 +115,7 @@ def test_everything_measured_with_enough_items_is_trusted() -> None:
 
 
 def test_underpowered_perfect_kappa_is_not_a_pass() -> None:
-    """n=8, kappa=1.0 -> canli rapor 'human_agreement: passed' diyordu."""
+    """n=8, kappa=1.0 -> the live report said 'human_agreement: passed'."""
     human = agreement.compare([1, 2, 3, 4, 5, 1, 2, 3], [1, 2, 3, 4, 5, 1, 2, 3], weights="linear")
     assert human["kappa"] == 1.0 and human["underpowered"] is True
     summary = _measured_summary(human_agreement=human)
@@ -124,17 +124,17 @@ def test_underpowered_perfect_kappa_is_not_a_pass() -> None:
 
 
 def test_underpowered_bad_kappa_still_fails() -> None:
-    """Temkinli yon: kanit azken 'gecti' denmez ama 'dustu' denebilir."""
+    """The cautious direction: with little evidence no 'passed', but 'failed' is allowed."""
     human = agreement.compare([1, 2, 3, 4, 5, 1, 2, 3], [5, 4, 3, 2, 1, 5, 4, 3], weights="linear")
     summary = _measured_summary(human_agreement=human)
     assert _check(summary, "human_agreement")["status"] == e.CHECK_FAILED
 
 
-# --- BUG-evalexp-9: pozisyon takasi az / okunamaz ciftle "gecti" DEMEZ -----
+# --- BUG-evalexp-9: position swap with few / unreadable pairs does NOT say "passed" --
 
 
 def test_position_probe_with_mostly_unreadable_pairs_is_not_a_pass() -> None:
-    """8 ciftin 7'si okunamadi; kalan 1 ciftle 'passed' deniyordu."""
+    """7 of 8 pairs were unreadable; 'passed' was declared with the remaining 1 pair."""
     pairs = [{"first_order": 2, "second_order": 1}] + [
         {"first_order": None, "second_order": None} for _ in range(7)
     ]
@@ -158,7 +158,7 @@ def test_many_readable_unbiased_pairs_pass() -> None:
     assert _check(summary, "position_bias")["status"] == e.CHECK_PASSED
 
 
-# --- BUG-evalexp-22: ayni adla iki farkli kayip ------------------------------
+# --- BUG-evalexp-22: two different losses under the same name ----------------
 
 
 def test_completion_scoped_loss_is_eval_loss() -> None:
@@ -173,7 +173,7 @@ def test_completion_scoped_loss_is_eval_loss() -> None:
 
 
 def test_full_sequence_loss_never_carries_the_eval_loss_name() -> None:
-    """Eski kosturucu istem dahil kaybi `eval_loss` adiyla yaziyordu (3.92 vs 2.94)."""
+    """The old runner wrote the prompt-inclusive loss as `eval_loss` (3.92 vs 2.94)."""
     predictions = [
         {"y_true": "a", "y_pred": "a", "loss": 2.0},
         {"y_true": "b", "y_pred": "c", "loss": 4.0},

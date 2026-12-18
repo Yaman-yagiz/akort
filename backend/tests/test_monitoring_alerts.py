@@ -1,4 +1,4 @@
-"""Izleme alarmlari: Alertmanager -> /internal/alerts -> platform webhook'lari."""
+"""Monitoring alerts: Alertmanager -> /internal/alerts -> platform webhooks."""
 
 from __future__ import annotations
 
@@ -50,8 +50,8 @@ def test_alertmanager_is_wired_to_the_receiver() -> None:
     hook = manager["receivers"][0]["webhook_configs"][0]
     assert hook["url"] == "http://api:8000/internal/alerts"
     assert hook["send_resolved"] is True
-    # Token dosyadan; yapilandirmaya sir yazilmaz.
-    # Konteynerin icindeki yol (bu makinenin /tmp dizini degil).
+    # The token comes from a file; no secret is written to the configuration.
+    # The path inside the container (not this machine's /tmp directory).
     assert hook["http_config"]["authorization"]["credentials_file"] == "/tmp/alert-token"  # noqa: S108
     prometheus = yaml.safe_load((infra / "prometheus" / "prometheus.yml").read_text())
     targets = prometheus["alerting"]["alertmanagers"][0]["static_configs"][0]["targets"]

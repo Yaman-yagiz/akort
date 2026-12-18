@@ -8,10 +8,10 @@ import type { TokenizationPreview, TokenizationSample } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 /**
- * On izleme uyarisi arayuz dilinde. Sunucu metni ASCII Turkce'dir ve
- * Ingilizce arayuzde de Turkce gorunuyordu; cumledeki sayilar on izlemenin
- * kendi alanlarindan (`values`) doldurulur. Kurulamayan (bilinmeyen kod ya da
- * eksik sayi) uyari sunucunun metniyle gosterilir.
+ * The preview warning in the UI language. The server text is ASCII Turkish and
+ * showed in Turkish in the English UI as well; the numbers in the sentence are
+ * filled from the preview's own fields (`values`). A warning that cannot be built
+ * (unknown code or missing number) is shown with the server's text.
  */
 function warningText(
   warning: { code: string; message: string; detail?: Record<string, unknown> },
@@ -24,9 +24,9 @@ function warningText(
 }
 
 /**
- * Label mask gorsellestirmesi (Bolum 7.3b).
- * Hangi token'larin loss'a dahil edildigi renkle gosterilir; bu tek ekran
- * SFT'de en sik yapilan hatalarin cogunu onler.
+ * Label mask visualization (Section 7.3b).
+ * Colour shows which tokens are included in the loss; this one screen prevents
+ * most of the most common SFT mistakes.
  */
 function SampleView({
   sample,
@@ -117,7 +117,7 @@ function SampleView({
 export function TokenMaskView({ preview }: { preview: TokenizationPreview }) {
   const { t } = useTranslation()
   const stats = preview.length_stats
-  // Uyari cumlelerinin sayilari (sunucu metnindekilerle ayni kaynaklar).
+  // Numbers for the warning sentences (same sources as in the server text).
   const warningValues = {
     eos: preview.eos_token ?? '—',
     max: formatNumber(preview.max_seq_length),
@@ -165,7 +165,7 @@ export function TokenMaskView({ preview }: { preview: TokenizationPreview }) {
         </Alert>
       )}
 
-      {/* Ogrenilemez satir uyarisi yukarida arayuz dilinde gosterilir. */}
+      {/* The unlearnable-rows warning is shown above, in the UI language. */}
       {preview.warnings
         .filter((warning) => warning.code !== 'completions_truncated')
         .map((warning) => (

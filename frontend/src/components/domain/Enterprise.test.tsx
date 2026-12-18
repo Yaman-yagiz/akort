@@ -69,7 +69,7 @@ describe('API token paneli', () => {
     expect(await screen.findByText(SECRET_TOKEN)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /i saved it/i }))
 
-    // Liste yalnizca oneki gosterir; token bir daha hicbir yerde gorunmez.
+    // The list only shows the prefix; the token never appears anywhere again.
     await waitFor(() => expect(screen.queryByText(SECRET_TOKEN)).not.toBeInTheDocument())
     expect(await screen.findByText(/akt_ab12cd34/)).toBeInTheDocument()
   })

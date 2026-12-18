@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# backup.sh ve restore.sh'in ortak yardimcilari (kaynak alinir, calistirilmaz).
+# Shared helpers of backup.sh and restore.sh (sourced, not executed).
 #
-# Nesne kopyalama `mc` imajiyla yapiliyordu; `quay.io/minio/mc` 2025-10'dan
-# beri anonim cekilemiyor (BUG-DEPLOY-1). Artik platformun KENDI API imaji
-# (boto3 kurulu) ile scripts/s3_mirror.py calistirilir: yeni bir imaja
-# bagimlilik yok ve her S3 uyumlu sunucuyla calisir.
+# Object copying used the `mc` image; `quay.io/minio/mc` cannot be pulled
+# anonymously since 2025-10 (BUG-DEPLOY-1). Now scripts/s3_mirror.py runs in the
+# platform's OWN API image (boto3 installed): no dependency on a new image,
+# and it works with any S3-compatible server.
 #
-# Imaj ve ag adi compose yapilandirmasindan okunur (tek kaynak): proje adi,
-# MINIO_IMAGE ya da imaj etiketi degisse de betik ayni kalir.
+# The image and network names are read from the compose configuration (single source):
+# the script stays the same even if the project name, MINIO_IMAGE or image tag changes.
 #
-# Beklenen: $ROOT (depo koku), COMPOSE (dizi: scripts/compose.sh), .env
-# kaynak alinmis (MINIO_ROOT_USER / MINIO_ROOT_PASSWORD).
+# Expects: $ROOT (repo root), COMPOSE (array: scripts/compose.sh), .env
+# sourced (MINIO_ROOT_USER / MINIO_ROOT_PASSWORD).
 
 _compose_json() {
   if [[ -z "${_COMPOSE_JSON:-}" ]]; then
@@ -19,19 +19,19 @@ _compose_json() {
   printf '%s' "$_COMPOSE_JSON"
 }
 
-# compose_image <servis>: servisin imaj adi (or. minio, api)
+# compose_image <service>: the service's image name (e.g. minio, api)
 compose_image() {
   _compose_json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$1"
 }
 
-# compose_network: ic agin gercek adi (proje adiyla ya da `name:` ile)
+# compose_network: real name of the internal network (from the project name or `name:`)
 compose_network() {
   _compose_json | python3 -c 'import json,sys; print(json.load(sys.stdin)["networks"]["internal"]["name"])'
 }
 
-# s3_mirror <ag> <host-dizini[:ro]> <s3_mirror.py argumanlari...>
-# Dizin konteynerde /backup'tir. Kimlik bilgileri komut satirinda DEGIL
-# ortamda gecer (`ps` ciktisinda gorunmez).
+# s3_mirror <network> <host-dir[:ro]> <s3_mirror.py arguments...>
+# The directory is /backup in the container. Credentials are passed in the
+# environment, NOT on the command line (not visible in `ps` output).
 s3_mirror() {
   local network="$1" mount="$2" mode="rw"
   shift 2

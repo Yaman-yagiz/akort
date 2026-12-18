@@ -1,10 +1,11 @@
-"""Bellek defteri: coklu yuvada GPU islerinin bellegi butceye gore kabul etmesi.
+"""Memory ledger: GPU jobs admitted against the memory budget with multiple slots.
 
-Neden: GPU isci tek yuvaliydi; bir egitim koserken ikinci egitim, degerlendirme
-ya da disa aktarim baslayamiyordu. Yuva sayisini artirmak birlesik bellekte
-(Spark) tek basina tehlikelidir: her is havuzun %75'ine kadar CUDA tavani alir,
-iki is ayni anda bunu isterse makine kilitlenir. Defter her isin tahminini
-ayirir, sigmayani bekletir ve nedenini yazar (2026-10-14).
+Why: the GPU worker had a single slot; while one training ran, a second training,
+evaluation or export could not start. Raising the slot count alone is dangerous
+on unified memory (Spark): each job takes a CUDA cap of up to 75% of the pool,
+and if two jobs ask for that at once the machine locks up. The ledger reserves
+each job's estimate, holds back the one that does not fit and records why
+(2026-10-14).
 """
 
 from __future__ import annotations
@@ -19,13 +20,13 @@ import pytest
 from .conftest import requires_docker
 
 TOTAL_MB = 100_000
-# Butce = 100 000 - 10 000 (isletim sistemi) - 10 000 (platform) = 80 000 MB.
+# Budget = 100 000 - 10 000 (operating system) - 10 000 (platform) = 80 000 MB.
 BUDGET_MB = 80_000
 
 
 @pytest.fixture
 def ledger(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Defter etkin, birlesik bellekli 100 GB'lik bir dugum, hizli yoklama."""
+    """Ledger enabled, a 100 GB unified-memory node, fast polling."""
     from app.core.config import settings
     from app.services import admission
 
@@ -42,7 +43,7 @@ def ledger(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 async def _clear() -> None:
-    """Onceki testlerin acik ayirmalari ve oturumlari butceyi doldurmasin."""
+    """Open reservations and sessions of earlier tests must not fill the budget."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.inference import InferenceSession
@@ -74,7 +75,7 @@ async def _row(reservation_id: uuid.UUID | None) -> Any:
 
 
 async def _waiting_for(ref_id: uuid.UUID) -> Any:
-    """`ref_id`'nin bekleyen ayirmasi (ilk karar yazilana dek yoklanir)."""
+    """The pending reservation of `ref_id` (polled until the first decision is written)."""
     from app.db.session import session_scope
     from app.models.infra import MemoryReservation
     from sqlalchemy import select
@@ -97,7 +98,7 @@ async def _waiting_for(ref_id: uuid.UUID) -> Any:
 def test_the_budget_leaves_the_os_and_the_platform_out(ledger: Any) -> None:
     assert ledger.budget_mb(TOTAL_MB, unified_memory=True) == BUDGET_MB
     assert ledger.reservation_mb(10_000) == 11_000
-    # Kucuk isler bile en az taban kadar ayirir (CUDA baglami, Python, veri).
+    # Even small jobs reserve at least the base amount (CUDA context, Python, data).
     assert ledger.reservation_mb(300) == ledger.MIN_RESERVATION_MB
     assert ledger.reservation_mb(None) == ledger.MIN_RESERVATION_MB
 
@@ -142,7 +143,7 @@ async def test_a_job_that_does_not_fit_waits_until_memory_is_released(ledger: An
     )
     try:
         waiting = await _waiting_for(second_ref)
-        # Neden kayitta: gereken, butce, dolu kisim.
+        # The reason is recorded: needed, budget, used part.
         assert waiting.detail_json["needed_mb"] == 40_000
         assert waiting.detail_json["held_mb"] == 50_000
         assert waiting.detail_json["free_mb"] == BUDGET_MB - 50_000
@@ -170,7 +171,7 @@ async def test_a_job_larger_than_the_budget_is_refused_at_once(ledger: Any) -> N
     assert refused.value.code == "memory_budget_too_small"
     assert refused.value.detail["budget_mb"] == BUDGET_MB
 
-    # Tahmin sigiyor, yalnizca pay tasiyor: butcenin tamami ayrilir, is yalniz kosar.
+    # The estimate fits, only the share overflows: the whole budget is reserved, the job runs alone.
     whole = await ledger.acquire(
         kind=ledger.TRAINING, ref_id=uuid.uuid4(), label="sinirda", memory_mb=85_000
     )
@@ -240,7 +241,7 @@ async def test_a_long_waiting_job_is_not_overtaken_by_small_ones(ledger: Any) ->
     )
     try:
         row = await _waiting_for(small_ref)
-        # Kucuk is sigardi; onundeki uzun bekleyen yuzunden bekliyor.
+        # The small job would fit; it waits because of the long-waiting one ahead of it.
         assert row.detail_json["free_mb"] >= 10_000
         assert row.detail_json["blocked_by"] == "uzun bekleyen 32B"
         assert not small.done()
@@ -277,7 +278,7 @@ async def test_open_sessions_count_against_jobs_and_jobs_against_sessions(
             kind=ledger.TRAINING, ref_id=uuid.uuid4(), label="egitim", memory_mb=40_000
         )
         assert (await _row(held)).status == "held"
-        # 30 000 oturum + 40 000 is: kalan 10 000; %20'lik (20 000) oturum sigmaz.
+        # 30 000 session + 40 000 job: 10 000 left; a 20% (20 000) session does not fit.
         async with session_scope() as session:
             with pytest.raises(ConflictError) as full:
                 await ledger.assert_session_fits(session, fraction=0.2, label="ikinci")
@@ -349,7 +350,7 @@ def test_the_process_reported_peak_is_used_only_with_the_ledger(
     monkeypatch.setattr(settings, "gpu_worker_max_jobs", 1)
     assert process_peak_mb(memory) is None
     monkeypatch.setattr(settings, "gpu_worker_max_jobs", 4)
-    # Birlesik bellekte surecin RSS'i ayni havuzdandir; ayrik GPU'da sayilmaz.
+    # On unified memory the process RSS is from the same pool; on a discrete GPU it is not counted.
     assert process_peak_mb(memory) == 26_000
     assert process_peak_mb({**memory, "unified_memory": False}) == 20_000
     assert process_peak_mb({"cuda_reserved_peak_mb": 0}) is None
@@ -368,7 +369,7 @@ def test_export_reservations_follow_the_target() -> None:
     )
     gguf = export_memory_need_mb(ExportTarget.GGUF, seven_b, requires_gpu=False)
     assert gguf <= max(weights * 3, 4096)
-    # Ollama paketi ayni GGUF donusumunu yapar; kucuk is payi almaz.
+    # The Ollama package does the same GGUF conversion; it does not take the small-job share.
     assert export_memory_need_mb(ExportTarget.OLLAMA_MODELFILE, seven_b, requires_gpu=False) == gguf
     assert export_memory_need_mb(ExportTarget.ADAPTER_ONLY, seven_b, requires_gpu=False) == (
         SMALL_EXPORT_MB
@@ -410,18 +411,18 @@ async def test_a_job_gets_a_cuda_cap_from_its_own_reservation(
             memory_reservation_mb=reservation,
         )
 
-    # Tek yuva (ayirma yok), oturum yok: ayardaki tavan gecerli (None).
+    # Single slot (no reservation), no session: the configured cap applies (None).
     assert await local_docker.reserved_cuda_fraction(spec(None), unified_memory=True) is None
-    # 20 GB ayirma: tavan 20 000 x 1,3 / 100 000 = 0,26.
+    # 20 GB reservation: cap 20 000 x 1.3 / 100 000 = 0.26.
     assert await local_docker.reserved_cuda_fraction(spec(20_000), unified_memory=True) == 0.26
-    # Buyuk ayirmada ayardaki tavan (0,75) asilmaz.
+    # With a large reservation the configured cap (0.75) is not exceeded.
     assert await local_docker.reserved_cuda_fraction(spec(70_000), unified_memory=True) == 0.75
-    # Kucuk isin tavani betigin yukari yuvarladigi esigin (0,05) altina inmez.
+    # A small job's cap does not drop below the threshold the script rounds up to (0.05).
     assert await local_docker.reserved_cuda_fraction(spec(2_048), unified_memory=True) == 0.05
 
 
 def test_the_training_process_reports_its_own_peak(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Egitim sureci tepesini kendisi bildirir; torch yuklu degilse olcum yok."""
+    """The training process reports its own peak; without torch loaded there is no measurement."""
     import importlib.util
     import sys
     import types
@@ -452,12 +453,12 @@ def test_the_training_process_reports_its_own_peak(monkeypatch: pytest.MonkeyPat
 async def test_a_job_without_an_estimate_reserves_its_old_single_slot_cap(
     ledger: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Tahmin yoksa is taban (2 GB) kadar ayirip kucuk bir CUDA tavanina sikismaz."""
+    """With no estimate a job reserves the base (2 GB), not squeezed into a small CUDA cap."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "training_cuda_memory_fraction", 0.75)
     assert await ledger.unknown_estimate_mb() == 75_000
-    # Tavan kapaliysa butcenin tamami.
+    # If the cap is off, the whole budget.
     monkeypatch.setattr(settings, "training_cuda_memory_fraction", 0.0)
     assert await ledger.unknown_estimate_mb() == BUDGET_MB
 
@@ -471,9 +472,9 @@ async def test_an_evaluation_reserves_for_its_model_even_without_a_precision_est
     monkeypatch.setattr(settings, "training_cuda_memory_fraction", 0.75)
     seven_b = 7_615_616_512
     weights = round(seven_b * 2 / 2**20 * 1.2 + 1024)
-    # Acik nicemleme: hassasiyet gereken bellegi vermez, parametre sayisindan hesaplanir.
+    # Explicit quantization: precision does not give the memory need; computed from the param count.
     assert await _memory_need_mb({"memory_param_count": seven_b}) == weights + EVALUATION_BASE_MB
-    # Tahminler oturumdan geliyorsa konteyner yalnizca istemci ve metrik kosar.
+    # If predictions come from a session, the container runs only the client and metrics.
     assert await _memory_need_mb({"endpoint": {"base_url": "x"}}) == EVALUATION_BASE_MB
-    # Modelin boyu hic bilinmiyorsa tek yuva tavani kadar.
+    # If the model size is not known at all, the single-slot cap.
     assert await _memory_need_mb({}) == 75_000

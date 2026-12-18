@@ -1,12 +1,13 @@
-"""Parcali dil modeli kaybi (training/common/chunked_loss.py) standart kayipla ayni mi.
+"""Does the chunked LM loss (training/common/chunked_loss.py) match the standard loss.
 
-Kiyaslama (2026-10-13): ayni veri ve tarifle duz TRL betigi isin payi 4,2 GB,
-platform betigi 5,45 GB kullaniyordu; fark TRL 1.13'un varsayilan
-`chunked_nll` kaybiydi (lm_head yalnizca etiketli token'larda). Yama ayni
-matematigi korumali: kayip, LoRA gradyanlari, gradyan biriktirme olceklemesi.
+Comparison (2026-10-13): with the same data and recipe, a plain TRL script's job
+share was 4.2 GB and the platform script used 5.45 GB; the difference was the
+default `chunked_nll` loss of TRL 1.13 (lm_head only on labelled tokens). The
+patch must keep the same math: the loss, the LoRA gradients, the gradient
+accumulation scaling.
 
-Sayisal denetim egitim imajinda, CPU'da, kucuk rastgele bir Llama ile kosar
-(indirme yok); repodaki `training/common` imajin kopyasinin yerine baglanir.
+The numeric check runs in the training image, on CPU, with a small random Llama
+(no download); the repo's `training/common` is mounted over the image's copy.
 """
 
 from __future__ import annotations
@@ -134,7 +135,7 @@ def test_the_chunked_loss_matches_the_standard_loss_and_gradients(tmp_path: Path
     assert found["logits_none"] is True
     assert found["chunked_loss"] == pytest.approx(found["standard_loss"], rel=1e-5)
     assert found["grad_diff"] <= 1e-5 * found["grad_scale"] + 1e-7, found
-    # Toplam / (4 x gecerli token): standart kaybin dortte biri.
+    # Total / (4 x valid tokens): a quarter of the standard loss.
     assert found["scaled_ratio"] == pytest.approx(0.25, rel=1e-5)
     assert found["generated"] == 8
     assert found["skipped"] == "lm_head bir adaptorle egitiliyor"

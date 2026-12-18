@@ -135,7 +135,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     await userEvent.click(
       await screen.findByRole('button', { name: new RegExp(t('inference.form.baseModel')) }),
     )
-    // Siniflandirma modeli listede yok; yalnizca vLLM'lik model isaretli.
+    // The classification model is not in the list; only the vLLM model is marked.
     expect(screen.queryByRole('option', { name: /BERT/ })).toBeNull()
     expect(
       screen.getByRole('option', { name: new RegExp(t('inference.form.inferenceOnly')) }),
@@ -226,7 +226,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
       'href',
       '/app/inference/sess-1',
     )
-    // Uyari engel degildir: farkli ayar (or. baglam uzunlugu) gerekebilir.
+    // The warning is not a blocker: different settings (e.g. context length) may be needed.
     await userEvent.type(
       screen.getByRole('textbox', { name: new RegExp(t('inference.form.name')) }),
       'ikinci kopya',
@@ -247,8 +247,8 @@ describe('Cikarim oturumu acma diyalogu', () => {
   })
 
   it('vLLM: dokunulmayan pay gonderilmez, sunucu yukselttiyse soylenir', async () => {
-    // Canli (2026-10-08, RTX 4060 8 GB): 1,5B varsayilan payla acilamiyordu.
-    // Sunucu payi modelin ihtiyacina yukseltir; bunun icin form payi gondermez.
+    // Live (2026-10-08, RTX 4060 8 GB): the 1.5B could not start with the default share.
+    // The server raises the share to what the model needs; for that the form sends no share.
     useToastStore.setState({ toasts: [] })
     const { calls } = stubApi({
       '/v1/inference/options': options({ engine: 'vllm' }),
@@ -299,7 +299,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
   })
 
   it('birlestirilmis disa aktarimi olan versiyonda agirlik secilir', async () => {
-    // Kiyaslama (2026-10-13): LoRA'siz sunum 8 es zamanli istekte %17 hizli.
+    // Benchmark (2026-10-13): serving without LoRA is 17% faster at 8 concurrent requests.
     const exportsFor = (call: { query: URLSearchParams }) =>
       page(
         call.query.get('model_version_id') === 'ver-merged'
@@ -341,7 +341,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
       await userEvent.click(await screen.findByRole('option', { name }))
     }
 
-    // Disa aktarimi olmayan versiyon: secim yok, nasil alinacagi soylenir.
+    // Version without an export: no choice, the user is told how to get one.
     await pickVersion(/v2/)
     expect(await screen.findByText(t('inference.form.weightsNoMerged'))).toBeInTheDocument()
     expect(
@@ -418,7 +418,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     await pickModel(/Qwen2.5 0.5B/)
     const group = screen.getByRole('radiogroup', { name: t('inference.form.engine') })
     expect(group).toBeInTheDocument()
-    // Gelismis ayarlar paneli (`<details>`) kapaliyken de icerigi tasir.
+    // The advanced settings panel (`<details>`) carries its content even when closed.
     expect(screen.getByText(t('inference.form.enforceEager'))).toBeInTheDocument()
 
     await userEvent.click(
@@ -466,7 +466,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
         engine: 'vllm',
         unified_memory: true,
         memory_fraction_cap: 0.5,
-        // Acik bir oturum 0,4 tutuyor; varsayilan 0,4 daha sigmaz.
+        // An open session holds 0.4; another default 0.4 no longer fits.
         resident_fraction: 0.4,
       }),
     )
@@ -491,7 +491,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
         unified_memory: true,
         memory_fraction_cap: 0.8,
         resident_fraction: 0,
-        // Kosan egitimler havuzun yarisini ayirmis; butce havuzun %83'u.
+        // Running trainings reserved half of the pool; the budget is 83% of the pool.
         jobs_reserved_fraction: 0.5,
         memory_budget_fraction: 0.83,
       }),
@@ -516,7 +516,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     const { calls } = routes(
       options({
         engine: 'vllm',
-        // Otomatik secimin karti (1. kart) bos.
+        // The auto-selected card (card 1) is empty.
         resident_fraction: 0,
         devices: [
           {
@@ -543,7 +543,7 @@ describe('Cikarim oturumu acma diyalogu', () => {
     const submit = screen.getByRole('button', { name: t('inference.form.submit') })
     expect(submit).toBeEnabled()
 
-    // 0. kartta oturumlar %70 tutuyor: %40'lik pay sigmaz, form kilitlenir.
+    // On card 0 sessions hold 70%: a 40% share does not fit, the form locks.
     await userEvent.click(
       screen.getByRole('button', { name: new RegExp(t('gpuDevices.label') as string) }),
     )
@@ -693,7 +693,7 @@ function escapeRe(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** Field etiketli liste kutusundan secim (etiket basta, zorunlu yildizi sonda). */
+/** Pick from a Field-labelled listbox (label first, required asterisk last). */
 async function choose(label: string, option: string | RegExp) {
   await userEvent.click(screen.getByRole('button', { name: new RegExp(`^${escapeRe(label)}`) }))
   await userEvent.click(await screen.findByRole('option', { name: option }))
@@ -740,7 +740,7 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
     )
     await pickModel(/Qwen2.5 0.5B/)
 
-    // Model icin yazilmis hazir ayar: katalogdaki o model kendiliginden secilir.
+    // Preset written for a model: that model in the catalog is selected automatically.
     await choose(t('inference.form.preset'), 'DGX Spark · Qwen3.6-35B-A3B NVFP4')
     const baseSelect = screen.getByRole('button', {
       name: new RegExp(`^${escapeRe(t('inference.form.baseModel'))}`),
@@ -755,7 +755,7 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
       32768,
     )
 
-    // Baska model secilirse hazir ayarin ona uymayabilecegi soylenir.
+    // If another model is chosen, the user is told the preset may not fit it.
     await pickModel(/Qwen2.5 0.5B/)
     expect(screen.getByText(mismatch)).toBeInTheDocument()
     await pickModel(/Qwen3.6/)
@@ -788,8 +788,8 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
     await choose(t('inference.form.moeBackend'), 'marlin')
     await choose(t('inference.form.reasoningParser'), 'qwen3')
 
-    // Arac cagrisi ayiricisi yokken otomatik arac secimi acilamaz; ayirici
-    // kaldirilinca secim de kapanir.
+    // Without a tool-call parser, automatic tool choice cannot be enabled; removing
+    // the parser also turns the choice off.
     const autoTool = () => toggle(t('inference.form.autoToolChoice'))
     expect(autoTool()).toBeDisabled()
     await choose(t('inference.form.toolCallParser'), 'hermes')
@@ -804,7 +804,7 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
     await userEvent.click(screen.getByRole('button', { name: t('inference.form.submit') }))
     expect(await screen.findByText('oturum sayfasi')).toBeInTheDocument()
     const post = calls.find((c) => c.method === 'POST' && c.path === '/v1/inference/sessions')
-    // Kaydiriciya dokunulmadi: pay gonderilmez, sunucu hazir ayarinkini alir.
+    // The slider was not touched: no share is sent, the server takes the preset's.
     const presetConfig: Partial<InferenceSessionConfig> = { ...SPARK_CONFIG }
     delete presetConfig.gpu_memory_utilization
     expect(post?.body).toEqual({
@@ -865,7 +865,7 @@ describe('Cikarim oturumu: hazir ayar ve motor ayarlari', () => {
     await choose(t('inference.form.reasoningParser'), 'deepseek_r1')
     await userEvent.click(screen.getByRole('button', { name: t('inference.form.prepare') }))
     await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1))
-    // "Hazirla": kullanici listede kalir, arka planda hazirlandigi soylenir.
+    // "Hazirla" (prepare): user stays on the list, told it is preparing in the background.
     expect(useToastStore.getState().toasts[0]).toMatchObject({
       title: t('inference.form.started'),
       description: t('inference.form.preparedHint'),

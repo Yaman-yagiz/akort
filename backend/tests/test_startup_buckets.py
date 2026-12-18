@@ -1,8 +1,8 @@
-"""Kovalar API acilisinda olusturulur; `minio-init` konteyneri yok.
+"""Buckets are created at API startup; there is no `minio-init` container.
 
-`minio-init` tek seferlik bir `mc` konteyneriydi; `quay.io/minio/mc` artik
-cekilemiyor. Kova olusturma API'nin acilisina (arka planda, yeniden
-deneyerek) tasindi; S3'e ulasilamamasi acilisi durdurmaz, loglanir.
+`minio-init` was a one-shot `mc` container; `quay.io/minio/mc` can no longer
+be pulled. Bucket creation moved to API startup (in the background, with
+retries); an unreachable S3 does not stop startup, it is logged.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from .conftest import requires_docker
 REPO = Path(__file__).resolve().parents[2]
 
 
-# --- acilis (birim) -----------------------------------------------------------
+# --- startup (unit) -----------------------------------------------------------
 
 
 async def test_the_api_lifespan_creates_the_buckets(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -44,7 +44,7 @@ async def test_the_api_lifespan_creates_the_buckets(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(storage, "ensure_buckets", fake_ensure)
     monkeypatch.setattr(orphan, "sweep_orphaned_jobs", no_sweep)
-    # Paylasilan test motoru ve baglantilar kapatilmasin.
+    # The shared test engine and connections must not be closed.
     monkeypatch.setattr(main, "dispose_engine", noop)
     monkeypatch.setattr(main, "close_connections", noop)
     monkeypatch.setattr(telemetry, "shutdown", lambda: None)
@@ -87,7 +87,7 @@ async def test_unreachable_storage_is_logged_not_raised(monkeypatch: pytest.Monk
 
 
 async def test_a_slow_start_does_not_block_serving(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kova denemesi arka planda: lifespan hemen `yield` eder, kapanista iptal edilir."""
+    """The bucket attempt runs in the background: lifespan yields at once, cancelled on shutdown."""
     from app import main
     from app.core import telemetry
     from app.services import orphan, storage
@@ -117,7 +117,7 @@ async def test_a_slow_start_does_not_block_serving(monkeypatch: pytest.MonkeyPat
         assert app.state.buckets_task.cancelled()
 
 
-# --- gercek MinIO (testcontainers) ----------------------------------------------
+# --- real MinIO (testcontainers) ------------------------------------------------
 
 
 @pytest.mark.integration
@@ -142,7 +142,7 @@ async def test_missing_buckets_are_created_idempotently(
         before = {b["Name"] for b in (await client.list_buckets())["Buckets"]}
     assert not set(names.values()) & before
 
-    # API ve CPU worker ayni anda acilabilir: yarisi kaybeden taraf hata vermez.
+    # The API and the CPU worker can start at once: the side that loses the race does not fail.
     await asyncio.gather(storage.ensure_buckets(), storage.ensure_buckets())
     await storage.ensure_buckets()
 
@@ -173,7 +173,7 @@ def test_compose_has_no_init_container_and_waits_for_healthy_storage() -> None:
     assert result.returncode == 0, result.stderr
     services = json.loads(result.stdout)["services"]
     assert "minio-init" not in services
-    # MLflow istege bagli (`mlflow` profili); varsayilan config'te yalnizca API.
+    # MLflow is optional (`mlflow` profile); the default config has only the API.
     for name in ("api",):
         depends = services[name]["depends_on"]
         assert depends["minio"]["condition"] == "service_healthy", name

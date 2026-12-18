@@ -1,14 +1,14 @@
 /**
- * Metni panoya kopyalar; kopyalandiysa `true` doner.
+ * Copies text to the clipboard; returns `true` if it was copied.
  *
- * `navigator.clipboard` yalnizca guvenli baglamda (HTTPS ya da localhost)
- * vardir. Ofis agindan `http://<sunucu>:8080` ile acilan arayuzde tanimsizdir:
- * kopyalama dugmeleri sessizce hicbir sey yapmiyor, ustelik "kopyalandi"
- * diyordu. Bu durumda gizli bir metin alani ve `document.execCommand('copy')`
- * kullanilir; kullanici hareketinin (tiklama) icinde calisir.
+ * `navigator.clipboard` exists only in a secure context (HTTPS or localhost).
+ * It is undefined in the UI opened from the office network via `http://<server>:8080`:
+ * the copy buttons silently did nothing and even said "copied". In that case a
+ * hidden text area and `document.execCommand('copy')` are used; it runs inside the
+ * user gesture (click).
  *
- * Donus degeri onemlidir: "kopyalandi" YALNIZCA gercekten kopyalandiysa
- * soylenir; aksi halde kullaniciya metni secip kopyalamasi soylenir.
+ * The return value matters: "copied" is said ONLY if it was really copied;
+ * otherwise the user is told to select and copy the text.
  */
 export async function copyText(text: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -16,17 +16,17 @@ export async function copyText(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text)
       return true
     } catch {
-      // Izin reddedildi ya da belge odakta degil: eski yola dusulur.
+      // Permission denied or the document is not focused: fall back to the old way.
     }
   }
   return legacyCopy(text)
 }
 
 function legacyCopy(text: string): boolean {
-  // eslint-disable-next-line @typescript-eslint/no-deprecated -- HTTP'de navigator.clipboard yok; standart yedek bu
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- no navigator.clipboard on HTTP; standard fallback
   if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return false
-  // Acik bir modal odagi kendi icinde tutar; disaridaki alan secilemez.
-  // Alan, odagi tutan diyalogun icine eklenir.
+  // An open modal keeps focus inside itself; a field outside cannot be selected.
+  // The field is added inside the dialog that holds focus.
   const active = document.activeElement
   const host =
     (active instanceof HTMLElement ? active.closest<HTMLElement>('[role="dialog"]') : null) ??
@@ -53,7 +53,7 @@ function legacyCopy(text: string): boolean {
     area.focus({ preventScroll: true })
     area.select()
     area.setSelectionRange(0, text.length)
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- HTTP'de navigator.clipboard yok; standart yedek bu
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- no navigator.clipboard on HTTP; standard fallback
     copied = document.execCommand('copy')
   } catch {
     copied = false

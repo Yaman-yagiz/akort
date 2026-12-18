@@ -1,8 +1,8 @@
-"""scripts/migrate_compose_project.sh: proje adi degisirken veri kaybolmaz.
+"""scripts/migrate_compose_project.sh: no data is lost when the project name changes.
 
-Betik, calisan yigina HIC dokunmadan, rastgele onekli ATIK volume'ler
-uzerinde denenir (`--from`/`--to`): gercek `mtp_*` / `akort_*`
-volume'lerine erisilmez; .env ve imaj etiketleri adimlari kapalidir.
+The script is tried on randomly prefixed THROWAWAY volumes without touching the
+running stack AT ALL (`--from`/`--to`): the real `mtp_*` / `akort_*`
+volumes are not accessed; the .env and image tag steps are turned off.
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ def test_copies_preserve_content_and_ownership_and_keep_the_source(
     assert result.returncode == 0, result.stdout + result.stderr
     assert _read(f"{target}_postgres-data").split() == ["veritabani", "999"]
     assert _read(f"{target}_workspaces").split() == ["is-dizini", "999"]
-    # Kaynak SILINMEZ; silme komutu yalnizca yazdirilir.
+    # The source is NOT DELETED; the delete command is only printed.
     assert _read(f"{source}_postgres-data").split() == ["veritabani", "999"]
     assert f"docker volume rm {source}_postgres-data" in result.stdout
     labels = _docker(

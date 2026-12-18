@@ -1,9 +1,9 @@
-"""Kanit satiri sozlesmesi.
+"""The evidence line contract.
 
-Bu testlerin isi, bir sayinin yaninda durmasi gereken bilginin
-GERCEKTEN durdugunu gostermek. Kanit satiri sessizce eksik kalirsa
-hicbir sey bozulmaz - sadece platform, savunamayacagi bir sayi sunmus
-olur. Sessiz bozulmalar ancak testle gorunur.
+The job of these tests is to show that the information that must stand next
+to a number REALLY does. If the evidence line silently stays incomplete
+nothing breaks - the platform just presents a number it cannot defend.
+Silent breakage only becomes visible through tests.
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ def _classification(n: int = 120) -> list[dict[str, Any]]:
                 "y_pred": truth if rng.random() < 0.85 else rng.choice(LABELS),
                 "y_score": spam,
                 "y_score_label": "spam",
-                # Hangi olasiligin hangi sinifa ait oldugu kosturucunun
-                # yazdigi bicimde (bkz. evaluate.py).
+                # Which probability belongs to which class, in the format the
+                # runner writes (see evaluate.py).
                 "probabilities": [round(1 - spam, 6), round(spam, 6)],
                 "probability_labels": ["ham", "spam"],
                 "processing_seconds": rng.uniform(0.01, 0.2),
@@ -49,8 +49,8 @@ def _llm(n: int = 60) -> list[dict[str, Any]]:
             "loss_scope": "completion",
             "y_true": "cevap bir iki",
             "y_pred": "cevap bir" if i % 3 else "cevap bir iki",
-            # Her yedinci ornek puanlanamaz: yargic okunabilir bir sayi
-            # uretmemis sayilir.
+            # Every seventh example cannot be scored: the judge is considered
+            # not to have produced a readable number.
             "judge_score": rng.choice([3, 4, 5]) if i % 7 else None,
         }
         for i in range(n)
@@ -101,10 +101,11 @@ ALL_SCORERS = {
 
 @pytest.mark.parametrize("task_type", sorted(ALL_SCORERS))
 def test_every_metric_the_platform_produces_has_a_complete_evidence_line(task_type: str) -> None:
-    """Uretilen her metrik sekiz alanin hepsini tasimali.
+    """Every metric produced must carry all eight fields.
 
-    Bu, yeni metrik eklendiginde kendiliginden dusen testtir: paydasi
-    tanimlanmamis bir sayi eklenirse satir eksik kalir ve burasi soyler.
+    This is the test that fails on its own when a new metric is added: if a
+    number with an undefined denominator is added, the line stays incomplete
+    and this says so.
     """
     results = ALL_SCORERS[task_type]()
     block = _build(results)
@@ -116,10 +117,10 @@ def test_every_metric_the_platform_produces_has_a_complete_evidence_line(task_ty
 
 @pytest.mark.parametrize("task_type", sorted(ALL_SCORERS))
 def test_every_metric_carries_a_confidence_interval(task_type: str) -> None:
-    """Aralik olmadan sunulan sayi, olculdugundan kesin gorunur.
+    """A number shown without an interval looks more precise than it was measured.
 
-    Dort gorev tipinin ucunde aralik vardi; gomme yolunda HIC yoktu ve
-    fark edilmemisti. `recall@5` tek bir ondalik sayi olarak duruyordu.
+    Three of the four task types had an interval; the embedding path had NONE
+    and nobody noticed. `recall@5` stood as a single decimal number.
     """
     block = _build(ALL_SCORERS[task_type]())
     without = [key for key, line in block["lines"].items() if not line["ci"]]
@@ -127,11 +128,11 @@ def test_every_metric_carries_a_confidence_interval(task_type: str) -> None:
 
 
 def test_the_judge_score_counts_only_the_answers_it_could_read() -> None:
-    """Yargic ortalamasinin n'i TOPLAM ornek degildir.
+    """The n of the judge average is not the TOTAL number of examples.
 
-    Okunamayan cevaplar ortalamaya girmez. Toplam ornek sayisi
-    yazilsaydi, 60 ornekten 51'ini kapsayan bir ortalama 60 orneklik
-    gibi sunulmus olurdu.
+    Unreadable answers do not enter the average. Had the total example count
+    been written, an average covering 51 of 60 examples would have been
+    presented as one over 60 examples.
     """
     results = e.score_llm(_llm())
     line = _build(results)["lines"]["judge_score"]
@@ -140,11 +141,11 @@ def test_the_judge_score_counts_only_the_answers_it_could_read() -> None:
 
 
 def test_a_metric_without_a_denominator_is_reported_as_missing_not_hidden() -> None:
-    """Tanimlanmamis metrik SESSIZCE kaybolmaz.
+    """An undefined metric does not SILENTLY disappear.
 
-    Bu depoda tekrar eden hata sinifi, elle tutulan bir eslemenin
-    temsil ettigi seyden sapmasidir. Burada sapma bir gorunmezlik degil,
-    arayuzde "eksik kanit" olur.
+    The recurring bug class in this repo is a hand-maintained mapping drifting
+    from what it represents. Here the drift is not invisibility but an
+    "incomplete evidence" in the UI.
     """
     results = {"gelecekte_eklenen_metrik": 0.5, "support": 10}
     block = _build(results)
@@ -155,10 +156,10 @@ def test_a_metric_without_a_denominator_is_reported_as_missing_not_hidden() -> N
 
 
 def test_the_denominator_carries_a_stable_code_for_the_interface() -> None:
-    """Payda ASCII Turkce bir cumledir; arayuz aciklamayi koddan kurar.
+    """The denominator is an ASCII Turkish sentence; the UI builds the description from the code.
 
-    Kod kanit sozlesmesinin (EVIDENCE_FIELDS) parcasi degildir: eksikligi
-    satiri "eksik kanit" yapmaz.
+    The code is not part of the evidence contract (EVIDENCE_FIELDS): its absence
+    does not make the line "incomplete evidence".
     """
     block = _build({"accuracy": 0.9, "recall@5": 0.4, "yeni_metrik": 0.1, "support": 10})
     assert block["lines"]["accuracy"]["denominator_code"] == "accuracy"
@@ -168,17 +169,17 @@ def test_the_denominator_carries_a_stable_code_for_the_interface() -> None:
 
 
 def test_bookkeeping_numbers_are_not_presented_as_metrics() -> None:
-    """`support` bir olcum degil, kac ornege bakildigidir."""
+    """`support` is not a measurement, it is how many examples were looked at."""
     results = {"accuracy": 0.9, "support": 100, "error_count": 10}
     assert ev.metric_keys(results) == ["accuracy"]
 
 
 def test_the_suite_version_changes_when_the_measurement_changes() -> None:
-    """Ayni surum = karsilastirilabilir sonuc.
+    """Same version = comparable result.
 
-    Parmak izi icerikten hesaplanir; elle artirilan bir sayi olsaydi
-    biri onu artirmayi unuttugunda iki FARKLI olcum ayni surumu tasir ve
-    karsilastirilabilir sanilirdi.
+    The fingerprint is computed from the content; if it were a hand-incremented
+    number, two DIFFERENT measurements would carry the same version when someone
+    forgot to bump it, and would be taken as comparable.
     """
     base = {
         "task_type": "text_classification",
@@ -197,10 +198,10 @@ def test_the_suite_version_changes_when_the_measurement_changes() -> None:
 
 
 def test_completeness_is_derived_from_the_field_list_not_hand_written() -> None:
-    """Sozlesmeye alan eklenince tamlik kendiliginden siklasmali.
+    """When a field is added to the contract, completeness must tighten on its own.
 
-    Tamlik elle yazilmis bir kosul olsaydi, yeni alan eklendiginde eski
-    satirlar TAM gorunmeye devam ederdi.
+    If completeness were a hand-written condition, old lines would keep looking
+    COMPLETE after a new field was added.
     """
     results = e.score_llm(_llm())
     block = _build(results)
@@ -212,10 +213,10 @@ def test_completeness_is_derived_from_the_field_list_not_hand_written() -> None:
 
 
 def test_the_same_key_set_feeds_the_metric_rows_and_the_evidence_lines() -> None:
-    """Iki liste tek kaynaktan gelmeli.
+    """Both lists must come from a single source.
 
-    Ayri kosullar olsaydi veritabaninda kaniti olmayan bir metrik
-    satiri olusabilirdi.
+    With separate conditions a metric row without evidence could be created in
+    the database.
     """
     results = e.score_classification(
         _classification(),
@@ -229,13 +230,13 @@ def test_the_same_key_set_feeds_the_metric_rows_and_the_evidence_lines() -> None
 
 
 def test_a_single_computation_is_not_repeated_once_per_metric() -> None:
-    """`asr_metrics` dort metrigi TEK cagrida uretir.
+    """`asr_metrics` produces the four metrics in ONE call.
 
-    Her metrik icin ayri bir fonksiyon verilseydi ayni hesap yeniden
-    orneklem BASINA dort kez kosardi. Olculdu: 200 sozcelik bir
-    degerlendirmede ayri cagrilar 80 saniye, tek gecis 20 saniye.
+    With a separate function per metric the same computation would run four
+    times PER resample. Measured: on a 200-utterance evaluation, separate calls
+    took 80 seconds, a single pass 20 seconds.
 
-    Bu test o kazanci korur - yavaslama sessizdir ve kimse fark etmez.
+    This test protects that gain - a slowdown is silent and nobody notices.
     """
     from unittest.mock import patch
 
@@ -252,8 +253,8 @@ def test_a_single_computation_is_not_repeated_once_per_metric() -> None:
     with patch.object(mc, "asr_metrics", counting):
         e.score_asr(_asr(20))
 
-    # 1 (gercek olcum) + yeniden orneklem sayisi. Metrik basina ayri
-    # cagri olsaydi dort kati olurdu.
+    # 1 (the real measurement) + the number of resamples. With a separate call
+    # per metric it would be four times as much.
     ceiling = 1 + unc.DEFAULT_RESAMPLES
     assert calls <= ceiling, (
         f"asr_metrics {calls} kez cagrildi, en fazla {ceiling} olmali; "
@@ -262,8 +263,8 @@ def test_a_single_computation_is_not_repeated_once_per_metric() -> None:
 
 
 def test_the_perplexity_interval_method_is_language_neutral() -> None:
-    """Aralik yontemi arayuzde gosterilir; eskiden "eval_loss araliginin exp'i"
-    Ingilizce arayuzde Turkce gorunuyordu. Arayuz `exp(<anahtar>)`i cevirir."""
+    """The interval method is shown in the UI; "eval_loss araliginin exp'i" used to show up
+    in Turkish in the English UI. The UI translates `exp(<key>)`."""
     results = e.score_llm(_llm())
     methods = results["confidence"]["methods"]
     perplexity_key = next(key for key in methods if key.startswith("perplexity"))

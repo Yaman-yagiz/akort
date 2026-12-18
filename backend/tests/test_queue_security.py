@@ -1,9 +1,9 @@
-"""Kuyruk guvenligi: JSON is kayitlari ve parolali Redis (docs/security.md P2).
+"""Queue security: JSON job records and a password-protected Redis (docs/security.md P2).
 
-arq'in varsayilani pickle'dir: worker kuyruktan okudugu kaydin icindeki
-nesneyi calistirir. Redis parolasizdi ve ag cikisi acik egitim konteynerleri
-ayni agdaydi: bir modelin yukleme kodu kuyruga kayit yazip worker'da (Docker
-soketi, dolayisiyla host) kod calistirabilirdi.
+arq's default is pickle: the worker runs the object inside the record it reads
+from the queue. Redis had no password and training containers with egress on were
+on the same network: a model's loading code could write a record to the queue and
+run code on the worker (the Docker socket, hence the host).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from .conftest import requires_docker
 
 
 class _Payload:
-    """Acildiginda dosya yazan pickle yuku (saldirganin kaydi)."""
+    """A pickle payload that writes a file when opened (the attacker's record)."""
 
     def __init__(self, marker: Path) -> None:
         self.marker = marker
@@ -81,7 +81,7 @@ async def test_an_enqueued_job_is_stored_as_json_and_found_by_the_sweeper() -> N
         record = json.loads(raw)
         assert record["f"] == "run_training_job"
         assert record["a"] == [job_id]
-        # Yetim supurucusu kuyrugu ayni ciftle okur.
+        # The orphan sweeper reads the queue with the same pair.
         assert job_id in (await _training_jobs_in_broker() or set())
     finally:
         await redis.delete(job_key_prefix + arq_id)
@@ -91,7 +91,7 @@ async def test_an_enqueued_job_is_stored_as_json_and_found_by_the_sweeper() -> N
 @pytest.mark.integration
 @requires_docker
 async def test_redis_with_a_password_refuses_clients_without_it() -> None:
-    """Compose'daki Redis `requirepass` ile kalkar; parolasiz istemci reddedilir."""
+    """Redis in compose comes up with `requirepass`; a client without a password is rejected."""
     from redis.asyncio import Redis
     from redis.exceptions import AuthenticationError, ResponseError
     from testcontainers.redis import RedisContainer

@@ -1,10 +1,11 @@
-"""Bellek defteri: ayni anda kosan GPU islerinin ayirdigi bellek.
+"""Memory ledger: the memory reserved by GPU jobs that run at the same time.
 
-GPU isci tek yuvaliydi (`max_jobs=1`): egitim, degerlendirme, disa aktarim ve
-oturum baslatma ayni yuvadan sirayla geciyordu; bir egitim koserken yeni oturum
-acilamiyordu. Birden fazla yuvada isler bellegi bu defterden ister
-(services/admission): butceye sigan is `held` olur ve baslar, sigmayan `waiting`
-kalir ve nedeni (gereken ve bos bellek) `detail_json`'da gorunur.
+The GPU worker had a single slot (`max_jobs=1`): training, evaluation, export and
+session start went through the same slot one after another; no new session could
+be opened while a training ran. With several slots, jobs request memory from this
+ledger (services/admission): a job that fits the budget becomes `held` and starts,
+one that does not stays `waiting` and the reason (required and free memory) shows
+in `detail_json`.
 
 Revision ID: 0034_memory_reservations
 """

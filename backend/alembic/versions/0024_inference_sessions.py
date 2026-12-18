@@ -1,12 +1,12 @@
-"""Gelistirme amacli cikarim: oturumlar, kapasite olcumleri ve oturum hedefli olcumler.
+"""Development inference: sessions, capacity measurements and session-targeted measurements.
 
-- `inference_sessions`: bir modeli gecici bir OpenAI uyumlu sunucuda acar
-  (NVIDIA'da vLLM, Mac'te transformers). Kurumlara servis degildir.
-- `inference_benchmarks`: oturumun es zamanlilik basina gecikme ve verimi.
-- `evaluation_runs.inference_session_id` / `target_json`: degerlendirme bir
-  oturumun ucundan uretilen tahminleri olcebilir.
-- `rag_evaluations.inference_session_id` / `generation_json`: RAG olcumu
-  getirilen parcalarla yanit da uretebilir (uctan uca).
+- `inference_sessions`: opens a model on a temporary OpenAI-compatible server
+  (vLLM on NVIDIA, transformers on Mac). It is not serving for organizations.
+- `inference_benchmarks`: the session's latency and throughput per concurrency level.
+- `evaluation_runs.inference_session_id` / `target_json`: an evaluation can
+  measure predictions produced from a session's endpoint.
+- `rag_evaluations.inference_session_id` / `generation_json`: a RAG measurement
+  can also generate an answer from the retrieved chunks (end to end).
 
 Revision ID: 0024_inference_sessions
 """

@@ -1,18 +1,18 @@
-"""Sozlesme belgesi canli API ile ayni mi.
+"""Does the contract document match the live API.
 
-Neden bu test var
------------------
-`docs/api/openapi.json` elle guncellenmiyordu ve sessizce sapti. Olcum:
-depodaki anlik goruntu 128 operation, canli API 143. On alti uc hic
-belgelenmemisti; bir uc (`/audit-logs/actions` -> `/audit-logs/facets`)
-yeniden adlandirildigi halde eski adiyla duruyordu.
+Why this test exists
+--------------------
+`docs/api/openapi.json` was not updated by hand and silently drifted. Measured:
+the snapshot in the repo had 128 operations, the live API 143. Sixteen endpoints
+were never documented; one endpoint (`/audit-logs/actions` -> `/audit-logs/facets`)
+was still listed under its old name after being renamed.
 
-Sapmanin zararlisi eksik uc degil, BELGEYE GUVENILMESIdir: istemci
-ureten, entegre olan ya da denetleyen herkes yanlis bir sozlesme okur.
-Ve sapma sessiz oldugu icin her turda buyur.
+The harm of drift is not a missing endpoint but TRUSTING THE DOCUMENT: anyone
+generating a client, integrating or auditing reads a wrong contract.
+And because the drift is silent, it grows every round.
 
-Kontrol testte durur, yalnizca CI adiminda degil: `make lint` veya
-`pytest` koşturan herkes aninda gorur.
+The check lives in the test, not only in a CI step: anyone running `make lint` or
+`pytest` sees it immediately.
 """
 
 from __future__ import annotations
@@ -43,8 +43,8 @@ def test_the_snapshot_matches_the_live_schema() -> None:
     if current == rendered:
         return
 
-    # Esit degilse FARKI soyle. "Dosyalar farkli" mesaji kimseye yardim
-    # etmez; hangi ucun eksik oldugunu gormek gerekir.
+    # If not equal, say WHAT differs. A "files differ" message helps nobody;
+    # one needs to see which endpoint is missing.
     live = _operations(json.loads(rendered))
     snapshot = _operations(json.loads(current))
     missing = sorted(f"{m.upper()} {p}" for p, m in live - snapshot)
@@ -58,10 +58,10 @@ def test_the_snapshot_matches_the_live_schema() -> None:
 
 
 def test_the_check_command_agrees_with_this_test() -> None:
-    """`--check` ile bu test AYNI seyi olcmeli.
+    """This test must measure the SAME thing as `--check`.
 
-    Ikisi ayri karsilastirma yapsaydi biri gecerken digeri kalabilirdi
-    ve hangisine guvenilecegi belirsiz olurdu.
+    If the two made separate comparisons, one could pass while the other failed
+    and it would be unclear which one to trust.
     """
     from app.cli import main
 

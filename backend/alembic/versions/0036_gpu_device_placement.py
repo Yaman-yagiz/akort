@@ -1,15 +1,15 @@
-"""Birden fazla GPU'lu makinede kart secimi ve yerlesimi.
+"""Card selection and placement on a machine with more than one GPU.
 
-Is konteyneri butun kartlari aliyor, model 0. karta sabitleniyordu; bellek
-defteri, telemetri ve on kontrol tek kart varsayiyordu (services/gpu_devices).
+The job container took all cards and the model was pinned to card 0; the memory
+ledger, telemetry and the preflight assumed a single card (services/gpu_devices).
 
-- `training_jobs.requested_device_index`: kullanicinin istedigi kart (bos = Otomatik).
-- `training_runs.device_index`: kosunun gercekte kostugu kart.
-- `inference_sessions.requested_device_index` / `device_index`: istek ve yerlesim.
-- `memory_reservations.requested_device_index` / `device_index`: defterin karari.
-- `gpu_telemetry.device_index`: ornegin hangi karttan okundugu.
+- `training_jobs.requested_device_index`: the card the user asked for (empty = Automatic).
+- `training_runs.device_index`: the card the run actually ran on.
+- `inference_sessions.requested_device_index` / `device_index`: request and placement.
+- `memory_reservations.requested_device_index` / `device_index`: the ledger's decision.
+- `gpu_telemetry.device_index`: which card the sample was read from.
 
-Bos `device_index` eski kayittir ya da kart bilinmiyordur; 0. kart sayilir.
+An empty `device_index` is an old record or the card is unknown; it counts as card 0.
 
 Revision ID: 0036_gpu_device_placement
 """

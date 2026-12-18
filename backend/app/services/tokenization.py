@@ -1,12 +1,12 @@
-"""Tokenizasyon ve label-mask onizlemesi (Bolum 7.3b).
+"""Tokenization and label-mask preview (Section 7.3b).
 
-Egitim baslatilmadan once secilen dataset'ten ornekler icin:
-  - uygulanmis chat template'in ham metni,
-  - tokenize edilmis girdi (token id + decode edilmis parcalar),
-  - hangi token'larin loss'a dahil oldugu (label mask).
+Before training starts, for samples from the selected dataset:
+  - the raw text of the applied chat template,
+  - the tokenized input (token ids + decoded pieces),
+  - which tokens count toward the loss (label mask).
 
-Bu onizleme onaylanmadan job kuyruga GIRMEZ. SFT'de en sik yapilan
-hatalarin cogunu bu tek ekran onler.
+A job is NOT queued until this preview is approved. This single screen
+prevents most of the mistakes made most often in SFT.
 """
 
 from __future__ import annotations
@@ -27,18 +27,18 @@ log = get_logger(__name__)
 
 MAX_PREVIEW_TOKENS = 2048
 
-# Onizlemeye ULASABILEN her veri seti formati burada siniflandirilmak
-# zorundadir. Siniflandirma, o formatin egitim betiginde GERCEKTEN nasil
-# islendigini yansitir:
+# Every dataset format that can REACH the preview must be classified here.
+# The classification reflects how that format is REALLY processed in the
+# training script:
 #
-#   chat       -> tokenizer.apply_chat_template ile render edilir
-#   plain      -> ham metin; sohbet sablonu YOKTUR, tum token'lar loss'a girer
-#   completion -> istem + tamamlama duz birlestirilir; istem maskelenir
+#   chat       -> rendered with tokenizer.apply_chat_template
+#   plain      -> raw text; there is NO chat template, all tokens count toward the loss
+#   completion -> prompt + completion are concatenated as is; the prompt is masked
 #
-# Bir sablon `requires_tokenization_preview=True` ile yeni bir format kabul
-# ederse ve buraya yazilmazsa, `assert_previewable` NEDENIYLE birlikte
-# reddeder. Eskiden boyle bir format sessizce bos mesaj listesi uretiyor ve
-# `apply_chat_template([])` IndexError ile 500 donuyordu.
+# If a template accepts a new format with `requires_tokenization_preview=True`
+# and it is not added here, `assert_previewable` rejects it WITH THE REASON.
+# Previously such a format silently produced an empty message list and
+# `apply_chat_template([])` returned 500 with an IndexError.
 CHAT_FORMATS = frozenset({"instruction", "messages", "sharegpt"})
 PLAIN_FORMATS = frozenset({"raw-text"})
 COMPLETION_FORMATS = frozenset({"preference"})
@@ -46,7 +46,7 @@ PREVIEWABLE_FORMATS = CHAT_FORMATS | PLAIN_FORMATS | COMPLETION_FORMATS
 
 
 def assert_previewable(dataset_format: str) -> None:
-    """Bu format icin onizleme uretilebilir mi? Degilse NEDENINI soyler."""
+    """Can a preview be produced for this format? If not, it gives the REASON."""
     if dataset_format not in PREVIEWABLE_FORMATS:
         raise ValidationError(
             (
@@ -120,7 +120,7 @@ class TokenizationPreview:
     samples: list[SamplePreview] = field(default_factory=list)
     length_stats: dict[str, Any] = field(default_factory=dict)
     warnings: list[dict[str, Any]] = field(default_factory=list)
-    # Kullanicinin onayladigi onizlemeyi baglayan parmak izi.
+    # Fingerprint that binds the preview the user approved.
     fingerprint: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -156,8 +156,8 @@ def _load_tokenizer(model_ref: str, token: str | None = None, revision: str = "m
 
 
 async def load_tokenizer(model_ref: str) -> Any:
-    # Token arayuzden girilmis olabilir; onbellek anahtarinin parcasidir,
-    # boylece token degisince kapali depolar yeniden denenir.
+    # The token may have been entered in the UI; it is part of the cache key,
+    # so gated repos are retried when the token changes.
     token = await get_hf_token()
     try:
         return await asyncio.to_thread(_load_tokenizer, model_ref, token)
@@ -174,14 +174,14 @@ async def load_tokenizer(model_ref: str) -> Any:
 
 
 def data_text(messages: list[dict[str, str]]) -> str:
-    """Mesajlarda VERI SATIRINDAN gelen metin; bos icerik kontrolu buna bakar.
+    """Text in the messages that comes FROM THE DATA ROW; the empty-content check uses it.
 
-    Sohbet sablonu icerik olmasa da yapisal token'lar uretir (rol
-    basliklari, `<|im_end|>`). Bu yuzden "loss token'i var mi" kontrolu
-    bos icerigi YAKALAMAZ; icerigin kendisine bakmak gerekir. Sistem istemi
-    sayilmaz: sabittir, satirdan metin geldigini gostermez. Eskiden
-    sayiliyordu; sistem istemi ayarliyken alanlari uyusmayan veri seti
-    `empty_content` uyarisi almiyordu.
+    The chat template produces structural tokens even without content (role
+    headers, `<|im_end|>`). So the "are there loss tokens" check does NOT
+    CATCH empty content; the content itself must be checked. The system
+    prompt is not counted: it is fixed and does not show that text came from
+    the row. It used to be counted; with a system prompt set, a dataset with
+    mismatched fields got no `empty_content` warning.
     """
     return " ".join(
         (message.get("content") or "").strip()
@@ -191,10 +191,10 @@ def data_text(messages: list[dict[str, str]]) -> str:
 
 
 def lengths_are_uniform(lengths: list[int], *, minimum_samples: int = 6) -> bool:
-    """Tum orneklerin token sayisi ayni mi?
+    """Do all samples have the same token count?
 
-    Dogal metinde beklenmez; genellikle icerigin hic gelmedigini ve
-    yalnizca sablon iskeletinin sayildigini gosterir.
+    Not expected in natural text; it usually shows that the content never
+    arrived and only the template skeleton was counted.
     """
     return len(lengths) >= minimum_samples and min(lengths) == max(lengths)
 
@@ -202,10 +202,10 @@ def lengths_are_uniform(lengths: list[int], *, minimum_samples: int = 6) -> bool
 def build_messages(
     row: dict[str, Any], dataset_format: str, system_prompt: str | None
 ) -> list[dict[str, str]]:
-    """Bir veri satirini sohbet mesajlarina donusturur (Bolum 6.3)."""
+    """Turns a data row into chat messages (Section 6.3)."""
     messages: list[dict[str, str]] = []
     if dataset_format == "instruction":
-        # Satirin kendi `system` alani once gelir (egitim betigiyle ayni kural).
+        # The row's own `system` field comes first (same rule as the training script).
         system = str(row.get("system") or "").strip() or system_prompt
         if system:
             messages.append({"role": "system", "content": system})
@@ -268,10 +268,10 @@ def compute_label_mask(
     train_on_completions_only: bool,
     custom_template: str | None,
 ) -> tuple[list[int], list[bool], str]:
-    """(token_ids, loss_mask, rendered_text) dondurur.
+    """Returns (token_ids, loss_mask, rendered_text).
 
-    Cok donuslu konusmalarda HER assistant donusunun token'lari loss'a dahil
-    edilir; kullanici/system donusleri maskelenir.
+    In multi-turn conversations the tokens of EVERY assistant turn count
+    toward the loss; user/system turns are masked.
     """
 
     full_text = _render(tokenizer, messages, custom_template=custom_template)
@@ -300,11 +300,11 @@ def compute_label_mask(
 
 @dataclass(slots=True)
 class RenderedSample:
-    """Bir veri satirinin egitime giren hali.
+    """A data row as it goes into training.
 
-    `text` gercekten tokenize edilen metin, `mask` her token'in loss'a girip
-    girmedigi. Sohbet olmayan formatlarda `messages` bostur; arayuz zaten
-    `rendered_text` ve token maskesini gosterir.
+    `text` is the text actually tokenized, `mask` tells whether each token
+    counts toward the loss. For non-chat formats `messages` is empty; the UI
+    already shows `rendered_text` and the token mask.
     """
 
     text: str
@@ -316,14 +316,14 @@ class RenderedSample:
 
 
 def _render_plain(tokenizer: Any, row: dict[str, Any], *, append_eos: bool) -> RenderedSample:
-    """raw-text: devam egitimi (CPT).
+    """raw-text: continued pretraining (CPT).
 
-    `training/llm_continued_pretrain/train.py` ile birebir ayni: `text`
-    alani okunur, `append_eos` ise eos eklenir, `add_special_tokens=False`
-    ile tokenize edilir. Betigin collator'i (`CausalLmCollator`) etiketleri
-    dikkat maskesinden kurar: eklenen EOS dahil TUM token'lar loss'a girer,
-    yalnizca dolgu maskelenir. (Eskiden `DataCollatorForLanguageModeling`
-    pad = eos oldugunda EOS'u da maskeliyordu - S7.)
+    Exactly the same as `training/llm_continued_pretrain/train.py`: the `text`
+    field is read, eos is appended if `append_eos`, and it is tokenized with
+    `add_special_tokens=False`. The script's collator (`CausalLmCollator`)
+    builds labels from the attention mask: ALL tokens, including the appended
+    EOS, count toward the loss; only padding is masked. (Previously
+    `DataCollatorForLanguageModeling` also masked EOS when pad = eos - S7.)
     """
     content = str(row.get("text", "") or "")
     text = content
@@ -347,22 +347,24 @@ def _render_completion(
     system_prompt: str | None,
     custom_template: str | None = None,
 ) -> RenderedSample:
-    """preference: tercih optimizasyonu (ORPO/DPO/KTO).
+    """preference: preference optimization (ORPO/DPO/KTO).
 
-    `training/llm_orpo_lora/train.py` ile birebir ayni kural:
+    Exactly the same rule as `training/llm_orpo_lora/train.py`:
 
-      - Tokenizer'in (ya da ozel) sohbet sablonu VARSA satirlar mesaj
-        olarak verilir ve TRL istemi `add_generation_prompt=True` ile,
-        tamamlamayi "istem + yanit" render'inin istemden sonraki kismi
-        olarak uretir (`trl.data_utils.apply_chat_template`).
-      - Sablon YOKSA istem ve tamamlama duz metindir; sistem metni istemin
-        basina iki satir sonuyla eklenir.
+      - If the tokenizer (or a custom) chat template EXISTS, rows are passed
+        as messages and TRL produces the prompt with
+        `add_generation_prompt=True` and the completion as the part of the
+        "prompt + response" render after the prompt
+        (`trl.data_utils.apply_chat_template`).
+      - If there is NO template, prompt and completion are plain text; the
+        system text is prepended to the prompt with two newlines.
 
-    Eskiden egitim her zaman duz metin kullaniyordu ve onizleme de oyle
-    gosteriyordu; ornekleyici ise sohbet sablonunu kullaniyordu (S5).
+    Training used to always use plain text and the preview showed the same;
+    the sampler, however, used the chat template (S5).
 
-    Gosterilen dizi (istem + secilen); reddedilen yanit ayni istem maskesiyle
-    ayrica tokenize edilir ve token sayisi uyari olarak bildirilir.
+    The sequence shown is (prompt + chosen); the rejected response is
+    tokenized separately with the same prompt mask and its token count is
+    reported as a warning.
     """
     raw_prompt = str(row.get("prompt", "") or "").strip()
     system = row.get("system") or system_prompt
@@ -394,8 +396,8 @@ def _render_completion(
     prompt_ids = _encode(tokenizer, prompt)
     chosen_ids = _encode(tokenizer, chosen)
     token_ids = [*prompt_ids, *chosen_ids]
-    # Istem HER ZAMAN maskelidir: tercih optimizasyonunda loss yalnizca
-    # tamamlama uzerinden hesaplanir, bu ayar kullanicinin secimi degildir.
+    # The prompt is ALWAYS masked: in preference optimization the loss is
+    # computed only over the completion; this is not the user's choice.
     mask = [False] * len(prompt_ids) + [True] * len(chosen_ids)
 
     rejected_tokens = len(_encode(tokenizer, rejected))
@@ -407,8 +409,8 @@ def _render_completion(
                 f"({rejected_tokens} token) ayni istem "
                 "maskesiyle ayrica tokenize edilir. Istem her zaman maskelidir."
             ),
-            # Arayuz uyariyi kendi dilinde kurar; sayi olmadan Ingilizce arayuz
-            # sunucunun Turkce metnini gosteriyordu.
+            # The UI builds the warning in its own language; without the number the
+            # English UI showed the server's Turkish text.
             "detail": {"rejected_tokens": rejected_tokens},
         }
     ]
@@ -425,8 +427,9 @@ def _render_completion(
         token_ids=token_ids,
         mask=mask,
         messages=[],
-        # Bos kontrolu veriye bakar: sablonlu istem rol basliklari tasir ve
-        # satir bos olsa da bos gorunmez; sistem metni de satirdan gelmez.
+        # The empty check looks at the data: a templated prompt carries role headers
+        # and does not look empty even if the row is empty; the system text does not
+        # come from the row either.
         content=f"{raw_prompt} {raw_chosen}".strip(),
         warnings=warnings,
     )
@@ -442,7 +445,7 @@ def render_row(
     custom_template: str | None,
     append_eos: bool,
 ) -> RenderedSample:
-    """Bir satiri, formatinin egitim betigindeki islenisine gore render eder."""
+    """Renders a row the way its format is processed in the training script."""
     assert_previewable(dataset_format)
 
     if dataset_format in PLAIN_FORMATS:
@@ -477,11 +480,11 @@ def _fingerprint(payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-# Onizlemenin ciktisini belirleyen konfigurasyon alanlari. Onizleme bu
-# alanlarla (ve veri seti versiyonu + taban modelle) uretildiyse onay
-# gecerlidir. `max_seq_length` BILEREK disarida: yalnizca kesme noktasini
-# degistirir (render ve label maskesi ayni kalir) ve taramalar tam da bu
-# alani dener; her deger icin ayri onizleme istemek taramayi imkansiz kilardi.
+# Configuration fields that determine the preview output. Approval is valid if
+# the preview was produced with these fields (and the dataset version + base
+# model). `max_seq_length` is left out ON PURPOSE: it only changes the cut-off
+# point (the render and label mask stay the same) and sweeps try exactly this
+# field; requiring a separate preview for each value would make sweeps impossible.
 PREVIEW_BINDING_FIELDS = (
     "dataset_format",
     "chat_template_source",
@@ -518,17 +521,18 @@ def preview_fingerprint(
     base_model_id: Any,
     config: dict[str, Any],
 ) -> str:
-    """Onizleme onayinin SUNUCU tarafindan dogrulanabilir kimligi.
+    """Identity of the preview approval that the SERVER can verify.
 
-    Eskiden parmak izi yalnizca istemciye donuyordu; `POST /training/jobs`
-    herhangi bir dizeyi ("bogus") onay sayiyordu - "onizleme zorunlu"
-    kurali yalnizca arayuzdeydi (BUG-5).
+    The fingerprint used to be returned only to the client; `POST /training/jobs`
+    accepted any string ("bogus") as approval - the "preview required" rule
+    existed only in the UI (BUG-5).
 
-    Parmak izi, onizlemeyi belirleyen girdilerin (sablon, veri seti
-    versiyonu, taban model, render ayarlari) sunucu sirriyla imzalanmis
-    ozetidir. Durum tutulmaz: is olusturulurken ayni girdilerden yeniden
-    hesaplanir ve karsilastirilir. Sirri bilmeyen istemci uretemez;
-    baska bir veri seti ya da ayar icin alinmis onay gecmez.
+    The fingerprint is a digest of the inputs that determine the preview
+    (template, dataset version, base model, render settings), signed with the
+    server secret. No state is kept: when the job is created it is recomputed
+    from the same inputs and compared. A client that does not know the secret
+    cannot produce it; an approval obtained for another dataset or setting
+    does not pass.
     """
     import hmac
     import json
@@ -548,8 +552,8 @@ def preview_fingerprint(
     )
     from app.core.crypto import hkdf
 
-    # Oturum imzasindan ayri alt anahtar; onizleme onayi kisa omurludur,
-    # anahtar degisince kullanici onizlemeyi yeniden onaylar.
+    # Subkey separate from the session signature; preview approval is short-lived,
+    # and when the key changes the user approves the preview again.
     key = hkdf(
         settings.secret_key.get_secret_value().encode("utf-8"), b"mtp.tokenization-preview.v1"
     )
@@ -564,7 +568,7 @@ def assert_preview_fingerprint(
     base_model_id: Any,
     config: dict[str, Any],
 ) -> None:
-    """Parmak izi bu is icin gercekten uretilmis bir onizlemeden mi geliyor."""
+    """Whether the fingerprint comes from a preview really produced for this job."""
     import hmac
 
     from app.core.errors import PreconditionError
@@ -606,8 +610,8 @@ async def build_preview(
     append_eos: bool = True,
     packing: bool = False,
 ) -> TokenizationPreview:
-    # Format siniflandirilmamissa BURADA durulur: asagidaki her adim
-    # formatin nasil render edildigini bilmek zorundadir.
+    # If the format is not classified we stop HERE: every step below has to
+    # know how the format is rendered.
     assert_previewable(dataset_format)
     tokenizer = await load_tokenizer(model_ref)
     is_chat = dataset_format in CHAT_FORMATS
@@ -617,9 +621,9 @@ async def build_preview(
         template_override = custom_chat_template
 
     warnings: list[dict[str, Any]] = []
-    # Sohbet sablonu YALNIZCA sohbet formatlarinda gerekir. Devam egitimi
-    # (raw-text) ve tercih optimizasyonu (preference) sablonu hic kullanmaz;
-    # bu kontrol oralarda gecerli bir taban modeli bosuna reddederdi.
+    # A chat template is needed ONLY for chat formats. Continued pretraining
+    # (raw-text) and preference optimization (preference) never use a template;
+    # this check would needlessly reject a valid base model there.
     if is_chat and getattr(tokenizer, "chat_template", None) is None and not template_override:
         raise ValidationError(
             (
@@ -674,13 +678,13 @@ async def build_preview(
             for i, token_id in enumerate(visible)
         ]
         sample_warnings: list[dict[str, Any]] = list(sample.warnings)
-        # Mesaj icerigi bos: satirlar var ama beklenen alanlar bulunamamis.
-        # Bu durumda sablon yine de yapisal token'lari uretir (rol basliklari,
-        # `<|im_end|>`), yani `loss_tokens > 0` olur ve "hic loss yok"
-        # kontrolu bu hatayi YAKALAMAZ. Cikti gecerli gorunur ama model
-        # bos bir cevabi ezberlemekten baska bir sey ogrenmez.
-        # Sohbet olmayan formatlarda `messages` bostur; bosluk kontrolu
-        # render edilen icerigin kendisine bakar.
+        # Message content is empty: there are rows but the expected fields were not
+        # found. In this case the template still produces structural tokens (role
+        # headers, `<|im_end|>`), so `loss_tokens > 0` and the "no loss at all"
+        # check does NOT CATCH this error. The output looks valid, but the model
+        # learns nothing except memorizing an empty answer.
+        # For non-chat formats `messages` is empty; the emptiness check looks at
+        # the rendered content itself.
         if not sample.content.strip():
             sample_warnings.append(
                 {
@@ -725,11 +729,11 @@ async def build_preview(
             )
         )
 
-    # Tum veri seti uzerinde uzunluk dagilimi (Bolum 6.3).
+    # Length distribution over the whole dataset (Section 6.3).
     stats_rows = all_rows_for_stats if all_rows_for_stats is not None else rows
     lengths: list[int] = []
-    # Cevabi `max_seq_length`te TAMAMEN kesilen satirlar: kayba giren tek token
-    # kalmaz (0/0 = NaN). Egitim betigi bunlari cikarir; cogunluktaysa durur.
+    # Rows whose answer is ENTIRELY cut off at `max_seq_length`: no token is left in
+    # the loss (0/0 = NaN). The training script drops them; if they are the majority it stops.
     no_loss = 0
     for row in stats_rows[:2000]:
         rendered_row = render_row(
@@ -824,9 +828,9 @@ async def build_preview(
                 ),
             }
         )
-    # Tum orneklerin token sayisi ayni olmasi dogal metinde beklenmez;
-    # genellikle icerigin hic gelmedigini ve yalnizca sablon iskeletinin
-    # sayildigini gosterir.
+    # All samples having the same token count is not expected in natural text;
+    # it usually shows that the content never arrived and only the template
+    # skeleton was counted.
     if lengths_are_uniform(lengths):
         warnings.append(
             {

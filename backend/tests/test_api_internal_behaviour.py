@@ -1,12 +1,12 @@
-"""Is konteynerinin ic uclarinin davranisi: olay bildirimi ve iptal sorusu.
+"""Behaviour of the job container's internal endpoints: event reporting and the cancel query.
 
-Konteyner kendi kosusuna ozel bir job token'iyla gelir (`create_job_token`).
-Token yalnizca kendi kosusuna yazar ve kendi isinin iptal istegini okur;
-kullanici erisim token'i, baska kosunun token'i ve eksik baslik reddedilir ve
-kosuda iz birakmaz. Kabul edilen olaylar kosunun okuma uclarindan
-(`/runs/{id}`, `/metrics`, `/logs`, `/checkpoints`, `/events`) gorunur ve
-canli akisa yayinlanir. Kullanici iptal isteyince konteyner bunu `control`
-ucundan ogrenir.
+The container comes with a job token specific to its own run (`create_job_token`).
+The token only writes to its own run and reads its own job's cancel request; a user
+access token, another run's token and a missing header are rejected and leave no
+trace on the run. Accepted events show up in the run's read endpoints
+(`/runs/{id}`, `/metrics`, `/logs`, `/checkpoints`, `/events`) and are
+published to the live stream. When the user asks to cancel, the container learns
+it from the `control` endpoint.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ async def _project(client: Any, headers: dict[str, str]) -> str:
 
 
 async def _job(project_id: str, *, status: str = "running") -> dict[str, Any]:
-    """Kosan (ya da kuyruktaki) bir is, kosusu ve kosuya ozel job token'i."""
+    """A running (or queued) job, its run and the run-specific job token."""
     from app.core.security import create_job_token
     from app.db.base import utcnow
     from app.db.session import session_scope
@@ -68,7 +68,7 @@ async def _job(project_id: str, *, status: str = "running") -> dict[str, Any]:
 
 
 async def _finish(*jobs: dict[str, Any]) -> None:
-    """Kosan birakilan is sistem durumunda ve GPU seridinde dolu gorunurdu."""
+    """A job left running would show as taken in the system status and the GPU lane."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.training import TrainingJob
@@ -120,7 +120,7 @@ async def test_the_control_endpoint_reports_a_cancel_requested_by_a_project_memb
         assert before.status_code == 200, before.text
         assert before.json() == {"cancel_requested": False, "status": "running"}
 
-        # Salt okuma rolundeki uye iptal edemez; konteyner bir sey gormez.
+        # A member with a read-only role cannot cancel; the container sees nothing.
         denied = await client.post(
             f"/api/v1/training/jobs/{running['job_id']}/cancel",
             json={"reason": "izleyici"},
@@ -137,11 +137,11 @@ async def test_the_control_endpoint_reports_a_cancel_requested_by_a_project_memb
             headers=owner,
         )
         assert cancelled.status_code == 200, cancelled.text
-        # Kosan is kendini durdurur: istek gorulur, durum hala `running`.
+        # A running job stops itself: the request is seen, the status is still `running`.
         after = await client.get(control, headers=running["headers"])
         assert after.json() == {"cancel_requested": True, "status": "running"}
 
-        # Kuyruktaki is hemen iptal edilir; konteyner bunu da gorur.
+        # A queued job is cancelled at once; the container sees that too.
         await client.post(
             f"/api/v1/training/jobs/{queued['job_id']}/cancel", json={}, headers=owner
         )
@@ -171,7 +171,7 @@ async def test_a_job_token_reads_and_writes_only_its_own_run(
             ({}, 401, {"missing_job_token"}),
             ({"Authorization": "Basic abc"}, 401, {"missing_job_token"}),
             ({"Authorization": "Bearer bozuk.token.degeri"}, 401, {"invalid_token"}),
-            # Kullanici oturumu is token'i degildir.
+            # A user session is not a job token.
             (researcher_headers, 401, {"invalid_token", "invalid_token_type"}),
             (other["headers"], 403, {"job_token_run_mismatch"}),
         ]
@@ -188,12 +188,12 @@ async def test_a_job_token_reads_and_writes_only_its_own_run(
         missing = await client.post(_events_url(ghost_run), json=event, headers=ghost)
         assert missing.status_code == 404
 
-        # Reddedilen isteklerin hicbiri kosuda iz birakmadi.
+        # None of the rejected requests left a trace on the run.
         run, _ = await _run_state(run_id)
         assert run.current_step == 0 and run.last_heartbeat_at is None
         logs = await client.get(f"/api/v1/runs/{run_id}/logs", headers=owner)
         assert logs.json() == []
-        # Kendi token'i ile ayni istek kabul edilir.
+        # The same request with its own token is accepted.
         own = await client.post(_events_url(run_id), json=event, headers=target["headers"])
         assert own.json() == {"accepted": True}
         other_logs = await client.get(f"/api/v1/runs/{other['run_id']}/logs", headers=owner)
@@ -246,7 +246,7 @@ async def test_events_update_the_run_and_show_up_in_its_read_endpoints(
                     "metric_value": loss,
                 }
             )
-        # Baska kosunun onekine isaret eden checkpoint kaydedilmez.
+        # A checkpoint pointing at another run's prefix is not recorded.
         await post(
             {"type": "checkpoint", "step": 7, "path": f"runs/{other_run}/checkpoints/step-7"}
         )
@@ -258,7 +258,7 @@ async def test_events_update_the_run_and_show_up_in_its_read_endpoints(
         assert (detail["current_step"], detail["total_steps"]) == (5, 50)
         assert detail["current_epoch"] == 0.1 and detail["eta_seconds"] == 90
         assert detail["throughput_json"] == {"samples_per_second": 12.5}
-        # Ozet son olcumu tasir; seri iki noktayi.
+        # The summary carries the last measurement; the series has two points.
         assert detail["final_metrics_json"] == {"train/loss": 0.75}
         assert detail["last_heartbeat_at"] is not None
         series = (await client.get(f"/api/v1/runs/{run_id}/metrics", headers=owner)).json()
@@ -277,11 +277,11 @@ async def test_events_update_the_run_and_show_up_in_its_read_endpoints(
         ]
         assert checkpoints[0]["size_bytes"] == 1010
         run, stored_job = await _run_state(run_id)
-        # eval/loss kucukse iyidir: en iyi checkpoint step-10.
+        # eval/loss is better when small: the best checkpoint is step-10.
         assert str(run.best_checkpoint_id) == checkpoints[0]["id"]
         assert stored_job.stage == "evaluating"
 
-        # Zaman cizelgesi durum olaylarini tutar; log ve metrik satirlari ayri tablolarda.
+        # The timeline keeps status events; log and metric lines are in separate tables.
         timeline = (await client.get(f"/api/v1/runs/{run_id}/events", headers=owner)).json()
         kinds = {item["type"] for item in timeline}
         assert {"progress", "checkpoint", "stage"} <= kinds
@@ -323,7 +323,7 @@ async def test_a_batch_is_ingested_in_order_and_counts_only_known_events(
         assert (detail["current_step"], detail["total_steps"]) == (3, 9)
         assert detail["final_metrics_json"] == {"eval/f1_macro": 0.6}
 
-        # Ikinci toplu gonderim sirayi surdurur.
+        # The second batch continues the sequence.
         again = await client.post(
             _events_url(run_id, batch=True),
             json={"events": [{"type": "log", "message": "d"}]},
@@ -349,7 +349,7 @@ async def test_a_posted_log_event_reaches_the_live_run_stream_with_its_sequence(
 ) -> None:
     from sse_starlette.sse import AppStatus
 
-    # sse_starlette'in kapanis olayi ilk bekleyen olay dongusune baglanir.
+    # sse_starlette's shutdown event binds to the first event loop that waits on it.
     monkeypatch.setattr(AppStatus, "should_exit_event", None)
     _, owner = await _user(client, admin_headers)
     project_id = await _project(client, owner)
@@ -363,7 +363,7 @@ async def test_a_posted_log_event_reaches_the_live_run_stream_with_its_sequence(
     stop = asyncio.Event()
 
     async def container() -> None:
-        # Abonelik akis baslayinca kurulur; o ana kadar yayinlananlar kaybolur.
+        # The subscription is set up when the stream starts; anything published before is lost.
         for index in range(100):
             if stop.is_set():
                 return
@@ -388,12 +388,12 @@ async def test_a_posted_log_event_reaches_the_live_run_stream_with_its_sequence(
                     if found:
                         break
             finally:
-                # Istek yarida kesilmesin: gonderen tur bitince durur.
+                # Do not cut the request halfway: the sender stops when the round ends.
                 stop.set()
                 await asyncio.wait_for(sender, timeout=15)
         data = json.loads(found[0]["data"])
         assert data["type"] == "log" and data["message"].startswith("satir ")
-        # Yayinlanan olay satirin sirasini tasir: arayuz gecmisle canli akisi birlestirir.
+        # A published event carries the row's sequence: the UI merges history with the live stream.
         logs = (await client.get(f"/api/v1/runs/{run_id}/logs", headers=owner)).json()
         stored = {line["message"]: line["seq"] for line in logs}
         assert data["seq"] == stored[data["message"]]

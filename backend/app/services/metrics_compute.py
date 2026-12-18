@@ -1,8 +1,8 @@
-"""Degerlendirme metrikleri (Bolum 12).
+"""Evaluation metrics (Section 12).
 
-Metrikler burada, tek yerde hesaplanir. Degerlendirme container'i yalnizca
-tahminleri (`predictions.jsonl`) uretir; puanlama backend'de yapilir. Boylece
-metrik mantigi test edilebilir ve tum gorev tipleri icin tutarlidir.
+Metrics are computed here, in one place. The evaluation container only produces
+predictions (`predictions.jsonl`); scoring is done in the backend. So the
+metric logic is testable and consistent across all task types.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-# --- Siniflandirma ---------------------------------------------------------
+# --- Classification --------------------------------------------------------
 
 
 def confusion_matrix(y_true: list[str], y_pred: list[str], labels: list[str]) -> list[list[int]]:
@@ -47,15 +47,15 @@ def per_class_scores(
 
 
 def f1_scores(y_true: list[str], y_pred: list[str], labels: list[str]) -> dict[str, float]:
-    """F1 (makro, mikro, agirlikli) ve accuracy.
+    """F1 (macro, micro, weighted) and accuracy.
 
-    Mikro F1 accuracy ile AYNI SEY DEGILDIR; ikisi yalnizca her tahmin
-    `labels` icindeyken esittir. Etiket kumesi disindaki bir tahmin
-    (ornegin ayristirilamayan bir cevap) accuracy'de yalnizca "yanlis"
-    sayilir; mikro F1'de hicbir sinifin yanlis pozitifi DEGILDIR ama
-    gercek sinifin yanlis negatifidir. Eskiden `f1_micro = accuracy`
-    varsayiliyordu: sklearn 0.8256 derken biz 0.7967 diyorduk. Artik
-    TP/FP/FN'den hesaplanir (sklearn `labels=...` ile ayni tanim).
+    Micro F1 is NOT THE SAME THING as accuracy; the two are equal only when every
+    prediction is in `labels`. A prediction outside the label set
+    (for example an answer that could not be parsed) only counts as "wrong" in
+    accuracy; in micro F1 it is NOT a false positive of any class but
+    a false negative of the true class. Previously `f1_micro = accuracy`
+    was assumed: sklearn said 0.8256 while we said 0.7967. Now it is
+    computed from TP/FP/FN (same definition as sklearn with `labels=...`).
     """
     per_class = per_class_scores(y_true, y_pred, labels)
     macro = sum(v["f1"] for v in per_class.values()) / max(1, len(per_class))
@@ -86,18 +86,18 @@ def f1_scores(y_true: list[str], y_pred: list[str], labels: list[str]) -> dict[s
 def _binary_clf_curve(
     y_true: list[int], y_score: list[float]
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """FARKLI esik basina birikimli (yanlis pozitif, dogru pozitif, esik).
+    """Cumulative (false positives, true positives, threshold) per DISTINCT threshold.
 
-    Esit skorlar TEK esikte gruplanir. Eskiden her ornek ayri bir esikti:
-    esit skorlu orneklerin sirasi `argsort`'a bagliydi, ayni veri
-    karistirilinca AUC degisiyordu (0.7291 -> 0.7382) ve sabit skorda AUC
-    0.44 cikiyordu (dogrusu 0.50). Artik egrideki her (FPR, TPR) noktasi
-    `skor >= esik` kuraliyla GERCEKTEN elde edilebilen bir noktadir.
+    Equal scores are grouped at a SINGLE threshold. Previously each sample was its
+    own threshold: the order of equal-score samples depended on `argsort`, shuffling
+    the same data changed the AUC (0.7291 -> 0.7382) and a constant score gave an AUC
+    of 0.44 (correct: 0.50). Now every (FPR, TPR) point on the curve is a point that
+    can ACTUALLY be reached with the `score >= threshold` rule.
     """
     score = np.asarray(y_score, dtype=float)
     truth = np.asarray(y_true, dtype=int)
-    # Kararli siralama: esit skorlar zaten gruplanir; kararlilik yalnizca
-    # ciktinin tekrar uretilebilir olmasi icindir.
+    # Stable sort: equal scores are grouped anyway; stability is only there
+    # to make the output reproducible.
     order = np.argsort(-score, kind="mergesort")
     score = score[order]
     truth = truth[order]
@@ -109,11 +109,11 @@ def _binary_clf_curve(
 
 
 def roc_curve(y_true: list[int], y_score: list[float]) -> dict[str, list[float]]:
-    """ROC egrisi; noktalar azalan esik sirasinda, esit skorlar gruplu.
+    """ROC curve; points in decreasing threshold order, equal scores grouped.
 
-    Ilk nokta (0, 0) "hicbir ornek pozitif degil" durumudur; esigi en
-    yuksek skorun bir fazlasidir (JSON'a yazilabilsin diye sonsuz degil).
-    Iki sinif birden yoksa egri tanimsizdir ve bos doner.
+    The first point (0, 0) is the "no sample is positive" case; its threshold is
+    the highest score plus one (not infinity, so it can be written to JSON).
+    If both classes are not present the curve is undefined and empty is returned.
     """
     truth = np.asarray(y_true, dtype=int)
     positives = int(truth.sum())
@@ -131,10 +131,10 @@ def roc_curve(y_true: list[int], y_score: list[float]) -> dict[str, list[float]]
     }
 
 
-# `np.trapezoid` NumPy 2.0'da geldi; `np.trapz` 2.0'da kaldirildi.
-# Bu kod iki farkli ortamda kosar: API/worker imaji numpy 1.26 ile,
-# egitim sanal ortami numpy 2.1 ile. Tek isimle yazmak birinde
-# AttributeError verirdi - gercek bir kosuda ROC-AUC hesabi duserdi.
+# `np.trapezoid` arrived in NumPy 2.0; `np.trapz` was removed in 2.0.
+# This code runs in two different environments: the API/worker image with numpy 1.26,
+# the training virtualenv with numpy 2.1. Writing it with a single name would raise
+# AttributeError in one of them - the ROC-AUC computation would fail in a real run.
 _trapezoid = getattr(np, "trapezoid", None) or np.trapz
 
 
@@ -145,7 +145,7 @@ def auc(x: list[float], y: list[float]) -> float:
 
 
 def precision_recall_curve(y_true: list[int], y_score: list[float]) -> dict[str, list[float]]:
-    """PR egrisi; noktalar azalan esik (artan recall) sirasinda, esit skorlar gruplu."""
+    """PR curve; points in decreasing threshold (increasing recall) order, equal scores grouped."""
     truth = np.asarray(y_true, dtype=int)
     positives = int(truth.sum())
     if positives == 0:
@@ -157,10 +157,10 @@ def precision_recall_curve(y_true: list[int], y_score: list[float]) -> dict[str,
 
 
 def average_precision(y_true: list[int], y_score: list[float]) -> float:
-    """Ortalama kesinlik: sum (R_n - R_{n-1}) * P_n, esikler gruplu (sklearn ile ayni).
+    """Average precision: sum (R_n - R_{n-1}) * P_n, thresholds grouped (same as sklearn).
 
-    Esit skorlar gruplanmadan hesaplandiginda sert etiketli (0/1 skorlu)
-    bir siniflandiricida AP 0.7194 cikiyordu; dogrusu 0.6853.
+    When computed without grouping equal scores, a classifier with hard labels
+    (0/1 scores) got an AP of 0.7194; the correct value is 0.6853.
     """
     curve = precision_recall_curve(y_true, y_score)
     if not curve["recall"]:
@@ -176,16 +176,16 @@ def average_precision(y_true: list[int], y_score: list[float]) -> float:
 def fpr_at_tpr(
     y_true: list[int], y_score: list[float], targets: list[float]
 ) -> list[dict[str, float]]:
-    """Sabit TPR'lerde FPR (Bolum 12.2, siber guvenlik zorunlu gostergesi).
+    """FPR at fixed TPRs (Section 12.2, a mandatory cybersecurity indicator).
 
-    Her hedef icin TPR'yi saglayan EN YUKSEK esik secilir; raporlanan
-    (FPR, TPR) cifti o esikle `skor >= esik` uygulandiginda birebir elde
-    edilir. Eskiden esit skorlar ayri noktalar sayildigi icin rapor
-    "FPR 0.911 @ esik 0.1" diyordu, esik uygulaninca FPR 0.942 cikiyordu.
+    For each target the HIGHEST threshold that reaches the TPR is picked; the reported
+    (FPR, TPR) pair is reached exactly when `score >= threshold` is applied with that
+    threshold. Previously equal scores were counted as separate points, so the report
+    said "FPR 0.911 @ threshold 0.1" while applying the threshold gave FPR 0.942.
 
-    Esik YUVARLANMAZ: yuvarlanmis bir esik bir skorun ustune cikip o
-    ornegi disarida birakabilir ve rapor yine elde edilemez olur.
-    Iki sinif birden yoksa egri tanimsizdir ve bos liste doner.
+    The threshold is NOT ROUNDED: a rounded threshold can rise above a score and
+    leave that sample out, and the report becomes unreachable again.
+    If both classes are not present the curve is undefined and an empty list is returned.
     """
     curve = roc_curve(y_true, y_score)
     if not curve["fpr"]:
@@ -193,9 +193,9 @@ def fpr_at_tpr(
     points = list(zip(curve["fpr"], curve["tpr"], curve["thresholds"], strict=True))
     out: list[dict[str, float]] = []
     for target in targets:
-        # Egri azalan esikte ilerler; FPR ve TPR azalmaz. Hedefi saglayan
-        # ILK nokta, en dusuk FPR'yi veren en yuksek esiktir. Son noktanin
-        # TPR'si her zaman 1'dir; hedef [0, 1] icindeyse bir nokta bulunur.
+        # The curve advances with decreasing threshold; FPR and TPR do not decrease. The
+        # FIRST point that reaches the target is the highest threshold with the lowest FPR.
+        # The last point's TPR is always 1; if the target is in [0, 1] a point is found.
         fpr, tpr, threshold = next(
             ((f, t, th) for f, t, th in points[1:] if t >= target), points[-1]
         )
@@ -211,7 +211,7 @@ def fpr_at_tpr(
 
 
 def alarm_volume(y_score: list[float], threshold: float, *, per_samples: int = 1000) -> float:
-    """Verilen esikte 1000 ornek basina pozitif sayisi (Bolum 12.2)."""
+    """Number of positives per 1000 samples at the given threshold (Section 12.2)."""
     if not y_score:
         return 0.0
     positives = sum(1 for s in y_score if s >= threshold)
@@ -229,7 +229,7 @@ def brier_score(y_true: list[int], y_prob: list[float]) -> float:
 def reliability_diagram(
     y_true: list[int], y_prob: list[float], bins: int = 10
 ) -> list[dict[str, float]]:
-    """Kalibrasyon diyagrami verisi (Bolum 12.2, saglik)."""
+    """Calibration diagram data (Section 12.2, healthcare)."""
     if not y_true:
         return []
     truth = np.asarray(y_true, dtype=float)
@@ -264,7 +264,7 @@ def expected_calibration_error(y_true: list[int], y_prob: list[float], bins: int
 def recall_oriented_threshold(
     y_true: list[int], y_score: list[float], target_recall: float
 ) -> dict[str, float]:
-    """Duyarlilik oncelikli esik secimi araci (Bolum 12.2, saglik)."""
+    """Sensitivity-first threshold selection tool (Section 12.2, healthcare)."""
     points = fpr_at_tpr(y_true, y_score, [target_recall])
     return points[0] if points else {}
 
@@ -277,21 +277,22 @@ def retrieval_metrics(
     k_values: list[int],
     relevant_counts: list[int | None] | None = None,
 ) -> dict[str, float]:
-    """MRR, hit_rate@k ve (toplam ilgili sayisi biliniyorsa) recall@k, nDCG@k.
+    """MRR, hit_rate@k and (if the total number of relevant items is known) recall@k, nDCG@k.
 
-    `ranked_relevance`: her sorgu icin GETIRILEN siralamanin ilgililik
-    (1/0) listesi. `relevant_counts`: her sorgunun TOPLAM ilgili belge
-    sayisi (getirilmeyenler dahil).
+    `ranked_relevance`: for each query, the relevance (1/0) list of the RETRIEVED
+    ranking. `relevant_counts`: the TOTAL number of relevant documents of each
+    query (including those not retrieved).
 
-    Eskiden `recall@k` aslinda hit-rate'ti (ilk k'da EN AZ BIR ilgili var
-    mi) ve ideal DCG yalnizca GETIRILEN ilgililerden kuruluyordu. 3 ilgili
-    belgeden 1'i ilk sirada gelince recall@3 = 1.0 ve nDCG@3 = 1.0
-    diyorduk; dogrusu 0.333 ve 0.469. Toplam ilgili sayisi bilinmeden
-    recall ve nDCG HESAPLANAMAZ: tahmin edilmez, raporlanmaz. Yalnizca
-    siralamadan hesaplanabilen MRR ve hit_rate@k doner.
+    Previously `recall@k` was really hit-rate (is there AT LEAST ONE relevant item
+    in the first k) and the ideal DCG was built only from RETRIEVED relevant items.
+    When 1 of 3 relevant documents came first we said recall@3 = 1.0 and
+    nDCG@3 = 1.0; the correct values are 0.333 and 0.469. Without the total number
+    of relevant items recall and nDCG CANNOT BE COMPUTED: they are not guessed and
+    not reported. Only MRR and hit_rate@k, which can be computed from the ranking,
+    are returned.
 
-    Ilgilisi olmayan sorgular (toplam 0) ortalamaya girmez: onlar icin
-    getirme basarisi tanimsizdir (RAG degerlendirmesiyle ayni kural).
+    Queries with no relevant items (total 0) are left out of the average: retrieval
+    success is undefined for them (same rule as the RAG evaluation).
     """
     out: dict[str, float] = {}
     if relevant_counts is not None and len(relevant_counts) != len(ranked_relevance):
@@ -366,10 +367,10 @@ TURKISH_NUMBERS = {
 
 
 def normalize_turkish(text: str) -> str:
-    """Turkce ASR normalizasyon kurallari (Bolum 11.4).
+    """Turkish ASR normalization rules (Section 11.4).
 
-    Kurallar acikca tanimlidir: Unicode NFKC, kucuk harf (Turkce I/i
-    duzeltmesiyle), noktalama temizligi, sayi okunusu, fazla bosluk.
+    The rules are defined explicitly: Unicode NFKC, lowercase (with the Turkish
+    I/i fix), punctuation removal, spoken numbers, extra whitespace.
     """
 
     normalized = unicodedata.normalize("NFKC", text)
@@ -396,10 +397,10 @@ def _edit_distance(reference: list[str], hypothesis: list[str]) -> int:
 
 
 def word_error_rate(references: list[str], hypotheses: list[str]) -> float | None:
-    """Derlem duzeyinde WER: toplam duzenleme mesafesi / toplam referans kelime.
+    """Corpus-level WER: total edit distance / total reference words.
 
-    Referansta HIC kelime yoksa WER TANIMSIZDIR ve None doner. Eskiden
-    0.0 donuyordu: bos referansa ne yazilirsa yazilsin "kusursuz" gorunurdu.
+    If the reference has NO words, WER is UNDEFINED and None is returned. It
+    used to return 0.0: whatever was written for an empty reference looked "perfect".
     """
     total_errors = 0
     total_words = 0
@@ -411,7 +412,7 @@ def word_error_rate(references: list[str], hypotheses: list[str]) -> float | Non
 
 
 def character_error_rate(references: list[str], hypotheses: list[str]) -> float | None:
-    """Derlem duzeyinde CER; referansta hic karakter yoksa TANIMSIZ (None)."""
+    """Corpus-level CER; UNDEFINED (None) if the reference has no characters."""
     total_errors = 0
     total_chars = 0
     for reference, hypothesis in zip(references, hypotheses, strict=True):
@@ -421,11 +422,11 @@ def character_error_rate(references: list[str], hypotheses: list[str]) -> float 
 
 
 def normalize_generic(text: str) -> str:
-    """Dile bagli OLMAYAN normalizasyon: NFKC, kucuk harf, noktalama, bosluk.
+    """Language-INDEPENDENT normalization: NFKC, lowercase, punctuation, whitespace.
 
-    Turkce kurallari (I/i duzeltmesi, sayi okunusu) uygulanmaz. Turkce
-    olmayan bir veri setinde `normalize_turkish` yanlis is yapar:
-    "I" harfini "ı" yapar ve Ingilizce metinde her "I" bozulur.
+    Turkish rules (I/i fix, spoken numbers) are not applied. On a non-Turkish
+    dataset `normalize_turkish` does the wrong thing:
+    it turns "I" into "ı" and every "I" in English text gets corrupted.
     """
     normalized = unicodedata.normalize("NFKC", text).lower()
     normalized = _PUNCT_RE.sub(" ", normalized)
@@ -441,12 +442,12 @@ def asr_metrics(
     normalize: bool = True,
     turkish: bool = True,
 ) -> dict[str, Any]:
-    """Ham ve normalize edilmis WER/CER AYRI raporlanir (Bolum 11.4).
+    """Raw and normalized WER/CER are reported SEPARATELY (Section 11.4).
 
-    `turkish`: Turkce'ye ozgu kurallar (I/i, sayi okunusu) uygulansin mi.
-    Sablonda `turkish_normalization` alani vardi ve buraya hic
-    ULASMIYORDU: Ingilizce bir veri setinde kapatilsa bile Turkce
-    kurallar kosuyor ve WER yapay olarak bozuluyordu.
+    `turkish`: whether Turkish-specific rules (I/i, spoken numbers) apply.
+    The template had a `turkish_normalization` field and it never
+    REACHED here: even when turned off on an English dataset the Turkish
+    rules ran and WER got artificially worse.
     """
     values: dict[str, float | None] = {
         "wer_raw": word_error_rate(references, hypotheses),
@@ -460,8 +461,8 @@ def asr_metrics(
         values["cer_normalized"] = character_error_rate(normalized_refs, normalized_hyps)
     result: dict[str, Any] = {key: value for key, value in values.items() if value is not None}
     result["sample_count"] = len(references)
-    # Tanimsiz metrikler (bos referans) SIFIR yazilmaz, anahtar hic
-    # uretilmez ve nedeni ayrica soylenir.
+    # Undefined metrics (empty reference) are not written as ZERO; the key is not
+    # produced at all and the reason is reported separately.
     undefined = [key for key, value in values.items() if value is None]
     if undefined:
         result["undefined_metrics"] = dict.fromkeys(
@@ -487,12 +488,12 @@ _SPACE = re.compile(r"\s+")
 
 
 def normalize_text(text: str) -> str:
-    """Dilden bagimsiz yanit normalizasyonu (normalize ROUGE-L / tam eslesme).
+    """Language-independent answer normalization (normalized ROUGE-L / exact match).
 
-    NFKC, I/İ/ı'nin hepsi "i" (Turkce buyuk harf sorunu: `"I".lower()` "i"
-    verir, Turkcede "ı" olmali; ikisini de katlamak Ingilizcede "It"/"it"
-    eslesmesini bozmaz), kucuk harf, noktalama silinir, bosluk tek. Ham puan
-    buyuk/kucuk harfe ve noktalamaya duyarlidir ("Ankara." ile "ankara" eslesmez).
+    NFKC, I/İ/ı all become "i" (the Turkish uppercase issue: `"I".lower()` gives "i",
+    in Turkish it should be "ı"; folding both does not break the "It"/"it" match in
+    English), lowercase, punctuation removed, single whitespace. The raw score is
+    case- and punctuation-sensitive ("Ankara." and "ankara" do not match).
     """
     folded = unicodedata.normalize("NFKC", text)
     folded = folded.replace("İ", "i").replace("I", "i").replace("ı", "i").lower()
@@ -511,12 +512,12 @@ def exact_match(references: list[str], hypotheses: list[str]) -> float:
 
 
 def rouge_l_scores(references: list[str], hypotheses: list[str]) -> list[float]:
-    """ORNEK BASINA ROUGE-L F1 puanlari.
+    """PER-SAMPLE ROUGE-L F1 scores.
 
-    `rouge_l` bunlarin ortalamasidir. Puanlarin ayri ayri erisilebilir
-    olmasi bootstrap icin gereklidir: ortalama metriklerde yeniden
-    ornekleme puanlarin uzerinde yapilabilir ve LCS'in kuadratik maliyeti
-    1000 kez tekrarlanmaz. Sonuc ayni, maliyet toplama islemi kadardir.
+    `rouge_l` is their average. The scores must be accessible one by one
+    for the bootstrap: for mean metrics, resampling can be done on the scores
+    and the quadratic cost of LCS is not repeated 1000 times. Same result,
+    the cost is just that of a sum.
     """
 
     def lcs(a: list[str], b: list[str]) -> int:
@@ -547,7 +548,7 @@ def rouge_l_scores(references: list[str], hypotheses: list[str]) -> list[float]:
 
 
 def rouge_l(references: list[str], hypotheses: list[str]) -> float:
-    """ROUGE-L F1 (en uzun ortak alt dizi tabanli)."""
+    """ROUGE-L F1 (based on the longest common subsequence)."""
     if not references:
         return 0.0
     scores = rouge_l_scores(references, hypotheses)

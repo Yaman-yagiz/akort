@@ -8,12 +8,12 @@ import { formatNumber } from '@/lib/format'
 import type { HubImportPreview } from '@/lib/types'
 
 /**
- * Hugging Face'ten taban model katalogu'na model ekleme.
+ * Adding a model from Hugging Face to the base model catalogue.
  *
- * Iki adimli: once repo INCELENIR (agirlik indirilmez, yalnizca
- * `config.json` okunur), kullanici ne yazilacagini gorur, sonra onaylar.
- * Kapasite hesaplayicisi mimariyi bilmek zorunda oldugu icin eksik alan
- * varsa bu adimda soylenir - kataloga girdikten sonra degil.
+ * Two steps: first the repo is INSPECTED (no weights are downloaded, only
+ * `config.json` is read), the user sees what will be written, then confirms.
+ * Since the capacity estimator has to know the architecture, missing fields
+ * are reported at this step - not after the model is in the catalogue.
  */
 export function ImportHubModelDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
@@ -124,8 +124,8 @@ export function ImportHubModelDialog({ open, onClose }: { open: boolean; onClose
               </p>
             </div>
 
-            {/* Kapasite hesabi bu alanlar olmadan calismaz; kullanici bunu
-                kataloga EKLEMEDEN once gormeli. */}
+            {/* The capacity estimate does not work without these fields; the user must
+                see this BEFORE adding to the catalogue. */}
             {preview.missing_for_vram.length > 0 && (
               <Alert tone="warn">
                 <AlertTriangle className="h-3.5 w-3.5" aria-hidden />

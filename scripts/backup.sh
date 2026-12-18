@@ -40,9 +40,9 @@ set -a; . ./.env; set +a
 PG_USER="${POSTGRES_USER:-mtp}"
 PG_DB="${POSTGRES_DB:-mtp}"
 BUCKETS=(datasets artifacts exports)
-# Katmanlar kurulum profilinden (GPU/Spark/veri dizini). Eskiden yalnizca temel
-# dosya kullaniliyordu: veri dizini (AKORT_DATA_DIR) kurulumunda geri yukleme
-# named volume'lere, yani YANLIS depoya iniyordu.
+# Layers come from the install profile (GPU/Spark/data dir). Earlier only the base
+# file was used: on a data-dir (AKORT_DATA_DIR) install, restore landed in the
+# named volumes, i.e. in the WRONG store.
 COMPOSE=("$ROOT/scripts/compose.sh")
 # shellcheck source=scripts/lib_s3.sh
 . "$ROOT/scripts/lib_s3.sh"
@@ -52,13 +52,13 @@ DEST="${DEST:-$ROOT/backups}/$STAMP"
 mkdir -p "$DEST/objects"
 echo "Backup target: $DEST"
 
-# --- 1. Veritabani ---------------------------------------------------------
+# --- 1. Database -----------------------------------------------------------
 echo "[1/4] PostgreSQL dump..."
-# Satir sayilari: geri yukleme tatbikati bunlarla karsilastirir. Dokum ve sayim
-# AYNI anlik goruntuden alinir (pg_export_snapshot + pg_dump --snapshot). Eskiden
-# sayim dokumden sonra ayri bir oturumda yapiliyordu; canli sistemde arada yazilan
-# satir (Spark, egitim koserken gpu_telemetry: yedekte 1487, dokumde 1486)
-# tatbikati sahte bir uyusmazlikla dusuruyordu.
+# Row counts: the restore drill compares against them. Dump and count come from
+# the SAME snapshot (pg_export_snapshot + pg_dump --snapshot). Earlier the count
+# ran after the dump in a separate session; on a live system a row written in
+# between (Spark, gpu_telemetry during training: 1487 in the backup, 1486 in the
+# dump) failed the drill with a false mismatch.
 ROW_SQL="select table_schema || '.' || table_name,
   (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I',
     table_schema, table_name), false, true, '')))[1]::text
@@ -85,8 +85,8 @@ if [[ -z "$SNAPSHOT" ]]; then
   echo "ERROR: could not take a database snapshot." >&2
   exit 1
 fi
-# -Fc: sikistirilmis, pg_restore ile secici geri yuklenebilir bicim.
-# Platform ve MLflow semalari AYNI veritabaninda; tek dump ikisini de kapsar.
+# -Fc: compressed format that pg_restore can restore selectively.
+# Platform and MLflow schemas are in the SAME database; one dump covers both.
 "${COMPOSE[@]}" exec -T postgres pg_dump -U "$PG_USER" -d "$PG_DB" -Fc --no-owner \
   --snapshot="$SNAPSHOT" > "$DEST/db.dump"
 printf '%s;\n' "$ROW_SQL" "select '__end__'" >&7
@@ -105,14 +105,14 @@ fi
 REVISION="$("${COMPOSE[@]}" exec -T postgres psql -U "$PG_USER" -d "$PG_DB" -At \
   -c "select version_num from alembic_version")"
 
-# --- 2. Nesneler -----------------------------------------------------------
-# `mc` imaji (quay.io/minio/mc) artik cekilemiyor; kopyalama platformun API
-# imajindaki boto3 ile yapilir (scripts/s3_mirror.py, scripts/lib_s3.sh).
+# --- 2. Objects ------------------------------------------------------------
+# The `mc` image (quay.io/minio/mc) can no longer be pulled; copying uses boto3
+# in the platform's API image (scripts/s3_mirror.py, scripts/lib_s3.sh).
 echo "[2/4] Object store (S3) buckets..."
 EXCLUDE=()
 if [[ "$SKIP_CHECKPOINTS" == "1" ]]; then
-  # Terfi etmis bir versiyonun agirliklari da checkpoint'tir; atlanirsa
-  # o model yeniden egitilmeden export edilemez. Bilincli secim olmali.
+  # The weights of a promoted version are checkpoints too; if skipped, that
+  # model cannot be exported without retraining. This must be a deliberate choice.
   EXCLUDE=(--exclude 'runs/*/checkpoints/*')
   echo "  WARNING: skipping checkpoint weights; promoted models would need retraining."
 fi
@@ -124,9 +124,9 @@ for b in "${BUCKETS[@]}"; do
 done
 s3_mirror "$S3_NETWORK" "$DEST/objects" count "${BUCKETS[@]}" > "$DEST/source_counts.tsv"
 
-# Kopyadaki nesneler HOST'ta sayilir; kaynaktaki sayi ile karsilastirilir.
-# Sayim hatasi sessizce 0 yazsaydi, tatbikat bos bir manifest ile
-# "basarili" gorunurdu. (Meta veri `.meta/` altindadir; kova dizini disinda.)
+# Objects in the copy are counted on the HOST and compared with the source count.
+# If a counting error silently wrote 0, the drill would look "successful" with an
+# empty manifest. (Metadata is under `.meta/`, outside the bucket directory.)
 : > "$DEST/object_counts.tsv"
 for b in "${BUCKETS[@]}"; do
   count="$(find "$DEST/objects/$b" -type f | wc -l | tr -d ' ')"
@@ -139,12 +139,12 @@ for b in "${BUCKETS[@]}"; do
 done
 rm -f "$DEST/source_counts.tsv"
 
-# --- 3. Anahtar parmak izi -------------------------------------------------
+# --- 3. Key fingerprint ----------------------------------------------------
 echo "[3/4] Manifest..."
 # shellcheck source=scripts/lib_keys.sh
 . "$ROOT/scripts/lib_keys.sh"
 KEY_FP="$(key_fingerprint "${SECRET_KEY:-}")"
-# Sirlari sifreleyen anahtar (anahtar ayrimindan sonra ENCRYPTION_KEY).
+# The key that encrypts secrets (ENCRYPTION_KEY after the key split).
 ENC_FP="$(key_fingerprint "$(encryption_master)")"
 DUMP_SHA="$(shasum -a 256 "$DEST/db.dump" | cut -d' ' -f1)"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -171,7 +171,7 @@ manifest = {
 (root / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 PY
 
-# --- 4. Ozet ---------------------------------------------------------------
+# --- 4. Summary ------------------------------------------------------------
 echo "[4/4] Done."
 du -sh "$DEST" | awk '{print "  size: " $1}'
 echo "  alembic: $REVISION"

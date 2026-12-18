@@ -1,5 +1,7 @@
 # Arch Linux + NVIDIA GPU — Kurulum ve İlk Koşu Rehberi
 
+[English](nvidia-linux.md)
+
 > Bu rehber bir RTX 4060 (8 GB) üzerinde yazılmıştır ve örnek çıktılar o
 > makineden alınmıştır. Platform belirli bir karta bağlı değildir; donanım
 > ölçülür ve kapasite hesabı sizin kartınıza göre yapılır.

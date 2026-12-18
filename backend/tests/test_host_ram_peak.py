@@ -1,8 +1,8 @@
-"""Kosunun host RAM tepesi: is konteynerinin cgroup bellegi (anon + shmem).
+"""Host RAM peak of a run: the job container's cgroup memory (anon + shmem).
 
-Unsloth checkpointing'i katman sinirlarini host RAM'e tasir; uzun baglamda
-sinir GPU degil host RAM'dir. Eskiden tepe kaydedilmiyordu: on kontrolun host
-RAM tahmini hicbir olcumle karsilastirilmiyor ve kalibre edilmiyordu.
+Unsloth checkpointing moves layer boundaries to host RAM; with long context the
+limit is host RAM, not the GPU. The peak used to go unrecorded: the preflight host
+RAM estimate was never compared against a measurement or calibrated.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from .conftest import requires_docker
 
 
 class _Provider:
-    """GPU ornegi yok (CPU dugumu); isin bellegi sirayla verilir."""
+    """No GPU sample (CPU node); the job's memory is given in order."""
 
     kind = "mock"
 
@@ -115,7 +115,7 @@ async def test_the_peak_is_also_kept_next_to_gpu_telemetry(
     assert await _pump(provider, job_id, run_id) == 2900
 
 
-# --- Profil kaydi --------------------------------------------------------------
+# --- Profile record ------------------------------------------------------------
 
 
 class _Session:
@@ -161,10 +161,10 @@ async def test_the_measured_profile_carries_the_host_peak(
     (entry,) = base_model.vram_profile_json["measured_peaks"]
     assert entry["peak_mb"] == 3500
     assert entry["backend"] == "unsloth"
-    # Unsloth kendi birlesik kaybini kullanir: parcali kayip etiketi almaz.
+    # Unsloth uses its own fused loss: it gets no chunked-loss label.
     assert entry["loss"] == "nll"
     if peak is None:
-        # Olculmeyen deger kayda girmez; None yazilmaz.
+        # An unmeasured value is not recorded; None is not written.
         assert "host_ram_peak_mb" not in entry
     else:
         assert entry["host_ram_peak_mb"] == peak

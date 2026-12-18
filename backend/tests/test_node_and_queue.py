@@ -1,9 +1,8 @@
-"""Kuyruk olcumu, dugum arka ucu ve bitsandbytes engeli.
+"""Queue measurement, node backend and the bitsandbytes block.
 
-Uc hata bir arada ortaya cikti: kullanici macOS'ta varsayilan
-konfigurasyonla egitim baslatti, is kuyruga alindi ama kenar cubugundaki
-kuyruk sayaci 0 kaldi ve egitim `PackageNotFoundError: bitsandbytes` ile
-dustu.
+Three bugs showed up together: a user started training on macOS with the
+default configuration, the job was queued but the sidebar queue counter
+stayed at 0, and training failed with `PackageNotFoundError: bitsandbytes`.
 """
 
 from __future__ import annotations
@@ -17,15 +16,15 @@ from app.models.infra import ComputeNode
 from app.services.nodes import apply_node_info
 from app.services.training_jobs import _needs_bitsandbytes
 
-# --- Kuyruk anahtari --------------------------------------------------------
+# --- Queue key --------------------------------------------------------------
 
 
 async def test_queue_length_uses_the_key_arq_actually_writes() -> None:
-    """arq kuyruk ADINI Redis anahtari olarak kullanir.
+    """arq uses the queue NAME as the Redis key.
 
-    Kod `arq:queue:gpu` ariyordu; boyle bir anahtar hic olusmadigi icin
-    deger HEP 0 doniyordu - kenar cubugu nabzi, pano sayaci ve Prometheus
-    gauge'i dahil.
+    The code looked for `arq:queue:gpu`; since such a key was never created
+    the value ALWAYS came back as 0 - including the sidebar pulse, the dashboard
+    counter and the Prometheus gauge.
     """
     from app.services.queue import QUEUE_GPU, get_redis, queue_length
 
@@ -41,10 +40,10 @@ async def test_queue_length_uses_the_key_arq_actually_writes() -> None:
 
 
 async def test_cron_entries_do_not_inflate_the_queue_count() -> None:
-    """arq periyodik gorevleri ayni sorted set'e yazar.
+    """arq writes periodic tasks to the same sorted set.
 
-    `zcard` ile sayilirsa bos bir kuyruk rastgele 1-2 gorunurdu: nabiz ve
-    sistem durumu gorevleri saniyeler icinde girip cikiyor.
+    Counted with `zcard`, an empty queue would randomly show 1-2: the pulse and
+    system status tasks enter and leave within seconds.
     """
     from app.services.queue import QUEUE_GPU, get_redis, queue_length
 
@@ -65,11 +64,11 @@ async def test_cron_entries_do_not_inflate_the_queue_count() -> None:
 
 
 async def test_running_job_is_not_counted_as_waiting() -> None:
-    """arq calisan isi de kuyrukta tutar, bitince siler.
+    """arq also keeps the running job in the queue and deletes it when done.
 
-    "Kuyruk" etiketi BEKLEYEN isi ifade eder; calisan is ayrica
-    `active_runs` olarak gosteriliyor. Ikisini toplamak, tek is kosarken
-    bile "kuyrukta 1 var" demek olurdu.
+    The "Queue" label means WAITING jobs; the running job is shown separately
+    as `active_runs`. Adding the two would mean saying "1 in queue" even while
+    a single job runs.
     """
     from app.services.queue import QUEUE_GPU, get_redis, queue_length
 
@@ -83,7 +82,7 @@ async def test_running_job_is_not_counted_as_waiting() -> None:
         await redis.delete(QUEUE_GPU, "arq:in-progress:kosan")
 
 
-# --- Dugum arka ucu ---------------------------------------------------------
+# --- Node backend -----------------------------------------------------------
 
 
 def _node() -> ComputeNode:
@@ -91,11 +90,11 @@ def _node() -> ComputeNode:
 
 
 def test_provider_backend_is_persisted() -> None:
-    """Saglayici MPS diyorsa dugum CUDA olarak KALMAMALI.
+    """If the provider says MPS, the node must NOT STAY CUDA.
 
-    Iki ayri kod yolu dugumu guncelliyordu ve ikisi de `backend`
-    alanini atliyordu; sutunun varsayilani 'cuda' oldugu icin Apple
-    Silicon bir makine CUDA gorunuyordu.
+    Two separate code paths updated the node and both skipped the `backend`
+    field; since the column default is 'cuda', an Apple Silicon machine
+    showed up as CUDA.
     """
     node = _node()
     apply_node_info(
@@ -116,7 +115,7 @@ def test_provider_backend_is_persisted() -> None:
 
 
 def test_providers_that_do_not_report_a_backend_keep_the_current_value() -> None:
-    """`local-docker` ve `mock` arka ucu bildirmez; CUDA varsayimi dogru."""
+    """`local-docker` and `mock` do not report a backend; the CUDA assumption is correct."""
     node = _node()
     apply_node_info(
         node,
@@ -133,7 +132,7 @@ def test_providers_that_do_not_report_a_backend_keep_the_current_value() -> None
     assert node.backend == "cuda"
 
 
-# --- bitsandbytes engeli ----------------------------------------------------
+# --- bitsandbytes block -----------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -148,29 +147,29 @@ def test_providers_that_do_not_report_a_backend_keep_the_current_value() -> None
     ],
 )
 def test_bitsandbytes_dependency_is_detected(config: dict[str, Any], expected: list[str]) -> None:
-    """Sablonun VARSAYILANI bitsandbytes ister; bu yakalanmaliydi."""
+    """The template DEFAULT needs bitsandbytes; this should have been caught."""
     assert _needs_bitsandbytes(config) == expected
 
 
 def test_template_default_requires_bitsandbytes() -> None:
-    """Sikayetin koku: varsayilan konfigurasyon CUDA'siz calismaz.
+    """The root of the complaint: the default configuration does not run without CUDA.
 
-    Bu test, varsayilan degistiginde engeli gozden gecirmeyi hatirlatir.
+    This test is a reminder to review the block when the default changes.
     """
     from app.templates import get_template
 
     default = get_template("llm-sft-lora").config_model().model_dump()
-    # 2026-10-09: quantization varsayilani `auto`; bitsandbytes'siz dugumde
-    # `none`a cozulur (on kontrol ve `hardware_defaults`). Optimizer hala
-    # bitsandbytes ister; o dugumde `adamw_torch`a cekilir
+    # 2026-10-09: the quantization default is `auto`; on a node without bitsandbytes
+    # it resolves to `none` (preflight and `hardware_defaults`). The optimizer still
+    # needs bitsandbytes; on that node it is switched to `adamw_torch`
     # (`test_training_defaults.py`).
     assert _needs_bitsandbytes(default) == ["optim"]
 
 
 def test_the_host_llama_server_reaches_the_node_record() -> None:
-    """Mac host worker'i `llama-server`'i bildirir; kayda yazilmazsa GGUF oturumu
-    hic sunulmaz. Canli (2026-10-25, Mac): anahtar izin listesinde olmadigi icin
-    atiliyordu, oturum formu llama.cpp'yi gostermiyordu."""
+    """The Mac host worker reports `llama-server`; if it is not written to the record
+    a GGUF session is never offered. Live (2026-10-25, Mac): the key was dropped because
+    it was not on the allow list, and the session form did not show llama.cpp."""
     from app.services.inference_engines import NODE_META_LLAMA_SERVER
 
     node = _node()
@@ -185,13 +184,13 @@ def test_the_host_llama_server_reaches_the_node_record() -> None:
     )
     apply_node_info(node, info)
     assert node.meta_json[NODE_META_LLAMA_SERVER] == "/opt/homebrew/bin/llama-server"
-    # Ikili kaldirilinca (None) eski yol kalmaz.
+    # When the binary is removed (None) the old path does not remain.
     apply_node_info(node, dataclasses.replace(info, meta={NODE_META_LLAMA_SERVER: None}))
     assert node.meta_json[NODE_META_LLAMA_SERVER] is None
 
 
 def test_every_capability_a_provider_reports_is_persisted() -> None:
-    """Saglayicilarin bildirdigi ve servislerin okudugu anahtarlar izin listesinde."""
+    """Keys that providers report and services read are on the allow list."""
     from app.services.inference_engines import NODE_META_IMAGES, NODE_META_LLAMA_SERVER
     from app.services.nodes import NODE_META_KEYS
     from app.services.training_backend import NODE_META_IMAGES as UNSLOTH_IMAGES

@@ -1,12 +1,12 @@
-# Egitim container'larinin ortak bagimliliklari.
-# torch, temel image ile gelir (pytorch/pytorch:2.6.0-cuda12.4).
+# Shared dependencies of the training containers.
+# torch comes with the base image (pytorch/pytorch:2.6.0-cuda12.4).
 #
-# transformers 5 (2026-10-08): 4.57 serisindeki acik duzeltmeleri ana surumde
-# (PYSEC-2025-217, PYSEC-2026-2288/2289/2290/3929/4174). 5.17: Unsloth
-# 2026.10'un izin verdigi en yeni surum. transformers 5 huggingface_hub 1.x
-# (<2), tokenizers 0.23, safetensors >=0.8, peft >=0.19.1, bitsandbytes
-# >=0.46.1 ister. datasets 5.1: PYSEC-2026-3716 duzeltmesi (Unsloth imajlari
-# haric; requirements-unsloth-deps.txt).
+# transformers 5 (2026-10-08): the fixes for the 4.57 series' vulnerabilities
+# are in the major version (PYSEC-2025-217, PYSEC-2026-2288/2289/2290/3929/4174).
+# 5.17: the newest version Unsloth 2026.10 allows. transformers 5 needs
+# huggingface_hub 1.x (<2), tokenizers 0.23, safetensors >=0.8, peft >=0.19.1,
+# bitsandbytes >=0.46.1. datasets 5.1: fix for PYSEC-2026-3716 (except the
+# Unsloth images; requirements-unsloth-deps.txt).
 transformers==5.17.0
 tokenizers==0.23.2
 huggingface_hub==1.33.0
@@ -21,10 +21,11 @@ requests==2.33.0
 boto3==1.35.36
 mlflow-skinny==2.19.0
 numpy==1.26.4
-# pyarrow, datasets'in bagimliligidir; sabitlenmezse en yenisi gelir. pyarrow 26
-# NumPy 2 ister ama bunu paket bilgisinde belirtmez: pip cakismayi gormez, imaj
-# kurulur ve egitim ilk import'ta "pyarrow requires NumPy 2.0 or newer" ile duser
-# (Arch, RTX 4060, 2026-11-22, make smoke-train-docker). 25.0.0 numpy 1.26.4 ile
-# calisir (konteynerde denendi). NGC tabani numpy 2.x getirir; orada gerekmez.
+# pyarrow is a dependency of datasets; unpinned, the newest one is installed. pyarrow 26
+# needs NumPy 2 but does not declare it in its package metadata: pip sees no conflict,
+# the image builds, and training crashes on the first import with "pyarrow requires
+# NumPy 2.0 or newer" (Arch, RTX 4060, 2026-11-22, make smoke-train-docker). 25.0.0
+# works with numpy 1.26.4 (tried in the container). The NGC base ships numpy 2.x; not
+# needed there.
 pyarrow==25.0.0
 scipy==1.14.1

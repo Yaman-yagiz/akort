@@ -1,13 +1,14 @@
-"""Kaydi hic olusmamis checkpoint nesnelerinin bulunmasi ve onayli temizligi.
+"""Finding checkpoint objects whose record was never created, and their approved cleanup.
 
-Egitim sureci checkpoint'i once nesne deposuna yukler, sonra olayla
-kaydettirir. Olay ulasmazsa nesneler veritabaninda satirsiz kalir ve eski
-GC (yalnizca satiri olan silinmis checkpoint'lere bakan) onlari hic silmez.
-Canli yiginda tek bir yetim kosu 2.5 GB birakti.
+The training process first uploads a checkpoint to the object store, then
+registers it with an event. If the event does not arrive the objects have no
+row in the database, and the old GC (which only looked at deleted checkpoints
+that have a row) never deletes them. On the live stack a single orphaned run
+left 2.5 GB behind.
 
-Kurallar: deneme (scan) hicbir sey silmez; silme yalnizca onaylanan ve
-silme aninda HALA aday olan onekleri kapsar; kayitli (silinmis olsa bile),
-calisan isin ve yeni yazilmis nesnelere dokunulmaz.
+Rules: a dry run (scan) deletes nothing; deletion covers only prefixes that
+were approved and are STILL candidates at deletion time; registered (even if
+deleted), running-job and freshly written objects are not touched.
 """
 
 from __future__ import annotations
@@ -109,12 +110,12 @@ async def test_scan_finds_only_unregistered_objects_of_finished_runs(
     assert paths["lost"] in found
     assert found[paths["lost"]].objects == 2
     assert found[paths["lost"]].size_bytes == 128
-    # Kayitli (silinmis olsa bile) ve calisan isin nesneleri aday degil.
+    # Registered (even if deleted) and running-job objects are not candidates.
     for key in ("registered", "soft_deleted", "active"):
         assert paths[key] not in found, key
-    # Varsayilan bekleme: yeni yazilmis nesnelere dokunulmaz (kayit yolda olabilir).
+    # Default wait: freshly written objects are not touched (the record may be on its way).
     assert paths["lost"] not in {item.prefix for item in fresh}
-    # Deneme hicbir sey silmez.
+    # A dry run deletes nothing.
     assert await _exists(paths["lost"])
 
 

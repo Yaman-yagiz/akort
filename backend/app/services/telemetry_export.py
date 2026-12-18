@@ -1,13 +1,13 @@
-"""Prometheus gostergelerini veritabanindan tazeler (Bolum 15.2).
+"""Refreshes Prometheus gauges from the database (Section 15.2).
 
-GPU telemetrisi worker tarafindan toplanip backend'e yazilir; `/metrics`
-uctan okunurken en son degerler gauge'lara yansitilir. Boylece ayri bir
-exporter container'ina gerek kalmaz.
+GPU telemetry is collected by the worker and written to the backend; when the
+`/metrics` endpoint is read, the latest values are reflected into the gauges.
+So no separate exporter container is needed.
 
-Kazima maliyeti: her kazima host ajanini (disk, ~200 ms), dugum basina bir
-telemetri sorgusunu ve yuzdelik hesabini calistiriyordu. Tazeleme artik en
-fazla `GAUGE_REFRESH_SECONDS`'te bir yapilir (tek ucus); aradaki kazimalar
-son degerleri okur.
+Scrape cost: every scrape ran the host agent (disk, ~200 ms), one telemetry
+query per node and the percentile computation. Refresh now happens at most
+once every `GAUGE_REFRESH_SECONDS` (single flight); scrapes in between read
+the last values.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ from app.services.queue import QUEUE_CPU, QUEUE_GPU, QUEUE_MAINTENANCE, queue_le
 log = get_logger(__name__)
 
 STALE_AFTER = timedelta(minutes=10)
-# Prometheus varsayilan kazima araligi 15 sn; gauge'lar bundan sik tazelenmez.
+# Prometheus default scrape interval is 15 s; gauges are not refreshed more often.
 GAUGE_REFRESH_SECONDS = 10.0
 
 _last_refresh = 0.0
@@ -59,10 +59,10 @@ def _lock() -> asyncio.Lock:
 
 
 async def refresh_gauges(*, max_age: float = GAUGE_REFRESH_SECONDS) -> None:
-    """`/metrics` cagrisinda cagrilir; hata durumunda sessizce gecer.
+    """Called on `/metrics`; passes silently on error.
 
-    Son tazeleme `max_age` saniyeden yeniyse hicbir sey yapilmaz; esanli
-    kazimalar tek tazelemeyi bekler.
+    If the last refresh is newer than `max_age` seconds nothing is done;
+    concurrent scrapes wait for a single refresh.
     """
     global _last_refresh
     if max_age > 0 and time.monotonic() - _last_refresh < max_age:
@@ -95,8 +95,8 @@ async def _refresh() -> None:
                 if latest is None:
                     continue
                 gpu_vram_used_mb.labels(node=label).set(latest.vram_used_mb)
-                # Olculemeyen yuzde (birlesik bellekli macOS) gauge'a
-                # yazilmaz; sifir yazmak "GPU bosta" diye okunurdu.
+                # A percentage that cannot be measured (unified-memory macOS) is
+                # not written to the gauge; writing zero would read as "GPU idle".
                 if latest.utilization_percent is not None:
                     gpu_utilization_percent.labels(node=label).set(latest.utilization_percent)
                 if latest.temperature_c is not None:
@@ -111,7 +111,7 @@ async def _refresh() -> None:
             ).scalar_one()
             active_runs.set(int(running or 0))
 
-            # Sonuclanan job'lar sablon + duruma gore.
+            # Finished jobs by template + status.
             outcome_rows = (
                 await session.execute(
                     select(TrainingJob.template_key, TrainingJob.status, func.count())
@@ -122,8 +122,8 @@ async def _refresh() -> None:
             for template_key, status, count in outcome_rows:
                 jobs_by_outcome.labels(template_key=template_key, status=status).set(int(count))
 
-            # Sure dagilimi: histogram worker'da toplaniyor ve buraya
-            # ulasmiyor; p90 dogrudan SQL'de hesaplanir.
+            # Duration distribution: the histogram is collected in the worker and
+            # does not reach here; p90 is computed directly in SQL.
             duration_rows = (
                 await session.execute(
                     select(

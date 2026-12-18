@@ -1,4 +1,4 @@
-"""Kayitli gorunumler: bir kullanicinin adlandirdigi filtre ve siralama."""
+"""Saved views: a filter and sort order a user has named."""
 
 from __future__ import annotations
 
@@ -12,11 +12,10 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class SavedView(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bir sayfanin adlandirilmis durumu (filtreler, referans kosu).
+    """The named state of a page (filters, reference run).
 
-    Kullaniciya OZELDIR. Paylasilan gorunum bilincli olarak yok: bir
-    ekip uyesinin filtresini degistirmesi digerinin ekranini sessizce
-    degistirmemeli.
+    It is PRIVATE to the user. Shared views deliberately do not exist: one team
+    member changing their filter must not silently change another's screen.
     """
 
     __tablename__ = "saved_views"

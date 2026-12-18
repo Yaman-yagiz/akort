@@ -8,7 +8,7 @@ import type { LogLine } from '@/lib/types'
 
 const t = (key: string) => i18n.t(key)
 
-// Canli bir basarisiz kosunun hata satirlari (tqdm artiklariyla birlikte).
+// Error lines of a real failed run (with tqdm leftovers).
 const ERROR_LINES: LogLine[] = [
   {
     ts: '2026-09-26T00:40:15Z',
@@ -51,7 +51,7 @@ describe('Basarisiz kosu karti', () => {
     const excerpt = screen.getByLabelText(t('flows.failure.excerpt'))
     expect(excerpt).toHaveTextContent('[ERROR] HATA [runtime] KeyError')
     expect(excerpt).toHaveTextContent("KeyError: 'eval_f1_micro'")
-    // tqdm artigi ve ANSI kodu kullaniciya gosterilmez.
+    // tqdm leftovers and ANSI codes are not shown to the user.
     expect(excerpt.textContent).not.toContain('\u001b')
   })
 
@@ -76,8 +76,8 @@ describe('Basarisiz kosu karti', () => {
   })
 
   it('ozet arayuz dilinde; betigin bildirdigi hata ayri blokta, cevrilmeden', async () => {
-    // Eskiden "Egitim calisma zamani hatasiyla sonlandi." Ingilizce arayuzde de
-    // Turkce gorunuyordu; betigin hatasi da ayni paragrafa gomuluydu.
+    // It used to be "Egitim calisma zamani hatasiyla sonlandi.", Turkish in the English
+    // UI as well; the script's error was also buried in the same paragraph.
     mount({
       errorMessage: "KeyError: 'eval_f1_micro'",
       failure: {

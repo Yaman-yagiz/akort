@@ -1,7 +1,7 @@
-"""SQLAlchemy taban sinifi, ortak tipler ve mixin'ler.
+"""SQLAlchemy base class, shared types and mixins.
 
-NOT: Sema `Base.metadata.create_all()` ile OLUSTURULMAZ. Tum sema
-degisiklikleri Alembic migration'i olarak yazilir (Bolum 0.2).
+NOTE: The schema is NOT created with `Base.metadata.create_all()`. All schema
+changes are written as Alembic migrations (Section 0.2).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import JSON
 
-# Alembic autogenerate'in kararli isimler uretmesi icin adlandirma sozlesmesi.
+# Naming convention so that Alembic autogenerate produces stable names.
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
     "uq": "uq_%(table_name)s_%(column_0_name)s",
@@ -24,26 +24,26 @@ NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
 }
 
-# Postgres'te JSONB, diger dialect'lerde (test) JSON.
+# JSONB on Postgres, JSON on other dialects (tests).
 JSONType = JSON().with_variant(JSONB(), "postgresql")
 
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
-    # Sunucu tarafinda uretilen degerler (asagidaki `updated_at` gibi)
-    # yazma islemiyle AYNI ifadede RETURNING ile geri okunur.
+    # Server-generated values (such as `updated_at` below) are read back
+    # with RETURNING in the SAME statement as the write.
     #
-    # Bu olmadan SQLAlchemy niteligi UPDATE sonrasi "expired" isaretler;
-    # onu okuyan ilk kod (ornegin Pydantic'in `model_validate`i) senkron
-    # bir veritabani gidis-donusu tetikler ve async baglamda
-    # `MissingGreenlet` firlatir. Uc uc bu yuzden 500 veriyordu:
+    # Without this, SQLAlchemy marks the attribute "expired" after an UPDATE;
+    # the first code that reads it (for example Pydantic's `model_validate`)
+    # triggers a synchronous database round trip and raises
+    # `MissingGreenlet` in an async context. Three endpoints returned 500 because of this:
     # PATCH /projects/{id}, PATCH /datasets/{id}, PUT /datasets/{id}/card.
     #
-    # INSERT etkilenmiyordu (RETURNING zaten kullaniliyor); kusur
-    # yalnizca UPDATE yolundaydi ve `updated_at` alanini SEMASINDA
-    # TASIYAN yanitlarda goruluyordu. `PATCH /users/{id}` calisiyordu
-    # cunku `UserOut` bu alani tasimiyor - mekanizmayi bu dogrulamisti.
+    # INSERT was not affected (RETURNING is already used); the defect was
+    # only on the UPDATE path and showed up in responses whose SCHEMA
+    # CARRIES the `updated_at` field. `PATCH /users/{id}` worked
+    # because `UserOut` does not carry this field - that confirmed the mechanism.
     __mapper_args__ = {"eager_defaults": True}
 
     type_annotation_map = {

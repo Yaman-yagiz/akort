@@ -1,8 +1,8 @@
-"""Kimlik dogrulama saglayici soyutlamasi (Bolum 3.4).
+"""Authentication provider abstraction (Section 3.4).
 
-Bu surumde tek implementasyon `LocalAuthProvider`'dir (veritabanindaki
-kullanicilar + argon2). Arayuz, ileride bir OIDC saglayicisi eklenebilsin
-diye tanimlidir; OIDC bu surumde IMPLEMENT EDILMEZ.
+In this version the only implementation is `LocalAuthProvider` (users in the
+database + argon2). The interface is defined so that an OIDC provider can be
+added later; OIDC is NOT IMPLEMENTED in this version.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ class AuthenticatedPrincipal:
 
 
 class AuthProvider(ABC):
-    """Kullanici kimligini dogrulayan saglayici."""
+    """Provider that verifies a user's identity."""
 
     kind: str
 
@@ -32,7 +32,7 @@ class AuthProvider(ABC):
     async def authenticate(
         self, session: AsyncSession, *, email: str, password: str
     ) -> AuthenticatedPrincipal | None:
-        """Basarili ise principal, degilse None doner."""
+        """Returns the principal on success, None otherwise."""
 
     @abstractmethod
     async def get_by_id(self, session: AsyncSession, user_id: str) -> User | None: ...
@@ -47,14 +47,14 @@ class LocalAuthProvider(AuthProvider):
         stmt = select(User).where(User.email == email.lower().strip())
         user = (await session.execute(stmt)).scalar_one_or_none()
         if user is None or not user.is_active or user.auth_provider != "local":
-            # SSO kullanicisinin kullanilabilir bir parolasi YOKTUR: yerel
-            # giris SSO'yu atlamanin yolu olmamali (kurum kullaniciyi IdP'de
-            # kapattiginda erisim de kapanmali).
-            # Zamanlama esitligi: var olan kullanicidaki TEK argon2
-            # dogrulamasiyla ayni maliyette bir sahte dogrulama yapilir.
+            # An SSO user has NO usable password: local login must not be a way
+            # around SSO (when the organisation disables the user in the IdP,
+            # access must close too).
+            # Timing parity: a dummy verification costing the same as the SINGLE
+            # argon2 verification for an existing user is performed.
             await verify_password_async(password, None)
             return None
-        # argon2 ayri bir havuzda kosar; olay dongusu bloklanmaz.
+        # argon2 runs in a separate pool; the event loop is not blocked.
         if not await verify_password_async(password, user.password_hash):
             return None
         if needs_rehash(user.password_hash):

@@ -1,7 +1,7 @@
 /**
- * Kurumsal katman: API token'lari, iki kisi onayi, proje yonetisimi,
- * webhook'lar. `queries.ts` ile ayni kaliplar; ayri dosya, o dosya zaten
- * cok buyuk oldugu icin.
+ * Enterprise layer: API tokens, two-person approval, project governance,
+ * webhooks. Same patterns as `queries.ts`; a separate file because that one
+ * is already very large.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
@@ -47,7 +47,7 @@ export function useOidcConfig() {
   })
 }
 
-/* ---------------------------- API token'lari ------------------------------- */
+/* ---------------------------- API tokens ------------------------------- */
 
 export function useApiTokens() {
   return useQuery({
@@ -83,7 +83,7 @@ export function useRevokeApiToken() {
   })
 }
 
-/* ---------------------------- Iki kisi onayi ------------------------------- */
+/* ---------------------------- Two-person approval -------------------------- */
 
 export function useApprovals(
   projectId: Uuid | null | undefined,
@@ -95,7 +95,7 @@ export function useApprovals(
     queryFn: () =>
       api.get<ApprovalRequest[]>('/v1/approval-requests', { project_id: projectId, ...params }),
     enabled: Boolean(projectId) && enabled,
-    // Bekleyen istek varken sik (karar hemen gorunsun), yokken seyrek.
+    // Frequent while a request is pending (so the decision shows up at once), rare otherwise.
     refetchInterval: (query) =>
       query.state.data?.some((item) => item.status === 'pending') ? 15_000 : 60_000,
   })
@@ -135,7 +135,7 @@ export function useCancelApproval() {
   return useApprovalMutation((id: Uuid) => api.post(`/v1/approval-requests/${id}/cancel`))
 }
 
-/* ------------------------------ Yonetisim ---------------------------------- */
+/* ------------------------------ Governance --------------------------------- */
 
 export function useProjectQuota(projectId: Uuid | null | undefined) {
   return useQuery({
@@ -212,7 +212,7 @@ export function useUpdateMemberRole() {
   })
 }
 
-/* ------------------------------- Roller (RBAC) ------------------------------ */
+/* ------------------------------- Roles (RBAC) ------------------------------- */
 
 export function useRoles(enabled = true) {
   return useQuery({
@@ -265,7 +265,7 @@ export function useDeleteRole() {
   })
 }
 
-/* ------------------------------- Webhook'lar -------------------------------- */
+/* ------------------------------- Webhooks ----------------------------------- */
 
 export function useWebhooks(enabled = true) {
   return useQuery({

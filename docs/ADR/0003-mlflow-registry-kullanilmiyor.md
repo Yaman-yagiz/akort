@@ -1,33 +1,35 @@
-# ADR-0003: MLflow Model Registry kullanılmıyor
+# ADR-0003: The MLflow Model Registry is not used
 
-**Durum:** Kabul · **Tarih:** 2026-09
+**Status:** Accepted · **Date:** 2026-09
 
-## Bağlam
+## Context
 
-MLflow, run/parametre/metrik/artifact takibi için kullanılıyor. MLflow'un ayrıca bir Model
-Registry bileşeni var: model versiyonları, aşamalar (staging/production) ve geçiş akışı.
+MLflow is used to track runs, parameters, metrics and artifacts. MLflow also has a Model
+Registry component: model versions, stages (staging/production) and a transition flow.
 
-## Karar
+## Decision
 
-MLflow **yalnızca** izleme için kullanılır. Model Registry **kullanılmaz**. Model
-versiyonları, durumları ve promote akışı PostgreSQL'deki `ModelVersion` tablosunda yaşar.
+MLflow is used **only** for tracking. The Model Registry is **not used**. Model versions,
+their states and the promote flow live in the `ModelVersion` table in PostgreSQL.
 
-## Gerekçe
+## Rationale
 
-- **Tek doğruluk kaynağı:** Model versiyonunun kaynak run'ı, checkpoint'i, metrik
-  anlık görüntüsü, promote gerekçesi, export çıktıları ve audit kaydı zaten kendi
-  şemamızda. Registry ikinci bir doğruluk kaynağı yaratır ve iki sistemi senkron tutmak
-  gerekir.
-- **Promote kapısı bize ait:** Gold set üzerinde değerlendirme, mevcut promoted versiyonla
-  karşılaştırma ve gerekçeli override — bunların hiçbiri MLflow Registry'nin aşama
-  modeline temiz oturmuyor.
-- **Mock run izolasyonu:** DEMO run'lardan türeyen versiyonların promote edilemeyeceği
-  kuralı kendi durum makinemizde açıkça ifade ediliyor.
-- **Yetkilendirme:** RBAC ve satır düzeyi proje erişimi kendi katmanımızda; MLflow'un
-  kendi yetkilendirmesi yok.
+- **Single source of truth:** A model version's source run, checkpoint, metric snapshot,
+  promote reason, export outputs and audit record are already in our own schema. The
+  registry would create a second source of truth, and the two systems would have to be
+  kept in sync.
+- **The promote gate is ours:** Evaluation on the gold set, comparison with the currently
+  promoted version and an override with a stated reason — none of these fit cleanly into
+  the MLflow Registry's stage model.
+- **Mock run isolation:** The rule that versions derived from DEMO runs cannot be promoted
+  is expressed explicitly in our own state machine.
+- **Authorization:** RBAC and row-level project access are in our own layer; MLflow has
+  no authorization of its own.
 
-## Sonuçlar
+## Consequences
 
-- `TrainingRun.mlflow_run_id` bağlantıyı korur; metrik geçmişi MLflow'dan okunabilir.
-- Frontend MLflow'a **doğrudan bağlanmaz**; metrikleri backend üzerinden alır.
-- MLflow erişilemezse eğitim engellenmez; yalnızca izleme kaybı olur ve loglanır.
+- `TrainingRun.mlflow_run_id` keeps the link; metric history can be read from MLflow.
+- The frontend **does not connect to MLflow directly**; it gets metrics through the
+  backend.
+- If MLflow is unreachable, training is not blocked; only tracking is lost, and this is
+  logged.

@@ -1,29 +1,29 @@
-"""Donanim profilleri ve hesaplama arka uclari.
+"""Hardware profiles and compute backends.
 
-Platform TEK bir hizlandirici uzerinde calisir ama BELIRLI bir karta bagli
-degildir. Etkin donanim su sirayla cozulur (bkz. `resolve_active_profile`):
+The platform runs on a SINGLE accelerator but is not tied to a SPECIFIC card.
+The active hardware is resolved in this order (see `resolve_active_profile`):
 
-  1. Kullanicinin istekteki acik secimi
-  2. Makinede OLCULEN donanim: host ajani; ajan yoksa GPU worker'inin NVML
-     olcumu (`host_metrics.worker_measured_profile`)
-  3. Olcum yoksa kurulumun profili (`DEFAULT_HARDWARE_PROFILE`; Spark katmani
-     GB10 profilini verir)
-  4. Hicbiri yoksa acikca "varsayim" olarak isaretlenen yedek profil
+  1. The user's explicit choice in the request
+  2. The hardware MEASURED on the machine: the host agent; without an agent, the
+     GPU worker's NVML measurement (`host_metrics.worker_measured_profile`)
+  3. Without a measurement, the installation's profile (`DEFAULT_HARDWARE_PROFILE`;
+     the Spark layer gives the GB10 profile)
+  4. If none of these, a fallback profile explicitly marked as an "assumption"
 
-Son adim bir OLCUM DEGILDIR ve oyle sunulmaz: kapasite yanitinda
-kaynagi `fallback` olarak gorunur. Uydurulmus bir donanimi olculmus gibi
-gostermek, bu platformun kacindigi seyin ta kendisidir.
+The last step is NOT A MEASUREMENT and is not presented as one: in the capacity
+response its source shows as `fallback`. Showing made-up hardware as if it were
+measured is exactly what this platform avoids.
 
-Kapasite hesabi her donanim icin yapilabilir: ayrik NVIDIA GPU, Apple
-Silicon birlesik bellek, ROCm veya yalnizca CPU.
+Capacity can be computed for any hardware: a discrete NVIDIA GPU, Apple Silicon
+unified memory, ROCm or CPU only.
 
-Her arka ucun YETENEKLERI farklidir ve bu fark gercektir:
-  - bitsandbytes 4-bit/8-bit pratikte yalnizca CUDA'da calisir; Apple
-    Silicon'da QLoRA YOKTUR.
-  - Apple Silicon'da bellek CPU ile paylasilir (unified); kullanilabilir pay
-    isletim sistemi tarafindan sinirlanir.
-  - Docker macOS'ta GPU'ya erisemez; MPS ancak host process runner ile
-    kullanilabilir (bkz. `app/compute/local_process.py`).
+Each backend has different CAPABILITIES, and the difference is real:
+  - bitsandbytes 4-bit/8-bit in practice works only on CUDA; there is NO QLoRA
+    on Apple Silicon.
+  - On Apple Silicon memory is shared with the CPU (unified); the usable share is
+    limited by the operating system.
+  - Docker on macOS cannot reach the GPU; MPS can only be used with the host
+    process runner (see `app/compute/local_process.py`).
 """
 
 from __future__ import annotations
@@ -48,11 +48,11 @@ class HardwareClass(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ProfileNote:
-    """Donanim profiline ya da arka uca ait tek bir not.
+    """A single note belonging to a hardware profile or a backend.
 
-    `text` ASCII Turkce cumledir: API istemcileri ve eski arayuz icin yedek
-    olarak `notes` listesinde aynen yayinlanir. Arayuz cumleyi `code` ve
-    `detail`'deki sayilardan kendi dilinde kurar (`note_items`).
+    `text` is an ASCII Turkish sentence: it is published verbatim in the `notes`
+    list as a fallback for API clients and the old UI. The UI builds the sentence
+    in its own language from `code` and the numbers in `detail` (`note_items`).
     """
 
     code: str
@@ -65,7 +65,7 @@ class ProfileNote:
 
 @dataclass(frozen=True, slots=True)
 class BackendCapabilities:
-    """Bir hesaplama arka ucunun gercek yetenekleri."""
+    """The real capabilities of a compute backend."""
 
     bitsandbytes: bool
     """4-bit/8-bit bnb quantization (QLoRA) destegi."""
@@ -99,7 +99,7 @@ CAPABILITIES: dict[ComputeBackend, BackendCapabilities] = {
         flash_attention=True,
         bf16=True,
         fp16=True,
-        fp8=False,  # Ada donanimda destekler; egitim yiginlarinda kararli degil
+        fp8=False,  # Supported on Ada hardware; not stable in training stacks
         gradient_checkpointing=True,
         torch_compile=True,
         mlx=False,
@@ -182,16 +182,17 @@ CAPABILITIES: dict[ComputeBackend, BackendCapabilities] = {
 }
 
 
-# Modele ayrilabilecek bellek orani - TEK kaynak (M6). Donanim sayfasi
-# (profil) ve egitim on-ucusu (olculen dugum) ayni orani kullanir; eskiden
-# on-ucus ayrik GPU'da belleğin %100'unu, kapasite hesabi %94'unu sayiyordu
-# ve ayni is bir ekranda "sigar", digerinde "sigmaz" gorunebiliyordu.
+# Share of memory that can be given to the model - the SINGLE source (M6). The
+# Hardware page (profile) and the training preflight (measured node) use the same
+# share; previously the preflight counted 100% of memory on a discrete GPU, the
+# capacity calculation 94%, and the same job could look like "fits" on one screen
+# and "does not fit" on the other.
 #
-# Ayrik GPU: surucu ve goruntuleme payi dusulur.
+# Discrete GPU: the driver and display share is subtracted.
 DISCRETE_USABLE_FRACTION = 0.94
-# Birlesik bellek (Apple Silicon, NVIDIA GB10): isletim sistemi ve CPU ayni
-# havuzu kullanir. Apple'in `iogpu.wired_limit_pct` varsayilani ~%75'tir;
-# GB10 icin ayni varsayim kullanilir ve makinede olculmelidir.
+# Unified memory (Apple Silicon, NVIDIA GB10): the operating system and the CPU use
+# the same pool. Apple's `iogpu.wired_limit_pct` default is ~75%; the same
+# assumption is used for GB10 and must be measured on the machine.
 UNIFIED_USABLE_FRACTION = 0.75
 
 
@@ -200,13 +201,13 @@ def usable_fraction(*, unified_memory: bool) -> float:
 
 
 def usable_memory_mb(total_mb: int, *, unified_memory: bool) -> int:
-    """Olculen toplam bellekten model + aktivasyon icin kullanilabilir pay."""
+    """Usable share of the measured total memory for model + activations."""
     return int(total_mb * usable_fraction(unified_memory=unified_memory))
 
 
 @dataclass(frozen=True, slots=True)
 class HardwareProfile:
-    """Kapasite hesabinin yapilacagi donanim."""
+    """The hardware the capacity calculation is done for."""
 
     key: str
     name: str
@@ -259,7 +260,7 @@ class HardwareProfile:
 
     @property
     def usable_memory_mb(self) -> int:
-        """Model + aktivasyon icin gercekten kullanilabilir bellek."""
+        """Memory that is really usable for model + activations."""
         return int(self.accelerator_memory_mb * self.usable_memory_fraction)
 
     def to_dict(self) -> dict[str, Any]:
@@ -280,8 +281,8 @@ class HardwareProfile:
             "tdp_watts": self.tdp_watts,
             "vendor": self.vendor,
             "is_fallback": self.is_fallback,
-            # `notes` eski bicim (yalnizca metin); `note_items` ayni notlari
-            # ayni sirayla kod + sayilarla tasir.
+            # `notes` is the old format (text only); `note_items` carries the same
+            # notes in the same order with codes + numbers.
             "notes": [note.text for note in (*self.notes, *caps.notes)],
             "note_items": [note.to_dict() for note in (*self.notes, *caps.notes)],
             "capabilities": {
@@ -316,7 +317,7 @@ def _nvidia(
         backend=ComputeBackend.CUDA,
         hardware_class=HardwareClass.DISCRETE_GPU,
         accelerator_memory_mb=vram_gb * 1024,
-        # Ayrik kartin profili makineyi tanimlamaz: RAM ve cekirdek bilinmez.
+        # A discrete card's profile does not describe the machine: RAM and cores are unknown.
         system_ram_mb=None,
         cpu_cores=None,
         usable_memory_fraction=DISCRETE_USABLE_FRACTION,
@@ -330,8 +331,8 @@ def _nvidia(
 def _apple(
     key: str, name: str, memory_gb: int, cores: int, *, bandwidth: float | None
 ) -> HardwareProfile:
-    # Bant genisligi olculmemisse uydurulmaz (Bolum 0.2). Profil bunun yerine
-    # nedeni tasir; hesaplayici token/s tahminini bastirir.
+    # If bandwidth was not measured it is not made up (Section 0.2). Instead the
+    # profile carries the reason; the calculator suppresses the token/s estimate.
     notes: tuple[ProfileNote, ...] = ()
     if bandwidth is None:
         notes = (
@@ -350,7 +351,7 @@ def _apple(
         system_ram_mb=memory_gb * 1024,
         cpu_cores=cores,
         unified_memory=True,
-        # Apple varsayilani: GPU'ya ayrilabilen wired bellek ~%75.
+        # Apple default: wired memory that can be given to the GPU ~75%.
         usable_memory_fraction=UNIFIED_USABLE_FRACTION,
         memory_bandwidth_gbps=bandwidth,
         vendor="Apple",
@@ -358,10 +359,10 @@ def _apple(
     )
 
 
-# Olcum yapilamadiginda kullanilan yedek. Belirli bir urun DEGILDIR:
-# 8 GB, tuketici sinifi bir CUDA kartinin muhafazakar yaklasimidir ve
-# yanitta `is_fallback` ile isaretlenir. Bir kullanicinin karti daha
-# buyukse hesap onu kisitlar - fazla soz vermektense az soz vermek.
+# Fallback used when no measurement can be made. It is NOT a specific product:
+# 8 GB is a conservative approximation of a consumer-class CUDA card and is marked
+# with `is_fallback` in the response. If a user's card is bigger, the calculation
+# underestimates it - better to promise less than too much.
 FALLBACK_PROFILE = HardwareProfile(
     key="fallback-8gb",
     name="Olculemeyen donanim (varsayim: 8 GB)",
@@ -387,7 +388,7 @@ FALLBACK_PROFILE = HardwareProfile(
 
 PROFILES: list[HardwareProfile] = [
     FALLBACK_PROFILE,
-    # --- Yaygin NVIDIA kartlari --------------------------------------------
+    # --- Common NVIDIA cards ------------------------------------------------
     _nvidia(
         "rtx-4060-8gb",
         "NVIDIA GeForce RTX 4060 (8 GB)",
@@ -437,23 +438,23 @@ PROFILES: list[HardwareProfile] = [
         tdp=575,
     ),
     _nvidia("a100-40gb", "NVIDIA A100 (40 GB)", 40, capability="8.0", bandwidth=1555.0, tdp=250),
-    # SXM5 surumu: 3,35 TB/s ve 700 W. Eskiden SXM bant genisligi PCIe TDP'siyle
-    # (350 W) birlikte yaziliyordu; iki farkli kart karismisti.
+    # SXM5 version: 3.35 TB/s and 700 W. Previously the SXM bandwidth was written
+    # together with the PCIe TDP (350 W); two different cards had been mixed up.
     _nvidia(
         "h100-80gb", "NVIDIA H100 SXM (80 GB)", 80, capability="9.0", bandwidth=3350.0, tdp=700
     ),
-    # --- NVIDIA birlesik bellek (Grace Blackwell) ---------------------------
-    # DGX Spark, ayrik GPU'lardan iki bakimdan ayrilir: bellek CPU ile
-    # PAYLASILIR (LPDDR5X) ve CPU aarch64'tur. Birincisi kapasite hesabini
-    # etkiler ve burada modellenir. Ikincisi EGITIM IMAJLARINI etkiler:
-    # varsayilan taban (`pytorch/pytorch`) yalnizca linux/amd64'tur; Spark'ta
-    # imajlar NGC tabaniyla derlenir (`make build-training-spark`,
+    # --- NVIDIA unified memory (Grace Blackwell) -----------------------------
+    # DGX Spark differs from discrete GPUs in two ways: memory is SHARED with the
+    # CPU (LPDDR5X) and the CPU is aarch64. The first affects the capacity
+    # calculation and is modelled here. The second affects the TRAINING IMAGES:
+    # the default base (`pytorch/pytorch`) is linux/amd64 only; on Spark the
+    # images are built on the NGC base (`make build-training-spark`,
     # docs/hardware/dgx-spark.tr.md).
     #
-    # Bellek: urun 128 GB'tir; isletim sisteminin gordugu toplam (MemTotal)
-    # DGX OS 7.6'da 124.542 MiB'tir (121,6 GiB; 2026-10-15 olculdu, eski
-    # cekirdekte ~119,7 GiB). Gercek deger worker NVML yedegi (MemTotal) ya da
-    # host ajani ile OLCULUR; bu profil yalnizca olcum yokken kullanilir.
+    # Memory: the product is 128 GB; the total the operating system sees (MemTotal)
+    # is 124,542 MiB on DGX OS 7.6 (121.6 GiB; measured 2026-10-15, ~119.7 GiB on
+    # the old kernel). The real value is MEASURED by the worker NVML fallback
+    # (MemTotal) or the host agent; this profile is used only without a measurement.
     HardwareProfile(
         key="dgx-spark-gb10-128gb",
         name="NVIDIA DGX Spark — GB10 (128 GB birlesik)",
@@ -463,15 +464,15 @@ PROFILES: list[HardwareProfile] = [
         system_ram_mb=124_542,
         cpu_cores=20,
         unified_memory=True,
-        # Birlesik bellekte isletim sistemi ve CPU ayni havuzu kullanir.
-        # Apple profillerindeki oranla ayni varsayim kullanilir; gercek
-        # deger makinede olculmelidir.
+        # With unified memory the operating system and the CPU use the same pool.
+        # The same assumption as the ratio in the Apple profiles is used; the real
+        # value must be measured on the machine.
         usable_memory_fraction=UNIFIED_USABLE_FRACTION,
         compute_capability="12.1",
-        # Ureticinin bildirdigi LPDDR5X bant genisligi. Ayrik GPU'lardaki
-        # GDDR/HBM ile ayni verimi vermez; hiz tahmini iyimser olabilir.
+        # LPDDR5X bandwidth reported by the manufacturer. It does not give the same
+        # throughput as GDDR/HBM on discrete GPUs; the speed estimate may be optimistic.
         memory_bandwidth_gbps=273.0,
-        # Ureticinin bildirdigi SISTEM guc butcesi (kart degil, kutu).
+        # SYSTEM power budget reported by the manufacturer (the box, not the card).
         tdp_watts=240,
         vendor="NVIDIA",
         notes=(
@@ -510,9 +511,10 @@ PROFILES: list[HardwareProfile] = [
     _apple("apple-m4-pro-48gb", "Apple M4 Pro (48 GB)", 48, 14, bandwidth=273.0),
     _apple("apple-m4-max-64gb", "Apple M4 Max (64 GB)", 64, 16, bandwidth=546.0),
     _apple("apple-m4-max-128gb", "Apple M4 Max (128 GB)", 128, 16, bandwidth=546.0),
-    # M5 ailesi: dogrulanmis bant genisligi degerimiz yok; uydurmak yerine
-    # None birakiyoruz. Host ajani olcumle calistirilirsa (make agent; olcum varsayilan acik)
-    # gercek deger profile yazilir ve token/sn tahmini uretilir.
+    # M5 family: we have no verified bandwidth value; instead of making one up we
+    # leave None. If the host agent runs with measurement (make agent; measurement
+    # is on by default) the real value is written to the profile and a token/s
+    # estimate is produced.
     _apple("apple-m5-24gb", "Apple M5 (24 GB)", 24, 10, bandwidth=None),
     _apple("apple-m5-pro-48gb", "Apple M5 Pro (48 GB)", 48, 14, bandwidth=None),
     _apple("apple-m5-max-64gb", "Apple M5 Max (64 GB)", 64, 16, bandwidth=None),
@@ -543,11 +545,11 @@ PROFILES: list[HardwareProfile] = [
 ]
 
 PROFILE_INDEX: dict[str, HardwareProfile] = {p.key: p for p in PROFILES}
-# Olculen donanimi isteyen anahtar (arayuz `__detected__` gonderiyordu).
+# Key that asks for the measured hardware (the UI used to send `__detected__`).
 DETECTED_PROFILE_KEYS = frozenset({"detected", "__detected__"})
 
-# Olculen hizlandirici adindan katalog profiline: NVML'in verdigi ad katalog
-# adiyla birebir ayni degildir ("NVIDIA GB10" / "NVIDIA DGX Spark — GB10").
+# From the measured accelerator name to the catalog profile: the name NVML gives is
+# not exactly the catalog name ("NVIDIA GB10" / "NVIDIA DGX Spark — GB10").
 CATALOG_ALIASES: dict[str, str] = {
     "nvidia gb10": "dgx-spark-gb10-128gb",
     "nvidia h100 80gb hbm3": "h100-80gb",
@@ -561,10 +563,11 @@ def _normalized_name(name: str) -> str:
 
 
 def catalog_profile_for(name: str | None, memory_mb: int | None = None) -> HardwareProfile | None:
-    """Olculen kartin katalogdaki karsiligi (uretici degerleri icin); yoksa None.
+    """The catalog counterpart of the measured card (for manufacturer values); else None.
 
-    Ad tutsa da bellek katalogdan %20'den fazla farkliysa (or. ayni adin 16 GB
-    surumu) eslenmez: yanlis kartin bant genisligini yazmaktan iyidir.
+    Even if the name matches, it is not mapped if the memory differs from the catalog
+    by more than 20% (e.g. the 16 GB version of the same name): better than writing
+    the wrong card's bandwidth.
     """
     if not name:
         return None
@@ -589,11 +592,11 @@ def get_profile(key: str) -> HardwareProfile | None:
 
 
 async def active_accelerator_name() -> str | None:
-    """Bu makinedeki hizlandiricinin adi. Olculemezse None.
+    """Name of the accelerator on this machine. None if it cannot be measured.
 
-    Uydurulmaz: olcum yoksa "bilinmiyor" demek, yanlis bir kart adi
-    yazmaktan iyidir. Katalogdaki dogrulama kayitlari bu ada gore
-    "senin GPU'nda mi dogrulandi" sorusuna yanit verir.
+    Not made up: saying "unknown" without a measurement is better than writing a
+    wrong card name. The verification records in the catalog answer the question
+    "was it verified on your GPU" based on this name.
     """
     from app.core.config import settings
 
@@ -605,7 +608,8 @@ async def active_accelerator_name() -> str | None:
 
     metrics = await collect_host_metrics()
     if not metrics.is_trustworthy:
-        # Ajan yokken GPU worker'inin NVML olcumu (host_metrics.worker_measured_profile).
+        # Without an agent, the GPU worker's NVML measurement
+        # (host_metrics.worker_measured_profile).
         from app.services.host_metrics import worker_measured_profile
 
         worker = await worker_measured_profile()
@@ -618,36 +622,36 @@ async def active_accelerator_name() -> str | None:
 
 
 def verified_on_active_gpu(measured_on: str | None, active_gpu: str | None) -> bool:
-    """ "Bu GPU'da dogrulandi" iddiasinin TEK tanimi.
+    """The ONE definition of the "verified on this GPU" claim.
 
-    Katalogdaki `is_verified_on_this_gpu` sutunu yalnizca "bir olcum kaydi
-    var" demektir; iddia, olcumun yapildigi donanim (`verified_gpu_model`)
-    ile makinenin O ANKI hizlandiricisi karsilastirilarak kurulur. Liste,
-    detay, suzme ve uyumluluk matrisi ayni kurali kullanir; biri saklanan
-    bayragi okurken digeri hesaplarsa ayni model bir ekranda "dogrulandi",
-    otekinde "dogrulanmadi" gorunur.
+    The catalog's `is_verified_on_this_gpu` column only means "there is a
+    measurement record"; the claim is built by comparing the hardware the
+    measurement was made on (`verified_gpu_model`) with the machine's CURRENT
+    accelerator. The list, detail, filtering and the compatibility matrix use the
+    same rule; if one reads the stored flag while another computes it, the same
+    model shows as "verified" on one screen and "not verified" on the other.
     """
     measured = (measured_on or "").strip()
     return bool(measured and active_gpu and measured == active_gpu.strip())
 
 
 def fallback_profile() -> HardwareProfile:
-    """Olcum yoksa kullanilan profil. Bir "hedef donanim" DEGILDIR."""
+    """The profile used without a measurement. It is NOT a "target hardware"."""
     return FALLBACK_PROFILE
 
 
 async def resolve_active_profile(
     key: str | None = None,
 ) -> tuple[HardwareProfile, str]:
-    """Etkin donanim profili ve KAYNAGI.
+    """The active hardware profile and its SOURCE.
 
-    Sira: acik secim -> olculen donanim -> yedek varsayim. Kaynak
-    yanitta tasinir; "olculdu" ile "varsayildi" ayrimi kullanicidan
-    saklanmaz.
+    Order: explicit choice -> measured hardware -> fallback assumption. The source
+    is carried in the response; the distinction between "measured" and "assumed"
+    is not hidden from the user.
 
-    Platformun sabit bir referans karti YOKTUR. Eskiden RTX 4060
-    varsayilan kabul ediliyordu ve baska bir makinede calisan kullanici,
-    kendi kartinin degil bir baskasinin kapasitesini goruyordu.
+    The platform has NO fixed reference card. Previously the RTX 4060 was taken as
+    the default, and a user running on another machine saw the capacity of someone
+    else's card, not their own.
     """
     from app.core.config import settings
 
@@ -667,11 +671,13 @@ async def resolve_active_profile(
         profile = measured_profile(detected)
         if profile is not None:
             return profile, source
-        # Eksik olcumden profil UYDURULMAZ; kurulumun profiline ya da yedege dusulur.
+        # A profile is NOT MADE UP from an incomplete measurement; it falls back to
+        # the installation's profile or the fallback.
 
-    # Kurulumun profili OLCUM YOKKEN kullanilir (Spark katmani GB10 profilini
-    # verir). Eskiden olcumun onune geciyordu: Spark'ta Donanim sayfasi profilin
-    # 122.570 MiB'ini, on-ucus olculen 124.542 MiB'i kullaniyordu.
+    # The installation's profile is used WHEN THERE IS NO MEASUREMENT (the Spark layer
+    # gives the GB10 profile). Previously it took precedence over the measurement: on
+    # Spark the Hardware page used the profile's 122,570 MiB, the preflight the
+    # measured 124,542 MiB.
     configured = (settings.default_hardware_profile or "").strip()
     if configured:
         chosen = get_profile(configured)
@@ -682,10 +688,11 @@ async def resolve_active_profile(
 
 
 def measured_profile(detected: dict[str, Any]) -> HardwareProfile | None:
-    """Olcumden profil: bellek, cekirdek, RAM olculen; bant genisligi ve TDP
-    olculmediyse katalogdaki ayni kartin URETICI degeri (ve bu not edilir).
+    """Profile from a measurement: memory, cores and RAM are measured; bandwidth and TDP,
+    if not measured, are the MANUFACTURER value of the same card in the catalog (and
+    this is noted).
 
-    Eksik olcumden profil uydurulmaz: bellek yoksa None.
+    A profile is not made up from an incomplete measurement: None if there is no memory.
     """
     try:
         memory = int(detected["accelerator_memory_mb"])
@@ -711,7 +718,7 @@ def measured_profile(detected: dict[str, Any]) -> HardwareProfile | None:
         cpu_cores=int(detected["cpu_cores"]) if detected.get("cpu_cores") else None,
         unified_memory=bool(detected.get("unified_memory")),
         memory_bandwidth_gbps=bandwidth,
-        # Olculen hesaplama yetenegi kaybolmasin (BUG-DEPLOY-15; or. GB10: 12.1).
+        # Keep the measured compute capability (BUG-DEPLOY-15; e.g. GB10: 12.1).
         compute_capability=detected.get("compute_capability")
         or (spec.compute_capability if spec else None),
         tdp_watts=spec.tdp_watts if spec else None,
@@ -722,7 +729,7 @@ def measured_profile(detected: dict[str, Any]) -> HardwareProfile | None:
 
 
 def _spec_fields(spec: HardwareProfile | None, *, bandwidth_from_spec: bool) -> tuple[str, ...]:
-    """Olculmeyip katalogdaki kartin uretici degerinden gelen alanlar."""
+    """Fields that were not measured and come from the catalog card's manufacturer value."""
     if spec is None:
         return ()
     fields: list[str] = []
@@ -748,12 +755,12 @@ def custom_profile(
     spec_fields: tuple[str, ...] = (),
     measured: bool = False,
 ) -> HardwareProfile:
-    """Elle tanimlanan ya da makinede olculen donanim.
+    """Hardware defined by hand or measured on the machine.
 
-    `measured`: degerler makinede olculdu (Donanim sayfasinda "Olculen"). Elle
-    girilen ozel donanim olculmus diye etiketlenmez (eskiden etiketleniyordu).
-    `spec_profile`: olculmeyen alanlarin (bant genisligi, TDP) alindigi katalog
-    karti; not olarak yazilir.
+    `measured`: the values were measured on the machine ("Measured" on the Hardware
+    page). Hand-entered custom hardware is not labelled as measured (it used to be).
+    `spec_profile`: the catalog card the unmeasured fields (bandwidth, TDP) are taken
+    from; written as a note.
     """
     hardware_class = (
         HardwareClass.UNIFIED_MEMORY

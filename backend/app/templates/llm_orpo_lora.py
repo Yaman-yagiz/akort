@@ -1,14 +1,14 @@
-"""`llm-orpo-lora` — tercih optimizasyonu (ORPO / DPO / KTO).
+"""`llm-orpo-lora` — preference optimization (ORPO / DPO / KTO).
 
-SFT sonrasindaki en yaygin adim. 8 GB VRAM gercekligi acisindan kritik fark:
+The most common step after SFT. The key difference in terms of the 8 GB VRAM reality:
 
-- **ORPO** referans model GEREKTIRMEZ: tek model bellekte tutulur. 8 GB'de
-  1-3B modellerle calisir ve varsayilan yontemdir.
-- **DPO** referans modelle calisir: QLoRA'da adaptorler devre disi birakilarak
-  ayni taban model referans olur; ikinci model yuklenmez
-  (`precompute_ref_log_probs` ile referans olasiliklari bastan hesaplanir).
-  TRL 1.x referanssiz DPO'yu kaldirdi; referanssiz tercih egitimi ORPO'dur.
-- **KTO** ikili (istenen/istenmeyen) etiketle calisir, cift gerektirmez.
+- **ORPO** does NOT NEED a reference model: a single model is kept in memory. It
+  works with 1-3B models on 8 GB and is the default method.
+- **DPO** works with a reference model: with QLoRA the adapters are disabled so
+  the same base model becomes the reference; no second model is loaded
+  (the reference probabilities are computed up front with `precompute_ref_log_probs`).
+  TRL 1.x removed reference-free DPO; reference-free preference training is ORPO.
+- **KTO** works with binary (desired/undesired) labels and needs no pairs.
 """
 
 from __future__ import annotations
@@ -28,22 +28,22 @@ from app.templates.common_config import (
     TrainingBackendConfig,
 )
 
-# KTO'nun matematiksel alt siniri: KL terimi batch icindeki DIGER
-# orneklere gore hesaplanir, tek ornekli batch'te KL ortulu odulle ayni
-# sey olur. TRL bunu calisma aninda reddediyor:
+# KTO's mathematical lower bound: the KL term is computed against the OTHER
+# samples in the batch; in a single-sample batch the KL becomes the same as the
+# implicit reward. TRL rejects this at runtime:
 #   "Actual (not effective) batch size must be > 1."
-# `per_device_batch_size` varsayilani 1 oldugu icin KTO'nun VARSAYILAN
-# konfigurasyonu da duserdi. Gradient accumulation bu sarti KARSILAMAZ.
+# Since the `per_device_batch_size` default is 1, KTO's DEFAULT configuration
+# would fail too. Gradient accumulation does NOT MEET this requirement.
 KTO_MIN_BATCH_SIZE = 2
 
-# KTO eskiden kosamiyordu: trl==0.13.0'daki `KTOTrainer._get_train_sampler`
-# transformers==4.57.6 ile uyumsuzdu. trl 0.24.0'a, sonra 1.13.0'a gecildi
-# (Unsloth ile ayni bagimlilik seti); uc yontem de gercek egitimle dogrulandi
-# (scripts/smoke_train.py: llm-orpo-lora, -dpo, -kto).
+# KTO used to be unable to run: `KTOTrainer._get_train_sampler` in trl==0.13.0
+# was incompatible with transformers==4.57.6. We moved to trl 0.24.0, then 1.13.0
+# (the same dependency set as Unsloth); all three methods were verified with real
+# training (scripts/smoke_train.py: llm-orpo-lora, -dpo, -kto).
 
-# TRL 1.x (2026-10-08) ile kalkan alanlar. Eski islerin config'leri ve
-# kopyalari dogrulamadan gecsin diye okunurken atilir; istekte varsa on
-# kontrol `preference_fields_removed` ile ne degistigini soyler
+# Fields removed with TRL 1.x (2026-10-08). They are dropped when reading so that
+# configs and copies of old jobs pass validation; if present in a request, preflight
+# says what changed with `preference_fields_removed`
 # (services/training_jobs.removed_field_issue).
 REMOVED_FIELDS = {
     "reference_free": (
@@ -71,18 +71,18 @@ class LlmOrpoLoraConfig(
 ):
     model_config = ConfigDict(extra="forbid")
 
-    # Erken durdurma: iyilesme durunca GPU saati harcamayi birak.
-    # 0 = kapali. Periyodik degerlendirme ve bir validation bolumu
-    # gerektirir; yoksa is TIKLAMA ANINDA degil, konteyner basinda
-    # acik bir hatayla reddedilir (bkz. common/early_stop.py).
+    # Early stopping: stop spending GPU hours once improvement stops.
+    # 0 = off. Needs periodic evaluation and a validation split;
+    # otherwise the job is rejected with a clear error at container start,
+    # not AT CLICK TIME (see common/early_stop.py).
     early_stopping_patience: int = Field(default=0, ge=0, le=50)
     early_stopping_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
 
     method: Literal["orpo", "dpo", "kto"] = "orpo"
-    # Sinir semayi korur; sigip sigmadigini on kontrol soyler (bkz. common_config).
+    # The limit protects the schema; preflight says whether it fits (see common_config).
     max_seq_length: int = Field(default=1024, ge=128, le=CAUSAL_LM_MAX_SEQ_LENGTH)
 
-    # ORPO: tercih kaybinin SFT kaybina gore agirligi.
+    # ORPO: weight of the preference loss relative to the SFT loss.
     beta: float = Field(
         default=0.1,
         ge=0.001,
@@ -101,13 +101,14 @@ class LlmOrpoLoraConfig(
     custom_chat_template: str | None = Field(default=None, max_length=8000)
     system_prompt: str | None = Field(default=None, max_length=4000)
 
-    # Periyodik uretim ornekleme. Sablon `supports_generation_samples=True`
-    # ILAN EDIYORDU ama bu alanlar yoktu ve betikte ornekleme kodu da
-    # yoktu: "Uretim ornekleri" sekmesi kalici olarak bostu.
+    # Periodic generation sampling. The template DECLARED
+    # `supports_generation_samples=True` but these fields were missing and the
+    # script had no sampling code either: the "Generation samples" tab was
+    # permanently empty.
     #
-    # Hizalama egitiminde ornekleme SFT'den daha degerlidir: tercih
-    # kaybi duserken modelin uslubunun nereye gittigi sayidan degil,
-    # ciktidan anlasilir.
+    # In alignment training sampling is more valuable than in SFT: while the
+    # preference loss drops, where the model's style is going is understood from
+    # the output, not from a number.
     sample_every_n_steps: int = Field(default=0, ge=0, le=10_000)
     sample_prompts: list[str] = Field(default_factory=list, max_length=20)
     sample_max_new_tokens: int = Field(default=128, ge=16, le=1024)
@@ -131,12 +132,12 @@ class LlmOrpoLoraConfig(
             raise ValueError("'custom' secildiyse custom_chat_template zorunludur.")
         if self.sample_every_n_steps and not self.sample_prompts:
             raise ValueError("Uretim ornekleme acikken sample_prompts bos olamaz.")
-        # KTO'nun KL terimi batch icindeki DIGER orneklere gore hesaplanir;
-        # tek ornekli batch'te KL, ortulu odulle ayni sey olur ve yontem
-        # anlamini yitirir. TRL bunu calisma aninda reddediyordu:
+        # KTO's KL term is computed against the OTHER samples in the batch;
+        # in a single-sample batch the KL becomes the same as the implicit reward
+        # and the method loses its meaning. TRL rejected this at runtime:
         # "Actual (not effective) batch size must be > 1."
-        # `per_device_batch_size` varsayilani 1 oldugu icin KTO'nun
-        # VARSAYILAN konfigurasyonu her zaman dusuyordu.
+        # Since the `per_device_batch_size` default is 1, KTO's
+        # DEFAULT configuration always failed.
         if self.method == "kto" and self.per_device_batch_size < KTO_MIN_BATCH_SIZE:
             raise ValueError(KTO_BATCH_REASON)
         return self

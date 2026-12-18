@@ -1,16 +1,16 @@
-"""`allow_egress=false` ag duzeyinde uygulanir (BUG-DEPLOY-17).
+"""`allow_egress=false` is enforced at the network level (BUG-DEPLOY-17).
 
-Eskiden `allow_egress` yalnizca bir konteyner etiketiydi. Simdi:
+Previously `allow_egress` was only a container label. Now:
 
-- local-docker: is `internal: true` bir agda kosar (compose `isolated`);
-  ag yoksa ya da internal degilse is baslatilmaz. HF cevrimdisi kip.
-- local-process: ag duzeyinde yalitim yapilamaz; HF cevrimdisi kip ve
-  on-ucus uyarisi.
-- On-ucus, ag cikisi kapaliyken paylasilan onbellekte olmayan modeli is
-  kuyruga girmeden soyler.
+- local-docker: the job runs on an `internal: true` network (compose `isolated`);
+  if the network is missing or not internal, the job is not started. HF offline mode.
+- local-process: network-level isolation is not possible; HF offline mode and a
+  preflight warning.
+- Preflight reports a model missing from the shared cache while egress is off,
+  before the job enters the queue.
 
-Gercek Docker testi, compose'un tanimladigi agin gercekten `Internal=True`
-oldugunu ve o agdaki konteynerin disari cikamadigini dogrular.
+The real Docker test verifies that the network defined by compose is really
+`Internal=True` and that a container on that network cannot reach the outside.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def test_compose_declares_an_internal_network_with_only_what_jobs_need() -> None
     assert isolated["name"] == settings.model_fields["training_isolated_network"].default
     env = config["x-backend-env"]
     assert env["TRAINING_ISOLATED_NETWORK"] == isolated["name"]
-    # Workerlar ayari compose'dan alir; .env'deki deger compose'a gecmeli.
+    # Workers take the setting from compose; the value in .env must reach compose.
     assert env["ALLOW_TRAINING_EGRESS"].startswith("${ALLOW_TRAINING_EGRESS")
     assert env["S3_CREDENTIAL_MODE"] == "${S3_CREDENTIAL_MODE:-scoped}"
 
@@ -67,10 +67,10 @@ def test_compose_declares_an_internal_network_with_only_what_jobs_need() -> None
         for name, service in config["services"].items()
         if "isolated" in (service.get("networks") or [])
     }
-    # MinIO (veri), MLflow (metrik; istege bagli `mlflow` profili), API (olay
-    # bildirimi) ve cikarim oturumuna istemci olarak ulasan worker'lar. Postgres,
-    # Redis ve arayuz bu agda OLMAMALI. Worker'lar hicbir port dinlemez (asagidaki
-    # test): is konteyneri onlara baglanamaz, Docker soketi agdan erisilemez.
+    # MinIO (data), MLflow (metrics; optional `mlflow` profile), API (event
+    # notification) and the workers that reach the inference session as clients. Postgres,
+    # Redis and the UI must NOT be on this network. Workers listen on no port (test
+    # below): a job container cannot connect to them, the Docker socket is unreachable.
     assert attached == {"minio", "mlflow", "api", "worker-gpu", "worker-cpu"}
     assert config["services"]["mlflow"]["profiles"] == ["mlflow"]
 
@@ -86,7 +86,7 @@ def test_env_example_documents_the_new_settings() -> None:
         assert f"\n{line}\n" in example, line
 
 
-# --- local-docker: ag secimi (sahte istemci) ---------------------------------
+# --- local-docker: network choice (fake client) ------------------------------
 
 
 async def test_a_job_without_egress_runs_on_the_isolated_network(
@@ -108,7 +108,7 @@ async def test_a_job_with_egress_runs_on_the_egress_network(
     bind_workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = _spec(bind_workspace / "run", allow_egress=True)
-    # Yalitilmis ag hic yok: egress acik is ona bakmamali.
+    # No isolated network at all: a job with egress on must not look for it.
     client = FakeDocker(
         images={spec.image_ref}, networks={"akort_internal": False, "akort_egress": False}
     )
@@ -124,8 +124,8 @@ async def test_a_job_with_egress_runs_on_the_egress_network(
 async def test_an_egress_job_never_joins_the_database_or_queue_network(
     bind_workspace: Path, monkeypatch: pytest.MonkeyPatch, service: str
 ) -> None:
-    """Eski TRAINING_NETWORK=akort_internal: ag cikisi acik is Postgres'e ve
-    Redis'e (kuyruk) ulasabiliyordu. Is BASLATILMAZ."""
+    """Old TRAINING_NETWORK=akort_internal: a job with egress on could reach Postgres and
+    Redis (the queue). The job is NOT STARTED."""
     monkeypatch.setattr(settings, "training_network", "akort_internal")
     spec = _spec(bind_workspace / "run", allow_egress=True)
     client = FakeDocker(
@@ -150,7 +150,7 @@ async def test_an_egress_job_without_its_network_is_not_started(
 def test_compose_keeps_the_database_and_queue_off_the_egress_network() -> None:
     config = _compose()
     assert config["networks"]["egress"]["name"] == settings.model_fields["training_network"].default
-    assert config["networks"]["egress"].get("internal") is not True  # model indirme
+    assert config["networks"]["egress"].get("internal") is not True  # model download
     assert config["x-backend-env"]["TRAINING_NETWORK"] == config["networks"]["egress"]["name"]
     attached = {
         name
@@ -161,10 +161,10 @@ def test_compose_keeps_the_database_and_queue_off_the_egress_network() -> None:
 
 
 def test_workers_on_job_networks_listen_on_nothing() -> None:
-    """Worker'lar is aglarinda yalnizca istemcidir: port yayinlamaz, acmaz.
+    """Workers are only clients on the job networks: they publish and open no port.
 
-    Bir is konteyneri (trust_remote_code, pickle agirlik) worker'a ulasabilseydi
-    Docker soketine giden bir yol olurdu.
+    If a job container (trust_remote_code, pickle weights) could reach the worker,
+    there would be a path to the Docker socket.
     """
     config = _compose()
     for name in ("worker-gpu", "worker-cpu"):
@@ -198,7 +198,7 @@ async def test_without_a_real_internal_network_the_job_is_not_started(
     networks: dict[str, bool],
     match: str,
 ) -> None:
-    """Ag yoksa ya da internal degilse is internete acik agda KOSMAZ."""
+    """If the network is missing or not internal, the job does NOT RUN on an open network."""
     spec = _spec(bind_workspace / "run", allow_egress=False)
     client = FakeDocker(images={spec.image_ref}, networks=networks)
     with pytest.raises(egress.IsolatedNetworkError, match=match):
@@ -209,7 +209,7 @@ async def test_without_a_real_internal_network_the_job_is_not_started(
 async def test_the_network_is_checked_before_waiting_for_memory(
     bind_workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dakikalarca bellek bekleyip sonra agdan dusmek anlamsiz olurdu."""
+    """Waiting minutes for memory and then failing on the network would make no sense."""
 
     async def never(**_: Any) -> None:  # pragma: no cover
         raise AssertionError("ag hatasi bellek kapisindan once gelmeli")
@@ -263,7 +263,7 @@ async def test_local_process_with_egress_is_unchanged(
     assert not set(egress.OFFLINE_ENV) & set(env)
 
 
-# --- runner'lar ayari uygular ------------------------------------------------------
+# --- runners apply the setting -----------------------------------------------------
 
 
 def test_training_snapshot_follows_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -284,7 +284,7 @@ def test_training_snapshot_follows_the_setting(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_every_job_runner_uses_the_setting_not_a_constant() -> None:
-    """Degerlendirme, export ve RAG da ayari uygular; HF Hub yayini haric."""
+    """Evaluation, export and RAG apply the setting too; except HF Hub publishing."""
     import inspect
 
     from app.workers import evaluation_runner, export_runner, rag_runner
@@ -296,7 +296,7 @@ def test_every_job_runner_uses_the_setting_not_a_constant() -> None:
     assert "target == ExportTarget.HF_HUB" in inspect.getsource(export_runner.run_export_job)
 
 
-# --- on-ucus ---------------------------------------------------------------------
+# --- preflight -------------------------------------------------------------------
 
 
 def _cache_with(tmp_path: Path, repo_id: str | None) -> Path:
@@ -339,7 +339,7 @@ def test_preflight_says_early_that_an_uncached_model_cannot_be_fetched(tmp_path:
 def test_preflight_passes_a_cached_model(tmp_path: Path) -> None:
     home = _cache_with(tmp_path, "Qwen/Qwen2.5-0.5B-Instruct")
     assert _findings(hf_home=str(home)) == []
-    # Yerel yoldaki model indirilmez; model istemeyen sablon da sorulmaz.
+    # A model on a local path is not downloaded; a template that needs no model is not asked.
     assert _findings(local_path="/models/qwen") == []
     assert _findings(model_ref=None) == []
 
@@ -374,7 +374,7 @@ async def test_training_preflight_carries_the_egress_warning(
     seeded: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Arayuz metni sunucu mesajiyla gelir (i18n anahtari: egress_not_enforced)."""
+    """The UI text comes with the server message (i18n key: egress_not_enforced)."""
     monkeypatch.setattr(settings, "allow_training_egress", False)
     monkeypatch.setattr(settings, "compute_provider", "local-process")
     response = await client.post(
@@ -405,7 +405,7 @@ async def test_training_preflight_carries_the_egress_warning(
     assert "egress_not_enforced" not in {i["code"] for i in again.json()["issues"]}
 
 
-# --- gercek Docker ---------------------------------------------------------------
+# --- real Docker -----------------------------------------------------------------
 
 # testcontainers already pulls it; it has busybox tools and redis-cli.
 PROBE_IMAGE = "valkey/valkey:8.1-alpine"
@@ -414,13 +414,13 @@ PROBE_IMAGE = "valkey/valkey:8.1-alpine"
 @pytest.mark.integration
 @requires_docker
 def test_a_real_docker_network_from_compose_is_internal_and_cuts_egress() -> None:
-    """Compose'un `isolated` tanimiyla olusan ag gercekten Internal=True.
+    """The network created from compose's `isolated` definition is really Internal=True.
 
-    Ayrica: o agdaki konteyner iki aga bagli bir servise ADIYLA ulasir
-    (MinIO/MLflow/API boyle baglanir) ama internete cikamaz. Olusturulan
-    her sey test sonunda silinir.
+    Also: a container on that network reaches a service attached to both networks BY NAME
+    (that is how MinIO/MLflow/API connect) but cannot reach the internet. Everything
+    created is deleted at the end of the test.
     """
-    if not _has_docker():  # pragma: no cover - isaretleyici zaten atlar
+    if not _has_docker():  # pragma: no cover - the marker already skips
         pytest.skip("Docker yok")
     import docker
 
@@ -448,7 +448,7 @@ def test_a_real_docker_network_from_compose_is_internal_and_cuts_egress() -> Non
         with pytest.raises(egress.IsolatedNetworkError, match="internal DEGIL"):
             egress.require_isolated_network(client, open_net.name)
 
-        # Iki aga bagli "servis" (MinIO gibi): ic agda adiyla bulunur.
+        # A "service" attached to both networks (like MinIO): found by name on the inner network.
         service = client.containers.run(
             PROBE_IMAGE,
             name=f"akort-test-svc-{tag}",
@@ -479,7 +479,7 @@ def test_a_real_docker_network_from_compose_is_internal_and_cuts_egress() -> Non
         assert "PONG" in output, output
         assert "DISARI-KAPALI" in output, output
     finally:
-        # Temizlik testin sonucunu degistirmemeli; kalan kaynak etiketinden bulunur.
+        # Cleanup must not change the test result; leftovers are found by their label.
         for resource in (*created_containers, *created_networks):
             with contextlib.suppress(Exception):
                 if resource in created_containers:
@@ -490,7 +490,7 @@ def test_a_real_docker_network_from_compose_is_internal_and_cuts_egress() -> Non
 
 
 def test_the_isolated_network_check_runs_off_the_event_loop() -> None:
-    """Docker cagrisi bloklayicidir; launch onu is parcacigina alir."""
+    """The Docker call is blocking; launch moves it to a worker thread."""
     import inspect
 
     source = inspect.getsource(local_docker.LocalDockerProvider.launch)

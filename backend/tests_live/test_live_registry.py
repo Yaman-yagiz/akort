@@ -1,8 +1,8 @@
-"""Canli registry testleri: durum gecisleri, terfi kapisi, uyum dosyasi,
-model karti, iki kisi kurali ve proje sinirlari.
+"""Live registry tests: status transitions, promotion gate, compliance dossier,
+model card, two-person rule and project boundaries.
 
-Paylasimli `qa_models` fixture'i `test_live_evaluation.py` icindedir (iki gercek
-egitim). Testler DOSYA SIRASIYLA calisir ve birbirinin durumunu kullanir.
+The shared `qa_models` fixture lives in `test_live_evaluation.py` (two real
+trainings). The tests run IN FILE ORDER and use each other's state.
 
     cd backend && .venv/bin/python -m pytest tests_live/test_live_registry.py -q
 """
@@ -76,7 +76,7 @@ def _items(dossier: dict[str, Any]) -> dict[str, str]:
 def reg(
     researcher: Api, admin: Api, viewer: Api, qa_models: dict[str, Any]
 ) -> Iterator[dict[str, Any]]:
-    """v1 (egitimden) + ayni kosudan elle olusturulan v2. Viewer projeye uye."""
+    """v1 (from training) + v2 created by hand from the same run. The viewer is a project member."""
     project_id = qa_models["project_id"]
     v2 = researcher.ok(
         researcher.post(
@@ -99,12 +99,12 @@ def reg(
         "v1": qa_models["clf_version_id"],
         "v2": v2["id"],
         "v2_no": v2["version_no"],
-        # Guc olcumu donanima bagli: Apple MPS vermez, NVIDIA NVML verir (DGX
-        # Spark GB10'da olculdu, 2026-10-14). Beklentiler buna gore kurulur.
+        # Power measurement depends on the hardware: Apple MPS does not provide it, NVIDIA NVML
+        # does (measured on DGX Spark GB10, 2026-10-14). The expectations are built from it.
         "energy_measured": bool(energy.get("measured")),
     }
     yield ctx
-    # Iki kisi kurali acik kalmasin.
+    # Do not leave the two-person rule enabled.
     admin.put(
         f"/v1/projects/{project_id}/governance",
         json={"require_two_person": False, "quota_gpu_hours_month": None, "quota_storage_gb": None},
@@ -139,10 +139,10 @@ def test_dossier_before_completion(researcher: Api, reg: dict[str, Any]) -> None
     assert dossier["summary"]["total"] == 15 == len(items)
     assert set(items.values()) <= STATUSES
     assert sum(dossier["summary"]["counts"].values()) == 15
-    assert items["1a"] == items["1b"] == "missing"  # beyan yok
-    assert items["2c"] == "missing"  # datasheet bos
+    assert items["1a"] == items["1b"] == "missing"  # no declaration
+    assert items["2c"] == "missing"  # datasheet empty
     assert items["s2-2"] == items["s2-3"] == "out_of_scope"
-    # Guc olculduyse 'olculdu', olculmediyse 'dayandirildi': kWh uydurulmaz.
+    # 'measured' if power was measured, otherwise 'derived': kWh is not made up.
     assert items["2e"] == ("measured" if reg["energy_measured"] else "derived")
     assert items["1d"] == "measured" and items["2d"] == "measured"
     assert not dossier["summary"]["complete"]
@@ -161,7 +161,7 @@ def test_status_transitions(researcher: Api, viewer: Api, reg: dict[str, Any]) -
     for target in ("archived", "draft", "validated", "draft", "validated"):
         body = researcher.ok(_status(researcher, v2, target))
         assert body["status"] == target
-    # Gozlemci (proje uyesi) okuyabilir ama durum degistiremez.
+    # The viewer (project member) can read but cannot change the status.
     assert viewer.get(f"/v1/model-versions/{v2}").status_code == 200
     assert _status(viewer, v2, "draft").status_code == 403
     assert _status(viewer, v2, "promoted", OVERRIDE).status_code == 403
@@ -176,14 +176,14 @@ def test_promote_requires_reason_when_dossier_incomplete(
     assert response.status_code == 409 and "promote_gate_override_required" in response.text
     body = researcher.ok(_status(researcher, v1, "promoted", OVERRIDE))
     assert body["status"] == "promoted" and body["promoted_at"]
-    # Gerekce uyum dosyasinin terfi kaydina ve denetime duser.
+    # The justification lands in the dossier's promotion record and in the audit log.
     promotion = _dossier(researcher, v1)["promotion"]
     assert promotion["events"][0]["action"] == "model_version.promote_override"
     assert promotion["events"][0]["override_reason"] == OVERRIDE
     audit = admin.ok(admin.get("/v1/audit-logs", params={"object_id": v1, "limit": 20}))
     actions = [row["action"] for row in audit["items"]]
     assert "model_version.promote_override" in actions
-    # Terfi edilmis versiyon geri 'validated' olamaz.
+    # A promoted version cannot go back to 'validated'.
     response = _status(researcher, v1, "validated")
     assert response.status_code == 409
 
@@ -238,7 +238,7 @@ def test_complete_dossier_and_equal_candidate_is_blocked(
     assert _items(dossier)["s2-1"] == "measured"
     assert _items(dossier)["1a"] == "declared"
 
-    # Ayni checkpoint -> ayni metrik: "fark YOK", terfi gerekcesiz yapilamaz.
+    # Same checkpoint -> same metric: "fark YOK" (no difference), no promotion without a reason.
     gate = _gate(researcher, reg["v2"])
     comparison = gate["comparison"]
     assert comparison["incumbent_version_id"] == reg["v1"]
@@ -251,16 +251,16 @@ def test_complete_dossier_and_equal_candidate_is_blocked(
 
 def test_two_person_rule_flow(researcher: Api, admin: Api, reg: dict[str, Any]) -> None:
     project_id, v1, v2 = reg["project_id"], reg["v1"], reg["v2"]
-    # Kurali yalnizca yonetici acar.
+    # Only an admin enables the rule.
     body = {"require_two_person": True, "quota_gpu_hours_month": None, "quota_storage_gb": None}
     assert researcher.put(f"/v1/projects/{project_id}/governance", json=body).status_code == 403
     admin.ok(admin.put(f"/v1/projects/{project_id}/governance", json=body))
 
-    # Dogrudan terfi reddedilir; sessizce istege cevrilmez.
+    # A direct promotion is rejected; it is not silently turned into a request.
     response = _status(researcher, v2, "promoted", OVERRIDE)
     assert response.status_code == 409 and "two_person_rule" in response.text
 
-    # Gerekce gerektiren kapi icin gerekcesiz istek olusturulmaz.
+    # For a gate that needs a justification, no request is created without one.
     response = researcher.post(
         "/v1/approval-requests", json={"action": "model_version.promote", "model_version_id": v2}
     )
@@ -284,12 +284,12 @@ def test_two_person_rule_flow(researcher: Api, admin: Api, reg: dict[str, Any]) 
     )
     assert duplicate.status_code == 409 and "approval_already_pending" in duplicate.text
 
-    # Kendi istegini onaylayamaz / reddedemez.
+    # Cannot approve / reject one's own request.
     own = researcher.post(f"/v1/approval-requests/{request['id']}/approve", json={})
     assert own.status_code == 403 and "self_approval_forbidden" in own.text
     own = researcher.post(f"/v1/approval-requests/{request['id']}/reject", json={"note": "x"})
     assert own.status_code == 403
-    # Ret gerekcesiz olmaz.
+    # A rejection needs a reason.
     empty = admin.post(f"/v1/approval-requests/{request['id']}/reject", json={"note": " "})
     assert empty.status_code == 422 and "rejection_reason_required" in empty.text
 
@@ -300,7 +300,7 @@ def test_two_person_rule_flow(researcher: Api, admin: Api, reg: dict[str, Any]) 
     assert approved["request"]["decided_by"] == admin.email
     assert approved["result"]["status"] == "promoted"
 
-    # Tek promoted kurali: onceki promoted versiyon arsivlendi.
+    # Single promoted rule: the previously promoted version was archived.
     first = researcher.ok(researcher.get(f"/v1/model-versions/{v1}"))
     second = researcher.ok(researcher.get(f"/v1/model-versions/{v2}"))
     assert second["status"] == "promoted" and first["status"] == "archived"
@@ -314,7 +314,7 @@ def test_two_person_rule_flow(researcher: Api, admin: Api, reg: dict[str, Any]) 
     ]
     assert len(promoted_clf) == 1
 
-    # Onaylanmis istek tekrar karar almaz.
+    # An approved request does not take a second decision.
     again = admin.post(f"/v1/approval-requests/{request['id']}/approve", json={})
     assert again.status_code == 409 and "approval_not_pending" in again.text
 
@@ -325,7 +325,7 @@ def test_two_person_rule_flow(researcher: Api, admin: Api, reg: dict[str, Any]) 
     promotion = _dossier(researcher, v2)["promotion"]
     assert promotion["events"] and promotion["events"][0]["actor"] == admin.email
 
-    # Kural kapatilir.
+    # The rule is turned off.
     body["require_two_person"] = False
     admin.ok(admin.put(f"/v1/projects/{project_id}/governance", json=body))
     project = researcher.ok(researcher.get(f"/v1/projects/{project_id}"))
@@ -342,7 +342,7 @@ def test_two_person_override_is_audited_as_override(admin: Api, reg: dict[str, A
 def test_publish_request_for_blocked_version_is_not_created(
     researcher: Api, admin: Api, qa_models: dict[str, Any], reg: dict[str, Any]
 ) -> None:
-    """Kesin engelli versiyon icin yayin istegi OLUSTURULMAZ (Hub'a hic gidilmez)."""
+    """No publish request is CREATED for a hard-blocked version (the Hub is never contacted)."""
     sft = qa_models["sft_version_id"]
     readiness = researcher.ok(researcher.get(f"/v1/exports/publish-readiness/{sft}"))
     assert readiness["can_publish"] is False, "guvenlik: hazir versiyonla yayin denenmez"
@@ -400,7 +400,7 @@ def test_model_card_content(researcher: Api, viewer: Api, reg: dict[str, Any]) -
     assert "Training compute" in text
     assert "Base model license" in text
     assert "## License" in text
-    # Duzenleme: etkin metin duzenlenmis olandir; gozlemci duzenleyemez.
+    # Editing: the effective text is the edited one; the viewer cannot edit.
     edited = researcher.ok(
         researcher.put(
             f"/v1/model-versions/{reg['v2']}/card",
@@ -415,7 +415,7 @@ def test_model_card_content(researcher: Api, viewer: Api, reg: dict[str, Any]) -
 
 
 def test_model_card_baseline_table_is_readable(researcher: Api, reg: dict[str, Any]) -> None:
-    """BUG-evalexp-3: baseline tablosu metrik / baseline / fark; ham sozluk yok."""
+    """BUG-evalexp-3: the baseline table is metric / baseline / delta; no raw dict."""
     card = researcher.ok(researcher.get(f"/v1/model-versions/{reg['v2']}/card"))
     text = card["generated_markdown"]
     section = text.split("Compared against baseline", 1)[1].split("\n\n", 2)[1]
@@ -424,7 +424,7 @@ def test_model_card_baseline_table_is_readable(researcher: Api, reg: dict[str, A
 
 
 def test_model_card_shows_max_steps(researcher: Api, reg: dict[str, Any]) -> None:
-    """BUG-evalexp-18: 20 adimlik kosu kartta max_steps ile gorunur."""
+    """BUG-evalexp-18: a 20-step run shows up on the card with max_steps."""
     card = researcher.ok(researcher.get(f"/v1/model-versions/{reg['v1']}/card"))
     assert "| max_steps | `20` |" in card["generated_markdown"]
 
@@ -436,7 +436,8 @@ def test_archive_endpoint_requires_exact_name(
         f"/v1/model-versions/{reg['v2']}/archive", json={"confirm_name": "yanlis ad"}
     )
     assert response.status_code == 422 and "confirmation_mismatch" in response.text
-    # Arsiv `model:delete` ister: sahip ve bakimcida var, katkicida yok (RBAC, 0037).
+    # Archive requires `model:delete`: owner and maintainer have it, contributor does not
+    # (RBAC, 0037).
     add_member(researcher, qa_models["project_id"], contributor)
     response = contributor.post(
         f"/v1/model-versions/{reg['v2']}/archive", json={"confirm_name": "x"}
@@ -445,7 +446,7 @@ def test_archive_endpoint_requires_exact_name(
 
 
 def test_ui_offers_validate_transition() -> None:
-    """Kaynak incelemesi: ModelVersionPage yalnizca 'promoted' gonderir."""
+    """Source check: ModelVersionPage sends only 'promoted'."""
     from pathlib import Path
 
     page = (
@@ -454,12 +455,12 @@ def test_ui_offers_validate_transition() -> None:
     assert "status: 'validated'" in page or "'validated'" in page
 
 
-# --- Proje sinirlari (satir duzeyi yetki) -----------------------------------
+# --- Project boundaries (row-level authorization) ----------------------------
 
 
 @pytest.fixture(scope="module")
 def foreign(admin: Api, researcher: Api, qa_models: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """Arastirmacinin UYE OLMADIGI bir proje (yonetici acar) ve orada bir versiyon."""
+    """A project the researcher is NOT A MEMBER of (created by the admin) and a version in it."""
     project = admin.ok(
         admin.post(
             "/v1/projects",
@@ -530,7 +531,7 @@ def test_evaluation_rejects_foreign_version(
 def test_download_url_is_scoped_to_version(
     admin: Api, researcher: Api, qa_models: dict[str, Any], foreign: dict[str, Any]
 ) -> None:
-    # Yabanci projede bir degerlendirme: tahmin dosyasi yalnizca o projeye aittir.
+    # An evaluation in a foreign project: the predictions file belongs only to that project.
     suite = create_suite(
         admin,
         foreign["project"]["id"],
@@ -542,9 +543,9 @@ def test_download_url_is_scoped_to_version(
     detail = run_evaluation(admin, suite["id"], foreign["version"]["id"], baseline="none")
     assert detail["status"] == "completed", detail.get("error_message")
     path = f"evaluations/{detail['id']}/predictions.jsonl"
-    # Arastirmaci bu degerlendirmeyi okuyamaz ...
+    # The researcher cannot read this evaluation ...
     assert researcher.get(f"/v1/evaluation-runs/{detail['id']}").status_code == 403
-    # ... ama KENDI versiyonu uzerinden dosyasini indirebilir.
+    # ... but can it download the file through ITS OWN version?
     response = researcher.get(
         f"/v1/model-versions/{qa_models['clf_version_id']}/download-url",
         params={"path": path, "bucket": "artifacts"},
@@ -555,8 +556,8 @@ def test_download_url_is_scoped_to_version(
 def test_version_from_foreign_run_is_rejected(
     admin: Api, researcher: Api, qa_models: dict[str, Any], foreign: dict[str, Any]
 ) -> None:
-    """Yonetici yabanci projede kucuk bir GERCEK egitim kosar; arastirmaci o kosuyu
-    kendi modeline versiyon olarak baglamaya calisir."""
+    """The admin runs a small REAL training in a foreign project; the researcher tries to
+    attach that run to their own model as a version."""
     project_id = foreign["project"]["id"]
     dataset = _upload_dataset(
         admin,
@@ -581,9 +582,9 @@ def test_version_from_foreign_run_is_rejected(
     foreign["run_id"] = done["run"]["id"]
     assert done["status"] == "completed", done.get("error_message")
     try:
-        # Arastirmaci yabanci kosuyu goremez ...
+        # The researcher cannot see the foreign run ...
         assert researcher.get(f"/v1/runs/{done['run']['id']}").status_code == 403
-        # ... ama kendi modeline versiyon olarak baglayabiliyor mu?
+        # ... but can they attach it to their own model as a version?
         response = researcher.post(
             "/v1/model-versions",
             json={
@@ -603,7 +604,7 @@ def test_version_from_foreign_run_is_rejected(
                     params={"path": weights[0]["path"], "bucket": weights[0]["bucket"]},
                 )
                 foreign["download_status"] = link.status_code
-            # Kanit toplandi; baglanti arsivlenir.
+            # Evidence collected; the link is archived.
             researcher.post(
                 f"/v1/model-versions/{stolen['id']}/status", json={"status": "archived"}
             )
@@ -623,20 +624,20 @@ def test_version_from_foreign_run_is_rejected(
                 )
 
 
-# --- Silinmis checkpoint -----------------------------------------------------
+# --- Deleted checkpoint ------------------------------------------------------
 
 
 def test_zz_deleted_checkpoint_blocks_export_and_publish(
     researcher: Api, admin: Api, qa_models: dict[str, Any]
 ) -> None:
-    """Son test: agirliklar silinir (disk) ve engeller dogrulanir.
+    """Last test: the weights are deleted (disk) and the blocks are verified.
 
-    Canli versiyonun agirligi silinemez; versiyon arsivlenir, en iyi checkpoint
-    acik onayla (`allow_best`) silinir. Sonra export, yayin ve degerlendirme
-    "checkpoint silinmis" ile reddedilmeli.
+    The weights of a live version cannot be deleted; the version is archived, the best
+    checkpoint is deleted with explicit approval (`allow_best`). Then export, publish and
+    evaluation must be rejected with "checkpoint deleted".
 
-    `AKORT_QA_KEEP_CHECKPOINTS=1` ile atlanir (gelistirme sirasinda yeniden
-    kullanmak icin).
+    Skipped with `AKORT_QA_KEEP_CHECKPOINTS=1` (to reuse them during
+    development).
     """
     if keep_checkpoints():
         pytest.skip("checkpoint'ler korunuyor")
@@ -649,12 +650,12 @@ def test_zz_deleted_checkpoint_blocks_export_and_publish(
     step = next(row["step"] for row in rows if row["id"] == source)
     confirm = {"confirm_name": f"step-{step}", "reason": "QA: arsivli versiyonun alani"}
 
-    # Canli versiyonun agirligi silinmez (acik onayla bile).
+    # The weights of a live version are not deleted (not even with explicit approval).
     refused = admin.post(
         f"/v1/checkpoints/{source}/delete", params={"allow_best": "true"}, json=confirm
     )
     assert refused.status_code == 409 and refused.json()["code"] == "checkpoint_in_use"
-    # Versiyon arsivlenince engel kalkar; en iyi checkpoint yalnizca acik onayla.
+    # Once the version is archived the block is lifted; the best checkpoint only with approval.
     admin.ok(
         admin.post(
             f"/v1/model-versions/{version}/archive",
@@ -686,7 +687,7 @@ def test_zz_deleted_checkpoint_blocks_export_and_publish(
     assert response.status_code == 409
     files = researcher.ok(researcher.get(f"/v1/model-versions/{version}/files"))
     assert all(f["artifact_type"] != "checkpoint" for f in files["files"])
-    # Degerlendirme de tiklama aninda reddedilir (kuyruga girmez).
+    # Evaluation is also rejected at click time (it does not enter the queue).
     sft_suite = create_suite(
         researcher,
         qa_models["project_id"],

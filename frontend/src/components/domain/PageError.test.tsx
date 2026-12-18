@@ -10,10 +10,10 @@ import { createTestQueryClient, renderWithProviders } from '@/test/utils'
 import { PageError } from './PageError'
 
 /**
- * Gercek hata (BUG-ui-5): `/app/runs/not-a-uuid` sunucudan 422 aliyor ve
- * sayfa "Beklenmeyen bir hata olustu / Gonderilen veri gecerli degil" +
- * "Tekrar dene" gosteriyordu. Gecersiz kimlik "bulunamadi" demektir; tekrar
- * denemek hicbir zaman ise yaramaz, listeye donmek yarar.
+ * Real bug (BUG-ui-5): `/app/runs/not-a-uuid` got a 422 from the server and
+ * the page showed "Beklenmeyen bir hata olustu / Gonderilen veri gecerli degil" +
+ * "Tekrar dene". An invalid id means "not found"; retrying never helps,
+ * going back to the list does.
  */
 
 const pathError = new ApiError(422, {
@@ -100,7 +100,7 @@ describe('PageError', () => {
     renderWithProviders(<PageError error={serverError} onRetry={onRetry} />, {
       route: '/app/runs/x',
     })
-    // internal_error'un sunucu metni geneldir; yerellestirilmis baslik bir kez yazilir.
+    // internal_error's server text is generic; the localized title is written once.
     expect(screen.getAllByText(en.errors.unknown)).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: en.app.retry }))
     expect(onRetry).toHaveBeenCalledTimes(1)

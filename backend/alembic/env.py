@@ -1,7 +1,7 @@
-"""Alembic ortami (async engine).
+"""Alembic environment (async engine).
 
-Sema yalnizca migration'larla degisir; `Base.metadata.create_all()` hicbir
-yerde cagrilmaz (Bolum 0.2).
+The schema changes only through migrations; `Base.metadata.create_all()` is
+never called anywhere (Section 0.2).
 """
 
 from __future__ import annotations
@@ -23,12 +23,12 @@ if config.config_file_name is not None:
 config.set_main_option("sqlalchemy.url", settings.database_url)
 target_metadata = Base.metadata
 
-# Ayni anda iki `alembic upgrade` (API giris betigi + elle `make migrate`, ya da iki
-# API kopyasi) ayni migration'i iki kez uygulamaya calisiyordu. Canli (Mac,
-# 2026-10-25): ikincisi `DuplicateColumnError` ile dustu, dagitim betigi orada durdu.
-# Oturum duzeyi kilit: CONCURRENTLY indeksler (0019) autocommit blogunda commit
-# eder; islem duzeyi kilit orada birakilirdi. Ikinci surec kilidi bekler, surumu
-# kilitten SONRA okur ve yapacak is bulmaz.
+# Two concurrent `alembic upgrade` runs (API entrypoint + manual `make migrate`, or two
+# API replicas) tried to apply the same migration twice. Live (Mac,
+# 2026-10-25): the second one failed with `DuplicateColumnError` and the deploy script
+# stopped there. Session-level lock: CONCURRENTLY indexes (0019) commit in an
+# autocommit block; a transaction-level lock would be released there. The second
+# process waits for the lock, reads the version AFTER the lock and finds nothing to do.
 MIGRATION_LOCK_ID = 0x44415649  # "DAVI"
 
 
@@ -48,8 +48,8 @@ def do_run_migrations(connection: Connection) -> None:
     locked = connection.dialect.name == "postgresql"
     if locked:
         connection.execute(text("SELECT pg_advisory_lock(:id)"), {"id": MIGRATION_LOCK_ID})
-        # Kilidi alan sorgunun actigi islem kapanir; kilit oturumda kalir ve
-        # migration'lar Alembic'in kendi isleminde kosar.
+        # The transaction opened by the lock query closes; the lock stays on the session
+        # and the migrations run in Alembic's own transaction.
         connection.commit()
     context.configure(
         connection=connection,

@@ -1,4 +1,4 @@
-"""Model semalari (taban katalog, ince ayarli model, versiyon, kart)."""
+"""Model schemas (base catalog, fine-tuned model, version, card)."""
 
 from __future__ import annotations
 
@@ -28,19 +28,19 @@ class BaseModelOut(ORMModel):
     license: str | None = None
     requires_hf_token: bool
     supported_quantizations: list[Any] = Field(default_factory=list)
-    # OKUMA ANINDA hesaplanir: dogrulamanin yapildigi GPU (verified_gpu_model)
-    # bu makinenin hizlandiricisiyla ayni mi. Kayittaki ayni adli sutun
-    # yalnizca "bir olcum kaydi var" demektir (bkz. `is_verified`).
+    # Computed AT READ TIME: whether the GPU the verification was done on
+    # (verified_gpu_model) is this machine's accelerator. The column with the same
+    # name in the record only means "there is a measurement record" (see `is_verified`).
     is_verified_on_this_gpu: bool
-    # Herhangi bir donanimda olculmus bir dogrulama kaydi var mi. Hangi
-    # donanimda oldugu `verified_gpu_model` alanindadir.
+    # Whether there is a verification record measured on any hardware. Which
+    # hardware is in the `verified_gpu_model` field.
     is_verified: bool = False
-    # Dogrulamanin ait oldugu GPU. Arayuz "bu GPU" iddiasini yalnizca
-    # calisilan dugumle eslestiginde kurar.
+    # The GPU the verification belongs to. The UI makes the "this GPU" claim only
+    # when it matches the node in use.
     verified_gpu_model: str | None = None
     notes: str | None = None
-    # Kaynak (hf | local | ollama | upload) ve agirlik bicimi (hf | gguf). GGUF
-    # yalnizca cikarim oturumunda (llama.cpp) sunulur; egitilemez.
+    # Source (hf | local | ollama | upload) and weight format (hf | gguf). GGUF
+    # is served only in an inference session (llama.cpp); it cannot be trained.
     source: str = "hf"
     weights_format: str = "hf"
     weights_bytes: int | None = None
@@ -60,7 +60,7 @@ class BaseModelDetail(BaseModelOut):
 
 
 class HubImportRequest(BaseModel):
-    """Hugging Face repo kimligi. Komut degil, veri."""
+    """Hugging Face repo id. Data, not a command."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -68,7 +68,7 @@ class HubImportRequest(BaseModel):
 
 
 class HubImportPreview(BaseModel):
-    """Kataloga ne yazilacaginin ONIZLEMESI. Hicbir sey kaydedilmez."""
+    """PREVIEW of what will be written to the catalog. Nothing is saved."""
 
     key: str
     display_name: str
@@ -88,23 +88,23 @@ class HubImportPreview(BaseModel):
     license_url: str | None = None
     requires_hf_token: bool = False
     supported_quantizations: list[str] = Field(default_factory=list)
-    # Repodan okunan ham bilgi: indirme sayisi, etiketler, son degisiklik.
+    # Raw data read from the repo: download count, tags, last modified.
     hub: dict[str, Any] = Field(default_factory=dict)
-    # Ayni `key` zaten katalogdaysa arayuz uzerine yazmayi teklif eder.
+    # If the same `key` is already in the catalog, the UI offers to overwrite.
     already_exists: bool = False
-    # VRAM hesabi icin eksik olan alanlar; bos degilse hesaplayici calismaz.
+    # Fields missing for the VRAM calculation; if not empty, the calculator does not run.
     missing_for_vram: list[str] = Field(default_factory=list)
 
 
 class BaseModelCreate(BaseModel):
-    """Onaylanmis onizleme kataloga yazilir."""
+    """The confirmed preview is written to the catalog."""
 
     model_config = ConfigDict(extra="forbid")
 
     repo_id: str = Field(min_length=2, max_length=200)
     display_name: str | None = Field(default=None, max_length=200)
     notes: str | None = Field(default=None, max_length=2000)
-    # Ayni anahtar varsa alanlari tazelemek icin acikca istenmeli.
+    # If the same key exists, refreshing its fields must be requested explicitly.
     overwrite: bool = False
 
 
@@ -136,8 +136,8 @@ class ModelVersionOut(ORMModel):
     source_checkpoint_id: uuid.UUID | None = None
     status: str
     metrics_snapshot_json: dict[str, Any] = Field(default_factory=dict)
-    # Birincil metrik {key, value, lower_is_better}: sunucuda belirlenir.
-    # Eskiden arayuz ilk anahtari gosteriyordu (Registry'de "epoch 3,00").
+    # Primary metric {key, value, lower_is_better}: decided on the server.
+    # The UI used to show the first key ("epoch 3.00" in the Registry).
     primary_metric: dict[str, Any] | None = None
     is_mock: bool
     promoted_at: datetime | None = None
@@ -155,13 +155,13 @@ class ModelVersionDetail(ModelVersionOut):
 
 
 class ModelVersionCreate(BaseModel):
-    """Kosudan model versiyonu.
+    """Model version from a run.
 
-    Model iki yoldan biriyle secilir: mevcut modelin kimligi
-    (`fine_tuned_model_id`) ya da bir ad (`model_name`). Ad verilirse ayni
-    projede o adda model yoksa olusturulur; gorev tipi ve modalite kosunun
-    sablonundan alinir. Egitimden once "uretilecek model adi" yazilmamis bir
-    kosu eskiden registry'ye hic giremiyordu.
+    The model is chosen in one of two ways: the id of an existing model
+    (`fine_tuned_model_id`) or a name (`model_name`). If a name is given and no
+    model with that name exists in the same project, it is created; the task type
+    and modality are taken from the run's template. A run without a "model name
+    to produce" written before training could never get into the registry before.
     """
 
     fine_tuned_model_id: uuid.UUID | None = None
@@ -191,22 +191,23 @@ class ModelVersionCreate(BaseModel):
 
 class StatusChangeRequest(BaseModel):
     status: ModelVersionStatus
-    # Gold set kapisi basarisizken zorlamak icin gerekce zorunludur (12.4).
+    # A reason is required to force it while the gold set gate fails (12.4).
     override_reason: str | None = Field(default=None, max_length=1000)
 
 
 class PromoteGateResult(BaseModel):
     allowed: bool
     reason: str
-    # `reason`in kodlu cumleleri ({code, params}), sirasiyla. Arayuz gerekceyi
-    # `promoteGate.<kod>`dan kendi dilinde kurar; `reason` ASCII Turkce yedektir.
+    # Coded sentences of `reason` ({code, params}), in order. The UI builds the
+    # reason in its own language from `promoteGate.<code>`; `reason` is the ASCII
+    # Turkish fallback.
     reason_parts: list[dict[str, Any]] = Field(default_factory=list)
     gold_suite_id: uuid.UUID | None = None
     candidate_metrics: dict[str, Any] = Field(default_factory=dict)
     incumbent_metrics: dict[str, Any] = Field(default_factory=dict)
     comparison: dict[str, Any] = Field(default_factory=dict)
     requires_override: bool = False
-    # Uyum dosyasinin eksik maddeleri. Bos ise dosya tam.
+    # Missing items of the compliance file. If empty, the file is complete.
     dossier: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -279,7 +280,7 @@ class ExportJobOut(ORMModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def failure(self) -> FailureOut | None:
-        """Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez)."""
+        """Code of the error summary and the SEPARATE raw output (`error_message` is unchanged)."""
         return failure_out(EXPORT, self.error_message, self.error_code)
 
 
@@ -289,11 +290,11 @@ class ExportJobDetail(ExportJobOut):
     artifacts: list[FileNode] = Field(default_factory=list)
 
 
-# --- Yerel modeller (GitHub #4) -------------------------------------------------
+# --- Local models (GitHub #4) ---------------------------------------------------
 
 
 class LocalModelRootOut(BaseModel):
-    """Taranan kok: yerel model dizini ya da Ollama deposu."""
+    """Scanned root: the local model directory or the Ollama store."""
 
     source: str
     path: str
@@ -301,7 +302,7 @@ class LocalModelRootOut(BaseModel):
 
 
 class LocalModelCandidateOut(BaseModel):
-    """Kataloga eklenebilecek yerel model (dosya bilgisi; agirlik okunmaz)."""
+    """Local model that can be added to the catalog (file info; weights are not read)."""
 
     path: str
     format: str
@@ -309,22 +310,23 @@ class LocalModelCandidateOut(BaseModel):
     name: str
     size_bytes: int
     file_count: int
-    # Ayni yolla katalogda kayit varsa onun kimligi.
+    # If there is a record with the same path in the catalog, its id.
     imported_base_model_id: uuid.UUID | None = None
 
 
 class LocalModelListOut(BaseModel):
-    # Hicbir kok tanimli degilse kapali: arayuz kurulum adimini soyler.
+    # Off if no root is defined: the UI shows the setup step.
     enabled: bool
     roots: list[LocalModelRootOut] = Field(default_factory=list)
     candidates: list[LocalModelCandidateOut] = Field(default_factory=list)
-    # Yukleme yapilabilir mi (yazilabilir yerel model dizini var mi).
+    # Whether uploads are possible (whether a writable local model directory exists).
     uploads_enabled: bool = False
     truncated: bool = False
 
 
 class LocalModelPathRequest(BaseModel):
-    """Sunucudaki mutlak yol. Komut degil, veri: tanimli koklerin disi reddedilir."""
+    """Absolute path on the server. Data, not a command: paths outside the defined roots
+    are rejected."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -338,7 +340,7 @@ class LocalModelImportRequest(LocalModelPathRequest):
 
 
 class LocalModelPreview(BaseModel):
-    """Kataloga ne yazilacaginin ONIZLEMESI. Hicbir sey kaydedilmez."""
+    """PREVIEW of what will be written to the catalog. Nothing is saved."""
 
     key: str
     display_name: str
@@ -351,7 +353,7 @@ class LocalModelPreview(BaseModel):
     modality: str
     task_types: list[str] = Field(default_factory=list)
     param_count: int
-    # Safetensors basligi okunamadiysa boyut / dtype baytindan tahmin.
+    # If the safetensors header could not be read, estimated from size / dtype bytes.
     param_count_estimated: bool = False
     context_length: int
     hidden_size: int | None = None
@@ -363,7 +365,7 @@ class LocalModelPreview(BaseModel):
     license_url: str | None = None
     has_chat_template: bool = False
     missing_for_vram: list[str] = Field(default_factory=list)
-    # Kodlar (arayuz `localModels.warnings.<kod>`): param_count_estimated,
+    # Codes (UI `localModels.warnings.<code>`): param_count_estimated,
     # no_chat_template.
     warnings: list[str] = Field(default_factory=list)
     gguf: dict[str, Any] | None = None
@@ -373,7 +375,8 @@ class LocalModelPreview(BaseModel):
 class LocalUploadFileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Klasor ici goreli yol (or. `tokenizer_config.json`, `model-00001-of-00002.safetensors`).
+    # Relative path inside the folder (e.g. `tokenizer_config.json`,
+    # `model-00001-of-00002.safetensors`).
     path: str = Field(min_length=1, max_length=400)
     size_bytes: int = Field(ge=0, le=2**40)
 
@@ -396,7 +399,7 @@ class LocalUploadStatus(BaseModel):
     name: str
     format: str
     files: list[LocalUploadFileOut]
-    # Istemcinin gonderecegi parca boyutu (bayt).
+    # Chunk size (bytes) the client will send.
     chunk_bytes: int
     complete: bool
 
@@ -407,14 +410,14 @@ class LocalUploadChunkOut(BaseModel):
 
 
 class LocalUploadComplete(BaseModel):
-    """Yukleme taramaya acildi; bu yol incelenip kataloga eklenir."""
+    """The upload was opened for scanning; this path is inspected and added to the catalog."""
 
     path: str
     format: str
 
 
 class BaseModelDeleteOut(BaseModel):
-    # Kullanimdaysa (egitim, oturum, versiyon) kayit silinmez, devre disi kalir.
+    # If in use (training, session, version) the record is not deleted, it is disabled.
     deleted: bool
     disabled: bool
     files_deleted: bool

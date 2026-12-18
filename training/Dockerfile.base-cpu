@@ -1,5 +1,5 @@
-# CPU-only egitim temel image'i (tablo sablonlari).
-# CUDA temel image'i ~8 GB'dir; GPU gerektirmeyen sablonlar icin bu israftir.
+# CPU-only training base image (tabular templates).
+# The CUDA base image is ~8 GB; that is a waste for templates that need no GPU.
 FROM python:3.11-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
@@ -14,8 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Ortak sozlesme kutuphanesi. `callbacks.py` transformers'a baglidir ve bu
-# image'da yoktur; CPU sablonlari Reporter'i dogrudan kullanir.
+# Shared contract library. `callbacks.py` depends on transformers, which this
+# image does not have; CPU templates use Reporter directly.
 COPY training/common /app/common
 COPY backend/app/services/metrics_compute.py /app/common/metrics.py
 
@@ -25,7 +25,7 @@ USER trainer
 
 WORKDIR /workspace
 
-# Commit etiketi (org.opencontainers.image.revision) BURADA YOK: taban hicbir
-# zaman kosmaz ve her commit'te degisen etiket tabanin kimligini degistirip
-# butun alt imajlarin pip katmanlarini yeniden kurdururdu. Etiketi kosan
-# imajlar tasir.
+# The commit label (org.opencontainers.image.revision) is NOT here: the base
+# never runs, and a label that changes on every commit would change the base's
+# identity and force every child image to reinstall its pip layers. The images
+# that run carry the label.

@@ -1,20 +1,21 @@
-"""Gomme ve yeniden siralama oturumunun motoru (Belgelerle sohbet).
+"""Engine for the embedding and reranking session (Chat with documents).
 
-RAG indeksi bu dizindeki `embed.py` ile, sentence-transformers'la uretilir.
-Sohbet sirasindaki sorgunun gommesi AYNI kutuphane ve ayni kodla
-hesaplanmalidir; baska bir motor (or. vLLM'in gomme uygulamasi) havuzlama ya
-da normalizasyonda ufak farkla indeksle uyusmayan vektor uretebilir ve
-getirme sessizce kotulesir. Bu yuzden NVIDIA'da da bu betik rag-index
-imajinda kosar.
+The RAG index is produced by `embed.py` in this directory, with
+sentence-transformers. The query embedding during chat must be computed
+with the SAME library and the same code; another engine (e.g. vLLM's
+embedding implementation) can produce vectors that do not match the index
+because of a small difference in pooling or normalization, and retrieval
+silently degrades. That is why this script runs in the rag-index image on
+NVIDIA too.
 
 `config.json` (backend/app/workers/inference_runner.py):
   pooling_mode        "embed" | "rerank"
-  served_model_name   istemcilerin `model` alani
-  base_model_ref      Hub kimligi ya da yolu
-  checkpoint_prefix   kayit defterindeki ince ayarli versiyonun agirliklari
-  host / port         dinlenecek adres
+  served_model_name   the clients' `model` field
+  base_model_ref      Hub id or path
+  checkpoint_prefix   weights of the fine-tuned version in the registry
+  host / port         address to listen on
 
-Uclar (OpenAI ve vLLM'in yeniden siralama bicimi):
+Endpoints (OpenAI and vLLM's rerank format):
   GET  /health, GET /v1/models
   POST /v1/embeddings  {"input": str | [str], "normalize": bool,
                         "encoding_format": "float" | "base64"}
@@ -46,7 +47,7 @@ def log(message: str) -> None:
 
 
 class RequestError(Exception):
-    """Istemcinin hatasi (400)."""
+    """Client error (400)."""
 
 
 def device() -> str:
@@ -60,10 +61,11 @@ def device() -> str:
 
 
 def resolve_model(spec: dict[str, Any]) -> str:
-    """Yuklenecek model: ince ayarli versiyonun indirilen dizini ya da Hub kimligi.
+    """Model to load: the downloaded directory of the fine-tuned version, or a Hub id.
 
-    Istenen versiyon inmezse taban modele DUSULMEZ: baska bir modelin
-    vektorleri indeksle eslesmez, getirme sessizce bozulur.
+    If the requested version does not download, there is NO fallback to the
+    base model: another model's vectors do not match the index, and
+    retrieval silently breaks.
     """
     prefix = spec.get("checkpoint_prefix")
     base = spec.get("base_model_ref")
@@ -76,7 +78,7 @@ def resolve_model(spec: dict[str, Any]) -> str:
     if not count:
         raise RuntimeError(f"Checkpoint indirilemedi: {prefix}. Taban modele dusulmedi.")
     log(f"Checkpoint indirildi: {count} dosya ({prefix}).")
-    # sentence-transformers dizini (`modules.json`) ya da duz model (`config.json`).
+    # A sentence-transformers directory (`modules.json`) or a plain model (`config.json`).
     for marker in ("modules.json", "config.json"):
         found = sorted(target.rglob(marker))
         if found:
@@ -85,9 +87,10 @@ def resolve_model(spec: dict[str, Any]) -> str:
 
 
 def encode_vector(vector: Any, encoding: str) -> list[float] | str:
-    """OpenAI bicimi: duz liste ya da float32 (little-endian) baytlarin base64'u.
+    """OpenAI format: a plain list, or base64 of float32 (little-endian) bytes.
 
-    openai istemcisi `encoding_format` verilmezse base64 ister ve kendisi cozer.
+    The openai client asks for base64 when `encoding_format` is not given and
+    decodes it itself.
     """
     values = [float(v) for v in vector]
     if encoding == "base64":
@@ -212,7 +215,7 @@ def make_handler(engine: PoolingEngine) -> type[BaseHTTPRequestHandler]:
                 self._json(400, {"error": {"message": str(exc), "type": "invalid_request_error"}})
             except ValueError:
                 self._json(400, {"error": {"message": "Gecersiz JSON."}})
-            except Exception as exc:  # motor hatasi: istemci nedenini gorsun
+            except Exception as exc:  # engine error: let the client see the cause
                 log(f"istek hatasi: {type(exc).__name__}: {exc}")
                 self._json(500, {"error": {"message": f"{type(exc).__name__}: {exc}"[:500]}})
 

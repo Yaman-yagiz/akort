@@ -1,12 +1,12 @@
-"""Sinir matrisi: model boyu x nicemleme x dizi uzunlugu x batch, platform uzerinden.
+"""Limits matrix: model size x quantization x sequence length x batch, through the platform.
 
-Her hucre kisa bir egitim isidir (paketleme acik: her blok tam `max_seq_length`
-token'dir, yani en kotu durum bellegi olculur). Kaydedilen: on kontrolun karari ve
-tahmini, isin durumu, tepe bellek (birlesik bellekte egitim sureci dahil), host
-tepesi, token/s, sure ve hucre boyunca en dusuk bos bellek. OOM sonrasi platformun
-otomatik dusurdugu yeniden deneme iptal edilir: matris hucrenin kendisini olcer.
-Sonuclar `limits.json`'a her hucreden sonra yazilir; yarida kalan kosu kaldigi
-yerden devam eder.
+Each cell is a short training job (packing on: every block is exactly `max_seq_length`
+tokens, so the worst-case memory is measured). Recorded: the preflight's decision and
+estimate, the job status, peak memory (including the training process on unified
+memory), host peak, tokens/s, duration and the lowest free memory during the cell.
+The retry that the platform automatically scales down after an OOM is cancelled: the
+matrix measures the cell itself. Results are written to `limits.json` after every
+cell; an interrupted run continues where it left off.
 
   python limits.py --backend backend --state $BENCH/state.json [--only 7b]
 """
@@ -30,7 +30,7 @@ MODELS = {
     "14b": "Qwen/Qwen2.5-14B-Instruct",
     "32b": "Qwen/Qwen2.5-32B-Instruct",
 }
-# (model, nicemleme, dizi uzunlugu, batch)
+# (model, quantization, sequence length, batch)
 CELLS = [
     ("1.5b", "none", 4096, 1),
     ("1.5b", "none", 4096, 4),
@@ -84,7 +84,7 @@ def run_cell(client: Any, state: dict[str, Any], base_ids: dict[str, str], cell:
         "train_on_completions_only": False,
         "sample_every_n_steps": 0,
         "eval_every_n_steps": 1000,
-        # Karsilastirilabilirlik: butun hucreler ayni arka uc (Unsloth imaji kurulu).
+        # Comparability: all cells use the same backend (the Unsloth image is installed).
         "training_backend": "hf",
     }
     body = {
@@ -164,7 +164,7 @@ def run_cell(client: Any, state: dict[str, Any], base_ids: dict[str, str], cell:
         estimate_mb=(detail.get("vram_estimate_json") or {}).get("total_mb"),
         min_mem_available_mb=low["mb"],
     )
-    # Platformun OOM sonrasi actigi kucultulmus yeniden deneme matrisin parcasi degil.
+    # The scaled-down retry the platform opens after an OOM is not part of the matrix.
     jobs = platform_arm.items(
         client.ok(
             client.get("/v1/training/jobs", params={"project_id": state["project_id"], "limit": 10})

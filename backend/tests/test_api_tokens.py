@@ -1,4 +1,4 @@
-"""Kapsamli API token'lari: saklanmaz, kapali baslar, yonetici olmaz."""
+"""Scoped API tokens: not stored, start closed, never admin."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from .conftest import requires_docker
 
 
 def test_every_router_tag_is_classified_for_tokens() -> None:
-    """Yeni bir router eklenip siniflandirilmazsa bu test DUSER.
+    """This test FAILS if a new router is added without being classified.
 
-    Siniflandirilmamis etiket zaten kapali baslar (token ile yazma yok);
-    ama sessiz kalmamali: yeni bir alanin token politikasi bilincli bir
-    karar olmali.
+    An unclassified tag already starts closed (no writes with a token);
+    but it must not stay silent: a new area's token policy must be a
+    deliberate decision.
     """
     from app.main import app
 
@@ -37,7 +37,7 @@ def test_reads_need_read_and_writes_need_their_own_scope() -> None:
     assert api_tokens.required_scope("GET", ["training"]) == api_tokens.READ
     assert api_tokens.required_scope("POST", ["training"]) == api_tokens.TRAINING_WRITE
     assert api_tokens.required_scope("POST", ["models"]) == api_tokens.MODELS_WRITE
-    # Salt okunur etiketlerde token ile yazma yok.
+    # No writes with a token on read-only tags.
     assert api_tokens.required_scope("PATCH", ["projects"]) is None
 
 
@@ -73,7 +73,7 @@ async def test_the_token_is_shown_once_and_never_listed(
     mine = next(t for t in listed if t["id"] == created["id"])
     assert "token" not in mine
     assert mine["prefix"] == created["prefix"]
-    # Veritabaninda da yalnizca ozet durur.
+    # In the database too only the digest is kept.
     from app.db.session import session_scope
     from app.models.enterprise import ApiToken
     from sqlalchemy import select
@@ -104,7 +104,7 @@ async def test_a_read_token_reads_but_cannot_start_training(
 async def test_a_token_cannot_manage_users_or_tokens(
     client: Any, admin_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Sizan bir token kimlik yuzeyine dokunamaz - yoneticininki bile."""
+    """A leaked token cannot touch the identity surface - not even an admin's."""
     token = (await _create(client, admin_headers, ["read", "training:write"]))["token"]
     headers = {"Authorization": f"Bearer {token}"}
     for method, path in (

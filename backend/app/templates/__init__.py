@@ -1,4 +1,4 @@
-"""Egitim sablonu registry'si."""
+"""Training template registry."""
 
 from app.templates.base import (
     TemplateSpec,

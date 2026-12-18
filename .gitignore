@@ -7,7 +7,7 @@ venv/
 .mypy_cache/
 .ruff_cache/
 .coverage
-# Alt sureclerin kapsama verisi; pytest-cov kosu sonunda birlestirir.
+# Coverage data of subprocesses; pytest-cov combines it at the end of the run.
 .coverage.*
 htmlcov/
 *.egg-info/
@@ -26,10 +26,10 @@ coverage/
 # Data & artifacts
 /data/
 /volumes/
-# make scan-images ciktisi (imajlarin SBOM'u; her taramada yeniden uretilir).
+# make scan-images output (SBOM of the images; regenerated on every scan).
 /sbom/
 *.gguf
-# Kalip export Dockerfile'ini da yakaliyordu; dosya depoya hic girmemisti.
+# The pattern also caught the export Dockerfile; the file never made it into the repo.
 !training/export/Dockerfile.gguf
 *.safetensors
 *.bin
@@ -38,15 +38,15 @@ coverage/
 .DS_Store
 .ruff_cache/
 
-# tsc -b artiklari (typecheck build modunda kosar)
+# tsc -b leftovers (typecheck runs in build mode)
 *.tsbuildinfo
 
-# Yedekler kullanici verisi icerir (veritabani dokumu); depoya girmez.
+# Backups hold user data (database dump); they stay out of the repo.
 backups/
-# Gecis betiginin .env yedekleri (sir icerir)
+# .env backups of the migration script (they hold secrets)
 .env.bak-*
-# Uc kapsama olcumu (make api-coverage)
+# Endpoint coverage measurement (make api-coverage)
 /.api-hits*.json
-# Claude Code ajan calisma kopyalari (git worktree); izlenmezse imaj revizyonu
-# "-dirty" etiketlenir (scripts/git_revision.sh).
+# Claude Code agent working copies (git worktree); if not ignored, the image revision
+# is tagged "-dirty" (scripts/git_revision.sh).
 /.claude/worktrees/

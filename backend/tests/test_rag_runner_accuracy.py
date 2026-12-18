@@ -1,12 +1,12 @@
-"""RAG isleri (indeksleme, degerlendirme): olcum dogrulugu.
+"""RAG jobs (indexing, evaluation): measurement accuracy.
 
-- BUG-rag-6: top_k'dan buyuk k icin metrik raporlaniyordu (top_k=2 iken
-  precision@5 = bulunan/5); top_k=20/100 iken @10 hic yoktu.
-- BUG-rag-7 (worker payi): parcalar "passage", sorgular "query" rolunde
-  gomulur; sorgular INDEKSIN kaydedilen politikasiyla gomulur.
-- Eksik ozellik: kesilen parca sayisi indeks kaydina yazilir ve API'de gorunur.
-- BUG-rag-14: hata mesaji konteyner ciktisinin BASINI tutuyor, son satirdaki
-  asil istisnayi kaybediyordu; indeksleme isi icin "Egitim" diyordu.
+- BUG-rag-6: metrics were reported for k larger than top_k (with top_k=2,
+  precision@5 = found/5); with top_k=20/100 there was no @10 at all.
+- BUG-rag-7 (worker share): chunks are embedded in the "passage" role, queries in
+  the "query" role; queries are embedded with the INDEX's stored policy.
+- Missing feature: the truncated chunk count is written to the index record and shown in the API.
+- BUG-rag-14: the error message kept the START of the container output and lost the
+  actual exception on the last line; for an indexing job it said "Egitim".
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import pytest
 
 from .conftest import requires_docker
 
-# --- k kumesi -----------------------------------------------------------------
+# --- k set --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -41,7 +41,7 @@ def test_metric_cutoffs_never_exceed_the_retrieved_depth(top_k: int, expected: l
     assert metric_k_values(top_k) == expected
 
 
-# --- Hata mesaji -------------------------------------------------------------
+# --- Error message -----------------------------------------------------------
 
 ROOT_CAUSE = (
     "OSError: qa-yok/boyle-bir-model-yok-rag-7781 is not a local folder and is not a valid "
@@ -80,7 +80,7 @@ def test_failure_message_leads_with_the_root_cause() -> None:
 
     tail = tail_of(_long_failure_log())
     header = "Indeksleme konteyneri 1 koduyla sonlandi: calisma zamani hatasi."
-    # Onceki bicim: cikti mesajin ICINDE ve kesme BASTAN; kok neden kayboluyordu.
+    # Old format: output INSIDE the message and truncated from the START; the root cause was lost.
     old_style = ContainerFailure(f"{header}\n--- konteyner ciktisi ---\n{tail}")
     assert ROOT_CAUSE not in f"{type(old_style).__name__}: {old_style}"[:4000]
 
@@ -88,7 +88,7 @@ def test_failure_message_leads_with_the_root_cause() -> None:
     assert message.startswith(f"Kok neden: {ROOT_CAUSE}")
     assert header in message
     assert len(message) <= ERROR_MESSAGE_CHARS
-    # Ciktinin SONU korunur (bas degil).
+    # The END of the output is kept (not the start).
     assert message.endswith(tail[-200:])
 
 
@@ -110,7 +110,7 @@ def test_root_cause_is_the_last_exception_line() -> None:
 
 
 class _FailingProvider:
-    """Cikis kodu 1 ile biten, verilen satirlari basan sahte saglayici."""
+    """A fake provider that prints the given lines and ends with exit code 1."""
 
     def __init__(self, lines: list[str]) -> None:
         self.lines = lines
@@ -158,7 +158,7 @@ async def test_a_failed_indexing_container_is_named_as_indexing(
     assert message.startswith(f"Kok neden: {ROOT_CAUSE}")
 
 
-# --- Worker uctan uca (DB) -----------------------------------------------------
+# --- Worker end to end (DB) ----------------------------------------------------
 
 N_CHUNKS = 30
 DIMS = 6
@@ -319,7 +319,7 @@ async def test_index_build_records_the_prefix_policy_and_truncation(
         assert info["truncated_chunk_count"] == 7
         assert info["chunk_count"] == N_CHUNKS
 
-        # Gorunur olmali: API yanitinda ust duzey alanlar.
+        # Must be visible: top-level fields in the API response.
         response = await client.get(
             f"/api/v1/rag/corpora/{setup['corpus_id']}/indexes", headers=researcher_headers
         )
@@ -339,7 +339,7 @@ async def test_index_build_records_the_prefix_policy_and_truncation(
 async def test_unmeasured_index_reports_null_not_zero(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Bu surumden once kurulmus indeks: kesme olculmedi -> None, 0 degil."""
+    """An index built before this release: truncation was not measured -> None, not 0."""
     setup = await _setup(seeded["project_id"], embedding_info={})
     try:
         response = await client.get(
@@ -404,7 +404,7 @@ async def test_evaluation_reports_only_retrieved_ranks_and_uses_the_index_policy
             per_query = list(evaluation.per_query_json)
         ks = sorted({int(key.split("@")[1]) for key in metrics if "@" in key})
         assert ks == expected_ks, sorted(metrics)
-        # Tam arama: her sorgu top_k sonucla doner.
+        # Exact search: every query returns top_k results.
         assert all(len(entry["retrieved"]) == top_k for entry in per_query)
         assert metrics["evaluated_queries"] == 2.0
     finally:
@@ -416,7 +416,7 @@ async def test_evaluation_reports_only_retrieved_ranks_and_uses_the_index_policy
 async def test_queries_of_a_legacy_index_stay_unprefixed(
     monkeypatch: pytest.MonkeyPatch, seeded: dict[str, Any]
 ) -> None:
-    """Kaydi olmayan indeks oneksiz gomulmustur; sorgular da oneksiz gomulmeli."""
+    """An index with no record was embedded without a prefix; queries must be too."""
     from app.workers import rag_runner
 
     setup = await _setup(seeded["project_id"], embedding_info={})

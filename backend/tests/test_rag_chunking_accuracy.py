@@ -1,9 +1,9 @@
-"""Parcalama dogrulugu: canli QA'da bulunan hatalarin birim testleri.
+"""Chunking accuracy: unit tests for bugs found in live QA.
 
-Her test bir BUG kimligine baglidir (bkz. canli test `tests_live/test_live_rag.py`).
-Parcalama, sonraki her olcumun girdisidir: parca boyutu asilir, parca
-sayisi patlar veya cakisma yanlis olculurse degerlendirme yanlis bir
-korpus uzerinde yapilmis olur.
+Each test is tied to a BUG ID (see the live test `tests_live/test_live_rag.py`).
+Chunking is the input of every later measurement: if the chunk size is exceeded,
+the chunk count explodes or the overlap is measured wrongly, the evaluation is
+done on a wrong corpus.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ _WORDS = ["veri", "sistem", "bölge", "çalışma", "öğrenci", "şehir", "ağa
 
 
 def _sentence(length: int, start: str) -> str:
-    """Yaklasik `length` karakterlik, noktayla biten tek cumle."""
+    """A single sentence of roughly `length` characters, ending with a period."""
     words = [start]
     index = 0
     while len(" ".join(words)) < length - 1:
@@ -30,8 +30,8 @@ def _sentence(length: int, start: str) -> str:
     return " ".join(words)[: length - 1].rstrip() + "."
 
 
-# Canli testteki "Tasma" belgesi: s1+s2 (161) doldurur, s2 (30) cakisma
-# olarak tasinir ve s3 (180) ile birlesince 211 karakterlik parca olusurdu.
+# The "Tasma" (overflow) document from the live test: s1+s2 (161) fill a chunk, s2 (30)
+# is carried as overlap and joined with s3 (180) would form a 211-character chunk.
 OVERFLOW = " ".join(
     [
         _sentence(130, "Birinci"),
@@ -43,17 +43,17 @@ OVERFLOW = " ".join(
 
 
 def test_carried_overlap_never_pushes_a_chunk_over_its_size() -> None:
-    """BUG-rag-1: tasinan cakisma cumlesi + sonraki cumle chunk_size'i asiyordu."""
+    """BUG-rag-1: the carried overlap sentence + the next sentence exceeded chunk_size."""
     chunks = split_text(OVERFLOW, chunk_size=200, overlap=64)
     assert chunks, "parca uretilmedi"
     assert max(len(chunk) for chunk in chunks) <= 200, [len(c) for c in chunks]
-    # Metin kaybolmamali: her cumle en az bir parcada tam olarak bulunur.
+    # No text may be lost: every sentence appears whole in at least one chunk.
     for sentence in split_sentences(OVERFLOW):
         assert any(sentence in chunk for chunk in chunks), sentence
 
 
 def test_no_chunk_including_its_context_prefix_exceeds_chunk_size() -> None:
-    """BUG-rag-1 (baglamli): onek + govde her zaman chunk_size icinde kalir."""
+    """BUG-rag-1 (with context): prefix + body always stays within chunk_size."""
     rows = [
         {"title": "Taşma", "section": "Test", "text": OVERFLOW},
         {"title": "Kısa başlık", "section": "Bölüm", "text": "Kısa bir cümle. " * 60},
@@ -70,8 +70,8 @@ def test_no_chunk_including_its_context_prefix_exceeds_chunk_size() -> None:
 
 
 def test_context_prefix_with_high_overlap_does_not_explode() -> None:
-    """BUG-rag-2: 60 kar. baslik + 160/100 ile 2400 karakterden 2400 parca cikiyordu."""
-    # 2400 karakter, cumle siniri yok; tekrarsiz ki kapsama konumdan olculebilsin.
+    """BUG-rag-2: a 60-char title + 160/100 produced 2400 chunks from 2400 characters."""
+    # 2400 characters, no sentence boundary; non-repeating so coverage can be measured by position.
     text = "".join(f"kelime{i:04d}" for i in range(240))
     rows = [{"title": "T" * 60, "text": text}]
     chunks = build_chunks(
@@ -79,7 +79,7 @@ def test_context_prefix_with_high_overlap_does_not_explode() -> None:
     )
     assert len(chunks) <= len(text) // 10, len(chunks)
     assert max(len(chunk.text) for chunk in chunks) <= 160
-    # Metin kaybolmaz: govdeler ardisik olarak tum metni kapsar.
+    # No text is lost: the bodies cover the whole text consecutively.
     covered = 0
     for chunk in chunks:
         body = chunk.body or ""
@@ -90,7 +90,7 @@ def test_context_prefix_with_high_overlap_does_not_explode() -> None:
 
 
 def test_clamped_overlap_is_reported_by_the_preview() -> None:
-    """BUG-rag-2: kirpilan cakisma sessiz kalmaz; onizleme gercek degeri bildirir."""
+    """BUG-rag-2: a clipped overlap is not silent; the preview reports the real value."""
     result = preview_chunks(
         [{"title": "T" * 60, "text": "kelime" * 400}],
         text_field="text",
@@ -107,7 +107,7 @@ def test_clamped_overlap_is_reported_by_the_preview() -> None:
 
 
 def test_overlap_is_not_clamped_without_context() -> None:
-    """Baglam yokken davranis degismez: kullanicinin cakismasi aynen uygulanir."""
+    """Without context the behaviour is unchanged: the user's overlap is applied as is."""
     result = preview_chunks(
         [{"text": "kelime" * 400}],
         text_field="text",
@@ -121,7 +121,7 @@ def test_overlap_is_not_clamped_without_context() -> None:
 
 
 def test_character_split_has_no_redundant_tail_window() -> None:
-    """BUG-rag-3: 700 kar. blok, 200/64 -> son 20 kar. oncekinin tamamen icindeydi."""
+    """BUG-rag-3: 700-char block, 200/64 -> the last 20 chars were fully inside the previous one."""
     blob = " ".join(f"öğe{i} çalışma günlüğü kaydı" for i in range(40))[:700].strip()
     chunks = split_text(blob, chunk_size=200, overlap=64)
     step = 200 - 64
@@ -133,7 +133,7 @@ def test_character_split_has_no_redundant_tail_window() -> None:
 
 
 def test_single_letter_initials_and_titles_do_not_end_a_sentence() -> None:
-    """BUG-rag-4: 'Prof. A. Öztürk' cumle sonu sayiliyordu (yorum aksini vaat ediyordu)."""
+    """BUG-rag-4: 'Prof. A. Öztürk' counted as a sentence end (the comment promised otherwise)."""
     text = (
         "Karar kısa sürede açıklandı. Gerekçeli kararın tamamı dairenin kıdemli "
         "üyesi Prof. A. Öztürk tarafından kaleme alındı."
@@ -147,14 +147,14 @@ def test_single_letter_initials_and_titles_do_not_end_a_sentence() -> None:
 
 
 def test_real_sentence_ends_are_still_boundaries() -> None:
-    """Istisnalar gercek cumle sonlarini yutmamali."""
+    """Exceptions must not swallow real sentence ends."""
     assert split_sentences("Hava güzeldi. Ali eve döndü! Neden? Bilmiyorum.") == [
         "Hava güzeldi.",
         "Ali eve döndü!",
         "Neden?",
         "Bilmiyorum.",
     ]
-    # Paragraf siniri her zaman siniridir, kisaltmadan sonra bile.
+    # A paragraph break is always a boundary, even after an abbreviation.
     assert split_sentences("Baslik Prof.\n\nGovde burada.") == ["Baslik Prof.", "Govde burada."]
 
 
@@ -179,7 +179,7 @@ def _real_within_document_ratio(chunks: list) -> float:
 
 
 def test_overlap_ratio_counts_only_within_document_boundaries_and_skips_the_prefix() -> None:
-    """BUG-rag-13: belge sinirlari ve baglam oneki orani yapay olarak dusuruyordu."""
+    """BUG-rag-13: document boundaries and the context prefix artificially lowered the ratio."""
     rows = _context_rows()
     settings = {"text_field": "text", "chunk_size": 200, "context_fields": ["title", "section"]}
     chunks = build_chunks(rows, overlap=64, **settings)  # type: ignore[arg-type]
@@ -195,7 +195,7 @@ def test_overlap_ratio_counts_only_within_document_boundaries_and_skips_the_pref
 
 
 def test_preview_warnings_carry_a_human_readable_message() -> None:
-    """BUG-rag-12 (backend payi): her uyari kodunun okunabilir bir aciklamasi var."""
+    """BUG-rag-12 (backend share): every warning code has a readable description."""
     long_sentences = " ".join(
         f"Bu cumle oldukca uzundur ve {i} numarali ornegi olusturur burada." for i in range(8)
     )
@@ -214,7 +214,7 @@ def test_preview_warnings_carry_a_human_readable_message() -> None:
 
 
 def test_every_preview_warning_code_has_a_message() -> None:
-    """Yeni bir uyari kodu eklenip aciklamasi unutulursa ham anahtar gorunur."""
+    """If a new warning code is added and its description forgotten, the raw key shows."""
     import inspect
     import re
 

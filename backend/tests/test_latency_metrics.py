@@ -1,9 +1,9 @@
-"""Cikarim gecikmesi olcumu ve terfi kapisina tasinmasi.
+"""Inference latency measurement and carrying it to the promotion gate.
 
-"Bu degisiklik dogrulugu %3 artirdi ama gecikmeyi %10 yukseltti" cumlesi
-bir CTO'nun guvenebilecegi tek cumle turu. Bu platform o cumleyi
-kuramiyordu: `processing_seconds` yalnizca bazi gorev tiplerinde
-kaydediliyor, hicbir yerde toplanmiyor ve karsilastirmada gorunmuyordu.
+"This change raised accuracy by 3% but increased latency by 10%" is the only
+kind of sentence a CTO can trust. This platform could not build that sentence:
+`processing_seconds` was recorded only for some task types, aggregated nowhere
+and did not show up in comparison.
 """
 
 from __future__ import annotations
@@ -19,14 +19,14 @@ def _predictions(seconds: list[float]) -> list[dict[str, Any]]:
 
 
 def test_unmeasured_latency_is_reported_as_unmeasured() -> None:
-    """Olculmediyse uydurulmaz - sifir da yazilmaz."""
+    """If not measured it is not made up - not even zero is written."""
     result = latency_metrics([{"id": 1, "y_pred": "a"}])
     assert result == {"measured": False, "sample_count": 0}
 
 
 def test_percentiles_expose_slow_examples_that_the_mean_hides() -> None:
-    """Ortalama birkac yavas ornegi gizler; p95 onlari gorunur kilar."""
-    # 19 hizli ornek + 1 cok yavas.
+    """The mean hides a few slow examples; p95 makes them visible."""
+    # 19 fast examples + 1 very slow one.
     result = latency_metrics(_predictions([0.01] * 19 + [2.0]))
 
     assert result["measured"] is True
@@ -48,7 +48,7 @@ def test_single_sample_does_not_crash_percentiles() -> None:
 
 
 def test_promote_gate_reports_the_latency_cost_of_a_quality_gain() -> None:
-    """Terfi karari kaliteyi ve maliyeti BIRLIKTE gostermeli."""
+    """The promotion decision must show quality and cost TOGETHER."""
     candidate = {"f1_macro": 0.91, "latency": latency_metrics(_predictions([0.11] * 10))}
     incumbent = {"f1_macro": 0.88, "latency": latency_metrics(_predictions([0.10] * 10))}
 
@@ -57,7 +57,7 @@ def test_promote_gate_reports_the_latency_cost_of_a_quality_gain() -> None:
     assert delta["measured"] is True
     assert delta["p50_ms"]["candidate"] == 110.0
     assert delta["p50_ms"]["incumbent"] == 100.0
-    # %10 yavaslama.
+    # 10% slowdown.
     assert delta["p50_ms"]["relative"] == 0.1
 
 
@@ -68,10 +68,10 @@ def test_latency_delta_is_silent_when_either_side_is_unmeasured() -> None:
 
 
 def test_every_task_type_gets_latency_in_results() -> None:
-    """Gecikme gorev tipine gore degil, TEK yerden eklenir.
+    """Latency is added in ONE place, not per task type.
 
-    Once yalnizca LLM yolunda toplaniyordu; siniflandirma - en yaygin
-    gorev - hic olculmuyordu.
+    It used to be aggregated only on the LLM path; classification - the most
+    common task - was never measured.
     """
     import inspect
 
@@ -79,5 +79,5 @@ def test_every_task_type_gets_latency_in_results() -> None:
 
     source = inspect.getsource(evaluation.score_evaluation_run)
     assert 'results["latency"] = latency_metrics(predictions)' in source
-    # Gorev tipine gore dallanmanin DISINDA olmali.
+    # It must be OUTSIDE the branching by task type.
     assert source.index('results["latency"]') > source.index("results = score_llm(predictions")

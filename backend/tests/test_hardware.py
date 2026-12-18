@@ -1,9 +1,9 @@
-"""Donanim profili ve arka uc yetenek testleri.
+"""Hardware profile and backend capability tests.
 
-Bu testlerin varlik sebebi: yetenek tablosu YANLIS olursa hesaplayici
-kullaniciya calismayacak bir konfigurasyon onerir. En tehlikeli hata
-Apple Silicon'da 4-bit QLoRA'yi mumkun gostermektir; bitsandbytes CUDA
-cekirdeklerine baglidir ve MPS'te calismaz.
+Why these tests exist: if the capability table is WRONG, the calculator
+recommends a configuration that will not work. The most dangerous mistake is
+showing 4-bit QLoRA as possible on Apple Silicon; bitsandbytes depends on CUDA
+kernels and does not work on MPS.
 """
 
 from __future__ import annotations
@@ -22,22 +22,21 @@ from app.services.hardware import (
 
 
 def test_no_profile_is_privileged_as_the_target_machine() -> None:
-    """Platformun sabit bir hedef karti YOKTUR.
+    """The platform has NO fixed target card.
 
-    Eskiden RTX 4060 `is_reference=True` ile ayricalikliydi ve baska bir
-    makinede calisan kullanici kendi kapasitesini degil bir baskasinin
-    kapasitesini goruyordu. Donanim artik olculur; hicbir urun
-    varsayilan degildir.
+    The RTX 4060 used to be privileged with `is_reference=True`, and a user
+    working on another machine saw someone else's capacity instead of their
+    own. Hardware is now measured; no product is the default.
     """
     privileged = [p for p in PROFILES if p.is_fallback]
     assert len(privileged) == 1, "yedek profil tek olmali"
     assert privileged[0].key == "fallback-8gb"
-    # Hicbir GERCEK urun yedek olarak isaretlenmemis olmali.
+    # No REAL product may be marked as the fallback.
     assert not any(p.is_fallback and p.vendor for p in PROFILES)
 
 
 def test_the_fallback_says_it_is_an_assumption() -> None:
-    """Varsayim, olcummus gibi sunulmaz."""
+    """An assumption is not presented as if it were measured."""
     profile = fallback_profile()
     assert profile.is_fallback
     assert profile.backend == ComputeBackend.CUDA
@@ -59,7 +58,7 @@ def test_unknown_profile_returns_none() -> None:
 
 @pytest.mark.parametrize("profile", [p for p in PROFILES if p.backend == ComputeBackend.MPS])
 def test_apple_profiles_cannot_use_bitsandbytes(profile) -> None:  # type: ignore[no-untyped-def]
-    """bitsandbytes CUDA'ya baglidir; MPS'te 4-bit/8-bit QLoRA yoktur."""
+    """bitsandbytes depends on CUDA; there is no 4-bit/8-bit QLoRA on MPS."""
     capabilities = profile.capabilities
     assert capabilities.bitsandbytes is False
     assert capabilities.paged_optimizers is False
@@ -81,11 +80,11 @@ def test_cpu_backend_has_no_accelerator_features() -> None:
     assert capabilities.bitsandbytes is False
     assert capabilities.flash_attention is False
     assert capabilities.vllm is False
-    assert capabilities.llama_cpp is True  # CPU cikarim hala mumkun
+    assert capabilities.llama_cpp is True  # CPU inference is still possible
 
 
 def test_unified_memory_leaves_room_for_the_operating_system() -> None:
-    """Apple'da bellek GPU ile paylasilir; tamami modele verilemez."""
+    """On Apple memory is shared with the GPU; not all of it can go to the model."""
     apple = PROFILE_INDEX["apple-m4-pro-48gb"]
     discrete = PROFILE_INDEX["rtx-4090-24gb"]
     assert apple.unified_memory is True
@@ -94,7 +93,7 @@ def test_unified_memory_leaves_room_for_the_operating_system() -> None:
 
 
 def test_unknown_bandwidth_is_not_fabricated() -> None:
-    """Olculmemis degerler uydurulmaz; None kalir (Bolum 0.2)."""
+    """Unmeasured values are not made up; they stay None (Section 0.2)."""
     m5 = [p for p in PROFILES if p.key.startswith("apple-m5")]
     assert m5, "M5 profilleri kayitli olmalidir"
     assert all(profile.memory_bandwidth_gbps is None for profile in m5)

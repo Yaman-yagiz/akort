@@ -1,12 +1,12 @@
-# Host uzerinde worker calistirmak icin (Apple Silicon / MPS).
+# For running workers on the host (Apple Silicon / MPS).
 #
-# Docker macOS'ta Metal cihazini konteynere geciremez; bu yuzden egitim ve
-# indeksleme host uzerinde calisir (ADR-0008). Host'taki worker'in
-# veritabanina, kuyruga ve nesne depolamaya ulasabilmesi gerekir.
+# Docker on macOS cannot pass the Metal device into a container; so training and
+# indexing run on the host (ADR-0008). The worker on the host must be able to
+# reach the database, the queue and object storage.
 #
-# Portlar YALNIZCA 127.0.0.1'e baglanir: varsayilan kurulumda bu servisler
-# disariya hic acilmaz, bu override onlari yalnizca yerel makineye acar.
-# Ag uzerindeki baska bir makine yine erisemez.
+# The ports are bound ONLY to 127.0.0.1: in the default install these services
+# are not exposed at all, and this override exposes them only to the local machine.
+# Another machine on the network still cannot reach them.
 services:
   postgres:
     ports:
@@ -16,8 +16,8 @@ services:
     ports:
       - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
 
-  # Host'taki worker'in konteyner icinde calisan bir worker ile ayni isi iki
-  # kez almasini onlemek icin konteyner worker'lari durdurulur.
+  # The container workers are stopped so that the host worker and a worker running
+  # in a container do not pick up the same job twice.
   worker-gpu:
     deploy:
       replicas: 0

@@ -1,16 +1,16 @@
 /**
- * Disa aktarilan ciktinin "sonra ne yapacagim" komutlari (HF Hub "Use this
- * model -> Local Apps" kalibi).
+ * "What do I do next" commands for the exported output (the HF Hub "Use this
+ * model -> Local Apps" pattern).
  *
- * Komutlar GERCEK dosya adlarindan uretilir (disa aktarimin artifact
- * listesi); dosya yoksa komut da yoktur. Sir/token degeri yazilmaz.
+ * Commands are built from REAL file names (the export's artifact list); no
+ * file, no command. No secret/token value is written.
  */
 
 export type UsageTool = 'ollama' | 'llamacpp' | 'transformers' | 'peft' | 'vllm' | 'archive'
 
 export interface UsageCommand {
   tool: UsageTool
-  /** Komutun kisa aciklamasi: arac adi (urun adi, cevrilmez). */
+  /** Short description of the command: the tool name (a product name, not translated). */
   label: string
   command: string
   language: 'shell' | 'python'
@@ -18,7 +18,7 @@ export interface UsageCommand {
 
 export interface UsageInput {
   target: string
-  /** Artifact adlari (dosya ya da klasor adi). */
+  /** Artifact names (file or folder name). */
   files: string[]
   modelName?: string | null
   versionNo?: number | null
@@ -33,7 +33,7 @@ const TOOL_LABELS: Record<UsageTool, string> = {
   archive: 'unzip',
 }
 
-/** Ollama model adi: kucuk harf, [a-z0-9._-], surum etiketi `:vN`. */
+/** Ollama model name: lower case, [a-z0-9._-], version tag `:vN`. */
 export function ollamaName(modelName?: string | null, versionNo?: number | null): string {
   const base =
     (modelName ?? 'model')
@@ -92,7 +92,7 @@ export function usageCommands(input: UsageInput): UsageCommand[] {
     }
     case 'adapter-only': {
       const dir = `./${folder('adapter')}`
-      // Taban model adapter_config.json icinden okunur; elle yazilmaz.
+      // The base model is read from adapter_config.json; it is not written by hand.
       const python = [
         'from peft import AutoPeftModelForCausalLM',
         `model = AutoPeftModelForCausalLM.from_pretrained("${dir}")`,

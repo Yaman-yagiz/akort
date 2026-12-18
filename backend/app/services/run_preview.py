@@ -1,18 +1,18 @@
-"""Egitim konteynerine verilecek `config.json`'in ONIZLEMESI.
+"""PREVIEW of the `config.json` handed to the training container.
 
-Neden ayri bir modul: kullanici arayuzden form doldurur, ama arkada calisan
-sey bir JSON dosyasi ve bir `docker run` cagrisidir. Bu boslugu gormeden
-"neyi calistirdigimi biliyorum" demek zordur.
+Why a separate module: the user fills in a form in the UI, but what runs
+behind it is a JSON file and a `docker run` call. Without seeing that gap it
+is hard to say "I know what I am running".
 
-Onizlemenin tek degeri DOGRU olmasidir. Bu yuzden asagidaki
-`build_container_payload` fonksiyonu hem onizleme hem de GERCEK calistirma
-tarafindan cagirilir (bkz. `app/workers/runner.py::_prepare_workspace`).
-Ayri bir "ornek" payload uretilseydi zamanla gercekten sapardi ve
-kullaniciya yanlis bilgi verirdi.
+The only value of the preview is being CORRECT. That is why the
+`build_container_payload` function below is called both by the preview and
+by the REAL run (see `app/workers/runner.py::_prepare_workspace`). A
+separate "sample" payload would drift from reality over time and give the
+user wrong information.
 
-Sir gostermeme kurali burada da gecerli (Bolum 0.2): ortam degiskenleri
-listesinde token ve parolalarin DEGERI degil, yalnizca adi ve nereden
-geldigi gosterilir.
+The no-secrets rule applies here too (Section 0.2): in the environment
+variable list, tokens and passwords show only their name and where they
+come from, not their VALUE.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from app.models.outputs import Checkpoint
 from app.services import hf_access
 from app.templates import get_template
 
-# Bu degiskenlerin DEGERI hicbir zaman gosterilmez.
+# The VALUE of these variables is never shown.
 SECRET_ENV_NAMES = {
     "HF_TOKEN",
     "PLATFORM_JOB_TOKEN",
@@ -58,9 +58,9 @@ def build_container_payload(
     training_backend: str | None = None,
     instruction_mix: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """`/workspace/config.json` icerigi.
+    """Contents of `/workspace/config.json`.
 
-    TEK dogruluk kaynagidir: gercek calistirma da onizleme de bunu cagirir.
+    The SINGLE source of truth: both the real run and the preview call this.
     """
     return {
         "run_id": run_id,
@@ -71,16 +71,16 @@ def build_container_payload(
         "base_model": base_model_meta,
         "total_steps": total_steps,
         "resume_from_checkpoint": resume_prefix,
-        # Agirliklarin BASLANGIC noktasi. `resume_from_checkpoint` ile
-        # ayni sey degildir: orada egitim durumu geri yuklenir, burada
-        # yalnizca agirliklar alinir ve optimizer sifirdan kurulur.
+        # STARTING point of the weights. Not the same as
+        # `resume_from_checkpoint`: there the training state is restored, here
+        # only the weights are taken and the optimizer is built from scratch.
         "init_from_weights": init_from_prefix,
-        # Talimat koruma karisimi (SFT): dosyalari `data/mix/` altinda
-        # (services/instruction_mix.py). Secilmemisse None.
+        # Instruction-preservation mix (SFT): its files are under `data/mix/`
+        # (services/instruction_mix.py). None if not selected.
         "instruction_mix": instruction_mix,
-        # Is olusturulurken cozulen egitim arka ucu (hf | unsloth). Betik
-        # Unsloth'u transformers'tan ONCE yukleyebilmek icin bunu surec
-        # basinda okur (training/common/backend_bootstrap.py).
+        # Training backend resolved when the job was created (hf | unsloth). The
+        # script reads it at process start so it can load Unsloth BEFORE
+        # transformers (training/common/backend_bootstrap.py).
         "training_backend": training_backend or "hf",
         "output_dir": "/workspace/output",
         "data_dir": "/workspace/data",
@@ -90,10 +90,10 @@ def build_container_payload(
 
 
 def _container_hf_home() -> str:
-    """Egitim konteynerinin GERCEKTEN gorecegi HF_HOME.
+    """The HF_HOME the training container will ACTUALLY see.
 
-    `local-docker` API'nin kendi HF_HOME'unu (/cache/hf) degil, baglanan
-    onbellege gore secilmis yolu gecirir; onizleme ayni degeri gostermeli.
+    `local-docker` passes not the API's own HF_HOME (/cache/hf) but the path
+    chosen for the mounted cache; the preview must show the same value.
     """
     if settings.compute_provider == "local-docker":
         from app.compute.local_docker import container_hf_home
@@ -103,14 +103,14 @@ def _container_hf_home() -> str:
 
 
 def _noted(code: str, message: str) -> dict[str, str]:
-    """Ortam degiskeni notu: arayuz metni `note_code`'dan, `note` yedek."""
+    """Environment variable note: UI text comes from `note_code`, `note` is the fallback."""
     return {"note": message, "note_code": code}
 
 
 def container_environment(
     *, hf_token_configured: bool, hf_access: str = "download"
 ) -> list[dict[str, Any]]:
-    """Konteynere gecirilecek ortam degiskenleri (degerler maskeli)."""
+    """Environment variables passed to the container (values masked)."""
     from app.compute import egress
 
     scoped = settings.s3_credential_mode == "scoped"
@@ -147,8 +147,8 @@ def container_environment(
         {"name": "HF_HOME", "value": _container_hf_home(), "secret": False},
         {"name": "TOKENIZERS_PARALLELISM", "value": "false", "secret": False},
     ]
-    # Ag cikisi kapaliyken saglayicilar bunlari gercekten gecirir
-    # (egress.offline_environment); onizleme de ayni listeyi gosterir.
+    # With network egress closed the providers really pass these
+    # (egress.offline_environment); the preview shows the same list.
     for name, value in egress.offline_environment(settings.allow_training_egress).items():
         entries.append(
             {
@@ -158,7 +158,7 @@ def container_environment(
                 **_noted("hf_offline", "Ag cikisi kapali; model yalnizca onbellekten okunur."),
             }
         )
-    # P8: token yalnizca kapali/ozel model indiren ise verilir.
+    # P8: the token is given only if the job downloads a gated/private model.
     if hf_access == "none":
         entries.append(
             {
@@ -195,10 +195,10 @@ def container_environment(
 
 
 def network_summary() -> dict[str, Any]:
-    """Isin ag erisimi: gercek saglayicinin uyguladigi kuralla ayni.
+    """The job's network access: the same rule the real provider applies.
 
-    Eskiden sabit "ag erisimi acik; kapali mod uygulanmiyor" yaziyordu;
-    ALLOW_TRAINING_EGRESS=false artik ag duzeyinde uygulaniyor (compute/egress).
+    It used to say a fixed "network access open; closed mode not enforced";
+    ALLOW_TRAINING_EGRESS=false is now enforced at the network level (compute/egress).
     """
     if settings.allow_training_egress:
         return {
@@ -228,7 +228,7 @@ def network_summary() -> dict[str, Any]:
     }
 
 
-# Konteynerin cikis kodlari (training/common/reporter.py EXIT_*).
+# Container exit codes (training/common/reporter.py EXIT_*).
 EXIT_CODES: dict[str, str] = {
     "0": "basari",
     "1": "genel hata",
@@ -236,7 +236,7 @@ EXIT_CODES: dict[str, str] = {
     "3": "iptal (SIGTERM sonrasi temiz cikis)",
 }
 
-# (kod, yedek metin): arayuz `runPreviewText.<kod>`dan kurar.
+# (code, fallback text): the UI builds it from `runPreviewText.<code>`.
 PREVIEW_NOTES: tuple[tuple[str, str], ...] = (
     ("config_json_path", "Bu JSON, konteynerin icinde `/workspace/config.json` olarak yer alir."),
     (
@@ -267,11 +267,11 @@ async def build_preview(
     init_from_model_version_id: uuid.UUID | None = None,
     raw_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Arayuzdeki form icin, kuyruga alinmadan once uretilen tam onizleme.
+    """Full preview for the UI form, produced before queueing.
 
-    `raw_config`: istemcinin GONDERDIGI alanlar. Verilirse, gonderilmeyen
-    `dataset_format` veri setinin kayitli formatiyla doldurulur - gercek
-    kosuda (`create_job`) oldugu gibi.
+    `raw_config`: the fields the client SENT. If given, a `dataset_format`
+    that was not sent is filled from the dataset's stored format - as in the
+    real run (`create_job`).
     """
     spec = get_template(template_key)
     config = dict(config)
@@ -300,8 +300,8 @@ async def build_preview(
                     )
                 ).scalars()
             )
-            # Runner ile ayni ayrim: medya varliklari kopyalanir ama
-            # dosya listesine tek tek yazilmaz.
+            # Same distinction as the runner: media assets are copied but not
+            # listed one by one in the file list.
             files = [f for f in all_files if f.role != str(DatasetFileRole.ASSET)]
             asset_count = sum(1 for f in all_files if f.role == str(DatasetFileRole.ASSET))
             dataset_meta = {
@@ -387,8 +387,8 @@ async def build_preview(
             ).scalar_one_or_none()
             if source is not None:
                 init_from_prefix = source.s3_prefix
-        # Konteynere gidecek config de kaynagin adaptor ayarlarini tasir
-        # (gercek is ile ayni kural: training_jobs.adopt_source_adapter).
+        # The config sent to the container also carries the source's adapter settings
+        # (same rule as the real job: training_jobs.adopt_source_adapter).
         from app.services import training_jobs
 
         source_config = await training_jobs.source_adapter_config(
@@ -402,7 +402,7 @@ async def build_preview(
                 requested=set(),
             )
 
-    # Gercek is ile ayni karar (on-ucus ve is olusturma ayni fonksiyonu cagirir).
+    # Same decision as the real job (preflight and job creation call the same function).
     from app.services import nodes, training_backend
 
     decision = training_backend.decide(
@@ -413,7 +413,7 @@ async def build_preview(
     )
     training_backend.fill_backend_defaults(config, decision.backend)
     payload = build_container_payload(
-        # Gercek kimlik kuyruga alinirken uretilir; onizlemede yer tutucu.
+        # The real id is generated at queueing time; a placeholder in the preview.
         run_id=PLACEHOLDER_RUN_ID,
         mlflow_run_id=None,
         template_key=template_key,
@@ -435,14 +435,14 @@ async def build_preview(
             "image": training_backend.image_for(template_key, decision.backend),
             "entrypoint": spec.entrypoint,
             "requires_gpu": spec.requires_gpu,
-            # Her egitim isi GPU kuyruguna alinir (POST /training/jobs ->
-            # QUEUE_GPU); GPU gerektirmeyen sablon da orada sira bekler.
-            # Onizleme eskiden `cpu` diyordu ve gercek kuyrukla celisiyordu (BUG-4).
+            # Every training job is queued on the GPU queue (POST /training/jobs ->
+            # QUEUE_GPU); a template that needs no GPU also waits there.
+            # The preview used to say `cpu` and contradicted the real queue (BUG-4).
             "queue": "gpu",
             "user": "trainer (uid 1000)",
-            # Saglayicinin GERCEKTEN uyguladigi ag kurali (S14: yalitim
-            # varmis gibi yazmak da, yokmus gibi yazmak da yanlis olur).
-            # `network` eski bicim (yalnizca metin); `network_item` kodlu.
+            # The network rule the provider ACTUALLY applies (S14: writing as if
+            # there were isolation and writing as if there were none are both wrong).
+            # `network` is the old format (text only); `network_item` is coded.
             "network": network["message"],
             "network_item": network,
             "mounts": [
@@ -455,7 +455,7 @@ async def build_preview(
             hf_token_configured=hf_token_configured,
             hf_access=hf_access.for_catalog_meta(base_model_meta),
         ),
-        # `notes` eski bicim; `note_items` ayni notlari ayni sirayla kodlu tasir.
+        # `notes` is the old format; `note_items` carries the same notes coded, in the same order.
         "notes": [message for _, message in PREVIEW_NOTES],
         "note_items": [{"code": code, "message": message} for code, message in PREVIEW_NOTES],
     }

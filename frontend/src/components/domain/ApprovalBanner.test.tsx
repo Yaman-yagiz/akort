@@ -108,7 +108,7 @@ describe('PendingApproval: karar ve iptal', () => {
     useAuthStore.setState({ user: APPROVER, isReady: true })
     const { calls } = stubApi({ 'POST /v1/approval-requests/a1/approve': request() })
     renderWithProviders(<PendingApproval item={request()} showObject />)
-    // Kimligin kisa hali gorunur.
+    // The short form of the id is shown.
     expect(screen.getByText('v1abcdef')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: t('enterprise.approvals.approve') }))
     const dialog = await screen.findByRole('dialog', {
@@ -183,7 +183,7 @@ describe('PendingApproval: karar ve iptal', () => {
         title: 'Terfi kapisi: gold set skoru dustu.',
       }),
     )
-    // Pencere kapanir; neden bildirimde gorunur (pencerenin arkasinda kalmaz).
+    // The dialog closes; the reason shows in the notification (not hidden behind the dialog).
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 

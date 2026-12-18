@@ -8,12 +8,13 @@ import { FailureDetails } from './FailureDetails'
 import { errorExcerpt, errorGuideKey } from './lifecycle'
 
 /**
- * Basarisiz (ya da son-islemi dusmus) kosu karti: hata kodunun insan
- * dilinde nedeni, ne yapilacagi, log'dan alinti ve "Klonla ve duzelt".
+ * Card for a failed run (or one whose post-processing failed): the error code's
+ * reason in human language, what to do, a quote from the log and "Klonla ve duzelt"
+ * (clone and fix).
  *
- * Eskiden yalnizca "Calisma zamani hatasi — Egitim calisma zamani
- * hatasiyla sonlandi." yaziyordu; kullanici nedeni loglarda aramak ve
- * formu bastan doldurmak zorundaydi.
+ * It used to say only "Calisma zamani hatasi — Egitim calisma zamani
+ * hatasiyla sonlandi."; the user had to dig for the reason in the logs and
+ * fill in the form from scratch.
  */
 export function RunFailureCard({
   jobId,
@@ -31,7 +32,7 @@ export function RunFailureCard({
   status: string
   errorCode: string | null
   errorMessage: string | null
-  /** Ozet kodu ve ham cikti (sunucu `failure`); eski sunucuda yok. */
+  /** Summary code and raw output (server `failure`); missing on older servers. */
   failure?: JobFailure | null
   errorLines: LogLine[]
   tail: LogLine[]
@@ -42,7 +43,7 @@ export function RunFailureCard({
   const { t } = useTranslation()
   const code = errorCode ?? (status === 'orphaned' ? 'orphaned' : null)
   const guide = errorGuideKey(errorCode, status)
-  // Egitim bitti ama sonrasi dustu: bu bir uyaridir, egitimin kendisi basarili.
+  // Training finished but the follow-up failed: this is a warning, training itself succeeded.
   const completed = status === 'completed'
   const excerpt = errorExcerpt(errorLines, tail)
   const title = code
@@ -73,7 +74,7 @@ export function RunFailureCard({
       }
     >
       <div className="space-y-2" data-testid="run-failure">
-        {/* Ozet arayuz dilinde; betigin bildirdigi hata ayri blokta, cevrilmeden. */}
+        {/* Summary in the UI language; the script's error stays untranslated in its own block. */}
         <FailureDetails failure={failure} errorMessage={errorMessage} />
         <dl className="grid gap-2 sm:grid-cols-2">
           <div>

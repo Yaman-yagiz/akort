@@ -1,7 +1,7 @@
-"""Yerel modeller (GitHub #4): GGUF/safetensors basligi, tarama, yol guvenligi, yukleme.
+"""Local models (GitHub #4): GGUF/safetensors header, scan, path safety, upload.
 
-Dosyalar gercek bicimdedir (`local_model_files`); agirlik verisi sifirdir ama
-okuyucu ona bakmaz. Docker gerektiren API akisi `test_api_local_models.py`'de.
+Files are in the real format (`local_model_files`); weight data is zeros but the
+reader does not look at it. The API flow that needs Docker is in `test_api_local_models.py`.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     return {"local": local, "ollama": ollama, "tmp": tmp_path}
 
 
-# --- GGUF basligi ---------------------------------------------------------------
+# --- GGUF header ----------------------------------------------------------------
 
 
 def test_gguf_header_gives_architecture_shape_and_quantization(tmp_path: Path) -> None:
@@ -64,7 +64,7 @@ def test_per_layer_head_counts_use_the_largest(tmp_path: Path) -> None:
         (lambda data: b"GGML" + data[4:], "GGUF degil"),
         (lambda data: data[:4] + struct.pack("<I", 1) + data[8:], "surumu 1"),
         (lambda data: data[:40], "kesik"),
-        # Ilk anahtarin uzunlugu devasa: bellek sisirilemez.
+        # The first key's length is huge: memory cannot be inflated.
         (lambda data: data[:24] + struct.pack("<Q", 2**40) + data[32:], "asiri uzun"),
     ],
 )
@@ -85,7 +85,7 @@ def test_safetensors_parameters_come_from_the_header_only(tmp_path: Path) -> Non
     assert safetensors_params(path) == 17
 
 
-# --- Tarama ---------------------------------------------------------------------
+# --- Scan -----------------------------------------------------------------------
 
 
 def test_scan_finds_hf_folders_gguf_files_and_ollama_models(roots: dict[str, Path]) -> None:
@@ -94,15 +94,15 @@ def test_scan_finds_hf_folders_gguf_files_and_ollama_models(roots: dict[str, Pat
     local, ollama = roots["local"], roots["ollama"]
     write_hf_dir(local / "qwen-local")
     write_gguf(local / "lmstudio" / "phi" / "phi-Q4_K_M.gguf")
-    # Gorme izdusumcusu tek basina model degil; gizli dizin gezilmez.
+    # A vision projector alone is not a model; hidden directories are not walked.
     write_gguf(local / "lmstudio" / "phi" / "mmproj-phi-f16.gguf")
     write_gguf(local / ".cache" / "hidden.gguf")
-    # Parcali GGUF tek aday; boyut parcalarin toplami.
+    # A split GGUF is a single candidate; size is the sum of the parts.
     first = write_gguf(local / "big" / "big-00001-of-00002.gguf")
     second = write_gguf(local / "big" / "big-00002-of-00002.gguf")
-    # Tamamlanmamis yukleme gorunmez.
+    # An unfinished upload is not visible.
     write_gguf(local / "uploads" / ".partial" / "x" / "files" / "half.gguf")
-    # HF onbellek duzeni: depo adi okunur.
+    # HF cache layout: the repository name is read.
     write_hf_dir(local / "hub" / "models--Qwen--Qwen2.5-0.5B" / "snapshots" / "abc123")
     blob = write_gguf(ollama / "blobs" / ("sha256-" + "a" * 64))
     manifest = ollama / "manifests" / "registry.ollama.ai" / "library" / "qwen2.5" / "7b"
@@ -147,7 +147,7 @@ def test_without_configured_directories_nothing_is_scanned(
     assert raised.value.code == "local_models_disabled"
 
 
-# --- Yol guvenligi --------------------------------------------------------------
+# --- Path safety ----------------------------------------------------------------
 
 
 def test_paths_outside_the_roots_are_refused(roots: dict[str, Path]) -> None:
@@ -179,7 +179,7 @@ def test_a_symlink_that_leaves_the_root_is_refused(roots: dict[str, Path]) -> No
     with pytest.raises(ValidationError) as raised:
         local_models.resolve(str(link))
     assert raised.value.code == "local_model_path_outside"
-    # Kokun icine isaret eden bag (HF onbellek duzeni) kabul edilir.
+    # A link pointing inside the root (HF cache layout) is accepted.
     inner = write_gguf(roots["local"] / "real.gguf")
     os.symlink(inner, roots["local"] / "alias.gguf")
     assert local_models.resolve(str(roots["local"] / "alias.gguf"))[1].name == "alias.gguf"
@@ -194,7 +194,7 @@ def test_an_unfinished_upload_cannot_be_inspected(roots: dict[str, Path]) -> Non
         local_models.inspect(str(half))
 
 
-# --- Inceleme -------------------------------------------------------------------
+# --- Inspection -----------------------------------------------------------------
 
 
 def test_inspecting_a_gguf_makes_an_inference_only_catalog_row(roots: dict[str, Path]) -> None:
@@ -212,7 +212,7 @@ def test_inspecting_a_gguf_makes_an_inference_only_catalog_row(roots: dict[str, 
     assert preview["local_path"] == str(path)
     assert preview["weights_bytes"] == path.stat().st_size
     assert preview["missing_for_vram"] == []
-    # Anahtar yola bagli: ayni adli baska dosya cakismaz, ayni yol ayni anahtar.
+    # The key is tied to the path: a same-named file does not clash, same path gives the same key.
     other = write_gguf(roots["local"] / "copy" / "model-Q4_K_M.gguf", name="Merged")
     assert local_models.inspect(str(other))["key"] != preview["key"]
     assert local_models.inspect(str(path))["key"] == preview["key"]
@@ -263,7 +263,7 @@ def test_inspecting_an_hf_folder_reads_config_and_safetensors_headers(
 
     assert preview["weights_format"] == "hf" and preview["family"] == "qwen2"
     assert "llm-sft" in preview["task_types"]
-    # Iki parca, her birinde 64x128 + 64 eleman.
+    # Two parts, each with 64x128 + 64 elements.
     assert preview["param_count"] == 2 * (64 * 128 + 64)
     assert preview["param_count_estimated"] is False
     assert preview["context_length"] == 4096 and preview["has_chat_template"] is True
@@ -292,7 +292,7 @@ def test_an_unsupported_architecture_is_explained(roots: dict[str, Path]) -> Non
         local_models.inspect(str(folder))
 
 
-# --- Yukleme --------------------------------------------------------------------
+# --- Upload ---------------------------------------------------------------------
 
 
 def _start(name: str, files: list[tuple[str, int]]) -> dict[str, Any]:
@@ -351,7 +351,7 @@ def test_a_gguf_upload_resumes_ignores_duplicates_and_lands_in_uploads(
 
     head, tail = data[:50], data[50:]
     assert uploads.write_chunk(upload_id, 0, 0, head)["received_bytes"] == 50
-    # Ag koptu, ayni parca yeniden geldi: yazilmaz.
+    # The network dropped and the same chunk came again: not written.
     assert uploads.write_chunk(upload_id, 0, 0, head)["received_bytes"] == 50
     with pytest.raises(ConflictError) as raised:
         uploads.write_chunk(upload_id, 0, 10, tail)
@@ -368,7 +368,7 @@ def test_a_gguf_upload_resumes_ignores_duplicates_and_lands_in_uploads(
     assert final.read_bytes() == data
     assert final.parent.parent == roots["local"] / "uploads"
     assert final.parent.name.startswith("Benim-Modelim-")
-    # Tamamlanan yukleme taramada "upload" kaynagi olarak gorunur.
+    # A completed upload shows up in the scan as an "upload" source.
     found = [item for item in local_models.scan() if item.path == str(final)]
     assert found and found[0].source == "upload"
     assert local_models.inspect(str(final))["source"] == "upload"

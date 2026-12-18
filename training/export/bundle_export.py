@@ -1,16 +1,16 @@
-"""Paketli model arsivi: HER sablon icin calisan tek cikti (B13).
+"""Packaged model archive: the one output that works for EVERY template (B13).
 
-Mevcut alti hedefin besi ya bir LoRA adapter'i ya da bir causal LM
-gerektiriyordu. Geriye yalnizca Hub'a yayin kaliyordu - yani ic agdaki
-bir BERT siniflandiricisini, ViT'i, Whisper'i veya tabular modeli
-paketli olarak almanin YOLU YOKTU. On iki sablonun sekizi etkileniyordu.
+Five of the six existing targets required either a LoRA adapter or a causal
+LM. Only publishing to the Hub was left - so there was NO WAY to get a BERT
+classifier, ViT, Whisper or tabular model on the internal network as a
+package. Eight of the twelve templates were affected.
 
-Agirliklar "hapis" degildi: Dosyalar sekmesinden tek tek indirilebiliyordu
-(bir kosuda 12 dosya). Eksik olan, teslim edilebilir TEK bir paketti -
-hash'leri, lisansi, metrikleri ve nasil yuklenecegini birlikte tasiyan.
+The weights were not "locked in": they could be downloaded one by one from the
+Files tab (12 files in one run). What was missing was ONE deliverable package -
+carrying the hashes, license, metrics and how to load it, together.
 
-Bu hedef GPU istemez, adapter istemez, mimari istemez: girdi bir
-checkpoint dizinidir.
+This target needs no GPU, no adapter, no architecture: the input is a
+checkpoint directory.
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ from export.common import (
     write_result,
 )
 
-# Gorev tipine gore modelin nasil yuklenecegi. Kullanici paketi acinca
-# ne yapacagini bilmeli; "dosyalar burada" demek yetmez.
+# How to load the model, per task type. The user must know what to do when
+# they open the package; "the files are here" is not enough.
 LOADER_HINT = {
     "text-classification": "AutoModelForSequenceClassification",
     "token-classification": "AutoModelForTokenClassification",
@@ -86,8 +86,8 @@ def usage_markdown(spec: dict[str, Any]) -> str:
             "```",
         ]
     else:
-        # Bilinmeyen gorev tipi: uydurma bir yukleyici adi yazmak,
-        # hic yazmamaktan kotudur.
+        # Unknown task type: writing a made-up loader name is worse than
+        # writing none.
         lines += [
             f"> Bu gorev tipi (`{task_type or 'bilinmiyor'}`) icin standart bir",
             "> yukleyici sinifi tanimli degil. `model/config.json` icindeki",
@@ -115,9 +115,9 @@ def run(spec: dict[str, Any]) -> None:
 
     downloaded = fetch_checkpoint(spec, workspace / "input" / "checkpoint")
 
-    # Egitim durumu dosyalari (optimizer.pt, scheduler.pt...) paketten
-    # cikarilir: checkpoint'ten devam etmek icin gerekli ama TESLIM
-    # EDILEN pakette isleri yok ve agirliklardan buyuk olabilirler.
+    # Training state files (optimizer.pt, scheduler.pt...) are left out of the
+    # package: they are needed to resume from a checkpoint but have no place in
+    # the DELIVERED package, and can be larger than the weights.
     copied = 0
     skipped = 0
     for path in sorted(downloaded.rglob("*")):
@@ -177,9 +177,8 @@ def run(spec: dict[str, Any]) -> None:
     safe = str(version.get("name", "model")).replace("/", "-").replace(" ", "-")
     archive = OUTPUT_DIR / f"{safe}-v{version.get('version_no', 0)}.zip"
     archive.parent.mkdir(parents=True, exist_ok=True)
-    # Agirlik dosyalari zaten sikistirilamaz; DEFLATE onlarda zaman
-    # harcayip kazanc saglamaz. Metin dosyalari kucuk. STORED, buyuk
-    # modellerde dakikalar kazandirir.
+    # Weight files do not compress anyway; DEFLATE spends time on them for no
+    # gain. Text files are small. STORED saves minutes on large models.
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as bundle:
         for path in sorted(staging.rglob("*")):
             if path.is_file():

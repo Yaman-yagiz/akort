@@ -1,4 +1,4 @@
-"""Worker baslangic kontrolleri."""
+"""Worker startup checks."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ HOST_PROVIDER_HINT = (
 
 
 def host_provider_misconfigured() -> bool:
-    """`local-process` secili ama worker konteyner icinde mi?
+    """Is `local-process` selected while the worker runs inside a container?
 
-    Bu kombinasyonda her job launch aninda duser: saglayici konteyner
-    icinde calismayi acikca reddeder.
+    With this combination every job fails at launch: the provider explicitly
+    refuses to run inside a container.
     """
     return settings.compute_provider == "local-process" and Path("/.dockerenv").exists()
 
@@ -36,11 +36,11 @@ DOCKER_ACCESS_HINT = (
 
 
 def docker_access_error() -> str | None:
-    """`local-docker` seciliyse Docker daemon'ina erisilebiliyor mu.
+    """If `local-docker` is selected, is the Docker daemon reachable?
 
-    Erisilemiyorsa nedeni doner. BUG-DEPLOY-4: compose'ta `group_add` yokken
-    worker Linux'ta soketi acamiyor, bu da ancak ilk egitim launch aninda
-    `PermissionError` olarak gorunuyordu.
+    If not, returns the reason. BUG-DEPLOY-4: without `group_add` in compose the
+    worker on Linux could not open the socket, and this only showed up as a
+    `PermissionError` at the first training launch.
     """
     if settings.compute_provider != "local-docker":
         return None
@@ -58,7 +58,7 @@ def docker_access_error() -> str | None:
 
 
 def warn_if_docker_unreachable(queue: str) -> bool:
-    """Docker'a erisilemiyorsa ILK ISTEN ONCE soyler. Erisilebiliyorsa True."""
+    """Says so BEFORE THE FIRST JOB if Docker is unreachable. True if reachable."""
     error = docker_access_error()
     if error is None:
         return True
@@ -73,10 +73,10 @@ def warn_if_docker_unreachable(queue: str) -> bool:
 
 
 def warn_if_provider_requires_host(queue: str) -> None:
-    """Yanlis kurulumu ILK ISTEN ONCE soyler.
+    """Reports a wrong setup BEFORE THE FIRST JOB.
 
-    Uyari olmadan kullanici once egitimi kuyruga alir, bekler, sonra
-    hatayi gorur; baslangicta soylemek o turu kisaltir.
+    Without a warning the user first queues training, waits, then sees the
+    error; saying it at startup shortens that round trip.
     """
     if not host_provider_misconfigured():
         return

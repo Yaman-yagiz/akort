@@ -1,11 +1,11 @@
-"""Uzak veri seti import'u ve JSONL satir bolme.
+"""Remote dataset import and JSONL line splitting.
 
-Gercek hata: `stanfordnlp/imdb` iceri aktarildiginda 500 satirin 11'i
-"Unterminated string" ile reddedildi. Neden: IMDB yorumlarinda U+0085 (NEL)
-karakteri var, `json.dumps(..., ensure_ascii=False)` onu HAM birakiyor ve
-`str.splitlines()` onu satir sonu sayip gecerli bir JSONL satirini ikiye
-boluyordu. Bu, iceri aktarilan veriye ozgu degildi: ayni karakteri iceren
-bir dosya ELLE yuklendiginde de bozulurdu.
+The real bug: when `stanfordnlp/imdb` was imported, 11 of 500 rows were
+rejected with "Unterminated string". Cause: IMDB reviews contain the U+0085
+(NEL) character, `json.dumps(..., ensure_ascii=False)` leaves it RAW and
+`str.splitlines()` treated it as a line break and split a valid JSONL line in
+two. This was not specific to imported data: a file containing the same
+character would also break when uploaded BY HAND.
 """
 
 from __future__ import annotations
@@ -36,13 +36,13 @@ def test_unicode_separators_do_not_split_a_jsonl_row(separator: str) -> None:
     parsed, errors = parse_jsonl(blob)
     assert errors == []
     assert len(parsed) == 2
-    # Kacisli yazilir ama ICERIK degismez.
+    # Written escaped, but the CONTENT does not change.
     assert parsed[0]["text"] == f"once{separator}sonra"
 
 
 @pytest.mark.parametrize("separator", [NEL, LINE_SEPARATOR, PARAGRAPH_SEPARATOR])
 def test_reader_tolerates_files_written_by_other_tools(separator: str) -> None:
-    """Baska bir arac HAM ayirici yazmis olabilir; okuyucu bolmemelidir."""
+    """Another tool may have written a RAW separator; the reader must not split."""
     raw = json.dumps({"text": f"a{separator}b"}, ensure_ascii=False).encode("utf-8") + b"\n"
 
     parsed, errors = parse_jsonl(raw)
@@ -65,13 +65,13 @@ def test_mapping_suggestion_matches_common_column_names() -> None:
     suggested = suggest_mapping(["text", "label"], DatasetFormat.TEXT_CLASSIFICATION)
     assert suggested == {"text": "text", "label": "label"}
 
-    # Farkli adlandirma da yakalanir.
+    # A different naming is caught too.
     suggested = suggest_mapping(["review", "sentiment"], DatasetFormat.TEXT_CLASSIFICATION)
     assert suggested == {"text": "review", "label": "sentiment"}
 
 
 def test_turkish_column_names_are_suggested() -> None:
-    """Turk hukuku veri seti: `soru`/`cevap` taninmiyor, yalnizca `context` oneriliyordu."""
+    """Turkish law dataset: `soru`/`cevap` were not recognised, only `context` was suggested."""
     suggested = suggest_mapping(
         ["soru", "cevap", "veri türü", "kaynak", "context", "Score"], DatasetFormat.INSTRUCTION
     )
@@ -87,7 +87,7 @@ def test_turkish_column_names_are_suggested() -> None:
 
 
 def test_a_system_prompt_column_is_suggested_for_the_system_field() -> None:
-    """OpenOrca: sistem istemi ayri kolonda; eslenmezse karisim satirlari istemsiz kalir."""
+    """OpenOrca: the system prompt is in a separate column; unmapped, the mixed rows lose it."""
     suggested = suggest_mapping(
         ["id", "system_prompt", "question", "response"], DatasetFormat.INSTRUCTION
     )
@@ -95,7 +95,7 @@ def test_a_system_prompt_column_is_suggested_for_the_system_field() -> None:
 
 
 def test_uncertain_fields_are_left_empty_rather_than_guessed() -> None:
-    """Yanlis esleme sessizce kabul edilmektense kullaniciya sorulur."""
+    """A wrong mapping is asked to the user rather than silently accepted."""
     suggested = suggest_mapping(["col_a", "col_b"], DatasetFormat.TEXT_CLASSIFICATION)
     assert suggested == {}
 
@@ -118,10 +118,10 @@ def test_rows_missing_a_required_value_are_skipped_and_counted() -> None:
 
 
 def test_tabular_passes_feature_columns_through() -> None:
-    """Tablo verisinde ozellik kolon adlari onceden bilinemez.
+    """In tabular data the feature column names cannot be known in advance.
 
-    Her birini tek tek eslemek anlamsiz olurdu; yalnizca `label` eslenir,
-    kalan kolonlar oldugu gibi aktarilir (dogrulayici en az bir ozellik ister).
+    Mapping each one would be pointless; only `label` is mapped, the remaining
+    columns are carried over as-is (the validator requires at least one feature).
     """
     rows = [{"Age": "22", "Fare": "7.25", "2urvived": "0"}]
     mapped, _ = map_rows(rows, mapping={"label": "2urvived"}, target=DatasetFormat.TABULAR)
@@ -130,7 +130,7 @@ def test_tabular_passes_feature_columns_through() -> None:
     assert "2urvived" not in mapped[0], "eslenen kolon iki kez sayilmamali"
 
 
-# --- Ek kolonlar ve tekrarlar (RAG icin) ---------------------------------------------
+# --- Extra columns and duplicates (for RAG) ---------------------------------------------
 
 
 def test_kept_columns_ride_along_without_touching_the_schema_fields() -> None:
@@ -169,7 +169,7 @@ def test_keeping_a_schema_or_already_mapped_column_is_refused(keep: list[str], c
 
 
 def test_duplicate_rows_are_dropped_once_and_counted() -> None:
-    """Hukuk: 13.954 soru, 240 kanun metni. Korpus her metni bir kez almali."""
+    """Law: 13,954 questions, 240 law texts. The corpus must take each text once."""
     from app.services.dataset_import import drop_duplicate_rows, map_rows
 
     rows = [
@@ -189,9 +189,9 @@ def test_duplicate_rows_are_dropped_once_and_counted() -> None:
 
 
 def test_kept_columns_do_not_move_rows_between_splits() -> None:
-    """RAG olcumunun dayanagi: ayni soru-cevap eslemesi + ek kolonlar, egitimdeki
-    veri setiyle AYNI test bolumunu uretir (ince ayarli model test sorularini
-    gormemistir). Bolme anahtari yalnizca sema alanlarindan hesaplanir."""
+    """The basis of the RAG measurement: the same question-answer mapping + extra columns
+    produce the SAME test split as the training dataset (the fine-tuned model has not
+    seen the test questions). The split key is computed from the schema fields only."""
     import json
 
     from app.services.dataset_split import SplitConfig, assign_splits
@@ -212,7 +212,7 @@ def test_kept_columns_do_not_move_rows_between_splits() -> None:
 
 
 async def test_hugging_face_rate_limits_are_waited_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Canli: 4.000 satirlik OpenOrca aktarimi 31. sayfada 429 alip tumden dustu."""
+    """Live: a 4,000-row OpenOrca import got a 429 on page 31 and failed entirely."""
     import httpx
     from app.core.errors import ConflictError
     from app.services import dataset_import
@@ -235,10 +235,10 @@ async def test_hugging_face_rate_limits_are_waited_out(monkeypatch: pytest.Monke
     ) as client:
         payload = await dataset_import._hf_get(client, "/rows?dataset=a/b", None)
     assert payload == {"rows": [{"row": {"q": "a"}}]}
-    # Retry-After'a uyulur; baslik yoksa artan bekleme.
+    # Retry-After is honoured; without the header, an increasing backoff.
     assert waits == [7.0, 4.0]
 
-    # Sinir surerse ham httpx metni yerine kodlu, anlasilir hata.
+    # If the limit persists, a coded, readable error instead of the raw httpx text.
     waits.clear()
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda request: httpx.Response(429))
@@ -247,7 +247,7 @@ async def test_hugging_face_rate_limits_are_waited_out(monkeypatch: pytest.Monke
             await dataset_import._hf_get(client, "/rows?dataset=a/b", None)
     assert raised.value.code == "hf_rate_limited"
     assert waits == list(dataset_import.HF_RETRY_DELAYS)
-    # Asiri Retry-After tavanla sinirlanir.
+    # An excessive Retry-After is capped.
     big = httpx.Response(429, headers={"Retry-After": "3600"})
     assert dataset_import._retry_after(big, 2.0) == dataset_import.HF_RETRY_AFTER_MAX
 
@@ -255,7 +255,7 @@ async def test_hugging_face_rate_limits_are_waited_out(monkeypatch: pytest.Monke
 async def test_a_lost_connection_is_retried_and_then_explained(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Canli: aktarim ilk istekte `ConnectError` ile dustu, mesaj yalnizca hata adiydi."""
+    """Live: import failed on the first request (`ConnectError`); the message was only its name."""
     import httpx
     from app.core.errors import ConflictError
     from app.services import dataset_import
@@ -300,10 +300,10 @@ async def test_a_lost_connection_is_retried_and_then_explained(
 async def test_an_ambiguous_refusal_names_both_possibilities(
     token: str | None, status: int, code: str
 ) -> None:
-    """Hugging Face olmayan depo icin de 401 doner: token'siz, ve kapsami dar token'la.
+    """A non-Hugging Face repo also returns 401: without a token, and with a narrow-scope token.
 
-    Canli (Mac, 2026-10-25): yazim hatali bir ada "veri seti kisitli" deniyordu.
-    Yalnizca token'li 403 kesin bir erisim sorunudur.
+    Live (Mac, 2026-10-25): a misspelled name was reported as "dataset restricted".
+    Only a 403 with a token is a definite access problem.
     """
     import httpx
     from app.core.errors import ConflictError

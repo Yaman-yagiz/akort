@@ -1,4 +1,4 @@
-"""ComputeProvider secimi."""
+"""ComputeProvider selection."""
 
 from __future__ import annotations
 

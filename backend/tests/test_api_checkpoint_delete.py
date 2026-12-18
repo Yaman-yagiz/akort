@@ -1,11 +1,10 @@
-"""Checkpoint silme: sunucu neyi neden reddeder.
+"""Checkpoint deletion: what the server refuses and why.
 
-Arayuzde checkpoint silme eylemi yoktu (disk butcesi %84-85 sinirinda).
-Uc vardi ama yalnizca korumayi denetliyordu: bir model versiyonunun
-agirligi olan checkpoint silinebiliyor, versiyon sonra "agirlik yok" ile
-degerlendirilemiyor ve disa aktarilamiyordu. Arayuz sunucunun ret nedenini
-oldugu gibi gosterir; bu yuzden neden makine tarafindan okunur `code` ile
-doner.
+The UI had no checkpoint delete action (disk budget at the 84-85% limit).
+The endpoint existed but only checked protection: a checkpoint holding a
+model version's weights could be deleted, and the version then could not be
+evaluated or exported ("no weights"). The UI shows the server's refusal
+reason as is; so the reason comes back with a machine-readable `code`.
 """
 
 from __future__ import annotations
@@ -54,13 +53,13 @@ async def test_refusals_carry_a_reason_code(
 
     run = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
 
-    # step-100: en iyi VE v1'in agirligi -> once "kullanimda" nedeni.
+    # step-100: best AND v1's weights -> the "in use" reason comes first.
     in_use = await _delete(client, run["checkpoint_id"], 100, admin_headers)
     assert in_use.status_code == 409
     assert in_use.json()["code"] == "checkpoint_in_use"
     assert in_use.json()["detail"]["model_versions"][0].endswith(" v1")
 
-    # Yalnizca en iyi (versiyona bagli degil).
+    # Best only (not bound to a version).
     async with session_scope() as session:
         version = await session.get(ModelVersion, uuid.UUID(run["version_id"]))
         assert version is not None
@@ -74,7 +73,7 @@ async def test_refusals_carry_a_reason_code(
     assert refused.status_code == 409
     assert refused.json()["code"] == "checkpoint_protected"
 
-    # Ad eslesmezse 422; hicbir sey silinmez.
+    # If the name does not match: 422; nothing is deleted.
     plain = await _checkpoint(run["run_id"], 40)
     mismatch = await client.post(
         f"/api/v1/checkpoints/{plain}/delete",
@@ -88,11 +87,11 @@ async def test_refusals_carry_a_reason_code(
 async def test_archived_version_weights_can_be_reclaimed_with_explicit_best_override(
     client: Any, admin_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Arsivlenmis versiyon engel degildir; en iyi checkpoint yalnizca ACIK onayla silinir.
+    """An archived version is no blocker; the best checkpoint is deleted only with EXPLICIT consent.
 
-    Eskiden ret mesaji "once arsivleyin" diyordu ama kod arsivli versiyonu da
-    engel sayiyordu; versiyonun agirligi genelde en iyi checkpoint oldugu icin
-    arsivden sonra da alan hic geri alinamiyordu.
+    The refusal message used to say "archive it first", but the code also counted
+    an archived version as a blocker; since a version's weights are usually the best
+    checkpoint, the space could never be reclaimed even after archiving.
     """
     from app.db.session import session_scope
     from app.models.model import FineTunedModel, ModelVersion
@@ -112,7 +111,7 @@ async def test_archived_version_weights_can_be_reclaimed_with_explicit_best_over
     )
     assert archived.status_code == 200, archived.text
 
-    # Versiyon engeli kalkti; en iyi checkpoint korumasi varsayilan olarak durur.
+    # The version blocker is gone; the best-checkpoint protection stays by default.
     best = await _delete(client, run["checkpoint_id"], 100, admin_headers)
     assert best.status_code == 409
     assert best.json()["code"] == "checkpoint_best"
@@ -125,7 +124,7 @@ async def test_archived_version_weights_can_be_reclaimed_with_explicit_best_over
     )
     assert forced.status_code == 200, forced.text
 
-    # Canli versiyonun agirligi ise onayla bile silinmez.
+    # The live version's weights are not deleted even with consent.
     live = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.7})
     still = await client.post(
         f"/api/v1/checkpoints/{live['checkpoint_id']}/delete",
@@ -146,7 +145,7 @@ async def test_plain_checkpoint_is_deleted_once_and_leaves_the_list(
     run = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     plain = await _checkpoint(run["run_id"], 20)
 
-    # Silme yoneticiye acik; arastirmaci 403 alir.
+    # Deletion is open to admins; a researcher gets 403.
     denied = await _delete(client, plain, 20, researcher_headers)
     assert denied.status_code == 403
 

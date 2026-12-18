@@ -11,9 +11,9 @@ import { useAuthStore } from '@/store/auth'
 import { useUiStore } from '@/store/ui'
 
 /**
- * Gercek verilerle ham anahtar taramasi. Duman testi bos yanitlarla
- * calisir; bu dosya ise sorunun GORULDUGU verilerle (gorsel modalite,
- * yargic puanlama gorevi, "active" durumu) sayfalari cizer.
+ * Raw key scan with real data. The smoke test runs with empty responses;
+ * this file draws the pages with the data where the problem was SEEN (image
+ * modality, judge scoring task, "active" status).
  */
 
 function page<T>(items: T[]) {
@@ -31,7 +31,7 @@ function stub(routes: Record<string, unknown>, calls: string[] = []) {
         .sort((a, b) => b.length - a.length)
         .find((pattern) => path.endsWith(pattern))
       const route = match ? routes[match] : { items: [], total: 0 }
-      // Sorgu dizesine bakan yollar icin islev de verilebilir.
+      // A function can also be given for paths that look at the query string.
       const body = typeof route === 'function' ? (route as (url: string) => unknown)(url) : route
       return new Response(JSON.stringify(body), {
         status: 200,
@@ -87,7 +87,7 @@ describe('ham ceviri anahtari yok (gercek verilerle)', () => {
       created_at: '2026-09-22T10:00:00Z',
     })
     const calls: string[] = []
-    // Son versiyon liste yanitinda gelir (satir basina istek yok).
+    // The latest version comes in the list response (no request per row).
     stub(
       {
         '/v1/datasets': page([
@@ -145,7 +145,7 @@ describe('ham ceviri anahtari yok (gercek verilerle)', () => {
 
   it('Registry: birincil metrik gosterilir, epoch degil', async () => {
     stub({
-      // Ozet kartlari `status=promoted` toplamini ayri sorar; bu kayit taslak.
+      // The summary cards ask for the `status=promoted` total separately; this record is a draft.
       '/v1/model-versions': (url: string) =>
         url.includes('status=promoted')
           ? page([])

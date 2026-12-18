@@ -8,9 +8,9 @@ import i18n from '@/i18n'
 import { renderWithProviders } from '@/test/utils'
 
 /**
- * Kataloga model eklemek tum projeleri etkiler ve VRAM hesabinin girdisini
- * belirler. Bu testler formun iki seyi garanti ettigini sabitler:
- * inceleme adimi atlanamaz, ve eksik mimari alanlari EKLEMEDEN once soylenir.
+ * Adding a model to the catalogue affects all projects and sets the input of
+ * the VRAM estimate. These tests pin two guarantees of the form: the inspect
+ * step cannot be skipped, and missing architecture fields are reported BEFORE adding.
  */
 
 const PREVIEW = {
@@ -81,7 +81,7 @@ it('inceleme sonucunu gosterir ve onaylayinca repo kimligini gonderir', async ()
   await user.type(screen.getByRole('textbox'), 'Qwen/Qwen2.5-1.5B-Instruct')
   await user.click(screen.getByRole('button', { name: /incele|inspect/i }))
 
-  // Mimari alanlari kullaniciya gosterilir: VRAM hesabinin girdisi bunlar.
+  // The architecture fields are shown to the user: they are the input of the VRAM estimate.
   await waitFor(() => expect(screen.getByText('Qwen2.5-1.5B-Instruct')).toBeInTheDocument())
   expect(screen.getByText('qwen2')).toBeInTheDocument()
   expect(screen.getByText('12 / 2')).toBeInTheDocument()
@@ -135,14 +135,14 @@ it('inceleme ve ekleme reddedilirse sunucunun mesaji gorunur; basarida diyalog k
   const user = userEvent.setup()
   renderWithProviders(<ImportHubModelDialog open onClose={onClose} />)
 
-  // Enter ile inceleme: repo yoksa neden soylenir, eklenecek bir sey olmaz.
+  // Inspect with Enter: without a repo the reason is given and there is nothing to add.
   await user.type(screen.getByRole('textbox'), 'yok/boyle-repo{Enter}')
   expect(await screen.findByText('Hugging Face uzerinde bu repo yok.')).toBeInTheDocument()
   expect(
     screen.getByRole('button', { name: i18n.t('hardware.import.addToCatalog') }),
   ).toBeDisabled()
 
-  // Katalogda olan model: dugme "alanlari yenile" der ve uzerine yazmayi ister.
+  // A model already in the catalogue: the button says "refresh fields" and asks to overwrite.
   await user.clear(screen.getByRole('textbox'))
   await user.type(screen.getByRole('textbox'), 'Qwen/Qwen2.5-1.5B-Instruct')
   await user.click(screen.getByRole('button', { name: i18n.t('hardware.import.inspect') }))
@@ -153,7 +153,7 @@ it('inceleme ve ekleme reddedilirse sunucunun mesaji gorunur; basarida diyalog k
   expect(sent[0]).toEqual({ repo_id: 'Qwen/Qwen2.5-1.5B-Instruct', overwrite: true })
   expect(onClose).not.toHaveBeenCalled()
 
-  // Ikinci deneme basarili: bildirim, diyalog kapanir, alanlar temizlenir.
+  // The second attempt succeeds: notification, the dialog closes, the fields are cleared.
   importRefused = false
   await user.click(screen.getByRole('button', { name: i18n.t('hardware.import.refresh') }))
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))

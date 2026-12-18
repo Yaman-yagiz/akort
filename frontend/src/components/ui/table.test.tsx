@@ -21,7 +21,7 @@ const ROWS: Row[] = [
   { id: '2', name: 'beta', size: 20 },
 ]
 
-/** jsdom'da `matchMedia` yok; dar/genis ekran taklit edilir. */
+/** jsdom has no `matchMedia`; narrow/wide screens are simulated. */
 function setViewport(narrow: boolean) {
   vi.stubGlobal(
     'matchMedia',
@@ -41,13 +41,13 @@ describe('DataTable', () => {
     setViewport(false)
     render(<DataTable columns={COLUMNS} rows={ROWS} rowKey={(row) => row.id} />)
     expect(screen.getByRole('table')).toBeInTheDocument()
-    expect(screen.getAllByRole('row')).toHaveLength(3) // baslik + 2 satir
+    expect(screen.getAllByRole('row')).toHaveLength(3) // header + 2 rows
   })
 
   it('dar ekranda kart listesine doner', () => {
     setViewport(true)
     render(<DataTable columns={COLUMNS} rows={ROWS} rowKey={(row) => row.id} />)
-    // Telefonda yatay kaydirmali tablo okunmaz; tablo hic cizilmez.
+    // A horizontally scrolling table is unreadable on a phone; the table is not drawn at all.
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
     expect(screen.getByText('alfa')).toBeInTheDocument()
@@ -56,8 +56,8 @@ describe('DataTable', () => {
   it('her gorunum yalnizca BIR kez cizilir', () => {
     setViewport(false)
     render(<DataTable columns={COLUMNS} rows={ROWS} rowKey={(row) => row.id} />)
-    // Iki gorunumu birden basip CSS ile gizlemek ayni metni iki kez
-    // bulunur hale getirirdi.
+    // Rendering both views and hiding one with CSS would make the same text
+    // appear twice.
     expect(screen.getAllByText('alfa')).toHaveLength(1)
   })
 
@@ -122,7 +122,7 @@ describe('Pagination', () => {
   })
 
   it('dort dugmenin adi ne yaptigini soyler: ilk, onceki, sonraki, son sayfa', async () => {
-    // Ilk/son sayfa dugmeleri eskiden "Previous"/"Next" adini tasiyordu.
+    // The first/last page buttons used to be named "Previous"/"Next".
     const onChange = vi.fn()
     render(<Pagination total={120} limit={25} offset={50} onChange={onChange} />)
     const nav = screen.getByRole('navigation')
@@ -151,7 +151,7 @@ describe('Pagination', () => {
     )
     await userEvent.selectOptions(screen.getByRole('combobox'), '50')
     expect(onLimitChange).toHaveBeenCalledWith(50)
-    // Aksi halde kullanici var olmayan bir sayfada kalirdi.
+    // Otherwise the user would stay on a page that does not exist.
     expect(onChange).toHaveBeenCalledWith(0)
   })
 })

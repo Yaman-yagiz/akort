@@ -1,4 +1,4 @@
-# Tablo siniflandirma sablonu (CPU). torch gerektirmez.
+# Tabular classification template (CPU). Does not need torch.
 requests==2.33.0
 boto3==1.35.36
 mlflow-skinny==2.19.0

@@ -1,19 +1,18 @@
-"""Canlilik ile telemetri ayri olgulardir (B22).
+"""Liveness and telemetry are separate facts (B22).
 
-Canli yasandi (bu duzeltmeleri dogrularken): `audio-classification`
-kosusunun hazirligi 103 saniye surdu (48 ses dosyasinin indirilmesi ve
-taban modelin ilk kez cekilmesi). O pencerede hicbir sey kalp atisini
-yenilemedi; supurucu isi `orphaned` isaretledi.
+This happened live (while verifying these fixes): preparation of an
+`audio-classification` run took 103 seconds (downloading 48 audio files and
+pulling the base model for the first time). Nothing refreshed the heartbeat in
+that window; the sweeper marked the job `orphaned`.
 
-Ardindan kosturucu `preparing -> running` gecisini denedi ve
-`InvalidStateTransition` ile oldu. Konteyner SAHIPSIZ kosmaya devam
-etti: hicbir sey onu sonlandirmayacak, GPU rezervasyonunu hicbir sey
-birakmayacakti.
+Then the runner tried the `preparing -> running` transition and died with
+`InvalidStateTransition`. The container kept running WITHOUT AN OWNER:
+nothing would terminate it, nothing would release its GPU reservation.
 
-Kok neden: kalp atisi guncellemesi `if sample is not None` blogunun
-ICINDEYDI. NVML'in olmadigi her makinede (macOS/MPS, CPU-only node)
-hicbir ornek gelmez - ve 90 saniyeden uzun suren her kosu saglikliyken
-"olu" ilan edilir.
+Root cause: the heartbeat update was INSIDE the `if sample is not None`
+block. On every machine without NVML (macOS/MPS, CPU-only node) no sample
+arrives - and every run longer than 90 seconds is declared "dead" while
+healthy.
 """
 
 from __future__ import annotations
@@ -39,20 +38,20 @@ def _runner_function(name: str) -> ast.FunctionDef:
 
 
 def test_the_heartbeat_does_not_depend_on_gpu_telemetry() -> None:
-    """Kalp atisi `if sample is not None` blogunun DISINDA olmali.
+    """The heartbeat must be OUTSIDE the `if sample is not None` block.
 
-    Bu testin sekli kasitli: davranisi degil, KODUN YAPISINI sabitler.
-    Cunku hatanin kendisi bir yapi hatasiydi - dogru cagri, yanlis
-    yerde duruyordu.
+    The shape of this test is deliberate: it pins the STRUCTURE OF THE CODE, not
+    the behaviour. Because the bug itself was a structural bug - the right call
+    stood in the wrong place.
     """
     node = _runner_function("_pump_telemetry")
     loop = next(n for n in ast.walk(node) if isinstance(n, ast.While))
 
-    # DIKKAT: `ast.unparse(stmt)` bir `if` ifadesini GOVDESIYLE BIRLIKTE
-    # dizeye cevirir. Dizede arama yapmak, cagri `if` icine geri
-    # tasinsa bile eslesir - yani test her iki halde de gecerdi. Ilk
-    # yazdigim hali tam olarak boyleydi ve mutasyon testinde yakalanmadi.
-    # Bu yuzden ifadenin KENDISINE bakilir.
+    # CAUTION: `ast.unparse(stmt)` turns an `if` statement into a string TOGETHER
+    # WITH ITS BODY. Searching in that string would match even if the call moved
+    # back inside the `if` - so the test would pass either way. The first version
+    # I wrote was exactly like that and mutation testing did not catch it.
+    # So the statement ITSELF is inspected.
     def is_heartbeat_call(stmt: ast.stmt) -> bool:
         if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Await):
             return False
@@ -65,10 +64,10 @@ def test_the_heartbeat_does_not_depend_on_gpu_telemetry() -> None:
 
 
 def test_preparation_also_beats() -> None:
-    """`_pump_telemetry` ancak konteyner BASLADIKTAN sonra kurulur.
+    """`_pump_telemetry` is set up only AFTER the container STARTS.
 
-    Ondan once veri seti indirilir ve konteyner icinde taban model
-    cekilir; ilk indirmede bu pencere dakikalari bulur.
+    Before that the dataset is downloaded and the base model is pulled inside
+    the container; on the first download this window lasts minutes.
     """
     source = inspect.getsource(__import__("app.workers.runner", fromlist=["_execute"])._execute)
     assert "_beat_while_preparing" in source
@@ -76,7 +75,7 @@ def test_preparation_also_beats() -> None:
 
 
 def test_the_heartbeat_invents_no_metrics() -> None:
-    """Kalp atisi bir OLCUM degildir; sahte GPU degeri uretmemeli."""
+    """A heartbeat is not a MEASUREMENT; it must not produce a fake GPU value."""
     node = _runner_function("_touch_heartbeat")
     body = "\n".join(ast.unparse(stmt) for stmt in node.body)
     assert "last_heartbeat_at" in body
@@ -85,29 +84,29 @@ def test_the_heartbeat_invents_no_metrics() -> None:
 
 
 def test_a_live_runner_can_reclaim_a_wrongly_orphaned_job() -> None:
-    """Supurucunun karari bir TAHMIN, kosturucunun varligi KANITTIR."""
+    """The sweeper's decision is a GUESS, the runner's presence is PROOF."""
     assert can_transition(JobStatus.ORPHANED, JobStatus.RUNNING)
     assert can_transition(JobStatus.ORPHANED, JobStatus.PREPARING)
 
 
 def test_reclaiming_is_recorded_not_silent() -> None:
-    """Supurucunun yanildigi gorunur kalmali."""
+    """That the sweeper was wrong must stay visible."""
     runner = __import__("app.workers.runner", fromlist=["_reclaim_if_orphaned"])
     source = inspect.getsource(runner._reclaim_if_orphaned)
     assert "reclaimed_from_orphaned" in source
-    # Yanlis teshisin kalintisi da temizlenmeli: is tamamlandiginda
-    # "Worker heartbeat'i kesildi" mesaji ekranda kalmamali.
+    # The leftover of the wrong diagnosis must also be cleared: when the job completes
+    # the "Worker heartbeat'i kesildi" message must not stay on screen.
     assert "job.error_message = None" in source
     assert "job.finished_at = None" in source
-    # Geri alma yalnizca baslangicta degil: kalp atisinda ve hukum yazilirken
-    # de yapilir (S15: `ORPHANED -> COMPLETED` yasak oldugu icin hukum
-    # yazilamiyordu).
-    # Konteyner basladiktan sonraki adimlar gozetim altinda `_run_launched`'dadir.
+    # Reverting happens not only at start: also on heartbeat and while writing the
+    # verdict (S15: the verdict could not be written because `ORPHANED -> COMPLETED`
+    # was forbidden).
+    # The steps after the container starts are in `_run_launched`, under supervision.
     for name in ("_run_launched", "_touch_heartbeat", "_record_outcome"):
         assert "_reclaim_if_orphaned(" in inspect.getsource(getattr(runner, name)), name
 
 
 def test_a_completed_job_can_never_be_reclaimed() -> None:
-    """Geri alma yalnizca yanlis teshis icindir, gecmisi degistirmek icin degil."""
+    """Reverting is only for a wrong diagnosis, not for rewriting history."""
     for target in (JobStatus.RUNNING, JobStatus.PREPARING, JobStatus.QUEUED):
         assert not can_transition(JobStatus.COMPLETED, target)

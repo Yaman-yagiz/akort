@@ -1,20 +1,20 @@
-"""Sablon semasi <-> egitim betigi sozlesmesi (statik, Docker gerekmez).
+"""Template schema <-> training script contract (static, no Docker needed).
 
-`test_config_fields_are_used.py` "formdaki her alan betikte OKUNUYOR mu"
-sorusunu soruyor. Canli testler bunun yetmedigini gosterdi: alan okunup
-yine de yanlis/etkisiz kullanilabiliyor. Burada sema ile betik arasindaki
-DAVRANIS sozlesmeleri otomatik denetlenir:
+`test_config_fields_are_used.py` asks "is every form field READ by the
+script". Live tests showed that this is not enough: a field can be read and
+still be used wrongly or have no effect. Here the BEHAVIOUR contracts between
+the schema and the script are checked automatically:
 
-- `metric_for_best_model` secenekleri betigin GERCEKTEN urettigi
-  metriklerin alt kumesi (BUG-1: sema `f1_micro`/`pr_auc` sunuyor, betik
-  uretmiyordu; is ilk degerlendirmede KeyError ile dusuyordu).
-- `supports_resume=True` olan her sablonun betigi checkpoint'ten GERCEKTEN
-  devam eder (BUG-16: ORPO/embedding/ses/ASR adim 1'den basliyordu).
-- Metrik YONU egitim tarafinda tahmin edilmez; backend'deki tek kaynak
-  (`metric_semantics`) kullanilir ve ayni vaka dosyasiyla dogrulanir
-  (BUG-13: WER icin "yuksek iyi" deniyordu).
-- `eval_every_n_steps=0` "degerlendirme yok" demektir (BUG-15).
-- Son degerlendirme metrikleri tek yoldan, tek adla yazilir (BUG-17/25).
+- `metric_for_best_model` options are a subset of the metrics the script
+  REALLY produces (BUG-1: the schema offered `f1_micro`/`pr_auc`, the script
+  did not produce them; the job failed with KeyError at the first evaluation).
+- The script of every template with `supports_resume=True` REALLY resumes
+  from a checkpoint (BUG-16: ORPO/embedding/audio/ASR started from step 1).
+- Metric DIRECTION is not guessed on the training side; the single source in
+  the backend (`metric_semantics`) is used and verified with the same case
+  file (BUG-13: WER was treated as "higher is better").
+- `eval_every_n_steps=0` means "no evaluation" (BUG-15).
+- Final evaluation metrics are written through one path, under one name (BUG-17/25).
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def _call_name(call: ast.Call) -> str:
 
 
 def _returned_dict_keys(function: ast.AST) -> set[str]:
-    """Bir fonksiyonun `return {...}` ve `result[...] = ...` ile urettigi sabit anahtarlar."""
+    """Constant keys a function produces via `return {...}` and `result[...] = ...`."""
     keys: set[str] = set()
     for node in ast.walk(function):
         if isinstance(node, ast.Dict):
@@ -92,7 +92,7 @@ def _returned_dict_keys(function: ast.AST) -> set[str]:
     return keys
 
 
-# --- 1. En iyi metrik secenekleri URETILIYOR mu ------------------------------
+# --- 1. Are the best-metric options PRODUCED ---------------------------------
 
 
 def _best_metric_templates() -> list[str]:
@@ -118,7 +118,7 @@ def test_every_offered_best_metric_is_produced_by_the_script(key: str) -> None:
 
 @pytest.mark.parametrize("key", _best_metric_templates())
 def test_the_declared_metrics_are_the_ones_the_metric_function_returns(key: str) -> None:
-    """EVAL_METRICS bir beyan; metrik fonksiyonunun dondurdugu anahtarlarla ayni olmali."""
+    """EVAL_METRICS is a declaration; it must match the keys the metric function returns."""
     tree = _tree(key)
     produced = set(_module_constant(tree, "EVAL_METRICS") or ())
     returned: set[str] = set()
@@ -133,14 +133,14 @@ def test_the_declared_metrics_are_the_ones_the_metric_function_returns(key: str)
 
 @pytest.mark.parametrize("key", _best_metric_templates())
 def test_the_best_metric_is_validated_at_start(key: str) -> None:
-    """Uretilmeyen metrik ilk degerlendirmede degil, kosu BASINDA reddedilir."""
+    """A metric that is never produced is rejected at run START, not at the first evaluation."""
     if key == "tabular-classification":
         pytest.skip("Trainer kullanmaz; metrik raporda ve checkpoint'te dogrudan okunur.")
     names = {_call_name(call) for call in _calls(_tree(key))}
     assert "resolve_metric" in names, f"{key}: early_stop.resolve_metric cagrilmiyor"
 
 
-# --- 2. Devam (resume) sozlesmesi ----------------------------------------------
+# --- 2. Resume contract ----------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -170,7 +170,7 @@ def test_every_resumable_template_really_resumes(key: str) -> None:
 
 
 def test_no_script_silently_falls_back_to_training_from_scratch() -> None:
-    """Indirme bos donunce sifirdan baslamak yasak: tek yol `prepare_resume`."""
+    """No restart from scratch on an empty download: the only path is `prepare_resume`."""
     offenders = []
     for directory in set(SCRIPT_DIRECTORY.values()):
         source = (TRAINING / directory / "train.py").read_text(encoding="utf-8")
@@ -180,18 +180,18 @@ def test_no_script_silently_falls_back_to_training_from_scratch() -> None:
 
 
 def test_templates_without_resume_are_declared() -> None:
-    """Devam desteklemeyen sablonlar bilincli olarak listelenir."""
+    """Templates that do not support resume are listed on purpose."""
     assert {k for k in SCRIPT_DIRECTORY if not get_template(k).supports_resume} == {
         "tabular-classification"
     }
 
 
-# --- 3. Metrik yonu: tek kaynak ------------------------------------------------
+# --- 3. Metric direction: single source ------------------------------------------
 
 
 @pytest.fixture(scope="module")
 def training_modules() -> Iterator[dict[str, Any]]:
-    """`training/common`un saf moduller (torch'suz) - backend ortaminda ice aktarilir."""
+    """Pure modules of `training/common` (no torch) - imported in the backend environment."""
     sys.path.insert(0, str(TRAINING))
     try:
         for name in [n for n in sys.modules if n == "common" or n.startswith("common.")]:
@@ -217,7 +217,7 @@ def test_training_side_direction_matches_the_shared_cases(
 def test_early_stopping_direction_follows_the_shared_rule(
     training_modules: dict[str, Any], key: str, expected: bool
 ) -> None:
-    """`greater_is_better` = not lower_is_better; WER'de dusuk iyi (BUG-13)."""
+    """`greater_is_better` = not lower_is_better; for WER lower is better (BUG-13)."""
     early_stop = training_modules["early_stop"]
     trainer_name = early_stop.trainer_metric_name(key.split("/")[-1])
     overrides = early_stop.training_argument_overrides(
@@ -234,7 +234,7 @@ def test_asr_wer_is_minimised_everywhere(training_modules: dict[str, Any]) -> No
         {"early_stopping_patience": 1}, metric_key="eval_wer_normalized"
     )
     assert overrides["greater_is_better"] is False
-    # Checkpoint "en iyi"si de ayni yonde: 0.5, 0.3, 0.4 -> en iyi 0.3.
+    # The checkpoint "best" goes the same direction: 0.5, 0.3, 0.4 -> best is 0.3.
     best = None
     for value in (0.5, 0.3, 0.4):
         if early_stop.is_improvement("eval_wer_normalized", value, best):
@@ -243,12 +243,12 @@ def test_asr_wer_is_minimised_everywhere(training_modules: dict[str, Any]) -> No
 
 
 def test_whisper_labels_drop_the_decoder_start_not_the_bos() -> None:
-    """Etiketin basindaki <|startoftranscript|> modelin decoder_start_token_id'sidir.
+    """The <|startoftranscript|> at the start of the label is the model's decoder_start_token_id.
 
-    Whisper tokenizer'inin bos'u <|endoftext|>'tir (50257; SOT 50258). Collator
-    bos ile karsilastirdigi icin SOT hic atilmiyordu: model kaymis dizide
-    egitiliyor, kayip dusuyor ama uretim donguye giriyordu (canli, 2026-10-09:
-    FLEURS-tr dogrulama WER'i 0,13 -> 0,52; bf16 LoRA'da 6,6).
+    The bos of the Whisper tokenizer is <|endoftext|> (50257; SOT 50258). Since the
+    collator compared against bos, SOT was never dropped: the model trained on a
+    shifted sequence, the loss fell but generation looped (live, 2026-10-09:
+    FLEURS-tr validation WER 0.13 -> 0.52; 6.6 with bf16 LoRA).
     """
     tree = ast.parse((TRAINING / "asr" / "train.py").read_text(encoding="utf-8"))
     collator = next(
@@ -290,11 +290,11 @@ def _passes_full_precision(call: ast.Call) -> bool:
 
 @pytest.mark.parametrize("key", FULL_FINETUNE_TEMPLATES)
 def test_full_finetune_loads_the_master_weights_in_fp32(key: str) -> None:
-    """transformers 5 agirliklari dosyadaki tiple yukler (`dtype="auto"`).
+    """transformers 5 loads weights in the dtype stored in the file (`dtype="auto"`).
 
-    deberta-v3-base fp16 saklanir; ana kopya fp16 kalinca AdamW 5. adimda
-    NaN gradyan uretiyordu (canli, 2026-10-09, bf16 acik ve kapali). Tum
-    agirliklari egitilen sablon modeli acikca fp32 yukler.
+    deberta-v3-base is stored as fp16; with the master copy left in fp16, AdamW
+    produced NaN gradients at step 5 (live, 2026-10-09, with bf16 on and off).
+    A template that trains all weights loads the model explicitly in fp32.
     """
     loads = [
         call
@@ -323,7 +323,7 @@ def test_encoder_evaluation_loads_the_model_in_fp32() -> None:
 
 
 def test_no_training_script_guesses_metric_direction() -> None:
-    """Yon kurali egitim tarafinda da kopyalanmaz (backend testinin kardesi)."""
+    """The direction rule is not copied on the training side either (backend test sibling)."""
     offenders = []
     for path in TRAINING.rglob("*.py"):
         if ".venv" in path.parts or path.name in {"metric_semantics.py", "metrics.py"}:
@@ -358,13 +358,13 @@ def test_best_metric_validation_rejects_a_metric_the_script_does_not_produce(
         )
 
 
-# --- 4. Degerlendirme takvimi ---------------------------------------------------
+# --- 4. Evaluation schedule ---------------------------------------------------------
 
 
 def test_zero_eval_interval_means_no_periodic_evaluation(
     training_modules: dict[str, Any],
 ) -> None:
-    """`eval_every_n_steps=0` -> HF `eval_strategy="no"` (eskiden her log adiminda eval)."""
+    """`eval_every_n_steps=0` -> HF `eval_strategy="no"` (previously eval at every log step)."""
     early_stop = training_modules["early_stop"]
     assert early_stop.evaluation_arguments({"eval_every_n_steps": 0}, has_eval_dataset=True) == {
         "eval_strategy": "no"
@@ -387,16 +387,16 @@ def test_every_trainer_script_uses_the_shared_evaluation_schedule(key: str) -> N
     assert "eval_steps=int(config.get(" not in source, f"{key}: `or None` kalibi geri gelmis"
 
 
-# --- 5. Son metrikler tek yoldan -----------------------------------------------
+# --- 5. Final metrics through one path ---------------------------------------------
 
 
 @pytest.mark.parametrize("key", sorted(SCRIPT_DIRECTORY))
 def test_final_evaluation_is_not_reported_twice(key: str) -> None:
-    """`trainer.evaluate()` sonucu `on_log` ile zaten yazilir; elle ikinci kez yazilmaz."""
+    """`trainer.evaluate()` results are already written via `on_log`; not written again by hand."""
     source = _script(key).read_text(encoding="utf-8")
     assert "for key, value in trainer.evaluate().items()" not in source
     assert 'key.replace("eval_", "eval/")' not in source
-    # Son adimda zaten olculmus model ikinci kez olculmez (ayni adimda kopya noktalar).
+    # A model already measured at the last step is not measured again (duplicate points per step).
     assert "trainer.evaluate()" not in source, f"{key}: early_stop.final_evaluation kullanin"
 
 
@@ -406,7 +406,7 @@ def test_metric_names_are_normalised_in_one_place() -> None:
     assert 'key if "/" in key' not in callbacks, "yarim onekli ORPO anahtarlari (BUG-25)"
 
 
-# --- 6. Sema dogrulamasi: betigin kaldiramayacagi degerler -----------------------
+# --- 6. Schema validation: values the script cannot handle ---------------------------
 
 
 @pytest.mark.parametrize("bad", [[], [0], [-3], [1, 0]])
@@ -435,10 +435,10 @@ def test_constant_scheduler_with_warmup_is_rejected() -> None:
 
 
 def test_native_categoricals_reach_both_boosting_libraries() -> None:
-    """S12: `categorical_encoding="native"` XGBoost'ta ordinal ile ayni egitimi veriyordu.
+    """S12: `categorical_encoding="native"` gave the same training as ordinal on XGBoost.
 
-    Sema `native`i iki algoritmaya da sunuyor; betik ikisinde de kolonlari
-    KATEGORIK olarak bildirmeli (LightGBM `categorical_feature`, XGBoost
+    The schema offers `native` for both algorithms; the script must declare the
+    columns as CATEGORICAL in both (LightGBM `categorical_feature`, XGBoost
     `enable_categorical` + `feature_types`).
     """
     source = _script("tabular-classification").read_text(encoding="utf-8")
@@ -448,14 +448,14 @@ def test_native_categoricals_reach_both_boosting_libraries() -> None:
 
 
 def test_tabular_early_stopping_follows_the_chosen_metric() -> None:
-    """S12: `metric_for_best_model` erken durdurmayi yonlendirir (logloss sabit degil)."""
+    """S12: `metric_for_best_model` drives early stopping (not a fixed logloss)."""
     source = _script("tabular-classification").read_text(encoding="utf-8")
     assert "first_metric_only=True" in source
     assert "_LGBM_BUILTIN" in source and "_XGB_BUILTIN" in source
 
 
 def test_sft_reads_the_registered_dataset_format() -> None:
-    """BUG-22: SFT betigi satirlari veri setinin KAYITLI formatina gore okur."""
+    """BUG-22: the SFT script reads rows according to the dataset's STORED format."""
     source = _script("llm-sft-lora").read_text(encoding="utf-8")
     assert "resolve_chat_format(spec, config)" in source
     assert 'config.get("dataset_format", "instruction")' not in source

@@ -1,10 +1,10 @@
-"""Derlenen imajlar ile calistirilmasina izin verilen imajlar AYNI kume (M5).
+"""Built images and images allowed to run are the SAME set (M5).
 
-BUG-DEPLOY-5: `local_docker` allowlist'i elle yaziliydi ve HF Hub export'u
-ile RAG indeksleme imajlarini icermiyordu; iki ozellik de "Image allowlist'te
-degil" ile reddediliyordu. Ayrica `make build-export` depoda OLMAYAN bir
-Dockerfile'i (`Dockerfile.gguf`, `.gitignore`daki `*.gguf` kalibi yuzunden
-hic islenmemisti) derlemeye calisiyordu.
+BUG-DEPLOY-5: the `local_docker` allowlist was written by hand and lacked the HF Hub
+export and RAG indexing images; both features were refused with "Image allowlist'te
+degil". Also `make build-export` tried to build a Dockerfile that does NOT EXIST in
+the repository (`Dockerfile.gguf`, never committed because of the `*.gguf` pattern
+in `.gitignore`).
 """
 
 from __future__ import annotations
@@ -16,12 +16,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 BUILD_LINE = re.compile(r"docker build\b[^\n]*?-f (\S+)[^\n]*?-t (\S+) \.")
-# Yalnizca FROM olarak kullanilan tabanlar calistirilmaz; allowlist'te olmamali.
+# Bases used only in FROM are never run; they must not be in the allowlist.
 BASE_IMAGES = {"training-base", "training-base-cpu"}
 
 
 def _makefile_builds() -> dict[str, str]:
-    """imaj etiketi -> Dockerfile yolu (Makefile'daki her `docker build`)."""
+    """image tag -> Dockerfile path (every `docker build` in the Makefile)."""
     text = (REPO / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ")
     builds: dict[str, str] = {}
     for dockerfile, tag in BUILD_LINE.findall(text):

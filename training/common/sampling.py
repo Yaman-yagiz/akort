@@ -1,14 +1,14 @@
-"""Periyodik uretim ornekleme (Bolum 7.3c).
+"""Periodic generation sampling (Section 7.3c).
 
-Bu kod `llm_sft_lora/train.py` icinde yasiyordu. `llm-orpo-lora` sablonu
-`supports_generation_samples=True` ILAN EDIYOR ama ne konfigurasyonunda
-`sample_prompts` alani vardi ne de betiginde ornekleme kodu: "Uretim
-ornekleri" sekmesi o sablonda KALICI OLARAK bostu. Vaat edilen ama
-verilmeyen bir ozellik, hic olmayan bir ozellikten kotudur - kullanici
-onu bekler ve boslugu kendi hatasi sanir.
+This code used to live in `llm_sft_lora/train.py`. The `llm-orpo-lora` template
+DECLARES `supports_generation_samples=True`, but it had neither a
+`sample_prompts` field in its config nor sampling code in its script: the
+"Generation samples" tab was PERMANENTLY empty for that template. A feature
+that is promised but not delivered is worse than one that does not exist - the
+user expects it and thinks the gap is their own mistake.
 
-Kodu kopyalamak yerine ortak module tasindi: ayni sozlesmeyi iki yerde
-tutmak bu projede defalarca ayrisma uretti.
+Instead of copying the code it was moved to a shared module: keeping the same
+contract in two places caused drift many times in this project.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from common.reporter import OUTPUT_DIR, Reporter, upload_file
 
 
 def capture_rng_state() -> dict[str, Any]:
-    """Uretim oncesi rastgelelik durumunu saklar (bkz. `sample`)."""
+    """Save the random state before generation (see `sample`)."""
     states: dict[str, Any] = {"cpu": torch.get_rng_state()}
     if torch.cuda.is_available():
         states["cuda"] = torch.cuda.get_rng_state_all()
@@ -45,7 +45,7 @@ def restore_rng_state(states: dict[str, Any]) -> None:
 
 
 def build_sampler(reporter: Reporter, config: dict[str, Any], artifact_prefix: str) -> Any:
-    """Periyodik uretim ornekleme (Bolum 7.3c)."""
+    """Periodic generation sampling (Section 7.3c)."""
     prompts = list(config.get("sample_prompts") or [])
     max_new_tokens = int(config.get("sample_max_new_tokens", 128))
     temperature = float(config.get("sample_temperature", 0.7))
@@ -56,13 +56,13 @@ def build_sampler(reporter: Reporter, config: dict[str, Any], artifact_prefix: s
             return
         model.eval()
         records: list[dict[str, Any]] = []
-        # Ornekleme RNG akisini TUKETMEMELI. `do_sample=True` ile uretim
-        # rastgele sayi ceker; durum geri yuklenmezse sonraki adimlarin
-        # dropout cekimleri kayar ve ayni seed'le iki kosu farkli loss
-        # verir. Platform "ayni seed, ayni sonuc" sozu veriyor (repro
-        # paketi, run.seed); olcum araci bu sozu bozamaz.
+        # Sampling must NOT CONSUME the RNG stream. Generation with
+        # `do_sample=True` draws random numbers; if the state is not restored,
+        # the dropout draws of later steps shift and two runs with the same seed
+        # give different losses. The platform promises "same seed, same result"
+        # (repro bundle, run.seed); a measuring tool must not break that promise.
         rng_states = capture_rng_state()
-        # Unsloth modeli uretimden once cikarim kipine alinir, sonra geri doner.
+        # An Unsloth model is switched to inference mode before generation, then back.
         with torch.no_grad(), training_backend.generation(model):
             for prompt in prompts:
                 messages = []

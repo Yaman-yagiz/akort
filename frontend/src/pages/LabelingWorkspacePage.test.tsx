@@ -54,7 +54,7 @@ const task = (index: number, payload: Record<string, unknown> = {}) => ({
   status: 'pending',
 })
 
-/** Siradaki gorev `after_index`e gore: 0 -> 1 -> 2 -> bitti. */
+/** The next task by `after_index`: 0 -> 1 -> 2 -> done. */
 function mount(extra: Record<string, unknown> = {}, project = makeProject()) {
   const api = stubApi({
     [`GET /v1/labeling/projects/${LP}`]: project,
@@ -79,7 +79,7 @@ const annotations = (calls: RecordedCall[]) =>
     .filter((call) => call.method === 'POST' && call.path.endsWith('/annotate'))
     .map((call): Record<string, unknown> => ({ path: call.path, ...(call.body as object) }))
 
-/** jsdom'un File nesnesi `text()` saglamaz (tarayicilar saglar). */
+/** jsdom's File object does not provide `text()` (browsers do). */
 function jsonFile(content: string, name: string): File {
   const file = new File([content], name, { type: 'application/json' })
   if (typeof file.text !== 'function') {
@@ -110,13 +110,13 @@ describe('Etiketleme calisma alani', () => {
     expect(await screen.findByText('gorev metni 0')).toBeInTheDocument()
     expect(screen.getByText('Belirsizse "belirsiz" isaretleyin.')).toBeInTheDocument()
     expect(screen.getByText(`${t('evaluations.trueLabel')}: benign`)).toBeInTheDocument()
-    // Altin ornek isabeti ve kacirilan gorevler.
+    // Gold sample hit rate and missed tasks.
     expect(screen.getByText(t('labeling.goldenMisses', { indices: '#3' }))).toBeInTheDocument()
 
     expect(saveButton()).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: /sql_injection/ }))
     expect(saveButton()).toBeEnabled()
-    // Tek etiketli projede rakam secimi degistirir.
+    // In a single-label project a digit changes the selection.
     await userEvent.keyboard('3')
     await userEvent.click(saveButton())
     expect(await screen.findByText('#2')).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('Etiketleme calisma alani', () => {
       }),
     )
     await screen.findByText('gorev metni 0')
-    // Cevapsiz Enter kaydetmez.
+    // Enter without an answer does not save.
     await userEvent.keyboard('{Enter}')
     await userEvent.keyboard('1')
     await userEvent.keyboard('3')
@@ -165,7 +165,7 @@ describe('Etiketleme calisma alani', () => {
     await userEvent.click(screen.getByRole('button', { name: /sql_injection/ }))
     await userEvent.click(screen.getByRole('button', { name: /sql_injection/ }))
     await userEvent.click(screen.getByRole('button', { name: /benign/ }))
-    // Bir dugme odakliyken de Enter kaydeder (dugmeye tiklamaz).
+    // Enter saves even while a button is focused (it does not click the button).
     await userEvent.keyboard('{Enter}')
     expect(await screen.findByText('#2')).toBeInTheDocument()
 
@@ -192,7 +192,7 @@ describe('Etiketleme calisma alani', () => {
     expect(await screen.findByText('Gorev kilitli')).toBeInTheDocument()
     expect(screen.getByText('gorev metni 0')).toBeInTheDocument()
 
-    // Eskiden atlama reddi yakalanmiyordu: dugme ve S kisayolu sessiz kaliyordu.
+    // A rejected skip used to go uncaught: the button and the S shortcut stayed silent.
     await userEvent.click(screen.getByRole('button', { name: new RegExp(t('labeling.skip')) }))
     expect(await screen.findByText('Gorev baskasina atandi')).toBeInTheDocument()
     expect(screen.queryByText('Gorev kilitli')).toBeNull()
@@ -250,7 +250,7 @@ describe('Etiketleme calisma alani', () => {
     }
 
     const input = screen.getByLabelText(t('labeling.importLabelStudio')) as HTMLInputElement
-    // Bozuk dosya sunucuya gitmez; nedeni soylenir.
+    // A broken file does not go to the server; the reason is given.
     await userEvent.upload(input, jsonFile('{bozuk', 'bozuk.json'))
     await waitFor(() =>
       expect(lastToast()).toMatchObject({ tone: 'danger', title: t('labeling.importInvalid') }),
@@ -264,7 +264,7 @@ describe('Etiketleme calisma alani', () => {
     await waitFor(() =>
       expect(lastToast()).toMatchObject({ tone: 'danger', title: 'Gorev kimligi bilinmiyor' }),
     )
-    // Ayni dosya yeniden secilebilir.
+    // The same file can be selected again.
     await userEvent.upload(input, good)
     await waitFor(() =>
       expect(lastToast()).toMatchObject({

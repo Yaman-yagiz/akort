@@ -1,7 +1,7 @@
-"""`llm-sft-lora` - urunun birincil sablonu (Bolum 7.3).
+"""`llm-sft-lora` - the product's primary template (Section 7.3).
 
-Varsayilanlar 8 GB VRAM gercekligine gore: quantization `auto` (sigarsa bf16
-LoRA, sigmazsa 4-bit NF4 QLoRA), gradient checkpointing, paged_adamw_8bit,
+Defaults follow the 8 GB VRAM reality: quantization `auto` (bf16 LoRA if it
+fits, otherwise 4-bit NF4 QLoRA), gradient checkpointing, paged_adamw_8bit,
 batch 1 + gradient accumulation.
 """
 
@@ -36,37 +36,37 @@ class LlmSftLoraConfig(
     TrainingBackendConfig,
     InstructionGuardConfig,
 ):
-    """Bolum 7.3d'deki tum alanlar ve dogrulama araliklari."""
+    """All fields and validation ranges from Section 7.3d."""
 
     model_config = ConfigDict(extra="forbid")
 
-    # Erken durdurma: iyilesme durunca GPU saati harcamayi birak.
-    # 0 = kapali. Periyodik degerlendirme ve bir validation bolumu
-    # gerektirir; yoksa is TIKLAMA ANINDA degil, konteyner basinda
-    # acik bir hatayla reddedilir (bkz. common/early_stop.py).
+    # Early stopping: stop spending GPU hours once improvement stops.
+    # 0 = off. Needs periodic evaluation and a validation split;
+    # otherwise the job is rejected with a clear error at container start,
+    # not AT CLICK TIME (see common/early_stop.py).
     early_stopping_patience: int = Field(default=0, ge=0, le=50)
     early_stopping_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
 
     dataset_format: Literal["instruction", "messages", "sharegpt"] = "instruction"
-    # Sinir donanimi degil semayi korur: sigip sigmadigini on kontrol soyler
-    # (VRAM ve Unsloth'ta host RAM). Unsloth 8 GB kartta 1.7B'yi 16K tokende
-    # egitiyor; eski 4.096 siniri bunu engelliyordu.
+    # The limit protects the schema, not the hardware: preflight says whether it
+    # fits (VRAM, and host RAM on Unsloth). Unsloth trains 1.7B at 16K tokens on
+    # an 8 GB card; the old 4,096 limit prevented that.
     max_seq_length: int = Field(default=1024, ge=128, le=CAUSAL_LM_MAX_SEQ_LENGTH)
 
-    # (a) Chat template ve token yonetimi
-    # `dataset` secenegi vardi ama veri seti kendi sablonunu tasiyamaz: egitim
-    # `base_model` ile ayni sonucu veriyordu. Kaldirildi; eski islerin (ve
-    # klonlarinin) `dataset` degeri `base_model` olarak okunur.
+    # (a) Chat template and token handling
+    # There was a `dataset` option, but a dataset cannot carry its own template:
+    # training gave the same result as `base_model`. It was removed; the `dataset`
+    # value of old jobs (and their clones) is read as `base_model`.
     chat_template_source: Literal["base_model", "custom"] = "base_model"
     custom_chat_template: str | None = Field(default=None, max_length=8000)
     pad_token: str | None = Field(default=None, max_length=64)
     eos_token: str | None = Field(default=None, max_length=64)
     padding_side: Literal["right", "left"] = "right"
-    # Sadece completion (output) token'lari loss'a girsin mi
+    # Whether only completion (output) tokens go into the loss
     train_on_completions_only: bool = True
     system_prompt: str | None = Field(default=None, max_length=4000)
 
-    # (c) Periyodik uretim ornekleme
+    # (c) Periodic generation sampling
     sample_every_n_steps: int = Field(default=100, ge=0, le=10_000)
     sample_prompts: list[str] = Field(default_factory=lambda: list(DEFAULT_SAMPLE_PROMPTS))
     sample_max_new_tokens: int = Field(default=128, ge=16, le=1024)
@@ -75,11 +75,11 @@ class LlmSftLoraConfig(
     packing: bool = Field(default=False, description="Ornekleri seq uzunluguna paketle.")
     neftune_noise_alpha: float | None = Field(default=None, ge=0.0, le=20.0)
 
-    # (d) Talimat koruma: alan verisine genel talimat ornekleri karistirilir.
-    # Canli (2026-10-04): 11 bin Turkce hukuk ornegiyle 3 epoch egitilen model
-    # dil/bicim talimatlarina hic uymaz oldu (sistem isteminde de mesajda da);
-    # taban model uyuyordu. Karisim satirlari KENDI formatini ve sistem
-    # istemini korur; bu cesitlilik talimat izlemeyi korur.
+    # (d) Instruction guard: general instruction samples are mixed into the domain data.
+    # Live (2026-10-04): a model trained for 3 epochs on 11 thousand Turkish legal
+    # samples stopped following language/format instructions at all (in the system
+    # prompt and in the message); the base model followed them. Mix rows keep THEIR
+    # OWN format and system prompt; this variety preserves instruction following.
     instruction_mix_dataset_version_id: str | None = Field(
         default=None,
         pattern=r"^[0-9a-fA-F-]{36}$",
@@ -115,9 +115,9 @@ SPEC = register(
     TemplateSpec(
         key="llm-sft-lora",
         name="LLM SFT (QLoRA/LoRA)",
-        # Varsayilanlar dugume gore sunucuda duzeltilir (bkz.
-        # `services/training_defaults.py`); aciklama bunu soyler, sabit bir
-        # "4-bit varsayilan" iddiasi bitsandbytes olmayan makinede yanlisti.
+        # Defaults are adjusted on the server for the node (see
+        # `services/training_defaults.py`); the description says so, a fixed
+        # "4-bit default" claim was wrong on a machine without bitsandbytes.
         description=(
             "Talimat verisiyle LLM ince ayari. Varsayilan: model bf16'ya sigiyorsa bf16 "
             "LoRA (sunulan modelle ayni hassasiyet), sigmiyorsa 4-bit NF4 QLoRA; "

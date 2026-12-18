@@ -1,18 +1,18 @@
-"""Egitimi onceki bir model versiyonunun agirliklarindan baslatma.
+"""Starting training from the weights of an earlier model version.
 
-SFT -> DPO, LLM hattinin standart adimidir ve platformda iki sablon da
-vardi ama BIRLESTIRILEMIYORDU: egitim yalnizca katalogdaki bir taban
-modelden baslayabiliyordu.
+SFT -> DPO is the standard step of the LLM pipeline and the platform had both
+templates, but they COULD NOT BE CHAINED: training could only start from a
+base model in the catalog.
 
-`resume_from_checkpoint_id` bunun yerine gecemez ve gecmemelidir:
+`resume_from_checkpoint_id` cannot and must not replace this:
 
-  - devam etmek (resume): AYNI sablon, optimizer/scheduler/adim sayaci
-    dahil egitim DURUMU geri yuklenir, kosu kaldigi yerden surer.
-  - baslamak (init-from): YALNIZCA agirliklar alinir, optimizer sifirdan
-    kurulur, adim sayaci 0'dan baslar, sablon FARKLI olabilir.
+  - resume: the SAME template; the training STATE, including the optimizer,
+    scheduler and step counter, is restored and the run continues where it left off.
+  - init-from: ONLY the weights are taken, the optimizer is built from
+    scratch, the step counter starts at 0, the template MAY differ.
 
-Ikisini tek alanda tutmak, "devam ediyorum" sanan kullaniciya sifirdan
-egitim kosturmak olurdu.
+Keeping both in one field would mean training from scratch for a user who
+thinks "I am resuming".
 """
 
 from collections.abc import Sequence

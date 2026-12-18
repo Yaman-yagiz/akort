@@ -1,16 +1,17 @@
-"""Unsloth'a ozgu VRAM ve host RAM tahmini (olculen noktalar).
+"""Unsloth-specific VRAM and host RAM estimate (measured points).
 
-Unsloth checkpointing'i (`use_gradient_checkpointing="unsloth"`) katman
-sinirlarini host RAM'e tasir ve kaybi parca parca hesaplar. Hugging Face
-yolunun formulu (her katmanda 36 x hidden, tam logit) Unsloth'ta 4-16 kat
-fazla cikiyordu: 8 GB kart Qwen3-1.7B'yi 16K tokende egitirken on kontrol
-3K'yi reddediyordu. Uzun baglamda asil sinir host RAM'dir.
+Unsloth checkpointing (`use_gradient_checkpointing="unsloth"`) moves layer
+boundaries to host RAM and computes the loss in chunks. The Hugging Face path
+formula (36 x hidden per layer, full logits) came out 4-16 times too high for
+Unsloth: while an 8 GB card trained Qwen3-1.7B at 16K tokens, preflight
+rejected 3K. In long context the real limit is host RAM.
 
-Olcumler: Arch, RTX 4060 8 GB, 2026-10-08. Ham egitim adimi (ileri + geri +
-paged AdamW 8-bit), batch 1, tam uzunlukta dizi, LoRA r16 dikkat + MLP, her
-baglam uzunlugu ayri surecte. CUDA baglami (~0,5-0,6 GB, NVML'de goruluyor,
-torch saymiyor) ayrica eklenir. Host RAM: konteynerin cgroup'u (anonim +
-pinned bellek), `MALLOC_MMAP_THRESHOLD_` ile (is konteynerinin ayari).
+Measurements: Arch, RTX 4060 8 GB, 2026-10-08. Raw training step (forward +
+backward + paged AdamW 8-bit), batch 1, full-length sequence, LoRA r16
+attention + MLP, each context length in a separate process. The CUDA context
+(~0.5-0.6 GB, visible in NVML, not counted by torch) is added separately. Host
+RAM: the container's cgroup (anonymous + pinned memory), with
+`MALLOC_MMAP_THRESHOLD_` (the job container's setting).
 """
 
 from __future__ import annotations
@@ -56,8 +57,8 @@ def _estimate(shape: ModelShape, seq: int, **overrides: object):  # type: ignore
     return estimate_vram(**kwargs)  # type: ignore[arg-type]
 
 
-# Unsloth'un onceden nicemlenmis deposuyla, lora_dropout 0 (birlesik cekirdekler).
-# (ad, sekil, seq, olculen reserved MB)
+# With Unsloth's pre-quantized repo, lora_dropout 0 (fused kernels).
+# (name, shape, seq, measured reserved MB)
 TRAIN_STEP_MEASURED = [
     ("gemma3-1b-1024", GEMMA3_1B, 1024, 1540),
     ("gemma3-1b-2048", GEMMA3_1B, 2048, 1590),
@@ -87,13 +88,13 @@ def test_the_unsloth_estimate_covers_the_measured_step(
     estimate = _estimate(shape, seq, lora_dropout=0.0)
     held = reserved_mb + CUDA_CONTEXT_MB
     assert estimate.total_mb >= held, (estimate.total_mb, held)
-    # Ust sinir ama isi gereksiz reddedecek kadar degil.
+    # An upper bound, but not so high that it needlessly rejects the job.
     assert estimate.total_mb <= held * 1.8, (estimate.total_mb, held)
     assert estimate.zone != "red"
 
 
-# Platformun yolu: modelin tam adi (bf16 checkpoint, yuklerken 4-bit), egitim
-# adiminin `max_memory_allocated`'i. (ad, sekil, seq, lora_dropout, MB)
+# The platform's path: the model's full name (bf16 checkpoint, 4-bit on load),
+# `max_memory_allocated` of the training step. (name, shape, seq, lora_dropout, MB)
 EXACT_LOAD_MEASURED = [
     ("qwen2.5-0.5b-4096-d0", QWEN25_05B, 4096, 0.0, 1196),
     ("qwen2.5-0.5b-16384-d0", QWEN25_05B, 16384, 0.0, 1503),
@@ -118,14 +119,14 @@ def test_the_estimate_covers_the_platform_load_path(
     shape: ModelShape, seq: int, dropout: float, allocated_mb: int
 ) -> None:
     estimate = _estimate(shape, seq, lora_dropout=dropout)
-    # Ayirici payi (~%5) ve CUDA baglami.
+    # Allocator share (~5%) and the CUDA context.
     held = allocated_mb * 1.05 + CUDA_CONTEXT_MB
     assert estimate.total_mb >= held, (estimate.total_mb, held)
     assert estimate.total_mb <= held * 1.6, (estimate.total_mb, held)
 
 
-# Platform uzerinden 10 adim (NVML, masaustu payi dusulmus; CUDA baglami dahil).
-# (ad, sekil, seq, lora_dropout, MB)
+# 10 steps through the platform (NVML, desktop share subtracted; CUDA context included).
+# (name, shape, seq, lora_dropout, MB)
 PLATFORM_GPU_MEASURED = [
     ("qwen3-1.7b-1024-d05", QWEN3_17B, 1024, 0.05, 2681),
     ("qwen3-1.7b-8192-d05", QWEN3_17B, 8192, 0.05, 3491),
@@ -145,7 +146,7 @@ def test_the_estimate_covers_what_the_platform_job_held(
 
 
 def test_dropout_turns_off_the_fused_kernels() -> None:
-    # Qwen3-1.7B 16K: dropout 0 ile 3,0 GB, 0,05 ile 5,2 GB olculdu.
+    # Qwen3-1.7B 16K: measured 3.0 GB with dropout 0, 5.2 GB with 0.05.
     fused = _estimate(QWEN3_17B, 16384, lora_dropout=0.0)
     unfused = _estimate(QWEN3_17B, 16384, lora_dropout=0.05)
     unknown = _estimate(QWEN3_17B, 16384)
@@ -170,15 +171,15 @@ def test_the_hugging_face_formula_no_longer_rejects_what_unsloth_trains() -> Non
     assert hf.zone == "red"
     assert unsloth.zone != "red"
     assert unsloth.total_mb < hf.total_mb / 4
-    # Dropout 0,05 ile kart 5,2 GB tuttu; tahmin temkinli (8,3 GB) ve ilk
-    # oneri dropout'u 0 yapmak.
+    # With dropout 0.05 the card held 5.2 GB; the estimate is cautious (8.3 GB) and
+    # the first suggestion is setting dropout to 0.
     unfused = _estimate(QWEN3_17B, 16384, lora_dropout=0.05)
     assert unfused.suggestions[0]["code"] == "unsloth_zero_dropout"
 
 
 @pytest.mark.parametrize("seq", [512, 1024, 4096])
 def test_qwen3_8b_still_does_not_fit_an_eight_gigabyte_card(seq: int) -> None:
-    # Olculdu: Unsloth 512 tokende bile "CUDA out of memory" (7,0 GB tutuldu).
+    # Measured: Unsloth hits "CUDA out of memory" even at 512 tokens (7.0 GB held).
     assert _estimate(QWEN3_8B, seq).zone == "red"
 
 
@@ -189,7 +190,7 @@ def test_an_unknown_tie_counts_the_output_layer_separately() -> None:
 
 
 def test_the_embedding_stays_in_bf16() -> None:
-    # Qwen3-1.7B: govde 4-bit, gomme (152K x 2048, paylasimli) bf16.
+    # Qwen3-1.7B: body 4-bit, embedding (152K x 2048, shared) bf16.
     weights = _estimate(QWEN3_17B, 1024).breakdown.model_weights_mb
     body = (QWEN3_17B.param_count - 151_936 * 2048) * 0.55 / 2**20
     embedding = 151_936 * 2048 * 2 / 2**20
@@ -200,11 +201,11 @@ def test_without_checkpointing_the_layers_stay_on_the_card() -> None:
     on = _estimate(QWEN3_17B, 4096)
     off = _estimate(QWEN3_17B, 4096, gradient_checkpointing=False)
     assert off.breakdown.activations_mb > 4 * on.breakdown.activations_mb
-    # Host'a tasinan bir sey yok: yalnizca surecin kendisi.
+    # Nothing is moved to the host: only the process itself.
     assert off.host_ram_mb == UNSLOTH_HOST_BASE_MB
 
 
-# Konteynerin anonim + pinned bellegi, iki egitim adimindan sonra (MB).
+# The container's anonymous + pinned memory after two training steps (MB).
 HOST_MEASURED = [
     ("qwen2.5-0.5b-4096", QWEN25_05B, 4096, 1950),
     ("qwen2.5-0.5b-16384", QWEN25_05B, 16384, 2527),
@@ -230,14 +231,14 @@ def test_the_host_ram_estimate_covers_the_measurement(
     assert measured_mb <= host <= measured_mb * 1.3, (host, measured_mb)
 
 
-# Platform uzerinden 10 adimlik is (cgroup anonim + pinned tepe, MB). Tahminin
-# altinda kalan isler tamamlandi; tahmini sinirin uzerinde olanlar (on kontrol
-# `host_ram_tight` dedi) host RAM'i yetmedigi icin durduruldu.
+# 10-step jobs through the platform (cgroup anonymous + pinned peak, MB). Jobs
+# below the estimate completed; those whose estimate was above the limit
+# (preflight said `host_ram_tight`) were stopped because host RAM ran out.
 PLATFORM_HOST_MEASURED = [
     ("qwen3-1.7b-1024", QWEN3_17B, 1024, 2266),
     ("qwen3-1.7b-8192", QWEN3_17B, 8192, 3063),
 ]
-# (ad, sekil, seq, isin sinirinin MB'si); is bu sinirda durduruldu.
+# (name, shape, seq, the job's limit in MB); the job was stopped at this limit.
 PLATFORM_HOST_KILLED = [
     ("qwen3-1.7b-16384", QWEN3_17B, 16384, 4935 - 1536),
     ("qwen2.5-0.5b-16384", QWEN25_05B, 16384, 4470 - 1536),
@@ -272,10 +273,10 @@ def test_every_job_stopped_for_host_ram_was_predicted(
 
 
 def test_the_pinned_buffers_are_rounded_up_to_a_power_of_two() -> None:
-    # Qwen3-4B: 4.096 ve 6.144 token ayni 32 MB'lik tamponu tutar (olculdu).
+    # Qwen3-4B: 4,096 and 6,144 tokens hold the same 32 MB buffer (measured).
     assert unsloth_offload_mb(QWEN3_4B, tokens=4096) == 36 * 32
     assert unsloth_offload_mb(QWEN3_4B, tokens=6144) == 36 * 32
-    # 16.384 x 2048 x 2 bayt tam 64 MB: yuvarlama yok.
+    # 16,384 x 2048 x 2 bytes is exactly 64 MB: no rounding.
     assert unsloth_offload_mb(QWEN3_17B, tokens=16384) == 28 * 64
 
 
@@ -301,7 +302,7 @@ def test_on_unified_memory_the_offload_is_part_of_the_same_pool() -> None:
 
 
 def test_on_unified_memory_the_hugging_face_process_is_part_of_the_same_pool() -> None:
-    """Spark: olculen tepe isin host surecini de icerir; tahmin de icermeli."""
+    """Spark: the measured peak includes the job's host process; the estimate must too."""
     from app.services.vram import HF_LLM_HOST_BASE_MB
 
     hf = {"backend": "hf", "quantization": "none", "hf_host_ram": True}
@@ -311,7 +312,7 @@ def test_on_unified_memory_the_hugging_face_process_is_part_of_the_same_pool() -
         discrete.breakdown.overhead_mb + HF_LLM_HOST_BASE_MB
     )
     assert unified.host_ram_mb == discrete.host_ram_mb == HF_LLM_HOST_BASE_MB
-    # Host RAM'i ayrica tahmin edilmeyen isler (siniflandirma vb.) degismez.
+    # Jobs whose host RAM is not estimated separately (classification etc.) do not change.
     plain = {"backend": "hf", "quantization": "none"}
     assert _estimate(QWEN3_17B, 1024, unified_memory=True, **plain).total_mb == pytest.approx(
         _estimate(QWEN3_17B, 1024, **plain).total_mb
@@ -327,7 +328,7 @@ def test_the_host_seq_limit_fits_the_budget() -> None:
     assert unsloth_host_seq_limit(QWEN3_17B, budget_mb=2_000, batch_size=1) == 0
 
 
-# --- Host RAM kalibrasyonu (kosunun cgroup tepesi) ------------------------------
+# --- Host RAM calibration (the run's cgroup peak) -------------------------------
 
 
 def _measured(seq: int, host_peak_mb: int | None, **extra: object) -> dict[str, object]:
@@ -335,7 +336,7 @@ def _measured(seq: int, host_peak_mb: int | None, **extra: object) -> dict[str, 
         "quantization": "4bit-nf4",
         "seq": seq,
         "batch": 1,
-        # VRAM olcumu tahminin altinda: VRAM orani 1'de kalir.
+        # VRAM measurement below the estimate: the VRAM ratio stays at 1.
         "peak_mb": 100,
         "backend": "unsloth",
         "device": "cuda",
@@ -362,7 +363,7 @@ def test_a_host_peak_above_the_formula_raises_the_host_estimate() -> None:
 
 
 def test_a_host_peak_below_the_formula_does_not_lower_it() -> None:
-    """Kisa orneklerle biten kosu tam uzunluk tahminini asagi cekmemeli."""
+    """A run that finished with short samples must not pull down the full-length estimate."""
     peak = round(_formula(4096) * 0.7)
     estimate = _estimate(QWEN3_17B, 4096, profile={"measured_peaks": [_measured(4096, peak)]})
     assert estimate.host_ram_mb == pytest.approx(_formula(4096))
@@ -379,7 +380,7 @@ def test_the_host_calibration_is_capped() -> None:
 def test_only_unsloth_measurements_with_a_host_peak_calibrate_it() -> None:
     peak = round(_formula(4096) * 1.4)
     others = [
-        _measured(4096, None),  # eski kayit: host tepesi yok
+        _measured(4096, None),  # old record: no host peak
         _measured(4096, peak, backend="hf"),
         _measured(4096, peak, device="mps"),
     ]

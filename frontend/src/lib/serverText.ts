@@ -1,32 +1,32 @@
 /**
- * Sunucunun urettigi ACIKLAMA cumlelerini arayuz dilinde kurar.
+ * Builds the EXPLANATION sentences produced by the server in the UI language.
  *
- * Neden var: hata kodlari `errors.*` ile iki dile cevriliyordu ama
- * sunucunun on-ucus sorunlari, yargic gecerlilik kontrolleri, donanim
- * profili notlari ve kapasite engelleri ASCII Turkce cumle olarak
- * geliyordu. Ingilizce arayuzde Turkce, Turkce arayuzde aksansiz
- * gorunuyorlardi; icerdikleri sayilar da ("%87.5", "0.5714") dilden
- * bagimsiz yaziliyordu.
+ * Why it exists: error codes were translated into both languages via
+ * `errors.*`, but the server's preflight issues, judge validity checks,
+ * hardware profile notes and capacity blockers arrived as ASCII Turkish
+ * sentences. They showed up in Turkish in the English UI and without
+ * diacritics in the Turkish UI; the numbers they contained ("%87.5", "0.5714")
+ * were also written regardless of language.
  *
- * Sozlesme: sunucu her cumlenin yanina kararli bir `code` ve cumleyi
- * kurmaya yeten sayilari/adlari (`detail` ya da `params`) koyar; eski
- * `message` alani ASCII Turkce yedek olarak KALIR. Arayuz metni
- * `<ad alani>.<kod>` anahtarindan kurar. Anahtar yoksa ya da cevirinin
- * bir yer tutucusu doldurulamadiysa sunucunun metni gosterilir: yarim
- * cumle gostermektense cevrilmemis ama dogru cumle gostermek iyidir.
+ * Contract: next to each sentence the server puts a stable `code` and the
+ * numbers/names needed to build the sentence (`detail` or `params`); the old
+ * `message` field STAYS as the ASCII Turkish fallback. The UI builds the text
+ * from the `<namespace>.<code>` key. If the key is missing or one of the
+ * translation's placeholders cannot be filled, the server's text is shown:
+ * an untranslated but correct sentence is better than a half sentence.
  *
- * Sayilar parametre ADININ sonekine gore bicimlenir (tek kural, her ad
- * alani icin ayni):
- *   - `*_mb`       -> bellek (`formatVram`: "7,5 GB" / "850 MB")
- *   - `*_percent`  -> 0-100 araligindaki yuzde ("%87,5" / "87.5%")
- *   - `*_fraction` -> 0-1 araligindaki oran, yuzde olarak
- *   - `*_delta`    -> isaretli sayi ("+0,12")
- *   - `*_seconds`  -> sure (`formatDuration`: "51 sn" / "51 sec")
- *   - `*_flops`    -> bilimsel gosterim ("3.289e+13", sunucudaki `:.3e`)
- *   - `*_date`     -> ISO tarih dizesi, dile gore (`formatDate`)
- *   - diger sayilar -> `formatNumber` (en fazla 3 ondalik)
- * `variant` bir yer tutucu degildir: i18next `context`i olarak ayni kodun
- * farkli cumlesini secer (`<kod>_<variant>`).
+ * Numbers are formatted by the SUFFIX of the parameter name (one rule, the
+ * same for every namespace):
+ *   - `*_mb`       -> memory (`formatVram`: "7,5 GB" / "850 MB")
+ *   - `*_percent`  -> percentage in the 0-100 range ("%87,5" / "87.5%")
+ *   - `*_fraction` -> ratio in the 0-1 range, shown as a percentage
+ *   - `*_delta`    -> signed number ("+0,12")
+ *   - `*_seconds`  -> duration (`formatDuration`: "51 sn" / "51 sec")
+ *   - `*_flops`    -> scientific notation ("3.289e+13", the server's `:.3e`)
+ *   - `*_date`     -> ISO date string, by language (`formatDate`)
+ *   - other numbers -> `formatNumber` (at most 3 decimals)
+ * `variant` is not a placeholder: as the i18next `context` it selects a
+ * different sentence for the same code (`<code>_<variant>`).
  */
 import i18n from '@/i18n'
 import {
@@ -39,16 +39,16 @@ import {
 } from '@/lib/format'
 import type { CodedPart, JobFailure } from '@/lib/types'
 
-/** Sunucudan gelen, kodlu bir aciklama. */
+/** A coded explanation from the server. */
 export interface ServerMessage {
   code?: string | null
-  /** Sunucunun ASCII Turkce metni; ceviri kurulamazsa gosterilir. */
+  /** The server's ASCII Turkish text; shown if the translation cannot be built. */
   message?: string | null
-  /** Cumleyi kurmaya yeten sayilar ve adlar. */
+  /** Numbers and names needed to build the sentence. */
   detail?: Record<string, unknown> | null
 }
 
-/** i18next'in kendi secenekleri; sunucu alanlari bunlarla carpismasin. */
+/** i18next's own options; server fields must not clash with them. */
 const RESERVED_OPTIONS = new Set([
   'count',
   'context',
@@ -65,7 +65,7 @@ const RESERVED_OPTIONS = new Set([
 
 const PLACEHOLDER = /\{\{\s*[\w.]+\s*\}\}/
 
-/** Tam sayiysa ondaliksiz, degilse tek ondalikla (%38 / %37,5). */
+/** No decimals for an integer, otherwise one decimal (%38 / %37,5). */
 function percentDigits(points: number): number {
   return Math.abs(points - Math.round(points)) < 1e-9 ? 0 : 1
 }
@@ -93,7 +93,7 @@ function formatParam(name: string, value: unknown): string | null {
   return null
 }
 
-/** `detail` icinden cevirinin yer tutucularini dolduracak, bicimlenmis degerler. */
+/** Formatted values from `detail` that fill the translation's placeholders. */
 export function serverParams(detail: Record<string, unknown> | null | undefined) {
   const values: Record<string, string> = {}
   for (const [name, value] of Object.entries(detail ?? {})) {
@@ -105,10 +105,10 @@ export function serverParams(detail: Record<string, unknown> | null | undefined)
 }
 
 /**
- * `<ad alani>.<kod>` cevirisi; kurulamazsa null.
+ * The `<namespace>.<code>` translation; null if it cannot be built.
  *
- * Birden fazla ad alani sirayla denenir (on-ucus: `preflight`, sonra ayni
- * kodun API hatasi cevirisi `errors`).
+ * Several namespaces are tried in order (preflight: `preflight`, then the API
+ * error translation of the same code, `errors`).
  */
 export function translateCode(
   namespaces: string[],
@@ -129,22 +129,22 @@ export function translateCode(
   return null
 }
 
-/** Kodlu sunucu metni arayuz dilinde; kurulamazsa sunucunun kendi metni. */
+/** Coded server text in the UI language; the server's own text if it cannot be built. */
 export function serverText(namespaces: string[], item: ServerMessage): string {
   return translateCode(namespaces, item.code, item.detail) ?? item.message ?? item.code ?? ''
 }
 
-/* --------------------------------- On-ucus -------------------------------- */
+/* ------------------------------- Preflight -------------------------------- */
 
 /**
- * On-ucus sorunu. Kota ve "onceki versiyondan basla" sorunlari API
- * hatalarinin kodunu tasir; onlarin cevirisi `errors.*`'tadir.
+ * Preflight issue. Quota and "start from the previous version" issues carry
+ * API error codes; their translations are in `errors.*`.
  */
 export function issueText(issue: ServerMessage): string {
   return serverText(['preflight', 'errors'], issue)
 }
 
-/** VRAM tahmininin somut onerisi (`{code, message, value}`). */
+/** Concrete suggestion of the VRAM estimate (`{code, message, value}`). */
 export function vramSuggestionText(suggestion: {
   code: string
   message: string
@@ -158,13 +158,14 @@ export function vramSuggestionText(suggestion: {
 }
 
 /**
- * On-ucus VRAM tahmininin olcumle karsilastirmasi (`vram.calibration_report`).
+ * Comparison of the preflight VRAM estimate with the measurement
+ * (`vram.calibration_report`).
  *
- * Sunucu `reason` ve `note`u kodsuz ASCII Turkce cumle olarak yazar; ama
- * cumleyi SECEN alanlar yapisaldir (`estimated_mb`, `within_tolerance`,
- * `direction`). Kod ayni alanlardan cikarilir; hicbiri eslesmezse sunucunun
- * cumlesi gosterilir. Sunucudaki dal sayisi
- * `test_server_text_contract.py`'de sabitlenir.
+ * The server writes `reason` and `note` as uncoded ASCII Turkish sentences;
+ * but the fields that SELECT the sentence are structured (`estimated_mb`,
+ * `within_tolerance`, `direction`). The code is derived from the same fields;
+ * if none match, the server's sentence is shown. The number of branches on the
+ * server is pinned in `test_server_text_contract.py`.
  */
 export function calibrationReason(vram: {
   estimated_mb: number | null
@@ -185,18 +186,18 @@ export function calibrationNote(vram: {
   return translateCode(['vramCalibration'], code) ?? vram.note
 }
 
-/* ------------------------------ Yargic (judge) ----------------------------- */
+/* ---------------------------------- Judge ---------------------------------- */
 
-/** Kodlu yargic notu: `{code, params}`. */
+/** Coded judge note: `{code, params}`. */
 export interface JudgeNote {
   code: string
   params?: Record<string, unknown>
 }
 
 /**
- * Kappa'nin sozel karsiligi. Sunucu (`agreement.interpret`) ASCII Turkce
- * bir etiket gonderir ("iyi", "yok denecek kadar az"); etiket kumesi
- * sabittir ve `judgeCheck.kappa.*` altinda cevrilir.
+ * Verbal meaning of kappa. The server (`agreement.interpret`) sends an ASCII
+ * Turkish label ("iyi", "yok denecek kadar az"); the label set is fixed and
+ * translated under `judgeCheck.kappa.*`.
  */
 export function kappaLabel(interpretation: string | null | undefined): string {
   if (!interpretation) return '—'
@@ -209,18 +210,18 @@ function judgeParams(params: Record<string, unknown> | undefined): Record<string
   return typeof interpretation === 'string' ? { interpretation: kappaLabel(interpretation) } : {}
 }
 
-/** Tek bir yargic notu (pozisyon uyarisi, kontrol gerekcesi); kurulamazsa null. */
+/** A single judge note (position warning, check rationale); null if it cannot be built. */
 export function judgeNoteText(note: JudgeNote | null | undefined): string | null {
   if (!note) return null
   return translateCode(['judgeCheck'], note.code, note.params, judgeParams(note.params))
 }
 
 /**
- * Yargic gecerlilik kontrolunun gerekcesi.
+ * Rationale of a judge validity check.
  *
- * Birden fazla gerekceli kontrol (`parts`) her gerekceyi ayri kurar;
- * biri bile kurulamazsa sunucunun butun cumlesi gosterilir - yarim
- * gerekce, gerekcesiz hukumden iyi degildir.
+ * A check with several rationales (`parts`) builds each rationale separately;
+ * if even one cannot be built, the server's whole sentence is shown - a half
+ * rationale is no better than a verdict without a rationale.
  */
 export function judgeCheckText(check: {
   detail: string
@@ -236,16 +237,16 @@ export function judgeCheckText(check: {
   return judgeNoteText({ code: check.code, params: check.params }) ?? check.detail
 }
 
-/* --------------------------------- Donanim -------------------------------- */
+/* -------------------------------- Hardware -------------------------------- */
 
-/** Donanim profili notlari. `note_items` yoksa (eski sunucu) duz metinler. */
+/** Hardware profile notes. Without `note_items` (old server), plain texts. */
 export function hardwareNotes(profile: {
   notes?: string[] | null
   note_items?: ServerMessage[] | null
 }): string[] {
   if (profile.note_items?.length) {
     return profile.note_items.map((note) => {
-      // Not, katalogdaki kartin adini tasiyabilir; ad arayuz dilinde kurulur.
+      // A note may carry a catalogue card's name; the name is built in the UI language.
       const key = typeof note.detail?.profile === 'string' ? note.detail.profile : null
       const overrides: Record<string, string> = key
         ? {
@@ -267,8 +268,9 @@ export function hardwareNotes(profile: {
 }
 
 /**
- * Donanim profilinin adi arayuz dilinde. Sunucu adlari ASCII Turkcedir
- * ("Yalnizca CPU", "128 GB birlesik"); karsiligi yoksa sunucunun adi.
+ * The hardware profile's name in the UI language. Server names are ASCII
+ * Turkish ("Yalnizca CPU", "128 GB birlesik"); without a translation, the
+ * server's name.
  */
 export function hardwareProfileName(profile: { key?: string | null; name: string }): string {
   const key = profile.key ? `hardware.profileNames.${profile.key}` : null
@@ -276,9 +278,9 @@ export function hardwareProfileName(profile: { key?: string | null; name: string
 }
 
 /**
- * Quantization katalogu satirinin adi ya da aciklamasi arayuz dilinde
- * (`hardware.quantization.catalog.<katalog>.<anahtar>.<alan>`); karsiligi
- * yoksa sunucunun ASCII Turkce metni.
+ * Name or description of a quantization catalogue row in the UI language
+ * (`hardware.quantization.catalog.<catalog>.<key>.<field>`); without a
+ * translation, the server's ASCII Turkish text.
  */
 export function quantizationText(
   catalog: 'training' | 'export',
@@ -289,24 +291,25 @@ export function quantizationText(
   return i18n.exists(key) ? String(i18n.t(key as never)) : spec[field]
 }
 
-/** Egitim satirinda kalite KAYBI, disa aktarim satirinda KALITE duzeyi. */
+/** Quality LOSS on a training row, QUALITY level on an export row. */
 export function quantizationLevel(kind: 'loss' | 'quality', level: string | null | undefined) {
   if (!level) return '—'
   const key = `hardware.quantization.${kind === 'loss' ? 'lossLevels' : 'qualityLevels'}.${level}`
   return i18n.exists(key) ? String(i18n.t(key as never)) : level
 }
 
-/** Kapasite hesabinin engeli ya da uyarisi. */
+/** Blocker or warning of the capacity calculation. */
 export function capacityBlockerText(blocker: ServerMessage): string {
   return serverText(['capacityBlocker'], blocker)
 }
 
-/* ---------------------------------- Kanit --------------------------------- */
+/* -------------------------------- Evidence -------------------------------- */
 
 /**
- * Metrik tanimi kodu. Kanit blogu degerlendirme bitince SAKLANIR; kodu
- * tasimayan eski bloklarda sunucudaki kural (`evidence.spec_code`) burada
- * tekrarlanir: tam anahtar ya da `recall@5` -> `recall_at_k`.
+ * Metric definition code. The evidence block is STORED when the evaluation
+ * finishes; for old blocks without the code, the server's rule
+ * (`evidence.spec_code`) is repeated here: the full key, or `recall@5` ->
+ * `recall_at_k`.
  */
 export function evidenceSpecCode(line: { key: string; denominator_code?: string | null }) {
   if (line.denominator_code) return line.denominator_code
@@ -314,7 +317,7 @@ export function evidenceSpecCode(line: { key: string; denominator_code?: string 
   return prefix ? `${prefix[1]}_at_k` : line.key
 }
 
-/** Metrigin paydasi / tanimi, arayuz dilinde. */
+/** The metric's denominator / definition, in the UI language. */
 export function evidenceDenominator(line: {
   key: string
   denominator: string | null
@@ -324,15 +327,15 @@ export function evidenceDenominator(line: {
   return translateCode(['evidenceSpec'], evidenceSpecCode(line)) ?? line.denominator
 }
 
-/* ------------------------------ Kodlu cumleler ----------------------------- */
+/* ----------------------------- Coded sentences ----------------------------- */
 
 /**
- * Kodlu cumle listesini (`[{code, params}]`) arayuz dilinde kurar.
+ * Builds a list of coded sentences (`[{code, params}]`) in the UI language.
  *
- * Cumlelerden biri bile kurulamazsa (anahtar yok, sayi eksik) sunucunun
- * butun metni gosterilir: yarim gerekce, cevrilmemis ama tam gerekceden
- * kotudur. Liste bossa da sunucu metni: ornegin uyum dosyasinda bir
- * insanin beyani (cevrilmez).
+ * If even one sentence cannot be built (missing key, missing number), the
+ * server's whole text is shown: a half rationale is worse than an untranslated
+ * but complete one. Also the server text if the list is empty: e.g. a person's
+ * declaration in the compliance dossier (not translated).
  */
 export function codedPartsText(
   namespace: string,
@@ -344,13 +347,14 @@ export function codedPartsText(
   return texts.every((text): text is string => text !== null) ? texts.join(' ') : fallback
 }
 
-/* ------------------------------- Is hatalari ------------------------------- */
+/* ------------------------------ Job failures ------------------------------- */
 
 /**
- * Basarisiz isin ozet cumlesi (egitim, degerlendirme, disa aktarim,
- * retrieval). Sunucu ozeti `failure.code`la, konteyner ciktisini
- * `failure.output`ta AYRI verir; ozet burada kurulur, cikti cevrilmez.
- * `failure` yoksa (eski sunucu) `error_message` oldugu gibi gosterilir.
+ * Summary sentence of a failed job (training, evaluation, export,
+ * retrieval). The server gives the summary in `failure.code` and the container
+ * output SEPARATELY in `failure.output`; the summary is built here, the output
+ * is not translated. Without `failure` (old server), `error_message` is shown
+ * as is.
  */
 export function failureSummary(
   failure: JobFailure | null | undefined,
@@ -360,17 +364,17 @@ export function failureSummary(
   return serverText(['jobFailure'], failure)
 }
 
-/** Ozetten AYRI gosterilecek ham cikti; eski sunucuda yok. */
+/** Raw output to show SEPARATELY from the summary; absent on an old server. */
 export function failureOutput(failure: JobFailure | null | undefined): string | null {
   return failure?.output?.trim() || null
 }
 
-/* ------------------------------ Uyum dosyasi ------------------------------- */
+/* --------------------------- Compliance dossier ---------------------------- */
 
 /**
- * Madde kimligi ya da NIST alt kategorisi -> i18n anahtari parcasi:
+ * Item id or NIST subcategory -> i18n key part:
  * `2c-bias` -> `2c_bias`, `MEASURE 2.11` -> `measure_2_11`.
- * Kural `test_server_text_contract.py`'de tekrarlanir.
+ * The rule is repeated in `test_server_text_contract.py`.
  */
 export function dossierKey(id: string): string {
   return id.replace(/[^A-Za-z0-9]+/g, '_').toLowerCase()
@@ -381,7 +385,7 @@ function dossierText(key: string, fallback: string): string {
   return i18n.exists(full) ? String(i18n.t(full as never)) : fallback
 }
 
-/** Ek XI maddesinin basligi ve gerekliligi, arayuz dilinde. */
+/** Title and requirement of an Annex XI item, in the UI language. */
 export function dossierItemTitle(item: { id: string; title: string }): string {
   return dossierText(`title_${dossierKey(item.id)}`, item.title)
 }
@@ -390,12 +394,12 @@ export function dossierRequirement(item: { id: string; requirement: string }): s
   return dossierText(`requirement_${dossierKey(item.id)}`, item.requirement)
 }
 
-/** Maddenin ozeti: kodlu cumlelerden; bos ise (insan beyani) sunucunun metni. */
+/** The item's summary: from coded sentences; if empty (a person's declaration), the server text. */
 export function dossierSummaryText(item: { summary: string; summary_parts?: CodedPart[] }) {
   return codedPartsText('dossierSummary', item.summary_parts, item.summary)
 }
 
-/** NIST AI RMF satirinin konusu ve kapsam disi notu. */
+/** Topic and out-of-scope note of a NIST AI RMF row. */
 export function nistTopic(entry: { subcategory: string; topic: string }): string {
   return dossierText(`topic_${dossierKey(entry.subcategory)}`, entry.topic)
 }
@@ -405,22 +409,22 @@ export function nistNote(entry: { subcategory: string; note: string | null }): s
   return dossierText(`note_${dossierKey(entry.subcategory)}`, entry.note)
 }
 
-/** Dosyanin hukuki uyarisi; sunucu metni sabittir, ceviri i18n'de. */
+/** The dossier's legal notice; the server text is fixed, the translation is in i18n. */
 export function dossierDisclaimer(serverDisclaimer: string): string {
   return dossierText('disclaimer', serverDisclaimer)
 }
 
-/** Terfi kapisinin gerekcesi (`reason_parts`); eski sunucuda `reason`. */
+/** Rationale of the promotion gate (`reason_parts`); `reason` on an old server. */
 export function gateReasonText(gate: { reason: string; reason_parts?: CodedPart[] }): string {
   return codedPartsText('promoteGate', gate.reason_parts, gate.reason)
 }
 
-/* ------------------------------- Beyan formu ------------------------------- */
+/* ---------------------------- Declaration form ----------------------------- */
 
-/** Beyan formunun turu: soru metinleri `questionText.<form>.<anahtar>`. */
+/** Type of the declaration form: question texts are `questionText.<form>.<key>`. */
 export type QuestionnaireKind = 'datasheet' | 'declarations'
 
-/** Sorunun metni, arayuz dilinde; anahtar yoksa sunucunun metni. */
+/** The question's text in the UI language; the server's text if there is no key. */
 export function questionText(
   kind: QuestionnaireKind,
   question: { key: string; question: string },
@@ -429,24 +433,24 @@ export function questionText(
   return i18n.exists(key) ? String(i18n.t(key as never)) : question.question
 }
 
-/** Soru bolumunun basligi (`section_key`); eski sunucuda `section`. */
+/** Title of the question section (`section_key`); `section` on an old server. */
 export function sectionText(question: { section: string; section_key?: string }): string {
   if (!question.section_key) return question.section
   const key = `questionText.sections.${question.section_key}`
   return i18n.exists(key) ? String(i18n.t(key as never)) : question.section
 }
 
-/* ------------------------- Diger sabit sunucu metinleri -------------------- */
+/* ------------------------ Other fixed server texts ------------------------- */
 
-/** Hub'a yayin engeli ya da uyarisi (`{code, message, detail}`). */
+/** Blocker or warning for publishing to the Hub (`{code, message, detail}`). */
 export function hubBlockerText(blocker: ServerMessage): string {
   return serverText(['hubBlocker'], blocker)
 }
 
 /**
- * API token kapsaminin aciklamasi. Kapsam anahtari kararlidir
- * (`datasets:write`); i18next `:`i ad alani ayiricisi saydigi icin anahtar
- * `datasets_write` olarak aranir.
+ * Description of an API token scope. The scope key is stable
+ * (`datasets:write`); since i18next treats `:` as the namespace separator, the
+ * key is looked up as `datasets_write`.
  */
 export function tokenScopeText(scope: { key: string; description: string }): string {
   return (
@@ -455,10 +459,10 @@ export function tokenScopeText(scope: { key: string; description: string }): str
 }
 
 /**
- * Proje alaninin degerlendirme gosterim notu (siber guvenlikte accuracy
- * vurgulanmaz...). Not degerlendirme bitince SAKLANIR; `code` tasimayan eski
- * sonuclarda kod, sunucudaki kuralla birincil metrikten cikarilir
- * (`test_server_text_contract.py` iki dali sabitler).
+ * The project domain's evaluation display note (accuracy is not emphasised in
+ * cybersecurity...). The note is STORED when the evaluation finishes; for old
+ * results without a `code`, the code is derived from the primary metric with
+ * the server's rule (`test_server_text_contract.py` pins both branches).
  */
 export function displayPolicyNote(policy: {
   code?: string
@@ -471,17 +475,17 @@ export function displayPolicyNote(policy: {
   return translateCode(['displayPolicy'], code) ?? policy.note
 }
 
-/* --------------------------- Egitim onizlemesi ---------------------------- */
+/* ---------------------------- Training preview ---------------------------- */
 
 /**
- * Onizlemenin ag kurali, ortam degiskeni notu ve genel notlari
- * (`runPreviewText.<kod>`). Kodu tasimayan eski yanitta sunucu metni.
+ * The preview's network rule, environment variable note and general notes
+ * (`runPreviewText.<code>`). The server text for an old response without the code.
  */
 export function runPreviewText(item: ServerMessage): string {
   return serverText(['runPreviewText'], item)
 }
 
-/** Konteyner cikis kodunun anlami (`runPreviewText.exit_<kod>`). */
+/** Meaning of the container exit code (`runPreviewText.exit_<code>`). */
 export function exitCodeText(code: string, fallback: string): string {
   return translateCode(['runPreviewText'], `exit_${code}`) ?? fallback
 }

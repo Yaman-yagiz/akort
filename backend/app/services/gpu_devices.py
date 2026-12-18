@@ -1,30 +1,34 @@
-"""Dugumdeki GPU kartlari: envanter, kart secimi ve yerlesim.
+"""GPU cards on the node: inventory, card selection and placement.
 
-Neden
------
-Is konteyneri makinedeki butun kartlari aliyordu ve egitim betigi modeli 0.
-karta sabitliyordu (`device_map={"": 0}`). Telemetri, bellek defteri ve on
-kontrol de tek kart varsayiyordu. Iki kartli makinede ikinci kart hic
-kullanilmiyor, ayni anda kosan iki is ayni karta binip OOM ile dusuyordu.
+Why
+---
+The job container took all the cards on the machine and the training script
+pinned the model to card 0 (`device_map={"": 0}`). Telemetry, the memory ledger
+and the preflight also assumed a single card. On a two-card machine the second
+card was never used, and two jobs running at once landed on the same card and
+failed with OOM.
 
-Nasil
------
-- Envanter: nabiz (15 sn) NVML'in gordugu her karti
-  `ComputeNode.meta_json["devices"]`a yazar: dizin, UUID, ad, bellek ve o anki
-  kullanim.
-- Secim: egitim ve cikarim oturumu "Otomatik" (None) ya da bir kart numarasi
-  ister. Degerlendirme, disa aktarim ve RAG otomatik yerlesir.
-- Yerlesim: bellek defteri (services/admission) her kart icin ayri butce tutar;
-  otomatik is, sigdigi kartlardan en cok bos yeri olana gider. Defter kapaliyken
-  (tek yuva) oturumlarin en az yer tuttugu kart secilir.
-- Konteyner yalnizca kendi kartini gorur (`DeviceRequest(device_ids=[uuid])`).
-  Icerde kart her zaman `cuda:0`dir; egitim betikleri degismez.
+How
+---
+- Inventory: the heartbeat (15 s) writes every card NVML sees to
+  `ComputeNode.meta_json["devices"]`: index, UUID, name, memory and current
+  usage.
+- Selection: training and inference sessions ask for "Automatic" (None) or a card
+  number. Evaluation, export and RAG are placed automatically.
+- Placement: the memory ledger (services/admission) keeps a separate budget per
+  card; an automatic job goes to the card with the most free space among those it
+  fits on. When the ledger is off (single slot) the card with the least space taken
+  by sessions is chosen.
+- The container sees only its own card (`DeviceRequest(device_ids=[uuid])`).
+  Inside, the card is always `cuda:0`; the training scripts do not change.
 
-Tek kartli makinede (Arch RTX 4060) ve birlesik bellekte (DGX Spark GB10) tek
-kart vardir; davranis oncekiyle aynidir, yalnizca konteyner karti adiyla alir.
+A single-card machine (Arch RTX 4060) and unified memory (DGX Spark GB10) have one
+card; the behaviour is the same as before, only the container takes the card by
+name.
 
-Kapsam disi: tek isi iki karta bolmek (DDP/FSDP egitim, vLLM tensor paralel).
-Bunlar iki kartli bir makinede dogrulanmadan sunulmaz (docs/security.md).
+Out of scope: splitting one job across two cards (DDP/FSDP training, vLLM tensor
+parallel). These are not offered before being validated on a two-card machine
+(docs/security.md).
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ValidationError
 
-# Nabzin `meta_json`a yazdigi anahtar (services/nodes.NODE_META_KEYS).
+# The key the heartbeat writes into `meta_json` (services/nodes.NODE_META_KEYS).
 META_KEY = "devices"
 
 
@@ -50,7 +54,7 @@ class GpuDevice:
     unified_memory: bool = False
     uuid: str | None = None
     compute_capability: str | None = None
-    # Son nabizdaki anlik olcum; olculemeyen alan None kalir.
+    # Instant measurement from the last heartbeat; a field that cannot be measured stays None.
     memory_used_mb: int | None = None
     utilization_percent: float | None = None
     temperature_c: float | None = None
@@ -90,7 +94,7 @@ def _number(value: Any, kind: type) -> Any:
 
 
 def inventory(devices: list[Any]) -> list[dict[str, Any]]:
-    """NVML cihazlarindan (`nvml_telemetry.NvmlDevice`) nabzin yazdigi liste."""
+    """The list the heartbeat writes, from NVML devices (`nvml_telemetry.NvmlDevice`)."""
     return [
         {
             "index": d.index,
@@ -109,17 +113,18 @@ def inventory(devices: list[Any]) -> list[dict[str, Any]]:
 
 
 def model_name(devices: list[Any]) -> str:
-    """Dugumun kart adi: ayni kartlar tek ad, farkli kartlar "A + B"."""
+    """The node's card name: identical cards give one name, different cards "A + B"."""
     names = list(dict.fromkeys(str(d.name) for d in devices))
     return " + ".join(names)[:160]
 
 
 def node_devices(node: Any | None) -> list[GpuDevice]:
-    """Dugumun kartlari, dizin sirasiyla. GPU'suz ya da bilinmeyen dugumde bos.
+    """The node's cards in index order. Empty on a GPU-less or unknown node.
 
-    Envanteri yazilmamis eski kayit (nabiz bu surumden once) tek kart sayilir:
-    dugumun kendi degerleriyle 0. kart. Kart sayisi birden fazla olsa da diger
-    kartlarin bellegi bilinmez, uydurulmaz; ilk nabizda envanter gelir.
+    An old record without an inventory (heartbeat from before this version) counts
+    as a single card: card 0 with the node's own values. Even if there is more than
+    one card, the other cards' memory is unknown and is not made up; the inventory
+    arrives with the first heartbeat.
     """
     if node is None:
         return []
@@ -152,7 +157,7 @@ def find(node: Any | None, index: int | None) -> GpuDevice | None:
 
 
 def validate_request(node: Any | None, index: int | None) -> GpuDevice | None:
-    """Istenen kart bu makinede var mi. None (Otomatik) her zaman gecerlidir."""
+    """Whether the requested card exists on this machine. None (Automatic) is always valid."""
     if index is None:
         return None
     devices = node_devices(node)
@@ -179,9 +184,9 @@ def validate_request(node: Any | None, index: int | None) -> GpuDevice | None:
 
 
 def choose(candidates: list[tuple[int, float]], needed: float) -> int | None:
-    """Sigdigi kartlardan en cok bos yeri olani; esitlikte kucuk dizin.
+    """The card with the most free space among those it fits on; lower index on a tie.
 
-    `candidates`: (kart dizini, bos yer). Hicbiri sigmiyorsa None.
+    `candidates`: (card index, free space). None if none of them fits.
     """
     fitting = [(index, free) for index, free in candidates if needed <= free + 1e-9]
     if not fitting:
@@ -195,11 +200,11 @@ async def session_fractions(
     statuses: frozenset[str],
     exclude: uuid.UUID | None = None,
 ) -> dict[int, float]:
-    """Kart basina oturumlarin tuttugu bellek payi.
+    """Memory share held by sessions, per card.
 
-    Kart bilgisi olmayan oturum (bu surumden onceki kayit, tek kartli makine)
-    0. kartta sayilir: o zaman konteyner butun kartlari aliyordu ve vLLM ilk
-    karti kullaniyordu.
+    A session without card info (a record from before this version, a single-card
+    machine) counts on card 0: back then the container took all the cards and vLLM
+    used the first card.
     """
     from app.models.inference import InferenceSession
 
@@ -217,11 +222,11 @@ async def session_fractions(
 async def place_without_ledger(
     session: AsyncSession, node: Any | None, requested: int | None
 ) -> int | None:
-    """Bellek defteri kapaliyken (tek yuva) kart secimi.
+    """Card selection while the memory ledger is off (single slot).
 
-    Ayni anda tek is kosar; otomatik is, acik oturumlarin en az yer tuttugu
-    karta gider. Kart bilinmiyorsa None (konteyner butun kartlari alir; eski
-    davranis).
+    Only one job runs at a time; an automatic job goes to the card where open
+    sessions take the least space. None if the card is unknown (the container
+    takes all the cards; the old behaviour).
     """
     from app.services.inference import RESIDENT
 

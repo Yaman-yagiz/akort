@@ -1,34 +1,37 @@
-"""Bellek defteri: birden fazla GPU isi ayni anda kosarken bellegin ayrilmasi.
+"""Memory ledger: reserving memory while several GPU jobs run at the same time.
 
-Neden
------
-GPU isci tek yuvaliydi (`max_jobs=1`): egitim, degerlendirme, disa aktarim ve
-oturum baslatma sirayla kosuyordu, bir egitim koserken yeni oturum bile
-acilamiyordu. Birlesik bellekte (DGX Spark, 121,6 GB) yuva sayisini artirmak tek
-basina tehlikelidir: her egitim havuzun %75'ine kadar CUDA tavani alir; iki is
-ayni anda bunu isterse makine kilitlenir.
+Why
+---
+The GPU worker had a single slot (`max_jobs=1`): training, evaluation, export and
+session start ran one after another; while a training job ran, not even a new
+session could be opened. On unified memory (DGX Spark, 121.6 GB) raising the slot
+count on its own is dangerous: each training job takes a CUDA cap of up to 75% of
+the pool; if two jobs ask for that at the same time the machine locks up.
 
-Nasil
------
-Konteyner baslatan her is (egitim, degerlendirme, GPU disa aktarimi, RAG, GGUF)
-baslamadan once tahmini kadar bellek ister (`acquire`). PostgreSQL danisma
-kilidi altinda kosanlarin ayirdiklari (`held`) ve acik ya da acilmakta olan
-oturumlarin paylari toplanir; yeni is butceye sigiyorsa `held` olur, sigmiyorsa
-`waiting` kalir ve nedeni (gereken, butce, dolu kisim) kayda yazilir. Is bitince
-ayirma birakilir (`release`). Uzun bekleyen is (AGING) kucuk islerin surekli
-onune gecmesiyle ac kalmaz: onun onune yeni is gecemez.
+How
+---
+Every job that starts a container (training, evaluation, GPU export, RAG, GGUF)
+asks for its estimated memory before it starts (`acquire`). Under a PostgreSQL
+advisory lock, the reservations of running jobs (`held`) and the shares of open
+or opening sessions are summed; if the new job fits the budget it becomes `held`,
+otherwise it stays `waiting` and the reason (needed, budget, used part) is
+recorded. When the job ends the reservation is released (`release`). A job that
+has waited long (AGING) is not starved by small jobs constantly jumping ahead of
+it: no new job may jump ahead of it.
 
-Her isin CUDA tavani kendi ayirmasina gore konur (compute/local_docker): tahminini
-asan is yalnizca kendisi OOM ile duser, digerlerini ve makineyi etkilemez.
+Each job's CUDA cap is set from its own reservation (compute/local_docker): a job
+that exceeds its estimate only fails itself with OOM; it does not affect the
+others or the machine.
 
-Birden fazla kart (services/gpu_devices): her kartin kendi butcesi vardir; is
-bir karta yerlesir. Karti istenen is yalnizca o kartta, "Otomatik" is sigdigi
-kartlardan en cok bos yeri olaninda kabul edilir. Kart, ayirmaya yazilir ve
-konteyner yalnizca onu gorur. Tek kartli makinede (ve birlesik bellekte) tek
-butce vardir; davranis oncekiyle aynidir.
+Multiple cards (services/gpu_devices): each card has its own budget; a job is
+placed on one card. A job that asks for a card is admitted only on that card; an
+"Automatic" job is admitted on the card with the most free space among those it
+fits on. The card is written to the reservation and the container sees only that
+card. A single-card machine (and unified memory) has a single budget; behaviour
+is the same as before.
 
-Kapsam: yalnizca GPU isci birden fazla yuvayla kosarken (`GPU_WORKER_MAX_JOBS` > 1)
-etkindir; tek yuvada davranis eskisidir.
+Scope: active only while the GPU worker runs with more than one slot
+(`GPU_WORKER_MAX_JOBS` > 1); with a single slot the old behaviour applies.
 """
 
 from __future__ import annotations
@@ -62,22 +65,22 @@ EVALUATION = "evaluation"
 EXPORT = "export"
 RAG = "rag"
 
-# PostgreSQL danisma kilidinin anahtari ("DAVC"): butce kararlari sirayla verilir.
+# Key of the PostgreSQL advisory lock ("DAVC"): budget decisions are made one at a time.
 ADVISORY_LOCK_KEY = 0x44415643
 POLL_SECONDS = 5.0
-# Bu kadar bekleyen isin onune yeni is gecemez (kucuk isler buyugu ac birakmasin).
+# No new job may jump ahead of a job waiting this long (so small jobs do not starve a big one).
 AGING_SECONDS = 600
-# Tahminin uzerine konan pay ve en kucuk ayirma.
+# Margin added on top of the estimate, and the minimum reservation.
 RESERVATION_MARGIN = 1.10
 MIN_RESERVATION_MB = 2048
 
 
 class AdmissionImpossible(ConflictError):
-    """Is, makinenin is butcesine hic sigmaz; beklemek anlamsizdir."""
+    """The job never fits the machine's job budget; waiting is pointless."""
 
 
 class AdmissionCancelled(Exception):
-    """Is bellek beklerken iptal edildi."""
+    """The job was cancelled while waiting for memory."""
 
 
 def enabled() -> bool:
@@ -85,19 +88,19 @@ def enabled() -> bool:
 
 
 def reservation_mb(estimate_mb: int | float | None) -> int:
-    """Tahminden ayirma: pay ve taban eklenmis tam sayi MB."""
+    """Reservation from an estimate: whole MB with margin and floor added."""
     value = float(estimate_mb or 0) * RESERVATION_MARGIN
     return int(max(MIN_RESERVATION_MB, value))
 
 
 async def unknown_estimate_mb(device_index: int | None = None) -> int:
-    """Tahmini bilinmeyen isin ayirmasi: tek yuvadaki tavani kadar.
+    """Reservation for a job with no known estimate: as much as its single-slot cap.
 
-    Tahmin yoksa (eski kayit, tahmin uretilemeyen sablon) is kucuk sanilip
-    taban kadar ayirsaydi, CUDA tavani da o kadar kucuk olurdu. Is eskiden
-    oldugu gibi `TRAINING_CUDA_MEMORY_FRACTION` kadar yer tutar (tavan kapaliysa
-    butcenin tamami): yanina yalnizca sigan kucuk isler gelir. Karti istenmisse
-    o kartin, degilse en buyuk kartin bellegine gore.
+    Without an estimate (old record, template that cannot produce an estimate), if
+    the job were assumed small and reserved only the floor, its CUDA cap would be
+    just as small. As before, the job takes `TRAINING_CUDA_MEMORY_FRACTION` (the
+    whole budget if the cap is off): only small jobs that fit can run beside it.
+    Based on the requested card's memory if a card was requested, else the largest card's.
     """
     async with session_scope() as session:
         pools = await device_pools(session)
@@ -118,7 +121,7 @@ class Budget:
     unified_memory: bool
     held: list[dict[str, Any]] = field(default_factory=list)
     waiting: list[dict[str, Any]] = field(default_factory=list)
-    # Butcenin karti (services/gpu_devices); tek kartli makinede 0.
+    # The budget's card (services/gpu_devices); 0 on a single-card machine.
     device_index: int = 0
     device_name: str | None = None
 
@@ -132,7 +135,7 @@ class Budget:
 
 @dataclass(slots=True)
 class DevicePool:
-    """Bir kartin bellegi: butcesi ondan hesaplanir."""
+    """Memory of one card: its budget is computed from it."""
 
     index: int
     total_mb: int
@@ -149,7 +152,7 @@ async def node_memory(session: AsyncSession) -> tuple[int, bool]:
 
 
 async def device_pools(session: AsyncSession) -> list[DevicePool]:
-    """Dugumun kartlari; tek kartli (ya da kartlari bilinmeyen) dugumde tek havuz."""
+    """The node's cards; a single pool on a single-card node (or one with unknown cards)."""
     from app.services import gpu_devices, nodes
 
     devices = gpu_devices.node_devices(await nodes.current_node(session))
@@ -176,19 +179,19 @@ async def device_pools(session: AsyncSession) -> list[DevicePool]:
 
 
 async def device_total_mb(session: AsyncSession, device_index: int | None) -> int:
-    """Kartin toplam bellegi; kart bilinmiyorsa ilk havuzunki."""
+    """Total memory of the card; the first pool's if the card is unknown."""
     pools = await device_pools(session)
     match = next((p for p in pools if p.index == device_index), None)
     return (match or pools[0]).total_mb
 
 
 def budget_mb(total_mb: int, *, unified_memory: bool) -> int:
-    """Islere ayrilabilecek bellek.
+    """Memory that can be reserved for jobs.
 
-    Birlesik bellekte havuzun tamami degil: isletim sistemi ve kontrol duzlemi
-    payi (`TRAINING_HOST_MEMORY_RESERVE_MB`) ve platform hizmetlerinin bosta
-    kullandigi taban (`ADMISSION_PLATFORM_BASE_MB`: PostgreSQL, MinIO, API,
-    isciler) dusulur. Ayrik GPU'da kartin kullanilabilir kismi.
+    On unified memory, not the whole pool: the operating system and control plane
+    share (`TRAINING_HOST_MEMORY_RESERVE_MB`) and the idle baseline of platform
+    services (`ADMISSION_PLATFORM_BASE_MB`: PostgreSQL, MinIO, API, workers) are
+    subtracted. On a discrete GPU, the usable part of the card.
     """
     if unified_memory:
         return max(
@@ -203,10 +206,10 @@ def budget_mb(total_mb: int, *, unified_memory: bool) -> int:
 
 
 async def snapshots(session: AsyncSession, *, exclude: uuid.UUID | None = None) -> list[Budget]:
-    """Kart basina butce ve doluluk: ayirmalar ve oturum paylari.
+    """Per-card budget and usage: reservations and session shares.
 
-    Kart bilgisi olmayan ayirma ve oturum (eski kayit) 0. kartta sayilir.
-    Bekleyen ayirma, istedigi kartin (Otomatik ise her kartin) listesinde gorunur.
+    Reservations and sessions without card info (old records) count on card 0.
+    A waiting reservation appears in the list of the card it asked for (every card if Automatic).
     """
     from app.services import gpu_devices, inference
 
@@ -236,7 +239,7 @@ async def snapshots(session: AsyncSession, *, exclude: uuid.UUID | None = None) 
             for r in rows
             if r.status == WAITING and (single or r.requested_device_index in (None, pool.index))
         ]
-        # Tek kartta butun oturumlar o kartin: kart bilgisi olmayan eski kayit dahil.
+        # On a single card all sessions belong to that card, old records without card info included.
         fraction = sum(fractions.values()) if single else fractions.get(pool.index, 0.0)
         budgets.append(
             Budget(
@@ -260,7 +263,7 @@ async def snapshot(
     exclude: uuid.UUID | None = None,
     device_index: int | None = None,
 ) -> Budget:
-    """Bir kartin butcesi. Kart verilmezse en cok bos yeri olan kart."""
+    """Budget of one card. If no card is given, the card with the most free space."""
     budgets = await snapshots(session, exclude=exclude)
     if device_index is not None:
         match = next((b for b in budgets if b.device_index == device_index), None)
@@ -270,11 +273,11 @@ async def snapshot(
 
 
 async def ledger(session: AsyncSession) -> dict[str, Any]:
-    """Altyapi sayfasinin defteri: kart basina butceler ve tum ayirmalar.
+    """Ledger for the infrastructure page: per-card budgets and all reservations.
 
-    Tek kartta ust alanlar o kartin butcesidir (eskisi gibi). Birden fazla
-    kartta ust alanlar toplamdir; bir is tek karta yerlestigi icin asil sinir
-    `devices` altindaki kart butceleridir.
+    On a single card the top-level fields are that card's budget (as before). With
+    several cards the top-level fields are totals; since a job is placed on a single
+    card, the real limit is the card budgets under `devices`.
     """
     budgets = await snapshots(session)
     devices = [
@@ -316,10 +319,11 @@ def _row(row: MemoryReservation) -> dict[str, Any]:
 
 
 async def _try_admit(reservation_id: uuid.UUID) -> tuple[str, dict[str, Any]]:
-    """Kilit altinda tek karar: `held`, `waiting` ya da `released` (iptal).
+    """A single decision under the lock: `held`, `waiting` or `released` (cancelled).
 
-    Birden fazla kartta her aday kart ayri tartilir: is sigdigi ve onunde uzun
-    bekleyen (AGING) bir is olmayan kartlardan en cok bos yeri olanina yerlesir.
+    With several cards each candidate card is weighed separately: the job is placed on
+    the card with the most free space among those it fits and where no long-waiting
+    (AGING) job is ahead of it.
     """
     from app.services import gpu_devices
 
@@ -364,7 +368,7 @@ async def _try_admit(reservation_id: uuid.UUID) -> tuple[str, dict[str, Any]]:
         elif candidates:
             budget = min(candidates, key=lambda b: (-b.free_mb, b.device_index))
         else:
-            # Istenen kart artik yok (kart sokuldu): is bekler, nedeni yazilir.
+            # The requested card no longer exists (card removed): the job waits, reason recorded.
             row.detail_json = {
                 "needed_mb": needed,
                 "device_index": requested,
@@ -413,17 +417,20 @@ async def acquire(
     gpu: bool = True,
     device_index: int | None = None,
 ) -> uuid.UUID | None:
-    """Bellek ayirir; sigana dek bekler. Etkin degilse None (eski davranis).
+    """Reserves memory; waits until it fits. None when inactive (old behaviour).
 
-    Hic sigmayacak istek beklemez: `AdmissionImpossible`. Bekleme sirasinda is
-    iptal edilirse (`should_stop`) ayirma birakilir ve `AdmissionCancelled`.
-    `on_wait` ilk beklemede bir kez cagrilir (is kaydina neden yazmak icin).
+    A request that will never fit does not wait: `AdmissionImpossible`. If the job
+    is cancelled while waiting (`should_stop`) the reservation is released and
+    `AdmissionCancelled` is raised. `on_wait` is called once on the first wait (to
+    write the reason to the job record).
 
-    `gpu=False`: konteyner GPU almaz. Ayrik GPU'da kartin bellegine dokunmaz,
-    ayirma gerekmez; birlesik bellekte ayni havuzdan yer, ayrilir.
+    `gpu=False`: the container gets no GPU. On a discrete GPU it does not touch the
+    card's memory, so no reservation is needed; on unified memory it uses the same
+    pool and is reserved.
 
-    `device_index`: istenen kart (bos = Otomatik). Is yalnizca o kartin
-    butcesine bakar; Otomatik is en buyuk kartin butcesine sigmiyorsa reddedilir.
+    `device_index`: the requested card (empty = Automatic). The job only looks at
+    that card's budget; an Automatic job is rejected if it does not fit the largest
+    card's budget.
     """
     if not enabled():
         return None
@@ -432,7 +439,7 @@ async def acquire(
         if not gpu:
             if not pools[0].unified_memory:
                 return None
-            # Birlesik bellekte GPU'suz is de ayni havuzdan yer.
+            # On unified memory a GPU-less job also uses the same pool.
             device_index = None
         candidates = [p for p in pools if device_index is None or p.index == device_index]
         if not candidates:
@@ -447,8 +454,8 @@ async def acquire(
         total, unified = pool.total_mb, pool.unified_memory
         limit = budget_mb(total, unified_memory=unified)
         if limit < memory_mb <= limit * RESERVATION_MARGIN:
-            # Tahmin butceye sigiyor, yalnizca pay tasiyor: is butcenin tamamini
-            # ayirir (tek yuvada da kosardi; yalniz kosar).
+            # The estimate fits the budget, only the margin overflows: the job reserves
+            # the whole budget (it would also run with a single slot; it runs alone).
             memory_mb = limit
         if memory_mb > limit:
             where = "makinenin" if len(pools) == 1 else f"en uygun kartin (GPU {pool.index})"
@@ -464,8 +471,8 @@ async def acquire(
                     "device_index": pool.index,
                 },
             )
-        # Bir isin ayni anda tek denemesi kosar: onceki denemenin (worker
-        # yeniden basladi, arq isi yeniden verdi) acik kalan ayirmasi birakilir.
+        # Only one attempt of a job runs at a time: the previous attempt's open
+        # reservation (worker restarted, arq re-delivered the job) is released.
         await session.execute(
             update(MemoryReservation)
             .where(
@@ -511,10 +518,10 @@ async def acquire(
 
 @dataclass(slots=True)
 class Placement:
-    """Bir isin bellek ayirmasi ve karti (services/gpu_devices)."""
+    """A job's memory reservation and card (services/gpu_devices)."""
 
     reservation_id: uuid.UUID | None
-    # Konteynere verilecek kart; None: GPU almayan is ya da kart bilinmiyor.
+    # Card to give the container; None: job takes no GPU, or the card is unknown.
     device_index: int | None
 
 
@@ -530,11 +537,11 @@ async def reserve(
     gpu: bool = True,
     device_index: int | None = None,
 ) -> Placement:
-    """Bellek ayirir ve isi bir karta yerlestirir (`acquire` + kart secimi).
+    """Reserves memory and places the job on a card (`acquire` + card choice).
 
-    Defter etkinken kart, kabul karariyla birlikte verilir. Defter kapaliyken
-    (tek yuva) ayni anda tek is kosar; kart `gpu_devices.place_without_ledger`
-    ile secilir. GPU almayan isin karti yoktur.
+    While the ledger is active the card comes with the admission decision. While the
+    ledger is off (single slot) only one job runs at a time; the card is chosen with
+    `gpu_devices.place_without_ledger`. A job that takes no GPU has no card.
     """
     from app.core.errors import ValidationError
     from app.services import gpu_devices, nodes
@@ -584,9 +591,10 @@ async def release(reservation_id: uuid.UUID | None) -> None:
 
 
 async def sweep_stale(session: AsyncSession) -> int:
-    """Isi bitmis (ya da kaydi kalmamis) acik ayirmalari birakir.
+    """Releases open reservations whose job has finished (or has no record left).
 
-    Kosucu coker ve `finally` calismazsa ayirma butceyi sonsuza dek tutmasin.
+    So that a reservation does not hold the budget forever if the runner crashes
+    and `finally` does not run.
     """
     from app.models.enums import JobStatus
     from app.models.evaluation import EvaluationRun
@@ -600,7 +608,7 @@ async def sweep_stale(session: AsyncSession) -> int:
         str(JobStatus.CANCELLED),
         str(JobStatus.ORPHANED),
     }
-    # RAG indeksi "ready" ile biter; diger kayitlar "completed".
+    # A RAG index ends with "ready"; other records with "completed".
     terminal_other = {"completed", "failed", "cancelled", "ready"}
     rows = list(
         (
@@ -609,8 +617,8 @@ async def sweep_stale(session: AsyncSession) -> int:
             )
         ).scalars()
     )
-    # Hicbir is bu sureden uzun kosamaz (arq zaman asimi); kaydi "running"
-    # kalmis ama kosucusu olmeyen degerlendirme de butceyi sonsuza dek tutmasin.
+    # No job can run longer than this (arq timeout); an evaluation whose record stayed
+    # "running" but whose runner is dead must not hold the budget forever either.
     expired_before = utcnow() - timedelta(hours=settings.training_job_timeout_hours + 1)
     released = 0
     for row in rows:
@@ -644,12 +652,13 @@ async def sweep_stale(session: AsyncSession) -> int:
 async def assert_session_fits(
     session: AsyncSession, *, fraction: float, label: str, device_index: int | None = None
 ) -> None:
-    """Yeni oturum, kosan islerin ayirdiklariyla birlikte butceye sigmali.
+    """A new session must fit the budget together with the running jobs' reservations.
 
-    Eskiden yalnizca oturum paylarinin toplami (%50 tavan) denetleniyordu; kosan
-    egitimin bellegi hesaba girmiyordu. Karar, islerin kabuluyle ayni danisma
-    kilidi altinda verilir; kilit cagiranin islemi (oturum kaydi yazilip
-    commit edilene dek) surer, iki istek ayni bos yeri ikiye satamaz.
+    Previously only the sum of session shares (50% cap) was checked; the memory of a
+    running training job was not counted. The decision is made under the same
+    advisory lock as job admission; the lock lasts for the caller's transaction
+    (until the session record is written and committed), so two requests cannot
+    sell the same free space twice.
     """
     if not enabled():
         return

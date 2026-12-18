@@ -85,7 +85,7 @@ describe('Roller ve yetkiler paneli', () => {
     expect(
       within(panel).queryByRole('button', { name: t('rolesPanel.edit', { title: 'Yonetici' }) }),
     ).toBeNull()
-    // Proje rolleri sekmesi.
+    // Project roles tab.
     await userEvent.click(within(panel).getByRole('tab', { name: t('rolesPanel.scopes.project') }))
     expect(within(panel).getByText(t('settings.projectRoleNames.owner'))).toBeInTheDocument()
   })
@@ -165,7 +165,7 @@ describe('Roller ve yetkiler paneli', () => {
     )
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    // Yetkisiz rol bos liste yerine aciklama gosterir.
+    // An unauthorized role shows an explanation instead of an empty list.
     await userEvent.click(screen.getByRole('button', { name: /^Bos/ }))
     expect(
       within(await screen.findByRole('dialog')).getByText(t('rolesPanel.noPermissions')),
@@ -237,7 +237,7 @@ describe('Roller ve yetkiler paneli', () => {
     await userEvent.click(await screen.findByRole('button', { name: t('rolesPanel.create') }))
     const dialog = await screen.findByRole('dialog')
     const save = within(dialog).getByRole('button', { name: t('app.save') })
-    // Buyuk harfle baslayan ad kurala uymaz.
+    // A name starting with an uppercase letter breaks the rule.
     await userEvent.type(within(dialog).getByPlaceholderText('ml-reviewer'), 'Ekip')
     await userEvent.type(
       within(dialog).getByRole('textbox', { name: new RegExp(t('rolesPanel.titleField')) }),
@@ -248,7 +248,7 @@ describe('Roller ve yetkiler paneli', () => {
     await userEvent.type(within(dialog).getByPlaceholderText('ml-reviewer'), 'ml-reviewer')
     await userEvent.click(save)
     expect(await within(dialog).findByText('Bu rol adi kullaniliyor.')).toBeInTheDocument()
-    // Girilenler korunur.
+    // The inputs are kept.
     expect(within(dialog).getByPlaceholderText('ml-reviewer')).toHaveValue('ml-reviewer')
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
     expect(screen.queryByRole('dialog')).toBeNull()

@@ -1,11 +1,12 @@
-"""transformers motoru: OpenAI uyumlu bir alt kume (Apple Silicon MPS, CUDA ya da CPU).
+"""transformers engine: an OpenAI-compatible subset (Apple Silicon MPS, CUDA or CPU).
 
-vLLM'in kosmadigi makinede (Mac) modeli denemek, olcmek ve degerlendirmek
-icin. Istekler SIRAYLA islenir (tek uretim kilidi): es zamanlilik kazanci
-yoktur ve kapasite olcumu bunu oldugu gibi gosterir.
+For trying, measuring and evaluating the model on a machine where vLLM does
+not run (Mac). Requests are handled ONE AT A TIME (a single generation
+lock): there is no concurrency gain, and capacity measurement shows this
+as it is.
 
-Uclar: GET /health, GET /v1/models, POST /v1/chat/completions,
-POST /v1/completions (akisli ve akissiz; `usage`, `stream_options`,
+Endpoints: GET /health, GET /v1/models, POST /v1/chat/completions,
+POST /v1/completions (streaming and non-streaming; `usage`, `stream_options`,
 `ignore_eos`, `stop`, `temperature`, `top_p`, `max_tokens`).
 """
 
@@ -28,7 +29,7 @@ from transformers import (
     TextIteratorStreamer,
 )
 
-# HTTP katmani torch'suzdur ve ayri test edilir (backend/tests/test_inference_http.py).
+# The HTTP layer has no torch and is tested separately (backend/tests/test_inference_http.py).
 from inference.openai_http import RequestError, log, make_handler
 
 
@@ -45,12 +46,12 @@ def _dtype(name: str, device: str) -> torch.dtype:
         return torch.float16
     if name == "bfloat16":
         return torch.bfloat16
-    # auto: hizlandiricida bf16, CPU'da fp32.
+    # auto: bf16 on an accelerator, fp32 on CPU.
     return torch.float32 if device == "cpu" else torch.bfloat16
 
 
 class _StopOnText(StoppingCriteria):
-    """Istenen dizelerden biri uretilen metnin sonunda gorulunce durur."""
+    """Stops when one of the requested strings appears at the end of the generated text."""
 
     def __init__(self, tokenizer: Any, prompt_length: int, stops: list[str]) -> None:
         self.tokenizer = tokenizer
@@ -66,7 +67,7 @@ class _StopOnText(StoppingCriteria):
 
 @dataclass(slots=True)
 class Prepared:
-    """Dogrulanmis istek: uretim secenekleri ve durdurma dizeleri."""
+    """Validated request: generation options and stop strings."""
 
     input_ids: torch.Tensor
     prompt_tokens: int
@@ -106,7 +107,7 @@ class Engine:
         if adapter_dir is not None:
             from peft import PeftModel
 
-            # Birlestirilmis agirlik: istek basina adapter maliyeti yok.
+            # Merged weights: no per-request adapter cost.
             model = PeftModel.from_pretrained(model, str(adapter_dir)).merge_and_unload()
             log(f"LoRA adapter birlestirildi: {adapter_dir}")
         self.model = model.to(self.device)
@@ -114,7 +115,7 @@ class Engine:
         self.lock = threading.Lock()
         log(f"Model hazir ({time.monotonic() - started:.1f} sn).")
 
-    # --- Istek ---------------------------------------------------------------
+    # --- Request -------------------------------------------------------------
 
     def encode_chat(self, messages: Any) -> torch.Tensor:
         if not isinstance(messages, list) or not messages:
@@ -125,7 +126,7 @@ class Engine:
                 raise RequestError("Her mesajin bir 'role' alani olmali.")
             content = message.get("content")
             if isinstance(content, list):
-                # Cok parcali icerik: yalnizca metin parcalari (gorsel desteklenmez).
+                # Multi-part content: text parts only (images are not supported).
                 content = "".join(
                     str(part.get("text", "")) for part in content if isinstance(part, dict)
                 )
@@ -170,7 +171,7 @@ class Engine:
         return [str(value) for value in values if value][:4]
 
     def prepare(self, body: dict[str, Any], input_ids: torch.Tensor) -> Prepared:
-        """Istegi dogrular (baglam, max_tokens); gecersizse RequestError."""
+        """Validate the request (context, max_tokens); RequestError if invalid."""
         prompt_tokens = int(input_ids.shape[1])
         return Prepared(
             input_ids=input_ids,
@@ -180,7 +181,7 @@ class Engine:
         )
 
     def generate(self, prepared: Prepared, on_text: Any = None) -> tuple[str, int, int, str]:
-        """(metin, istem token, uretilen token, bitis nedeni)."""
+        """(text, prompt tokens, generated tokens, finish reason)."""
         input_ids = prepared.input_ids
         prompt_tokens = prepared.prompt_tokens
         options = dict(prepared.options)
@@ -243,6 +244,6 @@ def serve(
     host, port = str(spec["host"]), int(spec["port"])
     server = ThreadingHTTPServer((host, port), make_handler(engine))
     server.daemon_threads = True
-    # Saglik ucu ancak model yuklendikten sonra dinlenir: "hazir" gercekten hazirdir.
+    # The health endpoint listens only after the model has loaded: "ready" is really ready.
     log(f"Dinleniyor: http://{host}:{port} (model: {engine.name}, cihaz: {engine.device})")
     server.serve_forever()

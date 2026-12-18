@@ -13,11 +13,11 @@ import { createTestQueryClient } from '@/test/utils'
 import { App } from './App'
 
 /**
- * Rota duzeyi davranislar: bilinmeyen adres (404) ve sekme basligi.
+ * Route-level behaviour: unknown address (404) and tab title.
  *
- * Gercek hata (BUG-ui-4): `*` rotasi oturumlu kullaniciyi bile pazarlama
- * sayfasina atiyordu; `/app/yanlis-yol` yazan kisi "Giris yap" dugmesini
- * goruyordu. `document.title` ise hicbir sayfada degismiyordu (BUG-ui-15).
+ * Real bug (BUG-ui-4): the `*` route sent even a signed-in user to the
+ * marketing page; someone typing `/app/yanlis-yol` saw the "Giris yap" (sign in)
+ * button. `document.title` did not change on any page (BUG-ui-15).
  */
 
 const USER = {
@@ -48,8 +48,8 @@ function stubFetch() {
       else if (url.includes('/health/ready')) body = { status: 'ready', checks: { database: true } }
       else if (url.includes('/oidc')) body = { enabled: false, provider_name: '' }
       else if (url.includes('/projects')) body = { items: [], total: 0 }
-      // Sayfa verisi bu testlerin konusu degil: bilinmeyen uc 404 doner ve
-      // sayfa kendi hata durumunu cizer.
+      // Page data is not the subject of these tests: the unknown endpoint returns 404
+      // and the page draws its own error state.
       if (body === null) {
         return new Response(JSON.stringify({ code: 'not_found', message: 'yok', detail: {} }), {
           status: 404,
@@ -68,7 +68,7 @@ function signIn(signedIn: boolean) {
   useAuthStore.setState({
     user: signedIn ? (USER as never) : null,
     isReady: true,
-    // Oturum sunucudan yuklenmez; test durumu dogrudan kurar.
+    // The session is not loaded from the server; the test sets the state directly.
     loadSession: async () => {},
   })
 }
@@ -103,14 +103,14 @@ describe('bilinmeyen adres, oturum acik', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: en.notFound.title }),
     ).toBeInTheDocument()
-    // Kabuk yerinde: ana menu ve 404 ayni anda gorunur.
+    // Shell in place: the main menu and the 404 are visible at the same time.
     expect(screen.getByRole('navigation', { name: en.insights.nav.main })).toBeInTheDocument()
     expect(screen.getByText('/app/olmayan-bir-yol')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: en.notFound.toDashboard })).toHaveAttribute(
       'href',
       '/app',
     )
-    // Pazarlama sayfasinin basligi yok.
+    // The marketing page has no title.
     expect(screen.queryByText(en.landing.heroTitle)).not.toBeInTheDocument()
     await waitFor(() => expect(document.title).toBe(`${en.notFound.title} · ${en.app.name}`))
   })
@@ -179,7 +179,7 @@ describe('bilinmeyen adres, oturum kapali', () => {
     expect(screen.getByRole('link', { name: en.notFound.home })).toHaveAttribute('href', '/')
     expect(screen.getByRole('link', { name: en.landing.cta })).toHaveAttribute('href', '/login')
     expect(screen.queryByText(en.landing.heroTitle)).not.toBeInTheDocument()
-    // Kabuk yok: menu ve komut paleti ipucu cizilmez.
+    // No shell: the menu and the command palette hint are not drawn.
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: new RegExp(en.notFound.openPalette) }),
@@ -217,7 +217,7 @@ describe('sekme basligi', () => {
   it('App.tsx icindeki HER rotanin bir basligi var ve anahtar iki dilde de tanimli', () => {
     const source = readFileSync(resolve(__dirname, 'App.tsx'), 'utf-8')
     const routes = [...source.matchAll(/<Route\b([\s\S]*?)\/?>/g)].map((match) => match[1])
-    // Kabuk rotasi (/app) bir yerlesimdir; basligi alt rotalar verir.
+    // The shell route (/app) is a layout; its child routes set the title.
     const pages = routes.filter((attrs) => !/path="\/app"/.test(attrs))
     expect(pages.length).toBeGreaterThan(25)
 

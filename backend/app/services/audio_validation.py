@@ -1,8 +1,8 @@
-"""Ses manifest dogrulamasi (Bolum 6.3 / 11.2).
+"""Audio manifest validation (Section 6.3 / 11.2).
 
-Burada manifest'in YAPISI dogrulanir. Ses dosyalarinin kendisinin analizi
-(sure histogrami, sample rate dagilimi, kirik dosyalar, sessizlik orani)
-`app.services.audio_analysis` icinde, CPU worker'inda yapilir.
+This validates the STRUCTURE of the manifest. Analysis of the audio files
+themselves (duration histogram, sample rate distribution, broken files, silence
+ratio) is done in `app.services.audio_analysis`, on the CPU worker.
 """
 
 from __future__ import annotations
@@ -143,7 +143,7 @@ def _duration_histogram(durations: list[float]) -> list[dict[str, Any]]:
 
 
 def _chars_per_second_outliers(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Metin uzunlugu / sure orani aykirilik tespiti (Bolum 11.2)."""
+    """Text length / duration ratio outlier detection (Section 11.2)."""
     ratios = [len(r["text"]) / r["duration"] for r in rows if r.get("duration", 0) > 0]
     if not ratios:
         return {}

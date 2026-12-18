@@ -1,15 +1,15 @@
-"""Vektor aramasi TAM (exact) olmali: degerlendirme bir olcumdur (BUG-rag-10).
+"""Vector search must be EXACT: evaluation is a measurement (BUG-rag-10).
 
-Canli QA'da tum indekslerin vektorleri tek HNSW grafiginde duruyordu ve
-arama `WHERE index_id = X` filtresini ANN adaylarina SONRADAN uyguluyordu.
-`hnsw.ef_search = 40` ve `iterative_scan = off` ile: top_k > ~40 hic
-dolmuyor, ayni tablodaki baska indeksler adaylari tuketince 0 sonuc bile
-donuyor, sonuc planlayiciya (autovacuum zamanlamasina) gore degisiyordu.
+In live QA the vectors of all indexes sat in a single HNSW graph and the search
+applied the `WHERE index_id = X` filter to the ANN candidates AFTERWARDS.
+With `hnsw.ef_search = 40` and `iterative_scan = off`: top_k > ~40 never filled,
+it even returned 0 results when other indexes in the same table used up the
+candidates, and the result changed with the planner (autovacuum timing).
 
-Bu testler en kotu kosulu kasitli olarak kurar: birden cok indeks ayni
-tabloda (farkli boyutlar sifirla doldurulmus), guncel istatistik ve
-planlayici HNSW'ye itilmis. Beklenen: her zaman min(top_k, parca sayisi)
-satir ve numpy ile hesaplanan tam kosinus siralamasinin AYNISI.
+These tests deliberately build the worst case: several indexes in the same table
+(different dimensions zero-padded), fresh statistics and the planner pushed to
+HNSW. Expected: always min(top_k, chunk count) rows and EXACTLY the same order as
+the exact cosine ranking computed with numpy.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ N_CHUNKS = 90
 async def _corpus_with_indexes(
     session: Any, project_id: uuid.UUID, specs: dict[str, tuple[int, int]]
 ) -> tuple[Any, dict[str, tuple[Any, np.ndarray]]]:
-    """Bir korpus + `specs` = {etiket: (boyut, tohum)} kadar indeks kurar."""
+    """Builds a corpus + as many indexes as `specs` = {label: (dims, seed)}."""
     from app.models.rag import RagChunk, RagCorpus, RagEmbedding, RagIndex
     from app.services.rag import pad_vector
 
@@ -66,8 +66,8 @@ async def _corpus_with_indexes(
         session.add(index)
         await session.flush()
         rng = np.random.default_rng(seed)
-        # Kumelenmis vektorler: HNSW grafigindeki komsuluklar indeksler
-        # arasinda karisir; tek bir indeksin satirlari adaylarin azinligidir.
+        # Clustered vectors: neighbourhoods in the HNSW graph mix across indexes;
+        # the rows of a single index are a minority of the candidates.
         centers = rng.normal(size=(4, dims))
         vectors = centers[rng.integers(0, 4, size=N_CHUNKS)] + 0.35 * rng.normal(
             size=(N_CHUNKS, dims)
@@ -99,7 +99,7 @@ def _exact_ranking(vectors: np.ndarray, query: np.ndarray) -> list[tuple[int, fl
 
 
 async def _push_planner_towards_hnsw(session: Any) -> None:
-    """En kotu kosul: guncel istatistik, tam tarama ve siralama pahali."""
+    """Worst case: fresh statistics, full scan and sorting are expensive."""
     await session.execute(text("ANALYZE rag_embeddings"))
     await session.execute(text("SET LOCAL enable_seqscan = off"))
     await session.execute(text("SET LOCAL enable_sort = off"))
@@ -124,7 +124,7 @@ async def test_vector_search_is_exact_and_complete_beyond_ef_search(
                 hits = await search(
                     session, index_id=index.id, query_vector=[float(v) for v in query], top_k=top_k
                 )
-                # Her zaman min(top_k, parca sayisi): ef_search=40 tavani yok.
+                # Always min(top_k, chunk count): no ef_search=40 cap.
                 assert len(hits) == min(top_k, N_CHUNKS), (label, top_k, len(hits))
                 assert [o for o, _ in hits] == [o for o, _ in expected[:top_k]], (label, top_k)
                 for (_, got), (_, want) in zip(hits, expected, strict=False):
@@ -147,7 +147,7 @@ async def test_search_plan_filters_first_and_never_uses_the_shared_hnsw_graph(
             )
         ).all()
     }
-    # Filtrenin dayandigi btree: index_id ilk kolon.
+    # The btree the filter relies on: index_id is the first column.
     assert any("btree (index_id" in definition for definition in indexes.values()), indexes
 
     index, vectors = built["a"]
@@ -163,7 +163,7 @@ async def test_search_plan_filters_first_and_never_uses_the_shared_hnsw_graph(
 
 
 async def test_ties_are_broken_by_ordinal(session: Any, seeded: dict[str, Any]) -> None:
-    """Esit uzaklikta sira belirsiz olmamali: ayni girdi hep ayni sirayi verir."""
+    """Order must not be ambiguous at equal distance: the same input always gives the same order."""
     from app.models.rag import RagEmbedding
     from app.services.rag import pad_vector, search
     from sqlalchemy import update
@@ -193,7 +193,7 @@ async def test_hybrid_search_uses_the_same_exact_vector_path(
     query = np.random.default_rng(5).normal(size=8).astype(np.float32)
     expected = _exact_ranking(vectors, query)
 
-    # Anahtar kelime tarafi bos: RRF yalnizca vektor siralamasini tasir.
+    # The keyword side is empty: RRF carries only the vector ranking.
     hits = await hybrid_search(
         session,
         index_id=index.id,

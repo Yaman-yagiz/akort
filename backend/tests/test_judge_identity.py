@@ -1,12 +1,12 @@
-"""Yargicin KIMLIGI puanlarla birlikte tasinmali.
+"""The judge's IDENTITY must travel with the scores.
 
-`judge.json` konteyner tarafindan nesne deposuna yaziliyordu ve HICBIR
-YER geri okumuyordu. Sonuc: arayuzde bir puan gorunuyor, onu neyin
-urettigi bilinmiyordu.
+`judge.json` was written to the object store by the container and NOTHING
+read it back. Result: a score showed in the UI, and what produced it was
+unknown.
 
-Parmak izi tam da bunun icin var: model, rubrik, olcek veya istem
-degistiyse puanlar oncekilerle KARSILASTIRILAMAZ. Gosterilmeyen bir
-parmak izi, hic hesaplanmamis parmak izine yakindir.
+That is exactly what the fingerprint is for: if the model, rubric, scale or prompt
+changed, scores are NOT COMPARABLE with earlier ones. A fingerprint that is not
+shown is close to one that was never computed.
 """
 
 from __future__ import annotations
@@ -58,11 +58,11 @@ async def test_the_identity_is_read_back() -> None:
 
 
 async def test_only_identity_fields_are_taken() -> None:
-    """Puanlar backend'de tahminlerden YENIDEN hesaplanir.
+    """Scores are RECOMPUTED in the backend from the predictions.
 
-    Konteynerin saydigi `scored_count` ve `parse_failure_rate` buradan
-    GECMEZ; aksi halde iki ayri hesap birbirini sessizce ezerdi ve
-    hangisinin gecerli oldugu belirsiz kalirdi.
+    The container's counted `scored_count` and `parse_failure_rate` do NOT
+    PASS through here; otherwise two separate computations would silently
+    overwrite each other and it would be unclear which one is valid.
     """
     run_id = uuid.uuid4()
     await _write(run_id, PAYLOAD)
@@ -73,12 +73,12 @@ async def test_only_identity_fields_are_taken() -> None:
 
 
 async def test_a_missing_file_is_not_an_error() -> None:
-    """Yargic kapaliyken dosya hic olusmaz; bu bir hata degildir."""
+    """With the judge off the file is never created; this is not an error."""
     assert await service.load_judge_metadata(uuid.uuid4()) is None
 
 
 async def test_an_unreadable_file_does_not_break_scoring() -> None:
-    """Bozuk metadata yuzunden TUM degerlendirme raporu kaybolmamali."""
+    """Broken metadata must not lose the WHOLE evaluation report."""
     run_id = uuid.uuid4()
     await storage.put_bytes(
         settings.s3_bucket_artifacts,
@@ -90,24 +90,24 @@ async def test_an_unreadable_file_does_not_break_scoring() -> None:
 
 
 async def test_the_identity_never_overwrites_the_scores() -> None:
-    """Kimlik puanlarin YANINA konur, YERINE degil."""
+    """The identity is placed NEXT TO the scores, not INSTEAD of them."""
     source = inspect.getsource(service.score_evaluation_run)
     assert '{**results["judge"], **judge_identity}' in source
-    # Birlestirme yalnizca `judge` bloku VARSA yapilir: yargic
-    # kapaliyken bos bir blok uretmek, kullanilmamis bir olcumu
-    # kullanilmis gibi gosterirdi.
+    # The merge happens only if a `judge` block EXISTS: producing an
+    # empty block with the judge off would show an unused measurement
+    # as if it had been used.
     assert 'isinstance(results.get("judge"), dict)' in source
 
 
 def test_both_container_outputs_have_the_same_fallback() -> None:
-    """`predictions.jsonl` ve `judge.json` ayni yedegi alir.
+    """`predictions.jsonl` and `judge.json` get the same fallback.
 
-    Kardes dosyalardan yalnizca birine yedek koymak, bu projede
-    defalarca gorulen sapmanin tam kendisi olurdu.
+    Giving a fallback to only one of the sibling files would be exactly the
+    drift seen many times in this project.
     """
     from app.workers import evaluation_runner
 
-    # Konteyner basladiktan sonraki adimlar gozetim altinda `_run_launched`'dadir.
+    # The steps after the container starts are in `_run_launched`, under supervision.
     source = inspect.getsource(evaluation_runner._run_launched)
     assert "predictions.jsonl" in source
     assert "judge.json" in source
@@ -115,12 +115,12 @@ def test_both_container_outputs_have_the_same_fallback() -> None:
 
 
 def test_the_container_is_told_where_to_write_it() -> None:
-    """Iki taraf ayni yolu BAGIMSIZ hesaplamamali.
+    """The two sides must not compute the same path INDEPENDENTLY.
 
-    Konteyner yolu `predictions_key.replace(...)` ile turetiyordu;
-    backend ise `judge_metadata_key()` ile. Bugun ayni sonucu
-    veriyorlardi ama biri degisince digeri sessizce ayrisirdi - bu
-    projede defalarca gorulen hata sinifi.
+    The container derived the path with `predictions_key.replace(...)`;
+    the backend with `judge_metadata_key()`. Today they gave the same
+    result, but when one changed the other would silently diverge - a
+    bug class seen many times in this project.
     """
     from pathlib import Path
 
@@ -132,8 +132,8 @@ def test_the_container_is_told_where_to_write_it() -> None:
     evaluator = (
         Path(__file__).resolve().parents[2] / "training" / "evaluation" / "evaluate.py"
     ).read_text(encoding="utf-8")
-    # Bosluga duyarli dize aramak bicimlendiriciye baglanirdi; AST ile
-    # cagrinin KENDISINE bakilir.
+    # A whitespace-sensitive string search would depend on the formatter; the AST
+    # looks at the call ITSELF.
     import ast
 
     tree = ast.parse(evaluator)

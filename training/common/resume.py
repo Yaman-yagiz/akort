@@ -1,24 +1,24 @@
-"""Checkpoint'ten devam (resume) sozlesmesi - TUM sablonlar icin tek yer.
+"""Resume-from-checkpoint contract - one place for ALL templates.
 
-`supports_resume=True` ilan eden bir sablonda "Devam ettir", egitim
-DURUMUNUN (agirliklar, optimizer, zamanlayici, adim sayaci, RNG) geri
-yuklenmesi demektir. Canli yasandi (BUG-training-16): `llm-orpo-lora`,
-`embedding-finetune`, `audio-classification` ve `asr-whisper-lora`
-betikleri `resume_from_checkpoint` alanini HIC okumuyordu; step-2
-checkpoint'inden "devam eden" ORPO kosusunun loss adimlari [1, 2, 3, 4]
-idi - devam sessizce sifirdan yeniden egitime donusuyordu.
+In a template that declares `supports_resume=True`, "Resume" means restoring
+the training STATE (weights, optimizer, scheduler, step counter, RNG). Seen
+live (BUG-training-16): the `llm-orpo-lora`, `embedding-finetune`,
+`audio-classification` and `asr-whisper-lora` scripts NEVER read the
+`resume_from_checkpoint` field; an ORPO run "resuming" from the step-2
+checkpoint had loss steps [1, 2, 3, 4] - resume silently turned into
+training again from scratch.
 
-Digerleri okuyordu ama indirme bos donerse YINE sessizce sifirdan
-basliyordu. Bu modul iki kurali birden uygular:
+The others read it, but if the download came back empty they STILL silently
+started from scratch. This module enforces both rules:
 
-  1. Devam istendiyse checkpoint indirilir ve Trainer'a verilir.
-  2. Indirilemiyorsa ya da bir Trainer checkpoint'i degilse egitim
-     DURUR ve nedeni soylenir: "devam" diye sifirdan egitmek, kullanicinin
-     sectigi sey degildir.
+  1. If resume is requested, the checkpoint is downloaded and given to the Trainer.
+  2. If it cannot be downloaded, or is not a Trainer checkpoint, training
+     STOPS and says why: training from scratch under the name "resume" is
+     not what the user chose.
 
-Sozlesme statik testle korunur: `supports_resume=True` olan her sablonun
-betigi `prepare_resume` cagirir ve sonucu `trainer.train(
-resume_from_checkpoint=...)`a verir
+The contract is guarded by a static test: every template script with
+`supports_resume=True` calls `prepare_resume` and passes the result to
+`trainer.train(resume_from_checkpoint=...)`
 (`backend/tests/test_template_script_contract.py`).
 """
 
@@ -34,7 +34,7 @@ TRAINER_STATE = "trainer_state.json"
 
 
 class ResumeUnavailable(RuntimeError):
-    """Devam istendi ama checkpoint kullanilamiyor."""
+    """Resume was requested but the checkpoint cannot be used."""
 
 
 def _state_file(root: Path) -> Path | None:
@@ -45,10 +45,10 @@ def _state_file(root: Path) -> Path | None:
 
 
 def prepare_resume(spec: dict[str, Any], reporter: Reporter) -> str | None:
-    """Devam checkpoint'ini indirir; Trainer'a verilecek yerel yolu dondurur.
+    """Download the resume checkpoint; return the local path to pass to the Trainer.
 
-    Devam istenmediyse None. Istendiyse ve kullanilamiyorsa
-    `ResumeUnavailable` - asla sessizce None.
+    None if resume was not requested. If requested and unusable,
+    `ResumeUnavailable` - never a silent None.
     """
     prefix = spec.get("resume_from_checkpoint")
     if not prefix:

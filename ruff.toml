@@ -1,8 +1,8 @@
-# Depo genelinde tek ruff konfigurasyonu (backend + training + scripts).
+# One ruff configuration for the whole repository (backend + training + scripts).
 line-length = 100
 target-version = "py311"
-# training/common/metrics.py, metric_semantics.py ve instruction_probes.py uretilen
-# kopyalardir (scripts/sync_metrics.py); kaynaklari backend'de denetlenir.
+# training/common/metrics.py, metric_semantics.py and instruction_probes.py are generated
+# copies (scripts/sync_metrics.py); their sources are checked in backend.
 extend-exclude = [
   "backend/alembic/versions",
   "training/common/metrics.py",
@@ -15,14 +15,14 @@ extend-exclude = [
 
 [lint]
 select = ["E", "F", "I", "N", "UP", "B", "C4", "SIM", "RUF", "ASYNC", "S", "TID251"]
-# RUF001-003: Turkce metinlerde "ı", "ş" gibi karakterler dogaldir.
-# S101: testlerde ve sozlesme dogrulamalarinda assert kullanilir.
+# RUF001-003: characters such as "ı" and "ş" are natural in Turkish text.
+# S101: tests and contract checks use assert.
 ignore = ["B008", "RUF012", "N818", "RUF001", "RUF002", "RUF003", "S101", "S104", "S311"]
 
 [lint.per-file-ignores]
-# Egitim/export container'larinin giris noktalari: her istisna yakalanip
-# sozlesmedeki exit code'a cevrilmek ZORUNDADIR (Bolum 6.1). Bu yuzden
-# genis except bloklari bilincli bir tasarim kararidir.
+# Entry points of the training/export containers: every exception MUST be caught
+# and turned into the exit code from the contract (Section 6.1). So the broad
+# except blocks are a deliberate design decision.
 "training/**" = ["BLE001", "S110", "S112", "S603", "S607", "T201", "TID251"]
 # ASYNC240: testler ve betikler kucuk dosyalari async fonksiyonda dogrudan okur/yazar.
 "backend/tests/**" = ["E501", "S105", "S106", "BLE001", "S603", "TID251", "ASYNC240"]
@@ -34,7 +34,7 @@ ignore = ["B008", "RUF012", "N818", "RUF001", "RUF002", "RUF003", "S101", "S104"
 quote-style = "double"
 indent-style = "space"
 
-# Bilinen sorunlu API'ler (TID251). Urun kodu (backend/app) Python 3.11'de kosar;
-# testler, betikler ve egitim konteynerleri per-file-ignores ile muaf.
+# Known problematic APIs (TID251). Product code (backend/app) runs on Python 3.11;
+# tests, scripts and training containers are exempt through per-file-ignores.
 [lint.flake8-tidy-imports.banned-api]
 "asyncio.wait_for".msg = "Python 3.11'de is bittigi anda gelen iptali yutar (CPython gh-86296); `async with asyncio.timeout(...)` kullanin."

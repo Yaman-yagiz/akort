@@ -1,4 +1,4 @@
-"""Proje kotasi, denetim kaydi disa aktarma ve saklama suresi temizligi."""
+"""Project quota, audit log export and retention cleanup."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ async def test_an_exhausted_gpu_quota_refuses_new_jobs_and_says_why(
     finally:
         await _governance(client, admin_headers, project_id)
 
-    # Kota kaldirilinca ayni is olusturulabilir: engel kotaydi, baska bir sey degil.
+    # With the quota removed the same job can be created: the block was the quota, nothing else.
     await _create_job(
         client, researcher_headers, project_id, version_id, str(seeded["base_model_id"])
     )
@@ -87,7 +87,7 @@ async def test_the_quota_report_without_limits_exceeds_nothing(
 async def test_only_an_admin_changes_governance(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Kotanin bagladigi kisi kotayi kaldiramaz."""
+    """The person bound by the quota cannot remove it."""
     response = await client.put(
         f"/api/v1/projects/{seeded['project_id']}/governance",
         json={"require_two_person": False, "quota_gpu_hours_month": None},
@@ -108,7 +108,7 @@ async def test_the_audit_export_streams_every_matching_record_and_is_itself_audi
     rows = [json.loads(line) for line in response.text.splitlines() if line]
     assert rows, "giris kayitlari disa aktarilmadi"
     assert {row["action"] for row in rows} == {"auth.login"}
-    # Eskiden yeniye: arsiv okuyan bir arac sirayi varsayabilmeli.
+    # Oldest to newest: a tool reading the archive must be able to assume the order.
     stamps = [row["ts"] for row in rows]
     assert stamps == sorted(stamps)
 
@@ -169,7 +169,7 @@ async def _exists(entry_id: uuid.UUID) -> bool:
 
 
 async def test_retention_is_off_by_default_and_deletes_nothing() -> None:
-    """Bir yukseltme mevcut kurulumun kanitini kendiliginden silmemeli."""
+    """An upgrade must not delete an existing install's evidence on its own."""
     from app.core.config import Settings
     from app.services import audit
 
@@ -210,7 +210,7 @@ async def test_retention_deletes_only_expired_records_and_records_the_purge(
             .scalars()
             .first()
         )
-    # Kayitlarin eksik olmasi ile silinmis olmasi ayirt edilebilmeli.
+    # Missing records must be distinguishable from deleted ones.
     assert purge is not None
     assert purge.detail_json["deleted"] == result["deleted"]
     assert purge.detail_json["retention_days"] == 365
@@ -220,7 +220,7 @@ def test_the_purge_runs_on_the_cpu_worker_schedule() -> None:
     from app.workers.cpu_worker import WorkerSettings
     from app.workers.tasks import purge_audit_logs
 
-    # Gorevler iz icin sarili; arq kaydi ADA gore yapar.
+    # Tasks are wrapped for tracing; arq registers by NAME.
     assert purge_audit_logs.__name__ in {f.__name__ for f in WorkerSettings.functions}
     scheduled = {job.coroutine for job in WorkerSettings.cron_jobs}
     assert purge_audit_logs in scheduled

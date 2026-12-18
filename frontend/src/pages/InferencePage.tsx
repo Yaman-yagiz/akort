@@ -37,7 +37,7 @@ export function InferenceStatusBadge({ status }: { status: InferenceStatus }) {
   return <Badge tone={statusTone(status)}>{t(`inference.statuses.${status}` as never)}</Badge>
 }
 
-/** Hazir oturumun kalan suresi; digerlerinde bitis ya da bos. */
+/** Time left for a ready session; the end time or empty for the others. */
 export function SessionRemaining({ session, now }: { session: InferenceSession; now: number }) {
   const { t } = useTranslation()
   if (session.status !== 'ready') return <span className="text-ink-faint">—</span>
@@ -51,11 +51,12 @@ export function SessionRemaining({ session, now }: { session: InferenceSession; 
 }
 
 /**
- * Gelistirme amacli cikarim oturumlari.
+ * Inference sessions for development.
  *
- * Model bir oturumda acilir: sohbet ekraninda denenir, kapasitesi olculur,
- * degerlendirme setleri ve RAG olcumu ona karsi kosar, rapor indirilir.
- * Oturum suresi dolunca kendiliginden kapanir; kurumlara servis degildir.
+ * A model is opened in a session: it is tried in the chat screen, its capacity is
+ * measured, evaluation sets and the RAG evaluation run against it, and the report is
+ * downloaded. The session closes by itself when its time runs out; it is not a
+ * service for organisations.
  */
 export default function InferencePage() {
   const { t } = useTranslation()
@@ -134,7 +135,7 @@ export default function InferencePage() {
             variant="ghost"
             loading={relaunch.isPending && relaunch.variables === row.id}
             onClick={(event) => {
-              // Satir tiklamasi oturuma gider; bu dugme listede kalir.
+              // A row click goes to the session; this button stays on the list.
               event.stopPropagation()
               relaunch.mutate(row.id, {
                 onSuccess: () => toast('ok', t('inference.relaunched')),

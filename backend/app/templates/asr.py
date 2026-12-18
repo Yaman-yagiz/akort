@@ -1,4 +1,4 @@
-"""`asr-whisper-lora` - Whisper LoRA ince ayari (Faz 7, Bolum 11)."""
+"""`asr-whisper-lora` - Whisper LoRA fine-tuning (Phase 7, Section 11)."""
 
 from __future__ import annotations
 
@@ -14,16 +14,16 @@ from app.templates.common_config import BaseTrainingConfig, LoraConfig, Quantiza
 class AsrWhisperLoraConfig(BaseTrainingConfig, LoraConfig, QuantizationConfig):
     model_config = ConfigDict(extra="forbid")
 
-    # Erken durdurma: iyilesme durunca GPU saati harcamayi birak.
-    # 0 = kapali. Periyodik degerlendirme ve bir validation bolumu
-    # gerektirir; yoksa is TIKLAMA ANINDA degil, konteyner basinda
-    # acik bir hatayla reddedilir (bkz. common/early_stop.py).
+    # Early stopping: stop spending GPU hours once improvement stops.
+    # 0 = off. Needs periodic evaluation and a validation split;
+    # otherwise the job is rejected with a clear error at container start,
+    # not AT CLICK TIME (see common/early_stop.py).
     early_stopping_patience: int = Field(default=0, ge=0, le=50)
     early_stopping_threshold: float = Field(default=0.0, ge=0.0, le=1.0)
 
     language: str = Field(default="tr", min_length=2, max_length=8)
     task: Literal["transcribe", "translate"] = "transcribe"
-    # Bolum 11.3: 16 kHz mono'ya resample + opsiyonel VAD/trim.
+    # Section 11.3: resample to 16 kHz mono + optional VAD/trim.
     target_sample_rate: Literal[16000] = 16000
     apply_vad_trim: bool = False
     max_duration_seconds: float = Field(default=30.0, gt=0.0, le=30.0)
@@ -31,7 +31,7 @@ class AsrWhisperLoraConfig(BaseTrainingConfig, LoraConfig, QuantizationConfig):
     max_label_length: int = Field(default=448, ge=16, le=448)
     freeze_encoder: bool = False
     use_feature_cache: bool = True
-    # Bolum 11.4: normalize edilmis ve edilmemis WER ayri raporlanir.
+    # Section 11.4: normalized and unnormalized WER are reported separately.
     report_normalized_wer: bool = True
     turkish_normalization: bool = True
 

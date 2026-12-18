@@ -78,9 +78,9 @@ export function VramTimeSeries({
   height = 200,
 }: {
   data: Array<{ ts: string; vram_used_mb: number; utilization_percent?: number | null }>
-  /** Bilinmiyorsa null: kapasite cizgisi cizilmez (varsayim uretilmez). */
+  /** null if unknown: the capacity line is not drawn (no assumption is made). */
   capacityMb: number | null
-  /** Uyari cizgisi: modele ayrilabilen pay (MiB); verilmezse toplamin %85'i. */
+  /** Warning line: share the model can be given (MiB); 85% of the total if not given. */
   usableMb?: number | null
   height?: number
 }) {
@@ -175,12 +175,12 @@ export function CurveChart({
   diagonal?: boolean
   height?: number
   /**
-   * Noktalar arasi: `linear` (ROC, guvenilirlik) ya da `stepBefore` (PR:
-   * ortalama kesinlik adim fonksiyonunun alanidir). Eskiden hepsi `monotone`
-   * ciziliyordu; olculmemis ara degerler varmis gibi yumusak egriler cikiyordu.
+   * Between points: `linear` (ROC, reliability) or `stepBefore` (PR: average
+   * precision is the area under the step function). Previously all were drawn
+   * `monotone`; smooth curves suggested unmeasured values in between.
    */
   curve?: 'linear' | 'stepBefore'
-  /** Seyrek olcumler (guvenilirlik kutulari) nokta olarak da gosterilir. */
+  /** Sparse measurements (reliability bins) are also shown as points. */
   dots?: boolean
 }) {
   return (
@@ -279,8 +279,8 @@ export function ConfusionMatrix({
                         'flex h-11 w-16 items-center justify-center rounded-sm font-mono text-xs transition-transform',
                         onCellClick && value > 0 && 'hover:scale-[1.04] cursor-pointer',
                       )}
-                      // Yazi her hucrede `ink`, zemin en cok %55: eskiden en yogun kosegen
-                      // hucrede 3.94, orta hucrede (ink-muted) 4.0-4.2 idi (WCAG AA 4.5).
+                      // Text is `ink` in every cell, background at most 55%: before, the densest
+                      // diagonal cell had 3.94 and middle cells (ink-muted) 4.0-4.2 (WCAG AA 4.5).
                       style={{
                         background: isDiagonal
                           ? `hsl(var(--ok) / ${0.12 + intensity * 0.43})`
@@ -354,12 +354,12 @@ export interface TrendPointDatum {
 }
 
 /**
- * Bir değerlendirme setinin versiyonlar boyunca puanı.
+ * Score of one evaluation set across versions.
  *
- * Çizginin altındaki gölge güven aralığıdır ve burada bir süs değildir:
- * iki nokta arasındaki hareket aralıkların genişliğinden küçükse, grafikte
- * görünen iniş çıkış gerçek bir değişim değildir. Aralığı çizmeyen bir
- * trend grafiği, gürültüyü ilerleme gibi gösterir.
+ * The shading under the line is the confidence interval and is not decoration
+ * here: if the movement between two points is smaller than the width of the
+ * intervals, the ups and downs on the chart are not a real change. A trend
+ * chart that does not draw the interval makes noise look like progress.
  */
 export function TrendChart({
   data,

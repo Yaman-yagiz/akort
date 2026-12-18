@@ -55,7 +55,7 @@ export function ExportStatusBadge({ status }: { status: string }) {
   return <Badge tone={tone ?? 'neutral'}>{t(`exports.statuses.${status}` as never)}</Badge>
 }
 
-/** Mock saglayiciyla uretilen kayitlar acikca isaretlenir (Bolum 6.6). */
+/** Records produced with the mock provider are clearly marked (Section 6.6). */
 export function MockBadge() {
   const { t } = useTranslation()
   return (

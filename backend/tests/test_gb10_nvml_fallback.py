@@ -1,12 +1,12 @@
-"""NVIDIA DGX Spark (GB10): NVML bellek sorgusu "Not Supported" (S3).
+"""NVIDIA DGX Spark (GB10): the NVML memory query returns "Not Supported" (S3).
 
-Bu makinede NVIDIA yok; davranis sahte bir `pynvml` ile denenir. Sahte modul
-gercek pynvml'in iki hata bicimini de tasir: `NVMLError.value` donus kodu ve
-`NVMLError_NotSupported` alt sinifi.
+This machine has no NVIDIA; the behaviour is exercised with a fake `pynvml`. The fake
+module carries both error forms of the real pynvml: the `NVMLError.value` return code
+and the `NVMLError_NotSupported` subclass.
 
-Kanitlanan: BUG-DEPLOY-8 (host ajani GPU'yu kaybediyordu), BUG-DEPLOY-9
-(local-docker telemetrisi her ornekte None, dugum VRAM'i 8188), BUG-DEPLOY-16
-(GPU'suz dugum "1 GPU"), M6 (on-ucus kapasitesi tek kaynaktan).
+Proven: BUG-DEPLOY-8 (the host agent lost the GPU), BUG-DEPLOY-9
+(local-docker telemetry None on every sample, node VRAM 8188), BUG-DEPLOY-16
+(GPU-less node shown as "1 GPU"), M6 (preflight capacity from a single source).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 MB = 1024 * 1024
-# DGX OS 7.6'da GB10'un MemTotal'i (2026-10-15 olculdu; GB10 profiliyle ayni).
+# MemTotal of GB10 on DGX OS 7.6 (measured 2026-10-15; same as the GB10 profile).
 HOST_TOTAL_MB = 124_542
 HOST_USED_MB = 20_000
 
@@ -32,7 +32,7 @@ class NVMLError(Exception):
         self.value = value
 
 
-class NVMLError_NotSupported(NVMLError):  # noqa: N801 - pynvml'in adi
+class NVMLError_NotSupported(NVMLError):  # noqa: N801 - pynvml's name
     def __init__(self) -> None:
         super().__init__(3)
 
@@ -56,7 +56,7 @@ def fake_nvml(
     capability: tuple[int, int] = (12, 1),
     count: int = 1,
 ) -> types.SimpleNamespace:
-    """GB10 varsayilan: bellek sorgusu desteklenmez, gerisi calisir."""
+    """GB10 default: the memory query is unsupported, the rest works."""
     memory_result = NVMLError_NotSupported() if memory is None else memory
 
     def get_memory(_handle: Any) -> _Memory:
@@ -102,12 +102,12 @@ def test_gb10_memory_comes_from_the_unified_pool() -> None:
     assert device.unified_memory is True
     assert device.memory_source == nvml_telemetry.MEMORY_SOURCE_UNIFIED
     assert (device.memory_total_mb, device.memory_used_mb) == (HOST_TOTAL_MB, HOST_USED_MB)
-    # Bellek hatasi diger alanlari DUSURMEZ (eskiden tek try).
+    # A memory error does NOT DROP the other fields (it used to be a single try).
     assert device.utilization_percent == 87.0
     assert device.temperature_c == 61.0
     assert device.power_watts == pytest.approx(95.5)
     assert device.compute_capability == "12.1"
-    # GB10'da NVML'in raporladigi tek bellek bilgisi: surec bellegi.
+    # The only memory figure NVML reports on GB10: process memory.
     assert device.process_memory_mb == 5120
 
 
@@ -134,7 +134,7 @@ def test_a_discrete_gpu_reports_nvml_memory() -> None:
 
 
 def test_other_memory_errors_are_not_mistaken_for_unified_memory() -> None:
-    """Kayip GPU (NVML_ERROR_GPU_IS_LOST=15) birlesik bellek DEGILDIR; uydurulmaz."""
+    """A lost GPU (NVML_ERROR_GPU_IS_LOST=15) is NOT unified memory; nothing is made up."""
     from app.services import nvml_telemetry
 
     nvml = fake_nvml(memory=NVMLError(15))
@@ -176,7 +176,7 @@ def test_snapshot_formats_the_cuda_version_and_keeps_readable_devices() -> None:
     assert nvml_telemetry.format_cuda_version("bozuk") is None
 
 
-# --- backend: local-docker dugum tanimi ve telemetri -------------------------
+# --- backend: local-docker node definition and telemetry ---------------------
 
 
 @pytest.fixture
@@ -195,7 +195,7 @@ async def test_describe_node_on_gb10(gb10_provider: Any) -> None:
     node = await gb10_provider.describe_node()
     assert node.gpu_model == "NVIDIA GB10"
     assert node.gpu_count == 1
-    # Eskiden GPU_VRAM_TOTAL_MB (8188) kaliyordu.
+    # It used to stay at GPU_VRAM_TOTAL_MB (8188).
     assert node.vram_total_mb == HOST_TOTAL_MB
     assert node.driver_version == "580.159.03"
     assert node.cuda_version == "13.0"
@@ -214,7 +214,7 @@ async def test_sample_gpu_on_gb10_is_measured_not_none(gb10_provider: Any) -> No
 
 
 async def test_a_node_without_nvml_does_not_claim_a_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
-    """BUG-DEPLOY-16: `gpu_count or 1` GPU'suz konteyneri "1 GPU" gosteriyordu."""
+    """BUG-DEPLOY-16: `gpu_count or 1` showed a GPU-less container as "1 GPU"."""
     from app.compute.local_docker import LocalDockerProvider
 
     provider = LocalDockerProvider()
@@ -236,7 +236,7 @@ async def test_the_node_record_learns_unified_memory(gb10_provider: Any) -> None
     assert record.vram_total_mb == HOST_TOTAL_MB
 
 
-# --- M6: on-ucus kapasitesi tek kaynaktan ------------------------------------
+# --- M6: preflight capacity from a single source -----------------------------
 
 
 async def test_preflight_capacity_uses_the_single_usable_fraction() -> None:
@@ -247,7 +247,7 @@ async def test_preflight_capacity_uses_the_single_usable_fraction() -> None:
     capacity, source = await _node_capacity_mb(gb10)
     assert source == "node_unified_memory"
     assert capacity == int(HOST_TOTAL_MB * hardware.UNIFIED_USABLE_FRACTION)
-    # Donanim sayfasindaki GB10 profiliyle AYNI deger.
+    # The SAME value as the GB10 profile on the hardware page.
     profile = hardware.get_profile("dgx-spark-gb10-128gb")
     assert profile is not None and profile.usable_memory_mb == capacity
 
@@ -260,7 +260,7 @@ async def test_preflight_capacity_uses_the_single_usable_fraction() -> None:
 async def test_preflight_without_a_node_uses_the_active_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Eskiden yedek GPU_VRAM_TOTAL_MB (8188) idi; artik etkin profil (kaynagiyla)."""
+    """It used to fall back to GPU_VRAM_TOTAL_MB (8188); now the active profile (with source)."""
     from app.services import hardware
     from app.services.training_jobs import _node_capacity_mb
 
@@ -284,7 +284,7 @@ def test_every_profile_uses_the_shared_fractions() -> None:
 
 
 def test_the_measured_compute_capability_reaches_the_profile() -> None:
-    """BUG-DEPLOY-15: custom_profile olculen compute_capability'yi kaybediyordu."""
+    """BUG-DEPLOY-15: custom_profile lost the measured compute_capability."""
     import inspect
 
     from app.services import hardware
@@ -303,7 +303,7 @@ def test_the_measured_compute_capability_reaches_the_profile() -> None:
     assert profile is not None and profile.compute_capability == "12.1"
 
 
-# --- host ajani: ayni kural (BUG-DEPLOY-8) -----------------------------------
+# --- host agent: same rule (BUG-DEPLOY-8) ------------------------------------
 
 
 @pytest.fixture
@@ -347,7 +347,7 @@ def test_host_agent_keeps_the_gb10_gpu(host_agent: Any, monkeypatch: pytest.Monk
 
 
 def test_host_agent_and_backend_agree(host_agent: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Iki taraf ayri kod ama ayni kural: ayni sahte donanimda ayni sonuc."""
+    """Two sides are separate code but share one rule: same fake hardware, same result."""
     from app.services import nvml_telemetry
 
     nvml = fake_nvml()
@@ -378,7 +378,7 @@ def test_host_agent_refuses_a_lost_gpu_as_unified(
 def test_host_agent_will_not_listen_beyond_loopback_without_a_token(
     host_agent: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """BUG-DEPLOY-10: Linux'ta ajan docker0 adresine baglanir; orasi token ister."""
+    """BUG-DEPLOY-10: on Linux the agent connects to the docker0 address; that requires a token."""
     assert host_agent.is_loopback("127.0.0.1")
     assert host_agent.is_loopback("::1")
     assert host_agent.is_loopback("localhost")

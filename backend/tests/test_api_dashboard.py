@@ -1,9 +1,9 @@
-"""Pano, uzerinde CALISILAN makineyi bildirmeli.
+"""The dashboard must report the machine it is RUNNING on.
 
-Gercek hata: pano yalnizca `.env` icindeki `GPU_NAME` degerini gosteriyordu.
-O deger bir PLANLAMA BUTCESIDIR (on-ucus ve kapasite hesabi onu kullanir) ve
-hedef makineyi tarif eder. MacBook uzerinde gercek bir egitim kosarken pano
-"NVIDIA GeForce RTX 4060" yaziyordu; makinede oyle bir kart yok.
+Real bug: the dashboard only showed the `GPU_NAME` value from `.env`.
+That value is a PLANNING BUDGET (preflight and capacity calculation use it) and
+describes the target machine. While a real training ran on a MacBook, the dashboard
+said "NVIDIA GeForce RTX 4060"; the machine has no such card.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ async def test_dashboard_reports_the_node_that_actually_reported_in(
 async def test_dashboard_still_exposes_the_planning_budget_separately(
     client: Any, researcher_headers: dict[str, str]
 ) -> None:
-    """Butce kaybolmamali: on-ucus ve kapasite hesabi ona dayanir."""
+    """The budget must not disappear: preflight and capacity calculation rely on it."""
     from app.core.config import settings
 
     body = (await client.get("/api/v1/dashboard", headers=researcher_headers)).json()
@@ -77,8 +77,8 @@ async def test_dashboard_still_exposes_the_planning_budget_separately(
 async def test_dashboard_capacity_is_the_one_preflight_uses(
     client: Any, researcher_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Panel "planlama butcesi" olarak yapilandirma degerini (8188) gosteriyordu;
-    on-ucus ise dugumun olculen bellegini kullaniyor. Ikisi ayni kaynaktan."""
+    """The panel showed the configured value (8188) as the "planning budget";
+    preflight uses the node's measured memory. Both now come from the same source."""
     from app.services import nodes, training_jobs
 
     class _Node:
@@ -102,7 +102,7 @@ async def test_dashboard_capacity_is_the_one_preflight_uses(
 async def test_detected_fields_are_null_when_no_node_has_reported(
     client: Any, researcher_headers: dict[str, str]
 ) -> None:
-    """Dugum yoksa tahmin uretilmez; alanlar bos kalir."""
+    """Without a node no estimate is produced; the fields stay empty."""
     from app.db.session import session_scope
     from app.models.infra import ComputeNode
     from sqlalchemy import delete
@@ -121,9 +121,9 @@ async def test_the_dashboard_only_shows_projects_the_user_can_see(
     viewer_headers: dict[str, str],
     seeded: dict[str, Any],
 ) -> None:
-    """Pano proje erisimini denetlemiyordu: herhangi bir kullanici baska bir
-    projenin kimligini verip sayilarini gorebiliyor, proje secmeden ise TUM
-    projelerin kosu adlarini goruyordu."""
+    """The dashboard did not check project access: any user could pass another
+    project's id and see its counts, and without picking a project saw the run
+    names of ALL projects."""
     from .test_api_registry import _make_real_run
 
     created = await client.post(
@@ -150,7 +150,7 @@ async def test_the_dashboard_only_shows_projects_the_user_can_see(
     ).json()
     assert run["run_id"] in {item["run_id"] for item in own["recent_runs"]}
     recent = next(item for item in own["recent_runs"] if item["run_id"] == run["run_id"])
-    # Birincil metrik sunucuda belirlenir.
+    # The primary metric is decided on the server.
     assert recent["primary_metric"]["key"] == "eval/f1_macro"
 
 
@@ -188,7 +188,7 @@ async def _add_job(project_id: str, status: str, **fields: Any) -> str:
 async def test_empty_project_roadmap_counts_are_all_zero(
     client: Any, researcher_headers: dict[str, str]
 ) -> None:
-    """Yol haritasi GERCEK sayilardan hesaplanir; bos projede hepsi sifirdir."""
+    """The roadmap is computed from REAL counts; in an empty project they are all zero."""
     project_id = await _new_project(client, researcher_headers)
     body = (
         await client.get(
@@ -239,13 +239,13 @@ async def test_roadmap_counts_only_ready_datasets_and_completed_runs(
         )
     ).json()
     lifecycle = body["lifecycle"]
-    # Dogrulanmayi bekleyen veri seti "hazir" sayilmaz: onunla egitim baslamaz.
+    # A dataset waiting for validation does not count as "ready": training cannot start with it.
     assert lifecycle["ready_datasets"] == 1
-    # Calisan is tamamlanmis sayilmaz.
+    # A running job does not count as completed.
     assert lifecycle["completed_runs"] == 1
     assert lifecycle["model_versions"] == 1
     assert lifecycle["completed_evaluations"] == 0
-    # Temizlenebilir checkpoint alani kosu adiyla gelir (disk esigi yolu).
+    # Reclaimable checkpoint space comes with the run name (disk threshold path).
     heavy = body["attention"]["checkpoint_heavy_runs"]
     assert heavy and heavy[0]["checkpoint_bytes"] == 1024
 
@@ -287,7 +287,7 @@ async def test_failed_runs_and_pending_approvals_need_attention(
 async def test_pulse_is_light_and_project_scoped(
     client: Any, researcher_headers: dict[str, str], viewer_headers: dict[str, str]
 ) -> None:
-    """Menu rozetleri tek hafif istekten gelir ve baska projeyi sizdirmaz."""
+    """Menu badges come from one light request and do not leak another project."""
     project_id = await _new_project(client, researcher_headers)
     await _add_job(project_id, "running")
     await _add_job(project_id, "queued")

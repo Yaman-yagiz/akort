@@ -5,7 +5,7 @@ import { tr } from './tr'
 
 type Tree = Record<string, unknown>
 
-/** Ic ice gecmis nesneyi "a.b.c" duzlestirilmis anahtar listesine cevirir. */
+/** Turns a nested object into a list of flattened "a.b.c" keys. */
 function flatten(value: Tree, prefix = ''): string[] {
   return Object.entries(value).flatMap(([key, child]) => {
     const path = prefix ? `${prefix}.${key}` : key
@@ -32,7 +32,7 @@ describe('ceviri dosyalari', () => {
   })
 
   it('iki dilin anahtar kumesi birebir ayni', () => {
-    // Cevirisi eksik bir anahtar, kullaniciya ham anahtar adi gosterir.
+    // A key with a missing translation shows the raw key name to the user.
     const missingInTr = enKeys.filter((key) => !trKeys.includes(key))
     const missingInEn = trKeys.filter((key) => !enKeys.includes(key))
     expect(missingInTr, `tr.ts'te eksik: ${missingInTr.join(', ')}`).toEqual([])
@@ -55,7 +55,7 @@ describe('ceviri dosyalari', () => {
   })
 
   it('yer tutucular iki dilde de ayni', () => {
-    // {{count}} bir dilde varsa digerinde de olmali; yoksa sayi kaybolur.
+    // If {{count}} exists in one language it must exist in the other; otherwise the number is lost.
     const placeholders = (text: string) => (text.match(/{{\s*\w+\s*}}/g) ?? []).sort()
     const mismatched: string[] = []
     for (const key of enKeys) {
@@ -72,8 +72,8 @@ describe('ceviri dosyalari', () => {
   })
 
   it('kodda adiyla yazilan her anahtarin cevirisi var', () => {
-    // Yanlis dalda duran anahtar (ornegin `exports.publish` yerine
-    // `datasets.import` altinda) ekranda ham anahtar adi olarak gorunur.
+    // A key on the wrong branch (e.g. under `datasets.import` instead of
+    // `exports.publish`) shows up on screen as the raw key name.
     const sources = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../**/*.test.{ts,tsx}'], {
       query: '?raw',
       import: 'default',

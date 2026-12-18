@@ -1,11 +1,11 @@
-"""OpenAI uyumlu bir sunucuya platformun kapasite olcumuyle AYNI yuk.
+"""The SAME load as the platform's capacity measurement, against an OpenAI-compatible server.
 
-Istem uretimi, istek bicimi (akis, `ignore_eos`, `usage`) ve ozet metrikleri
-platformun kendi olcumunden (`app.workers.inference_benchmark`) gelir; boylece
-platform oturumu, duz vLLM ve TensorRT-LLM ayni istemciyle olculur.
+Prompt generation, request format (streaming, `ignore_eos`, `usage`) and the summary
+metrics come from the platform's own measurement (`app.workers.inference_benchmark`);
+so a platform session, plain vLLM and TensorRT-LLM are measured with the same client.
 
   python loadgen.py --backend <backend/> --url http://127.0.0.1:8001 \
-      --model qwen --out sonuc.json [--header 'Authorization: Bearer ...']
+      --model qwen --out result.json [--header 'Authorization: Bearer ...']
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ async def run(args: argparse.Namespace) -> dict:
     from app.workers import inference_benchmark as bench
 
     headers = dict(h.split(": ", 1) for h in args.header)
-    # Erisim belirteci komut satirinda (surec listesinde) gorunmesin.
+    # Keep the access token off the command line (out of the process list).
     if os.environ.get("LOADGEN_BEARER"):
         headers["Authorization"] = f"Bearer {os.environ['LOADGEN_BEARER']}"
     timeout = httpx.Timeout(connect=10.0, read=900.0, write=60.0, pool=900.0)
@@ -34,7 +34,7 @@ async def run(args: argparse.Namespace) -> dict:
     salt = uuid.uuid4().hex[:8]
     levels = []
     async with httpx.AsyncClient(timeout=timeout, limits=limits, headers=headers) as client:
-        # Isinma: ilk istek CUDA graf/derleme maliyetini olcume katmasin.
+        # Warm-up: keep the CUDA graph/compile cost of the first request out of the measurement.
         await bench._one_request(client, args.url, args.model, "Merhaba", 8)
         for concurrency in args.levels:
             gate = asyncio.Semaphore(concurrency)

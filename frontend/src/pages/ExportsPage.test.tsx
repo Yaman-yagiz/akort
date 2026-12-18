@@ -50,7 +50,7 @@ const JOBS = [
     ...job(FAILED_ID, 'gguf', 'failed'),
     error_code: 'launch_failed',
     error_message: 'docker: image not found',
-    // Sunucu ozeti hata kodundan kurar; istisna metni ham ciktidir.
+    // The server builds the summary from the error code; the exception text is raw output.
     failure: {
       code: 'export_launch_failed',
       message: 'Disa aktarim konteyneri baslatilamadi.',
@@ -186,13 +186,13 @@ describe('Basarisiz disa aktarim', () => {
     stubApi()
     renderPage()
     const summary = i18n.t('jobFailure.export_launch_failed')
-    // Satir: ham kod ya da ASCII Turkce cumle yerine ozet.
+    // Row: a summary instead of a raw code or an ASCII Turkish sentence.
     expect(await screen.findByText(summary)).toBeInTheDocument()
     expect(screen.queryByText('Disa aktarim konteyneri baslatilamadi.')).toBeNull()
 
     await openRow(3)
     const detail = await screen.findByTestId('export-detail')
-    // Baslik artik ham `launch_failed` kodu degil.
+    // The title is no longer the raw `launch_failed` code.
     expect(within(detail).queryByText('launch_failed')).toBeNull()
     expect(within(detail).getByText(summary)).toBeInTheDocument()
     expect(within(detail).getByLabelText(i18n.t('jobFailure.outputLabel'))).toHaveTextContent(

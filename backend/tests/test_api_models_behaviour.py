@@ -1,9 +1,9 @@
-"""Model versiyonu uclarinin davranisi: arsivleme, beyanlar ve dosya gezgini.
+"""Behaviour of the model version endpoints: archiving, declarations and the file browser.
 
-Arsivleme ad dogrulamasi ister ve `model:delete` yetkisine baglidir; arsivlenen
-versiyon gecmisten silinmez, durum suzmesiyle ayrilir. Arsivden taslaga donen
-versiyon yeniden canlidir: agirliklari (checkpoint) silinmemeli. Dosya
-gezgini yalnizca versiyonun KENDI nesnelerini listeler.
+Archiving needs name confirmation and depends on the `model:delete` permission; an
+archived version is not deleted from history, it is separated by the status filter.
+A version restored from the archive to draft is live again: its weights (checkpoint)
+must not be deleted. The file browser lists only the version's OWN objects.
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ async def test_archiving_needs_the_exact_name_and_moves_the_version_out_of_live_
     assert mismatch.status_code == 422
     assert mismatch.json()["code"] == "confirmation_mismatch"
     assert mismatch.json()["detail"]["expected"] == confirm
-    # Katkici arsivleyemez: `model:delete` bakimci ve sahipte.
+    # A contributor cannot archive: `model:delete` belongs to maintainer and owner.
     denied = await client.post(url, json={"confirm_name": confirm}, headers=researcher_headers)
     assert denied.status_code == 403
     assert denied.json()["detail"]["permission"] == "model:delete"
@@ -90,7 +90,7 @@ async def test_archiving_needs_the_exact_name_and_moves_the_version_out_of_live_
         headers=admin_headers,
     )
     assert version_id in ids(archived_list)
-    # Modelin gecmisinde kalir (silinmez).
+    # It stays in the model's history (not deleted).
     history = await client.get(
         f"/api/v1/models/{run['model_id']}/versions", headers=researcher_headers
     )
@@ -110,11 +110,11 @@ async def test_archiving_needs_the_exact_name_and_moves_the_version_out_of_live_
 async def test_a_version_restored_from_the_archive_protects_its_weights_again(
     client: Any, admin_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Arsivden taslaga donen versiyonun checkpoint'i silinemez.
+    """The checkpoint of a version restored from the archive to draft cannot be deleted.
 
-    Eskiden arsiv zamani (`archived_at`) taslaga donuste temizlenmiyordu;
-    checkpoint silme kapisi yalnizca arsiv zamani bos versiyonlari "kullanimda"
-    saydigi icin canli versiyonun agirligi silinebiliyordu.
+    The archive time (`archived_at`) used to not be cleared on the return to draft;
+    since the checkpoint delete gate only counted versions with an empty archive time
+    as "in use", the live version's weights could be deleted.
     """
     run = await _make_real_run(seeded["project_id"], {"eval/f1_macro": 0.8})
     version_id = run["version_id"]
@@ -192,7 +192,7 @@ async def test_declarations_list_every_question_and_track_completeness(
     assert after["completeness"]["answered"] == 1
     assert after["completeness"]["missing"] == required[1:]
 
-    # Izleyici okur ama yazamaz; yazma denemesi cevabi degistirmez.
+    # A viewer reads but cannot write; a write attempt does not change the answer.
     refused = await client.put(
         url, json={"answers": {required[0]: {"answer": "degisti"}}}, headers=viewer_headers
     )
@@ -243,7 +243,7 @@ async def test_the_file_tree_lists_the_versions_artifacts_and_its_own_checkpoint
     }
     for key, content in own.items():
         await _put(bucket, key, content)
-    # Ayni oneki paylasan baska checkpoint (step-1000) listeye girmez.
+    # Another checkpoint sharing the same prefix (step-1000) does not enter the list.
     await _put(bucket, f"runs/{run_id}/checkpoints/step-1000/adapter_model.safetensors", b"b" * 9)
     card_key = f"models/{version_id}/README.md"
     async with session_scope() as session:
@@ -283,7 +283,7 @@ async def test_the_file_tree_lists_the_versions_artifacts_and_its_own_checkpoint
     assert weights["bucket"] == bucket
     assert tree["total_size_bytes"] == 42 + 300 + 2
 
-    # Checkpoint silinince yalnizca kayitli artifact'ler kalir.
+    # Once the checkpoint is deleted only the registered artifacts remain.
     from app.db.base import utcnow
     from app.models.outputs import Checkpoint
 

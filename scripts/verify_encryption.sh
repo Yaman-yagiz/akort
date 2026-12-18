@@ -29,8 +29,8 @@ elif [[ "$(uname -s)" != Linux ]]; then
   echo "  Skipped: the disk check is Linux-only (use FileVault on macOS)."
 else
   source_device="$(findmnt -n -o SOURCE --target "$data_dir" 2>/dev/null | head -n 1)"
-  # lsblk -s: aygittan diske dogru zincir; aralarinda bir `crypt` katmani olmali
-  # (LUKS dogrudan ya da LVM-on-LUKS).
+  # lsblk -s: the chain from the device to the disk; there must be a `crypt` layer
+  # in between (LUKS directly or LVM-on-LUKS).
   if [[ -n "$source_device" ]] && lsblk -s -n -o TYPE "$source_device" 2>/dev/null | grep -qx crypt; then
     echo "  OK: $data_dir is on an encrypted device ($source_device)."
   else
@@ -48,8 +48,8 @@ if "$ROOT/scripts/compose.sh" exec -T api python -m app.cli s3-encryption >"$rep
 else
   python3 - "$report_file" 2>/dev/null <<'PY' || echo "  ERROR: could not read the status (is the API running and the image current? make up)."
 import json, sys
-# Cikti log satirlariyla karisabilir (loglar da stdout'a gider); rapor tek
-# basina "{" satiriyla baslayan girintili JSON blogudur.
+# The output can be mixed with log lines (logs also go to stdout); the report is
+# the indented JSON block that starts with a line holding only "{".
 lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
 report = json.loads("\n".join(lines[lines.index("{"):]))
 if not report["enabled"]:

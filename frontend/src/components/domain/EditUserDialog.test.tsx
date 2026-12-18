@@ -46,7 +46,7 @@ describe('Kullanici duzenleme', () => {
   it('rol ve parola sifirlama; kisa parola kaydi engeller', async () => {
     const { calls } = stubApi({ [`PATCH /v1/users/${USER.id}`]: USER })
     mount(USER)
-    // Kuresel roller birden fazla secilebilir (RBAC): arastirmaciyi birak, izleyici ver.
+    // Several global roles can be selected (RBAC): drop researcher, grant viewer.
     await userEvent.click(screen.getByRole('switch', { name: t('settings.roleNames.researcher') }))
     await userEvent.click(screen.getByRole('switch', { name: t('settings.roleNames.viewer') }))
     const password = screen.getByLabelText(t('settings.resetPassword'))
@@ -88,7 +88,7 @@ describe('Kullanici duzenleme', () => {
     const { onSaved } = mount({ ...USER, roles: ['admin'] } as User)
     await userEvent.click(screen.getByRole('switch', { name: new RegExp(t('settings.active')) }))
     await userEvent.click(screen.getByRole('button', { name: t('app.save') }))
-    // Bilinen hata kodu arayuz dilindeki metinle gosterilir.
+    // A known error code is shown with the text in the UI language.
     expect(await screen.findByText(i18n.t('errors.last_admin'))).toBeInTheDocument()
     expect(onSaved).not.toHaveBeenCalled()
   })

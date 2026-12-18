@@ -1,10 +1,10 @@
-# Gorsel siniflandirma sablonu.
+# Image classification template.
 #
-# torchvision SABITLENMEZ: taban imajla birlikte gelir (pytorch/pytorch
-# 2.6.0 -> 0.21.0, NGC -> kendi derlemesi) ve Dockerfile.base'in yazdigi
-# kisit dosyasi (PIP_CONSTRAINT) tabandaki surumu korur. Sabit bir surum
-# yazmak NGC'de (aarch64) PyPI'daki CPU tekerlegini ve eski bir torch'u
-# cekmeye calisirdi.
+# torchvision is NOT PINNED: it comes with the base image (pytorch/pytorch
+# 2.6.0 -> 0.21.0, NGC -> its own build), and the constraints file
+# (PIP_CONSTRAINT) written by Dockerfile.base keeps the base's version. A pinned
+# version would, on NGC (aarch64), try to pull the CPU wheel from PyPI and an
+# old torch.
 -r requirements-train.txt
 torchvision
 # 13.0.0: 56 known vulnerabilities in 11.0.0 (decoders, TIFF, PDF, EXIF) are

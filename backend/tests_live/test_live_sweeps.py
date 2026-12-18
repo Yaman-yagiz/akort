@@ -1,9 +1,9 @@
-"""Canli: hiperparametre taramasi (grid / random), butce, reddedilen denemeler, siralama.
+"""Live: hyperparameter sweep (grid / random), budget, rejected trials, ranking.
 
-Denemeler NORMAL egitim isleridir ve ayni GPU kuyrugundan gecer. Disk ve
-kuyruk butcesini korumak icin taramalar tablo sablonuyla (LightGBM, CPU,
-checkpoint'i birkac KB) kosar. VRAM reddi icin LoRA SFT kullanilir: reddedilen
-kombinasyon hic kosmaz, kabul edilen (varsa) birkac MB'lik adaptor uretir.
+Trials are NORMAL training jobs and go through the same GPU queue. To protect
+the disk and queue budget, sweeps run with the tabular template (LightGBM, CPU,
+checkpoint of a few KB). LoRA SFT is used for the VRAM rejection: the rejected
+combination never runs, the accepted one (if any) produces an adapter of a few MB.
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ def collect_runs(api: Api, detail: dict[str, Any], into: list[str]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Dogrulama (kuyruga hicbir sey girmez)
+# Validation (nothing enters the queue)
 # ---------------------------------------------------------------------------
 
 
@@ -115,17 +115,17 @@ def test_sweep_validation_errors(
         ({"search_space": {"num_leaves": list(range(4, 20))}, "max_trials": 50}, 422, None),
         ({"search_space": {}}, 422, None),
         ({"search_space": {"num_leaves": [4, 8]}, "strategy": "bayes"}, 422, None),
-        # Degerin kendisindeki hata taramayi hic olusturmaz ve alani soyler.
+        # An error in the value itself never creates the sweep and names the field.
         ({"search_space": {"num_leaves": [4, 5000]}}, 422, "sweep_value_invalid"),
         ({"search_space": {"num_leaves": [8, 8]}}, 422, "sweep_duplicate_values"),
-        # Sayi olmayan aralik siniri eskiden 500 donuyordu.
+        # A non-numeric range bound used to return 500.
         (
             {"search_space": {"num_leaves": {"min": 4, "max": 8, "count": "abc"}}},
             422,
             "sweep_range_invalid",
         ),
         ({"search_space": {"num_leaves": [4, 8]}, "base_config": {"yok": 1}}, 422, None),
-        # Tablo sablonu `eval/loss` uretmez (eski varsayilan).
+        # The tabular template does not produce `eval/loss` (the old default).
         (
             {"search_space": {"num_leaves": [4, 8]}, "metric_key": "eval/loss"},
             422,
@@ -137,7 +137,7 @@ def test_sweep_validation_errors(
     )
     for extra, status, code in cases:
         body = {**base, "max_trials": 4, **extra}
-        # Plan (kayit yazmaz) ile olusturma ayni kurali uygular.
+        # Plan (writes no record) and create apply the same rule.
         for response in (
             researcher.post("/v1/training/sweeps/plan", json=body),
             create_sweep(researcher, body),
@@ -164,7 +164,7 @@ def test_sweep_range_spec_expands_integers() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Grid: 2 gercek deneme + 1 reddedilen, en iyi secimi
+# Grid: 2 real trials + 1 rejected, picking the best
 # ---------------------------------------------------------------------------
 
 
@@ -183,7 +183,7 @@ def grid_sweep(
             "search_space": {"num_leaves": [4, 31]},
             "strategy": "grid",
             "max_trials": 50,
-            # Metrik verilmezse sablonun dogal metrigi (tablo: eval/pr_auc).
+            # Without a metric, the template's natural metric (tabular: eval/pr_auc).
             "dataset_version_id": tab_version,
         },
     )
@@ -231,7 +231,7 @@ def test_grid_trials_completed_and_ranked(grid_sweep: dict[str, Any]) -> None:
 def test_grid_can_be_re_ranked_without_rerunning(
     researcher: Api, grid_sweep: dict[str, Any]
 ) -> None:
-    """Siralama metrigi sonradan degisir; denemeler yeniden kosmaz."""
+    """The ranking metric changes afterwards; the trials do not run again."""
     sweep_id = grid_sweep["created"]["id"]
     detail = researcher.ok(
         researcher.patch(f"/v1/training/sweeps/{sweep_id}", json={"metric_key": "logloss"})
@@ -247,7 +247,7 @@ def test_grid_can_be_re_ranked_without_rerunning(
 
 
 def test_grid_parallel_coordinates_data(grid_sweep: dict[str, Any]) -> None:
-    """Paralel koordinat: her denemenin taranan alani ve metrigi olmali."""
+    """Parallel coordinates: every trial must have its swept fields and its metric."""
     detail = grid_sweep["detail"]
     swept = list(detail["search_space_json"])
     assert swept == ["num_leaves"]
@@ -262,7 +262,7 @@ def test_grid_trials_use_the_normal_job_path(researcher: Api, grid_sweep: dict[s
         job = researcher.ok(researcher.get(f"/v1/training/jobs/{trial['job_id']}"))
         assert "sweep" in job["tags"]
         assert job["template_key"] == "tabular-classification"
-        assert job["config_json"]["n_estimators"] == 30  # base_config uygulandi
+        assert job["config_json"]["n_estimators"] == 30  # base_config applied
         metric_key = grid_sweep["created"]["metric_key"]
         assert job["run"]["final_metrics_json"].get(metric_key) == trial["metric_value"]
 
@@ -273,7 +273,7 @@ def test_sweep_status_reflects_completion(researcher: Api, grid_sweep: dict[str,
 
 
 # ---------------------------------------------------------------------------
-# Random: seed'li, tekrarsiz; lower_is_better metrigi
+# Random: seeded, no repeats; a lower_is_better metric
 # ---------------------------------------------------------------------------
 
 
@@ -311,7 +311,7 @@ def test_random_sweep_lower_is_better(
     assert all(isinstance(v, float) for v in values), values
     assert values == sorted(values), f"lower_is_better siralamasi yanlis: {values}"
     assert summary["best"]["metric_value"] == min(values)
-    # Seed'li ornekleme tekrar uretilebilir: ayni seed ayni kombinasyonlari verir.
+    # Seeded sampling is reproducible: the same seed gives the same combinations.
     expected = expand(space, strategy="random", max_trials=2, seed=11)
     observed = sorted(
         (t["config"]["learning_rate"], t["config"]["n_estimators"]) for t in summary["trials"]
@@ -323,14 +323,14 @@ def test_random_sweep_lower_is_better(
 
 
 # ---------------------------------------------------------------------------
-# On-ucusun (VRAM) reddettigi deneme
+# A trial rejected by the (VRAM) preflight
 # ---------------------------------------------------------------------------
 
 
-# BUG-training-19 (duzeltildi): VRAM on-ucusunu gecemeyen deneme eskiden taramanin
-# TAMAMINI 409 ile dusuruyordu. Artik o deneme `rejected_json`'a yazilir, digerleri
-# kosar. Isaret kaldirilmamisti: on kosulun saglandigi NVIDIA'da test "beklenmedik
-# gecis" ile kirmizi olurdu (Mac'te on kosul saglanmadigi icin atlaniyordu).
+# BUG-training-19 (fixed): a trial that failed the VRAM preflight used to fail the WHOLE
+# sweep with 409. Now that trial is written to `rejected_json` and the others run.
+# The marker had not been removed: on NVIDIA, where the precondition holds, the test went
+# red with "unexpected pass" (on Mac it was skipped because the precondition did not hold).
 def test_sweep_records_vram_rejected_trial(
     researcher: Api, project: dict[str, Any], sweep_runs: list[str]
 ) -> None:
@@ -358,7 +358,7 @@ def test_sweep_records_vram_rejected_trial(
             },
         )
     )
-    # On kosul: 4096 kirmizi, 128 yesil.
+    # Precondition: 4096 red, 128 green.
     for seq, expect_ok in ((128, True), (4096, False)):
         result = researcher.ok(
             researcher.post(
@@ -394,7 +394,7 @@ def test_sweep_records_vram_rejected_trial(
     PERF["sweep_vram_reject"] = {"status": response.status_code, "body": response.text[:300]}
     _dump_perf()
     if response.status_code == 201:
-        # Kabul edilen deneme kucuk bir LoRA kosusudur; bitince checkpoint'i silinir.
+        # The accepted trial is a small LoRA run; its checkpoint is deleted when it ends.
         detail = wait_sweep(researcher, response.json()["id"], timeout=1800)
         collect_runs(researcher, detail, sweep_runs)
     assert response.status_code == 201, response.text[:300]
@@ -404,7 +404,7 @@ def test_sweep_records_vram_rejected_trial(
 
 
 # ---------------------------------------------------------------------------
-# Plan -> olustur: metin siniflandirma (gercek egitim), logaritmik aralik
+# Plan -> create: text classification (real training), logarithmic range
 # ---------------------------------------------------------------------------
 
 MINILM = "sentence-transformers/all-MiniLM-L6-v2"
@@ -433,7 +433,7 @@ def tc_version(researcher: Api, project: dict[str, Any]) -> str:
 def test_text_classification_sweep_is_planned_then_run(
     researcher: Api, project: dict[str, Any], tc_version: str, sweep_runs: list[str]
 ) -> None:
-    """Plan kayit yazmadan denemeleri gosterir; ayni govdeyle olusturulan tarama kosar."""
+    """Plan shows the trials without writing a record; a sweep created with the same body runs."""
     guard_disk(researcher, footprint_mb=300)
     body = {
         "project_id": project["id"],
@@ -483,7 +483,7 @@ def test_text_classification_sweep_is_planned_then_run(
 
 
 # ---------------------------------------------------------------------------
-# LLM SFT: tokenizasyon onizlemesi onayi butun denemeleri kapsar
+# LLM SFT: the tokenization preview approval covers all trials
 # ---------------------------------------------------------------------------
 
 
@@ -513,12 +513,12 @@ def test_llm_sweep_runs_with_one_preview_approval(
         "dataset_version_id": sft["version_id"],
         "base_model_id": qwen,
     }
-    # Onizlemeyi belirleyen alan taranamaz.
+    # A field that determines the preview cannot be swept.
     bound = researcher.post(
         "/v1/training/sweeps/plan", json={**body, "search_space": {"packing": [True, False]}}
     )
     assert bound.status_code == 422 and bound.json()["code"] == "sweep_preview_bound_field"
-    # Onaysiz tarama baslatilamaz.
+    # A sweep cannot start without approval.
     refused = create_sweep(researcher, body)
     assert refused.status_code == 409, refused.text[:300]
     assert refused.json()["code"] == "tokenization_preview_required"
@@ -555,7 +555,7 @@ def test_llm_sweep_runs_with_one_preview_approval(
 
 
 # ---------------------------------------------------------------------------
-# Iptal: bekleyen denemeler tek adimda durur
+# Cancel: pending trials stop in one step
 # ---------------------------------------------------------------------------
 
 
@@ -591,7 +591,7 @@ def test_a_sweep_is_stopped_in_one_step(
     again = researcher.post(f"/v1/training/sweeps/{sweep['id']}/cancel", json={})
     assert again.status_code == 409 and again.json()["code"] == "sweep_not_active"
 
-    # Durmus tarama silinir: kosmamis denemeler gider, kosmus olan egitim olarak kalir.
+    # The stopped sweep is deleted: trials that never ran go, the one that ran stays as a training.
     ran = [t["job_id"] for t in detail["summary"]["trials"] if t["status"] == "completed"]
     deleted = researcher.ok(
         researcher.post(

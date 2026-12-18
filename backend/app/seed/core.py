@@ -1,4 +1,4 @@
-"""Seed orkestrasyonu."""
+"""Seed orchestration."""
 
 from __future__ import annotations
 
@@ -33,10 +33,10 @@ _CREATED_SEED_USERS = "seed_created_user_ids"
 
 
 async def seed_roles(session: AsyncSession) -> dict[str, Role]:
-    """Hazir roller (app/core/permissions.py). Doner: kuresel roller, ada gore.
+    """Built-in roles (app/core/permissions.py). Returns: global roles, by name.
 
-    Migration 0037 hazir rolleri zaten acar; bu, bos veritabaninda (testler)
-    ve yeni bir hazir rol eklendiginde eksigi tamamlar.
+    Migration 0037 already creates the built-in roles; this fills the gap on an empty
+    database (tests) and when a new built-in role is added.
     """
     from app.core.permissions import GLOBAL_ROLES, PROJECT_ROLES
 
@@ -88,8 +88,8 @@ async def _ensure_user(
     await session.flush()
     session.add(UserRole(user_id=user.id, role_id=roles[str(role)].id))
     await session.flush()
-    # Bu calismada olusturulan seed kullanicilari: demo projesine yalnizca
-    # bunlar (ve proje ilk kez kurulurken seed hesaplari) uye yapilir.
+    # Seed users created in this run: only these (and the seed accounts when the
+    # project is first set up) are made members of the demo project.
     session.info.setdefault(_CREATED_SEED_USERS, set()).add(user.id)
     log.info("seed.user_created", email=email, role=str(role))
     return user
@@ -104,8 +104,8 @@ async def seed_users(session: AsyncSession, roles: dict[str, Role]) -> User:
         display_name="Administrator",
         role=RoleName.ADMIN,
     )
-    # Demo hesaplarin parolasi depoda yazili: yalnizca acikca istenirse
-    # (yerel gelistirme). Eskiden her acilista kosulsuz olusturuluyordu.
+    # The demo accounts' password is written in the repo: only if explicitly requested
+    # (local development). They used to be created unconditionally on every start.
     if settings.seed_demo_users:
         for email, password, name, role in DEMO_USERS:
             await _ensure_user(
@@ -132,11 +132,11 @@ async def seed_project(session: AsyncSession, org: Organization, admin: User) ->
         session.add(project)
         await session.flush()
 
-    # Demo projesine YALNIZCA seed hesaplarini uye yap. Eskiden her acilista
-    # (RUN_SEED) o an var olan BUTUN kullanicilar uye yapiliyordu: yoneticinin
-    # olusturdugu gercek hesaplar sessizce demo projesinin verisini goruyor,
-    # projeden cikarilan biri yeniden ekleniyordu. Proje zaten varsa uyelige
-    # dokunulmaz; yalnizca bu calismada yeni olusan seed hesabi eklenir.
+    # Make ONLY the seed accounts members of the demo project. On every start (RUN_SEED)
+    # ALL users existing at that moment used to be made members: real accounts created
+    # by the admin silently saw the demo project's data, and someone removed from the
+    # project was added back. If the project already exists, membership is not
+    # touched; only a seed account newly created in this run is added.
     seed_emails = {settings.seed_admin_email.lower(), *(email for email, *_ in DEMO_USERS)}
     if created:
         users = list(
@@ -171,7 +171,7 @@ async def seed_project(session: AsyncSession, org: Organization, admin: User) ->
 
 
 async def _seed_project_role(session: AsyncSession, user: User, admin: User) -> str:
-    """Demo projesinde rol: yonetici sahip, salt okunur hesap izleyici, digerleri katkici."""
+    """Role in the demo project: admin is owner, read-only account viewer, others contributor."""
     if user.id == admin.id:
         return "owner"
     names = set(
@@ -230,12 +230,12 @@ async def seed_compute(session: AsyncSession) -> None:
 
 
 async def seed_secret_references(session: AsyncSession) -> None:
-    """Sir referanslarini olusturur.
+    """Creates the secret references.
 
-    Isletim sirlari (`env`) yalnizca ortam degiskeninden okunur; burada
-    kaydedilen tek sey degiskenin adidir. Hugging Face token'i ise kullanici
-    sirridir: arayuzden girilir ve sifreli saklanir (`managed`). Seed
-    yalnizca BOS bir kayit acar; token'in kendisi depoya girmez.
+    Operational secrets (`env`) are read only from environment variables; the only
+    thing stored here is the variable's name. The Hugging Face token, however, is a
+    user secret: it is entered in the UI and stored encrypted (`managed`). The seed
+    only creates an EMPTY record; the token itself never enters the repo.
     """
     references = [
         (
@@ -260,13 +260,13 @@ async def seed_secret_references(session: AsyncSession) -> None:
                 )
             )
         else:
-            # Aciklama guncellenebilir; sifreli degere DOKUNULMAZ.
+            # The description may be updated; the encrypted value is NOT TOUCHED.
             existing.description = description
     await session.flush()
 
 
 async def seed_all(*, with_demo_data: bool = True) -> None:
-    """Tum seed adimlarini calistirir (idempotent)."""
+    """Runs all seed steps (idempotent)."""
     async with session_scope() as session:
         roles = await seed_roles(session)
         org = await seed_organization(session)

@@ -23,10 +23,9 @@ function StepIcon({ state }: { state: StepState }) {
 }
 
 /**
- * Kosunun asama rayi (Vercel deployment adimlari gibi): kuyrukta -> model
- * yukleniyor -> tokenize -> egitiliyor -> degerlendiriliyor -> kaydediliyor
- * -> bitti. Veri hem `job.stage`'de hem SSE `stage` olayinda vardi ama
- * sayfada hic gosterilmiyordu.
+ * The run's stage rail (like Vercel deployment steps): queued -> loading model ->
+ * tokenize -> training -> evaluating -> saving -> done. The data was in both
+ * `job.stage` and the SSE `stage` event but was never shown on the page.
  */
 export function RunStageRail({
   stage,

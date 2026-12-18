@@ -1,7 +1,7 @@
-"""Dataset yukleme ve split uygulama (Bolum 6.3/6.5).
+"""Dataset loading and applying splits (Section 6.3/6.5).
 
-Split'ler platformda BIR KEZ hesaplanir ve `_splits.jsonl` manifest'i olarak
-verilir; container onlari yeniden hesaplamaz, yalnizca uygular.
+Splits are computed ONCE on the platform and passed as the `_splits.jsonl`
+manifest; the container does not recompute them, it only applies them.
 """
 
 from __future__ import annotations
@@ -12,26 +12,26 @@ from typing import Any
 
 from common.reporter import DATA_DIR
 
-# Satir icermeyen dosya rolleri: platformun split manifest'i ve medya.
+# File roles that hold no rows: the platform's split manifest and media.
 NON_DATA_ROLES = frozenset({"manifest", "asset"})
 
 
 def _split_lines(text: str) -> list[str]:
-    """Platformdaki `split_jsonl_lines` ile ayni kural: YALNIZCA satir sonu.
+    """Same rule as the platform's `split_jsonl_lines`: line breaks ONLY.
 
-    `str.splitlines()` U+2028 gibi ayiricilarda da boler; dogal metinde
-    gecen bu karakterler gecerli bir satiri ikiye bolerdi.
+    `str.splitlines()` also splits on separators like U+2028; these characters
+    appear in natural text and would split a valid line in two.
     """
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    """Veri dosyasini okur: JSON Lines ya da tek bir JSON dizisi.
+    """Read a data file: JSON Lines or a single JSON array.
 
-    Kodlama `utf-8-sig`: platformun dogrulamasi UTF-8 BOM'u kabul eder;
-    egitim de ayni dosyayi okuyabilmelidir. Dogrulama UTF-8 disi dosyayi
-    zaten reddeder; burada da kati cozulur (sessizce bozulmaz).
-    Satir numaralari platformla aynidir (dizinin N. ogesi = N. satir).
+    Encoding `utf-8-sig`: the platform's validation accepts a UTF-8 BOM;
+    training must be able to read the same file. Validation already rejects
+    non-UTF-8 files; here decoding is strict too (no silent corruption).
+    Line numbers match the platform (Nth array item = line N).
     """
     text = path.read_text(encoding="utf-8-sig")
     stripped = text.lstrip()
@@ -59,23 +59,24 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def is_data_file(meta: dict[str, Any]) -> bool:
-    """Platformun dogruladigi her satir dosyasi okunur; uzanti belirleyici DEGIL.
+    """Every row file the platform validated is read; the extension does NOT decide.
 
-    Eskiden yalnizca `.jsonl` okunuyordu: `.json` uzantili bir dosya
-    dogrulamada `ready` olup egitimde SESSIZCE atlaniyordu (0 satir).
+    Previously only `.jsonl` was read: a file with a `.json` extension was
+    `ready` in validation and SILENTLY skipped in training (0 rows).
     """
     return meta.get("role") not in NON_DATA_ROLES
 
 
 def media_path(relative: str, root: Path | None = None) -> Path:
-    """Manifestteki medya yolunun is dizinindeki karsiligi.
+    """Where a media path from the manifest lives in the work directory.
 
-    Dogrulama medya dosyasini yolun SON parcasiyla eslestirir
-    (`gorseller/0001.png` -> yuklenmis `0001.png`) ve runner varliklari
-    `data/` altina duz indirir. Once yazilan goreli yol denenir, yoksa
-    dosya adi. Eskiden gorsel egitimi yalnizca goreli yolu aciyordu: alt
-    klasorlu her manifest dogrulamadan gecip egitimde FileNotFoundError ile
-    dusuyordu (canli, 2026-10-09; kilavuzun kendi ornegi `gorseller/...`).
+    Validation matches a media file by the LAST part of its path
+    (`gorseller/0001.png` -> uploaded `0001.png`) and the runner downloads
+    assets flat under `data/`. The relative path as written is tried first,
+    else the file name. Previously image training opened only the relative
+    path: every manifest with a subfolder passed validation and failed in
+    training with FileNotFoundError (live, 2026-10-09; the guide's own
+    example is `gorseller/...`).
     """
     base = root if root is not None else DATA_DIR
     candidate = base / relative
@@ -87,10 +88,10 @@ def media_path(relative: str, root: Path | None = None) -> Path:
 def load_dataset_rows(
     config: dict[str, Any], *, data_dir: Path | None = None
 ) -> dict[str, list[dict[str, Any]]]:
-    """Platform split manifest'ini uygulayarak train/validation/test dondurur.
+    """Return train/validation/test by applying the platform's split manifest.
 
-    `data_dir`: varsayilan veri dizini yerine (or. talimat koruma karisimi
-    `data/mix/` altinda).
+    `data_dir`: used instead of the default data directory (e.g. the
+    instruction guard mix lives under `data/mix/`).
     """
     base = data_dir or DATA_DIR
     dataset_meta = config.get("dataset") or {}
@@ -121,7 +122,7 @@ def load_dataset_rows(
         for index, row in enumerate(rows):
             splits.setdefault(assignments.get(index, "train"), []).append(row)
     else:
-        # Manifest yoksa dosya rollerine gore ayir.
+        # Without a manifest, split by file roles.
         for meta in data_files:
             role = meta.get("role", "train")
             target = role if role in splits else "train"
@@ -134,22 +135,22 @@ def load_dataset_rows(
     return splits
 
 
-# Sohbet mesajina cevrilebilen formatlar. Bunun disindaki bir format
-# eskiden SESSIZCE bos liste uretiyor ve `apply_chat_template([])`
-# IndexError ile duruyordu (hem SFT egitiminde hem degerlendirmede).
+# Formats that can be converted to chat messages. Any other format used to
+# SILENTLY produce an empty list and `apply_chat_template([])` stopped
+# with IndexError (both in SFT training and in evaluation).
 CHAT_FORMATS = frozenset({"instruction", "messages", "sharegpt"})
 
 
 def resolve_chat_format(spec: dict[str, Any], config: dict[str, Any]) -> str:
-    """Satirlarin okunacagi sohbet formati: veri setinin KAYITLI formati.
+    """Chat format to read rows with: the dataset's STORED format.
 
-    Format veri seti dogrulanirken bir kez belirlenir ve `config.json`
-    icinde `dataset.format` olarak gelir; tek dogru kaynak odur. Eskiden
-    betik `config.dataset_format`i (varsayilan `instruction`) kullaniyordu:
-    `messages` bicimli bir veri seti bos istem/yanitlarla egitiliyordu
-    (BUG-training-22). Platform artik konfigurasyonu veri setine gore
-    dolduruyor; iki deger yine de ayrisirsa egitim SESSIZCE birini secmez,
-    durur.
+    The format is set once when the dataset is validated and arrives in
+    `config.json` as `dataset.format`; it is the single source of truth.
+    Previously the script used `config.dataset_format` (default
+    `instruction`): a `messages`-format dataset was trained with empty
+    prompts/answers (BUG-training-22). The platform now fills the config
+    from the dataset; if the two values still differ, training does not
+    SILENTLY pick one, it stops.
     """
     registered = str((spec.get("dataset") or {}).get("format") or "")
     configured = config.get("dataset_format")
@@ -162,7 +163,7 @@ def resolve_chat_format(spec: dict[str, Any], config: dict[str, Any]) -> str:
             )
         return registered
     if configured in CHAT_FORMATS:
-        # Kayitli format bilinmiyor (or. elle kurulmus calisma alani).
+        # Stored format unknown (e.g. a hand-built workspace).
         return str(configured)
     raise ValueError(
         f"Sohbet formati belirlenemedi (veri seti: '{registered or '-'}', "
@@ -173,7 +174,7 @@ def resolve_chat_format(spec: dict[str, Any], config: dict[str, Any]) -> str:
 def build_messages(
     row: dict[str, Any], dataset_format: str, system_prompt: str | None
 ) -> list[dict[str, str]]:
-    """Platformdaki `app.services.tokenization.build_messages` ile ayni mantik."""
+    """Same logic as the platform's `app.services.tokenization.build_messages`."""
     if dataset_format not in CHAT_FORMATS:
         raise ValueError(
             f"'{dataset_format}' formati sohbet mesajina cevrilemez. "
@@ -181,10 +182,10 @@ def build_messages(
         )
     messages: list[dict[str, str]] = []
     if dataset_format == "instruction":
-        # Satirin kendi sistem istemi (`system` alani) once gelir: messages
-        # formatinda da satirdaki system mesaji sablondakinin onundedir.
-        # Eskiden yok sayiliyordu; ice aktarmada eslenebilen alan egitime
-        # hic ulasmiyordu.
+        # The row's own system prompt (`system` field) comes first: in the
+        # messages format too, the row's system message precedes the template's.
+        # It used to be ignored; a field that import could map never reached
+        # training.
         system = str(row.get("system") or "").strip() or system_prompt
         if system:
             messages.append({"role": "system", "content": system})

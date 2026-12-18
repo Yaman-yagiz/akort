@@ -1,14 +1,14 @@
-"""Kayitli token'i gercek servise karsi sinama (Ayarlar > Kimlik bilgileri > Sina).
+"""Testing a stored token against the real service (Settings > Credentials > Test).
 
-Token sunucudan CIKMAZ: istek API surecinden yapilir, yanita yalnizca sonuc
-(hesap adi, yetki, erisim durumu) girer. Hicbir sey yazilmaz: Hub'da depo
-olusturulmaz, yayin yapilmaz, agirlik indirilmez (kapali depolar icin yalnizca
-`config.json` HEAD istegi).
+The token does NOT LEAVE the server: the request is made from the API process, and
+only the result (account name, permission, access status) goes into the response.
+Nothing is written: no repo is created on the Hub, nothing is published, no weights
+are downloaded (for gated repos only a HEAD request for `config.json`).
 
-Her sonuc bir KOD + durum + ayrinti ucludur; metni arayuz kendi dilinde
-kurar (`credentialCheck.<kod>`). Kodlar ve ayrinti alanlari `CHECKS`
-sozlugunde tek yerde durur; `test_server_text_contract` her kodun iki dilde
-metni oldugunu ve yer tutucularin ayrintidan doldugunu denetler.
+Each result is a CODE + status + detail triple; the UI builds the text in its own
+language (`credentialCheck.<code>`). Codes and detail fields live in one place, the
+`CHECKS` dict; `test_server_text_contract` checks that every code has text in both
+languages and that the placeholders are filled from the detail.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ log = get_logger(__name__)
 
 CheckStatus = Literal["ok", "warn", "fail", "unknown"]
 
-# kod -> ayrintida gonderilen alanlar (arayuz metninin yer tutuculari).
+# code -> fields sent in the detail (placeholders of the UI text).
 CHECKS: dict[str, set[str]] = {
     "hf_authenticated": {"account", "token_name"},
     "hf_invalid": set(),
@@ -52,16 +52,16 @@ CHECKS: dict[str, set[str]] = {
     "kaggle_unreachable": set(),
 }
 
-# Kapali depo sinamasinda en fazla bu kadar katalog modeli sorulur.
+# At most this many catalog models are queried when testing gated repos.
 MAX_GATED_PROBES = 20
-# Yayin icin yeterli ayrintili (fine-grained) izinler; otesi "gereginden genis".
+# Fine-grained permissions sufficient for publishing; anything beyond is "broader than needed".
 _PUBLISH_PERMISSIONS = {"repo.content.read", "repo.access.read", "repo.write", "collection.read"}
 _DOWNLOAD_PERMISSIONS = {"repo.content.read", "repo.access.read", "collection.read"}
-# Klasik `write` token'inda yayin yapilabilecek organizasyon rolleri.
+# Organisation roles that can publish with a classic `write` token.
 _WRITE_ROLES = {"admin", "write", "contributor"}
-# Kimlik isteyen, salt okunur bir Kaggle ucu. Veri seti listesi gecersiz
-# token'la da 200 doner; yarisma dosya listesi token'siz ve gecersiz token'la
-# 401, gecerli token'la 200 (kurallar kabul edilmemisse 403) doner.
+# A read-only Kaggle endpoint that requires identity. The dataset list returns 200
+# even with an invalid token; the competition file list returns 401 without a token
+# and with an invalid one, 200 with a valid one (403 if the rules are not accepted).
 _KAGGLE_AUTH_PROBE = "https://www.kaggle.com/api/v1/competitions/data/list/titanic"
 
 
@@ -107,7 +107,7 @@ class CredentialTest:
 
 
 def _whoami(token: str) -> tuple[dict[str, Any] | None, str | None]:
-    """(yanit, hata) - hata: `invalid` (401) ya da `unreachable`."""
+    """(response, error) - error: `invalid` (401) or `unreachable`."""
     from huggingface_hub import HfApi
     from huggingface_hub.utils import HfHubHTTPError
 
@@ -116,7 +116,7 @@ def _whoami(token: str) -> tuple[dict[str, Any] | None, str | None]:
     except HfHubHTTPError as exc:
         status = getattr(exc.response, "status_code", None)
         return None, "invalid" if status in {401, 403} else "unreachable"
-    except Exception:  # ag hatasi
+    except Exception:  # network error
         return None, "unreachable"
 
 
@@ -133,7 +133,7 @@ def _fine_grained_permissions(payload: dict[str, Any]) -> set[str]:
 
 
 def publish_namespaces(payload: dict[str, Any]) -> list[str]:
-    """Bu token'la depo olusturulup yazilabilecek alanlar (kullanici, organizasyon)."""
+    """Namespaces where a repo can be created and written with this token (user, organisation)."""
     token = _access_token(payload)
     role = token.get("role")
     if role == "write":
@@ -273,7 +273,7 @@ async def _test_kaggle(token: str) -> CredentialTest:
 
 
 async def check_credential(session: AsyncSession, name: str) -> CredentialTest | None:
-    """Kayitli token'i sinar; tanimli degilse None."""
+    """Tests the stored token; None if it is not set."""
     if name == credentials.HF_TOKEN_SECRET:
         token = await credentials.get_hf_token()
     elif name == credentials.HF_PUBLISH_TOKEN_SECRET:

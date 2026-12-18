@@ -54,7 +54,7 @@ describe('Transkript oynatici', () => {
   it('sesi API yonlendirmesinden degil, kimlikle alinan sureli adresten calar', async () => {
     const { api, container } = mount({ url: SIGNED, expires_in: 900 })
     await waitFor(() => expect(container.querySelector('audio')?.getAttribute('src')).toBe(SIGNED))
-    // `<audio src="/api/...">` Authorization gondermez; o yol hic kullanilmaz.
+    // `<audio src="/api/...">` does not send Authorization; that path is never used.
     expect(container.querySelector('audio[src^="/api/"]')).toBeNull()
     expect(api.calls.some((call) => call.path === `/v1/labeling/tasks/${TASK}/audio-url`)).toBe(
       true,

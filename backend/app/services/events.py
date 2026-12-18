@@ -1,7 +1,7 @@
-"""Training container olaylarinin islenmesi (Bolum 6.2).
+"""Processing of training container events (Section 6.2).
 
-Container'lar `POST /internal/runs/{run_id}/events` uzerinden olay gonderir.
-Olaylar veritabanina yazilir ve Redis pub/sub ile SSE'ye yayinlanir.
+Containers send events via `POST /internal/runs/{run_id}/events`.
+Events are written to the database and broadcast to SSE via Redis pub/sub.
 """
 
 from __future__ import annotations
@@ -31,26 +31,26 @@ from app.services.queue import publish, run_channel
 
 log = get_logger(__name__)
 
-# UI'in hizli sorgusu icin DB'de tutulacak son N kayit.
+# Last N rows kept in the DB for fast UI queries.
 MAX_LOG_ROWS_PER_RUN = 2000
-# Kosu basina metrik satiri siniri. Tam seri MLflow'dadir; veritabanindaki
-# kopya ekran icindir. Sinir asilinca seri sekli korunarak (min/max kovalari,
-# ilk/son nokta) sinirin yarisina seyreltilir. Eskiden sabit tanimliydi ama
-# hic uygulanmiyordu: 20k adimlik bir kosu 200k satir biriktiriyordu.
+# Metric row limit per run. The full series is in MLflow; the copy in the
+# database is for the screen. When the limit is exceeded it is thinned to half
+# the limit while keeping the series shape (min/max buckets, first/last point).
+# It used to be defined but never enforced: a 20k-step run piled up 200k rows.
 MAX_METRIC_ROWS_PER_RUN = 20_000
-# Seyreltmede bir anahtarin en az koruyacagi nokta.
+# Minimum number of points kept per key when thinning.
 MIN_METRIC_ROWS_PER_KEY = 200
-# Satir sayisi her N metrik olayinda bir kontrol edilir (sayim her olayda
-# yapilsaydi her metrik olayina ek bir sorgu binerdi).
+# The row count is checked once every N metric events (counting on every event
+# would add an extra query to each metric event).
 METRIC_COMPACT_CHECK_EVERY = 500
 
-# Olay zaman cizelgesine (job_events) YAZILMAYAN turler. `metric` de burada:
-# her metrik zaten `training_metrics`'e yaziliyor; ikinci kopya zaman
-# cizelgesinin %69'unu olusturuyor ve durum/asama olaylarini gomuyordu
-# (tek okuyucu `/runs/{id}/events`).
+# Types that are NOT WRITTEN to the event timeline (job_events). `metric` is here
+# too: every metric is already written to `training_metrics`; the second copy made
+# up 69% of the timeline and buried the status/stage events
+# (the only reader is `/runs/{id}/events`).
 TIMELINE_SKIPPED_TYPES = frozenset({"log", "telemetry", "heartbeat", "metric"})
 
-# Surec ici sayac: kosu basina metrik olayi (sinir kontrolunun sikligi icin).
+# In-process counter: metric events per run (for how often the limit is checked).
 _metric_events_seen: OrderedDict[uuid.UUID, int] = OrderedDict()
 _METRIC_COUNTER_RUNS = 512
 
@@ -62,7 +62,7 @@ async def ingest_event(
     job: TrainingJob,
     event: dict[str, Any],
 ) -> dict[str, Any]:
-    """Tek bir olayi isler ve yayinlar."""
+    """Processes and broadcasts a single event."""
     event_type = str(event.get("type", ""))
     now = utcnow()
     run.last_heartbeat_at = now
@@ -74,7 +74,7 @@ async def ingest_event(
 
     await handler(session, run, job, event, now)
 
-    # Ham olay zaman cizelgesine yazilir (audit).
+    # The raw event is written to the timeline (audit).
     if event_type not in TIMELINE_SKIPPED_TYPES:
         session.add(
             JobEvent(
@@ -92,7 +92,7 @@ async def ingest_event(
 
 
 def _safe_payload(event: dict[str, Any]) -> dict[str, Any]:
-    """Sir redaksiyonu uygulanmis olay govdesi."""
+    """Event body with secret redaction applied."""
     safe: dict[str, Any] = {}
     for key, value in event.items():
         safe[key] = redact(value) if isinstance(value, str) else value
@@ -121,12 +121,12 @@ async def _on_progress(
 
 
 def process_peak_mb(memory: Any) -> int | None:
-    """Surecin bildirdigi bellek tepesi (MB); yalnizca coklu yuvada kullanilir.
+    """Memory peak reported by the process (MB); used only with multiple slots.
 
-    Coklu yuvada cihaz farki oteki islerin bellegini de icerir; tepe surecin
-    kendi olcumunden alinir: torch ayiricisinin tepesi, birlesik bellekte buna
-    surecin RSS tepesi eklenir (ayni havuz). Tek yuvada eski olcum (cihaz farki)
-    gecerlidir; gecmis tepelerle karsilastirilabilir kalir.
+    With multiple slots the device delta also includes other jobs' memory; the peak
+    is taken from the process's own measurement: the torch allocator's peak, plus
+    the process's RSS peak on unified memory (same pool). With a single slot the old
+    measurement (device delta) applies; it stays comparable with past peaks.
     """
     from app.services import admission
 
@@ -170,14 +170,14 @@ async def _on_metric(
 
 
 def own_checkpoint_prefix(run_id: Any, reported: Any, step: int) -> str | None:
-    """Konteynerin bildirdigi checkpoint yolu; KENDI kosusunun onekinde degilse None.
+    """Checkpoint path reported by the container; None if not under ITS OWN run's prefix.
 
-    Yol konteynerin olayindan gelir ve sunucu onu sonra ROOT kimligiyle
-    kullanir: saklama politikasi siler, devam ettirme ve versiyon olusturma
-    oradan okur. Dogrulanmazsa ele gecirilmis bir egitim konteyneri baska bir
-    projenin checkpoint onekini "kendi" checkpoint'i gibi kaydettirip
-    sildirebilirdi (karistirilmis vekil). Yalnizca `runs/<run_id>/` altindaki,
-    `..` ve bos parca icermeyen yollar kabul edilir.
+    The path comes from the container's event and the server later uses it with
+    ROOT identity: the retention policy deletes it, resume and version creation
+    read from it. Without validation a compromised training container could get
+    another project's checkpoint prefix registered as "its own" checkpoint and
+    have it deleted (confused deputy). Only paths under `runs/<run_id>/` without
+    `..` or empty segments are accepted.
     """
     if reported is None:
         return f"runs/{run_id}/checkpoints/step-{step}"
@@ -199,12 +199,12 @@ async def _on_final_metrics(
     event: dict[str, Any],
     now: Any,
 ) -> None:
-    """Kaydedilen modelin metrikleri (en iyi checkpoint geri yuklendi).
+    """Metrics of the saved model (best checkpoint restored).
 
-    Ozeti (`final_metrics_json`, birincil metrik) gunceller; zaman serisine
-    nokta EKLEMEZ. Eskiden bu olcum son adima ikinci nokta olarak yaziliyor
-    ve grafik o adimin gercek degerinin yerine onu gosteriyordu. Hangi
-    checkpoint'ten geldigi (`best_step`) zaman cizelgesinde kalir.
+    Updates the summary (`final_metrics_json`, primary metric); does NOT ADD a point
+    to the time series. Previously this measurement was written as a second point
+    on the last step and the chart showed it instead of that step's real value.
+    Which checkpoint it came from (`best_step`) stays in the timeline.
     """
     metrics = dict(run.final_metrics_json or {})
     raw = event.get("metrics")
@@ -258,21 +258,21 @@ async def _on_checkpoint(
 
 
 async def _refresh_best_checkpoint(session: AsyncSession, run: TrainingRun) -> None:
-    """En iyi checkpoint'i isaretler ve kosuya BIR checkpoint baglar.
+    """Marks the best checkpoint and binds ONE checkpoint to the run.
 
-    Iki ayri karar var ve ikisi karistirilmamali:
+    There are two separate decisions and they must not be mixed up:
 
-    ``is_best`` bir OLCUME dayanir. Metrik yoksa hicbir checkpoint "en
-    iyi" DEGILDIR ve rozet takilmaz - bilinmeyen bir sey iddia edilmez.
+    ``is_best`` relies on a MEASUREMENT. Without a metric no checkpoint is "the
+    best" and no badge is attached - nothing unknown is claimed.
 
-    ``run.best_checkpoint_id`` ise "bu kosudan hangi agirliklar kullanilir"
-    sorusunu yanitlar ve BOS BIRAKILAMAZ. Eskiden metrik yoksa bos
-    kaliyordu; sonuc zincirleme bir felaketti: ModelVersion checkpoint'siz
-    olusuyor, degerlendirme indirecek bir sey bulamiyor ve SESSIZCE taban
-    modeli olcuyordu. Olculen, olculmek istenen degildi.
+    ``run.best_checkpoint_id`` answers "which weights from this run are used"
+    and CANNOT BE LEFT EMPTY. It used to stay empty when there was no metric;
+    the result was a chain of failures: the ModelVersion was created without a
+    checkpoint, evaluation found nothing to download and SILENTLY measured the
+    base model. What was measured was not what was meant to be measured.
 
-    Metrik yoksa SON checkpoint secilir: hangisinin daha iyi oldugunu
-    bilmiyoruz ama hangisinin nihai model oldugunu biliyoruz.
+    Without a metric the LAST checkpoint is chosen: we do not know which one is
+    better, but we do know which one is the final model.
     """
     rows = list(
         (
@@ -297,7 +297,7 @@ async def _refresh_best_checkpoint(session: AsyncSession, run: TrainingRun) -> N
         run.best_checkpoint_id = best.id
         return
 
-    # Olcum yok: rozet TAKILMAZ ama kosu yine de bir checkpoint'e baglanir.
+    # No measurement: NO badge is attached, but the run is still bound to a checkpoint.
     for row in rows:
         row.is_best = False
     run.best_checkpoint_id = max(rows, key=lambda c: c.step).id
@@ -391,17 +391,17 @@ async def _on_log(
             seq=seq + 1,
         )
     )
-    # Yayinlanan olay satirin sirasini tasir: arayuz sayfaya donuldugunde
-    # cektigi gecmisi (`GET /runs/{id}/logs`) canli akisla bu sirayla
-    # birlestirir. Eskiden kosan egitimde gecmis hic cekilmiyordu; sayfadan
-    # cikip donunce onceki loglar kayboluyordu (GitHub #2).
+    # The broadcast event carries the row's sequence: when the user returns to the
+    # page the UI merges the history it fetches (`GET /runs/{id}/logs`) with the
+    # live stream in this order. Previously the history was never fetched for a
+    # running training; leaving the page and coming back lost earlier logs (GitHub #2).
     event["seq"] = seq + 1
     if (seq + 1) % 200 == 0:
         await trim_logs(session, run.id)
 
 
 def _device_index(value: Any) -> int | None:
-    """Ornegin karti; olay bildirmiyorsa (eski kosucu, konteyner) None."""
+    """The instance's card; None if the event does not report it (old runner, container)."""
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return None
     return value
@@ -425,8 +425,8 @@ async def _on_telemetry(
             ts=now,
             vram_used_mb=used,
             vram_total_mb=int(event.get("vram_total_mb", 0)),
-            # None = host olcemiyor. 0.0 yazmak grafikte gercek bir
-            # "GPU bosta" olcumuymus gibi gorunurdu.
+            # None = the host cannot measure. Writing 0.0 would look like a real
+            # "GPU idle" measurement in the chart.
             utilization_percent=(
                 None if event.get("utilization") is None else float(event["utilization"])
             ),
@@ -437,9 +437,9 @@ async def _on_telemetry(
             host_ram_total_mb=event.get("host_ram_total_mb"),
         )
     )
-    # Kosunun payi: isten onceki cihaz kullanimi dusulmus deger (yoksa toplam).
-    # Coklu yuvada bu fark oteki isleri de icerir; tepe surecin kendi
-    # bildiriminden gelir (`process_peak_mb`).
+    # The run's share: device usage with the pre-job usage subtracted (else the total).
+    # With multiple slots this delta also includes other jobs; the peak comes from the
+    # process's own report (`process_peak_mb`).
     from app.services import admission
 
     if admission.enabled():
@@ -448,7 +448,7 @@ async def _on_telemetry(
     peak = int(job_used) if job_used is not None else used
     if run.peak_vram_mb is None or peak > run.peak_vram_mb:
         run.peak_vram_mb = peak
-        # Mac'te (local-process) "kullanim" surec agacinin RSS'idir.
+        # On a Mac (local-process) "usage" is the RSS of the process tree.
         run.peak_vram_method = (
             "process_rss"
             if event.get("memory_source") == "process_rss"
@@ -484,7 +484,7 @@ _HANDLERS = {
 
 
 async def trim_logs(session: AsyncSession, run_id: uuid.UUID) -> None:
-    """DB'de yalnizca son N log satirini tut; tamami MinIO'da arsivlenir."""
+    """Keep only the last N log rows in the DB; all of them are archived in MinIO."""
     total = int(
         (
             await session.execute(
@@ -516,12 +516,12 @@ async def compact_run_metrics(
     *,
     limit: int | None = None,
 ) -> int:
-    """Kosunun metrik satirlari `limit`'i asarsa seriyi sekli koruyarak seyreltir.
+    """Thins the series while keeping its shape if the run's metric rows exceed `limit`.
 
-    Hedef `limit`'in yarisidir: her olayda yeniden seyreltmemek icin pay
-    birakilir. Az noktali anahtarlar (degerlendirme metrikleri) oldugu gibi
-    kalir; seyreltme en cok noktasi olanlardan yapilir. Ilk/son nokta ve her
-    kovanin en kucuk/en buyuk degeri korunur. Silinen satir sayisini dondurur.
+    The target is half of `limit`: headroom is left so it does not thin again on
+    every event. Keys with few points (evaluation metrics) stay as they are;
+    thinning is done on the keys with the most points. The first/last point and
+    each bucket's min/max value are kept. Returns the number of deleted rows.
     """
     limit = MAX_METRIC_ROWS_PER_RUN if limit is None else limit
     counts = {

@@ -62,7 +62,7 @@ describe('Modeller', () => {
     const { calls } = stubApi({ '/v1/models': page(models) })
     renderWithProviders(<ModelsPage />)
     expect(await screen.findAllByRole('link', { name: /v2/ })).toHaveLength(6)
-    // N+1 yok: 6 kart icin tek liste istegi.
+    // No N+1: a single list request for 6 cards.
     expect(calls.filter((call) => call.path.endsWith('/versions'))).toHaveLength(0)
     expect(calls.filter((call) => call.path === '/v1/models')).toHaveLength(1)
   })
@@ -92,7 +92,7 @@ describe('Modeller', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
 
     await userEvent.click(toggle)
-    // Istek suruyor: "Henuz versiyon yok" gorunmez.
+    // The request is still running: "Henuz versiyon yok" is not shown.
     expect(screen.queryByText(t('flows.models.noVersions'))).toBeNull()
     release(null)
     await waitFor(() => expect(screen.getAllByRole('link', { name: /^v\d/ })).toHaveLength(7))
@@ -127,7 +127,7 @@ describe('Modeller', () => {
     const item = screen.getByRole('link', { name: 'log-siniflandirici' }).closest('li')!
     await userEvent.click(within(item).getByRole('button', { name: t('models.createVersion') }))
     const dialog = await screen.findByRole('dialog', { name: t('models.createVersion') })
-    // Vazgec diyalogu kapatir; versiyon istegi gitmez.
+    // Cancel closes the dialog; no version request is sent.
     await userEvent.click(within(dialog).getByRole('button', { name: t('app.cancel') }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(calls.some((call) => call.method === 'POST')).toBe(false)

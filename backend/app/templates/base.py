@@ -1,8 +1,8 @@
-"""Egitim sablonu kayit defteri (allowlist).
+"""Training template registry (allowlist).
 
-Kullanici yeni sablon YAZAMAZ; yalnizca buradaki sablonlarin dogrulanmis
-parametrelerini doldurur (Bolum 7 / 13.1). API'den gelen hicbir dize komut
-olarak yurutulmez: `image_ref` ve `entrypoint` yalnizca bu dosyadan gelir.
+Users CANNOT WRITE new templates; they only fill in the validated parameters of
+the templates here (Section 7 / 13.1). No string from the API is executed as a
+command: `image_ref` and `entrypoint` come only from this file.
 """
 
 from __future__ import annotations
@@ -32,35 +32,35 @@ class TemplateSpec:
     accepted_formats: tuple[DatasetFormat, ...] = ()
     requires_base_model: bool = True
     requires_gpu: bool = True
-    # Egitim oncesi tokenizasyon/label-mask onizlemesi zorunlu mu (Bolum 7.3b)
+    # Whether a tokenization/label-mask preview is required before training (Section 7.3b)
     requires_tokenization_preview: bool = False
     supports_resume: bool = True
     supports_generation_samples: bool = False
-    # Egitim ciktisi bir LoRA adapter'i mi, tam model mi? `adapter-only` ve
-    # `merged-safetensors` export'lari adapter GEREKTIRIR. Eskiden bu bilgi
-    # hicbir yerde yoktu: tam model ureten bir sablonun ciktisi icin
-    # adapter export'u kuyruga aliniyor ve konteynerde
-    # "adapter_config.json yok" ile dusuyordu.
+    # Is the training output a LoRA adapter or a full model? The `adapter-only` and
+    # `merged-safetensors` exports REQUIRE an adapter. This information used to
+    # exist nowhere: an adapter export was queued for the output of a template
+    # that produces a full model and failed in the container with
+    # "adapter_config.json missing".
     produces_adapter: bool = False
-    # Uretilen model bir CAUSAL LM mi? `merged-safetensors`, `gguf`,
-    # `ollama-modelfile` ve `vllm-ready` ciktiyi `AutoModelForCausalLM` ile
-    # yukler; siniflandirma veya ASR modelinde bu yol calismaz.
-    # `produces_adapter` tek basina yetmez: ASR sablonu adapter uretir ama
-    # causal LM degildir.
+    # Is the produced model a CAUSAL LM? `merged-safetensors`, `gguf`,
+    # `ollama-modelfile` and `vllm-ready` load the output with
+    # `AutoModelForCausalLM`; this path does not work for a classification or ASR model.
+    # `produces_adapter` alone is not enough: the ASR template produces an adapter
+    # but is not a causal LM.
     produces_causal_lm: bool = False
     tags: tuple[str, ...] = field(default=())
 
     @property
     def supports_init_from(self) -> bool:
-        """Onceki bir model versiyonunun agirliklarindan baslatilabilir mi.
+        """Whether it can start from the weights of an earlier model version.
 
-        Kural TEK yerde: hem `POST /training/jobs` dogrulamasi hem de
-        arayuzun gorunurluk karari buradan okur. Ayni kosulu iki yerde
-        yazmak, bu projede defalarca ayrisma uretti.
+        The rule is in ONE place: both the `POST /training/jobs` validation and
+        the UI's visibility decision read it from here. Writing the same
+        condition in two places has caused drift many times in this project.
 
-        Bugun yalnizca adaptor ureten causal LM sablonlari: LoRA
-        adaptoru belirli bir mimarinin uzerine oturur ve siniflandirma
-        basligi ile tercih optimizasyonu arasinda tasinamaz.
+        Today only causal LM templates that produce an adapter: a LoRA adapter
+        sits on top of a specific architecture and cannot be carried between a
+        classification head and preference optimization.
         """
         return self.produces_adapter and self.produces_causal_lm
 
@@ -68,12 +68,12 @@ class TemplateSpec:
         return self.config_model.model_json_schema()
 
     def parse_config(self, raw: dict[str, Any]) -> BaseModel:
-        """Config'i tip ve ARALIK dogrulamasindan gecirir (Bolum 13.1).
+        """Run the config through type and RANGE validation (Section 13.1).
 
-        `fields`: hangi alanin neden gecersiz oldugu (alan, Pydantic hata
-        tipi, sinir). Eskiden yalnizca ham metin donuyordu; egitim formu
-        hatayi yutuyor, kullanici nedenini gormeden kapali bir "Kuyruga al"
-        dugmesiyle kaliyordu.
+        `fields`: which field is invalid and why (field, Pydantic error type,
+        limit). It used to return only raw text; the training form swallowed the
+        error and the user was left with a disabled "Queue" button without
+        seeing the reason.
         """
         try:
             return self.config_model.model_validate(raw)
@@ -95,12 +95,12 @@ class TemplateSpec:
             ) from exc
 
 
-# Arayuzun yerellestirdigi sinir bilgileri (or. `le`: en fazla).
+# Limit details the UI localizes (e.g. `le`: at most).
 _ERROR_CONTEXT_KEYS = ("ge", "gt", "le", "lt", "expected", "min_length", "max_length")
 
 
 def config_error_fields(exc: PydanticValidationError) -> list[dict[str, Any]]:
-    """Pydantic hatalarindan arayuze guvenli ozet: alan, tip ve sinir."""
+    """Safe summary of Pydantic errors for the UI: field, type and limit."""
     fields: list[dict[str, Any]] = []
     for error in exc.errors():
         context = error.get("ctx") or {}
@@ -146,7 +146,7 @@ def templates_for_modality(modality: Modality) -> Iterable[TemplateSpec]:
 
 
 def load_registry() -> None:
-    """Tum sablon modullerini ice aktararak registry'yi doldurur."""
+    """Fill the registry by importing all template modules."""
     from app.templates import (  # noqa: F401
         asr,
         audio_classification,

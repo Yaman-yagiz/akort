@@ -1,15 +1,15 @@
-"""local-docker saglayicisinin konteyner yolu (M2, M3, M5, S4, S6).
+"""Container path of the local-docker provider (M2, M3, M5, S4, S6).
 
-Gercek Docker daemon'i kullanilmaz: `docker.from_env()` yerine kayit tutan
-sahte bir istemci verilir ve saglayicinin daemon'a NE soyledigi denetlenir.
+No real Docker daemon is used: instead of `docker.from_env()` a fake client that
+records calls is given, and WHAT the provider tells the daemon is checked.
 
-- M2 / BUG-DEPLOY-2: is dizini, worker'in yazdigi named volume'un KOSU ALT
-  DIZINI olarak baglanir (ya da host'ta ayni yol varsa dogrudan bind).
-- M3 / BUG-DEPLOY-3: HF onbellegi baglanir ve HF_HOME ona isaret eder.
-- M5 / BUG-DEPLOY-5: allowlist sablon + export + RAG imajlarini tek kaynaktan alir.
-- Imaj HICBIR ZAMAN cekilmez; yoksa acik bir "derleyin" hatasi.
-- S4 / S6: bellek tavani ortam degiskenleri, GPU'suz is cgroup siniri, bos
-  bellek kapisi.
+- M2 / BUG-DEPLOY-2: the job directory is mounted as the RUN SUBDIRECTORY of the
+  named volume the worker writes to (or bind-mounted directly if the host has the same path).
+- M3 / BUG-DEPLOY-3: the HF cache is mounted and HF_HOME points to it.
+- M5 / BUG-DEPLOY-5: the allowlist takes template + export + RAG images from one source.
+- An image is NEVER pulled; if missing, an explicit "build it" error.
+- S4 / S6: memory cap environment variables, cgroup limit for a GPU-less job, free
+  memory gate.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ class FakeContainer:
 
 
 class FakeDocker:
-    """`docker.DockerClient`'in saglayicinin kullandigi kadari."""
+    """As much of `docker.DockerClient` as the provider uses."""
 
     def __init__(
         self,
@@ -52,13 +52,13 @@ class FakeDocker:
         self._images = images
         self.created: list[dict[str, Any]] = []
         self.api = types.SimpleNamespace(api_version=api_version)
-        # Ag adi -> `Internal`. Varsayilan: compose'un uc agi.
+        # Network name -> `Internal`. Default: compose's three networks.
         self._networks = (
             {"akort_internal": False, "akort_isolated": True, "akort_egress": False}
             if networks is None
             else networks
         )
-        # Ag adi -> bagli compose servisleri (compose'daki gibi).
+        # Network name -> attached compose services (as in compose).
         self._attached = (
             {
                 "akort_internal": {"postgres", "redis", "minio", "mlflow", "api"},
@@ -118,17 +118,17 @@ def workspace_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(settings, "training_hf_cache_volume", "akort_hf-cache")
     monkeypatch.setattr(settings, "training_cuda_memory_fraction", 0.0)
     monkeypatch.setattr(settings, "training_cpu_job_memory_limit_mb", 0)
-    # Otomatik host RAM siniri bu dosyanin sonundaki testlerde acilir.
+    # The automatic host RAM limit is turned on in the tests at the end of this file.
     monkeypatch.setattr(settings, "training_job_memory_limit_mb", 0)
     monkeypatch.setattr(settings, "training_min_mem_available_mb", 0)
-    # Gelistiricinin .env'indeki yerel model dizini baglanti listesini degistirmesin.
+    # The local model directory in the developer's .env must not change the mount list.
     monkeypatch.setattr(settings, "local_models_dir", "")
     monkeypatch.setattr(settings, "ollama_models_dir", "")
     return root
 
 
-# Isin gecici S3 kimligi (services/scoped_credentials.py). Varsayilan
-# `scoped` kipte saglayici kimliksiz spec'i reddeder.
+# The job's temporary S3 identity (services/scoped_credentials.py). In the default
+# `scoped` mode the provider refuses a spec without credentials.
 FAKE_CREDENTIALS = S3Credentials(
     access_key_id="GECICIANAHTAR",
     secret_access_key="gecici-sir-degeri-123",
@@ -174,7 +174,7 @@ def _provider(monkeypatch: pytest.MonkeyPatch, client: FakeDocker) -> Any:
     return provider
 
 
-# --- baglantilar -------------------------------------------------------------
+# --- mounts ------------------------------------------------------------------
 
 
 def test_volume_mode_mounts_only_the_run_subdirectory(workspace_root: Path) -> None:
@@ -191,7 +191,7 @@ def test_volume_mode_mounts_only_the_run_subdirectory(workspace_root: Path) -> N
 def test_bind_mode_uses_the_same_path_and_never_creates_it(
     workspace_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Datadir kipi: yol host'ta ayni. Mount API'si olmayan kaynagi yaratmaz."""
+    """Datadir mode: the path is the same on the host. A Mount does not create a missing source."""
     monkeypatch.setattr(settings, "training_workspace_volume", "")
     monkeypatch.setattr(settings, "training_hf_cache_volume", "/srv/akort/hf-cache")
     workspace, cache = local_docker._workspace_mounts(str(workspace_root / "run-2"))
@@ -210,7 +210,7 @@ def test_a_workspace_outside_the_root_is_refused(workspace_root: Path) -> None:
 def test_hf_home_points_at_what_is_mounted(
     workspace_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Eskiden API'nin /cache/hf'si gecirilip BAGLANMIYORDU (PermissionError)."""
+    """The API's /cache/hf used to be passed but NOT MOUNTED (PermissionError)."""
     assert local_docker.container_hf_home() == "/cache/hf"
     monkeypatch.setattr(settings, "training_hf_cache_volume", "")
     assert local_docker.container_hf_home() == "/workspace/cache/hf"
@@ -257,19 +257,19 @@ async def test_launch_creates_without_pulling_and_wires_the_paths(
     assert env["MTP_UNIFIED_MEMORY"] == "0"
     assert "HF_XET_DISABLE_MEMORY_DERIVED_DOWNLOAD_BUFFERS" not in env
     assert "MTP_CUDA_MEMORY_FRACTION" not in env, "kapaliyken tavan gecirilmez"
-    # Serbest kalan buyuk tamponlar konteynerde kalmaz (model yuklemesi).
+    # Freed large buffers do not stay in the container (model loading).
     assert env["MALLOC_MMAP_THRESHOLD_"] == "131072"
     assert "mem_limit" not in created
     assert created["device_requests"], "GPU isi GPU istemeli"
-    # P7: host IPC yok, yetkiler dusuk, yetki yukseltme yok, surec tavani,
-    # salt okunur kok (yazilabilir: is dizini, HF onbellegi, /tmp, $HOME).
+    # P7: no host IPC, dropped capabilities, no privilege escalation, process cap,
+    # read-only root (writable: job directory, HF cache, /tmp, $HOME).
     assert created["ipc_mode"] == "private"
     assert created["shm_size"] == settings.job_shm_size
     assert created["cap_drop"] == ["ALL"]
     assert created["security_opt"] == ["no-new-privileges:true"]
     assert created["pids_limit"] == settings.job_pids_limit
     assert created["read_only"] is True
-    assert set(created["tmpfs"]) == {"/tmp", "/home/trainer"}  # noqa: S108 - konteyner ici
+    assert set(created["tmpfs"]) == {"/tmp", "/home/trainer"}  # noqa: S108 - inside the container
     assert "uid=1000" in created["tmpfs"]["/home/trainer"]
     assert "privileged" not in created and "cap_add" not in created
 
@@ -277,11 +277,11 @@ async def test_launch_creates_without_pulling_and_wires_the_paths(
 async def test_local_model_directories_are_mounted_read_only_at_the_same_path(
     workspace_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Katalogdaki `local_path` konteynerde de gecerli (GitHub #4)."""
+    """The catalog's `local_path` is valid in the container too (GitHub #4)."""
     models = tmp_path / "models"
     models.mkdir()
     monkeypatch.setattr(settings, "local_models_dir", str(models))
-    # Tanimli ama var olmayan dizin baglanmaz (Docker onu root sahipliginde yaratirdi).
+    # A configured but nonexistent directory is not mounted (Docker would create it as root).
     monkeypatch.setattr(settings, "ollama_models_dir", str(tmp_path / "ollama-yok"))
     workspace = workspace_root / "run-m"
     workspace.mkdir()
@@ -300,8 +300,8 @@ async def test_local_model_directories_are_mounted_read_only_at_the_same_path(
 async def test_a_writable_root_can_be_chosen_without_losing_the_rest(
     workspace_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Bir sablon kokte yazmaya calisip duserse kok yazilabilir yapilabilir;
-    yetki ve IPC kisitlari yine gecerlidir."""
+    """If a template tries to write to the root and fails, the root can be made writable;
+    the capability and IPC restrictions still apply."""
     monkeypatch.setattr(settings, "job_read_only_rootfs", False)
     workspace = workspace_root / "run-rw"
     workspace.mkdir()
@@ -336,7 +336,7 @@ async def test_an_image_outside_the_allowlist_is_refused(
 async def test_an_old_daemon_cannot_silently_mount_the_whole_volume(
     workspace_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """API < 1.45 Subpath'i yok sayar ve TUM volume'u baglar: launch reddedilir."""
+    """API < 1.45 ignores Subpath and mounts the WHOLE volume: launch is refused."""
     workspace = workspace_root / "run-6"
     workspace.mkdir()
     spec = _spec(workspace)
@@ -368,18 +368,18 @@ async def test_memory_guard_settings_reach_the_container(
     assert gpu_call["environment"]["MTP_CUDA_MEMORY_FRACTION"] == "0.75"
     assert gpu_call["environment"]["MTP_VLLM_GPU_MEMORY_UTILIZATION"] == "0.5"
     assert gpu_call["environment"]["MTP_UNIFIED_MEMORY"] == "1"
-    # Hub indirmesinin tamponu makinenin 128 GB'ina gore buyumez (canli: 10,6 GB).
+    # The Hub download buffer does not grow with the machine's 128 GB (live: 10.6 GB).
     for call in (gpu_call, cpu_call):
         assert call["environment"]["HF_XET_DISABLE_MEMORY_DERIVED_DOWNLOAD_BUFFERS"] == "1"
-    # cgroup CUDA'yi sinirlamaz: GPU isine bellek siniri KONMAZ.
+    # cgroup does not limit CUDA: a GPU job gets NO memory limit.
     assert "mem_limit" not in gpu_call
-    # GPU istemeyen is (GGUF, RAG) host RAM siniri alir; tavan almaz.
+    # A job not asking for a GPU (GGUF, RAG) gets a host RAM limit; no cap.
     assert cpu_call["mem_limit"] == "49152m" == cpu_call["memswap_limit"]
     assert "MTP_CUDA_MEMORY_FRACTION" not in cpu_call["environment"]
     assert not cpu_call["device_requests"]
 
 
-# --- bos bellek kapisi (S6) --------------------------------------------------
+# --- free memory gate (S6) ---------------------------------------------------
 
 
 async def test_the_memory_gate_refuses_when_the_pool_is_short(
@@ -419,11 +419,11 @@ async def test_the_memory_gate_is_off_by_default(monkeypatch: pytest.MonkeyPatch
     assert await local_docker.wait_for_memory_headroom() is None
 
 
-# --- host RAM siniri (otomatik, 2026-10-07) ----------------------------------
+# --- host RAM limit (automatic, 2026-10-07) ----------------------------------
 #
-# Arch (15 GB RAM, swap yok): sinirsiz bir RAG isi 8 GB'a cikti ve host'u
-# bellek baskisina soktu; MinIO 35 sn disk isleyemedi. Ayrik GPU'da artik her
-# is konteyneri, baslarken gorulen bos bellek eksi pay kadar sinir alir.
+# Arch (15 GB RAM, no swap): an unlimited RAG job grew to 8 GB and put the host under
+# memory pressure; MinIO could not do disk I/O for 35 s. On a discrete GPU every job
+# container now gets a limit of the free memory seen at start minus a reserve.
 
 
 async def _launch_both(
@@ -450,7 +450,7 @@ async def test_every_job_gets_a_host_ram_limit_from_the_free_memory(
     created = await _launch_both(workspace_root, monkeypatch, unified=False, free_mb=9000)
     for call in created:
         assert call["mem_limit"] == "7464m" == call["memswap_limit"]
-        # Betik siniri is gunlugune yazar; etiket teshis icindir.
+        # The script writes the limit to the job log; the label is for diagnosis.
         assert call["environment"]["MTP_HOST_MEMORY_LIMIT_MB"] == "7464"
         assert call["labels"]["akort.memory_limit_mb"] == "7464"
 
@@ -467,7 +467,7 @@ async def test_the_automatic_limit_never_drops_below_the_floor(
 async def test_unified_memory_gpu_jobs_keep_the_cuda_cap_instead(
     workspace_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """cgroup birlesik bellekte CUDA tahsisini sinirlamaz; GPU isi sinir almaz."""
+    """On unified memory cgroup does not limit CUDA allocation; a GPU job gets no limit."""
     monkeypatch.setattr(settings, "training_job_memory_limit_mb", -1)
     gpu_call, cpu_call = await _launch_both(
         workspace_root, monkeypatch, unified=True, free_mb=100_000
@@ -488,7 +488,7 @@ async def test_the_limit_can_be_switched_off_or_fixed(
 
 
 def test_an_explicit_cpu_job_limit_comes_first(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Spark'ta GGUF donusumu 48 GB'la sinirlidir; otomatik sinir onu ezmez."""
+    """On Spark GGUF conversion is limited to 48 GB; the automatic limit does not override it."""
     monkeypatch.setattr(settings, "training_cpu_job_memory_limit_mb", 49152)
     monkeypatch.setattr(settings, "training_job_memory_limit_mb", -1)
     cpu_job = types.SimpleNamespace(gpu_required=False)
@@ -508,7 +508,7 @@ class _FinishedContainer:
         self.stopped_with: int | None = None
 
     def wait(self, **kwargs: Any) -> dict[str, int]:
-        # Gercek docker-py imzasi: `timeout` gibi istek ayarlari kwargs ile gelir.
+        # Real docker-py signature: request settings such as `timeout` come as kwargs.
         return {"StatusCode": self.status_code}
 
     def reload(self) -> None:
@@ -560,11 +560,11 @@ def test_the_malloc_threshold_can_be_turned_off(
 async def test_a_cancelled_container_killed_by_a_signal_is_cancelled(
     monkeypatch: pytest.MonkeyPatch, status_code: int, forced: bool, reason: str
 ) -> None:
-    """SIGTERM'e sure icinde yanit vermeyen konteyneri Docker SIGKILL'ler (137).
+    """Docker SIGKILLs (137) a container that does not respond to SIGTERM in time.
 
-    Arch'ta host RAM sinirinda sikisan bir Unsloth isi iptal edildi; is
-    `failed / runtime` yazildi. Surec saglayicisinin kurali (BUG-27) burada da
-    gecerli: iptal istenmis ve sinyalle olmus is iptal edilmistir.
+    On Arch an Unsloth job stuck at the host RAM limit was cancelled; the job was
+    written as `failed / runtime`. The process provider's rule (BUG-27) applies here
+    too: a job with a cancel request that died by signal was cancelled.
     """
     from app.compute.base import EXIT_CANCELLED
     from app.services import failure_text
@@ -628,7 +628,7 @@ async def test_a_signal_death_without_cancel_is_not_a_cancel(
     assert "forced_kill" not in outcome.detail
 
 
-# --- isin host bellegi ---------------------------------------------------------
+# --- job host memory -----------------------------------------------------------
 
 MiB = 1024 * 1024
 
@@ -636,7 +636,7 @@ MiB = 1024 * 1024
 @pytest.mark.parametrize(
     ("stats", "expected"),
     [
-        # cgroup v2: anon + shmem; dosya onbellegi sayilmaz.
+        # cgroup v2: anon + shmem; the file cache is not counted.
         (
             {
                 "memory_stats": {
@@ -646,9 +646,9 @@ MiB = 1024 * 1024
             },
             2800,
         ),
-        # cgroup v1 `rss` adini kullanir.
+        # cgroup v1 uses the name `rss`.
         ({"memory_stats": {"stats": {"rss": 1200 * MiB, "cache": 4000 * MiB}}}, 1200),
-        # Konteyner bitmis: Docker bos memory_stats doner.
+        # Container finished: Docker returns empty memory_stats.
         ({"memory_stats": {}}, None),
         ({}, None),
     ],
@@ -677,7 +677,7 @@ async def test_the_job_memory_sample_reads_one_snapshot(monkeypatch: pytest.Monk
     provider = _provider(monkeypatch, client)  # type: ignore[arg-type]
 
     assert await provider.sample_job_memory("c0ffee") == 3000
-    # Akis degil tek okuma; `one_shot` iki ornek arasindaki bekleyisi atlar.
+    # A single read, not a stream; `one_shot` skips the wait between two samples.
     assert container.stats_kwargs == {"stream": False, "one_shot": True}
 
 

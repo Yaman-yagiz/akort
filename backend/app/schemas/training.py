@@ -1,4 +1,4 @@
-"""Egitim job/run semalari."""
+"""Training job/run schemas."""
 
 from __future__ import annotations
 
@@ -25,16 +25,16 @@ class TemplateOut(BaseModel):
     requires_tokenization_preview: bool
     supports_resume: bool
     supports_generation_samples: bool
-    # Onceki bir model versiyonunun agirliklarindan baslatilabilir mi.
-    # Arayuz bunu SORAR, hangi sablonlarin zincirlenebildigini kendi
-    # icinde listelemez: elle tutulan bir liste kaynaktan geri kalir.
+    # Whether it can start from the weights of an earlier model version.
+    # The UI ASKS for this and does not keep its own list of which templates can be
+    # chained: a hand-kept list falls behind the source.
     supports_init_from: bool
     tags: list[str]
     config_schema: dict[str, Any]
-    # Bu makinenin yetenegine gore degistirilen varsayilanlar ve NEDENI.
-    # `config_schema` icindeki `default` degerleri bunlarla zaten
-    # guncellenmistir; bu blok arayuzun "neden" satirini yazabilmesi icin.
-    # Bos: dugum bilinmiyor ya da degisiklik gerekmiyor.
+    # Defaults changed for this machine's capability, and the REASON.
+    # The `default` values in `config_schema` are already updated with these;
+    # this block lets the UI write the "why" line.
+    # Empty: the node is unknown or no change is needed.
     hardware_defaults: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -44,12 +44,12 @@ class PreflightRequest(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
     dataset_version_id: uuid.UUID | None = None
     base_model_id: uuid.UUID | None = None
-    # Onceki bir versiyonun agirliklarindan baslama. Eskiden bu alan yoktu:
-    # istemcinin gonderdigi deger sessizce atiliyor, onizleme
-    # `init_from_weights: null` gosteriyordu ama gercek kosu agirliklari
-    # yukluyordu (BUG-training-10).
+    # Starting from the weights of an earlier version. This field used to be missing:
+    # the value the client sent was silently dropped, the preview showed
+    # `init_from_weights: null`, but the real run loaded the weights
+    # (BUG-training-10).
     init_from_model_version_id: uuid.UUID | None = None
-    # Birden fazla GPU'lu makinede kart (NVML dizini); bos = Otomatik.
+    # On a machine with more than one GPU, the card (NVML index); empty = Automatic.
     device_index: int | None = Field(default=None, ge=0, le=63)
 
 
@@ -59,10 +59,10 @@ class PreflightIssue(BaseModel):
     message: str
     field: str | None = None
     detail: dict[str, Any] = Field(default_factory=dict)
-    # Sorunu gideren YAPISAL config yamasi (or. {"quantization": "none",
-    # "optim": "adamw_torch"}). Arayuz bunu tek tikla uygular. Yalnizca
-    # config degistirerek cozulebilen sorunlarda doludur; veri seti veya
-    # model secimi gerektiren sorunlarda None kalir.
+    # STRUCTURAL config patch that fixes the issue (e.g. {"quantization": "none",
+    # "optim": "adamw_torch"}). The UI applies it in one click. Set only for
+    # issues that can be solved by changing the config; None for issues that
+    # need a different dataset or model choice.
     fix: dict[str, Any] | None = None
 
 
@@ -75,15 +75,15 @@ class PreflightResult(BaseModel):
     resolved_config: dict[str, Any] = Field(default_factory=dict)
     requires_tokenization_preview: bool = False
     estimated_total_steps: int | None = None
-    # Olcume dayali sure tahmini (ayni sablon + taban model + donanimdaki
-    # gecmis kosularin olculen adim/sn'i). Gecmis yoksa `measured=False`
-    # ve bir neden kodu doner; sayi uydurulmaz.
+    # Measurement-based duration estimate (measured steps/s of past runs on the same
+    # template + base model + hardware). Without history `measured=False` and a
+    # reason code are returned; no number is made up.
     duration_estimate: dict[str, Any] | None = None
-    # Kontrolun yapildigi dugum: {backend, gpu_model, supports_bitsandbytes}.
-    # Dugum bilinmiyorsa bos.
+    # The node the check was made on: {backend, gpu_model, supports_bitsandbytes}.
+    # Empty if the node is unknown.
     hardware: dict[str, Any] = Field(default_factory=dict)
-    # Egitim arka ucu karari: {requested, backend: hf|unsloth, reasons}.
-    # Arka uc secimi sunmayan sablonda bos (services/training_backend.py).
+    # Training backend decision: {requested, backend: hf|unsloth, reasons}.
+    # Empty for a template that offers no backend choice (services/training_backend.py).
     training_backend: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -105,17 +105,17 @@ class JobCreate(BaseModel):
     fine_tuned_model_name: str | None = Field(default=None, max_length=160)
     tags: list[str] = Field(default_factory=list, max_length=12)
     priority: int = Field(default=100, ge=1, le=1000)
-    # Tokenizasyon onizlemesi gerektiren sablonlarda zorunlu (Bolum 7.3b).
+    # Required for templates that need a tokenization preview (Section 7.3b).
     tokenization_preview_fingerprint: str | None = Field(default=None, max_length=64)
-    # Aga cikis is basina secilmez: kurulumun ALLOW_TRAINING_EGRESS ayari ve
-    # on-ucusun `egress_*` denetimi belirler. Eski `allow_model_download` alani
-    # hicbir isi etkilemiyordu; gonderilirse yok sayilir.
+    # Network egress is not chosen per job: the install's ALLOW_TRAINING_EGRESS setting
+    # and the preflight `egress_*` check decide it. The old `allow_model_download`
+    # field affected no job; if sent, it is ignored.
     resume_from_checkpoint_id: uuid.UUID | None = None
-    # Onceki bir model versiyonunun AGIRLIKLARINDAN baslat (SFT -> DPO).
-    # `resume_from_checkpoint_id` ile ayni anda verilemez: biri egitim
-    # durumunu geri yukler, digeri sifirdan baslar.
+    # Start from the WEIGHTS of an earlier model version (SFT -> DPO).
+    # Cannot be given together with `resume_from_checkpoint_id`: one restores the
+    # training state, the other starts from scratch.
     init_from_model_version_id: uuid.UUID | None = None
-    # Birden fazla GPU'lu makinede kart (NVML dizini); bos = Otomatik
+    # On a machine with more than one GPU, the card (NVML index); empty = Automatic
     # (services/gpu_devices).
     device_index: int | None = Field(default=None, ge=0, le=63)
 
@@ -140,24 +140,24 @@ class JobOut(ORMModel):
     error_message: str | None = None
     provider_kind: str
     is_mock: bool
-    # Isin kostugu egitim arka ucu: `hf` | `unsloth`; secim sunmayan sablonda None.
+    # Training backend the job runs on: `hf` | `unsloth`; None for a template with no choice.
     training_backend: str | None = None
-    # Istenen kart; bos = Otomatik.
+    # The requested card; empty = Automatic.
     requested_device_index: int | None = None
     tags: list[Any] = Field(default_factory=list)
     retry_of_job_id: uuid.UUID | None = None
-    # Devam isinin kaynagi (BUG-training-8: devam `retry_of_job_id` tasimaz;
-    # o alan otomatik kucultmeli yeniden denemedir).
+    # Source of the resume job (BUG-training-8: a resume does not carry `retry_of_job_id`;
+    # that field is for a retry with automatic shrinking).
     resume_from_checkpoint_id: uuid.UUID | None = None
     created_at: datetime
-    # Son kosunun birincil metrigi {key, value, lower_is_better}; sunucuda
-    # tek kaynaktan belirlenir (metric_semantics). Listelerde doldurulur.
+    # Primary metric of the last run {key, value, lower_is_better}; decided on the
+    # server from a single source (metric_semantics). Filled in lists.
     primary_metric: dict[str, Any] | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def failure(self) -> FailureOut | None:
-        """Hata ozetinin kodu ve AYRI ham ciktisi (`error_message` degismez)."""
+        """Code of the error summary and the SEPARATE raw output (`error_message` is unchanged)."""
         return failure_out(TRAINING, self.error_message, self.error_code)
 
 
@@ -173,22 +173,23 @@ class RunOut(ORMModel):
     eta_seconds: int | None = None
     throughput_json: dict[str, Any] = Field(default_factory=dict)
     peak_vram_mb: int | None = None
-    # Is konteynerinin host bellek tepesi (cgroup anon + shmem); bos = olculmedi.
+    # Host memory peak of the job container (cgroup anon + shmem); empty = not measured.
     peak_host_ram_mb: int | None = None
-    # Kosunun kostugu kart (NVML dizini); bos = bilinmiyor.
+    # The card the run ran on (NVML index); empty = unknown.
     device_index: int | None = None
     avg_gpu_utilization: float | None = None
     duration_seconds: int | None = None
     final_metrics_json: dict[str, Any] = Field(default_factory=dict)
-    # Kaynak ozeti: sure, GPU-saat, toplam token, FLOP, enerji. Kaydedilen
-    # alanlardan TURETILIR, ayrica saklanmaz.
+    # Resource summary: duration, GPU hours, total tokens, FLOPs, energy. DERIVED
+    # from the saved fields, not stored separately.
     resource_usage: dict[str, Any] = Field(default_factory=dict)
     primary_metric: dict[str, Any] | None = None
     is_mock: bool
     auto_downscaled: bool
     downscale_note: str | None = None
     last_heartbeat_at: datetime | None = None
-    # Son-islem bitti (model versiyonu, retention, repro hazir); bos = kosmadi ya da suruyor.
+    # Post-processing done (model version, retention, repro ready); empty = did not
+    # run or still running.
     post_processed_at: datetime | None = None
     created_at: datetime
 
@@ -212,9 +213,9 @@ class MetricPoint(BaseModel):
 class MetricSeries(BaseModel):
     key: str
     points: list[MetricPoint]
-    # Seyreltmeden ONCEKI nokta sayisi (istenen aralikta) ve seyreltme yapildi mi.
-    # `downsampled=True` ise noktalar min/max kovalaridir; ilk ve son nokta
-    # her zaman dahildir.
+    # Number of points BEFORE downsampling (in the requested range) and whether
+    # downsampling was done. If `downsampled=True`, the points are min/max buckets;
+    # the first and last points are always included.
     total_points: int = 0
     downsampled: bool = False
 
@@ -271,10 +272,10 @@ class GenerationSamplesOut(BaseModel):
 
 
 class SweepCreate(BaseModel):
-    """Hiperparametre taramasi.
+    """Hyperparameter sweep.
 
-    `search_space` alan adindan degerlere esler. Iki bicim kabul edilir:
-    liste (`{"learning_rate": [1e-5, 5e-5]}`) ya da aralik
+    `search_space` maps a field name to values. Two forms are accepted:
+    a list (`{"learning_rate": [1e-5, 5e-5]}`) or a range
     (`{"lora_r": {"min": 8, "max": 32, "count": 3}}`).
     """
 
@@ -286,8 +287,8 @@ class SweepCreate(BaseModel):
     strategy: Literal["grid", "random"] = "grid"
     max_trials: int = Field(default=8, ge=1, le=50)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
-    # Bos ise sablonun dogal metrigi (`services/sweeps.SWEEP_METRICS`). Eskiden
-    # varsayilan `eval/loss` idi; tablo sablonu bu metrigi uretmez.
+    # If empty, the template's natural metric (`services/sweeps.SWEEP_METRICS`). The
+    # default used to be `eval/loss`; the table template does not produce that metric.
     metric_key: str | None = Field(default=None, max_length=80)
     dataset_version_id: uuid.UUID | None = None
     base_model_id: uuid.UUID | None = None
@@ -297,7 +298,7 @@ class SweepCreate(BaseModel):
 
 
 class SweepPlanRequest(SweepCreate):
-    """Taramayi olusturmadan on-ucus plani; ad henuz verilmemis olabilir."""
+    """Preflight plan without creating the sweep; the name may not be given yet."""
 
     name: str = Field(default="", max_length=200)
 
@@ -315,7 +316,7 @@ class SweepPlan(BaseModel):
     requested: int
     viable: int
     trials: list[SweepTrialPlan]
-    # Her denemede ortak olan sorunlar: taramanin kendisine aittir.
+    # Issues common to every trial: they belong to the sweep itself.
     common_issues: list[dict[str, Any]] = Field(default_factory=list)
     metric_key: str
     lower_is_better: bool
@@ -326,7 +327,7 @@ class SweepPlan(BaseModel):
 
 
 class SweepUpdate(BaseModel):
-    """Siralama metrigi sonradan degistirilebilir; denemeler yeniden kosmaz."""
+    """The ranking metric can be changed later; trials do not run again."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -334,7 +335,7 @@ class SweepUpdate(BaseModel):
 
 
 class JobDeleteResult(BaseModel):
-    """Egitim silmenin sonucu."""
+    """Result of deleting a training job."""
 
     message: str
     runs_deleted: int
@@ -343,7 +344,7 @@ class JobDeleteResult(BaseModel):
 
 
 class SweepDeleteResult(BaseModel):
-    """Silmenin sonucu: kac deneme silindi, kaci egitim olarak kaldi."""
+    """Result of the deletion: how many trials were deleted, how many stayed as training jobs."""
 
     deleted_trials: int
     kept_trials: int
@@ -362,7 +363,7 @@ class SweepOut(ORMModel):
     base_config_json: dict[str, Any] = Field(default_factory=dict)
     requested_trials: int
     queued_trials: int
-    # On-ucusun reddettigi kombinasyonlar SESSIZCE atilmaz.
+    # Combinations rejected by preflight are NOT dropped SILENTLY.
     rejected_json: list[Any] = Field(default_factory=list)
     status: str
     created_at: datetime

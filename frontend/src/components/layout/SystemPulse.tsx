@@ -6,11 +6,11 @@ import { isTelemetryStale } from '@/lib/telemetry'
 import { useUiStore } from '@/store/ui'
 
 /**
- * Sidebar alt kismindaki canli GPU / disk / kuyruk nabzi.
+ * Live GPU / disk / queue pulse at the bottom of the sidebar.
  *
- * Eskiden her 10 saniyede tam altyapi ozetini cekiyordu (dugumler,
- * telemetri, host ajani, kuyruk listesi). Artik menu rozetleriyle ayni
- * hafif yaniti kullanir: sayfa basina tek yoklama.
+ * It used to fetch the full infrastructure summary every 10 seconds (nodes,
+ * telemetry, host agent, queue list). It now uses the same light response
+ * as the menu badges: one poll per page.
  */
 export function SystemPulse() {
   const { t } = useTranslation()
@@ -18,7 +18,7 @@ export function SystemPulse() {
   const { data } = useNavPulse(projectId)
   if (!data) return null
 
-  // Is bittikten sonra kalan son ornek "simdi" gibi gosterilmez.
+  // The last sample left after a job finishes is not shown as "now".
   const vram = data.vram && !isTelemetryStale(data.vram.ts) ? data.vram : null
   const staleTitle =
     data.vram && !vram
@@ -59,8 +59,8 @@ export function SystemPulse() {
         />
       </div>
 
-      {/* Kuyruk VERITABANINDAN sayilir (egitim + export); broker sayaci is
-          alinir alinmaz sifira dustugu icin kullanilmaz. */}
+      {/* The queue is counted from the DATABASE (training + export); the broker counter
+          is not used because it drops to zero as soon as a job is picked up. */}
       <div className="flex items-center justify-between text-2xs">
         <span className="text-ink-faint">{t('infrastructure.queueLength')}</span>
         <span className="font-mono text-ink-muted">{data.queue_length}</span>

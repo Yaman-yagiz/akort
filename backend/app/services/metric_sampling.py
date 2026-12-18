@@ -1,22 +1,22 @@
-"""Metrik serilerinin sekil koruyan seyreltilmesi (min/max kovalari).
+"""Shape-preserving downsampling of metric series (min/max buckets).
 
-Neden: 20.000 adimlik bir kosuda 10 metrik anahtari 200.000 nokta eder.
-Ekran bunun hepsini cizemez (grafik ~1000 piksel genisliginde); eskiden uc
-tum noktalari ORM nesnesi olarak yukluyor (1,7 sn olay dongusu) ve 20 MB
-JSON gonderiyordu.
+Why: in a 20,000-step run, 10 metric keys make 200,000 points.
+The screen cannot draw all of them (a chart is ~1000 pixels wide); the endpoint
+used to load all points as ORM objects (1.7 s of event loop) and send 20 MB of
+JSON.
 
-Kural: seri esit sayida noktadan olusan kovalara bolunur; her kovadan en
-kucuk ve en buyuk deger (adim sirasiyla) alinir. Ilk ve son nokta HER ZAMAN
-korunur. Boylece:
+Rule: the series is split into buckets with an equal number of points; from each
+bucket the smallest and largest value (in step order) are taken. The first and last
+points are ALWAYS kept. So:
 
-- serinin tepe/dip noktalari (kayip patlamasi, NaN'a gitmeden onceki sivri)
-  kaybolmaz - ortalama alan ya da her k'inci noktayi alan seyreltme bunlari
-  silerdi;
-- son deger (canli kosuda "su an nerede") her zaman gorunur;
-- ciktinin boyu `max_points`'i asmaz.
+- the series' peaks/troughs (loss spike, the spike before going NaN)
+  are not lost - downsampling by averaging or taking every k-th point would
+  erase them;
+- the last value ("where it is now" in a live run) is always visible;
+- the output length does not exceed `max_points`.
 
-Ayni fonksiyon hem okuma ucunda (istenen nokta sayisina) hem de kayitta
-(kosu basina satir siniri, bkz. `events.compact_run_metrics`) kullanilir.
+The same function is used both at the read endpoint (to the requested number of
+points) and at write time (row limit per run, see `events.compact_run_metrics`).
 """
 
 from __future__ import annotations
@@ -26,19 +26,19 @@ from typing import TypeVar
 
 T = TypeVar("T")
 
-# Okuma ucu varsayilani: tipik bir grafik genisligi icin fazlasiyla yeterli.
+# Read endpoint default: more than enough for a typical chart width.
 DEFAULT_MAX_POINTS = 1000
 MAX_POINTS_LIMIT = 10_000
 MIN_POINTS = 4
 
 
 def downsample_minmax(points: Sequence[T], max_points: int, value: Callable[[T], float]) -> list[T]:
-    """`points` (adima gore sirali) en fazla `max_points` noktaya indirilir.
+    """Reduces `points` (sorted by step) to at most `max_points` points.
 
-    Kova basina en fazla iki nokta (en kucuk, en buyuk) doner; ikisi ayni
-    noktaysa bir tane. Esitlikte ilk gorulen secilir (kararli, siraya bagli
-    degil). `max_points < 4` ise 4 kabul edilir: ilk, son ve bir kovanin
-    min/max'i sekli tasimak icin gereken en az noktadir.
+    Returns at most two points per bucket (smallest, largest); one if both are
+    the same point. On ties the first one seen is picked (stable, not order
+    dependent). `max_points < 4` is treated as 4: first, last and the
+    min/max of one bucket are the fewest points needed to carry the shape.
     """
     count = len(points)
     limit = max(MIN_POINTS, int(max_points))
@@ -72,11 +72,11 @@ def downsample_minmax(points: Sequence[T], max_points: int, value: Callable[[T],
 
 
 def split_budget(counts: dict[str, int], total: int, floor: int) -> dict[str, int]:
-    """Toplam nokta butcesini anahtarlara paylastirir (su doldurma).
+    """Splits the total point budget among keys (water filling).
 
-    Az noktali anahtarlar (degerlendirme metrikleri: birkac nokta) tamamen
-    korunur; kalan butce cok noktali anahtarlar arasinda esit bolunur. Her
-    anahtar en az `floor` nokta alir.
+    Keys with few points (evaluation metrics: a few points) are kept
+    entirely; the remaining budget is split equally among keys with many points.
+    Each key gets at least `floor` points.
     """
     budget: dict[str, int] = {}
     remaining = total

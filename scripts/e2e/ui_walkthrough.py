@@ -1,35 +1,36 @@
 #!/usr/bin/env python3
-"""Akort web arayuzu icin uctan uca gezinti (headless Chrome + Chrome DevTools Protocol).
+"""End-to-end walkthrough of the Akort web UI (headless Chrome + Chrome DevTools Protocol).
 
-Ne yapar
-- Tum rotalari (frontend/src/App.tsx), her sayfanin sekmelerini (birincil ve "Ayrintilar"
-  altindaki ikincil), ana diyaloglari ve komut paletini (Cmd/Ctrl+K) gezer.
-- Her adimda: ekran goruntusu, konsol hatalari (Runtime.exceptionThrown, console.error,
-  Log.entryAdded), basarisiz istekler (Network.loadingFailed), 4xx/5xx yanitlar, sayfa yukleme
-  suresi (DCL, load, FCP, LCP, CLS), istek sayisi, API bekleme suresi, tekrar eden istekler.
-- Denetimler: ham i18n anahtari, diger dilde kalmis metin, ham durum degeri, "undefined/NaN",
-  yatay tasma, kesilen metin, WCAG kontrast, cok kucuk yazi, erisilebilir adi olmayan kontrol,
-  odak halkasi (Tab ile), diyalog odak tuzagi + Esc, viewer'da yazma dugmesi.
-- Kombinasyonlar: rol (admin/researcher/viewer) x tema (dark/light) x dil (tr/en) x genislik
-  (1440/390). `--profile` hazir matrisleri secer; `--roles/--themes/--langs/--widths` kartezyen
-  carpim kurar.
-- Istege bagli yazma akisi (`--write`): kendi "QA ui <id>" projesini acar, veri seti yukler,
-  egitim sihirbazini on-ucusa kadar goturur (`--train` ile en kucuk gercek egitimi baslatir ve
-  bitince checkpoint'lerini siler), token ve webhook olusturup siler, yonetisim + iki kisi
-  kurali + onay akisini dener. Baska projelere YAZMAZ; demo verisini yalnizca okur.
+What it does
+- Visits every route (frontend/src/App.tsx), each page's tabs (primary, and secondary under
+  "Ayrintilar"), the main dialogs and the command palette (Cmd/Ctrl+K).
+- At each step: screenshot, console errors (Runtime.exceptionThrown, console.error,
+  Log.entryAdded), failed requests (Network.loadingFailed), 4xx/5xx responses, page load
+  time (DCL, load, FCP, LCP, CLS), request count, API wait time, repeated requests.
+- Checks: raw i18n key, text left in the other language, raw status value, "undefined/NaN",
+  horizontal overflow, clipped text, WCAG contrast, too-small text, control without an
+  accessible name, focus ring (with Tab), dialog focus trap + Esc, write button for a viewer.
+- Combinations: role (admin/researcher/viewer) x theme (dark/light) x language (tr/en) x width
+  (1440/390). `--profile` picks a ready-made matrix; `--roles/--themes/--langs/--widths` build
+  a Cartesian product.
+- Optional write flow (`--write`): opens its own "QA ui <id>" project, uploads a dataset,
+  takes the training wizard up to preflight (`--train` starts the smallest real training and
+  deletes its checkpoints when done), creates and deletes a token and a webhook, tries
+  governance + the two-person rule + the approval flow. It does NOT WRITE to other projects;
+  it only reads the demo data.
 
-Calistirma
+Usage
     backend/.venv/bin/python scripts/e2e/ui_walkthrough.py --out /tmp/akort-ui
     backend/.venv/bin/python scripts/e2e/ui_walkthrough.py --profile quick
     backend/.venv/bin/python scripts/e2e/ui_walkthrough.py --profile standard --write --train
     backend/.venv/bin/python scripts/e2e/ui_walkthrough.py --roles viewer --langs en --widths 390
 
-Gereksinimler: Python 3.11+, `websockets` (backend/.venv icinde var), Google Chrome, node ve
-frontend/node_modules (i18n sozlugu esbuild ile okunur). Ortam: AKORT_WEB_URL,
-AKORT_API_URL, AKORT_ADMIN / AKORT_RESEARCHER / AKORT_VIEWER ("eposta:parola").
-Chrome ya da node yoksa (Arch): CHROME_BIN=scripts/e2e/chrome_docker.sh, AKORT_NODE (node
-sarmalayicisi) ve AKORT_NODE_MODULES (depo disindaki node_modules). Kurum ici CA ile imzali
-kurulum (Spark): --ca-file volumes/tls/ca/ca.crt (ya da AKORT_CA_FILE).
+Requirements: Python 3.11+, `websockets` (present in backend/.venv), Google Chrome, node and
+frontend/node_modules (the i18n dictionary is read with esbuild). Environment: AKORT_WEB_URL,
+AKORT_API_URL, AKORT_ADMIN / AKORT_RESEARCHER / AKORT_VIEWER ("email:password").
+Without Chrome or node (Arch): CHROME_BIN=scripts/e2e/chrome_docker.sh, AKORT_NODE (node
+wrapper) and AKORT_NODE_MODULES (node_modules outside the repo). Install signed by an
+in-house CA (Spark): --ca-file volumes/tls/ca/ca.crt (or AKORT_CA_FILE).
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ DEFAULT_CREDENTIALS = {
     "viewer": "viewer@example.com:viewer12345",
 }
 TERMINAL = {"completed", "failed", "cancelled", "orphaned"}
-# Yazma yetkisi gerektiren eylemlerin i18n anahtarlari: viewer bunlari GORMEMELI.
+# i18n keys of actions that need write permission: a viewer MUST NOT SEE them.
 WRITE_KEYS = [
     "projects.create",
     "datasets.create",
@@ -113,14 +114,14 @@ RAW_STATUS = [
 
 
 # ----------------------------------------------------------------------------------------------
-# Sayfaya enjekte edilen yardimci JS (her yeni belgede, uygulama betiklerinden ONCE calisir)
+# Helper JS injected into the page (runs in every new document, BEFORE the app scripts)
 # ----------------------------------------------------------------------------------------------
 
 QA_JS = (Path(__file__).with_name("ui_walkthrough_helpers.js")).read_text()
 
 
 # ----------------------------------------------------------------------------------------------
-# Yardimcilar: API, i18n, Chrome, CDP
+# Helpers: API, i18n, Chrome, CDP
 # ----------------------------------------------------------------------------------------------
 
 
@@ -132,7 +133,7 @@ class ApiError(Exception):
 
 
 class Api:
-    """Kucuk stdlib HTTP istemcisi (yollar `/v1/...`)."""
+    """Small stdlib HTTP client (paths `/v1/...`)."""
 
     def __init__(self, base: str, email: str, password: str) -> None:
         self.base = base.rstrip("/")
@@ -189,7 +190,7 @@ def api_alive(base: str) -> bool:
 
 
 def _dotenv_admin() -> str | None:
-    """Depo kokundeki .env'in yonetici hesabi (canli testlerle ayni kaynak)."""
+    """Admin account from the .env at the repo root (same source as the live tests)."""
     env_file = REPO / ".env"
     if not env_file.is_file():
         return None
@@ -214,19 +215,19 @@ def credentials(role: str) -> tuple[str, str]:
     return email, password
 
 
-# Gecici hesabin okunan demo projesindeki rolu. Uye degilken gezinti her proje
-# isteginde 403 aliyor, rolun davranisi yerine "erisimi olmayan kullaniciyi"
-# siniyordu (Mac, 2026-10-25: izleyicide 87, arastirmacida 44 menu yoklamasi 403).
+# Role of the temporary account in the demo project being read. Without membership the
+# walkthrough got 403 on every project request and tested "a user without access" instead
+# of the role's behaviour (Mac, 2026-10-25: 87 menu probes got 403 as viewer, 44 as researcher).
 QA_PROJECT_ROLES = {"researcher": "contributor", "viewer": "viewer"}
 
 
 def provision_qa_accounts(api_base: str, project_name: str) -> dict[str, list[Any]]:
-    """Demo hesaplari kapali kurulumda gecici arastirmaci ve izleyici (canli testlerdeki gibi).
+    """Temporary researcher and viewer when demo accounts are off (as in the live tests).
 
-    Parola her calistirmada rastgele uretilir, yalnizca bu surecin ortamina
-    yazilir; hicbir yere kaydedilmez. Hesaplar okunan demo projesine rolleriyle
-    uye yapilir; calisma sonunda hesaplar pasife alinir, bu calismanin ekledigi
-    uyelikler kaldirilir.
+    The password is random on every run and is written only to this process's
+    environment; it is stored nowhere. The accounts become members of the demo
+    project being read, with their roles; at the end of the run the accounts are
+    deactivated and the memberships this run added are removed.
     """
     import secrets
 
@@ -293,11 +294,11 @@ def flatten(tree: dict[str, Any], prefix: str = "") -> list[tuple[str, str]]:
 
 
 def load_i18n(cache: Path) -> dict[str, dict[str, str]]:
-    """frontend/src/i18n/{en,tr}.ts -> duz sozluk (esbuild ile derlenip node ile okunur).
+    """frontend/src/i18n/{en,tr}.ts -> flat dictionary (bundled with esbuild, read with node).
 
-    Node'u olmayan makinede (Arch) AKORT_NODE bir sarmalayici (or. Docker'daki
-    node), AKORT_NODE_MODULES depo disindaki bir node_modules olabilir; depoda
-    node_modules acmak editorun dizinlemesini tetiklerdi.
+    On a machine without node (Arch), AKORT_NODE can be a wrapper (e.g. node in
+    Docker) and AKORT_NODE_MODULES a node_modules outside the repo; creating
+    node_modules in the repo would trigger the editor's indexing.
     """
     modules = Path(os.environ.get("AKORT_NODE_MODULES") or FRONTEND / "node_modules")
     esbuild = modules / ".bin" / "esbuild"
@@ -365,9 +366,9 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-# Kurum ici CA ile imzali kurulum (DGX Spark, `--ca-file`): Chrome bir CA dosyasini
-# isletim sisteminin guven deposuna eklemeden kabul etmez; sertifika hatalarini yok
-# sayar. Ayni sunucunun sertifikasi Python tarafinda CA ile dogrulanir (main).
+# Install signed by an in-house CA (DGX Spark, `--ca-file`): Chrome does not accept a CA
+# file unless it is added to the OS trust store, so it ignores certificate errors. The
+# same server's certificate is verified against the CA on the Python side (main).
 CHROME_EXTRA_ARGS: list[str] = []
 
 
@@ -430,7 +431,7 @@ class CdpError(Exception):
 
 
 class Cdp:
-    """Tek sekmeli CDP istemcisi: yanitlar Future ile, olaylar dinleyicilere."""
+    """Single-tab CDP client: responses via Futures, events go to the listeners."""
 
     def __init__(self, ws: Any) -> None:
         self.ws = ws
@@ -487,7 +488,7 @@ class Cdp:
 
 
 class Recorder:
-    """Ag, konsol ve sayfa olaylarini sirali olarak toplar; adimlar `mark()` ile dilimlenir."""
+    """Collects network, console and page events in order; steps are sliced with `mark()`."""
 
     def __init__(self) -> None:
         self.counter = itertools.count(1)
@@ -596,7 +597,7 @@ class Recorder:
 
 
 def summarize_requests(requests: list[dict[str, Any]], web: str) -> dict[str, Any]:
-    """Bir adimin ag ozetini cikarir (API sayisi, bekleme, hata, tekrar)."""
+    """Builds a step's network summary (API count, wait, errors, repeats)."""
     api = [r for r in requests if "/api/" in r["url"]]
     finished = [r for r in api if r["end"] is not None]
     durations = [(r["end"] - r["start"]) * 1000 for r in finished]
@@ -647,7 +648,7 @@ SECRET_RE = re.compile(r"(dvt_|hf_)[A-Za-z0-9_\-]{6,}")
 
 
 def redact(text: str) -> str:
-    """Rapor dosyasina token/sir degeri yazilmaz."""
+    """No token/secret value is written to the report file."""
     return SECRET_RE.sub(lambda m: m.group(1) + "***", text)
 
 
@@ -659,7 +660,7 @@ def short_url(url: str, web: str) -> str:
 
 
 # ----------------------------------------------------------------------------------------------
-# Kombinasyon ve sayfa tanimlari
+# Combination and page definitions
 # ----------------------------------------------------------------------------------------------
 
 
@@ -697,9 +698,9 @@ PROFILES: dict[str, list[Combo]] = {
 @dataclasses.dataclass
 class DialogSpec:
     name: str
-    opener: str  # JS ifadesi: __qa.pick(...) sonucunu dondurur
+    opener: str  # JS expression: returns the result of __qa.pick(...)
     need: str = "write"  # any | write | admin
-    checks: list[tuple[str, str]] = dataclasses.field(default_factory=list)  # (ad, JS)
+    checks: list[tuple[str, str]] = dataclasses.field(default_factory=list)  # (name, JS)
 
 
 @dataclasses.dataclass
@@ -715,7 +716,7 @@ class PageSpec:
 
 
 def app_routes() -> list[str]:
-    """frontend/src/App.tsx icindeki rota kaliplari (menu degisince kapsam denetimi icin)."""
+    """Route patterns in frontend/src/App.tsx (for the coverage check when the menu changes)."""
     source = (FRONTEND / "src" / "App.tsx").read_text()
     routes = []
     for path in re.findall(r'<Route\s+[^>]*?path="([^"]+)"', source, flags=re.S):
@@ -726,7 +727,7 @@ def app_routes() -> list[str]:
 
 
 def route_coverage(specs: list[PageSpec]) -> dict[str, Any]:
-    """Tanimli sayfa adimlarinin App.tsx rotalarini ne kadar kapsadigi."""
+    """How much of the App.tsx routes the defined page steps cover."""
     visited = [spec.path.split("?")[0] for spec in specs] + ["/", "/login"]
     uncovered = []
     for route in app_routes():
@@ -760,7 +761,7 @@ def by_aria(label: str) -> str:
 
 
 def page_specs(ids: dict[str, Any], lbl: Labels) -> list[PageSpec]:
-    """Tum rotalar. Kimlikler canli veriden kesfedilir (demo projesi, salt okunur)."""
+    """All routes. IDs are discovered from live data (demo project, read-only)."""
     missing = str(uuid.UUID(int=0x5EED))
     create_disabled = (
         "create-disabled-when-empty",
@@ -812,15 +813,15 @@ def page_specs(ids: dict[str, Any], lbl: Labels) -> list[PageSpec]:
         PageSpec(
             "sweeps",
             "/app/sweeps",
-            # "Yeni tarama" artik diyalog degil, /app/sweeps/new sayfasidir (ayri adim).
+            # "Yeni tarama" is no longer a dialog but the /app/sweeps/new page (separate step).
         )
     )
     if ids.get("sweep_project"):
         pages.append(
             PageSpec("sweeps-with-data", "/app/sweeps", project=ids["sweep_project"], tabs=False)
         )
-    # Eskiden gezilmiyordu (rota kapsamasi uyariyordu): tarama sihirbazi, cikarim
-    # oturumlari ve uygulama ici kilavuz.
+    # Not visited before (route coverage warned): sweep wizard, inference
+    # sessions and the in-app guide.
     pages.append(PageSpec("sweep-new", "/app/sweeps/new"))
     pages.append(
         PageSpec(
@@ -868,7 +869,7 @@ def page_specs(ids: dict[str, Any], lbl: Labels) -> list[PageSpec]:
                 DialogSpec(
                     "hub-model-import", by_text(lbl("hardware.import.addToCatalog")), "admin"
                 ),
-                # Yerel modeller (GitHub #4): uc sekme (walk_tabs diyalog icinde gezer).
+                # Local models (GitHub #4): three tabs (walk_tabs walks them inside the dialog).
                 DialogSpec("local-models", by_text(lbl("localModels.button")), "admin"),
             ],
         ),
@@ -917,7 +918,7 @@ def page_specs(ids: dict[str, Any], lbl: Labels) -> list[PageSpec]:
                 ),
             ],
         ),
-        # Olmayan kimlikler: "bulunamadi" demeli, bos/sonsuz yukleme degil.
+        # Missing IDs: the page must say "bulunamadi" (not found), not stay empty or keep loading.
         PageSpec("nf-dataset", f"/app/datasets/{missing}", expect="not_found", tabs=False),
         PageSpec("nf-run", f"/app/runs/{missing}", expect="not_found", tabs=False),
         PageSpec("nf-evaluation", f"/app/evaluations/{missing}", expect="not_found", tabs=False),
@@ -929,8 +930,8 @@ def page_specs(ids: dict[str, Any], lbl: Labels) -> list[PageSpec]:
     return pages
 
 
-# Onay diyalogunda yanlis ad yazinca onay dugmesi kapali kalmali.
-# Tablo satirindaki bir ikon dugmesi ve diyalogun son (onay) dugmesi icin seciciler.
+# In the confirm dialog the confirm button must stay disabled when a wrong name is typed.
+# Selectors for an icon button in a table row and for the dialog's last (confirm) button.
 LAST_FOOTER_BUTTON = (
     "__qa.pick([...__qa.root().querySelectorAll('footer button')].filter(__qa.visible).pop())"
 )
@@ -945,7 +946,7 @@ def row_button(row_text: str, aria_label: str, row_selector: str = "tbody tr") -
 
 
 # ----------------------------------------------------------------------------------------------
-# Tarayici surucusu
+# Browser driver
 # ----------------------------------------------------------------------------------------------
 
 KEY_CODES = {
@@ -979,8 +980,8 @@ class Driver:
             await self.cdp.send(
                 "PerformanceTimeline.enable", eventTypes=["largest-contentful-paint"]
             )
-        # Not: Emulation.setFocusEmulationEnabled KULLANILMAZ. Headless Chrome'da diyalog
-        # icinde Tab dolasimiyla birlikte renderer'i kilitledigi goruldu (yapay bir hata).
+        # Note: Emulation.setFocusEmulationEnabled is NOT USED. In headless Chrome it was seen
+        # to lock up the renderer together with Tab cycling inside a dialog (an artificial bug).
         await self.cdp.send("Page.addScriptToEvaluateOnNewDocument", source=qa_js)
 
     async def js(self, expression: str, limit: float = 45.0) -> Any:
@@ -1000,7 +1001,7 @@ class Driver:
     async def seed_storage(
         self, session: dict[str, Any] | None, theme: str, lang: str, project_id: str | None
     ) -> None:
-        """Ayni kokenli, uygulama betigi OLMAYAN bir adreste localStorage'i hazirlar."""
+        """Prepares localStorage on a same-origin URL that has NO app script."""
         await self.cdp.send("Page.navigate", url=f"{self.web}/favicon.svg")
         await asyncio.sleep(0.4)
         ui = {
@@ -1068,7 +1069,7 @@ class Driver:
     async def settle(
         self, quiet_ms: int = 500, max_ms: int | None = None, min_ms: int = 250
     ) -> dict[str, Any]:
-        """Ag sessizlesene ve yukleme gostergeleri kaybolana kadar bekler."""
+        """Waits until the network is quiet and the loading indicators are gone."""
         max_ms = max_ms or self.args.settle_max_ms
         started = time.monotonic()
         quiet_since: float | None = None
@@ -1197,8 +1198,8 @@ class Driver:
                 await asyncio.sleep(0.35)
         with contextlib.suppress(CdpError):
             await self.js("window.__qa && __qa.maskSecrets()")
-        # Arka plandaki sekme cizilmez: Docker'daki Chromium'da (Arch) yakalama
-        # zaman asimina dusuyordu (cok sekmeli adim). Yakalamadan once one alinir.
+        # A background tab is not painted: in Chromium in Docker (Arch) the capture
+        # timed out (multi-tab step). The tab is brought to the front before capturing.
         with contextlib.suppress(CdpError):
             await self.cdp.send("Page.bringToFront")
         data = await self.cdp.send("Page.captureScreenshot", format="png", _timeout=60)
@@ -1225,7 +1226,7 @@ class Driver:
 
 
 # ----------------------------------------------------------------------------------------------
-# Gezinti
+# Walkthrough
 # ----------------------------------------------------------------------------------------------
 
 
@@ -1249,7 +1250,7 @@ class Walker:
         self.L = Labels(i18n, "tr")
         self.steps: list[dict[str, Any]] = []
 
-    # --- ortak adim kaydi ---
+    # --- shared step record ---
 
     async def record(
         self,
@@ -1320,7 +1321,7 @@ class Walker:
         )
         return step
 
-    # --- kombinasyon ---
+    # --- combination ---
 
     async def run_combo(self, combo: Combo, pages: list[PageSpec]) -> None:
         self.combo = combo
@@ -1328,7 +1329,7 @@ class Walker:
         self.L = Labels(self.i18n, combo.lang)
         print(f"\n== {combo.slug} ({combo.level})")
         await self.d.set_viewport(combo.width, combo.mobile)
-        # Oturumsuz sayfalar
+        # Pages without a session
         await self.d.seed_storage(None, combo.theme, combo.lang, None)
         for name, path in (("landing", "/"), ("login", "/login")):
             mark = self.d.rec.mark()
@@ -1348,10 +1349,10 @@ class Walker:
             await self.guard("mobile-drawer", self.mobile_drawer())
 
     async def fresh_session(self) -> None:
-        """Her kombinasyon KENDI oturumunu acar.
+        """Each combination opens ITS OWN session.
 
-        Refresh token'lar tek kullanimliktir ve yeniden kullanim tum oturumlari iptal eder;
-        paralel sekmeler ayni refresh token'i paylasirsa birbirlerini cikis yaptirir.
+        Refresh tokens are single-use and reuse revokes all sessions; parallel tabs that
+        share the same refresh token log each other out.
         """
         assert self.combo is not None
         api = Api(self.args.api, *credentials(self.combo.role))
@@ -1361,7 +1362,7 @@ class Walker:
         )
 
     async def guard(self, name: str, work: Awaitable[Any]) -> None:
-        """Tek bir adimin hatasi tum kosuyu dusurmesin; hata adim olarak raporlanir."""
+        """A failing step must not stop the whole run; the error is reported as a step."""
         try:
             await work
         except Exception as exc:
@@ -1369,7 +1370,7 @@ class Walker:
             print(f"  ! {self.combo.slug} {name}: {exc!r}"[:200])
             hung = isinstance(exc, TimeoutError | CdpError | websockets.ConnectionClosed)
             if hung and self.handle is not None:
-                # Sayfa (renderer) kilitlendi: tarayiciyi yeniden baslat ve oturumu tazele.
+                # The page (renderer) locked up: restart the browser and refresh the session.
                 api_ok = await asyncio.to_thread(api_alive, self.args.api)
                 print(f"  ! tarayici yeniden baslatiliyor (API ayakta: {api_ok})")
                 self.d = await self.handle.restart()
@@ -1390,7 +1391,7 @@ class Walker:
             )
 
     async def login_form(self, role: str) -> None:
-        """Giris formunu gercekten kullanir: once yanlis parola, sonra dogru."""
+        """Really uses the login form: first a wrong password, then the right one."""
         email, password = credentials(role)
         await self.d.goto("/login")
         await self.d.fill(self.L("auth.email"), email)
@@ -1441,7 +1442,7 @@ class Walker:
                 or (dialog.need == "admin" and role == "admin")
             )
             if not allowed:
-                # Yetkisiz rol acici dugmeyi GORMEMELI.
+                # An unauthorized role MUST NOT SEE the opener button.
                 visible = bool(await self.d.js("!!" + dialog.opener.replace("__qa.pick(", "(")))
                 step.setdefault("role_checks", []).append(
                     {"dialog": dialog.name, "opener_visible": visible, "expected": False}
@@ -1552,7 +1553,7 @@ class Walker:
         if not opened:
             step["issues"].append("diyalog acilmadi")
             return
-        # Odak tuzagi: Tab ile odak diyalogdan cikmamali.
+        # Focus trap: Tab must not move focus out of the dialog.
         escaped = 0
         for _ in range(14):
             await self.d.press("Tab")
@@ -1576,7 +1577,7 @@ class Walker:
             step["issues"].append("acilista odak diyalogun icine tasinmiyor")
 
     async def focus_walk(self, spec: PageSpec, presses: int = 40) -> None:
-        """Tab ile gezinme: odak gostergesi ve ana icerige ulasma sayisi."""
+        """Tab navigation: focus indicator and presses needed to reach the main content."""
         await self.d.goto(spec.path)
         await self.d.js("document.activeElement && document.activeElement.blur()")
         seen: list[dict[str, Any]] = []
@@ -1599,10 +1600,10 @@ class Walker:
                     step["issues"].append(f"odak gostergesi olmayan {len(no_indicator)} oge")
                 break
 
-    # --- sayfa eylemleri ---
+    # --- page actions ---
 
     async def act_shell_controls(self, spec: PageSpec) -> None:
-        """Kenar cubugu: tema, dil ve daraltma dugmeleri (UI tercihleri, veri degil)."""
+        """Sidebar: theme, language and collapse buttons (UI preferences, not data)."""
         assert self.combo is not None
         if self.combo.mobile:
             return
@@ -1751,7 +1752,7 @@ class Walker:
         )
 
     async def act_wizard_readonly(self, spec: PageSpec) -> None:
-        """Egitim sihirbazi: sablon listesi ve on-ucus paneli (gonderim YOK)."""
+        """Training wizard: template list and preflight panel (NO submit)."""
         lbl = self.L
         mark = self.d.rec.mark()
         templates: list[str] = []
@@ -1773,7 +1774,7 @@ class Walker:
             extra={"templates": templates, "submit_state_empty": submit},
         )
 
-    # --- komut paleti, SPA gezinme, mobil cekmece ---
+    # --- command palette, SPA navigation, mobile drawer ---
 
     async def command_palette(self) -> None:
         lbl = self.L
@@ -1823,7 +1824,7 @@ class Walker:
         await self.record("palette-enter-navigates", mark, kind="action", extra=results)
 
     async def spa_navigation(self) -> None:
-        """Kenar cubugu tiklamalariyla istemci tarafi gecisler: gercek kullanim maliyeti."""
+        """Client-side transitions through sidebar clicks: the cost of real use."""
         await self.d.goto("/app")
         links = await self.d.js(
             "[...document.querySelectorAll('aside nav a')].map(a => a.getAttribute('href'))"
@@ -1865,13 +1866,13 @@ class Walker:
 
 
 def derive_issues(step: dict[str, Any], combo: Combo) -> list[str]:
-    """Olculen ham veriden okunur sorun listesi uretir (dogrulama ayrica ekran goruntusuyle)."""
+    """Builds a readable issue list from raw measurements (verified separately by screenshots)."""
     issues: list[str] = []
     audit = step.get("audit") or {}
     network = step["network"]
-    # Uygulama ici kilavuz bilerek yalnizca Turkcedir ve durum kodlarini (`failed`,
-    # `queued`) ile sayfa baglantilarini ("Yeni egitim") metin olarak anlatir: dil,
-    # ham durum ve yazma kontrolu denetimleri orada yanlis alarm veriyordu.
+    # The in-app guide is deliberately Turkish only and describes status codes (`failed`,
+    # `queued`) and page links ("Yeni egitim") as text: the language, raw status and
+    # write-control checks gave false alarms there.
     if urllib.parse.urlparse(str(step.get("url") or "")).path.startswith("/app/docs"):
         audit = {
             key: value
@@ -1953,7 +1954,7 @@ def derive_issues(step: dict[str, Any], combo: Combo) -> list[str]:
 
 
 # ----------------------------------------------------------------------------------------------
-# Veri kesfi (demo projesi, SALT OKUNUR)
+# Data discovery (demo project, READ-ONLY)
 # ----------------------------------------------------------------------------------------------
 
 
@@ -2024,12 +2025,12 @@ def discover(api: Api, project_name: str) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------------------------------
-# Olcumler: soguk yukleme, polling, derleme boyutlari
+# Measurements: cold load, polling, build sizes
 # ----------------------------------------------------------------------------------------------
 
 
 async def cold_load(driver: Driver, session: dict[str, Any], ids: dict[str, Any]) -> dict[str, Any]:
-    """Onbellek kapaliyken ilk yukleme: hangi JS parcalari iniyor, ne kadar surede."""
+    """First load with the cache off: which JS chunks are downloaded, and how fast."""
     out: dict[str, Any] = {}
     await driver.cdp.send("Network.setCacheDisabled", cacheDisabled=True)
     try:
@@ -2060,11 +2061,11 @@ async def cold_load(driver: Driver, session: dict[str, Any], ids: dict[str, Any]
 async def polling_probe(
     driver: Driver, pages: list[tuple[str, str]], seconds: float
 ) -> list[dict[str, Any]]:
-    """Sayfa bos beklerken hangi uclari ne siklikla cagiriyor (dakika basina)."""
+    """Which endpoints a page calls while idle, and how often (per minute)."""
     out = []
     for name, path in pages:
-        # Uzun bir gezintiden sonra sekme arka planda sayilabilir; react-query arka planda
-        # polling yapmaz. Olcum icin sekme one alinir.
+        # After a long walkthrough the tab may count as in the background; react-query does
+        # not poll in the background. The tab is brought to the front for the measurement.
         with contextlib.suppress(CdpError):
             await driver.cdp.send("Page.bringToFront")
         await driver.goto(path)
@@ -2096,13 +2097,13 @@ async def polling_probe(
 
 
 async def multi_tab_refresh(args: argparse.Namespace, out: Path, qa_js: str) -> dict[str, Any]:
-    """Ayni kullanicinin iki sekmesi, suresi dolmus erisim token'iyla ayni anda acilir.
+    """Two tabs of the same user open at the same time with an expired access token.
 
-    Refresh token tek kullanimlik ve yeniden kullanim tespiti TUM oturumlari iptal ediyor;
-    istemcideki tekillestirme (`refreshPromise`) yalnizca sekme icinde gecerli. Beklenen:
-    iki sekme de oturumda kalir. Kontrol: tek sekmede ayni senaryo.
-    Not: viewer hesabi kullanilir; yeniden kullanim tespiti viewer'in refresh token'larini
-    iptal edebilir (erisim token'lari suresi dolana kadar gecerli kalir).
+    The refresh token is single-use and reuse detection revokes ALL sessions; the client's
+    deduplication (`refreshPromise`) only works within one tab. Expected: both tabs stay
+    logged in. Control: the same scenario in a single tab.
+    Note: the viewer account is used; reuse detection may revoke the viewer's refresh
+    tokens (access tokens stay valid until they expire).
     """
     result: dict[str, Any] = {}
     chrome = Chrome(args.chrome, out / ".chrome-tabs", args.headful)
@@ -2128,8 +2129,8 @@ async def multi_tab_refresh(args: argparse.Namespace, out: Path, qa_js: str) -> 
             tab_a, tab_b = drivers
 
             async def scenario(tabs: list[Driver]) -> dict[str, Any]:
-                # Sekmeler once gecerli oturumla yuklenir, sonra erisim token'i bozulur ve
-                # iki sekme AYNI ANDA veri yeniler (gorunurluk degisimi -> react-query refetch).
+                # Tabs load with a valid session first, then the access token is broken and both
+                # tabs refresh data AT ONCE (visibility change -> react-query refetch).
                 session = Api(args.api, *credentials("viewer")).session
                 await tab_a.seed_storage(session, "dark", "tr", None)
                 targets = ["/app/runs", "/app/datasets"]
@@ -2137,8 +2138,8 @@ async def multi_tab_refresh(args: argparse.Namespace, out: Path, qa_js: str) -> 
                     await tab.goto(targets[i])
                 await tab_a.js("localStorage.setItem('akort.access_token', 'suresi.dolmus.token')")
                 marks = [t.rec.mark() for t in tabs]
-                # Onbellekte olmayan rotalara ayni anda istemci tarafi gecis: her sekme
-                # hemen yeni istek atar, 401 alir ve refresh dener.
+                # Simultaneous client-side navigation to routes not in the cache: each tab
+                # sends a new request at once, gets 401 and tries a refresh.
                 fresh_routes = ["/app/models", "/app/registry"]
                 await asyncio.gather(
                     *(
@@ -2162,8 +2163,8 @@ async def multi_tab_refresh(args: argparse.Namespace, out: Path, qa_js: str) -> 
                             "http_401": unauthorized,
                         }
                     )
-                # Ikinci tur: token yine bozulur, tek sekme yeniler. Yaris sirasinda
-                # yeniden kullanim tespiti tum oturumlari iptal ettiyse bu tur cikis yaptirir.
+                # Second round: the token is broken again and one tab refreshes. If reuse
+                # detection revoked all sessions during the race, this round logs out.
                 await tab_a.js("localStorage.setItem('akort.access_token', 'suresi.dolmus.token')")
                 mark = tab_a.rec.mark()
                 await tab_a.js(
@@ -2201,7 +2202,7 @@ async def multi_tab_refresh(args: argparse.Namespace, out: Path, qa_js: str) -> 
 
 
 def build_stats(out_dir: Path) -> dict[str, Any]:
-    """Vite derlemesini gecici bir dizine alir ve en buyuk parcalari gzip boyutuyla listeler."""
+    """Builds Vite into a temp directory and lists the largest chunks with their gzip size."""
     dist = out_dir / "build-dist"
     started = time.monotonic()
     result = subprocess.run(
@@ -2238,12 +2239,12 @@ def build_stats(out_dir: Path) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------------------------------
-# Yazma akisi (yalnizca kendi QA projesinde)
+# Write flow (only in its own QA project)
 # ----------------------------------------------------------------------------------------------
 
 
 class WriteFlow:
-    """Kendi projesinde olustur/sil akislari. Demo projesine dokunmaz."""
+    """Create/delete flows in its own project. Does not touch the demo project."""
 
     def __init__(self, walker: Walker, apis: dict[str, Api], args: argparse.Namespace) -> None:
         self.w = walker
@@ -2421,8 +2422,8 @@ class WriteFlow:
         base = await self.d.choose(lbl("training.baseModel"), "BERTurk Base (cased)")
         verified_filter_blocked = bool(base and base.startswith("secenek yok"))
         if verified_filter_blocked:
-            # "Yalnizca dogrulanmis modeller" varsayilan olarak acik; bu makinede
-            # dogrulanmis model yoksa liste bos kalir. Kullanicinin yapacagi gibi kapatilir.
+            # "Yalnizca dogrulanmis modeller" is on by default; with no verified model on
+            # this machine the list stays empty. It is turned off, as a user would do.
             await self.d.click_js(
                 f"__qa.pick(__qa.control({js_str(lbl('training.verifiedOnly'))}))"
             )
@@ -2472,7 +2473,7 @@ class WriteFlow:
             },
         )
         if self.args.job:
-            # Onceki bir kosuda baslatilmis kendi isimiz izlenir; yeni egitim acilmaz.
+            # Follow our own job started in an earlier run; no new training is started.
             job_id = self.args.job
         elif not self.args.train or submit.get("disabled"):
             return
@@ -2492,7 +2493,7 @@ class WriteFlow:
             try:
                 job = api.get(f"/v1/training/jobs/{job_id}")
             except (ApiError, OSError) as exc:
-                # API yeniden baslatilabilir (paylasilan yigin); kisa bekleyip yeniden dene.
+                # The API may restart (shared stack); wait briefly and retry.
                 print(f"  ! is sorgusu basarisiz, yeniden denenecek: {exc!r}"[:160])
                 await asyncio.sleep(5)
                 continue
@@ -2527,7 +2528,7 @@ class WriteFlow:
             await self.w.walk_tabs("write-version")
 
     async def protect_toggle(self, job_id: str) -> None:
-        """Checkpoint koruma dugmesi: rozet sayfa yenilenmeden guncelleniyor mu?"""
+        """Checkpoint protect button: does the badge update without a page reload?"""
         lbl = self.w.L
         await self.d.goto(f"/app/runs/{job_id}")
         await self.d.click_js("__qa.pick(__qa.moreEl(false))")
@@ -2559,7 +2560,7 @@ class WriteFlow:
                 "after_reload": reloaded,
             },
         )
-        # Temizlik icin korumayi geri al (silinebilsin).
+        # Undo the protection for cleanup (so it can be deleted).
         api = self.apis["researcher"]
         run = api.get(f"/v1/training/jobs/{job_id}").get("run") or {}
         for checkpoint in items(api.get(f"/v1/runs/{run.get('id')}/checkpoints")) if run else []:
@@ -2589,7 +2590,7 @@ class WriteFlow:
         await self.w.record("write-token-created", mark, kind="dialog", scope="dialog", full=False)
         await self.d.click_text(lbl("enterprise.tokens.savedIt"), within="dialog", sel="button")
         await self.d.wait_for("!__qa.dialogOpen()", 3)
-        # Iptal: once yanlis ad (dugme kapali olmali), sonra dogru ad.
+        # Cancel: first a wrong name (the button must be disabled), then the right name.
         row_button_js = row_button(name, lbl("enterprise.tokens.revoke"))
         opened = await self.d.click_js(row_button_js)
         await self.d.wait_for("__qa.dialogOpen()", 3)
@@ -2636,7 +2637,7 @@ class WriteFlow:
         )
         await self.d.fill(lbl("enterprise.webhooks.secret"), "qa-ui-" + uuid.uuid4().hex, "dialog")
         state = await self.d.js(f"__qa.buttonState({js_str(lbl('app.create'))}, 'dialog')")
-        # SSRF korumasi: yerel adres reddedilmeli ve hata diyalogda gorunmeli.
+        # SSRF protection: a local address must be rejected and the error shown in the dialog.
         mark = self.d.rec.mark()
         await self.d.click_text(lbl("app.create"), within="dialog", sel="button", exact=True)
         await asyncio.sleep(1.0)
@@ -2759,7 +2760,7 @@ class WriteFlow:
         )
         if not pending:
             return
-        # Ikinci kisi (admin) surum sayfasindaki banner'dan onaylar.
+        # The second person (admin) approves from the banner on the version page.
         await self.d.goto(f"/app/models/versions/{version}")
         lbl = self.w.L
         opened = await self.d.click_text(
@@ -2785,9 +2786,9 @@ class WriteFlow:
         )
 
     async def cleanup(self) -> None:
-        """Kendi checkpoint'lerini sil (disk butcesi)."""
+        """Delete its own checkpoints (disk budget)."""
         run_id = self.result["created"].get("run")
-        # Checkpoint silme yalnizca admin'e acik (RequireAdmin).
+        # Deleting checkpoints is open to admins only (RequireAdmin).
         api = self.apis["admin"]
         deleted = []
         if run_id:
@@ -2812,9 +2813,9 @@ class WriteFlow:
         self.result["cleanup"] = {"deleted_checkpoint_steps": deleted}
         if deleted:
             self.log("checkpoint temizligi", "PASS", deleted)
-        # Kendi actigi QA projesi arsivlenir (canli testlerdeki gibi); eskiden acik
-        # kaliyor, her calistirma proje listesine bir "QA ui ..." ekliyordu.
-        # `--qa-project` ile verilen proje kullanicinindir, ona dokunulmaz.
+        # The QA project it opened is archived (as in the live tests); it used to stay
+        # open, and every run added a "QA ui ..." to the project list.
+        # A project given with `--qa-project` belongs to the user and is not touched.
         project_id = self.result["created"].get("project")
         if project_id and not self.args.qa_project:
             try:
@@ -2829,7 +2830,7 @@ class WriteFlow:
 
 
 # ----------------------------------------------------------------------------------------------
-# Ana akis
+# Main flow
 # ----------------------------------------------------------------------------------------------
 
 
@@ -2947,7 +2948,7 @@ def aggregate(steps: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 class BrowserHandle:
-    """Kendi Chrome surecine sahip surucu; sayfa kilitlenirse tarayici yeniden baslatilir."""
+    """Driver with its own Chrome process; the browser restarts if the page locks up."""
 
     def __init__(self, args: argparse.Namespace, out: Path, name: str, qa_js: str) -> None:
         self.args, self.out, self.name, self.qa_js = args, out, name, qa_js
@@ -3048,11 +3049,11 @@ async def main_async(args: argparse.Namespace) -> int:
             driver.combo = Combo("cold", "dark", "tr", 1440)
             await driver.set_viewport(1440, False)
             report["cold_load"] = await cold_load(driver, sessions["admin"], ids)
-        # Ilk kombinasyon TEK BASINA kosar: performans sayilari paralel yukten etkilenmesin.
+        # The first combination runs ALONE so that parallel load does not skew performance.
         first, rest = ([], []) if args.poll_only else (combos[:1], combos[1:])
         for combo in first:
             await walker.run_combo(combo, page_specs(ids, Labels(i18n, combo.lang)))
-        driver = walker.d  # ilk kombinasyonda tarayici yeniden baslatilmis olabilir
+        driver = walker.d  # the browser may have been restarted in the first combination
         if args.poll_seconds > 0 and (not args.only or args.poll_only):
             walker.combo = driver.combo = Combo("admin", "dark", "tr", 1440, "full")
             await driver.set_viewport(1440, False)
@@ -3089,20 +3090,20 @@ async def main_async(args: argparse.Namespace) -> int:
         else:
             for combo in rest:
                 await walker.run_combo(combo, page_specs(ids, Labels(i18n, combo.lang)))
-        # Ek adimlar dusse de rapor yazilir: eskiden cok sekmeli adimdaki bir zaman
-        # asimi (Arch) 580 adimin sonuclarini rapor yazilmadan kaybettirdi.
+        # The report is written even if the extra steps fail: a timeout in the multi-tab
+        # step (Arch) once lost the results of 580 steps without writing a report.
         if args.multitab and not args.only:
             print("\n== cok sekmeli token yenileme")
             try:
                 report["multi_tab_refresh"] = await multi_tab_refresh(args, out, qa_js)
-            except Exception as exc:  # gezintinin kendi hatasi raporlanir, rapor yazilir
+            except Exception as exc:  # the walkthrough's error is reported; the report is written
                 print(f"  ! cok sekmeli adim dustu: {exc!r}")
                 report.setdefault("errors", []).append(f"multi_tab_refresh: {exc!r}"[:500])
         if args.write:
             print("\n== yazma akisi (kendi QA projesi)")
             try:
                 report["write_flow"] = await WriteFlow(walker, apis, args).run()
-            except Exception as exc:  # gezintinin kendi hatasi raporlanir, rapor yazilir
+            except Exception as exc:  # the walkthrough's error is reported; the report is written
                 print(f"  ! yazma akisi dustu: {exc!r}")
                 report.setdefault("errors", []).append(f"write_flow: {exc!r}"[:500])
         steps = walker.steps + steps
@@ -3135,8 +3136,8 @@ def main() -> int:
         urllib.request.install_opener(
             urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
         )
-        # Sunucunun sertifikasini bir kez dogrula: CA yanlissa Chrome'un yok saymasi
-        # gizlemesin.
+        # Verify the server's certificate once: if the CA is wrong, Chrome ignoring
+        # certificate errors must not hide it.
         urllib.request.urlopen(args.web, timeout=10).close()
         CHROME_EXTRA_ARGS.append("--ignore-certificate-errors")
     provisioned = provision_qa_accounts(args.api, args.project) if args.qa_accounts else None

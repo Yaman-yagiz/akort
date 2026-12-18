@@ -14,30 +14,30 @@ interface AuthState {
   user: User | null
   isReady: boolean
   /**
-   * Parola girisi. Iki adimli dogrulama gerekiyorsa oturum ACILMAZ ve ara
-   * belirtec doner; giris ekrani ikinci adimi (ya da kurulumu) yurutur ve
-   * `completeLogin` ile bitirir.
+   * Password login. If two-step verification is needed, the session is NOT
+   * opened and an intermediate token is returned; the login screen runs the
+   * second step (or the setup) and finishes with `completeLogin`.
    */
   login: (email: string, password: string) => Promise<MfaChallenge | null>
   completeLogin: (response: TokenResponse) => void
-  /** SSO donusu: URL'deki tek kullanimlik devir kodunu oturuma cevirir. */
+  /** SSO return: turns the single-use handoff code in the URL into a session. */
   loginWithSso: (code: string) => Promise<void>
   logout: () => Promise<void>
   loadSession: () => Promise<void>
-  /** `/auth/me` ile yetkileri tazeler; basarisizsa oturuma dokunmaz. */
+  /** Refreshes permissions with `/auth/me`; on failure it leaves the session alone. */
   refreshPermissions: () => Promise<void>
   hasRole: (...roles: RoleName[]) => boolean
   /**
-   * Yetki var mi (RBAC; sunucunun `/auth/me` yaniti). `projectId` verilmezse
-   * etkin proje, `null` ise herhangi bir proje. Arayuz yalnizca gosterir;
-   * karar sunucudadir.
+   * Whether a permission is held (RBAC; the server's `/auth/me` response). Without
+   * `projectId` the active project, with `null` any project. The UI only
+   * displays; the server decides.
    */
   can: (permission: string, projectId?: string | null) => boolean
-  /** Bu projede (verilmezse etkin projede) okuma disinda bir yetki var mi. */
+  /** Whether there is any non-read permission in this project (the active one if not given). */
   canWrite: (projectId?: string | null) => boolean
 }
 
-/** Yetki listesi gelmemis eski oturum: eski rol kurali (yonetici her sey, arastirmaci yazar). */
+/** Old session with no permission list: old role rule (admin: all, researcher: writes). */
 function legacyCan(user: User, permission: string): boolean {
   if (user.roles.includes('admin')) return true
   if (permission === 'project:read' || permission === 'infrastructure:read') return true
@@ -63,7 +63,7 @@ export const useAuthStore = create<AuthState>()(
       completeLogin(response) {
         tokenStorage.set(response)
         set({ user: response.user, isReady: true })
-        // Giris yaniti yetkileri tasimaz: `/auth/me` ile tamamlanir.
+        // The login response does not carry permissions: completed with `/auth/me`.
         void get().refreshPermissions()
       },
 
@@ -78,11 +78,11 @@ export const useAuthStore = create<AuthState>()(
         try {
           await api.post('/v1/auth/logout', { refresh_token: tokenStorage.refresh ?? '' })
         } catch {
-          // Sunucuya ulasilamasa da yerel oturum kapatilir.
+          // The local session is closed even if the server cannot be reached.
         }
         tokenStorage.clear()
-        // Cikarim sohbetleri sekmede kalmaz: ayni sekmede sonra giris yapan
-        // kisi onlari gormemeli (anahtar zaten kullaniciya ozel).
+        // Inference chats do not stay in the tab: a person who later signs in
+        // in the same tab must not see them (the key is per user anyway).
         useInferenceChatStore.getState().clearAll()
         set({ user: null })
       },
@@ -108,7 +108,7 @@ export const useAuthStore = create<AuthState>()(
           const current = get().user
           if (current && current.id === me.id) set({ user: me })
         } catch {
-          // Yetkiler gelmezse eski rol kurali gecerli kalir (`legacyCan`).
+          // If permissions do not arrive, the old role rule stays in effect (`legacyCan`).
         }
       },
 
@@ -140,8 +140,8 @@ export const useAuthStore = create<AuthState>()(
 )
 
 /**
- * Satir satir yetki (liste satirlari kendi projesinde denetlenir). Kullanici ya
- * da yetkileri degisince bilesen yeniden cizilir.
+ * Per-row permission (list rows are checked in their own project). The component
+ * re-renders when the user or their permissions change.
  */
 export function useCan(): AuthState['can'] {
   useAuthStore((state) => state.user)

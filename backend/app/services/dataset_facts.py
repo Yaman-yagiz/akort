@@ -1,23 +1,23 @@
-"""Veri seti versiyonunun OLCULMUS olgulari - tek okuyucu.
+"""MEASURED facts of a dataset version - a single reader.
 
-Neden bu modul var
-------------------
-`stats_json` dogrulama hattinin urettigi bir sozluktur. Uc ayri yer onu
-okuyordu ve ucu de anahtarlari ELLE yaziyordu:
+Why this module exists
+----------------------
+`stats_json` is a dict produced by the validation pipeline. Three separate places
+read it and all three wrote the keys BY HAND:
 
-    dataset_card : stats["aggregate"]["label_distribution"]   (dogru)
-                   stats["leakage"]["pair_count"]             (dogru)
-    model_card   : stats["label_distribution"]                (YOK)
-                   stats["leakage_pairs"]                     (YOK)
+    dataset_card : stats["aggregate"]["label_distribution"]   (correct)
+                   stats["leakage"]["pair_count"]             (correct)
+    model_card   : stats["label_distribution"]                (MISSING)
+                   stats["leakage_pairs"]                     (MISSING)
 
-Model kartinin iki okumasi da hic var olmayan anahtarlara bakiyordu.
-Sonuc: sizinti tespit edilmis bir veriyle egitilen modelin kartinda
-"degerlendirme sayilari iyimser olabilir" uyarisi HIC cikmiyordu.
-Olculmustu, kaydedilmisti, kartta sessizce yoktu.
+Both reads in the model card looked at keys that never existed.
+Result: the card of a model trained on data with detected leakage NEVER
+showed the "evaluation numbers may be optimistic" warning.
+It had been measured and recorded, and was silently missing from the card.
 
-Bu depoda tekrar eden hata sinifi tam olarak budur: elle tutulan bir
-esleme, temsil ettigi semadan sapar. Cozum sozlugu tek bir yerden
-okumaktir; kartlar ve uyum dosyasi buradan okur.
+This is exactly the recurring class of bug in this repo: a hand-kept
+mapping drifts from the schema it represents. The fix is to read the dict
+from a single place; the cards and the compliance file read from here.
 """
 
 from __future__ import annotations
@@ -44,12 +44,12 @@ def aggregate(version: DatasetVersion | None) -> dict[str, Any]:
 
 
 def multi_label_rows(version: DatasetVersion | None) -> int:
-    """Etiketi liste olan (cok etiketli) satir sayisi; 0 = tek etiketli veri."""
+    """Number of rows whose label is a list (multi-label); 0 = single-label data."""
     stats = aggregate(version)
     if stats.get("multi_label") is not True:
         return 0
     rows = stats.get("multi_label_rows")
-    # Alan eklenmeden once dogrulanmis versiyon: sayi yok ama veri cok etiketli.
+    # Version validated before the field was added: no count, but the data is multi-label.
     return int(rows) if isinstance(rows, int) and rows > 0 else 1
 
 
@@ -78,11 +78,11 @@ def split_method(version: DatasetVersion | None) -> dict[str, Any]:
 
 
 def leakage(version: DatasetVersion | None) -> dict[str, Any]:
-    """Sizinti taramasinin ozeti.
+    """Summary of the leakage scan.
 
-    `measured` False ise tarama HIC kosmamistir. Sifir cift ile
-    "taranmadi" ayni sey degildir; ikisini karistirmak, taranmamis bir
-    veriye temiz damgasi vurmak olurdu.
+    If `measured` is False the scan NEVER ran. Zero pairs and "not scanned"
+    are not the same thing; mixing them up would stamp unscanned data as
+    clean.
     """
     block = _block(version, "leakage")
     if not block:
@@ -99,10 +99,10 @@ def leakage(version: DatasetVersion | None) -> dict[str, Any]:
 
 
 def leakage_pairs(version: DatasetVersion | None) -> int:
-    """Bulunan sizinti cifti; taranmadiysa 0 DEGIL, 0 donmesi yaniltir.
+    """Leakage pairs found; if not scanned, NOT 0 - returning 0 would mislead.
 
-    Uyari uretmek icin kullanilir: yalnizca OLCULMUS ve pozitif bir
-    deger uyari tetikler.
+    Used to produce warnings: only a MEASURED and positive value triggers a
+    warning.
     """
     value = leakage(version).get("pair_count")
     return int(value) if isinstance(value, int) else 0
@@ -113,10 +113,10 @@ def duplicates(version: DatasetVersion | None) -> dict[str, Any]:
 
 
 def class_balance(version: DatasetVersion | None) -> dict[str, Any]:
-    """Sinif dengesi: azinlik sinifinin orani.
+    """Class balance: share of the minority class.
 
-    Oran %5'in altindaysa accuracy yaniltici bir metrik olur; ayni esik
-    degerlendirme tarafinda da kullaniliyor (`evaluation.score_classification`).
+    If the share is below 5%, accuracy becomes a misleading metric; the same
+    threshold is used on the evaluation side (`evaluation.score_classification`).
     """
     distribution = label_distribution(version)
     total = sum(distribution.values())

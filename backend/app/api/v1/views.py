@@ -1,4 +1,4 @@
-"""Kayitli gorunumler (kullaniciya ozel)."""
+"""Saved views (private to the user)."""
 
 from __future__ import annotations
 
@@ -21,12 +21,12 @@ from app.schemas.common import ORMModel
 
 router = APIRouter(tags=["views"])
 
-# Gorunum kaydedilebilen sayfalar. Bilinmeyen sayfa adi reddedilir:
-# yazim hatasiyla kaydedilen bir gorunum hicbir ekranda gorunmezdi.
+# Pages that views can be saved for. An unknown page name is rejected:
+# a view saved with a typo would show up on no screen.
 PAGES = frozenset({"runs", "compare", "evaluations", "sweeps"})
 
-# Bir gorunum parametre sozlugudur, veri degil. Sinir, bu tablonun
-# yanlislikla bir depolama alanina donusmesini engeller.
+# A view is a dictionary of parameters, not data. The limit keeps this table
+# from turning into a storage area by accident.
 MAX_PARAMS_BYTES = 4000
 MAX_VIEWS_PER_PAGE = 30
 
@@ -84,8 +84,8 @@ async def list_views(
 async def create_view(
     payload: SavedViewCreate, session: DbSession, user: CurrentUser
 ) -> SavedViewOut:
-    """Ayni adla kayit GUNCELLER: kullanici "Kaydet"e ikinci kez bastiginda
-    ikinci bir kopya degil, guncel filtre beklenir."""
+    """A record with the same name is UPDATED: when the user presses "Save" a second
+    time, they expect the current filter, not a second copy."""
     import json
 
     _check_page(payload.page)
@@ -143,7 +143,7 @@ async def delete_view(view_id: uuid.UUID, session: DbSession, user: CurrentUser)
         )
     ).scalar_one_or_none()
     if view is None:
-        # Baskasinin gorunumu de "bulunamadi" doner: varligi bile sizmamali.
+        # Someone else's view also returns "not found": not even its existence may leak.
         raise NotFoundError("Gorunum bulunamadi.")
     await session.delete(view)
     await session.commit()

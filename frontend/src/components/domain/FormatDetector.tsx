@@ -19,12 +19,13 @@ function cellText(value: unknown): string {
 }
 
 /**
- * Dosya-once veri seti olusturma (R20): dosya secilir secilmez ilk satirlar
- * sunucuya gonderilir, format tespit edilir ve 5 satir onizlenir.
+ * File-first dataset creation (R20): as soon as a file is chosen, its first
+ * lines are sent to the server, the format is detected and 5 rows are previewed.
  *
- * Tum dosya OKUNMAZ ve yuklenmez; yalnizca bastaki ~256 KB. Asil yukleme
- * form gonderilince yapilir. Tespit sunucuda, platformun kendi dogrulama
- * hattiyla yapilir: onizlemede gecerli gorunen satir sonradan reddedilmez.
+ * The whole file is NOT READ or uploaded; only the first ~256 KB. The actual
+ * upload happens when the form is submitted. Detection runs on the server with
+ * the platform's own validation pipeline: a row that looks valid in the preview
+ * is not rejected later.
  */
 export function FormatDetector({
   file,
@@ -37,7 +38,7 @@ export function FormatDetector({
   onFile: (file: File | null) => void
   detection: FormatDetection | null
   onDetection: (detection: FormatDetection | null) => void
-  /** Yukleme sirasinda 0-100; yukleme yokken null. */
+  /** 0-100 during upload; null when there is no upload. */
   uploadProgress: number | null
 }) {
   const { t } = useTranslation()
@@ -60,7 +61,7 @@ export function FormatDetector({
         return
       }
       const result = await detect.mutateAsync(head)
-      // Kullanici bu arada baska bir dosya sectiyse eski sonuc yazilmaz.
+      // If the user chose another file in the meantime, the old result is not written.
       if (current === requestId.current) onDetection(result)
     } catch (exception) {
       if (current !== requestId.current) return

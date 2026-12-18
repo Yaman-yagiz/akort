@@ -1,9 +1,9 @@
-"""Gercek donanim olcumu ve kaynak guvenilirligi testleri (istek 6).
+"""Tests for real hardware measurement and source reliability (request 6).
 
-Sorun somuttur: Docker Desktop macOS'ta konteyner, gercek makineyi degil
-Linux VM'ini gorur. Bu platformda olculen 8 cekirdek / 4.8 GB, host'taki
-18 cekirdek / 48 GB ile ortusmez. Bu yuzden her olcum KAYNAGINI tasir ve
-konteyner icinden okunan degerler guvenilir sayilmaz.
+The problem is concrete: with Docker Desktop on macOS the container sees the
+Linux VM, not the real machine. The 8 cores / 4.8 GB measured on this platform
+do not match the host's 18 cores / 48 GB. So every measurement carries its SOURCE
+and values read from inside a container are not considered reliable.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from app.services.host_metrics import (
 
 @pytest.fixture(autouse=True)
 def _fresh_cache():  # type: ignore[no-untyped-def]
-    """Olcum onbellegi testler arasinda tasinmasin (ajan sahtesi her testte degisir)."""
+    """Keep the measurement cache from leaking between tests (the agent stub changes per test)."""
     reset_host_metrics_cache()
     yield
     reset_host_metrics_cache()
@@ -68,7 +68,7 @@ class _StubTransport(httpx.AsyncBaseTransport):
 
 @pytest.fixture
 def agent_stub(monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
-    """`httpx.AsyncClient`'i sahte bir ajana baglar."""
+    """Wires `httpx.AsyncClient` to a fake agent."""
 
     def install(
         handler, *, url: str = "http://host.docker.internal:9109", token: str | None = None
@@ -110,7 +110,7 @@ def test_container_reading_warns_that_values_may_be_wrong() -> None:
 
 
 def test_the_container_warning_points_linux_servers_to_the_host_mount() -> None:
-    """Spark/Arch'ta Docker VM degildir; macOS/Windows'ta (linuxkit, WSL) VM'dir."""
+    """On Spark/Arch Docker is not a VM; on macOS/Windows (linuxkit, WSL) it is a VM."""
     from app.services.host_metrics import container_warning
 
     assert "AKORT_HOST_METRICS=1" in container_warning("Linux", "7.0.0-1019-nvidia")
@@ -126,7 +126,7 @@ async def test_agent_values_are_used_verbatim(agent_stub) -> None:  # type: igno
     assert metrics is not None
     assert metrics.source == MetricsSource.HOST_AGENT
     assert metrics.is_trustworthy
-    # Tam olarak ajanin bildirdigi degerler; yeniden olceklenmez.
+    # Exactly the values the agent reported; not rescaled.
     assert metrics.cpu_logical == 18
     assert metrics.ram_total_mb == 49_152
     assert metrics.memory_bandwidth_gbps == 125.5
@@ -150,7 +150,7 @@ async def test_unreachable_agent_falls_back_without_raising(agent_stub) -> None:
 
     agent_stub(refuse)
     assert await _from_agent() is None
-    # Toplama katmani yine de bir sonuc dondurur; API cokmez.
+    # The aggregation layer still returns a result; the API does not crash.
     metrics = await collect_host_metrics()
     assert metrics.source in set(MetricsSource)
 
@@ -173,7 +173,7 @@ async def test_detected_profile_prefers_the_agent_suggestion(agent_stub) -> None
 async def test_detected_profile_is_none_without_a_trustworthy_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Guvenilmeyen olcumden profil TURETILMEZ; uydurma deger uretmez."""
+    """No profile is DERIVED from an unreliable measurement; no made-up values."""
     monkeypatch.setattr(settings, "host_agent_url", "")
     monkeypatch.setattr(settings, "host_proc_path", "/nonexistent-proc")
     assert await detected_profile() is None
@@ -186,15 +186,15 @@ def test_metrics_payload_exposes_provenance() -> None:
     assert payload["source_description"]
 
 
-# --- Onbellek (BUG-perf-1) --------------------------------------------------
+# --- Cache (BUG-perf-1) -----------------------------------------------------
 #
-# Yoklanan uclar (pulse, /infrastructure, /hardware/*, /queue) her istekte
-# ajana gidiyordu; ajan 200 ms bekliyor, /infrastructure bunu iki kez
-# yapiyordu. Olcum artik surec icinde tek ucusla paylasilir.
+# The polled endpoints (pulse, /infrastructure, /hardware/*, /queue) went to the
+# agent on every request; the agent waits 200 ms, and /infrastructure did this
+# twice. A measurement is now shared in-process as a single flight.
 
 
 def _counting_agent(agent_stub, delay: float = 0.0) -> dict[str, int]:  # type: ignore[no-untyped-def]
-    """Her cagriyi sayan ajan sahtesi; `usage_percent` cagri sirasini tasir."""
+    """Agent stub that counts every call; `usage_percent` carries the call order."""
     calls = {"n": 0}
 
     async def handle(request: httpx.Request) -> httpx.Response:
@@ -230,17 +230,17 @@ async def test_stale_measurement_is_served_and_refreshed_in_background(
     agent_stub,  # type: ignore[no-untyped-def]
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Bayat (TTL'i gecmis ama izinli) olcum BEKLEMEDEN doner; tazeleme arkada yapilir.
+    """A stale (past TTL but allowed) measurement returns WITHOUT WAITING; refresh runs behind.
 
-    Arayuz 10-20 sn'de bir yoklar; yalnizca 4 sn'lik TTL tek kullanicida
-    hic ise yaramazdi (her yoklama yine ajani beklerdi).
+    The UI polls every 10-20 s; a 4 s TTL alone would be useless for a single
+    user (every poll would still wait for the agent).
     """
     from app.services import host_metrics as module
 
     calls = _counting_agent(agent_stub, delay=0.05)
     await collect_host_metrics()
     assert calls["n"] == 1
-    # Olcumu 10 sn eskit: TTL (4 sn) gecti, izinli bayatlik (60 sn) gecmedi.
+    # Age the measurement by 10 s: past the TTL (4 s), within the allowed staleness (60 s).
     monkeypatch.setattr(module._cache, "measured_at", module._cache.measured_at - 10)
 
     stale = await asyncio.wait_for(collect_host_metrics(), timeout=0.04)
@@ -263,7 +263,7 @@ async def test_too_old_measurement_is_awaited(agent_stub, monkeypatch: pytest.Mo
 
 
 async def test_max_age_zero_always_measures(agent_stub) -> None:  # type: ignore[no-untyped-def]
-    """Once/sonra karsilastirmasi (temizlik) onbellege guvenmemeli."""
+    """A before/after comparison (cleanup) must not rely on the cache."""
     calls = _counting_agent(agent_stub)
     await collect_host_metrics(max_age=0)
     await collect_host_metrics(max_age=0)
@@ -287,7 +287,7 @@ async def test_payload_carries_measurement_time(agent_stub) -> None:  # type: ig
 
 
 async def test_disk_status_reuses_the_callers_measurement(agent_stub) -> None:  # type: ignore[no-untyped-def]
-    """/infrastructure ayni istekte ajani iki kez cagiriyordu."""
+    """/infrastructure called the agent twice in the same request."""
     from app.services import disk
 
     calls = _counting_agent(agent_stub)
@@ -307,15 +307,15 @@ async def test_disk_status_reuses_the_callers_measurement(agent_stub) -> None:  
     assert any(m["role"] == "host" for m in status.measurements)
 
 
-# --- ajan yokken GPU worker'inin olcumu ------------------------------------------
+# --- GPU worker measurement without an agent ---------------------------------------
 
 
 @pytest.mark.integration
 async def test_without_an_agent_the_gpu_workers_measurement_is_used(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Arch (RTX 4060): ajan yokken Donanim sayfasi "Olculemeyen donanim
-    (varsayim: 8 GB)" diyordu; GPU worker'i karti NVML ile olcmustu."""
+    """Arch (RTX 4060): without an agent the Hardware page said "Olculemeyen donanim
+    (varsayim: 8 GB)"; the GPU worker had measured the card with NVML."""
     import uuid
     from datetime import UTC, datetime
 
@@ -363,7 +363,7 @@ async def test_without_an_agent_the_gpu_workers_measurement_is_used(
         assert profile["source"] == "worker"
         assert profile["compute_capability"] == "8.9"
         assert await active_accelerator_name() == "NVIDIA GeForce RTX 4060"
-        # Mock saglayicinin dugumu uydurmadir; olcum sayilmaz.
+        # The mock provider's node is made up; it does not count as a measurement.
         monkeypatch.setattr(settings, "compute_provider", "mock")
         assert await detected_profile() is None
     finally:

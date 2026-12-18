@@ -1,9 +1,9 @@
-"""Denetim kaydi filtreleri ve sayfalamasi.
+"""Audit log filters and pagination.
 
-Gercek sorun: arayuz filtrelenebilir islem listesini ELLE tutuyordu ve
-`AuditAction` uzerindeki 38 islemin 19'unu iceriyordu. Kalanlar -
+The real problem: the UI kept the filterable action list BY HAND and it
+contained 19 of the 38 actions on `AuditAction`. The rest -
 `rag_index.create`, `credential.set`, `model_version.create`, ... -
-kayitta vardi ama hicbir sekilde aranamiyordu.
+were in the log but could not be searched in any way.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ async def test_facets_expose_every_action_defined_in_code(
 
 
 async def test_facets_group_actions_by_domain(client: Any, admin_headers: dict[str, str]) -> None:
-    """38 secenegi duz liste olarak gostermek okunmaz; gruplama sart."""
+    """Showing 38 options as a flat list is unreadable; grouping is required."""
     body = (await client.get("/api/v1/audit-logs/facets", headers=admin_headers)).json()
     groups = {item["group"] for item in body["actions"]}
 
@@ -39,9 +39,9 @@ async def test_facets_report_how_many_records_each_action_has(
     body = (await client.get("/api/v1/audit-logs/facets", headers=admin_headers)).json()
     counts = {item["value"]: item["count"] for item in body["actions"]}
 
-    # Fixture'lar giris yapti; bu islemin kaydi olmali.
+    # The fixtures logged in; this action must have a record.
     assert counts["auth.login"] > 0
-    # Hic yapilmamis islem gizlenmez, sayisi sifir gorunur.
+    # An action never performed is not hidden; its count shows as zero.
     assert counts["model_version.delete"] == 0
 
 
@@ -51,7 +51,7 @@ async def test_facets_require_admin(client: Any, researcher_headers: dict[str, s
 
 
 async def test_pagination_is_server_side(client: Any, admin_headers: dict[str, str]) -> None:
-    """Sayfalar SUNUCUDAN gelir; istemci tum kaydi cekip dilimlemez."""
+    """Pages come FROM THE SERVER; the client does not fetch the whole log and slice it."""
     first = (await client.get("/api/v1/audit-logs?limit=2&offset=0", headers=admin_headers)).json()
     second = (await client.get("/api/v1/audit-logs?limit=2&offset=2", headers=admin_headers)).json()
 

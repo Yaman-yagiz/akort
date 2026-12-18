@@ -1,7 +1,7 @@
-"""Audit log yazimi (Bolum 13.3).
+"""Audit log writing (Section 13.3).
 
-Audit kayitlari degistirilemez: yalnizca INSERT yapilir, guncelleme veya
-silme endpoint'i yoktur.
+Audit records are immutable: only INSERT is done; there is no update or
+delete endpoint.
 """
 
 from __future__ import annotations
@@ -21,45 +21,45 @@ from app.models.identity import AuditLog
 class AuditAction:
     LOGIN = "auth.login"
     LOGIN_FAILED = "auth.login_failed"
-    # Hiz siniri asildi: pencere basina BIR kez yazilir (her reddedilen
-    # deneme ayri satir olsaydi kaba kuvvet denetim tablosunu sisirirdi).
+    # Rate limit exceeded: written ONCE per window (if every rejected attempt
+    # were a separate row, brute force would bloat the audit table).
     LOGIN_RATE_LIMITED = "auth.login_rate_limited"
     LOGOUT = "auth.logout"
-    TOKEN_REFRESH = "auth.token_refresh"  # noqa: S105 - islem adi, sir degil
-    # Iptal edilmis yenileme belirteci yeniden kullanildi (calinmis olabilir):
-    # kullanicinin butun oturumlari kapatildi.
+    TOKEN_REFRESH = "auth.token_refresh"  # noqa: S105 - action name, not a secret
+    # A revoked refresh token was reused (may be stolen): all of the user's
+    # sessions were closed.
     REFRESH_REUSED = "auth.refresh_reused"
-    # Parola degisti (kullanici kendisi ya da yonetici); oturumlar kapatildi.
-    PASSWORD_CHANGE = "user.password_change"  # noqa: S105 - islem adi, sir degil
-    # Oturum icinde mevcut parola hatali girildi (parola degistirme, MFA kurma/kapatma).
-    PASSWORD_VERIFY_FAILED = "auth.password_verify_failed"  # noqa: S105 - islem adi
-    # Iki adimli dogrulama (services/mfa). Hatali kod ve kilit ayri yazilir.
+    # Password changed (by the user or an admin); sessions were closed.
+    PASSWORD_CHANGE = "user.password_change"  # noqa: S105 - action name, not a secret
+    # Wrong current password entered within a session (password change, MFA setup/disable).
+    PASSWORD_VERIFY_FAILED = "auth.password_verify_failed"  # noqa: S105 - action name
+    # Two-step verification (services/mfa). Wrong code and lockout are written separately.
     MFA_ENABLE = "user.mfa_enable"
     MFA_DISABLE = "user.mfa_disable"
     MFA_RESET = "user.mfa_reset"
     MFA_RECOVERY_CODES = "user.mfa_recovery_codes"
     MFA_FAILED = "auth.mfa_failed"
     MFA_LOCKED = "auth.mfa_locked"
-    API_TOKEN_CREATE = "api_token.create"  # noqa: S105 - islem adi, sir degil
-    API_TOKEN_REVOKE = "api_token.revoke"  # noqa: S105 - islem adi, sir degil
+    API_TOKEN_CREATE = "api_token.create"  # noqa: S105 - action name, not a secret
+    API_TOKEN_REVOKE = "api_token.revoke"  # noqa: S105 - action name, not a secret
     USER_CREATE = "user.create"
     USER_UPDATE = "user.update"
     ROLE_CHANGE = "user.role_change"
-    # Kullanici KALICI silinir. Denetim kaydi okunabilir kalir: `actor_email`
-    # ayrica saklandigi icin `user_id` NULL'a dusse de kimin yaptigi bellidir.
+    # The user is deleted PERMANENTLY. The audit record stays readable: since
+    # `actor_email` is stored separately, who did it is known even if `user_id` becomes NULL.
     USER_DELETE = "user.delete"
     PROJECT_CREATE = "project.create"
     PROJECT_UPDATE = "project.update"
     PROJECT_DELETE = "project.delete"
-    # Arsiv veri silmez ve geri alinabilir; eskiden `project.delete` (change=archive)
-    # olarak yaziliyordu ve denetimde silme gibi gorunuyordu.
+    # Archive does not delete data and can be undone; it used to be written as
+    # `project.delete` (change=archive) and looked like a deletion in the audit log.
     PROJECT_ARCHIVE = "project.archive"
     PROJECT_UNARCHIVE = "project.unarchive"
     PROJECT_MEMBER_ADD = "project.member_add"
     PROJECT_MEMBER_REMOVE = "project.member_remove"
-    # RBAC (0037) islemleri once duz metin yaziliyordu: `known_actions`'ta
-    # olmadiklari icin denetim filtresinde ancak bir kayit olusunca, cevirisiz
-    # ham anahtarla gorunuyorlardi. Burada tanimli olmayan islem yazilmamali.
+    # RBAC (0037) actions used to be written as plain text: since they were not in
+    # `known_actions`, they showed up in the audit filter only once a record existed,
+    # as a raw untranslated key. An action not defined here must not be written.
     PROJECT_MEMBER_ROLE_CHANGE = "project.member_role_change"
     PROJECT_ACCESS_DENIED = "project.access_denied"
     PERMISSION_DENIED = "permission.denied"
@@ -71,8 +71,8 @@ class AuditAction:
     DATASET_DELETE = "dataset.delete"
     DATASET_CLASSIFICATION_CHANGE = "dataset.classification_change"
     DATASET_DOWNLOAD_URL = "dataset.download_url"
-    # `restricted` veri setinin ICERIGINE erisim (kilavuz 5.4): onizleme ve
-    # etiketleme gorevi/ses yonlendirmesi gibi diger okuma yollari.
+    # Access to the CONTENT of a `restricted` dataset (guide 5.4): preview and
+    # other read paths such as labeling task/audio routing.
     DATASET_PREVIEW = "dataset.preview"
     DATASET_ACCESS = "dataset.restricted_access"
     DATASET_IMPORT = "dataset.import"
@@ -87,16 +87,16 @@ class AuditAction:
     TRAINING_JOB_DELETE = "training_job.delete"
     JOB_RETRY = "training_job.retry"
     CHECKPOINT_DELETE = "checkpoint.delete"
-    # Kaydi hic olusmamis checkpoint nesnelerinin onayli temizligi.
+    # Approved cleanup of checkpoint objects that never got a record.
     STORAGE_PURGE_UNREGISTERED = "storage.purge_unregistered"
     MODEL_VERSION_CREATE = "model_version.create"
     MODEL_PROMOTE = "model_version.promote"
     MODEL_PROMOTE_OVERRIDE = "model_version.promote_override"
     MODEL_ARCHIVE = "model_version.archive"
-    # `validated` ve `draft` gecisleri de denetime yazilir. Eskiden bunlar
-    # MODEL_ARCHIVE olarak kaydediliyordu: kayit "arsivlendi" diyordu ama
-    # model dogrulanmisti. Denetim kaydinin yanlis olmasi, olmamasindan
-    # daha kotudur.
+    # `validated` and `draft` transitions are also written to the audit log. They
+    # used to be recorded as MODEL_ARCHIVE: the record said "archived" but the
+    # model had been validated. A wrong audit record is worse than a missing
+    # one.
     MODEL_STATUS_CHANGE = "model_version.status_change"
     MODEL_DELETE = "model_version.delete"
     MODEL_DECLARATIONS_UPDATE = "model_version.declarations_update"
@@ -108,17 +108,17 @@ class AuditAction:
     MODEL_DOSSIER_EXPORT = "model_version.dossier_export"
     EXPORT_CREATE = "export.create"
     EXPORT_CANCEL = "export.cancel"
-    # Export ciktilari (MinIO) ve kayitlari kalici olarak silinir.
+    # Export outputs (MinIO) and their records are deleted permanently.
     EXPORT_DELETE = "export.delete"
     DOWNLOAD_URL = "artifact.download_url"
     EVALUATION_CREATE = "evaluation.create"
     EVALUATION_CANCEL = "evaluation.cancel"
-    # Set, kosulari, metrikleri ve kosu dosyalari (MinIO) kalici silinir.
+    # The set, its runs, metrics and run files (MinIO) are deleted permanently.
     EVALUATION_SUITE_DELETE = "evaluation_suite.delete"
     LABEL_PROJECT_CREATE = "label_project.create"
     LABEL_EXPORT = "label_project.export"
     LABEL_IMPORT = "label_project.import"
-    # Kimlik bilgisi islemleri: degerin kendisi ASLA detay'a yazilmaz.
+    # Credential actions: the value itself is NEVER written to detail.
     AUDIT_EXPORT = "audit.export"
     AUDIT_RETENTION_PURGE = "audit.retention_purge"
     WEBHOOK_CREATE = "webhook.create"
@@ -126,11 +126,11 @@ class AuditAction:
     WEBHOOK_DELETE = "webhook.delete"
     CREDENTIAL_SET = "credential.set"
     CREDENTIAL_CLEAR = "credential.clear"
-    # Kayitli token gercek servise karsi sinandi (deger yazilmaz).
+    # A stored token was tested against the real service (value not written).
     CREDENTIAL_TEST = "credential.test"
     BASE_MODEL_IMPORT = "base_model.import"
     BASE_MODEL_DELETE = "base_model.delete"
-    # Tarayicidan model yuklemesi basladi (dosya adi ve boyut; icerik degil).
+    # A model upload from the browser started (file name and size; not content).
     LOCAL_MODEL_UPLOAD = "local_model_upload.start"
     RAG_CORPUS_CREATE = "rag_corpus.create"
     RAG_CORPUS_DELETE = "rag_corpus.delete"
@@ -139,7 +139,7 @@ class AuditAction:
     RAG_QUERY_SET_CREATE = "rag_query_set.create"
     RAG_EVALUATION_CREATE = "rag_evaluation.create"
     RAG_EVALUATION_CANCEL = "rag_evaluation.cancel"
-    # Gelistirme amacli cikarim oturumu (kurumlara servis degil).
+    # Inference session for development purposes (not serving to organisations).
     INFERENCE_SESSION_START = "inference_session.start"
     INFERENCE_SESSION_STOP = "inference_session.stop"
     INFERENCE_SESSION_DELETE = "inference_session.delete"
@@ -148,11 +148,11 @@ class AuditAction:
 
 
 def known_actions() -> list[str]:
-    """`AuditAction` uzerinde tanimli tum islemler, tanim sirasiyla.
+    """All actions defined on `AuditAction`, in definition order.
 
-    Arayuz filtre listesini bu fonksiyondan alir. Elle tutulan bir kopya
-    kacinilmaz olarak geride kalir: yeni bir islem eklendiginde filtre
-    listesi guncellenmezse o kayitlar aranamaz hale gelir.
+    The UI takes its filter list from this function. A hand-kept copy
+    inevitably falls behind: if the filter list is not updated when a new
+    action is added, those records become unsearchable.
     """
     return [
         value
@@ -194,12 +194,12 @@ async def record_audit(
 
 
 def _json_safe(payload: dict[str, Any]) -> dict[str, Any]:
-    """UUID/datetime gibi tipleri JSONB'ye yazilabilir hale getirir."""
+    """Makes types like UUID/datetime writable to JSONB."""
     return dict(json.loads(json.dumps(payload, default=str, ensure_ascii=False)))
 
 
 async def purge_expired(*, now: datetime | None = None) -> dict[str, Any]:
-    """`audit_retention_days` gunden eski kayitlari siler; 0 ise hicbir sey."""
+    """Deletes records older than `audit_retention_days` days; nothing if 0."""
     from datetime import timedelta
 
     from sqlalchemy import delete

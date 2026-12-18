@@ -37,15 +37,15 @@ const STATUS_OPTIONS = [
 
 const ACTIVE = new Set(['queued', 'preparing', 'running'])
 
-/** Karsilastirma sayfasi en fazla bu kadar kosu gosterir. */
+/** The comparison page shows at most this many runs. */
 const MAX_COMPARE = 5
 
 function StatusCell({ row }: { row: TrainingJob }) {
   const { t, i18n } = useTranslation()
   let detail: React.ReactNode = null
   if (row.status === 'failed') {
-    // Basarisiz kosuda asama ("Model yukleniyor") degil HATA gosterilir;
-    // eskiden kullanici bunun asama mi hata mi oldugunu anlayamiyordu.
+    // A failed run shows the ERROR, not the stage ("Model yukleniyor");
+    // the user used to be unable to tell whether it was a stage or an error.
     const code = row.error_code && `training.errorCodes.${row.error_code}`
     detail = (
       <span
@@ -76,8 +76,8 @@ export default function RunsPage() {
   const [params, setParams] = useSearchParams()
   const projectId = useUiStore((state) => state.activeProjectId)
   const canTrain = useAuthStore((state) => state.can('training:run', projectId))
-  // Durum filtresi URL'den de gelir: Panel'deki "basarisiz egitimleri
-  // goster" baglantisi filtreli listeyi acar.
+  // The status filter also comes from the URL: the "basarisiz egitimleri
+  // goster" link on the dashboard opens the filtered list.
   const [status, setStatusState] = useState(() => {
     const value = params.get('status') ?? ''
     return (STATUS_OPTIONS as readonly string[]).includes(value) ? value : ''
@@ -107,7 +107,7 @@ export default function RunsPage() {
       offset,
     },
     {
-      // Calisan is varken sik, yokken seyrek yoklanir.
+      // Polled often while a job is running, rarely otherwise.
       refetchInterval: (query) =>
         query.state.data?.items.some((item) => ACTIVE.has(item.status)) ? 8000 : 30_000,
     },
@@ -237,11 +237,11 @@ export default function RunsPage() {
           )
         }
       />
-      {/* Alt bosluk eklenmez: secim cubugu akis icinde yapiskandir (sticky) ve kendi
-          yerini kaplar. Eskiden her zaman 96 px bos alan kaliyordu. */}
+      {/* No bottom spacing is added: the selection bar is sticky in the flow and takes
+          its own space. 96 px of empty space used to always remain. */}
       <PageBody className="space-y-4">
-        {/* Etiketli filtreler: eskiden iki acilir liste de yalnizca "Tumu"
-            yaziyordu; hangisinin durum hangisinin sablon oldugu belli degildi. */}
+        {/* Labelled filters: both dropdowns used to say only "Tumu";
+            it was not clear which was status and which was template. */}
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1">
             <span className="label-caps">{t('insights.runs.status')}</span>
@@ -274,8 +274,8 @@ export default function RunsPage() {
               aria-label={t('insights.runs.template')}
             >
               <option value="">{t('insights.runs.allTemplates')}</option>
-              {/* Arayuz dilindeki ad: sunucu adi ASCII Turkce'dir ve Ingilizce
-                  arayuzde filtrede "Metin Siniflandirma" yaziyordu. */}
+              {/* Name in the UI language: the server name is ASCII Turkish and the
+                  English UI showed "Metin Siniflandirma" in the filter. */}
               {(templates ?? []).map((item) => (
                 <option key={item.key} value={item.key}>
                   {templateName(item)}
@@ -341,7 +341,7 @@ export default function RunsPage() {
           </Panel>
         )}
 
-        {/* Secim cubugu (Linear/MLflow kalibi): dugme ne olacagini soyler. */}
+        {/* Selection bar (Linear/MLflow pattern): the button says what will happen. */}
         {selected.size > 0 && (
           <div
             role="region"

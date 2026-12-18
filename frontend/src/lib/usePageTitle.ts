@@ -2,12 +2,12 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 /**
- * Tarayici sekmesi basligi: "Sayfa adi · Urun adi".
+ * Browser tab title: "Page name · Product name".
  *
- * Eskiden `document.title` hic degismiyordu: her sekme, gecmis ve yer imi
- * ayni sabit metni tasiyordu ve ekran okuyucu sayfa degisimini
- * duyuramiyordu. Rota duzeyinde (App.tsx) her sayfa icin bir baslik
- * verilir; dil degisince baslik da degisir.
+ * Previously `document.title` never changed: every tab, history entry and
+ * bookmark carried the same fixed text, and a screen reader could not announce
+ * a page change. Each page gets a title at the route level (App.tsx); when the
+ * language changes, the title changes too.
  */
 export const TITLE_SEPARATOR = ' · '
 

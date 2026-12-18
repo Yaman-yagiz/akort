@@ -1,17 +1,16 @@
-"""Degerlendirme her iki yolda da taban modeli cozmeli.
+"""Evaluation must resolve the base model on both paths.
 
-Canli yasandi: Faz 2 dogrulamasinda bir yargic kosusu
-"RuntimeError: Taban model referansi yok." ile dustu.
+It happened live: during Phase 2 verification a judge run failed with
+"RuntimeError: Taban model referansi yok.".
 
-Model versiyonu uzerinden degerlendirme yapildiginda taban model
-bulunuyordu; CHECKPOINT uzerinden yapildiginda bulunmuyordu. LoRA
-adaptoru tek basina bir model degildir - uzerine bindigi taban model
-olmadan yuklenemez. API 201 donuyor, is kuyruga giriyor ve konteyner
-dusuyordu.
+When evaluating via a model version the base model was found; via a
+CHECKPOINT it was not. A LoRA adapter is not a model on its own - it cannot be
+loaded without the base model it sits on. The API returned 201, the job was
+queued and the container failed.
 
-Ayni hata sinifi Faz 0'da `resume_from_checkpoint_id` icin de
-gorulmustu: bir kod yolunda olan cozumun kardesinde olmamasi. Bu test
-iki yolu birbirine BAGLAR.
+The same bug class was seen in Phase 0 for `resume_from_checkpoint_id`: a fix
+present in one code path but missing from its sibling. This test TIES the two
+paths together.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ SOURCE = Path(evaluation_runner.__file__).read_text(encoding="utf-8")
 
 
 def _spec_builder() -> ast.FunctionDef:
-    """Spec'i kuran fonksiyonun AST'si."""
+    """The AST of the function that builds the spec."""
     tree = ast.parse(SOURCE)
     for node in ast.walk(tree):
         if isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef) and "base_model_ref" in {
@@ -40,11 +39,11 @@ def _spec_builder() -> ast.FunctionDef:
 
 
 def test_both_branches_resolve_the_base_model() -> None:
-    """`base_model_ref` HER IKI dalda da atanmali.
+    """`base_model_ref` must be assigned in BOTH branches.
 
-    Metin araması degil, AST uzerinde dal karsilastirmasi yapilir:
-    `if eval_run.model_version_id: ... elif eval_run.checkpoint_id: ...`
-    yapisinin iki govdesinde de atama aranir.
+    Not a text search but a branch comparison on the AST: the assignment is
+    looked for in both bodies of the
+    `if eval_run.model_version_id: ... elif eval_run.checkpoint_id: ...` structure.
     """
     builder = _spec_builder()
     branch: ast.If | None = None
@@ -75,9 +74,9 @@ def test_both_branches_resolve_the_base_model() -> None:
 
 
 def test_the_checkpoint_branch_walks_the_run_and_job_chain() -> None:
-    """Zincir: checkpoint -> run -> job -> base_model_id.
+    """Chain: checkpoint -> run -> job -> base_model_id.
 
-    Checkpoint dogrudan bir taban model TASIMAZ; zincir yurunmeli.
+    A checkpoint does NOT CARRY a base model directly; the chain must be walked.
     """
     source = inspect.getsource(evaluation_runner)
     checkpoint_section = source.split("elif eval_run.checkpoint_id:", 1)[1]

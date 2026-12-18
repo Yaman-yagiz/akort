@@ -24,7 +24,7 @@ import type { ModelVersionDetail, PromoteGateResult } from '@/lib/types'
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options)
 
-/** Canli terfi kapisinin dondurdugu eksik kodlari (taslak versiyon, BUG-ui-7). */
+/** The missing codes returned by the live promote gate (draft version, BUG-ui-7). */
 const GAPS = [
   'declarations.intended_use',
   'declarations.acceptable_use_policy',
@@ -107,7 +107,8 @@ describe('Terfi kapisi diyalogu', () => {
       `/app/runs/${JOB_ID}?tab=report`,
     )
 
-    // Beyanlar ayni sayfanin Uyum dosyasi sekmesinde: diyalog kapanir, sekme acilir.
+    // The declarations are in the Compliance file tab of the same page: the dialog closes,
+    // the tab opens.
     await userEvent.click(
       within(gaps).getByRole('button', { name: t('models.gateGaps.open.declarations') }),
     )
@@ -121,8 +122,8 @@ describe('Terfi kapisi diyalogu', () => {
   })
 
   it('kapi gerekcesi sunucunun kodlu cumlelerinden arayuz dilinde kurulur', async () => {
-    // Sunucu gerekceyi ASCII Turkce yazar ("Uyum dosyasi eksik (1a, 2c); ...");
-    // Ingilizce arayuzde de Turkce gorunuyordu.
+    // The server writes the justification in ASCII Turkish ("Uyum dosyasi eksik (1a, 2c); ...");
+    // it showed in Turkish in the English UI too.
     mount(
       makeVersion(),
       gateWithGaps({

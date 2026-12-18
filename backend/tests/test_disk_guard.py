@@ -1,18 +1,17 @@
-"""Disk koruyucusu DOGRU diski izlemeli.
+"""The disk guard must watch the RIGHT disk.
 
-Bulunan gercek hata: host ajani macOS dosya sistemini olcuyordu
-(`/Users/...`, 995 GB, %51) ve olcum "guvenilir" isaretliydi. Ama
-PostgreSQL, MinIO ve checkpoint'ler Docker VM'inin 63 GB'lik sanal
-diskinde yasiyor. Test sirasinda o disk doldu:
+The real bug found: the host agent measured the macOS file system
+(`/Users/...`, 995 GB, 51%) and the measurement was marked "reliable". But
+PostgreSQL, MinIO and the checkpoints live on the Docker VM's 63 GB virtual
+disk. That disk filled up during testing:
 
   postgres  FATAL: could not write lock file "postmaster.pid":
             No space left on device
   redis     MISCONF ... unable to persist to disk
-  worker    oldu, API 500 vermeye basladi
+  worker    died, the API started returning 500
 
-Platform bu sure boyunca diskin %51 dolu ve esigin ALTINDA oldugunu
-raporluyordu. Guvenilir bir olcum, YANLIS DISKIN olcumu oldugunda ise
-yaramaz.
+All that time the platform reported the disk as 51% full and BELOW the
+threshold. A reliable measurement is useless when it measures the WRONG DISK.
 """
 
 from __future__ import annotations
@@ -37,7 +36,7 @@ def _status(**kw) -> DiskStatus:
 
 
 def test_the_guard_reports_every_disk_it_looked_at() -> None:
-    """Tek bir sayi gostermek yaniltiyordu; hepsi yanit icinde."""
+    """Showing a single number was misleading; all of them are in the response."""
     status = _status(
         measurements=[
             {"role": "veri", "source": "container", "path": "/data", "used_percent": 98.0},
@@ -50,7 +49,7 @@ def test_the_guard_reports_every_disk_it_looked_at() -> None:
 
 
 def test_the_decision_uses_the_tightest_disk_not_the_friendliest() -> None:
-    """Koruyucunun isi HERHANGI bir ilgili disk dolmadan durdurmaktir."""
+    """The guard's job is to stop before ANY relevant disk fills up."""
     source = inspect.getsource(__import__("app.services.disk", fromlist=["disk"]).disk_status)
     assert "max(measurements" in source
     assert "used_percent" in source
@@ -66,10 +65,10 @@ def test_an_empty_disk_does_not_trip_it() -> None:
 
 
 def test_the_data_disk_is_always_measured() -> None:
-    """Host ajani olsa DA verinin yazildigi yer olculmeli.
+    """Where the data is written must be measured EVEN with a host agent.
 
-    Eski kod host ajani varsa konteyner olcumune HIC bakmiyordu
-    (`if primary is not None: ... else: shutil.disk_usage(...)`).
+    The old code NEVER looked at the container measurement when a host agent
+    existed (`if primary is not None: ... else: shutil.disk_usage(...)`).
     """
     from app.services import disk
 

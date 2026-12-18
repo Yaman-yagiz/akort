@@ -1,15 +1,15 @@
-# Reprodüksiyon Paketi
+# Reproduction Package
 
-Her `TrainingRun`, tek bir artifact olarak paketlenmiş şu bilgileri taşır
-(`TrainingRun.repro_json` + MinIO'da `runs/{run_id}/repro/`):
+Every `TrainingRun` carries the following information, packaged as a single artifact
+(`TrainingRun.repro_json` + `runs/{run_id}/repro/` in MinIO):
 
 ```
-repro/repro.json       tüm bilgiler (aşağıdaki yapı)
-repro/config.json      çözümlenmiş tam konfigürasyon
-repro/pip-freeze.txt   konteyner içinden alınan pip freeze çıktısı
+repro/repro.json       all information (structure below)
+repro/config.json      full resolved configuration
+repro/pip-freeze.txt   pip freeze output taken inside the container
 ```
 
-## `repro.json` yapısı
+## `repro.json` structure
 
 ```json
 {
@@ -17,7 +17,7 @@ repro/pip-freeze.txt   konteyner içinden alınan pip freeze çıktısı
   "template": {"key": "llm-sft-lora", "version": "1"},
   "git": {"commit": "abc123", "dirty": false, "branch": "main"},
   "image_ref": "akort/training-llm-sft-lora:1",
-  "config": { "...çözümlenmiş tam config..." },
+  "config": { "...full resolved config..." },
   "seed": 42,
   "deterministic": false,
   "library_versions": {
@@ -38,34 +38,34 @@ repro/pip-freeze.txt   konteyner içinden alınan pip freeze çıktısı
 }
 ```
 
-## Bir run'ı yeniden üretmek
+## Reproducing a run
 
-1. `git checkout <commit>` (paket `dirty: true` diyorsa çalışma ağacı temiz değildi;
-   birebir yeniden üretim garanti edilemez).
-2. `docker pull` / `make build-training` ile aynı `image_ref`'i hazırlayın.
-3. `dataset.content_hash` ve `split_hash` ile aynı veri seti versiyonunu seçin.
-   Hash'ler eşleşmiyorsa veri değişmiştir.
-4. `config.json`'u yeni bir job'a aynen verin (`seed` dâhil).
-5. `deterministic: true` ile çalıştırılmışsa `torch.use_deterministic_algorithms` açıktı;
-   bu, sonuçların bit düzeyinde yeniden üretilebilirliğini artırır ama eğitimi yavaşlatır.
+1. `git checkout <commit>` (if the package says `dirty: true`, the working tree was not
+   clean; an exact reproduction cannot be guaranteed).
+2. Prepare the same `image_ref` with `docker pull` / `make build-training`.
+3. Select the same dataset version by `dataset.content_hash` and `split_hash`. If the
+   hashes do not match, the data has changed.
+4. Give `config.json` to a new job as is (including `seed`).
+5. If it was run with `deterministic: true`, `torch.use_deterministic_algorithms` was on;
+   this improves bit-level reproducibility of the results but slows training down.
 
-## Karşılaştırma uyarıları
+## Comparison warnings
 
-Deney karşılaştırması (`GET /api/v1/runs/compare`, `services/comparison.py`)
-run'ların veri hash'lerini karşılaştırır ve iki alan döndürür:
+The experiment comparison (`GET /api/v1/runs/compare`, `services/comparison.py`)
+compares the runs' data hashes and returns two fields:
 
-- `same_data`: bütün run'ların `content_hash`'i aynı. `false` ise run'lar farklı veri
-  setleri kullanmış, karşılaştırma yanıltıcı.
-- `same_split`: `content_hash` ile `split_hash` ikilisi de aynı. `false` ise metrikler
-  doğrudan karşılaştırılamaz.
+- `same_data`: all runs have the same `content_hash`. If `false`, the runs used
+  different datasets and the comparison is misleading.
+- `same_split`: the `content_hash` and `split_hash` pair is also the same. If `false`,
+  the metrics cannot be compared directly.
 
-Hash'i kayıtlı olmayan bir run varsa ikisi de `false` döner. Karşılaştırma ekranı
-`same_split` değerini bir rozetle gösterir.
+If a run has no recorded hash, both return `false`. The comparison screen shows the
+`same_split` value with a badge.
 
-## Sınırlar
+## Limits
 
-- GPU kernel'lerindeki atomik toplama sırası nedeniyle, `deterministic` kapalıyken aynı
-  seed bile bit düzeyinde aynı sonucu vermez. Metrik seviyesinde tekrarlanabilirlik
-  beklenir, bit düzeyinde değil.
-- `pip freeze` konteyner içinden alınır; base image güncellenirse sürümler kayabilir.
-  Bu yüzden `image_ref` etiketleri sabittir (`:1`), `latest` kullanılmaz.
+- Because of the order of atomic additions in GPU kernels, even the same seed does not
+  give a bit-identical result while `deterministic` is off. Reproducibility is expected
+  at the metric level, not at the bit level.
+- `pip freeze` is taken inside the container; if the base image is updated, versions can
+  drift. So `image_ref` tags are fixed (`:1`); `latest` is not used.

@@ -45,9 +45,9 @@ export default function EvaluationsPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const projectId = useUiStore((state) => state.activeProjectId)
-  // Set kurmak, gold isaretlemek ve degerlendirme baslatmak `evaluation:run`.
+  // Creating a set, marking gold and starting an evaluation need `evaluation:run`.
   const canEvaluate = useAuthStore((state) => state.can('evaluation:run', projectId))
-  // Test seti silme `evaluation:delete` (bakimci, sahip, yonetici).
+  // Deleting a test set needs `evaluation:delete` (maintainer, owner, admin).
   const isAdmin = useAuthStore((state) => state.can('evaluation:delete'))
   const [suiteToDelete, setSuiteToDelete] = useState<EvaluationSuite | null>(null)
   const [deletingSuite, setDeletingSuite] = useState(false)
@@ -82,7 +82,7 @@ export default function EvaluationsPage() {
   async function toggleGold(suite: EvaluationSuite) {
     setGoldBusy(suite.id)
     try {
-      // Baska bir set gold yapilinca eskisi kendiliginden gold olmaktan cikar.
+      // When another set is made gold, the old one stops being gold automatically.
       await api.post(`/v1/evaluation-suites/${suite.id}/gold`, undefined, {
         is_gold: !suite.is_gold,
       })
@@ -112,7 +112,7 @@ export default function EvaluationsPage() {
     }
   }
 
-  // Degerlendirme diyalogundan "set yok" yoluyla gelinir: ?newSuite=1.
+  // Reached from the evaluation dialog via the "no set" path: ?newSuite=1.
   const newSuiteRequested = searchParams.get('newSuite') === '1'
   useEffect(() => {
     if (!newSuiteRequested) return
@@ -128,12 +128,12 @@ export default function EvaluationsPage() {
 
   const columns: Column<EvaluationRunSummary>[] = [
     {
-      // Neyin degerlendirildigi (UX-8): versiyon adi, yoksa checkpoint.
+      // What is being evaluated (UX-8): the version name, otherwise the checkpoint.
       key: 'target',
       header: t('flows.evaluations.target'),
       cell: (row) =>
         row.inference_session_id || row.target_json?.kind === 'inference_session' ? (
-          // Oturum hedefi: ad olusturma anindaki kimlikten ("oturum · model").
+          // Session target: from the identity at creation time ("session · model").
           <span className="inline-flex items-center gap-1.5">
             <Badge tone="info">{t('flows.evaluations.sessionTarget')}</Badge>
             <span className="font-mono text-xs text-ink">{row.model_name ?? '—'}</span>
@@ -209,8 +209,8 @@ export default function EvaluationsPage() {
           baseline: 'majority',
           tpr_operating_points: [0.9, 0.95, 0.99],
           error_analysis_top_n: 50,
-          // Bolum, ornek sayisi, sistem istemi, alt grup ve yargic (eskiden
-          // yalnizca API'deydi).
+          // Split, sample count, system prompt, subgroup and judge (these used to be
+          // only in the API).
           ...buildSuiteConfig(taskType, settings),
         },
         is_gold: isGold,
@@ -289,7 +289,7 @@ export default function EvaluationsPage() {
                         variant="ghost"
                         className="text-danger hover:bg-danger/10"
                         aria-label={t('evaluations.deleteSuite')}
-                        // Gold set silinmez: terfi kapisi ona bakar. Neden yazilir.
+                        // A gold set is not deleted: the promote gate uses it. The reason is shown.
                         title={
                           suite.is_gold
                             ? t('evaluations.deleteGoldBlocked')

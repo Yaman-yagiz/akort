@@ -1,35 +1,38 @@
-"""Is hata ozetleri: kararli kod, ozet cumlesi ve AYRI ham cikti.
+"""Job failure summaries: a stable code, a summary sentence and SEPARATE raw output.
 
-Neden var
----------
-Egitim, degerlendirme, disa aktarim ve retrieval islerinin `error_message`
-alani iki seyi tek metinde tasiyordu: sunucunun ASCII Turkce OZET cumlesi
-("Egitim calisma zamani hatasiyla sonlandi.") ve konteynerin ya da betigin
-HAM ciktisi ("--- son cikti ---" ayiricisindan sonrasi, yigin izi). Ingilizce
-arayuzde ozet Turkce gorunuyor, cikti da ozetle ayni paragrafta akiyordu.
+Why it exists
+-------------
+The `error_message` field of training, evaluation, export and retrieval jobs
+carried two things in one text: the server's ASCII Turkish SUMMARY sentence
+("Egitim calisma zamani hatasiyla sonlandi.") and the RAW output of the container
+or script (everything after the "--- son cikti ---" separator, a stack trace). In
+the English UI the summary showed up in Turkish, and the output ran on in the same
+paragraph as the summary.
 
-Sozlesme
+Contract
 --------
-API her isin yanina `failure: {code, message, detail, output}` koyar:
+The API puts `failure: {code, message, detail, output}` next to every job:
 
-  - `code`: ozet cumlesinin kararli kodu; arayuz metni
-    `jobFailure.<kod>` anahtarindan kurar.
-  - `message`: ayni cumlenin ASCII Turkce hali (ceviri yoksa gosterilir).
-  - `detail`: cumlenin sayilari (`exit_code`, `signal`...) ve `variant`.
-  - `output`: ham cikti (yigin izi, betigin bildirdigi hata, konteyner
-    ciktisinin sonu). CEVRILMEZ; arayuz onu ayri bir blokta oldugu gibi
-    gosterir.
+  - `code`: the stable code of the summary sentence; the UI builds the text
+    from the `jobFailure.<code>` key.
+  - `message`: the ASCII Turkish form of the same sentence (shown if there is no
+    translation).
+  - `detail`: the sentence's numbers (`exit_code`, `signal`...) and `variant`.
+  - `output`: the raw output (stack trace, the error the script reported, the
+    tail of the container output). NOT TRANSLATED; the UI shows it as is in a
+    separate block.
 
-`error_message` DEGISMEZ: API istemcileri onu okumaya devam eder.
+`error_message` DOES NOT CHANGE: API clients keep reading it.
 
-Neden kolon degil de okuma aninda
+Why at read time and not a column
 ---------------------------------
-Kod, yazicilarin (runner, orphan, export/degerlendirme/retrieval
-yurutuculeri, saglayicilar) kullandigi AYNI cumlelerden cikarilir. Boylece
-bu degisiklikten ONCE basarisiz olmus isler de cevrilir; yeni bir kolon eski
-kayitlarda bos kalirdi. Yazicilardan birine yeni bir sabit cumle eklenirse
-`tests/test_server_text_contract.py` onu burada tanimlamayi zorlar: aksi
-halde cumle "ham cikti" sanilir ve ozet isin genel koduna duser.
+The code is derived from the SAME sentences the writers use (runner, orphan,
+export/evaluation/retrieval executors, providers). That way jobs that failed
+BEFORE this change are translated too; a new column would stay empty on old
+records. If a new fixed sentence is added to one of the writers,
+`tests/test_server_text_contract.py` forces it to be defined here: otherwise the
+sentence is taken for "raw output" and the summary falls back to the job's
+generic code.
 """
 
 from __future__ import annotations
@@ -49,15 +52,15 @@ RAG_EVALUATION = "rag_evaluation"
 INFERENCE = "inference"
 KINDS = (TRAINING, EVALUATION, EXPORT, RAG_INDEX, RAG_EVALUATION, INFERENCE)
 
-# Ozet ile konteyner ciktisini ayiran, yazicilarin kullandigi ayiricilar
+# Separators the writers use between the summary and the container output
 # (evaluation_runner._failure_detail, rag_runner.failure_message).
 OUTPUT_MARKERS = (
     "\n\n--- son cikti ---\n",
     "\n--- konteyner ciktisinin sonu ---\n",
 )
-# runner.failure_message: saglayicinin cumlesi + betigin bildirdigi hata.
+# runner.failure_message: the provider's sentence + the error the script reported.
 REPORTED_MARKER = " Betigin bildirdigi hata: "
-# rag_runner.failure_message: ciktidaki son istisna satiri, en basta.
+# rag_runner.failure_message: the last exception line of the output, at the very start.
 ROOT_CAUSE_PREFIX = "Kok neden: "
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
@@ -65,12 +68,12 @@ _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 @dataclass(frozen=True, slots=True)
 class Sentence:
-    """Bir yazicinin kurdugu sabit ozet cumlesi.
+    """A fixed summary sentence built by a writer.
 
-    `template`teki `{ad}` yer tutuculari tam sayidir ve `detail`e gecer.
-    `summary` verilmisse cumle bir ONEKTIR: arkasindan gelen metin ham
-    ciktidir ("Egitim konteyneri baslatilamadi: <istisna>"); ozetin kendisi
-    `summary`dir.
+    The `{name}` placeholders in `template` are integers and go into `detail`.
+    If `summary` is given, the sentence is a PREFIX: the text after it is raw
+    output ("Egitim konteyneri baslatilamadi: <exception>"); the summary itself
+    is `summary`.
     """
 
     code: str
@@ -79,7 +82,7 @@ class Sentence:
 
     @property
     def text(self) -> str:
-        """Yer tutucusuz ozet cumlesi; yer tutuculu cumlede bos."""
+        """Summary sentence without placeholders; empty for a sentence with placeholders."""
         if self.summary is not None:
             return self.summary
         return "" if _PLACEHOLDER.search(self.template) else self.template
@@ -96,15 +99,15 @@ def _compile(sentence: Sentence) -> re.Pattern[str]:
     return re.compile(pattern, re.S)
 
 
-# Saglayici sozlesmesi (compute/base.EXIT_CODE_TO_ERROR): canli okunur.
+# Provider contract (compute/base.EXIT_CODE_TO_ERROR): read live.
 PROVIDER_SENTENCES = tuple(Sentence(code, message) for code, message in EXIT_CODE_TO_ERROR.values())
 
 SENTENCES: tuple[Sentence, ...] = (
     *PROVIDER_SENTENCES,
-    # compute/base.host_oom_message: konteyner host RAM'ini asti (OOMKilled)
+    # compute/base.host_oom_message: the container exceeded host RAM (OOMKilled)
     Sentence("host_oom", HOST_OOM_LIMIT_MESSAGE),
     Sentence("host_oom_unlimited", HOST_OOM_MESSAGE),
-    # compute/local_process.outcome_for_exit (iptal ve sinyal ayrintisi)
+    # compute/local_process.outcome_for_exit (cancellation and signal detail)
     Sentence(
         "cancel_forced",
         "Egitim iptal edildi ancak surec temiz cikis yapmadi ({grace_seconds} sn icinde "
@@ -124,7 +127,7 @@ SENTENCES: tuple[Sentence, ...] = (
     ),
     Sentence("killed_by_signal", "Egitim sureci sinyal {signal} ile sonlandi."),
     Sentence("process_not_found", "Process bulunamadi."),
-    # compute/mock (DEMO kosulari)
+    # compute/mock (DEMO runs)
     Sentence("cancelled", "Mock calistirma iptal edildi."),
     Sentence("process_not_found", "Run bulunamadi."),
     # workers/runner, services/orphan, services/training_jobs
@@ -147,8 +150,8 @@ SENTENCES: tuple[Sentence, ...] = (
         "Egitim tamamlandi ancak son-islem adimlari basarisiz oldu. Etkilenen adim(lar): ",
         summary="Egitim tamamlandi ancak son-islem adimlari basarisiz oldu.",
     ),
-    # workers/supervision: kosucusu kesilen ya da sahipsiz kalan is
-    # (cumleler oradaki sabitlerle AYNI; test_supervision ikisini esitler).
+    # workers/supervision: a job whose runner was cut off or that was left orphaned
+    # (the sentences are the SAME as the constants there; test_supervision checks both).
     Sentence(
         "worker_stopped",
         "Worker durduruldu (yeniden baslatma ya da guncelleme); egitim yarida kesildi. "
@@ -191,7 +194,7 @@ SENTENCES: tuple[Sentence, ...] = (
         "job_runner_error",
         "Isin kosucusu beklenmedik bir hatayla durdu; is durduruldu. Yeniden baslatin.",
     ),
-    # workers/inference_runner: cikarim oturumu
+    # workers/inference_runner: inference session
     Sentence(
         "inference_launch_failed",
         "Cikarim motoru baslatilamadi: ",
@@ -209,21 +212,21 @@ SENTENCES: tuple[Sentence, ...] = (
         "inference_crashed",
         "Cikarim motoru calisirken kapandi. Ayrinti icin motorun ciktisina bakin.",
     ),
-    # workers/inference_benchmark: kapasite olcumu
+    # workers/inference_benchmark: capacity measurement
     Sentence("inference_benchmark_not_ready", "Olcum baslarken oturum hazir degildi."),
     Sentence(
         "inference_benchmark_no_success",
         "Hicbir istek basarili olmadi: ",
         summary="Hicbir istek basarili olmadi.",
     ),
-    # workers/instruction_probe: talimat izleme sinamasi
+    # workers/instruction_probe: instruction-following probe
     Sentence("inference_probe_not_ready", "Oturum hazir degil; sinama baslatilamadi."),
     Sentence("inference_probe_no_answer", "Hicbir sinama yanit alamadi; motorun ciktisina bakin."),
     # workers/evaluation_runner
     Sentence("evaluation_failed", "Degerlendirme basarisiz oldu."),
     # services/evaluation.mark_cancelled
     Sentence("evaluation_cancelled", "Degerlendirme kullanici tarafindan iptal edildi."),
-    # services/rag: RAG indeksleme ve degerlendirmesi iptali
+    # services/rag: cancellation of RAG indexing and its evaluation
     Sentence("rag_index_cancelled", "Indeksleme kullanici tarafindan iptal edildi."),
     Sentence(
         "rag_evaluation_cancelled", "Retrieval degerlendirmesi kullanici tarafindan iptal edildi."
@@ -244,13 +247,13 @@ SENTENCES: tuple[Sentence, ...] = (
 )
 
 # workers/rag_runner: "{purpose} konteyneri {kod} koduyla sonlandi: {neden}."
-# Is adi ve neden de ASCII Turkcedir; ikisi de koda cevrilir.
+# The job name and reason are ASCII Turkish too; both are mapped to codes.
 RAG_STAGES = {
     "Indeksleme": "indexing",
     "Degerlendirme (sorgu gomme)": "query_embedding",
     "Degerlendirme (yeniden siralama)": "reranking",
 }
-# rag_runner._EXIT_REASONS'in tersi (sozlesme testi ikisini esitler).
+# Inverse of rag_runner._EXIT_REASONS (the contract test checks they match).
 RAG_EXIT_REASONS = {
     "calisma zamani hatasi": "runtime",
     "bellek yetersiz (OOM)": "oom",
@@ -261,9 +264,9 @@ _RAG_EXIT = re.compile(
     re.S,
 )
 
-# Cumlesi olmayan (ham metinli) kayitlarin ozeti, isin HATA KODUNDAN.
-# Ornek: betigin bildirdigi hata tek basina `error_message`tir; ozet
-# `error_code`dan (runtime, data_error...) gelir.
+# Summary for records without a sentence (raw text), from the job's ERROR CODE.
+# Example: the error the script reported is the whole `error_message` on its own;
+# the summary comes from `error_code` (runtime, data_error...).
 FALLBACK_TEXT = {
     "data_error": "Egitim betigi bir veri hatasi bildirdi.",
     "non_finite_loss": (
@@ -277,7 +280,7 @@ FALLBACK_TEXT = {
     "inference_failed": "Cikarim oturumu basarisiz oldu.",
 }
 
-# Is turu -> (genel kod, {isin hata kodu: ozet kodu}).
+# Job kind -> (generic code, {job error code: summary code}).
 FALLBACK_BY_KIND: dict[str, tuple[str, dict[str, str]]] = {
     TRAINING: (
         "training_failed",
@@ -319,7 +322,7 @@ def _patterns() -> tuple[tuple[Sentence, re.Pattern[str]], ...]:
 
 
 def code_text(code: str) -> str:
-    """Kodun ASCII Turkce ozet cumlesi (yer tutucusuz kodlar icin)."""
+    """The code's ASCII Turkish summary sentence (for codes without placeholders)."""
     for sentence in SENTENCES:
         if sentence.code == code and sentence.text:
             return sentence.text
@@ -327,7 +330,7 @@ def code_text(code: str) -> str:
 
 
 def produced_codes() -> dict[str, set[str]]:
-    """Sunucunun uretebildigi ozet kodlari -> `detail` alanlari (sozlesme icin)."""
+    """Summary codes the server can produce -> `detail` fields (for the contract)."""
     codes: dict[str, set[str]] = {}
     for sentence in SENTENCES:
         codes.setdefault(sentence.code, set()).update(_PLACEHOLDER.findall(sentence.template))
@@ -345,7 +348,7 @@ def _join(*parts: str | None) -> str | None:
 
 
 def recognize(head: str) -> tuple[str, str, dict[str, Any], str | None] | None:
-    """Ozet cumlesi -> (kod, cumle, detay, cumleden sonra kalan ham metin)."""
+    """Summary sentence -> (code, sentence, detail, raw text left after the sentence)."""
     for sentence, pattern in _patterns():
         found = pattern.fullmatch(head)
         if found is None:
@@ -360,8 +363,8 @@ def recognize(head: str) -> tuple[str, str, dict[str, Any], str | None] | None:
         reason = RAG_EXIT_REASONS.get(rag["reason"])
         if reason is not None:
             detail["variant"] = reason
-        # Saglayicinin ozgul mesaji (sinyal, iptal ayrintisi) cevrilmez;
-        # ham ciktinin basinda kalir.
+        # The provider's specific message (signal, cancellation detail) is not
+        # translated; it stays at the start of the raw output.
         return (
             f"rag_{RAG_STAGES[rag['stage']]}_exit",
             head,
@@ -374,7 +377,7 @@ def recognize(head: str) -> tuple[str, str, dict[str, Any], str | None] | None:
 def describe(
     kind: str, message: str | None, error_code: str | None = None
 ) -> dict[str, Any] | None:
-    """`error_message`in kodlu ozeti ve ham ciktisi; mesaj yoksa None."""
+    """Coded summary and raw output of `error_message`; None if there is no message."""
     text = (message or "").strip()
     if not text:
         return None
@@ -406,8 +409,8 @@ def describe(
             "output": _join(root_cause, rest, output),
         }
 
-    # Cumle taninmadi: metnin kendisi ham ciktidir (istisna, betigin
-    # bildirdigi hata). Ozet isin hata kodundan.
+    # The sentence was not recognised: the text itself is the raw output (exception,
+    # the error the script reported). The summary comes from the job's error code.
     fallback, by_code = FALLBACK_BY_KIND.get(kind, ("training_failed", {}))
     code = by_code.get(error_code or "", fallback)
     return {

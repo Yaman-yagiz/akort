@@ -29,7 +29,7 @@ import type { DatasetFile, DatasetVersion, Uuid } from '@/lib/types'
 
 const CHUNK_SIZE = 8 * 1024 * 1024
 
-/** Ses/gorsel manifestleri dosyalara isaret eder; ornek yalnizca manifesttir. */
+/** Audio/image manifests point to files; the sample is the manifest only. */
 const MEDIA_FORMATS = new Set(['asr-manifest', 'audio-classification', 'image-classification'])
 
 function baseName(filename: string): string {
@@ -37,13 +37,14 @@ function baseName(filename: string): string {
 }
 
 /**
- * Veri seti olusturma: dosya-once (R20).
+ * Dataset creation: file first (R20).
  *
- * Eskiden once format secilip sonra dosya yukleniyordu; yanlis secim ancak
- * yukleme bittikten sonra dogrulamada ortaya cikiyordu. Artik dosya
- * secilince ilk satirlardan format tespit edilir ve onizlenir; format
- * secimi tespitle dolar, kullanici degistirebilir. Her format icin ornek
- * dosya indirilebilir; split oranlarinin toplami canli dogrulanir.
+ * The format used to be chosen first and the file uploaded afterwards; a wrong
+ * choice only showed up in validation after the upload finished. Now, once a
+ * file is selected, the format is detected from the first rows and previewed;
+ * the format selection is filled by detection and the user can change it. A
+ * sample file can be downloaded for each format; the sum of the split ratios
+ * is validated live.
  */
 export default function DatasetCreatePage() {
   const { t } = useTranslation()
@@ -88,7 +89,7 @@ export default function DatasetCreatePage() {
 
   function handleDetection(result: FormatDetection | null) {
     setDetection(result)
-    // Kullanici formati elle sectiyse tespit onun ustune yazmaz.
+    // If the user picked the format by hand, detection does not overwrite it.
     if (result?.detected && !formatTouched) setFormat(result.detected)
   }
 
@@ -178,10 +179,10 @@ export default function DatasetCreatePage() {
     } catch (exception) {
       const message = exception instanceof ApiError ? exception.message : t('errors.unknown')
       if (createdId) {
-        // Veri seti kaydi olustu ama yukleme ya da dogrulama dustu. Formda
-        // kalip yeniden denemek ayni adla ikinci kayit isterdi ve sunucu
-        // `dataset_name_taken` ile reddederdi: kullanici sikisiyordu. Bos
-        // versiyonun Dosyalar sekmesinde dosya yeniden yuklenip dogrulanir.
+        // The dataset record was created but the upload or validation failed. Staying
+        // in the form and retrying would request a second record with the same name,
+        // and the server would reject it with `dataset_name_taken`: the user was stuck.
+        // The file is re-uploaded and validated in the Files tab of the empty version.
         toast('danger', t('datasets.createdUploadFailed'), message)
         navigate(`/app/datasets/${createdId}?tab=files`)
         return
@@ -254,8 +255,8 @@ export default function DatasetCreatePage() {
                 }}
               >
                 <option value="">{t('trainingForm.dataset.formatPlaceholder')}</option>
-                {/* Sablon adlari arayuz dilinde: sunucu adi ASCII Turkce'dir
-                    (Ingilizce arayuzde "Metin Siniflandirma" yaziyordu). */}
+                {/* Template names are in the UI language: the server name is ASCII Turkish
+                    (the English UI showed "Metin Siniflandirma"). */}
                 {formats.map((option) => (
                   <option key={option.format} value={option.format}>
                     {option.templates.length
@@ -422,7 +423,7 @@ export default function DatasetCreatePage() {
           </PanelBody>
         </Panel>
 
-        {/* Ret, uzun formun basinda degil basilan dugmenin ustunde gorunur. */}
+        {/* The rejection shows above the pressed button, not at the top of the long form. */}
         {error && <Alert tone="danger">{error}</Alert>}
         <div className="flex justify-end gap-2 pb-6">
           <Link to="/app/datasets">

@@ -4,10 +4,10 @@ import { ShortcutsDialog } from '@/components/domain/ShortcutsDialog'
 import { SHORTCUTS_OPEN_EVENT, createSequenceMatcher, isTypingTarget } from '@/lib/shortcuts'
 
 /**
- * Global klavye dinleyicisi: "?" kisayol penceresi, "g" + harf gezinme.
+ * Global keyboard listener: "?" shortcuts dialog, "g" + letter navigation.
  *
- * Yazma alanlarinda, degistirici tuslarla ve acik bir diyalog varken
- * calismaz; aksi halde arama kutusuna "g" yazmak sayfa degistirirdi.
+ * It does not act in text fields, with modifier keys or while a dialog is
+ * open; otherwise typing "g" into the search box would change the page.
  */
 export function KeyboardShortcuts() {
   const navigate = useNavigate()
@@ -18,7 +18,7 @@ export function KeyboardShortcuts() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
       if (isTypingTarget(event.target)) return
-      // Baska bir modal (palet, onay diyalogu) aciksa gezinme yapilmaz.
+      // If another modal (palette, confirm dialog) is open, no navigation happens.
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
         matcher.reset()
         return

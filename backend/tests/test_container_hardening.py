@@ -1,8 +1,9 @@
-"""P7: is konteyneri sikilastirmasinin GERCEK bir konteynerdeki etkisi.
+"""P7: the effect of job container hardening in a REAL container.
 
-Saglayicinin kullandigi secenekler (`job_container_hardening`) aynen bir
-alpine konteynerine uygulanir ve icerden olculur: yetkiler, yetki yukseltme,
-salt okunur kok, yazilabilir tmpfs'ler, surec tavani, ozel IPC ve /dev/shm.
+The options the provider uses (`job_container_hardening`) are applied as-is to
+an alpine container and measured from inside: capabilities, privilege
+escalation, read-only root, writable tmpfs mounts, process limit, private IPC
+and /dev/shm.
 """
 
 from __future__ import annotations
@@ -70,8 +71,8 @@ def test_the_hardening_holds_inside_a_real_container(monkeypatch: pytest.MonkeyP
     assert facts["nnp"] == "1", output
     assert facts["root"] == "salt-okunur", output
     assert facts["tmpfs"] == "yazilabilir", output
-    # Triton derledigi modulu ~/.triton/cache'ten yukler: noexec vLLM'i ve
-    # 4-bit egitimi dusuruyordu (Docker, `exec` yazilmazsa noexec ekler).
+    # Triton loads the module it compiles from ~/.triton/cache: noexec broke
+    # vLLM and 4-bit training (Docker adds noexec unless `exec` is written).
     assert facts["exec_/tmp"] == "evet", output
     assert facts["exec_/home/trainer"] == "evet", output
     assert facts["home_owner"] == "1000", output

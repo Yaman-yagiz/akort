@@ -1,9 +1,10 @@
-"""Dizi uzunlugu siniri modelden gelir, sabit sema degerinden degil (GitHub #3).
+"""The sequence length limit comes from the model, not a fixed schema value (GitHub #3).
 
-Eskiden tercih egitimi ve degerlendirme 4.096, kodlayicilar 512 token ile
-sabitti; uzun baglamli bir modelde "en fazla 4096 olmali" hatasi kuyruga almayi
-engelliyordu. Sema siniri artik yalnizca semayi korur; gercek sinir modelin
-baglamidir: causal LM'de uyari, mutlak konum tablolu kodlayicida hata.
+Previously preference training and evaluation were fixed at 4,096 tokens and
+encoders at 512; on a long-context model the "en fazla 4096 olmali" error
+blocked queueing. The schema limit now only guards the schema; the real limit
+is the model's context: a warning for causal LMs, an error for encoders with
+an absolute position table.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ def test_causal_templates_accept_long_contexts(template_key: str) -> None:
     from app.templates.common_config import CAUSAL_LM_MAX_SEQ_LENGTH
 
     assert _schema_max(template_key) == CAUSAL_LM_MAX_SEQ_LENGTH
-    # Issue'daki durum: tercih egitiminde 8K reddediliyordu.
+    # The case in the issue: 8K was rejected for preference training.
     config = get_template(template_key).config_model.model_validate({"max_seq_length": 16384})
     assert config.max_seq_length == 16384
 
@@ -100,7 +101,7 @@ def test_the_evaluator_clamps_an_encoder_to_its_tokenizer_limit() -> None:
 
     assert clamp(4096, SimpleNamespace(model_max_length=512), reporter) == 512
     assert "512 kullanildi" in logged[0]
-    # Tavan bildirmeyen tokenizer (transformers cok buyuk bir sayi yazar) sinirlamaz.
+    # A tokenizer that reports no ceiling (transformers writes a huge number) does not limit.
     assert clamp(4096, SimpleNamespace(model_max_length=int(1e30)), reporter) == 4096
     assert clamp(256, SimpleNamespace(model_max_length=512), reporter) == 256
     assert len(logged) == 1

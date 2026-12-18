@@ -1,12 +1,12 @@
-"""Canli: iki adimli dogrulama (TOTP) calisan API'ye karsi.
+"""Live: two-step verification (TOTP) against the running API.
 
-Kodlar bu dosyadaki BAGIMSIZ bir RFC 6238 uygulamasiyla uretilir (platformun
-`app/core/totp.py`'si kullanilmaz): gercek bir dogrulayici uygulamayla birlikte
-calisma boyle sinanir.
+Codes come from an INDEPENDENT RFC 6238 implementation in this file (the platform's
+`app/core/totp.py` is not used): this is how working with a real authenticator
+app is tested.
 
-Kendi QA kullanicilarini olusturur ve sonunda SILER; demo hesaplara dokunmaz.
-Rol zorunlulugu (`MFA_REQUIRED_ROLES`) canli kurulumu degistirmeden denenemez;
-`tests/test_mfa.py` kapsar.
+Creates its own QA users and DELETES them at the end; does not touch the demo accounts.
+The role requirement (`MFA_REQUIRED_ROLES`) cannot be tried without changing the live
+install; `tests/test_mfa.py` covers it.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import pytest
 
 from tests_live.conftest import API_URL, Api
 
-PASSWORD = "canli-mfa-parola-1"  # noqa: S105 - QA kullanicisinin test parolasi
+PASSWORD = "canli-mfa-parola-1"  # noqa: S105 - test password of the QA user
 
 
 def _code(secret: str, step: int) -> str:
@@ -37,10 +37,10 @@ def _code(secret: str, step: int) -> str:
 
 
 def fresh_code(secret: str, used: int | None) -> tuple[str, int]:
-    """Henuz kullanilmamis bir adimin kodu (simdiki ya da bir sonraki adim).
+    """The code of a step not used yet (the current or the next step).
 
-    Platform ayni adimi ikinci kez kabul etmez; gerekirse sonraki 30 sn'lik
-    pencere beklenir (gercek bir uygulamada kullanici da bekler).
+    The platform does not accept the same step twice; if needed, it waits for the
+    next 30 s window (in a real app the user waits too).
     """
     while True:
         now = time.time()
@@ -112,7 +112,7 @@ def _enable(account: Account) -> dict[str, Any]:
     account.secret = body["secret"]
     uri = urlparse(body["otpauth_uri"])
     query = parse_qs(uri.query)
-    # Uygulamanin okudugu QR icerigi: varsayilanlar (SHA1, 6 hane, 30 sn).
+    # The QR content the app reads: defaults (SHA1, 6 digits, 30 s).
     assert uri.scheme == "otpauth" and uri.netloc == "totp"
     assert query["secret"] == [account.secret] and query["digits"] == ["6"]
     assert query["period"] == ["30"] and query["algorithm"] == ["SHA1"]
@@ -122,7 +122,7 @@ def _enable(account: Account) -> dict[str, Any]:
     assert enabled.status_code == 200, enabled.text
     result = dict(enabled.json())
     account.recovery = result["recovery_codes"]
-    # MFA'siz acilmis eski oturum kapandi.
+    # The old session opened without MFA was closed.
     stale = account.client.get("/v1/auth/me", headers=account.headers(tokens))
     assert stale.status_code == 401
     return result
@@ -162,7 +162,7 @@ def test_a_password_alone_no_longer_opens_a_session(admin: Api, accounts: list[A
     ok = account.client.post("/v1/auth/mfa/verify", json={"mfa_token": mfa_token, "code": code})
     assert ok.status_code == 200, ok.text
     assert account.client.get("/v1/auth/me", headers=account.headers(ok.json())).status_code == 200
-    # Ayni kod ikinci kez gecmez.
+    # The same code does not pass twice.
     assert _verify(account, code).status_code == 422
 
     logins = admin.ok(
@@ -170,21 +170,21 @@ def test_a_password_alone_no_longer_opens_a_session(admin: Api, accounts: list[A
     )["items"]
     assert any(row["detail"].get("method") == "password+totp" for row in logins)
 
-    # Kurtarma kodu bir kez calisir.
+    # A recovery code works once.
     first = _verify(account, account.recovery[0])
     assert first.status_code == 200, first.text
     assert _verify(account, account.recovery[0]).status_code == 422
     status = account.client.get("/v1/auth/mfa", headers=account.headers(first.json())).json()
     assert status["enabled"] is True and status["recovery_codes_remaining"] == 9
 
-    # Sir ve kodlar hicbir yanitta gorunmez.
+    # The secret and the codes appear in no response.
     for path in ("/v1/auth/mfa", "/v1/auth/me"):
         text = account.client.get(path, headers=account.headers(first.json())).text
         assert account.secret not in text and account.recovery[1] not in text
     users = admin.get("/v1/users", params={"limit": 200}).text
     assert account.secret not in users
 
-    # Kapatma: parola ve kod.
+    # Turning it off: password and code.
     headers = account.headers(first.json())
     refused = account.client.post(
         "/v1/auth/mfa/disable",
@@ -234,7 +234,7 @@ def test_an_admin_resets_a_lost_device(admin: Api, accounts: list[Account]) -> N
     assert mismatch.status_code == 422
     reset = admin.post(f"/v1/users/{account.id}/mfa/reset", json={"confirm_name": account.email})
     assert reset.status_code == 200 and reset.json()["mfa_enabled"] is False
-    # Kullanicinin oturumu kapandi; artik tek adimla girer.
+    # The user's session was closed; they now sign in with a single step.
     assert (
         account.client.get("/v1/auth/me", headers=account.headers(signed_in.json())).status_code
         == 401

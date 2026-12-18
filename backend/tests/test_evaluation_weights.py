@@ -1,19 +1,19 @@
-"""Degerlendirme NEYI olctugunu bilmeli.
+"""Evaluation must know WHAT it measures.
 
-Bulunan gercek hata dort halkali bir zincirdi:
+The real bug found was a chain of four links:
 
-  1. Checkpoint `metric_value=None` ile kaydediliyordu (kaydetme ilk
-     eval'den once tetiklendiginde).
-  2. `_refresh_best_checkpoint` bu kayitlari FILTRELIYOR ve hicbirini
-     secmiyordu -> `run.best_checkpoint_id` bos kaliyordu.
-  3. `_create_draft_model_version` bu bosu kopyaliyordu -> ModelVersion
-     checkpoint'siz olusuyordu, uyari yok.
-  4. `evaluate.py` indirecek bir sey bulamayinca SESSIZCE taban modele
-     dusuyor ve sonucu ince ayarli modelin sonucuymus gibi raporluyordu.
+  1. A checkpoint was saved with `metric_value=None` (when saving fired
+     before the first eval).
+  2. `_refresh_best_checkpoint` FILTERED these records out and picked none
+     of them -> `run.best_checkpoint_id` stayed empty.
+  3. `_create_draft_model_version` copied that empty value -> the ModelVersion
+     was created without a checkpoint, with no warning.
+  4. When `evaluate.py` found nothing to download it SILENTLY fell back to the
+     base model and reported the result as if it were the fine-tuned model's.
 
-Canli kanit: egitim `eval/accuracy 0.5366` raporlarken degerlendirme
-`accuracy 0.0` dedi; tahminlerin hepsi `LABEL_1` cikti - transformers'in
-varsayilan yer tutucusu. 18 model versiyonunun 14'u checkpoint'sizdi.
+Live evidence: training reported `eval/accuracy 0.5366` while evaluation said
+`accuracy 0.0`; every prediction came out `LABEL_1` - transformers' default
+placeholder. 14 of 18 model versions had no checkpoint.
 """
 
 from __future__ import annotations
@@ -31,18 +31,18 @@ class _Version:
         self.source_checkpoint_id = checkpoint_id
 
 
-# --- Halka 3/4: tiklama aninda red -----------------------------------------
+# --- Link 3/4: refusal at click time ----------------------------------------
 
 
 def test_a_version_without_a_checkpoint_is_refused() -> None:
-    """Yanlis bir sayi uretmektense hicbir sey uretmemek dogrudur."""
+    """Producing nothing is right, rather than producing a wrong number."""
     with pytest.raises(ConflictError) as error:
         assert_has_weights(_Version(None))
     assert error.value.code == "version_without_checkpoint"
 
 
 def test_the_refusal_explains_what_to_do() -> None:
-    """Kod tek basina yetmez; kullanici NE YAPACAGINI bilmeli."""
+    """A code alone is not enough; the user must know WHAT TO DO."""
     with pytest.raises(ConflictError) as error:
         assert_has_weights(_Version(None))
     message = str(error.value)
@@ -55,12 +55,12 @@ def test_a_version_with_a_checkpoint_passes() -> None:
 
 
 def test_a_deleted_checkpoint_is_also_refused() -> None:
-    """Baglanti kalir, nesne gider.
+    """The link stays, the object goes.
 
-    Disk temizligi veya retention politikasi checkpoint'i silebilir;
-    `source_checkpoint_id` yine dolu kalir. Canli yasandi: temizlikten
-    sonra baslatilan degerlendirme kuyruga alindi, konteyner basladi ve
-    hata ancak orada cikti. Kontrol tiklama aninda yapilmali.
+    Disk cleanup or the retention policy can delete the checkpoint;
+    `source_checkpoint_id` still stays set. It happened live: an evaluation
+    started after a cleanup was queued, the container started and the error
+    only surfaced there. The check must happen at click time.
     """
     from app.services import evaluation
 
@@ -70,11 +70,11 @@ def test_a_deleted_checkpoint_is_also_refused() -> None:
 
 
 def test_the_guard_runs_before_the_run_is_queued() -> None:
-    """Kontrol kuyruga almadan ONCE yapilmali.
+    """The check must happen BEFORE queueing.
 
-    Kuyruga alinip konteynerde patlamak da 'sessizce yanlis olcmek'ten
-    iyidir ama kullaniciyi bekletir. Kontrol `create_evaluation_run`
-    icinde, `session.add` satirindan ONCE durmali.
+    Being queued and blowing up in the container is still better than
+    'silently measuring the wrong thing', but it makes the user wait. The
+    check must sit in `create_evaluation_run`, BEFORE the `session.add` line.
     """
     from app.services import evaluation
 
@@ -83,7 +83,7 @@ def test_the_guard_runs_before_the_run_is_queued() -> None:
     assert source.index("assert_weights_present") < source.index("session.add")
 
 
-# --- Halka 4: kosturucu sessizce baska modeli olcmemeli ---------------------
+# --- Link 4: the runner must not silently measure another model -------------
 
 
 def _evaluator_source() -> str:
@@ -97,11 +97,11 @@ def _evaluator_source() -> str:
 
 
 def _function_body(name: str) -> str:
-    """Bir fonksiyonun GOVDESI, docstring'i cikarilmis halde.
+    """The BODY of a function, with its docstring removed.
 
-    Dosyanin tamamina bakmak yanilticidir: `resolve_weights`in
-    docstring'i eski kusurlu satirlari ALINTILIYOR (neden degistigini
-    anlatmak icin). Test o alintiyi "hata hala duruyor" sanmamali.
+    Looking at the whole file is misleading: the docstring of `resolve_weights`
+    QUOTES the old faulty lines (to explain why it changed). The test must not
+    take that quote for "the bug is still there".
     """
     import ast
 
@@ -112,23 +112,23 @@ def _function_body(name: str) -> str:
 
 
 def test_the_evaluator_never_falls_back_to_the_base_model_silently() -> None:
-    """Uc gorev tipi uc FARKLI sekilde dusuyordu; hepsi tek sozlesmede.
+    """Three task types fell back in three DIFFERENT ways; all now in one contract.
 
-    - siniflandirma: `adapter_dir.exists() else spec["base_model"]`
-    - ASR:           `spec.get("base_model") or str(adapter_dir)`
-    - LLM:           adapter yoksa sessizce taban model
+    - classification: `adapter_dir.exists() else spec["base_model"]`
+    - ASR:            `spec.get("base_model") or str(adapter_dir)`
+    - LLM:            silently the base model if there is no adapter
 
-    Artik uctu de `resolve_weights` uzerinden gecer ve checkpoint
-    ISTENIP inmediyse RuntimeError atar.
+    Now all three go through `resolve_weights` and raise RuntimeError if a
+    checkpoint was REQUESTED but not downloaded.
     """
     classification = _function_body("evaluate_classification")
     asr = _function_body("evaluate_asr")
     llm = _function_body("load_model_and_tokenizer")
 
-    # Eski kusurlu kaliplar GOVDELERDE yok
+    # The old faulty patterns are not in the BODIES
     assert "adapter_dir.exists()" not in classification
     assert "spec.get('base_model') or str(adapter_dir)" not in asr
-    # Ucu de ayni sozlesmeden geciyor
+    # All three go through the same contract
     for body in (classification, asr, llm):
         assert "resolve_weights" in body
 
@@ -140,7 +140,7 @@ def test_a_missing_download_raises_instead_of_measuring_something_else() -> None
 
 
 def test_measuring_the_base_model_on_purpose_is_written_down() -> None:
-    """Checkpoint HIC istenmediyse taban model olculur - ama sessizce degil."""
+    """If NO checkpoint was requested, the base model is measured - but not silently."""
     body = _function_body("resolve_weights")
     assert "TABAN MODEL olculuyor" in body
     assert "TEMSIL ETMEZ" in body

@@ -1,11 +1,11 @@
-"""Sir referansinda ortam degiskeni adi istege bagli.
+"""The environment variable name in a secret reference is optional.
 
-Ortam degiskeni yedegi yalnizca Hugging Face indirme token'inda vardir
-(`HF_TOKEN`). Yayin token'i (`hf_publish_token`) ve Kaggle token'i icin bir
-yedek yoktur; satir ilk kez arayuzden yazilirken `env_var` bos kaliyor ve
-NOT NULL kisiti kaydi 500 hatasiyla reddediyordu. Var olmayan bir degisken
-adini (`KAGGLE_TOKEN`) gostermek de yaniltiyordu: yonetilen (managed) ve
-yedegi olmayan sirlarin `env_var` degeri temizlenir.
+Only the Hugging Face download token has an environment variable fallback
+(`HF_TOKEN`). The publish token (`hf_publish_token`) and the Kaggle token have
+no fallback; when the row was first written from the UI `env_var` stayed empty
+and the NOT NULL constraint rejected the record with a 500 error. Showing a
+variable name that does not exist (`KAGGLE_TOKEN`) was misleading too: the
+`env_var` value of managed secrets without a fallback is cleared.
 
 Revision ID: 0027_secret_env_var_nullable
 """
@@ -20,7 +20,7 @@ down_revision: str | None = "0026_mfa"
 branch_labels = None
 depends_on = None
 
-# Ortam degiskeni yedegi olan yonetilen sirlar (services/credentials._env_fallback).
+# Managed secrets that have an environment variable fallback (services/credentials._env_fallback).
 _ENV_BACKED = ("hf_token",)
 
 

@@ -25,17 +25,17 @@ import type { MfaEnabledResponse, MfaSetup } from '@/lib/types'
 import { useAuthStore } from '@/store/auth'
 
 /**
- * Iki adimli dogrulama (TOTP) arayuz parcalari: kurulum (QR + anahtar),
- * kod alani, kurtarma kodlari ve Ayarlar paneli.
+ * Two-step verification (TOTP) UI parts: setup (QR + key), code field,
+ * recovery codes and the Settings panel.
  *
- * Sir ve kurtarma kodlari sunucudan YALNIZCA kurulum yanitinda gelir; burada
- * da bellekte tutulur, depoya yazilmaz.
+ * The secret and the recovery codes come from the server ONLY in the setup
+ * response; here too they are kept in memory and not written to storage.
  */
 
-/** Kurtarma kodu kalinca uyar. */
+/** Warn when few recovery codes are left. */
 const LOW_RECOVERY_CODES = 3
 
-/** QR ve elle girilecek anahtar. */
+/** QR and the key to enter by hand. */
 export function MfaSecretView({ setup }: { setup: MfaSetup }) {
   const { t } = useTranslation()
   const [qr, setQr] = useState<string | null>(null)
@@ -48,7 +48,7 @@ export function MfaSecretView({ setup }: { setup: MfaSetup }) {
       active = false
     }
   }, [setup.otpauth_uri])
-  // Okunakli: dortlu gruplar (uygulamalar bosluklu anahtari kabul eder).
+  // Readable: groups of four (apps accept a key with spaces).
   const grouped = setup.secret.match(/.{1,4}/g)?.join(' ') ?? setup.secret
   return (
     <div className="space-y-3">
@@ -76,9 +76,9 @@ export function MfaSecretView({ setup }: { setup: MfaSetup }) {
           >
             {grouped}
           </code>
-          {/* Bu gorunum kod formunun ICINDE cizilir: tur verilmezse dugme
-              formu gonderiyordu (bos kodla etkinlestirme/kayit istegi ve
-              "kod gecersiz" hatasi). */}
+          {/* This view is drawn INSIDE the code form: without a type the button
+              submitted the form (an enable/sign-in request with an empty code and a
+              "code invalid" error). */}
           <Button
             type="button"
             size="icon"
@@ -86,8 +86,8 @@ export function MfaSecretView({ setup }: { setup: MfaSetup }) {
             aria-label={t('auth.mfa.copySecret')}
             title={t('auth.mfa.copySecret')}
             onClick={async () => {
-              // HTTP'de (ofis agi) kopyalama olmayabilir: eskiden sessiz kaliyordu,
-              // kullanici anahtarin kopyalandigini saniyordu.
+              // Over HTTP (office network) copying may not be available: it used to stay
+              // silent and the user thought the key had been copied.
               if (await copyText(setup.secret)) toast('ok', t('auth.mfa.copied'))
               else toast('warn', t('app.copyFailed'))
             }}
@@ -103,7 +103,7 @@ export function MfaSecretView({ setup }: { setup: MfaSetup }) {
   )
 }
 
-/** Dogrulayici kodu ya da kurtarma kodu. */
+/** Authenticator code or recovery code. */
 export function MfaCodeField({
   value,
   onChange,
@@ -137,7 +137,7 @@ export function MfaCodeField({
   )
 }
 
-/** Kurtarma kodlari: bir kez gosterilir; kaydedildigi onaylanmadan gecilmez. */
+/** Recovery codes: shown once; cannot continue until saving them is confirmed. */
 export function RecoveryCodes({
   codes,
   account,
@@ -209,7 +209,7 @@ type Flow =
   | { kind: 'regenerate'; codes?: string[] }
   | null
 
-/** Ayarlar > Hesap: iki adimli dogrulama durumu ve islemleri. */
+/** Settings > Account: two-step verification status and actions. */
 export function MfaPanel() {
   const { t } = useTranslation()
   const client = useQueryClient()
@@ -302,11 +302,11 @@ export function MfaPanel() {
         )}
       </PanelBody>
 
-      {/* Acma: parola -> QR + kod -> kurtarma kodlari. */}
+      {/* Enable: password -> QR + code -> recovery codes. */}
       <Dialog
         open={flow?.kind === 'enable'}
         onClose={() => {
-          // Kurtarma kodlari gosterilirken kapatilamaz: kod bir daha gosterilmez.
+          // Cannot be closed while the recovery codes are shown: the codes are not shown again.
           if (flow?.kind === 'enable' && flow.step === 'codes') return
           close()
         }}
@@ -357,7 +357,7 @@ export function MfaPanel() {
                     const response = await api.post<MfaEnabledResponse>('/v1/auth/mfa/enable', {
                       code,
                     })
-                    // Diger oturumlar kapandi; bu oturum yeni belirtecle surer.
+                    // The other sessions were closed; this session continues with the new token.
                     completeLogin(response)
                     setCode('')
                     setFlow({ kind: 'enable', step: 'codes', codes: response.recovery_codes })
@@ -392,7 +392,7 @@ export function MfaPanel() {
         )}
       </Dialog>
 
-      {/* Kapatma: parola + kod. */}
+      {/* Disable: password + code. */}
       <Dialog
         open={flow?.kind === 'disable'}
         onClose={close}
@@ -445,7 +445,7 @@ export function MfaPanel() {
         </div>
       </Dialog>
 
-      {/* Yeni kurtarma kodlari: kod -> yeni liste. */}
+      {/* New recovery codes: code -> new list. */}
       <Dialog
         open={flow?.kind === 'regenerate'}
         onClose={() => {

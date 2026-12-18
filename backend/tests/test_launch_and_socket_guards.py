@@ -1,9 +1,9 @@
-"""Konteyner baslatilamazsa is ve worker ne yapar (M4, launch hatasi).
+"""What the job and the worker do when a container cannot start (M4, launch error).
 
-- BUG-DEPLOY-4: Docker soketine erisilemeyen worker bunu ILK ISTEN ONCE,
-  nedeni ve cozumuyle soyler.
-- Egitim konteyneri baslatilamazsa (imaj yok, allowlist, soket, bellek
-  kapisi) is `preparing`de asili KALMAZ: `failed` + `infrastructure` olur.
+- BUG-DEPLOY-4: a worker that cannot reach the Docker socket says so BEFORE THE FIRST
+  JOB, with the cause and the fix.
+- If a training container cannot start (no image, allowlist, socket, memory
+  gate) the job does NOT HANG in `preparing`: it becomes `failed` + `infrastructure`.
 """
 
 from __future__ import annotations

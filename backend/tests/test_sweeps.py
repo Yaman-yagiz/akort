@@ -1,11 +1,11 @@
-"""Hiperparametre taramasi.
+"""Hyperparameter sweep.
 
-Bolum 18 bunu kapsam disi birakiyordu; karar kullanici tarafindan acildi.
-Tasarim kararinin kendisi test edilir: **ayri bir kosturucu yoktur.**
-Her deneme normal bir egitim isidir ve on-ucus, VRAM kapisi, disk esigi,
-kuyruk ve retention dahil butun kurallardan aynen gecer. Bir kapiyi iki
-yerde tutmak, bu projede defalarca ayni hataya yol acti: biri
-guncellenir, digeri unutulur.
+Section 18 left this out of scope; the user decided to open it.
+The design decision itself is tested: **there is no separate runner.**
+Every trial is a normal training job and goes through all rules unchanged,
+including preflight, the VRAM gate, the disk threshold, the queue and
+retention. Keeping a gate in two places caused the same bug in this project
+many times: one is updated, the other forgotten.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import pytest
 from app.core.errors import ValidationError
 from app.services import sweeps
 
-# --- Arama uzayinin acilmasi -----------------------------------------------
+# --- Expanding the search space --------------------------------------------
 
 
 def test_a_grid_is_the_full_cartesian_product() -> None:
@@ -31,10 +31,10 @@ def test_a_grid_is_the_full_cartesian_product() -> None:
 
 
 def test_a_grid_larger_than_the_limit_is_refused_not_trimmed() -> None:
-    """Sessizce kirpmak, istenen taramayi yapmadigimiz halde yaptik demek.
+    """Trimming silently means saying we did the requested sweep when we did not.
 
-    Kullanici 24 kombinasyon tarif ettiyse ve sinir 6 ise, 6 tanesini
-    secip "tarama bitti" demek yanlis olurdu.
+    If the user described 24 combinations and the limit is 6, picking 6 of
+    them and saying "sweep finished" would be wrong.
     """
     with pytest.raises(ValidationError) as error:
         sweeps.expand({"a": [1, 2, 3, 4], "b": [1, 2, 3], "c": [1, 2]}, max_trials=6)
@@ -61,14 +61,14 @@ def test_a_numeric_range_is_expanded_evenly() -> None:
 
 
 def test_an_integer_range_stays_integer() -> None:
-    """`lora_r: 8.0` sablon dogrulamasina takilirdi."""
+    """`lora_r: 8.0` would fail template validation."""
     trials = sweeps.expand({"lora_r": {"min": 8, "max": 32, "count": 3}}, max_trials=10)
     values = sorted(t["lora_r"] for t in trials)
     assert all(isinstance(v, int) for v in values), values
 
 
 def test_a_float_field_with_whole_number_bounds_is_not_rounded() -> None:
-    """Arayuz 0 ve 1'i tam sayi gonderir: `weight_decay` 0-1 eskiden 0, 1 oluyordu."""
+    """The UI sends 0 and 1 as integers: `weight_decay` 0-1 used to become 0, 1."""
     space = sweeps.normalize_ranges(
         "llm-sft-lora",
         {
@@ -107,10 +107,10 @@ def test_an_unknown_strategy_is_refused() -> None:
 
 
 def test_a_field_the_template_does_not_accept_is_refused_upfront() -> None:
-    """Her deneme tek tek reddedilip tarama yine de 201 donuyordu.
+    """Every trial was rejected one by one and the sweep still returned 201.
 
-    Kullanici "tarama basladi" gorup hic gelmeyecek sonuclari bekliyordu.
-    Uretilecek hicbir deneme calismayacaksa tarama HIC olusturulmamali.
+    The user saw "sweep started" and waited for results that would never come.
+    If none of the trials to be generated can run, the sweep must NOT be created.
     """
     with pytest.raises(ValidationError) as error:
         sweeps.assert_fields_exist("text-classification", {"uydurma_alan": [1, 2]})
@@ -127,7 +127,7 @@ def test_a_real_field_passes() -> None:
     )
 
 
-# --- Siralama --------------------------------------------------------------
+# --- Ranking ---------------------------------------------------------------
 
 
 def _trial(name: str, value: float | None, status: str = "completed") -> dict:
@@ -147,9 +147,9 @@ def test_lower_is_better_for_loss() -> None:
 
 
 def test_a_trial_without_a_metric_is_kept_but_unranked() -> None:
-    """'Kotu sonuc' ile 'sonuc yok' ayni sey degildir.
+    """A 'bad result' and 'no result' are not the same thing.
 
-    Duseni listeden atmak, taramanin kac denemeden olustugunu gizler.
+    Dropping the failed ones from the list hides how many trials the sweep had.
     """
     ranked = sweeps.rank_trials(
         [_trial("a", 0.5), _trial("bos", None, status="failed")], "eval/f1_macro"
@@ -160,11 +160,11 @@ def test_a_trial_without_a_metric_is_kept_but_unranked() -> None:
     assert ranked[-1]["name"] == "bos"
 
 
-# --- Ozet ------------------------------------------------------------------
+# --- Summary ---------------------------------------------------------------
 
 
 def test_a_narrow_margin_is_flagged() -> None:
-    """Kazanan ile ikinci arasindaki fark kucukse siralama gurultu olabilir."""
+    """If the gap between the winner and the runner-up is small, the ranking may be noise."""
     trials = [_trial("a", 0.500), _trial("b", 0.499), _trial("c", 0.100)]
     summary = sweeps.summarize(trials, "eval/f1_macro")
     assert summary["best"]["name"] == "a"
@@ -193,15 +193,15 @@ def test_a_sweep_with_no_results_has_no_best() -> None:
     assert "margin" not in summary
 
 
-# --- Tasarim karari --------------------------------------------------------
+# --- Design decision -------------------------------------------------------
 
 
 def test_a_trial_is_an_ordinary_training_job() -> None:
-    """Ayri bir kosturucu YOK: her deneme `create_job`tan gecer.
+    """There is NO separate runner: every trial goes through `create_job`.
 
-    Boylece on-ucus, VRAM kapisi, disk esigi ve kuyruk tek yerde kalir.
-    Ikinci bir yurutme yolu, kapilarin ikinci kez uygulanmasini gerektirir
-    ve biri guncellenip digeri unutulur.
+    That way preflight, the VRAM gate, the disk threshold and the queue stay
+    in one place. A second execution path would need the gates applied a
+    second time, and one gets updated while the other is forgotten.
     """
     import inspect
 
@@ -213,17 +213,17 @@ def test_a_trial_is_an_ordinary_training_job() -> None:
 
 
 def test_the_trial_limit_protects_a_single_gpu() -> None:
-    """Tek GPU'da denemeler SIRAYLA kosar; 50 deneme saatler eder."""
+    """On a single GPU trials run IN SEQUENCE; 50 trials take hours."""
     assert sweeps.MAX_TRIALS == 50
     with pytest.raises(ValidationError):
         sweeps.expand({"a": [1]}, max_trials=sweeps.MAX_TRIALS + 1)
 
 
-# --- Butce, tekrarlanabilirlik ve belirsizlik (B4) -------------------------
+# --- Budget, reproducibility and uncertainty (B4) --------------------------
 
 
 class _Sweep:
-    """Ozetin okudugu alanlari tasiyan sahte tarama kaydi."""
+    """Fake sweep record carrying the fields the summary reads."""
 
     strategy = "random"
     seed = 7
@@ -247,10 +247,10 @@ def _budget_trial(name: str, value: float | None, **extra: object) -> dict:
 
 
 def test_the_summary_reports_what_the_search_actually_cost() -> None:
-    """Butce olmadan "en iyi konfigurasyon bu" cumlesi eksiktir.
+    """Without the budget, the sentence "this is the best configuration" is incomplete.
 
-    Yarisi OOM ile dusmus bir taramanin kazanani, aramanin kazanani
-    degil AYAKTA KALANIN kazananidir.
+    The winner of a sweep where half failed with OOM is not the winner of the
+    search but the winner of THE SURVIVORS.
     """
     trials = [
         _budget_trial("a", 0.90, duration_seconds=120),
@@ -265,15 +265,15 @@ def test_the_summary_reports_what_the_search_actually_cost() -> None:
     assert summary["budget"]["max_seconds"] == 300
     assert summary["failures"]["count"] == 2
     assert summary["failures"]["by_code"] == {"oom": 2}
-    # "Kotu sonuc" ile "sonuc yok" ayni sey degildir.
+    # A "bad result" and "no result" are not the same thing.
     assert summary["failures"]["unscored_count"] == 2
 
 
 def test_the_summary_carries_what_is_needed_to_run_it_again() -> None:
-    """Strateji ve seed yazili olmadan ayni tarama ikinci kez uretilemez.
+    """Without the strategy and seed written down, the same sweep cannot be reproduced.
 
-    `random` stratejisinde seed dogrudan hangi kombinasyonlarin
-    denendigini belirler.
+    With the `random` strategy the seed directly determines which
+    combinations were tried.
     """
     summary = sweeps.summarize([_budget_trial("a", 0.9)], "eval/f1_macro", sweep=_Sweep())
     repro = summary["reproduction"]
@@ -282,15 +282,15 @@ def test_the_summary_carries_what_is_needed_to_run_it_again() -> None:
     assert repro["requested_trials"] == 12
     assert repro["queued_trials"] == 9
     assert repro["search_space"] == {"learning_rate": [1e-5, 2e-5, 5e-5]}
-    # On-ucusun reddettigi kombinasyonlar: aramanin GERCEKLESMEYEN kismi.
+    # Combinations rejected by preflight: the part of the search that did NOT HAPPEN.
     assert repro["rejected_count"] == 3
     assert repro["rejected"][0]["reason"]
 
 
 def test_a_narrow_margin_is_named_and_the_tied_candidates_are_counted() -> None:
-    """Dar farkta kac adayin gercekte ayirt edilemedigi soylenmeli.
+    """With a narrow margin, it must say how many candidates are really indistinguishable.
 
-    "Kazanan" tek basina sunulursa bu adaylar gorunmez olur.
+    If the "winner" is presented alone, these candidates become invisible.
     """
     trials = [
         _budget_trial("a", 0.9000),
@@ -312,7 +312,7 @@ def test_a_decisive_win_is_not_flagged_as_noise() -> None:
 
 
 def test_unmeasured_duration_is_left_empty_not_zeroed() -> None:
-    """Sifir yazmak "hic surmedi" demek olurdu."""
+    """Writing zero would mean "it took no time at all"."""
     trials = [_budget_trial("a", 0.9, duration_seconds=None)]
     summary = sweeps.summarize(trials, "eval/f1_macro")
     assert summary["budget"]["measured_trials"] == 0
@@ -321,13 +321,13 @@ def test_unmeasured_duration_is_left_empty_not_zeroed() -> None:
 
 
 def test_the_summary_works_without_the_sweep_record() -> None:
-    """Kayit verilmezse tekrarlanabilirlik blogu UYDURULMAZ, hic olmaz."""
+    """If no record is given, the reproducibility block is NOT MADE UP; it is absent."""
     summary = sweeps.summarize([_budget_trial("a", 0.9)], "eval/f1_macro")
     assert "reproduction" not in summary
     assert summary["budget"]["measured_trials"] == 1
 
 
-# --- Degerin kendisi, aralik bicimi ve siralama metrigi -----------------------
+# --- The value itself, range format and ranking metric -----------------------
 
 
 @pytest.mark.parametrize(
@@ -343,7 +343,7 @@ def test_the_summary_works_without_the_sweep_record() -> None:
     ],
 )
 def test_a_malformed_range_is_a_validation_error_not_a_crash(spec: dict, code: str) -> None:
-    """Sayi olmayan sinir eskiden `float("x")` ile 500 donuyordu."""
+    """A non-numeric bound used to return 500 via `float("x")`."""
     with pytest.raises(ValidationError) as error:
         sweeps.expand({"learning_rate": spec}, max_trials=10)
     assert error.value.code == code
@@ -351,7 +351,7 @@ def test_a_malformed_range_is_a_validation_error_not_a_crash(spec: dict, code: s
 
 
 def test_a_log_range_covers_each_order_of_magnitude() -> None:
-    """Dogrusal bolme 1e-5..1e-3'te ortadaki buyuklugu (1e-4) hic denemez."""
+    """A linear split over 1e-5..1e-3 never tries the middle magnitude (1e-4)."""
     trials = sweeps.expand(
         {"learning_rate": {"min": 1e-5, "max": 1e-3, "count": 3, "scale": "log"}}, max_trials=10
     )
@@ -394,11 +394,11 @@ def test_an_unknown_fixed_setting_is_refused() -> None:
 
 
 def test_a_field_that_binds_the_preview_cannot_be_swept() -> None:
-    """Tek onizleme onayi butun denemeleri kapsar; bu alanlar denemeden denemeye degisemez."""
+    """A single preview approval covers all trials; these fields cannot vary between trials."""
     with pytest.raises(ValidationError) as error:
         sweeps.assert_not_preview_bound("llm-sft-lora", {"packing": [True, False]})
     assert error.value.code == "sweep_preview_bound_field"
-    # Onizleme istemeyen sablonda kural yok.
+    # No rule for a template that does not require a preview.
     sweeps.assert_not_preview_bound("text-classification", {"learning_rate": [1e-5]})
 
 
@@ -412,7 +412,7 @@ def test_every_trainable_template_has_sweep_metrics() -> None:
 
 
 def test_the_default_metric_is_the_templates_natural_metric() -> None:
-    """Varsayilan eskiden `eval/loss` idi; tablo sablonu bu metrigi hic uretmez."""
+    """The default used to be `eval/loss`; the tabular template never produces this metric."""
     from app.services.metric_semantics import _TEMPLATE_PRIMARY
 
     for template, keys in sweeps.SWEEP_METRICS.items():

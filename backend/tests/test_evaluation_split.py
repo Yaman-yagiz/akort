@@ -1,9 +1,10 @@
-"""Degerlendirme ne olctugunu SOYLER: bolum, kosu yapilandirmasi, yargic, kayip.
+"""An evaluation STATES what it measured: split, run configuration, judge, loss.
 
-BUG-evalexp-14: suite'teki bolum veri setinde yoksa kosturucu SESSIZCE
-validation'a (o da yoksa TRAIN'e) dusuyordu ve kanit satiri "tam" gorunuyordu.
-BUG-evalexp-21: `EvaluationRunCreate.config` kabul edilip atiliyordu.
-BUG-evalexp-11 / 22: uctan uca puanlama yolunda yargic blogu ve kayip adi.
+BUG-evalexp-14: if the suite's split was missing from the dataset, the runner
+SILENTLY fell back to validation (or TRAIN if that was missing too) and the
+evidence line looked "complete".
+BUG-evalexp-21: `EvaluationRunCreate.config` was accepted and dropped.
+BUG-evalexp-11 / 22: the judge block and the loss name on the end-to-end scoring path.
 """
 
 from __future__ import annotations
@@ -22,10 +23,11 @@ EVALUATOR = Path(__file__).resolve().parents[2] / "training/evaluation/evaluate.
 
 
 def _evaluator_namespace(*names: str) -> dict[str, Any]:
-    """`evaluate.py`'den yalnizca istenen fonksiyon ve sabitleri calistirir.
+    """Runs only the requested functions and constants from `evaluate.py`.
 
-    Modul `torch` ice aktarir; backend testinde torch yoktur. Fonksiyonlar
-    AST'den secilip tek baslarina derlenir - kaynak kopyalanmaz.
+    The module imports `torch`; there is no torch in the backend tests. The
+    functions are picked from the AST and compiled on their own - the source is
+    not copied.
     """
     tree = ast.parse(EVALUATOR.read_text(encoding="utf-8"))
     constants = {"IGNORE_INDEX", "LOSS_SCOPE_COMPLETION"}
@@ -43,7 +45,7 @@ def _evaluator_namespace(*names: str) -> dict[str, Any]:
     return namespace
 
 
-# --- Kosturucu: bolum secimi -------------------------------------------------
+# --- Runner: split selection -------------------------------------------------
 
 
 def test_the_evaluator_never_substitutes_another_split() -> None:
@@ -52,16 +54,16 @@ def test_the_evaluator_never_substitutes_another_split() -> None:
     assert select_split(splits, "validation") == [{"x": 2}] * 2
     with pytest.raises(ValueError, match="'holdout' bolumu"):
         select_split(splits, "holdout")
-    # Bos test bolumu de ayni kurala uyar: train'e DUSMEZ.
+    # An empty test split follows the same rule: it does NOT FALL BACK to train.
     with pytest.raises(ValueError, match=r"train \(8\), validation \(2\)"):
         select_split(splits, "test")
 
 
-# --- Kosturucu: yalnizca yanit tokenlarinda kayip ---------------------------
+# --- Runner: loss only on response tokens ------------------------------------
 
 
 class _CharTokenizer:
-    """Her karakter bir token; sohbet sablonu duz metin etiketleri."""
+    """Every character is a token; the chat template uses plain-text tags."""
 
     def apply_chat_template(
         self, messages: list[dict[str, str]], *, tokenize: bool, add_generation_prompt: bool
@@ -83,17 +85,17 @@ def test_loss_labels_mask_everything_but_the_answer() -> None:
     ]
     ids, labels = namespace["completion_labels"](_CharTokenizer(), messages)
     kept = "".join(chr(t) for t, label in zip(ids, labels, strict=True) if label != ignore)
-    # Yalnizca asistan icerigi (ve sablonun kapatma etiketi) etiket olur;
-    # sistem ve kullanici metni kayba girmez.
+    # Only the assistant content (and the template's closing tag) becomes a label;
+    # system and user text do not enter the loss.
     assert kept == "cevap</>"
     assert "soru" not in kept
 
 
 def test_a_multi_turn_prompt_keeps_the_earlier_answers() -> None:
-    """Istem son asistan yanitina kadarki konusmadir; referans son yanittir.
+    """The prompt is the conversation up to the last assistant reply; the reference is that reply.
 
-    Eskiden istemden butun asistan mesajlari atiliyordu: model art arda iki
-    kullanici mesaji goruyor, kendi onceki yanitini gormuyordu.
+    All assistant messages used to be dropped from the prompt: the model saw two
+    user messages in a row and not its own previous reply.
     """
     split = _evaluator_namespace("prompt_and_reference")["prompt_and_reference"]
     messages = [
@@ -118,7 +120,7 @@ def test_whisper_is_told_the_language_and_task_of_each_row() -> None:
 
 
 def test_the_asr_evaluation_runs_on_the_gpu_when_there_is_one() -> None:
-    """Canli (2026-10-09): konteyner GPU'yu aliyordu ama Whisper CPU'da uretiyordu."""
+    """Live (2026-10-09): the container took the GPU but Whisper generated on the CPU."""
     tree = ast.parse(EVALUATOR.read_text(encoding="utf-8"))
     function = next(
         node
@@ -138,8 +140,8 @@ def test_the_asr_evaluation_runs_on_the_gpu_when_there_is_one() -> None:
 LOOPING_EVALUATORS = (
     "evaluate_llm",
     "evaluate_llm_remote",
-    # Yargicin cagrilari `_complete_all` dongusunde (parca basina iptal denetimi);
-    # run_judge yalnizca istemleri kurar ve sonuclari okur.
+    # The judge's calls are in the `_complete_all` loop (cancel check per chunk);
+    # run_judge only builds the prompts and reads the results.
     "_complete_all",
     "evaluate_classification",
     "evaluate_asr",
@@ -147,10 +149,10 @@ LOOPING_EVALUATORS = (
 
 
 def test_every_prediction_loop_stops_when_the_platform_cancels() -> None:
-    """Canli (2026-10-09): SIGTERM yakalaniyordu ama donguler bayraga bakmiyordu.
+    """Live (2026-10-09): SIGTERM was caught but the loops did not check the flag.
 
-    Iptal edilen olcum sonuna kadar kosup 0 ile cikti; donguye giren bir
-    modelde GPU, durdurma suresi dolup SIGKILL gelene kadar tutulurdu.
+    A cancelled measurement ran to the end and exited with 0; with a model stuck
+    in a loop the GPU would be held until the stop timeout ran out and SIGKILL came.
     """
     tree = ast.parse(EVALUATOR.read_text(encoding="utf-8"))
     functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
@@ -204,7 +206,7 @@ def test_a_cancelled_evaluation_exits_with_the_cancel_code() -> None:
     )
 
 
-# --- Servis/API: bolum ve kosu yapilandirmasi --------------------------------
+# --- Service/API: split and run configuration --------------------------------
 
 
 async def _dataset_version(
@@ -280,7 +282,7 @@ async def test_suite_creation_rejects_a_missing_split(
 async def test_unknown_split_counts_do_not_block_suite_creation(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Sayilar bilinmiyorsa kosturucu ayni kurali uygular; burada engellenmez."""
+    """If the counts are unknown, the runner applies the same rule; it is not blocked here."""
     version_id = await _dataset_version(seeded["project_id"], None)
     response = await client.post(
         "/api/v1/evaluation-suites",
@@ -309,7 +311,7 @@ async def test_run_level_config_is_rejected_not_silently_dropped(
     assert response.json()["code"] == "run_config_not_supported"
 
 
-# --- Uctan uca puanlama: bolum kanitta, yargic raporda ----------------------
+# --- End-to-end scoring: split in the evidence, judge in the report ---------
 
 
 async def _queued_llm_run(project_id: Any, split: str) -> uuid.UUID:
@@ -408,7 +410,7 @@ async def test_scoring_records_the_split_and_keeps_an_unreadable_judge(
     assert context["split"] == "test"
     assert context["split_row_count"] == 6
     assert context["evaluated_count"] == 6
-    # Yargic kullanildi ve HICBIR puan okunamadi: blok raporda kalir.
+    # The judge was used and NO score could be read: the block stays in the report.
     block = results["judge"]
     assert block["model_ref"] == "Qwen/Qwen2.5-0.5B-Instruct"
     assert block["parse_failure_rate"] == 1.0
@@ -430,7 +432,7 @@ async def test_scoring_records_the_split_and_keeps_an_unreadable_judge(
 async def test_suite_list_is_bounded_and_pages_newest_first(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """BUG-perf-2: set listesi sinirsizdi. limit/offset, en yeni once, ortusmesiz."""
+    """BUG-perf-2: the set list was unbounded. limit/offset, newest first, no overlap."""
     project_id = str(seeded["project_id"])
     version_id = await _dataset_version(seeded["project_id"], None)
     for index in range(3):
@@ -481,7 +483,7 @@ async def test_suite_list_is_bounded_and_pages_newest_first(
 async def test_an_invalid_run_setting_is_refused_at_suite_creation(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """`evaluation-only` semasi eskiden hic okunmuyordu: batch 0 kosuda patlardi."""
+    """The `evaluation-only` schema used to be never read: batch 0 would blow up in the run."""
     version_id = await _dataset_version(seeded["project_id"], None)
     response = await client.post(
         "/api/v1/evaluation-suites",

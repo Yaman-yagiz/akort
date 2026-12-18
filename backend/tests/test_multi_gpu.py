@@ -1,12 +1,12 @@
-"""Birden fazla GPU'lu makinede kart secimi ve yerlesim (services/gpu_devices).
+"""Card choice and placement on a machine with multiple GPUs (services/gpu_devices).
 
-Neden: is konteyneri butun kartlari aliyor, egitim modeli 0. karta sabitliyordu;
-bellek defteri, telemetri ve on kontrol tek kart varsayiyordu. Iki kartli
-makinede ikinci kart bos kaliyor, ayni anda kosan iki is ayni karta binip OOM ile
-dusuyordu (2026-10-15).
+Why: the job container got every card and training pinned the model to card 0;
+the memory ledger, telemetry and preflight assumed a single card. On a two-card
+machine the second card stayed idle, and two jobs running at once landed on the
+same card and failed with OOM (2026-10-15).
 
-Bu makinelerde (RTX 4060, GB10) tek kart var; iki kart sahte bir `pynvml` ile
-(RTX 4090 24 GB + RTX 3060 12 GB, farkli kartlar) denenir.
+These machines (RTX 4060, GB10) have one card; two cards are tried with a fake
+`pynvml` (RTX 4090 24 GB + RTX 3060 12 GB, different cards).
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def two_card_node(**extra: Any) -> types.SimpleNamespace:
     )
 
 
-# --- envanter -------------------------------------------------------------------------
+# --- inventory ------------------------------------------------------------------------
 
 
 async def test_the_node_lists_every_card(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -91,7 +91,7 @@ async def test_the_node_lists_every_card(monkeypatch: pytest.MonkeyPatch) -> Non
     info = await provider.describe_node()
 
     assert info.gpu_count == 2
-    # Tek is tek kartta kosar: dugumun bellegi en buyuk kartinki, toplam degil.
+    # One job runs on one card: the node memory is that of the largest card, not the total.
     assert info.vram_total_mb == 24_564
     assert info.gpu_model == "NVIDIA GeForce RTX 4090 + NVIDIA GeForce RTX 3060"
     devices = info.meta["devices"]
@@ -125,8 +125,8 @@ def test_the_inventory_survives_the_heartbeat_and_old_records_count_as_one_card(
     ]
     assert gpu_devices.is_multi_gpu(node)
 
-    # Envanteri yazilmamis eski kayit: tek kart, dugumun degerleriyle; ikinci
-    # kartin bellegi bilinmez, uydurulmaz.
+    # An old record with no inventory written: a single card with the node's values;
+    # the second card's memory is unknown and is not made up.
     old = types.SimpleNamespace(
         gpu_count=2,
         gpu_model="NVIDIA GeForce RTX 4060",
@@ -159,18 +159,18 @@ def test_auto_picks_the_card_with_the_most_room() -> None:
     from app.services import gpu_devices
 
     assert gpu_devices.choose([(0, 4000), (1, 9000)], 3000) == 1
-    # Yalnizca sigan kartlar aday; esitlikte kucuk dizin.
+    # Only cards that fit are candidates; on a tie the lower index.
     assert gpu_devices.choose([(0, 4000), (1, 9000)], 5000) == 1
     assert gpu_devices.choose([(0, 9000), (1, 9000)], 5000) == 0
     assert gpu_devices.choose([(0, 4000), (1, 3000)], 5000) is None
 
 
-# --- konteyner ve telemetri -----------------------------------------------------------
+# --- container and telemetry ----------------------------------------------------------
 
 
 @pytest.fixture
 def job_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """`test_local_docker_paths`teki is dizini kurulumu: tavanlar ve kapilar kapali."""
+    """Job directory setup from `test_local_docker_paths`: caps and gates off."""
     from app.core.config import settings
 
     root = tmp_path / "workspaces"
@@ -199,7 +199,7 @@ async def test_a_placed_job_sees_only_its_card(
     await provider.launch(spec)
     (created,) = client.created
     (request,) = created["device_requests"]
-    # Kart kalici kimligiyle verilir; icerde kart `cuda:0` olur.
+    # The card is passed by its persistent ID; inside, the card becomes `cuda:0`.
     assert request["DeviceIDs"] == ["GPU-bbbb-3060"]
     assert request["Count"] in (None, 0)
     assert created["environment"]["MTP_GPU_DEVICE_INDEX"] == "1"
@@ -208,7 +208,7 @@ async def test_a_placed_job_sees_only_its_card(
 async def test_an_unplaced_job_keeps_every_card(
     job_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Kart bilinmiyorsa (NVML yok) eski davranis: butun kartlar."""
+    """If the card is unknown (no NVML), the old behaviour: all cards."""
     workspace = job_root / "run-all"
     workspace.mkdir()
     spec = _spec(workspace)
@@ -254,7 +254,7 @@ async def test_the_telemetry_row_keeps_its_card() -> None:
     assert _device_index(-1) is None and _device_index("1") is None
 
 
-# --- bellek defteri (kart basina butce) -----------------------------------------------
+# --- memory ledger (budget per card) --------------------------------------------------
 
 GPU0_MB = 24_000
 GPU1_MB = 12_000
@@ -262,7 +262,7 @@ GPU1_MB = 12_000
 
 @pytest.fixture
 def two_cards(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Defter etkin, iki ayrik kartli dugum, hizli yoklama."""
+    """Ledger enabled, a node with two discrete cards, fast polling."""
     from app.core.config import settings
     from app.services import admission
 
@@ -297,12 +297,12 @@ async def test_auto_jobs_spread_over_the_cards(two_cards: Any) -> None:
     big = await admission.reserve(
         kind=admission.TRAINING, ref_id=uuid.uuid4(), label="buyuk", memory_mb=15_000
     )
-    # Yalnizca 24 GB'lik karta sigar.
+    # Fits only on the 24 GB card.
     assert big.device_index == 0
     small = await admission.reserve(
         kind=admission.TRAINING, ref_id=uuid.uuid4(), label="kucuk", memory_mb=4_000
     )
-    # 0. kartta ~7,5 GB, 1. kartta ~11 GB bos: en cok yeri olan kart.
+    # ~7.5 GB free on card 0, ~11 GB on card 1: the card with the most room.
     assert small.device_index == 1
     budgets = {b.device_index: b for b in await _snapshots(admission)}
     assert budgets[0].held_mb == 15_000 and budgets[1].held_mb == 4_000
@@ -331,7 +331,7 @@ async def test_a_pinned_job_waits_for_its_own_card(two_cards: Any) -> None:
     from .test_memory_admission import _waiting_for
 
     row = await _waiting_for(ref)
-    # 0. kart bos olsa da is istedigi kartta bekler.
+    # Even if card 0 is free, the job waits on the card it asked for.
     assert row.detail_json["device_index"] == 1
     assert row.requested_device_index == 1 and row.device_index is None
     await admission.release(holder.reservation_id)
@@ -348,7 +348,7 @@ async def test_a_job_too_big_for_every_card_is_refused(two_cards: Any) -> None:
             kind=admission.TRAINING, ref_id=uuid.uuid4(), label="dev", memory_mb=30_000
         )
     assert "GPU 0" in caught.value.message
-    # Kucuk kart istenirse onun butcesi sinirdir.
+    # If the small card is requested, its budget is the limit.
     with pytest.raises(admission.AdmissionImpossible):
         await admission.reserve(
             kind=admission.TRAINING,
@@ -378,7 +378,7 @@ async def test_sessions_count_only_on_their_own_card(
         budgets = {b.device_index: b for b in await _snapshots(admission)}
         assert budgets[1].sessions_mb == GPU1_MB // 2
         assert budgets[0].sessions_mb == 0
-        # Oturumun karti doluysa Otomatik is oteki karta gider.
+        # If the session's card is full, an Automatic job goes to the other card.
         placed = await admission.reserve(
             kind=admission.TRAINING, ref_id=uuid.uuid4(), label="oto", memory_mb=5_000
         )
@@ -445,7 +445,7 @@ async def test_without_the_ledger_the_least_loaded_card_is_used(
 async def test_a_single_card_machine_is_placed_on_its_card(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Arch (RTX 4060) ve Spark (GB10): tek kart; is o kartta, defter eskisi gibi."""
+    """Arch (RTX 4060) and Spark (GB10): one card; the job is on that card, ledger as before."""
     from app.core.config import settings
     from app.services import admission, nodes
 
@@ -469,7 +469,7 @@ async def test_a_single_card_machine_is_placed_on_its_card(
     assert placed.device_index == 0
 
 
-# --- on kontrol ve API ----------------------------------------------------------------
+# --- preflight and API ----------------------------------------------------------------
 
 
 async def test_preflight_capacity_is_the_chosen_cards(seeded: dict[str, Any]) -> None:
@@ -485,7 +485,7 @@ async def test_preflight_capacity_is_the_chosen_cards(seeded: dict[str, Any]) ->
             usable1 = hardware.usable_memory_mb(12_288, unified_memory=False)
             pinned = await training_jobs._device_capacity(session, node, 1)
             assert pinned[0] == usable1 and pinned[4] == 1 and pinned[2] == 0
-            # Otomatik: oturumun doldurdugu 0. kart yerine 1. kart.
+            # Automatic: card 1 instead of card 0, which the session filled.
             auto = await training_jobs._device_capacity(session, node, None)
             assert auto[4] == 1
             first = await training_jobs._device_capacity(session, node, 0)
@@ -545,7 +545,7 @@ async def test_a_training_job_for_a_missing_card_is_not_queued(
     assert response.json()["can_queue"] is False
 
 
-# --- yardimcilar ----------------------------------------------------------------------
+# --- helpers --------------------------------------------------------------------------
 
 
 async def _snapshots(admission: Any) -> list[Any]:
@@ -556,7 +556,7 @@ async def _snapshots(admission: Any) -> list[Any]:
 
 
 async def _ready_session(project_id: uuid.UUID, *, device_index: int, fraction: float) -> uuid.UUID:
-    """Bellegi tutan (`ready`) bir oturum kaydi; motor baslatilmaz."""
+    """A session record that holds memory (`ready`); no engine is started."""
     from app.db.session import session_scope
     from app.models.inference import InferenceSession
 

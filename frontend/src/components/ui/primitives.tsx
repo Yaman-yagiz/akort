@@ -25,7 +25,7 @@ const buttonVariants = cva(
         primary: 'bg-signal text-signal-ink hover:bg-signal/90 active:bg-signal/80',
         secondary: 'bg-surface-raised text-ink border border-line hover:border-line-strong',
         ghost: 'text-ink-muted hover:bg-surface-raised hover:text-ink',
-        // Dolgu uzerindeki yazi temaya gore (danger-ink): koyu temada beyaz 4.14 idi.
+        // Text on the fill follows the theme (danger-ink): white was 4.14 in the dark theme.
         danger: 'bg-danger text-danger-ink hover:bg-danger/90',
         outline: 'border border-line-strong text-ink hover:bg-surface-raised',
         link: 'text-signal underline-offset-4 hover:underline',
@@ -50,9 +50,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, loading, children, disabled, type = 'button', ...props }, ref) => (
     <button
       ref={ref}
-      // Varsayilan `button`: HTML'in varsayilani `submit`tir ve form icine cizilen
-      // her dugme (or. MFA anahtarini kopyala) formu bos kodla gonderiyordu.
-      // Gonderen dugme `type="submit"`i acikca yazar.
+      // Default `button`: the HTML default is `submit`, and every button drawn inside a
+      // form (e.g. copy the MFA key) submitted the form with an empty code.
+      // A submitting button writes `type="submit"` explicitly.
       type={type}
       className={cn(buttonVariants({ variant, size }), className)}
       disabled={disabled ?? loading}
@@ -98,10 +98,10 @@ export function PanelBody({ className, ...props }: HTMLAttributes<HTMLDivElement
 }
 
 /**
- * Katlanabilir panel: ikincil bilgi bir tik derinde durur.
+ * Collapsible panel: secondary information sits one click deeper.
  *
- * Yerlesik `<details>` kullanilir: klavye ve ekran okuyucu destegi
- * tarayicidan gelir, ayrica bir durum yonetimi gerekmez.
+ * The built-in `<details>` is used: keyboard and screen reader support
+ * come from the browser, and no separate state management is needed.
  */
 export function CollapsiblePanel({
   title,
@@ -186,8 +186,8 @@ export function Field({
     <FieldContext.Provider value={{ id }}>
       <div className={cn('space-y-1.5', className)}>
         {label && (
-          // `id`-label: yerel olmayan kontroller (ozel listbox gibi)
-          // `aria-labelledby` ile bu etikete baglanir.
+          // `id`-label: non-native controls (such as the custom listbox)
+          // link to this label with `aria-labelledby`.
           <label id={`${id}-label`} htmlFor={id} className="block text-xs font-medium text-ink">
             {label}
             {required && <span className="ml-1 text-danger">*</span>}
@@ -233,18 +233,18 @@ export const Textarea = forwardRef<
 Textarea.displayName = 'Textarea'
 
 /**
- * Yerel `<select>` yerine erisilebilir bir listbox kullanilir (bkz.
- * `controls.tsx`). API ayni kaldigi icin cagiran sayfalar degismedi:
- * `value`, `onChange` ve `<option>` cocuklari beklendigi gibi calisir.
+ * An accessible listbox is used instead of the native `<select>` (see
+ * `controls.tsx`). The API stayed the same, so calling pages did not change:
+ * `value`, `onChange` and `<option>` children work as expected.
  */
 export function Select({ id, ...props }: SelectProps) {
   return <BaseSelect id={useFieldId(id)} {...props} />
 }
 
 /**
- * Ac/kapa ayarlari `Switch` ile gosterilir: yerel onay kutusu her isletim
- * sisteminde farkli gorunur ve temaya uymaz. API korunur (`checked`,
- * `onChange`), bu yuzden cagiran sayfalar degismedi.
+ * On/off settings are shown with `Switch`: the native checkbox looks different
+ * on every operating system and does not match the theme. The API is kept
+ * (`checked`, `onChange`), so calling pages did not change.
  */
 export function Checkbox({
   label,
@@ -342,8 +342,8 @@ export function Progress({
         />
       </div>
       {showLabel && (
-        // Yuzde isaretinin yeri dile gore degisir (tr "%80", en "80%");
-        // eskiden her dilde "80%" yaziliyordu, yan paneldeki "%80" ile celisiyordu.
+        // The position of the percent sign depends on the language (tr "%80", en "80%");
+        // it used to be "80%" in every language and contradicted "%80" in the side panel.
         <span className="w-10 shrink-0 text-right font-mono text-2xs text-ink-muted">
           {formatPercent(ratio, 0)}
         </span>

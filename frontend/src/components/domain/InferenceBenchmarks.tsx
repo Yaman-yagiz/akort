@@ -29,7 +29,7 @@ import type {
 } from '@/lib/types'
 import { useAuthStore } from '@/store/auth'
 
-/** Sunucunun kabul ettigi seviyeler (`BENCHMARK_LEVELS`). */
+/** Levels the server accepts (`BENCHMARK_LEVELS`). */
 const BENCHMARK_LEVELS = [1, 2, 4, 8, 16, 32, 64] as const
 
 const DEFAULT_CONFIG: InferenceBenchmarkConfig = {
@@ -48,14 +48,15 @@ function statusTone(status: InferenceBenchmark['status']) {
 }
 
 /**
- * Kapasite olcumu (DGX Spark kilavuzu Faz 5): es zamanlilik arttikca TOPLAM
- * verim nasil degisir? Olcum worker'da kosar; sayilar motorun `usage`
- * alanindan gelir. Her seviye bitince kaydedilir, tablo seviye seviye dolar.
+ * Capacity benchmark (DGX Spark guide Phase 5): how does the TOTAL throughput
+ * change as concurrency grows? The benchmark runs in the worker; the numbers
+ * come from the engine's `usage` field. Each level is saved when it finishes,
+ * so the table fills level by level.
  */
 export function InferenceBenchmarks({ session }: { session: InferenceSession }) {
   const { t } = useTranslation()
   const ready = session.status === 'ready'
-  // Olcum baslatmak `inference:run` ister; sonuclari herkes gorur.
+  // Starting a benchmark requires `inference:run`; everyone can see the results.
   const canRun = useAuthStore((state) => state.can('inference:run', session.project_id))
   const { data } = useInferenceBenchmarks(session.project_id, session.id)
   const rows = Array.isArray(data) ? data : []
@@ -326,15 +327,15 @@ function LevelRow({ level }: { level: BenchmarkLevel }) {
 }
 
 /**
- * Toplam cikti verimi (token/sn) - es zamanlilik. Tek seri: lejant yok,
- * baslik seriyi adlandirir. Ayni sayilar tabloda da var (tablo gorunumu).
+ * Total output throughput (tokens/s) - concurrency. Single series: no legend,
+ * the title names the series. The same numbers are in the table (table view).
  */
 function ThroughputChart({ levels }: { levels: BenchmarkLevel[] }) {
   const { t } = useTranslation()
   const tooltip = throughputTooltip(t)
   const rows = levels.map((level) => ({
     label: String(level.concurrency),
-    // Olculmeyen seviye cubuk olarak cizilmez (0 bir olcum gibi gorunuyordu).
+    // An unmeasured level is not drawn as a bar (0 looked like a measurement).
     total: level.output_tok_s_total ?? null,
     speedup: level.speedup_vs_1,
   }))

@@ -1,4 +1,4 @@
-"""Kullanici yonetimi (yalnizca admin)."""
+"""User management (admin only)."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ async def update_user(
         detail={"from_roles": previous_roles, "to_roles": updated.role_names},
     )
     if payload.password is not None:
-        # Parola sifirlandi ve kullanicinin butun oturumlari kapatildi.
+        # The password was reset and all of the user's sessions were closed.
         await record_audit(
             session,
             action=AuditAction.PASSWORD_CHANGE,
@@ -127,10 +127,10 @@ async def delete_user(
     session: DbSession,
     admin: CurrentUser,
 ) -> MessageResponse:
-    """Kullaniciyi KALICI siler; onay icin e-posta adresi birebir yazilir.
+    """Delete the user PERMANENTLY; the email address is typed exactly for confirmation.
 
-    Ad yerine e-posta istenir: gorunen ad benzersiz DEGILDIR ve iki
-    "Ayse Yilmaz" arasinda yanlis hesabin silinmesi mumkun olurdu.
+    The email is asked for instead of the name: the display name is NOT unique and
+    between two "Ayse Yilmaz"s the wrong account could be deleted.
     """
     user = await user_service.get_user(session, user_id)
     if payload.confirm_name != user.email:
@@ -170,8 +170,8 @@ async def reset_user_mfa(
     session: DbSession,
     admin: CurrentUser,
 ) -> UserOut:
-    """Onay icin kullanicinin e-postasi birebir yazilir. Kullanicinin butun
-    oturumlari kapanir; zorunluysa sonraki giriste yeniden kurar."""
+    """The user's email is typed exactly for confirmation. All of the user's sessions
+    close; if mandatory, they set it up again at the next login."""
     user = await user_service.get_user(session, user_id)
     if payload.confirm_name != user.email:
         raise ValidationError(

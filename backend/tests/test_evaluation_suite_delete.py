@@ -1,8 +1,8 @@
-"""Degerlendirme seti silme: kosulari, metrikleri ve dosyalariyla birlikte.
+"""Deleting an evaluation set: together with its runs, metrics and files.
 
-Eskiden set silme ucu yoktu: index bozulmasinin biraktigi kopya "(yinelenen
-2)" seti ve ona bagli veri seti (versiyonu sete RESTRICT ile bagli) hic
-silinemiyordu.
+There used to be no set delete endpoint: the copy "(yinelenen 2)" set left
+behind by the index corruption and the dataset tied to it (its version is
+tied to the set with RESTRICT) could never be deleted.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ async def _suite(
 
 
 async def _run(suite: dict[str, Any], *, status: str = "completed") -> uuid.UUID:
-    """Kosu + metrik + kosunun dosyalari (konteynerin yazdigi gibi)."""
+    """Run + metric + the run's files (as the container writes them)."""
     from app.core.config import settings
     from app.db.session import session_scope
     from app.models.evaluation import EvaluationMetric, EvaluationRun
@@ -108,7 +108,7 @@ async def test_a_suite_goes_with_its_runs_metrics_and_files(
             sa.select(EvaluationMetric).where(EvaluationMetric.eval_run_id == run_id)
         )
         assert metrics.scalars().first() is None
-        # Setin veri seti versiyonu SILINMEZ.
+        # The set's dataset version is NOT DELETED.
         assert await session.get(DatasetVersion, suite["version_id"]) is not None
     bucket = settings.s3_bucket_artifacts
     assert not await storage.object_exists(bucket, evaluation.predictions_key(run_id))

@@ -1,10 +1,10 @@
-"""Quantization katalogu testleri.
+"""Quantization catalog tests.
 
-Katalog IKIYE ayrilir ve bu ayrim kasitlidir:
-  - egitim quantization'i: modelin agirliklari bu bicimde YUKLENIR,
-  - export quantization'i: egitim bittikten SONRA uretilen artifact.
-Ikisini tek listeye indirmek, kullaniciya "Q4_K_M ile egitebilirim"
-gibi yanlis bir secenek sunardi; GGUF ile egitim yapilamaz.
+The catalog is split in TWO and the split is deliberate:
+  - training quantization: the model weights are LOADED in this format,
+  - export quantization: the artifact produced AFTER training ends.
+Merging them into one list would offer the user a wrong option such as
+"I can train with Q4_K_M"; training cannot be done with GGUF.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def test_catalog_keys_are_unique() -> None:
 
 
 def test_gguf_is_export_only() -> None:
-    """GGUF llama.cpp cikarim bicimidir; egitilemez."""
+    """GGUF is a llama.cpp inference format; it cannot be trained."""
     gguf = [s for s in EXPORT_QUANTIZATIONS if s.family == QuantizationFamily.GGUF]
     assert len(gguf) >= 20
     training_keys = {spec.key for spec in TRAINING_QUANTIZATIONS}
@@ -46,7 +46,7 @@ def test_bitsandbytes_formats_are_cuda_only() -> None:
 
 
 def test_apple_silicon_training_options_are_unquantized() -> None:
-    """MPS'te bitsandbytes yok; geriye yalnizca tam hassasiyet kalir."""
+    """There is no bitsandbytes on MPS; only full precision is left."""
     options = training_quantizations_for(ComputeBackend.MPS)
     assert options, "MPS icin en az bir egitim secenegi olmalidir"
     assert {spec.key for spec in options} <= {"none-bf16", "none-fp16", "none-fp32"}
@@ -58,7 +58,7 @@ def test_cuda_offers_every_family() -> None:
 
 
 def test_legacy_none_alias_resolves() -> None:
-    """Eski config'lerde quantization='none' yazar; bf16'ya esler."""
+    """Old configs write quantization='none'; it maps to bf16."""
     assert TRAINING_ALIASES["none"] == "none-bf16"
     assert get_training_quantization("none") is not None
     assert get_training_quantization("none").key == "none-bf16"  # type: ignore[union-attr]
@@ -71,7 +71,7 @@ def test_unknown_keys_return_none() -> None:
 
 @pytest.mark.parametrize("spec", EXPORT_QUANTIZATIONS)
 def test_export_bytes_per_param_is_plausible(spec) -> None:  # type: ignore[no-untyped-def]
-    """fp32'den agir ya da 1 bit'ten hafif bir bicim yoktur."""
+    """There is no format heavier than fp32 or lighter than 1 bit."""
     assert 0.1 <= spec.bytes_per_param <= 4.0
 
 
@@ -82,7 +82,7 @@ def test_training_specs_declare_backends(spec) -> None:  # type: ignore[no-untyp
 
 
 def test_quantization_ladder_is_monotonic() -> None:
-    """Q2 < Q3 < Q4 < Q5 < Q6 < Q8: daha yuksek bit, daha buyuk dosya."""
+    """Q2 < Q3 < Q4 < Q5 < Q6 < Q8: more bits, larger file."""
     ladder = ["Q2_K", "Q3_K_M", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"]
     sizes = []
     for key in ladder:
@@ -99,7 +99,7 @@ def test_gguf_target_lists_only_gguf() -> None:
 
 
 def test_pre_quantized_formats_require_a_matching_base() -> None:
-    """GPTQ/AWQ ile egitim, ancak onceden quantize edilmis temel modelle."""
+    """Training with GPTQ/AWQ only with a base model that is already quantized."""
     for key in ("gptq-4bit", "awq-4bit"):
         spec = get_training_quantization(key)
         assert spec is not None

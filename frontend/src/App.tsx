@@ -56,9 +56,9 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Rota duzeyinde sekme basligi. Baslik anahtari rotanin yaninda durur:
- * yeni bir rota eklenirken basligi unutulmaz (App.test.tsx her rotayi
- * denetler). Sayfa adi i18n'den gelir; dil degisince baslik da degisir.
+ * Route-level tab title. The title key sits next to the route, so a new
+ * route cannot forget its title (App.test.tsx checks every route). The page
+ * name comes from i18n; when the language changes, the title changes too.
  */
 function RouteTitle({ titleKey, children }: { titleKey: string; children: ReactNode }) {
   const { t } = useTranslation()
@@ -172,11 +172,11 @@ export function App() {
             <Route path="settings" element={titled('nav.settings', <SettingsPage />)} />
             <Route path="docs" element={titled('nav.docs', <DocsPage />)} />
             <Route path="docs/:slug" element={titled('nav.docs', <DocsPage />)} />
-            {/* Kabuk icinde 404: menu ve arama yerinde kalir. */}
+            {/* 404 inside the shell: the menu and search stay in place. */}
             <Route path="*" element={titled('notFound.title', <NotFoundPage />)} />
           </Route>
-          {/* Kok duzeyde bilinmeyen adres: karsilama sayfasina sessizce
-              atmak yerine ne oldugunu soyleyen bir 404. */}
+          {/* Unknown address at the root level: a 404 that says what happened
+              instead of silently redirecting to the landing page. */}
           <Route path="*" element={titled('notFound.title', <NotFoundPage standalone />)} />
         </Routes>
       </Suspense>

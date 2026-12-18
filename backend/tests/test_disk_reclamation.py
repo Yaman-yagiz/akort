@@ -1,14 +1,14 @@
-"""Silinen baytlarin diske YANSIMASI (B21).
+"""Deleted bytes being REFLECTED on the disk (B21).
 
-Uctan uca testte olculdu: 11 checkpoint silindi, `runs/` gercekten
-19 GB'dan 11 GB'a dustu - ama dosya sisteminde bos alan 5,2 GB'dan
-4,8 GB'a GERILEDI. Baytlar MinIO'nun `.minio.sys/tmp/.trash` dizinine
-tasinmisti; yaklasik 20 dakika sonra gercekten silindi ve bos alan
-4,8 GB'dan 13 GB'a cikti.
+Measured in the end-to-end test: 11 checkpoints were deleted, `runs/` really
+dropped from 19 GB to 11 GB - but free space on the file system FELL from
+5.2 GB to 4.8 GB. The bytes had been moved to MinIO's `.minio.sys/tmp/.trash`
+directory; about 20 minutes later they were really deleted and free space rose
+from 4.8 GB to 13 GB.
 
-Silme dogruydu. Yanlis olan, platformun defter degerini disk gercegi
-gibi sunmasiydi: diski doldugu icin egitim baslatamayan bir kullanici
-"8 GB bosaldi" okur, yine baslatamaz ve nedenini ogrenemez.
+The deletion was correct. What was wrong was the platform presenting the
+ledger value as the disk reality: a user who cannot start training because the
+disk is full reads "8 GB freed", still cannot start and never learns why.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def test_a_real_release_is_reported_as_such() -> None:
 
 
 def test_a_deferred_release_is_named() -> None:
-    """Olculen olay: nesneler gitti, disk DAHA DOLU."""
+    """The measured incident: the objects are gone, the disk is FULLER."""
     result = measure_release(
         used_before=55_000_000_000,
         used_after=55_400_000_000,
@@ -47,7 +47,7 @@ def test_a_deferred_release_is_named() -> None:
 
 
 def test_the_ledger_number_is_kept_but_not_confused_with_the_disk() -> None:
-    """Iki sayi da dogru; birbirinin yerine gecemezler."""
+    """Both numbers are correct; neither can stand in for the other."""
     result = measure_release(
         used_before=100,
         used_after=100,
@@ -60,7 +60,7 @@ def test_the_ledger_number_is_kept_but_not_confused_with_the_disk() -> None:
 
 
 def test_nothing_deleted_is_never_called_deferred() -> None:
-    """Disk baska bir sey yazdigi icin doluyorsa bu silme sorunu degildir."""
+    """If the disk fills because something else writes to it, that is not a deletion problem."""
     result = measure_release(
         used_before=10,
         used_after=20,
@@ -72,17 +72,17 @@ def test_nothing_deleted_is_never_called_deferred() -> None:
 
 
 def test_the_retention_summary_warns_about_its_own_number() -> None:
-    """`freed_bytes` defter degeridir; kaynakta boyle yaziyor olmali."""
+    """`freed_bytes` is a ledger value; the source must say so."""
     import inspect
 
     from app.services import retention
 
     source = inspect.getsource(retention.apply_retention)
-    assert "KAYITLI boyutlarinin" in source
+    assert "RECORDED sizes" in source
 
 
 def test_the_gc_task_measures_the_disk_on_both_sides() -> None:
-    """Tek bir olcum farki gosteremez; once ve sonra olculmeli."""
+    """A single measurement cannot show a difference; measure before and after."""
     import inspect
 
     from app.workers import tasks
@@ -96,8 +96,8 @@ def test_the_gc_task_measures_the_disk_on_both_sides() -> None:
 @pytest.mark.integration
 @requires_docker
 async def test_the_gc_task_actually_runs(seeded: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Kaynak metnini okuyan test gorevin CALISTIGINI soylemez: gorev her
-    calismada log cagrisinda TypeError ile dusuyordu."""
+    """A test that reads the source text does not say the task WORKS: the task
+    failed on every run with a TypeError in the log call."""
     from app.services import webhooks
     from app.workers import tasks
 
@@ -111,5 +111,5 @@ async def test_the_gc_task_actually_runs(seeded: Any, monkeypatch: pytest.Monkey
     result = await tasks.gc_checkpoints({})
     assert "release" in result
     assert "disk" in result
-    # Disk olcumu webhook durumuna da iletilir.
+    # The disk measurement is also passed on to the webhook state.
     assert calls and "over_threshold" in calls[0]

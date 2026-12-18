@@ -1,14 +1,14 @@
-"""Uzak kaynaktan ice aktarma (Hugging Face, Kaggle): canli uctan uca testler.
+"""Import from remote sources (Hugging Face, Kaggle): live end-to-end tests.
 
-Hugging Face tarafinda kucuk bir dilim (`limit`) cekilir ve satirlar
-datasets-server'dan DOGRUDAN okunan kaynakla birebir karsilastirilir
-(veri dogrulugu). Kaggle token'i tanimli DEGIL: herkese acik veri setleri
-token'siz denenir.
+On the Hugging Face side a small slice (`limit`) is pulled and the rows are
+compared one to one with the source read DIRECTLY from datasets-server
+(data accuracy). No Kaggle token is set: public datasets are tried
+without a token.
 
-Bu testler internete cikar (datasets-server.huggingface.co, kaggle.com).
-Ag yoksa ilgili testler atlanir.
+These tests go to the internet (datasets-server.huggingface.co, kaggle.com).
+Without a network the related tests are skipped.
 
-Calistirma:
+Run:
     cd backend && .venv/bin/python -m pytest tests_live/test_live_remote_import.py -q
 """
 
@@ -63,7 +63,7 @@ needs_kaggle = pytest.mark.skipif(
 )
 
 
-# --- Yardimcilar --------------------------------------------------------------
+# --- Helpers ------------------------------------------------------------------
 
 
 def inspect(api: Api, **body: Any) -> httpx.Response:
@@ -76,7 +76,7 @@ def start_import(api: Api, project_id: str, **body: Any) -> httpx.Response:
 
 
 def hf_source_rows(limit: int) -> list[dict[str, Any]]:
-    """Kaynagi platformdan BAGIMSIZ okur (karsilastirma icin)."""
+    """Reads the source INDEPENDENTLY of the platform (for comparison)."""
     rows: list[dict[str, Any]] = []
     while len(rows) < limit:
         length = min(100, limit - len(rows))
@@ -87,8 +87,8 @@ def hf_source_rows(limit: int) -> list[dict[str, Any]]:
             "offset": len(rows),
             "length": length,
         }
-        # Hugging Face'in veri seti sunucusu arada bir 502 doner (canli
-        # 2026-10-14, Spark); karsilastirma kaynagi birkac kez yeniden istenir.
+        # Hugging Face's dataset server returns 502 now and then (live
+        # 2026-10-14, Spark); the comparison source is requested again a few times.
         for attempt in range(4):
             response = httpx.get(f"{HF_SERVER}/rows", params=params, timeout=60)
             if response.status_code < 500:
@@ -105,7 +105,7 @@ def hf_source_rows(limit: int) -> list[dict[str, Any]]:
 def expected_mapping(
     rows: list[dict[str, Any]], mapping: dict[str, str], required: tuple[str, ...]
 ) -> tuple[list[dict[str, Any]], int]:
-    """Belgelenen esleme kurali: bos zorunlu alanli satir atlanir, deger metne cevrilir."""
+    """Documented mapping rule: rows with an empty required field are skipped; values -> text."""
     out: list[dict[str, Any]] = []
     skipped = 0
     for row in rows:
@@ -139,7 +139,7 @@ def imported_rows(api: Api, version: dict[str, Any]) -> list[dict[str, Any]]:
     return [json.loads(line) for line in content.split("\n") if line.strip()]
 
 
-# --- Fixture'lar --------------------------------------------------------------
+# --- Fixtures -----------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -164,7 +164,7 @@ def foreign_project(admin: Api) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def hf_import(researcher: Api, project: dict[str, Any]) -> dict[str, Any]:
-    """HF'ten 250 satir, Turkce kolonlar eslenerek iceri alinir."""
+    """250 rows from HF, imported with the Turkish columns mapped."""
     started = time.perf_counter()
     dataset = researcher.ok(
         start_import(
@@ -204,7 +204,7 @@ def test_hf_inspect_suggests_mapping(researcher: Api) -> None:
     assert 1 <= len(body["rows"]) <= 20
     assert body["required_fields"] == ["instruction", "output"]
     assert body["optional_fields"] == ["input", "system"]
-    # Tam ad eslesmesi once denenir.
+    # An exact name match is tried first.
     assert body["suggested_mapping"] == {
         "instruction": "instruction",
         "output": "output",
@@ -216,7 +216,7 @@ def test_hf_inspect_suggests_mapping(researcher: Api) -> None:
 def test_hf_import_matches_source_exactly(
     researcher: Api, admin: Api, hf_import: dict[str, Any]
 ) -> None:
-    """Aktarilan satirlar kaynaktan bagimsiz okunan satirlarla BIREBIR ayni."""
+    """The imported rows are EXACTLY the same as the rows read independently from the source."""
     version = hf_import["version"]
     assert version["status"] == "ready", version["validation_errors_json"]
     source = hf_source_rows(250)
@@ -226,7 +226,7 @@ def test_hf_import_matches_source_exactly(
 
     got = imported_rows(researcher, version)
     assert got == expected, "icerik kaynaktan farkli"
-    # Satir sonu ve Turkce karakterler korunur.
+    # Line breaks and Turkish characters are kept.
     assert any("\n" in row["output"] for row in got)
     assert any(ch in json.dumps(got, ensure_ascii=False) for ch in "şğıöçü")
 
@@ -279,14 +279,14 @@ def test_hf_negative_refs(researcher: Api, project: dict[str, Any]) -> None:
         source_ref="qa-nonexistent-org-xyz/nothing-here-123",
         dataset_format="instruction",
     )
-    # Hugging Face olmayan depo icin kimi kurulumda 404, kiminde (token'siz ya da
-    # kapsami dar token'la: Mac) 401 doner; 401'de iki olasilik birden soylenir.
+    # For a repo that does not exist on Hugging Face some installs get 404, others (no token
+    # or a narrow-scope token: Mac) 401; on 401 both possibilities are stated together.
     assert missing.status_code in (404, 409), missing.text[:200]
     if missing.status_code == 409:
         assert missing.json()["code"] == "hf_not_found_or_gated", missing.text[:200]
     assert "bulunamadi" in missing.json()["message"]
 
-    # Kapali (gated) depo: token'in erisimi yoksa ya "gated" ya da acik bir red.
+    # Gated repo: if the token has no access, either "gated" or a clear refusal.
     gated = inspect(
         researcher,
         source_type="huggingface",
@@ -298,7 +298,7 @@ def test_hf_negative_refs(researcher: Api, project: dict[str, Any]) -> None:
         "hf_gated_inspect_response", {"status": gated.status_code, "code": gated.json()["code"]}
     )
 
-    # Import ucu da ayni kimlik kuralini uygular; bos veri seti birakmaz.
+    # The import endpoint applies the same identity rule; it leaves no empty dataset.
     name = f"qa-bad-ref-{short()}"
     response = researcher.post(
         "/v1/datasets/import",
@@ -370,7 +370,7 @@ def test_hf_mapping_validation(researcher: Api, project: dict[str, Any]) -> None
 def test_hf_mapping_to_missing_column_fails_clearly(
     researcher: Api, project: dict[str, Any]
 ) -> None:
-    """Var olmayan kolona esleme: import kabul edilir, is 'hic satir kalmadi' ile duser."""
+    """Mapping to a missing column: the import is accepted, the job fails with 'no rows left'."""
     dataset = researcher.ok(
         start_import(
             researcher,
@@ -404,7 +404,7 @@ def test_failed_import_keeps_reason_after_revalidate(
             source_ref=HF_REF,
             dataset_format="instruction",
             task_type="llm-sft",
-            split="validation",  # bu veri setinde yok
+            split="validation",  # not in this dataset
             mapping=HF_MAPPING,
             limit=10,
         ),
@@ -414,7 +414,7 @@ def test_failed_import_keeps_reason_after_revalidate(
     version = wait_version(researcher, version_id, timeout=300)
     assert version["status"] == "invalid"
     assert version["validation_errors_json"][0]["code"] == "import_failed"
-    # Arayuz 'invalid' versiyonda 'Yeniden dogrula' dugmesi gosterir.
+    # The UI shows a 'Yeniden dogrula' (revalidate) button on an 'invalid' version.
     researcher.ok(researcher.post(f"/v1/dataset-versions/{version_id}/revalidate"))
     again = wait_version(researcher, version_id, timeout=300)
     assert again["validation_errors_json"], "kullanici neden gecersiz oldugunu artik goremiyor"
@@ -469,7 +469,7 @@ def test_remote_import_roles_and_membership(
     assert duplicate.status_code == 409
 
 
-# --- Kaggle (token YOK) -------------------------------------------------------
+# --- Kaggle (NO token) --------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -521,7 +521,7 @@ def _csv_typed(value: str, kind: str) -> Any:
 
 
 def test_kaggle_public_csv_without_token(researcher: Api, titanic_import: dict[str, Any]) -> None:
-    """Rehber: herkese acik veri seti token'siz iner. Satirlar kaynakla ayni."""
+    """Guide: a public dataset downloads without a token. The rows match the source."""
     inspected = researcher.ok(
         inspect(
             researcher, source_type="kaggle", source_ref=KAGGLE_SINGLE, dataset_format="tabular"
@@ -529,7 +529,7 @@ def test_kaggle_public_csv_without_token(researcher: Api, titanic_import: dict[s
     )
     assert inspected["file"] == "Titanic-Dataset.csv"
     assert inspected["available_files"] == ["Titanic-Dataset.csv"]
-    assert inspected["suggested_mapping"] == {}  # 'Survived' ipucu listesinde yok
+    assert inspected["suggested_mapping"] == {}  # 'Survived' is not in the hint list
     assert "Survived" in inspected["columns"]
 
     version = titanic_import["version"]
@@ -538,8 +538,8 @@ def test_kaggle_public_csv_without_token(researcher: Api, titanic_import: dict[s
     assert version["row_count"] == len(source) == 891
 
     got = imported_rows(researcher, version)
-    # Sayisal kolonlar sayi, bos hucre None olarak gelir (BUG-import-6);
-    # beklenen deger ayni kuralla BAGIMSIZ kurulur.
+    # Numeric columns arrive as numbers, empty cells as None (BUG-import-6);
+    # the expected value is built INDEPENDENTLY with the same rule.
     kinds = {column: _csv_column_kind([row[column] for row in source]) for column in source[0]}
     expected = []
     for row in source:
@@ -560,7 +560,7 @@ def test_kaggle_csv_numeric_columns_stay_numeric(titanic_import: dict[str, Any])
     assert {"Age", "Fare", "Pclass"} <= set(aggregate["numeric_features"]), aggregate[
         "numeric_features"
     ]
-    # Bos hucre eksik deger olarak sayilmali ('' degil).
+    # An empty cell must count as a missing value (not '').
     assert aggregate["missing_values"].get("Age", 0) > 0
 
 
@@ -596,7 +596,7 @@ def test_kaggle_multi_file_archive(researcher: Api, project: dict[str, Any]) -> 
         201,
     )
     version = wait_version(researcher, dataset["latest_version"]["id"], timeout=600)
-    # 'Id' (1..150) metin olarak cok kisa: 3 karakterden kisa satirlar gecersiz.
+    # 'Id' (1..150) is too short as text: rows shorter than 3 characters are invalid.
     assert version["status"] == "invalid"
     assert {e["code"] for e in version["validation_errors_json"]} == {"text_too_short"}
 
@@ -648,7 +648,7 @@ def test_kaggle_import_without_file_uses_first_csv(
 
 @needs_kaggle
 def test_kaggle_private_or_competition_message(researcher: Api) -> None:
-    """Token yokken ozel/yok/yarisma kaynagi: anlasilir bir red mesaji gelmeli."""
+    """Private/missing/competition source without a token: a clear refusal message must come."""
     for ref in ("qa-nonexistent-user-xyz/nothing-here-123", "c/titanic"):
         response = inspect(
             researcher, source_type="kaggle", source_ref=ref, dataset_format="tabular"
@@ -663,10 +663,10 @@ def test_kaggle_private_or_competition_message(researcher: Api) -> None:
 
 
 def test_tsv_is_parsed_with_tab_delimiter() -> None:
-    """Kaggle arsivinde .tsv secilebiliyor; ayirici sekme olmali (yerel servis cagrisi).
+    """A .tsv can be picked in a Kaggle archive; the delimiter must be a tab (local service call).
 
-    Herkese acik, kucuk ve tek-TSV bir Kaggle veri seti bulunamadigi icin
-    servis fonksiyonu dogrudan cagrilir.
+    No small, public, single-TSV Kaggle dataset could be found, so the service
+    function is called directly.
     """
     from app.services import dataset_import
 

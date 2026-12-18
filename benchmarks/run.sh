@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Akort ile saf kutuphane kiyaslamasi: butun adimlar sirayla.
+# Benchmark of Akort against the plain libraries: all steps in order.
 #
-#   BENCH=/srv/bench benchmarks/run.sh <adim>
+#   BENCH=/srv/bench benchmarks/run.sh <step>
 #
-# Adimlar: data, platform, pure, score, serve-vllm, serve-platform, serve-trtllm,
-# serve-hf. Her adim ciktisini $BENCH altina yazar; `report.py` hepsini okur.
+# Steps: data, platform, pure, score, serve-vllm, serve-platform, serve-trtllm,
+# serve-hf. Each step writes its output under $BENCH; `report.py` reads them all.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=$PWD
 BENCH="${BENCH:?BENCH dizinini verin (veri ve ciktilar)}"
 PY="${PY:-$REPO/backend/.venv/bin/python}"
 MODEL="${MODEL:-Qwen/Qwen2.5-1.5B-Instruct}"
-# Saf kollarin kendi HF onbellegi: platformunkine yazilmaz; is bitince silinir.
+# The plain arms' own HF cache: the platform's is not written to; deleted when done.
 HF_CACHE_VOLUME="${HF_CACHE_VOLUME:-akort-bench-hf}"
 SFT_IMAGE="${SFT_IMAGE:-akort/training-llm-sft-lora:1}"
 UNSLOTH_IMAGE="${UNSLOTH_IMAGE:-akort/training-llm-sft-lora-unsloth:1}"
@@ -19,7 +19,7 @@ VLLM_IMAGE="${VLLM_IMAGE:-akort/inference-vllm:1}"
 MEMORY="${MEMORY:-6g}"
 mkdir -p "$BENCH"
 
-# Platform isinin cozulmus yapilandirmasindan saf betigin bayraklari.
+# The plain script's flags from the platform job's resolved configuration.
 recipe_flags() {
   "$PY" - "$BENCH/state.json" "$1" <<'EOF'
 import json, sys
@@ -42,7 +42,7 @@ EOF
 
 run_gpu() {
   local image=$1; shift
-  # Imajlar uid 1000 (trainer) ile kosar; yeni birim root'a aittir.
+  # The images run as uid 1000 (trainer); a new volume is owned by root.
   docker volume create "$HF_CACHE_VOLUME" >/dev/null
   docker run --rm -v "$HF_CACHE_VOLUME:/c" alpine:3 chown 1000:1000 /c
   docker run --rm --gpus all --memory "$MEMORY" --memory-swap "$MEMORY" --shm-size 2g \
@@ -84,7 +84,7 @@ case "${1:-}" in
       --out /bench/scores.json
     ;;
   merge)
-    # Birlestirilmis model: duz vLLM ve TensorRT-LLM ayni agirliklari sunar.
+    # Merged model: plain vLLM and TensorRT-LLM serve the same weights.
     docker run --rm --gpus all --memory "$MEMORY" --memory-swap "$MEMORY" -e HF_HOME=/cache/hf       -v "$HF_CACHE_VOLUME:/cache/hf" -v "$BENCH:/bench" --entrypoint python3 "$SFT_IMAGE" -c "
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -118,10 +118,10 @@ AutoTokenizer.from_pretrained('$MODEL').save_pretrained('/bench/models/merged')"
     run_gpu "$SFT_IMAGE" /code/hf_generate.py --model /bench/models/merged       --out /bench/serving/hf-generate.json
     ;;
   serve-trtllm)
-    # TensorRT-LLM 1.2.1 pip kurulumu (hazir imaj ~21 GB sikistirilmis). FlashInfer
-    # cekirdekleri calisirken derlenir: nvcc ve CUDA gelistirme basliklari gerekir.
-    # transformers 5'in kaydettigi tokenizer'i TRT-LLM'nin transformers 4.57'si
-    # okuyamaz; tokenizer ozgun depodan verilir.
+    # TensorRT-LLM 1.2.1 pip install (the prebuilt image is ~21 GB compressed). FlashInfer
+    # kernels are compiled at run time: nvcc and the CUDA development headers are needed.
+    # TRT-LLM's transformers 4.57 cannot read a tokenizer saved by transformers 5;
+    # the tokenizer is taken from the original repo.
     mkdir -p "$BENCH/serving"
     docker run -d --name bench-trtllm --gpus all --memory 7g --memory-swap 7g --shm-size 2g       -p 127.0.0.1:8003:8000 -v "$BENCH:/bench" -v "$REPO/benchmarks:/code:ro"       nvidia/cuda:13.0.3-runtime-ubuntu24.04 sleep infinity >/dev/null
     docker exec bench-trtllm sh /code/trtllm_env.sh

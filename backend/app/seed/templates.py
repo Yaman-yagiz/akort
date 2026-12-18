@@ -1,7 +1,7 @@
-"""Sablon registry'sini veritabanina senkronize eder.
+"""Syncs the template registry into the database.
 
-Dogruluk kaynagi kod icindeki registry'dir; DB tablosu UI'in sorgulayabilmesi
-ve job kayitlarinin referans verebilmesi icin tutulur.
+The source of truth is the registry in code; the DB table is kept so the UI can
+query it and job records can reference it.
 """
 
 from __future__ import annotations

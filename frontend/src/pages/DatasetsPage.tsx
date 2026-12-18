@@ -17,9 +17,9 @@ import type { DatasetVersion } from '@/lib/types'
 const MODALITIES = ['text', 'audio', 'image', 'tabular'] as const
 
 /**
- * Son versiyon ve versiyon sayisi liste yanitiyla gelir; satir basina ayri
- * istek atilmaz. Birden cok versiyon varsa tumu veri setinin Versiyonlar
- * sekmesinde (derin baglanti).
+ * The latest version and the version count come with the list response; no
+ * separate request is made per row. If there are several versions, all of them
+ * are in the dataset's Versions tab (deep link).
  */
 function LatestVersionCell({ row }: { row: DatasetListItem }) {
   const { t } = useTranslation()
@@ -85,7 +85,7 @@ export default function DatasetsPage() {
     {
       key: 'modality',
       header: t('datasets.modality'),
-      // Bilinmeyen bir modalite ham anahtar degil, degerin kendisi olarak yazilir.
+      // An unknown modality is written as the value itself, not as a raw key.
       cell: (row) => (
         <Badge tone="outline">
           {t(`datasets.modalities.${row.modality}`, { defaultValue: row.modality })}
@@ -180,8 +180,8 @@ export default function DatasetsPage() {
         </div>
 
         {isLoading && <LoadingPanel rows={5} />}
-        {/* Ret nedeniyle (yetki, ag, sunucu) ve "tekrar dene" ile gosterilir;
-            eskiden her hata ayni "beklenmeyen hata" idi ve yeniden denenemiyordu. */}
+        {/* Shown with the reason for the rejection (permission, network, server) and "tekrar dene";
+            every error used to be the same "beklenmeyen hata" and could not be retried. */}
         {error && !data && <PageError error={error} onRetry={() => void refetch()} />}
 
         {data && (

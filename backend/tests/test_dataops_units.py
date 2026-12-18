@@ -1,7 +1,7 @@
-"""Veri hatti duzeltmelerinin birim testleri (veritabani gerektirmez).
+"""Unit tests for the data pipeline fixes (no database needed).
 
-Her test bir canli QA bulgusuna (BUG-datasets-N, BUG-import-N,
-BUG-evalexp-N) karsilik gelir; bulgu kodu test adinin yanindaki yorumda.
+Each test maps to a live QA finding (BUG-datasets-N, BUG-import-N,
+BUG-evalexp-N); the finding code is in the comment next to the test name.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def _jsonl(rows: list[dict[str, Any]]) -> bytes:
     return ("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n").encode()
 
 
-# --- BUG-datasets-1: her formatta anlamli satir metni -------------------------
+# --- BUG-datasets-1: meaningful row text in every format ----------------------
 
 FORMAT_ROWS: dict[str, Any] = {
     "preference": lambda i: {
@@ -49,7 +49,7 @@ FORMAT_ROWS: dict[str, Any] = {
 def test_row_text_is_never_empty_for_any_format(fmt: str) -> None:
     row = FORMAT_ROWS[fmt](1)
     assert row_text(row, fmt).strip()
-    # Format verilmese bile bos metne dusulmez.
+    # Even without a format it does not fall back to empty text.
     assert row_text(row).strip()
 
 
@@ -63,15 +63,15 @@ def test_leakage_and_duplicates_work_in_every_format(fmt: str) -> None:
     leakage = scan_leakage(rows, assignments, threshold=0.8, dataset_format=fmt)
     assert leakage["leaked_eval_count"] >= 5, leakage
     duplicates = scan_internal_duplicates(rows, dataset_format=fmt)
-    # 40 satirda bilerek konan 5 tekrar var; eskiden 39 "tekrar" sayiliyordu.
+    # 40 rows contain 5 deliberate duplicates; previously 39 were counted as "duplicates".
     assert duplicates["exact_duplicate_count"] == 5, duplicates
 
 
-# --- BUG-datasets-2: kodlama -------------------------------------------------
+# --- BUG-datasets-2: encoding ------------------------------------------------
 
 
 def test_cp1254_file_is_rejected_with_line_and_hint() -> None:
-    # s-cedilla, noktasiz i, g-breve: cp1254'te tek baytlik Turkce harfler.
+    # s-cedilla, dotless i, g-breve: single-byte Turkish letters in cp1254.
     turkish = "".join(chr(code) for code in (0x15F, 0x131, 0x11F))
     rows = [{"text": f"Supheli giris denemesi {turkish}", "label": f"sald{turkish}"}]
     content = _jsonl(rows).decode().encode("cp1254")
@@ -90,7 +90,7 @@ def test_utf8_bom_is_accepted() -> None:
     assert report.had_bom is True
 
 
-# --- BUG-datasets-7: .json dizisi ---------------------------------------------
+# --- BUG-datasets-7: .json array ----------------------------------------------
 
 
 def test_json_array_is_parsed_with_element_numbers() -> None:
@@ -109,7 +109,7 @@ def test_jsonl_with_a_leading_array_line_is_not_mistaken_for_json_array() -> Non
     assert parsed.errors[0].code == "not_an_object" and parsed.errors[0].line == 1
 
 
-# --- BUG-datasets-4: derin ic ice JSON ----------------------------------------
+# --- BUG-datasets-4: deeply nested JSON ---------------------------------------
 
 
 def test_deeply_nested_json_is_a_row_error_not_a_crash() -> None:
@@ -124,7 +124,7 @@ def test_deeply_nested_json_is_a_row_error_not_a_crash() -> None:
     assert report.valid_row_count == 1
 
 
-# --- BUG-datasets-3: bos dosya -------------------------------------------------
+# --- BUG-datasets-3: empty file ------------------------------------------------
 
 
 @pytest.mark.parametrize("content", [b"", b"\n\n  \n"])
@@ -133,7 +133,7 @@ def test_empty_file_has_an_explicit_error(content: bytes) -> None:
     assert [e.code for e in report.errors] == ["empty_file"]
 
 
-# --- BUG-datasets-16: group_by ek alan -----------------------------------------
+# --- BUG-datasets-16: group_by extra field -------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -179,7 +179,7 @@ def test_metadata_does_not_change_the_content_hash() -> None:
     assert compute_content_hash(plain.rows) == compute_content_hash(extra.rows)
 
 
-# --- BUG-labeling-1: cok etiketli -----------------------------------------------
+# --- BUG-labeling-1: multi-label ------------------------------------------------
 
 
 def test_multi_label_rows_are_valid_text_classification() -> None:
@@ -198,7 +198,7 @@ def test_empty_label_list_is_rejected() -> None:
     assert report.errors[0].code == "invalid_label_list"
 
 
-# --- Uzak import: BUG-import-3/5/6/7 ve Kaggle mesajlari ------------------------
+# --- Remote import: BUG-import-3/5/6/7 and Kaggle messages ----------------------
 
 
 def test_tsv_uses_tab_delimiter() -> None:
@@ -215,8 +215,8 @@ def test_csv_numeric_columns_are_typed_and_blanks_are_missing() -> None:
     data = b"Age,Fare,Pclass,Zip,Name\n22,7.25,3,01234,Ali\n,71.28,1,02000,Ayse\n"
     _, rows = dataset_import._read_csv(data, None)
     assert rows[0]["Age"] == 22 and rows[0]["Fare"] == 7.25 and rows[0]["Pclass"] == 3
-    assert rows[1]["Age"] is None  # bos hucre eksik degerdir, "" degil
-    assert rows[0]["Zip"] == "01234"  # bastaki sifir korunur
+    assert rows[1]["Age"] is None  # an empty cell is a missing value, not ""
+    assert rows[0]["Zip"] == "01234"  # the leading zero is kept
     assert rows[0]["Name"] == "Ali"
 
 
@@ -293,7 +293,7 @@ async def test_kaggle_competitions_get_an_explicit_message() -> None:
 async def test_kaggle_network_failures_are_explained_not_500(
     monkeypatch: pytest.MonkeyPatch, outcome: Any, code: str, detail: dict[str, Any]
 ) -> None:
-    """Canli (Arch, 2026-12-15): ag yokken Kaggle aktarimi 500 donduruyordu."""
+    """Live (Arch, 2026-12-15): Kaggle import returned 500 when there was no network."""
     import httpx
     from app.services.dataset_import import _kaggle_download
 
@@ -314,11 +314,11 @@ async def test_kaggle_network_failures_are_explained_not_500(
     assert info.value.detail == detail
 
 
-# --- Export: BUG-evalexp-12/13/19 ve hata metni ----------------------------------
+# --- Export: BUG-evalexp-12/13/19 and error text ---------------------------------
 
 
 def test_hub_publication_artifact_gets_a_non_null_record() -> None:
-    """BUG-evalexp-19: `s3_key: None` NOT NULL kolona yazilip IntegrityError veriyordu."""
+    """BUG-evalexp-19: `s3_key: None` was written to a NOT NULL column and raised IntegrityError."""
     from app.workers.export_runner import external_record, is_external
 
     artifact = {
@@ -364,9 +364,9 @@ def test_vllm_is_refused_before_queueing_on_host(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(ValidationError) as info:
         exports.assert_target_runs_here(ExportTarget.VLLM_READY)
     assert info.value.code == "target_not_supported_on_host"
-    exports.assert_target_runs_here(ExportTarget.ADAPTER_ONLY)  # host'ta kosar
+    exports.assert_target_runs_here(ExportTarget.ADAPTER_ONLY)  # runs on the host
     monkeypatch.setattr(settings, "compute_provider", "local-docker")
-    exports.assert_target_runs_here(ExportTarget.VLLM_READY)  # konteyner yolunda serbest
+    exports.assert_target_runs_here(ExportTarget.VLLM_READY)  # allowed on the container path
 
 
 def test_full_model_versions_do_not_offer_the_adapter_source() -> None:
@@ -393,12 +393,12 @@ def test_full_model_versions_do_not_offer_the_adapter_source() -> None:
     assert merged.available_sources == ["merged"]
 
 
-# --- Egitim okuyucusu: dogrulamanin kabul ettigini okur ---------------------------
+# --- Training reader: reads what validation accepts -------------------------------
 
 
 @pytest.fixture
 def training_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """`training/common/data.py` yalitilmis yuklenir (bkz. test_export_artifacts)."""
+    """`training/common/data.py` is loaded in isolation (see test_export_artifacts)."""
     monkeypatch.setenv("WORKSPACE", str(tmp_path))
     monkeypatch.syspath_prepend(str(TRAINING_ROOT))
     for name in [n for n in sys.modules if n.split(".")[0] in {"common", "export"}]:
@@ -412,10 +412,10 @@ def training_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def test_media_paths_resolve_like_the_validator(training_data: Any) -> None:
-    """Dogrulama yolun son parcasiyla eslestirir; egitim de oyle bulmali.
+    """Validation matches on the last part of the path; training must find it the same way.
 
-    Canli (2026-10-09): `media/beans_train_00784.jpg` dogrulamadan gecti,
-    gorsel egitimi `/workspace/data/media/...` arayip FileNotFoundError ile dustu.
+    Live (2026-10-09): `media/beans_train_00784.jpg` passed validation, and image
+    training looked for `/workspace/data/media/...` and failed with FileNotFoundError.
     """
     data_dir = training_data.DATA_DIR
     data_dir.mkdir(parents=True, exist_ok=True)

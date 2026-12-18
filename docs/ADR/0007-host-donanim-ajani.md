@@ -1,56 +1,60 @@
-# ADR-0007: Gerçek donanım ölçümü için host ajanı
+# ADR-0007: A host agent for measuring the real hardware
 
-**Durum:** Kabul · **Tarih:** 2026-09
+**Status:** Accepted · **Date:** 2026-09
 
-## Bağlam
+## Context
 
-Platform, kullanıcıya "bu makinede hangi modeli eğitebilirsin?" sorusunu yanıtlıyor.
-Yanıt yanlış olursa kullanıcı saatler süren bir OOM'a hazırlanmış olur. Dolayısıyla
-hesabın girdisi olan CPU / RAM / disk / GPU değerlerinin **gerçek makineye** ait olması
-gerekir.
+The platform answers the user's question "which model can you train on this machine?".
+If the answer is wrong, the user is set up for an OOM hours into a run. So the CPU / RAM /
+disk / GPU values that feed the calculation must belong to the **real machine**.
 
-Sorun ölçüldü: bu projenin geliştirme makinesinde API konteyneri 8 çekirdek, 4.8 GB RAM
-ve 62.8 GB disk görüyordu. Gerçek makine 18 çekirdek, 48 GB RAM ve 926 GB disk. Fark bir
-hata değil, Docker Desktop'ın macOS ve Windows'taki mimarisinin doğal sonucu: konteyner
-ayrı bir Linux VM'inde çalışır ve host donanımını göremez. Linux'ta bile konteyner
-cgroup limitlerini görür, host toplamlarını değil.
+The problem was measured: on this project's development machine the API container saw 8
+cores, 4.8 GB RAM and 62.8 GB disk. The real machine has 18 cores, 48 GB RAM and 926 GB
+disk. The gap is not a bug but a natural result of Docker Desktop's architecture on macOS
+and Windows: the container runs in a separate Linux VM and cannot see the host hardware.
+Even on Linux, the container sees cgroup limits, not host totals.
 
-Sessizce yanlış değer göstermek, hiç göstermemekten kötüdür.
+Silently showing a wrong value is worse than showing nothing.
 
-## Karar
+## Decision
 
-Üç kademeli bir ölçüm zinciri ve **her ölçümün kaynağını taşıması** kararlaştırıldı.
+A three-tier measurement chain was chosen, and **every measurement carries its source**.
 
-### 1. Host ajanı (`agent/host_agent.py`) — tercih edilen
+### 1. Host agent (`agent/host_agent.py`) — preferred
 
-Host üzerinde çalışan, yalnızca standart kütüphaneyle yazılmış küçük bir HTTP sunucusu.
+A small HTTP server that runs on the host, written with the standard library only.
 
-- `127.0.0.1` üzerinde dinler, dışarıya açılmaz.
-- `AKORT_AGENT_TOKEN` ile Bearer kimlik doğrulaması ister.
-- **Salt okunurdur**: hiçbir uç komut çalıştırmaz, dosya yazmaz. API'nin kullanıcıdan
-  gelen string'i komut olarak yürütmeme kuralı (Bölüm 0.2) burada da geçerlidir.
-- NVIDIA GPU telemetrisini `pynvml` ile, Apple GPU bilgisini `system_profiler` ile okur.
-- Bellek bant genişliğini **gerçekten ölçer** (numpy ile STREAM-copy); tablodan okumaz.
+- It listens on `127.0.0.1` and is not exposed outside.
+- It requires Bearer authentication with `AKORT_AGENT_TOKEN`.
+- It is **read-only**: no endpoint runs a command or writes a file. The API rule that a
+  string coming from the user is never executed as a command (Section 0.2) applies here
+  too.
+- It reads NVIDIA GPU telemetry with `pynvml` and Apple GPU information with
+  `system_profiler`.
+- It **actually measures** memory bandwidth (STREAM-copy with numpy); it does not read it
+  from a table.
 
-### 2. Host mount (yalnızca Linux)
+### 2. Host mount (Linux only)
 
-`infra/docker-compose.hostmetrics.yml` host `/proc` ve `/` dizinlerini **read-only**
-bağlar; `psutil` `PROCFS_PATH` ile host değerlerini okur. Ajan gerektirmez ama GPU
-telemetrisi vermez.
+`infra/docker-compose.hostmetrics.yml` mounts the host's `/proc` and `/` directories
+**read-only**; `psutil` reads host values through `PROCFS_PATH`. It needs no agent, but
+it gives no GPU telemetry.
 
-### 3. Konteyner içi okuma — son çare
+### 3. Reading inside the container — last resort
 
-Değer yine üretilir, ama `source: container` ve `trustworthy: false` ile işaretlenir ve
-arayüzde açık bir uyarı gösterilir.
+A value is still produced, but it is marked `source: container` and `trustworthy: false`,
+and the interface shows a clear warning.
 
-## Sonuçlar
+## Consequences
 
-- Her ölçüm `source` (`host-agent` / `host-mount` / `container` / `unknown`) ve
-  `trustworthy` alanlarını taşır. Arayüz güvenilmeyen ölçümü rozetle ve uyarıyla gösterir.
-- Güvenilmeyen bir ölçümden **donanım profili türetilmez** (`/hardware/detected` `null`
-  döner). Uydurma profil üretmek yerine kullanıcı ajanı başlatmaya yönlendirilir.
-- Ölçülmemiş bellek bant genişliği `null` kalır; bu durumda token/s tahmini **hiç
-  gösterilmez** (Bölüm 0.2: uydurma metrik yasak). Apple M5 ailesinin profilleri bu
-  nedenle bant genişliği taşımaz ve nedenini not olarak açıklar.
-- Ajan isteğe bağlıdır; çalışmıyorsa platform çalışmaya devam eder, yalnızca ölçüm
-  kalitesi düşer ve bu açıkça belirtilir.
+- Every measurement carries the `source` (`host-agent` / `host-mount` / `container` /
+  `unknown`) and `trustworthy` fields. The interface shows an untrusted measurement with a
+  badge and a warning.
+- **No hardware profile is derived** from an untrusted measurement (`/hardware/detected`
+  returns `null`). Instead of producing a made-up profile, the user is directed to start
+  the agent.
+- Unmeasured memory bandwidth stays `null`; in that case the tokens/s estimate is **not
+  shown at all** (Section 0.2: made-up metrics are forbidden). For this reason the Apple
+  M5 family profiles carry no bandwidth and explain why in a note.
+- The agent is optional; if it is not running, the platform keeps working, only the
+  measurement quality drops, and this is stated clearly.

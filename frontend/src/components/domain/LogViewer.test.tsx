@@ -13,7 +13,7 @@ const LINES: LogLine[] = [
 ]
 
 describe('LogViewer', () => {
-  // jsdom'da ogelerin boyutu 0'dir; sanallastirilmis liste icin sabitlenir.
+  // Elements have size 0 in jsdom; it is pinned for the virtualized list.
   let restoreSize: () => void
   beforeEach(() => {
     restoreSize = stubElementSize(800, 420)
@@ -35,7 +35,7 @@ describe('LogViewer', () => {
     const marks = [...document.querySelectorAll('mark[data-log-match]')]
     expect(marks.map((mark) => mark.textContent)).toEqual(['OOM', 'oom'])
     expect(screen.queryByText('Model yukleniyor')).toBeNull()
-    // Satirin geri kalani da okunur kalir.
+    // The rest of the line stays readable too.
     expect(marks[0]!.parentElement).toHaveTextContent('CUDA OOM: out of memory')
   })
 
@@ -60,7 +60,7 @@ describe('LogViewer', () => {
     renderWithProviders(
       <LogViewer lines={LINES} autoScroll={false} onAutoScrollChange={() => {}} />,
     )
-    // Satir sayaci otomatik kaydirma dugmesinin yaninda.
+    // The line counter is next to the auto-scroll button.
     const counter = () =>
       screen.getByRole('button', { name: i18n.t('training.autoScroll') }).nextElementSibling
     expect(counter()).toHaveTextContent('3')
@@ -80,13 +80,13 @@ describe('LogViewer', () => {
     await userEvent.click(toggle)
     expect(onAutoScrollChange).toHaveBeenLastCalledWith(false)
 
-    // Kullanici tekerlekle yukari kaydirinca takip birakilir.
+    // When the user scrolls up with the wheel, following stops.
     const scroller = container.querySelector('.overflow-auto') as HTMLElement
     fireEvent.wheel(scroller)
     expect(onAutoScrollChange).toHaveBeenCalledTimes(2)
     expect(onAutoScrollChange).toHaveBeenLastCalledWith(false)
 
-    // Takip zaten kapaliyken kaydirma bir sey degistirmez; dugme yeniden acar.
+    // When following is already off, scrolling changes nothing; the button turns it back on.
     rerender(<LogViewer lines={LINES} autoScroll={false} onAutoScrollChange={onAutoScrollChange} />)
     fireEvent.wheel(scroller)
     expect(onAutoScrollChange).toHaveBeenCalledTimes(2)

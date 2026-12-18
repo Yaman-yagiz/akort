@@ -1,9 +1,9 @@
-"""RAG isleri: iptal ve calisma seridi (GPU bostaysa GPU).
+"""RAG jobs: cancellation and the execution lane (GPU if the GPU is idle).
 
-Canli (2026-10-09): bge-reranker-v2-m3 ile 649 sorgunun ilk 30 adayini
-(19.470 cift) CPU'da yeniden siralamak 6 saati asti; is ancak CPU kuyrugunun
-sabit siniri dolunca durdu. Iptal yolu yoktu, sure ayarlanamiyordu ve GPU
-bosta beklerken is CPU'da kosuyordu.
+Live (2026-10-09): reranking the top 30 candidates of 649 queries (19,470 pairs)
+with bge-reranker-v2-m3 on the CPU took over 6 hours; the job only stopped when
+the CPU queue's fixed limit ran out. There was no cancel path, the duration could
+not be configured and the job ran on the CPU while the GPU sat idle.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def test_the_device_is_read_from_the_container_report() -> None:
 
     assert reported_device({"device": "cuda:0"}) == "cuda"
     assert reported_device({"device": "cpu"}) == "cpu"
-    # Bildirmeyen (eski) imaj: tahmin yazilmaz.
+    # An (old) image that does not report: no estimate is written.
     assert reported_device({}) is None
 
 
@@ -110,14 +110,14 @@ async def test_the_lane_follows_the_setting_the_node_and_the_gpu_queue(
     assert await rag.rag_queue(None) == (QUEUE_GPU, "configured_gpu")  # type: ignore[arg-type]
     monkeypatch.setattr(settings, "rag_device", "cpu")
     assert await rag.rag_queue(None) == (QUEUE_CPU, "configured_cpu")  # type: ignore[arg-type]
-    # Apple Silicon (mps) ya da dugum yok: CPU.
+    # Apple Silicon (mps) or no node: CPU.
     monkeypatch.setattr(settings, "rag_device", "auto")
     busy["value"] = False
     node["value"] = SimpleNamespace(backend="mps")
     assert await rag.rag_queue(None) == (QUEUE_CPU, "no_cuda")  # type: ignore[arg-type]
     node["value"] = None
     assert await rag.rag_queue(None) == (QUEUE_CPU, "no_cuda")  # type: ignore[arg-type]
-    # Spark: her konteyner isi tek seritte (GPU kuyrugu).
+    # Spark: every container job in a single lane (GPU queue).
     monkeypatch.setattr(settings, "unified_memory_single_lane", True)
     assert await rag.rag_queue(None) == (QUEUE_GPU, "single_lane")  # type: ignore[arg-type]
 
@@ -151,7 +151,7 @@ async def test_only_the_gpu_lane_on_a_cuda_node_gets_the_gpu(
 
 
 class _BlockingProvider:
-    """Iptal sinyali gelene kadar `wait`te bekleyen sahte saglayici."""
+    """A fake provider that waits in `wait` until the cancel signal arrives."""
 
     def __init__(self) -> None:
         self.specs: list[Any] = []
@@ -228,7 +228,7 @@ async def test_a_running_container_is_stopped_when_cancel_is_requested(
     assert provider.specs[0].gpu_required is True
     assert len(provider.cancelled) == 1
     assert provider.cancelled[0][1] == settings.job_container_stop_grace_seconds
-    # Yarim cikti ve is dizini kalmaz.
+    # No partial output or job directory is left behind.
     assert not (tmp_path / f"rag-{job_id}-rerank").exists()
 
 
@@ -245,7 +245,7 @@ async def test_a_cancelled_evaluation_ends_cancelled_not_failed(
     evaluation_id = await _evaluation(seeded["project_id"], setup, 5)
 
     async def cancelled_container(**kwargs: Any) -> Any:
-        # Kullanici konteyner calisirken iptal etti.
+        # The user cancelled while the container was running.
         async with session_scope() as db:
             record = await db.get(RagEvaluation, evaluation_id)
             assert record is not None

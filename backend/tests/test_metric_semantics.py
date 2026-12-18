@@ -1,7 +1,7 @@
-"""Metrik yonu, turu ve birincil metrik: tek kaynak, ortak vaka dosyasi.
+"""Metric direction, kind and primary metric: one source, a shared case file.
 
-Ayni vakalar `frontend/src/lib/metrics.test.ts` tarafindan da okunur; iki
-taraf ayrisirsa ikisinden biri duser.
+The same cases are also read by `frontend/src/lib/metrics.test.ts`; if the two
+sides diverge, one of them fails.
 """
 
 from __future__ import annotations
@@ -49,10 +49,10 @@ def test_task_type_aliases_resolve_like_templates() -> None:
 
 
 def test_no_copy_of_the_direction_rule_remains() -> None:
-    """Yon kurali bes yerde ayri ayri yaziliydi ve ayrismisti (brier, fpr).
+    """The direction rule was written separately in five places and had diverged (brier, fpr).
 
-    Kopya birakilmasin: `"loss" in key` ya da `LOWER_IS_BETTER` kalibi
-    yalnizca metric_semantics icinde olabilir.
+    No copy may remain: the `"loss" in key` or `LOWER_IS_BETTER` pattern
+    may only appear inside metric_semantics.
     """
     root = Path(__file__).resolve().parents[1] / "app"
     offenders = []

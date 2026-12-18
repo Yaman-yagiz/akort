@@ -12,8 +12,8 @@ const ZONE_STYLES = {
 }
 
 /**
- * VRAM on-ucus gostergesi (Bolum 8.1).
- * Kullanici form doldururken her degisiklikte canli guncellenir.
+ * VRAM preflight gauge (Section 8.1).
+ * Updated live on every change while the user fills in the form.
  */
 export function VramGauge({
   estimate,
@@ -21,7 +21,7 @@ export function VramGauge({
   className,
 }: {
   estimate: VramEstimate
-  /** Önerinin config yaması; sunucu `fix` vermediyse tek alan. */
+  /** The suggestion's config patch; a single field if the server sent no `fix`. */
   onApplySuggestion?: (changes: Record<string, unknown>) => void
   className?: string
 }) {
@@ -33,7 +33,7 @@ export function VramGauge({
   const ratio = Math.min(1.35, total / capacity)
   const breakdown = estimate.breakdown ?? {}
 
-  // Etiketler arayuz dilinde; eskiden sabit ASCII Turkce'ydi.
+  // Labels in the UI language; they used to be fixed ASCII Turkish.
   const segments = (
     [
       { key: 'model_weights_mb', color: 'bg-signal' },
@@ -66,7 +66,7 @@ export function VramGauge({
             className={cn('h-full transition-[width] duration-300', style.bar)}
             style={{ width: `${Math.min(100, ratio * 100)}%` }}
           />
-          {/* %85 sari bolge sinir cizgisi */}
+          {/* 85% yellow zone boundary line */}
           <div className="absolute inset-y-0 left-[85%] w-px bg-line-strong" aria-hidden />
         </div>
         <div className="mt-1.5 flex items-center justify-between">

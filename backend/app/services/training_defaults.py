@@ -1,19 +1,19 @@
-"""Donanima uygun egitim varsayilanlari ve on-ucus duzeltmeleri (R6).
+"""Hardware-appropriate training defaults and preflight fixes (R6).
 
-Iki sorunun tek kaynagi:
+The single source for two problems:
 
-1. *Varsayilan ne olmali?* Sablon semasinin varsayilanlari CUDA icin
-   yazilmistir (4-bit NF4 + paged optimizer = QLoRA). bitsandbytes olmayan
-   bir dugumde (Apple Silicon, CPU) bu varsayilanlar ILK denemede on-ucusu
-   dusurur. Varsayilanlar burada dugumun yetenegine gore duzeltilir ve
-   nedeni yanitta tasinir.
-2. *Bu sorunu hangi config yamasi giderir?* On-ucus mesaji cozumu yazi
-   olarak biliyordu ("quantization='none' ve optim='adamw_torch' secin"),
-   ama arayuz onu uygulayamiyordu. Yamalar burada YAPISAL olarak uretilir.
+1. *What should the default be?* The template schema defaults are written for
+   CUDA (4-bit NF4 + paged optimizer = QLoRA). On a node without bitsandbytes
+   (Apple Silicon, CPU) these defaults fail preflight on the FIRST attempt.
+   Here the defaults are adjusted to the node's capability and the reason is
+   carried in the response.
+2. *Which config patch fixes this problem?* The preflight message knew the fix
+   as text ("choose quantization='none' and optim='adamw_torch'"), but the UI
+   could not apply it. Patches are produced here in STRUCTURED form.
 
-Kullanicinin acik secimi sessizce DEGISTIRILMEZ: yama yalnizca onerilir,
-uygulamak kullanicinin tikidir. Dugum bilinmiyorsa hicbir varsayilan
-degistirilmez (tahminle is reddedilmez, tahminle ayar da degistirilmez).
+The user's explicit choice is NOT changed silently: a patch is only suggested,
+applying it is the user's click. If the node is unknown no default is changed
+(a job is not rejected on a guess, and settings are not changed on a guess).
 """
 
 from __future__ import annotations
@@ -23,18 +23,18 @@ from typing import Any
 
 from app.services import nodes
 
-# bitsandbytes olmayan dugumde kullanilan karsiliklar. "none" + fp32
-# durumlu AdamW: bf16 LoRA. Adapter yine bf16/fp16 egitilir.
+# Replacements used on a node without bitsandbytes. "none" + AdamW with fp32
+# state: bf16 LoRA. The adapter is still trained in bf16/fp16.
 UNQUANTIZED = "none"
 PORTABLE_OPTIMIZER = "adamw_torch"
 
-# Tercih sirasi: bitsandbytes varsa bellek dostu olan once gelir.
+# Order of preference: if bitsandbytes is available, the memory-friendly one comes first.
 _QUANTIZATION_PREFERENCE = ("4bit-nf4", "8bit", UNQUANTIZED)
 
-# LLM sablonlarinin varsayilani (`LlmQuantizationConfig`): on kontrol cozer.
+# Default of the LLM templates (`LlmQuantizationConfig`): the preflight check resolves it.
 AUTO_QUANTIZATION = "auto"
 QLORA = "4bit-nf4"
-# `auto`un nedeni (`quantization_auto` bulgusunun `variant`i).
+# Reason for `auto` (the `variant` of the `quantization_auto` finding).
 AUTO_FITS = "fits"
 AUTO_TOO_LARGE = "too_large"
 AUTO_MODEL_REQUIRES = "model_requires"
@@ -42,11 +42,11 @@ AUTO_NO_BITSANDBYTES = "no_bitsandbytes"
 
 
 def auto_quantization_start(supported: list[str], node: Any | None) -> tuple[str, str | None]:
-    """`auto`un bellek tahmininden ONCE belli olan kismi: (aday, kesin neden).
+    """The part of `auto` known BEFORE the memory estimate: (candidate, definite reason).
 
-    Neden None ise aday bf16 LoRA'dir ve karari VRAM tahmini verir
-    (`auto_quantization_finish`). Iki aday da (none, 4bit-nf4) Unsloth'ta
-    kosar; arka uc karari adaya gore degismez.
+    If the reason is None, the candidate is bf16 LoRA and the VRAM estimate makes
+    the decision (`auto_quantization_finish`). Both candidates (none, 4bit-nf4)
+    run on Unsloth; the backend decision does not depend on the candidate.
     """
     if not nodes.supports_bitsandbytes(node):
         return UNQUANTIZED, AUTO_NO_BITSANDBYTES
@@ -58,10 +58,10 @@ def auto_quantization_start(supported: list[str], node: Any | None) -> tuple[str
 
 
 def auto_quantization_finish(zone: str, supported: list[str]) -> tuple[str, str]:
-    """bf16 LoRA tahmininin bolgesine gore son secim: sigiyorsa bf16, degilse QLoRA.
+    """Final choice by the zone of the bf16 LoRA estimate: bf16 if it fits, otherwise QLoRA.
 
-    Sari bolge (sigiyor ama sinirda) bf16 kalir: kalite sunulan modelle
-    ayni hassasiyettedir; OOM olursa otomatik yeniden deneme batch'i kucultur.
+    The yellow zone (fits but at the limit) stays bf16: quality has the same
+    precision as the served model; on OOM the automatic retry shrinks the batch.
     """
     if zone == "red" and (not supported or quantization_allowed(QLORA, supported)):
         return QLORA, AUTO_TOO_LARGE
@@ -71,7 +71,7 @@ def auto_quantization_finish(zone: str, supported: list[str]) -> tuple[str, str]
 def auto_quantization_message(
     reason: str, quantization: str, *, model_name: str, estimate_mb: int | None, capacity_mb: int
 ) -> str:
-    """`quantization_auto` bulgusunun ASCII Turkce cumlesi (arayuz koddan cevirir)."""
+    """ASCII Turkish sentence of the `quantization_auto` finding (UI translates via the code)."""
     if reason == AUTO_FITS:
         return (
             f"Otomatik secim: bf16 LoRA. Model bf16'ya sigiyor (tahmin {estimate_mb} MB / "
@@ -89,12 +89,12 @@ def auto_quantization_message(
 
 
 def is_unquantized(value: str) -> bool:
-    """`none`, `none-bf16`, `none-fp16`, `none-fp32` -> "quantization yok"."""
+    """`none`, `none-bf16`, `none-fp16`, `none-fp32` -> "no quantization"."""
     return value == UNQUANTIZED or value.startswith("none-")
 
 
 def quantization_allowed(quantization: str, supported: list[str]) -> bool:
-    """Katalogdaki iki kelime dagarcigini (`none` / `none-bf16`) denk sayar."""
+    """Treats the two vocabularies in the catalog (`none` / `none-bf16`) as equivalent."""
     if quantization in supported:
         return True
     if is_unquantized(quantization):
@@ -110,7 +110,7 @@ def _field_default(config_model: Any, name: str) -> Any:
 
 
 def enum_options(config_model: Any, name: str) -> list[str]:
-    """Bir Literal alanin secenekleri (JSON semasindan okunur)."""
+    """Options of a Literal field (read from the JSON schema)."""
     schema = config_model.model_json_schema()
     prop = (schema.get("properties") or {}).get(name) or {}
     options = prop.get("enum")
@@ -120,9 +120,9 @@ def enum_options(config_model: Any, name: str) -> list[str]:
 
 
 def hardware_defaults(spec: Any, node: Any | None) -> dict[str, Any]:
-    """Sablon varsayilanlarinin bu dugumde degismesi gereken kismi.
+    """The part of the template defaults that must change on this node.
 
-    Donus: `{}` (degisiklik yok / dugum bilinmiyor) ya da
+    Returns: `{}` (no change / node unknown) or
     `{"overrides": {...}, "backend": ..., "gpu_model": ..., "message": ...}`.
     """
     if node is None or nodes.supports_bitsandbytes(node):
@@ -130,8 +130,8 @@ def hardware_defaults(spec: Any, node: Any | None) -> dict[str, Any]:
     config_model = spec.config_model
     overrides: dict[str, Any] = {}
     quantization = _field_default(config_model, "quantization")
-    # `auto` de buraya girer: bitsandbytes'siz dugumde zaten bf16'ya cozulur;
-    # form bunu "Otomatik" yerine dogrudan gostersin.
+    # `auto` goes here too: on a node without bitsandbytes it resolves to bf16
+    # anyway; let the form show that directly instead of "Otomatik" (automatic).
     if (
         quantization is not None
         and (
@@ -168,13 +168,13 @@ def hardware_defaults(spec: Any, node: Any | None) -> dict[str, Any]:
 def fill_hardware_defaults(
     spec: Any, raw_config: dict[str, Any], node: Any | None
 ) -> dict[str, Any]:
-    """Istemcinin GONDERMEDIGI alanlari dugume uygun varsayilanla doldurur.
+    """Fills the fields the client did NOT SEND with node-appropriate defaults.
 
-    `/templates` bu makine icin duzeltilmis varsayilanlari gosterir; ama
-    eksik config ile gelen bir API istemcisi (ornegin "Kodu al" ciktisi)
-    sema varsayilanini (4-bit NF4) aliyordu ve bitsandbytes olmayan dugumde
-    on-ucustan dusuyordu. Ayni istek iki farkli varsayilan gormemeli.
-    Gonderilen alan - acik secim - DEGISTIRILMEZ.
+    `/templates` shows defaults adjusted for this machine; but an API client
+    coming with an incomplete config (for example the "Kodu al" output) got the
+    schema default (4-bit NF4) and failed preflight on a node without
+    bitsandbytes. The same request must not see two different defaults.
+    A field that was sent - an explicit choice - is NOT CHANGED.
     """
     overrides = hardware_defaults(spec, node).get("overrides") or {}
     missing = {key: value for key, value in overrides.items() if key not in raw_config}
@@ -184,7 +184,7 @@ def fill_hardware_defaults(
 
 
 def apply_schema_defaults(schema: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
-    """Sema kopyasinin `default` degerlerini yamalar; girdi degismez."""
+    """Patches the `default` values of a schema copy; the input is not changed."""
     if not overrides:
         return schema
     patched = copy.deepcopy(schema)
@@ -195,18 +195,18 @@ def apply_schema_defaults(schema: dict[str, Any], overrides: dict[str, Any]) -> 
     return patched
 
 
-# --- On-ucus duzeltmeleri -------------------------------------------------
+# --- Preflight fixes ------------------------------------------------------
 
 
 def bitsandbytes_fix(
     fields: list[str], supported_quantizations: list[str]
 ) -> dict[str, Any] | None:
-    """bitsandbytes gerektiren alanlari tasinabilir karsiliklarina ceker.
+    """Moves fields that need bitsandbytes to their portable equivalents.
 
-    Model yalnizca 4-bit/8-bit destekliyorsa (or. 7B yalnizca NF4 ile
-    kataloglanmis) config degistirerek cozum YOKTUR: daha kucuk bir model
-    secmek gerekir. Bu durumda yama uretilmez; yanlis bir "Uygula"
-    dugmesi kullaniciyi ikinci bir hataya goturur.
+    If the model only supports 4-bit/8-bit (e.g. a 7B cataloged only with NF4),
+    there is NO fix by changing the config: a smaller model must be chosen. In
+    that case no patch is produced; a wrong "Uygula" (apply) button would lead
+    the user to a second error.
     """
     fix: dict[str, Any] = {}
     if "quantization" in fields:
@@ -227,7 +227,7 @@ def quantization_fix(
     node: Any | None,
     config: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """Model tarafindan desteklenen VE bu dugumde calisan ilk quantization."""
+    """The first quantization supported by the model AND working on this node."""
     bnb_ok = nodes.supports_bitsandbytes(node)
     for candidate in _QUANTIZATION_PREFERENCE:
         if candidate not in template_options:
@@ -237,8 +237,8 @@ def quantization_fix(
         if not bnb_ok and candidate in nodes.BITSANDBYTES_QUANTIZATIONS:
             continue
         fix: dict[str, Any] = {"quantization": candidate}
-        # Tasinabilir quantization'a gecerken paged optimizer da birakilir;
-        # aksi halde yama ikinci bir hata uretirdi.
+        # When switching to a portable quantization the paged optimizer is dropped
+        # too; otherwise the patch would cause a second error.
         if not bnb_ok and nodes.needs_bitsandbytes({"optim": config.get("optim")}):
             fix["optim"] = PORTABLE_OPTIMIZER
         return fix
@@ -252,13 +252,13 @@ def usable_suggestions(
     node: Any | None,
     supported_quantizations: list[str],
 ) -> list[dict[str, Any]]:
-    """VRAM onerilerinden bu sablon ve bu dugumde UYGULANABILIR olanlar.
+    """VRAM suggestions that are APPLICABLE to this template and this node.
 
-    Oneri motoru donanimi bilmez: Apple Silicon'da "4-bit NF4'e gecin"
-    onerisi uygulanirsa on-ucus bitsandbytes hatasi verir; sablonda
-    olmayan bir alana (or. siniflandirma sablonunda `optim`) yazilan
-    deger ise config'i gecersiz kilar. Bilgi amacli oneriler (alan yok,
-    or. "daha kucuk model secin") korunur.
+    The suggestion engine does not know the hardware: on Apple Silicon, applying
+    the "switch to 4-bit NF4" suggestion makes preflight fail with a bitsandbytes
+    error; a value written to a field the template does not have (e.g. `optim`
+    in the classification template) makes the config invalid. Informational
+    suggestions (no field, e.g. "choose a smaller model") are kept.
     """
     bnb_ok = nodes.supports_bitsandbytes(node)
     kept: list[dict[str, Any]] = []
@@ -285,11 +285,11 @@ def suggestion_fix(
     config: dict[str, Any],
     config_fields: set[str],
 ) -> dict[str, Any] | None:
-    """Ilk uygulanabilir oneriyi config yamasina cevirir.
+    """Turns the first applicable suggestion into a config patch.
 
-    `reduce_batch` tek alanla ifade edilemez: batch 1'e inerken birikim
-    ayni oranda artmazsa efektif batch (ve dolayisiyla ogrenme dinamigi)
-    sessizce degisir.
+    `reduce_batch` cannot be expressed with a single field: if accumulation does
+    not grow by the same ratio when the batch drops to 1, the effective batch
+    (and so the learning dynamics) silently changes.
     """
     for suggestion in suggestions:
         field = suggestion.get("field")

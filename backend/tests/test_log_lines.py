@@ -1,4 +1,4 @@
-"""Konteyner/surec ciktisindan log satiri kurma (ilerleme cubugu, parcali akis)."""
+"""Building log lines from container/process output (progress bar, chunked stream)."""
 
 from __future__ import annotations
 
@@ -54,8 +54,8 @@ def test_assembler_handles_crlf_line_endings() -> None:
 
 
 def test_hub_retry_warnings_are_not_errors() -> None:
-    """Canli (hukuk SFT, 2026-10-03): checkpoint kaydinda HF'ye giden HEAD istegi
-    bir kez koptu, 1 sn sonra yeniden denendi; satir ERROR olarak gorundu."""
+    """Live (legal SFT, 2026-10-03): the HEAD request to HF on checkpoint save dropped
+    once and was retried after 1 s; the line showed as ERROR."""
     from app.workers.runner import _log_level
 
     retry = (
@@ -68,7 +68,7 @@ def test_hub_retry_warnings_are_not_errors() -> None:
     assert _log_level("HTTP Error 503 thrown while requesting GET https://huggingface.co/x") == (
         "WARNING"
     )
-    # Denemeler tukenince gelen asil hata ve diger hatalar ERROR kalir.
+    # The real error after retries run out, and other errors, stay ERROR.
     assert _log_level("Traceback (most recent call last):") == "ERROR"
     assert _log_level("requests.exceptions.ConnectionError: Max retries exceeded") == "ERROR"
     assert _log_level("torch.OutOfMemoryError: CUDA out of memory") == "ERROR"

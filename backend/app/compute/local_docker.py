@@ -1,19 +1,19 @@
 """`local-docker` ComputeProvider.
 
-Egitim konteynerini yerel Docker daemon'i uzerinde calistirir. Docker soketi
-YALNIZCA worker container'ina baglanir; API container'i Docker'a erismez.
+Runs the training container on the local Docker daemon. The Docker socket is
+mounted ONLY into the worker container; the API container has no Docker access.
 
-Guvenlik: konteyner komutu kullanicidan gelmez. `image_ref` ve `entrypoint`
-repoda versiyonlanmis sablon registry'sinden okunur ve burada allowlist'e
-karsi dogrulanir. Imaj HICBIR ZAMAN cekilmez (pull): allowlist'teki adlar
-yerel derleme etiketleridir ve bir kayit defterinde ayni adli bir imaj
-baskasina ait olabilir.
+Security: the container command does not come from the user. `image_ref` and
+`entrypoint` are read from the template registry versioned in the repo and validated
+here against an allowlist. The image is NEVER pulled: the names on the allowlist
+are local build tags, and an image with the same name in a registry may belong
+to someone else.
 
-Docker-out-of-Docker: worker kendisi bir konteynerdir ve is dizinini kendi
-dosya sistemine yazar; egitim konteynerini baslatan daemon ise HOST dosya
-sistemini gorur. Bind yolu iki tarafta ayni degilse daemon sessizce BOS ve
-root sahipli bir dizin baglar (BUG-DEPLOY-2). Is dizininin nasil baglandigi
-`_workspace_mounts` icinde anlatilir.
+Docker-out-of-Docker: the worker is itself a container and writes the job directory
+to its own file system; the daemon that starts the training container, however, sees
+the HOST file system. If the bind path differs between the two sides, the daemon
+silently mounts an EMPTY, root-owned directory (BUG-DEPLOY-2). How the job directory
+is mounted is explained in `_workspace_mounts`.
 """
 
 from __future__ import annotations
@@ -52,66 +52,66 @@ from app.services.credentials import hf_token_for
 
 log = get_logger(__name__)
 
-# Docker'a giden uzun istekler arada bir yeniden kurulur. Worker Docker'a
-# soket vekiliyle (docker-proxy, HAProxy `timeout client/server 10m`) erisir:
-# veri akmayan bir istek 10. dakikada kesilir. Canli (2026-10-09): 10 dakikayi
-# asan yeniden siralayici egitiminde `container.wait` "Response ended
-# prematurely" ile koptu, calisan is `orphaned` sayildi.
+# Long requests to Docker are re-established now and then. The worker reaches Docker
+# through a socket proxy (docker-proxy, HAProxy `timeout client/server 10m`): a
+# request with no data flowing is cut at the 10th minute. Live (2026-10-09): during a
+# reranker training run over 10 minutes, `container.wait` broke with "Response ended
+# prematurely" and the running job was counted as `orphaned`.
 WAIT_POLL_SECONDS = 240
-# Log akisi koparsa (konteyner hala calisirken) son satirdan biraz oncesinden
-# yeniden baglanilir; ortusen satirlar son satirlarla karsilastirilip atlanir.
+# If the log stream breaks (while the container is still running), it reconnects from a
+# little before the last line; overlapping lines are compared with the last lines and skipped.
 LOG_RECONNECT_OVERLAP_SECONDS = 2.0
 LOG_DEDUPE_LINES = 200
 LOG_RECONNECT_PAUSE_SECONDS = 1.0
 
 CONTAINER_WORKSPACE = "/workspace"
-# Paylasilan HF onbelleginin egitim konteynerindeki yeri.
+# Location of the shared HF cache in the training container.
 CONTAINER_HF_HOME = "/cache/hf"
-# Paylasilan onbellek yoksa: kosunun kendi is dizini (uid 1000 yazabilir).
+# Without a shared cache: the run's own job directory (writable by uid 1000).
 RUN_LOCAL_HF_HOME = f"{CONTAINER_WORKSPACE}/cache/hf"
 
-# Named volume alt dizini (VolumeOptions.Subpath) Docker Engine 26 / API
-# 1.45 ile geldi. Daha eski bir daemon alani sessizce YOK SAYAR ve volume'un
-# TAMAMINI baglar: egitim `/workspace/config.json`'u bulamaz, ustelik baska
-# kosularin dizinlerini gorur. Bu yuzden surum launch aninda denetlenir.
+# The named volume subdirectory (VolumeOptions.Subpath) arrived with Docker Engine 26 / API
+# 1.45. An older daemon silently IGNORES the field and mounts the WHOLE volume:
+# training cannot find `/workspace/config.json` and, worse, sees other runs'
+# directories. That is why the version is checked at launch.
 MIN_SUBPATH_API_VERSION = (1, 45)
 
-# Bellek kapisinin yoklama araligi (sn).
+# Poll interval of the memory gate (s).
 MEMORY_POLL_SECONDS = 5.0
 
 
 class MemoryHeadroomError(RuntimeError):
-    """Host'ta konteyner baslatmaya yetecek bos bellek yok."""
+    """Not enough free memory on the host to start a container."""
 
 
 def allowed_images() -> set[str]:
-    """Calistirilabilecek imajlarin TEK listesi (M5, BUG-DEPLOY-5).
+    """The ONLY list of runnable images (M5, BUG-DEPLOY-5).
 
-    Eskiden export imajlari burada elle yaziliyordu ve iki imaj eksikti:
-    Hugging Face Hub export'u ve RAG indeksleme "allowlist'te degil" ile
-    reddediliyordu. Liste artik imaji KULLANAN yerlerden toplanir: sablon
-    registry'si, export hedefleri ve RAG indeksleme.
+    Export images used to be written here by hand and two were missing: the
+    Hugging Face Hub export and RAG indexing were rejected as "not on the
+    allowlist". The list is now collected from the places that USE the image: the
+    template registry, the export targets and RAG indexing.
     """
     from app.services.exports import EXPORT_IMAGES
     from app.templates import all_templates
     from app.workers.rag_runner import RAG_INDEX_IMAGE
 
     images = {t.image_ref for t in all_templates()}
-    # Unsloth arka ucunun imajlari (ayni betik, hizlandirilmis bagimlilik).
+    # Images of the Unsloth backend (same script, accelerated dependencies).
     images.update(training_backend.unsloth_images())
     images.update(EXPORT_IMAGES.values())
     images.add(RAG_INDEX_IMAGE)
-    # Cikarim oturumu (vLLM): export-vllm-check ile ayni derleme, ikinci etiket.
+    # Inference session (vLLM): the same build as export-vllm-check, a second tag.
     images.add(settings.inference_vllm_image)
-    # Istege bagli ikinci motor (TensorRT-LLM).
+    # Optional second engine (TensorRT-LLM).
     images.add(settings.inference_trtllm_image)
-    # GGUF motoru (llama.cpp; yerel modeller).
+    # GGUF engine (llama.cpp; local models).
     images.add(settings.inference_llamacpp_image)
     return images
 
 
 def _run_subpath(workspace_path: str) -> str:
-    """Is dizininin `host_workspace_root` altindaki goreli yolu."""
+    """Relative path of the job directory under `host_workspace_root`."""
     root = os.path.abspath(settings.host_workspace_root)
     relative = os.path.relpath(os.path.abspath(workspace_path), root)
     if relative in {".", ".."} or relative.startswith(".." + os.sep):
@@ -120,12 +120,12 @@ def _run_subpath(workspace_path: str) -> str:
 
 
 def _hf_cache_mount() -> Any | None:
-    """Kosular arasinda paylasilan model onbellegi (M3, BUG-DEPLOY-3).
+    """Model cache shared between runs (M3, BUG-DEPLOY-3).
 
-    `training_hf_cache_volume` bir named volume adi ya da mutlak bir host
-    yoludur. Eskiden egitim konteynerine `HF_HOME=/cache/hf` geciriliyor ama
-    o yol BAGLANMIYORDU: uid 1000 `/cache`'i yaratamadigi icin model
-    indirme `PermissionError` ile dusuyordu.
+    `training_hf_cache_volume` is a named volume name or an absolute host
+    path. `HF_HOME=/cache/hf` used to be passed to the training container, but
+    that path was NOT MOUNTED: uid 1000 could not create `/cache`, so model
+    download failed with `PermissionError`.
     """
     from docker.types import Mount
 
@@ -137,10 +137,10 @@ def _hf_cache_mount() -> Any | None:
     return Mount(target=CONTAINER_HF_HOME, source=source, type="volume")
 
 
-# Motorlarin calisirken derledigi cekirdeklerin dizini (Dockerfile.trtllm ve
-# Dockerfile.vllm bu dizini uid 1000'e ait acar).
+# Directory of the kernels the engines compile at run time (Dockerfile.trtllm and
+# Dockerfile.vllm create this directory owned by uid 1000).
 ENGINE_CACHE_DIR = "/cache/engine"
-# Imajin onbellek dizinini (uid 1000) tasidigini bildiren etiket (Dockerfile.vllm,
+# Label saying the image carries the cache directory (uid 1000) (Dockerfile.vllm,
 # Dockerfile.trtllm).
 ENGINE_CACHE_LABEL = "org.akort.engine-cache"
 # Images built before the rename (DaVinci -> Akort) carry the old label. They keep
@@ -149,34 +149,34 @@ LEGACY_ENGINE_CACHE_LABELS = ("org.davinci.engine-cache",)
 TRTLLM_TEMPLATE = "inference-tensorrt-llm"
 VLLM_TEMPLATE = "inference-vllm"
 ENGINE_CACHE_TEMPLATES = frozenset({TRTLLM_TEMPLATE, VLLM_TEMPLATE})
-# Onbellek bagliyken derleyicilerin yazacagi yerler (yoksa salt okunur kokte
-# $HOME tmpfs'i: her oturum sifirdan derler).
+# Where the compilers write while the cache is mounted (otherwise the $HOME tmpfs on
+# the read-only root: every session compiles from scratch).
 ENGINE_CACHE_ENV = {
     "VLLM_CACHE_ROOT": f"{ENGINE_CACHE_DIR}/vllm",
     "TRITON_CACHE_DIR": f"{ENGINE_CACHE_DIR}/triton",
     "TORCHINDUCTOR_CACHE_DIR": f"{ENGINE_CACHE_DIR}/inductor",
     "FLASHINFER_WORKSPACE_BASE": ENGINE_CACHE_DIR,
-    # CUDA surucusunun PTX'ten derledigi cekirdekler (varsayilan ~/.nv, tmpfs).
+    # Kernels the CUDA driver compiles from PTX (default ~/.nv, tmpfs).
     "CUDA_CACHE_PATH": f"{ENGINE_CACHE_DIR}/nv",
     "CUDA_CACHE_MAXSIZE": str(4 * 2**30),
 }
 
 
 def _engine_cache_mounts(spec: RunSpec, image_labels: dict[str, str] | None) -> list[Any]:
-    """Cikarim oturumuna kalici cekirdek onbellegi; diger islere hicbir sey.
+    """A persistent kernel cache for the inference session; nothing for other jobs.
 
-    Bos birim imajdaki dizinin sahipligini (uid 1000) alir. Onbellek yoksa her
-    oturum yeniden derler: TensorRT-LLM FlashInfer cekirdeklerini, vLLM
-    torch.compile ve Triton cekirdeklerini, CUDA surucusu PTX'i. Canli
-    (2026-10-14, Spark): Qwen2.5-0.5B vLLM oturumu derlemeyle 135 sn'de hazir
-    oldu; torch.compile onbellekten gelince 120 sn (CUDA grafik yakalama 60 sn
-    surucu derlemesi); surucu onbellegi de kalici olunca saf vLLM 114 -> 39 sn.
+    The empty volume takes the ownership (uid 1000) of the directory in the image.
+    Without the cache every session compiles again: TensorRT-LLM its FlashInfer
+    kernels, vLLM its torch.compile and Triton kernels, the CUDA driver its PTX. Live
+    (2026-10-14, Spark): a Qwen2.5-0.5B vLLM session was ready in 135 s with compilation;
+    with torch.compile from the cache, 120 s (CUDA graph capture: 60 s of driver
+    compilation); with a persistent driver cache as well, plain vLLM 114 -> 39 s.
 
-    Birim yalnizca dizini tasidigini etiketiyle (`ENGINE_CACHE_LABEL`) bildiren
-    imaja baglanir. Dizin olmayan eski imajda Docker yeni birimi root sahipliginde
-    acar ve motor ilk derlemede `PermissionError` ile duser (canli, 2026-10-15,
-    Arch: 13 Ekim'de derlenmis vLLM imaji). Oturum o zaman onbelleksiz acilir;
-    imaj yeniden derlenince onbellek gelir.
+    The volume is mounted only on an image whose label (`ENGINE_CACHE_LABEL`) says it
+    carries the directory. On an old image without the directory Docker creates the
+    new volume owned by root and the engine fails with `PermissionError` on its first
+    compilation (live, 2026-10-15, Arch: a vLLM image built on 13 October). The session
+    then opens without the cache; the cache comes once the image is rebuilt.
     """
     from docker.types import Mount
 
@@ -196,25 +196,26 @@ def _engine_cache_mounts(spec: RunSpec, image_labels: dict[str, str] | None) -> 
 
 
 def _workspace_mounts(workspace_path: str) -> list[Any]:
-    """Is dizini ve (varsa) HF onbellegi baglantilari (M2, BUG-DEPLOY-2).
+    """Mounts for the job directory and (if any) the HF cache (M2, BUG-DEPLOY-2).
 
-    Iki kip:
+    Two modes:
 
-    1. `training_workspace_volume` dolu (compose varsayilani): worker is
-       dizinini bu named volume'e yazar; egitim konteynerine AYNI volume'un
-       kosu alt dizini baglanir (VolumeOptions.Subpath, Docker Engine >= 26).
-       Konteyner yalnizca kendi kosusunu gorur.
-    2. Bos: `host_workspace_root` host'ta da ayni mutlak yoldadir (worker
-       host uzerinde ya da infra/docker-compose.datadir.yml ile ayni yola
-       baglanmis). Yol dogrudan bind edilir. Mount API'si kullanilir: host'ta
-       olmayan kaynak SESSIZCE yaratilmaz, launch acik bir hatayla duser.
+    1. `training_workspace_volume` set (compose default): the worker writes the job
+       directory into this named volume; the training container gets the run's
+       subdirectory of the SAME volume (VolumeOptions.Subpath, Docker Engine >= 26).
+       The container sees only its own run.
+    2. Empty: `host_workspace_root` is at the same absolute path on the host too (the
+       worker runs on the host, or is mounted at the same path with
+       infra/docker-compose.datadir.yml). The path is bind-mounted directly. The Mount
+       API is used: a source missing on the host is NOT SILENTLY created; launch fails
+       with a clear error.
     """
     from docker.types import Mount
 
     volume = settings.training_workspace_volume.strip()
     if volume:
         mount = Mount(target=CONTAINER_WORKSPACE, source=volume, type="volume")
-        # docker-py 7.1 Subpath parametresini tanimaz; alan API'ye dogrudan gecer.
+        # docker-py 7.1 does not know the Subpath parameter; the field goes straight to the API.
         mount["VolumeOptions"] = {"Subpath": _run_subpath(workspace_path)}
         mounts = [mount]
     else:
@@ -226,13 +227,13 @@ def _workspace_mounts(workspace_path: str) -> list[Any]:
 
 
 def local_model_mounts() -> list[Any]:
-    """Yerel model dizinleri (GitHub #4): host'taki AYNI yolla, salt okunur.
+    """Local model directories (GitHub #4): at the SAME path as on the host, read-only.
 
-    Katalogdaki `local_path` host yoludur; API ve worker'lar dizini ayni yolla
-    gorur (infra/docker-compose.localmodels.yml). Is konteyneri de ayni yolla
-    gorunce yol her yerde gecerlidir. Salt okunur: egitim, oturum ve
-    degerlendirme kullanicinin modelini degistiremez. Var olmayan dizin
-    baglanmaz (Docker onu root sahipliginde yaratirdi).
+    The catalog's `local_path` is a host path; the API and workers see the directory at
+    the same path (infra/docker-compose.localmodels.yml). When the job container sees
+    it at the same path too, the path is valid everywhere. Read-only: training,
+    sessions and evaluation cannot change the user's model. A directory that does not
+    exist is not mounted (Docker would create it owned by root).
     """
     from docker.types import Mount
 
@@ -255,17 +256,17 @@ def _api_version_tuple(raw: Any) -> tuple[int, ...] | None:
         return None
 
 
-# Butun is imajlari uid 1000 `trainer` ile kosar (training/docker/ensure_trainer_user.sh).
+# All job images run as uid 1000 `trainer` (training/docker/ensure_trainer_user.sh).
 TRAINER_UID = 1000
 TRAINER_HOME = "/home/trainer"
 
 
 def job_log_config() -> dict[str, Any]:
-    """Is konteynerinin log dondurmesi: en fazla `job_log_max_size` x `job_log_max_file`.
+    """Log rotation of the job container: at most `job_log_max_size` x `job_log_max_file`.
 
-    Daemon varsayilani (json-file, sinirsiz) uzun bir egitimin ya da gunlerce
-    acik bir cikarim oturumunun logunu diskte biriktirir. Kosucu logu akista
-    okuyup arsivler; dondurme ona dokunmaz.
+    The daemon default (json-file, unlimited) piles up on disk the log of a long
+    training run or of an inference session open for days. The runner reads the log as
+    a stream and archives it; rotation does not touch that.
     """
     return {
         "type": "json-file",
@@ -277,20 +278,20 @@ def job_log_config() -> dict[str, Any]:
 
 
 def job_container_hardening() -> dict[str, Any]:
-    """Is konteynerinin kacis yuzeyini daraltan Docker secenekleri (P7).
+    """Docker options that narrow the escape surface of the job container (P7).
 
-    - IPC ozel: konteyner host'un paylasilan bellek alanini (ve onu host IPC
-      ile paylasan baska konteynerleri) gormez; /dev/shm `job_shm_size`.
-    - Butun Linux yetkileri dusurulur. Imajlar root olmadan kosar; GPU
-      erisimi yetki degil aygit baglamadir.
-    - `no-new-privileges`: setuid ikilileriyle yetki yukseltilemez.
-    - Surec/is parcacigi tavani: surec bombasi host'u dusuremez.
-    - Salt okunur kok: kotu kod imaja ya da kutuphanelere bir sey yazamaz;
-      yazilabilir yerler bagli is dizini, HF onbellegi, /tmp ve $HOME (tmpfs).
-      tmpfs'ler `exec` ile baglanir: Docker `exec` yazilmazsa kendiliginden
-      `noexec` ekler ve Triton derledigi modulu (~/.triton/cache/*.so)
-      yukleyemez. Canli (Arch, RTX 4060): vLLM oturumu "failed to map
-      segment from shared object" ile acilmiyordu.
+    - Private IPC: the container does not see the host's shared memory space (or other
+      containers sharing it via host IPC); /dev/shm is `job_shm_size`.
+    - All Linux capabilities are dropped. Images run without root; GPU
+      access is a device mount, not a capability.
+    - `no-new-privileges`: privileges cannot be escalated through setuid binaries.
+    - Process/thread cap: a fork bomb cannot take down the host.
+    - Read-only root: malicious code cannot write anything to the image or libraries;
+      the writable places are the mounted job directory, the HF cache, /tmp and $HOME
+      (tmpfs). The tmpfs mounts use `exec`: without `exec` Docker adds `noexec` on its
+      own and Triton cannot load the module it compiled (~/.triton/cache/*.so). Live
+      (Arch, RTX 4060): the vLLM session would not open, failing with "failed to map
+      segment from shared object".
     """
     options: dict[str, Any] = {
         "ipc_mode": "private",
@@ -303,7 +304,7 @@ def job_container_hardening() -> dict[str, Any]:
         size = settings.job_tmpfs_size
         options["read_only"] = True
         options["tmpfs"] = {
-            # Konteynerin kendi /tmp'si (tmpfs); host dizini degil.
+            # The container's own /tmp (tmpfs); not a host directory.
             "/tmp": f"rw,exec,nosuid,nodev,size={size},mode=1777",  # noqa: S108
             TRAINER_HOME: (
                 f"rw,exec,nosuid,nodev,size={size},uid={TRAINER_UID},gid={TRAINER_UID},mode=0755"
@@ -313,21 +314,21 @@ def job_container_hardening() -> dict[str, Any]:
 
 
 def container_hf_home() -> str:
-    """Egitim konteynerinin HF_HOME'u: paylasilan onbellek ya da kosu dizini."""
+    """HF_HOME of the training container: the shared cache or the run directory."""
     return CONTAINER_HF_HOME if settings.training_hf_cache_volume.strip() else RUN_LOCAL_HF_HOME
 
 
 def job_resource_env(
     spec: RunSpec, *, unified_memory: bool, cuda_fraction: float | None = None
 ) -> dict[str, str]:
-    """Is konteynerinin bellek guvenligi ayarlari (training/common/memory_guard.py).
+    """Memory safety settings of the job container (training/common/memory_guard.py).
 
-    Birlesik bellekte (DGX Spark) CUDA tahsisi cgroup'a sayilmaz; sinir
-    surecin kendisinde, torch uzerinden konur. Ayar kapaliysa (0) tavan
-    degiskeni gecirilmez ve betik davranisi degismez.
+    On unified memory (DGX Spark) CUDA allocations are not counted in the cgroup; the
+    limit is set in the process itself, through torch. If the setting is off (0) the
+    cap variable is not passed and the script's behaviour does not change.
 
-    `cuda_fraction`: acik cikarim oturumlari varken hesaplanmis tavan
-    (`services/inference.job_memory_cap`); verilmezse ayardaki tavan.
+    `cuda_fraction`: the cap computed while inference sessions are open
+    (`services/inference.job_memory_cap`); if not given, the cap from settings.
     """
     env: dict[str, str] = {
         "MTP_VLLM_GPU_MEMORY_UTILIZATION": f"{settings.vllm_gpu_memory_utilization:g}",
@@ -335,13 +336,13 @@ def job_resource_env(
         "MTP_UNIFIED_MEMORY": "1" if unified_memory else "0",
     }
     if settings.training_job_malloc_mmap_threshold > 0:
-        # Serbest kalan buyuk tamponlar hemen geri verilir (ayarin yorumu).
+        # Large freed buffers are given back immediately (see the setting's comment).
         env["MALLOC_MMAP_THRESHOLD_"] = str(settings.training_job_malloc_mmap_threshold)
     if unified_memory:
-        # hf_xet indirme tamponlarini makinenin belleginden turetir; birlesik
-        # bellekte GPU isine ve oturuma cgroup siniri konmadigindan tampon
-        # 128 GB'a gore buyur. Canli (2026-10-14, Spark): Qwen3-8B indirirken
-        # anon 10,6 GB; ayarla Qwen2.5-3B 4,8 -> 2,9 GB, sure ayni.
+        # hf_xet derives its download buffers from the machine's memory; on unified
+        # memory the GPU job and the session get no cgroup limit, so the buffer is
+        # sized for 128 GB. Live (2026-10-14, Spark): anon 10.6 GB while downloading
+        # Qwen3-8B; with the setting, Qwen2.5-3B 4.8 -> 2.9 GB, same duration.
         env["HF_XET_DISABLE_MEMORY_DERIVED_DOWNLOAD_BUFFERS"] = "1"
     fraction = settings.training_cuda_memory_fraction if cuda_fraction is None else cuda_fraction
     if spec.gpu_required and fraction > 0:
@@ -350,28 +351,28 @@ def job_resource_env(
 
 
 INFERENCE_TEMPLATE_PREFIX = "inference-"
-# vLLM oturumunun host RAM'i (cgroup anon + shmem): motor, derleme isleri, CUDA
-# graf yakalama. Olculdu (2026-10-13, RTX 4060, Qwen2.5-1.5B + LoRA): yukleme
-# tepesi 2.958 MB, calisirken 2.960 MB. Otomatik sinir (bos bellek - pay)
-# bunun altindaysa motor yuklenirken OOMKilled olur; oturum baslatilmaz.
+# Host RAM of a vLLM session (cgroup anon + shmem): engine, compile jobs, CUDA
+# graph capture. Measured (2026-10-13, RTX 4060, Qwen2.5-1.5B + LoRA): load
+# peak 2958 MB, 2960 MB while running. If the automatic limit (free memory - margin)
+# is below this, the engine is OOMKilled while loading; the session is not started.
 VLLM_SESSION_HOST_MIN_MB = 3200
 VLLM_IMAGE_PREFIX = "akort/inference-vllm"
-# vLLM-ready disa aktarim modeli ayni motorla acip dogrular; ayni host RAM'i ister.
-# Canli (Arch, 2026-10-25, masaustu acik): bos bellek 3.399 MB, otomatik sinir
-# 2.048 MB; dogrulama bellek yetersizliginden dustu. Kural yalnizca oturumdaydi.
+# A vLLM-ready export opens and validates the model with the same engine, needing the
+# same host RAM. Live (Arch, 2026-10-25, desktop open): free memory 3399 MB, automatic
+# limit 2048 MB; validation failed for lack of memory. The rule covered only sessions.
 VLLM_EXPORT_CHECK_IMAGE_PREFIX = "akort/export-vllm-check"
 
 
 class HostMemoryTooLow(RuntimeError):
-    """Oturumun host RAM ihtiyaci otomatik sinira sigmiyor; konteyner acilmadi."""
+    """The session's host RAM need exceeds the automatic limit; container not started."""
 
 
 def session_host_min_mb(spec: RunSpec) -> int | None:
-    """Oturum motorunun (ya da vLLM-ready dogrulamasinin) yuklenirken istedigi host
-    RAM (MB); bilinmiyorsa None.
+    """Host RAM (MB) the session engine (or the vLLM-ready validation) asks for while
+    loading; None if unknown.
 
-    Yurutucu modele gore hesaplayabildiyse `host_memory_min_mb` verir
-    (TensorRT-LLM agirliklari once CPU bellegine yukler); vLLM'de olculmus sabit.
+    If the executor could compute it for the model it gives `host_memory_min_mb`
+    (TensorRT-LLM first loads the weights into CPU memory); for vLLM a measured constant.
     """
     if spec.image_ref.startswith(VLLM_EXPORT_CHECK_IMAGE_PREFIX):
         return VLLM_SESSION_HOST_MIN_MB
@@ -388,10 +389,10 @@ def session_host_min_mb(spec: RunSpec) -> int | None:
 def assert_session_host_memory(
     spec: RunSpec, memory_limit: int | None, limit_source: str, available_mb: int | None
 ) -> None:
-    """Oturum motoru otomatik sinirla yuklenemeyecekse `HostMemoryTooLow`.
+    """`HostMemoryTooLow` if the session engine cannot load under the automatic limit.
 
-    Sabit sinir (yoneticinin karari) ve kapali sinir denetlenmez; egitim ve
-    pooling oturumlari bu kuralin disindadir.
+    A fixed limit (an admin's decision) and a disabled limit are not checked; training
+    and pooling sessions are outside this rule.
     """
     required = session_host_min_mb(spec)
     if (
@@ -415,22 +416,23 @@ def assert_session_host_memory(
     )
 
 
-# Ayirmanin uzerine CUDA tavanina konan pay: tahmin her durumu karsilamaz (Spark,
-# 2026-10-14: paketli 32k token'da olculen tepe tahminin 1,25 kati).
+# Margin added on top of the reservation for the CUDA cap: the estimate does not cover
+# every case (Spark, 2026-10-14: the peak measured at packed 32k tokens was 1.25x it).
 RESERVATION_CAP_HEADROOM = 1.3
-# Egitim betigi bunun altindaki tavani bu degere yukseltir (memory_guard
-# MIN_FRACTION); platformun kaydettigi tavan da betigin uyguladigiyla ayni olsun.
+# The training script raises any cap below this up to this value (memory_guard
+# MIN_FRACTION); the cap the platform records should match what the script applies.
 RESERVATION_CAP_FLOOR = 0.05
 
 
 async def reserved_cuda_fraction(spec: RunSpec, *, unified_memory: bool) -> float | None:
-    """Bu isin CUDA tavani: acik oturumlar ve (coklu yuvada) isin kendi ayirmasi.
+    """CUDA cap of this job: open sessions and (with multiple slots) its own reservation.
 
-    Oturum bellegin bir payini KALICI tutar; sonraki is o pay kadar az bellekle
-    baslar, yer yoksa nedeniyle reddedilir. Bellek defteri etkinse (birden fazla
-    is ayni anda) is kendi ayirmasinin biraz uzerinde bir tavan alir: tahminini
-    asan is yalnizca kendisi OOM ile duser, yanindaki islerin bellegini yemez.
-    Ikisi de yoksa None (ayardaki tavan).
+    A session holds a share of memory PERMANENTLY; the next job starts with that much
+    less memory and is rejected with the reason if there is no room. If the memory
+    ledger is active (more than one job at a time), the job gets a cap a little above
+    its own reservation: a job that exceeds its estimate is the only one to fail with
+    OOM and does not eat its neighbours' memory. If neither applies, None (the cap from
+    settings).
     """
     if not spec.gpu_required or spec.template_key.startswith(INFERENCE_TEMPLATE_PREFIX):
         return None
@@ -438,7 +440,7 @@ async def reserved_cuda_fraction(spec: RunSpec, *, unified_memory: bool) -> floa
     from app.services import admission, inference
 
     async with session_scope() as session:
-        # Oturum paylari ve ayirma isin kendi kartinin bellegine gore.
+        # Session shares and the reservation relative to the memory of the job's own card.
         reserved = await inference.resident_fraction(session, device_index=spec.device_index)
         total_mb = (
             await admission.device_total_mb(session, spec.device_index)
@@ -465,23 +467,23 @@ async def reserved_cuda_fraction(spec: RunSpec, *, unified_memory: bool) -> floa
     return min(caps) if caps else None
 
 
-# Otomatik host RAM sinirinin tabani (MB). Bos bellek bunun altindaysa da
-# konteyner bu kadarla baslar: kucuk isler (tablo, kisa gomme) yine calisir.
+# Floor of the automatic host RAM limit (MB). Even when free memory is below this, the
+# container starts with this much: small jobs (tabular, short embedding) still run.
 JOB_MEMORY_LIMIT_FLOOR_MB = 2048
 
 
 def job_memory_limit_mb(
     spec: RunSpec, *, unified_memory: bool, available_mb: int | None
 ) -> tuple[int | None, str]:
-    """Is konteynerinin host RAM siniri (MB, cgroup) ve nereden geldigi.
+    """Host RAM limit of the job container (MB, cgroup) and where it comes from.
 
-    Sira: GPU istemeyen isin kendi siniri (Spark'ta GGUF icin 48 GB) ->
-    birlesik bellekte GPU isi (sinir yok: cgroup CUDA tahsisini sinirlamaz,
-    `MTP_CUDA_MEMORY_FRACTION` gecerli) -> `training_job_memory_limit_mb`
-    (0 kapali, >0 sabit, -1 otomatik). Otomatik sinir konteyner baslarken
-    gorulen bos bellektir eksi pay: daha fazlasini isteyen is, host'u
-    (MinIO, PostgreSQL, masaustu) bellek baskisina sokmadan kendi
-    cgroup'unda durdurulur.
+    Order: the own limit of a job that needs no GPU (48 GB for GGUF on Spark) ->
+    a GPU job on unified memory (no limit: the cgroup does not limit CUDA allocations,
+    `MTP_CUDA_MEMORY_FRACTION` applies) -> `training_job_memory_limit_mb`
+    (0 off, >0 fixed, -1 automatic). The automatic limit is the free memory seen when
+    the container starts, minus a margin: a job that wants more is stopped in its own
+    cgroup without putting the host (MinIO, PostgreSQL, desktop) under memory
+    pressure.
     """
     cpu_limit = settings.training_cpu_job_memory_limit_mb
     if not spec.gpu_required and cpu_limit > 0:
@@ -492,9 +494,9 @@ def job_memory_limit_mb(
 
 
 def configured_job_memory_limit_mb(available_mb: int | None) -> tuple[int | None, str]:
-    """`training_job_memory_limit_mb` ayarinin verdigi sinir (birlesik bellek disi).
+    """Limit from the `training_job_memory_limit_mb` setting (not on unified memory).
 
-    On kontrol de ayni sinirla karsilastirir (Unsloth'un host RAM'i).
+    The pre-check compares against the same limit (Unsloth's host RAM).
     """
     configured = settings.training_job_memory_limit_mb
     if configured == 0:
@@ -508,18 +510,18 @@ def configured_job_memory_limit_mb(available_mb: int | None) -> tuple[int | None
 
 
 def available_memory_mb() -> int:
-    """Host'un bos bellegi (MemAvailable). Konteyner icinde de host degeridir."""
+    """Free memory of the host (MemAvailable). Inside a container it is the host value too."""
     import psutil
 
     return int(psutil.virtual_memory().available / (1024 * 1024))
 
 
 def job_memory_mb(stats: dict[str, Any]) -> int | None:
-    """`docker stats` ciktisindan konteynerin anon + shmem bellegi (MB).
+    """Anon + shmem memory of the container (MB) from `docker stats` output.
 
-    `usage` geri kazanilabilir dosya onbellegini de sayar (veri seti ve
-    checkpoint okumalari); sinira dayanan is onu bosaltir, bu yuzden olcum
-    disidir. cgroup v2 `anon`, v1 `rss` adini kullanir. Alan yoksa None.
+    `usage` also counts the reclaimable file cache (dataset and checkpoint
+    reads); a job pressing against the limit drains it, so it is left out of the
+    measurement. cgroup v2 uses the name `anon`, v1 `rss`. None if the field is missing.
     """
     values = (stats.get("memory_stats") or {}).get("stats") or {}
     anon = values.get("anon", values.get("rss"))
@@ -536,13 +538,13 @@ async def wait_for_memory_headroom(
     timeout_seconds: int | None = None,
     poll_seconds: float = MEMORY_POLL_SECONDS,
 ) -> int | None:
-    """MemAvailable esigi (S6). Kapali ise None, aciksa gorulen bos bellek.
+    """MemAvailable threshold (S6). None if disabled; if enabled, the free memory seen.
 
-    Birlesik bellekte bir GGUF donusumu (tam model fp16 CPU belleginde) ya da
-    RAG gommesi egitimle ayni havuzu kullanir; yetersiz bellekle baslayan
-    ikinci is Python OOM'u yerine host'u kilitleyebilir. Esik altinda
-    konteyner BASLATILMAZ: esik asilana kadar beklenir, sure dolarsa acik
-    bir hata doner ve is `failed` olur.
+    On unified memory a GGUF conversion (the full fp16 model in CPU memory) or a
+    RAG embedding uses the same pool as training; a second job that starts with too
+    little memory may lock up the host instead of getting a Python OOM. Below the
+    threshold the container is NOT STARTED: it waits until the threshold is met; on
+    timeout a clear error is returned and the job becomes `failed`.
     """
     threshold = settings.training_min_mem_available_mb if needed_mb is None else needed_mb
     if threshold <= 0:
@@ -563,7 +565,7 @@ async def wait_for_memory_headroom(
         await asyncio.sleep(poll_seconds)
 
 
-# Docker sinyalle olen surecin kodunu 128 + sinyal olarak bildirir.
+# Docker reports the code of a process killed by a signal as 128 + the signal.
 _SIGNAL_EXIT_BASE = 128
 _SIGKILL = 9
 _SIGTERM = 15
@@ -572,13 +574,13 @@ _SIGTERM = 15
 def cancelled_outcome(
     exit_code: int, *, grace_seconds: int, detail: dict[str, Any]
 ) -> RunOutcome | None:
-    """Iptal istenmis konteynerin sonu; iptal kurali gerekmiyorsa None.
+    """End of a container with a cancel request; None if the cancel rule does not apply.
 
-    `local_process.outcome_for_exit` ile ayni kural (BUG-27). Konteyner
-    SIGTERM'e sure icinde yanit vermezse Docker SIGKILL gonderir ve kod 137
-    olur; eskiden bu `runtime` hatasi yaziliyordu ve iptal edilen is
-    "basarisiz" gorunuyordu. Kod 0 ya da 3 ise surec ne dediyse odur; baska
-    bir kodla cikis iptal sirasinda cokmedir ve oyle yazilir.
+    The same rule as `local_process.outcome_for_exit` (BUG-27). If the container
+    does not answer SIGTERM in time, Docker sends SIGKILL and the code becomes 137;
+    this used to be recorded as a `runtime` error and the cancelled job showed as
+    "failed". Code 0 or 3: whatever the process said; an exit with any other
+    code during cancellation is a crash and is recorded as such.
     """
     if exit_code in {EXIT_SUCCESS, EXIT_CANCELLED}:
         return None
@@ -610,7 +612,7 @@ def cancelled_outcome(
 
 
 def _still_running(container: Any) -> bool:
-    """Konteyner hala calisiyor mu (durumu tazeleyerek). Silinmisse hayir."""
+    """Is the container still running (state refreshed)? No if it was removed."""
     try:
         container.reload()
     except Exception as exc:
@@ -628,14 +630,14 @@ class LocalDockerProvider(ComputeProvider):
     def __init__(self) -> None:
         self._client: Any | None = None
         self._nvml_ready = False
-        # Son dugum olcumunde bellek birlesik miydi (GB10). Konteynere
-        # iletilir; vLLM orani buna gore hesaplanir.
+        # Whether memory was unified at the last node measurement (GB10). Passed to the
+        # container; the vLLM fraction is computed from it.
         self._unified_memory = False
-        # Iptal istenen konteynerler -> durdurma suresi (sn). `wait` sinyalle
-        # olumu buna bakarak "iptal edildi" sayar.
+        # Containers with a cancel request -> stop timeout (s). `wait` uses this to
+        # count a death by signal as "cancelled".
         self._cancel_grace: dict[str, int] = {}
 
-    # --- Docker istemcisi --------------------------------------------------
+    # --- Docker client -----------------------------------------------------
 
     def _docker(self) -> Any:
         if self._client is None:
@@ -647,7 +649,7 @@ class LocalDockerProvider(ComputeProvider):
     async def _run_sync(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
         return await asyncio.to_thread(fn, *args, **kwargs)
 
-    # --- Node bilgisi ------------------------------------------------------
+    # --- Node info ---------------------------------------------------------
 
     async def describe_node(self) -> NodeInfo:
         import psutil
@@ -657,8 +659,8 @@ class LocalDockerProvider(ComputeProvider):
         vram_total = settings.gpu_vram_total_mb
         driver_version: str | None = None
         cuda_version: str | None = None
-        # NVML yoksa GPU sayisi UYDURULMAZ (BUG-DEPLOY-16: eskiden `or 1` ile
-        # GPU'suz konteyner "1 GPU" gorunuyordu).
+        # Without NVML the GPU count is NOT MADE UP (BUG-DEPLOY-16: `or 1` used to make
+        # a container without a GPU show "1 GPU").
         gpu_count = 0
         meta: dict[str, Any] = {"docker": True}
 
@@ -671,8 +673,8 @@ class LocalDockerProvider(ComputeProvider):
             if found.devices:
                 device = found.devices[0]
                 gpu_model = gpu_devices.model_name(found.devices)
-                # Tek is tek kartta kosar: dugumun bellegi en buyuk kartinki.
-                # Kartlarin her biri envanterde (`devices`) ayri durur.
+                # One job runs on one card: the node's memory is the largest card's.
+                # Each card is listed separately in the inventory (`devices`).
                 sizes = [d.memory_total_mb for d in found.devices if d.memory_total_mb]
                 if sizes:
                     vram_total = max(sizes)
@@ -687,12 +689,12 @@ class LocalDockerProvider(ComputeProvider):
                     }
                 )
 
-        # Hazir Unsloth imajlari: egitim arka ucu secimi (auto/unsloth) bunu
-        # okur. Imaj yoksa Unsloth secilmez ya da is kuyruga alinmaz;
-        # konteyner baslatilirken "imaj yok" ile dusmek yerine.
+        # Ready Unsloth images: the training backend choice (auto/unsloth) reads
+        # this. Without the image Unsloth is not chosen or the job is not queued,
+        # instead of failing with "no image" when the container starts.
         meta["unsloth_images"] = await self._present_images(training_backend.unsloth_images())
-        # Hazir cikarim motorlari: TensorRT-LLM secenegi yalnizca imaji varsa
-        # sunulur (services/inference_engines.py).
+        # Ready inference engines: the TensorRT-LLM option is offered only if its image
+        # exists (services/inference_engines.py).
         meta["inference_images"] = await self._present_images(
             {
                 settings.inference_vllm_image,
@@ -714,7 +716,7 @@ class LocalDockerProvider(ComputeProvider):
             meta=meta,
         )
 
-    # --- Calistirma --------------------------------------------------------
+    # --- Execution ---------------------------------------------------------
 
     async def launch(self, spec: RunSpec) -> LaunchResult:
         if spec.image_ref not in allowed_images():
@@ -725,7 +727,7 @@ class LocalDockerProvider(ComputeProvider):
 
         client = self._docker()
         image_labels = await self._require_local_image(client, spec.image_ref)
-        # Acik cikarim oturumu varsa bu isin bellek tavani; yer yoksa burada durur.
+        # If an inference session is open, this job's memory cap; stops here if no room.
         cuda_fraction = await reserved_cuda_fraction(spec, unified_memory=self._unified_memory)
 
         environment = {
@@ -733,8 +735,8 @@ class LocalDockerProvider(ComputeProvider):
             "JOB_ID": str(spec.job_id),
             "MLFLOW_TRACKING_URI": settings.mlflow_tracking_uri,
             "MLFLOW_RUN_ID": spec.mlflow_run_id or "",
-            # Olay bildirmeyen kosuda bos birakilir: Reporter bos
-            # `api_url` gorunce hic istek ATMAZ (bkz. Reporter._send).
+            # Left empty for a run that reports no events: Reporter sends NO request
+            # when it sees an empty `api_url` (see Reporter._send).
             "PLATFORM_API_URL": settings.platform_api_url if spec.reports_events else "",
             "PLATFORM_JOB_TOKEN": spec.job_token if spec.reports_events else "",
             "S3_ENDPOINT": settings.s3_endpoint,
@@ -743,8 +745,8 @@ class LocalDockerProvider(ComputeProvider):
             "S3_BUCKET_EXPORTS": settings.s3_bucket_exports,
             "S3_BUCKET_CACHE": settings.s3_bucket_cache,
             "AWS_DEFAULT_REGION": settings.s3_region,
-            # API'nin HF_HOME'u (/cache/hf) egitim konteynerinde BAGLI
-            # DEGILDIR; yol burada, baglanan onbellege gore secilir.
+            # The API's HF_HOME (/cache/hf) is NOT MOUNTED in the training
+            # container; the path is chosen here from the mounted cache.
             "HF_HOME": container_hf_home(),
             "WORKSPACE": CONTAINER_WORKSPACE,
             "PYTHONUNBUFFERED": "1",
@@ -752,20 +754,20 @@ class LocalDockerProvider(ComputeProvider):
                 spec, unified_memory=self._unified_memory, cuda_fraction=cuda_fraction
             ),
             **spec.env,
-            # Kimlik ve cevrimdisi kip spec.env'den SONRA yazilir: hicbir
-            # cagiran ise root kimligi ya da ag erisimi geciremez.
-            # Kimlik ise ozel ve gecicidir (services/scoped_credentials.py);
-            # `scoped` kipte kimliksiz spec burada reddedilir.
+            # Credentials and offline mode are written AFTER spec.env: no
+            # caller can pass root credentials or network access to the job.
+            # The credentials are job-scoped and temporary (services/scoped_credentials.py);
+            # in `scoped` mode a spec without credentials is rejected here.
             **scoped_credentials.process_environment(spec.s3_credentials),
             **egress.offline_environment(spec.allow_egress),
         }
-        # P8: token yalnizca ihtiyaci olan ise (kapali/ozel model indiren ya da
-        # Hub'a yayin yapan) verilir; yayin token'i yalnizca yayin isine.
+        # P8: the token goes only to a job that needs it (downloads a gated/private model or
+        # publishes to the Hub); the publish token only to the publish job.
         hf_token = await hf_token_for(spec.hf_access)
         if hf_token:
             environment["HF_TOKEN"] = hf_token
 
-        # Mutlak yol hesabi bloklayici bir dosya sistemi cagrisidir; once yapilir.
+        # Computing the absolute path is a blocking file system call; do it first.
         workspace_path = await asyncio.to_thread(os.path.abspath, spec.workspace_path)
         engine_cache = _engine_cache_mounts(spec, image_labels)
         models = await asyncio.to_thread(local_model_mounts)
@@ -782,7 +784,7 @@ class LocalDockerProvider(ComputeProvider):
             if spec.device_index is None:
                 device_requests.append(docker.types.DeviceRequest(count=-1, capabilities=[["gpu"]]))
             else:
-                # Konteyner yalnizca kendi kartini gorur (services/gpu_devices).
+                # The container sees only its own card (services/gpu_devices).
                 device_id = await asyncio.to_thread(self._device_id, spec.device_index)
                 device_requests.append(
                     docker.types.DeviceRequest(device_ids=[device_id], capabilities=[["gpu"]])
@@ -791,12 +793,12 @@ class LocalDockerProvider(ComputeProvider):
 
         extra: dict[str, Any] = {}
 
-        # Ag (BUG-DEPLOY-17): `allow_egress` eskiden yalnizca bir etiketti.
-        # Kapaliysa is `internal: true` agda kosar (yalnizca MinIO, MLflow,
-        # API; internete cikis yok). Aciksa `egress` aginda (model indirme
-        # icin cikis var; Postgres ve Redis YOK). Ag yoksa ya da kosullari
-        # tutmuyorsa is BASLATILMAZ. Bellek kapisindan ONCE denetlenir:
-        # dakikalarca bekleyip sonra agdan dusmek anlamsiz olurdu.
+        # Network (BUG-DEPLOY-17): `allow_egress` used to be just a label.
+        # If off, the job runs on an `internal: true` network (only MinIO, MLflow,
+        # API; no internet egress). If on, on the `egress` network (egress for model
+        # download; NO Postgres or Redis). If the network is missing or does not meet
+        # the conditions, the job is NOT STARTED. Checked BEFORE the memory gate:
+        # waiting for minutes and then failing on the network would make no sense.
         if spec.allow_egress:
             network = settings.training_network
             await self._run_sync(egress.require_egress_network, client, network)
@@ -804,28 +806,28 @@ class LocalDockerProvider(ComputeProvider):
             network = settings.training_isolated_network
             await self._run_sync(egress.require_isolated_network, client, network)
 
-        # Birlesik bellekte bos bellek yetmiyorsa baslatma (S6).
+        # On unified memory, do not start if free memory is not enough (S6).
         seen_available = await wait_for_memory_headroom()
 
-        # Host RAM siniri kapidan SONRA hesaplanir: kapi beklediyse bos bellek
-        # o arada artmistir.
+        # The host RAM limit is computed AFTER the gate: if the gate waited, free memory
+        # has grown in the meantime.
         available = None
         if settings.training_job_memory_limit_mb < 0:
             available = seen_available or await asyncio.to_thread(available_memory_mb)
         memory_limit, limit_source = job_memory_limit_mb(
             spec, unified_memory=self._unified_memory, available_mb=available
         )
-        # 50 sn motor yukleyip OOMKilled olmak yerine nedeniyle hemen dur.
+        # Stop now with the reason instead of loading the engine for 50 s and being OOMKilled.
         assert_session_host_memory(spec, memory_limit, limit_source, available)
         if memory_limit is not None:
-            # Swap dahil ayni sinir: asim takasla uzamaz, OOMKilled olur.
+            # Same limit including swap: an overrun does not drag on in swap, it is OOMKilled.
             extra["mem_limit"] = f"{memory_limit}m"
             extra["memswap_limit"] = f"{memory_limit}m"
-            # Betik sinirini is gunlugune yazar (common/memory_guard.py).
+            # The script writes its limit into the job log (common/memory_guard.py).
             environment["MTP_HOST_MEMORY_LIMIT_MB"] = str(memory_limit)
 
-        # `containers.run` imaj yerelde yoksa kayit defterinden CEKER.
-        # `create` cekmez: imaj yoksa ImageNotFound atar.
+        # `containers.run` PULLS the image from the registry if it is not local.
+        # `create` does not pull: it raises ImageNotFound if the image is missing.
         container = await self._run_sync(
             client.containers.create,
             spec.image_ref,
@@ -852,7 +854,7 @@ class LocalDockerProvider(ComputeProvider):
         try:
             await self._run_sync(container.start)
         except Exception:
-            # Baslatilamayan konteyner ad cakismasi birakmasin.
+            # A container that failed to start must not leave a name clash behind.
             await self._run_sync(container.remove, force=True)
             raise
         log.info(
@@ -871,12 +873,12 @@ class LocalDockerProvider(ComputeProvider):
         return LaunchResult(container_id=container.id, started=True)
 
     async def _present_images(self, image_refs: set[str]) -> list[str]:
-        """Yerelde bulunan imajlar. Docker'a ulasilamazsa bos (varsayim yok)."""
+        """Images available locally. Empty if Docker is unreachable (no assumptions)."""
         import docker.errors
 
         try:
             client = self._docker()
-        except Exception as exc:  # Docker soketi yoksa dugum yine bildirilir
+        except Exception as exc:  # without a Docker socket the node is still reported
             log.warning("local_docker.images_unavailable", error=str(exc)[:200])
             return []
         present: list[str] = []
@@ -894,7 +896,7 @@ class LocalDockerProvider(ComputeProvider):
         return present
 
     async def _require_local_image(self, client: Any, image_ref: str) -> dict[str, str]:
-        """Imaj yerelde olmali; CEKILMEZ. Doner: imajin etiketleri."""
+        """The image must be local; it is NOT PULLED. Returns: the image's tags."""
         import docker.errors
 
         try:
@@ -908,7 +910,7 @@ class LocalDockerProvider(ComputeProvider):
         return dict((attrs.get("Config") or {}).get("Labels") or {})
 
     def _require_subpath_support(self, client: Any) -> None:
-        """Named volume alt dizini icin daemon en az API 1.45 olmali."""
+        """For a named volume subdirectory the daemon must be at least API 1.45."""
         raw = getattr(getattr(client, "api", None), "api_version", None)
         version = _api_version_tuple(raw)
         if version is None or version < MIN_SUBPATH_API_VERSION:
@@ -920,16 +922,16 @@ class LocalDockerProvider(ComputeProvider):
             )
 
     async def image_fingerprint(self, image_ref: str) -> dict[str, Any]:
-        """Docker'a imajin icerik kimligini sorar.
+        """Asks Docker for the content identity of the image.
 
-        Iki ayri kimlik vardir ve ikisi de yazilir:
+        There are two separate identities, and both are recorded:
 
-        - `image_id`: imaj yapilandirmasinin sha256'si. Yerel olarak
-          derlenmis imajlarda da vardir; bu depodaki sablon imajlari
-          bir kayit defterine itilmedigi icin ELDEKI tek degismez kimlik
-          genellikle budur.
-        - `repo_digest`: kayit defterindeki digest. Yalnizca imaj
-          itilmis/cekilmisse bulunur.
+        - `image_id`: sha256 of the image configuration. It also exists for
+          locally built images; since the template images in this repo are not
+          pushed to a registry, this is usually the only immutable identity AT
+          HAND.
+        - `repo_digest`: the digest in the registry. Present only if the image
+          was pushed/pulled.
         """
         try:
             client = self._docker()
@@ -950,7 +952,7 @@ class LocalDockerProvider(ComputeProvider):
             "image_id": getattr(image, "id", None),
             "repo_digest": digests[0] if digests else None,
             "created": attrs.get("Created"),
-            # Imajin derlendigi commit (scripts/git_revision.sh).
+            # The commit the image was built from (scripts/git_revision.sh).
             "revision": revision["commit"],
             "revision_dirty": revision["dirty"],
         }
@@ -981,7 +983,7 @@ class LocalDockerProvider(ComputeProvider):
                         for chunk in stream:
                             for line in assembler.feed(chunk):
                                 last_line_at = time.time()
-                                # Yeniden baglanmada ortusen bastaki satirlar atlanir.
+                                # On reconnect, the overlapping leading lines are skipped.
                                 if skipping and line in seen:
                                     continue
                                 skipping = False
@@ -990,7 +992,7 @@ class LocalDockerProvider(ComputeProvider):
                         for line in assembler.close():
                             recent.append(line)
                             _put(line)
-                    except Exception as exc:  # vekil/ag kesintisi: konteynere bakilir
+                    except Exception as exc:  # proxy/network drop: check the container
                         log.info(
                             "local_docker.log_stream_broken",
                             container_id=container_id[:12],
@@ -1020,9 +1022,9 @@ class LocalDockerProvider(ComputeProvider):
         result = await self._wait_exit(container, container_id)
         exit_code = int(result.get("StatusCode", 1))
 
-        # OOM'u exit code disinda Docker'in kendi bayragindan da tespit et.
-        # `OOMKilled` host RAM'idir (cgroup siniri ya da host'un OOM'u);
-        # CUDA OOM'unu betik yakalar ve 2 ile cikar.
+        # Detect OOM from Docker's own flag too, not only from the exit code.
+        # `OOMKilled` means host RAM (the cgroup limit or the host's OOM);
+        # the script catches a CUDA OOM and exits with 2.
         await self._run_sync(container.reload)
         state = container.attrs.get("State", {})
         detail: dict[str, Any] = {
@@ -1048,11 +1050,12 @@ class LocalDockerProvider(ComputeProvider):
         )
 
     async def _wait_exit(self, container: Any, container_id: str) -> dict[str, Any]:
-        """Konteyner bitene kadar bekler; kopan ya da zaman asimina giren istek yenilenir.
+        """Waits until the container finishes; a dropped or timed-out request is renewed.
 
-        Tek, sinirsiz bir `wait` istegi vekilin bosta kalma sinirinda kesiliyordu.
-        Istek `WAIT_POLL_SECONDS`'te bir yenilenir; kopma da (or. ChunkedEncodingError)
-        ayni sekilde ele alinir: konteyner bittiyse cikis kodu durumdan okunur.
+        A single, unbounded `wait` request was cut at the proxy's idle limit.
+        The request is renewed every `WAIT_POLL_SECONDS`; a dropped connection (e.g.
+        ChunkedEncodingError) is handled the same way: if the container has finished,
+        the exit code is read from its state.
         """
         while True:
             try:
@@ -1077,7 +1080,7 @@ class LocalDockerProvider(ComputeProvider):
         container = await self._run_sync(client.containers.get, container_id)
         log.info("local_docker.sigterm", container_id=container_id[:12])
         self._cancel_grace[container_id] = grace_seconds
-        # Docker `stop`, once SIGTERM gonderir, timeout sonunda SIGKILL eder.
+        # Docker `stop` sends SIGTERM first and SIGKILL when the timeout ends.
         await self._run_sync(container.stop, timeout=grace_seconds)
 
     async def cleanup(self, container_id: str) -> None:
@@ -1088,10 +1091,10 @@ class LocalDockerProvider(ComputeProvider):
         except Exception as exc:
             log.warning("local_docker.cleanup_failed", error=str(exc))
 
-    # --- Gozetim -------------------------------------------------------------
+    # --- Supervision ---------------------------------------------------------
 
     async def list_workloads(self) -> list[Workload]:
-        """Platformun baslattigi (etiketli) butun konteynerler, duranlar dahil."""
+        """All containers started (labelled) by the platform, stopped ones included."""
         client = self._docker()
         containers = await self._run_sync(
             client.containers.list, all=True, filters={"label": "akort.run_id"}
@@ -1110,8 +1113,8 @@ class LocalDockerProvider(ComputeProvider):
         return bytes(raw).decode("utf-8", "replace")
 
     async def terminate(self, handle: str, *, grace_seconds: int) -> None:
-        """Konteyneri durdurur ve siler; yoksa sessizce gecer (baska bir
-        gozetimci once davranmis olabilir)."""
+        """Stops and removes the container; passes silently if it is gone (another
+        supervisor may have acted first)."""
         import docker.errors
 
         client = self._docker()
@@ -1126,13 +1129,13 @@ class LocalDockerProvider(ComputeProvider):
         except docker.errors.NotFound:
             return
 
-    # --- Telemetri ---------------------------------------------------------
+    # --- Telemetry ---------------------------------------------------------
 
     async def sample_job_memory(self, container_id: str) -> int | None:
         try:
             container = await self._run_sync(self._docker().containers.get, container_id)
             stats = await self._run_sync(container.stats, stream=False, one_shot=True)
-        except Exception as exc:  # konteyner bitti ya da daemon yanit vermedi
+        except Exception as exc:  # container finished or the daemon did not answer
             log.debug("local_docker.memory_sample_failed", error=str(exc))
             return None
         return job_memory_mb(stats)
@@ -1146,13 +1149,13 @@ class LocalDockerProvider(ComputeProvider):
             try:
                 pynvml.nvmlInit()
                 self._nvml_ready = True
-            except Exception as exc:  # pragma: no cover - surucuye bagli
+            except Exception as exc:  # pragma: no cover - depends on the driver
                 log.warning("local_docker.nvml_init_failed", error=str(exc))
                 return None
         return pynvml
 
     def _device_id(self, index: int) -> str:
-        """Docker'a verilecek kart kimligi: UUID (kalici), okunamazsa dizin."""
+        """Card id to give Docker: the UUID (persistent), or the index if unreadable."""
         nvml = self._nvml()
         if nvml is not None:
             try:
@@ -1161,24 +1164,24 @@ class LocalDockerProvider(ComputeProvider):
                 text = value.decode() if isinstance(value, bytes) else str(value)
                 if text:
                     return text
-            except Exception as exc:  # pragma: no cover - surucuye bagli
+            except Exception as exc:  # pragma: no cover - depends on the driver
                 log.warning("local_docker.gpu_uuid_unreadable", index=index, error=str(exc))
         return str(index)
 
     async def sample_gpu(self, device_index: int | None = None) -> GpuSample | None:
-        """GERCEK olcum. Bellek okunamiyorsa None (uydurma deger uretilmez).
+        """REAL measurement. None if memory cannot be read (no made-up values).
 
-        Birlesik bellekte (GB10) NVML bellek sorgusu desteklenmez; bellek
-        sistem havuzundan okunur (bkz. services/nvml_telemetry.py). Kullanim,
-        sicaklik ve guc bellekten BAGIMSIZ raporlanir. `device_index`: isin
-        karti (bos = 0. kart).
+        On unified memory (GB10) the NVML memory query is not supported; memory is
+        read from the system pool (see services/nvml_telemetry.py). Utilization,
+        temperature and power are reported INDEPENDENTLY of memory. `device_index`:
+        the job's card (empty = card 0).
         """
         nvml = self._nvml()
         if nvml is None:
             return None
         try:
             device = await asyncio.to_thread(nvml_telemetry.read_device, nvml, device_index or 0)
-        except Exception as exc:  # pragma: no cover - surucuye bagli
+        except Exception as exc:  # pragma: no cover - depends on the driver
             log.warning("local_docker.gpu_sample_failed", error=str(exc))
             return None
         if device.memory_total_mb is None or device.memory_used_mb is None:
@@ -1186,7 +1189,7 @@ class LocalDockerProvider(ComputeProvider):
         return GpuSample(
             vram_used_mb=device.memory_used_mb,
             vram_total_mb=device.memory_total_mb,
-            # Okunamayan kullanim None kalir; 0.0 yazmak uydurma metrik olur.
+            # Utilization that cannot be read stays None; writing 0.0 would be a made-up metric.
             utilization_percent=device.utilization_percent,
             temperature_c=device.temperature_c,
             power_watts=device.power_watts,
@@ -1196,10 +1199,10 @@ class LocalDockerProvider(ComputeProvider):
 
 
 def _docker_time(value: str | None) -> datetime | None:
-    """Docker'in RFC 3339 zamani (nanosaniyeli); bos ya da sifir deger None."""
+    """Docker's RFC 3339 time (with nanoseconds); None for an empty or zero value."""
     if not value or value.startswith("0001-"):
         return None
-    # Python nanosaniyeyi okumaz; saniyenin kesri gozetim icin gereksiz.
+    # Python does not parse nanoseconds; fractions of a second are not needed for supervision.
     trimmed = re.sub(r"\.\d+", "", value).replace("Z", "+00:00")
     try:
         return datetime.fromisoformat(trimmed)

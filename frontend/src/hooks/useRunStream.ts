@@ -45,14 +45,14 @@ const INITIAL: RunStreamState = {
 const MAX_LOGS = 5000
 const MAX_TELEMETRY = 720
 /**
- * Anahtar basina tutulan canli metrik noktasi. Asilinca seri sekli korunarak
- * yariya seyreltilir (min/max, ilk/son dahil). Eskiden her metrik olayinda
- * TUM seri kopyalaniyordu: 20k adimlik kosuda O(n^2) is ve donan sekme.
+ * Live metric points kept per key. When exceeded, the series is thinned to half
+ * while keeping its shape (min/max, first/last included). Every metric event
+ * used to copy the WHOLE series: O(n^2) work and a frozen tab on a 20k-step run.
  */
 export const MAX_LIVE_POINTS = 2000
 /**
- * Olaylar bu aralikla toplu islenir. Egitim saniyede onlarca log/metrik
- * olayi uretebilir; her biri ayri bir durum guncellemesi ve render demekti.
+ * Events are processed in batches at this interval. Training can produce dozens
+ * of log/metric events per second; each one meant a separate state update and render.
  */
 export const STREAM_FLUSH_MS = 200
 
@@ -63,7 +63,7 @@ function appendTail<T>(items: T[], added: T[], cap: number): T[] {
   return merged.length > cap ? merged.slice(merged.length - cap) : merged
 }
 
-/** Biriken olaylari TEK durum guncellemesinde uygular (saf fonksiyon). */
+/** Applies the accumulated events in ONE state update (pure function). */
 export function applyStreamEvents(
   previous: RunStreamState,
   events: StreamEvent[],
@@ -97,8 +97,8 @@ export function applyStreamEvents(
           ts: String(data.ts ?? new Date().toISOString()),
           level: String(data.level ?? 'INFO'),
           message: String(data.message ?? ''),
-          // Sunucu satirin kayitli sirasini gonderir: gecmisle birlestirme
-          // (`mergeLogs`) bu numaraya dayanir.
+          // The server sends the line's stored sequence number: merging with history
+          // (`mergeLogs`) relies on this number.
           seq: typeof data.seq === 'number' ? data.seq : nextSeq(),
         })
         break
@@ -155,11 +155,11 @@ export function applyStreamEvents(
 }
 
 /**
- * Kayitli log gecmisi + canli akis. Kosan egitimin sayfasina donulunce akis
- * yalnizca baglantidan sonrakini tasir; onceki satirlar `GET /runs/{id}/logs`'tan
- * gelir. Eskiden kosan egitimde gecmis hic cekilmiyordu: sayfadan cikip donunce
- * loglar kayboluyordu (GitHub #2). Iki taraf sunucunun sira numarasiyla
- * birlesir; ortusen satir bir kez yer alir.
+ * Stored log history + live stream. When you return to a running training's page,
+ * the stream carries only what comes after the connection; earlier lines come from
+ * `GET /runs/{id}/logs`. History used to be never fetched for a running training:
+ * leaving the page and coming back lost the logs (GitHub #2). The two sides merge
+ * by the server's sequence number; an overlapping line appears once.
  */
 export function mergeLogs(
   history: LogLine[] | undefined,
@@ -174,19 +174,19 @@ export function mergeLogs(
 
 export interface RunStreamOptions {
   /**
-   * Her olayda (toplu islemeden ONCE) cagrilir: sorgu gecersizlestirme icin.
-   * Baglanti her acildiginda `open` sozde olayi da gelir.
+   * Called on every event (BEFORE batch processing): for query invalidation.
+   * Every time the connection opens, the `open` pseudo-event arrives too.
    */
   onEvent?: (type: string, data: Record<string, unknown>) => void
 }
 
 /**
- * Canli egitim akisi (SSE): log, ilerleme, metrik ve GPU telemetrisi.
- * Kimlik URL'de token olarak DEGIL, tek kullanimlik bir biletle tasinir
- * (`openEventStream`); baglanti koparsa yeni biletle yeniden baglanilir.
+ * Live training stream (SSE): logs, progress, metrics and GPU telemetry.
+ * Identity is NOT carried as a token in the URL but with a single-use ticket
+ * (`openEventStream`); if the connection drops, it reconnects with a new ticket.
  *
- * Olaylar `STREAM_FLUSH_MS` araligiyla toplu uygulanir; metrik serileri
- * `MAX_LIVE_POINTS` ile sinirlidir, bu yuzden her guncelleme sinirli is yapar.
+ * Events are applied in batches at the `STREAM_FLUSH_MS` interval; metric series
+ * are capped by `MAX_LIVE_POINTS`, so every update does bounded work.
  */
 export function useRunStream(
   runId: Uuid | undefined,
@@ -219,8 +219,8 @@ export function useRunStream(
 
     const close = openEventStream(`/v1/runs/${runId}/stream`, {
       onOpen: () => {
-        // Baglanti (yeniden) acildi: koptugu surede kacan olaylar icin bir
-        // kez tazelenir (sozde olay: `open`).
+        // The connection (re)opened: refreshed once for events missed while it was
+        // down (pseudo-event: `open`).
         onEventRef.current?.('open', {})
         setState((previous) => ({ ...previous, connected: true }))
       },
@@ -244,16 +244,16 @@ export function useRunStream(
   return state
 }
 
-/** Son-islemin (model versiyonu, retention, repro) hukumden sonra beklendigi en uzun sure. */
+/** Longest time post-processing (model version, retention, repro) is awaited after the verdict. */
 export const POST_PROCESSING_WAIT_MS = 120_000
 
 /**
- * Is bitti ama son-islem henuz bitmedi mi (`run.post_processed_at === null`).
+ * Is the job finished but post-processing not yet done (`run.post_processed_at === null`).
  *
- * Hukum son-islemden ONCE yayimlanir; bu surede model versiyonu henuz yoktur.
- * Alan hic yoksa (eski sunucu) beklenmez. Isaret, son-islemi kosmayan islerde
- * (hazirlikta dusen, sahipsiz kalan) hic gelmez: bitisten bu yana pencere
- * dolduysa beklenmez.
+ * The verdict is published BEFORE post-processing; during that time there is no model
+ * version yet. If the field is missing (old server), nothing is awaited. The marker never
+ * arrives for jobs that do not run post-processing (failed in preparation, orphaned):
+ * if the window since the finish has passed, nothing is awaited.
  */
 export function awaitingPostProcessing(
   job: Pick<JobDetail, 'status' | 'finished_at' | 'run'> | undefined,
@@ -268,9 +268,10 @@ export function awaitingPostProcessing(
 const POST_PROCESSED_STATUSES = new Set(['completed', 'failed', 'cancelled'])
 
 /**
- * Hukumden sonra son-islemi bekler; beklerken `true` doner. Isaret gelince (SSE
- * `post_processed` isi tazeler ya da yoklama) versiyonlari, checkpoint'leri
- * (retention) ve uyarilari BIR kez tazeler. Pencere dolunca kendiliginden birakir.
+ * Waits for post-processing after the verdict; returns `true` while waiting. When the
+ * marker arrives (SSE `post_processed` refreshes the job, or polling), it refreshes the
+ * versions, checkpoints (retention) and warnings ONCE. Gives up by itself when the
+ * window ends.
  */
 export function usePostProcessingWait(job: JobDetail | undefined): boolean {
   const client = useQueryClient()
@@ -303,7 +304,7 @@ export function usePostProcessingWait(job: JobDetail | undefined): boolean {
   return waiting
 }
 
-/** Kosu sayfasinin yoklama araligi: SSE baglantisi acikken yoklama YOK. */
+/** Polling interval of the run page: NO polling while the SSE connection is open. */
 export function livePollInterval(
   active: boolean,
   streamConnected: boolean,
@@ -314,11 +315,12 @@ export function livePollInterval(
 }
 
 /**
- * SSE olaylarini sorgu gecersizlestirmeye cevirir.
+ * Turns SSE events into query invalidations.
  *
- * SSE acikken kosu sayfasi yoklamaz; durum/asama/hata olayi isi, checkpoint
- * olayi checkpoint listesini, uretim ornegi olayi ornekleri tazeler. Boylece
- * her 5 sn'de bir tam is detayi (kaynak ozeti dahil) cekilmez.
+ * While SSE is open the run page does not poll; a status/stage/error event
+ * refreshes the job, a checkpoint event the checkpoint list, a generation sample
+ * event the samples. So the full job detail (resource summary included) is not
+ * fetched every 5 s.
  */
 export function useRunStreamInvalidation(jobId: Uuid | undefined, runId: Uuid | undefined) {
   const client = useQueryClient()
@@ -330,14 +332,14 @@ export function useRunStreamInvalidation(jobId: Uuid | undefined, runId: Uuid | 
         type === 'status' ||
         type === 'stage' ||
         type === 'error' ||
-        // Son-islem bitti: is (`post_processed_at`) tazelenir; sayfa isaretin
-        // gelisiyle versiyonlari, checkpoint'leri ve uyarilari bir kez tazeler.
+        // Post-processing finished: the job (`post_processed_at`) is refreshed; on the
+        // marker's arrival the page refreshes versions, checkpoints and warnings once.
         type === 'post_processed'
       ) {
         void client.invalidateQueries({ queryKey: queryKeys.job(jobId) })
       }
       if (type === 'open') {
-        // Baglanti (yeniden) acildi: koptugu surede yazilan loglar gecmisten gelir.
+        // The connection (re)opened: logs written while it was down come from history.
         void client.invalidateQueries({ queryKey: queryKeys.runLogs(runId) })
       }
       if (type === 'checkpoint') {

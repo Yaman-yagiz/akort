@@ -1,20 +1,20 @@
-"""Sunulan her algoritma GERCEKTEN kosabilmeli.
+"""Every offered algorithm must REALLY be able to run.
 
-`tabular-classification` konfigurasyonu dort algoritma sunar. Uctan uca
-testte ikisi duserek ortaya iki ayri sapma cikardi:
+The `tabular-classification` configuration offers four algorithms. In the
+end-to-end test two of them failed and revealed two separate drifts:
 
-1. **Bagimlilik sapmasi.** `requirements-tabular.txt` (konteyner)
-   `xgboost` tasiyordu, `requirements-host-mac.txt` (host process yolu)
-   TASIMIYORDU. `algorithm="xgboost"` on-ucusu geciyor, egitim
-   `ModuleNotFoundError` ile dusuyor ve import HATASI oldugu icin
-   HICBIR LOG SATIRI yazilmiyordu.
+1. **Dependency drift.** `requirements-tabular.txt` (container) had
+   `xgboost`, `requirements-host-mac.txt` (host process path) did NOT.
+   `algorithm="xgboost"` passed preflight, training failed with
+   `ModuleNotFoundError` and, because it was an import ERROR, NOT A SINGLE
+   LOG LINE was written.
 
-2. **Unutulmus kardes kural.** `logistic_regression` +
-   `categorical_encoding="native"` reddediliyordu ama ayni algoritmanin
-   `missing_strategy="native"` ile duracagi GORULMEMISTI. On-ucus
-   geciyor, egitim ortasinda `ValueError: Input X contains NaN` geliyordu.
-   "native" iki alanda da "algoritma kendisi halletsin" demek; bunu
-   yalnizca LightGBM ve XGBoost yapabiliyor.
+2. **Forgotten sibling rule.** `logistic_regression` +
+   `categorical_encoding="native"` was rejected, but it had NOT BEEN NOTICED
+   that the same algorithm would stop with `missing_strategy="native"`.
+   Preflight passed and `ValueError: Input X contains NaN` came mid-training.
+   "native" means "let the algorithm handle it" in both fields; only
+   LightGBM and XGBoost can do that.
 """
 
 from __future__ import annotations
@@ -34,15 +34,15 @@ def test_the_config_offers_exactly_the_algorithms_we_test() -> None:
     assert offered == set(ALGORITHMS)
 
 
-# --- Bagimlilik sapmasi ----------------------------------------------------
+# --- Dependency drift ------------------------------------------------------
 
 
 @pytest.mark.parametrize("algorithm", ALGORITHMS)
 def test_every_offered_algorithm_has_its_dependency_on_both_paths(algorithm: str) -> None:
-    """Konteyner listesi ile host listesi AYNI algoritmalari desteklemeli.
+    """The container list and the host list must support the SAME algorithms.
 
-    Ikisi ayrildiginda kullanici arayuzde secebildigi bir degeri secer
-    ve egitim import hatasiyla duser.
+    When the two diverge, the user picks a value they can select in the UI
+    and training fails with an import error.
     """
     package = {
         "lightgbm": "lightgbm",
@@ -56,16 +56,16 @@ def test_every_offered_algorithm_has_its_dependency_on_both_paths(algorithm: str
     assert package in host, f"{algorithm} icin {package} host listesinde yok"
 
 
-# --- Unutulmus kardes kural ------------------------------------------------
+# --- Forgotten sibling rule ------------------------------------------------
 
 
 @pytest.mark.parametrize("algorithm", ["random_forest", "logistic_regression"])
 @pytest.mark.parametrize("field", ["categorical_encoding", "missing_strategy"])
 def test_native_handling_is_refused_for_sklearn_algorithms(algorithm: str, field: str) -> None:
-    """Iki alan da ayni sozu verir: 'algoritma kendisi halletsin'.
+    """Both fields make the same promise: 'let the algorithm handle it'.
 
-    scikit-learn tarafi halledemez. Biri icin kural yazilip digeri
-    unutulmamali.
+    The scikit-learn side cannot handle it. The rule must not be written for
+    one and forgotten for the other.
     """
     with pytest.raises(ValueError) as error:
         TabularClassificationConfig(algorithm=algorithm, **{field: "native"})
@@ -82,7 +82,7 @@ def test_native_handling_is_allowed_for_boosting_algorithms(algorithm: str) -> N
 
 @pytest.mark.parametrize("algorithm", ["random_forest", "logistic_regression"])
 def test_an_explicit_strategy_makes_sklearn_algorithms_usable(algorithm: str) -> None:
-    """Red bir cikmaz sokak olmamali: dogru secimle gecmeli."""
+    """A rejection must not be a dead end: the right choice must pass."""
     config = TabularClassificationConfig(
         algorithm=algorithm, categorical_encoding="one_hot", missing_strategy="median"
     )

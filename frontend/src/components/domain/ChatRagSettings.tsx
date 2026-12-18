@@ -7,9 +7,10 @@ import type { Uuid } from '@/lib/types'
 import { DEFAULT_RAG, type ChatRagSettings } from '@/store/inferenceChat'
 
 /**
- * Belgelerle sohbet ayarlari (ADR-0016): bir RAG indeksi secilince her mesajda
- * ilgili parcalar getirilir ve istemin icine konur; cevabin altinda kaynaklar
- * gosterilir. Varsayilan: vektor, 5 parca (yeniden siralamasiz en iyi olcum).
+ * Chat-with-documents settings (ADR-0016): when a RAG index is selected, the
+ * relevant chunks are retrieved for every message and put into the prompt; the
+ * sources are shown under the answer. Default: vector, 5 chunks (best measurement
+ * without reranking).
  */
 export function ChatRagSettingsPanel({
   projectId,

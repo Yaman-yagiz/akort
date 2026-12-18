@@ -1,6 +1,6 @@
-"""vllm-ready export: birlestirilmis HF formati + yuklenebilirlik dogrulamasi.
+"""vllm-ready export: merged HF format + loadability check.
 
-Dogrulama basarisiz olursa export `failed` olur (Bolum 9.1).
+If the check fails, the export becomes `failed` (Section 9.1).
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ from export.merge_export import export_merged
 
 
 def unified_kv_bytes(model_path: str, max_model_len: int) -> int | None:
-    """Dogrulamanin KV onbellegi (bayt): iki dizi x `max_model_len` token, model yapisindan.
+    """KV cache of the check (bytes): two sequences x `max_model_len` tokens, from the config.
 
-    Birlesik bellekte vLLM'in bellek olcumu guvenilmez (dosya onbellegi bos
-    bellegi olcum sirasinda degistirir); KV bayt olarak verilince olcum
-    yapilmaz (training/inference/serve.py, `unified_kv_args`). Yapi okunamazsa
-    None: vLLM eskisi gibi olcer.
+    On unified memory vLLM's memory profiling is unreliable (the file cache
+    changes free memory during profiling); when KV is given in bytes no
+    profiling is done (training/inference/serve.py, `unified_kv_args`). If the
+    config cannot be read, None: vLLM profiles as before.
     """
     try:
         config = json.loads((Path(model_path) / "config.json").read_text(encoding="utf-8"))
@@ -45,12 +45,12 @@ def unified_kv_bytes(model_path: str, max_model_len: int) -> int | None:
 
 
 def verify_with_vllm(model_path: str, max_model_len: int) -> dict[str, Any]:
-    """vLLM ile dry-run yukleme ve tek promptluk uretim."""
+    """Dry-run load with vLLM and a single-prompt generation."""
     from vllm import LLM, SamplingParams
 
     started = time.time()
-    # Birlesik bellekte (DGX Spark) oran o anki bos bellekten hesaplanir
-    # (BUG-DEPLOY-12; bkz. common/memory_guard.py).
+    # On unified memory (DGX Spark) the ratio is computed from the current free
+    # memory (BUG-DEPLOY-12; see common/memory_guard.py).
     utilization, basis = vllm_gpu_memory_utilization()
     extra: dict[str, Any] = {}
     if os.environ.get("MTP_UNIFIED_MEMORY") == "1":

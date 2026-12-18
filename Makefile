@@ -1,42 +1,42 @@
-# AI Model Training Platform - gelistirme komutlari
-# Kullanim: make <hedef>
+# AI Model Training Platform - development commands
+# Usage: make <target>
 
 SHELL := /bin/bash
 
-# Docker soketinin grubu (M4, BUG-DEPLOY-4): worker'lar uid 1000 ile calisir ve
-# soketi bu grupla acar. Sira: .env'deki DOCKER_GID -> Linux'ta soketin grubu
-# -> 0 (Docker Desktop: soket root:root 0660).
+# Group of the Docker socket (M4, BUG-DEPLOY-4): workers run as uid 1000 and
+# open the socket through this group. Order: DOCKER_GID from .env -> the socket's
+# group on Linux -> 0 (Docker Desktop: socket root:root 0660).
 DOCKER_GID ?= $(shell v="$$(grep -E '^DOCKER_GID=[0-9]+$$' .env 2>/dev/null | tail -1 | cut -d= -f2)"; \
 	if [ -n "$$v" ]; then echo "$$v"; \
 	elif [ "$$(uname -s)" = Linux ] && [ -S /var/run/docker.sock ]; then stat -c %g /var/run/docker.sock; \
 	else echo 0; fi)
 export DOCKER_GID
 
-# Compose katmanlarini kurulum profili secer (.env: AKORT_PROFILE; bos ise
-# makineden cikarilir). Tek kaynak scripts/compose.sh: ./run.sh, butun make
-# hedefleri ve yedek/geri yukleme ayni katmanlari kullanir. Eskiden `make up`
-# yalnizca temel dosyayi aliyordu; Spark'ta bellek korumalari, veri dizini
-# kurulumunda (AKORT_DATA_DIR) veri dizinleri sessizce dusuyordu.
+# The install profile picks the compose layers (.env: AKORT_PROFILE; if empty, it is
+# detected from the machine). Single source scripts/compose.sh: ./run.sh, every make
+# target and backup/restore use the same layers. `make up` used to take only
+# the base file; the memory guards on Spark and the data directories of a data-dir
+# install (AKORT_DATA_DIR) were silently dropped.
 COMPOSE := ./scripts/compose.sh
 COMPOSE_DEV := AKORT_DEV=1 $(COMPOSE)
-# --- Egitim imajlarinin tabani ----------------------------------------------
-# TRAINING_BASE=pytorch: pytorch/pytorch (CUDA 12.4; Ampere/Ada). Yalnizca amd64.
+# --- Base of the training images --------------------------------------------
+# TRAINING_BASE=pytorch: pytorch/pytorch (CUDA 12.4; Ampere/Ada). amd64 only.
 # TRAINING_BASE=ngc:     NGC PyTorch 25.11 (CUDA 13.0.2, PyTorch 2.10; amd64 +
-#                        arm64). DGX Spark'in host CUDA'si (DGX OS 7.5, 13.0.2)
-#                        ve NVIDIA'nin Spark "Fine-Tune with PyTorch" playbook'u
-#                        ile ayni etiket. Linux aarch64'te varsayilan; x86_64'te
-#                        RTX 50xx (Blackwell, sm_120) icin gerekli. macOS (arm64)
-#                        onceki davranisi korur: pytorch.
-# vLLM (vllm-ready dogrulamasi ve cikarim oturumu): vllm/vllm-openai:v0.28.0,
-# DGX Spark devreye alma kilavuzunun sabitledigi surum (amd64 + arm64).
-# Her deger komut satirindan ezilebilir:
+#                        arm64). Same tag as the DGX Spark host CUDA (DGX OS 7.5, 13.0.2)
+#                        and NVIDIA's Spark "Fine-Tune with PyTorch" playbook.
+#                        Default on Linux aarch64; on x86_64 it is required
+#                        for RTX 50xx (Blackwell, sm_120). macOS (arm64)
+#                        keeps the previous behaviour: pytorch.
+# vLLM (vllm-ready check and inference session): vllm/vllm-openai:v0.28.0,
+# the version pinned by the DGX Spark commissioning guide (amd64 + arm64).
+# Every value can be overridden on the command line:
 #   make build-training-all TRAINING_BASE=ngc
-#   make build-training TORCH_BASE_IMAGE=<kurum aynasi>/pytorch:25.11-py3
+#   make build-training TORCH_BASE_IMAGE=<org mirror>/pytorch:25.11-py3
 ARCH ?= $(shell uname -m)
 NGC_PYTORCH_IMAGE ?= nvcr.io/nvidia/pytorch:25.11-py3
 VLLM_BASE_IMAGE ?= vllm/vllm-openai:v0.28.0
-# Istege bagli ikinci cikarim motoru (TensorRT-LLM). Varsayilan x86_64 pip yolu
-# (~25 GB); DGX Spark'ta NVIDIA'nin NGC imaji:
+# Optional second inference engine (TensorRT-LLM). The default is the x86_64 pip path
+# (~25 GB); on DGX Spark, NVIDIA's NGC image:
 #   make build-inference-trtllm TRTLLM_BASE_IMAGE=nvcr.io/nvidia/tensorrt-llm/release:1.2.1
 TRTLLM_BASE_IMAGE ?= nvidia/cuda:13.0.3-devel-ubuntu24.04
 ifeq ($(ARCH),aarch64)
@@ -54,8 +54,8 @@ endif
 TRAINING_BASE_ARGS := --build-arg TORCH_BASE_IMAGE=$(TORCH_BASE_IMAGE) \
 	--build-arg TRAIN_REQUIREMENTS=$(TRAIN_REQUIREMENTS)
 
-# Derlenen her imajin kaynak commit'i (OCI revision etiketi; repro paketi okur).
-# Calisma agaci kirliyse sonuna -dirty eklenir. compose.sh de ayni degeri alir.
+# Source commit of every built image (OCI revision label; read by the repro package).
+# If the working tree is dirty, -dirty is appended. compose.sh takes the same value.
 ifndef GIT_REVISION
 GIT_REVISION := $(shell ./scripts/git_revision.sh)
 endif
@@ -74,7 +74,7 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
 
-# --- Ortam ------------------------------------------------------------------
+# --- Environment ------------------------------------------------------------
 
 .PHONY: env
 env: ## Prepare .env for a profile [PROFILE=spark|nvidia|mac|demo] [LAN=1 HOST=name | LOCAL=1] [TLS=1|0]
@@ -118,7 +118,7 @@ setup-backend: python-check ## Create the backend virtual environment
 setup-frontend: ## Install frontend dependencies
 	cd $(FRONTEND) && $(NPM) install
 
-# --- Calistirma -------------------------------------------------------------
+# --- Running ----------------------------------------------------------------
 
 .PHONY: up
 up: env ## Start the services with the active profile (see make profile)
@@ -128,7 +128,7 @@ up: env ## Start the services with the active profile (see make profile)
 	@if [ "$$($(COMPOSE) --print-profile)" = mac ]; then \
 		echo "Training runs on the host; in separate terminals: make worker-host q=gpu / q=cpu"; fi
 
-# Asagidaki uc hedef profili .env'e KAYDEDER ve baslatir (eski adlar korunur).
+# The three targets below SAVE the profile to .env and start (old names are kept).
 .PHONY: up-gpu
 up-gpu: ## Start with the Linux + NVIDIA workstation profile (saves the profile)
 	@$(MAKE) --no-print-directory env PROFILE=nvidia
@@ -192,19 +192,19 @@ logs: ## Follow service logs
 ps: ## Show service status
 	$(COMPOSE) ps
 
-# --- Host donanim ajani ------------------------------------------------------
+# --- Host hardware agent -----------------------------------------------------
 
-# Linux'ta konteynerler ajana `host.docker.internal` = docker0 kopru adresi
-# (or. 172.17.0.1) uzerinden gelir; 127.0.0.1'e bagli ajana ulasamazlar
-# (BUG-DEPLOY-10). Linux'ta docker0 adresi secilir; ajan orada token'siz
-# baslamaz. macOS/Windows'ta Docker Desktop istegi loopback'e yonlendirir.
+# On Linux, containers reach the agent through `host.docker.internal` = the docker0 bridge
+# address (e.g. 172.17.0.1); they cannot reach an agent bound to 127.0.0.1
+# (BUG-DEPLOY-10). On Linux the docker0 address is chosen; there the agent does not
+# start without a token. On macOS/Windows Docker Desktop forwards the request to loopback.
 AGENT_HOST ?= $(or $(shell [ "$$(uname -s)" = Linux ] && ip -4 -o addr show docker0 2>/dev/null \
 	| awk '{print $$4}' | cut -d/ -f1 | head -1),127.0.0.1)
 
-# Ajan yorumlayicisi: backend sanal ortami varsa o (psutil + pynvml hazir);
-# yoksa sistem python3'u. Sistem Python'u disaridan paket kurulumunu PEP 668
-# ile reddedebilir (Arch, Debian 12+, Homebrew): eksik paket paket
-# yoneticisiyle kurulur. Arch'ta pynvml olmadan ajan GPU'yu hic gostermiyordu.
+# Agent interpreter: the backend virtual environment if present (psutil + pynvml ready);
+# otherwise the system python3. The system Python may refuse outside package installs
+# under PEP 668 (Arch, Debian 12+, Homebrew): install a missing package with the
+# package manager. On Arch, without pynvml the agent did not show the GPU at all.
 AGENT_PYTHON ?= $(if $(wildcard $(BACKEND)/.venv/bin/python),$(BACKEND)/.venv/bin/python,python3)
 
 .PHONY: agent-check
@@ -227,14 +227,14 @@ agent-once: agent-check ## Measure the hardware once and print it (without start
 up-hostmetrics: env ## Linux: start with the host /proc and root mounted read-only (permanent: .env AKORT_HOST_METRICS=1)
 	AKORT_HOST_METRICS=1 $(COMPOSE) up -d --build
 
-# --- Host uzerinde GPU worker (Apple Silicon / MPS) --------------------------
-# Docker Desktop macOS'ta ayri bir Linux VM calistirir; Metal (MPS) cihazi
-# konteynere gecirilemez. Bu yuzden `local-process` saglayicisi worker'i
-# HOST uzerinde ister. NVIDIA'da bu hedef gerekmez: konteyner kurali gecerli
-# kalir ve `local-docker` kullanilir.
+# --- GPU worker on the host (Apple Silicon / MPS) ----------------------------
+# Docker Desktop runs a separate Linux VM on macOS; the Metal (MPS) device
+# cannot be passed into a container. So the `local-process` provider needs the
+# worker ON THE HOST. NVIDIA does not need this target: the container rule still
+# holds and `local-docker` is used.
 
-# `q=gpu` (varsayilan) veya `q=cpu`. CPU kuyrugu veri dogrulama, export ve
-# retrieval indekslemeyi calistirir; GPU kuyrugu egitimi.
+# `q=gpu` (default) or `q=cpu`. The CPU queue runs data validation, export and
+# retrieval indexing; the GPU queue runs training.
 .PHONY: up-hostworker
 up-hostworker: ## Start with the Apple Silicon profile: services in Docker, training on the host (saves the profile)
 	@$(MAKE) --no-print-directory env PROFILE=mac
@@ -272,7 +272,7 @@ worker-host: ## Run a worker on the host: make worker-host [q=gpu|cpu]
 		mkdir -p $(CURDIR)/volumes/workspaces; \
 		cd $(BACKEND) && .venv/bin/arq app.workers.$(or $(q),gpu)_worker.WorkerSettings
 
-# --- Host uzerinde egitim ortami (Apple Silicon / GPU'suz gelistirme) --------
+# --- Training environment on the host (Apple Silicon / development without a GPU) ---
 
 .PHONY: setup-training-host
 setup-training-host: python-check ## Create the training virtual environment on the host (MPS/CPU)
@@ -291,17 +291,17 @@ setup-training-host: python-check ## Create the training virtual environment on 
 smoke-train: ## Really run the training scripts (with small models)
 	python3 scripts/smoke_train.py $(t)
 
-# Konteyner yolunun duman testi (M7): calisan GPU yiginindaki worker-gpu
-# icinden, platformun KENDI saglayicisiyla (local-docker) minik bir egitim
-# konteyneri baslatir. Is dizini baglama (M2), paylasilan HF onbellegi (M3),
-# Docker soket erisimi (M4) ve allowlist (M5) gercek daemon'da denenir.
-# Ornek: make smoke-train-docker [t=llm-sft-lora] [CPU=1] [UNSLOTH=1] (katmanlar profilden)
+# Smoke test of the container path (M7): from inside worker-gpu on the running GPU
+# stack, starts a tiny training container through the platform's OWN provider
+# (local-docker). Job dir mount (M2), shared HF cache (M3),
+# Docker socket access (M4) and the allowlist (M5) are tried on the real daemon.
+# Example: make smoke-train-docker [t=llm-sft-lora] [CPU=1] [UNSLOTH=1] (layers from the profile)
 .PHONY: smoke-train-docker
 smoke-train-docker: ## Try the container training path end to end (needs a running GPU stack)
 	$(COMPOSE) exec -T worker-gpu \
 		python - $(if $(t),--case $(t)) $(if $(CPU),--cpu)$(if $(UNSLOTH), --backend unsloth) < scripts/smoke_train_docker.py
 
-# --- Veritabani -------------------------------------------------------------
+# --- Database ---------------------------------------------------------------
 
 .PHONY: migrate
 migrate: ## Apply Alembic migrations
@@ -319,7 +319,7 @@ downgrade: ## Roll back the last migration
 seed: ## Create demo data (idempotent)
 	$(COMPOSE) exec api python -m app.cli seed
 
-# --- Yedekleme ---------------------------------------------------------------
+# --- Backup ------------------------------------------------------------------
 
 .PHONY: verify-encryption
 verify-encryption: ## Check data-at-rest encryption (LUKS data disk + MinIO SSE-S3)
@@ -342,11 +342,11 @@ restore-drill: ## Restore a backup into a temporary install and check it: make r
 	@test -n "$(b)" || { echo "Usage: make restore-drill b=backups/<time>"; exit 2; }
 	scripts/restore.sh --drill $(b)
 
-# --- Egitim image'lari ------------------------------------------------------
+# --- Training images --------------------------------------------------------
 
-# Imaj etiketleri `backend/app/compute/local_docker.allowed_images()` ile
-# AYNI olmali (sablonlar + EXPORT_IMAGES + RAG_INDEX_IMAGE); tutarlilik
-# backend/tests/test_image_allowlist_makefile.py ile denetlenir.
+# Image tags MUST MATCH `backend/app/compute/local_docker.allowed_images()`
+# (templates + EXPORT_IMAGES + RAG_INDEX_IMAGE); consistency is checked by
+# backend/tests/test_image_allowlist_makefile.py.
 
 .PHONY: build-training-base
 build-training-base: ## Shared training base image (TRAINING_BASE=pytorch|ngc)
@@ -385,13 +385,13 @@ build-training-tabular: ## Build the tabular classification image (CPU, small)
 	docker build -f training/Dockerfile.base-cpu -t akort/training-base-cpu:1 .
 	docker build $(REVISION_ARG) -f training/tabular_classification/Dockerfile -t akort/training-tabular-classification:1 .
 
-# --- Unsloth arka ucu (NVIDIA) -------------------------------------------------
-# LLM LoRA sablonlarinin Unsloth imajlari: AYNI betik, sablon imajinin uzerine
-# Unsloth (training/docker/Dockerfile.unsloth). transformers, peft, trl,
-# datasets, bitsandbytes ve torch ailesi sablon imajiyla ayni kalir.
-# x86 + pytorch tabani (torch 2.6.0): xformers eslesen surumuyle kurulur.
-# NGC tabani (torch 2.10, amd64 + arm64/DGX Spark): NVIDIA'nin Spark tarifi
-# gibi xformers kurulmaz (PyPI tekerlegi NGC torch'uyla eslesmez).
+# --- Unsloth backend (NVIDIA) --------------------------------------------------
+# Unsloth images of the LLM LoRA templates: the SAME script, with Unsloth on top of
+# the template image (training/docker/Dockerfile.unsloth). transformers, peft, trl,
+# datasets, bitsandbytes and the torch family stay as in the template image.
+# x86 + pytorch base (torch 2.6.0): xformers is installed in its matching version.
+# NGC base (torch 2.10, amd64 + arm64/DGX Spark): like NVIDIA's Spark recipe,
+# xformers is not installed (the PyPI wheel does not match NGC's torch).
 ifeq ($(TRAINING_BASE),ngc)
 UNSLOTH_XFORMERS ?=
 else
@@ -410,9 +410,9 @@ build-training-unsloth: ## Unsloth backend images (NVIDIA; licence note: docs/ha
 	docker build $(REVISION_ARG) $(UNSLOTH_ARGS) --build-arg BASE_IMAGE=akort/training-llm-orpo-lora:1 -f training/docker/Dockerfile.unsloth -t akort/training-llm-orpo-lora-unsloth:1 .
 	docker build $(REVISION_ARG) $(UNSLOTH_ARGS) --build-arg BASE_IMAGE=akort/training-llm-continued-pretrain:1 -f training/docker/Dockerfile.unsloth -t akort/training-llm-continued-pretrain-unsloth:1 .
 
-# Unsloth imajlari build-training-all'a DAHIL DEGILDIR: unsloth 2026.9.x paketi
-# AGPL-3.0-only dosyalar icerir (docs/hardware/nvidia-linux.tr.md §5.7, lisans). Kurulum
-# bunu bilerek secer: `make build-training-unsloth`. Imaj yoksa `auto` HF'i secer.
+# build-training-all does NOT INCLUDE the Unsloth images: the unsloth 2026.9.x package
+# contains AGPL-3.0-only files (docs/hardware/nvidia-linux.tr.md §5.7, license). An install
+# opts in knowingly: `make build-training-unsloth`. Without the image, `auto` picks HF.
 .PHONY: build-training-all
 build-training-all: ## Build every training image (Unsloth is separate: build-training-unsloth)
 build-training-all: build-training build-training-preference build-training-encoder \
@@ -424,7 +424,7 @@ build-export: build-training-base ## Build the export images (including llama.cp
 	docker build $(REVISION_ARG) -f training/export/Dockerfile.gguf -t akort/export-gguf:1 .
 	docker build $(REVISION_ARG) --build-arg VLLM_BASE_IMAGE=$(VLLM_BASE_IMAGE) \
 		-f training/export/Dockerfile.vllm -t akort/export-vllm-check:1 .
-	# Ayni Dockerfile, cikarim oturumu etiketi (katmanlar onbellekten gelir).
+	# Same Dockerfile, inference session tag (the layers come from the cache).
 	docker build $(REVISION_ARG) --build-arg VLLM_BASE_IMAGE=$(VLLM_BASE_IMAGE) \
 		-f training/export/Dockerfile.vllm -t akort/inference-vllm:1 .
 	docker build -f training/Dockerfile.base-cpu -t akort/training-base-cpu:1 .
@@ -436,11 +436,11 @@ build-inference-trtllm: ## Optional: TensorRT-LLM inference engine (~25 GB; NGC 
 	docker build $(REVISION_ARG) --build-arg TRTLLM_BASE_IMAGE=$(TRTLLM_BASE_IMAGE) \
 		-f training/inference/Dockerfile.trtllm -t akort/inference-trtllm:1 .
 
-# GGUF oturum motoru (yerel modeller, GitHub #4). CUDA mimarisi bu makinenin
-# kartindan okunur (nvidia-smi): RTX 4060 = 89, DGX Spark GB10 = 121. Baska bir
-# hedef icin elle verin: make build-inference-llamacpp CUDA_ARCHITECTURES="89;121"
+# GGUF session engine (local models, GitHub #4). The CUDA architecture is read from
+# this machine's card (nvidia-smi): RTX 4060 = 89, DGX Spark GB10 = 121. For another
+# target, pass it by hand: make build-inference-llamacpp CUDA_ARCHITECTURES="89;121"
 LLAMACPP_BASE_IMAGE ?= nvcr.io/nvidia/cuda:13.0.1-devel-ubuntu24.04
-# Bos = cekirdek sayisi; bellegi az makinede: make build-inference-llamacpp LLAMACPP_BUILD_JOBS=4
+# Empty = core count; on a low-memory machine: make build-inference-llamacpp LLAMACPP_BUILD_JOBS=4
 LLAMACPP_BUILD_JOBS ?=
 CUDA_ARCHITECTURES ?= $(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d '.')
 
@@ -462,26 +462,26 @@ build-training-spark: ## DGX Spark: build every training+export image on the NGC
 	@docker image inspect --format '{{.RepoTags}} {{.Architecture}}' \
 		$$(docker images --format '{{.Repository}}:{{.Tag}}' 'akort/*') | sort
 
-# --- Kalite -----------------------------------------------------------------
-# Kalite kapisi tek listedir: `make ci`, .github/workflows/ci.yml'in kostugu
-# kontrollerin aynisidir; is akisi da bu hedefleri cagirir
-# (backend/tests/test_quality_gates.py esitligi denetler). Eskiden iki ayri
-# liste vardi ve birbirinden kaydi: `make check` metrik senkronunu, OpenAPI'yi,
-# compose'u ve frontend build'ini kosmuyordu, ruff kapsamlari farkliydi.
+# --- Quality ----------------------------------------------------------------
+# The quality gate is a single list: `make ci` is the same set of checks that
+# .github/workflows/ci.yml runs; the workflow calls these targets as well
+# (backend/tests/test_quality_gates.py checks that they match). There used to be two
+# separate lists that drifted apart: `make check` did not run the metrics sync, OpenAPI,
+# compose or the frontend build, and the ruff scopes differed.
 #
-# BIN: arac dizini. Yerelde backend sanal ortami; araclar PATH'teyse bos
-# verilir (`make ci-backend BIN=`, is akisi boyle cagirir).
-# NPM: Node'suz makinede konteynerle ezilir (README > Gelistirme).
+# BIN: tool directory. Locally the backend virtual environment; empty when the tools
+# are on PATH (`make ci-backend BIN=`, which is how the workflow calls it).
+# NPM: overridden with a container on a machine without Node (README > Gelistirme).
 BIN ?= $(CURDIR)/$(BACKEND)/.venv/bin/
 NPM ?= npm
 VITEST_ARGS ?=
-# Kapsam scripts/git-hooks/pre-commit'te de ayni.
+# The same scope is used in scripts/git-hooks/pre-commit.
 RUFF_LINT_PATHS := backend training scripts agent
 RUFF_FORMAT_PATHS := backend/app backend/tests backend/tests_live training scripts agent
 
-# Sira: once statik kontroller (lint, kullanilmayan kod, EOL, OpenAPI,
-# compose), sonra testler. Testler alt make ile baslar ki `make -j` de bu
-# sirayi bozmasin.
+# Order: static checks first (lint, unused code, EOL, OpenAPI,
+# compose), then tests. The tests start through a sub-make so that `make -j` cannot
+# break this order either.
 .PHONY: ci
 ci: ci-static ci-tests ## Full gate before a push (same checks as CI): static first, then tests
 
@@ -559,10 +559,10 @@ test: test-backend test-frontend ## Run every test (with coverage thresholds)
 test-backend: ## Backend tests: real services via testcontainers; threshold in pyproject.toml
 	cd $(BACKEND) && $(BIN)python -m pytest -q -rs --cov=app --cov-report=term-missing
 
-# --- Imaj taramasi ve SBOM ----------------------------------------------------
-# Trivy imaji digest ile sabit: trivy 0.69.4 ve aquasecurity/trivy-action
-# etiketleri Mart 2026'da ele gecirildi (CVE-2026-33634); etiket tek basina
-# guvenilmez. Egitim imajlari buyuktur (10+ GB); istenirse eklenir:
+# --- Image scan and SBOM ------------------------------------------------------
+# The Trivy image is pinned by digest: the trivy 0.69.4 and aquasecurity/trivy-action
+# tags were compromised in March 2026 (CVE-2026-33634); a tag alone cannot
+# be trusted. Training images are large (10+ GB); add them if wanted:
 #   make scan-images SCAN_IMAGES="akort/api:1 akort/training-llm-sft-lora:1"
 TRIVY_IMAGE ?= aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
 SCAN_IMAGES ?= akort/api:1 akort/web:1
@@ -591,8 +591,8 @@ spark-check: ## Check new features on an install (container smoke first on NVIDI
 	fi
 	cd $(BACKEND) && .venv/bin/python -m pytest tests_live/test_live_new_features.py -q
 
-# Uc kapsama: hangi API ucu hangi test katmaninda cagrildi (scripts/api_coverage.py).
-# Canli testleri de saymak icin once: AKORT_API_HITS=$(abspath $(API_HITS)) make test-live
+# Endpoint coverage: which API endpoint was called in which test layer (scripts/api_coverage.py).
+# To count the live tests too, first: AKORT_API_HITS=$(abspath $(API_HITS)) make test-live
 API_HITS ?= .api-hits.json
 
 .PHONY: api-coverage
@@ -616,7 +616,7 @@ test-frontend: ## Frontend tests; coverage threshold in vitest.config.ts
 build-frontend: ## Frontend production build (tsc + vite)
 	cd $(FRONTEND) && $(NPM) run build
 
-# --- Dokumantasyon ----------------------------------------------------------
+# --- Documentation ----------------------------------------------------------
 
 .PHONY: docs-assets
 docs-assets: ## API docs assets (Swagger UI, ReDoc) for development; the image downloads its own

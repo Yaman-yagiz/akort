@@ -1,65 +1,65 @@
-# NVIDIA DGX Spark overlay'i (GB10 Grace Blackwell, aarch64, 128 GB birlesik bellek).
+# NVIDIA DGX Spark overlay (GB10 Grace Blackwell, aarch64, 128 GB unified memory).
 #
-# gpu overlay'inin USTUNE eklenir (NVIDIA runtime ve local-docker oradan gelir):
+# Added ON TOP of the gpu overlay (the NVIDIA runtime and local-docker come from there):
 #   docker compose --env-file .env -f infra/docker-compose.yml \
 #     -f infra/docker-compose.gpu.yml -f infra/docker-compose.spark.yml up -d
-#   (make up-spark; veri host dizinlerinde: make up-spark DATADIR=1)
+#   (make up-spark; data in host directories: make up-spark DATADIR=1)
 #
-# Onkosul: egitim/export imajlari NGC arm64 tabaniyla derlenmis olmali
-# (make build-training-spark). Ayrinti ve dogrulama listesi:
+# Prerequisite: the training/export images must be built on the NGC arm64 base
+# (make build-training-spark). Details and the verification checklist:
 # docs/hardware/dgx-spark.tr.md.
 #
-# Bu dosya "pilot: her sey tek Spark'ta" duzenidir. Kurumsal kullanimda
-# kontrol duzlemi (Postgres/Redis/S3/MLflow/API/Web) ayri bir x86 sunucuda,
-# Spark yalnizca GPU worker'i olarak onerilir (docs/hardware/dgx-spark.tr.md).
+# This file is the "pilot: everything on one Spark" layout. For enterprise use the
+# control plane (Postgres/Redis/S3/MLflow/API/Web) is recommended on a separate x86
+# server, with the Spark only as a GPU worker (docs/hardware/dgx-spark.tr.md).
 #
-# BIRLESIK BELLEK UYARISI: GB10'da GPU ve CPU ayni ~119.7 GiB'i paylasir.
-# CUDA tahsisi cgroup'a (`docker --memory`) SAYILMAZ; bellegi tasiran bir is
-# Python OOM'u yerine HOST KILITLENMESI (SSH dahil, guc dongusu gerekir)
-# olarak gelebilir. Asagidaki sinirlar bunu Python OOM'una (exit 2) cevirir
-# ve ikinci bir bellek-agir isin baslamasini bekletir; host tarafinda ayrica
-# earlyoom onerilir. Degerler Spark'ta OLCULEREK ayarlanmalidir - burada
-# yazanlar ilk guvenli varsayimdir. .env'de ayni adla verilen deger kazanir.
+# UNIFIED MEMORY WARNING: on GB10 the GPU and CPU share the same ~119.7 GiB.
+# CUDA allocations are NOT COUNTED in the cgroup (`docker --memory`); a job that
+# overflows memory can show up as a HOST LOCKUP (SSH included, needs a power cycle)
+# instead of a Python OOM. The limits below turn it into a Python OOM (exit 2)
+# and make a second memory-heavy job wait before it starts; earlyoom is also
+# recommended on the host side. The values must be tuned by MEASURING on the Spark -
+# the ones here are a first safe guess. A value given under the same name in .env wins.
 
 x-spark-env: &spark-env
-  # Kapasite profili: olcum yoksa GB10 profili (bos .env degeri ezilir).
+  # Capacity profile: the GB10 profile if there is no measurement (an empty .env value is overridden).
   DEFAULT_HARDWARE_PROFILE: ${DEFAULT_HARDWARE_PROFILE:-dgx-spark-gb10-128gb}
-  # Planlama butcesi (MB; `max_vram_mb` varsayilani, mock dugum). GB10
-  # profilinin kullanilabilir bellegi: 124542 MiB x 0.75 (DGX OS 7.6). On-ucus kapasitesi
-  # yine worker'in OLCTUGU bellekten hesaplanir (MemTotal x 0.75).
+  # Planning budget (MB; default for `max_vram_mb`, mock node). Usable memory of the
+  # GB10 profile: 124542 MiB x 0.75 (DGX OS 7.6). Preflight capacity is still
+  # computed from the memory the worker MEASURES (MemTotal x 0.75).
   GPU_VRAM_TOTAL_MB: ${SPARK_GPU_VRAM_TOTAL_MB:-93406}
-  # Surec basina CUDA tavani (torch.cuda.set_per_process_memory_fraction).
-  # 0.75 x ~119.7 GiB ~= 90 GiB; kalan pay isletim sistemi, kontrol duzlemi
-  # ve sayfa onbellegi icindir. Asim -> OutOfMemoryError -> exit 2 (oom).
+  # Per-process CUDA cap (torch.cuda.set_per_process_memory_fraction).
+  # 0.75 x ~119.7 GiB ~= 90 GiB; the rest is for the operating system, the control
+  # plane and the page cache. Overrun -> OutOfMemoryError -> exit 2 (oom).
   TRAINING_CUDA_MEMORY_FRACTION: ${TRAINING_CUDA_MEMORY_FRACTION:-0.75}
-  # vLLM dogrulamasinin UST siniri. Konteyner ayrica o anki bos bellekten
-  # (MemAvailable - pay) / MemTotal hesaplar ve kucugunu kullanir.
+  # UPPER limit for the vLLM validation. The container also computes
+  # (MemAvailable - headroom) / MemTotal from the current free memory and uses the smaller.
   VLLM_GPU_MEMORY_UTILIZATION: ${VLLM_GPU_MEMORY_UTILIZATION:-0.5}
   TRAINING_HOST_MEMORY_RESERVE_MB: ${TRAINING_HOST_MEMORY_RESERVE_MB:-12288}
-  # Konteyner baslatma kapisi: host'ta bu kadar bos bellek yoksa is
-  # baslatilmaz, en fazla TRAINING_MEMORY_WAIT_SECONDS beklenir.
+  # Container start gate: if the host does not have this much free memory, the job
+  # is not started; it waits at most TRAINING_MEMORY_WAIT_SECONDS.
   TRAINING_MIN_MEM_AVAILABLE_MB: ${TRAINING_MIN_MEM_AVAILABLE_MB:-16384}
   TRAINING_MEMORY_WAIT_SECONDS: ${TRAINING_MEMORY_WAIT_SECONDS:-900}
-  # GPU istemeyen isler (GGUF donusumu tam modeli CPU belleginde fp16 yukler,
-  # RAG gommeleri) egitimle AYNI havuzu kullanir. cgroup CPU bellegini
-  # gercekten sinirlar: asimda konteyner OOMKilled olur, host kilitlenmez.
+  # Jobs that need no GPU (GGUF conversion loads the full model in fp16 into CPU
+  # memory, RAG embeddings) use the SAME pool as training. The cgroup really limits
+  # CPU memory: on overrun the container is OOMKilled, the host does not lock up.
   TRAINING_CPU_JOB_MEMORY_LIMIT_MB: ${TRAINING_CPU_JOB_MEMORY_LIMIT_MB:-49152}
-  # CPU kuyrugunda ayni anda tek is: iki GGUF donusumu ayni havuzu tuketmesin.
+  # One job at a time in the CPU queue: two GGUF conversions must not drain the same pool.
   CPU_WORKER_MAX_JOBS: ${CPU_WORKER_MAX_JOBS:-1}
-  # Konteyner baslatan HER is (egitim, degerlendirme, disa aktarim, RAG) tek
-  # seritte (GPU kuyrugu): hepsi ayni bellek defterinden gecer, CPU kuyrugu
-  # defterin disinda havuzu tuketemez.
+  # EVERY job that starts a container (training, evaluation, export, RAG) runs in a
+  # single lane (the GPU queue): all of them go through the same memory ledger, and
+  # the CPU queue cannot drain the pool outside the ledger.
   UNIFIED_MEMORY_SINGLE_LANE: ${UNIFIED_MEMORY_SINGLE_LANE:-true}
-  # O seritte ayni anda en fazla bu kadar is. Kac isin GERCEKTEN yan yana
-  # kostugunu bellek defteri belirler (services/admission.py): her is tahmini
-  # kadar bellek ayirir, butce (bellek - isletim sistemi payi - platform
-  # tabani) dolunca yenisi bekler; her isin CUDA tavani kendi ayirmasina gore
-  # konur. Yuva sayisi defterin ustunde tutulur: bellek bekleyen isler ve
-  # oturum baslatmalari yuva tutar.
+  # At most this many jobs at once in that lane. The memory ledger decides how many
+  # jobs REALLY run side by side (services/admission.py): each job reserves its
+  # estimated memory, and once the budget (memory - operating system headroom -
+  # platform base) is full a new one waits; each job's CUDA cap is set from its
+  # own reservation. The slot count is kept above the ledger: jobs waiting for
+  # memory and session starts hold slots.
   GPU_WORKER_MAX_JOBS: ${GPU_WORKER_MAX_JOBS:-6}
 
-# `platform:` cekilen imaj arm64 degilse sessizce emulasyonla kosmak yerine
-# acikca hata verdirir.
+# `platform:` makes a pulled image that is not arm64 fail with a clear error instead
+# of silently running under emulation.
 services:
   postgres:
     platform: linux/arm64

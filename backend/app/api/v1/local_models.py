@@ -1,13 +1,14 @@
-"""Yerel modeller: sunucudaki dizinden, Ollama deposundan ya da yuklemeden kataloga (GitHub #4).
+"""Local models: into the catalog from a server directory, the Ollama store or an
+upload (GitHub #4).
 
-Akis Hugging Face ice aktarimiyla aynidir: once INCELENIR (agirlik okunmaz,
-hicbir kayit olusmaz), kullanici ne yazilacagini gorur, sonra kataloga eklenir.
-Eklenen model taban model katalogundaki her yerde kullanilir: HF klasoru
-egitimde, oturumda, degerlendirmede ve RAG'da; GGUF yalnizca oturumda
-(llama.cpp) ve oturum uzerinden degerlendirme ile RAG yanitinda.
+The flow is the same as the Hugging Face import: first it is INSPECTED (weights
+are not read, no record is created), the user sees what will be written, then it
+is added to the catalog. An added model is used everywhere in the base model
+catalog: an HF folder in training, sessions, evaluation and RAG; a GGUF only in
+sessions (llama.cpp) and, through a session, in evaluation and RAG answers.
 
-Bu router `/base-models/{id}`'den ONCE baglanir: aksi halde `local` bir UUID
-olarak ayristirilmaya calisilir ve 422 doner.
+This router is mounted BEFORE `/base-models/{id}`: otherwise `local` would be
+parsed as a UUID and 422 returned.
 """
 
 from __future__ import annotations
@@ -117,7 +118,8 @@ async def inspect_local_model(
 async def import_local_model(
     payload: LocalModelImportRequest, request: Request, session: DbSession, user: CurrentUser
 ) -> BaseModelDetail:
-    """Inceleme SUNUCUDA yeniden yapilir; istemcinin gonderdigi alanlara guvenilmez."""
+    """The inspection is done again ON THE SERVER; fields sent by the client are not
+    trusted."""
     preview = await asyncio.to_thread(local_models.inspect, payload.path)
     fields = local_models.catalog_fields(preview)
     if payload.display_name:
@@ -127,8 +129,8 @@ async def import_local_model(
     existing = (
         await session.execute(select(BaseModelCatalog).where(BaseModelCatalog.key == fields["key"]))
     ).scalar_one_or_none()
-    # Katalogdan kaldirilip (kullanimda oldugu icin) devre disi kalan kayit
-    # yeniden eklenince geri acilir; gecmis isler ayni kayda bagli kalir.
+    # A record that was removed from the catalog (and disabled because it is in use)
+    # is re-enabled when added again; past jobs stay tied to the same record.
     if existing is not None and existing.is_enabled and not payload.overwrite:
         raise ConflictError(
             f"'{fields['display_name']}' katalogda zaten var.", code="base_model_exists"
@@ -139,8 +141,8 @@ async def import_local_model(
     else:
         entry = existing
         for key, value in fields.items():
-            # Bu makinede yapilmis dogrulama ve olculen VRAM profili korunur:
-            # tazeleme onlari silmez (Hub ice aktarmasiyla ayni kural).
+            # Verification done on this machine and the measured VRAM profile are kept:
+            # refreshing does not delete them (the same rule as the Hub import).
             if key in {"is_verified_on_this_gpu", "verified_configs_json", "vram_profile_json"}:
                 continue
             setattr(entry, key, value)
@@ -168,7 +170,7 @@ async def import_local_model(
     return BaseModelDetail.model_validate(entry)
 
 
-# --- Tarayicidan yukleme ----------------------------------------------------------
+# --- Upload from the browser ------------------------------------------------------
 
 
 @router.post(

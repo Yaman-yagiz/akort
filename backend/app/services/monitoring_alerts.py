@@ -1,9 +1,9 @@
-"""Prometheus alarmlarini platform webhook'larina iletir (Alertmanager alicisi).
+"""Forwards Prometheus alerts to platform webhooks (Alertmanager receiver).
 
-Alertmanager (izleme profili) alarmlari `POST /internal/alerts`'e gonderir;
-platform her alarmi `alert.firing` / `alert.resolved` olayi olarak abone
-webhook'lara dagitir. Boylece alarm, imzali ve yeniden denenen tek bildirim
-kanalindan gecer; ayrica e-posta ya da sohbet entegrasyonu gerekmez.
+Alertmanager (monitoring profile) sends alerts to `POST /internal/alerts`; the
+platform delivers each alert to subscribed webhooks as an `alert.firing` /
+`alert.resolved` event. So alerts go through the single notification channel that
+is signed and retried; no separate e-mail or chat integration is needed.
 """
 
 from __future__ import annotations
@@ -18,13 +18,13 @@ from app.services import webhooks
 
 log = get_logger(__name__)
 
-# Alarm basina tasinan etiket sayisi ve uzunluk sinirlari: alici tarafa
-# sinirsiz veri gitmez.
+# Limits on the number and length of labels carried per alert: unlimited data
+# does not reach the receiving side.
 MAX_LABELS = 20
 
 
 def authorize(authorization: str | None) -> None:
-    """Paylasilan token. Tanimli degilse alici yok sayilir (404)."""
+    """Shared token. If it is not set the receiver is treated as absent (404)."""
     token = settings.alert_webhook_token.get_secret_value() if settings.alert_webhook_token else ""
     if not token:
         raise NotFoundError(
@@ -41,7 +41,7 @@ def _text(value: Any, limit: int) -> str | None:
 
 
 def describe(alert: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """Alertmanager v4 alarmi -> (olay, webhook govdesi)."""
+    """Alertmanager v4 alert -> (event, webhook body)."""
     raw_labels = alert.get("labels")
     raw_annotations = alert.get("annotations")
     labels: dict[str, Any] = raw_labels if isinstance(raw_labels, dict) else {}
@@ -67,7 +67,7 @@ def describe(alert: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 
 
 async def forward(alerts: list[dict[str, Any]]) -> int:
-    """Alarmlari webhook olayi olarak kuyruklar; olusan gonderim sayisini doner."""
+    """Queues alerts as webhook events; returns the number of deliveries created."""
     deliveries = 0
     for alert in alerts:
         if not isinstance(alert, dict):

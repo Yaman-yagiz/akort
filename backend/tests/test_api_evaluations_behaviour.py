@@ -1,9 +1,9 @@
-"""Degerlendirme gecmisi uclarinin davranisi: suite trendi ve ornek bazinda fark.
+"""Behaviour of the evaluation history endpoints: suite trend and per-example diff.
 
-Satirlar gercek tablolara yazilir (suite, degerlendirme kosusu) ve tahminler
-nesne deposuna `evaluations/<id>/predictions.jsonl` olarak konur; uclar bu
-kayitlardan uretir. Trend son N degerlendirmeyi eskiden yeniye gosterir;
-fark, iki kosunun ayni orneklerde nerede ayristigini sayar.
+Rows are written to the real tables (suite, evaluation run) and predictions are
+put in the object store as `evaluations/<id>/predictions.jsonl`; the endpoints
+build from these records. The trend shows the last N evaluations from oldest to
+newest; the diff counts where two runs diverge on the same examples.
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ async def test_the_trend_runs_oldest_to_newest_with_deltas_and_version_labels(
         minutes_ago=10,
         version_id=versions[2]["version_id"],
     )
-    # Egriye girmeyenler: mock degerlendirme, bitmemis kosu.
+    # Left out of the curve: mock evaluation, unfinished run.
     await _eval_run(project_id, suite_id, {"f1_macro": 0.99}, minutes_ago=5, mock=True)
     await _eval_run(project_id, suite_id, {"f1_macro": 0.1}, status="running")
 
@@ -160,7 +160,7 @@ async def test_the_trend_runs_oldest_to_newest_with_deltas_and_version_labels(
     assert [point["value"] for point in trend["points"]] == [0.6, 0.7, 0.65]
     assert [point["delta"] for point in trend["points"]] == [None, 0.1, -0.05]
     assert [point["improved"] for point in trend["points"]] == [None, True, False]
-    # Son fark olcum belirsizliginin altinda: cizgideki dusus gercek degil.
+    # The last change is below the measurement uncertainty: the drop in the line is not real.
     assert [point["noise"] for point in trend["points"]] == [None, None, True]
     assert trend["points"][2]["interval"] == [0.55, 0.75]
     assert trend["points"][2]["sample_count"] == 120
@@ -174,11 +174,11 @@ async def test_the_trend_runs_oldest_to_newest_with_deltas_and_version_labels(
 async def test_a_limited_trend_keeps_the_newest_evaluations(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """`limit` son N degerlendirmeyi verir.
+    """`limit` gives the last N evaluations.
 
-    Eskiden sorgu eskiden yeniye siralayip kesiyordu: limitten fazla
-    degerlendirmesi olan suite'te trend EN ESKI N noktayi gosteriyor, "son
-    deger" de gercek son degerlendirme olmuyordu.
+    The query used to sort oldest to newest and then cut: on a suite with more
+    evaluations than the limit the trend showed the OLDEST N points, and the "last
+    value" was not the actual last evaluation.
     """
     project_id = str(seeded["project_id"])
     suite_id = await _suite(project_id)
@@ -209,7 +209,7 @@ async def test_the_trend_follows_a_requested_metric_and_stays_in_its_project(
     suite_id = await _suite(project_id)
     await _eval_run(project_id, suite_id, {"f1_macro": 0.6, "eval_loss": 0.9}, minutes_ago=20)
     await _eval_run(project_id, suite_id, {"f1_macro": 0.7, "eval_loss": 0.7}, minutes_ago=10)
-    # Istenen metrigi tasimayan degerlendirme noktaya donusmez.
+    # An evaluation without the requested metric does not become a point.
     await _eval_run(project_id, suite_id, {"f1_macro": 0.8}, minutes_ago=5)
 
     loss = (
@@ -222,7 +222,7 @@ async def test_the_trend_follows_a_requested_metric_and_stays_in_its_project(
     assert loss["metric"] == "eval_loss"
     assert loss["lower_is_better"] is True
     assert [point["value"] for point in loss["points"]] == [0.9, 0.7]
-    # Loss'ta dusus iyilesmedir.
+    # For loss, a drop is an improvement.
     assert loss["points"][1]["improved"] is True
     assert loss["best"] == 0.7
 
@@ -253,7 +253,7 @@ BASE_PREDICTIONS = [
     _prediction("e", "saldiri", "saldiri"),
     _prediction("yalniz-taban", "saldiri", "saldiri"),
 ]
-# a: ikisi de dogru, b: duzeldi, c: bozuldu, d: ikisi de yanlis, e: bozuldu.
+# a: both correct, b: fixed, c: broke, d: both wrong, e: broke.
 CANDIDATE_PREDICTIONS = [
     _prediction("e", "saldiri", "zararsiz"),
     _prediction("d", "zararsiz", "saldiri"),
@@ -285,7 +285,7 @@ async def test_the_diff_matches_examples_by_id_and_names_what_regressed(
     assert (diff["base_run_id"], diff["candidate_run_id"]) == (base, candidate)
     assert diff["suite_id"] == suite_id
     assert diff["task_type"] == "text-classification"
-    # Sira farkli ama kimlikler eslesir.
+    # The order differs but the ids match.
     assert diff["matched_by"] == "id"
     assert diff["counts"] == {
         "base_total": 6,
@@ -298,7 +298,7 @@ async def test_the_diff_matches_examples_by_id_and_names_what_regressed(
         "both_correct": 1,
         "both_wrong": 1,
     }
-    # Ortalama ayni kalsa da model degisti: uc ornek yer degistirdi.
+    # Even if the mean stays the same the model changed: three examples swapped places.
     assert diff["churn"] == 3
     assert {row["id"] for row in diff["regressed"]} == {"c", "e"}
     regressed_c = next(row for row in diff["regressed"] if row["id"] == "c")

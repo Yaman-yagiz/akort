@@ -1,74 +1,76 @@
-# ADR-0016: Geliştirme amaçlı belgelerle sohbet
+# ADR-0016: Chat with documents for development
 
-**Durum:** Kabul · **Tarih:** 2026-10-04 · **Değiştirdiği:** ADR-0012'nin "yapılmaz" listesinin bir kısmı
+**Status:** Accepted · **Date:** 2026-10-04 · **Supersedes:** part of ADR-0012's "not done" list
 
-## Bağlam
+## Context
 
-ADR-0012 RAG'i ölçümle sınırladı: korpus, indeks, sorgu kümesi ve retrieval
-değerlendirmesi vardı; sohbet arayüzü, canlı sorgu ucu ve istem yönetimi yoktu.
-Gerekçe sözleşme §18'di ("serving yok") ve 8 GB VRAM'de ikinci bir modelin
-yüklenememesiydi.
+ADR-0012 limited RAG to measurement: there was a corpus, an index, a query set and
+retrieval evaluation; there was no chat interface, no live query endpoint and no prompt
+management. The reasons were contract §18 ("no serving") and that a second model could
+not be loaded with 8 GB of VRAM.
 
-İki şey değişti:
+Two things changed:
 
-1. ADR-0014 (ek, 2026-10-01) **geliştirme amaçlı çıkarım oturumunu** platforma
-   aldı. Kurumlara servis yine kapsam dışı. Oturum süreli, API'nin vekili
-   arkasında ve araştırmacı rolüyle açılıyor. RAG uçtan uca ölçümü de bu oturumla
-   yanıt üretiyor.
-2. Hukuk korpusunda (1.475 parça, 1.392 soru) ölçüm yapıldı. Kullanıcı aynı
-   indeksi tek tek sorularla denemek istedi. Toplu ölçüm "ilk 5'te 0,968" der,
-   ama hangi soruda neyin geldiğini, modelin bağlamı nasıl kullandığını
-   göstermez. Bunu görmek için sorgu kümesi yazıp değerlendirme koşmak gerekiyordu.
+1. ADR-0014 (addendum, 2026-10-01) brought **inference sessions for development** into
+   the platform. Serving organizations is still out of scope. A session is time-limited,
+   sits behind the API proxy and is opened with the researcher role. End-to-end RAG
+   measurement also generates answers with this session.
+2. A measurement was run on the legal corpus (1,475 chunks, 1,392 questions). The user
+   wanted to try the same index with individual questions. The batch measurement says
+   "0.968 in the top 5", but it does not show what came back for which question or how
+   the model used the context. Seeing that required writing a query set and running an
+   evaluation.
 
-Ayrıca sorgunun gömmesi için platformda bir yol yoktu. İndeksleme ve
-değerlendirme sorguyu tek seferlik bir konteynerde gömüyor; her sohbet mesajı için
-konteyner açmak saniyeler sürer.
+Also, the platform had no way to embed the query. Indexing and evaluation embed the
+query in a one-off container; starting a container for every chat message takes
+seconds.
 
-## Karar
+## Decision
 
-**Belgelerle sohbet, ADR-0014'ün geliştirme amaçlı çıkarım çerçevesinde yapılır.**
-Kurumlara açık, sürekli çalışan bir RAG servisi yine yapılmaz.
+**Chat with documents is built within ADR-0014's framework of inference for
+development.** An always-on RAG service open to organizations is still not built.
 
-| Yapılır (bu ADR) | Yine yapılmaz |
+| Done (this ADR) | Still not done |
 |---|---|
-| Sohbet ekranında indeks seçmek; her mesajda getirme, kaynakları göstermek | Sürekli açık, kurumlara açık RAG ucu |
-| Gömme ve yeniden sıralama **oturumu** (süreli, `pooling` motoru) | Kota, istek metrikleri, ücretlendirme |
-| `POST /rag/indexes/{id}/search`: indekste canlı arama | Korpusa canlı belge ekleme (indeks yeniden kurulur) |
-| İstem, uçtan uca ölçümdeki ile **aynı fonksiyondan** | Ayrı bir istem şablonu yönetimi |
-| Sohbet geçmişi sekmede (tarayıcı), sunucuda değil | Sunucuda sohbet geçmişi |
+| Picking an index on the chat screen; retrieval on every message, showing the sources | An always-on RAG endpoint open to organizations |
+| An embedding and reranking **session** (time-limited, `pooling` engine) | Quotas, request metrics, billing |
+| `POST /rag/indexes/{id}/search`: live search in an index | Adding documents to a corpus live (the index is rebuilt) |
+| The prompt comes from **the same function** as in end-to-end measurement | Separate prompt template management |
+| Chat history in the tab (browser), not on the server | Chat history on the server |
 
-Kurallar:
+Rules:
 
-1. **Sorgu, indeksi kuran modelle gömülür.** Gömme oturumu indeksin modelini
-   (katalog kaydı, Hub kimliği ya da model versiyonu) sunmuyorsa arama
-   reddedilir (`rag_embedding_session_mismatch`); vektör boyutu tutmazsa da.
-   Başka bir modelin vektörü hata vermez ama ilgisiz sonuç getirir; sessiz
-   bozulmaya izin verilmez.
-2. **Motor indekslemeyle aynı kütüphanedir.** `pooling` motoru
-   (`training/rag_index/serve_pooling.py`) sentence-transformers'ın
-   `SentenceTransformer` ve `CrossEncoder` sınıflarını kullanır; indeksleme de.
-   vLLM'in gömme uygulaması havuzlama ya da normalizasyonda ufak farkla farklı
-   vektör üretebilirdi. NVIDIA'da motor `akort/rag-index:1` imajında, Mac'te
-   yerel süreçte koşar.
-3. **İstem ölçülenle aynıdır.** Arama ucu `rag_answers.build_messages` ile
-   kurulan mesajları döndürür; sohbet onları gönderir. Sohbette görülen davranış
-   değerlendirmede ölçülen davranıştır.
-4. **Gömme oturumu metin üretmez.** Sohbet, talimat sınaması, kapasite ölçümü ve
-   oturuma karşı değerlendirme gömme oturumunu `inference_wrong_engine` ile
-   reddeder; gömme ve yeniden sıralama uçları da metin üreten oturumu.
-5. **Kaynak kabulü diğer oturumlarla aynıdır.** Mac'te ölçülen boş belleğe göre
-   kabul edilir (ADR-0014 eki, bellek kabulü); NVIDIA'da bellek payı ayırmaz.
+1. **The query is embedded with the model that built the index.** If the embedding
+   session does not serve the index's model (catalogue entry, Hub ID or model version),
+   the search is rejected (`rag_embedding_session_mismatch`); it is also rejected if the
+   vector size does not match. A vector from another model raises no error but returns
+   unrelated results; silent corruption is not allowed.
+2. **The engine is the same library as indexing.** The `pooling` engine
+   (`training/rag_index/serve_pooling.py`) uses sentence-transformers' `SentenceTransformer`
+   and `CrossEncoder` classes, and so does indexing. vLLM's embedding implementation
+   could produce different vectors through small differences in pooling or
+   normalization. On NVIDIA the engine runs in the `akort/rag-index:1` image; on a Mac it
+   runs as a local process.
+3. **The prompt is the same as the measured one.** The search endpoint returns the
+   messages built with `rag_answers.build_messages`; the chat sends them. The behaviour
+   seen in chat is the behaviour measured in evaluation.
+4. **An embedding session does not generate text.** Chat, instruction testing, capacity
+   measurement and evaluation against a session reject an embedding session with
+   `inference_wrong_engine`; the embedding and reranking endpoints likewise reject a
+   text-generating session.
+5. **Resource admission is the same as for other sessions.** On a Mac it is admitted
+   based on the measured free memory (ADR-0014 addendum, memory admission); on NVIDIA it
+   does not reserve a memory share.
 
-## Sonuçlar
+## Consequences
 
-- Kullanıcı indeksini ve modelini gerçek sorularla dener; cevabın altında hangi
-  parçaların kullanıldığını ve puanlarını görür.
-- Ölçülen varsayılanlar: yeniden sıralama yoksa yalnız vektör (hukuk korpusunda
-  ilk 5'te 0,914; hibrit 0,898), en iyi kurgu hibrit + 30 adayın yeniden
-  sıralanması (0,968). Yeniden sıralama ikinci bir oturum istediği için varsayılan
-  kapalıdır.
-- Gömme ve yeniden sıralama modelleri artık oturumda sunulabilir
-  (`servable_tasks`: `embedding`, `reranking`). OpenAI uyumlu `/v1/embeddings` ve
-  vLLM biçimli `/v1/rerank` uçları API'nin vekilinden geçer.
-- Kurumlara RAG servisi gerekirse bu ADR ve ADR-0014 birlikte yeniden açılır:
-  sürekli açık uç, kota ve izleme bu kararın dışındadır.
+- Users try their index and model with real questions; under the answer they see which
+  chunks were used and their scores.
+- Measured defaults: without reranking, vector only (on the legal corpus 0.914 in the
+  top 5; hybrid 0.898); the best setup is hybrid + reranking 30 candidates (0.968).
+  Because reranking needs a second session, it is off by default.
+- Embedding and reranking models can now be served in a session (`servable_tasks`:
+  `embedding`, `reranking`). The OpenAI-compatible `/v1/embeddings` and vLLM-style
+  `/v1/rerank` endpoints go through the API proxy.
+- If a RAG service for organizations is needed, this ADR and ADR-0014 are reopened
+  together: an always-on endpoint, quotas and monitoring are outside this decision.

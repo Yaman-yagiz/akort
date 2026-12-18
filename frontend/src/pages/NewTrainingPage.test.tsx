@@ -191,7 +191,7 @@ const GREEN_PREFLIGHT = {
   vram: { ...RED_PREFLIGHT.vram, zone: 'green', total_mb: 4000, utilization: 0.49, fits: true },
 }
 
-/** Dokunulmamis form: sunucu yalnizca "secmelisiniz" turunde sorun doner. */
+/** Untouched form: the server returns only problems of the "secmelisiniz" kind. */
 const UNTOUCHED_PREFLIGHT = {
   ...GREEN_PREFLIGHT,
   ok: false,
@@ -227,7 +227,7 @@ interface Call {
   body: Record<string, unknown> | undefined
 }
 
-/** Yol sonuna gore yanit veren fetch taklidi; her istegi kaydeder. */
+/** fetch mock that answers by path suffix; records every request. */
 function apiMock(routes: Record<string, unknown | Handler>, calls: Call[] = []) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input.toString(), 'http://test')
@@ -273,7 +273,7 @@ function baseRoutes(overrides: Record<string, unknown | Handler> = {}) {
   }
 }
 
-/** Field etiketine bagli ozel Select tetikleyicisi. */
+/** Custom Select trigger bound to a Field label. */
 function selectTrigger(label: string): HTMLElement {
   const trigger = screen
     .getAllByRole('button')
@@ -312,9 +312,9 @@ describe('Yeni egitim formu', () => {
   })
 
   it('on-ucus sorununu sunucunun kodu ve sayilarindan arayuz dilinde yazar', async () => {
-    // Sunucu metni ASCII Turkce'dir; Ingilizce arayuzde de Turkce
-    // gorunuyordu. Sayilar `detail`'de geldiginde cumle arayuz dilinde,
-    // bellek degerleri arayuzun bicimiyle kurulur.
+    // The server text is ASCII Turkish; it showed in Turkish in the English UI
+    // too. When the numbers arrive in `detail`, the sentence is built in the UI
+    // language and memory values in the UI's format.
     const coded = {
       ...RED_PREFLIGHT,
       issues: [{ ...RED_PREFLIGHT.issues[0], detail: { estimate_mb: 9800, capacity_mb: 8188 } }],
@@ -334,8 +334,8 @@ describe('Yeni egitim formu', () => {
   })
 
   it('gecersiz yapilandirmada hangi alanin neden gecersiz oldugunu yazar', async () => {
-    // Eskiden on-ucusun 422'si yutuluyordu: kullanici nedenini gormeden kapali
-    // bir "Kuyruga al" dugmesiyle kaliyordu.
+    // The preflight 422 used to be swallowed: the user was left with a disabled
+    // "Kuyruga al" button without seeing why.
     const invalid = () =>
       new Response(
         JSON.stringify({
@@ -364,8 +364,8 @@ describe('Yeni egitim formu', () => {
   })
 
   it('isin kosacagi egitim arka ucunu ve Unsloth notunu gosterir', async () => {
-    // auto'nun cozumu is kaydina yazilir; kullanici hangi motorun kosacagini
-    // kuyruga almadan gormeli.
+    // The resolution of auto is written to the job record; the user should see
+    // which engine will run before queueing.
     const unsloth = {
       ...GREEN_PREFLIGHT,
       training_backend: { requested: 'auto', backend: 'unsloth', reasons: [] },
@@ -399,7 +399,7 @@ describe('Yeni egitim formu', () => {
     await userEvent.type(screen.getByPlaceholderText('qlora-v1'), 'deneme-1')
 
     await waitFor(() => expect(screen.getByText(/Checks passed/)).toBeInTheDocument())
-    // Tokenizasyon onizlemesi onaylanmadigi icin hala kilitli (Bolum 7.3b).
+    // Still locked because the tokenization preview is not approved (Section 7.3b).
     expect(screen.getByRole('button', { name: /Queue run/ })).toBeDisabled()
     const checklist = screen.getByRole('list', { name: 'Before queueing' })
     expect(within(checklist).getByText('Tokenization preview approved')).toBeInTheDocument()
@@ -412,7 +412,7 @@ describe('Yeni egitim formu', () => {
     await screen.findByRole('radio', { name: /LLM SFT/ })
     await waitFor(() => expect(screen.getByText(/missing/)).toBeInTheDocument())
 
-    // "Secmelisiniz" turundeki sorunlar hata olarak basilmaz.
+    // Problems of the "Secmelisiniz" kind are not printed as errors.
     expect(screen.queryByText('Cannot queue')).toBeNull()
     expect(screen.queryByText(/secmelisiniz/)).toBeNull()
     const checklist = screen.getByRole('list', { name: 'Before queueing' })
@@ -421,15 +421,15 @@ describe('Yeni egitim formu', () => {
     }
     expect(within(checklist).getAllByText(/Missing:/).length).toBeGreaterThanOrEqual(3)
 
-    // "Arkada ne calisiyor" JSON paneli varsayilan kapali.
+    // The "Arkada ne calisiyor" JSON panel is closed by default.
     const details = container.querySelector('details')
     expect(details).not.toBeNull()
     expect(details!.open).toBe(false)
 
-    // Etiketler cevrili; Pydantic'in Title Case basligi gosterilmez.
+    // Labels are translated; Pydantic's Title Case title is not shown.
     expect(screen.getByText('Max sequence length (tokens)')).toBeInTheDocument()
     expect(screen.queryByText('Max Seq Length')).toBeNull()
-    // Sure uydurulmaz.
+    // No duration is made up.
     expect(screen.getByTestId('duration-estimate')).toHaveTextContent('Not measured')
   })
 
@@ -524,7 +524,7 @@ describe('Yeni egitim formu', () => {
       const config = body?.config as Record<string, unknown>
       expect(config.max_seq_length).toBe(512)
       expect(config.seed).toBe(7)
-      // Klonda olmayan alanlar sablon varsayilanindan gelir.
+      // Fields missing from the clone come from the template default.
       expect(config.optim).toBe('paged_adamw_8bit')
     })
   })
@@ -541,7 +541,7 @@ describe('Yeni egitim formu', () => {
     ).toBeInTheDocument()
     expect(screen.getByText(/NVIDIA Test GPU/)).toBeInTheDocument()
 
-    // Goreve gore suzme API'nin task_type parametresiyle yapilir.
+    // Filtering by task is done with the API's task_type parameter.
     const modelCalls = calls.filter((call) => call.path.endsWith('/v1/base-models'))
     expect(modelCalls.some((call) => call.url.searchParams.get('task_type') === 'llm-sft')).toBe(
       true,
@@ -549,7 +549,7 @@ describe('Yeni egitim formu', () => {
 
     await userEvent.click(selectTrigger('Base model'))
     const option = await screen.findByRole('option', { name: /Qwen2\.5 1\.5B Instruct/ })
-    // Dogrulama BASKA donanimda yapildi; "bu makinede" denmez.
+    // Validation was done on OTHER hardware; it does not say "on this machine".
     expect(option).toHaveTextContent('measured on NVIDIA Test GPU')
     expect(option).not.toHaveTextContent('verified on this machine')
   })
@@ -566,7 +566,7 @@ describe('Yeni egitim formu', () => {
     await waitFor(() => expect(filter).toHaveAttribute('aria-checked', 'false'))
     expect(filter).toBeEnabled()
 
-    // Kullanici filtreyi acar: liste bos, nedeni ve tek tikla kapatma gorunur.
+    // The user turns the filter on: the list is empty; the reason and a one-click off are shown.
     await userEvent.click(filter)
     expect(filter).toHaveAttribute('aria-checked', 'true')
     expect(
@@ -666,7 +666,7 @@ describe('Yeni egitim formu', () => {
       expect(screen.getByRole('radio', { name: /ORPO/ })).toHaveAttribute('aria-checked', 'true'),
     )
     expect(selectTrigger('Datasets')).toHaveTextContent('Tercih verisi')
-    // Ayni projede: aktif proje degismez.
+    // Same project: the active project does not change.
     expect(useUiStore.getState().activeProjectId).toBe(PROJECT_ID)
     expect(screen.queryByText(/active project was switched/)).toBeNull()
   })
@@ -744,7 +744,7 @@ describe('Yeni egitim formu', () => {
   })
 
   it('Donanim sayfasinin onerdigi konfigurasyon ve model adresten doldurulur', async () => {
-    // Onerilen degerler eskiden forma elle girilirdi.
+    // The recommended values used to be entered into the form by hand.
     const calls: Call[] = []
     vi.stubGlobal('fetch', apiMock(baseRoutes(), calls))
     const config = encodeURIComponent(JSON.stringify({ lora_r: 8, max_seq_length: 512 }))
@@ -762,7 +762,7 @@ describe('Yeni egitim formu', () => {
   })
 
   it('kuyruk onceligi formda; gecersiz deger hata verir, gecerlisi govdeye girer', async () => {
-    // `priority` eskiden yalnizca API'deydi.
+    // `priority` used to be API-only.
     vi.stubGlobal('fetch', apiMock(baseRoutes()))
     renderWithProviders(<NewTrainingPage />)
 
@@ -841,7 +841,7 @@ describe('Yeni egitim formu', () => {
     renderWithProviders(<NewTrainingPage />)
 
     await waitFor(() => expect(lastPreflight(calls)).toBeDefined())
-    // Otomatik: alan hic gonderilmez (sunucu en uygun karti secer).
+    // Automatic: the field is not sent at all (the server picks the best card).
     expect(lastPreflight(calls)?.body).not.toHaveProperty('device_index')
 
     await userEvent.click(selectTrigger(i18n.t('gpuDevices.label') as string))
@@ -866,7 +866,7 @@ describe('Yeni egitim formu', () => {
   })
 })
 
-/* ------------------------------ Form eylemleri ------------------------------ */
+/* ------------------------------ Form actions ------------------------------ */
 
 const t = (key: string, options?: Record<string, unknown>) => String(i18n.t(key, options))
 
@@ -914,8 +914,8 @@ describe('Yeni egitim formu: eylemler', () => {
   beforeEach(() => {
     useUiStore.setState({ activeProjectId: PROJECT_ID })
     useToastStore.setState({ toasts: [] })
-    // Onizlemenin uzunluk grafigi (ResponsiveContainer) ResizeObserver ister;
-    // onceki testlerin `unstubAllGlobals` cagrisi kurulumdaki taklidi kaldirir.
+    // The preview's length chart (ResponsiveContainer) needs ResizeObserver;
+    // earlier tests' `unstubAllGlobals` call removes the mock from setup.
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -949,7 +949,7 @@ describe('Yeni egitim formu: eylemler', () => {
             },
           ],
         },
-        // Config onizlemesi alinamazsa panel bos kalir; form calismaya devam eder.
+        // If the config preview cannot be fetched the panel stays empty; the form keeps working.
         '/v1/training/run-preview': () => new Response('bozuk', { status: 502 }),
       })
       await screen.findByRole('radio', { name: /LLM SFT/ })
@@ -984,7 +984,7 @@ describe('Yeni egitim formu: eylemler', () => {
     let previews = 0
     let creates = 0
     const calls = mountForm({
-      // Gelismis bir alan (isinma orani) gelismis ayarlar anahtarini getirir.
+      // An advanced field (warmup ratio) brings the advanced settings switch.
       '/v1/templates': [
         {
           ...SFT_TEMPLATE,
@@ -1013,7 +1013,7 @@ describe('Yeni egitim formu: eylemler', () => {
     await userEvent.click(selectTrigger(t('training.baseModel')))
     await userEvent.click(await screen.findByRole('option', { name: /Qwen2.5 1.5B Instruct/ }))
 
-    // Gelismis ayarlar acilir; ayar degisikligi on-ucusa gider.
+    // Advanced settings open; a setting change goes to preflight.
     const advanced = t('trainingForm.advancedToggle', { count: 0 }).split('(')[0]!.trim()
     expect(screen.queryByRole('spinbutton', { name: /warmup_ratio/ })).toBeNull()
     await userEvent.click(screen.getByRole('switch', { name: (name) => name.startsWith(advanced) }))
@@ -1036,7 +1036,7 @@ describe('Yeni egitim formu: eylemler', () => {
       name: t('training.tokenization.generate'),
     })
     await userEvent.click(generate)
-    // Onizleme reddi onizleme panelinde (eskiden formun en ustundeydi).
+    // The preview rejection is in the preview panel (it used to be at the top of the form).
     expect(await within(previewPanel).findByText('Tokenizer indirilemedi')).toBeInTheDocument()
     await userEvent.click(generate)
     const approve = await within(previewPanel).findByRole('button', {
@@ -1051,7 +1051,7 @@ describe('Yeni egitim formu: eylemler', () => {
     const submit = screen.getByRole('button', { name: new RegExp(t('training.submit')) })
     await waitFor(() => expect(submit).toBeEnabled())
     await userEvent.click(submit)
-    // Kuyruk reddi "Kuyruga al"in yaninda, yapiskan ozette.
+    // The queue rejection is next to "Kuyruga al", in the sticky summary.
     expect(await within(submit.closest('aside')!).findByText('Kuyruk dolu')).toBeInTheDocument()
     await userEvent.click(submit)
     expect(await screen.findByTestId('run-path')).toHaveTextContent(JOB_ID)

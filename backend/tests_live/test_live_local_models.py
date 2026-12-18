@@ -1,14 +1,14 @@
-"""Yerel modeller canli (GitHub #4): yukleme, katalog, llama.cpp oturumu, yerel tabandan egitim.
+"""Local models live (GitHub #4): upload, catalog, llama.cpp session, training from a local base.
 
-Gercek dosyalar gercek API'den gecer: GGUF ve Hugging Face klasoru parca parca
-yuklenir, kataloga eklenir; GGUF llama.cpp oturumunda acilip soruya yanit
-verir, HF klasoru taban model olarak gercek bir LoRA egitimine girer. Test
-sonunda yukledigi her seyi (oturum, is, checkpoint, katalog kaydi, dosyalar)
-siler.
+Real files go through the real API: a GGUF and a Hugging Face folder are uploaded in
+chunks and added to the catalog; the GGUF is opened in a llama.cpp session and answers a
+question, the HF folder enters a real LoRA training as the base model. At the end the
+test deletes everything it uploaded (session, job, checkpoint, catalog entry,
+files).
 
-Girdiler (test calistiran makinede):
-    AKORT_LIVE_GGUF     kucuk bir .gguf dosyasi (yoksa sunucudaki 4 GB'tan kucuk ilk GGUF)
-    AKORT_LIVE_HF_DIR   kucuk bir HF klasoru (yoksa HF onbellegindeki Qwen2.5-0.5B-Instruct)
+Inputs (on the machine that runs the test):
+    AKORT_LIVE_GGUF     a small .gguf file (otherwise the first GGUF under 4 GB on the server)
+    AKORT_LIVE_HF_DIR   a small HF folder (otherwise Qwen2.5-0.5B-Instruct in the HF cache)
 
     cd backend && .venv/bin/python -m pytest tests_live/test_live_local_models.py -q
 """
@@ -47,7 +47,7 @@ STATE: dict[str, Any] = {}
 
 
 def _upload(api: Api, name: str, files: list[tuple[str, Path]]) -> str:
-    """Tarayicinin yaptigi gibi: oturum ac, parcalari sirayla gonder, tamamla."""
+    """Like the browser does: open a session, send the chunks in order, complete."""
     status = api.ok(
         api.post(
             "/v1/base-models/local/uploads",
@@ -80,7 +80,7 @@ def _upload(api: Api, name: str, files: list[tuple[str, Path]]) -> str:
 
 
 def _gguf_source(admin: Api) -> tuple[str, Path | None]:
-    """(ad, yuklenecek dosya). Dosya None ise sunucudaki yol dogrudan kullanilir."""
+    """(name, file to upload). If the file is None, the path on the server is used directly."""
     given = os.environ.get("AKORT_LIVE_GGUF", "").strip()
     if given:
         path = Path(given).expanduser()
@@ -120,7 +120,7 @@ def project(qa_project: Callable[..., dict[str, Any]], enabled: dict[str, Any]) 
 
 @pytest.fixture(scope="module", autouse=True)
 def _cleanup(admin: Api, researcher: Api) -> Iterator[None]:
-    """Yuklenen her sey silinir: oturum, is (checkpoint'leriyle), katalog kaydi, dosyalar."""
+    """Everything uploaded is deleted: session, job (with its checkpoints), catalog entry, files."""
     yield
     for session_id in STATE.get("sessions", []):
         researcher.post(f"/v1/inference/sessions/{session_id}/stop")

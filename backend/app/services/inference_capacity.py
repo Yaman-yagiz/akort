@@ -1,18 +1,18 @@
-"""Cikarim oturumlarinin bellek kapasitesi.
+"""Memory capacity of inference sessions.
 
-vLLM oturumlari bellegin bir PAYINI ayirir ve toplam pay denetlenir
-(`services/inference.py`); payin modele yetip yetmedigi burada tahmin edilir
-(`estimate_vllm_session`). transformers motoru (Apple Silicon, `local-process`)
-pay ayirmaz: her oturum ayri bir surec ve modelin tam bir kopyasidir. Bu
-yuzden Mac'te oturum sayisi hic denetlenmiyordu. Canli (2026-10-04): uc 1,5B
-oturum, Docker ve diger uygulamalar birlikte takas alanini 19,5 GB'in
-18,5 GB'ina dayadi; uretim istek basina 7 sn'den dakikalara yavasladi.
+vLLM sessions reserve a SHARE of memory and the total share is checked
+(`services/inference.py`); whether the share is enough for the model is estimated
+here (`estimate_vllm_session`). The transformers engine (Apple Silicon,
+`local-process`) reserves no share: each session is a separate process and a full
+copy of the model. So on a Mac the number of sessions was never checked. Live
+(2026-10-04): three 1.5B sessions, Docker and other apps together pushed swap to
+18.5 GB of 19.5 GB; generation slowed from 7 s per request to minutes.
 
-Kabul kurali: yeni oturumun TAHMINI ihtiyaci + henuz yuklenmemis oturumlarin
-tahmini + pay (isletim sistemi, Docker, uygulamalar) olculen bos bellegi
-asamaz. Bos bellek GPU worker'in nabzinda (15 sn) olculur. Olcum yoksa ya
-da bayatsa denetim yapilmaz - bilinmeyen bir sey iddia edilmez - ve kapasite
-ozeti bunu "olculmedi" diye soyler.
+Admission rule: the new session's ESTIMATED need + the estimate of sessions not
+yet loaded + a margin (operating system, Docker, apps) cannot exceed the measured
+free memory. Free memory is measured in the GPU worker's heartbeat (15 s). If there
+is no measurement or it is stale, no check is made - nothing unknown is claimed -
+and the capacity summary says "not measured".
 """
 
 from __future__ import annotations
@@ -34,20 +34,20 @@ from app.services.capacity import kv_cache_mb
 from app.services.vram import ModelShape
 
 MIB = 1024 * 1024
-# Agirliklarin uzerine: CUDA/MPS calisma alani, KV onbellegi, tokenizer ve
-# Python sureci. Tahmindir; olculen bos bellekle birlikte kullanilir.
+# On top of the weights: CUDA/MPS workspace, KV cache, tokenizer and the
+# Python process. An estimate; used together with measured free memory.
 WEIGHT_OVERHEAD = 1.3
 RUNTIME_MB = 768
-# Isletim sistemi, Docker ve kullanicinin uygulamalari icin birakilan pay.
+# Margin left for the operating system, Docker and the user's apps.
 HOST_RESERVE_MIN_MB = 4096
 HOST_RESERVE_RATIO = 0.1
-# Bundan eski olcumle karar verilmez (nabiz 15 sn'de bir).
+# No decision is made with a measurement older than this (heartbeat every 15 s).
 MEASUREMENT_MAX_AGE_SECONDS = 120
 
-# Host'ta surec olarak kosan ve bellek payi ayirmayan motorlar.
+# Engines that run as a process on the host and reserve no memory share.
 HOST_ENGINES = frozenset({"transformers", "pooling"})
 
-# Bellegi henuz OLCULEN degere yansimamis oturumlar: kuyrukta ya da yukleniyor.
+# Sessions whose memory is not yet reflected in the MEASURED value: queued or loading.
 PENDING = frozenset({"queued", "starting"})
 RESIDENT = frozenset({"queued", "starting", "ready", "stopping"})
 
@@ -57,9 +57,9 @@ def bytes_per_parameter(dtype: str | None) -> int:
 
 
 def estimate_session_mb(source: dict[str, Any], config: dict[str, Any]) -> int | None:
-    """Pay ayirmayan (host) oturumun tahmini bellegi (MB); tahmin edilemiyorsa None.
+    """Estimated memory (MB) of a host session that reserves no share; None if unknown.
 
-    transformers: parametre x dtype. GGUF (Mac'te llama.cpp): dosya boyutu + KV.
+    transformers: parameters x dtype. GGUF (llama.cpp on a Mac): file size + KV.
     """
     if source.get("weights_format") == "gguf":
         estimate = estimate_llamacpp_session(source, config, total_mb=None)
@@ -71,23 +71,24 @@ def estimate_session_mb(source: dict[str, Any], config: dict[str, Any]) -> int |
     return int(weights * WEIGHT_OVERHEAD + RUNTIME_MB)
 
 
-# --- vLLM oturumu: istenen pay modele yetiyor mu --------------------------------------
+# --- vLLM session: is the requested share enough for the model ------------------------
 #
-# vLLM `gpu_memory_utilization x toplam bellek` butcesinden once agirliklari ve
-# calisma alanini (CUDA baglami, torch.compile/CUDA grafikleri, profil tepesi)
-# ayirir; kalan KV onbellegidir. KV en az bir istegin `max_model_len` tokenini
-# tasimazsa motor acilmaz ("No available memory for the cache blocks"). Pay
-# denetlenmiyordu: canli (2026-10-08, RTX 4060 8 GB) Qwen2.5-1.5B 0,4 payla
-# ~70 sn yuklenip dustu (agirlik 2,98 GiB, KV'ye -0,87 GiB kaldi).
+# vLLM first reserves the weights and the workspace (CUDA context, torch.compile/
+# CUDA graphs, profiling peak) from the `gpu_memory_utilization x total memory`
+# budget; the rest is the KV cache. If the KV cannot hold `max_model_len` tokens
+# of at least one request the engine does not start ("No available memory for the
+# cache blocks"). The share was not checked: live (2026-10-08, RTX 4060 8 GB)
+# Qwen2.5-1.5B with a 0.4 share loaded for ~70 s and crashed (weights 2.98 GiB,
+# -0.87 GiB left for KV).
 #
-# Kalibrasyon (vLLM 0.28, RTX 4060, oturum gunlukleri): agirlik ve KV disi
-# kullanim Qwen2.5-0.5B'de 0,74 GiB (agirlik 0,93 GiB), 1,5B'de 1,1-1,2 GiB
-# (agirlik 2,98 GiB); yaklasik 576 MB + agirligin %20'si. LoRA adapter'i
-# (r=16) ~40 MB ekler. Tahmin hatasi icin toplamin ustune %10.
+# Calibration (vLLM 0.28, RTX 4060, session logs): usage other than weights and KV
+# is 0.74 GiB for Qwen2.5-0.5B (weights 0.93 GiB), 1.1-1.2 GiB for 1.5B
+# (weights 2.98 GiB); about 576 MB + 20% of the weights. A LoRA adapter
+# (r=16) adds ~40 MB. 10% on top of the total for estimation error.
 VLLM_RUNTIME_MB = 576
 VLLM_WEIGHT_OVERHEAD = 0.2
 VLLM_ESTIMATE_MARGIN = 1.1
-# Formdaki kaydiricinin adimi; gereken pay bu adima yukari yuvarlanir.
+# Step of the form slider; the required share is rounded up to this step.
 FRACTION_STEP = 0.05
 
 
@@ -98,24 +99,24 @@ class VllmEstimate:
     runtime_mb: int
     needed_mb: int
     total_mb: int
-    # KV onbelleginin hesaplandigi baglam (tek dizi, `max_model_len`).
+    # Context the KV cache is computed for (single sequence, `max_model_len`).
     context_tokens: int = 0
 
     @property
     def fraction(self) -> float:
-        """Gereken en kucuk pay, `FRACTION_STEP` adimina yukari yuvarlanmis."""
+        """Smallest required share, rounded up to the `FRACTION_STEP` step."""
         steps = math.ceil(self.needed_mb / self.total_mb / FRACTION_STEP - 1e-9)
         return round(steps * FRACTION_STEP, 2)
 
 
-# --- llama.cpp oturumu (GGUF, yerel modeller) ----------------------------------------
+# --- llama.cpp session (GGUF, local models) ------------------------------------------
 #
-# llama.cpp bellegi oran olarak almaz; ihtiyac kadar ayirir: GGUF dosyasi oldugu
-# gibi (nicemlenmis agirligin bayt/parametresi sabit degildir, dosya boyutu
-# kesindir), f16 KV onbellegi ve calisma alani (CUDA/Metal baglami + hesap
-# tamponu; logit tamponu `ubatch x sozluk x 4 bayt`). Her dizi `max_model_len`
-# token tasiyabilsin diye toplam baglam `max_model_len x max_num_seqs`
-# (services/inference.llamacpp_args). Payin hesabi vLLM'inkiyle ayni payi kullanir.
+# llama.cpp does not take memory as a fraction; it reserves what it needs: the GGUF
+# file as is (bytes/parameter of quantized weights is not fixed, the file size is
+# exact), the f16 KV cache and the workspace (CUDA/Metal context + compute buffer;
+# logit buffer `ubatch x vocab x 4 bytes`). So that each sequence can carry
+# `max_model_len` tokens, the total context is `max_model_len x max_num_seqs`
+# (services/inference.llamacpp_args). The share uses the same margin as vLLM's.
 LLAMACPP_RUNTIME_MB = 768
 LLAMACPP_UBATCH = 512
 
@@ -123,11 +124,11 @@ LLAMACPP_UBATCH = 512
 def estimate_llamacpp_session(
     source: dict[str, Any], config: dict[str, Any], *, total_mb: int | None
 ) -> VllmEstimate | None:
-    """GGUF oturumunun bellegi (tahmin); dosya boyutu bilinmiyorsa None.
+    """Memory of a GGUF session (estimate); None if the file size is unknown.
 
-    Mimari (katman, kafa, KV kafa) eksikse KV hesaplanmaz, yalnizca agirlik ve
-    calisma alani sayilir. Dogrusal dikkat katmanlari olan karma modellerde
-    (Qwen3.5) KV her katmana yazildigindan tahmin yukari yonde sapar.
+    If the architecture (layers, heads, KV heads) is missing, KV is not computed;
+    only weights and workspace are counted. In hybrid models with linear attention
+    layers (Qwen3.5) KV is written for every layer, so the estimate errs upward.
     """
     weights_bytes = source.get("weights_bytes")
     if not isinstance(weights_bytes, int) or isinstance(weights_bytes, bool) or weights_bytes <= 0:
@@ -170,12 +171,12 @@ def estimate_llamacpp_session(
 def estimate_vllm_session(
     base: BaseModelCatalog | None, config: dict[str, Any], *, total_mb: int | None
 ) -> VllmEstimate | None:
-    """vLLM oturumunun acilabilmesi icin gereken bellek (tahmin).
+    """Memory needed to open a vLLM session (estimate).
 
-    Mimari (katman, kafa, KV kafa) ya da kartin toplam bellegi bilinmiyorsa
-    None: bilinmeyen bir sey iddia edilmez, pay denetlenmez. Onceden nicemli
-    (yalnizca cikarim, or. NVFP4) modellerin agirligi `param_count x dtype`
-    degildir; cagiran onlari buraya getirmez.
+    None if the architecture (layers, heads, KV heads) or the card's total memory is
+    unknown: nothing unknown is claimed, the share is not checked. The weight size
+    of pre-quantized (inference-only, e.g. NVFP4) models is not
+    `param_count x dtype`; the caller does not bring them here.
     """
     if base is None or not total_mb or total_mb <= 0:
         return None
@@ -211,12 +212,12 @@ def estimate_vllm_session(
 def assert_vllm_fraction(
     estimate: VllmEstimate, *, requested: float, explicit: bool, cap: float, label: str
 ) -> float:
-    """Oturumun payi: yetiyorsa istenen, yetmiyorsa gereken (verilmediyse).
+    """The session's share: the requested one if enough, else the required one (if not given).
 
-    Model tavan payina bile sigmiyorsa (8 GB'ta bf16 3B gibi) ya da pay elle
-    verilmis ve yetmiyorsa 422; oturum kuyruga girip dakikalarca yuklenip
-    dusmez. Pay elle verilmediyse (hazir ayar, ya da ayarda alan yok) gereken
-    paya yukseltilir.
+    422 if the model does not fit even at the cap share (like bf16 3B on 8 GB) or the
+    share was given manually and is not enough; the session does not queue, load for
+    minutes and crash. If the share was not given manually (preset, or no field in
+    the settings) it is raised to the required share.
     """
     required = estimate.fraction
     if required > cap + 1e-9:
@@ -272,7 +273,7 @@ class HostMemory:
 
 
 async def host_memory(session: AsyncSession) -> HostMemory | None:
-    """Son nabzi taze olan ve bos bellegini bildiren dugum (Mac host worker'i)."""
+    """Node whose last heartbeat is fresh and reports its free memory (Mac host worker)."""
     nodes = (
         await session.execute(
             select(ComputeNode)
@@ -306,7 +307,7 @@ async def _transformers_sessions(
         (
             await session.execute(
                 select(InferenceSession).where(
-                    # Pay ayirmayan, host'ta surec olarak kosan motorlar.
+                    # Engines that reserve no share and run as a process on the host.
                     InferenceSession.engine.in_(HOST_ENGINES),
                     InferenceSession.provider_kind == "local-process",
                     InferenceSession.status.in_(statuses),
@@ -319,14 +320,15 @@ async def _transformers_sessions(
 async def reserved_by_sessions_mb(
     session: AsyncSession, *, total_mb: int, device_index: int | None = None
 ) -> tuple[int, int]:
-    """Su an bellek tutan oturumlarin payi (MB) ve oturum sayisi.
+    """Share (MB) of sessions that hold memory right now, and the session count.
 
-    vLLM oturumu bellek payini (`memory_fraction`) ayirir: pay x toplam bellek.
-    Pay ayirmayan host motorlari (transformers, pooling; Mac) tahminle sayilir
-    (`estimate_session_mb`). Egitim on kontrolu bunu kapasiteden duser; eskiden
-    acik oturumlar yokmus gibi hesaplaniyordu (docs/security.md).
+    A vLLM session reserves its memory share (`memory_fraction`): share x total
+    memory. Host engines that reserve no share (transformers, pooling; Mac) are
+    counted by estimate (`estimate_session_mb`). The training pre-check subtracts this
+    from capacity; it used to compute as if open sessions did not exist
+    (docs/security.md).
 
-    `device_index`: yalnizca o karttaki oturumlar; `total_mb` o kartin bellegi.
+    `device_index`: only sessions on that card; `total_mb` is that card's memory.
     """
     from app.services.inference import RESIDENT, resident_fraction
 
@@ -344,7 +346,7 @@ async def reserved_by_sessions_mb(
 async def assert_host_capacity(
     session: AsyncSession, *, source: dict[str, Any], config: dict[str, Any]
 ) -> None:
-    """Yeni transformers oturumu bellege sigmiyorsa 409 (nedeni ve sayilariyla)."""
+    """409 (with reason and numbers) if a new transformers session does not fit in memory."""
     needed = estimate_session_mb(source, config)
     memory = await host_memory(session)
     if needed is None or memory is None:
@@ -370,7 +372,7 @@ async def assert_host_capacity(
 
 
 async def capacity(session: AsyncSession, *, engine: str | None) -> dict[str, Any]:
-    """Oturumlar sayfasinin kapasite ozeti: olculen ve tahmin edilen ayri."""
+    """Capacity summary for the sessions page: measured and estimated kept apart."""
     from app.services import inference
 
     rows = list(

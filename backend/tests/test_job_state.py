@@ -1,4 +1,4 @@
-"""Job durum makinesi testleri (Bolum 4.2)."""
+"""Job state machine tests (Section 4.2)."""
 
 from __future__ import annotations
 

@@ -1,20 +1,19 @@
-"""Kullanici tarafindan girilen kimlik bilgilerinin yonetimi.
+"""Management of credentials entered by the user.
 
-Neden bu modul var: Hugging Face token'i bir KULLANICI sirridir, bir
-dagitim sirri degil. Depoda veya image icinde gomulu gelmemelidir; kisiye
-ozeldir, doner ve iptal edilir. Bu yuzden arayuzden girilir, sifreli
-saklanir (`app.core.crypto`) ve yalnizca egitim/export konteynerine
-ortam degiskeni olarak gecirilir.
+Why this module exists: the Hugging Face token is a USER secret, not a
+deployment secret. It must not come embedded in the repo or the image; it is
+personal, rotates and gets revoked. So it is entered from the UI, stored
+encrypted (`app.core.crypto`) and passed only to the training/export container
+as an environment variable.
 
-Sozlesmenin degismeyen kurali burada da gecerlidir (Bolum 0.2): token'in
-DUZ METNI hicbir API yanitinda, hicbir log satirinda yer almaz. Disariya
-yalnizca "tanimli mi", "ne zaman", "kim tarafindan" ve maskeli bir ipucu
-gider.
+The invariant rule of the contract applies here too (Section 0.2): the token's
+PLAIN TEXT never appears in any API response or any log line. Only "is it set",
+"when", "by whom" and a masked hint go out.
 
-Oncelik sirasi:
-  1. Arayuzden girilmis, veritabanindaki sifreli deger (`managed`).
-  2. `HF_TOKEN` ortam degiskeni — CI ve basssiz (headless) kurulumlar icin
-     bilincli bir yedek; varsayilan olarak bostur.
+Priority order:
+  1. The encrypted value in the database, entered from the UI (`managed`).
+  2. The `HF_TOKEN` environment variable — a deliberate fallback for CI and
+     headless installs; empty by default.
 """
 
 from __future__ import annotations
@@ -37,21 +36,21 @@ from app.models.identity import SecretReference
 
 log = get_logger(__name__)
 
-HF_TOKEN_SECRET = "hf_token"  # noqa: S105 - sir adi, sirrin kendisi degil
-# Hub'a yayin icin AYRI, yazma yetkili token (P8). Yalnizca HF Hub disa
-# aktarim isine verilir; egitim/degerlendirme konteynerleri onu hic gormez.
-HF_PUBLISH_TOKEN_SECRET = "hf_publish_token"  # noqa: S105 - sir adi
-KAGGLE_TOKEN_SECRET = "kaggle_token"  # noqa: S105 - sir adi, sirrin kendisi degil
+HF_TOKEN_SECRET = "hf_token"  # noqa: S105 - secret name, not the secret itself
+# A SEPARATE, write-enabled token for publishing to the Hub (P8). Given only to the
+# HF Hub export job; training/evaluation containers never see it.
+HF_PUBLISH_TOKEN_SECRET = "hf_publish_token"  # noqa: S105 - secret name
+KAGGLE_TOKEN_SECRET = "kaggle_token"  # noqa: S105 - secret name, not the secret itself
 
-# Hugging Face token'lari `hf_` on ekiyle baslar ve en az ~30 karakterdir.
-# Bu kontrol yanlis yapistirmayi (ornegin parola veya URL) erken yakalar;
-# gecerliligi HF'e sormak icin ag erisimi gerekir, burada yapilmaz.
+# Hugging Face tokens start with the `hf_` prefix and are at least ~30 characters.
+# This check catches a wrong paste (e.g. a password or URL) early; checking
+# validity with HF needs network access and is not done here.
 _HF_PREFIX = "hf_"
 _HF_MIN_LENGTH = 20
 
-# Kaggle API token'lari icin ortak bir on ek yoktur (eski `kaggle.json`
-# anahtarlari duz hex, yenileri `KGAT_` ile baslar). Bu yuzden yalnizca
-# bariz hatalar yakalanir: bos deger ve bosluk karakteri.
+# Kaggle API tokens have no common prefix (old `kaggle.json` keys are plain
+# hex, new ones start with `KGAT_`). So only obvious mistakes are caught:
+# empty value and whitespace characters.
 _KAGGLE_MIN_LENGTH = 16
 
 CredentialSource = Literal["managed", "env", "none"]
@@ -59,7 +58,7 @@ CredentialSource = Literal["managed", "env", "none"]
 
 @dataclass(slots=True)
 class CredentialStatus:
-    """Bir sirrin disariya acilabilir durumu. Deger ASLA burada olmaz."""
+    """The externally exposable state of a secret. The value is NEVER here."""
 
     name: str
     configured: bool
@@ -99,26 +98,26 @@ def _env_fallback(name: str) -> str | None:
 
 
 async def read_secret(session: AsyncSession, name: str) -> str | None:
-    """Sirrin DUZ METNINI dondurur. Yalnizca sunucu ici kullanim icindir."""
+    """Returns the secret's PLAIN TEXT. For server-internal use only."""
     row = await _row(session, name)
     if row is not None and row.ciphertext:
         value = decrypt_secret(row.ciphertext)
         if value:
             return value
-        # SECRET_KEY degismis olabilir: kayit var ama cozulemiyor.
+        # SECRET_KEY may have changed: the record exists but cannot be decrypted.
         log.warning("credentials.undecryptable", secret=name)
     return _env_fallback(name)
 
 
 async def get_hf_token() -> str | None:
-    """Egitim/export baslatilirken cagirilir; kendi oturumunu acar."""
+    """Called when training/export starts; opens its own session."""
     async with session_scope() as session:
         return await read_secret(session, HF_TOKEN_SECRET)
 
 
 async def get_hf_publish_token() -> str | None:
-    """Hub'a yayin isi icin. Indirme token'ina DUSMEZ: yayin acikca ayri bir
-    yazma token'i ister (indirme token'i okuma yetkili tutulabilsin)."""
+    """For the Hub publish job. Does NOT FALL BACK to the download token: publishing
+    explicitly needs a separate write token (so the download token can stay read-only)."""
     async with session_scope() as session:
         return await read_secret(session, HF_PUBLISH_TOKEN_SECRET)
 
@@ -128,7 +127,7 @@ async def hf_publish_token_configured() -> bool:
 
 
 async def hf_token_for(access: str) -> str | None:
-    """Is surecine verilecek token (`services/hf_access`): none/download/publish."""
+    """Token to give to the job process (`services/hf_access`): none/download/publish."""
     if access == "download":
         return await get_hf_token()
     if access == "publish":
@@ -136,7 +135,7 @@ async def hf_token_for(access: str) -> str | None:
     return None
 
 
-# --- Token yetkisi (Hub'dan okunur, deger gostermeden) ------------------------
+# --- Token permission (read from the Hub, without showing the value) ----------
 
 TokenScope = Literal["read", "write"]
 _SCOPE_TTL_SECONDS = 600.0
@@ -144,10 +143,10 @@ _scope_cache: dict[str, tuple[float, TokenScope | None]] = {}
 
 
 def scope_from_whoami(payload: dict[str, Any]) -> TokenScope | None:
-    """`/api/whoami-v2` yanitindan: token depolara yazabiliyor mu.
+    """From the `/api/whoami-v2` response: can the token write to repos?
 
-    Klasik token'da `role` read/write; ince ayarli (fine-grained) token'da
-    izinler listelenir, depoya yazma `repo.write` / `repo.content.write`.
+    A classic token has `role` read/write; a fine-grained token lists its
+    permissions, repo write is `repo.write` / `repo.content.write`.
     """
     access = ((payload.get("auth") or {}).get("accessToken")) or {}
     role = access.get("role")
@@ -166,7 +165,7 @@ def scope_from_whoami(payload: dict[str, Any]) -> TokenScope | None:
 
 
 def remember_token_scope(token: str, scope: TokenScope | None) -> None:
-    """Sinamanin taze sonucunu yetki onbellegine yazar (panel rozeti hemen guncellenir)."""
+    """Writes a test's fresh result to the permission cache (the panel badge updates at once)."""
     import hashlib
     import time
 
@@ -175,7 +174,7 @@ def remember_token_scope(token: str, scope: TokenScope | None) -> None:
 
 
 async def hf_token_scope(token: str | None) -> TokenScope | None:
-    """Token'in yetkisi; Hub'a ulasilamazsa None. Sonuc 10 dk tutulur."""
+    """The token's permission; None if the Hub is unreachable. The result is kept for 10 min."""
     import asyncio
     import hashlib
     import time
@@ -193,7 +192,7 @@ async def hf_token_scope(token: str | None) -> TokenScope | None:
 
         try:
             return dict(HfApi().whoami(token=token))
-        except Exception:  # ag hatasi ya da gecersiz token: yetki bilinmiyor
+        except Exception:  # network error or invalid token: permission unknown
             return None
 
     payload = await asyncio.to_thread(_whoami)
@@ -203,7 +202,7 @@ async def hf_token_scope(token: str | None) -> TokenScope | None:
 
 
 async def get_kaggle_token() -> str | None:
-    """Kaggle import isi cagirir. Herkese acik veri setleri token'siz iner."""
+    """Called by the Kaggle import job. Public datasets download without a token."""
     async with session_scope() as session:
         return await read_secret(session, KAGGLE_TOKEN_SECRET)
 
@@ -257,7 +256,7 @@ async def status(session: AsyncSession, name: str) -> CredentialStatus:
 
 
 def validate_kaggle_token(value: str) -> str:
-    """Bicim kontrolu. On ek zorunlu tutulmaz; bkz. `_KAGGLE_MIN_LENGTH`."""
+    """Format check. The prefix is not required; see `_KAGGLE_MIN_LENGTH`."""
     token = value.strip()
     if not token:
         raise ValidationError("Token bos olamaz.", code="empty_token")
@@ -272,7 +271,7 @@ def validate_kaggle_token(value: str) -> str:
 
 
 def validate_hf_token(value: str) -> str:
-    """Bicim kontrolu. Gecerliligi dogrulamaz; yalnizca acik hatalari yakalar."""
+    """Format check. Does not verify validity; only catches obvious mistakes."""
     token = value.strip()
     if not token:
         raise ValidationError("Token bos olamaz.", code="empty_token")
@@ -301,7 +300,7 @@ async def set_secret(
     *,
     actor_id: uuid.UUID | None,
 ) -> CredentialStatus:
-    """Sirrin sifreli halini yazar. Duz metin hicbir yere loglanmaz."""
+    """Writes the encrypted form of the secret. The plain text is never logged anywhere."""
     validators = {
         HF_TOKEN_SECRET: validate_hf_token,
         HF_PUBLISH_TOKEN_SECRET: validate_hf_token,
@@ -314,8 +313,8 @@ async def set_secret(
         row = SecretReference(
             name=name,
             provider="managed",
-            # Ortam degiskeni yedegi yalnizca indirme token'inda var (HF_TOKEN);
-            # olmayan bir yedegi gostermek yaniltirdi.
+            # The environment variable fallback exists only for the download token (HF_TOKEN);
+            # showing a fallback that does not exist would mislead.
             env_var=name.upper() if name == HF_TOKEN_SECRET else None,
             description=None,
         )
@@ -334,7 +333,7 @@ async def set_secret(
 async def clear_secret(
     session: AsyncSession, name: str, *, actor_id: uuid.UUID | None
 ) -> CredentialStatus:
-    """Saklanan degeri siler. Env yedegi varsa kaynak ona duser."""
+    """Deletes the stored value. If there is an env fallback, the source falls back to it."""
     row = await _row(session, name)
     if row is not None:
         row.ciphertext = None

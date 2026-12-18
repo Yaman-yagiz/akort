@@ -1,10 +1,10 @@
-"""LLM LoRA quantization varsayilani `auto`: sigarsa bf16 LoRA, sigmazsa QLoRA.
+"""The LLM LoRA quantization default is `auto`: bf16 LoRA if it fits, QLoRA if not.
 
-Canli (2026-10-09, Qwen2.5 1.5B, ayni tarif, altin set ROUGE-L): QLoRA adaptoru
-4-bit tabanda 1,000, sunumun kullandigi bf16 tabanda 0,470, vLLM oturumunda
-0,408 aldi; bf16 LoRA uc yolda da 1,000. Kullanici karari: varsayilan bf16
-LoRA, bellek yetmezse QLoRA. Karar on kontrolde verilir ve is kaydina somut
-deger yazilir (`auto` hicbir yere gitmez).
+Live (2026-10-09, Qwen2.5 1.5B, same recipe, golden set ROUGE-L): the QLoRA adapter
+scored 1.000 on the 4-bit base, 0.470 on the bf16 base used for serving, and 0.408
+in the vLLM session; bf16 LoRA scored 1.000 on all three paths. User decision: bf16
+LoRA by default, QLoRA if memory is not enough. The decision is made in preflight and
+the concrete value is written to the job record (`auto` goes nowhere).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ def test_the_start_picks_bf16_unless_the_machine_or_model_forbids_it() -> None:
     cuda = _node()
     assert td.auto_quantization_start([], cuda) == ("none", None)
     assert td.auto_quantization_start(["4bit-nf4", "8bit", "none"], cuda) == ("none", None)
-    # Katalogun `none-bf16` kelimesi de "quantize degil" sayilir.
+    # The catalog's `none-bf16` word also counts as "not quantized".
     assert td.auto_quantization_start(["4bit-nf4", "none-bf16"], cuda) == ("none", None)
     assert td.auto_quantization_start(["4bit-nf4"], cuda) == ("4bit-nf4", "model_requires")
     assert td.auto_quantization_start(["8bit"], cuda) == ("8bit", "model_requires")
@@ -36,11 +36,11 @@ def test_the_finish_falls_back_to_qlora_only_when_bf16_does_not_fit() -> None:
     from app.services import training_defaults as td
 
     assert td.auto_quantization_finish("green", []) == ("none", "fits")
-    # Sinirda (sari) bf16 kalir: OOM'da otomatik yeniden deneme batch'i kucultur.
+    # At the limit (yellow) it stays bf16: on OOM the automatic retry reduces the batch.
     assert td.auto_quantization_finish("yellow", []) == ("none", "fits")
     assert td.auto_quantization_finish("red", []) == ("4bit-nf4", "too_large")
     assert td.auto_quantization_finish("red", ["4bit-nf4", "none"]) == ("4bit-nf4", "too_large")
-    # 4-bit desteklemeyen modelde baska secenek yok: bf16 (on kontrol VRAM'i reddeder).
+    # A model that does not support 4-bit has no other option: bf16 (preflight rejects the VRAM).
     assert td.auto_quantization_finish("red", ["none"]) == ("none", "fits")
 
 
@@ -112,7 +112,7 @@ async def test_auto_resolves_by_memory_and_the_job_keeps_the_choice(
     assert created.status_code == 201, created.text
     assert created.json()["config_json"]["quantization"] == "none", "is kaydi somut deger tasir"
 
-    # 8B bf16 LoRA 8 GB'a sigmaz: QLoRA secilir ve tahmin 4-bit'le yeniden yapilir.
+    # 8B bf16 LoRA does not fit in 8 GB: QLoRA is picked and the estimate is redone with 4-bit.
     large = {**request, "base_model_id": await _base_model_id("qwen3-8b")}
     too_large = await _preflight(client, researcher_headers, large)
     assert too_large["resolved_config"]["quantization"] == "4bit-nf4"
@@ -121,14 +121,14 @@ async def test_auto_resolves_by_memory_and_the_job_keeps_the_choice(
     assert issue["detail"]["estimate_mb"] > issue["detail"]["capacity_mb"]
     assert too_large["vram"]["total_mb"] < issue["detail"]["estimate_mb"]
 
-    # Yalnizca quantize yuklenebilen model: tahmine bakmadan 4-bit.
+    # A model that can only be loaded quantized: 4-bit without looking at the estimate.
     mistral = {**request, "base_model_id": await _base_model_id("mistral-7b-instruct-v0.3")}
     required = await _preflight(client, researcher_headers, mistral)
     assert required["resolved_config"]["quantization"] == "4bit-nf4"
     assert _auto_issue(required)["detail"]["variant"] == "model_requires"
     assert "quantization_unsupported" not in [issue["code"] for issue in required["issues"]]
 
-    # Acik secim degismez ve otomatik karar notu dusmez.
+    # An explicit choice does not change and no automatic decision note is added.
     explicit = await _preflight(
         client, researcher_headers, {**request, "config": {**config, "quantization": "4bit-nf4"}}
     )

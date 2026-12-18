@@ -1,22 +1,22 @@
-"""Training container sozlesmesinin ortak implementasyonu (Bolum 6.1/6.2).
+"""Shared implementation of the training container contract (Section 6.1/6.2).
 
-Hicbir sablon protokolu elle yeniden yazmaz:
-  - HuggingFace Trainer kullananlar `PlatformCallback` kullanir.
-  - Saf PyTorch sablonlari `Reporter` sinifini kullanir.
+No template rewrites the protocol by hand:
+  - Templates that use the HuggingFace Trainer use `PlatformCallback`.
+  - Plain PyTorch templates use the `Reporter` class.
 
-Girdi (mount + env):
-    /workspace/config.json      platformun urettigi, sema dogrulanmis config
+Input (mount + env):
+    /workspace/config.json      schema-validated config produced by the platform
     /workspace/data/            dataset
-    /workspace/output/          checkpoint ve artifact yazim dizini
+    /workspace/output/          output directory for checkpoints and artifacts
     ENV: RUN_ID, MLFLOW_TRACKING_URI, MLFLOW_RUN_ID, PLATFORM_API_URL,
          PLATFORM_JOB_TOKEN, S3_ENDPOINT, S3_BUCKET, HF_HOME
 
-Cikti:
-    Metrik/parametre -> MLflow
-    Ilerleme olaylari -> POST {PLATFORM_API_URL}/internal/runs/{run_id}/events
-    Log -> stdout + periyodik MinIO rotasyonu
+Output:
+    Metrics/parameters -> MLflow
+    Progress events -> POST {PLATFORM_API_URL}/internal/runs/{run_id}/events
+    Logs -> stdout + periodic rotation to MinIO
     Checkpoint -> /workspace/output/checkpoints/step-{n}/ + manifest.json
-    Exit code: 0 basari, 1 genel hata, 2 OOM, 3 iptal
+    Exit code: 0 success, 1 general error, 2 OOM, 3 cancelled
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ _SENSITIVE_KEYS = ("token", "secret", "password", "key")
 
 
 def redact(text: str) -> str:
-    """Sir sizintisini onlemek icin bilinen env degerlerini maskeler."""
+    """Masks known env values to prevent secret leaks."""
     result = text
     for name, value in os.environ.items():
         if not value or len(value) < 8:
@@ -67,9 +67,9 @@ def load_config() -> dict[str, Any]:
 
 
 class CancellationToken:
-    """SIGTERM sonrasi temiz cikis (Bolum 6.1).
+    """Clean exit after SIGTERM (Section 6.1).
 
-    Container mevcut adimi bitirir, checkpoint yazar, exit 3 ile cikar.
+    The container finishes the current step, writes a checkpoint, exits with 3.
     """
 
     def __init__(self) -> None:
@@ -106,7 +106,7 @@ class ReporterConfig:
 
 
 def _json_safe(value: Any) -> Any:
-    """NaN/inf -> None (ic ice). Tek bir sonlu olmayan deger paketi dusurmesin."""
+    """NaN/inf -> None (nested). A single non-finite value must not drop the batch."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, dict):
@@ -117,9 +117,9 @@ def _json_safe(value: Any) -> Any:
 
 
 class Reporter:
-    """Platform sozlesmesini implement eden olay gondericisi.
+    """Event sender that implements the platform contract.
 
-    Olaylar arka planda toplu (batch) gonderilir; egitim dongusu bloklanmaz.
+    Events are sent in batches in the background; the training loop is not blocked.
     """
 
     def __init__(self, config: ReporterConfig | None = None) -> None:
@@ -133,13 +133,13 @@ class Reporter:
         self._last_rotate = time.time()
         self._mlflow = _MlflowSink(self.config)
         self.cancellation = CancellationToken()
-        # Betigin bildirdigi ilk ozel hata kodu (kok neden); bkz. `error`.
+        # The first specific error code the script reported (root cause); see `error`.
         self._root_error: str | None = None
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        # Birlesik bellek (DGX Spark) guvenligi: model yuklenmeden ONCE
-        # surec basina CUDA tavani. Degisken yoksa etkisizdir ve torch ice
-        # aktarilmaz (bkz. common/memory_guard.py).
+        # Unified memory (DGX Spark) safety: a per-process CUDA cap BEFORE the
+        # model loads. Without the variable it has no effect and torch is not
+        # imported (see common/memory_guard.py).
         from common.memory_guard import (
             apply_cuda_memory_limit,
             prefer_pread_loading,
@@ -150,7 +150,7 @@ class Reporter:
         self.host_memory_limit_mb = report_host_memory_limit()
         prefer_pread_loading()
 
-    # --- Olay gonderimi ---------------------------------------------------
+    # --- Event sending ----------------------------------------------------
 
     def _pump(self) -> None:
         batch: list[dict[str, Any]] = []
@@ -209,7 +209,7 @@ class Reporter:
                 flush=True,
             )
 
-    # --- Sozlesmedeki olay tipleri ----------------------------------------
+    # --- Event types in the contract --------------------------------------
 
     def stage(self, name: str) -> None:
         self.emit({"type": "stage", "stage": name})
@@ -234,13 +234,13 @@ class Reporter:
             "throughput": throughput or {},
         }
         if memory:
-            # Surecin kendi bellek tepesi (memory_guard.process_memory_peak).
+            # The process's own memory peak (memory_guard.process_memory_peak).
             event["memory"] = memory
         self.emit(event)
 
     def metric(self, key: str, value: float, *, step: int, epoch: float | None = None) -> None:
         if not math.isfinite(float(value)):
-            # NaN/inf JSON'a donusmez; eskiden butun olay paketini dusuruyordu.
+            # NaN/inf cannot be encoded as JSON; it used to drop the whole event batch.
             self.log(
                 f"metrik {key} adim {step}: sonlu degil ({value}); kaydedilmedi",
                 level="WARNING",
@@ -260,11 +260,11 @@ class Reporter:
     def final_metrics(
         self, metrics: dict[str, float], *, step: int, best_step: int | None = None
     ) -> None:
-        """KAYDEDILEN modelin (en iyi checkpoint) metrikleri.
+        """Metrics of the SAVED model (the best checkpoint).
 
-        Zaman serisine nokta eklemez: `step`teki degerlendirme ayri bir
-        `metric` olayi olarak zaten gitti; bu olcum o adimi degil, geri
-        yuklenen `best_step` checkpoint'ini anlatir. MLflow'da `best/` onekiyle.
+        Adds no point to the time series: the evaluation at `step` already went
+        out as a separate `metric` event; this measurement describes the
+        restored `best_step` checkpoint, not that step. In MLflow with a `best/` prefix.
         """
         values = {
             str(key): float(value) for key, value in metrics.items() if math.isfinite(float(value))
@@ -320,8 +320,8 @@ class Reporter:
         self.log(f"UYARI [{code}] {detail or ''}", level="WARNING")
 
     def error(self, code: str, detail: dict[str, Any] | None = None) -> None:
-        # Kok neden korunur: ozel bir hata (non_finite_loss, data_error) bildirildikten
-        # sonra betigin genel `except` blogunun yazdigi "runtime" onu ezmez.
+        # The root cause is kept: once a specific error (non_finite_loss, data_error) is
+        # reported, the "runtime" written by the script's generic `except` does not override it.
         if code == "runtime" and self._root_error is not None:
             self.log(f"HATA [{code}] {detail or ''} (kok neden: {self._root_error})", level="ERROR")
             return
@@ -341,7 +341,7 @@ class Reporter:
             self.rotate_logs()
 
     def rotate_logs(self) -> None:
-        """Loglari periyodik olarak MinIO'ya rotate eder (Bolum 6.1)."""
+        """Rotates logs to MinIO periodically (Section 6.1)."""
         if not self._log_buffer:
             return
         chunk = self._log_buffer
@@ -355,14 +355,14 @@ class Reporter:
             bucket=self.config.s3_bucket,
         )
 
-    # --- Iptal kontrolu ---------------------------------------------------
+    # --- Cancellation check -----------------------------------------------
 
     def should_stop(self) -> bool:
-        """SIGTERM geldiyse veya platform iptal istediyse True."""
+        """True if SIGTERM arrived or the platform requested cancellation."""
         return bool(self.cancellation.requested)
 
     def poll_control(self) -> bool:
-        """Platformdan iptal istegini sorar (yedek mekanizma)."""
+        """Asks the platform for a cancellation request (fallback mechanism)."""
         if not self.config.api_url or not self.config.run_id:
             return False
         try:
@@ -386,7 +386,7 @@ class Reporter:
 
 
 class _MlflowSink:
-    """MLflow'a metrik/parametre yazar. MLflow erisilemezse egitim durmaz."""
+    """Writes metrics/parameters to MLflow. Training does not stop if MLflow is unreachable."""
 
     def __init__(self, config: ReporterConfig) -> None:
         self._client: Any = None
@@ -419,17 +419,18 @@ class _MlflowSink:
         self._client = None
 
 
-# --- S3 yardimcilari --------------------------------------------------------
+# --- S3 helpers -------------------------------------------------------------
 
 
 def s3_client() -> Any:
-    """Isin S3 istemcisi.
+    """The job's S3 client.
 
-    Platform ise ROOT degil, yalnizca kendi oneklerine yetkili GECICI bir
-    kimlik verir (backend/app/services/scoped_credentials.py): anahtar, sir
-    ve OTURUM ANAHTARI. Anahtarlar boto3'e acikca verildiginde boto3 ortamdaki
-    `AWS_SESSION_TOKEN`'i KENDILIGINDEN okumaz; oturum anahtari olmadan
-    gecici kimlik her istekte reddedilir. Root kipinde degisken yoktur (None).
+    The platform gives the job a TEMPORARY credential, not ROOT, scoped to its
+    own prefixes only (backend/app/services/scoped_credentials.py): key, secret
+    and SESSION TOKEN. When keys are passed to boto3 explicitly, boto3 does NOT
+    read `AWS_SESSION_TOKEN` from the environment ON ITS OWN; without the
+    session token the temporary credential is rejected on every request. In
+    root mode the variable is absent (None).
     """
     import boto3
     from botocore.config import Config
@@ -460,10 +461,10 @@ def upload_file(local_path: Path, key: str, *, bucket: str | None = None) -> str
 
 
 def upload_tree(local_dir: Path, prefix: str, *, bucket: str | None = None) -> tuple[int, int]:
-    """Dizini MinIO'ya yukler: (yuklenen bayt, yuklenemeyen dosya sayisi).
+    """Uploads a directory to MinIO: (bytes uploaded, number of files that failed).
 
-    `upload_file` hatayi yutar; yerel kopyayi silecek olan, yuklemenin
-    TAMAMLANDIGINI bilmek zorundadir.
+    `upload_file` swallows the error; whoever deletes the local copy must know
+    the upload is COMPLETE.
     """
     total = 0
     failed = 0
@@ -479,17 +480,17 @@ def upload_tree(local_dir: Path, prefix: str, *, bucket: str | None = None) -> t
 
 
 def upload_directory(local_dir: Path, prefix: str, *, bucket: str | None = None) -> int:
-    """Dizini MinIO'ya yukler ve toplam bayt sayisini dondurur."""
+    """Uploads a directory to MinIO and returns the total byte count."""
     return upload_tree(local_dir, prefix, bucket=bucket)[0]
 
 
 def download_prefix(prefix: str, local_dir: Path, *, bucket: str | None = None) -> int:
-    """MinIO prefix'ini yerel dizine indirir (checkpoint'ten devam icin).
+    """Downloads a MinIO prefix to a local directory (to resume from a checkpoint).
 
-    Onek bir DIZINDIR ve sonuna `/` eklenir. Eskiden `runs/x/checkpoints/step-1`
-    istegi `step-10/` ve `step-100/` anahtarlarini da donduruyor ve onlari da
-    indiriyordu. Isin kisitli kimligi de yalnizca `<onek>/` listelemesine
-    izin verir.
+    The prefix is a DIRECTORY and gets a trailing `/`. A request for
+    `runs/x/checkpoints/step-1` used to also return the `step-10/` and
+    `step-100/` keys and download them too. The job's scoped credential also
+    allows listing only `<prefix>/`.
     """
     target_bucket = bucket or os.environ.get("S3_BUCKET", "artifacts")
     root = prefix.strip("/") + "/"
@@ -515,7 +516,7 @@ def directory_size(path: Path) -> int:
 
 
 def write_versions(extra: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Reprodüksiyon paketi icin kutuphane surumlerini yazar (Bolum 6.4)."""
+    """Writes library versions for the reproduction bundle (Section 6.4)."""
     import platform
     import subprocess
 
@@ -523,9 +524,9 @@ def write_versions(extra: dict[str, Any] | None = None) -> dict[str, Any]:
         "python": platform.python_version(),
         "platform": platform.platform(),
     }
-    # DIKKAT: bu liste `__import__` ile gercekten ice aktarir. Torch'u
-    # kullanmayan bir surecte torch'u yuklemek macOS'ta libomp catismasina
-    # yol acabilir; bu yuzden yalnizca ZATEN yuklu moduller okunur.
+    # CAUTION: this list really imports via `__import__`. Loading torch in a
+    # process that does not use torch can cause a libomp clash on macOS; so
+    # only modules that are ALREADY loaded are read.
     import sys as _sys
 
     for module_name in (
@@ -539,7 +540,7 @@ def write_versions(extra: dict[str, Any] | None = None) -> dict[str, Any]:
         "sentence_transformers",
         "soundfile",
         "librosa",
-        # Unsloth arka ucu: kanit hangi hizlandirmanin kostugunu soylemeli.
+        # Unsloth backend: the evidence must say which acceleration ran.
         "unsloth",
         "unsloth_zoo",
         "xformers",
@@ -559,15 +560,15 @@ def write_versions(extra: dict[str, Any] | None = None) -> dict[str, Any]:
             versions["gpu_name"] = torch.cuda.get_device_name(0)
             versions["gpu_capability"] = ".".join(map(str, torch.cuda.get_device_capability(0)))
         elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
-            # Ayni config farkli hizlandiricilarda farkli sayilar uretir;
-            # hangi backend'de kosuldugu reprodüksiyon icin gereklidir.
+            # The same config yields different numbers on different accelerators;
+            # which backend it ran on is needed for reproduction.
             versions["accelerator"] = "mps"
             versions["gpu_name"] = "Apple Metal"
         else:
             versions["accelerator"] = "cpu"
     except Exception:
         pass
-    # Kosan egitim arka ucu (hf | unsloth); config.json'dan surec basinda okunur.
+    # The training backend in use (hf | unsloth); read from config.json at process start.
     from common import training_backend
 
     versions["training_backend"] = training_backend.active()
@@ -594,14 +595,14 @@ def is_oom_error(exc: BaseException) -> bool:
 
 
 def set_seed(seed: int, *, deterministic: bool = False, use_torch: bool = True) -> None:
-    """Rastgelelik kaynaklarini sabitler.
+    """Fixes the sources of randomness.
 
-    `use_torch=False`: torch HIC ice aktarilmaz. Bu, torch kullanmayan
-    sablonlar (tablo siniflandirma gibi) icin yalnizca bir hiz meselesi
-    degil, DOGRULUK meselesidir: macOS'ta torch kendi `libomp` kopyasini
-    yukler ve ardindan LightGBM ikinci bir kopya yuklerse surec SIGSEGV
-    ile duser. Konteynerde tablo image'inda torch yoktur; host uzerinde
-    ayni ortami paylastiklari icin bu koruma gerekir.
+    `use_torch=False`: torch is NEVER imported. For templates that do not use
+    torch (such as tabular classification) this is not just about speed but
+    about CORRECTNESS: on macOS torch loads its own `libomp` copy, and if
+    LightGBM then loads a second copy the process dies with SIGSEGV. The
+    tabular container image has no torch; on the host they share the same
+    environment, so this guard is needed.
     """
     import random
 

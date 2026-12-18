@@ -1,4 +1,4 @@
-"""Kimlik dogrulama endpoint'leri."""
+"""Authentication endpoints."""
 
 from __future__ import annotations
 
@@ -86,9 +86,10 @@ def _mfa_context(request: Request) -> mfa.Context:
 async def login(
     payload: LoginRequest, request: Request, session: DbSession
 ) -> TokenResponse | MfaChallengeResponse:
-    """Parola dogruysa oturum acilir. Iki adimli dogrulama acik ya da rol icin
-    zorunluysa oturum ACILMAZ: `mfa_required` ve kisa omurlu `mfa_token`
-    doner (`purpose`: `verify` kod ister, `setup` once kurulum)."""
+    """If the password is correct a session opens. If two-step verification is on or
+    mandatory for the role, the session does NOT OPEN: `mfa_required` and a
+    short-lived `mfa_token` are returned (`purpose`: `verify` asks for a code,
+    `setup` means set up first)."""
     result = await auth_service.login(
         session,
         email=payload.email,
@@ -134,8 +135,8 @@ async def logout(
     request: Request,
     session: DbSession,
     user: CurrentUser,
-    # Varsayilan sart: yalnizca `| None` yazilinca FastAPI govdeyi yine zorunlu
-    # sayiyordu; yenileme belirtecini kaybetmis istemcinin cikisi 422 aliyordu.
+    # A default is needed: with only `| None` written, FastAPI still treated the body
+    # as required; logout by a client that had lost its refresh token got 422.
     payload: RefreshRequest | None = None,
 ) -> MessageResponse:
     await auth_service.logout(
@@ -144,7 +145,7 @@ async def logout(
         user=user,
         ip=client_ip(request),
         user_agent=request.headers.get("user-agent"),
-        # Govdesiz cikista da bu oturum kapanir (erisim belirtecinin `rt`'si).
+        # A logout without a body also closes this session (the access token's `rt`).
         session_jti=getattr(request.state, "session_jti", None),
     )
     return MessageResponse(message="Oturum kapatildi.")
@@ -185,8 +186,8 @@ async def me(session: DbSession, user: CurrentUser) -> MeOut:
 async def change_password(
     payload: PasswordChange, request: Request, session: DbSession, user: CurrentUser
 ) -> TokenResponse:
-    """Parola degisince kullanicinin butun oturumlari kapanir; bu istegi yapan
-    oturum yeni belirteclerle surer (yanit bir `TokenResponse`'tur)."""
+    """When the password changes, all of the user's sessions close; the session making
+    this request continues with new tokens (the response is a `TokenResponse`)."""
     ip = client_ip(request)
     user_agent = request.headers.get("user-agent")
     await auth_service.verify_current_password(
@@ -226,12 +227,12 @@ async def change_password(
     )
 
 
-# --- Iki adimli dogrulama (TOTP) -------------------------------------------
+# --- Two-step verification (TOTP) ------------------------------------------
 
 
 async def _challenge_user(session: DbSession, token: str, *, purpose: str) -> User:
-    """Ara belirtecin kullanicisi. Parola girildikten sonra oturumlar
-    kapatildiysa (yonetici MFA'yi sifirladi, parola degisti) gecersizdir."""
+    """The user of the intermediate token. Invalid if sessions were closed after the
+    password was entered (an admin reset MFA, the password changed)."""
     claims = decode_token(token, expected_type="mfa")
     if claims.get("purpose") != purpose:
         raise AuthenticationError("Gecersiz dogrulama belirteci.", code="mfa_challenge_invalid")
@@ -359,8 +360,8 @@ async def mfa_setup(
 async def mfa_enable(
     payload: MfaCodeRequest, request: Request, session: DbSession, user: CurrentUser
 ) -> MfaEnabledResponse:
-    """Diger cihazlardaki oturumlar MFA'siz acilmisti: kapanir. Bu istegi
-    yapan oturum yeni belirtecle surer; kurtarma kodlari yalnizca bu yanitta."""
+    """Sessions on other devices were opened without MFA: they are closed. The session
+    making this request continues with a new token; recovery codes only in this response."""
     codes = await mfa.confirm_setup(session, user, payload.code, _mfa_context(request))
     await auth_service.revoke_sessions(session, user.id)
     pair = await auth_service.issue_tokens(
@@ -405,7 +406,7 @@ async def mfa_recovery_codes(
     return MfaRecoveryCodesOut(recovery_codes=codes)
 
 
-# --- Kurumsal SSO (OIDC) ---------------------------------------------------
+# --- Enterprise SSO (OIDC) -------------------------------------------------
 
 
 class SsoExchange(BaseModel):
@@ -416,9 +417,9 @@ class SsoExchange(BaseModel):
     "/oidc/config", summary="SSO yapilandirmasi (herkese acik)", dependencies=[Allow("public")]
 )
 async def oidc_config() -> dict[str, Any]:
-    """Giris ekraninin SSO dugmesini gosterip gostermeyecegi.
+    """Whether the login screen should show the SSO button.
 
-    Sir icermez: istemci sirri ve IdP ayrintilari DONMEZ.
+    Contains no secrets: the client secret and IdP details are NOT RETURNED.
     """
     from app.services import oidc
 
@@ -450,10 +451,10 @@ async def oidc_callback(
     state: str | None = Query(default=None, max_length=200),
     error: str | None = Query(default=None, max_length=200),
 ) -> RedirectResponse:
-    """Kodu degistirir, kullaniciyi esler, TEK KULLANIMLIK devir koduyla doner.
+    """Exchange the code, match the user, return with a SINGLE-USE handoff code.
 
-    Platform token'lari URL'ye yazilmaz: tarayici gecmisine ve sunucu
-    loglarina duserdi. Arayuz devir kodunu POST ile token'a cevirir.
+    Platform tokens are not written to the URL: they would end up in browser history
+    and server logs. The UI turns the handoff code into a token with a POST.
     """
     from urllib.parse import urlencode
 

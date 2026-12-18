@@ -1,12 +1,12 @@
-"""Log pompasi tek bir iptalle durur.
+"""The log pump stops on a single cancellation.
 
-`_drain_logs`, akis zamaninda kapanmazsa (or. boruyu tutan sahipsiz bir alt
-surec) pompayi bir kez iptal eder ve bitmesini bekler. Pompa satir beklerken
-Python 3.11'in `asyncio.wait_for`'unu kullaniyordu: sardigi is tam bittigi
-anda gelen iptali yutar (CPython gh-86296, 3.12'de duzeldi). Iptal bir satir
-alinirken gelirse pompa durmuyor, is sonlandirma adimi sonsuza kadar
-bekliyordu. Ayni hata periyodik bakim dongusunu durdurulamaz yapiyordu
-(test_periodic_tasks).
+If the stream does not close in time (e.g. an orphaned child process holding the pipe),
+`_drain_logs` cancels the pump once and waits for it to finish. While waiting for a line
+the pump used Python 3.11's `asyncio.wait_for`: it swallows a cancellation that
+arrives just as the wrapped task finishes (CPython gh-86296, fixed in 3.12). If the
+cancellation arrived while a line was being received the pump did not stop, and the
+job finalization step waited forever. The same bug made the periodic maintenance
+loop unstoppable (test_periodic_tasks).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from app.workers import runner
 
 
 class _EndlessLogs:
-    """Kendiliginden kapanmayan log akisi; `closed` yalnizca test temizligi icin."""
+    """A log stream that does not close by itself; `closed` is only for test cleanup."""
 
     def __init__(self) -> None:
         self.closed = False
@@ -39,7 +39,7 @@ async def test_a_single_cancel_stops_the_log_pump(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(runner, "_flush_logs", no_write)
     still_running = []
-    # Iptal pompanin her adiminda (n kez sira verildikten sonra) denenir.
+    # Cancellation is tried at every step of the pump (after yielding n times).
     for yields in range(12):
         logs = _EndlessLogs()
         task = asyncio.create_task(
@@ -51,6 +51,6 @@ async def test_a_single_cancel_stops_the_log_pump(monkeypatch: pytest.MonkeyPatc
         await asyncio.wait({task}, timeout=1)
         if not task.done():
             still_running.append(yields)
-            logs.closed = True  # EOF: pompa kendiliginden biter, gorev sizmaz
+            logs.closed = True  # EOF: the pump ends by itself, no task leaks
             await asyncio.wait({task}, timeout=5)
     assert still_running == []

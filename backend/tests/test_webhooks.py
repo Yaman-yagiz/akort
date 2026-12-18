@@ -1,4 +1,4 @@
-"""Webhook'lar: imza, SSRF korumasi, sirlarin gizliligi, yeniden deneme, olaylar."""
+"""Webhooks: signature, SSRF protection, secret confidentiality, retries, events."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ SECRET = "alici-tarafta-da-ayni-sir-2026"
 SLACK_URL = "https://hooks.slack.com/services/T000/B000/cokgizliyoltokeni"
 
 
-# --- Adres denetimi (birim) ---------------------------------------------------
+# --- Address check (unit) -----------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -26,9 +26,9 @@ SLACK_URL = "https://hooks.slack.com/services/T000/B000/cokgizliyoltokeni"
     [
         "127.0.0.1",
         "::1",
-        "169.254.169.254",  # bulut metadata
+        "169.254.169.254",  # cloud metadata
         "0.0.0.0",
-        "::ffff:127.0.0.1",  # IPv4-mapped loopback kiligi
+        "::ffff:127.0.0.1",  # IPv4-mapped loopback disguise
         "fe80::1",
         "224.0.0.1",
     ],
@@ -59,7 +59,7 @@ def test_a_public_address_is_allowed() -> None:
 async def test_a_name_resolving_to_any_internal_address_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Bir adi hem genel hem ic adrese cozdurmek bilinen bir atlatmadir."""
+    """Resolving one name to both a public and an internal address is a known bypass."""
     from app.services import webhooks
 
     async def resolve(host: str, port: int) -> list[str]:
@@ -73,7 +73,7 @@ async def test_a_name_resolving_to_any_internal_address_is_refused(
 async def test_the_request_is_pinned_to_the_checked_address(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Denetim ile baglanti arasinda DNS degisse bile istek denetlenen IP'ye gider."""
+    """Even if DNS changes between check and connection, the request goes to the checked IP."""
     from app.services import webhooks
 
     async def resolve(host: str, port: int) -> list[str]:
@@ -83,7 +83,7 @@ async def test_the_request_is_pinned_to_the_checked_address(
     target = await webhooks.resolve_target("https://alici.example.com:8443/yol?x=1")
     assert target.url == "https://93.184.216.34:8443/yol?x=1"
     assert target.host_header == "alici.example.com:8443"
-    # Sertifika IP'ye degil gercek ada gore dogrulanir.
+    # The certificate is verified against the real name, not the IP.
     assert target.sni_hostname == "alici.example.com"
 
 
@@ -116,7 +116,7 @@ def test_the_url_hint_hides_the_path_token() -> None:
 
 
 def test_the_signature_covers_the_timestamp() -> None:
-    """Eski bir istek yeni bir zaman damgasiyla yeniden oynatilamaz."""
+    """An old request cannot be replayed with a new timestamp."""
     from app.services.webhooks import sign, verify
 
     body = b'{"event":"run.completed"}'
@@ -135,8 +135,8 @@ def test_webhook_routes_are_not_reachable_with_an_api_token() -> None:
 
 
 def test_both_run_failure_paths_notify() -> None:
-    """Konteyner hukmu ve hazirlik hatasi: birinde bildirim olup digerinde
-    olmamasi bu depoda tekrar eden hata sinifidir."""
+    """Container verdict and preparation failure: a notification in one and not
+    the other is a recurring bug class in this repo."""
     from app.workers import runner
 
     tree = ast.parse(Path(inspect.getfile(runner)).read_text(encoding="utf-8"))
@@ -154,12 +154,12 @@ def test_both_run_failure_paths_notify() -> None:
     assert {"_finalize", "_finalize_failure"} <= callers
 
 
-# --- Entegrasyon ---------------------------------------------------------------
+# --- Integration ---------------------------------------------------------------
 
 
 @pytest.fixture
 def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int | None]]:
-    """Kuyruga gercekten yazmadan hangi gonderimlerin zamanlandigini yakalar."""
+    """Captures which deliveries are scheduled without actually writing to the queue."""
     from app.services import webhooks
 
     calls: list[tuple[str, int | None]] = []
@@ -263,7 +263,7 @@ async def test_a_short_secret_and_an_unknown_event_are_refused(
 
 
 class _Receiver:
-    """Gercek aga cikmadan alicinin gordugunu kaydeder."""
+    """Records what the receiver sees without going out to the real network."""
 
     def __init__(self, status: int = 200) -> None:
         self.status = status
@@ -343,7 +343,7 @@ async def test_a_server_error_is_retried_with_backoff_then_gives_up(
     outcomes = [await webhooks.deliver(delivery_id) for _ in range(webhooks.MAX_ATTEMPTS)]
     assert [o["status"] for o in outcomes] == ["retrying"] * 4 + ["failed"]
     assert [defer for _, defer in queued] == list(webhooks.BACKOFF_SECONDS)
-    # Tukenmis bir gonderim bir daha denenmez.
+    # An exhausted delivery is not retried again.
     assert (await webhooks.deliver(delivery_id))["status"] == "failed"
     assert len(receiver.requests) == webhooks.MAX_ATTEMPTS
 
@@ -356,7 +356,7 @@ async def test_a_redirect_is_not_followed(
     hook: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Yonlendirme, adres denetimini atlatmanin en kolay yoludur."""
+    """A redirect is the easiest way to bypass the address check."""
     from app.services import webhooks
 
     receiver = _Receiver(status=302)
@@ -376,7 +376,7 @@ async def test_a_name_that_now_resolves_to_loopback_is_never_contacted(
     hook: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """DNS yeniden baglama: olusturma aninda genel olan ad sonra ic adrese doner."""
+    """DNS rebinding: a name public at creation time later resolves to an internal address."""
     from app.services import webhooks
 
     receiver = _Receiver()
@@ -400,7 +400,7 @@ async def test_events_reach_only_subscribed_hooks_of_the_right_project(
 
     project_id = uuid.UUID(str(seeded["project_id"]))
     assert await webhooks.emit("run.completed", project_id=project_id, data={"job_id": "j"}) >= 1
-    # Abone olunmamis olay ve baska proje: gonderim yok.
+    # An unsubscribed event and another project: no delivery.
     assert await webhooks.emit("disk.threshold", project_id=project_id, data={}) == 0
     assert await webhooks.emit("run.completed", project_id=uuid.uuid4(), data={}) == 0
 
@@ -427,7 +427,7 @@ async def test_a_blocked_promotion_notifies_even_though_the_request_fails(
     hook: dict[str, Any],
     seeded: dict[str, Any],
 ) -> None:
-    """Hata isleyicisi istegin islemini geri alir; bildirim ayri oturumda kalir."""
+    """The error handler rolls back the request; the notification stays in its own session."""
     from app.db.session import session_scope
     from app.models.enterprise import WebhookDelivery
     from sqlalchemy import select
@@ -473,7 +473,7 @@ async def test_the_disk_alert_fires_once_per_crossing(queued: list[Any]) -> None
     await (await get_redis()).delete(webhooks.DISK_STATE_KEY)
     over = {"over_threshold": True, "used_percent": 91.0, "threshold_percent": 85}
     assert await webhooks.notify_disk_state(over) is True
-    # Ayni asim her saatlik olcumde yeniden bildirilmez.
+    # The same breach is not reported again at every hourly measurement.
     assert await webhooks.notify_disk_state(over) is False
     assert await webhooks.notify_disk_state({"over_threshold": False}) is False
     assert await webhooks.notify_disk_state(over) is True
@@ -503,8 +503,8 @@ async def test_a_blocked_publish_notifies_whatever_the_first_blocker_is(
     hook: dict[str, Any],
     seeded: dict[str, Any],
 ) -> None:
-    """Genel denetimler (checkpoint yok, mock) kapidan once calisinca yayin
-    reddediliyor ama kapi bildirimi HIC uretilmiyordu (canli dogrulamada)."""
+    """When the general checks (no checkpoint, mock) ran before the gate, publishing
+    was rejected but the gate notification was NEVER produced (in live verification)."""
     from app.db.session import session_scope
     from app.models.enterprise import WebhookDelivery
     from app.models.model import ModelVersion
@@ -526,7 +526,7 @@ async def test_a_blocked_publish_notifies_whatever_the_first_blocker_is(
         headers=admin_headers,
     )
     assert response.status_code == 409
-    # Tum engeller birlikte doner; kullanici onlari tek tek kesfetmez.
+    # All blockers come back together; the user does not discover them one by one.
     codes = {b["code"] for b in response.json()["detail"]["blockers"]}
     assert "no_source_checkpoint" in codes
 

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Egitim betiklerini GERCEKTEN calistiran duman testi.
+"""Smoke test that REALLY runs the training scripts.
 
-Neden gerekli: `train.py` dosyalari sozdizimi ve lint kontrolunden gecer,
-ama bu onlarin calistigini gostermez. Bir sablonun ilk kez calistirilmasi,
-cogu zaman ilk kez hata vermesidir.
+Why it is needed: the `train.py` files pass syntax and lint checks,
+but that does not show that they run. The first run of a template
+is often its first failure.
 
-Bu arac her sablon icin kucuk bir calisma alani kurar, gercek (ama minik)
-bir model indirir ve betigi birkac adim kosturur. Amaci model kalitesi
-degil, HATTIN CALISMASIDIR: config okunuyor mu, veri yukleniyor mu,
-checkpoint yaziliyor mu, cikis kodu dogru mu.
+For each template this tool sets up a small workspace, downloads a real (but tiny)
+model and runs the script for a few steps. The goal is not model quality
+but THAT THE PIPELINE WORKS: is the config read, is the data loaded,
+is a checkpoint written, is the exit code right.
 
-Kullanim:
-    python scripts/smoke_train.py                 # hepsi
+Usage:
+    python scripts/smoke_train.py                 # all
     python scripts/smoke_train.py token-classification tabular-classification
-    python scripts/smoke_train.py --keep           # calisma alanini silme
+    python scripts/smoke_train.py --keep           # do not delete the workspace
     python scripts/smoke_train.py --backend unsloth llm-sft-lora   # NVIDIA + unsloth
 """
 
@@ -32,8 +32,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / "scripts" / "demo_data"
 TRAINING = ROOT / "training"
-# Egitim imajinin icinde kosarken imajin Python'u verilir
-# (ornek: SMOKE_TRAINING_PYTHON=python); varsayilan host'taki egitim ortami.
+# When running inside the training image, pass the image's Python
+# (example: SMOKE_TRAINING_PYTHON=python); default is the training env on the host.
 _IMAGE_PYTHON = os.environ.get("SMOKE_TRAINING_PYTHON")
 PYTHON = (
     shutil.which(_IMAGE_PYTHON) or _IMAGE_PYTHON
@@ -41,34 +41,34 @@ PYTHON = (
     else str(TRAINING / ".venv" / "bin" / "python")
 )
 
-# Minik ama GERCEK modeller. Kalite beklenmiyor; amac hattin calismasi.
+# Tiny but REAL models. No quality is expected; the goal is a working pipeline.
 TINY_CAUSAL = "hf-internal-testing/tiny-random-LlamaForCausalLM"
-# prajjwal1/bert-tiny'nin config.json'unda model_type yok: transformers 5'te
-# AutoTokenizer sinifi cikaramiyor (platform da boyle depoyu ice aktarmaz).
+# prajjwal1/bert-tiny has no model_type in its config.json: in transformers 5
+# AutoTokenizer cannot infer the class (the platform does not import such a repo either).
 TINY_BERT = "google/bert_uncased_L-2_H-128_A-2"
 TINY_VIT = "WinKawaks/vit-tiny-patch16-224"
 TINY_WHISPER = "openai/whisper-tiny"
 TINY_AUDIO_CLS = "hf-internal-testing/tiny-random-Wav2Vec2ForSequenceClassification"
 
-# --- Bilincli sapmalar -------------------------------------------------------
+# --- Deliberate deviations ---------------------------------------------------
 #
-# Bu betik sablon varsayilanlarini kucultur: daha az epoch, daha kisa dizi,
-# daha kucuk batch. Bunlar zararsizdir - ayni kod yolu kosar, sadece daha
-# hizli.
+# This script shrinks the template defaults: fewer epochs, shorter sequences,
+# smaller batches. These are harmless - the same code path runs, only
+# faster.
 #
-# BOOLEAN bir alani varsayilanindan cevirmek baskadir: kod yolunu DEGISTIRIR
-# ve o yol test edilmemis kalir. Bu, projede iki kez gercek hataya yol acti:
+# Flipping a BOOLEAN field from its default is different: it CHANGES the code path
+# and that path stays untested. In this project it caused real bugs twice:
 #
-#   - `gradient_checkpointing: False` global olarak ayarliydi; `asr` ve
-#     `llm-orpo-lora` icindeki `use_reentrant` hatasi hic gorunmedi. Iki
-#     sablon da varsayilan ayarla ilk gercek kosuda dustu.
-#   - `use_feature_cache: False` yazilmisti; `FeatureCache` hic kurulmadi ve
-#     sabit konteyner yolu hatasi ancak platform uzerinden kosarken cikti.
+#   - `gradient_checkpointing: False` was set globally; the `use_reentrant` bug
+#     in `asr` and `llm-orpo-lora` never showed up. Both
+#     templates failed on their first real run with the default setting.
+#   - `use_feature_cache: False` was written; `FeatureCache` was never set up and
+#     the fixed container path bug only appeared when running through the platform.
 #
-# Bu yuzden her boolean sapma BURADA gerekcesiyle yazilir. Yazilmamis bir
-# sapma `test_smoke_config_deviations` testini dusurur.
+# So every boolean deviation is written HERE with its reason. An unlisted
+# deviation fails the `test_smoke_config_deviations` test.
 #
-# Anahtar: (sablon | "*", alan adi)
+# Key: (template | "*", field name)
 BOOLEAN_DEVIATIONS: dict[tuple[str, str], str] = {
     ("*", "bf16"): (
         "CI ve host yolunda CUDA yok. Egitim betikleri zaten "
@@ -90,9 +90,9 @@ BASE_CONFIG: dict[str, Any] = {
     "warmup_ratio": 0.1,
     "weight_decay": 0.0,
     "max_grad_norm": 1.0,
-    # `gradient_checkpointing` BURADA AYARLANMAZ: her sablon kendi
-    # varsayilaniyla kosar. Eskiden global olarak False idi ve `asr` ile
-    # `llm-orpo-lora`daki `use_reentrant` hatasini goruNMEZ kiliyordu.
+    # `gradient_checkpointing` is NOT SET HERE: each template runs with its own
+    # default. It used to be False globally, which made the `use_reentrant` bug
+    # in `asr` and `llm-orpo-lora` INVISIBLE.
     "bf16": False,
     "logging_every_n_steps": 1,
     "save_every_n_steps": 5,
@@ -166,11 +166,11 @@ CASES: dict[str, dict[str, Any]] = {
             "activation": "sigmoid",
         },
     },
-    # --- Ses (Faz 7) --------------------------------------------------------
-    # Veriler GERCEK Turkce konusmadir (`scripts/generate_demo_audio.py`).
-    # Sentetik ton kullanilmadi: `asr-manifest` formatinda `text` alani
-    # sesin NE SOYLEDIGINI iddia eder; bir sinus dalgasina cumle yazmak
-    # veri uydurmak olurdu.
+    # --- Audio (Phase 7) ----------------------------------------------------
+    # The data is REAL Turkish speech (`scripts/generate_demo_audio.py`).
+    # No synthetic tone was used: in the `asr-manifest` format the `text` field
+    # claims WHAT THE AUDIO SAYS; writing a sentence for a sine wave
+    # would be fabricating data.
     "asr-whisper-lora": {
         "script": "asr/train.py",
         "data": "security_asr_manifest.jsonl",
@@ -187,9 +187,9 @@ CASES: dict[str, dict[str, Any]] = {
             "min_duration_seconds": 0.3,
             "max_label_length": 128,
             "freeze_encoder": False,
-            # Varsayilan ACIK. Kapatilirsa `FeatureCache` hic kurulmaz ve
-            # sabit yol hatasi gorulmez - nitekim ilk yazilista boyle oldu
-            # ve hata ancak platform uzerinden kosarken ortaya cikti.
+            # ON by default. If turned off, `FeatureCache` is never set up and
+            # the fixed path bug stays hidden - which is what happened in the first
+            # version, and the bug only appeared when running through the platform.
             "use_feature_cache": True,
             "report_normalized_wer": True,
             "turkish_normalization": True,
@@ -268,7 +268,7 @@ CASES: dict[str, dict[str, Any]] = {
             "compute_permutation_importance": False,
             "retention": {"keep_best_n": 1, "keep_last_n": 2},
         },
-        "bare": True,  # BaseTrainingConfig alanlarini kullanmaz
+        "bare": True,  # does not use the BaseTrainingConfig fields
     },
     "llm-sft-lora": {
         "script": "llm_sft_lora/train.py",
@@ -289,8 +289,8 @@ CASES: dict[str, dict[str, Any]] = {
             "custom_chat_template": None,
             "system_prompt": None,
             "neftune_noise_alpha": 0.0,
-            # Ornekleme ACIK: kapaliyken, callback'in tokenizer'i
-            # bulamayip sessizce hic ornek uretmedigi hata gorunmuyordu.
+            # Sampling ON: while it was off, the bug where the callback could not
+            # find the tokenizer and silently produced no samples stayed hidden.
             "sample_prompts": ["Bu log satirinda hangi saldiri var?"],
             "sample_every_n_steps": 1,
             "sample_max_new_tokens": 8,
@@ -320,9 +320,9 @@ CASES: dict[str, dict[str, Any]] = {
             "learning_rate": 5e-6,
         },
     },
-    # Ayni betigin diger iki yontemi: menude sunulan her yontem kosmali.
-    # KTO trl==0.13.0'da transformers 4.57 ile uyumsuzdu (menuden
-    # reddediliyordu); trl 1.13.0 ile kosar.
+    # The other two methods of the same script: every method offered in the menu must run.
+    # KTO was incompatible with transformers 4.57 on trl==0.13.0 (the menu
+    # rejected it); it runs with trl 1.13.0.
     "llm-orpo-lora-dpo": {
         "script": "llm_orpo_lora/train.py",
         "data": "soc_preference.jsonl",
@@ -360,7 +360,7 @@ CASES: dict[str, dict[str, Any]] = {
             "chat_template_source": "base_model",
             "custom_chat_template": None,
             "system_prompt": None,
-            # KTO'nun KL terimi batch icindeki diger orneklere bakar: > 1 sart.
+            # KTO's KL term looks at the other samples in the batch: > 1 is required.
             "per_device_batch_size": 2,
             "gradient_accumulation_steps": 1,
             "learning_rate": 5e-6,
@@ -411,7 +411,7 @@ def build_workspace(root: Path, name: str, case: dict[str, Any]) -> Path:
     rows = lines[: case["rows"]]
     (workspace / "data" / case["data"]).write_text("\n".join(rows) + "\n", encoding="utf-8")
 
-    # Split manifest'i platformda BIR KEZ hesaplanir; burada taklit edilir.
+    # The platform computes the split manifest ONCE; it is imitated here.
     indexes = list(range(len(rows)))
     random.Random(42).shuffle(indexes)
     cut = max(1, int(len(rows) * 0.85))
@@ -425,12 +425,12 @@ def build_workspace(root: Path, name: str, case: dict[str, Any]) -> Path:
 
     if case.get("assets"):
         source = DEMO / str(case["assets"])
-        # Gorsel satirlari `image_path`, ses satirlari `audio_path` tasir.
-        # Yol goreli ve alt dizinli olabilir (`audio/x.wav`); hedefte AYNI
-        # goreli yol korunur, aksi halde egitim betigi dosyayi bulamaz.
-        # Gorsel satirlari `image_path`, ses satirlari `audio_path` tasir.
-        # Ikisi de DUZ dosya adidir; platform da medyayi /workspace/data
-        # altina duz kopyalar.
+        # Image rows carry `image_path`, audio rows carry `audio_path`.
+        # The path may be relative with subdirectories (`audio/x.wav`); the SAME
+        # relative path is kept at the target, otherwise the training script cannot find the file.
+        # Image rows carry `image_path`, audio rows carry `audio_path`.
+        # Both are PLAIN file names; the platform also copies media flat
+        # under /workspace/data.
         wanted = {
             json.loads(line).get("image_path") or json.loads(line)["audio_path"] for line in rows
         }
@@ -452,8 +452,8 @@ def build_workspace(root: Path, name: str, case: dict[str, Any]) -> Path:
         "base_model": {"hf_id": case["model"]} if case["model"] else {},
         "total_steps": config.get("max_steps", 6),
         "resume_from_checkpoint": None,
-        # `--backend unsloth`: LLM betikleri Unsloth arka ucuyla kosar (NVIDIA
-        # host'ta, egitim ortaminda unsloth kuruluyken). Varsayilan `hf`.
+        # `--backend unsloth`: the LLM scripts run with the Unsloth backend (on an NVIDIA
+        # host, with unsloth installed in the training env). Default `hf`.
         "training_backend": BACKEND,
         "output_dir": "/workspace/output",
         "data_dir": "/workspace/data",
@@ -471,13 +471,13 @@ def run_case(root: Path, name: str, case: dict[str, Any]) -> dict[str, Any]:
         "HOME": os.environ.get("HOME", str(root)),
         "WORKSPACE": str(workspace),
         "RUN_ID": f"smoke-{name}",
-        # Konteyner kosularinda minik modeller bir kez insin diye paylasilabilir.
+        # Can be shared in container runs so the tiny models download only once.
         "HF_HOME": os.environ.get("SMOKE_HF_HOME") or str(root / "hf"),
         "PYTHONPATH": str(TRAINING),
         "PYTHONUNBUFFERED": "1",
         "TOKENIZERS_PARALLELISM": "false",
         "PYTORCH_ENABLE_MPS_FALLBACK": "1",
-        # S3 ve platform uclari yok: Reporter bunlari sessizce atlamali.
+        # No S3 and no platform endpoints: Reporter must skip them silently.
     }
     started = time.time()
     result = subprocess.run(
@@ -495,8 +495,8 @@ def run_case(root: Path, name: str, case: dict[str, Any]) -> dict[str, Any]:
         for p in (workspace / "output").rglob("*")
         if p.is_file()
     )
-    # Cikis kodu 0 yetmez: sablonun ACIK ettigi ciktilar gercekten uretilmis
-    # olmali. Ornegin uretim ornekleme sessizce atlanirsa betik yine 0 doner.
+    # Exit code 0 is not enough: the outputs the template turns ON must really be
+    # produced. For example, if generation sampling is skipped silently the script still returns 0.
     missing = [
         expected
         for expected in case.get("expect_dirs", [])
@@ -515,7 +515,7 @@ def run_case(root: Path, name: str, case: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# Egitim arka ucu (hf | unsloth); `--backend` ile secilir.
+# Training backend (hf | unsloth); chosen with `--backend`.
 BACKEND = "hf"
 UNSLOTH_CASES = (
     "llm-sft-lora",
@@ -539,7 +539,7 @@ def main() -> int:
     arguments = [a for a in argv if not a.startswith("--")]
     keep = "--keep" in argv
     if BACKEND == "unsloth" and not arguments:
-        # Unsloth yalnizca LLM LoRA sablonlarinin arka ucudur.
+        # Unsloth is a backend only for the LLM LoRA templates.
         arguments = list(UNSLOTH_CASES)
     names = arguments or list(CASES)
 
@@ -553,7 +553,7 @@ def main() -> int:
         print(f"Egitim ortami yok: {PYTHON}\nKurulum: make setup-training-host")
         return 2
 
-    root = Path("/tmp/mtp-smoke")  # noqa: S108 - gecici test alani
+    root = Path("/tmp/mtp-smoke")  # noqa: S108 - temporary test area
     root.mkdir(parents=True, exist_ok=True)
 
     results = []
@@ -562,7 +562,7 @@ def main() -> int:
         try:
             outcome = run_case(root, name, CASES[name])
         except subprocess.TimeoutExpired as expired:
-            # Kismi cikti kaybolmasin: takilan adim ancak boyle gorulur.
+            # Keep the partial output: it is the only way to see the stuck step.
             partial = "\n".join(
                 (part.decode(errors="replace") if isinstance(part, bytes) else part or "")
                 for part in (expired.stdout, expired.stderr)
@@ -590,7 +590,7 @@ def main() -> int:
         if outcome["exit_code"] != 0:
             print("  --- stderr ---")
             print("  " + outcome["stderr_tail"].replace("\n", "\n  "))
-            # Betik hatayi Reporter olayi olarak stdout'a yazar.
+            # The script writes the error to stdout as a Reporter event.
             if outcome.get("stdout_tail"):
                 print("  --- stdout ---")
                 print("  " + outcome["stdout_tail"].replace("\n", "\n  "))

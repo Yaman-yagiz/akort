@@ -1,8 +1,9 @@
-"""Degerlendirme kosusu iptali: iptal isteginin zamani.
+"""Evaluation run cancellation: the time of the cancel request.
 
-Kuyruktaki kosu istek aninda `cancelled` olur; calisan kosuda yurutucu bu
-alani izler, konteyneri durdurur ve kosuyu `cancelled` kapatir. Durum
-sutunu serbest metindir (kisit yok); yeni deger icin sema degismez.
+A queued run becomes `cancelled` at the moment of the request; for a running run
+the executor watches this field, stops the container and closes the run as
+`cancelled`. The status column is free text (no constraint); the new value needs
+no schema change.
 
 Revision ID: 0032_evaluation_cancel
 """

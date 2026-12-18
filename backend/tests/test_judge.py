@@ -1,17 +1,17 @@
-"""LLM-as-judge: yargic da bir modeldir ve OLCULMELIDIR.
+"""LLM-as-judge: the judge is a model too and MUST BE MEASURED.
 
-Bu ozellik bilincli olarak geciktirilmisti. Gerekcesi soyleydi:
-`exact_match` ve ROUGE-L talimat takibi icin zayif vekiller, o yuzden
-rubrikli puanlama gerekli; ama yargicin urettigi sayinin bir sey olctugu
-VARSAYILAMAZ.
+This feature was deliberately delayed. The reasoning was:
+`exact_match` and ROUGE-L are weak proxies for instruction following, so
+rubric-based scoring is needed; but it CANNOT BE ASSUMED that the number the
+judge produces measures anything.
 
-Bu yuzden uc sart kodda zorunlu:
+So three conditions are enforced in code:
 
-1. **Deterministiklik** - sicaklik ayarlanamaz, ornekleme kapali.
-2. **Kimlik** - model + rubrik + olcek + istem bir parmak izine baglanir;
-   biri degisirse puanlar oncekilerle karsilastirilamaz.
-3. **Gecerlilik** - okunamayan cevap orani, puan dagilimi ve referans
-   kontrolu raporlanir. Ayirt etmeyen yargic ACIKCA isaretlenir.
+1. **Determinism** - temperature cannot be set, sampling is off.
+2. **Identity** - model + rubric + scale + prompt are bound to a fingerprint;
+   if one changes, scores are not comparable with earlier ones.
+3. **Validity** - the unparseable answer rate, score distribution and reference
+   check are reported. A judge that does not discriminate is flagged EXPLICITLY.
 """
 
 from __future__ import annotations
@@ -33,14 +33,14 @@ def _resolve(**overrides):
     return judge.resolve(config, model_ref="Qwen/Qwen2.5-0.5B-Instruct")
 
 
-# --- 1. Deterministiklik ---------------------------------------------------
+# --- 1. Determinism --------------------------------------------------------
 
 
 def test_the_judge_is_deterministic_and_temperature_is_not_configurable() -> None:
-    """Ayni cevap iki kez ayni puani almali.
+    """The same answer must get the same score twice.
 
-    Rastgelelik, iki kez bakilan bir raporun iki farkli sonuc gostermesi
-    demektir. Sicaklik konfigurasyonda YOKTUR; kullanici acamaz.
+    Randomness means a report looked at twice shows two different results.
+    Temperature is NOT in the configuration; the user cannot turn it on.
     """
     resolved = _resolve(temperature=0.9)
     assert resolved["deterministic"] is True
@@ -60,11 +60,11 @@ def test_the_runner_never_samples() -> None:
     assert "do_sample=True" not in block
 
 
-# --- 2. Kimlik -------------------------------------------------------------
+# --- 2. Identity -----------------------------------------------------------
 
 
 def test_the_fingerprint_changes_when_the_judge_changes() -> None:
-    """Yargic degisirse puanlar KARSILASTIRILAMAZ."""
+    """If the judge changes, scores are NOT COMPARABLE."""
     base = _resolve()["fingerprint"]
     assert judge.resolve({"judge": ENABLED}, model_ref="baska/model")["fingerprint"] != base
     assert _resolve(rubric=[RUBRIC[0]])["fingerprint"] != base
@@ -76,15 +76,15 @@ def test_the_fingerprint_is_stable_for_the_same_judge() -> None:
 
 
 def test_the_fingerprint_ignores_irrelevant_settings() -> None:
-    """Olcum biciminde degisiklik yoksa parmak izi degismemeli."""
+    """If the measurement format did not change, the fingerprint must not change."""
     assert _resolve(max_new_tokens=8)["fingerprint"] == _resolve(max_new_tokens=16)["fingerprint"]
 
 
-# --- 3. Yapilandirma dogrulamasi -------------------------------------------
+# --- 3. Configuration validation -------------------------------------------
 
 
 def test_an_enabled_judge_without_a_model_is_refused() -> None:
-    """Sessizce kapatmak, istenen olcumu yapmadan rapor uretmek olurdu."""
+    """Silently turning it off would produce a report without the requested measurement."""
     with pytest.raises(ValidationError) as error:
         judge.resolve({"judge": ENABLED}, model_ref=None)
     assert error.value.code == "judge_model_required"
@@ -105,13 +105,13 @@ def test_a_malformed_rubric_is_refused(rubric: list) -> None:
 
 @pytest.mark.parametrize("scale", [[0, 5], [1, 1], [5, 1], [1, 99], "1-5"])
 def test_an_invalid_scale_is_refused(scale) -> None:
-    """Alt sinir 1: 0 'puanlanamadi' icin ayrilmistir."""
+    """Lower bound 1: 0 is reserved for 'puanlanamadi' (could not be scored)."""
     with pytest.raises(ValidationError):
         _resolve(scale=scale)
 
 
 def test_the_judge_is_refused_on_classification() -> None:
-    """Siniflandirmada dogru/yanlis zaten var; rubrik gurultu olur."""
+    """Classification already has right/wrong; a rubric would be noise."""
     with pytest.raises(ValidationError) as error:
         assert_judge_config("text-classification", {"judge": {**ENABLED, "model_ref": "x"}})
     assert error.value.code == "judge_task_unsupported"
@@ -121,7 +121,7 @@ def test_the_judge_is_allowed_on_generative_tasks() -> None:
     assert assert_judge_config("llm-sft", {"judge": {**ENABLED, "model_ref": "x"}}) is None
 
 
-# --- 4. Gecerlilik ---------------------------------------------------------
+# --- 4. Validity -----------------------------------------------------------
 
 
 def _rows(scores: list[float | None]) -> list[dict]:
@@ -143,7 +143,7 @@ def test_the_summary_reports_uncertainty() -> None:
 
 
 def test_a_judge_that_gives_everyone_the_same_score_is_flagged() -> None:
-    """Yuksek ortalama uretse bile ayirt etmeyen yargic ise yaramaz."""
+    """A judge that does not discriminate is useless even with a high average."""
     summary = score_judge(_rows([5] * 20))
     assert summary is not None
     assert summary["mean"] == 5.0
@@ -159,9 +159,9 @@ def test_a_discriminating_judge_is_not_flagged() -> None:
 
 
 def test_unparsed_answers_are_counted_not_scored_as_zero() -> None:
-    """Sifir 'cok kotu' demek; 'yargic bir sey soylemedi' DEGIL.
+    """Zero means 'very bad'; it does NOT mean 'the judge said nothing'.
 
-    Ikisini karistirmak ortalamayi sessizce asagi ceker.
+    Mixing the two silently drags the average down.
     """
     summary = score_judge(_rows([4, 4, None, None, 4]))
     assert summary is not None
@@ -194,7 +194,7 @@ def test_the_runner_parses_only_in_range_integers() -> None:
 
 
 def test_the_judge_prompt_turns_thinking_off() -> None:
-    """Qwen3 yargic once `<think>` yazar; 8 token puana yetmez (her cagri okunamaz)."""
+    """A Qwen3 judge writes `<think>` first; 8 tokens are too few for a score (all unparseable)."""
     path = (
         __import__("pathlib").Path(__file__).parents[2].joinpath("training/evaluation/evaluate.py")
     )
@@ -217,7 +217,7 @@ def test_the_judge_prompt_turns_thinking_off() -> None:
     local = source[source.index("def _local_completer") :]
     local = local[: local.index("\ndef ", 10)]
     assert "_judge_prompt(tokenizer, text)" in local
-    # Oturumdaki yargic da dusunmeden puanlar (motora sablon degiskeni olarak).
+    # The session judge also scores without thinking (as a template variable to the engine).
     remote = source[source.index("def _session_completer") :]
     remote = remote[: remote.index("\ndef ", 10)]
     assert '"chat_template_kwargs"] = {"enable_thinking": False}' in remote
@@ -225,7 +225,7 @@ def test_the_judge_prompt_turns_thinking_off() -> None:
 
 
 def test_the_reasoning_block_is_not_scored_as_the_answer() -> None:
-    """Qwen3 ince ayari cevabinin basina bos `<think></think>` yazar (Spark, 2026-10-14)."""
+    """A Qwen3 fine-tune starts its answer with an empty `<think></think>` (Spark, 2026-10-14)."""
     path = (
         __import__("pathlib").Path(__file__).parents[2].joinpath("training/evaluation/evaluate.py")
     )
@@ -241,23 +241,23 @@ def test_the_reasoning_block_is_not_scored_as_the_answer() -> None:
         "Cevap: 4",
         "once sunu dusuneyim",
     )
-    # Butce dusunurken bitti: cevap uretilmedi.
+    # The budget ran out while thinking: no answer was produced.
     assert split("<think>uzun bir dusunme") == ("", "uzun bir dusunme")
-    # Dusunme blogu olmayan cevap hic degismez (ortasindaki etiket dahil).
+    # An answer without a thinking block does not change at all (including a tag in the middle).
     assert split("Cevap <think> degil") == ("Cevap <think> degil", None)
     assert source.count("split_reasoning(completion)") == 2, "yerel ve oturum yolu"
 
 
-# --- 5. Guvenilirlik sinyalleri (canli kosudan cikan) ----------------------
+# --- 5. Reliability signals (from the live run) ----------------------------
 
 
 def test_a_high_parse_failure_rate_is_warned_about() -> None:
-    """Canli kosuda gercekten yasandi.
+    """This really happened in a live run.
 
-    qwen2.5-0.5b yargic olarak kullanildiginda 28 ornegin 15'ine
-    okunabilir bir sayi uretemedi. Ortalama 1.27 cikti ama o ortalama
-    veri setini degil, yargicin AYRISTIRABILDIGI azinligi temsil ediyor.
-    Bunu soylemeyen bir rapor yaniltir.
+    With qwen2.5-0.5b as the judge, 15 of 28 examples got no readable number.
+    The average came out as 1.27, but that average represents the minority the
+    judge COULD PARSE, not the dataset.
+    A report that does not say this is misleading.
     """
     summary = score_judge(_rows([4, 5, 3] + [None] * 12))
     assert summary is not None
@@ -267,19 +267,18 @@ def test_a_high_parse_failure_rate_is_warned_about() -> None:
 
 
 def test_a_clean_run_alone_is_not_enough_to_be_called_trustworthy() -> None:
-    """Puanlari temiz olan bir yargic, GECERLI oldugunu kanitlamis olmaz.
+    """A judge with clean scores has not proven that it is VALID.
 
-    Bu test eskiden `trustworthy is True` bekliyordu: okunabilirlik ve
-    ayirt etme gectiyse yargic guvenilir sayiliyordu. Ama olculmeyen
-    seyler vardi - pozisyon yanliligi, referans ayirt etmesi, insan
-    uyumu.
+    This test used to expect `trustworthy is True`: if readability and
+    discrimination passed, the judge was considered trustworthy. But some
+    things were not measured - position bias, reference discrimination,
+    human agreement.
 
-    21 yargic uzerinde yapilan calisma (arXiv 2606.19544), tekrar-testi
-    guvenilirligi >0.95 olan iki URETIM yargicinda ciddi pozisyon
-    yanliligi buldu. Yani gecen testlerin hepsini gecip yine de yanli
-    olmak mumkundur.
+    A study of 21 judges (arXiv 2606.19544) found serious position bias in two
+    PRODUCTION judges with test-retest reliability >0.95. So it is possible to
+    pass all of the tests and still be biased.
 
-    "Olculmedi" ile "gecti" ayni sey degildir; damga bunu soylemelidir.
+    "Not measured" and "passed" are not the same thing; the stamp must say so.
     """
     summary = score_judge(_rows([1, 2, 3, 4, 5] * 6))
     assert summary is not None
@@ -297,10 +296,10 @@ def test_a_clean_run_alone_is_not_enough_to_be_called_trustworthy() -> None:
 
 
 def test_the_stamp_is_derived_from_the_verdict_not_computed_twice() -> None:
-    """Iki yerde tutulan bir durum zamanla ayrisir.
+    """State kept in two places drifts apart over time.
 
-    `trustworthy` ayri bir kosulla hesaplansaydi, hukum degistiginde
-    bayrak eski kalabilirdi - bu depoda tekrar eden hata sinifi.
+    Had `trustworthy` been computed with a separate condition, the flag could
+    stay stale when the verdict changed - a recurring bug class in this repository.
     """
     for scores in ([1, 2, 3, 4, 5] * 6, [3] * 30, [4, 5, 3] + [None] * 12):
         summary = score_judge(_rows(scores))
@@ -309,11 +308,11 @@ def test_the_stamp_is_derived_from_the_verdict_not_computed_twice() -> None:
 
 
 def test_a_constant_criterion_is_named_even_when_the_total_varies() -> None:
-    """Genel ortalama degisken gorunurken tek olcut sabit kalabilir.
+    """A single criterion can stay constant while the overall average looks varied.
 
-    Canli kosuda 'dogruluk' olcutu TUM orneklere 1.0 verdi ama genel
-    ortalama 'aciklik' sayesinde degisken gorundu. O olcut hicbir sey
-    olcmuyordu ve bu, toplam sayiya bakan kisiden gizliydi.
+    In a live run the 'dogruluk' criterion gave 1.0 to ALL examples, but the overall
+    average looked varied thanks to 'aciklik'. That criterion measured nothing,
+    and this was hidden from anyone looking at the total.
     """
     rows = []
     for index, aciklik in enumerate([1, 2, 3, 4, 5, 4, 3, 2]):

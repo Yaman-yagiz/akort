@@ -27,7 +27,7 @@ set -Eeuo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-# --- Cikti ------------------------------------------------------------------
+# --- Output -----------------------------------------------------------------
 
 if [[ -t 1 ]]; then
   BOLD=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; GREEN=$'\033[32m'
@@ -44,7 +44,7 @@ fail()  { printf '\n%sERROR:%s %s\n\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 
 trap 'fail "Unexpected error (line $LINENO). See the output above."' ERR
 
-# --- Secenekler -------------------------------------------------------------
+# --- Options ----------------------------------------------------------------
 
 MODE="up"; REQUESTED_PROFILE=""; EXPOSURE_ARGS=(); TLS_ARGS=(); DEV=0; SEED=1; FRESH=0
 
@@ -70,11 +70,11 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-# Katmanlari (gpu, spark, hostworker, datadir...) profil secer: tek kaynak
-# scripts/compose.sh. `make` hedefleri ve yedek/geri yukleme de onu kullanir.
+# The profile picks the layers (gpu, spark, hostworker, datadir...): single source
+# scripts/compose.sh. `make` targets and backup/restore use it too.
 dc() { AKORT_DEV="$DEV" ./scripts/compose.sh "$@"; }
 
-# --- Onkosullar -------------------------------------------------------------
+# --- Prerequisites ----------------------------------------------------------
 
 require_prerequisites() {
   step "Checking prerequisites"
@@ -95,10 +95,10 @@ require_prerequisites() {
   fi
 
   if [[ "$PROFILE" == "nvidia" || "$PROFILE" == "spark" ]]; then
-    # GPU'yu `--gpus` ve compose'un cihaz istegi alir; ikisi de NVIDIA Container
-    # Toolkit'in OCI kancasiyla calisir. Docker'a ayrica `nvidia` calisma zamani
-    # kaydi gerekmez: DGX OS 7.4 (Spark) toolkit'i kayitsiz kurar ve GPU
-    # konteynerde gorunur (2026-10-14). Kayit ya da kanca yeterlidir.
+    # The GPU is taken by `--gpus` and by compose's device request; both work through
+    # the NVIDIA Container Toolkit's OCI hook. Docker does not also need an `nvidia`
+    # runtime registration: DGX OS 7.4 (Spark) installs the toolkit unregistered and the
+    # GPU is visible in the container (2026-10-14). Registration or the hook is enough.
     if docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q nvidia; then
       ok "NVIDIA container runtime ready"
     elif command -v nvidia-container-runtime-hook >/dev/null 2>&1; then
@@ -115,7 +115,7 @@ require_prerequisites() {
     fail "The spark profile is for aarch64 (NVIDIA DGX Spark); this machine: $(uname -m)."
   fi
 
-  # macOS'ta Docker ayri bir Linux VM'inde calisir: GPU gecisi YOKTUR.
+  # On macOS Docker runs in a separate Linux VM: there is NO GPU passthrough.
   if [[ "$(uname -s)" == "Darwin" && "$PROFILE" != "mac" && "$PROFILE" != "demo" ]]; then
     fail "The '$PROFILE' profile does not run on macOS; choose --mac (training on the host) or --demo."
   fi
@@ -123,7 +123,7 @@ require_prerequisites() {
 
 # --- .env -------------------------------------------------------------------
 
-# Istenen profil bu makinede calisabilir mi: .env'e YAZMADAN once denetlenir.
+# Can the requested profile run on this machine: checked BEFORE writing to .env.
 check_requested_profile() {
   case "$REQUESTED_PROFILE" in
     spark)
@@ -147,7 +147,7 @@ ensure_env() {
   local args=() output line
   [[ -n "$REQUESTED_PROFILE" ]] && args+=(--profile "$REQUESTED_PROFILE")
   args+=(${EXPOSURE_ARGS[@]+"${EXPOSURE_ARGS[@]}"} ${TLS_ARGS[@]+"${TLS_ARGS[@]}"})
-  # Surec ikamesi hata kodunu yutardi: cikti once alinir, hata acikca durdurur.
+  # Process substitution would swallow the exit code: output is captured first, so an error stops.
   output="$(./scripts/init_env.sh ${args[@]+"${args[@]}"} 2>&1)" || fail "$output"
   while IFS= read -r line; do [[ -n "$line" ]] && info "$line"; done <<<"$output"
   PROFILE="$(./scripts/compose.sh --print-profile)"
@@ -161,7 +161,7 @@ ensure_env() {
   ok "Profile: $PROFILE (layers: $layers)"
 }
 
-# Ayni anahtar iki kez tanimliysa SONUNCUSU gecerlidir (compose ve pydantic gibi).
+# If the same key is defined twice, the LAST one wins (like compose and pydantic).
 env_value() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- || true; }
 
 tls_dir() {
@@ -169,7 +169,7 @@ tls_dir() {
   printf '%s' "${dir:-volumes/tls}"
 }
 
-# URL: semanin varsayilan portu (80/443) yazilmaz.
+# URL: the scheme's default port (80/443) is not written.
 web_url() {
   local host; host="$(env_value AKORT_PUBLIC_HOST)"; host="${host:-localhost}"
   local port
@@ -182,9 +182,9 @@ web_url() {
   fi
 }
 
-# TLS aciksa sertifika her baslatmada denetlenir: yoksa, adi kapsamiyorsa ya da
-# 30 gunden az omru kaldiysa yenilenir (kurum ici CA). Kurumun kendi
-# sertifikasina dokunulmaz; sorun varsa uyarilir.
+# With TLS on, the certificate is checked on every start: renewed if missing, if it
+# does not cover the name or if it has less than 30 days left (in-house CA). The
+# organisation's own certificate is never touched; a problem only gives a warning.
 ensure_certs() {
   [[ "$(env_value AKORT_TLS)" == 1 ]] || return 0
   step "Checking the TLS certificate"
@@ -198,7 +198,7 @@ ensure_certs() {
   fi
 }
 
-# --- Servisler --------------------------------------------------------------
+# --- Services ---------------------------------------------------------------
 
 start_services() {
   if [[ $FRESH -eq 1 ]]; then
@@ -211,9 +211,9 @@ start_services() {
     ok "Volumes deleted"
   fi
 
-  # Worker yeniden baslarsa kosan is konteyneri durdurulur (SIGTERM, iptal
-  # checkpoint'i) ve is kapanir: sahipsiz konteyner birakilmaz
-  # (backend/app/workers/supervision.py). Once sorulur.
+  # If a worker restarts, the running job container is stopped (SIGTERM, cancel
+  # checkpoint) and the job is closed: no orphan container is left
+  # (backend/app/workers/supervision.py). The user is asked first.
   local running
   running="$(docker ps --filter label=akort.run_id --format '{{.Names}}' 2>/dev/null || true)"
   if [[ -n "$running" ]]; then
@@ -239,16 +239,16 @@ wait_for_health() {
   local deadline=$((SECONDS + 240)) body="" code="000" reply="" down=0
 
   while (( SECONDS < deadline )); do
-    # `-f` YOK: 503'te govde hangi bagimliligin hazir olmadigini soyler.
-    # Eskiden `curl -f` govdeyi atiyor, "Son yanit: <bos>" yaziliyordu (GitHub #1).
+    # NO `-f`: on 503 the body says which dependency is not ready.
+    # `curl -f` used to drop the body and print "Son yanit: <bos>" (GitHub #1).
     reply="$(curl -sS --max-time 5 -w '\n%{http_code}' \
       "http://localhost:${api_port}/health/ready" 2>/dev/null || true)"
     code="${reply##*$'\n'}"; body="${reply%$'\n'*}"
     [[ "$code" =~ ^[0-9]{3}$ ]] || { code="000"; body=""; }
     if [[ "$code" == 200 ]] && grep -q '"status":"ready"' <<<"$body"; then
       ok "API ready"
-      # Hangi alt sistemin hazir oldugunu tek tek yaz: "ready" degilse
-      # hangisinin dustugunu aramak zorunda kalmayin.
+      # Print each subsystem's readiness one by one: if it is not "ready",
+      # nobody has to hunt for the one that failed.
       python3 - "$body" <<'PY' 2>/dev/null || true
 import json, sys
 for name, healthy in (json.loads(sys.argv[1]).get("checks") or {}).items():
@@ -256,8 +256,8 @@ for name, healthy in (json.loads(sys.argv[1]).get("checks") or {}).items():
 PY
       return 0
     fi
-    # API konteyneri calismiyorsa (cikti, yeniden basliyor) 240 sn beklemenin
-    # anlami yok: ~15 sn ust uste calismiyorsa hemen teshise gec.
+    # If the API container is not running (exited, restarting), waiting 240 s is
+    # pointless: after ~15 s in a row without it, go straight to diagnosis.
     if [[ -z "$(dc ps -q --status running api 2>/dev/null || true)" ]]; then
       down=$((down + 1))
       (( down < 5 )) || break
@@ -287,14 +287,14 @@ PY
   fail "Could not confirm that the install started."
 }
 
-# Web (nginx) tarayicinin gordugu adresten; TLS'te kurum ici CA ile dogrulanir.
+# Web (nginx) from the address the browser sees; with TLS, verified with the in-house CA.
 wait_for_web() {
   local url curl_args=(-fsS --max-time 5) ca deadline=$((SECONDS + 60))
   if [[ "$(env_value AKORT_TLS)" == 1 ]]; then
     local port; port="$(env_value WEB_TLS_PORT)"; port="${port:-443}"
     url="https://localhost:${port}/nginx-health"
     ca="$(tls_dir)/ca/ca.crt"
-    # Kurumun kendi sertifikasi localhost'u kapsamayabilir: yalnizca erisim denetlenir.
+    # The organisation's own certificate may not cover localhost: only access is checked.
     if [[ -s "$ca" ]] && openssl verify -CAfile "$ca" "$(tls_dir)/server/server.crt" >/dev/null 2>&1; then
       curl_args+=(--cacert "$ca")
     else
@@ -318,7 +318,7 @@ wait_for_web() {
 
 run_migrations() {
   step "Upgrading the database schema"
-  # Sema YALNIZCA Alembic ile degisir (create_all yoktur).
+  # The schema changes ONLY through Alembic (there is no create_all).
   dc exec -T api alembic upgrade head >/dev/null
   ok "Alembic: $(dc exec -T api alembic current 2>/dev/null | tail -1)"
 }
@@ -401,7 +401,7 @@ print_summary() {
   printf '  %sTo stop: ./run.sh --stop%s\n\n' "$DIM" "$RESET"
 }
 
-# --- Modlar -----------------------------------------------------------------
+# --- Modes ------------------------------------------------------------------
 
 case "$MODE" in
   stop)

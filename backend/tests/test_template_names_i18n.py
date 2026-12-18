@@ -1,8 +1,9 @@
-"""Her sablonun arayuzde cevrilmis bir adi var (tr ve en).
+"""Every template has a translated name in the UI (tr and en).
 
-Sunucu adi ASCII Turkce'dir ("Metin Siniflandirma"); arayuz adi
-`trainingForm.templateNames.<key>` cevirisinden gosterir. Yeni sablonun
-cevirisi unutulursa ad iki dilde de ASCII Turkce kalirdi.
+The server name is ASCII Turkish ("Metin Siniflandirma"); the UI shows the
+name from the `trainingForm.templateNames.<key>` translation. If a new
+template's translation were forgotten, the name would stay ASCII Turkish in
+both languages.
 """
 
 from __future__ import annotations

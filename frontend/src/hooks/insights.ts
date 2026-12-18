@@ -4,12 +4,13 @@ import { api } from '@/lib/api'
 import type { DashboardData, NavPulse, Uuid } from '@/lib/types'
 
 /**
- * Menu rozetleri ve kenar cubugu nabzi icin TEK hafif sorgu.
+ * ONE light query for the menu badges and the sidebar pulse.
  *
- * Eskiden kenar cubugu her 10 saniyede tam altyapi ozetini (dugumler,
- * telemetri, host ajani) cekiyordu. Artik rozetler (calisan is, bekleyen
- * onay) ve nabiz (disk, VRAM, kuyruk) ayni kucuk yanittan gelir. Sekme
- * arka plandayken yoklama durur (react-query varsayilani).
+ * The sidebar used to fetch the full infrastructure summary (nodes,
+ * telemetry, host agent) every 10 seconds. Now the badges (running jobs,
+ * pending approvals) and the pulse (disk, VRAM, queue) come from the same
+ * small response. Polling stops while the tab is in the background
+ * (react-query default).
  */
 export function useNavPulse(projectId: Uuid | null | undefined) {
   return useQuery({
@@ -21,8 +22,8 @@ export function useNavPulse(projectId: Uuid | null | undefined) {
 }
 
 /**
- * Panel verisi. Calisan is varken sik, yokken seyrek yoklanir: bos bir
- * laboratuvarda her 15 saniyede agir bir ozet sorgusu gereksizdi.
+ * Dashboard data. Polled often while a job is running, rarely otherwise: a
+ * heavy summary query every 15 seconds was unnecessary in an idle lab.
  */
 export function useDashboardLive(projectId: Uuid | null | undefined) {
   return useQuery({

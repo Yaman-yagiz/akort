@@ -15,14 +15,14 @@ import { ApiError } from '@/lib/api'
 import type { Uuid } from '@/lib/types'
 
 /**
- * Datasheet: veri setinin OLCULEN ve BEYAN EDILEN yarilari, yan yana
- * ama ayri.
+ * Datasheet: the MEASURED and DECLARED halves of the dataset, side by side
+ * but separate.
  *
- * Olculen yari (satir sayisi, split, sizinti taramasi, sinif dengesi)
- * platformun kaydidir ve duzenlenemez. Beyan edilen yari (amac, koken,
- * riza, kisisel veri, bilinen eksikler) insanin cevabidir. Ek XI 2(c)
- * ikisini de ister; birini digerinin yerine koymak, beyan edilen bir
- * seyi olculmus gibi sunmak olurdu.
+ * The measured half (row count, split, leakage scan, class balance) is the
+ * platform's record and cannot be edited. The declared half (purpose, origin,
+ * consent, personal data, known gaps) is the human's answer. Annex XI 2(c)
+ * asks for both; putting one in place of the other would present something
+ * declared as if it were measured.
  */
 export function DatasheetTab({ datasetId }: { datasetId: Uuid }) {
   const { t } = useTranslation()
@@ -93,7 +93,7 @@ export function DatasheetTab({ datasetId }: { datasetId: Uuid }) {
         title={t('datasheet.declared')}
         questionnaire={data}
         saving={update.isPending}
-        // Sonuc form'a doner: reddedilirse yazilan cevaplar formda kalir.
+        // The result returns to the form: if rejected, the typed answers stay in the form.
         onSave={(answers) =>
           update.mutateAsync(answers).then(
             () => toast('ok', t('questionnaire.saved')),

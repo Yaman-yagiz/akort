@@ -26,18 +26,18 @@ function axisFormatter(options: Intl.NumberFormatOptions): Intl.NumberFormat {
 }
 
 function scientific(value: number, digits: number): string {
-  // "1.2E15" -> "1.2e15" (tr: "1,2e15"): kucuk harf eksende daha az yer tutar.
+  // "1.2E15" -> "1.2e15" (tr: "1,2e15"): lowercase takes less room on the axis.
   return axisFormatter({ notation: 'scientific', maximumFractionDigits: digits })
     .format(value)
     .replace('E', 'e')
 }
 
 /**
- * Eksen etiketi: buyuk ve cok kucuk sayilar kisaltilir.
+ * Axis label: very large and very small numbers are shortened.
  *
- * `train/total_flos` (~1e15) `formatDecimal(value, 3)` ile
- * "1.000.000.000.000.000,000" oluyor, 56 piksellik eksende ".000,00" diye
- * kesiliyordu. Etiket en fazla ~6 karakter kalir.
+ * `train/total_flos` (~1e15) became "1.000.000.000.000.000,000" with
+ * `formatDecimal(value, 3)` and was cut to ".000,00" on the 56-pixel axis.
+ * The label stays at most ~6 characters.
  */
 export function formatAxisNumber(value: number): string {
   if (!Number.isFinite(value)) return '—'
@@ -49,7 +49,7 @@ export function formatAxisNumber(value: number): string {
   }).format(value)
 }
 
-/** Ipucu ve tek nokta degeri: hassas ama okunur (buyuk sayida bilimsel gosterim). */
+/** Tooltip and single-point value: precise but readable (scientific notation for large numbers). */
 export function formatMetricNumber(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   if (Math.abs(value) >= 1e6) return scientific(value, 3)
@@ -57,25 +57,26 @@ export function formatMetricNumber(value: number | null | undefined): string {
 }
 
 /**
- * Seri basina cizilen en fazla nokta. Grafik ~1000 piksel genisliginde;
- * fazlasi gorunmez ama her render'da Recharts'a (SVG) yuk olur. Sunucu zaten
- * seyreltilmis seri gonderir (`max_points`); canli akisla uzayan seri burada
- * ayni kuralla (min/max, ilk/son nokta dahil) kirpilir.
+ * Maximum number of points drawn per series. The chart is ~1000 pixels wide;
+ * more points are invisible but load Recharts (SVG) on every render. The
+ * server already sends a downsampled series (`max_points`); a series that grows
+ * with the live stream is trimmed here with the same rule (min/max, first/last
+ * point included).
  */
 export const MAX_CHART_POINTS = 1200
 
 /**
- * Seri kimligi paleti: sabit sirada, DONGUSEL DEGIL.
+ * Series identity palette: fixed order, NOT CYCLIC.
  *
- * Eskiden durum renkleri (ok/warn/danger) seri kimligi olarak
- * kullaniliyordu ve palet dongusel tekrar ediyordu. Dogrulayici iki
- * temada da dusuruyordu (acik temada mavi ile turkuaz normal gorusle
- * bile ayirt edilemiyordu: dE 14.3 < 15). Yeni palet iki temada da
- * gecer; renk degerleri `index.css` icinde tema basina tanimli.
+ * The status colours (ok/warn/danger) used to serve as series identity and
+ * the palette repeated cyclically. The validator failed it in both themes
+ * (in the light theme blue and teal could not be told apart even with
+ * normal vision: dE 14.3 < 15). The new palette passes in both themes; the
+ * colour values are defined per theme in `index.css`.
  */
 const SERIES_COLORS = Array.from({ length: 8 }, (_, index) => `hsl(var(--series-${index + 1}))`)
 
-/** Sekizden fazla seri: renk TEKRARLANMAZ, son yuva "diger" icin notr kalir. */
+/** More than eight series: colours are NOT REPEATED, the last slot stays neutral for "other". */
 export function seriesColor(index: number): string {
   return SERIES_COLORS[index] ?? 'hsl(var(--ink-faint))'
 }
@@ -102,16 +103,16 @@ export function mergeSeries(series: ChartSeries[]): ChartRow[] {
       if (row === undefined) {
         row = { step: point.step }
         byStep.set(point.step, row)
-        // Tek seri ya da seriler ayni adimlarda ilerliyorsa ekleme sirasi zaten
-        // artan adim sirasidir; o durumda siralama atlanir.
+        // With a single series, or when the series advance on the same steps, insertion
+        // order is already ascending step order; sorting is skipped in that case.
         if (point.step < lastStep) ordered = false
         lastStep = point.step
       }
       if (point.step < previous) ordered = false
       previous = point.step
-      // Ayni adimda ikinci bir deger (canli akista tekrar gelen nokta ya da
-      // eski kosucularin son adima yazdigi en iyi checkpoint olcumu) o adimin
-      // olcumunun yerine gecmez: ilk deger kalir.
+      // A second value at the same step (a point repeated by the live stream, or the
+      // best-checkpoint measurement that old runners wrote to the last step) does not
+      // replace that step's measurement: the first value stays.
       if (row[item.key] === undefined) row[item.key] = point.value
     }
   }
@@ -119,7 +120,7 @@ export function mergeSeries(series: ChartSeries[]): ChartRow[] {
   return ordered ? rows : rows.sort((a, b) => a.step - b.step)
 }
 
-/** Seri basina en fazla `maxPoints` nokta (min/max kovalari; ilk/son dahil). */
+/** At most `maxPoints` points per series (min/max buckets; first/last included). */
 export function limitSeries(series: ChartSeries[], maxPoints = MAX_CHART_POINTS): ChartSeries[] {
   return series.map((item) =>
     item.points.length <= maxPoints
@@ -128,14 +129,14 @@ export function limitSeries(series: ChartSeries[], maxPoints = MAX_CHART_POINTS)
   )
 }
 
-/** Bu kadar ya da daha az olcumlu seri seyrek sayilir. */
+/** A series with this many measurements or fewer counts as sparse. */
 export const SPARSE_POINTS = 24
 
 /**
- * Seyrek seriler (degerlendirme her N adimda bir) noktalariyla ve duz
- * cizgiyle cizilir. Uc olcum arasina yumusak bir egri cekmek, olculmemis ara
- * degerler varmis gibi okunuyordu; tek noktali seri ise cizgi olarak hic
- * gorunmez.
+ * Sparse series (evaluation every N steps) are drawn with their points and
+ * straight lines. A smooth curve through three measurements read as if there
+ * were unmeasured values in between; a single-point series does not show as a
+ * line at all.
  */
 export function needsDots(series: ChartSeries): boolean {
   return series.points.length <= SPARSE_POINTS
@@ -152,11 +153,11 @@ export function MetricChart({
   xLabel?: string
   logScale?: boolean
 }) {
-  // Birlestirme yalnizca seri degisince yapilir; eskiden her render'da (tema,
-  // tooltip, ust bilesen) tum noktalar yeniden siralaniyordu.
+  // Merging happens only when the series change; previously all points were re-sorted
+  // on every render (theme, tooltip, parent component).
   const data = useMemo(() => mergeSeries(limitSeries(series)), [series])
   if (data.length === 0) return null
-  // Tum veri tek adimdaysa eksen araligi sifir olur ve nokta cizilmez.
+  // If all data is on a single step the axis range is zero and the point is not drawn.
   const only = data.length === 1 ? data[0]!.step : null
 
   return (

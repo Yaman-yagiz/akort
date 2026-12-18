@@ -1,11 +1,11 @@
-"""Olcum belirsizliginin raporlanmasi.
+"""Reporting measurement uncertainty.
 
-Gercek sikayet: platform `accuracy: 0.882353, support: 51` yaziyordu.
-51 ornekte bu degerin %95 araligi [0.766, 0.945] - alti ondalik basamakla
-yazilan bir sayinin belirsizligi +-8.9 puandi.
+Real complaint: the platform wrote `accuracy: 0.882353, support: 51`.
+With 51 samples the 95% interval of this value is [0.766, 0.945] - a number
+written with six decimal places had an uncertainty of +-8.9 points.
 
-Daha agiri promote kapisiydi: iki modeli bu sayilarla karsilastirip
-"iyi" diyordu. 51 ornekte 0.85 ile 0.90 ayirt EDILEMEZ.
+Worse was the promote gate: it compared two models with these numbers and
+called one "good". With 51 samples 0.85 and 0.90 CANNOT be distinguished.
 """
 
 from __future__ import annotations
@@ -13,11 +13,11 @@ from __future__ import annotations
 import pytest
 from app.services import uncertainty as unc
 
-# --- Wilson araligi ----------------------------------------------------
+# --- Wilson interval ---------------------------------------------------
 
 
 def test_reported_accuracy_carries_nine_points_of_uncertainty() -> None:
-    """Sikayetin kendisi: 51 ornekte 0.882 ne kadar kesin?"""
+    """The complaint itself: how precise is 0.882 with 51 samples?"""
     low, high = unc.wilson_interval(45, 51)  # 45/51 = 0.882
     assert low == pytest.approx(0.766, abs=0.01)
     assert high == pytest.approx(0.945, abs=0.01)
@@ -26,7 +26,7 @@ def test_reported_accuracy_carries_nine_points_of_uncertainty() -> None:
 
 
 def test_interval_narrows_as_samples_grow() -> None:
-    """Daha cok ornek -> daha dar aralik. Beklenen temel davranis."""
+    """More samples -> a narrower interval. The expected basic behaviour."""
     widths = []
     for n in (50, 200, 1000, 5000):
         low, high = unc.wilson_interval(int(0.88 * n), n)
@@ -35,14 +35,14 @@ def test_interval_narrows_as_samples_grow() -> None:
 
 
 def test_interval_stays_inside_zero_one() -> None:
-    """Wald araligi p=1'de [1,1] verir ve p=0.99'da 1'i asar; Wilson asmaz."""
+    """The Wald interval gives [1,1] at p=1 and exceeds 1 at p=0.99; Wilson does not."""
     for successes, total in ((10, 10), (0, 10), (99, 100)):
         low, high = unc.wilson_interval(successes, total)
         assert 0.0 <= low <= high <= 1.0
 
 
 def test_perfect_score_still_has_uncertainty() -> None:
-    """10/10 dogru, gercek dogruluk 1.0 DEMEK DEGILDIR."""
+    """10/10 correct DOES NOT MEAN the true accuracy is 1.0."""
     low, high = unc.wilson_interval(10, 10)
     assert low < 0.8, "kusursuz skorda bile alt sinir 1.0 olamaz"
     assert high == 1.0
@@ -56,17 +56,17 @@ def test_empty_sample_returns_zero_width() -> None:
 
 
 def test_bootstrap_brackets_the_point_estimate() -> None:
-    items = [{"v": 1.0}] * 80 + [{"v": 0.0}] * 20  # ortalama 0.8
+    items = [{"v": 1.0}] * 80 + [{"v": 0.0}] * 20  # mean 0.8
     interval = unc.bootstrap_ci(items, lambda sample: sum(i["v"] for i in sample) / len(sample))
     assert interval is not None
     assert interval[0] < 0.8 < interval[1]
 
 
 def test_bootstrap_is_deterministic() -> None:
-    """Ayni tahminler ayni araligi vermeli.
+    """The same estimates must give the same interval.
 
-    Aksi halde iki kez bakilan bir rapor iki farkli sayi gosterir ve
-    guven vermez.
+    Otherwise a report looked at twice shows two different numbers and
+    inspires no confidence.
     """
     items = [{"v": float(i % 3)} for i in range(120)]
     metric = lambda sample: sum(i["v"] for i in sample) / len(sample)  # noqa: E731
@@ -74,25 +74,25 @@ def test_bootstrap_is_deterministic() -> None:
 
 
 def test_bootstrap_refuses_tiny_samples() -> None:
-    """Tek ornekten aralik uretmek anlamsizdir; None doner."""
+    """Producing an interval from a single sample is meaningless; returns None."""
     assert unc.bootstrap_ci([{"v": 1.0}], lambda s: s[0]["v"]) is None
 
 
 def test_bootstrap_returns_none_when_metric_is_undefined() -> None:
-    """Metrik orneklerin cogunda tanimsizsa aralik UYDURULMAZ."""
+    """If the metric is undefined for most samples, the interval is NOT MADE UP."""
     items = [{"v": 1.0}] * 10
     assert unc.bootstrap_ci(items, lambda _s: None) is None
 
 
-# --- Ayirt edilebilirlik -----------------------------------------------
+# --- Distinguishability ------------------------------------------------
 
 
 def test_fifty_samples_cannot_separate_five_points() -> None:
-    """Sikayetin ikinci yarisi: kapi gurultuyu karsilastiriyordu.
+    """The second half of the complaint: the gate was comparing noise.
 
-    51 ornekte %80 gucle ayirt edilebilen en kucuk fark ~0.20'dir - yani
-    yaklasik YIRMI PUAN. Bu gold set'te 0.85 ile 0.90 arasindaki fark
-    olculemez.
+    With 51 samples the smallest difference distinguishable at 80% power is
+    ~0.20 - that is, about TWENTY POINTS. On this gold set the difference
+    between 0.85 and 0.90 cannot be measured.
     """
     detectable = unc.minimum_detectable_difference(51)
     assert detectable is not None
@@ -100,11 +100,11 @@ def test_fifty_samples_cannot_separate_five_points() -> None:
 
 
 def test_eight_hundred_samples_can() -> None:
-    """Bes puanlik bir farki %80 gucle ayirt etmek ~800 ornek ister.
+    """Distinguishing a five-point difference at 80% power needs ~800 samples.
 
-    Not: yalnizca ISTATISTIKSEL ANLAMLILIK arayan (guc gozetmeyen) bir
-    hesap ~500 der. Buradaki esik daha katidir cunku "farki gercekten
-    yakalama olasiligi" da sarttir.
+    Note: a calculation that only looks for STATISTICAL SIGNIFICANCE (ignoring
+    power) says ~500. The threshold here is stricter because "the probability
+    of actually catching the difference" is also required.
     """
     assert unc.minimum_detectable_difference(800) <= 0.05
     assert unc.minimum_detectable_difference(500) > 0.05
@@ -116,7 +116,7 @@ def test_detectable_difference_shrinks_with_samples() -> None:
     assert values == sorted(values, reverse=True)  # type: ignore[type-var]
 
 
-# --- Ozet ve bicimleme -------------------------------------------------
+# --- Summary and formatting --------------------------------------------
 
 
 def test_summary_flags_small_gold_sets() -> None:
@@ -130,6 +130,6 @@ def test_summary_does_not_flag_large_gold_sets() -> None:
 
 
 def test_summary_drops_missing_intervals() -> None:
-    """Hesaplanamayan aralik rapora BOS olarak girmez."""
+    """An interval that cannot be computed does not enter the report as EMPTY."""
     summary = unc.summarize(sample_count=100, intervals={"a": (0.1, 0.2), "b": None})
     assert set(summary["intervals"]) == {"a"}

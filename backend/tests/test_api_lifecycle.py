@@ -1,14 +1,14 @@
-"""Model yasam dongusunun eksik halkalari: kosudan versiyon, degerlendirme listesi.
+"""Missing links of the model lifecycle: version from a run, evaluation list.
 
-Arayuzde "Versiyon olustur" ve "Degerlendirme baslat" diyaloglari eklendi.
-Bu testler o diyaloglarin dayandigi sunucu davranisini sabitler:
+"Create version" and "Start evaluation" dialogs were added to the UI.
+These tests pin the server behaviour those dialogs rely on:
 
-  - Egitimden once model adi yazilmamis bir kosu da versiyona donusebilir
-    (`model_name` ile model kosunun sablonundan olusturulur).
-  - Kosu, model ve checkpoint AYNI yere ait olmali; baska bir projenin
-    kosusu/checkpoint'i bir modele baglanamaz.
-  - Degerlendirme listesi neyin degerlendirildigini (versiyon adi) ve
-    sonucu (baslik metrigi) tasir.
+  - A run with no model name written before training can also become a version
+    (with `model_name` the model is created from the run's template).
+  - Run, model and checkpoint must belong to the SAME place; another project's
+    run/checkpoint cannot be bound to a model.
+  - The evaluation list carries what was evaluated (version name) and the
+    result (headline metric).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.integration, requires_docker]
 async def _completed_run_without_model(
     project_id: uuid.UUID, base_model_id: Any, *, template_key: str = "text-classification"
 ) -> dict[str, str]:
-    """Egitimden once model adi YAZILMAMIS tamamlanmis bir kosu, iki checkpoint'le."""
+    """A completed run with NO model name written before training, with two checkpoints."""
     from app.db.base import utcnow
     from app.db.session import session_scope
     from app.models.enums import JobStatus, TrainingStage
@@ -101,7 +101,7 @@ async def _other_project(client: Any, headers: dict[str, str]) -> uuid.UUID:
 async def test_version_from_run_without_model_creates_the_model(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Model adi egitimden once yazilmamis olsa da kosu registry'ye girer."""
+    """The run enters the registry even if no model name was written before training."""
     project_id = seeded["project_id"]
     run = await _completed_run_without_model(project_id, seeded["base_model_id"])
     name = f"sonradan-{uuid.uuid4().hex[:6]}"
@@ -114,7 +114,7 @@ async def test_version_from_run_without_model_creates_the_model(
     assert response.status_code == 201, response.text
     version = response.json()
     assert version["version_no"] == 1
-    # Checkpoint verilmezse en iyi checkpoint secilir.
+    # Without a checkpoint the best checkpoint is picked.
     assert version["source_checkpoint_id"] == run["best_checkpoint_id"]
 
     model = (
@@ -122,12 +122,12 @@ async def test_version_from_run_without_model_creates_the_model(
             f"/api/v1/models/{version['fine_tuned_model_id']}", headers=researcher_headers
         )
     ).json()
-    # Ad kirpilir; gorev tipi ve taban model KOSUDAN gelir, uydurulmaz.
+    # The name is trimmed; task type and base model come FROM THE RUN, not invented.
     assert model["name"] == name
     assert model["task_type"] == "text-classification"
     assert model["base_model_id"] == str(seeded["base_model_id"])
 
-    # Ayni ad ikinci kez: yeni model degil, AYNI modelin ikinci versiyonu.
+    # The same name a second time: not a new model, the second version of the SAME model.
     again = await client.post(
         "/api/v1/model-versions",
         json={
@@ -177,7 +177,7 @@ async def test_version_create_requires_exactly_one_model_reference(
 async def test_checkpoint_must_belong_to_the_run(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Baska bir kosunun checkpoint'i versiyona baglanamaz."""
+    """Another run's checkpoint cannot be bound to a version."""
     project_id = seeded["project_id"]
     first = await _completed_run_without_model(project_id, seeded["base_model_id"])
     second = await _completed_run_without_model(project_id, seeded["base_model_id"])
@@ -228,7 +228,7 @@ async def test_deleted_checkpoint_is_refused(
 async def test_model_of_another_project_is_refused(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Kosu A projesinde, model B projesinde: baglanamaz."""
+    """Run in project A, model in project B: cannot be bound."""
     other = await _other_project(client, researcher_headers)
     foreign_model = await client.post(
         "/api/v1/models",
@@ -254,7 +254,7 @@ async def test_model_of_another_project_is_refused(
 async def test_registry_filters_by_source_run(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Kosu detayindaki "Sonraki adim" seridi kosunun versiyonunu boyle bulur."""
+    """This is how the "Next step" strip in the run detail finds the run's version."""
     project_id = seeded["project_id"]
     run = await _completed_run_without_model(project_id, seeded["base_model_id"])
     other = await _completed_run_without_model(project_id, seeded["base_model_id"])
@@ -282,7 +282,7 @@ async def test_registry_filters_by_source_run(
 async def test_evaluation_list_names_the_version_and_its_headline(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Liste neyin degerlendirildigini ve sonucu soyler; kapiyla ayni metrik."""
+    """The list says what was evaluated and the result; same metric as the gate."""
     from app.db.session import session_scope
     from app.models.enums import EvaluationStatus
     from app.models.evaluation import EvaluationRun
@@ -292,8 +292,8 @@ async def test_evaluation_list_names_the_version_and_its_headline(
     project_id = seeded["project_id"]
     created = await _make_real_run(project_id, {"eval/f1_macro": 0.8})
     suite_id = await _gold_suite_with_result(project_id, created["version_id"], 0.77)
-    # Kuyrukta bekleyen bir degerlendirmenin sonucu yoktur: baslik metrigi
-    # uydurulmaz, bos doner.
+    # A queued evaluation has no result: the headline metric is not
+    # invented, it comes back empty.
     async with session_scope() as session:
         session.add(
             EvaluationRun(
@@ -334,7 +334,7 @@ async def test_evaluation_list_names_the_version_and_its_headline(
 async def test_evaluating_a_version_of_another_project_is_refused(
     client: Any, researcher_headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
-    """Erisiminiz olan bir setle baska projenin versiyonu degerlendirilemez."""
+    """With a set you can access, another project's version cannot be evaluated."""
     from .test_api_registry import _gold_suite_with_result, _make_real_run
 
     project_id = seeded["project_id"]

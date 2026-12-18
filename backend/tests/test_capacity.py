@@ -1,9 +1,9 @@
-"""Donanim kapasite hesaplayicisi testleri (Bolum 8 + istek 5).
+"""Tests for the hardware capacity calculator (Section 8 + request 5).
 
-Hesaplayicinin isi tek cumlede: "bu makinede bu model egitilebilir mi,
-cikarim yapilabilir mi, hangi quantization ile?" Yanlis 'evet' demek,
-kullaniciya saatler suren bir OOM hazirlamak demektir; bu yuzden testler
-bilinen dogru sonuclari (Bolum 2.1 gerceklik tablosu) sabitler.
+The calculator's job in one sentence: "can this model be trained on this
+machine, can it run inference, and with which quantization?" A wrong 'yes'
+sets the user up for an OOM hours later, so the tests pin known correct
+results (the Section 2.1 reality table).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from app.services.vram import ModelShape
 
 ATTENTION_MLP = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 
-# Gercek mimari degerleri (config.json'larindan).
+# Real architecture values (from their config.json files).
 QWEN_1_5B = ModelShape(
     1_540_000_000, 1536, 28, 151936, 12, num_key_value_heads=2, context_length=32768
 )
@@ -52,7 +52,7 @@ def train(profile, shape, **kwargs):  # type: ignore[no-untyped-def]
     return evaluate_training(profile=profile, shape=shape, **params)
 
 
-# --- Egitim ----------------------------------------------------------------
+# --- Training --------------------------------------------------------------
 
 
 def test_small_model_qlora_fits_the_reference_gpu() -> None:
@@ -63,7 +63,7 @@ def test_small_model_qlora_fits_the_reference_gpu() -> None:
 
 
 def test_70b_does_not_fit_anywhere_in_this_platform() -> None:
-    """Tek makine, 8-128 GB: 70B QLoRA egitimi mumkun degil."""
+    """Single machine, 8-128 GB: 70B QLoRA training is not possible."""
     for profile in (RTX_4060, M4_PRO_48, PROFILE_INDEX["apple-m4-max-128gb"]):
         result = train(profile, LLAMA_70B, quantization="none-bf16", optim="adamw_torch")
         assert not result.feasible, f"{profile.key} 70B bf16 egitimini kaldiramaz"
@@ -71,7 +71,7 @@ def test_70b_does_not_fit_anywhere_in_this_platform() -> None:
 
 
 def test_apple_silicon_rejects_bitsandbytes_quantization() -> None:
-    """En kritik kural: MPS'te 4-bit QLoRA YOK."""
+    """The most critical rule: NO 4-bit QLoRA on MPS."""
     result = train(M4_PRO_48, MISTRAL_7B, quantization="4bit-nf4")
     codes = {blocker.code for blocker in result.blockers}
     assert "bitsandbytes_unavailable" in codes
@@ -85,14 +85,14 @@ def test_apple_silicon_rejects_paged_optimizers() -> None:
 
 
 def test_apple_silicon_can_train_in_bf16_with_enough_memory() -> None:
-    """48 GB birlesik bellekte 7B bf16 LoRA sigar."""
+    """7B bf16 LoRA fits in 48 GB of unified memory."""
     result = train(M4_PRO_48, MISTRAL_7B, quantization="none-bf16", optim="adamw_torch")
     assert result.feasible
     assert not [b for b in result.blockers if b.severity == "error"]
 
 
 def test_quantization_support_check_is_independent_of_size() -> None:
-    """Destek kontrolu modelden degil, arka uctan gelir."""
+    """The support check comes from the backend, not from the model."""
     blockers = check_quantization_support(M4_PRO_48, "8bit")
     assert [b.code for b in blockers] == ["bitsandbytes_unavailable"]
     assert check_quantization_support(RTX_4060, "8bit") == []
@@ -141,7 +141,7 @@ def test_quantization_summary_marks_unsupported_rows() -> None:
     by_key = {row["key"]: row for row in rows}
     assert by_key["4bit-nf4"]["supported_on_hardware"] is False
     assert by_key["none-bf16"]["supported_on_hardware"] is True
-    # Desteklenmeyen satir yine de listelenir; kullanici NEDEN oldugunu gorur.
+    # The unsupported row is still listed; the user sees WHY.
     assert by_key["4bit-nf4"]["blockers"]
 
 
@@ -155,7 +155,7 @@ def test_kv_cache_scales_linearly_with_context() -> None:
 
 
 def test_grouped_query_attention_shrinks_the_kv_cache() -> None:
-    """Mistral 7B'de 32 dikkat kafasina karsilik 8 KV kafasi vardir."""
+    """Mistral 7B has 8 KV heads for its 32 attention heads."""
     gqa = kv_cache_mb(MISTRAL_7B, context_tokens=4096)
     mha = kv_cache_mb(
         ModelShape(7_250_000_000, 4096, 32, 32768, 32, num_key_value_heads=32),
@@ -172,7 +172,7 @@ def test_unknown_kv_heads_falls_back_to_multi_head() -> None:
     )
 
 
-# --- Cikarim ---------------------------------------------------------------
+# --- Inference -------------------------------------------------------------
 
 
 def test_7b_q4_runs_on_the_reference_gpu() -> None:
@@ -192,9 +192,9 @@ def test_7b_bf16_does_not_run_on_8gb() -> None:
 
 
 def test_large_unified_memory_beats_a_small_discrete_gpu() -> None:
-    """128 GB Mac 70B Q4'u calistirir; 8 GB RTX 4060 calistirmaz.
+    """A 128 GB Mac runs 70B Q4; an 8 GB RTX 4060 does not.
 
-    48 GB yetmez: Q4_K_M agirliklari ~40 GB, kullanilabilir bellek ~37 GB.
+    48 GB is not enough: Q4_K_M weights are ~40 GB, usable memory is ~37 GB.
     """
     mac_128 = evaluate_inference(
         profile=PROFILE_INDEX["apple-m4-max-128gb"],
@@ -214,7 +214,7 @@ def test_large_unified_memory_beats_a_small_discrete_gpu() -> None:
 
 
 def test_throughput_estimate_requires_measured_bandwidth() -> None:
-    """Bant genisligi bilinmiyorsa token/s UYDURULMAZ (Bolum 0.2)."""
+    """If the bandwidth is unknown, token/s is NOT MADE UP (Section 0.2)."""
     known = evaluate_inference(
         profile=M4_PRO_48, shape=QWEN_1_5B, quantization="Q4_K_M", context_tokens=2048
     )
@@ -227,7 +227,7 @@ def test_throughput_estimate_requires_measured_bandwidth() -> None:
 
 
 def test_throughput_falls_as_the_model_grows() -> None:
-    """Cozumleme bellek bant genisligine baglidir; agirlik buyudukce yavaslar."""
+    """Decoding depends on memory bandwidth; it slows down as the weights grow."""
     small = evaluate_inference(
         profile=RTX_4060, shape=QWEN_1_5B, quantization="Q4_K_M", context_tokens=1024
     )
@@ -239,8 +239,8 @@ def test_throughput_falls_as_the_model_grows() -> None:
     )
     assert small.estimated_tokens_per_sec is not None
     assert large.estimated_tokens_per_sec is not None
-    # Ayni kartta olsalardi buyuk model daha yavas olurdu; burada 4090'in
-    # bant genisligi 4060'in ~3.7 kati, model ~4.7 kati buyuk.
+    # On the same card the large model would be slower; here the 4090's
+    # bandwidth is ~3.7x the 4060's and the model is ~4.7x larger.
     assert large.estimated_tokens_per_sec < small.estimated_tokens_per_sec
 
 
@@ -252,14 +252,14 @@ def test_cpu_only_profile_reports_no_accelerator_features() -> None:
 
 
 def test_an_8gb_budget_trains_7b_qlora_but_leaves_no_room() -> None:
-    """Bolum 2.1: Mistral 7B QLoRA 8 GB'de calisir, ama bos yer birakmaz.
+    """Section 2.1: Mistral 7B QLoRA runs in 8 GB, but leaves no headroom.
 
-    Olcut belirli bir urun degil, 8 GB'lik BUTCEDIR; yedek profil o
-    butceyi temsil eder.
+    The yardstick is not a specific product but an 8 GB BUDGET; the fallback
+    profile represents that budget.
     """
     short = train(fallback_profile(), MISTRAL_7B, seq_len=512)
     long = train(fallback_profile(), MISTRAL_7B, seq_len=4096)
     assert short.feasible
     assert short.estimate_mb < short.usable_memory_mb
-    # Baglam uzadikca aktivasyon ve KV maliyeti artar.
+    # Activation and KV cost grow as the context gets longer.
     assert long.estimate_mb > short.estimate_mb

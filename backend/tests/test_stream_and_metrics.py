@@ -1,4 +1,4 @@
-"""SSE bileti (BUG-perf-22) ve Prometheus guvenligi (BUG-perf-11, BUG-perf-28)."""
+"""SSE ticket (BUG-perf-22) and Prometheus security (BUG-perf-11, BUG-perf-28)."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ async def _ticket(client: Any, headers: dict[str, str], path: str) -> Any:
     return await client.post("/api/v1/stream-tickets", json={"path": path}, headers=headers)
 
 
-# --- SSE bileti ----------------------------------------------------------------
+# --- SSE ticket ----------------------------------------------------------------
 
 
 async def test_ticket_is_scoped_short_lived_and_checked(
@@ -51,14 +51,14 @@ async def test_ticket_is_scoped_short_lived_and_checked(
     assert body["expires_in"] == settings.stream_ticket_ttl_seconds <= 60
     assert len(body["ticket"]) >= 32
 
-    # Uye olunmayan projenin kosusu icin bilet VERILMEZ.
+    # No ticket is ISSUED for a run of a project the user is not a member of.
     foreign = await _foreign_run(client, admin_headers)
     denied = await _ticket(client, researcher_headers, f"/v1/runs/{foreign['run_id']}/stream")
     assert denied.status_code == 403
-    # Bilinmeyen yol.
+    # Unknown path.
     unknown = await _ticket(client, researcher_headers, "/v1/datasets")
     assert unknown.status_code == 422
-    # Kimliksiz bilet yok.
+    # No ticket without authentication.
     anonymous = await client.post("/api/v1/stream-tickets", json={"path": "/v1/system/stream"})
     assert anonymous.status_code == 401
 
@@ -66,7 +66,7 @@ async def test_ticket_is_scoped_short_lived_and_checked(
 async def test_ticket_is_single_use_and_bound_to_its_stream(
     researcher_headers: dict[str, str], seeded: dict[str, Any], live_server: str
 ) -> None:
-    """Gercek sunucu: SSE yaniti akistir, basliklar gelince baglanti kapatilir."""
+    """Real server: the SSE response is a stream, the connection is closed once headers arrive."""
     import httpx
 
     own = await _own_run(seeded)
@@ -78,7 +78,7 @@ async def test_ticket_is_single_use_and_bound_to_its_stream(
                 "/api/v1/stream-tickets", json={"path": path}, headers=researcher_headers
             )
         ).json()["ticket"]
-        # Baska akista kullanilamaz (ve bu deneme bileti TUKETIR).
+        # It cannot be used on another stream (and this attempt CONSUMES the ticket).
         wrong = await http.get(f"/api/v1/runs/{other['run_id']}/stream", params={"ticket": ticket})
         assert wrong.status_code == 401
         assert wrong.json()["code"] == "stream_ticket_scope_mismatch"
@@ -91,11 +91,11 @@ async def test_ticket_is_single_use_and_bound_to_its_stream(
         async with http.stream("GET", f"/api{path}", params={"ticket": ticket}) as first:
             assert first.status_code == 200
             assert first.headers["content-type"].startswith("text/event-stream")
-        # Ikinci kullanim reddedilir.
+        # A second use is rejected.
         second = await http.get(f"/api{path}", params={"ticket": ticket})
         assert second.status_code == 401
         assert second.json()["code"] == "stream_ticket_invalid"
-        # Uydurma bilet.
+        # Forged ticket.
         forged = await http.get(f"/api{path}", params={"ticket": "x" * 43})
         assert forged.status_code == 401
 
@@ -106,12 +106,12 @@ async def test_expired_ticket_is_refused(seeded: dict[str, Any]) -> None:
     from app.services.queue import get_redis
 
     ticket = await stream.issue_ticket(seeded["researcher_id"], stream.SYSTEM_SCOPE)
-    # Suresi dolmus gibi: anahtar Redis'ten duser.
+    # As if expired: the key drops out of Redis.
     await (await get_redis()).delete(stream._ticket_key(ticket))
     with pytest.raises(AuthenticationError) as caught:
         await stream.consume_ticket(ticket, stream.SYSTEM_SCOPE)
     assert caught.value.code == "stream_ticket_invalid"
-    # Bilet Redis'te acik tutulmaz.
+    # The ticket is not kept in plain text in Redis.
     ticket = await stream.issue_ticket(seeded["researcher_id"], stream.SYSTEM_SCOPE)
     keys = [key async for key in (await get_redis()).scan_iter(match="stream:ticket:*")]
     assert all(ticket not in key for key in keys)
@@ -181,7 +181,7 @@ async def test_system_stream_redacts_foreign_job_names(
     assert names == ["benim-isim", None]
     assert redacted["active"][1]["restricted"] is True
     assert redacted["active"][1]["job_id"] is None
-    # Yonetici (None) her seyi gorur.
+    # The admin (None) sees everything.
     assert await stream.redact_foreign_jobs(payload, None, cache) == payload
 
 
@@ -195,7 +195,7 @@ async def test_unmatched_paths_share_one_metric_label(client: Any) -> None:
     exposed = (await client.get("/metrics")).text
     assert marker not in exposed
     assert 'path="unmatched"' in exposed
-    # Eslesen route sablonuyla yazilir, ham kimlikle degil.
+    # Written with the matched route template, not the raw ID.
     run_id = uuid.uuid4()
     await client.get(f"/api/v1/runs/{run_id}")
     exposed = (await client.get("/metrics")).text
@@ -223,13 +223,13 @@ async def test_metrics_are_open_by_default_and_can_require_a_token(
 async def test_metrics_can_be_limited_to_networks(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ASGI test istemcisinin adresi 127.0.0.1'dir."""
+    """The address of the ASGI test client is 127.0.0.1."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "metrics_allowed_networks", "10.0.0.0/8, 172.16.0.0/12")
     assert (await client.get("/metrics")).status_code == 403
     monkeypatch.setattr(settings, "metrics_allowed_networks", "127.0.0.1/32")
     assert (await client.get("/metrics")).status_code == 200
-    # Gecersiz yapilandirma KAPALI kalir (fail-closed).
+    # An invalid configuration stays CLOSED (fail-closed).
     monkeypatch.setattr(settings, "metrics_allowed_networks", "bu-bir-ag-degil")
     assert (await client.get("/metrics")).status_code == 403

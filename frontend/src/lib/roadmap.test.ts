@@ -3,8 +3,8 @@ import { computeRoadmap } from './roadmap'
 import type { DashboardLifecycle } from './types'
 
 /**
- * Yol haritasi adimlari YALNIZCA gercek sayilardan hesaplanir. Ilk eksik
- * adim `current` olur (tek birincil eylem), sonrakiler `locked`.
+ * Roadmap steps are computed ONLY from real counts. The first missing step
+ * becomes `current` (a single primary action), the following ones `locked`.
  */
 
 const EMPTY: DashboardLifecycle = {
@@ -101,7 +101,7 @@ describe('yol haritasi', () => {
   })
 
   it('sonraki adim tamam olsa bile ilk eksik adim current kalir', () => {
-    // Disa aktarim yapilmis ama degerlendirme yok: siradaki adim degerlendirme.
+    // Export done but no evaluation: the next step is evaluation.
     expect(
       states({ ready_datasets: 1, completed_runs: 1, model_versions: 1, completed_exports: 1 }, 1),
     ).toMatchObject({ evaluate: 'current', export: 'done' })

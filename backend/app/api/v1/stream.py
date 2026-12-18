@@ -1,14 +1,14 @@
-"""SSE akislari: canli log, ilerleme, metrik ve GPU telemetrisi (Bolum 4.1/14.4).
+"""SSE streams: live log, progress, metrics and GPU telemetry (Section 4.1/14.4).
 
-Kimlik dogrulama
-----------------
-Tarayicinin EventSource'u baslik gonderemez. Eskiden 30 dakikalik erisim
-JWT'si `?token=` ile URL'ye yaziliyordu: nginx erisim kaydina, tarayici
-gecmisine ve araya giren her vekile duser, suresi dolana kadar her ucta
-kullanilabilirdi. Simdi istemci once `POST /stream-tickets` ile (baslikla
-dogrulanmis) KISA OMURLU ve TEK KULLANIMLIK bir bilet alir; bilet yalnizca
-istendigi akis icin gecerlidir. URL'ye yazilan sey, ilk baglantida
-tuketilen ve hicbir baska ucta ise yaramayan bir degerdir.
+Authentication
+--------------
+The browser's EventSource cannot send headers. The 30-minute access JWT used to
+be written to the URL with `?token=`: it ended up in the nginx access log, the
+browser history and every intermediate proxy, and could be used on every
+endpoint until it expired. Now the client first gets a SHORT-LIVED, SINGLE-USE
+ticket with `POST /stream-tickets` (authenticated with a header); the ticket is
+valid only for the stream it was requested for. What is written to the URL is a
+value that is consumed on the first connection and is useless on any other endpoint.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ _RUN_STREAM_PATH = re.compile(
 )
 
 
-# --- Bilet -------------------------------------------------------------------
+# --- Ticket ------------------------------------------------------------------
 
 
 class StreamTicketRequest(BaseModel):
@@ -77,7 +77,7 @@ class StreamTicketOut(BaseModel):
 
 
 def _scope_for_path(path: str) -> tuple[str, uuid.UUID | None]:
-    """Istenen akis yolunu bilet kapsamina cevirir. Bilinmeyen yol reddedilir."""
+    """Map the requested stream path to a ticket scope. An unknown path is rejected."""
     clean = path.split("?", 1)[0].rstrip("/")
     if clean == "/v1/system/stream":
         return SYSTEM_SCOPE, None
@@ -89,7 +89,7 @@ def _scope_for_path(path: str) -> tuple[str, uuid.UUID | None]:
 
 
 def _ticket_key(ticket: str) -> str:
-    # Bilet Redis'te acik tutulmaz; anahtar ozettir.
+    # The ticket is not kept in clear in Redis; the key is a digest.
     return f"{_TICKET_PREFIX}:{hashlib.sha256(ticket.encode('utf-8')).hexdigest()}"
 
 
@@ -107,8 +107,8 @@ async def issue_ticket(user_id: uuid.UUID, scope: str) -> str:
 
 
 async def consume_ticket(ticket: str, scope: str) -> uuid.UUID:
-    """Bileti TUKETIR (GETDEL): ikinci kullanim, suresi dolmus ya da baska
-    akis icin alinmis bilet 401 doner. Kullanici kimligini dondurur."""
+    """CONSUME the ticket (GETDEL): a second use, an expired ticket or one taken for
+    another stream returns 401. Returns the user id."""
     from app.services.queue import get_redis
 
     redis = await get_redis()
@@ -136,12 +136,12 @@ async def consume_ticket(ticket: str, scope: str) -> uuid.UUID:
 async def create_stream_ticket(
     payload: StreamTicketRequest, session: DbSession, user: CurrentUser
 ) -> StreamTicketOut:
-    """EventSource baslik gonderemez; kimlik bu biletle tasinir.
+    """EventSource cannot send headers; the identity is carried by this ticket.
 
-    Bilet `stream_ticket_ttl_seconds` (varsayilan 60 sn) gecerlidir, YALNIZCA
-    istenen akista ve YALNIZCA bir kez kullanilabilir. Kosu akisi icin proje
-    erisimi bilet verilirken de denetlenir (baglanti aninda yeniden).
-    Etiket `stream`: API token'i ile bilet alinamaz.
+    The ticket is valid for `stream_ticket_ttl_seconds` (default 60 s), ONLY on the
+    requested stream and ONLY once. For a run stream, project access is also checked
+    when the ticket is issued (and again on connect).
+    Tag `stream`: a ticket cannot be obtained with an API token.
     """
     scope, run_id = _scope_for_path(payload.path)
     if run_id is not None:
@@ -150,7 +150,7 @@ async def create_stream_ticket(
     return StreamTicketOut(ticket=ticket, expires_in=settings.stream_ticket_ttl_seconds)
 
 
-# --- Kimlik ------------------------------------------------------------------
+# --- Identity ----------------------------------------------------------------
 
 
 async def _authorize_stream(
@@ -161,7 +161,7 @@ async def _authorize_stream(
     ticket: str | None,
     token: str | None,
 ) -> User:
-    """Sirasiyla: bilet, (gecis donemi) sorgu token'i, Authorization basligi."""
+    """In order: ticket, (transition period) query token, Authorization header."""
     provider = get_auth_provider()
     if ticket:
         user_id = await consume_ticket(ticket, scope)
@@ -175,14 +175,14 @@ async def _authorize_stream(
                 "Sorgu dizesinde token kabul edilmiyor; akis bileti kullanin.",
                 code="stream_query_token_disabled",
             )
-        # Deger ASLA loglanmaz; yalnizca eski istemcinin hala kullandigi bilinir.
+        # The value is NEVER logged; we only learn that an old client still uses it.
         log.warning("stream.legacy_query_token", scope=scope.split(":", 1)[0])
         payload = decode_token(token, expected_type="access")
         user = await provider.get_by_id(session, str(payload.get("sub", "")))
         if user is None or not user.is_active:
             raise AuthenticationError("Kullanici bulunamadi.", code="user_inactive")
-        # Basliktaki belirtecle ayni kural: kapatilmis oturumun belirteci akis da acamaz
-        # (eskiden bu yol ne cikisi ne parola degisikligini denetliyordu).
+        # The same rule as a token in the header: a token of a closed session cannot open
+        # a stream either (this path used to check neither logout nor password change).
         await assert_session_open(session, user, payload)
         return user
     return await get_current_user(request, session, request.headers.get("authorization"))
@@ -198,7 +198,7 @@ async def _run_for_user(session: DbSession, run_id: uuid.UUID, user: User) -> Tr
     return run
 
 
-# --- Akislar -----------------------------------------------------------------
+# --- Streams -----------------------------------------------------------------
 
 
 @router.get("/runs/{run_id}/stream", summary="Run olay akisi (SSE)", dependencies=[Allow("public")])
@@ -232,8 +232,8 @@ async def stream_run(
             while True:
                 if await request.is_disconnected():
                     break
-                # `yield` zaman asimi blogunun DISINDA: icinde olsa sure,
-                # tuketicinin bekledigi zamani da sayardi.
+                # `yield` is OUTSIDE the timeout block: inside it, the timeout would
+                # also count the time the consumer waits.
                 try:
                     async with asyncio.timeout(HEARTBEAT_SECONDS):
                         item = await queue.get()
@@ -249,11 +249,11 @@ async def stream_run(
 
 
 class _JobProjectCache:
-    """Sistem akisindaki is kimligi -> proje eslemesi.
+    """Job id -> project mapping in the system stream.
 
-    Akis boyunca veritabani baglantisi TUTULMAZ; bilinmeyen isler icin kisa
-    omurlu bir oturum acilir. Sonuc onbellekte kalir (bir isin projesi
-    degismez).
+    No database connection is HELD during the stream; a short-lived session is
+    opened for unknown jobs. The result stays in the cache (a job's project does
+    not change).
     """
 
     def __init__(self) -> None:
@@ -286,10 +286,10 @@ class _JobProjectCache:
 async def redact_foreign_jobs(
     payload: dict[str, Any], visible: set[uuid.UUID] | None, cache: _JobProjectCache
 ) -> dict[str, Any]:
-    """Sistem durumundaki baska projelere ait islerin ADLARINI gizler.
+    """Hide the NAMES of jobs that belong to other projects in the system status.
 
-    Kuyruk ve GPU paylasimlidir: isin varligi ve sirasi herkes icin
-    gereklidir (neden bekledigimi bilmeliyim), adi ise projesinin bilgisidir.
+    The queue and the GPU are shared: a job's existence and position are needed by
+    everyone (I should know why I am waiting), but its name belongs to its project.
     """
     active = payload.get("active")
     if visible is None or not isinstance(active, list):

@@ -1,9 +1,9 @@
-"""Oturum hazirlama: Mac bellek kabulu, ayni ayarlarla yeniden hazirlama, kuyruk sirasi.
+"""Session preparation: Mac memory admission, re-preparing with the same settings, queue order.
 
-Canli (2026-10-04): Mac'te (transformers) oturumlar pay ayirmadigi icin hic
-denetlenmiyordu; uc 1,5B oturum takas alanini 19,5 GB'in 18,5 GB'ina dayadi.
-Durmus oturum yeniden baslatilamiyordu (form bastan). Kuyruktaki oturum
-"kuyrukta" diyordu ama NEYI bekledigi gorunmuyordu.
+Live (2026-10-04): on a Mac (transformers) sessions reserve no share, so they were never
+checked; three 1.5B sessions pushed swap to 18.5 GB of 19.5 GB. A stopped session
+could not be restarted (form from scratch). A queued session said "kuyrukta" but
+did not show WHAT it was waiting for.
 """
 
 from __future__ import annotations
@@ -15,13 +15,13 @@ from typing import Any
 import pytest
 
 from .conftest import requires_docker
-from .test_inference import _base_model_id, local_process  # noqa: F401 - fikstur
+from .test_inference import _base_model_id, local_process  # noqa: F401 - fixture
 
 pytestmark = [pytest.mark.integration, requires_docker]
 
 
 async def _measured_node(available_mb: int, *, age_seconds: int = 0) -> uuid.UUID:
-    """Nabzi taze, bos bellegini bildiren bir Mac dugumu."""
+    """A Mac node with a fresh heartbeat that reports its free memory."""
     from datetime import timedelta
 
     from app.db.base import utcnow
@@ -69,7 +69,7 @@ def test_a_session_estimate_follows_parameters_and_dtype() -> None:
     from app.services.inference_capacity import estimate_session_mb
 
     qwen_15b = estimate_session_mb({"param_count": 1_540_000_000}, {"dtype": "auto"})
-    assert qwen_15b is not None and 4000 < qwen_15b < 5000  # ~2,9 GB agirlik + ek yuk
+    assert qwen_15b is not None and 4000 < qwen_15b < 5000  # ~2.9 GB weights + overhead
     fp32 = estimate_session_mb({"param_count": 1_540_000_000}, {"dtype": "float32"})
     assert fp32 is not None and fp32 > 1.9 * qwen_15b - 800
     assert estimate_session_mb({}, {}) is None, "parametre sayisi yoksa tahmin uydurulmaz"
@@ -86,7 +86,7 @@ async def test_a_mac_session_that_does_not_fit_is_refused_with_its_numbers(
         "name": "sigmayan",
         "base_model_id": str(await _base_model_id()),
     }
-    # 6 GB bos, sistem payi 4,9 GB (toplamin %10'u): 0,5B'nin ~2 GB'i sigmaz.
+    # 6 GB free, system reserve 4.9 GB (10% of total): the ~2 GB of 0.5B does not fit.
     node = await _measured_node(6000)
     try:
         refused = await client.post(
@@ -102,9 +102,9 @@ async def test_a_mac_session_that_does_not_fit_is_refused_with_its_numbers(
 
     node = await _measured_node(20000)
     try:
-        # Kuyruktaki oturumlar HENUZ yuklenmedi: olculen bellekte gorunmez ama sayilir.
-        # Ayni host'taki BUTUN bekleyen oturumlar sayilir (baska projelerinkiler de);
-        # beklenen sayi bu baslangic durumundan hesaplanir.
+        # Queued sessions are NOT YET loaded: invisible in measured memory but counted.
+        # ALL waiting sessions on the same host are counted (other projects' too);
+        # the expected number is computed from this initial state.
         from app.services.inference_capacity import estimate_session_mb
 
         summary = (
@@ -113,7 +113,7 @@ async def test_a_mac_session_that_does_not_fit_is_refused_with_its_numbers(
         baseline = sum(
             item["estimate_mb"] or 0
             for item in summary["sessions"]
-            # Kabul kurali pay ayirmayan butun host motorlarini sayar (sohbet + gomme).
+            # The admission rule counts all host engines that reserve no share (chat + embedding).
             if item["engine"] in ("transformers", "pooling")
             and item["status"] in ("queued", "starting")
         )
@@ -219,7 +219,7 @@ async def test_a_queued_session_says_what_it_is_waiting_for(
     seeded: dict[str, Any],
     local_process: list[tuple[str, tuple[Any, ...]]],  # noqa: F811
 ) -> None:
-    """Canli: egitimden sonra acilan oturum 20 dk 'kuyrukta' kaldi, nedeni yazmiyordu."""
+    """Live: a session opened after training stayed 'kuyrukta' for 20 min without a reason."""
     from app.db.session import session_scope
     from app.models.training import TrainingJob
     from app.services.inference import start_job_id
@@ -314,11 +314,11 @@ async def test_the_capacity_summary_separates_measured_and_estimated(
         await _close_queued(seeded["project_id"])
 
 
-# --- vLLM: istenen pay modele yetiyor mu ---------------------------------------------
+# --- vLLM: does the requested share fit the model --------------------------------------
 #
-# Canli (2026-10-08, RTX 4060 8 GB): Qwen2.5-1.5B varsayilan 0,4 payla ~70 sn
-# yuklenip dustu ("No available memory for the cache blocks"); pay modele gore
-# hic denetlenmiyordu. Agirlik 2,98 GiB, KV'ye -0,87 GiB kaldi; 0,8 ile acildi.
+# Live (2026-10-08, RTX 4060 8 GB): Qwen2.5-1.5B with the default 0.4 share loaded for
+# ~70 s and failed ("No available memory for the cache blocks"); the share was never
+# checked against the model. Weights 2.98 GiB, -0.87 GiB left for KV; it opened with 0.8.
 
 RTX_4060_MB = 8188
 
@@ -339,7 +339,7 @@ def _shape(key: str) -> Any:
 
 
 def test_the_vllm_estimate_matches_the_measured_sessions() -> None:
-    """Olculen oturumlar: 0,5B 0,3'te acildi; 1,5B 0,4'te dustu, 0,8'de acildi."""
+    """Measured sessions: 0.5B opened at 0.3; 1.5B failed at 0.4, opened at 0.8."""
     from app.services.inference_capacity import estimate_vllm_session
 
     config = {"dtype": "auto", "kv_cache_dtype": "auto", "max_model_len": 2048}
@@ -349,9 +349,9 @@ def test_the_vllm_estimate_matches_the_measured_sessions() -> None:
     assert small is not None and medium is not None and large is not None
     assert small.fraction <= 0.3
     assert 0.4 < medium.fraction <= 0.8
-    # Agirlik gunlukteki "Model loading took 2.98 GiB" ile ayni olcekte.
+    # Weights on the same scale as "Model loading took 2.98 GiB" in the log.
     assert 2900 < medium.weights_mb < 3100
-    # Qwen2.5-1.5B: 28 katman x 2 KV kafa x 128 x 2 bayt x 2 (K, V) = 28 KB/token.
+    # Qwen2.5-1.5B: 28 layers x 2 KV heads x 128 x 2 bytes x 2 (K, V) = 28 KB/token.
     assert medium.kv_cache_mb == 56
     assert large.fraction > 0.9, "bf16 3B 8 GB'ta oturumda sunulamaz"
 
@@ -359,7 +359,7 @@ def test_the_vllm_estimate_matches_the_measured_sessions() -> None:
 def test_the_vllm_estimate_follows_context_cache_dtype_and_card() -> None:
     from app.services.inference_capacity import estimate_vllm_session
 
-    shape = _shape("phi-3.5-mini-instruct")  # GQA yok: KV buyuk
+    shape = _shape("phi-3.5-mini-instruct")  # no GQA: large KV
     short = estimate_vllm_session(shape, {"max_model_len": 2048}, total_mb=RTX_4060_MB)
     long = estimate_vllm_session(shape, {"max_model_len": 8192}, total_mb=RTX_4060_MB)
     fp8 = estimate_vllm_session(
@@ -371,7 +371,7 @@ def test_the_vllm_estimate_follows_context_cache_dtype_and_card() -> None:
     spark = estimate_vllm_session(shape, {"max_model_len": 8192}, total_mb=122_570)
     assert spark is not None and spark.needed_mb == long.needed_mb
     assert spark.fraction < long.fraction
-    # Bilinmeyen mimari ya da kart: tahmin uydurulmaz, pay denetlenmez.
+    # Unknown architecture or card: no estimate is made up, the share is not checked.
     unknown = _shape("qwen3.6-35b-a3b-nvfp4")
     assert estimate_vllm_session(unknown, {"max_model_len": 2048}, total_mb=122_570) is None
     assert estimate_vllm_session(shape, {"max_model_len": 2048}, total_mb=None) is None
@@ -398,17 +398,17 @@ def test_a_fraction_is_raised_refused_or_kept() -> None:
     )
     assert estimate.fraction == 0.6
     kwargs = {"cap": 0.9, "label": "Qwen2.5 1.5B"}
-    # Verilmemis pay gereken paya yukselir; yetenler oldugu gibi kalir.
+    # A share not given rises to the required share; sufficient ones stay as they are.
     assert assert_vllm_fraction(estimate, requested=0.4, explicit=False, **kwargs) == 0.6
     assert assert_vllm_fraction(estimate, requested=0.8, explicit=True, **kwargs) == 0.8
     assert assert_vllm_fraction(estimate, requested=0.6, explicit=True, **kwargs) == 0.6
-    # Elle verilmis ve yetmeyen pay: gereken degerle reddedilir.
+    # A hand-set, insufficient share: refused with the required value.
     with pytest.raises(ValidationError) as small:
         assert_vllm_fraction(estimate, requested=0.4, explicit=True, **kwargs)
     assert small.value.code == "inference_fraction_too_small"
     assert small.value.detail["required_percent"] == 60
     assert small.value.detail["requested_percent"] == 40
-    # Tavana bile sigmayan model: pay ne olursa olsun reddedilir.
+    # A model that does not fit even the cap: refused whatever the share.
     huge = VllmEstimate(5886, 72, 1753, needed_mb=8483, total_mb=RTX_4060_MB)
     for explicit in (False, True):
         with pytest.raises(ValidationError) as too_large:
@@ -472,7 +472,7 @@ async def test_a_vllm_session_gets_the_share_its_model_needs(
         )
 
     try:
-        # Elle verilmis, yetmeyen pay: kuyruga girmeden, gereken payla reddedilir.
+        # Hand-set, insufficient share: refused with the required share before queueing.
         small = await open_session(
             "qwen2.5-1.5b-instruct",
             config={"max_model_len": 2048, "gpu_memory_utilization": 0.4},
@@ -480,25 +480,25 @@ async def test_a_vllm_session_gets_the_share_its_model_needs(
         assert small.status_code == 422, small.text
         assert small.json()["code"] == "inference_fraction_too_small"
         assert small.json()["detail"]["required_percent"] == 60
-        # 8 GB'ta bf16 3B: tavan payina bile sigmaz.
+        # bf16 3B on 8 GB: does not fit even the cap share.
         large = await open_session("qwen2.5-3b-instruct")
         assert large.status_code == 422 and large.json()["code"] == "inference_model_too_large"
         assert not queued, "reddedilen oturum kuyruga girmez"
 
-        # Yeten elle pay oldugu gibi kalir.
+        # A sufficient hand-set share stays as it is.
         kept = await open_session(
             "qwen2.5-0.5b-instruct",
             config={"max_model_len": 2048, "gpu_memory_utilization": 0.3},
         )
         assert kept.status_code == 201, kept.text
         assert kept.json()["memory_fraction"] == 0.3
-        # Pay verilmediyse (ayarda alan yok) modelin ihtiyacina yukselir; motora
-        # giden ayar da ayni payi tasir.
+        # If no share was given (no field in the settings) it rises to the model's need;
+        # the settings sent to the engine carry the same share.
         raised = await open_session("qwen2.5-1.5b-instruct", config={"max_model_len": 2048})
         assert raised.status_code == 201, raised.text
         assert raised.json()["memory_fraction"] == 0.6
         assert raised.json()["config_json"]["gpu_memory_utilization"] == 0.6
-        # Toplam 0,9: modelin gerektirdigi pay tavani asiyorsa bu soylenir.
+        # Total 0.9: if the share the model needs exceeds the cap, that is reported.
         over = await open_session("qwen2.5-1.5b-instruct")
         assert over.status_code == 409 and over.json()["code"] == "inference_memory_cap"
         assert over.json()["detail"]["raised_for_model"] is True
@@ -506,7 +506,7 @@ async def test_a_vllm_session_gets_the_share_its_model_needs(
     finally:
         await _close_active()
 
-    # Hazir ayar (pay elle verilmedi) da yukselir: varsayilan 0,5 -> 0,6.
+    # A preset (share not set by hand) also rises: default 0.5 -> 0.6.
     try:
         preset = await open_session("qwen2.5-1.5b-instruct", preset="default")
         assert preset.status_code == 201, preset.text

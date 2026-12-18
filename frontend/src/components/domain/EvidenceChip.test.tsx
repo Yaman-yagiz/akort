@@ -25,7 +25,7 @@ describe('EvidenceChip', () => {
     render(<EvidenceChip line={COMPLETE} />)
     const chip = screen.getByTestId('evidence-accuracy')
     expect(chip).toHaveTextContent('n=51')
-    // Guven duzeyi ve sunucunun Turkce birimi arayuz dilinde (test dili: en).
+    // Confidence level and the server's Turkish unit in the UI language (test language: en).
     expect(chip).toHaveTextContent('95% CI')
     expect(chip).not.toHaveTextContent('ornek')
     expect(chip).toHaveTextContent('0.766')
@@ -33,11 +33,11 @@ describe('EvidenceChip', () => {
   })
 
   it('paydayi ve split hash bilgisini baslik metninde tasir', () => {
-    // Yogunlugu bozmadan erisilebilir kalmasi icin ayrinti baslikta.
+    // The details are in the title so it stays accessible without adding density.
     render(<EvidenceChip line={COMPLETE} />)
     const title = screen.getByTestId('evidence-accuracy').getAttribute('title') ?? ''
-    // Payda sunucudan ASCII Turkce gelir; metrik tanimindan arayuz dilinde
-    // kurulur (kodu tasimayan eski blokta anahtardan).
+    // The denominator comes from the server in ASCII Turkish; it is built in the UI language
+    // from the metric definition (from the key in the old block that has no code).
     expect(title).toContain(i18n.t('evidenceSpec.accuracy'))
     expect(title).not.toContain('dogru tahmin')
     expect(title).toContain(`${i18n.t('evidence.method')}: Wilson`)
@@ -46,8 +46,8 @@ describe('EvidenceChip', () => {
   })
 
   it('kanit eksikse SESSIZ KALMAZ, eksigi adlandirir', () => {
-    // Eksigi gizlemek, olculmemis bir sayiyi olculmus gibi sunmakla
-    // ayni seydir.
+    // Hiding the gap is the same as presenting an unmeasured number as
+    // if it were measured.
     const incomplete: EvidenceLine = {
       ...COMPLETE,
       ci: null,
@@ -91,7 +91,7 @@ describe('EvidenceContextBar', () => {
   })
 
   it('olculen bolumu ve ornek sayisini yazar; ornek siniri varsa soyler', () => {
-    // "Satir: 500" yaninda kartlar n=75 diyordu ve celiski gibi okunuyordu.
+    // Next to "Satir: 500" the cards said n=75, which read like a contradiction.
     const { rerender } = render(
       <EvidenceContextBar
         context={{

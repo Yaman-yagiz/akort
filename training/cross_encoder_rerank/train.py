@@ -1,14 +1,14 @@
-"""Cross-encoder yeniden siralama (reranker) egitimi.
+"""Cross-encoder reranking (reranker) training.
 
-Bi-encoder (embedding) sorgu ve belgeyi AYRI kodlar; hizlidir ama
-etkilesimi kacirir. Cross-encoder ikisini `[CLS] sorgu [SEP] belge [SEP]`
-olarak TEK ileri gecise verir ve tek bir uygunluk skoru uretir. Bu yuzden
-arama boru hattinda ikinci asamadir: embedding ilk 100 adayi getirir,
-reranker onlari yeniden siralar.
+A bi-encoder (embedding) encodes the query and the document SEPARATELY; it is fast
+but misses their interaction. A cross-encoder feeds both as `[CLS] query [SEP] document [SEP]`
+in ONE forward pass and produces a single relevance score. That is why it is
+the second stage of a search pipeline: the embedding fetches the top 100 candidates,
+the reranker reorders them.
 
-Metrikler sorgu bazinda hesaplanir (MRR@k, nDCG@k); kayip ise ciftler
-uzerinden. Ikisi ayni sey degildir: dusuk kayip, kotu siralama ile bir
-arada gorulebilir; bu yuzden model secimi siralama metrigine gore yapilir.
+Metrics are computed per query (MRR@k, nDCG@k); the loss, however, over
+pairs. The two are not the same: a low loss can go together with a poor
+ranking; so model selection is done by the ranking metric.
 """
 
 from __future__ import annotations
@@ -52,24 +52,24 @@ from common.reporter import (
 )
 from common.resume import prepare_resume
 
-# Degerlendirmede URETILEN metrikler: her k icin `mrr_at_{k}` ve
-# `ndcg_at_{k}` (bkz. `ranking_metrics`) ile ikili cift metrikleri.
+# Metrics PRODUCED during evaluation: `mrr_at_{k}` and `ndcg_at_{k}` for each k
+# (see `ranking_metrics`) plus the binary pair metrics.
 PAIR_METRICS = ("pair_f1", "pair_accuracy", "evaluated_queries")
 
 
 def primary_k(k_values: list[int]) -> int:
-    """Model secimi, erken durdurma ve checkpoint metriginin k'si.
+    """The k of the metric used for model selection, early stopping and checkpoints.
 
-    Eskiden erken durdurma `eval_loss`a, "en iyi checkpoint" `ndcg@k`ya
-    bakiyordu (S8): kullanici iki farkli "en iyi" goruyordu. Artik ucu de
-    AYNI siralama metrigini kullanir. Tercih 10'dur (platformun birincil
-    metrigi `ndcg_at_10`); verilmemisse en buyuk k.
+    Early stopping used to look at `eval_loss` and the "best checkpoint" at `ndcg@k`
+    (S8): the user saw two different "best" models. Now all three use the
+    SAME ranking metric. The preference is 10 (the platform's primary
+    metric is `ndcg_at_10`); if 10 is not given, the largest k.
     """
     return 10 if 10 in k_values else max(k_values)
 
 
 class RerankPairDataset(TorchDataset):
-    """(sorgu, belge) -> uygunluk skoru."""
+    """(query, document) -> relevance score."""
 
     def __init__(self, rows: list[dict[str, Any]], tokenizer: Any, max_seq_length: int) -> None:
         self.rows = rows
@@ -84,7 +84,7 @@ class RerankPairDataset(TorchDataset):
         encoded = self.tokenizer(
             str(row["query"]),
             str(row["document"]),
-            truncation="only_second",  # Sorgu korunur, uzun belge kirpilir.
+            truncation="only_second",  # The query is kept, a long document is cut.
             max_length=self.max_seq_length,
         )
         encoded["labels"] = float(row["label"])
@@ -94,10 +94,10 @@ class RerankPairDataset(TorchDataset):
 def balance_negatives(
     rows: list[dict[str, Any]], negatives_per_query: int, seed: int
 ) -> list[dict[str, Any]]:
-    """Sorgu basina negatif sayisini sinirlar.
+    """Limits the number of negatives per query.
 
-    Havuzlarda sorgu basina yuzlerce negatif bulunabilir; hepsini kullanmak
-    hem yavastir hem de kaybi negatif sinifin egemenligine birakir.
+    Pools can hold hundreds of negatives per query; using all of them
+    is slow and also lets the negative class dominate the loss.
     """
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -117,7 +117,7 @@ def balance_negatives(
 
 
 class RerankTrainer(Trainer):
-    """Ikili capraz entropi / MSE / kenar payi kaybi."""
+    """Binary cross-entropy / MSE / margin loss."""
 
     def __init__(
         self,
@@ -145,7 +145,7 @@ class RerankTrainer(Trainer):
         if self.loss_kind == "mse":
             loss = torch.nn.functional.mse_loss(torch.sigmoid(logits), targets)
         elif self.loss_kind == "margin_ranking":
-            # Parti icindeki pozitif-negatif ciftleri karsilastirilir.
+            # Positive-negative pairs within the batch are compared.
             positive_mask = targets >= 0.5
             if positive_mask.any() and (~positive_mask).any():
                 positives = logits[positive_mask]
@@ -153,7 +153,7 @@ class RerankTrainer(Trainer):
                 differences = positives.unsqueeze(1) - negatives.unsqueeze(0)
                 loss = torch.clamp(self.margin - differences, min=0.0).mean()
             else:
-                # Partide tek sinif var; kenar payi tanimsiz, BCE'ye dusulur.
+                # The batch has a single class; margin is undefined, fall back to BCE.
                 loss = torch.nn.functional.binary_cross_entropy_with_logits(logits, targets)
         else:
             loss = torch.nn.functional.binary_cross_entropy_with_logits(logits, targets)
@@ -165,7 +165,7 @@ class RerankTrainer(Trainer):
 def ranking_metrics(
     queries: list[str], scores: list[float], labels: list[float], k_values: list[int]
 ) -> dict[str, float]:
-    """Sorgu bazli MRR@k ve nDCG@k."""
+    """Per-query MRR@k and nDCG@k."""
     grouped: dict[str, list[tuple[float, float]]] = defaultdict(list)
     for query, score, label in zip(queries, scores, labels, strict=True):
         grouped[query].append((score, label))
@@ -237,7 +237,7 @@ def main() -> int:
         model = AutoModelForSequenceClassification.from_pretrained(
             model_ref,
             **full_precision_kwarg(),
-            num_labels=1,  # Tek skor cikisi: regresyon basligi.
+            num_labels=1,  # Single score output: regression head.
             problem_type="regression",
             token=token,
         )
@@ -258,7 +258,7 @@ def main() -> int:
             return EXIT_ERROR
         ranking_key = f"eval_ndcg_at_{primary_k(k_values)}"
         if eval_rows and not any(float(row["label"]) >= 0.5 for row in eval_rows):
-            # Pozitifi olmayan dogrulama bolumunde siralama metrigi tanimsizdir.
+            # The ranking metric is undefined on a validation split with no positives.
             message = (
                 "Dogrulama bolumunde hic pozitif cift yok; siralama metrikleri "
                 "(nDCG/MRR) hesaplanamaz."
@@ -297,9 +297,9 @@ def main() -> int:
         checkpoints_dir.mkdir(parents=True, exist_ok=True)
         batch_size = int(config.get("per_device_batch_size", 16))
         accumulation = int(config.get("gradient_accumulation_steps", 1))
-        # Erken durdurma, en iyi checkpoint takibiyle AYNI metrigi
-        # kullanir; ikisi ayrisirsa "en iyi" dedigimiz model ile
-        # durdurma karari farkli seylere bakardi.
+        # Early stopping uses the SAME metric as best-checkpoint
+        # tracking; if they diverged, the model we call "best" and the
+        # stopping decision would look at different things.
         early_stop_metric = ranking_key
         early_stop.assert_available(config, has_eval_dataset=eval_dataset is not None)
         arguments = TrainingArguments(
@@ -311,7 +311,7 @@ def main() -> int:
             max_steps=int(config["max_steps"]) if config.get("max_steps") else -1,
             learning_rate=float(config.get("learning_rate", 2e-5)),
             lr_scheduler_type=config.get("lr_scheduler", "cosine"),
-            # transformers 5: warmup_ratio kalkti; [0, 1) araligindaki float orandir.
+            # transformers 5: warmup_ratio was removed; a float in [0, 1) is a ratio.
             warmup_steps=float(config.get("warmup_ratio", 0.03)),
             weight_decay=float(config.get("weight_decay", 0.0)),
             max_grad_norm=float(config.get("max_grad_norm", 1.0)),
@@ -323,7 +323,7 @@ def main() -> int:
             save_strategy="steps",
             report_to=[],
             seed=seed,
-            # Siralama metrikleri sorgu grubunu gerektirir; sira bozulmamalidir.
+            # Ranking metrics need the query group; the order must not be broken.
             dataloader_drop_last=False,
             **early_stop.evaluation_arguments(config, has_eval_dataset=eval_dataset is not None),
             **early_stop.training_argument_overrides(config, metric_key=early_stop_metric),
@@ -387,7 +387,7 @@ def main() -> int:
             encoding="utf-8",
         )
 
-        # Son degerlendirme; metrikler `PlatformCallback.on_log` ile TEK yoldan yazilir.
+        # Final evaluation; metrics are written through ONE path, `PlatformCallback.on_log`.
         if eval_dataset and not callback.cancelled:
             early_stop.final_evaluation(trainer)
         reporter.stage("done")

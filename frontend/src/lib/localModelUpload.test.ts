@@ -73,7 +73,7 @@ describe('parca parca yukleme', () => {
           expect((init.headers as Record<string, string>)['Content-Type']).toBe(
             'application/octet-stream',
           )
-          // Ikinci parca yolda kayboldu ama sunucuya yazildi: istemci 8'den surer.
+          // Chunk two was lost in transit but written on the server: the client resumes at 8.
           if (offset === 4 && !mismatchSent) {
             mismatchSent = true
             return reply(409, {

@@ -50,7 +50,7 @@ function detail(id: string) {
   return {
     ...job(id),
     config_json: {},
-    // Sunucu host yollarini `<workspace>` olarak etiketler (backend testi).
+    // The server labels host paths as `<workspace>` (backend test).
     log_tail:
       '[export] Checkpoint indirildi: 12 dosya -> <workspace>/input/checkpoint\n' +
       '[export] Arsiv olusturuldu: qa-clf-v1.zip (87.57 MiB)',
@@ -106,7 +106,7 @@ describe('Disa aktarim ayrintisi: derin baglanti', () => {
     const section = await screen.findByTestId('export-detail')
     expect(await within(section).findByText('qa-clf-v1.zip')).toBeInTheDocument()
     expect(section).toHaveAccessibleName(new RegExp(t('exports.detailOf')))
-    // Ekrandaki boyut ve log ayni tanim: MiB.
+    // The size on screen and in the log use the same definition: MiB.
     expect(within(section).getByText('87.57 MiB')).toBeInTheDocument()
     expect(section.textContent).toContain('(87.57 MiB)')
     expect(section.textContent).not.toMatch(/\/Users\//)
@@ -234,7 +234,7 @@ describe('Disa aktarim eylemleri', () => {
       title: t('exports.cancelled'),
     })
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/exports$/)
-    // Iptalden sonra liste yeniden okunur.
+    // After cancelling, the list is read again.
     await waitFor(() =>
       expect(calls.filter((call) => call.path === '/v1/exports').length).toBeGreaterThan(1),
     )
@@ -253,7 +253,7 @@ describe('Disa aktarim eylemleri', () => {
       expect(screen.getByTestId('location')).toHaveTextContent(`?export=${MERGED}`),
     )
     const section = await screen.findByTestId('export-detail')
-    // Arac surumleri ayrintida rozet olarak.
+    // Tool versions as badges in the details.
     expect(within(section).getByText('transformers 5.17.0')).toBeInTheDocument()
     expect(within(section).getByText('peft 0.18.1')).toBeInTheDocument()
 
@@ -279,7 +279,7 @@ describe('Disa aktarim eylemleri', () => {
       description: t('models.downloadCommand'),
     })
 
-    // Kullanim komutlari gercek klasor adindan: vLLM komutu kopyalanir.
+    // Usage commands come from the real folder name: the vLLM command is copied.
     await userEvent.click(
       within(section).getByRole('button', { name: `${t('insights.exports.copy')}: vLLM` }),
     )
@@ -352,7 +352,7 @@ describe('Disa aktarim eylemleri', () => {
       confirm_name: `merged-safetensors-${MERGED.slice(0, 8)}`,
       reason: null,
     })
-    // Ayrinti acik kalir: kayit silinmedi.
+    // The details stay open: the record was not deleted.
     expect(screen.getByTestId('export-detail')).toBeInTheDocument()
   })
 

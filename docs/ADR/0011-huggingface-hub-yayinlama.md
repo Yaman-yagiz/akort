@@ -1,58 +1,64 @@
-# ADR-0011: Hugging Face Hub'a yayınlama
+# ADR-0011: Publishing to the Hugging Face Hub
 
-**Durum:** Kabul · **Tarih:** 2026-09
+**Status:** Accepted · **Date:** 2026-09
 
-## Bağlam
+## Context
 
-Platform modeli eğitiyor, değerlendiriyor ve dışa aktarıyordu; ama çıktı yerel bir
-dosyaydı. Eğitilen modeli paylaşmanın yolu dosyayı indirip elle yüklemekten geçiyordu —
-ve elle yüklenen bir depoda model kartı, lisans ve köken bilgisi genellikle kayboluyor.
+The platform trained, evaluated and exported a model, but the output was a local file.
+The way to share a trained model was to download the file and upload it by hand — and in
+a repository uploaded by hand, the model card, the license and the provenance are usually
+lost.
 
-## Karar
+## Decision
 
-Yayınlama **yeni bir export hedefi** olarak eklendi (`huggingface-hub`), ayrı bir job
-tipi olarak değil. Böylece kuyruk, iptal, log akışı, artifact kaydı ve denetim zaten
-çalışan yollardan geçer.
+Publishing was added as **a new export target** (`huggingface-hub`), not as a separate
+job type. This way the queue, cancellation, log streaming, artifact records and auditing
+go through paths that already work.
 
-Yükleme kendi konteynerinde koşar (`akort/export-hf-hub:1`) ve **hiçbir şey hesaplamaz**:
-platformun zaten ürettiği ağırlıkları ve model kartını alıp yükler. Yeni ağırlık üretmek
-merge/gguf export'larının işidir.
+The upload runs in its own container (`akort/export-hf-hub:1`) and **computes nothing**:
+it takes the weights and the model card the platform has already produced and uploads
+them. Producing new weights is the job of the merge/gguf exports.
 
-### Neden ayrı ve küçük bir image
+### Why a separate, small image
 
-Bu, ağın dışına çıkan **tek** export hedefidir. CUDA tabanlı eğitim image'ı ~8 GB'dır ve
-derleyici, CUDA kütüphaneleri, PyTorch içerir — bir dosya yüklemek için hiçbiri gerekmez.
-`akort/training-base-cpu:1` üzerine yalnızca `huggingface_hub` kurulur.
+This is the **only** export target that goes outside the network. The CUDA-based
+training image is ~8 GB and contains a compiler, CUDA libraries and PyTorch — none of
+which are needed to upload a file. Only `huggingface_hub` is installed on top of
+`akort/training-base-cpu:1`.
 
-### Kapılar
+### Gates
 
-Yayınlama geri alınamaz. Depo silinse bile ağırlıklar indirilmiş, önbelleklenmiş ve
-indekslenmiş olabilir. Bu yüzden diğer hedeflerden daha sert kuralları vardır
+Publishing cannot be undone. Even if the repository is deleted, the weights may already
+have been downloaded, cached and indexed. So it has stricter rules than the other targets
 (`app/services/hub_publish.py`):
 
-| Kural | Neden |
+| Rule | Why |
 |---|---|
-| DEMO (mock) sürüm yayınlanamaz | Ağırlıklar gerçek bir eğitimden gelmiyor |
-| HF token'ı tanımlı olmalı | Yazma yetkisi gerekir (ADR-0010) |
-| Taban model lisansı bilinmeli | Hakkınız olmayan ağırlıkları dağıtma riski |
-| Kaynak checkpoint silinmemiş olmalı | Yüklenecek bir şey yok |
-| Depo **varsayılan olarak özel** | Yanlışlıkla herkese açmak geri alınamayan tek hata |
-| Doğrulanmamış sürüm → uyarı | Engel değil: taslağı özel bir depoya yüklemek meşru |
+| A DEMO (mock) version cannot be published | The weights do not come from real training |
+| An HF token must be set | Write access is needed (ADR-0010) |
+| The base model's license must be known | Risk of distributing weights you have no right to |
+| The source checkpoint must not be deleted | There is nothing to upload |
+| The repository is **private by default** | Making it public by mistake is the one error that cannot be undone |
+| Unverified version → warning | Not a block: uploading a draft to a private repository is legitimate |
 
-Model kartı **kapatılamaz**. Lisans ve kısıtların ağırlıklarla birlikte yolculuk etmesi
-gerekir; `include_model_card` konfigürasyonda her zaman `true`'ya zorlanır.
+The model card **cannot be turned off**. The license and the restrictions have to travel
+with the weights; `include_model_card` is always forced to `true` in the configuration.
 
-### Arayüz
+### Interface
 
-Kapılar form açılır açılmaz gösterilir — kullanıcı depo adını yazıp gönderdikten sonra
-değil. "Herkese açık" seçildiğinde ne olacağı açık bir uyarıyla anlatılır ve gönder
-düğmesi renk değiştirir.
+The gates are shown as soon as the form opens — not after the user has typed the
+repository name and submitted. When "Public" is selected, a clear warning explains what
+will happen, and the submit button changes colour.
 
-## Sonuçlar
+## Consequences
 
-- Token yalnızca konteyner ortamına geçer; `config.json`'a yazılmaz, log'a düşmez.
-- Yüklenecek dosya listesi yükleme **başlamadan önce** log'a yazılır: kullanıcı neyin
-  dışarı çıkacağını iş bitmeden görür.
-- Optimizer durumu, `trainer_state.json` gibi platform içi dosyalar yüklenmez.
-- Hub'da ağırlıklar, `README.md` (model kartı) ve lisans dosyaları birlikte durur.
-- Platform hâlâ **serving yapmaz**; yayınlama bir dağıtım adımıdır, bir servis değil.
+- The token is passed only into the container environment; it is not written to
+  `config.json` and does not end up in the log.
+- The list of files to upload is written to the log **before the upload starts**: the
+  user sees what will leave before the job ends.
+- Platform-internal files, such as the optimizer state and `trainer_state.json`, are not
+  uploaded.
+- On the Hub, the weights, `README.md` (the model card) and the license files sit
+  together.
+- The platform still **does not do serving**; publishing is a distribution step, not a
+  service.
