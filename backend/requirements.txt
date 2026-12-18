@@ -7,7 +7,7 @@
 # (fastapi.routing.iter_route_contexts), never app.routes or scope["route"].
 fastapi==0.168.3
 starlette==1.10.0
-uvicorn[standard]==0.56.0
+uvicorn[standard]==0.57.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
 # 2.1 types result rows per column (PEP 646). mypy 1.20 cannot infer them when a column
