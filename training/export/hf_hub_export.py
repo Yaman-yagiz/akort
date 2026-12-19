@@ -408,6 +408,28 @@ def run(spec: dict[str, Any]) -> None:
     write_result([artifact], versions, spec)
 
 
+def _open_as_asked(api: Any, repo_id: str, *, private: bool, gated: bool) -> None:
+    """Sets the gate, then the visibility, before any file is uploaded.
+
+    Opening the repository first means its files count against public storage, not
+    the account's private storage limit: a series built privately in parts can
+    outgrow that limit and could otherwise never be opened by its last part. The gate
+    is set before the visibility, so a public, gated repository is never public
+    without its gate while files arrive.
+    """
+    if gated:
+        _with_retries(
+            "repository gate", lambda: api.update_repo_settings(repo_id=repo_id, gated="auto")
+        )
+    _with_retries(
+        "repository visibility", lambda: api.update_repo_settings(repo_id=repo_id, private=private)
+    )
+
+
+def _private_storage_full(exc: BaseException) -> bool:
+    return "storage limit" in str(exc).lower()
+
+
 def _run_streamed(
     spec: dict[str, Any],
     repo_id: str,
@@ -428,29 +450,34 @@ def _run_streamed(
 
     api = HfApi(token=token)
     started = time.time()
-    if not append:
-        api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
-    elif not _with_retries("repository check", lambda: api.repo_exists(repo_id, repo_type="model")):
-        # The first part of a series made with `append`: the repository is created
-        # private and opened by the part that asks for it.
+    if not append or not _with_retries(
+        "repository check", lambda: api.repo_exists(repo_id, repo_type="model")
+    ):
+        # A new repository starts private; `_open_as_asked` gates it before opening it.
         api.create_repo(repo_id=repo_id, repo_type="model", private=True, exist_ok=True)
-    commit, files = _stream_publish(
-        api,
-        spec,
-        repo_id=repo_id,
-        commit_message=commit_message,
-        create_pr=create_pr,
-        append=append,
-    )
     gated = bool(config.get("gated")) and not private
     # The repository's visibility follows this publish: `create_repo(exist_ok=True)`
     # leaves an existing repository as it was, so a series built privately in parts
     # would otherwise never open. Whoever downloads a gated repository accepts the
     # terms (the license and restrictions in the model card).
-    settings: dict[str, Any] = {"private": private}
-    if gated:
-        settings["gated"] = "auto"
-    api.update_repo_settings(repo_id=repo_id, **settings)
+    _open_as_asked(api, repo_id, private=private, gated=gated)
+    try:
+        commit, files = _stream_publish(
+            api,
+            spec,
+            repo_id=repo_id,
+            commit_message=commit_message,
+            create_pr=create_pr,
+            append=append,
+        )
+    except Exception as exc:
+        if private and _private_storage_full(exc):
+            raise RuntimeError(
+                "The Hugging Face account's private storage is full. Publish the "
+                "repository as public (with the access gate if its license needs one), "
+                "or free or extend the account's private storage."
+            ) from exc
+        raise
     commit_url = getattr(commit, "commit_url", None) or str(commit)
     pr_url = getattr(commit, "pr_url", None)
     log(f"Uploaded: {commit_url}")

@@ -9,6 +9,18 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-19
+
+### Fixed
+
+- A publish to the Hugging Face Hub now sets the access gate and the visibility before it uploads
+  any file. A series built privately in parts could outgrow a free account's private storage
+  limit (about 100 GB), and the part meant to open it was refused, because the files were
+  uploaded while the repository was still private. A new public, gated repository was also public
+  without its gate until the upload ended; it now starts private, gets its gate, then opens.
+- A publish that hits the account's private storage limit stops with a message that says so and
+  how to go on, instead of a raw HTTP 403.
+
 ## [1.2.1] - 2026-12-19
 
 ### Fixed
@@ -226,7 +238,8 @@ The first public release.
 - i18next 26.7.2 in the web interface.
 - The dependency audit in CI now covers every pinned training requirement.
 
-[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/Yaman-yagiz/akort/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/Yaman-yagiz/akort/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Yaman-yagiz/akort/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Yaman-yagiz/akort/compare/v1.1.0...v1.1.1

@@ -511,7 +511,9 @@ when the two-person rule is on.
 - The server downloads, uploads and deletes the files one at a time, so a series of tens of GB
   does not need disk room for a second copy.
 - The repository's visibility follows the publish. Publishing to an existing private repository
-  with **Public** chosen opens it.
+  with **Public** chosen opens it. The access gate and the visibility are set before the first file
+  is uploaded: a new repository starts private, gets its gate, then opens, so it is never public
+  without its gate while files arrive.
 
 ### A large model in parts
 
@@ -554,6 +556,11 @@ already holds:
   lists every file and every measured row in it.
 - If the repository does not exist yet, the first part creates it private. Keep the earlier parts
   private, and choose **Public** (and the access gate) for the last one.
+- A free Hugging Face account has a limit on private storage (about 100 GB). A large series can
+  outgrow it before the last part; the publish then stops with "The Hugging Face account's private
+  storage is full" and nothing is committed. Publish that part as **Public** (with the access gate
+  if the license needs one): the repository opens before the upload, so its files count as public
+  storage.
 
 ### vLLM-ready
 

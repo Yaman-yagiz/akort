@@ -48,21 +48,27 @@ class FakeHub:
         self.commits: list[list[Any]] = []
         self.settings: dict[str, Any] = {}
         self.repos: list[dict[str, Any]] = []
+        # Every call in order, to check that the gate and the visibility come first.
+        self.events: list[str] = []
 
     def create_repo(self, **kwargs: Any) -> None:
         self.repos.append(kwargs)
+        self.events.append(f"create private={kwargs['private']}")
 
     def preupload_lfs_files(self, repo_id: str, additions: list[Any], **_: Any) -> None:
         for op in additions:
             self.preuploaded.append(op.path_in_repo)
             self.on_disk_during_preupload.append(Path(op.path_or_fileobj).exists())
+            self.events.append(f"upload {op.path_in_repo}")
 
     def create_commit(self, **kwargs: Any) -> Any:
         self.commits.append(kwargs["operations"])
+        self.events.append("commit")
         return type("Commit", (), {"commit_url": "https://hf.co/x/commit/1", "pr_url": None})()
 
     def update_repo_settings(self, **kwargs: Any) -> None:
-        self.settings = kwargs
+        self.settings.update(kwargs)
+        self.events.append(" ".join(f"{k}={v}" for k, v in kwargs.items() if k != "repo_id"))
 
 
 def _spec(objects: dict[str, bytes], *, private: bool) -> dict[str, Any]:
@@ -134,7 +140,14 @@ def test_files_are_streamed_one_by_one_and_committed_once(
         "private": False,
         "gated": "auto",
     }
-    assert hub.repos[0]["private"] is False
+    # A new repository starts private and is gated before it opens, all before the
+    # first file: it is never public without its gate.
+    assert hub.events[:4] == [
+        "create private=True",
+        "gated=auto",
+        "private=False",
+        "upload Akort-Bilge-9B-base-Q4_K_M.gguf",
+    ]
 
 
 def test_a_private_repo_is_not_gated_and_a_bad_checksum_stops_the_publish(
@@ -372,6 +385,55 @@ def test_the_first_part_creates_a_private_repository_and_the_last_opens_it(
         "private": False,
         "gated": "auto",
     }
+
+
+def test_a_private_series_is_opened_before_its_files_so_the_private_quota_does_not_apply(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live 2026-12-19: part 3 of the 27B series hit the account's private storage limit.
+
+    The repository held ~87 GB privately; the part asked for a public, gated repository,
+    but the old order uploaded first and opened it last, so the upload was refused.
+    """
+    big = b"G" * (worker.SMALL_FILE_BYTES + 1)
+    objects = _part_two(big)
+    hub = SeriesHub(tmp_path / "output" / "hub", _repo_after_part_one())
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr("common.reporter.s3_client", lambda: FakeS3(objects))
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token: hub)
+    monkeypatch.setattr(worker, "tool_versions", lambda extra: extra)
+
+    worker.run(_append_spec(objects, private=False))
+    assert hub.repos == []
+    assert hub.events == [
+        "gated=auto",
+        "private=False",
+        f"upload {PREFIX}-Q6_K.gguf",
+        "commit",
+    ]
+
+
+def test_a_full_private_storage_is_explained(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class StorageFull(Exception):
+        def __init__(self) -> None:
+            super().__init__(
+                "403 Forbidden: Private storage limit reached for user someone, "
+                "please upgrade your plan to increase your private storage limit."
+            )
+            self.response = type("Response", (), {"status_code": 403})()
+
+    big = b"G" * (worker.SMALL_FILE_BYTES + 1)
+    objects = {"exports/base-models/b/gguf/j/Akort-Bilge-9B-base-Q4_K_M.gguf": big}
+    hub = FlakyHub(tmp_path / "output" / "hub", [StorageFull()])
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr("common.reporter.s3_client", lambda: FakeS3(objects))
+    monkeypatch.setattr("huggingface_hub.HfApi", lambda token: hub)
+    with pytest.raises(RuntimeError, match="private storage is full") as raised:
+        worker.run(_spec(objects, private=True))
+    assert isinstance(raised.value.__cause__, StorageFull)
+    assert hub.commits == []
 
 
 def test_merging_refuses_another_revision_of_the_original(worker: Any) -> None:

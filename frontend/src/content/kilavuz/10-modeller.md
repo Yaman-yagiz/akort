@@ -316,7 +316,7 @@ Tamamlanan bir seri, iş ayrıntısındaki **Hugging Face’e yayınla** düğme
 - Herkese açık depoda **erişim kapısı (gated)** açılabilir: indirenler önce koşulları kabul eder.
 - Depoya GGUF dosyaları, lisans dosyaları, imatrix, kalite raporu, kart ve `SHA256SUMS` gider.
 - Dosyalar sunucuda tek tek indirilip yüklenir ve silinir. Seri onlarca GB olsa da disk ikinci bir kopya kadar dolmaz.
-- Deponun görünürlüğü yayına uyar. Var olan özel bir depoya **Herkese açık** seçilerek yayın yapılırsa depo açılır.
+- Deponun görünürlüğü yayına uyar. Var olan özel bir depoya **Herkese açık** seçilerek yayın yapılırsa depo açılır. Erişim kapısı ve görünürlük ilk dosya yüklenmeden önce ayarlanır: yeni bir depo özel olarak oluşturulur, önce kapısı açılır, sonra herkese açılır; böylece dosyalar yüklenirken depo hiçbir an kapısız olarak açık kalmaz.
 
 ### Büyük bir model, parça parça
 
@@ -337,6 +337,7 @@ Saklanan dosyalar son parça silene kadar BF16 referans kadar yer tutar (27B'de 
 - Kalite raporuna (`<önek>.quality.json`) bu parçanın satırları eklenir. Başka bir referansa karşı, başka bir metinle ya da özgün modelin başka bir revizyonundan ölçülmüş bir parça, hiçbir büyük dosya yüklenmeden reddedilir.
 - Seçenek açıkken **Taslağı bu depo adıyla yeniden oluştur** depoyu okur; kart depodaki bütün dosyaları ve ölçülen bütün satırları listeler.
 - Depo henüz yoksa ilk parça onu özel olarak oluşturur. Önceki parçaları özel tutun; son parçada **Herkese açık** (ve erişim kapısı) seçin.
+- Ücretsiz bir Hugging Face hesabında özel depolama için bir sınır vardır (yaklaşık 100 GB). Büyük bir seri son parçadan önce bu sınırı aşabilir; yayın o zaman "The Hugging Face account's private storage is full" iletisiyle durur ve hiçbir şey commit edilmez. O parçayı **Herkese açık** (lisans gerektiriyorsa erişim kapısıyla) yayınlayın: depo yüklemeden önce açıldığı için dosyaları herkese açık depolamaya sayılır.
 
 ### vLLM’e hazır
 
