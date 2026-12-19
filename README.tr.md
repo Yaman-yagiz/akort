@@ -66,7 +66,7 @@ bölümünü okuyun.
   "max_seq_length 512"). İş yine de belleği aşarsa batch yarıya indirilerek bir kez
   yeniden denenir.
 - Donanımı tahmin etmez, ölçer. Host ajanı gerçek CPU, RAM, disk ve GPU'ları okur;
-  kapasite hesaplayıcı "bu modeli burada eğitebilir miyim?" sorusunu 23 donanım profili
+  kapasite hesaplayıcı "bu modeli burada eğitebilir miyim?" sorusunu 24 donanım profili
   için yanıtlar.
 - Koşular varsayılan olarak tekrarlanabilir. Her koşu veri seti versiyonunu, ayarlarını,
   kod sürümünü, ortam parmak izini ve konteyner imajını saklar; tekrar paketi koşuyu

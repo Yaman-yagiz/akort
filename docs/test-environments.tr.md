@@ -17,7 +17,7 @@ uzunluğu gerekebilir.
 
 ## Kendi donanımınız için sayılar
 
-- **Donanım** sayfası, herhangi bir modelin eğitim ve çıkarım belleğini 23 hazır donanım
+- **Donanım** sayfası, herhangi bir modelin eğitim ve çıkarım belleğini 24 hazır donanım
   profilinde ya da sizin tanımladığınız bir profilde tahmin eder.
 - Host ajanı (`make agent`), Akort'un çalıştığı makinenin CPU, RAM, disk ve GPU'larını
   ölçer; bellek ön kontrolü ve kapasite hesaplayıcısı böylece gerçek değerleri kullanır.

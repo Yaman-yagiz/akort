@@ -64,7 +64,7 @@ read [When to use something else](#when-to-use-something-else) first.
   "max_seq_length 512"). A job that still runs out of memory is retried once with half the
   batch size.
 - It measures the hardware instead of guessing. A host agent reads the real CPU, RAM, disk
-  and GPUs, and the capacity calculator answers "can I train this model here?" for 23
+  and GPUs, and the capacity calculator answers "can I train this model here?" for 24
   hardware profiles.
 - Runs are reproducible by default. Every run keeps its dataset version, configuration,
   code revision, environment fingerprint and container image, and a reproduction pack

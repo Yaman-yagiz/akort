@@ -17,7 +17,7 @@ card may need 4-bit loading or a shorter sequence length.
 ## Getting numbers for your hardware
 
 - The **Hardware** page estimates training and inference memory for any model on any of
-  23 hardware profiles, or on a profile you describe.
+  24 hardware profiles, or on a profile you describe.
 - The host agent (`make agent`) measures the CPU, RAM, disk and GPUs of the machine Akort
   runs on, so the memory preflight and the capacity calculator use real values.
 - A run records the peak GPU memory it actually used, and the inference benchmark
