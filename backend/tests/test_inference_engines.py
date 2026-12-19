@@ -688,7 +688,7 @@ async def test_a_trtllm_session_records_its_decision_and_kv_budget(
     assert mac.status_code == 422 and mac.json()["code"] == "inference_engine_unavailable"
 
 
-async def _inference_only_base_model(family: str) -> uuid.UUID:
+async def _inference_only_base_model(family: str, **fields: Any) -> uuid.UUID:
     """A catalog row like an imported vision-language model of the new generation."""
     from app.db.session import session_scope
     from app.models.model import BaseModelCatalog
@@ -708,7 +708,7 @@ async def _inference_only_base_model(family: str) -> uuid.UUID:
         }
         suffix = uuid.uuid4().hex[:8]
         row = BaseModelCatalog(
-            **{**values, "family": family, "task_types": ["inference"]},
+            **{**values, "family": family, "task_types": ["inference"], **fields},
             key=f"{family}-{suffix}",
             display_name=f"{family} {suffix}",
             hf_id=f"akort-test/{family}-{suffix}",
@@ -760,6 +760,37 @@ async def test_a_session_the_engine_cannot_load_is_refused_with_the_gguf_route(
     await _close_session(created.json()["id"])
     assert created.json()["engine"] == "vllm"
     assert created.json()["source_json"]["family"] == "gemma4"
+
+    # Full weights are estimated even when the model is inference-only. Live (RTX 4060
+    # 8 GB) Gemma 4 E2B's 10 GB of BF16 weights were admitted and vLLM ran out of memory.
+    e2b = {
+        "param_count": 5_123_178_051,
+        "hidden_size": 1536,
+        "num_layers": 35,
+        "num_attention_heads": 8,
+        "num_key_value_heads": 1,
+        "vocab_size": 262144,
+    }
+    too_large = await client.post(
+        "/api/v1/inference/sessions",
+        json={**payload, "base_model_id": str(await _inference_only_base_model("gemma4", **e2b))},
+        headers=researcher_headers,
+    )
+    assert too_large.status_code == 422, too_large.text
+    assert too_large.json()["code"] == "inference_model_too_large"
+    # Pre-quantized weights are not parameters x dtype; they are not estimated.
+    quantized = await client.post(
+        "/api/v1/inference/sessions",
+        json={
+            **payload,
+            "base_model_id": str(
+                await _inference_only_base_model("gemma4", **e2b, weights_quantization="modelopt")
+            ),
+        },
+        headers=researcher_headers,
+    )
+    assert quantized.status_code == 201, quantized.text
+    await _close_session(quantized.json()["id"])
 
 
 @pytest.mark.integration

@@ -562,3 +562,15 @@ def test_the_new_generation_enters_the_catalog_inference_only(repo_id: str) -> N
     assert fields["tie_word_embeddings"] is tied
     assert fields["param_count"] == params
     assert missing_vram_fields(fields) == []
+
+
+def test_pre_quantized_weights_are_recorded() -> None:
+    """An FP8 or NVFP4 checkpoint is not parameters x dtype in memory; the catalog says so."""
+    config, params, _shape = NEW_GENERATION["google/gemma-4-E4B-it"]
+    full = build_catalog_fields("google/gemma-4-E4B-it", config, {"param_count": params})
+    assert full["weights_quantization"] is None
+    fp8 = {**config, "quantization_config": {"quant_method": "fp8"}}
+    assert (
+        build_catalog_fields("x/gemma-4-fp8", fp8, {"param_count": params})["weights_quantization"]
+        == "fp8"
+    )

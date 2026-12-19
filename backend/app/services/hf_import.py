@@ -387,6 +387,19 @@ def _language_model_is_known(config: dict[str, Any]) -> bool:
     return support is not None and support[0] is Modality.TEXT and TaskType.LLM_SFT in support[1]
 
 
+def weights_quantization_of(config: dict[str, Any]) -> str | None:
+    """The quantization of pre-quantized weights (`quantization_config`); None for full weights.
+
+    Such weights are not `parameters x dtype` in memory, so a session's memory
+    estimate leaves them out (services/inference, `_vllm_estimate`).
+    """
+    quant = config.get("quantization_config")
+    if isinstance(quant, dict):
+        method = quant.get("quant_method")
+        return str(method)[:40] if method else "quantized"
+    return None
+
+
 def build_catalog_fields(
     repo_id: str,
     config: dict[str, Any],
@@ -449,6 +462,7 @@ def build_catalog_fields(
             else {}
         ),
         "vram_profile_json": {},
+        "weights_quantization": weights_quantization_of(config),
         "notes": notes,
     }
 

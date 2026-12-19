@@ -857,15 +857,18 @@ async def _vllm_estimate(
 ) -> VllmEstimate | None:
     """Memory estimate of a vLLM session; None if it cannot be estimated.
 
-    The weight size of pre-quantized (inference-only) models is not
-    parameters x dtype; if the card's total memory is unknown (no heartbeat) no
+    The weight size of pre-quantized models (NVFP4, FP8: `weights_quantization`) is
+    not parameters x dtype; if the card's total memory is unknown (no heartbeat) no
     fraction can be computed. With several cards the share is relative to the
-    memory of the session's card (`device_total_mb`).
+    memory of the session's card (`device_total_mb`). An inference-only model with
+    full weights (a vision-language model such as Gemma 4) is estimated like any
+    other: live (RTX 4060 8 GB, 2026-12-20) Gemma 4 E2B's 10 GB of BF16 weights
+    were admitted unchecked and vLLM ran out of memory while building the model.
     """
     from app.services import nodes
     from app.services.inference_capacity import estimate_vllm_session
 
-    if source.get("inference_only"):
+    if source.get("inference_only") and (base is None or base.weights_quantization):
         return None
     node = await nodes.current_node(session)
     total_mb = device_total_mb or (

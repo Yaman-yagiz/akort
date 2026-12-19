@@ -26,6 +26,18 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   model. Qwen4 is served with llama.cpp: convert it to GGUF, add the GGUF to the catalog
   as a local model and open that.
 
+### Fixed
+
+- A vLLM session of an inference-only model with full weights (a vision-language model
+  such as Gemma 4 or Gemma 3 27B) skipped the memory check, because the check was meant
+  only for pre-quantized weights. On an 8 GB card a Gemma 4 E2B session (10 GB of BF16
+  weights) was admitted and vLLM ran out of memory while building the model; it is now
+  refused before it starts (`inference_model_too_large`). Pre-quantized weights (NVFP4,
+  FP8) are recorded when a model is added from the Hub (`weights_quantization`) and still
+  skip the check, as their size is not parameters x dtype. A pre-quantized
+  vision-language model added before this release is checked as if its weights were
+  full; add it again to record its quantization.
+
 ## [1.2.2] - 2026-12-19
 
 ### Fixed

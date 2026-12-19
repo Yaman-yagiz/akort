@@ -457,7 +457,6 @@ def _inspect_hf(path: Path, source: str) -> dict[str, Any]:
         source=source,
         weights_format=FORMAT_HF,
         weights_bytes=sum(_size(file) for file in path.iterdir() if file.is_file()),
-        weights_quantization=_hf_quantization(config),
     )
     return {
         **fields,
@@ -466,14 +465,6 @@ def _inspect_hf(path: Path, source: str) -> dict[str, Any]:
         "missing_for_vram": missing_vram_fields(fields),
         "warnings": ["param_count_estimated"] if estimated else [],
     }
-
-
-def _hf_quantization(config: dict[str, Any]) -> str | None:
-    quant = config.get("quantization_config")
-    if isinstance(quant, dict):
-        method = quant.get("quant_method")
-        return str(method)[:40] if method else "quantized"
-    return None
 
 
 def _inspect_gguf(path: Path, source: str) -> dict[str, Any]:
