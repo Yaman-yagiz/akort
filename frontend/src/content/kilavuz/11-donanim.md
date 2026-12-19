@@ -545,7 +545,14 @@ Dil modelini platformun tanıdığı bir görsel-dil modeli reddedilmez. Böyle 
 | Gemma 4, Muse Glimmer 1.5 | evet                                     | bunlarla denenmedi, reddedilir | evet             |
 | Qwen4                     | hayır; bu sürümdeki vLLM, Qwen4'ten eski | hayır                          | evet             |
 
-Motorun yükleyemediği bir mimari için açılmak istenen oturum, başlamadan reddedilir (`inference_engine_architecture`). Qwen4'ü sunmak için modeli GGUF'a çevirin ([Taban modelden GGUF](/app/docs/modeller#taban-modelden-gguf-egitimsiz)), GGUF'u kataloğa yerel model olarak ekleyin (aşağıda) ve llama.cpp ile açın. Bu modeller büyüktür: Qwen4-35B-A3B'nin dosyaları 114 GB tutar (35B'lik uzman karışımı (MoE) bir dil modeli, 20B parametrelik n-gram gömmeleri, çok token tahmin katmanı ve görüntü kodlayıcısı). Dönüştürme sırasında diskte hem indirilen dosyalara hem de yaklaşık aynı boyuttaki BF16 dosyasına aynı anda yer gerekir. Dil modeli tanınmayan bir görsel-dil modeli yine `multimodal_unsupported` ile reddedilir.
+Motorun yükleyemediği bir mimari için açılmak istenen oturum, başlamadan reddedilir (`inference_engine_architecture`). Qwen4'ü sunmak için modeli GGUF'a çevirin ([Taban modelden GGUF](/app/docs/modeller#taban-modelden-gguf-egitimsiz)), GGUF'u kataloğa yerel model olarak ekleyin (aşağıda) ve llama.cpp ile açın. Dil modeli tanınmayan bir görsel-dil modeli yine `multimodal_unsupported` ile reddedilir.
+
+Test makinelerinde çalıştırılanlar: Bu sürümdeki llama.cpp, Gemma 4 12B'yi GGUF'a çevirip ölçtü. Değerlendirme metnindeki BF16 perplexity değeri (127,7), orijinal modelin transformers'taki değerine (133,0) yakın çıktı; aradaki fark, iki kütüphanenin metni biraz farklı token'lara bölmesinden gelir. Google'ın kendi Gemma 4 E2B GGUF dosyası, 8 GB'lık referans kartta llama.cpp oturumunda açıldı ve yanıt verdi. Tablodaki vLLM sütunu, vLLM 0.28'in model listesine dayanır: 8 GB'lık kartta vLLM, Gemma 4 E2B'yi kurmaya başladı ve belleği yetmedi; bu modellerle sonuna kadar çalışan bir vLLM oturumu açılmadı. Qwen4 ve Muse Glimmer 1.5 kataloğa eklendi, ama dönüştürülmedi.
+
+Başlamadan bilmeniz gereken iki sınır:
+
+- Gemma 4 E2B ve E4B'yi dönüştürmek, boyutlarından çok daha fazla bellek ister. Katman başına gömme tabloları yüzünden llama.cpp'nin dönüştürücüsü E2B için en yüksek 20 GB bellek kullandı (Apple Silicon test Mac'inde); 12 GB ile sınırlı bir dışa aktarım işi bellek yetersizliğiyle durdu. Gemma 4 12B, 26B-A4B ve 31B'de bu tablo yoktur.
+- Qwen4-35B-A3B'nin dosyaları 114 GB tutar (35B'lik uzman karışımı (MoE) bir dil modeli, 20B parametrelik n-gram gömmeleri, çok token tahmin katmanı ve görüntü kodlayıcısı). Dönüştürme sırasında diskte hem indirilen dosyalara hem de yaklaşık aynı boyuttaki BF16 dosyasına aynı anda yer gerekir.
 
 ### Yerel model ekleme
 

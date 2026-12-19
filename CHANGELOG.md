@@ -16,6 +16,10 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   (`muse_glimmer`). They are vision-language models, so they enter inference-only, as
   Gemma 3 27B does: they can be converted to GGUF and served for text prompts, and no
   training template offers them. They used to be refused with `multimodal_unsupported`.
+  On the test machines Gemma 4 12B was converted to GGUF and measured, and Google's
+  Gemma 4 E2B GGUF answered in a llama.cpp session; Qwen4 and Muse Glimmer 1.5 were not
+  converted. Converting Gemma 4 E2B or E4B needs about 20 GB of memory (their per-layer
+  embedding table), more than an export job gets on a 16 GB machine.
 
 ### Changed
 

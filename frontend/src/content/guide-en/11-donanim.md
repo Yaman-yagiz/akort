@@ -1030,11 +1030,26 @@ every session engine in this release loads the new ones:
 A session that asks an engine for an architecture it cannot load is refused before it starts
 (`inference_engine_architecture`). To serve Qwen4, convert it to GGUF
 ([GGUF from a base model](/app/docs/modeller#gguf-from-a-base-model-no-training)), add the GGUF to
-the catalog as a local model (below) and open that with llama.cpp. These models are large:
-Qwen4-35B-A3B's files take 114 GB (a 35B mixture-of-experts language model, 20B parameters of
-n-gram embeddings, a multi-token-prediction layer and the vision encoder), and a conversion needs
-room for the download and a BF16 file of about the same size at the same time. A vision-language
-model with an unknown language model is still refused with `multimodal_unsupported`.
+the catalog as a local model (below) and open that with llama.cpp. A vision-language model with an
+unknown language model is still refused with `multimodal_unsupported`.
+
+What was run on the test machines: the llama.cpp in this release converted Gemma 4 12B to GGUF and
+measured it, and its BF16 perplexity on the evaluation text (127.7) was close to the original
+model's in transformers (133.0; the two tokenize the text slightly differently). Google's own
+Gemma 4 E2B GGUF opened in a llama.cpp session on the 8 GB reference card and answered. The vLLM
+column comes from the model registry of vLLM 0.28: on the 8 GB card vLLM started building Gemma 4
+E2B and ran out of memory, so no vLLM session with these models was run to the end. Qwen4 and Muse
+Glimmer 1.5 were added to the catalog but not converted.
+
+Two limits to know before you start:
+
+- Converting Gemma 4 E2B or E4B needs far more memory than the model's size. Their per-layer
+  embedding table made llama.cpp's converter use 20 GB at its peak for E2B (on the Apple Silicon
+  test Mac), and an export job limited to 12 GB stopped with an out-of-memory error. Gemma 4 12B,
+  26B-A4B and 31B do not have this table.
+- Qwen4-35B-A3B's files take 114 GB (a 35B mixture-of-experts language model, 20B parameters of
+  n-gram embeddings, a multi-token-prediction layer and the vision encoder). A conversion needs
+  room for the download and a BF16 file of about the same size at the same time.
 
 ### Adding a local model
 
