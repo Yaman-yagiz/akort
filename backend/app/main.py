@@ -81,7 +81,7 @@ def create_app() -> FastAPI:
     configure_logging()
     app = FastAPI(
         title=settings.app_name,
-        version="1.2.1",
+        version="1.2.2",
         description=(
             "In-house model training platform; training is triggered only through "
             "versioned templates and runs in separate job containers."
