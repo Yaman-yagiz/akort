@@ -9,6 +9,8 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-19
+
 ### Fixed
 
 - The imatrix and quality steps of a GGUF export no longer run out of memory on a model larger
@@ -224,7 +226,8 @@ The first public release.
 - i18next 26.7.2 in the web interface.
 - The dependency audit in CI now covers every pinned training requirement.
 
-[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/Yaman-yagiz/akort/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Yaman-yagiz/akort/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/Yaman-yagiz/akort/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Yaman-yagiz/akort/compare/v1.0.0...v1.1.0
