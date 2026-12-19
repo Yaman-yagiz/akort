@@ -52,8 +52,20 @@ def parse_final_ppl(output: str) -> float | None:
     return float(matches[-1]) if matches else None
 
 
+def _repack_args(no_repack: bool) -> list[str]:
+    return ["--no-repack"] if no_repack else []
+
+
 def imatrix_command(
-    binary: Path, model: Path, text: Path, output: Path, *, chunks: int, context: int, threads: int
+    binary: Path,
+    model: Path,
+    text: Path,
+    output: Path,
+    *,
+    chunks: int,
+    context: int,
+    threads: int,
+    no_repack: bool = False,
 ) -> list[str]:
     return [
         str(binary),
@@ -69,6 +81,7 @@ def imatrix_command(
         str(context),
         "-t",
         str(threads),
+        *_repack_args(no_repack),
     ]
 
 
@@ -81,6 +94,7 @@ def reference_command(
     chunks: int,
     context: int,
     threads: int,
+    no_repack: bool = False,
 ) -> list[str]:
     """Saves the reference model's probabilities (the baseline of later comparisons)."""
     return [
@@ -97,11 +111,19 @@ def reference_command(
         str(context),
         "-t",
         str(threads),
+        *_repack_args(no_repack),
     ]
 
 
 def kld_command(
-    binary: Path, model: Path, logits: Path, *, chunks: int, context: int, threads: int
+    binary: Path,
+    model: Path,
+    logits: Path,
+    *,
+    chunks: int,
+    context: int,
+    threads: int,
+    no_repack: bool = False,
 ) -> list[str]:
     """Compares a quantized model with the saved reference probabilities."""
     return [
@@ -117,6 +139,7 @@ def kld_command(
         str(context),
         "-t",
         str(threads),
+        *_repack_args(no_repack),
     ]
 
 

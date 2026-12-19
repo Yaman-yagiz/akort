@@ -470,6 +470,59 @@ def test_q8_0_is_deleted_after_the_imatrix_when_the_series_does_not_include_it(
     assert not any(name.endswith("-Q8_0.gguf") for name in names)
 
 
+def test_a_model_too_large_for_the_memory_is_read_without_repacking(
+    worker: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    series_env: dict[str, Any],
+) -> None:
+    # The fake reference is 100 bytes, the fake quantized files 10 bytes. With 40 bytes
+    # of memory only the reference is above the 75% share: a repacked copy of it would
+    # be killed (OOM) while loading, so its pass keeps the weights memory-mapped.
+    tools = FakeTools()
+    monkeypatch.setattr(worker, "_run", tools)
+    monkeypatch.setattr(worker, "_memory_limit_bytes", lambda: 40)
+    worker.run(_part(["Q8_0", "Q4_K_M"]))
+    passes = [
+        (tool, "--no-repack" in call)
+        for tool, call in zip(tools.tools(), tools.calls, strict=True)
+        if tool in {"imatrix", "perplexity"}
+    ]
+    # imatrix on Q8_0, the reference pass, then the Q8_0 and Q4_K_M measurements.
+    assert passes == [
+        ("imatrix", False),
+        ("perplexity", True),
+        ("perplexity", False),
+        ("perplexity", False),
+    ]
+
+    # With less memory than a quantized file, every pass reads from disk.
+    tools.calls.clear()
+    monkeypatch.setattr(worker, "_memory_limit_bytes", lambda: 8)
+    worker.run(_part(["Q4_K_M"]))
+    assert tools.tools() == ["quantize", "perplexity"]
+    assert "--no-repack" in tools.calls[1]
+
+
+def test_the_memory_limit_is_the_cgroup_limit_else_the_machine_memory(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cgroup = tmp_path / "memory.max"
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal:       16000000 kB\nMemFree: 1 kB\n", encoding="utf-8")
+    monkeypatch.setattr(worker, "MEMORY_LIMIT_FILES", (cgroup,))
+    monkeypatch.setattr(worker, "MEMINFO", meminfo)
+
+    cgroup.write_text("12240000000\n", encoding="utf-8")
+    assert worker._memory_limit_bytes() == 12_240_000_000
+    # No limit: cgroup v2 says "max", v1 a value near 2^63.
+    for unlimited in ("max\n", "9223372036854771712\n"):
+        cgroup.write_text(unlimited, encoding="utf-8")
+        assert worker._memory_limit_bytes() == 16_000_000 * 1024
+    meminfo.unlink()
+    assert worker._memory_limit_bytes() is None
+
+
 def test_keeping_files_needs_a_shared_model_cache(
     worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

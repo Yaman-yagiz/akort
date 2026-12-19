@@ -128,6 +128,46 @@ def _threads() -> int:
     return int(os.environ.get("LLAMA_THREADS") or os.cpu_count() or 4)
 
 
+# The CPU backend copies some quantized types (Q4_0, Q4_K and IQ4_NL; Q8_0 on Arm) into
+# a faster layout in anonymous memory. That copy cannot be paged out, so a model larger
+# than the container's memory is killed (OOM) while it loads: a 27B Q4_K_M is 15 GB.
+# Without the copy the weights stay memory-mapped and the kernel reads them from disk.
+REPACK_MEMORY_SHARE = 0.75
+MEMORY_LIMIT_FILES = (
+    Path("/sys/fs/cgroup/memory.max"),
+    Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+)
+MEMINFO = Path("/proc/meminfo")
+
+
+def _memory_limit_bytes() -> int | None:
+    """Memory this container may use: its cgroup limit, else the machine's RAM."""
+    for path in MEMORY_LIMIT_FILES:
+        with contextlib.suppress(OSError, ValueError):
+            value = path.read_text(encoding="utf-8").strip()
+            # cgroup v2 writes "max", v1 a value near 2^63 when there is no limit.
+            if value != "max" and int(value) < 1 << 60:
+                return int(value)
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        for line in MEMINFO.read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) * 1024
+    return None
+
+
+def _no_repack(model: Path) -> bool:
+    """Whether llama.cpp should leave the weights memory-mapped (`--no-repack`)."""
+    limit = _memory_limit_bytes()
+    size = model.stat().st_size
+    if limit is None or size <= limit * REPACK_MEMORY_SHARE:
+        return False
+    log(
+        f"{model.name} ({human_size(size)}) is large for {human_size(limit)} of memory: "
+        "weight repacking is off, the weights are read from disk."
+    )
+    return True
+
+
 def _snapshot_complete(path: Path) -> bool:
     """Does a cached snapshot hold every weight shard its index lists?"""
     index = path / "model.safetensors.index.json"
@@ -476,6 +516,7 @@ def _export(
                     chunks=int(imatrix_cfg["chunks"]),
                     context=int(imatrix_cfg["context"]),
                     threads=threads,
+                    no_repack=_no_repack(q8_path),
                 )
             )
             imatrix_info = {
@@ -518,6 +559,7 @@ def _export(
                     chunks=int(eval_cfg["chunks"]),
                     context=int(eval_cfg["context"]),
                     threads=threads,
+                    no_repack=_no_repack(reference),
                 )
             )
             reference_info["ppl"] = parse_final_ppl(output)
@@ -551,6 +593,7 @@ def _export(
                             chunks=int(eval_cfg["chunks"]),
                             context=int(eval_cfg["context"]),
                             threads=threads,
+                            no_repack=_no_repack(path),
                         )
                     )
                 )

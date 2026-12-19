@@ -9,6 +9,14 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Fixed
+
+- The imatrix and quality steps of a GGUF export no longer run out of memory on a model larger
+  than the job's memory. llama.cpp copies some types (`Q4_0`, `Q4_K`, `IQ4_NL`; `Q8_0` on Arm)
+  into a faster in-memory layout that cannot be paged out, so measuring a 27B `Q4_K_M` (15 GB) on
+  a 16 GB machine ended with an out-of-memory error. A file larger than three quarters of the
+  memory limit is now read with `--no-repack`, which keeps the weights memory-mapped.
+
 ## [1.2.0] - 2026-12-19
 
 ### Added

@@ -489,6 +489,12 @@ some licenses require the derived model's name to start with your own name.
 On a Mac, `llama-imatrix` and `llama-perplexity` are looked up in the same folder as
 `LLAMA_QUANTIZE` (Homebrew installs all three under `bin`).
 
+A file larger than about three quarters of the job's memory is read from disk during the
+imatrix and quality steps (`--no-repack`). For some types (`Q4_0`, `Q4_K`, `IQ4_NL`, and `Q8_0`
+on Arm) llama.cpp otherwise copies the weights into a faster layout in memory, and that copy
+cannot be paged out: a 27B `Q4_K_M` (15 GB) on a 16 GB machine would end the job with an
+out-of-memory error. Reading from disk is slower, but the step finishes; the job log notes it.
+
 A finished series is uploaded to a Hub repository with **Publish to Hugging Face** in the job
 details. It needs the publish token and the `export:publish` permission, and asks for an approval
 when the two-person rule is on.

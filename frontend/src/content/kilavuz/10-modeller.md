@@ -307,6 +307,8 @@ Her çıktının yanında taban modelin lisans ve bildirim dosyaları (`LICENSE`
 
 Mac'te `llama-imatrix` ve `llama-perplexity`, `LLAMA_QUANTIZE` ile aynı dizinde aranır (Homebrew üçünü de `bin` altına kurar).
 
+İşin belleğinin yaklaşık dörtte üçünden büyük bir dosya, imatrix ve kalite adımlarında diskten okunur (`--no-repack`). Bazı türlerde (`Q4_0`, `Q4_K`, `IQ4_NL`, Arm'da `Q8_0`) llama.cpp aksi hâlde ağırlıkları bellekte daha hızlı bir düzene kopyalar; bu kopya diske taşınamaz. 16 GB bellekli bir makinede 27B bir `Q4_K_M` (15 GB) işi bellek yetersizliği (OOM) hatasıyla bitirirdi. Diskten okumak daha yavaştır ama adım tamamlanır; iş günlüğü bunu belirtir.
+
 Tamamlanan bir seri, iş ayrıntısındaki **Hugging Face’e yayınla** düğmesiyle bir Hub deposuna yüklenir. Bunun için yayın token'ı ve `export:publish` yetkisi gerekir; iki kişi kuralı açıksa onay istenir.
 
 - Model kartı (README.md) sunucunun taslağıyla gelir. Taslakta YAML üst bilgisi (`base_model_relation: quantized`), kalite sütunlu dosya tablosu, ölçüm ve imatrix yöntemi, llama.cpp ve Ollama ile kullanım ile kaynak bilgisi bulunur.
