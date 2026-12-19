@@ -98,6 +98,40 @@ def test_trtllm_serves_only_a_full_model(source: dict[str, Any], full: bool) -> 
     assert engines.serves_full_model(source) is full
 
 
+def test_an_engine_that_cannot_load_the_architecture_is_refused_before_the_session() -> None:
+    """vLLM 0.28 has no Qwen4; the session used to start and fail while loading the model."""
+    from app.core.errors import ValidationError
+    from app.services import inference_engines as engines
+
+    with pytest.raises(ValidationError) as qwen4:
+        engines.assert_engine_loads("vllm", {"kind": "base_model", "family": "qwen4_moe"})
+    assert qwen4.value.code == "inference_engine_architecture"
+    assert qwen4.value.detail == {"engine": "vllm", "family": "qwen4_moe", "engines": []}
+    assert "GGUF" in qwen4.value.message and "local model" in qwen4.value.message
+
+    # Gemma 4 and Muse Glimmer load on vLLM; TensorRT-LLM was not run with them.
+    for family in ("gemma4", "gemma4_unified", "muse_glimmer"):
+        engines.assert_engine_loads("vllm", {"family": family})
+        with pytest.raises(ValidationError) as trt:
+            engines.assert_engine_loads("tensorrt-llm", {"family": family})
+        assert "choose vLLM" in trt.value.message
+
+    # Families outside the table keep loading on both engines, as before.
+    for source in ({"family": "qwen2"}, {"family": "gemma3"}, {"kind": "model_version"}):
+        engines.assert_engine_loads("vllm", source)
+        engines.assert_engine_loads("tensorrt-llm", source)
+
+
+def test_the_engine_table_was_checked_against_the_pinned_vllm() -> None:
+    """`FAMILY_GENERATION_ENGINES` was read from vLLM v0.28.0's model registry.
+
+    When the vLLM image moves, check the table against the new registry (Qwen4 arrives
+    in a later vLLM) and update this pin with it.
+    """
+    makefile = (REPO / "Makefile").read_text(encoding="utf-8")
+    assert "VLLM_BASE_IMAGE ?= vllm/vllm-openai:v0.28.0" in makefile
+
+
 def test_the_faster_engine_wins_at_the_highest_common_level() -> None:
     from app.services import inference_engines as engines
 
@@ -652,6 +686,80 @@ async def test_a_trtllm_session_records_its_decision_and_kv_budget(
     monkeypatch.setattr(settings, "compute_provider", "local-process")
     mac = await client.post("/api/v1/inference/sessions", json=payload, headers=researcher_headers)
     assert mac.status_code == 422 and mac.json()["code"] == "inference_engine_unavailable"
+
+
+async def _inference_only_base_model(family: str) -> uuid.UUID:
+    """A catalog row like an imported vision-language model of the new generation."""
+    from app.db.session import session_scope
+    from app.models.model import BaseModelCatalog
+    from sqlalchemy import select
+
+    async with session_scope() as session:
+        source = (
+            await session.execute(
+                select(BaseModelCatalog).where(BaseModelCatalog.key == "qwen2.5-0.5b-instruct")
+            )
+        ).scalar_one()
+        skipped = {"id", "key", "display_name", "hf_id", "local_path", "created_at", "updated_at"}
+        values = {
+            column.key: getattr(source, column.key)
+            for column in BaseModelCatalog.__table__.columns
+            if column.key not in skipped
+        }
+        suffix = uuid.uuid4().hex[:8]
+        row = BaseModelCatalog(
+            **{**values, "family": family, "task_types": ["inference"]},
+            key=f"{family}-{suffix}",
+            display_name=f"{family} {suffix}",
+            hf_id=f"akort-test/{family}-{suffix}",
+        )
+        session.add(row)
+        await session.flush()
+        return row.id
+
+
+@pytest.mark.integration
+@requires_docker
+async def test_a_session_the_engine_cannot_load_is_refused_with_the_gguf_route(
+    client: Any,
+    researcher_headers: dict[str, str],
+    seeded: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    offer_trtllm: Any,
+) -> None:
+    from app.api.v1 import inference as api
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "compute_provider", "local-docker")
+    queued: list[str] = []
+
+    async def fake_enqueue(*args: Any, **kwargs: Any) -> str:
+        queued.append("session")
+        return "test"
+
+    monkeypatch.setattr(api, "enqueue", fake_enqueue)
+    await offer_trtllm(False)
+    payload = {
+        "project_id": str(seeded["project_id"]),
+        "name": "qwen4",
+        "base_model_id": str(await _inference_only_base_model("qwen4_moe")),
+    }
+    refused = await client.post(
+        "/api/v1/inference/sessions", json=payload, headers=researcher_headers
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "inference_engine_architecture"
+    assert queued == []
+
+    # Gemma 4 opens on vLLM like any other inference-only model.
+    gemma4 = {**payload, "base_model_id": str(await _inference_only_base_model("gemma4"))}
+    created = await client.post(
+        "/api/v1/inference/sessions", json=gemma4, headers=researcher_headers
+    )
+    assert created.status_code == 201, created.text
+    await _close_session(created.json()["id"])
+    assert created.json()["engine"] == "vllm"
+    assert created.json()["source_json"]["family"] == "gemma4"
 
 
 @pytest.mark.integration

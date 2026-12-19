@@ -592,6 +592,9 @@ async def resolve_source(
                 "label": base.display_name,
                 "base_model_ref": ref,
                 "inference_only": INFERENCE_ONLY_TASK in tasks and not tasks & CAUSAL_TASKS,
+                # The architecture decides which engine can load it
+                # (inference_engines.assert_engine_loads).
+                "family": base.family,
                 "param_count": base.param_count,
                 **({"pooling_mode": mode, "hf_id": base.hf_id} if mode else {}),
                 **(gguf_source(base) if base.weights_format == GGUF else {}),
@@ -1028,6 +1031,7 @@ async def create_session(
             model_version_id=payload.model_version_id,
         )
         engine = decision.engine
+        inference_engines.assert_engine_loads(engine, source)
         source["engine_decision"] = decision.to_dict()
     elif not gguf and payload.engine != inference_engines.AUTO:
         raise ValidationError(

@@ -9,6 +9,23 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Added
+
+- The new generation of open models enters the catalog: Gemma 4 (`gemma4`, and
+  `gemma4_unified` for the 12B), Qwen4 (`qwen4_moe`) and Muse Glimmer 1.5
+  (`muse_glimmer`). They are vision-language models, so they enter inference-only, as
+  Gemma 3 27B does: they can be converted to GGUF and served for text prompts, and no
+  training template offers them. They used to be refused with `multimodal_unsupported`.
+
+### Changed
+
+- A session whose engine cannot load the model's architecture is refused before it
+  starts (`inference_engine_architecture`), with the way to serve it instead. The vLLM in
+  this release (0.28) loads Gemma 4 and Muse Glimmer but not Qwen4, and TensorRT-LLM was
+  not run with any of the three. Such a session used to start and fail while loading the
+  model. Qwen4 is served with llama.cpp: convert it to GGUF, add the GGUF to the catalog
+  as a local model and open that.
+
 ## [1.2.2] - 2026-12-19
 
 ### Fixed

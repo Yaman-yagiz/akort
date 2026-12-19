@@ -5558,6 +5558,8 @@ export const en = {
       'A benchmark is already running in this session; wait for it to finish.',
     inference_benchmark_too_long:
       'The prompt and the answer together are longer than the session’s maximum length ({{max_model_len}} tokens).',
+    inference_engine_architecture:
+      'The chosen engine cannot load the {{family}} architecture in this release. Choose another engine, or convert the model to GGUF (Exports, GGUF from a base model), add the GGUF to the catalog as a local model and open it with llama.cpp.',
     inference_engine_mismatch:
       'This model can only be served with vLLM (NVIDIA, local-docker), which this installation does not use.',
     inference_engine_needs_full_model:

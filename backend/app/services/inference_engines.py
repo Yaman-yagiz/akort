@@ -66,6 +66,47 @@ TRTLLM_UNSUPPORTED: dict[str, Any] = {
     "language_model_only": False,
 }
 
+# Generation engines that can load a family of the new generation (the catalog's
+# `family`, the config's `model_type`). Families not listed load on both, as before.
+# These entered the catalog inference-only (services/hf_import,
+# `INFERENCE_ONLY_LANGUAGE_MODELS`). The model registry of the pinned vLLM
+# (VLLM_BASE_IMAGE in the Makefile, v0.28.0) has Gemma 4
+# (`Gemma4ForConditionalGeneration`, `Gemma4UnifiedForConditionalGeneration`) and
+# Muse Glimmer (`MuseGlimmerForConditionalGeneration`, loaded as its language model),
+# but not Qwen4, which came later. TensorRT-LLM was not run with any of them. llama.cpp
+# opens all four from GGUF.
+FAMILY_GENERATION_ENGINES: dict[str, frozenset[str]] = {
+    "gemma4": frozenset({VLLM}),
+    "gemma4_unified": frozenset({VLLM}),
+    "muse_glimmer": frozenset({VLLM}),
+    "qwen4_moe": frozenset(),
+}
+
+
+def assert_engine_loads(engine: str, source: dict[str, Any]) -> None:
+    """422 when the session's generation engine cannot load the model's architecture.
+
+    Without this check the session started, the engine failed while loading the model
+    and the user saw only a failed session. The way out is llama.cpp: convert the model
+    to GGUF, add the file to the catalog as a local model and open that.
+    """
+    family = str(source.get("family") or "")
+    engines = FAMILY_GENERATION_ENGINES.get(family)
+    if engines is None or engine in engines:
+        return
+    names = {VLLM: "vLLM", TRTLLM: "TensorRT-LLM"}
+    supported = ", ".join(names[name] for name in sorted(engines))
+    raise ValidationError(
+        f"{names.get(engine, engine)} in this release cannot load the '{family}' "
+        "architecture"
+        + (f"; choose {supported}" if supported else "")
+        + ". To serve it with llama.cpp, convert it to GGUF (Exports, GGUF from a base "
+        "model), add the GGUF to the catalog as a local model and open that.",
+        code="inference_engine_architecture",
+        detail={"engine": engine, "family": family, "engines": sorted(engines)},
+    )
+
+
 # TensorRT-LLM must be at least this much faster than vLLM to be picked.
 # vLLM is the default (it also serves LoRA); a gap within noise does not switch engines.
 TRTLLM_MIN_GAIN = 0.05

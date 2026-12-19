@@ -5515,6 +5515,8 @@ export const tr: TranslationSchema = {
     inference_benchmark_running: 'Bu oturumda süren bir ölçüm var; bitmesini bekleyin.',
     inference_benchmark_too_long:
       'İstem ile yanıtın toplamı oturumun en uzun boyunu ({{max_model_len}} token) aşıyor.',
+    inference_engine_architecture:
+      'Seçilen motor bu sürümde {{family}} mimarisini yükleyemiyor. Başka bir motor seçin ya da modeli GGUF’a dönüştürün (Dışa Aktarımlar, taban modelden GGUF), GGUF’u kataloğa yerel model olarak ekleyin ve llama.cpp ile açın.',
     inference_engine_mismatch:
       'Bu model yalnızca vLLM ile sunulur (NVIDIA, local-docker); bu kurulum vLLM kullanmıyor.',
     inference_engine_needs_full_model:

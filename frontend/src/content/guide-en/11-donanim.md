@@ -1014,12 +1014,27 @@ quantizations are recorded as `4bit-nf4`, `8bit` and `none` for language models 
 recognition models such as Whisper; `none-bf16` and `none-fp16` for vision models; and `none` for
 the rest. If the repository is gated or private, the record is marked with `requires_hf_token`.
 
-A vision-language model whose language model the platform knows is not refused: Gemma 3 27B, for
-example, is `gemma3` with a `gemma3_text` language model. It enters the catalog inference-only,
-like a local GGUF model, with a note that says so. It can be converted to GGUF (llama.cpp keeps
-the language model) and served by vLLM for text prompts, but no training template offers it,
-because the templates cannot train the vision tower. A vision-language model with an unknown
-language model is still refused with `multimodal_unsupported`.
+A vision-language model whose language model the platform knows is not refused. It enters the
+catalog inference-only, like a local GGUF model, with a note that says so. It can be converted to
+GGUF (llama.cpp keeps the language model) and served for text prompts, but no training template
+offers it, because the templates cannot train the vision tower. This covers Gemma 3 27B (`gemma3`
+with a `gemma3_text` language model) and the vision-language models of Gemma 4 (`gemma4`, and
+`gemma4_unified` for the 12B), Qwen4 (`qwen4_moe`) and Muse Glimmer 1.5 (`muse_glimmer`). Not
+every session engine in this release loads the new ones:
+
+| Family                    | vLLM                                             | TensorRT-LLM               | llama.cpp (GGUF) |
+| ------------------------- | ------------------------------------------------ | -------------------------- | ---------------- |
+| Gemma 4, Muse Glimmer 1.5 | yes                                              | not run with them, refused | yes              |
+| Qwen4                     | no, the vLLM in this release is older than Qwen4 | no                         | yes              |
+
+A session that asks an engine for an architecture it cannot load is refused before it starts
+(`inference_engine_architecture`). To serve Qwen4, convert it to GGUF
+([GGUF from a base model](/app/docs/modeller#gguf-from-a-base-model-no-training)), add the GGUF to
+the catalog as a local model (below) and open that with llama.cpp. These models are large:
+Qwen4-35B-A3B's files take 114 GB (a 35B mixture-of-experts language model, 20B parameters of
+n-gram embeddings, a multi-token-prediction layer and the vision encoder), and a conversion needs
+room for the download and a BF16 file of about the same size at the same time. A vision-language
+model with an unknown language model is still refused with `multimodal_unsupported`.
 
 ### Adding a local model
 

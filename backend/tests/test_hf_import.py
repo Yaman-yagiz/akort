@@ -443,3 +443,122 @@ def test_a_vision_language_model_with_a_known_llm_is_kept_inference_only() -> No
     with pytest.raises(AppError) as exc:
         build_catalog_fields("x/y", unknown, {"param_count": 1})
     assert exc.value.code == "multimodal_unsupported"
+
+
+# The `config.json` of the new generation (December 2026), shortened to the fields the
+# catalog reads. All four are vision-language models; the shape of the language model
+# is in `text_config`.
+NEW_GENERATION = {
+    "google/gemma-4-E4B-it": (
+        {
+            "architectures": ["Gemma4ForConditionalGeneration"],
+            "model_type": "gemma4",
+            "image_token_id": 258880,
+            "tie_word_embeddings": True,
+            "transformers_version": "5.5.0.dev0",
+            "text_config": {
+                "model_type": "gemma4_text",
+                "hidden_size": 2560,
+                "num_hidden_layers": 42,
+                "num_attention_heads": 8,
+                "num_key_value_heads": 2,
+                "vocab_size": 262144,
+                "max_position_embeddings": 131072,
+            },
+            "vision_config": {"model_type": "gemma4_vision"},
+            "audio_config": {"model_type": "gemma4_audio"},
+        },
+        7_996_156_490,
+        (2560, 42, 8, 2, 131072, True),
+    ),
+    "google/gemma-4-12B-it": (
+        {
+            "architectures": ["Gemma4UnifiedForConditionalGeneration"],
+            "model_type": "gemma4_unified",
+            "tie_word_embeddings": True,
+            "transformers_version": "5.10.0.dev0",
+            "text_config": {
+                "model_type": "gemma4_unified_text",
+                "hidden_size": 3840,
+                "num_hidden_layers": 48,
+                "num_attention_heads": 16,
+                "num_key_value_heads": 8,
+                "vocab_size": 262144,
+                "max_position_embeddings": 262144,
+            },
+            "vision_config": {"model_type": "gemma4_unified_vision"},
+        },
+        11_959_730_224,
+        (3840, 48, 16, 8, 262144, True),
+    ),
+    "Qwen/Qwen4-35B-A3B": (
+        {
+            "architectures": ["Qwen4MoeForConditionalGeneration"],
+            "model_type": "qwen4_moe",
+            "image_token_id": 248056,
+            "tie_word_embeddings": False,
+            "transformers_version": "5.26.0.dev0",
+            "text_config": {
+                "model_type": "qwen4_moe_text",
+                "hidden_size": 2048,
+                "num_hidden_layers": 40,
+                "num_attention_heads": 16,
+                "num_key_value_heads": 2,
+                "vocab_size": 248320,
+                "max_position_embeddings": 1048576,
+            },
+            "vision_config": {"model_type": "qwen4_moe_vision"},
+        },
+        56_823_261_843,
+        (2048, 40, 16, 2, 1048576, False),
+    ),
+    "meta-models/Muse-Glimmer-1.5-30B": (
+        {
+            "architectures": ["MuseGlimmerForConditionalGeneration"],
+            "model_type": "muse_glimmer",
+            "image_token_id": 202042,
+            "transformers_version": "5.15.0.dev0",
+            "text_config": {
+                "model_type": "muse_glimmer_text",
+                "hidden_size": 6656,
+                "num_hidden_layers": 52,
+                "num_attention_heads": 32,
+                "num_key_value_heads": 2,
+                "vocab_size": 202048,
+                "max_position_embeddings": 1048576,
+                "tie_word_embeddings": False,
+            },
+            "vision_config": {"model_type": "muse_glimmer_vision"},
+        },
+        29_776_626_688,
+        (6656, 52, 32, 2, 1048576, False),
+    ),
+}
+
+
+@pytest.mark.parametrize("repo_id", sorted(NEW_GENERATION))
+def test_the_new_generation_enters_the_catalog_inference_only(repo_id: str) -> None:
+    """Gemma 4, Qwen4 and Muse Glimmer 1.5 used to be refused as vision-language models.
+
+    The pinned llama.cpp converts their language models to GGUF and runs them, so they
+    enter the catalog like Gemma 3 27B: inference-only, with the language model's shape.
+    Qwen4 (`qwen4_moe`) is newer than the installed transformers; it still enters,
+    because nothing in the platform loads it with transformers.
+    """
+    config, params, shape = NEW_GENERATION[repo_id]
+    fields = build_catalog_fields(
+        repo_id, config, {"param_count": params, "license": "apache-2.0", "gated": False}
+    )
+    hidden, layers, heads, kv_heads, context, tied = shape
+    assert fields["family"] == config["model_type"]
+    assert fields["modality"] == "text"
+    assert fields["task_types"] == ["inference"]
+    assert fields["supported_quantizations"] == ["none"]
+    assert "Vision-language model" in str(fields["notes"])
+    assert (fields["hidden_size"], fields["num_layers"]) == (hidden, layers)
+    assert (fields["num_attention_heads"], fields["num_key_value_heads"]) == (heads, kv_heads)
+    assert fields["context_length"] == context
+    assert fields["vocab_size"] == config["text_config"]["vocab_size"]
+    assert fields["tie_word_embeddings"] is tied
+    assert fields["param_count"] == params
+    assert missing_vram_fields(fields) == []

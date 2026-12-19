@@ -359,13 +359,31 @@ VISION_LANGUAGE_NOTE = (
     "cannot train the vision tower."
 )
 
+# Language models of vision-language models that no training template supports yet,
+# but that the pinned llama.cpp (LLAMA_CPP_REF in training/export/Dockerfile.gguf and
+# training/inference/Dockerfile.llamacpp) converts to GGUF and runs: Gemma 4
+# (`gemma4`, and `gemma4_unified` for the 12B), Qwen4 (`qwen4_moe`) and Muse Glimmer
+# (`muse_glimmer`). Their vision-language models enter the catalog inference-only, like
+# Gemma 3 27B. Which session engine can load each one is decided in
+# services/inference_engines (`FAMILY_GENERATION_ENGINES`).
+INFERENCE_ONLY_LANGUAGE_MODELS = frozenset(
+    {"gemma4_text", "gemma4_unified_text", "qwen4_moe_text", "muse_glimmer_text"}
+)
+
 
 def _language_model_is_known(config: dict[str, Any]) -> bool:
-    """Is the language model of a vision-language model a text LLM the platform knows?"""
+    """Is the language model of a vision-language model a text LLM the platform knows?
+
+    Known means: a training template supports it, or llama.cpp converts and runs it
+    (`INFERENCE_ONLY_LANGUAGE_MODELS`).
+    """
     text_config = config.get("text_config")
     if not isinstance(text_config, dict):
         return False
-    support = ARCHITECTURE_SUPPORT.get(str(text_config.get("model_type") or "").lower())
+    text_type = str(text_config.get("model_type") or "").lower()
+    if text_type in INFERENCE_ONLY_LANGUAGE_MODELS:
+        return True
+    support = ARCHITECTURE_SUPPORT.get(text_type)
     return support is not None and support[0] is Modality.TEXT and TaskType.LLM_SFT in support[1]
 
 
