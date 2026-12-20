@@ -9,6 +9,8 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-20
+
 ### Added
 
 - A browser demo at https://yaman-yagiz.github.io/akort/demo/: the real interface,
@@ -339,7 +341,8 @@ The first public release.
 - i18next 26.7.2 in the web interface.
 - The dependency audit in CI now covers every pinned training requirement.
 
-[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.4.2...HEAD
+[1.4.2]: https://github.com/Yaman-yagiz/akort/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/Yaman-yagiz/akort/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/Yaman-yagiz/akort/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Yaman-yagiz/akort/compare/v1.2.2...v1.3.0
