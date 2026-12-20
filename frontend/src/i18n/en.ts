@@ -2343,6 +2343,12 @@ export const en = {
       },
       sameText:
         'Calibration and evaluation use the same text, so the measurement is optimistic. Choose another dataset or split.',
+      compare: {
+        title: 'Compare with other GGUF files',
+        hint: 'Optional, at most {{max}}, one per line: owner/repository/path/in/repository.gguf or the file’s Hugging Face address. Each file is downloaded, measured against this reference on the same evaluation text and deleted; it is not published.',
+        invalid: 'Not a GGUF file in a repository: {{lines}}',
+        tooMany: 'Compare at most {{max}} files.',
+      },
       series: {
         keep: 'Keep the conversion for the next part',
         keepHint:
@@ -2365,6 +2371,10 @@ export const en = {
       kldP99: 'KLD 99%',
       sameTop: 'Same token',
       ppl: 'PPL',
+      compared: 'Other GGUF files on the same text',
+      comparedHint:
+        'Measured against this reference on the same evaluation text and deleted; they are not published.',
+      file: 'File',
       pplRatio: 'PPL / reference',
       referenceGap:
         'On this text the saved reference gives a perplexity of {{stored}} instead of {{ppl}} ({{gap}} %). The model often gave the actual next token a very low probability, which llama.cpp stores at a floor. KLD and the same-token rate describe text the model finds unlikely: compare them only with files measured on the same text. The PPL ratio uses the reference pass.',
@@ -5072,6 +5082,16 @@ export const en = {
       'Evaluation requires a real compute provider (COMPUTE_PROVIDER=local-docker).',
     export_already_running: 'An export to the same target is already running for this source.',
     invalid_gguf_quantization: 'An unsupported GGUF quantization was selected.',
+    gguf_compare_file_not_found:
+      "'{{file}}' was not found in {{repo_id}} on Hugging Face. Check the repository and the file's path.",
+    gguf_compare_invalid:
+      "Give each file to compare as a repository and the file's path in it, ending in .gguf; compare at most 4 files.",
+    gguf_compare_needs_base_model:
+      'Other GGUF files can only be compared with a GGUF series built from a base model.',
+    gguf_compare_needs_egress:
+      'Comparing other GGUF files downloads them from Hugging Face, and network access for jobs is turned off on this installation.',
+    gguf_compare_needs_evaluation:
+      'Comparing other GGUF files needs the evaluation text: they are measured against the same reference on the same text.',
     gguf_imatrix_required:
       '{{quantizations}} cannot be made without an importance matrix (imatrix); choose a calibration dataset or remove these types.',
     gguf_text_source_invalid: 'The calibration or evaluation setting is not valid.',

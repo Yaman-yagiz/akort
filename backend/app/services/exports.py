@@ -26,7 +26,7 @@ from app.models.enums import DatasetVersionStatus, ExportStatus, ExportTarget
 from app.models.model import BaseModelCatalog, FineTunedModel, ModelVersion
 from app.models.outputs import Artifact, Checkpoint, ExportJob
 from app.models.training import TrainingJob, TrainingRun
-from app.services import hub_publish
+from app.services import hf_import, hub_publish
 from app.services.credentials import hf_publish_token_configured
 from app.services.quantization import GGUF_KEYS
 from app.services.queue import QUEUE_CPU, QUEUE_GPU, container_queue
@@ -557,6 +557,7 @@ async def create_base_model_export_job(
         resolved = _resolve_config(target, config, from_base=True)
         resolved.setdefault("file_prefix", _default_file_prefix(base_model))
         await assert_text_sources(session, project_id, resolved)
+        await assert_comparison_files(resolved)
         if resolved.get("keep_series"):
             assert_series_cache_available()
 
@@ -747,6 +748,7 @@ def _resolve_gguf(resolved: dict[str, Any], *, from_base: bool) -> None:
     for section in ("imatrix", "evaluation"):
         if resolved.get(section) is not None:
             resolved[section] = _text_source(section, resolved[section])
+    _resolve_comparisons(resolved, from_base=from_base)
     _resolve_series_options(resolved, from_base=from_base)
     needs = sorted(set(requested) & GGUF_IMATRIX_REQUIRED)
     if needs and not resolved.get("imatrix"):
@@ -756,6 +758,104 @@ def _resolve_gguf(resolved: dict[str, Any], *, from_base: bool) -> None:
             code="gguf_imatrix_required",
             detail={"quantizations": needs},
         )
+
+
+# Other GGUF files measured against this export's reference on the same evaluation text
+# (training/export/gguf_export, `_measure_comparisons`): another release of the same
+# model, to see how it does on your own text. They are measured and deleted, never
+# uploaded or published.
+MAX_GGUF_COMPARISONS = 4
+GGUF_COMPARE_FILE = re.compile(
+    r"(?:[A-Za-z0-9][A-Za-z0-9._-]*/){0,3}[A-Za-z0-9][A-Za-z0-9._-]*\.gguf"
+)
+
+
+def _resolve_comparisons(resolved: dict[str, Any], *, from_base: bool) -> None:
+    raw = resolved.pop("compare", None)
+    if raw is None or raw == []:
+        return
+    if not from_base:
+        raise ValidationError(
+            "Other GGUF files can only be compared with a GGUF series built from a base model.",
+            code="gguf_compare_needs_base_model",
+        )
+    if not isinstance(raw, list) or len(raw) > MAX_GGUF_COMPARISONS:
+        raise ValidationError(
+            f"Compare at most {MAX_GGUF_COMPARISONS} GGUF files.",
+            code="gguf_compare_invalid",
+            detail={"max": MAX_GGUF_COMPARISONS},
+        )
+    if not resolved.get("evaluation"):
+        raise ValidationError(
+            "Comparing other GGUF files needs the evaluation text: they are measured "
+            "against the same reference on the same text.",
+            code="gguf_compare_needs_evaluation",
+        )
+    items: list[dict[str, Any]] = []
+    for entry in raw:
+        path = str(entry.get("file") or "").strip() if isinstance(entry, dict) else ""
+        if not GGUF_COMPARE_FILE.fullmatch(path) or ".." in path.split("/"):
+            raise ValidationError(
+                "Give each file as its path in the repository, ending in .gguf "
+                "(for example Q4_K_M/model-Q4_K_M.gguf).",
+                code="gguf_compare_invalid",
+                detail={"file": path[:200]},
+            )
+        assert isinstance(entry, dict)
+        item = {
+            "repo_id": hf_import.validate_repo_id(str(entry.get("repo_id") or "")),
+            "file": path,
+        }
+        if item not in items:
+            items.append(item)
+    resolved["compare"] = items
+
+
+def _hub_file_size(repo_id: str, path: str, token: str | None) -> int | None:
+    """Size of a file in a Hub repository; None if the repository has no such file."""
+    from huggingface_hub import HfApi
+
+    found = hf_import._hub_call(
+        repo_id, lambda: HfApi(token=token).get_paths_info(repo_id, [path], expand=False)
+    )
+    sizes = [getattr(item, "size", None) for item in found if getattr(item, "path", "") == path]
+    return int(sizes[0] or 0) if sizes else None
+
+
+async def assert_comparison_files(resolved: dict[str, Any]) -> None:
+    """Every file to compare exists on the Hub and this installation can download it.
+
+    Said before the job starts, with the file's size; a typo used to surface only after
+    the series was built.
+    """
+    items = resolved.get("compare") or []
+    if not items:
+        return
+    if not settings.allow_training_egress:
+        raise ValidationError(
+            "Comparing other GGUF files downloads them from Hugging Face, and network "
+            "access for jobs is turned off on this installation.",
+            code="gguf_compare_needs_egress",
+        )
+    from huggingface_hub.utils import GatedRepoError, RepositoryNotFoundError
+
+    from app.services.credentials import get_hf_token
+
+    token = await get_hf_token()
+    for item in items:
+        try:
+            size = await asyncio.to_thread(_hub_file_size, item["repo_id"], item["file"], token)
+        except GatedRepoError as exc:
+            raise hf_import._gated_error(item["repo_id"], token) from exc
+        except RepositoryNotFoundError:
+            size = None
+        if size is None:
+            raise ValidationError(
+                f"'{item['file']}' was not found in {item['repo_id']} on Hugging Face.",
+                code="gguf_compare_file_not_found",
+                detail={"repo_id": item["repo_id"], "file": item["file"]},
+            )
+        item["size_bytes"] = size
 
 
 def _resolve_series_options(resolved: dict[str, Any], *, from_base: bool) -> None:

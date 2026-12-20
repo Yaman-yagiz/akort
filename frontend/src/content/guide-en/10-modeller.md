@@ -488,6 +488,17 @@ Turkish text Gemma 4 12B's reference gave 106.3 instead of 127.7. The **PPL / re
 always uses the reference's own perplexity. KLD and the same-token rate stay correct, but they
 describe text the model finds unlikely; compare them only with files measured on the same text.
 
+To see how another release of the same model does on your text, list its GGUF files under
+**Compare with other GGUF files**: at most four, one per line, as
+`owner/repository/path/in/repository.gguf` or the file's Hugging Face address. The field appears
+once the evaluation text is chosen. Before the job starts, each file is looked up on the Hub.
+After the series is measured, each file is downloaded at the repository's current commit,
+measured against the same reference on the same text, and deleted; it is never uploaded or
+published. The quality table lists them under **Other GGUF files on the same text** with the
+commit they were measured at, and the model card draft adds them as a table. A file of another
+model or with another tokenizer cannot be compared: its row says so and the export goes on.
+Comparing needs network access for jobs.
+
 Next to every output, the base model's license and notice files (`LICENSE`, `NOTICE`, and
 `TRADEMARK.md` and extra terms when present), `<prefix>.imatrix.gguf` and `<prefix>.quality.json`
 are saved. The quality report holds the row count and SHA-256 digest of the calibration and

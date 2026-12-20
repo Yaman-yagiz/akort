@@ -67,6 +67,38 @@ describe('GGUF quality table', () => {
     expect(screen.queryByText(/1[.,]3897/)).not.toBeInTheDocument()
   })
 
+  it('lists the other GGUF files measured on the same text, with the reason one failed', () => {
+    renderWithProviders(
+      <GgufQualityTable
+        quality={{
+          reference: { type: 'BF16', ppl: 127.6654 },
+          quantizations: { Q4_K_M: { size_bytes: 7_381_392_064, kld_mean: 0.683639 } },
+          comparisons: {
+            'unsloth/gemma-4-12B-it-GGUF/gemma-4-12B-it-Q4_K_M.gguf': {
+              repo_id: 'unsloth/gemma-4-12B-it-GGUF',
+              file: 'gemma-4-12B-it-Q4_K_M.gguf',
+              revision: 'abc1234def',
+              size_bytes: 7_300_000_000,
+              kld_mean: 0.512345,
+              same_top_p: 79.1,
+            },
+            'someone/Other-GGUF/other.gguf': {
+              repo_id: 'someone/Other-GGUF',
+              file: 'other.gguf',
+              error: 'It could not be measured against the reference.',
+            },
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText(t('exports.quality.compared'))).toBeInTheDocument()
+    expect(
+      screen.getByText(/unsloth\/gemma-4-12B-it-GGUF\/gemma-4-12B-it-Q4_K_M\.gguf @abc1234/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/0[.,]5123/)).toBeInTheDocument()
+    expect(screen.getByText('It could not be measured against the reference.')).toBeInTheDocument()
+  })
+
   it('says so when no measurement was requested', () => {
     renderWithProviders(
       <GgufQualityTable quality={{ quantizations: { Q4_K_M: { size_bytes: 10 } } }} />,

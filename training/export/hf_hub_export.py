@@ -195,6 +195,9 @@ def merge_quality(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, An
         )
     rows = {**(existing.get("quantizations") or {}), **(new.get("quantizations") or {})}
     merged = {**existing, "quantizations": rows}
+    comparisons = {**(existing.get("comparisons") or {}), **(new.get("comparisons") or {})}
+    if comparisons:
+        merged["comparisons"] = comparisons
     # Same reference and text in every part (checked above): the first check stands.
     if "reference_check" in new:
         merged.setdefault("reference_check", new["reference_check"])

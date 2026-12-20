@@ -2328,6 +2328,12 @@ export const tr: TranslationSchema = {
       },
       sameText:
         'Kalibrasyon ve değerlendirme aynı metni kullanıyor; ölçüm iyimser çıkar. Farklı bir veri seti ya da bölüm seçin.',
+      compare: {
+        title: 'Başka GGUF dosyalarıyla karşılaştır',
+        hint: 'İsteğe bağlı, en fazla {{max}} dosya, her satıra bir tane: sahip/depo/depodaki/yol.gguf ya da dosyanın Hugging Face adresi. Her dosya indirilir, aynı değerlendirme metninde bu referansa göre ölçülür ve silinir; yayımlanmaz.',
+        invalid: 'Bir depodaki GGUF dosyası değil: {{lines}}',
+        tooMany: 'En fazla {{max}} dosya karşılaştırılabilir.',
+      },
       series: {
         keep: 'Dönüşümü sonraki parça için sakla',
         keepHint:
@@ -2350,6 +2356,10 @@ export const tr: TranslationSchema = {
       kldP99: 'KLD %99',
       sameTop: 'Aynı token',
       ppl: 'PPL',
+      compared: 'Aynı metindeki diğer GGUF dosyaları',
+      comparedHint:
+        'Aynı değerlendirme metninde bu referansa göre ölçüldü ve silindi; yayımlanmazlar.',
+      file: 'Dosya',
       pplRatio: 'PPL / referans',
       referenceGap:
         'Bu metinde kaydedilen referans, perplexity değerini {{ppl}} yerine {{stored}} veriyor (%{{gap}}). Model, metindeki gerçek sonraki token’a çoğu zaman çok düşük bir olasılık verdi; llama.cpp bu olasılıkları bir taban değerle saklar. KLD ve aynı token oranı, modelin olasılık dışı bulduğu bir metni anlatır: bunları yalnızca aynı metinde ölçülmüş dosyalarla karşılaştırın. PPL oranı, referans geçişine göre hesaplanır.',
@@ -5045,6 +5055,16 @@ export const tr: TranslationSchema = {
       'Değerlendirme gerçek bir compute sağlayıcı gerektirir (COMPUTE_PROVIDER=local-docker).',
     export_already_running: 'Aynı kaynak için aynı hedefte çalışan bir dışa aktarım zaten var.',
     invalid_gguf_quantization: 'Desteklenmeyen GGUF quantization seçildi.',
+    gguf_compare_file_not_found:
+      "'{{file}}', Hugging Face'teki {{repo_id}} deposunda bulunamadı. Depoyu ve dosyanın yolunu kontrol edin.",
+    gguf_compare_invalid:
+      'Karşılaştırılacak her dosyayı bir depo ve depodaki .gguf ile biten yoluyla verin; en fazla 4 dosya karşılaştırılabilir.',
+    gguf_compare_needs_base_model:
+      'Başka GGUF dosyaları yalnızca taban modelden üretilen bir GGUF serisiyle karşılaştırılabilir.',
+    gguf_compare_needs_egress:
+      'Başka GGUF dosyalarını karşılaştırmak için onları Hugging Face’ten indirmek gerekir; bu kurulumda işlerin ağ erişimi kapalı.',
+    gguf_compare_needs_evaluation:
+      'Başka GGUF dosyalarını karşılaştırmak için değerlendirme metni gerekir: aynı metinde, aynı referansa göre ölçülürler.',
     gguf_imatrix_required:
       '{{quantizations}} önem matrisi (imatrix) olmadan üretilemez; bir kalibrasyon veri seti seçin ya da bu türleri çıkarın.',
     gguf_text_source_invalid: 'Kalibrasyon ya da değerlendirme ayarı geçersiz.',

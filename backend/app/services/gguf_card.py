@@ -220,6 +220,33 @@ async def draft_card(
                 "the same-top-token rate describe text the model finds unlikely; compare "
                 "them only with files measured on the same text.",
             ]
+    published_comparisons = ((existing or {}).get("quality") or {}).get("comparisons") or {}
+    comparisons = {**published_comparisons, **(quality.get("comparisons") or {})}
+    if evaluation and comparisons:
+        lines += [
+            "",
+            "### Other GGUF releases on the same text",
+            "",
+            "Measured against the same reference on the same text and with the same settings. "
+            "They are not part of this repository.",
+            "",
+            "| File | Size | KLD (mean) ↓ | Same top token ↑ |",
+            "|---|---|---|---|",
+        ]
+        for row in comparisons.values():
+            revision = str(row.get("revision") or "main")
+            link = (
+                f"[{row.get('repo_id')}/{row.get('file')}](https://huggingface.co/"
+                f"{row.get('repo_id')}/blob/{revision}/{row.get('file')})"
+            )
+            if row.get("error"):
+                lines.append(f"| {link} | — | not measured | — |")
+                continue
+            top = row.get("same_top_p")
+            lines.append(
+                f"| {link} | {_gb(row.get('size_bytes'))} | {_num(row.get('kld_mean'), 4)} | "
+                f"{'—' if top is None else f'{top:.1f} %'} |"
+            )
     if imatrix:
         lines += [
             "",

@@ -165,4 +165,49 @@ describe('GGUF from base model dialog', () => {
     }
     expect(last.config).toMatchObject({ keep_series: true, release_series: true })
   })
+  it('other GGUF files are compared on the evaluation text', async () => {
+    const { calls } = routes()
+    renderWithProviders(
+      <BaseModelGgufDialog open onClose={() => {}} projectId="p-1" onCreated={() => {}} />,
+    )
+    await waitFor(async () =>
+      expect((await optionsOf(t('exports.baseGguf.model'))).join(' ')).toMatch(/Bilge-9B-base/),
+    )
+    await choose(t('exports.baseGguf.model'), /Bilge-9B-base/)
+    // They are measured on the evaluation text: the field appears once it is chosen.
+    expect(screen.queryByLabelText(t('exports.baseGguf.compare.title'))).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText(t('exports.baseGguf.evaluation.enable')))
+    await choose(t('exports.baseGguf.dataset'), /turkce-vikipedi/)
+    await waitFor(async () =>
+      expect(await optionsOf(t('exports.baseGguf.version'))).toContain('v2'),
+    )
+    await choose(t('exports.baseGguf.version'), /^v2$/)
+
+    const field = screen.getByLabelText(t('exports.baseGguf.compare.title'))
+    const start = screen.getByRole('button', { name: /^Start|başlat$/ })
+    await userEvent.type(field, 'unsloth/model.safetensors')
+    expect(
+      screen.getByText(
+        t('exports.baseGguf.compare.invalid', { lines: 'unsloth/model.safetensors' }),
+      ),
+    ).toBeInTheDocument()
+    expect(start).toBeDisabled()
+
+    await userEvent.clear(field)
+    await userEvent.type(
+      field,
+      'unsloth/gemma-4-12B-it-GGUF/gemma-4-12B-it-Q4_K_M.gguf{enter}' +
+        'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/blob/main/UD-Q4_K_M/x-00001-of-00002.gguf',
+    )
+    await waitFor(() => expect(start).toBeEnabled())
+    await userEvent.click(start)
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true))
+    const body = calls.filter((call) => call.method === 'POST').at(-1)?.body as {
+      config: Record<string, unknown>
+    }
+    expect(body.config.compare).toEqual([
+      { repo_id: 'unsloth/gemma-4-12B-it-GGUF', file: 'gemma-4-12B-it-Q4_K_M.gguf' },
+      { repo_id: 'unsloth/Qwen4-35B-A3B-GGUF', file: 'UD-Q4_K_M/x-00001-of-00002.gguf' },
+    ])
+  })
 })

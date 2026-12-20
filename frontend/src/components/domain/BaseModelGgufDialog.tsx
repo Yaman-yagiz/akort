@@ -1,6 +1,16 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Checkbox, Dialog, Field, Input, NumberField, Select } from '@/components/ui'
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Dialog,
+  Field,
+  Input,
+  NumberField,
+  Select,
+  Textarea,
+} from '@/components/ui'
 import { useBaseModels, useCreateExport, useDatasetVersions, useDatasets } from '@/hooks/queries'
 import { ApiError } from '@/lib/api'
 import { formatParamCount } from '@/lib/format'
@@ -182,6 +192,39 @@ function textSource(value: TextSourceState) {
   }
 }
 
+/** At most this many other GGUF files are compared (same limit as the server). */
+const MAX_COMPARISONS = 4
+const HUB_URL = /^https:\/\/huggingface\.co\/([^/]+\/[^/]+)\/(?:blob|resolve)\/[^/]+\/(.+)$/
+
+/**
+ * Other GGUF files to compare, one per line: `owner/repo/path/in/repo.gguf`, or the
+ * file's Hugging Face address. The first two parts are the repository.
+ */
+function parseComparisons(text: string): {
+  items: { repo_id: string; file: string }[]
+  invalid: string[]
+} {
+  const items: { repo_id: string; file: string }[] = []
+  const invalid: string[] = []
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const url = HUB_URL.exec(line)
+    const parts = url ? [...url[1].split('/'), ...url[2].split('/')] : line.split('/')
+    const file = parts.slice(2).join('/')
+    if (
+      parts.length < 3 ||
+      !file.endsWith('.gguf') ||
+      parts.some((part) => !part || part === '..')
+    ) {
+      invalid.push(line)
+      continue
+    }
+    items.push({ repo_id: `${parts[0]}/${parts[1]}`, file })
+  }
+  return { items, invalid }
+}
+
 /**
  * Converts a catalog base model into a GGUF series without training.
  *
@@ -226,13 +269,22 @@ export function BaseModelGgufDialog({
   const [evaluation, setEvaluation] = useState<TextSourceState>({ ...empty, chunks: 40 })
   const [keepSeries, setKeepSeries] = useState(false)
   const [releaseSeries, setReleaseSeries] = useState(false)
+  const [compareText, setCompareText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const create = useCreateExport()
 
   const imatrixOn = imatrix.enabled && Boolean(imatrix.versionId)
   const blocked = [...types].filter((type) => IMATRIX_REQUIRED.has(type) && !imatrixOn)
+  const evaluationOn = evaluation.enabled && Boolean(evaluation.versionId)
+  const comparisons = parseComparisons(evaluationOn ? compareText : '')
+  const tooMany = comparisons.items.length > MAX_COMPARISONS
   const canSubmit =
-    Boolean(projectId) && Boolean(baseModelId) && types.size > 0 && blocked.length === 0
+    Boolean(projectId) &&
+    Boolean(baseModelId) &&
+    types.size > 0 &&
+    blocked.length === 0 &&
+    comparisons.invalid.length === 0 &&
+    !tooMany
 
   function toggle(type: string, checked: boolean) {
     setTypes((previous) => {
@@ -259,6 +311,7 @@ export function BaseModelGgufDialog({
           ...(textSource(imatrix) ? { imatrix: textSource(imatrix) } : {}),
           ...(textSource(evaluation) ? { evaluation: textSource(evaluation) } : {}),
           ...(keepSeries ? { keep_series: true, release_series: releaseSeries } : {}),
+          ...(comparisons.items.length ? { compare: comparisons.items } : {}),
         },
       })
       onCreated(job)
@@ -364,6 +417,29 @@ export function BaseModelGgufDialog({
               onChange={setEvaluation}
             />
           </>
+        )}
+        {evaluationOn && (
+          <Field
+            label={t('exports.baseGguf.compare.title')}
+            hint={t('exports.baseGguf.compare.hint', { max: MAX_COMPARISONS })}
+          >
+            <Textarea
+              rows={3}
+              value={compareText}
+              placeholder="unsloth/gemma-4-12B-it-GGUF/gemma-4-12B-it-Q4_K_M.gguf"
+              onChange={(event) => setCompareText(event.target.value)}
+            />
+          </Field>
+        )}
+        {comparisons.invalid.length > 0 && (
+          <Alert tone="warn">
+            {t('exports.baseGguf.compare.invalid', { lines: comparisons.invalid.join(', ') })}
+          </Alert>
+        )}
+        {tooMany && (
+          <Alert tone="warn">
+            {t('exports.baseGguf.compare.tooMany', { max: MAX_COMPARISONS })}
+          </Alert>
         )}
         <fieldset className="space-y-2 rounded-panel border border-line p-3">
           <Checkbox

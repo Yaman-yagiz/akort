@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -155,10 +156,13 @@ def _memory_limit_bytes() -> int | None:
     return None
 
 
-def _no_repack(model: Path) -> bool:
-    """Whether llama.cpp should leave the weights memory-mapped (`--no-repack`)."""
+def _no_repack(model: Path, size: int | None = None) -> bool:
+    """Whether llama.cpp should leave the weights memory-mapped (`--no-repack`).
+
+    `size` is the whole model when it is split into several files.
+    """
     limit = _memory_limit_bytes()
-    size = model.stat().st_size
+    size = model.stat().st_size if size is None else size
     if limit is None or size <= limit * REPACK_MEMORY_SHARE:
         return False
     log(
@@ -456,6 +460,92 @@ def _write_modelfile(spec: dict[str, Any], gguf_name: str) -> Path:
 NO_IMATRIX_TYPES = frozenset({"F32", "F16", "BF16", "Q8_0"})
 
 
+# A GGUF split into several files: `<stem>-00001-of-00003.gguf`; llama.cpp opens the first
+# one and finds the rest next to it.
+SPLIT_GGUF = re.compile(r"^(?P<stem>.+)-(?P<index>\d{5})-of-(?P<count>\d{5})\.gguf$")
+COMPARE_DIR = WORKSPACE / "compare"
+
+
+def _download_comparison(item: dict[str, Any]) -> tuple[Path, int, str]:
+    """Downloads a GGUF to compare (every part of a split file) at the repository's
+    current commit; (first file, total size, commit)."""
+    from huggingface_hub import HfApi, hf_hub_download, snapshot_download
+
+    token = os.environ.get("HF_TOKEN") or None
+    revision = str(HfApi(token=token).model_info(item["repo_id"]).sha)
+    relative = Path(item["file"])
+    split = SPLIT_GGUF.match(relative.name)
+    if split is None:
+        path = Path(
+            hf_hub_download(
+                repo_id=item["repo_id"],
+                filename=item["file"],
+                revision=revision,
+                local_dir=str(COMPARE_DIR),
+                token=token,
+            )
+        )
+        return path, path.stat().st_size, revision
+    pattern = f"{split['stem']}-*-of-{split['count']}.gguf"
+    if str(relative.parent) != ".":
+        pattern = f"{relative.parent}/{pattern}"
+    root = Path(
+        snapshot_download(
+            repo_id=item["repo_id"],
+            revision=revision,
+            allow_patterns=[pattern],
+            local_dir=str(COMPARE_DIR),
+            token=token,
+        )
+    )
+    parts = sorted((root / relative.parent).glob(pattern.rsplit("/", 1)[-1]))
+    return root / relative, sum(part.stat().st_size for part in parts), revision
+
+
+def _measure_comparisons(
+    spec: dict[str, Any], *, logits: Path, eval_cfg: dict[str, Any], threads: int
+) -> dict[str, dict[str, Any]]:
+    """Other GGUF files of the same model, measured against this reference on the same text.
+
+    Each is downloaded, measured and deleted in turn; none is uploaded. A file that cannot
+    be measured (another model, another tokenizer) gets the reason instead of stopping
+    the export.
+    """
+    results: dict[str, dict[str, Any]] = {}
+    for item in (spec.get("config") or {}).get("compare") or []:
+        key = f"{item['repo_id']}/{item['file']}"
+        row: dict[str, Any] = {"repo_id": item["repo_id"], "file": item["file"]}
+        log(f"Comparing {key} with the reference on the evaluation text")
+        try:
+            path, size, revision = _download_comparison(item)
+            row.update(size_bytes=size, revision=revision)
+            row.update(
+                parse_kld(
+                    _run(
+                        kld_command(
+                            PERPLEXITY_BIN,
+                            path,
+                            logits,
+                            chunks=int(eval_cfg["chunks"]),
+                            context=int(eval_cfg["context"]),
+                            threads=threads,
+                            no_repack=_no_repack(path, size),
+                        )
+                    )
+                )
+            )
+        except Exception as exc:
+            log(f"{key} could not be compared: {type(exc).__name__}: {str(exc)[:300]}")
+            row["error"] = (
+                "It could not be measured against the reference (see the job log). A file "
+                "of another model or with another tokenizer cannot be compared."
+            )
+        finally:
+            shutil.rmtree(COMPARE_DIR, ignore_errors=True)
+        results[key] = row
+    return results
+
+
 def run(spec: dict[str, Any]) -> None:
     config = spec.get("config") or {}
     from_base = spec.get("source") == "base_model"
@@ -725,6 +815,9 @@ def _export(
                 q8_path = None
     if q8_path is not None:
         q8_path.unlink(missing_ok=True)
+    comparisons: dict[str, dict[str, Any]] = {}
+    if logits is not None and eval_cfg and config.get("compare"):
+        comparisons = _measure_comparisons(spec, logits=logits, eval_cfg=eval_cfg, threads=threads)
     if series is None:
         for leftover in (logits, reference):
             if leftover is not None:
@@ -737,6 +830,7 @@ def _export(
             rows=rows,
             evaluation=evaluation_info,
             imatrix=imatrix_info,
+            comparisons=comparisons,
         )
         if source_info:
             quality["source"] = source_info

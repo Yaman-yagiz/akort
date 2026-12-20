@@ -163,11 +163,20 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
         uploaded.append((path.name, kind, path.exists()))
         return {"name": path.name, "type": kind, "s3_key": f"x/{path.name}", **extra}
 
+    def fake_download(item: dict[str, Any]) -> tuple[Path, int, str]:
+        if item["repo_id"] == "someone/Other-Model-GGUF":
+            raise RuntimeError("llama-perplexity: vocab mismatch")
+        path = worker.COMPARE_DIR / item["file"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"c" * 7)
+        return path, 7, "abc1234"
+
     monkeypatch.setattr(worker, "_run", fake_run)
     monkeypatch.setattr(worker, "_base_model_dir", lambda spec, scratch=None: (source, None))
     monkeypatch.setattr(worker, "upload_artifact_file", fake_upload)
     monkeypatch.setattr(worker, "llama_cpp_commit", lambda: "b13355")
     monkeypatch.setattr(worker, "_threads", lambda: 8)
+    monkeypatch.setattr(worker, "_download_comparison", fake_download)
 
     spec = {
         "target": "gguf",
@@ -180,6 +189,10 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
             "file_prefix": "Akort-Bilge-9B-base",
             "imatrix": {"dataset_version_id": "v", "chunks": 100, "context": 512},
             "evaluation": {"dataset_version_id": "w", "chunks": 20, "context": 512},
+            "compare": [
+                {"repo_id": "someone/Bilge-9B-GGUF", "file": "Q4_K_M/Bilge-9B-Q4_K_M.gguf"},
+                {"repo_id": "someone/Other-Model-GGUF", "file": "other-Q4_K_M.gguf"},
+            ],
         },
         "inputs": {
             "imatrix": {"file": "imatrix.txt", "rows": 3, "sha256": "a" * 64},
@@ -233,6 +246,23 @@ def test_a_base_model_series_with_imatrix_and_evaluation(
     assert quality["quantizations"]["IQ2_XS"]["same_top_p"] == 93.479
     assert result["tool_versions"]["llama_cpp_commit"] == "b13355"
     assert ("Akort-Bilge-9B-base.quality.json", "quality-report", True) in uploaded
+
+    # Other GGUF files: measured against the same reference probabilities, never uploaded.
+    compared = quality["comparisons"]
+    measured = compared["someone/Bilge-9B-GGUF/Q4_K_M/Bilge-9B-Q4_K_M.gguf"]
+    assert measured["kld_mean"] == 0.033478 and measured["revision"] == "abc1234"
+    assert measured["size_bytes"] == 7 and measured["ppl_ratio_reference"] == 1.027769
+    assert (
+        "could not be measured" in compared["someone/Other-Model-GGUF/other-Q4_K_M.gguf"]["error"]
+    )
+    kld_of_comparison = next(
+        c for c in calls if "-m" in c and c[c.index("-m") + 1].endswith("Bilge-9B-Q4_K_M.gguf")
+    )
+    assert kld_of_comparison[kld_of_comparison.index("--kl-divergence-base") + 1].endswith(
+        "reference-logits.bin"
+    )
+    assert not any(name == "Bilge-9B-Q4_K_M.gguf" for name, _kind, _exists in uploaded)
+    assert not worker.COMPARE_DIR.exists()
 
 
 def test_a_trained_model_keeps_the_old_defaults(

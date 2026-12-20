@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui'
 import { DataTable } from '@/components/ui/table'
 import { formatBytes, formatDecimal, formatNumber, shortId } from '@/lib/format'
-import type { GgufQuality, GgufQualityRow } from '@/lib/types'
+import type { GgufComparison, GgufQuality, GgufQualityRow } from '@/lib/types'
 
 type Row = GgufQualityRow & { type: string }
 
@@ -24,6 +24,7 @@ export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
   const imatrix = quality.imatrix
   const measured = rows.some((row) => row.kld_mean !== undefined)
   const check = quality.reference_check
+  const compared: GgufComparison[] = Object.values(quality.comparisons ?? {})
 
   return (
     <Panel>
@@ -115,6 +116,57 @@ export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
         rows={rows}
         rowKey={(row) => row.type}
       />
+      {compared.length > 0 && (
+        <>
+          <PanelBody className="space-y-1 border-t border-line text-2xs text-ink-muted">
+            <p className="label-caps">{t('exports.quality.compared')}</p>
+            <p>{t('exports.quality.comparedHint')}</p>
+          </PanelBody>
+          <DataTable
+            columns={[
+              {
+                key: 'file',
+                header: t('exports.quality.file'),
+                primary: true,
+                cell: (row) => (
+                  <span className="break-all font-mono text-2xs">
+                    {row.repo_id}/{row.file}
+                    {row.revision ? ` @${row.revision.slice(0, 7)}` : ''}
+                  </span>
+                ),
+              },
+              {
+                key: 'size',
+                header: t('models.fileSize'),
+                align: 'right',
+                cell: (row) => (row.size_bytes ? formatBytes(row.size_bytes) : '—'),
+              },
+              {
+                key: 'kld',
+                header: t('exports.quality.kldMean'),
+                align: 'right',
+                cell: (row) => (row.error ? row.error : dash(row.kld_mean, 4)),
+              },
+              {
+                key: 'top',
+                header: t('exports.quality.sameTop'),
+                align: 'right',
+                cell: (row) =>
+                  row.same_top_p === undefined ? '—' : `${dash(row.same_top_p, 1)} %`,
+              },
+              {
+                key: 'ratio',
+                header: t('exports.quality.pplRatio'),
+                align: 'right',
+                hideOnMobile: true,
+                cell: (row) => dash(row.ppl_ratio_reference ?? row.ppl_ratio, 4),
+              },
+            ]}
+            rows={compared}
+            rowKey={(row) => `${row.repo_id}/${row.file}`}
+          />
+        </>
+      )}
     </Panel>
   )
 }

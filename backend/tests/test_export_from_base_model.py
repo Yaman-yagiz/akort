@@ -409,6 +409,21 @@ async def test_the_card_draft_warns_when_the_saved_reference_does_not_hold(
             "gap": -0.1677,
             "consistent": False,
         },
+        "comparisons": {
+            "unsloth/gemma-4-12B-it-GGUF/gemma-4-12B-it-Q4_K_M.gguf": {
+                "repo_id": "unsloth/gemma-4-12B-it-GGUF",
+                "file": "gemma-4-12B-it-Q4_K_M.gguf",
+                "revision": "abc1234",
+                "size_bytes": 7_300_000_000,
+                "kld_mean": 0.512345,
+                "same_top_p": 79.1,
+            },
+            "someone/Other-GGUF/other.gguf": {
+                "repo_id": "someone/Other-GGUF",
+                "file": "other.gguf",
+                "error": "It could not be measured against the reference.",
+            },
+        },
     }
     source_id = await _completed_gguf(base_id, project_id, quality=quality)
     draft = await client.get(f"/api/v1/exports/{source_id}/hub-card-draft", headers=admin_headers)
@@ -416,6 +431,13 @@ async def test_the_card_draft_warns_when_the_saved_reference_does_not_hold(
     card = draft.json()["markdown"]
     assert "Note on this text" in card
     assert "106.262 instead of 127.665 (-17 %)" in card
+    assert "### Other GGUF releases on the same text" in card
+    assert (
+        "| [unsloth/gemma-4-12B-it-GGUF/gemma-4-12B-it-Q4_K_M.gguf](https://huggingface.co/"
+        "unsloth/gemma-4-12B-it-GGUF/blob/abc1234/gemma-4-12B-it-Q4_K_M.gguf) | 7.30 GB | "
+        "0.5123 | 79.1 % |"
+    ) in card
+    assert "other.gguf) | — | not measured | — |" in card
 
 
 async def test_a_finished_gguf_series_gets_a_card_draft_and_can_be_published(

@@ -186,24 +186,31 @@ def quality_report(
     rows: dict[str, dict[str, Any]],
     evaluation: dict[str, Any] | None,
     imatrix: dict[str, Any] | None,
+    comparisons: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The summary written to the export result (ExportJob.quality_json).
 
-    Each measured type also gets its perplexity ratio to the reference pass
+    Each measured type, and each other GGUF file compared on the same text
+    (`comparisons`), also gets its perplexity ratio to the reference pass
     (`ppl_ratio_reference`), which the stored floor cannot distort.
     """
     reference_ppl = reference.get("ppl")
-    measured: dict[str, dict[str, Any]] = {}
-    for name, row in rows.items():
-        measured[name] = dict(row)
+
+    def with_ratio(row: dict[str, Any]) -> dict[str, Any]:
+        out = dict(row)
         if reference_ppl and isinstance(row.get("ppl"), int | float):
-            measured[name]["ppl_ratio_reference"] = round(row["ppl"] / reference_ppl, 6)
+            out["ppl_ratio_reference"] = round(row["ppl"] / reference_ppl, 6)
+        return out
+
+    measured = {name: with_ratio(row) for name, row in rows.items()}
     report: dict[str, Any] = {
         "reference": reference,
         "evaluation": evaluation,
         "imatrix": imatrix,
         "quantizations": measured,
     }
+    if comparisons:
+        report["comparisons"] = {name: with_ratio(row) for name, row in comparisons.items()}
     check = reference_check(reference_ppl, measured)
     if check is not None:
         report["reference_check"] = check

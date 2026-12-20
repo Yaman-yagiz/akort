@@ -836,6 +836,17 @@ export interface GgufQuality {
   quantizations?: Record<string, GgufQualityRow>
   /** Does the saved reference reproduce the reference pass's perplexity on this text? */
   reference_check?: { ppl: number; stored_ppl: number; gap: number; consistent: boolean }
+  /** Other GGUF files measured against the same reference on the same text, by `repo/file`. */
+  comparisons?: Record<string, GgufComparison>
+}
+
+/** Another release's GGUF file compared with this series (never published). */
+export interface GgufComparison extends Partial<GgufQualityRow> {
+  repo_id: string
+  file: string
+  revision?: string
+  /** Why it could not be measured (another model or tokenizer, download error). */
+  error?: string
 }
 
 export interface ExportJob {

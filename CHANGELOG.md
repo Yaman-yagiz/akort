@@ -25,6 +25,13 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   in the free space, it stops at once and says how much it needs. A 27B model used to fill
   the disk an hour into the job; Qwen4-35B-A3B needs about 230 GB for its download and
   BF16 reference alone.
+- A GGUF series from a base model can be compared with other GGUF releases of the same
+  model on your own text (**Compare with other GGUF files**, at most four). Each file is
+  looked up on the Hub before the job starts; after the series is measured it is
+  downloaded at the repository's current commit, measured against the same reference on
+  the same evaluation text, and deleted. Nothing is uploaded or published. The quality
+  table and the model card draft list the results with the commit they were measured at;
+  a file of another model or tokenizer gets the reason instead of stopping the export.
 
 ## [1.3.0] - 2026-12-20
 
