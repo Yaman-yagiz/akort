@@ -9,6 +9,8 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-20
+
 ### Fixed
 
 - The disk check of a GGUF conversion added the download, the reference and the Q8_0 for
@@ -308,7 +310,8 @@ The first public release.
 - i18next 26.7.2 in the web interface.
 - The dependency audit in CI now covers every pinned training requirement.
 
-[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/Yaman-yagiz/akort/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/Yaman-yagiz/akort/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/Yaman-yagiz/akort/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Yaman-yagiz/akort/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/Yaman-yagiz/akort/compare/v1.2.1...v1.2.2
