@@ -56,7 +56,12 @@ function command(tool: UsageTool, text: string, language: 'shell' | 'python' = '
 
 export function usageCommands(input: UsageInput): UsageCommand[] {
   const name = ollamaName(input.modelName, input.versionNo)
-  const gguf = input.files.find((file) => file.toLowerCase().endsWith('.gguf'))
+  // A model file: the importance matrix (`*.imatrix.gguf`) and a vision projector
+  // (`mmproj*`) are GGUF files too, but llama.cpp cannot run them as the model.
+  const gguf = input.files.find((file) => {
+    const name = file.toLowerCase()
+    return name.endsWith('.gguf') && !name.endsWith('.imatrix.gguf') && !name.startsWith('mmproj')
+  })
   const zip = input.files.find((file) => file.toLowerCase().endsWith('.zip'))
   const folder = (fallback: string) =>
     input.files.find((file) => !file.includes('.') && file !== 'Modelfile') ?? fallback

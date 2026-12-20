@@ -3,6 +3,10 @@
 interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string
   readonly VITE_API_PROXY_TARGET?: string
+  /** 'true' in the browser demo build (src/demo): API answers come from a recording. */
+  readonly VITE_DEMO?: string
+  /** 'true' in a capture build (scripts/demo_capture.py): GET responses are recorded. */
+  readonly VITE_DEMO_RECORD?: string
 }
 
 interface ImportMeta {

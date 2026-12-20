@@ -2366,6 +2366,64 @@ export const tr: TranslationSchema = {
     },
   },
 
+  demo: {
+    badge: {
+      title: 'Demo:',
+      body: "örnek verilerle Akort'un bir kaydı. Burada hiçbir şey çalışmaz.",
+    },
+    tour: {
+      label: 'Rehberli tur',
+      start: 'Turu başlat',
+      progress: 'Adım {{step}} / {{total}}',
+      readGuide: 'Kılavuzda devamını okuyun',
+      install: "Akort'u kurun",
+      close: 'Kapat',
+      back: 'Geri',
+      next: 'İleri',
+      done: 'Bitir',
+      dashboard: {
+        title: 'Platform tek bakışta',
+        body: "Gösterge paneli projeleri, çalışan ya da sırada bekleyen işleri ve makinenin şu an ne kadar boş olduğunu gösterir. Bu ekranlar örnek verilerle çalışan Akort'tan kaydedildi; iş başlatacak bir düğme yalnızca ne yapacağını anlatır.",
+      },
+      datasets: {
+        title: 'Veri setleri',
+        body: "Bir dosya yükleyin ya da Hugging Face veya Kaggle'dan içe aktarın. Akort her versiyonu doğrular, eğitim, doğrulama ve test bölümlerine ayırır; bir test satırı eğitimde de varsa uyarır.",
+      },
+      hardware: {
+        title: 'Sığar mı?',
+        body: 'Akort çalıştığı makineyi ölçer ve bir işin belleğini iş başlamadan tahmin eder. Bu kayıttaki gibi ölçemediğinde bunu açıkça söyler ve neyi varsaydığını gösterir. Aynı soruyu başka bir makine için sormak üzere donanım profillerinden birini seçin.',
+      },
+      training: {
+        title: 'Eğitim başlatma',
+        body: 'Bir şablon, bir veri seti versiyonu ve bir taban model seçip formu doldurun. Bellek kontrolü formu makineye göre denetler; iş sığmayacaksa neyi değiştirmeniz gerektiğini söyler.',
+      },
+      run: {
+        title: 'Biten bir koşu',
+        body: "Bir koşunun kayıp eğrileri, checkpoint'leri ve raporu işin kendisinden gelir. Her koşu veri seti versiyonunu, ayarlarını ve ortamını saklar; böylece yeniden üretilebilir.",
+      },
+      evaluation: {
+        title: 'Modeli ölçün',
+        body: 'Değerlendirme bir modeli altın sette güven aralıklarıyla puanlar, koşuları eşleştirilmiş bir testle karşılaştırır ve bir LLM yargıcını insan puanlarına göre denetleyebilir.',
+      },
+      registry: {
+        title: 'Versiyonlar ve onaylar',
+        body: 'Eğitilen modeller aşamaları, model kartları ve soy bilgisiyle versiyonlara dönüşür. Bir versiyonu üretime almak ölçülmüş bir kapıyı ve ikinci bir kişinin onayını gerektirebilir.',
+      },
+      gguf: {
+        title: 'Kalitesi ölçülmüş GGUF',
+        body: "Dışa aktarım bir modeli GGUF'a çevirir ve her dosyayı orijinal ağırlıklara göre ölçer: sonraki token olasılıklarının ne kadar saptığını (KLD) ve aynı tokeni ne sıklıkla seçtiğini. Buradaki Muse Glimmer 1.5 30B dışa aktarımı gerçektir; aynı modelin iki başka yayınıyla yan yana ölçülmüştür.",
+      },
+      inference: {
+        title: 'Modeli deneyin',
+        body: 'Test oturumu bir modeli vLLM ya da llama.cpp ile OpenAI uyumlu bir uç noktanın arkasında sunar: sohbet, kapasite ölçümü ve oturuma karşı değerlendirme için.',
+      },
+      guide: {
+        title: 'Kılavuz',
+        body: "Her ekranın yerleşik kılavuzda Türkçe ve İngilizce bir bölümü var. Bunların hepsini kendi donanımınızda çalıştırmak için Akort'u kurun: tek bir komut hazır imajları indirir.",
+      },
+    },
+  },
+
   questionnaire: {
     required: 'zorunlu',
     unanswered: 'yanıtsız',
@@ -5055,6 +5113,9 @@ export const tr: TranslationSchema = {
       'Değerlendirme gerçek bir compute sağlayıcı gerektirir (COMPUTE_PROVIDER=local-docker).',
     export_already_running: 'Aynı kaynak için aynı hedefte çalışan bir dışa aktarım zaten var.',
     invalid_gguf_quantization: 'Desteklenmeyen GGUF quantization seçildi.',
+    demo_not_recorded: 'Bu, kayıtlı demoya dahil değil.',
+    demo_read_only:
+      "Bu bir demo: kayıtlı sonuçları gösterir ve burada hiçbir şey çalışmaz. Kendi donanımınızda çalıştırmak için Akort'u kurun.",
     gguf_compare_file_not_found:
       "'{{file}}', Hugging Face'teki {{repo_id}} deposunda bulunamadı. Depoyu ve dosyanın yolunu kontrol edin.",
     gguf_compare_invalid:

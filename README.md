@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="https://yaman-yagiz.github.io/akort/demo/">Live demo</a> ·
   <a href="https://yaman-yagiz.github.io/akort/">Documentation</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/install.md">Install guide</a> ·
@@ -37,6 +38,10 @@ hyperparameter sweeps, evaluation, a model registry, exports, test inference ses
 retrieval (RAG) evaluation live in one place. It runs on one machine (a Linux server or
 workstation with one or more NVIDIA GPUs, an NVIDIA DGX Spark or an Apple Silicon Mac),
 and several people use it at the same time from their browsers.
+
+**Try it without installing:** the [browser demo](https://yaman-yagiz.github.io/akort/demo/) is the real interface on
+recorded data, with a guided tour through each part. Nothing runs there; to train a model,
+install Akort ([Quick start](#quick-start)).
 
 *Akort* is Turkish for tuning an instrument. Fine-tuning a model is the same craft.
 

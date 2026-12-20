@@ -1,24 +1,21 @@
 name: Docs site
 
 # The documentation website (docs-site/, Astro Starlight): built from docs/ and the
-# in-app guide. Pull requests build and check it; pushes to main also deploy it to
-# GitHub Pages (https://yaman-yagiz.github.io/akort/).
+# in-app guide, with the browser demo (frontend `build:demo`, recorded API responses)
+# below /demo/. Pull requests build and check both; pushes to main also deploy them to
+# GitHub Pages (https://yaman-yagiz.github.io/akort/ and .../akort/demo/).
 on:
   pull_request:
     paths:
       - 'docs/**'
-      - 'frontend/src/content/**'
-      - 'frontend/src/lib/docs.ts'
-      - 'frontend/public/favicon.svg'
+      - 'frontend/**'
       - 'docs-site/**'
       - '.github/workflows/docs-site.yml'
   push:
     branches: [main]
     paths:
       - 'docs/**'
-      - 'frontend/src/content/**'
-      - 'frontend/src/lib/docs.ts'
-      - 'frontend/public/favicon.svg'
+      - 'frontend/**'
       - 'docs-site/**'
       - '.github/workflows/docs-site.yml'
   workflow_dispatch:
@@ -47,7 +44,9 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: docs-site/package-lock.json
+          cache-dependency-path: |
+            docs-site/package-lock.json
+            frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -62,6 +61,17 @@ jobs:
 
       - name: Both languages built and indexed for search
         run: npm run check
+
+      # The real interface answering from src/demo/recording.json (scripts/demo_capture.py);
+      # it is served below the site at /akort/demo/.
+      - name: Browser demo
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build:demo
+          test -s dist-demo/index.html
+          grep -q '/akort/demo/assets/' dist-demo/index.html
+          cp -R dist-demo ../docs-site/dist/demo
 
       - name: Upload the site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

@@ -27,7 +27,8 @@ export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
   const compared: GgufComparison[] = Object.values(quality.comparisons ?? {})
 
   return (
-    <Panel>
+    // data-tour: the browser demo's tour points at this report (src/demo/tourSteps.ts).
+    <Panel data-tour="gguf-quality">
       <PanelHeader title={t('exports.quality.title')} />
       <PanelBody className="space-y-2 text-2xs text-ink-muted">
         {evaluation && (

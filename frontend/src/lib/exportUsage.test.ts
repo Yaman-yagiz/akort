@@ -23,6 +23,20 @@ describe('export usage commands', () => {
     expect(commands[0]!.command).toBe('llama-cli -m ./model-Q4_K_M.gguf -cnv')
   })
 
+  it('the command opens a model file, not the importance matrix or a vision projector', () => {
+    const files = [
+      'LICENSE',
+      'Akort-Model.imatrix.gguf',
+      'mmproj-Akort-Model-F16.gguf',
+      'Akort-Model-Q8_0.gguf',
+      'Akort-Model-Q4_K_M.gguf',
+    ]
+    const [command] = usageCommands({ target: 'gguf', files })
+    expect(command!.command).toBe('llama-cli -m ./Akort-Model-Q8_0.gguf -cnv')
+    // Only the importance matrix: no model to run, no command.
+    expect(usageCommands({ target: 'gguf', files: ['Akort-Model.imatrix.gguf'] })).toEqual([])
+  })
+
   it('transformers and vLLM for a merged model', () => {
     const commands = usageCommands({ target: 'merged-safetensors', files: ['merged'] })
     expect(commands.map((item) => item.tool)).toEqual(['transformers', 'vllm'])

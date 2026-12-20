@@ -2381,6 +2381,64 @@ export const en = {
     },
   },
 
+  demo: {
+    badge: {
+      title: 'Demo:',
+      body: 'a recording of Akort with sample data. Nothing runs here.',
+    },
+    tour: {
+      label: 'Guided tour',
+      start: 'Take the tour',
+      progress: 'Step {{step}} of {{total}}',
+      readGuide: 'Read more in the guide',
+      install: 'Install Akort',
+      close: 'Close',
+      back: 'Back',
+      next: 'Next',
+      done: 'Finish',
+      dashboard: {
+        title: 'Your platform at a glance',
+        body: 'The dashboard shows the projects, the jobs that run or wait, and what the machine has free right now. These screens were recorded from Akort with sample data; a button that would start work only tells you what it does.',
+      },
+      datasets: {
+        title: 'Datasets',
+        body: 'Upload a file or import one from Hugging Face or Kaggle. Akort validates every version, splits it into training, validation and test sets, and warns when a test row also appears in training.',
+      },
+      hardware: {
+        title: 'Will it fit?',
+        body: 'Akort measures the machine it runs on and estimates the memory of a job before it starts. When it cannot measure, as in this recording, it says so and shows what it assumes. Pick one of the hardware profiles to ask the same question for another machine.',
+      },
+      training: {
+        title: 'Start a training run',
+        body: 'Pick a template, a dataset version and a base model, and fill in the form. The memory preflight checks the form against the machine and says what to change when the job would not fit.',
+      },
+      run: {
+        title: 'A finished run',
+        body: 'The loss curves, the checkpoints and the report of a run come from the job itself. Every run keeps its dataset version, configuration and environment, so it can be reproduced.',
+      },
+      evaluation: {
+        title: 'Measure the model',
+        body: 'An evaluation scores a model on a gold set with confidence intervals, compares runs with a paired test, and can check an LLM judge against human scores.',
+      },
+      registry: {
+        title: 'Versions and approvals',
+        body: "Trained models become versions with stages, model cards and lineage. Moving a version to production can require a measured gate and a second person's approval.",
+      },
+      gguf: {
+        title: 'GGUF with measured quality',
+        body: 'An export converts a model to GGUF and measures every file against the original weights: how far its next-token probabilities drift (KLD) and how often it picks the same token. The Muse Glimmer 1.5 30B export here is a real one, measured next to two other releases of the same model.',
+      },
+      inference: {
+        title: 'Try a model',
+        body: 'A test session serves a model with vLLM or llama.cpp behind an OpenAI-compatible endpoint, for chat, capacity measurements and evaluations against the session.',
+      },
+      guide: {
+        title: 'The guide',
+        body: 'Every screen has a chapter in the built-in guide, in English and Turkish. To run all of this on your own hardware, install Akort: one command pulls the prebuilt images.',
+      },
+    },
+  },
+
   questionnaire: {
     required: 'required',
     unanswered: 'unanswered',
@@ -5082,6 +5140,9 @@ export const en = {
       'Evaluation requires a real compute provider (COMPUTE_PROVIDER=local-docker).',
     export_already_running: 'An export to the same target is already running for this source.',
     invalid_gguf_quantization: 'An unsupported GGUF quantization was selected.',
+    demo_not_recorded: 'This was not part of the recorded demo.',
+    demo_read_only:
+      'This is the demo: it shows recorded results and nothing runs here. Install Akort to run it on your own hardware.',
     gguf_compare_file_not_found:
       "'{{file}}' was not found in {{repo_id}} on Hugging Face. Check the repository and the file's path.",
     gguf_compare_invalid:

@@ -9,6 +9,27 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Added
+
+- A browser demo at https://yaman-yagiz.github.io/akort/demo/: the real interface,
+  built with `npm run build:demo`, answers every API request from recorded responses and
+  opens with a guided tour (English and Turkish) that walks through datasets, the memory
+  preflight, a finished run, evaluation, the registry, a GGUF export with its quality
+  report, inference and the guide, linking each step to its guide chapter. Nothing runs
+  there: anything that would start or change work says it is a demo. The recording comes
+  from `scripts/demo_capture.py`, which starts a throwaway install with the demo seed and
+  one real GGUF export (Muse Glimmer 1.5 30B), visits every page in headless Chrome and
+  refuses to write a recording that holds a secret of that install. The documentation
+  site workflow builds and publishes the demo with the site. The normal build bundles
+  none of it.
+
+### Fixed
+
+- The "How to use" commands of a GGUF export with an importance matrix opened the
+  `*.imatrix.gguf` file with llama.cpp and Ollama, because it was the first GGUF in the
+  list. They now open the first model file; the importance matrix and a vision projector
+  (`mmproj*`) are skipped.
+
 ## [1.4.1] - 2026-12-20
 
 ### Fixed

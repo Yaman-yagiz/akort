@@ -9,6 +9,11 @@ import { useAuthStore } from './store/auth'
 
 const LandingPage = lazy(() => import('./pages/LandingPage'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
+// The browser demo's badge and tour (src/demo); not bundled in the normal build.
+const DEMO = import.meta.env.VITE_DEMO === 'true'
+const DemoTour = DEMO
+  ? lazy(() => import('./demo/DemoTour').then((module) => ({ default: module.DemoTour })))
+  : null
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'))
 const DatasetsPage = lazy(() => import('./pages/DatasetsPage'))
@@ -91,7 +96,11 @@ export function App() {
     <>
       <Suspense fallback={<FullPageLoader />}>
         <Routes>
-          <Route path="/" element={titled('app.tagline', <LandingPage />)} />
+          {/* The browser demo opens on the dashboard. */}
+          <Route
+            path="/"
+            element={titled('app.tagline', DEMO ? <Navigate to="/app" replace /> : <LandingPage />)}
+          />
           <Route path="/login" element={titled('auth.loginTitle', <LoginPage />)} />
           <Route
             path="/app"
@@ -180,6 +189,11 @@ export function App() {
           <Route path="*" element={titled('notFound.title', <NotFoundPage standalone />)} />
         </Routes>
       </Suspense>
+      {DemoTour && (
+        <Suspense fallback={null}>
+          <DemoTour />
+        </Suspense>
+      )}
       <ToastViewport />
     </>
   )

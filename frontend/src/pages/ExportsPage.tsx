@@ -82,7 +82,10 @@ function sourceId(job: Pick<ExportJob, 'model_version_id' | 'base_model_id'>): s
 
 /** Shareable address of the details: `?export=<id>` opens the row. */
 function exportLink(id: string): string {
-  return `${window.location.origin}/app/exports?export=${id}`
+  const path = `/app/exports?export=${id}`
+  // The browser demo routes after `#` below its base path (src/demo).
+  const route = import.meta.env.VITE_DEMO === 'true' ? `${import.meta.env.BASE_URL}#${path}` : path
+  return `${window.location.origin}${route}`
 }
 
 /** Same confirmation text rule as the server: target + first 8 characters of the ID. */

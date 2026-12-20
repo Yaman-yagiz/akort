@@ -119,6 +119,24 @@ into site URLs, and a link that leads nowhere fails the build. A new file under 
 also needs a place in the sidebar (`docs-site/scripts/lib/sidebar.mjs`); the sync fails
 until it has one.
 
+## Browser demo
+
+The [browser demo](https://yaman-yagiz.github.io/akort/demo/) is the frontend built with
+`npm run build:demo`: it answers the API from `frontend/src/demo/recording.json` and opens
+with the guided tour in `frontend/src/demo/tourSteps.ts`. The documentation site workflow
+publishes it below the site. When a page asks the API for something the recording does not
+hold, the demo says so; record again after changing what a page requests:
+
+```bash
+backend/.venv/bin/python scripts/demo_capture.py    # needs Docker, Chrome and frontend/node_modules
+cd frontend && npm run build:demo && npx vite preview --outDir dist-demo --base /akort/demo/
+```
+
+The capture starts a throwaway install with the demo seed and the real export in
+`scripts/demo_showcase_export.json`, visits every page and writes the recording; it refuses
+to write one that holds a secret of that install. `--data-dir` sets the disk the demo
+shows as the data disk (use an empty volume, not your system disk).
+
 ## Adding a training template
 
 Templates are code, not user input. A user only fills in the validated parameters of an

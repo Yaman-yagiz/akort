@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="https://yaman-yagiz.github.io/akort/demo/">Canlı demo</a> ·
   <a href="https://yaman-yagiz.github.io/akort/tr/">Belgeler</a> ·
   <a href="#hızlı-başlangıç">Hızlı başlangıç</a> ·
   <a href="docs/install.tr.md">Kurulum rehberi</a> ·
@@ -38,6 +39,10 @@ değerlendirme, model kaydı, dışa aktarım, deneme çıkarım oturumları ve 
 tek yerde durur. Tek bir makinede çalışır (bir ya da birden fazla NVIDIA GPU'lu bir Linux
 sunucu veya iş istasyonu, NVIDIA DGX Spark ya da Apple Silicon Mac) ve birkaç kişi aynı
 anda tarayıcıdan kullanır.
+
+**Kurmadan deneyin:** [tarayıcı demosu](https://yaman-yagiz.github.io/akort/demo/) kayıtlı veriler üzerinde gerçek
+arayüzdür ve her bölümü gezdiren rehberli bir turla açılır. Orada hiçbir şey çalışmaz;
+model eğitmek için Akort'u kurun ([Hızlı başlangıç](#hızlı-başlangıç)).
 
 *Akort*, bir çalgıyı doğru sese ayarlamaktır. Bir modele ince ayar yapmak da aynı zanaat.
 

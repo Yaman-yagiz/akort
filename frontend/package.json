@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:demo": "VITE_DEMO=true vite build --base /akort/demo/ --outDir dist-demo --emptyOutDir",
     "preview": "vite preview",
     "lint": "eslint --max-warnings=0 src",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
