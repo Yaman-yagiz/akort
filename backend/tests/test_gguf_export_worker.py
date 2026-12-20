@@ -775,3 +775,16 @@ def test_the_download_plan_counts_only_what_is_not_cached(
     assert module._hub_download_plan(spec, series_scratch=False) is None
     for name in [n for n in sys.modules if n.split(".")[0] in {"common", "export"}]:
         del sys.modules[name]
+
+
+def test_usage_policies_ship_with_the_license(worker: Any, tmp_path: Path) -> None:
+    """Muse Glimmer's model card names USAGE_POLICY.md next to its license; it was left out."""
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ("LICENSE", "USAGE_POLICY.md", "USE_POLICY.md", "README.md", "config.json"):
+        (source / name).write_text(name, encoding="utf-8")
+    assert [path.name for path in worker._license_paths(source)] == [
+        "LICENSE",
+        "USE_POLICY.md",
+        "USAGE_POLICY.md",
+    ]

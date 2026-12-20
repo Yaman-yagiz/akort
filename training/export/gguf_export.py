@@ -94,6 +94,8 @@ LICENSE_PATTERNS = (
     "*ADDITIONAL_TERMS*",
     "*prohibited_use*",
     "USE_POLICY*",
+    # Muse Glimmer ships its acceptable use policy as USAGE_POLICY.md.
+    "USAGE_POLICY*",
 )
 
 

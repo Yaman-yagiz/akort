@@ -1887,6 +1887,13 @@ export interface HardwareProfile {
   capabilities: BackendCapabilities
 }
 
+/** The profile jobs are planned with (`GET /v1/hardware/active`). */
+export interface ActiveHardware {
+  /** A measurement's source (`worker`, `host-agent`...), `configured` or `fallback`. */
+  source: string
+  profile: HardwareProfile
+}
+
 export interface TrainingQuantizationSpec {
   key: string
   name: string

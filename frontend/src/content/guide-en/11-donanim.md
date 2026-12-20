@@ -41,7 +41,9 @@ The **Hardware profile** list holds preset profiles:
 | CPU only              | 16 GB, 32 GB RAM                                                                                                                         |
 | Assumed               | **Not measured — assumed** (assumes an 8 GB CUDA card; it is not a real product)                                                         |
 
-When the page opens it switches to the machine's measured hardware. Without a measurement the
+When the page opens it switches to the machine's measured hardware. Without a measurement it
+switches to the profile the installation is set to (`DEFAULT_HARDWARE_PROFILE`) and says below
+it that it was not measured; the preflight plans jobs with the same profile. Without either, the
 assumed profile stays selected and is labelled as such. With **Custom machine** you enter the
 **Compute backend** (NVIDIA CUDA, Apple Silicon (Metal), AMD ROCm, CPU only), **Accelerator
 memory** (MB), **System RAM** (MB), **CPU cores** and **Unified memory** yourself. While the

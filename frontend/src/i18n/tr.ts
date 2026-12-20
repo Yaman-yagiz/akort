@@ -3255,6 +3255,8 @@ export const tr: TranslationSchema = {
       option: 'Seçenek',
       perMonth: '{{currency}} / ay',
     },
+    configuredProfile:
+      'Ölçülmedi: bu kurulum bu profile ayarlı (DEFAULT_HARDWARE_PROFILE) ve ön kontrol işleri bununla planlar.',
     profile: 'Donanım profili',
     profileHint: 'Hazır bir makine seçin veya kendi makinenizi tanımlayın.',
     fallback: 'Ölçülemedi - varsayım',

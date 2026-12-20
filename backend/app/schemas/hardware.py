@@ -41,6 +41,15 @@ class HardwareProfileOut(BaseModel):
     capabilities: dict[str, bool] = Field(default_factory=dict)
 
 
+class ActiveHardwareOut(BaseModel):
+    """The profile the platform plans jobs with, and where it comes from."""
+
+    # A measurement's source (e.g. `worker`, `host-agent`), `configured` for the
+    # installation's DEFAULT_HARDWARE_PROFILE, or `fallback` for the assumption.
+    source: str
+    profile: HardwareProfileOut
+
+
 class CustomHardwareIn(BaseModel):
     """Hardware defined by hand by the user, or measured."""
 

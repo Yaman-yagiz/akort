@@ -5971,6 +5971,56 @@
         }
       }
     },
+    "/api/v1/hardware/active": {
+      "get": {
+        "tags": [
+          "hardware"
+        ],
+        "summary": "The hardware profile jobs are planned with, and its source",
+        "description": "The measured hardware; without a measurement the installation's profile\n(DEFAULT_HARDWARE_PROFILE); without that the fallback assumption.\n\nThe preflight plans with this profile. The Hardware page starts on it, so a\nserver that cannot be measured but is configured (e.g. a DGX Spark) does not show\nthe 8 GB assumption while its jobs are planned for another machine.",
+        "operationId": "active_api_v1_hardware_active_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveHardwareOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hardware/capacity": {
       "post": {
         "tags": [
@@ -17616,6 +17666,24 @@
   },
   "components": {
     "schemas": {
+      "ActiveHardwareOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/HardwareProfileOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "profile"
+        ],
+        "title": "ActiveHardwareOut",
+        "description": "The profile the platform plans jobs with, and where it comes from."
+      },
       "AlertmanagerPayload": {
         "properties": {
           "alerts": {

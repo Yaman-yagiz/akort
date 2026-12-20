@@ -88,6 +88,26 @@ describe('HardwarePage', () => {
     expect(screen.getByText('llama.cpp')).toBeInTheDocument()
   })
 
+  it('without a measurement it starts on the profile the installation is set to', async () => {
+    // A server that cannot be measured but has DEFAULT_HARDWARE_PROFILE (e.g. a DGX
+    // Spark) used to show the 8 GB assumption while the preflight planned with its profile.
+    const configured = profileFixture.find((item) => item.key === 'apple-m4-pro-48gb')!
+    stubFetch({ '/hardware/active': { source: 'configured', profile: configured } })
+    renderWithProviders(<HardwarePage />)
+    await waitFor(() =>
+      expect(screen.getByText(/this installation is set to this profile/)).toBeInTheDocument(),
+    )
+    // The picker shows the configured profile.
+    expect(screen.getAllByText(configured.name, { exact: false }).length).toBeGreaterThan(0)
+  })
+
+  it('stays on the assumption when the installation has no profile either', async () => {
+    stubFetch({ '/hardware/active': { source: 'fallback', profile: profileFixture[0] } })
+    renderWithProviders(<HardwarePage />)
+    await waitFor(() => expect(screen.getByText('bitsandbytes')).toBeInTheDocument())
+    expect(screen.queryByText(/this installation is set to this profile/)).toBeNull()
+  })
+
   it("the profile note is built in the UI language from the server's code", async () => {
     // Notes come in ASCII Turkish and showed in Turkish in the English UI
     // as well. `note_items` carries the same note as code + numbers.

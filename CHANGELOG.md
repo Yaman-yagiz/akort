@@ -25,6 +25,14 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ### Fixed
 
+- A GGUF export now ships a `USAGE_POLICY*` file with the license files, as it already did
+  for `USE_POLICY*`. Muse Glimmer 1.5's model card names its `USAGE_POLICY.md` next to the
+  Apache 2.0 license, and the export left it out.
+- Without a hardware measurement, the Hardware page started on the 8 GB assumption even
+  when the installation is set to a profile (`DEFAULT_HARDWARE_PROFILE`, as on a DGX
+  Spark), while the preflight planned jobs with that profile. The page now starts on the
+  same profile and says it was not measured; `GET /v1/hardware/active` returns the profile
+  jobs are planned with and its source.
 - The "How to use" commands of a GGUF export with an importance matrix opened the
   `*.imatrix.gguf` file with llama.cpp and Ollama, because it was the first GGUF in the
   list. They now open the first model file; the importance matrix and a vision projector
