@@ -694,7 +694,8 @@ def test_a_conversion_the_disk_cannot_hold_stops_before_the_download(
     }
     with pytest.raises(RuntimeError, match="Not enough free disk") as refused:
         worker.check_disk_for_conversion(spec, **arguments)
-    assert "download 51.22 GiB" in str(refused.value) and "Q8_0" in str(refused.value)
+    assert "the conversion needs at least 102.32 GiB" in str(refused.value)
+    assert "download 51.22 GiB" in str(refused.value)
     assert plans == [False]
 
     free["bytes"] = 200 * GB
@@ -703,13 +704,20 @@ def test_a_conversion_the_disk_cannot_hold_stops_before_the_download(
     free["bytes"] = 110 * GB
     worker.check_disk_for_conversion(spec, **{**arguments, "needs_q8": False})
     # A series downloads into its workspace.
-    worker.check_disk_for_conversion(
-        spec, **{**arguments, "needs_q8": False, "download_dir": tmp_path / "work" / "download"}
-    )
+    series = {**arguments, "download_dir": tmp_path / "work" / "download"}
+    worker.check_disk_for_conversion(spec, **{**series, "needs_q8": False})
     assert plans[-1] is True
+    # A series deletes the download once the reference exists: its Q8_0 never sits next
+    # to the download. 115 GB hold the conversion (102 GiB) and then reference + Q8_0
+    # (78 GiB); without parts the cached download stays and the importance matrix needs
+    # 130 GiB.
+    free["bytes"] = 115 * GB
+    worker.check_disk_for_conversion(spec, **series)
+    with pytest.raises(RuntimeError, match="the importance matrix needs at least 129.46 GiB"):
+        worker.check_disk_for_conversion(spec, **arguments)
     # A local model is not downloaded and not checked here.
     worker.check_disk_for_conversion({"base_model": {"local_path": "/m"}}, **arguments)
-    assert len(plans) == 4
+    assert len(plans) == 6
 
 
 def test_the_download_plan_counts_only_what_is_not_cached(

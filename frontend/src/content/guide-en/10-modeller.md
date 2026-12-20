@@ -540,10 +540,11 @@ when the two-person rule is on.
 A model's whole series does not always fit on the disk at once. For a 27B model, the download
 (55 GB), the BF16 reference (55 GB) and eight finished types in the object store (about 140 GB)
 add up to roughly 300 GB. Before it downloads anything, an export from a base model checks the
-disk: if the download still missing, the reference and the Q8_0 for the importance matrix do not
-fit in the free space, it stops at once and says how much it needs. That is a lower bound; the
-finished types and the object store on the same disk come on top. Such a model is made in parts of
-one or two types:
+disk for two moments: the conversion (the download still missing and the reference) and the
+importance matrix (the reference and its Q8_0, plus the download when the shared cache keeps it).
+If either does not fit in the free space, it stops at once and says how much it needs. Both are
+lower bounds; the finished types and the object store on the same disk come on top. Such a model
+is made in parts of one or two types:
 
 1. Start the first part with **Keep the conversion for the next part** turned on. It downloads
    and converts the model, computes the importance matrix and the reference probabilities, and

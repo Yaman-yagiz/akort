@@ -299,14 +299,21 @@ def check_disk_for_conversion(
     """Stops a base-model conversion before its download when the disk cannot hold it.
 
     A 27B model's download (55 GB) and BF16 reference (55 GB) used to fill the disk an
-    hour into the job. The check is a lower bound: the download still missing, the
-    reference, and the Q8_0 the importance matrix is computed on. The finished types
-    come on top (each is uploaded and deleted in turn), as does object storage on the
-    same disk. Directories on one file system share its free space.
+    hour into the job. Two moments are checked, each a lower bound:
+
+    - the conversion: the download still missing and the reference;
+    - the importance matrix: the reference and the Q8_0 it is computed on, plus the
+      download when the shared cache keeps it. A series in parts downloads into its
+      workspace and deletes the download once the reference exists, so its Q8_0 never
+      sits next to the download: Muse Glimmer 1.5 30B needs 111 GiB that way, not 140.
+
+    The finished types come on top (each is uploaded and deleted in turn), as does object
+    storage on the same disk. Directories on one file system share its free space.
     """
     if spec["base_model"].get("local_path") or download_dir is None:
         return
-    plan = _hub_download_plan(spec, series_scratch=download_dir != _hf_cache_dir())
+    series_scratch = download_dir != _hf_cache_dir()
+    plan = _hub_download_plan(spec, series_scratch=series_scratch)
     if plan is None:
         return
     download, params = plan
@@ -315,29 +322,40 @@ def check_disk_for_conversion(
         return
     reference = int(params * REFERENCE_BYTES_PER_PARAM.get(reference_type, 2.0))
     q8 = int(params * Q8_0_BYTES_PER_PARAM) if needs_q8 else 0
-    parts = [
-        ("download", download, download_dir),
-        (f"{reference_type} reference", reference, reference_dir),
-        ("Q8_0 for the importance matrix", q8, work_dir),
+    reference_part = (f"{reference_type} reference", reference, reference_dir)
+    phases = [
+        ("the conversion", [("download", download, download_dir), reference_part]),
+        (
+            "the importance matrix",
+            [
+                ("download", 0 if series_scratch else download, download_dir),
+                reference_part,
+                ("Q8_0 for the importance matrix", q8, work_dir),
+            ],
+        ),
     ]
-    by_device: dict[int, list[tuple[str, int, Path]]] = {}
-    for label, size, directory in parts:
-        if size:
-            path = _existing_dir(directory)
-            by_device.setdefault(path.stat().st_dev, []).append((label, size, path))
-    for items in by_device.values():
-        need = sum(size for _label, size, _path in items)
-        free = shutil.disk_usage(items[0][2]).free
-        detail = ", ".join(f"{label} {human_size(size)}" for label, size, _path in items)
-        log(f"Disk check: {human_size(need)} needed at least ({detail}); {human_size(free)} free.")
-        if need > free:
-            raise RuntimeError(
-                f"Not enough free disk for this conversion: it needs at least "
-                f"{human_size(need)} ({detail}) and {human_size(free)} is free on the disk "
-                f"of {items[0][2]}. Free up space or use a machine with a larger disk; "
-                "building a large model in parts saves the space of the finished types, "
-                "not of the download and the reference."
+    for phase, parts in phases:
+        by_device: dict[int, list[tuple[str, int, Path]]] = {}
+        for label, size, directory in parts:
+            if size:
+                path = _existing_dir(directory)
+                by_device.setdefault(path.stat().st_dev, []).append((label, size, path))
+        for items in by_device.values():
+            need = sum(size for _label, size, _path in items)
+            free = shutil.disk_usage(items[0][2]).free
+            detail = ", ".join(f"{label} {human_size(size)}" for label, size, _path in items)
+            log(
+                f"Disk check for {phase}: {human_size(need)} needed at least ({detail}); "
+                f"{human_size(free)} free."
             )
+            if need > free:
+                raise RuntimeError(
+                    f"Not enough free disk for this conversion: {phase} needs at least "
+                    f"{human_size(need)} ({detail}) and {human_size(free)} is free on the "
+                    f"disk of {items[0][2]}. Free up space or use a machine with a larger "
+                    "disk. Building a large model in parts deletes the download once the "
+                    "reference exists and saves the space of the finished types."
+                )
 
 
 def _hf_cache_dir() -> Path:

@@ -9,6 +9,15 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Fixed
+
+- The disk check of a GGUF conversion added the download, the reference and the Q8_0 for
+  the importance matrix together. A series in parts deletes the download once the
+  reference exists, so its Q8_0 never sits next to the download: Muse Glimmer 1.5 30B
+  needs 111 GiB that way, and the check asked for 140 GiB and refused it on a disk with
+  137 GiB free. The conversion and the importance matrix are now checked as two moments;
+  without parts the cached download still counts at both.
+
 ## [1.4.0] - 2026-12-20
 
 ### Added
