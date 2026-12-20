@@ -713,7 +713,7 @@ def test_a_conversion_the_disk_cannot_hold_stops_before_the_download(
     # 130 GiB.
     free["bytes"] = 115 * GB
     worker.check_disk_for_conversion(spec, **series)
-    with pytest.raises(RuntimeError, match="the importance matrix needs at least 129.46 GiB"):
+    with pytest.raises(RuntimeError, match=r"the importance matrix needs at least 129\.46 GiB"):
         worker.check_disk_for_conversion(spec, **arguments)
     # A local model is not downloaded and not checked here.
     worker.check_disk_for_conversion({"base_model": {"local_path": "/m"}}, **arguments)
