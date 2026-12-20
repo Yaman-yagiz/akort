@@ -9,6 +9,12 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Fixed
+
+- A GGUF export now ships a `USAGE_POLICY*` file with the license files, as it already did
+  for `USE_POLICY*`. Muse Glimmer 1.5's model card names its `USAGE_POLICY.md` next to the
+  Apache 2.0 license, and the export left it out.
+
 ## [1.4.1] - 2026-12-20
 
 ### Fixed
