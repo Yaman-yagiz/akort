@@ -9,6 +9,18 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Added
+
+- The GGUF quality report checks whether the saved reference reproduces the reference's
+  own perplexity on the evaluation text (`reference_check`). llama.cpp saves the
+  reference's probabilities only down to 16 below the most likely token's logit; on text
+  the model finds very unlikely, such as raw text for an instruction-tuned model, the
+  actual next token often falls below that floor and the perplexity recomputed from the
+  file comes out lower: Gemma 4 12B on raw Turkish text gave 106.3 instead of 127.7. The
+  quality table and the model card draft now say so when the two differ by more than
+  5 %, and every type gets its perplexity ratio to the reference's own perplexity
+  (`ppl_ratio_reference`), which the **PPL / reference** column shows.
+
 ## [1.3.0] - 2026-12-20
 
 ### Added

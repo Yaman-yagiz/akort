@@ -143,6 +143,43 @@ def kld_command(
     ]
 
 
+# The reference file keeps each position's log-probabilities only down to 16 below the
+# most likely token (llama-perplexity's `log_softmax`: `min_logit = max(min_logit,
+# max_logit - 16)`); a less likely token is stored at that floor. On text where the
+# actual next token is often that unlikely (raw text for an instruction-tuned model, a
+# language the model hardly knows), the perplexity recomputed from the file
+# (`ppl_base`) falls below the reference pass's own, and llama.cpp's `ppl_ratio`,
+# measured against it, overstates the loss. Live: Gemma 4 12B on raw Turkish text,
+# reference pass 127.7 and 106.3 from the file (-17 %); BİLGE 27B on translation text,
+# 6.071 and 6.061 (-0.2 %).
+REFERENCE_PPL_TOLERANCE = 0.05
+
+
+def reference_check(
+    reference_ppl: float | None, rows: dict[str, dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Does the saved reference reproduce the reference pass's perplexity on this text?
+
+    None when there is nothing to compare (no evaluation, or no measured type).
+    """
+    stored = [
+        float(row["ppl_base"])
+        for row in rows.values()
+        if isinstance(row.get("ppl_base"), int | float)
+    ]
+    if not reference_ppl or not stored:
+        return None
+    # Every type is compared with the same file, so the values are the same.
+    stored_ppl = sum(stored) / len(stored)
+    gap = stored_ppl / reference_ppl - 1
+    return {
+        "ppl": reference_ppl,
+        "stored_ppl": round(stored_ppl, 4),
+        "gap": round(gap, 4),
+        "consistent": abs(gap) <= REFERENCE_PPL_TOLERANCE,
+    }
+
+
 def quality_report(
     *,
     reference: dict[str, Any],
@@ -150,10 +187,24 @@ def quality_report(
     evaluation: dict[str, Any] | None,
     imatrix: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """The summary written to the export result (ExportJob.quality_json)."""
-    return {
+    """The summary written to the export result (ExportJob.quality_json).
+
+    Each measured type also gets its perplexity ratio to the reference pass
+    (`ppl_ratio_reference`), which the stored floor cannot distort.
+    """
+    reference_ppl = reference.get("ppl")
+    measured: dict[str, dict[str, Any]] = {}
+    for name, row in rows.items():
+        measured[name] = dict(row)
+        if reference_ppl and isinstance(row.get("ppl"), int | float):
+            measured[name]["ppl_ratio_reference"] = round(row["ppl"] / reference_ppl, 6)
+    report: dict[str, Any] = {
         "reference": reference,
         "evaluation": evaluation,
         "imatrix": imatrix,
-        "quantizations": rows,
+        "quantizations": measured,
     }
+    check = reference_check(reference_ppl, measured)
+    if check is not None:
+        report["reference_check"] = check
+    return report

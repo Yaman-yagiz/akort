@@ -806,6 +806,8 @@ export interface GgufQualityRow {
   ppl?: number
   ppl_base?: number
   ppl_ratio?: number
+  /** PPL against the reference pass (not the stored, floored reference). */
+  ppl_ratio_reference?: number
   kld_mean?: number
   kld_median?: number
   kld_p99?: number
@@ -832,6 +834,8 @@ export interface GgufQuality {
   evaluation?: (GgufTextSource & { reference_seconds?: number }) | null
   imatrix?: (GgufTextSource & { computed_on: string; seconds: number }) | null
   quantizations?: Record<string, GgufQualityRow>
+  /** Does the saved reference reproduce the reference pass's perplexity on this text? */
+  reference_check?: { ppl: number; stored_ppl: number; gap: number; consistent: boolean }
 }
 
 export interface ExportJob {

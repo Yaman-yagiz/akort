@@ -42,6 +42,31 @@ describe('GGUF quality table', () => {
     expect(screen.queryByText(t('exports.quality.notMeasured'))).not.toBeInTheDocument()
   })
 
+  it('warns when the saved reference does not reproduce its own perplexity', () => {
+    renderWithProviders(
+      <GgufQualityTable
+        quality={{
+          reference: { type: 'BF16', ppl: 127.6654 },
+          quantizations: {
+            Q4_K_M: {
+              size_bytes: 7_381_392_064,
+              kld_mean: 0.683639,
+              same_top_p: 76.431,
+              ppl: 147.675229,
+              ppl_ratio: 1.389732,
+              ppl_ratio_reference: 1.156737,
+            },
+          },
+          reference_check: { ppl: 127.6654, stored_ppl: 106.2617, gap: -0.1677, consistent: false },
+        }}
+      />,
+    )
+    expect(screen.getByRole('note')).toHaveTextContent(/106[.,]262/)
+    // The ratio column uses the reference pass, not the floored stored reference.
+    expect(screen.getByText(/1[.,]1567/)).toBeInTheDocument()
+    expect(screen.queryByText(/1[.,]3897/)).not.toBeInTheDocument()
+  })
+
   it('says so when no measurement was requested', () => {
     renderWithProviders(
       <GgufQualityTable quality={{ quantizations: { Q4_K_M: { size_bytes: 10 } } }} />,

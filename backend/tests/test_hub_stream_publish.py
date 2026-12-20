@@ -442,6 +442,12 @@ def test_merging_refuses_another_revision_of_the_original(worker: Any) -> None:
     new["source"]["revision"] = "0000000"
     with pytest.raises(RuntimeError, match="revision 0000000"):
         worker.merge_quality(existing, new)
+    # The reference check of the first part stands; an older report without one gets it.
+    check = {"ppl": 9.5, "stored_ppl": 9.4, "gap": -0.0105, "consistent": True}
+    later = {**json.loads(_quality({"Q6_K": {}})), "reference_check": {**check, "gap": 0.5}}
+    merged = worker.merge_quality({**existing, "reference_check": check}, later)
+    assert merged["reference_check"] == check
+    assert worker.merge_quality(existing, later)["reference_check"]["gap"] == 0.5
     assert worker.parse_checksums("abc  a.gguf\n\nbad line\ndef  b.gguf\n") == {
         "a.gguf": "abc",
         "b.gguf": "def",

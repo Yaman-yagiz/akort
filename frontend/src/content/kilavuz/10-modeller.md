@@ -303,6 +303,8 @@ Kalite tablosu (iş ayrıntısında):
 
 > **Dikkat:** Kalibrasyon ve değerlendirme için aynı metni kullanmayın; imatrix o metne göre ayarlandığı için ölçüm iyimser çıkar. Farklı bir veri seti ya da farklı bir bölüm (split) seçin. Arayüz aynı versiyon ve bölüm seçilince uyarır.
 
+Değerlendirme metnini, modelin kullanılacağı işe benzeyen metinden seçin. llama.cpp referansın olasılıklarını yalnızca bir tabana kadar saklar (en olası tokenin logitinin 16 altı). Modelin çok olasılık dışı bulduğu bir metinde, örneğin talimat modeline verilen düz metinde, gerçek sonraki token çoğu zaman bu tabanın altında kalır ve kaydedilen referanstan yeniden hesaplanan perplexity, referansın kendi değerinden düşük çıkar. Bu durumda kalite tablosu ve model kartı taslağı bunu belirtir: düz Türkçe metinde Gemma 4 12B'nin referansı 127,7 yerine 106,3 verdi. **PPL / referans** sütunu her zaman referansın kendi perplexity değerini kullanır. KLD ve aynı token oranı doğru kalır, ama modelin olasılık dışı bulduğu bir metni anlatır; bunları yalnızca aynı metinde ölçülmüş dosyalarla karşılaştırın.
+
 Her çıktının yanında taban modelin lisans ve bildirim dosyaları (`LICENSE`, `NOTICE`, varsa `TRADEMARK.md` ve ek koşullar), `<önek>.imatrix.gguf` ve `<önek>.quality.json` da kaydedilir. Kalite raporu kalibrasyon ve değerlendirme metninin satır sayısını ve SHA-256 özetini içerir; yayında hangi metinle ölçüldüğü belgelenmiş olur. Dosya adı öneki boş bırakılırsa depo adı kullanılır. Bir modeli yeniden dağıtacaksanız lisansın adlandırma kuralına uyun: bazı lisanslar türetilmiş modelin adının sizin adınızla başlamasını ister.
 
 Mac'te `llama-imatrix` ve `llama-perplexity`, `LLAMA_QUANTIZE` ile aynı dizinde aranır (Homebrew üçünü de `bin` altına kurar).

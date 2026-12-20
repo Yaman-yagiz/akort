@@ -23,6 +23,7 @@ export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
   const evaluation = quality.evaluation
   const imatrix = quality.imatrix
   const measured = rows.some((row) => row.kld_mean !== undefined)
+  const check = quality.reference_check
 
   return (
     <Panel>
@@ -52,6 +53,15 @@ export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
           </p>
         )}
         {!measured && <p>{t('exports.quality.notMeasured')}</p>}
+        {check && !check.consistent && (
+          <p role="note" className="text-warn">
+            {t('exports.quality.referenceGap', {
+              stored: dash(check.stored_ppl, 3),
+              ppl: dash(check.ppl, 3),
+              gap: formatDecimal(check.gap * 100, 0),
+            })}
+          </p>
+        )}
       </PanelBody>
       <DataTable
         columns={[
@@ -98,7 +108,8 @@ export function GgufQualityTable({ quality }: { quality: GgufQuality }) {
             header: t('exports.quality.pplRatio'),
             align: 'right',
             hideOnMobile: true,
-            cell: (row) => dash(row.ppl_ratio, 4),
+            // Against the reference pass: the stored reference can be floored (reference_check).
+            cell: (row) => dash(row.ppl_ratio_reference ?? row.ppl_ratio, 4),
           },
         ]}
         rows={rows}

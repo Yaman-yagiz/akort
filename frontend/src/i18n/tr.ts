@@ -2351,6 +2351,8 @@ export const tr: TranslationSchema = {
       sameTop: 'Aynı token',
       ppl: 'PPL',
       pplRatio: 'PPL / referans',
+      referenceGap:
+        'Bu metinde kaydedilen referans, perplexity değerini {{ppl}} yerine {{stored}} veriyor (%{{gap}}). Model, metindeki gerçek sonraki token’a çoğu zaman çok düşük bir olasılık verdi; llama.cpp bu olasılıkları bir taban değerle saklar. KLD ve aynı token oranı, modelin olasılık dışı bulduğu bir metni anlatır: bunları yalnızca aynı metinde ölçülmüş dosyalarla karşılaştırın. PPL oranı, referans geçişine göre hesaplanır.',
     },
   },
 

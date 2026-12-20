@@ -194,7 +194,11 @@ def merge_quality(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, An
             "repository."
         )
     rows = {**(existing.get("quantizations") or {}), **(new.get("quantizations") or {})}
-    return {**existing, "quantizations": rows}
+    merged = {**existing, "quantizations": rows}
+    # Same reference and text in every part (checked above): the first check stands.
+    if "reference_check" in new:
+        merged.setdefault("reference_check", new["reference_check"])
+    return merged
 
 
 def parse_checksums(text: str) -> dict[str, str]:

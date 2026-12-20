@@ -2366,6 +2366,8 @@ export const en = {
       sameTop: 'Same token',
       ppl: 'PPL',
       pplRatio: 'PPL / reference',
+      referenceGap:
+        'On this text the saved reference gives a perplexity of {{stored}} instead of {{ppl}} ({{gap}} %). The model often gave the actual next token a very low probability, which llama.cpp stores at a floor. KLD and the same-token rate describe text the model finds unlikely: compare them only with files measured on the same text. The PPL ratio uses the reference pass.',
     },
   },
 

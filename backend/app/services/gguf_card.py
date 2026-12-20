@@ -209,6 +209,17 @@ async def draft_card(
             "likely next token.",
             f"- Reference perplexity on this text: {_num(reference.get('ppl'), 3)}.",
         ]
+        check = quality.get("reference_check") or {}
+        if check.get("consistent") is False:
+            lines += [
+                "",
+                f"> **Note on this text:** the saved reference gives a perplexity of "
+                f"{_num(check.get('stored_ppl'), 3)} instead of {_num(check.get('ppl'), 3)} "
+                f"({check.get('gap', 0) * 100:+.0f} %). The model often gave the actual next "
+                "token a very low probability, which llama.cpp stores at a floor. KLD and "
+                "the same-top-token rate describe text the model finds unlikely; compare "
+                "them only with files measured on the same text.",
+            ]
     if imatrix:
         lines += [
             "",

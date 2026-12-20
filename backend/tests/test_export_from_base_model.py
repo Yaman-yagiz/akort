@@ -341,7 +341,9 @@ async def test_files_of_a_base_model_export_are_downloaded_through_the_export(
     assert other.json()["code"] == "file_not_in_export"
 
 
-async def _completed_gguf(base_id: str, project_id: str) -> str:
+async def _completed_gguf(
+    base_id: str, project_id: str, *, quality: dict[str, Any] | None = None
+) -> str:
     """Record a completed GGUF export (with its files and quality measurement)."""
     from app.core.config import settings
     from app.db.session import session_scope
@@ -356,7 +358,8 @@ async def _completed_gguf(base_id: str, project_id: str) -> str:
             requires_gpu=False,
             config_json={"file_prefix": "Akort-Qwen2.5-0.5B", "quantizations": ["Q4_K_M"]},
             tool_versions_json={"llama_cpp_commit": "94f0743ebdf0"},
-            quality_json={
+            quality_json=quality
+            or {
                 "reference": {"type": "BF16", "ppl": 35.96},
                 "source": {"hf_id": "Qwen/Qwen2.5-0.5B-Instruct", "revision": "7ae5576"},
                 "imatrix": {"chunks": 16, "context": 512, "rows": 13, "sha256": "a" * 64},
@@ -386,6 +389,33 @@ async def _completed_gguf(base_id: str, project_id: str) -> str:
                 )
             )
         return str(job.id)
+
+
+async def test_the_card_draft_warns_when_the_saved_reference_does_not_hold(
+    client: Any, admin_headers: dict[str, str]
+) -> None:
+    """Gemma 4 12B on raw Turkish text: the stored reference gave 106.3 instead of 127.7."""
+    base_id = await _catalog_id("Qwen/Qwen2.5-0.5B-Instruct")
+    project_id = await _project(client, admin_headers)
+    quality = {
+        "reference": {"type": "BF16", "ppl": 127.6654},
+        "evaluation": {"chunks": 10, "context": 512, "rows": 75, "sha256": "e" * 64},
+        "quantizations": {
+            "Q4_K_M": {"size_bytes": 397_814_048, "kld_mean": 0.683639, "same_top_p": 76.4}
+        },
+        "reference_check": {
+            "ppl": 127.6654,
+            "stored_ppl": 106.2617,
+            "gap": -0.1677,
+            "consistent": False,
+        },
+    }
+    source_id = await _completed_gguf(base_id, project_id, quality=quality)
+    draft = await client.get(f"/api/v1/exports/{source_id}/hub-card-draft", headers=admin_headers)
+    assert draft.status_code == 200, draft.text
+    card = draft.json()["markdown"]
+    assert "Note on this text" in card
+    assert "106.262 instead of 127.665 (-17 %)" in card
 
 
 async def test_a_finished_gguf_series_gets_a_card_draft_and_can_be_published(

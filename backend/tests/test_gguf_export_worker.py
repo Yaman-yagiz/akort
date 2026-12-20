@@ -77,6 +77,51 @@ def test_the_kld_summary_is_read() -> None:
     assert parse_final_ppl("no estimate") is None
 
 
+def test_the_saved_reference_is_checked_against_the_reference_pass() -> None:
+    """llama.cpp stores reference log-probabilities only down to 16 below the top token.
+
+    On text the model finds unlikely the perplexity recomputed from that file falls below
+    the reference pass's own; the report says so and gives each type's ratio to the
+    reference pass. Live values: Gemma 4 12B on raw Turkish text (127.7 vs 106.3) and
+    BİLGE 27B on translation text (6.071 vs 6.061).
+    """
+    sys.path.insert(0, str(TRAINING_ROOT))
+    try:
+        from export.gguf_quality import quality_report
+    finally:
+        sys.path.remove(str(TRAINING_ROOT))
+    gemma = quality_report(
+        reference={"type": "BF16", "ppl": 127.6654},
+        rows={"Q4_K_M": {"size_bytes": 1, "ppl": 147.675229, "ppl_base": 106.26167}},
+        evaluation={"chunks": 10, "context": 512},
+        imatrix=None,
+    )
+    assert gemma["reference_check"] == {
+        "ppl": 127.6654,
+        "stored_ppl": 106.2617,
+        "gap": -0.1677,
+        "consistent": False,
+    }
+    assert gemma["quantizations"]["Q4_K_M"]["ppl_ratio_reference"] == 1.156737
+
+    bilge = quality_report(
+        reference={"type": "BF16", "ppl": 6.0706},
+        rows={
+            "Q8_0": {"size_bytes": 1, "ppl": 6.0611, "ppl_base": 6.061},
+            "Q4_K_M": {"size_bytes": 1, "ppl": 6.1234, "ppl_base": 6.061},
+        },
+        evaluation={"chunks": 20, "context": 512},
+        imatrix=None,
+    )
+    assert bilge["reference_check"]["consistent"] is True
+    # Nothing measured: no check, no ratio.
+    sizes = quality_report(
+        reference={"type": "BF16"}, rows={"Q4_K_M": {"size_bytes": 1}}, evaluation=None, imatrix={}
+    )
+    assert "reference_check" not in sizes
+    assert sizes["quantizations"]["Q4_K_M"] == {"size_bytes": 1}
+
+
 def test_a_base_model_series_with_imatrix_and_evaluation(
     worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

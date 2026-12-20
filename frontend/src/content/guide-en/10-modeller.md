@@ -479,6 +479,15 @@ The quality table (in the job details):
 > that text, so the measurement comes out optimistic. Choose another dataset or another split. The
 > interface warns when the same version and split are chosen.
 
+Choose evaluation text that looks like what the model will be used for. llama.cpp saves the
+reference's probabilities only down to a floor (16 below the most likely token's logit). On text
+the model finds very unlikely, such as raw text for an instruction-tuned model, the actual next
+token often falls below that floor, and the perplexity recomputed from the saved reference comes
+out lower than the reference's own. The quality table and the model card draft then say so: on raw
+Turkish text Gemma 4 12B's reference gave 106.3 instead of 127.7. The **PPL / reference** column
+always uses the reference's own perplexity. KLD and the same-token rate stay correct, but they
+describe text the model finds unlikely; compare them only with files measured on the same text.
+
 Next to every output, the base model's license and notice files (`LICENSE`, `NOTICE`, and
 `TRADEMARK.md` and extra terms when present), `<prefix>.imatrix.gguf` and `<prefix>.quality.json`
 are saved. The quality report holds the row count and SHA-256 digest of the calibration and
