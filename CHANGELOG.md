@@ -20,6 +20,11 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
   quality table and the model card draft now say so when the two differ by more than
   5 %, and every type gets its perplexity ratio to the reference's own perplexity
   (`ppl_ratio_reference`), which the **PPL / reference** column shows.
+- An export from a base model checks the disk before it downloads anything. If the
+  download still missing, the reference and the Q8_0 for the importance matrix do not fit
+  in the free space, it stops at once and says how much it needs. A 27B model used to fill
+  the disk an hour into the job; Qwen4-35B-A3B needs about 230 GB for its download and
+  BF16 reference alone.
 
 ## [1.3.0] - 2026-12-20
 

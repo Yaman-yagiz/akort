@@ -234,6 +234,114 @@ def _log_free_space(label: str, path: Path) -> None:
         log(f"Free disk ({label}): {human_size(free)}")
 
 
+# Bytes per parameter of the reference GGUF, and of the Q8_0 the importance matrix is
+# computed on (8.5 bits per weight).
+REFERENCE_BYTES_PER_PARAM = {"BF16": 2.0, "F16": 2.0, "F32": 4.0}
+Q8_0_BYTES_PER_PARAM = 8.5 / 8
+
+
+def _existing_dir(path: Path) -> Path:
+    """The path itself or its nearest existing parent (for `disk_usage` and the device)."""
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return path
+
+
+def _hub_download_plan(
+    spec: dict[str, Any], *, series_scratch: bool
+) -> tuple[int, int | None] | None:
+    """(bytes still to download, parameter count) of the base model; None if unknown.
+
+    The same files as `_base_model_dir` (SNAPSHOT_PATTERNS). Files already in the shared
+    cache are not downloaded again, except for a series in parts, which downloads into
+    its workspace unless the whole snapshot is cached (see `_base_model_dir`).
+    """
+    from huggingface_hub import HfApi, try_to_load_from_cache
+    from huggingface_hub.utils import filter_repo_objects
+
+    repo_id = spec["base_model"]["hf_id"]
+    token = os.environ.get("HF_TOKEN") or None
+    try:
+        info = HfApi(token=token).model_info(repo_id, files_metadata=True)
+    except Exception as exc:  # a disk check never stops an export on its own
+        log(f"Disk check skipped: the repository could not be read ({type(exc).__name__}).")
+        return None
+    files = list(
+        filter_repo_objects(
+            info.siblings or [], allow_patterns=SNAPSHOT_PATTERNS, key=lambda s: s.rfilename
+        )
+    )
+    cached = {
+        s.rfilename
+        for s in files
+        if isinstance(try_to_load_from_cache(repo_id, s.rfilename, revision=info.sha), str)
+    }
+    if series_scratch and len(cached) < len(files):
+        cached = set()
+    remaining = sum(int(s.size or 0) for s in files if s.rfilename not in cached)
+    params = getattr(info.safetensors, "total", None) if info.safetensors else None
+    return remaining, int(params) if params else None
+
+
+def check_disk_for_conversion(
+    spec: dict[str, Any],
+    *,
+    download_dir: Path | None,
+    reference_dir: Path,
+    work_dir: Path,
+    reference_type: str,
+    needs_q8: bool,
+) -> None:
+    """Stops a base-model conversion before its download when the disk cannot hold it.
+
+    A 27B model's download (55 GB) and BF16 reference (55 GB) used to fill the disk an
+    hour into the job. The check is a lower bound: the download still missing, the
+    reference, and the Q8_0 the importance matrix is computed on. The finished types
+    come on top (each is uploaded and deleted in turn), as does object storage on the
+    same disk. Directories on one file system share its free space.
+    """
+    if spec["base_model"].get("local_path") or download_dir is None:
+        return
+    plan = _hub_download_plan(spec, series_scratch=download_dir != _hf_cache_dir())
+    if plan is None:
+        return
+    download, params = plan
+    if not params:
+        log("Disk check skipped: the repository does not report its parameter count.")
+        return
+    reference = int(params * REFERENCE_BYTES_PER_PARAM.get(reference_type, 2.0))
+    q8 = int(params * Q8_0_BYTES_PER_PARAM) if needs_q8 else 0
+    parts = [
+        ("download", download, download_dir),
+        (f"{reference_type} reference", reference, reference_dir),
+        ("Q8_0 for the importance matrix", q8, work_dir),
+    ]
+    by_device: dict[int, list[tuple[str, int, Path]]] = {}
+    for label, size, directory in parts:
+        if size:
+            path = _existing_dir(directory)
+            by_device.setdefault(path.stat().st_dev, []).append((label, size, path))
+    for items in by_device.values():
+        need = sum(size for _label, size, _path in items)
+        free = shutil.disk_usage(items[0][2]).free
+        detail = ", ".join(f"{label} {human_size(size)}" for label, size, _path in items)
+        log(f"Disk check: {human_size(need)} needed at least ({detail}); {human_size(free)} free.")
+        if need > free:
+            raise RuntimeError(
+                f"Not enough free disk for this conversion: it needs at least "
+                f"{human_size(need)} ({detail}) and {human_size(free)} is free on the disk "
+                f"of {items[0][2]}. Free up space or use a machine with a larger disk; "
+                "building a large model in parts saves the space of the finished types, "
+                "not of the download and the reference."
+            )
+
+
+def _hf_cache_dir() -> Path:
+    from huggingface_hub import constants
+
+    return Path(constants.HF_HUB_CACHE)
+
+
 def _license_paths(source_dir: Path) -> list[Path]:
     """The base model's license and notice files (LICENSE_PATTERNS, each name once)."""
     seen: set[str] = set()
@@ -373,6 +481,7 @@ def _convert(
     reference_type: str,
     display_name: str,
     gguf_dir: Path,
+    needs_q8: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """Converts the source to the reference GGUF; returns license artifacts and source info."""
     from_base = spec.get("source") == "base_model"
@@ -381,6 +490,15 @@ def _convert(
     downloaded: Path | None = None
     if from_base:
         scratch = WORKSPACE / "download" if series is not None else None
+        if not (spec.get("base_model") or {}).get("local_path"):
+            check_disk_for_conversion(
+                spec,
+                download_dir=scratch or _hf_cache_dir(),
+                reference_dir=reference.parent,
+                work_dir=gguf_dir,
+                reference_type=reference_type,
+                needs_q8=needs_q8,
+            )
         source_dir, downloaded = _base_model_dir(spec, scratch=scratch)
         licenses = _license_paths(source_dir)
         if series is not None:
@@ -470,6 +588,7 @@ def _export(
             reference_type=reference_type,
             display_name=display_name,
             gguf_dir=gguf_dir,
+            needs_q8=bool(config.get("imatrix")),
         )
         artifacts += license_artifacts
 

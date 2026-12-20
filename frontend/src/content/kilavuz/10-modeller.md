@@ -322,7 +322,7 @@ Tamamlanan bir seri, iş ayrıntısındaki **Hugging Face’e yayınla** düğme
 
 ### Büyük bir model, parça parça
 
-Bir modelin bütün serisi diske her zaman bir seferde sığmaz. 27B'lik bir modelde indirme (55 GB), BF16 referans (55 GB) ve nesne deposundaki sekiz hazır tür (~140 GB) toplamda ~300 GB eder. Böyle bir model, her biri bir ya da iki türden oluşan parçalarla üretilir:
+Bir modelin bütün serisi diske her zaman bir seferde sığmaz. 27B'lik bir modelde indirme (55 GB), BF16 referans (55 GB) ve nesne deposundaki sekiz hazır tür (~140 GB) toplamda ~300 GB eder. Taban modelden yapılan bir dışa aktarım, hiçbir şey indirmeden önce diski kontrol eder: henüz inmemiş dosyalar, referans ve önem matrisi için gereken Q8_0 boş alana sığmıyorsa iş hemen durur ve ne kadar alan gerektiğini söyler. Bu bir alt sınırdır; hazır türler ve aynı diskteki nesne deposu bunun üstüne eklenir. Böyle bir model, her biri bir ya da iki türden oluşan parçalarla üretilir:
 
 1. İlk parçayı **Dönüşümü sonraki parça için sakla** açık başlatın. Bu parça modeli indirip dönüştürür, önem matrisini ve referans olasılıklarını hesaplar, kendi türlerini üretir. BF16 referans, önem matrisi ve referans olasılıkları ortak model önbelleğinde, `akort-gguf-series/` altında kalır. İndirilen ağırlıklar referans oluşur oluşmaz silinir; onların yerini referans tutar.
 2. Parçayı **Var olan depoya ekle** açık yayımlayın (aşağıda), depoyu kontrol edin, sonra dışa aktarımı silip nesne deposundaki yerini boşaltın.

@@ -49,6 +49,8 @@ def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         del sys.modules[name]
     import export.gguf_export as module
 
+    # The disk check reads the repository from the Hub; the tests that need it fake it.
+    monkeypatch.setattr(module, "_hub_download_plan", lambda spec, series_scratch: None)
     yield module
     for name in [n for n in sys.modules if n.split(".")[0] in {"common", "export"}]:
         del sys.modules[name]
@@ -631,3 +633,107 @@ def test_a_series_downloads_into_the_workspace_unless_the_cache_is_complete(
     calls.clear()
     worker._base_model_dir(spec)
     assert "cache_dir" not in calls[0] and "local_files_only" not in calls[0]
+
+
+GB = 1_000_000_000
+
+
+def test_a_conversion_the_disk_cannot_hold_stops_before_the_download(
+    worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BİLGE 27B: 55 GB to download, a 55 GB BF16 reference and a 29 GB Q8_0."""
+    plans: list[bool] = []
+
+    def plan(spec: dict[str, Any], *, series_scratch: bool) -> tuple[int, int]:
+        plans.append(series_scratch)
+        return 55 * GB, 27_432_406_640
+
+    monkeypatch.setattr(worker, "_hub_download_plan", plan)
+    monkeypatch.setattr(worker, "_hf_cache_dir", lambda: tmp_path / "hf" / "hub")
+    free = {"bytes": 100 * GB}
+    monkeypatch.setattr(
+        worker.shutil, "disk_usage", lambda path: type("Usage", (), {"free": free["bytes"]})()
+    )
+    spec = {"base_model": {"hf_id": "BILGEM-AI/Bilge-gemma3-27b-translate"}}
+    arguments = {
+        "download_dir": tmp_path / "hf" / "hub",
+        "reference_dir": tmp_path / "output" / "gguf",
+        "work_dir": tmp_path / "output" / "gguf",
+        "reference_type": "BF16",
+        "needs_q8": True,
+    }
+    with pytest.raises(RuntimeError, match="Not enough free disk") as refused:
+        worker.check_disk_for_conversion(spec, **arguments)
+    assert "download 51.22 GiB" in str(refused.value) and "Q8_0" in str(refused.value)
+    assert plans == [False]
+
+    free["bytes"] = 200 * GB
+    worker.check_disk_for_conversion(spec, **arguments)
+    # Without an importance matrix there is no Q8_0: 55 + 54.9 GB fit in 110 GB.
+    free["bytes"] = 110 * GB
+    worker.check_disk_for_conversion(spec, **{**arguments, "needs_q8": False})
+    # A series downloads into its workspace.
+    worker.check_disk_for_conversion(
+        spec, **{**arguments, "needs_q8": False, "download_dir": tmp_path / "work" / "download"}
+    )
+    assert plans[-1] is True
+    # A local model is not downloaded and not checked here.
+    worker.check_disk_for_conversion({"base_model": {"local_path": "/m"}}, **arguments)
+    assert len(plans) == 4
+
+
+def test_the_download_plan_counts_only_what_is_not_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same files as the download; a series re-downloads an incomplete snapshot."""
+    monkeypatch.syspath_prepend(str(TRAINING_ROOT))
+    import huggingface_hub
+
+    sibling = type("Sibling", (), {})
+    files = []
+    for name, size in (
+        ("config.json", 2_000),
+        ("model-00001-of-00002.safetensors", 30 * GB),
+        ("model-00002-of-00002.safetensors", 25 * GB),
+        ("modeling_custom.py", 9_000),
+    ):
+        item = sibling()
+        item.rfilename, item.size = name, size
+        files.append(item)
+    info = type(
+        "Info",
+        (),
+        {"siblings": files, "sha": "e9e6fcf", "safetensors": type("S", (), {"total": 27 * GB})()},
+    )()
+
+    class FakeApi:
+        def __init__(self, token: str | None = None) -> None:
+            pass
+
+        def model_info(self, repo_id: str, files_metadata: bool) -> Any:
+            assert files_metadata
+            return info
+
+    cached = {"config.json", "model-00001-of-00002.safetensors"}
+    monkeypatch.setattr(huggingface_hub, "HfApi", FakeApi)
+    monkeypatch.setattr(
+        huggingface_hub,
+        "try_to_load_from_cache",
+        lambda repo, name, revision=None: f"/cache/{name}" if name in cached else None,
+    )
+    for name in [n for n in sys.modules if n.split(".")[0] in {"common", "export"}]:
+        del sys.modules[name]
+    monkeypatch.setenv("WORKSPACE", str(tmp_path))
+    import export.gguf_export as module
+
+    spec = {"base_model": {"hf_id": "BILGEM-AI/Bilge-gemma3-27b-translate"}}
+    assert module._hub_download_plan(spec, series_scratch=False) == (25 * GB, 27 * GB)
+    assert module._hub_download_plan(spec, series_scratch=True) == (55 * GB + 2_000, 27 * GB)
+
+    def unreachable(token: str | None = None) -> Any:
+        raise OSError("offline")
+
+    monkeypatch.setattr(huggingface_hub, "HfApi", unreachable)
+    assert module._hub_download_plan(spec, series_scratch=False) is None
+    for name in [n for n in sys.modules if n.split(".")[0] in {"common", "export"}]:
+        del sys.modules[name]
