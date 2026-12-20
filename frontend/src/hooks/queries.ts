@@ -19,6 +19,7 @@ import type {
   CompatibilityMatrix,
   ExportQuantizationSpec,
   HardwareProfile,
+  ActiveHardware,
   HostMetricsPayload,
   InferenceBenchmark,
   InferenceBenchmarkConfig,
@@ -156,6 +157,7 @@ export const queryKeys = {
   hardwareProfiles: () => ['hardware', 'profiles'] as const,
   hardwareMetrics: () => ['hardware', 'metrics'] as const,
   hardwareDetected: () => ['hardware', 'detected'] as const,
+  hardwareActive: () => ['hardware', 'active'] as const,
   trainingQuantizations: (backend?: string) => ['hardware', 'quant', 'training', backend] as const,
   exportQuantizations: (target?: string) => ['hardware', 'quant', 'export', target] as const,
   capacity: (request: unknown) => ['hardware', 'capacity', request] as const,
@@ -1226,6 +1228,18 @@ export function useDetectedHardware() {
   return useQuery({
     queryKey: queryKeys.hardwareDetected(),
     queryFn: () => api.get<HardwareProfile | null>('/v1/hardware/detected'),
+    staleTime: 60_000,
+  })
+}
+
+/**
+ * The profile the platform plans jobs with: the measurement, else the installation's
+ * configured profile (DEFAULT_HARDWARE_PROFILE), else the fallback assumption.
+ */
+export function useActiveHardware() {
+  return useQuery({
+    queryKey: queryKeys.hardwareActive(),
+    queryFn: () => api.get<ActiveHardware>('/v1/hardware/active'),
     staleTime: 60_000,
   })
 }

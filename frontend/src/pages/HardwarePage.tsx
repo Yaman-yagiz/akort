@@ -37,6 +37,7 @@ import {
   useBaseModels,
   useCapacity,
   useCompatibilityMatrix,
+  useActiveHardware,
   useDetectedHardware,
   useExportQuantizations,
   useHardwareProfiles,
@@ -233,6 +234,10 @@ export default function HardwarePage() {
     refetch: refetchProfiles,
   } = useHardwareProfiles()
   const { data: detected, isFetched: detectionFetched } = useDetectedHardware()
+  const { data: active, isFetched: activeFetched } = useActiveHardware()
+  // Without a measurement the platform plans jobs with the installation's profile
+  // (DEFAULT_HARDWARE_PROFILE); the page starts there too, not on the 8 GB assumption.
+  const configuredKey = !detected && active?.source === 'configured' ? active.profile.key : null
   const { data: metrics } = useHostMetrics()
   const { data: models } = useBaseModels({ page_size: 100 })
   // Write permission on the catalog belongs to admin: the model list affects all projects.
@@ -253,20 +258,24 @@ export default function HardwarePage() {
     )
 
   // The initial selection is NOT a FIXED card. When the measured hardware
-  // arrives it switches to it; without a measurement the fallback profile stays
-  // selected and shows in the list as "olculemedi - varsayim".
+  // arrives it switches to it; without a measurement it switches to the
+  // installation's configured profile, and without that the fallback profile stays
+  // selected and shows in the list as "not measured - assumed".
   const [profileKey, setProfileKey] = useState('fallback-8gb')
 
-  // Switch to the measured hardware unless the user picked another profile. Runs
-  // once: not to take the choice away from the user, but to give the right
-  // starting point.
-  const [movedToDetected, setMovedToDetected] = useState(false)
+  // Switch to the starting profile unless the user picked another one. Runs once:
+  // not to take the choice away from the user, but to give the right starting point.
+  const [movedToStart, setMovedToStart] = useState(false)
   useEffect(() => {
-    if (!movedToDetected && detected && profileKey === 'fallback-8gb') {
+    if (movedToStart || profileKey !== 'fallback-8gb') return
+    if (detected) {
       setProfileKey(DETECTED_KEY)
-      setMovedToDetected(true)
+      setMovedToStart(true)
+    } else if (configuredKey) {
+      setProfileKey(configuredKey)
+      setMovedToStart(true)
     }
-  }, [detected, profileKey, movedToDetected])
+  }, [detected, configuredKey, profileKey, movedToStart])
   const [custom, setCustom] = useState({
     name: 'Custom',
     backend: 'cuda' as CapacityRequest['custom_hardware'] extends null | undefined
@@ -389,8 +398,9 @@ export default function HardwarePage() {
   // to it is pending: one used to go first for the fallback profile (8 GB CUDA) and be
   // replaced right away by a second one when the measurement arrived (UI walkthrough:
   // two requests on every open).
-  const movingToDetected = !movedToDetected && Boolean(detected) && profileKey === 'fallback-8gb'
-  const startReady = detectionFetched && !movingToDetected
+  const movingToStart =
+    !movedToStart && profileKey === 'fallback-8gb' && (Boolean(detected) || Boolean(configuredKey))
+  const startReady = detectionFetched && activeFetched && !movingToStart
   const { data: capacity, isLoading: capacityLoading } = useCapacity(
     request,
     hasModel && quantizationReady && startReady,
@@ -562,6 +572,9 @@ export default function HardwarePage() {
                   </Select>
                 </Field>
 
+                {configuredKey && profileKey === configuredKey && (
+                  <p className="text-2xs text-ink-muted">{t('hardware.configuredProfile')}</p>
+                )}
                 {profileKey === DETECTED_KEY && detected && (
                   <Button
                     size="sm"

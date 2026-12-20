@@ -344,3 +344,47 @@ async def test_dashboard_panels_query_metrics_that_the_api_exposes() -> None:
     }
     unknown = normalised - declared - exposed
     assert not unknown, f"undeclared metric on the dashboard: {sorted(unknown)}"
+
+
+async def test_the_active_profile_says_where_it_comes_from(
+    client: Any, researcher_headers: dict[str, str], monkeypatch: Any
+) -> None:
+    """The Hardware page starts on the profile the preflight plans with: without a
+    measurement, the installation's DEFAULT_HARDWARE_PROFILE, else the fallback."""
+    from app.core.config import settings
+    from app.services import host_metrics
+
+    async def nothing() -> None:
+        return None
+
+    monkeypatch.setattr(host_metrics, "detected_profile", nothing)
+    monkeypatch.setattr(settings, "default_hardware_profile", "")
+    response = await client.get("/api/v1/hardware/active", headers=researcher_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "fallback"
+    assert body["profile"]["key"] == "fallback-8gb" and body["profile"]["is_fallback"] is True
+
+    monkeypatch.setattr(settings, "default_hardware_profile", "dgx-spark-gb10-128gb")
+    body = (await client.get("/api/v1/hardware/active", headers=researcher_headers)).json()
+    assert body["source"] == "configured"
+    assert body["profile"]["key"] == "dgx-spark-gb10-128gb"
+
+    async def measured() -> dict[str, Any]:
+        return {
+            "name": "NVIDIA GeForce RTX 4090",
+            "backend": "cuda",
+            "accelerator_memory_mb": 24_564,
+            "source": "worker",
+        }
+
+    # A measurement wins over the configured profile.
+    monkeypatch.setattr(host_metrics, "detected_profile", measured)
+    body = (await client.get("/api/v1/hardware/active", headers=researcher_headers)).json()
+    assert body["source"] == "worker"
+    assert body["profile"]["accelerator_memory_mb"] == 24_564
+
+
+async def test_the_active_profile_requires_authentication(client: Any) -> None:
+    response = await client.get("/api/v1/hardware/active")
+    assert response.status_code == 401

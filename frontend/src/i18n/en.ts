@@ -3222,6 +3222,8 @@ export const en = {
       option: 'Option',
       perMonth: '{{currency}} / month',
     },
+    configuredProfile:
+      'Not measured: this installation is set to this profile (DEFAULT_HARDWARE_PROFILE), and the preflight plans jobs with it.',
     profile: 'Hardware profile',
     profileHint: 'Pick a preset machine or describe your own.',
     fallback: 'Not measured — assumed',

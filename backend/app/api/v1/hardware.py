@@ -20,6 +20,7 @@ from app.api.deps import (
 from app.core.errors import NotFoundError, ValidationError
 from app.models.model import BaseModelCatalog
 from app.schemas.hardware import (
+    ActiveHardwareOut,
     CapacityRequest,
     CapacityResponse,
     CompatibilityMatrix,
@@ -225,6 +226,24 @@ async def detected(_user: CurrentUser) -> HardwareProfileOut | None:
 
     profile = measured_profile(await detected_profile() or {})
     return HardwareProfileOut(**profile.to_dict()) if profile is not None else None
+
+
+@router.get(
+    "/active",
+    response_model=ActiveHardwareOut,
+    summary="The hardware profile jobs are planned with, and its source",
+    dependencies=[Allow("infrastructure:read")],
+)
+async def active(_user: CurrentUser) -> ActiveHardwareOut:
+    """The measured hardware; without a measurement the installation's profile
+    (DEFAULT_HARDWARE_PROFILE); without that the fallback assumption.
+
+    The preflight plans with this profile. The Hardware page starts on it, so a
+    server that cannot be measured but is configured (e.g. a DGX Spark) does not show
+    the 8 GB assumption while its jobs are planned for another machine.
+    """
+    profile, source = await resolve_active_profile()
+    return ActiveHardwareOut(source=source, profile=HardwareProfileOut(**profile.to_dict()))
 
 
 @router.post(
