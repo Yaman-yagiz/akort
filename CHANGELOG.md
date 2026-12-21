@@ -9,6 +9,15 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Fixed
+
+- A GGUF export of a model with a large vocabulary could be stopped for lack of memory on a
+  small machine: `llama-quantize` keeps a slab of each tensor of up to 8 GB, and Muse Glimmer
+  1.5's token table took it to 10.2 GB with the model's own structures, over the 10.9 GB the
+  job got on a 16 GB machine. Under a memory limit the slab is now made smaller (the limit
+  minus 4 GB, `--max-buffer-size`); the files are byte for byte the same. If memory still runs
+  out, the export's error names its limit and the settings that set it.
+
 ## [1.4.2] - 2026-12-20
 
 ### Added

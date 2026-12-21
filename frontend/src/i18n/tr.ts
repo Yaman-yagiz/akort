@@ -6052,6 +6052,8 @@ export const tr: TranslationSchema = {
     rag_evaluation_cancelled: 'Retrieval değerlendirmesi kullanıcı tarafından iptal edildi.',
     export_runtime: 'Dışa aktarım çalışma zamanı hatasıyla sonlandı. Ayrıntı için log’a bakın.',
     export_oom: 'Dışa aktarım sırasında bellek yetmedi (OOM).',
+    export_host_oom:
+      'Dışa aktarım sırasında bellek yetmedi: {{limit_mb}} sınırını aştı. Makinede bellek boşaltın ya da sınırı yükseltin (TRAINING_JOB_MEMORY_HEADROOM_MB, TRAINING_JOB_MEMORY_LIMIT_MB).',
     export_cancelled: 'Dışa aktarım kullanıcı tarafından iptal edildi.',
     export_failed: 'Dışa aktarım başarısız oldu.',
     export_orphaned:

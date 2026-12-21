@@ -57,6 +57,33 @@ from export.gguf_quality import (
 LLAMA_CPP = Path(os.environ.get("LLAMA_CPP_DIR", "/opt/llama.cpp"))
 QUANTIZE_BIN = Path(os.environ.get("LLAMA_QUANTIZE", "/opt/llama.cpp/build/bin/llama-quantize"))
 
+# llama-quantize keeps a slab of each tensor in memory: the source rows, their float copy and
+# the quantized rows, up to `--max-buffer-size` (8 GiB by default, LLAMA_QUANT_MAX_BUF_SIZE in
+# llama-quant.cpp). A large embedding fills the whole slab: on Muse Glimmer 1.5's 202,048 x
+# 6,656 token table llama-quantize reached 10.2 GiB with the model's own structures and was
+# OOM-killed under a 10.9 GiB job limit on a 16 GB machine. Under a memory limit the slab is
+# made smaller; that costs only more passes over the tensor, not quality.
+QUANTIZE_DEFAULT_BUFFER_MIB = 8192
+# What llama-quantize needs besides the slab (model structures, tokenizer, importance matrix,
+# threads): about 2.2 GiB for Muse Glimmer 1.5 (its 10.2 GiB less the 8 GiB slab), with room.
+QUANTIZE_RESERVE_MIB = 4096
+QUANTIZE_MIN_BUFFER_MIB = 1024
+
+
+def quantize_buffer_mib(limit_mib: int | None) -> int | None:
+    """`--max-buffer-size` for llama-quantize under the container's memory limit (MiB).
+
+    None: no limit, or one large enough for the default slab; the flag is not passed.
+    A very small limit still gets the minimum slab: small models never fill it, and a
+    large one fails with the OOM message that names the limit.
+    """
+    if not limit_mib or limit_mib <= 0:
+        return None
+    budget = limit_mib - QUANTIZE_RESERVE_MIB
+    if budget >= QUANTIZE_DEFAULT_BUFFER_MIB:
+        return None
+    return max(QUANTIZE_MIN_BUFFER_MIB, budget)
+
 
 def _llama_tool(name: str, variable: str) -> Path:
     """llama.cpp tool: if not given in the environment, looked up next to `llama-quantize`.
@@ -702,9 +729,20 @@ def _export(
         )
         artifacts += license_artifacts
 
+    limit_bytes = _memory_limit_bytes()
+    memory_limit = limit_bytes // 2**20 if limit_bytes else None
+    buffer_mib = quantize_buffer_mib(memory_limit)
+    if buffer_mib is not None:
+        log(
+            f"llama-quantize slabs limited to {buffer_mib} MiB "
+            f"(memory limit {memory_limit} MiB; default {QUANTIZE_DEFAULT_BUFFER_MIB} MiB)."
+        )
+
     def quantize(quantization: str, imatrix: Path | None) -> Path:
         target = gguf_dir / f"{prefix}-{quantization}.gguf"
         command = [str(QUANTIZE_BIN)]
+        if buffer_mib is not None:
+            command += ["--max-buffer-size", str(buffer_mib)]
         if imatrix is not None and quantization not in NO_IMATRIX_TYPES:
             command += ["--imatrix", str(imatrix)]
         command += [str(reference), str(target), quantization, str(threads)]

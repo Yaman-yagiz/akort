@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import select
 
 from app.compute import get_provider
-from app.compute.base import EXIT_SUCCESS, RunOutcome, RunSpec
+from app.compute.base import EXIT_SUCCESS, RunOutcome, RunSpec, is_host_oom
 from app.core.config import settings
 from app.core.errors import AppError
 from app.core.logging import get_logger, job_id_var
@@ -45,10 +45,20 @@ EXPORT_ERROR_MESSAGES = {
     "oom": "Memory ran out during the export (OOM).",
     "cancelled": "Export was cancelled by the user.",
 }
+# The container went over its memory limit (OOMKilled): the sentence names the limit and
+# the settings that set it, so the fix does not have to be found in the guide first.
+EXPORT_HOST_OOM_MESSAGE = (
+    "Memory ran out during the export: it went over its {limit_mb} MB limit. Free memory "
+    "on the machine or raise the limit (TRAINING_JOB_MEMORY_HEADROOM_MB, "
+    "TRAINING_JOB_MEMORY_LIMIT_MB)."
+)
 
 
 def export_failure_message(outcome: RunOutcome) -> str:
     code = outcome.error_code or ""
+    limit = (outcome.detail or {}).get("memory_limit_mb") if is_host_oom(outcome) else None
+    if code == "oom" and limit:
+        return EXPORT_HOST_OOM_MESSAGE.format(limit_mb=int(limit))
     if code in EXPORT_ERROR_MESSAGES:
         return EXPORT_ERROR_MESSAGES[code]
     return outcome.error_message or "Export failed."

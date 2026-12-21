@@ -515,6 +515,13 @@ on Arm) llama.cpp otherwise copies the weights into a faster layout in memory, a
 cannot be paged out: a 27B `Q4_K_M` (15 GB) on a 16 GB machine would end the job with an
 out-of-memory error. Reading from disk is slower, but the step finishes; the job log notes it.
 
+Quantizing a large tensor takes memory too: `llama-quantize` keeps a slab of it of up to 8 GB, and
+a model with a large vocabulary fills it (Muse Glimmer 1.5's token table needed about 10 GB in
+all). Under a job memory limit Akort makes the slab smaller, the limit minus 4 GB; the files come
+out the same, in more passes, and the job log notes it. If memory still runs out, the error names
+the job's limit and the settings that set it (`TRAINING_JOB_MEMORY_HEADROOM_MB`,
+`TRAINING_JOB_MEMORY_LIMIT_MB`).
+
 A finished series is uploaded to a Hub repository with **Publish to Hugging Face** in the job
 details. It needs the publish token and the `export:publish` permission, and asks for an approval
 when the two-person rule is on.

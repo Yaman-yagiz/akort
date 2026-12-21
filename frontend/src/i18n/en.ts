@@ -6109,6 +6109,8 @@ export const en = {
     rag_evaluation_cancelled: 'The retrieval evaluation was cancelled by the user.',
     export_runtime: 'The export exited with a runtime error. See the log for details.',
     export_oom: 'Memory ran out during the export (OOM).',
+    export_host_oom:
+      'Memory ran out during the export: it went over its {{limit_mb}} limit. Free memory on the machine or raise the limit (TRAINING_JOB_MEMORY_HEADROOM_MB, TRAINING_JOB_MEMORY_LIMIT_MB).',
     export_cancelled: 'The export was cancelled by the user.',
     export_failed: 'The export failed.',
     export_orphaned:

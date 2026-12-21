@@ -664,6 +664,7 @@ def test_provider_and_export_sentences_are_recognized_live() -> None:
 
     messages = [message for _code, message in EXIT_CODE_TO_ERROR.values()]
     messages += list(export_runner.EXPORT_ERROR_MESSAGES.values())
+    messages.append(export_runner.EXPORT_HOST_OOM_MESSAGE.format(limit_mb=11141))
     for cancelled, forced, exit_code in (
         (False, False, -9),
         (True, True, -9),

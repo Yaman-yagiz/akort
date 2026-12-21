@@ -581,6 +581,43 @@ def test_a_model_too_large_for_the_memory_is_read_without_repacking(
     assert "--no-repack" in tools.calls[1]
 
 
+def test_the_quantize_slab_follows_the_memory_limit(worker: Any) -> None:
+    # llama-quantize keeps up to 8 GiB of a tensor in memory by default; Muse Glimmer 1.5's
+    # embedding filled it and the process was OOM-killed at 10.2 GiB under a 10.9 GiB limit.
+    assert worker.quantize_buffer_mib(None) is None
+    assert worker.quantize_buffer_mib(0) is None
+    # Room for the default slab and the rest: the flag is not passed.
+    assert worker.quantize_buffer_mib(16 * 1024) is None
+    assert worker.quantize_buffer_mib(12 * 1024) is None
+    # The 16 GB machine's limit: the slab leaves 4 GiB for the model's own structures.
+    assert worker.quantize_buffer_mib(11_141) == 11_141 - 4096
+    # A small limit still gets the minimum slab; small models never fill it.
+    assert worker.quantize_buffer_mib(3000) == 1024
+
+
+def test_quantize_is_run_with_the_slab_the_memory_allows(
+    worker: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    series_env: dict[str, Any],
+) -> None:
+    tools = FakeTools()
+    monkeypatch.setattr(worker, "_run", tools)
+    monkeypatch.setattr(worker, "_memory_limit_bytes", lambda: 11_141 * 2**20)
+    worker.run(_part(["Q5_K_M"]))
+    quantize = [call for call in tools.calls if Path(call[0]).name == "llama-quantize"]
+    # Q8_0 for the importance matrix and the Q5_K_M itself, both under the limit.
+    assert len(quantize) == 2
+    for call in quantize:
+        assert call[1:3] == ["--max-buffer-size", "7045"]
+
+    # A machine with room for the default slab: llama-quantize runs as before.
+    tools.calls.clear()
+    monkeypatch.setattr(worker, "_memory_limit_bytes", lambda: 64 * 2**30)
+    worker.run(_part(["Q5_K_M"]))
+    assert not any("--max-buffer-size" in call for call in tools.calls)
+
+
 def test_the_memory_limit_is_the_cgroup_limit_else_the_machine_memory(
     worker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

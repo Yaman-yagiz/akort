@@ -131,6 +131,23 @@ def test_every_export_message_has_its_own_code(code: str) -> None:
     assert failure["output"] is None
 
 
+def test_an_export_over_its_memory_limit_names_the_limit_and_the_settings() -> None:
+    outcome = RunOutcome(
+        exit_code=2, error_code="oom", detail={"host_oom": True, "memory_limit_mb": 11_141}
+    )
+    message = export_runner.export_failure_message(outcome)
+    assert "11141 MB" in message
+    assert "TRAINING_JOB_MEMORY_HEADROOM_MB" in message
+    failure = describe(failure_text.EXPORT, message, "oom")
+    assert failure is not None
+    assert failure["code"] == "export_host_oom"
+    assert failure["detail"]["limit_mb"] == 11_141
+    assert failure["output"] is None
+    # Without the limit (a GPU OOM, or no cgroup limit) the old sentence stays.
+    plain = export_runner.export_failure_message(RunOutcome(exit_code=2, error_code="oom"))
+    assert plain == export_runner.EXPORT_ERROR_MESSAGES["oom"]
+
+
 def test_an_export_launch_failure_is_summarized_from_its_error_code() -> None:
     failure = describe(failure_text.EXPORT, "docker: image not found", "launch_failed")
     assert failure is not None

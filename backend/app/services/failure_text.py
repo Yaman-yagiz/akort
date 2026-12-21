@@ -239,6 +239,12 @@ SENTENCES: tuple[Sentence, ...] = (
     # workers/export_runner (EXPORT_ERROR_MESSAGES), services/orphan
     Sentence("export_runtime", "Export exited with a runtime error. See the log for details."),
     Sentence("export_oom", "Memory ran out during the export (OOM)."),
+    Sentence(
+        "export_host_oom",
+        "Memory ran out during the export: it went over its {limit_mb} MB limit. Free memory "
+        "on the machine or raise the limit (TRAINING_JOB_MEMORY_HEADROOM_MB, "
+        "TRAINING_JOB_MEMORY_LIMIT_MB).",
+    ),
     Sentence("export_cancelled", "Export was cancelled by the user."),
     Sentence("export_failed", "Export failed."),
     Sentence(
