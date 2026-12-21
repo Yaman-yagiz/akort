@@ -3,7 +3,7 @@
   "info": {
     "title": "Akort",
     "description": "In-house model training platform; training is triggered only through versioned templates and runs in separate job containers.",
-    "version": "1.4.2"
+    "version": "1.4.3"
   },
   "paths": {
     "/health": {
