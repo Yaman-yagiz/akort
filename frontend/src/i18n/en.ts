@@ -2113,6 +2113,13 @@ export const en = {
       restore: 'Unarchive',
       restored: 'Version returned to draft',
     },
+    delete: {
+      action: 'Delete',
+      title: 'Delete {{name}}?',
+      description:
+        'The version record and its model card are deleted permanently; this cannot be undone. The weights stay: they belong to the training’s checkpoint and go when the training is deleted, which is possible once it has no versions. A promoted, exported or evaluated version, and one that trainings, a RAG index or an approval request still use, is kept. A deleted version’s number is not given out again.',
+      done: 'Version deleted',
+    },
     title: 'Models',
     subtitle: 'Your fine-tuned models and their versions',
     create: 'Create model',
@@ -5499,6 +5506,17 @@ export const en = {
       'This training produced {{versions}} model version(s); delete the versions first or keep the training.',
     job_has_evaluations:
       'This training’s checkpoints were used in {{evaluations}} evaluation(s); delete the evaluations first.',
+    version_promoted: 'A promoted version cannot be deleted; archive it first.',
+    version_has_exports:
+      '{{exports}} export(s) were made from this version; delete them on the Exports page first.',
+    version_has_evaluations:
+      'This version was evaluated {{evaluations}} time(s); the results go when their evaluation set is deleted.',
+    version_has_derived_trainings:
+      '{{trainings}} training(s) started from this version’s weights; they would lose where they started from.',
+    version_used_by_rag:
+      '{{indexes}} RAG index(es) embed with this version; delete the corpus that holds them first.',
+    version_approval_pending:
+      'This version has a pending approval request; approve, reject or cancel it first.',
     sweep_active:
       'The sweep still has {{active}} queued or running trials; stop the sweep before deleting it.',
     sweep_base_config_invalid:

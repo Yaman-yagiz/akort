@@ -37,6 +37,7 @@ from app.schemas.model import (
     FineTunedModelOut,
     ModelCardUpdate,
     ModelVersionCreate,
+    ModelVersionDeleteResult,
     ModelVersionDetail,
     ModelVersionOut,
     PromoteGateResult,
@@ -877,6 +878,60 @@ async def archive_version(
         detail={"reason": payload.reason},
     )
     return MessageResponse(message="Model version archived.")
+
+
+@router.post(
+    "/model-versions/{version_id}/delete",
+    response_model=ModelVersionDeleteResult,
+    summary="Delete a model version (requires name confirmation)",
+    dependencies=[Allow("model:delete", archived_ok=True)],
+)
+async def delete_version(
+    version_id: uuid.UUID,
+    payload: DeleteConfirmation,
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+) -> ModelVersionDeleteResult:
+    """The version record and its model card are deleted; the weights stay with the
+    source checkpoint. A promoted, exported, evaluated or still used version is not
+    deleted (`services/registry.delete_version`). Open in an archived project,
+    because deleting is cleanup."""
+    version, model = await _version_with_access(session, version_id, user)
+    expected = f"{model.name} v{version.version_no}"
+    if payload.confirm_name.strip() != expected:
+        raise ValidationError(
+            f"To confirm, you must type '{expected}'.",
+            code="confirmation_mismatch",
+            detail={"expected": expected},
+        )
+    snapshot = {
+        "model_id": str(model.id),
+        "model_name": model.name,
+        "version_no": version.version_no,
+        "status": version.status,
+        "source_run_id": str(version.source_run_id) if version.source_run_id else None,
+        "source_checkpoint_id": (
+            str(version.source_checkpoint_id) if version.source_checkpoint_id else None
+        ),
+        "reason": payload.reason,
+    }
+    result = await registry.delete_version(session, version)
+    await record_audit(
+        session,
+        action=AuditAction.MODEL_DELETE,
+        user_id=user.id,
+        actor_email=user.email,
+        object_type="model_version",
+        object_id=version_id,
+        project_id=model.project_id,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        detail=snapshot,
+    )
+    return ModelVersionDeleteResult(
+        message="Model version deleted.", model_id=model.id, version_no=result["version_no"]
+    )
 
 
 # --- Declarations and compliance file (Annex XI) ----------------------------

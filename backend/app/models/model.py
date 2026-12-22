@@ -92,6 +92,9 @@ class FineTunedModel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The highest version number ever given out. Deleting a version does not free
+    # its number (services/registry.next_version_no).
+    last_version_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     versions: Mapped[list[ModelVersion]] = relationship(
         back_populates="model", cascade="all, delete-orphan"

@@ -266,6 +266,74 @@ describe('Model version: decision center', () => {
     )
   })
 
+  it('a version is deleted after its full name is typed', async () => {
+    signInAsMaintainer()
+    useToastStore.setState({ toasts: [] })
+    const { calls } = mount({
+      extra: {
+        [`POST /v1/model-versions/${VERSION_ID}/delete`]: { model_id: 'model-1', version_no: 2 },
+      },
+    })
+    const header = await pageHeader()
+    await userEvent.click(within(header).getByRole('button', { name: t('models.delete.action') }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(t('models.delete.description'))).toBeInTheDocument()
+    const confirm = within(dialog).getByRole('button', { name: t('app.confirm') })
+    expect(confirm).toBeDisabled()
+    await userEvent.type(within(dialog).getByRole('textbox'), 'log-siniflandirici v2')
+    await userEvent.click(confirm)
+    await waitFor(() =>
+      expect(
+        calls.find((call) => call.method === 'POST' && call.path.endsWith('/delete'))?.body,
+      ).toEqual({ confirm_name: 'log-siniflandirici v2' }),
+    )
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+        tone: 'ok',
+        title: t('models.delete.done'),
+      }),
+    )
+  })
+
+  it('a refused delete names what still uses the version and keeps the dialog', async () => {
+    signInAsMaintainer()
+    useToastStore.setState({ toasts: [] })
+    mount({
+      extra: {
+        [`POST /v1/model-versions/${VERSION_ID}/delete`]: apiError(
+          409,
+          'version_has_exports',
+          'Exports were made from this version; delete them on the Exports page first.',
+          { exports: 2 },
+        ),
+      },
+    })
+    const header = await pageHeader()
+    await userEvent.click(within(header).getByRole('button', { name: t('models.delete.action') }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByRole('textbox'), 'log-siniflandirici v2')
+    await userEvent.click(within(dialog).getByRole('button', { name: t('app.confirm') }))
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+        tone: 'danger',
+        title: t('errors.version_has_exports', { exports: 2 }),
+      }),
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('a promoted version and a contributor get no delete button', async () => {
+    signInAsMaintainer()
+    mount({ version: makeVersion({ status: 'promoted' }) })
+    let header = await pageHeader()
+    expect(within(header).queryByRole('button', { name: t('models.delete.action') })).toBeNull()
+    cleanup()
+    signInAsResearcher()
+    mount()
+    header = await pageHeader()
+    expect(within(header).queryByRole('button', { name: t('models.delete.action') })).toBeNull()
+  })
+
   it('export targets in the UI language; the Hub publish stays in its own dialog', async () => {
     // The server name and description are ASCII Turkish; the Hub target returned
     // `hub_repo_id_empty` in this dialog with an empty configuration.

@@ -93,6 +93,32 @@ actions are written to the audit log. In the API the same is done through the st
 (`POST /api/v1/model-versions/{id}/status` with the body `{"status": "archived"}` or
 `{"status": "draft"}`).
 
+### Deleting a version
+
+**Delete** in the version page's header deletes a version permanently (`model:delete`, like
+archiving; it also works in an archived project, because it is cleanup). To confirm, you type the
+version's full name, such as `log-classifier v2`. The version record and its model card are
+deleted, and the deletion is written to the audit log as `model_version.delete`. The weights are
+not deleted: they belong to the training's checkpoint. Once a training has no versions left, you
+can delete it from its page, and its checkpoints and stored files go with it (see
+[Deleting a run](/app/docs/egitim-nasil-calisir#deleting-a-run)).
+
+A version is kept, and the window says why, when:
+
+- it is **Promoted** (`version_promoted`): archive it first;
+- exports were made from it (`version_has_exports`): delete them on the **Exports** page;
+- it was evaluated (`version_has_evaluations`): its results go when their evaluation set is
+  deleted;
+- trainings started from its weights (`version_has_derived_trainings`): they would lose where
+  they started from;
+- a RAG index embeds with it (`version_used_by_rag`): delete the corpus that holds the index;
+- an approval request for it is pending (`version_approval_pending`).
+
+Inference sessions and RAG measurements that used the version keep the source they recorded. A
+deleted version's number is not given out again: after v2 is deleted, the next version is v3. In
+the API: `POST /api/v1/model-versions/{id}/delete` with the body
+`{"confirm_name": "<model name> v<number>"}`.
+
 ## Promotion gates
 
 On a validated version, **Promote** opens the **Promotion gate** window (`model:promote`:

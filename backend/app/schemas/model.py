@@ -195,6 +195,14 @@ class StatusChangeRequest(BaseModel):
     override_reason: str | None = Field(default=None, max_length=1000)
 
 
+class ModelVersionDeleteResult(BaseModel):
+    """Result of deleting a model version."""
+
+    message: str
+    model_id: uuid.UUID
+    version_no: int
+
+
 class PromoteGateResult(BaseModel):
     allowed: bool
     reason: str

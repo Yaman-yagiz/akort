@@ -9844,6 +9844,76 @@
         }
       }
     },
+    "/api/v1/model-versions/{version_id}/delete": {
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Delete a model version (requires name confirmation)",
+        "description": "The version record and its model card are deleted; the weights stay with the\nsource checkpoint. A promoted, exported, evaluated or still used version is not\ndeleted (`services/registry.delete_version`). Open in an archived project,\nbecause deleting is cleanup.",
+        "operationId": "delete_version_api_v1_model_versions__version_id__delete_post",
+        "parameters": [
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Version Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteConfirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelVersionDeleteResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/model-versions/{version_id}/declarations": {
       "get": {
         "tags": [
@@ -26811,6 +26881,31 @@
         ],
         "title": "ModelVersionCreate",
         "description": "Model version from a run.\n\nThe model is chosen in one of two ways: the id of an existing model\n(`fine_tuned_model_id`) or a name (`model_name`). If a name is given and no\nmodel with that name exists in the same project, it is created; the task type\nand modality are taken from the run's template. A run without a \"model name\nto produce\" written before training could never get into the registry before."
+      },
+      "ModelVersionDeleteResult": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "model_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Model Id"
+          },
+          "version_no": {
+            "type": "integer",
+            "title": "Version No"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "model_id",
+          "version_no"
+        ],
+        "title": "ModelVersionDeleteResult",
+        "description": "Result of deleting a model version."
       },
       "ModelVersionDetail": {
         "properties": {

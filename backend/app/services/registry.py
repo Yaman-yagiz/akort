@@ -61,6 +61,32 @@ async def project_id_for_version(session: AsyncSession, version: ModelVersion) -
     return model.project_id
 
 
+async def next_version_no(session: AsyncSession, fine_tuned_model_id: uuid.UUID) -> int:
+    """Takes the model's next version number.
+
+    A deleted version's number is not given out again: "v2" in the audit log, a
+    model card or a published repo name must keep meaning one version. The model
+    row is locked, so two versions created at once cannot take the same number;
+    the highest existing number also counts, for rows written directly.
+    """
+    model = (
+        await session.execute(
+            select(FineTunedModel).where(FineTunedModel.id == fine_tuned_model_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if model is None:
+        raise NotFoundError("Model not found.")
+    highest = (
+        await session.execute(
+            select(func.max(ModelVersion.version_no)).where(
+                ModelVersion.fine_tuned_model_id == fine_tuned_model_id
+            )
+        )
+    ).scalar_one() or 0
+    model.last_version_no = max(int(model.last_version_no or 0), int(highest)) + 1
+    return model.last_version_no
+
+
 async def create_version(
     session: AsyncSession,
     *,
@@ -75,17 +101,11 @@ async def create_version(
     if run is None:
         raise NotFoundError("Source run not found.")
 
-    last_no = (
-        await session.execute(
-            select(func.max(ModelVersion.version_no)).where(
-                ModelVersion.fine_tuned_model_id == fine_tuned_model_id
-            )
-        )
-    ).scalar_one() or 0
+    version_no = await next_version_no(session, fine_tuned_model_id)
 
     version = ModelVersion(
         fine_tuned_model_id=fine_tuned_model_id,
-        version_no=int(last_no) + 1,
+        version_no=version_no,
         source_run_id=source_run_id,
         source_checkpoint_id=source_checkpoint_id or run.best_checkpoint_id,
         status=str(ModelVersionStatus.DRAFT),
@@ -588,6 +608,106 @@ async def change_status(
     version.status = str(target)
     await session.flush()
     return version, gate
+
+
+async def delete_version(session: AsyncSession, version: ModelVersion) -> dict[str, int]:
+    """PERMANENTLY deletes a model version record and its model card.
+
+    The weights are not touched: they belong to the source checkpoint, which goes
+    with its training. Deleting the version is what lets that training be deleted
+    (`job_has_model_versions`). Not deleted, so nothing silently loses its source:
+
+    - a promoted version (`version_promoted`): archive it first;
+    - a version with exports (`version_has_exports`): their files and published
+      copies name it; delete the exports first;
+    - a version that was evaluated (`version_has_evaluations`): the results would
+      go with the cascade; they go when their evaluation set is deleted;
+    - a version trainings started from (`version_has_derived_trainings`): they
+      would lose which weights they started from;
+    - a version a RAG index embeds with (`version_used_by_rag`): the index could
+      no longer embed queries;
+    - a version with a pending approval request (`version_approval_pending`).
+
+    Inference sessions and RAG measurements keep the source they recorded at
+    creation; their link to the version is cleared by the database.
+    """
+    from app.models.enterprise import ApprovalRequest
+    from app.models.outputs import ExportJob
+    from app.models.rag import RagIndex
+    from app.models.training import TrainingJob
+    from app.services.approvals import PENDING
+
+    if version.status == ModelVersionStatus.PROMOTED:
+        raise ConflictError(
+            "A promoted version cannot be deleted; archive it first.",
+            code="version_promoted",
+        )
+
+    async def count(stmt: Any) -> int:
+        return int((await session.execute(stmt)).scalar_one())
+
+    exports = await count(
+        select(func.count()).select_from(ExportJob).where(ExportJob.model_version_id == version.id)
+    )
+    if exports:
+        raise ConflictError(
+            "Exports were made from this version; delete them on the Exports page first.",
+            code="version_has_exports",
+            detail={"exports": exports},
+        )
+    evaluations = await count(
+        select(func.count())
+        .select_from(EvaluationRun)
+        .where(EvaluationRun.model_version_id == version.id)
+    )
+    if evaluations:
+        raise ConflictError(
+            "This version was evaluated; its results go when their evaluation set is deleted.",
+            code="version_has_evaluations",
+            detail={"evaluations": evaluations},
+        )
+    trainings = await count(
+        select(func.count())
+        .select_from(TrainingJob)
+        .where(TrainingJob.init_from_model_version_id == version.id)
+    )
+    if trainings:
+        raise ConflictError(
+            "Trainings started from this version's weights; they would lose where they "
+            "started from.",
+            code="version_has_derived_trainings",
+            detail={"trainings": trainings},
+        )
+    indexes = await count(
+        select(func.count()).select_from(RagIndex).where(RagIndex.model_version_id == version.id)
+    )
+    if indexes:
+        raise ConflictError(
+            "A RAG index embeds with this version; delete the corpus that holds it first.",
+            code="version_used_by_rag",
+            detail={"indexes": indexes},
+        )
+    approvals = await count(
+        select(func.count())
+        .select_from(ApprovalRequest)
+        .where(
+            ApprovalRequest.object_type == "model_version",
+            ApprovalRequest.object_id == str(version.id),
+            ApprovalRequest.status == PENDING,
+        )
+    )
+    if approvals:
+        raise ConflictError(
+            "This version has a pending approval request; approve, reject or cancel it first.",
+            code="version_approval_pending",
+            detail={"approvals": approvals},
+        )
+
+    version_no = version.version_no
+    await session.delete(version)
+    await session.flush()
+    log.info("registry.version_deleted", version_id=str(version.id), version_no=version_no)
+    return {"version_no": version_no}
 
 
 async def _emit_gate_blocked(

@@ -459,7 +459,7 @@ Soy ağacı korunur, bu yüzden şunlar silinmez:
 
 - bekleyen ya da koşan eğitim (`job_active`): önce iptal edin;
 - bir taramanın denemesi (`job_in_sweep`): taramayla birlikte yönetilir;
-- model versiyonu üretmiş eğitim (`job_has_model_versions`);
+- model versiyonu üretmiş eğitim (`job_has_model_versions`): önce versiyonlarını silin (bkz. [Versiyonu silme](/app/docs/modeller#versiyonu-silme));
 - checkpoint'i değerlendirmede kullanılmış eğitim (`job_has_evaluations`).
 
 > **İpucu:** Bir veri seti, onu kullanan bir eğitim varken silinemez. Bozuk bir eğitimi sildikten sonra veri setini de silip doğru eşlemeyle yeniden içe aktarabilirsiniz.

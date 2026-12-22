@@ -2031,20 +2031,12 @@ async def _create_draft_model_version(session: Any, job: TrainingJob, run: Train
     """Creates a `draft` ModelVersion at the end of a successful run."""
     if not job.fine_tuned_model_id:
         return
-    from sqlalchemy import func as sql_func
-
     from app.models.model import ModelVersion
+    from app.services.registry import next_version_no
 
-    last_no = (
-        await session.execute(
-            select(sql_func.max(ModelVersion.version_no)).where(
-                ModelVersion.fine_tuned_model_id == job.fine_tuned_model_id
-            )
-        )
-    ).scalar_one() or 0
     version = ModelVersion(
         fine_tuned_model_id=job.fine_tuned_model_id,
-        version_no=int(last_no) + 1,
+        version_no=await next_version_no(session, job.fine_tuned_model_id),
         source_run_id=run.id,
         source_checkpoint_id=run.best_checkpoint_id,
         status="draft",

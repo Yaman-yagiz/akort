@@ -293,7 +293,9 @@ def test_revision_is_in_the_single_chain() -> None:
     config = Config(str(backend / "alembic.ini"))
     config.set_main_option("script_location", str(backend / "alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["0041_export_from_base_model"]
+    heads = script.get_heads()
+    assert len(heads) == 1
+    assert "0041_export_from_base_model" in {rev.revision for rev in script.walk_revisions()}
 
 
 async def test_files_of_a_base_model_export_are_downloaded_through_the_export(

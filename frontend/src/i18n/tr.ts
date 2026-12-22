@@ -2099,6 +2099,13 @@ export const tr: TranslationSchema = {
       restore: 'Arşivden çıkar',
       restored: 'Versiyon taslağa geri alındı',
     },
+    delete: {
+      action: 'Sil',
+      title: '{{name}} silinsin mi?',
+      description:
+        'Versiyon kaydı ve model kartı kalıcı olarak silinir; geri alınamaz. Ağırlıklar kalır: eğitimin checkpoint’ine aittir ve eğitim silinince gider; eğitim de versiyonu kalmayınca silinebilir. Yayında olan, dışa aktarılmış ya da değerlendirilmiş bir versiyon ile eğitimlerin, bir RAG indeksinin ya da bir onay isteğinin kullandığı versiyon silinmez. Silinen versiyonun numarası yeniden verilmez.',
+      done: 'Versiyon silindi',
+    },
     title: 'Modeller',
     subtitle: 'İnce ayarlı modelleriniz ve versiyonları',
     create: 'Model oluştur',
@@ -5464,6 +5471,17 @@ export const tr: TranslationSchema = {
       'Bu eğitimden {{versions}} model versiyonu üretilmiş; önce versiyonları silin ya da eğitimi tutun.',
     job_has_evaluations:
       'Bu eğitimin checkpoint’leri {{evaluations}} değerlendirmede kullanılmış; önce değerlendirmeleri silin.',
+    version_promoted: 'Yayında olan versiyon silinemez; önce arşivleyin.',
+    version_has_exports:
+      'Bu versiyondan {{exports}} dışa aktarım yapılmış; önce Dışa Aktarımlar sayfasından silin.',
+    version_has_evaluations:
+      'Bu versiyon {{evaluations}} kez değerlendirilmiş; sonuçlar, değerlendirme seti silinince gider.',
+    version_has_derived_trainings:
+      'Bu versiyonun ağırlıklarından {{trainings}} eğitim başlamış; nereden başladıkları kaybolur.',
+    version_used_by_rag:
+      '{{indexes}} RAG indeksi bu versiyonla gömme yapıyor; önce onları içeren korpusu silin.',
+    version_approval_pending:
+      'Bu versiyonun bekleyen bir onay isteği var; önce onaylayın, reddedin ya da iptal edin.',
     sweep_active:
       'Taramanın bekleyen ya da koşan {{active}} denemesi var; silmeden önce taramayı durdurun.',
     sweep_base_config_invalid: 'Sabit ayarlarda şablonda olmayan alanlar var: {{unknown}}.',

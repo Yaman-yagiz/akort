@@ -60,6 +60,21 @@ Versiyon sayfasının başlığındaki **Arşivle** düğmesi versiyonu arşivle
 
 **Yayında** olan bir versiyonu arşivlemeden önce pencere uyarır: arşivlenirse modelin yayındaki versiyonu kalmaz. Arşivlenmiş versiyonun sayfasında **Arşivden çıkar** düğmesi onu **Taslak**'a geri alır. Her iki işlem de denetim kaydına yazılır. API'de aynı iş durum ucuyla yapılır (`POST /api/v1/model-versions/{id}/status`, gövde `{"status": "archived"}` ya da `{"status": "draft"}`).
 
+### Versiyonu silme
+
+Versiyon sayfasının başlığındaki **Sil** düğmesi versiyonu kalıcı olarak siler (`model:delete`, arşivlemedeki gibi; temizlik olduğu için arşivlenmiş projede de çalışır). Onaylamak için versiyonun tam adını yazarsınız, örneğin `log-siniflandirici v2`. Versiyon kaydı ve model kartı silinir; silme denetim kaydına `model_version.delete` olarak yazılır. Ağırlıklar silinmez: eğitimin checkpoint'ine aittir. Versiyonu kalmayan eğitimi kendi sayfasından silebilirsiniz; checkpoint'leri ve depodaki dosyaları da onunla gider (bkz. [Eğitimi silme](/app/docs/egitim-nasil-calisir#egitimi-silme)).
+
+Şu durumlarda versiyon silinmez ve pencere nedenini söyler:
+
+- **Yayında** ise (`version_promoted`): önce arşivleyin;
+- ondan dışa aktarım yapılmışsa (`version_has_exports`): onları **Dışa Aktarımlar** sayfasından silin;
+- değerlendirilmişse (`version_has_evaluations`): sonuçlar, değerlendirme seti silinince gider;
+- ağırlıklarından eğitim başlamışsa (`version_has_derived_trainings`): o eğitimler nereden başladıklarını kaybederdi;
+- bir RAG indeksi onunla gömme yapıyorsa (`version_used_by_rag`): indeksi içeren korpusu silin;
+- bekleyen bir onay isteği varsa (`version_approval_pending`).
+
+Versiyonu kullanmış çıkarım oturumları ve RAG ölçümleri kaydettikleri kaynağı korur. Silinen versiyonun numarası yeniden verilmez: v2 silinirse sonraki versiyon v3 olur. API'de: `POST /api/v1/model-versions/{id}/delete`, gövde `{"confirm_name": "<model adı> v<numara>"}`.
+
 ## Terfi (promote) ve kapılar
 
 Doğrulanmış bir versiyonda **Promote et** düğmesi **Promote kapısı** penceresini açar (`model:promote`: Bakımcı, Sahip ya da yönetici; düğme yalnızca bu yetkiyle görünür). Pencere iki kapıyı birlikte değerlendirir ve sonucu üç tondan biriyle söyler:

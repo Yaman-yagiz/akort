@@ -9,6 +9,17 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Added
+
+- A model version can be deleted (**Delete** on its page, or
+  `POST /api/v1/model-versions/{id}/delete`, with the version's full name typed to confirm).
+  Deleting a training said "delete the versions first", but versions could only be archived,
+  so a training with a version, its checkpoints and its files could never go. The version
+  record and its model card are deleted; the weights stay with the training until it is
+  deleted too. A version that is promoted, exported or evaluated, or that trainings, a RAG
+  index or a pending approval still use, is kept and the reason is shown. A deleted version's
+  number is not given out again (migration `0042`).
+
 ### Changed
 
 - The browser demo's evaluation pages show real measurements: two training runs of a log

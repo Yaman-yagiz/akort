@@ -842,7 +842,8 @@ The lineage is protected, so these cannot be deleted:
 
 - a waiting or running job (`job_active`): cancel it first;
 - a trial of a sweep (`job_in_sweep`): it is managed together with the sweep;
-- a run that produced a model version (`job_has_model_versions`);
+- a run that produced a model version (`job_has_model_versions`): delete its versions first (see
+  [Deleting a version](/app/docs/modeller#deleting-a-version));
 - a run whose checkpoint was used in an evaluation (`job_has_evaluations`).
 
 > **Tip:** A dataset cannot be deleted while a run that used it exists. After deleting a broken

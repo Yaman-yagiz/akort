@@ -761,6 +761,25 @@ export function useChangeModelStatus() {
   })
 }
 
+/** Deletes a version that nothing depends on; the weights stay with the training. */
+export function useDeleteModelVersion() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, confirmName, reason }: { id: Uuid; confirmName: string; reason?: string }) =>
+      api.post<{ model_id: Uuid; version_no: number }>(`/v1/model-versions/${id}/delete`, {
+        confirm_name: confirmName,
+        reason,
+      }),
+    onSuccess: (_data, variables) => {
+      client.removeQueries({ queryKey: queryKeys.modelVersion(variables.id) })
+      void client.invalidateQueries({ queryKey: ['models'] })
+      void client.invalidateQueries({ queryKey: ['model'] })
+      void client.invalidateQueries({ queryKey: ['registry'] })
+      void client.invalidateQueries({ queryKey: ['jobs'] })
+    },
+  })
+}
+
 /* --------------------------------- Exports -------------------------------- */
 
 export function useExports(

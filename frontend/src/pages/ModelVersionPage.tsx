@@ -8,6 +8,7 @@ import {
   FlaskConical,
   PackageOpen,
   ShieldAlert,
+  Trash2,
   TrendingUp,
   UploadCloud,
 } from 'lucide-react'
@@ -15,6 +16,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApprovalBanner } from '@/components/domain/ApprovalBanner'
+import { ConfirmDeleteDialog } from '@/components/domain/ConfirmDialog'
 import { DossierTab } from '@/components/domain/DossierTab'
 import { MarkdownCardPanel } from '@/components/domain/MarkdownCardPanel'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -60,6 +62,7 @@ import {
   useChangeModelStatus,
   useCreateExport,
   useDatasetVersion,
+  useDeleteModelVersion,
   useEvaluationRuns,
   useExportTargets,
   activeExportsInterval,
@@ -105,6 +108,7 @@ export default function ModelVersionPage() {
   const [publishOpen, setPublishOpen] = useState(false)
   const [evaluateOpen, setEvaluateOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
   // The justification error only after a submit attempt or after the field is touched:
   // the dialog does not shout "gerekce yazmalisiniz" as soon as it opens.
@@ -141,6 +145,7 @@ export default function ModelVersionPage() {
   const translated = (key: string, fallback: string) =>
     i18n.exists(key) ? String(t(key as never)) : fallback
   const changeStatus = useChangeModelStatus()
+  const deleteVersion = useDeleteModelVersion()
   const createExport = useCreateExport()
   const requestApproval = useRequestApproval()
   const { data: project, refetch: refetchProject } = useProject(version?.project_id ?? undefined)
@@ -172,6 +177,9 @@ export default function ModelVersionPage() {
     : NO_VERSION_PERMISSIONS
   const canPublish = live && (twoPerson ? canModelWrite : canPublishDirect)
   const canArchive = live && canArchiveVersion
+  // Deleting needs the archive permission too; a mock run's version can be deleted.
+  // The server keeps a version that is promoted, exported, evaluated or still used.
+  const canDelete = canArchiveVersion && version?.status !== 'promoted'
   const canEditVersion = live && canModelWrite
 
   const completedEvaluations = evaluations.filter((item) => item.status === 'completed')
@@ -541,6 +549,12 @@ export default function ModelVersionPage() {
               >
                 <ArchiveRestore className="h-3.5 w-3.5" />
                 {t('models.archive.restore')}
+              </Button>
+            )}
+            {canDelete && (
+              <Button size="sm" variant="ghost" onClick={() => setDeleteOpen(true)}>
+                <Trash2 className="h-3.5 w-3.5" />
+                {t('models.delete.action')}
               </Button>
             )}
             {secondary.map((action) => actionButton(action, 'secondary'))}
@@ -933,6 +947,33 @@ export default function ModelVersionPage() {
           <Alert tone="warn">{t('models.archive.promotedWarning')}</Alert>
         )}
       </Dialog>
+
+      <ConfirmDeleteDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title={t('models.delete.title', {
+          name: `${version.model_name ?? ''} v${version.version_no}`,
+        })}
+        description={t('models.delete.description')}
+        expectedName={`${version.model_name ?? ''} v${version.version_no}`}
+        loading={deleteVersion.isPending}
+        onConfirm={async (confirmName, reason) => {
+          // A refused delete keeps the dialog open: the reason names what still uses
+          // the version (exports, evaluations, trainings, a RAG index, an approval).
+          try {
+            await deleteVersion.mutateAsync({
+              id: version.id,
+              confirmName,
+              reason: reason || undefined,
+            })
+            toast('ok', t('models.delete.done'))
+            setDeleteOpen(false)
+            navigate('/app/models')
+          } catch (exception) {
+            toast('danger', exception instanceof ApiError ? exception.message : t('errors.unknown'))
+          }
+        }}
+      />
 
       <Dialog
         open={exportOpen}
