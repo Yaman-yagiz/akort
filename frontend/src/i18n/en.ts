@@ -2418,7 +2418,7 @@ export const en = {
       },
       evaluation: {
         title: 'Measure the model',
-        body: 'An evaluation scores a model on a gold set with confidence intervals, compares runs with a paired test, and can check an LLM judge against human scores.',
+        body: 'An evaluation scores a model on a gold set with confidence intervals and compares it with a baseline. Here two real runs of the same log classifier are measured on the same gold set: after 3 epochs it gets 71% of the 51 test logs right, after 10 epochs all of them.',
       },
       registry: {
         title: 'Versions and approvals',

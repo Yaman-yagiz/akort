@@ -9,6 +9,13 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Changed
+
+- The browser demo's evaluation pages show real measurements: two training runs of a log
+  classifier (`microsoft/deberta-v3-base`) on the sample data, 3 and 10 epochs, and their
+  gold-set evaluations (accuracy 0.71 and 1.00 on 51 test logs, with confidence intervals),
+  kept in `scripts/demo_showcase_runs.json`. The tour's evaluation step describes them.
+
 ## [1.4.3] - 2026-12-21
 
 ### Fixed

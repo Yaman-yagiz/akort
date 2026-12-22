@@ -17,10 +17,12 @@ Nothing is measured in a capture (there is no GPU worker): the hardware page say
 shows the assumption it works from. Its calculator is recorded for every profile of the
 catalog, so the demo answers whichever machine a visitor picks.
 
-Nothing is read from another install: the recording shows the seeded sample data and one
+Nothing is read from another install: the recording shows the seeded sample data, one
 real GGUF export kept in scripts/demo_showcase_export.json (configuration, files, log and
-quality report of the Muse Glimmer 1.5 30B release), so it never carries user names, audit
-records or files of a real installation. The capture machine's name and operating system
+quality report of the Muse Glimmer 1.5 30B release) and two real training runs of a log
+classifier on the sample data with their gold-set evaluations
+(scripts/demo_showcase_runs.json), so it never carries user names, audit records or files of
+a real installation. The capture machine's name and operating system
 are replaced in the host panels, and the throwaway install's directories and storage
 address with the standard install's (/data, /workspace, http://minio:9000).
 
@@ -286,6 +288,105 @@ async def main():
             await session.flush()
             ids.append(str(artifact.id))
         job.output_artifact_ids = ids
+        await session.commit()
+
+
+asyncio.run(main())
+"""
+
+# Two real training runs of a log classifier and their evaluations on the gold set
+# (scripts/demo_showcase_runs.json): the demo's evaluation pages show a real measurement,
+# and the mock run of the seed cannot be evaluated. They are attached to the demo
+# project's sample dataset and gold set, which hold the same data they were run on.
+SHOWCASE_RUNS_FILE = REPO / "scripts" / "demo_showcase_runs.json"
+SHOWCASE_RUNS = """
+import asyncio, json, sys
+from datetime import datetime
+from sqlalchemy import DateTime, select
+from app.db.session import get_sessionmaker
+from app.models.dataset import Dataset, DatasetVersion
+from app.models.evaluation import EvaluationMetric, EvaluationRun, EvaluationSuite
+from app.models.identity import Project
+from app.models.model import BaseModelCatalog, FineTunedModel, ModelVersion
+from app.models.outputs import Checkpoint
+from app.models.training import JobEvent, TrainingJob, TrainingLog, TrainingMetric, TrainingRun
+from app.seed.core import DEMO_PROJECT_NAME
+from app.seed.demo import GOLD_SUITE_NAME
+from app.services import evidence as ev
+
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+
+
+def when(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
+
+
+def build(model, fields, **links):
+    dated = {c.name for c in model.__table__.columns if isinstance(c.type, DateTime)}
+    return model(**{k: when(v) if k in dated else v for k, v in fields.items()}, **links)
+
+
+async def one(session, query):
+    return (await session.execute(query)).scalars().first()
+
+
+async def main():
+    async with get_sessionmaker()() as session:
+        project = await one(session, select(Project).where(Project.name == DEMO_PROJECT_NAME))
+        dataset = await one(session, select(Dataset).where(
+            Dataset.project_id == project.id, Dataset.name == "Cybersecurity Log Classification"))
+        version = await one(session, select(DatasetVersion).where(
+            DatasetVersion.dataset_id == dataset.id).order_by(DatasetVersion.version_no.desc()))
+        suite = await one(session, select(EvaluationSuite).where(
+            EvaluationSuite.project_id == project.id, EvaluationSuite.name == GOLD_SUITE_NAME))
+        base = await one(session, select(BaseModelCatalog).where(
+            BaseModelCatalog.key == data["base_model_key"]))
+        model = FineTunedModel(project_id=project.id, base_model_id=base.id, **data["model"])
+        session.add(model)
+        await session.flush()
+        for item in data["runs"]:
+            job = build(TrainingJob, item["job"], project_id=project.id,
+                        dataset_version_id=version.id, base_model_id=base.id,
+                        fine_tuned_model_id=model.id)
+            session.add(job)
+            await session.flush()
+            run = build(TrainingRun, item["run"], job_id=job.id, project_id=project.id)
+            session.add(run)
+            await session.flush()
+            for row in item["metrics"]:
+                session.add(build(TrainingMetric, row, run_id=run.id))
+            for row in item["logs"]:
+                session.add(build(TrainingLog, row, run_id=run.id))
+            for row in item["events"]:
+                session.add(build(JobEvent, row, job_id=job.id, run_id=run.id))
+            best = None
+            for row in item["checkpoints"]:
+                checkpoint = build(Checkpoint, row, run_id=run.id,
+                                   s3_prefix=f"runs/{run.id}/checkpoints/step-{row['step']}")
+                session.add(checkpoint)
+                await session.flush()
+                if row.get("is_best"):
+                    best = checkpoint
+            run.best_checkpoint_id = best.id if best else None
+            model_version = build(ModelVersion, item["version"], fine_tuned_model_id=model.id,
+                                  source_run_id=run.id,
+                                  source_checkpoint_id=best.id if best else None)
+            session.add(model_version)
+            await session.flush()
+            evaluation = build(EvaluationRun, item["evaluation"], suite_id=suite.id,
+                               project_id=project.id, model_version_id=model_version.id)
+            session.add(evaluation)
+            await session.flush()
+            # The same metric rows the evaluation service writes from these results.
+            results = evaluation.results_json or {}
+            for key in ev.metric_keys(results):
+                session.add(EvaluationMetric(eval_run_id=evaluation.id, key=key,
+                                             value=float(results[key])))
+            for name, subgroup in (results.get("subgroups") or {}).items():
+                for key, value in subgroup.items():
+                    if isinstance(value, int | float):
+                        session.add(EvaluationMetric(eval_run_id=evaluation.id, key=key,
+                                                     value=float(value), subgroup=name))
         await session.commit()
 
 
@@ -600,6 +701,12 @@ def main() -> int:
         run_step("seeding the demo data", [python, "-m", "app.cli", "seed"], env, workdir)
         run_step(
             "adding the showcase export", [python, "-c", SHOWCASE, str(SHOWCASE_FILE)], env, workdir
+        )
+        run_step(
+            "adding the showcase runs",
+            [python, "-c", SHOWCASE_RUNS, str(SHOWCASE_RUNS_FILE)],
+            env,
+            workdir,
         )
 
         api_port, web_port = free_port(), free_port()

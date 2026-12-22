@@ -2403,7 +2403,7 @@ export const tr: TranslationSchema = {
       },
       evaluation: {
         title: 'Modeli ölçün',
-        body: 'Değerlendirme bir modeli altın sette güven aralıklarıyla puanlar, koşuları eşleştirilmiş bir testle karşılaştırır ve bir LLM yargıcını insan puanlarına göre denetleyebilir.',
+        body: "Değerlendirme bir modeli altın sette güven aralıklarıyla puanlar ve bir taban çizgisiyle karşılaştırır. Burada aynı log sınıflandırıcının iki gerçek koşusu aynı altın sette ölçülüyor: 3 epoch sonra 51 test kaydının %71'ini, 10 epoch sonra hepsini doğru biliyor.",
       },
       registry: {
         title: 'Versiyonlar ve onaylar',

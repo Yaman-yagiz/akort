@@ -132,8 +132,9 @@ backend/.venv/bin/python scripts/demo_capture.py    # needs Docker, Chrome and f
 cd frontend && npm run build:demo && npx vite preview --outDir dist-demo --base /akort/demo/
 ```
 
-The capture starts a throwaway install with the demo seed and the real export in
-`scripts/demo_showcase_export.json`, visits every page and writes the recording; it refuses
+The capture starts a throwaway install with the demo seed, the real export in
+`scripts/demo_showcase_export.json` and the real training runs and evaluations in
+`scripts/demo_showcase_runs.json`, visits every page and writes the recording; it refuses
 to write one that holds a secret of that install. `--data-dir` sets the disk the demo
 shows as the data disk (use an empty volume, not your system disk).
 
