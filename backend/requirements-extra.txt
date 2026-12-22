@@ -6,7 +6,7 @@
 #
 # There is NO torch: only the tokenizer/template layer is used here.
 # Training dependencies are in training/requirements-*.txt.
-transformers==5.17.0
+transformers==5.25.0
 tokenizers==0.23.2
 huggingface_hub==1.33.0
 # SentencePiece-based tokenizers (Mistral 7B v0.3, Llama 2 family) need it when
