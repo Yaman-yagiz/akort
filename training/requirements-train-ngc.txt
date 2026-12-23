@@ -20,7 +20,7 @@
 #
 # The REAL install on the NGC base must be verified on the target machine
 # (docs/hardware/dgx-spark.tr.md checklist, steps B and C).
-transformers==5.17.0
+transformers==5.25.0
 tokenizers==0.23.2
 huggingface_hub==1.33.0
 peft==0.21.2

@@ -7,7 +7,7 @@
 # huggingface_hub 1.x (<2), tokenizers 0.23, safetensors >=0.8, peft >=0.19.1,
 # bitsandbytes >=0.46.1. datasets 5.1: fix for PYSEC-2026-3716 (except the
 # Unsloth images; requirements-unsloth-deps.txt).
-transformers==5.17.0
+transformers==5.25.0
 tokenizers==0.23.2
 huggingface_hub==1.33.0
 peft==0.21.2
