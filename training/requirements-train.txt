@@ -3,14 +3,18 @@
 #
 # transformers 5 (2026-10-08): the fixes for the 4.57 series' vulnerabilities
 # are in the major version (PYSEC-2025-217, PYSEC-2026-2288/2289/2290/3929/4174).
-# 5.17: the newest version Unsloth 2026.10 allows. transformers 5 needs
-# huggingface_hub 1.x (<2), tokenizers 0.23, safetensors >=0.8, peft >=0.19.1,
-# bitsandbytes >=0.46.1. datasets 5.1: fix for PYSEC-2026-3716 (except the
-# Unsloth images; requirements-unsloth-deps.txt).
-transformers==5.17.0
-tokenizers==0.23.2
-huggingface_hub==1.33.0
-peft==0.21.2
+# 5.27 (2026-12-24): 5.25 fixes CVE-2026-145808; 5.27 also fixes loading with an
+# integer device_map ({"": 0}, what the templates use). It needs huggingface_hub
+# 2.x, tokenizers >=0.23.3 (the first one that allows hub 2), peft >=0.22,
+# safetensors >=0.8, bitsandbytes >=0.46.1. Since 5.25 it loads Hub kernels (code
+# from the Hub) by default: Dockerfile.base turns that off (USE_HUB_KERNELS=NO).
+# datasets 5.1: fix for PYSEC-2026-3716. The Unsloth images keep older versions of
+# transformers, tokenizers, huggingface_hub and datasets
+# (requirements-unsloth-deps.txt).
+transformers==5.27.1
+tokenizers==0.23.3
+huggingface_hub==2.8.0
+peft==0.22.0
 accelerate==1.15.0
 bitsandbytes==0.50.2
 datasets==5.1.0

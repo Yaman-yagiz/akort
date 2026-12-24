@@ -3,11 +3,10 @@
 # The base is the template's OWN image (BASE_IMAGE=akort/training-llm-sft-lora:1,
 # ...-llm-orpo-lora:1, ...-llm-continued-pretrain:1; `make build-training-unsloth`).
 # The script, the shared library and the Hugging Face dependencies come as they
-# are; only Unsloth is added on top. transformers, peft, trl, bitsandbytes and
+# are; only Unsloth is added on top. peft, trl, bitsandbytes, accelerate and
 # the torch family DO NOT CHANGE (PIP_CONSTRAINT, shared pins as a `-c`
-# constraint, verify_unsloth.py; datasets is the one exception, below): both
-# backends run with the same library versions and the adapter Unsloth saves
-# loads as is in the evaluation/export images.
+# constraint, verify_unsloth.py; the exceptions are below): the adapter Unsloth
+# saves loads as is in the evaluation/export images.
 #
 # Which backend runs is read from the `training_backend` field in config.json
 # (common/backend_bootstrap.py); this image can also run an `hf` job.
@@ -28,10 +27,10 @@ COPY training/requirements-unsloth.txt training/requirements-unsloth-deps.txt /a
 COPY training/docker/verify_unsloth.py /app/verify_unsloth.py
 # `-c`: the shared pins (the base's requirements-train.txt) are constraints; if a
 # dependency wants to change them, pip stops here instead of silently upgrading.
-# The one deliberate exception is datasets: Unsloth 2026.10 needs datasets<5, the
-# base has 5.1; requirements-unsloth-deps.txt sets the version (no effect on the
-# adapter format).
-RUN grep -v '^datasets==' /app/requirements-train.txt > /app/constraints-unsloth.txt \
+# The deliberate exceptions are transformers (with tokenizers and huggingface_hub)
+# and datasets: Unsloth 2026.10 needs transformers<=5.17 and datasets<5;
+# requirements-unsloth-deps.txt sets the versions (no effect on the adapter format).
+RUN grep -vE '^(transformers|tokenizers|huggingface_hub|datasets)==' /app/requirements-train.txt > /app/constraints-unsloth.txt \
     && python3 -m pip install --no-cache-dir -c /app/constraints-unsloth.txt \
         -r /app/requirements-unsloth-deps.txt \
     && python3 -m pip install --no-cache-dir --no-deps -r /app/requirements-unsloth.txt \

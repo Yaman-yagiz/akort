@@ -535,8 +535,10 @@ sürücü ya da NGC yükseltmesinden sonra yeniden doğrulayın.
 
 1. NGC 25.11 tabanında `requirements-train-ngc.txt` kurulumu çelişkisiz biter; `pip` torch
    ya da torchvision'ı değiştirmez; `protobuf<6` düşürmesi NGC bileşenlerini bozmaz.
-2. transformers 5.17.0, peft 0.21.2, trl 1.13.0 ve accelerate 1.15, PyTorch 2.10 (NGC) ile
-   eğitir; datasets 5.1.0 (Unsloth imajında 4.8.5) sorun çıkarmaz. Unsloth imajı
+2. transformers 5.27.1, peft 0.22.0, trl 1.13.0 ve accelerate 1.15, PyTorch 2.10 (NGC) ile
+   eğitir; datasets 5.1.0 sorun çıkarmaz. (Kontrol listesi transformers 5.17.0 ve
+   peft 0.21.2 ile koştu, bu sürümlerle henüz koşmadı.) Unsloth imajında transformers
+   5.17.0 ve datasets 4.8.5 kalır. Unsloth imajı
    (`unsloth==2026.10.2`) derlenir, `verify_unsloth.py` geçer, `make smoke-train-docker
    UNSLOTH=1` ve `tests_live/test_live_unsloth.py` geçer.
 3. bitsandbytes 0.50.2, GB10'da 4-bit NF4 ve `paged_adamw_8bit` çalıştırır (adım 9, 17).

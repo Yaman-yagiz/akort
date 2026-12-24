@@ -558,12 +558,12 @@ HUB_RETRY_DELAY_SECONDS = 1.0
 
 
 def _is_transient_hub_error(exc: BaseException) -> bool:
-    import httpx
     import requests
-    from huggingface_hub.utils import HfHubHTTPError, LocalEntryNotFoundError
+    from huggingface_hub.utils import HfHubHTTPError, LocalEntryNotFoundError, httpx
 
-    # huggingface_hub 1.x makes requests with httpx (0.x used requests; requests
-    # errors are still recognised since they can come from other libraries).
+    # `httpx` is the module huggingface_hub itself uses: httpx2 since 2.0, whose errors
+    # are not `httpx` errors. requests errors (0.x) are still recognised since they can
+    # come from other libraries.
     network = (
         LocalEntryNotFoundError,
         httpx.TimeoutException,

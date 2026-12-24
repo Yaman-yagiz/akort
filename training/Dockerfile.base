@@ -31,10 +31,13 @@ FROM ${TORCH_BASE_IMAGE}
 ARG TORCH_BASE_IMAGE
 ARG TRAIN_REQUIREMENTS=requirements-train.txt
 
+# USE_HUB_KERNELS: since 5.25 transformers replaces layers with "kernels", code it
+# downloads from the Hub while a model loads. Jobs run only the code in the image.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/workspace/cache/hf \
     TOKENIZERS_PARALLELISM=false \
+    USE_HUB_KERNELS=NO \
     PIP_NO_CACHE_DIR=1
 
 # gcc + libc6-dev: at run time Triton compiles a small C module (cuda_utils);
@@ -57,7 +60,7 @@ COPY training/${TRAIN_REQUIREMENTS} /app/requirements-train.txt
 RUN python3 -m pip install --no-cache-dir -r /app/requirements-train.txt
 
 # The NGC 25.11 base ships torchao 0.14 as its own build. If torchao is
-# installed but older than 0.16, peft 0.21.2 raises ImportError instead of
+# installed but older than 0.16, peft 0.22.0 raises ImportError instead of
 # treating it as missing; the adapter merge/unmerge path (the instruction
 # guard's in-training generation) crashes (live 2026-10-14, DGX Spark). The
 # platform does not use torchao (transformers, accelerate and peft check it

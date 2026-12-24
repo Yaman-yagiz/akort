@@ -530,10 +530,10 @@ The live module checks that:
 - The Unsloth adapter is merged by the standard merge export.
 - Speed and peak memory can be written to a file with `AKORT_UNSLOTH_PERF_OUT`.
 
-Dependencies: the whole platform runs on the same versions as Unsloth
-(`transformers==5.17.0`, `peft==0.21.2`, `trl==1.13.0`, `bitsandbytes==0.50.2`). The one
-deliberate difference is `datasets`: 5.1.0 in the base, 4.8.5 in the Unsloth image
-(Unsloth 2026.10 requires `datasets<5`; this does not affect the adapter format). The
+Dependencies: the Unsloth image shares `peft==0.22.0`, `trl==1.13.0` and
+`bitsandbytes==0.50.2` with the rest of the platform. Two libraries stay older in it because
+Unsloth 2026.10 requires that: `transformers` 5.17.0 (5.27.1 in the base) and `datasets`
+4.8.5 (5.1.0 in the base). This does not affect the adapter format. The
 Unsloth image adds `unsloth==2026.10.2` and `unsloth_zoo==2026.10.2`, and
 `training/docker/verify_unsloth.py` checks that they are consistent during the build. On
 x86 with the `pytorch` base (torch 2.6.0), `xformers==0.0.29.post3` is installed; with

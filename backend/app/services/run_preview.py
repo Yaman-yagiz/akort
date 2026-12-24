@@ -147,6 +147,7 @@ def container_environment(
         *([{"name": "AWS_SESSION_TOKEN", "value": None, "secret": True}] if scoped else []),
         {"name": "HF_HOME", "value": _container_hf_home(), "secret": False},
         {"name": "TOKENIZERS_PARALLELISM", "value": "false", "secret": False},
+        {"name": "USE_HUB_KERNELS", "value": "NO", "secret": False},
     ]
     # With network egress closed the providers really pass these
     # (egress.offline_environment); the preview shows the same list.

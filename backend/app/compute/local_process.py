@@ -492,6 +492,8 @@ class LocalProcessProvider(ComputeProvider):
             # from scratch.
             "HF_HOME": str(_hf_cache_dir()),
             "TOKENIZERS_PARALLELISM": "false",
+            # No code from the Hub while a model loads (training/Dockerfile.base).
+            "USE_HUB_KERNELS": "NO",
             # The GGUF export reads these two paths. Passing an empty string is
             # harmless: the script falls back to its default (`/opt/llama.cpp`), and
             # if that is missing too it gives a clear error.

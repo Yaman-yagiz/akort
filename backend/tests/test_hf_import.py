@@ -305,11 +305,11 @@ def test_both_hub_calls_handle_gated_repos() -> None:
 
 
 def _transient_errors() -> list[Exception]:
-    import httpx
     import requests
+    from huggingface_hub.utils import httpx
 
     return [
-        # huggingface_hub 1.x (httpx)
+        # huggingface_hub 2.x (httpx2)
         httpx.RemoteProtocolError("Server disconnected without sending a response."),
         httpx.ConnectError("[Errno 101] Network is unreachable"),
         httpx.ReadTimeout("The read operation timed out"),
@@ -362,9 +362,8 @@ def test_a_lasting_network_error_is_reported_as_hub_unreachable_not_missing_conf
 
 
 def test_a_gated_or_missing_repo_is_not_retried() -> None:
-    import httpx
     from app.services import hf_import
-    from huggingface_hub.utils import GatedRepoError
+    from huggingface_hub.utils import GatedRepoError, httpx
 
     calls: list[int] = []
     response = httpx.Response(403, request=httpx.Request("GET", "https://huggingface.co/api"))

@@ -366,7 +366,7 @@ def _versions(app: Path, **overrides: str | None) -> Any:
     for name in ("constraints-base.txt", "requirements-train.txt", "requirements-unsloth.txt",
                  "requirements-unsloth-deps.txt"):  # fmt: skip
         pins.update(verify.pins(app / name))
-    pins.update({"triton": "3.5.1", "numpy": "2.1.0", "huggingface-hub": "1.33.0"})
+    pins.update({"triton": "3.5.1", "numpy": "2.1.0"})
     pins.update({k.replace("_", "-"): v for k, v in overrides.items() if v is not None})
     missing = {k.replace("_", "-") for k, v in overrides.items() if v is None}
 
@@ -455,12 +455,25 @@ def test_the_shared_pins_satisfy_unsloth() -> None:
     assert ngc["peft"] == base["peft"] and ngc["datasets"] == base["datasets"]
     assert ngc["transformers"] == base["transformers"]
     assert deps["trl"] == base["trl"]
-    # The ONE deliberate drift is datasets: Unsloth 2026.10 requires datasets<5,
-    # the base has 5.1 (PYSEC-2026-3716). The ones that define the adapter format match.
+    # The deliberate drift: Unsloth 2026.10 requires transformers<=5.17 and datasets<5,
+    # the base has 5.27 (CVE-2026-145808) and 5.1 (PYSEC-2026-3716). peft, which
+    # defines the adapter format, matches.
     differing = {name for name in verify.SHARED if name in deps and deps[name] != base[name]}
-    assert differing == {"datasets"}, differing
+    assert differing == {"transformers", "datasets"}, differing
     dockerfile = (TRAINING / "docker" / "Dockerfile.unsloth").read_text(encoding="utf-8")
-    assert "grep -v '^datasets==' /app/requirements-train.txt" in dockerfile
+    assert (
+        "grep -vE '^(transformers|tokenizers|huggingface_hub|datasets)==' /app/requirements-train.txt"
+        in dockerfile
+    )
+
+
+def test_jobs_do_not_load_code_from_the_hub_with_a_model() -> None:
+    """transformers >=5.25 downloads "kernels" by default; every way to run a job turns it off."""
+    app = TRAINING.parent / "backend" / "app"
+    base = (TRAINING / "Dockerfile.base").read_text(encoding="utf-8")
+    assert "    USE_HUB_KERNELS=NO \\\n" in base
+    host = (app / "compute" / "local_process.py").read_text(encoding="utf-8")
+    assert '"USE_HUB_KERNELS": "NO"' in host
 
 
 def test_studio_and_cli_are_pruned_but_the_core_stays(
