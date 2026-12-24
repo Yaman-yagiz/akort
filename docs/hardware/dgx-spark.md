@@ -545,9 +545,10 @@ driver or NGC upgrade.
 1. On the NGC 25.11 base, the `requirements-train-ngc.txt` install finishes without
    conflicts; `pip` does not change torch or torchvision; the `protobuf<6` downgrade does
    not break NGC components.
-2. transformers 5.17.0, peft 0.21.2, trl 1.13.0 and accelerate 1.15 train with PyTorch
-   2.10 (NGC); datasets 5.1.0 (4.8.5 in the Unsloth image) causes no problems. The
-   Unsloth image (`unsloth==2026.10.2`) builds, `verify_unsloth.py` passes, and
+2. transformers 5.27.1, peft 0.22.0, trl 1.13.0 and accelerate 1.15 train with PyTorch
+   2.10 (NGC); datasets 5.1.0 causes no problems. (The checklist ran with transformers
+   5.17.0 and peft 0.21.2, not yet with these versions.) The Unsloth image keeps
+   transformers 5.17.0 and datasets 4.8.5. The Unsloth image (`unsloth==2026.10.2`) builds, `verify_unsloth.py` passes, and
    `make smoke-train-docker UNSLOTH=1` and `tests_live/test_live_unsloth.py` pass.
 3. bitsandbytes 0.50.2 runs 4-bit NF4 and `paged_adamw_8bit` on GB10 (steps 9, 17).
 4. `ensure_trainer_user.sh` removes `ubuntu` in the NGC PyTorch and vLLM images and

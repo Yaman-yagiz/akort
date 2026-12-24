@@ -6,9 +6,9 @@
 #
 # There is NO torch: only the tokenizer/template layer is used here.
 # Training dependencies are in training/requirements-*.txt.
-transformers==5.17.0
-tokenizers==0.23.2
-huggingface_hub==1.33.0
+transformers==5.27.1
+tokenizers==0.23.3
+huggingface_hub==2.8.0
 # SentencePiece-based tokenizers (Mistral 7B v0.3, Llama 2 family) need it when
 # they are converted to the fast version; without it the tokenization preview fails
 # with "Cannot instantiate this tokenizer from a slow version" and training cannot

@@ -32,13 +32,19 @@ jobs:
       # A known vulnerability FAILS the step. An accepted one is allowed only
       # below, with its reason (docs/security.md, dependency security scan).
       #
-      # transformers 5.17, datasets 5.1 and sentence-transformers 5.7 closed the
-      # earlier accept list (2026-10-08). The only exception is datasets 4.8.5 in
-      # the Unsloth image (PYSEC-2026-3716): Unsloth 2026.10 requires datasets<5.
+      # transformers 5.27, datasets 5.1 and sentence-transformers 5.7 closed the
+      # earlier accept list. The only exceptions are in the Unsloth image, which
+      # Unsloth holds at older versions. transformers 5.17 (CVE-2026-145808, Unsloth
+      # requires <=5.17): the vulnerability is in the `transformers serve` command,
+      # which the platform never runs. datasets 4.8.5 (PYSEC-2026-3716, <5):
       # Exploiting it needs a malicious dataset repository; training containers
       # are isolated (no outbound network, no privileges, not root) and the
       # platform serves datasets from its own store. The Unsloth image is
       # optional (make build-training-unsloth).
+      #
+      # Two have no fixed version yet (2026-12-24) and are in code the platform does
+      # not call; remove them when a fix is out. lightgbm (CVE-2026-92786): SHAP
+      # prediction on a crafted model file. pillow (CVE-2026-137940): ImageMath.
       - name: pip-audit
         run: |
           pip install pip-audit
@@ -48,17 +54,19 @@ jobs:
           # Training images: the pinned versions are checked directly so torch is not
           # downloaded.
           for f in train tabular audio preference embedding unsloth; do
-            pip-audit -r "training/requirements-$f.txt" --no-deps --disable-pip
+            pip-audit -r "training/requirements-$f.txt" --no-deps --disable-pip \
+              --ignore-vuln CVE-2026-92786
           done
           # These lists also hold unpinned lines (torchvision comes with the base
           # image; ranges such as protobuf>=), which cannot be checked without
           # resolving. Their pins are checked; a pin used to slip through here.
           for f in vision train-ngc; do
             grep -E '^[A-Za-z0-9_.-]+==' "training/requirements-$f.txt" > "$RUNNER_TEMP/$f-pins.txt"
-            pip-audit -r "$RUNNER_TEMP/$f-pins.txt" --no-deps --disable-pip
+            pip-audit -r "$RUNNER_TEMP/$f-pins.txt" --no-deps --disable-pip \
+              --ignore-vuln CVE-2026-137940
           done
           pip-audit -r training/requirements-unsloth-deps.txt --no-deps --disable-pip \
-            --ignore-vuln PYSEC-2026-3716
+            --ignore-vuln PYSEC-2026-3716 --ignore-vuln CVE-2026-145808
 
       # The EOL data in the repository (scripts/eol_data.json) is refreshed and
       # checked, so a newly announced end of life is caught without a push. Fails offline.

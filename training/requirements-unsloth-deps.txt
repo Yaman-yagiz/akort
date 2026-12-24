@@ -1,6 +1,6 @@
 # Runtime dependencies of Unsloth (2026.10.2) and unsloth_zoo (2026.10.2) -
 # EXCEPT the torch family, triton, xformers and the platform's shared pins
-# (transformers, peft, trl, datasets, bitsandbytes, accelerate). The shared
+# (peft, bitsandbytes, accelerate). The shared
 # pins come from the template image; they are not repeated here so both
 # backends run with the same versions.
 #
@@ -8,10 +8,19 @@
 # loads it. The SAME version as in the preference image
 # (requirements-preference.txt) (Unsloth 2026.10 accepts at most 1.13.0).
 trl==1.13.0
-# The ONE deliberate deviation: Unsloth 2026.10 needs datasets<5; the base has
+# Deliberate deviations from the base. Unsloth allows at most transformers 5.17
+# (its newest release, 2026.12.15, at most 5.18); the base has 5.27.1 for
+# CVE-2026-145808. The vulnerability is in the `transformers serve` command, which
+# the platform never runs; it is accepted in these images (security.yml).
+# tokenizers and huggingface_hub 1.x go with it (diffusers and datasets below need
+# hub<2). peft, which defines the adapter format, stays the same as the base's.
+transformers==5.17.0
+tokenizers==0.23.2
+huggingface_hub==1.33.0
+# Unsloth 2026.10 needs datasets<5; the base has
 # 5.1.0 (fix for PYSEC-2026-3716). datasets does not affect the adapter format;
 # the Unsloth adapter loads as is in the evaluation and export images.
-# Dockerfile.unsloth drops the datasets line from the base's constraints; the
+# Dockerfile.unsloth drops these lines from the base's constraints; the datasets
 # vulnerability is accepted in these images (security.yml).
 datasets==4.8.5
 tyro==1.0.16

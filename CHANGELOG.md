@@ -9,6 +9,17 @@ To upgrade an install, pull the new version and run `./run.sh` again; see the
 
 ## [Unreleased]
 
+### Security
+
+- transformers 5.17.0 → 5.27.1 for CVE-2026-145808 (`transformers serve`, which Akort does
+  not run), with huggingface_hub 2.8.0, tokenizers 0.23.3 and peft 0.22.0. The optional
+  Unsloth images stay on transformers 5.17.0, the newest version their Unsloth release
+  allows.
+- Training, evaluation and export jobs do not load "Hub kernels". transformers 5.25 and later
+  download that code from the Hub by default while a model loads; the training base image and
+  the host worker turn it off (`USE_HUB_KERNELS=NO`).
+- The documentation website's `domutils` is 4.1.2 (six vulnerabilities, build time only).
+
 ## [1.4.4] - 2026-12-23
 
 ### Added

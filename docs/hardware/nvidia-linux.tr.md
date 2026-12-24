@@ -522,10 +522,10 @@ Canlı modül şunları denetler:
 - Unsloth adaptörü standart birleştirme dışa aktarımıyla birleştirilir.
 - Hız ve tepe bellek `AKORT_UNSLOTH_PERF_OUT` ile bir dosyaya yazılabilir.
 
-Bağımlılıklar: platformun tamamı Unsloth'la aynı sürümlerde koşar
-(`transformers==5.17.0`, `peft==0.21.2`, `trl==1.13.0`, `bitsandbytes==0.50.2`). Bilerek
-bırakılan tek fark `datasets`'tir: tabanda 5.1.0, Unsloth imajında 4.8.5 (Unsloth 2026.10
-`datasets<5` ister; bu adaptör biçimini etkilemez). Unsloth imajı `unsloth==2026.10.2` ve
+Bağımlılıklar: Unsloth imajı `peft==0.22.0`, `trl==1.13.0` ve `bitsandbytes==0.50.2`
+sürümlerini platformun geri kalanıyla paylaşır. Unsloth 2026.10 öyle istediği için iki
+kütüphane bu imajda eski kalır: `transformers` 5.17.0 (tabanda 5.27.1) ve `datasets` 4.8.5
+(tabanda 5.1.0). Bu, adaptör biçimini etkilemez. Unsloth imajı `unsloth==2026.10.2` ve
 `unsloth_zoo==2026.10.2`'yi ekler; ikisinin uyumunu derleme sırasında
 `training/docker/verify_unsloth.py` denetler. x86'da `pytorch` tabanıyla (torch 2.6.0)
 `xformers==0.0.29.post3` kurulur; `TRAINING_BASE=ngc` ile kurulmaz, NVIDIA'nın Spark
