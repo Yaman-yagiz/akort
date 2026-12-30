@@ -27,5 +27,5 @@ numpy==1.26.4
 # NumPy 2.0 or newer" (Arch, RTX 4060, 2026-11-22, make smoke-train-docker). 25.0.0
 # works with numpy 1.26.4 (tried in the container). The NGC base ships numpy 2.x; not
 # needed there.
-pyarrow==25.0.0
+pyarrow==26.0.1
 scipy==1.14.1
